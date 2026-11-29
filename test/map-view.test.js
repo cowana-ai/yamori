@@ -133,10 +133,11 @@ test('the map canvas: zooming and panning only move the world transform; the pag
 async function bigMap({ frames } = {}) {
   const { fakeDocument } = require('./helpers/fake-dom');
   const { mountStages } = require('../src/views/stages');
-  const doc = fakeDocument(), root = doc.createElement('section'), times = [];
+  const doc = fakeDocument(), root = doc.createElement('section'), times = [], posts = [];
   global.ResizeObserver = undefined;
+  global.CSS ||= { escape: text => String(text) };
   global.requestAnimationFrame = callback => setTimeout(() => { const start = performance.now(); callback(); times.push(performance.now() - start); }, 0);
-  const view = mountStages(root, () => {});
+  const view = mountStages(root, message => posts.push(message));
   view.update({ layered: true, mapped: true, repo: 'x' });
   const stages = Array.from({ length: 12 }, (_, index) => ({ id: 's' + index, position: index, name: 'Stage ' + index, gist: 'g', input: 'i', output: 'o', steps: 50, files: ['f' + index + '.py'], fileCount: 1 }));
   view.receive({ type: 'map/system', req: 0, part: 'p', parts: [{ id: 'p', name: 'P' }], stages, rev: 1 });
@@ -150,7 +151,11 @@ async function bigMap({ frames } = {}) {
   // A pinch (wheel + ctrlKey) at a screen point, to exactly the zoom asked.
   const zoomTo = async (k, at = { clientX: 450, clientY: 300 }) => { for (let guard = 0; guard < 20 && Math.abs(view_().k - k) > 0.002; guard++) { const ratio = Math.max(Math.exp(-0.39), Math.min(Math.exp(0.39), k / view_().k)); canvas.dispatch('wheel', { ctrlKey: true, deltaY: -100 * Math.log(ratio), ...at }); await tick(); } };
   const frameAt = id => { const fo = root.querySelectorAll('.st-frame').find(node => node.dataset.stage === id); return { x: +fo.getAttribute('x'), y: +fo.getAttribute('y') }; };
-  return { root, view, canvas, world, times, tick, zoomTo, current: view_, frameAt, done: () => { delete global.requestAnimationFrame; } };
+  // The Stage panel's payload for one stage.
+  const stagePanel = id => view.receive({ type: 'map/stage', req: 9999, part: 'p', stage: id, rev: 1, steps: rows[id].map(row => ({ kinds: [], ...row, file: stages[row.f].files[0] })) });
+  const boxOf = (stage, position) => root.querySelectorAll('.st-mapbox').find(node => node.dataset.stage === stage && Number(node.dataset.position) === position);
+  const foOf = id => root.querySelectorAll('.st-box').find(node => node.dataset.drag === id);
+  return { root, view, canvas, world, times, tick, zoomTo, current: view_, frameAt, posts, rows, stages, stagePanel, boxOf, foOf, done: () => { delete global.requestAnimationFrame; } };
 }
 
 test('semantic zoom: steps open at L2 with at most 120 boxes mounted, no page render, in one fast frame', async () => {
@@ -207,5 +212,95 @@ test('semantic zoom: the frame under the pointer keeps its place within 4 px', a
     const after = map.frameAt('s4'), w = map.current();
     const screen = { x: (after.x + offset.x) * w.k + w.x, y: (after.y + offset.y) * w.k + w.y };
     assert.ok(Math.abs(screen.x - at.clientX) <= 4 && Math.abs(screen.y - at.clientY) <= 4, 'anchored: ' + JSON.stringify([screen, at]));
+  } finally { map.done(); }
+});
+
+test('panel and canvas: clicking a card opens the panel and zooms to its open frame; closing keeps the zoom', async () => {
+  const map = await bigMap();
+  try {
+    const card = map.root.querySelectorAll('.st-map-card').find(node => node.dataset.id === 's4');
+    map.root.dispatch('click', { target: card });
+    map.stagePanel('s4');
+    await new Promise(resolve => setTimeout(resolve, 300));
+    assert.ok(map.current().k >= 1.45, 'zoomed to the steps (k ' + map.current().k + ')');
+    assert.ok(map.root.querySelectorAll('rect.st-frame-bg').length === 12, 'frames open');
+    assert.ok(map.root.querySelector('.st-map-panel'), 'the Stage panel is open');
+    const before = map.world.getAttribute('transform');
+    map.root.dispatch('keydown', { key: 'Escape', target: map.root });
+    await new Promise(resolve => setTimeout(resolve, 60));
+    assert.ok(!map.root.querySelector('.st-map-panel'), 'the panel closed');
+    assert.equal(map.world.getAttribute('transform'), before, 'the zoom and position stay');
+  } finally { map.done(); }
+});
+
+test('panel and canvas: a row selects and reveals its box, a box selects its row', async () => {
+  const map = await bigMap();
+  try {
+    await map.zoomTo(1.6);
+    // Box → row.
+    const box = map.boxOf(map.root.querySelectorAll('.st-mapbox')[0].dataset.stage, Number(map.root.querySelectorAll('.st-mapbox')[0].dataset.position));
+    map.root.dispatch('click', { target: box });
+    map.stagePanel(box.dataset.stage);
+    await map.tick();
+    const row = map.root.querySelectorAll('.st-map-row').find(node => node.classList.contains('on'));
+    assert.equal(row?.dataset.position, box.dataset.position, 'the row is highlighted');
+    assert.ok(map.posts.some(message => message.type === 'jump' && message.preserveFocus), 'the source is peeked');
+    // Row → box: a step far down the frame is revealed and highlighted.
+    const far = map.root.querySelectorAll('.st-map-row').find(node => node.dataset.position === '40');
+    map.root.dispatch('click', { target: far });
+    await new Promise(resolve => setTimeout(resolve, 400));
+    const id = 'step:' + map.stages[Number(box.dataset.stage.slice(1))].files[0] + '#fn40', fo = map.foOf(id), v = map.current();
+    const top = +fo.getAttribute('y') * v.k + v.y;
+    assert.ok(top >= 0 && top <= 600, 'the box is on screen (' + top + ')');
+    assert.ok(map.boxOf(box.dataset.stage, 40).classList.contains('selected'), 'and selected');
+  } finally { map.done(); }
+});
+
+test('step drag: steps keep their place relative to their frame, by a stable id, under map:<part>:open', async () => {
+  const map = await bigMap();
+  try {
+    await map.zoomTo(1.6);
+    const target = map.root.querySelectorAll('.st-mapbox').find(node => node.dataset.position === '5'), stage = target.dataset.stage;
+    const file = map.stages[Number(stage.slice(1))].files[0], id = 'step:' + file + '#fn5';
+    const start = { x: +map.foOf(id).getAttribute('x'), y: +map.foOf(id).getAttribute('y') }, k = map.current().k;
+    map.canvas.dispatch('pointerdown', { target, clientX: 100, clientY: 100, pointerId: 1 });
+    map.canvas.dispatch('pointermove', { target, clientX: 100 + 40 * k, clientY: 100 + 30 * k, pointerId: 1 });
+    map.canvas.dispatch('pointerup', { target, clientX: 100 + 40 * k, clientY: 100 + 30 * k, pointerId: 1 });
+    await map.tick();
+    const saved = map.posts.filter(message => message.type === 'layout').pop();
+    assert.equal(saved.key, 'map:p:open');
+    const rel = saved.all[id], frame = map.frameAt(stage);
+    assert.ok(rel && Math.abs(frame.x + rel.x - (start.x + 40)) <= 1 && Math.abs(frame.y + rel.y - (start.y + 30)) <= 1, 'saved relative to the frame');
+    // Dragging the frame carries the dragged step.
+    const head = map.root.querySelectorAll('.st-frame-headcard')[Number(stage.slice(1))];
+    map.canvas.dispatch('pointerdown', { target: head, clientX: 300, clientY: 300, pointerId: 2 });
+    map.canvas.dispatch('pointermove', { target: head, clientX: 300 + 100 * k, clientY: 300, pointerId: 2 });
+    map.canvas.dispatch('pointerup', { target: head, clientX: 300 + 100 * k, clientY: 300, pointerId: 2 });
+    await map.tick();
+    const moved = map.frameAt(stage);
+    assert.ok(Math.abs(+map.foOf(id).getAttribute('x') - (moved.x + rel.x)) <= 1, 'the step moved with its frame');
+    // A step added above it: the id and the place hold.
+    const rows = Object.fromEntries(Object.entries(map.rows).map(([key, list]) => [key, key === stage ? [{ position: 0, what: 'New first step', symbol: 'fresh', f: Number(stage.slice(1)), line_start: 1, line_end: 2 }, ...list.map(row => ({ ...row, position: row.position + 1 }))] : list]));
+    map.view.receive({ type: 'map/steps', req: 99999, part: 'p', rev: 2, files: map.stages.map(item => item.files[0]), stages: rows });
+    await map.tick();
+    const after = map.frameAt(stage), fo = map.foOf(id);
+    assert.ok(Math.abs(+fo.getAttribute('x') - (after.x + rel.x)) <= 1 && Math.abs(+fo.getAttribute('y') - (after.y + rel.y)) <= 1, 'same place in its frame');
+  } finally { map.done(); }
+});
+
+test('keyboard drag: M, arrows, Enter saves; Esc cancels', async () => {
+  const map = await bigMap();
+  try {
+    const card = map.root.querySelectorAll('.st-map-card').find(node => node.dataset.id === 's1'), start = map.frameAt('s1');
+    for (const key of ['m', 'ArrowRight', 'ArrowRight', 'ArrowDown', 'Enter']) map.root.dispatch('keydown', { key, target: card, shiftKey: false });
+    await map.tick();
+    const saved = map.posts.filter(message => message.type === 'layout').pop();
+    assert.equal(saved.key, 'map:p:overview');
+    assert.deepEqual(saved.all['stage:s1'], { x: start.x + 16, y: start.y + 8 });
+    const count = map.posts.length;
+    for (const key of ['m', 'ArrowLeft', 'Escape']) map.root.dispatch('keydown', { key, target: map.root.querySelectorAll('.st-map-card').find(node => node.dataset.id === 's1') });
+    await map.tick();
+    assert.deepEqual(map.frameAt('s1'), { x: start.x + 16, y: start.y + 8 }, 'Esc puts it back');
+    assert.ok(!map.posts.slice(count).some(message => message.type === 'layout'), 'nothing saved');
   } finally { map.done(); }
 });

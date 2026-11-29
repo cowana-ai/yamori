@@ -117,7 +117,8 @@ function createLayeredView(env) {
   const layoutKey = (part, mode) => 'map:' + part + ':' + mode;
   const savedFor = (part, mode) => ui.mapLayouts[layoutKey(part, mode)] || {};
   // Pixels the side panel covers when it sits beside the canvas.
-  const panelRoom = () => { const width = root.clientWidth || 900; return ui.mapStage && width >= 760 ? Math.max(360, Math.min(520, width * 0.4)) + 14 : 0; };
+  // Wide: the panel sits beside the canvas (the canvas is narrower). Narrow: it overlays the canvas.
+  const panelRoom = () => { const width = root.clientWidth || 900; return ui.mapStage && width < 760 ? Math.min(width * 0.92, 520) : 0; };
   // Every step of the part (map/steps), once loaded: rows by stage, with their file.
   const stepsOf = (sys, stageId) => { const all = data.steps && data.steps.part === sys.part ? data.steps : undefined; return all ? (all.stages[stageId] || []).map(row => ({ ...row, file: all.files[row.f] })) : undefined; };
   const handOpen = (part, id) => (ui.mapOpenFrames[part] || []).includes(id);
@@ -129,6 +130,9 @@ function createLayeredView(env) {
     return scene?.level === 'L1' ? 'outline' : 'card';
   }
   const layoutMode = () => ui.mapExpanded ? 'all' : scene?.level === 'L2' ? 'open' : 'overview';
+  // Step boxes keep their places relative to their frame, under map:<part>:open (or :all).
+  const stepMode = () => ui.mapExpanded ? 'all' : 'open';
+  const stepIdOf = (row, rows) => 'step:' + row.file + '#' + row.symbol + (rows.some(other => other !== row && other.symbol === row.symbol && other.file === row.file) ? '#' + row.line_start : '');
   const lineCount = (text, per) => Math.max(1, Math.ceil(String(text || '').length / per));
   // Box sizes from text length (the old diagram's estimator), never measured on zoom.
   const HEAD = 64, BOX_GAP = 10;
@@ -147,7 +151,11 @@ function createLayeredView(env) {
       out.push({ row, members, rel: { x: 10 + indent, y, w: FRAME.W - 20 - indent, h: hgt } });
       y += hgt + BOX_GAP;
     }
-    return { boxes: out, height: Math.max(FRAME.cardH, y + 6) };
+    // A dragged step keeps its place in the frame; the frame grows to hold it.
+    const saved = savedFor(sys.part, stepMode());
+    let bottom = y + 6;
+    for (const box of out) { box.id = stepIdOf(box.row, rows); const mine = saved[box.id]; if (mine && Number.isFinite(mine.x) && Number.isFinite(mine.y)) { box.rel = { ...box.rel, x: mine.x, y: Math.max(HEAD, mine.y) }; bottom = Math.max(bottom, box.rel.y + box.rel.h + 10); } }
+    return { boxes: out, height: Math.max(FRAME.cardH, bottom) };
   }
   function frameHeight(sys, item, mode) {
     if (mode === 'open') return frameBoxes(sys, item).height;
@@ -181,11 +189,10 @@ function createLayeredView(env) {
         frame.bg = s('rect', { x: rect.x, y: rect.y, width: rect.w, height: rect.h, rx: 6, class: 'st-frame-bg', style: '--stripe:' + color(index) });
         frame.fo = s('foreignObject', { x: rect.x, y: rect.y, width: rect.w, height: HEAD - 6, class: 'st-frame st-frame-head', data: { drag: frameId(item.id), stage: item.id } });
         scene.back.append(frame.bg);
-        const { boxes } = frameBoxes(sys, item), stepSaved = savedFor(sys.part, mode);
+        const { boxes } = frameBoxes(sys, item);
         const seq = [];
         for (const box of boxes) {
-          const id = 'step:' + box.row.file + '#' + box.row.symbol + (boxes.some(other => other !== box && other.row.symbol === box.row.symbol && other.row.file === box.row.file) ? '#' + box.row.line_start : '');
-          const rel = stepSaved[id] ? { ...box.rel, x: stepSaved[id].x, y: stepSaved[id].y } : box.rel;
+          const id = box.id, rel = { ...box.rel };
           const abs = { x: rect.x + rel.x, y: rect.y + rel.y, w: rel.w, h: rel.h };
           const fo = s('foreignObject', { x: abs.x, y: abs.y, width: abs.w, height: abs.h, class: 'st-box', data: { drag: id, stage: item.id } });
           scene.nodes.append(fo);
@@ -242,7 +249,8 @@ function createLayeredView(env) {
   // (or the selected one) keeps its place on screen. Culls once the view is still.
   function sceneView(k) {
     const sys = system(); if (!sys || !scene) return;
-    const level = ui.mapExpanded ? scene.level : nextLevel(k, scene.level);
+    // While a click zooms to a stage, the level it asked for holds.
+    const level = ui.mapExpanded || scene.hold > Date.now() ? scene.level : nextLevel(k, scene.level);
     if (level !== scene.level) { relevel(sys, level); return; }
     clearTimeout(cullTimer); cullTimer = setTimeout(() => cull(), 80);
   }
@@ -265,10 +273,27 @@ function createLayeredView(env) {
       const sx = (before.x + offset.x) * view.k + view.x, sy = (before.y + offset.y) * view.k + view.y;
       canvas.setView({ k: view.k, x: sx - (after.x + Math.min(offset.x, after.w)) * view.k, y: sy - (after.y + Math.min(offset.y, after.h)) * view.k });
     }
-    announce(level === 'L2' ? 'Showing steps' : level === 'L1' ? 'Showing stage outlines' : 'Showing stage overview');
+    announced(sys);
+  }
+  const levelName = () => scene.level === 'L2' ? 'steps' : scene.level === 'L1' ? 'stage outlines' : 'stage overview';
+  function announced(sys) {
+    announce('Showing ' + levelName());
+    scene.canvas.el.setAttribute('aria-label', 'Map of ' + (sys.parts.find(item => item.id === sys.part)?.name || 'this part') + ', ' + levelName());
+  }
+  // Click a card: its frame opens and the canvas zooms to it (k ≥ 1.45), beside the panel.
+  function zoomToStage(id) {
+    const sys = system(); if (!sys || !scene || ui.mapExpanded || !stepsOf(sys, id)) return;
+    scene.hold = Date.now() + 600;
+    if (scene.level !== 'L2') { scene.level = 'L2'; buildScene(sys); scene.sig = sceneSig(sys); announced(sys); }
+    requestAnimationFrame(() => { const rect = rectOf(id); if (rect) scene.canvas.fit(rect, { right: panelRoom(), minK: 1.45, maxK: 1.8, padding: 24, animate: true }); });
+  }
+  // Show the selected step's box (panel → canvas), keeping the zoom.
+  function revealStep() {
+    const box = scene && [...scene.boxes.values()].find(item => item.stage === ui.mapStage && item.row.position === ui.mapStep);
+    if (box) scene.canvas.reveal(box.rect, { right: panelRoom() });
   }
   const announce = text => { if (scene) scene.live.textContent = text; };
-  const sceneSig = sys => JSON.stringify([sys.stages.map(item => [item.id, item.name, item.gist, item.input, item.output, item.steps, item.stale, item.pinned, item.pending, item.files[0], item.fileCount, frameMode(sys, item)]), data.steps?.part === sys.part ? data.steps.rev : 0, layoutMode(), savedFor(sys.part, layoutMode())]);
+  const sceneSig = sys => JSON.stringify([sys.stages.map(item => [item.id, item.name, item.gist, item.input, item.output, item.steps, item.stale, item.pinned, item.pending, item.files[0], item.fileCount, frameMode(sys, item)]), data.steps?.part === sys.part ? data.steps.rev : 0, layoutMode(), savedFor(sys.part, layoutMode()), savedFor(sys.part, stepMode())]);
   // An edge between two stages on the canvas (I/O, trace, changes), from their frames.
   const rectOf = id => scene?.frames.get(id)?.rect;
   const routeStages = (fromId, toId, lane) => { const a = rectOf(fromId), b = rectOf(toId); return a && b ? routeRects(a, b, lane, { rowBottom: Math.max(scene.layout.rowBottoms[a.row] ?? 0, a.y + a.h) }) : undefined; };
@@ -287,7 +312,10 @@ function createLayeredView(env) {
       }
       if (frame.bg) frame.bg.setAttribute('class', 'st-frame-bg' + (extra.dim ? ' dim ' + extra.dim : '') + (extra.selected ? ' on' : ''));
     });
-    for (const box of scene.boxes.values()) box.fo.setAttribute('class', 'st-box' + (dimOf(sys.stages[box.index], box.index) ? ' dim' : ''));
+    for (const box of scene.boxes.values()) {
+      box.fo.setAttribute('class', 'st-box' + (dimOf(sys.stages[box.index], box.index) ? ' dim' : ''));
+      box.fo.children[0]?.classList?.toggle('selected', ui.mapStep === box.row.position && ui.mapStage === box.stage);
+    }
     scene.overlay.replaceChildren(...overlay().filter(edge => edge.points).map(edge => s('path', { d: pathOf(edge.points), class: 'st-map-edge ' + edge.kind, 'marker-end': 'url(#st-map-arrow-' + (edge.kind === 'trace' ? 'in' : edge.kind) + ')' }, edge.title ? s('title', {}, edge.title) : undefined)));
   }
   // An open frame's header: the stage, its badge, and a chevron to fold it (when opened by hand).
@@ -339,15 +367,24 @@ function createLayeredView(env) {
     }
     drawArrows(sys);
   }
+  // Which stage a saved step id belongs to (from map/steps).
+  function stageOfStep(sys, id) {
+    const all = data.steps?.part === sys.part ? data.steps : undefined; if (!all) return undefined;
+    for (const [stage, rows] of Object.entries(all.stages)) { const withFile = rows.map(row => ({ ...row, file: all.files[row.f] })); if (withFile.some(row => stepIdOf(row, withFile) === id)) return stage; }
+    return undefined;
+  }
   function dropNode(id) {
     const sys = system(); if (!sys || !scene) return;
-    const mode = layoutMode(), key = layoutKey(sys.part, mode);
+    const step = !id.startsWith('stage:'), mode = step ? stepMode() : layoutMode(), key = layoutKey(sys.part, mode);
     const next = { ...(ui.mapLayouts[key] || {}) };
     if (id.startsWith('stage:')) { const frame = scene.frames.get(id.slice(6)); if (!frame) return; frame.start = undefined; next[id] = { x: frame.rect.x, y: frame.rect.y }; }
     else { const box = scene.boxes.get(id); if (!box) return; box.start = undefined; next[id] = { x: box.rel.x, y: box.rel.y }; }
     // Unknown ids (deleted stages or steps) are dropped on this write.
     const known = new Set([...sys.stages.map(item => frameId(item.id)), ...scene.boxes.keys()]);
-    for (const name of Object.keys(next)) if (!known.has(name) && !(name.startsWith('step:') && mode !== scene.layoutMode)) delete next[name];
+    // Steps of frames that are folded now are kept (they are not on the canvas to check).
+    const shown = new Set(sys.stages.filter(item => scene.frames.get(item.id)?.mode === 'open').map(item => item.id));
+    const folded = name => name.startsWith('step:') && !shown.has(stageOfStep(sys, name));
+    for (const name of Object.keys(next)) if (!known.has(name) && !folded(name)) delete next[name];
     ui.mapLayouts[key] = next;
     send('layout', { key, all: next });
     scene.sig = sceneSig(sys);
@@ -620,13 +657,14 @@ function createLayeredView(env) {
     send('jump', { file: target.dataset.file, line: Number(target.dataset.line), endLine: Number(target.dataset.end) || undefined, preserveFocus: true });
     render();
     root.querySelector('.st-map-row[data-position="' + ui.mapStep + '"]')?.focus();
+    revealStep();
   }
   function click(name, d, target, event) {
     switch (name) {
-      case 'mapStage': if (scene?.canvas.justDropped()) return true; openStage(d.id); return true;
+      case 'mapStage': { if (scene?.canvas.justDropped()) return true; const onCanvas = !!target.closest?.('.st-canvas2'); openStage(d.id); if (d.id && onCanvas) zoomToStage(d.id); return true; }
       case 'mapZoom': scene?.canvas.zoomAt(Number(d.by)); return true;
       case 'mapChev': toggleFrame(d.id); return true;
-      case 'mapBox': { if (scene?.canvas.justDropped()) return true; if (ui.mapStage !== d.stage) openStage(d.stage); ui.mapStep = Number(d.position); send('jump', { file: d.file, line: Number(d.line), endLine: Number(d.end) || undefined, preserveFocus: true }); render(); return true; }
+      case 'mapBox': { if (scene?.canvas.justDropped()) return true; if (ui.mapStage !== d.stage) openStage(d.stage); ui.mapStep = Number(d.position); send('jump', { file: d.file, line: Number(d.line), endLine: Number(d.end) || undefined, preserveFocus: true }); render(); root.querySelector('.st-map-row.on')?.scrollIntoView?.({ block: 'nearest' }); return true; }
       case 'mapFit': fitScene(true); return true;
       case 'mapResetLayout': { const sys = system(); if (!sys) return true; const key = layoutKey(sys.part, 'overview'); ui.mapLayouts[key] = {}; send('layout', { key, reset: true }); scene.sig = ''; render(); setTimeout(() => fitScene(true), 30); return true; }
       case 'mapLayoutNotice': ui.mapOldLayoutsSeen = true; send('mapLayoutNotice'); render(); return true;
@@ -660,8 +698,27 @@ function createLayeredView(env) {
     if (ui.mapExpanded) mapClient.ask('expand', { part: partNow(), on: true }, state().rev);
     render();
   }
+  // Keyboard drag: M on a focused card or box, arrows move 8 px (16 with Shift), Enter drops, Esc cancels.
+  function moveKey(event) {
+    const moving = ui.mapMoving;
+    if (moving) {
+      const step = event.shiftKey ? 16 : 8, by = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[event.key];
+      if (by) { event.preventDefault(); moving.dx += by[0]; moving.dy += by[1]; dragNode(moving.id, moving.dx, moving.dy); return true; }
+      if (event.key === 'Enter') { event.preventDefault(); ui.mapMoving = undefined; dropNode(moving.id); announce('Moved'); return true; }
+      if (event.key === 'Escape') { event.preventDefault(); ui.mapMoving = undefined; dragNode(moving.id, 0, 0); const node = moving.id.startsWith('stage:') ? scene?.frames.get(moving.id.slice(6)) : scene?.boxes.get(moving.id); if (node) node.start = undefined; announce('Move cancelled'); return true; }
+      return false;
+    }
+    if ((event.key === 'm' || event.key === 'M') && !event.metaKey && !event.ctrlKey && !event.altKey && scene) {
+      const handle = event.target.closest?.('[data-drag]'); if (!handle || !scene.canvas.el.contains(handle)) return false;
+      event.preventDefault(); ui.mapMoving = { id: handle.dataset.drag, dx: 0, dy: 0 };
+      announce('Moving. Arrow keys move, Enter drops, Escape cancels.');
+      return true;
+    }
+    return false;
+  }
   function key(event) {
     const target = event.target, typing = /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName);
+    if (!typing && moveKey(event)) return true;
     if (!typing && ui.mapTrace && event.key === 'Escape') { event.preventDefault(); endTrace(); return true; }
     if (!typing && (event.key === 't' || event.key === 'T') && !event.metaKey && !event.ctrlKey && ui.mapStage) {
       const position = target.classList?.contains('st-map-row') ? Number(target.dataset.position) : ui.mapStepOpen ?? ui.mapStep;
