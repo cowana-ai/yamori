@@ -2181,7 +2181,7 @@ async function readerHarness(settings = {}, options = {}) {
     MarkdownString, Hover: class { constructor(contents, range) { this.contents = contents; this.range = range; } }, CodeLens: class { constructor(range, command) { this.range = range; this.command = command; } }, EventEmitter: class { constructor() { this.fired = 0; this.event = () => noop(); } fire() { this.fired++; } dispose() {} },
     languages: { registerHoverProvider: (_, provider) => { harness.hover = provider; return noop(); }, registerCodeLensProvider: (_, provider) => { harness.lens = provider; return noop(); } },
     commands: { registerCommand(id, fn) { harness.commands.set(id, fn); return noop(); } },
-    workspace: { isTrusted: options.trusted !== false, onDidGrantWorkspaceTrust: fn => { harness.grantTrust = fn; return noop(); }, workspaceFolders: [{ uri: new Uri(root) }], textDocuments: [], getWorkspaceFolder: uri => uri.fsPath.startsWith(root) ? { uri: new Uri(root) } : undefined, asRelativePath: uri => path.relative(root, uri.fsPath), openTextDocument: docFor,
+    workspace: { isTrusted: options.trusted !== false, onDidGrantWorkspaceTrust: fn => { (harness.trustListeners ||= []).push(fn); harness.grantTrust = () => harness.trustListeners.forEach(listener => listener()); return noop(); }, workspaceFolders: [{ uri: new Uri(root) }], textDocuments: [], getWorkspaceFolder: uri => uri.fsPath.startsWith(root) ? { uri: new Uri(root) } : undefined, asRelativePath: uri => path.relative(root, uri.fsPath), openTextDocument: docFor,
       findFiles: async pattern => (await walk(root)).filter(file => /package\.json/.test(pattern.pattern) ? false : /\.(py|md|mdx|txt|rst|json|yaml|yml|toml|ini|cfg)$/.test(file)).map(file => new Uri(file)),
       createFileSystemWatcher: () => ({ onDidCreate: noop, onDidDelete: noop, onDidChange: noop, dispose() {} }), getConfiguration: () => ({ get: (key, fallback) => key in settings ? settings[key] : fallback, inspect: () => ({}) }), onDidChangeTextDocument: fn => { harness.changeDocument = fn; return noop(); }, onDidSaveTextDocument: fn => { harness.saveDocument = fn; return noop(); } },
     window: { createStatusBarItem: statusItem, activeTextEditor: undefined, visibleTextEditors: [], createTextEditorDecorationType: noop, onDidChangeActiveTextEditor: noop, showErrorMessage(message) { throw new Error(message); }, showInformationMessage: async () => undefined,
@@ -5459,4 +5459,52 @@ test('a CLI path set in VS Code reaches Yamori\'s MCP server through the agent\'
     const cursor = JSON.parse(await fs.readFile(path.join(home, '.cursor', 'mcp.json'), 'utf8'));
     assert.deepEqual(cursor.mcpServers.yamori.env, { ELECTRON_RUN_AS_NODE: '1', YAMORI_CLAUDE_PATH: '/opt/me/claude' });
   } finally { await fs.rm(home, { recursive: true, force: true }); }
+});
+
+test('Logic step pencils: Restricted Mode says why they are off and offers trust; granting trust brings them back', async () => {
+  const path = require('node:path');
+  const h = await readerHarness({ autoNotes: false, refinementSteps: 0 }, { trusted: false, engine: () => ({
+    generate: async opts => {
+      const view = { title: 'Write', summary: 'Writes blocks.', sections: [{ title: 'write_blocks', startLine: 4, endLine: 5, pseudocode: 'Hint each loop.\nAdd the bridge.', lineMap: [{ pseudocodeLine: 1, startLine: 5, endLine: 5 }, { pseudocodeLine: 2, startLine: 5, endLine: 5 }] }] };
+      return { ...view, views: { logic: view }, requestedModel: opts.model, requestedEffort: opts.effort, effort: opts.effort };
+    }
+  }) });
+  try {
+    let trustCommand = 0;
+    h.vscode.commands = { ...h.vscode.commands, executeCommand: async id => { if (id === 'workbench.trust.manage') trustCommand++; } };
+    await h.commands.get('yamori.read')(h.Uri.file(path.join(h.root, 'pipeline', 'write.py')));
+    const reader = h.readers()[0];
+    await h.until(() => h.last(reader).workspace?.rows?.length && !h.last(reader).busy, 'the logic rows are ready');
+    assert.equal(h.last(reader).workspace.trusted, false);
+    assert.equal(h.last(reader).workspace.editable, false);
+    const { document, elements, all } = fakeDocument(['content', 'refresh', 'provider', 'model', 'effort', 'refinement', 'colors', 'source', 'files', 'map', 'stages', 'plan', 'ai-summary', 'setup-ai']);
+    const patch = el => { el.style.setProperty = (key, value) => { el.style[key] = value; }; el.getBoundingClientRect = () => ({ left: 0, top: 0, width: 400, height: 60, right: 400, bottom: 60 }); el.querySelector = () => undefined; el.querySelectorAll = () => []; el.remove = () => {}; el.closest = () => undefined; el.contains = () => false; el.scrollIntoView = () => {}; el.clientHeight = 600; el.clientWidth = 800; if (el.value === undefined) el.value = ''; return el; };
+    Object.values(elements).forEach(patch);
+    const make = document.createElement, makeNS = document.createElementNS;
+    document.createElement = tag => patch(make(tag)); document.createElementNS = (ns, tag) => patch(makeNS(ns, tag));
+    const sent = []; let receive;
+    vm.runInNewContext(panelHTML().match(/<script nonce="[^"]+">([\s\S]*?)<\/script>/)[1], { document, DOMParser: class { parseFromString() { return { querySelector: () => ({}) }; } }, acquireVsCodeApi: () => ({ postMessage: m => sent.push(JSON.parse(JSON.stringify(m))) }), katex: { renderToString: () => '' }, window: { addEventListener: (type, fn) => { if (type === 'message') receive = fn; } }, Intl, Date, requestAnimationFrame: fn => fn(), cancelAnimationFrame() {}, setTimeout: fn => { fn(); return 1; }, clearTimeout() {} });
+    const show = state => receive({ data: { type: 'state', state } });
+    const openBlock = () => all(elements.content).find(el => el.className === 'logic-title').events.click({ stopPropagation() {} });
+    const pencils = () => all(elements.content).filter(el => el.className === 'logic-pencil');
+    show(h.last(reader)); openBlock();
+    assert.equal(pencils().length, 0, 'an untrusted folder cannot edit source');
+    const notice = all(elements.content).find(el => /logic-trust/.test(el.className || ''));
+    assert.ok(notice, 'the card says why editing is off');
+    assert.match(notice.textContent, /Restricted Mode/);
+    const trust = all(notice).find(el => el.tag === 'button');
+    assert.equal(trust.textContent, 'Trust this folder…');
+    trust.events.click({});
+    assert.deepEqual(sent.at(-1), { type: 'manageTrust' });
+    await reader.receive(sent.at(-1));
+    assert.equal(trustCommand, 1, 'the button opens VS Code’s Workspace Trust settings');
+    const posts = reader.messages.length;
+    h.vscode.workspace.isTrusted = true; h.grantTrust();
+    assert.ok(reader.messages.length > posts, 'granting trust redraws the open reader');
+    assert.equal(h.last(reader).workspace.editable, true);
+    show(h.last(reader));
+    if (!pencils().length) openBlock();
+    assert.equal(pencils().length, 2, 'each linked step has its pencil again');
+    assert.equal(all(elements.content).find(el => /logic-trust/.test(el.className || '')), undefined, 'the notice is gone');
+  } finally { await h.close(); }
 });

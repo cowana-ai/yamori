@@ -52,6 +52,7 @@ const LOGIC_STYLE = [
   '.logic-edit { border:1px solid var(--read-border); background:var(--read-header); overflow-wrap:anywhere; padding:6px 8px; border-radius:5px; margin:3px 0; }',
   '.logic-edit .was { color:var(--read-muted); font-size:11px; margin:2px 0 5px; } .logic-edit textarea,.logic-command textarea { width:100%; box-sizing:border-box; resize:vertical; color:var(--vscode-input-foreground,var(--read-ink)); background:var(--vscode-input-background,var(--read-page)); border:1px solid var(--read-border); border-radius:5px; padding:5px 7px; font:inherit; } .logic-edit textarea:focus,.logic-command textarea:focus { outline:1px solid var(--vscode-focusBorder,var(--logic-accent)); }',
   '.logic-edit-message,.logic-hint { color:var(--read-muted); font-size:11px; margin:3px 0; } .logic-edit-message.error { color:var(--vscode-errorForeground,var(--diff-remove)); }',
+  '.logic-trust { color:var(--read-ink); border-inline-start:2px solid var(--read-border); padding:3px 8px; } .logic-trust button { font-size:11px; padding:1px 6px; border:1px solid var(--read-border); }',
   '.logic-answer { flex-basis:100%; min-width:0; max-width:100%; max-height:28vh; overflow:auto; padding:4px 0; }',
   '.logic-card { padding:8px; } .logic-card h2 { margin:5px 0; } .logic-card .logic-block { padding-inline:0; }',
   '.logic-keys,.logic-command { border-top:1px solid var(--read-border); border-bottom:0; flex:none; } .logic-keys { color:var(--read-muted); padding-block:3px; font-size:11px; } .logic-keys kbd { background:var(--read-surface); padding:1px 3px; border-radius:3px; }',
@@ -115,6 +116,15 @@ function logicWorkspaceUI({ node, send, appendInline, appendReply, edgeMark, par
   const documentKey = () => state.documentKey;
   const canAsk = () => state.workspace.editable && !state.sourceMissing;
   const canEdit = row => canAsk() && !state.workspace.undo?.busy && !state.busy && !row.changed && !row.missing;
+  // Restricted Mode turns editing off (an edit writes source); say so where the pencils would be.
+  const untrusted = () => state.workspace.trusted === false;
+  const TRUST_TEXT = 'Editing steps is off because VS Code opened this folder in Restricted Mode.';
+  const trustNotice = () => {
+    const notice = node('p', TRUST_TEXT + ' ', 'logic-hint logic-trust');
+    notice.setAttribute('role', 'note');
+    notice.append(button('Trust this folder…', () => send('manageTrust'), 'Open VS Code’s Workspace Trust settings'));
+    return notice;
+  };
   const sendRow = (type, row, fields = {}) => send(type, { index: row.index, documentKey: documentKey(), ...fields });
   const rangeLabel = (start, end) => 'L' + start + (end === start ? '' : '–' + end);
   const cardRows = row => parseCard(section(row).pseudocode)?.rows || pseudocodeLines(section(row).pseudocode);
@@ -366,7 +376,7 @@ function logicWorkspaceUI({ node, send, appendInline, appendReply, edgeMark, par
       row ? 'Ask in terminal about ' + (row.symbol || row.title) + '…' : 'Ask in terminal about this file…';
     prompt.disabled = !canAsk() || running || !!terminalRequest;
     composerSelect.value = chosenProvider(); composerSelect.disabled = !canAsk() || !!terminalRequest || item?.phase === 'applying';
-    prompt.title = canAsk() ? '' : 'Requires a trusted workspace and available source';
+    prompt.title = canAsk() ? '' : untrusted() ? 'Asking is off because VS Code opened this folder in Restricted Mode.' : 'Requires a trusted workspace and available source';
     sendButton.textContent = running ? 'Open terminal' : terminalRequest ? 'Opening…' : '→';
     sendButton.title = running ? 'Focus the active terminal' : 'Send to terminal';
     sendButton.setAttribute('aria-label', running ? 'Open active terminal' : 'Send to terminal');
@@ -719,12 +729,14 @@ function logicWorkspaceUI({ node, send, appendInline, appendReply, edgeMark, par
       body.append(status);
     }
     if (flowMode() && card) body.append(node('div', 'Steps', 'logic-field-label'));
+    if (untrusted() && stepLines(row).length) body.append(trustNotice());
     body.append(steps);
     if (effects.children.length) body.append(effects);
     if (edges.children.length) body.append(edges);
     const ask = button('Ask agent', () => { scopeTo(row); focusPrompt(); });
     const edit = button('Edit step', () => beginEdit(row));
     ask.disabled = !canAsk(); edit.disabled = !canEdit(row) || !stepLines(row).length;
+    if (untrusted()) ask.title = edit.title = TRUST_TEXT;
     actions.append(ask, edit);
     if (card) for (const [title, instruction] of [
       ['Explain better', 'Make this block clearer. Add WHY only for a surprising choice and mark inferences likely:.'],

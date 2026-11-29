@@ -205,7 +205,7 @@ module.exports = function readerPanel({ engine, vscode, os, setting, connectionO
       const story = savedStory && Object.values(savedStory).some(Boolean) ? savedStory : (card && parseCard(card) && shown ? { lead: shown.title, then: shown.summary,
         in: /^INPUTS: (.+)$/m.exec(card)?.[1], out: /^RETURNS: (.+)$/m.exec(card)?.[1] } : undefined);
       const flow = { story, edges: workspaceMemo.edges, usage: fileUsage?.day === usageDay() ? fileUsage : undefined, budget: dailyBudget() };
-      return { rows, flow, tokenModels, sections: workspaceMemo.sections, cursor: logicCursor, online, provider, autoRefresh: { mode: autoRefreshMode(), queued: autoRefresh.queued, notice: autoNotice }, usage: readerUsage, editable: vscode.workspace.isTrusted !== false && !sourceMissing,
+      return { rows, flow, tokenModels, sections: workspaceMemo.sections, cursor: logicCursor, online, provider, autoRefresh: { mode: autoRefreshMode(), queued: autoRefresh.queued, notice: autoNotice }, usage: readerUsage, editable: vscode.workspace.isTrusted !== false && !sourceMissing, trusted: vscode.workspace.isTrusted !== false,
         keywords: os.platform() === 'darwin' ? '⌘' : 'Ctrl+', activity: logic.activity,
         terminalProviders: navigation.terminalProviders(),
         proposal: codePreview.state(), undo: codePreview.undoState(), loading: !syntax.defs || busy, canUpdate: online && !busy && !sourceMissing &&
@@ -707,7 +707,9 @@ module.exports = function readerPanel({ engine, vscode, os, setting, connectionO
       panel = vscode.window.createWebviewPanel('yamori', path.basename(vscode.Uri.parse(navigation.uri).fsPath) + ' · Yamori', { viewColumn: navigation.column(), preserveFocus: false }, { enableScripts: true, retainContextWhenHidden: true, localResourceRoots: [] });
       if (context.extensionUri && vscode.Uri.joinPath) panel.iconPath = vscode.Uri.joinPath(context.extensionUri, 'media', 'yamori.png');
       panel.webview.html = panelHTML(context.globalState.get('readingPalette', 'auto'));
-      panel.onDidDispose(() => { panel = undefined; reader.dispose(); }, null, context.subscriptions);
+      // Granting trust turns editing back on, so the open panel redraws.
+      const trustGranted = vscode.workspace.onDidGrantWorkspaceTrust?.(() => { if (panel) post(); });
+      panel.onDidDispose(() => { trustGranted?.dispose?.(); panel = undefined; reader.dispose(); }, null, context.subscriptions);
       panel.onDidChangeViewState?.(event => { if (!event.webviewPanel.visible) clearHighlight(); if (event.webviewPanel.active) { navigation.active(reader, event.webviewPanel); post(); } }, null, context.subscriptions);
       navigation.active(reader, panel);
       panel.webview.onDidReceiveMessage(async message => {
@@ -722,6 +724,7 @@ module.exports = function readerPanel({ engine, vscode, os, setting, connectionO
             case 'plan': await navigation.openPlan?.(source ? vscode.Uri.parse(source.uri) : undefined); break;
             case 'map': await navigation.openMap?.(source ? vscode.Uri.parse(source.uri) : undefined); break;
             case 'stages': await navigation.openStages?.(source ? vscode.Uri.parse(source.uri) : undefined); break;
+            case 'manageTrust': await vscode.commands.executeCommand('workbench.trust.manage'); break;
             case 'runTest': await runBlockTest(message); break;
             case 'closeRun': if (Number.isInteger(message.index)) { runControllers.get(message.index)?.abort(); const next = { ...runs }; delete next[message.index]; runs = next; post(); } break;
             case 'openSymbol': {
