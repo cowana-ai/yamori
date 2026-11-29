@@ -143,10 +143,31 @@ function tracePayload(db, part, ref, links = {}) {
   return { part, ref, rev: db.rev(), hops: [...best.values()].sort(order), alsoVia: alsoVia.sort(order).slice(0, 20) };
 }
 
+// What changed in one part: the pending changes with their stage, summary, commits and
+// step diffs (before/after pseudocode). The diffs travel only for the first `full`
+// items; the rest come one at a time (changePayload) when opened.
+function changeItem(db, graph, change, names, withDiff) {
+  const detail = change.detail || {};
+  const line = step => { const def = graph && stages.defFor(graph, step.file, step.symbol); return def ? def.start || def.line : undefined; };
+  return { id: change.id, stage_id: change.stage_id, stage_name: names.get(change.stage_id) || change.stage_id, summary: change.summary, at: change.at, base_sha: change.base_sha, head_sha: change.head_sha,
+    source: detail.source || '', files: detail.files || [], partial: !withDiff,
+    steps: (detail.steps || []).map(step => ({ file: step.file, symbol: step.symbol, line: line(step), ...(withDiff ? { before: step.before || '', after: step.after || '' } : {}) })) };
+}
+function changesPayload(db, graph, part, { full = 3 } = {}) {
+  const names = new Map(db.stages(part).map(stage => [stage.id, stage.name]));
+  const pending = db.changes(part, { status: 'pending' }).sort((a, b) => a.at < b.at ? 1 : -1);
+  return { part, rev: db.rev(), stages: db.stages(part).length, items: pending.map((change, index) => changeItem(db, graph, change, names, index < full)) };
+}
+function changePayload(db, graph, part, id) {
+  const change = db.change(id);
+  if (!change || change.workflow_id !== part) return { part, id, missing: true, rev: db.rev() };
+  return { part, rev: db.rev(), item: changeItem(db, graph, change, new Map(db.stages(part).map(stage => [stage.id, stage.name])), true) };
+}
+
 // Expand all: today's full part payload, only when asked for.
 function expandPayload(db, graph, notes, part, links = {}) {
   return { part, rev: db.rev(), partFlow: system.partFlow(db, graph || { files: {} }, part), partDetail: system.partDetail(db, graph || { files: {} }, notes, part),
     partCalls: links.links, partBuiltFrom: links.builtFrom, partLayers: links.layers, partData: links.data };
 }
 
-module.exports = { stageEdges, edgesPayload, tracePayload, herePayload, systemPayload, stagePayload, stepPayload, expandPayload };
+module.exports = { changesPayload, changePayload, stageEdges, edgesPayload, tracePayload, herePayload, systemPayload, stagePayload, stepPayload, expandPayload };

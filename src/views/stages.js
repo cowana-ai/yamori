@@ -190,6 +190,11 @@ body.vscode-light:not([data-palette="slate"]) #stages-view .st-kind, body[data-p
 #stages-view .st-map-layers { display: grid; gap: 4px; padding-left: 20px; font-size: 12.5px; }
 #stages-view .st-map-tabs button[aria-selected="true"] { border-color: var(--map-focus); }
 #stages-view .st-map-foot { margin-top: 10px; gap: 6px; font-size: 12px; }
+#stages-view .st-map-card.changed { border-color: var(--map-changed); box-shadow: 0 0 0 1px var(--map-changed); background: color-mix(in srgb, var(--map-changed) 10%, var(--map-card)); }
+#stages-view .st-map-cell.dim.far.changes { opacity: .3; }
+#stages-view .st-map-change { margin: 0 0 12px; display: grid; gap: 6px; }
+#stages-view .st-map-change h3 { display: flex; margin: 0; font-size: 13px; }
+#stages-view .st-map-change textarea { font: inherit; font-size: 12px; }
 #stages-view .st-map-edge { fill: none; stroke-width: 1.6; }
 #stages-view .st-map-edge.in { stroke: var(--map-in); } #stages-view .st-map-head-in { fill: var(--map-in); }
 #stages-view .st-map-edge.out { stroke: var(--map-out); stroke-dasharray: 5 3; } #stages-view .st-map-head-out { fill: var(--map-out); }
@@ -1411,7 +1416,7 @@ function mountStages(root, post) {
       h('p', { class: 'st-muted st-foot' }, 'Not right? ', link('rebuild', {}, 'Map the system again'), ' (one AI call for the parts, plus one per part).')];
   }
   // The layered map (yamori.map.layered): its own module, sharing these helpers.
-  const layered = createLayeredView({ h, s, act, link, go, muted, spacer, plural, fileName, KIND, send, mapClient, ui, root, doc,
+  const layered = createLayeredView({ h, s, act, link, go, muted, spacer, plural, fileName, KIND, send, mapClient, ui, root, doc, diffBlock, lineDiff,
     getState: () => state, render: () => render(), empty: () => empty(), partFlowView: part => partFlowView(part) });
   function render() {
     const active = doc.activeElement, keep = active && /^st-(note|why|intent|system-note|flowsearch)$/.test(active.id || '') ? { id: active.id, value: active.value, start: active.selectionStart, end: active.selectionEnd } : undefined;

@@ -192,11 +192,11 @@ function createStages({ api, context, map, setting, gitOperationInProgress, exte
       vault: { obsidian: vault.obsidian, where: vault.obsidian ? path.basename(vault.vaultPath) + ' › Yamori › ' + vault.repo : '.yamori/notes in this project', dir: vault.dir, lastSync: item.lastSync } });
   // yamori.map.layered: the panel gets this small shell and asks for each map layer as
   // it opens it (map/* messages, mapRequest); otherwise one full state, as before.
-  const layered = () => setting('map.layered', false) === true;
+  const layered = () => setting('map.layered', true) !== false;
   function shellState(item) {
     if (!available()) return { unavailable: new StageDbUnavailable().message, layered: true };
     const db = dbFor(item, false), vault = notesOf(item), mapped = !!db && db.workflows().length > 0;
-    return { ...shellBase(item, vault), layered: true, mapped, part: item.workflowId, stage: item.open, rev: db ? db.rev() : 0, followEditor: setting('map.followEditor', true) !== false,
+    return { ...shellBase(item, vault), layered: true, mapped, part: item.workflowId, stage: item.open, rev: db ? db.rev() : 0, pending: db && item.workflowId ? db.pendingCount(item.workflowId) : 0, followEditor: setting('map.followEditor', true) !== false,
       ...(mapped ? {} : { estimate: estimateFor(item) }), ...(db ? { activity: { total: activity(db, { limit: 0 }).total } } : {}) };
   }
   function state(item) {
@@ -272,6 +272,8 @@ function createStages({ api, context, map, setting, gitOperationInProgress, exte
         case 'expand':
           if (!value.on) { reply({ part, on: false, rev: db.rev() }); return; }
           reply({ ...mapApi.expandPayload(db, graph, item.entry.notes, part, await linksFor(part)), on: true, layouts: layoutsFor(item) }); return;
+        case 'changes': reply(mapApi.changesPayload(db, graph, part)); return;
+        case 'change': reply(mapApi.changePayload(db, graph, part, Number(value.id))); return;
         // Edges and trace need the call tree: they wait for it (never shown half-built).
         case 'edges': reply(mapApi.edgesPayload(db, part, String(value.stage || ''), await linksFor(part))); return;
         case 'trace': reply(mapApi.tracePayload(db, part, String(value.ref || ''), await linksFor(part))); return;
@@ -632,6 +634,15 @@ function createStages({ api, context, map, setting, gitOperationInProgress, exte
         if (!['approved', 'rejected'].includes(message.status)) break;
         const decided = review.decide(db(), Number(message.id), message.status, typeof message.why === 'string' ? message.why : '', { headSha: await head(item) });
         try { notesOf(item).appendChange(db(), decided); } catch (error) { item.notice = 'The change log was not written: ' + error.message; }
+        break;
+      }
+      // Approve (or reject) every pending change of a part at once: one transaction.
+      case 'decideAll': {
+        if (!['approved', 'rejected'].includes(message.status)) break;
+        const sha = await head(item), why = typeof message.why === 'string' ? message.why : '';
+        const decided = db().transaction(() => db().changes(part, { status: 'pending' }).map(change => review.decide(db(), change.id, message.status, why, { headSha: sha })));
+        for (const change of decided) { try { notesOf(item).appendChange(db(), change); } catch (error) { item.notice = 'The change log was not written: ' + error.message; } }
+        item.notice = (message.status === 'approved' ? 'Approved ' : 'Rejected ') + decided.length + ' changes.';
         break;
       }
       case 'markReviewed': { const sha = await head(item); for (const workflow of db().workflows()) review.markReviewed(db(), workflow.id, sha); break; }

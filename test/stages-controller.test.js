@@ -62,7 +62,8 @@ async function setup({ obsidianConfig = '/nonexistent/obsidian.json', answers = 
   const graph = await project.scanFolder(root, undefined, new project.Indexer());
   const notes = { files: Object.fromEntries(Object.entries(graph.files).map(([rel, file]) => [rel, { hash: file.hash, purpose: 'Purpose of ' + rel, role: 'core', terms: [] }])) };
   const entry = { root: { fsPath: root, toString: () => 'file://' + root }, graph, notes, explanations: {} };
-  const model = fakeModel(), posted = [], settings = {};
+  // The earlier full-state panel unless a test turns the layered map on.
+  const model = fakeModel(), posted = [], settings = { 'map.layered': false };
   const map = {
     entryFor: async () => entry, entryForFile: async () => entry, rootFor: () => root,
     relative: (_entry, uri) => path.relative(root, uri.fsPath).split(path.sep).join('/'),
@@ -647,5 +648,40 @@ test('layered map: a cold call tree never delays the System layer; edges wait fo
     const edges = ctx.posted.find(message => message.type === 'map/edges');
     assert.equal(edges.req, 3); assert.ok(Array.isArray(edges.in) && Array.isArray(edges.out));
     slow = false;
+  } finally { ctx.cleanup(); }
+});
+
+test('What changed: changes on 3 stages light only those; approve and reject are recorded; the last decision marks the part reviewed and logs the Changes note', { skip }, async () => {
+  const ctx = await setup();
+  try {
+    await ctx.send({ type: 'buildSystem' });
+    ctx.settings['map.layered'] = true;
+    const db = ctx.item.db, part = 'email-helper', stagesOfPart = db.stages(part);
+    assert.ok(stagesOfPart.length >= 3);
+    const ids = stagesOfPart.slice(0, 3).map(stage => db.addChange({ workflow_id: part, stage_id: stage.id, summary: stage.name + ' now retries.', detail: { files: [db.steps(part, stage.id)[0].file], steps: [{ file: db.steps(part, stage.id)[0].file, symbol: db.steps(part, stage.id)[0].symbol, before: 'send once', after: 'send twice' }] } }));
+    ctx.posted.length = 0;
+    await ctx.send({ type: 'map/changes', req: 1, part });
+    const changes = ctx.posted.find(message => message.type === 'map/changes');
+    assert.deepEqual([...new Set(changes.items.map(item => item.stage_id))].sort(), stagesOfPart.slice(0, 3).map(stage => stage.id).sort(), 'only the changed stages');
+    assert.ok(changes.items.every(item => !item.partial && item.steps[0].after === 'send twice'), 'diffs for the first three');
+    assert.equal(ctx.screen.state(ctx.item).pending, undefined, 'the full state has no shell counter');
+    // One rejected with a reason, then the rest approved at once.
+    await ctx.send({ type: 'decide', part, id: ids[0], status: 'rejected', why: 'Retries hide real errors.' });
+    let row = db.change(ids[0]);
+    assert.equal(row.status, 'rejected'); assert.equal(row.why, 'Retries hide real errors.'); assert.ok(row.decided_at);
+    const before = db.workflow(part).reviewed_at;
+    await ctx.send({ type: 'decideAll', part, status: 'approved' });
+    assert.deepEqual(ids.slice(1).map(id => db.change(id).status), ['approved', 'approved']);
+    assert.equal(db.pendingCount(part), 0);
+    assert.ok(db.workflow(part).reviewed_at && db.workflow(part).reviewed_at !== before, 'the last decision marks the part reviewed');
+    const log = fs.readdirSync(path.join(ctx.root, '.yamori', 'notes', 'Changes'));
+    const text = fs.readFileSync(path.join(ctx.root, '.yamori', 'notes', 'Changes', log[0]), 'utf8');
+    assert.match(text, new RegExp(stagesOfPart[1].name + ' now retries\\. \\*\\*Approved\\.\\*\\*'));
+    assert.match(text, /Retries hide real errors\./);
+    // The shell counts what waits, so the panel can open What changed by itself.
+    db.addChange({ workflow_id: part, stage_id: stagesOfPart[0].id, summary: 'x', detail: {} });
+    ctx.item.workflowId = part;
+    ctx.posted.length = 0; ctx.screen.post(ctx.item);
+    assert.equal(ctx.posted.find(message => message.type === 'map/shell').state.pending, 1);
   } finally { ctx.cleanup(); }
 });

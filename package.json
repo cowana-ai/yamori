@@ -432,8 +432,8 @@
         },
         "yamori.map.layered": {
           "type": "boolean",
-          "default": false,
-          "description": "Preview: Your System loads one layer at a time (the stage cards first, then a stage's steps when you open it) instead of the whole part at once. Expand all still shows today's full diagram."
+          "default": true,
+          "description": "Your System as a layered map: stage cards first, then a stage's steps, then one step's pseudocode, each loaded when you open it, with edges, trace and What changed on demand. Off: the earlier single diagram of every step. Expand all still shows that full diagram."
         },
         "yamori.stages.autoUpdate": {
           "type": "boolean",

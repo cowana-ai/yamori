@@ -2,7 +2,7 @@
 
 ### Unreleased
 
-- **Layered map, step 1 (preview, `yamori.map.layered`, off by default).** Your System can load one layer at a time: opening the panel sends only a small shell and the stage cards; a stage's steps, one step's pseudocode and Expand all (today's full diagram) come when you open them, each tagged with a request id and the map's revision so late or repeated answers are skipped. With the setting off nothing changes.
+- **Your System is a layered map.** A part opens as stage cards you can read at a glance; click a stage for its steps in a side panel, double-click a step for its pseudocode (with math), and Back to return. The stage and step your editor cursor is in are marked. A selected stage shows what feeds it and what it feeds; Trace (T) follows one step through the whole part; What changed lights the changed stages and lets you approve or reject each change, or all at once. Each layer loads only when you open it, with no AI calls. `yamori.map.layered` turns it off (Expand all still shows the full diagram).
 - **No lost changes when you keep saving.** A save that interrupts an update no longer drops the files that update was handling: they are marked as changed at once and updated in the next run.
 - **Renames in Obsidian stick.** A step you rename in Obsidian keeps its new name even if a sync runs right after, or while VS Code was closed; it becomes a pinned name on the map.
 - **Steer needs a trusted workspace.** In Restricted Mode, Steer no longer previews (which sends code to your AI) or applies and undoes changes; the buttons say why. Giving the change to your agent still works.

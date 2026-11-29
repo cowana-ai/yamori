@@ -43,7 +43,7 @@ function routeEdge(layout, from, to, lane = 0) {
 const pathOf = points => points.map((point, index) => (index ? 'L' : 'M') + point[0].toFixed(1) + ' ' + point[1].toFixed(1)).join(' ');
 
 function createLayeredView(env) {
-  const { h, s, act, link, go, muted, spacer, plural, fileName, KIND, send, mapClient, ui, render, empty, partFlowView, root } = env;
+  const { h, s, act, link, go, muted, spacer, plural, fileName, KIND, send, mapClient, ui, render, empty, partFlowView, root, diffBlock, lineDiff } = env;
   const state = () => env.getState();
   const data = mapClient.data;
   const system = () => data.open?.req >= (data.system?.req ?? -1) ? data.open : data.system || data.open;
@@ -73,6 +73,7 @@ function createLayeredView(env) {
         h('span', { class: 'st-muted', role: 'status' }, st.busy || (stale ? plural(stale, 'stage') + ' stale' : plural(sys.stages.length, 'stage'))),
         spacer(),
         stale ? go('refresh', {}, 'Update stale', { disabled: !!st.busy, title: 'Update only the stages whose code changed' }) : act('refresh', {}, 'Update', { disabled: !!st.busy, title: 'Update only what changed in the code' }),
+        sys.parts.find(item => item.id === sys.part)?.pending && !ui.mapChanges ? go('mapChanges', {}, 'What changed · ' + sys.parts.find(item => item.id === sys.part).pending) : undefined,
         act('mapExpand', {}, ui.mapExpanded ? 'Back to stages' : 'Expand all', { title: ui.mapExpanded ? 'The stage cards (E)' : 'Every step of this part on one diagram (E)', 'aria-pressed': String(!!ui.mapExpanded) })) : undefined];
   }
   function notices(sys) {
@@ -91,20 +92,20 @@ function createLayeredView(env) {
     const label = 'Stage ' + (index + 1) + ' of ' + total + ', ' + item.name + ', ' + plural(item.steps, 'step') + (badge ? ', ' + badge.text.replace('● ', '') : '');
     const io = (item.input || '?') + ' → ' + (item.output || '?');
     return h('div', { class: 'st-map-cell' + (extra.dim ? ' dim ' + extra.dim : ''), role: 'listitem', style: 'left:' + place.x + 'px;top:' + place.y + 'px;width:' + layout.cardW + 'px;height:' + layout.cardH + 'px;' },
-      h('button', { class: 'st-map-card' + (item.stale ? ' stale' : '') + (isHere(item.id) ? ' here' : '') + (extra.selected ? ' on' : '') + (extra.compact ? ' compact' : ''), data: { act: 'mapStage', id: item.id, index },
+      h('button', { class: 'st-map-card' + (item.stale ? ' stale' : '') + (isHere(item.id) ? ' here' : '') + (extra.selected ? ' on' : '') + (extra.compact ? ' compact' : '') + (extra.changed ? ' changed' : ''), data: { act: extra.changed ? 'mapChangeStage' : 'mapStage', id: item.id, index },
         'aria-label': label, title: item.gist + '\n' + io, style: '--stripe:' + color(index) },
         h('span', { class: 'st-map-num' }, String(index + 1)),
         h('b', { class: 'st-map-name' }, item.name),
         badge && badge.kind !== 'here' ? h('span', { class: 'st-badge st-map-badge ' + badge.kind }, badge.text) : undefined,
         // Shown by the .here class only when no stronger badge is on the card.
         !item.pending && !item.stale ? h('span', { class: 'st-badge st-map-badge here st-map-herebadge' }, hereText()) : undefined,
-        h('span', { class: 'st-map-gist' }, item.gist),
+        h('span', { class: 'st-map-gist' }, extra.summary || item.gist),
         extra.compact ? undefined : h('span', { class: 'st-map-io' }, io),
         h('span', { class: 'st-map-meta' }, plural(item.steps, 'step') + (item.files[0] && !extra.compact ? ' · ' + fileName(item.files[0]) + (item.fileCount > 1 ? ' +' + (item.fileCount - 1) : '') : ''))),
       item.stale && !extra.compact ? link('refreshStage', { part: sys.part, stage: item.id }, 'Update', { class: 'st-map-update', title: 'Update this stage from its code' }) : undefined);
   }
   // The System layer: cards in reading order with flow arrows under them.
-  function grid(sys, { compact = false, selected, dimOf = () => undefined, overlay = () => [] } = {}) {
+  function grid(sys, { compact = false, selected, dimOf = () => undefined, overlay = () => [], extraOf } = {}) {
     const width = lastWidth = root.clientWidth || 900;
     // Beside the Stage panel (40%, 360–520 px) the compact map gets what is left.
     const room = compact && width >= 760 ? width - Math.max(360, Math.min(520, width * 0.4)) - 30 : width - 16;
@@ -118,7 +119,7 @@ function createLayeredView(env) {
       overlay(layout).map(edge => s('path', { d: pathOf(edge.points), class: 'st-map-edge ' + edge.kind, 'marker-end': 'url(#st-map-arrow-' + (edge.kind === 'trace' ? 'in' : edge.kind) + ')' }, edge.title ? s('title', {}, edge.title) : undefined)));
     svg.setAttribute('height', layout.height + layout.gapY);
     return h('div', { class: 'st-map-grid' + (compact ? ' compact' : ''), role: 'list', data: compact ? { act: 'mapBack' } : {}, 'aria-label': 'Stages of ' + (sys.parts.find(item => item.id === sys.part)?.name || 'this part'), style: 'width:' + layout.width + 'px;height:' + layout.height + 'px' },
-      svg, sys.stages.map((item, index) => card(item, index, layout.positions[index], layout, sys, { compact, selected: item.id === selected, dim: dimOf(item, index) })));
+      svg, sys.stages.map((item, index) => card(item, index, layout.positions[index], layout, sys, { compact, selected: item.id === selected, dim: dimOf(item, index), ...(extraOf ? extraOf(item) : {}) })));
   }
   function skeleton() {
     const layout = gridLayout(6, root.clientWidth || 900);
@@ -277,6 +278,39 @@ function createLayeredView(env) {
     edges.out.forEach((edge, index) => { const to = stageIndex(sys, edge.to); if (to >= 0) out.push({ kind: 'out', points: routeEdge(layout, at, to, index - 2), title: (edge.label || edge.kind) + ' out of this stage' }); });
     return out;
   }
+  // --- What changed: pending changes lit on the map, reviewed in the panel ---
+  function changesLayer(sys) {
+    const payload = data.changes && data.changes.part === sys.part ? data.changes : undefined;
+    if (!payload) return [muted('Loading the changes…')];
+    const scoped = ui.mapChanges?.stage, items = payload.items.filter(item => !scoped || item.stage_id === scoped);
+    const byStage = new Map(); for (const item of payload.items) (byStage.get(item.stage_id) || byStage.set(item.stage_id, []).get(item.stage_id)).push(item);
+    const newest = payload.items[0], when = newest ? new Date(newest.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
+    const shas = newest?.base_sha || newest?.head_sha ? (newest.base_sha || '?').slice(0, 7) + ' → ' + (newest.head_sha || 'now').slice(0, 7) : '';
+    const banner = h('div', { class: 'st-upgrade st-map-changes-banner', role: 'status' },
+      h('div', {}, h('b', {}, byStage.size + ' of ' + payload.stages + ' stages changed'), ' ', muted((newest?.source ? newest.source + ' · ' : 'Found ') + when + (shas ? ' · ' + shas : ''))),
+      h('div', { class: 'st-row' }, payload.items.length > 1 ? go('decideAll', { part: sys.part, status: 'approved' }, 'Approve all') : undefined, link('mapChangesExit', {}, 'Show all stages')));
+    const extraOf = item => byStage.has(item.id) ? { changed: true, summary: byStage.get(item.id)[0].summary + (byStage.get(item.id).length > 1 ? ' (+' + (byStage.get(item.id).length - 1) + ' more)' : '') } : {};
+    const dimOf = item => byStage.has(item.id) ? undefined : 'far changes';
+    const cardFor = item => {
+      const full = item.partial ? (data.change?.item?.id === item.id ? data.change.item : undefined) : item;
+      const lines = full ? full.steps.flatMap(step => [{ kind: 'meta', text: step.symbol + ' · ' + fileName(step.file) }, ...lineDiff(step.before, step.after)]) : [];
+      const all = (ui.mapDiffAll || {})[item.id], shown = all ? lines : lines.slice(0, 6);
+      return h('article', { class: 'st-card st-map-change', 'aria-label': 'Change to ' + item.stage_name },
+        h('h3', {}, item.stage_name, spacer(), muted(new Date(item.at).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }))),
+        h('p', {}, item.summary),
+        item.files.length ? muted(item.files.map(fileName).join(' · ')) : undefined,
+        full ? [diffBlock(shown), lines.length > 6 ? link('mapDiffAll', { id: item.id }, all ? 'Show less' : 'Show all ' + lines.length + ' lines') : undefined]
+          : link('mapLoadChange', { id: item.id }, 'Show the diff'),
+        h('textarea', { id: 'st-map-why-' + item.id, rows: 1, placeholder: 'Why (optional, kept in the change log)' }),
+        h('div', { class: 'st-row' }, go('mapDecide', { id: item.id, status: 'approved' }, 'Approve'), act('mapDecide', { id: item.id, status: 'rejected' }, 'Reject'), act('diff', { id: item.id }, 'Open diff'), spacer(), muted('goes to Changes/' + new Date().toISOString().slice(0, 10) + '.md')));
+    };
+    return [banner, h('div', { class: 'st-map-split' },
+      h('div', { class: 'st-map-left' }, grid(sys, { compact: true, dimOf, extraOf })),
+      h('aside', { class: 'st-map-panel', 'aria-label': 'What changed' }, h('p', { class: 'st-eyebrow' }, scoped ? 'Changes to this stage' : 'What changed'),
+        scoped ? link('mapChangesAll', {}, 'All changed stages') : undefined, items.map(cardFor)))];
+  }
+  function enterChanges(stage) { ui.mapChanges = { stage }; ui.mapStage = undefined; ui.mapStepOpen = undefined; ui.mapTrace = undefined; mapClient.ask('changes', { part: partNow() }, state().rev); render(); }
+  function exitChanges(toast) { ui.mapChanges = undefined; if (toast) { ui.mapToast = toast; setTimeout(() => { if (ui.mapToast === toast) { ui.mapToast = undefined; render(); } }, 3000); } render(); }
   function stageLayer(sys) {
     const wide = (root.clientWidth || 900) >= 760, near = neighbours(sys, ui.mapStage), close = new Set([...near.before, ...near.after]);
     const dimOf = item => item.id === ui.mapStage ? undefined : close.has(item.id) ? 'near' : 'far';
@@ -329,6 +363,9 @@ function createLayeredView(env) {
   }
   function body() {
     const st = state(), sys = system();
+    // New changes waiting (after an update or a Steer apply): show them.
+    if (sys && st.pending > (ui.mapPendingSeen ?? st.pending) && !ui.mapChanges) { ui.mapPendingSeen = st.pending; enterChanges(undefined); return [header(sys)]; }
+    if (st.pending !== undefined) ui.mapPendingSeen = st.pending;
     // Reopening the panel returns to the stage that was open.
     if (!ui.mapRestored && sys) { ui.mapRestored = true; if (st.stage && !ui.mapStage && sys.stages.some(item => item.id === st.stage)) { ui.mapStage = st.stage; mapClient.ask('stage', { part: sys.part, stage: st.stage }, st.rev); } }
     if (st.unavailable) return [h('div', { class: 'st-empty' }, h('p', { class: 'st-error' }, st.unavailable))];
@@ -345,9 +382,14 @@ function createLayeredView(env) {
     }
     const openStageCard = ui.mapStage && sys.stages.find(item => item.id === ui.mapStage);
     if (ui.mapTrace) return [header(sys), breadcrumb(sys, openStageCard, 'trace'), notices(sys), traceLayer(sys)];
+    if (ui.mapChanges) {
+      // The last decision empties the queue: back to the map, with a short note.
+      if (data.changes?.part === sys.part && data.changes.items.length === 0) { exitChanges('All changes reviewed.'); return [header(sys)]; }
+      return [header(sys), notices(sys), changesLayer(sys)];
+    }
     if (openStageCard && ui.mapStepOpen !== undefined) { const row = data.stage?.steps?.find(item => item.position === ui.mapStepOpen); return [header(sys), breadcrumb(sys, openStageCard, row?.symbol || 'step ' + (ui.mapStepOpen + 1)), notices(sys), stepLayer(sys)]; }
     if (openStageCard) return [header(sys), breadcrumb(sys, openStageCard), notices(sys), stageLayer(sys)];
-    return [header(sys), notices(sys), legend(sys), grid(sys), hereStatus(sys)];
+    return [header(sys), ui.mapToast ? h('p', { class: 'st-notice', role: 'status' }, ui.mapToast) : undefined, notices(sys), legend(sys), grid(sys), hereStatus(sys)];
   }
 
   // Clicks the layered map handles itself; anything else goes to the controller.
@@ -380,6 +422,13 @@ function createLayeredView(env) {
       case 'mapStepBack': closeStep(); return true;
       case 'mapStepGo': { const next = (ui.mapStepOpen ?? 0) + Number(d.by); if (next >= 0 && next < (data.stage?.steps?.length || 0)) openStep(ui.mapStage, next); return true; }
       case 'mapTab': ui.mapTab = d.tab; render(); return true;
+      case 'mapChanges': enterChanges(d.stage || undefined); return true;
+      case 'mapChangesAll': enterChanges(undefined); return true;
+      case 'mapChangeStage': ui.mapChanges = { stage: d.id }; render(); return true;
+      case 'mapChangesExit': exitChanges(); return true;
+      case 'mapDiffAll': ui.mapDiffAll = { ...(ui.mapDiffAll || {}), [d.id]: !(ui.mapDiffAll || {})[d.id] }; render(); return true;
+      case 'mapLoadChange': mapClient.ask('change', { part: partNow(), id: Number(d.id) }, state().rev); return true;
+      case 'mapDecide': { const why = root.querySelector('#st-map-why-' + d.id)?.value || ''; send('decide', { id: Number(d.id), status: d.status, why }); return true; }
       case 'jump': send('jump', { file: d.file, line: Number(d.line), endLine: Number(d.end) || undefined }); return true;
       case 'mapAddNote': { const field = root.querySelector('#st-map-note'), text = field?.value.trim(); if (!text) return true; send('addNote', { part: d.part, stage: d.stage, text }); field.value = ''; return true; }
       default: return false;
@@ -430,6 +479,7 @@ function createLayeredView(env) {
       mapClient.ask('system', { part: partNow() }, message.rev);
       if (ui.mapStage) mapClient.ask('stage', { part: partNow(), stage: ui.mapStage }, message.rev);
       if (ui.mapStage) mapClient.ask('edges', { part: partNow(), stage: ui.mapStage }, message.rev);
+      if (ui.mapChanges) mapClient.ask('changes', { part: partNow() }, message.rev);
       if (ui.mapStepOpen !== undefined) mapClient.ask('step', { part: partNow(), stage: ui.mapStage, position: ui.mapStepOpen }, message.rev);
       if (ui.mapExpanded) mapClient.ask('expand', { part: partNow(), on: true }, message.rev);
       return;
