@@ -1,4 +1,5 @@
 'use strict';
+require('./helpers/user-dir');
 const test = require('node:test'), assert = require('node:assert/strict');
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
 const project = require('../src/project/graph');
@@ -422,4 +423,30 @@ test('Your System says when the map no longer matches the code: edits in progres
     assert.ok(state.system.parts.find(part => part.name === 'Email helper').stale > 0, 'the changed steps are marked out of date');
     assert.equal(ctx.calls.filter(prompt => /Code behind one stage changed/.test(prompt)).length, 0, 'with auto update off nothing is re-read until you press Update');
   } finally { Object.assign(timing, saved); ctx.cleanup(); }
+});
+
+test('migration moves the provider to user config, drops cliPath, clears DB keys', { skip }, () => {
+  const { StageDb } = require('../src/stages/db');
+  const { readProjectConfig, writeProjectConfig, projectConfigPath } = require('../src/stages/user-config');
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'yamori-migrate-')), root = path.join(temp, 'shop');
+  try {
+    const file = path.join(root, '.yamori', 'yamori.db');
+    let db = new StageDb(file);
+    db.setMeta('connection:cheap', JSON.stringify({ provider: 'codex', model: 'gpt-5-mini', effort: 'low', cliPath: '/tmp/evil' }));
+    db.setMeta('vault_root', '/tmp/elsewhere');
+    db.setMeta('schema_version', '2'); db.close();
+    db = new StageDb(file);
+    assert.deepEqual(readProjectConfig(root), { connection: { provider: 'codex', model: 'gpt-5-mini', effort: 'low' } }, 'provider kept, cliPath and a foreign folder dropped');
+    assert.equal(db.meta('connection:cheap'), undefined); assert.equal(db.meta('vault_root'), undefined);
+    assert.equal(db.meta('schema_version'), '3');
+    assert.ok(!fs.readFileSync(projectConfigPath(root), 'utf8').includes('/tmp/evil'));
+    db.close();
+    // The user's own settings win over anything a database brings later.
+    writeProjectConfig(root, { connection: { provider: 'claude', model: 'sonnet' } });
+    db = new StageDb(file); db.setMeta('connection:cheap', JSON.stringify({ provider: 'cursor', model: 'x' })); db.close();
+    db = new StageDb(file);
+    assert.equal(readProjectConfig(root).connection.provider, 'claude');
+    assert.equal(db.meta('connection:cheap'), undefined, 'removed on every open, even when present again');
+    db.close();
+  } finally { fs.rmSync(temp, { recursive: true, force: true }); }
 });

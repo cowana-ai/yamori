@@ -12,7 +12,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { PROJECT_DIR, PROJECT_FILES } = require('../config');
 
-const SCHEMA_VERSION = 2;
+const SCHEMA_VERSION = 3;
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS meta (
   key   TEXT PRIMARY KEY,
@@ -150,7 +150,29 @@ class StageDb {
     // v2: a workflow is a named part of the system; a step says in plain words what it does.
     this.addColumns('workflows', { name: 'TEXT', summary: 'TEXT', folder: 'TEXT', position: 'INTEGER' });
     this.addColumns('steps', { what: 'TEXT', details: 'TEXT', depth: 'INTEGER', parent: 'TEXT' });
+    this.dropRepoSettings();
     this.setMeta('schema_version', String(SCHEMA_VERSION));
+  }
+  // v3: the AI provider and the notes folder are the user's settings (user-config.js),
+  // never the project's: a committed database could name a program to run or a folder
+  // to write to. Earlier values move over once, checked (no CLI path), and are deleted
+  // here, on every open, wherever they came from.
+  dropRepoSettings() {
+    const rows = this.db.prepare("SELECT key, value FROM meta WHERE key IN ('connection:cheap', 'vault_root')").all();
+    if (!rows.length) return;
+    if (this.file !== ':memory:' && path.basename(path.dirname(this.file)) === PROJECT_DIR) {
+      try {
+        const { readProjectConfig, writeProjectConfig, cleanConnection } = require('./user-config');
+        const { allowedNotesDir } = require('./vault');
+        const root = path.dirname(path.dirname(this.file)), have = readProjectConfig(root), patch = {};
+        const old = Object.fromEntries(rows.map(item => [item.key, item.value]));
+        let connection; try { connection = cleanConnection(JSON.parse(old['connection:cheap'] || 'null')); } catch { /* Unreadable: dropped. */ }
+        if (!have.connection && connection) patch.connection = connection;
+        if (!have.vaultDir && allowedNotesDir(old.vault_root, root)) patch.vaultDir = old.vault_root;
+        if (Object.keys(patch).length) writeProjectConfig(root, patch);
+      } catch { /* The founder's next stage run writes them again. */ }
+    }
+    this.db.exec("DELETE FROM meta WHERE key IN ('connection:cheap', 'vault_root')");
   }
   addColumns(table, columns) {
     const have = new Set(this.db.prepare(`PRAGMA table_info(${table})`).all().map(column => column.name));

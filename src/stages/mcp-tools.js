@@ -12,7 +12,8 @@ const { render } = require('../prompts');
 const describe = require('../prompts').descriptions('stages/tools');
 const stages = require('./generate');
 const review = require('./review');
-const { Vault, vaultRoot } = require('./vault');
+const { Vault, allowedNotesDir } = require('./vault');
+const { readProjectConfig, cleanConnection } = require('./user-config');
 
 const object = (properties, required = []) => ({ type: 'object', properties, additionalProperties: false, ...(required.length ? { required } : {}) });
 const WORKFLOW = { type: 'string', description: 'Workflow id from list_stages (optional when the project has one workflow).' };
@@ -40,6 +41,9 @@ const PROPOSE_SCHEMA = {
 };
 const RATE = { minIntervalMs: 30000, perDay: 20 };
 
+// A custom CLI location the user put in their agent's MCP config (env), if any.
+const cliPathFromEnv = (provider, env = process.env) => { const value = env['YAMORI_' + provider.toUpperCase() + '_PATH']; return typeof value === 'string' && path.isAbsolute(value.trim()) ? value.trim() : undefined; };
+
 function createStageTools({ root, requestStructured, now = () => Date.now() }) {
   let db;
   const database = () => {
@@ -50,11 +54,11 @@ function createStageTools({ root, requestStructured, now = () => Date.now() }) {
     }
     return db;
   };
+  // The notes folder comes from the user's own settings, and only a folder Yamori
+  // made for this project counts; never from the project's database.
   const vault = () => {
-    const dir = database().meta('vault_root');
-    const local = vaultRoot({ root: root() });
-    const instance = new Vault({ root: root() });
-    if (dir && dir !== local) { instance.dir = dir; instance.obsidian = true; }
+    const instance = new Vault({ root: root() }), dir = readProjectConfig(root()).vaultDir;
+    if (dir && allowedNotesDir(dir, root()) && dir !== instance.dir) { instance.dir = dir; instance.obsidian = true; }
     return instance;
   };
   function workflowOf(name) {
@@ -134,8 +138,13 @@ function createStageTools({ root, requestStructured, now = () => Date.now() }) {
     async propose_change({ graph, explanations }, { workflow, stage, intent }) {
       if (typeof intent !== 'string' || !intent.trim()) throw new Error('Say what should change.');
       const workflowId = workflowOf(workflow), found = stageOf(workflowId, stage), base = database();
-      const config = JSON.parse(base.meta('connection:cheap') || 'null');
-      if (!config?.provider || !requestStructured) throw new Error('propose_change needs Yamori in VS Code to have used an AI provider for stages first. Use get_stage instead.');
+      // Provider, model and effort from the user's own settings (never the repo). The CLI is
+      // found the usual way (PATH, known install folders), or from YAMORI_<PROVIDER>_PATH that
+      // the user's agent config sets for this server; nothing names a program from the project.
+      const saved = cleanConnection(readProjectConfig(root()).connection);
+      if (!saved || !requestStructured) throw new Error('propose_change needs Yamori in VS Code to have used an AI provider for stages first. Use get_stage instead.');
+      const cliPath = cliPathFromEnv(saved.provider);
+      const config = { ...saved, ...(cliPath ? { cliPath } : {}) };
       // Rate limit: agents may call tools in loops.
       const today = base.all("SELECT at FROM model_calls WHERE trigger = 'mcp.propose_change' AND day = ? ORDER BY id DESC", dayOf(new Date(now())));
       if (today.length >= RATE.perDay) throw new Error(`propose_change is limited to ${RATE.perDay} calls a day. Use get_stage.`);
@@ -163,4 +172,4 @@ function createStageTools({ root, requestStructured, now = () => Date.now() }) {
   return { handlers, allSteps, close() { if (db) closeStageDb(db.file); db = undefined; } };
 }
 
-module.exports = { createStageTools, STAGE_READ_TOOLS, STAGE_WRITE_TOOLS, PROPOSE_SCHEMA, RATE };
+module.exports = { cliPathFromEnv, createStageTools, STAGE_READ_TOOLS, STAGE_WRITE_TOOLS, PROPOSE_SCHEMA, RATE };

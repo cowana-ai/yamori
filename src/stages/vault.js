@@ -19,6 +19,15 @@ function vaultRoot({ vaultPath, root }) {
   const repo = path.basename(root);
   return vaultPath ? path.join(vaultPath, 'Yamori', safeName(repo)) : path.join(root, PROJECT_DIR, PROJECT_FILES.notes);
 }
+// A notes folder Yamori may write to for this project: its own .yamori/notes, or a
+// Yamori/<project> folder that already exists. Anything else (a path read from a
+// committed file, say) falls back to .yamori/notes.
+function allowedNotesDir(dir, root) {
+  if (typeof dir !== 'string' || !path.isAbsolute(dir)) return false;
+  const local = vaultRoot({ root }), resolved = path.resolve(dir);
+  if (resolved === path.resolve(local)) return true;
+  return path.basename(resolved) === safeName(path.basename(root)) && path.basename(path.dirname(resolved)) === 'Yamori' && fs.existsSync(resolved) && fs.statSync(resolved).isDirectory();
+}
 // File names Obsidian and every OS accept.
 function safeName(text) {
   return String(text || '').replace(/[\\/:*?"<>|#^[\]]/g, '-').replace(/\s+/g, ' ').trim().replace(/^\.+/, '').slice(0, 80) || 'untitled';
@@ -397,4 +406,4 @@ function removeEmpty(dir) {
   try { if (!fs.readdirSync(dir).length) fs.rmdirSync(dir); } catch { /* Not empty. */ }
 }
 
-module.exports = { Vault, vaultRoot, parseNote, mergeNote, freeText, safeName, START, END, codeLinks };
+module.exports = { allowedNotesDir, Vault, vaultRoot, parseNote, mergeNote, freeText, safeName, START, END, codeLinks };

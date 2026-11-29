@@ -13,6 +13,7 @@ const { createRun, activity } = require('./budget');
 const stages = require('./generate');
 const system = require('./system');
 const { createStageScheduler } = require('./scheduler');
+const { writeProjectConfig } = require('./user-config');
 const review = require('./review');
 const { Vault } = require('./vault');
 const steer = require('./steer');
@@ -40,7 +41,7 @@ function createStages({ api, context, map, setting, gitOperationInProgress, exte
     // The database is derived and local: keep it out of commits.
     try { const ignore = path.join(item.root, PROJECT_DIR, '.gitignore'); if (!fs.existsSync(ignore)) fs.writeFileSync(ignore, [PROJECT_FILES.db, PROJECT_FILES.db + '-*', PROJECT_FILES.agentDone, ''].join('\n')); } catch { /* Best effort. */ }
     if (!item.workflowId) item.workflowId = item.db.meta('last_workflow') || undefined;
-    try { item.db.setMeta('vault_root', vaultFor(item).dir); } catch { /* Notes are optional. */ }
+    try { vaultFor(item); } catch { /* Notes are optional. */ }
     // An agent's MCP `done` touches .yamori/agent-done: settle the burst now.
     try { item.doneWatch = fs.watch(path.dirname(file), (_event, name) => { if (String(name) === PROJECT_FILES.agentDone) item.scheduler.done(); }); }
     catch { /* Without the watch, the idle timer still settles the burst. */ }
@@ -71,7 +72,8 @@ function createStages({ api, context, map, setting, gitOperationInProgress, exte
       try { if (fs.existsSync(from)) { fs.cpSync(from, item.vault.dir, { recursive: true, force: false, errorOnExist: false }); fs.rmSync(from, { recursive: true, force: true }); } } catch { /* The old notes stay where they were. */ }
     }
     item.vaultWatch?.close(); item.vaultWatch = undefined;
-    try { item.db?.setMeta('vault_root', item.vault.dir); } catch { /* No database yet. */ }
+    // Agents' add_note (MCP, outside VS Code) finds the notes folder in the user's own settings, never in the repo.
+    try { writeProjectConfig(item.root, { vaultDir: item.vault.dir }); } catch { /* Agents then use .yamori/notes. */ }
     if (item.db) sync(item);
     return item.vault;
   }
@@ -115,8 +117,9 @@ function createStages({ api, context, map, setting, gitOperationInProgress, exte
     // Stage work (mapping, step writing, updates) is simple and structured: low
     // reasoning effort cut output tokens in half and time by about 3x in testing.
     const connection = tier === 'cheap' ? { ...(await map.connection(tier)), effort: 'low' } : await map.connection(tier);
-    // Agents' propose_change (MCP, outside VS Code) uses the same provider.
-    try { for (const item of projects.values()) if (item.db && tier === 'cheap') { item.db.setMeta('connection:cheap', JSON.stringify({ provider: connection.provider, model: connection.model || '', effort: connection.effort ?? null, cliPath: connection.cliPath || '' })); } } catch { /* Agents fall back to get_stage. */ }
+    // Agents' propose_change (MCP, outside VS Code) uses the same provider, read from the
+    // user's own settings. The CLI path is never stored: the MCP server finds the CLI itself.
+    try { for (const item of projects.values()) if (item.db && tier === 'cheap') writeProjectConfig(item.root, { connection: { provider: connection.provider, model: connection.model || '', effort: connection.effort ?? null } }); } catch { /* Agents fall back to get_stage. */ }
     return {
       provider: connection.provider, model: connection.model,
       request: async ({ prompt, schema, signal }) => {

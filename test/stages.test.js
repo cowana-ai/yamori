@@ -1,4 +1,5 @@
 'use strict';
+require('./helpers/user-dir');
 const test = require('node:test'), assert = require('node:assert/strict');
 const path = require('node:path');
 const project = require('../src/project/graph');

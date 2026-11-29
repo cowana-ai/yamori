@@ -11,7 +11,9 @@
 //   builds the project's map itself, keeps it current, mirrors pseudocode into
 //   <project>/.yamori/ and lets the agent save pseudocode for files that have
 //   none, so the user does not have to generate it later.
-// It never runs project code or reads outside the project folder.
+// It never runs project code, and never takes a program to run or a folder to
+// write to from the project: outside the project folder it reads only the user's
+// own Yamori settings (~/.yamori/projects, see stages/user-config.js).
 const fs = require('node:fs');
 const path = require('node:path');
 const project = require('./graph');

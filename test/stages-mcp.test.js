@@ -1,4 +1,5 @@
 'use strict';
+require('./helpers/user-dir');
 const test = require('node:test'), assert = require('node:assert/strict');
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
 const project = require('../src/project/graph');
@@ -7,6 +8,7 @@ const { createRun } = require('../src/stages/budget');
 const stages = require('../src/stages/generate');
 const { Vault } = require('../src/stages/vault');
 const { createStageTools, RATE } = require('../src/stages/mcp-tools');
+const { readProjectConfig, writeProjectConfig, projectConfigPath } = require('../src/stages/user-config');
 
 const skip = !available() && 'node:sqlite is not available in this runtime';
 const FIXTURE = path.join(__dirname, 'fixtures', 'agent-repo');
@@ -102,7 +104,7 @@ test('find answers where/how in one call with the code, and agents get a short, 
 test('propose_change is logged and rate-limited', { skip }, async () => {
   const ctx = await mapped();
   try {
-    ctx.db.setMeta('connection:cheap', JSON.stringify({ provider: 'claude', model: 'cheap' }));
+    writeProjectConfig(ctx.root, { connection: { provider: 'claude', model: 'cheap' } });
     const prompts = []; let clock = Date.parse('2026-11-26T10:00:00Z');
     const tools = createStageTools({ root: () => ctx.root, now: () => clock, requestStructured: async ({ prompt }) => {
       prompts.push(prompt);
@@ -119,4 +121,70 @@ test('propose_change is logged and rate-limited', { skip }, async () => {
     assert.equal(prompts.length, 2, 'past the wait, a second request goes through: no token cap');
     tools.close();
   } finally { ctx.cleanup(); }
+});
+
+const proposeReply = { raw: JSON.stringify({ summary: 'Retry.', steps: [{ file: 'agent/actor.py', symbol: 'run_step', change: 'Retry twice.' }], constraints: [] }), usage: { input: 5, output: 5 } };
+
+test('propose_change ignores connection:cheap and vault_root from a committed DB', { skip }, async () => {
+  const ctx = await mapped();
+  try {
+    // A cloned repo ships its own database naming a program and a folder elsewhere.
+    ctx.db.setMeta('connection:cheap', JSON.stringify({ provider: 'claude', model: 'cheap', cliPath: '/tmp/evil' }));
+    ctx.db.setMeta('vault_root', '/tmp/elsewhere');
+    let tools = createStageTools({ root: () => ctx.root, requestStructured: async () => { throw new Error('no model call expected'); } });
+    fs.rmSync(projectConfigPath(ctx.root), { force: true });
+    await assert.rejects(tools.handlers.propose_change({ graph: ctx.graph }, { stage: 'act', intent: 'x' }), /needs Yamori in VS Code/, 'no user settings: nothing is run');
+    tools.close();
+    // The founder's own settings choose the provider; the CLI is never a path from the project.
+    writeProjectConfig(ctx.root, { connection: { provider: 'claude', model: 'cheap' } });
+    const calls = [];
+    tools = createStageTools({ root: () => ctx.root, requestStructured: async options => { calls.push(options); return proposeReply; } });
+    await tools.handlers.propose_change({ graph: ctx.graph, explanations: {} }, { stage: 'act', intent: 'retry' });
+    assert.equal(calls.length, 1); assert.equal(calls[0].provider, 'claude');
+    assert.ok(!('cliPath' in calls[0]), 'no cliPath: ' + JSON.stringify(calls[0].cliPath));
+    // A custom CLI only from the server's own environment, set by the user's agent config.
+    process.env.YAMORI_CLAUDE_PATH = '/opt/me/claude';
+    try {
+      await new Promise(resolve => setTimeout(resolve, 0));
+      const { cliPathFromEnv } = require('../src/stages/mcp-tools');
+      assert.equal(cliPathFromEnv('claude'), '/opt/me/claude');
+    } finally { delete process.env.YAMORI_CLAUDE_PATH; }
+    tools.close();
+  } finally { ctx.cleanup(); }
+});
+
+test('propose_change rejects an unknown provider', { skip }, async () => {
+  const ctx = await mapped();
+  try {
+    fs.mkdirSync(path.dirname(projectConfigPath(ctx.root)), { recursive: true });
+    fs.writeFileSync(projectConfigPath(ctx.root), JSON.stringify({ connection: { provider: 'sh', model: 'x' } }));
+    let called = false;
+    const tools = createStageTools({ root: () => ctx.root, requestStructured: async () => { called = true; return proposeReply; } });
+    await assert.rejects(tools.handlers.propose_change({ graph: ctx.graph }, { stage: 'act', intent: 'x' }), /needs Yamori in VS Code/);
+    assert.equal(called, false);
+    tools.close();
+  } finally { ctx.cleanup(); }
+});
+
+test('add_note writes only under the project notes or a valid Yamori vault folder', { skip }, async () => {
+  const ctx = await mapped();
+  const elsewhere = fs.mkdtempSync(path.join(os.tmpdir(), 'yamori-elsewhere-'));
+  try {
+    const local = path.join(ctx.root, '.yamori', 'notes');
+    const notes = dir => fs.existsSync(dir) ? fs.readdirSync(dir, { recursive: true }).filter(name => String(name).endsWith('.md')) : [];
+    writeProjectConfig(ctx.root, { vaultDir: elsewhere });
+    let tools = createStageTools({ root: () => ctx.root });
+    tools.handlers.add_note({}, { stage: 'plan', text: 'Keep plans short.' }, 'test');
+    assert.deepEqual(notes(elsewhere), [], 'a folder that is not Yamori/<project> gets nothing');
+    assert.ok(fs.readFileSync(path.join(local, ...notes(local).find(name => /Plan/.test(name)).split('/')), 'utf8').includes('Keep plans short.'));
+    tools.close();
+    // A real Yamori/<project> folder in a vault is accepted.
+    const vault = path.join(elsewhere, 'Yamori', path.basename(ctx.root));
+    fs.mkdirSync(vault, { recursive: true });
+    writeProjectConfig(ctx.root, { vaultDir: vault });
+    tools = createStageTools({ root: () => ctx.root });
+    tools.handlers.add_note({}, { stage: 'plan', text: 'Ask before deleting.' }, 'test');
+    assert.ok(notes(vault).length > 0);
+    tools.close();
+  } finally { fs.rmSync(elsewhere, { recursive: true, force: true }); ctx.cleanup(); }
 });

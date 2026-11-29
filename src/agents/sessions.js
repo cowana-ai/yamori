@@ -77,7 +77,7 @@ module.exports = function agentSessions({ vscode, os, engine, connectionOptions,
       const { model } = connectionOptions(context.globalState, provider, api);
       if (provider !== chosen) api.window.showInformationMessage?.('Yamori: ' + PROVIDERS[chosen] + '’s terminal CLI (`' + BINARIES[chosen] + '`) is not installed, so your chat uses ' + PROVIDERS[provider] + '. Install it or pick another AI in Yamori: Set Up AI.');
       const launcher = await writeLauncher(context, api);
-      const server = { command: launcher.runtime, args: [launcher.launcher], env: { ...NODE_RUNTIME_ENV } };
+      const server = { command: launcher.runtime, args: [launcher.launcher], env: serverEnv(api) };
       let args;
       if (provider === 'claude') {
         const key = AGENT_SESSION.stateKey + entry.root.toString();
@@ -90,7 +90,7 @@ module.exports = function agentSessions({ vscode, os, engine, connectionOptions,
         // first message, and Yamori's tools come from ~/.cursor/mcp.json (Connect agents).
         args = ['--approve-mcps', ...(model ? ['--model', model] : []), '--', SESSION_RULES + '\n\nReply only "Ready." now.'];
       } else {
-        args = ['-c', 'developer_instructions=' + JSON.stringify(SESSION_RULES), '-c', 'mcp_servers.yamori.command=' + JSON.stringify(server.command), '-c', 'mcp_servers.yamori.args=' + JSON.stringify(server.args), '-c', 'mcp_servers.yamori.env={ELECTRON_RUN_AS_NODE="1"}', ...(model ? ['--model', model] : [])];
+        args = ['-c', 'developer_instructions=' + JSON.stringify(SESSION_RULES), '-c', 'mcp_servers.yamori.command=' + JSON.stringify(server.command), '-c', 'mcp_servers.yamori.args=' + JSON.stringify(server.args), '-c', 'mcp_servers.yamori.env={' + Object.entries(server.env).map(([key, value]) => key + '=' + JSON.stringify(value)).join(',') + '}', ...(model ? ['--model', model] : [])];
       }
       const launch = cliLaunch(binary, args);
       const terminal = api.window.createTerminal({ name: name(entry), cwd: entry.root.fsPath, shellPath: launch.command, shellArgs: launch.args, env: launch.env, isTransient: false });
@@ -126,12 +126,21 @@ module.exports = function agentSessions({ vscode, os, engine, connectionOptions,
   }
   // Everything Connect changes, described before anything is changed: only the
   // registration of Yamori's knowledge server with each CLI.
-  function agentPlan(launch, { claude, codex, home = os.homedir() } = {}) {
+  // The CLI locations the user set in VS Code (yamori.claudePath ...), for Yamori's MCP
+  // server outside VS Code: YAMORI_<PROVIDER>_PATH in the agent's own MCP config. The
+  // server never takes a program path from the project.
+  function serverEnv(api = vscode) {
+    const env = { ...NODE_RUNTIME_ENV };
+    for (const provider of Object.keys(PROVIDERS)) { const value = String(cliPathFor(api, provider) || '').trim(); if (value && path.isAbsolute(value)) env['YAMORI_' + provider.toUpperCase() + '_PATH'] = value; }
+    return env;
+  }
+  function agentPlan(launch, { claude, codex, home = os.homedir(), env = { ...NODE_RUNTIME_ENV } } = {}) {
+    const pairs = Object.entries(env).map(([key, value]) => key + '=' + value);
     return {
-      claude: claude && { cli: claude, add: ['mcp', 'add', '--scope', 'user', MCP_SERVER_NAME, '-e', 'ELECTRON_RUN_AS_NODE=1', '--', launch.runtime, launch.launcher], remove: ['mcp', 'remove', '--scope', 'user', MCP_SERVER_NAME],
+      claude: claude && { cli: claude, add: ['mcp', 'add', '--scope', 'user', MCP_SERVER_NAME, ...pairs.flatMap(pair => ['-e', pair]), '--', launch.runtime, launch.launcher], remove: ['mcp', 'remove', '--scope', 'user', MCP_SERVER_NAME],
         // Earlier versions also wrote these; Connect and Disconnect remove them.
         legacy: { settings: path.join(home, '.claude', 'settings.json'), instructions: path.join(home, '.claude', 'CLAUDE.md') } },
-      codex: codex && { cli: codex, add: ['mcp', 'add', MCP_SERVER_NAME, '--env', 'ELECTRON_RUN_AS_NODE=1', '--', launch.runtime, launch.launcher], remove: ['mcp', 'remove', MCP_SERVER_NAME], legacy: { instructions: path.join(home, '.codex', 'AGENTS.md') } }
+      codex: codex && { cli: codex, add: ['mcp', 'add', MCP_SERVER_NAME, ...pairs.flatMap(pair => ['--env', pair]), '--', launch.runtime, launch.launcher], remove: ['mcp', 'remove', MCP_SERVER_NAME], legacy: { instructions: path.join(home, '.codex', 'AGENTS.md') } }
     };
   }
   // The marked rules block an earlier version added to an instructions file.
@@ -152,7 +161,7 @@ module.exports = function agentSessions({ vscode, os, engine, connectionOptions,
   async function connectAgents(context, api = vscode, { run = runProcess, discover = findCLI, home = os.homedir(), platform = process.platform, disconnect = false } = {}) {
     const launch = await writeLauncher(context, api);
     const [claude, codex] = await Promise.all(['claude', 'codex'].map(owner => discover(owner, cliPathFor(api, owner)).catch(() => undefined)));
-    const plan = agentPlan(launch, { claude, codex, home });
+    const env = serverEnv(api), plan = agentPlan(launch, { claude, codex, home, env });
     if (!plan.claude && !plan.codex) { api.window.showWarningMessage?.('Yamori: neither Claude Code nor Codex is installed. Use Yamori: Set Up AI first.'); return; }
     const action = disconnect ? 'Disconnect' : 'Connect';
     const choice = await api.window.showWarningMessage(disconnect ? 'Remove Yamori\'s knowledge server from your Claude Code and Codex?' : 'Add Yamori\'s knowledge server to your own Claude Code and Codex sessions?\n\nThey can then look up the project map, your stages and their notes, and Yamori\'s pseudocode, and save pseudocode for files that have none, so you see it in Yamori without generating it. This only registers the server (claude mcp add, codex mcp add, and the yamori entry in ~/.cursor/mcp.json when Cursor is installed); your settings and instruction files are not changed.', { modal: true }, action);
@@ -177,7 +186,7 @@ module.exports = function agentSessions({ vscode, os, engine, connectionOptions,
         const file = path.join(cursorDir, 'mcp.json'), before = await fs.readFile(file, 'utf8').catch(() => undefined);
         const config = before === undefined ? {} : JSON.parse(before);
         const servers = { ...(config.mcpServers || {}) };
-        if (disconnect) delete servers[MCP_SERVER_NAME]; else servers[MCP_SERVER_NAME] = { command: launch.runtime, args: [launch.launcher], env: { ...NODE_RUNTIME_ENV } };
+        if (disconnect) delete servers[MCP_SERVER_NAME]; else servers[MCP_SERVER_NAME] = { command: launch.runtime, args: [launch.launcher], env };
         const after = JSON.stringify({ ...config, mcpServers: servers }, null, 2) + '\n';
         if (after !== before && !(before === undefined && disconnect)) await fs.writeFile(file, after);
         results.push('Cursor' + (disconnect ? ': disconnected' : ': connected'));

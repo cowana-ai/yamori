@@ -1,4 +1,5 @@
 'use strict';
+require('./helpers/user-dir');
 // Sandboxed extension code resolves its own requires from src/, as it does when installed.
 const srcRequire = require('node:module').createRequire(require('node:path').join(__dirname, '..', 'src', 'extension.js'));
 const { test } = require('node:test');
@@ -5437,4 +5438,25 @@ test('auto-refresh in File Flow: only the changed card is written, the demand qu
       assert.match(h.last(reader).result.sections[0].pseudocode, /Return 1\./);
     });
   } finally { await h.close(); }
+});
+
+test('a CLI path set in VS Code reaches Yamori\'s MCP server through the agent\'s own config, never through the project', async () => {
+  const fs = require('node:fs/promises'), path = require('node:path'), os = require('node:os');
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), 'yamori-home-')), storage = path.join(home, 'storage'), runs = [];
+  try {
+    await fs.mkdir(path.join(home, '.cursor'), { recursive: true });
+    const settings = { claudePath: '/opt/me/claude', codexPath: 'relative/codex' };
+    const api = { workspace: { isTrusted: true, getConfiguration: () => ({ get: (key, fallback) => settings[key] ?? fallback }) }, window: { showWarningMessage: async (message, options, action) => action, showInformationMessage: async () => {} } };
+    const stub = { exports: {} };
+    vm.runInNewContext(await fs.readFile(path.join(__dirname, '..', 'src', 'extension.js'), 'utf8'), { module: stub, require: id => id === 'vscode' ? api : srcRequire(id), Buffer, AbortController, setTimeout, clearTimeout, process, __dirname: path.join(__dirname, '..', 'src'), console, URL, URLSearchParams });
+    const values = new Map(), context = { globalStorageUri: { fsPath: storage }, extensionUri: { fsPath: path.join(__dirname, '..') }, globalState: { get: k => values.get(k), update: async (k, v) => values.set(k, v) } };
+    const run = async (cli, args) => { runs.push([path.basename(cli), ...args]); return ''; };
+    await stub.exports.connectAgents(context, api, { run, discover: async owner => '/usr/local/bin/' + owner, home, platform: 'darwin' });
+    const claudeAdd = runs.find(row => row[0] === 'claude' && row[2] === 'add'), codexAdd = runs.find(row => row[0] === 'codex' && row[2] === 'add');
+    assert.ok(claudeAdd.join(' ').includes('-e YAMORI_CLAUDE_PATH=/opt/me/claude'));
+    assert.ok(codexAdd.join(' ').includes('--env YAMORI_CLAUDE_PATH=/opt/me/claude'));
+    assert.ok(!runs.flat().some(arg => String(arg).includes('relative/codex')), 'only absolute paths are passed on');
+    const cursor = JSON.parse(await fs.readFile(path.join(home, '.cursor', 'mcp.json'), 'utf8'));
+    assert.deepEqual(cursor.mcpServers.yamori.env, { ELECTRON_RUN_AS_NODE: '1', YAMORI_CLAUDE_PATH: '/opt/me/claude' });
+  } finally { await fs.rm(home, { recursive: true, force: true }); }
 });

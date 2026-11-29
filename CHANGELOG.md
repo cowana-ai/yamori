@@ -2,6 +2,7 @@
 
 ### Unreleased
 
+- **A cloned project can't choose a program or a folder.** The AI provider stage work uses and the notes folder are now your own settings (`~/.yamori/projects/`, private to you), not values in the project's `.yamori/yamori.db`. Agents' `propose_change` finds the AI CLI the usual way (or from a path you set in VS Code, passed through your agent's own config), and `add_note` writes only to the project's notes or its `Yamori/<project>` vault folder. Old values move over once, without any program path.
 - **Documents and data on the diagram.** A part's diagram shows the files its steps read (left) and write (right), such as Markdown briefs, CSV tables, PDFs and JSON, found in the code with no AI. Click one to see who reads and writes it and real files that fit.
 - **No token budget.** Your System no longer stops an update at a token limit; the `yamori.tokenBudget` setting is gone. **AI use** still lists every call with its tokens and cost.
 - **How it works is now Your System.** The tab in Yamori's project panel and the button in Read are renamed.
