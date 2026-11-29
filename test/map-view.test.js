@@ -136,7 +136,9 @@ async function bigMap({ webState, mapView, rev = 1 } = {}) {
   const doc = fakeDocument(), root = doc.createElement('section'), times = [], posts = [];
   global.ResizeObserver = undefined;
   global.CSS ||= { escape: text => String(text) };
-  global.requestAnimationFrame = callback => setTimeout(() => { const start = performance.now(); callback(); times.push(performance.now() - start); }, 0);
+  // Frames still to run: tick() waits for them, so a read never sees a view one frame old (a re-anchor lands a frame later).
+  let pending = 0;
+  global.requestAnimationFrame = callback => { pending++; setTimeout(() => { pending--; const start = performance.now(); callback(); times.push(performance.now() - start); }, 0); };
   const view = mountStages(root, message => posts.push(message), webState);
   view.update({ layered: true, mapped: true, repo: 'x' });
   const stages = Array.from({ length: 12 }, (_, index) => ({ id: 's' + index, position: index, name: 'Stage ' + index, gist: 'g', input: 'i', output: 'o', steps: 50, files: ['f' + index + '.py'], fileCount: 1 }));
@@ -144,7 +146,8 @@ async function bigMap({ webState, mapView, rev = 1 } = {}) {
   const rows = {};
   stages.forEach((stage, s) => { rows[stage.id] = Array.from({ length: 50 }, (_, i) => ({ position: i, what: 'Step ' + i + ' of stage ' + s + ' does a thing', symbol: i === 7 && (s === 2 || s === 5) ? 'scrape_page' : 'fn' + i, f: s, line_start: i * 10 + 1, line_end: i * 10 + 9, ...(i % 7 === 3 ? { depth: 1 } : {}), ...(s === 1 && i < 2 ? { kind: 'class', symbol: i ? 'Layer' : 'Model' } : {}) })); });
   view.receive({ type: 'map/steps', req: 0, part: 'p', rev, files: stages.map(stage => stage.files[0]), stages: rows });
-  const tick = () => new Promise(resolve => setTimeout(resolve, 15));
+  const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+  const tick = async () => { await sleep(15); for (let guard = 0; pending && guard < 100; guard++) await sleep(5); };
   await tick();
   const canvas = root.querySelector('div.st-canvas2'), world = root.querySelector('g.st-world');
   const view_ = () => { const m = /translate\(([-\d.]+) ([-\d.]+)\) scale\(([-\d.]+)\)/.exec(world.getAttribute('transform') || ''); return m ? { x: +m[1], y: +m[2], k: +m[3] } : { x: 0, y: 0, k: 1 }; };
