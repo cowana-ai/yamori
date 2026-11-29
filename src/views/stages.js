@@ -2,6 +2,7 @@
 const { gridLayout, pathOf, createLayeredView } = require('./map-view');
 const { createCanvas } = require('./canvas');
 const { stepSearch } = require('./search');
+const { createInsideView } = require('./inside-view');
 const { FRAME, frameColumns, frameLayout, framePath, routeRects, nextLevel, sizeLevel, inView } = require('./map-scene');
 // Stages inside Yamori's main panel (the project panel's Stages tab).
 // The stage graph stays on top; a stage card (and anything opened from it)
@@ -297,6 +298,19 @@ body.vscode-high-contrast #stages-view .st-mapbox.selected { box-shadow: none; o
 #stages-view .st-journey-sum { font-size: 13px; margin: 6px 0; }
 #stages-view .st-journey-stages li.related .st-journey-step { color: var(--read-muted); }
 #stages-view .st-journey-why { display: block; font-size: 11px; color: var(--read-muted); }
+/* Inside a class */
+#stages-view .st-mapbox-inside { margin-left: 6px; padding: 0 6px; border: 1px solid color-mix(in srgb, oklch(70% .13 300) 60%, transparent); border-radius: 9px; background: none; color: oklch(78% .13 300); font: 600 10.5px/16px var(--vscode-font-family, system-ui); cursor: pointer; }
+#stages-view .st-mapbox-inside:hover { background: color-mix(in srgb, oklch(70% .13 300) 18%, transparent); }
+#stages-view .st-inside-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 4px 0 8px; }
+#stages-view .st-inside-edge { fill: none; stroke: var(--read-muted); stroke-width: 1.4; transition: opacity .18s ease, stroke .18s ease; }
+#stages-view .st-inside-edge.order { stroke-dasharray: 4 4; }
+#stages-view .st-inside-edge.hot { stroke: var(--map-focus); stroke-width: 2.2; stroke-dasharray: none; }
+#stages-view .st-inside-edge.dim { opacity: .25; }
+#stages-view .st-inside-nodes.fresh foreignObject > * { animation: st-fade-in .22s ease-out both; }
+#stages-view .st-inside-node .st-node { transition: border-color .12s ease, box-shadow .12s ease; }
+#stages-view .st-inside-node .st-node:hover { border-color: var(--map-focus); }
+#stages-view .st-inside-look { display: inline-block; margin-top: 4px; font-size: 12px; }
+#stages-view .st-inside-empty { max-width: 640px; }
 #stages-view .st-map-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 #stages-view .st-map-strip { display: flex; gap: 4px; overflow-x: auto; height: 48px; align-items: center; border-bottom: 1px solid var(--map-border); margin-bottom: 8px; }
 #stages-view .st-map-chipstage { white-space: nowrap; font-size: 11.5px; border: 1px solid var(--map-border); border-left: 3px solid var(--stripe); background: var(--map-card); padding: 3px 8px; }
@@ -1515,7 +1529,9 @@ function mountStages(root, post, webState) {
   // TODO(map): remove the yamori.map.layered flag and the old view behind it (body(),
   // systemGraph, filesGraph, partPanel/partFlowView/pathView/insideView, sharedPanel,
   // reviewBar/reviewPanel, graphView's full-screen code) once the new map has what only
-  // the old view offers today. Setting the flag to false is the only way to reach:
+  // the old view offers today. The class diagram (insideView) is already on the new map
+  // (inside-view.js), as are every workflow on one map and Expand all. Setting the flag
+  // to false is the only way to reach:
   //   - Steer: steerBox (route, steerPreview, apply, undo) and chatBar (spec M7)
   //   - Notes: notesPanel and systemNotes (the new map only adds a stage note)
   //   - Activity: the AI-use trail, activity()
@@ -1526,7 +1542,9 @@ function mountStages(root, post, webState) {
   //   - Review across parts: reviewBar's "Mark all seen" (markReviewed); What changed
   //     already covers approving and rejecting one part's changes
   const layered = createLayeredView({ h, s, act, link, go, muted, spacer, plural, fileName, KIND, send, mapClient, ui, root, doc, diffBlock, lineDiff,
-    getState: () => state, render: () => render(), empty: () => empty(), webState, layeredLayout });
+    getState: () => state, render: () => render(), empty: () => empty(), webState, layeredLayout,
+    // The words for a class's flow: a page global in the webview, built here in Node.
+    flowText: typeof flowText !== 'undefined' ? flowText : flowWords() });
   function render() {
     const active = doc.activeElement, keep = active && /^st-(note|why|intent|system-note|flowsearch|map-search)$/.test(active.id || '') ? { id: active.id, value: active.value, start: active.selectionStart, end: active.selectionEnd } : undefined;
     const scrollTop = root.scrollTop;
@@ -1670,7 +1688,7 @@ function mountStages(root, post, webState) {
 }
 
 // The client as a string for a webview script.
-const stagesClient = () => `const createCanvas = ${createCanvas.toString()};\nconst FRAME = ${JSON.stringify(FRAME)};\nconst frameColumns = ${frameColumns.toString()};\nconst frameLayout = ${frameLayout.toString()};\nconst framePath = ${framePath.toString()};\nconst routeRects = ${routeRects.toString()};\nconst nextLevel = ${nextLevel.toString()};\nconst sizeLevel = ${sizeLevel.toString()};\nconst inView = ${inView.toString()};\nconst gridLayout = ${gridLayout.toString()};\nconst pathOf = ${pathOf.toString()};\nconst createLayeredView = ${createLayeredView.toString()};\nconst createMapClient = ${createMapClient.toString()};\nconst lineDiff = ${lineDiff.toString()};\nconst flowText = (${flowWords.toString()})();\nconst stepSearch = ${stepSearch.toString()};\nconst layeredLayout = ${layeredLayout.toString()};\nconst mountStages = ${mountStages.toString()};`;
+const stagesClient = () => `const createCanvas = ${createCanvas.toString()};\nconst FRAME = ${JSON.stringify(FRAME)};\nconst frameColumns = ${frameColumns.toString()};\nconst frameLayout = ${frameLayout.toString()};\nconst framePath = ${framePath.toString()};\nconst routeRects = ${routeRects.toString()};\nconst nextLevel = ${nextLevel.toString()};\nconst sizeLevel = ${sizeLevel.toString()};\nconst inView = ${inView.toString()};\nconst gridLayout = ${gridLayout.toString()};\nconst pathOf = ${pathOf.toString()};\nconst createInsideView = ${createInsideView.toString()};\nconst createLayeredView = ${createLayeredView.toString()};\nconst createMapClient = ${createMapClient.toString()};\nconst lineDiff = ${lineDiff.toString()};\nconst flowText = (${flowWords.toString()})();\nconst stepSearch = ${stepSearch.toString()};\nconst layeredLayout = ${layeredLayout.toString()};\nconst mountStages = ${mountStages.toString()};`;
 
 // A standalone page (previews and tests); in VS Code the project panel hosts it.
 function stagesHTML() {

@@ -563,3 +563,225 @@ test('a file\'s journey: what reads it, what that hands on, the files written an
     assert.ok(!map.root.querySelector('.st-journey'));
   } finally { map.done(); }
 });
+
+// One small model per language the map reads: a GPT-like class whose parts include a Block.
+const INSIDE_FIXTURES = {
+  'model.py': ['GPT', 'Block', `import torch.nn as nn
+
+class Block(nn.Module):
+    def __init__(self, n):
+        super().__init__()
+        self.ln = nn.LayerNorm(n)
+        self.attn = nn.Linear(n, n)
+        self.mlp = nn.Linear(n, n)
+
+    def forward(self, x):
+        x = x + self.attn(self.ln(x))
+        x = x + self.mlp(x)
+        return x
+
+class GPT(nn.Module):
+    def __init__(self, n=8):
+        super().__init__()
+        self.wte = nn.Embedding(10, n)
+        self.block = Block(n)
+        self.head = nn.Linear(n, 10)
+
+    def forward(self, idx):
+        x = self.wte(idx)
+        x = self.block(x)
+        return self.head(x)
+`],
+  'model.js': ['GPT', 'Block', `class Block {
+  constructor(n) {
+    this.attn = new Attention(n);
+    this.mlp = new Mlp(n);
+  }
+  forward(x) {
+    x = this.attn.forward(x);
+    return this.mlp.forward(x);
+  }
+}
+class GPT {
+  constructor(n) {
+    this.wte = new Embedding(10, n);
+    this.block = new Block(n);
+    this.head = new Linear(n, 10);
+  }
+  forward(idx) {
+    const x = this.wte.forward(idx);
+    return this.head.forward(this.block.forward(x));
+  }
+}
+`],
+  'model.ts': ['GPT', 'Block', `class Block {
+  private attn: Attention;
+  private mlp: Mlp;
+  constructor(n: number) {
+    this.attn = new Attention(n);
+    this.mlp = new Mlp(n);
+  }
+  forward(x: Tensor): Tensor {
+    x = this.attn.forward(x);
+    return this.mlp.forward(x);
+  }
+}
+export class GPT {
+  private wte: Embedding;
+  private block: Block;
+  private head: Linear;
+  constructor(n: number) {
+    this.wte = new Embedding(10, n);
+    this.block = new Block(n);
+    this.head = new Linear(n, 10);
+  }
+  forward(idx: Tensor): Tensor {
+    const x = this.wte.forward(idx);
+    return this.head.forward(this.block.forward(x));
+  }
+}
+`],
+  'Gpt.java': ['Gpt', 'Block', `package nano;
+class Block {
+  private final Attention attn;
+  private final Mlp mlp;
+  Block(int n) { attn = new Attention(n); mlp = new Mlp(n); }
+  Tensor forward(Tensor x) { return mlp.forward(attn.forward(x)); }
+}
+public class Gpt {
+  private final Embedding wte;
+  private final Block block;
+  private Linear head;
+  public Gpt(int n) {
+    this.wte = new Embedding(10, n);
+    this.block = new Block(n);
+    head = new Linear(n, 10);
+  }
+  public Tensor forward(Tensor idx) {
+    Tensor x = wte.forward(idx);
+    x = block.forward(x);
+    return head.forward(x);
+  }
+}
+`],
+  'model.go': ['Model', 'Block', `package nano
+
+type Model struct {
+	wte    *Embedding
+	blocks []*Block
+	head   *Linear
+}
+
+func NewModel(cfg Config) *Model {
+	m := &Model{
+		wte:  NewEmbedding(cfg.Vocab, cfg.Dim),
+		head: NewLinear(cfg.Dim, cfg.Vocab),
+	}
+	for i := 0; i < cfg.Layers; i++ {
+		m.blocks = append(m.blocks, NewBlock(cfg))
+	}
+	return m
+}
+
+func (g *Model) Forward(idx []int) []float32 {
+	x := g.wte.Lookup(idx)
+	for _, b := range g.blocks {
+		x = b.Apply(x)
+	}
+	return g.head.Apply(x)
+}
+
+type Block struct {
+	attn *Attention
+	mlp  *Mlp
+}
+
+func NewBlock(cfg Config) *Block { return &Block{attn: NewAttention(cfg), mlp: NewMlp(cfg)} }
+
+func (b *Block) Apply(x []float32) []float32 { return b.mlp.Apply(b.attn.Apply(x)) }
+`],
+  'model.rs': ['Gpt', 'Block', `pub struct Block {
+    attn: CausalSelfAttention,
+    mlp: Mlp,
+}
+
+impl Block {
+    pub fn new(cfg: &Config) -> Result<Self> {
+        let attn = CausalSelfAttention::new(cfg)?;
+        Ok(Self { attn, mlp: Mlp::new(cfg)? })
+    }
+    fn forward(&self, xs: &Tensor) -> Result<Tensor> {
+        let xs = self.attn.forward(xs)?;
+        self.mlp.forward(&xs)
+    }
+}
+
+pub struct Gpt { wte: Embedding, h: Vec<Block>, lm_head: Linear }
+
+impl Gpt {
+    pub fn load(cfg: &Config) -> Result<Self> {
+        let wte = embedding(cfg.vocab, cfg.n_embd)?;
+        let h = (0..cfg.n_layer).map(|_| Block::new(cfg)).collect::<Result<Vec<_>>>()?;
+        Ok(Self { wte, h, lm_head: linear(cfg.n_embd, cfg.vocab)? })
+    }
+    pub fn forward(&self, idx: &Tensor) -> Result<Tensor> {
+        let mut x = self.wte.forward(idx)?;
+        for block in self.h.iter() { x = block.forward(&x)?; }
+        self.lm_head.forward(&x)
+    }
+}
+`]
+};
+
+for (const [file, [root, part, text]] of Object.entries(INSIDE_FIXTURES)) {
+  test('inside a class on the map (' + file.split('.').pop() + '): its parts as a diagram, Look inside ' + part + ', step through, Esc back', async () => {
+    const projectMap = require('../src/project/graph');
+    const { partLayers } = require('../src/stages/layers');
+    const record = await new projectMap.Indexer().extract(file, text);
+    const layers = partLayers(record.defs.filter(def => def.kind === 'class').map(def => ({ file, def })), new Map([[file, text]]));
+    const rootKey = file + '#' + root, partKey = file + '#' + part, anatomy = layers[rootKey];
+    assert.ok(anatomy, 'the class is read in ' + file);
+    assert.ok(anatomy.layers.some(layer => layer.own === partKey), root + ' is built from ' + part);
+    const map = await bigMap();
+    try {
+      map.view.receive({ type: 'map/layers', req: 99999, part: 'p', rev: 1, layers });
+      const open = map.root.ownerDocument.createElement('button');
+      Object.assign(open.dataset, { act: 'mapInside', stage: 's1', position: '0', key: rootKey });
+      map.root.dispatch('click', { target: open });
+      await map.tick();
+      const nodes = map.root.querySelectorAll('.st-inside-node'), flow = anatomy.flow;
+      assert.equal(nodes.length, flow.nodes.length + anatomy.layers.filter(layer => !layer.op && layer.unused).length, 'a box per step of its flow');
+      assert.ok(map.root.querySelectorAll('.st-inside-edge').length >= 1, 'arrows between them');
+      assert.equal(map.root.querySelector('.st-inside-panel').querySelector('h2').children[0].text, root, 'the class in the panel');
+      // Look inside the part that is a class of its own.
+      const look = map.root.querySelectorAll('button').find(node => node.dataset.act === 'inLook' && node.dataset.ref === partKey);
+      assert.ok(look, 'Look inside ' + part);
+      map.root.dispatch('click', { target: look });
+      await map.tick();
+      assert.equal(map.root.querySelector('.st-inside-panel').querySelector('h2').children[0].text, part, 'now inside ' + part);
+      assert.equal(map.root.querySelectorAll('.st-inside-node').length, layers[partKey].flow.nodes.length + layers[partKey].layers.filter(layer => !layer.op && layer.unused).length);
+      // Step through it.
+      map.root.dispatch('click', { target: map.root.querySelectorAll('button').find(node => node.dataset.act === 'inWalk') });
+      await map.tick();
+      assert.match(map.root.querySelector('.st-inside-panel').querySelector('.st-eyebrow').children[0].text, /^Step 1 of \d+/);
+      map.root.dispatch('keydown', { key: ']', target: map.root });
+      await map.tick();
+      assert.match(map.root.querySelector('.st-inside-panel').querySelector('.st-eyebrow').children[0].text, /^Step 2 of/);
+      // Esc: stop the walk, back to the class, back to the map.
+      for (let i = 0; i < 3; i++) map.root.dispatch('keydown', { key: 'Escape', target: map.root });
+      await map.tick();
+      assert.ok(!map.root.querySelector('.st-inside-node') && map.root.querySelector('div.st-canvas2'), 'back on the map');
+    } finally { map.done(); }
+  });
+}
+
+test('a class step offers its diagram: ◇ Inside on its row in the Stage panel', async () => {
+  const map = await bigMap();
+  try {
+    map.root.dispatch('click', { target: map.root.querySelectorAll('.st-map-card').find(node => node.dataset.id === 's1') });
+    map.stagePanel('s1');
+    await map.tick();
+    const buttons = map.root.querySelectorAll('button').filter(node => node.dataset.act === 'mapInside');
+    assert.deepEqual([...new Set(buttons.map(node => node.dataset.key))].sort(), ['f1.py#Layer', 'f1.py#Model'], 'on its row (and on its box once the stage is zoomed in)');
+  } finally { map.done(); }
+});

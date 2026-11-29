@@ -134,3 +134,62 @@ test('paths behind settings, a root from __file__, properties and the project\'s
     ['assets/audience/research.md', ['topics.py#read_audience'], ['assets/audience/research.md']]
   ], 'the helper\'s own {path} is not a separate box');
 });
+
+test('Java, Go and Rust reads and writes become path patterns too (comments, lifetimes and := included)', () => {
+  const java = `class Briefs {
+  private static final String BRIEF = "brief.md";
+  // Files.readString(Path.of("ignored.md")) in a comment is not a read.
+  String load(Path dir) throws IOException {
+    String text = Files.readString(Paths.get(dir.toString(), BRIEF));
+    List<String> rows = Files.readAllLines(dir.resolve("audience/profile.csv"));
+    try (BufferedReader in = new BufferedReader(new FileReader(new File(dir.toFile(), "series.json")))) { in.readLine(); }
+    Files.writeString(Path.of("out", "topics.md"), text);
+    new FileWriter(outDir + "/report.txt").close();
+    return text;
+  }
+}`;
+  assert.deepEqual(found(java, { lang: 'java' }), [
+    ['read', '{dir}/brief.md', 'md'], ['read', '{dir}/audience/profile.csv', 'csv'], ['read', '{dir}/series.json', 'json'],
+    ['write', 'out/topics.md', 'md'], ['write', '{outDir}/report.txt', 'txt']]);
+  const go = `package briefs
+// os.ReadFile("ignored.md")
+func Load(dir string) error {
+	path := filepath.Join(dir, "brief.md")
+	data, err := os.ReadFile(path)
+	f, _ := os.Open(filepath.Join(dir, "audience", "profile.csv"))
+	out, _ := os.OpenFile(filepath.Join(dir, "log.txt"), os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0644)
+	_ = os.WriteFile(fmt.Sprintf("%s/topics.json", dir), data, 0644)
+	return err
+}`;
+  assert.deepEqual(found(go, { lang: 'go' }), [
+    ['read', '{dir}/brief.md', 'md'], ['read', '{dir}/audience/profile.csv', 'csv'], ['write', '{dir}/log.txt', 'txt'], ['write', '{dir}/topics.json', 'json']]);
+  const rust = `use std::fs;
+/// fs::read_to_string("ignored.md")
+pub fn load<'a>(dir: &'a Path) -> Result<String> {
+    let brief = fs::read_to_string(dir.join("brief.md"))?;
+    let rows = csv::Reader::from_path(dir.join("audience").join("profile.csv"))?;
+    let file = File::open(Path::new("data").join("series.json"))?;
+    fs::write(format!("{}/topics.md", dir.display()), &brief)?;
+    let mut out = File::create(dir.join("report.txt"))?;
+    Ok(brief)
+}`;
+  assert.deepEqual(found(rust, { lang: 'rust' }), [
+    ['read', '{dir}/brief.md', 'md'], ['read', '{dir}/audience/profile.csv', 'csv'], ['read', 'data/series.json', 'json'], ['write', '{dir}/topics.md', 'md'], ['write', '{dir}/report.txt', 'txt']]);
+  // Python's // is division, not a comment.
+  assert.deepEqual(found('half = n // 2\nopen(root / "brief.md")', { lang: 'python' }), [['read', '{root}/brief.md', 'md']]);
+});
+
+test('a part\'s data in Java, Go and Rust: helpers that take a path, constants, parameters typed either side', () => {
+  const { paramsOf } = require('../src/stages/datafiles');
+  assert.deepEqual(paramsOf('String readText(final Path file, int max) {'), ['file', 'max']);
+  assert.deepEqual(paramsOf('func readText(file string, max int) string {'), ['file', 'max']);
+  assert.deepEqual(paramsOf('fn read_text(file: &Path, max: usize) -> String {'), ['file', 'max']);
+  assert.deepEqual(paramsOf('def read_text(self, file: Path, max=3):'), ['file', 'max']);
+  const { moduleConstants } = require('../src/stages/datafiles');
+  const constants = moduleConstants([
+    'public class C {\n  private static final String BRIEF_FILE = "brief.md";\n}',
+    'package x\nconst seriesFile = "series/series.json"\n',
+    'pub const TOPICS: &str = "topics.md"; // the topic list'
+  ]);
+  assert.deepEqual([...constants.keys()].sort(), ['BRIEF_FILE', 'TOPICS', 'seriesFile']);
+});

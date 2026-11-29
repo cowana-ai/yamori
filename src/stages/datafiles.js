@@ -3,19 +3,26 @@
 // dumps), read from the code with no AI. Each access becomes a path pattern:
 // literal parts are kept and variables become {name}, so
 //   open(base / f"{month}/brief.md")  →  read  {base}/{month}/brief.md  (md)
-// Works on Python and JS/TS text. It is a hint, not a proof: a path built far
-// away (config, CLI flags) shows as {name}.
+// Works on Python, JS/TS, Java, Go and Rust text. It is a hint, not a proof: a path
+// built far away (config, CLI flags) shows as {name}.
 
 // --- a tiny scanner: strings, names, brackets ---
 const STRING = /([rRbBuUfF]{0,2})("""|'''|"|'|`)((?:\\[\s\S]|(?!\2)[\s\S])*?)\2/y;
 const NAME = /[A-Za-z_$][\w$]*/y;
-function tokens(text) {
+// lang: 'python', 'js', 'java', 'go', 'rust' (undefined reads # as a comment, as Python does).
+// Python's // is division, so // comments only count elsewhere.
+function tokens(text, lang) {
   const out = [];
+  const hashComments = !lang || lang === 'python', slashComments = lang && lang !== 'python';
   let i = 0;
   while (i < text.length) {
     const c = text[i];
     if (/\s/.test(c)) { i++; continue; }
-    if (c === '#' && !/[\w$]/.test(text[i - 1] || '')) { while (i < text.length && text[i] !== '\n') i++; continue; }
+    if (hashComments && c === '#' && !/[\w$]/.test(text[i - 1] || '')) { while (i < text.length && text[i] !== '\n') i++; continue; }
+    if (slashComments && c === '/' && text[i + 1] === '/') { while (i < text.length && text[i] !== '\n') i++; continue; }
+    if (slashComments && c === '/' && text[i + 1] === '*') { const end = text.indexOf('*/', i + 2); i = end < 0 ? text.length : end + 2; continue; }
+    // A Rust lifetime ('a, 'static) is not a string.
+    if (lang === 'rust' && c === "'" && /^'[A-Za-z_]\w*(?!['\w])/.test(text.slice(i, i + 40))) { i += /^'[A-Za-z_]\w*/.exec(text.slice(i, i + 40))[0].length; continue; }
     STRING.lastIndex = i;
     const string = STRING.exec(text);
     if (string) { out.push({ t: 'str', f: /f/i.test(string[1]) || string[2] === '`', v: string[3], s: i }); i = STRING.lastIndex; continue; }
@@ -43,9 +50,9 @@ function callArgs(list, open) {
 
 // --- path patterns ---
 // Names that build paths but are not part of them.
-const PLUMBING = new Set(['Path', 'PurePath', 'os', 'path', 'join', 'str', 'self', 'this', 'pathlib', 'resolve', 'absolute', 'expanduser', 'fspath', 'f', 'format', 'cwd', 'abspath', 'normpath', 'Paths', 'path_join', 'require', 'process', 'const', 'let', 'var', 'await', 'new', 'encoding', 'utf', 'utf8']);
+const PLUMBING = new Set(['Path', 'PurePath', 'os', 'path', 'join', 'str', 'self', 'this', 'pathlib', 'resolve', 'absolute', 'expanduser', 'fspath', 'f', 'format', 'cwd', 'abspath', 'normpath', 'Paths', 'path_join', 'require', 'process', 'const', 'let', 'var', 'await', 'new', 'encoding', 'utf', 'utf8', 'toString', 'toFile', 'toPath', 'toAbsolutePath', 'getPath', 'getAbsolutePath', 'display', 'as_path', 'to_path_buf', 'to_str', 'to_string_lossy']);
 // Words that never name a path on their own, and language keywords.
-const STANDALONE_NOISE = new Set(['self', 'this', 'str', 'encoding', 'utf', 'utf8', 'None', 'null', 'undefined', 'True', 'False', 'true', 'false']);
+const STANDALONE_NOISE = new Set(['self', 'this', 'str', 'encoding', 'utf', 'utf8', 'None', 'null', 'undefined', 'True', 'False', 'true', 'false', 'nil', 'StandardCharsets', 'UTF_8', 'mut', 'unwrap', 'expect', 'to_string']);
 const KEYWORDS = new Set(['assert', 'in', 'for', 'return', 'await', 'yield', 'if', 'else', 'elif', 'with', 'as', 'not', 'and', 'or', 'async', 'def', 'lambda', 'from', 'import', 'of', 'new', 'const', 'let', 'var', 'is', 'while', 'print']);
 const lastName = text => (String(text).match(/[A-Za-z_$][\w$]*/g) || []).filter(name => !PLUMBING.has(name)).pop() || 'value';
 const fString = (text, assigned) => text.replace(/\$?\{([^{}]*)\}/g, (_, inner) => { const name = lastName(inner), value = /^[A-Z][A-Z0-9_]*$/.test(inner.trim()) && assigned?.get(inner.trim()); return value?.length === 1 && value[0].t === 'str' && !value[0].f ? value[0].v : '{' + name + '}'; });
@@ -60,6 +67,9 @@ function collapse(pattern, loose = false) {
   return loose ? out.replace(/\/\.\.(?=\/|$)/g, '').replace(/^\.\.\//, '') : out;
 }
 const PATH_BUILDER = /path|dir|root|folder|join|Path|with_suffix|with_name|with_stem|resolve/i;
+// Paths.get(a, b), Path.of(a, b), Path::new(a), PathBuf::from(a), File::open's File, filepath.Join.
+const PATH_OWNERS = new Set(['Paths', 'Path', 'PathBuf', 'filepath', 'File']), PATH_MAKERS = new Set(['get', 'of', 'new', 'from', 'Join']);
+const FORMATTERS = new Set(['format', 'Sprintf', 'formatted']);
 const closing = (list, open) => { let depth = 0; for (let i = open; i < list.length; i++) { if (list[i].v === '(') depth++; else if (list[i].v === ')' && --depth === 0) return i; } return list.length - 1; };
 const branch = token => (token.t === 'name' && ['if', 'else', 'and', 'or', 'for'].includes(token.v)) || (token.t === 'op' && token.v === '?');
 const resolvable = value => value && value !== ROOT && !value.some(branch) && value.some(token => token.t === 'str' || token.v === '/' || token.t === 'name');
@@ -87,9 +97,22 @@ function patternOf(list, assigned, depth = 0) {
       continue;
     }
     if (token.t !== 'name' || KEYWORDS.has(token.v)) continue;
-    // A call that builds a path (Path(), os.path.join(), series_path()) shows its
-    // parts; any other call (build_filename(), res.get()) is one value.
-    if (next?.v === '(' && !PATH_BUILDER.test(token.v) && !PLUMBING.has(token.v)) {
+    // Rust paths (std::fs, Path::new): the module part is not a path piece.
+    if (next?.v === ':' && list[i + 2]?.v === ':') continue;
+    // A template filled from the next arguments: format!("{}/x.md", dir), fmt.Sprintf("%s/x.md", dir), String.format(...).
+    if (FORMATTERS.has(token.v) && (next?.v === '(' || next?.v === '!' && list[i + 2]?.v === '(')) {
+      const open = next.v === '!' ? i + 2 : i + 1, { args, end } = callArgs(list, open), template = args[0]?.tokens;
+      if (template?.length === 1 && template[0].t === 'str') {
+        let index = 1;
+        const filled = template[0].v.replace(/\{[^{}]*\}|%[-+ 0#]*\d*(?:\.\d+)?[svdqfx]/g, () => { const arg = args[index++]; return '{' + (arg ? patternOf(arg.tokens, assigned, depth + 1)?.replace(/^\{|\}$/g, '') || lastName(arg.tokens.map(piece => piece.v).join(' ')) : 'value') + '}'; });
+        pieces.push(filled); i = end; continue;
+      }
+    }
+    // A call that builds a path (Path(), os.path.join(), series_path(), Paths.get(), Path::new(),
+    // new File(dir, name)) shows its parts; any other call (build_filename(), res.get()) is one value.
+    const owner = before?.v === '.' ? list[i - 2]?.v : before?.v === ':' && list[i - 2]?.v === ':' ? list[i - 3]?.v : undefined;
+    const builder = PATH_BUILDER.test(token.v) || PLUMBING.has(token.v) || token.v === 'File' || owner && PATH_OWNERS.has(owner) && PATH_MAKERS.has(token.v);
+    if (next?.v === '(' && !builder) {
       const close = closing(list, i + 1);
       if (before?.v !== '.' && !BUILTINS.has(token.v)) pieces.push('{' + token.v.replace(/^(build|get|make|create|compute|format|load|read)_/, '') + '}');
       i = close; continue;
@@ -116,11 +139,13 @@ function patternOf(list, assigned, depth = 0) {
 function assignments(list) {
   const found = new Map();
   for (let i = 0; i + 2 < list.length; i++) {
-    if (list[i].t !== 'name' || list[i + 1].v !== '=' || list[i + 2].v === '=' || ['==', '!', '<', '>'].includes(list[i - 1]?.v)) continue;
+    // Go: name := value.
+    const walrus = list[i + 1]?.v === ':' && list[i + 2]?.v === '=' && list[i + 3]?.v !== '=';
+    if (list[i].t !== 'name' || (!walrus && (list[i + 1].v !== '=' || list[i + 2].v === '=')) || ['==', '!', '<', '>'].includes(list[i - 1]?.v)) continue;
     if (list[i - 1]?.v === '.' || list[i - 1]?.v === '=') continue;
     const value = [];
     let depth = 0;
-    for (let j = i + 2; j < list.length; j++) {
+    for (let j = i + (walrus ? 3 : 2); j < list.length; j++) {
       const token = list[j];
       // The statement ends at the next line's start (no open bracket) or ";".
       if (depth === 0 && value.length && (token.v === ';' || lineBreakBetween(list[j - 1], token))) break;
@@ -158,6 +183,7 @@ const CALLS = {
   load_workbook: ['read', 0, 'xlsx'], load_dataset: ['read', 0, 'dataset'],
   readFileSync: ['read', 0], readFile: ['read', 0], createReadStream: ['read', 0], readJson: ['read', 0, 'json'], readJsonSync: ['read', 0, 'json'],
   writeFileSync: ['write', 0], writeFile: ['write', 0], appendFileSync: ['write', 0], appendFile: ['write', 0], createWriteStream: ['write', 0], writeJson: ['write', 0, 'json'], outputFile: ['write', 0],
+  FileReader: ['read', 0], FileInputStream: ['read', 0], FileWriter: ['write', 0], FileOutputStream: ['write', 0],
   glob: ['read', 0], rglob: ['read', 0], iglob: ['read', 0], listdir: ['read', 0, 'folder'], scandir: ['read', 0, 'folder'], readdirSync: ['read', 0, 'folder'], readdir: ['read', 0, 'folder']
 };
 // module.name(...) pairs whose meaning depends on the module.
@@ -166,7 +192,17 @@ const MODULE_CALLS = {
   'torch.load': ['read', 0, 'pt'], 'torch.save': ['write', 1, 'pt'], 'joblib.load': ['read', 0, 'pkl'], 'joblib.dump': ['write', 1, 'pkl'],
   'fitz.open': ['read', 0, 'pdf'], 'pymupdf.open': ['read', 0, 'pdf'], 'pdfplumber.open': ['read', 0, 'pdf'], 'Image.open': ['read', 0, 'image'], 'docx.Document': ['read', 0, 'docx'],
   'shutil.copy': ['write', 1], 'shutil.copyfile': ['write', 1], 'shutil.move': ['write', 1], 'sqlite3.connect': ['read', 0, 'sqlite'],
-  'io.open': ['open', 0], 'gzip.open': ['open', 0], 'codecs.open': ['open', 0], 'bz2.open': ['open', 0], 'lzma.open': ['open', 0]
+  'io.open': ['open', 0], 'gzip.open': ['open', 0], 'codecs.open': ['open', 0], 'bz2.open': ['open', 0], 'lzma.open': ['open', 0],
+  // Java (java.nio.file.Files)
+  'Files.readString': ['read', 0], 'Files.readAllLines': ['read', 0], 'Files.readAllBytes': ['read', 0], 'Files.newBufferedReader': ['read', 0], 'Files.newInputStream': ['read', 0], 'Files.lines': ['read', 0],
+  'Files.list': ['read', 0, 'folder'], 'Files.walk': ['read', 0, 'folder'], 'Files.newDirectoryStream': ['read', 0, 'folder'],
+  'Files.writeString': ['write', 0], 'Files.write': ['write', 0], 'Files.newBufferedWriter': ['write', 0], 'Files.newOutputStream': ['write', 0], 'Files.copy': ['write', 1], 'Files.move': ['write', 1],
+  // Go (os, io/ioutil, path/filepath)
+  'os.Open': ['read', 0], 'os.ReadFile': ['read', 0], 'os.ReadDir': ['read', 0, 'folder'], 'os.Create': ['write', 0], 'os.WriteFile': ['write', 0], 'os.OpenFile': ['goOpen', 0],
+  'ioutil.ReadFile': ['read', 0], 'ioutil.ReadDir': ['read', 0, 'folder'], 'ioutil.WriteFile': ['write', 0], 'filepath.Glob': ['read', 0],
+  // Rust (std::fs, File, csv)
+  'fs::read_to_string': ['read', 0], 'fs::read': ['read', 0], 'fs::read_dir': ['read', 0, 'folder'], 'fs::write': ['write', 0], 'fs::copy': ['write', 1], 'fs::rename': ['write', 1],
+  'File::open': ['read', 0], 'File::create': ['write', 0], 'Reader::from_path': ['read', 0, 'csv'], 'Writer::from_path': ['write', 0, 'csv']
 };
 // path.method(...): the receiver is the path.
 const PATH_METHODS = { read_text: 'read', read_bytes: 'read', write_text: 'write', write_bytes: 'write', open: 'open', glob: 'read', rglob: 'read', iterdir: 'read', mkdir: undefined, exists: undefined };
@@ -197,9 +233,9 @@ function receiver(list, dot) {
 // constants: Map(NAME → tokens) from moduleConstants, for names set outside the code given.
 // calls: Map(name → [mode, argument index, format, rest]) from fileHelpers: the
 // project's own functions that read or write the path they are given.
-function fileAccess(text, { constants, calls } = {}) {
+function fileAccess(text, { constants, calls, lang } = {}) {
   SOURCE = String(text || '');
-  const list = tokens(SOURCE), assigned = new Map([...(constants || []), ...assignments(list)]), out = [];
+  const list = tokens(SOURCE, lang), assigned = new Map([...(constants || []), ...assignments(list)]), out = [];
   const lineAt = index => SOURCE.slice(0, index).split('\n').length;
   const add = (mode, tokensOfPath, fallback, at) => {
     const pattern = patternOf(tokensOfPath, assigned);
@@ -210,16 +246,19 @@ function fileAccess(text, { constants, calls } = {}) {
     const token = list[i];
     if (token.t !== 'name' || list[i + 1].v !== '(') continue;
     const dotted = list[i - 1]?.v === '.' && list[i - 2]?.t === 'name' ? list[i - 2].v + '.' + token.v : undefined;
+    // Rust: module::name(…).
+    const pathed = list[i - 1]?.v === ':' && list[i - 2]?.v === ':' && list[i - 3]?.t === 'name' ? list[i - 3].v + '::' + token.v : undefined;
     const { args } = callArgs(list, i + 1);
-    const known = dotted && Object.hasOwn(MODULE_CALLS, dotted) && MODULE_CALLS[dotted];
+    const known = (dotted && Object.hasOwn(MODULE_CALLS, dotted) && MODULE_CALLS[dotted]) || (pathed && Object.hasOwn(MODULE_CALLS, pathed) && MODULE_CALLS[pathed]);
     if (known) {
-      const mode = known[0] === 'open' ? modeOf(args) : known[0];
+      // os.OpenFile(name, os.O_WRONLY|os.O_CREATE, 0644): the flags say whether it writes.
+      const mode = known[0] === 'open' ? modeOf(args) : known[0] === 'goOpen' ? (args[1]?.tokens.some(piece => /^O_(WRONLY|RDWR|CREATE|APPEND|TRUNC)$/.test(piece.v)) ? 'write' : 'read') : known[0];
       if (args[known[1]]) add(mode, args[known[1]].tokens, known[2], token.s);
       continue;
     }
     if (dotted && NOT_FILES.has(list[i - 2].v)) continue;
     // def read_file_safe(path): the definition itself is not a call.
-    const defining = ['def', 'function'].includes(list[i - 1]?.v);
+    const defining = ['def', 'function', 'func', 'fn'].includes(list[i - 1]?.v);
     const helper = !defining && calls?.get(token.v);
     if (helper && !(dotted && NOT_FILES.has(list[i - 2].v))) {
       const arg = args.filter(item => !item.name)[helper[1]];
@@ -261,6 +300,10 @@ function moduleConstants(texts) {
   const found = new Map(), clash = new Set();
   const lines = text => [
     ...[...String(text || '').matchAll(/^(?:export\s+)?(?:const\s+)?([A-Z][A-Z0-9_]*)\s*(?::[^=\n]+)?=\s*([^\n]+)$/gm)].map(match => [match[1], match[2]]),
+    // Java: static final String BRIEF = "brief.md"; Go: const briefFile = "brief.md"; Rust: pub const BRIEF: &str = "brief.md";
+    ...[...String(text || '').matchAll(/^[ \t]*(?:(?:public|private|protected|static|final)\s+)+(?:String|Path|File)\s+([A-Za-z_]\w*)\s*=\s*([^\n;]+);/gm)].map(match => [match[1], match[2]]),
+    ...[...String(text || '').matchAll(/^[ \t]*(?:const|var)\s+([A-Za-z_]\w*)\s*(?:string\s*)?=\s*("[^"\n]*"|`[^`\n]*`)\s*$/gm)].map(match => [match[1], match[2]]),
+    ...[...String(text || '').matchAll(/^[ \t]*(?:pub(?:\([^)]*\))?\s+)?(?:const|static)\s+([A-Z][A-Z0-9_]*)\s*:[^=\n]+=\s*([^\n;]+);/gm)].map(match => [match[1], match[2]]),
     // A property that only returns a path: def audience_profile_path(self) -> Path: return REPO_DIR / "x.md"
     ...[...String(text || '').matchAll(/^[ \t]*def\s+([a-z_][a-z0-9_]*)\(\s*self\s*\)\s*(?:->\s*[^:\n]+)?:\s*\n(?:[ \t]*(?:#[^\n]*|[rRuU]?"{3}[^\n]*"{3})\s*\n)*[ \t]+return\s+([^\n]+)$/gm)].map(match => [match[1], match[2]]),
     ...[...String(text || '').matchAll(/^[ \t]+([a-z_][a-z0-9_]*)\s*:\s*[^=\n]+?=\s*Field\(\s*(?:default\s*=\s*)?([^,)\n]+)/gm)].map(match => [match[1], match[2]]),
@@ -270,7 +313,7 @@ function moduleConstants(texts) {
   // a / join, or a file name (not description="The series the topics belong to").
   const pathLike = value => value.some(token => token.v === '/' || token.v === '__file__' || token.t === 'name' && /^[A-Z][A-Z0-9_]+$/.test(token.v) || token.t === 'str' && (/\//.test(token.v) || FORMATS.test(token.v)));
   for (const text of texts) {
-    for (const match of lines(text).map(([name, value]) => [, name, value.replace(/\s+#.*$/, '').trim()])) {
+    for (const match of lines(text).map(([name, value]) => [, name, value.replace(/\s+(#|\/\/).*$/, '').trim()])) {
       SOURCE = match[2];
       let value = tokens(match[2]);
       if (/^[a-z]/.test(match[1]) && (/^\w+\s*=/.test(match[2]) || !pathLike(value))) continue;
@@ -292,6 +335,9 @@ function patternRegExp(pattern) {
   return new RegExp('^(?:.*/)?' + patternBody(pattern) + (/\/$|\{[^}]*\}$/.test(pattern) ? '(?:/.*)?' : '') + '$');
 }
 
+// The language of a file, for its comments and its file calls.
+const LANGS = [[/\.(py|ipynb)$/i, 'python'], [/\.(m?[jt]sx?|cjs)$/i, 'js'], [/\.java$/i, 'java'], [/\.go$/i, 'go'], [/\.rs$/i, 'rust']];
+const langOf = file => LANGS.find(([pattern]) => pattern.test(String(file || '')))?.[1];
 // Functions that read or write a path they are given: read_file_safe(path) reads
 // {path}, so read_file_safe(root / "profile.md") reads root/profile.md.
 // Returns Map(name → [mode, argument index, format, rest]).
@@ -302,7 +348,15 @@ function paramsOf(text) {
   const out = [], inner = text.slice(open + 1, end);
   let current = '', level = 0;
   for (const c of inner + ',') { if ('([{'.includes(c)) level++; if (')]}'.includes(c)) level--; if (c === ',' && level === 0) { out.push(current); current = ''; } else current += c; }
-  return out.map(part => part.trim().replace(/^\*+/, '').split(/[:=\s]/)[0]).filter(name => name && !['self', 'cls', 'this'].includes(name));
+  // The name of each parameter: before a colon (Python, TS, Rust: p: Path), first in Go
+  // (func f(p string)), last in Java and C-like code (final Path p).
+  const goStyle = /\bfunc\b/.test(text.slice(0, open));
+  return out.map(part => {
+    const plain = part.split('=')[0].trim().replace(/^\*+/, '').replace(/^(final|mut|const|ref|readonly|public|private|protected)\s+/g, '').replace(/[&*]/g, '').trim();
+    if (plain.includes(':')) return plain.split(':')[0].trim().split(/\s+/).pop();
+    const words = plain.split(/\s+/).filter(Boolean);
+    return goStyle ? words[0] : words[words.length - 1];
+  }).filter(name => name && /^[A-Za-z_$][\w$]*$/.test(name) && !['self', 'cls', 'this'].includes(name));
 }
 // skip: functions (file#symbol) never to treat as helpers.
 function fileHelpers(nodes, texts, constants, skip = new Set()) {
@@ -314,7 +368,7 @@ function fileHelpers(nodes, texts, constants, skip = new Set()) {
       const lines = text.split('\n').slice(node.line - 1, node.end || node.line);
       const params = paramsOf(lines.slice(0, 6).join('\n'));
       if (!params.length) continue;
-      for (const access of fileAccess(lines.join('\n'), { constants, calls: helpers })) {
+      for (const access of fileAccess(lines.join('\n'), { constants, calls: helpers, lang: langOf(node.file) })) {
         const lead = /^\{([^}]+)\}(.*)$/.exec(access.pattern), index = lead ? params.indexOf(lead[1]) : -1;
         if (index >= 0 && !helpers.has(node.symbol)) helpers.set(node.symbol, [access.mode, index, access.format === 'file' ? undefined : access.format, lead[2] ? JSON.stringify(lead[2]) : '']);
       }
@@ -340,7 +394,7 @@ function partData({ steps, tree, texts, listFiles }) {
   const scan = (file, from, to, helper) => {
     const text = texts.get(file); if (!text || !from) return [];
     const lines = text.split('\n').slice(from - 1, to || from), params = helper && calls.has(helper) ? paramsOf(lines.slice(0, 6).join('\n')) : [];
-    return fileAccess(lines.join('\n'), { constants, calls }).filter(item => !params.includes((/^\{([^}]+)\}/.exec(item.pattern) || [])[1])).map(item => ({ ...item, file, line: from + item.line - 1 }));
+    return fileAccess(lines.join('\n'), { constants, calls, lang: langOf(file) }).filter(item => !params.includes((/^\{([^}]+)\}/.exec(item.pattern) || [])[1])).map(item => ({ ...item, file, line: from + item.line - 1 }));
   };
   const items = new Map();
   for (const step of steps) {

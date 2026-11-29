@@ -277,6 +277,8 @@ function createStages({ api, context, map, setting, gitOperationInProgress, exte
         case 'calls': reply({ part, rev: db.rev(), calls: (await linksFor(part)).links || {} }); return;
         // The files and documents the part reads and writes (input and output assets).
         case 'assets': reply({ part, rev: db.rev(), assets: (await linksFor(part)).data || [] }); return;
+        // What each class is made of (layers.js: Python, JS/TS, Java, Go, Rust), for the Inside view.
+        case 'layers': reply({ part, rev: db.rev(), layers: (await linksFor(part)).layers || {} }); return;
         // Every workflow on one map: parts, what flows between them, shared code.
         case 'parts': reply(mapApi.partsPayload(system.systemView(db, graph, item.entry.notes), db.rev())); return;
         // Search across every part, with the webview's ranking.

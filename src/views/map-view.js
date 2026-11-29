@@ -3,6 +3,7 @@
 const { createCanvas } = require('./canvas');
 const { FRAME, frameLayout, framePath, routeRects, nextLevel, sizeLevel, inView } = require('./map-scene');
 const { stepSearch } = require('./search');
+const { createInsideView } = require('./inside-view');
 // The layered map (yamori.map.layered): the System layer (stage cards of one part),
 // and later the Stage, Step, Trace and What changed layers. It lives in the stage
 // webview: stagesClient() puts these functions into the page script, and
@@ -87,6 +88,32 @@ function createLayeredView(env) {
       extra.outline ? h('ol', { class: 'st-map-outline' }, extra.outline.filter(row => !row.depth).slice(0, 30).map(row => h('li', { title: row.symbol }, row.what || row.symbol))) : undefined,
       act('mapChev', { id: item.id }, '▸', { class: 'st-map-chev', title: 'Open this stage\'s steps (Space)', 'aria-expanded': 'false', 'aria-label': 'Open the steps of ' + item.name }),
       item.stale ? link('refreshStage', { part: sys.part, stage: item.id }, 'Update', { class: 'st-map-update', title: 'Update this stage from its code' }) : undefined);
+  }
+
+  // --- Inside a class: its own canvas (inside-view.js), opened from a class box, row or step ---
+  const inside = createInsideView({ h, s, act, link, muted, spacer, plural, fileName, flowText: env.flowText, createCanvas, layeredLayout, pathOf, root, ui, announce: text => announce(text) });
+  // The class a step opens: itself, or for a method its class.
+  const insideKey = row => row?.kind === 'class' ? row.file + '#' + row.symbol : row?.kind === 'method' && row.owner ? row.file + '#' + row.owner : undefined;
+  const insideButton = (stage, row, label = '◇ Inside') => insideKey(row) ? act('mapInside', { stage, position: row.position, key: insideKey(row) }, label, { class: 'st-mapbox-inside', title: 'What ' + insideKey(row).split('#').pop() + ' is made of, drawn as a diagram' }) : undefined;
+  function openInside(stage, position, key) {
+    const sys = system(); if (!sys || !key) return;
+    if (!(data.layers?.part === sys.part && data.layers.rev === sys.rev)) mapClient.ask('layers', { part: sys.part }, sys.rev);
+    ui.mapInside = { part: sys.part, stage, position, root: key, trail: [] };
+    ui.mapStepOpen = undefined; ui.mapTrace = undefined;
+    render();
+    announce('Inside ' + key.split('#').pop());
+  }
+  function closeInside() { ui.mapInside = undefined; render(); announce('Back to the map'); }
+  function insideLayer(sys) {
+    const payload = data.layers?.part === sys.part ? data.layers : undefined;
+    if (!payload) return h('p', { class: 'st-muted', role: 'status' }, 'Reading the class from its code…');
+    const rows = () => sys.stages.flatMap(stage => (stepsOf(sys, stage.id) || []).map(row => ({ ...row, stage: stage.id })));
+    const key = ref => 'map:' + sys.part + ':inside:' + ref;
+    return inside.view({ layers: payload.layers || {}, rev: payload.rev,
+      stepOf: ref => rows().find(row => row.file + '#' + row.symbol === ref),
+      methodsOf: ref => rows().filter(row => row.kind === 'method' && row.owner === ref.split('#').pop() && row.file === ref.split('#')[0]),
+      saved: ref => ui.mapLayouts[key(ref)], save: (ref, all) => { ui.mapLayouts[key(ref)] = all; send('layout', Object.keys(all).length ? { key: key(ref), all } : { key: key(ref), reset: true }); },
+      fullButton });
   }
 
   // --- the canvas: one per part, kept across renders; zoom and pan never re-render ---
@@ -380,7 +407,7 @@ function createLayeredView(env) {
       (row.decisions || []).map(item => h('div', { class: 'st-decision' + (item.kind === 'stops' ? ' stops' : '') }, (item.kind === 'stops' ? '⚠ ' : '◆ ') + item.text)),
       row.kinds?.length ? h('div', { class: 'st-node-kinds' }, row.kinds.map(kind => h('span', { class: 'st-kind k-' + kind }, KIND[kind] || kind))) : undefined,
       box.members.length ? h('ul', { class: 'st-mapbox-members' }, box.members.map(member => h('li', {}, h('code', {}, member.symbol), ' ', member.what || ''))) : undefined,
-      h('div', { class: 'st-node-meta' }, row.symbol + ' · ' + fileName(row.file)));
+      h('div', { class: 'st-node-meta' }, row.symbol + ' · ' + fileName(row.file), row.kind === 'class' ? insideButton(box.stage, row) : undefined));
   }
   // The level of detail follows the zoom (with hysteresis); the frame under the pointer
   // (or the selected one) keeps its place on screen. Culls once the view is still.
@@ -618,7 +645,7 @@ function createLayeredView(env) {
           h('span', { class: 'st-map-stepnum' }, String(step.position + 1)),
           step.what ? h('span', {}, step.what) : [h('code', {}, step.symbol), ' ', muted('not described')],
           step.kinds.length ? h('span', { class: 'st-map-kinds' }, step.kinds.map(kindIcon)) : undefined),
-        h('span', { class: 'st-map-rowtools' }, act('mapTrace', { position: step.position }, '⤳', { class: 'st-map-trace', title: 'Trace this step through the part (T)', 'aria-label': 'Trace step ' + (step.position + 1) }),
+        h('span', { class: 'st-map-rowtools' }, insideButton(card.id, (stepsOf(sys, card.id) || []).find(item => item.position === step.position)), act('mapTrace', { position: step.position }, '⤳', { class: 'st-map-trace', title: 'Trace this step through the part (T)', 'aria-label': 'Trace step ' + (step.position + 1) }),
           act('jump', { file: step.file, line: step.line_start || 1, end: step.line_end || '' }, step.missing ? 'function not found — Update' : fileName(step.file) + ':' + (step.line_start || '?'), { class: 'st-chip', title: step.missing ? 'Update this stage' : 'Open the source (focus moves to the editor)' })));
     };
     const undescribed = steps.filter(step => !step.what).length;
@@ -694,7 +721,7 @@ function createLayeredView(env) {
         act('mapTab', { tab: 'code' }, 'Pseudocode', { role: 'tab', 'aria-selected': String(tab === 'code') }),
         payload.methods?.length ? act('mapTab', { tab: 'methods' }, 'Methods · ' + payload.methods.length, { role: 'tab', 'aria-selected': String(tab === 'methods') }) : undefined) : undefined,
       payload.builtFrom?.length ? h('div', { class: 'st-row' }, h('b', {}, 'Built from'), ...payload.builtFrom.map(goStep)) : undefined,
-      tab === 'inside' && payload.layers ? layersView()
+      tab === 'inside' && payload.layers ? [h('div', { class: 'st-row' }, act('mapInside', { stage: payload.stage, position: payload.position, key: payload.file + '#' + payload.symbol }, '◇ Open the diagram', { title: 'Its parts as a diagram you can zoom, step through and open further' })), layersView()]
         : tab === 'methods' ? h('ol', { class: 'st-map-steps' }, (payload.methods || []).map(item => h('li', {}, goStep(item))))
         : payload.sections.length ? [payload.current ? undefined : h('p', { class: 'st-notice' }, 'Out of date: the code changed since this pseudocode was written. ', link('flow', { file: payload.file, line: payload.range?.[0] || 1 }, 'Refresh')), ...payload.sections.map(sectionView)]
         : [payload.details.length ? h('ul', { class: 'st-behaviors' }, payload.details.map(item => h('li', {}, kindIcon(item.kind), ' ', item.text))) : undefined,
@@ -908,6 +935,10 @@ function createLayeredView(env) {
       // The last decision empties the queue: back to the map, with a short note.
       if (data.changes?.part === sys.part && data.changes.items.length === 0) { exitChanges('All changes reviewed.'); return [header(sys)]; }
       return [header(sys), notices(sys), searchBar(sys), changesLayer(sys)];
+    }
+    if (ui.mapInside) {
+      if (ui.mapInside.part !== sys.part) ui.mapInside = undefined;
+      else { const stageCard = sys.stages.find(item => item.id === ui.mapInside.stage); return [header(sys), breadcrumb(sys, stageCard, 'inside ' + ui.mapInside.root.split('#').pop()), notices(sys), insideLayer(sys)]; }
     }
     if (openStageCard && ui.mapStepOpen !== undefined) { const row = data.stage?.steps?.find(item => item.position === ui.mapStepOpen); return [header(sys), breadcrumb(sys, openStageCard, row?.symbol || 'step ' + (ui.mapStepOpen + 1)), notices(sys), stepLayer(sys)]; }
     if (openStageCard) return [header(sys), breadcrumb(sys, openStageCard), notices(sys), searchBar(sys), workflowsStrip(sys), stageLayer(sys)];
@@ -1267,7 +1298,10 @@ function createLayeredView(env) {
     revealStep();
   }
   function click(name, d, target, event) {
+    if (inside.click(name, d, render)) return true;
     switch (name) {
+      case 'mapInside': openInside(d.stage, Number(d.position), d.key); return true;
+      case 'inBack': closeInside(); return true;
       case 'mapStage': { if (scene?.canvas.justDropped()) return true; const onCanvas = !!target.closest?.('.st-canvas2'); openStage(d.id); if (d.id && onCanvas) zoomToStage(d.id); return true; }
       case 'mapZoom': (d.scope === 'parts' ? partsScene : scene)?.canvas.zoomAt(Number(d.by), undefined, undefined, { animate: true }); return true;
       case 'mapStrip': ui.mapStripHidden = !ui.mapStripHidden; render(); return true;
@@ -1388,6 +1422,7 @@ function createLayeredView(env) {
   function key(event) {
     const target = event.target, typing = /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName);
     if (searchKey(event)) return true;
+    if (ui.mapInside && inside.key(event, render, closeInside)) return true;
     if (!typing && moveKey(event)) return true;
     if (!typing && ui.mapTrace && event.key === 'Escape') { event.preventDefault(); endTrace(); return true; }
     if (!typing && (event.key === 't' || event.key === 'T') && !event.metaKey && !event.ctrlKey && ui.mapStage) {
@@ -1435,6 +1470,7 @@ function createLayeredView(env) {
       if (data.steps) mapClient.ask('steps', { part: partNow() }, message.rev);
       if (data.calls) mapClient.ask('calls', { part: partNow() }, message.rev);
       if (data.assets) mapClient.ask('assets', { part: partNow() }, message.rev);
+      if (data.layers) mapClient.ask('layers', { part: partNow() }, message.rev);
       if (data.parts) mapClient.ask('parts', {}, message.rev);
       if (ui.mapStepOpen !== undefined) mapClient.ask('step', { part: partNow(), stage: ui.mapStage, position: ui.mapStepOpen }, message.rev);
       if (ui.mapExpanded) mapClient.ask('expand', { part: partNow(), on: true }, message.rev);
