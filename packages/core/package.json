@@ -5,6 +5,16 @@
   "description": "Yamori's engine: a plain-language map of a project for agents, the CLI and editors.",
   "license": "MIT",
   "type": "module",
+  "bin": {
+    "yamori": "dist/bin.js"
+  },
+  "files": [
+    "dist",
+    "assets/tree-sitter"
+  ],
+  "engines": {
+    "node": ">=22.13"
+  },
   "exports": {
     ".": {
       "source": "./src/index.ts",
@@ -23,7 +33,8 @@
     "prebuild": "npm run gen",
     "build": "tsdown",
     "build:parser": "node scripts/build-parser.mjs",
-    "build:validation": "node scripts/build-validation.mjs"
+    "build:validation": "node scripts/build-validation.mjs",
+    "pack:check": "node scripts/pack-check.mjs"
   },
   "repository": {
     "type": "git",
@@ -40,6 +51,7 @@
   "dependencies": {
     "@modelcontextprotocol/server": "2.4.0",
     "chokidar": "6.0.0",
+    "commander": "15.1.0",
     "zod": "4.6.7"
   }
 }

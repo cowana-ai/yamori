@@ -1,5 +1,6 @@
-// What `yamori <command>` runs. The full command line (commander) arrives in C7; for
-// now `yamori mcp` is the only command.
+// What `yamori <command>` runs: the warning filter first, then the command line
+// (cli/program.ts). `yamori mcp` with the arguments launchers pass goes straight to the
+// server, so an agent's start-up doesn't load the rest of the CLI.
 let filtered = false;
 // node:sqlite is still marked experimental; its one warning would land on stderr of
 // every MCP server. Only that warning is dropped.
@@ -21,12 +22,17 @@ export function quietSqliteWarning(): void {
 
 export async function run(argv: string[]): Promise<void> {
   quietSqliteWarning();
-  const [command, ...rest] = argv;
-  if (command === 'mcp') {
+  const [command, next] = argv;
+  if (command === 'mcp' && next !== 'install' && !argv.includes('--help') && !argv.includes('-h')) {
     const { main } = await import('./mcp/main.ts');
-    await main(rest);
+    await main(argv.slice(1));
     return;
   }
-  process.stderr.write('Usage: yamori mcp [--tools lean|editor|all] [--root <dir>]\n');
-  process.exitCode = 2;
+  const { runCli } = await import('./cli/program.ts');
+  process.exitCode = await runCli(argv, {
+    stdout: process.stdout,
+    stderr: process.stderr,
+    stdin: process.stdin,
+    env: process.env,
+  });
 }

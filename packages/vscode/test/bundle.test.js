@@ -273,6 +273,7 @@ test('the bundle has no npm packages inside, activates like the source, and rend
       '@modelcontextprotocol/core',
       '@modelcontextprotocol/server',
       'chokidar',
+      'commander',
       'readdirp',
       'zod',
     ]);

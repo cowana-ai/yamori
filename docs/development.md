@@ -35,6 +35,13 @@ reads the events other connections committed; the extension turns them into map 
 (`packages/vscode/src/project/live-map.js`). Migrations are additive, run once under an
 exclusive lock, and `min_writer_version` makes an older Yamori open a newer map read-only.
 
+The `yamori` command (`packages/core/src/bin.ts`, commands under `src/cli/`) runs from
+source with `node packages/core/src/bin.ts <command>`; `yamori mcp` is the MCP server
+(`src/mcp/`). `npm run build --workspace yamori` builds `packages/core/dist/` with tsdown, and
+`npm run pack:check --workspace yamori` packs the npm package, checks its files and size, and
+runs `npx ./yamori-0.1.0.tgz explain <file>` on a fixture (CI does this on Linux, macOS and
+Windows). Set `YAMORI_HOME` to a temp folder when you try commands by hand.
+
 Explanations are cached in `~/.yamori/cache`, shared by every editor, the CLI and the MCP
 server. On first start the extension copies its old cache from VS Code's global storage
 there once (`migrated-from.json` marks it). Tests set `YAMORI_HOME` to a temp folder.

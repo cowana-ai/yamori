@@ -32,6 +32,23 @@ jobs:
       - run: npm run typecheck
       - run: npm test
 
+  # The npm package as users get it: packed, then `npx ./yamori-0.1.0.tgz explain <file>`
+  # on each OS (packages/core/scripts/pack-check.mjs).
+  npm-package:
+    name: npm package (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm run pack:check --workspace yamori
+
   package:
     name: Package
     runs-on: ubuntu-latest
