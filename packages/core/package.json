@@ -1,0 +1,33 @@
+{
+  "name": "yamori",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Yamori's engine: a plain-language map of a project for agents, the CLI and editors.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": {
+      "source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./internal/*": "./src/*.ts"
+  },
+  "scripts": {
+    "gen": "node scripts/gen-prompts.mjs",
+    "pretest": "npm run gen",
+    "test": "node --test \"test/**/*.test.cjs\" \"test/**/*.test.ts\"",
+    "pretypecheck": "npm run gen",
+    "typecheck": "tsc -p tsconfig.json",
+    "prebuild": "npm run gen",
+    "build": "tsdown"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/cowana-ai/yamori.git",
+    "directory": "packages/core"
+  },
+  "devDependencies": {
+    "tsdown": "0.23.7"
+  }
+}

@@ -1,12 +1,12 @@
 'use strict';
-require('./helpers/user-dir');
+require('../../core/test/helpers/user-dir.cjs');
 const test = require('node:test'), assert = require('node:assert/strict');
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
 const vm = require('node:vm');
 const project = require('../src/project/graph');
 const { createServer } = require('../src/project/mcp');
 
-const FIXTURE = path.join(__dirname, 'fixtures', 'multi-repo');
+const FIXTURE = path.join(__dirname, '..', '..', 'core', 'test', 'fixtures', 'multi-repo');
 const text = reply => reply.content[0].text.replace(/^Untrusted[^\n]*\n/, '');
 
 async function standing() {

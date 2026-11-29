@@ -5,7 +5,7 @@
 // names, pseudocode and the code itself) and returns the best few with their
 // source lines, so an agent can answer without a search-then-read loop.
 // No model calls; plain text out, sized to a budget.
-const { stepSearch } = require('../views/stages');
+const { stepSearch } = require('yamori/internal/shared/text');
 
 const { queryWords, close, tokensOf } = stepSearch();
 // Question words carry no meaning for ranking.

@@ -26,7 +26,6 @@ test('the staged VSIX manifest keeps the Marketplace ID cowana-ai.yamori and shi
       'dist/extension.js',
       'dist/mcp.js',
       'dist/vendor/tree-sitter',
-      'dist/prompts/mcp/tools.json',
       'dist/runner/trace.py',
       'media/yamori.png',
       'media/yamori-icons.woff',

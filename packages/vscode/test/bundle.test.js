@@ -12,7 +12,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 const PACKAGE_DIR = path.join(__dirname, '..');
-const FIXTURE = path.join(__dirname, 'fixtures', 'agent-repo');
+const FIXTURE = path.join(__dirname, '..', '..', 'core', 'test', 'fixtures', 'agent-repo');
 const realSpawn = childProcess.spawn;
 
 async function copyDir(from, to) {

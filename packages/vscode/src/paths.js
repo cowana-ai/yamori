@@ -1,9 +1,9 @@
 // @ts-check
 'use strict';
 // Where the extension's own files are, in one place. Run from source (tests, a
-// development host), this file is src/paths.js: prompts and the test runner sit
-// beside it, vendor/ one level up. In the VSIX, esbuild.mjs bundles the code into
-// dist/ and copies dist/prompts, dist/runner and dist/vendor next to it. esbuild
+// development host), this file is src/paths.js: the test runner sits beside it,
+// vendor/ one level up. In the VSIX, esbuild.mjs bundles the code into dist/ and
+// copies dist/runner and dist/vendor next to it. Prompts are compiled into core. esbuild
 // defines YAMORI_BUNDLE as true there, and only there (see globals.d.ts).
 const fs = require('node:fs');
 const path = require('node:path');
@@ -15,8 +15,6 @@ const PACKAGE_DIR = path.join(HERE, '..');
 
 /** @param {...string} parts */
 const vendor = (...parts) => path.join(bundled ? HERE : PACKAGE_DIR, 'vendor', ...parts);
-/** @param {...string} parts */
-const prompts = (...parts) => path.join(HERE, 'prompts', ...parts);
 /** @param {...string} parts */
 const runner = (...parts) => path.join(HERE, 'runner', ...parts);
 // The knowledge server agents start, relative to the package folder.
@@ -39,7 +37,6 @@ module.exports = {
   bundled,
   PACKAGE_DIR,
   vendor,
-  prompts,
   runner,
   MCP_SERVER,
   mcpServer: () => path.join(PACKAGE_DIR, ...MCP_SERVER.split('/')),

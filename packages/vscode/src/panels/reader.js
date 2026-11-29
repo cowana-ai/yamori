@@ -10,11 +10,11 @@ const logicWorkspace = require('../project/reader-workspace');
 const autoRefreshing = require('../project/auto-refresh');
 const { verifyPseudocode } = require('../ai/verify');
 const { parseCard } = require('../ai/cards');
-const { inputComparison, estimateTokens, isReadingQuestion } = require('../project/token-estimates');
+const { inputComparison, estimateTokens, isReadingQuestion } = require('yamori/internal/shared/tokens');
 const { createStepPreview } = require('../project/step-preview');
 const { panelHTML } = require('../views/reader');
 const { LocalCache, currentSnapshot, analyzeSource, dependencyBlocks, dependencyFingerprint, reconcileRefresh, refreshSupport, verifyBlockHashes, acceptsCache, isCurrent } = require('../storage/cache');
-const { MAX_SOURCE_BYTES } = require('../config');
+const { MAX_SOURCE_BYTES } = require('yamori/internal/shared/constants');
 
 module.exports = function readerPanel({ engine, vscode, os, setting, connectionOptions, quickModel, openNotebookAt, collectCallContext, commandDefinitions, parallelRequests, partsFor, reviewerFor, sharedIndexer }) {
   const { reviewDraft, REFINEMENT_VERSION, providerStatus, clearProviderStatus, isSetupProblem, LEVELS, PROVIDERS, cacheKey, generate, hash, parseResult, lowerView, ORDER, listModels, listEfforts, refinementSteps, requestStructured, gistPrompt, GIST_SCHEMA, GIST_VERSION, GIST_LIMIT, refreshPrompt, requestSchema } = engine;

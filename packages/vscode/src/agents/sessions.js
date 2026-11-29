@@ -4,8 +4,9 @@
 // VS Code terminal. Dependencies come from extension.js so tests can swap them.
 const fs = require('node:fs/promises');
 const path = require('node:path');
-const { render, text: promptText } = require('../prompts');
-const { MCP_SERVER_NAME, NODE_RUNTIME_ENV, LAUNCHER, AGENT_SESSION } = require('../config');
+const { render, text: promptText } = require('yamori/internal/prompts/index');
+const { MCP_SERVER_NAME } = require('yamori/internal/shared/constants');
+const { NODE_RUNTIME_ENV, LAUNCHER, AGENT_SESSION } = require('../constants');
 const paths = require('../paths');
 
 module.exports = function agentSessions({ vscode, os, engine, connectionOptions, cliPathFor }) {

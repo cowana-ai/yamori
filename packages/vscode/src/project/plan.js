@@ -6,7 +6,7 @@
 // plan is drafted from, the gate that decides whether a cheap model's draft is
 // good enough, and the plan as an agent prompt or Markdown.
 const project = require('./graph');
-const { text: promptText } = require('../prompts');
+const { text: promptText } = require('yamori/internal/prompts/index');
 
 const safeNewFilePath = file => typeof file === 'string' && file.length > 0 && file.length <= 500 && !/[\\:\0]/.test(file) && !file.startsWith('/') && file.split('/').every(part => part && !['.', '..', '__proto__', 'constructor', 'prototype'].includes(part));
 const newFileStep = step => step?.startLine === 0 && step?.endLine === 0 && safeNewFilePath(step.file);

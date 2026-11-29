@@ -489,7 +489,10 @@
     "typecheck": "tsc -p jsconfig.json",
     "build:validation": "node src/ai/schemas.js",
     "build:parser": "node src/project/graph.js",
-    "package": "node scripts/package-vsix.mjs"
+    "package": "node scripts/package-vsix.mjs",
+    "pretest": "node ../core/scripts/gen-prompts.mjs",
+    "pretypecheck": "node ../core/scripts/gen-prompts.mjs",
+    "precheck": "node ../core/scripts/gen-prompts.mjs"
   },
   "files": [
     "dist/",

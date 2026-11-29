@@ -5,9 +5,9 @@
 // File IO on the project store only; no model calls.
 const fs = require('node:fs');
 const path = require('node:path');
-const describe = require('../prompts').descriptions('session/tools');
+const describe = require('yamori/internal/prompts/index').descriptions('session/tools');
 
-const { STORE_FILES } = require('../config');
+const { STORE_FILES } = require('yamori/internal/shared/constants');
 const VIEW_FILE = STORE_FILES.view, SHOW_FILE = STORE_FILES.show;
 const object = (properties, required = []) => ({ type: 'object', properties, additionalProperties: false, ...(required.length ? { required } : {}) });
 

@@ -61,6 +61,14 @@
         "packages/vscode/test/**",
         "!packages/vscode/test/package-vsix.test.js",
         "!packages/vscode/test/bundle.test.js",
+        "!packages/vscode/test/stages-view.test.js",
+        "packages/core/src/stages/**",
+        "packages/core/src/shared/constants.ts",
+        "packages/core/src/shared/text.ts",
+        "packages/core/src/shared/tokens.ts",
+        "packages/core/src/config/user-config.ts",
+        "packages/core/test/*.test.cjs",
+        "packages/core/test/helpers/**",
         "scripts/bench-mcp/**"
       ],
       "formatter": {
@@ -84,7 +92,8 @@
           "style": {
             "useNodejsImportProtocol": "off",
             "useTemplate": "off",
-            "useConst": "off"
+            "useConst": "off",
+            "noNonNullAssertion": "off"
           },
           "suspicious": {
             "noControlCharactersInRegex": "off",
@@ -95,7 +104,17 @@
             "noRedundantUseStrict": "off",
             "noPrototypeBuiltins": "off",
             "noThenProperty": "off",
-            "noSparseArray": "off"
+            "noSparseArray": "off",
+            "noExplicitAny": "off",
+            "noImplicitAnyLet": "off",
+            "noNonNullAssertedOptionalChain": "off"
+          }
+        }
+      },
+      "assist": {
+        "actions": {
+          "source": {
+            "organizeImports": "off"
           }
         }
       }

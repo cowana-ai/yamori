@@ -6,7 +6,7 @@
 // AI notes (purposes and a project glossary) are layered on top by the extension.
 const fs = require('node:fs/promises');
 const path = require('node:path');
-const { PROJECT_DIR } = require('../config');
+const { PROJECT_DIR } = require('yamori/internal/shared/constants');
 const crypto = require('node:crypto');
 
 const GRAMMAR_DIR = require('../paths').vendor('tree-sitter');

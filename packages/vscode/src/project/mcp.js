@@ -17,10 +17,10 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const project = require('./graph');
-const { createStageTools, STAGE_READ_TOOLS, STAGE_WRITE_TOOLS } = require('../stages/mcp-tools');
+const { createStageTools, STAGE_READ_TOOLS, STAGE_WRITE_TOOLS } = require('yamori/internal/stages/mcp-tools');
 const { createSessionTools, SESSION_READ_TOOLS, SESSION_WRITE_TOOLS } = require('./session-tools');
-const prompts = require('../prompts');
-const { STORE_FILES, MCP_SERVER_NAME } = require('../config');
+const prompts = require('yamori/internal/prompts/index');
+const { STORE_FILES, MCP_SERVER_NAME } = require('yamori/internal/shared/constants');
 const describe = prompts.descriptions('mcp/tools'), agentDescribe = prompts.descriptions('mcp/agent-tools');
 
 const MAX_OUTPUT = 16000, MAX_LINES = 200, RESCAN_MS = 15000;

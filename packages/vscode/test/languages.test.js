@@ -4,8 +4,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const projectMap = require('../src/project/graph');
-const { stepShape } = require('../src/stages/system');
-const { partLayers } = require('../src/stages/layers');
+const { stepShape } = require('yamori/internal/stages/system');
+const { partLayers } = require('yamori/internal/stages/layers');
 
 const JAVA = `package nano;
 /** A tiny GPT: embeddings, blocks, a head. */

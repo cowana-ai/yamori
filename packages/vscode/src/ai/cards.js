@@ -1,5 +1,5 @@
 'use strict';
-const { render } = require('../prompts');
+const { render } = require('yamori/internal/prompts/index');
 
 const EDGE_CASE_MIN_LINES = 12;
 const EDGE_CASE_LIMIT = 3;
@@ -7,7 +7,7 @@ const CARD_ANNOTATIONS = ['note', 'why', 'shapes', 'formula'];
 
 const CARD_FORMAT = render('engine/card-format', { EDGE_CASE_LIMIT, EDGE_CASE_MIN_LINES });
 
-const CARD_REFINEMENT = require('../prompts').text('engine/card-refinement');
+const CARD_REFINEMENT = require('yamori/internal/prompts/index').text('engine/card-refinement');
 
 function expandCardSection(section) {
   if (!section || !Object.hasOwn(section, 'card')) return section;

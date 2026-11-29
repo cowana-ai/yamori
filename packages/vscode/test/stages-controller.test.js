@@ -1,14 +1,14 @@
 'use strict';
-require('./helpers/user-dir');
+require('../../core/test/helpers/user-dir.cjs');
 const test = require('node:test'), assert = require('node:assert/strict');
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
 const project = require('../src/project/graph');
-const { available, closeStageDb, dbPath } = require('../src/stages/db');
+const { available, closeStageDb, dbPath } = require('yamori/internal/stages/db');
 const { createStages } = require('../src/stages/controller');
-const { timing } = require('../src/stages/scheduler');
+const { timing } = require('yamori/internal/stages/scheduler');
 
 const skip = !available() && 'node:sqlite is not available in this runtime';
-const FIXTURE = path.join(__dirname, 'fixtures', 'multi-repo');
+const FIXTURE = path.join(__dirname, '..', '..', 'core', 'test', 'fixtures', 'multi-repo');
 
 // A stand-in AI that answers each Yamori prompt the way a model would.
 function fakeModel() {
@@ -483,8 +483,8 @@ test('Your System says when the map no longer matches the code: edits in progres
 });
 
 test('migration moves the provider to user config, drops cliPath, clears DB keys', { skip }, () => {
-  const { StageDb } = require('../src/stages/db');
-  const { readProjectConfig, writeProjectConfig, projectConfigPath } = require('../src/stages/user-config');
+  const { StageDb } = require('yamori/internal/stages/db');
+  const { readProjectConfig, writeProjectConfig, projectConfigPath } = require('yamori/internal/config/user-config');
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'yamori-migrate-')), root = path.join(temp, 'shop');
   try {
     const file = path.join(root, '.yamori', 'yamori.db');

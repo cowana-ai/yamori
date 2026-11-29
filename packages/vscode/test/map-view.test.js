@@ -736,7 +736,7 @@ impl Gpt {
 for (const [file, [root, part, text]] of Object.entries(INSIDE_FIXTURES)) {
   test('inside a class on the map (' + file.split('.').pop() + '): its parts as a diagram, Look inside ' + part + ', step through, Esc back', async () => {
     const projectMap = require('../src/project/graph');
-    const { partLayers } = require('../src/stages/layers');
+    const { partLayers } = require('yamori/internal/stages/layers');
     const record = await new projectMap.Indexer().extract(file, text);
     const layers = partLayers(record.defs.filter(def => def.kind === 'class').map(def => ({ file, def })), new Map([[file, text]]));
     const rootKey = file + '#' + root, partKey = file + '#' + part, anatomy = layers[rootKey];

@@ -1,7 +1,7 @@
 'use strict';
 const { gridLayout, pathOf, createLayeredView } = require('./map-view');
 const { createCanvas } = require('./canvas');
-const { stepSearch } = require('./search');
+const { lineDiff, stepSearch } = require('yamori/internal/shared/text');
 const { createInsideView } = require('./inside-view');
 const { FRAME, frameColumns, frameLayout, framePath, routeRects, nextLevel, sizeLevel, inView } = require('./map-scene');
 // Stages inside Yamori's main panel (the project panel's Stages tab).
@@ -9,26 +9,7 @@ const { FRAME, frameColumns, frameLayout, framePath, routeRects, nextLevel, size
 // expands below the graph instead of replacing it. Rendering uses only the
 // state the extension posts, so opening anything here never calls a model.
 const { randomBytes } = require('node:crypto');
-const { flowWords } = require('../stages/layers');
-
-// Line diff for the review view: red/green pseudocode without a library.
-function lineDiff(before = '', after = '') {
-  const a = String(before).split('\n'), b = String(after).split('\n');
-  const n = a.length, m = b.length;
-  if (n * m > 250000) return [...a.map(text => ({ kind: 'del', text })), ...b.map(text => ({ kind: 'add', text }))];
-  const lcs = Array.from({ length: n + 1 }, () => new Uint16Array(m + 1));
-  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) lcs[i][j] = a[i] === b[j] ? lcs[i + 1][j + 1] + 1 : Math.max(lcs[i + 1][j], lcs[i][j + 1]);
-  const out = [];
-  let i = 0, j = 0;
-  while (i < n && j < m) {
-    if (a[i] === b[j]) { out.push({ kind: 'same', text: a[i] }); i++; j++; }
-    else if (lcs[i + 1][j] >= lcs[i][j + 1]) out.push({ kind: 'del', text: a[i++] });
-    else out.push({ kind: 'add', text: b[j++] });
-  }
-  while (i < n) out.push({ kind: 'del', text: a[i++] });
-  while (j < m) out.push({ kind: 'add', text: b[j++] });
-  return out;
-}
+const { flowWords } = require('yamori/internal/stages/layers');
 
 // Scoped to #stages-view so it never touches the rest of the panel. Uses the
 // panel's own reading palette (--read-*), with VS Code colors as fallback.

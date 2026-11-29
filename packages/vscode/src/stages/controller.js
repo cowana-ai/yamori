@@ -7,18 +7,18 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { PROJECT_DIR, PROJECT_FILES, EXCLUDED_DIRS } = require('../config');
-const { openStageDb, closeStageDb, dbPath, available, StageDbUnavailable } = require('./db');
-const { createRun, activity } = require('./budget');
-const stages = require('./generate');
-const system = require('./system');
-const { createStageScheduler } = require('./scheduler');
-const mapApi = require('./map-api');
-const { writeProjectConfig, readProjectConfig } = require('./user-config');
-const review = require('./review');
-const { Vault, vaultRoot, allowedNotesDir } = require('./vault');
-const steer = require('./steer');
-const { lineDiff } = require('../views/stages');
+const { PROJECT_DIR, PROJECT_FILES, EXCLUDED_DIRS } = require('yamori/internal/shared/constants');
+const { openStageDb, closeStageDb, dbPath, available, StageDbUnavailable } = require('yamori/internal/stages/db');
+const { createRun, activity } = require('yamori/internal/stages/budget');
+const stages = require('yamori/internal/stages/generate');
+const system = require('yamori/internal/stages/system');
+const { createStageScheduler } = require('yamori/internal/stages/scheduler');
+const mapApi = require('yamori/internal/stages/map-api');
+const { writeProjectConfig, readProjectConfig } = require('yamori/internal/config/user-config');
+const review = require('yamori/internal/stages/review');
+const { Vault, vaultRoot, allowedNotesDir } = require('yamori/internal/stages/vault');
+const steer = require('yamori/internal/stages/steer');
+const { lineDiff } = require('yamori/internal/shared/text');
 
 function createStages({ api, context, map, setting, gitOperationInProgress, extensions = {}, obsidianConfig = defaultObsidianConfig() }) {
   const projects = new Map();
@@ -414,7 +414,7 @@ function createStages({ api, context, map, setting, gitOperationInProgress, exte
     const signature = db.files(workflowId).map(file => file.path + ':' + (graph.files[file.path]?.hash || '')).join('|') + '|' + [...keys].sort().join(',');
     item.callLinks ||= {};
     if (item.callLinks[workflowId]?.signature === signature) return;
-    const { callTree } = require('./callgraph');
+    const { callTree } = require('yamori/internal/stages/callgraph');
     const files = [...new Set([...db.files(workflowId).map(file => file.path), ...(system.areasOf(graph).find(area => area.folder === workflow.folder)?.files || [])])].filter(file => graph.files[file]);
     const texts = new Map();
     for (const file of files) { try { texts.set(file, await map.readSource(item.entry, file)); } catch { /* Left out. */ } }
@@ -436,7 +436,7 @@ function createStages({ api, context, map, setting, gitOperationInProgress, exte
       if (found.size) links[from] = [...found];
     }
     // What each class step is built from: the part's classes its code uses (a model from its layers).
-    const { definitions, codeOnly } = require('./callgraph');
+    const { definitions, codeOnly } = require('yamori/internal/stages/callgraph');
     const classes = new Map();
     for (const file of texts.keys()) for (const def of definitions(graph, file)) if (def.kind === 'class' && !classes.has(def.name)) classes.set(def.name, { file, def });
     const builtFrom = {};
@@ -453,7 +453,7 @@ function createStages({ api, context, map, setting, gitOperationInProgress, exte
     // What each class is made of and how data moves through it (shared cache with the notes).
     const layers = (await classLayersFor(item, [...texts.keys()], texts)).layers;
     // The documents and data files its steps read and write (no AI).
-    const { partData, listProjectFiles } = require('./datafiles');
+    const { partData, listProjectFiles } = require('yamori/internal/stages/datafiles');
     let data = [];
     try { data = partData({ steps, tree, texts, listFiles: () => listProjectFiles(item.root, { skip: [...EXCLUDED_DIRS, PROJECT_DIR] }) }); } catch { /* The diagram shows without data. */ }
     item.callLinks[workflowId] = { signature, links, builtFrom, layers, data };
@@ -470,11 +470,11 @@ function createStages({ api, context, map, setting, gitOperationInProgress, exte
     const { list, signature } = layersSignature(item, files);
     item.layersCache ||= new Map();
     if (item.layersCache.has(signature)) return item.layersCache.get(signature);
-    const { definitions } = require('./callgraph'), graph = item.entry.graph;
+    const { definitions } = require('yamori/internal/stages/callgraph'), graph = item.entry.graph;
     const read = new Map();
     for (const file of list) { if (texts.has(file)) read.set(file, texts.get(file)); else { try { read.set(file, await map.readSource(item.entry, file)); } catch { /* Left out. */ } } }
     const classes = [...read.keys()].flatMap(file => definitions(graph, file).filter(def => def.kind === 'class').map(def => ({ file, def })));
-    const result = { signature, layers: require('./layers').partLayers(classes, read) };
+    const result = { signature, layers: require('yamori/internal/stages/layers').partLayers(classes, read) };
     item.layersCache.set(signature, result);
     while (item.layersCache.size > 8) item.layersCache.delete(item.layersCache.keys().next().value);
     return result;

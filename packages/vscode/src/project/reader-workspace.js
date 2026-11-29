@@ -4,7 +4,7 @@ const { hash, PROMPT_FORMAT_VERSION } = require('../ai/engine');
 const { parseCard, EDGE_CASE_LIMIT } = require('../ai/cards');
 const { sectionHash, linePlan } = require('../storage/cache');
 const { compareBlockSteps } = require('./diff-review');
-const { render, text: promptText } = require('../prompts');
+const { render, text: promptText } = require('yamori/internal/prompts/index');
 
 const SPEC_VERSION = 'yamori-workspace-1';
 const DEFINITION = new Set(['function', 'method', 'class']);

@@ -10,7 +10,8 @@ const autoRefreshing = require('./project/auto-refresh');
 const { createDiffReview } = require('./views/diff-review');
 const { dependencyFingerprint, refreshSupport } = require('./storage/cache');
 const project = require('./project/graph');
-const { SOURCE_GLOB, EXCLUDED_GLOB, IGNORED_CHANGE, MAX_SOURCE_BYTES, MIGRATION_FILE } = require('./config');
+const { SOURCE_GLOB, EXCLUDED_GLOB, IGNORED_CHANGE, MAX_SOURCE_BYTES } = require('yamori/internal/shared/constants');
+const { MIGRATION_FILE } = require('./constants');
 
 async function openNotebookAt(api, uri, cells, line = 1, viewColumn, preserveFocus = false) {
   if (!api.workspace.openNotebookDocument || !api.window.showNotebookDocument) return false;

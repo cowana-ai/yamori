@@ -2,7 +2,7 @@
 // In the webview these come from the page script (stagesClient); in Node from their modules.
 const { createCanvas } = require('./canvas');
 const { FRAME, frameLayout, framePath, routeRects, nextLevel, sizeLevel, inView } = require('./map-scene');
-const { stepSearch } = require('./search');
+const { stepSearch } = require('yamori/internal/shared/text');
 const { createInsideView } = require('./inside-view');
 // The layered map (yamori.map.layered): the System layer (stage cards of one part),
 // and later the Stage, Step, Trace and What changed layers. It lives in the stage

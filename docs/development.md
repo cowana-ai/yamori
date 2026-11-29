@@ -2,9 +2,10 @@
 
 [← Yamori](../README.md) · [Getting started](getting-started.md) · [Reading](reading.md) · [Project guide](project-guide.md) · [Tests](tests.md) · [Models & speed](models.md) · [Agents](agents.md) · [Development](development.md)
 
-The repo is an npm workspace. The VS Code extension lives in `packages/vscode/`
-(package name `yamori-vscode`; it ships as `cowana-ai.yamori`). Run everything
-from the repo root:
+The repo is an npm workspace with two packages. `packages/core/` is Yamori's engine
+(package name `yamori`, ESM TypeScript, no editor code). `packages/vscode/` is the VS Code
+extension (package name `yamori-vscode`; it ships as `cowana-ai.yamori`) and bundles core.
+Run everything from the repo root:
 
 ```sh
 npm ci
@@ -12,6 +13,13 @@ npm run lint      # Biome (biome.json)
 npm run typecheck # tsc -p packages/vscode/jsconfig.json
 npm test          # every workspace's tests
 ```
+
+Core's TypeScript runs directly on Node 22.18+ (type stripping), so its tests need no build.
+Its prompts are Markdown under `packages/core/src/prompts/`; `npm run gen --workspace yamori`
+writes them into `prompts.gen.ts` (git-ignored), and test, typecheck and build run it first.
+Until the public API lands, the extension imports core through `yamori/internal/*`.
+Modules moved from the extension carry explicit `any` where types were not inferred;
+tighten them as you touch them.
 
 `npm run typecheck` parses every extension file and fully type-checks the files that
 start with `// @ts-check` (types from `@types/vscode` 1.90, the `engines` floor). Add
@@ -63,6 +71,12 @@ off. The demo GIF stays in git and out of the VSIX. Open VSX shows
 
 ```
 package.json          Private workspace root ("workspaces": ["packages/*"])
+packages/core/        Yamori's engine (yamori on npm; ESM TypeScript)
+  src/shared/         constants, tokens, text helpers (lineDiff, stepSearch)
+  src/config/         per-user project config (~/.yamori/projects)
+  src/stages/         the stage map: SQLite store, generation, review, vault, steer
+  src/prompts/        Markdown prompts, compiled into prompts.gen.ts
+  test/               core tests and the shared fixtures
 packages/vscode/      The VS Code extension (yamori-vscode, ships as cowana-ai.yamori)
   package.json        Extension manifest (main: dist/extension.js)
   esbuild.mjs         Bundles src/ into dist/ and copies the runtime files

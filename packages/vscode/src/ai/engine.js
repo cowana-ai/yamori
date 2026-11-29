@@ -7,8 +7,8 @@ const crypto = require('node:crypto');
 const { WIRE_SCHEMA: SCHEMA, wirePatchSections, wireRefinementSections, REVIEW_SCHEMA, SELECTION_SCHEMA, NOTES_SCHEMA, MAP_SUMMARY_SCHEMA, SIMULATION_SCHEMA, FLOW_SCHEMA, PLAN_SCHEMA, PLAN_PATCH_SCHEMA, PLAN_SESSION_SCHEMA, STEP_DETAIL_SCHEMA, RANK_SCHEMA } = require('./schemas');
 const validators = require('./validation.min');
 const { CARD_FORMAT, CARD_REFINEMENT, EDGE_CASE_MIN_LINES, EDGE_CASE_LIMIT, parseCard, expandCardSection } = require('./cards');
-const { estimateTokens } = require('../project/token-estimates');
-const { render, text: promptText } = require('../prompts');
+const { estimateTokens } = require('yamori/internal/shared/tokens');
+const { render, text: promptText } = require('yamori/internal/prompts/index');
 
 // package.json ships in every VSIX; the reported client version follows it.
 const VERSION = require('../paths').packageVersion();
@@ -640,7 +640,7 @@ async function claudeCapabilities(binary, signal) {
 }
 async function claudeSettingsArgs(binary, signal) { return (await claudeCapabilities(binary, signal)).settings; }
 // Yamori's read-only MCP server, as each CLI expects it.
-const MCP_NAME = require('../config').MCP_SERVER_NAME;
+const MCP_NAME = require('yamori/internal/shared/constants').MCP_SERVER_NAME;
 const tomlString = value => JSON.stringify(String(value));
 function codexMcpConfig(tools) {
   return { command: tools.command, args: tools.args, env: tools.env || {}, default_tools_approval_mode: 'approve', startup_timeout_sec: 20, tool_timeout_sec: 30 };

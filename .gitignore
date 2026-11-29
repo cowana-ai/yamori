@@ -8,3 +8,4 @@ node_modules/
 .vscode/
 .vsix-stage/
 dist/
+.validator-runtime-*/
