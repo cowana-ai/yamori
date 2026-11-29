@@ -709,9 +709,11 @@ function createStages({ api, context, map, setting, gitOperationInProgress, exte
     const db = dbFor(item);
     if (!item.entry.graph) await map.ensureGraph(item.entry);
     const entry = item.entry = await map.rescanFiles(item.entry, files);
-    if (signal.aborted) return;
+    // Hashing and marking stale cost no AI: done even when a newer save interrupts,
+    // so no changed file is ever left unmarked. Only the model work below waits.
     const affected = new Set();
     for (const file of files) for (const stage of stages.fileChanged(db, file, entry.graph.files[file]?.hash || 'removed')) affected.add(stage.workflow_id);
+    if (signal.aborted) return;
     sync(item);
     post(item);
     if (!affected.size || !autoUpdate() || signal.aborted) return;

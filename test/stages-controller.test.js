@@ -553,3 +553,23 @@ test('Obsidian renames survive every sync: while the editor was closed, and righ
     assert.match(fs.readFileSync(note, 'utf8'), /\nname: Send replies\n/, 'the note keeps the new name');
   } finally { again.cleanup(); }
 });
+
+test('a stage is marked stale even when its batch is aborted mid-rescan', { skip }, async () => {
+  const saved = { ...timing };
+  Object.assign(timing, { delay: 10, idle: 30 });
+  const ctx = await setup();
+  try {
+    await ctx.send({ type: 'buildSystem' });
+    ctx.settings['stages.autoUpdate'] = false;
+    // The rescan is slow; a second save lands while it runs and aborts it.
+    const rescan = ctx.map.rescanFiles; let first = true;
+    ctx.map.rescanFiles = async (entry, files) => { const result = await rescan(entry, files); if (first) { first = false; ctx.item.scheduler.saved('agents/email/run.py'); } return result; };
+    fs.appendFileSync(path.join(ctx.root, 'agents', 'email', 'inbox.py'), '\n# edited\n');
+    await ctx.screen.saved({ scheme: 'file', fsPath: path.join(ctx.root, 'agents', 'email', 'inbox.py') });
+    await new Promise(resolve => setTimeout(resolve, 40)); await ctx.item.scheduler.running;
+    const email = ctx.screen.state(ctx.item).system.parts.find(part => part.name === 'Email helper');
+    assert.ok(email.stale > 0, 'the change in the aborted batch is marked at once');
+    await new Promise(resolve => setTimeout(resolve, 60)); await ctx.item.scheduler.running;
+    assert.deepEqual(ctx.item.scheduler.pending, [], 'and the re-queued files were processed');
+  } finally { Object.assign(timing, saved); ctx.cleanup(); }
+});

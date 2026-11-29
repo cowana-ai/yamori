@@ -170,6 +170,33 @@ test('the scheduler coalesces an agent burst into one run and runs at once on do
   } finally { Object.assign(timing, saved); }
 });
 
+test('a save during a run re-queues the aborted batch: the next run gets old and new files; dispose does not re-queue', async () => {
+  const saved = { ...timing };
+  Object.assign(timing, { delay: 15, idle: 60, burstFiles: 10, pauseRetry: 15 });
+  try {
+    const runs = [];
+    let release;
+    const scheduler = createStageScheduler((files, signal) => { runs.push(files); return runs.length === 1 ? new Promise(resolve => { release = resolve; signal.addEventListener('abort', resolve, { once: true }); }) : Promise.resolve(); });
+    scheduler.saved('a');
+    await new Promise(resolve => setTimeout(resolve, 25));
+    assert.deepEqual(runs, [['a']]);
+    scheduler.saved('b'); // aborts the run that took 'a'
+    await new Promise(resolve => setTimeout(resolve, 60)); await scheduler.running;
+    assert.deepEqual(runs[1]?.slice().sort(), ['a', 'b'], 'the aborted file is not lost: ' + JSON.stringify(runs));
+    scheduler.dispose();
+    // Dispose (or cancel) during a run: nothing comes back.
+    const later = [];
+    const other = createStageScheduler((files, signal) => { later.push(files); return new Promise(resolve => signal.addEventListener('abort', resolve, { once: true })); });
+    other.saved('x');
+    await new Promise(resolve => setTimeout(resolve, 25));
+    other.dispose(); await other.running;
+    assert.deepEqual(other.pending, []);
+    await new Promise(resolve => setTimeout(resolve, 40));
+    assert.equal(later.length, 1);
+    void release;
+  } finally { Object.assign(timing, saved); }
+});
+
 test('review: approving moves the baseline, the queue empties into reviewed, and what_changed reads since the last review', { skip }, async () => {
   const review = require('../src/stages/review');
   const ctx = await setup();

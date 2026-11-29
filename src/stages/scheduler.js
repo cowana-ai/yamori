@@ -24,7 +24,16 @@ function createStageScheduler(run, { paused = async () => false, now = () => Dat
     const batch = [...files]; files = new Set(); firstAt = 0;
     controller?.abort();
     const current = controller = new AbortController();
-    running = Promise.resolve().then(() => run(batch, current.signal)).catch(() => {}).finally(() => { if (controller === current) controller = undefined; });
+    running = Promise.resolve().then(() => run(batch, current.signal)).catch(() => {}).finally(() => {
+      // Superseded by a newer save: its files go back in the queue for the next run
+      // (the timer that save armed). Not after cancel or dispose.
+      if (current.signal.aborted && !current.dropped && !disposed) {
+        for (const file of batch) files.add(file);
+        // The newer run may already have taken the queue: make sure these get a turn.
+        if (!timer) arm(timing.delay);
+      }
+      if (controller === current) controller = undefined;
+    });
     await running;
   }
   return {
@@ -41,7 +50,7 @@ function createStageScheduler(run, { paused = async () => false, now = () => Dat
     // An agent finished its run (MCP `done`): summarize now, once.
     done() { if (files.size) arm(0); },
     flush() { return fire(); },
-    cancel() { clearTimeout(timer); timer = undefined; files = new Set(); controller?.abort(); },
+    cancel() { clearTimeout(timer); timer = undefined; files = new Set(); if (controller) { controller.dropped = true; controller.abort(); } },
     dispose() { disposed = true; this.cancel(); },
     get firstAt() { return firstAt; },
     get running() { return running; }
