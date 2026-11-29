@@ -243,9 +243,11 @@ function moduleConstants(texts) {
 }
 
 // Matches a pattern against project paths: {name} and * stand for one path part.
+function patternBody(pattern) {
+  return pattern.split(/(\{[^}]*\}|\*\*|\*)/).map(part => part === '**' ? '.*' : part === '*' || /^\{.*\}$/.test(part) ? '[^/]*' : part.replace(/[.+?^$()|[\]\\]/g, '\\$&')).join('');
+}
 function patternRegExp(pattern) {
-  const body = pattern.split(/(\{[^}]*\}|\*\*|\*)/).map(part => part === '**' ? '.*' : part === '*' || /^\{.*\}$/.test(part) ? '[^/]*' : part.replace(/[.+?^$()|[\]\\]/g, '\\$&')).join('');
-  return new RegExp('^(?:.*/)?' + body + (/\/$|\{[^}]*\}$/.test(pattern) ? '(?:/.*)?' : '') + '$');
+  return new RegExp('^(?:.*/)?' + patternBody(pattern) + (/\/$|\{[^}]*\}$/.test(pattern) ? '(?:/.*)?' : '') + '$');
 }
 
 // --- one part's data: what its steps read and write ---
@@ -288,13 +290,81 @@ function partData({ steps, tree, texts, listFiles }) {
   const shown = ranked.filter(item => !vague(item.pattern) || ranked.filter(other => !vague(other.pattern)).length < 4).slice(0, MAX_ITEMS);
   // Real files in the project that fit each pattern, as examples.
   const files = listFiles ? listFiles() : [];
-  return shown.map((item, index) => {
-    // Only a pattern with a fixed name in it (series.json, brief.md) points at real files.
-    const fixed = item.pattern.split('/').some(part => /[A-Za-z0-9]/.test(part.replace(/\{[^}]*\}|\*/g, '')));
-    const matches = fixed ? files.filter(file => patternRegExp(item.pattern).test(file)) : [];
-    return { id: 'd' + index, ...item, examples: matches.slice(0, 3), matches: matches.length };
+  // Only a pattern with a fixed name in it (series.json, brief.md) points at real files.
+  const fixed = pattern => pattern.split('/').some(part => /[A-Za-z0-9]/.test(part.replace(/\{[^}]*\}|\*|…/g, '')));
+  const matching = pattern => fixed(pattern) ? files.filter(file => patternRegExp(pattern.replace(/…/g, '**')).test(file)) : [];
+  const withFiles = shown.map((item, index) => { const matches = matching(item.pattern); return { id: 'd' + index, ...item, examples: matches.slice(0, 3), matches: matches.length }; });
+  // A leading {name} that other files show the place of: say where it is now.
+  const known = bindings(withFiles);
+  return withFiles.map(item => {
+    const lead = /^\{([^}]+)\}(\/.*)$/.exec(item.pattern), place = lead && known.get(lead[1]);
+    const where = place ? place + lead[2] : undefined;
+    const better = where && !item.matches ? matching(where) : [];
+    return { ...item, ...(where ? { where } : {}), ...(better.length ? { examples: better.slice(0, 3), matches: better.length } : {}), label: describe(where || item.pattern, item.format) };
   });
 }
+// --- plain words for a pattern ---
+const FORMAT_WORDS = { md: 'Markdown', csv: 'CSV', tsv: 'TSV', pdf: 'PDF', json: 'JSON', jsonl: 'JSON lines', yaml: 'YAML', txt: 'text', parquet: 'Parquet', xlsx: 'Excel', docx: 'Word', pkl: 'pickle', npy: 'NumPy', pt: 'model weights', image: 'image', html: 'HTML', sqlite: 'SQLite' };
+const words = name => name.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' ').trim().toLowerCase();
+// {research_root} → "the research folder"; {month} → "a month folder"; {folder} → "a folder".
+function folderWords(name) {
+  const base = words(name).replace(/\s*\b(path|dir|directory|root|folder)$/, '').trim();
+  if (!base || base === 'folder' || base === 'dir') return 'a folder';
+  return (base !== words(name) ? 'the ' : 'a ') + base + ' folder';
+}
+// "Every .md file in a month folder in assets/research" — what a pattern means, for people.
+function describe(pattern, format) {
+  const parts = pattern.split('/').filter(Boolean), last = parts.pop() || pattern;
+  const kind = FORMAT_WORDS[format] ? FORMAT_WORDS[format] + ' file' : 'file';
+  let name;
+  if (last === '*' || last === '**') name = format === 'folder' ? 'Everything' : FORMAT_WORDS[format] ? 'Every ' + kind : 'Every file';
+  else if (/^\*\.[\w.]+$/.test(last)) name = 'Every ' + last.slice(1) + ' file';
+  else if (/^\{[^}]+\}$/.test(last)) name = format === 'folder' ? 'A folder' : FORMAT_WORDS[format] ? 'A ' + kind : 'A file';
+  else if (/[{*]/.test(last)) name = (FORMAT_WORDS[format] ? kind[0].toUpperCase() + kind.slice(1) + 's' : 'Files') + ' named ' + last.replace(/\{([^}]+)\}/g, (_, x) => '<' + words(x) + '>');
+  else name = last;
+  // Folders from the innermost out; plain folder names stay together.
+  const places = [];
+  for (const part of parts) {
+    const literal = !/^\{[^}]+\}$/.test(part) && !/^\*+$/.test(part);
+    if (literal && places.length && places[places.length - 1].literal) places[places.length - 1].text += '/' + part;
+    else places.push({ literal, text: literal ? part : /^\*+$/.test(part) ? 'any folder' : folderWords(part.slice(1, -1)) });
+  }
+  // A path that is only {name}: the code decides it when it runs.
+  if (!parts.length && /^\{[^}]+\}$/.test(last)) return 'A ' + (format === 'folder' ? 'folder' : FORMAT_WORDS[format] ? kind : 'file') + ' the code gets as ' + words(last.slice(1, -1));
+  return name + (places.length ? ' in ' + places.reverse().map(place => place.text).join(' in ') : '');
+}
+// What a leading {name} stands for, read from real files other patterns matched:
+// {work_path}/topics.json matched assets/research/2026-11/.research/topics.json, so
+// {work_path} is assets/research/*/.research. Several places merge into one (… for the middle).
+function bindings(items) {
+  const seen = new Map();
+  for (const item of items) {
+    const match = /^\{([^}]+)\}\/(.+)$/.exec(item.pattern);
+    // Only a fully named rest (topics.json, .research/x.md) pins the place down.
+    if (!match || !item.examples?.length || /[{*…]/.test(match[2])) continue;
+    const rest = patternBody(match[2]);
+    for (const file of item.examples) {
+      const found = new RegExp('^(.+?)/' + rest + '$').exec(file);
+      if (found) (seen.get(match[1]) || seen.set(match[1], []).get(match[1])).push(found[1].split('/'));
+    }
+  }
+  const out = new Map();
+  for (const [name, all] of seen) {
+    // One lookalike file proves little: two real files must agree.
+    const values = [...new Map(all.map(value => [value.join('/'), value])).values()];
+    if (all.length < 2) continue;
+    const same = values.every(value => value.length === values[0].length);
+    if (same && values[0].every((part, index) => values.every(value => value[index] === part) || index > 0)) { out.set(name, values[0].map((part, index) => values.every(value => value[index] === part) ? part : '*').join('/')); continue; }
+    let head = 0, tail = 0;
+    while (values.every(value => value[head] !== undefined && value[head] === values[0][head])) head++;
+    while (values.every(value => value.length - tail - 1 > head && value[value.length - tail - 1] === values[0][values[0].length - tail - 1])) tail++;
+    // "assets/…" says less than "the topic folder".
+    if (!tail) continue;
+    out.set(name, [...values[0].slice(0, head), '…', ...values[0].slice(values[0].length - tail)].join('/'));
+  }
+  return out;
+}
+
 // Project files, relative to root, for matching data patterns (bounded, skips dependencies).
 function listProjectFiles(root, { skip = [], limit = 20000 } = {}) {
   const fs = require('node:fs'), path = require('node:path'), out = [], skipped = new Set(skip);
@@ -312,4 +382,4 @@ function listProjectFiles(root, { skip = [], limit = 20000 } = {}) {
   return out;
 }
 
-module.exports = { partData, listProjectFiles, fileAccess, moduleConstants, patternOf, patternRegExp, formatOf, tokens };
+module.exports = { describe, bindings, partData, listProjectFiles, fileAccess, moduleConstants, patternOf, patternRegExp, formatOf, tokens };

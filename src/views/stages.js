@@ -130,7 +130,8 @@ body.vscode-light:not([data-palette="slate"]) #stages-view .st-kind, body[data-p
 #stages-view .st-node.st-data.dim { opacity: .38; }
 #stages-view .st-node.st-data .st-node-meta { white-space: normal; overflow: visible; text-overflow: clip; }
 #stages-view .st-data-kind { font: 600 10px/1.4 ui-monospace, monospace; letter-spacing: .05em; color: oklch(62% .12 200); }
-#stages-view .st-data-path { font: 11.5px/1.35 ui-monospace, monospace; overflow-wrap: anywhere; color: var(--read-ink); background: none; padding: 0; }
+#stages-view .st-data-label { font-size: 12.5px; line-height: 1.35; }
+#stages-view .st-data-path { font: 10.5px/1.35 ui-monospace, monospace; overflow-wrap: anywhere; color: var(--read-muted); background: none; padding: 0; }
 #stages-view .st-node.flowstep.sub { background: var(--read-page); }
 #stages-view .st-decision { font-size: 11.5px; line-height: 15px; color: oklch(80% .12 75); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 #stages-view .st-decision.stops { color: oklch(72% .15 25); }
@@ -753,7 +754,7 @@ function mountStages(root, post) {
       let bottom = HEAD;
       const top = item => Math.min(...[...item.reads, ...item.writes].map(ref => nodes.find(node => node.id === idOf(ref))?.y ?? Infinity));
       for (const item of list.slice().sort((a, b) => top(a) - top(b))) {
-        const y = Math.max(bottom, Number.isFinite(top(item)) ? top(item) : bottom), hgt = 46 + 16 * Math.ceil(item.pattern.length / 22) + 16 * Math.ceil((usedBy(item) + (item.matches ? ' · ' + plural(item.matches, 'file') + ' now' : '')).length / 26);
+        const y = Math.max(bottom, Number.isFinite(top(item)) ? top(item) : bottom), hgt = 46 + 17 * Math.ceil((item.label || '').length / 24) + 16 * Math.ceil((item.where || item.pattern).length / 22) + 16 * Math.ceil((usedBy(item) + (item.matches ? ' · ' + plural(item.matches, 'file') + ' now' : '')).length / 26);
         const refs = [...item.reads, ...item.writes].filter(ref => byRef.has(ref));
         nodes.push({ id: 'data:' + item.id, x, y, w: DW, h: hgt, refs, content: dataBox(item, dataPick?.id === item.id ? 'selected' : active ? (refs.some(ref => path.has(ref)) ? 'onpath' : 'dim') : '') });
         bottom = y + hgt + GY;
@@ -1030,16 +1031,19 @@ function mountStages(root, post) {
   const usedBy = item => [item.reads.length ? 'read by ' + plural(item.reads.length, 'step') : '', item.writes.length ? 'written by ' + plural(item.writes.length, 'step') : ''].filter(Boolean).join(' · ');
   function dataBox(item, look = '') {
     return h('div', { class: 'st-node st-data' + (look ? ' ' + look : ''), data: { act: 'flowData', id: item.id }, role: 'button', tabindex: 0,
-      title: (FORMAT_NAMES[item.format] || item.format) + ' · ' + item.pattern + (item.examples?.length ? '\ne.g. ' + item.examples[0] : '') },
+      title: (item.label || '') + '\n' + (FORMAT_NAMES[item.format] || item.format) + ' · ' + item.pattern + (item.examples?.length ? '\ne.g. ' + item.examples[0] : '') },
       h('span', { class: 'st-data-kind fmt-' + item.format }, (item.format === 'file' ? 'FILE' : item.format.toUpperCase()) + (item.writes.length && item.reads.length ? ' · in & out' : item.writes.length ? ' · out' : ' · in')),
-      h('code', { class: 'st-data-path' }, item.pattern),
+      h('b', { class: 'st-data-label' }, item.label || item.pattern),
+      h('code', { class: 'st-data-path' }, item.where || item.pattern),
       h('div', { class: 'st-node-meta' }, usedBy(item) + (item.matches ? ' · ' + plural(item.matches, 'file') + ' now' : '')));
   }
   function dataDetail(item, byRef) {
     const steps = (refs, verb) => refs.filter(ref => byRef.has(ref)).length ? h('div', { class: 'st-row' }, h('b', {}, verb), ...refs.filter(ref => byRef.has(ref)).map(ref => link('flowStep', { key: byRef.get(ref).key }, byRef.get(ref).step.what || byRef.get(ref).step.symbol))) : undefined;
     return h('div', { class: 'st-detail st-flow-detail' },
-      h('h2', {}, (FORMAT_NAMES[item.format] || 'File') + ': ' + item.pattern, spacer(), link('flowData', { id: '' }, 'Close')),
-      h('p', { class: 'st-muted' }, 'Found in the code, no AI. {name} parts are filled in when the code runs.'),
+      h('h2', {}, item.label || item.pattern, spacer(), link('flowData', { id: '' }, 'Close')),
+      h('p', { class: 'st-muted' }, (item.reads.length && item.writes.length ? 'Read and written' : item.writes.length ? 'Written' : 'Read') + ' by this part. Found in the code, no AI.'),
+      item.where ? h('div', { class: 'st-row' }, h('b', {}, 'Where it is now'), h('code', { class: 'st-data-path' }, item.where)) : undefined,
+      h('div', { class: 'st-row' }, h('b', {}, 'Path in the code'), h('code', { class: 'st-data-path', title: 'Parts in {braces} are filled in when the code runs' }, item.pattern)),
       steps(item.reads, 'Read by'), steps(item.writes, 'Written by'),
       h('div', { class: 'st-row' }, h('b', {}, 'In code'), ...item.at.map(at => act('jump', { file: at.file, line: at.line }, fileName(at.file) + ':' + at.line, { class: 'st-chip', title: at.file + ':' + at.line }))),
       item.examples?.length ? h('div', { class: 'st-row' }, h('b', {}, item.matches === 1 ? 'The file now' : plural(item.matches, 'file') + ' now, e.g.'), ...item.examples.map(file => act('jump', { file, line: 1 }, file, { class: 'st-chip', title: 'Open ' + file }))) : h('p', { class: 'st-muted' }, 'No file like this in the project right now.'));

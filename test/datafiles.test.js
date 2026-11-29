@@ -85,3 +85,23 @@ test('a part\'s data: each step\'s own code and its helpers, grouped by path, wi
   assert.ok(patternRegExp('{root}/*/series.json').test('assets/series/a/series.json'));
   assert.ok(!patternRegExp('{root}/brief.md').test('assets/x/topics.md'));
 });
+
+test('data reads in plain words, and a {name} is placed where real files show it is', () => {
+  const { describe, bindings } = require('../src/stages/datafiles');
+  assert.equal(describe('{work_path}/{folder}/*', 'file'), 'Every file in a folder in the work folder');
+  assert.equal(describe('{research_root}/{month}/brief.md', 'md'), 'brief.md in a month folder in the research folder');
+  assert.equal(describe('docs/*.md', 'md'), 'Every .md file in docs');
+  assert.equal(describe('{output_dir}/{filename}', 'file'), 'A file in the output folder');
+  assert.equal(describe('{ckpt_path}', 'pt'), 'A model weights file the code gets as ckpt path');
+  assert.equal(describe('{dir}/{stem}.prompt.md', 'md'), 'Markdown files named <stem>.prompt.md in a folder');
+  assert.equal(describe('assets/…/.research/{folder}/*', 'file'), 'Every file in a folder in assets/…/.research');
+  // {work_path}: two real files agree it is a .research folder under assets.
+  const known = bindings([
+    { pattern: '{work_path}/topics.json', examples: ['assets/research/2026-11/.research/topics.json'] },
+    { pattern: '{work_path}/brief_urls.json', examples: ['assets/series/llm/decoding/.research/brief_urls.json'] },
+    // One lookalike file is not enough, and a rest with {parts} proves nothing.
+    { pattern: '{video_dir}/learning-path.md', examples: ['src/prompts/agents/learning-path.md'] },
+    { pattern: '{research_root}/*/series.json', examples: ['assets/series/a/series.json', 'assets/series/b/series.json'] }
+  ]);
+  assert.deepEqual([...known], [['work_path', 'assets/…/.research']]);
+});
