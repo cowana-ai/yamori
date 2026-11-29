@@ -1,5 +1,5 @@
 'use strict';
-const { gridLayout, flowArrows, pathOf, createLayeredView } = require('./map-view');
+const { gridLayout, flowArrows, routeEdge, pathOf, createLayeredView } = require('./map-view');
 // Stages inside Yamori's main panel (the project panel's Stages tab).
 // The stage graph stays on top; a stage card (and anything opened from it)
 // expands below the graph instead of replacing it. Rendering uses only the
@@ -190,6 +190,21 @@ body.vscode-light:not([data-palette="slate"]) #stages-view .st-kind, body[data-p
 #stages-view .st-map-layers { display: grid; gap: 4px; padding-left: 20px; font-size: 12.5px; }
 #stages-view .st-map-tabs button[aria-selected="true"] { border-color: var(--map-focus); }
 #stages-view .st-map-foot { margin-top: 10px; gap: 6px; font-size: 12px; }
+#stages-view .st-map-edge { fill: none; stroke-width: 1.6; }
+#stages-view .st-map-edge.in { stroke: var(--map-in); } #stages-view .st-map-head-in { fill: var(--map-in); }
+#stages-view .st-map-edge.out { stroke: var(--map-out); stroke-dasharray: 5 3; } #stages-view .st-map-head-out { fill: var(--map-out); }
+#stages-view .st-map-edge.trace { stroke: var(--map-focus); stroke-width: 2.4; filter: drop-shadow(0 0 3px var(--map-focus)); }
+#stages-view .st-map-cell.dim.far.trace { opacity: .16; }
+#stages-view .st-map-edge-line { font-size: 12px; }
+#stages-view .st-map-edge-line.in::first-letter { color: var(--map-in); } #stages-view .st-map-edge-line.out::first-letter { color: var(--map-out); }
+#stages-view .st-map-rowtools { display: inline-flex; gap: 4px; align-items: center; }
+#stages-view .st-map-trace { border: 0; background: none; color: var(--read-muted); cursor: pointer; padding: 0 3px; }
+#stages-view .st-map-trace:hover { color: var(--map-focus); }
+#stages-view .st-map-timeline { display: grid; gap: 8px; padding-left: 18px; font-size: 12.5px; }
+#stages-view .st-map-timeline li.on { border-left: 3px solid var(--map-focus); padding-left: 6px; }
+body.vscode-high-contrast #stages-view .st-map-edge.trace { filter: none; }
+body.vscode-high-contrast #stages-view .st-map-cell.dim.far.trace { opacity: .5; }
+@media (prefers-reduced-motion: reduce) { #stages-view .st-map-edge.trace { filter: none; } }
 #stages-view .st-map-card.here .st-map-herebadge { display: inline-block; }
 body.vscode-high-contrast #stages-view .st-map-card { border-width: 2px; border-style: solid; }
 body.vscode-high-contrast #stages-view .st-map-card.here, body.vscode-high-contrast #stages-view .st-map-card.on { box-shadow: none; }
@@ -1540,7 +1555,7 @@ function mountStages(root, post) {
 }
 
 // The client as a string for a webview script.
-const stagesClient = () => `const gridLayout = ${gridLayout.toString()};\nconst flowArrows = ${flowArrows.toString()};\nconst pathOf = ${pathOf.toString()};\nconst createLayeredView = ${createLayeredView.toString()};\nconst createMapClient = ${createMapClient.toString()};\nconst lineDiff = ${lineDiff.toString()};\nconst flowText = (${flowWords.toString()})();\nconst stepSearch = ${stepSearch.toString()};\nconst layeredLayout = ${layeredLayout.toString()};\nconst mountStages = ${mountStages.toString()};`;
+const stagesClient = () => `const gridLayout = ${gridLayout.toString()};\nconst flowArrows = ${flowArrows.toString()};\nconst routeEdge = ${routeEdge.toString()};\nconst pathOf = ${pathOf.toString()};\nconst createLayeredView = ${createLayeredView.toString()};\nconst createMapClient = ${createMapClient.toString()};\nconst lineDiff = ${lineDiff.toString()};\nconst flowText = (${flowWords.toString()})();\nconst stepSearch = ${stepSearch.toString()};\nconst layeredLayout = ${layeredLayout.toString()};\nconst mountStages = ${mountStages.toString()};`;
 
 // A standalone page (previews and tests); in VS Code the project panel hosts it.
 function stagesHTML() {

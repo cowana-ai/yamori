@@ -136,3 +136,22 @@ test('map/step for a PyTorch model: its layers as a list in plain words, built-f
   assert.deepEqual(step.sections, [], 'no cached pseudocode: the panel offers to write it, no AI call here');
   db.close();
 });
+
+test('stage edges (calls, nesting, data) and a trace\'s hop list, from the call tree and data files only', () => {
+  const db = new StageDb(':memory:');
+  db.run('INSERT INTO workflows (id, entry_file, entry_symbol, generated_at) VALUES (?, ?, ?, ?)', 'w', 'a.py', 'main', 'now');
+  [['plan', 'Plan', 'goal'], ['act', 'Act', 'steps, budget'], ['check', 'Check', 'results'], ['report', 'Report', 'scores']].forEach(([id, name, input], position) =>
+    db.run('INSERT INTO stages (workflow_id, id, position, name, gist, input, output, pinned, stale) VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0)', 'w', id, position, name, 'g', input, 'o'));
+  const step = (stage, position, symbol, parent) => db.run('INSERT INTO steps (workflow_id, stage_id, position, file, symbol, line_start, line_end, what, details, depth, parent) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', 'w', stage, position, 'a.py', symbol, position * 10 + 1, position * 10 + 5, 'Does ' + symbol, '[]', parent ? 1 : 0, parent || null);
+  step('plan', 0, 'plan'); step('act', 0, 'act'); step('act', 1, 'run_step', 'a.py#act'); step('check', 0, 'grade'); step('report', 0, 'write_report');
+  const links = { links: { 'a.py#plan': ['a.py#act'], 'a.py#act': ['a.py#grade'] }, data: [{ pattern: 'out/scores.json', writes: ['a.py#grade'], reads: ['a.py#write_report'] }] };
+  const edges = mapApi.stageEdges(db, 'w', links).map(edge => [edge.from, edge.to, edge.kind, edge.label || '']).sort();
+  assert.deepEqual(edges, [['act', 'check', 'calls', 'results'], ['check', 'report', 'data', 'scores.json'], ['plan', 'act', 'calls', 'steps']]);
+  const io = mapApi.edgesPayload(db, 'w', 'act', links);
+  assert.deepEqual([io.in.map(edge => edge.from), io.out.map(edge => edge.to)], [['plan'], ['check']]);
+  const trace = mapApi.tracePayload(db, 'w', 'a.py#act', links);
+  assert.deepEqual(trace.hops.map(hop => [hop.stage, hop.what, hop.via]), [['plan', 'Does plan', 'calls'], ['act', 'Does act', 'start'], ['check', 'Does grade', 'calls'], ['report', 'Does write_report', 'data']]);
+  assert.deepEqual(trace.alsoVia.map(hop => hop.what), ['Does run_step'], 'a second route into the same stage is listed, not drawn');
+  assert.deepEqual(mapApi.tracePayload(db, 'w', 'a.py#nothing', {}).hops, [], 'nothing reached');
+  db.close();
+});

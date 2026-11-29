@@ -272,6 +272,9 @@ function createStages({ api, context, map, setting, gitOperationInProgress, exte
         case 'expand':
           if (!value.on) { reply({ part, on: false, rev: db.rev() }); return; }
           reply({ ...mapApi.expandPayload(db, graph, item.entry.notes, part, await linksFor(part)), on: true, layouts: layoutsFor(item) }); return;
+        // Edges and trace need the call tree: they wait for it (never shown half-built).
+        case 'edges': reply(mapApi.edgesPayload(db, part, String(value.stage || ''), await linksFor(part))); return;
+        case 'trace': reply(mapApi.tracePayload(db, part, String(value.ref || ''), await linksFor(part))); return;
         // Where the founder is in the map, for get_view and reveal: no reply needed.
         case 'locate': {
           if (part) item.workflowId = part;

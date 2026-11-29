@@ -8,7 +8,7 @@
 // Where each stage card sits: reading order, left to right, wrapping into rows.
 // Columns: clamp(floor(width / 280), 2, 5), at most 3 for up to 9 stages.
 function gridLayout(count, width, { compact = false } = {}) {
-  const cardW = compact ? 180 : 248, cardH = compact ? 118 : 150, gapX = compact ? 40 : 48, gapY = compact ? 44 : 56, pad = 8;
+  const cardW = compact ? 180 : 248, cardH = compact ? 118 : 150, gapX = compact ? 40 : 48, gapY = compact ? 44 : 56, pad = compact ? 24 : 8;
   let cols = Math.max(2, Math.min(5, Math.floor((width || 900) / (compact ? 220 : 280))));
   if (count <= 9 && !compact) cols = Math.min(cols, 3);
   cols = Math.max(1, Math.min(cols, count || 1));
@@ -30,6 +30,15 @@ function flowArrows(layout) {
     }
   }
   return out;
+}
+// An edge between two cards (stage I/O, a trace hop), orthogonal and only through
+// gaps: down out of the source into the row gap below it, along that gap to the
+// gutter left of the target's column, along the gutter, and into the target's
+// left side. lane (−6…6) keeps parallel edges apart inside the gaps.
+function routeEdge(layout, from, to, lane = 0) {
+  const a = layout.positions[from], b = layout.positions[to], { cardW, cardH, gapX, gapY } = layout;
+  const x = a.x + cardW / 2 + lane * 6, bus = a.y + cardH + gapY / 2 + lane * 3, gutter = b.x - gapX / 2 + lane * 3, end = b.y + cardH / 2 + lane * 6;
+  return [[x, a.y + cardH], [x, bus], [gutter, bus], [gutter, end], [b.x, end]];
 }
 const pathOf = points => points.map((point, index) => (index ? 'L' : 'M') + point[0].toFixed(1) + ' ' + point[1].toFixed(1)).join(' ');
 
@@ -81,7 +90,7 @@ function createLayeredView(env) {
     const badge = badgeOf(item), total = sys.stages.length;
     const label = 'Stage ' + (index + 1) + ' of ' + total + ', ' + item.name + ', ' + plural(item.steps, 'step') + (badge ? ', ' + badge.text.replace('● ', '') : '');
     const io = (item.input || '?') + ' → ' + (item.output || '?');
-    return h('div', { class: 'st-map-cell' + (extra.dim ? ' dim' + (extra.dim === 'far' ? ' far' : '') : ''), role: 'listitem', style: 'left:' + place.x + 'px;top:' + place.y + 'px;width:' + layout.cardW + 'px;height:' + layout.cardH + 'px;' },
+    return h('div', { class: 'st-map-cell' + (extra.dim ? ' dim ' + extra.dim : ''), role: 'listitem', style: 'left:' + place.x + 'px;top:' + place.y + 'px;width:' + layout.cardW + 'px;height:' + layout.cardH + 'px;' },
       h('button', { class: 'st-map-card' + (item.stale ? ' stale' : '') + (isHere(item.id) ? ' here' : '') + (extra.selected ? ' on' : '') + (extra.compact ? ' compact' : ''), data: { act: 'mapStage', id: item.id, index },
         'aria-label': label, title: item.gist + '\n' + io, style: '--stripe:' + color(index) },
         h('span', { class: 'st-map-num' }, String(index + 1)),
@@ -95,7 +104,7 @@ function createLayeredView(env) {
       item.stale && !extra.compact ? link('refreshStage', { part: sys.part, stage: item.id }, 'Update', { class: 'st-map-update', title: 'Update this stage from its code' }) : undefined);
   }
   // The System layer: cards in reading order with flow arrows under them.
-  function grid(sys, { compact = false, selected, dimOf = () => undefined } = {}) {
+  function grid(sys, { compact = false, selected, dimOf = () => undefined, overlay = () => [] } = {}) {
     const width = lastWidth = root.clientWidth || 900;
     // Beside the Stage panel (40%, 360–520 px) the compact map gets what is left.
     const room = compact && width >= 760 ? width - Math.max(360, Math.min(520, width * 0.4)) - 30 : width - 16;
@@ -103,7 +112,11 @@ function createLayeredView(env) {
     const arrows = flowArrows(layout);
     const svg = s('svg', { class: 'st-map-arrows', width: layout.width, height: layout.height, 'aria-hidden': 'true' },
       s('defs', {}, s('marker', { id: 'st-map-arrow', viewBox: '0 0 8 8', refX: 7, refY: 4, markerWidth: 7, markerHeight: 7, orient: 'auto-start-reverse' }, s('path', { d: 'M0 0 L8 4 L0 8 z', class: 'st-arrowhead' }))),
-      arrows.map(arrow => s('path', { d: pathOf(arrow.points), class: 'st-map-flow', 'marker-end': 'url(#st-map-arrow)' })));
+      s('marker', { id: 'st-map-arrow-in', viewBox: '0 0 8 8', refX: 7, refY: 4, markerWidth: 7, markerHeight: 7, orient: 'auto-start-reverse' }, s('path', { d: 'M0 0 L8 4 L0 8 z', class: 'st-map-head-in' })),
+      s('marker', { id: 'st-map-arrow-out', viewBox: '0 0 8 8', refX: 7, refY: 4, markerWidth: 7, markerHeight: 7, orient: 'auto-start-reverse' }, s('path', { d: 'M0 0 L8 4 L0 8 z', class: 'st-map-head-out' })),
+      arrows.map(arrow => s('path', { d: pathOf(arrow.points), class: 'st-map-flow', 'marker-end': 'url(#st-map-arrow)' })),
+      overlay(layout).map(edge => s('path', { d: pathOf(edge.points), class: 'st-map-edge ' + edge.kind, 'marker-end': 'url(#st-map-arrow-' + (edge.kind === 'trace' ? 'in' : edge.kind) + ')' }, edge.title ? s('title', {}, edge.title) : undefined)));
+    svg.setAttribute('height', layout.height + layout.gapY);
     return h('div', { class: 'st-map-grid' + (compact ? ' compact' : ''), role: 'list', data: compact ? { act: 'mapBack' } : {}, 'aria-label': 'Stages of ' + (sys.parts.find(item => item.id === sys.part)?.name || 'this part'), style: 'width:' + layout.width + 'px;height:' + layout.height + 'px' },
       svg, sys.stages.map((item, index) => card(item, index, layout.positions[index], layout, sys, { compact, selected: item.id === selected, dim: dimOf(item, index) })));
   }
@@ -153,7 +166,8 @@ function createLayeredView(env) {
           h('span', { class: 'st-map-stepnum' }, String(step.position + 1)),
           step.what ? h('span', {}, step.what) : [h('code', {}, step.symbol), ' ', muted('not described')],
           step.kinds.length ? h('span', { class: 'st-map-kinds' }, step.kinds.map(kindIcon)) : undefined),
-        act('jump', { file: step.file, line: step.line_start || 1, end: step.line_end || '' }, step.missing ? 'function not found — Update' : fileName(step.file) + ':' + (step.line_start || '?'), { class: 'st-chip', title: step.missing ? 'Update this stage' : 'Open the source (focus moves to the editor)' }));
+        h('span', { class: 'st-map-rowtools' }, act('mapTrace', { position: step.position }, '⤳', { class: 'st-map-trace', title: 'Trace this step through the part (T)', 'aria-label': 'Trace step ' + (step.position + 1) }),
+          act('jump', { file: step.file, line: step.line_start || 1, end: step.line_end || '' }, step.missing ? 'function not found — Update' : fileName(step.file) + ':' + (step.line_start || '?'), { class: 'st-chip', title: step.missing ? 'Update this stage' : 'Open the source (focus moves to the editor)' })));
     };
     const undescribed = steps.filter(step => !step.what).length;
     return h('aside', { class: 'st-map-panel', 'aria-label': 'Stage ' + (index + 1) + ' of ' + sys.stages.length },
@@ -162,9 +176,13 @@ function createLayeredView(env) {
       card.stale ? h('p', { class: 'st-notice st-map-stale', role: 'status' }, 'Code changed in ' + plural(card.fileCount, 'file') + ' of this stage since it was read; lines may be off. ', link('refreshStage', { part: sys.part, stage: card.id }, 'Update')) : undefined,
       card.pending ? h('p', { class: 'st-notice st-map-pending', role: 'status' }, plural(card.pending, 'change') + ' waiting · ', link('mapChanges', { stage: card.id }, 'Review')) : undefined,
       h('p', {}, card.gist),
-      h('div', { class: 'st-map-io-box' },
+      h('div', { class: 'st-map-io-box', 'aria-label': 'Inputs and outputs' },
         h('div', {}, h('b', {}, 'IN '), card.input || '—', ' ', muted('from'), ' ', ...pick(near.before)),
-        h('div', {}, h('b', {}, 'OUT '), card.output || '—', ' ', muted('to'), ' ', ...pick(near.after))),
+        h('div', {}, h('b', {}, 'OUT '), card.output || '—', ' ', muted('to'), ' ', ...pick(near.after)),
+        near.edges ? [...near.edges.in.map(edge => h('div', { class: 'st-map-edge-line in' }, '← ', link('mapStage', { id: edge.from }, number(edge.from) + ' ' + (sys.stages[number(edge.from) - 1]?.name || '')), muted(' ' + edge.kind + (edge.label ? ': ' + edge.label : '')))),
+            ...near.edges.out.map(edge => h('div', { class: 'st-map-edge-line out' }, '→ ', link('mapStage', { id: edge.to }, number(edge.to) + ' ' + (sys.stages[number(edge.to) - 1]?.name || '')), muted(' ' + edge.kind + (edge.label ? ': ' + edge.label : '')))),
+            near.edges.moreIn || near.edges.moreOut ? muted('+' + (near.edges.moreIn + near.edges.moreOut) + ' more') : undefined]
+          : h('div', { class: 'st-muted', role: 'status' }, 'Finding connections…')),
       h('div', { class: 'st-row st-map-panel-tools' }, muted(plural(card.steps, 'step')),
         symbols.length > 1 ? h('select', { id: 'st-map-filter', 'aria-label': 'Show one function' }, [h('option', { value: '' }, 'All functions'), ...symbols.map(symbol => { const option = h('option', { value: symbol }, symbol); if (symbol === filter) option.selected = true; return option; })]) : undefined,
         spacer(),
@@ -238,7 +256,8 @@ function createLayeredView(env) {
   }
   function openStep(stage, position) {
     const sys = system(); if (!sys) return;
-    if (stage !== ui.mapStage) { ui.mapStage = stage; mapClient.ask('stage', { part: sys.part, stage }, state().rev); }
+    if (stage !== ui.mapStage) { ui.mapStage = stage; mapClient.ask('stage', { part: sys.part, stage }, state().rev); mapClient.ask('edges', { part: sys.part, stage }, state().rev); }
+    ui.mapTrace = undefined;
     ui.mapStepOpen = position; ui.mapStep = position; ui.mapTab = undefined;
     mapClient.ask('step', { part: sys.part, stage, position }, state().rev);
     send('map/locate', { part: sys.part, stage });
@@ -249,12 +268,52 @@ function createLayeredView(env) {
     ui.mapStepOpen = undefined; render();
     root.querySelector('.st-map-row[data-position="' + position + '"]')?.focus();
   }
+  // The selected stage's inputs (blue, into it) and outputs (amber, out of it).
+  function ioOverlay(sys, layout) {
+    const edges = data.edges && data.edges.part === sys.part && data.edges.stage === ui.mapStage ? data.edges : undefined, at = stageIndex(sys, ui.mapStage);
+    if (!edges || at < 0) return [];
+    const out = [];
+    edges.in.forEach((edge, index) => { const from = stageIndex(sys, edge.from); if (from >= 0) out.push({ kind: 'in', points: routeEdge(layout, from, at, index - 3), title: (edge.label || edge.kind) + ' into this stage' }); });
+    edges.out.forEach((edge, index) => { const to = stageIndex(sys, edge.to); if (to >= 0) out.push({ kind: 'out', points: routeEdge(layout, at, to, index - 2), title: (edge.label || edge.kind) + ' out of this stage' }); });
+    return out;
+  }
   function stageLayer(sys) {
     const wide = (root.clientWidth || 900) >= 760, near = neighbours(sys, ui.mapStage), close = new Set([...near.before, ...near.after]);
     const dimOf = item => item.id === ui.mapStage ? undefined : close.has(item.id) ? 'near' : 'far';
     return h('div', { class: 'st-map-split' + (wide ? '' : ' overlay') },
-      h('div', { class: 'st-map-left' }, grid(sys, { compact: true, selected: ui.mapStage, dimOf })),
+      h('div', { class: 'st-map-left' }, grid(sys, { compact: true, selected: ui.mapStage, dimOf, overlay: layout => ioOverlay(sys, layout) })),
       stagePanel(sys));
+  }
+  // --- Trace: one step's path through the part, as hops ---
+  function traceLayer(sys) {
+    const trace = data.trace && data.trace.part === sys.part && data.trace.ref === ui.mapTrace.ref ? data.trace : undefined;
+    const hops = trace?.hops || [], hopStage = new Map(hops.map((hop, index) => [hop.stage, index]));
+    const dimOf = item => hopStage.has(item.id) ? undefined : 'far trace';
+    const overlay = layout => hops.slice(1).map((hop, index) => ({ kind: 'trace', points: routeEdge(layout, stageIndex(sys, hops[index].stage), stageIndex(sys, hop.stage), 0), title: 'via ' + hop.via })).filter(edge => edge.points.every(point => point.every(Number.isFinite)));
+    const start = ui.mapTrace;
+    const timeline = !trace ? h('p', { class: 'st-muted', role: 'status' }, 'Tracing… (waiting for the call tree)')
+      : hops.length <= 1 ? h('p', {}, "This step doesn't call or feed any other stage's steps.")
+      : h('ol', { class: 'st-map-timeline', 'aria-label': 'Hops' }, hops.map((hop, index) => h('li', { 'aria-current': hop.ref === start.ref ? 'step' : undefined, class: hop.ref === start.ref ? 'on' : '' },
+          h('span', { class: 'st-badge' }, 'hop ' + (index + 1)), ' ', h('b', {}, sys.stages[stageIndex(sys, hop.stage)]?.name || hop.stage), muted(hop.via === 'start' ? ' · start' : ' · via ' + hop.via), h('br'),
+          link('mapOpenStep', { stage: hop.stage, position: hop.position }, hop.what), ' ', act('jump', { file: hop.file, line: hop.line || 1 }, fileName(hop.file) + ':' + (hop.line || '?'), { class: 'st-chip' }))));
+    const travels = trace ? [...new Set(hops.filter(hop => hop.via === 'data').map(hop => hop.what))] : [];
+    return h('div', { class: 'st-map-split' },
+      h('div', { class: 'st-map-left' }, grid(sys, { compact: true, selected: start.stage, dimOf, overlay })),
+      h('aside', { class: 'st-map-panel', 'aria-label': 'Trace' }, h('p', { class: 'st-eyebrow' }, 'Trace'), h('h2', {}, start.what || start.symbol || 'This step'),
+        h('div', { class: 'st-row' }, act('mapEndTrace', {}, 'End trace', { title: 'Back (Esc)' })), timeline,
+        trace?.alsoVia?.length ? h('p', { class: 'st-muted' }, 'Also via: ' + trace.alsoVia.slice(0, 6).map(item => (sys.stages[stageIndex(sys, item.stage)]?.name || item.stage) + ' (' + item.what + ')').join(' · ')) : undefined,
+        travels.length ? h('div', { class: 'st-map-io-box' }, h('b', {}, 'What travels'), travels.join(' · ')) : undefined));
+  }
+  function startTrace(step) {
+    const sys = system(); if (!sys || !step) return;
+    ui.mapTrace = { ref: step.file + '#' + step.symbol, stage: ui.mapStage, position: step.position, what: step.what, symbol: step.symbol, back: { stepOpen: ui.mapStepOpen } };
+    mapClient.ask('trace', { part: sys.part, ref: ui.mapTrace.ref }, state().rev);
+    render();
+  }
+  function endTrace() {
+    const back = ui.mapTrace?.back; ui.mapTrace = undefined;
+    if (back) ui.mapStepOpen = back.stepOpen;
+    render();
   }
   // "<file> isn't in this workflow", or which part it is in.
   function hereStatus(sys) {
@@ -285,6 +344,7 @@ function createLayeredView(env) {
       return [header(sys), notices(sys), partFlowView(part)];
     }
     const openStageCard = ui.mapStage && sys.stages.find(item => item.id === ui.mapStage);
+    if (ui.mapTrace) return [header(sys), breadcrumb(sys, openStageCard, 'trace'), notices(sys), traceLayer(sys)];
     if (openStageCard && ui.mapStepOpen !== undefined) { const row = data.stage?.steps?.find(item => item.position === ui.mapStepOpen); return [header(sys), breadcrumb(sys, openStageCard, row?.symbol || 'step ' + (ui.mapStepOpen + 1)), notices(sys), stepLayer(sys)]; }
     if (openStageCard) return [header(sys), breadcrumb(sys, openStageCard), notices(sys), stageLayer(sys)];
     return [header(sys), notices(sys), legend(sys), grid(sys), hereStatus(sys)];
@@ -294,7 +354,8 @@ function createLayeredView(env) {
   function openStage(id, { focusCard } = {}) {
     const from = ui.mapStage;
     ui.mapStage = id || undefined; ui.mapStep = undefined; ui.mapStepOpen = undefined; ui.mapFilter = '';
-    if (ui.mapStage) mapClient.ask('stage', { part: partNow(), stage: ui.mapStage }, state().rev);
+    if (ui.mapStage) { mapClient.ask('stage', { part: partNow(), stage: ui.mapStage }, state().rev); mapClient.ask('edges', { part: partNow(), stage: ui.mapStage }, state().rev); }
+    ui.mapTrace = undefined;
     send('map/locate', { part: partNow(), stage: ui.mapStage });
     render();
     // Back to the stages: focus returns to the card you came from.
@@ -309,10 +370,12 @@ function createLayeredView(env) {
   function click(name, d, target, event) {
     switch (name) {
       case 'mapStage': openStage(d.id); return true;
-      case 'mapBack': if (event && target.classList.contains('st-map-grid') && event.target !== target && !event.target.classList.contains('st-map-arrows')) return true; openStage(undefined); return true;
+      case 'mapBack': if (event && target.classList.contains('st-map-grid') && event.target !== target && !event.target.closest?.('.st-map-arrows')) return true; if (ui.mapTrace) { endTrace(); return true; } openStage(undefined); return true;
       case 'mapExpand': toggleExpand(); return true;
       case 'mapToggle': ui.mapOpen = { ...(ui.mapOpen || {}), [d.ref]: !(ui.mapOpen || {})[d.ref] }; render(); return true;
-      case 'mapStep': peek(target); return true;
+      case 'mapStep': if (event?.altKey) { startTrace(data.stage?.steps?.find(item => item.position === Number(d.position))); return true; } peek(target); return true;
+      case 'mapTrace': startTrace(data.stage?.steps?.find(item => item.position === Number(d.position))); return true;
+      case 'mapEndTrace': endTrace(); return true;
       case 'mapOpenStep': openStep(d.stage, Number(d.position)); return true;
       case 'mapStepBack': closeStep(); return true;
       case 'mapStepGo': { const next = (ui.mapStepOpen ?? 0) + Number(d.by); if (next >= 0 && next < (data.stage?.steps?.length || 0)) openStep(ui.mapStage, next); return true; }
@@ -329,6 +392,12 @@ function createLayeredView(env) {
   }
   function key(event) {
     const target = event.target, typing = /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName);
+    if (!typing && ui.mapTrace && event.key === 'Escape') { event.preventDefault(); endTrace(); return true; }
+    if (!typing && (event.key === 't' || event.key === 'T') && !event.metaKey && !event.ctrlKey && ui.mapStage) {
+      const position = target.classList?.contains('st-map-row') ? Number(target.dataset.position) : ui.mapStepOpen ?? ui.mapStep;
+      const step = data.stage?.steps?.find(item => item.position === position);
+      if (step) { event.preventDefault(); startTrace(step); return true; }
+    }
     // Back one layer: Backspace or Alt+← (not while typing).
     if (!typing && ui.mapStepOpen !== undefined && (event.key === 'Backspace' || (event.altKey && event.key === 'ArrowLeft'))) { event.preventDefault(); closeStep(); return true; }
     if (!typing && ui.mapStage && (event.key === 'Backspace' || (event.altKey && event.key === 'ArrowLeft'))) { event.preventDefault(); openStage(undefined); return true; }
@@ -360,6 +429,7 @@ function createLayeredView(env) {
     if (message?.type === 'map/invalidate') {
       mapClient.ask('system', { part: partNow() }, message.rev);
       if (ui.mapStage) mapClient.ask('stage', { part: partNow(), stage: ui.mapStage }, message.rev);
+      if (ui.mapStage) mapClient.ask('edges', { part: partNow(), stage: ui.mapStage }, message.rev);
       if (ui.mapStepOpen !== undefined) mapClient.ask('step', { part: partNow(), stage: ui.mapStage, position: ui.mapStepOpen }, message.rev);
       if (ui.mapExpanded) mapClient.ask('expand', { part: partNow(), on: true }, message.rev);
       return;
@@ -389,4 +459,4 @@ function createLayeredView(env) {
   return { body, click, key, change, receive };
 }
 
-module.exports = { gridLayout, flowArrows, pathOf, createLayeredView };
+module.exports = { gridLayout, flowArrows, routeEdge, pathOf, createLayeredView };

@@ -628,3 +628,24 @@ test('layered map: the editor position becomes map/here once per change, locate 
     assert.deepEqual(reveals[0].slice(1), [step.file, step.line_start, { preserveFocus: true, endLine: step.line_end }]);
   } finally { ctx.cleanup(); }
 });
+
+test('layered map: a cold call tree never delays the System layer; edges wait for it', { skip }, async () => {
+  const ctx = await setup();
+  try {
+    await ctx.send({ type: 'buildSystem' });
+    ctx.settings['map.layered'] = true;
+    ctx.item.callLinks = {};
+    const read = ctx.map.readSource; let slow = true;
+    ctx.map.readSource = async (...args) => { if (slow) await new Promise(resolve => setTimeout(resolve, 150)); return read(...args); };
+    ctx.posted.length = 0;
+    const started = Date.now();
+    await ctx.send({ type: 'ready' });
+    const system = ctx.posted.find(message => message.type === 'map/system');
+    assert.ok(system, 'the System layer is posted'); assert.ok(Date.now() - started < 120, 'not after the call tree: ' + (Date.now() - started) + ' ms');
+    // Edges are answered once the call tree is there.
+    await ctx.send({ type: 'map/edges', req: 3, part: system.part, stage: system.stages[0].id });
+    const edges = ctx.posted.find(message => message.type === 'map/edges');
+    assert.equal(edges.req, 3); assert.ok(Array.isArray(edges.in) && Array.isArray(edges.out));
+    slow = false;
+  } finally { ctx.cleanup(); }
+});

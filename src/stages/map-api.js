@@ -84,10 +84,69 @@ function herePayload(db, file, line) {
   return { file, line, part: first[0], stage: first[1], others: stagesOf(rows).length - 1, fileOnly: true };
 }
 
+// Stage-to-stage edges of one part, from the call tree, nesting and data files
+// (no AI): calls (a step calls a step of another stage), nesting (steps.parent
+// across stages) and data (a file one stage writes and another reads). Flow
+// (n → n+1) is drawn by the view. Each edge: { from, to, kind, label, weight }.
+function stageEdges(db, part, links = {}) {
+  const steps = db.steps(part), stagesOf = new Map(), order = new Map(db.stages(part).map(stage => [stage.id, stage]));
+  for (const step of steps) { const ref = step.file + '#' + step.symbol; (stagesOf.get(ref) || stagesOf.set(ref, new Set()).get(ref)).add(step.stage_id); }
+  const edges = new Map();
+  const add = (from, to, kind, label) => {
+    if (!from || !to || from === to) return;
+    const key = from + '\u0000' + to + '\u0000' + kind + '\u0000' + (label || ''), edge = edges.get(key) || edges.set(key, { from, to, kind, label, weight: 0 }).get(key);
+    edge.weight++;
+  };
+  const noun = id => { const first = String(order.get(id)?.input || '').split(',')[0].trim(); return first && first.length <= 16 ? first : undefined; };
+  for (const [from, list] of Object.entries(links.links || {})) for (const to of list)
+    for (const a of stagesOf.get(from) || []) for (const b of stagesOf.get(to) || []) add(a, b, 'calls', noun(b));
+  for (const step of steps) if (step.parent) for (const a of stagesOf.get(step.parent) || []) add(a, step.stage_id, 'calls', noun(step.stage_id));
+  for (const item of links.data || []) {
+    const label = String(item.pattern || '').split('/').pop();
+    for (const writer of item.writes || []) for (const reader of item.reads || []) for (const a of stagesOf.get(writer) || []) for (const b of stagesOf.get(reader) || []) add(a, b, 'data', label);
+  }
+  return [...edges.values()];
+}
+// The I/O of one stage: at most 6 each way, the strongest first; the rest counted.
+function edgesPayload(db, part, stage, links = {}) {
+  const all = stageEdges(db, part, links), rank = (a, b) => b.weight - a.weight || (a.kind === 'data' ? -1 : 1);
+  const inbound = all.filter(edge => edge.to === stage).sort(rank), outbound = all.filter(edge => edge.from === stage).sort(rank);
+  return { part, stage, rev: db.rev(), in: inbound.slice(0, 6), out: outbound.slice(0, 6), moreIn: Math.max(0, inbound.length - 6), moreOut: Math.max(0, outbound.length - 6) };
+}
+// Trace one step through the part: callers and callees over the call links (up to
+// 12 hops each way) plus data hops (writer → reader). One hop per stage (the
+// nearest), in reading order; other routes go to alsoVia.
+function tracePayload(db, part, ref, links = {}) {
+  const steps = db.steps(part), stageRows = db.stages(part), stagePos = new Map(stageRows.map(stage => [stage.id, stage.position]));
+  const byRef = new Map(); for (const step of steps) (byRef.get(step.file + '#' + step.symbol) || byRef.set(step.file + '#' + step.symbol, []).get(step.file + '#' + step.symbol)).push(step);
+  const forward = new Map(), backward = new Map(), link = (map, a, b, via) => (map.get(a) || map.set(a, []).get(a)).push({ ref: b, via });
+  for (const [from, list] of Object.entries(links.links || {})) for (const to of list) { link(forward, from, to, 'calls'); link(backward, to, from, 'calls'); }
+  for (const step of steps) if (step.parent) { const ref2 = step.file + '#' + step.symbol; link(forward, step.parent, ref2, 'calls'); link(backward, ref2, step.parent, 'calls'); }
+  for (const item of links.data || []) for (const writer of item.writes || []) for (const reader of item.reads || []) { link(forward, writer, reader, 'data'); link(backward, reader, writer, 'data'); }
+  const reached = new Map([[ref, { hops: 0, via: 'start', side: 0 }]]);
+  for (const [graph, side] of [[forward, 1], [backward, -1]]) {
+    const queue = [[ref, 0]], seen = new Set([ref]);
+    while (queue.length) {
+      const [current, depth] = queue.shift(); if (depth >= 12) continue;
+      for (const next of graph.get(current) || []) {
+        if (seen.has(next.ref)) continue; seen.add(next.ref);
+        if (!reached.has(next.ref) || reached.get(next.ref).hops > depth + 1) reached.set(next.ref, { hops: depth + 1, via: next.via, side });
+        queue.push([next.ref, depth + 1]);
+      }
+    }
+  }
+  const candidates = [];
+  for (const [target, info] of reached) for (const step of byRef.get(target) || []) candidates.push({ stage: step.stage_id, position: step.position, file: step.file, line: step.line_start, what: step.what || step.symbol, symbol: step.symbol, ref: target, via: info.via, hops: info.hops, side: info.side });
+  const best = new Map(), alsoVia = [];
+  for (const item of candidates.sort((a, b) => a.hops - b.hops)) { if (!best.has(item.stage)) best.set(item.stage, item); else alsoVia.push(item); }
+  const order = (a, b) => (stagePos.get(a.stage) ?? 0) - (stagePos.get(b.stage) ?? 0) || a.position - b.position;
+  return { part, ref, rev: db.rev(), hops: [...best.values()].sort(order), alsoVia: alsoVia.sort(order).slice(0, 20) };
+}
+
 // Expand all: today's full part payload, only when asked for.
 function expandPayload(db, graph, notes, part, links = {}) {
   return { part, rev: db.rev(), partFlow: system.partFlow(db, graph || { files: {} }, part), partDetail: system.partDetail(db, graph || { files: {} }, notes, part),
     partCalls: links.links, partBuiltFrom: links.builtFrom, partLayers: links.layers, partData: links.data };
 }
 
-module.exports = { herePayload, systemPayload, stagePayload, stepPayload, expandPayload };
+module.exports = { stageEdges, edgesPayload, tracePayload, herePayload, systemPayload, stagePayload, stepPayload, expandPayload };

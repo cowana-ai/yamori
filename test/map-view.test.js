@@ -33,3 +33,22 @@ test('flow arrows go stage n → n+1 through the gutters and row gaps, never ove
     }
   }
 });
+
+test('selected-stage edges and trace hops never cross a card, whatever the pair (geometry)', () => {
+  const { routeEdge } = require('../src/views/map-view');
+  for (const [count, width] of [[9, 700], [8, 520], [12, 900], [5, 400]]) {
+    const layout = gridLayout(count, width, { compact: true });
+    for (let from = 0; from < count; from++) for (let to = 0; to < count; to++) {
+      if (from === to) continue;
+      for (const lane of [-6, -3, 0, 3, 6]) {
+        const points = routeEdge(layout, from, to, lane);
+        for (let index = 0; index + 1 < points.length; index++) {
+          const [a, b] = [points[index], points[index + 1]];
+          assert.ok(a[0] === b[0] || a[1] === b[1], 'orthogonal');
+          for (const box of boxes(layout)) assert.ok(!crosses(a, b, box), `edge ${from}→${to} (lane ${lane}) crosses a card in a ${count}-stage map`);
+        }
+        assert.equal(points.at(-1)[0], layout.positions[to].x, 'ends on the target card\'s side');
+      }
+    }
+  }
+});
