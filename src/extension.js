@@ -605,6 +605,8 @@ async function activate(context) {
     gitOperationInProgress: autoRefreshing.gitOperationInProgress
   });
   context.subscriptions.push({ dispose: () => stageScreen.dispose() });
+  // A new notes setting picks the notes folder again; it never moves notes by itself.
+  if (vscode.workspace.onDidChangeConfiguration) context.subscriptions.push(vscode.workspace.onDidChangeConfiguration(event => { if (event.affectsConfiguration?.('yamori.obsidian')) stageScreen.settingsChanged(); }));
   projectMap.setStages(stageScreen);
   const agentSessions = createAgentSessions(context);
   projectMap.setAgentSessions(agentSessions);

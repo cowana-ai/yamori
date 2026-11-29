@@ -436,7 +436,7 @@
         "yamori.obsidian.auto": {
           "type": "boolean",
           "default": true,
-          "markdownDescription": "Find your Obsidian vault automatically for system notes. Off: notes stay in `.yamori/notes/` unless `yamori.obsidian.vaultPath` is set."
+          "markdownDescription": "Suggest the Obsidian vault you have open for system notes (you choose; notes are never moved without asking). Off: no suggestion; notes stay in `.yamori/notes/` unless `yamori.obsidian.vaultPath` is set."
         },
         "yamori.chatInTerminal": {
           "type": "boolean",

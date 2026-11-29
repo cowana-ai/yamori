@@ -13,9 +13,9 @@ const { createRun, activity } = require('./budget');
 const stages = require('./generate');
 const system = require('./system');
 const { createStageScheduler } = require('./scheduler');
-const { writeProjectConfig } = require('./user-config');
+const { writeProjectConfig, readProjectConfig } = require('./user-config');
 const review = require('./review');
-const { Vault } = require('./vault');
+const { Vault, vaultRoot, allowedNotesDir } = require('./vault');
 const steer = require('./steer');
 const { lineDiff } = require('../views/stages');
 
@@ -49,33 +49,68 @@ function createStages({ api, context, map, setting, gitOperationInProgress, exte
   }
 
   // --- notes: Obsidian with no setup ---
-  // The setting if set; else the vault the project lives in; else the vault
-  // Obsidian has open or opened last; else .yamori/notes/ in the project.
+  // Where notes go, picked once and remembered: the setting; else a vault the
+  // project lives in; else the folder remembered in the user's own settings; else
+  // .yamori/notes/ in the project. A vault Obsidian has open is only suggested
+  // (useVault), never picked by itself: opening another vault moves nothing.
   function vaultPathFor(item) {
     const configured = String(setting('obsidian.vaultPath', '') || '').trim();
     if (configured) return configured;
-    if (setting('obsidian.auto', true) === false) return '';
     for (let dir = item.root; ; dir = path.dirname(dir)) {
       if (fs.existsSync(path.join(dir, '.obsidian'))) return dir;
       if (path.dirname(dir) === dir) break;
     }
-    return knownVaults(obsidianConfig)[0]?.path || '';
+    const remembered = readProjectConfig(item.root).vaultDir;
+    // A remembered Yamori/<project> folder: its vault is two levels up.
+    if (remembered && allowedNotesDir(remembered, item.root) && remembered !== vaultRoot({ root: item.root })) return path.dirname(path.dirname(remembered));
+    return '';
   }
+  // The notes in use, without looking for a new place (panel refreshes, notes, agents).
+  const notesOf = item => item.vault || vaultFor(item);
+  // Picks the notes folder. Only from attach, settings changes and useVault: never on
+  // a refresh. When it changes and the old folder has notes, nothing is copied or
+  // deleted; the founder is asked (moveNotes, keepNotes).
   function vaultFor(item) {
     const vaultPath = vaultPathFor(item);
     if (item.vault && item.vault.vaultPath === vaultPath) return item.vault;
     const before = item.vault?.dir;
     item.vault = new Vault({ vaultPath, root: item.root });
-    // Notes written before the vault was found come along; nothing there is overwritten.
     const local = path.join(item.root, PROJECT_DIR, PROJECT_FILES.notes);
-    for (const from of new Set([before, local].filter(dir => dir && dir !== item.vault.dir))) {
-      try { if (fs.existsSync(from)) { fs.cpSync(from, item.vault.dir, { recursive: true, force: false, errorOnExist: false }); fs.rmSync(from, { recursive: true, force: true }); } } catch { /* The old notes stay where they were. */ }
-    }
+    const from = [before, local].find(dir => dir && dir !== item.vault.dir && hasNotes(dir) && dir !== item.keptNotes);
+    item.vaultMove = from ? { from, to: item.vault.dir } : undefined;
+    // Suggest (never pick) a vault Obsidian has open, when notes are still in the project.
+    item.vaultSuggestion = !vaultPath && setting('obsidian.auto', true) !== false ? knownVaults(obsidianConfig)[0]?.path : undefined;
     item.vaultWatch?.close(); item.vaultWatch = undefined;
     // Agents' add_note (MCP, outside VS Code) finds the notes folder in the user's own settings, never in the repo.
     try { writeProjectConfig(item.root, { vaultDir: item.vault.dir }); } catch { /* Agents then use .yamori/notes. */ }
     if (item.db) sync(item);
     return item.vault;
+  }
+  const hasNotes = dir => { try { return fs.readdirSync(dir, { recursive: true }).some(name => String(name).endsWith('.md')); } catch { return false; } };
+  // Move notes, only on the founder's click: each note is copied unless the new folder
+  // has it; a different note of the same name is kept as "<name> (from <old folder>)".
+  // Every copy is checked byte for byte, then the old folder is renamed, never deleted.
+  function moveNotes(item) {
+    const move = item.vaultMove;
+    if (!move || !fs.existsSync(move.from)) { item.vaultMove = undefined; return { copied: 0, kept: 0 }; }
+    let copied = 0, kept = 0;
+    const label = path.basename(move.from) === PROJECT_FILES.notes ? 'project notes' : path.basename(move.from);
+    for (const rel of fs.readdirSync(move.from, { recursive: true }).map(String).filter(name => name.endsWith('.md'))) {
+      const source = path.join(move.from, rel), bytes = fs.readFileSync(source);
+      let target = path.join(move.to, rel);
+      if (fs.existsSync(target)) {
+        if (fs.readFileSync(target).equals(bytes)) continue;
+        target = path.join(move.to, rel.replace(/\.md$/, ' (from ' + label + ').md')); kept++;
+        if (fs.existsSync(target) && fs.readFileSync(target).equals(bytes)) continue;
+      }
+      fs.mkdirSync(path.dirname(target), { recursive: true });
+      fs.copyFileSync(source, target, fs.constants.COPYFILE_EXCL);
+      if (!fs.readFileSync(target).equals(bytes)) throw new Error('A copied note did not match its original: ' + rel + '. Nothing was removed.');
+      copied++;
+    }
+    fs.renameSync(move.from, move.from + '.moved-' + new Date().toISOString().slice(0, 10));
+    item.vaultMove = undefined;
+    return { copied, kept };
   }
   // Notes are written and watched only once there is a map to write.
   function watchVault(item) {
@@ -100,7 +135,8 @@ function createStages({ api, context, map, setting, gitOperationInProgress, exte
   // Rewrite the managed sections of every note. Pure file IO.
   function sync(item) {
     const db = dbFor(item, false);
-    if (!db || !db.workflows().length || !item.vault) return;
+    // While the founder decides whether to move notes, nothing is written to either folder.
+    if (!db || !db.workflows().length || !item.vault || item.vaultMove) return;
     try {
       const files = item.vault.syncSystem(db, item.entry.graph || { files: {} }, { notes: item.entry.notes, anatomy: item.notesLayers?.layers });
       item.lastSync = { at: new Date().toISOString(), notes: files.length, error: '' };
@@ -144,9 +180,10 @@ function createStages({ api, context, map, setting, gitOperationInProgress, exte
   function state(item) {
     if (!available()) return { unavailable: new StageDbUnavailable().message };
     const graph = item.entry.graph || { files: {} };
-    const db = dbFor(item, false), vault = vaultFor(item);
+    const db = dbFor(item, false), vault = notesOf(item);
     const base = { terminalChat: map.chatInTerminal ? map.chatInTerminal() : false, agentSession: !!map.agentSessionAlive?.(item.entry), layouts: layoutsFor(item), repo: path.basename(item.root), busy: item.busy, error: item.error, notice: item.notice,
       changes: { pending: item.scheduler?.pending.length || 0, auto: autoUpdate() },
+      vaultMove: item.vaultMove, vaultSuggestion: item.vaultSuggestion,
       vault: { obsidian: vault.obsidian, where: vault.obsidian ? path.basename(vault.vaultPath) + ' › Yamori › ' + vault.repo : '.yamori/notes in this project', dir: vault.dir, lastSync: item.lastSync } };
     if (!db || !db.workflows().length) return { ...base, estimate: estimateFor(item), system: undefined, activity: db ? activity(db) : undefined };
     const view = system.systemView(db, graph, item.entry.notes);
@@ -378,12 +415,12 @@ function createStages({ api, context, map, setting, gitOperationInProgress, exte
     const { provider, model, request: send } = await request('cheap');
     item.route = { intent, phase: 'routing' }; item.steer = undefined; post(item);
     try {
-      const result = await system.routeIntent({ db, graph: item.entry.graph, intent, notes: vaultFor(item).systemNotes(), request: send, run: createRun(db, { trigger: 'system.route' }), provider, model, scope: scope?.part && db.workflow(scope.part) ? { part: scope.part } : undefined });
+      const result = await system.routeIntent({ db, graph: item.entry.graph, intent, notes: notesOf(item).systemNotes(), request: send, run: createRun(db, { trigger: 'system.route' }), provider, model, scope: scope?.part && db.workflow(scope.part) ? { part: scope.part } : undefined });
       item.route = { ...result, phase: 'routed' };
     } catch (error) { item.route = undefined; throw error; }
   }
   async function steerPreview(item, intent, targets) {
-    const db = dbFor(item), graph = item.entry.graph, vault = vaultFor(item);
+    const db = dbFor(item), graph = item.entry.graph, vault = notesOf(item);
     const valid = (targets || []).filter(target => target.file ? !!graph.files[target.file] : db.stage(target.part, target.stage));
     if (!valid.length) throw new Error('Pick where the change goes first.');
     // A file target stands for its own functions.
@@ -427,12 +464,12 @@ function createStages({ api, context, map, setting, gitOperationInProgress, exte
     const db = dbFor(item), request = { intent: String(intent || ''), targets: targets || [], outcome, files };
     if (!request.intent) return;
     db.addRequest(request);
-    try { vaultFor(item).appendRequest(db, request); } catch { /* The request still shows in the History. */ }
+    try { notesOf(item).appendRequest(db, request); } catch { /* The request still shows in the History. */ }
   }
   const stepsOfFile = (db, file) => db.all('SELECT DISTINCT workflow_id AS part, stage_id AS stage FROM steps WHERE file = ?', file);
   // Leave the request for the next agent run instead (no AI call).
   function handToAgent(item, intent, targets) {
-    const db = dbFor(item), vault = vaultFor(item), text = String(intent || '').trim();
+    const db = dbFor(item), vault = notesOf(item), text = String(intent || '').trim();
     if (!text) throw new Error('Say what should change.');
     const expanded = (targets || []).flatMap(target => target.file ? stepsOfFile(db, target.file) : target.part && !target.stage ? db.stages(target.part).map(stage => ({ part: target.part, stage: stage.id })) : [target]);
     const valid = expanded.filter(target => db.stage(target.part, target.stage));
@@ -489,7 +526,7 @@ function createStages({ api, context, map, setting, gitOperationInProgress, exte
       case 'decide': {
         if (!['approved', 'rejected'].includes(message.status)) break;
         const decided = review.decide(db(), Number(message.id), message.status, typeof message.why === 'string' ? message.why : '', { headSha: await head(item) });
-        try { vaultFor(item).appendChange(db(), decided); } catch (error) { item.notice = 'The change log was not written: ' + error.message; }
+        try { notesOf(item).appendChange(db(), decided); } catch (error) { item.notice = 'The change log was not written: ' + error.message; }
         break;
       }
       case 'markReviewed': { const sha = await head(item); for (const workflow of db().workflows()) review.markReviewed(db(), workflow.id, sha); break; }
@@ -498,10 +535,10 @@ function createStages({ api, context, map, setting, gitOperationInProgress, exte
         if (change) await map.openDiff(item.entry, change.base_sha || db().workflow(change.workflow_id)?.base_sha, message.file, message.line);
         break;
       }
-      case 'addNote': vaultFor(item).addNote(db(), part, message.stage, message.text, { author: 'You' }); break;
-      case 'addSystemNote': vaultFor(item).addSystemNote(db(), message.text, { author: 'You' }); break;
+      case 'addNote': notesOf(item).addNote(db(), part, message.stage, message.text, { author: 'You' }); break;
+      case 'addSystemNote': notesOf(item).addSystemNote(db(), message.text, { author: 'You' }); break;
       case 'openNote': {
-        const vault = vaultFor(item);
+        const vault = notesOf(item);
         const file = message.stage ? vault.findStageNote(part, message.stage) : vault.systemFile();
         if (!file || !fs.existsSync(file)) break;
         // In Obsidian when the notes live in a vault; otherwise beside the code.
@@ -509,8 +546,18 @@ function createStages({ api, context, map, setting, gitOperationInProgress, exte
         await api.window.showTextDocument(await api.workspace.openTextDocument(api.Uri.file(file)), { preview: true, viewColumn: api.ViewColumn.Beside });
         break;
       }
-      case 'syncNotes': sync(item); if (!item.lastSync?.error) item.notice = 'Notes updated' + (vaultFor(item).obsidian ? ' in Obsidian' : '') + ': ' + item.lastSync.notes + ' notes in ' + vaultFor(item).dir + '.'; break;
-      case 'revealNotes': if (fs.existsSync(vaultFor(item).dir)) await api.commands?.executeCommand?.('revealFileInOS', api.Uri.file(vaultFor(item).dir)); break;
+      case 'moveNotes': { const moved = moveNotes(item); item.notice = 'Moved ' + moved.copied + ' notes to ' + item.vault.dir + (moved.kept ? '; ' + moved.kept + ' that differed were kept side by side' : '') + '. The old folder was renamed, not deleted.'; sync(item); break; }
+      case 'keepNotes': item.keptNotes = item.vaultMove?.from; item.vaultMove = undefined; break;
+      case 'useVault': {
+        const vaultPath = item.vaultSuggestion; if (!vaultPath) break;
+        const dir = vaultRoot({ vaultPath, root: item.root });
+        fs.mkdirSync(dir, { recursive: true });
+        writeProjectConfig(item.root, { vaultDir: dir }); item.vaultSuggestion = undefined;
+        vaultFor(item); break;
+      }
+      case 'dismissVault': item.vaultSuggestion = undefined; break;
+      case 'syncNotes': sync(item); if (!item.lastSync?.error) item.notice = 'Notes updated' + (notesOf(item).obsidian ? ' in Obsidian' : '') + ': ' + item.lastSync.notes + ' notes in ' + notesOf(item).dir + '.'; break;
+      case 'revealNotes': if (fs.existsSync(notesOf(item).dir)) await api.commands?.executeCommand?.('revealFileInOS', api.Uri.file(notesOf(item).dir)); break;
       case 'notesSettings': await api.commands?.executeCommand?.('workbench.action.openSettings', 'yamori.obsidian'); break;
       case 'route': await route(item, typeof message.intent === 'string' ? message.intent.trim() : '', message.scope); break;
       case 'routeCancel': item.route = undefined; item.steer = undefined; item.steerController?.abort(); break;
@@ -592,7 +639,7 @@ function createStages({ api, context, map, setting, gitOperationInProgress, exte
         readText: file => map.readSource(entry, file),
         onProgress: text => { item.busy = text; post(item); } });
       item.notice = result.failed.length ? 'Some parts could not be mapped: ' + result.failed.map(entry => entry.part + ' (' + entry.reason + ')').join('; ') : result.calls ? '' : 'Nothing changed since the map was made: no AI call.';
-      vaultFor(item); sync(item);
+      notesOf(item); sync(item);
     });
   }
   async function updateChanged(item, { trigger, stageId, signal, workflows } = {}) {
@@ -663,7 +710,9 @@ function createStages({ api, context, map, setting, gitOperationInProgress, exte
     // Command palette: map the whole system, with one confirmation.
     fromEntry: async entry => { const item = projectFor(entry); await show(entry); await buildSystem(item, { confirm: true }); post(item); },
     regenerate: async entry => { const item = projectFor(entry); await show(entry); await buildSystem(item, { force: true }); post(item); },
-    saved, updateChanged, post, state, projectFor, dbFor, vaultFor, sync, vaultChanged, request, busy,
+    saved, updateChanged, post, state, projectFor, dbFor, vaultFor, sync, vaultChanged, request, busy, moveNotes,
+    // The notes setting changed: pick the folder again (moving nothing by itself).
+    settingsChanged() { for (const item of projects.values()) { try { if (item.vault) { vaultFor(item); post(item); } } catch { /* Shown on the next post. */ } } },
     // An agent finished a run (MCP `done`): summarize once, now.
     agentDone(entry) { projectFor(entry).scheduler.done(); },
     dispose() { for (const item of projects.values()) { item.closed = true; item.scheduler.dispose(); item.steerController?.abort(); item.doneWatch?.close(); item.vaultWatch?.close(); clearTimeout(item.vaultTimer); if (item.db) closeStageDb(item.db.file); } projects.clear(); }
