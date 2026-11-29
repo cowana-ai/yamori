@@ -194,7 +194,27 @@ body.vscode-light:not([data-palette="slate"]) #stages-view .st-kind, body[data-p
 #stages-view .st-map-cell.dim.far.changes { opacity: .3; }
 #stages-view .st-map-change { margin: 0 0 12px; display: grid; gap: 6px; }
 #stages-view .st-map-change h3 { display: flex; margin: 0; font-size: 13px; }
-#stages-view .st-map-change textarea { font: inherit; font-size: 12px; }
+#stages-view .st-map-change textarea { font: inherit; font-size: 12px; flex: 1 1 200px; min-width: 160px; }
+#stages-view .st-map-change h3 { align-items: center; }
+#stages-view .st-map-change-summary { font-size: 13.5px; line-height: 1.5; margin: 2px 0; }
+#stages-view .st-map-change.full { max-width: 980px; margin: 8px auto 24px; display: grid; gap: 8px; }
+#stages-view .st-map-change.full h2 { margin: 4px 0 0; font-size: 18px; }
+#stages-view .st-map-decide { align-items: flex-start; gap: 6px; margin-top: 4px; }
+#stages-view .st-pdiff-step { margin: 8px 0; }
+#stages-view .st-pdiff-step h4 { display: flex; gap: 8px; align-items: center; margin: 6px 0 4px; font-size: 12.5px; }
+#stages-view .st-pdiff { display: grid; font-family: var(--vscode-editor-font-family, ui-monospace, monospace); font-size: 13px; line-height: 1.55; border: 1px solid var(--map-border); padding: 4px 0; }
+#stages-view .st-map-change.full .st-pdiff { font-size: 14px; }
+#stages-view .st-pdiff-row { display: grid; grid-template-columns: 18px 2.2em 1fr; align-items: baseline; padding: 1px 8px 1px 0; border-left: 3px solid transparent; }
+#stages-view .st-pdiff-row.add { background: color-mix(in srgb, var(--st-add) 13%, transparent); border-left-color: var(--st-add); }
+#stages-view .st-pdiff-row.del { background: color-mix(in srgb, var(--st-del) 10%, transparent); border-left-color: var(--st-del); color: color-mix(in srgb, var(--read-ink) 75%, var(--st-del)); }
+#stages-view .st-pdiff-row.note .st-pdiff-text { color: var(--read-muted); font-style: italic; }
+#stages-view .st-pdiff-mark { text-align: center; font-weight: 700; }
+#stages-view .st-pdiff-row.add .st-pdiff-mark { color: var(--st-add); } #stages-view .st-pdiff-row.del .st-pdiff-mark { color: var(--st-del); }
+#stages-view .st-pdiff-num { color: var(--read-muted); font-size: 11px; text-align: right; padding-right: 8px; }
+#stages-view .st-pdiff-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+#stages-view .st-pdiff-fold { justify-self: start; margin: 2px 0 2px 28px; border: 0; background: none; color: var(--read-muted); font: 12px var(--vscode-font-family, system-ui); cursor: pointer; padding: 2px 4px; }
+#stages-view .st-pdiff-fold.del { color: var(--st-del); }
+#stages-view .st-pdiff-fold:hover { text-decoration: underline; }
 #stages-view .st-map-edge { fill: none; stroke-width: 1.6; }
 #stages-view .st-map-edge.in { stroke: var(--map-in); } #stages-view .st-map-head-in { fill: var(--map-in); }
 #stages-view .st-map-edge.out { stroke: var(--map-out); stroke-dasharray: 5 3; } #stages-view .st-map-head-out { fill: var(--map-out); }
