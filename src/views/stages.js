@@ -257,6 +257,20 @@ body.vscode-high-contrast #stages-view .st-box.faded, body.vscode-high-contrast 
 body.vscode-high-contrast #stages-view .st-frame-bg.dim, body.vscode-high-contrast #stages-view .st-box.dim, body.vscode-high-contrast #stages-view .st-box.faded, body.vscode-high-contrast #stages-view .st-map-cell.dim.far, body.vscode-high-contrast #stages-view .st-map-cell.dim.nohit, body.vscode-high-contrast #stages-view .st-frame-headcard.dim { opacity: .5; }
 body.vscode-high-contrast #stages-view .st-box.faded .st-mapbox, body.vscode-high-contrast #stages-view .st-box.dim .st-mapbox, body.vscode-high-contrast #stages-view .st-map-cell.dim.far .st-map-card, body.vscode-high-contrast #stages-view .st-map-cell.dim.nohit .st-map-card { background-image: repeating-linear-gradient(45deg, transparent 0 6px, color-mix(in srgb, currentColor 22%, transparent) 6px 7px); }
 body.vscode-high-contrast #stages-view .st-mapbox.selected { box-shadow: none; outline: 2px solid var(--map-focus); outline-offset: -2px; }
+#stages-view.st-map-full .st-bar, #stages-view.st-map-full .st-map-tools, #stages-view.st-map-full .st-map-legend, #stages-view.st-map-full .st-map-herestatus { display: none; }
+#stages-view.st-map-full .st-map-panel { max-height: calc(100vh - 70px); }
+#stages-view .st-part-card { display: flex; flex-direction: column; gap: 6px; box-sizing: border-box; width: 100%; height: 100%; overflow: hidden; padding: 10px 12px; text-align: left; font: inherit; font-size: 12.5px; color: var(--read-ink); background: var(--map-card); border: 1px solid var(--map-border); border-radius: 6px; cursor: pointer; }
+#stages-view .st-part-card:hover, #stages-view .st-part-card:focus-visible { border-color: var(--map-focus); outline: none; }
+#stages-view .st-part-card.current { border: 2px solid var(--map-focus); }
+#stages-view .st-part-card.here { box-shadow: inset 3px 0 0 var(--map-focus); }
+#stages-view .st-part-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 14px; }
+#stages-view .st-part-text { color: var(--read-muted); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+#stages-view .st-part-flow { font-size: 11.5px; line-height: 1.5; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+#stages-view .st-part-flow > span { border-bottom: 2px solid var(--stripe); }
+#stages-view .st-part-meta { margin-top: auto; font-size: 11px; color: var(--read-muted); }
+#stages-view .st-part-shared { box-sizing: border-box; width: 100%; height: 100%; overflow: hidden; padding: 8px 10px; font-size: 12px; border: 1px dashed var(--map-border); border-radius: 6px; background: color-mix(in srgb, var(--map-card) 80%, transparent); display: flex; flex-direction: column; gap: 3px; }
+#stages-view .st-parts-edge { fill: none; stroke: var(--read-muted); stroke-width: 1.4; }
+#stages-view .st-parts-edge.code { stroke-dasharray: 5 4; opacity: .7; }
 #stages-view .st-map-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 #stages-view .st-map-strip { display: flex; gap: 4px; overflow-x: auto; height: 48px; align-items: center; border-bottom: 1px solid var(--map-border); margin-bottom: 8px; }
 #stages-view .st-map-chipstage { white-space: nowrap; font-size: 11.5px; border: 1px solid var(--map-border); border-left: 3px solid var(--stripe); background: var(--map-card); padding: 3px 8px; }
@@ -1478,7 +1492,7 @@ function mountStages(root, post, webState) {
   //   - Review across parts: reviewBar's "Mark all seen" (markReviewed); What changed
   //     already covers approving and rejecting one part's changes
   const layered = createLayeredView({ h, s, act, link, go, muted, spacer, plural, fileName, KIND, send, mapClient, ui, root, doc, diffBlock, lineDiff,
-    getState: () => state, render: () => render(), empty: () => empty(), webState });
+    getState: () => state, render: () => render(), empty: () => empty(), webState, layeredLayout });
   function render() {
     const active = doc.activeElement, keep = active && /^st-(note|why|intent|system-note|flowsearch|map-search)$/.test(active.id || '') ? { id: active.id, value: active.value, start: active.selectionStart, end: active.selectionEnd } : undefined;
     const scrollTop = root.scrollTop;

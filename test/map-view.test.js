@@ -96,7 +96,7 @@ test('the map canvas: zooming and panning only move the world transform; the pag
 });
 
 // A part with 12 stages and 600 steps, mounted in the fake DOM, for the zoom tests.
-async function bigMap({ webState, mapView, rev = 1 } = {}) {
+async function bigMap({ webState, mapView, rev = 1, parts = [{ id: 'p', name: 'P' }] } = {}) {
   const { fakeDocument } = require('./helpers/fake-dom');
   const { mountStages } = require('../src/views/stages');
   const doc = fakeDocument(), root = doc.createElement('section'), times = [], posts = [];
@@ -108,7 +108,7 @@ async function bigMap({ webState, mapView, rev = 1 } = {}) {
   const view = mountStages(root, message => posts.push(message), webState);
   view.update({ layered: true, mapped: true, repo: 'x' });
   const stages = Array.from({ length: 12 }, (_, index) => ({ id: 's' + index, position: index, name: 'Stage ' + index, gist: 'g', input: 'i', output: 'o', steps: 50, files: ['f' + index + '.py'], fileCount: 1 }));
-  view.receive({ type: 'map/system', req: 0, part: 'p', parts: [{ id: 'p', name: 'P' }], stages, rev, ...(mapView ? { mapView } : {}) });
+  view.receive({ type: 'map/system', req: 0, part: 'p', parts, stages, rev, ...(mapView ? { mapView } : {}) });
   const rows = {};
   stages.forEach((stage, s) => { rows[stage.id] = Array.from({ length: 50 }, (_, i) => ({ position: i, what: 'Step ' + i + ' of stage ' + s + ' does a thing', symbol: i === 7 && (s === 2 || s === 5) ? 'scrape_page' : 'fn' + i, f: s, line_start: i * 10 + 1, line_end: i * 10 + 9, ...(i % 7 === 3 ? { depth: 1 } : {}), ...(s === 1 && i < 2 ? { kind: 'class', symbol: i ? 'Layer' : 'Model' } : {}) })); });
   view.receive({ type: 'map/steps', req: 0, part: 'p', rev, files: stages.map(stage => stage.files[0]), stages: rows });
@@ -127,7 +127,9 @@ async function bigMap({ webState, mapView, rev = 1 } = {}) {
   // Expand all's extras for the part.
   const expand = () => view.receive({ type: 'map/expand', req: 99999, part: 'p', rev, on: true, partCalls: { 'f3.py#fn9': ['f3.py#fn10'], 'f3.py#fn10': ['f3.py#fn11'] }, partBuiltFrom: { 'f1.py#Model': ['Layer'] },
     partData: [{ id: 'd1', label: 'Brief', pattern: 'brief.md', where: 'research/', reads: ['f0.py#fn1'], writes: [] }, { id: 'd2', label: 'Topics', pattern: 'topics.json', where: 'research/', reads: [], writes: ['f2.py#fn3'] }] });
-  return { root, view, canvas, world, times, tick, zoomTo, current: view_, frameAt, posts, expand, rows, stages, stagePanel, boxOf, foOf, done: () => { delete global.requestAnimationFrame; } };
+  // The part's input and output files (map/assets), shown at every level.
+  const assets = () => view.receive({ type: 'map/assets', req: 99999, part: 'p', rev, assets: [{ id: 'd1', label: 'Brief', pattern: 'brief.md', where: 'research/', reads: ['f0.py#fn1', 'f4.py#fn2'], writes: [] }, { id: 'd2', label: 'Topics', pattern: 'topics.json', where: 'research/', reads: [], writes: ['f2.py#fn3'] }] });
+  return { root, view, canvas, world, times, tick, zoomTo, current: view_, frameAt, posts, expand, assets, rows, stages, stagePanel, boxOf, foOf, done: () => { delete global.requestAnimationFrame; } };
 }
 
 test('semantic zoom: steps open at L2 with at most 120 boxes mounted, no page render, in one fast frame', async () => {
@@ -474,5 +476,69 @@ test('you are here: the step box holding the editor line is marked on the canvas
     assert.ok(map.boxOf(stage, position).classList.contains('here'), 'marked');
     assert.equal(map.root.querySelectorAll('.st-mapbox').filter(node => node.classList.contains('here')).length, 1, 'only that one');
     assert.equal(map.root.replaced, renders, 'no render');
+  } finally { map.done(); }
+});
+
+test('input and output files show at every level: beside the stage cards, linked to the stages that use them', async () => {
+  const map = await bigMap();
+  try {
+    assert.ok(map.posts.some(message => message.type === 'map/assets' && message.part === 'p'), 'asked with the System layer');
+    map.assets();
+    await map.tick();
+    assert.equal(map.root.querySelectorAll('.st-databox-fo').length, 2, 'at the overview');
+    assert.equal(map.root.querySelectorAll('.st-map-data').length, 3, 'one edge per file and stage');
+    const input = map.root.querySelectorAll('.st-box').find(node => node.dataset.drag === 'data:d1'), output = map.root.querySelectorAll('.st-box').find(node => node.dataset.drag === 'data:d2');
+    assert.ok(+input.getAttribute('x') < map.frameAt('s0').x, 'inputs on the left');
+    assert.ok(+output.getAttribute('x') > map.frameAt('s2').x, 'outputs on the right');
+    // Click the brief: the stages that read it stay, the rest fade.
+    map.root.dispatch('click', { target: input.children[0] });
+    await map.tick();
+    const faded = map.root.querySelectorAll('.st-map-cell').filter(cell => cell.classList.contains('nohit')).map(cell => cell.children[0].dataset.id).sort();
+    assert.equal(faded.length, 10); assert.ok(!faded.includes('s0') && !faded.includes('s4'));
+    // Zoomed in, the edges go to the step boxes.
+    await map.zoomTo(1.6);
+    assert.equal(map.root.querySelectorAll('.st-databox-fo').length, 2, 'still there at L2');
+  } finally { map.done(); }
+});
+
+const buttonWith = (root, act) => root.querySelectorAll('button').find(node => node.dataset.act === act);
+
+test('Enlarge: the map fills the panel (page header aside), Esc comes back, the view stays', async () => {
+  const map = await bigMap();
+  try {
+    const before = map.world.getAttribute('transform');
+    map.root.dispatch('click', { target: buttonWith(map.root, 'mapFull') });
+    await map.tick();
+    assert.ok(map.root.classList.contains('st-map-full'), 'full view');
+    assert.match(buttonWith(map.root, 'mapFull').children[0].text, /Exit full view/);
+    map.root.dispatch('keydown', { key: 'Escape', target: map.root });
+    await map.tick();
+    assert.ok(!map.root.classList.contains('st-map-full'), 'Esc: back to the page');
+    assert.equal(map.world.getAttribute('transform'), before, 'same zoom and place');
+  } finally { map.done(); }
+});
+
+test('All workflows: every workflow on one canvas with its links and shared code; a click opens it', async () => {
+  const map = await bigMap({ parts: [{ id: 'p', name: 'Research' }, { id: 'q', name: 'Publish' }, { id: 'r', name: 'Report' }] });
+  try {
+    map.root.dispatch('click', { target: buttonWith(map.root, 'mapAll') });
+    assert.ok(map.posts.some(message => message.type === 'map/parts'), 'asks for the parts');
+    map.view.receive({ type: 'map/parts', req: 99999, rev: 1,
+      parts: [{ id: 'p', name: 'Research', summary: 'Finds topics.', files: 4, stages: [{ id: 's0', name: 'Set up' }, { id: 's1', name: 'Propose' }], behaviors: { ai: 3 } },
+        { id: 'q', name: 'Publish', summary: 'Writes posts.', files: 2, pending: 2, stages: [{ id: 't0', name: 'Draft' }], behaviors: {} },
+        { id: 'r', name: 'Report', summary: 'Sums up.', files: 1, stages: [{ id: 'u0', name: 'Count' }], behaviors: {} }],
+      links: [{ from: 'p', to: 'q', label: 'hands topics to' }], codeLinks: [{ from: 'r', to: 'p' }],
+      shared: [{ id: 'code:lib', folder: 'lib', name: 'lib', files: 3, about: '', usedBy: ['p', 'q'] }] });
+    await map.tick();
+    assert.equal(map.root.querySelectorAll('.st-part-card').length, 3);
+    assert.equal(map.root.querySelectorAll('.st-part-shared').length, 1);
+    assert.equal(map.root.querySelectorAll('.st-parts-edge').length, 4, 'a flow link, a code link, two shared-code uses');
+    assert.ok(map.root.querySelector('.st-part-card').classList.contains('current') || map.root.querySelectorAll('.st-part-card').some(card => card.classList.contains('current')), 'the open workflow is marked');
+    assert.ok(map.root.querySelectorAll('.st-edge-label').some(node => /hands topics to/.test(node.children[0]?.text || '')), 'flow labels');
+    const publish = map.root.querySelectorAll('.st-part-card').find(card => card.dataset.id === 'q');
+    map.root.dispatch('click', { target: publish });
+    await map.tick();
+    assert.ok(map.posts.some(message => message.type === 'map/open' && message.part === 'q'), 'opens that workflow');
+    assert.match(buttonWith(map.root, 'mapAll').children[0].text, /All workflows/, 'back on the stages layer');
   } finally { map.done(); }
 });

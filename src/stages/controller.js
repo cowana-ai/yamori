@@ -275,6 +275,10 @@ function createStages({ api, context, map, setting, gitOperationInProgress, exte
         case 'steps': reply(mapApi.stepsPayload(db, graph, item.entry.explanations, part)); return;
         // The part's call links (for the path of a search hit or a selected step on the canvas).
         case 'calls': reply({ part, rev: db.rev(), calls: (await linksFor(part)).links || {} }); return;
+        // The files and documents the part reads and writes (input and output assets).
+        case 'assets': reply({ part, rev: db.rev(), assets: (await linksFor(part)).data || [] }); return;
+        // Every workflow on one map: parts, what flows between them, shared code.
+        case 'parts': reply(mapApi.partsPayload(system.systemView(db, graph, item.entry.notes), db.rev())); return;
         // Search across every part, with the webview's ranking.
         case 'search': {
           if (item.searchRows?.rev !== db.rev()) item.searchRows = { rev: db.rev(), rows: mapApi.searchRows(db, graph, item.entry.explanations) };

@@ -682,6 +682,13 @@ test('map search and calls: every part is searched with the webview ranking; cal
     await ctx.send({ type: 'map/calls', req: 5, part });
     const calls = ctx.posted.find(message => message.type === 'map/calls');
     assert.equal(calls.part, part); assert.equal(typeof calls.calls, 'object');
+    await ctx.send({ type: 'map/assets', req: 6, part });
+    const assets = ctx.posted.find(message => message.type === 'map/assets');
+    assert.equal(assets.part, part); assert.ok(Array.isArray(assets.assets));
+    await ctx.send({ type: 'map/parts', req: 7 });
+    const parts = ctx.posted.find(message => message.type === 'map/parts');
+    assert.ok(parts.parts.some(item => item.id === part && item.stages.length > 0 && item.name), 'every workflow with its stages');
+    assert.ok(Array.isArray(parts.links) && Array.isArray(parts.codeLinks) && Array.isArray(parts.shared));
   } finally { ctx.cleanup(); }
 });
 

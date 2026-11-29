@@ -56,6 +56,19 @@ function stepsPayload(db, graph, explanations, part) {
   return { part, rev: db.rev(), files, stages: stages_ };
 }
 
+// Every workflow on one map (the All workflows layer): each part with its stages and
+// key behaviors, what flows between parts, and the code they share. From systemView.
+function partsPayload(view, rev) {
+  const cut = (text, n) => { text = String(text || ''); return text.length > n ? text.slice(0, n - 1) + '…' : text; };
+  return { rev,
+    parts: view.parts.map(part => ({ id: part.id, name: part.name, summary: cut(part.summary, 220), folder: part.folder, files: part.files, pending: part.pending || 0, stale: part.stale || 0, outdated: !!part.outdated,
+      stages: part.stages.map(stage => ({ id: stage.id, name: cut(stage.name, 40) })),
+      behaviors: Object.fromEntries(['ai', 'decides', 'asks', 'writes'].filter(kind => part.behaviors?.[kind]).map(kind => [kind, part.behaviors[kind]])) })),
+    links: (view.links || []).map(link => ({ from: link.from, to: link.to, label: cut(link.label, 60) })),
+    codeLinks: (view.codeLinks || []).map(link => ({ from: link.from, to: link.to })),
+    shared: (view.shared || []).map(box => ({ id: box.id, folder: box.folder, name: box.name, files: box.files, about: cut(box.about, 160), usedBy: box.usedBy })) };
+}
+
 // Every step of every part, flat, for search across parts (cached by the controller per rev).
 function searchRows(db, graph, explanations) {
   const rows = [];
@@ -209,4 +222,4 @@ function expandPayload(db, graph, notes, part, links = {}) {
     partCalls: links.links, partBuiltFrom: links.builtFrom, partLayers: links.layers, partData: links.data };
 }
 
-module.exports = { stepsPayload, changesPayload, changePayload, stageEdges, edgesPayload, tracePayload, herePayload, systemPayload, stagePayload, stepPayload, expandPayload, searchRows, searchPayload };
+module.exports = { stepsPayload, changesPayload, changePayload, stageEdges, edgesPayload, tracePayload, herePayload, systemPayload, stagePayload, stepPayload, expandPayload, searchRows, searchPayload, partsPayload };
