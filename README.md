@@ -115,6 +115,8 @@ Agents are shown fourteen tools. Reads come from the map, the pseudocode cache, 
 
 Older names still work if something already calls them, including `what_changed` and a rate-limited `propose_change`. Details are in [Yamori for your own agents](docs/agents.md) and [Your System](docs/stages.md#agents-mcp).
 
+**Does it save tokens?** Not today. On 30 questions across 3 open-source repos, Claude Code and Codex used 32% more tokens (median) with Yamori, with 97% vs 97% correct answers; Claude Code's cost stayed flat (+1%), because the extra tokens are cached. What Yamori adds is the same answers plus a map you can see and review: stages, your notes on them, and pseudocode. Method and raw numbers: [scripts/bench-mcp](scripts/bench-mcp/results/2026-11-29/RESULTS.md).
+
 ## Settings
 
 Search Settings for Yamori. The ones you are most likely to touch:

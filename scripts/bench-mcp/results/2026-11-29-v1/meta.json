@@ -1,0 +1,30 @@
+{
+  "date": "2026-11-29",
+  "agents": [
+    "claude",
+    "codex"
+  ],
+  "arms": [
+    "without"
+  ],
+  "profile": "lean",
+  "reps": 3,
+  "claudeModel": "sonnet",
+  "projects": {
+    "nanogpt": {
+      "repo": "https://github.com/karpathy/nanoGPT.git",
+      "commit": "3adf61e154c3fe3fca428ad6bc3818b27a3b8291",
+      "role": "small-repo control"
+    },
+    "h3": {
+      "repo": "https://github.com/unjs/h3.git",
+      "commit": "f0e17808ac2439b6434bb10609a961067f4d555b"
+    },
+    "lazydocker": {
+      "repo": "https://github.com/jesseduffield/lazydocker.git",
+      "commit": "7e7aadc2071d58031bf2daafca1fbd4093efc23f"
+    }
+  },
+  "overhead": {},
+  "note": "Runs with the tool texts before the 2026-11-29 rewrite (find/explain_file descriptions and server instructions)."
+}

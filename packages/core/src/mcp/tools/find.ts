@@ -2,10 +2,12 @@ import * as z from 'zod/v4';
 import { BUDGETS, CAPS, clipLines, fit } from '../budgets.ts';
 import { defineTool } from '../tool.ts';
 
+const HINT = "Code is read from disk now. If a hit's code is cut or missing, read only its lines.";
+
 export const find = defineTool({
   name: 'find',
   description:
-    'Where or how something happens: matching functions with file:lines, what each does, its stage, callers, callees and code. Use before grep.',
+    'Use first for "where is X / how does Y work", not grep: matching functions with file:lines, current code, stage, callers, callees.',
   input: z.strictObject({
     query: z.string().min(1).max(200),
     limit: z.number().int().min(1).max(10).optional(),
@@ -28,6 +30,7 @@ export const find = defineTool({
       )
       .optional(),
     more: z.number(),
+    hint: z.string().optional(),
   }),
   annotations: { readOnlyHint: true },
   async run({ yamori }, args) {
@@ -48,7 +51,9 @@ export const find = defineTool({
         code: text,
       };
     });
-    const answer = { hits, more: found.more };
+    // Agents re-read whole files to check the code they were shown; this says it's current
+    // and points them at just the lines when a hit's code was cut.
+    const answer = { hits, more: found.more, ...(code && hits.length ? { hint: HINT } : {}) };
     return fit(answer, code ? BUDGETS.find.code : BUDGETS.find.brief, (value) => {
       const withCode = [...value.hits].reverse().find((hit) => hit.code);
       if (withCode && value.hits.indexOf(withCode) > 0) {

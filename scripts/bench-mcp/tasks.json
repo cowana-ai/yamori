@@ -1,0 +1,37 @@
+{
+  "about": "30 read-only where/how/why questions, 10 per project (projects.json), written from the code at the pinned commits before any benchmark run. An answer is correct when every `must` pattern (case-insensitive regex) appears in it. Not tuned after seeing results.",
+  "tasks": [
+    { "id": "N1-loss", "project": "nanogpt", "q": "Where is the training loss computed?", "must": ["model\\.py", "forward", "cross_entropy"] },
+    { "id": "N2-lr", "project": "nanogpt", "q": "How does training pick the learning rate at each iteration?", "must": ["train\\.py", "get_lr", "cosine"] },
+    { "id": "N3-ckpt", "project": "nanogpt", "q": "When does training save a checkpoint, and to which file?", "must": ["train\\.py", "best_val_loss|val(idation)? loss", "always_save_checkpoint", "ckpt\\.pt"] },
+    { "id": "N4-sample", "project": "nanogpt", "q": "How does sample.py get the model weights it samples from?", "must": ["init_from", "ckpt\\.pt", "from_pretrained"] },
+    { "id": "N5-tying", "project": "nanogpt", "q": "How are the token embedding and the output layer's weights related in the model?", "must": ["model\\.py", "wte", "lm_head"] },
+    { "id": "N6-flash", "project": "nanogpt", "q": "How does attention decide whether to use the fast fused attention kernel or the manual implementation?", "must": ["model\\.py", "CausalSelfAttention", "scaled_dot_product_attention"] },
+    { "id": "N7-decay", "project": "nanogpt", "q": "Which parameters get weight decay, and where is that decided?", "must": ["model\\.py", "configure_optimizers", "dim\\(\\)|2D|two[- ]dimensional|>= ?2", "AdamW"] },
+    { "id": "N8-generate", "project": "nanogpt", "q": "How does the model choose each next token when generating text?", "must": ["model\\.py", "generate", "top_k|topk", "multinomial"] },
+    { "id": "N9-batch", "project": "nanogpt", "q": "How does training load each batch of training data from disk?", "must": ["train\\.py", "get_batch", "memmap"] },
+    { "id": "N10-config", "project": "nanogpt", "q": "How do a config file and command-line arguments override the training settings?", "must": ["configurator\\.py", "exec", "globals"] },
+
+    { "id": "H1-response", "project": "h3", "q": "How does a handler's return value become an HTTP Response?", "must": ["response\\.ts", "toResponse", "prepareResponse"] },
+    { "id": "H2-throw", "project": "h3", "q": "What happens when a handler throws something that is not an Error, like a string or a plain object?", "must": ["response\\.ts", "toError", "500"] },
+    { "id": "H3-middleware", "project": "h3", "q": "How does the app run its global middleware and the matched route's handler for a request, and what does it cache between requests?", "must": ["h3\\.ts", "createDispatcher", "composeMiddleware"] },
+    { "id": "H4-body", "project": "h3", "q": "How does readBody decide how to parse the request body?", "must": ["body\\.ts", "readBody", "JSON\\.parse", "urlencoded"] },
+    { "id": "H5-session", "project": "h3", "q": "How is session data protected before it is stored in the cookie?", "must": ["session\\.ts", "sealSession", "iron"] },
+    { "id": "H6-cors", "project": "h3", "q": "How are CORS preflight requests answered?", "must": ["cors\\.ts", "handleCors", "isPreflightRequest"] },
+    { "id": "H7-basic-auth", "project": "h3", "q": "How does basic auth check the username and password?", "must": ["auth\\.ts", "requireBasicAuth", "timingSafeEqual"] },
+    { "id": "H8-chunked", "project": "h3", "q": "How are cookie values that are too large for one cookie stored and read back?", "must": ["cookie\\.ts", "setChunkedCookie", "getChunkedCookie"] },
+    { "id": "H9-static", "project": "h3", "q": "How does serveStatic choose a precompressed file for the client's Accept-Encoding?", "must": ["static\\.ts", "serveStatic", "parseAcceptEncoding"] },
+    { "id": "H10-proxy", "project": "h3", "q": "Which request headers does proxyRequest forward to the target, and where is that decided?", "must": ["proxy\\.ts", "proxyRequest", "getProxyRequestHeaders"] },
+
+    { "id": "L1-cpu", "project": "lazydocker", "q": "How is a container's CPU percentage calculated?", "must": ["container_stats\\.go", "CalculateContainerCPUPercentage", "SystemCPUUsage|PrecpuStats|precpu"] },
+    { "id": "L2-stats", "project": "lazydocker", "q": "How are a container's live stats collected and kept over time?", "must": ["docker\\.go", "CreateClientStatMonitor", "appendStats"] },
+    { "id": "L3-host", "project": "lazydocker", "q": "How does lazydocker decide which Docker host to connect to?", "must": ["docker\\.go", "determineDockerHost", "DOCKER_HOST", "DOCKER_CONTEXT"] },
+    { "id": "L4-config", "project": "lazydocker", "q": "Where is the user's config file loaded, and how is it combined with the defaults?", "must": ["app_config\\.go", "loadUserConfig", "config\\.yml", "GetDefaultConfig"] },
+    { "id": "L5-events", "project": "lazydocker", "q": "How does the UI find out that containers changed so it can refresh?", "must": ["gui\\.go", "listenForEvents", "Events"] },
+    { "id": "L6-tasks", "project": "lazydocker", "q": "When the main panel switches to showing something else, how is the previous background task stopped?", "must": ["tasks\\.go", "NewTask", "Stop"] },
+    { "id": "L7-logs", "project": "lazydocker", "q": "How are a container's logs streamed into the main panel?", "must": ["container_logs\\.go", "writeContainerLogs|renderContainerLogsToMain", "ContainerLogs"] },
+    { "id": "L8-custom", "project": "lazydocker", "q": "How are user-defined custom commands turned into the command that actually runs?", "must": ["custom_commands\\.go", "createCommandMenu", "ApplyTemplate"] },
+    { "id": "L9-services", "project": "lazydocker", "q": "How does lazydocker work out which container belongs to which docker-compose service?", "must": ["docker\\.go", "assignContainersToServices|GetContainers", "com\\.docker\\.compose"] },
+    { "id": "L10-remove", "project": "lazydocker", "q": "What happens when removing a container fails because it is still running?", "must": ["containers_panel\\.go", "handleContainersRemoveMenu", "Force"] }
+  ]
+}

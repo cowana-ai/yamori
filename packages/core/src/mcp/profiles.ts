@@ -28,4 +28,4 @@ export const EDITOR_TOOLS = [
 
 // At most 80 tokens; the lean profile's whole guide for the agent.
 export const LEAN_INSTRUCTIONS =
-  'Yamori maps this project into parts and stages with plain-language pseudocode. Use find for where/how questions, list_stages and get_stage for how parts fit, explain_file before reading a long file. Founder notes on a stage are constraints for edits there.';
+  'For "where is X" or "how does Y work", call find {"query": "..."} first, not grep or file reads: matching functions with file:lines, current code, callers and callees; cite those lines. list_stages and get_stage map the parts; founder notes there are constraints for edits.';

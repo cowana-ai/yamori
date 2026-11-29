@@ -8,3 +8,9 @@ node_modules/
 .vscode/
 .vsix-stage/
 dist/
+
+# Benchmark projects (scripts/bench-mcp/setup.mjs) and raw run output
+scripts/bench-mcp/projects/
+scripts/bench-mcp/results/*/raw/
+scripts/bench-mcp/home/
+scripts/bench-mcp/private/

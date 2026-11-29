@@ -1,0 +1,31 @@
+{
+  "nanogpt": {
+    "repo": "https://github.com/karpathy/nanoGPT.git",
+    "commit": "3adf61e154c3fe3fca428ad6bc3818b27a3b8291",
+    "language": "Python",
+    "entries": [
+      "train.py",
+      "sample.py"
+    ],
+    "role": "small-repo control"
+  },
+  "h3": {
+    "repo": "https://github.com/unjs/h3.git",
+    "commit": "f0e17808ac2439b6434bb10609a961067f4d555b",
+    "tag": "v2.0.8",
+    "language": "TypeScript",
+    "entries": [
+      "src/h3.ts"
+    ]
+  },
+  "lazydocker": {
+    "repo": "https://github.com/jesseduffield/lazydocker.git",
+    "commit": "7e7aadc2071d58031bf2daafca1fbd4093efc23f",
+    "tag": "v0.25.2",
+    "language": "Go",
+    "entries": [
+      "main.go"
+    ],
+    "skip": "^pkg/i18n/(?!english\\.go$)|^scripts/"
+  }
+}
