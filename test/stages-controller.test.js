@@ -651,6 +651,22 @@ test('layered map: a cold call tree never delays the System layer; edges wait fo
   } finally { ctx.cleanup(); }
 });
 
+test('the map view (Expand all, zoom, open frames) is saved per part in .yamori and comes back with the System layer', { skip }, async () => {
+  const ctx = await setup();
+  try {
+    await ctx.send({ type: 'buildSystem' });
+    ctx.settings['map.layered'] = true;
+    const part = 'email-helper';
+    await ctx.send({ type: 'mapView', part, value: { v: 1, expanded: true, oneRow: false, k: 0.812345678, x: 12.4, y: -30, open: ['a', 7, 'b'], extra: 'dropped' } });
+    assert.deepEqual(JSON.parse(ctx.item.db.meta('map_view:' + part)), { v: 1, expanded: true, oneRow: false, k: 0.8123, x: 12.4, y: -30, open: ['a', 'b'] });
+    await ctx.send({ type: 'mapView', part: 'nope', value: { v: 1 } });
+    assert.equal(ctx.item.db.meta('map_view:nope'), undefined, 'unknown parts are ignored');
+    ctx.posted.length = 0;
+    await ctx.send({ type: 'map/system', req: 9, part });
+    assert.equal(ctx.posted.find(message => message.type === 'map/system').mapView.expanded, true);
+  } finally { ctx.cleanup(); }
+});
+
 test('map search and calls: every part is searched with the webview ranking; call links for paths', { skip }, async () => {
   const ctx = await setup();
   try {

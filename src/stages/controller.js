@@ -302,6 +302,8 @@ function createStages({ api, context, map, setting, gitOperationInProgress, exte
     const layouts = layoutsFor(item);
     payload.layouts = Object.fromEntries(Object.entries(layouts).filter(([key]) => key.startsWith('map:' + payload.part + ':')));
     payload.oldLayouts = Object.keys(layouts).some(key => key.startsWith('pflow:')) && !db.meta('map_layout_notice');
+    // The part's saved map view (Expand all, one row, zoom, open frames), when there is one.
+    try { const view = payload.part && JSON.parse(db.meta('map_view:' + payload.part) || 'null'); if (view && typeof view === 'object') payload.mapView = view; } catch { /* Start fresh. */ }
     try { const parts = new Map(system.systemView(db, graph, item.entry.notes).parts.map(view => [view.id, view])); payload.parts = payload.parts.map(view => ({ ...view, outdated: !!parts.get(view.id)?.outdated, undescribed: parts.get(view.id)?.undescribed || 0 })); } catch { /* Banners only. */ }
     return payload;
   }
@@ -655,6 +657,15 @@ function createStages({ api, context, map, setting, gitOperationInProgress, exte
         const decided = db().transaction(() => db().changes(part, { status: 'pending' }).map(change => review.decide(db(), change.id, message.status, why, { headSha: sha })));
         for (const change of decided) { try { notesOf(item).appendChange(db(), change); } catch (error) { item.notice = 'The change log was not written: ' + error.message; } }
         item.notice = (message.status === 'approved' ? 'Approved ' : 'Rejected ') + decided.length + ' changes.';
+        break;
+      }
+      // Expand all, one row, the zoom and the open frames of one part (small, numbers and ids only).
+      case 'mapView': {
+        const part = String(message.part || ''), value = message.value;
+        if (!part || !db().workflow(part) || !value || typeof value !== 'object') break;
+        const num = v => Number.isFinite(v) ? Math.round(v * 10000) / 10000 : undefined;
+        const clean = { v: Number(value.v) || 0, expanded: !!value.expanded, oneRow: !!value.oneRow, k: num(value.k), x: num(value.x), y: num(value.y), open: Array.isArray(value.open) ? value.open.filter(id => typeof id === 'string').slice(0, 200).map(id => id.slice(0, 200)) : [] };
+        db().setMeta('map_view:' + part, JSON.stringify(clean));
         break;
       }
       // The one-time "Layout reset for the new map" notice was seen: the old boxes go.

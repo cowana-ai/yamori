@@ -130,20 +130,20 @@ test('the map canvas: zooming and panning only move the world transform; the pag
 });
 
 // A part with 12 stages and 600 steps, mounted in the fake DOM, for the zoom tests.
-async function bigMap({ frames } = {}) {
+async function bigMap({ webState, mapView, rev = 1 } = {}) {
   const { fakeDocument } = require('./helpers/fake-dom');
   const { mountStages } = require('../src/views/stages');
   const doc = fakeDocument(), root = doc.createElement('section'), times = [], posts = [];
   global.ResizeObserver = undefined;
   global.CSS ||= { escape: text => String(text) };
   global.requestAnimationFrame = callback => setTimeout(() => { const start = performance.now(); callback(); times.push(performance.now() - start); }, 0);
-  const view = mountStages(root, message => posts.push(message));
+  const view = mountStages(root, message => posts.push(message), webState);
   view.update({ layered: true, mapped: true, repo: 'x' });
   const stages = Array.from({ length: 12 }, (_, index) => ({ id: 's' + index, position: index, name: 'Stage ' + index, gist: 'g', input: 'i', output: 'o', steps: 50, files: ['f' + index + '.py'], fileCount: 1 }));
-  view.receive({ type: 'map/system', req: 0, part: 'p', parts: [{ id: 'p', name: 'P' }], stages, rev: 1 });
+  view.receive({ type: 'map/system', req: 0, part: 'p', parts: [{ id: 'p', name: 'P' }], stages, rev, ...(mapView ? { mapView } : {}) });
   const rows = {};
-  stages.forEach((stage, s) => { rows[stage.id] = Array.from({ length: 50 }, (_, i) => ({ position: i, what: 'Step ' + i + ' of stage ' + s + ' does a thing', symbol: i === 7 && (s === 2 || s === 5) ? 'scrape_page' : 'fn' + i, f: s, line_start: i * 10 + 1, line_end: i * 10 + 9, ...(i % 7 === 3 ? { depth: 1 } : {}) })); });
-  view.receive({ type: 'map/steps', req: 0, part: 'p', rev: 1, files: stages.map(stage => stage.files[0]), stages: rows });
+  stages.forEach((stage, s) => { rows[stage.id] = Array.from({ length: 50 }, (_, i) => ({ position: i, what: 'Step ' + i + ' of stage ' + s + ' does a thing', symbol: i === 7 && (s === 2 || s === 5) ? 'scrape_page' : 'fn' + i, f: s, line_start: i * 10 + 1, line_end: i * 10 + 9, ...(i % 7 === 3 ? { depth: 1 } : {}), ...(s === 1 && i < 2 ? { kind: 'class', symbol: i ? 'Layer' : 'Model' } : {}) })); });
+  view.receive({ type: 'map/steps', req: 0, part: 'p', rev, files: stages.map(stage => stage.files[0]), stages: rows });
   const tick = () => new Promise(resolve => setTimeout(resolve, 15));
   await tick();
   const canvas = root.querySelector('div.st-canvas2'), world = root.querySelector('g.st-world');
@@ -155,7 +155,10 @@ async function bigMap({ frames } = {}) {
   const stagePanel = id => view.receive({ type: 'map/stage', req: 9999, part: 'p', stage: id, rev: 1, steps: rows[id].map(row => ({ kinds: [], ...row, file: stages[row.f].files[0] })) });
   const boxOf = (stage, position) => root.querySelectorAll('.st-mapbox').find(node => node.dataset.stage === stage && Number(node.dataset.position) === position);
   const foOf = id => root.querySelectorAll('.st-box').find(node => node.dataset.drag === id);
-  return { root, view, canvas, world, times, tick, zoomTo, current: view_, frameAt, posts, rows, stages, stagePanel, boxOf, foOf, done: () => { delete global.requestAnimationFrame; } };
+  // Expand all's extras for the part.
+  const expand = () => view.receive({ type: 'map/expand', req: 99999, part: 'p', rev, on: true, partCalls: { 'f3.py#fn9': ['f3.py#fn10'], 'f3.py#fn10': ['f3.py#fn11'] }, partBuiltFrom: { 'f1.py#Model': ['Layer'] },
+    partData: [{ id: 'd1', label: 'Brief', pattern: 'brief.md', where: 'research/', reads: ['f0.py#fn1'], writes: [] }, { id: 'd2', label: 'Topics', pattern: 'topics.json', where: 'research/', reads: [], writes: ['f2.py#fn3'] }] });
+  return { root, view, canvas, world, times, tick, zoomTo, current: view_, frameAt, posts, expand, rows, stages, stagePanel, boxOf, foOf, done: () => { delete global.requestAnimationFrame; } };
 }
 
 test('semantic zoom: steps open at L2 with at most 120 boxes mounted, no page render, in one fast frame', async () => {
@@ -339,5 +342,112 @@ test('search on the canvas: badges and fading, Enter zooms to and centres the hi
     assert.equal(map.root.querySelector('#st-map-search').value, '', 'cleared');
     assert.equal(map.world.getAttribute('transform'), before, 'the view before the search is back');
     assert.equal(map.root.querySelectorAll('rect.st-frame-bg').length, 0, 'and its folded frames');
+  } finally { map.done(); }
+});
+
+test('Expand all: E keeps the frame under the pointer in place; Back to stages returns to the view before', async () => {
+  const map = await bigMap();
+  try {
+    await map.zoomTo(0.9);
+    const before = map.world.getAttribute('transform'), v = map.current(), s4 = map.frameAt('s4');
+    const at = { clientX: s4.x * v.k + v.x + 40, clientY: s4.y * v.k + v.y + 30 };
+    map.canvas.dispatch('pointermove', at);
+    map.root.dispatch('keydown', { key: 'e', target: map.root });
+    map.expand();
+    await new Promise(resolve => setTimeout(resolve, 60));
+    const w = map.current(), after = map.frameAt('s4');
+    assert.ok(Math.abs(after.x * w.k + w.x - (s4.x * v.k + v.x)) <= 4 && Math.abs(after.y * w.k + w.y - (s4.y * v.k + v.y)) <= 4, 'anchored');
+    assert.equal(map.root.querySelectorAll('rect.st-frame-bg').length, 12, 'every frame open');
+    map.root.dispatch('keydown', { key: 'e', target: map.root });
+    await new Promise(resolve => setTimeout(resolve, 400));
+    assert.equal(map.world.getAttribute('transform'), before, 'the view from before');
+    assert.equal(map.root.querySelectorAll('rect.st-frame-bg').length, 0, 'folded again');
+  } finally { map.done(); }
+});
+
+test('Expand all: data boxes and part-of edges only in this mode; clicking a step lights its call path', async () => {
+  const map = await bigMap();
+  try {
+    const count = () => ({ data: map.root.querySelectorAll('.st-databox-fo').length, partof: map.root.querySelectorAll('.st-map-partof').length });
+    await map.zoomTo(1.6);
+    assert.deepEqual(count(), { data: 0, partof: 0 }, 'not at L2');
+    map.root.dispatch('keydown', { key: 'E', target: map.root });
+    map.expand();
+    await map.tick();
+    assert.deepEqual(count(), { data: 2, partof: 1 });
+    assert.ok(map.root.querySelectorAll('.st-map-data').length >= 2, 'read and write edges');
+    // Click fn10 in stage 3: its caller and callee light up, the call links are drawn, the rest fades.
+    map.canvas.dispatch('keydown', { key: '0', target: map.canvas });
+    await new Promise(resolve => setTimeout(resolve, 400));
+    const target = map.boxOf('s3', 10);
+    assert.ok(target, 'the box is on the canvas');
+    map.root.dispatch('click', { target });
+    await map.tick();
+    const cls = id => map.foOf(id)?.className || '';
+    assert.match(cls('step:f3.py#fn9'), /onpath/); assert.match(cls('step:f3.py#fn11'), /onpath/);
+    assert.match(cls('step:f3.py#fn20'), /faded/);
+    assert.equal(map.root.querySelectorAll('.st-map-callpath').length, 2);
+    map.root.dispatch('keydown', { key: 'Escape', target: map.root });
+    map.root.dispatch('keydown', { key: 'e', target: map.root });
+    await new Promise(resolve => setTimeout(resolve, 60));
+    assert.deepEqual(count(), { data: 0, partof: 0 }, 'gone after Back to stages');
+  } finally { map.done(); }
+});
+
+test('Expand all is restored after a reload: from the webview state, else from .yamori', async () => {
+  let stored;
+  const webState = { get: () => stored, set: value => { stored = value; } };
+  const first = await bigMap({ webState });
+  let saved;
+  try {
+    await first.zoomTo(0.8);
+    first.root.dispatch('keydown', { key: 'e', target: first.root });
+    first.expand();
+    await new Promise(resolve => setTimeout(resolve, 700));
+    saved = first.posts.filter(message => message.type === 'mapView').pop();
+    assert.ok(saved && saved.part === 'p' && saved.value.expanded === true && saved.value.v === 1, 'saved to .yamori');
+    assert.deepEqual(stored.mapView.p, saved.value, 'and to the webview state');
+  } finally { first.done(); }
+  // A reload: the webview state comes back.
+  const second = await bigMap({ webState });
+  try {
+    await second.tick();
+    assert.ok(second.root.querySelectorAll('button').some(node => /Back to stages/.test(node.children?.[0]?.text || '')), 'Expand all is on');
+    const v = second.current();
+    assert.ok(Math.abs(v.k - saved.value.k) < 0.01 && Math.abs(v.x - saved.value.x) <= 1 && Math.abs(v.y - saved.value.y) <= 1, 'the zoom and position: ' + JSON.stringify([v, saved.value]));
+  } finally { second.done(); }
+  // A new window: no webview state, the System reply carries meta('map_view:p').
+  const third = await bigMap({ mapView: saved.value });
+  try {
+    await third.tick();
+    assert.ok(third.root.querySelectorAll('button').some(node => /Back to stages/.test(node.children?.[0]?.text || '')), 'restored from .yamori');
+    assert.ok(Math.abs(third.current().k - saved.value.k) < 0.01);
+  } finally { third.done(); }
+});
+
+test('Expand all: 600 steps pan within a 20 ms frame', async () => {
+  const map = await bigMap();
+  try {
+    await map.zoomTo(1);
+    map.root.dispatch('keydown', { key: 'e', target: map.root });
+    map.expand();
+    await new Promise(resolve => setTimeout(resolve, 150));
+    map.times.length = 0;
+    for (let i = 0; i < 30; i++) { map.canvas.dispatch('wheel', { deltaX: 20, deltaY: 15 }); await new Promise(resolve => setTimeout(resolve, 2)); }
+    await new Promise(resolve => setTimeout(resolve, 20));
+    assert.ok(map.times.length > 5, 'frames ran');
+    const worst = Math.max(...map.times);
+    assert.ok(worst <= 20, 'worst pan frame ' + worst.toFixed(1) + ' ms');
+  } finally { map.done(); }
+});
+
+test('a project at database revision 0 still rebuilds the canvas when steps and extras arrive', async () => {
+  const map = await bigMap({ rev: 0 });
+  try {
+    map.root.dispatch('keydown', { key: 'e', target: map.root });
+    map.expand();
+    await map.tick();
+    assert.equal(map.root.querySelectorAll('.st-databox-fo').length, 2);
+    assert.equal(map.root.querySelectorAll('rect.st-frame-bg').length, 12);
   } finally { map.done(); }
 });

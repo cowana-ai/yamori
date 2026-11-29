@@ -47,7 +47,8 @@ function routeEdge(layout, from, to, lane = 0) {
 const pathOf = points => points.map((point, index) => (index ? 'L' : 'M') + point[0].toFixed(1) + ' ' + point[1].toFixed(1)).join(' ');
 
 function createLayeredView(env) {
-  const { h, s, act, link, go, muted, spacer, plural, fileName, KIND, send, mapClient, ui, render, empty, partFlowView, root, diffBlock, lineDiff } = env;
+  const { h, s, act, link, go, muted, spacer, plural, fileName, KIND, send, mapClient, ui, render, empty, root, diffBlock, lineDiff } = env;
+  const webState = env.webState || { get: () => undefined, set() {} };
   const requestAnimationFrame = typeof globalThis.requestAnimationFrame === 'function' ? globalThis.requestAnimationFrame.bind(globalThis) : callback => setTimeout(callback, 16);
   const state = () => env.getState();
   const data = mapClient.data;
@@ -131,7 +132,9 @@ function createLayeredView(env) {
     if (ui.mapExpanded || handOpen(sys.part, item.id) || scene?.level === 'L2') return 'open';
     return scene?.level === 'L1' ? 'outline' : 'card';
   }
-  const layoutMode = () => ui.mapExpanded ? 'all' : scene?.level === 'L2' ? 'open' : 'overview';
+  const layoutMode = () => ui.mapExpanded ? (ui.mapOneRow ? 'all-row' : 'all') : scene?.level === 'L2' ? 'open' : 'overview';
+  // Expand all's extras (data boxes, part-of, call links), from map/expand.
+  const expandOf = sys => ui.mapExpanded && data.expand?.on && data.expand.part === sys.part ? data.expand : undefined;
   // Step boxes keep their places relative to their frame, under map:<part>:open (or :all).
   const stepMode = () => ui.mapExpanded ? 'all' : 'open';
   const stepIdOf = (row, rows) => 'step:' + row.file + '#' + row.symbol + (rows.some(other => other !== row && other.symbol === row.symbol && other.file === row.file) ? '#' + row.line_start : '');
@@ -170,19 +173,23 @@ function createLayeredView(env) {
       onDrag: (id, dx, dy) => dragNode(id, dx, dy), onDrop: id => dropNode(id) });
     const defs = s('defs', {}, ...[['st-map-arrow', 'st-arrowhead'], ['st-map-arrow-in', 'st-map-head-in'], ['st-map-arrow-out', 'st-map-head-out']].map(([id, cls]) =>
       s('marker', { id, viewBox: '0 0 8 8', refX: 7, refY: 4, markerWidth: 7, markerHeight: 7, orient: 'auto-start-reverse' }, s('path', { d: 'M0 0 L8 4 L0 8 z', class: cls }))));
+    // The bold path keeps its line width on screen; its arrowheads are sized in world units.
+    defs.append(s('marker', { id: 'st-map-arrow-path', viewBox: '0 0 8 8', refX: 7, refY: 4, markerWidth: 10, markerHeight: 10, markerUnits: 'userSpaceOnUse', orient: 'auto-start-reverse' }, s('path', { d: 'M0 0 L8 4 L0 8 z', class: 'st-map-head-path' })));
     canvas.svg.insertBefore(defs, canvas.world);
-    const back = s('g', { class: 'st-map-frames-bg' }), arrows = s('g', { class: 'st-map-arrows', 'aria-hidden': 'true' }), overlay = s('g', { class: 'st-map-overlay', 'aria-hidden': 'true' }), nodes = s('g', { class: 'st-map-nodes', role: 'list' });
-    canvas.world.append(back, arrows, overlay, nodes);
+    const back = s('g', { class: 'st-map-frames-bg' }), arrows = s('g', { class: 'st-map-arrows', 'aria-hidden': 'true' }), extra = s('g', { class: 'st-map-extra', 'aria-hidden': 'true' }), paths = s('g', { class: 'st-map-paths', 'aria-hidden': 'true' }), overlay = s('g', { class: 'st-map-overlay', 'aria-hidden': 'true' }), nodes = s('g', { class: 'st-map-nodes', role: 'list' });
+    canvas.world.append(back, arrows, extra, paths, overlay, nodes);
     canvas.onFit = () => fitScene(true);
     const wrap = h('div', { class: 'st-map-canvaswrap' }, canvas.el), live = h('span', { class: 'st-map-live', role: 'status', 'aria-live': 'polite' });
-    return { part: sys.part, canvas, wrap, live, back, arrows, overlay, nodes, frames: new Map(), boxes: new Map(), sig: '', fitted: false, level: 'L0', mounted: 0 };
+    // A restored zoom starts at its own level, so the first frame does not re-anchor it.
+    const saved = ui.mapViews[sys.part];
+    return { part: sys.part, canvas, wrap, live, back, arrows, extra, paths, overlay, nodes, frames: new Map(), boxes: new Map(), data: new Map(), edges: [], sig: '', pathSig: '', fitted: false, level: saved ? nextLevel(saved.k, 'L0') : 'L0', size: saved ? sizeLevel(saved.k, 'full') : 'full', mounted: 0 };
   }
   // The world from the stages, their modes and saved places. DOM work inside the
   // canvas only: never render().
   function buildScene(sys) {
     const mode = layoutMode(), saved = savedFor(sys.part, mode), modes = new Map(sys.stages.map(item => [item.id, frameMode(sys, item)]));
-    const layout = frameLayout(sys.stages.map(item => ({ id: frameId(item.id), h: frameHeight(sys, item, modes.get(item.id)) })), { saved });
-    scene.layout = layout; scene.layoutMode = mode; scene.frames.clear(); scene.boxes.clear(); scene.mounted = 0;
+    const layout = frameLayout(sys.stages.map(item => ({ id: frameId(item.id), h: frameHeight(sys, item, modes.get(item.id)) })), { saved, ...(ui.mapExpanded && ui.mapOneRow ? { cols: Math.max(1, sys.stages.length) } : {}) });
+    scene.layout = layout; scene.layoutMode = mode; scene.frames.clear(); scene.boxes.clear(); scene.data.clear(); scene.mounted = 0; scene.pathSig = '';
     scene.nodes.replaceChildren(); scene.back.replaceChildren();
     sys.stages.forEach((item, index) => {
       const rect = layout.rects.get(frameId(item.id)), frameMode_ = modes.get(item.id);
@@ -208,11 +215,117 @@ function createLayeredView(env) {
       scene.nodes.append(frame.fo);
       scene.frames.set(item.id, frame);
     });
+    placeData(sys, saved);
     drawArrows(sys);
     applyStyles(sys);
     cull();
+    sizeClass();
   }
-  function drawArrows(sys) {
+  // Expand all: documents and data the part reads (left of the frames) and writes (right).
+  const DW = 200;
+  function placeData(sys, saved) {
+    const expand = expandOf(sys); if (!expand?.partData?.length) return;
+    const refBox = boxByRef(), known = item => [...item.reads, ...item.writes].some(ref => refBox.has(ref));
+    const inputs = expand.partData.filter(item => !item.writes.length && known(item)), outputs = expand.partData.filter(item => item.writes.length && known(item));
+    const rects = [...scene.frames.values()].map(frame => frame.rect), left = Math.min(...rects.map(rect => rect.x)) - FRAME.gapX - DW, right = Math.max(...rects.map(rect => rect.x + rect.w)) + FRAME.gapX;
+    const place = (list, x) => {
+      let bottom = Math.min(...rects.map(rect => rect.y));
+      const top = item => Math.min(...[...item.reads, ...item.writes].map(ref => refBox.get(ref)?.rect.y ?? Infinity));
+      for (const item of list.slice().sort((a, b) => top(a) - top(b))) {
+        const id = 'data:' + item.id, hgt = 52 + 16 * Math.min(3, Math.ceil(String(item.label || item.pattern || '').length / 24)) + 15 * Math.min(2, Math.ceil(String(item.where || item.pattern || '').length / 26));
+        const mine = saved[id], rect = mine && Number.isFinite(mine.x) ? { x: mine.x, y: mine.y, w: DW, h: hgt } : { x, y: Math.max(bottom, Number.isFinite(top(item)) ? top(item) : bottom), w: DW, h: hgt };
+        if (!mine) bottom = rect.y + hgt + 16;
+        const fo = s('foreignObject', { x: rect.x, y: rect.y, width: DW, height: hgt, class: 'st-box st-databox-fo', data: { drag: id } });
+        fo.append(dataBox(item));
+        scene.nodes.append(fo);
+        scene.data.set(id, { id, fo, rect, item });
+      }
+    };
+    place(inputs, left); place(outputs, right);
+    // The world grows to hold them (for Fit).
+    const all = [...rects, ...[...scene.data.values()].map(entry => entry.rect)], pad = FRAME.pad;
+    const minX = Math.min(...all.map(rect => rect.x)) - pad, minY = Math.min(...all.map(rect => rect.y)) - pad;
+    scene.layout.bounds = { x: minX, y: minY, w: Math.max(...all.map(rect => rect.x + rect.w)) + pad - minX, h: Math.max(...all.map(rect => rect.y + rect.h)) + pad - minY };
+  }
+  function dataBox(item) {
+    const reads = item.reads.length, writes = item.writes.length;
+    return h('div', { class: 'st-databox' + (ui.mapData === item.id ? ' selected' : ''), data: { act: 'mapData', id: item.id }, role: 'button', tabindex: 0, title: item.pattern || '' },
+      h('span', { class: 'st-mapbox-kind' }, writes ? 'written' : 'read'),
+      h('b', {}, item.label || item.pattern),
+      h('div', { class: 'st-node-meta' }, item.where || item.pattern),
+      h('div', { class: 'st-node-meta' }, [reads ? 'read by ' + plural(reads, 'step') : '', writes ? 'written by ' + plural(writes, 'step') : ''].filter(Boolean).join(' · ')));
+  }
+  // Which box shows a step (a method can sit in its class's box).
+  function boxByRef() {
+    const map = new Map();
+    for (const box of scene.boxes.values()) for (const row of [box.row, ...box.members]) map.set(row.file + '#' + row.symbol, box);
+    return map;
+  }
+  // An edge between two boxes: side to side when they sit in different columns, else a bracket on the left.
+  function boxPath(a, b) {
+    if (b.x >= a.x + a.w) { const y1 = a.y + Math.min(a.h / 2, 40), y2 = b.y + Math.min(b.h / 2, 40), mid = (a.x + a.w + b.x) / 2; return [[a.x + a.w, y1], [mid, y1], [mid, y2], [b.x, y2]]; }
+    if (b.x + b.w <= a.x) { const y1 = a.y + Math.min(a.h / 2, 40), y2 = b.y + Math.min(b.h / 2, 40), mid = (b.x + b.w + a.x) / 2; return [[a.x, y1], [mid, y1], [mid, y2], [b.x + b.w, y2]]; }
+    const x = Math.min(a.x, b.x) - 8, y1 = a.y + Math.min(a.h / 2, 24), y2 = b.y + Math.min(b.h / 2, 24);
+    return [[a.x, y1], [x, y1], [x, y2], [b.x, y2]];
+  }
+  // Expand all's soft edges: nesting, part of (dashed) and data read/write. Retained paths,
+  // re-pointed in place when a box moves.
+  function extraEdges(sys) {
+    const expand = expandOf(sys); if (!expand) return [];
+    const refBox = boxByRef(), out = [];
+    for (const box of scene.boxes.values()) if (box.row.parent && refBox.has(box.row.parent) && refBox.get(box.row.parent) !== box) out.push({ from: refBox.get(box.row.parent), to: box, kind: 'nest' });
+    for (const [ref, names] of Object.entries(expand.partBuiltFrom || {})) {
+      const whole = refBox.get(ref); if (!whole) continue;
+      for (const name of names) {
+        const piece = [...scene.boxes.values()].find(box => (box.row.kind === 'class' && box.row.symbol === name) || (box.row.kind === 'method' && box.row.owner === name));
+        if (piece && piece !== whole) out.push({ from: piece, to: whole, kind: 'partof', label: 'part of', title: name + ' is part of ' + whole.row.symbol });
+      }
+    }
+    for (const entry of scene.data.values()) {
+      for (const ref of entry.item.reads) if (refBox.has(ref)) out.push({ from: entry, to: refBox.get(ref), kind: 'data', title: refBox.get(ref).row.symbol + ' reads ' + (entry.item.pattern || '') });
+      for (const ref of entry.item.writes) if (refBox.has(ref)) out.push({ from: refBox.get(ref), to: entry, kind: 'data', title: refBox.get(ref).row.symbol + ' writes ' + (entry.item.pattern || '') });
+    }
+    return out;
+  }
+  function drawExtras(sys) {
+    scene.edges = extraEdges(sys).map(edge => {
+      const points = boxPath(edge.from.rect, edge.to.rect), mid = points[Math.floor(points.length / 2)];
+      edge.el = s('path', { d: pathOf(points), class: 'st-map-' + edge.kind, 'marker-end': edge.kind === 'nest' ? undefined : 'url(#st-map-arrow)' }, edge.title ? s('title', {}, edge.title) : undefined);
+      edge.text = edge.label ? s('text', { x: mid[0] + 4, y: mid[1] - 4, class: 'st-edge-label' }, edge.label) : undefined;
+      return edge;
+    });
+    scene.extra.replaceChildren(...scene.edges.flatMap(edge => [edge.el, edge.text]).filter(Boolean));
+  }
+  function moveEdges() {
+    for (const edge of scene.edges) {
+      const points = boxPath(edge.from.rect, edge.to.rect), mid = points[Math.floor(points.length / 2)];
+      edge.el.setAttribute('d', pathOf(points));
+      if (edge.text) { edge.text.setAttribute('x', mid[0] + 4); edge.text.setAttribute('y', mid[1] - 4); }
+    }
+  }
+  // The selected step's or current hit's path: call links between lit boxes, bold.
+  function drawPaths(found) {
+    const sig = JSON.stringify([...found.path].sort()) + '|' + found.from;
+    if (sig === scene.pathSig) return;
+    scene.pathSig = sig;
+    const refBox = boxByRef(), lines = [];
+    if (found.from && found.calls) {
+      const lit = new Set([found.from, ...found.path]);
+      for (const from of lit) for (const to of found.calls[from] || []) {
+        const a = refBox.get(from), b = refBox.get(to);
+        if (lit.has(to) && a && b && a !== b) lines.push(s('path', { d: pathOf(boxPath(a.rect, b.rect)), class: 'st-map-callpath', 'vector-effect': 'non-scaling-stroke', 'marker-end': 'url(#st-map-arrow-path)' }, s('title', {}, a.row.symbol + ' calls ' + b.row.symbol)));
+      }
+    }
+    scene.paths.replaceChildren(...lines);
+  }
+  // Expand all zoomed out: titles only (0.35–0.6), then bars without text; text stays ≥ 11 px on screen.
+  function sizeClass() {
+    if (!scene) return;
+    const size = ui.mapExpanded ? scene.size : 'full', el = scene.canvas.el;
+    el.classList.toggle('size-title', size === 'title'); el.classList.toggle('size-bar', size === 'bar');
+    if (size !== 'full') el.style.setProperty('--k', scene.canvas.view.k.toFixed(3));
+  }
+  function drawArrows(sys, { extras = true } = {}) {
     const flow = sys.stages.slice(1).map((item, index) => {
       const a = scene.frames.get(sys.stages[index].id).rect, b = scene.frames.get(item.id).rect;
       return s('path', { d: pathOf(framePath(a, b)), class: 'st-map-flow', 'marker-end': 'url(#st-map-arrow)' });
@@ -220,6 +333,7 @@ function createLayeredView(env) {
     // In an open frame, faint lines between its top-level steps (reading order).
     const seq = [...scene.frames.values()].flatMap(frame => (frame.seq || []).slice(1).map((box, index) => s('path', { d: pathOf([[frame.seq[index].x + 20, frame.seq[index].y + frame.seq[index].h], [box.x + 20, box.y]]), class: 'st-map-seq' })));
     scene.arrows.replaceChildren(...flow, ...seq);
+    if (extras) drawExtras(sys);
   }
   // Only boxes within one screen of the view get their content (culling).
   let cullTimer;
@@ -254,9 +368,20 @@ function createLayeredView(env) {
     // While a click zooms to a stage, the level it asked for holds.
     const level = ui.mapExpanded || scene.hold > Date.now() ? scene.level : nextLevel(k, scene.level);
     if (level !== scene.level) { relevel(sys, level); return; }
+    if (ui.mapExpanded) {
+      const size = sizeLevel(k, scene.size);
+      if (size !== scene.size) { scene.size = size; announce(size === 'full' ? 'Showing every step' : size === 'title' ? 'Showing step titles' : 'Showing the outline of every step'); }
+      sizeClass();
+    }
+    saveMapViewSoon();
     clearTimeout(cullTimer); cullTimer = setTimeout(() => cull(), 80);
   }
   function relevel(sys, level) {
+    anchored(sys, () => { scene.level = level; });
+    announced(sys);
+  }
+  // Rebuild the canvas after change(), keeping one frame where it was on screen.
+  function anchored(sys, change) {
     const canvas = scene.canvas, view = canvas.view, pointer = canvas.pointer;
     // The anchor: the frame under the pointer, else the selected one, else the one nearest the middle.
     const at = pointer ? { x: (pointer.x - view.x) / view.k, y: (pointer.y - view.y) / view.k } : undefined;
@@ -266,7 +391,7 @@ function createLayeredView(env) {
     if (!anchor) { const vp = canvas.viewport(), cx = vp.x + vp.w / 2, cy = vp.y + vp.h / 2; anchor = frames.sort(([, a], [, b]) => Math.hypot(a.rect.x + a.rect.w / 2 - cx, a.rect.y + a.rect.h / 2 - cy) - Math.hypot(b.rect.x + b.rect.w / 2 - cx, b.rect.y + b.rect.h / 2 - cy))[0]?.[0]; }
     const before = anchor && { ...scene.frames.get(anchor).rect };
     const offset = before && at ? { x: at.x - before.x, y: at.y - before.y } : { x: 0, y: 0 };
-    scene.level = level;
+    change();
     buildScene(sys);
     scene.sig = sceneSig(sys);
     const after = anchor && scene.frames.get(anchor)?.rect;
@@ -275,7 +400,6 @@ function createLayeredView(env) {
       const sx = (before.x + offset.x) * view.k + view.x, sy = (before.y + offset.y) * view.k + view.y;
       canvas.setView({ k: view.k, x: sx - (after.x + Math.min(offset.x, after.w)) * view.k, y: sy - (after.y + Math.min(offset.y, after.h)) * view.k });
     }
-    announced(sys);
   }
   const levelName = () => scene.level === 'L2' ? 'steps' : scene.level === 'L1' ? 'stage outlines' : 'stage overview';
   function announced(sys) {
@@ -295,15 +419,20 @@ function createLayeredView(env) {
     if (box) scene.canvas.reveal(box.rect, { right: panelRoom() });
   }
   const announce = text => { if (scene) scene.live.textContent = text; };
-  const sceneSig = sys => JSON.stringify([sys.stages.map(item => [item.id, item.name, item.gist, item.input, item.output, item.steps, item.stale, item.pinned, item.pending, item.files[0], item.fileCount, frameMode(sys, item)]), data.steps?.part === sys.part ? data.steps.rev : 0, layoutMode(), savedFor(sys.part, layoutMode()), savedFor(sys.part, stepMode())]);
+  const sceneSig = sys => JSON.stringify([sys.stages.map(item => [item.id, item.name, item.gist, item.input, item.output, item.steps, item.stale, item.pinned, item.pending, item.files[0], item.fileCount, frameMode(sys, item)]), data.steps?.part === sys.part ? 'r' + data.steps.rev : '-', layoutMode(), savedFor(sys.part, layoutMode()), savedFor(sys.part, stepMode()), expandOf(sys) ? 'r' + expandOf(sys).rev : '-', !!ui.mapExpanded]);
   // An edge between two stages on the canvas (I/O, trace, changes), from their frames.
   const rectOf = id => scene?.frames.get(id)?.rect;
   const routeStages = (fromId, toId, lane) => { const a = rectOf(fromId), b = rectOf(toId); return a && b ? routeRects(a, b, lane, { rowBottom: Math.max(scene.layout.rowBottoms[a.row] ?? 0, a.y + a.h) }) : undefined; };
-  function fitScene(animate = false) { if (scene?.layout) scene.canvas.fit(scene.layout.bounds, { right: panelRoom(), maxK: 1.1, minK: 0.5, animate }); }
+  function fitScene(animate = false) { if (scene?.layout) scene.canvas.fit(scene.layout.bounds, { right: panelRoom(), maxK: 1.1, minK: ui.mapExpanded ? 0.15 : 0.5, animate }); }
   // The look the current layer asks for: selection, dimming, changed cards, edges on demand.
   function applyStyles(sys) {
     const { selected, dimOf = () => undefined, overlay = () => [], extraOf } = scene.styleOpts || {};
     const found = searchState(sys);
+    drawPaths(found);
+    for (const entry of scene.data.values()) {
+      const lit = [...entry.item.reads, ...entry.item.writes].some(ref => found.path.has(ref) || ref === found.from);
+      entry.fo.setAttribute('class', 'st-box st-databox-fo' + (ui.mapData === entry.item.id ? ' current' : found.active && !lit ? ' faded' : lit ? ' onpath' : ''));
+    }
     sys.stages.forEach((item, index) => {
       const frame = scene.frames.get(item.id); if (!frame) return;
       const hits = found.byStage.get(item.id) || 0;
@@ -318,8 +447,8 @@ function createLayeredView(env) {
     });
     for (const box of scene.boxes.values()) {
       const keys = [box.row, ...box.members].map(row => box.stage + '|' + row.position), refs = [box.row, ...box.members].map(row => row.file + '#' + row.symbol);
-      const hit = keys.some(key => found.keys.has(key)), current = keys.includes(found.current), onPath = !hit && refs.some(ref => found.path.has(ref));
-      box.fo.setAttribute('class', 'st-box' + (dimOf(sys.stages[box.index], box.index) ? ' dim' : '') + (hit ? ' hit' : '') + (current ? ' current' : '') + (onPath ? ' onpath' : '') + (found.active && !hit && !onPath ? ' faded' : ''));
+      const hit = keys.some(key => found.keys.has(key)), current = keys.includes(found.current), start = !!found.from && refs.includes(found.from), onPath = !hit && !start && refs.some(ref => found.path.has(ref));
+      box.fo.setAttribute('class', 'st-box' + (dimOf(sys.stages[box.index], box.index) ? ' dim' : '') + (hit ? ' hit' : '') + (current ? ' current' : '') + (onPath ? ' onpath' : '') + (found.active && !hit && !onPath && !start ? ' faded' : ''));
       box.fo.children[0]?.classList?.toggle('selected', ui.mapStep === box.row.position && ui.mapStage === box.stage);
     }
     scene.overlay.replaceChildren(...overlay().filter(edge => edge.points).map(edge => s('path', { d: pathOf(edge.points), class: 'st-map-edge ' + edge.kind, 'marker-end': 'url(#st-map-arrow-' + (edge.kind === 'trace' ? 'in' : edge.kind) + ')' }, edge.title ? s('title', {}, edge.title) : undefined)));
@@ -342,6 +471,7 @@ function createLayeredView(env) {
     if (sig !== scene.sig) { scene.sig = sig; buildScene(sys); } else applyStyles(sys);
     const saved = Object.keys(savedFor(sys.part, layoutMode())).length;
     const tools = h('div', { class: 'st-zoom st-map-zoom' },
+      ui.mapExpanded ? act('mapOneRow', {}, ui.mapOneRow ? 'Grid' : 'One row', { title: ui.mapOneRow ? 'Stages in a grid' : 'Every stage left to right', 'aria-pressed': String(!!ui.mapOneRow) }) : undefined,
       saved ? act('mapResetLayout', {}, 'Reset layout', { title: 'Put the boxes back where Yamori placed them' }) : undefined,
       act('mapZoom', { by: 1.25 }, '+', { title: 'Zoom in (+)' }), act('mapZoom', { by: 0.8 }, '−', { title: 'Zoom out (−)' }), act('mapFit', {}, 'Fit', { title: 'See every stage (0)' }));
     scene.wrap.replaceChildren(scene.canvas.el, tools, scene.live);
@@ -364,6 +494,11 @@ function createLayeredView(env) {
       frame.fo.setAttribute('x', nx); frame.fo.setAttribute('y', ny);
       if (frame.bg) { frame.bg.setAttribute('x', nx); frame.bg.setAttribute('y', ny); }
       for (const box of scene.boxes.values()) if (box.stage === frame.item.id) { box.rect.x += mx; box.rect.y += my; box.fo.setAttribute('x', box.rect.x); box.fo.setAttribute('y', box.rect.y); }
+    } else if (id.startsWith('data:')) {
+      const entry = scene.data.get(id); if (!entry) return;
+      entry.start ||= { x: entry.rect.x, y: entry.rect.y };
+      entry.rect.x = Math.round(entry.start.x + dx); entry.rect.y = Math.round(entry.start.y + dy);
+      entry.fo.setAttribute('x', entry.rect.x); entry.fo.setAttribute('y', entry.rect.y);
     } else {
       const box = scene.boxes.get(id); if (!box) return;
       const frame = scene.frames.get(box.stage);
@@ -372,7 +507,7 @@ function createLayeredView(env) {
       box.rect.x = frame.rect.x + box.rel.x; box.rect.y = frame.rect.y + box.rel.y;
       box.fo.setAttribute('x', box.rect.x); box.fo.setAttribute('y', box.rect.y);
     }
-    drawArrows(sys);
+    drawArrows(sys, { extras: false }); moveEdges(); scene.pathSig = ''; drawPaths(searchState(sys));
   }
   // Which stage a saved step id belongs to (from map/steps).
   function stageOfStep(sys, id) {
@@ -382,12 +517,13 @@ function createLayeredView(env) {
   }
   function dropNode(id) {
     const sys = system(); if (!sys || !scene) return;
-    const step = !id.startsWith('stage:'), mode = step ? stepMode() : layoutMode(), key = layoutKey(sys.part, mode);
+    const step = id.startsWith('step:'), mode = step ? stepMode() : layoutMode(), key = layoutKey(sys.part, mode);
     const next = { ...(ui.mapLayouts[key] || {}) };
     if (id.startsWith('stage:')) { const frame = scene.frames.get(id.slice(6)); if (!frame) return; frame.start = undefined; next[id] = { x: frame.rect.x, y: frame.rect.y }; }
+    else if (id.startsWith('data:')) { const entry = scene.data.get(id); if (!entry) return; entry.start = undefined; next[id] = { x: entry.rect.x, y: entry.rect.y }; }
     else { const box = scene.boxes.get(id); if (!box) return; box.start = undefined; next[id] = { x: box.rel.x, y: box.rel.y }; }
     // Unknown ids (deleted stages or steps) are dropped on this write.
-    const known = new Set([...sys.stages.map(item => frameId(item.id)), ...scene.boxes.keys()]);
+    const known = new Set([...sys.stages.map(item => frameId(item.id)), ...scene.boxes.keys(), ...scene.data.keys()]);
     // Steps of frames that are folded now are kept (they are not on the canvas to check).
     const shown = new Set(sys.stages.filter(item => scene.frames.get(item.id)?.mode === 'open').map(item => item.id));
     const folded = name => name.startsWith('step:') && !shown.has(stageOfStep(sys, name));
@@ -618,14 +754,6 @@ function createLayeredView(env) {
     if (!st.mapped) return [header(), notices(), empty()];
     // The controller pushes the System layer on open; if that reply was missed, ask (at most every 2 s).
     if (!sys) { if (!ui.mapAskedAt || Date.now() - ui.mapAskedAt > 2000) { ui.mapAskedAt = Date.now(); setTimeout(() => { if (!system()) { mapClient.ask('system', { part: st.part }); } }, 300); } return [header(), notices(), skeleton()]; }
-    if (ui.mapExpanded) {
-      const expand = data.expand?.on && data.expand.part === sys.part ? data.expand : undefined;
-      if (!expand) return [header(sys), notices(sys), muted('Loading every step of this part…')];
-      Object.assign(env.getState(), { partFlow: expand.partFlow, partDetail: expand.partDetail, partCalls: expand.partCalls, partBuiltFrom: expand.partBuiltFrom, partLayers: expand.partLayers, partData: expand.partData, layouts: expand.layouts || {} });
-      const part = { id: sys.part, name: sys.parts.find(item => item.id === sys.part)?.name || sys.part, stages: sys.stages };
-      env.getState().system = { parts: [part], shared: [] };
-      return [header(sys), notices(sys), partFlowView(part)];
-    }
     const openStageCard = ui.mapStage && sys.stages.find(item => item.id === ui.mapStage);
     if (ui.mapTrace) return [header(sys), breadcrumb(sys, openStageCard, 'trace'), notices(sys), traceLayer(sys)];
     if (ui.mapChanges) {
@@ -664,15 +792,20 @@ function createLayeredView(env) {
     const byStage = new Map(), keys = new Set(), path = new Set();
     for (const hit of hits) { byStage.set(hit.stage, (byStage.get(hit.stage) || 0) + 1); keys.add(hit.stage + '|' + hit.position); }
     const all = searchHits(sys), current = ui.mapHit !== undefined ? all[hitIndex(all, ui.mapHit)] : undefined;
-    const calls = data.calls?.part === sys.part ? data.calls.calls : undefined;
-    const pathFrom = current?.part === sys.part ? current.file + '#' + current.symbol : undefined;
+    const calls = data.calls?.part === sys.part ? data.calls.calls : expandOf(sys)?.partCalls;
+    // The path starts at the current hit, else at the selected step (on the canvas).
+    const selected = ui.mapStage && ui.mapStep !== undefined && scene?.boxes.size ? (stepsOf(sys, ui.mapStage) || []).find(row => row.position === ui.mapStep) : undefined;
+    const pathFrom = current?.part === sys.part ? current.file + '#' + current.symbol : selected ? selected.file + '#' + selected.symbol : undefined;
     if (pathFrom && calls) {
       const callers = new Map();
       for (const [from, to] of Object.entries(calls)) for (const target of to) (callers.get(target) || callers.set(target, []).get(target)).push(from);
       const walk = (start, next, hops) => { let level = [start]; for (let hop = 0; hop < hops && level.length; hop++) { const out = []; for (const ref of level) for (const other of (next(ref) || [])) if (!path.has(other) && other !== start) { path.add(other); out.push(other); } level = out; } };
-      walk(pathFrom, ref => callers.get(ref), 6); walk(pathFrom, ref => calls[ref], 1);
+      walk(pathFrom, ref => callers.get(ref), 6); walk(pathFrom, ref => calls[ref], current ? 1 : 3);
     }
-    return { active, byStage, keys, path, current: current?.part === sys.part ? current.stage + '|' + current.position : undefined, count: hits.length };
+    // A clicked data box lights the steps that read or write it.
+    const pick = !pathFrom && ui.mapData !== undefined ? (expandOf(sys)?.partData || []).find(item => item.id === ui.mapData) : undefined;
+    if (pick) for (const ref of [...pick.reads, ...pick.writes]) path.add(ref);
+    return { active: active || !!pick || (!!selected && !!ui.mapExpanded && !!calls), byStage, keys, path, from: pathFrom, calls, current: current?.part === sys.part ? current.stage + '|' + current.position : undefined, count: hits.length };
   }
   function searchBar(sys) {
     const hits = searchHits(sys), active = finder.queryWords(ui.mapQuery).length > 0, stagesHit = new Set(hits.map(hit => hit.part + '|' + hit.stage)).size;
@@ -799,12 +932,14 @@ function createLayeredView(env) {
     switch (name) {
       case 'mapStage': { if (scene?.canvas.justDropped()) return true; const onCanvas = !!target.closest?.('.st-canvas2'); openStage(d.id); if (d.id && onCanvas) zoomToStage(d.id); return true; }
       case 'mapZoom': scene?.canvas.zoomAt(Number(d.by)); return true;
-      case 'mapChev': toggleFrame(d.id); return true;
+      case 'mapChev': toggleFrame(d.id); saveMapView(); return true;
+      case 'mapData': if (scene?.canvas.justDropped()) return true; ui.mapData = ui.mapData === d.id ? undefined : d.id; render(); return true;
+      case 'mapOneRow': { const sys = system(); if (!sys || !scene) return true; anchored(sys, () => { ui.mapOneRow = !ui.mapOneRow; }); render(); saveMapView(); setTimeout(() => fitScene(true), 30); return true; }
       case 'mapHitPick': ui.mapDrop = false; if (event?.altKey) openHit(Number(d.index)); else goToHit(Number(d.index)); return true;
       case 'mapHitGo': ui.mapDrop = false; goToHit((ui.mapHit ?? (Number(d.by) > 0 ? -1 : 0)) + Number(d.by)); return true;
-      case 'mapBox': { if (scene?.canvas.justDropped()) return true; if (ui.mapStage !== d.stage) openStage(d.stage); ui.mapStep = Number(d.position); send('jump', { file: d.file, line: Number(d.line), endLine: Number(d.end) || undefined, preserveFocus: true }); render(); root.querySelector('.st-map-row.on')?.scrollIntoView?.({ block: 'nearest' }); return true; }
+      case 'mapBox': { if (scene?.canvas.justDropped()) return true; const sys = system(); if (sys && !(data.calls?.part === sys.part && data.calls.rev === sys.rev) && !expandOf(sys)) mapClient.ask('calls', { part: sys.part }, sys.rev); ui.mapData = undefined; if (ui.mapStage !== d.stage) openStage(d.stage); ui.mapStep = Number(d.position); send('jump', { file: d.file, line: Number(d.line), endLine: Number(d.end) || undefined, preserveFocus: true }); render(); root.querySelector('.st-map-row.on')?.scrollIntoView?.({ block: 'nearest' }); return true; }
       case 'mapFit': fitScene(true); return true;
-      case 'mapResetLayout': { const sys = system(); if (!sys) return true; const key = layoutKey(sys.part, 'overview'); ui.mapLayouts[key] = {}; send('layout', { key, reset: true }); scene.sig = ''; render(); setTimeout(() => fitScene(true), 30); return true; }
+      case 'mapResetLayout': { const sys = system(); if (!sys) return true; const key = layoutKey(sys.part, layoutMode()); ui.mapLayouts[key] = {}; send('layout', { key, reset: true }); scene.sig = ''; render(); setTimeout(() => fitScene(true), 30); return true; }
       case 'mapLayoutNotice': ui.mapOldLayoutsSeen = true; send('mapLayoutNotice'); render(); return true;
       case 'mapBack': if (event && target.classList.contains('st-map-grid') && event.target !== target && !event.target.closest?.('.st-map-arrows')) return true; if (ui.mapTrace) { endTrace(); return true; } openStage(undefined); return true;
       case 'mapExpand': toggleExpand(); return true;
@@ -831,10 +966,60 @@ function createLayeredView(env) {
       default: return false;
     }
   }
+  // Expand all is a mode of the same canvas: every frame open plus the extras. Going in keeps
+  // one frame where it was on screen; "Back to stages" returns to the view from before.
   function toggleExpand() {
-    ui.mapExpanded = !ui.mapExpanded;
-    if (ui.mapExpanded) mapClient.ask('expand', { part: partNow(), on: true }, state().rev);
-    render();
+    const sys = system(); if (!sys) return;
+    if (!ui.mapExpanded) {
+      ui.mapExpandBefore = scene ? { view: scene.canvas.view, level: scene.level } : undefined;
+      mapClient.ask('expand', { part: sys.part, on: true }, state().rev);
+      if (!stepsOf(sys, sys.stages[0]?.id)) askSteps(sys);
+      if (scene) { anchored(sys, () => { ui.mapExpanded = true; scene.size = sizeLevel(scene.canvas.view.k, 'full'); }); render(); }
+      else { ui.mapExpanded = true; render(); }
+      announce('Showing every step');
+    } else {
+      const before = ui.mapExpandBefore; ui.mapExpandBefore = undefined;
+      ui.mapExpanded = false; ui.mapData = undefined;
+      if (scene) { scene.hold = Date.now() + 400; scene.level = before?.level || nextLevel(scene.canvas.view.k, 'L0'); scene.sig = ''; }
+      render();
+      if (scene && before) scene.canvas.setView(before.view, { animate: true });
+      sizeClass();
+      announce('Showing stage overview');
+    }
+    saveMapView();
+  }
+  // Expand all, one row, the zoom and the hand-opened frames: per part, in the webview's
+  // state and in .yamori (meta map_view:<part>), so a reload or a restart restores them.
+  const MAP_VIEW_VERSION = 1;
+  function mapViewNow(part) {
+    const view = scene?.part === part ? scene.canvas.view : ui.mapViews[part];
+    return { v: MAP_VIEW_VERSION, expanded: !!ui.mapExpanded, oneRow: !!ui.mapOneRow, ...(view ? { k: +view.k.toFixed(4), x: Math.round(view.x), y: Math.round(view.y) } : {}), open: ui.mapOpenFrames[part] || [] };
+  }
+  let saveTimer;
+  function saveMapView() {
+    clearTimeout(saveTimer);
+    const part = partNow(); if (!part || !ui.mapViewRestored?.[part]) return;
+    const value = mapViewNow(part), last = ui.mapViewSaved?.[part];
+    if (JSON.stringify(value) === JSON.stringify(last)) return;
+    ui.mapViewSaved = { ...(ui.mapViewSaved || {}), [part]: value };
+    try { webState.set({ ...(webState.get() || {}), mapView: ui.mapViewSaved }); } catch { /* State is a convenience. */ }
+    send('mapView', { part, value });
+  }
+  const saveMapViewSoon = () => { clearTimeout(saveTimer); saveTimer = setTimeout(saveMapView, 600); };
+  // The first System reply for a part restores its saved view (the webview's state first).
+  function restoreMapView(sys) {
+    ui.mapViewRestored ||= {};
+    if (ui.mapViewRestored[sys.part]) return;
+    ui.mapViewRestored[sys.part] = true;
+    let saved;
+    try { saved = webState.get()?.mapView?.[sys.part]; } catch { /* none */ }
+    saved = saved?.v === MAP_VIEW_VERSION ? saved : sys.mapView?.v === MAP_VIEW_VERSION ? sys.mapView : undefined;
+    if (!saved) return;
+    ui.mapViewSaved = { ...(ui.mapViewSaved || {}), [sys.part]: saved };
+    ui.mapExpanded = !!saved.expanded; ui.mapOneRow = !!saved.oneRow;
+    if (Array.isArray(saved.open)) ui.mapOpenFrames[sys.part] = saved.open.filter(id => sys.stages.some(item => item.id === id));
+    if (Number.isFinite(saved.k)) ui.mapViews[sys.part] = { k: saved.k, x: saved.x || 0, y: saved.y || 0 };
+    if (ui.mapExpanded) { mapClient.ask('expand', { part: sys.part, on: true }, sys.rev); askSteps(sys); }
   }
   // Keyboard drag: M on a focused card or box, arrows move 8 px (16 with Shift), Enter drops, Esc cancels.
   function moveKey(event) {
@@ -911,6 +1096,7 @@ function createLayeredView(env) {
     if (message?.type === 'map/here') { if (mapClient.receive(message)) patchHere(); return; }
     if (mapClient.receive(message)) {
       const sys = system();
+      if (sys && (message.type === 'map/system' || message.type === 'map/open')) restoreMapView(sys);
       // Every step of the part, for zooming in: fetched while idle, cached by rev.
       if (sys && message.type !== 'map/steps' && !(data.steps?.part === sys.part && data.steps.rev === sys.rev)) { const idle = globalThis.requestIdleCallback || (callback => setTimeout(callback, 200)); idle(() => { const now = system(); if (now && !(data.steps?.part === now.part && data.steps.rev === now.rev)) askSteps(now); }); }
       // A hit in another part: once that part's steps are here, go to it.

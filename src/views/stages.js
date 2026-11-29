@@ -223,9 +223,28 @@ body.vscode-light:not([data-palette="slate"]) #stages-view .st-kind, body[data-p
 #stages-view .st-box.hit .st-mapbox { outline: 2px solid var(--map-focus); outline-offset: -2px; }
 #stages-view .st-box.current .st-mapbox { background: color-mix(in srgb, var(--map-focus) 24%, var(--map-card)); }
 #stages-view .st-box.onpath .st-mapbox { outline: 1px dashed var(--map-focus); outline-offset: -2px; }
-#stages-view .st-box.onpath .st-mapbox::after { content: 'on path'; position: absolute; right: 6px; top: 4px; font-size: 10.5px; color: var(--read-muted); }
+#stages-view .st-box.onpath .st-mapbox::after { content: 'on path'; position: absolute; right: 4px; bottom: 3px; padding: 0 4px; font-size: 10.5px; color: var(--read-muted); background: var(--map-card); }
+#stages-view .st-map-head-path { fill: var(--map-focus); }
 #stages-view .st-mapbox { position: relative; }
 body.vscode-high-contrast #stages-view .st-box.faded, body.vscode-high-contrast #stages-view .st-map-cell.dim.nohit { opacity: .5; }
+#stages-view .st-databox { box-sizing: border-box; width: 100%; height: 100%; overflow: hidden; padding: 8px 10px; border: 1px dashed var(--map-border); border-radius: 6px; background: color-mix(in srgb, var(--map-card) 85%, transparent); font-size: 12px; cursor: pointer; }
+#stages-view .st-databox b { display: block; margin: 2px 0; }
+#stages-view .st-box.current .st-databox { border-style: solid; border-color: var(--map-focus); }
+#stages-view .st-map-nest { fill: none; stroke: var(--read-muted); stroke-width: 1; opacity: .5; }
+#stages-view .st-map-partof { fill: none; stroke: oklch(70% .13 300); stroke-width: 1.2; stroke-dasharray: 5 4; }
+#stages-view .st-map-data { fill: none; stroke: var(--read-muted); stroke-width: 1; stroke-dasharray: 2 3; opacity: .7; }
+#stages-view .st-map-callpath { fill: none; stroke: var(--map-focus); stroke-width: 3; }
+#stages-view .st-edge-label { font-size: 11px; fill: var(--read-muted); }
+#stages-view .st-canvas2.size-title .st-map-nest, #stages-view .st-canvas2.size-title .st-map-partof, #stages-view .st-canvas2.size-title .st-map-data, #stages-view .st-canvas2.size-title .st-edge-label,
+#stages-view .st-canvas2.size-bar .st-map-nest, #stages-view .st-canvas2.size-bar .st-map-partof, #stages-view .st-canvas2.size-bar .st-map-data, #stages-view .st-canvas2.size-bar .st-edge-label, #stages-view .st-canvas2.size-bar .st-map-seq { display: none; }
+#stages-view .st-canvas2.size-title .st-mapbox > :not(b), #stages-view .st-canvas2.size-title .st-databox > :not(b) { display: none; }
+#stages-view .st-canvas2.size-title .st-mapbox b, #stages-view .st-canvas2.size-title .st-databox b { font-size: calc(11.5px / var(--k, .5)); line-height: 1.15; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+#stages-view .st-canvas2.size-bar .st-mapbox > *, #stages-view .st-canvas2.size-bar .st-databox > * { display: none; }
+#stages-view .st-canvas2.size-bar .st-mapbox { background: color-mix(in srgb, var(--map-focus) 18%, var(--map-card)); }
+#stages-view .st-canvas2.size-title .st-frame-headcard .st-map-headbtn, #stages-view .st-canvas2.size-bar .st-frame-headcard .st-map-headbtn { font-size: calc(12px / var(--k, .5)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+#stages-view .st-canvas2.size-title .st-frame-headcard, #stages-view .st-canvas2.size-bar .st-frame-headcard { flex-wrap: nowrap; overflow: hidden; }
+#stages-view .st-canvas2.size-bar .st-mapbox.sub, #stages-view .st-canvas2.size-bar .st-mapbox.classbox { background: color-mix(in srgb, var(--map-focus) 12%, var(--map-card)); }
+#stages-view .st-canvas2.size-title .st-frame-headcard .st-map-badge, #stages-view .st-canvas2.size-bar .st-frame-headcard .st-map-badge { display: none; }
 #stages-view .st-map-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 #stages-view .st-map-strip { display: flex; gap: 4px; overflow-x: auto; height: 48px; align-items: center; border-bottom: 1px solid var(--map-border); margin-bottom: 8px; }
 #stages-view .st-map-chipstage { white-space: nowrap; font-size: 11.5px; border: 1px solid var(--map-border); border-left: 3px solid var(--stripe); background: var(--map-card); padding: 3px 8px; }
@@ -522,7 +541,7 @@ function createMapClient(post) {
   };
 }
 
-function mountStages(root, post) {
+function mountStages(root, post, webState) {
   if (!root) return { update() {}, shown() {}, receive() {} };
   const doc = root.ownerDocument, SVG = 'http://www.w3.org/2000/svg';
   let state = {}, ui = { pseudo: {}, expanded: {}, review: false, activity: false, code: {}, views: {}, step: undefined, hidden: {}, heights: {}, full: undefined, blocks: {} };
@@ -554,6 +573,8 @@ function mountStages(root, post) {
     for (const [key, value] of Object.entries(attrs || {})) {
       if (value === undefined || value === null || value === false) continue;
       if (key === 'data') { for (const [name, data] of Object.entries(value)) if (data !== undefined) el.setAttribute('data-' + name, String(data)); }
+      // The webview's CSP blocks style attributes; the CSSOM is allowed.
+      else if (key === 'style') el.style.cssText = String(value);
       else el.setAttribute(key, String(value));
     }
     for (const child of children.flat(Infinity)) if (child !== undefined && child !== null && child !== false && child !== '') el.append(typeof child === 'object' ? child : doc.createTextNode(String(child)));
@@ -1459,7 +1480,7 @@ function mountStages(root, post) {
   }
   // The layered map (yamori.map.layered): its own module, sharing these helpers.
   const layered = createLayeredView({ h, s, act, link, go, muted, spacer, plural, fileName, KIND, send, mapClient, ui, root, doc, diffBlock, lineDiff,
-    getState: () => state, render: () => render(), empty: () => empty(), partFlowView: part => partFlowView(part) });
+    getState: () => state, render: () => render(), empty: () => empty(), webState });
   function render() {
     const active = doc.activeElement, keep = active && /^st-(note|why|intent|system-note|flowsearch|map-search)$/.test(active.id || '') ? { id: active.id, value: active.value, start: active.selectionStart, end: active.selectionEnd } : undefined;
     const scrollTop = root.scrollTop;
@@ -1617,7 +1638,7 @@ function stagesHTML() {
 <script nonce="${nonce}">
 const vscode = acquireVsCodeApi();
 ${stagesClient()}
-const stages = mountStages(document.getElementById('stages-view'), message => vscode.postMessage({ type: 'stages', message }));
+const stages = mountStages(document.getElementById('stages-view'), message => vscode.postMessage({ type: 'stages', message }), { get: () => vscode.getState(), set: value => vscode.setState(value) });
 window.addEventListener('message', event => { if (event.data?.type === 'stages') stages.update(event.data.state); else if (String(event.data?.type || '').startsWith('map/')) stages.receive(event.data); });
 stages.shown();
 </script></body></html>`;
