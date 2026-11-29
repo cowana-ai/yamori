@@ -180,6 +180,75 @@ function createLayeredView(env) {
         h('textarea', { id: 'st-map-note', rows: 2, placeholder: 'Add a note or rule for this stage' }),
         act('mapAddNote', { part: sys.part, stage: card.id }, 'Add note')));
   }
+  // --- the Step layer: one function, class or model as numbered pseudocode ---
+  // Text with math and emphasis as Read draws it (the project panel has KaTeX); plain elsewhere.
+  const rich = (parent, text) => { if (typeof appendInline === 'function') appendInline(parent, text); else parent.append(env.doc.createTextNode(text)); return parent; };
+  const linesOf = text => typeof pseudocodeLines === 'function' ? pseudocodeLines(text) : String(text || '').split('\n').map(line => ({ text: line, kind: /^\s*#/.test(line) ? 'note' : '' }));
+  const goStep = item => item && item.stage !== undefined && item.position !== undefined ? link('mapOpenStep', { stage: item.stage, position: item.position }, item.what || item.symbol, { title: item.symbol }) : h('code', {}, item?.symbol || item?.name || '?');
+  function stepPanel(sys) {
+    const payload = data.step && data.step.part === sys.part && data.step.stage === ui.mapStage && data.step.position === ui.mapStepOpen ? data.step : undefined;
+    const row = data.stage?.steps?.find(item => item.position === ui.mapStepOpen);
+    if (!payload) return h('aside', { class: 'st-map-panel wide', 'aria-busy': 'true' }, h('h2', {}, row?.what || row?.symbol || 'Loading…'), ...Array.from({ length: 8 }, () => h('div', { class: 'st-map-skeleton-row' })));
+    if (payload.missing) return h('aside', { class: 'st-map-panel wide' }, muted('This step is not in the map any more.'));
+    const range = payload.range ? payload.file.split('/').pop() + ':' + payload.range[0] + (payload.range[1] !== payload.range[0] ? '–' + payload.range[1] : '') : fileName(payload.file);
+    const kinds = [...new Set(payload.details.map(item => item.kind))].filter(kind => KIND[kind] && kind !== 'other');
+    const isClass = payload.kind === 'class', tab = isClass ? (ui.mapTab && (ui.mapTab !== 'inside' || payload.layers) ? ui.mapTab : payload.layers ? 'inside' : 'code') : 'code';
+    const hereLine = data.here?.file === payload.file ? data.here.line : undefined;
+    const sectionView = section => {
+      const block = h('section', { class: 'st-map-section' }, h('h3', {}, act('jump', { file: payload.file, line: section.startLine, end: section.endLine }, section.title, { class: 'st-link', title: 'Lines ' + section.startLine + '–' + section.endLine })));
+      const pre = h('div', { class: 'st-map-pseudo' }); let number = 0;
+      linesOf(section.pseudocode).forEach(({ text, kind }, index) => {
+        const mapping = Array.isArray(section.lineMap) ? section.lineMap.find(item => (item.pseudocodeLine ?? item[0]) === index + 1) : undefined;
+        const from = mapping ? mapping.startLine ?? mapping[1] : undefined, to = mapping ? mapping.endLine ?? mapping[2] : undefined;
+        const lit = hereLine && from && hereLine >= from && hereLine <= to;
+        const line = h('button', { class: 'st-map-pline' + (kind ? ' ' + kind : '') + (lit ? ' here' : ''), data: { act: 'jump', file: payload.file, line: from || section.startLine, end: to || '' }, title: from ? 'Line ' + from + (to && to !== from ? '–' + to : '') : 'Lines ' + section.startLine + '–' + section.endLine },
+          h('span', { class: 'st-map-stepnum' }, text.trim() && kind !== 'note' ? String(++number) : ''));
+        rich(line, text);
+        pre.append(line);
+      });
+      block.append(pre); return block;
+    };
+    const layersView = () => h('ol', { class: 'st-map-layers' }, payload.layers.layers.filter(layer => !layer.unused).map(layer => h('li', {},
+      h('code', {}, layer.name || layer.type), ' ', muted(layer.type && layer.type !== layer.name ? layer.type : ''), ' ',
+      h('span', {}, layer.plain || layer.doc || ''),
+      layer.own && payload.builtFrom?.find(item => item.ref === layer.own) ? [' ', goStep(payload.builtFrom.find(item => item.ref === layer.own))] : undefined)));
+    const foot = (label, list) => list?.length ? h('div', { class: 'st-row st-map-foot' }, h('b', {}, label), ...list.map(goStep)) : undefined;
+    return h('aside', { class: 'st-map-panel wide', 'aria-label': 'Step ' + (payload.position + 1) + ' of ' + payload.steps },
+      h('p', { class: 'st-eyebrow' }, 'Step ' + (payload.position + 1) + ' of ' + payload.steps + ' · ' + payload.stageName),
+      h('h2', {}, payload.what || payload.symbol),
+      h('div', { class: 'st-row' }, act('jump', { file: payload.file, line: payload.range?.[0] || 1, end: payload.range?.[1] || '' }, range, { class: 'st-chip', title: 'Open the source' }),
+        muted(payload.kind + (payload.owner ? ' of ' + payload.owner : '')), ...kinds.map(kindIcon), spacer(),
+        act('mapStepGo', { by: -1 }, '[', { title: 'Previous step', disabled: payload.position === 0 }), act('mapStepGo', { by: 1 }, ']', { title: 'Next step', disabled: payload.position + 1 >= payload.steps })),
+      isClass ? h('div', { class: 'st-row st-map-tabs', role: 'tablist' },
+        payload.layers ? act('mapTab', { tab: 'inside' }, 'Inside', { role: 'tab', 'aria-selected': String(tab === 'inside') }) : undefined,
+        act('mapTab', { tab: 'code' }, 'Pseudocode', { role: 'tab', 'aria-selected': String(tab === 'code') }),
+        payload.methods?.length ? act('mapTab', { tab: 'methods' }, 'Methods · ' + payload.methods.length, { role: 'tab', 'aria-selected': String(tab === 'methods') }) : undefined) : undefined,
+      payload.builtFrom?.length ? h('div', { class: 'st-row' }, h('b', {}, 'Built from'), ...payload.builtFrom.map(goStep)) : undefined,
+      tab === 'inside' && payload.layers ? layersView()
+        : tab === 'methods' ? h('ol', { class: 'st-map-steps' }, (payload.methods || []).map(item => h('li', {}, goStep(item))))
+        : payload.sections.length ? [payload.current ? undefined : h('p', { class: 'st-notice' }, 'Out of date: the code changed since this pseudocode was written. ', link('flow', { file: payload.file, line: payload.range?.[0] || 1 }, 'Refresh')), ...payload.sections.map(sectionView)]
+        : [payload.details.length ? h('ul', { class: 'st-behaviors' }, payload.details.map(item => h('li', {}, kindIcon(item.kind), ' ', item.text))) : undefined,
+          h('p', { class: 'st-muted' }, payload.outdated ? 'The pseudocode for this file is older than the code, so it is not shown here. ' : 'No pseudocode for this function yet. '), go('flow', { file: payload.file, line: payload.range?.[0] || 1 }, payload.outdated ? 'Refresh the pseudocode' : 'Write pseudocode for this function', { title: 'Opens Read beside the code, which writes it (one AI request)' })],
+      foot('Called by', payload.callers), foot('Calls', payload.calls),
+      payload.data?.length ? h('div', { class: 'st-row st-map-foot' }, h('b', {}, 'Data'), ...payload.data.map(item => h('span', { class: 'st-chip', title: item.pattern }, (item.reads.length && item.writes.length ? 'reads & writes ' : item.writes.includes(payload.ref) ? 'writes ' : 'reads ') + (item.label || item.pattern)))) : undefined);
+  }
+  function stepLayer(sys) {
+    const strip = h('nav', { class: 'st-map-strip', 'aria-label': 'Stages' }, sys.stages.map((item, index) => act('mapStage', { id: item.id }, (index + 1) + ' ' + item.name, { class: 'st-map-chipstage' + (item.id === ui.mapStage ? ' on' : ''), style: '--stripe:' + color(index) })));
+    return [strip, stepPanel(sys)];
+  }
+  function openStep(stage, position) {
+    const sys = system(); if (!sys) return;
+    if (stage !== ui.mapStage) { ui.mapStage = stage; mapClient.ask('stage', { part: sys.part, stage }, state().rev); }
+    ui.mapStepOpen = position; ui.mapStep = position; ui.mapTab = undefined;
+    mapClient.ask('step', { part: sys.part, stage, position }, state().rev);
+    send('map/locate', { part: sys.part, stage });
+    render();
+  }
+  function closeStep() {
+    const position = ui.mapStepOpen;
+    ui.mapStepOpen = undefined; render();
+    root.querySelector('.st-map-row[data-position="' + position + '"]')?.focus();
+  }
   function stageLayer(sys) {
     const wide = (root.clientWidth || 900) >= 760, near = neighbours(sys, ui.mapStage), close = new Set([...near.before, ...near.after]);
     const dimOf = item => item.id === ui.mapStage ? undefined : close.has(item.id) ? 'near' : 'far';
@@ -215,14 +284,16 @@ function createLayeredView(env) {
       env.getState().system = { parts: [part], shared: [] };
       return [header(sys), notices(sys), partFlowView(part)];
     }
-    if (ui.mapStage && sys.stages.some(item => item.id === ui.mapStage)) return [header(sys), breadcrumb(sys, sys.stages.find(item => item.id === ui.mapStage)), notices(sys), stageLayer(sys)];
+    const openStageCard = ui.mapStage && sys.stages.find(item => item.id === ui.mapStage);
+    if (openStageCard && ui.mapStepOpen !== undefined) { const row = data.stage?.steps?.find(item => item.position === ui.mapStepOpen); return [header(sys), breadcrumb(sys, openStageCard, row?.symbol || 'step ' + (ui.mapStepOpen + 1)), notices(sys), stepLayer(sys)]; }
+    if (openStageCard) return [header(sys), breadcrumb(sys, openStageCard), notices(sys), stageLayer(sys)];
     return [header(sys), notices(sys), legend(sys), grid(sys), hereStatus(sys)];
   }
 
   // Clicks the layered map handles itself; anything else goes to the controller.
   function openStage(id, { focusCard } = {}) {
     const from = ui.mapStage;
-    ui.mapStage = id || undefined; ui.mapStep = undefined; ui.mapFilter = '';
+    ui.mapStage = id || undefined; ui.mapStep = undefined; ui.mapStepOpen = undefined; ui.mapFilter = '';
     if (ui.mapStage) mapClient.ask('stage', { part: partNow(), stage: ui.mapStage }, state().rev);
     send('map/locate', { part: partNow(), stage: ui.mapStage });
     render();
@@ -242,6 +313,10 @@ function createLayeredView(env) {
       case 'mapExpand': toggleExpand(); return true;
       case 'mapToggle': ui.mapOpen = { ...(ui.mapOpen || {}), [d.ref]: !(ui.mapOpen || {})[d.ref] }; render(); return true;
       case 'mapStep': peek(target); return true;
+      case 'mapOpenStep': openStep(d.stage, Number(d.position)); return true;
+      case 'mapStepBack': closeStep(); return true;
+      case 'mapStepGo': { const next = (ui.mapStepOpen ?? 0) + Number(d.by); if (next >= 0 && next < (data.stage?.steps?.length || 0)) openStep(ui.mapStage, next); return true; }
+      case 'mapTab': ui.mapTab = d.tab; render(); return true;
       case 'jump': send('jump', { file: d.file, line: Number(d.line), endLine: Number(d.end) || undefined }); return true;
       case 'mapAddNote': { const field = root.querySelector('#st-map-note'), text = field?.value.trim(); if (!text) return true; send('addNote', { part: d.part, stage: d.stage, text }); field.value = ''; return true; }
       default: return false;
@@ -254,8 +329,11 @@ function createLayeredView(env) {
   }
   function key(event) {
     const target = event.target, typing = /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName);
-    // Back to the stages: Backspace or Alt+← (not while typing).
+    // Back one layer: Backspace or Alt+← (not while typing).
+    if (!typing && ui.mapStepOpen !== undefined && (event.key === 'Backspace' || (event.altKey && event.key === 'ArrowLeft'))) { event.preventDefault(); closeStep(); return true; }
     if (!typing && ui.mapStage && (event.key === 'Backspace' || (event.altKey && event.key === 'ArrowLeft'))) { event.preventDefault(); openStage(undefined); return true; }
+    if (!typing && ui.mapStepOpen !== undefined && (event.key === '[' || event.key === ']')) { event.preventDefault(); click('mapStepGo', { by: event.key === ']' ? 1 : -1 }); return true; }
+    if (target.classList?.contains('st-map-row') && event.key === 'Enter') { event.preventDefault(); openStep(ui.mapStage, Number(target.dataset.position)); return true; }
     if (target.classList?.contains('st-map-row')) {
       const rows = [...root.querySelectorAll('.st-map-row')], index = rows.indexOf(target), position = Number(target.dataset.position);
       const step = data.stage?.steps?.find(item => item.position === position), ref = step && step.file + '#' + step.symbol;
@@ -282,6 +360,7 @@ function createLayeredView(env) {
     if (message?.type === 'map/invalidate') {
       mapClient.ask('system', { part: partNow() }, message.rev);
       if (ui.mapStage) mapClient.ask('stage', { part: partNow(), stage: ui.mapStage }, message.rev);
+      if (ui.mapStepOpen !== undefined) mapClient.ask('step', { part: partNow(), stage: ui.mapStage, position: ui.mapStepOpen }, message.rev);
       if (ui.mapExpanded) mapClient.ask('expand', { part: partNow(), on: true }, message.rev);
       return;
     }
@@ -300,6 +379,13 @@ function createLayeredView(env) {
     const sys = system(), status = root.querySelector('.st-map-herestatus'), wanted = sys && !ui.mapStage ? hereStatus(sys)?.textContent : undefined;
     if ((status?.textContent || undefined) !== wanted) render();
   }
+  // Double-click a step: its Step layer. Double-click a card: its stage, and its first step's source.
+  root.addEventListener('dblclick', event => {
+    if (!state().layered) return;
+    const row = event.target.closest?.('.st-map-row'); if (row) { openStep(ui.mapStage, Number(row.dataset.position)); return; }
+    const card = event.target.closest?.('.st-map-card');
+    if (card) setTimeout(() => { const first = data.stage?.stage === card.dataset.id ? data.stage.steps[0] : undefined; if (first) send('jump', { file: first.file, line: first.line_start || 1, endLine: first.line_end || undefined }); }, 150);
+  });
   return { body, click, key, change, receive };
 }
 

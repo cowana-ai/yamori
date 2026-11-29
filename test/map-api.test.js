@@ -55,7 +55,9 @@ test('map/stage: one stage\'s steps with code places and behaviour kinds; map/st
     assert.equal(step.ref, 'agent/actor.py#run_step');
     assert.deepEqual(step.sections.map(section => section.title), ['Run one step']);
     assert.equal(step.current, true);
-    assert.deepEqual(step.callers, ['agent/actor.py#act']); assert.deepEqual(step.calls, []);
+    assert.deepEqual(step.callers, [{ ref: 'agent/actor.py#act', stage: 'act', position: 0, symbol: 'act', what: '' }], 'callers come as places in the map');
+    assert.deepEqual(step.calls, []);
+    assert.equal(step.stageName, 'Act'); assert.equal(step.steps, 2); assert.equal(step.file, 'agent/actor.py');
     assert.deepEqual(step.data.map(item => item.id), ['d0']);
     assert.ok(Buffer.byteLength(JSON.stringify(step)) < 60 * 1024);
     // map/expand: today's full part payload, only on request.
@@ -107,4 +109,30 @@ test('map/here: the innermost step holding the editor line, how many other stage
     const stage = mapApi.stagePayload(ctx.db, { files: {} }, {}, 'run-agent', 'act');
     assert.ok(stage.steps.every(step => step.missing), 'functions not in the graph are missing');
   } finally { ctx.cleanup(); }
+});
+
+test('map/step for a PyTorch model: its layers as a list in plain words, built-from links into the sub-model\'s step, and its methods', { skip }, () => {
+  const { partLayers } = require('../src/stages/layers');
+  const text = [
+    'class Unit(nn.Module):', '    """Two convolutions with a skip connection."""', '    def __init__(self, c):', '        super().__init__()',
+    '        self.first = nn.Conv2d(c, c, 3)', '        self.norm = nn.BatchNorm2d(c)', '    def forward(self, x):', '        return self.norm(self.first(x)) + x',
+    'class Net(nn.Module):', '    def __init__(self, classes):', '        super().__init__()', '        self.unit = Unit(8)', '        self.head = nn.Linear(8, classes)',
+    '    def forward(self, x):', '        return self.head(self.unit(x))'].join('\n');
+  const defs = [{ name: 'Unit', kind: 'class', line: 1, start: 1, end: 8 }, { name: '__init__', kind: 'method', line: 3, start: 3, end: 6 }, { name: 'forward', kind: 'method', line: 7, start: 7, end: 8 },
+    { name: 'Net', kind: 'class', line: 9, start: 9, end: 15 }, { name: '__init__', kind: 'method', line: 10, start: 10, end: 13 }, { name: 'forward', kind: 'method', line: 14, start: 14, end: 15 }];
+  const graph = { files: { 'model.py': { hash: 'h', defs } } };
+  const db = new StageDb(':memory:');
+  db.run('INSERT INTO workflows (id, entry_file, entry_symbol, generated_at) VALUES (?, ?, ?, ?)', 'train', 'model.py', 'Net', 'now');
+  db.run('INSERT INTO stages (workflow_id, id, position, name, gist, input, output, pinned, stale) VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0)', 'train', 'model', 0, 'Model', 'g', 'images', 'scores');
+  [['Net', 9, 15], ['Unit', 1, 8], ['forward', 14, 15]].forEach(([symbol, from, to], position) => db.run('INSERT INTO steps (workflow_id, stage_id, position, file, symbol, line_start, line_end, what, details) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', 'train', 'model', position, 'model.py', symbol, from, to, symbol === 'Net' ? 'The whole model' : '', '[]'));
+  const layers = partLayers([{ file: 'model.py', def: defs[0] }, { file: 'model.py', def: defs[3] }], new Map([['model.py', text]]));
+  const links = { layers: Object.fromEntries(Object.entries(layers).map(([key, value]) => [key.includes('#') ? key : 'model.py#' + key, value])), builtFrom: { 'model.py#Net': ['Unit'] }, links: {} };
+  const step = mapApi.stepPayload(db, graph, {}, 'train', 'model', 0, links);
+  assert.equal(step.kind, 'class');
+  const parts = (step.layers?.layers || []).filter(layer => !layer.unused);
+  assert.ok(parts.some(layer => /Linear/.test(layer.type) && layer.plain), 'layers come with plain words: ' + JSON.stringify(parts.map(layer => [layer.name, layer.type, layer.plain])));
+  assert.deepEqual(step.builtFrom.map(item => [item.name, item.stage, item.position]), [['Unit', 'model', 1]], 'built-from opens the sub-model\'s own step');
+  assert.deepEqual(step.methods.map(item => item.symbol), ['forward']);
+  assert.deepEqual(step.sections, [], 'no cached pseudocode: the panel offers to write it, no AI call here');
+  db.close();
 });

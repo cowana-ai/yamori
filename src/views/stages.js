@@ -177,6 +177,19 @@ body.vscode-light:not([data-palette="slate"]) #stages-view .st-kind, body[data-p
 #stages-view .st-map-notes { margin-top: 14px; display: grid; gap: 6px; }
 #stages-view .st-map-notes-text { white-space: pre-wrap; font-size: 12px; padding: 8px; border: 1px solid var(--map-border); max-height: 200px; overflow: auto; }
 #stages-view .st-map-herebadge { display: none; }
+#stages-view .st-map-strip { display: flex; gap: 4px; overflow-x: auto; height: 48px; align-items: center; border-bottom: 1px solid var(--map-border); margin-bottom: 8px; }
+#stages-view .st-map-chipstage { white-space: nowrap; font-size: 11.5px; border: 1px solid var(--map-border); border-left: 3px solid var(--stripe); background: var(--map-card); padding: 3px 8px; }
+#stages-view .st-map-chipstage.on { background: color-mix(in srgb, var(--map-focus) 18%, var(--map-card)); border-color: var(--map-focus); }
+#stages-view .st-map-panel.wide { flex: none; width: min(100%, max(60%, 720px)); max-width: 100%; border-left: 0; padding-left: 0; resize: none; }
+#stages-view .st-map-section h3 { margin: 12px 0 4px; font-size: 13px; }
+#stages-view .st-map-pseudo { display: grid; gap: 1px; font-family: var(--vscode-editor-font-family, ui-monospace, monospace); font-size: 12.5px; }
+#stages-view .st-map-pline { display: flex; gap: 8px; text-align: left; background: none; border: 0; border-left: 3px solid transparent; color: var(--read-ink); padding: 1px 6px; white-space: pre-wrap; cursor: pointer; font: inherit; }
+#stages-view .st-map-pline:hover { background: color-mix(in srgb, var(--read-ink) 6%, transparent); }
+#stages-view .st-map-pline.note { color: var(--read-muted); }
+#stages-view .st-map-pline.here { border-left-color: var(--map-focus); background: color-mix(in srgb, var(--map-focus) 10%, transparent); }
+#stages-view .st-map-layers { display: grid; gap: 4px; padding-left: 20px; font-size: 12.5px; }
+#stages-view .st-map-tabs button[aria-selected="true"] { border-color: var(--map-focus); }
+#stages-view .st-map-foot { margin-top: 10px; gap: 6px; font-size: 12px; }
 #stages-view .st-map-card.here .st-map-herebadge { display: inline-block; }
 body.vscode-high-contrast #stages-view .st-map-card { border-width: 2px; border-style: solid; }
 body.vscode-high-contrast #stages-view .st-map-card.here, body.vscode-high-contrast #stages-view .st-map-card.on { box-shadow: none; }

@@ -43,13 +43,30 @@ function stepPayload(db, graph, explanations, part, stage, position, links = {})
   const def = stages.defFor(graph, step.file, step.symbol);
   const start = def ? def.start || def.line : step.line_start, end = def ? def.end || def.line : step.line_end;
   const saved = explanations?.[step.file], view = saved?.logic || saved?.overview;
-  const sections = start && view?.sections ? view.sections.filter(section => section.startLine <= end && section.endLine >= start).map(section => ({ title: section.title, startLine: section.startLine, endLine: section.endLine, pseudocode: section.pseudocode })) : [];
+  // Sections overlapping the step's lines; when one is named after the function, just that one
+  // (an out-of-date cache can have shifted ranges).
+  const overlapping = start && view?.sections ? view.sections.filter(section => section.startLine <= end && section.endLine >= start) : [];
+  const named = overlapping.filter(section => new RegExp('(^|[^\\w])' + step.symbol.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '([^\\w]|$)').test(section.title || ''));
+  const fresh = !!view && view.hash === graph.files[step.file]?.hash;
+  const sections = (named.length ? named : fresh ? overlapping : []).map(section => ({ title: section.title, startLine: section.startLine, endLine: section.endLine, pseudocode: section.pseudocode }));
   const callers = Object.entries(links.links || {}).filter(([, to]) => to.includes(ref)).map(([from]) => from);
+  // Every step of the part, to turn refs and class names into places in the map.
+  const all = db.steps(part), placeOf = item => ({ ref: item.file + '#' + item.symbol, stage: item.stage_id, position: item.position, symbol: item.symbol, what: item.what || '' });
+  const byRef = new Map(all.map(item => [item.file + '#' + item.symbol, item]));
+  const place = target => byRef.has(target) ? placeOf(byRef.get(target)) : { ref: target, symbol: target.split('#').pop() };
+  const isClass = item => system.stepShape(graph, item).kind === 'class';
+  const classStep = name => all.find(item => item.symbol === name && isClass(item));
+  const methods = shape.kind === 'class' ? all.filter(item => item.file === step.file && item !== step && system.stepShape(graph, item).owner === step.symbol).map(placeOf) : [];
+  const stageRow = db.stage(part, stage);
   return { part, stage, position, ref, rev: db.rev(), kind: shape.kind || 'function', ...(shape.owner ? { owner: shape.owner } : {}),
+    symbol: step.symbol, file: step.file, stageName: stageRow?.name || stage, steps: db.steps(part, stage).length,
     range: start ? [start, end || start] : null, what: step.what || '', details: step.details || [],
-    sections, current: !!view && view.hash === graph.files[step.file]?.hash,
-    ...(links.layers?.[ref] ? { layers: links.layers[ref] } : {}), ...(links.builtFrom?.[ref] ? { builtFrom: links.builtFrom[ref] } : {}),
-    calls: links.links?.[ref] || [], callers, data: (links.data || []).filter(item => item.reads.includes(ref) || item.writes.includes(ref)) };
+    sections: sections.map((section, index) => ({ ...section, ...(view.sections.find(item => item.startLine === section.startLine && item.title === section.title)?.lineMap ? { lineMap: view.sections.find(item => item.startLine === section.startLine && item.title === section.title).lineMap } : {}) })),
+    current: fresh, outdated: !fresh && overlapping.length > 0,
+    ...(links.layers?.[ref] ? { layers: links.layers[ref] } : {}),
+    ...(links.builtFrom?.[ref] ? { builtFrom: links.builtFrom[ref].map(name => { const found = classStep(name); return found ? { name, ...placeOf(found) } : { name }; }) } : {}),
+    ...(methods.length ? { methods } : {}),
+    calls: (links.links?.[ref] || []).map(place), callers: callers.map(place), data: (links.data || []).filter(item => item.reads.includes(ref) || item.writes.includes(ref)) };
 }
 
 // Where an editor line sits in the map: the innermost step whose lines contain it
