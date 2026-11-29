@@ -607,3 +607,24 @@ test('layered map (yamori.map.layered): opening the panel is the shell and the S
     assert.ok(ctx.posted.some(message => message.type === 'stages' && message.state.system));
   } finally { ctx.cleanup(); }
 });
+
+test('layered map: the editor position becomes map/here once per change, locate is remembered, and a step chip peeks without focus', { skip }, async () => {
+  const ctx = await setup();
+  try {
+    await ctx.send({ type: 'buildSystem' });
+    ctx.settings['map.layered'] = true;
+    const step = ctx.item.db.steps('email-helper', 'answer')[0];
+    ctx.posted.length = 0;
+    ctx.screen.editorMoved(ctx.entry, { file: step.file, line: step.line_start });
+    ctx.screen.editorMoved(ctx.entry, { file: step.file, line: step.line_start });
+    const heres = ctx.posted.filter(message => message.type === 'map/here');
+    assert.equal(heres.length, 1, 'the same place is not posted twice');
+    assert.deepEqual([heres[0].part, heres[0].stage, heres[0].step], ['email-helper', 'answer', step.position]);
+    await ctx.send({ type: 'map/locate', part: 'email-helper', stage: 'answer' });
+    assert.equal(ctx.item.open, 'answer');
+    assert.equal(ctx.map.views.at(-1).system.step, ctx.item.db.stage('email-helper', 'answer').name, 'get_view sees the open stage');
+    const reveals = []; ctx.map.reveal = async (...args) => { reveals.push(args); };
+    await ctx.send({ type: 'jump', file: step.file, line: step.line_start, endLine: step.line_end, preserveFocus: true });
+    assert.deepEqual(reveals[0].slice(1), [step.file, step.line_start, { preserveFocus: true, endLine: step.line_end }]);
+  } finally { ctx.cleanup(); }
+});

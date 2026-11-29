@@ -48,14 +48,16 @@ function createLayeredView(env) {
   function badgeOf(card) {
     if (card.pending) return { kind: 'pending', text: 'changed · pending' };
     if (card.stale) return { kind: 'stale', text: 'stale' };
-    if (data.here?.part === partNow() && data.here?.stage === card.id) return { kind: 'here', text: '● you are here' + (data.here.others ? ' +' + data.here.others : '') };
+    if (isHere(card.id)) return { kind: 'here', text: hereText() };
     if (card.pinned) return { kind: 'pinned', text: 'pinned' };
     return undefined;
   }
+  const isHere = stageId => data.here?.part === partNow() && data.here?.stage === stageId;
+  const hereText = () => '● you are here' + (data.here?.others ? ' +' + data.here.others : '');
   function header(sys) {
     const st = state(), parts = sys?.parts || [], stale = (sys?.stages || []).filter(card => card.stale).length;
     const switcher = parts.length > 1 ? h('label', { class: 'st-map-switch' }, muted('Workflow: '),
-      h('select', { id: 'st-map-part', 'aria-label': 'Workflow' }, parts.map(item => { const option = h('option', { value: item.id }, item.name + (item.pending ? ' · ' + item.pending + ' waiting' : '')); if (item.id === sys.part) option.selected = true; return option; }))) : undefined;
+      h('select', { id: 'st-map-part', 'aria-label': 'Workflow', title: data.here?.part && data.here.part !== sys.part ? 'Your file is in ' + (parts.find(item => item.id === data.here.part)?.name || data.here.part) : '' }, parts.map(item => { const option = h('option', { value: item.id }, (data.here?.part === item.id && item.id !== sys.part ? '● ' : '') + item.name + (item.pending ? ' · ' + item.pending + ' waiting' : '')); if (item.id === sys.part) option.selected = true; return option; }))) : undefined;
     return [h('div', { class: 'st-bar' }, h('h1', { class: 'st-title' }, 'How ' + (st.repo || 'this project') + ' works'), spacer(), switcher,
         st.terminalChat ? act('agentSession', {}, st.agentSession ? 'Chat ↗' : 'Chat', { title: 'Your agent session in the VS Code terminal' }) : undefined),
       sys ? h('div', { class: 'st-map-tools', role: 'toolbar', 'aria-label': 'Map tools' },
@@ -80,11 +82,13 @@ function createLayeredView(env) {
     const label = 'Stage ' + (index + 1) + ' of ' + total + ', ' + item.name + ', ' + plural(item.steps, 'step') + (badge ? ', ' + badge.text.replace('● ', '') : '');
     const io = (item.input || '?') + ' → ' + (item.output || '?');
     return h('div', { class: 'st-map-cell' + (extra.dim ? ' dim' + (extra.dim === 'far' ? ' far' : '') : ''), role: 'listitem', style: 'left:' + place.x + 'px;top:' + place.y + 'px;width:' + layout.cardW + 'px;height:' + layout.cardH + 'px;' },
-      h('button', { class: 'st-map-card' + (item.stale ? ' stale' : '') + (badge?.kind === 'here' ? ' here' : '') + (extra.selected ? ' on' : '') + (extra.compact ? ' compact' : ''), data: { act: 'mapStage', id: item.id, index },
+      h('button', { class: 'st-map-card' + (item.stale ? ' stale' : '') + (isHere(item.id) ? ' here' : '') + (extra.selected ? ' on' : '') + (extra.compact ? ' compact' : ''), data: { act: 'mapStage', id: item.id, index },
         'aria-label': label, title: item.gist + '\n' + io, style: '--stripe:' + color(index) },
         h('span', { class: 'st-map-num' }, String(index + 1)),
         h('b', { class: 'st-map-name' }, item.name),
-        badge ? h('span', { class: 'st-badge st-map-badge ' + badge.kind }, badge.text) : undefined,
+        badge && badge.kind !== 'here' ? h('span', { class: 'st-badge st-map-badge ' + badge.kind }, badge.text) : undefined,
+        // Shown by the .here class only when no stronger badge is on the card.
+        !item.pending && !item.stale ? h('span', { class: 'st-badge st-map-badge here st-map-herebadge' }, hereText()) : undefined,
         h('span', { class: 'st-map-gist' }, item.gist),
         extra.compact ? undefined : h('span', { class: 'st-map-io' }, io),
         h('span', { class: 'st-map-meta' }, plural(item.steps, 'step') + (item.files[0] && !extra.compact ? ' · ' + fileName(item.files[0]) + (item.fileCount > 1 ? ' +' + (item.fileCount - 1) : '') : ''))),
@@ -92,12 +96,15 @@ function createLayeredView(env) {
   }
   // The System layer: cards in reading order with flow arrows under them.
   function grid(sys, { compact = false, selected, dimOf = () => undefined } = {}) {
-    const width = lastWidth = root.clientWidth || 900, layout = gridLayout(sys.stages.length, compact ? Math.min(width, 900) : width - 16, { compact });
+    const width = lastWidth = root.clientWidth || 900;
+    // Beside the Stage panel (40%, 360–520 px) the compact map gets what is left.
+    const room = compact && width >= 760 ? width - Math.max(360, Math.min(520, width * 0.4)) - 30 : width - 16;
+    const layout = gridLayout(sys.stages.length, room, { compact });
     const arrows = flowArrows(layout);
     const svg = s('svg', { class: 'st-map-arrows', width: layout.width, height: layout.height, 'aria-hidden': 'true' },
       s('defs', {}, s('marker', { id: 'st-map-arrow', viewBox: '0 0 8 8', refX: 7, refY: 4, markerWidth: 7, markerHeight: 7, orient: 'auto-start-reverse' }, s('path', { d: 'M0 0 L8 4 L0 8 z', class: 'st-arrowhead' }))),
       arrows.map(arrow => s('path', { d: pathOf(arrow.points), class: 'st-map-flow', 'marker-end': 'url(#st-map-arrow)' })));
-    return h('div', { class: 'st-map-grid' + (compact ? ' compact' : ''), role: 'list', 'aria-label': 'Stages of ' + (sys.parts.find(item => item.id === sys.part)?.name || 'this part'), style: 'width:' + layout.width + 'px;height:' + layout.height + 'px' },
+    return h('div', { class: 'st-map-grid' + (compact ? ' compact' : ''), role: 'list', data: compact ? { act: 'mapBack' } : {}, 'aria-label': 'Stages of ' + (sys.parts.find(item => item.id === sys.part)?.name || 'this part'), style: 'width:' + layout.width + 'px;height:' + layout.height + 'px' },
       svg, sys.stages.map((item, index) => card(item, index, layout.positions[index], layout, sys, { compact, selected: item.id === selected, dim: dimOf(item, index) })));
   }
   function skeleton() {
@@ -105,15 +112,87 @@ function createLayeredView(env) {
     return h('div', { class: 'st-map-grid', style: 'width:' + layout.width + 'px;height:' + layout.height + 'px', 'aria-busy': 'true', 'aria-label': 'Loading the map' },
       layout.positions.map(place => h('div', { class: 'st-map-cell st-map-skeleton', style: 'left:' + place.x + 'px;top:' + place.y + 'px;width:' + layout.cardW + 'px;height:' + layout.cardH + 'px;' })));
   }
-  // The list under the cards in M2 (the Stage panel replaces it).
-  function stageList(sys) {
-    const stage = data.stage && data.stage.part === sys.part && data.stage.stage === ui.mapStage ? data.stage : undefined;
-    if (!ui.mapStage) return undefined;
-    return stage ? h('section', { class: 'st-card st-map-stage', 'aria-label': 'Stage steps' },
-      h('h2', {}, sys.stages.find(item => item.id === ui.mapStage)?.name || ui.mapStage, spacer(), link('mapStage', { id: '' }, 'Close')),
-      stage.missing ? muted('This stage is not in the map any more.') : h('ol', { class: 'st-map-steps' }, stage.steps.map(step => h('li', { style: step.depth ? 'margin-left:' + (step.depth * 16) + 'px' : undefined },
-        h('span', {}, step.what || step.symbol), ' ', step.kinds.length ? muted('(' + step.kinds.map(kind => KIND[kind] || kind).join(', ') + ')') : undefined, ' ',
-        act('jump', { file: step.file, line: step.line_start || 1 }, fileName(step.file) + ':' + (step.line_start || '?'), { class: 'st-chip' }))))) : muted('Loading the steps…');
+  // --- the Stage layer: the compact map beside one stage's panel ---
+  const stageIndex = (sys, id) => sys.stages.findIndex(item => item.id === id);
+  // Stages that feed or use this one: the flow neighbours (and, once known, the edges).
+  function neighbours(sys, id) {
+    const index = stageIndex(sys, id), edges = data.edges && data.edges.part === sys.part && data.edges.stage === id ? data.edges : undefined;
+    const before = new Set(index > 0 ? [sys.stages[index - 1].id] : []), after = new Set(index >= 0 && index + 1 < sys.stages.length ? [sys.stages[index + 1].id] : []);
+    for (const edge of edges?.in || []) before.add(edge.from);
+    for (const edge of edges?.out || []) after.add(edge.to);
+    return { before: [...before], after: [...after], edges };
+  }
+  function breadcrumb(sys, stage, step) {
+    const partName = sys.parts.find(item => item.id === sys.part)?.name || sys.part, index = stageIndex(sys, stage?.id);
+    return h('nav', { class: 'st-map-crumbs', 'aria-label': 'Where you are' },
+      link('mapBack', {}, partName, { title: 'Back to the stages (Alt+←)' }),
+      stage ? [muted(' › '), step ? link('mapStepBack', {}, (index + 1) + ' ' + stage.name) : h('b', {}, (index + 1) + ' ' + stage.name)] : undefined,
+      step ? [muted(' › '), h('b', {}, step)] : undefined);
+  }
+  const kindIcon = kind => h('span', { class: 'st-kind k-' + kind, title: KIND[kind] || kind }, ({ ai: 'AI', decides: '◆', asks: '?', writes: '✎', stops: '⚠' })[kind] || kind);
+  function stagePanel(sys) {
+    const st = state(), card = sys.stages.find(item => item.id === ui.mapStage);
+    if (!card) return muted('This stage is not in the map any more.');
+    const index = stageIndex(sys, card.id), payload = data.stage && data.stage.part === sys.part && data.stage.stage === card.id ? data.stage : undefined;
+    const near = neighbours(sys, card.id), number = id => stageIndex(sys, id) + 1;
+    const pick = ids => ids.length ? ids.map(id => link('mapStage', { id }, String(number(id)), { title: sys.stages[number(id) - 1]?.name })) : [muted('—')];
+    const steps = payload?.steps || [];
+    const symbols = [...new Set(steps.map(step => step.symbol))];
+    const filter = ui.mapFilter && symbols.includes(ui.mapFilter) ? ui.mapFilter : '';
+    const kids = new Map();
+    for (const step of steps) if (step.depth && step.parent) (kids.get(step.parent) || kids.set(step.parent, []).get(step.parent)).push(step);
+    const refOf = step => step.file + '#' + step.symbol;
+    const visible = steps.filter(step => (!filter || step.symbol === filter) && (!step.depth || !step.parent || filter || (ui.mapOpen || {})[step.parent]));
+    const here = isHere(card.id) && Number.isInteger(data.here?.step) ? data.here.step : undefined;
+    const row = step => {
+      const children = kids.get(refOf(step)) || [], open = (ui.mapOpen || {})[refOf(step)];
+      return h('li', { class: 'st-map-row-item', style: step.depth ? 'margin-left:' + Math.min(4, step.depth) * 16 + 'px' : undefined },
+        children.length && !filter ? act('mapToggle', { ref: refOf(step) }, open ? '▾' : '▸', { class: 'st-map-twist', 'aria-label': (open ? 'Hide ' : 'Show ') + plural(children.length, 'sub-step'), 'aria-expanded': String(!!open) }) : h('span', { class: 'st-map-twist' }),
+        h('button', { class: 'st-map-row' + (ui.mapStep === step.position ? ' on' : '') + (here === step.position ? ' here' : '') + (step.missing ? ' missing' : ''), data: { act: 'mapStep', position: step.position, file: step.file, line: step.line_start || 1, end: step.line_end || '' },
+          'aria-label': 'Step ' + (step.position + 1) + ': ' + (step.what || step.symbol) + (step.missing ? ', function not found' : '') },
+          h('span', { class: 'st-map-stepnum' }, String(step.position + 1)),
+          step.what ? h('span', {}, step.what) : [h('code', {}, step.symbol), ' ', muted('not described')],
+          step.kinds.length ? h('span', { class: 'st-map-kinds' }, step.kinds.map(kindIcon)) : undefined),
+        act('jump', { file: step.file, line: step.line_start || 1, end: step.line_end || '' }, step.missing ? 'function not found — Update' : fileName(step.file) + ':' + (step.line_start || '?'), { class: 'st-chip', title: step.missing ? 'Update this stage' : 'Open the source (focus moves to the editor)' }));
+    };
+    const undescribed = steps.filter(step => !step.what).length;
+    return h('aside', { class: 'st-map-panel', 'aria-label': 'Stage ' + (index + 1) + ' of ' + sys.stages.length },
+      h('p', { class: 'st-eyebrow' }, 'Stage ' + (index + 1) + ' of ' + sys.stages.length),
+      h('h2', {}, card.name, ' ', badgeOf(card) ? h('span', { class: 'st-badge st-map-badge ' + badgeOf(card).kind }, badgeOf(card).text) : undefined),
+      card.stale ? h('p', { class: 'st-notice st-map-stale', role: 'status' }, 'Code changed in ' + plural(card.fileCount, 'file') + ' of this stage since it was read; lines may be off. ', link('refreshStage', { part: sys.part, stage: card.id }, 'Update')) : undefined,
+      card.pending ? h('p', { class: 'st-notice st-map-pending', role: 'status' }, plural(card.pending, 'change') + ' waiting · ', link('mapChanges', { stage: card.id }, 'Review')) : undefined,
+      h('p', {}, card.gist),
+      h('div', { class: 'st-map-io-box' },
+        h('div', {}, h('b', {}, 'IN '), card.input || '—', ' ', muted('from'), ' ', ...pick(near.before)),
+        h('div', {}, h('b', {}, 'OUT '), card.output || '—', ' ', muted('to'), ' ', ...pick(near.after))),
+      h('div', { class: 'st-row st-map-panel-tools' }, muted(plural(card.steps, 'step')),
+        symbols.length > 1 ? h('select', { id: 'st-map-filter', 'aria-label': 'Show one function' }, [h('option', { value: '' }, 'All functions'), ...symbols.map(symbol => { const option = h('option', { value: symbol }, symbol); if (symbol === filter) option.selected = true; return option; })]) : undefined,
+        spacer(),
+        card.stale ? act('refreshStage', { part: sys.part, stage: card.id }, 'Update') : undefined,
+        act('pin', { part: sys.part, stage: card.id }, card.pinned ? 'Unpin' : 'Pin', { title: 'A pinned stage keeps its name and steps when the map updates' }),
+        act('rename', { part: sys.part, stage: card.id }, 'Rename')),
+      !payload ? h('ol', { class: 'st-map-steps', 'aria-busy': 'true' }, Array.from({ length: Math.min(card.steps, 40) }, () => h('li', { class: 'st-map-skeleton-row' }))) :
+      payload.missing ? muted('This stage is not in the map any more.') :
+      [undescribed ? h('p', { class: 'st-muted' }, plural(undescribed, 'step') + ' not described. ', link('describeParts', { id: sys.part }, 'Describe missing steps')) : undefined,
+        h('ol', { class: 'st-map-steps', 'aria-label': 'Steps' }, visible.map(row))],
+      h('section', { class: 'st-map-notes', 'aria-label': 'Notes' }, h('h3', {}, 'Notes'),
+        payload?.notes ? h('div', { class: 'st-map-notes-text' }, payload.notes) : muted('No notes yet. Rules you add here reach your agents.'),
+        h('textarea', { id: 'st-map-note', rows: 2, placeholder: 'Add a note or rule for this stage' }),
+        act('mapAddNote', { part: sys.part, stage: card.id }, 'Add note')));
+  }
+  function stageLayer(sys) {
+    const wide = (root.clientWidth || 900) >= 760, near = neighbours(sys, ui.mapStage), close = new Set([...near.before, ...near.after]);
+    const dimOf = item => item.id === ui.mapStage ? undefined : close.has(item.id) ? 'near' : 'far';
+    return h('div', { class: 'st-map-split' + (wide ? '' : ' overlay') },
+      h('div', { class: 'st-map-left' }, grid(sys, { compact: true, selected: ui.mapStage, dimOf })),
+      stagePanel(sys));
+  }
+  // "<file> isn't in this workflow", or which part it is in.
+  function hereStatus(sys) {
+    const here = data.here;
+    if (!here?.file || here.part === sys.part) return undefined;
+    const other = here.part && sys.parts.find(item => item.id === here.part);
+    return h('p', { class: 'st-muted st-map-herestatus', role: 'status' }, other ? 'Your file is in ' + other.name + '.' : fileName(here.file) + " isn't in this workflow.");
   }
   function legend(sys) {
     const on = new Set(sys.stages.map(badgeOf).filter(Boolean).map(badge => badge.kind));
@@ -122,6 +201,8 @@ function createLayeredView(env) {
   }
   function body() {
     const st = state(), sys = system();
+    // Reopening the panel returns to the stage that was open.
+    if (!ui.mapRestored && sys) { ui.mapRestored = true; if (st.stage && !ui.mapStage && sys.stages.some(item => item.id === st.stage)) { ui.mapStage = st.stage; mapClient.ask('stage', { part: sys.part, stage: st.stage }, st.rev); } }
     if (st.unavailable) return [h('div', { class: 'st-empty' }, h('p', { class: 'st-error' }, st.unavailable))];
     if (!st.mapped) return [header(), notices(), empty()];
     // The controller pushes the System layer on open; if that reply was missed, ask (at most every 2 s).
@@ -134,14 +215,35 @@ function createLayeredView(env) {
       env.getState().system = { parts: [part], shared: [] };
       return [header(sys), notices(sys), partFlowView(part)];
     }
-    return [header(sys), notices(sys), legend(sys), grid(sys, { selected: ui.mapStage }), stageList(sys)];
+    if (ui.mapStage && sys.stages.some(item => item.id === ui.mapStage)) return [header(sys), breadcrumb(sys, sys.stages.find(item => item.id === ui.mapStage)), notices(sys), stageLayer(sys)];
+    return [header(sys), notices(sys), legend(sys), grid(sys), hereStatus(sys)];
   }
 
   // Clicks the layered map handles itself; anything else goes to the controller.
-  function click(name, d) {
+  function openStage(id, { focusCard } = {}) {
+    const from = ui.mapStage;
+    ui.mapStage = id || undefined; ui.mapStep = undefined; ui.mapFilter = '';
+    if (ui.mapStage) mapClient.ask('stage', { part: partNow(), stage: ui.mapStage }, state().rev);
+    send('map/locate', { part: partNow(), stage: ui.mapStage });
+    render();
+    // Back to the stages: focus returns to the card you came from.
+    if (!ui.mapStage && focusCard !== false && from) root.querySelector('.st-map-card[data-id="' + CSS.escape(from) + '"]')?.focus();
+  }
+  function peek(target) {
+    ui.mapStep = Number(target.dataset.position);
+    send('jump', { file: target.dataset.file, line: Number(target.dataset.line), endLine: Number(target.dataset.end) || undefined, preserveFocus: true });
+    render();
+    root.querySelector('.st-map-row[data-position="' + ui.mapStep + '"]')?.focus();
+  }
+  function click(name, d, target, event) {
     switch (name) {
-      case 'mapStage': ui.mapStage = d.id || undefined; if (ui.mapStage) mapClient.ask('stage', { part: partNow(), stage: ui.mapStage }, state().rev); render(); return true;
+      case 'mapStage': openStage(d.id); return true;
+      case 'mapBack': if (event && target.classList.contains('st-map-grid') && event.target !== target && !event.target.classList.contains('st-map-arrows')) return true; openStage(undefined); return true;
       case 'mapExpand': toggleExpand(); return true;
+      case 'mapToggle': ui.mapOpen = { ...(ui.mapOpen || {}), [d.ref]: !(ui.mapOpen || {})[d.ref] }; render(); return true;
+      case 'mapStep': peek(target); return true;
+      case 'jump': send('jump', { file: d.file, line: Number(d.line), endLine: Number(d.end) || undefined }); return true;
+      case 'mapAddNote': { const field = root.querySelector('#st-map-note'), text = field?.value.trim(); if (!text) return true; send('addNote', { part: d.part, stage: d.stage, text }); field.value = ''; return true; }
       default: return false;
     }
   }
@@ -152,6 +254,15 @@ function createLayeredView(env) {
   }
   function key(event) {
     const target = event.target, typing = /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName);
+    // Back to the stages: Backspace or Alt+← (not while typing).
+    if (!typing && ui.mapStage && (event.key === 'Backspace' || (event.altKey && event.key === 'ArrowLeft'))) { event.preventDefault(); openStage(undefined); return true; }
+    if (target.classList?.contains('st-map-row')) {
+      const rows = [...root.querySelectorAll('.st-map-row')], index = rows.indexOf(target), position = Number(target.dataset.position);
+      const step = data.stage?.steps?.find(item => item.position === position), ref = step && step.file + '#' + step.symbol;
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { event.preventDefault(); rows[index + (event.key === 'ArrowDown' ? 1 : -1)]?.focus(); return true; }
+      if (event.key === 'ArrowRight' && ref) { event.preventDefault(); ui.mapOpen = { ...(ui.mapOpen || {}), [ref]: true }; render(); root.querySelector('.st-map-row[data-position="' + position + '"]')?.focus(); return true; }
+      if (event.key === 'ArrowLeft' && ref && !event.altKey) { event.preventDefault(); ui.mapOpen = { ...(ui.mapOpen || {}), [ref]: false }; render(); root.querySelector('.st-map-row[data-position="' + position + '"]')?.focus(); return true; }
+    }
     if (!typing && (event.key === 'e' || event.key === 'E') && !event.metaKey && !event.ctrlKey && !event.altKey && system()) { event.preventDefault(); toggleExpand(); return true; }
     if (target.classList?.contains('st-map-card')) {
       const cards = [...root.querySelectorAll('.st-map-card')], index = cards.indexOf(target);
@@ -161,6 +272,7 @@ function createLayeredView(env) {
     return false;
   }
   function change(event) {
+    if (event.target.id === 'st-map-filter') { ui.mapFilter = event.target.value; render(); return true; }
     if (event.target.id !== 'st-map-part') return false;
     ui.mapStage = undefined; mapClient.ask('open', { part: event.target.value }); render();
     return true;
@@ -173,7 +285,20 @@ function createLayeredView(env) {
       if (ui.mapExpanded) mapClient.ask('expand', { part: partNow(), on: true }, message.rev);
       return;
     }
+    // The editor moved: only re-style what is marked "here" (no re-render).
+    if (message?.type === 'map/here') { if (mapClient.receive(message)) patchHere(); return; }
     if (mapClient.receive(message)) render();
+  }
+  function patchHere() {
+    for (const button of root.querySelectorAll('.st-map-card')) button.classList.toggle('here', isHere(button.dataset.id));
+    for (const badge of root.querySelectorAll('.st-map-herebadge')) badge.textContent = hereText();
+    const here = Number.isInteger(data.here?.step) && isHere(ui.mapStage) ? data.here.step : undefined;
+    for (const row of root.querySelectorAll('.st-map-row')) row.classList.toggle('here', Number(row.dataset.position) === here);
+    // Follow the editor: scroll the step into view, only when this stage is already open.
+    if (here !== undefined && state().followEditor !== false) root.querySelector('.st-map-row.here')?.scrollIntoView?.({ block: 'nearest' });
+    // The status line changes only when the file is outside this part.
+    const sys = system(), status = root.querySelector('.st-map-herestatus'), wanted = sys && !ui.mapStage ? hereStatus(sys)?.textContent : undefined;
+    if ((status?.textContent || undefined) !== wanted) render();
   }
   return { body, click, key, change, receive };
 }

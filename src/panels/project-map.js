@@ -45,6 +45,8 @@ module.exports = function projectMapPanel({ engine, vscode, setting, cliPathFor,
       selectionTimer = setTimeout(() => {
         const selection = editor.selection, line = (selection?.active?.line ?? 0) + 1;
         const text = selection && !selection.isEmpty && doc.getText ? doc.getText(selection).slice(0, 2000) : '';
+        // The layered map shows where this line sits ("you are here").
+        try { stagesHost?.editorMoved?.(entry, { file: relative(entry.root.fsPath, doc.uri.fsPath), line }); } catch { /* The map is optional. */ }
         noteView(entry, { editor: { file: relative(entry.root.fsPath, doc.uri.fsPath), line, ...(text ? { selected: text, selectedLines: [selection.start.line + 1, selection.end.line + 1] } : {}), language: doc.languageId, ...(doc.isDirty ? { unsaved: true } : {}) } });
       }, 200);
     }
@@ -1093,12 +1095,18 @@ module.exports = function projectMapPanel({ engine, vscode, setting, cliPathFor,
         case 'resetLayout': await saveGrouped(entry, { positions: {} }); post(entry); break;
       }
     }
-    async function reveal(entry, rel, line, viewColumn) {
+    // preserveFocus: a peek (the map keeps focus). endLine: the range is lit for 2 s.
+    async function reveal(entry, rel, line, viewColumn, { preserveFocus = false, endLine } = {}) {
       if (/\.ipynb$/i.test(rel) && await openNotebookAt(api, fileUri(entry, rel), entry.graph?.files[rel]?.notebookCells || [], line || 1, viewColumn)) return;
       const doc = await api.workspace.openTextDocument(fileUri(entry, rel));
       const target = Number.isInteger(line) ? Math.max(0, Math.min(doc.lineCount - 1, line - 1)) : 0;
       const range = new api.Range(target, 0, target, 0);
-      await api.window.showTextDocument(doc, { viewColumn: viewColumn ?? api.ViewColumn.Beside, preserveFocus: false, preview: true, selection: range });
+      const editor = await api.window.showTextDocument(doc, { viewColumn: viewColumn ?? api.ViewColumn.Beside, preserveFocus, preview: true, selection: range });
+      if (editor && Number.isInteger(endLine) && endLine >= (line || 1) && api.window.createTextEditorDecorationType && api.ThemeColor) {
+        const lit = api.window.createTextEditorDecorationType({ backgroundColor: new api.ThemeColor('editor.findMatchHighlightBackground'), isWholeLine: true });
+        editor.setDecorations(lit, [new api.Range(target, 0, Math.max(target, Math.min(doc.lineCount - 1, endLine - 1)), 0)]);
+        setTimeout(() => lit.dispose(), 2000);
+      }
     }
     async function runSelection(selected, request, mode) {
       if (!selected?.uri || selected.uri.scheme !== 'file' || typeof request !== 'string' || !request.trim()) throw new Error('Select code and enter a request first.');
@@ -1142,7 +1150,7 @@ module.exports = function projectMapPanel({ engine, vscode, setting, cliPathFor,
       },
       // Notebooks as their code view, the text the indexer's lines refer to.
       async readSource(entry, rel) { return readSource(entry, await fs.realpath(entry.root.fsPath), fileUri(entry, rel), !/\.ipynb$/i.test(rel)); },
-      reveal: (entry, rel, line) => entry.graph?.files[rel] ? reveal(entry, rel, line) : undefined,
+      reveal: (entry, rel, line, options) => entry.graph?.files[rel] ? reveal(entry, rel, line, undefined, options) : undefined,
       openFlow: (entry, rel, line) => entry.graph?.files[rel] ? api.commands.executeCommand('yamori.openAt', fileUri(entry, rel).toString(), line) : undefined,
       async gitHead(entry) {
         const info = entry.git || await project.gitInfo(entry.root.fsPath);

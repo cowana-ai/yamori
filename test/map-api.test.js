@@ -92,3 +92,19 @@ test('the map client drops a reply older than the latest request of its kind, an
   assert.ok(client.ask('stage', { part: 'p', stage: 'b' }, 5) > 0, 'after a write it asks again'); assert.equal(sent.length, count + 1);
   assert.equal(client.receive({ type: 'map/shell', state: {} }), false); assert.equal(client.receive({ type: 'stages' }), false);
 });
+
+test('map/here: the innermost step holding the editor line, how many other stages hold it, and files outside the map', { skip }, async () => {
+  const ctx = await mapped();
+  try {
+    const act = ctx.db.steps('run-agent', 'act');
+    const runStep = act.find(step => step.symbol === 'run_step');
+    const here = mapApi.herePayload(ctx.db, 'agent/actor.py', runStep.line_start);
+    assert.deepEqual([here.part, here.stage, here.step, here.others], ['run-agent', 'act', runStep.position, 0]);
+    const outside = mapApi.herePayload(ctx.db, 'agent/actor.py', 9999);
+    assert.equal(outside.stage, 'act'); assert.equal(outside.fileOnly, true); assert.equal(outside.step, undefined);
+    assert.deepEqual(mapApi.herePayload(ctx.db, 'README.md', 1), { file: 'README.md', line: 1 });
+    // Missing code is flagged on the stage payload (struck through in the panel).
+    const stage = mapApi.stagePayload(ctx.db, { files: {} }, {}, 'run-agent', 'act');
+    assert.ok(stage.steps.every(step => step.missing), 'functions not in the graph are missing');
+  } finally { ctx.cleanup(); }
+});

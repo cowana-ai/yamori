@@ -152,7 +152,32 @@ body.vscode-light:not([data-palette="slate"]) #stages-view .st-kind, body[data-p
 #stages-view .st-map-badge.here { border-color: var(--map-focus); color: var(--map-focus); }
 #stages-view .st-map-update { position: absolute; right: 6px; bottom: 4px; font-size: 11px; }
 #stages-view .st-map-skeleton { border: 1px solid var(--map-border); background: linear-gradient(90deg, var(--map-card), color-mix(in srgb, var(--read-ink) 6%, var(--map-card)), var(--map-card)); }
-#stages-view .st-map-steps { margin: 6px 0 0; padding-left: 22px; display: grid; gap: 6px; }
+#stages-view .st-map-steps { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 2px; }
+#stages-view .st-map-crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; font-size: 12px; margin: 2px 0 6px; }
+#stages-view .st-map-split { display: flex; gap: 14px; align-items: flex-start; position: relative; }
+#stages-view .st-map-left { flex: 1 1 auto; min-width: 0; overflow: auto; }
+#stages-view .st-map-panel { flex: 0 0 clamp(360px, 40%, 520px); max-height: calc(100vh - 120px); overflow: auto; border-left: 1px solid var(--map-border); padding: 4px 4px 12px 14px; resize: horizontal; }
+#stages-view .st-map-split.overlay .st-map-panel { position: absolute; right: 0; top: 0; width: min(92%, 520px); background: var(--read-page); box-shadow: -8px 0 24px rgba(0,0,0,.35); z-index: 3; }
+#stages-view .st-map-panel h2 { margin: 2px 0 6px; font-size: 16px; }
+#stages-view .st-map-io-box { display: grid; gap: 4px; padding: 8px 10px; border: 1px solid var(--map-border); margin: 8px 0; font-size: 12px; }
+#stages-view .st-map-io-box button.st-link { padding: 0 3px; }
+#stages-view .st-map-panel-tools { margin: 6px 0; gap: 6px; }
+#stages-view .st-map-row-item { display: grid; grid-template-columns: 16px 1fr auto; align-items: start; gap: 4px; }
+#stages-view .st-map-twist { border: 0; background: none; padding: 0; width: 16px; color: var(--read-muted); cursor: pointer; font-size: 11px; line-height: 1.8; }
+#stages-view .st-map-row { display: flex; gap: 6px; align-items: baseline; text-align: left; border: 1px solid transparent; border-left: 3px solid transparent; background: none; color: var(--read-ink); padding: 3px 6px; font-size: 12.5px; line-height: 1.4; white-space: normal; cursor: pointer; }
+#stages-view .st-map-row:hover { background: color-mix(in srgb, var(--read-ink) 6%, transparent); }
+#stages-view .st-map-row.on { border-color: var(--map-focus); background: color-mix(in srgb, var(--map-focus) 10%, transparent); }
+#stages-view .st-map-row.here { border-left-color: var(--map-focus); }
+#stages-view .st-map-row.missing span:not(.st-map-stepnum) { text-decoration: line-through; }
+#stages-view .st-map-row:focus-visible { outline: 1px solid var(--map-focus); }
+#stages-view .st-map-stepnum { font: 600 11px ui-monospace, monospace; color: var(--read-muted); min-width: 1.6em; }
+#stages-view .st-map-kinds { display: inline-flex; gap: 3px; }
+#stages-view .st-map-kinds .st-kind { font-size: 10px; padding: 0 3px; }
+#stages-view .st-map-skeleton-row { height: 20px; margin: 3px 0; background: color-mix(in srgb, var(--read-ink) 6%, transparent); }
+#stages-view .st-map-notes { margin-top: 14px; display: grid; gap: 6px; }
+#stages-view .st-map-notes-text { white-space: pre-wrap; font-size: 12px; padding: 8px; border: 1px solid var(--map-border); max-height: 200px; overflow: auto; }
+#stages-view .st-map-herebadge { display: none; }
+#stages-view .st-map-card.here .st-map-herebadge { display: inline-block; }
 body.vscode-high-contrast #stages-view .st-map-card { border-width: 2px; border-style: solid; }
 body.vscode-high-contrast #stages-view .st-map-card.here, body.vscode-high-contrast #stages-view .st-map-card.on { box-shadow: none; }
 body.vscode-high-contrast #stages-view .st-map-cell.dim.far { opacity: .5; }

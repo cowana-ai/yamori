@@ -52,10 +52,25 @@ function stepPayload(db, graph, explanations, part, stage, position, links = {})
     calls: links.links?.[ref] || [], callers, data: (links.data || []).filter(item => item.reads.includes(ref) || item.writes.includes(ref)) };
 }
 
+// Where an editor line sits in the map: the innermost step whose lines contain it
+// (largest depth, then smallest range), across parts; others: how many other
+// stages also hold that line (or, with no step range, the file).
+function herePayload(db, file, line) {
+  const rows = db.all('SELECT workflow_id, stage_id, position, depth, line_start, line_end FROM steps WHERE file = ?', file);
+  if (!rows.length) return { file, line };
+  const inside = rows.filter(row => row.line_start && row.line_end && line >= row.line_start && line <= row.line_end)
+    .sort((a, b) => (b.depth || 0) - (a.depth || 0) || (a.line_end - a.line_start) - (b.line_end - b.line_start));
+  const best = inside[0];
+  const stagesOf = list => [...new Set(list.map(row => row.workflow_id + '\u0000' + row.stage_id))];
+  if (best) return { file, line, part: best.workflow_id, stage: best.stage_id, step: best.position, others: stagesOf(inside).length - 1 };
+  const [first] = stagesOf(rows).map(key => key.split('\u0000'));
+  return { file, line, part: first[0], stage: first[1], others: stagesOf(rows).length - 1, fileOnly: true };
+}
+
 // Expand all: today's full part payload, only when asked for.
 function expandPayload(db, graph, notes, part, links = {}) {
   return { part, rev: db.rev(), partFlow: system.partFlow(db, graph || { files: {} }, part), partDetail: system.partDetail(db, graph || { files: {} }, notes, part),
     partCalls: links.links, partBuiltFrom: links.builtFrom, partLayers: links.layers, partData: links.data };
 }
 
-module.exports = { systemPayload, stagePayload, stepPayload, expandPayload };
+module.exports = { herePayload, systemPayload, stagePayload, stepPayload, expandPayload };

@@ -196,7 +196,7 @@ function createStages({ api, context, map, setting, gitOperationInProgress, exte
   function shellState(item) {
     if (!available()) return { unavailable: new StageDbUnavailable().message, layered: true };
     const db = dbFor(item, false), vault = notesOf(item), mapped = !!db && db.workflows().length > 0;
-    return { ...shellBase(item, vault), layered: true, mapped, part: item.workflowId, stage: item.open, rev: db ? db.rev() : 0,
+    return { ...shellBase(item, vault), layered: true, mapped, part: item.workflowId, stage: item.open, rev: db ? db.rev() : 0, followEditor: setting('map.followEditor', true) !== false,
       ...(mapped ? {} : { estimate: estimateFor(item) }), ...(db ? { activity: { total: activity(db, { limit: 0 }).total } } : {}) };
   }
   function state(item) {
@@ -272,6 +272,12 @@ function createStages({ api, context, map, setting, gitOperationInProgress, exte
         case 'expand':
           if (!value.on) { reply({ part, on: false, rev: db.rev() }); return; }
           reply({ ...mapApi.expandPayload(db, graph, item.entry.notes, part, await linksFor(part)), on: true, layouts: layoutsFor(item) }); return;
+        // Where the founder is in the map, for get_view and reveal: no reply needed.
+        case 'locate': {
+          if (part) item.workflowId = part;
+          item.open = typeof value.stage === 'string' && part && db.stage(part, value.stage) ? value.stage : undefined;
+          noteSelection(item); return;
+        }
         default: reply({ unsupported: true, rev: db.rev() });
       }
     } catch (error) { reply({ error: error.message }); }
@@ -281,6 +287,18 @@ function createStages({ api, context, map, setting, gitOperationInProgress, exte
     const payload = mapApi.systemPayload(db, part);
     try { const parts = new Map(system.systemView(db, graph, item.entry.notes).parts.map(view => [view.id, view])); payload.parts = payload.parts.map(view => ({ ...view, outdated: !!parts.get(view.id)?.outdated, undescribed: parts.get(view.id)?.undescribed || 0 })); } catch { /* Banners only. */ }
     return payload;
+  }
+  // The editor moved (project map's noteEditor, debounced): post map/here when the
+  // place it sits in the map changes. SQLite only; the view only re-styles.
+  function editorMoved(entry, { file, line } = {}) {
+    if (!layered() || typeof file !== 'string') return;
+    const item = projects.get(entry.root.toString());
+    if (!item?.host) return;
+    const db = dbFor(item, false); if (!db) return;
+    const here = mapApi.herePayload(db, file, Number(line) || 1), key = JSON.stringify([here.part, here.stage, here.step, here.others, here.fileOnly ? here.file : '']);
+    if (key === item.hereKey) return;
+    item.hereKey = key;
+    void item.host.postMessage({ type: 'map/here', req: 0, ...here });
   }
   const safeNotes = (item, part, stage) => { try { return vaultFor(item).stageNotes(part, stage).text || ''; } catch { return ''; } };
   // The call tree reads every file of a part: never on the click path.
@@ -585,7 +603,7 @@ function createStages({ api, context, map, setting, gitOperationInProgress, exte
       case 'openShared': item.shared = typeof message.id === 'string' && message.id ? message.id : undefined; item.workflowId = undefined; item.open = undefined; item.file = undefined; break;
       case 'refresh': await updateChanged(item, { trigger: 'system.update' }); break;
       case 'refreshStage': await updateChanged(item, { trigger: 'system.update', stageId: message.stage, workflows: [part] }); break;
-      case 'jump': await map.reveal(item.entry, message.file, message.line); break;
+      case 'jump': await map.reveal(item.entry, message.file, message.line, { preserveFocus: !!message.preserveFocus, endLine: Number(message.endLine) || undefined }); break;
       case 'flow': await map.openFlow(item.entry, message.file, message.line); break;
       case 'rename': {
         const current = db().stage(part, message.stage);
@@ -796,7 +814,7 @@ function createStages({ api, context, map, setting, gitOperationInProgress, exte
     // Command palette: map the whole system, with one confirmation.
     fromEntry: async entry => { const item = projectFor(entry); await show(entry); await buildSystem(item, { confirm: true }); post(item); },
     regenerate: async entry => { const item = projectFor(entry); await show(entry); await buildSystem(item, { force: true }); post(item); },
-    saved, updateChanged, post, state, projectFor, dbFor, vaultFor, sync, vaultChanged, request, busy, moveNotes,
+    saved, updateChanged, post, state, projectFor, dbFor, vaultFor, sync, vaultChanged, request, busy, moveNotes, editorMoved,
     // The notes setting changed: pick the folder again (moving nothing by itself).
     settingsChanged() { for (const item of projects.values()) { try { if (item.vault) { vaultFor(item); post(item); } } catch { /* Shown on the next post. */ } } },
     // An agent finished a run (MCP `done`): summarize once, now.

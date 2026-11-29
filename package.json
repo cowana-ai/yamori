@@ -37,6 +37,7 @@
         "yamori.tokenBudgetPerFilePerDay",
         "yamori.planModel",
         "yamori.map.layered",
+        "yamori.map.followEditor",
         "yamori.stages.autoUpdate",
         "yamori.obsidian.vaultPath",
         "yamori.obsidian.auto",
@@ -423,6 +424,11 @@
           "type": "boolean",
           "default": true,
           "description": "Show a native inline question field after highlighting code. Sends the question and exact selected snapshot to read-only Yamori chat only when you press Ask Yamori. Disable to use the selection context-menu action or keyboard shortcut instead."
+        },
+        "yamori.map.followEditor": {
+          "type": "boolean",
+          "default": true,
+          "description": "Layered map: mark the stage and step the editor cursor is in (\"you are here\"), and scroll that step into view when its stage is open. The map never moves to another stage by itself."
         },
         "yamori.map.layered": {
           "type": "boolean",
