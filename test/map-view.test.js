@@ -451,3 +451,19 @@ test('a project at database revision 0 still rebuilds the canvas when steps and 
     assert.equal(map.root.querySelectorAll('rect.st-frame-bg').length, 12);
   } finally { map.done(); }
 });
+
+test('What changed: the changed stages light up on the canvas and the panel lists the changes', async () => {
+  const map = await bigMap();
+  try {
+    const button = map.root.ownerDocument.createElement('button'); button.dataset.act = 'mapChanges';
+    map.root.dispatch('click', { target: button });
+    map.view.receive({ type: 'map/changes', req: 99999, part: 'p', rev: 1, stages: 12, items: [{ id: 5, stage_id: 's2', stage_name: 'Stage 2', summary: 'Now retries the fetch.', at: Date.now(), files: ['f2.py'],
+      steps: [{ file: 'f2.py', symbol: 'fn1', line: 11, before: 'fetch once', after: 'fetch\nretry twice' }] }] });
+    await map.tick();
+    assert.equal(map.root.querySelectorAll('.st-map-change').length, 1, 'the change is listed');
+    assert.ok(map.root.querySelector('div.st-canvas2'), 'beside the canvas');
+    const changed = map.root.querySelectorAll('.st-map-card').filter(node => node.classList.contains('changed'));
+    assert.deepEqual(changed.map(node => node.dataset.id), ['s2'], 'only the changed stage is lit');
+    assert.equal(map.root.querySelectorAll('.st-map-cell').filter(cell => cell.classList.contains('far')).length, 11, 'the others fade');
+  } finally { map.done(); }
+});

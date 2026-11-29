@@ -688,6 +688,102 @@ function createLayeredView(env) {
     return [...edges.in.map((edge, index) => ({ kind: 'in', points: routeStages(edge.from, ui.mapStage, index - 3), title: (edge.label || edge.kind) + ' into this stage' })),
       ...edges.out.map((edge, index) => ({ kind: 'out', points: routeStages(ui.mapStage, edge.to, index - 2), title: (edge.label || edge.kind) + ' out of this stage' }))];
   }
+  // --- What changed: readable pseudocode diffs, and the layer that lists the changes ---
+  const titleLine = text => /^\s*#{1,3}\s+\S/.test(text) && !/^\s*#\s*(Context|Why|How|What|Example)/i.test(text);
+  const cleanPseudo = text => String(text || '').split('\n').filter(line => !titleLine(line)).join('\n').replace(/\s+$/, '');
+  function pseudoDiff(step, key, { full = false, view = 'changes' } = {}) {
+    const box = h('div', { class: 'st-pdiff' });
+    const lines = view === 'before' ? cleanPseudo(step.before).split('\n').map(text => ({ kind: 'same', text }))
+      : view === 'now' ? cleanPseudo(step.after).split('\n').map(text => ({ kind: 'same', text }))
+      : lineDiff(cleanPseudo(step.before), cleanPseudo(step.after));
+    const open = ui.mapOpenRuns || {}, rows = [];
+    let number = 0;
+    const lineRow = (line, index) => {
+      const kind = linesOf(line.text)[0]?.kind || '', counted = line.kind !== 'del' && line.text.trim() && kind !== 'note';
+      const row = h('div', { class: 'st-pdiff-row ' + line.kind + (kind ? ' ' + kind : '') },
+        h('span', { class: 'st-pdiff-mark', 'aria-hidden': 'true' }, line.kind === 'add' ? '+' : line.kind === 'del' ? '−' : ''),
+        h('span', { class: 'st-pdiff-num' }, counted ? String(++number) : ''));
+      const text = h('span', { class: 'st-pdiff-text' }); rich(text, line.text.replace(/^\s+/, '')); text.style.paddingLeft = Math.min(6, Math.floor((line.text.match(/^\s*/)[0].length) / 2)) * 12 + 'px';
+      if (line.kind !== 'same') row.setAttribute('aria-label', (line.kind === 'add' ? 'Added: ' : 'Removed: ') + line.text.trim());
+      row.append(text); return row;
+    };
+    // Runs of the same kind, so removed and unchanged stretches can fold.
+    const runs = [];
+    for (const line of lines) { const last = runs.at(-1); if (last && last.kind === line.kind) last.lines.push(line); else runs.push({ kind: line.kind, lines: [line] }); }
+    runs.forEach((run, index) => {
+      const id = key + ':' + index;
+      if (view === 'changes' && run.kind === 'del' && !open[id]) { rows.push(act('mapRun', { id }, '− ' + plural(run.lines.length, 'line') + ' removed · show', { class: 'st-pdiff-fold del' })); return; }
+      if (view === 'changes' && run.kind === 'same' && run.lines.length > (full ? 12 : 4) && !open[id]) {
+        const keep = index === 0 ? 0 : 1, tail = index === runs.length - 1 ? 0 : 1;
+        run.lines.slice(0, keep).forEach(line => rows.push(lineRow(line)));
+        // Count the hidden steps so the numbers stay right.
+        for (const line of run.lines.slice(keep, run.lines.length - tail)) if (line.text.trim() && linesOf(line.text)[0]?.kind !== 'note') number++;
+        rows.push(act('mapRun', { id }, '… ' + plural(run.lines.length - keep - tail, 'unchanged line') + ' · show', { class: 'st-pdiff-fold' }));
+        run.lines.slice(run.lines.length - tail).forEach(line => rows.push(lineRow(line)));
+        return;
+      }
+      if (run.kind === 'del' && open[id]) rows.push(act('mapRun', { id }, 'hide removed lines', { class: 'st-pdiff-fold del' }));
+      run.lines.forEach(line => rows.push(lineRow(line)));
+    });
+    box.append(...rows);
+    return box;
+  }
+  function changeBody(item, full) {
+    const tab = (ui.mapChangeView || {})[item.id] || 'changes', data_ = item.partial ? (data.change?.item?.id === item.id ? data.change.item : undefined) : item;
+    if (!data_) return link('mapLoadChange', { id: item.id }, 'Show the change');
+    const added = data_.steps.reduce((sum, step) => sum + lineDiff(cleanPseudo(step.before), cleanPseudo(step.after)).filter(line => line.kind === 'add').length, 0);
+    return [h('div', { class: 'st-row st-map-tabs', role: 'tablist', 'aria-label': 'Show' },
+        ['changes', 'before', 'now'].map(name => act('mapChangeView', { id: item.id, view: name }, { changes: 'Changes', before: 'Before', now: 'Now' }[name], { role: 'tab', 'aria-selected': String(tab === name) })),
+        spacer(), muted(plural(added, 'line') + ' new or changed')),
+      // Changes: only the functions whose pseudocode changed; the rest on one line.
+      (() => {
+        const changed = step => cleanPseudo(step.before) !== cleanPseudo(step.after);
+        const shown = tab === 'changes' ? data_.steps.filter(changed) : data_.steps, same = tab === 'changes' ? data_.steps.filter(step => !changed(step)) : [];
+        return [shown.map(step => h('section', { class: 'st-pdiff-step' },
+            h('h4', {}, h('code', {}, step.symbol), ' ', act('jump', { file: step.file, line: step.line || 1 }, fileName(step.file) + (step.line ? ':' + step.line : ''), { class: 'st-chip', title: 'Open the source' })),
+            cleanPseudo(tab === 'before' ? step.before : step.after) || tab === 'changes' ? pseudoDiff(step, item.id + ':' + data_.steps.indexOf(step) + ':' + tab, { full, view: tab }) : muted('No pseudocode.'))),
+          shown.length ? undefined : muted('The pseudocode reads the same; only the code changed.'),
+          same.length ? h('p', { class: 'st-muted st-pdiff-same' }, 'Unchanged: ', ...same.map((step, index) => [index ? ', ' : '', h('code', {}, step.symbol)])) : undefined];
+      })()];
+  }
+  // --- What changed: pending changes lit on the map, reviewed in the panel ---
+  function changesLayer(sys) {
+    const payload = data.changes && data.changes.part === sys.part ? data.changes : undefined;
+    if (!payload) return [muted('Loading the changes…')];
+    const scoped = ui.mapChanges?.stage, items = payload.items.filter(item => !scoped || item.stage_id === scoped);
+    const byStage = new Map(); for (const item of payload.items) (byStage.get(item.stage_id) || byStage.set(item.stage_id, []).get(item.stage_id)).push(item);
+    const newest = payload.items[0], when = newest ? new Date(newest.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
+    const shas = newest?.base_sha || newest?.head_sha ? (newest.base_sha || '?').slice(0, 7) + ' → ' + (newest.head_sha || 'now').slice(0, 7) : '';
+    const banner = h('div', { class: 'st-upgrade st-map-changes-banner', role: 'status' },
+      h('div', {}, h('b', {}, byStage.size + ' of ' + payload.stages + ' stages changed'), ' ', muted((newest?.source ? newest.source + ' · ' : 'Found ') + when + (shas ? ' · ' + shas : ''))),
+      h('div', { class: 'st-row' }, payload.items.length > 1 ? go('decideAll', { part: sys.part, status: 'approved' }, 'Approve all') : undefined, link('mapChangesExit', {}, 'Show all stages')));
+    const extraOf = item => byStage.has(item.id) ? { changed: true, summary: byStage.get(item.id)[0].summary + (byStage.get(item.id).length > 1 ? ' (+' + (byStage.get(item.id).length - 1) + ' more)' : '') } : {};
+    const dimOf = item => byStage.has(item.id) ? undefined : 'far changes';
+    const decide = item => h('div', { class: 'st-row st-map-decide' },
+      h('textarea', { id: 'st-map-why-' + item.id, rows: 1, placeholder: 'Why (optional, kept in the change log)' }),
+      go('mapDecide', { id: item.id, status: 'approved' }, 'Approve'), act('mapDecide', { id: item.id, status: 'rejected' }, 'Reject'), act('diff', { id: item.id }, 'Open diff', { title: 'The code diff in the editor' }));
+    const cardFor = item => h('article', { class: 'st-card st-map-change', 'aria-label': 'Change to ' + item.stage_name },
+      h('h3', {}, item.stage_name, spacer(), act('mapEnlarge', { id: item.id }, 'Enlarge ⤢', { class: 'st-link', title: 'Read this change full width' })),
+      h('p', { class: 'st-map-change-summary' }, item.summary),
+      muted(new Date(item.at).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) + (item.files.length ? ' · ' + item.files.map(fileName).join(' · ') : '')),
+      changeBody(item, false), decide(item));
+    // One change, full width: everything readable, the map out of the way.
+    const enlarged = ui.mapChangeFull !== undefined && payload.items.find(item => item.id === ui.mapChangeFull);
+    if (enlarged) {
+      if (enlarged.partial && data.change?.item?.id !== enlarged.id) mapClient.ask('change', { part: sys.part, id: enlarged.id }, state().rev);
+      return [banner, h('article', { class: 'st-map-change full', 'aria-label': 'Change to ' + enlarged.stage_name },
+        h('div', { class: 'st-row' }, link('mapEnlarge', { id: '' }, '← All changes'), spacer(), muted(new Date(enlarged.at).toLocaleString())),
+        h('h2', {}, enlarged.stage_name), h('p', { class: 'st-map-change-summary' }, enlarged.summary),
+        enlarged.files.length ? muted(enlarged.files.join(' · ')) : undefined,
+        changeBody(enlarged, true), decide(enlarged))];
+    }
+    return [banner, h('div', { class: 'st-map-split' },
+      h('div', { class: 'st-map-left' }, mapCanvas(sys, { dimOf, extraOf })),
+      h('aside', { class: 'st-map-panel', 'aria-label': 'What changed' }, h('p', { class: 'st-eyebrow' }, scoped ? 'Changes to this stage' : 'What changed'),
+        scoped ? link('mapChangesAll', {}, 'All changed stages') : undefined, items.map(cardFor)))];
+  }
+  function enterChanges(stage) { ui.mapChanges = { stage }; ui.mapStage = undefined; ui.mapStepOpen = undefined; ui.mapTrace = undefined; mapClient.ask('changes', { part: partNow() }, state().rev); render(); }
+  function exitChanges(toast) { ui.mapChanges = undefined; if (toast) { ui.mapToast = toast; setTimeout(() => { if (ui.mapToast === toast) { ui.mapToast = undefined; render(); } }, 3000); } render(); }
   function stageLayer(sys) {
     const wide = (root.clientWidth || 900) >= 760, near = neighbours(sys, ui.mapStage), close = new Set([...near.before, ...near.after]);
     const dimOf = item => item.id === ui.mapStage ? undefined : close.has(item.id) ? 'near' : 'far';
