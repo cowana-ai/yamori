@@ -3517,7 +3517,7 @@ test('Connect only registers the server with both CLIs, removes what earlier ver
     await stub.exports.connectAgents(context, api, { run, discover, home, platform: 'darwin', disconnect: true });
     assert.ok(runs.some(row => row[0] === 'claude' && row[2] === 'remove') && values.get('agentsConnected') === false);
     // The launcher really starts the server from the installed extension.
-    const replies = await runProcess(process.execPath, [launcher, '--cache', path.join(storage, 'cache')], JSON.stringify(hello()) + '\n', { cwd: path.join(__dirname, '..', 'examples') });
+    const replies = await runProcess(process.execPath, [launcher, '--cache', path.join(storage, 'cache')], JSON.stringify(hello()) + '\n', { cwd: path.join(__dirname, '..', '..', '..', 'examples') });
     assert.equal(JSON.parse(replies.trim()).result.serverInfo.name, 'yamori');
   } finally { await fs.rm(home, { recursive: true, force: true }); }
 });

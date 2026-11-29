@@ -2,14 +2,18 @@
 
 [← Yamori](../README.md) · [Getting started](getting-started.md) · [Reading](reading.md) · [Project guide](project-guide.md) · [Tests](tests.md) · [Models & speed](models.md) · [Agents](agents.md) · [Development](development.md)
 
-The packaged extension needs no dependency installation. CodeMirror, KaTeX,
-jsdiff and precompiled Ajv validators are local bundles; no CDN is used.
-Use Node.js 20+ to run the checks:
+The repo is an npm workspace. The VS Code extension lives in `packages/vscode/`
+(package name `yamori-vscode`; it ships as `cowana-ai.yamori`). Run everything
+from the repo root:
 
 ```sh
-npm test
+npm ci
+npm test          # every workspace's tests
 npm run check
 ```
+
+The packaged extension needs no dependency installation. CodeMirror, KaTeX,
+jsdiff and precompiled Ajv validators are local bundles; no CDN is used.
 
 When changing a schema, install the pinned development dependencies and rebuild
 the standalone validators before running the checks:
@@ -19,21 +23,28 @@ npm ci
 npm run build:validation
 ```
 
-The tree-sitter runtime and grammars in `vendor/tree-sitter/` are copied from the pinned
+The tree-sitter runtime and grammars in `packages/vscode/vendor/tree-sitter/` are copied from the pinned
 `@vscode/tree-sitter-wasm` package. After updating it, run `npm run build:parser`
-and commit `vendor/tree-sitter/`. They are about 4.4 MB unpacked; the packaged VSIX grows to about 1 MB.
+and commit `packages/vscode/vendor/tree-sitter/`. They are about 4.4 MB unpacked; the packaged VSIX grows to about 1 MB.
 
 Only trusted, repository-owned schemas are compiled during the build. The
 extension does not load Ajv or compile schemas at runtime. Commit the generated
-`src/ai/validation.min.js` alongside schema changes.
+`packages/vscode/src/ai/validation.min.js` alongside schema changes.
 
 Launch an extension development host with:
 
 ```sh
-code --extensionDevelopmentPath=/absolute/path/to/yamori
+code --extensionDevelopmentPath=/absolute/path/to/yamori/packages/vscode
 ```
 
-Build the installer with `npm run package`. The script passes `--baseContentUrl`
+A development host loads the in-repo manifest, so it runs as `cowana-ai.yamori-vscode`
+with its own global storage; installed builds keep `cowana-ai.yamori`.
+
+Build the installer with `npm run package`. `packages/vscode/scripts/package-vsix.mjs`
+copies what the manifest's `files` lists into `.vsix-stage/` (from `packages/vscode/`,
+or the repo root for the README, CHANGELOG, LICENSE, HISTORY and `examples/`), writes a
+`package.json` there named `yamori`, and runs vsce from that folder, writing
+`yamori-<version>.vsix` at the repo root. It passes `--baseContentUrl`
 and `--baseImagesUrl` for this repository on `main`, so relative README links
 resolve on the Marketplace and Open VSX. Images in the README are absolute
 `raw.githubusercontent.com` URLs, so they still render if those flags are left
@@ -41,7 +52,13 @@ off. The demo GIF stays in git and out of the VSIX. Open VSX shows
 `CHANGELOG.md` on the extension page.
 
 ```
-src/
+package.json          Private workspace root ("workspaces": ["packages/*"])
+packages/vscode/      The VS Code extension (yamori-vscode, ships as cowana-ai.yamori)
+  package.json        Extension manifest
+  scripts/
+    package-vsix.mjs  Stages and packages the VSIX under the Marketplace name
+  media/              Icon and toolbar glyph font (shipped)
+src/                  (under packages/vscode/)
   extension.js        Entry point: activation, readers, commands, setup gate, test runs
   ai/
     engine.js         Prompts, Claude Code and Codex processes, parallel parts, review
@@ -59,12 +76,27 @@ src/
     cache.js          Content-hash cache, eviction, source alignment, change analysis
   runner/
     trace.py          Runs one unit test and records how a function ran
-vendor/               KaTeX, CodeMirror, jsdiff and tree-sitter/ (runtime + grammars)
-media/                Icon, toolbar glyph font, README screenshots, demo GIF, and 25s launch video
-test/                 Offline test suite (no AI requests)
-examples/             demo.py to try Yamori on
+vendor/               (under packages/vscode/) KaTeX, CodeMirror, jsdiff and tree-sitter/
+test/                 (under packages/vscode/) Offline test suite (no AI requests)
+media/                README screenshots, demo GIF, and 25s launch video (not shipped)
+examples/             demo.py to try Yamori on (shipped in the VSIX)
 docs/                 User and developer documentation
+scripts/bench-mcp/    MCP token benchmark
 ```
+
+## Smoke checklist
+
+Run this for each core milestone and each release, on the packaged VSIX, until it is
+automated with `@vscode/test-electron`:
+
+1. `npm run package`, then install `yamori-<version>.vsix` (Extensions → … → Install from VSIX).
+   The Extensions view shows it as `cowana-ai.yamori`.
+2. Open `test/fixtures/agent-repo` (under `packages/vscode/`) as a folder.
+3. Read a file: open any source file and run **Yamori: Read as Pseudocode**; the reader opens
+   and shows blocks (or the setup screen when no AI is set up).
+4. Open the map: **Yamori: Open System Map** shows the stages without errors.
+5. Agent note: from your agent's terminal session, add a note to a stage through Yamori's
+   MCP tools; it appears on the stage card without reloading the window.
 
 **Validation:** 107 automated tests cover the project guide and lookups (tree-sitter extraction for
 every bundled grammar, import resolution per language, entry points and reading

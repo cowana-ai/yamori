@@ -1,0 +1,558 @@
+{
+  "name": "yamori-vscode",
+  "displayName": "Yamori: Work in Pseudocode",
+  "description": "A map of how a project works, and numbered pseudocode beside the editor. Your agent updates the code. Uses your Claude Code or Codex login. Python, JS/TS, Go, Rust, and Java.",
+  "version": "0.28.0",
+  "publisher": "cowana-ai",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "AI",
+    "Education",
+    "Visualization"
+  ],
+  "main": "./src/extension.js",
+  "activationEvents": [
+    "onStartupFinished",
+    "onUri"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "Read, explain and plan in Restricted Mode; planning uses bundled read-only project lookups. Running code or applying a plan requires workspace trust. Project executable settings and language-service lookups are not used in Restricted Mode.",
+      "restrictedConfigurations": [
+        "yamori.codexPath",
+        "yamori.claudePath",
+        "yamori.cursorPath",
+        "yamori.refinementSteps",
+        "yamori.reviewModel",
+        "yamori.parallelRequests",
+        "yamori.agentTools",
+        "yamori.autoNotes",
+        "yamori.pythonPath",
+        "yamori.pseudocodeMirror",
+        "yamori.planBudget",
+        "yamori.tokenBudgetPerFilePerDay",
+        "yamori.planModel",
+        "yamori.map.layered",
+        "yamori.map.followEditor",
+        "yamori.stages.autoUpdate",
+        "yamori.obsidian.vaultPath",
+        "yamori.obsidian.auto",
+        "yamori.chatInTerminal",
+        "yamori.chatAutoStart",
+        "yamori.agentPlanMode"
+      ]
+    }
+  },
+  "contributes": {
+    "commands": [
+      {
+        "command": "yamori.read",
+        "title": "Yamori: Read as Pseudocode",
+        "icon": "$(yamori-gecko)"
+      },
+      {
+        "command": "yamori.plan",
+        "title": "Yamori: Plan Changes",
+        "icon": "$(lightbulb)"
+      },
+      {
+        "command": "yamori.reviewChanges",
+        "title": "Yamori: Review Changes",
+        "icon": "$(diff)"
+      },
+      {
+        "command": "yamori.browse",
+        "title": "Yamori: Choose a File"
+      },
+      {
+        "command": "yamori.project",
+        "title": "Yamori: Read a Folder or Project"
+      },
+      {
+        "command": "yamori.map",
+        "title": "Yamori: Open Project Guide"
+      },
+      {
+        "command": "yamori.provider",
+        "title": "Yamori: Choose Provider"
+      },
+      {
+        "command": "yamori.setup",
+        "title": "Yamori: Set Up AI"
+      },
+      {
+        "command": "yamori.connectAgents",
+        "title": "Yamori: Connect Claude Code, Codex & Cursor"
+      },
+      {
+        "command": "yamori.disconnectAgents",
+        "title": "Yamori: Disconnect Claude Code, Codex & Cursor"
+      },
+      {
+        "command": "yamori.connectClaude",
+        "title": "Yamori: Connect Claude"
+      },
+      {
+        "command": "yamori.clear",
+        "title": "Yamori: Clear Cached Explanations"
+      },
+      {
+        "command": "yamori.model",
+        "title": "Yamori: Choose Model"
+      },
+      {
+        "command": "yamori.effort",
+        "title": "Yamori: Choose Effort"
+      },
+      {
+        "command": "yamori.colors",
+        "title": "Yamori: Choose Reading Colors"
+      },
+      {
+        "command": "yamori.switchFile",
+        "title": "Yamori: Switch Files",
+        "icon": "$(files)"
+      },
+      {
+        "command": "yamori.refinement",
+        "title": "Yamori: Choose Refinement Steps"
+      },
+      {
+        "command": "yamori.openAt",
+        "title": "Yamori: Open Explanation at Line"
+      },
+      {
+        "command": "yamori.showSource",
+        "title": "Yamori: Show Source Line"
+      },
+      {
+        "command": "yamori.askSelection",
+        "title": "Yamori: Ask About Selected Code",
+        "icon": "$(comment-discussion)"
+      },
+      {
+        "command": "yamori.sendSelectionQuestion",
+        "title": "Ask Yamori",
+        "enablement": "!commentIsEmpty",
+        "icon": "$(send)"
+      },
+      {
+        "command": "yamori.retrySelectionQuestion",
+        "title": "Retry question",
+        "icon": "$(send)"
+      },
+      {
+        "command": "yamori.cancelSelectionQuestion",
+        "title": "Dismiss",
+        "icon": "$(close)"
+      },
+      {
+        "command": "yamori.stages.open",
+        "title": "Yamori: Open System Map"
+      },
+      {
+        "command": "yamori.stages.fromEntry",
+        "title": "Yamori: Map How This Project Works"
+      },
+      {
+        "command": "yamori.stages.regenerate",
+        "title": "Yamori: Map the System Again"
+      },
+      {
+        "command": "yamori.map.resetLayout",
+        "title": "Yamori: Reset map layout"
+      },
+      {
+        "command": "yamori.agentSession",
+        "title": "Yamori: Chat with Your Agent in the Terminal"
+      }
+    ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "yamori.read",
+          "when": "resourceScheme == file || resourceScheme == untitled",
+          "group": "navigation@1"
+        },
+        {
+          "command": "yamori.plan",
+          "when": "resourceScheme == file || resourceScheme == untitled",
+          "group": "navigation@2"
+        }
+      ],
+      "editor/context": [
+        {
+          "command": "yamori.askSelection",
+          "when": "editorHasSelection && resourceScheme == file",
+          "group": "yamori@0"
+        },
+        {
+          "command": "yamori.read",
+          "when": "resourceScheme == file",
+          "group": "yamori"
+        },
+        {
+          "command": "yamori.plan",
+          "when": "resourceScheme == file",
+          "group": "yamori"
+        },
+        {
+          "command": "yamori.reviewChanges",
+          "when": "resourceScheme == file && isWorkspaceTrusted",
+          "group": "yamori"
+        }
+      ],
+      "explorer/context": [
+        {
+          "command": "yamori.read",
+          "when": "!explorerResourceIsFolder && resourceScheme == file",
+          "group": "yamori"
+        },
+        {
+          "command": "yamori.project",
+          "when": "explorerResourceIsFolder",
+          "group": "yamori"
+        },
+        {
+          "command": "yamori.map",
+          "when": "explorerResourceIsFolder",
+          "group": "yamori"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "yamori.openAt",
+          "when": "false"
+        },
+        {
+          "command": "yamori.showSource",
+          "when": "false"
+        },
+        {
+          "command": "yamori.connectClaude",
+          "when": "false"
+        },
+        {
+          "command": "yamori.sendSelectionQuestion",
+          "when": "false"
+        },
+        {
+          "command": "yamori.retrySelectionQuestion",
+          "when": "false"
+        },
+        {
+          "command": "yamori.cancelSelectionQuestion",
+          "when": "false"
+        }
+      ],
+      "comments/commentThread/context": [
+        {
+          "command": "yamori.sendSelectionQuestion",
+          "group": "inline@1",
+          "when": "commentController == yamori-selection"
+        },
+        {
+          "command": "yamori.cancelSelectionQuestion",
+          "group": "inline@2",
+          "when": "commentController == yamori-selection"
+        }
+      ],
+      "comments/commentThread/title": [
+        {
+          "command": "yamori.cancelSelectionQuestion",
+          "group": "navigation@2",
+          "when": "commentController == yamori-selection"
+        },
+        {
+          "command": "yamori.retrySelectionQuestion",
+          "group": "navigation@1",
+          "when": "commentController == yamori-selection && commentThread == yamori-selection-retry"
+        }
+      ]
+    },
+    "keybindings": [
+      {
+        "command": "yamori.read",
+        "key": "ctrl+alt+p",
+        "mac": "cmd+alt+p",
+        "when": "editorTextFocus && !editorReadonly"
+      },
+      {
+        "command": "yamori.plan",
+        "key": "ctrl+alt+shift+p",
+        "mac": "cmd+alt+shift+p",
+        "when": "editorTextFocus"
+      },
+      {
+        "command": "yamori.askSelection",
+        "key": "ctrl+alt+q",
+        "mac": "cmd+alt+q",
+        "when": "editorTextFocus && editorHasSelection && resourceScheme == file"
+      },
+      {
+        "command": "yamori.cancelSelectionQuestion",
+        "key": "escape",
+        "when": "commentEditorFocused && commentController == yamori-selection"
+      }
+    ],
+    "configuration": {
+      "title": "Yamori",
+      "properties": {
+        "yamori.codexPath": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "description": "Optional absolute path to Codex CLI. Otherwise detected automatically."
+        },
+        "yamori.claudePath": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "description": "Optional absolute path to Claude Code CLI. Otherwise detected automatically, including the copy inside Claude Desktop."
+        },
+        "yamori.cursorPath": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "description": "Optional absolute path to the Cursor CLI (cursor-agent). Otherwise detected automatically."
+        },
+        "yamori.tokenBudgetPerFilePerDay": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 0,
+          "description": "Warn before writing or updating Logic when the estimated input would exceed this file’s daily token budget. Counts reported cached reads. Zero disables warnings."
+        },
+        "yamori.refinementSteps": {
+          "type": "integer",
+          "default": 1,
+          "minimum": 0,
+          "maximum": 5,
+          "description": "Maximum refinement steps. In File Flow, review a card explicitly or update a block with a linked risk. Opening a file only generates its missing cards. Reviewers check uncertainty and reading cost before keeping a faithful rewrite. 0 turns refinement off."
+        },
+        "yamori.parallelRequests": {
+          "type": "integer",
+          "default": 6,
+          "minimum": 1,
+          "maximum": 8,
+          "description": "How many requests write one Logic explanation at the same time. Yamori splits a bigger file locally (no AI) into parts made of whole functions and classes; Each request gets its assigned source, a file outline, and relevant context. 1 writes the whole file in one request."
+        },
+        "yamori.generateCardsOnOpen": {
+          "type": "boolean",
+          "default": true,
+          "description": "Fill all missing Logic cards when you open a file in Yamori. Cached cards are reused. Turn off to generate a missing card only when you open it."
+        },
+        "yamori.reviewModel": {
+          "type": "string",
+          "default": "auto",
+          "description": "Model for the reviewers and the review rewrite, which run in the background after the draft is shown. auto uses one tier below your writer, never above it: Sonnet under Opus or Claude's default, or Codex's balanced catalog model (Terra) under its default; if you already chose a smaller writer, reviews use it. main uses your writer's model; or enter an exact model ID."
+        },
+        "yamori.planBudget": {
+          "type": "integer",
+          "default": 6000,
+          "minimum": 2000,
+          "maximum": 20000,
+          "description": "Most tokens of project knowledge sent to the AI when drafting a plan in the Project guide's Plan tab. The slice is outlines and the few pseudocode blocks that match the goal, never source files; it is cut at this limit and the panel says what was left out."
+        },
+        "yamori.planModel": {
+          "type": "string",
+          "default": "main",
+          "enum": [
+            "auto",
+            "main",
+            "fast"
+          ],
+          "enumDescriptions": [
+            "Compatibility alias for main: one draft with your selected model, no automatic escalation.",
+            "Use your selected model for one draft.",
+            "Use the quick model for one draft. Retrying or improving requires an explicit request."
+          ],
+          "description": "Which model drafts plans. main (default) and legacy auto use your selected model once; fast uses the quick model once. No automatic second draft or fallback model.",
+          "scope": "application"
+        },
+        "yamori.agentTools": {
+          "type": "boolean",
+          "default": true,
+          "description": "Allow workspace lookups from the Logic Ask or Edit box in trusted projects. Pseudocode generation uses scoped context without calling tools. Plan and Work manage their own tool access."
+        },
+        "yamori.cache": {
+          "type": "boolean",
+          "default": true,
+          "description": "Save pseudocode on this computer and show it immediately when you reopen an unchanged file, with no model request. A changed file keeps saved text for blocks whose source did not change. Turn off to generate again every time. Yamori: Clear Cached Explanations deletes saved explanations either way. Saved explanations and name flows are kept under about 64 MB; the least recently opened ones are dropped first."
+        },
+        "yamori.autoRefresh": {
+          "type": "string",
+          "enum": [
+            "changedBlocks",
+            "off",
+            "wholeFile"
+          ],
+          "enumDescriptions": [
+            "About 2 seconds after you save, update only the blocks whose code changed. Unchanged blocks are reused from the cache.",
+            "Mark changed blocks Needs update and wait for Update all.",
+            "About 2 seconds after you save a changed file, write every block again."
+          ],
+          "default": "changedBlocks",
+          "markdownDescription": "Update pseudocode after you save a file open in Yamori. Rapid saves are combined, a newer save cancels an update in progress, and nothing runs for large files or during a git rebase or merge."
+        },
+        "yamori.codeLens": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show Yamori's block titles above the code they explain (and an Explain link in mapped files that have no explanation yet). No AI is used."
+        },
+        "yamori.autoNotes": {
+          "type": "boolean",
+          "default": true,
+          "description": "Write AI notes (file purposes, project terms and a project overview) automatically once a folder is mapped, when you open its files, and after rescans. Waits until an AI is set up; asks first for projects with more than 120 files. Notes are tool-free requests and never run project code, so they also work in Restricted Mode."
+        },
+        "yamori.fastModel": {
+          "type": "string",
+          "default": "auto",
+          "description": "Model for quick jobs: the Logic file gist, AI notes, the Overview level (and the Overview written alongside Logic) and picking blocks to review. auto uses Claude Haiku, or the fast model in Codex's catalog; off uses your main model for everything; or enter an exact model ID. Logic explanations and reviews always use your main model."
+        },
+        "yamori.pythonPath": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "description": "Python interpreter for running a function's unit tests in the explanation (Run with a test). Empty uses the Python extension's interpreter for the project, then a .venv, then python3. Real runs execute your project's test code; Yamori asks once per folder and never runs code in Restricted Mode."
+        },
+        "yamori.pseudocodeMirror": {
+          "type": "boolean",
+          "default": false,
+          "description": "Keep plain-text copies of explained files' pseudocode in <project>/.yamori/pseudocode/, with an index of the project, for agents that read files directly. Off by default: Yamori's agent tools do not need it. Turning it on keeps .yamori/ out of git through .git/info/exclude. Off in Restricted Mode."
+        },
+        "yamori.selectionQuestions": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show a native inline question field after highlighting code. Sends the question and exact selected snapshot to read-only Yamori chat only when you press Ask Yamori. Disable to use the selection context-menu action or keyboard shortcut instead."
+        },
+        "yamori.map.followEditor": {
+          "type": "boolean",
+          "default": true,
+          "description": "Layered map: mark the stage and step the editor cursor is in (\"you are here\"), and scroll that step into view when its stage is open. The map never moves to another stage by itself."
+        },
+        "yamori.map.layered": {
+          "type": "boolean",
+          "default": true,
+          "description": "Your System as a layered map: stage cards first, then a stage's steps, then one step's pseudocode, each loaded when you open it, with edges, trace and What changed on demand. Off: the earlier single diagram of every step. Expand all still shows that full diagram."
+        },
+        "yamori.stages.autoUpdate": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "After saves settle (about 2 seconds, longer while an agent edits many files), update only the stages whose code changed: one cheap-model call per affected stage. Off: mark them **Needs update** and wait for **Update changed**."
+        },
+        "yamori.obsidian.vaultPath": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "Obsidian vault for system notes. Empty (default): Yamori uses the vault this project is in, or else the vault Obsidian has open or opened last; with neither, notes go to `.yamori/notes/`. Notes go to `<vault>/Yamori/<repo>/`. Yamori rewrites only the section between `<!-- yamori:start -->` and `<!-- yamori:end -->`."
+        },
+        "yamori.obsidian.auto": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Suggest the Obsidian vault you have open for system notes (you choose; notes are never moved without asking). Off: no suggestion; notes stay in `.yamori/notes/` unless `yamori.obsidian.vaultPath` is set."
+        },
+        "yamori.chatInTerminal": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Chat, plan and ask for changes with your own Claude Code or Codex session in the VS Code terminal (one per project, it stays open). It sees what you have open in the editor and in Yamori, and plans it saves appear on the Plan canvas. Off: use the chat inside the Plan tab and the request box in System."
+        },
+        "yamori.chatAutoStart": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Start your agent session in the terminal by itself when you open Yamori's project panel, without showing it or taking focus, so **Chat** opens at once. It uses no AI until you write to it."
+        },
+        "yamori.agentPlanMode": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Show plans made in your agent's own plan mode (`/plan` in Claude Code, Plan mode in Codex) for this project on Yamori's **Plan** canvas. Yamori reads the new lines of this project's Claude Code and Codex session logs on this computer; no AI is used."
+        }
+      }
+    },
+    "icons": {
+      "yamori-gecko": {
+        "description": "Yamori gecko",
+        "default": {
+          "fontPath": "./media/yamori-icons.woff",
+          "fontCharacter": "\\e001"
+        }
+      }
+    }
+  },
+  "scripts": {
+    "test": "node --test \"test/**/*.test.js\"",
+    "check": "node --check src/extension.js && node --check src/ai/engine.js && node --check src/ai/planning-session.js && node --check src/ai/schemas.js && node --check src/ai/verify.js && node --check src/ai/validation.min.js && node --check src/views/reader.js && node --check src/views/diff-review.js && node --check src/views/logic-workspace.js && node --check src/views/guide.js && node --check src/views/setup.js && node --check src/project/graph.js && node --check src/project/diff-review.js && node --check src/project/reader-workspace.js && node --check src/project/step-preview.js && node --check src/project/token-estimates.js && node --check src/project/plan.js && node --check src/project/mcp.js && node --check src/storage/cache.js && node --check src/project/conversation.js && node --check src/project/sessions.js && node --check src/stages/db.js && node --check src/stages/budget.js && node --check src/stages/generate.js && node --check src/stages/scheduler.js && node --check src/stages/controller.js && node --check src/stages/review.js && node --check src/stages/vault.js && node --check src/stages/mcp-tools.js && node --check src/stages/steer.js && node --check src/views/stages.js && node --check src/stages/system.js && node --check src/project/session-tools.js",
+    "build:validation": "node src/ai/schemas.js",
+    "build:parser": "node src/project/graph.js",
+    "package": "node scripts/package-vsix.mjs"
+  },
+  "files": [
+    "src/",
+    "vendor/",
+    "media/yamori.png",
+    "media/yamori-icons.woff",
+    "examples/",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE",
+    "HISTORY.md"
+  ],
+  "icon": "media/yamori.png",
+  "galleryBanner": {
+    "color": "#0A3C48",
+    "theme": "dark"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/cowana-ai/yamori.git"
+  },
+  "homepage": "https://try-yamori.dev",
+  "bugs": {
+    "url": "https://github.com/cowana-ai/yamori/issues"
+  },
+  "qna": "https://github.com/cowana-ai/yamori/issues",
+  "pricing": "Free",
+  "markdown": "github",
+  "keywords": [
+    "pseudocode",
+    "explain code",
+    "understand code",
+    "code explanation",
+    "code understanding",
+    "code reading",
+    "edit pseudocode",
+    "pseudocode editor",
+    "plan changes",
+    "agentic coding",
+    "code review",
+    "onboarding",
+    "agent",
+    "planning",
+    "Claude Code",
+    "Codex",
+    "ChatGPT",
+    "Cursor",
+    "Kiro",
+    "MCP",
+    "project map",
+    "system map",
+    "math",
+    "machine learning",
+    "AI",
+    "Python",
+    "JavaScript",
+    "TypeScript",
+    "Go",
+    "Rust",
+    "Java"
+  ],
+  "devDependencies": {
+    "@vscode/tree-sitter-wasm": "0.3.1",
+    "@xterm/addon-fit": "^0.11.0",
+    "@xterm/xterm": "^6.0.0",
+    "ajv": "8.20.0",
+    "esbuild": "0.28.2"
+  }
+}
