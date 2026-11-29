@@ -12,7 +12,7 @@ A map of how a project works, every file as numbered pseudocode, and your agent 
 </p>
 
 <p align="center">
-  <img src="media/demo.gif" width="960" alt="Your System in Yamori: a sample project named fieldnotes, with workflows on top and stage cards below. The view zooms into steps, searches for retry, and opens the Gather sources stage.">
+  <img src="media/demo.gif" width="1120" alt="VS Code with Yamori open on nanoGPT. model.py shows class Block, Your System lists the workflows, search finds attention, and Inside GPT draws Block, CausalSelfAttention, and MLP.">
 </p>
 
 <p align="center">
@@ -55,16 +55,20 @@ Open a file and click the gecko at the top right of the editor, or **Yamori** in
 - **Steer** (a trusted workspace only) previews a change across the steps it touches, then applies it or hands it to your agent.
 
 <p align="center">
-  <img src="media/screenshots/system.png" width="960" alt="Your System for a sample project: Inbox and Research workflows above three stages, Gather sources, Choose an angle, and Write the brief, with the files they read and write">
+  <img src="media/screenshots/system.png" width="1120" alt="Your System for nanoGPT in VS Code: the workflow map, with Training runner open on the GPT step, Assembles the full GPT text model from its parts">
 </p>
 
 <p align="center">
-  <img src="media/screenshots/system-search.png" width="960" alt="Search in Your System: the word retry matches Fetch a page, and retry when the first try fails, and that stage is marked">
+  <img src="media/screenshots/system-search.png" width="1120" alt="Search in Your System on nanoGPT: attention matches CausalSelfAttention, Lets each word look back at earlier words in the text">
+</p>
+
+<p align="center">
+  <img src="media/screenshots/system-inside.png" width="1120" alt="Inside GPT in Yamori, drawn from nanoGPT model.py: Block is LayerNorm, CausalSelfAttention, and MLP, stacked 12 times">
 </p>
 
 Looking at the map does not call a model. It reads `.yamori/yamori.db` (SQLite, from the editor; VS Code 1.101 or newer). An update after you save redoes only the stages whose code changed. `yamori.map.layered` turns the layered cards off. **Expand all** still shows the full diagram.
 
-The captures above are the real panel, filled with a sample project called fieldnotes so the map has something to show.
+The pictures are VS Code with Yamori open on [nanoGPT](https://github.com/karpathy/nanoGPT) at `3adf61e`. The map was already in the project; the recording did not call a model.
 
 ## Read, edit, plan
 
