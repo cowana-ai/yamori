@@ -1,4 +1,5 @@
 'use strict';
+const { stepSearch } = require('../views/search');
 // The layered map's replies (yamori.map.layered): small, typed payloads the panel
 // asks for one level at a time, instead of one big state. Each is built from
 // SQLite, the graph and the pseudocode cache only: no model calls, no file reads.
@@ -53,6 +54,22 @@ function stepsPayload(db, graph, explanations, part) {
     });
   }
   return { part, rev: db.rev(), files, stages: stages_ };
+}
+
+// Every step of every part, flat, for search across parts (cached by the controller per rev).
+function searchRows(db, graph, explanations) {
+  const rows = [];
+  for (const workflow of db.workflows()) {
+    const payload = stepsPayload(db, graph, explanations, workflow.id), names = new Map(db.stages(workflow.id).map(stage => [stage.id, stage.name]));
+    for (const stage of db.stages(workflow.id)) for (const row of payload.stages[stage.id] || []) rows.push({ ...row, file: payload.files[row.f], part: workflow.id, partName: workflow.name, stage: stage.id, stageName: names.get(stage.id) || '' });
+  }
+  return rows;
+}
+// Ranked steps for a query over those rows (the webview's rank(), all parts).
+function searchPayload(rows, q, rev) {
+  const finder = stepSearch(), words = finder.queryWords(q);
+  const hits = finder.rank(rows, words, row => finder.stepFields(row, row.stageName, String(row.file || '').split('/').pop()));
+  return { q, scope: 'all', rev, hits: hits.map(({ item }) => ({ part: item.part, partName: item.partName, stage: item.stage, stageName: item.stageName, position: item.position, what: item.what, symbol: item.symbol, file: item.file, line: item.line_start })) };
 }
 
 // One step up close: its pseudocode sections by line range, what kind of code it is,
@@ -192,4 +209,4 @@ function expandPayload(db, graph, notes, part, links = {}) {
     partCalls: links.links, partBuiltFrom: links.builtFrom, partLayers: links.layers, partData: links.data };
 }
 
-module.exports = { stepsPayload, changesPayload, changePayload, stageEdges, edgesPayload, tracePayload, herePayload, systemPayload, stagePayload, stepPayload, expandPayload };
+module.exports = { stepsPayload, changesPayload, changePayload, stageEdges, edgesPayload, tracePayload, herePayload, systemPayload, stagePayload, stepPayload, expandPayload, searchRows, searchPayload };

@@ -1,6 +1,7 @@
 'use strict';
 const { gridLayout, flowArrows, routeEdge, pathOf, createLayeredView } = require('./map-view');
 const { createCanvas } = require('./canvas');
+const { stepSearch } = require('./search');
 const { FRAME, frameColumns, frameLayout, framePath, routeRects, nextLevel, sizeLevel, inView } = require('./map-scene');
 // Stages inside Yamori's main panel (the project panel's Stages tab).
 // The stage graph stays on top; a stage card (and anything opened from it)
@@ -208,6 +209,23 @@ body.vscode-light:not([data-palette="slate"]) #stages-view .st-kind, body[data-p
 #stages-view .st-mapbox-members { margin: 4px 0 0; padding-left: 14px; font-size: 11.5px; }
 #stages-view .st-mapbox-members li { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 20px; }
 #stages-view .st-map-seq { fill: none; stroke: var(--read-muted); stroke-width: 1; opacity: .45; }
+#stages-view .st-map-search { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 6px 0 8px; }
+#stages-view .st-map-search input[type=search] { flex: 1 1 220px; max-width: 420px; padding: 5px 8px; font-size: 13px; background: var(--vscode-input-background, var(--map-card)); color: var(--vscode-input-foreground, var(--read-ink)); border: 1px solid var(--vscode-input-border, var(--map-border)); }
+#stages-view .st-map-search input[type=search]:focus { outline: 2px solid var(--map-focus); outline-offset: -1px; }
+#stages-view .st-map-results { position: absolute; left: 0; top: 100%; z-index: 6; width: min(520px, 100%); max-height: 320px; overflow: auto; margin: 2px 0 0; padding: 4px 0; list-style: none; background: var(--read-page); border: 1px solid var(--map-border); box-shadow: 0 8px 24px rgba(0,0,0,.35); }
+#stages-view .st-map-results .grp { padding: 6px 10px 2px; font-size: 11px; font-weight: 600; color: var(--read-muted); text-transform: uppercase; letter-spacing: .04em; }
+#stages-view .st-map-results button { display: block; width: 100%; text-align: left; border: 0; background: none; color: var(--read-ink); padding: 4px 10px 4px 18px; font-size: 12.5px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#stages-view .st-map-results button.active, #stages-view .st-map-results button:hover { background: color-mix(in srgb, var(--map-focus) 22%, transparent); }
+#stages-view .st-map-results code { color: var(--read-muted); font-size: 11px; margin-left: 6px; }
+#stages-view .st-map-hits { margin-left: auto; padding: 0 6px; border-radius: 9px; font: 600 11px ui-monospace, monospace; background: var(--map-focus); color: var(--vscode-button-foreground, #fff); }
+#stages-view .st-map-cell.dim.nohit, #stages-view .st-frame-bg.dim.nohit, #stages-view .st-frame-headcard.dim.nohit { opacity: .3; }
+#stages-view .st-box.faded { opacity: .3; }
+#stages-view .st-box.hit .st-mapbox { outline: 2px solid var(--map-focus); outline-offset: -2px; }
+#stages-view .st-box.current .st-mapbox { background: color-mix(in srgb, var(--map-focus) 24%, var(--map-card)); }
+#stages-view .st-box.onpath .st-mapbox { outline: 1px dashed var(--map-focus); outline-offset: -2px; }
+#stages-view .st-box.onpath .st-mapbox::after { content: 'on path'; position: absolute; right: 6px; top: 4px; font-size: 10.5px; color: var(--read-muted); }
+#stages-view .st-mapbox { position: relative; }
+body.vscode-high-contrast #stages-view .st-box.faded, body.vscode-high-contrast #stages-view .st-map-cell.dim.nohit { opacity: .5; }
 #stages-view .st-map-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 #stages-view .st-map-strip { display: flex; gap: 4px; overflow-x: auto; height: 48px; align-items: center; border-bottom: 1px solid var(--map-border); margin-bottom: 8px; }
 #stages-view .st-map-chipstage { white-space: nowrap; font-size: 11.5px; border: 1px solid var(--map-border); border-left: 3px solid var(--stripe); background: var(--map-card); padding: 3px 8px; }
@@ -472,36 +490,6 @@ function layeredLayout(nodes, edges, { width = 220, height = 100, gapX = 90, gap
   alone.forEach((id, index) => positions.set(id, { x: (index % perRow) * (width + gapX), y: below + Math.floor(index / perRow) * (height + gapY), layer: index % perRow }));
   const rows = alone.length ? Math.ceil(alone.length / perRow) : 0;
   return { positions, width: Math.max(hasChain ? columns.length : 0, Math.min(alone.length, perRow)) * (width + gapX) - gapX, height: ((hasChain ? tallest : 0) + rows) * (height + gapY) - gapY + (rows && hasChain ? 24 : 0) };
-}
-
-// Loose word search over a part's steps, for the search bar in Your System:
-// lower case, simple endings dropped ("selection" finds "selects"), one typo
-// allowed in longer words, and a few plain verbs that mean the same thing.
-function stepSearch() {
-  const stem = word => word.length > 4 ? word.replace(/(ations?|ions?|ings?|ers?|ed|es|s)$/, '') || word : word;
-  const queryWords = text => String(text || '').toLowerCase().split(/[^a-z0-9]+/).filter(word => word.length > 1).map(stem);
-  const tokensOf = text => String(text || '').replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean).map(stem);
-  const SAME = [['select', 'pick', 'choose', 'chosen', 'winner'], ['save', 'write', 'store', 'persist'], ['load', 'read', 'open'], ['fetch', 'download', 'scrape', 'get'], ['delete', 'remove', 'drop'], ['retry', 'again', 'repeat'], ['limit', 'cap', 'max', 'most'], ['error', 'fail', 'exception'], ['rank', 'score', 'sort'], ['check', 'validate', 'verify'], ['ask', 'prompt'], ['search', 'find', 'query']].map(group => group.map(stem));
-  function near(a, b) {
-    if (a === b || b.startsWith(a) || (a.length >= 4 && a.startsWith(b) && b.length >= 4)) return true;
-    if (a.length < 5 || Math.abs(a.length - b.length) > 1) return false;
-    let edits = 0, i = 0, j = 0;
-    while (i < a.length && j < b.length) { if (a[i] === b[j]) { i++; j++; continue; } if (++edits > 1) return false; if (a.length > b.length) i++; else if (b.length > a.length) j++; else { i++; j++; } }
-    return edits + (a.length - i) + (b.length - j) <= 1;
-  }
-  const close = (word, token) => near(word, token) || SAME.some(group => group.some(other => near(word, other)) && group.some(other => near(other, token)));
-  // Items that have the most of the words (at least half), best first.
-  function find(items, words, textOf) {
-    const scored = items.map((item, order) => {
-      const tokens = tokensOf(textOf(item));
-      return { item, order, exact: words.filter(word => tokens.some(token => near(word, token))).length, score: words.filter(word => tokens.some(token => close(word, token))).length };
-    });
-    const best = Math.max(0, ...scored.map(item => item.score));
-    if (best < Math.max(1, Math.ceil(words.length / 2))) return [];
-    return scored.filter(item => item.score === best).sort((a, b) => b.exact - a.exact || a.order - b.order).map(item => item.item);
-  }
-  const matches = (text, words) => tokensOf(text).some(token => words.some(word => close(word, token)));
-  return { queryWords, find, matches, close, tokensOf };
 }
 
 // The layered map's side of the map/* protocol (yamori.map.layered): asks for one
@@ -1473,7 +1461,7 @@ function mountStages(root, post) {
   const layered = createLayeredView({ h, s, act, link, go, muted, spacer, plural, fileName, KIND, send, mapClient, ui, root, doc, diffBlock, lineDiff,
     getState: () => state, render: () => render(), empty: () => empty(), partFlowView: part => partFlowView(part) });
   function render() {
-    const active = doc.activeElement, keep = active && /^st-(note|why|intent|system-note|flowsearch)$/.test(active.id || '') ? { id: active.id, value: active.value, start: active.selectionStart, end: active.selectionEnd } : undefined;
+    const active = doc.activeElement, keep = active && /^st-(note|why|intent|system-note|flowsearch|map-search)$/.test(active.id || '') ? { id: active.id, value: active.value, start: active.selectionStart, end: active.selectionEnd } : undefined;
     const scrollTop = root.scrollTop;
     root.replaceChildren(...(state.layered ? layered.body() : body()).flat(Infinity).filter(Boolean));
     root.scrollTop = scrollTop;
@@ -1592,6 +1580,7 @@ function mountStages(root, post) {
   });
   root.addEventListener('input', event => {
     const id = event.target.id;
+    if (state.layered && layered.input?.(event)) return;
     if (id === 'st-note') ui.noteDraft = event.target.value;
     if (id === 'st-system-note') ui.systemDraft = event.target.value;
     if (id === 'st-intent') ui.intentDraft = event.target.value;

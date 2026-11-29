@@ -2,6 +2,7 @@
 // In the webview these come from the page script (stagesClient); in Node from their modules.
 const { createCanvas } = require('./canvas');
 const { FRAME, frameLayout, framePath, routeRects, nextLevel, sizeLevel, inView } = require('./map-scene');
+const { stepSearch } = require('./search');
 // The layered map (yamori.map.layered): the System layer (stage cards of one part),
 // and later the Stage, Step, Trace and What changed layers. It lives in the stage
 // webview: stagesClient() puts these functions into the page script, and
@@ -101,6 +102,7 @@ function createLayeredView(env) {
         badge && badge.kind !== 'here' ? h('span', { class: 'st-badge st-map-badge ' + badge.kind }, badge.text) : undefined,
         // Shown by the .here class only when no stronger badge is on the card.
         !item.pending && !item.stale ? h('span', { class: 'st-badge st-map-badge here st-map-herebadge' }, hereText()) : undefined,
+        extra.hits ? h('span', { class: 'st-map-hits', 'aria-label': matchText(extra.hits) }, String(extra.hits)) : undefined,
         h('span', { class: 'st-map-gist' }, extra.summary || item.gist),
         h('span', { class: 'st-map-io' }, io),
         h('span', { class: 'st-map-meta' }, plural(item.steps, 'step') + (item.files[0] ? ' · ' + fileName(item.files[0]) + (item.fileCount > 1 ? ' +' + (item.fileCount - 1) : '') : ''))),
@@ -301,9 +303,11 @@ function createLayeredView(env) {
   // The look the current layer asks for: selection, dimming, changed cards, edges on demand.
   function applyStyles(sys) {
     const { selected, dimOf = () => undefined, overlay = () => [], extraOf } = scene.styleOpts || {};
+    const found = searchState(sys);
     sys.stages.forEach((item, index) => {
       const frame = scene.frames.get(item.id); if (!frame) return;
-      const extra = { selected: item.id === selected, dim: dimOf(item, index), ...(extraOf ? extraOf(item) : {}) };
+      const hits = found.byStage.get(item.id) || 0;
+      const extra = { selected: item.id === selected, dim: dimOf(item, index) || (found.active && !hits ? 'nohit' : undefined), ...(hits ? { hits } : {}), ...(extraOf ? extraOf(item) : {}) };
       const look = JSON.stringify([extra, isHere(item.id), data.here?.others, frame.mode]);
       if (look !== frame.look) {
         frame.look = look;
@@ -313,7 +317,9 @@ function createLayeredView(env) {
       if (frame.bg) frame.bg.setAttribute('class', 'st-frame-bg' + (extra.dim ? ' dim ' + extra.dim : '') + (extra.selected ? ' on' : ''));
     });
     for (const box of scene.boxes.values()) {
-      box.fo.setAttribute('class', 'st-box' + (dimOf(sys.stages[box.index], box.index) ? ' dim' : ''));
+      const keys = [box.row, ...box.members].map(row => box.stage + '|' + row.position), refs = [box.row, ...box.members].map(row => row.file + '#' + row.symbol);
+      const hit = keys.some(key => found.keys.has(key)), current = keys.includes(found.current), onPath = !hit && refs.some(ref => found.path.has(ref));
+      box.fo.setAttribute('class', 'st-box' + (dimOf(sys.stages[box.index], box.index) ? ' dim' : '') + (hit ? ' hit' : '') + (current ? ' current' : '') + (onPath ? ' onpath' : '') + (found.active && !hit && !onPath ? ' faded' : ''));
       box.fo.children[0]?.classList?.toggle('selected', ui.mapStep === box.row.position && ui.mapStage === box.stage);
     }
     scene.overlay.replaceChildren(...overlay().filter(edge => edge.points).map(edge => s('path', { d: pathOf(edge.points), class: 'st-map-edge ' + edge.kind, 'marker-end': 'url(#st-map-arrow-' + (edge.kind === 'trace' ? 'in' : edge.kind) + ')' }, edge.title ? s('title', {}, edge.title) : undefined)));
@@ -324,6 +330,7 @@ function createLayeredView(env) {
     return h('div', { class: 'st-frame-headcard' + (extra.selected ? ' on' : '') + (extra.dim ? ' dim ' + extra.dim : ''), style: '--stripe:' + color(index) },
       h('button', { class: 'st-map-headbtn', data: { act: 'mapStage', id: item.id }, 'aria-label': 'Stage ' + (index + 1) + ' of ' + sys.stages.length + ', ' + item.name + ', ' + plural(item.steps, 'step') }, h('span', { class: 'st-map-num' }, String(index + 1)), ' ', h('b', {}, item.name)),
       badge && badge.kind !== 'here' ? h('span', { class: 'st-badge st-map-badge ' + badge.kind }, badge.text) : undefined,
+      extra.hits ? h('span', { class: 'st-map-hits', 'aria-label': matchText(extra.hits) }, String(extra.hits)) : undefined,
       handOpen(sys.part, item.id) ? act('mapChev', { id: item.id }, '▾', { class: 'st-map-chev', title: 'Fold this stage (Space)', 'aria-expanded': 'true' }) : undefined);
   }
   // The canvas for a part, styled for the current layer. Rebuilt only when its stages,
@@ -627,8 +634,137 @@ function createLayeredView(env) {
       return [header(sys), notices(sys), changesLayer(sys)];
     }
     if (openStageCard && ui.mapStepOpen !== undefined) { const row = data.stage?.steps?.find(item => item.position === ui.mapStepOpen); return [header(sys), breadcrumb(sys, openStageCard, row?.symbol || 'step ' + (ui.mapStepOpen + 1)), notices(sys), stepLayer(sys)]; }
-    if (openStageCard) return [header(sys), breadcrumb(sys, openStageCard), notices(sys), stageLayer(sys)];
-    return [header(sys), ui.mapToast ? h('p', { class: 'st-notice', role: 'status' }, ui.mapToast) : undefined, notices(sys), legend(sys), oldLayoutNotice(sys), mapCanvas(sys), hereStatus(sys)];
+    if (openStageCard) return [header(sys), breadcrumb(sys, openStageCard), notices(sys), searchBar(sys), stageLayer(sys)];
+    return [header(sys), ui.mapToast ? h('p', { class: 'st-notice', role: 'status' }, ui.mapToast) : undefined, notices(sys), legend(sys), oldLayoutNotice(sys), searchBar(sys), mapCanvas(sys), hereStatus(sys)];
+  }
+
+  // --- Search: every step of the part (or every part), ranked; the canvas shows the hits ---
+  const finder = stepSearch();
+  const matchText = n => n + (n === 1 ? ' match' : ' matches');
+  let searchMemo;
+  // The ranked hits for the query: [{ part, stage, stageName, position, what, symbol, file, line }].
+  function searchHits(sys) {
+    const words = finder.queryWords(ui.mapQuery);
+    if (!words.length) return [];
+    if (ui.mapSearchAll) return data.search && data.search.q === ui.mapQuery ? data.search.hits : [];
+    const steps = data.steps?.part === sys.part ? data.steps : undefined;
+    if (!steps) return [];
+    const key = JSON.stringify([ui.mapQuery, sys.part, steps.rev]);
+    if (searchMemo?.key === key) return searchMemo.hits;
+    const entries = sys.stages.flatMap(stage => (steps.stages[stage.id] || []).map(row => ({ stage: stage.id, stageName: stage.name, row: { ...row, file: steps.files[row.f] } })));
+    const hits = finder.rank(entries, words, entry => finder.stepFields(entry.row, entry.stageName, fileName(entry.row.file)))
+      .map(({ item }) => ({ part: sys.part, stage: item.stage, stageName: item.stageName, position: item.row.position, what: item.row.what, symbol: item.row.symbol, file: item.row.file, line: item.row.line_start }));
+    searchMemo = { key, hits };
+    return hits;
+  }
+  const hitIndex = (hits, index) => hits.length ? ((index % hits.length) + hits.length) % hits.length : undefined;
+  // What the canvas shows for the search: hit counts per stage, hit keys, the current hit and its path.
+  function searchState(sys) {
+    const hits = searchHits(sys).filter(hit => hit.part === sys.part), active = finder.queryWords(ui.mapQuery).length > 0;
+    const byStage = new Map(), keys = new Set(), path = new Set();
+    for (const hit of hits) { byStage.set(hit.stage, (byStage.get(hit.stage) || 0) + 1); keys.add(hit.stage + '|' + hit.position); }
+    const all = searchHits(sys), current = ui.mapHit !== undefined ? all[hitIndex(all, ui.mapHit)] : undefined;
+    const calls = data.calls?.part === sys.part ? data.calls.calls : undefined;
+    const pathFrom = current?.part === sys.part ? current.file + '#' + current.symbol : undefined;
+    if (pathFrom && calls) {
+      const callers = new Map();
+      for (const [from, to] of Object.entries(calls)) for (const target of to) (callers.get(target) || callers.set(target, []).get(target)).push(from);
+      const walk = (start, next, hops) => { let level = [start]; for (let hop = 0; hop < hops && level.length; hop++) { const out = []; for (const ref of level) for (const other of (next(ref) || [])) if (!path.has(other) && other !== start) { path.add(other); out.push(other); } level = out; } };
+      walk(pathFrom, ref => callers.get(ref), 6); walk(pathFrom, ref => calls[ref], 1);
+    }
+    return { active, byStage, keys, path, current: current?.part === sys.part ? current.stage + '|' + current.position : undefined, count: hits.length };
+  }
+  function searchBar(sys) {
+    const hits = searchHits(sys), active = finder.queryWords(ui.mapQuery).length > 0, stagesHit = new Set(hits.map(hit => hit.part + '|' + hit.stage)).size;
+    const current = ui.mapHit !== undefined ? hitIndex(hits, ui.mapHit) : undefined;
+    const pending = active && ui.mapSearchAll && !(data.search && data.search.q === ui.mapQuery);
+    const count = !active ? undefined : pending ? 'Searching every part…' : hits.length ? matchText(hits.length) + ' in ' + plural(stagesHit, 'stage') + (current !== undefined ? ' · ' + (current + 1) + ' of ' + hits.length : '') : 'No match';
+    let group;
+    const options = ui.mapDrop && hits.length ? hits.map((hit, index) => {
+      const head = hit.part + '|' + hit.stage, out = [];
+      if (head !== group) { group = head; out.push(h('li', { class: 'grp', role: 'presentation' }, (ui.mapSearchAll && hit.part !== sys.part ? hit.partName + ' · ' : '') + hit.stageName)); }
+      out.push(h('li', { role: 'presentation' }, h('button', { id: 'st-map-hit-' + index, role: 'option', class: index === (ui.mapDropActive || 0) ? 'active' : '', 'aria-selected': String(index === (ui.mapDropActive || 0)), tabindex: -1, data: { act: 'mapHitPick', index } }, hit.what || hit.symbol, h('code', {}, hit.symbol))));
+      return out;
+    }) : undefined;
+    return h('div', { class: 'st-map-search', role: 'search' },
+      h('input', { id: 'st-map-search', type: 'search', value: ui.mapQuery || '', placeholder: 'Find a step, e.g. pick topic', 'aria-label': 'Find steps (/)', autocomplete: 'off', spellcheck: 'false', role: 'combobox', 'aria-expanded': String(!!options), 'aria-controls': 'st-map-results', 'aria-activedescendant': options ? 'st-map-hit-' + (ui.mapDropActive || 0) : undefined }),
+      sys.parts.length > 1 ? h('label', { class: 'st-muted' }, h('input', { type: 'checkbox', id: 'st-map-searchall', checked: ui.mapSearchAll ? 'checked' : undefined }), ' All parts') : undefined,
+      count ? h('span', { class: 'st-muted', role: 'status' }, count) : undefined,
+      hits.length > 1 ? [act('mapHitGo', { by: -1 }, '↑', { title: 'Previous match (Shift+Enter)' }), act('mapHitGo', { by: 1 }, '↓', { title: 'Next match (Enter, F3)' })] : undefined,
+      options ? h('ul', { id: 'st-map-results', class: 'st-map-results', role: 'listbox', 'aria-label': 'Matches by stage' }, options) : undefined);
+  }
+  let searchTimer;
+  function input(event) {
+    if (event.target.id !== 'st-map-search') return false;
+    const value = event.target.value;
+    ui.mapQuery = value;
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => {
+      const sys = system(); if (!sys) return;
+      // The view before the search, for Esc twice.
+      if (value.trim() && !ui.mapSearchBefore && scene) ui.mapSearchBefore = { view: scene.canvas.view, open: [...(ui.mapOpenFrames[sys.part] || [])] };
+      ui.mapHit = undefined; ui.mapDrop = !!value.trim(); ui.mapDropActive = 0;
+      if (ui.mapSearchAll && value.trim()) mapClient.ask('search', { q: value, scope: 'all' });
+      render();
+      const hits = searchHits(sys);
+      if (value.trim()) announce(hits.length ? matchText(hits.length) + ' in ' + plural(new Set(hits.map(hit => hit.stage)).size, 'stage') : 'No match');
+    }, 80);
+    return true;
+  }
+  // Make a hit current: open its frame, zoom to k ≥ 1.45 and centre its box (beside the panel).
+  function goToHit(index) {
+    const sys = system(); if (!sys) return;
+    const hits = searchHits(sys); if (!hits.length) return;
+    ui.mapHit = hitIndex(hits, index); ui.mapDropActive = ui.mapHit;
+    const hit = hits[ui.mapHit];
+    if (hit.part !== sys.part) { ui.mapPendingHit = hit; ui.mapStage = undefined; mapClient.ask('open', { part: hit.part }); render(); return; }
+    focusHit(sys, hit);
+  }
+  function focusHit(sys, hit) {
+    if (!scene) { render(); return; }
+    if (!(data.calls?.part === sys.part && data.calls.rev === sys.rev)) mapClient.ask('calls', { part: sys.part }, sys.rev);
+    const k = Math.max(scene.canvas.view.k, 1.45);
+    if (!handOpen(sys.part, hit.stage)) ui.mapOpenFrames[sys.part] = [...(ui.mapOpenFrames[sys.part] || []), hit.stage];
+    scene.hold = Date.now() + 600;
+    if (!ui.mapExpanded) scene.level = 'L2';
+    render();
+    const box = [...scene.boxes.values()].find(item => item.stage === hit.stage && (item.row.position === hit.position || item.members.some(member => member.position === hit.position)));
+    if (box) scene.canvas.centre(box.rect, { right: panelRoom(), k, animate: true });
+    announce('Match ' + (ui.mapHit + 1) + ': ' + (hit.what || hit.symbol) + ', in ' + hit.stageName);
+  }
+  function openHit(index) {
+    const sys = system(), hits = sys ? searchHits(sys) : []; if (!hits.length) return;
+    const hit = hits[hitIndex(hits, index)];
+    if (hit.part !== sys.part) { goToHit(index); return; }
+    openStage(hit.stage); ui.mapStep = hit.position; render();
+  }
+  function clearSearch() {
+    const before = ui.mapSearchBefore, sys = system();
+    ui.mapQuery = ''; ui.mapHit = undefined; ui.mapDrop = false; ui.mapSearchBefore = undefined;
+    if (before && sys) ui.mapOpenFrames[sys.part] = before.open;
+    render();
+    if (before && scene) { scene.hold = Date.now() + 400; scene.level = nextLevel(before.view.k, 'L0'); scene.sig = ''; render(); scene.canvas.setView(before.view, { animate: true }); }
+    // render() keeps a focused field's text; the search box is empty now.
+    const field = root.querySelector('#st-map-search'); if (field) field.value = '';
+    announce('Search cleared');
+  }
+  function searchKey(event) {
+    const target = event.target, inBox = target.id === 'st-map-search', typing = /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName);
+    if (!typing && (event.key === '/' || ((event.ctrlKey || event.metaKey) && (event.key === 'f' || event.key === 'F'))) && system()) { event.preventDefault(); root.querySelector('#st-map-search')?.focus(); return true; }
+    const active = finder.queryWords(ui.mapQuery).length > 0;
+    if (event.key === 'F3' && active) { event.preventDefault(); goToHit((ui.mapHit ?? -1) + (event.shiftKey ? -1 : 1)); return true; }
+    if (!inBox) return false;
+    const sys = system(), hits = sys ? searchHits(sys) : [];
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { if (!hits.length) return true; event.preventDefault(); ui.mapDrop = true; ui.mapDropActive = hitIndex(hits, (ui.mapDropActive || 0) + (event.key === 'ArrowDown' ? 1 : -1)); render(); root.querySelector('#st-map-hit-' + ui.mapDropActive)?.scrollIntoView?.({ block: 'nearest' }); return true; }
+    if (event.key === 'Enter' && event.altKey) { event.preventDefault(); openHit(ui.mapDrop ? ui.mapDropActive || 0 : ui.mapHit ?? 0); return true; }
+    if (event.key === 'Enter') {
+      event.preventDefault(); if (!hits.length) return true;
+      if (event.shiftKey) { ui.mapDrop = false; goToHit((ui.mapHit ?? 0) - 1); return true; }
+      if (ui.mapDrop) { ui.mapDrop = false; goToHit(ui.mapDropActive || 0); return true; }
+      goToHit((ui.mapHit ?? -1) + 1); return true;
+    }
+    if (event.key === 'Escape') { event.preventDefault(); if (ui.mapDrop) { ui.mapDrop = false; render(); } else if (ui.mapQuery) clearSearch(); return true; }
+    return false;
   }
 
   // Clicks the layered map handles itself; anything else goes to the controller.
@@ -664,6 +800,8 @@ function createLayeredView(env) {
       case 'mapStage': { if (scene?.canvas.justDropped()) return true; const onCanvas = !!target.closest?.('.st-canvas2'); openStage(d.id); if (d.id && onCanvas) zoomToStage(d.id); return true; }
       case 'mapZoom': scene?.canvas.zoomAt(Number(d.by)); return true;
       case 'mapChev': toggleFrame(d.id); return true;
+      case 'mapHitPick': ui.mapDrop = false; if (event?.altKey) openHit(Number(d.index)); else goToHit(Number(d.index)); return true;
+      case 'mapHitGo': ui.mapDrop = false; goToHit((ui.mapHit ?? (Number(d.by) > 0 ? -1 : 0)) + Number(d.by)); return true;
       case 'mapBox': { if (scene?.canvas.justDropped()) return true; if (ui.mapStage !== d.stage) openStage(d.stage); ui.mapStep = Number(d.position); send('jump', { file: d.file, line: Number(d.line), endLine: Number(d.end) || undefined, preserveFocus: true }); render(); root.querySelector('.st-map-row.on')?.scrollIntoView?.({ block: 'nearest' }); return true; }
       case 'mapFit': fitScene(true); return true;
       case 'mapResetLayout': { const sys = system(); if (!sys) return true; const key = layoutKey(sys.part, 'overview'); ui.mapLayouts[key] = {}; send('layout', { key, reset: true }); scene.sig = ''; render(); setTimeout(() => fitScene(true), 30); return true; }
@@ -718,6 +856,7 @@ function createLayeredView(env) {
   }
   function key(event) {
     const target = event.target, typing = /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName);
+    if (searchKey(event)) return true;
     if (!typing && moveKey(event)) return true;
     if (!typing && ui.mapTrace && event.key === 'Escape') { event.preventDefault(); endTrace(); return true; }
     if (!typing && (event.key === 't' || event.key === 'T') && !event.metaKey && !event.ctrlKey && ui.mapStage) {
@@ -749,6 +888,7 @@ function createLayeredView(env) {
   }
   function change(event) {
     if (event.target.id === 'st-map-filter') { ui.mapFilter = event.target.value; render(); return true; }
+    if (event.target.id === 'st-map-searchall') { ui.mapSearchAll = !!event.target.checked; ui.mapHit = undefined; if (ui.mapSearchAll && ui.mapQuery) mapClient.ask('search', { q: ui.mapQuery, scope: 'all' }); render(); return true; }
     if (event.target.id !== 'st-map-part') return false;
     ui.mapStage = undefined; mapClient.ask('open', { part: event.target.value }); render();
     return true;
@@ -761,6 +901,7 @@ function createLayeredView(env) {
       if (ui.mapStage) mapClient.ask('edges', { part: partNow(), stage: ui.mapStage }, message.rev);
       if (ui.mapChanges) mapClient.ask('changes', { part: partNow() }, message.rev);
       if (data.steps) mapClient.ask('steps', { part: partNow() }, message.rev);
+      if (data.calls) mapClient.ask('calls', { part: partNow() }, message.rev);
       if (ui.mapStepOpen !== undefined) mapClient.ask('step', { part: partNow(), stage: ui.mapStage, position: ui.mapStepOpen }, message.rev);
       if (ui.mapExpanded) mapClient.ask('expand', { part: partNow(), on: true }, message.rev);
       return;
@@ -772,6 +913,10 @@ function createLayeredView(env) {
       const sys = system();
       // Every step of the part, for zooming in: fetched while idle, cached by rev.
       if (sys && message.type !== 'map/steps' && !(data.steps?.part === sys.part && data.steps.rev === sys.rev)) { const idle = globalThis.requestIdleCallback || (callback => setTimeout(callback, 200)); idle(() => { const now = system(); if (now && !(data.steps?.part === now.part && data.steps.rev === now.rev)) askSteps(now); }); }
+      // A hit in another part: once that part's steps are here, go to it.
+      const pendingHit = ui.mapPendingHit;
+      if (pendingHit && sys?.part === pendingHit.part && data.steps?.part === sys.part) { ui.mapPendingHit = undefined; render(); focusHit(sys, pendingHit); return; }
+      if (pendingHit && sys?.part === pendingHit.part && message.type === 'map/system') askSteps(sys);
       if (sys?.layouts && !ui.mapLayoutsLoaded?.[sys.part]) { ui.mapLayoutsLoaded = { ...(ui.mapLayoutsLoaded || {}), [sys.part]: true }; for (const [key, value] of Object.entries(sys.layouts)) if (!(key in ui.mapLayouts)) ui.mapLayouts[key] = value; }
       render();
     }
@@ -795,7 +940,7 @@ function createLayeredView(env) {
     const card = event.target.closest?.('.st-map-card');
     if (card) setTimeout(() => { const first = data.stage?.stage === card.dataset.id ? data.stage.steps[0] : undefined; if (first) send('jump', { file: first.file, line: first.line_start || 1, endLine: first.line_end || undefined }); }, 150);
   });
-  return { body, click, key, change, receive };
+  return { body, click, key, change, receive, input };
 }
 
 module.exports = { gridLayout, flowArrows, routeEdge, pathOf, createLayeredView };

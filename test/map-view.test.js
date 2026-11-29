@@ -142,7 +142,7 @@ async function bigMap({ frames } = {}) {
   const stages = Array.from({ length: 12 }, (_, index) => ({ id: 's' + index, position: index, name: 'Stage ' + index, gist: 'g', input: 'i', output: 'o', steps: 50, files: ['f' + index + '.py'], fileCount: 1 }));
   view.receive({ type: 'map/system', req: 0, part: 'p', parts: [{ id: 'p', name: 'P' }], stages, rev: 1 });
   const rows = {};
-  stages.forEach((stage, s) => { rows[stage.id] = Array.from({ length: 50 }, (_, i) => ({ position: i, what: 'Step ' + i + ' of stage ' + s + ' does a thing', symbol: 'fn' + i, f: s, line_start: i * 10 + 1, line_end: i * 10 + 9, ...(i % 7 === 3 ? { depth: 1 } : {}) })); });
+  stages.forEach((stage, s) => { rows[stage.id] = Array.from({ length: 50 }, (_, i) => ({ position: i, what: 'Step ' + i + ' of stage ' + s + ' does a thing', symbol: i === 7 && (s === 2 || s === 5) ? 'scrape_page' : 'fn' + i, f: s, line_start: i * 10 + 1, line_end: i * 10 + 9, ...(i % 7 === 3 ? { depth: 1 } : {}) })); });
   view.receive({ type: 'map/steps', req: 0, part: 'p', rev: 1, files: stages.map(stage => stage.files[0]), stages: rows });
   const tick = () => new Promise(resolve => setTimeout(resolve, 15));
   await tick();
@@ -302,5 +302,42 @@ test('keyboard drag: M, arrows, Enter saves; Esc cancels', async () => {
     await map.tick();
     assert.deepEqual(map.frameAt('s1'), { x: start.x + 16, y: start.y + 8 }, 'Esc puts it back');
     assert.ok(!map.posts.slice(count).some(message => message.type === 'layout'), 'nothing saved');
+  } finally { map.done(); }
+});
+
+test('search on the canvas: badges and fading, Enter zooms to and centres the hit, Esc twice restores the view', async () => {
+  const map = await bigMap();
+  try {
+    const before = map.world.getAttribute('transform');
+    const type = async value => { const field = map.root.querySelector('#st-map-search'); field.value = value; map.root.dispatch('input', { target: field }); await new Promise(resolve => setTimeout(resolve, 120)); };
+    const press = (key, extra = {}) => map.root.dispatch('keydown', { key, target: map.root.querySelector('#st-map-search'), ...extra });
+    await type('scrape page');
+    const badges = map.root.querySelectorAll('.st-map-hits');
+    assert.equal(badges.length, 2, 'two stages have hits');
+    assert.equal(map.root.querySelectorAll('.st-map-cell').filter(cell => cell.classList.contains('nohit')).length, 10, 'the rest fade');
+    assert.equal(map.root.querySelector('#st-map-results').querySelectorAll('button').length, 2, 'the dropdown lists the hits');
+    assert.ok(map.root.querySelector('.st-map-search').querySelectorAll('span').some(node => /2 matches in 2 stages/.test(node.children?.[0]?.text || '')), 'the count');
+    press('Escape');
+    await map.tick();
+    assert.ok(!map.root.querySelector('#st-map-results'), 'Esc once closes the dropdown');
+    assert.equal(map.root.querySelector('#st-map-search').value, 'scrape page', 'and keeps the query');
+    press('Enter');
+    await new Promise(resolve => setTimeout(resolve, 400));
+    const v = map.current();
+    assert.ok(v.k >= 1.45, 'zoomed to the steps');
+    const current = map.root.querySelectorAll('.st-box').find(node => node.classList.contains('current'));
+    assert.ok(current, 'the hit is current');
+    assert.equal(current.dataset.drag, 'step:f2.py#scrape_page');
+    const cx = (+current.getAttribute('x') + +current.getAttribute('width') / 2) * v.k + v.x, cy = (+current.getAttribute('y') + +current.getAttribute('height') / 2) * v.k + v.y;
+    assert.ok(Math.abs(cx - 450) <= 2 && Math.abs(cy - 300) <= 2, 'centred: ' + [cx, cy]);
+    assert.ok(map.root.querySelectorAll('.st-box').filter(node => node.classList.contains('faded')).length > 500, 'other steps fade');
+    press('Enter');
+    await new Promise(resolve => setTimeout(resolve, 400));
+    assert.equal(map.root.querySelectorAll('.st-box').find(node => node.classList.contains('current'))?.dataset.drag, 'step:f5.py#scrape_page', 'Enter again: the next hit');
+    press('Escape');
+    await new Promise(resolve => setTimeout(resolve, 400));
+    assert.equal(map.root.querySelector('#st-map-search').value, '', 'cleared');
+    assert.equal(map.world.getAttribute('transform'), before, 'the view before the search is back');
+    assert.equal(map.root.querySelectorAll('rect.st-frame-bg').length, 0, 'and its folded frames');
   } finally { map.done(); }
 });

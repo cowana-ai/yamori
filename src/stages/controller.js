@@ -273,6 +273,13 @@ function createStages({ api, context, map, setting, gitOperationInProgress, exte
           if (!value.on) { reply({ part, on: false, rev: db.rev() }); return; }
           reply({ ...mapApi.expandPayload(db, graph, item.entry.notes, part, await linksFor(part)), on: true, layouts: layoutsFor(item) }); return;
         case 'steps': reply(mapApi.stepsPayload(db, graph, item.entry.explanations, part)); return;
+        // The part's call links (for the path of a search hit or a selected step on the canvas).
+        case 'calls': reply({ part, rev: db.rev(), calls: (await linksFor(part)).links || {} }); return;
+        // Search across every part, with the webview's ranking.
+        case 'search': {
+          if (item.searchRows?.rev !== db.rev()) item.searchRows = { rev: db.rev(), rows: mapApi.searchRows(db, graph, item.entry.explanations) };
+          reply(mapApi.searchPayload(item.searchRows.rows, String(value.q || '').slice(0, 200), db.rev())); return;
+        }
         case 'changes': reply(mapApi.changesPayload(db, graph, part)); return;
         case 'change': reply(mapApi.changePayload(db, graph, part, Number(value.id))); return;
         // Edges and trace need the call tree: they wait for it (never shown half-built).

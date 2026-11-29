@@ -651,6 +651,24 @@ test('layered map: a cold call tree never delays the System layer; edges wait fo
   } finally { ctx.cleanup(); }
 });
 
+test('map search and calls: every part is searched with the webview ranking; call links for paths', { skip }, async () => {
+  const ctx = await setup();
+  try {
+    await ctx.send({ type: 'buildSystem' });
+    ctx.settings['map.layered'] = true;
+    const db = ctx.item.db, part = 'email-helper', step = db.steps(part)[0];
+    ctx.posted.length = 0;
+    await ctx.send({ type: 'map/search', req: 4, q: step.symbol.replace(/_/g, ' '), scope: 'all' });
+    const found = ctx.posted.find(message => message.type === 'map/search');
+    assert.equal(found.req, 4); assert.equal(found.rev, db.rev());
+    assert.ok(found.hits.some(hit => hit.part === part && hit.symbol === step.symbol), 'the step is found');
+    assert.ok(found.hits.every(hit => hit.partName && hit.stageName && Number.isInteger(hit.position)));
+    await ctx.send({ type: 'map/calls', req: 5, part });
+    const calls = ctx.posted.find(message => message.type === 'map/calls');
+    assert.equal(calls.part, part); assert.equal(typeof calls.calls, 'object');
+  } finally { ctx.cleanup(); }
+});
+
 test('What changed: changes on 3 stages light only those; approve and reject are recorded; the last decision marks the part reviewed and logs the Changes note', { skip }, async () => {
   const ctx = await setup();
   try {
