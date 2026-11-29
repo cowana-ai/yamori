@@ -52,3 +52,17 @@ test('selected-stage edges and trace hops never cross a card, whatever the pair 
     }
   }
 });
+
+test('stage view styles go through the CSSOM: the panel\'s CSP (style-src nonce) drops style attributes, which once stacked every card at 0,0', () => {
+  const { mountStages } = require('../src/views/stages');
+  const applied = [], attributes = [];
+  const fakeElement = tag => ({ tagName: tag.toUpperCase(), dataset: {}, style: { set cssText(value) { applied.push(value); } }, setAttribute(name) { attributes.push(name); }, append() {}, addEventListener() {}, querySelector() { return null; }, querySelectorAll() { return []; } });
+  const doc = { createElement: fakeElement, createElementNS: (_ns, tag) => fakeElement(tag), createTextNode: text => ({ text }) };
+  const root = { ...fakeElement('section'), ownerDocument: doc, clientWidth: 900, replaceChildren() {}, scrollTop: 0, contains: () => true };
+  global.ResizeObserver = undefined;
+  const view = mountStages(root, () => {});
+  view.update({ layered: true, mapped: true, repo: 'x' });
+  view.receive({ type: 'map/system', req: 0, part: 'p', parts: [{ id: 'p', name: 'P' }], stages: [{ id: 'a', position: 0, name: 'A', gist: 'g', input: 'i', output: 'o', steps: 1, files: ['f.py'], fileCount: 1 }], rev: 1 });
+  assert.ok(applied.some(value => /left:\s*\d+px/.test(value)), 'card positions are set through element.style');
+  assert.ok(!attributes.includes('style'), 'never as a style attribute');
+});

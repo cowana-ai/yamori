@@ -501,6 +501,8 @@ function mountStages(root, post) {
       if (key === 'class') el.className = value;
       else if (key === 'data') for (const [name, data] of Object.entries(value)) { if (data !== undefined) el.dataset[name] = String(data); }
       else if (key === 'value') el.value = value;
+      // The panel's CSP blocks style attributes; setting styles through the CSSOM is allowed.
+      else if (key === 'style') el.style.cssText = String(value);
       else if (key === 'open' || key === 'disabled' || key === 'selected' || key === 'checked') el[key] = !!value;
       else el.setAttribute(key, value === true ? '' : String(value));
     }
