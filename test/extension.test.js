@@ -5508,3 +5508,26 @@ test('Logic step pencils: Restricted Mode says why they are off and offers trust
     assert.equal(all(elements.content).find(el => /logic-trust/.test(el.className || '')), undefined, 'the notice is gone');
   } finally { await h.close(); }
 });
+
+test('the map opens code in the column already showing code, never in a third column past the map', async () => {
+  const path = require('node:path');
+  const h = await readerHarness({ autoNotes: false });
+  try {
+    const shown = [], show = h.vscode.window.showTextDocument;
+    h.vscode.window.showTextDocument = async (doc, options) => { shown.push([path.relative(h.root, doc.uri.fsPath), options.viewColumn, !!options.preserveFocus]); return show(doc, options); };
+    const editor = (column, rel) => ({ viewColumn: column, document: { uri: h.Uri.file(path.join(h.root, rel)) } });
+    h.guide.viewColumn = 2;
+    h.vscode.window.visibleTextEditors = [editor(1, 'main.py')];
+    await h.guide.receive({ type: 'revealSource', id: 'pipeline/write.py', line: 2 });
+    assert.deepEqual(shown.at(-1), ['pipeline/write.py', 1, false], 'code opens where code already is, not beside the map');
+    h.vscode.window.visibleTextEditors = [editor(1, 'main.py'), editor(3, 'pipeline/plan.py')];
+    await h.guide.receive({ type: 'revealSource', id: 'pipeline/plan.py', line: 1 });
+    assert.deepEqual(shown.at(-1), ['pipeline/plan.py', 3, false], 'a file already open is shown in its own column');
+    h.vscode.window.visibleTextEditors = [editor(2, 'main.py')];
+    await h.guide.receive({ type: 'revealSource', id: 'pipeline/write.py', line: 2 });
+    assert.deepEqual(shown.at(-1), ['pipeline/write.py', h.vscode.ViewColumn.Beside, false], 'code in the map’s own column is not a place to open more code');
+    h.vscode.window.visibleTextEditors = [];
+    await h.guide.receive({ type: 'revealSource', id: 'pipeline/write.py' });
+    assert.deepEqual(shown.at(-1), ['pipeline/write.py', h.vscode.ViewColumn.Beside, false], 'with no code open, one column beside the map');
+  } finally { await h.close(); }
+});

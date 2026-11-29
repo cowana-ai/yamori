@@ -690,7 +690,7 @@ function createStages({ api, context, map, setting, gitOperationInProgress, exte
         if (!file || !fs.existsSync(file)) break;
         // In Obsidian when the notes live in a vault; otherwise beside the code.
         if (vault.obsidian && api.env?.openExternal && await api.env.openExternal(api.Uri.parse('obsidian://open?path=' + encodeURIComponent(file)))) break;
-        await api.window.showTextDocument(await api.workspace.openTextDocument(api.Uri.file(file)), { preview: true, viewColumn: api.ViewColumn.Beside });
+        await api.window.showTextDocument(await api.workspace.openTextDocument(api.Uri.file(file)), { preview: true, viewColumn: map.sourceColumn?.(item.entry) ?? api.ViewColumn.Beside });
         break;
       }
       case 'moveNotes': { const moved = moveNotes(item); item.notice = 'Moved ' + moved.copied + ' notes to ' + item.vault.dir + (moved.kept ? '; ' + moved.kept + ' that differed were kept side by side' : '') + '. The old folder was renamed, not deleted.'; sync(item); break; }
