@@ -2,7 +2,7 @@
   "name": "yamori",
   "displayName": "Yamori: Work in Pseudocode",
   "description": "A map of how a project works, and numbered pseudocode beside the editor. Your agent updates the code. Uses your Claude Code or Codex login. Python, JS/TS, Go, Rust, and Java.",
-  "version": "0.27.1",
+  "version": "0.28.0",
   "publisher": "cowana-ai",
   "license": "MIT",
   "engines": {

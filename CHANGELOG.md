@@ -1,25 +1,16 @@
 # Changelog
 
-### 0.28.0 · draft
+### 0.28.0 · 2026-11-29
 
-Not published. `package.json` is still 0.27.1 until the release is cut. This note is the user-facing summary of everything merged since 0.27.1. Intermediate names (System, then How it works) and the removed `yamori.tokenBudget` setting are not part of this release.
-
-- **Your System.** The project panel has a map of how the project works: workflows found without picking entry points, stage cards you can pan, zoom, and drag, and steps that open as you zoom in. **Expand all** still shows every step. Search covers every workflow and forgives a typo, a word ending, and a few same-meaning verbs. Files a step reads or writes sit on the diagram. Click a class for what it is made of, read from the code with no model call. **What changed** is one plain sentence per behavior change, to approve or reject. `yamori.map.layered` (default on) is the layered cards; `yamori.map.followEditor` marks the stage the cursor is in. The map is stored in `.yamori/yamori.db` and needs the editor's SQLite (VS Code 1.101 or newer). Looking at it does not call a model. See [docs/stages.md](docs/stages.md).
-- **Bigger projects stay on the code.** The file map keeps at most 500 files. Past that, source comes before Markdown, JSON, and other docs, so a content folder does not push code out. Python packages that live elsewhere in a monorepo still resolve.
-- **Updates stay small.** After saves settle, only stages whose code changed are updated, one cheap-model call each. A save that interrupts an update no longer drops the files that update was handling. `yamori.stages.autoUpdate` waits for **Update** instead. There is no token-budget cap. **AI use** still lists every call.
-- **Notes in Obsidian, only if you say so.** Notes go to the vault the project is in, a vault you choose, or `.yamori/notes/`. Opening another vault does not move them. A move asks first, never overwrites a note, and renames the old folder instead of deleting it. A step renamed in Obsidian keeps that name. Yamori rewrites only the block between `<!-- yamori:start -->` and `<!-- yamori:end -->`.
-- **Steer, in a trusted workspace.** Say what should change. Yamori finds the stages, previews the edit, and can apply or undo it, or hand it to your agent. In Restricted Mode the preview and apply buttons say why they are off.
-- **Chat in the terminal, and plans from plan mode.** One Claude Code or Codex session per project, started in the background with the project panel (`yamori.chatAutoStart`). It knows what you are looking at. A plan made with `/plan` or Codex Plan mode appears on the Plan canvas, including from another session in the same folder. No model call is used to read those logs. `yamori.chatInTerminal` and `yamori.agentPlanMode` turn the two parts off.
-- **Shorter tools for agents.** **Yamori: Connect Claude Code, Codex & Cursor** registers the MCP server, including Cursor when it is installed. Agents are shown 14 tools. `find` answers where or how something happens in one call. `list_stages` and `get_stage` answer in brief text unless asked for `detail: "full"`. Older names, including `what_changed` and a rate-limited `propose_change`, stay callable and are not listed. Provider and notes-folder choices are your settings (`~/.yamori/projects/`), not values in the project's database.
-- **Stage token benchmark.** On the sample agentic repo in `test/fixtures/agent-repo` (6 files, Plan → Act → Evaluate), with Claude Code and Haiku for stage work, measured 2026-11-26:
-
-  | Run | Model calls | Input | Cached | Output | Reported cost |
-  |---|---|---|---|---|---|
-  | First run: AI notes + stage generation | 2 | 2,873 | 8,808 | 4,288 | $0.0028 |
-  | Rerun, no code change | 0 | 0 | 0 | 0 | $0 |
-  | Incremental: 1 file used by 1 stage | 1 | 2,642 | 8,522 | 894 | $0.0011 |
-
-  On a separate 49-file research agent, a recorded map took about 36 seconds and $0.017. Mapping it again reused unchanged function descriptions. Those figures are measurements, not a limit.
+- **Your System.** A new map of how your project works. Yamori finds the workflows on its own and lays them out as stage cards you can pan, zoom, and drag, with steps that open as you zoom in. Search forgives typos and word endings. Click a class to see what it is made of. **What changed** sums up each behavior change in one sentence, to approve or reject. Looking at the map never calls a model. The map needs VS Code 1.101 or newer. See [docs/stages.md](docs/stages.md).
+- **Small, cheap updates.** After you save, only the stages whose code changed are updated, with one cheap-model call each. On a 6-file sample repo, the first map cost $0.003, a one-file update $0.001, and a rerun with no changes nothing.
+- **Steer.** Say what should change. Yamori finds the stages, previews the edit, and applies it, undoes it, or hands it to your agent. Trusted workspaces only.
+- **Chat in the terminal, plans from plan mode.** One Claude Code or Codex session per project knows the file and step you have open. Plans from `/plan` or Codex Plan mode appear on the Plan canvas.
+- **Notes in Obsidian, if you want them.** They go to your project's vault, a vault you choose, or `.yamori/notes/`. Yamori rewrites only its own block and never overwrites a note.
+- **Leaner tools for agents.** **Yamori: Connect Claude Code, Codex & Cursor** now sets up Cursor too. Agents see 14 tools, and `find` answers where or how something happens in one call.
+- **Bigger projects stay on the code.** The file map keeps up to 500 files, source first, and resolves Python packages across a monorepo.
+- **Fixes.** In Restricted Mode, Read says why step editing is off and offers **Trust this folder**. Code opened from the map goes to the column you already use instead of a new one.
+- **New settings:** `yamori.map.layered`, `yamori.map.followEditor`, `yamori.stages.autoUpdate`, `yamori.chatInTerminal`, `yamori.chatAutoStart`, `yamori.agentPlanMode`.
 
 ### 0.27.1 · 2026-11-26
 

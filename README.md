@@ -16,8 +16,8 @@ A map of how a project works, every file as numbered pseudocode, and your agent 
 </p>
 
 <p align="center">
-  <a href="media/yamori-launch.mp4"><img src="media/yamori-launch.jpg" width="1120" alt="Watch the 25s demo of Yamori on nanoGPT in VS Code"></a><br>
-  <a href="media/yamori-launch.mp4">Watch the 25s demo</a>
+  <a href="https://github.com/cowana-ai/yamori/blob/main/media/yamori-launch.mp4"><img src="media/yamori-launch.jpg" width="1120" alt="Watch the 25s demo of Yamori on nanoGPT in VS Code"></a><br>
+  <a href="https://github.com/cowana-ai/yamori/blob/main/media/yamori-launch.mp4">Watch the 25s demo</a>
   &nbsp;·&nbsp;
   Music: Sascha Ende, <a href="https://ende.app">ende.app</a> (CC BY 4.0)
 </p>
