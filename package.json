@@ -163,6 +163,10 @@
         "title": "Yamori: Map the System Again"
       },
       {
+        "command": "yamori.map.resetLayout",
+        "title": "Yamori: Reset map layout"
+      },
+      {
         "command": "yamori.agentSession",
         "title": "Yamori: Chat with Your Agent in the Terminal"
       }

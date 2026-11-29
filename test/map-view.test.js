@@ -53,16 +53,78 @@ test('selected-stage edges and trace hops never cross a card, whatever the pair 
   }
 });
 
-test('stage view styles go through the CSSOM: the panel\'s CSP (style-src nonce) drops style attributes, which once stacked every card at 0,0', () => {
+test('stage view styles go through the CSSOM: the panel\'s CSP (style-src nonce) drops style attributes, which once stacked every card at 0,0', async () => {
+  const { fakeDocument } = require('./helpers/fake-dom');
   const { mountStages } = require('../src/views/stages');
-  const applied = [], attributes = [];
-  const fakeElement = tag => ({ tagName: tag.toUpperCase(), dataset: {}, style: { set cssText(value) { applied.push(value); } }, setAttribute(name) { attributes.push(name); }, append() {}, addEventListener() {}, querySelector() { return null; }, querySelectorAll() { return []; } });
-  const doc = { createElement: fakeElement, createElementNS: (_ns, tag) => fakeElement(tag), createTextNode: text => ({ text }) };
-  const root = { ...fakeElement('section'), ownerDocument: doc, clientWidth: 900, replaceChildren() {}, scrollTop: 0, contains: () => true };
+  const doc = fakeDocument(), applied = [], attributes = [];
+  const create = doc.createElement;
+  doc.createElement = tag => { const el = create(tag); const setAttribute = el.setAttribute.bind(el); el.setAttribute = (name, value) => { attributes.push(name); setAttribute(name, value); }; Object.defineProperty(el.style, 'cssText', { set(value) { applied.push(value); }, get() { return ''; } }); return el; };
+  global.ResizeObserver = undefined; global.requestAnimationFrame = callback => setTimeout(callback, 0);
+  try {
+    const root = doc.createElement('section');
+    const view = mountStages(root, () => {});
+    view.update({ layered: true, mapped: true, repo: 'x' });
+    view.receive({ type: 'map/system', req: 0, part: 'p', parts: [{ id: 'p', name: 'P' }], stages: [{ id: 'a', position: 0, name: 'A', gist: 'g', input: 'i', output: 'o', steps: 1, files: ['f.py'], fileCount: 1 }], rev: 1 });
+    await new Promise(resolve => setTimeout(resolve, 10));
+    assert.ok(applied.some(value => /--stripe/.test(value)), 'inline styles are set through element.style');
+    assert.ok(!attributes.includes('style'), 'never as a style attribute');
+  } finally { delete global.requestAnimationFrame; }
+});
+
+const { frameLayout, framePath, routeRects, nextLevel, sizeLevel, inView, FRAME } = require('../src/views/map-scene');
+
+test('canvas frames: the overview grid, saved places win, overlaps are nudged down (not saved)', () => {
+  const frames = Array.from({ length: 8 }, (_, index) => ({ id: 'stage:s' + index, h: FRAME.cardH }));
+  const layout = frameLayout(frames);
+  assert.equal(layout.cols, 3);
+  assert.deepEqual(['stage:s0', 'stage:s1', 'stage:s3'].map(id => [layout.rects.get(id).x, layout.rects.get(id).y]), [[FRAME.pad, FRAME.pad], [FRAME.pad + FRAME.W + FRAME.gapX, FRAME.pad], [FRAME.pad, FRAME.pad + FRAME.cardH + FRAME.gapY]]);
+  // Taller frames make taller rows; x never moves.
+  const open = frameLayout(frames.map((frame, index) => ({ ...frame, h: index === 1 ? 500 : frame.h })));
+  assert.equal(open.rects.get('stage:s4').x, layout.rects.get('stage:s4').x); assert.equal(open.rects.get('stage:s4').y, FRAME.pad + 500 + FRAME.gapY);
+  // A saved frame dropped onto another is pushed below it.
+  const saved = frameLayout(frames, { saved: { 'stage:s5': { x: FRAME.pad, y: FRAME.pad } } });
+  const moved = saved.rects.get('stage:s5'), first = saved.rects.get('stage:s0');
+  assert.equal(moved.x, FRAME.pad); assert.ok(moved.y >= first.y + first.h, 'nudged below'); assert.ok(moved.nudged);
+});
+
+test('canvas edges: flow arrows and on-demand routes between frames never cross a frame', () => {
+  const frames = Array.from({ length: 9 }, (_, index) => ({ id: 's' + index, h: index % 4 === 1 ? 420 : FRAME.cardH }));
+  const layout = frameLayout(frames), rects = frames.map(frame => layout.rects.get(frame.id));
+  const hits = (points, skip) => { for (let i = 0; i + 1 < points.length; i++) for (const box of rects) if (!skip.includes(box) && crosses(points[i], points[i + 1], box)) return true; return false; };
+  for (let i = 0; i + 1 < rects.length; i++) assert.ok(!hits(framePath(rects[i], rects[i + 1]), [rects[i], rects[i + 1]]), 'flow ' + i);
+  for (const a of rects) for (const b of rects) if (a !== b) assert.ok(!crosses(...routeRects(a, b, 0, { rowBottom: layout.rowBottoms[a.row] }).slice(1, 3), b), 'route into the target only at its side');
+});
+
+test('zoom levels change with hysteresis, so a pinch around a threshold does not flicker', () => {
+  let level = 'L0';
+  const seq = [1.0, 1.2, 1.46, 1.44, 1.46, 1.44, 1.31, 1.29, 1.1, 1.04];
+  const out = seq.map(k => (level = nextLevel(k, level)));
+  assert.deepEqual(out, ['L0', 'L1', 'L2', 'L2', 'L2', 'L2', 'L2', 'L1', 'L1', 'L0']);
+  assert.equal(sizeLevel(0.58, 'full'), 'full'); assert.equal(sizeLevel(0.58, 'title'), 'title'); assert.equal(sizeLevel(0.3, 'title'), 'bar');
+  assert.ok(inView({ x: 0, y: 0, w: 10, h: 10 }, { x: 40, y: 0, w: 50, h: 50 }), 'within one screen of margin');
+  assert.ok(!inView({ x: 0, y: 0, w: 10, h: 10 }, { x: 300, y: 0, w: 50, h: 50 }));
+});
+
+test('the map canvas: zooming and panning only move the world transform; the page is not re-rendered', async () => {
+  const { fakeDocument } = require('./helpers/fake-dom');
+  const { mountStages } = require('../src/views/stages');
+  const doc = fakeDocument(), root = doc.createElement('section');
   global.ResizeObserver = undefined;
-  const view = mountStages(root, () => {});
-  view.update({ layered: true, mapped: true, repo: 'x' });
-  view.receive({ type: 'map/system', req: 0, part: 'p', parts: [{ id: 'p', name: 'P' }], stages: [{ id: 'a', position: 0, name: 'A', gist: 'g', input: 'i', output: 'o', steps: 1, files: ['f.py'], fileCount: 1 }], rev: 1 });
-  assert.ok(applied.some(value => /left:\s*\d+px/.test(value)), 'card positions are set through element.style');
-  assert.ok(!attributes.includes('style'), 'never as a style attribute');
+  global.requestAnimationFrame = callback => setTimeout(callback, 0);
+  try {
+    const view = mountStages(root, () => {});
+    view.update({ layered: true, mapped: true, repo: 'x' });
+    view.receive({ type: 'map/system', req: 0, part: 'p', parts: [{ id: 'p', name: 'P' }], stages: Array.from({ length: 9 }, (_, index) => ({ id: 's' + index, position: index, name: 'S' + index, gist: 'g', input: 'i', output: 'o', steps: 3, files: ['f.py'], fileCount: 1 })), rev: 1 });
+    await new Promise(resolve => setTimeout(resolve, 10));
+    const canvas = root.querySelector('div.st-canvas2'), world = root.querySelector('g.st-world');
+    assert.ok(canvas && world, 'the canvas is on the page');
+    assert.equal(root.querySelectorAll('.st-frame').length, 9);
+    const renders = root.replaced, before = world.getAttribute('transform');
+    canvas.dispatch('wheel', { deltaY: -120, clientX: 300, clientY: 200 });
+    canvas.dispatch('wheel', { deltaY: 10, deltaX: 30 });
+    canvas.dispatch('keydown', { key: '+', target: canvas });
+    await new Promise(resolve => setTimeout(resolve, 20));
+    assert.notEqual(world.getAttribute('transform'), before, 'the view moved');
+    assert.equal(root.replaced, renders, 'no render() for zoom or pan');
+  } finally { delete global.requestAnimationFrame; }
 });

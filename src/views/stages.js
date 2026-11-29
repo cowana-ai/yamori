@@ -1,5 +1,7 @@
 'use strict';
 const { gridLayout, flowArrows, routeEdge, pathOf, createLayeredView } = require('./map-view');
+const { createCanvas } = require('./canvas');
+const { FRAME, frameColumns, frameLayout, framePath, routeRects, nextLevel, sizeLevel, inView } = require('./map-scene');
 // Stages inside Yamori's main panel (the project panel's Stages tab).
 // The stage graph stays on top; a stage card (and anything opened from it)
 // expands below the graph instead of replacing it. Rendering uses only the
@@ -177,6 +179,16 @@ body.vscode-light:not([data-palette="slate"]) #stages-view .st-kind, body[data-p
 #stages-view .st-map-notes { margin-top: 14px; display: grid; gap: 6px; }
 #stages-view .st-map-notes-text { white-space: pre-wrap; font-size: 12px; padding: 8px; border: 1px solid var(--map-border); max-height: 200px; overflow: auto; }
 #stages-view .st-map-herebadge { display: none; }
+#stages-view .st-map-canvaswrap { position: relative; flex: 1 1 auto; min-width: 0; min-height: 360px; height: 520px; border: 1px solid var(--map-border); overflow: hidden; background: var(--read-page); }
+#stages-view .st-canvas2 { width: 100%; height: 100%; cursor: grab; touch-action: none; outline: none; }
+#stages-view .st-canvas2:focus-visible { box-shadow: inset 0 0 0 1px var(--map-focus); }
+#stages-view .st-canvas2.dragging { cursor: grabbing; } #stages-view .st-canvas2.moving { cursor: move; }
+#stages-view .st-canvas2-svg { width: 100%; height: 100%; display: block; }
+#stages-view .st-frame { overflow: visible; }
+#stages-view .st-map-cell.oncanvas { position: relative; left: auto; top: auto; width: 100%; height: 100%; }
+#stages-view .st-map-zoom { position: absolute; right: 8px; top: 8px; display: flex; gap: 4px; z-index: 2; }
+#stages-view .st-map-zoom button { height: 26px; padding: 0 9px; font-size: 12px; background: var(--map-card); }
+#stages-view .st-map-split > .st-map-left { display: flex; }
 #stages-view .st-map-strip { display: flex; gap: 4px; overflow-x: auto; height: 48px; align-items: center; border-bottom: 1px solid var(--map-border); margin-bottom: 8px; }
 #stages-view .st-map-chipstage { white-space: nowrap; font-size: 11.5px; border: 1px solid var(--map-border); border-left: 3px solid var(--stripe); background: var(--map-card); padding: 3px 8px; }
 #stages-view .st-map-chipstage.on { background: color-mix(in srgb, var(--map-focus) 18%, var(--map-card)); border-color: var(--map-focus); }
@@ -1582,7 +1594,7 @@ function mountStages(root, post) {
 }
 
 // The client as a string for a webview script.
-const stagesClient = () => `const gridLayout = ${gridLayout.toString()};\nconst flowArrows = ${flowArrows.toString()};\nconst routeEdge = ${routeEdge.toString()};\nconst pathOf = ${pathOf.toString()};\nconst createLayeredView = ${createLayeredView.toString()};\nconst createMapClient = ${createMapClient.toString()};\nconst lineDiff = ${lineDiff.toString()};\nconst flowText = (${flowWords.toString()})();\nconst stepSearch = ${stepSearch.toString()};\nconst layeredLayout = ${layeredLayout.toString()};\nconst mountStages = ${mountStages.toString()};`;
+const stagesClient = () => `const createCanvas = ${createCanvas.toString()};\nconst FRAME = ${JSON.stringify(FRAME)};\nconst frameColumns = ${frameColumns.toString()};\nconst frameLayout = ${frameLayout.toString()};\nconst framePath = ${framePath.toString()};\nconst routeRects = ${routeRects.toString()};\nconst nextLevel = ${nextLevel.toString()};\nconst sizeLevel = ${sizeLevel.toString()};\nconst inView = ${inView.toString()};\nconst gridLayout = ${gridLayout.toString()};\nconst flowArrows = ${flowArrows.toString()};\nconst routeEdge = ${routeEdge.toString()};\nconst pathOf = ${pathOf.toString()};\nconst createLayeredView = ${createLayeredView.toString()};\nconst createMapClient = ${createMapClient.toString()};\nconst lineDiff = ${lineDiff.toString()};\nconst flowText = (${flowWords.toString()})();\nconst stepSearch = ${stepSearch.toString()};\nconst layeredLayout = ${layeredLayout.toString()};\nconst mountStages = ${mountStages.toString()};`;
 
 // A standalone page (previews and tests); in VS Code the project panel hosts it.
 function stagesHTML() {

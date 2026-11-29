@@ -290,6 +290,10 @@ function createStages({ api, context, map, setting, gitOperationInProgress, exte
   // The System payload, with each part's upgrade and missing-description counts for its banners.
   function systemReply(db, graph, item, part) {
     const payload = mapApi.systemPayload(db, part);
+    // The part's saved map places (map:<part>:<mode>); boxes from the earlier diagram (pflow:*) are not used.
+    const layouts = layoutsFor(item);
+    payload.layouts = Object.fromEntries(Object.entries(layouts).filter(([key]) => key.startsWith('map:' + payload.part + ':')));
+    payload.oldLayouts = Object.keys(layouts).some(key => key.startsWith('pflow:')) && !db.meta('map_layout_notice');
     try { const parts = new Map(system.systemView(db, graph, item.entry.notes).parts.map(view => [view.id, view])); payload.parts = payload.parts.map(view => ({ ...view, outdated: !!parts.get(view.id)?.outdated, undescribed: parts.get(view.id)?.undescribed || 0 })); } catch { /* Banners only. */ }
     return payload;
   }
@@ -645,6 +649,8 @@ function createStages({ api, context, map, setting, gitOperationInProgress, exte
         item.notice = (message.status === 'approved' ? 'Approved ' : 'Rejected ') + decided.length + ' changes.';
         break;
       }
+      // The one-time "Layout reset for the new map" notice was seen: the old boxes go.
+      case 'mapLayoutNotice': { const layouts = layoutsFor(item); for (const key of Object.keys(layouts)) if (key.startsWith('pflow:')) delete layouts[key]; db().setMeta('layouts', JSON.stringify(layouts)); db().setMeta('map_layout_notice', '1'); break; }
       case 'markReviewed': { const sha = await head(item); for (const workflow of db().workflows()) review.markReviewed(db(), workflow.id, sha); break; }
       case 'diff': {
         const change = db().change(Number(message.id));
@@ -688,6 +694,8 @@ function createStages({ api, context, map, setting, gitOperationInProgress, exte
         const layouts = layoutsFor(item), key = String(message.key || '').slice(0, 200);
         if (!key) break;
         if (message.reset) delete layouts[key];
+        // The whole arrangement of one map mode at once (unknown ids already dropped).
+        else if (message.all && typeof message.all === 'object') layouts[key] = Object.fromEntries(Object.entries(message.all).filter(([, at]) => Number.isFinite(at?.x) && Number.isFinite(at?.y)).slice(0, 2000).map(([id, at]) => [String(id).slice(0, 300), { x: Math.round(at.x), y: Math.round(at.y) }]));
         else if (typeof message.id === 'string' && Number.isFinite(message.x) && Number.isFinite(message.y)) layouts[key] = { ...(layouts[key] || {}), [message.id]: { x: Math.round(message.x), y: Math.round(message.y) } };
         dbFor(item).setMeta('layouts', JSON.stringify(layouts));
         break;
@@ -829,6 +837,14 @@ function createStages({ api, context, map, setting, gitOperationInProgress, exte
     fromEntry: async entry => { const item = projectFor(entry); await show(entry); await buildSystem(item, { confirm: true }); post(item); },
     regenerate: async entry => { const item = projectFor(entry); await show(entry); await buildSystem(item, { force: true }); post(item); },
     saved, updateChanged, post, state, projectFor, dbFor, vaultFor, sync, vaultChanged, request, busy, moveNotes, editorMoved,
+    // Yamori: Reset map layout — every saved arrangement of the open part (or all parts).
+    resetMapLayout(entry) {
+      const item = projectFor(entry), db = dbFor(item, false); if (!db) return;
+      const layouts = layoutsFor(item), prefix = item.workflowId ? 'map:' + item.workflowId + ':' : 'map:';
+      for (const key of Object.keys(layouts)) if (key.startsWith(prefix)) delete layouts[key];
+      db.setMeta('layouts', JSON.stringify(layouts));
+      if (item.host) void item.host.postMessage({ type: 'map/layoutReset', part: item.workflowId || '' });
+    },
     // The notes setting changed: pick the folder again (moving nothing by itself).
     settingsChanged() { for (const item of projects.values()) { try { if (item.vault) { vaultFor(item); post(item); } } catch { /* Shown on the next post. */ } } },
     // An agent finished a run (MCP `done`): summarize once, now.

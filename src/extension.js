@@ -621,6 +621,7 @@ async function activate(context) {
   command('yamori.stages.open', async () => stageScreen.show(await stageEntry()));
   command('yamori.stages.fromEntry', async () => stageScreen.fromEntry(await stageEntry()));
   command('yamori.stages.regenerate', async () => stageScreen.regenerate(await stageEntry()));
+  command('yamori.map.resetLayout', async () => stageScreen.resetMapLayout(await stageEntry()));
   if (vscode.workspace.onDidSaveTextDocument) context.subscriptions.push(vscode.workspace.onDidSaveTextDocument(doc => { void stageScreen.saved(doc.uri).catch(() => {}); }));
   // Edits made outside VS Code's editor (your terminal agent, git pull, a branch
   // switch) reach Your System too. Only files already in a map do any work.

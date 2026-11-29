@@ -685,3 +685,30 @@ test('What changed: changes on 3 stages light only those; approve and reject are
     assert.equal(ctx.posted.find(message => message.type === 'map/shell').state.pending, 1);
   } finally { ctx.cleanup(); }
 });
+
+test('map canvas layouts: a dragged frame survives a reload, old diagram boxes get a one-time notice, and Reset map layout clears the part', { skip }, async () => {
+  const ctx = await setup();
+  try {
+    await ctx.send({ type: 'buildSystem' });
+    ctx.settings['map.layered'] = true;
+    const part = ctx.item.db.workflows()[0].id;
+    // An old diagram's saved boxes.
+    await ctx.send({ type: 'layout', key: 'pflow:' + part, id: 'n:a:0', x: 5, y: 5 });
+    await ctx.send({ type: 'layout', key: 'map:' + part + ':overview', all: { ['stage:' + ctx.item.db.stages(part)[0].id]: { x: 400, y: 30.4 }, bogus: { x: 'no' } } });
+    ctx.posted.length = 0;
+    await ctx.send({ type: 'map/system', req: 2, part });
+    let system = ctx.posted.find(message => message.type === 'map/system');
+    assert.deepEqual(system.layouts, { ['map:' + part + ':overview']: { ['stage:' + ctx.item.db.stages(part)[0].id]: { x: 400, y: 30 } } }, 'the drop is kept, rounded; junk is dropped; only this part\'s map keys travel');
+    assert.equal(system.oldLayouts, true);
+    await ctx.send({ type: 'mapLayoutNotice' });
+    ctx.posted.length = 0;
+    await ctx.send({ type: 'map/system', req: 3, part });
+    system = ctx.posted.find(message => message.type === 'map/system');
+    assert.equal(system.oldLayouts, false, 'shown once'); assert.ok(!Object.keys(JSON.parse(ctx.item.db.meta('layouts'))).some(key => key.startsWith('pflow:')));
+    ctx.item.workflowId = part;
+    ctx.posted.length = 0;
+    ctx.screen.resetMapLayout(ctx.entry);
+    assert.deepEqual(ctx.posted.find(message => message.type === 'map/layoutReset'), { type: 'map/layoutReset', part });
+    assert.ok(!Object.keys(JSON.parse(ctx.item.db.meta('layouts'))).some(key => key.startsWith('map:' + part + ':')));
+  } finally { ctx.cleanup(); }
+});
