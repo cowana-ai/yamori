@@ -12,7 +12,14 @@ A map of how a project works, every file as numbered pseudocode, and your agent 
 </p>
 
 <p align="center">
-  <img src="media/demo.gif" width="1120" alt="VS Code with Yamori open on nanoGPT. model.py shows class Block, Your System lists the workflows, search finds attention, and Inside GPT draws Block, CausalSelfAttention, and MLP.">
+  <img src="media/demo.gif" width="1120" alt="Yamori on nanoGPT in VS Code: Logic steps for train.py, the Your System map, dragging workflow cards, Inside GPT, a plan map, and a model.py file-change card.">
+</p>
+
+<p align="center">
+  <a href="media/yamori-launch.mp4"><img src="media/yamori-launch.jpg" width="1120" alt="Watch the 25s demo of Yamori on nanoGPT in VS Code"></a><br>
+  <a href="media/yamori-launch.mp4">Watch the 25s demo</a>
+  &nbsp;·&nbsp;
+  Music: Sascha Ende, <a href="https://ende.app">ende.app</a> (CC BY 4.0)
 </p>
 
 <p align="center">
@@ -55,32 +62,32 @@ Open a file and click the gecko at the top right of the editor, or **Yamori** in
 - **Steer** (a trusted workspace only) previews a change across the steps it touches, then applies it or hands it to your agent.
 
 <p align="center">
-  <img src="media/screenshots/system.png" width="1120" alt="Your System for nanoGPT in VS Code: the workflow map, with Training runner open on the GPT step, Assembles the full GPT text model from its parts">
+  <img src="media/screenshots/system.png" width="1120" alt="Your System for nanoGPT in VS Code: How nanoGPT works, with eight workflows on the canvas and Training runner in the center">
 </p>
 
 <p align="center">
-  <img src="media/screenshots/system-search.png" width="1120" alt="Search in Your System on nanoGPT: attention matches CausalSelfAttention, Lets each word look back at earlier words in the text">
-</p>
-
-<p align="center">
-  <img src="media/screenshots/system-inside.png" width="1120" alt="Inside GPT in Yamori, drawn from nanoGPT model.py: Block is LayerNorm, CausalSelfAttention, and MLP, stacked 12 times">
+  <img src="media/screenshots/system-inside.png" width="1120" alt="Inside GPT in Yamori, drawn from nanoGPT model.py: GPT is Block, CausalSelfAttention, and MLP, stacked 12 times">
 </p>
 
 Looking at the map does not call a model. It reads `.yamori/yamori.db` (SQLite, from the editor; VS Code 1.101 or newer). An update after you save redoes only the stages whose code changed. `yamori.map.layered` turns the layered cards off. **Expand all** still shows the full diagram.
 
-The pictures are VS Code with Yamori open on [nanoGPT](https://github.com/karpathy/nanoGPT) at `3adf61e`. The map was already in the project; the recording did not call a model.
+The pictures and the 25s demo are VS Code with Yamori open on [nanoGPT](https://github.com/karpathy/nanoGPT) at `3adf61e`. The map was already in the project; the recording did not call a model.
 
 ## Read, edit, plan
 
 Open a file as **Overview** (the goal and the main stages) or **Logic** (the steps, with math rendered). Click a line of pseudocode to jump to the code. Block titles also appear above the source.
 
 <p align="center">
-  <img src="media/screenshots/reader.png" width="760" alt="Yamori reading examples/demo.py as numbered Logic steps, with a rendered learning-rate formula and a note">
+  <img src="media/screenshots/pseudocode.png" width="1120" alt="Yamori reading nanoGPT train.py as numbered Logic steps for estimate_loss, with the source beside it">
 </p>
 
 Edit the steps beside the file and your agent updates the code. You can also ask a block to explain better, or to be shorter, which changes only the explanation.
 
 **Chat & plan** drafts steps on the plan canvas. Edit them, leave comments, or reject a file, then **Approve & implement**. With `yamori.chatInTerminal` (on by default), chat is one Claude Code or Codex session in the terminal. It knows the file, line, selection, and the step you have open. Plans from the agent's own plan mode (`/plan` in Claude Code, Plan mode in Codex) show up on the same canvas. `yamori.agentPlanMode` turns that off.
+
+<p align="center">
+  <img src="media/screenshots/plan.png" width="1120" alt="A plan on the Chat & plan canvas for nanoGPT: an MoE change across model.py and train.py, ready to Approve & implement">
+</p>
 
 **File links** is the other map: which files use which, grouped by folder, plus a reading order and a search that lights up every file mentioning a name.
 
