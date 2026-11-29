@@ -20,30 +20,6 @@ function gridLayout(count, width, { compact = false } = {}) {
   const rows = Math.ceil(count / cols) || 1;
   return { cols, rows, positions, cardW, cardH, gapX, gapY, pad, width: pad * 2 + cols * cardW + (cols - 1) * gapX, height: pad * 2 + rows * cardH + (rows - 1) * gapY };
 }
-// The stage flow arrows (stage n → n + 1), orthogonal and only through the gaps
-// between cards: along a row through the column gutter; at a row's end down into
-// the row gap, across, and down into the next row's first card.
-function flowArrows(layout) {
-  const out = [];
-  for (let index = 0; index + 1 < layout.positions.length; index++) {
-    const a = layout.positions[index], b = layout.positions[index + 1], { cardW, cardH, gapY } = layout;
-    if (a.row === b.row) out.push({ from: index, to: index + 1, points: [[a.x + cardW, a.y + cardH / 2], [b.x, b.y + cardH / 2]] });
-    else {
-      const busY = a.y + cardH + gapY / 2;
-      out.push({ from: index, to: index + 1, points: [[a.x + cardW / 2, a.y + cardH], [a.x + cardW / 2, busY], [b.x + cardW / 2, busY], [b.x + cardW / 2, b.y]] });
-    }
-  }
-  return out;
-}
-// An edge between two cards (stage I/O, a trace hop), orthogonal and only through
-// gaps: down out of the source into the row gap below it, along that gap to the
-// gutter left of the target's column, along the gutter, and into the target's
-// left side. lane (−6…6) keeps parallel edges apart inside the gaps.
-function routeEdge(layout, from, to, lane = 0) {
-  const a = layout.positions[from], b = layout.positions[to], { cardW, cardH, gapX, gapY } = layout;
-  const x = a.x + cardW / 2 + lane * 6, bus = a.y + cardH + gapY / 2 + lane * 3, gutter = b.x - gapX / 2 + lane * 3, end = b.y + cardH / 2 + lane * 6;
-  return [[x, a.y + cardH], [x, bus], [gutter, bus], [gutter, end], [b.x, end]];
-}
 const pathOf = points => points.map((point, index) => (index ? 'L' : 'M') + point[0].toFixed(1) + ' ' + point[1].toFixed(1)).join(' ');
 
 function createLayeredView(env) {
@@ -77,6 +53,7 @@ function createLayeredView(env) {
         spacer(),
         stale ? go('refresh', {}, 'Update stale', { disabled: !!st.busy, title: 'Update only the stages whose code changed' }) : act('refresh', {}, 'Update', { disabled: !!st.busy, title: 'Update only what changed in the code' }),
         sys.parts.find(item => item.id === sys.part)?.pending && !ui.mapChanges ? go('mapChanges', {}, 'What changed · ' + sys.parts.find(item => item.id === sys.part).pending) : undefined,
+        act('mapList', {}, ui.mapList ? 'Map view' : 'List view', { title: ui.mapList ? 'Back to the map (L)' : 'Every stage and step as a list (L)', 'aria-pressed': String(!!ui.mapList) }),
         act('mapExpand', {}, ui.mapExpanded ? 'Back to stages' : 'Expand all', { title: ui.mapExpanded ? 'The stage cards (E)' : 'Every step of this part on one diagram (E)', 'aria-pressed': String(!!ui.mapExpanded) })) : undefined];
   }
   function notices(sys) {
@@ -179,10 +156,10 @@ function createLayeredView(env) {
     const back = s('g', { class: 'st-map-frames-bg' }), arrows = s('g', { class: 'st-map-arrows', 'aria-hidden': 'true' }), extra = s('g', { class: 'st-map-extra', 'aria-hidden': 'true' }), paths = s('g', { class: 'st-map-paths', 'aria-hidden': 'true' }), overlay = s('g', { class: 'st-map-overlay', 'aria-hidden': 'true' }), nodes = s('g', { class: 'st-map-nodes', role: 'list' });
     canvas.world.append(back, arrows, extra, paths, overlay, nodes);
     canvas.onFit = () => fitScene(true);
-    const wrap = h('div', { class: 'st-map-canvaswrap' }, canvas.el), live = h('span', { class: 'st-map-live', role: 'status', 'aria-live': 'polite' });
+    const wrap = h('div', { class: 'st-map-canvaswrap' }, canvas.el);
     // A restored zoom starts at its own level, so the first frame does not re-anchor it.
     const saved = ui.mapViews[sys.part];
-    return { part: sys.part, canvas, wrap, live, back, arrows, extra, paths, overlay, nodes, frames: new Map(), boxes: new Map(), data: new Map(), edges: [], sig: '', pathSig: '', fitted: false, level: saved ? nextLevel(saved.k, 'L0') : 'L0', size: saved ? sizeLevel(saved.k, 'full') : 'full', mounted: 0 };
+    return { part: sys.part, canvas, wrap, back, arrows, extra, paths, overlay, nodes, frames: new Map(), boxes: new Map(), data: new Map(), edges: [], sig: '', pathSig: '', fitted: false, level: saved ? nextLevel(saved.k, 'L0') : 'L0', size: saved ? sizeLevel(saved.k, 'full') : 'full', mounted: 0 };
   }
   // The world from the stages, their modes and saved places. DOM work inside the
   // canvas only: never render().
@@ -418,7 +395,11 @@ function createLayeredView(env) {
     const box = scene && [...scene.boxes.values()].find(item => item.stage === ui.mapStage && item.row.position === ui.mapStep);
     if (box) scene.canvas.reveal(box.rect, { right: panelRoom() });
   }
-  const announce = text => { if (scene) scene.live.textContent = text; };
+  // One live region for the whole map (level changes, search counts, list view), kept across renders.
+  // Made on first use: the view can be set up where there is no document yet.
+  let live;
+  const liveRegion = () => live ||= h('span', { class: 'st-map-live', role: 'status', 'aria-live': 'polite' });
+  const announce = text => { liveRegion().textContent = text; };
   const sceneSig = sys => JSON.stringify([sys.stages.map(item => [item.id, item.name, item.gist, item.input, item.output, item.steps, item.stale, item.pinned, item.pending, item.files[0], item.fileCount, frameMode(sys, item)]), data.steps?.part === sys.part ? 'r' + data.steps.rev : '-', layoutMode(), savedFor(sys.part, layoutMode()), savedFor(sys.part, stepMode()), expandOf(sys) ? 'r' + expandOf(sys).rev : '-', !!ui.mapExpanded]);
   // An edge between two stages on the canvas (I/O, trace, changes), from their frames.
   const rectOf = id => scene?.frames.get(id)?.rect;
@@ -474,7 +455,7 @@ function createLayeredView(env) {
       ui.mapExpanded ? act('mapOneRow', {}, ui.mapOneRow ? 'Grid' : 'One row', { title: ui.mapOneRow ? 'Stages in a grid' : 'Every stage left to right', 'aria-pressed': String(!!ui.mapOneRow) }) : undefined,
       saved ? act('mapResetLayout', {}, 'Reset layout', { title: 'Put the boxes back where Yamori placed them' }) : undefined,
       act('mapZoom', { by: 1.25 }, '+', { title: 'Zoom in (+)' }), act('mapZoom', { by: 0.8 }, '−', { title: 'Zoom out (−)' }), act('mapFit', {}, 'Fit', { title: 'See every stage (0)' }));
-    scene.wrap.replaceChildren(scene.canvas.el, tools, scene.live);
+    scene.wrap.replaceChildren(scene.canvas.el, tools);
     // Size the canvas to the panel's free height once it is on the page, then restore or fit.
     requestAnimationFrame(() => {
       const top = scene.wrap.getBoundingClientRect?.().top || 0, height = Math.max(360, (root.ownerDocument.defaultView?.innerHeight || 800) - top - 16);
@@ -839,7 +820,8 @@ function createLayeredView(env) {
     const items = [on.has('pending') && 'changed · pending: changes wait for review', on.has('stale') && 'dashed: code changed, not updated yet', on.has('here') && '● you are here: the file open in the editor', on.has('pinned') && 'pinned: kept as you set it'].filter(Boolean);
     return items.length ? h('p', { class: 'st-map-legend st-muted' }, items.join(' · ')) : undefined;
   }
-  function body() {
+  function body() { return [layerBody(), liveRegion()]; }
+  function layerBody() {
     const st = state(), sys = system();
     // New changes waiting (after an update or a Steer apply): show them.
     if (sys && st.pending > (ui.mapPendingSeen ?? st.pending) && !ui.mapChanges) { ui.mapPendingSeen = st.pending; enterChanges(undefined); return [header(sys)]; }
@@ -859,7 +841,40 @@ function createLayeredView(env) {
     }
     if (openStageCard && ui.mapStepOpen !== undefined) { const row = data.stage?.steps?.find(item => item.position === ui.mapStepOpen); return [header(sys), breadcrumb(sys, openStageCard, row?.symbol || 'step ' + (ui.mapStepOpen + 1)), notices(sys), stepLayer(sys)]; }
     if (openStageCard) return [header(sys), breadcrumb(sys, openStageCard), notices(sys), searchBar(sys), stageLayer(sys)];
+    if (ui.mapList) return [header(sys), notices(sys), listView(sys), hereStatus(sys)];
     return [header(sys), ui.mapToast ? h('p', { class: 'st-notice', role: 'status' }, ui.mapToast) : undefined, notices(sys), legend(sys), oldLayoutNotice(sys), searchBar(sys), mapCanvas(sys), hereStatus(sys)];
+  }
+  // List view (L): the whole part as nested lists, stages then their steps, with no canvas.
+  // The canvas culls what is off screen; this keeps every step reachable by keyboard and
+  // screen reader.
+  function listView(sys) {
+    const steps = data.steps?.part === sys.part ? data.steps : undefined;
+    if (!steps) { askSteps(sys); return h('p', { class: 'st-muted', role: 'status' }, 'Loading the steps…'); }
+    const stepList = (stage, rows) => {
+      // Sub-steps (depth) nest under the step above them.
+      const top = h('ol', { class: 'st-map-list-steps' }), stack = [top];
+      for (const row of rows) {
+        const depth = Math.min(4, row.depth || 0);
+        while (stack.length > depth + 1) stack.pop();
+        while (stack.length < depth + 1) { const parent = stack[stack.length - 1], last = parent.children[parent.children.length - 1], list = h('ol', { class: 'st-map-list-steps' }); (last || parent).append(list); stack.push(list); }
+        const file = steps.files[row.f];
+        stack[stack.length - 1].append(h('li', {},
+          h('button', { class: 'st-map-list-step', data: { act: 'mapOpenStep', stage: stage.id, position: row.position }, 'aria-label': 'Step ' + (row.position + 1) + ': ' + (row.what || row.symbol) + ', ' + row.symbol + (row.missing ? ', function not found' : '') }, row.what || row.symbol),
+          ' ', act('jump', { file, line: row.line_start || 1, end: row.line_end || '' }, fileName(file) + ':' + (row.line_start || '?'), { class: 'st-chip', title: 'Open the source' })));
+      }
+      return top;
+    };
+    return h('section', { class: 'st-map-list', 'aria-label': 'Stages and steps of ' + (sys.parts.find(item => item.id === sys.part)?.name || 'this part') },
+      h('ol', { class: 'st-map-list-stages' }, sys.stages.map((stage, index) => h('li', {},
+        h('h3', {}, h('button', { class: 'st-map-list-stage', data: { act: 'mapStage', id: stage.id }, 'aria-label': 'Stage ' + (index + 1) + ' of ' + sys.stages.length + ', ' + stage.name + ', ' + plural(stage.steps, 'step') }, (index + 1) + '. ' + stage.name)),
+        h('p', { class: 'st-muted' }, stage.gist),
+        stepList(stage, steps.stages[stage.id] || [])))));
+  }
+  function toggleList() {
+    ui.mapList = !ui.mapList;
+    render();
+    announce(ui.mapList ? 'Showing the list view' : 'Showing the map');
+    if (ui.mapList) root.querySelector('.st-map-list-stage')?.focus();
   }
 
   // --- Search: every step of the part (or every part), ranked; the canvas shows the hits ---
@@ -1038,7 +1053,8 @@ function createLayeredView(env) {
       case 'mapResetLayout': { const sys = system(); if (!sys) return true; const key = layoutKey(sys.part, layoutMode()); ui.mapLayouts[key] = {}; send('layout', { key, reset: true }); scene.sig = ''; render(); setTimeout(() => fitScene(true), 30); return true; }
       case 'mapLayoutNotice': ui.mapOldLayoutsSeen = true; send('mapLayoutNotice'); render(); return true;
       case 'mapBack': if (event && target.classList.contains('st-map-grid') && event.target !== target && !event.target.closest?.('.st-map-arrows')) return true; if (ui.mapTrace) { endTrace(); return true; } openStage(undefined); return true;
-      case 'mapExpand': toggleExpand(); return true;
+      case 'mapExpand': if (ui.mapList) ui.mapList = false; toggleExpand(); return true;
+      case 'mapList': toggleList(); return true;
       case 'mapToggle': ui.mapOpen = { ...(ui.mapOpen || {}), [d.ref]: !(ui.mapOpen || {})[d.ref] }; render(); return true;
       case 'mapStep': if (event?.altKey) { startTrace(data.stage?.steps?.find(item => item.position === Number(d.position))); return true; } peek(target); return true;
       case 'mapTrace': startTrace(data.stage?.steps?.find(item => item.position === Number(d.position))); return true;
@@ -1158,7 +1174,8 @@ function createLayeredView(env) {
       if (event.key === 'ArrowRight' && ref) { event.preventDefault(); ui.mapOpen = { ...(ui.mapOpen || {}), [ref]: true }; render(); root.querySelector('.st-map-row[data-position="' + position + '"]')?.focus(); return true; }
       if (event.key === 'ArrowLeft' && ref && !event.altKey) { event.preventDefault(); ui.mapOpen = { ...(ui.mapOpen || {}), [ref]: false }; render(); root.querySelector('.st-map-row[data-position="' + position + '"]')?.focus(); return true; }
     }
-    if (!typing && (event.key === 'e' || event.key === 'E') && !event.metaKey && !event.ctrlKey && !event.altKey && system()) { event.preventDefault(); toggleExpand(); return true; }
+    if (!typing && (event.key === 'e' || event.key === 'E') && !event.metaKey && !event.ctrlKey && !event.altKey && system()) { event.preventDefault(); if (ui.mapList) ui.mapList = false; toggleExpand(); return true; }
+    if (!typing && (event.key === 'l' || event.key === 'L') && !event.metaKey && !event.ctrlKey && !event.altKey && system() && !ui.mapStage && !ui.mapChanges && !ui.mapTrace) { event.preventDefault(); toggleList(); return true; }
     if (target.classList?.contains('st-map-card') && event.key === ' ') { event.preventDefault(); toggleFrame(target.dataset.id); return true; }
     if (target.classList?.contains('st-map-card')) {
       const cards = [...root.querySelectorAll('.st-map-card')], index = cards.indexOf(target);
@@ -1205,6 +1222,8 @@ function createLayeredView(env) {
   }
   function patchHere() {
     for (const button of root.querySelectorAll('.st-map-card')) button.classList.toggle('here', isHere(button.dataset.id));
+    // Step boxes on the canvas (zoomed in, Expand all) that hold the editor's line.
+    if (scene) for (const box of scene.boxes.values()) box.fo.children[0]?.classList?.toggle('here', [box.row, ...box.members].some(row => data.here?.file === row.file && data.here.line >= (row.line_start || 0) && data.here.line <= (row.line_end || 0)));
     for (const badge of root.querySelectorAll('.st-map-herebadge')) badge.textContent = hereText();
     const here = Number.isInteger(data.here?.step) && isHere(ui.mapStage) ? data.here.step : undefined;
     for (const row of root.querySelectorAll('.st-map-row')) row.classList.toggle('here', Number(row.dataset.position) === here);
@@ -1225,4 +1244,4 @@ function createLayeredView(env) {
   return { body, click, key, change, receive, input };
 }
 
-module.exports = { gridLayout, flowArrows, routeEdge, pathOf, createLayeredView };
+module.exports = { gridLayout, pathOf, createLayeredView };

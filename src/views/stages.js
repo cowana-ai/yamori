@@ -1,5 +1,5 @@
 'use strict';
-const { gridLayout, flowArrows, routeEdge, pathOf, createLayeredView } = require('./map-view');
+const { gridLayout, pathOf, createLayeredView } = require('./map-view');
 const { createCanvas } = require('./canvas');
 const { stepSearch } = require('./search');
 const { FRAME, frameColumns, frameLayout, framePath, routeRects, nextLevel, sizeLevel, inView } = require('./map-scene');
@@ -245,6 +245,18 @@ body.vscode-high-contrast #stages-view .st-box.faded, body.vscode-high-contrast 
 #stages-view .st-canvas2.size-title .st-frame-headcard, #stages-view .st-canvas2.size-bar .st-frame-headcard { flex-wrap: nowrap; overflow: hidden; }
 #stages-view .st-canvas2.size-bar .st-mapbox.sub, #stages-view .st-canvas2.size-bar .st-mapbox.classbox { background: color-mix(in srgb, var(--map-focus) 12%, var(--map-card)); }
 #stages-view .st-canvas2.size-title .st-frame-headcard .st-map-badge, #stages-view .st-canvas2.size-bar .st-frame-headcard .st-map-badge { display: none; }
+#stages-view .st-map-list { max-width: 980px; }
+#stages-view .st-map-list-stages { list-style: none; margin: 0; padding: 0; }
+#stages-view .st-map-list-stages > li { margin: 0 0 14px; padding: 8px 12px; border: 1px solid var(--map-border); background: var(--map-card); }
+#stages-view .st-map-list h3 { margin: 0 0 2px; font-size: 14px; }
+#stages-view .st-map-list-stage, #stages-view .st-map-list-step { border: 0; background: none; color: var(--read-ink); padding: 2px 0; font: inherit; text-align: left; cursor: pointer; }
+#stages-view .st-map-list-stage:hover, #stages-view .st-map-list-step:hover { text-decoration: underline; }
+#stages-view .st-map-list-steps { margin: 4px 0; padding-left: 22px; font-size: 13px; line-height: 1.6; }
+#stages-view .st-map-list-steps .st-chip { font-size: 11px; }
+/* High contrast: nothing fades below 50%; faded things are hatched instead, and nothing glows. */
+body.vscode-high-contrast #stages-view .st-frame-bg.dim, body.vscode-high-contrast #stages-view .st-box.dim, body.vscode-high-contrast #stages-view .st-box.faded, body.vscode-high-contrast #stages-view .st-map-cell.dim.far, body.vscode-high-contrast #stages-view .st-map-cell.dim.nohit, body.vscode-high-contrast #stages-view .st-frame-headcard.dim { opacity: .5; }
+body.vscode-high-contrast #stages-view .st-box.faded .st-mapbox, body.vscode-high-contrast #stages-view .st-box.dim .st-mapbox, body.vscode-high-contrast #stages-view .st-map-cell.dim.far .st-map-card, body.vscode-high-contrast #stages-view .st-map-cell.dim.nohit .st-map-card { background-image: repeating-linear-gradient(45deg, transparent 0 6px, color-mix(in srgb, currentColor 22%, transparent) 6px 7px); }
+body.vscode-high-contrast #stages-view .st-mapbox.selected { box-shadow: none; outline: 2px solid var(--map-focus); outline-offset: -2px; }
 #stages-view .st-map-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 #stages-view .st-map-strip { display: flex; gap: 4px; overflow-x: auto; height: 48px; align-items: center; border-bottom: 1px solid var(--map-border); margin-bottom: 8px; }
 #stages-view .st-map-chipstage { white-space: nowrap; font-size: 11.5px; border: 1px solid var(--map-border); border-left: 3px solid var(--stripe); background: var(--map-card); padding: 3px 8px; }
@@ -1257,33 +1269,6 @@ function mountStages(root, post, webState) {
       h('code', {}, 'ƒ ', marked(member.step.symbol, words), '()'), member.step.what ? h('span', {}, marked(member.step.what, words)) : undefined))), meta);
     return box;
   }
-  // A stage as a diagram: its steps left to right, what each calls stacked under it,
-  // and key behaviors (decisions, AI calls, waiting for you, files written) on every box.
-  function stageFlow(part, stage) {
-    const W = 236, GX = 54, GY = 12, out = [], edges = [];
-    let column = -1, y = 0, lastTop;
-    // Boxes grow with their text: the step, up to three decisions, its badges.
-    const lines = (text, per) => Math.min(3, Math.ceil(String(text || '').length / per));
-    const decisionsOf = step => (step.details || []).filter(item => item.kind === 'decides' || item.kind === 'stops').slice(0, 3);
-    const height = step => 38 + 17 * lines(step.what || step.symbol, 26) + decisionsOf(step).reduce((sum, item) => sum + 4 + 15 * Math.min(2, lines(item.text, 30)), 0) + (step.details?.length ? 24 : 0);
-    stage.steps.forEach((step, index) => {
-      const id = 'step:' + index + ':' + step.symbol;
-      if (!step.depth) { column++; y = 0; if (lastTop) edges.push({ from: lastTop, to: id }); lastTop = id; }
-      const h2 = height(step), indent = (step.depth || 0) * 14;
-      const content = h('div', { class: 'st-node flowstep' + (step.depth ? ' sub' : '') + (ui.flowStep === stage.id + ':' + index ? ' selected' : ''), data: { act: 'flowStep', key: stage.id + ':' + index }, role: 'button', tabindex: 0,
-        title: step.symbol + ' · ' + step.file + ':' + (step.line_start || '') + (step.details?.length ? '\n\n' + step.details.map(item => (KIND[item.kind] || item.kind) + ': ' + item.text).join('\n') : '') },
-        h('b', {}, step.what || step.symbol),
-        decisionsOf(step).map(item => h('div', { class: 'st-decision' + (item.kind === 'stops' ? ' stops' : '') }, (item.kind === 'stops' ? '⚠ ' : '◆ ') + item.text)),
-        step.details?.length ? h('div', { class: 'st-node-kinds' }, chips(step.details)) : undefined,
-        h('div', { class: 'st-node-meta' }, step.symbol + ' · ' + fileName(step.file)));
-      out.push({ id, x: column * (W + GX) + indent, y, w: W - indent, h: h2, content, step });
-      if (step.depth) { const parent = [...out].reverse().find(item => item.step.depth === step.depth - 1 && item !== out.at(-1)); if (parent) edges.push({ from: parent.id, to: id, soft: true }); }
-      y += h2 + GY;
-    });
-    const width = (column + 1) * (W + GX) - GX, tall = Math.max(...out.map(item => item.y + item.h));
-    const picked = ui.flowStep?.startsWith(stage.id + ':') ? stage.steps[Number(ui.flowStep.slice(stage.id.length + 1))] : undefined;
-    return [graphView('flow:' + part + '/' + stage.id, { nodes: out, edges, width, height: tall, minHeight: 240, maxHeight: 640, minZoom: 0.75, label: 'How ' + stage.name + ' works', aside: picked ? flowStepDetail(picked) : undefined }), picked ? flowStepDetail(picked) : undefined];
-  }
   // The documents and data files a step reads and writes (from its code and its helpers).
   function stepFiles(step) {
     const ref = step.file + '#' + step.symbol, mine = (state.partData || []).filter(item => item.reads.includes(ref) || item.writes.includes(ref));
@@ -1479,6 +1464,19 @@ function mountStages(root, post, webState) {
       h('p', { class: 'st-muted st-foot' }, 'Not right? ', link('rebuild', {}, 'Map the system again'), ' (one AI call for the parts, plus one per part).')];
   }
   // The layered map (yamori.map.layered): its own module, sharing these helpers.
+  // TODO(map): remove the yamori.map.layered flag and the old view behind it (body(),
+  // systemGraph, filesGraph, partPanel/partFlowView/pathView/insideView, sharedPanel,
+  // reviewBar/reviewPanel, graphView's full-screen code) once the new map has what only
+  // the old view offers today. Setting the flag to false is the only way to reach:
+  //   - Steer: steerBox (route, steerPreview, apply, undo) and chatBar (spec M7)
+  //   - Notes: notesPanel and systemNotes (the new map only adds a stage note)
+  //   - Activity: the AI-use trail, activity()
+  //   - The file card, fileCard(), and shared code, sharedPanel()
+  //   - The multi-part overview, systemGraph() (spec M9, the Parts layer)
+  //   - Notices: the Obsidian vault suggestion, "files were added or removed" and
+  //     "Map the system again" (buildSystem)
+  //   - Review across parts: reviewBar's "Mark all seen" (markReviewed); What changed
+  //     already covers approving and rejecting one part's changes
   const layered = createLayeredView({ h, s, act, link, go, muted, spacer, plural, fileName, KIND, send, mapClient, ui, root, doc, diffBlock, lineDiff,
     getState: () => state, render: () => render(), empty: () => empty(), webState });
   function render() {
@@ -1624,7 +1622,7 @@ function mountStages(root, post, webState) {
 }
 
 // The client as a string for a webview script.
-const stagesClient = () => `const createCanvas = ${createCanvas.toString()};\nconst FRAME = ${JSON.stringify(FRAME)};\nconst frameColumns = ${frameColumns.toString()};\nconst frameLayout = ${frameLayout.toString()};\nconst framePath = ${framePath.toString()};\nconst routeRects = ${routeRects.toString()};\nconst nextLevel = ${nextLevel.toString()};\nconst sizeLevel = ${sizeLevel.toString()};\nconst inView = ${inView.toString()};\nconst gridLayout = ${gridLayout.toString()};\nconst flowArrows = ${flowArrows.toString()};\nconst routeEdge = ${routeEdge.toString()};\nconst pathOf = ${pathOf.toString()};\nconst createLayeredView = ${createLayeredView.toString()};\nconst createMapClient = ${createMapClient.toString()};\nconst lineDiff = ${lineDiff.toString()};\nconst flowText = (${flowWords.toString()})();\nconst stepSearch = ${stepSearch.toString()};\nconst layeredLayout = ${layeredLayout.toString()};\nconst mountStages = ${mountStages.toString()};`;
+const stagesClient = () => `const createCanvas = ${createCanvas.toString()};\nconst FRAME = ${JSON.stringify(FRAME)};\nconst frameColumns = ${frameColumns.toString()};\nconst frameLayout = ${frameLayout.toString()};\nconst framePath = ${framePath.toString()};\nconst routeRects = ${routeRects.toString()};\nconst nextLevel = ${nextLevel.toString()};\nconst sizeLevel = ${sizeLevel.toString()};\nconst inView = ${inView.toString()};\nconst gridLayout = ${gridLayout.toString()};\nconst pathOf = ${pathOf.toString()};\nconst createLayeredView = ${createLayeredView.toString()};\nconst createMapClient = ${createMapClient.toString()};\nconst lineDiff = ${lineDiff.toString()};\nconst flowText = (${flowWords.toString()})();\nconst stepSearch = ${stepSearch.toString()};\nconst layeredLayout = ${layeredLayout.toString()};\nconst mountStages = ${mountStages.toString()};`;
 
 // A standalone page (previews and tests); in VS Code the project panel hosts it.
 function stagesHTML() {

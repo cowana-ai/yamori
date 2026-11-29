@@ -1,8 +1,7 @@
 'use strict';
 const test = require('node:test'), assert = require('node:assert/strict');
-const { gridLayout, flowArrows } = require('../src/views/map-view');
+const { gridLayout } = require('../src/views/map-view');
 
-const boxes = layout => layout.positions.map(place => ({ x: place.x, y: place.y, w: layout.cardW, h: layout.cardH }));
 // Does the segment a→b pass through the inside of a box (touching its edge is fine)?
 function crosses(a, b, box) {
   const minX = Math.min(a[0], b[0]), maxX = Math.max(a[0], b[0]), minY = Math.min(a[1], b[1]), maxY = Math.max(a[1], b[1]);
@@ -18,39 +17,6 @@ test('System layer: stage cards in reading order, 3 a row for up to 9 stages, 2�
   assert.equal(gridLayout(2, 1400).cols, 2, 'never wider than the stages');
   const compact = gridLayout(9, 700, { compact: true });
   assert.equal(compact.cardW, 180); assert.equal(compact.cardH, 118);
-});
-
-test('flow arrows go stage n → n+1 through the gutters and row gaps, never over a card', () => {
-  for (const [count, width, compact] of [[9, 1200, false], [12, 1400, false], [7, 600, false], [9, 700, true]]) {
-    const layout = gridLayout(count, width, { compact }), arrows = flowArrows(layout);
-    assert.equal(arrows.length, count - 1);
-    assert.deepEqual(arrows.map(arrow => [arrow.from, arrow.to]), Array.from({ length: count - 1 }, (_, index) => [index, index + 1]));
-    for (const arrow of arrows) for (let index = 0; index + 1 < arrow.points.length; index++)
-      for (const box of boxes(layout)) assert.ok(!crosses(arrow.points[index], arrow.points[index + 1], box), 'arrow ' + arrow.from + '→' + arrow.to + ' crosses a card');
-    for (const arrow of arrows) for (let index = 0; index + 1 < arrow.points.length; index++) {
-      const [a, b] = [arrow.points[index], arrow.points[index + 1]];
-      assert.ok(a[0] === b[0] || a[1] === b[1], 'orthogonal');
-    }
-  }
-});
-
-test('selected-stage edges and trace hops never cross a card, whatever the pair (geometry)', () => {
-  const { routeEdge } = require('../src/views/map-view');
-  for (const [count, width] of [[9, 700], [8, 520], [12, 900], [5, 400]]) {
-    const layout = gridLayout(count, width, { compact: true });
-    for (let from = 0; from < count; from++) for (let to = 0; to < count; to++) {
-      if (from === to) continue;
-      for (const lane of [-6, -3, 0, 3, 6]) {
-        const points = routeEdge(layout, from, to, lane);
-        for (let index = 0; index + 1 < points.length; index++) {
-          const [a, b] = [points[index], points[index + 1]];
-          assert.ok(a[0] === b[0] || a[1] === b[1], 'orthogonal');
-          for (const box of boxes(layout)) assert.ok(!crosses(a, b, box), `edge ${from}→${to} (lane ${lane}) crosses a card in a ${count}-stage map`);
-        }
-        assert.equal(points.at(-1)[0], layout.positions[to].x, 'ends on the target card\'s side');
-      }
-    }
-  }
 });
 
 test('stage view styles go through the CSSOM: the panel\'s CSP (style-src nonce) drops style attributes, which once stacked every card at 0,0', async () => {
@@ -468,5 +434,45 @@ test('What changed: the changed stages light up on the canvas and the panel list
     const changed = map.root.querySelectorAll('.st-map-card').filter(node => node.classList.contains('changed'));
     assert.deepEqual(changed.map(node => node.dataset.id), ['s2'], 'only the changed stage is lit');
     assert.equal(map.root.querySelectorAll('.st-map-cell').filter(cell => cell.classList.contains('far')).length, 11, 'the others fade');
+  } finally { map.done(); }
+});
+
+test('List view (L): every stage and step as nested lists, no canvas, announced', async () => {
+  const map = await bigMap();
+  try {
+    map.root.dispatch('keydown', { key: 'l', target: map.root });
+    await map.tick();
+    assert.ok(map.root.querySelector('.st-map-list'), 'the list is shown');
+    assert.ok(!map.root.querySelector('div.st-canvas2'), 'without the canvas');
+    assert.equal(map.root.querySelectorAll('.st-map-list-stage').length, 12);
+    assert.equal(map.root.querySelectorAll('.st-map-list-step').length, 600, 'every step is reachable');
+    // Sub-steps sit in a list inside the step above them.
+    const nested = map.root.querySelectorAll('.st-map-list-steps').filter(list => list.parentNode?.tagName === 'LI');
+    assert.ok(nested.length > 0, 'nested');
+    assert.equal(map.root.querySelector('.st-map-live').textContent, 'Showing the list view');
+    const step = map.root.querySelectorAll('.st-map-list-step').find(node => node.dataset.stage === 's3' && node.dataset.position === '4');
+    map.root.dispatch('click', { target: step });
+    await map.tick();
+    assert.ok(map.posts.some(message => message.type === 'map/step' && message.stage === 's3' && message.position === 4), 'a step opens its Step layer');
+    map.root.dispatch('keydown', { key: 'Escape', target: map.root });
+    map.root.dispatch('keydown', { key: 'Backspace', target: map.root });
+    map.root.dispatch('keydown', { key: 'L', target: map.root });
+    await map.tick();
+    assert.ok(map.root.querySelector('div.st-canvas2'), 'L again: the map');
+  } finally { map.done(); }
+});
+
+test('you are here: the step box holding the editor line is marked on the canvas, without a render', async () => {
+  const map = await bigMap();
+  try {
+    await map.zoomTo(1.6);
+    await map.tick();
+    const mounted = map.root.querySelectorAll('.st-mapbox')[0], stage = mounted.dataset.stage, position = Number(mounted.dataset.position);
+    const row = map.rows[stage][position], renders = map.root.replaced;
+    map.view.receive({ type: 'map/here', req: 99999, part: 'p', stage, step: position, file: map.stages[row.f].files[0], line: row.line_start + 1 });
+    await map.tick();
+    assert.ok(map.boxOf(stage, position).classList.contains('here'), 'marked');
+    assert.equal(map.root.querySelectorAll('.st-mapbox').filter(node => node.classList.contains('here')).length, 1, 'only that one');
+    assert.equal(map.root.replaced, renders, 'no render');
   } finally { map.done(); }
 });
