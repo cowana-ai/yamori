@@ -95,6 +95,8 @@ function createLayeredView(env) {
   // The class a step opens: itself, or for a method its class.
   const insideKey = row => row?.kind === 'class' ? row.file + '#' + row.symbol : row?.kind === 'method' && row.owner ? row.file + '#' + row.owner : undefined;
   const insideButton = (stage, row, label = '◇ Inside') => insideKey(row) ? act('mapInside', { stage, position: row.position, key: insideKey(row) }, label, { class: 'st-mapbox-inside', title: 'What ' + insideKey(row).split('#').pop() + ' is made of, drawn as a diagram' }) : undefined;
+  // A class step (not a method): pressing it opens what it is made of, as the old view did.
+  const classRow = (sys, stage, position) => { const row = (stepsOf(sys, stage) || []).find(item => item.position === position); return row?.kind === 'class' ? row : undefined; };
   function openInside(stage, position, key) {
     const sys = system(); if (!sys || !key) return;
     if (!(data.layers?.part === sys.part && data.layers.rev === sys.rev)) mapClient.ask('layers', { part: sys.part }, sys.rev);
@@ -109,7 +111,7 @@ function createLayeredView(env) {
     if (!payload) return h('p', { class: 'st-muted', role: 'status' }, 'Reading the class from its code…');
     const rows = () => sys.stages.flatMap(stage => (stepsOf(sys, stage.id) || []).map(row => ({ ...row, stage: stage.id })));
     const key = ref => 'map:' + sys.part + ':inside:' + ref;
-    return inside.view({ layers: payload.layers || {}, rev: payload.rev,
+    return inside.view({ layers: payload.layers || {}, rev: payload.rev, placeOf: ref => { const row = rows().find(item => item.file + '#' + item.symbol === ref); return row ? { file: row.file, line: row.line_start || 1, end: row.line_end || '' } : { file: ref.split('#')[0], line: 1 }; },
       stepOf: ref => rows().find(row => row.file + '#' + row.symbol === ref),
       methodsOf: ref => rows().filter(row => row.kind === 'method' && row.owner === ref.split('#').pop() && row.file === ref.split('#')[0]),
       saved: ref => ui.mapLayouts[key(ref)], save: (ref, all) => { ui.mapLayouts[key(ref)] = all; send('layout', Object.keys(all).length ? { key: key(ref), all } : { key: key(ref), reset: true }); },
@@ -401,13 +403,13 @@ function createLayeredView(env) {
     const row = box.row, here = data.here?.file === row.file && data.here.line >= (row.line_start || 0) && data.here.line <= (row.line_end || 0);
     return h('div', { class: 'st-node flowstep st-mapbox' + (row.kind === 'class' ? ' classbox' : '') + (row.depth ? ' sub' : '') + (row.missing ? ' missing' : '') + (here ? ' here' : '') + (ui.mapStep === row.position && ui.mapStage === box.stage ? ' selected' : ''),
       data: { act: 'mapBox', stage: box.stage, position: row.position, file: row.file, line: row.line_start || 1, end: row.line_end || '' }, role: 'button', tabindex: 0,
-      style: 'border-left: 4px solid ' + color(box.index), title: row.symbol + ' · ' + row.file + ':' + (row.line_start || '') },
+      style: 'border-left: 4px solid ' + color(box.index), title: row.symbol + ' · ' + row.file + ':' + (row.line_start || '') + (row.kind === 'class' ? '\nClick: what it is made of' : '') },
       row.kind === 'class' || row.kind === 'method' ? h('span', { class: 'st-mapbox-kind' }, row.kind === 'class' ? 'class' : row.owner + '.') : undefined,
       h('b', {}, row.what || row.symbol),
       (row.decisions || []).map(item => h('div', { class: 'st-decision' + (item.kind === 'stops' ? ' stops' : '') }, (item.kind === 'stops' ? '⚠ ' : '◆ ') + item.text)),
       row.kinds?.length ? h('div', { class: 'st-node-kinds' }, row.kinds.map(kind => h('span', { class: 'st-kind k-' + kind }, KIND[kind] || kind))) : undefined,
       box.members.length ? h('ul', { class: 'st-mapbox-members' }, box.members.map(member => h('li', {}, h('code', {}, member.symbol), ' ', member.what || ''))) : undefined,
-      h('div', { class: 'st-node-meta' }, row.symbol + ' · ' + fileName(row.file), row.kind === 'class' ? insideButton(box.stage, row) : undefined));
+      h('div', { class: 'st-node-meta' }, row.symbol + ' · ' + fileName(row.file), row.kind === 'class' ? insideButton(box.stage, row) : row.kind === 'method' && row.owner ? insideButton(box.stage, row, '◇ Inside ' + row.owner) : undefined));
   }
   // The level of detail follows the zoom (with hysteresis); the frame under the pointer
   // (or the selected one) keeps its place on screen. Culls once the view is still.
@@ -1314,7 +1316,8 @@ function createLayeredView(env) {
       case 'mapOneRow': { const sys = system(); if (!sys || !scene) return true; anchored(sys, () => { ui.mapOneRow = !ui.mapOneRow; }); render(); saveMapView(); setTimeout(() => fitScene(true), 30); return true; }
       case 'mapHitPick': ui.mapDrop = false; if (event?.altKey) openHit(Number(d.index)); else goToHit(Number(d.index)); return true;
       case 'mapHitGo': ui.mapDrop = false; goToHit((ui.mapHit ?? (Number(d.by) > 0 ? -1 : 0)) + Number(d.by)); return true;
-      case 'mapBox': { if (scene?.canvas.justDropped()) return true; const sys = system(); if (sys && !(data.calls?.part === sys.part && data.calls.rev === sys.rev) && !expandOf(sys)) mapClient.ask('calls', { part: sys.part }, sys.rev); ui.mapData = undefined; if (ui.mapStage !== d.stage) openStage(d.stage); ui.mapStep = Number(d.position); send('jump', { file: d.file, line: Number(d.line), endLine: Number(d.end) || undefined, preserveFocus: true }); render(); root.querySelector('.st-map-row.on')?.scrollIntoView?.({ block: 'nearest' }); return true; }
+      case 'mapBox': { if (scene?.canvas.justDropped()) return true; const sys = system();
+        { const cls = sys && classRow(sys, d.stage, Number(d.position)); if (cls) { ui.mapStep = cls.position; openInside(d.stage, cls.position, insideKey(cls)); return true; } } if (sys && !(data.calls?.part === sys.part && data.calls.rev === sys.rev) && !expandOf(sys)) mapClient.ask('calls', { part: sys.part }, sys.rev); ui.mapData = undefined; if (ui.mapStage !== d.stage) openStage(d.stage); ui.mapStep = Number(d.position); send('jump', { file: d.file, line: Number(d.line), endLine: Number(d.end) || undefined, preserveFocus: true }); render(); root.querySelector('.st-map-row.on')?.scrollIntoView?.({ block: 'nearest' }); return true; }
       case 'mapFit': if (d.scope === 'parts') fitParts(true); else if (ui.mapExpanded) fitExpanded(true); else fitScene(true); return true;
       case 'mapResetLayout': { const sys = system(); if (!sys) return true; const key = layoutKey(sys.part, layoutMode()); ui.mapLayouts[key] = {}; send('layout', { key, reset: true }); scene.sig = ''; render(); setTimeout(() => fitScene(true), 30); return true; }
       case 'mapLayoutNotice': ui.mapOldLayoutsSeen = true; send('mapLayoutNotice'); render(); return true;
@@ -1322,7 +1325,12 @@ function createLayeredView(env) {
       case 'mapExpand': toggleExpand(); return true;
       case 'mapFull': toggleFull(); return true;
       case 'mapToggle': ui.mapOpen = { ...(ui.mapOpen || {}), [d.ref]: !(ui.mapOpen || {})[d.ref] }; render(); return true;
-      case 'mapStep': if (event?.altKey) { startTrace(data.stage?.steps?.find(item => item.position === Number(d.position))); return true; } peek(target); return true;
+      case 'mapStep': {
+        if (event?.altKey) { startTrace(data.stage?.steps?.find(item => item.position === Number(d.position))); return true; }
+        const sys = system(), cls = sys && ui.mapStage && classRow(sys, ui.mapStage, Number(d.position));
+        if (cls) { ui.mapStep = cls.position; openInside(ui.mapStage, cls.position, insideKey(cls)); return true; }
+        peek(target); return true;
+      }
       case 'mapTrace': startTrace(data.stage?.steps?.find(item => item.position === Number(d.position))); return true;
       case 'mapEndTrace': endTrace(); return true;
       case 'mapOpenStep': openStep(d.stage, Number(d.position)); return true;

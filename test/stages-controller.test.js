@@ -689,6 +689,9 @@ test('map search and calls: every part is searched with the webview ranking; cal
     const parts = ctx.posted.find(message => message.type === 'map/parts');
     assert.ok(parts.parts.some(item => item.id === part && item.stages.length > 0 && item.name), 'every workflow with its stages');
     assert.ok(Array.isArray(parts.links) && Array.isArray(parts.codeLinks) && Array.isArray(parts.shared));
+    await ctx.send({ type: 'map/layers', req: 9, part });
+    const layers = ctx.posted.find(message => message.type === 'map/layers');
+    assert.equal(layers.part, part); assert.equal(typeof layers.layers, 'object', 'what each class is made of (may be empty)');
   } finally { ctx.cleanup(); }
 });
 

@@ -232,13 +232,14 @@ function createInsideView(env) {
     const crumbs = h('span', { class: 'st-crumbs' }, trail.map((item, index) => [index ? ' › ' : '', index === trail.length - 1 ? h('b', {}, shortName(item)) : link('inCrumb', { depth: index }, shortName(item))]));
     if (!anatomy) {
       // No parts found (a class that only has methods, or code the reader could not follow).
-      const methods = ctx.methodsOf(key);
-      return [h('div', { class: 'st-flowbar' }, act('inBack', {}, '← Back to the map'), crumbs),
+      const methods = ctx.methodsOf(key), place = ctx.placeOf(key);
+      return [h('div', { class: 'st-flowbar st-inside-bar' }, act('inBack', {}, '← Back to the map'), crumbs, act('jump', { file: place.file, line: place.line, end: place.end || '' }, 'Open the source', { class: 'st-chip' })),
         h('div', { class: 'st-empty st-inside-empty' }, h('p', {}, 'Yamori found no parts that ' + name + ' makes when it is created, so there is nothing to draw inside it.'),
           methods.length ? [h('p', { class: 'st-muted' }, 'Its methods:'), h('ul', {}, methods.map(item => h('li', {}, item.stage !== undefined ? link('mapOpenStep', { stage: item.stage, position: item.position }, item.what || item.symbol) : h('code', {}, item.symbol))))] : undefined)];
     }
     const flow = anatomy.flow || { nodes: [] };
-    const bar = h('div', { class: 'st-flowbar st-inside-bar' }, act('inBack', {}, '← Back to the map', { title: 'Back to the stages (Esc)' }), crumbs,
+    const place = ctx.placeOf(key), source = act('jump', { file: place.file, line: place.line, end: place.end || '' }, 'Open the source', { class: 'st-chip', title: place.file + ':' + place.line });
+    const bar = h('div', { class: 'st-flowbar st-inside-bar' }, act('inBack', {}, '← Back to the map', { title: 'Back to the stages (Esc)' }), crumbs, source,
       flow.nodes.length > 1 ? act('inWalk', { at: st.walk === undefined ? 0 : '' }, st.walk === undefined ? '▶ Step through' : '■ Stop', { title: 'Follow the data one step at a time (← →)' }) : undefined,
       muted(flow.order ? 'Top to bottom in the order ' + (anatomy.runs ? anatomy.runs + '()' : 'it') + ' uses them.' : 'Arrows show what feeds what' + (anatomy.runs ? ' in ' + anatomy.runs + '()' : '') + '.'));
     const sceneNow = canvasFor(ctx, key, anatomy);

@@ -785,3 +785,31 @@ test('a class step offers its diagram: ◇ Inside on its row in the Stage panel'
     assert.deepEqual([...new Set(buttons.map(node => node.dataset.key))].sort(), ['f1.py#Layer', 'f1.py#Model'], 'on its row (and on its box once the stage is zoomed in)');
   } finally { map.done(); }
 });
+
+test('pressing a class (its box or its row) opens what it is made of, not its source', async () => {
+  const map = await bigMap();
+  try {
+    map.root.dispatch('click', { target: map.root.querySelectorAll('.st-map-card').find(node => node.dataset.id === 's1') });
+    map.stagePanel('s1');
+    await new Promise(resolve => setTimeout(resolve, 300));
+    const jumps = () => map.posts.filter(message => message.type === 'jump').length, before = jumps();
+    const box = map.boxOf('s1', 0);
+    assert.ok(box, 'the Model class box is on the canvas');
+    map.root.dispatch('click', { target: box });
+    map.view.receive({ type: 'map/layers', req: 99999, part: 'p', rev: 1, layers: {} });
+    await map.tick();
+    assert.ok(map.posts.some(message => message.type === 'map/layers'), 'asks for the class');
+    assert.equal(jumps(), before, 'no source peek');
+    const bar = map.root.querySelector('.st-inside-bar');
+    assert.ok(bar, 'the Inside layer is open');
+    assert.ok(bar.querySelectorAll('button').some(node => node.dataset.act === 'jump' && node.dataset.file === 'f1.py'), 'the source is one click away');
+    // Back, then the row of the other class.
+    map.root.dispatch('click', { target: bar.querySelectorAll('button').find(node => node.dataset.act === 'inBack') });
+    await map.tick();
+    const row = map.root.querySelectorAll('.st-map-row').find(node => node.dataset.position === '1');
+    map.root.dispatch('click', { target: row });
+    await map.tick();
+    assert.ok(map.root.querySelector('.st-inside-bar'), 'its row opens it too');
+    assert.equal(jumps(), before, 'still no source peek');
+  } finally { map.done(); }
+});
