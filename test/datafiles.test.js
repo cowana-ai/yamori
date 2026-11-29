@@ -50,8 +50,8 @@ def save(research_root, series, topic):
     (topic_path / BRIEF_FILE).write_text(brief)
 `;
   const patterns = found(code, { constants });
-  assert.deepEqual(patterns.find(item => item[1].endsWith('series.json') && item[0] === 'write'), ['write', '{research_root}/{series}/series.json', 'json'], 'constants fill in, a comment ending in / does not join lines');
-  assert.ok(patterns.some(item => item[1] === '{research_root}/*/series.json'), 'a constant inside an f-string');
+  assert.deepEqual(patterns.find(item => item[1].endsWith('series.json') && item[0] === 'write'), ['write', '{research_path}/../{series}/series.json', 'json'], 'constants fill in, x.parent is the folder above, a comment ending in / does not join lines');
+  assert.ok(patterns.some(item => item[1] === '{research_path}/../*/series.json'), 'a constant inside an f-string: ' + JSON.stringify(patterns));
   assert.ok(patterns.some(item => item[1] === '{output_dir}/{filename}'), 'a helper that is not a path builder stays one value');
   assert.ok(patterns.some(item => item[1] === '{topic_path}/brief.md'));
   assert.ok(!patterns.some(item => /else|draft|url/.test(item[1])), 'conditionals and helper arguments do not leak into the path: ' + JSON.stringify(patterns));
@@ -79,7 +79,8 @@ test('a part\'s data: each step\'s own code and its helpers, grouped by path, wi
   const brief = data.find(item => item.pattern === '{root}/{month}/brief.md');
   assert.deepEqual(brief.writes, ['app/topics.py#init_month'], 'a helper\'s write belongs to the step that calls it');
   assert.deepEqual(brief.reads, ['app/topics.py#propose']);
-  assert.deepEqual(brief.at, [{ file: 'app/topics.py', line: 5 }, { file: 'app/topics.py', line: 8 }]);
+  // The write is counted where the step hands the real path to its helper.
+  assert.deepEqual(brief.at, [{ file: 'app/topics.py', line: 2 }, { file: 'app/topics.py', line: 8 }]);
   assert.equal(brief.matches, 2); assert.deepEqual(brief.examples, ['assets/2026-11/brief.md', 'assets/2026-12/brief.md']);
   assert.deepEqual(data.find(item => item.pattern === '{root}/topics.json').writes, ['app/topics.py#propose']);
   assert.ok(patternRegExp('{root}/*/series.json').test('assets/series/a/series.json'));
@@ -104,4 +105,32 @@ test('data reads in plain words, and a {name} is placed where real files show it
     { pattern: '{research_root}/*/series.json', examples: ['assets/series/a/series.json', 'assets/series/b/series.json'] }
   ]);
   assert.deepEqual([...known], [['work_path', 'assets/…/.research']]);
+});
+
+test('paths behind settings, a root from __file__, properties and the project\'s own read helpers are followed', () => {
+  const settings = [
+    'REPO_ROOT = Path(__file__).resolve().parents[5]',
+    'DEFAULT_AUDIENCE_FILE = REPO_ROOT / "assets" / "audience" / "research.md"',
+    'class Settings(BaseSettings):',
+    '    audience_file: Path = Field(default=DEFAULT_AUDIENCE_FILE, alias="AUDIENCE_FILE")',
+    '    @property',
+    '    def audience_profile_path(self) -> Path:',
+    '        return REPO_ROOT / "assets" / "audience" / "profile.md"'
+  ].join('\n');
+  const constants = moduleConstants([settings]);
+  const helper = 'def read_file_safe(path: Path) -> str:\n    try:\n        return path.read_text(encoding="utf-8")\n    except FileNotFoundError:\n        return ""';
+  const caller = 'def read_audience() -> str:\n    path = settings.audience_file.expanduser()\n    return read_file_safe(path if path.is_absolute() else REPO_ROOT / path)\n\ndef judge():\n    audience_path = settings.audience_profile_path\n    return audience_path.read_text(encoding="utf-8")';
+  const texts = new Map([['utils.py', helper], ['topics.py', caller], ['settings.py', settings]]);
+  const steps = [{ file: 'topics.py', symbol: 'read_audience', line_start: 1, line_end: 3 }, { file: 'topics.py', symbol: 'judge', line_start: 5, line_end: 7 }];
+  const tree = { nodes: [
+    { id: 'a', file: 'topics.py', symbol: 'read_audience', line: 1, end: 3, calls: ['h'] },
+    { id: 'h', file: 'utils.py', symbol: 'read_file_safe', line: 1, end: 5, calls: [] },
+    { id: 'j', file: 'topics.py', symbol: 'judge', line: 5, end: 7, calls: [] }
+  ] };
+  assert.equal(constants.get('audience_file')[0].v, 'DEFAULT_AUDIENCE_FILE');
+  const data = partData({ steps, tree, texts, listFiles: () => ['assets/audience/research.md', 'assets/audience/profile.md', 'docs/profile.md'] });
+  assert.deepEqual(data.map(item => [item.pattern, item.reads, item.examples]), [
+    ['assets/audience/profile.md', ['topics.py#judge'], ['assets/audience/profile.md']],
+    ['assets/audience/research.md', ['topics.py#read_audience'], ['assets/audience/research.md']]
+  ], 'the helper\'s own {path} is not a separate box');
 });

@@ -53,10 +53,16 @@ const fString = (text, assigned) => text.replace(/\$?\{([^{}]*)\}/g, (_, inner) 
 // the path is the first choice.
 // Calls that only pass a value through.
 const BUILTINS = new Set(['next', 'iter', 'sorted', 'list', 'tuple', 'set', 'len', 'any', 'all', 'enumerate', 'zip', 'map', 'filter', 'reversed', 'print', 'repr', 'int', 'float', 'dict', 'String', 'Array', 'Object', 'JSON']);
+// a/b/../c → a/c. A {name}/.. stays until {name} is known (loose: then dropped).
+function collapse(pattern, loose = false) {
+  let out = String(pattern), before;
+  do { before = out; out = out.replace(/(^|\/)(?!\.\.(?:\/|$))[^/{}]+\/\.\.(?=\/|$)/, '$1').replace(/^\/+/, '').replace(/\/{2,}/g, '/'); } while (out !== before);
+  return loose ? out.replace(/\/\.\.(?=\/|$)/g, '').replace(/^\.\.\//, '') : out;
+}
 const PATH_BUILDER = /path|dir|root|folder|join|Path|with_suffix|with_name|with_stem|resolve/i;
 const closing = (list, open) => { let depth = 0; for (let i = open; i < list.length; i++) { if (list[i].v === '(') depth++; else if (list[i].v === ')' && --depth === 0) return i; } return list.length - 1; };
 const branch = token => (token.t === 'name' && ['if', 'else', 'and', 'or', 'for'].includes(token.v)) || (token.t === 'op' && token.v === '?');
-const resolvable = value => value && !value.some(branch) && value.some(token => token.t === 'str' || token.v === '/' || token.t === 'name');
+const resolvable = value => value && value !== ROOT && !value.some(branch) && value.some(token => token.t === 'str' || token.v === '/' || token.t === 'name');
 function patternOf(list, assigned, depth = 0) {
   if (!list?.length) return undefined;
   const cut = list.findIndex(branch);
@@ -64,10 +70,13 @@ function patternOf(list, assigned, depth = 0) {
   if (cut > 0) list = list.slice(0, cut);
   // A bare name: what it was set to in the same function, if known.
   const plain = list.filter(token => !(token.t === 'op' && '()'.includes(token.v)));
-  if (plain.length === 1 && plain[0].t === 'name' && resolvable(assigned.get(plain[0].v)) && depth < 3) { const known = patternOf(assigned.get(plain[0].v), assigned, depth + 1); if (known) return known; }
+  if (plain.length === 1 && plain[0].t === 'name' && assigned.get(plain[0].v) === ROOT) return '';
+  if (plain.length === 1 && plain[0].t === 'name' && resolvable(assigned.get(plain[0].v)) && depth < 4) { const known = patternOf(assigned.get(plain[0].v), assigned, depth + 1); if (known) return known; }
   const pieces = [];
+  let rooted = false;
   for (let i = 0; i < list.length; i++) {
     const token = list[i], next = list[i + 1], before = list[i - 1];
+    if (token.t === 'root') { rooted = true; continue; }
     if (token.t === 'str') {
       const text = token.f ? fString(token.v, assigned) : token.v;
       // Words and messages are not path parts.
@@ -85,15 +94,22 @@ function patternOf(list, assigned, depth = 0) {
       if (before?.v !== '.' && !BUILTINS.has(token.v)) pieces.push('{' + token.v.replace(/^(build|get|make|create|compute|format|load|read)_/, '') + '}');
       i = close; continue;
     }
-    if (next?.v === '(' || next?.v === '.') continue; // a call or the start of a.b
+    // settings.audience_file.expanduser(): the value is the name before a path method.
+    const valueBeforeMethod = next?.v === '.' && !PLUMBING.has(token.v) && list[i + 2]?.t === 'name' && (list[i + 2].v === 'parent' || list[i + 3]?.v === '(') && (list[i + 2].v === 'parent' || PLUMBING.has(list[i + 2].v) || /^(parent|name|stem|suffix|with_suffix|with_name|read_text|read_bytes|write_text|write_bytes|open|exists|glob|rglob|iterdir|mkdir|is_file|is_dir)$/.test(list[i + 2].v));
+    if (next?.v === '(' || next?.v === '.' && !valueBeforeMethod) continue; // a call or the start of a.b
     if (STANDALONE_NOISE.has(token.v)) continue;
-    if (before?.v === '.' && /^(parent|name|stem|suffix|parents)$/.test(token.v)) continue;
+    // x.parent is the folder above x.
+    if (before?.v === '.' && token.v === 'parent') { pieces.push('..'); continue; }
+    if (before?.v === '.' && /^(name|stem|suffix|parents)$/.test(token.v)) continue;
     // A name set earlier in the function stands for its own pattern.
-    const known = resolvable(assigned.get(token.v)) && depth < 3 ? patternOf(assigned.get(token.v), assigned, depth + 1) : undefined;
+    const value = assigned.get(token.v);
+    if (value === ROOT) continue;
+    const known = resolvable(value) && depth < 4 ? patternOf(value, assigned, depth + 1) : undefined;
+    if (known === '') continue;
     pieces.push(known || '{' + token.v + '}');
   }
-  if (!pieces.length) return undefined;
-  const joined = pieces.join('/').replace(/\/{2,}/g, '/').replace(/^\.\//, '').replace(/\/\.(\w{1,6})$/, '.$1');
+  if (!pieces.length) return rooted ? '' : undefined;
+  const joined = collapse(pieces.join('/').replace(/\/{2,}/g, '/').replace(/^\.\//, '').replace(/\/\.(\w{1,6})$/, '.$1'));
   return /^[a-z]+:\/\//i.test(joined) ? undefined : joined.slice(0, 160);
 }
 // name = expr (Python), const/let/var name = expr (JS), within the code given.
@@ -113,7 +129,7 @@ function assignments(list) {
       value.push(token);
     }
     // x: Path = ... names x, not the type.
-    const target = list[i - 1]?.v === ':' && list[i - 2]?.t === 'name' ? list[i - 2].v : list[i].v;
+    const target = list[i - 1]?.v === ':' && list[i - 2]?.t === 'name' && !SOURCE.slice(list[i - 2].s, list[i].s).includes('\n') ? list[i - 2].v : list[i].v;
     // x = x / "sub" refines x: keep the earlier value, never a loop.
     if (value.length && !value.some(token => token.t === 'name' && token.v === target)) found.set(target, value);
   }
@@ -179,7 +195,9 @@ function receiver(list, dot) {
 
 // Every file access in the code: [{ mode: 'read'|'write', pattern, format, line }] (line counts from 1).
 // constants: Map(NAME → tokens) from moduleConstants, for names set outside the code given.
-function fileAccess(text, { constants } = {}) {
+// calls: Map(name → [mode, argument index, format, rest]) from fileHelpers: the
+// project's own functions that read or write the path they are given.
+function fileAccess(text, { constants, calls } = {}) {
   SOURCE = String(text || '');
   const list = tokens(SOURCE), assigned = new Map([...(constants || []), ...assignments(list)]), out = [];
   const lineAt = index => SOURCE.slice(0, index).split('\n').length;
@@ -193,22 +211,30 @@ function fileAccess(text, { constants } = {}) {
     if (token.t !== 'name' || list[i + 1].v !== '(') continue;
     const dotted = list[i - 1]?.v === '.' && list[i - 2]?.t === 'name' ? list[i - 2].v + '.' + token.v : undefined;
     const { args } = callArgs(list, i + 1);
-    const known = dotted && MODULE_CALLS[dotted];
+    const known = dotted && Object.hasOwn(MODULE_CALLS, dotted) && MODULE_CALLS[dotted];
     if (known) {
       const mode = known[0] === 'open' ? modeOf(args) : known[0];
       if (args[known[1]]) add(mode, args[known[1]].tokens, known[2], token.s);
       continue;
     }
     if (dotted && NOT_FILES.has(list[i - 2].v)) continue;
+    // def read_file_safe(path): the definition itself is not a call.
+    const defining = ['def', 'function'].includes(list[i - 1]?.v);
+    const helper = !defining && calls?.get(token.v);
+    if (helper && !(dotted && NOT_FILES.has(list[i - 2].v))) {
+      const arg = args.filter(item => !item.name)[helper[1]];
+      if (arg) add(helper[0], [...arg.tokens, ...(helper[3] ? tokens(helper[3]).map(piece => ({ ...piece, s: -1 })) : [])], helper[2], token.s);
+      continue;
+    }
     if (token.v === 'open' && list[i - 1]?.v !== '.') { if (args[0]) add(modeOf(args), args[0].tokens, undefined, token.s); continue; }
-    if (list[i - 1]?.v === '.' && Object.hasOwn(PATH_METHODS, token.v) && !CALLS[token.v]?.length) {
+    if (list[i - 1]?.v === '.' && Object.hasOwn(PATH_METHODS, token.v) && !(Object.hasOwn(CALLS, token.v) && CALLS[token.v].length)) {
       let mode = PATH_METHODS[token.v];
       if (!mode) continue;
       if (mode === 'open') { const first = args[0]?.tokens; mode = first?.length === 1 && first[0].t === 'str' && /[wax+]/.test(first[0].v) ? 'write' : 'read'; }
       add(mode, receiver(list, i - 1), token.v === 'iterdir' ? 'folder' : undefined, token.s);
       continue;
     }
-    if (CALLS[token.v]) {
+    if (Object.hasOwn(CALLS, token.v)) {
       const [mode, index, fallback] = CALLS[token.v];
       // path.glob("*.md"): the receiver is the folder and the argument the files.
       if ((token.v === 'glob' || token.v === 'rglob') && list[i - 1]?.v === '.' && list[i - 2]?.v !== 'glob') {
@@ -227,12 +253,28 @@ function fileAccess(text, { constants } = {}) {
 
 // UPPER_CASE = "..." at the top level of each file: names like SERIES_JSON_FILE
 // that paths are built from. A name set in two files to different values is left out.
+// Also settings fields (audience_file: Path = Field(default=DEFAULT_AUDIENCE_FILE)),
+// and a root built from __file__ (REPO_ROOT = Path(__file__).parents[5]), which is
+// the project itself and adds nothing to a path.
+const ROOT = [{ t: 'root', v: '' }];
 function moduleConstants(texts) {
   const found = new Map(), clash = new Set();
+  const lines = text => [
+    ...[...String(text || '').matchAll(/^(?:export\s+)?(?:const\s+)?([A-Z][A-Z0-9_]*)\s*(?::[^=\n]+)?=\s*([^\n]+)$/gm)].map(match => [match[1], match[2]]),
+    // A property that only returns a path: def audience_profile_path(self) -> Path: return REPO_DIR / "x.md"
+    ...[...String(text || '').matchAll(/^[ \t]*def\s+([a-z_][a-z0-9_]*)\(\s*self\s*\)\s*(?:->\s*[^:\n]+)?:\s*\n(?:[ \t]*(?:#[^\n]*|[rRuU]?"{3}[^\n]*"{3})\s*\n)*[ \t]+return\s+([^\n]+)$/gm)].map(match => [match[1], match[2]]),
+    ...[...String(text || '').matchAll(/^[ \t]+([a-z_][a-z0-9_]*)\s*:\s*[^=\n]+?=\s*Field\(\s*(?:default\s*=\s*)?([^,)\n]+)/gm)].map(match => [match[1], match[2]]),
+    ...[...String(text || '').matchAll(/^[ \t]+([a-z_][a-z0-9_]*)\s*:\s*(?:Path|str|Optional\[(?:Path|str)\]|Path \| None)\s*=\s*([^\n#]+)/gm)].filter(match => !/^\s*Field\(/.test(match[2])).map(match => [match[1], match[2]])
+  ];
+  // A lowercase field or property only counts when it holds a path: a constant,
+  // a / join, or a file name (not description="The series the topics belong to").
+  const pathLike = value => value.some(token => token.v === '/' || token.v === '__file__' || token.t === 'name' && /^[A-Z][A-Z0-9_]+$/.test(token.v) || token.t === 'str' && (/\//.test(token.v) || FORMATS.test(token.v)));
   for (const text of texts) {
-    for (const match of String(text || '').matchAll(/^(?:export\s+)?(?:const\s+)?([A-Z][A-Z0-9_]*)\s*(?::[^=\n]+)?=\s*([^\n]+)$/gm)) {
+    for (const match of lines(text).map(([name, value]) => [, name, value.replace(/\s+#.*$/, '').trim()])) {
       SOURCE = match[2];
-      const value = tokens(match[2]);
+      let value = tokens(match[2]);
+      if (/^[a-z]/.test(match[1]) && (/^\w+\s*=/.test(match[2]) || !pathLike(value))) continue;
+      if (value.some(token => token.v === '__file__')) value = ROOT;
       if (!value.length || value.some(token => token.t === 'op' && '[{'.includes(token.v)) && !value.some(token => token.t === 'str')) continue;
       const key = JSON.stringify(value.map(token => token.v));
       if (found.has(match[1]) && found.get(match[1]).key !== key) clash.add(match[1]);
@@ -250,6 +292,37 @@ function patternRegExp(pattern) {
   return new RegExp('^(?:.*/)?' + patternBody(pattern) + (/\/$|\{[^}]*\}$/.test(pattern) ? '(?:/.*)?' : '') + '$');
 }
 
+// Functions that read or write a path they are given: read_file_safe(path) reads
+// {path}, so read_file_safe(root / "profile.md") reads root/profile.md.
+// Returns Map(name → [mode, argument index, format, rest]).
+function paramsOf(text) {
+  const open = text.indexOf('('); if (open < 0) return [];
+  let depth = 0, end = open;
+  for (; end < text.length; end++) { if (text[end] === '(') depth++; else if (text[end] === ')' && --depth === 0) break; }
+  const out = [], inner = text.slice(open + 1, end);
+  let current = '', level = 0;
+  for (const c of inner + ',') { if ('([{'.includes(c)) level++; if (')]}'.includes(c)) level--; if (c === ',' && level === 0) { out.push(current); current = ''; } else current += c; }
+  return out.map(part => part.trim().replace(/^\*+/, '').split(/[:=\s]/)[0]).filter(name => name && !['self', 'cls', 'this'].includes(name));
+}
+// skip: functions (file#symbol) never to treat as helpers.
+function fileHelpers(nodes, texts, constants, skip = new Set()) {
+  const helpers = new Map();
+  for (let pass = 0; pass < 2; pass++) {
+    for (const node of nodes) {
+      if (skip.has(node.file + '#' + node.symbol)) continue;
+      const text = texts.get(node.file); if (!text || !node.line) continue;
+      const lines = text.split('\n').slice(node.line - 1, node.end || node.line);
+      const params = paramsOf(lines.slice(0, 6).join('\n'));
+      if (!params.length) continue;
+      for (const access of fileAccess(lines.join('\n'), { constants, calls: helpers })) {
+        const lead = /^\{([^}]+)\}(.*)$/.exec(access.pattern), index = lead ? params.indexOf(lead[1]) : -1;
+        if (index >= 0 && !helpers.has(node.symbol)) helpers.set(node.symbol, [access.mode, index, access.format === 'file' ? undefined : access.format, lead[2] ? JSON.stringify(lead[2]) : '']);
+      }
+    }
+  }
+  return helpers;
+}
+
 // --- one part's data: what its steps read and write ---
 const MAX_ITEMS = 18, MAX_HELPERS = 40;
 const vague = pattern => /^\{[^}]+\}$/.test(pattern);
@@ -260,9 +333,14 @@ function partData({ steps, tree, texts, listFiles }) {
   const constants = moduleConstants(texts.values());
   const keys = new Set(steps.map(step => step.file + '#' + step.symbol));
   const byId = new Map((tree?.nodes || []).map(node => [node.id, node]));
-  const scan = (file, from, to) => {
+  // A step can also be a helper (read_file_safe is both): its callers still get the real path.
+  const calls = fileHelpers(tree?.nodes || [], texts, constants);
+  // helper: the helper's own name; what it does with a path it is given is counted
+  // where it is called, with the real argument.
+  const scan = (file, from, to, helper) => {
     const text = texts.get(file); if (!text || !from) return [];
-    return fileAccess(text.split('\n').slice(from - 1, to || from).join('\n'), { constants }).map(item => ({ ...item, file, line: from + item.line - 1 }));
+    const lines = text.split('\n').slice(from - 1, to || from), params = helper && calls.has(helper) ? paramsOf(lines.slice(0, 6).join('\n')) : [];
+    return fileAccess(lines.join('\n'), { constants, calls }).filter(item => !params.includes((/^\{([^}]+)\}/.exec(item.pattern) || [])[1])).map(item => ({ ...item, file, line: from + item.line - 1 }));
   };
   const items = new Map();
   for (const step of steps) {
@@ -275,7 +353,7 @@ function partData({ steps, tree, texts, listFiles }) {
     while (queue.length && seen.size < MAX_HELPERS) {
       const node = byId.get(queue.shift());
       if (!node || seen.has(node.id) || keys.has(node.file + '#' + node.symbol)) continue;
-      seen.add(node.id); found.push(...scan(node.file, node.line, node.end)); queue.push(...node.calls);
+      seen.add(node.id); found.push(...scan(node.file, node.line, node.end, node.symbol)); queue.push(...node.calls);
     }
     for (const access of found) {
       const item = items.get(access.pattern) || items.set(access.pattern, { pattern: access.pattern, format: access.format, reads: [], writes: [], at: [] }).get(access.pattern);
@@ -287,21 +365,43 @@ function partData({ steps, tree, texts, listFiles }) {
   }
   // Named paths first, then the most used; a bare {name} only when little else is known.
   const ranked = [...items.values()].sort((a, b) => vague(a.pattern) - vague(b.pattern) || (b.reads.length + b.writes.length) - (a.reads.length + a.writes.length) || (a.pattern < b.pattern ? -1 : 1));
-  const shown = ranked.filter(item => !vague(item.pattern) || ranked.filter(other => !vague(other.pattern)).length < 4).slice(0, MAX_ITEMS);
+  const shown = ranked.filter(item => !vague(item.pattern) || ranked.filter(other => !vague(other.pattern)).length < 4);
   // Real files in the project that fit each pattern, as examples.
   const files = listFiles ? listFiles() : [];
   // Only a pattern with a fixed name in it (series.json, brief.md) points at real files.
   const fixed = pattern => pattern.split('/').some(part => /[A-Za-z0-9]/.test(part.replace(/\{[^}]*\}|\*|…/g, '')));
-  const matching = pattern => fixed(pattern) ? files.filter(file => patternRegExp(pattern.replace(/…/g, '**')).test(file)) : [];
-  const withFiles = shown.map((item, index) => { const matches = matching(item.pattern); return { id: 'd' + index, ...item, examples: matches.slice(0, 3), matches: matches.length }; });
+  // A bare name (profile.md) is only the file at the project root, not any profile.md.
+  const matching = pattern => !fixed(pattern) ? [] : !pattern.includes('/') ? files.filter(file => file === pattern) : files.filter(file => patternRegExp(pattern.replace(/…/g, '**')).test(file));
+  // Files that really exist in the project come first (an audience profile beats a
+  // run log written by many steps); then the most used. At most MAX_ITEMS boxes.
+  const exists = shown.map(item => ({ item, matches: matching(item.pattern) }));
+  const kept = exists.sort((a, b) => (b.matches.length > 0) - (a.matches.length > 0)).slice(0, MAX_ITEMS).sort((a, b) => shown.indexOf(a.item) - shown.indexOf(b.item));
+  const withFiles = kept.map(({ item, matches }, index) => ({ id: 'd' + index, ...item, examples: matches.slice(0, 3), matches: matches.length }));
   // A leading {name} that other files show the place of: say where it is now.
   const known = bindings(withFiles);
-  return withFiles.map(item => {
+  const placed = withFiles.map(item => {
     const lead = /^\{([^}]+)\}(\/.*)$/.exec(item.pattern), place = lead && known.get(lead[1]);
-    const where = place ? place + lead[2] : undefined;
+    const where = place ? collapse(place + lead[2], true) : undefined;
     const better = where && !item.matches ? matching(where) : [];
-    return { ...item, ...(where ? { where } : {}), ...(better.length ? { examples: better.slice(0, 3), matches: better.length } : {}), label: describe(where || item.pattern, item.format) };
+    const all = better.length ? better : matching(item.pattern);
+    return { ...item, ...(where ? { where } : {}), ...(better.length ? { examples: better.slice(0, 3), matches: better.length } : {}), label: describe(where || item.pattern, item.format), all };
   });
+  // Two patterns for the same real files (assets/research/profile.md and assets/*/profile.md)
+  // are one box: the most specific name stays, and both lists of steps merge.
+  const byFiles = new Map(), out = [];
+  const specific = item => ((item.where || item.pattern).match(/[{*…]/g) || []).length;
+  for (const item of placed.slice().sort((a, b) => specific(a) - specific(b))) {
+    const key = item.all.length ? item.all.slice().sort().join('\n') : undefined, twin = key && byFiles.get(key);
+    if (twin) {
+      for (const ref of item.reads) if (!twin.reads.includes(ref)) twin.reads.push(ref);
+      for (const ref of item.writes) if (!twin.writes.includes(ref)) twin.writes.push(ref);
+      for (const at of item.at) if (twin.at.length < 4 && !twin.at.some(other => other.file === at.file && other.line === at.line)) twin.at.push(at);
+      continue;
+    }
+    if (key) byFiles.set(key, item);
+    out.push(item);
+  }
+  return placed.filter(item => out.includes(item)).map(({ all, ...item }) => ({ ...item, pattern: collapse(item.pattern, true), label: item.where ? item.label : describe(collapse(item.pattern, true), item.format) }));
 }
 // --- plain words for a pattern ---
 const FORMAT_WORDS = { md: 'Markdown', csv: 'CSV', tsv: 'TSV', pdf: 'PDF', json: 'JSON', jsonl: 'JSON lines', yaml: 'YAML', txt: 'text', parquet: 'Parquet', xlsx: 'Excel', docx: 'Word', pkl: 'pickle', npy: 'NumPy', pt: 'model weights', image: 'image', html: 'HTML', sqlite: 'SQLite' };
@@ -382,4 +482,4 @@ function listProjectFiles(root, { skip = [], limit = 20000 } = {}) {
   return out;
 }
 
-module.exports = { describe, bindings, partData, listProjectFiles, fileAccess, moduleConstants, patternOf, patternRegExp, formatOf, tokens };
+module.exports = { fileHelpers, paramsOf, describe, bindings, partData, listProjectFiles, fileAccess, moduleConstants, patternOf, patternRegExp, formatOf, tokens };
