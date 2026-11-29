@@ -11,7 +11,7 @@ Yamori is an early preview. Its public extension ID is **`cowana-ai.yamori`**.
 3. The first time, **Set up Yamori** shows which AI is on your computer and one button for each:
    **Use Claude** / **Use ChatGPT** when it's ready, otherwise **Sign in** or **Install**.
    Once it's ready, the file you clicked opens.
-4. Choose **Overview** or **Logic** in the reading panel, or open **Project guide** to see where to start.
+4. Choose **Overview** or **Logic** in the reading panel, or open **Your System** for a map of the project.
 
 Install from the [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=cowana-ai.yamori),
 or search for **Yamori** by **Yamori** (`cowana-ai`) in VS Code’s Extensions panel.

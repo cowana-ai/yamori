@@ -1,160 +1,172 @@
-# Yamori: See how your code works
-A map of your whole system in plain words, every file as numbered pseudocode, and your agent to change it.
+# Yamori
+
+A map of how a project works, every file as numbered pseudocode, and your agent to change it.
 
 <p align="center">
   <a href="https://open-vsx.org/extension/cowana-ai/yamori"><img alt="Open VSX" src="https://img.shields.io/open-vsx/v/cowana-ai/yamori?label=Open%20VSX&color=161616"></a>
   <a href="https://open-vsx.org/extension/cowana-ai/yamori"><img alt="Open VSX downloads" src="https://img.shields.io/open-vsx/dt/cowana-ai/yamori?label=downloads&color=161616"></a>
-  <a href="https://github.com/cowana-ai/yamori/blob/main/LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-161616"></a>
   <a href="https://marketplace.visualstudio.com/items?itemName=cowana-ai.yamori"><img alt="VS Code Marketplace" src="https://img.shields.io/visual-studio-marketplace/v/cowana-ai.yamori?label=VS%20Code%20Marketplace&color=161616"></a>
   <a href="https://marketplace.visualstudio.com/items?itemName=cowana-ai.yamori"><img alt="VS Code Marketplace installs" src="https://img.shields.io/visual-studio-marketplace/i/cowana-ai.yamori?label=installs&color=161616"></a>
+  <a href="https://github.com/cowana-ai/yamori/blob/main/LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-161616"></a>
   <a href="https://github.com/cowana-ai/yamori/actions/workflows/ci.yml"><img alt="Tests" src="https://img.shields.io/github/actions/workflow/status/cowana-ai/yamori/ci.yml?branch=main&label=tests"></a>
 </p>
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/cowana-ai/yamori/main/media/demo.gif" width="720" alt="Yamori reading nanoGPT attention as numbered pseudocode with rendered formulas, each step linked to the Python, then stepping through the editor, the project Map, and Plan mode">
+  <img src="media/demo.gif" width="1120" alt="VS Code with Yamori open on nanoGPT. model.py shows class Block, Your System lists the workflows, search finds attention, and Inside GPT draws Block, CausalSelfAttention, and MLP.">
 </p>
 
-<p align="center"><img src="https://raw.githubusercontent.com/cowana-ai/yamori/main/media/yamori.png" width="128" alt="Yamori, a teal gecko samurai"></p>
-
 <p align="center">
-  <a href="https://open-vsx.org/extension/cowana-ai/yamori">Install from Open VSX</a>
+  <a href="https://marketplace.visualstudio.com/items?itemName=cowana-ai.yamori">VS Code Marketplace</a>
   &nbsp;·&nbsp;
-  <a href="https://marketplace.visualstudio.com/items?itemName=cowana-ai.yamori">Install from the VS Code Marketplace</a>
+  <a href="https://open-vsx.org/extension/cowana-ai/yamori">Open VSX</a>
   &nbsp;·&nbsp;
-  <a href="https://try-yamori.dev">try-yamori.dev</a><br>
-  No API key: uses your Claude Code or Codex login.<br>
-  Works in VS Code, Cursor, Kiro, and other VS Code-compatible editors.<br>
-  Free, MIT license. Python, JS/TS, Go, Rust and Java.
+  <a href="https://try-yamori.dev">try-yamori.dev</a>
 </p>
 
-## Why Yamori
+No API key. Yamori uses the Claude Code or Codex login already on your machine. It runs in VS Code, Cursor, and other editors that install VS Code extensions. Python, JavaScript, TypeScript, Go, Rust, and Java. Free, [MIT](LICENSE).
 
-Most of what you work in now is code you didn't write: other people's repositories, and more and more, code your agent wrote. Yamori shows you how it works without making you read every line. Start from a map of the whole system in plain words, zoom into a workflow, a step or a class, read any file as numbered pseudocode, and tell your agent what to change.
+## Install
 
-## Features
+From the Extensions view, search for **Yamori** (`cowana-ai.yamori`).
 
-### [Your System: the whole project on one map](docs/stages.md)
-Yamori finds the project's workflows by itself (agents, servers, pipelines, tools; you never pick entry points). It splits each one into a few stages in the order the work happens and describes every step in plain words, with the behaviors that matter: **decisions**, **AI calls**, files **read** and **written**, places where it **asks you**, and where it **stops on an error**. Mapping uses small, cheap AI calls, and an update only redoes functions whose code changed.
+- [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=cowana-ai.yamori)
+- [Open VSX](https://open-vsx.org/extension/cowana-ai/yamori) for Cursor and other compatible editors
 
-Everything is on one canvas you can pan, zoom and drag:
-- **Every workflow** sits on top, with arrows for what one hands to another and boxes for the code they share. Click one to see its stages below.
-- **Zoom in** and the stage cards open into their steps; zoom out and they fold back. **Expand all** opens every stage at once, **⤢ Enlarge** fills the panel, and anything you drag stays where you put it.
-- **Click a stage** for its inputs, outputs and steps beside the map. **Double-click a step** for its pseudocode, what calls it and what it calls.
-- **Trace** a step (`T`) to follow it across stages.
+```sh
+code --install-extension cowana-ai.yamori
+```
 
-### Search everything, follow any file
-- **Search across every workflow**: type any word (`angles`, `retry`, a function or file name). Matching workflows and stages light up with a count, and **Enter** jumps straight to the step and zooms in. The search forgives word endings and one typo, and knows that pick, choose and select mean the same.
-- **Input and output files** sit beside the stages: documents and data the code only reads on the left, files it writes on the right, as path patterns such as `{root}/{month}/brief.md`. Click one to see its **journey**: what reads it, what those steps hand on, the files they write and who reads those, listed stage by stage.
-
-### Inside a class
-Click a class, for example nanoGPT's `GPT` or `Block`, to see what it is made of, read from the code without AI. It shows the parts its constructor creates, in the order its main method runs them: from **Goes in** to **Comes out**, with each part's settings (`Linear(768, 3072)`), plain words for common layers, shortcuts (`x = x + attn(x)`) and repeats (**Block × 12**). **Look inside** opens a part that is a class of its own (**GPT › Block**), and **▶ Step through** follows the data one box at a time. Python shows what feeds what; JavaScript, TypeScript, Java, Go and Rust show the parts in the order they are used.
-
-### [What changed](docs/stages.md#review)
-After an update, each change waits for you as one plain sentence ("Replies are now sent twice when the first try fails"), with the step's pseudocode before and after. **Approve** or **Reject**, with an optional reason that is kept in the change log.
-
-### Your agent, beside the map
-Yamori keeps one Claude Code or Codex session for the project in the VS Code terminal. It knows what you are looking at (the file, line, selection, and the step or file you picked on the map), so "why does this retry?" works without naming anything. **Ask in terminal…** on a step or file puts it on the prompt, and plans the agent makes, including in its own plan mode, appear on Yamori's **Plan** canvas.
-
-### [Code as pseudocode](docs/reading.md)
-Read a file at **Overview** (the goal and main stages) or **Logic** (every meaningful step, with formulas rendered as math). Click a pseudocode line to jump to the code it stands for. Block titles appear above the code itself.
+Open a file and click the gecko at the top right of the editor, or **Yamori** in the status bar. The first time, **Set up Yamori** offers **Use**, **Sign in**, or **Install** for Claude Code or Codex.
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/cowana-ai/yamori/main/media/screenshots/reader.png" width="760" alt="Yamori explaining the gradient-descent loop of a small Python classifier as numbered pseudocode with formulas and Why and Insight notes">
+  <img src="media/screenshots/setup.png" width="620" alt="Set up Yamori: Claude is signed in through Claude Desktop, and ChatGPT is installed but not signed in">
 </p>
 
-### Edit in pseudocode
-Edit steps in the pseudocode beside the file, and your agent updates the code. The steps stay linked to the source, so you can follow the logic as it changes. You can also ask a block to explain better, or make it shorter, without changing the source.
+## Your System
 
-### [Review changes](docs/reading.md#review-changes-in-read)
-See added and removed pseudocode steps in Read and open the corresponding source diff in the editor.
+**Your System** is a map of the project: the workflows Yamori finds (you do not pick entry points), the stages of each one, and the steps in plain words. Open it from the project panel, or run **Yamori: Open System Map**, then **Map my system**.
 
-### [Plan a change](docs/project-guide.md#plan-a-change)
-Open **Chat & plan**, describe a goal, and Yamori drafts editable steps on the project map. Before/after pseudocode is there on demand, so you can review the intended logic before any source changes. Edit the steps, leave comments, or reject a file, then press **Approve & implement** to let your Claude Code or Codex agent apply the plan and run checks.
-
-### [Files and how they connect](docs/project-guide.md)
-**Start here** lists, folder by folder, which files to read first. **File links** shows which files use which. AI notes add a purpose to every file and a glossary of project terms such as IDs, stages and constants. Search any variable, function or term: every file that mentions it lights up on the map, and **Explain how it flows** traces it across those files in the same pseudocode style.
+- Workflows sit on a canvas you can pan, zoom, and drag. Arrows are what one hands to another. Dashed boxes are code they share.
+- Stage cards open into steps as you zoom in, and fold back as you zoom out. **Expand all** shows every step. **Enlarge** fills the panel. A dragged box stays where you put it.
+- Click a stage for what it takes and gives. Search matches steps across workflows, and forgives a typo, a word ending, and a few verbs that mean the same thing (pick, choose, select).
+- Files a step only reads sit on the left. Files it writes sit on the right. Click one for the journey through the stages.
+- Click a class to see what it is made of, read from the code with no model call. Python draws how data moves. JavaScript, TypeScript, Java, Go, and Rust show the parts in the order they are used.
+- After an update, **What changed** is one sentence per behavior change, with the pseudocode before and after. Approve or reject it. The reason is kept.
+- **Steer** (a trusted workspace only) previews a change across the steps it touches, then applies it or hands it to your agent.
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/cowana-ai/yamori/main/media/screenshots/guide.png" width="760" alt="The project guide map with the files that mention fastModel highlighted, beside an AI explanation of how fastModel flows from engine.js into extension.js">
+  <img src="media/screenshots/system.png" width="1120" alt="Your System for nanoGPT in VS Code: the workflow map, with Training runner open on the GPT step, Assembles the full GPT text model from its parts">
 </p>
-
-### [Uses the AI you already have](docs/getting-started.md#set-up-an-ai)
-Yamori runs **Claude Code** or **Codex** with your own sign-in and plan limits, and never asks for an API key. It finds them inside **Claude Desktop** and the **ChatGPT app**, and a one-screen setup installs or signs in whichever you pick.
-
-### [Watch a function run](docs/tests.md)
-When a unit test calls a function, **Run with a test** shows it like a notebook cell: **In**, **Out**, and every executed line with the values it changed. In Restricted Mode, or for JS/TS tests, an AI simulation stands in, clearly labelled as one.
-
-### [Your agents can share their explanations](docs/agents.md)
-One command adds Yamori's knowledge server to your own Claude Code and Codex. They can look up the project map and Yamori's pseudocode, and when they read a file to understand it, save pseudocode for it, so you see it in Yamori without generating it.
-
-### [Fast, local and private](docs/reading.md)
-Explanations, notes and drafts are cached on your machine; cached reads use no AI. Bigger files are written as parallel parts, so the draft is ready when the slowest part is. Yamori works in Restricted Mode, where it never runs project code and ignores workspace-controlled settings.
-
-## Quick start
-
-1. Install **Yamori** from the [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=cowana-ai.yamori),
-   or from [Open VSX](https://open-vsx.org/extension/cowana-ai/yamori) for Cursor and other compatible editors:
-   ```sh
-   code --install-extension cowana-ai.yamori
-   ```
-2. Open a code file and click the **gecko** at the top right of the editor, or **Yamori** in the status bar.
-3. The first time, **Set up Yamori** shows which AI is on your computer, with one button each: **Use**, **Sign in** or **Install**. Then your file opens as pseudocode, ready to read, plan or edit.
-4. For the whole picture, open the **Your System** tab (or run **Yamori: Open System Map**) and click **Map my system**. It says up front roughly how many small AI calls that takes.
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/cowana-ai/yamori/main/media/screenshots/setup.png" width="620" alt="The Set up Yamori screen: Claude is ready through Claude Desktop, ChatGPT is installed but not signed in">
+  <img src="media/screenshots/system-search.png" width="1120" alt="Search in Your System on nanoGPT: attention matches CausalSelfAttention, Lets each word look back at earlier words in the text">
 </p>
 
-Try it on [examples/demo.py](examples/demo.py), a small logistic-regression example. Open **Project guide** to see where to start reading a whole project.
+<p align="center">
+  <img src="media/screenshots/system-inside.png" width="1120" alt="Inside GPT in Yamori, drawn from nanoGPT model.py: Block is LayerNorm, CausalSelfAttention, and MLP, stacked 12 times">
+</p>
 
-## Languages and editors
+Looking at the map does not call a model. It reads `.yamori/yamori.db` (SQLite, from the editor; VS Code 1.101 or newer). An update after you save redoes only the stages whose code changed. `yamori.map.layered` turns the layered cards off. **Expand all** still shows the full diagram.
 
-Yamori reads **Python**, **JavaScript**, **TypeScript**, **Go**, **Rust** and **Java**.
+The pictures are VS Code with Yamori open on [nanoGPT](https://github.com/karpathy/nanoGPT) at `3adf61e`. The map was already in the project; the recording did not call a model.
 
-It works in **VS Code**, **Cursor**, **Kiro**, and other editors that support VS Code extensions, including **VSCodium**, through the [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=cowana-ai.yamori) or [Open VSX](https://open-vsx.org/extension/cowana-ai/yamori).
+## Read, edit, plan
+
+Open a file as **Overview** (the goal and the main stages) or **Logic** (the steps, with math rendered). Click a line of pseudocode to jump to the code. Block titles also appear above the source.
+
+<p align="center">
+  <img src="media/screenshots/reader.png" width="760" alt="Yamori reading examples/demo.py as numbered Logic steps, with a rendered learning-rate formula and a note">
+</p>
+
+Edit the steps beside the file and your agent updates the code. You can also ask a block to explain better, or to be shorter, which changes only the explanation.
+
+**Chat & plan** drafts steps on the plan canvas. Edit them, leave comments, or reject a file, then **Approve & implement**. With `yamori.chatInTerminal` (on by default), chat is one Claude Code or Codex session in the terminal. It knows the file, line, selection, and the step you have open. Plans from the agent's own plan mode (`/plan` in Claude Code, Plan mode in Codex) show up on the same canvas. `yamori.agentPlanMode` turns that off.
+
+**File links** is the other map: which files use which, grouped by folder, plus a reading order and a search that lights up every file mentioning a name.
+
+**Review changes** shows added and removed pseudocode in Read and opens the matching source diff.
+
+When a unit test calls a function, **Run with a test** shows the inputs, the output, and the lines that ran. In Restricted Mode, or for JavaScript and TypeScript tests, an AI simulation stands in and is labeled as one.
+
+Try [examples/demo.py](examples/demo.py), a small logistic-regression example.
+
+## For your agents
+
+**Yamori: Connect Claude Code, Codex & Cursor** registers Yamori's MCP server with Claude Code, Codex, and Cursor when Cursor is installed. It does not edit your instruction files.
+
+Agents are shown fourteen tools. Reads come from the map, the pseudocode cache, and notes, with no model call:
+
+| Tool | What you get |
+|---|---|
+| `find` | Where or how something happens, in one call: matching functions, what they do, their stage, and their source |
+| `list_stages`, `get_stage` | The workflows, or one stage. Brief text unless you ask for `detail: "full"` |
+| `read_source`, `file_info`, `get_pseudocode` | Source lines (or one symbol), a file's links, or its pseudocode |
+| `get_view`, `get_plan` | What you have open, and the current plan |
+| `save_plan`, `show_in_yamori` | Put a plan on the canvas, or bring a stage, file, or plan into view |
+| `add_note`, `done`, `save_pseudocode` | Append a note, finish an edit (so changed stages update once), or save pseudocode for a file that has none |
+| `pseudocode_guide` | How to write pseudocode Yamori will accept |
+
+Older names still work if something already calls them, including `what_changed` and a rate-limited `propose_change`. Details are in [Yamori for your own agents](docs/agents.md) and [Your System](docs/stages.md#agents-mcp).
+
+## Settings
+
+Search Settings for Yamori. The ones you are most likely to touch:
+
+| Setting | Default | |
+|---|---|---|
+| `yamori.map.layered` | on | Stage cards first. Zoom or **Expand all** for every step. |
+| `yamori.map.followEditor` | on | Mark the stage the editor cursor is in. |
+| `yamori.stages.autoUpdate` | on | After saves settle, update only stages whose code changed. |
+| `yamori.chatInTerminal` | on | Chat in the VS Code terminal instead of the panel. |
+| `yamori.agentPlanMode` | on | Show plans from the agent's own plan mode. |
+| `yamori.obsidian.vaultPath` | empty | Notes go to the project's vault, the vault Obsidian has open, or `.yamori/notes/`. |
+| `yamori.obsidian.auto` | on | Suggest a vault. Notes are not moved unless you agree. |
+| `yamori.cache` | on | Reopen an unchanged explanation with no model call. |
+| `yamori.autoRefresh` | `changedBlocks` | After a save, rewrite only blocks whose code changed. |
+
+Notes stay between `<!-- yamori:start -->` and `<!-- yamori:end -->`. A name you set in Obsidian is kept. Everything under **Your notes** is yours.
 
 ## Privacy and cost
 
-Yamori never asks for an API key. It uses the Claude Code or Codex login already on your machine, and that tool's plan limits. Explanations are cached in local extension storage, outside your project; opening a cached file uses no AI. The system map, its review history and your map layouts are kept in `.yamori/` in the project folder. You can clear the cache at any time with **Yamori: Clear Cached Explanations**.
+Explanations are cached in local extension storage, outside the project. The map, review history, and layouts are in `.yamori/` inside the project, and that folder is gitignored. **Yamori: Clear Cached Explanations** deletes saved explanations.
 
-In Restricted Mode, Yamori does not run project code and ignores workspace-controlled settings. Applying changes to source, or running a real unit test, needs a trusted workspace.
+In Restricted Mode, Yamori does not run project code and ignores workspace-controlled settings. Applying a change, Steer, or a real test run needs a trusted workspace.
+
+Mapping and updates use the cheap model on your Claude or ChatGPT plan. Opening a cached file, or looking at the map, does not. A measured map of one 49-file project is in the [changelog](CHANGELOG.md).
 
 ## FAQ
 
 **Does Yamori need an API key?**
-No. It runs on your existing Claude Code or Codex sign-in. The first time you click the gecko, it offers **Use**, **Sign in** or **Install**.
+No. The first click offers **Use**, **Sign in**, or **Install** for Claude Code or Codex.
 
-**Can I use it on code my agent just wrote?**
-Yes. That is a core use: read the new file as linked pseudocode, edit the steps, and let your agent update the code. After the agent changes things, **Update** on the system map shows what changed in plain words for you to approve or reject.
-
-**What does mapping the system cost?**
-A few small, cheap AI calls per workflow, at low effort. On a 49-file research agent it took about 36 seconds and $0.02. Mapping again reuses every function whose code did not change, and the class diagrams, the input and output files and the search use no AI.
+**Can I use it on code an agent just wrote?**
+Yes. Read the file as linked pseudocode, edit the steps, and let the agent update the source. **What changed** on the map is the plain-language review of that update.
 
 **Does editing the pseudocode change the code?**
-Yes. Edit steps in the pseudocode, and your agent updates the code. You can also ask a block to explain better, or make it shorter, which only changes the explanation.
+Yes, when you edit steps for the agent to apply. Asking a block to explain better, or to be shorter, changes only the explanation.
 
-**Where is my code sent?**
-Yamori calls the Claude Code or Codex CLI already signed in on your machine, under that tool's ordinary terms. Cached explanations stay on your computer and are reused without another model call.
+**Where does the code go?**
+To the Claude Code or Codex CLI already signed in on your machine, under that tool's terms. Cached explanations stay on your computer.
 
 **Is it free?**
-The extension is free and [MIT](LICENSE) licensed. Generation uses the limits of your Claude or ChatGPT plan. Cached reads cost nothing.
+The extension is free and [MIT](LICENSE). Generation uses your Claude or ChatGPT plan. Cached reads do not.
 
 ## Documentation
 
-- [Getting started](docs/getting-started.md): installing, setting up an AI, first steps
-- [Your System](docs/stages.md): mapping the system, workflows and steps, review, the terminal agent
-- [Reading code](docs/reading.md): Overview and Logic, editing, caching, change tracking
-- [Project guide](docs/project-guide.md): Start here, the map, AI notes, search, flows and [planning](docs/project-guide.md#plan-a-change)
-- [Run a function with its tests](docs/tests.md): real runs, AI simulations, values as emoji
-- [Models, speed and review](docs/models.md): models and effort, parallel parts, background review
-- [Yamori for your own agents](docs/agents.md): Connect, `.yamori/` pseudocode, tools, agent-written pseudocode
-- [Development](docs/development.md): layout, building, testing
+- [Getting started](docs/getting-started.md)
+- [Your System](docs/stages.md)
+- [Reading code](docs/reading.md)
+- [Project guide](docs/project-guide.md): Files, File links, and [planning](docs/project-guide.md#plan-a-change)
+- [Run a function with its tests](docs/tests.md)
+- [Models, speed, and review](docs/models.md)
+- [Yamori for your own agents](docs/agents.md)
+- [Development](docs/development.md)
 - [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Credits](docs/credits.md)
 
 ## Contributing
 
-Bug reports, ideas and pull requests are welcome. See [Contributing](CONTRIBUTING.md) for how to run the tests and open a PR.
+Bug reports, ideas, and pull requests are welcome. [Contributing](CONTRIBUTING.md) covers tests and how to open a PR.
 
 ## License
 
-[MIT](LICENSE). The gecko samurai mascot is separate artwork and not covered by the code license. Bundled third-party components and their licenses are listed in [Credits](docs/credits.md).
+[MIT](LICENSE). The gecko mascot is separate artwork and is not covered by the code license. Bundled third-party components are listed in [Credits](docs/credits.md).

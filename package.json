@@ -1,7 +1,7 @@
 {
   "name": "yamori",
   "displayName": "Yamori: Work in Pseudocode",
-  "description": "Work in numbered pseudocode beside your editor: read, plan and edit steps; your agent updates the code. No API key: uses your Claude Code or Codex login. Python, JS/TS, Go, Rust and Java.",
+  "description": "A map of how a project works, and numbered pseudocode beside the editor. Your agent updates the code. Uses your Claude Code or Codex login. Python, JS/TS, Go, Rust, and Java.",
   "version": "0.27.1",
   "publisher": "cowana-ai",
   "license": "MIT",
@@ -537,6 +537,7 @@
     "Kiro",
     "MCP",
     "project map",
+    "system map",
     "math",
     "machine learning",
     "AI",

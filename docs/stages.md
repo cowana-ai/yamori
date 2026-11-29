@@ -115,7 +115,7 @@ Changing the AI model or Yamori's prompts does not redo the map by itself.
 
 ## Agents (MCP)
 
-**Yamori: Connect Claude Code & Codex** registers Yamori's MCP server with Claude Code and Codex, and with Cursor (`~/.cursor/mcp.json`) when Cursor is installed. Agents see a short list of tools (13, about 7k characters of definitions), built to replace a search-then-read loop rather than add to it:
+**Yamori: Connect Claude Code, Codex & Cursor** registers Yamori's MCP server with Claude Code, Codex, and with Cursor (`~/.cursor/mcp.json`) when Cursor is installed. Agents are shown fourteen tools, built to replace a search-then-read loop rather than add to it:
 
 | Tool | What it returns | Cost |
 |---|---|---|
@@ -123,7 +123,8 @@ Changing the AI model or Yamori's prompts does not redo the map by itself.
 | `list_stages(workflow?, detail?)` | Without arguments: what the system does, its parts, how they connect, and the system notes. With a part: its steps in order | no AI |
 | `get_stage(workflow?, stage, detail?)` | A step's functions (file:lines, what each does) and the system, part and step notes as constraints | no AI |
 | `read_source(path, start_line?, end_line?, symbol?)` | Numbered source lines; `symbol` reads one function or class | no AI |
-| `file_info`, `get_pseudocode`, `get_view` | One file's definitions and links; its pseudocode; what you are looking at | no AI |
+| `file_info`, `get_pseudocode`, `get_view`, `get_plan` | One file's definitions and links; its pseudocode; what you are looking at; the current plan | no AI |
+| `pseudocode_guide` | How to write pseudocode Yamori will accept | no AI |
 | `add_note(workflow?, stage, text)` | Appends to the step's notes | file IO |
 | `save_plan`, `show_in_yamori`, `done()`, `save_pseudocode` | Plans onto the canvas, bring something into view, end of an editing run (each changed step updates once), pseudocode for files with none | file IO |
 
