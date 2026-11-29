@@ -33,6 +33,28 @@ function stagePayload(db, graph, explanations, part, stage, notes = '') {
       kinds: KIND_ORDER.filter(kind => (step.details || []).some(item => item.kind === kind)) })) };
 }
 
+// Every step of a part, for the canvas's outline and step boxes: the stage rows
+// without notes, plus each step's kind (class / method / function), owner class and
+// up to two decisions or stop conditions to print on its box. Kept small (< 40 KB
+// for ~155 steps).
+function stepsPayload(db, graph, explanations, part) {
+  graph = graph || { files: {} };
+  // Files once, steps point at them (f); empty fields are left out.
+  const files = [], fileIndex = new Map(), fileOf = file => { if (!fileIndex.has(file)) { fileIndex.set(file, files.length); files.push(file); } return fileIndex.get(file); };
+  const stages_ = {};
+  for (const stage of db.stages(part)) {
+    const view = stages.stageView(db, graph, explanations, part, stage.id);
+    stages_[stage.id] = (view?.steps || []).map(step => {
+      const shape = system.stepShape(graph, step), kinds = KIND_ORDER.filter(kind => (step.details || []).some(item => item.kind === kind));
+      const decisions = (step.details || []).filter(item => item.kind === 'decides' || item.kind === 'stops').slice(0, 2).map(item => ({ kind: item.kind, text: clip(item.text, 80) }));
+      return { position: step.position, what: clip(step.what || '', 110), symbol: step.symbol, f: fileOf(step.file), line_start: step.line_start || null, line_end: step.line_end || null,
+        ...(step.depth ? { depth: step.depth } : {}), ...(step.parent ? { parent: step.parent } : {}), ...(step.missing ? { missing: true } : {}), ...(kinds.length ? { kinds } : {}),
+        ...(shape.kind && shape.kind !== 'function' ? { kind: shape.kind } : {}), ...(shape.owner ? { owner: shape.owner } : {}), ...(decisions.length ? { decisions } : {}) };
+    });
+  }
+  return { part, rev: db.rev(), files, stages: stages_ };
+}
+
 // One step up close: its pseudocode sections by line range, what kind of code it is,
 // and (when the part's call links are known) what it calls, what calls it and its data.
 function stepPayload(db, graph, explanations, part, stage, position, links = {}) {
@@ -170,4 +192,4 @@ function expandPayload(db, graph, notes, part, links = {}) {
     partCalls: links.links, partBuiltFrom: links.builtFrom, partLayers: links.layers, partData: links.data };
 }
 
-module.exports = { changesPayload, changePayload, stageEdges, edgesPayload, tracePayload, herePayload, systemPayload, stagePayload, stepPayload, expandPayload };
+module.exports = { stepsPayload, changesPayload, changePayload, stageEdges, edgesPayload, tracePayload, herePayload, systemPayload, stagePayload, stepPayload, expandPayload };

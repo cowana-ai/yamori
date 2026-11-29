@@ -272,6 +272,7 @@ function createStages({ api, context, map, setting, gitOperationInProgress, exte
         case 'expand':
           if (!value.on) { reply({ part, on: false, rev: db.rev() }); return; }
           reply({ ...mapApi.expandPayload(db, graph, item.entry.notes, part, await linksFor(part)), on: true, layouts: layoutsFor(item) }); return;
+        case 'steps': reply(mapApi.stepsPayload(db, graph, item.entry.explanations, part)); return;
         case 'changes': reply(mapApi.changesPayload(db, graph, part)); return;
         case 'change': reply(mapApi.changePayload(db, graph, part, Number(value.id))); return;
         // Edges and trace need the call tree: they wait for it (never shown half-built).

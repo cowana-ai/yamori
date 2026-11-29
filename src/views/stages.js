@@ -189,6 +189,26 @@ body.vscode-light:not([data-palette="slate"]) #stages-view .st-kind, body[data-p
 #stages-view .st-map-zoom { position: absolute; right: 8px; top: 8px; display: flex; gap: 4px; z-index: 2; }
 #stages-view .st-map-zoom button { height: 26px; padding: 0 9px; font-size: 12px; background: var(--map-card); }
 #stages-view .st-map-split > .st-map-left { display: flex; }
+#stages-view .st-map-chev { position: absolute; right: 6px; top: 6px; width: 22px; height: 22px; padding: 0; border: 1px solid var(--map-border); background: var(--map-card); color: var(--read-muted); font-size: 11px; cursor: pointer; z-index: 1; }
+#stages-view .st-map-chev:hover { color: var(--read-ink); border-color: var(--map-focus); }
+#stages-view .st-map-outline { margin: 6px 0 0; padding: 6px 8px 6px 26px; font-size: 12px; line-height: 17px; border: 1px solid var(--map-border); border-top: 0; background: var(--map-card); color: var(--read-ink); }
+#stages-view .st-map-outline li { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#stages-view .st-map-cell.oncanvas { display: flex; flex-direction: column; }
+#stages-view .st-map-cell.oncanvas > .st-map-card { flex: 0 0 150px; height: 150px; }
+#stages-view .st-frame-bg { fill: color-mix(in srgb, var(--map-card) 70%, transparent); stroke: var(--map-border); stroke-width: 1; }
+#stages-view .st-frame-bg.on { stroke: var(--map-focus); stroke-width: 1.5; }
+#stages-view .st-frame-bg.dim, #stages-view .st-box.dim { opacity: .35; }
+#stages-view .st-frame-headcard { position: relative; display: flex; align-items: center; gap: 6px; height: 100%; padding: 6px 34px 6px 12px; border-left: 4px solid var(--stripe); flex-wrap: wrap; }
+#stages-view .st-frame-headcard.dim.far { opacity: .35; }
+#stages-view .st-map-headbtn { border: 0; background: none; color: var(--read-ink); padding: 0; font-size: 13.5px; text-align: left; cursor: pointer; }
+#stages-view .st-mapbox { width: 100%; height: 100%; box-sizing: border-box; overflow: hidden; cursor: pointer; font-size: 12px; }
+#stages-view .st-mapbox.selected { border-color: var(--map-focus); box-shadow: 0 0 0 2px var(--map-focus); }
+#stages-view .st-mapbox.here { box-shadow: inset 3px 0 0 var(--map-focus); }
+#stages-view .st-mapbox-kind { font: 600 10.5px ui-monospace, monospace; color: oklch(70% .13 300); }
+#stages-view .st-mapbox-members { margin: 4px 0 0; padding-left: 14px; font-size: 11.5px; }
+#stages-view .st-mapbox-members li { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 20px; }
+#stages-view .st-map-seq { fill: none; stroke: var(--read-muted); stroke-width: 1; opacity: .45; }
+#stages-view .st-map-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 #stages-view .st-map-strip { display: flex; gap: 4px; overflow-x: auto; height: 48px; align-items: center; border-bottom: 1px solid var(--map-border); margin-bottom: 8px; }
 #stages-view .st-map-chipstage { white-space: nowrap; font-size: 11.5px; border: 1px solid var(--map-border); border-left: 3px solid var(--stripe); background: var(--map-card); padding: 3px 8px; }
 #stages-view .st-map-chipstage.on { background: color-mix(in srgb, var(--map-focus) 18%, var(--map-card)); border-color: var(--map-focus); }

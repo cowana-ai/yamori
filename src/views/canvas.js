@@ -79,7 +79,10 @@ function createCanvas({ h, s, label = 'Map', minZoom = 0.15, maxZoom = 2.5, onVi
     cancelAnimation();
     pan = { x: event.clientX, y: event.clientY, v: { ...view } }; box.setPointerCapture?.(event.pointerId); box.classList.add('dragging');
   });
+  let pointer;
+  const track = event => { const rect = box.getBoundingClientRect(); pointer = { x: event.clientX - rect.left, y: event.clientY - rect.top }; };
   box.addEventListener('pointermove', event => {
+    track(event);
     if (moving) {
       const dx = (event.clientX - moving.x) / view.k, dy = (event.clientY - moving.y) / view.k;
       if (!moving.moved && Math.hypot(dx * view.k, dy * view.k) < 4) return;
@@ -100,8 +103,10 @@ function createCanvas({ h, s, label = 'Map', minZoom = 0.15, maxZoom = 2.5, onVi
     // A trackpad two-finger scroll pans; a wheel, Ctrl/⌘+wheel or a pinch (wheel + ctrlKey) zooms.
     if (!event.ctrlKey && !event.metaKey && !event.altKey && Math.abs(event.deltaY) < 40) { panBy(-event.deltaX, -event.deltaY); return; }
     const rect = box.getBoundingClientRect(), factor = event.ctrlKey && Math.abs(event.deltaY) < 40 ? Math.exp(-event.deltaY * 0.01) : event.deltaY < 0 ? 1.12 : 0.89;
+    track(event);
     zoomAt(factor, event.clientX - rect.left, event.clientY - rect.top);
   }, { passive: false });
+  box.addEventListener('pointerleave', () => { pointer = undefined; });
   // --- keyboard (the canvas itself has focus) ---
   box.addEventListener('keydown', event => {
     if (event.target !== box) return;
@@ -113,6 +118,9 @@ function createCanvas({ h, s, label = 'Map', minZoom = 0.15, maxZoom = 2.5, onVi
   const api = {
     el: box, svg, world,
     get view() { return { ...view }; },
+    // Where the pointer is over the canvas (screen pixels), or undefined.
+    get pointer() { return pointer; },
+    size,
     setView, zoomAt, panBy, fit, centre, reveal, viewport,
     // A click right after a drag is not a click.
     justDropped: () => Date.now() - lastDrop < 300,

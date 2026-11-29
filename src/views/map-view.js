@@ -104,71 +104,212 @@ function createLayeredView(env) {
         h('span', { class: 'st-map-gist' }, extra.summary || item.gist),
         h('span', { class: 'st-map-io' }, io),
         h('span', { class: 'st-map-meta' }, plural(item.steps, 'step') + (item.files[0] ? ' · ' + fileName(item.files[0]) + (item.fileCount > 1 ? ' +' + (item.fileCount - 1) : '') : ''))),
+      // L1: one line per top-level step under the card.
+      extra.outline ? h('ol', { class: 'st-map-outline' }, extra.outline.filter(row => !row.depth).slice(0, 30).map(row => h('li', { title: row.symbol }, row.what || row.symbol))) : undefined,
+      act('mapChev', { id: item.id }, '▸', { class: 'st-map-chev', title: 'Open this stage\'s steps (Space)', 'aria-expanded': 'false', 'aria-label': 'Open the steps of ' + item.name }),
       item.stale ? link('refreshStage', { part: sys.part, stage: item.id }, 'Update', { class: 'st-map-update', title: 'Update this stage from its code' }) : undefined);
   }
 
   // --- the canvas: one per part, kept across renders; zoom and pan never re-render ---
   let scene;
-  ui.mapLayouts ||= {}; ui.mapViews ||= {};
+  ui.mapLayouts ||= {}; ui.mapViews ||= {}; ui.mapOpenFrames ||= {};
   const frameId = id => 'stage:' + id;
   const layoutKey = (part, mode) => 'map:' + part + ':' + mode;
   const savedFor = (part, mode) => ui.mapLayouts[layoutKey(part, mode)] || {};
   // Pixels the side panel covers when it sits beside the canvas.
   const panelRoom = () => { const width = root.clientWidth || 900; return ui.mapStage && width >= 760 ? Math.max(360, Math.min(520, width * 0.4)) + 14 : 0; };
+  // Every step of the part (map/steps), once loaded: rows by stage, with their file.
+  const stepsOf = (sys, stageId) => { const all = data.steps && data.steps.part === sys.part ? data.steps : undefined; return all ? (all.stages[stageId] || []).map(row => ({ ...row, file: all.files[row.f] })) : undefined; };
+  const handOpen = (part, id) => (ui.mapOpenFrames[part] || []).includes(id);
+  // How a stage shows on the canvas: a card, a card with its step outline (L1), or an
+  // open column of step boxes (L2, Expand all, or opened by hand with its chevron).
+  function frameMode(sys, item) {
+    if (!stepsOf(sys, item.id)) return 'card';
+    if (ui.mapExpanded || handOpen(sys.part, item.id) || scene?.level === 'L2') return 'open';
+    return scene?.level === 'L1' ? 'outline' : 'card';
+  }
+  const layoutMode = () => ui.mapExpanded ? 'all' : scene?.level === 'L2' ? 'open' : 'overview';
+  const lineCount = (text, per) => Math.max(1, Math.ceil(String(text || '').length / per));
+  // Box sizes from text length (the old diagram's estimator), never measured on zoom.
+  const HEAD = 64, BOX_GAP = 10;
+  function boxHeight(step, members = []) {
+    return 40 + 17 * Math.min(4, lineCount(step.what || step.symbol, 30)) + (step.decisions || []).reduce((sum, item) => sum + 4 + 15 * Math.min(2, lineCount(item.text, 34)), 0) + (step.kinds?.length ? 22 : 0) + (members.length ? 10 + members.length * 20 : 0);
+  }
+  // The boxes of an open frame, top to bottom: classes hold their methods, sub-steps are indented.
+  function frameBoxes(sys, item) {
+    const rows = stepsOf(sys, item.id) || [], out = [];
+    const classOf = row => row.kind === 'method' && rows.find(other => other.kind === 'class' && other.symbol === row.owner && other.file === row.file);
+    let y = HEAD;
+    for (const row of rows) {
+      if (classOf(row)) continue;
+      const members = row.kind === 'class' ? rows.filter(other => classOf(other) === row) : [];
+      const indent = Math.min(3, row.depth || 0) * 14, hgt = boxHeight(row, members);
+      out.push({ row, members, rel: { x: 10 + indent, y, w: FRAME.W - 20 - indent, h: hgt } });
+      y += hgt + BOX_GAP;
+    }
+    return { boxes: out, height: Math.max(FRAME.cardH, y + 6) };
+  }
+  function frameHeight(sys, item, mode) {
+    if (mode === 'open') return frameBoxes(sys, item).height;
+    if (mode === 'outline') return FRAME.cardH + 10 + 17 * Math.min(30, (stepsOf(sys, item.id) || []).filter(row => !row.depth).length);
+    return FRAME.cardH;
+  }
   function createScene(sys) {
     const canvas = createCanvas({ h, s, label: 'Map of ' + (sys.parts.find(item => item.id === sys.part)?.name || 'this part') + ', stage overview',
       onView: (k, viewport) => { ui.mapViews[sys.part] = canvas.view; sceneView(k, viewport); },
-      onDrag: (id, dx, dy) => dragFrame(id, dx, dy), onDrop: (id, dx, dy) => dropFrame(id, dx, dy) });
+      onDrag: (id, dx, dy) => dragNode(id, dx, dy), onDrop: id => dropNode(id) });
     const defs = s('defs', {}, ...[['st-map-arrow', 'st-arrowhead'], ['st-map-arrow-in', 'st-map-head-in'], ['st-map-arrow-out', 'st-map-head-out']].map(([id, cls]) =>
       s('marker', { id, viewBox: '0 0 8 8', refX: 7, refY: 4, markerWidth: 7, markerHeight: 7, orient: 'auto-start-reverse' }, s('path', { d: 'M0 0 L8 4 L0 8 z', class: cls }))));
     canvas.svg.insertBefore(defs, canvas.world);
-    const arrows = s('g', { class: 'st-map-arrows', 'aria-hidden': 'true' }), overlay = s('g', { class: 'st-map-overlay', 'aria-hidden': 'true' }), nodes = s('g', { class: 'st-map-nodes', role: 'list' });
-    canvas.world.append(arrows, overlay, nodes);
-    canvas.onFit = () => fitScene();
-    const wrap = h('div', { class: 'st-map-canvaswrap' }, canvas.el);
-    return { part: sys.part, canvas, wrap, arrows, overlay, nodes, frames: new Map(), sig: '', fitted: false };
+    const back = s('g', { class: 'st-map-frames-bg' }), arrows = s('g', { class: 'st-map-arrows', 'aria-hidden': 'true' }), overlay = s('g', { class: 'st-map-overlay', 'aria-hidden': 'true' }), nodes = s('g', { class: 'st-map-nodes', role: 'list' });
+    canvas.world.append(back, arrows, overlay, nodes);
+    canvas.onFit = () => fitScene(true);
+    const wrap = h('div', { class: 'st-map-canvaswrap' }, canvas.el), live = h('span', { class: 'st-map-live', role: 'status', 'aria-live': 'polite' });
+    return { part: sys.part, canvas, wrap, live, back, arrows, overlay, nodes, frames: new Map(), boxes: new Map(), sig: '', fitted: false, level: 'L0', mounted: 0 };
   }
-  // The scene's view changed (zoom or pan): nothing to re-render at the overview level.
-  function sceneView() {}
+  // The world from the stages, their modes and saved places. DOM work inside the
+  // canvas only: never render().
   function buildScene(sys) {
-    const saved = savedFor(sys.part, 'overview');
-    const layout = frameLayout(sys.stages.map(item => ({ id: frameId(item.id), h: FRAME.cardH })), { saved });
-    scene.layout = layout; scene.frames.clear(); scene.nodes.replaceChildren();
+    const mode = layoutMode(), saved = savedFor(sys.part, mode), modes = new Map(sys.stages.map(item => [item.id, frameMode(sys, item)]));
+    const layout = frameLayout(sys.stages.map(item => ({ id: frameId(item.id), h: frameHeight(sys, item, modes.get(item.id)) })), { saved });
+    scene.layout = layout; scene.layoutMode = mode; scene.frames.clear(); scene.boxes.clear(); scene.mounted = 0;
+    scene.nodes.replaceChildren(); scene.back.replaceChildren();
     sys.stages.forEach((item, index) => {
-      const rect = layout.rects.get(frameId(item.id));
-      const fo = s('foreignObject', { x: rect.x, y: rect.y, width: rect.w, height: rect.h, class: 'st-frame', data: { drag: frameId(item.id), stage: item.id } });
-      scene.nodes.append(fo);
-      scene.frames.set(item.id, { fo, rect, index, look: '' });
+      const rect = layout.rects.get(frameId(item.id)), frameMode_ = modes.get(item.id);
+      const frame = { rect, index, look: '', mode: frameMode_, item };
+      if (frameMode_ === 'open') {
+        frame.bg = s('rect', { x: rect.x, y: rect.y, width: rect.w, height: rect.h, rx: 6, class: 'st-frame-bg', style: '--stripe:' + color(index) });
+        frame.fo = s('foreignObject', { x: rect.x, y: rect.y, width: rect.w, height: HEAD - 6, class: 'st-frame st-frame-head', data: { drag: frameId(item.id), stage: item.id } });
+        scene.back.append(frame.bg);
+        const { boxes } = frameBoxes(sys, item), stepSaved = savedFor(sys.part, mode);
+        const seq = [];
+        for (const box of boxes) {
+          const id = 'step:' + box.row.file + '#' + box.row.symbol + (boxes.some(other => other !== box && other.row.symbol === box.row.symbol && other.row.file === box.row.file) ? '#' + box.row.line_start : '');
+          const rel = stepSaved[id] ? { ...box.rel, x: stepSaved[id].x, y: stepSaved[id].y } : box.rel;
+          const abs = { x: rect.x + rel.x, y: rect.y + rel.y, w: rel.w, h: rel.h };
+          const fo = s('foreignObject', { x: abs.x, y: abs.y, width: abs.w, height: abs.h, class: 'st-box', data: { drag: id, stage: item.id } });
+          scene.nodes.append(fo);
+          scene.boxes.set(id, { id, fo, rect: abs, rel, row: box.row, members: box.members, stage: item.id, index, mounted: false });
+          if (!box.row.depth) seq.push(abs);
+        }
+        frame.seq = seq;
+      } else {
+        frame.fo = s('foreignObject', { x: rect.x, y: rect.y, width: rect.w, height: rect.h, class: 'st-frame', data: { drag: frameId(item.id), stage: item.id } });
+      }
+      scene.nodes.append(frame.fo);
+      scene.frames.set(item.id, frame);
     });
     drawArrows(sys);
+    applyStyles(sys);
+    cull();
   }
   function drawArrows(sys) {
-    scene.arrows.replaceChildren(...sys.stages.slice(1).map((item, index) => {
+    const flow = sys.stages.slice(1).map((item, index) => {
       const a = scene.frames.get(sys.stages[index].id).rect, b = scene.frames.get(item.id).rect;
       return s('path', { d: pathOf(framePath(a, b)), class: 'st-map-flow', 'marker-end': 'url(#st-map-arrow)' });
-    }));
+    });
+    // In an open frame, faint lines between its top-level steps (reading order).
+    const seq = [...scene.frames.values()].flatMap(frame => (frame.seq || []).slice(1).map((box, index) => s('path', { d: pathOf([[frame.seq[index].x + 20, frame.seq[index].y + frame.seq[index].h], [box.x + 20, box.y]]), class: 'st-map-seq' })));
+    scene.arrows.replaceChildren(...flow, ...seq);
   }
+  // Only boxes within one screen of the view get their content (culling).
+  let cullTimer;
+  function cull(viewport = scene?.canvas.viewport()) {
+    if (!scene) return;
+    const sys = system(); let mounted = 0;
+    for (const box of scene.boxes.values()) {
+      const show = inView(box.rect, viewport, 1);
+      if (show && !box.mounted) { box.fo.replaceChildren(stepBox(box, sys)); box.mounted = true; }
+      else if (!show && box.mounted) { box.fo.replaceChildren(); box.mounted = false; }
+      if (box.mounted) mounted++;
+    }
+    scene.mounted = mounted;
+  }
+  // One step on the canvas: what it does, its decisions, behaviours and code place.
+  function stepBox(box, sys) {
+    const row = box.row, here = data.here?.file === row.file && data.here.line >= (row.line_start || 0) && data.here.line <= (row.line_end || 0);
+    return h('div', { class: 'st-node flowstep st-mapbox' + (row.kind === 'class' ? ' classbox' : '') + (row.depth ? ' sub' : '') + (row.missing ? ' missing' : '') + (here ? ' here' : '') + (ui.mapStep === row.position && ui.mapStage === box.stage ? ' selected' : ''),
+      data: { act: 'mapBox', stage: box.stage, position: row.position, file: row.file, line: row.line_start || 1, end: row.line_end || '' }, role: 'button', tabindex: 0,
+      style: 'border-left: 4px solid ' + color(box.index), title: row.symbol + ' · ' + row.file + ':' + (row.line_start || '') },
+      row.kind === 'class' || row.kind === 'method' ? h('span', { class: 'st-mapbox-kind' }, row.kind === 'class' ? 'class' : row.owner + '.') : undefined,
+      h('b', {}, row.what || row.symbol),
+      (row.decisions || []).map(item => h('div', { class: 'st-decision' + (item.kind === 'stops' ? ' stops' : '') }, (item.kind === 'stops' ? '⚠ ' : '◆ ') + item.text)),
+      row.kinds?.length ? h('div', { class: 'st-node-kinds' }, row.kinds.map(kind => h('span', { class: 'st-kind k-' + kind }, KIND[kind] || kind))) : undefined,
+      box.members.length ? h('ul', { class: 'st-mapbox-members' }, box.members.map(member => h('li', {}, h('code', {}, member.symbol), ' ', member.what || ''))) : undefined,
+      h('div', { class: 'st-node-meta' }, row.symbol + ' · ' + fileName(row.file)));
+  }
+  // The level of detail follows the zoom (with hysteresis); the frame under the pointer
+  // (or the selected one) keeps its place on screen. Culls once the view is still.
+  function sceneView(k) {
+    const sys = system(); if (!sys || !scene) return;
+    const level = ui.mapExpanded ? scene.level : nextLevel(k, scene.level);
+    if (level !== scene.level) { relevel(sys, level); return; }
+    clearTimeout(cullTimer); cullTimer = setTimeout(() => cull(), 80);
+  }
+  function relevel(sys, level) {
+    const canvas = scene.canvas, view = canvas.view, pointer = canvas.pointer;
+    // The anchor: the frame under the pointer, else the selected one, else the one nearest the middle.
+    const at = pointer ? { x: (pointer.x - view.x) / view.k, y: (pointer.y - view.y) / view.k } : undefined;
+    const frames = [...scene.frames.entries()];
+    let anchor = at && frames.find(([, frame]) => at.x >= frame.rect.x && at.x <= frame.rect.x + frame.rect.w && at.y >= frame.rect.y && at.y <= frame.rect.y + frame.rect.h)?.[0];
+    if (!anchor && ui.mapStage && scene.frames.has(ui.mapStage)) anchor = ui.mapStage;
+    if (!anchor) { const vp = canvas.viewport(), cx = vp.x + vp.w / 2, cy = vp.y + vp.h / 2; anchor = frames.sort(([, a], [, b]) => Math.hypot(a.rect.x + a.rect.w / 2 - cx, a.rect.y + a.rect.h / 2 - cy) - Math.hypot(b.rect.x + b.rect.w / 2 - cx, b.rect.y + b.rect.h / 2 - cy))[0]?.[0]; }
+    const before = anchor && { ...scene.frames.get(anchor).rect };
+    const offset = before && at ? { x: at.x - before.x, y: at.y - before.y } : { x: 0, y: 0 };
+    scene.level = level;
+    buildScene(sys);
+    scene.sig = sceneSig(sys);
+    const after = anchor && scene.frames.get(anchor)?.rect;
+    if (before && after) {
+      // Keep the anchor frame's point under the pointer (or its corner) still on screen.
+      const sx = (before.x + offset.x) * view.k + view.x, sy = (before.y + offset.y) * view.k + view.y;
+      canvas.setView({ k: view.k, x: sx - (after.x + Math.min(offset.x, after.w)) * view.k, y: sy - (after.y + Math.min(offset.y, after.h)) * view.k });
+    }
+    announce(level === 'L2' ? 'Showing steps' : level === 'L1' ? 'Showing stage outlines' : 'Showing stage overview');
+  }
+  const announce = text => { if (scene) scene.live.textContent = text; };
+  const sceneSig = sys => JSON.stringify([sys.stages.map(item => [item.id, item.name, item.gist, item.input, item.output, item.steps, item.stale, item.pinned, item.pending, item.files[0], item.fileCount, frameMode(sys, item)]), data.steps?.part === sys.part ? data.steps.rev : 0, layoutMode(), savedFor(sys.part, layoutMode())]);
   // An edge between two stages on the canvas (I/O, trace, changes), from their frames.
   const rectOf = id => scene?.frames.get(id)?.rect;
   const routeStages = (fromId, toId, lane) => { const a = rectOf(fromId), b = rectOf(toId); return a && b ? routeRects(a, b, lane, { rowBottom: Math.max(scene.layout.rowBottoms[a.row] ?? 0, a.y + a.h) }) : undefined; };
   function fitScene(animate = false) { if (scene?.layout) scene.canvas.fit(scene.layout.bounds, { right: panelRoom(), maxK: 1.1, minK: 0.5, animate }); }
-  // The canvas for a part, styled for the current layer: selection, dimming, changed
-  // cards and the edges on demand. Rebuilt only when its stages or saved places change.
-  function mapCanvas(sys, { selected, dimOf = () => undefined, overlay = () => [], extraOf } = {}) {
-    if (!scene || scene.part !== sys.part) scene = createScene(sys);
-    const sig = JSON.stringify([sys.stages.map(item => [item.id, item.name, item.gist, item.input, item.output, item.steps, item.stale, item.pinned, item.pending, item.files[0], item.fileCount]), savedFor(sys.part, 'overview')]);
-    if (sig !== scene.sig) { scene.sig = sig; buildScene(sys); }
+  // The look the current layer asks for: selection, dimming, changed cards, edges on demand.
+  function applyStyles(sys) {
+    const { selected, dimOf = () => undefined, overlay = () => [], extraOf } = scene.styleOpts || {};
     sys.stages.forEach((item, index) => {
-      const frame = scene.frames.get(item.id), extra = { selected: item.id === selected, dim: dimOf(item, index), ...(extraOf ? extraOf(item) : {}) };
-      const look = JSON.stringify([extra, isHere(item.id), data.here?.others]);
-      if (look !== frame.look) { frame.look = look; frame.fo.replaceChildren(card(item, index, sys, extra)); }
+      const frame = scene.frames.get(item.id); if (!frame) return;
+      const extra = { selected: item.id === selected, dim: dimOf(item, index), ...(extraOf ? extraOf(item) : {}) };
+      const look = JSON.stringify([extra, isHere(item.id), data.here?.others, frame.mode]);
+      if (look !== frame.look) {
+        frame.look = look;
+        if (frame.mode === 'open') frame.fo.replaceChildren(frameHead(item, index, sys, extra));
+        else frame.fo.replaceChildren(card(item, index, sys, { ...extra, outline: frame.mode === 'outline' ? stepsOf(sys, item.id) : undefined }));
+      }
+      if (frame.bg) frame.bg.setAttribute('class', 'st-frame-bg' + (extra.dim ? ' dim ' + extra.dim : '') + (extra.selected ? ' on' : ''));
     });
+    for (const box of scene.boxes.values()) box.fo.setAttribute('class', 'st-box' + (dimOf(sys.stages[box.index], box.index) ? ' dim' : ''));
     scene.overlay.replaceChildren(...overlay().filter(edge => edge.points).map(edge => s('path', { d: pathOf(edge.points), class: 'st-map-edge ' + edge.kind, 'marker-end': 'url(#st-map-arrow-' + (edge.kind === 'trace' ? 'in' : edge.kind) + ')' }, edge.title ? s('title', {}, edge.title) : undefined)));
-    const saved = Object.keys(savedFor(sys.part, 'overview')).length;
+  }
+  // An open frame's header: the stage, its badge, and a chevron to fold it (when opened by hand).
+  function frameHead(item, index, sys, extra) {
+    const badge = badgeOf(item);
+    return h('div', { class: 'st-frame-headcard' + (extra.selected ? ' on' : '') + (extra.dim ? ' dim ' + extra.dim : ''), style: '--stripe:' + color(index) },
+      h('button', { class: 'st-map-headbtn', data: { act: 'mapStage', id: item.id }, 'aria-label': 'Stage ' + (index + 1) + ' of ' + sys.stages.length + ', ' + item.name + ', ' + plural(item.steps, 'step') }, h('span', { class: 'st-map-num' }, String(index + 1)), ' ', h('b', {}, item.name)),
+      badge && badge.kind !== 'here' ? h('span', { class: 'st-badge st-map-badge ' + badge.kind }, badge.text) : undefined,
+      handOpen(sys.part, item.id) ? act('mapChev', { id: item.id }, '▾', { class: 'st-map-chev', title: 'Fold this stage (Space)', 'aria-expanded': 'true' }) : undefined);
+  }
+  // The canvas for a part, styled for the current layer. Rebuilt only when its stages,
+  // their modes or saved places change.
+  function mapCanvas(sys, opts = {}) {
+    if (!scene || scene.part !== sys.part) scene = createScene(sys);
+    scene.styleOpts = opts;
+    const sig = sceneSig(sys);
+    if (sig !== scene.sig) { scene.sig = sig; buildScene(sys); } else applyStyles(sys);
+    const saved = Object.keys(savedFor(sys.part, layoutMode())).length;
     const tools = h('div', { class: 'st-zoom st-map-zoom' },
-      saved ? act('mapResetLayout', {}, 'Reset layout', { title: 'Put the stages back where Yamori placed them' }) : undefined,
+      saved ? act('mapResetLayout', {}, 'Reset layout', { title: 'Put the boxes back where Yamori placed them' }) : undefined,
       act('mapZoom', { by: 1.25 }, '+', { title: 'Zoom in (+)' }), act('mapZoom', { by: 0.8 }, '−', { title: 'Zoom out (−)' }), act('mapFit', {}, 'Fit', { title: 'See every stage (0)' }));
-    scene.wrap.replaceChildren(scene.canvas.el, tools);
+    scene.wrap.replaceChildren(scene.canvas.el, tools, scene.live);
     // Size the canvas to the panel's free height once it is on the page, then restore or fit.
     requestAnimationFrame(() => {
       const top = scene.wrap.getBoundingClientRect?.().top || 0, height = Math.max(360, (root.ownerDocument.defaultView?.innerHeight || 800) - top - 16);
@@ -177,24 +318,39 @@ function createLayeredView(env) {
     });
     return scene.wrap;
   }
-  // Drag a stage frame: its card and arrows follow; dropped, its place is saved.
-  function dragFrame(id, dx, dy) {
-    const stageId = id.replace(/^stage:/, ''), frame = scene.frames.get(stageId), sys = system();
-    if (!frame || !sys) return;
-    frame.start ||= { x: frame.rect.x, y: frame.rect.y };
-    frame.rect.x = Math.round(frame.start.x + dx); frame.rect.y = Math.round(frame.start.y + dy);
-    frame.fo.setAttribute('x', frame.rect.x); frame.fo.setAttribute('y', frame.rect.y);
+  // Drag a stage frame (its steps come along) or, in an open frame, one step box.
+  function dragNode(id, dx, dy) {
+    const sys = system(); if (!sys || !scene) return;
+    if (id.startsWith('stage:')) {
+      const frame = scene.frames.get(id.slice(6)); if (!frame) return;
+      frame.start ||= { x: frame.rect.x, y: frame.rect.y };
+      const nx = Math.round(frame.start.x + dx), ny = Math.round(frame.start.y + dy), mx = nx - frame.rect.x, my = ny - frame.rect.y;
+      frame.rect.x = nx; frame.rect.y = ny;
+      frame.fo.setAttribute('x', nx); frame.fo.setAttribute('y', ny);
+      if (frame.bg) { frame.bg.setAttribute('x', nx); frame.bg.setAttribute('y', ny); }
+      for (const box of scene.boxes.values()) if (box.stage === frame.item.id) { box.rect.x += mx; box.rect.y += my; box.fo.setAttribute('x', box.rect.x); box.fo.setAttribute('y', box.rect.y); }
+    } else {
+      const box = scene.boxes.get(id); if (!box) return;
+      const frame = scene.frames.get(box.stage);
+      box.start ||= { ...box.rel };
+      box.rel.x = Math.round(box.start.x + dx); box.rel.y = Math.round(box.start.y + dy);
+      box.rect.x = frame.rect.x + box.rel.x; box.rect.y = frame.rect.y + box.rel.y;
+      box.fo.setAttribute('x', box.rect.x); box.fo.setAttribute('y', box.rect.y);
+    }
     drawArrows(sys);
   }
-  function dropFrame(id) {
-    const stageId = id.replace(/^stage:/, ''), frame = scene.frames.get(stageId), sys = system();
-    if (!frame || !sys) return;
-    frame.start = undefined;
-    const key = layoutKey(sys.part, 'overview'), known = new Set(sys.stages.map(item => frameId(item.id)));
-    // Unknown ids (deleted stages) are dropped on this write.
-    const next = Object.fromEntries(Object.entries({ ...(ui.mapLayouts[key] || {}), [id]: { x: frame.rect.x, y: frame.rect.y } }).filter(([name]) => known.has(name)));
-    ui.mapLayouts[key] = next; scene.sig = JSON.stringify([JSON.parse(scene.sig)[0], next]);
+  function dropNode(id) {
+    const sys = system(); if (!sys || !scene) return;
+    const mode = layoutMode(), key = layoutKey(sys.part, mode);
+    const next = { ...(ui.mapLayouts[key] || {}) };
+    if (id.startsWith('stage:')) { const frame = scene.frames.get(id.slice(6)); if (!frame) return; frame.start = undefined; next[id] = { x: frame.rect.x, y: frame.rect.y }; }
+    else { const box = scene.boxes.get(id); if (!box) return; box.start = undefined; next[id] = { x: box.rel.x, y: box.rel.y }; }
+    // Unknown ids (deleted stages or steps) are dropped on this write.
+    const known = new Set([...sys.stages.map(item => frameId(item.id)), ...scene.boxes.keys()]);
+    for (const name of Object.keys(next)) if (!known.has(name) && !(name.startsWith('step:') && mode !== scene.layoutMode)) delete next[name];
+    ui.mapLayouts[key] = next;
     send('layout', { key, all: next });
+    scene.sig = sceneSig(sys);
     render();
   }
   function skeleton() {
@@ -439,6 +595,16 @@ function createLayeredView(env) {
   }
 
   // Clicks the layered map handles itself; anything else goes to the controller.
+  // Open or fold one stage's steps on the canvas, by hand (kept while zooming).
+  function toggleFrame(id) {
+    const sys = system(); if (!sys) return;
+    const open = new Set(ui.mapOpenFrames[sys.part] || []);
+    if (open.has(id)) open.delete(id); else open.add(id);
+    ui.mapOpenFrames[sys.part] = [...open];
+    if (!stepsOf(sys, id)) askSteps(sys);
+    render();
+  }
+  const askSteps = sys => mapClient.ask('steps', { part: sys.part }, sys.rev);
   function openStage(id, { focusCard } = {}) {
     const from = ui.mapStage;
     ui.mapStage = id || undefined; ui.mapStep = undefined; ui.mapStepOpen = undefined; ui.mapFilter = '';
@@ -459,6 +625,8 @@ function createLayeredView(env) {
     switch (name) {
       case 'mapStage': if (scene?.canvas.justDropped()) return true; openStage(d.id); return true;
       case 'mapZoom': scene?.canvas.zoomAt(Number(d.by)); return true;
+      case 'mapChev': toggleFrame(d.id); return true;
+      case 'mapBox': { if (scene?.canvas.justDropped()) return true; if (ui.mapStage !== d.stage) openStage(d.stage); ui.mapStep = Number(d.position); send('jump', { file: d.file, line: Number(d.line), endLine: Number(d.end) || undefined, preserveFocus: true }); render(); return true; }
       case 'mapFit': fitScene(true); return true;
       case 'mapResetLayout': { const sys = system(); if (!sys) return true; const key = layoutKey(sys.part, 'overview'); ui.mapLayouts[key] = {}; send('layout', { key, reset: true }); scene.sig = ''; render(); setTimeout(() => fitScene(true), 30); return true; }
       case 'mapLayoutNotice': ui.mapOldLayoutsSeen = true; send('mapLayoutNotice'); render(); return true;
@@ -514,6 +682,7 @@ function createLayeredView(env) {
       if (event.key === 'ArrowLeft' && ref && !event.altKey) { event.preventDefault(); ui.mapOpen = { ...(ui.mapOpen || {}), [ref]: false }; render(); root.querySelector('.st-map-row[data-position="' + position + '"]')?.focus(); return true; }
     }
     if (!typing && (event.key === 'e' || event.key === 'E') && !event.metaKey && !event.ctrlKey && !event.altKey && system()) { event.preventDefault(); toggleExpand(); return true; }
+    if (target.classList?.contains('st-map-card') && event.key === ' ') { event.preventDefault(); toggleFrame(target.dataset.id); return true; }
     if (target.classList?.contains('st-map-card')) {
       const cards = [...root.querySelectorAll('.st-map-card')], index = cards.indexOf(target);
       const next = { ArrowRight: index + 1, ArrowDown: index + 1, ArrowLeft: index - 1, ArrowUp: index - 1, Home: 0, End: cards.length - 1 }[event.key];
@@ -534,6 +703,7 @@ function createLayeredView(env) {
       if (ui.mapStage) mapClient.ask('stage', { part: partNow(), stage: ui.mapStage }, message.rev);
       if (ui.mapStage) mapClient.ask('edges', { part: partNow(), stage: ui.mapStage }, message.rev);
       if (ui.mapChanges) mapClient.ask('changes', { part: partNow() }, message.rev);
+      if (data.steps) mapClient.ask('steps', { part: partNow() }, message.rev);
       if (ui.mapStepOpen !== undefined) mapClient.ask('step', { part: partNow(), stage: ui.mapStage, position: ui.mapStepOpen }, message.rev);
       if (ui.mapExpanded) mapClient.ask('expand', { part: partNow(), on: true }, message.rev);
       return;
@@ -543,6 +713,8 @@ function createLayeredView(env) {
     if (message?.type === 'map/here') { if (mapClient.receive(message)) patchHere(); return; }
     if (mapClient.receive(message)) {
       const sys = system();
+      // Every step of the part, for zooming in: fetched while idle, cached by rev.
+      if (sys && message.type !== 'map/steps' && !(data.steps?.part === sys.part && data.steps.rev === sys.rev)) { const idle = globalThis.requestIdleCallback || (callback => setTimeout(callback, 200)); idle(() => { const now = system(); if (now && !(data.steps?.part === now.part && data.steps.rev === now.rev)) askSteps(now); }); }
       if (sys?.layouts && !ui.mapLayoutsLoaded?.[sys.part]) { ui.mapLayoutsLoaded = { ...(ui.mapLayoutsLoaded || {}), [sys.part]: true }; for (const [key, value] of Object.entries(sys.layouts)) if (!(key in ui.mapLayouts)) ui.mapLayouts[key] = value; }
       render();
     }
@@ -562,6 +734,7 @@ function createLayeredView(env) {
   root.addEventListener('dblclick', event => {
     if (!state().layered) return;
     const row = event.target.closest?.('.st-map-row'); if (row) { openStep(ui.mapStage, Number(row.dataset.position)); return; }
+    const box = event.target.closest?.('.st-mapbox'); if (box) { openStep(box.dataset.stage, Number(box.dataset.position)); return; }
     const card = event.target.closest?.('.st-map-card');
     if (card) setTimeout(() => { const first = data.stage?.stage === card.dataset.id ? data.stage.steps[0] : undefined; if (first) send('jump', { file: first.file, line: first.line_start || 1, endLine: first.line_end || undefined }); }, 150);
   });

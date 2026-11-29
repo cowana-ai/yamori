@@ -128,3 +128,84 @@ test('the map canvas: zooming and panning only move the world transform; the pag
     assert.equal(root.replaced, renders, 'no render() for zoom or pan');
   } finally { delete global.requestAnimationFrame; }
 });
+
+// A part with 12 stages and 600 steps, mounted in the fake DOM, for the zoom tests.
+async function bigMap({ frames } = {}) {
+  const { fakeDocument } = require('./helpers/fake-dom');
+  const { mountStages } = require('../src/views/stages');
+  const doc = fakeDocument(), root = doc.createElement('section'), times = [];
+  global.ResizeObserver = undefined;
+  global.requestAnimationFrame = callback => setTimeout(() => { const start = performance.now(); callback(); times.push(performance.now() - start); }, 0);
+  const view = mountStages(root, () => {});
+  view.update({ layered: true, mapped: true, repo: 'x' });
+  const stages = Array.from({ length: 12 }, (_, index) => ({ id: 's' + index, position: index, name: 'Stage ' + index, gist: 'g', input: 'i', output: 'o', steps: 50, files: ['f' + index + '.py'], fileCount: 1 }));
+  view.receive({ type: 'map/system', req: 0, part: 'p', parts: [{ id: 'p', name: 'P' }], stages, rev: 1 });
+  const rows = {};
+  stages.forEach((stage, s) => { rows[stage.id] = Array.from({ length: 50 }, (_, i) => ({ position: i, what: 'Step ' + i + ' of stage ' + s + ' does a thing', symbol: 'fn' + i, f: s, line_start: i * 10 + 1, line_end: i * 10 + 9, ...(i % 7 === 3 ? { depth: 1 } : {}) })); });
+  view.receive({ type: 'map/steps', req: 0, part: 'p', rev: 1, files: stages.map(stage => stage.files[0]), stages: rows });
+  const tick = () => new Promise(resolve => setTimeout(resolve, 15));
+  await tick();
+  const canvas = root.querySelector('div.st-canvas2'), world = root.querySelector('g.st-world');
+  const view_ = () => { const m = /translate\(([-\d.]+) ([-\d.]+)\) scale\(([-\d.]+)\)/.exec(world.getAttribute('transform') || ''); return m ? { x: +m[1], y: +m[2], k: +m[3] } : { x: 0, y: 0, k: 1 }; };
+  // A pinch (wheel + ctrlKey) at a screen point, to exactly the zoom asked.
+  const zoomTo = async (k, at = { clientX: 450, clientY: 300 }) => { for (let guard = 0; guard < 20 && Math.abs(view_().k - k) > 0.002; guard++) { const ratio = Math.max(Math.exp(-0.39), Math.min(Math.exp(0.39), k / view_().k)); canvas.dispatch('wheel', { ctrlKey: true, deltaY: -100 * Math.log(ratio), ...at }); await tick(); } };
+  const frameAt = id => { const fo = root.querySelectorAll('.st-frame').find(node => node.dataset.stage === id); return { x: +fo.getAttribute('x'), y: +fo.getAttribute('y') }; };
+  return { root, view, canvas, world, times, tick, zoomTo, current: view_, frameAt, done: () => { delete global.requestAnimationFrame; } };
+}
+
+test('semantic zoom: steps open at L2 with at most 120 boxes mounted, no page render, in one fast frame', async () => {
+  const map = await bigMap();
+  try {
+    assert.equal(map.root.querySelectorAll('.st-mapbox').length, 0, 'the overview shows cards only');
+    await map.zoomTo(1.3);
+    const renders = map.root.replaced; map.times.length = 0;
+    await map.zoomTo(1.6);
+    await new Promise(resolve => setTimeout(resolve, 120));
+    const mounted = map.root.querySelectorAll('.st-mapbox').length;
+    assert.ok(mounted > 0, 'step boxes are on the canvas');
+    assert.ok(mounted <= 120, 'only boxes near the view are mounted (' + mounted + ')');
+    assert.ok(map.root.querySelectorAll('.st-box').length > 500, 'every box has its place');
+    assert.equal(map.root.replaced, renders, 'the level switch does not re-render the page');
+    assert.ok(Math.max(...map.times) <= 60, 'the switch fits in a frame (' + Math.max(...map.times).toFixed(1) + ' ms)');
+  } finally { map.done(); }
+});
+
+test('semantic zoom: no flicker between 1.44 and 1.46 once steps are open', async () => {
+  const map = await bigMap();
+  try {
+    await map.zoomTo(1.5);
+    const nodes = map.root.querySelector('g.st-map-nodes'), built = nodes.replaced;
+    for (const k of [1.44, 1.46, 1.44, 1.46, 1.44]) await map.zoomTo(k);
+    assert.equal(nodes.replaced, built, 'the scene was not rebuilt');
+    assert.ok(map.root.querySelectorAll('.st-box').length > 500, 'still at L2');
+  } finally { map.done(); }
+});
+
+test('semantic zoom: zooming out folds every frame except the ones opened by hand', async () => {
+  const map = await bigMap();
+  try {
+    const chev = map.root.querySelectorAll('.st-map-chev').find(node => node.dataset.id === 's2');
+    map.root.dispatch('click', { target: chev });
+    await map.tick();
+    assert.equal(map.root.querySelectorAll('rect.st-frame-bg').length, 1, 'one frame open by hand at L0');
+    await map.zoomTo(1.6);
+    assert.equal(map.root.querySelectorAll('rect.st-frame-bg').length, 12, 'all open at L2');
+    await map.zoomTo(0.6);
+    const open = map.root.querySelectorAll('rect.st-frame-bg');
+    assert.equal(open.length, 1, 'back to the hand-opened frame only');
+  } finally { map.done(); }
+});
+
+test('semantic zoom: the frame under the pointer keeps its place within 4 px', async () => {
+  const map = await bigMap();
+  try {
+    await map.zoomTo(1.4);
+    // The pointer over stage 4's card, then pinch past the L2 threshold there.
+    const before = map.frameAt('s4'), v = map.current(), at = { clientX: before.x * v.k + v.x + 60, clientY: before.y * v.k + v.y + 40 };
+    const offset = { x: (at.clientX - v.x) / v.k - before.x, y: (at.clientY - v.y) / v.k - before.y };
+    await map.zoomTo(1.5, at);
+    const after = map.frameAt('s4'), w = map.current();
+    const screen = { x: (after.x + offset.x) * w.k + w.x, y: (after.y + offset.y) * w.k + w.y };
+    assert.ok(Math.abs(screen.x - at.clientX) <= 4 && Math.abs(screen.y - at.clientY) <= 4, 'anchored: ' + JSON.stringify([screen, at]));
+  } finally { map.done(); }
+});
