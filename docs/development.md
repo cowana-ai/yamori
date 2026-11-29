@@ -60,7 +60,7 @@ src/
   runner/
     trace.py          Runs one unit test and records how a function ran
 vendor/               KaTeX, CodeMirror, jsdiff and tree-sitter/ (runtime + grammars)
-media/                Icon, toolbar glyph font, README screenshots, demo GIF
+media/                Icon, toolbar glyph font, README screenshots, demo GIF, and 25s launch video
 test/                 Offline test suite (no AI requests)
 examples/             demo.py to try Yamori on
 docs/                 User and developer documentation

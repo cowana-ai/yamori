@@ -22,6 +22,8 @@ Bundled CodeMirror 6 and its dependencies are MIT licensed, with their notices r
 image generation. The mascot is separate artwork and is not included in the
 application-code MIT license.
 
+The 25-second README demo (`media/yamori-launch.mp4`) uses music by [Sascha Ende](https://ende.app), licensed [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Credit: Music: Sascha Ende, ende.app (CC BY 4.0).
+
 Provider integration references: [Codex app-server](https://learn.chatgpt.com/docs/app-server)
 and [Claude Code model configuration](https://code.claude.com/docs/en/model-config).
 
