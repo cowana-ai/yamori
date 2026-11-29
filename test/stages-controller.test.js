@@ -95,7 +95,7 @@ async function setup({ obsidianConfig = '/nonexistent/obsidian.json', answers = 
   const last = () => posted.filter(message => message.type === 'stages').at(-1).state;
   const item = screen.projectFor(entry);
   const settle = async () => { while (item.estimating) await new Promise(resolve => setTimeout(resolve, 5)); };
-  return { root, entry, screen, posted, send, last, settle, settings, item, map, live: model.live, fail: model.fail, calls: model.calls, close() { screen.dispose(); closeStageDb(dbPath(root)); }, cleanup() { this.close(); fs.rmSync(root, { recursive: true, force: true }); } };
+  return { api, root, entry, screen, posted, send, last, settle, settings, item, map, live: model.live, fail: model.fail, calls: model.calls, close() { screen.dispose(); closeStageDb(dbPath(root)); }, cleanup() { this.close(); fs.rmSync(root, { recursive: true, force: true }); } };
 }
 
 test('one click maps the whole system: every part, its steps in plain words, and how the parts connect', { skip }, async () => {
@@ -505,4 +505,29 @@ test('migration moves the provider to user config, drops cliPath, clears DB keys
     assert.equal(db.meta('connection:cheap'), undefined, 'removed on every open, even when present again');
     db.close();
   } finally { fs.rmSync(temp, { recursive: true, force: true }); }
+});
+
+test('Steer respects workspace trust: preview, apply and undo refuse, write nothing and make no model call', { skip }, async () => {
+  const ctx = await setup();
+  try {
+    await ctx.send({ type: 'buildSystem' });
+    const targets = [{ part: 'email-helper', stage: 'answer' }];
+    // A preview and an apply while trusted, so there is something to apply and undo.
+    await ctx.send({ type: 'steerPreview', intent: 'retry failed replies', targets });
+    assert.equal(ctx.last().steer.phase, 'preview');
+    const writes = []; const writeSource = ctx.map.writeSource; ctx.map.writeSource = async (...args) => { writes.push(args[1]); return writeSource(...args); };
+    ctx.api.workspace.isTrusted = false;
+    const calls = ctx.calls.length;
+    assert.equal(ctx.screen.state(ctx.item).trusted, false, 'the panel is told, to disable Apply');
+    await ctx.send({ type: 'steerApply' });
+    assert.match(ctx.last().error, /Trust this workspace to apply changes/); assert.deepEqual(writes, []);
+    await ctx.send({ type: 'steerUndo' });
+    assert.match(ctx.last().error, /Trust this workspace to apply changes/); assert.deepEqual(writes, []);
+    await ctx.send({ type: 'steerPreview', intent: 'log failures', targets });
+    assert.match(ctx.last().error, /Trust this workspace to preview changes/);
+    assert.equal(ctx.calls.length, calls, 'no model call');
+    // Giving it to the agent only writes a note: still allowed.
+    await ctx.send({ type: 'handToAgent', intent: 'log failures', targets });
+    assert.equal(ctx.last().error, '');
+  } finally { ctx.cleanup(); }
 });

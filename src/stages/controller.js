@@ -183,7 +183,7 @@ function createStages({ api, context, map, setting, gitOperationInProgress, exte
     const db = dbFor(item, false), vault = notesOf(item);
     const base = { terminalChat: map.chatInTerminal ? map.chatInTerminal() : false, agentSession: !!map.agentSessionAlive?.(item.entry), layouts: layoutsFor(item), repo: path.basename(item.root), busy: item.busy, error: item.error, notice: item.notice,
       changes: { pending: item.scheduler?.pending.length || 0, auto: autoUpdate() },
-      vaultMove: item.vaultMove, vaultSuggestion: item.vaultSuggestion,
+      vaultMove: item.vaultMove, vaultSuggestion: item.vaultSuggestion, trusted: trusted(),
       vault: { obsidian: vault.obsidian, where: vault.obsidian ? path.basename(vault.vaultPath) + ' › Yamori › ' + vault.repo : '.yamori/notes in this project', dir: vault.dir, lastSync: item.lastSync } };
     if (!db || !db.workflows().length) return { ...base, estimate: estimateFor(item), system: undefined, activity: db ? activity(db) : undefined };
     const view = system.systemView(db, graph, item.entry.notes);
@@ -419,7 +419,12 @@ function createStages({ api, context, map, setting, gitOperationInProgress, exte
       item.route = { ...result, phase: 'routed' };
     } catch (error) { item.route = undefined; throw error; }
   }
+  // Steer sends code to the main model and writes project files: only in a trusted
+  // workspace. Giving the change to the agent (a note) stays allowed.
+  const trusted = () => api.workspace?.isTrusted !== false;
+  function requireTrust(action) { if (!trusted()) throw new Error('Trust this workspace to ' + action + ' with Yamori.'); }
   async function steerPreview(item, intent, targets) {
+    requireTrust('preview changes');
     const db = dbFor(item), graph = item.entry.graph, vault = notesOf(item);
     const valid = (targets || []).filter(target => target.file ? !!graph.files[target.file] : db.stage(target.part, target.stage));
     if (!valid.length) throw new Error('Pick where the change goes first.');
@@ -442,6 +447,7 @@ function createStages({ api, context, map, setting, gitOperationInProgress, exte
     }
   }
   async function steerApply(item) {
+    requireTrust('apply changes');
     const preview = item.steer?.preview;
     if (!preview) throw new Error('Preview a change first.');
     const dirty = preview.files.filter(file => map.isDirty(item.entry, file.file)).map(file => file.file);
@@ -454,6 +460,7 @@ function createStages({ api, context, map, setting, gitOperationInProgress, exte
     for (const file of applied.files) await saved(map.fileUri(item.entry, file.file));
   }
   async function steerUndo(item) {
+    requireTrust('apply changes');
     const files = await steer.undoAtomic(item.steer?.applied, steerIO(item));
     logRequest(item, item.steer.intent, item.steer.targets, 'undone', files);
     item.steer = { ...item.steer, phase: 'undone', applied: undefined, message: 'Undone: ' + files.join(', ') + ' are back as they were.' };

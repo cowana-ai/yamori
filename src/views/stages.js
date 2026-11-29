@@ -369,6 +369,8 @@ function mountStages(root, post) {
   const money = n => n ? '$' + n.toFixed(n < 0.1 ? 4 : 2) : '—';
   const plural = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
   const send = (type, data = {}) => post({ type, ...data });
+  // Steer is off in an untrusted workspace: the button says why.
+  const untrusted = action => state.trusted === false ? { disabled: true, title: 'Trust this workspace to ' + action + ' with Yamori.' } : {};
   // Build DOM nodes; text is always set as text, never parsed as HTML.
   function h(tag, attrs, ...children) {
     const el = doc.createElement(tag);
@@ -1201,7 +1203,7 @@ function mountStages(root, post) {
       box.append(h('div', { class: 'st-route' },
         h('p', {}, route.question || route.explanation),
         route.targets.length ? h('div', { class: 'st-targets' }, route.targets.map(target => h('label', { class: 'st-target' }, h('input', { type: 'checkbox', checked: ui.picked.keys.has(targetKey(target)), data: { key: targetKey(target) } }), target.partName + ' › ' + target.stageName))) : undefined,
-        h('div', { class: 'st-tools' }, route.targets.length ? go('steerPreview', {}, 'Preview the change') : undefined, act('handToAgent', {}, 'Give it to my agent'), link('routeCancel', {}, 'Cancel'))));
+        h('div', { class: 'st-tools' }, route.targets.length ? go('steerPreview', {}, 'Preview the change', untrusted('preview changes')) : undefined, act('handToAgent', {}, 'Give it to my agent'), link('routeCancel', {}, 'Cancel'))));
     }
     if (steer) box.append(steerPanel(steer));
     return box;
@@ -1212,7 +1214,7 @@ function mountStages(root, post) {
       h('div', { class: 'st-row' }, steer.files.map(file => act('steerDiff', { file: file.file }, file.file, { class: 'st-chip', title: 'Open in the diff editor' }))),
       h('details', { open: !!ui.expanded.steer, data: { expand: 'steer' } }, h('summary', {}, 'Show the code change'),
         steer.files.map(file => h('div', { style: 'margin-top:8px' }, h('b', {}, file.file), file.edits.filter(edit => edit.why).map(edit => h('div', { class: 'st-muted' }, edit.why)), diffBlock(file.hunks)))),
-      h('div', { class: 'st-tools' }, go('steerApply', {}, 'Apply'), act('steerCancel', {}, 'Discard')));
+      h('div', { class: 'st-tools' }, go('steerApply', {}, 'Apply', untrusted('apply changes')), act('steerCancel', {}, 'Discard')), state.trusted === false ? muted('Trust this workspace to apply changes with Yamori.') : undefined);
     if (steer.phase === 'applied') return h('div', { class: 'st-route' }, h('p', {}, 'Done: ' + steer.summary + ' The map updates in a moment, and the change is noted where it happened.'), h('div', { class: 'st-tools' }, act('steerUndo', {}, 'Undo'), link('steerCancel', {}, 'Close')));
     if (steer.message) return h('p', { class: steer.phase === 'error' ? 'st-error' : 'st-notice' }, steer.message, ' ', link('steerCancel', {}, 'Close'));
     return undefined;

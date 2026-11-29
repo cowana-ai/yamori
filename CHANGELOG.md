@@ -2,6 +2,7 @@
 
 ### Unreleased
 
+- **Steer needs a trusted workspace.** In Restricted Mode, Steer no longer previews (which sends code to your AI) or applies and undoes changes; the buttons say why. Giving the change to your agent still works.
 - **Notes never move by themselves.** Opening another vault in Obsidian no longer moves this project's notes. Yamori suggests a vault you have open; when the notes folder changes, it asks before moving, never overwrites a note (a different one is kept side by side as "(from …)"), checks every copy, and renames the old folder instead of deleting it.
 - **A cloned project can't choose a program or a folder.** The AI provider stage work uses and the notes folder are now your own settings (`~/.yamori/projects/`, private to you), not values in the project's `.yamori/yamori.db`. Agents' `propose_change` finds the AI CLI the usual way (or from a path you set in VS Code, passed through your agent's own config), and `add_note` writes only to the project's notes or its `Yamori/<project>` vault folder. Old values move over once, without any program path.
 - **Documents and data on the diagram.** A part's diagram shows the files its steps read (left) and write (right), such as Markdown briefs, CSV tables, PDFs and JSON, found in the code with no AI. Click one to see who reads and writes it and real files that fit.
