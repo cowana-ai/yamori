@@ -1,4 +1,5 @@
 'use strict';
+const { gridLayout, flowArrows, pathOf, createLayeredView } = require('./map-view');
 // Stages inside Yamori's main panel (the project panel's Stages tab).
 // The stage graph stays on top; a stage card (and anything opened from it)
 // expands below the graph instead of replacing it. Rendering uses only the
@@ -124,12 +125,38 @@ body.vscode-light:not([data-palette="slate"]) #stages-view, body[data-palette="p
 body.vscode-light:not([data-palette="slate"]) #stages-view .st-kind, body[data-palette="paper"] #stages-view .st-kind { filter: brightness(.7) saturate(1.3); }
 #stages-view .st-node-kinds { display: flex; flex-wrap: wrap; gap: 3px; }
 #stages-view .st-node.flowstep { gap: 4px; }
-#stages-view .st-map-cards { list-style: none; padding: 0; margin: 10px 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; }
-#stages-view .st-map-card { width: 100%; text-align: left; display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border: 1px solid var(--read-border); background: var(--read-surface); color: var(--read-ink); white-space: normal; height: auto; }
-#stages-view .st-map-card.on { border-color: var(--read-ink); box-shadow: 3px 3px 0 var(--read-ink); }
-#stages-view .st-map-card.stale { border-style: dashed; }
-#stages-view .st-map-card p { margin: 0; font-size: 12px; }
+#stages-view { --map-focus: var(--vscode-focusBorder, var(--read-link, var(--read-ink))); --map-card: var(--vscode-editorWidget-background, var(--read-surface)); --map-border: var(--vscode-panel-border, var(--read-border)); --map-in: var(--vscode-textLink-foreground, var(--read-link)); --map-out: var(--vscode-editorWarning-foreground, var(--st-warn)); --map-changed: var(--vscode-gitDecoration-modifiedResourceForeground, var(--st-add)); }
+#stages-view .st-map-switch select { font-size: 12px; }
+#stages-view .st-map-tools { display: flex; gap: 8px; align-items: center; margin: 6px 0; }
+#stages-view .st-map-legend { font-size: 11px; margin: 2px 0 8px; }
+#stages-view .st-map-grid { position: relative; margin: 6px 0 12px; max-width: 100%; }
+#stages-view .st-map-arrows { position: absolute; left: 0; top: 0; pointer-events: none; overflow: visible; }
+#stages-view .st-map-flow { fill: none; stroke: var(--read-muted); stroke-width: 1.4; }
+#stages-view .st-map-cell { position: absolute; }
+#stages-view .st-map-cell.dim { opacity: .9; } #stages-view .st-map-cell.dim.far { opacity: .28; }
+#stages-view .st-map-card { position: relative; width: 100%; height: 100%; text-align: left; display: flex; flex-direction: column; gap: 3px; padding: 8px 10px 8px 14px; border: 1px solid var(--map-border); background: var(--map-card); color: var(--read-ink); white-space: normal; overflow: hidden; cursor: pointer; font-size: 12px; }
+#stages-view .st-map-card::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--stripe, var(--read-border)); }
+#stages-view .st-map-card:focus-visible { outline: 1px solid var(--map-focus); outline-offset: 1px; }
+#stages-view .st-map-card.on { border-color: var(--map-focus); box-shadow: 0 0 0 1px var(--map-focus); background: color-mix(in srgb, var(--map-focus) 12%, var(--map-card)); }
+#stages-view .st-map-card.stale { border-style: dashed; border-color: var(--st-warn); }
+#stages-view .st-map-card.here { border-color: var(--map-focus); box-shadow: 0 0 0 2px color-mix(in srgb, var(--map-focus) 45%, transparent); }
+#stages-view .st-map-num { font: 600 11px ui-monospace, monospace; color: var(--read-muted); }
+#stages-view .st-map-name { font-size: 13px; line-height: 1.25; }
+#stages-view .st-map-gist { color: var(--read-ink); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.35; }
+#stages-view .st-map-card.compact .st-map-gist { -webkit-line-clamp: 2; }
+#stages-view .st-map-io { color: var(--read-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 11px; }
+#stages-view .st-map-meta { color: var(--read-muted); font-size: 11px; margin-top: auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#stages-view .st-map-badge { align-self: flex-start; font-size: 10.5px; }
+#stages-view .st-map-badge.pending { border-color: var(--map-changed); color: var(--map-changed); }
+#stages-view .st-map-badge.stale { border-color: var(--st-warn); color: var(--st-warn); }
+#stages-view .st-map-badge.here { border-color: var(--map-focus); color: var(--map-focus); }
+#stages-view .st-map-update { position: absolute; right: 6px; bottom: 4px; font-size: 11px; }
+#stages-view .st-map-skeleton { border: 1px solid var(--map-border); background: linear-gradient(90deg, var(--map-card), color-mix(in srgb, var(--read-ink) 6%, var(--map-card)), var(--map-card)); }
 #stages-view .st-map-steps { margin: 6px 0 0; padding-left: 22px; display: grid; gap: 6px; }
+body.vscode-high-contrast #stages-view .st-map-card { border-width: 2px; border-style: solid; }
+body.vscode-high-contrast #stages-view .st-map-card.here, body.vscode-high-contrast #stages-view .st-map-card.on { box-shadow: none; }
+body.vscode-high-contrast #stages-view .st-map-cell.dim.far { opacity: .5; }
+@media (prefers-reduced-motion: reduce) { #stages-view .st-map-card { transition: none; } }
 #stages-view .st-node.st-data { gap: 4px; border-style: dashed; border-radius: 2px 14px 2px 2px; background: color-mix(in srgb, oklch(70% .12 200) 8%, var(--read-surface, var(--read-page))); cursor: pointer; }
 #stages-view .st-node.st-data.onpath { border-style: solid; border-color: var(--read-link, var(--read-ink)); box-shadow: 0 0 0 1px var(--read-link, var(--read-ink)); }
 #stages-view .st-node.st-data.selected { border-style: solid; border-color: var(--read-ink); box-shadow: 3px 3px 0 var(--read-ink); }
@@ -1330,46 +1357,13 @@ function mountStages(root, post) {
       partPanel(), sharedPanel(), !state.part && !state.shared ? fileCard() : undefined, systemNotes(),
       h('p', { class: 'st-muted st-foot' }, 'Not right? ', link('rebuild', {}, 'Map the system again'), ' (one AI call for the parts, plus one per part).')];
   }
-  // --- the layered map (yamori.map.layered, M1): the System layer as a list of stage
-  // cards and one stage's steps, each asked for on its own; Expand all asks for
-  // today's full part diagram. Later milestones draw the real layers.
-  function layeredBody() {
-    const m = mapClient.data, sys = m.system || m.open, part = sys?.part;
-    const top = h('div', { class: 'st-bar' }, h('h1', { class: 'st-title' }, 'How ' + (state.repo || 'this project') + ' works'), spacer(),
-      state.mapped ? act('refresh', {}, 'Update', { disabled: !!state.busy, title: 'Update only what changed in the code' }) : undefined,
-      state.terminalChat ? act('agentSession', {}, state.agentSession ? 'Chat ↗' : 'Chat', { title: 'Your agent session in the VS Code terminal' }) : undefined);
-    const notices = [state.error ? h('p', { class: 'st-error' }, state.error) : undefined, state.busy ? h('p', { class: 'st-notice' }, state.busy) : undefined, state.notice ? h('p', { class: 'st-notice' }, state.notice) : undefined];
-    if (state.unavailable) return [h('div', { class: 'st-empty' }, h('p', { class: 'st-error' }, state.unavailable))];
-    if (!state.mapped) return [top, notices, empty()];
-    if (!sys) return [top, notices, muted('Loading the map…')];
-    if (sys.error) return [top, notices, h('p', { class: 'st-error' }, sys.error)];
-    const switcher = sys.parts.length > 1 ? h('div', { class: 'st-row' }, h('b', {}, 'Workflow'), ...sys.parts.map(item => act('mapPart', { id: item.id }, item.name + (item.pending ? ' · ' + item.pending + ' waiting' : item.stale ? ' · ' + item.stale + ' stale' : ''), { class: item.id === part ? 'st-go' : '' }))) : undefined;
-    const expand = m.expand?.on && m.expand.part === part ? m.expand : undefined;
-    const tools = h('div', { class: 'st-row' }, act('mapExpand', {}, expand ? 'Back to stages' : 'Expand all', { title: expand ? 'The stage list' : 'Every step of this part on one diagram' }));
-    if (expand) {
-      Object.assign(state, { partFlow: expand.partFlow, partDetail: expand.partDetail, partCalls: expand.partCalls, partBuiltFrom: expand.partBuiltFrom, partLayers: expand.partLayers, partData: expand.partData, layouts: expand.layouts || {} });
-      const partObject = { id: part, name: sys.parts.find(item => item.id === part)?.name || part, stages: sys.stages };
-      state.system = { parts: [partObject], shared: [] };
-      return [top, notices, switcher, tools, partFlowView(partObject)];
-    }
-    const stageData = m.stage && m.stage.part === part && m.stage.stage === ui.mapStage ? m.stage : undefined;
-    const badge = card => card.pending ? h('span', { class: 'st-badge' }, 'changed · pending') : card.stale ? h('span', { class: 'st-badge stale' }, 'stale') : card.pinned ? h('span', { class: 'st-badge' }, 'pinned') : undefined;
-    const cards = h('ol', { class: 'st-map-cards', role: 'list' }, sys.stages.map(card => h('li', { role: 'listitem' },
-      h('button', { class: 'st-map-card' + (ui.mapStage === card.id ? ' on' : '') + (card.stale ? ' stale' : ''), data: { act: 'mapStage', id: card.id },
-        'aria-label': 'Stage ' + (card.position + 1) + ' of ' + sys.stages.length + ', ' + card.name + ', ' + plural(card.steps, 'step') + (card.stale ? ', stale' : '') + (card.pending ? ', changes waiting' : '') },
-        h('b', {}, (card.position + 1) + '. ' + card.name), badge(card), h('p', {}, card.gist), muted((card.input || '?') + ' → ' + (card.output || '?')),
-        muted(plural(card.steps, 'step') + (card.files[0] ? ' · ' + fileName(card.files[0]) + (card.fileCount > 1 ? ' +' + (card.fileCount - 1) : '') : ''))))));
-    const panel = ui.mapStage ? (stageData ? h('section', { class: 'st-card st-map-stage', 'aria-label': 'Stage steps' },
-      h('h2', {}, sys.stages.find(card => card.id === ui.mapStage)?.name || ui.mapStage, spacer(), link('mapStage', { id: '' }, 'Close')),
-      stageData.missing ? muted('This stage is not in the map any more.') : h('ol', { class: 'st-map-steps' }, stageData.steps.map(step => h('li', { style: step.depth ? 'margin-left:' + (step.depth * 16) + 'px' : undefined },
-        h('span', { class: step.missing ? 'st-muted' : '' }, step.what || step.symbol), ' ', step.kinds.length ? muted('(' + step.kinds.map(kind => KIND[kind] || kind).join(', ') + ')') : undefined, ' ',
-        act('jump', { file: step.file, line: step.line_start || 1 }, fileName(step.file) + ':' + (step.line_start || '?'), { class: 'st-chip', title: step.missing ? 'Function not found — Update' : 'Open the source line' }))))) : muted('Loading the steps…')) : undefined;
-    return [top, notices, switcher, tools, cards, panel];
-  }
+  // The layered map (yamori.map.layered): its own module, sharing these helpers.
+  const layered = createLayeredView({ h, s, act, link, go, muted, spacer, plural, fileName, KIND, send, mapClient, ui, root, doc,
+    getState: () => state, render: () => render(), empty: () => empty(), partFlowView: part => partFlowView(part) });
   function render() {
     const active = doc.activeElement, keep = active && /^st-(note|why|intent|system-note|flowsearch)$/.test(active.id || '') ? { id: active.id, value: active.value, start: active.selectionStart, end: active.selectionEnd } : undefined;
     const scrollTop = root.scrollTop;
-    root.replaceChildren(...(state.layered ? layeredBody() : body()).flat(Infinity).filter(Boolean));
+    root.replaceChildren(...(state.layered ? layered.body() : body()).flat(Infinity).filter(Boolean));
     root.scrollTop = scrollTop;
     if (keep) { const field = root.querySelector('#' + keep.id); if (field) { field.value = keep.value; field.focus({ preventScroll: true }); field.setSelectionRange(keep.start, keep.end); } }
   }
@@ -1386,6 +1380,7 @@ function mountStages(root, post) {
     const target = event.target.closest('[data-act]');
     if (!target || target.tagName === 'SELECT' || !root.contains(target)) return;
     const name = target.dataset.act, data = target.dataset;
+    if (state.layered && layered.click(name, data, target, event)) return;
     switch (name) {
       case 'activity': case 'review': ui[name] = !ui[name]; render(); return;
       case 'toggleCode': ui.code[data.key] = !ui.code[data.key]; render(); return;
@@ -1395,9 +1390,6 @@ function mountStages(root, post) {
       case 'allSupport': ui.allSupport = !ui.allSupport; render(); return;
       case 'partTab': ui.partTab = data.tab; render(); return;
       case 'flowHit': ui.flowHit = (ui.flowHit || 0) + Number(data.by); (ui.flowStep = ui.flowRoot = undefined, resetInside()); render(); jumpToHit(); return;
-      case 'mapPart': ui.mapStage = undefined; mapClient.ask('open', { part: data.id }); render(); return;
-      case 'mapStage': ui.mapStage = data.id || undefined; if (ui.mapStage) mapClient.ask('stage', { part: (mapClient.data.system || mapClient.data.open)?.part, stage: ui.mapStage }, state.rev); render(); return;
-      case 'mapExpand': { const part = (mapClient.data.system || mapClient.data.open)?.part, on = !(mapClient.data.expand?.on && mapClient.data.expand.part === part); if (on) mapClient.ask('expand', { part, on: true }, state.rev); else mapClient.data.expand = undefined; render(); return; }
       case 'flowClear': ui.flowQuery = ''; ui.flowData = undefined; (ui.flowStep = ui.flowRoot = undefined, resetInside()); render(); return;
       case 'flowData': ui.flowData = data.id && ui.flowData !== data.id ? data.id : undefined; (ui.flowStep = ui.flowRoot = undefined, resetInside()); render(); return;
       case 'flowBack': (ui.flowStep = ui.flowRoot = undefined, resetInside()); render(); jumpToHit(); return;
@@ -1474,6 +1466,7 @@ function mountStages(root, post) {
     canvas.querySelector('.st-world')?.setAttribute('transform', 'translate(' + ui.views[places.key].x + ' ' + ui.views[places.key].y + ') scale(' + k + ')');
   }
   root.addEventListener('keydown', event => {
+    if (state.layered && layered.key(event)) return;
     if (event.target.id === 'st-flowsearch' && event.key === 'Enter') { event.preventDefault(); ui.flowHit = (ui.flowHit || 0) + (event.shiftKey ? -1 : 1); (ui.flowStep = ui.flowRoot = undefined, resetInside()); render(); jumpToHit(); return; }
     if (event.target.id === 'st-flowsearch' && event.key === 'Escape') { ui.flowQuery = ''; render(); return; }
     if (event.target.id === 'st-intent' && event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); ask(); return; }
@@ -1481,6 +1474,7 @@ function mountStages(root, post) {
   });
   root.addEventListener('change', event => {
     const target = event.target;
+    if (state.layered && layered.change(event)) return;
     if (target.dataset?.act === 'move' && target.value) send('move', { part: target.dataset.part, stage: target.dataset.stage, position: Number(target.dataset.position), to: target.value === '__new' ? '' : target.value });
     if (target.type === 'checkbox' && target.dataset.key && ui.picked) { if (target.checked) ui.picked.keys.add(target.dataset.key); else ui.picked.keys.delete(target.dataset.key); }
   });
@@ -1499,23 +1493,16 @@ function mountStages(root, post) {
       render();
     },
     shown() { send('ready'); },
-    // map/* replies: keep the newest, re-ask what is on screen after a write.
+    // map/* replies go to the layered map; the shell is the panel's state.
     receive(message) {
       if (message?.type === 'map/shell') { this.update(message.state); return; }
-      if (message?.type === 'map/invalidate') {
-        const part = (mapClient.data.system || mapClient.data.open)?.part;
-        mapClient.ask('system', { part }, message.rev);
-        if (ui.mapStage) mapClient.ask('stage', { part, stage: ui.mapStage }, message.rev);
-        if (mapClient.data.expand?.on) mapClient.ask('expand', { part, on: true }, message.rev);
-        return;
-      }
-      if (mapClient.receive(message)) render();
+      layered.receive(message);
     }
   };
 }
 
 // The client as a string for a webview script.
-const stagesClient = () => `const createMapClient = ${createMapClient.toString()};\nconst lineDiff = ${lineDiff.toString()};\nconst flowText = (${flowWords.toString()})();\nconst stepSearch = ${stepSearch.toString()};\nconst layeredLayout = ${layeredLayout.toString()};\nconst mountStages = ${mountStages.toString()};`;
+const stagesClient = () => `const gridLayout = ${gridLayout.toString()};\nconst flowArrows = ${flowArrows.toString()};\nconst pathOf = ${pathOf.toString()};\nconst createLayeredView = ${createLayeredView.toString()};\nconst createMapClient = ${createMapClient.toString()};\nconst lineDiff = ${lineDiff.toString()};\nconst flowText = (${flowWords.toString()})();\nconst stepSearch = ${stepSearch.toString()};\nconst layeredLayout = ${layeredLayout.toString()};\nconst mountStages = ${mountStages.toString()};`;
 
 // A standalone page (previews and tests); in VS Code the project panel hosts it.
 function stagesHTML() {

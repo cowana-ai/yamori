@@ -255,10 +255,10 @@ function createStages({ api, context, map, setting, gitOperationInProgress, exte
           item.workflowId = part || undefined; item.open = typeof value.stage === 'string' && part && db.stage(part, value.stage) ? value.stage : undefined;
           if (item.workflowId) db.setMeta('last_workflow', item.workflowId);
           noteSelection(item);
-          reply({ ...mapApi.systemPayload(db, item.workflowId), location: { part: item.workflowId, stage: item.open, step: Number.isInteger(value.step) ? value.step : undefined, mode: value.mode } });
+          reply({ ...systemReply(db, graph, item, item.workflowId), location: { part: item.workflowId, stage: item.open, step: Number.isInteger(value.step) ? value.step : undefined, mode: value.mode } });
           return;
         }
-        case 'system': reply(mapApi.systemPayload(db, part)); if (part) warmLinks(item, part); return;
+        case 'system': reply(systemReply(db, graph, item, part)); if (part) warmLinks(item, part); return;
         case 'stage': {
           const stage = String(value.stage || '');
           const payload = part && mapApi.stagePayload(db, graph, item.entry.explanations, part, stage, safeNotes(item, part, stage));
@@ -275,6 +275,12 @@ function createStages({ api, context, map, setting, gitOperationInProgress, exte
         default: reply({ unsupported: true, rev: db.rev() });
       }
     } catch (error) { reply({ error: error.message }); }
+  }
+  // The System payload, with each part's upgrade and missing-description counts for its banners.
+  function systemReply(db, graph, item, part) {
+    const payload = mapApi.systemPayload(db, part);
+    try { const parts = new Map(system.systemView(db, graph, item.entry.notes).parts.map(view => [view.id, view])); payload.parts = payload.parts.map(view => ({ ...view, outdated: !!parts.get(view.id)?.outdated, undescribed: parts.get(view.id)?.undescribed || 0 })); } catch { /* Banners only. */ }
+    return payload;
   }
   const safeNotes = (item, part, stage) => { try { return vaultFor(item).stageNotes(part, stage).text || ''; } catch { return ''; } };
   // The call tree reads every file of a part: never on the click path.
