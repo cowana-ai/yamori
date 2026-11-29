@@ -706,3 +706,25 @@ test('vault: an Inside note per class, with its flow as a diagram, step by step,
     assert.ok(fs.existsSync(path.join(vault.dir, '_archive', 'Inside', 'Toolbox.md')));
   } finally { fs.rmSync(root, { recursive: true, force: true }); ctx.db.close?.(); }
 });
+
+test('vault: a sync never overwrites a name typed in Obsidian, and editing other front-matter keys is not a rename', { skip }, async () => {
+  const fs = require('node:fs'), os = require('node:os');
+  const { Vault } = require('../src/stages/vault');
+  const ctx = await setup(), model = fakeModel(() => STAGES);
+  const { workflowId } = await stages.generateWorkflow({ ...ctx, entryFile: 'main.py', entrySymbol: 'run_agent', request: model.request, run: runFor(ctx.db) });
+  ctx.db.setPart(workflowId, { name: 'Agent loop', summary: 's', folder: '(root)', position: 0 });
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'yamori-vault-'));
+  try {
+    const vault = new Vault({ root });
+    vault.syncSystem(ctx.db, ctx.graph, { notes: ctx.notes });
+    const planFile = fs.readdirSync(vault.dir, { recursive: true }).map(String).map(rel => path.join(vault.dir, rel)).find(file => /Plan\.md$/.test(file));
+    // Other keys change: not a rename.
+    fs.writeFileSync(planFile, fs.readFileSync(planFile, 'utf8').replace(/\nupdated: [^\n]*\n/, '\nupdated: "2020-01-01"\ntags: [mine]\n'));
+    assert.deepEqual(vault.renames(ctx.db, workflowId), []);
+    // A typed name the map has not taken yet survives a sync, and is still reported.
+    fs.writeFileSync(planFile, fs.readFileSync(planFile, 'utf8').replace('name: Plan\n', 'name: Think ahead\n'));
+    vault.syncSystem(ctx.db, ctx.graph, { notes: ctx.notes });
+    assert.match(fs.readFileSync(planFile, 'utf8'), /\nname: Think ahead\n/);
+    assert.deepEqual(vault.renames(ctx.db, workflowId), [{ stageId: 'plan', name: 'Think ahead' }]);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});

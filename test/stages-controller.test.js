@@ -531,3 +531,25 @@ test('Steer respects workspace trust: preview, apply and undo refuse, write noth
     assert.equal(ctx.last().error, '');
   } finally { ctx.cleanup(); }
 });
+
+test('Obsidian renames survive every sync: while the editor was closed, and right after a rename before the watcher fires', { skip }, async () => {
+  const first = await setup();
+  await first.send({ type: 'buildSystem' });
+  const note = path.join(first.root, '.yamori', 'notes', 'Email helper', 'Answer.md');
+  const rename = (from, to) => fs.writeFileSync(note, fs.readFileSync(note, 'utf8').replace('name: ' + from + '\n', 'name: ' + to + '\n'));
+  // Right after a rename, before the watcher: a sync keeps the new name and applies it.
+  rename('Answer', 'Reply fast');
+  first.screen.sync(first.item);
+  let stage = first.item.db.stage('email-helper', 'answer');
+  assert.equal(stage.name, 'Reply fast'); assert.ok(stage.pinned, 'a rename is a pinned override');
+  assert.match(fs.readFileSync(note, 'utf8'), /\nname: Reply fast\n/);
+  first.close();
+  // While the editor was closed: attaching applies it before writing anything.
+  rename('Reply fast', 'Send replies');
+  const again = await setup({ root: first.root });
+  try {
+    stage = again.item.db.stage('email-helper', 'answer');
+    assert.equal(stage.name, 'Send replies'); assert.ok(stage.pinned);
+    assert.match(fs.readFileSync(note, 'utf8'), /\nname: Send replies\n/, 'the note keeps the new name');
+  } finally { again.cleanup(); }
+});

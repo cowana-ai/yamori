@@ -127,16 +127,23 @@ function createStages({ api, context, map, setting, gitOperationInProgress, exte
   function vaultChanged(item) {
     const db = dbFor(item, false);
     if (!db) return;
+    applyRenames(item, db);
+    sync(item);
+    post(item);
+  }
+  // Names typed in Obsidian go to the map (as pinned overrides) before anything is
+  // written, so no sync can overwrite a rename the watcher has not seen yet.
+  function applyRenames(item, db) {
     let renamed = false;
     for (const workflow of db.workflows()) for (const change of item.vault.renames(db, workflow.id)) { stages.renameStage(db, workflow.id, change.stageId, change.name); renamed = true; }
-    if (renamed) sync(item);
-    post(item);
+    return renamed;
   }
   // Rewrite the managed sections of every note. Pure file IO.
   function sync(item) {
     const db = dbFor(item, false);
     // While the founder decides whether to move notes, nothing is written to either folder.
     if (!db || !db.workflows().length || !item.vault || item.vaultMove) return;
+    try { applyRenames(item, db); } catch { /* The rename is picked up on the next sync. */ }
     try {
       const files = item.vault.syncSystem(db, item.entry.graph || { files: {} }, { notes: item.entry.notes, anatomy: item.notesLayers?.layers });
       item.lastSync = { at: new Date().toISOString(), notes: files.length, error: '' };

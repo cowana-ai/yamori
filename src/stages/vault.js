@@ -237,8 +237,14 @@ class Vault {
           '> [!note]- Where this is in the code', code || '> (no code linked)', '',
           '_Yamori writes and updates everything above. Add a rule below only if you want one; your agents read it._'
         ].join('\n').replace(/\n{3,}/g, '\n\n');
-        this.write(file, { type: 'step', part: name(workflow.id), workflow: workflow.id, stage_id: stage.id, name: stage.name }, managed);
-        db.setMeta('vault:name:' + workflow.id + ':' + stage.id, stage.name);
+        // A name the founder typed in Obsidian that Yamori has not applied yet (it differs
+        // from both the map and what Yamori last wrote) stays; the next rename check
+        // turns it into a pinned name. Never overwrite it here.
+        const metaKey = 'vault:name:' + workflow.id + ':' + stage.id, written = db.meta(metaKey);
+        const typed = fs.existsSync(file) ? parseNote(readFile(file)).front.name : undefined;
+        const pending = typeof typed === 'string' && typed.trim() && written !== undefined && typed.trim() !== written && typed.trim() !== stage.name ? typed.trim() : undefined;
+        this.write(file, { type: 'step', part: name(workflow.id), workflow: workflow.id, stage_id: stage.id, name: pending || stage.name }, managed);
+        if (!pending) db.setMeta(metaKey, stage.name);
         owned.add(file);
       });
       const uses = links.filter(link => link.from === workflow.id).map(link => '- It ' + link.label + ' ' + linkTo(this.dir, this.partNotePath(db, link.to), name(link.to)));
