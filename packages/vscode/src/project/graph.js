@@ -9,7 +9,7 @@ const path = require('node:path');
 const { PROJECT_DIR } = require('../config');
 const crypto = require('node:crypto');
 
-const GRAMMAR_DIR = path.join(__dirname, '..', '..', 'vendor', 'tree-sitter');
+const GRAMMAR_DIR = require('../paths').vendor('tree-sitter');
 const GRAMMARS = ['python', 'javascript', 'tsx', 'go', 'java', 'rust'];
 // TypeScript files use the TSX grammar: one 1.4 MB grammar instead of two.
 const GRAMMAR_FOR = { '.py': 'python', '.js': 'javascript', '.jsx': 'javascript', '.mjs': 'javascript', '.cjs': 'javascript', '.ts': 'tsx', '.tsx': 'tsx', '.mts': 'tsx', '.cts': 'tsx', '.go': 'go', '.java': 'java', '.rs': 'rust' };

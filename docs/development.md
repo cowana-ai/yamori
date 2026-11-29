@@ -8,9 +8,15 @@ from the repo root:
 
 ```sh
 npm ci
+npm run lint      # Biome (biome.json)
+npm run typecheck # tsc -p packages/vscode/jsconfig.json
 npm test          # every workspace's tests
-npm run check
 ```
+
+`npm run typecheck` parses every extension file and fully type-checks the files that
+start with `// @ts-check` (types from `@types/vscode` 1.90, the `engines` floor). Add
+`// @ts-check` to a file when you change it. Biome lints everything; it formats new files
+only, and the existing extension sources keep their layout until they move into core.
 
 The packaged extension needs no dependency installation. CodeMirror, KaTeX,
 jsdiff and precompiled Ajv validators are local bundles; no CDN is used.
@@ -31,9 +37,13 @@ Only trusted, repository-owned schemas are compiled during the build. The
 extension does not load Ajv or compile schemas at runtime. Commit the generated
 `packages/vscode/src/ai/validation.min.js` alongside schema changes.
 
-Launch an extension development host with:
+The extension runs from a bundle. `packages/vscode/esbuild.mjs` writes `dist/extension.js`
+and `dist/mcp.js` (the knowledge server agents start) and copies `vendor/`, the prompts and
+`trace.py` next to them. `src/paths.js` is the one place that knows where those files are,
+from `src/` (tests) or from `dist/` (the VSIX). Launch an extension development host with:
 
 ```sh
+npm run build     # or keep it fresh: npm run watch --workspace yamori-vscode
 code --extensionDevelopmentPath=/absolute/path/to/yamori/packages/vscode
 ```
 
@@ -41,7 +51,7 @@ A development host loads the in-repo manifest, so it runs as `cowana-ai.yamori-v
 with its own global storage; installed builds keep `cowana-ai.yamori`.
 
 Build the installer with `npm run package`. `packages/vscode/scripts/package-vsix.mjs`
-copies what the manifest's `files` lists into `.vsix-stage/` (from `packages/vscode/`,
+builds `dist/`, copies what the manifest's `files` lists into `.vsix-stage/` (from `packages/vscode/`,
 or the repo root for the README, CHANGELOG, LICENSE, HISTORY and `examples/`), writes a
 `package.json` there named `yamori`, and runs vsce from that folder, writing
 `yamori-<version>.vsix` at the repo root. It passes `--baseContentUrl`
@@ -54,11 +64,15 @@ off. The demo GIF stays in git and out of the VSIX. Open VSX shows
 ```
 package.json          Private workspace root ("workspaces": ["packages/*"])
 packages/vscode/      The VS Code extension (yamori-vscode, ships as cowana-ai.yamori)
-  package.json        Extension manifest
+  package.json        Extension manifest (main: dist/extension.js)
+  esbuild.mjs         Bundles src/ into dist/ and copies the runtime files
+  jsconfig.json       Type check of the extension's JavaScript
   scripts/
     package-vsix.mjs  Stages and packages the VSIX under the Marketplace name
+    mcp-entry.cjs     Entry for dist/mcp.js
   media/              Icon and toolbar glyph font (shipped)
 src/                  (under packages/vscode/)
+  paths.js            Where prompts, vendor/ and trace.py are, from src/ or dist/
   extension.js        Entry point: activation, readers, commands, setup gate, test runs
   ai/
     engine.js         Prompts, Claude Code and Codex processes, parallel parts, review

@@ -12,19 +12,22 @@ code; a small example that shows the problem is best.
 ## Working on the code
 
 Yamori is a plain JavaScript VS Code extension with no runtime dependencies. You need
-Node.js 20 or newer, and Python 3 for the test-runner tests.
+Node.js 22.13 or newer (the repo pins 24 in `.nvmrc`), and Python 3 for the test-runner tests.
 
 ```sh
 git clone https://github.com/cowana-ai/yamori.git
 cd yamori
+npm ci
+npm run lint      # Biome: lint, plus formatting for new files
+npm run typecheck # tsc over every extension file; full type checks where a file has // @ts-check
 npm test          # the full offline test suite; no AI requests
-npm run check     # syntax checks for every shipped file
 ```
 
 Run it in an Extension Development Host:
 
 ```sh
-code --extensionDevelopmentPath="$PWD"
+npm run build     # or: npm run watch --workspace yamori-vscode
+code --extensionDevelopmentPath="$PWD/packages/vscode"
 ```
 
 The layout, the generated files and how to rebuild them are described in
@@ -37,7 +40,7 @@ The layout, the generated files and how to rebuild them are described in
   depend on what is installed on your machine.
 - Update the docs in `docs/` when behaviour changes, and add a line to `CHANGELOG.md`
   under the next version. `HISTORY.md` points at that file.
-- `npm test` and `npm run check` must pass; CI runs both from the repo root on Linux, macOS and Windows (Windows doesn't block yet), with Node 22 and 24.
+- `npm run lint`, `npm run typecheck` and `npm test` must pass; CI runs both from the repo root on Linux, macOS and Windows (Windows doesn't block yet), with Node 22 and 24.
 
 ## Principles
 

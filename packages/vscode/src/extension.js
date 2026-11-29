@@ -1,3 +1,4 @@
+// @ts-check
 'use strict';
 const vscode = require('vscode');
 const fs = require('node:fs/promises');
@@ -21,6 +22,7 @@ async function openNotebookAt(api, uri, cells, line = 1, viewColumn, preserveFoc
 }
 
 // Restricted Mode never accepts an executable path or usage policy from a project.
+/** @param {any} api @param {string} name @param {any} [fallback] */
 function setting(api, name, fallback = '') {
   const config = api.workspace.getConfiguration('yamori');
   if (api.workspace.isTrusted !== false) return config.get(name, fallback);
@@ -108,6 +110,7 @@ async function pythonCommandDefinitions(uri, fullText, nearby, startLine, endLin
     [...line.matchAll(/\b([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)\s*\(/g)].map(match => match[1])))];
   const rank = symbol => words.filter(word => symbol.toLowerCase().split(/[._]/).includes(word) || symbol.toLowerCase() === word).length;
   symbols.sort((a, b) => rank(b) - rank(a));
+  /** @type {{ symbol: string, name: string, binding?: any }[]} */
   const calls = symbols.flatMap(symbol => {
     const [first, ...rest] = symbol.split('.');
     const binding = bindings.get(first);
@@ -341,12 +344,12 @@ async function activate(context) {
     }
   }));
   let activeReader, readingColumn, lastEditor = vscode.window.activeTextEditor;
-  const projectMap = createProjectMap(context, { openFile: (uri, options) => open(uri, options), openSetup: options => setup.show(options) });
+  const projectMap = createProjectMap(context, /** @type {any} */ ({ openFile: (uri, options) => open(uri, options), openSetup: options => setup.show(options) }));
   // Setup comes before the app: opening a file with no ready AI shows it first.
-  const setup = createSetup(context, {
+  const setup = createSetup(context, /** @type {any} */ ({
     onReady: owner => { for (const reader of readers.values()) reader.useProvider(owner); projectMap.aiReady(); },
     onNext: async id => id === 'map' ? projectMap.show(undefined, (vscode.window.activeTextEditor || lastEditor)?.document.uri) : open(undefined, { ready: true })
-  });
+  }));
   context.subscriptions.push(setup);
   const diffReview = createDiffReview(context, vscode, {
     cacheEnabled: () => setting(vscode, 'cache', true) !== false,
@@ -354,7 +357,7 @@ async function activate(context) {
     async explain(source, level, signal) {
       const provider = context.globalState.get('provider', 'codex');
       const opts = { ...connectionOptions(context.globalState, provider), level };
-      const value = await generate({ source, ...opts, signal });
+      const value = await generate(/** @type {any} */ ({ source, ...opts, signal }));
       return { value, opts: { provider, level, model: opts.model, effort: opts.effort } };
     }
   });
@@ -404,7 +407,7 @@ async function activate(context) {
     try {
       await fs.writeFile(request, JSON.stringify({ root: info.root, testFile: info.testFile, testName: info.testName, target: info.target }));
       let log = '';
-      try { log = await runProcess(python, [path.join(__dirname, 'runner', 'trace.py'), request, output], '', { cwd: info.root, signal, timeout: 60000 }); }
+      try { log = await runProcess(python, [require('./paths').runner('trace.py'), request, output], '', { cwd: info.root, signal, timeout: 60000 }); }
       catch (error) { if (/ENOENT/.test(error.message) || error.code === 'ENOENT') throw new Error(`Python was not found (${python}). Pick an interpreter with the Python extension, or set yamori.pythonPath.`); throw error; }
       const raw = JSON.parse(await fs.readFile(output, 'utf8'));
       const calls = (Array.isArray(raw.calls) ? raw.calls : []).slice(0, 3).map(call => ({
@@ -414,8 +417,8 @@ async function activate(context) {
     } finally { await fs.rm(dir, { recursive: true, force: true }); }
   }
   async function simulatedRun(info, test, connection, signal, reason) {
-    const prompt = simulationPrompt({ functionName: test.function, functionText: info.functionText, functionStart: info.target.line, testName: test.name, testText: info.testText, testStart: test.line, language: test.language === 'python' ? 'Python' : 'JavaScript' });
-    const response = await requestStructured({ provider: connection.provider, cliPath: connection.cliPath, model: connection.model, effort: connection.effort, prompt, schema: SIMULATION_SCHEMA, signal, showPreview: false });
+    const prompt = simulationPrompt(/** @type {any} */ ({ functionName: test.function, functionText: info.functionText, functionStart: info.target.line, testName: test.name, testText: info.testText, testStart: test.line, language: test.language === 'python' ? 'Python' : 'JavaScript' }));
+    const response = await requestStructured(/** @type {any} */ ({ provider: connection.provider, cliPath: connection.cliPath, model: connection.model, effort: connection.effort, prompt, schema: SIMULATION_SCHEMA, signal, showPreview: false }));
     const run = parseSimulation(response.raw, info.target.line, info.target.end);
     return { mode: 'simulated', outcome: 'simulated', reason, model: response.actualModel || connection.model || '', caveats: run.caveats.slice(0, 400),
       calls: [{ inputs: run.inputs.map(value => fromText(value.name, value.value)), steps: run.steps.map(step => ({ line: step.line, note: step.note.slice(0, 300), changed: step.changed.map(value => fromText(value.name, value.value)) })),
@@ -542,10 +545,11 @@ async function activate(context) {
       const rel = vscode.workspace.asRelativePath(uri, false).replace(/\\/g, '/');
       const folder = rel.includes('/') ? rel.slice(0, rel.lastIndexOf('/')) : '';
       if (!groups.has(folder)) groups.set(folder, []);
+      /** @type {any} */
       const fact = facts[index] || {};
       groups.get(folder).push({ label: path.basename(uri.fsPath), description: [fact.explained ? '✓ explained' : '', fact.purpose ? fact.purpose.slice(0, 90) : ''].filter(Boolean).join(' · ') || undefined, folder, uri });
     });
-    for (const folder of [...groups.keys()].sort((a, b) => (a === '') - (b === '') || a.localeCompare(b))) {
+    for (const folder of [...groups.keys()].sort((a, b) => Number(a === '') - Number(b === '') || a.localeCompare(b))) {
       if (Separator) items.push({ label: folder ? folder + '/' : 'Project root', kind: Separator });
       items.push(...groups.get(folder).sort((a, b) => a.label.localeCompare(b.label)).map(item => Separator ? item : { ...item, description: [folder, item.description].filter(Boolean).join(' · ') }));
     }

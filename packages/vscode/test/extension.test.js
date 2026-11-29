@@ -1419,7 +1419,7 @@ test('packaged validators work with no Ajv installation, schema compilation or d
   const root=await fs.mkdtemp(path.join(os.tmpdir(),'yamori-validator-runtime-'));
   try{
     await Promise.all(['ai','project'].map(dir=>fs.mkdir(path.join(root,dir))));
-    const files=['ai/engine.js','ai/cards.js','ai/schemas.js','ai/validation.min.js','project/token-estimates.js'];
+    const files=['ai/engine.js','ai/cards.js','ai/schemas.js','ai/validation.min.js','project/token-estimates.js','paths.js'];
     await Promise.all(files.map(file=>fs.copyFile(path.join(__dirname,'..','src',file),path.join(root,file))));
     await fs.cp(path.join(__dirname,'..','src','prompts'),path.join(root,'prompts'),{recursive:true});
     await fs.copyFile(path.join(__dirname,'..','src','config.js'),path.join(root,'config.js'));

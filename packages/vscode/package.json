@@ -13,7 +13,7 @@
     "Education",
     "Visualization"
   ],
-  "main": "./src/extension.js",
+  "main": "./dist/extension.js",
   "activationEvents": [
     "onStartupFinished",
     "onUri"
@@ -483,14 +483,16 @@
   },
   "scripts": {
     "test": "node --test \"test/**/*.test.js\"",
-    "check": "node --check src/extension.js && node --check src/ai/engine.js && node --check src/ai/planning-session.js && node --check src/ai/schemas.js && node --check src/ai/verify.js && node --check src/ai/validation.min.js && node --check src/views/reader.js && node --check src/views/diff-review.js && node --check src/views/logic-workspace.js && node --check src/views/guide.js && node --check src/views/setup.js && node --check src/project/graph.js && node --check src/project/diff-review.js && node --check src/project/reader-workspace.js && node --check src/project/step-preview.js && node --check src/project/token-estimates.js && node --check src/project/plan.js && node --check src/project/mcp.js && node --check src/storage/cache.js && node --check src/project/conversation.js && node --check src/project/sessions.js && node --check src/stages/db.js && node --check src/stages/budget.js && node --check src/stages/generate.js && node --check src/stages/scheduler.js && node --check src/stages/controller.js && node --check src/stages/review.js && node --check src/stages/vault.js && node --check src/stages/mcp-tools.js && node --check src/stages/steer.js && node --check src/views/stages.js && node --check src/stages/system.js && node --check src/project/session-tools.js",
+    "build": "node esbuild.mjs",
+    "watch": "node esbuild.mjs --watch",
+    "check": "tsc -p jsconfig.json",
+    "typecheck": "tsc -p jsconfig.json",
     "build:validation": "node src/ai/schemas.js",
     "build:parser": "node src/project/graph.js",
     "package": "node scripts/package-vsix.mjs"
   },
   "files": [
-    "src/",
-    "vendor/",
+    "dist/",
     "media/yamori.png",
     "media/yamori-icons.woff",
     "examples/",
@@ -549,6 +551,7 @@
     "Java"
   ],
   "devDependencies": {
+    "@types/vscode": "1.90.0",
     "@vscode/tree-sitter-wasm": "0.3.1",
     "@xterm/addon-fit": "^0.11.0",
     "@xterm/xterm": "^6.0.0",

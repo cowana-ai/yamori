@@ -161,7 +161,7 @@ function mapHTML(initialPalette = 'auto') {
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}';">
 <title>Yamori project guide</title><style nonce="${nonce}">
 ${BASE_STYLES}
-${require('node:fs').readFileSync(require('node:path').join(__dirname, '..', '..', 'vendor', 'terminal.css'), 'utf8')}
+${require('node:fs').readFileSync(require('../paths').vendor('terminal.css'), 'utf8')}
 html, body { height: 100%; overflow: hidden; }
 body { display: flex; flex-direction: column; }
 header { flex: none; padding: 10px 16px 8px; border-bottom: 1px solid var(--read-border); background: var(--read-page); }
@@ -747,13 +747,13 @@ body[data-view="stages"] .search, body[data-view="stages"] #rescan { display:non
 <aside id="search-panel" aria-label="Search results" hidden></aside>
 <aside id="plan-panel" aria-label="Plan" hidden></aside>
 <aside id="drawer" aria-label="Details" hidden><div class="drawer-head"><span class="eyebrow">Details</span><button id="drawer-close" title="Close details" aria-label="Close details">Close ×</button></div><section id="card"></section><section id="glossary"></section></aside></div></section>
-<script nonce="${nonce}">${require('node:fs').readFileSync(require('node:path').join(__dirname, '..', '..', 'vendor', 'katex.min.js'), 'utf8')}</script>
+<script nonce="${nonce}">${require('node:fs').readFileSync(require('../paths').vendor('katex.min.js'), 'utf8')}</script>
 <script nonce="${nonce}">
 // All scripts are bundled and nonce-authorized; keep xterm's generated styles
 // authorized without enabling unsafe inline styles or rendering project HTML.
 (() => { const make = document.createElement.bind(document); document.createElement = (name, ...args) => { const element = make(name, ...args); if (String(name).toLowerCase() === 'style') element.setAttribute('nonce', '${nonce}'); return element; }; })();
 </script>
-<script nonce="${nonce}">${require('node:fs').readFileSync(require('node:path').join(__dirname, '..', '..', 'vendor', 'terminal.min.js'), 'utf8')}</script>
+<script nonce="${nonce}">${require('node:fs').readFileSync(require('../paths').vendor('terminal.min.js'), 'utf8')}</script>
 <script nonce="${nonce}">
 const edgePath = ${edgePath.toString()};
 const fitTransform = ${fitTransform.toString()};

@@ -6,8 +6,12 @@
     "packages/*"
   ],
   "scripts": {
-    "test": "npm test --workspaces --if-present",
+    "lint": "biome ci .",
+    "format": "biome check --write .",
+    "typecheck": "npm run typecheck --workspaces --if-present",
     "check": "npm run check --workspaces --if-present",
+    "build": "npm run build --workspaces --if-present",
+    "test": "npm test --workspaces --if-present",
     "build:validation": "npm run build:validation --workspace yamori-vscode",
     "build:parser": "npm run build:parser --workspace yamori-vscode",
     "package": "npm run package --workspace yamori-vscode"
@@ -15,5 +19,10 @@
   "repository": {
     "type": "git",
     "url": "https://github.com/cowana-ai/yamori.git"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.9",
+    "@types/node": "22.20.7",
+    "typescript": "7.0.2"
   }
 }

@@ -6,6 +6,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { render, text: promptText } = require('../prompts');
 const { MCP_SERVER_NAME, NODE_RUNTIME_ENV, LAUNCHER, AGENT_SESSION } = require('../config');
+const paths = require('../paths');
 
 module.exports = function agentSessions({ vscode, os, engine, connectionOptions, cliPathFor }) {
   const { PROVIDERS, BINARIES, cliLaunch, findCLI, runProcess } = engine;
@@ -15,7 +16,7 @@ module.exports = function agentSessions({ vscode, os, engine, connectionOptions,
   async function writeLauncher(context, api = vscode) {
     const bin = path.join(context.globalStorageUri.fsPath, LAUNCHER.dir), cacheRoot = path.join(context.globalStorageUri.fsPath, LAUNCHER.cache);
     await fs.mkdir(bin, { recursive: true });
-    const extension = context.extensionUri?.fsPath || path.join(__dirname, '..', '..');
+    const extension = context.extensionUri?.fsPath || paths.PACKAGE_DIR;
     await fs.writeFile(path.join(bin, LAUNCHER.current), JSON.stringify({ extension, cache: cacheRoot, updatedAt: Date.now() }));
     const launcher = path.join(bin, LAUNCHER.script);
     await fs.writeFile(launcher, [
@@ -25,7 +26,7 @@ module.exports = function agentSessions({ vscode, os, engine, connectionOptions,
       "'use strict';",
       "const fs = require('fs'), path = require('path');",
       "const current = JSON.parse(fs.readFileSync(path.join(__dirname, '" + LAUNCHER.current + "'), 'utf8'));",
-      "require(path.join(current.extension, 'src', 'project', 'mcp.js')).main(process.argv.slice(2), { cache: current.cache });",
+      "require(path.join(current.extension, " + paths.MCP_SERVER.split('/').map(part => "'" + part + "'").join(', ') + ")).main(process.argv.slice(2), { cache: current.cache });",
       ''
     ].join('\n'));
     return { launcher, runtime: process.execPath, env: { ...NODE_RUNTIME_ENV } };

@@ -8,11 +8,13 @@
 //
 // Each `files` entry is taken from packages/vscode/ when it exists there,
 // otherwise from the repo root (README, CHANGELOG, LICENSE, HISTORY, examples).
+// main() bundles dist/ first (esbuild.mjs); stage() copies what is there.
 
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { build } from '../esbuild.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const PACKAGE_DIR = path.resolve(HERE, '..');
@@ -22,7 +24,12 @@ const BASE_CONTENT_URL = 'https://github.com/cowana-ai/yamori/blob/main';
 const BASE_IMAGES_URL = 'https://raw.githubusercontent.com/cowana-ai/yamori/main';
 
 async function exists(file) {
-  try { await fs.access(file); return true; } catch { return false; }
+  try {
+    await fs.access(file);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 // Copies the extension into `stageDir` and returns the staged manifest.
@@ -33,8 +40,11 @@ export async function stage(stageDir = path.join(REPO_ROOT, '.vsix-stage')) {
   for (const entry of manifest.files || []) {
     const rel = entry.replace(/\/+$/, '');
     const fromPackage = path.join(PACKAGE_DIR, rel);
-    const source = await exists(fromPackage) ? fromPackage : path.join(REPO_ROOT, rel);
-    if (!await exists(source)) throw new Error(`package-vsix: "${entry}" from package.json files was not found in packages/vscode or the repo root`);
+    const source = (await exists(fromPackage)) ? fromPackage : path.join(REPO_ROOT, rel);
+    if (!(await exists(source)))
+      throw new Error(
+        `package-vsix: "${entry}" from package.json files was not found in packages/vscode or the repo root`,
+      );
     const target = path.join(stageDir, rel);
     await fs.mkdir(path.dirname(target), { recursive: true });
     await fs.cp(source, target, { recursive: true });
@@ -46,15 +56,32 @@ export async function stage(stageDir = path.join(REPO_ROOT, '.vsix-stage')) {
 
 async function main() {
   const args = process.argv.slice(2);
+  await build();
   const { stageDir, manifest } = await stage();
   const out = path.join(REPO_ROOT, `${MARKETPLACE_NAME}-${manifest.version}.vsix`);
-  const vsce = ['--yes', '@vscode/vsce', 'package', '--no-dependencies',
-    '--baseContentUrl', BASE_CONTENT_URL, '--baseImagesUrl', BASE_IMAGES_URL, '--out', out, ...args];
+  const vsce = [
+    '--yes',
+    '@vscode/vsce',
+    'package',
+    '--no-dependencies',
+    '--baseContentUrl',
+    BASE_CONTENT_URL,
+    '--baseImagesUrl',
+    BASE_IMAGES_URL,
+    '--out',
+    out,
+    ...args,
+  ];
   const result = spawnSync('npx', vsce, { cwd: stageDir, stdio: 'inherit', shell: process.platform === 'win32' });
   if (result.status !== 0) process.exit(result.status ?? 1);
-  console.log(`package-vsix: ${path.relative(REPO_ROOT, out)} (${manifest.publisher}.${manifest.name} ${manifest.version})`);
+  console.log(
+    `package-vsix: ${path.relative(REPO_ROOT, out)} (${manifest.publisher}.${manifest.name} ${manifest.version})`,
+  );
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
-  main().catch(error => { console.error(error.message || error); process.exit(1); });
+  main().catch((error) => {
+    console.error(error.message || error);
+    process.exit(1);
+  });
 }
