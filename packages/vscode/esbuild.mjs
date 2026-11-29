@@ -1,6 +1,6 @@
 // Bundles the extension into dist/ for the VSIX:
 //   dist/extension.js   the extension (CommonJS, `vscode` external)
-//   dist/mcp.js         Yamori's knowledge server, started by agents
+//   dist/yamori.mjs     core's `yamori` command (ESM): the MCP server agents start
 //   dist/vendor/        webview libraries (CodeMirror, KaTeX, the terminal)
 //   dist/assets/        core's tree-sitter runtime and grammars
 //   dist/runner/        trace.py (runs a test, only behind workspace trust)
@@ -28,12 +28,21 @@ function generatePrompts() {
 
 // Build-only dependencies are required inside `require.main === module` blocks
 // (src/ai/schemas.js, src/project/graph.js) that never run in the bundle.
-const EXTERNAL = ['vscode', 'ajv', 'ajv/*', 'esbuild', '@vscode/tree-sitter-wasm', '@vscode/tree-sitter-wasm/*'];
+// yamori/internal/bin is only resolved when the extension runs from source (paths.js).
+const EXTERNAL = [
+  'vscode',
+  'ajv',
+  'ajv/*',
+  'esbuild',
+  '@vscode/tree-sitter-wasm',
+  '@vscode/tree-sitter-wasm/*',
+  'yamori/internal/bin',
+];
 
 function options(outdir) {
   return {
     absWorkingDir: PACKAGE_DIR,
-    entryPoints: { extension: 'src/extension.js', mcp: 'scripts/mcp-entry.cjs' },
+    entryPoints: { extension: 'src/extension.js' },
     outdir,
     bundle: true,
     platform: 'node',
@@ -55,6 +64,30 @@ function options(outdir) {
   };
 }
 
+// dist/yamori.mjs: the MCP SDK is ESM, so core's command is bundled as ESM. Its CommonJS
+// parts (the engine, the graph and the tree-sitter runtime they load) get a real require.
+function cliOptions(outdir) {
+  return {
+    ...options(outdir),
+    entryPoints: { yamori: path.join(PACKAGE_DIR, '..', 'core', 'src', 'bin.ts') },
+    outExtension: { '.js': '.mjs' },
+    format: 'esm',
+    external: ['ajv', 'ajv/*', 'esbuild', '@vscode/tree-sitter-wasm', '@vscode/tree-sitter-wasm/*'],
+    define: { YAMORI_BUNDLE_ASSETS: '"assets"' },
+    banner: {
+      js: [
+        "import { createRequire as __yamoriRequire } from 'node:module';",
+        "import { fileURLToPath as __yamoriPath } from 'node:url';",
+        "import { dirname as __yamoriDirname } from 'node:path';",
+        'const require = __yamoriRequire(import.meta.url);',
+        'const __filename = __yamoriPath(import.meta.url);',
+        'const __dirname = __yamoriDirname(__filename);',
+      ].join(' '),
+    },
+    logOverride: {},
+  };
+}
+
 async function copyAssets(outdir) {
   await fs.cp(path.join(PACKAGE_DIR, 'vendor'), path.join(outdir, 'vendor'), { recursive: true });
   await fs.cp(
@@ -73,8 +106,12 @@ export async function build({ outdir = path.join(PACKAGE_DIR, 'dist') } = {}) {
   generatePrompts();
   await fs.rm(outdir, { recursive: true, force: true });
   const result = await esbuild.build(options(outdir));
+  const cli = await esbuild.build(cliOptions(outdir));
   await copyAssets(outdir);
-  return result.metafile;
+  return {
+    inputs: { ...result.metafile.inputs, ...cli.metafile.inputs },
+    outputs: { ...result.metafile.outputs, ...cli.metafile.outputs },
+  };
 }
 
 async function watch() {
@@ -84,6 +121,8 @@ async function watch() {
   await copyAssets(outdir);
   const context = await esbuild.context(options(outdir));
   await context.watch();
+  const cli = await esbuild.context(cliOptions(outdir));
+  await cli.watch();
   console.error('esbuild: watching src/ (assets are copied once; restart after changing vendor/ or the core prompts)');
 }
 

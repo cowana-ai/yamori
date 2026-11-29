@@ -17,8 +17,9 @@ const PACKAGE_DIR = path.join(HERE, '..');
 const vendor = (...parts) => path.join(bundled ? HERE : PACKAGE_DIR, 'vendor', ...parts);
 /** @param {...string} parts */
 const runner = (...parts) => path.join(HERE, 'runner', ...parts);
-// The knowledge server agents start, relative to the package folder.
-const MCP_SERVER = bundled ? 'dist/mcp.js' : 'src/project/mcp.js';
+// Yamori's MCP server (core's `yamori` command): bundled as dist/yamori.mjs, or core's
+// own bin.ts when the extension runs from source.
+const mcpServer = () => (bundled ? path.join(HERE, 'yamori.mjs') : require.resolve('yamori/internal/bin'));
 
 let version;
 // package.json ships in every VSIX; the reported client version follows it.
@@ -38,7 +39,6 @@ module.exports = {
   PACKAGE_DIR,
   vendor,
   runner,
-  MCP_SERVER,
-  mcpServer: () => path.join(PACKAGE_DIR, ...MCP_SERVER.split('/')),
+  mcpServer,
   packageVersion,
 };

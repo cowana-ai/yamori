@@ -1800,7 +1800,7 @@ test('opening the project map scans locally, AI notes use the estimated requests
     const index = JSON.parse(await fs.readFile(path.join(storage, 'cache', 'projects', require('yamori/internal/engine/engine.cjs').hash('file://' + root).slice(0, 32), 'explanations.json'), 'utf8'));
     assert.deepEqual(Object.keys(index), ['pipeline/plan.py']); assert.equal(index['pipeline/plan.py'].logic.title, 'Plan');
     assert.ok(last().guide.steps.find(step => step.id === 'pipeline/plan.py').explained, 'explained files are marked in the guide');
-    const server = require('../src/project/mcp').createServer({ store: path.dirname(path.join(storage, 'cache', 'projects', require('yamori/internal/engine/engine.cjs').hash('file://' + root).slice(0, 32), 'x')), root });
+    const server = require('yamori/internal/mcp/editor-tools.cjs').createServer({ store: path.dirname(path.join(storage, 'cache', 'projects', require('yamori/internal/engine/engine.cjs').hash('file://' + root).slice(0, 32), 'x')), root });
     assert.match((await server.call('get_explanation', { path: 'pipeline/plan.py' })).content[0].text, /"title": "Plan"/, 'the agent can read Yamori explanations of other files');
     const reader = panels.find(panel => panel.type === 'yamori'), readerState = reader.messages.filter(m => m.type === 'state').at(-1).state;
     assert.equal(readerState.glossary.find(term => term.term === 'L1').defined, 'pipeline/plan.py:5');
@@ -1829,6 +1829,30 @@ async function mappedFixture(extra = {}) {
   return { temp, root, store, graph, cleanup: () => fs.rm(temp, { recursive: true, force: true }) };
 }
 
+// Talks to `yamori mcp` the way an agent does: stdin stays open until every request has
+// its reply (closing stdin ends an MCP stdio session and drops what is still running).
+function mcpExchange(args, messages, { cwd } = {}) {
+  return new Promise((resolve, reject) => {
+    const child = require('node:child_process').spawn(process.execPath, [require.resolve('yamori/internal/bin'), 'mcp', ...args], { cwd, stdio: ['pipe', 'pipe', 'pipe'] });
+    const wanted = messages.filter(message => message.id !== undefined).map(message => message.id), replies = new Map();
+    let buffer = '';
+    const timer = setTimeout(() => child.kill(), 30000);
+    child.stdout.on('data', chunk => {
+      buffer += chunk;
+      let newline;
+      while ((newline = buffer.indexOf('\n')) >= 0) {
+        const line = buffer.slice(0, newline).trim(); buffer = buffer.slice(newline + 1);
+        if (!line) continue;
+        const reply = JSON.parse(line); replies.set(reply.id, reply);
+        if (wanted.every(id => replies.has(id))) child.stdin.end();
+      }
+    });
+    child.on('error', reject);
+    child.on('close', () => { clearTimeout(timer); resolve(replies); });
+    for (const message of messages) child.stdin.write(JSON.stringify(message) + '\n');
+  });
+}
+
 test('Yamori MCP server answers over stdio with read-only lookups limited to mapped files', async () => {
   const path = require('node:path'), fs = require('node:fs/promises');
   const fixture = await mappedFixture(), log = path.join(fixture.temp, 'calls.jsonl');
@@ -1841,9 +1865,8 @@ test('Yamori MCP server answers over stdio with read-only lookups limited to map
       call(6, 'get_explanation', { path: 'pipeline/write.py' }), call(7, 'read_source', { path: 'models/script.py', start_line: 1, end_line: 2 }),
       call(8, 'read_source', { path: '../outside/secret.py' }), call(9, 'read_source', { path: 'leak.py' }), call(10, 'read_source', { path: 'big.py', start_line: 1, end_line: 900 }),
       call(11, 'project_overview', {}), call(12, 'list_files', { folder: 'pipeline' }), { jsonrpc: '2.0', id: 13, method: 'resources/list' }
-    ].map(message => JSON.stringify(message)).join('\n') + '\n';
-    const output = await runProcess(process.execPath, [path.join(__dirname, '..', 'src', 'project', 'mcp.js'), '--store', fixture.store, '--root', fixture.root, '--log', log], input);
-    const replies = new Map(output.trim().split('\n').map(line => JSON.parse(line)).map(reply => [reply.id, reply]));
+    ];
+    const replies = await mcpExchange(['--store', fixture.store, '--root', fixture.root, '--log', log], input);
     assert.equal(replies.size, 13, 'notifications get no reply');
     assert.equal(replies.get(1).result.protocolVersion, '2025-11-25'); assert.equal(replies.get(1).result.serverInfo.name, 'yamori');
     assert.deepEqual(replies.get(2).result.tools.map(tool => tool.name), ['get_conversation', 'get_plan', 'project_overview', 'start_here', 'project_map', 'list_files', 'file_info', 'find_symbol', 'search_name', 'glossary', 'tests_for', 'get_pseudocode', 'search_pseudocode', 'git_history', 'git_changes', 'read_source'], 'inside Yamori\'s own requests the server is read-only: no save_pseudocode');
@@ -1855,7 +1878,7 @@ test('Yamori MCP server answers over stdio with read-only lookups limited to map
     assert.match(text(7), /File models\/script.py, lines 1-2 of 12:\n1: HOOK = "HOOK"\n2: ENDING = "ENDING"/);
     assert.equal(replies.get(8).result.isError, true); assert.match(text(8), /not a file in the Yamori project map/);
     assert.equal(replies.get(9).result.isError, true); assert.match(text(9), /not a file in the Yamori project map/, 'rescanning drops the escaping symlink before a read is attempted');
-    assert.doesNotMatch(output, /do-not-send/, 'files outside the project never reach the agent');
+    assert.doesNotMatch(JSON.stringify([...replies.values()]), /do-not-send/, 'files outside the project never reach the agent');
     assert.match(text(10), /lines 1-200 of 501:/, 'source reads are bounded');
     assert.match(text(11), /Writes video scripts\./); assert.match(text(12), /"pipeline": \[/); assert.doesNotMatch(text(12), /models\//);
     assert.equal(replies.get(13).error.code, -32601);
@@ -1865,7 +1888,7 @@ test('Yamori MCP server answers over stdio with read-only lookups limited to map
 
 test('agent lookups reach Claude only through Yamori\'s MCP server, show in the activity trail and fall back without tools', async () => {
   const fs = require('node:fs/promises'), path = require('node:path');
-  const fixture = await mappedFixture(), tools = { command: process.execPath, args: [path.join(__dirname, '..', 'src', 'project', 'mcp.js'), '--store', fixture.store, '--root', fixture.root], env: { ELECTRON_RUN_AS_NODE: '1' } };
+  const fixture = await mappedFixture(), tools = { command: process.execPath, args: [require.resolve('yamori/internal/bin'), 'mcp', '--store', fixture.store, '--root', fixture.root], env: { ELECTRON_RUN_AS_NODE: '1' } };
   const record = path.join(fixture.temp, 'args.json'), answer = JSON.stringify({ type: 'result', structured_output: { ...valid, views: { overview: valid } } });
   try {
     const binary = path.join(fixture.temp, 'claude.js');
@@ -1901,7 +1924,7 @@ process.stdin.resume();process.stdin.on('end',()=>process.stdout.write(${JSON.st
 
 test('Codex tool runs load only Yamori\'s server and approve only its requests', async () => {
   const fs = require('node:fs/promises'), path = require('node:path');
-  const fixture = await mappedFixture(), tools = { command: process.execPath, args: [path.join(__dirname, '..', 'src', 'project', 'mcp.js'), '--store', fixture.store, '--root', fixture.root], env: { ELECTRON_RUN_AS_NODE: '1' } };
+  const fixture = await mappedFixture(), tools = { command: process.execPath, args: [require.resolve('yamori/internal/bin'), 'mcp', '--store', fixture.store, '--root', fixture.root], env: { ELECTRON_RUN_AS_NODE: '1' } };
   const record = path.join(fixture.temp, 'codex.json'), binary = path.join(fixture.temp, 'codex');
   await fs.writeFile(binary, `#!${process.execPath}
 const fs=require('fs'),out=e=>process.stdout.write(JSON.stringify(e)+'\\n'),seen={launch:process.argv.slice(2),responses:{}};
@@ -3349,9 +3372,7 @@ async function agentProject() {
 }
 const mcpSession = async (root, cache, messages) => {
   const path = require('node:path');
-  const input = messages.map(message => JSON.stringify(message)).join('\n') + '\n';
-  const output = await runProcess(process.execPath, [path.join(__dirname, '..', 'src', 'project', 'mcp.js'), '--cache', cache], input, { cwd: root });
-  return new Map(output.trim().split('\n').map(line => JSON.parse(line)).map(reply => [reply.id, reply]));
+  return mcpExchange(['--tools', 'editor', '--cache', cache], messages, { cwd: root });
 };
 const tool = (id, name, args = {}) => ({ jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: args } });
 const hello = (client = 'claude-code') => ({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: client, version: '1' } } });
@@ -3430,12 +3451,12 @@ test('hooks written by an earlier version stay silent, and the server adds nothi
   const path = require('node:path');
   const p = await agentProject();
   try {
-    const launcher = path.join(__dirname, '..', 'src', 'project', 'mcp.js');
+    const launcher = require.resolve('yamori/internal/bin');
     for (const mode of ['--brief', '--hook read']) {
-      const out = await runProcess(process.execPath, [launcher, '--cache', p.cache, ...mode.split(' ')], JSON.stringify({ cwd: p.root, session_id: 'x', tool_name: 'Read', tool_input: { file_path: path.join(p.root, 'main.py') } }), { cwd: p.root });
+      const out = await runProcess(process.execPath, [launcher, 'mcp', '--cache', p.cache, ...mode.split(' ')], JSON.stringify({ cwd: p.root, session_id: 'x', tool_name: 'Read', tool_input: { file_path: path.join(p.root, 'main.py') } }), { cwd: p.root });
       assert.equal(out, '', mode + ' prints nothing');
     }
-    const { AGENT_RULES } = require('../src/project/mcp');
+    const { AGENT_RULES } = require('yamori/internal/mcp/editor-tools.cjs');
     assert.match(AGENT_RULES, /If you already know the lines you need, just read them/); assert.doesNotMatch(AGENT_RULES, /\.yamori|before reading|\bmust\b|first/i, 'no obligation to check Yamori');
   } finally { await p.cleanup(); }
 });
@@ -3503,6 +3524,9 @@ test('Connect only registers the server with both CLIs, removes what earlier ver
     assert.deepEqual(JSON.parse(JSON.stringify(results)), ['Claude Code: connected', 'Codex: connected']);
     assert.match(runs.find(row => row[0] === 'ask')[1], /This only registers the server .* your settings and instruction files are not changed\./);
     const launcher = path.join(storage, 'bin', 'yamori-mcp.js');
+    // The registration stays the stable launcher; it starts `yamori mcp` with the editor tools.
+    assert.match(await fs.readFile(launcher, 'utf8'), /'mcp', '--tools', 'editor', '--cache', current\.cache/);
+    assert.equal(JSON.parse(await fs.readFile(path.join(storage, 'bin', 'current.json'), 'utf8')).server, require.resolve('yamori/internal/bin'));
     const claudeAdd = runs.find(row => row[0] === 'claude' && row[2] === 'add'), codexAdd = runs.find(row => row[0] === 'codex' && row[2] === 'add');
     assert.deepEqual(claudeAdd.slice(1, 8), ['mcp', 'add', '--scope', 'user', 'yamori', '-e', 'ELECTRON_RUN_AS_NODE=1']); assert.equal(claudeAdd.at(-1), launcher);
     assert.deepEqual(codexAdd.slice(1, 6), ['mcp', 'add', 'yamori', '--env', 'ELECTRON_RUN_AS_NODE=1']); assert.equal(codexAdd.at(-1), launcher);
@@ -4402,7 +4426,7 @@ test('notebooks and files added after a pull become readable through scoped plan
   const folder = await fs.mkdtemp(path.join(os.tmpdir(), 'yamori-new-notebooks-'));
   const root = path.join(folder, 'repo'), store = path.join(folder, 'store');
   await fs.mkdir(root); await fs.writeFile(path.join(root, 'main.py'), 'def main():\n    return 1\n');
-  const server = require('../src/project/mcp').createServer({ store, root });
+  const server = require('yamori/internal/mcp/editor-tools.cjs').createServer({ store, root });
   const text = reply => reply.content.map(c => c.text || '').join('\n');
   try {
     assert.equal((await server.call('list_files', {})).isError, undefined);
@@ -4595,7 +4619,7 @@ test('planning can inspect Markdown profiles and prompts in Restricted Mode with
     captured = options; assert.ok(options.tools, 'static project tools remain available without workspace trust');
     assert.equal(options.tools.projectRoot, h.root); assert.equal(options.tools.env.ELECTRON_RUN_AS_NODE, '1');
     const args = options.tools.args, root = args[args.indexOf('--root') + 1], store = args[args.indexOf('--store') + 1];
-    const server = require('../src/project/mcp').createServer({ root, store });
+    const server = require('yamori/internal/mcp/editor-tools.cjs').createServer({ root, store });
     const files = await server.call('list_files', {}); assert.match(files.content[0].text, /audience-profile\.md/); assert.match(files.content[0].text, /writer\.md/);
     const source = await server.call('read_source', { path: 'prompts/writer.md' }); assert.equal(source.isError, undefined); assert.match(source.content[0].text, /Grade 10/);
     const profile = await server.call('read_source', { path: 'audience-profile.md' }); assert.equal(profile.isError, undefined); assert.match(profile.content[0].text, /No prior programming knowledge/);
@@ -4623,7 +4647,7 @@ test('read-only project tools find text configs, report Git changes and reject e
     await fs.writeFile(path.join(root, 'main.py'), 'def main():\n    return 1\n'); await fs.writeFile(path.join(root, 'audience.md'), '# Audience\nNo experience.\n'); await fs.writeFile(path.join(root, 'settings.yaml'), 'audience: audience.md\n');
     git('init','-q'); git('add','.'); git('-c','user.name=Fixture','-c','user.email=fixture@example.invalid','commit','-qm','Initial');
     await fs.writeFile(path.join(root, 'audience.md'), '# Audience\nGrade 10.\n');
-    const server = require('../src/project/mcp').createServer({ root, store }), text = reply => reply.content[0].text;
+    const server = require('yamori/internal/mcp/editor-tools.cjs').createServer({ root, store }), text = reply => reply.content[0].text;
     const files = await server.call('list_files', {}); assert.match(text(files), /audience\.md/); assert.match(text(files), /settings\.yaml/);
     assert.match(text(await server.call('search_name', { query: 'Grade 10' })), /audience\.md/);
     assert.match(text(await server.call('read_source', { path: 'settings.yaml' })), /audience: audience.md/);
@@ -4675,7 +4699,7 @@ test('project chat continues through planning, implementation, testing and a new
     const fs = require('node:fs/promises'), path = require('node:path'), projects = path.join(h.temp, 'storage', 'cache', 'projects');
     await new Promise(resolve => setTimeout(resolve, 450)); const index = JSON.parse(await fs.readFile(path.join(projects, 'index.json'), 'utf8')), store = path.join(projects, index[await fs.realpath(h.root)].dir), data = JSON.parse(await fs.readFile(path.join(store, 'plan.json'), 'utf8'));
     assert.equal(data.conversation.sessions.codex.id, 'native-project-session'); assert.ok(data.conversation.messages.some(row => /Run the tests for those changes/.test(row.text)));
-    const server = require('../src/project/mcp').createServer({ root: h.root, store }); const history = await server.call('get_conversation', { limit: 50 }); assert.equal(history.isError, undefined); assert.match(history.content[0].text, /How does this project write a script/); assert.match(history.content[0].text, /Run the tests for those changes/);
+    const server = require('yamori/internal/mcp/editor-tools.cjs').createServer({ root: h.root, store }); const history = await server.call('get_conversation', { limit: 50 }); assert.equal(history.isError, undefined); assert.match(history.content[0].text, /How does this project write a script/); assert.match(history.content[0].text, /Run the tests for those changes/);
   } finally { await h.close(); }
 });
 

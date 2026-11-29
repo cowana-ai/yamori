@@ -21,7 +21,8 @@
       "!**/package.json",
       "!**/validation.min.*",
       "!**/assets",
-      "!**/*.d.cts"
+      "!**/*.d.cts",
+      "!**/test/golden"
     ]
   },
   "formatter": {
@@ -79,7 +80,8 @@
         "!packages/vscode/test/adapters.test.js",
         "!packages/vscode/test/helpers/storage-home.js",
         "!packages/vscode/src/project/live-map.js",
-        "!packages/vscode/test/live-map.test.js"
+        "!packages/vscode/test/live-map.test.js",
+        "packages/core/src/mcp/editor-tools.cjs"
       ],
       "formatter": {
         "enabled": false

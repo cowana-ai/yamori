@@ -55,9 +55,13 @@ test('the fs watcher reports changed files, honours ignore and debounce, and thr
     assert.throws(() => fsWatcher.watch(path.join(dir, 'missing'), { ignore: NOTHING }, () => {}));
     const seen: string[][] = [];
     const handle = fsWatcher.watch(dir, { ignore: /skip/, debounceMs: 50 }, (paths) => seen.push(paths));
+    // The OS watch can take a moment to start under load: write until it reports.
+    await new Promise((resolve) => setTimeout(resolve, 100));
     fs.writeFileSync(path.join(dir, 'skip.md'), '1');
-    fs.writeFileSync(path.join(dir, 'note.md'), '1');
-    for (let i = 0; i < 100 && !seen.length; i++) await new Promise((resolve) => setTimeout(resolve, 20));
+    for (let i = 0; i < 40 && !seen.flat().some((file) => file.endsWith('note.md')); i++) {
+      fs.writeFileSync(path.join(dir, 'note.md'), String(i));
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
     handle.dispose();
     assert.ok(seen.flat().some((file) => file.endsWith('note.md')));
     assert.ok(!seen.flat().some((file) => file.endsWith('skip.md')));

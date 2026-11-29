@@ -8,6 +8,7 @@ const { render, text: promptText } = require('yamori/internal/prompts/index');
 const { MCP_SERVER_NAME } = require('yamori/internal/shared/constants');
 const { NODE_RUNTIME_ENV, LAUNCHER, AGENT_SESSION } = require('../constants');
 const paths = require('../paths');
+const install = require('yamori/internal/mcp/install');
 
 module.exports = function agentSessions({ vscode, os, engine, connectionOptions, cliPathFor }) {
   const { PROVIDERS, BINARIES, cliLaunch, findCLI, runProcess } = engine;
@@ -18,16 +19,18 @@ module.exports = function agentSessions({ vscode, os, engine, connectionOptions,
     const bin = path.join(context.globalStorageUri.fsPath, LAUNCHER.dir), cacheRoot = require('yamori/internal/paths').cacheDir();
     await fs.mkdir(bin, { recursive: true });
     const extension = context.extensionUri?.fsPath || paths.PACKAGE_DIR;
-    await fs.writeFile(path.join(bin, LAUNCHER.current), JSON.stringify({ extension, cache: cacheRoot, updatedAt: Date.now() }));
+    await fs.writeFile(path.join(bin, LAUNCHER.current), JSON.stringify({ extension, cache: cacheRoot, server: paths.mcpServer(), updatedAt: Date.now() }));
     const launcher = path.join(bin, LAUNCHER.script);
     await fs.writeFile(launcher, [
       '#!/usr/bin/env node',
-      "// Written by the Yamori extension: starts Yamori's knowledge server",
+      "// Written by the Yamori extension: starts Yamori's MCP server (the editor tools)",
       '// from the installed extension. Safe to delete; Connect writes it again.',
       "'use strict';",
-      "const fs = require('fs'), path = require('path');",
+      "const fs = require('fs'), path = require('path'), { pathToFileURL } = require('url');",
       "const current = JSON.parse(fs.readFileSync(path.join(__dirname, '" + LAUNCHER.current + "'), 'utf8'));",
-      "require(path.join(current.extension, " + paths.MCP_SERVER.split('/').map(part => "'" + part + "'").join(', ') + ")).main(process.argv.slice(2), { cache: current.cache });",
+      "const server = current.server || path.join(current.extension, 'dist', 'yamori.mjs');",
+      "process.argv = [process.argv[0], server, 'mcp', '--tools', 'editor', '--cache', current.cache, ...process.argv.slice(2)];",
+      "import(pathToFileURL(server).href);",
       ''
     ].join('\n'));
     return { launcher, runtime: process.execPath, env: { ...NODE_RUNTIME_ENV } };
@@ -136,30 +139,12 @@ module.exports = function agentSessions({ vscode, os, engine, connectionOptions,
     for (const provider of Object.keys(PROVIDERS)) { const value = String(cliPathFor(api, provider) || '').trim(); if (value && path.isAbsolute(value)) env['YAMORI_' + provider.toUpperCase() + '_PATH'] = value; }
     return env;
   }
+  // Registration lives in core (mcp/install.ts), shared with `yamori mcp install`.
   function agentPlan(launch, { claude, codex, home = os.homedir(), env = { ...NODE_RUNTIME_ENV } } = {}) {
-    const pairs = Object.entries(env).map(([key, value]) => key + '=' + value);
-    return {
-      claude: claude && { cli: claude, add: ['mcp', 'add', '--scope', 'user', MCP_SERVER_NAME, ...pairs.flatMap(pair => ['-e', pair]), '--', launch.runtime, launch.launcher], remove: ['mcp', 'remove', '--scope', 'user', MCP_SERVER_NAME],
-        // Earlier versions also wrote these; Connect and Disconnect remove them.
-        legacy: { settings: path.join(home, '.claude', 'settings.json'), instructions: path.join(home, '.claude', 'CLAUDE.md') } },
-      codex: codex && { cli: codex, add: ['mcp', 'add', MCP_SERVER_NAME, ...pairs.flatMap(pair => ['--env', pair]), '--', launch.runtime, launch.launcher], remove: ['mcp', 'remove', MCP_SERVER_NAME], legacy: { instructions: path.join(home, '.codex', 'AGENTS.md') } }
-    };
+    return install.installPlan({ command: launch.runtime, args: [launch.launcher], env }, { claude, codex, home });
   }
-  // The marked rules block an earlier version added to an instructions file.
-  function stripRulesBlock(text) {
-    const clean = String(text || '').replace(/\n?<!-- yamori:start[^>]*-->[\s\S]*?<!-- yamori:end -->\n?/g, '\n').replace(/\n{3,}/g, '\n\n').trimEnd();
-    return clean ? clean + '\n' : '';
-  }
-  // Hooks an earlier version added to Claude Code's settings.json, recognised by the launcher name.
-  function stripHooks(settings) {
-    const next = { ...(settings || {}) }, all = { ...(next.hooks || {}) };
-    for (const event of Object.keys(all)) {
-      all[event] = (all[event] || []).map(group => ({ ...group, hooks: (group.hooks || []).filter(hook => !String(hook.command || '').includes(LAUNCHER.script)) })).filter(group => group.hooks.length);
-      if (!all[event].length) delete all[event];
-    }
-    if (Object.keys(all).length) next.hooks = all; else delete next.hooks;
-    return next;
-  }
+  const stripRulesBlock = install.stripRulesBlock;
+  const stripHooks = settings => install.stripHooks(settings, LAUNCHER.script);
   async function connectAgents(context, api = vscode, { run = runProcess, discover = findCLI, home = os.homedir(), platform = process.platform, disconnect = false } = {}) {
     const launch = await writeLauncher(context, api);
     const [claude, codex] = await Promise.all(['claude', 'codex'].map(owner => discover(owner, cliPathFor(api, owner)).catch(() => undefined)));
@@ -168,32 +153,7 @@ module.exports = function agentSessions({ vscode, os, engine, connectionOptions,
     const action = disconnect ? 'Disconnect' : 'Connect';
     const choice = await api.window.showWarningMessage(disconnect ? 'Remove Yamori\'s knowledge server from your Claude Code and Codex?' : 'Add Yamori\'s knowledge server to your own Claude Code and Codex sessions?\n\nThey can then look up the project map, your stages and their notes, and Yamori\'s pseudocode, and save pseudocode for files that have none, so you see it in Yamori without generating it. This only registers the server (claude mcp add, codex mcp add, and the yamori entry in ~/.cursor/mcp.json when Cursor is installed); your settings and instruction files are not changed.', { modal: true }, action);
     if (choice !== action) return;
-    const results = [];
-    // Remove what earlier versions wrote; never create these files.
-    const clean = async (file, change) => { const before = await fs.readFile(file, 'utf8').catch(() => undefined); if (before === undefined) return; let after; try { after = change(before); } catch { return; } if (after !== before) await fs.writeFile(file, after); };
-    for (const [name, item] of [['Claude Code', plan.claude], ['Codex', plan.codex]]) {
-      if (!item) { results.push(name + ': not installed'); continue; }
-      try {
-        await run(item.cli, item.remove, '', { timeout: 20000 }).catch(() => {});
-        if (!disconnect) await run(item.cli, item.add, '', { timeout: 20000 });
-        await clean(item.legacy.instructions, stripRulesBlock);
-        if (item.legacy.settings) await clean(item.legacy.settings, text => JSON.stringify(stripHooks(JSON.parse(text)), null, 2) + '\n');
-        results.push(name + (disconnect ? ': disconnected' : ': connected'));
-      } catch (error) { results.push(name + ': ' + String(error.message || error).split('\n')[0].slice(0, 200)); }
-    }
-    // Cursor reads ~/.cursor/mcp.json; only touched when Cursor is installed.
-    const cursorDir = path.join(home, '.cursor');
-    if (await fs.stat(cursorDir).then(stat => stat.isDirectory(), () => false)) {
-      try {
-        const file = path.join(cursorDir, 'mcp.json'), before = await fs.readFile(file, 'utf8').catch(() => undefined);
-        const config = before === undefined ? {} : JSON.parse(before);
-        const servers = { ...(config.mcpServers || {}) };
-        if (disconnect) delete servers[MCP_SERVER_NAME]; else servers[MCP_SERVER_NAME] = { command: launch.runtime, args: [launch.launcher], env };
-        const after = JSON.stringify({ ...config, mcpServers: servers }, null, 2) + '\n';
-        if (after !== before && !(before === undefined && disconnect)) await fs.writeFile(file, after);
-        results.push('Cursor' + (disconnect ? ': disconnected' : ': connected'));
-      } catch (error) { results.push('Cursor: ' + String(error.message || error).split('\n')[0].slice(0, 200)); }
-    }
+    const results = await install.applyInstall(plan, { run, remove: disconnect, legacyMarker: LAUNCHER.script });
     await context.globalState.update('agentsConnected', !disconnect && results.some(row => /connected$/.test(row)));
     api.window.showInformationMessage?.('Yamori · ' + results.join(' · ') + (disconnect ? '' : '. Start a new Claude Code or Codex session to use it.'));
     return results;

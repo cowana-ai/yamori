@@ -31,9 +31,15 @@
     "directory": "packages/core"
   },
   "devDependencies": {
+    "@modelcontextprotocol/client": "2.4.0",
     "@vscode/tree-sitter-wasm": "0.3.1",
     "ajv": "8.20.0",
     "esbuild": "0.28.2",
     "tsdown": "0.23.7"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/server": "2.4.0",
+    "chokidar": "6.0.0",
+    "zod": "4.6.7"
   }
 }

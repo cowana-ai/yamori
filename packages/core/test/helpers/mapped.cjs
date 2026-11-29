@@ -29,4 +29,27 @@ async function mapped({ map = true } = {}) {
   return { ...ctx, db, graph };
 }
 
-module.exports = { mapped, STAGES };
+// The multi-repo fixture with two parts (email, sales), each mapped with no model call.
+const MULTI = {
+  'triage-loop': { entryFile: 'agents/email/run.py', entrySymbol: 'triage_loop', stages: { stages: [
+    { id: 'fetch', name: 'Fetch mail', gist: 'Read unread mail.', input: 'inbox', output: 'messages', steps: [{ file: 'agents/email/inbox.py', symbol: 'fetch_unread' }] },
+    { id: 'answer', name: 'Answer', gist: 'Write and send a reply.', input: 'messages', output: 'replies', steps: [{ file: 'agents/email/inbox.py', symbol: 'reply' }, { file: 'shared/llm.py', symbol: 'complete' }] }] } },
+  'score-leads': { entryFile: 'agents/sales/pipeline.py', entrySymbol: 'score_leads', stages: { stages: [
+    { id: 'load', name: 'Load leads', gist: 'Read leads from the CRM.', input: 'crm', output: 'leads', steps: [{ file: 'agents/sales/crm.py', symbol: 'load_leads' }] },
+    { id: 'score', name: 'Score', gist: 'Score each lead and save it.', input: 'leads', output: 'scores', steps: [{ file: 'agents/sales/crm.py', symbol: 'save_score' }] }] } },
+};
+async function mappedMulti() {
+  const temp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'yamori-multi-'))), root = path.join(temp, 'repo'), home = path.join(temp, 'home');
+  fs.cpSync(path.join(__dirname, '..', 'fixtures', 'multi-repo'), root, { recursive: true }); fs.mkdirSync(path.join(root, '.git'));
+  const graph = await project.scanFolder(root, undefined, new project.Indexer());
+  const db = openStageDb(dbPath(root));
+  for (const [id, part] of Object.entries(MULTI)) {
+    const request = async () => ({ raw: JSON.stringify(part.stages), usage: { input: 10, output: 10 } });
+    await stages.generateWorkflow({ db, graph, notes: { files: {} }, explanations: {}, entryFile: part.entryFile, entrySymbol: part.entrySymbol, id, request, run: createRun(db), provider: 'claude', model: 'm' });
+    new Vault({ root }).syncWorkflow(db, graph, {}, id);
+  }
+  db.setLinks([{ from: 'triage-loop', to: 'score-leads', label: 'hands leads to' }]);
+  return { temp, root, home, db, graph, cleanup() { closeStageDb(dbPath(root)); fs.rmSync(temp, { recursive: true, force: true }); } };
+}
+
+module.exports = { mapped, mappedMulti, STAGES };

@@ -3,14 +3,18 @@
 // no secrets store, stderr logging.
 import { readGlobalConfig } from '../config/global-config.ts';
 import { createLogger, type LoggerOptions } from './logger.ts';
-import type { Host } from './types.ts';
+import type { Host, WatcherFactory } from './types.ts';
 import { fsWatcher } from './watcher.ts';
 
 export class SecretsUnavailableError extends Error {
   readonly code = 'secrets_unavailable';
 }
 
-export function createNodeHost(options: { configFile?: string; log?: LoggerOptions } = {}): Host {
+// The watcher defaults to node:fs.watch; `yamori mcp` and the CLI pass chokidar
+// (host/chokidar.ts), which stays out of the editor's bundle.
+export function createNodeHost(
+  options: { configFile?: string; log?: LoggerOptions; watcher?: WatcherFactory } = {},
+): Host {
   const unavailable = async (): Promise<never> => {
     throw new SecretsUnavailableError('No secrets store outside the editor. Yamori stores no keys.');
   };
@@ -18,7 +22,7 @@ export function createNodeHost(options: { configFile?: string; log?: LoggerOptio
     settings: { get: (key) => readGlobalConfig(options.configFile)[key] },
     secrets: { get: unavailable, set: unavailable, delete: unavailable },
     trust: { isTrusted: () => true },
-    watcher: fsWatcher,
+    watcher: options.watcher ?? fsWatcher,
     logger: createLogger(options.log),
   };
 }

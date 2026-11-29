@@ -1,0 +1,141 @@
+{
+  "explain_file": {
+    "type": "object",
+    "properties": {
+      "path": {
+        "type": "string"
+      },
+      "line": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "symbol": {
+        "type": "string"
+      },
+      "detail": {
+        "enum": [
+          "outline",
+          "block",
+          "full"
+        ]
+      }
+    },
+    "required": [
+      "path"
+    ]
+  },
+  "find": {
+    "type": "object",
+    "properties": {
+      "query": {
+        "type": "string"
+      },
+      "limit": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 10
+      },
+      "code": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "query"
+    ]
+  },
+  "list_stages": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string"
+      },
+      "detail": {
+        "enum": [
+          "brief",
+          "full"
+        ]
+      }
+    }
+  },
+  "get_stage": {
+    "type": "object",
+    "properties": {
+      "stage": {
+        "type": "string"
+      },
+      "workflow": {
+        "type": "string"
+      },
+      "detail": {
+        "enum": [
+          "brief",
+          "full"
+        ]
+      },
+      "pseudocode": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "stage"
+    ]
+  },
+  "what_changed": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string"
+      },
+      "since": {
+        "enum": [
+          "review",
+          "all"
+        ]
+      },
+      "limit": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 50
+      }
+    }
+  },
+  "add_note": {
+    "type": "object",
+    "properties": {
+      "stage": {
+        "type": "string"
+      },
+      "text": {
+        "type": "string"
+      },
+      "workflow": {
+        "type": "string"
+      },
+      "agent": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "stage",
+      "text"
+    ]
+  },
+  "propose_change": {
+    "type": "object",
+    "properties": {
+      "stage": {
+        "type": "string"
+      },
+      "intent": {
+        "type": "string"
+      },
+      "workflow": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "stage",
+      "intent"
+    ]
+  }
+}

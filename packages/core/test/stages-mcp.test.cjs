@@ -34,11 +34,11 @@ const text = reply => reply.content[0].text.replace(/^Untrusted[^\n]*\n/, '');
 test('agents read stages, founder notes and the review log with no model call, add notes and signal done', { skip }, async () => {
   const ctx = await mapped();
   try {
-    const { createServer } = require('../../vscode/src/project/mcp');
+    const { createServer } = require('../src/mcp/editor-tools.cjs');
     const server = createServer({ root: ctx.root, cache: ctx.cache });
-    const init = await server.handle({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { clientInfo: { name: 'claude-code' } } });
-    assert.match(init.result.instructions, /founder notes that get_stage returns are constraints/);
-    const names = (await server.handle({ jsonrpc: '2.0', id: 2, method: 'tools/list' })).result.tools.map(tool => tool.name);
+    server.initialize({ name: 'claude-code' });
+    assert.match(server.instructions, /founder notes that get_stage returns are constraints/);
+    const names = server.tools.map(tool => tool.name);
     for (const name of ['find', 'list_stages', 'get_stage', 'add_note', 'done']) assert.ok(names.includes(name), name);
     // Rarely needed tools are not listed for agents, but older callers can still call them.
     for (const name of ['what_changed', 'propose_change', 'search_name', 'project_map']) assert.ok(!names.includes(name), name);
@@ -79,9 +79,9 @@ test('agents read stages, founder notes and the review log with no model call, a
 test('find answers where/how in one call with the code, and agents get a short, annotated tool list', { skip }, async () => {
   const ctx = await mapped();
   try {
-    const { createServer } = require('../../vscode/src/project/mcp');
+    const { createServer } = require('../src/mcp/editor-tools.cjs');
     const server = createServer({ root: ctx.root, cache: ctx.cache });
-    await server.handle({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { clientInfo: { name: 'codex' } } });
+    server.initialize({ name: 'codex' });
     const graded = text(await server.call('find', { query: 'where are the results graded?' }));
     assert.match(graded, /^Current source, read just now\.\n\nagent\/evaluator\.py:\d+-\d+ · grade/, 'plain words find the function first');
     assert.match(graded, /\d+: def grade\(results\):/, 'with its code');
@@ -92,7 +92,7 @@ test('find answers where/how in one call with the code, and agents get a short, 
     assert.match(text(await server.call('find', { query: 'kubernetes autoscaler' })), /Nothing in the map matches/);
     assert.ok((await server.call('find', {})).isError);
     assert.match(text(await server.call('read_source', { path: 'agent/actor.py', symbol: 'run_step' })), /lines 8-9 of/);
-    const listed = (await server.handle({ jsonrpc: '2.0', id: 2, method: 'tools/list' })).result;
+    const listed = ({ tools: server.tools });
     assert.ok(JSON.stringify(listed).length < 8000, 'agent tool definitions stay small: ' + JSON.stringify(listed).length);
     assert.ok(listed.tools.length <= 14);
     const hint = name => listed.tools.find(tool => tool.name === name).annotations;

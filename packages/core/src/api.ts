@@ -585,6 +585,30 @@ export async function openYamori(options: OpenOptions): Promise<Yamori> {
       const db = database();
       const workflowId = workflowOf(opts.workflow);
       const found = stageOf(workflowId, stage);
+      // Rate limit (agents may call it in a loop): a read-only check first, so a limited
+      // call never starts a provider, then again with the reservation in one write
+      // transaction, so two processes can never both slip under it (F8).
+      const at = clock();
+      const limited = () => {
+        const today = db.all(
+          'SELECT at FROM model_calls WHERE trigger = ? AND day = ? ORDER BY id DESC',
+          PROPOSE_TRIGGER,
+          dayOf(at),
+        );
+        if (today.length >= RATE.perDay)
+          throw new YamoriError(
+            'rate_limited',
+            `propose_change is limited to ${RATE.perDay} calls a day.`,
+            'Use get_stage.',
+          );
+        if (today.length && at.getTime() - Date.parse(today[0].at) < RATE.minIntervalMs)
+          throw new YamoriError(
+            'rate_limited',
+            'propose_change was called less than 30 seconds ago.',
+            'Use get_stage, or wait.',
+          );
+      };
+      limited();
       const { provider, config } = await registry.resolve(opts.provider);
       const graph = await currentGraph();
       const view = stageView(db, graph, explanations(), workflowId, found.id);
@@ -603,27 +627,8 @@ export async function openYamori(options: OpenOptions): Promise<Yamori> {
         notes_json: JSON.stringify(notes.slice(0, 4000)),
         intent_json: JSON.stringify(intent.trim().slice(0, 2000)),
       });
-      // Rate limit (agents may call it in a loop): checked and the call reserved in one
-      // write transaction, so two processes can never both slip under it (F8).
-      const at = clock();
       const reserved: number = db.transaction(() => {
-        const today = db.all(
-          'SELECT at FROM model_calls WHERE trigger = ? AND day = ? ORDER BY id DESC',
-          PROPOSE_TRIGGER,
-          dayOf(at),
-        );
-        if (today.length >= RATE.perDay)
-          throw new YamoriError(
-            'rate_limited',
-            `propose_change is limited to ${RATE.perDay} calls a day.`,
-            'Use get_stage.',
-          );
-        if (today.length && at.getTime() - Date.parse(today[0].at) < RATE.minIntervalMs)
-          throw new YamoriError(
-            'rate_limited',
-            'propose_change was called less than 30 seconds ago.',
-            'Use get_stage, or wait.',
-          );
+        limited();
         return db.logCall({
           trigger: PROPOSE_TRIGGER,
           model: config.model || null,

@@ -5,7 +5,7 @@ const test = require('node:test'), assert = require('node:assert/strict');
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
 const vm = require('node:vm');
 const project = require('yamori/internal/project/graph.cjs');
-const { createServer } = require('../src/project/mcp');
+const { createServer } = require('yamori/internal/mcp/editor-tools.cjs');
 
 const FIXTURE = path.join(__dirname, '..', '..', 'core', 'test', 'fixtures', 'multi-repo');
 const text = reply => reply.content[0].text.replace(/^Untrusted[^\n]*\n/, '');
@@ -14,7 +14,7 @@ async function standing() {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'yamori-session-')), root = path.join(temp, 'repo'), cache = path.join(temp, 'cache');
   fs.cpSync(FIXTURE, root, { recursive: true }); fs.mkdirSync(path.join(root, '.git'));
   const server = createServer({ root, cache });
-  await server.handle({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { clientInfo: { name: 'claude-code' } } });
+  server.initialize({ name: 'claude-code' });
   await server.call('list_files', {});
   const located = await project.locateProject(root, cache);
   return { temp, root, cache, server, store: located.dir, cleanup: () => fs.rmSync(temp, { recursive: true, force: true }) };
@@ -23,7 +23,7 @@ async function standing() {
 test('the terminal agent reads what the founder is looking at, saves plans onto the canvas, and shows things in Yamori', async () => {
   const ctx = await standing();
   try {
-    const names = (await ctx.server.handle({ jsonrpc: '2.0', id: 2, method: 'tools/list' })).result.tools.map(tool => tool.name);
+    const names = ctx.server.tools.map(tool => tool.name);
     for (const name of ['get_view', 'save_plan', 'show_in_yamori']) assert.ok(names.includes(name), name);
     assert.equal(JSON.parse(text(await ctx.server.call('get_view', {}))).known, false);
     fs.writeFileSync(path.join(ctx.store, 'view.json'), JSON.stringify({ at: new Date().toISOString(), tab: 'System', editor: { file: 'agents/email/run.py', line: 7, selected: 'answer = complete(...)' }, system: { part: 'Email helper', step: 'Answer' } }));
@@ -88,7 +88,7 @@ test('one persistent agent session per project: started once with Yamori\'s tool
 test('an approved plan leaves the canvas for history when the terminal agent calls done', async () => {
   const ctx = await standing();
   try {
-    const names = (await ctx.server.handle({ jsonrpc: '2.0', id: 3, method: 'tools/list' })).result.tools.map(tool => tool.name);
+    const names = ctx.server.tools.map(tool => tool.name);
     assert.ok(names.includes('get_plan'), 'the terminal agent can read the approved plan');
     await ctx.server.call('save_plan', { goal: 'Retry failed replies', steps: [{ file: 'agents/email/inbox.py', startLine: 5, endLine: 6, title: 'Retry the send', change: 'Try sending twice.' }] });
     // Not approved: done leaves the plan alone.

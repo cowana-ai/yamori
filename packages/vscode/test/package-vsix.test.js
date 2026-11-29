@@ -24,7 +24,7 @@ test('the staged VSIX manifest keeps the Marketplace ID cowana-ai.yamori and shi
     assert.deepEqual({ ...written, name: repoManifest.name }, repoManifest);
     for (const file of [
       'dist/extension.js',
-      'dist/mcp.js',
+      'dist/yamori.mjs',
       'dist/assets/tree-sitter/tree-sitter.cjs',
       'dist/runner/trace.py',
       'media/yamori.png',

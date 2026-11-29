@@ -1,6 +1,6 @@
 // The bundled extension (dist/) behaves like the source it is built from.
 // Builds into a temp folder, activates src/extension.js and dist/extension.js
-// against the same fake `vscode`, and runs dist/mcp.js next to src/project/mcp.js.
+// against the same fake `vscode`, and runs dist/yamori.mjs next to core's bin.ts.
 // child_process is stubbed during activation, so no real AI CLI ever starts.
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -254,18 +254,34 @@ test('the bundle has no npm packages inside, activates like the source, and rend
     const metafile = await build({ outdir: path.join(pkg, 'dist') });
     await fs.copyFile(path.join(PACKAGE_DIR, 'package.json'), path.join(pkg, 'package.json'));
     await copyDir(path.join(PACKAGE_DIR, 'media'), path.join(pkg, 'media'));
-    const inputs = Object.keys(metafile.inputs);
-    assert.deepEqual(
-      inputs.filter((input) => input.includes('node_modules')),
-      [],
-      'zero runtime npm dependencies',
-    );
+    // The extension itself bundles no npm package; dist/yamori.mjs (the MCP server)
+    // bundles exactly core's four dependencies and what they need.
+    const packagesIn = (output) =>
+      [
+        ...new Set(
+          Object.keys(metafile.outputs[output].inputs)
+            .filter((input) => input.includes('node_modules/'))
+            .map((input) => {
+              const rest = input.split('node_modules/').at(-1).split('/');
+              return rest[0].startsWith('@') ? `${rest[0]}/${rest[1]}` : rest[0];
+            }),
+        ),
+      ].sort();
+    const outputOf = (name) => Object.keys(metafile.outputs).find((output) => output.endsWith(name));
+    assert.deepEqual(packagesIn(outputOf('dist/extension.js')), [], 'zero runtime npm dependencies in the extension');
+    assert.deepEqual(packagesIn(outputOf('dist/yamori.mjs')), [
+      '@modelcontextprotocol/core',
+      '@modelcontextprotocol/server',
+      'chokidar',
+      'readdirp',
+      'zod',
+    ]);
     for (const output of Object.values(metafile.outputs)) {
       const external = [...new Set(output.imports.filter((item) => item.external).map((item) => item.path))];
       for (const id of external)
         assert.ok(
           id.startsWith('node:') ||
-            ['vscode', 'esbuild'].includes(id) ||
+            ['vscode', 'esbuild', 'yamori/internal/bin'].includes(id) ||
             /^(ajv|@vscode\/tree-sitter-wasm)(\/|$)/.test(id),
           `unexpected external ${id}`,
         );
@@ -325,7 +341,8 @@ test('the bundle has no npm packages inside, activates like the source, and rend
     process.env.PATH = env.PATH;
   }
 
-  // dist/mcp.js answers exactly like src/project/mcp.js, both as a script and through the launcher's require().
+  // dist/yamori.mjs answers exactly like core's bin.ts, both as a script and through a
+  // launcher written the way "Connect agents" writes it.
   const requests = [
     {
       jsonrpc: '2.0',
@@ -339,15 +356,25 @@ test('the bundle has no npm packages inside, activates like the source, and rend
   try {
     const project = path.join(temp, 'mcp-project');
     await copyDir(FIXTURE, project);
-    const args = ['--root', project, '--cache', path.join(temp, 'mcp-cache')];
-    const fromSource = await talk(path.join(PACKAGE_DIR, 'src', 'project', 'mcp.js'), args, requests);
-    const fromBundle = await talk(path.join(pkg, 'dist', 'mcp.js'), args, requests);
+    const args = ['mcp', '--tools', 'editor', '--root', project, '--cache', path.join(temp, 'mcp-cache')];
+    const fromSource = await talk(require.resolve('yamori/internal/bin'), args, requests);
+    const fromBundle = await talk(path.join(pkg, 'dist', 'yamori.mjs'), args, requests);
     assert.equal(fromSource.length, 2);
+    assert.ok(
+      fromSource[1].result.tools.some((tool) => tool.name === 'get_view'),
+      'the editor tools are listed',
+    );
     assert.deepEqual(fromBundle, fromSource);
     const launcher = path.join(temp, 'launcher.js');
+    const server = path.join(pkg, 'dist', 'yamori.mjs');
     await fs.writeFile(
       launcher,
-      `require(${JSON.stringify(path.join(pkg, 'dist', 'mcp.js'))}).main(process.argv.slice(2), { cache: ${JSON.stringify(path.join(temp, 'mcp-cache'))} });\n`,
+      [
+        "const { pathToFileURL } = require('url');",
+        `process.argv = [process.argv[0], ${JSON.stringify(server)}, 'mcp', '--tools', 'editor', '--cache', ${JSON.stringify(path.join(temp, 'mcp-cache'))}, ...process.argv.slice(2)];`,
+        `import(pathToFileURL(${JSON.stringify(server)}).href);`,
+        '',
+      ].join('\n'),
     );
     assert.deepEqual(await talk(launcher, ['--root', project], requests), fromSource);
   } finally {

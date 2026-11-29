@@ -585,7 +585,7 @@ module.exports = function projectMapPanel({ engine, vscode, setting, cliPathFor,
       built.text += '\n' + journal.context(entry.plans);
       built.text += indexHeader + index + '\nPROJECT ROOT: ' + JSON.stringify(entry.root.fsPath) + '\nProject access is already configured through the read-only Yamori MCP server. Use list_files, search_name, read_source and git_changes yourself. Markdown profiles and prompt/config files are available too. Previous assistant claims about missing access may be stale; check the tools now. Do not ask the user to attach files already in this project or to enable tools. Ask only about a requirement you cannot resolve from project evidence. Native shell access is intentionally disabled while planning; use Yamori tools instead.'; built.tokens += indexTokens;
       // Bundled static lookups execute no project code, so planning can use them in Restricted Mode.
-      const tools = { command: process.execPath, args: [require('../paths').mcpServer(), '--store', entry.store.dir, '--root', entry.root.fsPath], env: { ...NODE_RUNTIME_ENV }, projectRoot: entry.root.fsPath };
+      const tools = { command: process.execPath, args: [require('../paths').mcpServer(), 'mcp', '--store', entry.store.dir, '--root', entry.root.fsPath], env: { ...NODE_RUNTIME_ENV }, projectRoot: entry.root.fsPath };
       built.tokens = project.tokensOf(built.text);
       return { built, files, tools, editor };
     }
@@ -1259,7 +1259,7 @@ module.exports = function projectMapPanel({ engine, vscode, setting, cliPathFor,
         if (api.workspace.isTrusted === false || setting(api, 'agentTools', true) === false || !snapshot?.uri?.startsWith('file:')) return undefined;
         const entry = await entryForFile(api.Uri.parse(snapshot.uri));
         if (!entry?.graph) return undefined;
-        return { command: process.execPath, args: [require('../paths').mcpServer(), '--store', entry.store.dir, '--root', entry.root.fsPath], env: { ...NODE_RUNTIME_ENV } };
+        return { command: process.execPath, args: [require('../paths').mcpServer(), 'mcp', '--store', entry.store.dir, '--root', entry.root.fsPath], env: { ...NODE_RUNTIME_ENV } };
       },
       async recordExplanation(snapshot, level, value) {
         if (!snapshot?.uri?.startsWith('file:') || snapshot.selected || !Array.isArray(value?.sections) || !LEVELS[level]) return;

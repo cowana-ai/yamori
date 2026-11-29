@@ -215,10 +215,9 @@ test('agents read the saved human plan from storage without a .yamori mirror', a
       { id: 'a', file: 'app/render.py', startLine: 1, endLine: 1, title: 'Lower cap', change: 'Use 60.', why: 'Shorter.', note: 'Keep validation.', before: 'Use 90.', after: 'Use 60.', status: 'todo' },
       { id: 'b', file: 'app/checker.py', startLine: 1, endLine: 2, title: 'Rejected change', change: 'Do not do this.', status: 'skipped' }
     ] } }));
-    const server = require('../../vscode/src/project/mcp').createServer({ store, root: f.root });
-    const list = await server.handle({ jsonrpc: '2.0', id: 1, method: 'tools/list' });
-    assert.ok(list.result.tools.some(tool => tool.name === 'get_plan'));
-    const call = async args => { const reply = await server.handle({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'get_plan', arguments: args } }); assert.ok(!reply.result.isError); const text = reply.result.content[0].text; return JSON.parse(text.slice(text.indexOf('\n') + 1)); };
+    const server = require('../src/mcp/editor-tools.cjs').createServer({ store, root: f.root });
+    assert.ok(server.tools.some(tool => tool.name === 'get_plan'));
+    const call = async args => { const reply = await server.call('get_plan', args); assert.ok(!reply.isError); const text = reply.content[0].text; return JSON.parse(text.slice(text.indexOf('\n') + 1)); };
     const plan = await call({}); assert.equal(plan.goal, 'Shorter videos'); assert.equal(plan.proposal, true); assert.equal(plan.steps.length, 1); assert.equal(plan.steps[0].comment, 'Keep validation.'); assert.equal(plan.steps[0].before, undefined);
     assert.deepEqual(plan.rejectedFiles, ['app/checker.py']);
     const full = await call({ include_pseudocode: true, include_skipped: true }); assert.equal(full.steps.length, 2); assert.equal(full.steps[0].proposed, 'Use 60.');
@@ -307,10 +306,10 @@ test('targeted MCP reads reach source beyond a capped overview and keep outside 
     await Promise.all(Array.from({ length: 505 }, (_, i) => fs.writeFile(path.join(repo, 'assets', 'a' + i + '.py'), 'VALUE = ' + i + '\n')));
     await fs.writeFile(path.join(repo, 'src', 'calculate.py'), 'def calculate():\n    return 42\n');
     const indexer = new project.Indexer(), capped = await project.scanFolder(repo, undefined, indexer); assert.equal(capped.files['src/calculate.py'], undefined);
-    const server = require('../../vscode/src/project/mcp').createServer({ root: repo, store });
+    const server = require('../src/mcp/editor-tools.cjs').createServer({ root: repo, store });
     const result = await server.call('read_source', { path: 'src/calculate.py', start_line: 1, end_line: 2 }); assert.equal(result.isError, undefined); assert.match(result.content[0].text, /return 42/);
     await fs.writeFile(path.join(store, 'plan.json'), JSON.stringify({ current: { steps: [{ file: 'src/calculate.py', startLine: 1, endLine: 2 }] } }));
-    const reopened = require('../../vscode/src/project/mcp').createServer({ root: repo, store }); await reopened.call('project_overview', {});
+    const reopened = require('../src/mcp/editor-tools.cjs').createServer({ root: repo, store }); await reopened.call('project_overview', {});
     assert.ok(JSON.parse(await fs.readFile(path.join(store, 'graph.json'), 'utf8')).files['src/calculate.py'], 'subsequent capped scans retain files used by the plan');
     await fs.writeFile(path.join(root, 'private.py'), 'PRIVATE_CONTENT'); await fs.symlink(path.join(root, 'private.py'), path.join(repo, 'src', 'outside.py'));
     const outside = await server.call('read_source', { path: 'src/outside.py' }); assert.equal(outside.isError, true); assert.doesNotMatch(outside.content[0].text, /PRIVATE_CONTENT/);
@@ -324,7 +323,7 @@ test('planning can verify local commit authorship without a shell or model turn'
     const { execFileSync } = require('node:child_process'), git = args => execFileSync('git', args, { cwd: root, stdio: 'pipe' });
     git(['init', '-q']); await fs.writeFile(path.join(root, 'source.py'), 'answer = 42\n'); git(['add', 'source.py']);
     git(['-c', 'user.name=Fixture Author', '-c', 'user.email=fixture@example.invalid', '-c', 'commit.gpgsign=false', 'commit', '-qm', 'Add source']);
-    const store = path.join(root, 'store'); await fs.mkdir(store); const server = require('../../vscode/src/project/mcp').createServer({ root, store });
+    const store = path.join(root, 'store'); await fs.mkdir(store); const server = require('../src/mcp/editor-tools.cjs').createServer({ root, store });
     const result = await server.call('git_history', { author: 'Fixture Author', limit: 2 }); assert.equal(result.isError, undefined); assert.match(result.content[0].text, /Fixture Author/); assert.match(result.content[0].text, /source.py/);
     const missing = await server.call('git_history', { author: 'Different Author' }); assert.match(missing.content[0].text, /No matching local commits/);
   } finally { await fs.rm(root, { recursive: true, force: true }); }
