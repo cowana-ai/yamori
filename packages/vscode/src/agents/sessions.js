@@ -15,7 +15,7 @@ module.exports = function agentSessions({ vscode, os, engine, connectionOptions,
   // A stable launcher in Yamori's storage starts the knowledge server from the
   // installed extension, so extension updates never break the registration.
   async function writeLauncher(context, api = vscode) {
-    const bin = path.join(context.globalStorageUri.fsPath, LAUNCHER.dir), cacheRoot = path.join(context.globalStorageUri.fsPath, LAUNCHER.cache);
+    const bin = path.join(context.globalStorageUri.fsPath, LAUNCHER.dir), cacheRoot = require('yamori/internal/paths').cacheDir();
     await fs.mkdir(bin, { recursive: true });
     const extension = context.extensionUri?.fsPath || paths.PACKAGE_DIR;
     await fs.writeFile(path.join(bin, LAUNCHER.current), JSON.stringify({ extension, cache: cacheRoot, updatedAt: Date.now() }));

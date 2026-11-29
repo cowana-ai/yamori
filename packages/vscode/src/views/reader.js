@@ -1,5 +1,5 @@
 'use strict';
-const { parseCard } = require('../ai/cards');
+const { parseCard } = require('yamori/internal/engine/cards');
 const { randomBytes } = require('node:crypto');
 const { LOGIC_STYLE, logicWorkspaceUI } = require('./logic-workspace');
 

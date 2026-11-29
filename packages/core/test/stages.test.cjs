@@ -2,7 +2,7 @@
 require('./helpers/user-dir.cjs');
 const test = require('node:test'), assert = require('node:assert/strict');
 const path = require('node:path');
-const project = require('../../vscode/src/project/graph');
+const project = require('../src/project/graph.cjs');
 const { StageDb, available } = require('../src/stages/db.ts');
 const { createRun } = require('../src/stages/budget.ts');
 const stages = require('../src/stages/generate.ts');
@@ -451,7 +451,7 @@ test('the How it works search is loose: word endings, one typo, same-meaning ver
 });
 
 test('a script that works outside functions gets steps: top-level sections named by their comments, run in order', () => {
-  const { scriptBlocks } = require('../../vscode/src/project/graph');
+  const { scriptBlocks } = require('../src/project/graph.cjs');
   const { callTree } = require('../src/stages/callgraph.ts');
   const { readJson, planSchema } = require('../src/stages/generate.ts');
   const text = ['"""', 'Prepare the data.', '"""', 'import os', 'size = 10', '', '# download the text', 'data = open("in.txt").read()', 'print(len(data))', '',

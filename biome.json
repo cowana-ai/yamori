@@ -15,11 +15,13 @@
       "**/*.json",
       "**/*.jsonc",
       "!**/vendor",
-      "!**/validation.min.js",
       "!**/test/fixtures",
       "!**/dist",
       "!.vsix-stage",
-      "!**/package.json"
+      "!**/package.json",
+      "!**/validation.min.*",
+      "!**/assets",
+      "!**/*.d.cts"
     ]
   },
   "formatter": {
@@ -69,7 +71,13 @@
         "packages/core/src/config/user-config.ts",
         "packages/core/test/*.test.cjs",
         "packages/core/test/helpers/**",
-        "scripts/bench-mcp/**"
+        "scripts/bench-mcp/**",
+        "packages/core/src/engine/**",
+        "packages/core/src/project/**",
+        "packages/core/src/storage/cache.cjs",
+        "!packages/vscode/src/adapters/**",
+        "!packages/vscode/test/adapters.test.js",
+        "!packages/vscode/test/helpers/storage-home.js"
       ],
       "formatter": {
         "enabled": false

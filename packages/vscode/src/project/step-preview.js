@@ -1,7 +1,7 @@
 'use strict';
 
 const { randomUUID } = require('node:crypto');
-const { hash } = require('../ai/engine');
+const { hash } = require('yamori/internal/engine/engine.cjs');
 const { PROPOSAL_SCHEMA, proposalPrompt, parseProposal, sourcePreview } = require('./reader-workspace');
 
 function createStepPreview(api, { scope, request, openPatch, changed, applied, activity, sourceUri }) {

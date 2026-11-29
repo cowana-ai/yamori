@@ -2,7 +2,7 @@
 require('./helpers/user-dir.cjs');
 const test = require('node:test'), assert = require('node:assert/strict');
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
-const project = require('../../vscode/src/project/graph');
+const project = require('../src/project/graph.cjs');
 const { available, openStageDb, closeStageDb, dbPath } = require('../src/stages/db.ts');
 const { createRun } = require('../src/stages/budget.ts');
 const stages = require('../src/stages/generate.ts');

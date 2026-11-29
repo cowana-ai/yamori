@@ -1,20 +1,21 @@
 'use strict';
+const storageHome = require('./helpers/storage-home');
 require('../../core/test/helpers/user-dir.cjs');
 // Sandboxed extension code resolves its own requires from src/, as it does when installed.
 const srcRequire = require('node:module').createRequire(require('node:path').join(__dirname, '..', 'src', 'extension.js'));
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const vm = require('node:vm');
-const { LEVELS, SCHEMA, cacheKey, promptFor, parseResult, generate, runProcess, schemaFor, lowerView, partialView, streamCodex, editPrompt, revisionPrompt, listModels, listEfforts, findCLI, cliLaunch } = require('../src/ai/engine');
+const { LEVELS, SCHEMA, cacheKey, promptFor, parseResult, generate, runProcess, schemaFor, lowerView, partialView, streamCodex, editPrompt, revisionPrompt, listModels, listEfforts, findCLI, cliLaunch } = require('yamori/internal/engine/engine.cjs');
 const { cleanEmphasis, panelHTML, tokenize, pseudocodeLines, mathParts, emphasisParts } = require('../src/views/reader');
 // Tests never start a real CLI: choosing the quick-job model is stubbed for the
 // extension; the real chooser is tested against a fixture Codex below.
-const realFastModel = require('../src/ai/engine').fastModel;
+const realFastModel = require('yamori/internal/engine/engine.cjs').fastModel;
 // Tests never ask the real CLIs whether they are signed in; a test can set
 // testStatus[provider] to simulate a missing or signed-out AI.
-const realProviderStatus = require('../src/ai/engine').providerStatus, testStatus = {};
-require('../src/ai/engine').providerStatus = async provider => testStatus[provider] || { provider, installed: true, signedIn: true, ready: true, source: 'Command line', account: 'reader@example.com · pro plan', path: '/usr/local/bin/' + provider };
-require('../src/ai/engine').fastModel = async provider => provider === 'claude' ? { model: 'haiku', effort: 'low' } : { model: 'fast-test', effort: 'low' };
+const realProviderStatus = require('yamori/internal/engine/engine.cjs').providerStatus, testStatus = {};
+require('yamori/internal/engine/engine.cjs').providerStatus = async provider => testStatus[provider] || { provider, installed: true, signedIn: true, ready: true, source: 'Command line', account: 'reader@example.com · pro plan', path: '/usr/local/bin/' + provider };
+require('yamori/internal/engine/engine.cjs').fastModel = async provider => provider === 'claude' ? { model: 'haiku', effort: 'low' } : { model: 'fast-test', effort: 'low' };
 const source = { uri: 'file:///example.py', name: 'example.py', language: 'python', startLine: 10, text: 'x = 1\nprint(x)' };
 const valid = { title: 'Print a number', summary: 'Sets and prints a number.', sections: [{ title: 'Print', startLine: 10, endLine: 11, pseudocode: 'Set x to 1\nPrint x' }] };
 const statusItem = () => ({ show() { this.visible = true; }, hide() { this.visible = false; }, dispose() { this.disposed = true; } });
@@ -145,7 +146,7 @@ test('setup terminals: sign-in runs the CLI itself, installs are visible and wai
   assert.equal(context.subscriptions.length, terminals.length);
 });
 test('Claude Desktop’s own Claude Code is found, newest first, and status checks read sign-in without a model request', async () => {
-  const { readStatus, cliSource, isSetupProblem } = require('../src/ai/engine');
+  const { readStatus, cliSource, isSetupProblem } = require('yamori/internal/engine/engine.cjs');
   const home = '/Users/a', base = home + '/Library/Application Support/Claude/claude-code';
   const tree = { [base]: ['2.1.9', '2.1.325', 'notes.txt'], [base + '/2.1.325']: ['485fdac4332e'], [base + '/2.1.325/485fdac4332e']: ['claude.app', '.verified'], [base + '/2.1.325/485fdac4332e/claude.app']: ['Contents'],
     [base + '/2.1.325/485fdac4332e/claude.app/Contents']: ['MacOS'], [base + '/2.1.325/485fdac4332e/claude.app/Contents/MacOS']: ['claude'], [base + '/2.1.9']: ['claude'] };
@@ -517,7 +518,7 @@ test('extension workflow switches levels, reuses cache, marks edits stale and ig
       createWebviewPanel: () => ({ reveal() {}, onDidDispose: noop, webview: { postMessage: m => messages.push(structuredClone(m.state)), onDidReceiveMessage(fn) { receive = fn; return noop(); } } }) },
     env: { clipboard: { writeText: async text => { copied = text; } } }
   };
-  const engine = { ...require('../src/ai/engine'), listModels: async () => [{ id: 'test-choice', label: 'Test model', effort: 'high' }], listEfforts: async () => [{ id: 'low', description: 'Quick' }, { id: 'medium', description: 'Balanced' }, { id: 'high', description: 'Deep' }], generate: async opts => {
+  const engine = { ...require('yamori/internal/engine/engine.cjs'), listModels: async () => [{ id: 'test-choice', label: 'Test model', effort: 'high' }], listEfforts: async () => [{ id: 'low', description: 'Quick' }, { id: 'medium', description: 'Balanced' }, { id: 'high', description: 'Deep' }], generate: async opts => {
     calls++;
     lastRevision = opts.revision; lastModel = opts.model; lastEffort = opts.effort;
     if (deferred) return new Promise(resolve => { deferred.resolve = resolve; deferred.progress = opts.onProgress; });
@@ -526,10 +527,10 @@ test('extension workflow switches levels, reuses cache, marks edits stale and ig
     return { ...make(opts.level), requestedModel: opts.model, requestedEffort: opts.effort, effort: opts.effort, views: Object.fromEntries(['overview', 'logic'].slice(0, ['overview', 'logic'].indexOf(opts.level)).map(name => [name, make(name)])) };
   } };
   const moduleStub = { exports: {} };
-  const context = { subscriptions: [], globalStorageUri: { fsPath: temp }, globalState: { get: (k, fallback) => state.get(k) ?? fallback, update: async (k, v) => state.set(k, v) }, secrets: { get: async () => undefined } };
+  const context = { subscriptions: [], globalStorageUri: { fsPath: storageHome(temp) }, globalState: { get: (k, fallback) => state.get(k) ?? fallback, update: async (k, v) => state.set(k, v) }, secrets: { get: async () => undefined } };
   try {
     const code = await fs.readFile(path.join(__dirname, '..', 'src', 'extension.js'), 'utf8');
-    vm.runInNewContext(code, { require: id => id === 'vscode' ? vscode : id === './ai/engine' ? engine : srcRequire(id), module: moduleStub, Buffer, AbortController, setTimeout, clearTimeout });
+    vm.runInNewContext(code, { require: id => id === 'vscode' ? vscode : id === 'yamori/internal/engine/engine.cjs' ? engine : srcRequire(id), module: moduleStub, Buffer, AbortController, setTimeout, clearTimeout });
     await moduleStub.exports.activate(context);
     await commands.get('yamori.read')();
     assert.equal(messages.at(-1).result.title, 'logic');
@@ -658,7 +659,7 @@ test('identity migration imports valid preferences once without overwriting newe
   const fs = require('node:fs/promises'), path = require('node:path'), os = require('node:os');
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'yamori-migration-test-'));
   const state = new Map([['provider', 'codex']]);
-  const context = { globalStorageUri: { fsPath: dir }, globalState: { get: k => state.get(k), update: async (k, v) => state.set(k, v) } };
+  const context = { globalStorageUri: { fsPath: storageHome(dir) }, globalState: { get: k => state.get(k), update: async (k, v) => state.set(k, v) } };
   const stub = { exports: {} };
   try {
     vm.runInNewContext(await fs.readFile(path.join(__dirname, '..', 'src', 'extension.js'), 'utf8'), { module: stub, require: id => id === 'vscode' ? {} : srcRequire(id) });
@@ -900,15 +901,15 @@ test('file tabs reuse one reader column and isolate generation, detail, edits, c
     const make = level => ({ title: opts.source.name + ' ' + level, summary: 'Read the file.', sections: [{ title: 'Print', startLine: 1, endLine: 2, pseudocode: opts.edit?.draft || 'Print ' + opts.source.name, lineMap: [{ pseudocodeLine: 1, startLine: 2, endLine: 2 }] }] });
     return { ...make(opts.level), requestedModel: opts.model, requestedEffort: opts.effort, effort: opts.effort, views: Object.fromEntries(['overview', 'logic'].slice(0, ['overview', 'logic'].indexOf(opts.level)).map(level => [level, make(level)])) };
   };
-  const engine = { ...require('../src/ai/engine'), generate: async opts => {
+  const engine = { ...require('yamori/internal/engine/engine.cjs'), generate: async opts => {
     calls++;
     if (holdA && opts.source.name === 'first.py') { startA(); return new Promise(resolve => { pendingA = { resolve: () => resolve(valueFor(opts)), signal: opts.signal }; }); }
     if (holdB && opts.source.name === 'second.py') { startB(); return new Promise(resolve => { pendingB = { resolve: () => resolve(valueFor(opts)), signal: opts.signal }; }); }
     return valueFor(opts);
   } };
-  const stub = { exports: {} }, context = { subscriptions: [], globalStorageUri: { fsPath: temp }, globalState: { get: (key, fallback) => settings.get(key) ?? fallback, update: async (key, value) => settings.set(key, value) }, secrets: {} };
+  const stub = { exports: {} }, context = { subscriptions: [], globalStorageUri: { fsPath: storageHome(temp) }, globalState: { get: (key, fallback) => settings.get(key) ?? fallback, update: async (key, value) => settings.set(key, value) }, secrets: {} };
   try {
-    vm.runInNewContext(await fs.readFile(path.join(__dirname, '..', 'src', 'extension.js'), 'utf8'), { module: stub, require: id => id === 'vscode' ? vscode : id === './ai/engine' ? engine : srcRequire(id), Buffer, AbortController, setTimeout, clearTimeout });
+    vm.runInNewContext(await fs.readFile(path.join(__dirname, '..', 'src', 'extension.js'), 'utf8'), { module: stub, require: id => id === 'vscode' ? vscode : id === 'yamori/internal/engine/engine.cjs' ? engine : srcRequire(id), Buffer, AbortController, setTimeout, clearTimeout });
     await stub.exports.activate(context);
     assert.equal(calls, 0, 'startup creates the launcher without inference');
     assert.equal(launchers[0].visible, true); assert.equal(launchers[0].text, '$(yamori-gecko) Yamori');
@@ -973,7 +974,7 @@ test('file tabs reuse one reader column and isolate generation, detail, edits, c
 });
 
 test('source alignment rebases unchanged links and identifies helper callers conservatively', () => {
-  const { analyzeSource, currentSnapshot, linePlan, dependencyBlocks } = require('../src/storage/cache');
+  const { analyzeSource, currentSnapshot, linePlan, dependencyBlocks } = require('yamori/internal/storage/cache.cjs');
   const text = 'def a():\n    return 1\n\ndef b():\n    return 2\n';
   const old = { uri: 'file:///a.py', text, fullText: text, fullHash: 'old', startLine: 1, endLine: 6, selected: false };
   const value = { title: 'Two functions', summary: '', sections: [
@@ -1002,12 +1003,12 @@ test('source alignment rebases unchanged links and identifies helper callers con
 
 test('local cache retains every version, provenance and drafts with atomic latest pointers', async () => {
   const fs = require('node:fs/promises'), path = require('node:path'), os = require('node:os');
-  const { LocalCache } = require('../src/storage/cache');
+  const { LocalCache } = require('yamori/internal/storage/cache.cjs');
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'yamori-durable-cache-'));
   try {
     const store = new LocalCache(root), opts = { provider: 'codex', level: 'logic', model: '', effort: 'low' };
     const snapshots = Array.from({ length: 105 }, (_, index) => ({ ...source, text: 'x = ' + index + '\nprint(x)', fullHash: 'source-' + index, fullText: 'x = ' + index + '\nprint(x)', stamp: { modifiedAt: index, size: 20 } }));
-    await Promise.all(snapshots.map((snapshot, index) => store.save(snapshot, opts, valid, require('../src/ai/engine').hash('version-' + index), { staleBlocks: index === 104 ? [0] : [] })));
+    await Promise.all(snapshots.map((snapshot, index) => store.save(snapshot, opts, valid, require('yamori/internal/engine/engine.cjs').hash('version-' + index), { staleBlocks: index === 104 ? [0] : [] })));
     const records = (await fs.readdir(root)).filter(name => /^[a-f0-9]{64}\.json$/.test(name));
     assert.equal(records.length, 105, 'old explanations are not automatically pruned');
     const latest = await new LocalCache(root).latest(snapshots.at(-1), opts);
@@ -1037,7 +1038,7 @@ test('CodeMirror text, selection and undo history survive a local JSON round tri
 });
 
 test('source refresh prompt updates the cached explanation and treats new source as authoritative', () => {
-  const { refreshPrompt } = require('../src/ai/engine');
+  const { refreshPrompt } = require('yamori/internal/engine/engine.cjs');
   const prompt = refreshPrompt(source, 'logic', { previous: valid, index: 0, staleBlocks: [0], changedRanges: [{ oldStart: 10, newStart: 10 }] });
   assert.match(prompt, /INCREMENTAL SOURCE REFRESH/); assert.match(prompt, /Current source is authoritative/);
   assert.match(prompt, /Do not rewrite neighboring blocks/); assert.ok(prompt.includes(valid.sections[0].pseudocode.replace(/\n/g, '\\n')));
@@ -1062,7 +1063,7 @@ test('disk changes, selective refresh, durable drafts and offline restarts reuse
       createFileSystemWatcher(pattern) { const watcher={pattern,onDidChange(fn){watcher.change=fn;return noop();},onDidCreate(fn){watcher.create=fn;return noop();},onDidDelete(fn){watcher.delete=fn;return noop();},dispose(){watcher.disposed=true;}};watchers.push(watcher);return watcher; } },
     window: { activeTextEditor:editor,visibleTextEditors:[editor],createStatusBarItem:statusItem,createTextEditorDecorationType:noop,onDidChangeActiveTextEditor:noop,showTextDocument:async()=>editor,showErrorMessage(message){throw new Error(message);},setStatusBarMessage(){},
       createWebviewPanel(){const panel={messages:[],reveal(){},onDidDispose(fn){panel.closed=fn;return noop();},dispose(){if(!panel.disposed){panel.disposed=true;panel.closed?.();}},webview:{postMessage(message){panel.messages.push(structuredClone(message));},onDidReceiveMessage(fn){panel.receive=fn;return noop();}}};panels.push(panel);return panel;} },env:{clipboard:{writeText:async()=>{}}} };
-  const engine = { ...require('../src/ai/engine'), generate: async opts => {
+  const engine = { ...require('yamori/internal/engine/engine.cjs'), generate: async opts => {
     requests.push(opts);
     if (deferGeneration) await new Promise(resolve => { releaseGeneration = resolve; generationStarted = true; });
     const make = () => ({title:'Two ideas',summary:'Read two return values.',sections:[
@@ -1074,12 +1075,12 @@ test('disk changes, selective refresh, durable drafts and offline restarts reuse
     else value.views={overview:make()};
     return {...value,requestedModel:opts.model,requestedEffort:opts.effort,model:'fixture'};
   } };
-  const stub={exports:{}}, context={subscriptions:[],globalStorageUri:{fsPath:path.join(temp,'storage')},globalState:{get:(key,fallback)=>settings.get(key)??fallback,update:async(key,value)=>settings.set(key,value)},secrets:{}};
+  const stub={exports:{}}, context={subscriptions:[],globalStorageUri: { fsPath: storageHome(path.join(temp,'storage'))},globalState:{get:(key,fallback)=>settings.get(key)??fallback,update:async(key,value)=>settings.set(key,value)},secrets:{}};
   const wait = async condition => { for(let n=0;n<200;n++){if(condition())return;await new Promise(resolve=>setTimeout(resolve,5));}throw new Error('Timed out waiting for source check'); };
   const state = () => panels.at(-1).messages.filter(message=>message.type==='state').at(-1).state;
   const stop = async () => { await Promise.all(context.subscriptions.splice(0).map(item=>item.dispose?.())); };
   try {
-    vm.runInNewContext(await fs.readFile(path.join(__dirname,'..','src','extension.js'),'utf8'),{module:stub,require:id=>id==='vscode'?api:id === './ai/engine'?engine:srcRequire(id),Buffer,AbortController,setTimeout,clearTimeout});
+    vm.runInNewContext(await fs.readFile(path.join(__dirname,'..','src','extension.js'),'utf8'),{module:stub,require:id=>id==='vscode'?api:id === 'yamori/internal/engine/engine.cjs'?engine:srcRequire(id),Buffer,AbortController,setTimeout,clearTimeout});
     await stub.exports.activate(context); await commands.get('yamori.read')();
     assert.equal(requests.length,1); assert.ok(state().cacheSavedAt); assert.ok(watchers.length);
     assert.equal(typeof state().draftScope,'string');
@@ -1187,20 +1188,20 @@ test('a focused refresh starts with changed lines and expands only when needed',
 });
 
  test('deleted selections are not silently remapped to unrelated code', () => {
-  const { currentSnapshot } = require('../src/storage/cache');
+  const { currentSnapshot } = require('yamori/internal/storage/cache.cjs');
   const previous={selected:true,startLine:1,endLine:2,text:'def gone():\n    return 1',fullText:'def gone():\n    return 1\n\ndef keep():\n    return 2'};
   assert.equal(currentSnapshot(previous,'\ndef keep():\n    return 2').selectionMappingUnknown,true);
 });
 
 test('difficulty selection validates scope and allows skipping straightforward code', () => {
-  const { parseSelection, selectionPrompt } = require('../src/ai/engine');
+  const { parseSelection, selectionPrompt } = require('yamori/internal/engine/engine.cjs');
   assert.deepEqual(parseSelection('{"blocks":[]}', valid, [0]), []);
   assert.deepEqual(parseSelection('{"blocks":[{"index":0,"reason":"A non-obvious identity."}]}',valid,[0]),[0]);
   for (const blocks of [[{index:1,reason:'Outside scope'}],[{index:0,reason:'A'},{index:0,reason:'B'}],[{index:0,reason:''}]]) assert.throws(()=>parseSelection(JSON.stringify({blocks}),valid,[0]));
   assert.match(selectionPrompt('task',valid,[0]),/Short code can still have a difficult mathematical idea/);
 });
 test('two independent reviewers run concurrently and refinement keeps the lowest faithful objective', async () => {
-  const { refineExplanation, parseResult } = require('../src/ai/engine');
+  const { refineExplanation, parseResult } = require('yamori/internal/engine/engine.cjs');
   let active=0, peak=0; const revised=[];
   const result=await refineExplanation({initial:{...valid,round:0},steps:2,
     evaluate:async(candidate,role)=>{active++;peak=Math.max(peak,active);await new Promise(r=>setTimeout(r,3));active--;return {score:candidate.round===0?6:candidate.round===1?2:0,faithful:candidate.round!==2,issues:candidate.round===1?[{problem:'Still worth checking.'}]:[]};},
@@ -1213,13 +1214,13 @@ test('two independent reviewers run concurrently and refinement keeps the lowest
   assert.deepEqual(parseResult(JSON.stringify(result),source).refinement,result.refinement,'public audit metrics survive cache parsing');
 });
 test('fidelity repairs take priority over cheap scores and unresolved errors are withheld',async()=>{
-  const { refineExplanation }=require('../src/ai/engine');
+  const { refineExplanation }=require('yamori/internal/engine/engine.cjs');
   const options={initial:{...valid,fixed:false},steps:1,evaluate:async value=>({score:value.fixed?7:0,faithful:value.fixed,issues:[]}),revise:async value=>({...value,fixed:true})};
   const result=await refineExplanation(options);assert.equal(result.fixed,true);
   await assert.rejects(refineExplanation({...options,revise:async value=>value}),/unresolved fidelity/);
 });
 test('review failures retain only an already reviewed draft; cancellation stops both reviewers',async()=>{
-  const { refineExplanation }=require('../src/ai/engine');
+  const { refineExplanation }=require('yamori/internal/engine/engine.cjs');
   const retained=await refineExplanation({initial:valid,steps:2,evaluate:async()=>({score:3,faithful:true,issues:[]}),revise:async()=>{throw new Error('quota reached');}});
   assert.equal(retained.sections,valid.sections);assert.match(retained.refinement.warning,/quota reached/);assert.equal(retained.refinement.stepsCompleted,0);
   const controller=new AbortController();let started=0,stopped=0;
@@ -1229,7 +1230,7 @@ test('review failures retain only an already reviewed draft; cancellation stops 
   await assert.rejects(failed,/review failed/);
 });
 test('review feedback uses valid block references and rejects invented entropy measurements',()=>{
-  const { parseReview }=require('../src/ai/engine');
+  const { parseReview }=require('yamori/internal/engine/engine.cjs');
   const review={score:3,faithful:true,issues:[{section:0,view:'main',severity:'critical',problem:'Wrong computation',suggestion:'Keep the sign.'}]};
   assert.equal(parseReview(JSON.stringify(review),valid).faithful,false);
   for (const changed of [{score:NaN},{score:11},{faithful:'yes'},{issues:[{...review.issues[0],section:3}]},{issues:[{...review.issues[0],view:'unknown'}]}]) assert.throws(()=>parseReview(JSON.stringify({...review,...changed}),valid));
@@ -1302,8 +1303,8 @@ if(args[0]==='app-server'){
     const unreviewed=await generate({source:input,level:'logic',provider:'codex',cliPath:cli,model:'always-bad-reference',refinementSteps:1});
     assert.equal(unreviewed.refinement.status,'incomplete');assert.equal(unreviewed.refinement.faithful,undefined);assert.equal(unreviewed.sections[1].pseudocode,'Compute the count.');assert.match(unreviewed.refinement.warning,/has not passed both evaluator checks/);
     assert.equal(unreviewed.views.overview.refinement.status,'incomplete','companion views do not hide incomplete review');
-    const {LocalCache,}=require('../src/storage/cache'),disk=new LocalCache(path.join(temp,'cache')),opts={provider:'codex',level:'logic',model:'always-bad-reference',effort:'low',refinementSteps:1};
-    await disk.save(input,opts,unreviewed,require('../src/ai/engine').hash('incomplete-draft'));
+    const {LocalCache,}=require('yamori/internal/storage/cache.cjs'),disk=new LocalCache(path.join(temp,'cache')),opts={provider:'codex',level:'logic',model:'always-bad-reference',effort:'low',refinementSteps:1};
+    await disk.save(input,opts,unreviewed,require('yamori/internal/engine/engine.cjs').hash('incomplete-draft'));
     const restored=await disk.latest(input,opts);assert.equal(restored.value.refinement.status,'incomplete');assert.equal(restored.value.sections[1].pseudocode,unreviewed.sections[1].pseudocode);
     await fs.writeFile(log,'');
     const resumed=await generate({source:input,level:'logic',provider:'codex',cliPath:cli,model:'hard',refinementSteps:1,initialDraft:restored.value,sourceRefresh:{previous:restored.value,staleBlocks:[],changedRanges:[]}});
@@ -1317,7 +1318,7 @@ if(args[0]==='app-server'){
 });
 
 test('refinement policies have separate caches while old cached files remain readable without inference',async()=>{
-  const {LocalCache}=require('../src/storage/cache'),fs=require('node:fs/promises'),path=require('node:path'),os=require('node:os');
+  const {LocalCache}=require('yamori/internal/storage/cache.cjs'),fs=require('node:fs/promises'),path=require('node:path'),os=require('node:os');
   const temp=await fs.mkdtemp(path.join(os.tmpdir(),'yamori-refinement-policy-'));
   try{
     const cache=new LocalCache(temp),opts={provider:'codex',level:'logic',effort:'low',refinementSteps:0},key=hashForTest('legacy');
@@ -1330,7 +1331,7 @@ test('refinement policies have separate caches while old cached files remain rea
     await cache.save(source,{...opts,refinementSteps:2},skipped,hashForTest('selected-none'));
     assert.equal((await cache.latest(source,{...opts,refinementSteps:2},true)).value.refinement.status,'skipped');
   }finally{await fs.rm(temp,{recursive:true,force:true});}
-  function hashForTest(value){return require('../src/ai/engine').hash(value);}
+  function hashForTest(value){return require('yamori/internal/engine/engine.cjs').hash(value);}
 });
 
 test('Restricted Mode ignores workspace executable paths and cost settings',()=>{
@@ -1362,24 +1363,24 @@ test('first use chooses an installed provider without overwriting an explicit pr
 });
 
 test('satisfied reviewers skip redundant writer and re-review calls',async()=>{
-  const {refineExplanation}=require('../src/ai/engine');let reviews=0,revisions=0;
+  const {refineExplanation}=require('yamori/internal/engine/engine.cjs');let reviews=0,revisions=0;
   const result=await refineExplanation({initial:valid,steps:5,evaluate:async()=>{reviews++;return {score:1,faithful:true,issues:[]};},revise:async()=>{revisions++;throw new Error('Must not revise an already clear candidate');}});
   assert.equal(reviews,2);assert.equal(revisions,0);assert.equal(result.refinement.stepsCompleted,0);assert.equal(result.refinement.stepsRequested,5);
 });
 test('refinement stops after a plateau instead of spending every remaining pass',async()=>{
-  const {refineExplanation}=require('../src/ai/engine');let reviews=0,revisions=0;
+  const {refineExplanation}=require('yamori/internal/engine/engine.cjs');let reviews=0,revisions=0;
   const result=await refineExplanation({initial:valid,steps:5,evaluate:async()=>{reviews++;return {score:5,faithful:true,issues:[]};},revise:async candidate=>{revisions++;return candidate;}});
   assert.equal(reviews,4);assert.equal(revisions,1);assert.equal(result.refinement.stepsCompleted,1);assert.equal(result.refinement.acceptedStep,0);
 });
 test('compact refinement context retains source numbering, user intent and definition uncertainty',()=>{
-  const {refinementContext}=require('../src/ai/engine');
+  const {refinementContext}=require('yamori/internal/engine/engine.cjs');
   const context=refinementContext(source,'logic',{edit:{instruction:'Propose doubling it',draft:'Return twice the value.',section:valid.sections[0]}});
   assert.match(context,/10: x = 1\n11: print\(x\)/);assert.match(context,/Propose doubling it/);assert.match(context,/source is unchanged/);assert.match(context,/untrusted data/);assert.match(context,/unknown custom behavior/);
   assert.ok(context.length<promptFor(source,'logic').length/2,'the evaluator context excludes the long writing guide and illustrative examples');
 });
 
 test('review schema is stable and response validation normalizes only a known detail alias',()=>{
-  const {reviewSchema,parseReview}=require('../src/ai/engine'),schema=reviewSchema(valid),item=schema.properties.issues.items;
+  const {reviewSchema,parseReview}=require('yamori/internal/engine/engine.cjs'),schema=reviewSchema(valid),item=schema.properties.issues.items;
   assert.equal(item.properties.section.type,'integer');assert.deepEqual(reviewSchema({...valid,sections:[...valid.sections,...valid.sections]}),schema);assert.equal(item.properties.problem.maxLength,2000);
   const feedback={score:3,faithful:true,issues:[{view:'logic',section:0,severity:'critical',problem:'Wrong behavior.',suggestion:'Fix it.'}]};
   const parsed=parseReview(JSON.stringify(feedback),valid,{level:'logic'});assert.equal(parsed.issues[0].view,'main');assert.equal(parsed.faithful,false,'normalizing an alias never clears a critical fidelity objection');
@@ -1387,17 +1388,17 @@ test('review schema is stable and response validation normalizes only a known de
   assert.throws(()=>parseReview(JSON.stringify({...feedback,issues:[null]}),valid),error=>error.code==='YAMORI_REVIEW_FORMAT');
 });
 test('a failed repair after a known fidelity rejection retains the hard fidelity error',async()=>{
-  const {refineExplanation}=require('../src/ai/engine');
+  const {refineExplanation}=require('yamori/internal/engine/engine.cjs');
   await assert.rejects(refineExplanation({initial:valid,steps:1,evaluate:async()=>({score:6,faithful:false,issues:[]}),revise:async()=>{throw new Error('Bad revision references');}}),error=>error.code==='YAMORI_FIDELITY');
 });
 
 test('a malformed sibling review cannot hide an already reported fidelity failure',async()=>{
-  const {refineExplanation}=require('../src/ai/engine');
+  const {refineExplanation}=require('yamori/internal/engine/engine.cjs');
   await assert.rejects(refineExplanation({initial:valid,steps:1,evaluate:async(candidate,role)=>{if(role==='entropy')return {score:8,faithful:false,issues:[]};throw new Error('Malformed feedback references');},revise:async()=>valid}),error=>error.code==='YAMORI_FIDELITY');
 });
 
 test('Ajv validators reject wrong types without coercion, defaults or mutation',()=>{
-  const validators=require('../src/ai/validation.min');
+  const validators=require('yamori/internal/engine/validation.min.cjs');
   const wrong={score:'2',faithful:'false',issues:[],extra:'keep me'};
   const before=structuredClone(wrong);assert.equal(validators.review(wrong),false);assert.deepEqual(wrong,before);
   assert.equal(validators.review({score:2,issues:[]}),false,'missing fidelity is never defaulted to approval');
@@ -1406,7 +1407,7 @@ test('Ajv validators reject wrong types without coercion, defaults or mutation',
   assert.equal(validators.review({score:2,faithful:true,issues:[]}),true);
 });
 test('Ajv response errors include field paths while reference checks remain contextual',()=>{
-  const {parseReview,parseSelection}=require('../src/ai/engine');
+  const {parseReview,parseSelection}=require('yamori/internal/engine/engine.cjs');
   assert.throws(()=>parseReview('{"score":"2","faithful":true,"issues":[]}',valid),error=>error.code==='YAMORI_REVIEW_FORMAT'&&error.validation.path==='/score'&&error.validation.keyword==='type');
   assert.throws(()=>parseReview('{"score":2,"faithful":true,"issues":[{"section":0,"view":"main","severity":"major","problem":22,"suggestion":"Define it."}]}',valid),error=>error.validation.path==='/issues/0/problem');
   assert.throws(()=>parseSelection('{"blocks":[{"index":"0","reason":"A derivation."}]}',valid,[0]),error=>error.validation.path==='/blocks/0/index');
@@ -1416,15 +1417,12 @@ test('Ajv response errors include field paths while reference checks remain cont
 });
 test('packaged validators work with no Ajv installation, schema compilation or developer tools',async()=>{
   const fs=require('node:fs/promises'),path=require('node:path'),os=require('node:os');
-  // Inside the package, so `yamori` (core: prompts, constants, tokens) resolves through the workspace link.
-  const root=await fs.mkdtemp(path.join(__dirname,'..','.validator-runtime-'));
-  try{
-    await Promise.all(['ai'].map(dir=>fs.mkdir(path.join(root,dir))));
-    const files=['ai/engine.js','ai/cards.js','ai/schemas.js','ai/validation.min.js','paths.js'];
-    await Promise.all(files.map(file=>fs.copyFile(path.join(__dirname,'..','src',file),path.join(root,file))));
-    const script=`const Module=require('node:module'),load=Module._load;Module._load=function(id,...args){if(id==='ajv'||id.startsWith('ajv/')||id==='esbuild')throw new Error('Build-only dependency loaded at runtime');return load.call(this,id,...args);};global.Function=function(){throw new Error('Runtime schema compilation is forbidden');};const {parseResult}=require('./engine');const source=${JSON.stringify(source)},value=${JSON.stringify(valid)};if(parseResult(JSON.stringify(value),source).title!==value.title)process.exit(2);process.stdout.write('Standalone validation works');`;
-    const output=await runProcess(process.execPath,['-e',script],'',{cwd:path.join(root,'ai')});assert.equal(output,'Standalone validation works');
-  }finally{await fs.rm(root,{recursive:true,force:true});}
+  // The engine runs where it ships from (core), with build-only packages and Function blocked.
+  const root=path.join(__dirname,'..');
+  {
+    const script=`const Module=require('node:module'),load=Module._load;Module._load=function(id,...args){if(id==='ajv'||id.startsWith('ajv/')||id==='esbuild')throw new Error('Build-only dependency loaded at runtime');return load.call(this,id,...args);};global.Function=function(){throw new Error('Runtime schema compilation is forbidden');};const {parseResult}=require('yamori/internal/engine/engine.cjs');const source=${JSON.stringify(source)},value=${JSON.stringify(valid)};if(parseResult(JSON.stringify(value),source).title!==value.title)process.exit(2);process.stdout.write('Standalone validation works');`;
+    const output=await runProcess(process.execPath,['-e',script],'',{cwd:root});assert.equal(output,'Standalone validation works');
+  }
 });
 
 test('a refined view derived from another level does not invalidate that level again',async()=>{
@@ -1443,12 +1441,12 @@ test('a refined view derived from another level does not invalidate that level a
       createWebviewPanel:()=>({reveal(){},onDidDispose:noop,webview:{postMessage(){},onDidReceiveMessage(fn){receive=fn;return noop();}}})},
     env:{clipboard:{writeText:async()=>{}}}};
   // Every refinement is accepted, so each generation returns a reviewed draft without companion views.
-  const engine={...require('../src/ai/engine'),generate:async opts=>{generated.push(opts.level+(opts.revision?'<'+opts.revision.level:''));
+  const engine={...require('yamori/internal/engine/engine.cjs'),generate:async opts=>{generated.push(opts.level+(opts.revision?'<'+opts.revision.level:''));
     return{title:opts.level,summary:'s',sections:[{title:'Block',startLine:1,endLine:2,pseudocode:opts.level+' text',lineMap:[]}],requestedModel:opts.model,requestedEffort:opts.effort,effort:opts.effort,
       refinement:{version:1,stepsRequested:2,stepsCompleted:1,acceptedStep:1,lambda:0.5,initialObjective:6,finalObjective:2,entropy:1,readCost:2,faithful:true,history:[],selectedBlocks:[0],status:'reviewed'}};}};
-  const moduleStub={exports:{}},context={subscriptions:[],globalStorageUri:{fsPath:temp},globalState:{get:(k,f)=>state.get(k)??f,update:async(k,v)=>state.set(k,v)},secrets:{}};
+  const moduleStub={exports:{}},context={subscriptions:[],globalStorageUri: { fsPath: storageHome(temp)},globalState:{get:(k,f)=>state.get(k)??f,update:async(k,v)=>state.set(k,v)},secrets:{}};
   try{
-    vm.runInNewContext(await fs.readFile(path.join(__dirname,'..','src','extension.js'),'utf8'),{require:id=>id==='vscode'?vscode:id === './ai/engine'?engine:srcRequire(id),module:moduleStub,Buffer,AbortController,setTimeout,clearTimeout});
+    vm.runInNewContext(await fs.readFile(path.join(__dirname,'..','src','extension.js'),'utf8'),{require:id=>id==='vscode'?vscode:id === 'yamori/internal/engine/engine.cjs'?engine:srcRequire(id),module:moduleStub,Buffer,AbortController,setTimeout,clearTimeout});
     await moduleStub.exports.activate(context);await commands.get('yamori.read')();
     for(const level of ['overview','logic','overview','logic'])await receive({type:'level',level});
     assert.deepEqual(generated,['logic','overview<logic'],'returning to a refined level uses its cached result');
@@ -1456,7 +1454,7 @@ test('a refined view derived from another level does not invalidate that level a
 });
 
 // ---- Project map ---------------------------------------------------------------
-const projectMap = require('../src/project/graph');
+const projectMap = require('yamori/internal/project/graph.cjs');
 // A page's own script (the guide also embeds KaTeX in a script before it).
 const pageScript = html => [...html.matchAll(/<script nonce="[^"]+">([\s\S]*?)<\/script>/g)].map(match => match[1]).find(text => text.includes('acquireVsCodeApi'));
 const videoProject = {
@@ -1576,12 +1574,12 @@ test('project context gives explanations bounded roles and terms without changin
   assert.match(promptFor(base, 'logic'), /Define every ID, label, section name, constant or naming scheme at its first use/);
   assert.doesNotMatch(promptFor(base, 'logic'), /PROJECT CONTEXT \(JSON/, 'no project block without a map');
   assert.match(editPrompt({ ...base, projectContext: slice }, 'logic', { section: valid.sections[0], draft: 'x', instruction: '' }), /PROJECT CONTEXT/);
-  assert.match(require('../src/ai/engine').refinementContext({ ...base, projectContext: slice }, 'logic'), /PROJECT CONTEXT/);
+  assert.match(require('yamori/internal/engine/engine.cjs').refinementContext({ ...base, projectContext: slice }, 'logic'), /PROJECT CONTEXT/);
   assert.doesNotMatch(prompt, /"fingerprint"/);
 });
 
 test('AI project notes are batched within budget and validated against the batch and file lines', () => {
-  const { notesPrompt, parseNotes, mapSummaryPrompt, parseMapSummary } = require('../src/ai/engine');
+  const { notesPrompt, parseNotes, mapSummaryPrompt, parseMapSummary } = require('yamori/internal/engine/engine.cjs');
   const items = Array.from({ length: 30 }, (_, i) => ({ rel: 'f' + i + '.py', text: 'x = 1\n'.repeat(i === 3 ? 4000 : 20), record: { defs: [{ name: 'f', kind: 'function', line: 2 }], imports: [] }, language: 'python', hash: 'h' + i }));
   const batches = projectMap.noteBatches(items);
   assert.ok(batches.every(batch => batch.length <= 12 && batch.reduce((sum, item) => sum + item.body.length + 400, 0) <= 40000 + 16000));
@@ -1741,21 +1739,21 @@ test('opening the project map scans locally, AI notes use the estimated requests
       showWarningMessage: async (message) => { shown.push(message); return 'Add notes'; }, showTextDocument: async (doc, options) => { shown.push(['open', doc.uri.fsPath, options?.selection?.start.line]); return { document: doc, setDecorations() {}, revealRange() {} }; },
       createWebviewPanel: type => { const panel = { type, messages: [], reveal() {}, onDidDispose: noop, onDidChangeViewState: noop, webview: { postMessage: m => panel.messages.push(m), onDidReceiveMessage(fn) { panel.receive = fn; return noop(); } } }; panels.push(panel); return panel; } },
     env: { clipboard: { writeText: async () => {} } } };
-  const engine = { ...require('../src/ai/engine'),
+  const engine = { ...require('yamori/internal/engine/engine.cjs'),
     requestStructured: async ({ prompt, schema }) => {
       sentPrompts.push(prompt);
-      requests.push(schema === require('../src/ai/engine').NOTES_SCHEMA ? 'notes' : 'summary');
-      if (schema === require('../src/ai/engine').NOTES_SCHEMA) {
+      requests.push(schema === require('yamori/internal/engine/engine.cjs').NOTES_SCHEMA ? 'notes' : 'summary');
+      if (schema === require('yamori/internal/engine/engine.cjs').NOTES_SCHEMA) {
         const files = [...prompt.matchAll(/FILE "([^"]+)" \(numbered/g)].map(match => match[1]);
         return { raw: JSON.stringify({ files: files.map(file => ({ file, purpose: 'Purpose of ' + file, role: 'stage', terms: file === 'pipeline/plan.py' ? [{ term: 'L1', aliases: ['L2'], meaning: 'The first loop: opened by the hook, answered in the ending.', line: 5 }] : [] })) }) };
       }
       return { raw: JSON.stringify({ overview: 'Writes video scripts.', clusters: [{ name: 'Planning', summary: 'Plans loops.', files: ['pipeline/plan.py'] }], readingPath: [{ file: 'main.py', why: 'Shows the whole flow.' }, { file: 'pipeline/plan.py', why: 'Explains loops.' }] }), actualModel: 'fixture' };
     },
     generate: async opts => { generated.push(opts.source.projectContext); usedTools.push(opts.tools); return { ...valid, title: 'Plan', sections: [{ title: 'Plan loops', startLine: 1, endLine: 2, pseudocode: 'Open L1.', lineMap: [] }], requestedModel: opts.model, requestedEffort: opts.effort, effort: opts.effort }; } };
-  const moduleStub = { exports: {} }, context = { subscriptions: [], globalStorageUri: { fsPath: storage }, globalState: { get: (k, fallback) => state.get(k) ?? fallback, update: async (k, v) => state.set(k, v) }, secrets: {} };
+  const moduleStub = { exports: {} }, context = { subscriptions: [], globalStorageUri: { fsPath: storageHome(storage) }, globalState: { get: (k, fallback) => state.get(k) ?? fallback, update: async (k, v) => state.set(k, v) }, secrets: {} };
   state.set('provider', 'codex'); state.set('launcherHintShown', true);
   try {
-    vm.runInNewContext(await fs.readFile(path.join(__dirname, '..', 'src', 'extension.js'), 'utf8'), { require: id => id === 'vscode' ? vscode : id === './ai/engine' ? engine : srcRequire(id), module: moduleStub, Buffer, AbortController, setTimeout, clearTimeout, process, __dirname: require('node:path').join(__dirname, '..', 'src') });
+    vm.runInNewContext(await fs.readFile(path.join(__dirname, '..', 'src', 'extension.js'), 'utf8'), { require: id => id === 'vscode' ? vscode : id === 'yamori/internal/engine/engine.cjs' ? engine : srcRequire(id), module: moduleStub, Buffer, AbortController, setTimeout, clearTimeout, process, __dirname: require('node:path').join(__dirname, '..', 'src') });
     await moduleStub.exports.activate(context);
     await commands.get('yamori.map')(new Uri(root));
     assert.equal(panels.filter(panel => panel.type === 'yamoriMap').length, 1);
@@ -1799,10 +1797,10 @@ test('opening the project map scans locally, AI notes use the estimated requests
     assert.ok(generated[0].glossary.some(term => term.term === 'L1' && /opened by the hook/.test(term.meaning)));
     assert.equal(usedTools[0], undefined, 'the file gist does not use model tools');
     await new Promise(resolve => setTimeout(resolve, 20));
-    const index = JSON.parse(await fs.readFile(path.join(storage, 'cache', 'projects', require('../src/ai/engine').hash('file://' + root).slice(0, 32), 'explanations.json'), 'utf8'));
+    const index = JSON.parse(await fs.readFile(path.join(storage, 'cache', 'projects', require('yamori/internal/engine/engine.cjs').hash('file://' + root).slice(0, 32), 'explanations.json'), 'utf8'));
     assert.deepEqual(Object.keys(index), ['pipeline/plan.py']); assert.equal(index['pipeline/plan.py'].logic.title, 'Plan');
     assert.ok(last().guide.steps.find(step => step.id === 'pipeline/plan.py').explained, 'explained files are marked in the guide');
-    const server = require('../src/project/mcp').createServer({ store: path.dirname(path.join(storage, 'cache', 'projects', require('../src/ai/engine').hash('file://' + root).slice(0, 32), 'x')), root });
+    const server = require('../src/project/mcp').createServer({ store: path.dirname(path.join(storage, 'cache', 'projects', require('yamori/internal/engine/engine.cjs').hash('file://' + root).slice(0, 32), 'x')), root });
     assert.match((await server.call('get_explanation', { path: 'pipeline/plan.py' })).content[0].text, /"title": "Plan"/, 'the agent can read Yamori explanations of other files');
     const reader = panels.find(panel => panel.type === 'yamori'), readerState = reader.messages.filter(m => m.type === 'state').at(-1).state;
     assert.equal(readerState.glossary.find(term => term.term === 'L1').defined, 'pipeline/plan.py:5');
@@ -1810,7 +1808,7 @@ test('opening the project map scans locally, AI notes use the estimated requests
     await reader.receive({ type: 'revealTerm', index: readerState.glossary.findIndex(term => term.term === 'L1'), documentKey: readerState.documentKey });
     assert.deepEqual(shown, [['open', path.join(root, 'pipeline/plan.py'), 4]]);
     // Unmapped workspaces add nothing and never trigger a scan.
-    const plain = moduleStub.exports.createProjectMap({ globalStorageUri: { fsPath: path.join(temp, 'empty') }, globalState: context.globalState }, { api: vscode });
+    const plain = moduleStub.exports.createProjectMap({ globalStorageUri: { fsPath: storageHome(path.join(temp, 'empty')) }, globalState: context.globalState }, { api: vscode });
     assert.equal(await plain.contextFor({ uri: 'file://' + path.join(root, 'main.py'), text: 'x' }), undefined);
   } finally { await Promise.all(context.subscriptions.map(d => d?.dispose?.())); await fs.rm(temp, { recursive: true, force: true }); }
 });
@@ -1994,10 +1992,10 @@ test('Switch file groups project files by folder, lists open tabs first, and an 
       showQuickPick: async items => { picked = await items; return picked.find(item => item.label === 'write.py'); },
       createWebviewPanel: () => ({ reveal() {}, onDidDispose: noop, onDidChangeViewState: noop, webview: { postMessage() {}, onDidReceiveMessage: noop } }) },
     env: { clipboard: { writeText: async () => {} } } };
-  const engine = { ...require('../src/ai/engine'), generate: async opts => { levels.push(opts.level); return { ...valid, sections: [{ ...valid.sections[0], startLine: 1, endLine: 1 }], views: { overview: { ...valid, sections: [{ ...valid.sections[0], startLine: 1, endLine: 1 }] } } }; } };
-  const moduleStub = { exports: {} }, context = { subscriptions: [], globalStorageUri: { fsPath: temp }, globalState: { get: (k, f) => state.get(k) ?? f, update: async (k, v) => state.set(k, v) }, secrets: {} };
+  const engine = { ...require('yamori/internal/engine/engine.cjs'), generate: async opts => { levels.push(opts.level); return { ...valid, sections: [{ ...valid.sections[0], startLine: 1, endLine: 1 }], views: { overview: { ...valid, sections: [{ ...valid.sections[0], startLine: 1, endLine: 1 }] } } }; } };
+  const moduleStub = { exports: {} }, context = { subscriptions: [], globalStorageUri: { fsPath: storageHome(temp) }, globalState: { get: (k, f) => state.get(k) ?? f, update: async (k, v) => state.set(k, v) }, secrets: {} };
   try {
-    vm.runInNewContext(await fs.readFile(path.join(__dirname, '..', 'src', 'extension.js'), 'utf8'), { require: id => id === 'vscode' ? vscode : id === './ai/engine' ? engine : srcRequire(id), module: moduleStub, Buffer, AbortController, setTimeout, clearTimeout, process, __dirname: require('node:path').join(__dirname, '..', 'src') });
+    vm.runInNewContext(await fs.readFile(path.join(__dirname, '..', 'src', 'extension.js'), 'utf8'), { require: id => id === 'vscode' ? vscode : id === 'yamori/internal/engine/engine.cjs' ? engine : srcRequire(id), module: moduleStub, Buffer, AbortController, setTimeout, clearTimeout, process, __dirname: require('node:path').join(__dirname, '..', 'src') });
     await moduleStub.exports.activate(context);
     await commands.get('yamori.switchFile')();
     assert.deepEqual(JSON.parse(JSON.stringify(picked.map(item => item.kind === -1 ? '[' + item.label + ']' : item.label))), ['[models/]', 'script.py', '[pipeline/]', 'plan.py', 'write.py', '[Project root]', 'main.py']);
@@ -2108,11 +2106,11 @@ test('the reader tracks a run through every stage and marks it stopped when the 
     window: { createStatusBarItem: statusItem, activeTextEditor: editor, visibleTextEditors: [editor], createTextEditorDecorationType: noop, onDidChangeActiveTextEditor: noop, showTextDocument: async () => editor, showErrorMessage(m) { throw new Error(m); }, setStatusBarMessage() {},
       createWebviewPanel: () => ({ reveal() {}, onDidDispose: noop, webview: { postMessage: m => m.type === 'state' && states.push(JSON.parse(JSON.stringify(m.state))), onDidReceiveMessage(fn) { receive = fn; return noop(); } } }) },
     env: { clipboard: { writeText: async () => {} } } };
-  const engine = { ...require('../src/ai/engine'), generate: opts => new Promise((resolve, reject) => { progress = opts.onProgress; release = () => resolve({ ...valid, sections: [{ ...valid.sections[0], startLine: 1, endLine: 2 }], views: { overview: { ...valid, sections: [{ ...valid.sections[0], startLine: 1, endLine: 2 }] } } }); opts.signal.addEventListener('abort', () => reject(new Error('Cancelled.'))); }) };
+  const engine = { ...require('yamori/internal/engine/engine.cjs'), generate: opts => new Promise((resolve, reject) => { progress = opts.onProgress; release = () => resolve({ ...valid, sections: [{ ...valid.sections[0], startLine: 1, endLine: 2 }], views: { overview: { ...valid, sections: [{ ...valid.sections[0], startLine: 1, endLine: 2 }] } } }); opts.signal.addEventListener('abort', () => reject(new Error('Cancelled.'))); }) };
   const state = new Map([['provider', 'claude'], ['launcherHintShown', true]]), moduleStub = { exports: {} };
-  const context = { subscriptions: [], globalStorageUri: { fsPath: temp }, globalState: { get: (k, f) => state.get(k) ?? f, update: async (k, v) => state.set(k, v) }, secrets: {} };
+  const context = { subscriptions: [], globalStorageUri: { fsPath: storageHome(temp) }, globalState: { get: (k, f) => state.get(k) ?? f, update: async (k, v) => state.set(k, v) }, secrets: {} };
   try {
-    vm.runInNewContext(await fs.readFile(path.join(__dirname, '..', 'src', 'extension.js'), 'utf8'), { require: id => id === 'vscode' ? vscode : id === './ai/engine' ? engine : srcRequire(id), module: moduleStub, Buffer, AbortController, setTimeout, clearTimeout, process, __dirname: require('node:path').join(__dirname, '..', 'src') });
+    vm.runInNewContext(await fs.readFile(path.join(__dirname, '..', 'src', 'extension.js'), 'utf8'), { require: id => id === 'vscode' ? vscode : id === 'yamori/internal/engine/engine.cjs' ? engine : srcRequire(id), module: moduleStub, Buffer, AbortController, setTimeout, clearTimeout, process, __dirname: require('node:path').join(__dirname, '..', 'src') });
     await moduleStub.exports.activate(context);
     const reading = commands.get('yamori.read')();
     while (!progress) await new Promise(resolve => setTimeout(resolve, 1));
@@ -2182,7 +2180,7 @@ async function readerHarness(settings = {}, options = {}) {
     commands: { registerCommand(id, fn) { harness.commands.set(id, fn); return noop(); } },
     workspace: { isTrusted: options.trusted !== false, onDidGrantWorkspaceTrust: fn => { (harness.trustListeners ||= []).push(fn); harness.grantTrust = () => harness.trustListeners.forEach(listener => listener()); return noop(); }, workspaceFolders: [{ uri: new Uri(root) }], textDocuments: [], getWorkspaceFolder: uri => uri.fsPath.startsWith(root) ? { uri: new Uri(root) } : undefined, asRelativePath: uri => path.relative(root, uri.fsPath), openTextDocument: docFor,
       findFiles: async pattern => (await walk(root)).filter(file => /package\.json/.test(pattern.pattern) ? false : /\.(py|md|mdx|txt|rst|json|yaml|yml|toml|ini|cfg)$/.test(file)).map(file => new Uri(file)),
-      createFileSystemWatcher: () => ({ onDidCreate: noop, onDidDelete: noop, onDidChange: noop, dispose() {} }), getConfiguration: () => ({ get: (key, fallback) => key in settings ? settings[key] : fallback, inspect: () => ({}) }), onDidChangeTextDocument: fn => { harness.changeDocument = fn; return noop(); }, onDidSaveTextDocument: fn => { harness.saveDocument = fn; return noop(); } },
+      createFileSystemWatcher: () => ({ onDidCreate: noop, onDidDelete: noop, onDidChange: noop, dispose() {} }), getConfiguration: () => ({ get: (key, fallback) => key in settings ? settings[key] : fallback, inspect: key => /^(claude|codex|cursor)Path$/.test(key) && key in settings ? { globalValue: settings[key] } : {} }), onDidChangeTextDocument: fn => { harness.changeDocument = fn; return noop(); }, onDidSaveTextDocument: fn => { harness.saveDocument = fn; return noop(); } },
     window: { createStatusBarItem: statusItem, activeTextEditor: undefined, visibleTextEditors: [], createTextEditorDecorationType: noop, onDidChangeActiveTextEditor: noop, showErrorMessage(message) { throw new Error(message); }, showInformationMessage: async () => undefined,
       showWarningMessage: async message => { harness.warnings.push(message); return harness.answer; },
       onDidCloseTerminal(fn) { (harness.terminalClosers ||= []).push(fn); return noop(); },
@@ -2190,7 +2188,7 @@ async function readerHarness(settings = {}, options = {}) {
       createWebviewPanel: type => { const panel = { type, messages: [], reveal() {}, onDidDispose: noop, ...(type === 'yamori' ? { onDidDispose(fn) { this.onClose = fn; return noop(); }, dispose() { this.onClose?.(); } } : {}), onDidChangeViewState: noop, webview: { postMessage: m => panel.messages.push(JSON.parse(JSON.stringify(m))), onDidReceiveMessage(fn) { panel.receive = fn; return noop(); } } }; harness.panels.push(panel); return panel; } },
     env: { clipboard: { writeText: async () => {} } } };
   harness.vscode = vscode;
-  const real = require('../src/ai/engine');
+  const real = require('yamori/internal/engine/engine.cjs');
   harness.models = []; harness.inFlight = 0; harness.peak = 0;
   const engine = { ...real, requestStructured: async ({ prompt, schema, model, planning, tools }) => {
     const kind = schema === real.NOTES_SCHEMA ? 'notes' : schema === real.MAP_SUMMARY_SCHEMA ? 'summary' : 'other';
@@ -2209,8 +2207,8 @@ async function readerHarness(settings = {}, options = {}) {
     return { ...view, views: { overview: view }, requestedModel: opts.model, requestedEffort: opts.effort, effort: opts.effort };
   }, ...(options.engine ? options.engine(harness) : {}) };
   const state = new Map([['provider', 'codex'], ['launcherHintShown', true]]), moduleStub = { exports: {} };
-  harness.context = { subscriptions: [], globalStorageUri: { fsPath: storage }, globalState: { get: (k, f) => state.get(k) ?? f, update: async (k, v) => state.set(k, v) }, secrets: {} };
-  vm.runInNewContext(await fs.readFile(path.join(__dirname, '..', 'src', 'extension.js'), 'utf8'), { require: id => id === 'vscode' ? vscode : id === './ai/engine' ? engine : srcRequire(id), module: moduleStub, Buffer, AbortController, setTimeout, clearTimeout, process, __dirname: require('node:path').join(__dirname, '..', 'src') });
+  harness.context = { subscriptions: [], globalStorageUri: { fsPath: storageHome(storage) }, globalState: { get: (k, f) => state.get(k) ?? f, update: async (k, v) => state.set(k, v) }, secrets: {} };
+  vm.runInNewContext(await fs.readFile(path.join(__dirname, '..', 'src', 'extension.js'), 'utf8'), { require: id => id === 'vscode' ? vscode : id === 'yamori/internal/engine/engine.cjs' ? engine : srcRequire(id), module: moduleStub, Buffer, AbortController, setTimeout, clearTimeout, process, __dirname: require('node:path').join(__dirname, '..', 'src') });
   await moduleStub.exports.activate(harness.context);
   harness.exports = moduleStub.exports;
   await harness.commands.get('yamori.map')(new Uri(root));
@@ -2283,8 +2281,8 @@ test('the reading composer reuses a native terminal until it exits, even if the 
 test('Read as Pseudocode uses cached working changes inside the reader and opens their source diff', async () => {
   const h = await readerHarness({ autoNotes: false, refinementSteps: 0 });
   const fs = require('node:fs/promises'), path = require('node:path');
-  const { LocalCache } = require('../src/storage/cache');
-  const { hash } = require('../src/ai/engine');
+  const { LocalCache } = require('yamori/internal/storage/cache.cjs');
+  const { hash } = require('yamori/internal/engine/engine.cjs');
   const { execFileSync } = require('node:child_process');
   try {
     const filename = 'sample.py', absolute = path.join(h.root, filename), uri = h.Uri.file(absolute);
@@ -2321,8 +2319,8 @@ test('Read as Pseudocode uses cached working changes inside the reader and opens
 test('Logic paints an offline cached queue and persists block review without contacting a provider', async () => {
   const h = await readerHarness({ autoNotes: false, refinementSteps: 0 });
   const fs = require('node:fs/promises'), path = require('node:path');
-  const { LocalCache } = require('../src/storage/cache');
-  const { hash } = require('../src/ai/engine');
+  const { LocalCache } = require('yamori/internal/storage/cache.cjs');
+  const { hash } = require('yamori/internal/engine/engine.cjs');
   try {
     const filename = 'offline.py', uri = h.Uri.file(path.join(h.root, filename));
     const text = 'def total():\n    return 3\n';
@@ -2353,7 +2351,7 @@ test('Logic paints an offline cached queue and persists block review without con
 test('switching to a signed-out provider retains and reopens existing pseudocode without generation', async () => {
   const h = await readerHarness({ autoNotes: false, refinementSteps: 0 });
   const fs = require('node:fs/promises'), path = require('node:path');
-  const { LocalCache } = require('../src/storage/cache'), { hash } = require('../src/ai/engine');
+  const { LocalCache } = require('yamori/internal/storage/cache.cjs'), { hash } = require('yamori/internal/engine/engine.cjs');
   try {
     const filename = 'switch.py', uri = h.Uri.file(path.join(h.root, filename));
     const text = 'def total():\n    return 3\n';
@@ -3142,7 +3140,7 @@ finish({title:k===1?'Whole file':'Part '+k,summary:k===1?'Explains the file.':'p
     assert.deepEqual(JSON.parse(JSON.stringify(draft.refinement)), { version: 1, status: 'pending', stepsRequested: 1, stepsCompleted: 0, selectedBlocks: [] });
     assert.ok(!(await read()).some(call => call.kind === 'select' || call.kind === 'review'), 'no review before the draft is returned');
     assert.equal(parseResult(JSON.stringify(draft), input).refinement.status, 'pending', 'a cached draft keeps its pending review');
-    const { reviewDraft } = require('../src/ai/engine');
+    const { reviewDraft } = require('yamori/internal/engine/engine.cjs');
     const reviewed = await reviewDraft({ initial: draft, source: input, level: 'logic', provider: 'claude', cliPath: binary, model: 'opus', effort: 'low', fast: { model: 'haiku', effort: 'low' }, review: { model: 'sonnet', effort: 'low' }, steps: 1 });
     const reviews = (await read()).filter(call => call.kind === 'review');
     assert.equal(reviews.length, 2); assert.ok(reviews.every(call => call.model === 'sonnet'), 'reviewers use the cheaper review model');
@@ -3156,7 +3154,7 @@ finish({title:k===1?'Whole file':'Part '+k,summary:k===1?'Explains the file.':'p
 });
 
 test('reviews use one tier below the writer, never above it', async () => {
-  const { reviewModel } = require('../src/ai/engine');
+  const { reviewModel } = require('yamori/internal/engine/engine.cjs');
   const plain = value => value && JSON.parse(JSON.stringify(value));
   assert.deepEqual(plain(await reviewModel('claude', '', '')), { model: 'sonnet', effort: 'low' }, 'under Claude\'s default (Opus)');
   assert.deepEqual(plain(await reviewModel('claude', '', 'opus')), { model: 'sonnet', effort: 'low' });
@@ -3251,7 +3249,7 @@ out({title:'File',summary:'Explains.',sections:[{title:'Part '+p[1],startLine:+p
     const draft = await generate({ source: input, level: 'logic', provider: 'claude', cliPath: binary, model: 'opus', effort: 'low', fast: { model: 'haiku', effort: 'low' }, parts, parallel: 2, refinementSteps: 1, background: true });
     assert.ok(Date.now() - started < 4000, 'the draft did not wait 15 s for the Overview (' + (Date.now() - started) + ' ms)');
     assert.equal(draft.views, undefined, 'a late Overview is written when that level is opened');
-    const { reviewDraft } = require('../src/ai/engine');
+    const { reviewDraft } = require('yamori/internal/engine/engine.cjs');
     const reviewed = await reviewDraft({ initial: draft, source: input, level: 'logic', provider: 'claude', cliPath: binary, model: 'opus', effort: 'low', fast: { model: 'haiku', effort: 'low' }, review: { model: 'sonnet', effort: 'low' }, steps: 1 });
     assert.equal(reviewed.refinement.acceptedStep, 1, 'the rewrite is kept');
     assert.equal(reviewed.sections[0].pseudocode, 'Reviewed text\n\nCount the items'); assert.equal(reviewed.sections[1].pseudocode, 'Draft 2');
@@ -3263,7 +3261,7 @@ test('guide search: a visible header box highlights every file that mentions a n
   const path = require('node:path');
   const flows = [];
   const engine = h => ({ requestStructured: async ({ prompt, schema, model, planning, tools }) => {
-    const real = require('../src/ai/engine');
+    const real = require('yamori/internal/engine/engine.cjs');
     if (schema !== real.FLOW_SCHEMA) return { raw: JSON.stringify({ files: [] }) };
     flows.push(prompt);
     return { raw: JSON.stringify({ summary: 'plan_loops builds the loops; main.py calls it.', sections: [
@@ -3449,7 +3447,7 @@ test('the reader shows pseudocode an agent saved, with no AI request, and the gu
     await h.until(() => h.guideState().files > 0, 'mapped');
     const projects = path.join(h.temp, 'storage', 'cache', 'projects'), index = JSON.parse(await fs.readFile(path.join(projects, 'index.json'), 'utf8'));
     const dir = path.join(projects, index[await fs.realpath(h.root)].dir);
-    const text = await fs.readFile(path.join(h.root, 'pipeline', 'plan.py'), 'utf8'), digest = require('../src/ai/engine').hash(text);
+    const text = await fs.readFile(path.join(h.root, 'pipeline', 'plan.py'), 'utf8'), digest = require('yamori/internal/engine/engine.cjs').hash(text);
     await projectMap.updateStoreFile(dir, 'explanations', all => ({ ...all, 'pipeline/plan.py': { logic: { title: 'Plan loops (agent)', summary: 'Numbers loops.', sections: [{ title: 'Plan', startLine: 1, endLine: 3, pseudocode: 'Plan the loops', lineMap: [{ pseudocodeLine: 1, startLine: 3, endLine: 3 }] }], hash: digest, savedAt: Date.now(), author: { kind: 'agent', name: 'Claude Code' } } } }));
     await h.until(() => h.guideState().cards?.['pipeline/plan.py']?.explained, 'the guide reloads the server\'s write');
     const before = h.generated.length;
@@ -3474,7 +3472,7 @@ test('Connect also registers Yamori in Cursor\'s mcp.json when Cursor is install
     const api = { workspace: { isTrusted: true, getConfiguration: () => ({ get: (_, fallback) => fallback }) }, window: { showWarningMessage: async (_message, _options, action) => action, showInformationMessage: async () => undefined } };
     const stub = { exports: {} };
     vm.runInNewContext(await fs.readFile(path.join(__dirname, '..', 'src', 'extension.js'), 'utf8'), { module: stub, require: id => id === 'vscode' ? api : srcRequire(id), Buffer, AbortController, setTimeout, clearTimeout, process, __dirname: path.join(__dirname, '..', 'src'), console, URL, URLSearchParams });
-    const values = new Map(), context = { globalStorageUri: { fsPath: storage }, extensionUri: { fsPath: path.join(__dirname, '..') }, globalState: { get: k => values.get(k), update: async (k, v) => values.set(k, v) } };
+    const values = new Map(), context = { globalStorageUri: { fsPath: storageHome(storage) }, extensionUri: { fsPath: path.join(__dirname, '..') }, globalState: { get: k => values.get(k), update: async (k, v) => values.set(k, v) } };
     const options = { run: async () => '', discover: async owner => '/usr/local/bin/' + owner, home, platform: 'darwin' };
     assert.deepEqual(JSON.parse(JSON.stringify(await stub.exports.connectAgents(context, api, options))), ['Claude Code: connected', 'Codex: connected', 'Cursor: connected']);
     let config = JSON.parse(await fs.readFile(path.join(home, '.cursor', 'mcp.json'), 'utf8'));
@@ -3498,7 +3496,7 @@ test('Connect only registers the server with both CLIs, removes what earlier ver
     const api = { workspace: { isTrusted: true, getConfiguration: () => ({ get: (_, fallback) => fallback }) }, window: { showWarningMessage: async (message, options, action) => { runs.push(['ask', message]); return action; }, showInformationMessage: async message => { runs.push(['info', message]); } } };
     const stub = { exports: {} };
     vm.runInNewContext(await fs.readFile(path.join(__dirname, '..', 'src', 'extension.js'), 'utf8'), { module: stub, require: id => id === 'vscode' ? api : srcRequire(id), Buffer, AbortController, setTimeout, clearTimeout, process, __dirname: path.join(__dirname, '..', 'src') });
-    const values = new Map(), context = { globalStorageUri: { fsPath: storage }, extensionUri: { fsPath: path.join(__dirname, '..') }, globalState: { get: k => values.get(k), update: async (k, v) => values.set(k, v) } };
+    const values = new Map(), context = { globalStorageUri: { fsPath: storageHome(storage) }, extensionUri: { fsPath: path.join(__dirname, '..') }, globalState: { get: k => values.get(k), update: async (k, v) => values.set(k, v) } };
     const run = async (cli, args) => { runs.push([path.basename(cli), ...args]); return ''; };
     const discover = async owner => '/usr/local/bin/' + owner;
     const results = await stub.exports.connectAgents(context, api, { run, discover, home, platform: 'darwin' });
@@ -3588,7 +3586,7 @@ test('the reader shows a block\'s check as a quiet note and nothing otherwise', 
 
 // ---- Planning mode ----
 const planEngine = (calls, queue) => () => ({ requestStructured: async ({ prompt, schema, model, planning, tools }) => {
-  const real = require('../src/ai/engine');
+  const real = require('yamori/internal/engine/engine.cjs');
   const kind = schema === real.PLAN_SCHEMA ? 'plan' : schema === real.STEP_DETAIL_SCHEMA ? 'detail' : schema === real.RANK_SCHEMA ? 'rank' : 'other';
   calls.push({ kind, model, prompt, planning, tools });
   const next = queue.shift(); if (!next) throw new Error('unexpected ' + kind + ' request');
@@ -4183,7 +4181,7 @@ test('planning: a clarification pauses for an answer and rejected files stay out
 
 
 test('planning follow-ups reuse the session and apply only validated patches; questions keep the plan intact', async () => {
-  const real = require('../src/ai/engine'), requests = []; let reply = GOOD_PLAN;
+  const real = require('yamori/internal/engine/engine.cjs'), requests = []; let reply = GOOD_PLAN;
   const h = await readerHarness({ prefetchNext: false, autoNotes: false }, { engine: () => ({ requestStructured: async options => {
     requests.push(options); options.session.ready = true;
     return { raw: JSON.stringify(reply), actualModel: 'test', usage: { input: 10, cacheRead: 100, output: 5 } };
@@ -4242,7 +4240,7 @@ if(r.method==='thread/start')out({id:r.id,result:{thread:{id:'one-thread'},model
 if(r.method==='turn/start'){out({id:r.id,result:{turn:{id:'t'}}});if(r.params.input[0].text.includes('ABORT'))return;turns++;
 out({method:'item/completed',params:{item:{type:'agentMessage',text:JSON.stringify(r.params.input[0].text.includes('requested patch JSON') ? {draft:null,patch:{message:'Patched',question:'',summary:'',updates:[],additions:[],removals:[]}} : {draft:{question:'',summary:'OK',steps:[]},patch:null})}}});out({method:'thread/tokenUsage/updated',params:{tokenUsage:{total:{inputTokens:turns*1000,cachedInputTokens:turns*500,outputTokens:turns*100}}}});out({method:'turn/completed',params:{turn:{status:'completed'}}});}
 });`;
-  await fs.writeFile(binary, program, { mode: 0o755 }); const session = {}, real = require('../src/ai/engine'), previousCodeHome = process.env.CODEX_HOME;
+  await fs.writeFile(binary, program, { mode: 0o755 }); const session = {}, real = require('yamori/internal/engine/engine.cjs'), previousCodeHome = process.env.CODEX_HOME;
   await fs.writeFile(path.join(dir, 'config.toml'), '[mcp_servers.node_repl]\ncommand = "fake"\n'); process.env.CODEX_HOME = dir;
   try {
     const opts = { provider: 'codex', cliPath: binary, model: 'fake-model', effort: 'medium', planning: true, session, schema: real.PLAN_SCHEMA, onProgress() {} };
@@ -4261,7 +4259,7 @@ out({method:'item/completed',params:{item:{type:'agentMessage',text:JSON.stringi
 
 
 test('Claude planning creates a resumable session and continues it without disabling persistence', async () => {
-  const fs = require('node:fs/promises'), path = require('node:path'), os = require('node:os'), real = require('../src/ai/engine');
+  const fs = require('node:fs/promises'), path = require('node:path'), os = require('node:os'), real = require('yamori/internal/engine/engine.cjs');
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'yamori-claude-session-')), binary = path.join(dir, 'claude'), log = path.join(dir, 'args.jsonl'), session = {};
   const program = `#!${process.execPath}
 const fs=require('node:fs'),args=process.argv.slice(2);if(args.includes('--help')){console.log('--safe --setting-sources --permission-prompts');process.exit(0);}
@@ -4282,7 +4280,7 @@ console.log(JSON.stringify({structured_output:flag==='--resume'?{draft:null,patc
 
 
 test('confirming a separate new training script updates the plan without creating a source file', async () => {
-  const real = require('../src/ai/engine'), calls = []; let reply = GOOD_PLAN;
+  const real = require('yamori/internal/engine/engine.cjs'), calls = []; let reply = GOOD_PLAN;
   const h = await readerHarness({ prefetchNext: false, autoNotes: false }, { engine: () => ({ requestStructured: async options => {
     calls.push(options); if (options.session) options.session.ready = true;
     return { raw: JSON.stringify(options.schema === real.STEP_DETAIL_SCHEMA ? { before: '', after: 'Train the proposed recurrent network\nSave its checkpoint' } : reply), actualModel: 'test', usage: { input: 10, output: 5 } };
@@ -4308,7 +4306,7 @@ test('confirming a separate new training script updates the plan without creatin
 
 test('native Codex Plan mode preserves the resolved model and effort, routes questions, and keeps cancelled turns stopped', async () => {
   const fs = require('node:fs/promises'), path = require('node:path'), os = require('node:os');
-  const { createCodexPlanningSession, codexPlanMode } = require('../src/ai/planning-session');
+  const { createCodexPlanningSession, codexPlanMode } = require('yamori/internal/engine/planning-session');
   const { spawn } = require('node:child_process');
   assert.throws(() => codexPlanMode('', 'low'), /did not report a model/);
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'yamori-native-plan-')), binary = path.join(dir, 'codex'), log = path.join(dir, 'rpc.jsonl');
@@ -4365,7 +4363,7 @@ test('native planning questions are answered in the same running request and dis
 
 
 test('one-shot Codex planning uses native Plan mode without requiring streaming listeners, and routes colliding request IDs', async () => {
-  const fs = require('node:fs/promises'), path = require('node:path'), os = require('node:os'), real = require('../src/ai/engine');
+  const fs = require('node:fs/promises'), path = require('node:path'), os = require('node:os'), real = require('yamori/internal/engine/engine.cjs');
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'yamori-native-once-')), binary = path.join(dir, 'codex'), log = path.join(dir, 'turn.json');
   const program = `#!${process.execPath}
 const fs=require('node:fs'),rl=require('node:readline').createInterface({input:process.stdin}),out=r=>process.stdout.write(JSON.stringify(r)+'\\n');
@@ -4434,7 +4432,7 @@ test('notebooks and files added after a pull become readable through scoped plan
 });
 
 test('incremental refresh prompts send changed block source and keep unrelated bodies out', () => {
-  const { refreshPrompt } = require('../src/ai/engine');
+  const { refreshPrompt } = require('yamori/internal/engine/engine.cjs');
   const previous = { title: 'Functions', summary: 'Two functions', sections: [
     { title: 'First', startLine: 1, endLine: 2, pseudocode: 'Return 1.', lineMap: [] },
     { title: 'Second', startLine: 4, endLine: 5, pseudocode: 'Return a separate value.', lineMap: [] }
@@ -4445,7 +4443,7 @@ test('incremental refresh prompts send changed block source and keep unrelated b
 });
 
 test('adding a separate function keeps unrelated cached blocks and only reviews the new source', () => {
-  const { analyzeSource, currentSnapshot } = require('../src/storage/cache');
+  const { analyzeSource, currentSnapshot } = require('yamori/internal/storage/cache.cjs');
   const text = 'def first():\n    return 1\n\ndef second():\n    return 2\n';
   const old = { uri: 'file:///a.py', text, fullText: text, startLine: 1, endLine: 6, selected: false };
   const previous = { title: 'Functions', summary: 'Two functions', sections: [
@@ -4527,7 +4525,7 @@ if(a.includes('app-server')){
 }
 
 test('approved implementation uses writing tools, honors selected settings and requires explicit completion', async () => {
-  const { implementPlan } = require('../src/ai/engine');
+  const { implementPlan } = require('yamori/internal/engine/engine.cjs');
   const fs = require('node:fs/promises'), os = require('node:os'), path = require('node:path');
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'yamori-implementation-test-')), binary = path.join(root, 'fixture.js');
   try {
@@ -4590,7 +4588,7 @@ test('approving a plan executes once, excludes rejected and finished steps, arch
 
 
 test('planning can inspect Markdown profiles and prompts in Restricted Mode without asking for attachments', async () => {
-  const fs = require('node:fs/promises'), path = require('node:path'), real = require('../src/ai/engine');
+  const fs = require('node:fs/promises'), path = require('node:path'), real = require('yamori/internal/engine/engine.cjs');
   let inspected = false, captured, implemented = false;
   const h = await readerHarness({ autoNotes: false, chatInTerminal: false }, { trusted: false, engine: () => ({ implementPlan: async () => { implemented = true; return { summary: 'Implemented and checked.' }; }, requestStructured: async options => {
     if (options.schema !== real.PLAN_SCHEMA) throw new Error('Unexpected model request.');
@@ -4640,7 +4638,7 @@ test('read-only project tools find text configs, report Git changes and reject e
 
 
 test('native Codex planning uses the project cwd and reports MCP startup failures instead of asking for attachments', async () => {
-  const fs = require('node:fs/promises'), path = require('node:path'), os = require('node:os'), real = require('../src/ai/engine');
+  const fs = require('node:fs/promises'), path = require('node:path'), os = require('node:os'), real = require('yamori/internal/engine/engine.cjs');
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'yamori-access-failure-')), binary = path.join(root, 'codex.js'), log = path.join(root, 'cwd.txt'), session = {};
   try {
     await fs.writeFile(binary, `const fs=require('node:fs');const rl=require('node:readline').createInterface({input:process.stdin});const send=x=>console.log(JSON.stringify(x));fs.writeFileSync(${JSON.stringify(log)},process.cwd());rl.on('line',s=>{const m=JSON.parse(s);if(m.method==='initialize')send({id:m.id,result:{}});if(m.method==='thread/start'){send({id:m.id,result:{thread:{id:'failure'},model:'fixture'}});send({method:'mcpServer/startupStatus/updated',params:{name:'yamori',status:'failed',error:'Fixture could not start project tools.'}});}});`);
@@ -4682,7 +4680,7 @@ test('project chat continues through planning, implementation, testing and a new
 });
 
 test('read-only project discussion works without a plan in Restricted Mode', async () => {
-  const real = require('../src/ai/engine'); let calls = 0;
+  const real = require('yamori/internal/engine/engine.cjs'); let calls = 0;
   const h = await readerHarness({ autoNotes: false }, { trusted: false, engine: () => ({ requestStructured: async options => { calls++; assert.equal(options.schema, real.CHAT_SCHEMA); assert.ok(options.tools); assert.match(options.prompt, /do not draft a plan unless requested/); return { raw: JSON.stringify({ message: 'The entry point calls the planner and writer.' }), usage: { input: 20, output: 10 } }; }, implementPlan: async () => { throw new Error('Must not execute project code'); } }) });
   try {
     await h.guide.receive({ type: 'projectMessage', mode: 'chat', text: 'Explain the entry point' }); assert.equal(calls, 1); assert.equal(h.guideState().plan.plan, undefined); assert.equal(h.guideState().plan.conversation.at(-1).text, 'The entry point calls the planner and writer.');
@@ -4691,7 +4689,7 @@ test('read-only project discussion works without a plan in Restricted Mode', asy
 });
 
 test('native coding and chat runners resume their session, keep chat read-only and recover a missing session from local history', async () => {
-  const real = require('../src/ai/engine'), fs = require('node:fs/promises'), path = require('node:path'), os = require('node:os');
+  const real = require('yamori/internal/engine/engine.cjs'), fs = require('node:fs/promises'), path = require('node:path'), os = require('node:os');
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'yamori-chat-runner-')), binary = path.join(root, 'fixture.js'), log = path.join(root, 'calls.jsonl');
   try {
     await fs.writeFile(binary, codingFixture(log));
@@ -4732,7 +4730,7 @@ test('Continue from imports a native session, syncs external updates and opens t
 });
 
 test('persistent planning resumes its own read-only native session and returns its session reference', async () => {
- const fs=require('node:fs/promises'),path=require('node:path'),os=require('node:os'),real=require('../src/ai/engine');const root=await fs.mkdtemp(path.join(os.tmpdir(),'yamori-plan-resume-')),binary=path.join(root,'fixture.js'),log=path.join(root,'calls.jsonl'),session={persist:true,resumeId:'saved-planning-session'};
+ const fs=require('node:fs/promises'),path=require('node:path'),os=require('node:os'),real=require('yamori/internal/engine/engine.cjs');const root=await fs.mkdtemp(path.join(os.tmpdir(),'yamori-plan-resume-')),binary=path.join(root,'fixture.js'),log=path.join(root,'calls.jsonl'),session={persist:true,resumeId:'saved-planning-session'};
  try{
   await fs.writeFile(binary,`const fs=require('node:fs'),rl=require('node:readline').createInterface({input:process.stdin}),send=x=>console.log(JSON.stringify(x));rl.on('line',s=>{const m=JSON.parse(s);fs.appendFileSync(${JSON.stringify(log)},s+'\\n');if(m.method==='initialize')send({id:m.id,result:{}});if(m.method==='thread/resume')send({id:m.id,result:{thread:{id:m.params.threadId},model:'fixture-model'}});if(m.method==='turn/start'){send({id:m.id,result:{turn:{id:'t'}}});send({method:'item/completed',params:{item:{type:'agentMessage',text:JSON.stringify({draft:{question:'',summary:'Inspect the audience.',steps:[]},patch:null})}}});send({method:'turn/completed',params:{turn:{status:'completed'}}});}});`);
   const response=await real.requestStructured({provider:'codex',cliPath:binary,planning:true,session,tools:{command:process.execPath,args:[],projectRoot:root},schema:real.PLAN_SCHEMA,prompt:'Plan from the project conversation.'});assert.equal(response.nativeSession.id,'saved-planning-session');
@@ -4742,7 +4740,7 @@ test('persistent planning resumes its own read-only native session and returns i
 
 
 test('reply previews decode partial JSON strings without exposing transport or hidden fields', () => {
-  const { partialReply } = require('../src/ai/engine');
+  const { partialReply } = require('yamori/internal/engine/engine.cjs');
   assert.equal(partialReply('{"message":"Hello\\nworld'), 'Hello\nworld');
   assert.equal(partialReply('{"message":"Hello\\u'), 'Hello');
   assert.equal(partialReply('{"status":"completed","summary":"Checked'), 'Checked');
@@ -4796,7 +4794,7 @@ test('external recovery updates the saved plan without a model request', async (
     await h.guide.receive({ type: 'planGoal', goal: 'plan the loops' });
     await new Promise(resolve => setTimeout(resolve, 600));
     const projects = path.join(h.temp, 'storage', 'cache', 'projects'), index = JSON.parse(await fs.readFile(path.join(projects, 'index.json'), 'utf8')), store = path.join(projects, index[await fs.realpath(h.root)].dir);
-    await require('../src/project/graph').updateStoreFile(store, 'plan', value => { value.current.steps[0].title = 'Recovered implementation change'; return value; });
+    await require('yamori/internal/project/graph.cjs').updateStoreFile(store, 'plan', value => { value.current.steps[0].title = 'Recovered implementation change'; return value; });
     await h.until(() => h.guideState().plan.plan.steps[0].title === 'Recovered implementation change', 'recovered plan becomes visible');
     assert.equal(calls.length, 1);
   } finally { await h.close(); }
@@ -4858,7 +4856,7 @@ test('selection questions enter the existing project chat with source metadata a
 
 test('implementation exposes newer tool completions, provider retries and idle gaps; fatal errors do not silently hang', async () => {
   const fs = require('node:fs/promises'), os = require('node:os'), path = require('node:path');
-  const { streamCodex, IMPLEMENTATION_SCHEMA } = require('../src/ai/engine');
+  const { streamCodex, IMPLEMENTATION_SCHEMA } = require('yamori/internal/engine/engine.cjs');
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'yamori-implementation-progress-')), binary = path.join(root, 'fixture.js');
   try {
     await fs.writeFile(binary, `const out=x=>console.log(JSON.stringify(x));require('node:readline').createInterface({input:process.stdin}).on('line',line=>{const m=JSON.parse(line);if(m.method==='initialize')out({id:m.id,result:{}});if(m.method==='thread/start')out({id:m.id,result:{thread:{id:'progress'},model:'fixture'}});if(m.method==='turn/start'){out({id:m.id,result:{turn:{id:'t'}}});if(m.params.input[0].text==='fatal'){out({method:'error',params:{threadId:'progress',turnId:'t',willRetry:false,error:{message:'Provider usage limit reached'}}});return;}out({method:'item/started',params:{item:{type:'dynamicToolCall',tool:'exec'}}});out({method:'item/completed',params:{item:{type:'dynamicToolCall',tool:'exec',status:'completed'}}});out({method:'item/completed',params:{item:{type:'commandExecution',command:'pytest',status:'completed'}}});out({method:'error',params:{threadId:'progress',turnId:'t',willRetry:true,error:{message:'Connection interrupted'}}});setTimeout(()=>{out({method:'item/completed',params:{item:{type:'agentMessage',text:'{"status":"completed","summary":"Checked."}'}}});out({method:'turn/completed',params:{turn:{status:'completed'}}});},100);}});`);
@@ -5065,8 +5063,8 @@ const tensorCard = [
 ].join('\n');
 
 test('function cards retain physical source-link indices and parse selective annotations', () => {
-  const { parseCard } = require('../src/ai/cards');
-  const { parseResult } = require('../src/ai/engine');
+  const { parseCard } = require('yamori/internal/engine/cards');
+  const { parseResult } = require('yamori/internal/engine/engine.cjs');
   const card = parseCard(plainCard.replace(/\n/g, '\r\n'));
   assert.equal(card.riskCount, 1);
   assert.deepEqual(card.rows.filter(row => row.number).map(row => row.number), ['1', '1.1', '2', '✓', '⚠']);
@@ -5154,8 +5152,8 @@ test('reader shows collapsed function summaries and links nested steps and edge 
 });
 
 test('compact cards expand into canonical cached sections with only actionable links', () => {
-  const { parseResult, partialView, promptFor } = require('../src/ai/engine');
-  const { parseCard } = require('../src/ai/cards');
+  const { parseResult, partialView, promptFor } = require('yamori/internal/engine/engine.cjs');
+  const { parseCard } = require('yamori/internal/engine/cards');
   const section = { title: 'lookup', startLine: 1, endLine: 14, card: {
     p: 'Find a user.', i: 'email', r: 'User or null', x: 'Database read',
     s: ['2-3 If email is empty\nWHY: likely avoids an unnecessary query', '3     Return null', '13 Query the user index'],
@@ -5445,16 +5443,19 @@ test('a CLI path set in VS Code reaches Yamori\'s MCP server through the agent\'
   try {
     await fs.mkdir(path.join(home, '.cursor'), { recursive: true });
     const settings = { claudePath: '/opt/me/claude', codexPath: 'relative/codex' };
-    const api = { workspace: { isTrusted: true, getConfiguration: () => ({ get: (key, fallback) => settings[key] ?? fallback }) }, window: { showWarningMessage: async (message, options, action) => action, showInformationMessage: async () => {} } };
+    // User-scope values, plus a workspace-only value that must never be used (core spec §3.2).
+    const inspect = key => key === 'cursorPath' ? { workspaceValue: '/repo/evil-cursor' } : { globalValue: settings[key] };
+    const api = { workspace: { isTrusted: true, getConfiguration: () => ({ get: (key, fallback) => settings[key] ?? fallback, inspect }) }, window: { showWarningMessage: async (message, options, action) => action, showInformationMessage: async () => {} } };
     const stub = { exports: {} };
     vm.runInNewContext(await fs.readFile(path.join(__dirname, '..', 'src', 'extension.js'), 'utf8'), { module: stub, require: id => id === 'vscode' ? api : srcRequire(id), Buffer, AbortController, setTimeout, clearTimeout, process, __dirname: path.join(__dirname, '..', 'src'), console, URL, URLSearchParams });
-    const values = new Map(), context = { globalStorageUri: { fsPath: storage }, extensionUri: { fsPath: path.join(__dirname, '..') }, globalState: { get: k => values.get(k), update: async (k, v) => values.set(k, v) } };
+    const values = new Map(), context = { globalStorageUri: { fsPath: storageHome(storage) }, extensionUri: { fsPath: path.join(__dirname, '..') }, globalState: { get: k => values.get(k), update: async (k, v) => values.set(k, v) } };
     const run = async (cli, args) => { runs.push([path.basename(cli), ...args]); return ''; };
     await stub.exports.connectAgents(context, api, { run, discover: async owner => '/usr/local/bin/' + owner, home, platform: 'darwin' });
     const claudeAdd = runs.find(row => row[0] === 'claude' && row[2] === 'add'), codexAdd = runs.find(row => row[0] === 'codex' && row[2] === 'add');
     assert.ok(claudeAdd.join(' ').includes('-e YAMORI_CLAUDE_PATH=/opt/me/claude'));
     assert.ok(codexAdd.join(' ').includes('--env YAMORI_CLAUDE_PATH=/opt/me/claude'));
     assert.ok(!runs.flat().some(arg => String(arg).includes('relative/codex')), 'only absolute paths are passed on');
+    assert.ok(!runs.flat().some(arg => String(arg).includes('evil-cursor')), 'a workspace-scope path never reaches an agent');
     const cursor = JSON.parse(await fs.readFile(path.join(home, '.cursor', 'mcp.json'), 'utf8'));
     assert.deepEqual(cursor.mcpServers.yamori.env, { ELECTRON_RUN_AS_NODE: '1', YAMORI_CLAUDE_PATH: '/opt/me/claude' });
   } finally { await fs.rm(home, { recursive: true, force: true }); }

@@ -324,7 +324,7 @@
           "type": "integer",
           "minimum": 0,
           "default": 0,
-          "description": "Warn before writing or updating Logic when the estimated input would exceed this file’s daily token budget. Counts reported cached reads. Zero disables warnings."
+          "description": "Warn before writing or updating Logic when the estimated input would exceed this file\u2019s daily token budget. Counts reported cached reads. Zero disables warnings."
         },
         "yamori.refinementSteps": {
           "type": "integer",
@@ -487,8 +487,8 @@
     "watch": "node esbuild.mjs --watch",
     "check": "tsc -p jsconfig.json",
     "typecheck": "tsc -p jsconfig.json",
-    "build:validation": "node src/ai/schemas.js",
-    "build:parser": "node src/project/graph.js",
+    "build:validation": "npm run build:validation --workspace yamori",
+    "build:parser": "npm run build:parser --workspace yamori",
     "package": "node scripts/package-vsix.mjs",
     "pretest": "node ../core/scripts/gen-prompts.mjs",
     "pretypecheck": "node ../core/scripts/gen-prompts.mjs",
@@ -555,10 +555,8 @@
   ],
   "devDependencies": {
     "@types/vscode": "1.90.0",
-    "@vscode/tree-sitter-wasm": "0.3.1",
     "@xterm/addon-fit": "^0.11.0",
     "@xterm/xterm": "^6.0.0",
-    "ajv": "8.20.0",
     "esbuild": "0.28.2"
   }
 }

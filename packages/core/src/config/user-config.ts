@@ -5,15 +5,15 @@
 // A file rather than VS Code's globalState, because the MCP server runs outside
 // VS Code and has to read them too.
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { homeDir } from '../paths.ts';
 
 const PROVIDERS = ['claude', 'codex', 'cursor'];
 const EFFORTS = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
 
-// YAMORI_USER_DIR moves the folder (tests); otherwise ~/.yamori.
-const userDir = () => process.env.YAMORI_USER_DIR || path.join(os.homedir(), '.yamori');
+// ~/.yamori, or $YAMORI_HOME (YAMORI_USER_DIR in tests); see paths.ts.
+const userDir = homeDir;
 const realRoot = (root: any) => { try { return fs.realpathSync(root); } catch { return path.resolve(root); } };
 function projectConfigPath(root: any) {
   const id = crypto.createHash('sha256').update(realRoot(root)).digest('hex').slice(0, 16);

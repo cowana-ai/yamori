@@ -3,9 +3,9 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { execFile } = require('node:child_process');
-const { diffArrays } = require('../../vendor/diff.min');
-const { linePlan } = require('../storage/cache');
-const { parseCard } = require('../ai/cards');
+const { diffArrays } = require('yamori/internal/vendor/diff.min.cjs');
+const { linePlan } = require('yamori/internal/storage/cache.cjs');
+const { parseCard } = require('yamori/internal/engine/cards');
 
 const MAX_SOURCE = 1024 * 1024;
 const decoder = new TextDecoder('utf-8', { fatal: true });

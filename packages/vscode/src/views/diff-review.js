@@ -2,11 +2,11 @@
 
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
-const { hash, parseResult } = require('../ai/engine');
-const { LocalCache, linePlan } = require('../storage/cache');
+const { hash, parseResult } = require('yamori/internal/engine/engine.cjs');
+const { LocalCache, linePlan } = require('yamori/internal/storage/cache.cjs');
 const { panelHTML } = require('./reader');
 const { workspaceRows } = require('../project/reader-workspace');
-const { Indexer, gitInfo, locateProject } = require('../project/graph');
+const { Indexer, gitInfo, locateProject } = require('yamori/internal/project/graph.cjs');
 const { validRef, comparison, changedFiles, relativePath, sourcePair, workingSnapshot, behaviorChanges, inlineLayout } = require('../project/diff-review');
 
 const SCHEME = 'yamori-review-source';
@@ -17,7 +17,7 @@ const MODES = [
   { mode: 'revisions', label: 'Two revisions', description: 'Compare two local Git snapshots directly' }
 ];
 function createDiffReview(context, api, { cacheEnabled, explain, maxExplanationBytes }) {
-  const disk = new LocalCache(path.join(context.globalStorageUri.fsPath, 'cache'));
+  const disk = new LocalCache(require('yamori/internal/paths').cacheDir());
   const documents = new Map();
   let indexer;
   let panel, current, launch = 0;

@@ -1,4 +1,5 @@
 'use strict';
+const storageHome = require('./helpers/storage-home');
 
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
@@ -8,8 +9,8 @@ const path = require('node:path');
 const { pathToFileURL, fileURLToPath } = require('node:url');
 const { execFileSync } = require('node:child_process');
 const { setTimeout: delay } = require('node:timers/promises');
-const { hash, parseResult } = require('../src/ai/engine');
-const { LocalCache } = require('../src/storage/cache');
+const { hash, parseResult } = require('yamori/internal/engine/engine.cjs');
+const { LocalCache } = require('yamori/internal/storage/cache.cjs');
 const { behaviorChanges, changedFiles, comparison, sourcePair } = require('../src/project/diff-review');
 const { createDiffReview } = require('../src/views/diff-review');
 
@@ -149,7 +150,7 @@ test('the review opens native source with cached steps, jumps to changes and exp
   });
   let provider, receive;
   const panel = { webview: { onDidReceiveMessage(fn) { receive = fn; }, postMessage(message) { this.state = message.state; } }, onDidDispose() {}, reveal() {} };
-  const context = { subscriptions: [], globalStorageUri: { fsPath: storage } };
+  const context = { subscriptions: [], globalStorageUri: { fsPath: storageHome(storage) } };
   const api = {
     workspace: { isTrusted: true, registerTextDocumentContentProvider(_scheme, value) { provider = value; } },
     window: {

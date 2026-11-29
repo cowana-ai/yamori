@@ -11,6 +11,7 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
+    "./internal/*.cjs": "./src/*.cjs",
     "./internal/*": "./src/*.ts"
   },
   "scripts": {
@@ -20,7 +21,9 @@
     "pretypecheck": "npm run gen",
     "typecheck": "tsc -p tsconfig.json",
     "prebuild": "npm run gen",
-    "build": "tsdown"
+    "build": "tsdown",
+    "build:parser": "node scripts/build-parser.mjs",
+    "build:validation": "node scripts/build-validation.mjs"
   },
   "repository": {
     "type": "git",
@@ -28,6 +31,9 @@
     "directory": "packages/core"
   },
   "devDependencies": {
+    "@vscode/tree-sitter-wasm": "0.3.1",
+    "ajv": "8.20.0",
+    "esbuild": "0.28.2",
     "tsdown": "0.23.7"
   }
 }

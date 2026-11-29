@@ -5,23 +5,23 @@
 // AI engine) and helpers shared with the reader come from extension.js.
 const fs = require('node:fs/promises');
 const path = require('node:path');
-const planner = require('../project/plan');
-const journal = require('../project/conversation');
-const nativeSessions = require('../project/sessions');
+const planner = require('yamori/internal/project/plan');
+const journal = require('yamori/internal/project/conversation');
+const nativeSessions = require('yamori/internal/project/sessions');
 const agentPlanMode = require('../project/native-plans');
-const project = require('../project/graph');
-const { adoptPlan } = require('../project/session-tools');
+const project = require('yamori/internal/project/graph.cjs');
+const { adoptPlan } = require('yamori/internal/project/session-tools');
 const { mapHTML } = require('../views/guide');
 const { text: promptText } = require('yamori/internal/prompts/index');
-const { unknownNames, sourceNames, hiddenEffects } = require('../ai/verify');
-const { LocalCache, CACHE_SCHEMA_VERSION } = require('../storage/cache');
+const { unknownNames, sourceNames, hiddenEffects } = require('yamori/internal/engine/verify');
+const { LocalCache, CACHE_SCHEMA_VERSION } = require('yamori/internal/storage/cache.cjs');
 const { SOURCE_GLOB, EXCLUDED_GLOB, STORE_FILES, RELOADED_STORE_FILES } = require('yamori/internal/shared/constants');
 const { NODE_RUNTIME_ENV } = require('../constants');
 
 module.exports = function projectMapPanel({ engine, vscode, setting, cliPathFor, connectionOptions, quickModel, openNotebookAt, connectAgents, planComments, APPROVED_PROMPT }) {
   const { CHAT_SCHEMA, implementPlan, disposePlanningSession, planPatchPrompt, parsePlanPatch, PLAN_PATCH_SCHEMA, planPrompt, parsePlan, stepDetailPrompt, parseStepDetail, PLAN_SCHEMA, STEP_DETAIL_SCHEMA, flowPrompt, parseFlow, FLOW_SCHEMA, FLOW_FORMAT_VERSION, providerStatus, clearProviderStatus, isSetupProblem, LEVELS, PROVIDERS, PROMPT_FORMAT_VERSION, hash, listModels, listEfforts, findCLI, cliLaunch, requestStructured, notesPrompt, parseNotes, mapSummaryPrompt, parseMapSummary, NOTES_SCHEMA, MAP_SUMMARY_SCHEMA } = engine;
   function createProjectMap(context, { openFile, openSetup, api = vscode, indexer = new project.Indexer() } = {}) {
-    const cache = new LocalCache(path.join(context.globalStorageUri.fsPath, 'cache'));
+    const cache = new LocalCache(require('yamori/internal/paths').cacheDir());
     const maps = new Map(), listeners = new Set();
     const visibleSourceEditors = (api.window.visibleTextEditors || []).filter(editor => editor.document?.uri?.scheme === 'file');
     let lastSourceEditor = api.window.activeTextEditor || (visibleSourceEditors.length === 1 ? visibleSourceEditors[0] : undefined);

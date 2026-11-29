@@ -1,7 +1,8 @@
 // Bundles the extension into dist/ for the VSIX:
 //   dist/extension.js   the extension (CommonJS, `vscode` external)
 //   dist/mcp.js         Yamori's knowledge server, started by agents
-//   dist/vendor/        webview libraries and the tree-sitter runtime + grammars
+//   dist/vendor/        webview libraries (CodeMirror, KaTeX, the terminal)
+//   dist/assets/        core's tree-sitter runtime and grammars
 //   dist/runner/        trace.py (runs a test, only behind workspace trust)
 // Core (`yamori`) is bundled from its TypeScript source, prompts included.
 // src/paths.js finds these files; esbuild defines YAMORI_BUNDLE so it knows.
@@ -41,17 +42,28 @@ function options(outdir) {
     external: EXTERNAL,
     // Resolve core to its TypeScript source rather than its npm build.
     conditions: ['source'],
-    define: { YAMORI_BUNDLE: 'true' },
+    // YAMORI_BUNDLE: the extension's paths.js; YAMORI_BUNDLE_ASSETS: core's paths.ts.
+    define: { YAMORI_BUNDLE: 'true', YAMORI_BUNDLE_ASSETS: '"assets"' },
     // Readable stack traces, and webview scripts built with Function.prototype.toString.
     minify: false,
     keepNames: false,
     metafile: true,
     logLevel: 'warning',
+    // core's paths.ts reads import.meta.url only when YAMORI_BUNDLE_ASSETS is unset;
+    // here it is defined, so that branch is dead (`if (true) return …`).
+    logOverride: { 'empty-import-meta': 'silent' },
   };
 }
 
 async function copyAssets(outdir) {
   await fs.cp(path.join(PACKAGE_DIR, 'vendor'), path.join(outdir, 'vendor'), { recursive: true });
+  await fs.cp(
+    path.join(PACKAGE_DIR, '..', 'core', 'assets', 'tree-sitter'),
+    path.join(outdir, 'assets', 'tree-sitter'),
+    {
+      recursive: true,
+    },
+  );
   await fs.mkdir(path.join(outdir, 'runner'), { recursive: true });
   await fs.copyFile(path.join(PACKAGE_DIR, 'src', 'runner', 'trace.py'), path.join(outdir, 'runner', 'trace.py'));
 }

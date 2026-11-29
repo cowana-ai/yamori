@@ -1,8 +1,8 @@
 'use strict';
 
-const { hash, PROMPT_FORMAT_VERSION } = require('../ai/engine');
-const { parseCard, EDGE_CASE_LIMIT } = require('../ai/cards');
-const { sectionHash, linePlan } = require('../storage/cache');
+const { hash, PROMPT_FORMAT_VERSION } = require('yamori/internal/engine/engine.cjs');
+const { parseCard, EDGE_CASE_LIMIT } = require('yamori/internal/engine/cards');
+const { sectionHash, linePlan } = require('yamori/internal/storage/cache.cjs');
 const { compareBlockSteps } = require('./diff-review');
 const { render, text: promptText } = require('yamori/internal/prompts/index');
 

@@ -1,9 +1,10 @@
 'use strict';
+const storageHome = require('./helpers/storage-home');
 require('../../core/test/helpers/user-dir.cjs');
 const test = require('node:test'), assert = require('node:assert/strict');
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
 const vm = require('node:vm');
-const project = require('../src/project/graph');
+const project = require('yamori/internal/project/graph.cjs');
 const { createServer } = require('../src/project/mcp');
 
 const FIXTURE = path.join(__dirname, '..', '..', 'core', 'test', 'fixtures', 'multi-repo');
@@ -57,7 +58,7 @@ test('one persistent agent session per project: started once with Yamori\'s tool
   const srcRequire = id => require(id.startsWith('.') ? path.join(__dirname, '..', 'src', id) : id);
   const fakeOs = { ...os, homedir: () => home };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'src', 'extension.js'), 'utf8'), { module: stub, require: id => id === 'vscode' ? api : id === 'node:os' ? fakeOs : srcRequire(id), Buffer, AbortController, setTimeout, clearTimeout, process, __dirname: path.join(__dirname, '..', 'src'), console, URL, URLSearchParams });
-  const values = new Map([['provider', 'claude']]), context = { globalStorageUri: { fsPath: storage }, extensionUri: { fsPath: path.join(__dirname, '..') }, globalState: { get: (key, fallback) => values.has(key) ? values.get(key) : fallback, update: async (key, value) => values.set(key, value) } };
+  const values = new Map([['provider', 'claude']]), context = { globalStorageUri: { fsPath: storageHome(storage) }, extensionUri: { fsPath: path.join(__dirname, '..') }, globalState: { get: (key, fallback) => values.has(key) ? values.get(key) : fallback, update: async (key, value) => values.set(key, value) } };
   try {
     const sessions = stub.exports.createAgentSessions(context, api, { find: async () => '/usr/local/bin/claude' });
     const entry = { root: { fsPath: path.join(home, 'shop'), toString: () => 'file://' + path.join(home, 'shop') } };
@@ -129,7 +130,7 @@ test('Chat opens even when the chosen AI has no terminal CLI: another installed 
   const stub = { exports: {} };
   const srcRequire = id => require(id.startsWith('.') ? path.join(__dirname, '..', 'src', id) : id);
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'src', 'extension.js'), 'utf8'), { module: stub, require: id => id === 'vscode' ? api : id === 'node:os' ? { ...os, homedir: () => home } : srcRequire(id), Buffer, AbortController, setTimeout, clearTimeout, process, __dirname: path.join(__dirname, '..', 'src'), console, URL, URLSearchParams });
-  const values = new Map([['provider', 'cursor']]), context = { globalStorageUri: { fsPath: storage }, extensionUri: { fsPath: path.join(__dirname, '..') }, globalState: { get: (key, fallback) => values.has(key) ? values.get(key) : fallback, update: async (key, value) => values.set(key, value) } };
+  const values = new Map([['provider', 'cursor']]), context = { globalStorageUri: { fsPath: storageHome(storage) }, extensionUri: { fsPath: path.join(__dirname, '..') }, globalState: { get: (key, fallback) => values.has(key) ? values.get(key) : fallback, update: async (key, value) => values.set(key, value) } };
   const entry = { root: { fsPath: path.join(home, 'shop'), toString: () => 'file://' + path.join(home, 'shop') } };
   try {
     // Cursor's app is installed but not cursor-agent; Claude Code is.

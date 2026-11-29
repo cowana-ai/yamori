@@ -193,7 +193,7 @@ const versionKey = (id: any) => 'workflow:' + id + ':version';
 const currentVersion = (model: any) => STAGE_PROMPT_VERSION + '|' + (model || '');
 
 // Has the code under a workflow changed since generation? Pure lookups.
-function workflowStatus(db: any, graph: any, id: any, model: any) {
+function workflowStatus(db: any, graph: any, id: any, model?: any) {
   const workflow = db.workflow(id);
   if (!workflow) return { exists: false };
   const changedFiles = db.files(id).filter((file: any) => graph.files[file.path]?.hash !== file.hash).map((file: any) => file.path);

@@ -16,9 +16,9 @@
 // own Yamori settings (~/.yamori/projects, see stages/user-config.js).
 const fs = require('node:fs');
 const path = require('node:path');
-const project = require('./graph');
+const project = require('yamori/internal/project/graph.cjs');
 const { createStageTools, STAGE_READ_TOOLS, STAGE_WRITE_TOOLS } = require('yamori/internal/stages/mcp-tools');
-const { createSessionTools, SESSION_READ_TOOLS, SESSION_WRITE_TOOLS } = require('./session-tools');
+const { createSessionTools, SESSION_READ_TOOLS, SESSION_WRITE_TOOLS } = require('yamori/internal/project/session-tools');
 const prompts = require('yamori/internal/prompts/index');
 const { STORE_FILES, MCP_SERVER_NAME } = require('yamori/internal/shared/constants');
 const describe = prompts.descriptions('mcp/tools'), agentDescribe = prompts.descriptions('mcp/agent-tools');
@@ -177,7 +177,7 @@ function createServer({ store, root, log, cache }) {
       const links = graph.edges.filter(edge => inFolder(edge.from, folder) || inFolder(edge.to, folder)).slice(0, 300).map(edge => edge.from + ' → ' + edge.to + (edge.names?.length ? ' (' + edge.names.slice(0, 6).join(', ') + ')' : ''));
       return { folders, uses: links };
     },
-    get_conversation(_data, args) { return require('./conversation').page(readJson(path.join(located.dir, STORE_FILES.plan)) || {}, args); },
+    get_conversation(_data, args) { return require('yamori/internal/project/conversation').page(readJson(path.join(located.dir, STORE_FILES.plan)) || {}, args); },
     list_files({ graph, notes, explanations }, { folder } = {}) {
       const groups = {};
       for (const rel of Object.keys(graph.files).sort()) {
@@ -238,7 +238,7 @@ function createServer({ store, root, log, cache }) {
         const defs = project.definitionOutline(info);
         return sizes(' · no Yamori pseudocode yet.') + (defs ? `\nOutline from definitions (~${fmt(project.tokensOf(defs))} tok):\n${defs}` : '') + (standing ? '\nIf you read this file whole to understand it, you may save pseudocode for it (pseudocode_guide, save_pseudocode) so later sessions can skip it.' : ' Use file_info or read_source instead.');
       }
-      if (view.hash !== require('../ai/engine').hash(source)) return sizes(' · its pseudocode is OUTDATED: the source changed. Read current source before relying on it; update it with save_pseudocode.');
+      if (view.hash !== require('yamori/internal/engine/engine.cjs').hash(source)) return sizes(' · its pseudocode is OUTDATED: the source changed. Read current source before relying on it; update it with save_pseudocode.');
       const whole = view.sections.map(project.blockText).join('\n\n'), outlineText = project.outlineText(view);
       if (outline) return sizes(` · ${selected} pseudocode ~${fmt(project.tokensOf(whole))} tok · outline:`) + '\n' + outlineText;
       let from = start_line, to = end_line;
@@ -260,7 +260,7 @@ function createServer({ store, root, log, cache }) {
       const needle = query.trim().toLowerCase(), hits = [];
       for (const [rel, saved] of Object.entries(explanations)) {
         if (!graph.files[rel]) continue;
-        const digest = require('../ai/engine').hash(readMapped(rel));
+        const digest = require('yamori/internal/engine/engine.cjs').hash(readMapped(rel));
         for (const level of ['logic', 'overview']) for (const section of (saved[level]?.hash === digest ? saved[level].sections : [])) {
           String(section.pseudocode || '').split('\n').forEach((text, index) => {
             if (hits.length >= 80 || !text.toLowerCase().includes(needle)) return;
@@ -288,7 +288,7 @@ function createServer({ store, root, log, cache }) {
     read_source({ graph }, { path: file, start_line: start = 1, end_line: end, symbol }) {
       const rel = mapped(graph, file), lines = readMapped(rel).split('\n');
       if (typeof symbol === 'string' && symbol.trim()) {
-        const wanted = symbol.trim(), units = require('./find').unitsOf({ files: { [rel]: graph.files[rel] } }).filter(unit => unit.kind !== 'constant');
+        const wanted = symbol.trim(), units = require('yamori/internal/project/find').unitsOf({ files: { [rel]: graph.files[rel] } }).filter(unit => unit.kind !== 'constant');
         const unit = units.find(item => item.label === wanted) || units.find(item => item.name === wanted.split('.').pop());
         if (!unit) throw new Error(`No function or class "${wanted.slice(0, 80)}" in ${rel}. Its definitions: ${units.slice(0, 30).map(item => item.label).join(', ')}.`);
         start = unit.start; end = unit.end;
@@ -296,7 +296,7 @@ function createServer({ store, root, log, cache }) {
       const from = Math.max(1, Math.min(Number.isInteger(start) ? start : 1, lines.length));
       const to = Math.min(lines.length, Number.isInteger(end) && end >= from ? end : from + MAX_LINES - 1, from + MAX_LINES - 1);
       // Code stays readable: plain numbered lines rather than escaped JSON.
-      return (graph.files[rel].notebookCells ? 'Notebook code view: L-marks refer to extracted source, not JSON lines. Cells: ' + JSON.stringify(graph.files[rel].notebookCells) + '\nOutputs and execution metadata are excluded.\n' : '') + 'Source hash: ' + require('../ai/engine').hash(lines.join('\n')) + '\nFile ' + rel + ', lines ' + from + '-' + to + ' of ' + lines.length + ':\n' + lines.slice(from - 1, to).map((line, i) => (from + i) + ': ' + line).join('\n');
+      return (graph.files[rel].notebookCells ? 'Notebook code view: L-marks refer to extracted source, not JSON lines. Cells: ' + JSON.stringify(graph.files[rel].notebookCells) + '\nOutputs and execution metadata are excluded.\n' : '') + 'Source hash: ' + require('yamori/internal/engine/engine.cjs').hash(lines.join('\n')) + '\nFile ' + rel + ', lines ' + from + '-' + to + ' of ' + lines.length + ':\n' + lines.slice(from - 1, to).map((line, i) => (from + i) + ': ' + line).join('\n');
     },
     get_explanation({ graph, explanations }, { path: file, level }) {
       const rel = mapped(graph, file), saved = explanations[rel] || {};
@@ -306,7 +306,7 @@ function createServer({ store, root, log, cache }) {
       return { file: rel, level: chosen, ...(view.hash !== graph.files[rel].hash ? { mayBeOutdated: true } : {}), title: view.title, summary: view.summary, sections: view.sections.map(({ title, startLine, endLine, pseudocode }) => ({ title, startLine, endLine, pseudocode })) };
     },
     pseudocode_guide() {
-      const engine = require('../ai/engine');
+      const engine = require('yamori/internal/engine/engine.cjs');
       return `HOW YAMORI WRITES PSEUDOCODE
 Write for a capable reader, often strong in mathematics, who is less experienced in programming. Explain what, how and why without unnecessary words.
 ${engine.WRITING_RULES}
@@ -320,7 +320,7 @@ FORMAT FOR save_pseudocode
     },
     async save_pseudocode({ graph, notes, explanations }, args) {
       const rel = mapped(graph, args.path), level = LEVEL_NAMES.includes(args.level) ? args.level : 'logic';
-      const engine = require('../ai/engine'), text = readMapped(rel), digest = engine.hash(text), info = graph.files[rel];
+      const engine = require('yamori/internal/engine/engine.cjs'), text = readMapped(rel), digest = engine.hash(text), info = graph.files[rel];
       if (args.source_hash && args.source_hash !== digest) throw new Error('Source changed since you read it. Read current source and revise the explanation before saving.');
       const existing = explanations[rel]?.[level];
       if (existing && existing.hash === digest && existing.author?.kind !== 'agent') return `Yamori already has current ${level} pseudocode for ${rel}; it was kept.\n\n` + project.pseudocodeText(rel, { [level]: existing }, { hash: digest, sourceLines: info.lines });
@@ -329,7 +329,7 @@ FORMAT FOR save_pseudocode
       const value = engine.parseResult(JSON.stringify({ title: String(args.title || rel), summary: String(args.summary || ''), sections: args.sections.map(section => ({ ...section, lineMap: Array.isArray(section.lineMap) ? section.lineMap : [] })) }), source, { dropInvalidLinks: true });
       const name = typeof args.agent === 'string' && args.agent.trim() ? args.agent.trim().slice(0, 60) : agentName(client);
       // Deterministic check against the source: an invented name is rejected with its cause; other findings are reported.
-      const check = require('../ai/verify').verifyPseudocode({ source: { text, startLine: 1 }, sections: value.sections, level, known: project.projectNames(graph, notes), complete: true });
+      const check = require('yamori/internal/engine/verify').verifyPseudocode({ source: { text, startLine: 1 }, sections: value.sections, level, known: project.projectNames(graph, notes), complete: true });
       const invented = check.findings.filter(item => item.kind === 'name');
       if (invented.length) throw new Error('Not saved. These names are not in this file or anywhere in the project: ' + invented.map(item => 'block ' + (item.section + 1) + ': ' + item.names.map(name => '`' + name + '`').join(', ')).join('; ') + '. Correct them to names that exist, or describe them in plain words (no underscores or camelCase), then save again.');
       // Notes are not steps: links on # lines are dropped.
@@ -350,11 +350,11 @@ FORMAT FOR save_pseudocode
     }
   };
   // Stage tools: reads are served from SQLite and notes; writes only for the standing server.
-  const stageTools = createStageTools({ root: () => located.root, requestStructured: (...args) => require('../ai/engine').requestStructured(...args) });
+  const stageTools = createStageTools({ root: () => located.root, requestStructured: (...args) => require('yamori/internal/engine/engine.cjs').requestStructured(...args) });
   for (const [name, handler] of Object.entries(stageTools.handlers)) handlers[name] = (data, args) => handler(data, args, agentName(client));
-  handlers.find = ({ graph, explanations }, { query, limit, code = true }) => require('./find').findText({ graph, explanations, steps: stageTools.allSteps(), readText: readMapped, query, limit, code: code !== false });
+  handlers.find = ({ graph, explanations }, { query, limit, code = true }) => require('yamori/internal/project/find').findText({ graph, explanations, steps: stageTools.allSteps(), readText: readMapped, query, limit, code: code !== false });
   // The founder's own agent session: what is on their screen, plans onto the canvas, showing things in Yamori.
-  const sessionTools = createSessionTools({ store: () => located.dir, root: () => located.root, project, normalizePlan: (raw, graph) => require('./plan').normalizePlan(raw, graph), journal: require('./conversation') });
+  const sessionTools = createSessionTools({ store: () => located.dir, root: () => located.root, project, normalizePlan: (raw, graph) => require('yamori/internal/project/plan').normalizePlan(raw, graph), journal: require('yamori/internal/project/conversation') });
   for (const [name, handler] of Object.entries(sessionTools.handlers)) handlers[name] = handler;
   // done also ends a plan the founder approved in Yamori: it leaves the canvas for history.
   const stageDone = handlers.done;

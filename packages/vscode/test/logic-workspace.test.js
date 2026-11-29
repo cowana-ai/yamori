@@ -6,9 +6,9 @@ const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
-const { hash } = require('../src/ai/engine');
-const { LocalCache, reconcileRefresh } = require('../src/storage/cache');
-const { Indexer } = require('../src/project/graph');
+const { hash } = require('yamori/internal/engine/engine.cjs');
+const { LocalCache, reconcileRefresh } = require('yamori/internal/storage/cache.cjs');
+const { Indexer } = require('yamori/internal/project/graph.cjs');
 const { blockRecords, workspaceRows, scaffold, sourcePreview } = require('../src/project/reader-workspace');
 const { createStepPreview } = require('../src/project/step-preview');
 

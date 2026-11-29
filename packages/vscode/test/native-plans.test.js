@@ -2,9 +2,9 @@
 const test = require('node:test'), assert = require('node:assert/strict');
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
 const { createNativePlanReader, planFromMarkdown, claudeFolder } = require('../src/project/native-plans');
-const { normalizePlan } = require('../src/project/plan');
-const { adoptPlan } = require('../src/project/session-tools');
-const journal = require('../src/project/conversation');
+const { normalizePlan } = require('yamori/internal/project/plan');
+const { adoptPlan } = require('yamori/internal/project/session-tools');
+const journal = require('yamori/internal/project/conversation');
 
 const graph = { files: {
   'app/model.py': { lines: 120, defs: [{ name: 'Config', kind: 'class', start: 5, end: 12 }, { name: 'Net', kind: 'class', start: 20, end: 90 }, { name: 'forward', kind: 'function', start: 60, end: 90 }, { name: 'forward', kind: 'function', start: 100, end: 110 }] },

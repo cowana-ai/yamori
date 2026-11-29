@@ -5,15 +5,15 @@
 // shared with the project map come from extension.js.
 const fs = require('node:fs/promises');
 const path = require('node:path');
-const project = require('../project/graph');
+const project = require('yamori/internal/project/graph.cjs');
 const logicWorkspace = require('../project/reader-workspace');
 const autoRefreshing = require('../project/auto-refresh');
-const { verifyPseudocode } = require('../ai/verify');
-const { parseCard } = require('../ai/cards');
+const { verifyPseudocode } = require('yamori/internal/engine/verify');
+const { parseCard } = require('yamori/internal/engine/cards');
 const { inputComparison, estimateTokens, isReadingQuestion } = require('yamori/internal/shared/tokens');
 const { createStepPreview } = require('../project/step-preview');
 const { panelHTML } = require('../views/reader');
-const { LocalCache, currentSnapshot, analyzeSource, dependencyBlocks, dependencyFingerprint, reconcileRefresh, refreshSupport, verifyBlockHashes, acceptsCache, isCurrent } = require('../storage/cache');
+const { LocalCache, currentSnapshot, analyzeSource, dependencyBlocks, dependencyFingerprint, reconcileRefresh, refreshSupport, verifyBlockHashes, acceptsCache, isCurrent } = require('yamori/internal/storage/cache.cjs');
 const { MAX_SOURCE_BYTES } = require('yamori/internal/shared/constants');
 
 module.exports = function readerPanel({ engine, vscode, os, setting, connectionOptions, quickModel, openNotebookAt, collectCallContext, commandDefinitions, parallelRequests, partsFor, reviewerFor, sharedIndexer }) {
@@ -39,7 +39,7 @@ module.exports = function readerPanel({ engine, vscode, os, setting, connectionO
     if (!LEVELS[level]) level = 'logic';
     if (!PROVIDERS[provider]) provider = 'codex';
     let sourceColumn = vscode.ViewColumn.One, disposed = false, inFlight;
-    const cacheDir = path.join(context.globalStorageUri.fsPath, 'cache');
+    const cacheDir = require('yamori/internal/paths').cacheDir();
     const memory = new Map(), revisions = new Map(), revisionLoaded = new Set();
     const disk = new LocalCache(cacheDir), draftScopes = new Map();
     let staleBlocks = new Set(), removedBlocks = new Set(), changedRanges = [], sharedChange = false, sourceMissing = false;

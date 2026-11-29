@@ -19,7 +19,12 @@ Its prompts are Markdown under `packages/core/src/prompts/`; `npm run gen --work
 writes them into `prompts.gen.ts` (git-ignored), and test, typecheck and build run it first.
 Until the public API lands, the extension imports core through `yamori/internal/*`.
 Modules moved from the extension carry explicit `any` where types were not inferred;
-tighten them as you touch them.
+tighten them as you touch them. `engine.cjs`, `graph.cjs` and `cache.cjs` stay CommonJS
+with generated `.d.cts` declarations until they are converted.
+
+Explanations are cached in `~/.yamori/cache`, shared by every editor, the CLI and the MCP
+server. On first start the extension copies its old cache from VS Code's global storage
+there once (`migrated-from.json` marks it). Tests set `YAMORI_HOME` to a temp folder.
 
 `npm run typecheck` parses every extension file and fully type-checks the files that
 start with `// @ts-check` (types from `@types/vscode` 1.90, the `engines` floor). Add
@@ -37,13 +42,13 @@ npm ci
 npm run build:validation
 ```
 
-The tree-sitter runtime and grammars in `packages/vscode/vendor/tree-sitter/` are copied from the pinned
+The tree-sitter runtime and grammars in `packages/core/assets/tree-sitter/` are copied from the pinned
 `@vscode/tree-sitter-wasm` package. After updating it, run `npm run build:parser`
-and commit `packages/vscode/vendor/tree-sitter/`. They are about 4.4 MB unpacked; the packaged VSIX grows to about 1 MB.
+and commit `packages/core/assets/tree-sitter/`. They are about 4.4 MB unpacked; the packaged VSIX grows to about 1 MB.
 
 Only trusted, repository-owned schemas are compiled during the build. The
 extension does not load Ajv or compile schemas at runtime. Commit the generated
-`packages/vscode/src/ai/validation.min.js` alongside schema changes.
+`packages/core/src/engine/validation.min.cjs` alongside schema changes.
 
 The extension runs from a bundle. `packages/vscode/esbuild.mjs` writes `dist/extension.js`
 and `dist/mcp.js` (the knowledge server agents start) and copies `vendor/`, the prompts and
@@ -72,10 +77,18 @@ off. The demo GIF stays in git and out of the VSIX. Open VSX shows
 ```
 package.json          Private workspace root ("workspaces": ["packages/*"])
 packages/core/        Yamori's engine (yamori on npm; ESM TypeScript)
+  src/paths.ts        ~/.yamori (or $YAMORI_HOME) and core's assets; the only import.meta.url
+  src/engine/         engine.cjs (Claude Code, Codex and Cursor runs), cards, schemas, validators
+  src/project/        graph.cjs (tree-sitter scan), find, plan, agent sessions
+  src/storage/        cache.cjs (the pseudocode cache) and its one-time migration
+  src/stages/         the stage map: SQLite store, generation, review, vault, steer, controller
+  src/provider/       Claude Code, Codex and Cursor behind one interface, and their precedence
+  src/host/           what a host provides (settings, trust, watcher, logger, ui); the Node host
+  src/config/         ~/.yamori/config.json and per-project user config (~/.yamori/projects)
   src/shared/         constants, tokens, text helpers (lineDiff, stepSearch)
-  src/config/         per-user project config (~/.yamori/projects)
-  src/stages/         the stage map: SQLite store, generation, review, vault, steer
   src/prompts/        Markdown prompts, compiled into prompts.gen.ts
+  assets/tree-sitter/ the tree-sitter runtime and grammars
+  scripts/            gen-prompts, build-parser, build-validation
   test/               core tests and the shared fixtures
 packages/vscode/      The VS Code extension (yamori-vscode, ships as cowana-ai.yamori)
   package.json        Extension manifest (main: dist/extension.js)
@@ -86,7 +99,8 @@ packages/vscode/      The VS Code extension (yamori-vscode, ships as cowana-ai.y
     mcp-entry.cjs     Entry for dist/mcp.js
   media/              Icon and toolbar glyph font (shipped)
 src/                  (under packages/vscode/)
-  paths.js            Where prompts, vendor/ and trace.py are, from src/ or dist/
+  paths.js            Where vendor/ and trace.py are, from src/ or dist/
+  adapters/           Core's Host for VS Code: user-scope settings, trust, watcher, log channel, UI
   extension.js        Entry point: activation, readers, commands, setup gate, test runs
   ai/
     engine.js         Prompts, Claude Code and Codex processes, parallel parts, review

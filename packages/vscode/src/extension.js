@@ -4,14 +4,21 @@ const vscode = require('vscode');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const os = require('node:os');
-const engine = require('./ai/engine');
+const engine = require('yamori/internal/engine/engine.cjs');
 const { reviewModel, runProcess, simulationPrompt, parseSimulation, SIMULATION_SCHEMA, fastModel, LEVELS, PROVIDERS, generate, hash, findCLI, cliLaunch, requestStructured } = engine;
 const autoRefreshing = require('./project/auto-refresh');
 const { createDiffReview } = require('./views/diff-review');
-const { dependencyFingerprint, refreshSupport } = require('./storage/cache');
-const project = require('./project/graph');
+const { dependencyFingerprint, refreshSupport } = require('yamori/internal/storage/cache.cjs');
+const project = require('yamori/internal/project/graph.cjs');
 const { SOURCE_GLOB, EXCLUDED_GLOB, IGNORED_CHANGE, MAX_SOURCE_BYTES } = require('yamori/internal/shared/constants');
 const { MIGRATION_FILE } = require('./constants');
+const corePaths = require('yamori/internal/paths');
+const { configuredPath } = require('yamori/internal/provider/locate');
+const { migrateCache, clearCache } = require('yamori/internal/storage/migrate');
+const { createVscodeHost } = require('./adapters/host');
+const { editorPath, mirrorChoices, userValue } = require('./adapters/settings');
+// Provider CLIs see the extension's own version, as before core existed.
+corePaths.configure({ clientVersion: require('./paths').packageVersion() });
 
 async function openNotebookAt(api, uri, cells, line = 1, viewColumn, preserveFocus = false) {
   if (!api.workspace.openNotebookDocument || !api.window.showNotebookDocument) return false;
@@ -326,13 +333,19 @@ async function migratePreferences(context) {
 
 // ---- Setup and the founder's own agents (src/agents) ----
 const PATH_SETTINGS = { claude: 'claudePath', codex: 'codexPath', cursor: 'cursorPath' };
-function cliPathFor(api, owner) { return setting(api, PATH_SETTINGS[owner] || 'codexPath'); }
+// A provider's program from trusted places only: YAMORI_*_PATH, ~/.yamori/config.json,
+// then the user-scope VS Code setting; '' lets the engine search PATH and known folders.
+function cliPathFor(api, owner) { const id = PATH_SETTINGS[owner] ? owner : 'codex'; return configuredPath(id, { editorPath: provider => editorPath(api, provider) }).path || ''; }
 const { setupTerminal, setupView, createSetup, chooseInstalledProvider } = require('./agents/setup')({ vscode, os, engine, cliPathFor });
 const { writeLauncher, SESSION_RULES, APPROVED_PROMPT, planComments, createAgentSessions, agentPlan, stripRulesBlock, stripHooks, connectAgents } = require('./agents/sessions')({ vscode, os, engine, connectionOptions, cliPathFor });
 const { createProjectMap } = require('./panels/project-map')({ engine, vscode, setting, cliPathFor, connectionOptions, quickModel, openNotebookAt, connectAgents, planComments, APPROVED_PROMPT });
 
 async function activate(context) {
   await migratePreferences(context);
+  // The pseudocode cache is shared in ~/.yamori/cache: copy this editor's old one in once.
+  await migrateCache(path.join(context.globalStorageUri.fsPath, 'cache')).catch(() => undefined);
+  mirrorChoices(vscode, context);
+  const host = createVscodeHost(vscode, context);
   await context.secrets.delete?.('geminiKey');
   const readers = new Map();
   const readerTerminals = new Map();
@@ -605,8 +618,10 @@ async function activate(context) {
   // at a line, or show the source line itself. Local files only.
   const fileTarget = uri => { const target = typeof uri === 'string' ? vscode.Uri.parse(uri) : uri; return target?.scheme === 'file' ? target : undefined; };
   // Stages: the shared map between the founder and their agents.
-  const stageScreen = require('./stages/controller').createStages({
-    api: vscode, context, map: projectMap.stageSupport, setting: (name, fallback) => setting(vscode, name, fallback),
+  const stageScreen = require('yamori/internal/stages/controller').createStages({
+    ui: host.ui, trust: host.trust, watcher: host.watcher, map: projectMap.stageSupport,
+    // The notes vault is a write location: user scope only (core spec §10, rule 1).
+    setting: (name, fallback) => name === 'obsidian.vaultPath' ? userValue(vscode, name) ?? fallback : setting(vscode, name, fallback),
     gitOperationInProgress: autoRefreshing.gitOperationInProgress
   });
   context.subscriptions.push({ dispose: () => stageScreen.dispose() });
@@ -685,7 +700,7 @@ async function activate(context) {
   command('yamori.clear', async () => {
     await Promise.all([...readers.values()].map(reader => reader.clear()));
     await projectMap.clear();
-    await fs.rm(path.join(context.globalStorageUri.fsPath, 'cache'), { recursive: true, force: true });
+    await clearCache();
     projectMap.rescanOpen();
     vscode.window.setStatusBarMessage('Yamori cache cleared', 2000);
   });

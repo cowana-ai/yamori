@@ -12,8 +12,8 @@
     "check": "npm run check --workspaces --if-present",
     "build": "npm run build --workspaces --if-present",
     "test": "npm test --workspaces --if-present",
-    "build:validation": "npm run build:validation --workspace yamori-vscode",
-    "build:parser": "npm run build:parser --workspace yamori-vscode",
+    "build:validation": "npm run build:validation --workspace yamori",
+    "build:parser": "npm run build:parser --workspace yamori",
     "package": "npm run package --workspace yamori-vscode"
   },
   "repository": {
