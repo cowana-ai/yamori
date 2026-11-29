@@ -38,16 +38,19 @@ function createCanvas({ h, s, label = 'Map', minZoom = 0.15, maxZoom = 2.5, onVi
   }
   const cancelAnimation = () => { animation++; };
   // Zoom by a factor, keeping the world point under (px, py) on screen still.
-  function zoomAt(factor, px, py) {
+  function zoomAt(factor, px, py, { animate = false } = {}) {
     const k = clamp(view.k * factor);
     if (px === undefined) { const { w, h: height } = size(); px = w / 2; py = height / 2; }
-    view = { k, x: px - (px - view.x) * k / view.k, y: py - (py - view.y) * k / view.k }; schedule();
+    const next = { k, x: px - (px - view.x) * k / view.k, y: py - (py - view.y) * k / view.k };
+    if (animate) { setView(next, { animate: true }); return; }
+    view = next; schedule();
   }
   const panBy = (dx, dy) => { view = { ...view, x: view.x + dx, y: view.y + dy }; schedule(); };
   // Fit a world rectangle in the free area (right: pixels covered by a side panel).
-  function fit(rect, { right = 0, padding = 32, maxK = 1.1, minK, animate = false } = {}) {
+  // byWidth: fit the width only (a tall world is read from the top, panning down).
+  function fit(rect, { right = 0, padding = 32, maxK = 1.1, minK, animate = false, byWidth = false } = {}) {
     const { w, h: height } = size(), room = Math.max(120, w - right);
-    let k = Math.min(maxK, (room - padding * 2) / Math.max(1, rect.w), (height - padding * 2) / Math.max(1, rect.h));
+    let k = Math.min(maxK, (room - padding * 2) / Math.max(1, rect.w), byWidth ? Infinity : (height - padding * 2) / Math.max(1, rect.h));
     if (minK !== undefined) k = Math.max(k, minK);
     k = clamp(k);
     // Wider than the room even at the readable minimum: start at the left edge, not cropped on both sides.

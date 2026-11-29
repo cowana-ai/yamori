@@ -304,7 +304,7 @@ function createStages({ api, context, map, setting, gitOperationInProgress, exte
     const payload = mapApi.systemPayload(db, part);
     // The part's saved map places (map:<part>:<mode>); boxes from the earlier diagram (pflow:*) are not used.
     const layouts = layoutsFor(item);
-    payload.layouts = Object.fromEntries(Object.entries(layouts).filter(([key]) => key.startsWith('map:' + payload.part + ':')));
+    payload.layouts = Object.fromEntries(Object.entries(layouts).filter(([key]) => key.startsWith('map:' + payload.part + ':') || key.startsWith('map:_all:')));
     payload.oldLayouts = Object.keys(layouts).some(key => key.startsWith('pflow:')) && !db.meta('map_layout_notice');
     // The part's saved map view (Expand all, one row, zoom, open frames), when there is one.
     try { const view = payload.part && JSON.parse(db.meta('map_view:' + payload.part) || 'null'); if (view && typeof view === 'object') payload.mapView = view; } catch { /* Start fresh. */ }

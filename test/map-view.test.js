@@ -316,26 +316,6 @@ test('search on the canvas: badges and fading, Enter zooms to and centres the hi
   } finally { map.done(); }
 });
 
-test('Expand all: E keeps the frame under the pointer in place; Back to stages returns to the view before', async () => {
-  const map = await bigMap();
-  try {
-    await map.zoomTo(0.9);
-    const before = map.world.getAttribute('transform'), v = map.current(), s4 = map.frameAt('s4');
-    const at = { clientX: s4.x * v.k + v.x + 40, clientY: s4.y * v.k + v.y + 30 };
-    map.canvas.dispatch('pointermove', at);
-    map.root.dispatch('keydown', { key: 'e', target: map.root });
-    map.expand();
-    await new Promise(resolve => setTimeout(resolve, 60));
-    const w = map.current(), after = map.frameAt('s4');
-    assert.ok(Math.abs(after.x * w.k + w.x - (s4.x * v.k + v.x)) <= 4 && Math.abs(after.y * w.k + w.y - (s4.y * v.k + v.y)) <= 4, 'anchored');
-    assert.equal(map.root.querySelectorAll('rect.st-frame-bg').length, 12, 'every frame open');
-    map.root.dispatch('keydown', { key: 'e', target: map.root });
-    await new Promise(resolve => setTimeout(resolve, 400));
-    assert.equal(map.world.getAttribute('transform'), before, 'the view from before');
-    assert.equal(map.root.querySelectorAll('rect.st-frame-bg').length, 0, 'folded again');
-  } finally { map.done(); }
-});
-
 test('Expand all: data boxes and part-of edges only in this mode; clicking a step lights its call path', async () => {
   const map = await bigMap();
   try {
@@ -429,38 +409,18 @@ test('What changed: the changed stages light up on the canvas and the panel list
     const button = map.root.ownerDocument.createElement('button'); button.dataset.act = 'mapChanges';
     map.root.dispatch('click', { target: button });
     map.view.receive({ type: 'map/changes', req: 99999, part: 'p', rev: 1, stages: 12, items: [{ id: 5, stage_id: 's2', stage_name: 'Stage 2', summary: 'Now retries the fetch.', at: Date.now(), files: ['f2.py'],
-      steps: [{ file: 'f2.py', symbol: 'fn1', line: 11, before: 'fetch once', after: 'fetch\nretry twice' }] }] });
+      steps: [{ file: 'f2.py', symbol: 'fn1', line: 11, before: 'PURPOSE: Fetch the page.\nSTEPS:\n- fetch once', after: 'PURPOSE: Fetch the page.\nSTEPS:\n- fetch once\n- retry twice with `backoff`' }] }] });
     await map.tick();
     assert.equal(map.root.querySelectorAll('.st-map-change').length, 1, 'the change is listed');
     assert.ok(map.root.querySelector('div.st-canvas2'), 'beside the canvas');
     const changed = map.root.querySelectorAll('.st-map-card').filter(node => node.classList.contains('changed'));
     assert.deepEqual(changed.map(node => node.dataset.id), ['s2'], 'only the changed stage is lit');
     assert.equal(map.root.querySelectorAll('.st-map-cell').filter(cell => cell.classList.contains('far')).length, 11, 'the others fade');
-  } finally { map.done(); }
-});
-
-test('List view (L): every stage and step as nested lists, no canvas, announced', async () => {
-  const map = await bigMap();
-  try {
-    map.root.dispatch('keydown', { key: 'l', target: map.root });
-    await map.tick();
-    assert.ok(map.root.querySelector('.st-map-list'), 'the list is shown');
-    assert.ok(!map.root.querySelector('div.st-canvas2'), 'without the canvas');
-    assert.equal(map.root.querySelectorAll('.st-map-list-stage').length, 12);
-    assert.equal(map.root.querySelectorAll('.st-map-list-step').length, 600, 'every step is reachable');
-    // Sub-steps sit in a list inside the step above them.
-    const nested = map.root.querySelectorAll('.st-map-list-steps').filter(list => list.parentNode?.tagName === 'LI');
-    assert.ok(nested.length > 0, 'nested');
-    assert.equal(map.root.querySelector('.st-map-live').textContent, 'Showing the list view');
-    const step = map.root.querySelectorAll('.st-map-list-step').find(node => node.dataset.stage === 's3' && node.dataset.position === '4');
-    map.root.dispatch('click', { target: step });
-    await map.tick();
-    assert.ok(map.posts.some(message => message.type === 'map/step' && message.stage === 's3' && message.position === 4), 'a step opens its Step layer');
-    map.root.dispatch('keydown', { key: 'Escape', target: map.root });
-    map.root.dispatch('keydown', { key: 'Backspace', target: map.root });
-    map.root.dispatch('keydown', { key: 'L', target: map.root });
-    await map.tick();
-    assert.ok(map.root.querySelector('div.st-canvas2'), 'L again: the map');
+    // The pseudocode reads like the Read tab: field labels and bullets, added lines marked, no raw markers.
+    assert.deepEqual(map.root.querySelectorAll('.st-pdiff-label').map(node => node.children[0].text), ['purpose', 'steps']);
+    const added = map.root.querySelectorAll('.st-pdiff-row').filter(row => row.classList.contains('add'));
+    assert.equal(added.length, 1); assert.ok(added[0].querySelector('.st-pdiff-bullet'), 'a bullet');
+    assert.ok(!map.root.querySelector('.st-pdiff-mark') && !map.root.querySelector('.st-pdiff-num'), 'no + marks or line numbers');
   } finally { map.done(); }
 });
 
@@ -518,11 +478,29 @@ test('Enlarge: the map fills the panel (page header aside), Esc comes back, the 
   } finally { map.done(); }
 });
 
-test('All workflows: every workflow on one canvas with its links and shared code; a click opens it', async () => {
+
+test('Expand all: every stage open, fitted to the width from the top; Back to stages returns to the view before', async () => {
+  const map = await bigMap();
+  try {
+    await map.zoomTo(0.9);
+    const before = map.world.getAttribute('transform');
+    map.root.dispatch('keydown', { key: 'e', target: map.root });
+    map.expand();
+    await new Promise(resolve => setTimeout(resolve, 400));
+    assert.equal(map.root.querySelectorAll('rect.st-frame-bg').length, 12, 'every frame open');
+    const v = map.current(), first = map.frameAt('s0');
+    assert.ok(v.k >= 0.6 - 1e-6 && v.k <= 1, 'readable: k ' + v.k);
+    assert.ok(Math.abs(first.y * v.k + v.y - 24) <= 40, 'the first row at the top');
+    map.root.dispatch('keydown', { key: 'e', target: map.root });
+    await new Promise(resolve => setTimeout(resolve, 400));
+    assert.equal(map.world.getAttribute('transform'), before, 'the view from before');
+  } finally { map.done(); }
+});
+
+test('Workflows canvas above the stages: draggable cards, links and shared code, search counts; a click opens one', async () => {
   const map = await bigMap({ parts: [{ id: 'p', name: 'Research' }, { id: 'q', name: 'Publish' }, { id: 'r', name: 'Report' }] });
   try {
-    map.root.dispatch('click', { target: buttonWith(map.root, 'mapAll') });
-    assert.ok(map.posts.some(message => message.type === 'map/parts'), 'asks for the parts');
+    assert.ok(map.posts.some(message => message.type === 'map/parts'), 'asks for the workflows');
     map.view.receive({ type: 'map/parts', req: 99999, rev: 1,
       parts: [{ id: 'p', name: 'Research', summary: 'Finds topics.', files: 4, stages: [{ id: 's0', name: 'Set up' }, { id: 's1', name: 'Propose' }], behaviors: { ai: 3 } },
         { id: 'q', name: 'Publish', summary: 'Writes posts.', files: 2, pending: 2, stages: [{ id: 't0', name: 'Draft' }], behaviors: {} },
@@ -530,15 +508,58 @@ test('All workflows: every workflow on one canvas with its links and shared code
       links: [{ from: 'p', to: 'q', label: 'hands topics to' }], codeLinks: [{ from: 'r', to: 'p' }],
       shared: [{ id: 'code:lib', folder: 'lib', name: 'lib', files: 3, about: '', usedBy: ['p', 'q'] }] });
     await map.tick();
-    assert.equal(map.root.querySelectorAll('.st-part-card').length, 3);
+    assert.equal(map.root.querySelectorAll('.st-part-card').length, 3, 'every workflow');
+    assert.ok(map.root.querySelector('div.st-canvas2.st-map-canvaswrap') || map.root.querySelectorAll('div.st-canvas2').length === 2, 'its own canvas, beside the stages canvas');
     assert.equal(map.root.querySelectorAll('.st-part-shared').length, 1);
     assert.equal(map.root.querySelectorAll('.st-parts-edge').length, 4, 'a flow link, a code link, two shared-code uses');
-    assert.ok(map.root.querySelector('.st-part-card').classList.contains('current') || map.root.querySelectorAll('.st-part-card').some(card => card.classList.contains('current')), 'the open workflow is marked');
-    assert.ok(map.root.querySelectorAll('.st-edge-label').some(node => /hands topics to/.test(node.children[0]?.text || '')), 'flow labels');
-    const publish = map.root.querySelectorAll('.st-part-card').find(card => card.dataset.id === 'q');
-    map.root.dispatch('click', { target: publish });
+    assert.ok(map.root.querySelectorAll('.st-part-card').some(card => card.dataset.id === 'p' && card.classList.contains('current')), 'the one shown below is marked');
+    // Drag a workflow: saved for the whole project.
+    const strip = map.root.querySelectorAll('div.st-canvas2')[0], card = map.root.querySelectorAll('.st-part-card').find(node => node.dataset.id === 'r');
+    strip.dispatch('pointerdown', { target: card, clientX: 10, clientY: 10, pointerId: 3 });
+    strip.dispatch('pointermove', { target: card, clientX: 90, clientY: 40, pointerId: 3 });
+    strip.dispatch('pointerup', { target: card, clientX: 90, clientY: 40, pointerId: 3 });
+    const saved = map.posts.filter(message => message.type === 'layout').pop();
+    assert.equal(saved.key, 'map:_all:parts'); assert.ok(saved.all['part:r'], 'its place is saved');
+    // Search covers every workflow: counts on the cards, the others fade.
+    const field = map.root.querySelector('#st-map-search'); field.value = 'draft post'; map.root.dispatch('input', { target: field });
+    await new Promise(resolve => setTimeout(resolve, 120));
+    assert.ok(map.posts.some(message => message.type === 'map/search' && message.q === 'draft post'), 'searched across workflows');
+    map.view.receive({ type: 'map/search', req: 99999, q: 'draft post', scope: 'all', rev: 1, hits: [{ part: 'q', partName: 'Publish', stage: 't0', stageName: 'Draft', position: 0, what: 'Drafts the post', symbol: 'draft', file: 'q.py', line: 1 }] });
     await map.tick();
+    const cards = map.root.querySelectorAll('.st-part-card');
+    assert.equal(cards.find(node => node.dataset.id === 'q').querySelector('.st-map-hits').textContent, '1');
+    assert.ok(cards.find(node => node.dataset.id === 'p').classList.contains('faded'));
+    // Click a workflow: it opens below.
+    await new Promise(resolve => setTimeout(resolve, 320));
+    map.root.dispatch('click', { target: cards.find(node => node.dataset.id === 'q') });
     assert.ok(map.posts.some(message => message.type === 'map/open' && message.part === 'q'), 'opens that workflow');
-    assert.match(buttonWith(map.root, 'mapAll').children[0].text, /All workflows/, 'back on the stages layer');
+  } finally { map.done(); }
+});
+
+test('a file\'s journey: what reads it, what that hands on, the files written and their readers, listed stage by stage', async () => {
+  const map = await bigMap();
+  try {
+    map.assets();
+    map.view.receive({ type: 'map/calls', req: 99999, part: 'p', rev: 1, calls: { 'f0.py#fn1': ['f0.py#fn2'], 'f2.py#fn0': ['f2.py#fn3'] } });
+    await map.tick();
+    const brief = map.root.querySelectorAll('.st-box').find(node => node.dataset.drag === 'data:d1');
+    map.root.dispatch('click', { target: brief.children[0] });
+    await map.tick();
+    const panel = map.root.querySelector('.st-journey');
+    assert.ok(panel, 'the journey panel');
+    const stages = panel.querySelectorAll('.st-journey-stage').map(node => node.dataset.id);
+    assert.deepEqual(stages, ['s0', 's4'], 'the stages that read the brief, in order');
+    const listed = () => map.root.querySelector('.st-journey').querySelectorAll('.st-journey-step').map(node => node.dataset.stage + ':' + node.dataset.position);
+    assert.ok(listed().includes('s0:1') && !listed().includes('s0:2'), 'the reader first; what it calls folded');
+    map.root.dispatch('click', { target: map.root.querySelectorAll('button').find(node => node.dataset.act === 'mapJourneyMore' && node.dataset.id === 's0') });
+    await map.tick();
+    assert.ok(listed().includes('s0:2'), 'and shown on request');
+    assert.ok(map.root.querySelectorAll('.st-map-data').some(edge => edge.classList.contains('hot')), 'its links are bold');
+    const faded = map.root.querySelectorAll('.st-map-cell').filter(cell => cell.classList.contains('nohit')).length;
+    assert.equal(faded, 10, 'other stages fade');
+    // Esc clears it.
+    map.root.dispatch('keydown', { key: 'Escape', target: map.root });
+    await map.tick();
+    assert.ok(!map.root.querySelector('.st-journey'));
   } finally { map.done(); }
 });
