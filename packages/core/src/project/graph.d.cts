@@ -386,8 +386,8 @@ declare class ProjectStore {
 }
 declare function withLock(dir: any, work: any): Promise<any>;
 declare function updateStoreFile(dir: any, name: any, change: any): Promise<any>;
-declare function storeDirFor(cacheRoot: any, rootPath: any, key: any): Promise<string>;
-declare function recordStore(cacheRoot: any, rootPath: any, dir: any, key: any): Promise<void>;
+declare function storeDirFor(cacheRoot: any, rootPath: any, key?: any): Promise<string>;
+declare function recordStore(cacheRoot: any, rootPath: any, dir: any, key?: any): Promise<void>;
 declare function locateProject(cwd: any, cacheRoot: any): Promise<{
     root: string;
     dir: string;
@@ -401,8 +401,8 @@ declare function locateProject(cwd: any, cacheRoot: any): Promise<{
 }>;
 declare function listSourceFiles(root: any): Promise<any[]>;
 declare function readInside(root: any, rel: any): Promise<string>;
-declare function includeSourceFiles(root: any, graph: any, paths: any, indexer: any, read: any): Promise<any>;
-declare function scanFolder(root: any, previous: any, indexer: any, key: any): Promise<{
+declare function includeSourceFiles(root: any, graph: any, paths: any, indexer: any, read?: any): Promise<any>;
+declare function scanFolder(root: any, previous: any, indexer: any, key?: any): Promise<{
     version: number;
     files: {};
     edges: {

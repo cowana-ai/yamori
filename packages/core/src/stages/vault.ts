@@ -378,11 +378,16 @@ class Vault { declare root: any; declare vaultPath: any; declare dir: any; decla
     if (!db.stage(workflowId, stageId)) throw new Error(`No step "${stageId}" in "${workflowId}".`);
     let file = this.findStageNote(workflowId, stageId);
     if (!file) { this.syncSystem(db, { files: {} }); file = this.findStageNote(workflowId, stageId); }
-    return this.appendTo(file, text, author, at);
+    const written = this.appendTo(file, text, author, at);
+    // Other processes (the open map, other agents) hear about it through the store's events.
+    db.noteAdded?.(workflowId, stageId);
+    return written;
   }
   addSystemNote(db: any, text: any, { author = 'You', at = new Date() }: any = {}) {
     if (!fs.existsSync(this.systemFile())) this.syncSystem(db, { files: {} });
-    return this.appendTo(this.systemFile(), text, author, at);
+    const written = this.appendTo(this.systemFile(), text, author, at);
+    db.noteAdded?.(null, null);
+    return written;
   }
   // What you asked for, in the day's log.
   appendRequest(db: any, request: any, { at = new Date() }: any = {}) {

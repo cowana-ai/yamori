@@ -25,7 +25,8 @@ import { fsWatcher, NOTHING } from '../host/watcher.ts';
 
 // ui: the editor's questions and navigation (host Ui); trust: workspace trust;
 // watcher: file watching (host WatcherFactory). The VS Code adapters supply all three.
-function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperationInProgress, extensions = {}, obsidianConfig = defaultObsidianConfig() }: any) {
+// onProject(entry): called once per project the map opens (the extension follows its events).
+function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperationInProgress, extensions = {}, obsidianConfig = defaultObsidianConfig(), onProject }: any) {
   const projects = new Map();
   const autoUpdate = () => setting('stages.autoUpdate', true) !== false;
 
@@ -34,6 +35,7 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
     let item = projects.get(key);
     if (item) { item.entry = entry; return item; }
     item = { key, entry, root: entry.root.fsPath, workflowId: undefined, open: undefined, busy: '', error: '', notice: '' };
+    try { onProject?.(entry); } catch { /* Following other processes is optional. */ }
     item.scheduler = createStageScheduler((files: any, signal: any) => settled(item, files, signal), { paused: () => gitOperationInProgress(path.join(item.root, '.')) });
     projects.set(key, item);
     return item;
@@ -859,6 +861,13 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
 
   return {
     show: async (entry: any, options?: any) => show(await map.ensureGraph(entry), options),
+    // Another process changed the map (an agent's note, a decision in the CLI): post the
+    // panel again; the moved revision makes it ask for the layers it shows.
+    external(entry: any, _event: any) {
+      const item = projects.get(entry.root.toString());
+      if (!item || item.closed || !item.host) return;
+      post(item);
+    },
     attach, detach, message, reveal,
     // Command palette: map the whole system, with one confirmation.
     fromEntry: async (entry: any) => { const item = projectFor(entry); await show(entry); await buildSystem(item, { confirm: true }); post(item); },

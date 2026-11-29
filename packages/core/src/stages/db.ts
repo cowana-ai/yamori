@@ -12,9 +12,16 @@ import path from 'node:path';
 import { PROJECT_DIR, PROJECT_FILES } from '../shared/constants.ts';
 import { readProjectConfig, writeProjectConfig, cleanConnection } from '../config/user-config.ts';
 import { allowedNotesDir } from './vault.ts';
+import { configure, sqliteDriver, watchCommits, writeTransaction } from './sqlite.ts';
 
-const SCHEMA_VERSION = 3;
-const SCHEMA = `
+// PRAGMA user_version. v3 is 0.28's store; v4 adds the events table and changes.by.
+// Migrations are additive only, so an older Yamori can still read a newer file.
+const SCHEMA_VERSION = 4;
+// The oldest Yamori that may still write a v4 file: v3 writers add rows without
+// events, which other processes then miss, but nothing breaks.
+const MIN_WRITER_VERSION = 3;
+const EVENTS_KEPT = 2000;
+const BASE_SCHEMA = `
 CREATE TABLE IF NOT EXISTS meta (
   key   TEXT PRIMARY KEY,
   value TEXT
@@ -119,18 +126,32 @@ CREATE INDEX IF NOT EXISTS steps_by_file ON steps(file);
 CREATE INDEX IF NOT EXISTS changes_by_status ON changes(workflow_id, status);
 CREATE INDEX IF NOT EXISTS calls_by_day ON model_calls(day);
 `;
+// v4: one row per change, written in the same transaction, so other processes
+// (the editor, agents' MCP servers, the CLI) hear about it (see watchEvents).
+const EVENTS_SCHEMA = `
+CREATE TABLE IF NOT EXISTS events (
+  seq         INTEGER PRIMARY KEY AUTOINCREMENT,
+  at          TEXT NOT NULL,
+  kind        TEXT NOT NULL,
+  workflow_id TEXT,
+  stage_id    TEXT,
+  ref         TEXT,
+  source      TEXT NOT NULL
+);
+`;
+const EVENT_KINDS = ['stages-changed', 'change-added', 'change-decided', 'note-added', 'explanation-updated'];
+const SOURCES = ['extension', 'mcp', 'cli', 'serve'];
 
-let sqlite: any;
-// node:sqlite is optional (editors before VS Code 1.101 run Node 20), so it loads
-// synchronously when present instead of through a static import.
-function driver() {
-  if (sqlite !== undefined) return sqlite;
-  try { sqlite = process.getBuiltinModule('node:sqlite') ?? null; } catch { sqlite = null; }
-  return sqlite;
-}
+const driver = (): any => sqliteDriver();
 const available = () => !!driver()?.DatabaseSync;
 class StageDbUnavailable extends Error { declare code: any;
   constructor() { super('Yamori stages need SQLite support from the editor runtime (Node 22.13 or newer, VS Code 1.101 or newer). Update the editor to use stages.'); this.code = 'YAMORI_NO_SQLITE'; }
+}
+// A newer Yamori wrote this map in a way this one must not change: it opens read-only.
+class SchemaTooNewError extends Error {
+  readonly code = 'schema_too_new';
+  readonly hint = 'Update Yamori to change this map.';
+  constructor() { super('This map was written by a newer Yamori. Update Yamori to change this map.'); }
 }
 
 const now = () => new Date().toISOString();
@@ -141,21 +162,49 @@ const row = (value: any) => value && { ...value };
 const dbPath = (root: any) => path.join(root, PROJECT_DIR, PROJECT_FILES.db);
 
 class StageDb { declare file: any; declare statements: any; declare db: any; declare inTransaction: any; declare dirty: any;
-  constructor(file: any) {
+  declare source: string; declare readOnly: boolean; declare migrated: boolean; declare pending: any[]; declare touched: Map<string, Set<string>>;
+  declare own: Set<number>; declare listeners: Set<(event: any) => void>; declare watch: { dispose(): void } | undefined; declare lastSeq: number;
+  constructor(file: any, { source = 'extension' }: { source?: string } = {}) {
     if (!available()) throw new StageDbUnavailable();
     if (file !== ':memory:') fs.mkdirSync(path.dirname(file), { recursive: true });
     this.file = file;
+    this.source = SOURCES.includes(source) ? source : 'extension';
     this.statements = new Map();
+    this.pending = []; this.touched = new Map(); this.own = new Set(); this.listeners = new Set(); this.lastSeq = 0;
     this.db = new (driver().DatabaseSync)(file);
-    this.db.exec('PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 2000;');
-    if (file !== ':memory:') { try { this.db.exec('PRAGMA journal_mode = WAL;'); } catch { /* Read-only media keeps the default journal. */ } }
-    this.db.exec(SCHEMA);
-    // v2: a workflow is a named part of the system; a step says in plain words what it does.
-    this.addColumns('workflows', { name: 'TEXT', summary: 'TEXT', folder: 'TEXT', position: 'INTEGER' });
-    this.addColumns('steps', { what: 'TEXT', details: 'TEXT', depth: 'INTEGER', parent: 'TEXT' });
-    this.dropRepoSettings();
-    this.setMeta('schema_version', String(SCHEMA_VERSION));
+    configure(this.db, file);
+    this.migrated = this.migrate();
+    // A newer Yamori may forbid older writers; this one then only reads.
+    this.readOnly = Number(this.meta('min_writer_version') || 0) > SCHEMA_VERSION;
+    if (!this.readOnly) {
+      this.dropRepoSettings();
+      // 0.28 rewrites schema_version to 3 when it opens a newer file; user_version is the truth.
+      if (this.meta('schema_version') !== String(SCHEMA_VERSION)) this.setMeta('schema_version', String(SCHEMA_VERSION));
+    }
   }
+  userVersion() { return Number(this.db.prepare('PRAGMA user_version').get().user_version) || 0; }
+  // Brings the file to SCHEMA_VERSION once, even when several processes open it at
+  // the same moment: the version is checked again after taking the exclusive lock.
+  migrate() {
+    if (this.userVersion() >= SCHEMA_VERSION) return false;
+    return writeTransaction(this.db, () => {
+      if (this.userVersion() >= SCHEMA_VERSION) return false;
+      this.db.exec(BASE_SCHEMA);
+      // v2: a workflow is a named part of the system; a step says in plain words what it does.
+      this.addColumns('workflows', { name: 'TEXT', summary: 'TEXT', folder: 'TEXT', position: 'INTEGER' });
+      this.addColumns('steps', { what: 'TEXT', details: 'TEXT', depth: 'INTEGER', parent: 'TEXT' });
+      // v4: events, and who made a change.
+      this.db.exec(EVENTS_SCHEMA);
+      this.addColumns('changes', { by: 'TEXT' });
+      const meta = this.db.prepare('INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value');
+      meta.run('schema_version', String(SCHEMA_VERSION));
+      this.db.prepare('INSERT OR IGNORE INTO meta (key, value) VALUES (?, ?)').run('min_writer_version', String(MIN_WRITER_VERSION));
+      meta.run('migrated:' + SCHEMA_VERSION, JSON.stringify({ at: now(), pid: process.pid }));
+      this.db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
+      return true;
+    }, { exclusive: true });
+  }
+  guardWrite() { if (this.readOnly) throw new SchemaTooNewError(); }
   // v3: the AI provider and the notes folder are the user's settings (user-config.js),
   // never the project's: a committed database could name a program to run or a folder
   // to write to. Earlier values move over once, checked (no CLI path), and are deleted
@@ -173,13 +222,13 @@ class StageDb { declare file: any; declare statements: any; declare db: any; dec
         if (Object.keys(patch).length) writeProjectConfig(root, patch);
       } catch { /* The founder's next stage run writes them again. */ }
     }
-    this.db.exec("DELETE FROM meta WHERE key IN ('connection:cheap', 'vault_root')");
+    this.transaction(() => this.prepare("DELETE FROM meta WHERE key IN ('connection:cheap', 'vault_root')").run());
   }
   addColumns(table: any, columns: any) {
     const have = new Set(this.db.prepare(`PRAGMA table_info(${table})`).all().map((column: any) => column.name));
     for (const [name, type] of Object.entries(columns)) if (!have.has(name)) this.db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${type}`);
   }
-  close() { try { this.db.close(); } catch { /* Already closed. */ } }
+  close() { this.watch?.dispose(); this.watch = undefined; this.listeners.clear(); try { this.db.close(); } catch { /* Already closed. */ } }
   prepare(sql: any) {
     let statement = this.statements.get(sql);
     if (!statement) { statement = this.db.prepare(sql); this.statements.set(sql, statement); }
@@ -191,21 +240,86 @@ class StageDb { declare file: any; declare statements: any; declare db: any; dec
   // transaction, or once per write outside one. The panel caches map replies by
   // rev and asks again only when it moves. Settings (meta) and the AI-call log
   // are not map data.
+  // Every write runs in a write transaction (BEGIN IMMEDIATE), with its events.
   run(sql: any, ...args: any) {
+    if (!this.inTransaction) return this.transaction(() => this.run(sql, ...args));
     const result = this.prepare(sql).run(...args);
-    if (/^\s*(INSERT|UPDATE|DELETE|REPLACE)\b/i.test(sql) && !/\b(meta|model_calls)\b/.test(sql)) { if (this.inTransaction) this.dirty = true; else this.bumpRev(); }
+    if (/^\s*(INSERT|UPDATE|DELETE|REPLACE)\b/i.test(sql) && !/\b(meta|model_calls|events)\b/.test(sql)) this.dirty = true;
     return result;
   }
   bumpRev() { this.prepare("INSERT INTO meta (key, value) VALUES ('rev', '1') ON CONFLICT(key) DO UPDATE SET value = CAST(value AS INTEGER) + 1").run(); }
   rev() { return Number(this.meta('rev')) || 0; }
-  // All writes of one logical change land together or not at all.
+  // All writes of one logical change land together or not at all, with their events.
   transaction(work: any) {
     if (this.inTransaction) return work();
-    this.db.exec('BEGIN IMMEDIATE');
-    this.inTransaction = true; this.dirty = false;
-    try { const result = work(); if (this.dirty) this.bumpRev(); this.db.exec('COMMIT'); return result; }
-    catch (error) { try { this.db.exec('ROLLBACK'); } catch { /* Nothing to roll back. */ } throw error; }
-    finally { this.inTransaction = false; this.dirty = false; }
+    this.guardWrite();
+    let added: number[] = [];
+    const result = writeTransaction(this.db, () => {
+      this.inTransaction = true; this.dirty = false; this.pending = []; this.touched = new Map();
+      try {
+        const value = work();
+        if (this.dirty) {
+          this.bumpRev();
+          // Stage or part rows changed: say which. Any other map write with no event of
+          // its own (a change, a note) still tells listeners to look again.
+          if (!this.pending.some(event => event.kind === 'stages-changed')) {
+            if (!this.touched.size && !this.pending.length) this.touched.set('', new Set());
+            for (const [workflow, stageIds] of this.touched) this.pending.push({ kind: 'stages-changed', workflow_id: workflow || null, stage_id: [...stageIds].join(',') || null });
+          }
+        }
+        added = this.writeEvents();
+        return value;
+      } finally { this.inTransaction = false; this.dirty = false; this.pending = []; this.touched = new Map(); }
+    });
+    for (const seq of added) this.own.add(seq);
+    return result;
+  }
+  // --- events (v4) ---
+  // Which workflow and stage a write changed, for its stages-changed event.
+  touch(workflowId: any, stageId?: any) {
+    if (!this.inTransaction) return;
+    const key = workflowId == null ? '' : String(workflowId);
+    if (!this.touched.has(key)) this.touched.set(key, new Set());
+    if (stageId != null) this.touched.get(key)!.add(String(stageId));
+  }
+  event(kind: string, { workflow_id = null, stage_id = null, ref = null }: any = {}) {
+    if (!EVENT_KINDS.includes(kind)) throw new Error('Unknown event ' + kind);
+    if (!this.inTransaction) return this.transaction(() => this.event(kind, { workflow_id, stage_id, ref }));
+    this.pending.push({ kind, workflow_id, stage_id, ref: ref == null ? null : String(ref) });
+  }
+  writeEvents(): number[] {
+    if (!this.pending.length) return [];
+    const insert = this.prepare('INSERT INTO events (at, kind, workflow_id, stage_id, ref, source) VALUES (?, ?, ?, ?, ?, ?)');
+    const seqs = this.pending.map(event => Number(insert.run(now(), event.kind, event.workflow_id ?? null, event.stage_id ?? null, event.ref ?? null, this.source).lastInsertRowid));
+    this.prepare('DELETE FROM events WHERE seq <= (SELECT MAX(seq) FROM events) - ?').run(EVENTS_KEPT);
+    return seqs;
+  }
+  // Notes live in the vault, but the map shows them: its revision moves, so open panels ask again.
+  noteAdded(workflowId: any, stageId: any) {
+    this.transaction(() => { this.dirty = true; this.event('note-added', { workflow_id: workflowId, stage_id: stageId }); });
+  }
+  explanationUpdated(file: any) { this.event('explanation-updated', { ref: file }); }
+  lastEventSeq() { return Number(this.get('SELECT MAX(seq) AS seq FROM events')?.seq) || 0; }
+  eventsSince(seq: number) {
+    return this.all('SELECT * FROM events WHERE seq > ? ORDER BY seq', seq).map((row: any) => toEvent(row));
+  }
+  // Events other processes commit, while anyone listens. Polls PRAGMA data_version,
+  // which moves only on another connection's commit; one cheap call a second.
+  watchEvents(listener: (event: any) => void, intervalMs?: number) {
+    if (!this.listeners.size) {
+      this.lastSeq = this.lastEventSeq();
+      this.watch = watchCommits(this.db, () => {
+        let rows: any[];
+        try { rows = this.eventsSince(this.lastSeq); } catch { return; }
+        for (const event of rows) {
+          this.lastSeq = Math.max(this.lastSeq, event.seq);
+          if (this.own.delete(event.seq)) continue;
+          for (const each of [...this.listeners]) { try { each(event); } catch { /* A listener never stops the others. */ } }
+        }
+      }, intervalMs);
+    }
+    this.listeners.add(listener);
+    return { dispose: () => { this.listeners.delete(listener); if (!this.listeners.size) { this.watch?.dispose(); this.watch = undefined; } } };
   }
 
   meta(key: any) { return this.get('SELECT value FROM meta WHERE key = ?', key)?.value; }
@@ -213,17 +327,19 @@ class StageDb { declare file: any; declare statements: any; declare db: any; dec
 
   // --- workflows ---
   workflows() { return this.all('SELECT * FROM workflows ORDER BY COALESCE(position, 1000000), id'); }
-  setPart(id: any, { name, summary, folder, position }: any) { this.run('UPDATE workflows SET name = ?, summary = ?, folder = ?, position = ? WHERE id = ?', name ?? null, summary ?? null, folder ?? null, position ?? null, id); }
+  setPart(id: any, { name, summary, folder, position }: any) { this.transaction(() => { this.touch(id); this.run('UPDATE workflows SET name = ?, summary = ?, folder = ?, position = ? WHERE id = ?', name ?? null, summary ?? null, folder ?? null, position ?? null, id); }); }
   links() { return this.all('SELECT from_id AS "from", to_id AS "to", label FROM part_links ORDER BY from_id, to_id'); }
   setLinks(links: any) { this.transaction(() => { this.run('DELETE FROM part_links'); for (const link of links) this.run('INSERT OR REPLACE INTO part_links (from_id, to_id, label) VALUES (?, ?, ?)', link.from, link.to, link.label ?? null); }); }
   workflow(id: any) { return this.get('SELECT * FROM workflows WHERE id = ?', id); }
   upsertWorkflow({ id, entry_file, entry_symbol, generated_at = now(), base_sha = null }: any) {
+    this.touch(id);
     this.run(`INSERT INTO workflows (id, entry_file, entry_symbol, generated_at, base_sha) VALUES (?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET entry_file = excluded.entry_file, entry_symbol = excluded.entry_symbol, generated_at = excluded.generated_at, base_sha = excluded.base_sha`,
       id, entry_file, entry_symbol, generated_at, base_sha);
   }
   deleteWorkflow(id: any) {
     this.transaction(() => {
+      this.touch(id);
       this.run('DELETE FROM steps WHERE workflow_id = ?', id);
       this.run('DELETE FROM snapshots WHERE workflow_id = ?', id);
       this.run('DELETE FROM changes WHERE workflow_id = ?', id);
@@ -231,7 +347,7 @@ class StageDb { declare file: any; declare statements: any; declare db: any; dec
       this.run('DELETE FROM workflows WHERE id = ?', id);
     });
   }
-  markReviewed(id: any, at = now()) { this.run('UPDATE workflows SET reviewed_at = ? WHERE id = ?', at, id); }
+  markReviewed(id: any, at = now()) { this.touch(id); this.run('UPDATE workflows SET reviewed_at = ? WHERE id = ?', at, id); }
 
   // --- files ---
   files(workflowId: any) { return this.all('SELECT path, hash FROM files WHERE workflow_id = ? ORDER BY path', workflowId); }
@@ -258,6 +374,7 @@ class StageDb { declare file: any; declare statements: any; declare db: any; dec
   // their steps exactly. `stages` come in display order.
   replaceStages(workflowId: any, stages: any) {
     this.transaction(() => {
+      this.touch(workflowId);
       const pinned = this.stages(workflowId).filter((stage: any) => stage.pinned);
       const pinnedIds = new Set(pinned.map((stage: any) => stage.id));
       for (const stage of this.stages(workflowId)) if (!stage.pinned) {
@@ -277,11 +394,14 @@ class StageDb { declare file: any; declare statements: any; declare db: any; dec
     });
   }
   insertStage(workflowId: any, stage: any) {
+    this.touch(workflowId, stage.id);
     this.run('INSERT INTO stages (workflow_id, id, position, name, gist, input, output, pinned, stale) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
       workflowId, stage.id, stage.position ?? 0, stage.name, stage.gist ?? null, stage.input ?? null, stage.output ?? null, stage.pinned ? 1 : 0, stage.stale ? 1 : 0);
     this.setSteps(workflowId, stage.id, stage.steps || []);
   }
   setSteps(workflowId: any, stageId: any, steps: any) {
+    if (!this.inTransaction) return this.transaction(() => this.setSteps(workflowId, stageId, steps));
+    this.touch(workflowId, stageId);
     this.run('DELETE FROM steps WHERE workflow_id = ? AND stage_id = ?', workflowId, stageId);
     steps.forEach((step: any, position: any) => this.run('INSERT INTO steps (workflow_id, stage_id, position, file, symbol, line_start, line_end, what, details, depth, parent) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
       workflowId, stageId, position, step.file, step.symbol, step.line_start ?? null, step.line_end ?? null, step.what ?? null, Array.isArray(step.details) && step.details.length ? JSON.stringify(step.details) : typeof step.details === 'string' ? step.details : null, step.depth || 0, step.parent || null));
@@ -290,14 +410,18 @@ class StageDb { declare file: any; declare statements: any; declare db: any; dec
     const allowed = ['name', 'gist', 'input', 'output', 'pinned', 'stale', 'position'];
     const keys = Object.keys(fields).filter(key => allowed.includes(key));
     if (!keys.length) return;
+    this.touch(workflowId, id);
     this.run(`UPDATE stages SET ${keys.map(key => key + ' = ?').join(', ')} WHERE workflow_id = ? AND id = ?`,
       ...keys.map(key => typeof fields[key] === 'boolean' ? (fields[key] ? 1 : 0) : fields[key] ?? null), workflowId, id);
   }
   reorder(workflowId: any, ids: any) {
+    if (!this.inTransaction) return this.transaction(() => this.reorder(workflowId, ids));
+    this.touch(workflowId);
     ids.forEach((id: any, position: any) => this.run('UPDATE stages SET position = ? WHERE workflow_id = ? AND id = ?', position, workflowId, id));
   }
   deleteStage(workflowId: any, id: any) {
     this.transaction(() => {
+      this.touch(workflowId, id);
       this.run('DELETE FROM steps WHERE workflow_id = ? AND stage_id = ?', workflowId, id);
       this.run('DELETE FROM stages WHERE workflow_id = ? AND id = ?', workflowId, id);
       this.reorder(workflowId, this.stages(workflowId).map((stage: any) => stage.id));
@@ -325,10 +449,14 @@ class StageDb { declare file: any; declare statements: any; declare db: any; dec
   }
 
   // --- changes (the review queue) ---
-  addChange({ workflow_id, stage_id, summary, base_sha = null, head_sha = null, detail, at = now() }: any) {
-    const result = this.run('INSERT INTO changes (workflow_id, stage_id, at, summary, base_sha, head_sha, status, detail) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-      workflow_id, stage_id, at, summary, base_sha, head_sha, 'pending', detail === undefined ? null : JSON.stringify(detail));
-    return Number(result.lastInsertRowid);
+  addChange({ workflow_id, stage_id, summary, base_sha = null, head_sha = null, detail, at = now(), by = null }: any) {
+    return this.transaction(() => {
+      const result = this.run('INSERT INTO changes (workflow_id, stage_id, at, summary, base_sha, head_sha, status, detail, by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        workflow_id, stage_id, at, summary, base_sha, head_sha, 'pending', detail === undefined ? null : JSON.stringify(detail), ['agent', 'steer', 'founder'].includes(by) ? by : null);
+      const id = Number(result.lastInsertRowid);
+      this.event('change-added', { workflow_id, stage_id, ref: id });
+      return id;
+    });
   }
   changes(workflowId: any, { status, since, stageId }: any = {}) {
     const where = ['workflow_id = ?'], args = [workflowId];
@@ -340,7 +468,11 @@ class StageDb { declare file: any; declare statements: any; declare db: any; dec
   change(id: any) { const value = this.get('SELECT * FROM changes WHERE id = ?', id); return value && fromChangeRow(value); }
   decideChange(id: any, status: any, why = '') {
     if (!['approved', 'rejected'].includes(status)) throw new Error('A change is approved or rejected.');
-    this.run('UPDATE changes SET status = ?, why = ?, decided_at = ? WHERE id = ?', status, why || null, now(), id);
+    this.transaction(() => {
+      this.run('UPDATE changes SET status = ?, why = ?, decided_at = ? WHERE id = ?', status, why || null, now(), id);
+      const decided = this.change(id);
+      this.event('change-decided', { workflow_id: decided?.workflow_id ?? null, stage_id: decided?.stage_id ?? null, ref: id });
+    });
     return this.change(id);
   }
   pendingCount(workflowId: any) {
@@ -368,8 +500,13 @@ class StageDb { declare file: any; declare statements: any; declare db: any; dec
   // --- token ledger ---
   logCall({ trigger, model = null, workflow_id = null, stage_id = null, run_id = null, input = 0, cached = 0, output = 0, cost = null, estimated = false, note = null, at = new Date() }: any) {
     const iso = typeof at === 'string' ? at : at.toISOString();
-    this.run('INSERT INTO model_calls (at, day, run_id, trigger, model, workflow_id, stage_id, input_tokens, cached_tokens, output_tokens, cost_usd, estimated, note) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      iso, dayOf(iso), run_id, trigger, model, workflow_id, stage_id, Math.round(input) || 0, Math.round(cached) || 0, Math.round(output) || 0, Number.isFinite(cost) ? cost : null, estimated ? 1 : 0, note);
+    return Number(this.run('INSERT INTO model_calls (at, day, run_id, trigger, model, workflow_id, stage_id, input_tokens, cached_tokens, output_tokens, cost_usd, estimated, note) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      iso, dayOf(iso), run_id, trigger, model, workflow_id, stage_id, Math.round(input) || 0, Math.round(cached) || 0, Math.round(output) || 0, Number.isFinite(cost) ? cost : null, estimated ? 1 : 0, note).lastInsertRowid);
+  }
+  // A call reserved before it ran (rate limits, F8), filled in once it answered.
+  updateCall(id: number, { model = null, input = 0, cached = 0, output = 0, estimated = false, note = null }: any) {
+    this.run('UPDATE model_calls SET model = COALESCE(?, model), input_tokens = ?, cached_tokens = ?, output_tokens = ?, estimated = ?, note = COALESCE(?, note) WHERE id = ?',
+      model, Math.round(input) || 0, Math.round(cached) || 0, Math.round(output) || 0, estimated ? 1 : 0, note, id);
   }
   calls({ day, limit = 200 }: any = {}) {
     return day ? this.all('SELECT * FROM model_calls WHERE day = ? ORDER BY id DESC LIMIT ?', day, limit) : this.all('SELECT * FROM model_calls ORDER BY id DESC LIMIT ?', limit);
@@ -389,6 +526,13 @@ function behaviors(list: any) {
   return (Array.isArray(list) ? list : []).map(item => typeof item === 'string' ? { kind: 'other', text: item } : item && typeof item.text === 'string' ? { kind: KINDS.includes(item.kind) ? item.kind : 'other', text: item.text } : undefined).filter(Boolean);
 }
 function safeJson(text: any, fallback: any) { try { return text ? JSON.parse(text) : fallback; } catch { return fallback; } }
+function toEvent(row: any) {
+  const base = { seq: Number(row.seq), at: row.at, kind: row.kind, source: row.source, workflowId: row.workflow_id ?? '' };
+  if (row.kind === 'stages-changed') return { ...base, stageIds: row.stage_id ? String(row.stage_id).split(',') : [] };
+  if (row.kind === 'change-added' || row.kind === 'change-decided') return { ...base, changeId: Number(row.ref), ...(row.stage_id ? { stageId: row.stage_id } : {}) };
+  if (row.kind === 'note-added') return { ...base, stageId: row.stage_id ?? '' };
+  return { kind: row.kind, file: row.ref ?? '', seq: Number(row.seq), at: row.at, source: row.source };
+}
 function fromStageRow(value: any) { return { ...value, pinned: !!value.pinned, stale: !!value.stale }; }
 function fromChangeRow(value: any) {
   let detail;
@@ -396,11 +540,13 @@ function fromChangeRow(value: any) {
   return { ...value, detail };
 }
 
-// One open handle per file inside a process.
+// One open handle per file inside a process. `source` names the process (extension,
+// mcp, cli, serve) on the events its writes record.
 const open = new Map();
-function openStageDb(file: any) {
+function openStageDb(file: any, { source }: { source?: string } = {}) {
   let db = open.get(file);
-  if (!db) { db = new StageDb(file); if (file !== ':memory:') open.set(file, db); }
+  if (!db) { db = new StageDb(file, source ? { source } : {}); if (file !== ':memory:') open.set(file, db); }
+  else if (source && SOURCES.includes(source)) db.source = source;
   return db;
 }
 function closeStageDb(file: any) { open.get(file)?.close(); open.delete(file); }
@@ -417,4 +563,8 @@ export {
   dayOf,
   now,
   SCHEMA_VERSION,
+  MIN_WRITER_VERSION,
+  BASE_SCHEMA,
+  SchemaTooNewError,
+  EVENTS_KEPT,
 };

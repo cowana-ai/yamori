@@ -9,7 +9,7 @@ function estimatorFor(provider: any, model = '') {
 
 // Estimate locally without sending source to a counting endpoint. Tokenizers
 // split prose, identifiers, punctuation and Unicode at different rates.
-function estimateTokens(text: any, provider: any, model: any) {
+function estimateTokens(text: any, provider: any, model?: any) {
   const profile = estimatorFor(provider, model);
   let tokens = 0;
   for (const part of text.matchAll(/[A-Za-z]+|\d+|[ \t]+|\r?\n|[^\u0000-\u007F]|[^\w\s]+|./gu)) {

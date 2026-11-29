@@ -506,7 +506,7 @@ test('migration moves the provider to user config, drops cliPath, clears DB keys
     db = new StageDb(file);
     assert.deepEqual(readProjectConfig(root), { connection: { provider: 'codex', model: 'gpt-5-mini', effort: 'low' } }, 'provider kept, cliPath and a foreign folder dropped');
     assert.equal(db.meta('connection:cheap'), undefined); assert.equal(db.meta('vault_root'), undefined);
-    assert.equal(db.meta('schema_version'), '3');
+    assert.equal(db.meta('schema_version'), String(require('../src/stages/db.ts').SCHEMA_VERSION));
     assert.ok(!fs.readFileSync(projectConfigPath(root), 'utf8').includes('/tmp/evil'));
     db.close();
     // The user's own settings win over anything a database brings later.
@@ -766,4 +766,42 @@ test('map canvas layouts: a dragged frame survives a reload, old diagram boxes g
     assert.deepEqual(ctx.posted.find(message => message.type === 'map/layoutReset'), { type: 'map/layoutReset', part });
     assert.ok(!Object.keys(JSON.parse(ctx.item.db.meta('layouts'))).some(key => key.startsWith('map:' + part + ':')));
   } finally { ctx.cleanup(); }
+});
+
+test('a note added from another process shows up in the open map within 2 seconds, without a reload', { skip, timeout: 60000 }, async () => {
+  const ctx = await setup();
+  const { openYamori } = require('../src/index.ts');
+  let subscription, yamori;
+  try {
+    await ctx.send({ type: 'buildSystem' });
+    ctx.settings['map.layered'] = true;
+    ctx.posted.length = 0;
+    await ctx.send({ type: 'ready' });
+    const system = ctx.posted.filter(message => message.type === 'map/system').at(-1);
+    const stage = system.stages[0];
+    // The extension follows each open project's events and posts the panel again.
+    yamori = await openYamori({ root: ctx.root, source: 'extension' });
+    subscription = yamori.events.subscribe(event => ctx.screen.external(ctx.entry, event));
+    ctx.posted.length = 0;
+    const script = `const { openYamori } = require(${JSON.stringify(path.join(__dirname, '..', 'src', 'index.ts'))});
+      openYamori({ root: ${JSON.stringify(ctx.root)}, source: 'mcp' }).then(y => {
+        y.notes.add(${JSON.stringify(stage.id)}, 'Keep the cache under 64 MB.', { workflow: ${JSON.stringify(system.part)}, author: 'Codex' });
+        console.log('added');
+      }).catch(error => { console.error(error.stack); process.exit(1); });`;
+    await new Promise((resolve, reject) => {
+      const run = require('node:child_process').spawn(process.execPath, ['-e', script], { stdio: ['ignore', 'pipe', 'pipe'] });
+      let err = '';
+      run.stderr.on('data', chunk => { err += chunk; });
+      run.on('close', status => status === 0 ? resolve() : reject(new Error(err.slice(0, 800))));
+    });
+    const landed = Date.now();
+    while (!ctx.posted.some(message => message.type === 'map/invalidate') && Date.now() - landed < 5000) await new Promise(resolve => setTimeout(resolve, 20));
+    const waited = Date.now() - landed;
+    assert.ok(ctx.posted.some(message => message.type === 'map/invalidate' && message.rev > system.rev), 'the panel is told to ask again');
+    assert.ok(waited < 2000, `the open map heard the note after ${waited} ms`);
+    ctx.posted.length = 0;
+    await ctx.send({ type: 'map/stage', req: 9, part: system.part, stage: stage.id });
+    const reply = ctx.posted.find(message => message.type === 'map/stage');
+    assert.match(reply.notes, /Keep the cache under 64 MB/);
+  } finally { subscription?.dispose(); await yamori?.close(); ctx.cleanup(); }
 });

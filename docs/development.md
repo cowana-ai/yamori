@@ -22,6 +22,19 @@ Modules moved from the extension carry explicit `any` where types were not infer
 tighten them as you touch them. `engine.cjs`, `graph.cjs` and `cache.cjs` stay CommonJS
 with generated `.d.cts` declarations until they are converted.
 
+Core's public API is `openYamori({ root })` from `packages/core/src/index.ts` (types in
+`src/types.ts`): the project (scan, find, readSource), cached pseudocode (`explain.get`, and
+the costly `explain.generate`), stages, changes, notes, providers and events. Reads never call
+a model.
+
+Several processes share one stage store, `<project>/.yamori/yamori.db`: the editor, one MCP
+server per agent session and the CLI. `src/stages/sqlite.ts` sets WAL, a 5 s busy timeout and
+`synchronous = NORMAL`; every write runs in `BEGIN IMMEDIATE` with its events (the `events`
+table, schema v4). A process with listeners polls `PRAGMA data_version` once a second and
+reads the events other connections committed; the extension turns them into map updates
+(`packages/vscode/src/project/live-map.js`). Migrations are additive, run once under an
+exclusive lock, and `min_writer_version` makes an older Yamori open a newer map read-only.
+
 Explanations are cached in `~/.yamori/cache`, shared by every editor, the CLI and the MCP
 server. On first start the extension copies its old cache from VS Code's global storage
 there once (`migrated-from.json` marks it). Tests set `YAMORI_HOME` to a temp folder.

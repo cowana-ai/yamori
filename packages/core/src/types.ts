@@ -1,0 +1,204 @@
+// The shapes of Yamori's public API (core spec §4). Everything not exported from
+// index.ts is internal and may change in any release.
+import type { Host } from './host/types.ts';
+import type { Provider, ProviderConfig, ProviderId, ProviderRegistry } from './provider/types.ts';
+
+export interface OpenOptions {
+  // The project folder; resolved with realpath.
+  root: string;
+  // Default ~/.yamori, or $YAMORI_HOME.
+  home?: string;
+  // Tree-sitter WASM; default next to the package.
+  assetsDir?: string;
+  // Defaults to the Node host.
+  host?: Partial<Host>;
+  // Tests only.
+  providers?: Partial<Record<ProviderId | 'stub', Provider>>;
+  // Recorded on writes and events.
+  source?: 'extension' | 'mcp' | 'cli' | 'serve';
+  clock?: () => Date;
+}
+
+export interface Yamori {
+  readonly root: string;
+  readonly project: ProjectApi;
+  readonly explain: ExplainApi;
+  readonly stages: StagesApi;
+  readonly changes: ChangesApi;
+  readonly notes: NotesApi;
+  readonly providers: ProviderRegistry;
+  readonly events: EventsApi;
+  close(): Promise<void>;
+}
+
+export interface ProjectApi {
+  // Tree-sitter, no AI.
+  scan(opts?: { signal?: AbortSignal }): Promise<{ files: number; changed: number }>;
+  find(query: string, opts?: { limit?: number; code?: boolean }): Promise<{ hits: FindHit[]; more: number }>;
+  // Inside root only.
+  readSource(file: string, range?: { start: number; end: number }): Promise<string>;
+}
+
+export interface ExplainApi {
+  // Never calls a model. Returns what the cache has.
+  get(
+    file: string,
+    opts?: { line?: number; symbol?: string; detail?: 'outline' | 'block' | 'full' },
+  ): Promise<Explanation>;
+  // Calls the provider; costs tokens. Asks `confirm` with an estimate first.
+  generate(
+    file: string,
+    opts?: {
+      provider?: Partial<ProviderConfig>;
+      confirm?: (estimateTokens: number) => Promise<boolean>;
+      signal?: AbortSignal;
+      onProgress?: (text: string) => void;
+    },
+  ): Promise<Explanation>;
+}
+
+export interface StagesApi {
+  workflows(): Workflow[];
+  // One part, or all parts.
+  list(workflow?: string): WorkflowView | SystemView;
+  get(stage: string, opts?: { workflow?: string; pseudocode?: boolean }): StageView;
+  generate(
+    entry: { file: string; symbol?: string },
+    opts?: {
+      provider?: Partial<ProviderConfig>;
+      confirm?: (estimateTokens: number) => Promise<boolean>;
+      signal?: AbortSignal;
+    },
+  ): Promise<WorkflowView>;
+  // Rate limited.
+  propose(
+    stage: string,
+    intent: string,
+    opts?: { workflow?: string; provider?: Partial<ProviderConfig> },
+  ): Promise<Proposal>;
+}
+
+export interface ChangesApi {
+  list(opts?: { workflow?: string; since?: 'review' | 'all'; limit?: number }): {
+    workflowId: string;
+    since?: string;
+    changes: Change[];
+    more: number;
+  };
+  decide(id: number, status: 'approved' | 'rejected', why?: string): void;
+}
+
+export interface NotesApi {
+  add(
+    stage: string,
+    text: string,
+    opts?: { workflow?: string; author?: string },
+  ): { stageId: string; stageName: string };
+  // Founder notes, plain text.
+  forStage(stage: string, opts?: { workflow?: string }): string;
+}
+
+export interface EventsApi {
+  // Events other processes commit to the project's map, about a second after they land.
+  subscribe(listener: (event: YamoriEvent) => void): { dispose(): void };
+}
+interface EventBase {
+  source: string;
+  seq: number;
+  at?: string;
+}
+export type YamoriEvent =
+  | (EventBase & { kind: 'stages-changed'; workflowId: string; stageIds: string[] })
+  | (EventBase & { kind: 'change-added' | 'change-decided'; workflowId: string; changeId: number; stageId?: string })
+  | (EventBase & { kind: 'note-added'; workflowId: string; stageId: string })
+  | (EventBase & { kind: 'explanation-updated'; file: string });
+
+export interface Workflow {
+  id: string;
+  name: string;
+  summary?: string;
+  entryFile: string;
+  entrySymbol?: string;
+  reviewedAt?: string;
+}
+export interface StageSummary {
+  id: string;
+  name: string;
+  gist?: string;
+  in?: string;
+  out?: string;
+  files?: string[];
+  needsUpdate?: boolean;
+  pinned?: boolean;
+  pending?: number;
+}
+export interface WorkflowView {
+  workflow: Workflow;
+  stages: StageSummary[];
+}
+export interface SystemView {
+  summary?: string;
+  notes?: string;
+  parts: { workflow: Workflow; stageNames: string[] }[];
+  links: { from: string; to: string; label?: string }[];
+}
+export interface Step {
+  file: string;
+  symbol: string;
+  lines: [number, number];
+  does?: string;
+  depth?: number;
+  calledBy?: string;
+  behaviors?: string[];
+  missing?: boolean;
+  pseudocode?: string;
+  pseudocodeOutdated?: boolean;
+}
+export interface StageView extends StageSummary {
+  workflowId: string;
+  notes: string;
+  steps: Step[];
+  pendingSummaries: string[];
+}
+export interface Change {
+  id: number;
+  workflowId: string;
+  stageId: string;
+  at: string;
+  summary: string;
+  status: 'pending' | 'approved' | 'rejected';
+  by?: 'agent' | 'steer' | 'founder' | 'unknown';
+  why?: string;
+}
+export interface Proposal {
+  stage: string;
+  summary: string;
+  steps: { file: string; symbol: string; change: string; lines?: [number, number]; outsideStage?: boolean }[];
+  constraints: string[];
+  notes: string;
+}
+export interface Block {
+  n: number;
+  title: string;
+  lines: [number, number];
+  steps?: string[];
+}
+export interface Explanation {
+  file: string;
+  status: 'current' | 'outdated' | 'missing';
+  language?: string;
+  tokens?: { pseudocode: number; source: number };
+  blocks: Block[];
+  more: number;
+}
+export interface FindHit {
+  file: string;
+  symbol: string;
+  lines: [number, number];
+  does?: string;
+  part?: string;
+  stage?: string;
+  callers: string[];
+  calls: string[];
+  code?: string;
+}

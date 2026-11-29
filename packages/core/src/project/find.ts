@@ -141,7 +141,8 @@ function excerpt(lines: any, unit: any, words: any, max = CODE_LINES) {
 
 // Who calls a unit and what it calls, from the code, so a result says how it
 // fits in without another search.
-function contextOf(unit: any, { graph, units, sourceOf }: any) {
+// Who calls a unit (file:line (caller)) and what it calls, read from the current source.
+function relationsOf(unit: any, { graph, units, sourceOf }: any) {
   const callable = units.filter((item: any) => item.kind !== 'constant' && item.kind !== 'block');
   const body = (sourceOf(unit.file) || []).slice(unit.start - 1, unit.end).join('\n');
   const calls = [...new Set([...body.matchAll(/([A-Za-z_$][\w$]*)\s*\(/g)].map(match => match[1]))]
@@ -161,7 +162,11 @@ function contextOf(unit: any, { graph, units, sourceOf }: any) {
       });
     }
   }
-  return [callers.length ? 'Called from: ' + callers.join(', ') : '', calls.length ? 'Calls: ' + calls.map(item => item.label + ' (' + item.file + ':' + item.start + ')').join(', ') : ''].filter(Boolean).join(' · ');
+  return { callers, calls };
+}
+function contextOf(unit: any, context: any) {
+  const { callers, calls } = relationsOf(unit, context);
+  return [callers.length ? 'Called from: ' + callers.join(', ') : '', calls.length ? 'Calls: ' + calls.map((item: any) => item.label + ' (' + item.file + ':' + item.start + ')').join(', ') : ''].filter(Boolean).join(' · ');
 }
 
 function findText({ graph, explanations, steps, readText, query, limit = 3, code = true }: any) {
@@ -184,4 +189,4 @@ function findText({ graph, explanations, steps, readText, query, limit = 3, code
   return 'Current source, read just now.\n\n' + blocks.join('\n\n') + (code ? '' : '\n\nPass code: true to include the source lines.');
 }
 
-export { findText, rank, unitsOf };
+export { findText, rank, unitsOf, relationsOf, excerpt, FULL_LINES, CODE_LINES };

@@ -14,17 +14,20 @@ export const VERSION = '0.1.0';
 
 let assets: string | undefined;
 let client: string | undefined;
+let home: string | undefined;
 
 // A host can point core at its own assets folder, and name the client version core
 // reports to provider CLIs (the extension reports its own version, as it always has).
-export function configure(options: { assetsDir?: string; clientVersion?: string }): void {
+export function configure(options: { assetsDir?: string; clientVersion?: string; home?: string }): void {
+  if (options.home !== undefined) home = options.home;
   if (options.assetsDir !== undefined) assets = options.assetsDir;
   if (options.clientVersion !== undefined) client = options.clientVersion;
 }
 
-// ~/.yamori, or $YAMORI_HOME. YAMORI_USER_DIR (the earlier name, used by tests) also works.
+// ~/.yamori, or $YAMORI_HOME (or openYamori's `home`). YAMORI_USER_DIR (the earlier name,
+// used by tests) also works.
 export function homeDir(): string {
-  return process.env.YAMORI_HOME || process.env.YAMORI_USER_DIR || path.join(os.homedir(), '.yamori');
+  return home || process.env.YAMORI_HOME || process.env.YAMORI_USER_DIR || path.join(os.homedir(), '.yamori');
 }
 export const cacheDir = (): string => path.join(homeDir(), 'cache');
 export const configFile = (): string => path.join(homeDir(), 'config.json');

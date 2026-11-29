@@ -17,6 +17,8 @@ const { configuredPath } = require('yamori/internal/provider/locate');
 const { migrateCache, clearCache } = require('yamori/internal/storage/migrate');
 const { createVscodeHost } = require('./adapters/host');
 const { editorPath, mirrorChoices, userValue } = require('./adapters/settings');
+const { openYamori } = require('yamori/internal/api');
+const { createLiveMap } = require('./project/live-map');
 // Provider CLIs see the extension's own version, as before core existed.
 corePaths.configure({ clientVersion: require('./paths').packageVersion() });
 
@@ -618,7 +620,15 @@ async function activate(context) {
   // at a line, or show the source line itself. Local files only.
   const fileTarget = uri => { const target = typeof uri === 'string' ? vscode.Uri.parse(uri) : uri; return target?.scheme === 'file' ? target : undefined; };
   // Stages: the shared map between the founder and their agents.
+  // Agents' notes and other processes' changes reach the open map (core spec §9).
+  const liveMap = createLiveMap({
+    open: root => openYamori({ root, source: 'extension', host: { settings: host.settings, trust: host.trust, watcher: host.watcher, logger: host.logger } }),
+    onEvent: (entry, event) => stageScreen.external(entry, event),
+    logger: host.logger
+  });
+  context.subscriptions.push(liveMap);
   const stageScreen = require('yamori/internal/stages/controller').createStages({
+    onProject: entry => void liveMap.follow(entry),
     ui: host.ui, trust: host.trust, watcher: host.watcher, map: projectMap.stageSupport,
     // The notes vault is a write location: user scope only (core spec §10, rule 1).
     setting: (name, fallback) => name === 'obsidian.vaultPath' ? userValue(vscode, name) ?? fallback : setting(vscode, name, fallback),
