@@ -36,6 +36,7 @@
         "yamori.planBudget",
         "yamori.tokenBudgetPerFilePerDay",
         "yamori.planModel",
+        "yamori.map.layered",
         "yamori.stages.autoUpdate",
         "yamori.obsidian.vaultPath",
         "yamori.obsidian.auto",
@@ -422,6 +423,11 @@
           "type": "boolean",
           "default": true,
           "description": "Show a native inline question field after highlighting code. Sends the question and exact selected snapshot to read-only Yamori chat only when you press Ask Yamori. Disable to use the selection context-menu action or keyboard shortcut instead."
+        },
+        "yamori.map.layered": {
+          "type": "boolean",
+          "default": false,
+          "description": "Preview: Your System loads one layer at a time (the stage cards first, then a stage's steps when you open it) instead of the whole part at once. Expand all still shows today's full diagram."
         },
         "yamori.stages.autoUpdate": {
           "type": "boolean",

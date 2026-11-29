@@ -124,6 +124,12 @@ body.vscode-light:not([data-palette="slate"]) #stages-view, body[data-palette="p
 body.vscode-light:not([data-palette="slate"]) #stages-view .st-kind, body[data-palette="paper"] #stages-view .st-kind { filter: brightness(.7) saturate(1.3); }
 #stages-view .st-node-kinds { display: flex; flex-wrap: wrap; gap: 3px; }
 #stages-view .st-node.flowstep { gap: 4px; }
+#stages-view .st-map-cards { list-style: none; padding: 0; margin: 10px 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; }
+#stages-view .st-map-card { width: 100%; text-align: left; display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border: 1px solid var(--read-border); background: var(--read-surface); color: var(--read-ink); white-space: normal; height: auto; }
+#stages-view .st-map-card.on { border-color: var(--read-ink); box-shadow: 3px 3px 0 var(--read-ink); }
+#stages-view .st-map-card.stale { border-style: dashed; }
+#stages-view .st-map-card p { margin: 0; font-size: 12px; }
+#stages-view .st-map-steps { margin: 6px 0 0; padding-left: 22px; display: grid; gap: 6px; }
 #stages-view .st-node.st-data { gap: 4px; border-style: dashed; border-radius: 2px 14px 2px 2px; background: color-mix(in srgb, oklch(70% .12 200) 8%, var(--read-surface, var(--read-page))); cursor: pointer; }
 #stages-view .st-node.st-data.onpath { border-style: solid; border-color: var(--read-link, var(--read-ink)); box-shadow: 0 0 0 1px var(--read-link, var(--read-ink)); }
 #stages-view .st-node.st-data.selected { border-style: solid; border-color: var(--read-ink); box-shadow: 3px 3px 0 var(--read-ink); }
@@ -361,8 +367,38 @@ function stepSearch() {
   return { queryWords, find, matches, close, tokensOf };
 }
 
+// The layered map's side of the map/* protocol (yamori.map.layered): asks for one
+// layer at a time, keeps the latest reply per kind, drops a reply that answers an
+// older request than the latest of its kind, and serves a layer from its cache
+// while the database revision (rev) has not moved.
+function createMapClient(post) {
+  let seq = 0;
+  const latest = {}, data = {}, cache = new Map();
+  const keyOf = (kind, value) => kind + '|' + [value.part, value.stage, value.position].filter(part => part !== undefined && part !== null).join('|');
+  return {
+    data,
+    ask(kind, payload = {}, rev) {
+      const hit = cache.get(keyOf(kind, payload));
+      if (rev !== undefined && hit && hit.rev === rev) { data[kind] = hit; return 0; }
+      const req = ++seq; latest[kind] = req;
+      post({ type: 'map/' + kind, req, ...payload });
+      return req;
+    },
+    // true when the reply is now the one to show.
+    receive(message) {
+      const kind = String(message?.type || '').replace(/^map\//, '');
+      if (!kind || kind === message?.type || kind === 'shell' || kind === 'invalidate') return false;
+      if ((Number(message.req) || 0) < (latest[kind] || 0)) return false;
+      data[kind] = message;
+      if (message.rev !== undefined && !message.error) cache.set(keyOf(kind, message), message);
+      return true;
+    },
+    forget() { cache.clear(); }
+  };
+}
+
 function mountStages(root, post) {
-  if (!root) return { update() {}, shown() {} };
+  if (!root) return { update() {}, shown() {}, receive() {} };
   const doc = root.ownerDocument, SVG = 'http://www.w3.org/2000/svg';
   let state = {}, ui = { pseudo: {}, expanded: {}, review: false, activity: false, code: {}, views: {}, step: undefined, hidden: {}, heights: {}, full: undefined, blocks: {} };
   const tokens = n => n >= 1000 ? (n / 1000).toFixed(n >= 10000 ? 0 : 1) + 'k' : String(n || 0);
@@ -371,6 +407,7 @@ function mountStages(root, post) {
   const send = (type, data = {}) => post({ type, ...data });
   // Steer is off in an untrusted workspace: the button says why.
   const untrusted = action => state.trusted === false ? { disabled: true, title: 'Trust this workspace to ' + action + ' with Yamori.' } : {};
+  const mapClient = createMapClient(post);
   // Build DOM nodes; text is always set as text, never parsed as HTML.
   function h(tag, attrs, ...children) {
     const el = doc.createElement(tag);
@@ -1293,10 +1330,46 @@ function mountStages(root, post) {
       partPanel(), sharedPanel(), !state.part && !state.shared ? fileCard() : undefined, systemNotes(),
       h('p', { class: 'st-muted st-foot' }, 'Not right? ', link('rebuild', {}, 'Map the system again'), ' (one AI call for the parts, plus one per part).')];
   }
+  // --- the layered map (yamori.map.layered, M1): the System layer as a list of stage
+  // cards and one stage's steps, each asked for on its own; Expand all asks for
+  // today's full part diagram. Later milestones draw the real layers.
+  function layeredBody() {
+    const m = mapClient.data, sys = m.system || m.open, part = sys?.part;
+    const top = h('div', { class: 'st-bar' }, h('h1', { class: 'st-title' }, 'How ' + (state.repo || 'this project') + ' works'), spacer(),
+      state.mapped ? act('refresh', {}, 'Update', { disabled: !!state.busy, title: 'Update only what changed in the code' }) : undefined,
+      state.terminalChat ? act('agentSession', {}, state.agentSession ? 'Chat ↗' : 'Chat', { title: 'Your agent session in the VS Code terminal' }) : undefined);
+    const notices = [state.error ? h('p', { class: 'st-error' }, state.error) : undefined, state.busy ? h('p', { class: 'st-notice' }, state.busy) : undefined, state.notice ? h('p', { class: 'st-notice' }, state.notice) : undefined];
+    if (state.unavailable) return [h('div', { class: 'st-empty' }, h('p', { class: 'st-error' }, state.unavailable))];
+    if (!state.mapped) return [top, notices, empty()];
+    if (!sys) return [top, notices, muted('Loading the map…')];
+    if (sys.error) return [top, notices, h('p', { class: 'st-error' }, sys.error)];
+    const switcher = sys.parts.length > 1 ? h('div', { class: 'st-row' }, h('b', {}, 'Workflow'), ...sys.parts.map(item => act('mapPart', { id: item.id }, item.name + (item.pending ? ' · ' + item.pending + ' waiting' : item.stale ? ' · ' + item.stale + ' stale' : ''), { class: item.id === part ? 'st-go' : '' }))) : undefined;
+    const expand = m.expand?.on && m.expand.part === part ? m.expand : undefined;
+    const tools = h('div', { class: 'st-row' }, act('mapExpand', {}, expand ? 'Back to stages' : 'Expand all', { title: expand ? 'The stage list' : 'Every step of this part on one diagram' }));
+    if (expand) {
+      Object.assign(state, { partFlow: expand.partFlow, partDetail: expand.partDetail, partCalls: expand.partCalls, partBuiltFrom: expand.partBuiltFrom, partLayers: expand.partLayers, partData: expand.partData, layouts: expand.layouts || {} });
+      const partObject = { id: part, name: sys.parts.find(item => item.id === part)?.name || part, stages: sys.stages };
+      state.system = { parts: [partObject], shared: [] };
+      return [top, notices, switcher, tools, partFlowView(partObject)];
+    }
+    const stageData = m.stage && m.stage.part === part && m.stage.stage === ui.mapStage ? m.stage : undefined;
+    const badge = card => card.pending ? h('span', { class: 'st-badge' }, 'changed · pending') : card.stale ? h('span', { class: 'st-badge stale' }, 'stale') : card.pinned ? h('span', { class: 'st-badge' }, 'pinned') : undefined;
+    const cards = h('ol', { class: 'st-map-cards', role: 'list' }, sys.stages.map(card => h('li', { role: 'listitem' },
+      h('button', { class: 'st-map-card' + (ui.mapStage === card.id ? ' on' : '') + (card.stale ? ' stale' : ''), data: { act: 'mapStage', id: card.id },
+        'aria-label': 'Stage ' + (card.position + 1) + ' of ' + sys.stages.length + ', ' + card.name + ', ' + plural(card.steps, 'step') + (card.stale ? ', stale' : '') + (card.pending ? ', changes waiting' : '') },
+        h('b', {}, (card.position + 1) + '. ' + card.name), badge(card), h('p', {}, card.gist), muted((card.input || '?') + ' → ' + (card.output || '?')),
+        muted(plural(card.steps, 'step') + (card.files[0] ? ' · ' + fileName(card.files[0]) + (card.fileCount > 1 ? ' +' + (card.fileCount - 1) : '') : ''))))));
+    const panel = ui.mapStage ? (stageData ? h('section', { class: 'st-card st-map-stage', 'aria-label': 'Stage steps' },
+      h('h2', {}, sys.stages.find(card => card.id === ui.mapStage)?.name || ui.mapStage, spacer(), link('mapStage', { id: '' }, 'Close')),
+      stageData.missing ? muted('This stage is not in the map any more.') : h('ol', { class: 'st-map-steps' }, stageData.steps.map(step => h('li', { style: step.depth ? 'margin-left:' + (step.depth * 16) + 'px' : undefined },
+        h('span', { class: step.missing ? 'st-muted' : '' }, step.what || step.symbol), ' ', step.kinds.length ? muted('(' + step.kinds.map(kind => KIND[kind] || kind).join(', ') + ')') : undefined, ' ',
+        act('jump', { file: step.file, line: step.line_start || 1 }, fileName(step.file) + ':' + (step.line_start || '?'), { class: 'st-chip', title: step.missing ? 'Function not found — Update' : 'Open the source line' }))))) : muted('Loading the steps…')) : undefined;
+    return [top, notices, switcher, tools, cards, panel];
+  }
   function render() {
     const active = doc.activeElement, keep = active && /^st-(note|why|intent|system-note|flowsearch)$/.test(active.id || '') ? { id: active.id, value: active.value, start: active.selectionStart, end: active.selectionEnd } : undefined;
     const scrollTop = root.scrollTop;
-    root.replaceChildren(...body().flat(Infinity).filter(Boolean));
+    root.replaceChildren(...(state.layered ? layeredBody() : body()).flat(Infinity).filter(Boolean));
     root.scrollTop = scrollTop;
     if (keep) { const field = root.querySelector('#' + keep.id); if (field) { field.value = keep.value; field.focus({ preventScroll: true }); field.setSelectionRange(keep.start, keep.end); } }
   }
@@ -1322,6 +1395,9 @@ function mountStages(root, post) {
       case 'allSupport': ui.allSupport = !ui.allSupport; render(); return;
       case 'partTab': ui.partTab = data.tab; render(); return;
       case 'flowHit': ui.flowHit = (ui.flowHit || 0) + Number(data.by); (ui.flowStep = ui.flowRoot = undefined, resetInside()); render(); jumpToHit(); return;
+      case 'mapPart': ui.mapStage = undefined; mapClient.ask('open', { part: data.id }); render(); return;
+      case 'mapStage': ui.mapStage = data.id || undefined; if (ui.mapStage) mapClient.ask('stage', { part: (mapClient.data.system || mapClient.data.open)?.part, stage: ui.mapStage }, state.rev); render(); return;
+      case 'mapExpand': { const part = (mapClient.data.system || mapClient.data.open)?.part, on = !(mapClient.data.expand?.on && mapClient.data.expand.part === part); if (on) mapClient.ask('expand', { part, on: true }, state.rev); else mapClient.data.expand = undefined; render(); return; }
       case 'flowClear': ui.flowQuery = ''; ui.flowData = undefined; (ui.flowStep = ui.flowRoot = undefined, resetInside()); render(); return;
       case 'flowData': ui.flowData = data.id && ui.flowData !== data.id ? data.id : undefined; (ui.flowStep = ui.flowRoot = undefined, resetInside()); render(); return;
       case 'flowBack': (ui.flowStep = ui.flowRoot = undefined, resetInside()); render(); jumpToHit(); return;
@@ -1422,12 +1498,24 @@ function mountStages(root, post) {
       if (['applied', 'saved'].includes(state.steer?.phase)) { ui.here = undefined; ui.intentDraft = ''; }
       render();
     },
-    shown() { send('ready'); }
+    shown() { send('ready'); },
+    // map/* replies: keep the newest, re-ask what is on screen after a write.
+    receive(message) {
+      if (message?.type === 'map/shell') { this.update(message.state); return; }
+      if (message?.type === 'map/invalidate') {
+        const part = (mapClient.data.system || mapClient.data.open)?.part;
+        mapClient.ask('system', { part }, message.rev);
+        if (ui.mapStage) mapClient.ask('stage', { part, stage: ui.mapStage }, message.rev);
+        if (mapClient.data.expand?.on) mapClient.ask('expand', { part, on: true }, message.rev);
+        return;
+      }
+      if (mapClient.receive(message)) render();
+    }
   };
 }
 
 // The client as a string for a webview script.
-const stagesClient = () => `const lineDiff = ${lineDiff.toString()};\nconst flowText = (${flowWords.toString()})();\nconst stepSearch = ${stepSearch.toString()};\nconst layeredLayout = ${layeredLayout.toString()};\nconst mountStages = ${mountStages.toString()};`;
+const stagesClient = () => `const createMapClient = ${createMapClient.toString()};\nconst lineDiff = ${lineDiff.toString()};\nconst flowText = (${flowWords.toString()})();\nconst stepSearch = ${stepSearch.toString()};\nconst layeredLayout = ${layeredLayout.toString()};\nconst mountStages = ${mountStages.toString()};`;
 
 // A standalone page (previews and tests); in VS Code the project panel hosts it.
 function stagesHTML() {
@@ -1442,9 +1530,9 @@ function stagesHTML() {
 const vscode = acquireVsCodeApi();
 ${stagesClient()}
 const stages = mountStages(document.getElementById('stages-view'), message => vscode.postMessage({ type: 'stages', message }));
-window.addEventListener('message', event => { if (event.data?.type === 'stages') stages.update(event.data.state); });
+window.addEventListener('message', event => { if (event.data?.type === 'stages') stages.update(event.data.state); else if (String(event.data?.type || '').startsWith('map/')) stages.receive(event.data); });
 stages.shown();
 </script></body></html>`;
 }
 
-module.exports = { stagesHTML, stagesClient, STAGES_STYLE, lineDiff, mountStages, layeredLayout, stepSearch };
+module.exports = { createMapClient, stagesHTML, stagesClient, STAGES_STYLE, lineDiff, mountStages, layeredLayout, stepSearch };

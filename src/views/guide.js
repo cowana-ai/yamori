@@ -2002,6 +2002,7 @@ window.addEventListener('focus', () => send('conversationSync'));
 window.addEventListener('message', event => {
   if (event.data?.type === 'map') render(event.data.state);
   else if (event.data?.type === 'stages') stagesView.update(event.data.state);
+  else if (String(event.data?.type || '').startsWith('map/')) stagesView.receive(event.data);
   else if (event.data?.type === 'agentStream' && state.plan?.busy && typeof event.data.reply === 'string') {
     state.plan.busy.reply = event.data.reply;
     const live = $('plan-panel').querySelector?.('.terminal-stream');

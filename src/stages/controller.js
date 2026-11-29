@@ -13,6 +13,7 @@ const { createRun, activity } = require('./budget');
 const stages = require('./generate');
 const system = require('./system');
 const { createStageScheduler } = require('./scheduler');
+const mapApi = require('./map-api');
 const { writeProjectConfig, readProjectConfig } = require('./user-config');
 const review = require('./review');
 const { Vault, vaultRoot, allowedNotesDir } = require('./vault');
@@ -184,14 +185,25 @@ function createStages({ api, context, map, setting, gitOperationInProgress, exte
 
   const syncLine = item => item.lastSync && !item.lastSync.error ? ' Notes updated' + (item.vault?.obsidian ? ' in Obsidian' : '') + ' (' + item.lastSync.notes + ' notes).' : '';
   // --- state for the panel (zero AI calls) ---
+  // The panel's own fields: who is busy, errors, notes, edits in progress.
+  const shellBase = (item, vault) => ({ terminalChat: map.chatInTerminal ? map.chatInTerminal() : false, agentSession: !!map.agentSessionAlive?.(item.entry), repo: path.basename(item.root), busy: item.busy, error: item.error, notice: item.notice,
+      changes: { pending: item.scheduler?.pending.length || 0, auto: autoUpdate() },
+      vaultMove: item.vaultMove, vaultSuggestion: item.vaultSuggestion, trusted: trusted(),
+      vault: { obsidian: vault.obsidian, where: vault.obsidian ? path.basename(vault.vaultPath) + ' › Yamori › ' + vault.repo : '.yamori/notes in this project', dir: vault.dir, lastSync: item.lastSync } });
+  // yamori.map.layered: the panel gets this small shell and asks for each map layer as
+  // it opens it (map/* messages, mapRequest); otherwise one full state, as before.
+  const layered = () => setting('map.layered', false) === true;
+  function shellState(item) {
+    if (!available()) return { unavailable: new StageDbUnavailable().message, layered: true };
+    const db = dbFor(item, false), vault = notesOf(item), mapped = !!db && db.workflows().length > 0;
+    return { ...shellBase(item, vault), layered: true, mapped, part: item.workflowId, stage: item.open, rev: db ? db.rev() : 0,
+      ...(mapped ? {} : { estimate: estimateFor(item) }), ...(db ? { activity: { total: activity(db, { limit: 0 }).total } } : {}) };
+  }
   function state(item) {
     if (!available()) return { unavailable: new StageDbUnavailable().message };
     const graph = item.entry.graph || { files: {} };
     const db = dbFor(item, false), vault = notesOf(item);
-    const base = { terminalChat: map.chatInTerminal ? map.chatInTerminal() : false, agentSession: !!map.agentSessionAlive?.(item.entry), layouts: layoutsFor(item), repo: path.basename(item.root), busy: item.busy, error: item.error, notice: item.notice,
-      changes: { pending: item.scheduler?.pending.length || 0, auto: autoUpdate() },
-      vaultMove: item.vaultMove, vaultSuggestion: item.vaultSuggestion, trusted: trusted(),
-      vault: { obsidian: vault.obsidian, where: vault.obsidian ? path.basename(vault.vaultPath) + ' › Yamori › ' + vault.repo : '.yamori/notes in this project', dir: vault.dir, lastSync: item.lastSync } };
+    const base = { ...shellBase(item, vault), layouts: layoutsFor(item) };
     if (!db || !db.workflows().length) return { ...base, estimate: estimateFor(item), system: undefined, activity: db ? activity(db) : undefined };
     const view = system.systemView(db, graph, item.entry.notes);
     if (item.workflowId && !view.parts.some(part => part.id === item.workflowId)) { item.workflowId = undefined; item.open = undefined; }
@@ -215,9 +227,58 @@ function createStages({ api, context, map, setting, gitOperationInProgress, exte
   }
   function post(item) {
     if (!item.host) return;
+    if (layered()) { postShell(item); return; }
     try { void item.host.postMessage({ type: 'stages', state: state(item) }); }
     catch (error) { void item.host.postMessage({ type: 'stages', state: { error: error.message } }); }
   }
+  // Layered: the shell, then map/invalidate when a write moved the revision, so the
+  // panel asks again only for the layers it shows.
+  function postShell(item) {
+    let shell;
+    try { shell = shellState(item); } catch (error) { shell = { layered: true, error: error.message }; }
+    void item.host.postMessage({ type: 'map/shell', state: shell });
+    if (item.mapRev !== undefined && shell.rev !== undefined && shell.rev !== item.mapRev) void item.host.postMessage({ type: 'map/invalidate', part: item.workflowId, stages: [], rev: shell.rev });
+    if (shell.rev !== undefined) item.mapRev = shell.rev;
+  }
+  // One map/* request from the panel: the payload for one layer, tagged with the
+  // request id it answers. Reads only; the call tree is built in the background.
+  async function mapRequest(item, value) {
+    const kind = String(value.type).slice(4), req = Number(value.req) || 0;
+    const reply = payload => item.host && void item.host.postMessage({ type: 'map/' + kind, req, ...payload });
+    try {
+      const db = dbFor(item, false), graph = item.entry.graph || { files: {} };
+      if (!db) { reply({ part: undefined, parts: [], stages: [], rev: 0 }); return; }
+      const part = typeof value.part === 'string' && db.workflow(value.part) ? value.part : item.workflowId;
+      const linksFor = async id => { await callLinks(item, id).catch(() => {}); return item.callLinks?.[id] || {}; };
+      switch (kind) {
+        case 'open': {
+          item.workflowId = part || undefined; item.open = typeof value.stage === 'string' && part && db.stage(part, value.stage) ? value.stage : undefined;
+          if (item.workflowId) db.setMeta('last_workflow', item.workflowId);
+          noteSelection(item);
+          reply({ ...mapApi.systemPayload(db, item.workflowId), location: { part: item.workflowId, stage: item.open, step: Number.isInteger(value.step) ? value.step : undefined, mode: value.mode } });
+          return;
+        }
+        case 'system': reply(mapApi.systemPayload(db, part)); if (part) warmLinks(item, part); return;
+        case 'stage': {
+          const stage = String(value.stage || '');
+          const payload = part && mapApi.stagePayload(db, graph, item.entry.explanations, part, stage, safeNotes(item, part, stage));
+          reply(payload || { part, stage, missing: true, rev: db.rev() }); return;
+        }
+        case 'step': {
+          const stage = String(value.stage || ''), position = Number(value.position);
+          const payload = part && mapApi.stepPayload(db, graph, item.entry.explanations, part, stage, position, await linksFor(part));
+          reply(payload || { part, stage, position, missing: true, rev: db.rev() }); return;
+        }
+        case 'expand':
+          if (!value.on) { reply({ part, on: false, rev: db.rev() }); return; }
+          reply({ ...mapApi.expandPayload(db, graph, item.entry.notes, part, await linksFor(part)), on: true, layouts: layoutsFor(item) }); return;
+        default: reply({ unsupported: true, rev: db.rev() });
+      }
+    } catch (error) { reply({ error: error.message }); }
+  }
+  const safeNotes = (item, part, stage) => { try { return vaultFor(item).stageNotes(part, stage).text || ''; } catch { return ''; } };
+  // The call tree reads every file of a part: never on the click path.
+  function warmLinks(item, part) { if (!item.callLinksWarming) { item.callLinksWarming = true; void callLinks(item, part).catch(() => {}).finally(() => { item.callLinksWarming = false; }); } }
   // What mapping the whole system costs, computed once per set of files.
   function estimateFor(item) {
     const graph = item.entry.graph;
@@ -393,6 +454,9 @@ function createStages({ api, context, map, setting, gitOperationInProgress, exte
   // A message from the System tab: errors show in the tab.
   async function message(entry, value) {
     const item = projectFor(entry);
+    if (layered() && typeof value?.type === 'string' && value.type.startsWith('map/')) { await mapRequest(item, value); return; }
+    // Layered: opening the panel is the shell and the System layer, nothing more.
+    if (layered() && value?.type === 'ready') { item.error = ''; postShell(item); await mapRequest(item, { type: 'map/system', req: 0, part: item.workflowId }); return; }
     try {
       item.error = ''; await receive(item, value);
       if (['openPart', 'openStage', 'openFile', 'openShared'].includes(value?.type)) noteSelection(item);

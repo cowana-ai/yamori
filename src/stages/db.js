@@ -186,15 +186,25 @@ class StageDb {
   }
   all(sql, ...args) { return this.prepare(sql).all(...args).map(row); }
   get(sql, ...args) { return row(this.prepare(sql).get(...args)); }
-  run(sql, ...args) { return this.prepare(sql).run(...args); }
+  // Every write that changes what the map shows bumps meta('rev'): once per
+  // transaction, or once per write outside one. The panel caches map replies by
+  // rev and asks again only when it moves. Settings (meta) and the AI-call log
+  // are not map data.
+  run(sql, ...args) {
+    const result = this.prepare(sql).run(...args);
+    if (/^\s*(INSERT|UPDATE|DELETE|REPLACE)\b/i.test(sql) && !/\b(meta|model_calls)\b/.test(sql)) { if (this.inTransaction) this.dirty = true; else this.bumpRev(); }
+    return result;
+  }
+  bumpRev() { this.prepare("INSERT INTO meta (key, value) VALUES ('rev', '1') ON CONFLICT(key) DO UPDATE SET value = CAST(value AS INTEGER) + 1").run(); }
+  rev() { return Number(this.meta('rev')) || 0; }
   // All writes of one logical change land together or not at all.
   transaction(work) {
     if (this.inTransaction) return work();
     this.db.exec('BEGIN IMMEDIATE');
-    this.inTransaction = true;
-    try { const result = work(); this.db.exec('COMMIT'); return result; }
+    this.inTransaction = true; this.dirty = false;
+    try { const result = work(); if (this.dirty) this.bumpRev(); this.db.exec('COMMIT'); return result; }
     catch (error) { try { this.db.exec('ROLLBACK'); } catch { /* Nothing to roll back. */ } throw error; }
-    finally { this.inTransaction = false; }
+    finally { this.inTransaction = false; this.dirty = false; }
   }
 
   meta(key) { return this.get('SELECT value FROM meta WHERE key = ?', key)?.value; }

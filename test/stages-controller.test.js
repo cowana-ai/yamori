@@ -573,3 +573,37 @@ test('a stage is marked stale even when its batch is aborted mid-rescan', { skip
     assert.deepEqual(ctx.item.scheduler.pending, [], 'and the re-queued files were processed');
   } finally { Object.assign(timing, saved); ctx.cleanup(); }
 });
+test('layered map (yamori.map.layered): opening the panel is the shell and the System layer, under 24 KB; each layer comes on request', { skip }, async () => {
+  const ctx = await setup();
+  try {
+    await ctx.send({ type: 'buildSystem' });
+    ctx.settings['map.layered'] = true;
+    ctx.posted.length = 0;
+    await ctx.send({ type: 'ready' });
+    const opened = ctx.posted.filter(message => message.type);
+    assert.deepEqual(opened.map(message => message.type), ['map/shell', 'map/system'], 'two messages, no full state');
+    const size = Buffer.byteLength(JSON.stringify(opened));
+    assert.ok(size < 24 * 1024, 'opening posts ' + size + ' bytes');
+    const shell = opened[0].state;
+    assert.equal(shell.layered, true); assert.equal(shell.mapped, true);
+    for (const heavy of ['partFlow', 'partCalls', 'partLayers', 'partData', 'queue', 'system', 'layouts']) assert.ok(!(heavy in shell), 'the shell has no ' + heavy);
+    const system = opened[1];
+    assert.ok(system.parts.length > 0 && system.stages.length > 0 && Number.isInteger(system.rev));
+    // A stage's steps, tagged with the request they answer.
+    ctx.posted.length = 0;
+    const stage = system.stages[0];
+    await ctx.send({ type: 'map/stage', req: 7, part: system.part, stage: stage.id });
+    const reply = ctx.posted.find(message => message.type === 'map/stage');
+    assert.equal(reply.req, 7); assert.equal(reply.stage, stage.id); assert.equal(reply.steps.length, stage.steps);
+    assert.ok(reply.steps.every(step => step.file && 'line_start' in step && Array.isArray(step.kinds)));
+    // A write moves the revision: the next shell is followed by map/invalidate.
+    ctx.posted.length = 0;
+    await ctx.send({ type: 'pin', part: system.part, stage: stage.id });
+    assert.ok(ctx.posted.some(message => message.type === 'map/invalidate' && message.rev > system.rev), JSON.stringify(ctx.posted.map(message => message.type)));
+    // With the flag off the panel gets the full state again.
+    ctx.settings['map.layered'] = false;
+    ctx.posted.length = 0;
+    await ctx.send({ type: 'ready' });
+    assert.ok(ctx.posted.some(message => message.type === 'stages' && message.state.system));
+  } finally { ctx.cleanup(); }
+});

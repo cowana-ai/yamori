@@ -729,5 +729,5 @@ function workflowView(db, graph, workflowId) {
 module.exports = {
   readJson, planSchema, unwrap, describeMissing, describeSteps, addSubSteps, typedDetails, BEHAVIOR_KINDS, suggestEntries, generateDeep, estimateDeep, deepInput, deepPrompt, DEEP_SCHEMA, PLAN_SCHEMA, STEPS_SCHEMA, planPrompt, stepsPrompt, codeHash, STAGE_PROMPT_VERSION, LIMITS, STAGES_SCHEMA, REFRESH_SCHEMA, slug, symbolsOf, pseudocodeFor, workflowFiles, coarse, stageInput, stagesPrompt, refreshPrompt,
   parseStages, estimateWorkflow, workflowStatus, generateWorkflow, fileChanged, refreshStage, refreshStale,
-  renameStage, pinStage, moveStep, mergeStages, stageView, workflowView, versionKey, currentVersion
+  renameStage, pinStage, moveStep, mergeStages, stageView, workflowView, versionKey, currentVersion, defFor
 };
