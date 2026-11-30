@@ -279,11 +279,30 @@ body.vscode-high-contrast .st-bins .bn-bin.willchange { outline-width: 2px; }
 .st-bins .bn-pl-split { flex: 1; min-height: 0; display: flex; }
 .st-bins .bn-pl-canvas { flex: 1; min-width: 0; position: relative; }
 .st-bins .bn-pl-canvas > .st-canvas2 { position: absolute; inset: 0; }
-.st-bins .bn-pl-side { flex: 0 0 clamp(300px, 40%, 580px); overflow: auto; border-left: 1px solid var(--bn-hair); padding: 14px 16px 20px; display: flex; flex-direction: column; gap: 8px; }
+.st-bins .bn-pl-side { flex: 0 0 clamp(340px, 42%, 620px); overflow: auto; border-left: 1px solid var(--bn-hair); padding: 16px 18px 24px; display: flex; flex-direction: column; gap: 10px; font-size: 13px; line-height: 1.5; }
+.st-bins .bn-pl-split.stacked { flex-direction: column; }
+.st-bins .bn-pl-split.stacked .bn-pl-canvas { flex: 0 0 42%; min-height: 220px; }
+.st-bins .bn-pl-split.stacked .bn-pl-side { flex: 1; border-left: 0; border-top: 1px solid var(--bn-hair); }
+.st-bins .bn-pl-summary > summary { cursor: pointer; color: var(--bn-link); font-size: 12.5px; }
+.st-bins .bn-pl-summary .bn-sum { margin: 8px 0 0; }
+.st-bins .bn-pl-card { border: 1px solid var(--bn-border); border-left: 4px solid var(--change-border, var(--bn-border)); border-radius: 3px; background: var(--bn-surface); }
+.st-bins .bn-pl-card[open] { background: color-mix(in srgb, var(--bn-ink) 2%, var(--bn-surface)); }
+.st-bins .bn-pl-card.done { opacity: .7; }
+.st-bins .bn-pl-sum { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; cursor: pointer; list-style: none; }
+.st-bins .bn-pl-sum::-webkit-details-marker { display: none; }
+.st-bins .bn-pl-sum:hover { background: var(--bn-surface-2); }
+.st-bins .bn-pl-num { flex: none; width: 22px; height: 22px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font: 700 11.5px var(--bn-mono); background: var(--bn-ink); color: var(--bn-page); margin-top: 1px; }
+.st-bins .bn-pl-sumtext { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.st-bins .bn-pl-steptitle { font-size: 13.5px; font-weight: 650; }
+.st-bins .bn-pl-where { font: 11.5px var(--bn-mono); color: var(--bn-muted); }
+.st-bins .bn-pl-preview { font-size: 12.5px; color: var(--bn-muted); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.st-bins .bn-pl-cardbody { display: flex; flex-direction: column; gap: 10px; padding: 0 14px 14px 44px; }
+.st-bins .bn-pl-cardbody .bn-sum { font-size: 13px; line-height: 1.55; }
+.st-bins .bn-pl-cardbody .bn-by { font-size: 12px; line-height: 1.5; }
+.st-bins .bn-plan-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.st-bins .bn-plan-noteedit { flex-direction: column; align-items: stretch; }
 .st-bins .bn-pl-title { margin: 0; font-size: 15px; font-weight: 700; word-break: break-word; }
-.st-bins .bn-pl-steps { margin: 4px 0 0; padding-left: 22px; display: flex; flex-direction: column; gap: 14px; }
-.st-bins .bn-pl-step { display: flex; flex-direction: column; gap: 6px; }
-.st-bins .bn-pl-step::marker { color: var(--bn-muted); font: 600 12px var(--bn-mono); }
+.st-bins .bn-pl-steps { margin: 2px 0 0; display: flex; flex-direction: column; gap: 8px; }
 .st-bins .bn-pl-links { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
 .st-bins .bn-pl-link { stroke: var(--bn-muted); stroke-width: 1; opacity: .3; }
 .st-bins .bn-pl-link.reference { stroke-dasharray: 4 4; }
@@ -292,11 +311,11 @@ body.vscode-high-contrast .st-bins .bn-bin.willchange { outline-width: 2px; }
 .st-bins .bn-pl-file { display: flex; flex-direction: column; gap: 3px; padding: 10px 12px; background: var(--change-bg, var(--bn-surface)); border: 1px solid var(--change-border, var(--bn-border)); color: var(--change-ink, var(--bn-ink)); box-shadow: 3px 3px 0 var(--change-border, var(--bn-border)); }
 .st-bins .bn-pl-file.reference { border-style: dashed; box-shadow: none; }
 .st-bins .bn-pl-file.on { outline: 2px solid var(--bn-focus); outline-offset: 2px; }
-.st-bins .bn-pl-name { font: 700 14px var(--bn-mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st-bins .bn-pl-name { font: 700 15px var(--bn-mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .st-bins .bn-pl-path { font: 11px/14px var(--bn-mono); opacity: .75; word-break: break-all; }
 .st-bins .bn-pl-caption { margin-top: auto; font-size: 11.5px; opacity: .85; }
 .st-bins .bn-pl-badge { position: absolute; left: -9px; top: -9px; min-width: 18px; height: 18px; padding: 0 5px; box-sizing: border-box; background: var(--bn-ink); color: var(--bn-page); font: 700 11px/18px var(--bn-mono); text-align: center; }
-.st-bins .bn-pl-idea { display: flex; align-items: center; justify-content: center; text-align: center; padding: 4px 10px; font-size: 15px; font-weight: 500; line-height: 1.3; color: var(--change-border, var(--bn-muted)); background: var(--bn-page); }
+.st-bins .bn-pl-idea { display: flex; align-items: center; justify-content: center; text-align: center; padding: 4px 10px; font-size: 16px; font-weight: 500; line-height: 1.3; color: var(--change-border, var(--bn-muted)); background: var(--bn-page); }
 .st-bins .bn-pl-idea:hover, .st-bins .bn-pl-idea.on { text-decoration: underline; text-underline-offset: 5px; color: var(--change-ink, var(--bn-ink)); }
 .st-bins .faded { opacity: .28; }
 .st-bins .change-add { --change-bg: light-dark(oklch(95% .035 150), oklch(25% .035 150)); --change-ink: light-dark(oklch(34% .08 150), oklch(86% .12 150)); --change-border: light-dark(oklch(65% .11 150), oklch(64% .12 150)); }
@@ -1214,10 +1233,22 @@ function createBinsView(env) {
   }
   const plannedCount = item => (ui.planned.get(item.key) || []).length;
   const plannedIn = (part, stage) => planSteps().filter(step => (step.places || []).some(place => place.part === part && (stage === undefined || place.stage === stage)));
-  function planStepEl(step) {
-    return h('div', { class: 'bn-planstep', data: { plan: step.id } },
-      h('div', { class: 'bn-head' }, h('b', { class: 'bn-planstep-title' }, step.title || 'A plan step'), h('span', { class: 'bn-badges' }, h('span', { class: 'bn-badge planned' }, step.status === 'done' ? 'done' : 'will change'))),
-      planStepBody(step, { openPlan: true }));
+  const planStepEl = step => planCard(step, { openPlan: true });
+  // One plan step, calm by default: its number, title, file and a line of the change; open
+  // it (click) for the whole change, the why, its pseudocode, your note and the actions.
+  function planCard(step, { openPlan = false, show = false } = {}) {
+    const steps = data.plan?.plan?.steps || [], number = steps.indexOf(step) + 1, kit = planKit(), kind = kit?.proposalKind ? kit.proposalKind(step) : 'change';
+    const open = !!ui.planOpen?.has(step.id);
+    const card = h('details', { class: 'bn-pl-card change-' + kind + (step.status === 'done' ? ' done' : ''), data: { plancard: step.id }, open: open || undefined },
+      h('summary', { class: 'bn-pl-sum' },
+        h('span', { class: 'bn-pl-num', 'aria-hidden': 'true' }, String(number || '•')),
+        h('span', { class: 'bn-pl-sumtext' },
+          h('b', { class: 'bn-pl-steptitle' }, step.title || 'A plan step'),
+          h('span', { class: 'bn-pl-where' }, (step.file || '').split('/').pop() + (step.startLine && !step.newFile ? ' · ' + step.startLine + (step.endLine && step.endLine !== step.startLine ? '–' + step.endLine : '') : step.newFile ? ' · new file' : '') + (step.after ? ' · pseudocode' : '') + (step.note ? ' · note' : '')),
+          open ? undefined : h('span', { class: 'bn-pl-preview' }, step.change || '')),
+        h('span', { class: 'bn-badge ' + (step.status === 'done' ? 'changed' : 'planned') }, step.status === 'done' ? 'done' : step.status === 'skipped' ? 'skipped' : 'to do')),
+      open ? h('div', { class: 'bn-pl-cardbody' }, planStepBody(step, { openPlan, show })) : undefined);
+    return card;
   }
   // A plan step's body, as the Plan tab shows it: the change, the why, its proposed
   // pseudocode (a diff against today's, from Generate pseudocode), your note, and actions.
@@ -1228,12 +1259,14 @@ function createBinsView(env) {
       step.why ? h('div', { class: 'bn-by' }, 'Why: ' + step.why) : undefined,
       step.after ? planPseudocodeEl(step) : undefined,
       step.note ? h('p', { class: 'bn-plan-note' }, h('span', { class: 'bn-kicker' }, shell().terminalChat ? 'Your comment' : 'Your note'), ' ', step.note) : undefined,
-      h('div', { class: 'bn-plan-noteedit' },
-        h('textarea', { data: { plannote: step.id }, rows: '1', 'aria-label': 'Your note on ' + (step.title || 'this step'), placeholder: shell().terminalChat ? 'Your comment (goes to your agent\u2019s prompt in the terminal)' : 'Your note (kept with the plan)' }, draft ?? ''),
-        h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'planNoteSave', step: step.id }, disabled: !(draft || '').trim() || undefined }, step.note ? 'Add to note' : 'Save note')),
-      h('div', { class: 'bn-meta bn-plan-actions' },
+      ui.planNoting === step.id ? h('div', { class: 'bn-plan-noteedit' },
+        h('textarea', { data: { plannote: step.id }, rows: '2', 'aria-label': 'Your note on ' + (step.title || 'this step'), placeholder: shell().terminalChat ? 'Your comment (goes to your agent\u2019s prompt in the terminal)' : 'Your note (kept with the plan)' }, draft ?? ''),
+        h('div', { class: 'bn-actions' }, h('button', { type: 'button', class: 'bn-btn sm primary', data: { bins: 'planNoteSave', step: step.id }, disabled: !(draft || '').trim() || undefined }, step.note ? 'Add to note' : 'Save note'),
+          h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'planNoteCancel' } }, 'Cancel'))) : undefined,
+      h('div', { class: 'bn-plan-actions' },
         step.file ? jumpButton(step.file, step.startLine || 1, step.endLine || '', range(step.file, step.startLine, step.endLine) + (step.newFile ? ' (new file)' : ''), { class: 'bn-file bn-chipbtn', title: 'Peek at the code' }) : undefined,
         h('span', { class: 'bn-spacer' }),
+        ui.planNoting === step.id ? undefined : h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'planNote', step: step.id } }, step.note ? 'Add to note' : 'Add a note'),
         h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'planDetail', step: step.id }, disabled: busy ? true : undefined, title: 'Preview this change as pseudocode (one small AI request, as in the Plan tab)' }, step.after ? 'Regenerate pseudocode' : 'Generate pseudocode'),
         show && (step.places || []).length ? h('button', { type: 'button', class: 'bn-link', data: { bins: 'planShow', step: step.id } }, 'Show on the map →') : undefined,
         openPlan ? h('button', { type: 'button', class: 'bn-link', data: { bins: 'openPlan', step: step.id } }, 'Open in Plan') : undefined)];
@@ -1330,7 +1363,9 @@ function createBinsView(env) {
       h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'planClose' }, title: 'Back to the map (Esc)' }, '← Back to the map'),
       h('div', { class: 'bn-pl-goal' }, h('span', { class: 'bn-kicker' }, plan.origin === 'native' ? 'Plan · from your agent\'s plan mode' : 'Plan'), h('b', {}, plan.goal || 'The plan')),
       h('span', { class: 'bn-spacer' }), h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'openPlan' } }, 'Edit in the Plan tab'));
-    planBox.replaceChildren(head, h('div', { class: 'bn-pl-split' }, h('div', { class: 'bn-pl-canvas' }, scene.view.el), side));
+    // Narrow: the canvas on top, the steps under it (each gets the full width).
+    const wide = (planBox.clientWidth || el.clientWidth || 1200) >= 1100;
+    planBox.replaceChildren(head, h('div', { class: 'bn-pl-split' + (wide ? '' : ' stacked') }, h('div', { class: 'bn-pl-canvas' }, scene.view.el), side));
     const sig = plan.id + ':' + graph.files.length + ':' + graph.ideas.length;
     if (scene.fitted !== sig) { scene.fitted = sig; raf(() => raf(() => fitPlan())); }
   }
@@ -1339,9 +1374,9 @@ function createBinsView(env) {
     const all = [...Object.values(scene.layout.files), ...Object.values(scene.layout.ideas)];
     if (!all.length) return;
     const x = Math.min(...all.map(r => r.x)) - 40, y = Math.min(...all.map(r => r.y)) - 40;
-    // Readable first (never below 0.6), centred on the files the plan changes; pan for the rest.
+    // Readable first (never below 0.9), centred on the files the plan changes; pan for the rest.
     const bounds = { x, y, w: Math.max(...all.map(r => r.x + r.w)) - x + 40, h: Math.max(...all.map(r => r.y + r.h)) - y + 40 };
-    const { w, h: height } = scene.view.size(), k = Math.max(0.6, Math.min(1, (w - 32) / bounds.w, (height - 32) / bounds.h));
+    const { w, h: height } = scene.view.size(), k = Math.max(0.9, Math.min(1.1, (w - 32) / bounds.w, (height - 32) / bounds.h));
     const files = Object.values(scene.layout.files), fx = Math.min(...files.map(r => r.x)), fy = Math.min(...files.map(r => r.y));
     const centre = files.length ? { x: fx, y: fy, w: Math.max(...files.map(r => r.x + r.w)) - fx, h: Math.max(...files.map(r => r.y + r.h)) - fy } : bounds;
     scene.view.centre(centre, { k });
@@ -1363,13 +1398,8 @@ function createBinsView(env) {
       h('div', { class: 'bn-kicker' }, pick ? (pick.file ? 'File' : 'Idea') + ' · ' + plural(steps.length, 'step') : plural(plan.steps.length, 'step')),
       h('h3', { class: 'bn-pl-title' }, title),
       planBusyEl(),
-      !pick && plan.summary ? rich(h('p', { class: 'bn-sum' }), plan.summary) : undefined,
-      h('ol', { class: 'bn-pl-steps' }, steps.map(step => {
-        const number = plan.steps.indexOf(step) + 1, placed = (step.places || []).length;
-        return h('li', { class: 'bn-pl-step', value: String(number) },
-          h('div', { class: 'bn-head' }, h('b', {}, step.title || 'A step'), h('span', { class: 'bn-badges' }, h('span', { class: 'bn-badge' + (step.status === 'done' ? ' changed' : ' planned') }, step.status || 'todo'))),
-          planStepBody(step, { show: true }), placed ? undefined : h('span', { class: 'bn-hint' }, 'Not on the map yet'));
-      })));
+      !pick && plan.summary ? h('details', { class: 'bn-pl-summary' }, h('summary', {}, 'What the plan does'), rich(h('p', { class: 'bn-sum' }), plan.summary)) : undefined,
+      h('div', { class: 'bn-pl-steps', role: 'list' }, steps.map(step => h('div', { class: 'bn-pl-step', role: 'listitem' }, planCard(step, { show: true })))));
   }
   function planDrag(id, dx, dy) {
     const scene = planScene; if (!scene?.layout) return;
@@ -1531,6 +1561,7 @@ function createBinsView(env) {
     if (planNode && !event.target.closest?.('[data-bins]')) {
       const next = planNode.dataset.planfile ? { file: planNode.dataset.planfile } : { idea: planNode.dataset.planidea };
       ui.planPick = ui.planPick && JSON.stringify(ui.planPick) === JSON.stringify(next) ? undefined : next;
+      if (ui.planPick?.file) { ui.planOpen ||= new Set(); for (const step of data.plan?.plan?.steps || []) if (step.file === ui.planPick.file) ui.planOpen.add(step.id); }
       drawPlanView(); return;
     }
     const target = event.target.closest?.('[data-bins]');
@@ -1551,9 +1582,11 @@ function createBinsView(env) {
       else if (what === 'review') review(target.dataset.key);
       else if (what === 'list') toggleList();
       else if (what === 'planView') openPlanView();
+      else if (what === 'planNote') { ui.planNoting = target.dataset.step; redrawPlan(); el.querySelector?.('textarea[data-plannote]')?.focus?.(); }
+      else if (what === 'planNoteCancel') { delete ui.planDrafts?.[ui.planNoting]; ui.planNoting = undefined; redrawPlan(); }
       else if (what === 'planNoteSave') {
         const id = target.dataset.step, step = data.plan?.plan?.steps?.find(item => item.id === id), text = String(ui.planDrafts?.[id] || '').trim();
-        if (step && text) { send('planNote', { step: id, note: step.note ? step.note + '\n' + text : text }); step.note = step.note ? step.note + '\n' + text : text; delete ui.planDrafts[id]; announce('Note saved with the plan' + (shell().terminalChat ? ' and typed into your agent\u2019s prompt' : '')); redrawPlan(); }
+        if (step && text) { send('planNote', { step: id, note: step.note ? step.note + '\n' + text : text }); step.note = step.note ? step.note + '\n' + text : text; delete ui.planDrafts[id]; ui.planNoting = undefined; announce('Note saved with the plan' + (shell().terminalChat ? ' and typed into your agent\u2019s prompt' : '')); redrawPlan(); }
       }
       else if (what === 'planDetail') { send('planDetail', { step: target.dataset.step }); data.plan = { ...data.plan, busy: { stage: 'detail', text: 'Writing pseudocode for \u201c' + (data.plan?.plan?.steps?.find(item => item.id === target.dataset.step)?.title || 'this step') + '\u201d…' } }; announce('Writing proposed pseudocode (one small AI request)'); redrawPlan(); }
       else if (what === 'planClose') openPlanView(false);
@@ -1591,6 +1624,15 @@ function createBinsView(env) {
     const field = world.querySelector?.('textarea[data-why]');
     if (field && el.contains?.(doc().activeElement)) field.focus?.({ preventScroll: true });
   }
+  // Plan cards remember which are open (across redraws); a picked file opens its own.
+  el.addEventListener('toggle', event => {
+    const id = event.target?.dataset?.plancard;
+    if (!id) return;
+    ui.planOpen ||= new Set();
+    const was = ui.planOpen.has(id);
+    if (event.target.open) ui.planOpen.add(id); else ui.planOpen.delete(id);
+    if (was !== event.target.open && !editing()) redrawPlan();
+  }, true);
   el.addEventListener('input', event => {
     const id = event.target?.dataset?.why; if (id) decisions.drafts[Number(id)] = event.target.value;
     const step = event.target?.dataset?.plannote;

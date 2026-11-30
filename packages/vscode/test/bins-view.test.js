@@ -766,8 +766,12 @@ test('the plan on the map: the bins a plan step will change are marked up to the
     assert.match(text(toggle), /Plan · 2 steps/);
     await ctx.probe().enter('stage:j0s0', { animate: false });
     assert.deepEqual(marked(), ['step:train.py#fn0_0 1 planned', 'step:model.py#fn0_1 1 planned']);
-    const sheet = ctx.root.querySelector('.bn-review');
-    assert.match(text(sheet), /Planned here · 2/); assert.match(text(sheet), /Cache the reads/); assert.match(text(sheet), /Why: Fewer disk reads\./);
+    let sheet = ctx.root.querySelector('.bn-review');
+    assert.match(text(sheet), /Planned here · 2/); assert.match(text(sheet), /Cache the reads/);
+    assert.doesNotMatch(text(sheet), /Why:/, 'calm: a card shows its title, where and a line of the change');
+    ctx.shell().dispatch('toggle', { target: { dataset: { plancard: 's1' }, open: true } });
+    sheet = ctx.root.querySelector('.bn-review');
+    assert.match(text(sheet), /Why: Fewer disk reads\./, 'opened, the whole step');
     ctx.shell().dispatch('click', { target: sheet.querySelectorAll('.bn-link').find(node => node.dataset.bins === 'openPlan') });
     assert.deepEqual(ctx.posts.at(-1), { type: 'openPlan', step: 's1' });
     // The Plan button: the plan on its own canvas, as the Plan tab draws it.
@@ -801,6 +805,8 @@ test('plan steps take your note (saved with the plan) and Generate pseudocode, s
     ctx.view.receive({ type: 'map/plan', req: asked().req, rev: 1, plan });
     ctx.shell().dispatch('click', { target: ctx.root.querySelector('.bn-plan-toggle') });
     const step = () => ctx.root.querySelector('.bn-planview').querySelectorAll('.bn-pl-step')[0];
+    ctx.shell().dispatch('toggle', { target: { dataset: { plancard: 's1' }, open: true } });
+    ctx.shell().dispatch('click', { target: step().querySelectorAll('.bn-btn').find(node => node.dataset.bins === 'planNote') });
     const area = step().querySelector('textarea');
     area.value = 'Only for the eval loop.';
     ctx.shell().dispatch('input', { target: area });
