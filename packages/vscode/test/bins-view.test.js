@@ -746,3 +746,33 @@ test('search: names of jobs and stages here, steps through map/search; hits badg
     assert.equal(ctx.root.querySelectorAll('.bn-badge').filter(node => node.className.includes('found')).length, 0, 'Esc clears the hits');
   } finally { ctx.done(); }
 });
+
+test('the plan on the map: the bins a plan step will change are marked up to the job, a touched stage lists the plan steps, and Open in Plan goes to the Plan tab', async () => {
+  const { mountStages } = require('../src/views/stages');
+  void mountStages;
+  const ctx = await deepMap();
+  try {
+    ctx.view.update({ layered: true, bins: true, mapped: true, repo: 'demo', rev: 1, planSig: 'p1:1' });
+    const asked = ctx.posts.filter(post => post.type === 'map/plan').at(-1);
+    assert.ok(asked, 'a moved plan signature asks for map/plan');
+    ctx.view.receive({ type: 'map/plan', req: asked.req, rev: 1, plan: { id: 'p1', goal: 'Make it faster', steps: [
+      { id: 's1', title: 'Cache the reads', change: 'Keep the last read in memory.', why: 'Fewer disk reads.', status: 'todo', file: 'model.py', startLine: 11, endLine: 18, places: [{ part: 'j0', stage: 'j0s0', position: 3, symbol: 'fn0_1' }] },
+      { id: 's2', title: 'Batch writes', change: 'Write once per batch.', status: 'todo', file: 'train.py', startLine: 1, endLine: 8, places: [{ part: 'j0', stage: 'j0s0', position: 0, symbol: 'fn0_0' }] }] } });
+    await sleep(5);
+    const marked = () => ctx.bins().filter(node => node.className.includes('willchange')).map(node => node.dataset.bin + ' ' + text(node.querySelector('.planned')));
+    assert.deepEqual(marked(), ['stage:j0s0 2 planned'], 'the stage counts both, the others none');
+    assert.match(text(ctx.root.querySelector('.bn-container')), /2 planned/, 'and the job');
+    const toggle = ctx.root.querySelector('.bn-plan-toggle');
+    assert.match(text(toggle), /Plan · 2 steps/);
+    await ctx.probe().enter('stage:j0s0', { animate: false });
+    assert.deepEqual(marked(), ['step:train.py#fn0_0 1 planned', 'step:model.py#fn0_1 1 planned']);
+    const sheet = ctx.root.querySelector('.bn-review');
+    assert.match(text(sheet), /Planned here · 2/); assert.match(text(sheet), /Cache the reads/); assert.match(text(sheet), /Why: Fewer disk reads\./);
+    ctx.shell().dispatch('click', { target: sheet.querySelectorAll('.bn-link').find(node => node.dataset.bins === 'openPlan') });
+    assert.deepEqual(ctx.posts.at(-1), { type: 'openPlan', step: 's1' });
+    // The toggle hides the marks; no model calls anywhere.
+    ctx.shell().dispatch('click', { target: ctx.root.querySelector('.bn-plan-toggle') });
+    assert.deepEqual(marked(), []);
+    assert.ok(ctx.posts.every(post => /^map\//.test(post.type) || post.type === 'openPlan' || post.type === 'layout'));
+  } finally { ctx.done(); }
+});

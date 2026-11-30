@@ -264,7 +264,7 @@ module.exports = function projectMapPanel({ engine, vscode, setting, cliPathFor,
       return { ...base, folders, guide: { folder, steps }, map, overview: notes.overview, cards, glossary, search: entry.search, flow: entry.flow, plan: planView(entry), agents: { connected: !!context.globalState.get('agentsConnected') },
         files: known.size, links: graph.edges.length, scannedAt: graph.scannedAt, limited: !!graph.limited };
     }
-    function post(entry) { entry.panel?.webview.postMessage({ type: 'map', state: stateOf(entry) }); }
+    function post(entry) { entry.panel?.webview.postMessage({ type: 'map', state: stateOf(entry) }); try { stagesHost?.planChanged?.(entry); } catch { /* The map is optional. */ } }
     function postReply(entry, update) {
       if (typeof update.reply !== 'string') return false;
       if (entry.planBusy.reply !== update.reply) { entry.planBusy.reply = update.reply; entry.panel?.webview.postMessage({ type: 'agentStream', reply: update.reply }); }
@@ -1166,6 +1166,8 @@ module.exports = function projectMapPanel({ engine, vscode, setting, cliPathFor,
       async readSource(entry, rel) { return readSource(entry, await fs.realpath(entry.root.fsPath), fileUri(entry, rel), !/\.ipynb$/i.test(rel)); },
       reveal: (entry, rel, line, options) => entry.graph?.files[rel] ? reveal(entry, rel, line, undefined, options) : undefined,
       sourceColumn: (entry, uri) => sourceColumn(entry, uri),
+      // The Plan tab, from the bins map (a planned bin's "Open in Plan").
+      openPlan: entry => { entry.viewRequest = { view: 'plan', token: Date.now() }; post(entry); },
       openFlow: (entry, rel, line) => entry.graph?.files[rel] ? api.commands.executeCommand('yamori.openAt', fileUri(entry, rel).toString(), line) : undefined,
       async gitHead(entry) {
         const info = entry.git || await project.gitInfo(entry.root.fsPath);

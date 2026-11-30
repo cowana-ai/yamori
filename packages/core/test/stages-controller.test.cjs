@@ -687,6 +687,41 @@ test('bins map: decideAll scoped to a stage never decides another stage\'s chang
   } finally { ctx.cleanup(); }
 });
 
+test('bins map: the current plan is placed on the map (map/plan), the shell signs it, and Open in Plan reaches the panel', { skip }, async () => {
+  const ctx = await setup();
+  try {
+    await ctx.send({ type: 'buildSystem' });
+    ctx.settings['map.bins'] = true;
+    const step = ctx.item.db.steps('email-helper', 'answer').find(row => row.file === 'agents/email/run.py');
+    ctx.posted.length = 0;
+    await ctx.send({ type: 'ready' });
+    assert.equal(ctx.posted[0].state.planSig, '', 'no plan, no signature');
+    ctx.entry.plans = { current: { id: 'p1', goal: 'Retry replies', updatedAt: 1, steps: [
+      { id: 's1', file: step.file, startLine: step.line_start, endLine: step.line_start, title: 'Retry once', change: 'Send twice when the first fails.', why: 'Flaky mail.', status: 'todo' },
+      { id: 's2', file: 'agents/email/new_helper.py', startLine: 1, endLine: 5, title: 'A new file', newFile: true }] } };
+    ctx.posted.length = 0;
+    ctx.screen.planChanged(ctx.entry);
+    const shell = ctx.posted.find(message => message.type === 'map/shell');
+    assert.ok(shell && shell.state.planSig, 'the moved plan posts the shell with its signature');
+    ctx.posted.length = 0;
+    ctx.screen.planChanged(ctx.entry);
+    assert.equal(ctx.posted.length, 0, 'the same plan posts nothing');
+    await ctx.send({ type: 'map/plan', req: 5 });
+    const reply = ctx.posted.find(message => message.type === 'map/plan');
+    assert.equal(reply.req, 5); assert.equal(reply.plan.goal, 'Retry replies');
+    assert.ok(reply.plan.steps[0].places.some(place => place.part === 'email-helper' && place.stage === 'answer' && place.position === step.position), 'a step lands on the mapped step its lines overlap');
+    assert.deepEqual(reply.plan.steps[1].places, [], 'a new file has no place yet');
+    let opened = 0; ctx.map.openPlan = async () => { opened++; };
+    await ctx.send({ type: 'openPlan', step: 's1' });
+    assert.equal(opened, 1, 'Open in Plan asks the panel for the Plan tab');
+    ctx.settings['map.bins'] = false;
+    ctx.posted.length = 0;
+    ctx.entry.plans.current.updatedAt = 2;
+    ctx.screen.planChanged(ctx.entry);
+    assert.equal(ctx.posted.length, 0, 'bins off: the layered map hears nothing new');
+  } finally { ctx.cleanup(); }
+});
+
 test('layered map: the editor position becomes map/here once per change, locate is remembered, and a step chip peeks without focus', { skip }, async () => {
   const ctx = await setup();
   try {

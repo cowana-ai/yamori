@@ -206,11 +206,15 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
   function shellState(item: any) {
     if (!available()) return { unavailable: new StageDbUnavailable().message, layered: true };
     const db = dbFor(item, false), vault = notesOf(item), mapped = !!db && db.workflows().length > 0;
-    return { ...shellBase(item, vault), layered: true, ...(bins() ? { bins: true, binsLayout: binsLayout(item) } : {}), mapped, part: item.workflowId, stage: item.open, rev: db ? db.rev() : 0, pending: db && item.workflowId ? db.pendingCount(item.workflowId) : 0, followEditor: setting('map.followEditor', true) !== false,
+    return { ...shellBase(item, vault), layered: true, ...(bins() ? { bins: true, binsLayout: binsLayout(item), planSig: planSig(planOf(item)) } : {}), mapped, part: item.workflowId, stage: item.open, rev: db ? db.rev() : 0, pending: db && item.workflowId ? db.pendingCount(item.workflowId) : 0, followEditor: setting('map.followEditor', true) !== false,
       ...(mapped ? {} : { estimate: estimateFor(item) }), ...(db ? { activity: { total: activity(db, { limit: 0 }).total } } : {}) };
   }
   // The bins you dragged (yamori.map.bins): layouts.bins, 'container>bin' → place.
   const binsLayout = (item: any) => { try { return layoutsFor(item).bins || {}; } catch { return {}; } };
+  // The panel's current plan (Plan tab, or the agent's plan mode), and a short signature of
+  // it: the bins map asks for map/plan again when it moves.
+  const planOf = (item: any) => item.entry?.plans?.current;
+  const planSig = (plan: any) => plan?.steps?.length ? [plan.id, plan.updatedAt || 0, plan.steps.length, plan.steps.map((step: any) => (step.status || '') + (step.file || '') + (step.startLine || '')).join(',')].join(':') : '';
   function state(item: any) {
     if (!available()) return { unavailable: new StageDbUnavailable().message };
     const graph = item.entry.graph || { files: {} };
@@ -299,6 +303,8 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
           reply(mapApi.searchPayload(item.searchRows.rows, String(value.q || '').slice(0, 200), db.rev())); return;
         }
         case 'changes': reply(mapApi.changesPayload(db, graph, part)); return;
+        // The current plan, placed on the map (the bins map's "will change" marks).
+        case 'plan': reply(mapApi.planPayload(db, planOf(item))); return;
         case 'change': reply(mapApi.changePayload(db, graph, part, Number(value.id))); return;
         // Edges and trace need the call tree: they wait for it (never shown half-built).
         case 'edges': reply(mapApi.edgesPayload(db, part, String(value.stage || ''), await linksFor(part))); return;
@@ -637,6 +643,8 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
       case 'openShared': item.shared = typeof message.id === 'string' && message.id ? message.id : undefined; item.workflowId = undefined; item.open = undefined; item.file = undefined; break;
       case 'refresh': await updateChanged(item, { trigger: 'system.update' }); break;
       case 'refreshStage': await updateChanged(item, { trigger: 'system.update', stageId: message.stage, workflows: [part] }); break;
+      // From a planned bin: the Plan tab, where the plan is edited and run.
+      case 'openPlan': await map.openPlan?.(item.entry, typeof message.step === 'string' ? message.step : undefined); break;
       case 'jump': await map.reveal(item.entry, message.file, message.line, { preserveFocus: !!message.preserveFocus, endLine: Number(message.endLine) || undefined }); break;
       case 'flow': await map.openFlow(item.entry, message.file, message.line); break;
       case 'rename': {
@@ -895,6 +903,15 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
     describing(entry: any, file: any, progress: any = {}) {
       const item = projects.get(entry.root.toString());
       if (bins() && item?.host && typeof file === 'string') void item.host.postMessage({ type: 'map/describe', req: 0, file, ...(progress && typeof progress === 'object' ? { phase: String(progress.phase || 'writing'), words: Number(progress.words) || 0, ...(progress.error ? { error: String(progress.error).slice(0, 300) } : {}) } : {}) });
+    },
+    // The panel posted its state: when the plan moved, the bins map hears it (shell planSig).
+    planChanged(entry: any) {
+      const item = projects.get(entry.root.toString());
+      if (!bins() || !item?.host || item.closed) return;
+      const sig = planSig(planOf(item));
+      if (sig === (item.planSig ?? '')) return;
+      item.planSig = sig;
+      try { postShell(item); } catch { /* Shown on the next post. */ }
     },
     explained(entry: any, file: any) {
       const item = projects.get(entry.root.toString());
