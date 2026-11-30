@@ -655,6 +655,30 @@ test('bins map (yamori.map.bins, default off): the shell says so only when it is
   } finally { ctx.cleanup(); }
 });
 
+test('bins map: decideAll scoped to a stage never decides another stage\'s change; the last decision sets status, why and decided_at', { skip }, async () => {
+  const ctx = await setup();
+  try {
+    await ctx.send({ type: 'buildSystem' });
+    ctx.settings['map.bins'] = true;
+    const db = ctx.item.db, part = 'email-helper';
+    const a1 = db.addChange({ workflow_id: part, stage_id: 'answer', summary: 'Retry once', by: 'agent' });
+    const a2 = db.addChange({ workflow_id: part, stage_id: 'answer', summary: 'Log replies', by: 'agent' });
+    const other = db.addChange({ workflow_id: part, stage_id: 'read', summary: 'Read faster', by: 'agent' });
+    // One of two in a stage: the other stays.
+    await ctx.send({ type: 'decide', id: a1, status: 'approved', why: 'Fine' });
+    assert.equal(db.change(a1).status, 'approved'); assert.equal(db.change(a2).status, 'pending');
+    // Approve all in the stage: only that stage's pending set.
+    await ctx.send({ type: 'decideAll', part, stage: 'answer', status: 'approved', why: '' });
+    assert.equal(db.change(a2).status, 'approved');
+    assert.equal(db.change(other).status, 'pending', 'another stage\'s change is not decided');
+    // The last decision: status, why and decided_at.
+    await ctx.send({ type: 'decide', id: other, status: 'rejected', why: 'Too risky' });
+    const last = db.change(other);
+    assert.equal(last.status, 'rejected'); assert.equal(last.why, 'Too risky'); assert.ok(last.decided_at);
+    assert.equal(db.changes(part, { status: 'pending' }).length, 0);
+  } finally { ctx.cleanup(); }
+});
+
 test('layered map: the editor position becomes map/here once per change, locate is remembered, and a step chip peeks without focus', { skip }, async () => {
   const ctx = await setup();
   try {

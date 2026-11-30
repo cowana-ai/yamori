@@ -1531,7 +1531,7 @@ function mountStages(root, post, webState) {
   // The bins map (yamori.map.bins, default off): its own module and its own events;
   // the panel only mounts it once the project is mapped.
   let binsView;
-  const bins = () => binsView || (binsView = createBinsView({ h, s, send, plural, doc, root, getState: () => state, webState }));
+  const bins = () => binsView || (binsView = createBinsView({ h, s, send, plural, doc, root, lineDiff, getState: () => state, webState }));
   const binsShown = () => !!(state.bins && state.mapped && !state.unavailable);
   function render() {
     if (binsShown()) { bins().mount(root); return; }

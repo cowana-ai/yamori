@@ -480,3 +480,85 @@ test('B5: following the editor marks "here" by patching bins, never moving the c
     assert.ok(!ctx.bins().some(node => node.className.includes('here')));
   } finally { ctx.done(); }
 });
+
+// --- B6: decisions in the touched bin ---
+// Job j0 with two pending changes in stage j0s0 and one in j0s1, opened at stage j0s0.
+async function pendingMap() {
+  const ctx = await deepMap({ stages: 3, per: 3 });
+  const parts = ctx.parts.map(part => ({ ...part, pending: 3 }));
+  const cards = pending => Array.from({ length: 3 }, (_, s) => ({ id: 'j0s' + s, position: s, name: 'Stage ' + s, gist: 'g', steps: 3, files: ['train.py'], fileCount: 1, pending: pending[s] }));
+  const items = [
+    { id: 1, stage_id: 'j0s0', stage_name: 'Stage 0', summary: 'Retry once', at: new Date().toISOString(), source: 'agent', steps: [{ file: 'train.py', symbol: 'fn0_0', line: 1, before: 'a\nb', after: 'a\nc' }] },
+    { id: 2, stage_id: 'j0s0', stage_name: 'Stage 0', summary: 'Log it', steps: [{ file: 'model.py', symbol: 'fn0_1', line: 11, before: 'x', after: 'x\ny' }] },
+    { id: 3, stage_id: 'j0s1', stage_name: 'Stage 1', summary: 'Elsewhere', steps: [] }];
+  const answer = (rev, pending, list) => {
+    ctx.view.receive({ type: 'map/parts', req: 0, rev, parts: parts.map(part => ({ ...part, pending: pending.reduce((a, b) => a + b, 0) })), links: [], codeLinks: [], shared: [] });
+    ctx.view.receive({ type: 'map/system', req: 0, part: 'j0', rev, parts, stages: cards(pending) });
+    ctx.view.receive({ type: 'map/changes', req: 0, part: 'j0', rev, stages: 3, items: list });
+  };
+  answer(1, [2, 1, 0], items);
+  await ctx.probe().enter('stage:j0s0', { animate: false });
+  const sheet = () => ctx.root.querySelector('.bn-review');
+  const button = (label, scope = sheet()) => scope.querySelectorAll('.bn-btn').find(node => text(node).startsWith(label));
+  return { ...ctx, items, answer, sheet, button };
+}
+
+test('B6: a stage with pending changes decides them inside itself; approving one of two leaves the other', async () => {
+  const ctx = await pendingMap();
+  try {
+    assert.ok(ctx.sheet(), 'the decision sheet is in the stage bin');
+    assert.equal(ctx.sheet().querySelectorAll('.bn-change').length, 2, 'only this stage\'s changes');
+    assert.match(text(ctx.sheet()), /Retry once/); assert.doesNotMatch(text(ctx.sheet()), /Elsewhere/);
+    assert.ok(ctx.sheet().querySelector('.bn-diff'), 'the first diffs travel with map/changes');
+    const first = ctx.sheet().querySelectorAll('.bn-change')[0];
+    const why = first.querySelector('textarea');
+    why.value = 'Looks right';
+    ctx.shell().dispatch('input', { target: why });
+    ctx.shell().dispatch('click', { target: ctx.button('Approve', first) });
+    assert.deepEqual(ctx.posts.at(-1), { type: 'decide', id: 1, status: 'approved', why: 'Looks right' });
+    assert.equal(ctx.sheet().querySelectorAll('.bn-change').length, 1, 'the other one stays');
+    assert.match(text(ctx.sheet()), /Approved: Retry once/);
+    assert.match(ctx.view.binsProbe().live(), /^Approved the change in Stage 0\. 1 change still pending here\. Note saved\.$/);
+    assert.match(text(ctx.root.querySelectorAll('.bn-container').find(node => node.dataset.container === 'stage:j0s0')), /1 pending/, 'the stage counts one');
+  } finally { ctx.done(); }
+});
+
+test('B6: Approve all in a stage decides that stage\'s set only (decideAll with the stage); Ask why keeps it pending', async () => {
+  const ctx = await pendingMap();
+  try {
+    const all = ctx.button('Approve all 2');
+    assert.ok(all, 'Approve all for the two in this stage');
+    ctx.shell().dispatch('click', { target: ctx.sheet().querySelectorAll('.bn-change')[1].querySelectorAll('.bn-btn').find(node => text(node) === 'Ask why') });
+    assert.equal(ctx.posts.at(-1).type, 'handToAgent');
+    assert.deepEqual(ctx.posts.at(-1).targets, [{ part: 'j0', stage: 'j0s0' }]);
+    assert.match(text(ctx.sheet()), /Asked why/);
+    ctx.shell().dispatch('click', { target: ctx.button('Approve all 2') });
+    assert.deepEqual(ctx.posts.at(-1), { type: 'decideAll', part: 'j0', stage: 'j0s0', status: 'approved', why: '' });
+    assert.ok(!ctx.posts.some(post => post.type === 'decide' && post.id === 3), 'never another stage\'s change');
+  } finally { ctx.done(); }
+});
+
+test('B6: after Approve, the stage, job and system lose their pending counts and glow; no review bar on this path', async () => {
+  const ctx = await pendingMap();
+  try {
+    for (const id of [1, 2]) ctx.shell().dispatch('click', { target: ctx.sheet().querySelectorAll('.bn-change')[0].querySelectorAll('.bn-btn').find(node => text(node) === 'Approve') });
+    assert.deepEqual(ctx.posts.filter(post => post.type === 'decide').map(post => post.id), [1, 2]);
+    // The controller writes, posts map/invalidate, and the view asks again: the replies no longer list them.
+    ctx.view.receive({ type: 'map/invalidate', part: 'j0', stages: [], rev: 2 });
+    ctx.answer(2, [0, 1, 0], [ctx.items[2]]);
+    await sleep(5);
+    const stage = ctx.root.querySelectorAll('.bn-container').find(node => node.dataset.container === 'stage:j0s0');
+    assert.ok(!stage.className.includes('pending'), 'the stage has no glow');
+    assert.doesNotMatch(text(stage), /pending/);
+    assert.match(text(stage), /changed/, 'a lighter "changed" mark until the next review');
+    await ctx.probe().goUp(1); await sleep(350);
+    const job = ctx.root.querySelectorAll('.bn-container').find(node => node.dataset.container === 'job:j0');
+    assert.match(text(job), /1 pending/, 'the job still counts the other stage\'s change');
+    assert.ok(!ctx.bins().find(node => node.dataset.bin === 'stage:j0s0').className.includes('pending'));
+    ctx.answer(3, [0, 0, 0], []);
+    await sleep(5);
+    assert.ok(!ctx.root.querySelectorAll('.bn-container').find(node => node.dataset.container === 'job:j0').className.includes('pending'), 'no glow on the job');
+    assert.match(text(ctx.root.querySelector('.bn-crumbs')), /^System›/, 'none on the system (no count after "System")');
+    for (const gone of ['.st-review', '.st-map-review', '.st-reviewbar']) assert.equal(ctx.root.querySelector(gone), null, 'no review bar: ' + gone);
+  } finally { ctx.done(); }
+});

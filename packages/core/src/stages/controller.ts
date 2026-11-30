@@ -665,11 +665,13 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
         try { notesOf(item).appendChange(db(), decided); } catch (error: any) { item.notice = 'The change log was not written: ' + error.message; }
         break;
       }
-      // Approve (or reject) every pending change of a part at once: one transaction.
+      // Approve (or reject) every pending change of a part at once: one transaction. With a
+      // stage (the bins map's stage bin), only that stage's changes: never another stage's.
       case 'decideAll': {
         if (!['approved', 'rejected'].includes(message.status)) break;
         const sha = await head(item), why = typeof message.why === 'string' ? message.why : '';
-        const decided = db().transaction(() => db().changes(part, { status: 'pending' }).map((change: any) => review.decide(db(), change.id, message.status, why, { headSha: sha })));
+        const scope = typeof message.stage === 'string' && message.stage ? { stageId: message.stage } : {};
+        const decided = db().transaction(() => db().changes(part, { status: 'pending', ...scope }).map((change: any) => review.decide(db(), change.id, message.status, why, { headSha: sha })));
         for (const change of decided) { try { notesOf(item).appendChange(db(), change); } catch (error: any) { item.notice = 'The change log was not written: ' + error.message; } }
         item.notice = (message.status === 'approved' ? 'Approved ' : 'Rejected ') + decided.length + ' changes.';
         break;
