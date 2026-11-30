@@ -128,7 +128,7 @@ async function binsMap(jobs, { webState, stages = 5 } = {}) {
   ctx.view.receive({ type: 'map/parts', req: 0, rev: 1, parts, links: [], codeLinks: [], shared: [] });
   const system = part => ctx.view.receive({ type: 'map/system', req: 0, part, rev: 1, parts, stages: Array.from({ length: stages }, (_, s) => ({ id: part + 's' + s, position: s, name: 'Stage ' + s, gist: 'g', input: 'i', output: 'o', steps: 3, files: ['f.py'], fileCount: 1, stale: false, pinned: false, pending: 0 })) });
   await sleep(10);
-  const bins = () => ctx.root.querySelector('.st-world-html').children.filter(node => node.dataset.bin && !node.className.includes('sibling'));
+  const bins = () => (ctx.root.querySelector('.bn-binlist')?.children || []).filter(node => node.dataset.bin);
   const probe = () => ctx.root.querySelector('.st-bins') && ctx.view.__probe?.();
   return { ...ctx, parts, system, bins, probe };
 }
@@ -560,5 +560,73 @@ test('B6: after Approve, the stage, job and system lose their pending counts and
     assert.ok(!ctx.root.querySelectorAll('.bn-container').find(node => node.dataset.container === 'job:j0').className.includes('pending'), 'no glow on the job');
     assert.match(text(ctx.root.querySelector('.bn-crumbs')), /^System›/, 'none on the system (no count after "System")');
     for (const gone of ['.st-review', '.st-map-review', '.st-reviewbar']) assert.equal(ctx.root.querySelector(gone), null, 'no review bar: ' + gone);
+  } finally { ctx.done(); }
+});
+
+// --- B7: list view, keyboard-only path, performance budgets ---
+const countNodes = node => !node || typeof node !== 'object' || !node.tagName ? 0 : 1 + (node.children || []).reduce((n, child) => n + countNodes(child), 0);
+
+test('B7: a 12-job system paints in under 150 ms with under 300 DOM nodes; a level never mounts more than 120 bins', async () => {
+  const start = performance.now();
+  const ctx = await binsMap(12, { stages: 9 });
+  try {
+    const took = performance.now() - start - 15;
+    assert.ok(ctx.bins().length <= 12 && ctx.bins().some(node => node.dataset.bin.startsWith('group:')), 'over the soft cap of 9, grouped');
+    const nodes = countNodes(ctx.root.querySelector('.st-world-html'));
+    assert.ok(nodes <= 300, nodes + ' DOM nodes in the map');
+    assert.ok(took < 150, 'painted in ' + took.toFixed(1) + ' ms');
+  } finally { ctx.done(); }
+  // The biggest level: 16 stages (grouped to ≤12) and a 155-step stage (grouped to ≤16), siblings included.
+  const deep = await deepMap({ stages: 16, per: 30 });
+  try {
+    const mounted = () => deep.root.querySelectorAll('.bn-bin').length;
+    assert.ok(mounted() <= 120, mounted() + ' bins mounted');
+    await deep.probe().enter('stage:j0s3', { animate: false });
+    assert.ok(deep.bins().length <= 16, deep.bins().length + ' steps shown');
+    assert.ok(mounted() <= 120, mounted() + ' bins mounted');
+  } finally { deep.done(); }
+});
+
+test('B7: the list view (L) lists every job, stage and step, and a click goes to that bin', async () => {
+  const ctx = await deepMap({ stages: 2, per: 2 });
+  try {
+    ctx.shell().dispatch('keydown', { key: 'l', target: ctx.canvas() });
+    const list = ctx.root.querySelector('.bn-list');
+    assert.ok(!list.hidden && ctx.canvas().hidden, 'the list replaces the canvas');
+    const rows = list.querySelectorAll('.bn-list-go').map(text);
+    assert.ok(rows.some(row => /Job 0/.test(row)) && rows.some(row => /Stage 1/.test(row)) && rows.some(row => /Inner 1/.test(row)), rows.join(' | '));
+    const target = list.querySelectorAll('.bn-list-go').find(node => /Step 1 of stage 1/.test(text(node)));
+    ctx.shell().dispatch('click', { target });
+    await sleep(20);
+    assert.ok(list.hidden, 'the list closes');
+    assert.equal(ctx.crumbs(), 'System›Job 0›Stage 1›fn1_1›model.py');
+  } finally { ctx.done(); }
+});
+
+test('B7: keyboard only: arrows and Enter to the change, a note, Approve, then Esc back out with focus on the bin', async () => {
+  const ctx = await pendingMap();
+  try {
+    await ctx.probe().goUp(1); await sleep(350);
+    const key = (name, target, extra = {}) => ctx.shell().dispatch('keydown', { key: name, target, ...extra });
+    let focused; const track = () => { for (const node of ctx.bins()) node.focus = () => { focused = node; }; };
+    track();
+    key('Home', ctx.bins()[1]);
+    assert.equal(focused.dataset.bin, 'stage:j0s0');
+    key('Enter', focused);
+    await sleep(350);
+    assert.match(ctx.crumbs(), /Stage 0$/);
+    // Tab reaches the note and the buttons (all real buttons); Enter on a button is a click.
+    const change = ctx.sheet().querySelectorAll('.bn-change')[0], why = change.querySelector('textarea');
+    assert.equal(why.tagName, 'TEXTAREA');
+    why.value = 'Keyboard'; ctx.shell().dispatch('input', { target: why });
+    const approve = change.querySelectorAll('.bn-btn').find(node => text(node) === 'Approve');
+    assert.equal(approve.tagName, 'BUTTON');
+    ctx.shell().dispatch('click', { target: approve });
+    assert.deepEqual(ctx.posts.at(-1), { type: 'decide', id: 1, status: 'approved', why: 'Keyboard' });
+    key('Escape', ctx.canvas());
+    await sleep(350);
+    assert.match(ctx.crumbs(), /Job 0$/);
+    assert.equal(ctx.bins().find(node => node.dataset.bin === 'stage:j0s0').attributes.tabindex, '0', 'focus returns to the stage');
+    assert.match(ctx.view.binsProbe().live(), /Showing/);
   } finally { ctx.done(); }
 });
