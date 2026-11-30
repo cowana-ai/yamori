@@ -372,6 +372,9 @@ body.vscode-high-contrast .st-bins .bn-bin.sibling { opacity: .5; }
    pulse and a "working" word on the bin and card; one strip along the bottom of the map
    with the live line, the last steps, queue progress and three attempt ticks; a status
    word in the corner. Words carry the state, never colour alone; no error red. */
+.st-bins .bn-trust { font-size: 10.5px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--bn-faint); }
+.st-bins .bn-trust.t-mixed { color: var(--bn-muted); }
+.st-bins .bn-trust.t-stale { color: var(--bn-stale); }
 .st-bins .bn-bin.agent-working { box-shadow: 0 0 0 1px var(--bn-focus); animation: bn-agent-pulse 1600ms ease-in-out infinite; }
 @keyframes bn-agent-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .72; } }
 .st-bins .bn-agent-mark { flex: none; margin-left: 8px; font-size: 10.5px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--bn-focus); }
@@ -700,7 +703,27 @@ function createBinsView(env) {
       item.pinned && !item.pending && !item.here ? h('span', { class: 'bn-badge' }, 'pinned') : undefined);
   }
   const kicker = item => item.kind === 'flow' ? item.kicker : item.method ? 'Method' : item.kind === 'part' ? 'Class' : item.kind === 'job' ? 'Job' : item.kind === 'stage' ? 'Stage ' + (item.index + 1) : item.kind === 'step' ? (item.shape === 'class' ? 'Class' : item.shape === 'method' ? 'Method' : 'Step ' + (item.index + 1)) : item.kind === 'group' ? (item.level === 'system' ? 'Jobs' : item.level === 'job' ? 'Stages' : 'Steps') : item.kind === 'shared' ? 'Shared code' : '';
+  // Trust on the map (docs/specs/local-agent §3.1), only while the local agent watches:
+  // fresh, mixed or stale per job, stage and step, with when its code last changed.
+  function trustOf(item) {
+    const trust = shell().trust;
+    if (!trust || !item) return undefined;
+    if (item.kind === 'job') return trust.parts?.[item.part] || { trust: 'fresh' };
+    if (item.kind === 'stage') return trust.stages?.[item.part + '|' + item.stage] || { trust: 'fresh' };
+    if (item.kind === 'step' && item.file) { const at = trust.files?.[item.file]; return at ? { trust: 'stale', changedAt: at } : { trust: 'fresh' }; }
+    return undefined;
+  }
+  const clock = at => { const date = new Date(at); return String(date.getHours()).padStart(2, '0') + ':' + String(date.getMinutes()).padStart(2, '0'); };
+  function trustEl(item) {
+    const value = trustOf(item);
+    if (!value) return undefined;
+    return h('span', { class: 'bn-trust t-' + value.trust, title: value.changedAt ? 'Code changed at ' + clock(value.changedAt) : value.trust === 'fresh' ? 'Matches the code' : '' }, value.trust + (value.changedAt ? ' · changed ' + clock(value.changedAt) : ''));
+  }
   function meta(item) {
+    const trust = trustEl(item);
+    return trust ? [trust, ...metaOf(item)] : metaOf(item);
+  }
+  function metaOf(item) {
     if (item.kind === 'job') return [plural(item.count, 'stage'), item.file ? h('span', { class: 'bn-file' }, item.file.split('/').pop()) : undefined];
     if (item.kind === 'stage') return [item.loading ? 'Loading…' : plural(item.count || 0, 'step'), item.file ? h('span', { class: 'bn-file' }, item.file.split('/').pop() + (item.fileCount > 1 ? ' +' + (item.fileCount - 1) : '')) : undefined];
     if (item.kind === 'group') return [plural(item.members.length, item.level === 'system' ? 'job' : item.level === 'job' ? 'stage' : 'step'), item.why];
@@ -715,10 +738,10 @@ function createBinsView(env) {
     const level = item.kind === 'flow' ? item.kicker : item.method ? 'Method' : item.kind === 'stage' ? 'Stage ' + (item.index + 1) + ' of ' + siblings : item.kind === 'step' ? 'Step ' + (item.index + 1) + ' of ' + siblings : item.kind === 'job' ? 'Job' : item.kind === 'group' ? 'Group' : 'Shared code';
     return [level, item.title, item.kind === 'job' ? plural(item.count, 'stage') : item.kind === 'stage' && item.count !== undefined ? plural(item.count, 'step') : item.kind === 'group' ? plural(item.members.length, 'item') + ', grouped as ' + item.why : '',
       item.kind === 'step' ? [item.inner ? plural(item.inner, 'inner step') : '', (item.file || '') + (item.lines ? ' line ' + item.lines[0] : '')].filter(Boolean).join(', ') : '',
-      item.here ? 'you are here' : '', item.pending ? item.pending + ' pending' : '', plannedCount(item) ? plannedCount(item) + ' planned' : '', item.stale ? 'needs update' : ''].filter(Boolean).join(', ');
+      item.here ? 'you are here' : '', item.pending ? item.pending + ' pending' : '', plannedCount(item) ? plannedCount(item) + ' planned' : '', item.stale ? 'needs update' : '', trustOf(item) ? trustOf(item).trust : ''].filter(Boolean).join(', ');
   }
   function binEl(item, rect, { role = 'listitem', siblings = 0, scale } = {}) {
-    const classes = ['bn-bin', item.kind, item.method ? 'method' : '', item.flowKind ? 'f-' + item.flowKind : '', item.own ? 'own' : '', faceClass(rect), item.pending ? 'pending' : '', item.here ? 'here' : '', item.stale ? 'stale' : '', ui.changedOnly && !item.pending && !item.changed ? 'bn-dim' : '', ui.flash.has(item.key) ? 'flash' : '', ui.search.counts.has(item.key) ? 'bn-hit' : '', plannedCount(item) ? 'willchange' : ''].filter(Boolean).join(' ');
+    const classes = ['bn-bin', item.kind, item.method ? 'method' : '', item.flowKind ? 'f-' + item.flowKind : '', item.own ? 'own' : '', faceClass(rect), item.pending ? 'pending' : '', item.here ? 'here' : '', item.stale || trustOf(item)?.trust === 'stale' ? 'stale' : '', ui.changedOnly && !item.pending && !item.changed ? 'bn-dim' : '', ui.flash.has(item.key) ? 'flash' : '', ui.search.counts.has(item.key) ? 'bn-hit' : '', plannedCount(item) ? 'willchange' : ''].filter(Boolean).join(' ');
     // The job's stages, one bar each: hover grows it and names the stage; a click opens it.
     // One node per chip (its bar is drawn by CSS) and one hint per row, filled on hover.
     const chips = item.kind === 'job' && item.stages?.length ? h('div', { class: 'bn-chips', 'aria-hidden': 'true' }, item.stages.slice(0, 14).map((stage, index) => {
@@ -1785,6 +1808,7 @@ function createBinsView(env) {
     const keys = new Set();
     for (const place of activity?.places || []) {
       keys.add('job:' + place.part); keys.add('stage:' + place.stage);
+      if (place.position < 0) continue;
       const payload = data.steps[place.part], rows = payload?.stages?.[place.stage] || [], refOf = row => payload.files[row.f] + '#' + row.symbol;
       let row = rows.find(item => item.position === place.position);
       if (!row && place.symbol && activity.file) keys.add('step:' + activity.file + '#' + place.symbol);
@@ -1876,6 +1900,8 @@ function createBinsView(env) {
       const st = shell();
       if (st.rev !== undefined && data.rev === undefined) data.rev = st.rev;
       if (mounted && (st.planSig || '') !== data.planSig) request(ui.path);
+      const trustSig = JSON.stringify(st.trust || null);
+      if (mounted && trustSig !== ui.trustSig) { ui.trustSig = trustSig; if (ui.frame) patch(true); }
       chrome();
     },
     receive(message) {

@@ -20,6 +20,26 @@ CREATE TABLE IF NOT EXISTS watch_drafts (
   at INTEGER NOT NULL,
   PRIMARY KEY (file, symbol)
 );
+CREATE TABLE IF NOT EXISTS watch_touched (
+  file TEXT PRIMARY KEY,
+  hash TEXT NOT NULL,
+  at INTEGER NOT NULL,
+  commit_sha TEXT
+);
+CREATE TABLE IF NOT EXISTS watch_sources (
+  file TEXT PRIMARY KEY,
+  hash TEXT NOT NULL,
+  text TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS watch_state (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS watch_commits (
+  sha TEXT PRIMARY KEY,
+  at INTEGER NOT NULL,
+  files TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS watch_skips (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   kind TEXT NOT NULL,
@@ -70,6 +90,60 @@ export class WatchStore {
     this.db = new sqlite.DatabaseSync(this.file);
     configure(this.db, this.file);
     this.db.exec(SCHEMA + extraSchema);
+  }
+  // Last-changed stamps: the file's digest now and when it changed (W3).
+  touch(file: string, hash: string, at: number, commit?: string): void {
+    this.db
+      .prepare(
+        `INSERT INTO watch_touched (file, hash, at, commit_sha) VALUES (?, ?, ?, ?)
+         ON CONFLICT(file) DO UPDATE SET hash = excluded.hash, at = excluded.at, commit_sha = COALESCE(excluded.commit_sha, commit_sha)`,
+      )
+      .run(file, hash, at, commit ?? null);
+  }
+  touched(file: string): { hash: string; at: number; commit_sha: string | null } | undefined {
+    return this.db.prepare('SELECT hash, at, commit_sha FROM watch_touched WHERE file = ?').get(file) as
+      | { hash: string; at: number; commit_sha: string | null }
+      | undefined;
+  }
+  // The watcher's source baseline for a mapped file: what it last saw, to tell which
+  // functions a save changed (no git needed).
+  source(file: string): { hash: string; text: string } | undefined {
+    return this.db.prepare('SELECT hash, text FROM watch_sources WHERE file = ?').get(file) as
+      | { hash: string; text: string }
+      | undefined;
+  }
+  setSource(file: string, hash: string, text: string): void {
+    this.db
+      .prepare(
+        'INSERT INTO watch_sources (file, hash, text) VALUES (?, ?, ?) ON CONFLICT(file) DO UPDATE SET hash = excluded.hash, text = excluded.text',
+      )
+      .run(file, hash, text);
+  }
+  state(key: string): string | undefined {
+    return (this.db.prepare('SELECT value FROM watch_state WHERE key = ?').get(key) as { value: string } | undefined)
+      ?.value;
+  }
+  setState(key: string, value: string | undefined): void {
+    if (value === undefined) this.db.prepare('DELETE FROM watch_state WHERE key = ?').run(key);
+    else
+      this.db
+        .prepare(
+          'INSERT INTO watch_state (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
+        )
+        .run(key, value);
+  }
+  // Each commit seen once: returns false when it was already recorded.
+  recordCommit(sha: string, files: string[], at = Date.now()): boolean {
+    const result = this.db
+      .prepare('INSERT OR IGNORE INTO watch_commits (sha, at, files) VALUES (?, ?, ?)')
+      .run(sha, at, JSON.stringify(files));
+    return Number(result.changes) > 0;
+  }
+  commitCount(): number {
+    return Number((this.db.prepare('SELECT COUNT(*) AS n FROM watch_commits').get() as { n: number }).n) || 0;
+  }
+  markDraftStale(file: string, symbol: string): void {
+    this.db.prepare('UPDATE watch_drafts SET stale = 1 WHERE file = ? AND symbol = ?').run(file, symbol);
   }
   // The durable record of a give-up: for debugging, not for the map.
   skip(entry: Omit<SkipEntry, 'at'>, at = Date.now()): void {

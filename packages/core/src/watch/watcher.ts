@@ -2,16 +2,24 @@
 // tools and queue, and what it is doing right now (activity). Off unless the watcher
 // setting is on; the host creates one per open project and stops it when turned off.
 // Workflows add their work through the queue (W3–W7).
+import { execFile } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import type { WatcherFactory } from '../host/types.ts';
+import { fsWatcher } from '../host/watcher.ts';
+import project from '../project/graph.cjs';
 import { STORE_FILES } from '../shared/constants.ts';
+import { dbPath, openStageDb } from '../stages/db.ts';
+import * as stages from '../stages/generate.ts';
+import { Vault } from '../stages/vault.ts';
 import { type DraftCard, draftTask } from './draft.ts';
 import { definitionsOf, endOf, functionContext, readLines, startOf } from './prefill.ts';
 import { type Activity, AgentQueue, type QueueDeps } from './queue.ts';
 import { AgentRuntime, type RuntimeDeps, type WatchSettings } from './service.ts';
 import { WatchStore } from './store.ts';
 import { inProcessTools, type ToolHost } from './tools.ts';
+import { changeText, digestOf, patchTask, pinnedSentences, symbolChanges } from './trust.ts';
 
 // biome-ignore lint/suspicious/noExplicitAny: graph and explanations are untyped JSON.
 type Json = any;
@@ -23,6 +31,21 @@ const readJson = (file: string): Json => {
   }
 };
 export const DRAFT_TOOLS = ['read_source', 'find_symbol', 'file_info', 'get_pseudocode', 'tests_for'] as const;
+export const PATCH_TOOLS = ['read_source', 'get_pseudocode', 'file_info', 'tests_for'] as const;
+// Saves under these never count (dependencies, VCS, Yamori's own folder, build output).
+const IGNORED =
+  /(?:^|[\\/])(?:node_modules|\.git|\.yamori|__pycache__|\.venv|venv|dist|build|out|\.next|coverage)(?:[\\/]|$)/;
+const HEARTBEAT_MS = 60_000;
+
+const git = (root: string, args: string[]) =>
+  new Promise<string>((resolve) =>
+    execFile(
+      'git',
+      args,
+      { cwd: root, timeout: 10_000, windowsHide: true, maxBuffer: 4 * 1024 * 1024 },
+      (error, stdout) => resolve(error ? '' : String(stdout)),
+    ),
+  );
 export const sourceHash = (text: string): string => crypto.createHash('sha256').update(text).digest('hex').slice(0, 16);
 
 export interface WatcherOptions {
@@ -31,8 +54,15 @@ export interface WatcherOptions {
   store: string;
   settings: WatchSettings;
   onActivity?: (activity: Activity) => void;
+  // The map changed (stale marks, stamps, a patched note): open maps post again.
+  onChange?: () => void;
   log?: (message: string) => void;
   runtime?: RuntimeDeps;
+  // File watching (saves) and .git/logs/HEAD (commits); off in tests that call changed().
+  watch?: boolean;
+  watcher?: WatcherFactory;
+  // Notes folder for founder notes (the vault), when the user set one.
+  vaultPath?: string;
   queue?: Partial<Pick<QueueDeps, 'chat' | 'loopTimeoutMs' | 'fallbackTimeoutMs' | 'retryMs'>>;
   tools?: ToolHost;
 }
@@ -44,11 +74,22 @@ export class Watcher {
   readonly runtime: AgentRuntime;
   readonly queue: AgentQueue;
   private settings: WatchSettings;
+  private handles: { dispose(): void }[] = [];
+  private heartbeat?: ReturnType<typeof setInterval>;
+  private vaultPath?: string;
+  private log: (message: string) => void;
+  private lite?: boolean;
+  private onChange: () => void;
+  // biome-ignore lint/suspicious/noExplicitAny: project.Indexer (graph.cjs), loaded when first needed.
+  private indexer?: any;
   constructor(options: WatcherOptions) {
     this.root = options.root;
     this.storeDir = options.store;
     this.settings = options.settings;
     this.db = new WatchStore(options.root);
+    this.log = options.log ?? (() => {});
+    this.onChange = options.onChange ?? (() => {});
+    if (options.vaultPath) this.vaultPath = options.vaultPath;
     this.runtime = new AgentRuntime(options.settings, options.runtime);
     this.queue = new AgentQueue({
       acquire: () => this.runtime.acquire(),
@@ -124,14 +165,220 @@ export class Watcher {
       },
     });
   }
+  // Turned on: say so in the store (the MCP server and the map read it), and watch saves
+  // and commits. A heartbeat keeps "on" honest if the editor quits without stopping.
+  start(options: Pick<WatcherOptions, 'watch' | 'watcher'> = {}): Promise<void> {
+    const beat = () => this.db.setState('watcher', JSON.stringify({ on: true, at: Date.now() }));
+    beat();
+    this.heartbeat = setInterval(beat, HEARTBEAT_MS);
+    this.heartbeat.unref?.();
+    void this.runtime.runtime().then((runtime) => {
+      this.lite = runtime.kind === 'lite';
+      this.db.setState('mode', runtime.kind);
+    });
+    const baselined = this.baseline().catch(() => undefined);
+    if (options.watch === false) return baselined;
+    const factory = options.watcher ?? fsWatcher;
+    try {
+      this.handles.push(
+        factory.watch(this.root, { ignore: IGNORED, debounceMs: 400, recursive: true }, (paths) => {
+          const files = [
+            ...new Set(
+              paths
+                .map((file) => path.relative(this.root, file).split(path.sep).join('/'))
+                .filter((rel) => rel && !rel.startsWith('..')),
+            ),
+          ];
+          if (files.length) void this.changed(files).catch((error) => this.log(`local agent: ${error.message}`));
+        }),
+      );
+    } catch (error) {
+      this.log(`local agent: cannot watch saves (${(error as Error).message})`);
+    }
+    const logs = path.join(this.root, '.git', 'logs');
+    try {
+      if (fs.existsSync(logs))
+        this.handles.push(
+          factory.watch(logs, { ignore: /refs/, debounceMs: 300 }, () => void this.commitSeen().catch(() => undefined)),
+        );
+    } catch {
+      /* No commit hook: saves still mark stale. */
+    }
+    return baselined;
+  }
+  // The source baseline: each mapped file as the watcher first sees it (files over
+  // 400 KB are left out), so a later save can say which functions changed.
+  async baseline(): Promise<void> {
+    const file = dbPath(this.root);
+    if (!fs.existsSync(file)) return;
+    const rows = openStageDb(file).all('SELECT DISTINCT path FROM files') as { path: string }[];
+    for (const { path: rel } of rows.slice(0, 3000)) {
+      if (this.db.source(rel)) continue;
+      const text = this.sourceText(rel);
+      if (text !== undefined && text.length <= 400_000) this.db.setSource(rel, digestOf(this.root, rel), text);
+    }
+  }
+  private sourceText(rel: string): string | undefined {
+    try {
+      return project.sourceView(rel, fs.readFileSync(path.join(this.root, ...rel.split('/')), 'utf8')).text;
+    } catch {
+      return undefined;
+    }
+  }
+  // What changed in a file since the baseline (else HEAD in git): function → before/after.
+  private async functionsChanged(rel: string): Promise<Map<string, { before: string; after: string }> | undefined> {
+    const now = this.sourceText(rel) ?? '';
+    let before = this.db.source(rel)?.text;
+    if (before === undefined) {
+      const shown = await git(this.root, ['show', `HEAD:${rel}`]);
+      before = shown ? project.sourceView(rel, shown).text : undefined;
+    }
+    if (now.length <= 400_000) this.db.setSource(rel, digestOf(this.root, rel), now);
+    if (before === undefined) return undefined;
+    this.indexer ||= new project.Indexer();
+    return symbolChanges(rel, before, now, this.indexer);
+  }
+  // What the last change did, per file: the functions that changed (undefined: unknown).
+  private recent = new Map<string, Map<string, { before: string; after: string }> | undefined>();
+
+  // The newest commit, once: its files are changed like saves, and later workflows
+  // (MST, mutation) hear about it. Returns its sha when it was new.
+  async commitSeen(): Promise<string | undefined> {
+    const sha = (await git(this.root, ['rev-parse', 'HEAD'])).trim();
+    if (!/^[0-9a-f]{40}$/.test(sha)) return undefined;
+    const files = (await git(this.root, ['diff-tree', '--no-commit-id', '--name-only', '-r', '--root', sha]))
+      .split('\n')
+      .map((line) => line.trim())
+      .filter((line) => line && !line.startsWith('.yamori/'));
+    if (!this.db.recordCommit(sha, files)) return undefined;
+    await this.changed(files, { commit: sha });
+    this.onCommit?.(sha, files);
+    return sha;
+  }
+  // Workflows after W3 hook in here (MST, mutation).
+  onCommit?: (sha: string, files: string[]) => void;
+
+  // A save or commit changed these files (relative paths). Deterministic: no model.
+  async changed(files: string[], { commit, at = Date.now() }: { commit?: string; at?: number } = {}) {
+    const stale = new Map<string, { part: string; stage: string }>();
+    const touched: string[] = [];
+    const file = dbPath(this.root);
+    const stageDb = fs.existsSync(file) ? openStageDb(file) : undefined;
+    for (const rel of files) {
+      const digest = digestOf(this.root, rel);
+      const mapped = stageDb ? (stageDb.all('SELECT hash FROM files WHERE path = ?', rel) as { hash: string }[]) : [];
+      const drafts = this.db.drafts(rel);
+      if (!mapped.length && !drafts.length) continue;
+      if (this.db.source(rel)?.hash !== digest) this.recent.set(rel, await this.functionsChanged(rel));
+      if (mapped.some((row) => row.hash !== digest) || drafts.length) {
+        const before = this.db.touched(rel);
+        if (!before || before.hash !== digest) {
+          this.db.touch(rel, digest, at, commit);
+          touched.push(rel);
+        }
+      }
+      if (stageDb && mapped.length)
+        for (const row of stages.fileChanged(stageDb, rel, digest) as { workflow_id: string; id: string }[])
+          stale.set(`${row.workflow_id}|${row.id}`, { part: row.workflow_id, stage: row.id });
+      // Local drafts whose function changed are stale too.
+      const lines = drafts.length ? (readLines(this.root, rel) ?? []) : [];
+      for (const draft of drafts) {
+        const text = lines.slice(draft.start_line - 1, draft.end_line).join('\n');
+        if (!draft.stale && sourceHash(text) !== draft.hash) this.db.markDraftStale(rel, draft.symbol);
+      }
+    }
+    if (touched.length && stageDb) stageDb.bumpRev();
+    if (touched.length || stale.size) this.onChange();
+    for (const target of stale.values()) await this.patchStage(target.part, target.stage, files);
+    return { touched, stale: [...stale.values()] };
+  }
+
+  // When idle, the local model may patch 1–2 lines of a stale stage note (never a pinned
+  // stage, never founder notes). Lite never queues it.
+  // Only when a step's code really changed (its snapshot differs): an edit elsewhere in
+  // the file leaves the note alone, with no model call.
+  async patchStage(part: string, stage: string, files: string[]): Promise<boolean> {
+    if (this.lite !== false) return false;
+    const file = dbPath(this.root);
+    if (!fs.existsSync(file)) return false;
+    const db = openStageDb(file);
+    const row = db.stage(part, stage);
+    if (!row || row.pinned || !row.stale || !row.gist) return false;
+    // The stage's steps whose code changed in the files this change touched.
+    const steps = db.steps(part, stage) as { file: string; symbol: string }[];
+    const known = files.every((rel) => !steps.some((step) => step.file === rel) || this.recent.get(rel));
+    const changedSteps = steps.flatMap((step) => {
+      const change = files.includes(step.file) ? this.recent.get(step.file)?.get(step.symbol) : undefined;
+      return change ? [{ file: step.file, symbol: step.symbol, ...change }] : [];
+    });
+    if (known && !changedSteps.length) return false;
+    const founder = (() => {
+      try {
+        return new Vault({ root: this.root, vaultPath: this.vaultPath }).stageNotes(part, stage).text || '';
+      } catch {
+        return '';
+      }
+    })();
+    return this.queue.enqueue({
+      key: `patch:${part}|${stage}`,
+      kind: 'patch',
+      where: row.name,
+      target: 'its note',
+      file: files[0] ?? '',
+      place: { part, stage },
+      doing: `Checking the note for ${row.name}`,
+      skipped: `Left the note for ${row.name} stale`,
+      tools: PATCH_TOOLS,
+      task: async () => {
+        const current = openStageDb(file).stage(part, stage);
+        const diff = changedSteps.length
+          ? changeText(changedSteps)
+          : (await git(this.root, ['diff', '--unified=2', 'HEAD', '--', ...files.slice(0, 8)])).trim();
+        return patchTask({
+          stage: current,
+          note: String(current?.gist ?? ''),
+          pinned: pinnedSentences(founder),
+          changed: diff || `Changed files: ${files.join(', ')}`,
+        });
+      },
+      persist: (result) => {
+        const now = openStageDb(file);
+        const current = now.stage(part, stage);
+        if (!current || current.pinned) return undefined;
+        if (result.op === 'patch') {
+          now.updateStage(part, stage, { gist: result.body, stale: false });
+          this.onChange();
+          return `Patched the note for ${current.name}`;
+        }
+        if (result.op === 'unchanged') {
+          now.updateStage(part, stage, { stale: false });
+          this.onChange();
+          return `The note for ${current.name} still holds`;
+        }
+        return `Left the note for ${current.name} stale`;
+      },
+    });
+  }
+
   updateSettings(settings: WatchSettings): void {
     this.settings = settings;
     this.runtime.refresh(settings);
+    void this.runtime.runtime().then((runtime) => {
+      this.lite = runtime.kind === 'lite';
+      this.db.setState('mode', runtime.kind);
+    });
   }
   get currentSettings(): WatchSettings {
     return this.settings;
   }
   stop(): void {
+    clearInterval(this.heartbeat);
+    for (const handle of this.handles.splice(0)) handle.dispose();
+    try {
+      this.db.setState('watcher', undefined);
+    } catch {
+      /* Closing anyway. */
+    }
     this.queue.stop();
     this.runtime.stop();
     this.db.close();

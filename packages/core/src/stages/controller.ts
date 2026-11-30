@@ -13,6 +13,7 @@ import * as stages from './generate.ts';
 import * as system from './system.ts';
 import { createStageScheduler } from './scheduler.ts';
 import * as mapApi from './map-api.ts';
+import { trustSummary, watcherState } from '../watch/trust.ts';
 import { writeProjectConfig, readProjectConfig } from '../config/user-config.ts';
 import * as review from './review.ts';
 import { Vault, vaultRoot, allowedNotesDir } from './vault.ts';
@@ -206,10 +207,12 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
   function shellState(item: any) {
     if (!available()) return { unavailable: new StageDbUnavailable().message, layered: true };
     const db = dbFor(item, false), vault = notesOf(item), mapped = !!db && db.workflows().length > 0;
-    return { ...shellBase(item, vault), layered: true, ...(bins() ? { bins: true, binsLayout: binsLayout(item), planSig: planSig(planOf(item), item.entry) } : {}), mapped, part: item.workflowId, stage: item.open, rev: db ? db.rev() : 0, pending: db && item.workflowId ? db.pendingCount(item.workflowId) : 0, followEditor: setting('map.followEditor', true) !== false,
+    return { ...shellBase(item, vault), layered: true, ...(bins() ? { bins: true, binsLayout: binsLayout(item), planSig: planSig(planOf(item), item.entry), ...watchShell(db) } : {}), mapped, part: item.workflowId, stage: item.open, rev: db ? db.rev() : 0, pending: db && item.workflowId ? db.pendingCount(item.workflowId) : 0, followEditor: setting('map.followEditor', true) !== false,
       ...(mapped ? {} : { estimate: estimateFor(item) }), ...(db ? { activity: { total: activity(db, { limit: 0 }).total } } : {}) };
   }
   // The bins you dragged (yamori.map.bins): layouts.bins, 'container>bin' → place.
+  // The local agent's trust marks (yamori.watcher): only while a watcher is on.
+  const watchShell = (db: any) => { try { if (!db || !watcherState(db).on) return {}; const state = watcherState(db); return { watcher: { mode: state.mode || 'lite' }, trust: trustSummary(db) }; } catch { return {}; } };
   const binsLayout = (item: any) => { try { return layoutsFor(item).bins || {}; } catch { return {}; } };
   // The panel's current plan (Plan tab, or the agent's plan mode), and a short signature of
   // it: the bins map asks for map/plan again when it moves.
@@ -925,7 +928,10 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
       const item = projects.get(entry.root.toString());
       if (!bins() || !item?.host || item.closed || !activity || typeof activity !== 'object') return;
       let places: any[] = [];
-      try { const db = activity.file ? dbFor(item, false) : undefined; if (db) places = mapApi.placesFor(db, String(activity.file), Number(activity.line) || 0, Number(activity.end) || Number(activity.line) || 0); } catch { /* Marks are a nicety. */ }
+      try {
+        if (activity.place?.part && activity.place?.stage) places = [{ part: String(activity.place.part), stage: String(activity.place.stage), position: -1, symbol: '' }];
+        else { const db = activity.file ? dbFor(item, false) : undefined; if (db) places = mapApi.placesFor(db, String(activity.file), Number(activity.line) || 0, Number(activity.end) || Number(activity.line) || 0); }
+      } catch { /* Marks are a nicety. */ }
       void item.host.postMessage({ type: 'map/activity', req: 0, activity: { ...activity, steps: Array.isArray(activity.steps) ? activity.steps.slice(-8).map((step: any) => String(step).slice(0, 160)) : [], places } });
     },
     explained(entry: any, file: any) {

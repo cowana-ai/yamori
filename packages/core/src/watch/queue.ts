@@ -39,6 +39,8 @@ export interface WorkItem<T = unknown> {
   file: string;
   line?: number;
   end?: number;
+  // The bin itself, when the item is about a stage (a note) rather than lines of a file.
+  place?: { part: string; stage: string };
   // Live lines: "Drafting card for retry()", "Skipped drafting retry()".
   doing: string;
   skipped: string;
@@ -58,6 +60,7 @@ export interface Activity {
   file?: string;
   line?: number;
   end?: number;
+  place?: { part: string; stage: string };
   // The last steps, oldest first (the UI shows 3 and folds the rest under "earlier steps").
   steps: string[];
   index?: number;
@@ -165,6 +168,8 @@ export interface QueueDeps {
 export class AgentQueue {
   private items: WorkItem[] = [];
   private running = false;
+  private current?: WorkItem;
+  private waiters: (() => void)[] = [];
   private timer?: ReturnType<typeof setTimeout>;
   private stopped = false;
   private abort = new AbortController();
@@ -176,11 +181,16 @@ export class AgentQueue {
     this.deps = deps;
   }
   get size(): number {
-    return this.items.length + (this.running ? 1 : 0);
+    return this.items.length + (this.current ? 1 : 0);
   }
-  enqueue(item: WorkItem): boolean {
+  // Resolves once nothing is queued or running (or the queue waits on a gate).
+  idle(): Promise<void> {
+    if (!this.running && (!this.items.length || this.timer)) return Promise.resolve();
+    return new Promise((resolve) => this.waiters.push(resolve));
+  }
+  enqueue<T>(item: WorkItem<T>): boolean {
     if (this.stopped || this.items.some((queued) => queued.key === item.key)) return false;
-    this.items.push(item);
+    this.items.push(item as WorkItem);
     queueMicrotask(() => void this.pump());
     return true;
   }
@@ -200,25 +210,36 @@ export class AgentQueue {
     try {
       while (this.items.length && !this.stopped) {
         const acquired = await this.deps.acquire();
+        if (this.stopped || !acquired) break;
         if (acquired.kind === 'lite') {
           // Lite does no model work: such items are dropped, quietly.
           this.items = [];
           break;
         }
         if (acquired.kind === 'deferred') {
+          this.timer = undefined;
           this.deps.log?.(`local agent waits: ${acquired.gate.detail}`);
           clearTimeout(this.timer);
-          this.timer = setTimeout(() => void this.pump(), this.deps.retryMs ?? 60_000);
+          this.timer = setTimeout(() => {
+            this.timer = undefined;
+            void this.pump();
+          }, this.deps.retryMs ?? 60_000);
           this.timer.unref?.();
           break;
         }
         const item = this.items.shift() as WorkItem;
-        await oneAtATime(() => this.run(item, acquired.runtime, acquired.url));
+        this.current = item;
+        try {
+          await oneAtATime(() => this.run(item, acquired.runtime, acquired.url));
+        } finally {
+          this.current = undefined;
+        }
         this.done++;
       }
     } finally {
       this.running = false;
       if (!this.items.length) this.done = 0;
+      for (const resolve of this.waiters.splice(0)) resolve();
     }
   }
 
@@ -234,6 +255,7 @@ export class AgentQueue {
       file: item.file,
       ...(item.line ? { line: item.line } : {}),
       ...(item.end ? { end: item.end } : {}),
+      ...(item.place ? { place: item.place } : {}),
       steps: [],
       index: this.done + 1,
       total: this.done + 1 + this.items.length,

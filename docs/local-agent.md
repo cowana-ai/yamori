@@ -58,3 +58,17 @@ local agent" in the log, with no error and no nudge, and the next item starts.
 
 To try it now: open a function and run **Yamori: Draft This Function Locally**. The card
 is kept as a local draft (it shows on the map from W4).
+
+## Trust on the map
+
+With the watcher on, every save and commit marks the bins whose code changed, at once
+and with no model: the stages using a changed file are stale (a pinned stage never is),
+and each job, stage and step says **fresh**, **mixed** or **stale** in words, with when
+its code last changed. Sibling jobs that do not use the file stay fresh. This is lite
+mode's main use.
+
+When idle (on power, machine free, a model set up), the local agent may patch one or two
+lines of a stale stage note, or leave it stale. It only looks at a note when a step's own
+function changed (an edit elsewhere in the file costs no model call), it sees the
+function before and now, and it never changes your founder notes or a pinned stage. A
+patch it cannot apply cleanly is a failed attempt; three of those leave the note stale.

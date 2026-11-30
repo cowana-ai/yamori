@@ -874,6 +874,10 @@ test('W2: the activity strip shows the live line, progress and tries, marks the 
     assert.ok(job.className.includes('agent-working'), 'the bin pulses');
     assert.match(text(job), /working/, 'and says so in words');
     assert.ok(!agentBin(ctx, 'job:auth').className.includes('agent-working'), 'not a sibling');
+    assert.deepEqual(ctx.view.binsProbe().agent().keys.sort(), ['job:billing', 'stage:charge', 'step:billing.ts#retry']);
+    ctx.view.receive(working({ places: [{ part: 'billing', stage: 'charge', position: -1, symbol: '' }] }));
+    assert.deepEqual(ctx.view.binsProbe().agent().keys.sort(), ['job:billing', 'stage:charge'], 'a note: its stage and job only');
+    ctx.view.receive(working());
     ctx.view.receive(working({ word: 'Drafting', attempt: 2, steps: ['Reading billing.ts L40–80', 'Checking who calls retry()', 'Try 2 of 3', 'Drafting card for retry()'] }));
     const lis = () => [...ctx.root.querySelector('.bn-ag-steps').children];
     const items = lis().map(text);
@@ -928,4 +932,25 @@ test('W2: with reduced motion there is no pulse, slide or fade: the static marks
     ctx.view.receive(working({ state: 'quiet' }));
     assert.equal(ctx.root.querySelector('.bn-agent-strip').hidden, true, 'reduced motion: gone at once');
   } finally { ctx.done(); }
+});
+
+test('W3: trust on the map: fresh, mixed and stale in words, only while the watcher is on', async () => {
+  const at = new Date(2026, 10, 30, 14, 5).getTime();
+  const ctx = mount({ layered: true, bins: true, mapped: true, repo: 'nanoGPT', watcher: { mode: 'lite' }, trust: { files: { 'crm.py': at }, stages: { 'sales|load': { trust: 'stale', changedAt: at } }, parts: { sales: { trust: 'stale', changedAt: at }, mail: { trust: 'fresh' } }, system: 'mixed' } });
+  try {
+    ctx.view.receive({ type: 'map/parts', req: 0, rev: 1, parts: [{ id: 'sales', name: 'Sales', stages: [{ id: 'load', name: 'Load' }] }, { id: 'mail', name: 'Mail', stages: [] }], links: [], codeLinks: [], shared: [] });
+    await sleep(10);
+    const sales = agentBin(ctx, 'job:sales'), mail = agentBin(ctx, 'job:mail');
+    assert.match(text(sales), /stale · changed 14:05/);
+    assert.ok(sales.className.includes('stale'), 'dashed, not colour alone');
+    assert.match(text(mail), /fresh/);
+    assert.ok(!mail.className.includes('stale'));
+    assert.match(sales.attributes['aria-label'], /stale/);
+  } finally { ctx.done(); }
+  const off = mount({ layered: true, bins: true, mapped: true, repo: 'nanoGPT' });
+  try {
+    off.view.receive({ type: 'map/parts', req: 0, rev: 1, parts: [{ id: 'sales', name: 'Sales', stages: [] }], links: [], codeLinks: [], shared: [] });
+    await sleep(10);
+    assert.doesNotMatch(text(agentBin(off, 'job:sales')), /fresh|stale|mixed/, 'nothing new with the watcher off');
+  } finally { off.done(); }
 });
