@@ -1688,6 +1688,12 @@ function mountStages(root, post, webState) {
 // The client as a string for a webview script.
 const stagesClient = () => `const createCanvas = ${createCanvas.toString()};\nconst FRAME = ${JSON.stringify(FRAME)};\nconst frameColumns = ${frameColumns.toString()};\nconst frameLayout = ${frameLayout.toString()};\nconst framePath = ${framePath.toString()};\nconst routeRects = ${routeRects.toString()};\nconst nextLevel = ${nextLevel.toString()};\nconst sizeLevel = ${sizeLevel.toString()};\nconst inView = ${inView.toString()};\nconst gridLayout = ${gridLayout.toString()};\nconst pathOf = ${pathOf.toString()};\nconst createInsideView = ${createInsideView.toString()};\nconst createLayeredView = ${createLayeredView.toString()};\nconst BIN_CAPS = ${JSON.stringify(BIN_CAPS)};\nconst groupBins = ${groupBins.toString()};\nconst binGrid = ${binGrid.toString()};\nconst fitRect = ${fitRect.toString()};\nconst pseudoTokens = ${pseudoTokens.toString()};\nconst createBinsView = ${createBinsView.toString()};\nconst createMapClient = ${createMapClient.toString()};\nconst lineDiff = ${lineDiff.toString()};\nconst flowText = (${flowWords.toString()})();\nconst stepSearch = ${stepSearch.toString()};\nconst layeredLayout = ${layeredLayout.toString()};\nconst mountStages = ${mountStages.toString()};`;
 
+// The Plan tab's canvas functions (guide.js), for the bins map's Plan view on a standalone
+// page; the project panel's page defines them itself.
+function planClient() {
+  const guide = require('./guide');
+  return ['proposalKind', 'planIdeaGraph', 'planFilePathLines', 'planFileHeight', 'planCanvasLayout'].map(name => 'const ' + name + ' = ' + guide[name].toString() + ';').join('\n');
+}
 // A standalone page (previews and tests); in VS Code the project panel hosts it.
 function stagesHTML() {
   const { BASE_STYLES } = require('./reader');
@@ -1699,6 +1705,7 @@ function stagesHTML() {
 <body data-palette="auto"><section id="stages-view"></section>
 <script nonce="${nonce}">
 const vscode = acquireVsCodeApi();
+${planClient()}
 ${stagesClient()}
 const stages = mountStages(document.getElementById('stages-view'), message => vscode.postMessage({ type: 'stages', message }), { get: () => vscode.getState(), set: value => vscode.setState(value) });
 window.addEventListener('message', event => { if (event.data?.type === 'stages') stages.update(event.data.state); else if (String(event.data?.type || '').startsWith('map/')) stages.receive(event.data); });

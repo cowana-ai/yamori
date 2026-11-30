@@ -770,9 +770,24 @@ test('the plan on the map: the bins a plan step will change are marked up to the
     assert.match(text(sheet), /Planned here · 2/); assert.match(text(sheet), /Cache the reads/); assert.match(text(sheet), /Why: Fewer disk reads\./);
     ctx.shell().dispatch('click', { target: sheet.querySelectorAll('.bn-link').find(node => node.dataset.bins === 'openPlan') });
     assert.deepEqual(ctx.posts.at(-1), { type: 'openPlan', step: 's1' });
-    // The toggle hides the marks; no model calls anywhere.
+    // The Plan button: the plan on its own canvas, as the Plan tab draws it.
     ctx.shell().dispatch('click', { target: ctx.root.querySelector('.bn-plan-toggle') });
-    assert.deepEqual(marked(), []);
-    assert.ok(ctx.posts.every(post => /^map\//.test(post.type) || post.type === 'openPlan' || post.type === 'layout'));
+    const view = ctx.root.querySelector('.bn-planview');
+    assert.ok(!view.hidden && ctx.canvas().hidden, 'the plan canvas replaces the bins');
+    const files = view.querySelectorAll('.bn-pl-file').map(node => node.dataset.planfile);
+    assert.deepEqual(files.sort(), ['model.py', 'train.py']);
+    const ideas = view.querySelectorAll('.bn-pl-idea').map(text);
+    assert.deepEqual(ideas, ['Cache the reads', 'Batch writes']);
+    assert.match(text(view.querySelectorAll('.bn-pl-file').find(node => node.dataset.planfile === 'model.py')), /^1model\.py/, 'the step number on its file');
+    assert.equal(view.querySelector('.bn-pl-links').children.length, 2, 'each idea tied to its file');
+    assert.equal(view.querySelectorAll('.bn-pl-step').length, 2, 'every step beside the canvas');
+    // A file lists its own steps; Show on the map goes to the bin it changes.
+    ctx.shell().dispatch('click', { target: view.querySelectorAll('.bn-pl-file').find(node => node.dataset.planfile === 'model.py') });
+    assert.equal(ctx.root.querySelector('.bn-planview').querySelectorAll('.bn-pl-step').length, 1);
+    ctx.shell().dispatch('click', { target: ctx.root.querySelector('.bn-planview').querySelectorAll('.bn-link').find(node => node.dataset.bins === 'planShow') });
+    await sleep(80);
+    assert.ok(ctx.root.querySelector('.bn-planview').hidden, 'back on the map');
+    assert.match(ctx.crumbs(), /Stage 0›fn0_1›model\.py$/, 'at the step the plan changes');
+    assert.ok(ctx.posts.every(post => /^map\//.test(post.type) || post.type === 'openPlan' || post.type === 'layout'), 'no model calls');
   } finally { ctx.done(); }
 });

@@ -271,6 +271,37 @@ body[data-palette="paper"] .st-bins .bn-t-var, body[data-palette="paper"] .st-bi
 .st-bins .bn-plan-head { color: var(--bn-plan); margin-top: 10px; }
 .st-bins .bn-plan-in-file { margin: 8px 0 6px; padding: 4px 12px 4px; border-left: 2px dashed var(--bn-plan); }
 body.vscode-high-contrast .st-bins .bn-bin.willchange { outline-width: 2px; }
+.st-bins .bn-planview { position: absolute; inset: 0; display: flex; flex-direction: column; background: var(--bn-page); }
+.st-bins .bn-planview[hidden] { display: none; }
+.st-bins .bn-pl-head { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-bottom: 1px solid var(--bn-hair); min-width: 0; }
+.st-bins .bn-pl-goal { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.st-bins .bn-pl-goal b { font-size: 14px; font-weight: 650; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.st-bins .bn-pl-split { flex: 1; min-height: 0; display: flex; }
+.st-bins .bn-pl-canvas { flex: 1; min-width: 0; position: relative; }
+.st-bins .bn-pl-canvas > .st-canvas2 { position: absolute; inset: 0; }
+.st-bins .bn-pl-side { flex: 0 0 clamp(260px, 32%, 420px); overflow: auto; border-left: 1px solid var(--bn-hair); padding: 14px 16px 20px; display: flex; flex-direction: column; gap: 8px; }
+.st-bins .bn-pl-title { margin: 0; font-size: 15px; font-weight: 700; word-break: break-word; }
+.st-bins .bn-pl-steps { margin: 4px 0 0; padding-left: 22px; display: flex; flex-direction: column; gap: 14px; }
+.st-bins .bn-pl-step { display: flex; flex-direction: column; gap: 6px; }
+.st-bins .bn-pl-step::marker { color: var(--bn-muted); font: 600 12px var(--bn-mono); }
+.st-bins .bn-pl-links { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
+.st-bins .bn-pl-link { stroke: var(--bn-muted); stroke-width: 1; opacity: .3; }
+.st-bins .bn-pl-link.reference { stroke-dasharray: 4 4; }
+.st-bins .bn-pl-link.on { opacity: .9; stroke: var(--bn-link); }
+.st-bins .bn-pl-file, .st-bins .bn-pl-idea { position: absolute; box-sizing: border-box; cursor: pointer; transition: opacity .15s ease; }
+.st-bins .bn-pl-file { display: flex; flex-direction: column; gap: 3px; padding: 10px 12px; background: var(--change-bg, var(--bn-surface)); border: 1px solid var(--change-border, var(--bn-border)); color: var(--change-ink, var(--bn-ink)); box-shadow: 3px 3px 0 var(--change-border, var(--bn-border)); }
+.st-bins .bn-pl-file.reference { border-style: dashed; box-shadow: none; }
+.st-bins .bn-pl-file.on { outline: 2px solid var(--bn-focus); outline-offset: 2px; }
+.st-bins .bn-pl-name { font: 700 14px var(--bn-mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st-bins .bn-pl-path { font: 11px/14px var(--bn-mono); opacity: .75; word-break: break-all; }
+.st-bins .bn-pl-caption { margin-top: auto; font-size: 11.5px; opacity: .85; }
+.st-bins .bn-pl-badge { position: absolute; left: -9px; top: -9px; min-width: 18px; height: 18px; padding: 0 5px; box-sizing: border-box; background: var(--bn-ink); color: var(--bn-page); font: 700 11px/18px var(--bn-mono); text-align: center; }
+.st-bins .bn-pl-idea { display: flex; align-items: center; justify-content: center; text-align: center; padding: 4px 10px; font-size: 15px; font-weight: 500; line-height: 1.3; color: var(--change-border, var(--bn-muted)); background: var(--bn-page); }
+.st-bins .bn-pl-idea:hover, .st-bins .bn-pl-idea.on { text-decoration: underline; text-underline-offset: 5px; color: var(--change-ink, var(--bn-ink)); }
+.st-bins .faded { opacity: .28; }
+.st-bins .change-add { --change-bg: light-dark(oklch(95% .035 150), oklch(25% .035 150)); --change-ink: light-dark(oklch(34% .08 150), oklch(86% .12 150)); --change-border: light-dark(oklch(65% .11 150), oklch(64% .12 150)); }
+.st-bins .change-remove { --change-bg: light-dark(oklch(95% .03 25), oklch(25% .035 25)); --change-ink: light-dark(oklch(42% .13 25), oklch(86% .1 25)); --change-border: light-dark(oklch(65% .13 25), oklch(65% .13 25)); }
+.st-bins .change-change { --change-bg: light-dark(oklch(96% .06 90), oklch(26% .035 90)); --change-ink: light-dark(oklch(39% .075 75), oklch(90% .12 90)); --change-border: light-dark(oklch(68% .12 85), oklch(70% .12 90)); }
 .st-bins .bn-empty { position: absolute; color: var(--bn-faint); font-size: 12.5px; }
 .st-bins .st-canvas-html.moving { cursor: grabbing; }
 body[data-palette="paper"] .st-bins { --bn-page: var(--read-page); --bn-ink: var(--read-ink); --bn-muted: var(--read-muted); --bn-surface: var(--read-surface); --bn-surface-2: var(--read-hover); --bn-chrome: var(--read-header); --bn-border: color-mix(in srgb, var(--read-border) 55%, var(--read-page)); --bn-focus: var(--read-ink); --bn-link: var(--read-ink); --bn-btn: var(--read-accent); --bn-on-btn: var(--read-on-accent); }
@@ -345,7 +376,9 @@ function createBinsView(env) {
   const listBox = h('div', { class: 'bn-list', role: 'region', 'aria-label': 'The map as a list', hidden: true });
   // Inside a class: the extension's own diagram (inside-view.js), over the map.
   const insideBox = h('div', { class: 'bn-inside', role: 'region', hidden: true });
-  const el = h('div', { class: 'st-bins' }, notices, h('div', { class: 'bn-top' }, crumbs, h('span', { class: 'bn-spacer' }), topActions), toolbar, legend, h('div', { class: 'bn-mapwrap' }, canvas.el, listBox, insideBox), status, live);
+  // The plan as its own canvas (the Plan tab's: ideas tied to the files they change).
+  const planBox = h('div', { class: 'bn-planview', role: 'region', 'aria-label': 'The plan', hidden: true });
+  const el = h('div', { class: 'st-bins' }, notices, h('div', { class: 'bn-top' }, crumbs, h('span', { class: 'bn-spacer' }), topActions), toolbar, legend, h('div', { class: 'bn-mapwrap' }, canvas.el, listBox, insideBox, planBox), status, live);
   const announce = text => { live.textContent = text; };
 
   // --- the nest: each level's bins from the replies (no AI, no file reads) ---
@@ -1127,8 +1160,8 @@ function createBinsView(env) {
   }
   function drawInside() {
     const node = ui.path.at(-1), key = insideKey(node);
-    const on = !!key && !ui.list;
-    insideBox.hidden = !on; canvas.el.hidden = on || !!ui.list;
+    const on = !!key && !ui.list && !ui.planView;
+    insideBox.hidden = !on; canvas.el.hidden = on || !!ui.list || !!ui.planView;
     if (!on) { if (insideUi.mapInside) { insideUi.mapInside = undefined; ui.insideFitted = undefined; inside.reset(); } return; }
     if (insideUi.mapInside?.root !== key || insideUi.mapInside.part !== node.part) { insideUi.mapInside = { part: node.part, stage: node.stage, position: node.position, root: key, trail: [] }; inside.reset(); }
     const body = data.layers[node.part] ? inside.view(insideCtx(node)) : [h('p', { class: 'bn-muted bn-inside-wait', role: 'status' }, 'Reading the class from its code…')];
@@ -1174,8 +1207,142 @@ function createBinsView(env) {
   function planToggle() {
     const plan = data.plan?.plan;
     if (!plan?.steps?.length) return undefined;
-    return h('button', { type: 'button', class: 'bn-btn sm bn-plan-toggle', data: { bins: 'planToggle' }, 'aria-pressed': String(ui.showPlan), title: plan.goal || 'The current plan' },
+    return h('button', { type: 'button', class: 'bn-btn sm bn-plan-toggle', data: { bins: 'planView' }, 'aria-pressed': String(!!ui.planView), title: 'The plan on its own canvas: ' + (plan.goal || '') },
       h('span', { class: 'bn-plan-dot', 'aria-hidden': 'true' }), 'Plan · ' + plural(plan.steps.length, 'step'));
+  }
+
+  // --- the Plan view: the same canvas as the extension's Plan tab (planIdeaGraph and
+  // planCanvasLayout from guide.js): each idea of the plan, tied to the files it changes;
+  // file cards tinted by kind (add, change, remove) with their step numbers; a file or an
+  // idea lists its plan steps beside the canvas, each one a click from its bin on the map ---
+  const planKit = () => typeof planCanvasLayout === 'function' ? { proposalKind, planIdeaGraph, planFileHeight, planFilePathLines, planCanvasLayout } : typeof require === 'function' ? require('./guide') : undefined;
+  let planScene;
+  function planCanvasScene() {
+    if (planScene) return planScene;
+    const view = createCanvas({ h, s: env.s, html: true, label: 'The plan', minZoom: 0.15, maxZoom: 3, reducedMotion,
+      onDrag: (id, dx, dy) => planDrag(id, dx, dy), onDrop: id => planDrop(id), onTap: () => { ui.planPick = undefined; drawPlanView(); } });
+    const links = svgNode('svg', { class: 'bn-pl-links', 'aria-hidden': 'true', width: 1, height: 1 });
+    const nodes = h('div', { class: 'bn-pl-nodes', role: 'list', 'aria-label': 'Files and ideas of the plan' });
+    view.world.append(links, nodes);
+    planScene = { view, links, nodes, offsets: {}, ideaOffsets: {}, fitted: '' };
+    return planScene;
+  }
+  const planNumbers = plan => { const map = new Map(); (plan.steps || []).forEach((step, index) => { if (step.file) map.set(step.file, [...(map.get(step.file) || []), index + 1]); }); return map; };
+  function drawPlanView() {
+    const plan = data.plan?.plan, kit = planKit(), on = !!ui.planView && !!plan?.steps?.length && !!kit;
+    planBox.hidden = !on;
+    if (!on) { if (ui.planView && !plan?.steps?.length) ui.planView = false; return; }
+    canvas.el.hidden = true; listBox.hidden = true; insideBox.hidden = true;
+    const scene = planCanvasScene(), known = Object.values(data.steps).flatMap(payload => payload?.files || []);
+    const graph = kit.planIdeaGraph({ ...plan, dismissed: [] }, known);
+    const layout = kit.planCanvasLayout(graph, { offsets: scene.offsets, ideaOffsets: scene.ideaOffsets });
+    scene.graph = graph; scene.layout = layout;
+    const numbers = planNumbers(plan), pick = ui.planPick;
+    const ideaOf = id => graph.ideas.find(idea => idea.id === id);
+    const related = pick?.idea ? new Set(ideaOf(pick.idea)?.files || []) : pick?.file ? new Set([pick.file]) : undefined;
+    const nodes = [];
+    for (const file of graph.files) {
+      const rect = layout.files[file.id], steps = plan.steps.filter(step => step.file === file.id), kind = steps.length ? kit.proposalKind(steps) : '';
+      const list = numbers.get(file.id) || [];
+      const card = h('div', { class: ['bn-pl-file', kind ? 'change-' + kind : 'reference', pick?.file === file.id ? 'on' : '', related && !related.has(file.id) ? 'faded' : ''].filter(Boolean).join(' '), role: 'listitem', tabindex: '0',
+        data: { drag: 'file:' + file.id, planfile: file.id }, 'aria-label': file.id + ', ' + (steps.length ? plural(steps.length, 'change') + ', plan steps ' + list.join(', ') : 'referenced, unchanged') },
+        list.length ? h('span', { class: 'bn-pl-badge' }, list.length > 2 ? list.length + ' changes' : list.join(',')) : undefined,
+        h('b', { class: 'bn-pl-name' }, file.id.split('/').pop()),
+        h('span', { class: 'bn-pl-path' }, kit.planFilePathLines(file.id).join('')),
+        h('span', { class: 'bn-pl-caption' }, steps.some(step => step.newFile) ? '+ New file · ' + plural(steps.length, 'change') : steps.length ? plural(steps.length, 'change') : 'Referenced · unchanged'));
+      place(card, rect);
+      nodes.push(card);
+    }
+    for (const idea of graph.ideas) {
+      const rect = layout.ideas[idea.id];
+      const tag = h('div', { class: ['bn-pl-idea', 'change-' + idea.kind, pick?.idea === idea.id ? 'on' : '', related && pick?.idea !== idea.id && !idea.files.some(file => related.has(file)) ? 'faded' : ''].filter(Boolean).join(' '), role: 'listitem', tabindex: '0',
+        data: { drag: 'idea:' + idea.id, planidea: idea.id }, title: idea.title + '\n' + idea.files.join(', '), 'aria-label': idea.title + ', changes ' + idea.files.join(', ') }, idea.title);
+      place(tag, rect);
+      nodes.push(tag);
+    }
+    scene.nodes.replaceChildren(...nodes);
+    drawPlanLinks();
+    const side = planSide(plan, graph, pick);
+    const head = h('div', { class: 'bn-pl-head' },
+      h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'planClose' }, title: 'Back to the map (Esc)' }, '← Back to the map'),
+      h('div', { class: 'bn-pl-goal' }, h('span', { class: 'bn-kicker' }, plan.origin === 'native' ? 'Plan · from your agent\'s plan mode' : 'Plan'), h('b', {}, plan.goal || 'The plan')),
+      h('span', { class: 'bn-spacer' }), h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'openPlan' } }, 'Edit in the Plan tab'));
+    planBox.replaceChildren(head, h('div', { class: 'bn-pl-split' }, h('div', { class: 'bn-pl-canvas' }, scene.view.el), side));
+    const sig = plan.id + ':' + graph.files.length + ':' + graph.ideas.length;
+    if (scene.fitted !== sig) { scene.fitted = sig; raf(() => raf(() => fitPlan())); }
+  }
+  function fitPlan() {
+    const scene = planScene; if (!scene?.layout) return;
+    const all = [...Object.values(scene.layout.files), ...Object.values(scene.layout.ideas)];
+    if (!all.length) return;
+    const x = Math.min(...all.map(r => r.x)) - 40, y = Math.min(...all.map(r => r.y)) - 40;
+    // Readable first (never below 0.6), centred on the files the plan changes; pan for the rest.
+    const bounds = { x, y, w: Math.max(...all.map(r => r.x + r.w)) - x + 40, h: Math.max(...all.map(r => r.y + r.h)) - y + 40 };
+    const { w, h: height } = scene.view.size(), k = Math.max(0.6, Math.min(1, (w - 32) / bounds.w, (height - 32) / bounds.h));
+    const files = Object.values(scene.layout.files), fx = Math.min(...files.map(r => r.x)), fy = Math.min(...files.map(r => r.y));
+    const centre = files.length ? { x: fx, y: fy, w: Math.max(...files.map(r => r.x + r.w)) - fx, h: Math.max(...files.map(r => r.y + r.h)) - fy } : bounds;
+    scene.view.centre(centre, { k });
+  }
+  function drawPlanLinks() {
+    const scene = planScene; if (!scene) return;
+    const paths = [];
+    for (const idea of scene.graph.ideas) for (const file of idea.files) {
+      const a = scene.layout.ideas[idea.id], b = scene.layout.files[file]; if (!a || !b) continue;
+      paths.push(svgNode('line', { class: 'bn-pl-link' + (idea.steps.some(step => step.file === file) ? '' : ' reference') + (ui.planPick?.idea === idea.id || ui.planPick?.file === file ? ' on' : ''), x1: a.x + a.w / 2, y1: a.y + a.h / 2, x2: b.x + b.w / 2, y2: b.y + b.h / 2 }));
+    }
+    scene.links.replaceChildren(...paths);
+  }
+  // Beside the canvas: the plan's summary and numbered steps, or the picked file's or idea's.
+  function planSide(plan, graph, pick) {
+    const steps = pick?.file ? plan.steps.filter(step => step.file === pick.file) : pick?.idea ? (graph.ideas.find(idea => idea.id === pick.idea)?.steps || []) : plan.steps;
+    const title = pick?.file ? pick.file : pick?.idea ? graph.ideas.find(idea => idea.id === pick.idea)?.title : 'The plan, step by step';
+    return h('aside', { class: 'bn-pl-side', data: { wheel: 'own' }, 'aria-label': title },
+      h('div', { class: 'bn-kicker' }, pick ? (pick.file ? 'File' : 'Idea') + ' · ' + plural(steps.length, 'step') : plural(plan.steps.length, 'step')),
+      h('h3', { class: 'bn-pl-title' }, title),
+      !pick && plan.summary ? rich(h('p', { class: 'bn-sum' }), plan.summary) : undefined,
+      h('ol', { class: 'bn-pl-steps' }, steps.map(step => {
+        const number = plan.steps.indexOf(step) + 1, placed = (step.places || []).length;
+        return h('li', { class: 'bn-pl-step', value: String(number) },
+          h('div', { class: 'bn-head' }, h('b', {}, step.title || 'A step'), h('span', { class: 'bn-badges' }, h('span', { class: 'bn-badge' + (step.status === 'done' ? ' changed' : ' planned') }, step.status || 'todo'))),
+          step.change ? rich(h('div', { class: 'bn-sum' }), step.change) : undefined,
+          step.why ? h('div', { class: 'bn-by' }, 'Why: ' + step.why) : undefined,
+          h('div', { class: 'bn-meta' }, step.file ? jumpButton(step.file, step.startLine || 1, step.endLine || '', range(step.file, step.startLine, step.endLine) + (step.newFile ? ' (new)' : ''), { class: 'bn-file bn-chipbtn' }) : undefined,
+            h('span', { class: 'bn-spacer' }), placed ? h('button', { type: 'button', class: 'bn-link', data: { bins: 'planShow', step: step.id } }, 'Show on the map →') : h('span', { class: 'bn-hint' }, 'Not on the map yet')));
+      })));
+  }
+  function planDrag(id, dx, dy) {
+    const scene = planScene; if (!scene?.layout) return;
+    const [kind, key] = [id.slice(0, id.indexOf(':')), id.slice(id.indexOf(':') + 1)];
+    const rect = kind === 'file' ? scene.layout.files[key] : scene.layout.ideas[key]; if (!rect) return;
+    scene.drag ||= { id, x: rect.x, y: rect.y, ideas: kind === 'file' ? scene.graph.ideas.filter(idea => idea.files.includes(key)).map(idea => ({ id: idea.id, x: scene.layout.ideas[idea.id].x, y: scene.layout.ideas[idea.id].y, weight: 1 / idea.files.length })) : [] };
+    rect.x = scene.drag.x + dx; rect.y = scene.drag.y + dy;
+    const node = [...scene.nodes.children].find(item => item.dataset.drag === id); if (node) { node.style.left = rect.x + 'px'; node.style.top = rect.y + 'px'; }
+    // Ideas tied to a dragged file follow it, by how many files they tie.
+    for (const idea of scene.drag.ideas) { const r = scene.layout.ideas[idea.id]; r.x = idea.x + dx * idea.weight; r.y = idea.y + dy * idea.weight; const tag = [...scene.nodes.children].find(item => item.dataset.drag === 'idea:' + idea.id); if (tag) { tag.style.left = r.x + 'px'; tag.style.top = r.y + 'px'; } }
+    drawPlanLinks();
+  }
+  function planDrop(id) {
+    const scene = planScene; if (!scene?.layout) return;
+    const [kind, key] = [id.slice(0, id.indexOf(':')), id.slice(id.indexOf(':') + 1)];
+    if (kind === 'file') { scene.offsets[key] = { x: scene.layout.files[key].x, y: scene.layout.files[key].y }; for (const idea of scene.drag?.ideas || []) scene.ideaOffsets[idea.id] = { x: scene.layout.ideas[idea.id].x, y: scene.layout.ideas[idea.id].y }; }
+    else scene.ideaOffsets[key] = { x: scene.layout.ideas[key].x, y: scene.layout.ideas[key].y };
+    scene.drag = undefined;
+  }
+  function openPlanView(on = !ui.planView) {
+    ui.planView = on; ui.planPick = undefined;
+    if (on && ui.list) toggleList(false);
+    planToggleSync();
+    if (on) { drawPlanView(); announce('Showing the plan: ' + (data.plan?.plan?.goal || '')); }
+    else { planBox.hidden = true; canvas.el.hidden = false; drawInside(); announce('Back to the map'); }
+  }
+  const planToggleSync = () => { for (const node of el.querySelectorAll?.('.bn-plan-toggle') || []) node.setAttribute('aria-pressed', String(!!ui.planView)); };
+  // From a step: close the plan and go to the bin it lands on.
+  async function showPlanStep(id) {
+    const step = data.plan?.plan?.steps?.find(item => item.id === id), place = step?.places?.[0];
+    if (!place) return;
+    openPlanView(false);
+    const hit = { part: place.part, stage: place.stage, position: place.position, file: step.file, symbol: place.symbol };
+    await goPath(keysForStep(hit));
   }
 
   // --- search: jobs and stages by name here, steps through map/search; hits badge their bins ---
@@ -1299,6 +1466,12 @@ function createBinsView(env) {
       if (name === 'mapOpenStep') { const step = rowsOf(ui.path.at(-1).part).find(row => row.stage === value.stage && String(row.position) === String(value.position)); if (step) void openMethod(ui.path.at(-1).part, value.stage, 'step:' + step.file + '#' + step.symbol); return; }
       return;
     }
+    const planNode = !planBox.hidden && !planScene?.view.justDropped() ? event.target.closest?.('[data-planfile], [data-planidea]') : undefined;
+    if (planNode && !event.target.closest?.('[data-bins]')) {
+      const next = planNode.dataset.planfile ? { file: planNode.dataset.planfile } : { idea: planNode.dataset.planidea };
+      ui.planPick = ui.planPick && JSON.stringify(ui.planPick) === JSON.stringify(next) ? undefined : next;
+      drawPlanView(); return;
+    }
     const target = event.target.closest?.('[data-bins]');
     if (target) {
       const what = target.dataset.bins;
@@ -1316,6 +1489,9 @@ function createBinsView(env) {
       else if (what === 'loadDiff') { const part = ui.path.find(node => node.part)?.part; if (part) send('map/change', { req: ++seq, part, id: Number(target.dataset.id) }); }
       else if (what === 'review') review(target.dataset.key);
       else if (what === 'list') toggleList();
+      else if (what === 'planView') openPlanView();
+      else if (what === 'planClose') openPlanView(false);
+      else if (what === 'planShow') void showPlanStep(target.dataset.step);
       else if (what === 'planToggle') { ui.showPlan = !ui.showPlan; draw(); announce(ui.showPlan ? 'Showing what the plan will change' : 'Plan marks hidden'); }
       else if (what === 'openPlan') send('openPlan', { step: target.dataset.step });
       else if (what === 'hit') void goHit(Number(target.dataset.index) || 0);
@@ -1360,6 +1536,7 @@ function createBinsView(env) {
     const bin = event.target?.dataset?.bin ? event.target : undefined;
     if ((event.key === 'l' || event.key === 'L') && !event.metaKey && !event.ctrlKey && !event.altKey) { event.preventDefault?.(); toggleList(); return; }
     if (ui.list && event.key === 'Escape') { event.preventDefault?.(); toggleList(false); return; }
+    if (ui.planView && event.key === 'Escape') { event.preventDefault?.(); if (ui.planPick) { ui.planPick = undefined; drawPlanView(); } else openPlanView(false); return; }
     if (event.key === 'Escape' || (event.key === 'ArrowLeft' && event.altKey)) { event.preventDefault?.(); goBack(); return; }
     if ((event.key === 'Enter' || event.key === ' ') && bin) { event.preventDefault?.(); ui.focusKey = bin.dataset.bin; void enter(bin.dataset.bin); return; }
     if (!bin) return;
@@ -1462,6 +1639,7 @@ function createBinsView(env) {
         // Its steps' parts: the step marks need their rows.
         for (const part of new Set((message.plan?.steps || []).flatMap(step => (step.places || []).map(place => place.part)))) want('steps', { part });
         if (!editing()) draw();
+        if (ui.planView) drawPlanView();
         return;
       }
       else if (kind === 'layers' && message.part) { data.layers[message.part] = message; if (!editing()) { request(ui.path); draw(); } return; }
@@ -1474,7 +1652,7 @@ function createBinsView(env) {
       if (!ui.landed) land(); else if (!ui.drag) { request(ui.path); if ((kind === 'changes' || kind === 'change') && ui.path.some(node => node.part === message.part) && !editing()) draw(); else patch(); }
     },
     // For tests: where the view is and what it shows.
-    probe: () => ({ toggleList, live: () => live.textContent, draws: ui.draws, layout: ui.layout, rects: () => new Map((ui.frame?.frame.layout.kids || []).map(kid => [kid.item.key, { ...kid.rect }])), path: ui.path.map(node => node.key), level: ui.path.length ? levelOf(ui.path.at(-1)) : 'system', view: canvas.view, canvas, world, frame: ui.frame?.frame, bins: currentBins().map(node => node.dataset.bin), data, enter, goBack, goUp })
+    probe: () => ({ toggleList, openPlanView, planScene: () => planScene, live: () => live.textContent, draws: ui.draws, layout: ui.layout, rects: () => new Map((ui.frame?.frame.layout.kids || []).map(kid => [kid.item.key, { ...kid.rect }])), path: ui.path.map(node => node.key), level: ui.path.length ? levelOf(ui.path.at(-1)) : 'system', view: canvas.view, canvas, world, frame: ui.frame?.frame, bins: currentBins().map(node => node.dataset.bin), data, enter, goBack, goUp })
   };
 }
 
