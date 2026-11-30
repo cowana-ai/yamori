@@ -43,9 +43,9 @@ When an agent reads a whole file to understand it and Yamori has no pseudocode f
 
 ## Does it save agent tokens?
 
-Not today. In the benchmark in [scripts/bench-mcp](../scripts/bench-mcp/results/2026-11-29/RESULTS.md), 30 read-only questions on three open-source projects (nanoGPT, h3 and lazydocker), Claude Code and Codex answered just as well with Yamori as without it (97% correct in both) but used 32% more tokens (median per question). Claude Code's bill barely moved (+1%), because the extra tokens were cached.
+No, not in our benchmark. In the benchmark in [scripts/bench-mcp](../scripts/bench-mcp/results/2026-11-29/RESULTS.md), 30 read-only questions on three open-source projects (nanoGPT, h3 and lazydocker), Claude Code and Codex answered just as well with Yamori as without it (97% correct in both) but used 32% more tokens (median per question). Claude Code's bill barely moved (+1%), because the extra tokens were cached.
 
-What the transcripts show: Yamori's answers are small (about 3 KB a call) and usually point at the right function, but agents still check them by reading and grepping the same code, and every extra step costs a turn. So Yamori doesn't claim to save tokens. What it adds is the same answers plus a map you can see and review, and agents' explanations reaching you.
+What the transcripts show: Yamori's answers usually point at the right function, but agents still check them by reading and searching around them, and every extra step costs a turn. We then made `find` return whole functions with their most related callees, which stopped agents re-reading what it returned; they went on reading other files and searching anyway, and used more tokens ([what we tried](bench/agent-optimization.md)). So Yamori doesn't claim to save tokens. What it adds is understanding: the map, your notes on stages as rules for edits, plans you review, and agents' explanations reaching you.
 
 ## Optional: text copies in the project
 

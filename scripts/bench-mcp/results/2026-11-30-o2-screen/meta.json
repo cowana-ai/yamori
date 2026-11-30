@@ -1,0 +1,35 @@
+{
+  "date": "2026-11-30",
+  "agents": [
+    "codex"
+  ],
+  "arms": [
+    "with"
+  ],
+  "profile": "lean",
+  "reps": 1,
+  "claudeModel": "sonnet",
+  "projects": {
+    "h3": {
+      "repo": "https://github.com/unjs/h3.git",
+      "commit": "f0e17808ac2439b6434bb10609a961067f4d555b"
+    },
+    "lazydocker": {
+      "repo": "https://github.com/jesseduffield/lazydocker.git",
+      "commit": "7e7aadc2071d58031bf2daafca1fbd4093efc23f"
+    }
+  },
+  "overhead": {
+    "lean": {
+      "tools": [
+        "explain_file",
+        "find",
+        "list_stages",
+        "get_stage",
+        "what_changed"
+      ],
+      "toolsListTokens": 630,
+      "instructionsTokens": 75
+    }
+  }
+}

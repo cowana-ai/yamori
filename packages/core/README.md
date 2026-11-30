@@ -37,7 +37,7 @@ Or let Yamori register itself: `npx yamori mcp install claude` (or `codex`, `cur
 
 | Tool | What it answers | Answer budget (tokens) |
 |---|---|---|
-| `find` | Where or how something happens: matching functions with file:lines, current code, stage, callers and callees | 400 brief, 1,500 with code |
+| `find` | Where or how something happens: the matching functions whole, as current numbered lines, with their key callees, stage and callers | 400 brief, 3,500 with code |
 | `explain_file` | A file's cached pseudocode: an outline, one block, or all of it | 500 outline, 1,200 block, 4,000 full |
 | `list_stages` | The map: every part, or one part's stages in order | 400 brief, 1,500 full |
 | `get_stage` | One stage's steps and the founder's notes, which are rules for edits there | 600 brief, 2,500 full |
@@ -48,10 +48,13 @@ Or let Yamori register itself: `npx yamori mcp install claude` (or `codex`, `cur
 Only `propose_change` calls a model. The full reference, with every argument, is
 [docs/mcp.md](https://github.com/cowana-ai/yamori/blob/main/docs/mcp.md).
 
-**Does it save tokens?** Not today. In our benchmark of 30 questions on 3 open-source
+**Does it save tokens?** No, not in our benchmark. On 30 questions on 3 open-source
 repos, Claude Code and Codex used 32% more tokens (median) with Yamori, for the same
-answers (97% vs 97% correct). What it adds is a map you can see and review.
-[Method and numbers](https://github.com/cowana-ai/yamori/tree/main/scripts/bench-mcp).
+answers (97% vs 97% correct), and returning whole functions didn't change that: agents
+check an answer by reading around it. Yamori is for understanding: the map, the founder's
+notes on its stages as rules for edits, and plans to review.
+[What we tried](https://github.com/cowana-ai/yamori/blob/main/docs/bench/agent-optimization.md) ·
+[method and numbers](https://github.com/cowana-ai/yamori/tree/main/scripts/bench-mcp).
 
 ## The command line
 
