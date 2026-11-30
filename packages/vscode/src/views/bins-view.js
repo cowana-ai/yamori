@@ -312,10 +312,10 @@ body.vscode-high-contrast .st-bins .bn-bin.willchange { outline-width: 2px; }
 .st-bins .bn-pl-file.reference { border-style: dashed; box-shadow: none; }
 .st-bins .bn-pl-file.on { outline: 2px solid var(--bn-focus); outline-offset: 2px; }
 .st-bins .bn-pl-name { font: 700 15px var(--bn-mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.st-bins .bn-pl-path { font: 11px/14px var(--bn-mono); opacity: .75; word-break: break-all; }
+.st-bins .bn-pl-path { font: 11px/14px var(--bn-mono); opacity: .9; word-break: break-all; }
 .st-bins .bn-pl-caption { margin-top: auto; font-size: 11.5px; opacity: .85; }
 .st-bins .bn-pl-badge { position: absolute; left: -9px; top: -9px; min-width: 18px; height: 18px; padding: 0 5px; box-sizing: border-box; background: var(--bn-ink); color: var(--bn-page); font: 700 11px/18px var(--bn-mono); text-align: center; }
-.st-bins .bn-pl-idea { display: flex; align-items: center; justify-content: center; text-align: center; padding: 4px 10px; font-size: 16px; font-weight: 500; line-height: 1.3; color: var(--change-border, var(--bn-muted)); background: var(--bn-page); }
+.st-bins .bn-pl-idea { display: flex; align-items: center; justify-content: center; text-align: center; padding: 4px 10px; font-size: 16px; font-weight: 500; line-height: 1.3; color: var(--change-ink, var(--bn-muted)); background: var(--bn-page); }
 .st-bins .bn-pl-idea:hover, .st-bins .bn-pl-idea.on { text-decoration: underline; text-underline-offset: 5px; color: var(--change-ink, var(--bn-ink)); }
 .st-bins .faded { opacity: .28; }
 .st-bins .change-add { --change-bg: light-dark(oklch(95% .035 150), oklch(25% .035 150)); --change-ink: light-dark(oklch(34% .08 150), oklch(86% .12 150)); --change-border: light-dark(oklch(65% .11 150), oklch(64% .12 150)); }
@@ -339,6 +339,20 @@ body.vscode-high-contrast .st-bins .bn-bin.willchange { outline-width: 2px; }
 .st-bins .bn-plan-noteedit textarea:focus { border-color: var(--bn-focus); }
 .st-bins .bn-plan-actions { flex-wrap: wrap; row-gap: 6px; }
 .st-bins .bn-plan-busy { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--bn-link); padding: 6px 0; }
+.st-bins .bn-bin.hued, .st-bins .bn-sheet.hued { --accent: light-dark(oklch(47% .11 var(--hue)), oklch(78% .1 var(--hue))); --wash: color-mix(in oklch, var(--accent) 6%, var(--bn-surface)); background: var(--wash); border-color: color-mix(in oklch, var(--accent) 30%, var(--bn-border)); }
+.st-bins .bn-bin.hued:hover { background: color-mix(in oklch, var(--accent) 10%, var(--bn-surface)); border-color: color-mix(in oklch, var(--accent) 55%, var(--bn-border)); }
+.st-bins .bn-bin.hued.bn-container { --wash: color-mix(in oklch, var(--accent) 4%, var(--bn-page)); }
+.st-bins .bn-bin.hued > .bn-kicker, .st-bins .bn-sheet.hued .bn-sheet-head > .bn-kicker { color: var(--accent); }
+.st-bins .bn-bin.hued > .bn-kicker::before, .st-bins .bn-sheet.hued .bn-sheet-head > .bn-kicker::before { content: ''; display: inline-block; width: 7px; height: 7px; margin: 0 8px 1px 0; vertical-align: middle; background: var(--accent); }
+.st-bins .bn-bin.hued .bn-chip { background: color-mix(in oklch, var(--accent) calc(85% - var(--step, 0) * 7%), var(--bn-surface)); }
+.st-bins .bn-bin.hued .bn-chip.pend { background: var(--bn-changed); }
+.st-bins .bn-bin.hued .bn-chip.here { background: var(--bn-focus); }
+.st-bins .bn-bin.hued.pending { border-color: var(--bn-changed); background: color-mix(in oklch, var(--bn-changed) 8%, var(--bn-surface)); }
+.st-bins .bn-bin.hued.stale { border-color: var(--bn-stale); }
+.st-bins .bn-bin.hued.here { border-color: var(--bn-focus); }
+.st-bins .bn-kind { display: inline-block; padding: 0 6px; border-radius: 3px; font: 600 10.5px/17px var(--vscode-font-family, system-ui); background: var(--change-bg, var(--bn-surface-2)); color: var(--change-ink, var(--bn-ink)); border: 1px solid var(--change-border, var(--bn-border)); vertical-align: 1px; }
+body[data-palette="paper"] .st-bins .bn-bin.hued, body.vscode-high-contrast .st-bins .bn-bin.hued { --wash: var(--bn-surface); --accent: var(--bn-ink); border-color: var(--bn-border); }
+body[data-palette="paper"] .st-bins .bn-bin.hued .bn-chip, body.vscode-high-contrast .st-bins .bn-bin.hued .bn-chip { background: var(--bn-border); }
 .st-bins .bn-empty { position: absolute; color: var(--bn-faint); font-size: 12.5px; }
 .st-bins .st-canvas-html.moving { cursor: grabbing; }
 body[data-palette="paper"] .st-bins { --bn-page: var(--read-page); --bn-ink: var(--read-ink); --bn-muted: var(--read-muted); --bn-surface: var(--read-surface); --bn-surface-2: var(--read-hover); --bn-chrome: var(--read-header); --bn-border: color-mix(in srgb, var(--read-border) 55%, var(--read-page)); --bn-focus: var(--read-ink); --bn-link: var(--read-ink); --bn-btn: var(--read-accent); --bn-on-btn: var(--read-on-accent); }
@@ -355,6 +369,12 @@ function createBinsView(env) {
   const webState = env.webState || { get: () => undefined, set() {} };
   const reducedMotion = () => typeof matchMedia === 'function' && !!matchMedia('(prefers-reduced-motion: reduce)').matches;
   const plural = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
+  // Each job has a hue (a calm palette clear of the state colours: green pending, yellow
+  // stale, blue here, violet planned); its stages, steps and file carry it too, so colour
+  // says which job you are in. Marks and washes, never side stripes.
+  const HUES = [25, 195, 285, 55, 235, 330];
+  const hueOf = part => { const index = (data.parts?.parts || Object.values(data.sys).find(item => item?.parts)?.parts || []).findIndex(item => item.id === part); return index < 0 ? undefined : HUES[index % HUES.length]; };
+  const tint = (node, part) => { const hue = part === undefined ? undefined : hueOf(part); if (hue !== undefined) { node.style.setProperty?.('--hue', String(hue)); node.classList.add('hued'); } return node; };
   // Bins that open into a level of their own (stages, steps and files come next).
   const ENTERABLE = new Set(['job', 'group', 'stage', 'step', 'flow']);
   const ENTER_MS = 280;
@@ -660,8 +680,8 @@ function createBinsView(env) {
   }
   function binEl(item, rect, { role = 'listitem', siblings = 0, scale } = {}) {
     const classes = ['bn-bin', item.kind, item.method ? 'method' : '', item.flowKind ? 'f-' + item.flowKind : '', item.own ? 'own' : '', faceClass(rect), item.pending ? 'pending' : '', item.here ? 'here' : '', item.stale ? 'stale' : '', ui.changedOnly && !item.pending && !item.changed ? 'bn-dim' : '', ui.flash.has(item.key) ? 'flash' : '', ui.search.counts.has(item.key) ? 'bn-hit' : '', plannedCount(item) ? 'willchange' : ''].filter(Boolean).join(' ');
-    const chips = item.kind === 'job' && item.stages?.length ? h('div', { class: 'bn-chips', 'aria-hidden': 'true' }, item.stages.slice(0, 14).map(stage => {
-      const chip = h('span', { class: 'bn-chip' + (stage.pending ? ' pend' : '') + (hereIn(item.part, stage.id) ? ' here' : ''), title: stage.name }); return chip; })) : undefined;
+    const chips = item.kind === 'job' && item.stages?.length ? h('div', { class: 'bn-chips', 'aria-hidden': 'true' }, item.stages.slice(0, 14).map((stage, index) => {
+      const chip = h('span', { class: 'bn-chip' + (stage.pending ? ' pend' : '') + (hereIn(item.part, stage.id) ? ' here' : ''), title: stage.name }); chip.style.setProperty?.('--step', String(index)); return chip; })) : undefined;
     const node = h('div', { class: classes, role, title: item.kind === 'flow' || item.method ? [item.kicker, item.gist || (item.method ? item.title : '')].filter(Boolean).join(': ') : undefined, tabindex: role === 'listitem' ? '-1' : undefined, 'aria-label': role === 'listitem' ? label(item, siblings) : undefined, 'aria-hidden': role === 'listitem' ? undefined : 'true', data: { bin: item.key, drag: role === 'listitem' ? item.key : undefined } },
       kicker(item) ? h('div', { class: 'bn-kicker' }, kicker(item)) : undefined,
       h('div', { class: 'bn-head' }, h('div', { class: 'bn-title' }, item.title), badges(item)),
@@ -669,6 +689,7 @@ function createBinsView(env) {
       chips,
       h('div', { class: 'bn-meta' }, meta(item).filter(Boolean).flatMap((part, index) => index ? [h('span', { 'aria-hidden': 'true' }, '·'), part] : [part])));
     place(node, rect, scale);
+    if (item.kind !== 'group' && item.kind !== 'shared') tint(node, item.part);
     return node;
   }
   function place(node, rect, scale) {
@@ -685,6 +706,7 @@ function createBinsView(env) {
           h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'jump', file: node.ref.split('#')[0], line: anatomyOf(node)?.initLine || node.lines?.[0] || 1, end: '' } }, 'Code')) : undefined),
       isClass(node) && (item.what || item.gist || (node.kind === 'step' && node.what)) ? h('div', { class: 'bn-gist bn-class-gist' }, node.what || item.gist) : undefined);
     place(box, frame.R);
+    tint(box, node.part);
     return box;
   }
   // --- the file level: the step's pseudocode as a document, from map/step (cache only) ---
@@ -752,6 +774,7 @@ function createBinsView(env) {
     if (ui.reveal === node.file && payload?.sections?.length) ui.reveal = undefined;
     const sheet = h('div', { class: ['bn-bin', 'bn-sheet', touching.length ? 'pending' : '', describing.has(node.file) ? 'describing' : ''].filter(Boolean).join(' '), role: 'region', 'aria-label': 'The file for ' + node.title, data: { container: node.key } }, head, doc_);
     place(sheet, frame.R);
+    tint(sheet, node.part);
     ui.sheet = sheet;
     return sheet;
   }
@@ -1239,7 +1262,7 @@ function createBinsView(env) {
         h('span', { class: 'bn-pl-num', 'aria-hidden': 'true' }, String(number || '•')),
         h('span', { class: 'bn-pl-sumtext' },
           h('b', { class: 'bn-pl-steptitle' }, step.title || 'A plan step'),
-          h('span', { class: 'bn-pl-where' }, ({ add: 'Add', remove: 'Remove' }[kind] || 'Change') + ' · ' + (step.file || '').split('/').pop() + (step.startLine && !step.newFile ? ' · ' + step.startLine + (step.endLine && step.endLine !== step.startLine ? '–' + step.endLine : '') : step.newFile ? ' · new file' : '') + (step.after ? ' · pseudocode' : '') + (step.note ? ' · note' : '')),
+          h('span', { class: 'bn-pl-where' }, h('span', { class: 'bn-kind change-' + kind }, ({ add: '+ Add', remove: '− Remove' }[kind] || '~ Change')), ' ' + (step.file || '').split('/').pop() + (step.startLine && !step.newFile ? ' · ' + step.startLine + (step.endLine && step.endLine !== step.startLine ? '–' + step.endLine : '') : step.newFile ? ' · new file' : '') + (step.after ? ' · pseudocode' : '') + (step.note ? ' · note' : '')),
           open ? undefined : h('span', { class: 'bn-pl-preview' }, step.change || '')),
         h('span', { class: 'bn-badge ' + (step.status === 'done' ? 'changed' : 'planned') }, step.status === 'done' ? 'done' : step.status === 'skipped' ? 'skipped' : 'to do')),
       open ? h('div', { class: 'bn-pl-cardbody' }, planStepBody(step, { openPlan, show })) : undefined);
