@@ -1,0 +1,9 @@
+Stage changes · training-runner · since your review on 2026-11-20
+
+  #7   2026-11-29  train-loop  pending · by agent
+       Training now stops early when validation loss stops improving for three
+       evaluations.
+  #12  2026-11-28  prepare-run  approved
+       Uses the GPU when one is available.
+
+  … 1 more (--limit, --all)

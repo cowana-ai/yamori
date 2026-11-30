@@ -1,0 +1,13 @@
+[1m[36mmodel.py[39m[22m[2m · python · current[22m
+[2mpseudocode ~120 tokens · source ~300[22m
+
+[36m1.[39m [1mGPT.generate[22m  [2mL305–330[22m
+   [2mPURPOSE:[22m Extend token sequences one sampled token at a time.
+   [2mSTEPS:[22m
+   - Repeat max_new_tokens times  [2mL312[22m
+       - If idx is longer than block_size, keep only its last block_size tokens
+         before running the model  [2mL313–314[22m
+           [2m# It returns scores for the last position only.[22m
+   [2mEDGE CASES:[22m
+   [32m✓[39m Sequence grows beyond block_size -> only the latest tokens are fed in  [2mL314[22m
+   [33m⚠[39m temperature = 0 -> division by zero  [2mL318[22m

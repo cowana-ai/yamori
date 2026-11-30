@@ -1,0 +1,26 @@
+nanoGPT
+  A small toolkit for training and running GPT-style language models, from tiny
+  character-level demos up to GPT-2 scale.
+
+── Parts (3) ───────────────────────────────────────────────────────────────────
+
+  Training runner
+  training-runner · train.py
+  Prepare the run › Build the model › Prepare the optimizer › Train the model
+  › Check progress
+
+  Text generator
+  text-generator · sample.py
+  Load the model › Write new text
+
+  Character data prep
+  char-prep · data/shakespeare_char/prepare.py
+  Get the text
+
+── Links ───────────────────────────────────────────────────────────────────────
+
+  Training runner      ──hands the trained model──▶    Text generator
+  Character data prep  ──feeds training data──▶        Training runner
+                       ──shares the letter mapping──▶  Text generator
+
+  yamori stages <part> for details

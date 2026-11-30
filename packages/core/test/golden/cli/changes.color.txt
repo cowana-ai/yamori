@@ -1,0 +1,9 @@
+[1m[36mStage changes[39m[22m[2m · training-runner · since your review on 2026-11-20[22m
+
+  [2m#7 [22m  [2m2026-11-29[22m  [36mtrain-loop[39m  [33mpending[39m[2m · by agent[22m
+       Training now stops early when validation loss stops improving for three
+       evaluations.
+  [2m#12[22m  [2m2026-11-28[22m  [36mprepare-run[39m  [32mapproved[39m
+       Uses the GPU when one is available.
+
+[2m  … 1 more (--limit, --all)[22m

@@ -1,0 +1,14 @@
+[1m[36mTraining runner[39m[22m
+[2mtraining-runner · train.py:main[22m
+[2mTrains a GPT model on your prepared data.[22m
+
+[2m── Stages (2) ──────────────────────────────────────────────────────────────────[22m
+
+  [36m1[39m  [1mPrepare the run[22m  [2mprepare-run[22m
+     Sets up the output folder, device and random seed, then reads the prepared
+     data to count the distinct tokens.
+
+  [36m2[39m  [1mTrain the model[22m  [2mtrain-loop[22m  [33mneeds update[39m[2m · [22m[33m2 pending[39m
+     Picks a batch, measures the error and nudges the weights.
+
+[2m  yamori stages --stage <id> for a stage's steps and notes[22m
