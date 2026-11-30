@@ -827,3 +827,21 @@ test('plan steps take your note (saved with the plan) and Generate pseudocode, s
     assert.equal(ctx.root.querySelector('.bn-plan-busy'), null);
   } finally { ctx.done(); }
 });
+
+test('a job\'s stage chips name their stage on hover, and a click opens that stage', async () => {
+  const ctx = await binsMap(2, { stages: 3 });
+  try {
+    const job = ctx.bins().find(node => node.dataset.bin === 'job:j1');
+    const chips = job.querySelectorAll('.bn-chip');
+    assert.equal(chips.length, 3);
+    ctx.root.querySelector('.st-bins').dispatch('pointerover', { target: chips[1] });
+    const tip = job.querySelector('.bn-chip-tip');
+    assert.equal(text(tip), 'Stage 2Stage 1', 'the hint: its number and name');
+    assert.ok(tip.className.includes('on'));
+    const { BINS_STYLE } = require('../src/views/bins-view');
+    assert.match(BINS_STYLE, /\.bn-chip:hover::before \{ opacity: 1; transform: scaleY\(2\.2\); \}/, 'it grows with a transform, not a layout change');
+    ctx.root.querySelector('.st-bins').dispatch('click', { target: chips[2] });
+    await sleep(150);
+    assert.equal(text(ctx.root.querySelector('.bn-crumbs')), 'System›Job 1›Stage 2', 'straight into that stage');
+  } finally { ctx.done(); }
+});

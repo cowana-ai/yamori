@@ -82,17 +82,26 @@ body.vscode-light .st-bins, body[data-palette="paper"] .st-bins { --bn-chrome: c
 .st-bins .bn-badge.pend { border-color: var(--bn-changed); color: var(--bn-changed); background: var(--bn-changed-bg); }
 .st-bins .bn-badge.stale { border-color: var(--bn-stale); color: var(--bn-stale); border-style: dashed; }
 .st-bins .bn-badge.changed { border-color: var(--bn-changed); color: var(--bn-changed); }
-.st-bins .bn-chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: flex-end; flex: 1; min-height: 0; overflow: hidden; }
-.st-bins .bn-chip { height: 6px; border-radius: 3px; flex: 1; min-width: 22px; max-width: 72px; background: var(--bn-border); }
-.st-bins .bn-chip.pend { background: var(--bn-changed); opacity: 1; }
-.st-bins .bn-chip.here { background: var(--bn-focus); }
+.st-bins .bn-chips { display: flex; gap: 6px; align-items: flex-end; flex: 1; min-height: 0; }
+/* A chip is a tall, quiet hit area; its bar sits at the bottom and grows (transform only) on hover. */
+.st-bins .bn-chips { position: relative; }
+.st-bins .bn-chip { position: relative; flex: 1; min-width: 22px; max-width: 72px; height: 18px; cursor: pointer; --bar: var(--bn-border); }
+.st-bins .bn-chip::before { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 6px; border-radius: 3px; background: var(--bar); transform-origin: 50% 100%; transition: transform .18s cubic-bezier(.25, 1, .5, 1), opacity .18s ease-out; }
+.st-bins .bn-chips:hover .bn-chip::before { opacity: .5; }
+.st-bins .bn-chips .bn-chip:hover::before { opacity: 1; transform: scaleY(2.2); }
+.st-bins .bn-chip-tip { position: absolute; bottom: calc(100% + 4px); left: 0; z-index: 4; max-width: 260px; width: max-content; padding: 5px 9px; border-radius: 4px; background: var(--bn-surface-2); border: 1px solid var(--bn-border); color: var(--bn-ink); font-size: 12px; line-height: 1.35;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, .25); pointer-events: none; opacity: 0; transform: translateY(4px); transition: opacity .16s ease-out, transform .18s cubic-bezier(.25, 1, .5, 1); }
+.st-bins .bn-chip-tip.on { opacity: 1; transform: none; }
+.st-bins .bn-chip-tip b { font-weight: 650; color: var(--accent, var(--bn-ink)); margin-right: 4px; }
+.st-bins .bn-chip.pend { --bar: var(--bn-changed); }
+.st-bins .bn-chip.here { --bar: var(--bn-focus); }
 .st-bins .bn-bin.roomy { padding: 20px 22px 18px; gap: 8px; }
 .st-bins .bn-bin.roomy .bn-kicker { font-size: 11px; }
 .st-bins .bn-bin.roomy .bn-title { font-size: 18px; letter-spacing: -.015em; }
 .st-bins .bn-bin.roomy .bn-gist { font-size: 14px; -webkit-line-clamp: 3; }
 .st-bins .bn-bin.roomy .bn-meta { font-size: 12px; }
 .st-bins .bn-bin.roomy .bn-chips { margin-top: 6px; }
-.st-bins .bn-bin.roomy .bn-chip { height: 7px; }
+.st-bins .bn-bin.roomy .bn-chip::before { height: 7px; }
 .st-bins .bn-bin.compact { padding: 9px 10px 8px; gap: 4px; }
 .st-bins .bn-bin.compact .bn-title { font-size: 13px; -webkit-line-clamp: 1; }
 .st-bins .bn-bin.compact .bn-gist { -webkit-line-clamp: 1; font-size: 12px; }
@@ -344,15 +353,15 @@ body.vscode-high-contrast .st-bins .bn-bin.willchange { outline-width: 2px; }
 .st-bins .bn-bin.hued.bn-container { --wash: color-mix(in oklch, var(--accent) 4%, var(--bn-page)); }
 .st-bins .bn-bin.hued > .bn-kicker, .st-bins .bn-sheet.hued .bn-sheet-head > .bn-kicker { color: var(--accent); }
 .st-bins .bn-bin.hued > .bn-kicker::before, .st-bins .bn-sheet.hued .bn-sheet-head > .bn-kicker::before { content: ''; display: inline-block; width: 7px; height: 7px; margin: 0 8px 1px 0; vertical-align: middle; background: var(--accent); }
-.st-bins .bn-bin.hued .bn-chip { background: color-mix(in oklch, var(--accent) calc(85% - var(--step, 0) * 7%), var(--bn-surface)); }
-.st-bins .bn-bin.hued .bn-chip.pend { background: var(--bn-changed); }
-.st-bins .bn-bin.hued .bn-chip.here { background: var(--bn-focus); }
+.st-bins .bn-bin.hued .bn-chip { --bar: color-mix(in oklch, var(--accent) calc(85% - var(--step, 0) * 7%), var(--bn-surface)); }
+.st-bins .bn-bin.hued .bn-chip.pend { --bar: var(--bn-changed); }
+.st-bins .bn-bin.hued .bn-chip.here { --bar: var(--bn-focus); }
 .st-bins .bn-bin.hued.pending { border-color: var(--bn-changed); background: color-mix(in oklch, var(--bn-changed) 8%, var(--bn-surface)); }
 .st-bins .bn-bin.hued.stale { border-color: var(--bn-stale); }
 .st-bins .bn-bin.hued.here { border-color: var(--bn-focus); }
 .st-bins .bn-kind { display: inline-block; padding: 0 6px; border-radius: 3px; font: 600 10.5px/17px var(--vscode-font-family, system-ui); background: var(--change-bg, var(--bn-surface-2)); color: var(--change-ink, var(--bn-ink)); border: 1px solid var(--change-border, var(--bn-border)); vertical-align: 1px; }
 body[data-palette="paper"] .st-bins .bn-bin.hued, body.vscode-high-contrast .st-bins .bn-bin.hued { --wash: var(--bn-surface); --accent: var(--bn-ink); border-color: var(--bn-border); }
-body[data-palette="paper"] .st-bins .bn-bin.hued .bn-chip, body.vscode-high-contrast .st-bins .bn-bin.hued .bn-chip { background: var(--bn-border); }
+body[data-palette="paper"] .st-bins .bn-bin.hued .bn-chip, body.vscode-high-contrast .st-bins .bn-bin.hued .bn-chip { --bar: var(--bn-border); }
 .st-bins .bn-empty { position: absolute; color: var(--bn-faint); font-size: 12.5px; }
 .st-bins .st-canvas-html.moving { cursor: grabbing; }
 body[data-palette="paper"] .st-bins { --bn-page: var(--read-page); --bn-ink: var(--read-ink); --bn-muted: var(--read-muted); --bn-surface: var(--read-surface); --bn-surface-2: var(--read-hover); --bn-chrome: var(--read-header); --bn-border: color-mix(in srgb, var(--read-border) 55%, var(--read-page)); --bn-focus: var(--read-ink); --bn-link: var(--read-ink); --bn-btn: var(--read-accent); --bn-on-btn: var(--read-on-accent); }
@@ -680,8 +689,14 @@ function createBinsView(env) {
   }
   function binEl(item, rect, { role = 'listitem', siblings = 0, scale } = {}) {
     const classes = ['bn-bin', item.kind, item.method ? 'method' : '', item.flowKind ? 'f-' + item.flowKind : '', item.own ? 'own' : '', faceClass(rect), item.pending ? 'pending' : '', item.here ? 'here' : '', item.stale ? 'stale' : '', ui.changedOnly && !item.pending && !item.changed ? 'bn-dim' : '', ui.flash.has(item.key) ? 'flash' : '', ui.search.counts.has(item.key) ? 'bn-hit' : '', plannedCount(item) ? 'willchange' : ''].filter(Boolean).join(' ');
+    // The job's stages, one bar each: hover grows it and names the stage; a click opens it.
+    // One node per chip (its bar is drawn by CSS) and one hint per row, filled on hover.
     const chips = item.kind === 'job' && item.stages?.length ? h('div', { class: 'bn-chips', 'aria-hidden': 'true' }, item.stages.slice(0, 14).map((stage, index) => {
-      const chip = h('span', { class: 'bn-chip' + (stage.pending ? ' pend' : '') + (hereIn(item.part, stage.id) ? ' here' : ''), title: stage.name }); chip.style.setProperty?.('--step', String(index)); return chip; })) : undefined;
+      const here = hereIn(item.part, stage.id);
+      const chip = h('span', { class: 'bn-chip' + (stage.pending ? ' pend' : '') + (here ? ' here' : ''), data: { bins: 'stageChip', part: item.part, stage: stage.id, n: index + 1, tip: stage.name + (stage.pending ? ' · ' + stage.pending + ' pending' : '') + (here ? ' · here' : '') } });
+      chip.style.setProperty?.('--step', String(index));
+      return chip;
+    }), h('span', { class: 'bn-chip-tip' })) : undefined;
     const node = h('div', { class: classes, role, title: item.kind === 'flow' || item.method ? [item.kicker, item.gist || (item.method ? item.title : '')].filter(Boolean).join(': ') : undefined, tabindex: role === 'listitem' ? '-1' : undefined, 'aria-label': role === 'listitem' ? label(item, siblings) : undefined, 'aria-hidden': role === 'listitem' ? undefined : 'true', data: { bin: item.key, drag: role === 'listitem' ? item.key : undefined } },
       kicker(item) ? h('div', { class: 'bn-kicker' }, kicker(item)) : undefined,
       h('div', { class: 'bn-head' }, h('div', { class: 'bn-title' }, item.title), badges(item)),
@@ -1599,6 +1614,7 @@ function createBinsView(env) {
       else if (what === 'loadDiff') { const part = ui.path.find(node => node.part)?.part; if (part) send('map/change', { req: ++seq, part, id: Number(target.dataset.id) }); }
       else if (what === 'review') review(target.dataset.key);
       else if (what === 'list') toggleList();
+      else if (what === 'stageChip') { if (!canvas.justDropped()) void goPath(['job:' + target.dataset.part, 'stage:' + target.dataset.stage]); }
       else if (what === 'planView') openPlanView();
       else if (what === 'planNote') { ui.planNoting = target.dataset.step; redrawPlan(); el.querySelector?.('textarea[data-plannote]')?.focus?.(); }
       else if (what === 'planNoteCancel') { delete ui.planDrafts?.[ui.planNoting]; ui.planNoting = undefined; redrawPlan(); }
@@ -1658,6 +1674,21 @@ function createBinsView(env) {
   });
   // The plan's sheets again (the Plan view, or the map's planned bins), keeping a note being typed.
   function redrawPlan() { if (editing()) return; if (ui.planView) drawPlanView(); else draw(); }
+  // A stage chip's hint: its number and name, over the chip, kept inside the bin.
+  el.addEventListener('pointerover', event => {
+    const chip = event.target?.closest?.('.bn-chip');
+    if (!chip) return;
+    const row = chip.parentNode, tip = row?.querySelector?.('.bn-chip-tip');
+    if (!tip) return;
+    tip.replaceChildren(h('b', {}, 'Stage ' + chip.dataset.n), textNode(chip.dataset.tip || ''));
+    tip.classList.add('on');
+    const width = tip.offsetWidth || 0, room = row.clientWidth || 0, centre = (chip.offsetLeft || 0) + (chip.offsetWidth || 0) / 2;
+    tip.style.left = Math.max(0, Math.min(room - width, centre - width / 2)) + 'px';
+  });
+  el.addEventListener('pointerout', event => {
+    const chip = event.target?.closest?.('.bn-chip');
+    if (chip && !chip.contains?.(event.relatedTarget)) chip.parentNode?.querySelector?.('.bn-chip-tip')?.classList.remove('on');
+  });
   el.addEventListener('dblclick', event => {
     const bin = event.target.closest?.('[data-bin]');
     if (bin && !bin.classList.contains('sibling') && bin.classList.contains('step')) openFile(bin.dataset.bin);
