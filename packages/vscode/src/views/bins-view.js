@@ -64,7 +64,7 @@ body.vscode-light .st-bins, body[data-palette="paper"] .st-bins { --bn-chrome: c
 .st-bins .st-world-html { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
 .st-bins .bn-status { display: flex; align-items: center; gap: 16px; padding: 4px 14px; border-top: 1px solid var(--bn-hair); font-size: 11.5px; color: var(--bn-muted); }
 .st-bins .bn-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-.st-bins .bn-bin { position: absolute; box-sizing: border-box; display: flex; flex-direction: column; gap: 5px; overflow: hidden; padding: 11px 13px 10px; background: var(--bn-surface); border: 1px solid var(--bn-border); border-left: 4px solid var(--bn-stripe, var(--bn-border)); border-radius: 3px; color: var(--bn-ink); text-align: left; cursor: pointer; transform-origin: 0 0;
+.st-bins .bn-bin { position: absolute; box-sizing: border-box; display: flex; flex-direction: column; gap: 5px; overflow: hidden; padding: 11px 13px 10px; background: var(--bn-surface); border: 1px solid var(--bn-border); border-radius: 3px; color: var(--bn-ink); text-align: left; cursor: pointer; transform-origin: 0 0;
   transition: left .2s ease, top .2s ease, box-shadow .2s ease, border-color .15s ease, background-color .15s ease, opacity .2s ease; }
 .st-bins .bn-bin:hover { border-color: color-mix(in srgb, var(--bn-ink) 32%, var(--bn-border)); background: color-mix(in srgb, var(--bn-ink) 3%, var(--bn-surface)); }
 .st-bins .bn-bin:focus-visible { outline: 1px solid var(--bn-focus); outline-offset: 1px; }
@@ -83,16 +83,16 @@ body.vscode-light .st-bins, body[data-palette="paper"] .st-bins { --bn-chrome: c
 .st-bins .bn-badge.stale { border-color: var(--bn-stale); color: var(--bn-stale); border-style: dashed; }
 .st-bins .bn-badge.changed { border-color: var(--bn-changed); color: var(--bn-changed); }
 .st-bins .bn-chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: flex-end; flex: 1; min-height: 0; overflow: hidden; }
-.st-bins .bn-chip { height: 8px; border-radius: 2px; flex: 1; min-width: 22px; max-width: 72px; background: var(--bn-stripe, var(--bn-faint)); opacity: .55; }
+.st-bins .bn-chip { height: 6px; border-radius: 3px; flex: 1; min-width: 22px; max-width: 72px; background: var(--bn-border); }
 .st-bins .bn-chip.pend { background: var(--bn-changed); opacity: 1; }
-.st-bins .bn-chip.here { box-shadow: 0 0 0 1px var(--bn-focus); opacity: .9; }
+.st-bins .bn-chip.here { background: var(--bn-focus); }
 .st-bins .bn-bin.roomy { padding: 20px 22px 18px; gap: 8px; }
 .st-bins .bn-bin.roomy .bn-kicker { font-size: 11px; }
 .st-bins .bn-bin.roomy .bn-title { font-size: 18px; letter-spacing: -.015em; }
 .st-bins .bn-bin.roomy .bn-gist { font-size: 14px; -webkit-line-clamp: 3; }
 .st-bins .bn-bin.roomy .bn-meta { font-size: 12px; }
 .st-bins .bn-bin.roomy .bn-chips { margin-top: 6px; }
-.st-bins .bn-bin.roomy .bn-chip { height: 10px; }
+.st-bins .bn-bin.roomy .bn-chip { height: 7px; }
 .st-bins .bn-bin.compact { padding: 9px 10px 8px; gap: 4px; }
 .st-bins .bn-bin.compact .bn-title { font-size: 13px; -webkit-line-clamp: 1; }
 .st-bins .bn-bin.compact .bn-gist { -webkit-line-clamp: 1; font-size: 12px; }
@@ -100,8 +100,8 @@ body.vscode-light .st-bins, body[data-palette="paper"] .st-bins { --bn-chrome: c
 .st-bins .bn-bin.tiny { padding: 6px 10px; justify-content: center; }
 .st-bins .bn-bin.tiny .bn-kicker, .st-bins .bn-bin.tiny .bn-gist, .st-bins .bn-bin.tiny .bn-meta, .st-bins .bn-bin.tiny .bn-chips { display: none; }
 .st-bins .bn-bin.tiny .bn-title { font-size: 13px; -webkit-line-clamp: 1; }
-.st-bins .bn-bin.group { background: color-mix(in srgb, var(--bn-page) 40%, var(--bn-surface)); border-style: solid; border-left-style: double; }
-.st-bins .bn-bin.shared { background: transparent; border-style: dashed; border-left: 1px dashed var(--bn-border); }
+.st-bins .bn-bin.group { background: color-mix(in srgb, var(--bn-page) 40%, var(--bn-surface)); }
+.st-bins .bn-bin.shared { background: transparent; border-style: dashed; }
 .st-bins .bn-bin.shared .bn-title { color: var(--bn-muted); }
 .st-bins .bn-bin.pending { border-color: var(--bn-changed); background: color-mix(in srgb, var(--bn-changed) 7%, var(--bn-surface)); box-shadow: var(--bn-glow); }
 .st-bins .bn-bin.here { border-color: var(--bn-focus); box-shadow: 0 0 0 1px var(--bn-focus); }
@@ -150,7 +150,7 @@ body.vscode-high-contrast .st-bins .bn-bin.bn-dim { opacity: .5; background-imag
 .st-bins .bn-scope { display: inline-flex; gap: 6px; margin-left: 8px; flex: none; }
 .st-bins .bn-top-actions { display: inline-flex; align-items: center; gap: 8px; }
 .st-bins button.bn-badge { cursor: pointer; font-family: inherit; }
-.st-bins .bn-review { cursor: default; padding: 16px 18px; gap: 10px; border-left-color: var(--bn-changed); z-index: 5; }
+.st-bins .bn-review { cursor: default; padding: 16px 18px; gap: 10px; z-index: 5; }
 .st-bins .bn-review:hover { background: var(--bn-surface); }
 .st-bins .bn-review-list { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 16px; padding-right: 4px; }
 .st-bins .bn-change { display: flex; flex-direction: column; gap: 8px; padding-bottom: 14px; border-bottom: 1px solid var(--bn-hair); }
@@ -220,7 +220,7 @@ body[data-palette="paper"] .st-bins .bn-t-var, body[data-palette="paper"] .st-bi
 .st-bins .bn-bin.flow { min-width: 0; }
 .st-bins .bn-bin.flow .bn-kicker { text-transform: none; letter-spacing: 0; font-size: 11px; color: var(--bn-t-type); }
 .st-bins .bn-bin.flow .bn-title { font-family: var(--bn-mono); font-size: 13.5px; font-weight: 600; color: var(--bn-t-var); }
-.st-bins .bn-bin.f-in, .st-bins .bn-bin.f-out { background: transparent; border-style: dashed; border-left-style: solid; }
+.st-bins .bn-bin.f-in, .st-bins .bn-bin.f-out { background: transparent; border-style: dashed; }
 .st-bins .bn-bin.f-in .bn-kicker, .st-bins .bn-bin.f-out .bn-kicker { color: var(--bn-muted); }
 .st-bins .bn-bin.f-merge .bn-title { font-size: 18px; }
 .st-bins .bn-bin.f-op .bn-title { color: var(--bn-t-fn); }
@@ -264,12 +264,12 @@ body[data-palette="paper"] .st-bins .bn-t-var, body[data-palette="paper"] .st-bi
 .st-bins .bn-plan-toggle { gap: 7px; }
 .st-bins .bn-plan-toggle[aria-pressed="true"] { border-color: var(--bn-plan); color: var(--bn-plan); background: color-mix(in srgb, var(--bn-plan) 10%, transparent); }
 .st-bins .bn-plan-dot { width: 8px; height: 8px; border-radius: 50%; border: 1.5px dashed currentColor; }
-.st-bins .bn-review.bn-planned { border-left-color: var(--bn-plan); border-color: color-mix(in srgb, var(--bn-plan) 45%, var(--bn-border)); outline: none; }
+.st-bins .bn-review.bn-planned { border: 1px solid var(--bn-border); outline: none; }
 .st-bins .bn-planstep { display: flex; flex-direction: column; gap: 6px; padding: 10px 0 12px; border-bottom: 1px solid var(--bn-hair); }
 .st-bins .bn-planstep:last-child { border-bottom: 0; }
 .st-bins .bn-planstep-title { font-size: 13px; }
-.st-bins .bn-plan-head { color: var(--bn-plan); margin-top: 10px; }
-.st-bins .bn-plan-in-file { margin: 8px 0 6px; padding: 4px 12px 4px; border-left: 2px dashed var(--bn-plan); }
+.st-bins .bn-plan-head { margin-top: 10px; }
+.st-bins .bn-plan-in-file { margin: 8px 0 6px; padding: 4px 0; }
 body.vscode-high-contrast .st-bins .bn-bin.willchange { outline-width: 2px; }
 .st-bins .bn-planview { position: absolute; inset: 0; display: flex; flex-direction: column; background: var(--bn-page); }
 .st-bins .bn-planview[hidden] { display: none; }
@@ -285,7 +285,7 @@ body.vscode-high-contrast .st-bins .bn-bin.willchange { outline-width: 2px; }
 .st-bins .bn-pl-split.stacked .bn-pl-side { flex: 1; border-left: 0; border-top: 1px solid var(--bn-hair); }
 .st-bins .bn-pl-summary > summary { cursor: pointer; color: var(--bn-link); font-size: 12.5px; }
 .st-bins .bn-pl-summary .bn-sum { margin: 8px 0 0; }
-.st-bins .bn-pl-card { border: 1px solid var(--bn-border); border-left: 4px solid var(--change-border, var(--bn-border)); border-radius: 3px; background: var(--bn-surface); }
+.st-bins .bn-pl-card { border: 1px solid var(--bn-border); border-radius: 3px; background: var(--bn-surface); }
 .st-bins .bn-pl-card[open] { background: color-mix(in srgb, var(--bn-ink) 2%, var(--bn-surface)); }
 .st-bins .bn-pl-card.done { opacity: .7; }
 .st-bins .bn-pl-sum { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; cursor: pointer; list-style: none; }
@@ -333,7 +333,7 @@ body.vscode-high-contrast .st-bins .bn-bin.willchange { outline-width: 2px; }
 .st-bins .bn-pp .bn-num { width: 1.8em; flex: none; }
 .st-bins .bn-pp-body { flex: 1; min-width: 0; }
 .st-bins .bn-pp-more summary { padding: 2px 10px; color: var(--bn-link); cursor: pointer; font: 12px var(--vscode-font-family, system-ui); }
-.st-bins .bn-plan-note { margin: 0; font-size: 12.5px; white-space: pre-wrap; padding: 6px 8px; border-left: 2px solid var(--bn-plan); background: color-mix(in srgb, var(--bn-plan) 7%, transparent); }
+.st-bins .bn-plan-note { margin: 0; font-size: 12.5px; white-space: pre-wrap; padding: 8px 10px; border-radius: 3px; background: var(--bn-surface-2); }
 .st-bins .bn-plan-noteedit { display: flex; gap: 6px; align-items: flex-start; }
 .st-bins .bn-plan-noteedit textarea { flex: 1; min-height: 30px; resize: vertical; padding: 6px 8px; background: var(--bn-page); border: 1px solid var(--bn-border); border-radius: 3px; font-size: 12.5px; color: var(--bn-ink); }
 .st-bins .bn-plan-noteedit textarea:focus { border-color: var(--bn-focus); }
@@ -343,7 +343,7 @@ body.vscode-high-contrast .st-bins .bn-bin.willchange { outline-width: 2px; }
 .st-bins .st-canvas-html.moving { cursor: grabbing; }
 body[data-palette="paper"] .st-bins { --bn-page: var(--read-page); --bn-ink: var(--read-ink); --bn-muted: var(--read-muted); --bn-surface: var(--read-surface); --bn-surface-2: var(--read-hover); --bn-chrome: var(--read-header); --bn-border: color-mix(in srgb, var(--read-border) 55%, var(--read-page)); --bn-focus: var(--read-ink); --bn-link: var(--read-ink); --bn-btn: var(--read-accent); --bn-on-btn: var(--read-on-accent); }
 body.vscode-high-contrast .st-bins { --bn-border: var(--vscode-contrastBorder, var(--bn-ink)); --bn-glow: none; }
-body.vscode-high-contrast .st-bins .bn-bin { border-width: 2px; border-left-width: 4px; }
+body.vscode-high-contrast .st-bins .bn-bin { border-width: 2px; }
 body.vscode-high-contrast .st-bins .bn-bin.sibling { opacity: .5; }
 @media (prefers-reduced-motion: reduce) { .st-bins * { transition: none !important; animation: none !important; } }
 `;
@@ -355,7 +355,6 @@ function createBinsView(env) {
   const webState = env.webState || { get: () => undefined, set() {} };
   const reducedMotion = () => typeof matchMedia === 'function' && !!matchMedia('(prefers-reduced-motion: reduce)').matches;
   const plural = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
-  const stripe = index => 'var(--st-c' + (((index % 7) + 7) % 7) + ')';
   // Bins that open into a level of their own (stages, steps and files come next).
   const ENTERABLE = new Set(['job', 'group', 'stage', 'step', 'flow']);
   const ENTER_MS = 280;
@@ -661,8 +660,8 @@ function createBinsView(env) {
   }
   function binEl(item, rect, { role = 'listitem', siblings = 0, scale } = {}) {
     const classes = ['bn-bin', item.kind, item.method ? 'method' : '', item.flowKind ? 'f-' + item.flowKind : '', item.own ? 'own' : '', faceClass(rect), item.pending ? 'pending' : '', item.here ? 'here' : '', item.stale ? 'stale' : '', ui.changedOnly && !item.pending && !item.changed ? 'bn-dim' : '', ui.flash.has(item.key) ? 'flash' : '', ui.search.counts.has(item.key) ? 'bn-hit' : '', plannedCount(item) ? 'willchange' : ''].filter(Boolean).join(' ');
-    const chips = item.kind === 'job' && item.stages?.length ? h('div', { class: 'bn-chips', 'aria-hidden': 'true' }, item.stages.slice(0, 14).map((stage, index) => {
-      const chip = h('span', { class: 'bn-chip' + (stage.pending ? ' pend' : '') + (hereIn(item.part, stage.id) ? ' here' : ''), title: stage.name }); chip.style.setProperty?.('--bn-stripe', stripe(index)); return chip; })) : undefined;
+    const chips = item.kind === 'job' && item.stages?.length ? h('div', { class: 'bn-chips', 'aria-hidden': 'true' }, item.stages.slice(0, 14).map(stage => {
+      const chip = h('span', { class: 'bn-chip' + (stage.pending ? ' pend' : '') + (hereIn(item.part, stage.id) ? ' here' : ''), title: stage.name }); return chip; })) : undefined;
     const node = h('div', { class: classes, role, title: item.kind === 'flow' || item.method ? [item.kicker, item.gist || (item.method ? item.title : '')].filter(Boolean).join(': ') : undefined, tabindex: role === 'listitem' ? '-1' : undefined, 'aria-label': role === 'listitem' ? label(item, siblings) : undefined, 'aria-hidden': role === 'listitem' ? undefined : 'true', data: { bin: item.key, drag: role === 'listitem' ? item.key : undefined } },
       kicker(item) ? h('div', { class: 'bn-kicker' }, kicker(item)) : undefined,
       h('div', { class: 'bn-head' }, h('div', { class: 'bn-title' }, item.title), badges(item)),
@@ -670,8 +669,6 @@ function createBinsView(env) {
       chips,
       h('div', { class: 'bn-meta' }, meta(item).filter(Boolean).flatMap((part, index) => index ? [h('span', { 'aria-hidden': 'true' }, '·'), part] : [part])));
     place(node, rect, scale);
-    if (item.kind === 'job' || item.kind === 'stage') node.style.setProperty?.('--bn-stripe', stripe(item.index));
-    if (item.kind === 'step' || item.kind === 'flow') node.style.setProperty?.('--bn-stripe', stripe(item.stageIndex));
     return node;
   }
   function place(node, rect, scale) {
@@ -688,7 +685,6 @@ function createBinsView(env) {
           h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'jump', file: node.ref.split('#')[0], line: anatomyOf(node)?.initLine || node.lines?.[0] || 1, end: '' } }, 'Code')) : undefined),
       isClass(node) && (item.what || item.gist || (node.kind === 'step' && node.what)) ? h('div', { class: 'bn-gist bn-class-gist' }, node.what || item.gist) : undefined);
     place(box, frame.R);
-    if (item.index !== undefined) box.style.setProperty?.('--bn-stripe', stripe(item.kind === 'step' ? item.stageIndex : item.index));
     return box;
   }
   // --- the file level: the step's pseudocode as a document, from map/step (cache only) ---
@@ -756,7 +752,6 @@ function createBinsView(env) {
     if (ui.reveal === node.file && payload?.sections?.length) ui.reveal = undefined;
     const sheet = h('div', { class: ['bn-bin', 'bn-sheet', touching.length ? 'pending' : '', describing.has(node.file) ? 'describing' : ''].filter(Boolean).join(' '), role: 'region', 'aria-label': 'The file for ' + node.title, data: { container: node.key } }, head, doc_);
     place(sheet, frame.R);
-    sheet.style.setProperty?.('--bn-stripe', stripe(node.stageIndex || 0));
     ui.sheet = sheet;
     return sheet;
   }
@@ -1244,7 +1239,7 @@ function createBinsView(env) {
         h('span', { class: 'bn-pl-num', 'aria-hidden': 'true' }, String(number || '•')),
         h('span', { class: 'bn-pl-sumtext' },
           h('b', { class: 'bn-pl-steptitle' }, step.title || 'A plan step'),
-          h('span', { class: 'bn-pl-where' }, (step.file || '').split('/').pop() + (step.startLine && !step.newFile ? ' · ' + step.startLine + (step.endLine && step.endLine !== step.startLine ? '–' + step.endLine : '') : step.newFile ? ' · new file' : '') + (step.after ? ' · pseudocode' : '') + (step.note ? ' · note' : '')),
+          h('span', { class: 'bn-pl-where' }, ({ add: 'Add', remove: 'Remove' }[kind] || 'Change') + ' · ' + (step.file || '').split('/').pop() + (step.startLine && !step.newFile ? ' · ' + step.startLine + (step.endLine && step.endLine !== step.startLine ? '–' + step.endLine : '') : step.newFile ? ' · new file' : '') + (step.after ? ' · pseudocode' : '') + (step.note ? ' · note' : '')),
           open ? undefined : h('span', { class: 'bn-pl-preview' }, step.change || '')),
         h('span', { class: 'bn-badge ' + (step.status === 'done' ? 'changed' : 'planned') }, step.status === 'done' ? 'done' : step.status === 'skipped' ? 'skipped' : 'to do')),
       open ? h('div', { class: 'bn-pl-cardbody' }, planStepBody(step, { openPlan, show })) : undefined);
