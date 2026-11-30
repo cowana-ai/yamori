@@ -218,7 +218,7 @@ function changePayload(db: any, graph: any, part: any, id: any) {
 // The current plan (Plan tab or the agent's own plan mode) placed on the map: each plan
 // step on the mapped steps whose lines it overlaps (else the nearest step in its file),
 // so the bins map can mark what will change. SQLite only; the plan is the panel's.
-function planPayload(db: any, plan: any) {
+function planPayload(db: any, plan: any, { busy, error }: any = {}) {
   if (!plan || !Array.isArray(plan.steps) || !plan.steps.length) return { rev: db.rev(), plan: null };
   const steps = plan.steps.slice(0, 60).map((step: any) => {
     const file = typeof step.file === 'string' ? step.file : '';
@@ -233,9 +233,12 @@ function planPayload(db: any, plan: any) {
     const seen = new Set(), places = [];
     for (const row of hits) { const key = row.part + '\u0000' + row.stage + '\u0000' + row.position; if (!seen.has(key)) { seen.add(key); places.push({ part: row.part, stage: row.stage, position: row.position, symbol: row.symbol }); } }
     return { id: String(step.id || ''), title: clip(step.title, 140), change: clip(step.change, 700), why: clip(step.why, 300), status: step.status || 'todo', file,
-      startLine: from || null, endLine: to || null, ...(step.newFile ? { newFile: true } : {}), places };
+      startLine: from || null, endLine: to || null, ...(step.newFile ? { newFile: true } : {}), places,
+      // Your note on the step, and its pseudocode now and as proposed (the Plan tab's Generate pseudocode).
+      ...(step.note ? { note: clip(step.note, 2000) } : {}), ...(step.before ? { before: clip(step.before, 6000) } : {}), ...(step.after ? { after: clip(step.after, 6000) } : {}) };
   });
-  return { rev: db.rev(), plan: { id: String(plan.id || ''), goal: clip(plan.goal, 300), summary: clip(plan.summary, 700), origin: plan.origin || '', steps } };
+  return { rev: db.rev(), plan: { id: String(plan.id || ''), goal: clip(plan.goal, 300), summary: clip(plan.summary, 700), origin: plan.origin || '', steps },
+    ...(busy?.stage === 'detail' ? { busy: { stage: busy.stage, text: clip(busy.text, 200) } } : {}), ...(error ? { error: clip(error, 400) } : {}) };
 }
 
 // Expand all: today's full part payload, only when asked for.

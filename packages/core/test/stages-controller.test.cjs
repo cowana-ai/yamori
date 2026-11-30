@@ -711,6 +711,23 @@ test('bins map: the current plan is placed on the map (map/plan), the shell sign
     assert.equal(reply.req, 5); assert.equal(reply.plan.goal, 'Retry replies');
     assert.ok(reply.plan.steps[0].places.some(place => place.part === 'email-helper' && place.stage === 'answer' && place.position === step.position), 'a step lands on the mapped step its lines overlap');
     assert.deepEqual(reply.plan.steps[1].places, [], 'a new file has no place yet');
+    // A note and Generate pseudocode go to the panel's own plan code; both move the signature.
+    const calls = [];
+    ctx.map.planNote = async (_entry, id, note) => { calls.push(['note', id, note]); ctx.entry.plans.current.steps[0].note = note; };
+    ctx.map.planDetail = async (_entry, id) => { calls.push(['detail', id]); ctx.entry.plans.current.steps[0].after = 'L1 - Retry'; };
+    await ctx.send({ type: 'planNote', step: 's1', note: 'Only on timeouts.' });
+    await ctx.send({ type: 'planDetail', step: 's1' });
+    assert.deepEqual(calls, [['note', 's1', 'Only on timeouts.'], ['detail', 's1']]);
+    ctx.posted.length = 0;
+    ctx.screen.planChanged(ctx.entry);
+    assert.ok(ctx.posted.some(message => message.type === 'map/shell'), 'a note or new pseudocode moves the plan\'s signature');
+    await ctx.send({ type: 'map/plan', req: 6 });
+    const withNote = ctx.posted.find(message => message.type === 'map/plan' && message.req === 6).plan.steps[0];
+    assert.equal(withNote.note, 'Only on timeouts.'); assert.equal(withNote.after, 'L1 - Retry');
+    ctx.entry.planBusy = { stage: 'detail', text: 'Writing pseudocode for “Retry once”…' };
+    await ctx.send({ type: 'map/plan', req: 7 });
+    assert.match(ctx.posted.find(message => message.type === 'map/plan' && message.req === 7).busy.text, /Writing pseudocode/);
+    ctx.entry.planBusy = undefined;
     let opened = 0; ctx.map.openPlan = async () => { opened++; };
     await ctx.send({ type: 'openPlan', step: 's1' });
     assert.equal(opened, 1, 'Open in Plan asks the panel for the Plan tab');

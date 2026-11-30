@@ -791,3 +791,33 @@ test('the plan on the map: the bins a plan step will change are marked up to the
     assert.ok(ctx.posts.every(post => /^map\//.test(post.type) || post.type === 'openPlan' || post.type === 'layout'), 'no model calls');
   } finally { ctx.done(); }
 });
+
+test('plan steps take your note (saved with the plan) and Generate pseudocode, shown as a diff against today\'s', async () => {
+  const ctx = await deepMap();
+  try {
+    ctx.view.update({ layered: true, bins: true, mapped: true, repo: 'demo', rev: 1, planSig: 'p1:1' });
+    const asked = () => ctx.posts.filter(post => post.type === 'map/plan').at(-1);
+    const plan = { id: 'p1', goal: 'Faster', steps: [{ id: 's1', title: 'Cache the reads', change: 'Keep the last read.', status: 'todo', file: 'model.py', startLine: 11, endLine: 18, places: [{ part: 'j0', stage: 'j0s0', position: 3, symbol: 'fn0_1' }] }] };
+    ctx.view.receive({ type: 'map/plan', req: asked().req, rev: 1, plan });
+    ctx.shell().dispatch('click', { target: ctx.root.querySelector('.bn-plan-toggle') });
+    const step = () => ctx.root.querySelector('.bn-planview').querySelectorAll('.bn-pl-step')[0];
+    const area = step().querySelector('textarea');
+    area.value = 'Only for the eval loop.';
+    ctx.shell().dispatch('input', { target: area });
+    ctx.shell().dispatch('click', { target: step().querySelectorAll('.bn-btn').find(node => node.dataset.bins === 'planNoteSave') });
+    assert.deepEqual(ctx.posts.at(-1), { type: 'planNote', step: 's1', note: 'Only for the eval loop.' });
+    assert.match(text(step().querySelector('.bn-plan-note')), /Only for the eval loop\./);
+    ctx.shell().dispatch('click', { target: step().querySelectorAll('.bn-btn').find(node => node.dataset.bins === 'planDetail') });
+    assert.deepEqual(ctx.posts.at(-1), { type: 'planDetail', step: 's1' });
+    assert.match(text(ctx.root.querySelector('.bn-plan-busy')), /Writing pseudocode for “Cache the reads”/);
+    // The panel saves it: the plan's signature moves, the view asks again and draws the diff.
+    ctx.view.update({ layered: true, bins: true, mapped: true, repo: 'demo', rev: 1, planSig: 'p1:2' });
+    ctx.view.receive({ type: 'map/plan', req: asked().req, rev: 1, plan: { ...plan, steps: [{ ...plan.steps[0], note: 'Only for the eval loop.', before: 'PURPOSE: Read it.\n- Open the file', after: 'L11 PURPOSE: Read it.\nL12 - Open the file\nL13 - Keep it for next time' }] } });
+    const lines = step().querySelectorAll('.bn-pp-line');
+    assert.equal(lines.length, 3);
+    assert.deepEqual(lines.map(node => node.className.includes('diff-add')), [false, false, true], 'the new line is marked added');
+    assert.equal(text(lines[2].querySelector('.bn-pp-src')), 'L13', 'its source line, a peek away');
+    assert.equal(text(step().querySelectorAll('.bn-btn').find(node => node.dataset.bins === 'planDetail')), 'Regenerate pseudocode');
+    assert.equal(ctx.root.querySelector('.bn-plan-busy'), null);
+  } finally { ctx.done(); }
+});

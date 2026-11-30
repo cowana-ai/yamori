@@ -279,7 +279,7 @@ body.vscode-high-contrast .st-bins .bn-bin.willchange { outline-width: 2px; }
 .st-bins .bn-pl-split { flex: 1; min-height: 0; display: flex; }
 .st-bins .bn-pl-canvas { flex: 1; min-width: 0; position: relative; }
 .st-bins .bn-pl-canvas > .st-canvas2 { position: absolute; inset: 0; }
-.st-bins .bn-pl-side { flex: 0 0 clamp(260px, 32%, 420px); overflow: auto; border-left: 1px solid var(--bn-hair); padding: 14px 16px 20px; display: flex; flex-direction: column; gap: 8px; }
+.st-bins .bn-pl-side { flex: 0 0 clamp(300px, 40%, 580px); overflow: auto; border-left: 1px solid var(--bn-hair); padding: 14px 16px 20px; display: flex; flex-direction: column; gap: 8px; }
 .st-bins .bn-pl-title { margin: 0; font-size: 15px; font-weight: 700; word-break: break-word; }
 .st-bins .bn-pl-steps { margin: 4px 0 0; padding-left: 22px; display: flex; flex-direction: column; gap: 14px; }
 .st-bins .bn-pl-step { display: flex; flex-direction: column; gap: 6px; }
@@ -302,6 +302,24 @@ body.vscode-high-contrast .st-bins .bn-bin.willchange { outline-width: 2px; }
 .st-bins .change-add { --change-bg: light-dark(oklch(95% .035 150), oklch(25% .035 150)); --change-ink: light-dark(oklch(34% .08 150), oklch(86% .12 150)); --change-border: light-dark(oklch(65% .11 150), oklch(64% .12 150)); }
 .st-bins .change-remove { --change-bg: light-dark(oklch(95% .03 25), oklch(25% .035 25)); --change-ink: light-dark(oklch(42% .13 25), oklch(86% .1 25)); --change-border: light-dark(oklch(65% .13 25), oklch(65% .13 25)); }
 .st-bins .change-change { --change-bg: light-dark(oklch(96% .06 90), oklch(26% .035 90)); --change-ink: light-dark(oklch(39% .075 75), oklch(90% .12 90)); --change-border: light-dark(oklch(68% .12 85), oklch(70% .12 90)); }
+.st-bins .bn-pp { border: 1px solid var(--bn-border); border-radius: 3px; background: var(--bn-page); font: 12px/18.5px var(--bn-mono); max-height: 320px; overflow: auto; padding: 4px 0 6px; }
+.st-bins .bn-pp-title { display: flex; justify-content: space-between; gap: 8px; padding: 2px 10px 4px; color: var(--bn-muted); font-size: 11px; border-bottom: 1px solid var(--bn-hair); margin-bottom: 4px; }
+.st-bins .bn-pp-heading { padding: 4px 10px 0; font-weight: 650; color: var(--bn-ink); }
+.st-bins .bn-pp-line { display: flex; gap: 8px; padding: 0 10px 0 4px; white-space: pre-wrap; }
+.st-bins .bn-pp-line.diff-add { background: color-mix(in srgb, var(--bn-add) 13%, transparent); }
+.st-bins .bn-pp-line.diff-change { background: color-mix(in srgb, var(--bn-stale) 12%, transparent); }
+.st-bins .bn-pp-sign { width: 1em; flex: none; text-align: center; color: var(--bn-add); }
+.st-bins .bn-pp-line.diff-change .bn-pp-sign { color: var(--bn-stale); }
+.st-bins .bn-pp-src { flex: none; min-width: 3.6em; background: none; border: 0; padding: 0; color: var(--bn-link); font: inherit; cursor: pointer; text-align: right; }
+.st-bins .bn-pp .bn-num { width: 1.8em; flex: none; }
+.st-bins .bn-pp-body { flex: 1; min-width: 0; }
+.st-bins .bn-pp-more summary { padding: 2px 10px; color: var(--bn-link); cursor: pointer; font: 12px var(--vscode-font-family, system-ui); }
+.st-bins .bn-plan-note { margin: 0; font-size: 12.5px; white-space: pre-wrap; padding: 6px 8px; border-left: 2px solid var(--bn-plan); background: color-mix(in srgb, var(--bn-plan) 7%, transparent); }
+.st-bins .bn-plan-noteedit { display: flex; gap: 6px; align-items: flex-start; }
+.st-bins .bn-plan-noteedit textarea { flex: 1; min-height: 30px; resize: vertical; padding: 6px 8px; background: var(--bn-page); border: 1px solid var(--bn-border); border-radius: 3px; font-size: 12.5px; color: var(--bn-ink); }
+.st-bins .bn-plan-noteedit textarea:focus { border-color: var(--bn-focus); }
+.st-bins .bn-plan-actions { flex-wrap: wrap; row-gap: 6px; }
+.st-bins .bn-plan-busy { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--bn-link); padding: 6px 0; }
 .st-bins .bn-empty { position: absolute; color: var(--bn-faint); font-size: 12.5px; }
 .st-bins .st-canvas-html.moving { cursor: grabbing; }
 body[data-palette="paper"] .st-bins { --bn-page: var(--read-page); --bn-ink: var(--read-ink); --bn-muted: var(--read-muted); --bn-surface: var(--read-surface); --bn-surface-2: var(--read-hover); --bn-chrome: var(--read-header); --bn-border: color-mix(in srgb, var(--read-border) 55%, var(--read-page)); --bn-focus: var(--read-ink); --bn-link: var(--read-ink); --bn-btn: var(--read-accent); --bn-on-btn: var(--read-on-accent); }
@@ -766,7 +784,7 @@ function createBinsView(env) {
       // Only the plan lands here: the sheet is the plan's.
       const box = h('div', { class: 'bn-bin bn-review bn-planned willchange', role: 'region', 'aria-label': plural(planned.length, 'plan step') + ' in ' + node.title },
         h('div', { class: 'bn-kicker' }, 'Planned here · ' + planned.length), h('div', { class: 'bn-head' }, h('div', { class: 'bn-title' }, 'What the plan will change in ' + node.title)),
-        data.plan.plan.goal ? h('div', { class: 'bn-by' }, 'Plan: ' + data.plan.plan.goal) : undefined,
+        data.plan.plan.goal ? h('div', { class: 'bn-by' }, 'Plan: ' + data.plan.plan.goal) : undefined, planBusyEl(),
         h('div', { class: 'bn-review-list', data: { wheel: 'own' } }, planned.map(planStepEl)));
       place(box, rect);
       return box;
@@ -1199,10 +1217,55 @@ function createBinsView(env) {
   function planStepEl(step) {
     return h('div', { class: 'bn-planstep', data: { plan: step.id } },
       h('div', { class: 'bn-head' }, h('b', { class: 'bn-planstep-title' }, step.title || 'A plan step'), h('span', { class: 'bn-badges' }, h('span', { class: 'bn-badge planned' }, step.status === 'done' ? 'done' : 'will change'))),
+      planStepBody(step, { openPlan: true }));
+  }
+  // A plan step's body, as the Plan tab shows it: the change, the why, its proposed
+  // pseudocode (a diff against today's, from Generate pseudocode), your note, and actions.
+  function planStepBody(step, { openPlan = false, show = false } = {}) {
+    const busy = data.plan?.busy, draft = ui.planDrafts?.[step.id];
+    return [
       step.change ? rich(h('div', { class: 'bn-sum' }), step.change) : undefined,
       step.why ? h('div', { class: 'bn-by' }, 'Why: ' + step.why) : undefined,
-      h('div', { class: 'bn-meta' }, step.file ? jumpButton(step.file, step.startLine || 1, step.endLine || '', range(step.file, step.startLine, step.endLine) + (step.newFile ? ' (new file)' : ''), { class: 'bn-file bn-chipbtn', title: 'Peek at the code' }) : undefined,
-        h('span', { class: 'bn-spacer' }), h('button', { type: 'button', class: 'bn-link', data: { bins: 'openPlan', step: step.id } }, 'Open in Plan')));
+      step.after ? planPseudocodeEl(step) : undefined,
+      step.note ? h('p', { class: 'bn-plan-note' }, h('span', { class: 'bn-kicker' }, shell().terminalChat ? 'Your comment' : 'Your note'), ' ', step.note) : undefined,
+      h('div', { class: 'bn-plan-noteedit' },
+        h('textarea', { data: { plannote: step.id }, rows: '1', 'aria-label': 'Your note on ' + (step.title || 'this step'), placeholder: shell().terminalChat ? 'Your comment (goes to your agent\u2019s prompt in the terminal)' : 'Your note (kept with the plan)' }, draft ?? ''),
+        h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'planNoteSave', step: step.id }, disabled: !(draft || '').trim() || undefined }, step.note ? 'Add to note' : 'Save note')),
+      h('div', { class: 'bn-meta bn-plan-actions' },
+        step.file ? jumpButton(step.file, step.startLine || 1, step.endLine || '', range(step.file, step.startLine, step.endLine) + (step.newFile ? ' (new file)' : ''), { class: 'bn-file bn-chipbtn', title: 'Peek at the code' }) : undefined,
+        h('span', { class: 'bn-spacer' }),
+        h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'planDetail', step: step.id }, disabled: busy ? true : undefined, title: 'Preview this change as pseudocode (one small AI request, as in the Plan tab)' }, step.after ? 'Regenerate pseudocode' : 'Generate pseudocode'),
+        show && (step.places || []).length ? h('button', { type: 'button', class: 'bn-link', data: { bins: 'planShow', step: step.id } }, 'Show on the map →') : undefined,
+        openPlan ? h('button', { type: 'button', class: 'bn-link', data: { bins: 'openPlan', step: step.id } }, 'Open in Plan') : undefined)];
+  }
+  // Proposed pseudocode, marked against today's: + added, ~ changed; L-numbers peek at the code.
+  function planPseudocodeEl(step) {
+    const kit = planKit(), diff = kit?.planPseudocodeDiff ? kit.planPseudocodeDiff(step.after, step) : { lines: String(step.after).split(/\r?\n/).map(text => ({ text, change: '' })), removed: 0 };
+    const rows = [];
+    let number = 0;
+    for (const { text: raw, change } of diff.lines) {
+      if (!raw.trim()) continue;
+      if (/^##\s/.test(raw)) { rows.push(h('div', { class: 'bn-pp-heading' }, raw.replace(/^##\s*/, ''))); continue; }
+      const match = raw.match(/^L(\d+)(?:[–-](\d+))?\s+(.*)$/), clean = match ? match[3] : raw;
+      const marker = match && !step.newFile ? jumpButton(step.file, match[1], match[2] || '', 'L' + match[1] + (match[2] ? '–' + match[2] : ''), { class: 'bn-pp-src', title: 'Peek at this code' }) : h('span', { class: 'bn-num' }, String(++number));
+      const row = h('div', { class: 'bn-pp-line' + (change ? ' diff-' + change : '') }, h('span', { class: 'bn-pp-sign', 'aria-label': change === 'add' ? 'Added line' : change === 'change' ? 'Changed line' : undefined }, change === 'add' ? '+' : change === 'change' ? '~' : ''), marker);
+      const body = h('span', { class: 'bn-pp-body' });
+      body.style.paddingInlineStart = Math.min(clean.length - clean.trimStart().length, 32) * 0.5 + 'em';
+      rich(body, clean.trimStart());
+      row.append(body);
+      rows.push(row);
+    }
+    const shown = rows.slice(0, 12), more = rows.slice(12);
+    return h('div', { class: 'bn-pp', data: { wheel: 'own' }, 'aria-label': 'Proposed pseudocode for ' + (step.title || 'this step') },
+      h('div', { class: 'bn-pp-title' }, h('span', {}, '❯ proposed pseudocode'), diff.removed ? h('span', { class: 'bn-hint' }, diff.removed + (diff.removed === 1 ? ' line removed' : ' lines removed')) : undefined),
+      shown, more.length ? h('details', { class: 'bn-pp-more' }, h('summary', {}, 'Show ' + more.length + ' more lines'), more) : undefined);
+  }
+  // The Plan tab writing pseudocode (Generate pseudocode): its progress, or what went wrong.
+  function planBusyEl() {
+    const busy = data.plan?.busy, error = data.plan?.error;
+    if (busy) return h('div', { class: 'bn-plan-busy', role: 'status' }, h('span', { class: 'bn-pulse', 'aria-hidden': 'true' }), busy.text || 'Writing proposed pseudocode…');
+    if (error) return h('p', { class: 'bn-notice error', role: 'alert' }, error);
+    return undefined;
   }
   function planToggle() {
     const plan = data.plan?.plan;
@@ -1215,7 +1278,7 @@ function createBinsView(env) {
   // planCanvasLayout from guide.js): each idea of the plan, tied to the files it changes;
   // file cards tinted by kind (add, change, remove) with their step numbers; a file or an
   // idea lists its plan steps beside the canvas, each one a click from its bin on the map ---
-  const planKit = () => typeof planCanvasLayout === 'function' ? { proposalKind, planIdeaGraph, planFileHeight, planFilePathLines, planCanvasLayout } : typeof require === 'function' ? require('./guide') : undefined;
+  const planKit = () => typeof planCanvasLayout === 'function' ? { proposalKind, planIdeaGraph, planFileHeight, planFilePathLines, planCanvasLayout, planPseudocodeDiff: typeof planPseudocodeDiff === 'function' ? planPseudocodeDiff : undefined } : typeof require === 'function' ? require('./guide') : undefined;
   let planScene;
   function planCanvasScene() {
     if (planScene) return planScene;
@@ -1299,15 +1362,13 @@ function createBinsView(env) {
     return h('aside', { class: 'bn-pl-side', data: { wheel: 'own' }, 'aria-label': title },
       h('div', { class: 'bn-kicker' }, pick ? (pick.file ? 'File' : 'Idea') + ' · ' + plural(steps.length, 'step') : plural(plan.steps.length, 'step')),
       h('h3', { class: 'bn-pl-title' }, title),
+      planBusyEl(),
       !pick && plan.summary ? rich(h('p', { class: 'bn-sum' }), plan.summary) : undefined,
       h('ol', { class: 'bn-pl-steps' }, steps.map(step => {
         const number = plan.steps.indexOf(step) + 1, placed = (step.places || []).length;
         return h('li', { class: 'bn-pl-step', value: String(number) },
           h('div', { class: 'bn-head' }, h('b', {}, step.title || 'A step'), h('span', { class: 'bn-badges' }, h('span', { class: 'bn-badge' + (step.status === 'done' ? ' changed' : ' planned') }, step.status || 'todo'))),
-          step.change ? rich(h('div', { class: 'bn-sum' }), step.change) : undefined,
-          step.why ? h('div', { class: 'bn-by' }, 'Why: ' + step.why) : undefined,
-          h('div', { class: 'bn-meta' }, step.file ? jumpButton(step.file, step.startLine || 1, step.endLine || '', range(step.file, step.startLine, step.endLine) + (step.newFile ? ' (new)' : ''), { class: 'bn-file bn-chipbtn' }) : undefined,
-            h('span', { class: 'bn-spacer' }), placed ? h('button', { type: 'button', class: 'bn-link', data: { bins: 'planShow', step: step.id } }, 'Show on the map →') : h('span', { class: 'bn-hint' }, 'Not on the map yet')));
+          planStepBody(step, { show: true }), placed ? undefined : h('span', { class: 'bn-hint' }, 'Not on the map yet'));
       })));
   }
   function planDrag(id, dx, dy) {
@@ -1490,6 +1551,11 @@ function createBinsView(env) {
       else if (what === 'review') review(target.dataset.key);
       else if (what === 'list') toggleList();
       else if (what === 'planView') openPlanView();
+      else if (what === 'planNoteSave') {
+        const id = target.dataset.step, step = data.plan?.plan?.steps?.find(item => item.id === id), text = String(ui.planDrafts?.[id] || '').trim();
+        if (step && text) { send('planNote', { step: id, note: step.note ? step.note + '\n' + text : text }); step.note = step.note ? step.note + '\n' + text : text; delete ui.planDrafts[id]; announce('Note saved with the plan' + (shell().terminalChat ? ' and typed into your agent\u2019s prompt' : '')); redrawPlan(); }
+      }
+      else if (what === 'planDetail') { send('planDetail', { step: target.dataset.step }); data.plan = { ...data.plan, busy: { stage: 'detail', text: 'Writing pseudocode for \u201c' + (data.plan?.plan?.steps?.find(item => item.id === target.dataset.step)?.title || 'this step') + '\u201d…' } }; announce('Writing proposed pseudocode (one small AI request)'); redrawPlan(); }
       else if (what === 'planClose') openPlanView(false);
       else if (what === 'planShow') void showPlanStep(target.dataset.step);
       else if (what === 'planToggle') { ui.showPlan = !ui.showPlan; draw(); announce(ui.showPlan ? 'Showing what the plan will change' : 'Plan marks hidden'); }
@@ -1525,7 +1591,13 @@ function createBinsView(env) {
     const field = world.querySelector?.('textarea[data-why]');
     if (field && el.contains?.(doc().activeElement)) field.focus?.({ preventScroll: true });
   }
-  el.addEventListener('input', event => { const id = event.target?.dataset?.why; if (id) decisions.drafts[Number(id)] = event.target.value; });
+  el.addEventListener('input', event => {
+    const id = event.target?.dataset?.why; if (id) decisions.drafts[Number(id)] = event.target.value;
+    const step = event.target?.dataset?.plannote;
+    if (step) { (ui.planDrafts ||= {})[step] = event.target.value; const save = event.target.parentNode?.querySelector?.('[data-bins="planNoteSave"]'); if (save) save.disabled = !event.target.value.trim(); }
+  });
+  // The plan's sheets again (the Plan view, or the map's planned bins), keeping a note being typed.
+  function redrawPlan() { if (editing()) return; if (ui.planView) drawPlanView(); else draw(); }
   el.addEventListener('dblclick', event => {
     const bin = event.target.closest?.('[data-bin]');
     if (bin && !bin.classList.contains('sibling') && bin.classList.contains('step')) openFile(bin.dataset.bin);
@@ -1552,7 +1624,7 @@ function createBinsView(env) {
   });
 
   // Someone is typing a note: keep the sheet (its draft is kept anyway).
-  const editing = () => { const active = doc().activeElement; return !!active?.dataset?.why && el.contains?.(active); };
+  const editing = () => { const active = doc().activeElement; return !!(active?.dataset?.why || active?.dataset?.plannote) && el.contains?.(active); };
   // More pending changes than before: flash the jobs that got them and say so.
   function noticeChanges() {
     const now = new Map(partsList().map(part => [part.id, Number(part.pending) || 0]));
@@ -1638,8 +1710,7 @@ function createBinsView(env) {
         data.plan = message;
         // Its steps' parts: the step marks need their rows.
         for (const part of new Set((message.plan?.steps || []).flatMap(step => (step.places || []).map(place => place.part)))) want('steps', { part });
-        if (!editing()) draw();
-        if (ui.planView) drawPlanView();
+        if (!editing()) { draw(); if (ui.planView) drawPlanView(); }
         return;
       }
       else if (kind === 'layers' && message.part) { data.layers[message.part] = message; if (!editing()) { request(ui.path); draw(); } return; }

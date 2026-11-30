@@ -1692,7 +1692,7 @@ const stagesClient = () => `const createCanvas = ${createCanvas.toString()};\nco
 // page; the project panel's page defines them itself.
 function planClient() {
   const guide = require('./guide');
-  return ['proposalKind', 'planIdeaGraph', 'planFilePathLines', 'planFileHeight', 'planCanvasLayout'].map(name => 'const ' + name + ' = ' + guide[name].toString() + ';').join('\n');
+  return ['proposalKind', 'planPseudocodeDiff', 'planIdeaGraph', 'planFilePathLines', 'planFileHeight', 'planCanvasLayout'].map(name => 'const ' + name + ' = ' + guide[name].toString() + ';').join('\n');
 }
 // A standalone page (previews and tests); in VS Code the project panel hosts it.
 function stagesHTML() {

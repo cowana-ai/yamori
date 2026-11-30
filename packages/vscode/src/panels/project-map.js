@@ -1168,6 +1168,9 @@ module.exports = function projectMapPanel({ engine, vscode, setting, cliPathFor,
       sourceColumn: (entry, uri) => sourceColumn(entry, uri),
       // The Plan tab, from the bins map (a planned bin's "Open in Plan").
       openPlan: entry => { entry.viewRequest = { view: 'plan', token: Date.now() }; post(entry); },
+      // From the bins map's Plan view: a note on a step (as the Plan tab saves it), and its pseudocode.
+      planNote: (entry, id, note) => { const plan = currentPlan(entry); if (!plan?.steps.some(step => step.id === id)) return; planEdit(entry, { ...plan, steps: plan.steps.map(step => step.id === id ? { ...step, note } : step) }); post(entry); },
+      planDetail: (entry, id) => planDetail(entry, id),
       openFlow: (entry, rel, line) => entry.graph?.files[rel] ? api.commands.executeCommand('yamori.openAt', fileUri(entry, rel).toString(), line) : undefined,
       async gitHead(entry) {
         const info = entry.git || await project.gitInfo(entry.root.fsPath);
