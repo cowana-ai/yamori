@@ -60,7 +60,7 @@ function stepsPayload(db: any, graph: any, explanations: any, part: any) {
 function partsPayload(view: any, rev: any) {
   const cut = (text: any, n: any) => { text = String(text || ''); return text.length > n ? text.slice(0, n - 1) + '…' : text; };
   return { rev,
-    parts: view.parts.map((part: any) => ({ id: part.id, name: part.name, summary: cut(part.summary, 220), folder: part.folder, files: part.files, pending: part.pending || 0, stale: part.stale || 0, outdated: !!part.outdated,
+    parts: view.parts.map((part: any) => ({ id: part.id, name: part.name, summary: cut(part.summary, 220), folder: part.folder, files: part.files, ...(part.entry?.file ? { entry: part.entry.file } : {}), pending: part.pending || 0, stale: part.stale || 0, outdated: !!part.outdated,
       stages: part.stages.map((stage: any) => ({ id: stage.id, name: cut(stage.name, 40) })),
       behaviors: Object.fromEntries(['ai', 'decides', 'asks', 'writes'].filter(kind => part.behaviors?.[kind]).map(kind => [kind, part.behaviors[kind]])) })),
     links: (view.links || []).map((link: any) => ({ from: link.from, to: link.to, label: cut(link.label, 60) })),

@@ -5,6 +5,7 @@
 // move to packages/web as it is. In the webview these functions come from the page
 // script (stagesClient); in Node from their modules.
 const { createCanvas } = require('./canvas');
+const { BIN_CAPS, groupBins, binGrid, fitRect } = require('./bins-group');
 
 // The styles, added to the panel page after STAGES_STYLE. Colours are roles mapped
 // onto VS Code tokens (spec §7); no raw hex in the map itself.
@@ -61,7 +62,62 @@ body.vscode-light .st-bins, body[data-palette="paper"] .st-bins { --bn-chrome: c
 .st-bins .st-world-html { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
 .st-bins .bn-status { display: flex; align-items: center; gap: 16px; padding: 4px 14px; border-top: 1px solid var(--bn-hair); font-size: 11.5px; color: var(--bn-muted); }
 .st-bins .bn-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.st-bins .bn-bin { position: absolute; box-sizing: border-box; display: flex; flex-direction: column; gap: 5px; overflow: hidden; padding: 11px 13px 10px; background: var(--bn-surface); border: 1px solid var(--bn-border); border-left: 4px solid var(--bn-stripe, var(--bn-border)); border-radius: 3px; color: var(--bn-ink); text-align: left; cursor: pointer; transform-origin: 0 0;
+  transition: left .2s ease, top .2s ease, box-shadow .2s ease, border-color .15s ease, background-color .15s ease, opacity .2s ease; }
+.st-bins .bn-bin:hover { border-color: color-mix(in srgb, var(--bn-ink) 32%, var(--bn-border)); background: color-mix(in srgb, var(--bn-ink) 3%, var(--bn-surface)); }
+.st-bins .bn-bin:focus-visible { outline: 1px solid var(--bn-focus); outline-offset: 1px; }
+.st-bins .bn-kicker { font: 600 10.5px/1.6 var(--bn-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--bn-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.st-bins .bn-head { display: flex; gap: 8px; align-items: baseline; min-width: 0; }
+.st-bins .bn-title { font-weight: 650; font-size: 14.5px; line-height: 1.25; letter-spacing: -.01em; color: var(--bn-ink); min-width: 0; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.st-bins .bn-gist { font-size: 12.5px; line-height: 1.45; color: var(--bn-muted); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.st-bins .bn-meta { display: flex; gap: 8px; align-items: center; margin-top: auto; font-size: 11px; color: var(--bn-muted); white-space: nowrap; min-width: 0; }
+.st-bins .bn-file { font-family: var(--bn-mono); font-size: 11px; overflow: hidden; text-overflow: ellipsis; }
+.st-bins .bn-badges { margin-left: auto; display: flex; gap: 6px; flex: none; align-items: center; }
+.st-bins .bn-badge { font-weight: 600; font-size: 10.5px; line-height: 1; padding: 3px 6px; border-radius: 2px; border: 1px solid var(--bn-border); color: var(--bn-muted); white-space: nowrap; background: transparent; }
+.st-bins .bn-badge.here { border-color: var(--bn-focus); color: var(--bn-link); background: var(--bn-here-bg); }
+.st-bins .bn-badge.pend { border-color: var(--bn-changed); color: var(--bn-changed); background: var(--bn-changed-bg); }
+.st-bins .bn-badge.stale { border-color: var(--bn-stale); color: var(--bn-stale); border-style: dashed; }
+.st-bins .bn-badge.changed { border-color: var(--bn-changed); color: var(--bn-changed); }
+.st-bins .bn-chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: flex-end; flex: 1; min-height: 0; overflow: hidden; }
+.st-bins .bn-chip { height: 8px; border-radius: 2px; flex: 1; min-width: 22px; max-width: 72px; background: var(--bn-stripe, var(--bn-faint)); opacity: .55; }
+.st-bins .bn-chip.pend { background: var(--bn-changed); opacity: 1; }
+.st-bins .bn-chip.here { box-shadow: 0 0 0 1px var(--bn-focus); opacity: .9; }
+.st-bins .bn-bin.roomy { padding: 20px 22px 18px; gap: 8px; }
+.st-bins .bn-bin.roomy .bn-kicker { font-size: 11px; }
+.st-bins .bn-bin.roomy .bn-title { font-size: 18px; letter-spacing: -.015em; }
+.st-bins .bn-bin.roomy .bn-gist { font-size: 14px; -webkit-line-clamp: 3; }
+.st-bins .bn-bin.roomy .bn-meta { font-size: 12px; }
+.st-bins .bn-bin.roomy .bn-chips { margin-top: 6px; }
+.st-bins .bn-bin.roomy .bn-chip { height: 10px; }
+.st-bins .bn-bin.compact { padding: 9px 10px 8px; gap: 4px; }
+.st-bins .bn-bin.compact .bn-title { font-size: 13px; -webkit-line-clamp: 1; }
+.st-bins .bn-bin.compact .bn-gist { -webkit-line-clamp: 1; font-size: 12px; }
+.st-bins .bn-bin.compact .bn-chips { display: none; }
+.st-bins .bn-bin.tiny { padding: 6px 10px; justify-content: center; }
+.st-bins .bn-bin.tiny .bn-kicker, .st-bins .bn-bin.tiny .bn-gist, .st-bins .bn-bin.tiny .bn-meta, .st-bins .bn-bin.tiny .bn-chips { display: none; }
+.st-bins .bn-bin.tiny .bn-title { font-size: 13px; -webkit-line-clamp: 1; }
+.st-bins .bn-bin.group { background: color-mix(in srgb, var(--bn-page) 40%, var(--bn-surface)); border-style: solid; border-left-style: double; }
+.st-bins .bn-bin.shared { background: transparent; border-style: dashed; border-left: 1px dashed var(--bn-border); }
+.st-bins .bn-bin.shared .bn-title { color: var(--bn-muted); }
+.st-bins .bn-bin.pending { border-color: var(--bn-changed); background: color-mix(in srgb, var(--bn-changed) 7%, var(--bn-surface)); box-shadow: var(--bn-glow); }
+.st-bins .bn-bin.here { border-color: var(--bn-focus); box-shadow: 0 0 0 1px var(--bn-focus); }
+.st-bins .bn-bin.pending.here { box-shadow: var(--bn-glow), 0 0 0 1px var(--bn-focus); }
+.st-bins .bn-bin.stale { border-style: dashed; border-color: var(--bn-stale); }
+.st-bins .bn-bin.uses { border-color: var(--bn-link); }
+.st-bins .bn-bin.sibling { opacity: .22; pointer-events: none; transition: none; }
+.st-bins .bn-bin.bn-container { cursor: default; background: color-mix(in srgb, var(--bn-page) 62%, var(--bn-surface)); padding: 18px 22px; overflow: visible; }
+.st-bins .bn-bin.bn-container:hover { border-color: var(--bn-border); background: color-mix(in srgb, var(--bn-page) 62%, var(--bn-surface)); }
+.st-bins .bn-bin.bn-container.pending, .st-bins .bn-bin.bn-container.pending:hover { border-color: var(--bn-changed); }
+.st-bins .bn-bin.bn-container.here { border-color: var(--bn-border); box-shadow: none; }
+.st-bins .bn-bin.bn-container .bn-kicker { font-size: 11px; }
+.st-bins .bn-bin.bn-container .bn-title { font-size: 17px; font-weight: 700; -webkit-line-clamp: 1; }
+.st-bins .bn-bin.bn-enter { animation: bn-in .18s ease-out both; }
+@keyframes bn-in { from { opacity: 0; transform: scale(.985); } to { opacity: 1; transform: none; } }
+.st-bins .bn-empty { position: absolute; color: var(--bn-faint); font-size: 12.5px; }
+.st-bins .st-canvas-html.moving { cursor: grabbing; }
 body.vscode-high-contrast .st-bins { --bn-border: var(--vscode-contrastBorder, var(--bn-ink)); --bn-glow: none; }
+body.vscode-high-contrast .st-bins .bn-bin { border-width: 2px; border-left-width: 4px; }
+body.vscode-high-contrast .st-bins .bn-bin.sibling { opacity: .5; }
 @media (prefers-reduced-motion: reduce) { .st-bins * { transition: none !important; animation: none !important; } }
 `;
 
@@ -70,11 +126,30 @@ function createBinsView(env) {
   const raf = typeof requestAnimationFrame === 'function' ? requestAnimationFrame : callback => setTimeout(callback, 16);
   const shell = () => env.getState() || {};
   const webState = env.webState || { get: () => undefined, set() {} };
-  const reducedMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
-  // Where the view is: [] is the system; later levels add { kind, id } nodes.
-  const ui = { path: [] };
+  const reducedMotion = () => typeof matchMedia === 'function' && !!matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const plural = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
+  const stripe = index => 'var(--st-c' + (((index % 7) + 7) % 7) + ')';
+  // Bins that open into a level of their own (stages, steps and files come next).
+  const ENTERABLE = new Set(['job', 'group']);
+  const ENTER_MS = 280;
+  // What the view knows (map/* replies) and where it is. path: the bins entered, from
+  // the system down: { key, kind, title, part?, stage?, position?, members? }.
+  const data = { rev: undefined, parts: undefined, sys: {}, steps: {}, here: undefined };
+  const ui = { path: [], frame: undefined, animating: false, semanticAt: 0, landed: false, focusKey: undefined, press: undefined };
 
-  // --- chrome: breadcrumb, toolbar, legend, the canvas, a status line ---
+  // --- map/* requests: one in flight per layer, a reply older than the latest is dropped ---
+  let seq = 1000000;
+  const latest = {}, inflight = {};
+  const keyOf = (kind, value = {}) => kind + '|' + [value.part, value.stage, value.position].filter(item => item !== undefined && item !== null).join('|');
+  const have = (kind, value) => { const hit = kind === 'parts' ? data.parts : kind === 'system' ? data.sys[value.part] : kind === 'steps' ? data.steps[value.part] : undefined; return hit && (data.rev === undefined || hit.rev === data.rev) ? hit : undefined; };
+  function want(kind, value = {}) {
+    const key = keyOf(kind, value);
+    if (have(kind, value) || (key in inflight && inflight[key] === data.rev)) return;
+    const req = ++seq; latest[key] = req; inflight[key] = data.rev;
+    send('map/' + kind, { req, ...value });
+  }
+
+  // --- chrome ---
   const crumbs = h('nav', { class: 'bn-crumbs', 'aria-label': 'Location' });
   const notices = h('div', { class: 'bn-notices' });
   const back = h('button', { class: 'bn-btn', type: 'button', data: { bins: 'back' }, title: 'Zoom out one level (Esc)' }, 'Back');
@@ -84,72 +159,335 @@ function createBinsView(env) {
   const legend = h('div', { class: 'bn-legend' },
     h('span', {}, h('i', { class: 'bn-lg here' }), 'You are here'), h('span', {}, h('i', { class: 'bn-lg pend' }), 'Pending change'), h('span', {}, h('i', { class: 'bn-lg stale' }), 'Needs update'),
     h('span', { class: 'bn-spacer' }), h('span', { class: 'bn-hint' }, 'Drag a bin to rearrange · drag empty space to pan · scroll to zoom'));
-  const status = h('div', { class: 'bn-status' }, h('span', { class: 'bn-where' }), h('span', { class: 'bn-spacer' }), h('span', { class: 'bn-hint' }, 'system › job › stage › step › file'));
+  const where = h('span', { class: 'bn-where' });
+  const status = h('div', { class: 'bn-status' }, where, h('span', { class: 'bn-spacer' }), h('span', { class: 'bn-hint' }, 'system › job › stage › step › file'));
   const live = h('div', { class: 'bn-live', role: 'status', 'aria-live': 'polite' });
-  const canvas = createCanvas({ h, s: env.s, html: true, label: 'Map of the system', minZoom: 0.15, maxZoom: 8, reducedMotion,
-    onTap: () => goBack() });
-  canvas.onFit = () => fitLevel(true);
+  const canvas = createCanvas({ h, s: env.s, html: true, label: 'Map of the system', minZoom: 0.15, maxZoom: 8, reducedMotion, onView, onTap: () => goBack() });
+  canvas.onFit = () => void canvas.setView({ k: 1, x: 0, y: 0 }, { animate: true, ms: 200 });
+  const world = canvas.world;
+  world.setAttribute('role', 'list');
   const el = h('div', { class: 'st-bins' }, notices, h('div', { class: 'bn-top' }, crumbs), toolbar, legend, h('div', { class: 'bn-mapwrap' }, canvas.el), status, live);
-
   const announce = text => { live.textContent = text; };
-  const levelName = () => ui.path.length ? ui.path[ui.path.length - 1].kind : 'system';
-  function drawCrumbs() {
-    const parts = [{ label: 'System', depth: 0 }];
+
+  // --- the nest: each level's bins from the replies (no AI, no file reads) ---
+  const partsList = () => data.parts?.parts || Object.values(data.sys).find(item => item?.parts)?.parts || [];
+  const partOf = id => partsList().find(part => part.id === id);
+  const hereIn = (part, stage) => !!data.here && data.here.part === part && (stage === undefined || data.here.stage === stage);
+  function jobsOf() {
+    return partsList().map((part, index) => ({ key: 'job:' + part.id, kind: 'job', part: part.id, index, title: part.name || part.id, gist: part.summary || '', pending: Number(part.pending) || 0, stale: Number(part.stale) || 0,
+      here: hereIn(part.id), file: part.entry, stages: (data.sys[part.id]?.stages || part.stages || []).map(stage => ({ id: stage.id, name: stage.name, pending: Number(stage.pending) || 0 })), count: (part.stages || []).length || data.sys[part.id]?.stages?.length || 0 }));
+  }
+  function stagesOf(part) {
+    const sys = data.sys[part];
+    const cards = sys?.stages || (partOf(part)?.stages || []).map((stage, position) => ({ id: stage.id, position, name: stage.name }));
+    return cards.map((card, index) => ({ key: 'stage:' + card.id, kind: 'stage', part, stage: card.id, index, title: card.name, gist: card.gist || '', pending: Number(card.pending) || 0, stale: !!card.stale, pinned: !!card.pinned,
+      here: hereIn(part, card.id), file: card.files?.[0], count: card.steps, fileCount: card.fileCount, loading: !sys }));
+  }
+  const sharedOf = () => (data.parts?.shared || []).map(box => ({ key: 'shared:' + box.id, kind: 'shared', id: box.id, title: box.name, gist: box.about || box.folder, usedBy: box.usedBy || [], files: box.files }));
+  // The children of a path node (undefined: the system), before grouping.
+  function kidsOf(node) {
+    if (!node) return jobsOf();
+    if (node.kind === 'job') return stagesOf(node.part);
+    if (node.kind === 'group') return node.members || [];
+    return [];
+  }
+  const levelOf = node => !node ? 'system' : node.kind === 'group' ? node.level : node.kind;
+  // Ask for what a level needs; prefetch the next level when idle.
+  function request(path) {
+    want('parts');
+    for (const node of path) if (node.part) { want('system', { part: node.part }); }
+  }
+
+  // --- frames: the entered bin fills the canvas; its children are laid out inside ---
+  const HEAD = { system: 0, job: 74, stage: 74, step: 74, group: 74 };
+  const GRID = {
+    system: { aspect: 1.65, gap: 20, maxW: 720, maxH: 440 },
+    job: { aspect: 1.75, gap: 20, maxW: 560, maxH: 300 },
+    stage: { aspect: 3.2, gap: 12, maxW: 680, maxH: 120, minH: 64, maxCols: 4 },
+    step: { aspect: 3.2, gap: 12, maxW: 680, maxH: 120, minH: 64, maxCols: 4 }
+  };
+  function layoutKids(node, R) {
+    const level = levelOf(node), kids = kidsOf(node), caps = BIN_CAPS[level] || BIN_CAPS.job;
+    const grouped = groupBins(kids, { ...caps, level });
+    const pad = node ? 22 : 0, head = node ? HEAD[node.kind] || 74 : 0;
+    const inner = { x: R.x + pad, y: R.y + head, w: Math.max(60, R.w - pad * 2), h: Math.max(60, R.h - head - pad) };
+    const extra = node ? [] : sharedOf();
+    const all = [...grouped.visible.map(item => item.group ? { ...item, kind: 'group' } : item), ...extra];
+    const options = GRID[level] || GRID.job;
+    const grid = binGrid(all.length, inner.w, inner.h, { maxCols: all.length <= 9 && level !== 'stage' && level !== 'step' ? 3 : 4, ...options });
+    const placed = all.map((item, index) => { const cell = grid.cells[index]; return { item, rect: { x: inner.x + cell.x, y: inner.y + cell.y, w: cell.w, h: cell.h }, home: { x: inner.x + cell.x, y: inner.y + cell.y } }; });
+    return { level, kids: placed, inner, groups: grouped.groups };
+  }
+  function viewport() { const { w, h: height } = canvas.size(); return { w: Math.max(200, w), h: Math.max(160, height) }; }
+  // Every frame from the system down to the path's end: the rect of the entered bin
+  // (fitted), its laid-out children and the map from the frame above to this one.
+  function frames(path) {
+    const { w, h: height } = viewport();
+    const chain = [{ node: undefined, R: { x: 32, y: 32, w: w - 64, h: height - 64 }, T: { s: 1, x: 0, y: 0 } }];
+    chain[0].layout = layoutKids(undefined, chain[0].R);
+    for (const node of path) {
+      const above = chain.at(-1), found = above.layout.kids.find(entry => entry.item.key === node.key);
+      const r = found ? found.rect : { x: above.R.x + above.R.w * 0.3, y: above.R.y + above.R.h * 0.3, w: above.R.w * 0.4, h: above.R.h * 0.4 };
+      const R = fitRect(r.w / r.h, w, height, 32), sc = R.w / r.w;
+      const frame = { node, R, r, T: { s: sc, x: R.x - r.x * sc, y: R.y - r.y * sc }, item: found?.item };
+      frame.layout = layoutKids(node, R);
+      chain.push(frame);
+    }
+    return chain;
+  }
+  const fitK = rect => { const { w, h: height } = viewport(); return Math.min((w - 64) / rect.w, (height - 64) / rect.h); };
+  const fitCamera = rect => { const { w, h: height } = viewport(), k = fitK(rect); return { k, x: (w - rect.w * k) / 2 - rect.x * k, y: (height - rect.h * k) / 2 - rect.y * k }; };
+
+  // --- drawing: the entered bin, its children, and its siblings (faint, scaled) ---
+  function faceClass(rect) { return rect.w >= 400 && rect.h >= 210 ? 'roomy' : rect.h < 58 ? 'tiny' : rect.h < 104 || rect.w < 230 ? 'compact' : ''; }
+  function badges(item) {
+    return h('span', { class: 'bn-badges' },
+      item.pending ? h('span', { class: 'bn-badge pend' }, item.pending + ' pending') : undefined,
+      item.here ? h('span', { class: 'bn-badge here' }, 'here') : undefined,
+      item.stale ? h('span', { class: 'bn-badge stale' }, 'Needs update') : undefined,
+      item.pinned && !item.pending && !item.here ? h('span', { class: 'bn-badge' }, 'pinned') : undefined);
+  }
+  const kicker = item => item.kind === 'job' ? 'Job' : item.kind === 'stage' ? 'Stage ' + (item.index + 1) : item.kind === 'group' ? (item.level === 'system' ? 'Jobs' : item.level === 'job' ? 'Stages' : 'Steps') : item.kind === 'shared' ? 'Shared code' : '';
+  function meta(item) {
+    if (item.kind === 'job') return [plural(item.count, 'stage'), item.file ? h('span', { class: 'bn-file' }, item.file.split('/').pop()) : undefined];
+    if (item.kind === 'stage') return [item.loading ? 'Loading…' : plural(item.count || 0, 'step'), item.file ? h('span', { class: 'bn-file' }, item.file.split('/').pop() + (item.fileCount > 1 ? ' +' + (item.fileCount - 1) : '')) : undefined];
+    if (item.kind === 'group') return [plural(item.members.length, item.level === 'system' ? 'job' : item.level === 'job' ? 'stage' : 'step'), item.why];
+    if (item.kind === 'shared') return ['used by ' + plural(item.usedBy.length, 'job')];
+    return [];
+  }
+  function label(item, siblings) {
+    const level = item.kind === 'stage' ? 'Stage ' + (item.index + 1) + ' of ' + siblings : item.kind === 'job' ? 'Job' : item.kind === 'group' ? 'Group' : 'Shared code';
+    return [level, item.title, item.kind === 'job' ? plural(item.count, 'stage') : item.kind === 'stage' && item.count !== undefined ? plural(item.count, 'step') : item.kind === 'group' ? plural(item.members.length, 'item') + ', grouped as ' + item.why : '',
+      item.here ? 'you are here' : '', item.pending ? item.pending + ' pending' : '', item.stale ? 'needs update' : ''].filter(Boolean).join(', ');
+  }
+  function binEl(item, rect, { role = 'listitem', siblings = 0, scale } = {}) {
+    const classes = ['bn-bin', item.kind, faceClass(rect), item.pending ? 'pending' : '', item.here ? 'here' : '', item.stale ? 'stale' : ''].filter(Boolean).join(' ');
+    const chips = item.kind === 'job' && item.stages?.length ? h('div', { class: 'bn-chips', 'aria-hidden': 'true' }, item.stages.slice(0, 14).map((stage, index) => {
+      const chip = h('span', { class: 'bn-chip' + (stage.pending ? ' pend' : '') + (hereIn(item.part, stage.id) ? ' here' : ''), title: stage.name }); chip.style.setProperty?.('--bn-stripe', stripe(index)); return chip; })) : undefined;
+    const node = h('div', { class: classes, role, tabindex: role === 'listitem' ? '-1' : undefined, 'aria-label': role === 'listitem' ? label(item, siblings) : undefined, 'aria-hidden': role === 'listitem' ? undefined : 'true', data: { bin: item.key, drag: role === 'listitem' ? item.key : undefined } },
+      kicker(item) ? h('div', { class: 'bn-kicker' }, kicker(item)) : undefined,
+      h('div', { class: 'bn-head' }, h('div', { class: 'bn-title' }, item.title), badges(item)),
+      item.gist ? h('div', { class: 'bn-gist' }, item.gist) : undefined,
+      chips,
+      h('div', { class: 'bn-meta' }, meta(item).filter(Boolean).flatMap((part, index) => index ? [h('span', { 'aria-hidden': 'true' }, '·'), part] : [part])));
+    place(node, rect, scale);
+    if (item.kind === 'job' || item.kind === 'stage') node.style.setProperty?.('--bn-stripe', stripe(item.index));
+    return node;
+  }
+  function place(node, rect, scale) {
+    node.style.left = rect.x.toFixed(1) + 'px'; node.style.top = rect.y.toFixed(1) + 'px';
+    node.style.width = (scale ? rect.w / scale : rect.w).toFixed(1) + 'px'; node.style.height = (scale ? rect.h / scale : rect.h).toFixed(1) + 'px';
+    if (scale) node.style.transform = 'scale(' + scale.toFixed(4) + ')';
+  }
+  function containerEl(frame) {
+    const node = frame.node, item = frame.item || { ...node, kind: node.kind };
+    const box = h('div', { class: ['bn-bin', 'bn-container', node.kind, item.pending ? 'pending' : '', item.stale ? 'stale' : ''].filter(Boolean).join(' '), 'aria-hidden': 'true', data: { container: node.key } },
+      h('div', { class: 'bn-kicker' }, kicker(item) || node.kind),
+      h('div', { class: 'bn-head' }, h('div', { class: 'bn-title' }, item.title || node.title), badges(item)));
+    place(box, frame.R);
+    if (item.index !== undefined) box.style.setProperty?.('--bn-stripe', stripe(item.index));
+    return box;
+  }
+  // Rebuild the world for the current path (a level change or new data), camera untouched.
+  function draw({ enter = false } = {}) {
+    const chain = frames(ui.path), frame = chain.at(-1);
+    ui.frame = { chain, frame };
+    const nodes = [];
+    // The entered bin's siblings, scaled from the frame above, faint and inert.
+    if (ui.path.length) {
+      const above = chain.at(-2), T = frame.T;
+      for (const entry of above.layout.kids) if (entry.item.key !== frame.node.key) {
+        const r = entry.rect, rect = { x: T.x + r.x * T.s, y: T.y + r.y * T.s, w: r.w * T.s, h: r.h * T.s };
+        const node = binEl(entry.item, { ...rect, w: r.w * T.s, h: r.h * T.s }, { role: 'presentation', scale: T.s });
+        node.classList.add('sibling'); place(node, rect, T.s); nodes.push(node);
+      }
+      nodes.push(containerEl(frame));
+    }
+    const kids = frame.layout.kids, total = kids.filter(entry => entry.item.kind !== 'shared').length;
+    for (const entry of kids) {
+      const node = binEl(entry.item, entry.rect, { siblings: total });
+      if (enter) node.classList.add('bn-enter');
+      nodes.push(node);
+    }
+    if (!kids.length) nodes.push(Object.assign(h('div', { class: 'bn-empty' }, data.parts || data.sys[frame.node?.part] ? 'Nothing here yet.' : 'Loading…'), {}));
+    if (!kids.length) place(nodes.at(-1), { x: frame.R.x + 24, y: frame.R.y + (frame.node ? 84 : 24), w: 300, h: 24 });
+    world.replaceChildren(...nodes);
+    roving();
+    chrome();
+  }
+  // One bin of the level is in the tab order (the focused one, else the first).
+  function roving() {
+    const bins = currentBins();
+    const keep = bins.find(node => node.dataset.bin === ui.focusKey) || bins[0];
+    for (const node of bins) node.setAttribute('tabindex', node === keep ? '0' : '-1');
+  }
+  const currentBins = () => world.children ? [...world.children].filter(node => node.dataset?.bin && !node.classList.contains('sibling')) : [];
+  function chrome() {
+    const st = shell();
+    const parts = [{ label: 'System', depth: 0 }, ...ui.path.map((node, index) => ({ label: node.title, depth: index + 1 }))];
     crumbs.replaceChildren(...parts.flatMap((part, index) => {
       const last = index === parts.length - 1;
       const button = h('button', { type: 'button', class: last ? 'now' : undefined, data: last ? undefined : { bins: 'crumb', depth: part.depth }, 'aria-current': last ? 'location' : undefined }, part.label);
       return index ? [h('span', { class: 'bn-sep', 'aria-hidden': 'true' }, '›'), button] : [button];
     }));
     back.disabled = !ui.path.length;
-  }
-  function drawNotices() {
-    const st = shell();
     notices.replaceChildren(...[st.error ? h('p', { class: 'bn-notice error', role: 'alert' }, st.error) : undefined,
       st.notice ? h('p', { class: 'bn-notice' }, st.notice) : undefined,
       st.busy ? h('p', { class: 'bn-notice', role: 'status' }, st.busy) : undefined].filter(Boolean));
+    const jobs = partsList(), pending = jobs.reduce((n, part) => n + (Number(part.pending) || 0), 0), node = ui.path.at(-1);
+    where.textContent = [st.repo || 'This project', node ? levelWords(node) : 'System · ' + plural(jobs.length, 'job'), pending ? pending + ' pending' : ''].filter(Boolean).join('  ·  ');
+    canvas.el.setAttribute('aria-label', 'Map of ' + (node ? node.title : st.repo || 'the system') + ', ' + (node ? levelOf(node) : 'system') + ' level');
   }
-  function drawStatus() {
-    status.querySelector('.bn-where').textContent = (shell().repo || 'This project') + '  ·  ' + (ui.path.length ? levelName() : 'System');
+  const levelWords = node => node.kind === 'job' ? 'stages of ' + node.title : node.kind === 'group' ? node.title : node.title;
+
+  // --- moving between levels ---
+  function remember() {
+    const value = webState.get() || {};
+    webState.set({ ...value, bins: { ...(value.bins || {}), path: ui.path.map(node => ({ key: node.key, kind: node.kind, title: node.title, part: node.part, stage: node.stage, position: node.position, level: node.level, members: node.members?.map(item => item.key) })) } });
+    const job = ui.path.find(node => node.kind === 'job'), stage = ui.path.find(node => node.kind === 'stage');
+    if (job) send('map/locate', { req: 0, part: job.part, ...(stage ? { stage: stage.stage } : {}) });
   }
-  // The current level fills the canvas (32 px padding, as fit).
-  function fitLevel(animate = false) {
-    const { w, h: height } = canvas.size();
-    return canvas.setView({ k: 1, x: 0, y: 0 }, { animate: animate && !reducedMotion(), ms: 280 }).then(() => ({ w, h: height }));
+  const nodeOf = item => ({ key: item.key, kind: item.kind, title: item.title, part: item.part, stage: item.stage, position: item.position, level: item.kind === 'group' ? item.level : undefined, members: item.kind === 'group' ? item.members : undefined });
+  async function enter(key, { animate = true } = {}) {
+    const frame = ui.frame?.frame, entry = frame?.layout.kids.find(kid => kid.item.key === key);
+    if (!entry || ui.animating) return;
+    if (entry.item.kind === 'shared') { showUsers(entry.item); return; }
+    if (!ENTERABLE.has(entry.item.kind)) return;
+    ui.animating = true;
+    const arrived = animate ? await canvas.setView(fitCamera(entry.rect), { animate: true, ms: ENTER_MS }) : true;
+    ui.animating = false;
+    if (!arrived) return;
+    ui.path = [...ui.path, nodeOf(entry.item)];
+    ui.focusKey = undefined;
+    request(ui.path);
+    void canvas.setView({ k: 1, x: 0, y: 0 });
+    draw({ enter: animate && !reducedMotion() });
+    remember();
+    announce('Showing ' + (entry.item.kind === 'job' ? 'the stages of ' + entry.item.title : entry.item.title));
+    focusFirst();
   }
-  function goBack() {
-    if (!ui.path.length) return;
-    ui.path = ui.path.slice(0, -1);
-    drawCrumbs(); drawStatus(); void fitLevel(true);
-    announce('Showing ' + levelName());
+  // Up to depth (0: the system), animated from where the camera is now.
+  function goUp(depth) {
+    if (depth >= ui.path.length || ui.animating) return;
+    const chain = ui.frame.chain, cam = canvas.view;
+    // The frame we land in, seen through the frames below it: compose their maps.
+    let T = { s: 1, x: 0, y: 0 };
+    for (let index = depth + 1; index < chain.length; index++) { const t = chain[index].T; T = { s: T.s * t.s, x: t.s * T.x + t.x, y: t.s * T.y + t.y }; }
+    const from = ui.path[depth];
+    ui.path = ui.path.slice(0, depth);
+    ui.focusKey = from.key;
+    request(ui.path);
+    draw();
+    void canvas.setView({ k: cam.k * T.s, x: cam.k * T.x + cam.x, y: cam.k * T.y + cam.y });
+    ui.animating = true;
+    void canvas.setView({ k: 1, x: 0, y: 0 }, { animate: true, ms: ENTER_MS }).then(() => { ui.animating = false; });
+    if (reducedMotion()) ui.animating = false;
+    remember();
+    announce('Showing ' + (ui.path.length ? 'the stages of ' + ui.path.at(-1).title : 'the system'));
+    const bin = currentBins().find(node => node.dataset.bin === from.key);
+    if (bin) { roving(); bin.focus?.({ preventScroll: true }); }
   }
+  const goBack = () => { if (ui.path.length) goUp(ui.path.length - 1); };
+  function focusFirst() { const first = currentBins()[0]; if (first && el.contains?.(doc().activeElement)) first.focus?.({ preventScroll: true }); }
+  const doc = () => el.ownerDocument || { activeElement: undefined };
+  function showUsers(box) {
+    for (const node of currentBins()) node.classList.toggle('uses', box.usedBy.includes(node.dataset.bin.replace(/^job:/, '')));
+    announce(box.title + ' is used by ' + box.usedBy.map(id => partOf(id)?.name || id).join(', '));
+  }
+  // Wheel / pinch past a bin's size enters it; out past the level's fit leaves it.
+  function onView(k) {
+    if (ui.animating || Date.now() - ui.semanticAt < 400 || !ui.frame) return;
+    if (ui.path.length && k < 0.72) { ui.semanticAt = Date.now(); goBack(); return; }
+    const pointer = canvas.pointer, view = canvas.view;
+    if (!pointer || k <= 1.05) return;
+    const at = { x: (pointer.x - view.x) / view.k, y: (pointer.y - view.y) / view.k };
+    const entry = ui.frame.frame.layout.kids.find(kid => at.x >= kid.rect.x && at.x <= kid.rect.x + kid.rect.w && at.y >= kid.rect.y && at.y <= kid.rect.y + kid.rect.h);
+    if (entry && entry.item.kind !== 'shared' && k >= 0.82 * fitK(entry.rect)) { ui.semanticAt = Date.now(); void enter(entry.item.key); }
+  }
+
+  // --- events ---
+  el.addEventListener('pointerdown', event => { ui.press = { x: event.clientX, y: event.clientY }; });
   el.addEventListener('click', event => {
     const target = event.target.closest?.('[data-bins]');
-    if (!target) return;
-    const what = target.dataset.bins;
-    if (what === 'back') goBack();
-    else if (what === 'crumb') { ui.path = ui.path.slice(0, Number(target.dataset.depth) || 0); drawCrumbs(); drawStatus(); void fitLevel(true); }
-    else if (what === 'reset') { announce('Layout reset'); void fitLevel(true); }
+    if (target) {
+      const what = target.dataset.bins;
+      if (what === 'back') goBack();
+      else if (what === 'crumb') goUp(Number(target.dataset.depth) || 0);
+      else if (what === 'reset') { draw(); void canvas.setView({ k: 1, x: 0, y: 0 }, { animate: true, ms: 200 }); announce('Layout reset'); }
+      return;
+    }
+    const bin = event.target.closest?.('[data-bin]');
+    const moved = ui.press && event.clientX !== undefined && Math.hypot(event.clientX - ui.press.x, event.clientY - ui.press.y) >= 4;
+    if (bin && !bin.classList.contains('sibling') && !moved && !canvas.justDropped()) { ui.focusKey = bin.dataset.bin; void enter(bin.dataset.bin); }
   });
   el.addEventListener('keydown', event => {
     if (event.target?.matches?.('input, textarea')) return;
-    if (event.key === 'Escape' || (event.key === 'ArrowLeft' && event.altKey)) { event.preventDefault?.(); goBack(); }
+    const bin = event.target?.dataset?.bin ? event.target : undefined;
+    if (event.key === 'Escape' || (event.key === 'ArrowLeft' && event.altKey)) { event.preventDefault?.(); goBack(); return; }
+    if ((event.key === 'Enter' || event.key === ' ') && bin) { event.preventDefault?.(); ui.focusKey = bin.dataset.bin; void enter(bin.dataset.bin); return; }
+    if (!bin) return;
+    const bins = currentBins(), index = bins.indexOf(bin);
+    const next = { ArrowRight: index + 1, ArrowDown: index + 1, ArrowLeft: index - 1, ArrowUp: index - 1, Home: 0, End: bins.length - 1 }[event.key];
+    if (next === undefined) {
+      if ('+=-_0'.includes(event.key) && event.key && !event.metaKey && !event.ctrlKey) { event.preventDefault?.(); if (event.key === '0') canvas.onFit(); else canvas.zoomAt(event.key === '-' || event.key === '_' ? 1 / 1.2 : 1.2); }
+      return;
+    }
+    event.preventDefault?.();
+    const target = bins[(next + bins.length) % bins.length];
+    if (target) { ui.focusKey = target.dataset.bin; roving(); target.focus?.({ preventScroll: true }); }
   });
 
-  let mounted = false;
+  // Where to land: the remembered place, else the only job, else the system.
+  function land() {
+    if (ui.landed || !partsList().length) return;
+    ui.landed = true;
+    const saved = webState.get()?.bins?.path;
+    const jobs = jobsOf();
+    let path = [];
+    if (Array.isArray(saved) && saved.length && jobs.some(job => job.key === saved[0].key)) path = saved.filter(node => node.kind === 'job' || node.kind === 'stage').map(node => ({ ...node }));
+    else if (jobs.length === 1) path = [nodeOf(jobs[0])];
+    ui.path = path;
+    request(ui.path);
+    draw();
+  }
+  let mounted = false, size = '';
   return {
     el,
     // Shown in the panel (root), kept across shell updates: never rebuilt by render().
     mount(root) {
       if (root.children?.[0] !== el || root.children.length !== 1) root.replaceChildren(el);
       root.classList?.add('st-bins-on');
+      if (!mounted) {
+        mounted = true;
+        request(ui.path);
+        if (typeof ResizeObserver === 'function') new ResizeObserver(() => { const now = canvas.el.clientWidth + 'x' + canvas.el.clientHeight; if (now !== size) { size = now; if (ui.frame) { draw(); void canvas.setView({ k: 1, x: 0, y: 0 }); } } }).observe(canvas.el);
+        raf(() => { draw(); void canvas.setView({ k: 1, x: 0, y: 0 }); });
+      }
       this.update();
-      if (!mounted) { mounted = true; raf(() => void fitLevel(false)); }
     },
     unmount(root) { root.classList?.remove('st-bins-on'); },
-    update() { drawNotices(); drawCrumbs(); drawStatus(); },
-    receive(message) { void message; },
+    update() {
+      const st = shell();
+      if (st.rev !== undefined && data.rev === undefined) data.rev = st.rev;
+      chrome();
+    },
+    receive(message) {
+      const kind = String(message?.type || '').replace(/^map\//, '');
+      if (kind === 'invalidate') { data.rev = message.rev; request(ui.path); return; }
+      if (kind === 'here') { data.here = message.part ? message : undefined; if (ui.frame) draw(); return; }
+      if (kind === 'layoutReset') { if (ui.frame) draw(); return; }
+      const key = keyOf(kind === 'open' ? 'system' : kind, message);
+      if (message.req && latest[key] && message.req < latest[key]) return;
+      delete inflight[key];
+      if (message.rev !== undefined && (data.rev === undefined || message.rev > data.rev)) data.rev = message.rev;
+      if (kind === 'parts') data.parts = message;
+      else if ((kind === 'system' || kind === 'open') && message.part) data.sys[message.part] = message;
+      else if (kind === 'steps' && message.part) data.steps[message.part] = message;
+      else return;
+      if (!ui.landed) land(); else draw();
+    },
     // For tests: where the view is and what it shows.
-    probe: () => ({ path: ui.path.slice(), level: levelName(), view: canvas.view, canvas, webState })
+    probe: () => ({ path: ui.path.map(node => node.key), level: ui.path.length ? levelOf(ui.path.at(-1)) : 'system', view: canvas.view, canvas, world, frame: ui.frame?.frame, bins: currentBins().map(node => node.dataset.bin), data, enter, goBack, goUp })
   };
 }
 
