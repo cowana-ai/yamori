@@ -1,0 +1,52 @@
+# Releases (core spec §13). On every push to main, changesets either opens or updates the
+# "Version packages" pull request, or, once that PR is merged, publishes:
+# - core (`yamori`) to npm through trusted publishing: no token, provenance attached.
+#   Set it up once on npmjs.com (package settings → Trusted publisher: this repository,
+#   workflow release.yml).
+# - the extension to the VS Code Marketplace and Open VSX when its version is newer than
+#   what they list (scripts/release-extension.mjs; secrets VSCE_PAT and OVSX_PAT).
+name: Release
+
+on:
+  push:
+    branches: [main]
+
+concurrency: release-${{ github.ref }}
+
+permissions:
+  contents: write
+  pull-requests: write
+  id-token: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      # Trusted publishing needs npm 11.5.1 or newer.
+      - run: npm install -g npm@11.6.2
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - id: changesets
+        uses: changesets/action@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2.1.2
+        with:
+          version: npm run version-packages
+          publish: npm run release
+          title: Version packages
+          commit: Version packages
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publish the extension
+        if: steps.changesets.outputs.hasChangesets == 'false'
+        run: node scripts/release-extension.mjs
+        env:
+          VSCE_PAT: ${{ secrets.VSCE_PAT }}
+          OVSX_PAT: ${{ secrets.OVSX_PAT }}

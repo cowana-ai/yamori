@@ -12,6 +12,8 @@ People who can handle difficult ideas, including mathematics, but need programmi
 
 Communicate what code does, how and why, through concise pseudocode, a navigable project canvas, and plans discussed with the user's Codex or Claude subscription.
 
+One engine, two ways to use it: the VS Code and Cursor extension, where people read and review, and `yamori` on npm (a CLI and an MCP server) for the agents they already use. Both read and write the same map, so what an agent learns reaches the person, and the person's notes on a stage reach the agent as constraints.
+
 ## Brand Personality
 
 Friendly, clear, playful. Pixel gecko samurai identity. Quiet monochrome chrome, restrained animations, terminal-style planning conversation, green additions and yellow changes.

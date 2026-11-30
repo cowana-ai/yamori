@@ -20,8 +20,12 @@ test('the staged VSIX manifest keeps the Marketplace ID cowana-ai.yamori and shi
       assert.equal(staged.version, repoManifest.version);
       assert.equal(staged.main, repoManifest.main);
     }
-    // Only the name changes; everything VS Code reads stays as in the repo manifest.
-    assert.deepEqual({ ...written, name: repoManifest.name }, repoManifest);
+    // Only the name changes (and `private`, which keeps the workspace package off npm, is
+    // dropped); everything VS Code reads stays as in the repo manifest.
+    const { private: _private, ...published } = repoManifest;
+    assert.equal(repoManifest.private, true, 'the extension is never published to npm');
+    assert.equal(written.private, undefined);
+    assert.deepEqual({ ...written, name: repoManifest.name }, published);
     for (const file of [
       'dist/extension.js',
       'dist/yamori.mjs',

@@ -11,8 +11,10 @@ code; a small example that shows the problem is best.
 
 ## Working on the code
 
-Yamori is a plain JavaScript VS Code extension with no runtime dependencies. You need
-Node.js 22.13 or newer (the repo pins 24 in `.nvmrc`), and Python 3 for the test-runner tests.
+The repo is an npm workspace: `packages/core` is Yamori's engine, CLI and MCP server
+(TypeScript, published to npm as `yamori`), and `packages/vscode` is the extension, which
+bundles core and ships with no runtime dependencies. You need Node.js 22.18 or newer (the
+repo pins 24 in `.nvmrc`), and Python 3 for the test-runner tests.
 
 ```sh
 git clone https://github.com/cowana-ai/yamori.git
@@ -36,10 +38,16 @@ The layout, the generated files and how to rebuild them are described in
 ## Pull requests
 
 - Keep each pull request to one change, and describe what a reader of Yamori will notice.
-- Add or update tests in `packages/vscode/test/extension.test.js`; tests must not call a real AI or
+- Add or update tests next to the code: `packages/core/test/` for the engine, CLI and MCP
+  server, `packages/vscode/test/` for the extension. Tests must not call a real AI or
   depend on what is installed on your machine.
-- Update the docs in `docs/` when behaviour changes, and add a line to `CHANGELOG.md`
-  under the next version. `HISTORY.md` points at that file.
+- Update the docs in `docs/` when behaviour changes. If you change an MCP tool, run
+  `npm run docs:tools` so `docs/mcp.md` matches (CI checks it).
+- Add a changeset: `npm run changeset`, pick `yamori` (core) or `yamori-vscode` (the
+  extension), the bump, and one line for the changelog. While core is 0.x, a breaking
+  change to a lean MCP tool is a minor bump marked **BREAKING**. Releases are described in
+  [docs/development.md](docs/development.md#releases).
+- Biome formats and lints the code (`npm run format` fixes what it can).
 - `npm run lint`, `npm run typecheck` and `npm test` must pass; CI runs both from the repo root on Linux, macOS and Windows (Windows doesn't block yet), with Node 22 and 24.
 
 ## Principles

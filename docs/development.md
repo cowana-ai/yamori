@@ -10,14 +10,15 @@ Run everything from the repo root:
 ```sh
 npm ci
 npm run lint      # Biome (biome.json)
-npm run typecheck # tsc -p packages/vscode/jsconfig.json
+npm run typecheck # tsc for core and the extension
 npm test          # every workspace's tests
 ```
 
 Core's TypeScript runs directly on Node 22.18+ (type stripping), so its tests need no build.
 Its prompts are Markdown under `packages/core/src/prompts/`; `npm run gen --workspace yamori`
 writes them into `prompts.gen.ts` (git-ignored), and test, typecheck and build run it first.
-Until the public API lands, the extension imports core through `yamori/internal/*`.
+The extension imports core through `yamori/internal/*` (source modules that are not part of
+the public API), so the two are always built from the same commit.
 Modules moved from the extension carry explicit `any` where types were not inferred;
 tighten them as you touch them. `engine.cjs`, `graph.cjs` and `cache.cjs` stay CommonJS
 with generated `.d.cts` declarations until they are converted.
@@ -145,6 +146,43 @@ examples/             demo.py to try Yamori on (shipped in the VSIX)
 docs/                 User and developer documentation
 scripts/bench-mcp/    MCP token benchmark
 ```
+
+## Tests
+
+`npm test` from the root runs both packages with `node:test`; nothing calls a real AI.
+
+- `packages/core/test/`: the engine, stages, providers and storage (`*.test.cjs`, moved
+  from the extension), and the new surfaces in TypeScript: the MCP contract
+  (`mcp-contract.test.ts`, the real `yamori mcp` process driven by the MCP client SDK, with
+  a golden file of the tool schemas in `test/golden/`), the CLI (`cli.test.ts`, with fake
+  provider CLIs), install, hosts and concurrency. Fixtures: `test/fixtures/agent-repo` and
+  `multi-repo`; `test/helpers/mapped.cjs` maps them without a model.
+- `packages/vscode/test/`: the extension, its bundle (no npm packages in
+  `dist/extension.js`), the staged VSIX manifest and the agent sessions.
+- `npm run docs:tools -- --check` fails when `docs/mcp.md` doesn't match the tools.
+- `npm run pack:check --workspace yamori` packs the npm package and runs it through `npx`.
+
+## Releases
+
+Versions are managed with [changesets](https://github.com/changesets/changesets): core
+(`yamori`) and the extension (`yamori-vscode`) each keep their own version.
+
+1. Every pull request that changes a package adds a changeset (`npm run changeset`).
+2. When it lands on `main`, `.github/workflows/release.yml` opens or updates a
+   **Version packages** pull request: it bumps the versions (`npm run version-packages`),
+   writes `packages/core/CHANGELOG.md`, and moves the extension's entry to the top of the
+   root `CHANGELOG.md` (the Marketplace page shows that file). Edit the wording there.
+3. Merging that pull request publishes: core to npm through trusted publishing, with
+   provenance and the tag `yamori@<version>`; then, if the extension's version is newer
+   than the Marketplace's or Open VSX's, `scripts/release-extension.mjs` packages the VSIX
+   from `.vsix-stage/` and runs the pinned `vsce publish` and `ovsx publish`.
+
+One-time setup: on npmjs.com, add this repository and `release.yml` as the `yamori`
+package's trusted publisher; add `VSCE_PAT` (Marketplace) and `OVSX_PAT` (Open VSX) as
+repository secrets. Pre-releases: `npx changeset pre enter next` publishes core under the
+npm `next` tag until `npx changeset pre exit`; `node scripts/release-extension.mjs
+--pre-release` publishes the extension as a Marketplace pre-release (the Marketplace
+suggests odd minor versions for those). `--dry-run` shows what would be published.
 
 ## Smoke checklist
 

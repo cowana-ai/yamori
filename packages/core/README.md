@@ -1,0 +1,80 @@
+# yamori
+
+A plain-language map of your project for you and your coding agent: the parts and stages
+it is made of, numbered pseudocode for each file, and your notes on them. This package is
+Yamori's engine, the `yamori` command and its MCP server. The
+[VS Code and Cursor extension](https://marketplace.visualstudio.com/items?itemName=cowana-ai.yamori)
+is built on it and shows the same map.
+
+Runs locally on Node 22.13 or newer. It uses your own Claude Code, Codex or Cursor login
+(no API key, nothing stored), and it never runs your code.
+
+## Add it to your agent
+
+**Claude Code**
+
+```sh
+claude mcp add --scope user yamori -- npx -y yamori mcp
+```
+
+**Codex**
+
+```sh
+codex mcp add yamori -- npx -y yamori mcp
+```
+
+**Cursor**: [Add to Cursor](https://cursor.com/install-mcp?name=yamori&config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyIteSIsInlhbW9yaSIsIm1jcCIsIi0tcm9vdCIsIiR7d29ya3NwYWNlRm9sZGVyfSJdfQ%3D%3D),
+or add this to `~/.cursor/mcp.json`:
+
+```json
+{ "mcpServers": { "yamori": { "command": "npx", "args": ["-y", "yamori", "mcp", "--root", "${workspaceFolder}"] } } }
+```
+
+Or let Yamori register itself: `npx yamori mcp install claude` (or `codex`, `cursor`).
+`--print` shows the command or config first, and `--remove` takes it out again.
+
+## Tools
+
+| Tool | What it answers | Answer budget (tokens) |
+|---|---|---|
+| `find` | Where or how something happens: matching functions with file:lines, current code, stage, callers and callees | 400 brief, 1,500 with code |
+| `explain_file` | A file's cached pseudocode: an outline, one block, or all of it | 500 outline, 1,200 block, 4,000 full |
+| `list_stages` | The map: every part, or one part's stages in order | 400 brief, 1,500 full |
+| `get_stage` | One stage's steps and the founder's notes, which are rules for edits there | 600 brief, 2,500 full |
+| `what_changed` | Stage changes since your last review | 500 (2,000 for long lists) |
+| `add_note` | A note on a stage, tagged with the agent's name (30 an hour) | 30 |
+| `propose_change` | Which files and steps to change for an intent; calls a model, 20 a day | 800 |
+
+Only `propose_change` calls a model. The full reference, with every argument, is
+[docs/mcp.md](https://github.com/cowana-ai/yamori/blob/main/docs/mcp.md).
+
+**Does it save tokens?** Not today. In our benchmark of 30 questions on 3 open-source
+repos, Claude Code and Codex used 32% more tokens (median) with Yamori, for the same
+answers (97% vs 97% correct). What it adds is a map you can see and review.
+[Method and numbers](https://github.com/cowana-ai/yamori/tree/main/scripts/bench-mcp).
+
+## The command line
+
+```sh
+npx yamori explain src/train.py          # a file's pseudocode
+npx yamori stages                        # the map: parts, or one part's stages
+npx yamori stages --stage evaluate       # one stage, with your notes
+npx yamori stages generate --entry main.py:run   # map a part (asks before calling a model)
+npx yamori changes                       # what changed since your last review
+npx yamori doctor                        # Node, your AI CLIs, paths, the map
+```
+
+Every command takes `--json` for scripts. Costly steps say how many tokens they will use
+and ask first; without a terminal they stop unless you pass `--yes`. See
+[docs/cli.md](https://github.com/cowana-ai/yamori/blob/main/docs/cli.md).
+
+## Privacy
+
+Everything stays on your computer: explanations in `~/.yamori/cache`, the stage map in
+your project's `.yamori/` folder. Code goes only to the Claude Code, Codex or Cursor CLI
+you are signed in to, when you ask for pseudocode or a map, under that tool's terms. Yamori
+never runs your project's code, its tests, or its scripts.
+
+## License
+
+MIT

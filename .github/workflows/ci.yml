@@ -31,6 +31,8 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck
       - run: npm test
+      # docs/mcp.md is generated from the tool schemas; it must match them.
+      - run: npm run docs:tools -- --check
 
   # The npm package as users get it: packed, then `npx ./yamori-0.1.0.tgz explain <file>`
   # on each OS (packages/core/scripts/pack-check.mjs).

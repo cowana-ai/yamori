@@ -1,31 +1,36 @@
 # Yamori for your own agents
 
-[← Yamori](../README.md) · [Getting started](getting-started.md) · [Reading](reading.md) · [Project guide](project-guide.md) · [Tests](tests.md) · [Models & speed](models.md) · [Agents](agents.md) · [Development](development.md)
+[← Yamori](../README.md) · [Getting started](getting-started.md) · [Reading](reading.md) · [Project guide](project-guide.md) · [Tests](tests.md) · [Models & speed](models.md) · [Agents](agents.md) · [MCP tools](mcp.md) · [CLI](cli.md) · [Development](development.md)
 
-Your own Claude Code and Codex sessions can look things up in Yamori's project map and its pseudocode. When they read a file to understand it, they can also save pseudocode for it, so you see that explanation in Yamori without pressing a button.
+Your own Claude Code, Codex and Cursor sessions can look things up in Yamori's project map and its pseudocode. When they read a file to understand it, they can also save pseudocode for it, so you see that explanation in Yamori without pressing a button.
 
 ## Connect once
 
-Run **Yamori: Connect Claude Code & Codex**, or press **Connect agents** in the Project guide. Yamori asks first. It only registers its knowledge server with each CLI:
+Run **Yamori: Connect Claude Code, Codex & Cursor**, or press **Connect agents** in the Project guide. Yamori asks first. It only registers its knowledge server with each agent:
 
 - Claude Code: `claude mcp add --scope user yamori …`
 - Codex: `codex mcp add yamori …`
+- Cursor, when it is installed: a `yamori` entry in `~/.cursor/mcp.json`
 
-It does not edit your settings, hooks or instruction files (`CLAUDE.md`, `AGENTS.md`). A small launcher in Yamori's storage folder starts the server from the installed extension, so updating Yamori never breaks the registration. **Yamori: Disconnect Claude Code & Codex** removes it. If an earlier version of Yamori added hooks or a rules block, connecting or disconnecting removes those too, and leaves everything of yours alone.
+It does not edit your settings, hooks or instruction files (`CLAUDE.md`, `AGENTS.md`). A small launcher in Yamori's storage folder starts the server from the installed extension (`yamori mcp --tools editor`), so updating Yamori never breaks the registration. **Yamori: Disconnect Claude Code, Codex & Cursor** removes it. If an earlier version of Yamori added hooks or a rules block, connecting or disconnecting removes those too, and leaves everything of yours alone.
 
 The server finds the project from the agent's working folder and maps it by itself if needed, so it works with VS Code closed. Files that changed since the last scan are rescanned before it answers.
 
+### Without the extension
+
+Any agent can run the server straight from npm, with no editor open:
+
+```sh
+npx yamori mcp install claude   # or codex, cursor; --print shows what it changes
+```
+
+That registers `npx -y yamori mcp`, the seven lean tools. The two registrations use the same name, `yamori`: installing one replaces the other instead of adding a second server.
+
 ## What agents can ask
 
-Everything below is what you see in Yamori:
+The lean tools (`npx yamori mcp`) are `find`, `explain_file`, `list_stages`, `get_stage`, `what_changed`, `add_note` and `propose_change`. Through the extension, agents also get what needs the editor: what you have open (`get_view`), the Plan canvas (`get_plan`, `save_plan`), bringing something into view (`show_in_yamori`), and writing pseudocode (`pseudocode_guide`, `save_pseudocode`). Every tool, argument and answer budget is in [mcp.md](mcp.md).
 
-- **Map and reading order:** `project_overview`, `start_here`, `project_map`, `list_files`, `file_info`
-- **Names and text:** `find_symbol`, `search_name`, `glossary`, `tests_for`
-- **Pseudocode, by the piece needed:** `get_pseudocode` returns an outline (block titles, source ranges and sizes), the block covering a line or a function, or the whole file. Every step is marked with the source lines it stands for (`L120–124`), and each answer states its size next to the source's. `search_pseudocode` searches all of it.
-- **Source and branch changes:** `read_source`, `git_changes`
-- **Project conversation:** `get_conversation` returns questions, reviewed plan details, implementation activity and results across plan completion. Page backward with message IDs; read long messages in chunks.
-
-Answers are marked as untrusted project data. The server never runs project code or reads outside the project folder.
+Answers are marked as untrusted project data. The server never runs project code or reads outside the project folder. Only `propose_change` calls a model, and it is rate-limited.
 
 ## Agents share what they learn
 
@@ -38,9 +43,9 @@ When an agent reads a whole file to understand it and Yamori has no pseudocode f
 
 ## Does it save agent tokens?
 
-Not on the work we measured. On coding tasks and "how does this work" questions in this repo and in a 114-file project, Claude Code (Sonnet) answered correctly at about the same cost with or without Yamori: the agents found what they needed with a few greps and one targeted read, and never called Yamori. We found no benefit and no cost, so Yamori doesn't push agents to use it. It offers its tools and leaves the choice to the agent.
+Not today. In the benchmark in [scripts/bench-mcp](../scripts/bench-mcp/results/2026-11-29/RESULTS.md), 30 read-only questions on three open-source projects (nanoGPT, h3 and lazydocker), Claude Code and Codex answered just as well with Yamori as without it (97% correct in both) but used 32% more tokens (median per question). Claude Code's bill barely moved (+1%), because the extra tokens were cached.
 
-Where it should help, and we haven't shown it yet: questions that cut across many files without a keyword to search for, and codebases much larger than these. The main benefit today is the one above: agents' explanations reaching you.
+What the transcripts show: Yamori's answers are small (about 3 KB a call) and usually point at the right function, but agents still check them by reading and grepping the same code, and every extra step costs a turn. So Yamori doesn't claim to save tokens. What it adds is the same answers plus a map you can see and review, and agents' explanations reaching you.
 
 ## Optional: text copies in the project
 

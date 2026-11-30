@@ -1,8 +1,21 @@
 {
   "name": "yamori",
   "version": "0.1.0",
-  "private": true,
-  "description": "Yamori's engine: a plain-language map of a project for agents, the CLI and editors.",
+  "description": "Yamori's engine and CLI: a plain-language map of your project for you and your agents, with an MCP server (`npx yamori mcp`).",
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "claude-code",
+    "codex",
+    "cursor",
+    "pseudocode",
+    "code-map",
+    "cli"
+  ],
+  "homepage": "https://github.com/cowana-ai/yamori/tree/main/packages/core#readme",
+  "bugs": {
+    "url": "https://github.com/cowana-ai/yamori/issues"
+  },
   "license": "MIT",
   "type": "module",
   "bin": {
@@ -34,11 +47,12 @@
     "build": "tsdown",
     "build:parser": "node scripts/build-parser.mjs",
     "build:validation": "node scripts/build-validation.mjs",
-    "pack:check": "node scripts/pack-check.mjs"
+    "pack:check": "node scripts/pack-check.mjs",
+    "prepublishOnly": "npm run build"
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/cowana-ai/yamori.git",
+    "url": "git+https://github.com/cowana-ai/yamori.git",
     "directory": "packages/core"
   },
   "devDependencies": {
@@ -53,5 +67,9 @@
     "chokidar": "6.0.0",
     "commander": "15.1.0",
     "zod": "4.6.7"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
   }
 }

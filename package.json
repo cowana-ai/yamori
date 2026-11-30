@@ -14,7 +14,11 @@
     "test": "npm test --workspaces --if-present",
     "build:validation": "npm run build:validation --workspace yamori",
     "build:parser": "npm run build:parser --workspace yamori",
-    "package": "npm run package --workspace yamori-vscode"
+    "package": "npm run package --workspace yamori-vscode",
+    "changeset": "changeset",
+    "version-packages": "changeset version && node scripts/changelog-extension.mjs && npm install --package-lock-only",
+    "release": "changeset publish",
+    "docs:tools": "node packages/core/scripts/gen-tool-docs.mjs"
   },
   "repository": {
     "type": "git",
@@ -22,6 +26,7 @@
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.9",
+    "@changesets/cli": "3.0.3",
     "@types/node": "22.20.7",
     "typescript": "7.0.2"
   }
