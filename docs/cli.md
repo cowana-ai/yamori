@@ -3,7 +3,9 @@
 [← Yamori](../README.md) · [MCP tools](mcp.md) · [Agents](agents.md) · [Architecture](architecture.md) · [Development](development.md)
 
 The same map and pseudocode as the extension, from a terminal. Run it with `npx yamori …`, or
-install it once with `npm i -g yamori`. It needs Node 22.13 or newer.
+install it once with `npm i -g yamori`. It needs Node 22.13 or newer, unless you use the
+single-file binary (`brew install cowana-ai/tap/yamori`, or a file from the GitHub
+release), which has no Node requirement.
 
 ```sh
 npx yamori explain src/train.py
@@ -18,9 +20,9 @@ npx yamori explain src/train.py
 | `yamori stages generate --entry <file[:symbol]>` | Maps a part from its entry point (costly), as in `--entry main.py:run_agent`. |
 | `yamori changes` | Stage changes since your last review, newest first. `--all` for every change, `--workflow <id>`, `--limit <n>` (1–50). |
 | `yamori mcp` | Runs the MCP server on stdio for an agent: `--tools lean` (default), `editor` or `all`; `--log-file`. See [mcp.md](mcp.md). |
-| `yamori mcp install <claude\|codex\|cursor>` | Registers `npx -y yamori mcp` with that agent, with the same code as the extension's **Connect agents**. `--print` shows the command or config and changes nothing; `--scope user\|project` for Claude Code; `--remove` unregisters it. |
+| `yamori mcp install <claude\|codex\|cursor>` | Registers `npx -y yamori mcp` (the binary's own path when run from the single-file binary) with that agent, with the same code as the extension's **Connect agents**. `--print` shows the command or config and changes nothing; `--scope user\|project` for Claude Code; `--remove` unregisters it. |
 | `yamori config get [key]`, `set <key> [value]`, `path` | Reads or changes `~/.yamori/config.json`: `provider`, `model`, `effort`, `providerPaths.<claude\|codex\|cursor>`, `obsidianVault`, `sendSource`, `autoUpdate`. `set` with no value removes the key; a bad value is refused. |
-| `yamori doctor` | Checks Node, `node:sqlite`, which AI CLIs are found and signed in, Yamori's folders, and whether this project has a map. Changes nothing. |
+| `yamori doctor` | Checks Node (or, for the single-file binary, its built-in runtime), `node:sqlite` and whether it keeps WAL, which AI CLIs are found and signed in, Yamori's folders, and whether this project has a map. Changes nothing. |
 
 ## Options for every command
 

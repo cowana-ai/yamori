@@ -24,7 +24,7 @@ const { getStage } = await import('../src/mcp/tools/get-stage.ts');
 const { whatChanged } = await import('../src/mcp/tools/what-changed.ts');
 const { DoctorOutput } = await import('../src/cli/doctor.ts');
 const { ConfigGetOutput, ConfigPathOutput } = await import('../src/cli/config.ts');
-const { InstallOutput, npxLaunch } = await import('../src/cli/install.ts');
+const { InstallOutput, launch: agentLaunch, npxLaunch } = await import('../src/cli/install.ts');
 const { ErrorOutput } = await import('../src/cli/io.ts');
 const { parseEntry } = await import('../src/cli/stages.ts');
 const { hasColor, strip } = await import('../src/cli/style.ts');
@@ -284,6 +284,8 @@ test('doctor: the report matches its schema and finds the map', { skip }, async 
     const value = DoctorOutput.parse(report.json());
     assert.equal(value.node.ok, true);
     assert.equal(value.sqlite.ok, true);
+    assert.equal(value.sqlite.wal, true);
+    assert.deepEqual(value.runtime, { name: 'node', version: process.versions.node });
     assert.deepEqual(
       value.providers.map((item) => item.id),
       ['claude', 'codex', 'cursor'],
@@ -302,6 +304,9 @@ test('mcp install: prints, registers and removes through the agent CLIs and Curs
     const launch = npxLaunch('darwin');
     assert.deepEqual(launch, { command: 'npx', args: ['-y', 'yamori', 'mcp'] });
     assert.deepEqual(npxLaunch('win32'), { command: 'cmd', args: ['/c', 'npx', '-y', 'yamori', 'mcp'] });
+    // The single-file binary registers itself: agents need no Node to start it.
+    assert.deepEqual(agentLaunch('/usr/local/bin/yamori'), { command: '/usr/local/bin/yamori', args: ['mcp'] });
+    assert.deepEqual(agentLaunch(undefined), npxLaunch());
 
     const printed = InstallOutput.parse(cli(home, ['mcp', 'install', 'claude', '--print', '--json']).json());
     assert.deepEqual(printed.command?.slice(1), [

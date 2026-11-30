@@ -45,6 +45,8 @@
     "typecheck": "tsc -p tsconfig.json",
     "prebuild": "npm run gen",
     "build": "tsdown",
+    "build:binary": "node scripts/build-binary.mjs",
+    "smoke:binary": "node scripts/binary-smoke.mjs",
     "build:parser": "node scripts/build-parser.mjs",
     "build:validation": "node scripts/build-validation.mjs",
     "pack:check": "node scripts/pack-check.mjs",

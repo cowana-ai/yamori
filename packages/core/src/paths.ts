@@ -15,11 +15,20 @@ export const VERSION = '0.1.0';
 let assets: string | undefined;
 let client: string | undefined;
 let home: string | undefined;
+let binary: string | undefined;
 
 // A host can point core at its own assets folder, and name the client version core
 // reports to provider CLIs (the extension reports its own version, as it always has).
-export function configure(options: { assetsDir?: string; clientVersion?: string; home?: string }): void {
+// The single-file binary (binary.mjs) also names itself, so `yamori install` registers
+// that file with agents instead of npx.
+export function configure(options: {
+  assetsDir?: string;
+  clientVersion?: string;
+  home?: string;
+  binary?: string;
+}): void {
   if (options.home !== undefined) home = options.home;
+  if (options.binary !== undefined) binary = options.binary;
   if (options.assetsDir !== undefined) assets = options.assetsDir;
   if (options.clientVersion !== undefined) client = options.clientVersion;
 }
@@ -39,6 +48,11 @@ function defaultAssets(): string {
 }
 export function assetsDir(...parts: string[]): string {
   return path.join(assets ?? defaultAssets(), ...parts);
+}
+
+// The binary's own path when core runs as the single-file binary, else undefined.
+export function binaryPath(): string | undefined {
+  return binary;
 }
 
 export function clientVersion(): string {

@@ -6,7 +6,8 @@ Yamori's engine, the `yamori` command and its MCP server. The
 [VS Code and Cursor extension](https://marketplace.visualstudio.com/items?itemName=cowana-ai.yamori)
 is built on it and shows the same map.
 
-Runs locally on Node 22.13 or newer. It uses your own Claude Code, Codex or Cursor login
+Runs locally on Node 22.13 or newer, or as a single file with no Node at all (see
+[Without Node](#without-node)). It uses your own Claude Code, Codex or Cursor login
 (no API key, nothing stored), and it never runs your code.
 
 ## Add it to your agent
@@ -32,6 +33,21 @@ or add this to `~/.cursor/mcp.json`:
 
 Or let Yamori register itself: `npx yamori mcp install claude` (or `codex`, `cursor`).
 `--print` shows the command or config first, and `--remove` takes it out again.
+
+## Without Node
+
+Each release also ships `yamori` as one file for macOS, Linux and Windows (arm64 and
+x64), with everything it needs inside. With Homebrew:
+
+```sh
+brew install cowana-ai/tap/yamori
+yamori mcp install claude        # registers the binary itself, not npx
+```
+
+Or download `yamori-<os>-<cpu>` from the
+[release](https://github.com/cowana-ai/yamori/releases), check it against `SHA256SUMS`,
+and put it on your PATH as `yamori`. The commands are the same as below, without `npx`.
+On first run it unpacks its parser into `~/.yamori/runtime/`.
 
 ## Tools
 
@@ -64,7 +80,7 @@ npx yamori stages                        # the map: parts, or one part's stages
 npx yamori stages --stage evaluate       # one stage, with your notes
 npx yamori stages generate --entry main.py:run   # map a part (asks before calling a model)
 npx yamori changes                       # what changed since your last review
-npx yamori doctor                        # Node, your AI CLIs, paths, the map
+npx yamori doctor                        # Node (or the binary), SQLite, your AI CLIs, the map
 ```
 
 Every command takes `--json` for scripts. Costly steps say how many tokens they will use

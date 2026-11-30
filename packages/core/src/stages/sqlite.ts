@@ -2,6 +2,8 @@
 // MCP server per agent session and the CLI (core spec §9). node:sqlite only, behind
 // this small driver: WAL, a 5 s busy timeout, every write in BEGIN IMMEDIATE, two
 // retries with jitter on SQLITE_BUSY, and a cheap watch for other processes' commits.
+import fs from 'node:fs';
+import path from 'node:path';
 
 export interface Statement {
   run(...args: unknown[]): { changes: number | bigint; lastInsertRowid: number | bigint };
@@ -43,6 +45,28 @@ export function configure(db: Database, file: string): void {
     db.exec('PRAGMA synchronous = NORMAL;');
   } catch {
     /* Read-only media keeps the default journal. */
+  }
+}
+
+// Whether this SQLite can keep a store in WAL, checked on a throwaway file in dir (the
+// doctor's check; the single-file binary runs on the system's SQLite on some systems).
+export function walCheck(dir: string): { ok: boolean; version?: string; detail?: string } {
+  const sqlite = sqliteDriver();
+  if (!sqlite) return { ok: false, detail: 'node:sqlite is missing' };
+  const file = path.join(dir, `yamori-wal-${process.pid}-${Date.now()}.db`);
+  let db: Database | undefined;
+  try {
+    db = new sqlite.DatabaseSync(file);
+    configure(db, file);
+    const mode = (db.prepare('PRAGMA journal_mode;').get() as { journal_mode?: string })?.journal_mode;
+    const version = (db.prepare('SELECT sqlite_version() AS v;').get() as { v?: string })?.v;
+    db.exec('CREATE TABLE t (x); INSERT INTO t VALUES (1);');
+    return mode === 'wal' ? { ok: true, version } : { ok: false, version, detail: `journal mode is ${mode}, not wal` };
+  } catch (error) {
+    return { ok: false, detail: String((error as Error)?.message ?? error) };
+  } finally {
+    db?.close();
+    for (const end of ['', '-wal', '-shm']) fs.rmSync(file + end, { force: true });
   }
 }
 

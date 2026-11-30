@@ -4,6 +4,7 @@
 import * as z from 'zod/v4';
 import engine from '../engine/engine.cjs';
 import { type Agent, applyInstall, installPlan, type Launch } from '../mcp/install.ts';
+import { binaryPath } from '../paths.ts';
 import { configuredPath } from '../provider/locate.ts';
 import { MCP_SERVER_NAME } from '../shared/constants.ts';
 import { CliError, EXIT, type Io, usage } from './io.ts';
@@ -33,6 +34,12 @@ export function npxLaunch(platform: NodeJS.Platform = process.platform): Launch 
   return platform === 'win32' ? { command: 'cmd', args: ['/c', 'npx', ...args] } : { command: 'npx', args };
 }
 
+// What agents start: the binary itself when this is the single-file binary (no Node
+// needed), else npx.
+export function launch(binary: string | undefined = binaryPath()): Launch {
+  return binary ? { command: binary, args: ['mcp'] } : npxLaunch();
+}
+
 const quote = (value: string) => (/^[\w@%+=:,./-]+$/.test(value) ? value : `'${value.replace(/'/g, `'\\''`)}'`);
 
 export async function installCommand(agent: string, options: InstallOptions, io: Io): Promise<number> {
@@ -46,7 +53,7 @@ export async function installCommand(agent: string, options: InstallOptions, io:
     id === 'cursor'
       ? undefined
       : await engine.findCLI(id, configuredPath(id).path).catch(() => undefined as string | undefined);
-  const plan = installPlan(npxLaunch(), {
+  const plan = installPlan(launch(), {
     ...(id === 'claude' && cli ? { claude: cli } : {}),
     ...(id === 'codex' && cli ? { codex: cli } : {}),
     scope: options.scope ?? 'user',
@@ -65,7 +72,7 @@ export async function installCommand(agent: string, options: InstallOptions, io:
       return EXIT.ok;
     }
     // Shown even when the CLI is not installed, so the command can be copied.
-    const shown = installPlan(npxLaunch(), { [id]: cli ?? id, scope: options.scope ?? 'user' });
+    const shown = installPlan(launch(), { [id]: cli ?? id, scope: options.scope ?? 'user' });
     const printed = (id === 'claude' ? shown.claude : shown.codex) as NonNullable<typeof step>;
     const command = [printed.cli, ...(options.remove ? printed.remove : printed.add)];
     if (io.json) io.value(InstallOutput, { agent: id, action, changed: false, command });

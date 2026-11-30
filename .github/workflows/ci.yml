@@ -51,6 +51,35 @@ jobs:
       - run: npm ci
       - run: npm run pack:check --workspace yamori
 
+  # The single-file binary (core spec C11): built with Bun on each OS and CPU, then run
+  # with no Node on PATH (packages/core/scripts/binary-smoke.mjs). binaries.yml does the
+  # same for a release.
+  binary:
+    name: Binary (${{ matrix.target }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-latest, target: darwin-arm64, file: yamori-darwin-arm64 }
+          - { os: macos-15-intel, target: darwin-x64, file: yamori-darwin-x64 }
+          - { os: ubuntu-latest, target: linux-x64, file: yamori-linux-x64 }
+          - { os: ubuntu-24.04-arm, target: linux-arm64, file: yamori-linux-arm64 }
+          - { os: windows-latest, target: windows-x64, file: yamori-windows-x64.exe }
+    runs-on: ${{ matrix.os }}
+    # Windows reports but doesn't block, as in the test matrix.
+    continue-on-error: ${{ matrix.os == 'windows-latest' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.4.4
+      - run: npm ci
+      - run: npm run build:binary --workspace yamori -- ${{ matrix.target }}
+      - run: npm run smoke:binary --workspace yamori -- dist-bin/${{ matrix.file }}
+
   package:
     name: Package
     runs-on: ubuntu-latest
