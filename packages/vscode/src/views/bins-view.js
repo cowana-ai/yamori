@@ -136,6 +136,11 @@ body.vscode-light .st-bins, body[data-palette="paper"] .st-bins { --bn-chrome: c
 .st-bins .bn-pline.here { background: var(--bn-here-bg); box-shadow: inset 2px 0 0 var(--bn-focus); }
 .st-bins .bn-num { flex: none; width: 2.2em; text-align: right; color: var(--bn-faint); user-select: none; }
 .st-bins .bn-muted { color: var(--bn-muted); font-size: 12.5px; margin: 12px 0 10px; }
+.st-bins .bn-bin.bn-dim { opacity: .4; }
+body.vscode-high-contrast .st-bins .bn-bin.bn-dim { opacity: .5; background-image: repeating-linear-gradient(135deg, transparent 0 6px, color-mix(in srgb, var(--bn-ink) 18%, transparent) 6px 7px); }
+.st-bins .bn-bin.flash { animation: bn-flash .4s ease-out 1; }
+@keyframes bn-flash { 0% { box-shadow: 0 0 0 2px var(--bn-changed), 0 0 30px color-mix(in srgb, var(--bn-changed) 45%, transparent); } 100% { box-shadow: var(--bn-glow); } }
+.st-bins .bn-crumb-badge { margin-left: 6px; padding: 2px 5px; font-size: 10px; }
 .st-bins .bn-empty { position: absolute; color: var(--bn-faint); font-size: 12.5px; }
 .st-bins .st-canvas-html.moving { cursor: grabbing; }
 body.vscode-high-contrast .st-bins { --bn-border: var(--vscode-contrastBorder, var(--bn-ink)); --bn-glow: none; }
@@ -157,9 +162,9 @@ function createBinsView(env) {
   const ENTER_MS = 280;
   // What the view knows (map/* replies) and where it is. path: the bins entered, from
   // the system down: { key, kind, title, part?, stage?, position?, members? }.
-  const data = { rev: undefined, parts: undefined, sys: {}, steps: {}, step: {}, here: undefined };
+  const data = { rev: undefined, parts: undefined, sys: {}, steps: {}, step: {}, changes: {}, here: undefined };
   const stepKey = value => value.part + '|' + value.stage + '|' + value.position;
-  const ui = { path: [], frame: undefined, animating: false, semanticAt: 0, landed: false, focusKey: undefined, press: undefined, nodes: new Map(), drag: undefined, draws: 0, layout: {} };
+  const ui = { changedOnly: false, flash: new Set(), pendingSeen: undefined, path: [], frame: undefined, animating: false, semanticAt: 0, landed: false, focusKey: undefined, press: undefined, nodes: new Map(), drag: undefined, draws: 0, layout: {} };
   // Bins you dragged: { 'container>bin': { x, y } } in ten-thousandths of the container's inner box,
   // so a place holds whatever the canvas size. From .yamori (the shell) and the webview state.
   const loadLayout = () => { ui.layout = { ...(shell().binsLayout || {}), ...(webState.get()?.bins?.layout || {}) }; };
@@ -168,7 +173,7 @@ function createBinsView(env) {
   let seq = 1000000;
   const latest = {}, inflight = {};
   const keyOf = (kind, value = {}) => kind + '|' + [value.part, value.stage, value.position].filter(item => item !== undefined && item !== null).join('|');
-  const have = (kind, value) => { const hit = kind === 'parts' ? data.parts : kind === 'system' ? data.sys[value.part] : kind === 'steps' ? data.steps[value.part] : kind === 'step' ? data.step[stepKey(value)] : undefined; return hit && (data.rev === undefined || hit.rev === data.rev) ? hit : undefined; };
+  const have = (kind, value) => { const hit = kind === 'parts' ? data.parts : kind === 'system' ? data.sys[value.part] : kind === 'steps' ? data.steps[value.part] : kind === 'step' ? data.step[stepKey(value)] : kind === 'changes' ? data.changes[value.part] : undefined; return hit && (data.rev === undefined || hit.rev === data.rev) ? hit : undefined; };
   function want(kind, value = {}) {
     const key = keyOf(kind, value);
     if (have(kind, value) || (key in inflight && inflight[key] === data.rev)) return;
@@ -180,9 +185,10 @@ function createBinsView(env) {
   const crumbs = h('nav', { class: 'bn-crumbs', 'aria-label': 'Location' });
   const notices = h('div', { class: 'bn-notices' });
   const back = h('button', { class: 'bn-btn', type: 'button', data: { bins: 'back' }, title: 'Zoom out one level (Esc)' }, 'Back');
+  const changed = h('button', { class: 'bn-btn', type: 'button', data: { bins: 'changed' }, 'aria-pressed': 'false', title: 'Dim every bin without a pending change' }, 'What changed');
   const reset = h('button', { class: 'bn-btn', type: 'button', data: { bins: 'reset' }, title: 'Put every bin back where Yamori placed it' }, 'Reset layout');
   const search = h('input', { id: 'st-map-search', class: 'bn-search', type: 'search', placeholder: 'Find a job, stage, or step…', 'aria-label': 'Find a job, stage, or step', autocomplete: 'off', spellcheck: 'false' });
-  const toolbar = h('div', { class: 'bn-toolbar', role: 'toolbar', 'aria-label': 'Map tools' }, search, back, reset);
+  const toolbar = h('div', { class: 'bn-toolbar', role: 'toolbar', 'aria-label': 'Map tools' }, search, back, changed, reset);
   const legend = h('div', { class: 'bn-legend' },
     h('span', {}, h('i', { class: 'bn-lg here' }), 'You are here'), h('span', {}, h('i', { class: 'bn-lg pend' }), 'Pending change'), h('span', {}, h('i', { class: 'bn-lg stale' }), 'Needs update'),
     h('span', { class: 'bn-spacer' }), h('span', { class: 'bn-hint' }, 'Drag a bin to rearrange · drag empty space to pan · scroll to zoom'));
@@ -199,7 +205,7 @@ function createBinsView(env) {
   // --- the nest: each level's bins from the replies (no AI, no file reads) ---
   const partsList = () => data.parts?.parts || Object.values(data.sys).find(item => item?.parts)?.parts || [];
   const partOf = id => partsList().find(part => part.id === id);
-  const hereIn = (part, stage) => !!data.here && data.here.part === part && (stage === undefined || data.here.stage === stage);
+  const hereIn = (part, stage) => shell().followEditor !== false && !!data.here && data.here.part === part && (stage === undefined || data.here.stage === stage);
   function jobsOf() {
     return partsList().map((part, index) => ({ key: 'job:' + part.id, kind: 'job', part: part.id, index, title: part.name || part.id, gist: part.summary || '', pending: Number(part.pending) || 0, stale: Number(part.stale) || 0,
       here: hereIn(part.id), file: part.entry, stages: (data.sys[part.id]?.stages || part.stages || []).map(stage => ({ id: stage.id, name: stage.name, pending: Number(stage.pending) || 0 })), count: (part.stages || []).length || data.sys[part.id]?.stages?.length || 0 }));
@@ -221,9 +227,10 @@ function createBinsView(env) {
     const level = rows.filter(row => parent ? row.parent === parent : !row.parent || !refs.has(row.parent));
     return level.map((row, index) => {
       const ref = refOf(row), file = payload.files[row.f];
-      return { key: 'step:' + ref + (seen.get(ref) > 1 ? '#' + (row.line_start || row.position) : ''), kind: 'step', part, stage, position: row.position, index, stageIndex, ref,
+      const pending = (data.changes[part]?.items || []).filter(item => item.stage_id === stage && (item.steps || []).some(step => step.file === file && step.symbol === row.symbol)).length;
+      return { key: 'step:' + ref + (seen.get(ref) > 1 ? '#' + (row.line_start || row.position) : ''), kind: 'step', part, stage, position: row.position, index, stageIndex, ref, pending,
         title: row.what || row.symbol, symbol: row.symbol, file, lines: row.line_start ? [row.line_start, row.line_end || row.line_start] : undefined, inner: inner.get(ref) || 0, shape: row.kind, missing: !!row.missing,
-        here: !!data.here && data.here.part === part && data.here.stage === stage && data.here.step === row.position };
+        here: hereIn(part, stage) && data.here.step === row.position };
     });
   }
   const sharedOf = () => (data.parts?.shared || []).map(box => ({ key: 'shared:' + box.id, kind: 'shared', id: box.id, title: box.name, gist: box.about || box.folder, usedBy: box.usedBy || [], files: box.files }));
@@ -243,6 +250,8 @@ function createBinsView(env) {
   function request(path) {
     want('parts');
     for (const node of path) if (node.part) { want('system', { part: node.part }); if (node.kind !== 'job' || path.length === 1) want('steps', { part: node.part }); }
+    // Pending changes light their steps: the touched parts' changes, and their stages for the chips.
+    for (const part of partsList()) if (Number(part.pending) > 0) { want('system', { part: part.id }); if (path.some(node => node.part === part.id)) want('changes', { part: part.id }); }
     const last = path.at(-1);
     if (last && isLeaf(last)) want('step', { part: last.part, stage: last.stage, position: last.position });
   }
@@ -306,7 +315,7 @@ function createBinsView(env) {
   function faceClass(rect) { return rect.w >= 400 && rect.h >= 210 ? 'roomy' : rect.h < 58 ? 'tiny' : rect.h < 104 || rect.w < 230 ? 'compact' : ''; }
   function badges(item) {
     return h('span', { class: 'bn-badges' },
-      item.pending ? h('span', { class: 'bn-badge pend' }, item.pending + ' pending') : undefined,
+      item.pending ? h('span', { class: 'bn-badge pend' }, item.pending + ' pending') : item.changed ? h('span', { class: 'bn-badge changed' }, 'changed') : undefined,
       item.here ? h('span', { class: 'bn-badge here' }, 'here') : undefined,
       item.stale ? h('span', { class: 'bn-badge stale' }, 'Needs update') : undefined,
       item.pinned && !item.pending && !item.here ? h('span', { class: 'bn-badge' }, 'pinned') : undefined);
@@ -328,7 +337,7 @@ function createBinsView(env) {
       item.here ? 'you are here' : '', item.pending ? item.pending + ' pending' : '', item.stale ? 'needs update' : ''].filter(Boolean).join(', ');
   }
   function binEl(item, rect, { role = 'listitem', siblings = 0, scale } = {}) {
-    const classes = ['bn-bin', item.kind, faceClass(rect), item.pending ? 'pending' : '', item.here ? 'here' : '', item.stale ? 'stale' : ''].filter(Boolean).join(' ');
+    const classes = ['bn-bin', item.kind, faceClass(rect), item.pending ? 'pending' : '', item.here ? 'here' : '', item.stale ? 'stale' : '', ui.changedOnly && !item.pending && !item.changed ? 'bn-dim' : '', ui.flash.has(item.key) ? 'flash' : ''].filter(Boolean).join(' ');
     const chips = item.kind === 'job' && item.stages?.length ? h('div', { class: 'bn-chips', 'aria-hidden': 'true' }, item.stages.slice(0, 14).map((stage, index) => {
       const chip = h('span', { class: 'bn-chip' + (stage.pending ? ' pend' : '') + (hereIn(item.part, stage.id) ? ' here' : ''), title: stage.name }); chip.style.setProperty?.('--bn-stripe', stripe(index)); return chip; })) : undefined;
     const node = h('div', { class: classes, role, tabindex: role === 'listitem' ? '-1' : undefined, 'aria-label': role === 'listitem' ? label(item, siblings) : undefined, 'aria-hidden': role === 'listitem' ? undefined : 'true', data: { bin: item.key, drag: role === 'listitem' ? item.key : undefined } },
@@ -434,6 +443,45 @@ function createBinsView(env) {
     roving();
     chrome();
   }
+  // Marks moved (here, pending, What changed): patch the bins in place when the level shows
+  // the same bins, else draw again. The camera never moves; a here bin in view is revealed.
+  function patch(force = false) {
+    if (!ui.frame || ui.drag) return;
+    const frame = ui.frame.frame;
+    if (frame.sheet) { draw(); return; }
+    const next = layoutKids(frame.node, frame.R);
+    const same = next.kids.length === frame.layout.kids.length && next.kids.every((kid, index) => kid.item.key === frame.layout.kids[index].item.key);
+    if (!same) { draw(); return; }
+    const total = next.kids.filter(entry => entry.item.kind !== 'shared').length;
+    next.kids.forEach((kid, index) => {
+      const old = frame.layout.kids[index], node = ui.nodes.get(kid.item.key);
+      old.item = kid.item;
+      if (!node) return;
+      const fresh = binEl(kid.item, old.rect, { siblings: total });
+      fresh.setAttribute('tabindex', node.getAttribute('tabindex') || '-1');
+      world.replaceChild?.(fresh, node);
+      ui.nodes.set(kid.item.key, fresh);
+      if (kid.item.here && !force) revealIfShown(old.rect);
+    });
+    if (frame.node) {
+      const box = world.children ? [...world.children].find(node => node.dataset?.container) : undefined, item = (ui.frame.chain.at(-2)?.layout.kids || []).find(kid => kid.item.key === frame.node.key)?.item;
+      if (box && item) { frame.item = layoutKids(ui.frame.chain.at(-2).node, ui.frame.chain.at(-2).R).kids.find(kid => kid.item.key === frame.node.key)?.item || item; world.replaceChild?.(containerEl(frame), box); }
+    }
+    for (const node of world.children ? [...world.children] : []) if (node.classList?.contains('sibling')) node.classList.toggle('bn-dim', ui.changedOnly && !node.classList.contains('pending'));
+    drawLinks();
+    chrome();
+  }
+  function revealIfShown(rect) {
+    const view = canvas.view, { w, h: height } = viewport();
+    const left = rect.x * view.k + view.x, top = rect.y * view.k + view.y, right = left + rect.w * view.k, bottom = top + rect.h * view.k;
+    if (right > 0 && bottom > 0 && left < w && top < height) canvas.reveal(rect, { margin: 16 });
+  }
+  // A new change: its bins flash once (reduced motion: no flash) and the live region says where.
+  function flash(keys, message) {
+    for (const key of keys) ui.flash.add(key);
+    announce(message);
+    setTimeout(() => { for (const key of keys) ui.flash.delete(key); for (const key of keys) ui.nodes.get(key)?.classList.remove('flash'); }, 450);
+  }
   // Flow connectors between the bins of a job (stage → stage) and a stage (step → step)
   // only, redrawn from the bins' current places (every frame of a drag).
   const SVG = 'http://www.w3.org/2000/svg';
@@ -473,7 +521,9 @@ function createBinsView(env) {
     if (isLeaf(leaf) && leaf.file) parts.push({ label: leaf.file.split('/').pop(), depth: ui.path.length });
     crumbs.replaceChildren(...parts.flatMap((part, index) => {
       const last = index === parts.length - 1;
-      const button = h('button', { type: 'button', class: last ? 'now' : undefined, data: last ? undefined : { bins: 'crumb', depth: part.depth }, 'aria-current': last ? 'location' : undefined }, part.label);
+      const total = index === 0 ? partsList().reduce((n, item) => n + (Number(item.pending) || 0), 0) : 0;
+      const button = h('button', { type: 'button', class: last ? 'now' : undefined, data: last ? undefined : { bins: 'crumb', depth: part.depth }, 'aria-current': last ? 'location' : undefined }, part.label,
+        total ? h('span', { class: 'bn-badge pend bn-crumb-badge', 'aria-label': total + ' pending in the system' }, String(total)) : undefined);
       return index ? [h('span', { class: 'bn-sep', 'aria-hidden': 'true' }, '›'), button] : [button];
     }));
     back.disabled = !ui.path.length;
@@ -626,6 +676,7 @@ function createBinsView(env) {
       if (what === 'back') goBack();
       else if (what === 'crumb') goUp(Number(target.dataset.depth) || 0);
       else if (what === 'reset') resetLayout();
+      else if (what === 'changed') { ui.changedOnly = !ui.changedOnly; changed.setAttribute('aria-pressed', String(ui.changedOnly)); patch(true); announce(ui.changedOnly ? 'Showing what changed; other bins are dimmed' : 'Showing every bin'); }
       else if (what === 'jump') peek(target.dataset.file, target.dataset.line, target.dataset.end);
       else if (what === 'describe') send('flow', { file: target.dataset.file, line: Number(target.dataset.line) || 1 });
       else if (what === 'chip') openFile(target.dataset.key);
@@ -664,6 +715,17 @@ function createBinsView(env) {
     if (target) { ui.focusKey = target.dataset.bin; roving(); target.focus?.({ preventScroll: true }); }
   });
 
+  // More pending changes than before: flash the jobs that got them and say so.
+  function noticeChanges() {
+    const now = new Map(partsList().map(part => [part.id, Number(part.pending) || 0]));
+    const before = ui.pendingSeen;
+    ui.pendingSeen = now;
+    if (!before) return;
+    const grown = [...now].filter(([id, count]) => count > (before.get(id) || 0));
+    if (!grown.length) return;
+    const keys = grown.flatMap(([id]) => ['job:' + id, ...stagesOf(id).filter(stage => stage.pending).map(stage => stage.key)]);
+    flash(keys, grown.map(([id, count]) => plural(count - (before.get(id) || 0), 'change') + ' in ' + (partOf(id)?.name || id)).join('; '));
+  }
   // Where to land: the remembered place, else the only job, else the system.
   function land() {
     if (ui.landed || !partsList().length) return;
@@ -702,7 +764,7 @@ function createBinsView(env) {
     receive(message) {
       const kind = String(message?.type || '').replace(/^map\//, '');
       if (kind === 'invalidate') { data.rev = message.rev; request(ui.path); return; }
-      if (kind === 'here') { data.here = message.part ? message : undefined; if (ui.frame) draw(); return; }
+      if (kind === 'here') { data.here = message.part ? message : undefined; patch(); return; }
       if (kind === 'layoutReset') { resetLayout({ quiet: true }); return; }
       const key = keyOf(kind === 'open' ? 'system' : kind, message);
       if (message.req && latest[key] && message.req < latest[key]) return;
@@ -712,12 +774,14 @@ function createBinsView(env) {
       else if ((kind === 'system' || kind === 'open') && message.part) data.sys[message.part] = message;
       else if (kind === 'steps' && message.part) data.steps[message.part] = message;
       else if (kind === 'step' && message.part) data.step[stepKey(message)] = message;
+      else if (kind === 'changes' && message.part) data.changes[message.part] = message;
       else return;
+      if (kind === 'parts') noticeChanges();
       if (kind === 'system' && message.part && ui.path.some(node => node.part === message.part)) want('steps', { part: message.part });
-      if (!ui.landed) land(); else if (!ui.drag) draw();
+      if (!ui.landed) land(); else if (!ui.drag) { request(ui.path); patch(); }
     },
     // For tests: where the view is and what it shows.
-    probe: () => ({ draws: ui.draws, layout: ui.layout, rects: () => new Map((ui.frame?.frame.layout.kids || []).map(kid => [kid.item.key, { ...kid.rect }])), path: ui.path.map(node => node.key), level: ui.path.length ? levelOf(ui.path.at(-1)) : 'system', view: canvas.view, canvas, world, frame: ui.frame?.frame, bins: currentBins().map(node => node.dataset.bin), data, enter, goBack, goUp })
+    probe: () => ({ live: () => live.textContent, draws: ui.draws, layout: ui.layout, rects: () => new Map((ui.frame?.frame.layout.kids || []).map(kid => [kid.item.key, { ...kid.rect }])), path: ui.path.map(node => node.key), level: ui.path.length ? levelOf(ui.path.at(-1)) : 'system', view: canvas.view, canvas, world, frame: ui.frame?.frame, bins: currentBins().map(node => node.dataset.bin), data, enter, goBack, goUp })
   };
 }
 

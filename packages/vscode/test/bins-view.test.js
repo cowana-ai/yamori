@@ -410,3 +410,73 @@ test('B4: a step\'s file chip and a double-click open its file and peek at the s
     assert.match(ctx.crumbs(), /fn1_3›model\.py$/);
   } finally { ctx.done(); }
 });
+
+// --- B5: change highlighting through the levels ---
+test('B5: a change on two stages of one job lights those steps and stages, the job and the system, and no other job; the job counts 2', async () => {
+  const ctx = await binsMap(3, { stages: 3 });
+  try {
+    const parts = ctx.parts.map(part => ({ ...part, pending: part.id === 'j1' ? 2 : 0 }));
+    // addChange in another process: the controller posts map/invalidate, the view asks again.
+    ctx.view.receive({ type: 'map/invalidate', part: 'j1', stages: [], rev: 2 });
+    assert.ok(ctx.posts.some(post => post.type === 'map/parts' && post.req > 0), 'asks for the jobs again');
+    ctx.view.receive({ type: 'map/parts', req: 0, rev: 2, parts, links: [], codeLinks: [], shared: [] });
+    await sleep(5);
+    const job = key => ctx.bins().find(node => node.dataset.bin === key);
+    assert.ok(job('job:j1').className.includes('pending'));
+    assert.match(text(job('job:j1')), /2 pending/);
+    assert.ok(!job('job:j0').className.includes('pending') && !job('job:j2').className.includes('pending'), 'no other job');
+    assert.match(text(ctx.root.querySelector('.bn-crumbs')), /^System2$/, 'the system carries the count');
+    assert.ok(job('job:j1').className.includes('flash'), 'the job flashes once');
+    assert.match(ctx.view.binsProbe().live(), /^2 changes in Job 1$/);
+    // The job's stages and steps: map/system, map/steps and map/changes for that part.
+    const cards = Array.from({ length: 3 }, (_, s) => ({ id: 'j1s' + s, position: s, name: 'Stage ' + s, gist: 'g', steps: 2, files: ['a.py'], fileCount: 1, pending: s === 1 ? 0 : 1 }));
+    ctx.view.receive({ type: 'map/system', req: 0, part: 'j1', rev: 2, parts, stages: cards });
+    await ctx.view.binsProbe().enter('job:j1', { animate: false });
+    const stage = key => ctx.bins().find(node => node.dataset.bin === key);
+    assert.deepEqual(['j1s0', 'j1s1', 'j1s2'].map(id => stage('stage:' + id).className.includes('pending')), [true, false, true]);
+    assert.ok(ctx.posts.some(post => post.type === 'map/changes' && post.part === 'j1'), 'the job\'s changes are asked for');
+    ctx.view.receive({ type: 'map/steps', req: 0, part: 'j1', rev: 2, files: ['a.py'], stages: { j1s0: [{ position: 0, what: 'Read', symbol: 'read', f: 0 }, { position: 1, what: 'Write', symbol: 'write', f: 0 }], j1s1: [], j1s2: [] } });
+    ctx.view.receive({ type: 'map/changes', req: 0, part: 'j1', rev: 2, stages: 3, items: [
+      { id: 7, stage_id: 'j1s0', stage_name: 'Stage 0', summary: 'Reads twice', steps: [{ file: 'a.py', symbol: 'write', before: 'a', after: 'b' }] },
+      { id: 8, stage_id: 'j1s2', stage_name: 'Stage 2', summary: 'Other', steps: [] }] });
+    await ctx.view.binsProbe().enter('stage:j1s0', { animate: false });
+    const step = key => ctx.bins().find(node => node.dataset.bin === key);
+    assert.ok(step('step:a.py#write').className.includes('pending'), 'the touched step');
+    assert.ok(!step('step:a.py#read').className.includes('pending'));
+  } finally { ctx.done(); }
+});
+
+test('B5: What changed dims the bins with no pending change (never below 50% in high contrast), keeping the nest', async () => {
+  const ctx = await binsMap(3);
+  try {
+    ctx.view.receive({ type: 'map/parts', req: 0, rev: 1, parts: ctx.parts.map(part => ({ ...part, pending: part.id === 'j2' ? 1 : 0 })), links: [], codeLinks: [], shared: [] });
+    await sleep(5);
+    const button = ctx.root.querySelector('.bn-toolbar').children.find(node => node.dataset?.bins === 'changed');
+    ctx.root.querySelector('.st-bins').dispatch('click', { target: button });
+    assert.equal(button.attributes['aria-pressed'], 'true');
+    assert.deepEqual(ctx.bins().map(node => node.className.includes('bn-dim')), [true, true, false]);
+    assert.equal(text(ctx.root.querySelector('.bn-crumbs')).startsWith('System'), true, 'the same page, not a Changes mode');
+    const { BINS_STYLE } = require('../src/views/bins-view');
+    const hc = /body\.vscode-high-contrast \.st-bins \.bn-bin\.bn-dim \{ opacity: ([\d.]+);[^}]*repeating-linear-gradient/.exec(BINS_STYLE);
+    assert.ok(hc && Number(hc[1]) >= 0.5, 'high contrast dims with a hatch at 50% or more');
+    assert.match(BINS_STYLE, /prefers-reduced-motion: reduce\) \{ \.st-bins \* \{ transition: none !important; animation: none !important; \}/, 'no flash or glow animation under reduced motion');
+  } finally { ctx.done(); }
+});
+
+test('B5: following the editor marks "here" by patching bins, never moving the camera to another job or stage', async () => {
+  const ctx = await binsMap(3);
+  try {
+    const probe = ctx.view.binsProbe(), view = { ...probe.view }, draws = probe.draws;
+    ctx.view.receive({ type: 'map/here', req: 0, part: 'j2', stage: 'j2s1', step: 0, file: 'x.py', line: 3 });
+    const here = ctx.bins().find(node => node.dataset.bin === 'job:j2');
+    assert.ok(here.className.includes('here'));
+    assert.match(here.attributes['aria-label'], /you are here/);
+    assert.deepEqual(ctx.view.binsProbe().view, view, 'the camera did not move');
+    assert.equal(ctx.view.binsProbe().draws, draws, 'a patch, not a redraw');
+    assert.deepEqual(ctx.view.binsProbe().path, [], 'still on the system');
+    // With yamori.map.followEditor off there is no mark.
+    ctx.view.update({ layered: true, bins: true, mapped: true, repo: 'demo', rev: 1, followEditor: false });
+    ctx.view.receive({ type: 'map/here', req: 0, part: 'j1', stage: 'j1s0' });
+    assert.ok(!ctx.bins().some(node => node.className.includes('here')));
+  } finally { ctx.done(); }
+});
