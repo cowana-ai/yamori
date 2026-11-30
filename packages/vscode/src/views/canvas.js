@@ -5,36 +5,42 @@
 // requestAnimationFrame, and never re-render the page. onView(k, viewport) fires at
 // most once a frame so the scene can change level of detail and cull.
 // It runs in the stage webview (stagesClient() puts it in the page script).
+// html: the world is a <div> moved by a CSS transform (the bins map) instead of an
+// SVG <g>. onTap fires for a press on empty space that did not move 4 px.
 
-function createCanvas({ h, s, label = 'Map', minZoom = 0.15, maxZoom = 2.5, onView, onDrag, onDrop, reducedMotion }) {
+function createCanvas({ h, s, label = 'Map', minZoom = 0.15, maxZoom = 2.5, onView, onDrag, onDrop, onTap, reducedMotion, html = false }) {
   const raf = typeof requestAnimationFrame === 'function' ? requestAnimationFrame : callback => setTimeout(callback, 16);
-  const box = h('div', { class: 'st-canvas2', tabindex: 0, role: 'application', 'aria-roledescription': 'zoomable map', 'aria-label': label });
-  const svg = s('svg', { class: 'st-canvas2-svg' }), world = s('g', { class: 'st-world' });
-  svg.append(world); box.append(svg);
+  const box = h('div', { class: 'st-canvas2' + (html ? ' st-canvas-html' : ''), tabindex: 0, role: 'application', 'aria-roledescription': 'zoomable map', 'aria-label': label });
+  const svg = html ? undefined : s('svg', { class: 'st-canvas2-svg' }), world = html ? h('div', { class: 'st-world st-world-html' }) : s('g', { class: 'st-world' });
+  if (svg) { svg.append(world); box.append(svg); } else box.append(world);
   let view = { k: 1, x: 0, y: 0 }, scheduled = false, notified = false, animation = 0, lastDrop = 0;
   const reduced = () => typeof reducedMotion === 'function' ? reducedMotion() : typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
   const size = () => ({ w: box.clientWidth || 900, h: box.clientHeight || 500 });
   // The part of the world on screen, in world units.
   const viewport = () => { const { w, h: height } = size(); return { x: -view.x / view.k, y: -view.y / view.k, w: w / view.k, h: height / view.k, k: view.k }; };
-  const apply = () => world.setAttribute('transform', 'translate(' + view.x.toFixed(1) + ' ' + view.y.toFixed(1) + ') scale(' + view.k.toFixed(4) + ')');
+  const apply = html ? () => { world.style.transform = 'translate(' + view.x.toFixed(2) + 'px,' + view.y.toFixed(2) + 'px) scale(' + view.k.toFixed(5) + ')'; }
+    : () => world.setAttribute('transform', 'translate(' + view.x.toFixed(1) + ' ' + view.y.toFixed(1) + ') scale(' + view.k.toFixed(4) + ')');
   function schedule() {
     if (scheduled) return; scheduled = true;
     raf(() => { scheduled = false; apply(); if (onView) onView(view.k, viewport()); });
   }
   const clamp = k => Math.max(minZoom, Math.min(maxZoom, k));
-  function setView(next, { animate = false } = {}) {
+  // Resolves true when the view arrives, false when a newer gesture cancelled it.
+  function setView(next, { animate = false, ms = 200 } = {}) {
     const target = { k: clamp(next.k ?? view.k), x: next.x ?? view.x, y: next.y ?? view.y };
     cancelAnimation();
-    if (!animate || reduced()) { view = target; schedule(); return; }
+    if (!animate || reduced()) { view = target; schedule(); return Promise.resolve(true); }
     const from = { ...view }, start = Date.now(), token = ++animation;
-    const step = () => {
-      if (token !== animation) return;
-      const t = Math.min(1, (Date.now() - start) / 200), e = t * (2 - t);
-      view = { k: from.k + (target.k - from.k) * e, x: from.x + (target.x - from.x) * e, y: from.y + (target.y - from.y) * e };
-      apply(); if (onView) onView(view.k, viewport());
-      if (t < 1) raf(step);
-    };
-    raf(step);
+    return new Promise(resolve => {
+      const step = () => {
+        if (token !== animation) { resolve(false); return; }
+        const t = Math.min(1, (Date.now() - start) / ms), e = t * (2 - t);
+        view = { k: from.k + (target.k - from.k) * e, x: from.x + (target.x - from.x) * e, y: from.y + (target.y - from.y) * e };
+        apply(); if (onView) onView(view.k, viewport());
+        if (t < 1) raf(step); else resolve(true);
+      };
+      raf(step);
+    });
   }
   const cancelAnimation = () => { animation++; };
   // Zoom by a factor, keeping the world point under (px, py) on screen still.
@@ -48,14 +54,14 @@ function createCanvas({ h, s, label = 'Map', minZoom = 0.15, maxZoom = 2.5, onVi
   const panBy = (dx, dy) => { view = { ...view, x: view.x + dx, y: view.y + dy }; schedule(); };
   // Fit a world rectangle in the free area (right: pixels covered by a side panel).
   // byWidth: fit the width only (a tall world is read from the top, panning down).
-  function fit(rect, { right = 0, padding = 32, maxK = 1.1, minK, animate = false, byWidth = false } = {}) {
+  function fit(rect, { right = 0, padding = 32, maxK = 1.1, minK, animate = false, byWidth = false, ms } = {}) {
     const { w, h: height } = size(), room = Math.max(120, w - right);
     let k = Math.min(maxK, (room - padding * 2) / Math.max(1, rect.w), byWidth ? Infinity : (height - padding * 2) / Math.max(1, rect.h));
     if (minK !== undefined) k = Math.max(k, minK);
     k = clamp(k);
     // Wider than the room even at the readable minimum: start at the left edge, not cropped on both sides.
     const x = rect.w * k > room - padding * 2 ? padding - rect.x * k : (room - rect.w * k) / 2 - rect.x * k;
-    setView({ k, x, y: Math.max(padding, (height - rect.h * k) / 2) - rect.y * k }, { animate });
+    return setView({ k, x, y: Math.max(padding, (height - rect.h * k) / 2) - rect.y * k }, { animate, ms });
   }
   // Centre a world rectangle (centerHit), offset for a side panel; k optional.
   function centre(rect, { right = 0, k = view.k, animate = false } = {}) {
@@ -80,7 +86,7 @@ function createCanvas({ h, s, label = 'Map', minZoom = 0.15, maxZoom = 2.5, onVi
     if (handle && !event.target.closest('button.st-map-chev, a, input, textarea, select')) { moving = { id: handle.dataset.drag, x: event.clientX, y: event.clientY, moved: false, pointer: event.pointerId }; return; }
     if (event.target.closest?.('button, a, input, textarea, select, [data-act]')) return;
     cancelAnimation();
-    pan = { x: event.clientX, y: event.clientY, v: { ...view } }; box.setPointerCapture?.(event.pointerId); box.classList.add('dragging');
+    pan = { x: event.clientX, y: event.clientY, v: { ...view }, moved: false }; box.setPointerCapture?.(event.pointerId); box.classList.add('dragging');
   });
   let pointer;
   const track = event => { const rect = box.getBoundingClientRect(); pointer = { x: event.clientX - rect.left, y: event.clientY - rect.top }; };
@@ -94,14 +100,19 @@ function createCanvas({ h, s, label = 'Map', minZoom = 0.15, maxZoom = 2.5, onVi
       return;
     }
     if (!pan) return;
+    if (Math.hypot(event.clientX - pan.x, event.clientY - pan.y) >= 4) pan.moved = true;
     view = { ...pan.v, x: pan.v.x + event.clientX - pan.x, y: pan.v.y + event.clientY - pan.y }; schedule();
   });
   const stop = event => {
     if (moving?.moved) { lastDrop = Date.now(); if (onDrop) onDrop(moving.id, (event.clientX - moving.x) / view.k, (event.clientY - moving.y) / view.k); }
-    moving = undefined; pan = undefined; box.classList.remove('dragging', 'moving');
+    const tap = pan && !pan.moved && event.type === 'pointerup';
+    moving = undefined; pan = undefined;
+    if (tap && onTap) onTap(event); box.classList.remove('dragging', 'moving');
   };
   box.addEventListener('pointerup', stop); box.addEventListener('pointercancel', stop);
   box.addEventListener('wheel', event => {
+    // A scrolling document inside the map (a diff, a file) scrolls itself.
+    if (event.target?.closest?.('[data-wheel="own"]')) return;
     event.preventDefault(); cancelAnimation();
     // A trackpad two-finger scroll pans; a wheel, Ctrl/⌘+wheel or a pinch (wheel + ctrlKey) zooms.
     if (!event.ctrlKey && !event.metaKey && !event.altKey && Math.abs(event.deltaY) < 40) { panBy(-event.deltaX, -event.deltaY); return; }

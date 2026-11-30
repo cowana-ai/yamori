@@ -5,7 +5,7 @@
 // details, double-click to explain it. Text is always inserted with textContent.
 const { randomBytes } = require('node:crypto');
 const { BASE_STYLES, LOGO, READING_STYLES, pseudocodeLines, emphasisParts, mathParts, tokenize } = require('./reader');
-const { STAGES_STYLE, stagesClient } = require('./stages');
+const { STAGES_STYLE, BINS_STYLE, stagesClient } = require('./stages');
 
 // Pure helpers run in Node tests and are inserted into the webview script.
 function edgePath(a, b) {
@@ -719,6 +719,7 @@ body[data-chat-focused="true"] #canvas, body[data-chat-focused="true"] #drawer, 
 .conversation-project { display:flex; align-items:center; flex-shrink:0; gap:12px; padding:3px 0 12px; color:var(--read-ink); font:13px/1.4 ui-monospace,monospace; }
 .conversation-project .conversation-branch { color:var(--read-muted); font:11px ui-monospace,monospace; background:transparent; border:1px solid var(--read-border); padding:4px 7px; max-width:50%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
  ${STAGES_STYLE}
+ ${BINS_STYLE}
 #plan-panel .plan-chatbar { display:flex !important; position:fixed; left:20px; right:20px; bottom:12px; align-items:center; gap:14px; padding:10px 14px; background:var(--read-surface); border:1px solid var(--read-border); z-index:8; font-size:12px; color:var(--read-muted); }
 #plan-panel .plan-chatbar .plan-chatbar-text { flex:1; }
 #plan-panel:not([data-inspecting="true"]) > .plan-chatbar { display:flex !important; }

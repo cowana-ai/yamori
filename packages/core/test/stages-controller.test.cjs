@@ -620,6 +620,31 @@ test('layered map (yamori.map.layered): opening the panel is the shell and the S
   } finally { ctx.cleanup(); }
 });
 
+test('bins map (yamori.map.bins, default off): the shell says so only when it is on; it speaks map/* with no model calls', { skip }, async () => {
+  const ctx = await setup();
+  try {
+    await ctx.send({ type: 'buildSystem' });
+    const calls = ctx.calls.length;
+    // Off (the default) with the layered map on: no bins flag in the shell.
+    ctx.settings['map.layered'] = true;
+    ctx.posted.length = 0;
+    await ctx.send({ type: 'ready' });
+    assert.equal(ctx.posted.find(message => message.type === 'map/shell').state.bins, undefined);
+    // On: the shell says so, and the map/* transport is on even with map.layered off.
+    ctx.settings['map.layered'] = false; ctx.settings['map.bins'] = true;
+    ctx.posted.length = 0;
+    await ctx.send({ type: 'ready' });
+    assert.deepEqual(ctx.posted.filter(message => message.type).map(message => message.type), ['map/shell', 'map/system']);
+    assert.equal(ctx.posted[0].state.bins, true);
+    // A setting change posts every open panel again.
+    ctx.settings['map.bins'] = false; ctx.settings['map.layered'] = true;
+    ctx.posted.length = 0;
+    ctx.screen.repost();
+    assert.equal(ctx.posted.find(message => message.type === 'map/shell').state.bins, undefined);
+    assert.equal(ctx.calls.length, calls, 'no model calls');
+  } finally { ctx.cleanup(); }
+});
+
 test('layered map: the editor position becomes map/here once per change, locate is remembered, and a step chip peeks without focus', { skip }, async () => {
   const ctx = await setup();
   try {

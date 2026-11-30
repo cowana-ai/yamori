@@ -38,6 +38,7 @@
         "yamori.tokenBudgetPerFilePerDay",
         "yamori.planModel",
         "yamori.map.layered",
+        "yamori.map.bins",
         "yamori.map.followEditor",
         "yamori.stages.autoUpdate",
         "yamori.obsidian.vaultPath",
@@ -434,6 +435,11 @@
           "type": "boolean",
           "default": true,
           "description": "Layered map: mark the stage and step the editor cursor is in (\"you are here\"), and scroll that step into view when its stage is open. The map never moves to another stage by itself."
+        },
+        "yamori.map.bins": {
+          "type": "boolean",
+          "default": false,
+          "description": "Your System as zoomable bins: system, job, stage, step, file. Off: the current layered map."
         },
         "yamori.map.layered": {
           "type": "boolean",

@@ -199,11 +199,14 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
       vault: { obsidian: vault.obsidian, where: vault.obsidian ? path.basename(vault.vaultPath) + ' › Yamori › ' + vault.repo : '.yamori/notes in this project', dir: vault.dir, lastSync: item.lastSync } });
   // yamori.map.layered: the panel gets this small shell and asks for each map layer as
   // it opens it (map/* messages, mapRequest); otherwise one full state, as before.
-  const layered = () => setting('map.layered', true) !== false;
+  // yamori.map.bins (default off): the zoomable bins map. It speaks the same map/*
+  // protocol, so it turns the layered transport on with it.
+  const bins = () => setting('map.bins', false) === true;
+  const layered = () => bins() || setting('map.layered', true) !== false;
   function shellState(item: any) {
     if (!available()) return { unavailable: new StageDbUnavailable().message, layered: true };
     const db = dbFor(item, false), vault = notesOf(item), mapped = !!db && db.workflows().length > 0;
-    return { ...shellBase(item, vault), layered: true, mapped, part: item.workflowId, stage: item.open, rev: db ? db.rev() : 0, pending: db && item.workflowId ? db.pendingCount(item.workflowId) : 0, followEditor: setting('map.followEditor', true) !== false,
+    return { ...shellBase(item, vault), layered: true, ...(bins() ? { bins: true } : {}), mapped, part: item.workflowId, stage: item.open, rev: db ? db.rev() : 0, pending: db && item.workflowId ? db.pendingCount(item.workflowId) : 0, followEditor: setting('map.followEditor', true) !== false,
       ...(mapped ? {} : { estimate: estimateFor(item) }), ...(db ? { activity: { total: activity(db, { limit: 0 }).total } } : {}) };
   }
   function state(item: any) {
@@ -881,6 +884,8 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
       db.setMeta('layouts', JSON.stringify(layouts));
       if (item.host) void item.host.postMessage({ type: 'map/layoutReset', part: item.workflowId || '' });
     },
+    // A yamori.map setting changed (bins, layered): post every open panel again.
+    repost() { for (const item of projects.values()) { try { if (item.host && !item.closed) post(item); } catch { /* Shown on the next post. */ } } },
     // The notes setting changed: pick the folder again (moving nothing by itself).
     settingsChanged() { for (const item of projects.values()) { try { if (item.vault) { vaultFor(item); post(item); } } catch { /* Shown on the next post. */ } } },
     // An agent finished a run (MCP `done`): summarize once, now.
