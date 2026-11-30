@@ -1,0 +1,41 @@
+{
+  "nanogpt": {
+    "parts": 2,
+    "files": 15,
+    "failed": [],
+    "seconds": 0,
+    "calls": 17,
+    "tokens": 100307,
+    "input": 95489,
+    "cached": 5562,
+    "output": 4818,
+    "cost": 0.2061364,
+    "estimatedCalls": 15
+  },
+  "h3": {
+    "parts": 1,
+    "files": 91,
+    "failed": [],
+    "seconds": 92,
+    "calls": 92,
+    "tokens": 655760,
+    "input": 652883,
+    "cached": 3741,
+    "output": 2877,
+    "cost": 0.1289282,
+    "estimatedCalls": 91
+  },
+  "lazydocker": {
+    "parts": 1,
+    "files": 68,
+    "failed": [],
+    "seconds": 122,
+    "calls": 69,
+    "tokens": 425130,
+    "input": 421107,
+    "cached": 3741,
+    "output": 4023,
+    "cost": 0.14956019999999998,
+    "estimatedCalls": 68
+  }
+}

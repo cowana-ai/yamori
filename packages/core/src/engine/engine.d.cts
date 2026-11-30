@@ -1,6 +1,8 @@
 // Declarations for engine.cjs, generated once from the JavaScript with tsc and kept by
 // hand until the file is converted to TypeScript (core spec C12).
 declare const _exports: {
+    retryFailedBlocks: typeof retryFailedBlocks;
+    onCardWarning: (listener: (message: string) => void) => void;
     redact: typeof redact;
     cursorJson: typeof cursorJson;
     cursorPrompt: typeof cursorPrompt;
@@ -1283,4 +1285,12 @@ declare function reviewDraft({ initial, source, level, provider, cliPath, model,
     source: any;
     sourceRefresh: any;
     steps: any;
+}): Promise<any>;
+
+declare function retryFailedBlocks(result: any, options: {
+    source: any;
+    level: string;
+    request: (prompt: string, schema: any) => Promise<{ raw: string }>;
+    signal?: AbortSignal;
+    onProgress?: (update: any) => void;
 }): Promise<any>;

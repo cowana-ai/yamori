@@ -6,7 +6,7 @@ const os = require('node:os');
 const crypto = require('node:crypto');
 const { WIRE_SCHEMA: SCHEMA, wirePatchSections, wireRefinementSections, REVIEW_SCHEMA, SELECTION_SCHEMA, NOTES_SCHEMA, MAP_SUMMARY_SCHEMA, SIMULATION_SCHEMA, FLOW_SCHEMA, PLAN_SCHEMA, PLAN_PATCH_SCHEMA, PLAN_SESSION_SCHEMA, STEP_DETAIL_SCHEMA, RANK_SCHEMA } = require('./schemas.ts');
 const validators = require('./validation.min.cjs');
-const { CARD_FORMAT, CARD_REFINEMENT, EDGE_CASE_MIN_LINES, EDGE_CASE_LIMIT, parseCard, expandCardSection } = require('./cards.ts');
+const { CARD_FORMAT, CARD_REFINEMENT, EDGE_CASE_MIN_LINES, EDGE_CASE_LIMIT, parseCard, expandCardSection, onCardWarning } = require('./cards.ts');
 const { estimateTokens } = require('../shared/tokens.ts');
 const { render, text: promptText } = require('../prompts/index.ts');
 
@@ -268,12 +268,26 @@ function assertShape(kind, value, label, makeError = message => new Error(messag
 }
 // dropInvalidLinks: fast models sometimes misplace one step link; drop just that
 // link (the step stays readable, never wrongly linked) instead of the answer.
-function parseResult(raw, source, { dropInvalidLinks = false, validateCards = false } = {}) {
+// dropInvalidBlocks: a block whose function card is invalid is left out (and listed in
+// failedBlocks) instead of failing the whole explanation, as long as another block is valid.
+function parseResult(raw, source, { dropInvalidLinks = false, validateCards = false, dropInvalidBlocks = false } = {}) {
   let text = raw.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
   let value;
   try { value = JSON.parse(text); } catch { throw new Error('The provider returned an incomplete explanation. Try Refresh or a smaller selection.'); }
+  const failedBlocks = [];
   if (Array.isArray(value?.sections) && value.sections.some(section => section && Object.hasOwn(section, 'card'))) {
-    value = { ...value, sections: value.sections.map(expandCardSection) };
+    let firstError;
+    const sections = value.sections.flatMap(section => {
+      try { return [expandCardSection(section)]; }
+      catch (error) {
+        if (!dropInvalidBlocks || !Number.isInteger(section?.startLine) || !Number.isInteger(section?.endLine)) throw error;
+        firstError ||= error;
+        failedBlocks.push({ title: typeof section.title === 'string' ? section.title.slice(0, 120) : '', startLine: section.startLine, endLine: section.endLine, error: error.message });
+        return [];
+      }
+    });
+    if (!sections.length && firstError) throw firstError;
+    value = { ...value, sections };
   }
   assertShape('explanation', value, 'The provider returned an invalid explanation');
   const last = source.startLine + source.text.split('\n').length - 1;
@@ -315,6 +329,7 @@ function parseResult(raw, source, { dropInvalidLinks = false, validateCards = fa
     return section;
   });
   const result = { title: value.title, summary: value.summary, sections };
+  if (failedBlocks.length) result.failedBlocks = failedBlocks;
   if (typeof value.model === 'string') result.model = value.model;
   if (typeof value.requestedModel === 'string') result.requestedModel = value.requestedModel;
   if (typeof value.effort === 'string') result.effort = value.effort;
@@ -337,7 +352,7 @@ function parseResult(raw, source, { dropInvalidLinks = false, validateCards = fa
   }
   if (value.views && typeof value.views === 'object') {
     result.views = {};
-    for (const name of ORDER) if (value.views[name]) result.views[name] = parseResult(JSON.stringify({ ...value.views[name], views: undefined }), source, { dropInvalidLinks, validateCards });
+    for (const name of ORDER) if (value.views[name]) result.views[name] = parseResult(JSON.stringify({ ...value.views[name], views: undefined }), source, { dropInvalidLinks, validateCards, dropInvalidBlocks });
   }
   return result;
 }
@@ -1390,7 +1405,7 @@ async function writeParts({ level, parts, writer, source, tools, signal, onProgr
           return Number.isInteger(startLine) && Number.isInteger(endLine) && endLine >= startLine ? [{ ...section, startLine, endLine }] : [];
         });
         if (!data.sections.length) throw new Error(`Part ${index + 1} came back without sections.`);
-        const view = clampToPart(parseResult(JSON.stringify(data), source, { dropInvalidLinks: true, validateCards: true }), part);
+        const view = clampToPart(parseResult(JSON.stringify(data), source, { dropInvalidLinks: true, validateCards: true, dropInvalidBlocks: true }), part);
         if (!view.sections.length) throw new Error(`Part ${index + 1} came back without sections.`);
         results[index] = { ...view, model: response.actualModel, toolCalls: response.toolCalls };
         done++; emit(); return;
@@ -1405,7 +1420,33 @@ async function writeParts({ level, parts, writer, source, tools, signal, onProgr
   catch (error) { stop.abort(); throw error; }
   finally { signal?.removeEventListener('abort', relay); }
   const toolCalls = results.reduce((sum, item) => sum + (item.toolCalls || 0), 0);
-  return { raw: JSON.stringify({ title: results[0].title, summary: results[0].summary, sections: results.flatMap(item => item.sections) }), actualModel: results.find(item => item.model)?.model, toolCalls, parts: count };
+  const failedBlocks = results.flatMap(item => item.failedBlocks || []);
+  return { raw: JSON.stringify({ title: results[0].title, summary: results[0].summary, sections: results.flatMap(item => item.sections) }), actualModel: results.find(item => item.model)?.model, toolCalls, parts: count, ...(failedBlocks.length ? { failedBlocks } : {}) };
+}
+// Blocks dropped for an invalid card are written again, each on its own and once; a block
+// that fails again stays out (listed in failedBlocks) so the rest of the file is kept.
+async function retryFailedBlocks(result, { source, level, request, signal, onProgress }) {
+  const failed = result.failedBlocks || [];
+  if (!failed.length) return result;
+  const lines = source.text.split('\n');
+  const sections = [...result.sections], still = [];
+  for (const block of failed) {
+    if (signal?.aborted) break;
+    const scoped = { ...source, text: lines.slice(block.startLine - source.startLine, block.endLine - source.startLine + 1).join('\n'), startLine: block.startLine, endLine: block.endLine, projectContext: undefined };
+    try {
+      onProgress?.({ phase: 'Rewriting one block', stage: 'write', detail: block.title || `lines ${block.startLine}–${block.endLine}` });
+      const response = await request(promptFor(scoped, level, schemaFor(level)), schemaFor(level));
+      const view = clampToPart(parseResult(response.raw, scoped, { dropInvalidLinks: true, validateCards: true }), block);
+      if (!view.sections.length) throw new Error('no sections');
+      sections.push(...view.sections);
+    } catch (error) {
+      if (signal?.aborted || isSetupProblem(error.message)) throw error;
+      still.push(block);
+    }
+  }
+  sections.sort((a, b) => a.startLine - b.startLine);
+  const { failedBlocks: _failed, ...rest } = result;
+  return { ...rest, sections, ...(still.length ? { failedBlocks: still } : {}) };
 }
 async function generate({ source, level, provider, cliPath, model = '', effort = provider === 'codex' ? 'low' : null, signal, onProgress, onUsage, onFocusedRefresh, readRoot, gist, edit, revision, sourceRefresh, initialDraft, refinementSteps: requestedSteps = 0, tools, fast, parts, parallel = 1, background = false, review }) {
   if (gist) return generateGist({ source, ...gist, provider, cliPath, model, effort, fast, signal, onUsage, onProgress });
@@ -1418,7 +1459,7 @@ async function generate({ source, level, provider, cliPath, model = '', effort =
   const parallelOverview = !useParts && !!fast && fresh && level !== 'overview' && ORDER.indexOf(level) > 0;
   let schema = parallelOverview ? SCHEMA : requestSchema(level, single, sourceRefresh);
   const parse = ({ raw, actualModel, toolCalls }) => {
-    let result = parseResult(raw, source, { dropInvalidLinks: true, validateCards: !initialDraft });
+    let result = parseResult(raw, source, { dropInvalidLinks: true, validateCards: !initialDraft, dropInvalidBlocks: !single && !patch && !initialDraft });
     if (toolCalls) result.toolCalls = toolCalls;
     if (patch) {
       const data = JSON.parse(raw.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, ''));
@@ -1493,9 +1534,11 @@ async function generate({ source, level, provider, cliPath, model = '', effort =
     const response = await writeParts({ level, parts, writer, source, tools, signal, onProgress, parallel });
     const value = parse(response);
     value.parts = response.parts;
+    if (response.failedBlocks) value.failedBlocks = [...(value.failedBlocks || []), ...response.failedBlocks];
     return value;
   };
-  const initial = resumed ? parse({ raw: JSON.stringify(resumed), actualModel: resumed.model }) : await draft();
+  const request = (prompt, blockSchema) => requestStructured({ ...writer, readRoot: undefined, prompt, schema: blockSchema, signal, showPreview: false });
+  const initial = resumed ? parse({ raw: JSON.stringify(resumed), actualModel: resumed.model }) : await retryFailedBlocks(await draft(), { source, level, request, signal, onProgress });
   if (companion) {
     // The fast Overview rarely lags; never hold the main answer for long. A
     // parallel draft is fast, so it waits only briefly; a missing Overview is
@@ -1624,4 +1667,4 @@ async function reviewDraft({ initial, source, level, provider, cliPath, model = 
   }
 
 }
-module.exports = { redact, cursorJson, cursorPrompt, runCursor, cursorModels, requestSchema, hardReviewBlocks, gistPrompt, GIST_SCHEMA, GIST_VERSION, GIST_LIMIT, compactSource, partialReply, CHAT_SCHEMA, implementPlan, IMPLEMENTATION_SCHEMA, disposePlanningSession, planPatchPrompt, parsePlanPatch, PLAN_PATCH_SCHEMA, planPrompt, parsePlan, stepDetailPrompt, parseStepDetail, rankPrompt, parseRank, PLAN_SCHEMA, STEP_DETAIL_SCHEMA, RANK_SCHEMA, WRITING_RULES, LABEL_RULE, flowPrompt, parseFlow, FLOW_SCHEMA, FLOW_FORMAT_VERSION, reviewModel, reviewDraft, writeParts, partPrompt, clampToPart, providerStatus, clearProviderStatus, readStatus, cliSource, isSetupProblem, simulationPrompt, parseSimulation, SIMULATION_SCHEMA, fastModel, TOOLS_SECTION, MCP_NAME, describeToolCall, requestStructured, notesPrompt, parseNotes, mapSummaryPrompt, parseMapSummary, NOTES_SCHEMA, MAP_SUMMARY_SCHEMA, projectContextData, reviewSchema, refinementContext, selectionPrompt, parseSelection, SELECTION_SCHEMA, refineExplanation, reviewPrompt, refinementPrompt, parseReview, refinementSteps, REFINEMENT_VERSION, READ_COST_WEIGHT, REVIEW_SCHEMA, listEfforts, listModels, editPrompt, revisionPrompt, refreshPrompt, partialView, streamCodex, schemaFor, lowerView, ORDER, LEVELS, PROVIDERS, BINARIES, SCHEMA, PROMPT_FORMAT_VERSION, cacheKey, promptFor, parseResult, findCLI, cliLaunch, runProcess, generate, hash };
+module.exports = { retryFailedBlocks, onCardWarning, redact, cursorJson, cursorPrompt, runCursor, cursorModels, requestSchema, hardReviewBlocks, gistPrompt, GIST_SCHEMA, GIST_VERSION, GIST_LIMIT, compactSource, partialReply, CHAT_SCHEMA, implementPlan, IMPLEMENTATION_SCHEMA, disposePlanningSession, planPatchPrompt, parsePlanPatch, PLAN_PATCH_SCHEMA, planPrompt, parsePlan, stepDetailPrompt, parseStepDetail, rankPrompt, parseRank, PLAN_SCHEMA, STEP_DETAIL_SCHEMA, RANK_SCHEMA, WRITING_RULES, LABEL_RULE, flowPrompt, parseFlow, FLOW_SCHEMA, FLOW_FORMAT_VERSION, reviewModel, reviewDraft, writeParts, partPrompt, clampToPart, providerStatus, clearProviderStatus, readStatus, cliSource, isSetupProblem, simulationPrompt, parseSimulation, SIMULATION_SCHEMA, fastModel, TOOLS_SECTION, MCP_NAME, describeToolCall, requestStructured, notesPrompt, parseNotes, mapSummaryPrompt, parseMapSummary, NOTES_SCHEMA, MAP_SUMMARY_SCHEMA, projectContextData, reviewSchema, refinementContext, selectionPrompt, parseSelection, SELECTION_SCHEMA, refineExplanation, reviewPrompt, refinementPrompt, parseReview, refinementSteps, REFINEMENT_VERSION, READ_COST_WEIGHT, REVIEW_SCHEMA, listEfforts, listModels, editPrompt, revisionPrompt, refreshPrompt, partialView, streamCodex, schemaFor, lowerView, ORDER, LEVELS, PROVIDERS, BINARIES, SCHEMA, PROMPT_FORMAT_VERSION, cacheKey, promptFor, parseResult, findCLI, cliLaunch, runProcess, generate, hash };

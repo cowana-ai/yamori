@@ -92,6 +92,8 @@ export async function openYamori(options: OpenOptions): Promise<Yamori> {
   const source = options.source ?? 'cli';
   const clock = options.clock ?? (() => new Date());
   const host: Host = { ...createNodeHost(), ...(options.host ?? {}) } as Host;
+  // Checks a model wrote past the per-block limit are dropped; say so in the log.
+  engine.onCardWarning((message: string) => host.logger.warn(message));
   const cache = cacheDir();
   // The project's store in the cache: the same folder the extension and the MCP server use.
   const located = await locateProject(root, cache);

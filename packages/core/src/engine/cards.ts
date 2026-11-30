@@ -8,11 +8,24 @@ const CARD_FORMAT = render('engine/card-format', { EDGE_CASE_LIMIT, EDGE_CASE_MI
 
 const CARD_REFINEMENT = text('engine/card-refinement');
 
+// Where trimmed checks are reported (the host's logger); quiet by default.
+let warn: (message: string) => void = () => {};
+function onCardWarning(listener: (message: string) => void) {
+  warn = listener;
+}
+
 function expandCardSection(section: any) {
   if (!section || !Object.hasOwn(section, 'card')) return section;
   const card = section.card;
   const short = section.endLine - section.startLine + 1 < EDGE_CASE_MIN_LINES;
-  const checks = short && card?.c === undefined ? [] : card?.c;
+  // A short block gets no checks, and a long one at most EDGE_CASE_LIMIT: extra checks are
+  // dropped (and logged) rather than failing the block, or the whole file with it.
+  let checks = card?.c === undefined ? [] : card?.c;
+  if (Array.isArray(checks) && (short ? checks.length : checks.length > EDGE_CASE_LIMIT)) {
+    const kept = short ? [] : checks.slice(0, EDGE_CASE_LIMIT);
+    warn(`Dropped ${checks.length - kept.length} check(s) from ${JSON.stringify(String(section.title ?? 'a block').slice(0, 80))}: ${short ? 'blocks under ' + EDGE_CASE_MIN_LINES + ' lines get none' : 'at most ' + EDGE_CASE_LIMIT + ' per block'}.`);
+    checks = kept;
+  }
   const field = (text: any) => typeof text === 'string' && !/[\r\n]/.test(text);
   const range = (start: any, end = start) => {
     const s = Number(start), e = Number(end);
@@ -23,7 +36,6 @@ function expandCardSection(section: any) {
     JSON.stringify(typeof section.title === 'string' ? section.title.slice(0, 120) : 'this block') + ': ' + detail + '.');
   if (!card || ![card.p, card.i, card.r, card.x].every(field) || !card.p.trim() ||
       !card.i.trim() || !card.r.trim() || !Array.isArray(card.s) || !card.s.length || !Array.isArray(checks)) throw invalid('expected purpose, inputs, returns, steps and the permitted checks');
-  if (checks.length > EDGE_CASE_LIMIT || checks.length && short) throw invalid('too many checks for this source range');
   const lines = ['PURPOSE: ' + card.p.trim(), 'INPUTS: ' + card.i.trim(), 'RETURNS: ' + card.r.trim(), 'STEPS:'];
   const lineMap: any = [];
   const append = (text: any, link: any) => { lines.push(text); lineMap.push([lines.length, ...link]); };
@@ -113,4 +125,5 @@ export {
   CARD_ANNOTATIONS,
   parseCard,
   expandCardSection,
+  onCardWarning,
 };

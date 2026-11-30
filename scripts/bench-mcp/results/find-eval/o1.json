@@ -1,0 +1,483 @@
+{
+ "summary": {
+  "label": "o1",
+  "date": "2026-11-30",
+  "tasks": 30,
+  "recall1": 15,
+  "recall3": 22,
+  "sufficient": 21,
+  "medianTokens": 1243
+ },
+ "rows": [
+  {
+   "task": "N1-loss",
+   "project": "nanogpt",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "model.py:GPT.forward",
+    "bench.py:model init",
+    "train.py:estimate_loss"
+   ],
+   "tokens": 795,
+   "ms": 28
+  },
+  {
+   "task": "N2-lr",
+   "project": "nanogpt",
+   "recall1": false,
+   "recall3": false,
+   "sufficient": false,
+   "missing": [
+    "cosine"
+   ],
+   "top": [
+    "train.py:training loop",
+    "train.py:default config values designed to train a gpt2…",
+    "train.py:top-level code"
+   ],
+   "tokens": 923,
+   "ms": 15
+  },
+  {
+   "task": "N3-ckpt",
+   "project": "nanogpt",
+   "recall1": false,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "data/shakespeare_char/prepare.py:save the meta information as well, to help us…",
+    "config/train_shakespeare_char.py:train a miniature character-level shakespeare…",
+    "train.py:default config values designed to train a gpt2…"
+   ],
+   "tokens": 1234,
+   "ms": 9
+  },
+  {
+   "task": "N4-sample",
+   "project": "nanogpt",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "sample.py:model",
+    "sample.py:run generation",
+    "sample.py:top-level code"
+   ],
+   "tokens": 1203,
+   "ms": 14
+  },
+  {
+   "task": "N5-tying",
+   "project": "nanogpt",
+   "recall1": false,
+   "recall3": true,
+   "sufficient": false,
+   "missing": [
+    "wte",
+    "lm_head"
+   ],
+   "top": [
+    "model.py:GPT.estimate_mfu",
+    "model.py:GPT.get_num_params",
+    "model.py:GPT.__init__"
+   ],
+   "tokens": 997,
+   "ms": 13
+  },
+  {
+   "task": "N6-flash",
+   "project": "nanogpt",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "model.py:CausalSelfAttention.forward",
+    "model.py:CausalSelfAttention.__init__"
+   ],
+   "tokens": 1323,
+   "ms": 10
+  },
+  {
+   "task": "N7-decay",
+   "project": "nanogpt",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "model.py:GPT.configure_optimizers",
+    "train.py:training loop",
+    "config/finetune_shakespeare.py:finetune at constant LR"
+   ],
+   "tokens": 904,
+   "ms": 9
+  },
+  {
+   "task": "N8-generate",
+   "project": "nanogpt",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "model.py:GPT.generate",
+    "sample.py:look for the meta pickle in case it is available…",
+    "sample.py:run generation"
+   ],
+   "tokens": 1433,
+   "ms": 9
+  },
+  {
+   "task": "N9-batch",
+   "project": "nanogpt",
+   "recall1": false,
+   "recall3": false,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "bench.py:data loading init",
+    "bench.py:get_batch",
+    "bench.py:top-level code (line 44)"
+   ],
+   "tokens": 1499,
+   "ms": 7
+  },
+  {
+   "task": "N10-config",
+   "project": "nanogpt",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "configurator.py:loop",
+    "train.py:default config values designed to train a gpt2…",
+    "train.py:top-level code"
+   ],
+   "tokens": 1412,
+   "ms": 12
+  },
+  {
+   "task": "H1-response",
+   "project": "h3",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "src/response.ts:prepareResponse",
+    "src/adapters.ts:callNodeHandler",
+    "src/utils/json-rpc.ts:processJsonRpcMethod"
+   ],
+   "tokens": 1018,
+   "ms": 89
+  },
+  {
+   "task": "H2-throw",
+   "project": "h3",
+   "recall1": false,
+   "recall3": false,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "src/handler.ts:handlerWithFetch",
+    "src/rules/compiler/codegen.ts:serializePreMergedRouteRules",
+    "src/utils/json-rpc.ts:processJsonRpcMethod"
+   ],
+   "tokens": 1085,
+   "ms": 38
+  },
+  {
+   "task": "H3-middleware",
+   "project": "h3",
+   "recall1": false,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "src/rules/handlers/cache.ts:createCacheRuleHandler",
+    "src/h3.ts:createDispatcher",
+    "src/h3.ts:H3.use"
+   ],
+   "tokens": 1291,
+   "ms": 34
+  },
+  {
+   "task": "H4-body",
+   "project": "h3",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": false,
+   "missing": [
+    "JSON\\.parse",
+    "urlencoded"
+   ],
+   "top": [
+    "src/utils/body.ts:readBody",
+    "src/rules/normalize.ts:normalizeRouteRules",
+    "src/utils/static.ts:serveStatic"
+   ],
+   "tokens": 1077,
+   "ms": 28
+  },
+  {
+   "task": "H5-session",
+   "project": "h3",
+   "recall1": false,
+   "recall3": false,
+   "sufficient": false,
+   "missing": [
+    "iron"
+   ],
+   "top": [
+    "src/utils/session.ts:getSession",
+    "src/response.ts:prepareResponse",
+    "src/utils/session.ts:useSession"
+   ],
+   "tokens": 962,
+   "ms": 30
+  },
+  {
+   "task": "H6-cors",
+   "project": "h3",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "src/utils/cors.ts:handleCors",
+    "src/rules/middleware.ts:liftPreflightCors",
+    "src/utils/cors.ts:isPreflightRequest"
+   ],
+   "tokens": 1168,
+   "ms": 20
+  },
+  {
+   "task": "H7-basic-auth",
+   "project": "h3",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": false,
+   "missing": [
+    "timingSafeEqual"
+   ],
+   "top": [
+    "src/utils/auth.ts:requireBasicAuth",
+    "src/utils/auth.ts:basicAuth",
+    "src/rules/normalize.ts:validateBuiltinRules"
+   ],
+   "tokens": 1280,
+   "ms": 24
+  },
+  {
+   "task": "H8-chunked",
+   "project": "h3",
+   "recall1": false,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "src/utils/proxy.ts:proxy",
+    "src/utils/cookie.ts:setChunkedCookie",
+    "src/utils/json-rpc.ts:defineJsonRpcHandler"
+   ],
+   "tokens": 1295,
+   "ms": 37
+  },
+  {
+   "task": "H9-static",
+   "project": "h3",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "src/utils/static.ts:serveStatic",
+    "src/response.ts:prepareResponseBody",
+    "src/utils/json-rpc.ts:defineJsonRpcHandler"
+   ],
+   "tokens": 1243,
+   "ms": 29
+  },
+  {
+   "task": "H10-proxy",
+   "project": "h3",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "src/utils/proxy.ts:proxyRequest",
+    "src/utils/proxy.ts:proxy",
+    "src/rules/handlers/_utils.ts:prepareRuleTarget"
+   ],
+   "tokens": 1148,
+   "ms": 30
+  },
+  {
+   "task": "L1-cpu",
+   "project": "lazydocker",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "pkg/commands/container_stats.go:CalculateContainerCPUPercentage",
+    "pkg/commands/docker.go:CreateClientStatMonitor",
+    "pkg/commands/container_stats.go:CalculateContainerMemoryUsage"
+   ],
+   "tokens": 1392,
+   "ms": 54
+  },
+  {
+   "task": "L2-stats",
+   "project": "lazydocker",
+   "recall1": false,
+   "recall3": true,
+   "sufficient": false,
+   "missing": [
+    "appendStats"
+   ],
+   "top": [
+    "pkg/gui/gui.go:monitorContainerStats",
+    "pkg/gui/containers_panel.go:getContainersPanel",
+    "pkg/commands/docker.go:CreateClientStatMonitor"
+   ],
+   "tokens": 747,
+   "ms": 32
+  },
+  {
+   "task": "L3-host",
+   "project": "lazydocker",
+   "recall1": false,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "pkg/commands/docker.go:newDockerClient",
+    "pkg/commands/docker.go:determineDockerHost",
+    "pkg/commands/ssh/ssh.go:createDockerHostTunnel"
+   ],
+   "tokens": 1260,
+   "ms": 20
+  },
+  {
+   "task": "L4-config",
+   "project": "lazydocker",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "pkg/config/app_config.go:loadUserConfigWithDefaults",
+    "pkg/config/app_config.go:GetDefaultConfig",
+    "pkg/config/app_config.go:loadUserConfig"
+   ],
+   "tokens": 1474,
+   "ms": 21
+  },
+  {
+   "task": "L5-events",
+   "project": "lazydocker",
+   "recall1": false,
+   "recall3": false,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "pkg/commands/docker.go:GetContainers",
+    "pkg/gui/gui.go:Run",
+    "pkg/gui/containers_panel.go:refreshContainersAndServices"
+   ],
+   "tokens": 1094,
+   "ms": 20
+  },
+  {
+   "task": "L6-tasks",
+   "project": "lazydocker",
+   "recall1": false,
+   "recall3": false,
+   "sufficient": false,
+   "missing": [
+    "tasks\\.go",
+    "NewTask"
+   ],
+   "top": [
+    "pkg/i18n/english.go:englishSet",
+    "pkg/gui/services_panel.go:getServicesPanel",
+    "pkg/gui/gui.go:Run"
+   ],
+   "tokens": 1400,
+   "ms": 40
+  },
+  {
+   "task": "L7-logs",
+   "project": "lazydocker",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "pkg/gui/container_logs.go:renderContainerLogsToMain",
+    "pkg/gui/services_panel.go:renderServiceLogs",
+    "pkg/gui/container_logs.go:renderContainerLogsToMainAux"
+   ],
+   "tokens": 1325,
+   "ms": 21
+  },
+  {
+   "task": "L8-custom",
+   "project": "lazydocker",
+   "recall1": false,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "pkg/gui/services_panel.go:handleServicesCustomCommand",
+    "pkg/gui/custom_commands.go:createCommandMenu",
+    "pkg/gui/networks_panel.go:handleNetworksCustomCommand"
+   ],
+   "tokens": 949,
+   "ms": 26
+  },
+  {
+   "task": "L9-services",
+   "project": "lazydocker",
+   "recall1": false,
+   "recall3": false,
+   "sufficient": false,
+   "missing": [
+    "com\\.docker\\.compose"
+   ],
+   "top": [
+    "pkg/i18n/english.go:englishSet",
+    "pkg/gui/project_panel.go:getProjectPanel",
+    "pkg/gui/containers_panel.go:getContainersPanel"
+   ],
+   "tokens": 1397,
+   "ms": 24
+  },
+  {
+   "task": "L10-remove",
+   "project": "lazydocker",
+   "recall1": false,
+   "recall3": false,
+   "sufficient": false,
+   "missing": [
+    "handleContainersRemoveMenu"
+   ],
+   "top": [
+    "pkg/gui/container_logs.go:renderContainerLogsToMainAux",
+    "pkg/commands/container.go:Remove",
+    "pkg/commands/container.go:Stop"
+   ],
+   "tokens": 1275,
+   "ms": 21
+  }
+ ]
+}
