@@ -1274,6 +1274,8 @@ module.exports = function projectMapPanel({ engine, vscode, setting, cliPathFor,
         entry.explanations = await project.updateStoreFile(entry.store.dir, 'explanations', all => ({ ...all, [rel]: { ...(all[rel] || {}), ...update } }));
         mirror(entry);
         if (entry.panel) post(entry);
+        // The map's file bin was waiting for this (Describe): it asks again for the step.
+        try { stagesHost?.explained?.(entry, rel); } catch { /* The map is optional. */ }
         changed();
       },
       // Names that exist in the project (definitions, modules, glossary), for the

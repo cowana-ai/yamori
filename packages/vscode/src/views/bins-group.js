@@ -95,4 +95,42 @@ function fitRect(aspect, w, h, padding = 32) {
   return { x: (w - rw) / 2, y: (h - rh) / 2, w: rw, h: rh };
 }
 
-module.exports = { BIN_CAPS, groupBins, binGrid, fitRect };
+// One pseudocode line as coloured tokens (no DOM): section keys (PURPOSE:, STEPS:), flow
+// words (IF, FOR EACH, RETURN), calls (name(…)), names (snake_case, camelCase, a.b,
+// `name:` keys), types (GPTConfig, int, None), strings, numbers, operators and # notes.
+// Math in $…$ keeps its text, set apart. Kinds: key, flow, out, fn, var, type, str, num,
+// op, note, math, or '' for words.
+function pseudoTokens(line) {
+  const text = String(line ?? '');
+  const out = [];
+  const push = (value, kind) => { if (!value) return; const last = out[out.length - 1]; if (last && last.kind === kind) last.text += value; else out.push({ text: value, kind }); };
+  const CODEY = /(\b[A-Z]{2,}(?: [A-Z]{2,})*:(?=\s|$))|(@?\b[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*(?=\())|(\b[A-Za-z_]\w*(?=:\s))|(@?\b(?:[a-z]\w*_\w+|_\w+|[a-z]+[A-Z]\w*|[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)+)\b)|(\b(?:(?=[A-Za-z0-9]*[a-z])[A-Z][A-Za-z0-9]*[A-Z][A-Za-z0-9]*|int|float|bool|str|dict|list|tuple|None|True|False|Tensor)\b)|(->|=>|→|==|!=|<=|>=|\+=|-=|\*\*|[=<>+*/%])/g;
+  const refine = part => {
+    let at = 0;
+    for (const match of part.matchAll(CODEY)) {
+      if (match.index > at) push(part.slice(at, match.index), '');
+      push(match[0], match[1] ? 'key' : match[2] ? 'fn' : match[3] ? 'key' : match[4] ? 'var' : match[5] ? 'type' : 'op');
+      at = match.index + match[0].length;
+    }
+    if (at < part.length) push(part.slice(at), '');
+  };
+  const BIG = /("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`[^`]*`|\s#.*$|^\s*#.*$|\/\/.*$|\$[^$\n]+\$|\b\d+(?:\.\d+)?(?:[eE][+-]?\d+)?\b|(?:^\s*(?:[-*•]\s+|\d+[.)]\s+)?)?\b(?:FOR\s+EACH|IF|OTHERWISE|ELSE\s+IF|ELSE|WHILE|REPEAT|UNTIL|WHEN|THEN|AND|OR|NOT|BREAK|CONTINUE|STOP|RETURN|YIELD|PRINT|OUTPUT|RAISE)\b)/gi;
+  const refineWord = (word, kind) => kind ? push(word, kind) : refine(word);
+  let at = 0;
+  for (const match of text.matchAll(BIG)) {
+    if (match.index > at) refine(text.slice(at, match.index));
+    const value = match[0];
+    const lead = /^(\s*(?:[-*•]\s+|\d+[.)]\s+)?)/.exec(value)?.[1] || '';
+    const word = value.slice(lead.length);
+    const kind = /^\s*(#|\/\/)/.test(value) ? 'note' : /^["'`]/.test(value) ? 'str' : /^\$/.test(value) ? 'math' : /^\d/.test(value) ? 'num'
+      : /^(RETURN|YIELD|PRINT|OUTPUT|RAISE|STOP|BREAK|CONTINUE)$/i.test(word.trim()) ? 'out' : 'flow';
+    // A flow word counts in capitals anywhere, or as the first word of a step ("- If …").
+    if (kind === 'flow' || kind === 'out') { push(lead, ''); refineWord(word, word === word.toUpperCase() || match.index === 0 || lead ? kind : ''); }
+    else push(kind === 'math' ? value.slice(1, -1) : value, kind);
+    at = match.index + value.length;
+  }
+  if (at < text.length) refine(text.slice(at));
+  return out;
+}
+
+module.exports = { BIN_CAPS, groupBins, binGrid, fitRect, pseudoTokens };

@@ -890,6 +890,16 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
       db.setMeta('layouts', JSON.stringify(layouts));
       if (item.host) void item.host.postMessage({ type: 'map/layoutReset', part: item.workflowId || '' });
     },
+    // Pseudocode for a file is being written (Describe): progress for the map, then done
+    // (yamori.map.bins only; the layered map is untouched). The bins map shows it in the file's bin and asks again for the step when it lands.
+    describing(entry: any, file: any, progress: any = {}) {
+      const item = projects.get(entry.root.toString());
+      if (bins() && item?.host && typeof file === 'string') void item.host.postMessage({ type: 'map/describe', req: 0, file, ...(progress && typeof progress === 'object' ? { phase: String(progress.phase || 'writing'), words: Number(progress.words) || 0, ...(progress.error ? { error: String(progress.error).slice(0, 300) } : {}) } : {}) });
+    },
+    explained(entry: any, file: any) {
+      const item = projects.get(entry.root.toString());
+      if (bins() && item?.host && typeof file === 'string') void item.host.postMessage({ type: 'map/explained', req: 0, file });
+    },
     // A yamori.map setting changed (bins, layered): post every open panel again.
     repost() { for (const item of projects.values()) { try { if (item.host && !item.closed) post(item); } catch { /* Shown on the next post. */ } } },
     // The notes setting changed: pick the folder again (moving nothing by itself).

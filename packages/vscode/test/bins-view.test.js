@@ -630,3 +630,83 @@ test('B7: keyboard only: arrows and Enter to the change, a note, Approve, then E
     assert.match(ctx.view.binsProbe().live(), /Showing/);
   } finally { ctx.done(); }
 });
+
+// --- Describe progress, coloured pseudocode, classes from the inside ---
+test('pseudocode in colour: section keys, flow words, calls, names, types, strings, numbers, notes', () => {
+  const { pseudoTokens } = require('../src/views/bins-group');
+  const kinds = line => pseudoTokens(line).filter(token => token.kind).map(token => token.kind + ':' + token.text.trim());
+  assert.deepEqual(kinds('PURPOSE: Count model parameters.'), ['key:PURPOSE:']);
+  assert.deepEqual(kinds('- If non_embedding, subtract wpe weight'), ['flow:If', 'var:non_embedding']);
+  assert.deepEqual(kinds('- Return n_params'), ['out:Return', 'var:n_params']);
+  assert.deepEqual(kinds('Score it with model.forward(idx) on a GPTConfig'), ['fn:model.forward', 'type:GPTConfig']);
+  assert.deepEqual(kinds('config: "hello", block_size = 1024'), ['key:config', 'str:"hello"', 'var:block_size', 'op:=', 'num:1024']);
+  assert.deepEqual(kinds('  # shared tensors are tied'), ['note:# shared tensors are tied']);
+  assert.deepEqual(kinds('a band and an orange'), [], 'plain words stay plain');
+});
+
+test('Describe: the file bin shows the pseudocode being written, follows its progress, and fills in when it is saved', async () => {
+  const ctx = await deepMap();
+  try {
+    await ctx.probe().enter('stage:j0s0', { animate: false });
+    await ctx.probe().enter('step:model.py#fn0_1', { animate: false });
+    const asked = () => ctx.posts.filter(post => post.type === 'map/step').at(-1);
+    const empty = { part: 'j0', stage: 'j0s0', position: 3, rev: 1, file: 'model.py', symbol: 'fn0_1', range: [11, 18], current: false, kind: 'function', details: [], sections: [] };
+    ctx.view.receive({ type: 'map/step', req: asked().req, ...empty });
+    await sleep(5);
+    const sheet = () => ctx.root.querySelector('.bn-sheet');
+    ctx.shell().dispatch('click', { target: sheet().querySelectorAll('.bn-btn').find(node => node.dataset.bins === 'describe') });
+    assert.deepEqual(ctx.posts.at(-1), { type: 'flow', file: 'model.py', line: 11 }, 'Read writes it (one request)');
+    assert.ok(sheet().querySelector('.bn-describing'), 'the bin says it is being written');
+    assert.equal(sheet().querySelectorAll('.bn-skel').length, 10, 'with lines to come');
+    assert.match(text(sheet().querySelector('.bn-describe-status')), /^Reading model\.py · \d+ s$/);
+    ctx.view.receive({ type: 'map/describe', req: 0, file: 'model.py', phase: 'writing', words: 42 });
+    assert.match(text(sheet().querySelector('.bn-describe-status')), /^Writing the pseudocode · 42 words so far/);
+    const before = ctx.posts.length;
+    ctx.view.receive({ type: 'map/explained', req: 0, file: 'model.py' });
+    const again = ctx.posts.slice(before).find(post => post.type === 'map/step');
+    assert.ok(again, 'asks again for the step');
+    ctx.view.receive({ type: 'map/step', req: again.req, ...empty, current: true, sections: [{ title: 'fn0_1', startLine: 11, endLine: 18, pseudocode: 'PURPOSE: Count.\n- Return n' }] });
+    await sleep(5);
+    assert.equal(sheet().querySelector('.bn-describing'), null);
+    const lines = sheet().querySelectorAll('.bn-pline');
+    assert.equal(lines.length, 2);
+    assert.ok(lines.every(line => line.className.includes('bn-reveal')), 'the new lines come in one after another');
+    assert.ok(lines[0].querySelector('.bn-t-key'), 'in colour');
+    assert.match(ctx.view.binsProbe().live(), /pseudocode for model\.py is ready/);
+  } finally { ctx.done(); }
+});
+
+test('a class from the inside: its parts wired as its main method runs them, a part class opens, other parts peek their line; its methods below', async () => {
+  const ctx = await deepMap();
+  try {
+    const files = ['model.py'];
+    ctx.view.receive({ type: 'map/steps', req: 0, part: 'j0', rev: 1, files, stages: {
+      j0s0: [{ position: 0, what: 'Builds the network.', symbol: 'Net', f: 0, line_start: 1, line_end: 40, kind: 'class' }, { position: 1, what: 'Counts weights.', symbol: 'count', f: 0, line_start: 10, line_end: 12, depth: 1, parent: 'model.py#Net', kind: 'method', owner: 'Net' }],
+      j0s1: [{ position: 0, what: 'Runs the network.', symbol: 'forward', f: 0, line_start: 20, line_end: 30, kind: 'method', owner: 'Net' }], j0s2: [] } });
+    await ctx.probe().enter('stage:j0s0', { animate: false });
+    await ctx.probe().enter('step:model.py#Net', { animate: false });
+    assert.ok(ctx.posts.some(post => post.type === 'map/layers' && post.part === 'j0'), 'its parts come from map/layers');
+    ctx.view.receive({ type: 'map/layers', req: 0, part: 'j0', rev: 1, layers: {
+      'model.py#Net': { runs: 'forward', inputs: ['x'], layers: [{ name: 'emb', type: 'Embedding', plain: 'A lookup table.', line: 3, args: [{ code: 'n', value: '10' }] }, { name: 'blocks', type: 'Block', repeat: 'n_layer', times: 4, own: 'model.py#Block', line: 4 }],
+        flow: { nodes: [{ kind: 'in', name: 'x', id: 'a' }, { kind: 'part', name: 'emb', id: 'b', line: 21 }, { kind: 'part', name: 'blocks', id: 'c', line: 22 }, { kind: 'out', names: ['y'], id: 'd' }], edges: [['a', 'b'], ['b', 'c'], ['c', 'd']] } },
+      'model.py#Block': { runs: 'forward', inputs: ['x'], layers: [{ name: 'attn', type: 'Attention', plain: 'Looks back.' }], flow: { nodes: [{ kind: 'in', name: 'x', id: 'p' }, { kind: 'part', name: 'attn', id: 'q' }, { kind: 'out', names: ['x'], id: 'r' }], edges: [['p', 'q'], ['q', 'r']] } } } });
+    await sleep(5);
+    const keys = ctx.bins().map(node => node.dataset.bin);
+    assert.deepEqual(keys, ['flow:model.py#Net:a', 'flow:model.py#Net:b', 'flow:model.py#Net:c', 'flow:model.py#Net:d', 'step:model.py#count', 'step:model.py#forward'], 'parts in run order, then its methods (inner and elsewhere)');
+    const labels = ctx.root.querySelectorAll('.bn-label').map(text);
+    assert.deepEqual(labels, ['How it runs: forward(x)', 'Methods · 2']);
+    const blocks = ctx.bins()[2];
+    assert.match(text(blocks), /Block × 4/); assert.match(text(blocks), /Look inside/);
+    assert.match(text(ctx.bins()[1]), /\(10\)/, 'its arguments');
+    assert.equal(ctx.root.querySelector('.bn-links').children.filter(node => node.attributes?.class === 'bn-flow').length, 3, 'what feeds what');
+    ctx.shell().dispatch('click', { target: ctx.bins()[1] });
+    assert.deepEqual(ctx.posts.at(-1), { type: 'jump', file: 'model.py', line: 21, preserveFocus: true }, 'a plain part shows its line');
+    ctx.shell().dispatch('click', { target: blocks });
+    await sleep(350);
+    assert.match(ctx.crumbs(), /Net›Block$/, 'a part that is a class opens');
+    assert.deepEqual(ctx.bins().map(node => node.querySelector('.bn-title') && text(node.querySelector('.bn-title'))), ['x', 'attn', 'x']);
+    await ctx.probe().goUp(3); await sleep(350);
+    ctx.shell().dispatch('click', { target: ctx.root.querySelectorAll('.bn-btn').find(node => node.dataset.bins === 'classDoc') });
+    assert.match(ctx.crumbs(), /Net›model\.py$/, 'Pseudocode opens the class\'s file');
+  } finally { ctx.done(); }
+});

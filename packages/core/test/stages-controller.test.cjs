@@ -651,6 +651,14 @@ test('bins map (yamori.map.bins, default off): the shell says so only when it is
     ctx.posted.length = 0;
     ctx.screen.repost();
     assert.equal(ctx.posted.find(message => message.type === 'map/shell').state.bins, undefined);
+    // Describe: progress and "saved" reach the panel, for the bins map's file bin (bins only).
+    ctx.posted.length = 0;
+    ctx.screen.explained(ctx.entry, 'agents/email/run.py');
+    assert.equal(ctx.posted.length, 0, 'nothing new for the layered map');
+    ctx.settings['map.bins'] = true;
+    ctx.screen.describing(ctx.entry, 'agents/email/run.py', { phase: 'writing', words: 12 });
+    ctx.screen.explained(ctx.entry, 'agents/email/run.py');
+    assert.deepEqual(ctx.posted.map(message => [message.type, message.file, message.phase, message.words]), [['map/describe', 'agents/email/run.py', 'writing', 12], ['map/explained', 'agents/email/run.py', undefined, undefined]]);
     assert.equal(ctx.calls.length, calls, 'no model calls');
   } finally { ctx.cleanup(); }
 });
