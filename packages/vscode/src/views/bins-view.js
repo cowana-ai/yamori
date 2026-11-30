@@ -6,6 +6,8 @@
 // script (stagesClient); in Node from their modules.
 const { createCanvas } = require('./canvas');
 const { BIN_CAPS, groupBins, binGrid, fitRect, pseudoTokens } = require('./bins-group');
+const { createInsideView } = require('./inside-view');
+const { pathOf } = require('./map-view');
 
 // The styles, added to the panel page after STAGES_STYLE. Colours are roles mapped
 // onto VS Code tokens (spec §7); no raw hex in the map itself.
@@ -224,6 +226,34 @@ body[data-palette="paper"] .st-bins .bn-t-var, body[data-palette="paper"] .st-bi
 .st-bins .bn-when { color: var(--bn-t-flow); font-size: 10.5px; overflow: hidden; text-overflow: ellipsis; }
 .st-bins .bn-look { color: var(--bn-link); font-weight: 600; margin-left: auto; }
 .st-bins .bn-class-gist { max-width: 90ch; margin-top: -2px; }
+.st-bins .bn-inside { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 8px; padding: 10px 12px 12px; background: var(--bn-page); overflow: hidden; }
+.st-bins .bn-inside[hidden] { display: none; }
+.st-bins .bn-inside .st-map-split { flex: 1; min-height: 0; }
+.st-bins .bn-inside .st-map-split { align-items: stretch; }
+.st-bins .bn-inside .st-map-left { min-height: 0; display: flex; flex-direction: column; align-self: stretch; }
+.st-bins .bn-inside .st-inside-canvas { height: auto !important; flex: 1; min-height: 280px; position: relative; }
+.st-bins .bn-inside .st-inside-canvas > .st-canvas2 { position: absolute; inset: 0; width: 100%; height: 100%; }
+.st-bins .bn-inside .st-inside-panel { overflow: auto; max-height: 100%; }
+.st-bins .bn-inside .st-inside-bar { margin: 0; }
+.st-bins .bn-classrow { display: flex; flex-direction: column; gap: 8px; padding: 4px 2px 8px; border-bottom: 1px solid var(--bn-hair); }
+.st-bins .bn-classrow-head { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+.st-bins .bn-classname { font-size: 17px; font-weight: 700; }
+.st-bins .bn-classwhat { font-size: 12.5px; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.st-bins .bn-methods { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.st-bins .bn-method { font: 12px/1 var(--bn-mono); color: var(--bn-t-fn); background: var(--bn-surface); border: 1px solid var(--bn-border); border-radius: 3px; padding: 5px 8px; cursor: pointer; }
+.st-bins .bn-method:hover { border-color: var(--bn-link); }
+.st-bins .bn-inside-wait { padding: 16px; }
+.st-bins .bn-searchwrap { position: relative; display: inline-flex; }
+.st-bins .bn-results { position: absolute; left: 0; top: calc(100% + 4px); z-index: 20; width: min(520px, 80vw); max-height: 320px; overflow: auto; background: var(--bn-surface); border: 1px solid var(--bn-border); border-radius: 3px; box-shadow: 0 12px 32px rgba(0, 0, 0, .3); padding: 4px; }
+.st-bins .bn-results[hidden] { display: none; }
+.st-bins .bn-result { display: grid; grid-template-columns: 52px 1fr; column-gap: 8px; width: 100%; text-align: left; background: none; border: 0; border-radius: 3px; padding: 6px 8px; cursor: pointer; color: var(--bn-ink); }
+.st-bins .bn-result.on, .st-bins .bn-result:hover { background: var(--bn-surface-2); }
+.st-bins .bn-result .bn-kicker { grid-row: span 2; align-self: center; }
+.st-bins .bn-result-title { font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st-bins .bn-result-where { font-size: 11px; color: var(--bn-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st-bins .bn-counter { min-width: 4em; }
+.st-bins .bn-badge.found { border-color: var(--bn-link); color: var(--bn-link); }
+.st-bins .bn-bin.bn-hit { border-color: var(--bn-link); }
 .st-bins .bn-empty { position: absolute; color: var(--bn-faint); font-size: 12.5px; }
 .st-bins .st-canvas-html.moving { cursor: grabbing; }
 body[data-palette="paper"] .st-bins { --bn-page: var(--read-page); --bn-ink: var(--read-ink); --bn-muted: var(--read-muted); --bn-surface: var(--read-surface); --bn-surface-2: var(--read-hover); --bn-chrome: var(--read-header); --bn-border: color-mix(in srgb, var(--read-border) 55%, var(--read-page)); --bn-focus: var(--read-ink); --bn-link: var(--read-ink); --bn-btn: var(--read-accent); --bn-on-btn: var(--read-on-accent); }
@@ -253,7 +283,7 @@ function createBinsView(env) {
   // Files whose pseudocode is being written (Describe): file → { since, phase, words, error }.
   const describing = new Map();
   const decisions = { taken: new Map(), asked: new Set(), drafts: {}, recent: new Set(), said: [] };
-  const ui = { changedOnly: false, flash: new Set(), pendingSeen: undefined, path: [], frame: undefined, animating: false, semanticAt: 0, landed: false, focusKey: undefined, press: undefined, nodes: new Map(), drag: undefined, draws: 0, layout: {} };
+  const ui = { search: { q: '', hits: [], at: 0, counts: new Map() }, changedOnly: false, flash: new Set(), pendingSeen: undefined, path: [], frame: undefined, animating: false, semanticAt: 0, landed: false, focusKey: undefined, press: undefined, nodes: new Map(), drag: undefined, draws: 0, layout: {} };
   // Bins you dragged: { 'container>bin': { x, y } } in ten-thousandths of the container's inner box,
   // so a place holds whatever the canvas size. From .yamori (the shell) and the webview state.
   const loadLayout = () => { ui.layout = { ...(shell().binsLayout || {}), ...(webState.get()?.bins?.layout || {}) }; };
@@ -278,7 +308,9 @@ function createBinsView(env) {
   const listButton = h('button', { class: 'bn-btn', type: 'button', data: { bins: 'list' }, 'aria-pressed': 'false', title: 'Every job, stage and step as a list (L)' }, 'List');
   const reset = h('button', { class: 'bn-btn', type: 'button', data: { bins: 'reset' }, title: 'Put every bin back where Yamori placed it' }, 'Reset layout');
   const search = h('input', { id: 'st-map-search', class: 'bn-search', type: 'search', placeholder: 'Find a job, stage, or step…', 'aria-label': 'Find a job, stage, or step', autocomplete: 'off', spellcheck: 'false' });
-  const toolbar = h('div', { class: 'bn-toolbar', role: 'toolbar', 'aria-label': 'Map tools' }, search, back, changed, listButton, reset);
+  const results = h('div', { class: 'bn-results', role: 'listbox', 'aria-label': 'Matches', hidden: true });
+  const counter = h('span', { class: 'bn-hint bn-counter', 'aria-live': 'polite' });
+  const toolbar = h('div', { class: 'bn-toolbar', role: 'toolbar', 'aria-label': 'Map tools' }, h('span', { class: 'bn-searchwrap' }, search, results), counter, back, changed, listButton, reset);
   const legend = h('div', { class: 'bn-legend' },
     h('span', {}, h('i', { class: 'bn-lg here' }), 'You are here'), h('span', {}, h('i', { class: 'bn-lg pend' }), 'Pending change'), h('span', {}, h('i', { class: 'bn-lg stale' }), 'Needs update'),
     h('span', { class: 'bn-spacer' }), h('span', { class: 'bn-hint' }, 'Drag a bin to rearrange · drag empty space to pan · scroll to zoom'));
@@ -294,7 +326,9 @@ function createBinsView(env) {
   const topActions = h('span', { class: 'bn-top-actions' });
   // The list view (L): the same nest as nested lists, every bin reachable without the canvas.
   const listBox = h('div', { class: 'bn-list', role: 'region', 'aria-label': 'The map as a list', hidden: true });
-  const el = h('div', { class: 'st-bins' }, notices, h('div', { class: 'bn-top' }, crumbs, h('span', { class: 'bn-spacer' }), topActions), toolbar, legend, h('div', { class: 'bn-mapwrap' }, canvas.el, listBox), status, live);
+  // Inside a class: the extension's own diagram (inside-view.js), over the map.
+  const insideBox = h('div', { class: 'bn-inside', role: 'region', hidden: true });
+  const el = h('div', { class: 'st-bins' }, notices, h('div', { class: 'bn-top' }, crumbs, h('span', { class: 'bn-spacer' }), topActions), toolbar, legend, h('div', { class: 'bn-mapwrap' }, canvas.el, listBox, insideBox), status, live);
   const announce = text => { live.textContent = text; };
 
   // --- the nest: each level's bins from the replies (no AI, no file reads) ---
@@ -389,7 +423,7 @@ function createBinsView(env) {
   }
   // A step with no inner steps opens as its file: the pseudocode document (spec §2, File).
   // A class opens into its parts and methods; with neither (its parts read, none found) it is a leaf too.
-  const isLeaf = node => node?.kind === 'file' || (node?.kind === 'step' && !node.inner && (node.shape !== 'class' || (!!data.layers[node.part] && !anatomyOf(node) && !methodsOf(node).length)));
+  const isLeaf = node => node?.kind === 'file' || (node?.kind === 'step' && !node.inner && node.shape !== 'class');
   const levelOf = node => !node ? 'system' : node.kind === 'group' ? node.level : node.kind;
   // Ask for what a level needs; prefetch the next level when idle.
   function request(path) {
@@ -504,6 +538,7 @@ function createBinsView(env) {
   function badges(item) {
     return h('span', { class: 'bn-badges' },
       item.pending ? h(item.key && item.kind !== 'step' ? 'button' : 'span', { class: 'bn-badge pend', type: item.key && item.kind !== 'step' ? 'button' : undefined, data: item.key && item.kind !== 'step' ? { bins: 'review', key: item.key } : undefined, title: item.kind !== 'step' ? 'Review the pending change' + (item.pending > 1 ? 's' : '') : undefined }, item.pending + ' pending') : item.changed ? h('span', { class: 'bn-badge changed' }, 'changed') : undefined,
+      ui.search.counts.has(item.key) ? h('span', { class: 'bn-badge found' }, ui.search.counts.get(item.key) + ' found') : undefined,
       item.here ? h('span', { class: 'bn-badge here' }, 'here') : undefined,
       item.stale ? h('span', { class: 'bn-badge stale' }, 'Needs update') : undefined,
       item.pinned && !item.pending && !item.here ? h('span', { class: 'bn-badge' }, 'pinned') : undefined);
@@ -527,7 +562,7 @@ function createBinsView(env) {
       item.here ? 'you are here' : '', item.pending ? item.pending + ' pending' : '', item.stale ? 'needs update' : ''].filter(Boolean).join(', ');
   }
   function binEl(item, rect, { role = 'listitem', siblings = 0, scale } = {}) {
-    const classes = ['bn-bin', item.kind, item.method ? 'method' : '', item.flowKind ? 'f-' + item.flowKind : '', item.own ? 'own' : '', faceClass(rect), item.pending ? 'pending' : '', item.here ? 'here' : '', item.stale ? 'stale' : '', ui.changedOnly && !item.pending && !item.changed ? 'bn-dim' : '', ui.flash.has(item.key) ? 'flash' : ''].filter(Boolean).join(' ');
+    const classes = ['bn-bin', item.kind, item.method ? 'method' : '', item.flowKind ? 'f-' + item.flowKind : '', item.own ? 'own' : '', faceClass(rect), item.pending ? 'pending' : '', item.here ? 'here' : '', item.stale ? 'stale' : '', ui.changedOnly && !item.pending && !item.changed ? 'bn-dim' : '', ui.flash.has(item.key) ? 'flash' : '', ui.search.counts.has(item.key) ? 'bn-hit' : ''].filter(Boolean).join(' ');
     const chips = item.kind === 'job' && item.stages?.length ? h('div', { class: 'bn-chips', 'aria-hidden': 'true' }, item.stages.slice(0, 14).map((stage, index) => {
       const chip = h('span', { class: 'bn-chip' + (stage.pending ? ' pend' : '') + (hereIn(item.part, stage.id) ? ' here' : ''), title: stage.name }); chip.style.setProperty?.('--bn-stripe', stripe(index)); return chip; })) : undefined;
     const node = h('div', { class: classes, role, title: item.kind === 'flow' || item.method ? [item.kicker, item.gist || (item.method ? item.title : '')].filter(Boolean).join(': ') : undefined, tabindex: role === 'listitem' ? '-1' : undefined, 'aria-label': role === 'listitem' ? label(item, siblings) : undefined, 'aria-hidden': role === 'listitem' ? undefined : 'true', data: { bin: item.key, drag: role === 'listitem' ? item.key : undefined } },
@@ -779,6 +814,7 @@ function createBinsView(env) {
     drawLinks();
     roving();
     chrome();
+    drawInside();
   }
   // Marks moved (here, pending, What changed): patch the bins in place when the level shows
   // the same bins, else draw again. The camera never moves; a here bin in view is revealed.
@@ -1007,6 +1043,8 @@ function createBinsView(env) {
   }
   // Reset layout: every saved place in this project goes; the level stays where it is.
   function resetLayout({ quiet = false } = {}) {
+    // Inside a class the diagram's boxes are what you see: they go back too.
+    if (!insideBox.hidden && insideUi.mapInside && !quiet) inside.click('inReset', {}, drawInside);
     ui.layout = {};
     const value = webState.get() || {};
     webState.set({ ...value, bins: { ...(value.bins || {}), layout: {} } });
@@ -1015,6 +1053,118 @@ function createBinsView(env) {
     void canvas.setView({ k: 1, x: 0, y: 0 }, { animate: true, ms: 200 });
     announce('Layout reset to the default grid');
   }
+
+  // --- inside a class: the same diagram as the layered map (step through, parts, look inside) ---
+  const insideUi = {};
+  const inside = createInsideView({ h, s: env.s, act: env.act, link: env.link, muted: env.muted, spacer: env.spacer, plural, fileName: env.fileName || (file => String(file).split('/').pop()),
+    flowText: env.flowText, createCanvas, layeredLayout: env.layeredLayout, pathOf, root: env.root || el, ui: insideUi, announce });
+  const insideKey = node => isClass(node) ? node.ref : undefined;
+  function rowsOf(part) {
+    const payload = data.steps[part];
+    return payload ? Object.entries(payload.stages || {}).flatMap(([stage, rows]) => rows.map(row => ({ ...row, file: payload.files[row.f], stage }))) : [];
+  }
+  function insideCtx(node) {
+    const part = node.part, rows = rowsOf(part), layouts = data.sys[part]?.layouts || {}, key = ref => 'map:' + part + ':inside:' + ref;
+    return { layers: data.layers[part]?.layers || {}, rev: data.layers[part]?.rev,
+      placeOf: ref => { const row = rows.find(item => item.file + '#' + item.symbol === ref); return row ? { file: row.file, line: row.line_start || 1, end: row.line_end || '' } : { file: ref.split('#')[0], line: anatomyOf({ part, ref })?.initLine || 1 }; },
+      stepOf: ref => rows.find(row => row.file + '#' + row.symbol === ref),
+      methodsOf: ref => rows.filter(row => row.kind === 'method' && row.owner === ref.split('#').pop() && row.file === ref.split('#')[0]),
+      saved: ref => ui.insideLayouts?.[key(ref)] ?? layouts[key(ref)],
+      save: (ref, all) => { (ui.insideLayouts ||= {})[key(ref)] = all; send('layout', Object.keys(all).length ? { key: key(ref), all } : { key: key(ref), reset: true }); },
+      fullButton: () => undefined };
+  }
+  // The class's own row above the diagram: what it is, its pseudocode, its methods.
+  function classRow(node) {
+    const methods = methodsOf(node);
+    return h('div', { class: 'bn-classrow' },
+      h('div', { class: 'bn-classrow-head' }, h('span', { class: 'bn-kicker' }, node.kind === 'part' ? 'Class (a part)' : 'Class'), h('b', { class: 'bn-classname' }, node.title),
+        node.what ? h('span', { class: 'bn-muted bn-classwhat' }, node.what) : undefined, h('span', { class: 'bn-spacer' }),
+        node.position !== undefined ? h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'classDoc' } }, 'Pseudocode') : undefined),
+      methods.length ? h('div', { class: 'bn-methods', role: 'list', 'aria-label': 'Methods of ' + node.title }, h('span', { class: 'bn-kicker' }, 'Methods'),
+        methods.map(item => h('button', { type: 'button', role: 'listitem', class: 'bn-method', data: { bins: 'method', part: item.part, stage: item.stage, key: item.key }, title: item.gist || '' }, item.symbol + '()'))) : undefined);
+  }
+  function drawInside() {
+    const node = ui.path.at(-1), key = insideKey(node);
+    const on = !!key && !ui.list;
+    insideBox.hidden = !on; canvas.el.hidden = on || !!ui.list;
+    if (!on) { if (insideUi.mapInside) { insideUi.mapInside = undefined; ui.insideFitted = undefined; inside.reset(); } return; }
+    if (insideUi.mapInside?.root !== key || insideUi.mapInside.part !== node.part) { insideUi.mapInside = { part: node.part, stage: node.stage, position: node.position, root: key, trail: [] }; inside.reset(); }
+    const body = data.layers[node.part] ? inside.view(insideCtx(node)) : [h('p', { class: 'bn-muted bn-inside-wait', role: 'status' }, 'Reading the class from its code…')];
+    insideBox.replaceChildren(classRow(node), ...[body].flat(Infinity).filter(Boolean));
+    // Fit the diagram once the box has its size (the view fits on its first frame, maybe too early).
+    if (data.layers[node.part] && ui.insideFitted !== key) { ui.insideFitted = key; raf(() => raf(() => inside.click('inFit', {}, () => {}))); }
+  }
+  // A method from the class row: its step's file, wherever its stage is.
+  async function openMethod(part, stage, key) {
+    const job = ui.path.find(node => node.kind === 'job'), stageItem = stagesOf(part).find(item => item.stage === stage);
+    if (!job || !stageItem) return;
+    goUp(ui.path.indexOf(job) + 1);
+    ui.animating = false;
+    await enter(stageItem.key, { animate: false });
+    await enter(key, { animate: false });
+  }
+
+  // --- search: jobs and stages by name here, steps through map/search; hits badge their bins ---
+  let searchTimer, searchReq = 0;
+  function runSearch(q) {
+    ui.search.q = q;
+    if (!q.trim()) { ui.search.hits = []; ui.search.steps = []; ui.search.at = 0; showResults(); return; }
+    const words = q.toLowerCase().split(/\s+/).filter(Boolean), matches = text => words.every(word => String(text || '').toLowerCase().includes(word));
+    const local = [];
+    for (const job of jobsOf()) {
+      if (matches(job.title + ' ' + job.gist)) local.push({ kind: 'job', title: job.title, where: 'Job', keys: [job.key], part: job.part });
+      for (const stage of stagesOf(job.part)) if (matches(stage.title + ' ' + stage.gist)) local.push({ kind: 'stage', title: stage.title, where: job.title, keys: [job.key, stage.key], part: job.part, stage: stage.stage });
+    }
+    ui.search.local = local;
+    searchReq = ++seq;
+    send('map/search', { req: searchReq, q: q.slice(0, 200) });
+    showResults();
+  }
+  // The path of bins down to a step hit: its job, stage, the steps it sits inside, itself.
+  function keysForStep(hit) {
+    const payload = data.steps[hit.part], rows = payload?.stages?.[hit.stage] || [], refOf = row => payload.files[row.f] + '#' + row.symbol;
+    const chain = [];
+    let row = rows.find(item => item.position === hit.position);
+    for (let guard = 0; row && guard < 12; guard++) { chain.unshift('step:' + refOf(row)); row = row.parent ? rows.find(item => refOf(item) === row.parent) : undefined; }
+    return ['job:' + hit.part, 'stage:' + hit.stage, ...(chain.length ? chain : ['step:' + hit.file + '#' + hit.symbol])];
+  }
+  function showResults() {
+    const hits = [...(ui.search.local || []), ...(ui.search.steps || [])];
+    ui.search.hits = hits;
+    ui.search.at = Math.min(ui.search.at, Math.max(0, hits.length - 1));
+    // Every bin on a hit's way down counts it.
+    const counts = new Map();
+    for (const hit of hits) for (const key of hit.keys || []) counts.set(key, (counts.get(key) || 0) + 1);
+    ui.search.counts = ui.search.q.trim() ? counts : new Map();
+    counter.textContent = ui.search.q.trim() ? (hits.length ? (ui.search.at + 1) + ' of ' + hits.length : 'No match') : '';
+    results.hidden = !ui.search.q.trim() || !hits.length || ui.search.closed;
+    results.replaceChildren(...hits.slice(0, 40).map((hit, index) => h('button', { type: 'button', role: 'option', class: 'bn-result' + (index === ui.search.at ? ' on' : ''), 'aria-selected': String(index === ui.search.at), data: { bins: 'hit', index } },
+      h('span', { class: 'bn-kicker' }, hit.kind === 'job' ? 'Job' : hit.kind === 'stage' ? 'Stage' : 'Step'), h('span', { class: 'bn-result-title' }, hit.title), h('span', { class: 'bn-result-where' }, hit.where))));
+    patch(true);
+  }
+  async function goHit(index) {
+    const hit = ui.search.hits[index];
+    if (!hit) return;
+    ui.search.at = index; ui.search.closed = true;
+    showResults();
+    announce('Going to ' + hit.title);
+    await goPath(hit.keys);
+  }
+  search.addEventListener('input', () => { ui.search.closed = false; ui.search.at = 0; clearTimeout(searchTimer); searchTimer = setTimeout(() => runSearch(search.value), 120); });
+  search.addEventListener('keydown', event => {
+    const hits = ui.search.hits;
+    if (event.key === 'Escape') { event.preventDefault?.(); if (search.value) { search.value = ''; runSearch(''); } else canvas.el.focus?.(); return; }
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { event.preventDefault?.(); if (hits.length) { ui.search.closed = false; ui.search.at = (ui.search.at + (event.key === 'ArrowDown' ? 1 : -1) + hits.length) % hits.length; showResults(); } return; }
+    if (event.key === 'Enter') {
+      event.preventDefault?.();
+      clearTimeout(searchTimer);
+      if (search.value !== ui.search.q) { runSearch(search.value); return; }
+      if (!hits.length) return;
+      // Enter goes to the hit; again goes to the next (Shift: the previous).
+      const next = ui.search.closed ? (ui.search.at + (event.shiftKey ? -1 : 1) + hits.length) % hits.length : ui.search.at;
+      void goHit(next);
+    }
+  });
 
   // --- the list view ---
   function listItem(item, path, children) {
@@ -1035,15 +1185,21 @@ function createBinsView(env) {
     ui.list = on;
     listButton.setAttribute('aria-pressed', String(on));
     listBox.hidden = !on; canvas.el.hidden = on;
+    drawInside();
     if (on) { drawList(); listBox.querySelector?.('button')?.focus?.({ preventScroll: true }); announce('Showing the map as a list'); }
     else { canvas.el.focus?.({ preventScroll: true }); announce('Showing the map'); }
   }
   // From the list: close it and open that bin, level by level (no animation).
   async function goPath(keys) {
-    toggleList(false);
+    if (ui.list) toggleList(false);
     if (ui.path.length) goUp(0);
     ui.animating = false;
-    for (const key of keys) { await enter(key, { animate: false }); if (ui.path.at(-1)?.key !== key) break; }
+    for (const key of keys) {
+      // A level's bins may still be on their way: wait for them (a second at most).
+      for (let wait = 0; wait < 40 && !ui.frame?.frame.layout.kids.some(kid => kid.item.key === key); wait++) { request(ui.path); await new Promise(resolve => setTimeout(resolve, 25)); draw(); }
+      await enter(key, { animate: false });
+      if (ui.path.at(-1)?.key !== key) break;
+    }
   }
   // Bins far off screen leave the tab order and the page (one screen of margin), once the view settles.
   let cullTimer;
@@ -1060,6 +1216,15 @@ function createBinsView(env) {
   // --- events ---
   el.addEventListener('pointerdown', event => { ui.press = { x: event.clientX, y: event.clientY }; });
   el.addEventListener('click', event => {
+    const acted = insideBox.hidden ? undefined : event.target.closest?.('[data-act]');
+    if (acted && insideBox.contains?.(acted)) {
+      const name = acted.dataset.act, value = acted.dataset;
+      if (inside.click(name, value, drawInside)) return;
+      if (name === 'inBack') { goBack(); return; }
+      if (name === 'jump') { peek(value.file, value.line, value.end); return; }
+      if (name === 'mapOpenStep') { const step = rowsOf(ui.path.at(-1).part).find(row => row.stage === value.stage && String(row.position) === String(value.position)); if (step) void openMethod(ui.path.at(-1).part, value.stage, 'step:' + step.file + '#' + step.symbol); return; }
+      return;
+    }
     const target = event.target.closest?.('[data-bins]');
     if (target) {
       const what = target.dataset.bins;
@@ -1077,6 +1242,8 @@ function createBinsView(env) {
       else if (what === 'loadDiff') { const part = ui.path.find(node => node.part)?.part; if (part) send('map/change', { req: ++seq, part, id: Number(target.dataset.id) }); }
       else if (what === 'review') review(target.dataset.key);
       else if (what === 'list') toggleList();
+      else if (what === 'hit') void goHit(Number(target.dataset.index) || 0);
+      else if (what === 'method') void openMethod(target.dataset.part, target.dataset.stage, target.dataset.key);
       else if (what === 'classDoc') { const node = ui.path.at(-1); if (node) { ui.path = [...ui.path, { key: 'file:' + node.ref, kind: 'file', title: node.title, part: node.part, stage: node.stage, position: node.position, file: node.ref.split('#')[0], lines: node.lines, what: node.what, stageIndex: node.stageIndex }]; request(ui.path); draw({ enter: true }); remember(); announce('Showing the pseudocode of ' + node.title); } }
       else if (what === 'listGo') void goPath(JSON.parse(target.dataset.path || '[]'));
       return;
@@ -1112,6 +1279,7 @@ function createBinsView(env) {
     if (bin && !bin.classList.contains('sibling') && bin.classList.contains('step')) openFile(bin.dataset.bin);
   });
   el.addEventListener('keydown', event => {
+    if (!insideBox.hidden && insideBox.contains?.(event.target) && inside.key(event, drawInside, () => goBack())) return;
     if (event.target?.matches?.('input, textarea')) return;
     const bin = event.target?.dataset?.bin ? event.target : undefined;
     if ((event.key === 'l' || event.key === 'L') && !event.metaKey && !event.ctrlKey && !event.altKey) { event.preventDefault?.(); toggleList(); return; }
@@ -1182,6 +1350,13 @@ function createBinsView(env) {
       const kind = String(message?.type || '').replace(/^map\//, '');
       if (kind === 'invalidate') { data.rev = message.rev; request(ui.path); return; }
       if (kind === 'here') { data.here = message.part ? message : undefined; patch(); return; }
+      if (kind === 'search') {
+        if (message.req !== searchReq) return;
+        ui.search.steps = (message.hits || []).map(hit => ({ kind: 'step', title: hit.what || hit.symbol, where: [hit.partName, hit.stageName].filter(Boolean).join(' › ') + (hit.file ? ' · ' + hit.file.split('/').pop() + (hit.line ? ':' + hit.line : '') : ''), hit, keys: keysForStep(hit), part: hit.part }));
+        for (const part of new Set(ui.search.steps.map(item => item.part))) want('steps', { part });
+        showResults();
+        return;
+      }
       if (kind === 'describe' && message.file) {
         const state = describing.get(message.file) || { since: Date.now() };
         describing.set(message.file, { ...state, phase: message.phase || 'writing', words: message.words || state.words || 0, ...(message.error ? { error: message.error } : {}) });
@@ -1202,7 +1377,7 @@ function createBinsView(env) {
       if (message.rev !== undefined && (data.rev === undefined || message.rev > data.rev)) data.rev = message.rev;
       if (kind === 'parts') data.parts = message;
       else if ((kind === 'system' || kind === 'open') && message.part) data.sys[message.part] = message;
-      else if (kind === 'steps' && message.part) data.steps[message.part] = message;
+      else if (kind === 'steps' && message.part) { data.steps[message.part] = message; if (ui.search.steps?.some(item => item.part === message.part)) { for (const item of ui.search.steps) if (item.part === message.part) item.keys = keysForStep(item.hit); showResults(); } }
       else if (kind === 'step' && message.part) data.step[stepKey(message)] = message;
       else if (kind === 'changes' && message.part) data.changes[message.part] = message;
       else if (kind === 'layers' && message.part) { data.layers[message.part] = message; if (!editing()) { request(ui.path); draw(); } return; }

@@ -676,7 +676,7 @@ test('Describe: the file bin shows the pseudocode being written, follows its pro
   } finally { ctx.done(); }
 });
 
-test('a class from the inside: its parts wired as its main method runs them, a part class opens, other parts peek their line; its methods below', async () => {
+test('a class opens as the extension\'s Inside diagram (step through, parts, look inside), with its methods and pseudocode a click away', async () => {
   const ctx = await deepMap();
   try {
     const files = ['model.py'];
@@ -686,27 +686,63 @@ test('a class from the inside: its parts wired as its main method runs them, a p
     await ctx.probe().enter('stage:j0s0', { animate: false });
     await ctx.probe().enter('step:model.py#Net', { animate: false });
     assert.ok(ctx.posts.some(post => post.type === 'map/layers' && post.part === 'j0'), 'its parts come from map/layers');
+    const box = () => ctx.root.querySelector('.bn-inside');
+    assert.ok(!box().hidden && ctx.canvas().hidden, 'the diagram replaces the bins');
+    assert.match(text(box()), /Reading the class from its code/);
     ctx.view.receive({ type: 'map/layers', req: 0, part: 'j0', rev: 1, layers: {
-      'model.py#Net': { runs: 'forward', inputs: ['x'], layers: [{ name: 'emb', type: 'Embedding', plain: 'A lookup table.', line: 3, args: [{ code: 'n', value: '10' }] }, { name: 'blocks', type: 'Block', repeat: 'n_layer', times: 4, own: 'model.py#Block', line: 4 }],
+      'model.py#Net': { runs: 'forward', inputs: ['x'], outputs: ['y'], initLine: 2, layers: [{ name: 'emb', type: 'Embedding', plain: 'A lookup table.', line: 3 }, { name: 'blocks', type: 'Block', own: 'model.py#Block', line: 4 }],
         flow: { nodes: [{ kind: 'in', name: 'x', id: 'a' }, { kind: 'part', name: 'emb', id: 'b', line: 21 }, { kind: 'part', name: 'blocks', id: 'c', line: 22 }, { kind: 'out', names: ['y'], id: 'd' }], edges: [['a', 'b'], ['b', 'c'], ['c', 'd']] } },
       'model.py#Block': { runs: 'forward', inputs: ['x'], layers: [{ name: 'attn', type: 'Attention', plain: 'Looks back.' }], flow: { nodes: [{ kind: 'in', name: 'x', id: 'p' }, { kind: 'part', name: 'attn', id: 'q' }, { kind: 'out', names: ['x'], id: 'r' }], edges: [['p', 'q'], ['q', 'r']] } } } });
-    await sleep(5);
-    const keys = ctx.bins().map(node => node.dataset.bin);
-    assert.deepEqual(keys, ['flow:model.py#Net:a', 'flow:model.py#Net:b', 'flow:model.py#Net:c', 'flow:model.py#Net:d', 'step:model.py#count', 'step:model.py#forward'], 'parts in run order, then its methods (inner and elsewhere)');
-    const labels = ctx.root.querySelectorAll('.bn-label').map(text);
-    assert.deepEqual(labels, ['How it runs: forward(x)', 'Methods · 2']);
-    const blocks = ctx.bins()[2];
-    assert.match(text(blocks), /Block × 4/); assert.match(text(blocks), /Look inside/);
-    assert.match(text(ctx.bins()[1]), /\(10\)/, 'its arguments');
-    assert.equal(ctx.root.querySelector('.bn-links').children.filter(node => node.attributes?.class === 'bn-flow').length, 3, 'what feeds what');
-    ctx.shell().dispatch('click', { target: ctx.bins()[1] });
-    assert.deepEqual(ctx.posts.at(-1), { type: 'jump', file: 'model.py', line: 21, preserveFocus: true }, 'a plain part shows its line');
-    ctx.shell().dispatch('click', { target: blocks });
-    await sleep(350);
-    assert.match(ctx.crumbs(), /Net›Block$/, 'a part that is a class opens');
-    assert.deepEqual(ctx.bins().map(node => node.querySelector('.bn-title') && text(node.querySelector('.bn-title'))), ['x', 'attn', 'x']);
-    await ctx.probe().goUp(3); await sleep(350);
-    ctx.shell().dispatch('click', { target: ctx.root.querySelectorAll('.bn-btn').find(node => node.dataset.bins === 'classDoc') });
+    await sleep(10);
+    assert.equal(box().querySelectorAll('.st-inside-node').length, 4, 'the same boxes as the layered map\'s Inside view');
+    assert.ok(box().querySelectorAll('button').some(node => node.dataset.act === 'inWalk'), 'Step through');
+    assert.match(text(box()), /Inside a class/);
+    const methods = box().querySelectorAll('.bn-method').map(text);
+    assert.deepEqual(methods, ['count()', 'forward()'], 'its methods, inner and elsewhere');
+    // A part that is a class of its own opens in place (the view's own trail).
+    const look = { dataset: { act: 'inLook', ref: 'model.py#Block' }, closest: () => look };
+    box().contains = () => true;
+    ctx.shell().dispatch('click', { target: look });
+    await sleep(10);
+    assert.match(text(box()), /Attention/, 'Look inside Block');
+    // A method opens its step's file, in its own stage.
+    ctx.shell().dispatch('click', { target: box().querySelectorAll('.bn-method')[1] });
+    await sleep(60);
+    assert.match(ctx.crumbs(), /Stage 1›forward›model\.py$/);
+    assert.ok(box().hidden, 'back on the bins');
+    // Back into the class: Pseudocode opens its file.
+    await ctx.probe().goUp(1); await sleep(350);
+    await ctx.probe().enter('stage:j0s0', { animate: false });
+    await ctx.probe().enter('step:model.py#Net', { animate: false });
+    ctx.shell().dispatch('click', { target: box().querySelectorAll('.bn-btn').find(node => node.dataset.bins === 'classDoc') });
     assert.match(ctx.crumbs(), /Net›model\.py$/, 'Pseudocode opens the class\'s file');
+  } finally { ctx.done(); }
+});
+
+test('search: names of jobs and stages here, steps through map/search; hits badge their bins; Enter goes to the hit, again to the next', async () => {
+  const ctx = await binsMap(3, { stages: 3 });
+  try {
+    const input = ctx.root.querySelector('.bn-search');
+    input.value = 'stage 1';
+    input.dispatch('input', { target: input });
+    await sleep(140);
+    const asked = ctx.posts.filter(post => post.type === 'map/search').at(-1);
+    assert.equal(asked.q, 'stage 1');
+    ctx.view.receive({ type: 'map/search', req: asked.req, q: 'stage 1', scope: 'all', rev: 1, hits: [{ part: 'j2', partName: 'Job 2', stage: 'j2s1', stageName: 'Stage 1', position: 0, what: 'Reads the input', symbol: 'read', file: 'a.py', line: 3 }] });
+    await sleep(5);
+    const options = ctx.root.querySelectorAll('.bn-result');
+    assert.equal(options.length, 4, 'three stages named "Stage 1" and one step');
+    assert.match(text(ctx.root.querySelector('.bn-counter')), /^1 of 4$/);
+    const job = key => ctx.bins().find(node => node.dataset.bin === key);
+    assert.match(text(job('job:j2')), /2 found/, 'a job counts the hits inside it');
+    input.dispatch('keydown', { key: 'Enter', target: input });
+    await sleep(200);
+    assert.equal(text(ctx.root.querySelector('.bn-crumbs')), 'System›Job 0›Stage 1', 'Enter goes to the first hit');
+    input.dispatch('keydown', { key: 'Enter', target: input });
+    await sleep(200);
+    assert.equal(text(ctx.root.querySelector('.bn-crumbs')), 'System›Job 1›Stage 1', 'again: the next one');
+    input.dispatch('keydown', { key: 'Escape', target: input });
+    assert.equal(input.value, '');
+    assert.equal(ctx.root.querySelectorAll('.bn-badge').filter(node => node.className.includes('found')).length, 0, 'Esc clears the hits');
   } finally { ctx.done(); }
 });
