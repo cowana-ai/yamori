@@ -1673,6 +1673,8 @@ function mountStages(root, post, webState) {
       render();
     },
     shown() { send('ready'); },
+    // The bins map's state, for tests.
+    binsProbe: () => binsView?.probe(),
     // map/* replies go to the layered map; the shell is the panel's state.
     receive(message) {
       if (message?.type === 'map/shell') { this.update(message.state); return; }

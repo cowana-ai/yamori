@@ -206,9 +206,11 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
   function shellState(item: any) {
     if (!available()) return { unavailable: new StageDbUnavailable().message, layered: true };
     const db = dbFor(item, false), vault = notesOf(item), mapped = !!db && db.workflows().length > 0;
-    return { ...shellBase(item, vault), layered: true, ...(bins() ? { bins: true } : {}), mapped, part: item.workflowId, stage: item.open, rev: db ? db.rev() : 0, pending: db && item.workflowId ? db.pendingCount(item.workflowId) : 0, followEditor: setting('map.followEditor', true) !== false,
+    return { ...shellBase(item, vault), layered: true, ...(bins() ? { bins: true, binsLayout: binsLayout(item) } : {}), mapped, part: item.workflowId, stage: item.open, rev: db ? db.rev() : 0, pending: db && item.workflowId ? db.pendingCount(item.workflowId) : 0, followEditor: setting('map.followEditor', true) !== false,
       ...(mapped ? {} : { estimate: estimateFor(item) }), ...(db ? { activity: { total: activity(db, { limit: 0 }).total } } : {}) };
   }
+  // The bins you dragged (yamori.map.bins): layouts.bins, 'container>bin' → place.
+  const binsLayout = (item: any) => { try { return layoutsFor(item).bins || {}; } catch { return {}; } };
   function state(item: any) {
     if (!available()) return { unavailable: new StageDbUnavailable().message };
     const graph = item.entry.graph || { files: {} };
@@ -881,6 +883,8 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
       const item = projectFor(entry), db = dbFor(item, false); if (!db) return;
       const layouts = layoutsFor(item), prefix = item.workflowId ? 'map:' + item.workflowId + ':' : 'map:';
       for (const key of Object.keys(layouts)) if (key.startsWith(prefix)) delete layouts[key];
+      // The bins map's places are the project's, one arrangement: they go too.
+      delete layouts.bins;
       db.setMeta('layouts', JSON.stringify(layouts));
       if (item.host) void item.host.postMessage({ type: 'map/layoutReset', part: item.workflowId || '' });
     },

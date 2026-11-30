@@ -192,3 +192,161 @@ test('B2: keyboard: arrows move focus between bins in reading order, Enter enter
     assert.equal(back.attributes.tabindex, '0', 'focus goes back to the job we came from');
   } finally { ctx.done(); }
 });
+
+// --- B3: stage and step levels, zoom, breadcrumbs, drag, saved layout ---
+// One job, `stages` stages of `per` steps each (every 4th with two inner steps), mounted at the job.
+async function deepMap({ stages = 3, per = 5, webState, reduced = false } = {}) {
+  if (reduced) global.matchMedia = query => ({ matches: /reduce/.test(query) });
+  const ctx = await binsMap(1, { webState, stages });
+  ctx.system('j0');
+  const rows = {}, files = ['train.py', 'model.py'];
+  for (let s = 0; s < stages; s++) {
+    rows['j0s' + s] = [];
+    for (let i = 0; i < per; i++) {
+      rows['j0s' + s].push({ position: rows['j0s' + s].length, what: 'Step ' + i + ' of stage ' + s, symbol: 'fn' + s + '_' + i, f: i % 2, line_start: 10 * i + 1, line_end: 10 * i + 8 });
+      if (i % 4 === 0) for (let j = 0; j < 2; j++) rows['j0s' + s].push({ position: rows['j0s' + s].length, what: 'Inner ' + j, symbol: 'inner' + s + '_' + i + '_' + j, f: i % 2, line_start: 10 * i + 2 + j, line_end: 10 * i + 3 + j, depth: 1, parent: files[i % 2] + '#fn' + s + '_' + i });
+    }
+  }
+  ctx.view.receive({ type: 'map/steps', req: 0, part: 'j0', rev: 1, files, stages: rows });
+  await sleep(10);
+  const shell = () => ctx.root.querySelector('.st-bins'), canvas = () => ctx.root.querySelector('.st-canvas-html');
+  const probe = () => ctx.view.binsProbe();
+  const crumbs = () => text(ctx.root.querySelector('.bn-crumbs'));
+  const click = (node, at = { clientX: 50, clientY: 50 }) => shell().dispatch('click', { ...at, target: node });
+  const binOf = key => ctx.bins().find(node => node.dataset.bin === key);
+  return { ...ctx, rows, shell, canvas, probe, crumbs, click, binOf, done: () => { delete global.matchMedia; ctx.done(); } };
+}
+
+test('B3: a click and Enter each enter one level: job › stage › step, the step\'s inner steps inside it; breadcrumbs jump back', async () => {
+  const ctx = await deepMap();
+  try {
+    assert.match(ctx.crumbs(), /^System›Job 0$/);
+    ctx.click(ctx.binOf('stage:j0s1'));
+    await sleep(350);
+    assert.equal(ctx.crumbs(), 'System›Job 0›Stage 1');
+    assert.deepEqual(ctx.bins().map(node => node.dataset.bin), ['step:train.py#fn1_0', 'step:model.py#fn1_1', 'step:train.py#fn1_2', 'step:model.py#fn1_3', 'step:train.py#fn1_4'], 'the top-level steps in order');
+    assert.match(ctx.binOf('step:train.py#fn1_0').attributes['aria-label'], /^Step 1 of 5, Step 0 of stage 1, 2 inner steps/);
+    ctx.shell().dispatch('keydown', { key: 'Enter', target: ctx.binOf('step:train.py#fn1_0') });
+    await sleep(350);
+    assert.equal(ctx.crumbs(), 'System›Job 0›Stage 1›fn1_0');
+    assert.deepEqual(ctx.bins().map(node => node.dataset.bin), ['step:train.py#inner1_0_0', 'step:train.py#inner1_0_1']);
+    const crumb = ctx.root.querySelector('.bn-crumbs').children.find(node => node.dataset?.depth === '1');
+    ctx.shell().dispatch('click', { target: crumb });
+    await sleep(350);
+    assert.equal(ctx.crumbs(), 'System›Job 0', 'the breadcrumb jumps two levels');
+    assert.equal(ctx.binOf('stage:j0s1').attributes.tabindex, '0', 'focus is back on the stage we came from');
+  } finally { ctx.done(); }
+});
+
+test('B3: a drag of 4 px or more moves a bin and does not enter it; the place is saved and still there after a reload; under 4 px is a click', async () => {
+  const webState = { value: undefined, get() { return this.value; }, set(next) { this.value = next; } };
+  const ctx = await deepMap({ webState });
+  try {
+    const node = ctx.binOf('stage:j0s0'), before = ctx.probe().rects().get('stage:j0s0');
+    ctx.canvas().dispatch('pointerdown', { clientX: 100, clientY: 100, pointerId: 1, target: node });
+    ctx.canvas().dispatch('pointermove', { clientX: 103, clientY: 100, pointerId: 1, target: node });
+    assert.equal(ctx.probe().rects().get('stage:j0s0').x, before.x, 'under 4 px nothing moves');
+    ctx.canvas().dispatch('pointermove', { clientX: 300, clientY: 40, pointerId: 1, target: node });
+    ctx.canvas().dispatch('pointerup', { clientX: 300, clientY: 40, pointerId: 1, type: 'pointerup', target: node });
+    ctx.click(node, { clientX: 300, clientY: 40 });
+    await sleep(350);
+    assert.match(ctx.crumbs(), /^System›Job 0$/, 'the drag did not enter the stage');
+    const after = ctx.probe().rects().get('stage:j0s0');
+    assert.ok(Math.abs(after.x - before.x - 200) < 1 && Math.abs(after.y - before.y + 60) < 1, 'it moved with the pointer, free of every slot');
+    const saved = ctx.posts.filter(post => post.type === 'layout' && post.key === 'bins');
+    assert.equal(saved.at(-1).id, 'job:j0>stage:j0s0');
+    assert.ok(webState.value.bins.layout['job:j0>stage:j0s0'], 'kept in the webview state');
+    ctx.done();
+    // A reload: a new panel with the same webview state lands in the same place, the bin where it was dropped.
+    const again = await deepMap({ webState });
+    try {
+      assert.match(again.crumbs(), /^System›Job 0$/);
+      const reloaded = again.probe().rects().get('stage:j0s0');
+      assert.ok(Math.abs(reloaded.x - after.x) < 1 && Math.abs(reloaded.y - after.y) < 1, 'still there after a reload');
+      // From .yamori alone (no webview state) too: the shell carries the places.
+      const fromShell = mount({ layered: true, bins: true, mapped: true, repo: 'demo', rev: 1, binsLayout: { 'system>job:j0': { x: 5000, y: 5000 } } });
+      await sleep(5);
+      fromShell.view.receive({ type: 'map/parts', req: 0, rev: 1, parts: [{ id: 'j0', name: 'J0', stages: [] }, { id: 'j1', name: 'J1', stages: [] }], shared: [] });
+      await sleep(5);
+      const probe = fromShell.view.binsProbe(), frame = probe.frame;
+      assert.ok(Math.abs(probe.rects().get('job:j0').x - (frame.layout.inner.x + frame.layout.inner.w / 2)) < 1);
+      fromShell.done();
+      // A click (under 4 px) still enters.
+      const stage = again.binOf('stage:j0s2');
+      again.canvas().dispatch('pointerdown', { clientX: 100, clientY: 100, pointerId: 1, target: stage });
+      again.canvas().dispatch('pointerup', { clientX: 102, clientY: 101, pointerId: 1, type: 'pointerup', target: stage });
+      again.click(stage, { clientX: 102, clientY: 101 });
+      await sleep(350);
+      assert.match(again.crumbs(), /Stage 2$/);
+    } finally { again.done(); }
+  } finally { ctx.done(); }
+});
+
+test('B3: dragging onto a sibling\'s slot swaps them, with the flow connectors redrawn every move; Reset layout puts back the default grid', async () => {
+  const ctx = await deepMap();
+  try {
+    const home = ctx.probe().rects(), a = ctx.binOf('stage:j0s0'), b = home.get('stage:j0s1'), start = home.get('stage:j0s0');
+    const paths = () => ctx.root.querySelector('.bn-links').children.filter(node => node.className?.includes?.('bn-flow') || node.attributes?.class?.includes('bn-flow')).map(node => node.attributes.d);
+    const firstLinks = paths();
+    assert.equal(firstLinks.length, 2, 'stage → stage connectors at the job level');
+    ctx.canvas().dispatch('pointerdown', { clientX: 0, clientY: 0, pointerId: 1, target: a });
+    ctx.canvas().dispatch('pointermove', { clientX: b.x - start.x, clientY: b.y - start.y, pointerId: 1, target: a });
+    assert.notDeepEqual(paths(), firstLinks, 'connectors follow the drag live');
+    assert.equal(ctx.probe().rects().get('stage:j0s1').x, start.x, 'the sibling eases into the vacated home');
+    ctx.canvas().dispatch('pointerup', { clientX: b.x - start.x + 5, clientY: b.y - start.y, pointerId: 1, type: 'pointerup', target: a });
+    assert.equal(ctx.probe().rects().get('stage:j0s0').x, b.x, 'the dragged bin snaps to the slot');
+    ctx.shell().dispatch('click', { target: ctx.root.querySelector('.bn-toolbar').children.find(node => node.dataset?.bins === 'reset') });
+    const reset = ctx.probe().rects();
+    assert.deepEqual([reset.get('stage:j0s0').x, reset.get('stage:j0s1').x], [start.x, b.x], 'back to the default grid');
+    assert.ok(ctx.posts.some(post => post.type === 'layout' && post.key === 'bins' && post.reset), 'and .yamori forgets the places');
+    assert.match(ctx.crumbs(), /^System›Job 0$/, 'without leaving the level');
+  } finally { ctx.done(); }
+});
+
+test('B3: wheel and pan only move the world: no page render, no redraw of the bins', async () => {
+  const ctx = await deepMap();
+  try {
+    const renders = ctx.root.replaced, draws = ctx.probe().draws, world = ctx.root.querySelector('.st-world-html'), before = world.style.transform;
+    ctx.canvas().dispatch('wheel', { deltaY: 10, deltaX: 30 });
+    ctx.canvas().dispatch('wheel', { deltaY: -60, clientX: 10, clientY: 10, ctrlKey: true });
+    ctx.canvas().dispatch('pointerdown', { clientX: 10, clientY: 10, pointerId: 2, target: ctx.canvas() });
+    ctx.canvas().dispatch('pointermove', { clientX: 90, clientY: 50, pointerId: 2, target: ctx.canvas() });
+    ctx.canvas().dispatch('pointerup', { clientX: 90, clientY: 50, pointerId: 2, type: 'pointerup', target: ctx.canvas() });
+    await sleep(20);
+    assert.notEqual(world.style.transform, before);
+    assert.equal(ctx.root.replaced, renders, 'no render()');
+    assert.equal(ctx.probe().draws, draws, 'no redraw');
+  } finally { ctx.done(); }
+});
+
+test('B3: wheel zoom past a bin\'s fit enters it and out past the level\'s fit leaves it (hysteresis); reduced motion jumps', async () => {
+  const ctx = await deepMap({ reduced: true });
+  try {
+    const rect = ctx.probe().rects().get('stage:j0s1');
+    const at = { clientX: rect.x + rect.w / 2, clientY: rect.y + rect.h / 2 };
+    ctx.canvas().dispatch('pointermove', { ...at, pointerId: 3, target: ctx.canvas() });
+    for (let i = 0; i < 30 && /Job 0$/.test(ctx.crumbs()); i++) { ctx.canvas().dispatch('wheel', { deltaY: -100, ...at }); await sleep(5); }
+    assert.match(ctx.crumbs(), /Stage 1$/, 'zoomed into the stage under the pointer');
+    assert.equal(ctx.probe().view.k, 1, 'reduced motion: the camera jumps, no animation');
+    await sleep(420);
+    for (let i = 0; i < 30 && /Stage 1$/.test(ctx.crumbs()); i++) { ctx.canvas().dispatch('wheel', { deltaY: 100, ...at }); await sleep(5); }
+    assert.match(ctx.crumbs(), /Job 0$/, 'zoomed back out');
+    ctx.shell().dispatch('keydown', { key: 'Enter', target: ctx.binOf('stage:j0s2') });
+    await sleep(0);
+    assert.match(ctx.crumbs(), /Stage 2$/, 'Enter jumps in at once');
+  } finally { ctx.done(); }
+});
+
+test('B3: a 155-step job enters a stage in under 80 ms with its steps cached', async () => {
+  const ctx = await deepMap({ stages: 9, per: 13 });
+  try {
+    const steps = Object.values(ctx.rows).flat().length;
+    assert.ok(steps >= 155, steps + ' steps');
+    const start = performance.now();
+    await ctx.probe().enter('stage:j0s4', { animate: false });
+    const took = performance.now() - start;
+    assert.match(ctx.crumbs(), /Stage 4$/);
+    assert.ok(ctx.bins().length >= 12 && ctx.bins().length <= 16, ctx.bins().length + ' bins');
+    assert.ok(took < 80, 'entered in ' + took.toFixed(1) + ' ms');
+  } finally { ctx.done(); }
+});

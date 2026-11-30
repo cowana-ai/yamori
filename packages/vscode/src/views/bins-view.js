@@ -113,6 +113,12 @@ body.vscode-light .st-bins, body[data-palette="paper"] .st-bins { --bn-chrome: c
 .st-bins .bn-bin.bn-container .bn-title { font-size: 17px; font-weight: 700; -webkit-line-clamp: 1; }
 .st-bins .bn-bin.bn-enter { animation: bn-in .18s ease-out both; }
 @keyframes bn-in { from { opacity: 0; transform: scale(.985); } to { opacity: 1; transform: none; } }
+.st-bins .bn-links { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; color: var(--bn-faint); }
+.st-bins .bn-links path.bn-flow { fill: none; stroke: var(--bn-faint); stroke-width: 1.6; opacity: .8; }
+.st-bins .bn-links path.bn-flow.pend { stroke: var(--bn-changed); opacity: 1; }
+.st-bins .bn-bin.dragging { cursor: grabbing; z-index: 9; box-shadow: 0 18px 40px rgba(0, 0, 0, .35); transition: none; }
+.st-bins .bn-bin.swap-target { box-shadow: 0 0 0 1px var(--bn-focus); }
+.st-bins .bn-bin.step .bn-title { font-size: 13.5px; }
 .st-bins .bn-empty { position: absolute; color: var(--bn-faint); font-size: 12.5px; }
 .st-bins .st-canvas-html.moving { cursor: grabbing; }
 body.vscode-high-contrast .st-bins { --bn-border: var(--vscode-contrastBorder, var(--bn-ink)); --bn-glow: none; }
@@ -130,12 +136,15 @@ function createBinsView(env) {
   const plural = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
   const stripe = index => 'var(--st-c' + (((index % 7) + 7) % 7) + ')';
   // Bins that open into a level of their own (stages, steps and files come next).
-  const ENTERABLE = new Set(['job', 'group']);
+  const ENTERABLE = new Set(['job', 'group', 'stage', 'step']);
   const ENTER_MS = 280;
   // What the view knows (map/* replies) and where it is. path: the bins entered, from
   // the system down: { key, kind, title, part?, stage?, position?, members? }.
   const data = { rev: undefined, parts: undefined, sys: {}, steps: {}, here: undefined };
-  const ui = { path: [], frame: undefined, animating: false, semanticAt: 0, landed: false, focusKey: undefined, press: undefined };
+  const ui = { path: [], frame: undefined, animating: false, semanticAt: 0, landed: false, focusKey: undefined, press: undefined, nodes: new Map(), drag: undefined, draws: 0, layout: {} };
+  // Bins you dragged: { 'container>bin': { x, y } } in ten-thousandths of the container's inner box,
+  // so a place holds whatever the canvas size. From .yamori (the shell) and the webview state.
+  const loadLayout = () => { ui.layout = { ...(shell().binsLayout || {}), ...(webState.get()?.bins?.layout || {}) }; };
 
   // --- map/* requests: one in flight per layer, a reply older than the latest is dropped ---
   let seq = 1000000;
@@ -162,7 +171,7 @@ function createBinsView(env) {
   const where = h('span', { class: 'bn-where' });
   const status = h('div', { class: 'bn-status' }, where, h('span', { class: 'bn-spacer' }), h('span', { class: 'bn-hint' }, 'system › job › stage › step › file'));
   const live = h('div', { class: 'bn-live', role: 'status', 'aria-live': 'polite' });
-  const canvas = createCanvas({ h, s: env.s, html: true, label: 'Map of the system', minZoom: 0.15, maxZoom: 8, reducedMotion, onView, onTap: () => goBack() });
+  const canvas = createCanvas({ h, s: env.s, html: true, label: 'Map of the system', minZoom: 0.15, maxZoom: 8, reducedMotion, onView, onTap: () => goBack(), onDrag, onDrop });
   canvas.onFit = () => void canvas.setView({ k: 1, x: 0, y: 0 }, { animate: true, ms: 200 });
   const world = canvas.world;
   world.setAttribute('role', 'list');
@@ -183,19 +192,37 @@ function createBinsView(env) {
     return cards.map((card, index) => ({ key: 'stage:' + card.id, kind: 'stage', part, stage: card.id, index, title: card.name, gist: card.gist || '', pending: Number(card.pending) || 0, stale: !!card.stale, pinned: !!card.pinned,
       here: hereIn(part, card.id), file: card.files?.[0], count: card.steps, fileCount: card.fileCount, loading: !sys }));
   }
+  // A stage's steps (top level), or a step's inner steps, from map/steps.
+  function stepsOf(part, stage, parent) {
+    const payload = data.steps[part];
+    if (!payload) return [];
+    const rows = payload.stages?.[stage] || [], refOf = row => payload.files[row.f] + '#' + row.symbol;
+    const refs = new Set(rows.map(refOf)), seen = new Map(), inner = new Map();
+    for (const row of rows) { seen.set(refOf(row), (seen.get(refOf(row)) || 0) + 1); if (row.parent && refs.has(row.parent)) inner.set(row.parent, (inner.get(row.parent) || 0) + 1); }
+    const stageIndex = Math.max(0, stagesOf(part).findIndex(item => item.stage === stage));
+    const level = rows.filter(row => parent ? row.parent === parent : !row.parent || !refs.has(row.parent));
+    return level.map((row, index) => {
+      const ref = refOf(row), file = payload.files[row.f];
+      return { key: 'step:' + ref + (seen.get(ref) > 1 ? '#' + (row.line_start || row.position) : ''), kind: 'step', part, stage, position: row.position, index, stageIndex, ref,
+        title: row.what || row.symbol, symbol: row.symbol, file, lines: row.line_start ? [row.line_start, row.line_end || row.line_start] : undefined, inner: inner.get(ref) || 0, shape: row.kind, missing: !!row.missing,
+        here: !!data.here && data.here.part === part && data.here.stage === stage && data.here.step === row.position };
+    });
+  }
   const sharedOf = () => (data.parts?.shared || []).map(box => ({ key: 'shared:' + box.id, kind: 'shared', id: box.id, title: box.name, gist: box.about || box.folder, usedBy: box.usedBy || [], files: box.files }));
   // The children of a path node (undefined: the system), before grouping.
   function kidsOf(node) {
     if (!node) return jobsOf();
     if (node.kind === 'job') return stagesOf(node.part);
     if (node.kind === 'group') return node.members || [];
+    if (node.kind === 'stage') return stepsOf(node.part, node.stage);
+    if (node.kind === 'step') return stepsOf(node.part, node.stage, node.ref);
     return [];
   }
   const levelOf = node => !node ? 'system' : node.kind === 'group' ? node.level : node.kind;
   // Ask for what a level needs; prefetch the next level when idle.
   function request(path) {
     want('parts');
-    for (const node of path) if (node.part) { want('system', { part: node.part }); }
+    for (const node of path) if (node.part) { want('system', { part: node.part }); if (node.kind !== 'job' || path.length === 1) want('steps', { part: node.part }); }
   }
 
   // --- frames: the entered bin fills the canvas; its children are laid out inside ---
@@ -203,8 +230,8 @@ function createBinsView(env) {
   const GRID = {
     system: { aspect: 1.65, gap: 20, maxW: 720, maxH: 440 },
     job: { aspect: 1.75, gap: 20, maxW: 560, maxH: 300 },
-    stage: { aspect: 3.2, gap: 12, maxW: 680, maxH: 120, minH: 64, maxCols: 4 },
-    step: { aspect: 3.2, gap: 12, maxW: 680, maxH: 120, minH: 64, maxCols: 4 }
+    stage: { aspect: 3, gap: 14, maxW: 680, maxH: 150, minH: 64, maxCols: 4 },
+    step: { aspect: 3, gap: 14, maxW: 680, maxH: 150, minH: 64, maxCols: 4 }
   };
   function layoutKids(node, R) {
     const level = levelOf(node), kids = kidsOf(node), caps = BIN_CAPS[level] || BIN_CAPS.job;
@@ -215,8 +242,13 @@ function createBinsView(env) {
     const all = [...grouped.visible.map(item => item.group ? { ...item, kind: 'group' } : item), ...extra];
     const options = GRID[level] || GRID.job;
     const grid = binGrid(all.length, inner.w, inner.h, { maxCols: all.length <= 9 && level !== 'stage' && level !== 'step' ? 3 : 4, ...options });
-    const placed = all.map((item, index) => { const cell = grid.cells[index]; return { item, rect: { x: inner.x + cell.x, y: inner.y + cell.y, w: cell.w, h: cell.h }, home: { x: inner.x + cell.x, y: inner.y + cell.y } }; });
-    return { level, kids: placed, inner, groups: grouped.groups };
+    const container = node ? node.key : 'system';
+    const placed = all.map((item, index) => {
+      const cell = grid.cells[index], home = { x: inner.x + cell.x, y: inner.y + cell.y }, saved = ui.layout[container + '>' + item.key];
+      const at = saved && Number.isFinite(saved.x) && Number.isFinite(saved.y) ? { x: inner.x + saved.x / 10000 * inner.w, y: inner.y + saved.y / 10000 * inner.h } : home;
+      return { item, rect: { x: at.x, y: at.y, w: cell.w, h: cell.h }, home, saved: !!saved };
+    });
+    return { level, kids: placed, inner, groups: grouped.groups, container };
   }
   function viewport() { const { w, h: height } = canvas.size(); return { w: Math.max(200, w), h: Math.max(160, height) }; }
   // Every frame from the system down to the path's end: the rect of the entered bin
@@ -247,17 +279,19 @@ function createBinsView(env) {
       item.stale ? h('span', { class: 'bn-badge stale' }, 'Needs update') : undefined,
       item.pinned && !item.pending && !item.here ? h('span', { class: 'bn-badge' }, 'pinned') : undefined);
   }
-  const kicker = item => item.kind === 'job' ? 'Job' : item.kind === 'stage' ? 'Stage ' + (item.index + 1) : item.kind === 'group' ? (item.level === 'system' ? 'Jobs' : item.level === 'job' ? 'Stages' : 'Steps') : item.kind === 'shared' ? 'Shared code' : '';
+  const kicker = item => item.kind === 'job' ? 'Job' : item.kind === 'stage' ? 'Stage ' + (item.index + 1) : item.kind === 'step' ? (item.shape === 'class' ? 'Class' : item.shape === 'method' ? 'Method' : 'Step ' + (item.index + 1)) : item.kind === 'group' ? (item.level === 'system' ? 'Jobs' : item.level === 'job' ? 'Stages' : 'Steps') : item.kind === 'shared' ? 'Shared code' : '';
   function meta(item) {
     if (item.kind === 'job') return [plural(item.count, 'stage'), item.file ? h('span', { class: 'bn-file' }, item.file.split('/').pop()) : undefined];
     if (item.kind === 'stage') return [item.loading ? 'Loading…' : plural(item.count || 0, 'step'), item.file ? h('span', { class: 'bn-file' }, item.file.split('/').pop() + (item.fileCount > 1 ? ' +' + (item.fileCount - 1) : '')) : undefined];
     if (item.kind === 'group') return [plural(item.members.length, item.level === 'system' ? 'job' : item.level === 'job' ? 'stage' : 'step'), item.why];
     if (item.kind === 'shared') return ['used by ' + plural(item.usedBy.length, 'job')];
+    if (item.kind === 'step') return [item.inner ? plural(item.inner, 'inner step') : undefined, h('span', { class: 'bn-file' }, (item.symbol && item.symbol !== item.title ? item.symbol + '  ' : '') + (item.file || '').split('/').pop() + (item.lines ? ' ' + item.lines[0] + (item.lines[1] !== item.lines[0] ? '–' + item.lines[1] : '') : ''))];
     return [];
   }
   function label(item, siblings) {
-    const level = item.kind === 'stage' ? 'Stage ' + (item.index + 1) + ' of ' + siblings : item.kind === 'job' ? 'Job' : item.kind === 'group' ? 'Group' : 'Shared code';
+    const level = item.kind === 'stage' ? 'Stage ' + (item.index + 1) + ' of ' + siblings : item.kind === 'step' ? 'Step ' + (item.index + 1) + ' of ' + siblings : item.kind === 'job' ? 'Job' : item.kind === 'group' ? 'Group' : 'Shared code';
     return [level, item.title, item.kind === 'job' ? plural(item.count, 'stage') : item.kind === 'stage' && item.count !== undefined ? plural(item.count, 'step') : item.kind === 'group' ? plural(item.members.length, 'item') + ', grouped as ' + item.why : '',
+      item.kind === 'step' ? [item.inner ? plural(item.inner, 'inner step') : '', (item.file || '') + (item.lines ? ' line ' + item.lines[0] : '')].filter(Boolean).join(', ') : '',
       item.here ? 'you are here' : '', item.pending ? item.pending + ' pending' : '', item.stale ? 'needs update' : ''].filter(Boolean).join(', ');
   }
   function binEl(item, rect, { role = 'listitem', siblings = 0, scale } = {}) {
@@ -272,6 +306,7 @@ function createBinsView(env) {
       h('div', { class: 'bn-meta' }, meta(item).filter(Boolean).flatMap((part, index) => index ? [h('span', { 'aria-hidden': 'true' }, '·'), part] : [part])));
     place(node, rect, scale);
     if (item.kind === 'job' || item.kind === 'stage') node.style.setProperty?.('--bn-stripe', stripe(item.index));
+    if (item.kind === 'step') node.style.setProperty?.('--bn-stripe', stripe(item.stageIndex));
     return node;
   }
   function place(node, rect, scale) {
@@ -285,7 +320,7 @@ function createBinsView(env) {
       h('div', { class: 'bn-kicker' }, kicker(item) || node.kind),
       h('div', { class: 'bn-head' }, h('div', { class: 'bn-title' }, item.title || node.title), badges(item)));
     place(box, frame.R);
-    if (item.index !== undefined) box.style.setProperty?.('--bn-stripe', stripe(item.index));
+    if (item.index !== undefined) box.style.setProperty?.('--bn-stripe', stripe(item.kind === 'step' ? item.stageIndex : item.index));
     return box;
   }
   // Rebuild the world for the current path (a level change or new data), camera untouched.
@@ -304,16 +339,46 @@ function createBinsView(env) {
       nodes.push(containerEl(frame));
     }
     const kids = frame.layout.kids, total = kids.filter(entry => entry.item.kind !== 'shared').length;
+    ui.nodes = new Map();
+    ui.draws++;
+    if (links()) nodes.push(linkLayer);
     for (const entry of kids) {
       const node = binEl(entry.item, entry.rect, { siblings: total });
       if (enter) node.classList.add('bn-enter');
+      ui.nodes.set(entry.item.key, node);
       nodes.push(node);
     }
     if (!kids.length) nodes.push(Object.assign(h('div', { class: 'bn-empty' }, data.parts || data.sys[frame.node?.part] ? 'Nothing here yet.' : 'Loading…'), {}));
     if (!kids.length) place(nodes.at(-1), { x: frame.R.x + 24, y: frame.R.y + (frame.node ? 84 : 24), w: 300, h: 24 });
     world.replaceChildren(...nodes);
+    drawLinks();
     roving();
     chrome();
+  }
+  // Flow connectors between the bins of a job (stage → stage) and a stage (step → step)
+  // only, redrawn from the bins' current places (every frame of a drag).
+  const SVG = 'http://www.w3.org/2000/svg';
+  const svgNode = (tag, attrs = {}) => { const node = (el.ownerDocument || document).createElementNS(SVG, tag); for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, String(value)); return node; };
+  const linkLayer = svgNode('svg', { class: 'bn-links', 'aria-hidden': 'true', width: 1, height: 1 });
+  const marker = svgNode('marker', { id: 'bn-arrow', viewBox: '0 0 8 8', refX: 7, refY: 4, markerWidth: 7, markerHeight: 7, orient: 'auto' });
+  marker.append(svgNode('path', { d: 'M0 0 L8 4 L0 8 z', fill: 'currentColor' }));
+  const defs = svgNode('defs'); defs.append(marker); linkLayer.append(defs);
+  const links = () => { const node = ui.path.at(-1); return !!node && (node.kind === 'job' || node.kind === 'stage' || node.kind === 'step' || (node.kind === 'group' && node.level !== 'system')); };
+  function curve(a, b) {
+    const right = b.x >= a.x + a.w * 0.4, below = b.y >= a.y + a.h * 0.45;
+    if (right && !below) { const x1 = a.x + a.w, y1 = a.y + a.h / 2, x2 = b.x, y2 = b.y + b.h / 2, dx = Math.max(24, (x2 - x1) / 2); return 'M' + x1 + ',' + y1 + ' C' + (x1 + dx) + ',' + y1 + ' ' + (x2 - dx) + ',' + y2 + ' ' + x2 + ',' + y2; }
+    if (below) { const x1 = a.x + a.w / 2, y1 = a.y + a.h, x2 = b.x + b.w / 2, y2 = b.y, mid = (y1 + y2) / 2; return 'M' + x1 + ',' + y1 + ' C' + x1 + ',' + mid + ' ' + x2 + ',' + mid + ' ' + x2 + ',' + y2; }
+    const x1 = a.x, y1 = a.y + a.h / 2, x2 = b.x + b.w, y2 = b.y + b.h / 2, dx = Math.max(24, (x1 - x2) / 2);
+    return 'M' + x1 + ',' + y1 + ' C' + (x1 - dx) + ',' + y1 + ' ' + (x2 + dx) + ',' + y2 + ' ' + x2 + ',' + y2;
+  }
+  function drawLinks() {
+    linkLayer.replaceChildren(defs);
+    if (!links() || !ui.frame) return;
+    const chain = ui.frame.frame.layout.kids.filter(entry => entry.item.kind !== 'shared');
+    for (let index = 0; index + 1 < chain.length; index++) {
+      const a = chain[index], b = chain[index + 1];
+      linkLayer.append(svgNode('path', { class: 'bn-flow' + (a.item.pending || b.item.pending ? ' pend' : ''), d: curve(a.rect, b.rect), 'marker-end': 'url(#bn-arrow)' }));
+    }
   }
   // One bin of the level is in the tab order (the focused one, else the first).
   function roving() {
@@ -343,16 +408,17 @@ function createBinsView(env) {
   // --- moving between levels ---
   function remember() {
     const value = webState.get() || {};
-    webState.set({ ...value, bins: { ...(value.bins || {}), path: ui.path.map(node => ({ key: node.key, kind: node.kind, title: node.title, part: node.part, stage: node.stage, position: node.position, level: node.level, members: node.members?.map(item => item.key) })) } });
+    webState.set({ ...value, bins: { ...(value.bins || {}), path: ui.path.map(node => ({ key: node.key, kind: node.kind, title: node.title, part: node.part, stage: node.stage, position: node.position, ref: node.ref, stageIndex: node.stageIndex, index: node.index, level: node.level })) } });
     const job = ui.path.find(node => node.kind === 'job'), stage = ui.path.find(node => node.kind === 'stage');
     if (job) send('map/locate', { req: 0, part: job.part, ...(stage ? { stage: stage.stage } : {}) });
   }
-  const nodeOf = item => ({ key: item.key, kind: item.kind, title: item.title, part: item.part, stage: item.stage, position: item.position, level: item.kind === 'group' ? item.level : undefined, members: item.kind === 'group' ? item.members : undefined });
+  const nodeOf = item => ({ key: item.key, kind: item.kind, title: item.kind === 'step' && item.symbol ? item.symbol : item.title, part: item.part, stage: item.stage, position: item.position, ref: item.ref, stageIndex: item.stageIndex, index: item.index,
+    level: item.kind === 'group' ? item.level : undefined, members: item.kind === 'group' ? item.members : undefined });
   async function enter(key, { animate = true } = {}) {
     const frame = ui.frame?.frame, entry = frame?.layout.kids.find(kid => kid.item.key === key);
     if (!entry || ui.animating) return;
     if (entry.item.kind === 'shared') { showUsers(entry.item); return; }
-    if (!ENTERABLE.has(entry.item.kind)) return;
+    if (!ENTERABLE.has(entry.item.kind) || (entry.item.kind === 'step' && !entry.item.inner)) return;
     ui.animating = true;
     const arrived = animate ? await canvas.setView(fitCamera(entry.rect), { animate: true, ms: ENTER_MS }) : true;
     ui.animating = false;
@@ -363,7 +429,7 @@ function createBinsView(env) {
     void canvas.setView({ k: 1, x: 0, y: 0 });
     draw({ enter: animate && !reducedMotion() });
     remember();
-    announce('Showing ' + (entry.item.kind === 'job' ? 'the stages of ' + entry.item.title : entry.item.title));
+    announce('Showing ' + (entry.item.kind === 'job' ? 'the stages of ' + entry.item.title : entry.item.kind === 'stage' ? 'the steps of ' + entry.item.title : entry.item.title));
     focusFirst();
   }
   // Up to depth (0: the system), animated from where the camera is now.
@@ -405,6 +471,68 @@ function createBinsView(env) {
     if (entry && entry.item.kind !== 'shared' && k >= 0.82 * fitK(entry.rect)) { ui.semanticAt = Date.now(); void enter(entry.item.key); }
   }
 
+  // --- drag: every bin of the level; a sibling near the dragged bin eases into its place ---
+  function move(key, rect) { const node = ui.nodes.get(key); if (node) { node.style.left = rect.x.toFixed(1) + 'px'; node.style.top = rect.y.toFixed(1) + 'px'; } }
+  function onDrag(id, dx, dy) {
+    const frame = ui.frame?.frame;
+    if (!frame) return;
+    let drag = ui.drag;
+    if (!drag || drag.id !== id) {
+      const entry = frame.layout.kids.find(kid => kid.item.key === id);
+      if (!entry) return;
+      drag = ui.drag = { id, entry, start: { x: entry.rect.x, y: entry.rect.y }, starts: new Map(frame.layout.kids.map(kid => [kid.item.key, { x: kid.rect.x, y: kid.rect.y }])), swap: undefined };
+      ui.nodes.get(id)?.classList.add('dragging');
+    }
+    const rect = drag.entry.rect;
+    rect.x = drag.start.x + dx; rect.y = drag.start.y + dy;
+    move(id, rect);
+    const cx = rect.x + rect.w / 2, cy = rect.y + rect.h / 2;
+    let best, distance = Infinity;
+    for (const kid of frame.layout.kids) {
+      if (kid === drag.entry) continue;
+      const at = drag.starts.get(kid.item.key), d = Math.hypot(cx - (at.x + kid.rect.w / 2), cy - (at.y + kid.rect.h / 2));
+      if (d < distance) { distance = d; best = kid; }
+    }
+    const swap = best && distance < Math.min(rect.w, rect.h) * 0.55 ? best : undefined;
+    for (const kid of frame.layout.kids) {
+      if (kid === drag.entry) continue;
+      const to = kid === swap ? drag.start : drag.starts.get(kid.item.key);
+      if (kid.rect.x !== to.x || kid.rect.y !== to.y) { kid.rect.x = to.x; kid.rect.y = to.y; move(kid.item.key, kid.rect); }
+      ui.nodes.get(kid.item.key)?.classList.toggle('swap-target', kid === swap);
+    }
+    drag.swap = swap;
+    drawLinks();
+  }
+  function onDrop(id, dx, dy) {
+    onDrag(id, dx, dy);
+    const drag = ui.drag, frame = ui.frame?.frame;
+    ui.drag = undefined;
+    if (!drag || !frame) return;
+    if (drag.swap) { const at = drag.starts.get(drag.swap.item.key); drag.entry.rect.x = at.x; drag.entry.rect.y = at.y; move(id, drag.entry.rect); }
+    for (const node of ui.nodes.values()) node.classList.remove('dragging', 'swap-target');
+    for (const kid of drag.swap ? [drag.entry, drag.swap] : [drag.entry]) savePlace(frame.layout, kid);
+    drawLinks();
+    announce('Moved ' + drag.entry.item.title + (drag.swap ? ', swapped with ' + drag.swap.item.title : ''));
+  }
+  function savePlace(layout, kid) {
+    const inner = layout.inner, key = layout.container + '>' + kid.item.key;
+    const place = { x: Math.round((kid.rect.x - inner.x) / inner.w * 10000), y: Math.round((kid.rect.y - inner.y) / inner.h * 10000) };
+    ui.layout[key] = place;
+    const value = webState.get() || {};
+    webState.set({ ...value, bins: { ...(value.bins || {}), layout: { ...(value.bins?.layout || {}), [key]: place } } });
+    send('layout', { key: 'bins', id: key, x: place.x, y: place.y });
+  }
+  // Reset layout: every saved place in this project goes; the level stays where it is.
+  function resetLayout({ quiet = false } = {}) {
+    ui.layout = {};
+    const value = webState.get() || {};
+    webState.set({ ...value, bins: { ...(value.bins || {}), layout: {} } });
+    if (!quiet) send('layout', { key: 'bins', reset: true });
+    draw();
+    void canvas.setView({ k: 1, x: 0, y: 0 }, { animate: true, ms: 200 });
+    announce('Layout reset to the default grid');
+  }
+
   // --- events ---
   el.addEventListener('pointerdown', event => { ui.press = { x: event.clientX, y: event.clientY }; });
   el.addEventListener('click', event => {
@@ -413,7 +541,7 @@ function createBinsView(env) {
       const what = target.dataset.bins;
       if (what === 'back') goBack();
       else if (what === 'crumb') goUp(Number(target.dataset.depth) || 0);
-      else if (what === 'reset') { draw(); void canvas.setView({ k: 1, x: 0, y: 0 }, { animate: true, ms: 200 }); announce('Layout reset'); }
+      else if (what === 'reset') resetLayout();
       return;
     }
     const bin = event.target.closest?.('[data-bin]');
@@ -444,7 +572,7 @@ function createBinsView(env) {
     const saved = webState.get()?.bins?.path;
     const jobs = jobsOf();
     let path = [];
-    if (Array.isArray(saved) && saved.length && jobs.some(job => job.key === saved[0].key)) path = saved.filter(node => node.kind === 'job' || node.kind === 'stage').map(node => ({ ...node }));
+    if (Array.isArray(saved) && saved.length && jobs.some(job => job.key === saved[0].key)) path = saved.filter(node => ['job', 'stage', 'step'].includes(node.kind)).map(node => ({ ...node }));
     else if (jobs.length === 1) path = [nodeOf(jobs[0])];
     ui.path = path;
     request(ui.path);
@@ -459,6 +587,7 @@ function createBinsView(env) {
       root.classList?.add('st-bins-on');
       if (!mounted) {
         mounted = true;
+        loadLayout();
         request(ui.path);
         if (typeof ResizeObserver === 'function') new ResizeObserver(() => { const now = canvas.el.clientWidth + 'x' + canvas.el.clientHeight; if (now !== size) { size = now; if (ui.frame) { draw(); void canvas.setView({ k: 1, x: 0, y: 0 }); } } }).observe(canvas.el);
         raf(() => { draw(); void canvas.setView({ k: 1, x: 0, y: 0 }); });
@@ -475,7 +604,7 @@ function createBinsView(env) {
       const kind = String(message?.type || '').replace(/^map\//, '');
       if (kind === 'invalidate') { data.rev = message.rev; request(ui.path); return; }
       if (kind === 'here') { data.here = message.part ? message : undefined; if (ui.frame) draw(); return; }
-      if (kind === 'layoutReset') { if (ui.frame) draw(); return; }
+      if (kind === 'layoutReset') { resetLayout({ quiet: true }); return; }
       const key = keyOf(kind === 'open' ? 'system' : kind, message);
       if (message.req && latest[key] && message.req < latest[key]) return;
       delete inflight[key];
@@ -484,10 +613,11 @@ function createBinsView(env) {
       else if ((kind === 'system' || kind === 'open') && message.part) data.sys[message.part] = message;
       else if (kind === 'steps' && message.part) data.steps[message.part] = message;
       else return;
-      if (!ui.landed) land(); else draw();
+      if (kind === 'system' && message.part && ui.path.some(node => node.part === message.part)) want('steps', { part: message.part });
+      if (!ui.landed) land(); else if (!ui.drag) draw();
     },
     // For tests: where the view is and what it shows.
-    probe: () => ({ path: ui.path.map(node => node.key), level: ui.path.length ? levelOf(ui.path.at(-1)) : 'system', view: canvas.view, canvas, world, frame: ui.frame?.frame, bins: currentBins().map(node => node.dataset.bin), data, enter, goBack, goUp })
+    probe: () => ({ draws: ui.draws, layout: ui.layout, rects: () => new Map((ui.frame?.frame.layout.kids || []).map(kid => [kid.item.key, { ...kid.rect }])), path: ui.path.map(node => node.key), level: ui.path.length ? levelOf(ui.path.at(-1)) : 'system', view: canvas.view, canvas, world, frame: ui.frame?.frame, bins: currentBins().map(node => node.dataset.bin), data, enter, goBack, goUp })
   };
 }
 

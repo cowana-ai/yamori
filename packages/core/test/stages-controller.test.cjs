@@ -636,6 +636,16 @@ test('bins map (yamori.map.bins, default off): the shell says so only when it is
     await ctx.send({ type: 'ready' });
     assert.deepEqual(ctx.posted.filter(message => message.type).map(message => message.type), ['map/shell', 'map/system']);
     assert.equal(ctx.posted[0].state.bins, true);
+    // Dragged places go to .yamori (layouts.bins) and come back in the shell; Reset map layout clears them.
+    await ctx.send({ type: 'layout', key: 'bins', id: 'system>job:x', x: 1234, y: 5678 });
+    ctx.posted.length = 0;
+    await ctx.send({ type: 'ready' });
+    assert.deepEqual(ctx.posted[0].state.binsLayout, { 'system>job:x': { x: 1234, y: 5678 } });
+    ctx.screen.resetMapLayout(ctx.entry);
+    assert.ok(ctx.posted.some(message => message.type === 'map/layoutReset'));
+    ctx.posted.length = 0;
+    await ctx.send({ type: 'ready' });
+    assert.deepEqual(ctx.posted[0].state.binsLayout, {});
     // A setting change posts every open panel again.
     ctx.settings['map.bins'] = false; ctx.settings['map.layered'] = true;
     ctx.posted.length = 0;
