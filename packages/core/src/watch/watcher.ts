@@ -15,6 +15,7 @@ import * as stages from '../stages/generate.ts';
 import { Vault } from '../stages/vault.ts';
 import { type DraftCard, draftTask } from './draft.ts';
 import { type Candidate, hasAgentCard, improveTask, rankCandidates, settleSuggestion, syncUpgrades } from './drafts.ts';
+import { type Bin, mstTask, numberedDiff, settleMst } from './mst.ts';
 import { definitionsOf, endOf, functionContext, readLines, startOf } from './prefill.ts';
 import { type Activity, AgentQueue, type QueueDeps } from './queue.ts';
 import { AgentRuntime, type RuntimeDeps, type WatchSettings } from './service.ts';
@@ -196,6 +197,8 @@ export class Watcher {
       }
     });
     const baselined = this.baseline().catch(() => undefined);
+    // Where the history stands now: the next commit is the first one that counts.
+    void this.commitSeen().catch(() => undefined);
     if (options.watch === false) return baselined;
     const factory = options.watcher ?? fsWatcher;
     try {
@@ -269,8 +272,11 @@ export class Watcher {
       .split('\n')
       .map((line) => line.trim())
       .filter((line) => line && !line.startsWith('.yamori/'));
-    if (!this.db.recordCommit(sha, files)) return undefined;
+    // The first commit the watcher sees is where it starts, not news.
+    const first = this.db.commitCount() === 0;
+    if (!this.db.recordCommit(sha, files) || first) return undefined;
     await this.changed(files, { commit: sha });
+    await this.proposeMst(sha, files);
     this.onCommit?.(sha, files);
     return sha;
   }
@@ -482,6 +488,111 @@ export class Watcher {
   }
   idleMs = 20_000;
   private stopped = false;
+
+  // Workflow 2 (§3.2): on a commit, queue "must stay true" proposals for the bins it
+  // touched (stages whose step code changed first; at most 3 bins). The model runs when
+  // the machine is free; lite never proposes anything.
+  async proposeMst(sha: string, files: string[]): Promise<boolean> {
+    if (this.lite !== false || !files.length) return false;
+    const file = dbPath(this.root);
+    if (!fs.existsSync(file)) return false;
+    const db = openStageDb(file);
+    const rows = files.flatMap(
+      (rel) => db.stagesUsingFile(rel) as { workflow_id: string; id: string; name: string; pinned: number }[],
+    );
+    const changedIn = (part: string, stage: string) =>
+      (db.steps(part, stage) as { file: string; symbol: string }[]).some((step) =>
+        this.recent.get(step.file)?.has(step.symbol),
+      );
+    const seen = new Set<string>();
+    const bins: Bin[] = [];
+    for (const row of [...rows].sort(
+      (a, b) => Number(changedIn(b.workflow_id, b.id)) - Number(changedIn(a.workflow_id, a.id)),
+    )) {
+      const key = `${row.workflow_id}|${row.id}`;
+      if (seen.has(key) || bins.length >= 3) continue;
+      seen.add(key);
+      const stage = db.stage(row.workflow_id, row.id);
+      const notes = (() => {
+        try {
+          return (
+            new Vault({ root: this.root, vaultPath: this.vaultPath }).stageNotes(row.workflow_id, row.id).text || ''
+          );
+        } catch {
+          return '';
+        }
+      })();
+      bins.push({
+        part: row.workflow_id,
+        stage: row.id,
+        name: row.name,
+        ...(stage?.gist ? { gist: stage.gist } : {}),
+        ...(notes ? { notes } : {}),
+      });
+    }
+    if (!bins.length) return false;
+    const first = bins[0] as Bin;
+    return this.queue.enqueue({
+      key: `mst:${sha}`,
+      kind: 'mst',
+      where: first.name,
+      target: 'what must stay true',
+      file: files[0] as string,
+      place: { part: first.part, stage: first.stage },
+      doing: 'Proposing what must stay true',
+      skipped: `Skipped must-stay-true lines for ${sha.slice(0, 7)}`,
+      tools: DRAFT_TOOLS,
+      task: async () => {
+        const [message, raw] = await Promise.all([
+          git(this.root, ['log', '-1', '--format=%s%n%b', sha]),
+          git(this.root, ['show', '--format=', '--unified=3', sha, '--', ...files.slice(0, 12)]),
+        ]);
+        const graph = this.graph();
+        const tests = files.flatMap((rel) =>
+          graph?.files?.[rel]
+            ? (
+                project.testsFor(graph, rel, 1, graph.files[rel].lines) as {
+                  id: string;
+                  line: number;
+                  function: string;
+                }[]
+              ).map((test) => `- ${test.function} in ${test.id} line ${test.line}`)
+            : [],
+        );
+        const existing = bins.flatMap((bin) =>
+          this.db.mstFor(bin.part, bin.stage).map((row) => ({ stage: row.stage, text: row.text })),
+        );
+        return mstTask({
+          root: this.root,
+          bins,
+          existing,
+          message,
+          diff: numberedDiff(raw) || `Changed files: ${files.join(', ')}`,
+          tests,
+        });
+      },
+      persist: (lines) => {
+        for (const item of lines) {
+          const [part, stage] = item.bin.split('|') as [string, string];
+          this.db.addMst({ part, stage, text: item.text, path: item.path, line: item.line, commit: sha });
+        }
+        if (lines.length) this.mapChanged();
+        return lines.length ? `Proposed: ${(lines[0] as { text: string }).text}` : 'Nothing new must stay true';
+      },
+    });
+  }
+  // You or Claude confirm a proposed line, pin it, or dismiss it. Confirmed and pinned
+  // lines are never rewritten by the local agent.
+  settleMst(id: number, action: 'confirm' | 'pin' | 'dismiss', by = 'you'): boolean {
+    const done = !!settleMst(this.db, id, action, by);
+    if (done) {
+      this.mapChanged();
+      this.onMstSettled?.(id, action, by);
+    }
+    return done;
+  }
+  // W6 hooks in here (a confirmed line becomes a test nudge).
+  onMstSettled?: (id: number, action: 'confirm' | 'pin' | 'dismiss', by: string) => void;
 
   updateSettings(settings: WatchSettings): void {
     this.settings = settings;

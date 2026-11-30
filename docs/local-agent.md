@@ -89,3 +89,17 @@ dismiss each one on the map; a suggestion that would change what a step says is
 **flagged** and can only be dismissed (or left for Claude). Dismissing a kind twice
 without accepting one stops that kind. **Ask Claude to improve** has your main agent
 write the full card; the local label then goes for good.
+
+## Must stay true
+
+After each commit (the model runs once the machine is free), the local agent proposes two
+or three plain lines that must stay true for the bins the commit touched, such as "never
+let the learning rate go below zero after decay". Each line cites the source or test line
+it comes from; Yamori drops a line with no citation, a citation of a file or line that does
+not exist, a sentence that shares no words with the line it cites, and repeats. An empty
+result is fine.
+
+Proposed lines wait as dashed chips on the stage bin. Hover (or tab to) a chip to
+**Confirm** or **Dismiss** it; a confirmed line can be **Pinned**. Click the sentence to
+peek at the line it cites. Confirmed and pinned lines are never rewritten. Lite mode
+proposes nothing.

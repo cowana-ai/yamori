@@ -46,6 +46,19 @@ CREATE TABLE IF NOT EXISTS watch_feedback (
   dismissed INTEGER NOT NULL DEFAULT 0,
   accepted INTEGER NOT NULL DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS watch_mst (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  part TEXT NOT NULL,
+  stage TEXT NOT NULL,
+  text TEXT NOT NULL,
+  path TEXT NOT NULL,
+  line INTEGER NOT NULL,
+  status TEXT NOT NULL,
+  commit_sha TEXT,
+  test_path TEXT,
+  by TEXT,
+  at INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS watch_state (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL
@@ -97,6 +110,20 @@ export interface SuggestionRow {
   at: number;
 }
 
+export interface MstRow {
+  id: number;
+  part: string;
+  stage: string;
+  text: string;
+  path: string;
+  line: number;
+  status: 'proposed' | 'confirmed' | 'pinned' | 'dismissed';
+  commit_sha: string | null;
+  test_path: string | null;
+  by: string | null;
+  at: number;
+}
+
 export class WatchStore {
   readonly db: Database;
   readonly file: string;
@@ -144,6 +171,42 @@ export class WatchStore {
         'INSERT INTO watch_sources (file, hash, text) VALUES (?, ?, ?) ON CONFLICT(file) DO UPDATE SET hash = excluded.hash, text = excluded.text',
       )
       .run(file, hash, text);
+  }
+  // "Must stay true" lines (W5): proposed by the local agent, confirmed by you or
+  // Claude, then pinned; each cites the source or test line it came from.
+  addMst(
+    item: { part: string; stage: string; text: string; path: string; line: number; commit?: string },
+    at = Date.now(),
+  ): number {
+    const result = this.db
+      .prepare(
+        "INSERT INTO watch_mst (part, stage, text, path, line, status, commit_sha, at) VALUES (?, ?, ?, ?, ?, 'proposed', ?, ?)",
+      )
+      .run(item.part, item.stage, item.text, item.path, item.line, item.commit ?? null, at);
+    return Number(result.lastInsertRowid);
+  }
+  mst(id: number): MstRow | undefined {
+    return this.db.prepare('SELECT * FROM watch_mst WHERE id = ?').get(id) as MstRow | undefined;
+  }
+  mstFor(part?: string, stage?: string, statuses: MstRow['status'][] = ['proposed', 'confirmed', 'pinned']): MstRow[] {
+    const marks = statuses.map(() => '?').join(', ');
+    const where = [`status IN (${marks})`, ...(part ? ['part = ?'] : []), ...(stage ? ['stage = ?'] : [])].join(
+      ' AND ',
+    );
+    return this.db
+      .prepare(`SELECT * FROM watch_mst WHERE ${where} ORDER BY id`)
+      .all(...statuses, ...(part ? [part] : []), ...(stage ? [stage] : [])) as MstRow[];
+  }
+  // proposed → confirmed → pinned; proposed may be dismissed. Never backwards.
+  setMstStatus(id: number, status: 'confirmed' | 'pinned' | 'dismissed', by: string): boolean {
+    const row = this.mst(id);
+    const allowed = { confirmed: ['proposed'], pinned: ['proposed', 'confirmed'], dismissed: ['proposed'] }[status];
+    if (!row || !allowed.includes(row.status)) return false;
+    this.db.prepare('UPDATE watch_mst SET status = ?, by = ? WHERE id = ?').run(status, by, id);
+    return true;
+  }
+  setMstTest(id: number, testPath: string): void {
+    this.db.prepare('UPDATE watch_mst SET test_path = ? WHERE id = ?').run(testPath, id);
   }
   state(key: string): string | undefined {
     return (this.db.prepare('SELECT value FROM watch_state WHERE key = ?').get(key) as { value: string } | undefined)

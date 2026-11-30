@@ -372,6 +372,17 @@ body.vscode-high-contrast .st-bins .bn-bin.sibling { opacity: .5; }
    pulse and a "working" word on the bin and card; one strip along the bottom of the map
    with the live line, the last steps, queue progress and three attempt ticks; a status
    word in the corner. Words carry the state, never colour alone; no error red. */
+.st-bins .bn-msts { display: flex; flex-wrap: wrap; gap: 6px; }
+.st-bins .bn-mst { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0 2px; max-width: 100%; background: var(--bn-surface); border: 1px dashed var(--bn-border); border-radius: 3px; font-size: 11px; color: var(--bn-ink); }
+.st-bins .bn-mst.s-confirmed, .st-bins .bn-mst.s-pinned { border-style: solid; }
+.st-bins .bn-mst-text { background: none; border: 0; padding: 3px 7px; font: inherit; color: inherit; text-align: left; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.st-bins .bn-mst-text i { font-style: normal; color: var(--bn-muted); margin-right: 2px; }
+.st-bins .bn-mst-act { display: none; background: none; border: 0; border-left: 1px solid var(--bn-hair); padding: 3px 6px; font: inherit; font-size: 10.5px; color: var(--bn-link); cursor: pointer; }
+.st-bins .bn-mst:hover .bn-mst-act, .st-bins .bn-mst:focus-within .bn-mst-act { display: inline-block; }
+.st-bins .bn-mst:hover .bn-mst-text, .st-bins .bn-mst:focus-within .bn-mst-text { flex: 1 1 100%; white-space: normal; }
+.st-bins .bn-mst:hover .bn-mst-act:first-of-type, .st-bins .bn-mst:focus-within .bn-mst-act:first-of-type { border-left: 0; padding-left: 7px; }
+.st-bins .bn-bin:has(.bn-mst:hover, .bn-mst:focus-within) .bn-gist { display: none; }
+.st-bins .bn-mst-more { font-size: 11px; color: var(--bn-muted); align-self: center; }
 .st-bins .bn-draft { display: flex; flex-direction: column; gap: 8px; padding: 4px 2px 8px; }
 .st-bins .bn-draft-head { display: flex; align-items: center; gap: 8px; }
 .st-bins .bn-draft-label { font-size: 10.5px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--bn-muted); border: 1px solid var(--bn-border); border-radius: 3px; padding: 1px 6px; }
@@ -723,6 +734,19 @@ function createBinsView(env) {
   const kicker = item => item.kind === 'flow' ? item.kicker : item.method ? 'Method' : item.kind === 'part' ? 'Class' : item.kind === 'job' ? 'Job' : item.kind === 'stage' ? 'Stage ' + (item.index + 1) : item.kind === 'step' ? (item.shape === 'class' ? 'Class' : item.shape === 'method' ? 'Method' : 'Step ' + (item.index + 1)) : item.kind === 'group' ? (item.level === 'system' ? 'Jobs' : item.level === 'job' ? 'Stages' : 'Steps') : item.kind === 'shared' ? 'Shared code' : '';
   // Trust on the map (docs/specs/local-agent §3.1), only while the local agent watches:
   // fresh, mixed or stale per job, stage and step, with when its code last changed.
+  // "Must stay true" lines on a stage bin (docs/specs/local-agent §3.2): proposed ones
+  // dashed, waiting for you or Claude; confirmed and pinned solid. The chip peeks at the
+  // line it cites; Confirm, Pin and Dismiss show on hover or focus.
+  function mstChips(item) {
+    const lines = item.kind === 'stage' ? shell().mst?.[item.part + '|' + item.stage] || [] : [];
+    if (!lines.length) return undefined;
+    const shown = lines.slice(0, 2), more = lines.length - shown.length;
+    return h('div', { class: 'bn-msts' }, shown.map(line => h('span', { class: 'bn-mst s-' + line.status },
+      h('button', { type: 'button', class: 'bn-mst-text', data: { bins: 'jump', file: line.path, line: line.line, end: '' }, title: 'Must stay true · cites ' + line.path.split('/').pop() + ':' + line.line }, h('i', {}, line.status), ' ' + line.text),
+      line.status === 'proposed' ? [h('button', { type: 'button', class: 'bn-mst-act', data: { bins: 'mst', id: line.id, action: 'confirm' }, title: 'Confirm: this must stay true' }, 'Confirm'), h('button', { type: 'button', class: 'bn-mst-act', data: { bins: 'mst', id: line.id, action: 'dismiss' }, title: 'Dismiss this line' }, 'Dismiss')]
+        : line.status === 'confirmed' ? h('button', { type: 'button', class: 'bn-mst-act', data: { bins: 'mst', id: line.id, action: 'pin' }, title: 'Pin it' }, 'Pin') : undefined)),
+    more > 0 ? h('span', { class: 'bn-mst-more' }, '+' + more + ' more') : undefined);
+  }
   function trustOf(item) {
     const trust = shell().trust;
     if (!trust || !item) return undefined;
@@ -773,6 +797,7 @@ function createBinsView(env) {
       h('div', { class: 'bn-head' }, h('div', { class: 'bn-title' }, item.title), badges(item)),
       item.gist ? h('div', { class: 'bn-gist' }, item.gist) : undefined,
       chips,
+      mstChips(item),
       h('div', { class: 'bn-meta' }, meta(item).filter(Boolean).flatMap((part, index) => index ? [h('span', { 'aria-hidden': 'true' }, '·'), part] : [part])));
     place(node, rect, scale);
     if (item.kind !== 'group' && item.kind !== 'shared') tint(node, item.part);
@@ -1725,6 +1750,7 @@ function createBinsView(env) {
       else if (what === 'planShow') void showPlanStep(target.dataset.step);
       else if (what === 'planToggle') { ui.showPlan = !ui.showPlan; draw(); announce(ui.showPlan ? 'Showing what the plan will change' : 'Plan marks hidden'); }
       else if (what === 'openPlan') send('openPlan', { step: target.dataset.step });
+      else if (what === 'mst') { send('watchMst', { id: Number(target.dataset.id), action: target.dataset.action }); announce(target.dataset.action === 'confirm' ? 'Confirmed: it must stay true' : target.dataset.action === 'pin' ? 'Pinned' : 'Dismissed'); }
       else if (what === 'suggest') { send('watchSuggestion', { id: Number(target.dataset.id), action: target.dataset.action }); announce(target.dataset.action === 'accept' ? 'Suggestion applied to the local draft' : 'Suggestion dismissed'); }
       else if (what === 'hit') void goHit(Number(target.dataset.index) || 0);
       else if (what === 'method') void openMethod(target.dataset.part, target.dataset.stage, target.dataset.key);
@@ -1943,7 +1969,7 @@ function createBinsView(env) {
       const st = shell();
       if (st.rev !== undefined && data.rev === undefined) data.rev = st.rev;
       if (mounted && (st.planSig || '') !== data.planSig) request(ui.path);
-      const trustSig = JSON.stringify(st.trust || null);
+      const trustSig = JSON.stringify([st.trust || null, st.mst || null]);
       if (mounted && trustSig !== ui.trustSig) { ui.trustSig = trustSig; if (ui.frame) patch(true); }
       chrome();
     },

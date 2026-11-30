@@ -983,3 +983,26 @@ test('W4: a step with no Claude card shows its local draft, labelled, with real 
     assert.deepEqual(ctx.posts.at(-1), { type: 'flow', file: 'model.py', line: 31 });
   } finally { ctx.done(); }
 });
+
+test('W5: must-stay-true chips on the stage bin: proposed dashed with Confirm and Dismiss, confirmed with Pin; a chip peeks at its line', async () => {
+  const ctx = await deepMap();
+  try {
+    ctx.view.update({ layered: true, bins: true, mapped: true, repo: 'demo', rev: 1, watcher: { mode: 'ollama' },
+      mst: { 'j0|j0s0': [{ id: 3, text: 'waits at most 3 retries', status: 'proposed', path: 'train.py', line: 42 }, { id: 4, text: 'fails after the last retry', status: 'confirmed', path: 'train.py', line: 50 }, { id: 5, text: 'a third', status: 'proposed', path: 'train.py', line: 51 }] } });
+    await sleep(10);
+    const bin = ctx.root.querySelectorAll('.bn-bin').find(node => node.dataset?.bin === 'stage:j0s0');
+    assert.ok(bin, 'the stage bin');
+    const chips = bin.querySelectorAll('.bn-mst');
+    assert.equal(chips.length, 2, 'two chips, then "+1 more"');
+    assert.match(text(bin), /proposed waits at most 3 retries/);
+    assert.match(text(bin), /confirmed fails after the last retry/);
+    assert.match(text(bin), /\+1 more/);
+    assert.ok(chips[0].className.includes('s-proposed') && chips[1].className.includes('s-confirmed'));
+    const actions = bin.querySelectorAll('.bn-mst-act').map(node => [node.dataset.id, node.dataset.action]);
+    assert.deepEqual(actions, [['3', 'confirm'], ['3', 'dismiss'], ['4', 'pin']]);
+    ctx.shell().dispatch('click', { target: bin.querySelectorAll('.bn-mst-act')[0] });
+    assert.deepEqual(ctx.posts.at(-1), { type: 'watchMst', id: 3, action: 'confirm' });
+    ctx.shell().dispatch('click', { target: bin.querySelectorAll('.bn-mst-text')[0] });
+    assert.deepEqual(ctx.posts.at(-1), { type: 'jump', file: 'train.py', line: 42, preserveFocus: true });
+  } finally { ctx.done(); }
+});
