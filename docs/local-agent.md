@@ -56,8 +56,7 @@ Each item gets at most 3 attempts: the tool loop twice, then one single prompt (
 three single prompts for a model that cannot call tools). After that it is "skipped by
 local agent" in the log, with no error and no nudge, and the next item starts.
 
-To try it now: open a function and run **Yamori: Draft This Function Locally**. The card
-is kept as a local draft (it shows on the map from W4).
+To try it now: open a function and run **Yamori: Draft This Function Locally**.
 
 ## Trust on the map
 
@@ -72,3 +71,21 @@ lines of a stale stage note, or leave it stale. It only looks at a note when a s
 function changed (an edit elsewhere in the file costs no model call), it sees the
 function before and now, and it never changes your founder notes or a pinned stage. A
 patch it cannot apply cleanly is a failed attempt; three of those leave the note stale.
+
+## Local drafts
+
+When the machine is idle and on power, the local agent drafts cards for functions that
+have none, best first: no card at all, then thin or stale local drafts, favouring
+functions that are called a lot, changed today, or in the file you are in. A function
+with a Claude or Codex card (current or not) is never drafted.
+
+A local draft is gist level, a one-line purpose and a few steps linked to their lines,
+and it is labelled **drafted locally** on the map where Claude's card would be. Step
+links outside the function are dropped, never invented.
+
+The agent may then suggest small edits to its own drafts: a clearer purpose, a why on a
+surprising step, plainer words, or an outside fact a caller relies on. You accept or
+dismiss each one on the map; a suggestion that would change what a step says is
+**flagged** and can only be dismissed (or left for Claude). Dismissing a kind twice
+without accepting one stops that kind. **Ask Claude to improve** has your main agent
+write the full card; the local label then goes for good.

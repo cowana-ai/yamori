@@ -954,3 +954,32 @@ test('W3: trust on the map: fresh, mixed and stale in words, only while the watc
     assert.doesNotMatch(text(agentBin(off, 'job:sales')), /fresh|stale|mixed/, 'nothing new with the watcher off');
   } finally { off.done(); }
 });
+
+test('W4: a step with no Claude card shows its local draft, labelled, with real links and suggested edits to accept or dismiss', async () => {
+  const ctx = await deepMap();
+  try {
+    await ctx.probe().enter('stage:j0s0', { animate: false });
+    await ctx.probe().enter('step:model.py#fn0_3', { animate: false });
+    const asked = ctx.posts.filter(post => post.type === 'map/step').at(-1);
+    ctx.view.receive({ type: 'map/step', req: asked.req, part: 'j0', stage: 'j0s0', position: asked.position, rev: 1, file: 'model.py', symbol: 'fn0_3', range: [31, 38], current: false, outdated: false, kind: 'function', details: [], sections: [],
+      draft: { card: { purpose: 'Used by checkout to decide whether to retry a failed payment.', steps: [{ text: 'Count the attempts so far', lines: [31, 33] }, { text: 'likely stops after 3 retries', lines: null }] }, stale: false, origin: 'local-draft', lines: [31, 38] },
+      suggestions: [{ id: 7, kind: 'purpose', step: null, text: 'Decides whether checkout retries a failed payment.', flagged: false }, { id: 8, kind: 'plainer', step: 1, text: 'Count attempts, then retry', flagged: true }] });
+    await sleep(5);
+    const sheet = ctx.root.querySelector('.bn-sheet');
+    assert.match(text(sheet), /fn0_3\(\)drafted locally/);
+    assert.match(text(sheet), /Used by checkout to decide whether to retry a failed payment\./);
+    const links = sheet.querySelectorAll('.bn-draft-src');
+    assert.deepEqual(links.map(text), ['L31–33'], 'only real links; an unlinked step has none');
+    ctx.shell().dispatch('click', { target: links[0] });
+    assert.deepEqual(ctx.posts.at(-1), { type: 'jump', file: 'model.py', line: 31, endLine: 33, preserveFocus: true });
+    assert.match(text(sheet), /Flagged · changes meaning/);
+    const buttons = sheet.querySelectorAll('.bn-btn').filter(node => node.dataset.bins === 'suggest');
+    assert.deepEqual(buttons.map(node => [node.dataset.id, node.dataset.action]), [['7', 'accept'], ['7', 'dismiss'], ['8', 'dismiss']], 'a flagged edit cannot be accepted');
+    ctx.shell().dispatch('click', { target: buttons[0] });
+    assert.deepEqual(ctx.posts.at(-1), { type: 'watchSuggestion', id: 7, action: 'accept' });
+    const improve = sheet.querySelectorAll('.bn-btn').find(node => node.dataset.bins === 'describe');
+    assert.equal(text(improve), 'Ask Claude to improve');
+    ctx.shell().dispatch('click', { target: improve });
+    assert.deepEqual(ctx.posts.at(-1), { type: 'flow', file: 'model.py', line: 31 });
+  } finally { ctx.done(); }
+});

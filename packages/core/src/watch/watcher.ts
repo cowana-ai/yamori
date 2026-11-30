@@ -14,6 +14,7 @@ import { dbPath, openStageDb } from '../stages/db.ts';
 import * as stages from '../stages/generate.ts';
 import { Vault } from '../stages/vault.ts';
 import { type DraftCard, draftTask } from './draft.ts';
+import { type Candidate, hasAgentCard, improveTask, rankCandidates, settleSuggestion, syncUpgrades } from './drafts.ts';
 import { definitionsOf, endOf, functionContext, readLines, startOf } from './prefill.ts';
 import { type Activity, AgentQueue, type QueueDeps } from './queue.ts';
 import { AgentRuntime, type RuntimeDeps, type WatchSettings } from './service.ts';
@@ -80,6 +81,17 @@ export class Watcher {
   private log: (message: string) => void;
   private lite?: boolean;
   private onChange: () => void;
+  // A watcher record the map shows changed (a draft, a suggestion): move the map's
+  // revision so open views ask again, then tell the host.
+  private mapChanged(): void {
+    try {
+      const file = dbPath(this.root);
+      if (fs.existsSync(file)) openStageDb(file).bumpRev();
+    } catch {
+      /* The map catches up on its next look. */
+    }
+    this.onChange();
+  }
   // biome-ignore lint/suspicious/noExplicitAny: project.Indexer (graph.cjs), loaded when first needed.
   private indexer?: any;
   constructor(options: WatcherOptions) {
@@ -128,6 +140,8 @@ export class Watcher {
     if (!def) return false;
     const existing = this.db.draft(file, symbol);
     if (existing && existing.origin !== 'local-draft') return false;
+    // Never overwrite a Claude or Codex card: such a function is not drafted at all.
+    if (hasAgentCard(graph, this.explanations(), file, symbol)) return false;
     const bin = this.binOf(file, symbol);
     return this.queue.enqueue({
       key: `draft:${file}#${symbol}`,
@@ -161,13 +175,14 @@ export class Watcher {
           hash: sourceHash(text),
           card: card as DraftCard,
         });
+        if (saved) this.mapChanged();
         return saved ? `Drafted card for ${symbol}()` : undefined;
       },
     });
   }
   // Turned on: say so in the store (the MCP server and the map read it), and watch saves
   // and commits. A heartbeat keeps "on" honest if the editor quits without stopping.
-  start(options: Pick<WatcherOptions, 'watch' | 'watcher'> = {}): Promise<void> {
+  start(options: Pick<WatcherOptions, 'watch' | 'watcher'> & { drafts?: boolean } = {}): Promise<void> {
     const beat = () => this.db.setState('watcher', JSON.stringify({ on: true, at: Date.now() }));
     beat();
     this.heartbeat = setInterval(beat, HEARTBEAT_MS);
@@ -175,6 +190,10 @@ export class Watcher {
     void this.runtime.runtime().then((runtime) => {
       this.lite = runtime.kind === 'lite';
       this.db.setState('mode', runtime.kind);
+      if (options.drafts !== false && !this.lite) {
+        this.idleTimer = setTimeout(() => void this.idleWork(), this.idleMs);
+        this.idleTimer.unref?.();
+      }
     });
     const baselined = this.baseline().catch(() => undefined);
     if (options.watch === false) return baselined;
@@ -360,6 +379,110 @@ export class Watcher {
     });
   }
 
+  // Small suggested edits to a local draft: open for you to accept or dismiss; one that
+  // changes what a step says is flagged and never applied by itself.
+  improveDraft(file: string, symbol: string): boolean {
+    const draft = this.db.draft(file, symbol);
+    const graph = this.graph();
+    const def = definitionsOf(graph, file).find((item) => item.name === symbol);
+    if (!draft || draft.origin !== 'local-draft' || draft.stale || !def) return false;
+    const bin = this.binOf(file, symbol);
+    return this.queue.enqueue({
+      key: `improve:${file}#${symbol}`,
+      kind: 'improve',
+      where: bin?.name ?? path.posix.basename(file),
+      target: `${symbol}()`,
+      file,
+      line: startOf(def),
+      end: endOf(def),
+      doing: `Suggesting edits to the card for ${symbol}()`,
+      skipped: `Skipped improving ${symbol}()`,
+      tools: DRAFT_TOOLS,
+      task: () =>
+        improveTask(
+          functionContext({
+            root: this.root,
+            graph: this.graph() ?? graph,
+            explanations: this.explanations(),
+            rel: file,
+            def,
+            ...(bin?.note ? { binNote: bin.note } : {}),
+          }),
+          (this.db.draft(file, symbol)?.card ?? draft.card) as DraftCard,
+          this.db.quietKinds(),
+        ),
+      persist: (suggestions) => {
+        const current = this.db.draft(file, symbol);
+        if (!current || current.origin !== 'local-draft') return undefined;
+        for (const item of suggestions)
+          this.db.addSuggestion({
+            file,
+            symbol,
+            kind: item.kind,
+            step: item.step,
+            text: item.text,
+            flagged: item.changes_meaning,
+          });
+        this.mapChanged();
+        const flagged = suggestions.filter((item) => item.changes_meaning).length;
+        return suggestions.length
+          ? `Suggested ${suggestions.length} edit${suggestions.length === 1 ? '' : 's'} to ${symbol}()${flagged ? ` (${flagged} flagged)` : ''}`
+          : `The card for ${symbol}() looks right`;
+      },
+    });
+  }
+  // You (or Claude, in a batch) accept a suggestion: it is applied to the local draft. A
+  // flagged one is not applied (it would change meaning); dismissing records the kind.
+  settleSuggestion(id: number, action: 'accept' | 'dismiss'): boolean {
+    const done = settleSuggestion(this.db, id, action);
+    if (done) this.mapChanged();
+    return done;
+  }
+  // A main-agent card landed: the drafts it covers lose the label for good.
+  upgrades(file?: string): string[] {
+    const upgraded = syncUpgrades(this.db, this.graph(), this.explanations(), file);
+    if (upgraded.length) this.mapChanged();
+    return upgraded;
+  }
+
+  // Background drafts (§3.4): when the queue is empty and a model is set up, take the
+  // best-ranked function (no card first) and draft or improve it; then look again.
+  // Not on a timer: each pick waits for the last item, the gates and at most 30 an hour.
+  focus(file: string | undefined): void {
+    this.focusFile = file;
+  }
+  private focusFile?: string;
+  private picks: number[] = [];
+  private idleTimer?: ReturnType<typeof setTimeout>;
+  async idleWork(): Promise<Candidate | undefined> {
+    if (this.stopped || this.lite !== false || this.queue.size) return undefined;
+    const now = Date.now();
+    this.picks = this.picks.filter((at) => now - at < 3600_000);
+    if (this.picks.length >= 30) return undefined;
+    this.upgrades();
+    const [pick] = rankCandidates({
+      graph: this.graph(),
+      explanations: this.explanations(),
+      store: this.db,
+      ...(this.focusFile ? { focusFile: this.focusFile } : {}),
+      now,
+      limit: 1,
+    });
+    if (!pick) return undefined;
+    const queued =
+      pick.kind === 'improve' ? this.improveDraft(pick.file, pick.symbol) : this.draftFunction(pick.file, pick.symbol);
+    if (!queued) return undefined;
+    this.picks.push(now);
+    void this.queue.idle().then(() => {
+      clearTimeout(this.idleTimer);
+      this.idleTimer = setTimeout(() => void this.idleWork(), this.idleMs);
+      this.idleTimer.unref?.();
+    });
+    return pick;
+  }
+  idleMs = 20_000;
+  private stopped = false;
+
   updateSettings(settings: WatchSettings): void {
     this.settings = settings;
     this.runtime.refresh(settings);
@@ -372,6 +495,8 @@ export class Watcher {
     return this.settings;
   }
   stop(): void {
+    this.stopped = true;
+    clearTimeout(this.idleTimer);
     clearInterval(this.heartbeat);
     for (const handle of this.handles.splice(0)) handle.dispose();
     try {

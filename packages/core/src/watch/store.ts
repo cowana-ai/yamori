@@ -31,6 +31,21 @@ CREATE TABLE IF NOT EXISTS watch_sources (
   hash TEXT NOT NULL,
   text TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS watch_suggestions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  file TEXT NOT NULL,
+  symbol TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  step INTEGER,
+  text TEXT NOT NULL,
+  status TEXT NOT NULL,
+  at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS watch_feedback (
+  kind TEXT PRIMARY KEY,
+  dismissed INTEGER NOT NULL DEFAULT 0,
+  accepted INTEGER NOT NULL DEFAULT 0
+);
 CREATE TABLE IF NOT EXISTS watch_state (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL
@@ -68,6 +83,17 @@ export interface DraftRow {
   // biome-ignore lint/suspicious/noExplicitAny: the card's JSON (watch/draft.ts DraftCard).
   card: any;
   stale: boolean;
+  at: number;
+}
+
+export interface SuggestionRow {
+  id: number;
+  file: string;
+  symbol: string;
+  kind: string;
+  step: number | null;
+  text: string;
+  status: 'open' | 'flagged' | 'accepted' | 'dismissed';
   at: number;
 }
 
@@ -141,6 +167,69 @@ export class WatchStore {
   }
   commitCount(): number {
     return Number((this.db.prepare('SELECT COUNT(*) AS n FROM watch_commits').get() as { n: number }).n) || 0;
+  }
+  // A Claude or Codex card now covers this function: the draft is upgraded for good
+  // (origin flips, the "drafted locally" label goes, and no local agent writes it again).
+  upgradeDraft(file: string, symbol: string, origin: 'claude' | 'codex' | 'agent' = 'claude'): boolean {
+    const result = this.db
+      .prepare("UPDATE watch_drafts SET origin = ? WHERE file = ? AND symbol = ? AND origin = 'local-draft'")
+      .run(origin, file, symbol);
+    if (Number(result.changes) > 0)
+      this.db
+        .prepare(
+          "UPDATE watch_suggestions SET status = 'dismissed' WHERE file = ? AND symbol = ? AND status IN ('open', 'flagged')",
+        )
+        .run(file, symbol);
+    return Number(result.changes) > 0;
+  }
+  // Suggested edits to a local draft (W4): open until you accept or dismiss them; a
+  // meaning-changing one is flagged and never applied by itself.
+  addSuggestion(
+    item: { file: string; symbol: string; kind: string; step: number | null; text: string; flagged: boolean },
+    at = Date.now(),
+  ): number {
+    const result = this.db
+      .prepare(
+        'INSERT INTO watch_suggestions (file, symbol, kind, step, text, status, at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      )
+      .run(item.file, item.symbol, item.kind, item.step, item.text, item.flagged ? 'flagged' : 'open', at);
+    return Number(result.lastInsertRowid);
+  }
+  suggestions(file: string, symbol?: string, all = false): SuggestionRow[] {
+    const where = `file = ?${symbol ? ' AND symbol = ?' : ''}${all ? '' : " AND status IN ('open', 'flagged')"}`;
+    return this.db
+      .prepare(`SELECT * FROM watch_suggestions WHERE ${where} ORDER BY id`)
+      .all(...(symbol ? [file, symbol] : [file])) as SuggestionRow[];
+  }
+  suggestion(id: number): SuggestionRow | undefined {
+    return this.db.prepare('SELECT * FROM watch_suggestions WHERE id = ?').get(id) as SuggestionRow | undefined;
+  }
+  settleSuggestion(id: number, status: 'accepted' | 'dismissed'): void {
+    const row = this.suggestion(id);
+    if (!row) return;
+    this.db.prepare('UPDATE watch_suggestions SET status = ? WHERE id = ?').run(status, id);
+    this.db
+      .prepare(
+        `INSERT INTO watch_feedback (kind, dismissed, accepted) VALUES (?, ?, ?)
+         ON CONFLICT(kind) DO UPDATE SET dismissed = dismissed + excluded.dismissed, accepted = accepted + excluded.accepted`,
+      )
+      .run(row.kind, status === 'dismissed' ? 1 : 0, status === 'accepted' ? 1 : 0);
+  }
+  // Kinds you dismissed more than you accepted (twice or more): not proposed again.
+  quietKinds(): string[] {
+    return (
+      this.db.prepare('SELECT kind FROM watch_feedback WHERE dismissed >= 2 AND dismissed > accepted').all() as {
+        kind: string;
+      }[]
+    ).map((row) => row.kind);
+  }
+  updateDraftCard(file: string, symbol: string, card: unknown): void {
+    this.db
+      .prepare("UPDATE watch_drafts SET card = ? WHERE file = ? AND symbol = ? AND origin = 'local-draft'")
+      .run(JSON.stringify(card), file, symbol);
+  }
+  skippedSince(target: string, since: number): boolean {
+    return !!this.db.prepare('SELECT 1 FROM watch_skips WHERE target = ? AND at >= ? LIMIT 1').get(target, since);
   }
   markDraftStale(file: string, symbol: string): void {
     this.db.prepare('UPDATE watch_drafts SET stale = 1 WHERE file = ? AND symbol = ?').run(file, symbol);

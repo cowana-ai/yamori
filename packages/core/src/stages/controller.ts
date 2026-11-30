@@ -14,6 +14,8 @@ import * as system from './system.ts';
 import { createStageScheduler } from './scheduler.ts';
 import * as mapApi from './map-api.ts';
 import { trustSummary, watcherState } from '../watch/trust.ts';
+import { WatchStore } from '../watch/store.ts';
+import { settleSuggestion, syncUpgrades } from '../watch/drafts.ts';
 import { writeProjectConfig, readProjectConfig } from '../config/user-config.ts';
 import * as review from './review.ts';
 import { Vault, vaultRoot, allowedNotesDir } from './vault.ts';
@@ -211,6 +213,18 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
       ...(mapped ? {} : { estimate: estimateFor(item) }), ...(db ? { activity: { total: activity(db, { limit: 0 }).total } } : {}) };
   }
   // The bins you dragged (yamori.map.bins): layouts.bins, 'container>bin' → place.
+  // The local agent's records (yamori.watcher), read through a connection of the
+  // controller's own; only while a watcher is on.
+  const watchStoreFor = (item: any, db: any) => { if (!db || !watcherState(db).on) return undefined; try { return item.watchStore ||= new WatchStore(item.root); } catch { return undefined; } };
+  // A step with no current card from the main agent shows its local draft, labelled, and
+  // the suggested edits waiting for you.
+  const draftFor = (item: any, db: any, payload: any) => {
+    const store = watchStoreFor(item, db);
+    if (!store || payload.current && payload.sections?.length) return {};
+    const draft = store.draft(payload.file, payload.symbol);
+    if (!draft || draft.origin !== 'local-draft') return {};
+    return { draft: { card: draft.card, stale: draft.stale, origin: draft.origin, at: draft.at, lines: [draft.start_line, draft.end_line] }, suggestions: store.suggestions(payload.file, payload.symbol).map((row: any) => ({ id: row.id, kind: row.kind, step: row.step, text: row.text, flagged: row.status === 'flagged' })) };
+  };
   // The local agent's trust marks (yamori.watcher): only while a watcher is on.
   const watchShell = (db: any) => { try { if (!db || !watcherState(db).on) return {}; const state = watcherState(db); return { watcher: { mode: state.mode || 'lite' }, trust: trustSummary(db) }; } catch { return {}; } };
   const binsLayout = (item: any) => { try { return layoutsFor(item).bins || {}; } catch { return {}; } };
@@ -288,7 +302,7 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
         case 'step': {
           const stage = String(value.stage || ''), position = Number(value.position);
           const payload = part && mapApi.stepPayload(db, graph, item.entry.explanations, part, stage, position, await linksFor(part));
-          reply(payload || { part, stage, position, missing: true, rev: db.rev() }); return;
+          reply(payload ? { ...payload, ...draftFor(item, db, payload) } : { part, stage, position, missing: true, rev: db.rev() }); return;
         }
         case 'expand':
           if (!value.on) { reply({ part, on: false, rev: db.rev() }); return; }
@@ -654,6 +668,8 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
       // Plan tab's own planEdit and planDetail, so both views keep one plan).
       case 'planNote': if (typeof message.step === 'string') await map.planNote?.(item.entry, message.step, String(message.note ?? '').slice(0, 2000)); break;
       case 'planDetail': if (typeof message.step === 'string') await map.planDetail?.(item.entry, message.step); break;
+      // A suggested edit to a local draft, accepted or dismissed on the map.
+      case 'watchSuggestion': { const store = watchStoreFor(item, db()); if (store && (message.action === 'accept' || message.action === 'dismiss') && settleSuggestion(store, Number(message.id), message.action)) db().bumpRev(); break; }
       case 'jump': await map.reveal(item.entry, message.file, message.line, { preserveFocus: !!message.preserveFocus, endLine: Number(message.endLine) || undefined }); break;
       case 'flow': await map.openFlow(item.entry, message.file, message.line); break;
       case 'rename': {
@@ -936,6 +952,8 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
     },
     explained(entry: any, file: any) {
       const item = projects.get(entry.root.toString());
+      // A main-agent card landed: local drafts it covers lose the label for good.
+      try { const store = item && watchStoreFor(item, item.db); if (store && typeof file === 'string' && syncUpgrades(store, item.entry.graph, item.entry.explanations, file).length) item.db.bumpRev(); } catch { /* Labels follow on the next look. */ }
       if (bins() && item?.host && typeof file === 'string') void item.host.postMessage({ type: 'map/explained', req: 0, file });
     },
     // A yamori.map setting changed (bins, layered): post every open panel again.
@@ -944,7 +962,7 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
     settingsChanged() { for (const item of projects.values()) { try { if (item.vault) { vaultFor(item); post(item); } } catch { /* Shown on the next post. */ } } },
     // An agent finished a run (MCP `done`): summarize once, now.
     agentDone(entry: any) { projectFor(entry).scheduler.done(); },
-    dispose() { for (const item of projects.values()) { item.closed = true; item.scheduler.dispose(); item.steerController?.abort(); item.doneWatch?.dispose(); item.vaultWatch?.dispose(); clearTimeout(item.vaultTimer); if (item.db) closeStageDb(item.db.file); } projects.clear(); }
+    dispose() { for (const item of projects.values()) { item.closed = true; try { item.watchStore?.close(); } catch { /* Closing anyway. */ } item.scheduler.dispose(); item.steerController?.abort(); item.doneWatch?.dispose(); item.vaultWatch?.dispose(); clearTimeout(item.vaultTimer); if (item.db) closeStageDb(item.db.file); } projects.clear(); }
   };
 }
 

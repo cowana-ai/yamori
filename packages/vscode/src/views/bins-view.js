@@ -372,6 +372,24 @@ body.vscode-high-contrast .st-bins .bn-bin.sibling { opacity: .5; }
    pulse and a "working" word on the bin and card; one strip along the bottom of the map
    with the live line, the last steps, queue progress and three attempt ticks; a status
    word in the corner. Words carry the state, never colour alone; no error red. */
+.st-bins .bn-draft { display: flex; flex-direction: column; gap: 8px; padding: 4px 2px 8px; }
+.st-bins .bn-draft-head { display: flex; align-items: center; gap: 8px; }
+.st-bins .bn-draft-label { font-size: 10.5px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--bn-muted); border: 1px solid var(--bn-border); border-radius: 3px; padding: 1px 6px; }
+.st-bins .bn-draft-purpose { margin: 2px 0 0; font-size: 13px; color: var(--bn-ink); }
+.st-bins .bn-draft-steps { margin: 0; padding-left: 1.3em; display: flex; flex-direction: column; gap: 4px; }
+.st-bins .bn-draft-steps li { color: var(--bn-ink); }
+.st-bins .bn-draft-src { background: none; border: 0; padding: 0; font: 11px var(--bn-mono); color: var(--bn-muted); cursor: pointer; }
+.st-bins .bn-draft-src:hover { color: var(--bn-link); }
+.st-bins .bn-draft-why { display: block; font-size: 12px; color: var(--bn-muted); }
+.st-bins .bn-draft-io { margin: 0; font-size: 12px; color: var(--bn-muted); }
+.st-bins .bn-draft-io b { color: var(--bn-ink); font-weight: 600; margin-right: 4px; }
+.st-bins .bn-suggests { display: flex; flex-direction: column; gap: 6px; border-top: 1px solid var(--bn-hair); padding-top: 8px; }
+.st-bins .bn-suggest { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; align-items: start; }
+.st-bins .bn-suggest-kind { grid-column: 1; font-size: 10.5px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--bn-muted); }
+.st-bins .bn-suggest.flagged .bn-suggest-kind { color: var(--bn-stale); }
+.st-bins .bn-suggest-text { grid-column: 1; font-size: 12.5px; color: var(--bn-ink); }
+.st-bins .bn-suggest-actions { grid-column: 2; grid-row: 1 / span 2; display: flex; gap: 6px; align-self: center; }
+.st-bins .bn-draft-actions { display: flex; align-items: center; gap: 12px; margin-top: 4px; }
 .st-bins .bn-trust { font-size: 10.5px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--bn-faint); }
 .st-bins .bn-trust.t-mixed { color: var(--bn-muted); }
 .st-bins .bn-trust.t-stale { color: var(--bn-stale); }
@@ -794,6 +812,29 @@ function createBinsView(env) {
   const linesOf = value => typeof pseudocodeLines === 'function' ? pseudocodeLines(value) : String(value || '').split('\n').map(line => ({ text: line, kind: /^\s*#/.test(line) ? 'note' : '' }));
   const range = (file, from, to) => (file || '').split('/').pop() + (from ? ' ' + from + (to && to !== from ? '–' + to : '') : '');
   const jumpButton = (file, line, end, label, attrs = {}) => h('button', { type: 'button', ...attrs, data: { bins: 'jump', file, line: line || 1, end: end || '' } }, label);
+  // A card the local agent drafted (docs/specs/local-agent §3.4): labelled, gist level,
+  // its steps linked to their lines; the suggested edits wait for you (a flagged one
+  // would change meaning: dismiss it or ask Claude). Claude's card replaces it for good.
+  function draftEl(payload, node) {
+    const draft = payload.draft, card = draft.card || {};
+    const suggestion = item => h('div', { class: 'bn-suggest' + (item.flagged ? ' flagged' : '') },
+      h('span', { class: 'bn-suggest-kind' }, item.flagged ? 'Flagged · changes meaning' : 'Suggested · ' + ({ purpose: 'purpose', why: 'why', plainer: 'plainer words', context: 'outside context' }[item.kind] || item.kind) + (item.step && (item.kind === 'why' || item.kind === 'plainer') ? ' for step ' + item.step : '')),
+      h('span', { class: 'bn-suggest-text' }, item.text),
+      h('span', { class: 'bn-suggest-actions' },
+        item.flagged ? undefined : h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'suggest', id: item.id, action: 'accept' } }, 'Accept'),
+        h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'suggest', id: item.id, action: 'dismiss' } }, 'Dismiss')));
+    return h('div', { class: 'bn-draft' + (draft.stale ? ' stale' : '') },
+      h('div', { class: 'bn-draft-head' }, h('span', { class: 'bn-kicker' }, (payload.symbol || node.title) + '()'), h('span', { class: 'bn-draft-label' }, 'drafted locally'), draft.stale ? h('span', { class: 'bn-badge stale' }, 'Needs update') : undefined),
+      h('p', { class: 'bn-draft-purpose' }, card.purpose || ''),
+      h('ol', { class: 'bn-draft-steps' }, (card.steps || []).map(step => h('li', {}, rich(h('span', {}), step.text), step.lines ? [' ', jumpButton(node.file, step.lines[0], step.lines[1], 'L' + step.lines[0] + (step.lines[1] !== step.lines[0] ? '–' + step.lines[1] : ''), { class: 'bn-draft-src', title: 'Peek at these lines' })] : undefined, step.why ? h('span', { class: 'bn-draft-why' }, 'Why: ' + step.why) : undefined))),
+      card.inputs ? h('p', { class: 'bn-draft-io' }, h('b', {}, 'Inputs '), card.inputs) : undefined,
+      card.returns ? h('p', { class: 'bn-draft-io' }, h('b', {}, 'Returns '), card.returns) : undefined,
+      (card.context || []).map(text => h('p', { class: 'bn-draft-io' }, h('b', {}, 'Outside context '), text)),
+      payload.suggestions?.length ? h('div', { class: 'bn-suggests' }, payload.suggestions.map(suggestion)) : undefined,
+      h('div', { class: 'bn-draft-actions' },
+        h('button', { type: 'button', class: 'bn-btn', data: { bins: 'describe', file: node.file, line: draft.lines?.[0] || payload.range?.[0] || 1 }, title: 'Your main agent writes the full card (one AI request); the local label goes' }, 'Ask Claude to improve'),
+        h('span', { class: 'bn-hint' }, 'Gist only: why and edge cases are left for Claude.')));
+  }
   function sheetEl(frame) {
     const node = frame.node, payload = data.step[stepKey(node)];
     const stageName = stagesOf(node.part).find(item => item.stage === node.stage)?.title || '';
@@ -813,6 +854,7 @@ function createBinsView(env) {
     if (!payload) doc_.append(h('p', { class: 'bn-muted' }, 'Loading…'));
     else if (payload.missing) doc_.append(h('p', { class: 'bn-muted' }, 'This step is not in the map any more.'));
     else if (!payload.sections?.length && describing.has(node.file)) doc_.append(describingEl(node.file));
+    else if (!payload.sections?.length && payload.draft) doc_.append(draftEl(payload, node));
     else if (!payload.sections?.length) {
       doc_.append(h('p', { class: 'bn-muted' }, payload.outdated ? 'The pseudocode for this file is older than the code, so it is not shown. ' : 'No pseudocode for this step yet.'),
         h('button', { type: 'button', class: 'bn-btn primary', data: { bins: 'describe', file: node.file, line: payload.range?.[0] || node.lines?.[0] || 1 }, title: 'Opens Read beside the code, which writes it (one AI request)' }, payload.outdated ? 'Describe again' : 'Describe'));
@@ -1683,6 +1725,7 @@ function createBinsView(env) {
       else if (what === 'planShow') void showPlanStep(target.dataset.step);
       else if (what === 'planToggle') { ui.showPlan = !ui.showPlan; draw(); announce(ui.showPlan ? 'Showing what the plan will change' : 'Plan marks hidden'); }
       else if (what === 'openPlan') send('openPlan', { step: target.dataset.step });
+      else if (what === 'suggest') { send('watchSuggestion', { id: Number(target.dataset.id), action: target.dataset.action }); announce(target.dataset.action === 'accept' ? 'Suggestion applied to the local draft' : 'Suggestion dismissed'); }
       else if (what === 'hit') void goHit(Number(target.dataset.index) || 0);
       else if (what === 'method') void openMethod(target.dataset.part, target.dataset.stage, target.dataset.key);
       else if (what === 'classDoc') { const node = ui.path.at(-1); if (node) { ui.path = [...ui.path, { key: 'file:' + node.ref, kind: 'file', title: node.title, part: node.part, stage: node.stage, position: node.position, file: node.ref.split('#')[0], lines: node.lines, what: node.what, stageIndex: node.stageIndex }]; request(ui.path); draw({ enter: true }); remember(); announce('Showing the pseudocode of ' + node.title); } }

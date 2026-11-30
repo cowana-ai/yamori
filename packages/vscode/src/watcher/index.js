@@ -106,6 +106,12 @@ function createWatcher(context, api, { stageSupport, stageScreen, Watcher = requ
     if (!def || !item.watcher.draftFunction(rel, def.name)) api.window.showInformationMessage('No function here for the local agent to draft, or it already has a card from Claude or Codex.');
   }
   context.subscriptions.push(api.commands.registerCommand('yamori.watcher.draftHere', draftHere));
+  // Where you are working ranks first for background drafts.
+  const focus = editor => {
+    const uri = editor?.document?.uri;
+    for (const item of watchers.values()) item.watcher.focus?.(uri?.fsPath?.startsWith(item.watcher.root + require('node:path').sep) ? uri.fsPath.slice(item.watcher.root.length + 1).split(/[\\/]/).join('/') : undefined);
+  };
+  if (api.window.onDidChangeActiveTextEditor) context.subscriptions.push(api.window.onDidChangeActiveTextEditor(focus));
   if (api.workspace.onDidChangeConfiguration) context.subscriptions.push(api.workspace.onDidChangeConfiguration(event => { if (event.affectsConfiguration?.('yamori.watcher')) void sync(); }));
   context.subscriptions.push({ dispose() { for (const item of watchers.values()) item.watcher.stop(); watchers.clear(); clearTimeout(statusTimer); } });
   void sync();
