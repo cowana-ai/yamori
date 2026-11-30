@@ -919,6 +919,15 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
       item.planSig = sig;
       try { postShell(item); } catch { /* Shown on the next post. */ }
     },
+    // The local agent's activity (docs/specs/local-agent §6): what it is doing, placed on
+    // the bins it touches; ephemeral, never stored. Quiet ends it.
+    activity(entry: any, activity: any) {
+      const item = projects.get(entry.root.toString());
+      if (!bins() || !item?.host || item.closed || !activity || typeof activity !== 'object') return;
+      let places: any[] = [];
+      try { const db = activity.file ? dbFor(item, false) : undefined; if (db) places = mapApi.placesFor(db, String(activity.file), Number(activity.line) || 0, Number(activity.end) || Number(activity.line) || 0); } catch { /* Marks are a nicety. */ }
+      void item.host.postMessage({ type: 'map/activity', req: 0, activity: { ...activity, steps: Array.isArray(activity.steps) ? activity.steps.slice(-8).map((step: any) => String(step).slice(0, 160)) : [], places } });
+    },
     explained(entry: any, file: any) {
       const item = projects.get(entry.root.toString());
       if (bins() && item?.host && typeof file === 'string') void item.host.postMessage({ type: 'map/explained', req: 0, file });

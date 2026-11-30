@@ -368,6 +368,32 @@ body[data-palette="paper"] .st-bins { --bn-page: var(--read-page); --bn-ink: var
 body.vscode-high-contrast .st-bins { --bn-border: var(--vscode-contrastBorder, var(--bn-ink)); --bn-glow: none; }
 body.vscode-high-contrast .st-bins .bn-bin { border-width: 2px; }
 body.vscode-high-contrast .st-bins .bn-bin.sibling { opacity: .5; }
+/* The local agent's activity (docs/specs/local-agent §6): quiet unless it works. A slow
+   pulse and a "working" word on the bin and card; one strip along the bottom of the map
+   with the live line, the last steps, queue progress and three attempt ticks; a status
+   word in the corner. Words carry the state, never colour alone; no error red. */
+.st-bins .bn-bin.agent-working { box-shadow: 0 0 0 1px var(--bn-focus); animation: bn-agent-pulse 1600ms ease-in-out infinite; }
+@keyframes bn-agent-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .72; } }
+.st-bins .bn-agent-mark { flex: none; margin-left: 8px; font-size: 10.5px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--bn-focus); }
+.st-bins .bn-agent-word { position: absolute; top: 12px; right: 16px; z-index: 6; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--bn-muted); pointer-events: none; }
+.st-bins .bn-agent-strip { position: absolute; left: 0; right: 0; bottom: 0; z-index: 6; display: grid; grid-template-columns: 1fr auto; gap: 4px 24px; padding: 10px 18px 12px; background: var(--bn-surface); border-top: 1px solid var(--bn-border); font-size: 12.5px; line-height: 1.45; transform: translateY(0); opacity: 1; transition: transform 280ms cubic-bezier(.25,.46,.45,.94), opacity 280ms cubic-bezier(.25,.46,.45,.94); }
+.st-bins .bn-agent-strip.leaving, .st-bins .bn-agent-strip.entering { transform: translateY(100%); opacity: 0; }
+.st-bins .bn-ag-who { font-size: 11px; color: var(--bn-muted); }
+.st-bins .bn-ag-who b { color: var(--bn-ink); font-weight: 650; }
+.st-bins .bn-ag-steps { margin: 2px 0 0; padding: 0; list-style: none; }
+.st-bins .bn-ag-steps li { color: var(--bn-muted); }
+.st-bins .bn-ag-steps li.now { color: var(--bn-ink); font-weight: 500; }
+.st-bins .bn-ag-steps li.fresh { animation: bn-ag-line 200ms cubic-bezier(.25,.46,.45,.94) both; }
+@keyframes bn-ag-line { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.st-bins .bn-ag-earlier { background: none; border: 0; padding: 0; font: inherit; font-size: 11px; color: var(--bn-faint); cursor: pointer; }
+.st-bins .bn-ag-earlier:hover { color: var(--bn-muted); }
+.st-bins .bn-ag-side { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; font-size: 11px; color: var(--bn-muted); white-space: nowrap; }
+.st-bins .bn-ag-ticks { display: inline-flex; gap: 3px; margin-right: 6px; vertical-align: middle; }
+.st-bins .bn-ag-ticks i { width: 6px; height: 6px; border-radius: 1px; border: 1px solid var(--bn-muted); }
+.st-bins .bn-ag-ticks i.on { background: var(--bn-muted); }
+.st-bins .bn-ag-skipped { font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--bn-muted); }
+.st-bins.bn-still .bn-bin.agent-working, .st-bins.bn-still .bn-ag-steps li.fresh { animation: none; opacity: 1; }
+.st-bins.bn-still .bn-agent-strip { transition: none; }
 @media (prefers-reduced-motion: reduce) { .st-bins * { transition: none !important; animation: none !important; } }
 `;
 
@@ -443,7 +469,11 @@ function createBinsView(env) {
   const insideBox = h('div', { class: 'bn-inside', role: 'region', hidden: true });
   // The plan as its own canvas (the Plan tab's: ideas tied to the files they change).
   const planBox = h('div', { class: 'bn-planview', role: 'region', 'aria-label': 'The plan', hidden: true });
-  const el = h('div', { class: 'st-bins' }, notices, h('div', { class: 'bn-top' }, crumbs, h('span', { class: 'bn-spacer' }), topActions), toolbar, legend, h('div', { class: 'bn-mapwrap' }, canvas.el, listBox, insideBox, planBox), status, live);
+  // The local agent's corner word and strip: in the DOM only while it works (§6).
+  const agentWord = h('div', { class: 'bn-agent-word', 'aria-hidden': 'true', hidden: true });
+  const agentStrip = h('div', { class: 'bn-agent-strip', role: 'status', 'aria-live': 'polite', 'aria-label': 'Local agent', hidden: true });
+  agentWord.hidden = true; agentStrip.hidden = true;
+  const el = h('div', { class: 'st-bins' }, notices, h('div', { class: 'bn-top' }, crumbs, h('span', { class: 'bn-spacer' }), topActions), toolbar, legend, h('div', { class: 'bn-mapwrap' }, canvas.el, listBox, insideBox, planBox, agentWord, agentStrip), status, live);
   const announce = text => { live.textContent = text; };
 
   // --- the nest: each level's bins from the replies (no AI, no file reads) ---
@@ -959,6 +989,7 @@ function createBinsView(env) {
     roving();
     chrome();
     drawInside();
+    agentMarks();
   }
   // Marks moved (here, pending, What changed): patch the bins in place when the level shows
   // the same bins, else draw again. The camera never moves; a here bin in view is revealed.
@@ -988,6 +1019,7 @@ function createBinsView(env) {
     for (const node of world.children ? [...world.children] : []) if (node.classList?.contains('sibling')) node.classList.toggle('bn-dim', ui.changedOnly && !node.classList.contains('pending'));
     drawLinks();
     chrome();
+    agentMarks();
   }
   function revealIfShown(rect) {
     const view = canvas.view, { w, h: height } = viewport();
@@ -1603,6 +1635,7 @@ function createBinsView(env) {
       if (what === 'back') goBack();
       else if (what === 'crumb') goUp(Number(target.dataset.depth) || 0);
       else if (what === 'reset') resetLayout();
+      else if (what === 'agentEarlier') { agent.earlierOpen = !agent.earlierOpen; if (agent.now) agentStrip.replaceChildren(...agentStripEl(agent.now)); }
       else if (what === 'changed') { ui.changedOnly = !ui.changedOnly; changed.setAttribute('aria-pressed', String(ui.changedOnly)); patch(true); announce(ui.changedOnly ? 'Showing what changed; other bins are dimmed' : 'Showing every bin'); }
       else if (what === 'jump') peek(target.dataset.file, target.dataset.line, target.dataset.end);
       else if (what === 'describe') describe(target.dataset.file, Number(target.dataset.line) || 1);
@@ -1740,6 +1773,88 @@ function createBinsView(env) {
     request(ui.path);
     draw();
   }
+
+  // --- the local agent's activity (docs/specs/local-agent §6) ---
+  // map/activity snapshots: working (word, item, steps, progress, attempt), then done
+  // (held 800 ms) or skipped (the ticks become "skipped", held 1500 ms), then quiet: the
+  // strip and corner word leave the DOM and the marks go. Never stored, never focused.
+  const agent = { now: undefined, keys: new Set(), timer: undefined, shown: [], earlierOpen: false, still: false };
+  const AGENT_HOLD = { done: 800, skipped: 1500 }, AGENT_EASE = 280;
+  const agentStill = () => agent.still || reducedMotion();
+  function agentKeysFor(activity) {
+    const keys = new Set();
+    for (const place of activity?.places || []) {
+      keys.add('job:' + place.part); keys.add('stage:' + place.stage);
+      const payload = data.steps[place.part], rows = payload?.stages?.[place.stage] || [], refOf = row => payload.files[row.f] + '#' + row.symbol;
+      let row = rows.find(item => item.position === place.position);
+      if (!row && place.symbol && activity.file) keys.add('step:' + activity.file + '#' + place.symbol);
+      for (let guard = 0; row && guard < 12; guard++) { keys.add('step:' + refOf(row)); row = row.parent ? rows.find(item => refOf(item) === row.parent) : undefined; }
+    }
+    return keys;
+  }
+  // The "working" word and pulse on every bin (and the open card) the item sits in.
+  function agentMarks() {
+    const walk = node => {
+      for (const child of node?.children ? [...node.children] : []) {
+        const key = child.dataset?.bin || child.dataset?.container;
+        if (key && child.classList?.contains('bn-bin')) {
+          const on = agent.keys.has(key);
+          child.classList.toggle('agent-working', on);
+          const head = [...(child.children || [])].find(part => part.classList?.contains('bn-head') || part.classList?.contains('bn-sheet-head'));
+          const target = head && ([...(head.children || [])].find(part => part.classList?.contains('bn-title') || part.classList?.contains('bn-sheet-title')) || head);
+          const mark = target && [...(target.children || [])].find(part => part.classList?.contains('bn-agent-mark'));
+          if (on && target && !mark) target.append(h('span', { class: 'bn-agent-mark' }, 'working'));
+          if (!on && mark) mark.remove?.();
+        }
+        if (child.children?.length && !child.classList?.contains('bn-doc')) walk(child);
+      }
+    };
+    walk(world);
+  }
+  function agentQuiet() {
+    clearTimeout(agent.timer);
+    agent.now = undefined; agent.keys = new Set(); agent.shown = [];
+    agentMarks();
+    agentWord.hidden = true; agentWord.replaceChildren();
+    if (agentStrip.hidden) return;
+    const gone = () => { agentStrip.hidden = true; agentStrip.classList.remove('leaving'); agentStrip.replaceChildren(); };
+    if (agentStill()) { gone(); return; }
+    agentStrip.classList.add('leaving');
+    agent.timer = setTimeout(gone, AGENT_EASE);
+  }
+  function agentStripEl(activity) {
+    const steps = activity.steps || [], recent = steps.slice(-3), earlier = steps.slice(0, -3);
+    const fresh = new Set(recent.filter(text => !agent.shown.includes(text)));
+    agent.shown = steps.slice();
+    const skipped = activity.state === 'skipped';
+    const words = [activity.where, activity.target].filter(Boolean);
+    const who = h('div', { class: 'bn-ag-who' }, words.length > 1 ? [words[0] + ' · ', h('b', {}, words[1])] : h('b', {}, words[0] || 'Local agent'), ' · ' + (skipped ? 'skipped' : activity.state === 'done' ? 'done' : 'working'));
+    const list = h('ol', { class: 'bn-ag-steps' }, (agent.earlierOpen ? earlier : []).map(text => h('li', {}, text)),
+      recent.map((text, index) => h('li', { class: (index === recent.length - 1 ? 'now' : '') + (fresh.has(text) && !agentStill() ? ' fresh' : '') }, text)));
+    const more = earlier.length ? h('button', { type: 'button', class: 'bn-ag-earlier', data: { bins: 'agentEarlier' }, 'aria-expanded': agent.earlierOpen ? 'true' : 'false' }, (agent.earlierOpen ? 'Hide earlier steps' : 'earlier steps · ' + earlier.length)) : undefined;
+    const attempt = Math.max(1, Math.min(3, Number(activity.attempt) || 1));
+    const tries = skipped ? h('span', { class: 'bn-ag-skipped' }, 'skipped')
+      : h('span', { class: 'bn-ag-tries', 'aria-label': 'Try ' + attempt + ' of 3' }, h('span', { class: 'bn-ag-ticks', 'aria-hidden': 'true' }, [1, 2, 3].map(n => h('i', { class: n <= attempt ? 'on' : '' }))), 'try ' + attempt + ' of 3');
+    const progress = activity.total > 1 || activity.index > 1 ? h('span', {}, (activity.index || 1) + ' of ' + (activity.total || 1)) : undefined;
+    return [h('div', {}, who, more, list), h('div', { class: 'bn-ag-side' }, progress, tries)];
+  }
+  function onAgentActivity(activity) {
+    clearTimeout(agent.timer);
+    if (!activity || activity.state === 'quiet') { agentQuiet(); return; }
+    agent.still = !!activity.reduceMotion;
+    el.classList.toggle('bn-still', agent.still);
+    agent.now = activity;
+    agent.keys = agentKeysFor(activity);
+    for (const part of new Set((activity.places || []).map(place => place.part))) want('steps', { part });
+    agentMarks();
+    agentWord.hidden = false; agentWord.replaceChildren(textNode(activity.word || 'Thinking'));
+    const entering = agentStrip.hidden;
+    agentStrip.replaceChildren(...agentStripEl(activity));
+    agentStrip.hidden = false;
+    if (entering && !agentStill()) { agentStrip.classList.add('entering'); raf(() => raf(() => agentStrip.classList.remove('entering'))); }
+    agentStrip.classList.remove('leaving');
+    if (activity.state === 'done' || activity.state === 'skipped') agent.timer = setTimeout(agentQuiet, AGENT_HOLD[activity.state]);
+  }
   let mounted = false, size = '';
   return {
     el,
@@ -1788,6 +1903,7 @@ function createBinsView(env) {
         return;
       }
       if (kind === 'layoutReset') { resetLayout({ quiet: true }); return; }
+      if (kind === 'activity') { onAgentActivity(message.activity); return; }
       const key = keyOf(kind === 'open' ? 'system' : kind, message);
       if (message.req && latest[key] && message.req < latest[key]) return;
       delete inflight[key];
@@ -1814,7 +1930,7 @@ function createBinsView(env) {
       if (!ui.landed) land(); else if (!ui.drag) { request(ui.path); if ((kind === 'changes' || kind === 'change') && ui.path.some(node => node.part === message.part) && !editing()) draw(); else patch(); }
     },
     // For tests: where the view is and what it shows.
-    probe: () => ({ toggleList, openPlanView, planScene: () => planScene, live: () => live.textContent, draws: ui.draws, layout: ui.layout, rects: () => new Map((ui.frame?.frame.layout.kids || []).map(kid => [kid.item.key, { ...kid.rect }])), path: ui.path.map(node => node.key), level: ui.path.length ? levelOf(ui.path.at(-1)) : 'system', view: canvas.view, canvas, world, frame: ui.frame?.frame, bins: currentBins().map(node => node.dataset.bin), data, enter, goBack, goUp })
+    probe: () => ({ agent: () => ({ word: agentWord.hidden ? '' : agent.now?.word || 'Thinking', strip: !agentStrip.hidden, keys: [...agent.keys], still: agentStill() }), agentStrip, toggleList, openPlanView, planScene: () => planScene, live: () => live.textContent, draws: ui.draws, layout: ui.layout, rects: () => new Map((ui.frame?.frame.layout.kids || []).map(kid => [kid.item.key, { ...kid.rect }])), path: ui.path.map(node => node.key), level: ui.path.length ? levelOf(ui.path.at(-1)) : 'system', view: canvas.view, canvas, world, frame: ui.frame?.frame, bins: currentBins().map(node => node.dataset.bin), data, enter, goBack, goUp })
   };
 }
 

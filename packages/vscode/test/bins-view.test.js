@@ -845,3 +845,87 @@ test('a job\'s stage chips name their stage on hover, and a click opens that sta
     assert.equal(text(ctx.root.querySelector('.bn-crumbs')), 'System›Job 1›Stage 2', 'straight into that stage');
   } finally { ctx.done(); }
 });
+
+// --- The local agent's activity (docs/specs/local-agent §6, W2) ---
+function agentMap() {
+  const ctx = mount({ layered: true, bins: true, mapped: true, repo: 'nanoGPT' });
+  ctx.view.receive({ type: 'map/parts', req: 0, rev: 1, parts: [{ id: 'billing', name: 'Billing', stages: [{ id: 'charge', name: 'Charge' }] }, { id: 'auth', name: 'Auth', stages: [] }], links: [], codeLinks: [], shared: [] });
+  return ctx;
+}
+const working = (over = {}) => ({ type: 'map/activity', req: 0, activity: { state: 'working', word: 'Reading', kind: 'draft', where: 'Billing', target: 'retry()', file: 'billing.ts', line: 40, end: 84, steps: ['Reading billing.ts L40–80'], index: 3, total: 12, attempt: 1, places: [{ part: 'billing', stage: 'charge', position: 0, symbol: 'retry' }], ...over } });
+const agentBin = (ctx, key) => ctx.root.querySelectorAll('.bn-bin').find(node => node.dataset?.bin === key);
+
+test('W2: the activity strip shows the live line, progress and tries, marks the bin, then goes quiet after 800 ms', async () => {
+  const ctx = agentMap();
+  try {
+    await sleep(10);
+    const probe = () => ctx.view.binsProbe().agent();
+    assert.deepEqual(probe(), { word: '', strip: false, keys: [], still: false }, 'completely quiet when idle');
+    assert.equal(ctx.root.querySelector('.bn-agent-strip').hidden, true);
+    ctx.view.receive(working());
+    assert.equal(probe().word, 'Reading');
+    assert.equal(probe().strip, true);
+    const strip = ctx.root.querySelector('.bn-agent-strip');
+    assert.match(text(strip), /Billing · retry\(\) · working/);
+    assert.match(text(strip), /Reading billing\.ts L40–80/);
+    assert.match(text(strip), /3 of 12/);
+    assert.match(text(strip), /try 1 of 3/);
+    const job = agentBin(ctx, 'job:billing');
+    assert.ok(job.className.includes('agent-working'), 'the bin pulses');
+    assert.match(text(job), /working/, 'and says so in words');
+    assert.ok(!agentBin(ctx, 'job:auth').className.includes('agent-working'), 'not a sibling');
+    ctx.view.receive(working({ word: 'Drafting', attempt: 2, steps: ['Reading billing.ts L40–80', 'Checking who calls retry()', 'Try 2 of 3', 'Drafting card for retry()'] }));
+    const lis = () => [...ctx.root.querySelector('.bn-ag-steps').children];
+    const items = lis().map(text);
+    assert.deepEqual(items, ['Checking who calls retry()', 'Try 2 of 3', 'Drafting card for retry()'], 'the last 3 steps');
+    assert.match(text(strip), /earlier steps · 1/);
+    assert.ok(lis().at(-1).className.includes('now'));
+    assert.match(text(strip), /try 2 of 3/);
+    ctx.view.receive(working({ state: 'done', word: 'Drafting', steps: ['Drafting card for retry()', 'Drafted card for retry()'] }));
+    await sleep(500);
+    assert.equal(probe().strip, true, 'held');
+    await sleep(700);
+    assert.equal(probe().word, '', 'quiet after the hold');
+    assert.equal(probe().keys.length, 0);
+    assert.ok(!agentBin(ctx, 'job:billing').className.includes('agent-working'), 'the marker leaves');
+    await sleep(320);
+    assert.equal(ctx.root.querySelector('.bn-agent-strip').hidden, true, 'and the strip leaves the map');
+  } finally { ctx.done(); }
+});
+
+test('W2: a give-up shows a quiet "skipped", holds 1500 ms, then fades; no error red', async () => {
+  const ctx = agentMap();
+  try {
+    await sleep(10);
+    ctx.view.receive(working({ state: 'skipped', word: 'Giving up', attempt: 3, steps: ['Try 3 of 3', 'Skipped drafting retry()'] }));
+    const strip = ctx.root.querySelector('.bn-agent-strip');
+    assert.ok(ctx.root.querySelector('.bn-ag-skipped'));
+    assert.match(text(strip), /skipped/);
+    assert.doesNotMatch(text(strip), /try 3 of 3/, 'the ticks became the word');
+    assert.equal(ctx.view.binsProbe().agent().word, 'Giving up');
+    assert.ok(!/danger|error/.test(strip.className + text(strip)), 'no error treatment');
+    await sleep(1200);
+    assert.equal(ctx.view.binsProbe().agent().strip, true, 'held 1500 ms');
+    await sleep(700);
+    assert.equal(ctx.view.binsProbe().agent().word, '');
+  } finally { ctx.done(); }
+});
+
+test('W2: with reduced motion there is no pulse, slide or fade: the static marks only', async () => {
+  const ctx = agentMap();
+  try {
+    await sleep(10);
+    ctx.view.receive(working({ reduceMotion: true }));
+    assert.equal(ctx.view.binsProbe().agent().still, true);
+    assert.ok(ctx.root.querySelector('.st-bins').className.includes('bn-still'), 'animations off');
+    assert.equal([...ctx.root.querySelector('.bn-ag-steps').children].filter(li => li.className.includes('fresh')).length, 0, 'no slide-in');
+    assert.match(text(agentBin(ctx, 'job:billing')), /working/, 'the static marker stays');
+    const { BINS_STYLE } = require('../src/views/bins-view');
+    assert.match(BINS_STYLE, /\.st-bins\.bn-still \.bn-bin\.agent-working[^{]*\{ animation: none/);
+    assert.match(BINS_STYLE, /bn-agent-pulse \{ 0%, 100% \{ opacity: 1; \} 50% \{ opacity: \.72; \} \}/);
+    assert.match(BINS_STYLE, /animation: bn-agent-pulse 1600ms/);
+    assert.match(BINS_STYLE, /bn-ag-line 200ms/);
+    ctx.view.receive(working({ state: 'quiet' }));
+    assert.equal(ctx.root.querySelector('.bn-agent-strip').hidden, true, 'reduced motion: gone at once');
+  } finally { ctx.done(); }
+});

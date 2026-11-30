@@ -5,6 +5,10 @@
 const { watchSettings } = require('yamori/internal/watch/service');
 const { catalogModel, downloadModel, formatBytes, installedModel } = require('yamori/internal/watch/models');
 const { detectRuntime } = require('yamori/internal/watch/runtime');
+const { definitionsOf, startOf, endOf } = require('yamori/internal/watch/prefill');
+
+// How long a finished item stays in view before the activity goes quiet (spec §6).
+const HOLD = { done: 800, skipped: 1500 };
 
 const KEYS = ['enabled', 'showActivity', 'model', 'endpoint', 'mutationN', 'mutantCap', 'maxSteps'];
 
@@ -51,9 +55,59 @@ async function setup(api, { detect = detectRuntime, download = downloadModel } =
   return runtime;
 }
 
-function createWatcher(context, api) {
-  context.subscriptions.push(api.commands.registerCommand('yamori.watcher.setup', () => setup(api)));
-  return { settings: () => readSettings(api) };
+// One core Watcher per open project while yamori.watcher.enabled is on; none otherwise
+// (no status, no server). Activity goes to the status bar (a word, hidden when quiet)
+// and to the bins map (strip, corner word, pulse) when showActivity is on.
+/** @param {any} context @param {any} api @param {{ stageSupport?: any, stageScreen?: any, Watcher?: any, log?: (message: string) => void }} [options] */
+function createWatcher(context, api, { stageSupport, stageScreen, Watcher = require('yamori/internal/watch/watcher').Watcher, log = () => {} } = {}) {
+  const watchers = new Map();
+  let settings = readSettings(api), status, statusTimer;
+  context.subscriptions.push(api.commands.registerCommand('yamori.watcher.setup', async () => { await setup(api); for (const item of watchers.values()) item.watcher.updateSettings(readSettings(api)); }));
+  const reduceMotion = () => api.workspace.getConfiguration('workbench').get('reduceMotion') === 'on';
+  function showStatus(activity) {
+    clearTimeout(statusTimer);
+    if (!settings.showActivity || !activity || activity.state === 'quiet') { status?.hide(); return; }
+    if (!status) { status = api.window.createStatusBarItem(api.StatusBarAlignment?.Left, 20); status.name = 'Yamori local agent'; context.subscriptions.push(status); }
+    status.text = 'Yamori: ' + (activity.word || 'Thinking');
+    status.tooltip = [activity.where, activity.target].filter(Boolean).join(' · ') + (activity.steps?.length ? '\n' + activity.steps.at(-1) : '');
+    status.show();
+    if (activity.state === 'done' || activity.state === 'skipped') statusTimer = setTimeout(() => status?.hide(), HOLD[activity.state]);
+  }
+  function onActivity(entry, activity) {
+    if (!settings.enabled || !settings.showActivity) return;
+    showStatus(activity);
+    stageScreen?.activity?.(entry, { ...activity, reduceMotion: reduceMotion() });
+  }
+  async function sync() {
+    settings = readSettings(api);
+    if (!settings.enabled) { for (const item of watchers.values()) item.watcher.stop(); watchers.clear(); showStatus(undefined); return; }
+    for (const folder of api.workspace.workspaceFolders || []) {
+      const key = folder.uri.toString();
+      if (watchers.has(key)) { watchers.get(key).watcher.updateSettings(settings); continue; }
+      const entry = await stageSupport?.entryFor(folder.uri).catch(() => undefined);
+      if (!entry?.store?.dir || !readSettings(api).enabled || watchers.has(key)) continue;
+      try {
+        const watcher = new Watcher({ root: entry.root.fsPath, store: entry.store.dir, settings, onActivity: activity => onActivity(entry, activity), log });
+        watchers.set(key, { watcher, entry });
+      } catch (error) { log('Yamori local agent could not start: ' + error.message); }
+    }
+  }
+  // Yamori: Draft This Function Locally: a labelled local card for the function at the cursor.
+  async function draftHere() {
+    if (!settings.enabled) { api.window.showInformationMessage('Turn on yamori.watcher.enabled to use the local agent.'); return; }
+    const editor = api.window.activeTextEditor, uri = editor?.document?.uri;
+    const item = uri && [...watchers.values()].find(candidate => uri.fsPath.startsWith(candidate.watcher.root));
+    if (!item) return;
+    const rel = uri.fsPath.slice(item.watcher.root.length + 1).split(/[\\/]/).join('/');
+    const line = (editor.selection?.active?.line ?? 0) + 1;
+    const def = definitionsOf(item.watcher.graph(), rel).filter(candidate => startOf(candidate) <= line && endOf(candidate) >= line).sort((a, b) => startOf(b) - startOf(a))[0];
+    if (!def || !item.watcher.draftFunction(rel, def.name)) api.window.showInformationMessage('No function here for the local agent to draft, or it already has a card from Claude or Codex.');
+  }
+  context.subscriptions.push(api.commands.registerCommand('yamori.watcher.draftHere', draftHere));
+  if (api.workspace.onDidChangeConfiguration) context.subscriptions.push(api.workspace.onDidChangeConfiguration(event => { if (event.affectsConfiguration?.('yamori.watcher')) void sync(); }));
+  context.subscriptions.push({ dispose() { for (const item of watchers.values()) item.watcher.stop(); watchers.clear(); clearTimeout(statusTimer); } });
+  void sync();
+  return { settings: () => readSettings(api), sync, watchers, draftHere };
 }
 
 module.exports = { createWatcher, readSettings, setup };

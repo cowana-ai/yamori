@@ -182,6 +182,10 @@
       {
         "command": "yamori.watcher.setup",
         "title": "Yamori: Set Up the Local Agent"
+      },
+      {
+        "command": "yamori.watcher.draftHere",
+        "title": "Yamori: Draft This Function Locally"
       }
     ],
     "menus": {

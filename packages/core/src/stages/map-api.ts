@@ -215,6 +215,22 @@ function changePayload(db: any, graph: any, part: any, id: any) {
   return { part, rev: db.rev(), item: changeItem(db, graph, change, new Map(db.stages(part).map((stage: any) => [stage.id, stage.name])), true) };
 }
 
+// Where lines of a file sit on the map: the mapped steps they overlap, else the nearest
+// step in that file (every step of the file when no lines are given). The plan and the
+// local agent's "working" marks use it.
+function placesFor(db: any, file: string, from = 0, to = from) {
+  const rows = file ? db.all('SELECT workflow_id AS part, stage_id AS stage, position, symbol, line_start, line_end, depth FROM steps WHERE file = ?', file) : [];
+  let hits = from ? rows.filter((row: any) => row.line_start && row.line_end && row.line_start <= to && row.line_end >= from) : [];
+  if (!hits.length && rows.length) {
+    const distance = (row: any) => !from || !row.line_start ? 1e9 : row.line_end < from ? from - row.line_end : row.line_start - to;
+    const near = Math.min(...rows.map(distance));
+    hits = near < 1e9 ? rows.filter((row: any) => distance(row) === near) : rows;
+  }
+  const seen = new Set(), places: { part: string; stage: string; position: number; symbol: string }[] = [];
+  for (const row of hits) { const key = row.part + '\u0000' + row.stage + '\u0000' + row.position; if (!seen.has(key)) { seen.add(key); places.push({ part: row.part, stage: row.stage, position: row.position, symbol: row.symbol }); } }
+  return places;
+}
+
 // The current plan (Plan tab or the agent's own plan mode) placed on the map: each plan
 // step on the mapped steps whose lines it overlaps (else the nearest step in its file),
 // so the bins map can mark what will change. SQLite only; the plan is the panel's.
@@ -222,16 +238,8 @@ function planPayload(db: any, plan: any, { busy, error }: any = {}) {
   if (!plan || !Array.isArray(plan.steps) || !plan.steps.length) return { rev: db.rev(), plan: null };
   const steps = plan.steps.slice(0, 60).map((step: any) => {
     const file = typeof step.file === 'string' ? step.file : '';
-    const rows = file ? db.all('SELECT workflow_id AS part, stage_id AS stage, position, symbol, line_start, line_end, depth FROM steps WHERE file = ?', file) : [];
     const from = Number(step.startLine) || 0, to = Number(step.endLine) || from;
-    let hits = from ? rows.filter((row: any) => row.line_start && row.line_end && row.line_start <= to && row.line_end >= from) : [];
-    if (!hits.length && rows.length) {
-      const distance = (row: any) => !from || !row.line_start ? 1e9 : row.line_end < from ? from - row.line_end : row.line_start - to;
-      const near = Math.min(...rows.map(distance));
-      hits = near < 1e9 ? rows.filter((row: any) => distance(row) === near) : rows;
-    }
-    const seen = new Set(), places = [];
-    for (const row of hits) { const key = row.part + '\u0000' + row.stage + '\u0000' + row.position; if (!seen.has(key)) { seen.add(key); places.push({ part: row.part, stage: row.stage, position: row.position, symbol: row.symbol }); } }
+    const places = placesFor(db, file, from, to);
     return { id: String(step.id || ''), title: clip(step.title, 140), change: clip(step.change, 700), why: clip(step.why, 300), status: step.status || 'todo', file,
       startLine: from || null, endLine: to || null, ...(step.newFile ? { newFile: true } : {}), places,
       // Your note on the step, and its pseudocode now and as proposed (the Plan tab's Generate pseudocode).
@@ -248,6 +256,7 @@ function expandPayload(db: any, graph: any, notes: any, part: any, links: any = 
 }
 
 export {
+  placesFor,
   planPayload,
   stepsPayload,
   changesPayload,

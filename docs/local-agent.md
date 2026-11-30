@@ -40,3 +40,21 @@ It works only on AC power and when the machine is not busy: CPU under 60% over 5
 1-minute load under 0.6 × cores, and enough free memory for the model (at least 4 GB).
 Otherwise the work waits; nothing is dropped. A server Yamori started stops after 10
 minutes with no calls.
+
+## What it shows while it works
+
+With `yamori.watcher.showActivity` on (the default) and the bins map open
+(`yamori.map.bins`): a word in the status bar and the map's corner (*Thinking*,
+*Reading*, *Drafting*, *Checking*, *Giving up*), a slow pulse and a "working" word on
+the bins and the card it is on, and a slim strip along the bottom of the map with the
+live line, the last 3 steps (older ones fold under "earlier steps"), queue progress
+("3 of 12") and three ticks for the attempt. A finished item holds 800 ms, a give-up
+shows *skipped* for 1500 ms, then everything leaves: idle is completely quiet. Reduced
+motion (the OS or `workbench.reduceMotion`) turns off the pulse, slide and fade.
+
+Each item gets at most 3 attempts: the tool loop twice, then one single prompt (all
+three single prompts for a model that cannot call tools). After that it is "skipped by
+local agent" in the log, with no error and no nudge, and the next item starts.
+
+To try it now: open a function and run **Yamori: Draft This Function Locally**. The card
+is kept as a local draft (it shows on the map from W4).
