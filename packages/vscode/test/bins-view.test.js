@@ -350,3 +350,63 @@ test('B3: a 155-step job enters a stage in under 80 ms with its steps cached', a
     assert.ok(took < 80, 'entered in ' + took.toFixed(1) + ' ms');
   } finally { ctx.done(); }
 });
+
+// --- B4: the file level ---
+test('B4: a step with no inner steps opens as its file: cached pseudocode in the bin; a line or the chip peeks at the source without taking focus; no model call', async () => {
+  const ctx = await deepMap();
+  try {
+    await ctx.probe().enter('stage:j0s0', { animate: false });
+    await ctx.probe().enter('step:model.py#fn0_1', { animate: false });
+    assert.equal(ctx.crumbs(), 'System›Job 0›Stage 0›fn0_1›model.py', 'the file is the last breadcrumb');
+    const asked = ctx.posts.filter(post => post.type === 'map/step');
+    assert.deepEqual(asked.map(post => [post.part, post.stage, post.position]), [['j0', 'j0s0', 3]], 'its pseudocode comes from map/step (cache only)');
+    ctx.view.receive({ type: 'map/step', req: asked[0].req, part: 'j0', stage: 'j0s0', position: 3, rev: 1, file: 'model.py', symbol: 'fn0_1', range: [11, 18], current: true, kind: 'function', details: [],
+      sections: [{ title: 'fn0_1', startLine: 11, endLine: 18, pseudocode: 'PURPOSE: Count things.\nSTEPS:\n- Add one\n- Return it', lineMap: [[3, 12, 12], [4, 17, 18]] }] });
+    await sleep(5);
+    const sheet = ctx.root.querySelector('.bn-sheet');
+    assert.ok(sheet, 'the file bin');
+    assert.match(text(sheet), /Count things\./);
+    const lines = sheet.querySelectorAll('.bn-pline');
+    assert.equal(lines.length, 4);
+    ctx.shell().dispatch('click', { target: lines[2] });
+    assert.deepEqual(ctx.posts.at(-1), { type: 'jump', file: 'model.py', line: 12, endLine: 12, preserveFocus: true }, 'the line, peeked: focus stays in the map');
+    ctx.shell().dispatch('click', { target: sheet.querySelector('.bn-chipbtn') });
+    assert.deepEqual(ctx.posts.at(-1), { type: 'jump', file: 'model.py', line: 11, endLine: 18, preserveFocus: true });
+    assert.ok(!ctx.posts.some(post => post.type === 'flow'), 'the cache exists: no request to write pseudocode');
+    assert.ok(ctx.posts.every(post => /^map\//.test(post.type) || post.type === 'jump'), 'no model calls');
+  } finally { ctx.done(); }
+});
+
+test('B4: a step with no cached pseudocode shows an explicit Describe button, and only a click asks for it', async () => {
+  const ctx = await deepMap();
+  try {
+    await ctx.probe().enter('stage:j0s0', { animate: false });
+    await ctx.probe().enter('step:model.py#fn0_3', { animate: false });
+    const asked = ctx.posts.filter(post => post.type === 'map/step').at(-1);
+    ctx.view.receive({ type: 'map/step', req: asked.req, part: 'j0', stage: 'j0s0', position: asked.position, rev: 1, file: 'model.py', symbol: 'fn0_3', range: [31, 38], current: false, outdated: false, kind: 'function', details: [], sections: [] });
+    await sleep(5);
+    const sheet = ctx.root.querySelector('.bn-sheet'), describe = sheet.querySelectorAll('.bn-btn').find(node => node.dataset.bins === 'describe');
+    assert.ok(describe, 'a Describe button');
+    assert.match(text(sheet), /No pseudocode for this step yet\./);
+    assert.ok(!ctx.posts.some(post => post.type === 'flow'), 'nothing is written by itself');
+    ctx.shell().dispatch('click', { target: describe });
+    assert.deepEqual(ctx.posts.at(-1), { type: 'flow', file: 'model.py', line: 31 });
+  } finally { ctx.done(); }
+});
+
+test('B4: a step\'s file chip and a double-click open its file and peek at the source', async () => {
+  const ctx = await deepMap();
+  try {
+    await ctx.probe().enter('stage:j0s1', { animate: false });
+    const chip = ctx.binOf('step:model.py#fn1_1').querySelector('.bn-chipbtn');
+    ctx.shell().dispatch('click', { target: chip });
+    await sleep(350);
+    assert.deepEqual(ctx.posts.find(post => post.type === 'jump'), { type: 'jump', file: 'model.py', line: 11, endLine: 18, preserveFocus: true });
+    assert.match(ctx.crumbs(), /fn1_1›model\.py$/);
+    await ctx.probe().goUp(2);
+    await sleep(350);
+    ctx.shell().dispatch('dblclick', { target: ctx.binOf('step:model.py#fn1_3') });
+    await sleep(350);
+    assert.match(ctx.crumbs(), /fn1_3›model\.py$/);
+  } finally { ctx.done(); }
+});
