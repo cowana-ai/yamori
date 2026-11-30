@@ -5,6 +5,7 @@ import readline from 'node:readline';
 import * as z from 'zod/v4';
 import { asYamoriError, type ErrorCode } from '../errors.ts';
 import { prune } from '../mcp/budgets.ts';
+import { createStyle, type Style } from './style.ts';
 
 // 0 ok; 1 error; 2 bad usage; 3 no map or no explanation; 4 no provider or logged
 // out; 5 rate limited, or the user declined a costly step.
@@ -44,6 +45,8 @@ export interface Io {
   readonly json: boolean;
   readonly quiet: boolean;
   readonly color: boolean;
+  // Colors, width and wrapping for text output (plain when color is off).
+  readonly style: Style;
   // A person at a terminal who can answer a question.
   readonly interactive: boolean;
   out(text: string): void;
@@ -58,7 +61,7 @@ export interface Io {
 }
 
 export interface Streams {
-  stdout: NodeJS.WritableStream & { isTTY?: boolean };
+  stdout: NodeJS.WritableStream & { isTTY?: boolean; columns?: number };
   stderr: NodeJS.WritableStream & { isTTY?: boolean };
   stdin: NodeJS.ReadableStream & { isTTY?: boolean };
   env: NodeJS.ProcessEnv;
@@ -67,14 +70,22 @@ export interface Streams {
 export function createIo(options: GlobalOptions, streams: Streams): Io {
   const json = !!options.json;
   const quiet = !!options.quiet;
+  // --no-color and NO_COLOR win; FORCE_COLOR colors piped output (as other CLIs do);
+  // otherwise only a terminal gets color. --json never does.
+  const force = !!streams.env.FORCE_COLOR && streams.env.FORCE_COLOR !== '0';
   const color =
-    options.color !== false && !streams.env.NO_COLOR && streams.env.TERM !== 'dumb' && !!streams.stdout.isTTY && !json;
+    options.color !== false &&
+    !streams.env.NO_COLOR &&
+    !json &&
+    (force || (streams.env.TERM !== 'dumb' && !!streams.stdout.isTTY));
   const style = (open: string, close: string) => (text: string) =>
     color ? `\x1b[${open}m${text}\x1b[${close}m` : text;
+  const look = createStyle({ color, ...(streams.stdout.isTTY ? { columns: streams.stdout.columns } : {}) });
   return {
     json,
     quiet,
     color,
+    style: look,
     interactive: !!streams.stdin.isTTY && !!streams.stderr.isTTY,
     out: (text) => streams.stdout.write(text.endsWith('\n') ? text : `${text}\n`),
     note: (text) => {

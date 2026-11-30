@@ -26,7 +26,7 @@ npx yamori explain src/train.py
 
 - `--root <dir>`: the project. By default, the project around the current folder (its git root, or the nearest `package.json`, `pyproject.toml`, `go.mod` and so on).
 - `--json`: machine output on stdout. Answers have the same shape as the matching MCP tool (`explain_file`, `list_stages`, `get_stage`, `what_changed`); errors are `{"error", "message", "hint"}`.
-- `--quiet` prints only the answer; `--verbose` logs debug lines on stderr; `--no-color` (or `NO_COLOR`) turns colors off. Piped output never has color.
+- `--quiet` prints only the answer; `--verbose` logs debug lines on stderr; `--no-color` (or `NO_COLOR`) turns colors off. Text output wraps to the terminal's width (40–100 columns; 80 when piped). Piped output has no color unless `FORCE_COLOR=1`; `--json` never does.
 
 ## Costly steps
 

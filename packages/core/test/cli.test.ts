@@ -27,6 +27,7 @@ const { ConfigGetOutput, ConfigPathOutput } = await import('../src/cli/config.ts
 const { InstallOutput, npxLaunch } = await import('../src/cli/install.ts');
 const { ErrorOutput } = await import('../src/cli/io.ts');
 const { parseEntry } = await import('../src/cli/stages.ts');
+const { hasColor, strip } = await import('../src/cli/style.ts');
 const { VERSION } = await import('../src/paths.ts');
 
 const BIN = path.join(import.meta.dirname, '..', 'src', 'bin.ts');
@@ -202,8 +203,8 @@ test('stages and changes: list_stages, get_stage and what_changed shapes; exit 3
     assert.match(stage.notes, /budget check/);
     getStage.output.parse(run('stages', '--stage', 'act', '--pseudocode', '--json').json());
     const text = run('stages', '--stage', 'act');
-    assert.match(text.stdout, /Founder notes \(rules for edits here\)\n.*\n.*Never call paid tools/);
-    assert.match(run('stages').stdout, /3\. Evaluate result \(evaluate\) — Score\. {2}\[1 pending\]/);
+    assert.match(text.stdout, /── Founder notes · rules for edits here ─+\n\n.*\n.*Never call paid tools/);
+    assert.match(run('stages').stdout, /\n {2}3 {2}Evaluate result {2}evaluate {2}1 pending\n {5}Score\.\n/);
     assert.equal(run('stages', 'nope', '--json').json().error, 'no_workflow');
     assert.equal(run('stages', '--stage', 'nope').code, 1);
     assert.equal(run('stages', '--pseudocode').code, 2);
@@ -211,7 +212,10 @@ test('stages and changes: list_stages, get_stage and what_changed shapes; exit 3
     const changes = whatChanged.output.parse(run('changes', '--json').json()) as any;
     assert.equal(changes.changes[0].stage, 'evaluate');
     whatChanged.output.parse(run('changes', '--all', '--limit', '1', '--json').json());
-    assert.match(run('changes').stdout, /#1 \d{4}-\d\d-\d\d evaluate \[pending, by agent\] Evaluate now retries/);
+    assert.match(
+      run('changes').stdout,
+      /#1 {2}\d{4}-\d\d-\d\d {2}evaluate {2}pending · by agent\n {6}Evaluate now retries/,
+    );
 
     // Mapping is costly: no terminal and no --yes is exit 5, nothing run.
     const generate = run('stages', 'generate', '--entry', 'main.py:run_agent');
@@ -367,6 +371,25 @@ test('yamori --root <dir> mcp serves the lean tools through the command line', {
     assert.equal(JSON.parse(reply.content[0].text).workflow, 'run-agent');
   } finally {
     await client.close();
+    ctx.cleanup();
+  }
+});
+
+test('color: only on a terminal or with FORCE_COLOR; never with NO_COLOR, --no-color or --json', { skip }, async () => {
+  const ctx = await mapped();
+  try {
+    const run = (args: string[], env: Record<string, string | undefined> = {}) =>
+      cli(ctx.home, ['--root', ctx.root, ...args], env);
+    assert.equal(hasColor(run(['stages']).stdout), false, 'piped: plain');
+    const forced = run(['stages'], { FORCE_COLOR: '1' }).stdout;
+    assert.equal(hasColor(forced), true, 'FORCE_COLOR colors piped output');
+    assert.equal(strip(forced), run(['stages']).stdout, 'same words and layout');
+    assert.equal(hasColor(run(['stages'], { FORCE_COLOR: '1', NO_COLOR: '1' }).stdout), false);
+    assert.equal(hasColor(run(['stages', '--no-color'], { FORCE_COLOR: '1' }).stdout), false);
+    const json = run(['stages', '--json'], { FORCE_COLOR: '1' }).stdout;
+    assert.equal(hasColor(json), false);
+    listStages.output.parse(JSON.parse(json));
+  } finally {
     ctx.cleanup();
   }
 });

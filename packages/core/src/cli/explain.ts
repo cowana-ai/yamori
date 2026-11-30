@@ -5,6 +5,7 @@ import { explainFile } from '../mcp/tools/explain-file.ts';
 import type { Explanation } from '../types.ts';
 import { CliError, confirmTokens, EXIT, type GlobalOptions, type Io, requireConsent, usage } from './io.ts';
 import { withProject } from './project.ts';
+import { renderExplanation } from './render.ts';
 
 export interface ExplainOptions {
   line?: number;
@@ -26,29 +27,6 @@ export function detailOf(options: ExplainOptions): Detail {
   if (options.outline) return 'outline';
   if (options.line !== undefined || options.symbol) return options.full ? 'full' : 'block';
   return 'full';
-}
-
-// " (L4-5)" at the end of a step becomes a dim "L4–5" mark.
-function step(io: Io, text: string): string {
-  const mark = /\s\(L(\d+)(?:-(\d+))?\)$/.exec(text);
-  if (!mark) return text;
-  const lines = mark[2] ? `L${mark[1]}–${mark[2]}` : `L${mark[1]}`;
-  return `${text.slice(0, mark.index)}  ${io.dim(lines)}`;
-}
-
-export function printExplanation(io: Io, found: Explanation, detail: Detail): void {
-  const head = [found.file, found.language, found.status === 'outdated' ? 'outdated' : undefined].filter(Boolean);
-  const size = found.tokens
-    ? io.dim(`  pseudocode ~${found.tokens.pseudocode} tokens, source ~${found.tokens.source}`)
-    : '';
-  io.out(`${io.bold(head.join(' · '))}${size}`);
-  if (found.status === 'outdated') io.out('The source changed since this was written; check the lines before editing.');
-  if (detail === 'block' && !found.blocks.length) io.out('No block covers that line or symbol.');
-  for (const block of found.blocks) {
-    io.out('');
-    io.out(`${block.n}. ${io.bold(block.title)}  ${io.dim(`L${block.lines[0]}–${block.lines[1]}`)}`);
-    for (const text of block.steps ?? []) io.out(`   ${step(io, text)}`);
-  }
 }
 
 export async function explainCommand(file: string, options: ExplainOptions, global: GlobalOptions, io: Io) {
@@ -97,6 +75,6 @@ export async function explainCommand(file: string, options: ExplainOptions, glob
       );
       return;
     }
-    printExplanation(io, found, detail);
+    io.out(renderExplanation(found, detail, io.style));
   });
 }
