@@ -22,7 +22,7 @@ Register it with `yamori mcp install claude|codex|cursor` (`--print` shows the c
 | `editor` | The lean tools, plus `get_view`, `show_in_yamori`, `get_plan`, `save_plan`, `done`, `get_pseudocode`, `read_source`, `save_pseudocode`, `pseudocode_guide` | The extension's terminal chat and **Connect agents** |
 | `all` | Every tool the server has, under its older names too | Comparisons in the benchmark |
 
-The lean `tools/list` is 896 tokens (budget 900); the server's instructions are 75 tokens (budget 80):
+The lean `tools/list` is 900 tokens (budget 900); the server's instructions are 75 tokens (budget 80):
 
 > For "where is X" or "how does Y work", call find {"query": "..."} first, not grep or file reads: matching functions with file:lines, current code, callers and callees; cite those lines. list_stages and get_stage map the parts; founder notes there are constraints for edits.
 
@@ -30,7 +30,7 @@ The lean `tools/list` is 896 tokens (budget 900); the server's instructions are 
 
 ### `explain_file`
 
-Use before reading a long file: its cached pseudocode, an outline by default, one block by line or symbol, or all.
+Use before reading a long file: its cached pseudocode, as an outline, one block (line or symbol), or all.
 
 *read-only, no model call* · answer budget: outline 500, block 1200, full 4000, missing 40 tokens
 
@@ -45,21 +45,22 @@ Answer fields: `file`, `status`, `lang`, `tokens`, `blocks`, `block`, `more`, `h
 
 ### `find`
 
-Use first for "where is X / how does Y work", not grep: matching functions with file:lines, current code, stage, callers, callees.
+For "where is X / how does Y work", before grep: whole functions as current numbered lines, key callees, callers. complete means don't re-open it.
 
-*read-only, no model call* · answer budget: code 1500, brief 400 tokens
+*read-only, no model call* · answer budget: code 3500, brief 400 tokens
 
 | Argument | Type | Required | Limits |
 |---|---|---|---|
 | `query` | string | yes | at most 200 characters |
+| `also` | string[] |  |  |
 | `limit` | integer |  | ≥ 1, ≤ 10 |
 | `code` | boolean |  |  |
 
-Answer fields: `hits`, `more`, `hint`.
+Answer fields: `hits`, `confidence`, `check`, `more`.
 
 ### `list_stages`
 
-The founder's map: all parts, or one part's stages in order with one-line gists. No model call.
+The founder's map: all parts, or one part's stages in order with one-line gists.
 
 *read-only, no model call* · answer budget: brief 400, full 1500 tokens
 
@@ -72,7 +73,7 @@ Answer fields: `workflow`, `part`, `does`, `stages`, `more`, `notes`, `system`, 
 
 ### `get_stage`
 
-One stage: its steps (file:lines, what each does) and the founder's notes, which are rules for edits there. No model call.
+One stage: its steps (file:lines, what each does) and the founder's notes, which are rules for edits there.
 
 *read-only, no model call* · answer budget: brief 600, full 2500, pseudocode 6000 tokens
 
@@ -87,7 +88,7 @@ Answer fields: `workflow`, `id`, `name`, `gist`, `in`, `out`, `notes`, `notesAre
 
 ### `what_changed`
 
-Stage changes since the founder's last review (or all), newest first. No model call.
+Stage changes since the founder's last review (or all), newest first.
 
 *read-only, no model call* · answer budget: normal 500, most 2000 tokens
 
@@ -101,7 +102,7 @@ Answer fields: `workflow`, `since`, `changes`, `more`.
 
 ### `add_note`
 
-A note on a stage for the founder: a decision or constraint you found, not progress. Shows on the stage card and in Obsidian.
+A note on a stage for the founder: a decision or constraint you found, not progress. Shown on the stage card.
 
 *writes to the stage store, no model call* · answer budget: 30 tokens · At most 30 notes an hour per project; the note is tagged with the agent's name.
 
@@ -116,7 +117,7 @@ Answer fields: `ok`, `stage`.
 
 ### `propose_change`
 
-Costly, rate-limited model call: for an intent on a stage, the files and steps to change, with founder notes as constraints. Call get_stage first.
+Costly, rate-limited model call: the files and steps to change for an intent on a stage, under its founder notes. Call get_stage first.
 
 *calls a model* · answer budget: 800 tokens · Calls your provider (costly): at most 20 a day per project, 30 seconds apart.
 
@@ -128,7 +129,7 @@ Costly, rate-limited model call: for an intent on a stage, the files and steps t
 
 Answer fields: `stage`, `summary`, `steps`, `constraints`, `note`.
 
-Caps inside the budgets: outlineBlocks 40, relations 3, codeLinesPerHit 40, codeLinesPerAnswer 120, stages 30, parts 12, steps 25, notesChars 1200, pseudocodeChars 1500, proposeSteps 12, proposeConstraints 8.
+Caps inside the budgets: outlineBlocks 40, relations 3, stages 30, parts 12, steps 25, notesChars 1200, pseudocodeChars 1500, proposeSteps 12, proposeConstraints 8.
 
 ## Errors
 

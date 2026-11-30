@@ -26,6 +26,7 @@ export type {
   Block,
   Change,
   ChangesApi,
+  CodeSpan,
   EventsApi,
   ExplainApi,
   Explanation,

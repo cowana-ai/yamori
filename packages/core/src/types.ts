@@ -34,7 +34,11 @@ export interface Yamori {
 export interface ProjectApi {
   // Tree-sitter, no AI.
   scan(opts?: { signal?: AbortSignal }): Promise<{ files: number; changed: number }>;
-  find(query: string, opts?: { limit?: number; code?: boolean }): Promise<{ hits: FindHit[]; more: number }>;
+  // `also`: up to two more queries answered in the same bundle, duplicates removed.
+  find(
+    query: string,
+    opts?: { limit?: number; code?: boolean; also?: string[] },
+  ): Promise<{ hits: FindHit[]; more: number; confidence: 'high' | 'low'; check?: string }>;
   // Inside root only.
   readSource(file: string, range?: { start: number; end: number }): Promise<string>;
 }
@@ -191,6 +195,19 @@ export interface Explanation {
   blocks: Block[];
   more: number;
 }
+// Exact lines of one function, method or block, as they are on disk now.
+export interface CodeSpan {
+  file: string;
+  symbol: string;
+  lines: [number, number];
+  // Numbered lines ("58  text"), with no gaps.
+  code: string;
+  // The whole unit is shown; otherwise `omitted` is the range left out.
+  complete: boolean;
+  omitted?: [number, number];
+  // 8 hex characters of the unit's text (sha256), to tell whether it changed since.
+  sha: string;
+}
 export interface FindHit {
   file: string;
   symbol: string;
@@ -198,7 +215,22 @@ export interface FindHit {
   does?: string;
   part?: string;
   stage?: string;
+  // "file:symbol" of each caller.
   callers: string[];
   calls: string[];
+  // The top hits only: the unit's lines (see CodeSpan), whole when it fits.
   code?: string;
+  complete?: boolean;
+  omitted?: [number, number];
+  sha?: string;
+  // The first line of the unit, for hits shown without code.
+  signature?: string;
+  // "file:line (caller) | the calling line".
+  callerLines?: string[];
+  // The callees most related to the query, with their code (the top hit only).
+  callees?: CodeSpan[];
+  // The file on disk is what the map was built from.
+  fresh?: boolean;
+  coverage?: { pseudocode: 'current' | 'outdated' | 'none'; steps: boolean };
+  score?: number;
 }

@@ -30,6 +30,12 @@
       "query": {
         "type": "string"
       },
+      "also": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
       "limit": {
         "type": "integer",
         "minimum": 1,

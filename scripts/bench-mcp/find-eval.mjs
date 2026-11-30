@@ -21,11 +21,39 @@ const projectsDir = path.resolve(arg('projects-dir', path.join(HERE, 'projects')
 const projects = JSON.parse(fs.readFileSync(path.resolve(arg('projects-file', path.join(HERE, 'projects.json'))), 'utf8'));
 const { tasks } = JSON.parse(fs.readFileSync(path.resolve(arg('tasks', path.join(HERE, 'tasks.json'))), 'utf8'));
 const out = path.resolve(arg('out', path.join(HERE, 'results', 'find-eval', `${label}.json`)));
+// --agent-queries <results dir>: instead of each task's question, the queries agents
+// actually sent to find in that run's transcripts (their first find call per run).
+const agentQueries = arg('agent-queries');
+function queriesFor(task) {
+  if (!agentQueries) return [task.q];
+  const raw = path.resolve(agentQueries, 'raw');
+  const found = [];
+  for (const name of fs.readdirSync(raw).filter((f) => f.startsWith(`${task.id}.`) && f.endsWith('.jsonl') && !f.includes('.without.'))) {
+    for (const line of fs.readFileSync(path.join(raw, name), 'utf8').split('\n')) {
+      let m;
+      try {
+        m = JSON.parse(line);
+      } catch {
+        continue;
+      }
+      const calls = [
+        ...(m.type === 'assistant' ? (m.message?.content || []).filter((c) => c.type === 'tool_use' && c.name === 'mcp__yamori__find').map((c) => c.input) : []),
+        ...(m.type === 'item.completed' && m.item?.type === 'mcp_tool_call' && m.item.tool === 'find' ? [m.item.arguments] : []),
+      ];
+      const query = calls.map((input) => input?.query).find((q) => typeof q === 'string' && q.trim());
+      if (query) {
+        found.push(query);
+        break;
+      }
+    }
+  }
+  return [...new Set(found)];
+}
 process.env.YAMORI_HOME = path.resolve(process.env.BENCH_HOME || path.join(HERE, 'home'));
 
 const core = (file) => import(path.join(ROOT, 'packages', 'core', 'src', file));
 const { openYamori } = await core('api.ts');
-const { find } = await core('mcp/tools/find.ts');
+const { find, findTail } = await core('mcp/tools/find.ts');
 const { compact, tokens } = await core('mcp/budgets.ts');
 
 // A task's `expect` entries are "file" or "file:symbol"; a hit matches when its file is that
@@ -54,17 +82,19 @@ for (const [id] of Object.entries(projects)) {
   const yamori = await openYamori({ root, source: 'cli' });
   await yamori.project.scan();
   const context = { yamori, root, client: () => 'find-eval', now: () => new Date() };
-  for (const task of tasks.filter((item) => item.project === id)) {
+  for (const task of tasks.filter((item) => item.project === id)) for (const query of queriesFor(task)) {
     const started = Date.now();
-    const value = await find.run(context, { query: task.q });
+    const value = await find.run(context, { query: query.slice(0, 200) });
     const text = answerText(value);
-    const hits = (typeof value === 'object' && value?.hits) || [];
+    // find v2 answers in text with a JSON last line; v1 answered JSON.
+    const hits = (typeof value === 'string' ? findTail(value).hits : value?.hits) || [];
     const matches = (hit) => matchesExpected(task, hit);
     const recall1 = !!hits[0] && matches(hits[0]);
     const recall3 = hits.slice(0, 3).some(matches);
     const missing = task.must.filter((pattern) => !new RegExp(pattern, 'i').test(text));
     rows.push({
       task: task.id,
+      ...(agentQueries ? { query } : {}),
       project: id,
       recall1,
       recall3,

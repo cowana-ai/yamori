@@ -1,0 +1,5852 @@
+{
+ "summary": {
+  "label": "o2-agent-queries",
+  "date": "2026-11-30",
+  "tasks": 358,
+  "recall1": 209,
+  "recall3": 307,
+  "sufficient": 302,
+  "medianTokens": 2043
+ },
+ "rows": [
+  {
+   "task": "N1-loss",
+   "query": "training loss computation",
+   "project": "nanogpt",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "model.py:GPT.forward",
+    "bench.py:model init",
+    "train.py:estimate_loss"
+   ],
+   "tokens": 1103,
+   "ms": 26
+  },
+  {
+   "task": "N1-loss",
+   "query": "training loss computation cross entropy",
+   "project": "nanogpt",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "model.py:GPT.forward",
+    "train.py:training loop",
+    "bench.py:model init"
+   ],
+   "tokens": 732,
+   "ms": 10
+  },
+  {
+   "task": "N1-loss",
+   "query": "training loss computed",
+   "project": "nanogpt",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "model.py:GPT.forward",
+    "bench.py:model init",
+    "train.py:estimate_loss"
+   ],
+   "tokens": 1103,
+   "ms": 7
+  },
+  {
+   "task": "N1-loss",
+   "query": "Where is the training loss computed? Locate GPT.forward cross_entropy and the train.py microstep call and estimate_loss.",
+   "project": "nanogpt",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "model.py:GPT.forward",
+    "train.py:estimate_loss",
+    "bench.py:model init"
+   ],
+   "tokens": 1265,
+   "ms": 16
+  },
+  {
+   "task": "N1-loss",
+   "query": "Where is training loss computed? GPT.forward F.cross_entropy and main training microbatch loop call and backpropagation in train.py",
+   "project": "nanogpt",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "model.py:GPT.forward",
+    "bench.py:model init",
+    "train.py:training loop"
+   ],
+   "tokens": 732,
+   "ms": 13
+  },
+  {
+   "task": "N1-loss",
+   "query": "Where is training loss computed? GPT.forward cross_entropy and train.py model(X, Y) training loop",
+   "project": "nanogpt",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "model.py:GPT.forward",
+    "bench.py:model init",
+    "train.py:training loop"
+   ],
+   "tokens": 926,
+   "ms": 12
+  },
+  {
+   "task": "N1-loss",
+   "query": "Where is training loss computed: GPT.forward F.cross_entropy targets and train.py model(X, Y), gradient accumulation backward and estimate_loss",
+   "project": "nanogpt",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "model.py:GPT.forward",
+    "train.py:estimate_loss",
+    "train.py:training loop"
+   ],
+   "tokens": 1269,
+   "ms": 18
+  },
+  {
+   "task": "N1-loss",
+   "query": "Where is training loss computed? GPT.forward F.cross_entropy targets and train.py training loop gradient accumulation backward, estimate_loss",
+   "project": "nanogpt",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "model.py:GPT.forward",
+    "train.py:estimate_loss",
+    "train.py:training loop"
+   ],
+   "tokens": 1076,
+   "ms": 15
+  },
+  {
+   "task": "N1-loss",
+   "query": "training loss computed F.cross_entropy in GPT.forward model.py and model(X, Y), loss.backward in train.py training loop",
+   "project": "nanogpt",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "model.py:GPT.forward",
+    "bench.py:model init",
+    "train.py:training loop"
+   ],
+   "tokens": 1011,
+   "ms": 13
+  },
+  {
+   "task": "N1-loss",
+   "query": "training loss computed in nanoGPT GPT.forward F.cross_entropy and train.py training loop model(X, Y)",
+   "project": "nanogpt",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "model.py:GPT.forward",
+    "bench.py:model init",
+    "train.py:training loop"
+   ],
+   "tokens": 732,
+   "ms": 14
+  },
+  {
+   "task": "N1-loss",
+   "query": "nanoGPT training loss calculation train.py model.py GPT.forward cross_entropy gradient accumulation",
+   "project": "nanogpt",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "model.py:GPT.forward",
+    "train.py:training loop",
+    "bench.py:model init"
+   ],
+   "tokens": 831,
+   "ms": 13
+  },
+  {
+   "task": "N1-loss",
+   "query": "Where is training loss computed in this nanoGPT project? GPT.forward F.cross_entropy model.py and train.py main training loop gradient accumulation estimate_loss",
+   "project": "nanogpt",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "model.py:GPT.forward",
+    "train.py:estimate_loss",
+    "train.py:training loop"
+   ],
+   "tokens": 1072,
+   "ms": 15
+  },
+  {
+   "task": "N2-lr",
+   "query": "learning rate schedule per iteration get_lr warmup cosine decay",
+   "project": "nanogpt",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "train.py:get_lr",
+    "train.py:top-level code",
+    "train.py:default config values designed to train a gpt2…"
+   ],
+   "tokens": 812,
+   "ms": 15
+  },
+  {
+   "task": "N2-lr",
+   "query": "learning rate schedule per iteration",
+   "project": "nanogpt",
+   "recall1": false,
+   "recall3": false,
+   "sufficient": false,
+   "missing": [
+    "get_lr",
+    "cosine"
+   ],
+   "top": [
+    "train.py:top-level code",
+    "config/train_shakespeare_char.py:baby GPT model :)",
+    "train.py:default config values designed to train a gpt2…"
+   ],
+   "tokens": 765,
+   "ms": 10
+  },
+  {
+   "task": "N2-lr",
+   "query": "learning rate schedule per iteration warmup cosine decay get_lr",
+   "project": "nanogpt",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "train.py:get_lr",
+    "train.py:top-level code",
+    "train.py:default config values designed to train a gpt2…"
+   ],
+   "tokens": 812,
+   "ms": 11
+  },
+  {
+   "task": "N2-lr",
+   "query": "learning rate schedule get_lr warmup cosine decay",
+   "project": "nanogpt",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "train.py:get_lr",
+    "train.py:top-level code",
+    "train.py:default config values designed to train a gpt2…"
+   ],
+   "tokens": 812,
+   "ms": 9
+  },
+  {
+   "task": "N2-lr",
+   "query": "How does training pick and apply learning rate each iteration? train.py get_lr schedule warmup decay, GPT.configure_optimizers and configurator",
+   "project": "nanogpt",
+   "recall1": false,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "model.py:GPT.configure_optimizers",
+    "train.py:get_lr",
+    "train.py:default config values designed to train a gpt2…"
+   ],
+   "tokens": 1542,
+   "ms": 15
+  },
+  {
+   "task": "N2-lr",
+   "query": "How does train.py pick the learning rate at each iteration? get_lr warmup cosine decay optimizer param_groups configurator GPT.configure_optimizers",
+   "project": "nanogpt",
+   "recall1": false,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "model.py:GPT.configure_optimizers",
+    "train.py:get_lr",
+    "train.py:training loop"
+   ],
+   "tokens": 1552,
+   "ms": 16
+  },
+  {
+   "task": "N2-lr",
+   "query": "How does training pick learning rate each iteration? get_lr warmup cosine decay, top-level training loop updates optimizer.param_groups, GPT.configure_optimizers, configurator",
+   "project": "nanogpt",
+   "recall1": false,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "model.py:GPT.configure_optimizers",
+    "train.py:get_lr",
+    "train.py:training loop"
+   ],
+   "tokens": 1558,
+   "ms": 19
+  },
+  {
+   "task": "N2-lr",
+   "query": "How does training choose learning rate each iteration? get_lr decay_lr warmup_iters lr_decay_iters optimizer param_groups configure_optimizers",
+   "project": "nanogpt",
+   "recall1": false,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "model.py:GPT.configure_optimizers",
+    "train.py:get_lr",
+    "config/finetune_shakespeare.py:decay_lr"
+   ],
+   "tokens": 1537,
+   "ms": 14
+  },
+  {
+   "task": "N2-lr",
+   "query": "Training learning rate each iteration get_lr warmup cosine min_lr decay_lr iter_num optimizer param_groups GPT.configure_optimizers",
+   "project": "nanogpt",
+   "recall1": false,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "model.py:GPT.configure_optimizers",
+    "train.py:get_lr",
+    "config/train_shakespeare_char.py:min_lr"
+   ],
+   "tokens": 1513,
+   "ms": 15
+  },
+  {
+   "task": "N2-lr",
+   "query": "train.py get_lr learning_rate decay_lr iteration optimizer param_groups configure_optimizers",
+   "project": "nanogpt",
+   "recall1": false,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "model.py:GPT.configure_optimizers",
+    "train.py:get_lr",
+    "train.py:learning_rate"
+   ],
+   "tokens": 1508,
+   "ms": 12
+  },
+  {
+   "task": "N2-lr",
+   "query": "nanoGPT training per iteration learning rate get_lr warmup cosine decay optimizer param_groups train.py",
+   "project": "nanogpt",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "train.py:get_lr",
+    "train.py:training loop",
+    "train.py:default config values designed to train a gpt2…"
+   ],
+   "tokens": 894,
+   "ms": 15
+  },
+  {
+   "task": "N2-lr",
+   "query": "nanoGPT train.py get_lr learning rate linear warmup cosine decay iter_num optimizer param_groups GPT.configure_optimizers",
+   "project": "nanogpt",
+   "recall1": false,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "model.py:GPT.configure_optimizers",
+    "train.py:get_lr",
+    "train.py:iter_num"
+   ],
+   "tokens": 1502,
+   "ms": 17
+  },
+  {
+   "task": "N2-lr",
+   "query": "nanoGPT train.py get_lr learning rate iter_num warmup_iters lr_decay_iters min_lr decay_lr optimizer param_groups configuration",
+   "project": "nanogpt",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "train.py:get_lr",
+    "train.py:iter_num",
+    "train.py:warmup_iters"
+   ],
+   "tokens": 780,
+   "ms": 14
+  },
+  {
+   "task": "N3-ckpt",
+   "query": "save checkpoint during training",
+   "project": "nanogpt",
+   "recall1": false,
+   "recall3": false,
+   "sufficient": false,
+   "missing": [
+    "best_val_loss|val(idation)? loss",
+    "always_save_checkpoint",
+    "ckpt\\.pt"
+   ],
+   "top": [
+    "model.py:GPT.__init__",
+    "data/shakespeare_char/prepare.py:save the meta information as well, to help us…",
+    "config/train_shakespeare_char.py:train a miniature character-level shakespeare…"
+   ],
+   "tokens": 1531,
+   "ms": 8
+  },
+  {
+   "task": "N3-ckpt",
+   "query": "When does train.py training loop call torch.save checkpoint ckpt.pt, eval_interval master_process always_save_checkpoint defaults?",
+   "project": "nanogpt",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": false,
+   "missing": [
+    "best_val_loss|val(idation)? loss",
+    "ckpt\\.pt"
+   ],
+   "top": [
+    "train.py:eval_interval",
+    "train.py:always_save_checkpoint",
+    "train.py:training loop"
+   ],
+   "tokens": 586,
+   "ms": 14
+  },
+  {
+   "task": "N3-ckpt",
+   "query": "When does train.py save a checkpoint torch.save ckpt.pt always_save_checkpoint estimate_loss master_process eval_interval iteration",
+   "project": "nanogpt",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": false,
+   "missing": [
+    "best_val_loss|val(idation)? loss",
+    "ckpt\\.pt"
+   ],
+   "top": [
+    "train.py:estimate_loss",
+    "train.py:always_save_checkpoint",
+    "train.py:eval_interval"
+   ],
+   "tokens": 1234,
+   "ms": 16
+  },
+  {
+   "task": "N3-ckpt",
+   "query": "When does the training loop save a checkpoint? estimate_loss eval_interval best_val_loss always_save_checkpoint master_process iter_num torch.save ckpt.pt out_dir train.py",
+   "project": "nanogpt",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": false,
+   "missing": [
+    "ckpt\\.pt"
+   ],
+   "top": [
+    "train.py:estimate_loss",
+    "train.py:eval_interval",
+    "train.py:best_val_loss"
+   ],
+   "tokens": 1192,
+   "ms": 18
+  },
+  {
+   "task": "N3-ckpt",
+   "query": "train.py training loop save checkpoint torch.save ckpt.pt eval_interval iter_num best_val_loss always_save_checkpoint estimate_loss",
+   "project": "nanogpt",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": false,
+   "missing": [
+    "ckpt\\.pt"
+   ],
+   "top": [
+    "train.py:estimate_loss",
+    "train.py:eval_interval",
+    "train.py:iter_num"
+   ],
+   "tokens": 1190,
+   "ms": 16
+  },
+  {
+   "task": "N3-ckpt",
+   "query": "When does train.py training loop save a checkpoint torch.save ckpt.pt eval_interval best_val_loss always_save_checkpoint master_process iter_num estimate_loss and output path",
+   "project": "nanogpt",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": false,
+   "missing": [
+    "ckpt\\.pt"
+   ],
+   "top": [
+    "train.py:eval_interval",
+    "train.py:best_val_loss",
+    "train.py:always_save_checkpoint"
+   ],
+   "tokens": 554,
+   "ms": 18
+  },
+  {
+   "task": "N3-ckpt",
+   "query": "nanoGPT train.py training loop checkpoint torch.save ckpt.pt eval_interval always_save_checkpoint",
+   "project": "nanogpt",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": false,
+   "missing": [
+    "best_val_loss|val(idation)? loss",
+    "ckpt\\.pt"
+   ],
+   "top": [
+    "train.py:eval_interval",
+    "train.py:always_save_checkpoint",
+    "train.py:training loop"
+   ],
+   "tokens": 580,
+   "ms": 12
+  },
+  {
+   "task": "N3-ckpt",
+   "query": "nanoGPT train.py training saves checkpoint torch.save ckpt.pt evaluation interval best validation loss always_save_checkpoint out_dir estimate_loss",
+   "project": "nanogpt",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": false,
+   "missing": [
+    "best_val_loss|val(idation)? loss",
+    "ckpt\\.pt"
+   ],
+   "top": [
+    "train.py:estimate_loss",
+    "train.py:always_save_checkpoint",
+    "train.py:out_dir"
+   ],
+   "tokens": 1220,
+   "ms": 17
+  },
+  {
+   "task": "N3-ckpt",
+   "query": "nanoGPT train.py when save checkpoint torch.save ckpt.pt eval_interval best_val_loss always_save_checkpoint master_process estimate_loss",
+   "project": "nanogpt",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": false,
+   "missing": [
+    "ckpt\\.pt"
+   ],
+   "top": [
+    "train.py:estimate_loss",
+    "train.py:eval_interval",
+    "train.py:best_val_loss"
+   ],
+   "tokens": 1199,
+   "ms": 16
+  },
+  {
+   "task": "N4-sample",
+   "query": "sample.py loads model weights checkpoint or pretrained",
+   "project": "nanogpt",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "sample.py:model",
+    "model.py:GPT.from_pretrained",
+    "model.py:GPT.crop_block_size"
+   ],
+   "tokens": 2482,
+   "ms": 13
+  },
+  {
+   "task": "N4-sample",
+   "query": "sample.py loading model weights checkpoint or pretrained",
+   "project": "nanogpt",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "sample.py:model",
+    "model.py:GPT.from_pretrained",
+    "model.py:GPT.crop_block_size"
+   ],
+   "tokens": 2482,
+   "ms": 11
+  },
+  {
+   "task": "N4-sample",
+   "query": "sample.py load model weights from checkpoint or pretrained GPT-2",
+   "project": "nanogpt",
+   "recall1": false,
+   "recall3": true,
+   "sufficient": false,
+   "missing": [
+    "ckpt\\.pt"
+   ],
+   "top": [
+    "model.py:GPT",
+    "sample.py:model",
+    "model.py:GPT.from_pretrained"
+   ],
+   "tokens": 3496,
+   "ms": 13
+  },
+  {
+   "task": "N4-sample",
+   "query": "sample.py model weights loading checkpoint or pretrained",
+   "project": "nanogpt",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "sample.py:model",
+    "model.py:GPT.from_pretrained",
+    "model.py:GPT.crop_block_size"
+   ],
+   "tokens": 2482,
+   "ms": 14
+  },
+  {
+   "task": "N4-sample",
+   "query": "sample.py model weight initialization from local ckpt.pt init_from resume or GPT.from_pretrained Hugging Face; train.py saving checkpoint model state dict",
+   "project": "nanogpt",
+   "recall1": false,
+   "recall3": true,
+   "sufficient": false,
+   "missing": [
+    "ckpt\\.pt"
+   ],
+   "top": [
+    "model.py:GPT.from_pretrained",
+    "sample.py:init_from",
+    "sample.py:model"
+   ],
+   "tokens": 2119,
+   "ms": 25
+  },
+  {
+   "task": "N4-sample",
+   "query": "How sample.py loads model weights from resume checkpoint ckpt.pt or GPT.from_pretrained, train.py torch.save, and GPT.generate",
+   "project": "nanogpt",
+   "recall1": false,
+   "recall3": true,
+   "sufficient": false,
+   "missing": [
+    "ckpt\\.pt"
+   ],
+   "top": [
+    "model.py:GPT.from_pretrained",
+    "model.py:GPT.generate",
+    "sample.py:model"
+   ],
+   "tokens": 2687,
+   "ms": 19
+  },
+  {
+   "task": "N4-sample",
+   "query": "sample.py top-level init_from resume ckpt.pt model weights and GPT.from_pretrained model.py Hugging Face and train.py writes checkpoint",
+   "project": "nanogpt",
+   "recall1": false,
+   "recall3": true,
+   "sufficient": false,
+   "missing": [
+    "ckpt\\.pt"
+   ],
+   "top": [
+    "model.py:GPT.from_pretrained",
+    "sample.py:init_from",
+    "train.py:model init"
+   ],
+   "tokens": 2135,
+   "ms": 20
+  },
+  {
+   "task": "N4-sample",
+   "query": "How does sample.py get model weights init_from resume ckpt.pt train.py torch.save GPT.from_pretrained GPT.generate?",
+   "project": "nanogpt",
+   "recall1": false,
+   "recall3": true,
+   "sufficient": false,
+   "missing": [
+    "ckpt\\.pt"
+   ],
+   "top": [
+    "model.py:GPT.from_pretrained",
+    "model.py:GPT.generate",
+    "sample.py:init_from"
+   ],
+   "tokens": 2707,
+   "ms": 17
+  },
+  {
+   "task": "N4-sample",
+   "query": "sample.py gets model weights init_from resume torch.load ckpt.pt GPTConfig GPT.load_state_dict GPT.from_pretrained GPT.generate train.py torch.save",
+   "project": "nanogpt",
+   "recall1": false,
+   "recall3": true,
+   "sufficient": false,
+   "missing": [
+    "ckpt\\.pt"
+   ],
+   "top": [
+    "model.py:GPT.from_pretrained",
+    "model.py:GPT.generate",
+    "sample.py:init_from"
+   ],
+   "tokens": 2713,
+   "ms": 20
+  },
+  {
+   "task": "N4-sample",
+   "query": "sample.py model weights init_from resume torch.load ckpt.pt GPT.from_pretrained train.py torch.save GPT generate",
+   "project": "nanogpt",
+   "recall1": false,
+   "recall3": true,
+   "sufficient": false,
+   "missing": [
+    "ckpt\\.pt"
+   ],
+   "top": [
+    "model.py:GPT.from_pretrained",
+    "sample.py:init_from",
+    "model.py:GPT"
+   ],
+   "tokens": 2171,
+   "ms": 18
+  },
+  {
+   "task": "N4-sample",
+   "query": "How does sample.py get model weights? init_from resume checkpoint train.py GPT.from_pretrained GPT.generate",
+   "project": "nanogpt",
+   "recall1": false,
+   "recall3": true,
+   "sufficient": false,
+   "missing": [
+    "ckpt\\.pt"
+   ],
+   "top": [
+    "model.py:GPT.from_pretrained",
+    "model.py:GPT.generate",
+    "sample.py:init_from"
+   ],
+   "tokens": 2707,
+   "ms": 14
+  },
+  {
+   "task": "N4-sample",
+   "query": "How does nanoGPT sample.py load the model weights? init_from resume ckpt.pt torch.load GPT.from_pretrained Hugging Face train.py torch.save GPT.generate",
+   "project": "nanogpt",
+   "recall1": false,
+   "recall3": true,
+   "sufficient": false,
+   "missing": [
+    "ckpt\\.pt"
+   ],
+   "top": [
+    "model.py:GPT.from_pretrained",
+    "model.py:GPT.generate",
+    "sample.py:init_from"
+   ],
+   "tokens": 2703,
+   "ms": 21
+  },
+  {
+   "task": "N4-sample",
+   "query": "nanoGPT sample.py model weights init_from resume out_dir ckpt.pt GPT.from_pretrained train.py torch.save GPT.generate",
+   "project": "nanogpt",
+   "recall1": false,
+   "recall3": true,
+   "sufficient": false,
+   "missing": [
+    "ckpt\\.pt"
+   ],
+   "top": [
+    "model.py:GPT.from_pretrained",
+    "model.py:GPT.generate",
+    "sample.py:init_from"
+   ],
+   "tokens": 2696,
+   "ms": 20
+  },
+  {
+   "task": "N5-tying",
+   "query": "weight tying token embedding wte and lm_head",
+   "project": "nanogpt",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "model.py:GPT.__init__",
+    "model.py:GPT.estimate_mfu",
+    "model.py:GPT.forward"
+   ],
+   "tokens": 2124,
+   "ms": 9
+  },
+  {
+   "task": "N5-tying",
+   "query": "weight tying between token embedding wte and lm_head",
+   "project": "nanogpt",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "model.py:GPT.__init__",
+    "model.py:GPT.estimate_mfu",
+    "model.py:GPT.forward"
+   ],
+   "tokens": 2145,
+   "ms": 11
+  },
+  {
+   "task": "N5-tying",
+   "query": "weight tying token embedding wte lm_head",
+   "project": "nanogpt",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "model.py:GPT.__init__",
+    "model.py:GPT.estimate_mfu",
+    "model.py:GPT.forward"
+   ],
+   "tokens": 2124,
+   "ms": 9
+  },
+  {
+   "task": "N5-tying",
+   "query": "GPT.__init__ GPT.forward token embedding transformer.wte and lm_head output weight tying same parameter",
+   "project": "nanogpt",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "model.py:GPT.__init__",
+    "model.py:GPT.forward",
+    "model.py:GPT.estimate_mfu"
+   ],
+   "tokens": 2365,
+   "ms": 15
+  },
+  {
+   "task": "N5-tying",
+   "query": "Where does GPT.__init__ tie the token embedding transformer.wte.weight to the output lm_head.weight, and how does GPT.forward use both?",
+   "project": "nanogpt",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "model.py:GPT.__init__",
+    "model.py:GPT.forward",
+    "model.py:GPT.estimate_mfu"
+   ],
+   "tokens": 2357,
+   "ms": 14
+  },
+  {
+   "task": "N5-tying",
+   "query": "GPT.__init__ GPT.forward token embedding transformer.wte and output lm_head weight tying",
+   "project": "nanogpt",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "model.py:GPT.__init__",
+    "model.py:GPT.forward",
+    "model.py:GPT.estimate_mfu"
+   ],
+   "tokens": 2258,
+   "ms": 12
+  },
+  {
+   "task": "N5-tying",
+   "query": "GPT token embedding transformer.wte weight tying lm_head output projection GPT __init__ forward",
+   "project": "nanogpt",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "model.py:GPT.__init__",
+    "model.py:GPT",
+    "model.py:GPT.forward"
+   ],
+   "tokens": 1790,
+   "ms": 13
+  },
+  {
+   "task": "N5-tying",
+   "query": "GPT __init__ forward weight tying token embedding transformer.wte lm_head.weight logits",
+   "project": "nanogpt",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "model.py:GPT.__init__",
+    "model.py:GPT",
+    "model.py:GPT.forward"
+   ],
+   "tokens": 1790,
+   "ms": 14
+  },
+  {
+   "task": "N5-tying",
+   "query": "GPT token embedding wte lm_head weight tying shared weights GPT.__init__ GPT.forward",
+   "project": "nanogpt",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "model.py:GPT.__init__",
+    "model.py:GPT.forward",
+    "model.py:GPT"
+   ],
+   "tokens": 2313,
+   "ms": 12
+  },
+  {
+   "task": "N5-tying",
+   "query": "nanoGPT model.py GPT.__init__ GPT.forward token embedding transformer.wte.weight tied to lm_head.weight output projection",
+   "project": "nanogpt",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "model.py:GPT.__init__",
+    "model.py:GPT.forward",
+    "model.py:GPT.estimate_mfu"
+   ],
+   "tokens": 2369,
+   "ms": 16
+  },
+  {
+   "task": "N5-tying",
+   "query": "nanoGPT model.py GPT __init__ weight tying transformer.wte.weight lm_head.weight and forward",
+   "project": "nanogpt",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "model.py:GPT.__init__",
+    "model.py:GPT",
+    "model.py:GPT.from_pretrained"
+   ],
+   "tokens": 1807,
+   "ms": 13
+  },
+  {
+   "task": "N5-tying",
+   "query": "nanoGPT GPT.__init__ token embedding transformer.wte.weight tied to lm_head.weight weight tying output logits GPT.forward",
+   "project": "nanogpt",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "model.py:GPT.__init__",
+    "model.py:GPT.forward",
+    "bench.py:model init"
+   ],
+   "tokens": 1977,
+   "ms": 16
+  },
+  {
+   "task": "N6-flash",
+   "query": "attention flash attention scaled_dot_product_attention fallback manual implementation",
+   "project": "nanogpt",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "model.py:CausalSelfAttention.__init__",
+    "model.py:CausalSelfAttention.forward"
+   ],
+   "tokens": 1426,
+   "ms": 9
+  },
+  {
+   "task": "N6-flash",
+   "query": "attention flash fused kernel scaled_dot_product_attention vs manual implementation",
+   "project": "nanogpt",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "model.py:CausalSelfAttention.forward",
+    "model.py:CausalSelfAttention.__init__"
+   ],
+   "tokens": 1369,
+   "ms": 10
+  },
+  {
+   "task": "N6-flash",
+   "query": "flash attention vs manual attention selection in CausalSelfAttention",
+   "project": "nanogpt",
+   "recall1": false,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "model.py:CausalSelfAttention",
+    "model.py:CausalSelfAttention.__init__",
+    "model.py:CausalSelfAttention.forward"
+   ],
+   "tokens": 2001,
+   "ms": 8
+  },
+  {
+   "task": "N6-flash",
+   "query": "CausalSelfAttention flash scaled_dot_product_attention manual fallback",
+   "project": "nanogpt",
+   "recall1": false,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "model.py:CausalSelfAttention",
+    "model.py:CausalSelfAttention.__init__",
+    "model.py:CausalSelfAttention.forward"
+   ],
+   "tokens": 2143,
+   "ms": 9
+  },
+  {
+   "task": "N6-flash",
+   "query": "CausalSelfAttention __init__ forward how self.flash scaled_dot_product_attention decides fast fused kernel vs manual attention",
+   "project": "nanogpt",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "model.py:CausalSelfAttention.__init__",
+    "model.py:CausalSelfAttention",
+    "model.py:CausalSelfAttention.forward"
+   ],
+   "tokens": 2434,
+   "ms": 14
+  },
+  {
+   "task": "N6-flash",
+   "query": "CausalSelfAttention fast fused flash scaled_dot_product_attention manual fallback __init__ forward",
+   "project": "nanogpt",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "model.py:CausalSelfAttention.__init__",
+    "model.py:CausalSelfAttention",
+    "model.py:CausalSelfAttention.forward"
+   ],
+   "tokens": 2355,
+   "ms": 12
+  },
+  {
+   "task": "N6-flash",
+   "query": "CausalSelfAttention __init__ forward self.flash scaled_dot_product_attention manual attention",
+   "project": "nanogpt",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "model.py:CausalSelfAttention.__init__",
+    "model.py:CausalSelfAttention",
+    "model.py:CausalSelfAttention.forward"
+   ],
+   "tokens": 2353,
+   "ms": 10
+  },
+  {
+   "task": "N6-flash",
+   "query": "CausalSelfAttention.__init__ and forward self.flash hasattr torch.nn.functional scaled_dot_product_attention manual causal bias",
+   "project": "nanogpt",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "model.py:CausalSelfAttention.__init__",
+    "model.py:CausalSelfAttention.forward",
+    "model.py:GPT.__init__"
+   ],
+   "tokens": 1542,
+   "ms": 14
+  },
+  {
+   "task": "N6-flash",
+   "query": "CausalSelfAttention __init__ forward self.flash hasattr scaled_dot_product_attention fast fused manual",
+   "project": "nanogpt",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "model.py:CausalSelfAttention.__init__",
+    "model.py:CausalSelfAttention",
+    "model.py:CausalSelfAttention.forward"
+   ],
+   "tokens": 2355,
+   "ms": 13
+  },
+  {
+   "task": "N6-flash",
+   "query": "nanoGPT model.py CausalSelfAttention.__init__ self.flash hasattr torch.nn.functional scaled_dot_product_attention forward manual causal mask",
+   "project": "nanogpt",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "model.py:CausalSelfAttention.__init__",
+    "model.py:CausalSelfAttention.forward"
+   ],
+   "tokens": 1369,
+   "ms": 17
+  },
+  {
+   "task": "N6-flash",
+   "query": "nanoGPT model.py CausalSelfAttention __init__ forward self.flash fast fused scaled_dot_product_attention manual attention",
+   "project": "nanogpt",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "model.py:CausalSelfAttention.__init__",
+    "model.py:CausalSelfAttention",
+    "model.py:CausalSelfAttention.forward"
+   ],
+   "tokens": 2355,
+   "ms": 15
+  },
+  {
+   "task": "N6-flash",
+   "query": "nanoGPT model.py CausalSelfAttention __init__ forward self.flash hasattr scaled_dot_product_attention manual causal mask",
+   "project": "nanogpt",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "model.py:CausalSelfAttention.__init__",
+    "model.py:CausalSelfAttention",
+    "model.py:CausalSelfAttention.forward"
+   ],
+   "tokens": 2355,
+   "ms": 15
+  },
+  {
+   "task": "N7-decay",
+   "query": "weight decay parameter groups optimizer",
+   "project": "nanogpt",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "model.py:GPT.configure_optimizers",
+    "train.py:training loop",
+    "train.py:optimizer"
+   ],
+   "tokens": 1237,
+   "ms": 8
+  },
+  {
+   "task": "N7-decay",
+   "query": "weight decay parameter groups optimizer configure_optimizers",
+   "project": "nanogpt",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "model.py:GPT.configure_optimizers",
+    "train.py:training loop",
+    "train.py:optimizer"
+   ],
+   "tokens": 1188,
+   "ms": 8
+  },
+  {
+   "task": "N7-decay",
+   "query": "configure_optimizers weight decay parameter groups",
+   "project": "nanogpt",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "model.py:GPT.configure_optimizers",
+    "train.py:training loop",
+    "train.py:optimizer"
+   ],
+   "tokens": 1188,
+   "ms": 8
+  },
+  {
+   "task": "N7-decay",
+   "query": "weight decay optimizer parameter groups configure_optimizers",
+   "project": "nanogpt",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "model.py:GPT.configure_optimizers",
+    "train.py:training loop",
+    "train.py:optimizer"
+   ],
+   "tokens": 1188,
+   "ms": 7
+  },
+  {
+   "task": "N7-decay",
+   "query": "Where is weight decay decided for trainable parameters, GPT.configure_optimizers and train.py optimizer setup?",
+   "project": "nanogpt",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "model.py:GPT.configure_optimizers",
+    "train.py:training loop",
+    "train.py:default config values designed to train a gpt2…"
+   ],
+   "tokens": 1222,
+   "ms": 12
+  },
+  {
+   "task": "N7-decay",
+   "query": "Which parameters get weight decay in GPT.configure_optimizers and where in train.py is weight_decay set and passed?",
+   "project": "nanogpt",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "model.py:GPT.configure_optimizers",
+    "train.py:weight_decay",
+    "train.py:training loop"
+   ],
+   "tokens": 1198,
+   "ms": 10
+  },
+  {
+   "task": "N7-decay",
+   "query": "Where is weight_decay set and which model parameters are assigned to decay and no decay in configure_optimizers?",
+   "project": "nanogpt",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "model.py:GPT.configure_optimizers",
+    "config/train_gpt2.py:weight_decay",
+    "train.py:training loop"
+   ],
+   "tokens": 1272,
+   "ms": 10
+  },
+  {
+   "task": "N7-decay",
+   "query": "weight decay configure_optimizers GPT AdamW train weight_decay parameter dimensions",
+   "project": "nanogpt",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "model.py:GPT.configure_optimizers",
+    "config/train_gpt2.py:weight_decay",
+    "model.py:GPT"
+   ],
+   "tokens": 1277,
+   "ms": 10
+  },
+  {
+   "task": "N7-decay",
+   "query": "GPT.configure_optimizers weight_decay parameter dim requires_grad AdamW train.py optimizer groups",
+   "project": "nanogpt",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "model.py:GPT.configure_optimizers",
+    "train.py:weight_decay",
+    "train.py:training loop"
+   ],
+   "tokens": 1194,
+   "ms": 14
+  },
+  {
+   "task": "N7-decay",
+   "query": "GPT.configure_optimizers weight_decay decay_params nodecay_params AdamW train.py",
+   "project": "nanogpt",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "model.py:GPT.configure_optimizers",
+    "train.py:weight_decay",
+    "train.py:default config values designed to train a gpt2…"
+   ],
+   "tokens": 1246,
+   "ms": 11
+  },
+  {
+   "task": "N7-decay",
+   "query": "nanoGPT GPT.configure_optimizers AdamW weight_decay which parameter dimensions train.py optimizer call",
+   "project": "nanogpt",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "model.py:GPT.configure_optimizers",
+    "train.py:weight_decay",
+    "train.py:default config values designed to train a gpt2…"
+   ],
+   "tokens": 1275,
+   "ms": 12
+  },
+  {
+   "task": "N7-decay",
+   "query": "nanoGPT weight_decay optimizer GPT.configure_optimizers parameter dimensionality train.py",
+   "project": "nanogpt",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "model.py:GPT.configure_optimizers",
+    "train.py:weight_decay",
+    "train.py:default config values designed to train a gpt2…"
+   ],
+   "tokens": 1265,
+   "ms": 9
+  },
+  {
+   "task": "N7-decay",
+   "query": "nanoGPT which parameters get weight decay configure_optimizers AdamW param groups train.py",
+   "project": "nanogpt",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "model.py:GPT.configure_optimizers",
+    "train.py:training loop",
+    "train.py:default config values designed to train a gpt2…"
+   ],
+   "tokens": 1211,
+   "ms": 13
+  },
+  {
+   "task": "N8-generate",
+   "query": "token generation sampling next token",
+   "project": "nanogpt",
+   "recall1": false,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "sample.py:run generation",
+    "model.py:GPT.generate",
+    "model.py:LayerNorm.forward"
+   ],
+   "tokens": 1905,
+   "ms": 8
+  },
+  {
+   "task": "N8-generate",
+   "query": "generate next token sampling temperature top_k",
+   "project": "nanogpt",
+   "recall1": false,
+   "recall3": true,
+   "sufficient": false,
+   "missing": [
+    "multinomial"
+   ],
+   "top": [
+    "sample.py:top_k",
+    "sample.py:run generation",
+    "model.py:GPT.generate"
+   ],
+   "tokens": 685,
+   "ms": 7
+  },
+  {
+   "task": "N8-generate",
+   "query": "generate next token sampling temperature top_k multinomial",
+   "project": "nanogpt",
+   "recall1": false,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "sample.py:top_k",
+    "model.py:GPT.generate",
+    "sample.py:run generation"
+   ],
+   "tokens": 1110,
+   "ms": 8
+  },
+  {
+   "task": "N8-generate",
+   "query": "GPT.generate next token sample temperature top_k logits GPT.forward sample.py",
+   "project": "nanogpt",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "model.py:GPT.generate",
+    "model.py:GPT.forward",
+    "sample.py:top_k"
+   ],
+   "tokens": 1624,
+   "ms": 9
+  },
+  {
+   "task": "N8-generate",
+   "query": "GPT.generate next token top_k temperature softmax multinomial GPT.forward and sample.py prompt encode decode",
+   "project": "nanogpt",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "model.py:GPT.generate",
+    "sample.py:top_k",
+    "model.py:GPT.forward"
+   ],
+   "tokens": 1172,
+   "ms": 13
+  },
+  {
+   "task": "N8-generate",
+   "query": "GPT.generate selects next tokens via temperature top_k softmax multinomial; GPT.forward last token lm_head; sample.py generation encode decode",
+   "project": "nanogpt",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "model.py:GPT.generate",
+    "sample.py:top_k",
+    "model.py:GPT.forward"
+   ],
+   "tokens": 958,
+   "ms": 16
+  },
+  {
+   "task": "N8-generate",
+   "query": "How does GPT choose each next token during text generation? GPT.generate temperature top_k softmax multinomial GPT.forward last position sample.py encode decode",
+   "project": "nanogpt",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "model.py:GPT.generate",
+    "sample.py:top_k",
+    "model.py:GPT.forward"
+   ],
+   "tokens": 1141,
+   "ms": 17
+  },
+  {
+   "task": "N8-generate",
+   "query": "generate next token GPT.generate forward logits temperature top_k softmax multinomial sample.py",
+   "project": "nanogpt",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "model.py:GPT.generate",
+    "sample.py:top_k",
+    "sample.py:run generation"
+   ],
+   "tokens": 1100,
+   "ms": 10
+  },
+  {
+   "task": "N8-generate",
+   "query": "sample.py prompt encode decode model.generate; model.py GPT.generate next token crop block_size GPT.forward last logits temperature top_k softmax multinomial concatenate",
+   "project": "nanogpt",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "model.py:GPT.generate",
+    "bench.py:block_size",
+    "sample.py:top_k"
+   ],
+   "tokens": 1067,
+   "ms": 18
+  },
+  {
+   "task": "N8-generate",
+   "query": "nanoGPT how does the model choose each next token generating text GPT.generate GPT.forward sample.py temperature top_k softmax multinomial",
+   "project": "nanogpt",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "model.py:GPT.generate",
+    "sample.py:top_k",
+    "model.py:GPT.forward"
+   ],
+   "tokens": 1109,
+   "ms": 14
+  },
+  {
+   "task": "N8-generate",
+   "query": "nanoGPT model.py GPT.generate GPT.forward next token temperature top_k softmax multinomial sample.py",
+   "project": "nanogpt",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "model.py:GPT.generate",
+    "sample.py:top_k",
+    "model.py:GPT.forward"
+   ],
+   "tokens": 1109,
+   "ms": 12
+  },
+  {
+   "task": "N8-generate",
+   "query": "nanoGPT sample.py GPT.generate model.py GPT.forward next token temperature top_k softmax multinomial",
+   "project": "nanogpt",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "model.py:GPT.generate",
+    "sample.py:top_k",
+    "model.py:GPT.forward"
+   ],
+   "tokens": 1109,
+   "ms": 11
+  },
+  {
+   "task": "N9-batch",
+   "query": "get_batch load training batch from disk memmap",
+   "project": "nanogpt",
+   "recall1": false,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "bench.py:get_batch",
+    "bench.py:data loading init",
+    "train.py:get_batch"
+   ],
+   "tokens": 842,
+   "ms": 8
+  },
+  {
+   "task": "N9-batch",
+   "query": "get_batch load training batch from disk",
+   "project": "nanogpt",
+   "recall1": false,
+   "recall3": false,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "bench.py:get_batch",
+    "bench.py:data loading init",
+    "bench.py:top-level code (line 44)"
+   ],
+   "tokens": 842,
+   "ms": 5
+  },
+  {
+   "task": "N9-batch",
+   "query": "How does training load each batch of training data from disk? get_batch and training loop call sites",
+   "project": "nanogpt",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "train.py:get_batch",
+    "bench.py:get_batch",
+    "data/openwebtext/prepare.py:top-level code"
+   ],
+   "tokens": 1181,
+   "ms": 10
+  },
+  {
+   "task": "N9-batch",
+   "query": "How does train.py get_batch load each training batch from disk using memmap, where is it called in the training loop?",
+   "project": "nanogpt",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "train.py:get_batch",
+    "bench.py:model init",
+    "configurator.py:loop"
+   ],
+   "tokens": 972,
+   "ms": 10
+  },
+  {
+   "task": "N9-batch",
+   "query": "get_batch memory mapped training data train.bin, validation and training loop prefetch",
+   "project": "nanogpt",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "train.py:get_batch",
+    "train.py:training loop",
+    "data/openwebtext/prepare.py:top-level code"
+   ],
+   "tokens": 979,
+   "ms": 10
+  },
+  {
+   "task": "N9-batch",
+   "query": "training get_batch loads from disk np.memmap train.bin val.bin random offsets and training loop",
+   "project": "nanogpt",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "train.py:get_batch",
+    "bench.py:get_batch",
+    "bench.py:data loading init"
+   ],
+   "tokens": 1178,
+   "ms": 11
+  },
+  {
+   "task": "N9-batch",
+   "query": "How does nanoGPT training load each batch of training data from disk? train.py get_batch np.memmap train.bin val.bin random slices estimate_loss training loop gradient accumulation",
+   "project": "nanogpt",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "train.py:get_batch",
+    "train.py:estimate_loss",
+    "train.py:training loop"
+   ],
+   "tokens": 1223,
+   "ms": 16
+  },
+  {
+   "task": "N9-batch",
+   "query": "How does train.py get_batch load each training batch from disk, np.memmap train.bin random offsets shifted targets and call sites?",
+   "project": "nanogpt",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "train.py:get_batch",
+    "bench.py:get_batch",
+    "bench.py:data loading init"
+   ],
+   "tokens": 1178,
+   "ms": 14
+  },
+  {
+   "task": "N9-batch",
+   "query": "nanoGPT train.py get_batch np.memmap train.bin val.bin random token offsets block_size gradient accumulation training loop",
+   "project": "nanogpt",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "train.py:get_batch",
+    "train.py:block_size",
+    "train.py:various inits, derived attributes, I/O setup"
+   ],
+   "tokens": 1082,
+   "ms": 15
+  },
+  {
+   "task": "N9-batch",
+   "query": "nanoGPT train.py get_batch load training data train.bin np.memmap x y training loop",
+   "project": "nanogpt",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "train.py:get_batch",
+    "bench.py:get_batch",
+    "bench.py:data loading init"
+   ],
+   "tokens": 1181,
+   "ms": 10
+  },
+  {
+   "task": "N9-batch",
+   "query": "nanoGPT train.py get_batch training data disk np.memmap train.bin random token windows targets prefetch",
+   "project": "nanogpt",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "train.py:get_batch",
+    "bench.py:get_batch",
+    "bench.py:data loading init"
+   ],
+   "tokens": 1178,
+   "ms": 14
+  },
+  {
+   "task": "N10-config",
+   "query": "configurator config file and command-line arguments override training settings",
+   "project": "nanogpt",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "configurator.py:loop",
+    "train.py:default config values designed to train a gpt2…",
+    "train.py:top-level code"
+   ],
+   "tokens": 1583,
+   "ms": 9
+  },
+  {
+   "task": "N10-config",
+   "query": "configurator override config file and command-line arguments training settings",
+   "project": "nanogpt",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "configurator.py:loop",
+    "train.py:default config values designed to train a gpt2…",
+    "train.py:top-level code"
+   ],
+   "tokens": 1583,
+   "ms": 9
+  },
+  {
+   "task": "N10-config",
+   "query": "configurator config file command-line override training settings",
+   "project": "nanogpt",
+   "recall1": false,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "train.py:default config values designed to train a gpt2…",
+    "train.py:top-level code",
+    "configurator.py:loop"
+   ],
+   "tokens": 1286,
+   "ms": 8
+  },
+  {
+   "task": "N10-config",
+   "query": "train.py config_keys exec configurator.py sys.argv config file flags overriding training settings",
+   "project": "nanogpt",
+   "recall1": false,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "train.py:config_keys",
+    "configurator.py:loop",
+    "train.py:top-level code"
+   ],
+   "tokens": 957,
+   "ms": 10
+  },
+  {
+   "task": "N10-config",
+   "query": "How does train.py use configurator.py to override module-level training defaults with config files and command-line --key=value arguments?",
+   "project": "nanogpt",
+   "recall1": false,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "train.py:top-level code",
+    "configurator.py:loop",
+    "train.py:model init"
+   ],
+   "tokens": 1018,
+   "ms": 12
+  },
+  {
+   "task": "N10-config",
+   "query": "train.py configurator.py config_keys exec globals sys.argv literal_eval command-line and config file overrides defaults",
+   "project": "nanogpt",
+   "recall1": false,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "train.py:config_keys",
+    "configurator.py:loop",
+    "train.py:top-level code"
+   ],
+   "tokens": 957,
+   "ms": 14
+  },
+  {
+   "task": "N10-config",
+   "query": "train.py config_keys exec configurator.py config file command line sys.argv literal_eval override training globals",
+   "project": "nanogpt",
+   "recall1": false,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "train.py:config_keys",
+    "configurator.py:loop",
+    "train.py:top-level code"
+   ],
+   "tokens": 957,
+   "ms": 12
+  },
+  {
+   "task": "N10-config",
+   "query": "How train.py overrides default training settings via configurator.py exec config files and --key=value command line arguments sys.argv",
+   "project": "nanogpt",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "configurator.py:loop",
+    "train.py:top-level code",
+    "train.py:default config values designed to train a gpt2…"
+   ],
+   "tokens": 1018,
+   "ms": 14
+  },
+  {
+   "task": "N10-config",
+   "query": "In nanoGPT train.py and configurator.py how do config files and command-line arguments override training settings sys.argv literal_eval exec config_keys",
+   "project": "nanogpt",
+   "recall1": false,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "train.py:config_keys",
+    "configurator.py:loop",
+    "train.py:top-level code"
+   ],
+   "tokens": 957,
+   "ms": 13
+  },
+  {
+   "task": "N10-config",
+   "query": "nanoGPT train.py configuration defaults config_keys exec configurator.py sys.argv config file command-line overrides literal_eval globals assert type train settings",
+   "project": "nanogpt",
+   "recall1": false,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "train.py:config_keys",
+    "configurator.py:loop",
+    "train.py:top-level code"
+   ],
+   "tokens": 957,
+   "ms": 17
+  },
+  {
+   "task": "N10-config",
+   "query": "nanoGPT train.py configurator.py config file and command-line arguments override training settings sys.argv literal_eval config_keys exec globals",
+   "project": "nanogpt",
+   "recall1": false,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "train.py:config_keys",
+    "configurator.py:loop",
+    "train.py:top-level code"
+   ],
+   "tokens": 957,
+   "ms": 15
+  },
+  {
+   "task": "H1-response",
+   "query": "toResponse convert handler return value to Response",
+   "project": "h3",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "src/response.ts:toResponse",
+    "src/handler.ts:dynamicEventHandler",
+    "src/handler.ts:handlerWithFetch"
+   ],
+   "tokens": 2856,
+   "ms": 73
+  },
+  {
+   "task": "H1-response",
+   "query": "toResponse converts handler return value to Response",
+   "project": "h3",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "src/response.ts:toResponse",
+    "src/handler.ts:dynamicEventHandler",
+    "src/handler.ts:handlerWithFetch"
+   ],
+   "tokens": 2856,
+   "ms": 27
+  },
+  {
+   "task": "H1-response",
+   "query": "How does H3Core.fetch invoke handler and convert return value toResponse, toResponseBody, HTTPResponse and onResponse",
+   "project": "h3",
+   "recall1": false,
+   "recall3": true,
+   "sufficient": false,
+   "missing": [
+    "prepareResponse"
+   ],
+   "top": [
+    "src/h3.ts:H3Core.fetch",
+    "src/utils/middleware.ts:onResponse",
+    "src/response.ts:toResponse"
+   ],
+   "tokens": 1179,
+   "ms": 32
+  },
+  {
+   "task": "H1-response",
+   "query": "H3Core.fetch handler return toResponse prepareResponse onResponse HTTPResponse",
+   "project": "h3",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "src/response.ts:prepareResponse",
+    "src/h3.ts:H3Core.fetch",
+    "src/utils/middleware.ts:onResponse"
+   ],
+   "tokens": 3301,
+   "ms": 29
+  },
+  {
+   "task": "H1-response",
+   "query": "How does a handler return value become an HTTP Response? H3Core.fetch, toResponse, prepareResponse, HTTPResponse",
+   "project": "h3",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "src/response.ts:prepareResponse",
+    "src/response.ts:toResponse",
+    "src/h3.ts:H3Core.fetch"
+   ],
+   "tokens": 3298,
+   "ms": 35
+  },
+  {
+   "task": "H1-response",
+   "query": "H3Core.fetch handler return value toResponse convert HTTPResponse prepareResponseBody onResponse kNotFound",
+   "project": "h3",
+   "recall1": false,
+   "recall3": false,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "src/response.ts:prepareResponseBody",
+    "src/response.ts:kNotFound",
+    "src/h3.ts:H3Core.fetch"
+   ],
+   "tokens": 2909,
+   "ms": 33
+  },
+  {
+   "task": "H1-response",
+   "query": "How does a handler return value become a web HTTP Response? H3Core fetch handler toResponse prepareResponse HTTPResponse onResponse",
+   "project": "h3",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "src/response.ts:prepareResponse",
+    "src/response.ts:toResponse",
+    "src/utils/middleware.ts:onResponse"
+   ],
+   "tokens": 3192,
+   "ms": 38
+  },
+  {
+   "task": "H1-response",
+   "query": "How does a handler return value become an HTTP Response? H3Core fetch handler toResponse HTTPResponse",
+   "project": "h3",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "src/response.ts:toResponse",
+    "src/utils/proxy.ts:proxy",
+    "src/response.ts:prepareResponse"
+   ],
+   "tokens": 2540,
+   "ms": 34
+  },
+  {
+   "task": "H1-response",
+   "query": "H3 handler return value HTTP Response toResponse H3Core fetch",
+   "project": "h3",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "src/response.ts:toResponse",
+    "src/handler.ts:toEventHandler",
+    "src/handler.ts:handlerWithFetch"
+   ],
+   "tokens": 2930,
+   "ms": 30
+  },
+  {
+   "task": "H1-response",
+   "query": "h3 handler return value H3Core _handle fetch toResponse HTTPResponse src/h3.ts src/response.ts",
+   "project": "h3",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "src/response.ts:toResponse",
+    "src/utils/json-rpc.ts:processJsonRpcMethod",
+    "src/response.ts:prepareResponse"
+   ],
+   "tokens": 2583,
+   "ms": 33
+  },
+  {
+   "task": "H1-response",
+   "query": "h3 handler return value H3Core fetch toResponse src/response.ts HTTPResponse",
+   "project": "h3",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "src/response.ts:toResponse",
+    "src/utils/json-rpc.ts:processJsonRpcMethod",
+    "src/response.ts:prepareResponse"
+   ],
+   "tokens": 2583,
+   "ms": 31
+  },
+  {
+   "task": "H2-throw",
+   "query": "handler throws non-Error value converted to HTTPError (HTTPError.isError, toError)",
+   "project": "h3",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "src/response.ts:toError",
+    "src/error.ts:HTTPError.isError",
+    "src/response.ts:toResponse"
+   ],
+   "tokens": 1158,
+   "ms": 28
+  },
+  {
+   "task": "H2-throw",
+   "query": "handler throws non-Error value converted to HTTPError (string or plain object)",
+   "project": "h3",
+   "recall1": false,
+   "recall3": false,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "src/handler.ts:handlerWithFetch",
+    "src/utils/middleware.ts:onError",
+    "src/utils/json-rpc.ts:processJsonRpcMethod"
+   ],
+   "tokens": 2452,
+   "ms": 40
+  },
+  {
+   "task": "H2-throw",
+   "query": "handler throws non-Error value converted to HTTPError (HTTPError.isError, toResponse error handling)",
+   "project": "h3",
+   "recall1": false,
+   "recall3": false,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "src/response.ts:toResponse",
+    "src/error.ts:HTTPError.isError",
+    "src/handler.ts:handlerWithFetch"
+   ],
+   "tokens": 2749,
+   "ms": 29
+  },
+  {
+   "task": "H2-throw",
+   "query": "handler throws non-Error value (string or plain object) converted to HTTPError",
+   "project": "h3",
+   "recall1": false,
+   "recall3": false,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "src/handler.ts:handlerWithFetch",
+    "src/utils/middleware.ts:onError",
+    "src/utils/json-rpc.ts:processJsonRpcMethod"
+   ],
+   "tokens": 2452,
+   "ms": 40
+  },
+  {
+   "task": "H2-throw",
+   "query": "handler throws non-Error value converted to HTTPError",
+   "project": "h3",
+   "recall1": false,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "src/response.ts:toResponse",
+    "src/handler.ts:handlerWithFetch",
+    "src/response.ts:toError"
+   ],
+   "tokens": 3049,
+   "ms": 27
+  },
+  {
+   "task": "H2-throw",
+   "query": "H3 handler throws a string or plain object synchronous or async onError toResponse HTTPError normalization",
+   "project": "h3",
+   "recall1": false,
+   "recall3": false,
+   "sufficient": false,
+   "missing": [
+    "500"
+   ],
+   "top": [
+    "src/utils/middleware.ts:onError",
+    "src/response.ts:toResponse",
+    "src/h3.ts:H3.mount"
+   ],
+   "tokens": 2079,
+   "ms": 35
+  },
+  {
+   "task": "H2-throw",
+   "query": "handler throws a non Error string or plain object H3Core fetch catch HTTPError unhandled toResponse errorToResponse",
+   "project": "h3",
+   "recall1": false,
+   "recall3": false,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "src/response.ts:toResponse",
+    "src/utils/middleware.ts:onError",
+    "src/utils/json-rpc.ts:processJsonRpcMethod"
+   ],
+   "tokens": 2912,
+   "ms": 41
+  },
+  {
+   "task": "H2-throw",
+   "query": "H3Core.fetch catches thrown handler string or plain object, HTTPError normalize, toResponse error response",
+   "project": "h3",
+   "recall1": false,
+   "recall3": false,
+   "sufficient": false,
+   "missing": [
+    "500"
+   ],
+   "top": [
+    "src/h3.ts:H3Core.fetch",
+    "src/response.ts:toResponse",
+    "src/utils/middleware.ts:onError"
+   ],
+   "tokens": 1737,
+   "ms": 38
+  },
+  {
+   "task": "H2-throw",
+   "query": "How does H3 handle a route handler throwing or rejecting with a non-Error string or plain object? H3Core.fetch, HTTPError, toResponse, error serialization",
+   "project": "h3",
+   "recall1": false,
+   "recall3": false,
+   "sufficient": false,
+   "missing": [
+    "500"
+   ],
+   "top": [
+    "src/h3.ts:H3Core.fetch",
+    "src/response.ts:toResponse",
+    "src/utils/static.ts:serveStatic"
+   ],
+   "tokens": 1686,
+   "ms": 39
+  },
+  {
+   "task": "H2-throw",
+   "query": "handler throws non Error string plain object HTTPError toResponse isError",
+   "project": "h3",
+   "recall1": false,
+   "recall3": false,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "src/_deprecated.ts:isError",
+    "src/response.ts:toResponse",
+    "src/utils/middleware.ts:onError"
+   ],
+   "tokens": 1619,
+   "ms": 30
+  },
+  {
+   "task": "H2-throw",
+   "query": "H3 handler throws string or plain object catch rejected promise toResponse toErrorResponse HTTPError wrapping unhandled error",
+   "project": "h3",
+   "recall1": false,
+   "recall3": false,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "src/response.ts:toResponse",
+    "src/utils/middleware.ts:onError",
+    "src/utils/json-rpc.ts:processJsonRpcMethod"
+   ],
+   "tokens": 2941,
+   "ms": 39
+  },
+  {
+   "task": "H2-throw",
+   "query": "H3 src/h3.ts handler throws non Error string plain object response HTTPError toResponse catch",
+   "project": "h3",
+   "recall1": false,
+   "recall3": false,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "src/response.ts:toResponse",
+    "src/utils/json-rpc.ts:processJsonRpcMethod",
+    "src/utils/middleware.ts:onError"
+   ],
+   "tokens": 2600,
+   "ms": 35
+  },
+  {
+   "task": "H2-throw",
+   "query": "H3 handler throws string plain object non Error H3Core fetch toResponse HTTPError unhandled",
+   "project": "h3",
+   "recall1": false,
+   "recall3": false,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "src/response.ts:toResponse",
+    "src/utils/middleware.ts:onError",
+    "src/utils/json-rpc.ts:processJsonRpcMethod"
+   ],
+   "tokens": 2912,
+   "ms": 35
+  },
+  {
+   "task": "H2-throw",
+   "query": "H3 handler throws non Error string or plain object catch HTTPError toResponse error conversion HTTPError.from",
+   "project": "h3",
+   "recall1": false,
+   "recall3": false,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "src/response.ts:toResponse",
+    "src/handler.ts:handlerWithFetch",
+    "src/utils/middleware.ts:onError"
+   ],
+   "tokens": 2927,
+   "ms": 34
+  },
+  {
+   "task": "H3-middleware",
+   "query": "run global middleware and matched route handler for request, cached route lookup",
+   "project": "h3",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "src/h3.ts:createDispatcher",
+    "src/rules/handlers/cache.ts:createCacheRuleHandler",
+    "src/utils/cache.ts:_handlerWithCacheIsolation"
+   ],
+   "tokens": 1564,
+   "ms": 29
+  },
+  {
+   "task": "H3-middleware",
+   "query": "H3 fetch runs global middleware and matched route handler, cached between requests",
+   "project": "h3",
+   "recall1": false,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "src/rules/handlers/cache.ts:createCacheRuleHandler",
+    "src/h3.ts:createDispatcher",
+    "src/h3.ts:H3.use"
+   ],
+   "tokens": 3262,
+   "ms": 38
+  },
+  {
+   "task": "H3-middleware",
+   "query": "global middleware and matched route handler execution per request, caching",
+   "project": "h3",
+   "recall1": false,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "src/rules/handlers/cache.ts:createCacheRuleHandler",
+    "src/h3.ts:createDispatcher",
+    "src/utils/cache.ts:_handlerWithCacheIsolation"
+   ],
+   "tokens": 3284,
+   "ms": 30
+  },
+  {
+   "task": "H3-middleware",
+   "query": "H3 fetch runs global middleware and matched route handler, caches",
+   "project": "h3",
+   "recall1": false,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "src/rules/handlers/cache.ts:createCacheRuleHandler",
+    "src/h3.ts:createDispatcher",
+    "src/h3.ts:H3.use"
+   ],
+   "tokens": 2728,
+   "ms": 30
+  },
+  {
+   "task": "H3-middleware",
+   "query": "H3Core request execution global middleware matched route handler cache composeMiddleware route match cache",
+   "project": "h3",
+   "recall1": false,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "src/middleware.ts:composeMiddleware",
+    "src/h3.ts:createDispatcher",
+    "src/rules/handlers/cache.ts:createCacheRuleHandler"
+   ],
+   "tokens": 1993,
+   "ms": 30
+  },
+  {
+   "task": "H3-middleware",
+   "query": "H3Core request dispatch global middleware matched route handler middleware chain cache between requests toMiddleware callMiddleware",
+   "project": "h3",
+   "recall1": false,
+   "recall3": true,
+   "sufficient": false,
+   "missing": [
+    "composeMiddleware"
+   ],
+   "top": [
+    "src/middleware.ts:callMiddleware",
+    "src/middleware.ts:toMiddleware",
+    "src/h3.ts:createDispatcher"
+   ],
+   "tokens": 2059,
+   "ms": 36
+  },
+  {
+   "task": "H3-middleware",
+   "query": "H3Core fetch handler dispatch run global middleware and matched route handler composeMiddleware cache composed middleware between requests",
+   "project": "h3",
+   "recall1": false,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "src/middleware.ts:composeMiddleware",
+    "src/h3.ts:createDispatcher",
+    "src/rules/handlers/cache.ts:createCacheRuleHandler"
+   ],
+   "tokens": 1983,
+   "ms": 38
+  },
+  {
+   "task": "H3-middleware",
+   "query": "How does H3Core fetch run global middleware and matched route handler and cache middleware chain between requests?",
+   "project": "h3",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "src/h3.ts:createDispatcher",
+    "src/rules/handlers/cache.ts:createCacheRuleHandler",
+    "src/tracing.ts:tracingPlugin"
+   ],
+   "tokens": 1708,
+   "ms": 36
+  },
+  {
+   "task": "H3-middleware",
+   "query": "H3 H3Core request dispatch global middleware matched route handler cached composed middleware chain _findRoute fetch",
+   "project": "h3",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "src/h3.ts:createDispatcher",
+    "src/rules/handlers/cache.ts:createCacheRuleHandler",
+    "src/tracing.ts:tracingPlugin"
+   ],
+   "tokens": 1705,
+   "ms": 37
+  },
+  {
+   "task": "H3-middleware",
+   "query": "H3Core fetch request dispatch global middleware route handler cache compose FastResponse _getHandler",
+   "project": "h3",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "src/h3.ts:createDispatcher",
+    "src/h3.ts:H3.use",
+    "src/rules/handlers/cache.ts:createCacheRuleHandler"
+   ],
+   "tokens": 2000,
+   "ms": 32
+  },
+  {
+   "task": "H3-middleware",
+   "query": "H3Core fetch request runs global middleware matched route handler execute middleware cache between requests H3",
+   "project": "h3",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "src/h3.ts:createDispatcher",
+    "src/rules/handlers/cache.ts:createCacheRuleHandler",
+    "src/h3.ts:H3.use"
+   ],
+   "tokens": 1591,
+   "ms": 34
+  },
+  {
+   "task": "H3-middleware",
+   "query": "H3Core request global middleware matched route handler execute compile cache between requests src/h3.ts src/middleware.ts",
+   "project": "h3",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "src/h3.ts:createDispatcher",
+    "src/rules/handlers/cache.ts:createCacheRuleHandler",
+    "src/h3.ts:H3Core.handler"
+   ],
+   "tokens": 1693,
+   "ms": 35
+  },
+  {
+   "task": "H3-middleware",
+   "query": "H3Core H3 request global middleware match route handler cached middleware chain compiled route handler src/h3.ts src/middleware.ts",
+   "project": "h3",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "src/h3.ts:createDispatcher",
+    "src/rules/handlers/cache.ts:createCacheRuleHandler",
+    "src/middleware.ts:normalizeMiddleware"
+   ],
+   "tokens": 1606,
+   "ms": 33
+  },
+  {
+   "task": "H4-body",
+   "query": "readBody parse request body content-type",
+   "project": "h3",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "src/utils/body.ts:readBody",
+    "src/utils/internal/validate.ts:validatedRequest",
+    "src/utils/internal/validate.ts:get"
+   ],
+   "tokens": 2446,
+   "ms": 25
+  },
+  {
+   "task": "H4-body",
+   "query": "readBody parse request body",
+   "project": "h3",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "src/utils/body.ts:readBody",
+    "src/utils/body.ts:readValidatedBody",
+    "src/utils/cookie.ts:parseCookies"
+   ],
+   "tokens": 2578,
+   "ms": 21
+  },
+  {
+   "task": "H4-body",
+   "query": "How does readBody decide how to parse the request body? readBody parse body content type",
+   "project": "h3",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "src/utils/body.ts:readBody",
+    "src/utils/static.ts:serveStatic",
+    "src/utils/internal/validate.ts:validatedRequest"
+   ],
+   "tokens": 2446,
+   "ms": 26
+  },
+  {
+   "task": "H4-body",
+   "query": "readBody",
+   "project": "h3",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "src/utils/body.ts:readBody",
+    "src/handler.ts:defineLazyEventHandler",
+    "src/_deprecated.ts:readFormDataBody"
+   ],
+   "tokens": 2646,
+   "ms": 16
+  },
+  {
+   "task": "H4-body",
+   "query": "readBody decides how to parse request body parseURLEncodedBody",
+   "project": "h3",
+   "recall1": false,
+   "recall3": true,
+   "sufficient": false,
+   "missing": [
+    "JSON\\.parse"
+   ],
+   "top": [
+    "src/utils/internal/body.ts:parseURLEncodedBody",
+    "src/utils/body.ts:readBody",
+    "src/utils/cookie.ts:parseCookies"
+   ],
+   "tokens": 1219,
+   "ms": 23
+  },
+  {
+   "task": "H4-body",
+   "query": "readBody request parsing content-type URL encoded JSON internal body helpers",
+   "project": "h3",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "src/utils/body.ts:readBody",
+    "src/utils/json-rpc.ts:defineJsonRpcHandler",
+    "src/utils/static.ts:serveStatic"
+   ],
+   "tokens": 2387,
+   "ms": 30
+  },
+  {
+   "task": "H4-body",
+   "query": "H3 readBody request body parsing content type URLSearchParams JSON parse missing body internal body",
+   "project": "h3",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "src/utils/body.ts:readBody",
+    "src/utils/json-rpc.ts:processJsonRpcMethod",
+    "src/utils/json-rpc.ts:defineJsonRpcHandler"
+   ],
+   "tokens": 2400,
+   "ms": 33
+  },
+  {
+   "task": "H4-body",
+   "query": "h3 readBody how decide parser Content-Type application/x-www-form-urlencoded JSON parse src/utils/body.ts",
+   "project": "h3",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "src/utils/body.ts:readBody",
+    "src/utils/json-rpc.ts:defineJsonRpcHandler",
+    "src/utils/json-rpc.ts:processJsonRpcMethod"
+   ],
+   "tokens": 2452,
+   "ms": 39
+  },
+  {
+   "task": "H4-body",
+   "query": "How does h3 readBody decide how to parse request body? src/utils/body.ts readBody parse JSON URL encoded content type request text",
+   "project": "h3",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "src/utils/body.ts:readBody",
+    "src/utils/static.ts:serveStatic",
+    "src/response.ts:prepareResponseBody"
+   ],
+   "tokens": 2361,
+   "ms": 35
+  },
+  {
+   "task": "H5-session",
+   "query": "session data sealed encrypted before stored in cookie",
+   "project": "h3",
+   "recall1": false,
+   "recall3": false,
+   "sufficient": false,
+   "missing": [
+    "iron"
+   ],
+   "top": [
+    "src/utils/session.ts:getSession",
+    "src/utils/session.ts:unsealSession",
+    "src/utils/session.ts:updateSession"
+   ],
+   "tokens": 3297,
+   "ms": 27
+  },
+  {
+   "task": "H5-session",
+   "query": "updateSession sealSession setCookie seal encrypt hmacWithPassword generateKey defaults AES 256 CBC SHA256 session cookie",
+   "project": "h3",
+   "recall1": false,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "src/utils/internal/iron-crypto.ts:hmacWithPassword",
+    "src/utils/session.ts:sealSession",
+    "src/utils/session.ts:updateSession"
+   ],
+   "tokens": 2454,
+   "ms": 32
+  },
+  {
+   "task": "H5-session",
+   "query": "How is session data protected before cookie storage? updateSession sealSession seal encrypt hmacWithPassword defaults and setCookie",
+   "project": "h3",
+   "recall1": false,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "src/utils/session.ts:updateSession",
+    "src/utils/internal/iron-crypto.ts:hmacWithPassword",
+    "src/utils/session.ts:sealSession"
+   ],
+   "tokens": 2877,
+   "ms": 31
+  },
+  {
+   "task": "H5-session",
+   "query": "How is session data protected before stored in the cookie? updateSession sealSession seal encryption HMAC defaults unseal",
+   "project": "h3",
+   "recall1": false,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "src/utils/session.ts:updateSession",
+    "src/utils/session.ts:sealSession",
+    "src/utils/session.ts:getSession"
+   ],
+   "tokens": 2906,
+   "ms": 35
+  },
+  {
+   "task": "H5-session",
+   "query": "updateSession sealSession iron-crypto seal encrypt hmac setCookie",
+   "project": "h3",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "src/utils/session.ts:sealSession",
+    "src/utils/session.ts:updateSession",
+    "src/utils/cookie.ts:setCookie"
+   ],
+   "tokens": 2206,
+   "ms": 22
+  },
+  {
+   "task": "H5-session",
+   "query": "How does updateSession protect the cookie via sealSession, iron-crypto seal, encrypt, hmacWithPassword, unseal?",
+   "project": "h3",
+   "recall1": false,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "src/utils/internal/iron-crypto.ts:hmacWithPassword",
+    "src/utils/session.ts:sealSession",
+    "src/utils/session.ts:updateSession"
+   ],
+   "tokens": 2425,
+   "ms": 29
+  },
+  {
+   "task": "H5-session",
+   "query": "session cookie protection updateSession sealSession unsealSession iron-crypto seal encrypt hmac password PBKDF2",
+   "project": "h3",
+   "recall1": false,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "src/utils/session.ts:unsealSession",
+    "src/utils/session.ts:sealSession",
+    "src/utils/session.ts:updateSession"
+   ],
+   "tokens": 2768,
+   "ms": 29
+  },
+  {
+   "task": "H5-session",
+   "query": "H3 session cookie protection updateSession sealSession iron-crypto encryption HMAC",
+   "project": "h3",
+   "recall1": false,
+   "recall3": true,
+   "sufficient": false,
+   "missing": [
+    "iron"
+   ],
+   "top": [
+    "src/utils/session.ts:updateSession",
+    "src/utils/session.ts:sealSession",
+    "src/utils/session.ts:getSession"
+   ],
+   "tokens": 2598,
+   "ms": 27
+  },
+  {
+   "task": "H5-session",
+   "query": "In H3 project how is session data protected before it is stored in the cookie? updateSession sealSession setCookie iron-crypto encryption integrity",
+   "project": "h3",
+   "recall1": false,
+   "recall3": true,
+   "sufficient": false,
+   "missing": [
+    "iron"
+   ],
+   "top": [
+    "src/utils/session.ts:updateSession",
+    "src/utils/session.ts:sealSession",
+    "src/utils/cookie.ts:setCookie"
+   ],
+   "tokens": 2780,
+   "ms": 33
+  },
+  {
+   "task": "H5-session",
+   "query": "How is session data protected before it is stored in the cookie? src/utils/session.ts updateSession sealSession iron-crypto seal encryption HMAC",
+   "project": "h3",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "src/utils/session.ts:sealSession",
+    "src/utils/session.ts:updateSession",
+    "src/utils/session.ts:getSession"
+   ],
+   "tokens": 1816,
+   "ms": 35
+  },
+  {
+   "task": "H6-cors",
+   "query": "CORS preflight request handling",
+   "project": "h3",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "src/utils/cors.ts:handleCors",
+    "src/utils/json-rpc.ts:defineJsonRpcHandler",
+    "src/utils/ws.ts:toUpgradeResponse"
+   ],
+   "tokens": 1919,
+   "ms": 21
+  },
+  {
+   "task": "H6-cors",
+   "query": "How CORS preflight requests are detected and answered handleCors isPreflightRequest appendCorsPreflightHeaders cors rule handler noContent",
+   "project": "h3",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "src/utils/cors.ts:handleCors",
+    "src/utils/cors.ts:isPreflightRequest",
+    "src/utils/response.ts:noContent"
+   ],
+   "tokens": 2036,
+   "ms": 31
+  },
+  {
+   "task": "H6-cors",
+   "query": "How are CORS preflight requests answered? handleCors isPreflightRequest appendCorsPreflightHeaders route rule cors",
+   "project": "h3",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "src/utils/cors.ts:handleCors",
+    "src/utils/cors.ts:isPreflightRequest",
+    "src/utils/cors.ts:appendCorsPreflightHeaders"
+   ],
+   "tokens": 2061,
+   "ms": 27
+  },
+  {
+   "task": "H6-cors",
+   "query": "How are CORS preflight requests answered? isPreflightRequest handleCors appendCorsPreflightHeaders noContent cors rule handler",
+   "project": "h3",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "src/utils/cors.ts:handleCors",
+    "src/utils/cors.ts:isPreflightRequest",
+    "src/utils/response.ts:noContent"
+   ],
+   "tokens": 2036,
+   "ms": 26
+  },
+  {
+   "task": "H6-cors",
+   "query": "CORS preflight OPTIONS Origin Access-Control-Request-Method isPreflightRequest handleCors appendCorsPreflightHeaders noContent route rules cors middleware",
+   "project": "h3",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "src/utils/cors.ts:isPreflightRequest",
+    "src/utils/response.ts:noContent",
+    "src/utils/cors.ts:handleCors"
+   ],
+   "tokens": 1783,
+   "ms": 33
+  },
+  {
+   "task": "H6-cors",
+   "query": "How CORS preflight OPTIONS requests are detected and answered, handleCors isPreflightRequest appendCorsPreflightHeaders noContent cors route rules",
+   "project": "h3",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "src/utils/cors.ts:handleCors",
+    "src/utils/cors.ts:isPreflightRequest",
+    "src/utils/response.ts:noContent"
+   ],
+   "tokens": 2053,
+   "ms": 32
+  },
+  {
+   "task": "H6-cors",
+   "query": "How are CORS preflight OPTIONS requests answered? isPreflightRequest handleCors appendCorsPreflightHeaders cors route rules handler",
+   "project": "h3",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "src/utils/cors.ts:handleCors",
+    "src/utils/cors.ts:isPreflightRequest",
+    "src/utils/cors.ts:appendCorsPreflightHeaders"
+   ],
+   "tokens": 2061,
+   "ms": 30
+  },
+  {
+   "task": "H6-cors",
+   "query": "How does h3 answer CORS preflight requests? handleCors isPreflightRequest appendCorsPreflightHeaders route rules cors",
+   "project": "h3",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "src/utils/cors.ts:handleCors",
+    "src/utils/cors.ts:isPreflightRequest",
+    "src/utils/cors.ts:appendCorsPreflightHeaders"
+   ],
+   "tokens": 2134,
+   "ms": 27
+  },
+  {
+   "task": "H6-cors",
+   "query": "h3 CORS preflight isPreflightRequest handleCors appendCorsPreflightHeaders route rules",
+   "project": "h3",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "src/utils/cors.ts:handleCors",
+    "src/utils/cors.ts:appendCorsPreflightHeaders",
+    "src/utils/cors.ts:isPreflightRequest"
+   ],
+   "tokens": 1851,
+   "ms": 24
+  },
+  {
+   "task": "H6-cors",
+   "query": "h3 CORS preflight handleCors isPreflightRequest appendCorsPreflightHeaders noContent route rules cors",
+   "project": "h3",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "src/utils/cors.ts:handleCors",
+    "src/utils/cors.ts:isPreflightRequest",
+    "src/utils/response.ts:noContent"
+   ],
+   "tokens": 1735,
+   "ms": 24
+  },
+  {
+   "task": "H7-basic-auth",
+   "query": "basic auth check username and password",
+   "project": "h3",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "src/utils/auth.ts:requireBasicAuth",
+    "src/utils/auth.ts:basicAuth",
+    "src/rules/normalize.ts:validateBuiltinRules"
+   ],
+   "tokens": 2599,
+   "ms": 25
+  },
+  {
+   "task": "H7-basic-auth",
+   "query": "basic auth username password check",
+   "project": "h3",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "src/utils/auth.ts:requireBasicAuth",
+    "src/utils/auth.ts:basicAuth",
+    "src/rules/normalize.ts:validateBuiltinRules"
+   ],
+   "tokens": 2599,
+   "ms": 23
+  },
+  {
+   "task": "H7-basic-auth",
+   "query": "requireBasicAuth basicAuth check username password parseBasicAuth timing safe comparison",
+   "project": "h3",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "src/utils/auth.ts:requireBasicAuth",
+    "src/utils/auth.ts:basicAuth",
+    "src/rules/handlers/cors.ts:safeCorsOptions"
+   ],
+   "tokens": 2317,
+   "ms": 27
+  },
+  {
+   "task": "H7-basic-auth",
+   "query": "requireBasicAuth basicAuth assertBasicAuth parseBasicAuth timingSafeEqual username password",
+   "project": "h3",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "src/utils/auth.ts:requireBasicAuth",
+    "src/utils/auth.ts:basicAuth",
+    "src/utils/internal/auth.ts:timingSafeEqual"
+   ],
+   "tokens": 2770,
+   "ms": 23
+  },
+  {
+   "task": "H7-basic-auth",
+   "query": "How do basicAuth and requireBasicAuth parse and verify username and password, timingSafeEqual and parseBasicAuth helpers?",
+   "project": "h3",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "src/utils/auth.ts:requireBasicAuth",
+    "src/utils/auth.ts:basicAuth",
+    "src/utils/internal/auth.ts:timingSafeEqual"
+   ],
+   "tokens": 2770,
+   "ms": 28
+  },
+  {
+   "task": "H7-basic-auth",
+   "query": "basicAuth requireBasicAuth username password parseBasicAuth timing safe credentials",
+   "project": "h3",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "src/utils/auth.ts:requireBasicAuth",
+    "src/utils/auth.ts:basicAuth",
+    "src/rules/handlers/cors.ts:safeCorsOptions"
+   ],
+   "tokens": 2325,
+   "ms": 24
+  },
+  {
+   "task": "H7-basic-auth",
+   "query": "basicAuth requireBasicAuth verify username and password timing safe src/utils/internal/auth.ts",
+   "project": "h3",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "src/utils/auth.ts:requireBasicAuth",
+    "src/utils/auth.ts:basicAuth",
+    "src/utils/auth.ts:authFailed"
+   ],
+   "tokens": 2313,
+   "ms": 31
+  },
+  {
+   "task": "H7-basic-auth",
+   "query": "requireBasicAuth basicAuth username password constant time parse authorization credentials",
+   "project": "h3",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "src/utils/auth.ts:requireBasicAuth",
+    "src/utils/auth.ts:basicAuth",
+    "src/rules/normalize.ts:normalizeRouteRules"
+   ],
+   "tokens": 2108,
+   "ms": 27
+  },
+  {
+   "task": "H7-basic-auth",
+   "query": "H3 basic auth username password requireBasicAuth basicAuth parse authorization credentials",
+   "project": "h3",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "src/utils/auth.ts:requireBasicAuth",
+    "src/utils/auth.ts:basicAuth",
+    "src/utils/auth.ts:authFailed"
+   ],
+   "tokens": 2710,
+   "ms": 30
+  },
+  {
+   "task": "H7-basic-auth",
+   "query": "How does basic auth check username and password? requireBasicAuth basicAuth parseBasicAuth timing safe comparison",
+   "project": "h3",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "src/utils/auth.ts:requireBasicAuth",
+    "src/utils/auth.ts:basicAuth"
+   ],
+   "tokens": 1758,
+   "ms": 29
+  },
+  {
+   "task": "H7-basic-auth",
+   "query": "How does H3 Basic Auth check the username and password? requireBasicAuth basicAuth timingSafeEqual src/utils/auth.ts internal/auth.ts",
+   "project": "h3",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "src/utils/auth.ts:requireBasicAuth",
+    "src/utils/auth.ts:basicAuth",
+    "src/utils/internal/auth.ts:timingSafeEqual"
+   ],
+   "tokens": 2392,
+   "ms": 31
+  },
+  {
+   "task": "H8-chunked",
+   "query": "chunked cookies setChunkedCookie getChunkedCookie",
+   "project": "h3",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "src/utils/cookie.ts:getChunkedCookie",
+    "src/utils/cookie.ts:setChunkedCookie",
+    "src/utils/cookie.ts:chunkCookieName"
+   ],
+   "tokens": 2412,
+   "ms": 20
+  },
+  {
+   "task": "H8-chunked",
+   "query": "chunked cookies set and read large cookie value split into chunks",
+   "project": "h3",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "src/utils/cookie.ts:setChunkedCookie",
+    "src/utils/cookie.ts:splitCookieValue",
+    "src/utils/cookie.ts:deleteChunkedCookie"
+   ],
+   "tokens": 3014,
+   "ms": 30
+  },
+  {
+   "task": "H8-chunked",
+   "query": "chunked cookies set and read back large cookie value",
+   "project": "h3",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "src/utils/cookie.ts:setChunkedCookie",
+    "src/utils/session.ts:getSession",
+    "src/utils/proxy.ts:proxy"
+   ],
+   "tokens": 2454,
+   "ms": 31
+  },
+  {
+   "task": "H8-chunked",
+   "query": "chunked cookies set and read large cookie value",
+   "project": "h3",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "src/utils/cookie.ts:setChunkedCookie",
+    "src/utils/cookie.ts:splitCookieValue",
+    "src/utils/cookie.ts:deleteChunkedCookie"
+   ],
+   "tokens": 3015,
+   "ms": 26
+  },
+  {
+   "task": "H8-chunked",
+   "query": "setChunkedCookie getChunkedCookie oversized cookie chunk count",
+   "project": "h3",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "src/utils/cookie.ts:getChunkedCookie",
+    "src/utils/cookie.ts:setChunkedCookie",
+    "src/utils/cookie.ts:splitCookieValue"
+   ],
+   "tokens": 2334,
+   "ms": 22
+  },
+  {
+   "task": "H8-chunked",
+   "query": "chunked cookie values too large setChunkedCookie getChunkedCookie split reassemble and session",
+   "project": "h3",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "src/utils/cookie.ts:setChunkedCookie",
+    "src/utils/cookie.ts:getChunkedCookie",
+    "src/utils/cookie.ts:splitCookieValue"
+   ],
+   "tokens": 2430,
+   "ms": 28
+  },
+  {
+   "task": "H8-chunked",
+   "query": "H3 large cookie values chunked cookies setChunkedCookie getChunkedCookie storage splitting reconstruction src/utils/cookie.ts",
+   "project": "h3",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "src/utils/cookie.ts:setChunkedCookie",
+    "src/utils/cookie.ts:getChunkedCookie"
+   ],
+   "tokens": 2293,
+   "ms": 34
+  },
+  {
+   "task": "H8-chunked",
+   "query": "chunked cookies setChunkedCookie getChunkedCookie oversized splitting and reassembly",
+   "project": "h3",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "src/utils/cookie.ts:setChunkedCookie",
+    "src/utils/cookie.ts:getChunkedCookie",
+    "src/utils/cookie.ts:splitCookieValue"
+   ],
+   "tokens": 2430,
+   "ms": 23
+  },
+  {
+   "task": "H8-chunked",
+   "query": "setChunkedCookie getChunkedCookie deleteChunkedCookie split oversized cookie value numbered chunks reassemble",
+   "project": "h3",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "src/utils/cookie.ts:setChunkedCookie",
+    "src/utils/cookie.ts:getChunkedCookie",
+    "src/utils/cookie.ts:deleteChunkedCookie"
+   ],
+   "tokens": 2802,
+   "ms": 29
+  },
+  {
+   "task": "H8-chunked",
+   "query": "H3 oversized cookie storage and reassembly setChunkedCookie getChunkedCookie deleteChunkedCookie",
+   "project": "h3",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "src/utils/cookie.ts:setChunkedCookie",
+    "src/utils/cookie.ts:deleteChunkedCookie",
+    "src/utils/cookie.ts:getChunkedCookie"
+   ],
+   "tokens": 2730,
+   "ms": 26
+  },
+  {
+   "task": "H8-chunked",
+   "query": "h3 src/utils/cookie.ts setChunkedCookie getChunkedCookie split oversized cookie value",
+   "project": "h3",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "src/utils/cookie.ts:setChunkedCookie",
+    "src/utils/cookie.ts:getChunkedCookie",
+    "src/response.ts:prepareResponse"
+   ],
+   "tokens": 2715,
+   "ms": 28
+  },
+  {
+   "task": "H8-chunked",
+   "query": "h3 src/utils/cookie.ts setChunkedCookie getChunkedCookie large cookie values",
+   "project": "h3",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "src/utils/cookie.ts:getChunkedCookie",
+    "src/utils/cookie.ts:setChunkedCookie"
+   ],
+   "tokens": 1821,
+   "ms": 23
+  },
+  {
+   "task": "H9-static",
+   "query": "serveStatic precompressed file selection by Accept-Encoding",
+   "project": "h3",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "src/utils/static.ts:serveStatic",
+    "src/rules/handlers/_at-target.ts:prepareTargetPathCheck",
+    "src/response.ts:prepareResponseBody"
+   ],
+   "tokens": 3335,
+   "ms": 28
+  },
+  {
+   "task": "H9-static",
+   "query": "serveStatic precompressed file selection Accept-Encoding",
+   "project": "h3",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "src/utils/static.ts:serveStatic",
+    "src/rules/handlers/_at-target.ts:prepareTargetPathCheck",
+    "src/response.ts:prepareResponseBody"
+   ],
+   "tokens": 3335,
+   "ms": 24
+  },
+  {
+   "task": "H9-static",
+   "query": "serveStatic precompressed file Accept-Encoding",
+   "project": "h3",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "src/utils/static.ts:serveStatic",
+    "src/rules/handlers/_at-target.ts:prepareTargetPathCheck",
+    "src/utils/static.ts:parseAcceptEncoding"
+   ],
+   "tokens": 3208,
+   "ms": 22
+  },
+  {
+   "task": "H9-static",
+   "query": "How does serveStatic choose a precompressed file from Accept-Encoding? serveStatic encoding suffix getMeta and tests",
+   "project": "h3",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "src/utils/static.ts:serveStatic",
+    "src/rules/handlers/_at-target.ts:prepareTargetPathCheck",
+    "src/utils/json-rpc.ts:defineJsonRpcHandler"
+   ],
+   "tokens": 3010,
+   "ms": 29
+  },
+  {
+   "task": "H9-static",
+   "query": "How does serveStatic choose a precompressed file for Accept-Encoding?",
+   "project": "h3",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "src/utils/static.ts:serveStatic",
+    "src/rules/handlers/_at-target.ts:prepareTargetPathCheck",
+    "src/response.ts:prepareResponseBody"
+   ],
+   "tokens": 3335,
+   "ms": 24
+  },
+  {
+   "task": "H9-static",
+   "query": "serveStatic Accept-Encoding choose precompressed file encodings getMeta getContents",
+   "project": "h3",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "src/utils/static.ts:serveStatic"
+   ],
+   "tokens": 2632,
+   "ms": 23
+  },
+  {
+   "task": "H9-static",
+   "query": "serveStatic Accept-Encoding precompressed encodings getMeta",
+   "project": "h3",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "src/utils/static.ts:serveStatic",
+    "src/rules/handlers/_at-target.ts:prepareTargetPathCheck"
+   ],
+   "tokens": 3161,
+   "ms": 21
+  },
+  {
+   "task": "H9-static",
+   "query": "In h3 src/utils/static.ts, how does serveStatic select precompressed files from Accept-Encoding, including getMeta and index fallback?",
+   "project": "h3",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "src/utils/static.ts:serveStatic",
+    "src/rules/handlers/cache.ts:createCacheRuleHandler"
+   ],
+   "tokens": 3204,
+   "ms": 36
+  },
+  {
+   "task": "H9-static",
+   "query": "serveStatic choose precompressed file Accept-Encoding encodings getMeta",
+   "project": "h3",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "src/utils/static.ts:serveStatic",
+    "src/rules/handlers/_at-target.ts:prepareTargetPathCheck",
+    "src/response.ts:prepareResponseBody"
+   ],
+   "tokens": 3335,
+   "ms": 25
+  },
+  {
+   "task": "H9-static",
+   "query": "How does serveStatic in H3 src/utils/static.ts choose a precompressed file for Accept-Encoding?",
+   "project": "h3",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "src/utils/static.ts:serveStatic",
+    "src/event.ts:H3Event.constructor",
+    "src/rules/cache.ts:createOcacheRuleHandler"
+   ],
+   "tokens": 3438,
+   "ms": 30
+  },
+  {
+   "task": "H10-proxy",
+   "query": "proxyRequest forwarded request headers filter",
+   "project": "h3",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "src/utils/proxy.ts:proxyRequest",
+    "src/utils/proxy.ts:getProxyRequestHeaders",
+    "src/utils/proxy.ts:fetchWithEvent"
+   ],
+   "tokens": 3113,
+   "ms": 23
+  },
+  {
+   "task": "H10-proxy",
+   "query": "proxyRequest forwarded request headers",
+   "project": "h3",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "src/utils/proxy.ts:proxyRequest",
+    "src/utils/proxy.ts:getProxyRequestHeaders",
+    "src/utils/internal/proxy.ts:applyXForwardedHeaders"
+   ],
+   "tokens": 3092,
+   "ms": 21
+  },
+  {
+   "task": "H10-proxy",
+   "query": "proxyRequest getProxyRequestHeaders mergeHeaders request ignore headers src/utils/proxy.ts",
+   "project": "h3",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "src/utils/proxy.ts:getProxyRequestHeaders",
+    "src/utils/proxy.ts:proxyRequest",
+    "src/response.ts:mergeHeaders"
+   ],
+   "tokens": 2472,
+   "ms": 27
+  },
+  {
+   "task": "H10-proxy",
+   "query": "proxyRequest getProxyRequestHeaders ignored request headers merge fetch target",
+   "project": "h3",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "src/utils/proxy.ts:proxyRequest",
+    "src/utils/proxy.ts:getProxyRequestHeaders",
+    "src/utils/proxy.ts:proxy"
+   ],
+   "tokens": 3076,
+   "ms": 29
+  },
+  {
+   "task": "H10-proxy",
+   "query": "proxyRequest getProxyRequestHeaders forwarded request headers filter merge",
+   "project": "h3",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "src/utils/proxy.ts:proxyRequest",
+    "src/utils/proxy.ts:getProxyRequestHeaders",
+    "src/utils/proxy.ts:fetchWithEvent"
+   ],
+   "tokens": 3163,
+   "ms": 25
+  },
+  {
+   "task": "H10-proxy",
+   "query": "proxyRequest which request headers forwarded target getProxyRequestHeaders ignored headers opts headers merge",
+   "project": "h3",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "src/utils/proxy.ts:proxyRequest",
+    "src/utils/proxy.ts:getProxyRequestHeaders",
+    "src/utils/proxy.ts:proxy"
+   ],
+   "tokens": 3147,
+   "ms": 29
+  },
+  {
+   "task": "H10-proxy",
+   "query": "proxyRequest getProxyRequestHeaders request headers ignored forwarded merge target fetch",
+   "project": "h3",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "src/utils/proxy.ts:proxyRequest",
+    "src/utils/proxy.ts:getProxyRequestHeaders",
+    "src/utils/proxy.ts:proxy"
+   ],
+   "tokens": 3107,
+   "ms": 30
+  },
+  {
+   "task": "H10-proxy",
+   "query": "proxyRequest getProxyRequestHeaders proxy request forwarded header filter",
+   "project": "h3",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "src/utils/proxy.ts:getProxyRequestHeaders",
+    "src/utils/proxy.ts:proxyRequest",
+    "src/utils/proxy.ts:proxy"
+   ],
+   "tokens": 2419,
+   "ms": 24
+  },
+  {
+   "task": "H10-proxy",
+   "query": "proxyRequest request headers getProxyRequestHeaders H3 src/utils/proxy.ts",
+   "project": "h3",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "src/utils/proxy.ts:getProxyRequestHeaders",
+    "src/utils/proxy.ts:proxyRequest",
+    "src/rules/cache.ts:createOcacheRuleHandler"
+   ],
+   "tokens": 2471,
+   "ms": 25
+  },
+  {
+   "task": "H10-proxy",
+   "query": "h3 proxyRequest getProxyRequestHeaders mergeHeaders ignored request headers target",
+   "project": "h3",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "src/utils/proxy.ts:proxyRequest",
+    "src/utils/proxy.ts:getProxyRequestHeaders",
+    "src/response.ts:mergeHeaders"
+   ],
+   "tokens": 3178,
+   "ms": 26
+  },
+  {
+   "task": "H10-proxy",
+   "query": "proxyRequest getProxyRequestHeaders request headers filter mergeHeaders",
+   "project": "h3",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "src/utils/proxy.ts:proxyRequest",
+    "src/utils/proxy.ts:getProxyRequestHeaders",
+    "src/utils/internal/proxy.ts:mergeHeaders"
+   ],
+   "tokens": 3203,
+   "ms": 22
+  },
+  {
+   "task": "L1-cpu",
+   "query": "container CPU percentage calculation from stats",
+   "project": "lazydocker",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "pkg/commands/container_stats.go:CalculateContainerCPUPercentage",
+    "pkg/commands/docker.go:CreateClientStatMonitor",
+    "pkg/commands/container_stats.go:CalculateContainerMemoryUsage"
+   ],
+   "tokens": 1374,
+   "ms": 48
+  },
+  {
+   "task": "L1-cpu",
+   "query": "container CPU percentage calculation",
+   "project": "lazydocker",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "pkg/commands/container_stats.go:CalculateContainerCPUPercentage",
+    "pkg/commands/docker.go:CreateClientStatMonitor",
+    "pkg/commands/container_stats.go:CalculateContainerMemoryUsage"
+   ],
+   "tokens": 1374,
+   "ms": 14
+  },
+  {
+   "task": "L1-cpu",
+   "query": "calculate container CPU percentage from Docker CPUStats PreCPUStats OnlineCPUs and display CPU graph",
+   "project": "lazydocker",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "pkg/commands/container_stats.go:CalculateContainerCPUPercentage",
+    "pkg/config/app_config.go:GetDefaultConfig",
+    "pkg/commands/docker.go:CreateClientStatMonitor"
+   ],
+   "tokens": 678,
+   "ms": 21
+  },
+  {
+   "task": "L1-cpu",
+   "query": "calculate container CPU percentage from Docker stats CPU usage system usage online CPUs",
+   "project": "lazydocker",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "pkg/commands/container_stats.go:CalculateContainerCPUPercentage",
+    "pkg/commands/docker.go:CreateClientStatMonitor",
+    "pkg/commands/container_stats.go:CalculateContainerMemoryUsage"
+   ],
+   "tokens": 1207,
+   "ms": 23
+  },
+  {
+   "task": "L1-cpu",
+   "query": "How is a Docker container's CPU percentage calculated from stats CPU delta system delta online CPUs, and where is it sampled and displayed?",
+   "project": "lazydocker",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "pkg/commands/container_stats.go:CalculateContainerCPUPercentage",
+    "pkg/commands/docker.go:CreateClientStatMonitor",
+    "pkg/config/app_config.go:GetDefaultConfig"
+   ],
+   "tokens": 1054,
+   "ms": 27
+  },
+  {
+   "task": "L1-cpu",
+   "query": "container CPU percentage calculate CPUPercent calculateCPUPercent cpuDelta systemDelta Docker stats and display",
+   "project": "lazydocker",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "pkg/commands/container_stats.go:CalculateContainerCPUPercentage",
+    "pkg/commands/docker.go:CreateClientStatMonitor",
+    "pkg/config/app_config.go:GetDefaultConfig"
+   ],
+   "tokens": 1400,
+   "ms": 22
+  },
+  {
+   "task": "L1-cpu",
+   "query": "container CPU percentage calculate CPU percent stats cpuDelta systemDelta online CPUs",
+   "project": "lazydocker",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "pkg/commands/container_stats.go:CalculateContainerCPUPercentage",
+    "pkg/commands/docker.go:CreateClientStatMonitor",
+    "pkg/commands/container_stats.go:CalculateContainerMemoryUsage"
+   ],
+   "tokens": 1374,
+   "ms": 22
+  },
+  {
+   "task": "L1-cpu",
+   "query": "container CPU percentage calculate CPUPercent cpuDelta systemDelta OnlineCPUs Docker stats CPU graph",
+   "project": "lazydocker",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "pkg/commands/container_stats.go:CalculateContainerCPUPercentage",
+    "pkg/config/app_config.go:GetDefaultConfig",
+    "pkg/commands/docker.go:CreateClientStatMonitor"
+   ],
+   "tokens": 678,
+   "ms": 21
+  },
+  {
+   "task": "L1-cpu",
+   "query": "Lazydocker container CPU percentage calculation CPUPercent CPU usage delta system delta online CPUs calculate CPU stats",
+   "project": "lazydocker",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "pkg/commands/container_stats.go:CalculateContainerCPUPercentage",
+    "pkg/commands/docker.go:CreateClientStatMonitor"
+   ],
+   "tokens": 871,
+   "ms": 26
+  },
+  {
+   "task": "L1-cpu",
+   "query": "How is a container's CPU percentage calculated in lazydocker? CPUPercent cpuDelta systemDelta OnlineCPUs",
+   "project": "lazydocker",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "pkg/commands/container_stats.go:CalculateContainerCPUPercentage",
+    "pkg/gui/presentation/containers.go:GetContainerDisplayStrings",
+    "pkg/commands/docker.go:CreateClientStatMonitor"
+   ],
+   "tokens": 818,
+   "ms": 18
+  },
+  {
+   "task": "L1-cpu",
+   "query": "lazydocker container CPU percentage calculation calculateCPUPercent CPUStats PreCPUStats",
+   "project": "lazydocker",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "pkg/commands/container_stats.go:CalculateContainerCPUPercentage",
+    "pkg/commands/docker.go:CreateClientStatMonitor",
+    "pkg/commands/container_stats.go:CalculateContainerMemoryUsage"
+   ],
+   "tokens": 1200,
+   "ms": 17
+  },
+  {
+   "task": "L2-stats",
+   "query": "container stats collection and history over time",
+   "project": "lazydocker",
+   "recall1": false,
+   "recall3": false,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "pkg/gui/gui.go:monitorContainerStats",
+    "pkg/commands/container_stats.go:eraseOldHistory",
+    "pkg/gui/presentation/container_stats.go:RenderStats"
+   ],
+   "tokens": 1740,
+   "ms": 19
+  },
+  {
+   "task": "L2-stats",
+   "query": "container live stats collected and stored over time",
+   "project": "lazydocker",
+   "recall1": false,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "pkg/gui/gui.go:monitorContainerStats",
+    "pkg/commands/docker.go:CreateClientStatMonitor",
+    "pkg/gui/container_logs.go:writeContainerLogs"
+   ],
+   "tokens": 2140,
+   "ms": 20
+  },
+  {
+   "task": "L2-stats",
+   "query": "container stats collected and stored over time",
+   "project": "lazydocker",
+   "recall1": false,
+   "recall3": false,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "pkg/gui/gui.go:monitorContainerStats",
+    "pkg/gui/custom_commands.go:createCommandMenu",
+    "pkg/config/app_config.go:GetDefaultConfig"
+   ],
+   "tokens": 2193,
+   "ms": 20
+  },
+  {
+   "task": "L2-stats",
+   "query": "container live Docker ContainerStats streaming JSON collection goroutine and in-memory stats history retention and refresh",
+   "project": "lazydocker",
+   "recall1": false,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "pkg/commands/container_stats.go:ContainerStats",
+    "pkg/commands/docker.go:CreateClientStatMonitor",
+    "pkg/gui/gui.go:monitorContainerStats"
+   ],
+   "tokens": 2949,
+   "ms": 29
+  },
+  {
+   "task": "L2-stats",
+   "query": "How are a container's live stats collected, streamed from Docker, kept in rolling history, and displayed? ContainerStats",
+   "project": "lazydocker",
+   "recall1": false,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "pkg/commands/container_stats.go:ContainerStats",
+    "pkg/gui/gui.go:monitorContainerStats",
+    "pkg/commands/docker.go:CreateClientStatMonitor"
+   ],
+   "tokens": 2769,
+   "ms": 25
+  },
+  {
+   "task": "L2-stats",
+   "query": "How are container live stats collected with Docker ContainerStats stream, kept in rolling memory history with retention and graphed, started and stopped?",
+   "project": "lazydocker",
+   "recall1": false,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "pkg/commands/container_stats.go:ContainerStats",
+    "pkg/commands/docker.go:CreateClientStatMonitor",
+    "pkg/config/app_config.go:GetDefaultConfig"
+   ],
+   "tokens": 2789,
+   "ms": 35
+  },
+  {
+   "task": "L2-stats",
+   "query": "container live stats Docker ContainerStats stream JSON collect append history max retention CPU memory graph",
+   "project": "lazydocker",
+   "recall1": false,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "pkg/commands/container_stats.go:ContainerStats",
+    "pkg/commands/docker.go:CreateClientStatMonitor",
+    "pkg/config/app_config.go:GetDefaultConfig"
+   ],
+   "tokens": 2819,
+   "ms": 32
+  },
+  {
+   "task": "L2-stats",
+   "query": "container live stats Docker ContainerStats streaming collection refresh goroutine StatsHistory rolling buffer CPU memory graphs StartStats StopStats",
+   "project": "lazydocker",
+   "recall1": false,
+   "recall3": false,
+   "sufficient": false,
+   "missing": [
+    "appendStats"
+   ],
+   "top": [
+    "pkg/commands/container_stats.go:ContainerStats",
+    "pkg/config/app_config.go:GetDefaultConfig",
+    "pkg/gui/gui.go:monitorContainerStats"
+   ],
+   "tokens": 2581,
+   "ms": 35
+  },
+  {
+   "task": "L2-stats",
+   "query": "container live stats Docker ContainerStats streaming CPU memory history retention stats graph samples",
+   "project": "lazydocker",
+   "recall1": false,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "pkg/commands/container_stats.go:ContainerStats",
+    "pkg/commands/docker.go:CreateClientStatMonitor",
+    "pkg/config/app_config.go:GetDefaultConfig"
+   ],
+   "tokens": 2961,
+   "ms": 29
+  },
+  {
+   "task": "L2-stats",
+   "query": "lazydocker container live Docker stats collection streaming CPU memory stats history append retention",
+   "project": "lazydocker",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "pkg/commands/docker.go:CreateClientStatMonitor",
+    "main.go:main",
+    "pkg/config/app_config.go:GetDefaultConfig"
+   ],
+   "tokens": 2237,
+   "ms": 29
+  },
+  {
+   "task": "L2-stats",
+   "query": "lazydocker container live stats Docker ContainerStats streaming goroutine StatsHistory sample retention graph",
+   "project": "lazydocker",
+   "recall1": false,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "pkg/commands/container_stats.go:ContainerStats",
+    "pkg/commands/container_stats.go:appendStats",
+    "pkg/gui/gui.go:monitorContainerStats"
+   ],
+   "tokens": 2657,
+   "ms": 28
+  },
+  {
+   "task": "L2-stats",
+   "query": "In lazydocker, container live stats collection Docker ContainerStats stream refresh history retention rolling graph GetStats",
+   "project": "lazydocker",
+   "recall1": false,
+   "recall3": false,
+   "sufficient": false,
+   "missing": [
+    "appendStats"
+   ],
+   "top": [
+    "pkg/commands/container_stats.go:ContainerStats"
+   ],
+   "tokens": 1932,
+   "ms": 30
+  },
+  {
+   "task": "L3-host",
+   "query": "docker host connection DOCKER_HOST client creation",
+   "project": "lazydocker",
+   "recall1": false,
+   "recall3": false,
+   "sufficient": false,
+   "missing": [
+    "DOCKER_CONTEXT"
+   ],
+   "top": [
+    "pkg/commands/docker.go:newDockerClient",
+    "pkg/commands/docker.go:NewDockerCommand",
+    "pkg/commands/ssh/ssh.go:createDockerHostTunnel"
+   ],
+   "tokens": 1076,
+   "ms": 16
+  },
+  {
+   "task": "L3-host",
+   "query": "Docker host connection DOCKER_HOST docker client creation",
+   "project": "lazydocker",
+   "recall1": false,
+   "recall3": false,
+   "sufficient": false,
+   "missing": [
+    "DOCKER_CONTEXT"
+   ],
+   "top": [
+    "pkg/commands/docker.go:newDockerClient",
+    "pkg/commands/docker.go:NewDockerCommand",
+    "pkg/commands/ssh/ssh.go:createDockerHostTunnel"
+   ],
+   "tokens": 1076,
+   "ms": 16
+  },
+  {
+   "task": "L3-host",
+   "query": "How does lazydocker decide which Docker host to connect to? Docker client initialization, DOCKER_HOST, DOCKER_CONTEXT, active context, default socket, command-line flags",
+   "project": "lazydocker",
+   "recall1": false,
+   "recall3": false,
+   "sufficient": false,
+   "missing": [
+    "docker\\.go",
+    "determineDockerHost",
+    "DOCKER_HOST",
+    "DOCKER_CONTEXT"
+   ],
+   "top": [
+    "pkg/i18n/english.go:englishSet",
+    "pkg/commands/ssh/ssh.go:createDockerHostTunnel",
+    "pkg/i18n/spanish.go:spanishSet"
+   ],
+   "tokens": 3318,
+   "ms": 30
+  },
+  {
+   "task": "L3-host",
+   "query": "How does lazydocker select Docker daemon host endpoint DOCKER_HOST Docker context NewClient connection helper",
+   "project": "lazydocker",
+   "recall1": false,
+   "recall3": false,
+   "sufficient": false,
+   "missing": [
+    "DOCKER_CONTEXT"
+   ],
+   "top": [
+    "pkg/commands/ssh/ssh.go:createDockerHostTunnel",
+    "main.go:main",
+    "pkg/commands/docker.go:newDockerClient"
+   ],
+   "tokens": 1759,
+   "ms": 24
+  },
+  {
+   "task": "L3-host",
+   "query": "Docker host selection precedence DOCKER_HOST DOCKER_CONTEXT docker context NewClientWithOpts default socket",
+   "project": "lazydocker",
+   "recall1": false,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "pkg/commands/ssh/ssh.go:HandleSSHDockerHost",
+    "pkg/commands/docker.go:determineDockerHost",
+    "pkg/commands/ssh/ssh.go:createDockerHostTunnel"
+   ],
+   "tokens": 2506,
+   "ms": 21
+  },
+  {
+   "task": "L3-host",
+   "query": "How does lazydocker decide which Docker daemon host to connect to? DOCKER_HOST DOCKER_CONTEXT Docker client initialization",
+   "project": "lazydocker",
+   "recall1": false,
+   "recall3": true,
+   "sufficient": false,
+   "missing": [
+    "DOCKER_CONTEXT"
+   ],
+   "top": [
+    "pkg/commands/docker.go:newDockerClient",
+    "pkg/commands/ssh/ssh.go:createDockerHostTunnel",
+    "pkg/commands/docker.go:determineDockerHost"
+   ],
+   "tokens": 1372,
+   "ms": 22
+  },
+  {
+   "task": "L3-host",
+   "query": "lazydocker Docker daemon host selection DOCKER_HOST DOCKER_CONTEXT resolve Docker endpoint client initialization NewDockerCommand",
+   "project": "lazydocker",
+   "recall1": false,
+   "recall3": false,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "pkg/commands/docker.go:NewDockerCommand"
+   ],
+   "tokens": 1930,
+   "ms": 25
+  },
+  {
+   "task": "L3-host",
+   "query": "How does lazydocker choose Docker host endpoint DOCKER_HOST Docker context config client initialization default socket",
+   "project": "lazydocker",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "pkg/commands/docker.go:determineDockerHost",
+    "pkg/i18n/english.go:englishSet",
+    "pkg/commands/docker.go:newDockerClient"
+   ],
+   "tokens": 1647,
+   "ms": 25
+  },
+  {
+   "task": "L3-host",
+   "query": "lazydocker how decides which Docker host endpoint connect DOCKER_HOST DOCKER_CONTEXT NewClientWithOpts docker context",
+   "project": "lazydocker",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "pkg/commands/docker.go:determineDockerHost",
+    "pkg/commands/ssh/ssh.go:createDockerHostTunnel",
+    "pkg/commands/docker.go:newDockerClient"
+   ],
+   "tokens": 2016,
+   "ms": 19
+  },
+  {
+   "task": "L3-host",
+   "query": "lazydocker Docker host selection DOCKER_HOST Docker context default socket Docker client startup",
+   "project": "lazydocker",
+   "recall1": false,
+   "recall3": false,
+   "sufficient": false,
+   "missing": [
+    "determineDockerHost",
+    "DOCKER_CONTEXT"
+   ],
+   "top": [
+    "pkg/commands/ssh/ssh.go:createDockerHostTunnel",
+    "pkg/i18n/english.go:englishSet",
+    "pkg/commands/ssh/ssh.go:HandleSSHDockerHost"
+   ],
+   "tokens": 1746,
+   "ms": 24
+  },
+  {
+   "task": "L3-host",
+   "query": "lazydocker Docker host selection DOCKER_HOST DOCKER_CONTEXT NewClientWithOpts default socket",
+   "project": "lazydocker",
+   "recall1": false,
+   "recall3": false,
+   "sufficient": false,
+   "missing": [
+    "DOCKER_CONTEXT"
+   ],
+   "top": [
+    "pkg/commands/ssh/ssh.go:createDockerHostTunnel",
+    "pkg/i18n/english.go:englishSet",
+    "pkg/commands/docker.go:newDockerClient"
+   ],
+   "tokens": 1754,
+   "ms": 21
+  },
+  {
+   "task": "L4-config",
+   "query": "load user config file and merge with defaults",
+   "project": "lazydocker",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "pkg/config/app_config.go:loadUserConfigWithDefaults",
+    "pkg/config/app_config.go:loadUserConfig",
+    "pkg/config/app_config.go:NewAppConfig"
+   ],
+   "tokens": 1639,
+   "ms": 18
+  },
+  {
+   "task": "L4-config",
+   "query": "Where is user config.yml loaded at startup and how is YAML combined with defaults GetDefaultConfig LoadUserConfig config directory XDG",
+   "project": "lazydocker",
+   "recall1": false,
+   "recall3": true,
+   "sufficient": false,
+   "missing": [
+    "config\\.yml"
+   ],
+   "top": [
+    "pkg/config/app_config.go:GetDefaultConfig",
+    "main.go:main",
+    "pkg/config/app_config.go:loadUserConfig"
+   ],
+   "tokens": 2731,
+   "ms": 26
+  },
+  {
+   "task": "L4-config",
+   "query": "where is user config config.yml loaded at startup and unmarshaled over defaults, config directory override",
+   "project": "lazydocker",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": false,
+   "missing": [
+    "GetDefaultConfig"
+   ],
+   "top": [
+    "pkg/config/app_config.go:loadUserConfig",
+    "pkg/config/app_config.go:NewAppConfig",
+    "pkg/config/app_config.go:loadUserConfigWithDefaults"
+   ],
+   "tokens": 1618,
+   "ms": 22
+  },
+  {
+   "task": "L4-config",
+   "query": "Where is the user config.yml loaded and how is it combined with defaults? LoadUserConfig, GetDefaultConfig, YAML unmarshal config directory precedence",
+   "project": "lazydocker",
+   "recall1": false,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "pkg/config/app_config.go:GetDefaultConfig",
+    "pkg/config/app_config.go:loadUserConfig",
+    "main.go:main"
+   ],
+   "tokens": 2956,
+   "ms": 26
+  },
+  {
+   "task": "L4-config",
+   "query": "Where is the user's config file config.yml loaded and merged combined with default configuration? LoadUserConfig GetDefaultConfig YAML unmarshal",
+   "project": "lazydocker",
+   "recall1": false,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "pkg/config/app_config.go:GetDefaultConfig",
+    "pkg/config/app_config.go:loadUserConfig",
+    "pkg/config/app_config.go:loadUserConfigWithDefaults"
+   ],
+   "tokens": 2988,
+   "ms": 25
+  },
+  {
+   "task": "L4-config",
+   "query": "Where is the user's config.yml loaded and how is user YAML combined with the defaults? LoadUserConfig GetDefaultConfig config directory unmarshal",
+   "project": "lazydocker",
+   "recall1": false,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "pkg/config/app_config.go:GetDefaultConfig",
+    "pkg/config/app_config.go:loadUserConfig",
+    "main.go:main"
+   ],
+   "tokens": 2956,
+   "ms": 23
+  },
+  {
+   "task": "L4-config",
+   "query": "Where does lazydocker load the user config.yml (LoadUserConfig, config directory) and merge or unmarshal it over defaults?",
+   "project": "lazydocker",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": false,
+   "missing": [
+    "GetDefaultConfig"
+   ],
+   "top": [
+    "pkg/config/app_config.go:loadUserConfig",
+    "pkg/config/app_config.go:NewAppConfig",
+    "pkg/config/app_config.go:loadUserConfigWithDefaults"
+   ],
+   "tokens": 1583,
+   "ms": 25
+  },
+  {
+   "task": "L4-config",
+   "query": "lazydocker user config config.yml path loaded YAML unmarshal into defaults NewAppConfig GetDefaultConfig LoadUserConfig",
+   "project": "lazydocker",
+   "recall1": false,
+   "recall3": true,
+   "sufficient": false,
+   "missing": [
+    "config\\.yml"
+   ],
+   "top": [
+    "pkg/config/app_config.go:GetDefaultConfig",
+    "pkg/config/app_config.go:NewAppConfig",
+    "pkg/config/app_config.go:loadUserConfig"
+   ],
+   "tokens": 3144,
+   "ms": 23
+  },
+  {
+   "task": "L4-config",
+   "query": "lazydocker load user config config.yml defaults GetDefaultConfig LoadUserConfig yaml unmarshal merge startup",
+   "project": "lazydocker",
+   "recall1": false,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "pkg/config/app_config.go:GetDefaultConfig",
+    "pkg/config/app_config.go:loadUserConfig",
+    "pkg/config/app_config.go:loadUserConfigWithDefaults"
+   ],
+   "tokens": 2822,
+   "ms": 26
+  },
+  {
+   "task": "L4-config",
+   "query": "lazydocker user config config.yml LoadUserConfig merging defaults default config yaml unmarshal",
+   "project": "lazydocker",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": false,
+   "missing": [
+    "GetDefaultConfig"
+   ],
+   "top": [
+    "pkg/config/app_config.go:loadUserConfig",
+    "pkg/gui/project_panel.go:creditsStr",
+    "pkg/config/app_config.go:loadUserConfigWithDefaults"
+   ],
+   "tokens": 1532,
+   "ms": 20
+  },
+  {
+   "task": "L5-events",
+   "query": "how does the UI learn that containers changed and refresh (docker events, monitoring, refresh containers)",
+   "project": "lazydocker",
+   "recall1": false,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "pkg/gui/gui.go:Run",
+    "pkg/gui/gui.go:listenForEvents",
+    "pkg/commands/docker.go:GetContainers"
+   ],
+   "tokens": 3052,
+   "ms": 25
+  },
+  {
+   "task": "L5-events",
+   "query": "how UI learns containers changed and refreshes (docker events, monitoring, refresh)",
+   "project": "lazydocker",
+   "recall1": false,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "pkg/gui/gui.go:Run",
+    "pkg/gui/gui.go:listenForEvents",
+    "pkg/commands/docker.go:GetContainers"
+   ],
+   "tokens": 3052,
+   "ms": 26
+  },
+  {
+   "task": "L5-events",
+   "query": "container change events monitoring refresh UI",
+   "project": "lazydocker",
+   "recall1": false,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "pkg/gui/gui.go:Run",
+    "pkg/gui/gui.go:listenForEvents",
+    "pkg/commands/docker.go:GetContainers"
+   ],
+   "tokens": 3077,
+   "ms": 22
+  },
+  {
+   "task": "L5-events",
+   "query": "container change events refresh UI (docker events monitoring, refresh containers)",
+   "project": "lazydocker",
+   "recall1": false,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "pkg/gui/gui.go:Run",
+    "pkg/gui/gui.go:listenForEvents",
+    "pkg/commands/docker.go:GetContainers"
+   ],
+   "tokens": 2992,
+   "ms": 22
+  },
+  {
+   "task": "L5-events",
+   "query": "container change events refresh UI (docker events monitoring)",
+   "project": "lazydocker",
+   "recall1": false,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "pkg/gui/gui.go:Run",
+    "pkg/gui/gui.go:listenForEvents",
+    "pkg/commands/docker.go:GetContainers"
+   ],
+   "tokens": 2992,
+   "ms": 22
+  },
+  {
+   "task": "L5-events",
+   "query": "container change events refresh UI",
+   "project": "lazydocker",
+   "recall1": false,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "pkg/gui/gui.go:Run",
+    "pkg/gui/gui.go:listenForEvents",
+    "pkg/commands/docker.go:GetContainers"
+   ],
+   "tokens": 3077,
+   "ms": 19
+  },
+  {
+   "task": "L5-events",
+   "query": "container change events trigger UI refresh",
+   "project": "lazydocker",
+   "recall1": false,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "pkg/gui/gui.go:Run",
+    "pkg/gui/gui.go:listenForEvents",
+    "pkg/commands/docker.go:GetContainers"
+   ],
+   "tokens": 3012,
+   "ms": 22
+  },
+  {
+   "task": "L5-events",
+   "query": "How does UI find out containers changed? Docker events listener subscription refresh containers list UI",
+   "project": "lazydocker",
+   "recall1": false,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "pkg/gui/gui.go:Run",
+    "pkg/gui/gui.go:listenForEvents",
+    "pkg/commands/docker.go:GetContainers"
+   ],
+   "tokens": 2991,
+   "ms": 26
+  },
+  {
+   "task": "L5-events",
+   "query": "How does the UI get notified Docker containers changed? Docker client Events subscription, event listener, container refresh loop",
+   "project": "lazydocker",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "pkg/gui/gui.go:listenForEvents",
+    "pkg/gui/gui.go:Run",
+    "pkg/commands/docker.go:GetContainers"
+   ],
+   "tokens": 1893,
+   "ms": 30
+  },
+  {
+   "task": "L5-events",
+   "query": "How does the UI find out containers changed to refresh? Docker Events subscription, container changes channel, periodic polling refresh containers Docker ContainerList layout rendering",
+   "project": "lazydocker",
+   "recall1": false,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "pkg/gui/gui.go:Run",
+    "pkg/gui/gui.go:listenForEvents",
+    "pkg/gui/services_panel.go:renderServiceTop"
+   ],
+   "tokens": 2793,
+   "ms": 32
+  },
+  {
+   "task": "L5-events",
+   "query": "How does the UI find out containers changed and refresh? Docker container event listener Events channel refresh containers ticker",
+   "project": "lazydocker",
+   "recall1": false,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "pkg/gui/gui.go:Run",
+    "pkg/gui/gui.go:listenForEvents",
+    "pkg/gui/services_panel.go:renderServiceTop"
+   ],
+   "tokens": 3065,
+   "ms": 28
+  },
+  {
+   "task": "L5-events",
+   "query": "Docker container change events UI refresh containers event listener watch",
+   "project": "lazydocker",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "pkg/gui/gui.go:listenForEvents",
+    "pkg/gui/gui.go:Run",
+    "pkg/commands/docker.go:GetContainers"
+   ],
+   "tokens": 1957,
+   "ms": 25
+  },
+  {
+   "task": "L5-events",
+   "query": "How does the GUI detect Docker container changes, Docker Events listener event refresh containers services and polling",
+   "project": "lazydocker",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "pkg/gui/gui.go:listenForEvents",
+    "pkg/gui/gui.go:Run",
+    "pkg/gui/containers_panel.go:refreshContainersAndServices"
+   ],
+   "tokens": 1929,
+   "ms": 29
+  },
+  {
+   "task": "L5-events",
+   "query": "lazydocker how does the UI find out containers changed and refresh Docker events polling refresh containers",
+   "project": "lazydocker",
+   "recall1": false,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "pkg/gui/gui.go:Run",
+    "pkg/gui/gui.go:listenForEvents",
+    "pkg/commands/docker.go:GetContainers"
+   ],
+   "tokens": 2992,
+   "ms": 24
+  },
+  {
+   "task": "L5-events",
+   "query": "lazydocker UI how does UI find out Docker containers changed refresh list events polling refreshContainers",
+   "project": "lazydocker",
+   "recall1": false,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "pkg/gui/gui.go:Run",
+    "pkg/gui/gui.go:listenForEvents",
+    "pkg/commands/docker.go:GetContainers"
+   ],
+   "tokens": 2942,
+   "ms": 27
+  },
+  {
+   "task": "L5-events",
+   "query": "lazydocker UI how detects Docker container changes events polling refresh containers list",
+   "project": "lazydocker",
+   "recall1": false,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "pkg/gui/gui.go:Run",
+    "pkg/gui/gui.go:listenForEvents",
+    "pkg/commands/docker.go:GetContainers"
+   ],
+   "tokens": 3046,
+   "ms": 27
+  },
+  {
+   "task": "L6-tasks",
+   "query": "main panel render task stop previous background task",
+   "project": "lazydocker",
+   "recall1": false,
+   "recall3": false,
+   "sufficient": false,
+   "missing": [
+    "tasks\\.go"
+   ],
+   "top": [
+    "pkg/gui/gui.go:Run",
+    "pkg/gui/panels/side_list_panel.go:renderContext",
+    "pkg/gui/project_panel.go:renderAllLogs"
+   ],
+   "tokens": 2638,
+   "ms": 21
+  },
+  {
+   "task": "L6-tasks",
+   "query": "how is previous main panel background task stopped when main panel switches",
+   "project": "lazydocker",
+   "recall1": false,
+   "recall3": false,
+   "sufficient": false,
+   "missing": [
+    "tasks\\.go"
+   ],
+   "top": [
+    "pkg/gui/gui.go:Run",
+    "pkg/gui/panels/side_list_panel.go:HandlePrevMainTab",
+    "pkg/gui/view_helpers.go:previousView"
+   ],
+   "tokens": 2525,
+   "ms": 24
+  },
+  {
+   "task": "L6-tasks",
+   "query": "main panel switches content, previous background task stopped (cancel old task)",
+   "project": "lazydocker",
+   "recall1": false,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "pkg/gui/gui.go:Run",
+    "pkg/tasks/tasks.go:NewTask",
+    "pkg/i18n/turkish.go:turkishSet"
+   ],
+   "tokens": 2785,
+   "ms": 28
+  },
+  {
+   "task": "L6-tasks",
+   "query": "main panel switches content, stop previous background task (cancel)",
+   "project": "lazydocker",
+   "recall1": false,
+   "recall3": false,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "pkg/gui/gui.go:Run",
+    "pkg/gui/container_logs.go:renderContainerLogsToMain",
+    "pkg/gui/project_panel.go:renderAllLogs"
+   ],
+   "tokens": 2621,
+   "ms": 25
+  },
+  {
+   "task": "L6-tasks",
+   "query": "main panel switches content, previous background task stopped (NewTask / cancel)",
+   "project": "lazydocker",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "pkg/tasks/tasks.go:NewTask",
+    "pkg/gui/gui.go:Run",
+    "pkg/gui/container_logs.go:renderContainerLogsToMain"
+   ],
+   "tokens": 1374,
+   "ms": 26
+  },
+  {
+   "task": "L6-tasks",
+   "query": "main panel switches content, cancel previous background task (NewTask, stop previous task)",
+   "project": "lazydocker",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "pkg/tasks/tasks.go:NewTask",
+    "pkg/gui/gui.go:Run",
+    "pkg/gui/container_logs.go:renderContainerLogsToMain"
+   ],
+   "tokens": 1374,
+   "ms": 26
+  },
+  {
+   "task": "L6-tasks",
+   "query": "main panel switches content, cancel previous background task (RunTaskForView / NewTask / stop)",
+   "project": "lazydocker",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "pkg/tasks/tasks.go:NewTask",
+    "pkg/gui/gui.go:Run",
+    "pkg/gui/container_logs.go:renderContainerLogsToMain"
+   ],
+   "tokens": 1374,
+   "ms": 26
+  },
+  {
+   "task": "L6-tasks",
+   "query": "main panel switches content stop previous background task task manager stop cancellation",
+   "project": "lazydocker",
+   "recall1": false,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "pkg/gui/gui.go:Run",
+    "pkg/tasks/tasks.go:NewTask",
+    "pkg/i18n/english.go:englishSet"
+   ],
+   "tokens": 2877,
+   "ms": 28
+  },
+  {
+   "task": "L6-tasks",
+   "query": "When main panel switches content stop previous background task cancel main panel task manager stop channel",
+   "project": "lazydocker",
+   "recall1": false,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "pkg/gui/gui.go:Run",
+    "pkg/tasks/tasks.go:NewTask",
+    "pkg/gui/container_logs.go:renderContainerLogsToMain"
+   ],
+   "tokens": 2877,
+   "ms": 29
+  },
+  {
+   "task": "L6-tasks",
+   "query": "When the main panel switches content, cancel stop previous background task main panel task manager stop channel",
+   "project": "lazydocker",
+   "recall1": false,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "pkg/gui/gui.go:Run",
+    "pkg/tasks/tasks.go:NewTask",
+    "pkg/gui/container_logs.go:renderContainerLogsToMain"
+   ],
+   "tokens": 2877,
+   "ms": 30
+  },
+  {
+   "task": "L6-tasks",
+   "query": "main panel changes content cancels previous background task task manager stop context main view",
+   "project": "lazydocker",
+   "recall1": false,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "pkg/gui/gui.go:Run",
+    "pkg/tasks/tasks.go:NewTask",
+    "pkg/i18n/english.go:englishSet"
+   ],
+   "tokens": 2809,
+   "ms": 31
+  },
+  {
+   "task": "L6-tasks",
+   "query": "When main panel switches content stop cancel previous background task task manager logs stats command main panel",
+   "project": "lazydocker",
+   "recall1": false,
+   "recall3": false,
+   "sufficient": false,
+   "missing": [
+    "tasks\\.go",
+    "NewTask"
+   ],
+   "top": [
+    "pkg/i18n/english.go:englishSet",
+    "pkg/gui/gui.go:Run",
+    "pkg/gui/container_logs.go:renderContainerLogsToMain"
+   ],
+   "tokens": 3406,
+   "ms": 31
+  },
+  {
+   "task": "L6-tasks",
+   "query": "lazydocker main panel switches content stop previous background task task manager stop cancel main view logs stats",
+   "project": "lazydocker",
+   "recall1": false,
+   "recall3": false,
+   "sufficient": false,
+   "missing": [
+    "tasks\\.go"
+   ],
+   "top": [
+    "pkg/gui/gui.go:Run",
+    "pkg/i18n/english.go:englishSet",
+    "pkg/i18n/german.go:germanSet"
+   ],
+   "tokens": 2331,
+   "ms": 35
+  },
+  {
+   "task": "L6-tasks",
+   "query": "lazydocker main panel switches content stop previous background task MainPanel task manager stop cancel context",
+   "project": "lazydocker",
+   "recall1": false,
+   "recall3": false,
+   "sufficient": false,
+   "missing": [
+    "tasks\\.go"
+   ],
+   "top": [
+    "pkg/gui/gui.go:Run",
+    "pkg/i18n/english.go:englishSet",
+    "pkg/gui/container_logs.go:renderContainerLogsToMain"
+   ],
+   "tokens": 2358,
+   "ms": 33
+  },
+  {
+   "task": "L6-tasks",
+   "query": "lazydocker main panel switches content stop previous background task ViewBufferManager task cancellation",
+   "project": "lazydocker",
+   "recall1": false,
+   "recall3": false,
+   "sufficient": false,
+   "missing": [
+    "tasks\\.go"
+   ],
+   "top": [
+    "pkg/gui/gui.go:Run",
+    "pkg/i18n/english.go:englishSet",
+    "pkg/gui/container_logs.go:renderContainerLogsToMain"
+   ],
+   "tokens": 2358,
+   "ms": 28
+  },
+  {
+   "task": "L6-tasks",
+   "query": "lazydocker main panel switches content stop previous background task task manager cancel NewTask",
+   "project": "lazydocker",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "pkg/tasks/tasks.go:NewTask",
+    "pkg/gui/gui.go:Run",
+    "pkg/i18n/english.go:englishSet"
+   ],
+   "tokens": 1360,
+   "ms": 29
+  },
+  {
+   "task": "L7-logs",
+   "query": "stream container logs into main panel",
+   "project": "lazydocker",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "pkg/gui/container_logs.go:renderContainerLogsToMain",
+    "pkg/gui/services_panel.go:renderServiceLogs",
+    "pkg/gui/container_logs.go:renderContainerLogsToMainAux"
+   ],
+   "tokens": 1919,
+   "ms": 18
+  },
+  {
+   "task": "L7-logs",
+   "query": "container logs streamed into main panel",
+   "project": "lazydocker",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "pkg/gui/container_logs.go:renderContainerLogsToMain",
+    "pkg/gui/services_panel.go:renderServiceLogs",
+    "pkg/gui/container_logs.go:renderContainerLogsToMainAux"
+   ],
+   "tokens": 1919,
+   "ms": 17
+  },
+  {
+   "task": "L7-logs",
+   "query": "How are a container's logs streamed into the main panel? Container logs follow selection render task writer Docker ContainerLogs",
+   "project": "lazydocker",
+   "recall1": false,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "pkg/gui/container_logs.go:renderContainerLogsToMainAux",
+    "pkg/gui/containers_panel.go:getContainersPanel",
+    "pkg/gui/container_logs.go:renderContainerLogsToMain"
+   ],
+   "tokens": 1793,
+   "ms": 31
+  },
+  {
+   "task": "L7-logs",
+   "query": "How are selected container logs streamed into main panel? ContainerLogs follow io.Copy render on focus logs",
+   "project": "lazydocker",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "pkg/gui/container_logs.go:writeContainerLogs",
+    "pkg/gui/container_logs.go:renderContainerLogsToMainAux",
+    "pkg/commands/docker.go:NewDockerCommand"
+   ],
+   "tokens": 2047,
+   "ms": 31
+  },
+  {
+   "task": "L7-logs",
+   "query": "How are a container's logs streamed into the main panel? Follow from container selection Logs tab through Docker container logs command or API, task and panel writing",
+   "project": "lazydocker",
+   "recall1": false,
+   "recall3": false,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "pkg/gui/container_logs.go:renderContainerLogsToMainAux",
+    "pkg/gui/services_panel.go:getServicesPanel",
+    "pkg/gui/containers_panel.go:getContainersPanel"
+   ],
+   "tokens": 1832,
+   "ms": 33
+  },
+  {
+   "task": "L7-logs",
+   "query": "How are a selected container's Docker logs streamed into the main panel? logs task render ContainerLogs",
+   "project": "lazydocker",
+   "recall1": false,
+   "recall3": false,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "pkg/gui/container_logs.go:renderContainerLogsToMainAux",
+    "pkg/gui/containers_panel.go:getContainersPanel",
+    "pkg/gui/services_panel.go:getServicesPanel"
+   ],
+   "tokens": 1804,
+   "ms": 27
+  },
+  {
+   "task": "L7-logs",
+   "query": "How are a selected container's Docker logs streamed into the main panel? ContainerLogs follow, view buffering and rendering",
+   "project": "lazydocker",
+   "recall1": false,
+   "recall3": false,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "pkg/gui/container_logs.go:renderContainerLogsToMainAux",
+    "pkg/gui/containers_panel.go:getContainersPanel",
+    "pkg/gui/project_panel.go:getProjectPanel"
+   ],
+   "tokens": 1793,
+   "ms": 31
+  },
+  {
+   "task": "L7-logs",
+   "query": "How are a container's logs streamed into the main panel? Container selection logs stream Docker ContainerLogs follow main panel writer buffer rendering",
+   "project": "lazydocker",
+   "recall1": false,
+   "recall3": false,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "pkg/gui/container_logs.go:renderContainerLogsToMainAux",
+    "pkg/gui/containers_panel.go:getContainersPanel",
+    "pkg/gui/project_panel.go:getProjectPanel"
+   ],
+   "tokens": 1863,
+   "ms": 31
+  },
+  {
+   "task": "L7-logs",
+   "query": "lazydocker how container logs streamed into main panel ContainerLogs follow read logs GUI render",
+   "project": "lazydocker",
+   "recall1": false,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "pkg/gui/container_logs.go:renderContainerLogsToMainAux",
+    "pkg/gui/containers_panel.go:getContainersPanel",
+    "pkg/gui/container_logs.go:renderContainerLogsToMain"
+   ],
+   "tokens": 1765,
+   "ms": 28
+  },
+  {
+   "task": "L7-logs",
+   "query": "lazydocker container logs streamed into main panel ContainerLogs Follow docker logs main view",
+   "project": "lazydocker",
+   "recall1": false,
+   "recall3": false,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "pkg/gui/container_logs.go:renderContainerLogsToMainAux",
+    "pkg/gui/containers_panel.go:getContainersPanel",
+    "pkg/i18n/english.go:englishSet"
+   ],
+   "tokens": 1837,
+   "ms": 27
+  },
+  {
+   "task": "L7-logs",
+   "query": "lazydocker container logs streamed main panel ContainerLogs render logs",
+   "project": "lazydocker",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "pkg/gui/container_logs.go:renderContainerLogsToMain",
+    "pkg/gui/services_panel.go:renderServiceLogs",
+    "pkg/gui/container_logs.go:renderContainerLogsToMainAux"
+   ],
+   "tokens": 1975,
+   "ms": 22
+  },
+  {
+   "task": "L8-custom",
+   "query": "custom commands template resolved into command string that runs",
+   "project": "lazydocker",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "pkg/gui/custom_commands.go:createCommandMenu",
+    "pkg/commands/os.go:OpenFile",
+    "pkg/commands/docker.go:setDockerComposeCommand"
+   ],
+   "tokens": 1980,
+   "ms": 25
+  },
+  {
+   "task": "L8-custom",
+   "query": "how custom commands are turned into the command that runs",
+   "project": "lazydocker",
+   "recall1": false,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "pkg/gui/services_panel.go:handleServicesCustomCommand",
+    "pkg/gui/custom_commands.go:createCommandMenu",
+    "pkg/gui/services_panel.go:handleServiceRestartMenu"
+   ],
+   "tokens": 2375,
+   "ms": 18
+  },
+  {
+   "task": "L8-custom",
+   "query": "custom commands template resolved into command to run",
+   "project": "lazydocker",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "pkg/gui/custom_commands.go:createCommandMenu",
+    "pkg/commands/os.go:OpenFile",
+    "pkg/gui/networks_panel.go:handleNetworksCustomCommand"
+   ],
+   "tokens": 1923,
+   "ms": 17
+  },
+  {
+   "task": "L8-custom",
+   "query": "custom commands template resolved into command that runs",
+   "project": "lazydocker",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "pkg/gui/custom_commands.go:createCommandMenu",
+    "pkg/commands/os.go:OpenFile",
+    "pkg/gui/networks_panel.go:handleNetworksCustomCommand"
+   ],
+   "tokens": 1810,
+   "ms": 20
+  },
+  {
+   "task": "L8-custom",
+   "query": "user-defined custom commands converted into command that runs",
+   "project": "lazydocker",
+   "recall1": false,
+   "recall3": true,
+   "sufficient": false,
+   "missing": [
+    "ApplyTemplate"
+   ],
+   "top": [
+    "pkg/gui/networks_panel.go:handleNetworksCustomCommand",
+    "pkg/gui/services_panel.go:handleServicesCustomCommand",
+    "pkg/gui/custom_commands.go:createCommandMenu"
+   ],
+   "tokens": 1991,
+   "ms": 20
+  },
+  {
+   "task": "L8-custom",
+   "query": "custom commands template resolved into command string to run",
+   "project": "lazydocker",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "pkg/gui/custom_commands.go:createCommandMenu",
+    "pkg/commands/os.go:OpenFile",
+    "pkg/commands/docker.go:setDockerComposeCommand"
+   ],
+   "tokens": 1980,
+   "ms": 20
+  },
+  {
+   "task": "L8-custom",
+   "query": "CustomCommands custom command YAML menu keybindings template Resolve subprocess command execution",
+   "project": "lazydocker",
+   "recall1": false,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "pkg/config/app_config.go:CustomCommands",
+    "pkg/gui/custom_commands.go:createCommandMenu",
+    "pkg/gui/services_panel.go:handleServiceRestartMenu"
+   ],
+   "tokens": 1458,
+   "ms": 24
+  },
+  {
+   "task": "L8-custom",
+   "query": "How are user-defined custom commands loaded from YAML, shown in the menu, templated using selected container service image context, and executed via shell subprocess?",
+   "project": "lazydocker",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "pkg/gui/custom_commands.go:createCommandMenu",
+    "pkg/gui/keybindings.go:GetInitialKeybindings",
+    "pkg/gui/services_panel.go:handleServiceRestartMenu"
+   ],
+   "tokens": 1772,
+   "ms": 46
+  },
+  {
+   "task": "L8-custom",
+   "query": "How are user-defined custom commands from configuration turned into command actually runs? custom commands menu, templates, shell",
+   "project": "lazydocker",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "pkg/gui/custom_commands.go:createCommandMenu",
+    "pkg/gui/services_panel.go:handleServiceRestartMenu",
+    "pkg/gui/networks_panel.go:handleNetworksCustomCommand"
+   ],
+   "tokens": 1672,
+   "ms": 28
+  },
+  {
+   "task": "L8-custom",
+   "query": "How are user-defined custom commands loaded, context selected, Go template resolved, and executed in shell? custom commands actions and os command",
+   "project": "lazydocker",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "pkg/gui/custom_commands.go:createCommandMenu",
+    "pkg/gui/services_panel.go:handleServiceRestartMenu",
+    "pkg/gui/keybindings.go:GetInitialKeybindings"
+   ],
+   "tokens": 1693,
+   "ms": 36
+  },
+  {
+   "task": "L8-custom",
+   "query": "user-defined custom commands yaml menu handle custom commands resolve template execute shell",
+   "project": "lazydocker",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "pkg/gui/custom_commands.go:createCommandMenu",
+    "pkg/gui/networks_panel.go:handleNetworksCustomCommand",
+    "pkg/gui/volumes_panel.go:handleVolumesCustomCommand"
+   ],
+   "tokens": 1854,
+   "ms": 28
+  },
+  {
+   "task": "L8-custom",
+   "query": "user-defined custom commands config GUI menu template resolve shell command run handleCustomCommand",
+   "project": "lazydocker",
+   "recall1": false,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "pkg/gui/gui.go:handleCustomCommand",
+    "pkg/gui/custom_commands.go:createCommandMenu",
+    "pkg/gui/networks_panel.go:handleNetworksCustomCommand"
+   ],
+   "tokens": 1631,
+   "ms": 28
+  },
+  {
+   "task": "L8-custom",
+   "query": "How are user-defined custom commands turned into the command that actually runs in lazydocker? custom commands YAML template parse resolve context render shell execution docker subprocess",
+   "project": "lazydocker",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "pkg/gui/custom_commands.go:createCommandMenu",
+    "pkg/i18n/english.go:englishSet",
+    "pkg/gui/containers_panel.go:containerExecShell"
+   ],
+   "tokens": 1676,
+   "ms": 40
+  },
+  {
+   "task": "L8-custom",
+   "query": "lazydocker user-defined custom commands config template resolve selected container service image command execution shell",
+   "project": "lazydocker",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "pkg/gui/custom_commands.go:createCommandMenu",
+    "pkg/gui/keybindings.go:GetInitialKeybindings",
+    "pkg/commands/service.go:Up"
+   ],
+   "tokens": 1806,
+   "ms": 38
+  },
+  {
+   "task": "L8-custom",
+   "query": "lazydocker user-defined custom commands config template substitution context shell execution custom command",
+   "project": "lazydocker",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "pkg/gui/custom_commands.go:createCommandMenu",
+    "pkg/i18n/portuguese.go:portugueseSet",
+    "pkg/gui/networks_panel.go:handleNetworksCustomCommand"
+   ],
+   "tokens": 1651,
+   "ms": 30
+  },
+  {
+   "task": "L9-services",
+   "query": "match container to docker-compose service via labels",
+   "project": "lazydocker",
+   "recall1": false,
+   "recall3": false,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "pkg/commands/docker.go:RefreshContainersAndServices",
+    "pkg/gui/containers_panel.go:getContainersPanel",
+    "pkg/i18n/english.go:englishSet"
+   ],
+   "tokens": 2678,
+   "ms": 22
+  },
+  {
+   "task": "L9-services",
+   "query": "match container to docker-compose service via compose labels",
+   "project": "lazydocker",
+   "recall1": false,
+   "recall3": false,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "pkg/commands/docker.go:RefreshContainersAndServices",
+    "pkg/gui/containers_panel.go:getContainersPanel",
+    "pkg/i18n/english.go:englishSet"
+   ],
+   "tokens": 2678,
+   "ms": 20
+  },
+  {
+   "task": "L9-services",
+   "query": "map container to docker-compose service via labels",
+   "project": "lazydocker",
+   "recall1": false,
+   "recall3": false,
+   "sufficient": false,
+   "missing": [
+    "com\\.docker\\.compose"
+   ],
+   "top": [
+    "pkg/gui/services_panel.go:handleServiceRemoveMenu",
+    "pkg/commands/docker.go:RefreshContainersAndServices",
+    "pkg/commands/docker.go:NewDockerCommand"
+   ],
+   "tokens": 2478,
+   "ms": 21
+  },
+  {
+   "task": "L9-services",
+   "query": "match containers to docker-compose services",
+   "project": "lazydocker",
+   "recall1": false,
+   "recall3": false,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "pkg/commands/docker.go:RefreshContainersAndServices",
+    "pkg/commands/docker.go:mergeServices",
+    "pkg/gui/containers_panel.go:getContainersPanel"
+   ],
+   "tokens": 2964,
+   "ms": 21
+  },
+  {
+   "task": "L9-services",
+   "query": "match container to docker-compose service by ServiceName label",
+   "project": "lazydocker",
+   "recall1": false,
+   "recall3": false,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "pkg/commands/docker.go:RefreshContainersAndServices",
+    "pkg/gui/containers_panel.go:getContainersPanel",
+    "pkg/i18n/english.go:englishSet"
+   ],
+   "tokens": 2678,
+   "ms": 25
+  },
+  {
+   "task": "L9-services",
+   "query": "How are Docker containers matched to their Docker Compose service using compose project and service labels, refreshing services and containers?",
+   "project": "lazydocker",
+   "recall1": false,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "pkg/commands/docker.go:RefreshContainersAndServices",
+    "pkg/commands/docker.go:GetContainers",
+    "pkg/commands/docker.go:NewDockerCommand"
+   ],
+   "tokens": 3307,
+   "ms": 30
+  },
+  {
+   "task": "L9-services",
+   "query": "How are Docker containers matched to Docker Compose services? match services to containers, compose project and service labels, get services",
+   "project": "lazydocker",
+   "recall1": false,
+   "recall3": false,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "pkg/commands/docker.go:RefreshContainersAndServices",
+    "pkg/gui/containers_panel.go:getContainersPanel",
+    "pkg/i18n/english.go:englishSet"
+   ],
+   "tokens": 2678,
+   "ms": 25
+  },
+  {
+   "task": "L9-services",
+   "query": "How does lazydocker match containers to docker-compose services, compose project service labels attach containers?",
+   "project": "lazydocker",
+   "recall1": false,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "pkg/commands/docker.go:RefreshContainersAndServices",
+    "pkg/i18n/english.go:englishSet",
+    "pkg/commands/docker.go:GetContainers"
+   ],
+   "tokens": 2622,
+   "ms": 28
+  },
+  {
+   "task": "L9-services",
+   "query": "How does lazydocker match Docker containers to docker-compose services? com.docker.compose.service project labels refresh services",
+   "project": "lazydocker",
+   "recall1": false,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "pkg/commands/docker.go:RefreshContainersAndServices",
+    "pkg/i18n/english.go:englishSet",
+    "pkg/commands/docker.go:GetContainers"
+   ],
+   "tokens": 2678,
+   "ms": 29
+  },
+  {
+   "task": "L9-services",
+   "query": "How does lazydocker match docker compose services to containers? assign container service names compose project labels refresh containers",
+   "project": "lazydocker",
+   "recall1": false,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "pkg/commands/docker.go:RefreshContainersAndServices",
+    "pkg/i18n/english.go:englishSet",
+    "pkg/commands/docker.go:assignContainersToServices"
+   ],
+   "tokens": 2714,
+   "ms": 30
+  },
+  {
+   "task": "L9-services",
+   "query": "how lazydocker matches docker compose service to container com.docker.compose.service project refresh UpdateServices",
+   "project": "lazydocker",
+   "recall1": false,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "pkg/commands/docker.go:RefreshContainersAndServices",
+    "pkg/commands/docker.go:GetContainers",
+    "pkg/i18n/english.go:englishSet"
+   ],
+   "tokens": 3363,
+   "ms": 26
+  },
+  {
+   "task": "L9-services",
+   "query": "How does lazydocker match a Docker container with its docker-compose service? com.docker.compose.service and com.docker.compose.project labels assign containers to services",
+   "project": "lazydocker",
+   "recall1": false,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "pkg/commands/docker.go:RefreshContainersAndServices",
+    "pkg/i18n/english.go:englishSet",
+    "pkg/commands/docker.go:assignContainersToServices"
+   ],
+   "tokens": 2691,
+   "ms": 29
+  },
+  {
+   "task": "L9-services",
+   "query": "lazydocker match containers to docker-compose services com.docker.compose.service project labels",
+   "project": "lazydocker",
+   "recall1": false,
+   "recall3": false,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "pkg/commands/docker.go:RefreshContainersAndServices",
+    "pkg/i18n/english.go:englishSet",
+    "pkg/gui/containers_panel.go:getContainersPanel"
+   ],
+   "tokens": 2735,
+   "ms": 26
+  },
+  {
+   "task": "L9-services",
+   "query": "lazydocker how match container to docker-compose service com.docker.compose.service project labels refresh services",
+   "project": "lazydocker",
+   "recall1": false,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "pkg/commands/docker.go:RefreshContainersAndServices",
+    "pkg/i18n/english.go:englishSet",
+    "pkg/commands/docker.go:GetContainers"
+   ],
+   "tokens": 2678,
+   "ms": 29
+  },
+  {
+   "task": "L10-remove",
+   "query": "remove container fails because it is still running",
+   "project": "lazydocker",
+   "recall1": false,
+   "recall3": false,
+   "sufficient": false,
+   "missing": [
+    "handleContainersRemoveMenu"
+   ],
+   "top": [
+    "pkg/gui/container_logs.go:renderContainerLogsToMainAux",
+    "pkg/commands/container.go:Remove",
+    "pkg/commands/container.go:Stop"
+   ],
+   "tokens": 2043,
+   "ms": 20
+  },
+  {
+   "task": "L10-remove",
+   "query": "remove container fails because still running",
+   "project": "lazydocker",
+   "recall1": false,
+   "recall3": false,
+   "sufficient": false,
+   "missing": [
+    "handleContainersRemoveMenu"
+   ],
+   "top": [
+    "pkg/gui/container_logs.go:renderContainerLogsToMainAux",
+    "pkg/commands/container.go:Remove",
+    "pkg/commands/container.go:Stop"
+   ],
+   "tokens": 2043,
+   "ms": 17
+  },
+  {
+   "task": "L10-remove",
+   "query": "remove container fails because container is still running",
+   "project": "lazydocker",
+   "recall1": false,
+   "recall3": false,
+   "sufficient": false,
+   "missing": [
+    "handleContainersRemoveMenu"
+   ],
+   "top": [
+    "pkg/gui/container_logs.go:renderContainerLogsToMainAux",
+    "pkg/commands/container.go:Remove",
+    "pkg/commands/container.go:Stop"
+   ],
+   "tokens": 2043,
+   "ms": 18
+  },
+  {
+   "task": "L10-remove",
+   "query": "remove container fails because still running force remove prompt",
+   "project": "lazydocker",
+   "recall1": false,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "pkg/commands/container.go:Remove",
+    "pkg/gui/containers_panel.go:handleContainersRemoveMenu",
+    "pkg/gui/container_logs.go:renderContainerLogsToMainAux"
+   ],
+   "tokens": 1743,
+   "ms": 21
+  },
+  {
+   "task": "L10-remove",
+   "query": "What happens when removing a container fails because it is still running? remove container error running force confirmation",
+   "project": "lazydocker",
+   "recall1": false,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "pkg/gui/containers_panel.go:handleRemoveContainers",
+    "pkg/gui/containers_panel.go:handleContainersRemoveMenu",
+    "pkg/i18n/english.go:englishSet"
+   ],
+   "tokens": 1910,
+   "ms": 27
+  },
+  {
+   "task": "L10-remove",
+   "query": "remove container fails because still running force remove prompt confirmation stop ContainerRemove",
+   "project": "lazydocker",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "pkg/gui/containers_panel.go:handleContainersRemoveMenu",
+    "pkg/i18n/english.go:englishSet",
+    "pkg/commands/container.go:Remove"
+   ],
+   "tokens": 1779,
+   "ms": 26
+  },
+  {
+   "task": "L10-remove",
+   "query": "What happens when removing a container fails because it is still running? force remove retry confirmation container remove Docker error",
+   "project": "lazydocker",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "pkg/gui/containers_panel.go:handleContainersRemoveMenu",
+    "pkg/i18n/english.go:englishSet",
+    "pkg/gui/container_logs.go:renderContainerLogsToMainAux"
+   ],
+   "tokens": 1764,
+   "ms": 31
+  },
+  {
+   "task": "L10-remove",
+   "query": "remove container fails still running Docker ContainerRemove error force retry confirmation RemoveContainer",
+   "project": "lazydocker",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "pkg/gui/containers_panel.go:handleContainersRemoveMenu",
+    "pkg/i18n/english.go:englishSet",
+    "pkg/commands/container.go:Remove"
+   ],
+   "tokens": 1751,
+   "ms": 30
+  },
+  {
+   "task": "L10-remove",
+   "query": "remove container failure still running cannot remove running container force remove confirmation handling",
+   "project": "lazydocker",
+   "recall1": false,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "pkg/gui/containers_panel.go:handleRemoveContainers",
+    "pkg/gui/containers_panel.go:handleContainersRemoveMenu",
+    "pkg/gui/services_panel.go:handleServiceRemoveMenu"
+   ],
+   "tokens": 1811,
+   "ms": 25
+  },
+  {
+   "task": "L10-remove",
+   "query": "remove container fails still running force remove confirmation error ContainerRemove",
+   "project": "lazydocker",
+   "recall1": false,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "pkg/gui/containers_panel.go:handleRemoveContainers",
+    "pkg/gui/containers_panel.go:handleContainersRemoveMenu",
+    "pkg/i18n/english.go:englishSet"
+   ],
+   "tokens": 1902,
+   "ms": 24
+  },
+  {
+   "task": "L10-remove",
+   "query": "lazydocker removing a container fails because it is still running removeContainer",
+   "project": "lazydocker",
+   "recall1": false,
+   "recall3": false,
+   "sufficient": false,
+   "missing": [
+    "containers_panel\\.go",
+    "handleContainersRemoveMenu",
+    "Force"
+   ],
+   "top": [
+    "pkg/gui/container_logs.go:renderContainerLogsToMainAux",
+    "pkg/i18n/english.go:englishSet",
+    "pkg/commands/container.go:Remove"
+   ],
+   "tokens": 1828,
+   "ms": 21
+  },
+  {
+   "task": "L10-remove",
+   "query": "lazydocker remove container still running ContainerRemove handle error stop force removal popup",
+   "project": "lazydocker",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "pkg/gui/containers_panel.go:handleContainersRemoveMenu",
+    "pkg/gui/services_panel.go:handleServiceRemoveMenu",
+    "pkg/i18n/english.go:englishSet"
+   ],
+   "tokens": 2229,
+   "ms": 30
+  },
+  {
+   "task": "L10-remove",
+   "query": "lazydocker remove container fails still running force remove prompt error ContainerRemove",
+   "project": "lazydocker",
+   "recall1": false,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "pkg/i18n/english.go:englishSet",
+    "pkg/commands/container.go:Remove",
+    "pkg/gui/containers_panel.go:handleContainersRemoveMenu"
+   ],
+   "tokens": 3386,
+   "ms": 25
+  }
+ ]
+}

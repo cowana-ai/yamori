@@ -8,7 +8,7 @@ export const NOTES_PER_HOUR = 30;
 export const addNote = defineTool({
   name: 'add_note',
   description:
-    'A note on a stage for the founder: a decision or constraint you found, not progress. Shows on the stage card and in Obsidian.',
+    'A note on a stage for the founder: a decision or constraint you found, not progress. Shown on the stage card.',
   input: z.strictObject({
     stage: STAGE,
     text: z.string().min(1).max(2000),

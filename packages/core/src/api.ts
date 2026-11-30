@@ -4,6 +4,7 @@
 // explain.generate, stages.generate and stages.propose do, and each is logged to
 // model_calls. Every write records its source (extension, mcp, cli, serve) and an
 // event other processes hear.
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { readProjectConfig } from './config/user-config.ts';
@@ -12,7 +13,13 @@ import { asYamoriError, NO_MAP_HINT, YamoriError } from './errors.ts';
 import { createNodeHost } from './host/node-host.ts';
 import type { Host } from './host/types.ts';
 import { cacheDir, configure } from './paths.ts';
-import { CODE_LINES, excerpt, FULL_LINES, rank, relationsOf, unitsOf } from './project/find.ts';
+import { rank, relationsOf, relevance, span, unitsOf } from './project/find.ts';
+
+// find v2 line budgets: the top hit, a short second hit, and each callee shown with code.
+const TOP_LINES = 150,
+  SECOND_LINES = 60,
+  CALLEE_LINES = 60;
+
 import graphModule from './project/graph.cjs';
 import { render } from './prompts/index.ts';
 import { configuredPath } from './provider/locate.ts';
@@ -30,6 +37,7 @@ import type {
   Block,
   Change,
   ChangesApi,
+  CodeSpan,
   EventsApi,
   ExplainApi,
   FindHit,
@@ -285,7 +293,11 @@ export async function openYamori(options: OpenOptions): Promise<Yamori> {
 
   const project: ProjectApi = {
     scan: () => scan(),
-    async find(query, { limit = 5, code = true } = {}) {
+    // find v2 (agent optimization spec, item 1): one call that ends the search. The top hit
+    // comes whole (up to TOP_LINES), the second whole when short, the rest as a signature;
+    // the top hit's most related callees come with their code. Every span is numbered,
+    // gap-free, hashed, and says whether it is complete.
+    async find(query, { limit = 5, code = true, also = [] } = {}) {
       if (typeof query !== 'string' || !query.trim()) throw new YamoriError('not_found', 'Give a question or a name.');
       const graph = await currentGraph();
       const lines = new Map<string, string[] | undefined>();
@@ -301,25 +313,89 @@ export async function openYamori(options: OpenOptions): Promise<Yamori> {
         }
         return lines.get(file);
       };
+      const known = explanations();
+      const steps = allSteps();
+      const queries = [query, ...(Array.isArray(also) ? also : [])]
+        .filter((item) => typeof item === 'string' && item.trim())
+        .slice(0, 3);
+      const ranked = queries.map((item) =>
+        rank({ graph, explanations: known, steps, sourceOf, query: item, limit: 10 }),
+      );
+      // One bundle: each query's best hit first, then the rest in turn, no unit twice.
+      const merged: any[] = [];
+      const leads = new Set<any>();
+      for (let position = 0; position < 10; position++)
+        ranked.forEach((result: any) => {
+          const item = result.hits[position];
+          if (!item) return;
+          const same = merged.find(
+            (kept) =>
+              kept.unit.file === item.unit.file &&
+              kept.unit.start === item.unit.start &&
+              kept.unit.end === item.unit.end,
+          );
+          if (same) return;
+          merged.push({ ...item, words: result.words });
+          if (position === 0) leads.add(merged.at(-1));
+        });
+      const first = ranked[0] as any;
+      const [best, next] = first.hits.map((item: any) => item.score || 0);
+      // Low confidence: no hit, or the runner-up scored nearly as well. Then one exact
+      // search (rg) is worth suggesting, instead of a round of guessing.
+      const confidence: 'high' | 'low' = best && !(first.hits.length > 1 && next >= best * 0.8) ? 'high' : 'low';
+      const pattern = (first.identifiers.length ? first.identifiers : first.rare).slice(0, 3);
+      const check =
+        confidence === 'low' && pattern.length
+          ? `rg -n -i "${pattern.map((word: string) => word.replace(/[^\w.$-]/g, '')).join('|')}"`
+          : undefined;
       const wanted = Math.max(1, Math.min(10, Math.floor(limit)));
-      const { words, hits } = rank({
-        graph,
-        explanations: explanations(),
-        steps: allSteps(),
-        sourceOf,
-        query,
-        limit: 10,
-      });
       const units = unitsOf(graph);
-      const out: FindHit[] = hits.slice(0, wanted).map(({ unit, fields }: any, index: number) => {
+      const digest = (text: string) => crypto.createHash('sha256').update(text).digest('hex');
+      const out: FindHit[] = merged.slice(0, wanted).map((item: any, index: number) => {
+        const { unit, fields } = item;
         const step = fields.find((field: any) => field.step)?.step;
         const relations =
           unit.kind === 'constant' ? { callers: [], calls: [] } : relationsOf(unit, { graph, units, sourceOf });
+        const text = sourceOf(unit.file);
         const callers = relations.callers.map((where: string) => {
           const match = /^(.*):(\d+)(?: \((.+)\))?$/.exec(where);
           return match ? `${match[1]}:${match[3] || match[2]}` : where;
         });
-        const text = code ? sourceOf(unit.file) : undefined;
+        const callerLines = relations.callers.map((where: string) => {
+          const match = /^(.*):(\d+)/.exec(where);
+          const line = match?.[1] ? sourceOf(match[1])?.[Number(match[2]) - 1]?.trim() : undefined;
+          return line ? `${where} | ${line.slice(0, 140)}` : where;
+        });
+        const lead = leads.has(item);
+        const max = lead ? TOP_LINES : index === 1 && unit.end - unit.start + 1 <= SECOND_LINES ? SECOND_LINES : 0;
+        const shown = code && text && max ? span(text, unit, max) : undefined;
+        const callees =
+          code && lead && text
+            ? relations.calls
+                .map((callee: any) => ({
+                  callee,
+                  score: relevance(callee, item.words, { sourceOf, explanations: known }),
+                }))
+                .filter(({ callee, score }: any) => score > 0 && callee.end - callee.start + 1 <= CALLEE_LINES * 2)
+                .sort((x: any, y: any) => y.score - x.score)
+                .slice(0, 2)
+                .flatMap(({ callee }: any): CodeSpan[] => {
+                  const calleeText = sourceOf(callee.file);
+                  if (!calleeText) return [];
+                  return [
+                    {
+                      file: callee.file,
+                      symbol: callee.label,
+                      lines: [callee.start, callee.end],
+                      ...span(calleeText, callee, CALLEE_LINES),
+                      sha: digest(calleeText.slice(callee.start - 1, callee.end).join('\n')).slice(0, 8),
+                    },
+                  ];
+                })
+            : [];
+        const view = known[unit.file]?.logic || known[unit.file]?.overview;
+        const fileHash = graph.files?.[unit.file]?.hash;
+        const now = text ? digest(text.join('\n')) : undefined;
         return {
           ...omitEmpty({
             file: unit.file,
@@ -330,11 +406,27 @@ export async function openYamori(options: OpenOptions): Promise<Yamori> {
             stage: step?.stage,
           }),
           callers,
-          calls: relations.calls.map((item: any) => item.label),
-          ...(text ? { code: excerpt(text, unit, words, index < 2 ? FULL_LINES : CODE_LINES) } : {}),
+          calls: relations.calls.map((callee: any) => callee.label),
+          ...(shown ? shown : {}),
+          ...(text ? { sha: digest(text.slice(unit.start - 1, unit.end).join('\n')).slice(0, 8) } : {}),
+          ...(!shown && text
+            ? {
+                signature: String(text[unit.start - 1] || '')
+                  .trim()
+                  .slice(0, 160),
+              }
+            : {}),
+          ...(callerLines.length ? { callerLines } : {}),
+          ...(callees.length ? { callees } : {}),
+          fresh: !!now && now === fileHash,
+          coverage: {
+            pseudocode: !view ? 'none' : view.hash && view.hash === now ? 'current' : 'outdated',
+            steps: !!step,
+          },
+          ...(item.score !== undefined ? { score: Math.round(item.score * 100) / 100 } : {}),
         } as FindHit;
       });
-      return { hits: out, more: Math.max(0, hits.length - wanted) };
+      return { hits: out, more: Math.max(0, merged.length - wanted), confidence, ...(check ? { check } : {}) };
     },
     async readSource(file, range) {
       const rel = relativeInside(file);

@@ -42,4 +42,7 @@ export function toolError(error: unknown, root?: string): ToolResult {
   return { content: [{ type: 'text', text: compact(value) }], isError: true };
 }
 
-export const ok = (value: unknown): ToolResult => ({ content: [{ type: 'text', text: compact(value) }] });
+// A tool that answers in plain text (find) passes its text through; the rest are JSON.
+export const ok = (value: unknown): ToolResult => ({
+  content: [{ type: 'text', text: typeof value === 'string' ? value : compact(value) }],
+});

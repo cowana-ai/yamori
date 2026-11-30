@@ -52,7 +52,15 @@ function advertisedShape(node: unknown): unknown {
   const value = node as Record<string, unknown>;
   const out: Record<string, unknown> = {};
   for (const [key, item] of Object.entries(value)) {
-    if (key === 'maxLength' || key === 'minLength' || key === 'additionalProperties' || key === '$schema') continue;
+    if (
+      key === 'maxLength' ||
+      key === 'minLength' ||
+      key === 'maxItems' ||
+      key === 'minItems' ||
+      key === 'additionalProperties' ||
+      key === '$schema'
+    )
+      continue;
     if ((key === 'maximum' || key === 'minimum') && Math.abs(item as number) === Number.MAX_SAFE_INTEGER) continue;
     if (key === 'type' && value.enum) continue;
     out[key] =

@@ -22,6 +22,7 @@ const { LEAN } = await import('../src/mcp/tools/index.ts');
 const { BUDGETS, tokens } = await import('../src/mcp/budgets.ts');
 const { EDITOR_TOOLS, LEAN_INSTRUCTIONS } = await import('../src/mcp/profiles.ts');
 const { leanInputSchema } = await import('../src/mcp/server.ts');
+const { findTail } = await import('../src/mcp/tools/find.ts');
 const { openYamori } = await import('../src/index.ts');
 const { createStubProvider } = await import('../src/provider/stub.ts');
 
@@ -53,14 +54,22 @@ async function connect(root: string, home: string, args: string[] = []) {
     assert.equal(reply.content.length, 1, 'one text block');
     assert.equal((reply as { structuredContent?: unknown }).structuredContent, undefined, 'no structuredContent');
     const text = reply.content[0]!.text;
-    return { text, value: JSON.parse(text), isError: !!reply.isError };
+    // find answers in plain text with its machine fields on the last line; the rest in JSON.
+    const value = name === 'find' && !reply.isError ? findTail(text) : JSON.parse(text);
+    return { text, value, isError: !!reply.isError };
   };
   return { client, call, stderr: () => stderr, close: () => client.close() };
 }
 // Answers JSON that matches the tool's output schema and fits its budget.
 function checked(name: string, reply: { text: string; value: unknown; isError: boolean }, budget: number) {
   assert.equal(reply.isError, false, `${name}: ${reply.text}`);
-  assert.equal(reply.text, JSON.stringify(reply.value), `${name} answers minified JSON`);
+  if (name === 'find')
+    assert.doesNotMatch(
+      reply.text.split('\n').slice(0, -1).join('\n'),
+      /\\n|\\"/,
+      'find code is plain text, not escaped',
+    );
+  else assert.equal(reply.text, JSON.stringify(reply.value), `${name} answers minified JSON`);
   assert.doesNotMatch(reply.text, /null/, `${name} has no nulls`);
   byName[name]!.output.parse(reply.value);
   assert.ok(tokens(reply.text) <= budget, `${name} answered ${tokens(reply.text)} tokens, over its ${budget}`);
@@ -214,10 +223,9 @@ test('every lean tool on both fixtures, brief and full: JSON that parses, matche
         await server.call('find', { query: multi ? 'score each lead' : 'run each step' }),
         BUDGETS.find.code,
       );
-      assert.ok(
-        hits.hits.length >= 1 &&
-          hits.hits.every((hit: any) => (hit.callers ?? []).length <= 3 && (hit.calls ?? []).length <= 3),
-      );
+      assert.ok(hits.hits.length >= 1);
+      assert.equal(typeof hits.hits[0].sha, 'string');
+      assert.equal(hits.hits[0].complete, true, 'the top hit comes whole');
       checked('find', await server.call('find', { query: 'save', code: false, limit: 10 }), BUDGETS.find.brief);
       const system = checked('list_stages', await server.call('list_stages', {}), BUDGETS.listStages.brief);
       if (multi) {
