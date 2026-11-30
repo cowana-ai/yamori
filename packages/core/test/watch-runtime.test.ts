@@ -1,0 +1,256 @@
+// biome-ignore-all lint/suspicious/noExplicitAny: fakes for child processes and server replies.
+// W1 of the local agent (docs/specs/local-agent): runtime detection, the opt-in model
+// download with its checksum, lite mode, and the busy and battery gates.
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { checkGates, type GateProbe } from '../src/watch/gates.ts';
+import { type CatalogModel, ChecksumError, downloadModel, installedModel, MODELS } from '../src/watch/models.ts';
+import { detectRuntime, isLoopback } from '../src/watch/runtime.ts';
+import { AgentRuntime, watchSettings } from '../src/watch/service.ts';
+
+const tempHome = () => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'yamori-watch-')));
+const listAll = (dir: string): string[] =>
+  fs.existsSync(dir) ? fs.readdirSync(dir, { recursive: true }).map(String) : [];
+const nothingRunning: typeof fetch = async () => {
+  throw new TypeError('fetch failed');
+};
+const probe = (over: Partial<GateProbe> = {}): GateProbe & { calls: string[] } => {
+  const calls: string[] = [];
+  return {
+    calls,
+    platform: 'linux',
+    onAC: async () => {
+      calls.push('ac');
+      return true;
+    },
+    cpu: async () => {
+      calls.push('cpu');
+      return 0.1;
+    },
+    loadavg: () => [0.5, 0.5, 0.5],
+    cores: () => 8,
+    freemem: () => 16e9,
+    ...over,
+  };
+};
+const spawnSpy = () => {
+  const calls: { command: string; args: string[] }[] = [];
+  const spawn = (command: string, args: string[]) => {
+    calls.push({ command, args });
+    return { pid: 1, exitCode: null, kill: () => true, once: () => undefined } as any;
+  };
+  return { calls, spawn };
+};
+
+test('a clean setup is lite: nothing is downloaded, written or started', async () => {
+  const home = tempHome();
+  try {
+    const urls: string[] = [];
+    const fetcher: typeof fetch = async (url) => {
+      urls.push(String(url));
+      throw new TypeError('fetch failed');
+    };
+    const runtime = await detectRuntime({ home, fetch: fetcher, which: () => undefined });
+    assert.equal(runtime.kind, 'lite');
+    assert.match(runtime.reason ?? '', /not downloaded/);
+    assert.ok(urls.length > 0 && urls.every(isLoopback), 'only this machine is asked');
+    assert.deepEqual(listAll(home), [], 'nothing on disk until the user agrees');
+
+    const { calls, spawn } = spawnSpy();
+    const gates = probe();
+    const agent = new AgentRuntime(watchSettings({ enabled: true }), {
+      home,
+      fetch: fetcher,
+      spawn,
+      probe: gates,
+      which: () => undefined,
+    });
+    const got = await agent.acquire();
+    assert.equal(got.kind, 'lite');
+    assert.equal(calls.length, 0, 'lite never starts a model process');
+    assert.deepEqual(gates.calls, [], 'lite does not even measure the machine');
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+const tiny = (bytes: Buffer, sha256 = crypto.createHash('sha256').update(bytes).digest('hex')): CatalogModel => ({
+  ...MODELS['qwen3-4b'],
+  bytes: bytes.length,
+  sha256,
+});
+const serving =
+  (bytes: Buffer): typeof fetch =>
+  async () =>
+    new Response(
+      new ReadableStream({
+        start(c) {
+          c.enqueue(bytes.subarray(0, 5));
+          c.enqueue(bytes.subarray(5));
+          c.close();
+        },
+      }),
+      { status: 200 },
+    );
+
+test('the model download needs consent, shows progress and aborts on a bad checksum', async () => {
+  const home = tempHome();
+  try {
+    const bytes = Buffer.from('not really a gguf, but bytes');
+    await assert.rejects(
+      downloadModel('qwen3-4b', { consent: false, home, fetch: serving(bytes) }),
+      /2\.5 GB\) needs your OK/,
+    );
+    assert.deepEqual(listAll(home), []);
+
+    await assert.rejects(
+      downloadModel('qwen3-4b', { consent: true, home, fetch: serving(bytes), catalog: tiny(bytes, 'f'.repeat(64)) }),
+      (error: Error) => error instanceof ChecksumError,
+    );
+    assert.deepEqual(listAll(path.join(home, 'models')), [], 'a bad download leaves nothing');
+    assert.equal(installedModel('qwen3-4b', home), undefined);
+
+    const seen: number[] = [];
+    const file = await downloadModel('qwen3-4b', {
+      consent: true,
+      home,
+      fetch: serving(bytes),
+      catalog: tiny(bytes),
+      onProgress: (received) => seen.push(received),
+    });
+    assert.deepEqual(seen, [5, bytes.length]);
+    assert.equal(fs.readFileSync(file, 'utf8'), bytes.toString());
+    assert.equal(installedModel('qwen3-4b', home), undefined, 'the real catalog entry wants its own size and sum');
+    await assert.rejects(downloadModel('my-model', { consent: true, home }), /not a model Yamori can download/);
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('BYO and catalog models are found; llama-server is started with --jinja on loopback', async () => {
+  const home = tempHome();
+  try {
+    fs.mkdirSync(path.join(home, 'models'));
+    fs.writeFileSync(path.join(home, 'models', 'my-coder.gguf'), 'x');
+    const runtime = await detectRuntime({
+      home,
+      model: 'my-coder',
+      fetch: nothingRunning,
+      which: () => '/opt/bin/llama-server',
+    });
+    assert.equal(runtime.kind, 'bundled');
+    assert.equal(runtime.modelPath, path.join(home, 'models', 'my-coder.gguf'));
+    assert.equal(installedModel('../etc/passwd', home), undefined, 'a model name is never a path');
+
+    const { calls, spawn } = spawnSpy();
+    const health: typeof fetch = async (url) =>
+      String(url).endsWith('/health') ? new Response('{}') : nothingRunning(url);
+    const agent = new AgentRuntime(watchSettings({ enabled: true, model: 'my-coder' }), {
+      home,
+      spawn,
+      fetch: health,
+      probe: probe(),
+      which: () => '/opt/bin/llama-server',
+    });
+    const got = await agent.acquire();
+    assert.equal(got.kind, 'model');
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0]?.command, '/opt/bin/llama-server');
+    assert.ok(calls[0]?.args.includes('--jinja'));
+    assert.equal(calls[0]?.args[calls[0].args.indexOf('--host') + 1], '127.0.0.1');
+    await agent.acquire();
+    assert.equal(calls.length, 1, 'one server, reused');
+    agent.stop();
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('busy or on battery: the server is not started and the work is deferred', async () => {
+  const bundled = async () => ({
+    kind: 'bundled' as const,
+    binary: '/opt/bin/llama-server',
+    modelPath: '/m.gguf',
+    memory: 4e9,
+  });
+  for (const [over, reason] of [
+    [{ onAC: async () => false }, 'battery'],
+    [{ cpu: async () => 0.9 }, 'cpu'],
+    [{ loadavg: () => [6, 6, 6] }, 'load'],
+    [{ freemem: () => 2e9 }, 'memory'],
+  ] as const) {
+    const { calls, spawn } = spawnSpy();
+    const agent = new AgentRuntime(watchSettings({ enabled: true }), { detect: bundled, spawn, probe: probe(over) });
+    const got = await agent.acquire();
+    assert.equal(got.kind, 'deferred', reason);
+    assert.equal(got.kind === 'deferred' && got.gate.reason, reason);
+    assert.equal(calls.length, 0, `${reason}: no server`);
+  }
+  // Unknown power (a desktop) counts as AC; Windows has no load average.
+  assert.equal((await checkGates(probe({ onAC: async () => undefined }))).ok, true);
+  assert.equal((await checkGates(probe({ platform: 'win32', loadavg: () => [99] }))).ok, true);
+});
+
+test('a running Ollama or OpenAI-compatible server is reused; a remote endpoint is refused', async () => {
+  const ollama: typeof fetch = async (url, init) => {
+    const u = String(url);
+    if (u.endsWith('/api/tags'))
+      return Response.json({
+        models: [{ name: 'llama3:8b' }, { name: 'qwen3:4b-instruct-2507-q4_K_M' }, { name: 'qwen3:4b-cloud' }],
+      });
+    if (u.endsWith('/api/show'))
+      return Response.json({
+        capabilities: JSON.parse(String(init?.body)).model.startsWith('qwen3')
+          ? ['completion', 'tools']
+          : ['completion'],
+      });
+    throw new TypeError('fetch failed');
+  };
+  const found = await detectRuntime({ fetch: ollama, home: '/nonexistent' });
+  assert.deepEqual(found, {
+    kind: 'ollama',
+    url: 'http://127.0.0.1:11434',
+    model: 'qwen3:4b-instruct-2507-q4_K_M',
+    tools: true,
+  });
+
+  const llama: typeof fetch = async (url) =>
+    String(url) === 'http://127.0.0.1:8080/v1/models'
+      ? Response.json({ data: [{ id: 'hermes-local' }] })
+      : nothingRunning(url);
+  assert.deepEqual(await detectRuntime({ fetch: llama, home: '/nonexistent' }), {
+    kind: 'llama-server',
+    url: 'http://127.0.0.1:8080',
+    model: 'hermes-local',
+  });
+
+  let asked = false;
+  const remote = await detectRuntime({
+    endpoint: 'https://api.example.com/v1',
+    fetch: async () => {
+      asked = true;
+      return new Response('{}');
+    },
+  });
+  assert.equal(remote.kind, 'lite');
+  assert.equal(asked, false, 'repo text never leaves the machine: a remote URL is not even asked');
+});
+
+test('watcher settings default off and are clamped', () => {
+  assert.deepEqual(watchSettings(), {
+    enabled: false,
+    showActivity: true,
+    model: 'qwen3-4b',
+    endpoint: 'auto',
+    mutationN: 5,
+    mutantCap: 40,
+    maxSteps: 8,
+  });
+  assert.equal(watchSettings({ maxSteps: 99, mutationN: 0, enabled: 'yes' }).maxSteps, 8);
+  assert.equal(watchSettings({ mutationN: 0 }).mutationN, 5);
+  assert.equal(watchSettings({ enabled: 'yes' }).enabled, false);
+});

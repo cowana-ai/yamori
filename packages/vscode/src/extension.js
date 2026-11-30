@@ -19,6 +19,7 @@ const { createVscodeHost } = require('./adapters/host');
 const { editorPath, mirrorChoices, userValue } = require('./adapters/settings');
 const { openYamori } = require('yamori/internal/api');
 const { createLiveMap } = require('./project/live-map');
+const { createWatcher } = require('./watcher');
 // Provider CLIs see the extension's own version, as before core existed.
 corePaths.configure({ clientVersion: require('./paths').packageVersion() });
 
@@ -638,6 +639,8 @@ async function activate(context) {
   // A new notes setting picks the notes folder again; it never moves notes by itself.
   if (vscode.workspace.onDidChangeConfiguration) context.subscriptions.push(vscode.workspace.onDidChangeConfiguration(event => { if (event.affectsConfiguration?.('yamori.obsidian')) stageScreen.settingsChanged(); if (event.affectsConfiguration?.('yamori.map')) stageScreen.repost(); }));
   projectMap.setStages(stageScreen);
+  // The local agent (docs/specs/local-agent): off unless yamori.watcher.enabled.
+  const watcher = createWatcher(context, vscode);
   const agentSessions = createAgentSessions(context);
   projectMap.setAgentSessions(agentSessions);
   command('yamori.agentSession', async () => agentSessions.open(await stageEntry()));

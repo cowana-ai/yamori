@@ -1,0 +1,42 @@
+# The local agent
+
+[← Yamori](../README.md) · [Design spec](specs/local-agent/yamori-local-agent-spec.md)
+
+A small agent on your own machine that watches saves and commits, keeps the bins map
+honest, and queues a few precise nudges for your main agent (Claude Code, Codex,
+Cursor). It never writes source, and code never leaves the machine. It is off until you
+turn it on.
+
+## Turn it on
+
+In VS Code settings:
+
+| Setting | Default | What it does |
+|---|---|---|
+| `yamori.watcher.enabled` | off | The master switch. |
+| `yamori.watcher.showActivity` | on | Status word, activity strip and pulse while it works. Quiet when idle. |
+| `yamori.watcher.model` | `qwen3-4b` | `qwen3-4b` (2.5 GB), `qwen3-8b` (5.0 GB), or your own `.gguf` in `~/.yamori/models`. |
+| `yamori.watcher.endpoint` | `auto` | A running Ollama, then a running llama-server on 127.0.0.1:8080, then llama-server started by Yamori. Or a URL on this machine; remote URLs are refused. |
+| `yamori.watcher.mutationN` | 5 | Mutation testing every this many commits. |
+| `yamori.watcher.mutantCap` | 40 | Mutants per run. |
+| `yamori.watcher.maxSteps` | 8 | Tool steps per attempt. |
+
+The spec names the switch `yamori.watcher`; VS Code cannot have a setting that is both
+a switch and the parent of other settings, so it is `yamori.watcher.enabled`.
+
+## The model
+
+Nothing is downloaded until you agree. **Yamori: Set Up the Local Agent** (or
+`yamori watch setup`) says which runtime it found and offers the model with its size; the
+download is checked against its sha256 and kept in `~/.yamori/models/`. A wrong checksum
+keeps nothing. `yamori watch status` shows what it would use and whether the machine is
+free right now.
+
+Without a model it runs in **lite** mode: no model process is ever started, and the
+deterministic work (stale marks, trust on the map, nudges your main agent wrote) still
+runs.
+
+It works only on AC power and when the machine is not busy: CPU under 60% over 5 s,
+1-minute load under 0.6 × cores, and enough free memory for the model (at least 4 GB).
+Otherwise the work waits; nothing is dropped. A server Yamori started stops after 10
+minutes with no calls.
