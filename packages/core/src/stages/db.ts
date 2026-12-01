@@ -161,7 +161,7 @@ const row = (value: any) => value && { ...value };
 // The database file for a project folder.
 const dbPath = (root: any) => path.join(root, PROJECT_DIR, PROJECT_FILES.db);
 
-class StageDb { declare stepCodeReady: boolean; declare file: any; declare statements: any; declare db: any; declare inTransaction: any; declare dirty: any;
+class StageDb { declare stepCodeReady: boolean; declare stepCodeText_: boolean; declare file: any; declare statements: any; declare db: any; declare inTransaction: any; declare dirty: any;
   declare source: string; declare readOnly: boolean; declare migrated: boolean; declare pending: any[]; declare touched: Map<string, Set<string>>;
   declare own: Set<number>; declare listeners: Set<(event: any) => void>; declare watch: { dispose(): void } | undefined; declare lastSeq: number;
   constructor(file: any, { source = 'extension' }: { source?: string } = {}) {
@@ -448,8 +448,11 @@ class StageDb { declare stepCodeReady: boolean; declare file: any; declare state
   hasStepCode() {
     if (!this.stepCodeReady) this.stepCodeReady = !!this.get("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'step_code'");
     // The step's source at its baseline (for the changed lines), added after the first maps.
-    if (this.stepCodeReady && !this.readOnly && !this.all('PRAGMA table_info(step_code)').some((column: any) => column.name === 'text'))
-      this.db.exec('ALTER TABLE step_code ADD COLUMN text TEXT');
+    // Checked once per open database.
+    if (this.stepCodeReady && !this.stepCodeText_ && !this.readOnly) {
+      if (!this.all('PRAGMA table_info(step_code)').some((column: any) => column.name === 'text')) this.db.exec('ALTER TABLE step_code ADD COLUMN text TEXT');
+      this.stepCodeText_ = true;
+    }
     return this.stepCodeReady;
   }
   stepCodeText(workflowId: any, file: any, symbol: any): string | undefined {
@@ -465,6 +468,7 @@ class StageDb { declare stepCodeReady: boolean; declare file: any; declare state
     if (!this.hasStepCode()) {
       this.db.exec('CREATE TABLE IF NOT EXISTS step_code (workflow_id TEXT NOT NULL, file TEXT NOT NULL, symbol TEXT NOT NULL, hash TEXT NOT NULL, text TEXT, PRIMARY KEY (workflow_id, file, symbol))');
       this.stepCodeReady = true;
+      this.stepCodeText_ = true;
     }
     if (hash === undefined) this.run('DELETE FROM step_code WHERE workflow_id = ? AND file = ? AND symbol = ?', workflowId, file, symbol);
     else this.run('INSERT INTO step_code (workflow_id, file, symbol, hash, text) VALUES (?, ?, ?, ?, ?) ON CONFLICT(workflow_id, file, symbol) DO UPDATE SET hash = excluded.hash, text = excluded.text', workflowId, file, symbol, hash, text === undefined ? null : text.slice(0, 20_000));

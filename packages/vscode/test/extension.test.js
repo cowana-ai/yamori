@@ -5587,3 +5587,41 @@ test('auto-refresh: a small changed block is written by the quick model and not 
     });
   } finally { await h.close(); }
 });
+
+test('auto-refresh: a reader with no panel (Prepare files) makes no calls of its own', async () => {
+  const calls = [];
+  const h = await readerHarness({ autoNotes: false, prefetchNext: false, refinementSteps: 0 }, { engine: partsEngine(calls) });
+  try {
+    await withAutoTiming({ delay: 40 }, async () => {
+      const fs = require('node:fs/promises'), path = require('node:path'), file = path.join(h.root, 'parts.py');
+      await fs.writeFile(file, partsSource);
+      h.vscode.window.showQuickPick = async items => (await items).filter(item => item.label.endsWith('parts.py'));
+      h.vscode.window.withProgress = async (_options, work) => work({ report() {} }, { onCancellationRequested: () => ({ dispose() {} }) });
+      h.vscode.ProgressLocation ||= { Notification: 15 };
+      const panels = h.readers().length;
+      await h.commands.get('yamori.project')(h.Uri.file(h.root));
+      assert.equal(h.readers().length, panels, 'prepared without opening a panel');
+      await fs.writeFile(file, partsSource.replace(/(def part1\(\):\n    return )1/, '$12'));
+      h.saveDocument({ uri: h.Uri.file(file) });
+      await pause(250);
+      assert.deepEqual(calls, [], 'no block update from a reader nobody is looking at');
+    });
+  } finally { await h.close(); }
+});
+
+test('auto-refresh: the open file spends from the shared daily budget and pauses with the reason when it is used up', async () => {
+  const calls = [];
+  const h = await readerHarness({ autoNotes: false, prefetchNext: false, refinementSteps: 0, aiCallsPerDay: 1 }, { engine: partsEngine(calls) });
+  try {
+    await withAutoTiming({ delay: 40 }, async () => {
+      const { reader, save } = await openParts(h);
+      await save(partsSource.replace(/(def part1\(\):\n    return )1/, '$12'));
+      await h.until(() => calls.length === 1 && h.last(reader).stale === false && !h.last(reader).busy, 'the first auto-update runs');
+      await pause(50);
+      await save(partsSource.replace(/(def part1\(\):\n    return )1/, '$13'));
+      await h.until(() => /Auto-update paused: 1 background AI requests today/.test(h.last(reader).workspace?.autoRefresh?.notice || ''), 'the second waits for the budget');
+      assert.equal(calls.length, 1, 'no second call today');
+      assert.equal(h.last(reader).stale, true, 'the changed block stays marked');
+    });
+  } finally { await h.close(); }
+});

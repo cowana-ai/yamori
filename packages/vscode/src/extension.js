@@ -507,6 +507,9 @@ async function activate(context) {
         testsFor: (snapshot, sections) => projectMap.testsForBlocks(vscode.Uri.parse(snapshot.uri), sections),
         runTest: request => runTest(request),
         recordExplanation: (snapshot, level, value) => projectMap.recordExplanation(snapshot, level, value),
+        // Automatic updates share the map's background budget.
+        autoAllowed: uri => stageScreen.autoAllowed(vscode.Uri.parse(uri)),
+        autoSpent: (uri, calls, note) => stageScreen.autoSpent(vscode.Uri.parse(uri), calls, note),
         savedPseudocode: (snapshot, level) => projectMap.savedPseudocode(snapshot, level),
         knownNames: snapshot => projectMap.knownNames(snapshot),
         active(value, panel) { activeReader = value; if (panel.viewColumn) readingColumn = panel.viewColumn; void value.showSource().catch(() => {}); const uri = value.snapshot?.()?.uri; if (uri?.startsWith('file:')) projectMap.noteRead(vscode.Uri.parse(uri)); },

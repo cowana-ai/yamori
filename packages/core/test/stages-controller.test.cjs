@@ -1052,3 +1052,52 @@ test('changed pseudocode is updated in the background: changed blocks only, quic
     assert.equal(written.length, 2, 'nothing more today');
   } finally { engine.generate = realGenerate; Object.assign(timing, saved); ctx.cleanup(); }
 });
+
+test('background pseudocode: one failing file does not stop the others and gets one more try; the daily count survives a reload; the Read panel spends from the same budget', { skip }, async () => {
+  const saved = { ...timing };
+  Object.assign(timing, { delay: 10, idle: 30, autoQuiet: 150 });
+  const engine = require('../src/engine/engine.cjs');
+  const realGenerate = engine.generate, tried = [];
+  engine.generate = async opts => {
+    tried.push(opts.source.relPath);
+    if (opts.source.relPath === 'agents/email/run.py') throw new Error('The CLI timed out.');
+    const { previous, staleBlocks } = opts.sourceRefresh;
+    return { ...previous, sections: previous.sections.map((section, index) => staleBlocks.includes(index) ? { ...section, pseudocode: 'Rewritten' } : section) };
+  };
+  const ctx = await setup();
+  let again, closed = false;
+  try {
+    await ctx.send({ type: 'buildSystem' });
+    const saves = [];
+    ctx.map.saveExplanation = async (entry, rel, view) => { saves.push(rel); entry.explanations = { ...entry.explanations, [rel]: { logic: { ...view, hash: 'new' } } }; };
+    ctx.map.isOpen = (_entry, rel) => rel === 'agents/email/run.py';
+    const file = rel => path.join(ctx.root, ...rel.split('/'));
+    const stamp = (rel, sections) => { const text = fs.readFileSync(file(rel), 'utf8'); ctx.entry.explanations[rel] = { logic: { title: rel, summary: '', hash: engine.hash(text), sections: project.stampSections(text, sections) } }; };
+    stamp('agents/email/run.py', [{ title: 'triage_loop', startLine: 5, endLine: 8, pseudocode: 'For each unread message: reply' }]);
+    stamp('agents/email/inbox.py', [{ title: 'fetch_unread', startLine: 1, endLine: 2, pseudocode: 'Return the unread mail' }, { title: 'reply', startLine: 5, endLine: 6, pseudocode: 'Print the reply' }]);
+    fs.writeFileSync(file('agents/email/run.py'), fs.readFileSync(file('agents/email/run.py'), 'utf8').replace('"Reply to: "', '"Answer: "'));
+    fs.writeFileSync(file('agents/email/inbox.py'), fs.readFileSync(file('agents/email/inbox.py'), 'utf8').replace('print(message, answer)', 'print(message, answer, flush=True)'));
+    await ctx.screen.saved({ scheme: 'file', fsPath: file('agents/email/run.py') });
+    await ctx.screen.saved({ scheme: 'file', fsPath: file('agents/email/inbox.py') });
+    await new Promise(resolve => setTimeout(resolve, 230)); await ctx.item.auto.running?.catch(() => {});
+    assert.deepEqual(saves, ['agents/email/inbox.py'], 'run.py (first: it is open) failed; inbox.py was still written');
+    const background = ctx.screen.state(ctx.item).changes.background;
+    assert.deepEqual(background.files, ['agents/email/run.py'], 'one more try later');
+    assert.match(background.error, /run\.py: The CLI timed out/);
+    await new Promise(resolve => setTimeout(resolve, 260)); await ctx.item.auto.running?.catch(() => {});
+    assert.equal(tried.filter(rel => rel === 'agents/email/run.py').length, 4, 'tried twice (each: the quick model, then the main model), then left for Describe');
+    assert.deepEqual(ctx.screen.state(ctx.item).changes.background.files, []);
+    // The Read panel's updates spend from the same budget, and are logged.
+    const uri = { scheme: 'file', fsPath: file('agents/email/inbox.py') };
+    const before = ctx.screen.state(ctx.item).changes.background.today;
+    await ctx.screen.autoSpent(uri, 2, '2 requests');
+    assert.equal(ctx.screen.state(ctx.item).changes.background.today, before + 2);
+    ctx.settings.aiCallsPerDay = before + 2;
+    assert.deepEqual(await ctx.screen.autoAllowed(uri), { ok: false, reason: 'Auto-update paused: ' + (before + 2) + ' background AI requests today (yamori.aiCallsPerDay). Use Update all to update now.' });
+    // A reload (a new controller on the same project) still knows today's count.
+    ctx.close(); closed = true;
+    again = await setup({ root: ctx.root });
+    again.settings.aiCallsPerDay = before + 2;
+    assert.equal((await again.screen.autoAllowed(uri)).ok, false, 'the count was kept');
+  } finally { engine.generate = realGenerate; Object.assign(timing, saved); if (!closed) ctx.close(); again?.close(); fs.rmSync(ctx.root, { recursive: true, force: true }); }
+});

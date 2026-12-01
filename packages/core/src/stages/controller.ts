@@ -40,7 +40,7 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
     const key = entry.root.toString();
     let item = projects.get(key);
     if (item) { item.entry = entry; return item; }
-    item = { key, entry, root: entry.root.fsPath, workflowId: undefined, open: undefined, busy: '', error: '', notice: '', auto: { workflows: new Set(), files: new Set(), calls: [], day: [] } };
+    item = { key, entry, root: entry.root.fsPath, workflowId: undefined, open: undefined, busy: '', error: '', notice: '', auto: { workflows: new Set(), files: new Set(), failures: new Map(), calls: [], day: [] } };
     try { onProject?.(entry); } catch { /* Following other processes is optional. */ }
     item.scheduler = createStageScheduler((files: any, signal: any) => settled(item, files, signal), { paused: () => gitOperationInProgress(path.join(item.root, '.')) });
     projects.set(key, item);
@@ -962,8 +962,17 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
   // quiet for timing.autoQuiet (an agent's `done` ends the wait), no git operation is
   // running, and fewer than timing.autoCallsPerHour background calls were made in the
   // last hour. Otherwise the stage keeps its Update button, with the reason.
+  // Background calls in the last day, kept in the map's database so a reload does not reset
+  // the daily cap (meta: not map data, no revision bump).
   function autoState(item: any) {
     const auto = item.auto;
+    if (!auto.loaded) {
+      auto.loaded = true;
+      try {
+        const kept = JSON.parse(dbFor(item, false)?.meta('auto_calls') || '[]');
+        if (Array.isArray(kept)) { auto.day = [...kept.filter(Number.isFinite), ...auto.day].sort((a, b) => a - b); auto.calls = auto.day.filter((at: number) => at > Date.now() - 3600_000); }
+      } catch { /* Counted from now. */ }
+    }
     const hour = Date.now() - 3600_000, day = Date.now() - 86_400_000;
     auto.calls = auto.calls.filter((at: number) => at > hour);
     auto.day = auto.day.filter((at: number) => at > day);
@@ -979,7 +988,12 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
   // The most background calls a day (pseudocode and map together).
   const perDay = () => Math.max(1, Number(setting('aiCallsPerDay', timing.autoCallsPerDay)) || timing.autoCallsPerDay);
   const spent = (auto: any) => auto.calls.length >= timing.autoCallsPerHour ? 'hour' : auto.day.length >= perDay() ? 'day' : undefined;
-  const spend = (auto: any, calls: number) => { for (let n = 0; n < calls; n++) { auto.calls.push(Date.now()); auto.day.push(Date.now()); } };
+  function spend(item: any, calls: number) {
+    const auto = autoState(item);
+    if (!calls) return;
+    for (let n = 0; n < calls; n++) { auto.calls.push(Date.now()); auto.day.push(Date.now()); }
+    try { dbFor(item, false)?.setMeta('auto_calls', JSON.stringify(auto.day)); } catch { /* Kept in memory. */ }
+  }
   function queueAuto(item: any, workflows: string[]) {
     const auto = autoState(item);
     for (const id of workflows) auto.workflows.add(id);
@@ -1027,29 +1041,59 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
     const waitFor = (auto: any) => { const over = spent(auto); auto.blocked = 'budget'; auto.limit = over; post(item); armAuto(item, Math.max(60_000, (over === 'day' ? auto.day[0] + 86_400_000 : auto.calls[0] + 3600_000) - Date.now())); };
     if (spent(auto)) { waitFor(auto); return; }
     // Pseudocode first (most important files first), so the map's update reads it fresh.
-    const files = [...auto.files].sort((a, b) => priority(item, a) - priority(item, b));
+    const files = [...auto.files].sort((a, b) => priority(item, a) - priority(item, b)), failed: string[] = [];
     auto.files.clear();
     for (const [index, file] of files.entries()) {
       if (spent(auto)) { for (const rest of files.slice(index)) auto.files.add(rest); waitFor(auto); return; }
       try {
         auto.running = patchFile(item, file);
-        spend(auto, (await auto.running)?.calls || 0);
-      } catch (error: any) { auto.blocked = 'error'; auto.error = error?.message || String(error); post(item); return; }
+        spend(item, (await auto.running)?.calls || 0);
+        auto.failures.delete(file);
+      } catch (error: any) {
+        // One file failing does not stop the others; it gets one more try later.
+        auto.error = file + ': ' + (error?.message || String(error));
+        const tries = (auto.failures.get(file) || 0) + 1;
+        auto.failures.set(file, tries);
+        if (tries < 2) failed.push(file);
+      }
     }
+    for (const file of failed) auto.files.add(file);
     if (spent(auto) && auto.workflows.size) { waitFor(auto); return; }
     const db = dbFor(item, false);
     const workflows = [...auto.workflows].filter((id) => db?.staleStages(id).length);
     auto.workflows.clear();
-    if (!workflows.length) { post(item); return; }
+    const later = () => { if (auto.files.size && !auto.timer) armAuto(item, timing.autoQuiet); };
+    if (!workflows.length) { later(); post(item); return; }
     try {
       auto.running = updateChanged(item, { trigger: 'system.auto', workflows, quiet: true });
       const result: any = await auto.running;
-      spend(auto, result?.calls || 0);
-      auto.blocked = undefined; auto.error = undefined; auto.limit = undefined;
+      spend(item, result?.calls || 0);
+      auto.blocked = undefined; auto.limit = undefined;
+      if (!failed.length) auto.error = undefined;
       auto.last = { at: Date.now(), calls: result?.calls || 0 };
     } catch (error: any) {
       auto.blocked = 'error'; auto.error = error?.message || String(error);
     }
+    later();
+    post(item);
+  }
+  // The Read panel's own automatic updates (a file open in Read) spend from the same budget.
+  async function itemForUri(uri: any) {
+    const entry = await map.entryForFile(uri).catch(() => undefined);
+    return entry ? projectFor(entry) : undefined;
+  }
+  async function autoAllowed(uri: any) {
+    const item = await itemForUri(uri);
+    if (!item) return { ok: true };
+    const over = spent(autoState(item));
+    return over ? { ok: false, reason: over === 'day' ? 'Auto-update paused: ' + perDay() + ' background AI requests today (yamori.aiCallsPerDay). Use Update all to update now.' : 'Auto-update paused: ' + timing.autoCallsPerHour + ' background AI requests in the last hour. Use Update all to update now.' } : { ok: true };
+  }
+  async function autoSpent(uri: any, calls: number, note = '', model: any = null) {
+    const item = await itemForUri(uri);
+    if (!item || !calls) return;
+    spend(item, calls);
+    const rel = map.relative?.(item.entry, uri) || '';
+    try { dbFor(item, false)?.logCall({ trigger: 'system.auto', model, estimated: true, note: [rel, 'Read panel', note].filter(Boolean).join(' · '), at: new Date() }); } catch { /* The count is kept. */ }
     post(item);
   }
 
@@ -1062,7 +1106,7 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
       if (!item || item.closed || !item.host) return;
       post(item);
     },
-    attach, detach, message, reveal,
+    attach, detach, message, reveal, autoAllowed, autoSpent,
     // Command palette: map the whole system, with one confirmation.
     fromEntry: async (entry: any) => { const item = projectFor(entry); await show(entry); await buildSystem(item, { confirm: true }); post(item); },
     regenerate: async (entry: any) => { const item = projectFor(entry); await show(entry); await buildSystem(item, { force: true }); post(item); },

@@ -1300,6 +1300,8 @@ module.exports = function readerPanel({ engine, vscode, os, setting, connectionO
       autoRefresh.schedule();
       if (panel) post();
     }
+    // Requests made by the automatic update now running (counted against the budget).
+    let autoCalls = 0;
     async function runAutoRefresh(isCurrent) {
       const mode = autoRefreshMode();
       const skip = notice => { autoNotice = notice || ''; if (panel && !disposed) post(); };
@@ -1317,11 +1319,17 @@ module.exports = function readerPanel({ engine, vscode, os, setting, connectionO
       if (!isCurrent() || disposed) return;
       if (refreshJob) { await refreshJob.catch(() => {}); if (!isCurrent() || disposed) return; }
       if (busy || refreshJob) return skip();
+      // The same budget as the map's background updates (yamori.aiCallsPerDay, 20 an hour).
+      const budget = await Promise.resolve(navigation.autoAllowed?.(source.uri)).catch(() => undefined);
+      if (budget && !budget.ok) return skip(budget.reason);
+      if (!isCurrent() || disposed) return;
       autoNotice = '';
+      autoCalls = 0;
       const settings = mode === 'wholeFile' ? { all: true, auto: true, flow: level === 'logic' && (flowOn || !!fileGist) } :
         { dirtyOnly: true, auto: true, flow: level === 'logic' && (flowOn || !!fileGist) };
       try { await refresh(undefined, false, settings); }
       catch (e) { if (!disposed) { error = e.message; post(); } }
+      finally { if (autoCalls) void Promise.resolve(navigation.autoSpent?.(source?.uri, autoCalls, autoCalls + ' request' + (autoCalls === 1 ? '' : 's'))).catch(() => {}); autoCalls = 0; }
     }
     function setDemand(indices) {
       const rows = logicData()?.rows || [];
@@ -1463,9 +1471,9 @@ module.exports = function readerPanel({ engine, vscode, os, setting, connectionO
             });
             for (const key of targets) writingBlocks.add(key);
             if (targets.length) post();
-            const write = connection => generate({ onUsage: usage => recordReaderUsage(usage, 'card'), onFocusedRefresh: () => { focusedAccepted = true; },
+            const write = connection => (extra.auto && autoCalls++, generate({ onUsage: usage => recordReaderUsage(usage, 'card'), onFocusedRefresh: () => { focusedAccepted = true; },
               source: contextSource, ...opts, ...connection, refinementSteps: 0, fast, sourceRefresh: { patch: true, previous: baseline, staleBlocks: indices, cardBlocks: indices.filter(requiresCard), changedRanges, sharedContext, focused, flow: !!flow, gist, checks },
-              signal: task.signal, onProgress: concurrency === 1 ? progressFor(id, task) : flow ? () => {} : undefined });
+              signal: task.signal, onProgress: concurrency === 1 ? progressFor(id, task) : flow ? () => {} : undefined }));
             // Automatic updates of small blocks: the quick model, checked by Yamori (no invented
             // names, links inside their block); your main model again when the check fails.
             const small = indices.every(index => baseline.sections[index] && baseline.sections[index].endLine - baseline.sections[index].startLine + 1 <= SMALL_BLOCK_LINES);
