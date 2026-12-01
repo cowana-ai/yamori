@@ -17,6 +17,7 @@ import { trustSummary, watcherState } from '../watch/trust.ts';
 import { WatchStore } from '../watch/store.ts';
 import { settleSuggestion, syncUpgrades } from '../watch/drafts.ts';
 import { mstShell, settleMst } from '../watch/mst.ts';
+import { nudgeMarks } from '../watch/nudges.ts';
 import { writeProjectConfig, readProjectConfig } from '../config/user-config.ts';
 import * as review from './review.ts';
 import { Vault, vaultRoot, allowedNotesDir } from './vault.ts';
@@ -227,7 +228,7 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
     return { draft: { card: draft.card, stale: draft.stale, origin: draft.origin, at: draft.at, lines: [draft.start_line, draft.end_line] }, suggestions: store.suggestions(payload.file, payload.symbol).map((row: any) => ({ id: row.id, kind: row.kind, step: row.step, text: row.text, flagged: row.status === 'flagged' })) };
   };
   // The local agent's trust marks (yamori.watcher): only while a watcher is on.
-  const watchShell = (item: any, db: any) => { try { if (!db || !watcherState(db).on) return {}; const state = watcherState(db), store = watchStoreFor(item, db); return { watcher: { mode: state.mode || 'lite' }, trust: trustSummary(db), ...(store ? { mst: mstShell(store) } : {}) }; } catch { return {}; } };
+  const watchShell = (item: any, db: any) => { try { if (!db || !watcherState(db).on) return {}; const state = watcherState(db), store = watchStoreFor(item, db); return { watcher: { mode: state.mode || 'lite' }, trust: trustSummary(db), ...(store ? { mst: mstShell(store), nudges: nudgeMarks(store) } : {}) }; } catch { return {}; } };
   const binsLayout = (item: any) => { try { return layoutsFor(item).bins || {}; } catch { return {}; } };
   // The panel's current plan (Plan tab, or the agent's plan mode), and a short signature of
   // it: the bins map asks for map/plan again when it moves.

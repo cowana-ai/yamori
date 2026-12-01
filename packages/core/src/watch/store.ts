@@ -59,6 +59,20 @@ CREATE TABLE IF NOT EXISTS watch_mst (
   by TEXT,
   at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS watch_nudges (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  kind TEXT NOT NULL,
+  title TEXT NOT NULL,
+  bin_id TEXT NOT NULL,
+  reason TEXT NOT NULL,
+  excerpt TEXT NOT NULL,
+  hash TEXT NOT NULL,
+  status TEXT NOT NULL,
+  ack TEXT,
+  mst_id INTEGER,
+  created_at INTEGER NOT NULL,
+  acked_at INTEGER
+);
 CREATE TABLE IF NOT EXISTS watch_state (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL
@@ -124,10 +138,27 @@ export interface MstRow {
   at: number;
 }
 
+export interface NudgeRow {
+  id: number;
+  kind: 'test' | 'check' | 'failing-test' | 'survivor';
+  title: string;
+  bin_id: string;
+  reason: string;
+  excerpt: string;
+  hash: string;
+  status: 'open' | 'queued' | 'acked';
+  ack: 'useful' | 'dismissed' | 'acknowledged' | null;
+  mst_id: number | null;
+  created_at: number;
+  acked_at: number | null;
+}
+
 export class WatchStore {
   readonly db: Database;
   readonly file: string;
+  readonly root: string;
   constructor(root: string, extraSchema = '') {
+    this.root = root;
     const sqlite = sqliteDriver();
     if (!sqlite) throw new Error('node:sqlite is not available.');
     this.file = dbPath(root);
@@ -207,6 +238,33 @@ export class WatchStore {
   }
   setMstTest(id: number, testPath: string): void {
     this.db.prepare('UPDATE watch_mst SET test_path = ? WHERE id = ?').run(testPath, id);
+  }
+  // Nudges for the main agent (W6): open (get_nudges shows them), queued (over a cap,
+  // released as others settle) or acked (useful / dismissed / acknowledged).
+  insertNudge(n: Omit<NudgeRow, 'id' | 'ack' | 'acked_at'>): number {
+    const result = this.db
+      .prepare(
+        'INSERT INTO watch_nudges (kind, title, bin_id, reason, excerpt, hash, status, mst_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      )
+      .run(n.kind, n.title, n.bin_id, n.reason, n.excerpt, n.hash, n.status, n.mst_id ?? null, n.created_at);
+    return Number(result.lastInsertRowid);
+  }
+  nudge(id: number): NudgeRow | undefined {
+    return this.db.prepare('SELECT * FROM watch_nudges WHERE id = ?').get(id) as NudgeRow | undefined;
+  }
+  nudges(status?: NudgeRow['status']): NudgeRow[] {
+    return (
+      status
+        ? this.db.prepare('SELECT * FROM watch_nudges WHERE status = ? ORDER BY id').all(status)
+        : this.db.prepare('SELECT * FROM watch_nudges ORDER BY id').all()
+    ) as NudgeRow[];
+  }
+  setNudge(id: number, fields: Partial<Pick<NudgeRow, 'status' | 'ack' | 'acked_at'>>): void {
+    const keys = Object.keys(fields) as (keyof typeof fields)[];
+    if (!keys.length) return;
+    this.db
+      .prepare(`UPDATE watch_nudges SET ${keys.map((key) => `${key} = ?`).join(', ')} WHERE id = ?`)
+      .run(...keys.map((key) => fields[key] ?? null), id);
   }
   state(key: string): string | undefined {
     return (this.db.prepare('SELECT value FROM watch_state WHERE key = ?').get(key) as { value: string } | undefined)

@@ -103,3 +103,23 @@ Proposed lines wait as dashed chips on the stage bin. Hover (or tab to) a chip t
 **Confirm** or **Dismiss** it; a confirmed line can be **Pinned**. Click the sentence to
 peek at the line it cites. Confirmed and pinned lines are never rewritten. Lite mode
 proposes nothing.
+
+## Nudges for your main agent
+
+Confirming a must-stay-true line asks your main agent, once, to write a unit test that
+would fail if the line stopped being true; you approve the test. When the agent says it
+helped, Yamori finds the test it wrote and ties it to the line. From then on the test
+runner (pytest or unittest for Python, `node --test` for JavaScript and TypeScript), not
+the model, checks each commit that touches the line's bin: a failing test becomes a
+nudge with the runner's output. Tests run project code, so they run only in a trusted
+workspace and when the machine is free. A confirmed line with no test yet gets one
+question to the local model, yes, no or unsure: no stops, yes or unsure is a nudge.
+
+Your main agent sees nudges through the Yamori MCP server's `get_nudges` tool, which is
+listed only while the watcher is on (and keeps `tools/list` within its 900 tokens); it
+acknowledges one with `ack`, `useful: true` or `false`. `yamori mcp install` also adds a
+line to `~/.claude/CLAUDE.md` / `~/.codex/AGENTS.md` and a Claude Code prompt hook that
+says when nudges are open. A stage bin with open nudges says "n for your agent"; the
+mark goes when they are acknowledged. Nudges are deduped, at most 3 are open, 4 are made
+an hour and 8 a day (more wait their turn), and after three dismissals in a row "unsure"
+checks stop. `yamori watch nudges` lists them in a terminal.

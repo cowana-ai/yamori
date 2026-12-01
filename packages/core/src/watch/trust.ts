@@ -38,6 +38,33 @@ export function watcherState(db: StageDb, now = Date.now()): { on: boolean; mode
   }
 }
 
+// The same check for a folder, without a stage store open: the project around dir (the
+// nearest .yamori/yamori.db), read once, read-only. For the MCP server at start.
+export function watcherOnAt(dir: string, now = Date.now()): boolean {
+  let at = path.resolve(dir);
+  for (let depth = 0; depth < 40; depth++) {
+    const file = path.join(at, '.yamori', 'yamori.db');
+    if (fs.existsSync(file)) {
+      try {
+        const sqlite = process.getBuiltinModule('node:sqlite') as typeof import('node:sqlite') | undefined;
+        if (!sqlite) return false;
+        const db = new sqlite.DatabaseSync(file, { readOnly: true });
+        try {
+          return watcherState({ get: (sql: string) => db.prepare(sql).get() }, now).on;
+        } finally {
+          db.close();
+        }
+      } catch {
+        return false;
+      }
+    }
+    const up = path.dirname(at);
+    if (up === at) break;
+    at = up;
+  }
+  return false;
+}
+
 export type Trust = 'fresh' | 'mixed' | 'stale';
 export interface TrustSummary {
   // Mapped files whose code changed since they were mapped: file → last changed (ms).

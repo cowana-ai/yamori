@@ -91,6 +91,8 @@ export async function installCommand(agent: string, options: InstallOptions, io:
     run: (program, args, input, opts) => engine.runProcess(program, args, input, opts),
     remove: !!options.remove,
     only: [id],
+    // The local agent's nudge line (CLAUDE.md / AGENTS.md) and Claude Code prompt hook.
+    nudges: true,
   });
   if (!result)
     throw new CliError(

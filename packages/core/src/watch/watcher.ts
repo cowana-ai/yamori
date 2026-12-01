@@ -15,11 +15,15 @@ import * as stages from '../stages/generate.ts';
 import { Vault } from '../stages/vault.ts';
 import { type DraftCard, draftTask } from './draft.ts';
 import { type Candidate, hasAgentCard, improveTask, rankCandidates, settleSuggestion, syncUpgrades } from './drafts.ts';
-import { type Bin, mstTask, numberedDiff, settleMst } from './mst.ts';
+import { checkGates, type GateProbe, systemProbe } from './gates.ts';
+import { type Bin, checkTask, mstTask, numberedDiff, settleMst } from './mst.ts';
+import { enqueueNudge } from './nudges.ts';
 import { definitionsOf, endOf, functionContext, readLines, startOf } from './prefill.ts';
 import { type Activity, AgentQueue, type QueueDeps } from './queue.ts';
 import { AgentRuntime, type RuntimeDeps, type WatchSettings } from './service.ts';
+import type { MstRow } from './store.ts';
 import { WatchStore } from './store.ts';
+import { failureExcerpt, runTest } from './tests.ts';
 import { inProcessTools, type ToolHost } from './tools.ts';
 import { changeText, digestOf, patchTask, pinnedSentences, symbolChanges } from './trust.ts';
 
@@ -34,6 +38,8 @@ const readJson = (file: string): Json => {
 };
 export const DRAFT_TOOLS = ['read_source', 'find_symbol', 'file_info', 'get_pseudocode', 'tests_for'] as const;
 export const PATCH_TOOLS = ['read_source', 'get_pseudocode', 'file_info', 'tests_for'] as const;
+// A yes / no / unsure check or a survivor sentence: the smaller set (spec §4).
+export const CHECK_TOOLS = ['read_source', 'tests_for', 'get_pseudocode', 'file_info'] as const;
 // Saves under these never count (dependencies, VCS, Yamori's own folder, build output).
 const IGNORED =
   /(?:^|[\\/])(?:node_modules|\.git|\.yamori|__pycache__|\.venv|venv|dist|build|out|\.next|coverage)(?:[\\/]|$)/;
@@ -100,6 +106,7 @@ export class Watcher {
     this.storeDir = options.store;
     this.settings = options.settings;
     this.db = new WatchStore(options.root);
+    if (options.runtime?.probe) this.gateProbe = options.runtime.probe;
     this.log = options.log ?? (() => {});
     this.onChange = options.onChange ?? (() => {});
     if (options.vaultPath) this.vaultPath = options.vaultPath;
@@ -261,7 +268,12 @@ export class Watcher {
     return symbolChanges(rel, before, now, this.indexer);
   }
   // What the last change did, per file: the functions that changed (undefined: unknown).
-  private recent = new Map<string, Map<string, { before: string; after: string }> | undefined>();
+  // Kept as the work in flight, so a commit that lands while its save is still being
+  // read waits for the same answer instead of seeing none.
+  private recent = new Map<string, Promise<Map<string, { before: string; after: string }> | undefined>>();
+  private async recentFor(rel: string) {
+    return (await this.recent.get(rel)?.catch(() => undefined)) ?? undefined;
+  }
 
   // The newest commit, once: its files are changed like saves, and later workflows
   // (MST, mutation) hear about it. Returns its sha when it was new.
@@ -277,6 +289,7 @@ export class Watcher {
     if (!this.db.recordCommit(sha, files) || first) return undefined;
     await this.changed(files, { commit: sha });
     await this.proposeMst(sha, files);
+    await this.guardMst(sha, files);
     this.onCommit?.(sha, files);
     return sha;
   }
@@ -294,7 +307,8 @@ export class Watcher {
       const mapped = stageDb ? (stageDb.all('SELECT hash FROM files WHERE path = ?', rel) as { hash: string }[]) : [];
       const drafts = this.db.drafts(rel);
       if (!mapped.length && !drafts.length) continue;
-      if (this.db.source(rel)?.hash !== digest) this.recent.set(rel, await this.functionsChanged(rel));
+      if (this.db.source(rel)?.hash !== digest) this.recent.set(rel, this.functionsChanged(rel));
+      await this.recent.get(rel)?.catch(() => undefined);
       if (mapped.some((row) => row.hash !== digest) || drafts.length) {
         const before = this.db.touched(rel);
         if (!before || before.hash !== digest) {
@@ -331,9 +345,10 @@ export class Watcher {
     if (!row || row.pinned || !row.stale || !row.gist) return false;
     // The stage's steps whose code changed in the files this change touched.
     const steps = db.steps(part, stage) as { file: string; symbol: string }[];
-    const known = files.every((rel) => !steps.some((step) => step.file === rel) || this.recent.get(rel));
+    const maps = new Map(await Promise.all(files.map(async (rel) => [rel, await this.recentFor(rel)] as const)));
+    const known = files.every((rel) => !steps.some((step) => step.file === rel) || maps.get(rel));
     const changedSteps = steps.flatMap((step) => {
-      const change = files.includes(step.file) ? this.recent.get(step.file)?.get(step.symbol) : undefined;
+      const change = files.includes(step.file) ? maps.get(step.file)?.get(step.symbol) : undefined;
       return change ? [{ file: step.file, symbol: step.symbol, ...change }] : [];
     });
     if (known && !changedSteps.length) return false;
@@ -500,9 +515,10 @@ export class Watcher {
     const rows = files.flatMap(
       (rel) => db.stagesUsingFile(rel) as { workflow_id: string; id: string; name: string; pinned: number }[],
     );
+    const maps = new Map(await Promise.all(files.map(async (rel) => [rel, await this.recentFor(rel)] as const)));
     const changedIn = (part: string, stage: string) =>
       (db.steps(part, stage) as { file: string; symbol: string }[]).some((step) =>
-        this.recent.get(step.file)?.has(step.symbol),
+        maps.get(step.file)?.has(step.symbol),
       );
     const seen = new Set<string>();
     const bins: Bin[] = [];
@@ -581,6 +597,99 @@ export class Watcher {
       },
     });
   }
+  // W6: confirmed lines a commit may affect (their bin was touched, or their test file
+  // changed). With a test, the test runner decides (no model); a failure is a nudge. With
+  // no test, the local model answers yes / no / unsure; yes or unsure is a nudge.
+  async guardMst(sha: string, files: string[]): Promise<{ ran: string[]; failed: string[]; checks: number }> {
+    const out = { ran: [] as string[], failed: [] as string[], checks: 0 };
+    const file = dbPath(this.root);
+    if (!fs.existsSync(file)) return out;
+    const db = openStageDb(file);
+    const touched = new Set(
+      files.flatMap((rel) =>
+        (db.stagesUsingFile(rel) as { workflow_id: string; id: string }[]).map((row) => `${row.workflow_id}|${row.id}`),
+      ),
+    );
+    const lines = this.db
+      .mstFor(undefined, undefined, ['confirmed', 'pinned'])
+      .filter(
+        (line) => touched.has(`${line.part}|${line.stage}`) || (line.test_path && files.includes(line.test_path)),
+      );
+    for (const line of lines) {
+      if (line.test_path) {
+        if (!this.trusted()) continue;
+        const gate = await this.testGate();
+        if (!gate.ok) {
+          this.log(`local agent: tests wait (${gate.detail})`);
+          continue;
+        }
+        const result = await runTest(this.root, line.test_path, this.testTimeoutMs);
+        if (!result) continue;
+        out.ran.push(line.test_path);
+        if (result.ok) continue;
+        out.failed.push(line.test_path);
+        enqueueNudge(this.db, {
+          kind: 'failing-test',
+          title: `A must-stay-true test fails: ${line.text}`,
+          bin_id: `${line.part}|${line.stage}`,
+          reason: `${line.test_path} fails after ${sha.slice(0, 7)}`,
+          excerpt: failureExcerpt(result.output),
+          mst_id: line.id,
+        });
+        this.mapChanged();
+      } else if (this.lite === false) {
+        out.checks += Number(this.checkMst(line, sha, files));
+      }
+    }
+    return out;
+  }
+  private checkMst(line: MstRow, sha: string, files: string[]): boolean {
+    return this.queue.enqueue({
+      key: `check:${line.id}:${sha}`,
+      kind: 'check',
+      where: (() => {
+        try {
+          return openStageDb(dbPath(this.root)).stage(line.part, line.stage)?.name ?? line.stage;
+        } catch {
+          return line.stage;
+        }
+      })(),
+      target: 'a confirmed line',
+      file: line.path,
+      line: line.line,
+      place: { part: line.part, stage: line.stage },
+      doing: `Checking: ${line.text}`,
+      skipped: `Skipped checking: ${line.text}`,
+      tools: CHECK_TOOLS,
+      task: async () => {
+        const raw = await git(this.root, ['show', '--format=', '--unified=3', sha, '--', ...files.slice(0, 12)]);
+        const code = (readLines(this.root, line.path) ?? [])[line.line - 1]?.trim() ?? '';
+        return checkTask({ line, code, diff: numberedDiff(raw) || `Changed files: ${files.join(', ')}` });
+      },
+      persist: (result) => {
+        if (result.answer === 'no') return `Still true: ${line.text}`;
+        const queued = enqueueNudge(this.db, {
+          kind: 'check',
+          title: `${result.answer === 'yes' ? 'May no longer hold' : 'Check'}: ${line.text}`,
+          bin_id: `${line.part}|${line.stage}`,
+          reason: `${result.answer === 'yes' ? 'Likely broken' : 'Unsure'} after ${sha.slice(0, 7)}: ${line.text}`,
+          excerpt: result.reason,
+          ...(result.answer === 'unsure' ? { unsure: true } : {}),
+        });
+        if (queued.id) this.mapChanged();
+        return result.answer === 'yes' ? `May break: ${line.text}` : `Unsure: ${line.text}`;
+      },
+    });
+  }
+  // Tests run on the project's own code: only in a trusted project (the host says), and
+  // when the machine is free (not on battery or busy; tests need far less than a model).
+  trusted: () => boolean = () => true;
+  testTimeoutMs = 120_000;
+  private testGate() {
+    return checkGates(this.gateProbe ?? systemProbe, { memoryCap: 1e9, cpuSampleMs: 1000 });
+  }
+  gateProbe?: GateProbe;
+
   // You or Claude confirm a proposed line, pin it, or dismiss it. Confirmed and pinned
   // lines are never rewritten by the local agent.
   settleMst(id: number, action: 'confirm' | 'pin' | 'dismiss', by = 'you'): boolean {

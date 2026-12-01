@@ -251,3 +251,32 @@ test('a commit is seen once: its files are marked and later workflows hear it', 
     ctx.cleanup();
   }
 });
+
+test('a save and its commit at once still know which function changed (no fallback to every note)', {
+  skip,
+}, async () => {
+  const ctx = await mapped();
+  const chat = async () => ({ content: '{"op":"unchanged","replace":null,"with":null}', toolCalls: [] });
+  const { watcher } = await watcherFor(ctx, model([]), chat);
+  try {
+    const db = openStageDb(dbPath(ctx.root));
+    db.updateStage('run-agent', 'act', { gist: 'Runs each step.' });
+    const prompts: string[] = [];
+    const queue = watcher.queue as any;
+    const enqueue = queue.enqueue.bind(queue);
+    queue.enqueue = (item: any) => {
+      void Promise.resolve(item.task()).then((built: any) => prompts.push(built.user));
+      return enqueue(item);
+    };
+    const file = path.join(ctx.root, 'agent/actor.py');
+    fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('for step in steps]', 'for step in steps if step]'));
+    await Promise.all([watcher.changed(['agent/actor.py']), watcher.changed(['agent/actor.py'], { commit: 'abc' })]);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    assert.ok(prompts.length >= 1);
+    for (const prompt of prompts)
+      assert.match(prompt, /act\(\) in agent\/actor\.py\nBefore:/, 'the function, not "Changed files"');
+  } finally {
+    watcher.stop();
+    ctx.cleanup();
+  }
+});

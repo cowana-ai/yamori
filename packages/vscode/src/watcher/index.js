@@ -89,6 +89,8 @@ function createWatcher(context, api, { stageSupport, stageScreen, Watcher = requ
       try {
         const vaultPath = api.workspace.getConfiguration('yamori').get('obsidian.vaultPath') || undefined;
         const watcher = new Watcher({ root: entry.root.fsPath, store: entry.store.dir, settings, onActivity: activity => onActivity(entry, activity), onChange: () => stageScreen?.external?.(entry, { type: 'watcher' }), log, ...(vaultPath ? { vaultPath } : {}) });
+        // Tests behind confirmed lines run project code: only in a trusted workspace.
+        watcher.trusted = () => api.workspace.isTrusted !== false;
         watcher.start();
         watchers.set(key, { watcher, entry });
       } catch (error) { log('Yamori local agent could not start: ' + error.message); }

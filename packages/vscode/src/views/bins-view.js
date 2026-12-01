@@ -372,6 +372,7 @@ body.vscode-high-contrast .st-bins .bn-bin.sibling { opacity: .5; }
    pulse and a "working" word on the bin and card; one strip along the bottom of the map
    with the live line, the last steps, queue progress and three attempt ticks; a status
    word in the corner. Words carry the state, never colour alone; no error red. */
+.st-bins .bn-badge.nudge { border-style: solid; color: var(--bn-ink); }
 .st-bins .bn-msts { display: flex; flex-wrap: wrap; gap: 6px; }
 .st-bins .bn-mst { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0 2px; max-width: 100%; background: var(--bn-surface); border: 1px dashed var(--bn-border); border-radius: 3px; font-size: 11px; color: var(--bn-ink); }
 .st-bins .bn-mst.s-confirmed, .st-bins .bn-mst.s-pinned { border-style: solid; }
@@ -729,6 +730,7 @@ function createBinsView(env) {
       plannedCount(item) ? h('span', { class: 'bn-badge planned', title: 'Plan steps that will change it' }, plannedCount(item) + ' planned') : undefined,
       item.here ? h('span', { class: 'bn-badge here' }, 'here') : undefined,
       item.stale ? h('span', { class: 'bn-badge stale' }, 'Needs update') : undefined,
+      item.kind === 'stage' && shell().nudges?.[item.part + '|' + item.stage] ? h('span', { class: 'bn-badge nudge', title: 'Advice from the local agent waiting for your main agent (get_nudges); it goes once acknowledged' }, shell().nudges[item.part + '|' + item.stage] + ' for your agent') : undefined,
       item.pinned && !item.pending && !item.here ? h('span', { class: 'bn-badge' }, 'pinned') : undefined);
   }
   const kicker = item => item.kind === 'flow' ? item.kicker : item.method ? 'Method' : item.kind === 'part' ? 'Class' : item.kind === 'job' ? 'Job' : item.kind === 'stage' ? 'Stage ' + (item.index + 1) : item.kind === 'step' ? (item.shape === 'class' ? 'Class' : item.shape === 'method' ? 'Method' : 'Step ' + (item.index + 1)) : item.kind === 'group' ? (item.level === 'system' ? 'Jobs' : item.level === 'job' ? 'Stages' : 'Steps') : item.kind === 'shared' ? 'Shared code' : '';
