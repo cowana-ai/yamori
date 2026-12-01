@@ -15,9 +15,7 @@ import { createStageScheduler } from './scheduler.ts';
 import * as mapApi from './map-api.ts';
 import { trustSummary, watcherState } from '../watch/trust.ts';
 import { WatchStore } from '../watch/store.ts';
-import { settleSuggestion, syncUpgrades } from '../watch/drafts.ts';
-import { mstShell, settleMst } from '../watch/mst.ts';
-import { nudgeMarks } from '../watch/nudges.ts';
+import { syncUpgrades } from '../watch/drafts.ts';
 import { writeProjectConfig, readProjectConfig } from '../config/user-config.ts';
 import * as review from './review.ts';
 import { Vault, vaultRoot, allowedNotesDir } from './vault.ts';
@@ -211,31 +209,23 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
   function shellState(item: any) {
     if (!available()) return { unavailable: new StageDbUnavailable().message, layered: true };
     const db = dbFor(item, false), vault = notesOf(item), mapped = !!db && db.workflows().length > 0;
-    return { ...shellBase(item, vault), layered: true, ...(bins() ? { bins: true, binsLayout: binsLayout(item), planSig: planSig(planOf(item), item.entry), ...watchShell(item, db) } : {}), mapped, part: item.workflowId, stage: item.open, rev: db ? db.rev() : 0, pending: db && item.workflowId ? db.pendingCount(item.workflowId) : 0, followEditor: setting('map.followEditor', true) !== false,
+    return { ...shellBase(item, vault), layered: true, ...(bins() ? { bins: true, binsLayout: binsLayout(item), planSig: planSig(planOf(item), item.entry), ...watchShell(db) } : {}), mapped, part: item.workflowId, stage: item.open, rev: db ? db.rev() : 0, pending: db && item.workflowId ? db.pendingCount(item.workflowId) : 0, followEditor: setting('map.followEditor', true) !== false,
       ...(mapped ? {} : { estimate: estimateFor(item) }), ...(db ? { activity: { total: activity(db, { limit: 0 }).total } } : {}) };
   }
   // The bins you dragged (yamori.map.bins): layouts.bins, 'container>bin' → place.
   // The local agent's records (yamori.watcher), read through a connection of the
   // controller's own; only while a watcher is on.
   const watchStoreFor = (item: any, db: any) => { if (!db || !watcherState(db).on) return undefined; try { return item.watchStore ||= new WatchStore(item.root); } catch { return undefined; } };
-  // A step with no current card from the main agent shows its local draft, labelled, and
-  // the suggested edits waiting for you.
+  // A step with no current card from the main agent shows its local draft, labelled.
   const draftFor = (item: any, db: any, payload: any) => {
     const store = watchStoreFor(item, db);
     if (!store || payload.current && payload.sections?.length) return {};
     const draft = store.draft(payload.file, payload.symbol);
     if (!draft || draft.origin !== 'local-draft') return {};
-    return { draft: { card: draft.card, stale: draft.stale, origin: draft.origin, at: draft.at, lines: [draft.start_line, draft.end_line] }, suggestions: store.suggestions(payload.file, payload.symbol).map((row: any) => ({ id: row.id, kind: row.kind, step: row.step, text: row.text, flagged: row.status === 'flagged' })) };
-  };
-  // Surviving mutants in the step's lines (W7): a ⚠ and one sentence on its card.
-  const survivorsFor = (item: any, db: any, payload: any) => {
-    const store = watchStoreFor(item, db);
-    if (!store || !payload.range) return {};
-    const rows = store.survivorsIn(payload.file, payload.range[0], payload.range[1]);
-    return rows.length ? { survivors: rows.map((row: any) => ({ line: row.line, sentence: row.sentence })) } : {};
+    return { draft: { card: draft.card, stale: draft.stale, origin: draft.origin, at: draft.at, lines: [draft.start_line, draft.end_line] } };
   };
   // The local agent's trust marks (yamori.watcher): only while a watcher is on.
-  const watchShell = (item: any, db: any) => { try { if (!db || !watcherState(db).on) return {}; const state = watcherState(db), store = watchStoreFor(item, db); return { watcher: { mode: state.mode || 'lite' }, trust: trustSummary(db), ...(store ? { mst: mstShell(store), nudges: nudgeMarks(store) } : {}) }; } catch { return {}; } };
+  const watchShell = (db: any) => { try { if (!db || !watcherState(db).on) return {}; const state = watcherState(db); return { watcher: { mode: state.mode || 'lite' }, trust: trustSummary(db) }; } catch { return {}; } };
   const binsLayout = (item: any) => { try { return layoutsFor(item).bins || {}; } catch { return {}; } };
   // The panel's current plan (Plan tab, or the agent's plan mode), and a short signature of
   // it: the bins map asks for map/plan again when it moves.
@@ -311,7 +301,7 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
         case 'step': {
           const stage = String(value.stage || ''), position = Number(value.position);
           const payload = part && mapApi.stepPayload(db, graph, item.entry.explanations, part, stage, position, await linksFor(part));
-          reply(payload ? { ...payload, ...draftFor(item, db, payload), ...survivorsFor(item, db, payload) } : { part, stage, position, missing: true, rev: db.rev() }); return;
+          reply(payload ? { ...payload, ...draftFor(item, db, payload) } : { part, stage, position, missing: true, rev: db.rev() }); return;
         }
         case 'expand':
           if (!value.on) { reply({ part, on: false, rev: db.rev() }); return; }
@@ -677,10 +667,6 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
       // Plan tab's own planEdit and planDetail, so both views keep one plan).
       case 'planNote': if (typeof message.step === 'string') await map.planNote?.(item.entry, message.step, String(message.note ?? '').slice(0, 2000)); break;
       case 'planDetail': if (typeof message.step === 'string') await map.planDetail?.(item.entry, message.step); break;
-      // A "must stay true" line confirmed, pinned or dismissed on the map.
-      case 'watchMst': { const store = watchStoreFor(item, db()); if (store && ['confirm', 'pin', 'dismiss'].includes(message.action) && settleMst(store, Number(message.id), message.action, 'you')) db().bumpRev(); break; }
-      // A suggested edit to a local draft, accepted or dismissed on the map.
-      case 'watchSuggestion': { const store = watchStoreFor(item, db()); if (store && (message.action === 'accept' || message.action === 'dismiss') && settleSuggestion(store, Number(message.id), message.action)) db().bumpRev(); break; }
       case 'jump': await map.reveal(item.entry, message.file, message.line, { preserveFocus: !!message.preserveFocus, endLine: Number(message.endLine) || undefined }); break;
       case 'flow': await map.openFlow(item.entry, message.file, message.line); break;
       case 'rename': {

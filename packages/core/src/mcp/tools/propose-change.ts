@@ -5,7 +5,7 @@ import { defineTool, STAGE, WORKFLOW } from '../tool.ts';
 export const proposeChange = defineTool({
   name: 'propose_change',
   description:
-    'Costly model call: files and steps to change for an intent on a stage, under its founder notes. Call get_stage first.',
+    'Costly, rate-limited model call: the files and steps to change for an intent on a stage, under its founder notes. Call get_stage first.',
   input: z.strictObject({ stage: STAGE, intent: z.string().min(1).max(2000), workflow: WORKFLOW }),
   output: z.object({
     stage: z.string(),

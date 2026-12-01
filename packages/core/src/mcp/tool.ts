@@ -22,9 +22,6 @@ export interface LeanTool<I extends z.ZodType = z.ZodType> {
   input: I;
   output: z.ZodType;
   annotations: Annotations;
-  // Arguments the tool still accepts but tools/list does not show (the server already
-  // knows them, such as the agent's own name from the MCP handshake).
-  unlisted?: string[];
   run(ctx: ToolContext, args: z.infer<I>): Promise<unknown> | unknown;
 }
 

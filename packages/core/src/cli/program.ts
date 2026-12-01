@@ -9,7 +9,7 @@ import { explainCommand } from './explain.ts';
 import { installCommand } from './install.ts';
 import { asCliError, createIo, ErrorOutput, EXIT, type GlobalOptions, type Io, type Streams } from './io.ts';
 import { changesCommand, generateCommand, stagesCommand } from './stages.ts';
-import { watchNudges, watchSetup, watchStatus } from './watch.ts';
+import { watchSetup, watchStatus } from './watch.ts';
 
 const PROVIDERS = ['claude', 'codex', 'cursor'];
 const EFFORTS = ['low', 'medium', 'high'];
@@ -158,11 +158,6 @@ export function buildProgram(streams: Streams, done: (code: number) => void): Co
     .option('--model <name>', 'qwen3-4b (default) or qwen3-8b')
     .option('--yes', 'agree to the download without asking')
     .action(action((io, _global, options) => watchSetup(options as never, io)));
-  watch
-    .command('nudges')
-    .description('what the local agent queued for your main agent (advice; you approve any change)')
-    .option('--hook', "one short line for Claude Code's prompt hook, only when some are open")
-    .action(action((io, global, options) => watchNudges(options as never, global.root, io)));
 
   program
     .command('doctor')

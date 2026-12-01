@@ -12,20 +12,13 @@ import project from '../project/graph.cjs';
 import { STORE_FILES } from '../shared/constants.ts';
 import { dbPath, openStageDb } from '../stages/db.ts';
 import * as stages from '../stages/generate.ts';
-import * as mapApi from '../stages/map-api.ts';
 import { Vault } from '../stages/vault.ts';
 import { type DraftCard, draftTask } from './draft.ts';
-import { type Candidate, hasAgentCard, improveTask, rankCandidates, settleSuggestion, syncUpgrades } from './drafts.ts';
-import { checkGates, type GateProbe, systemProbe } from './gates.ts';
-import { type Bin, checkTask, mstTask, numberedDiff, settleMst } from './mst.ts';
-import { changedRanges, type MutationTool, type Survivor, survivorTask, TOOLS } from './mutation.ts';
-import { enqueueNudge } from './nudges.ts';
+import { type Candidate, hasAgentCard, rankCandidates, syncUpgrades } from './drafts.ts';
 import { definitionsOf, endOf, functionContext, readLines, startOf } from './prefill.ts';
 import { type Activity, AgentQueue, type QueueDeps } from './queue.ts';
 import { AgentRuntime, type RuntimeDeps, type WatchSettings } from './service.ts';
-import type { MstRow } from './store.ts';
 import { WatchStore } from './store.ts';
-import { failureExcerpt, isTestFile, runTest } from './tests.ts';
 import { inProcessTools, type ToolHost } from './tools.ts';
 import { changeText, digestOf, patchTask, pinnedSentences, symbolChanges } from './trust.ts';
 
@@ -40,8 +33,6 @@ const readJson = (file: string): Json => {
 };
 export const DRAFT_TOOLS = ['read_source', 'find_symbol', 'file_info', 'get_pseudocode', 'tests_for'] as const;
 export const PATCH_TOOLS = ['read_source', 'get_pseudocode', 'file_info', 'tests_for'] as const;
-// A yes / no / unsure check or a survivor sentence: the smaller set (spec §4).
-export const CHECK_TOOLS = ['read_source', 'tests_for', 'get_pseudocode', 'file_info'] as const;
 // Saves under these never count (dependencies, VCS, Yamori's own folder, build output).
 const IGNORED =
   /(?:^|[\\/])(?:node_modules|\.git|\.yamori|__pycache__|\.venv|venv|dist|build|out|\.next|coverage)(?:[\\/]|$)/;
@@ -108,7 +99,6 @@ export class Watcher {
     this.storeDir = options.store;
     this.settings = options.settings;
     this.db = new WatchStore(options.root);
-    if (options.runtime?.probe) this.gateProbe = options.runtime.probe;
     this.log = options.log ?? (() => {});
     this.onChange = options.onChange ?? (() => {});
     if (options.vaultPath) this.vaultPath = options.vaultPath;
@@ -290,9 +280,6 @@ export class Watcher {
     const first = this.db.commitCount() === 0;
     if (!this.db.recordCommit(sha, files) || first) return undefined;
     await this.changed(files, { commit: sha });
-    await this.proposeMst(sha, files);
-    await this.guardMst(sha, files);
-    await this.mutationTick(sha);
     this.onCommit?.(sha, files);
     return sha;
   }
@@ -388,10 +375,10 @@ export class Watcher {
         const now = openStageDb(file);
         const current = now.stage(part, stage);
         if (!current || current.pinned) return undefined;
-        if (result.op === 'patch') {
+        if (result.op === 'update') {
           now.updateStage(part, stage, { gist: result.body, stale: false });
           this.onChange();
-          return `Patched the note for ${current.name}`;
+          return `Updated the note for ${current.name}`;
         }
         if (result.op === 'unchanged') {
           now.updateStage(part, stage, { stale: false });
@@ -403,65 +390,6 @@ export class Watcher {
     });
   }
 
-  // Small suggested edits to a local draft: open for you to accept or dismiss; one that
-  // changes what a step says is flagged and never applied by itself.
-  improveDraft(file: string, symbol: string): boolean {
-    const draft = this.db.draft(file, symbol);
-    const graph = this.graph();
-    const def = definitionsOf(graph, file).find((item) => item.name === symbol);
-    if (!draft || draft.origin !== 'local-draft' || draft.stale || !def) return false;
-    const bin = this.binOf(file, symbol);
-    return this.queue.enqueue({
-      key: `improve:${file}#${symbol}`,
-      kind: 'improve',
-      where: bin?.name ?? path.posix.basename(file),
-      target: `${symbol}()`,
-      file,
-      line: startOf(def),
-      end: endOf(def),
-      doing: `Suggesting edits to the card for ${symbol}()`,
-      skipped: `Skipped improving ${symbol}()`,
-      tools: DRAFT_TOOLS,
-      task: () =>
-        improveTask(
-          functionContext({
-            root: this.root,
-            graph: this.graph() ?? graph,
-            explanations: this.explanations(),
-            rel: file,
-            def,
-            ...(bin?.note ? { binNote: bin.note } : {}),
-          }),
-          (this.db.draft(file, symbol)?.card ?? draft.card) as DraftCard,
-          this.db.quietKinds(),
-        ),
-      persist: (suggestions) => {
-        const current = this.db.draft(file, symbol);
-        if (!current || current.origin !== 'local-draft') return undefined;
-        for (const item of suggestions)
-          this.db.addSuggestion({
-            file,
-            symbol,
-            kind: item.kind,
-            step: item.step,
-            text: item.text,
-            flagged: item.changes_meaning,
-          });
-        this.mapChanged();
-        const flagged = suggestions.filter((item) => item.changes_meaning).length;
-        return suggestions.length
-          ? `Suggested ${suggestions.length} edit${suggestions.length === 1 ? '' : 's'} to ${symbol}()${flagged ? ` (${flagged} flagged)` : ''}`
-          : `The card for ${symbol}() looks right`;
-      },
-    });
-  }
-  // You (or Claude, in a batch) accept a suggestion: it is applied to the local draft. A
-  // flagged one is not applied (it would change meaning); dismissing records the kind.
-  settleSuggestion(id: number, action: 'accept' | 'dismiss'): boolean {
-    const done = settleSuggestion(this.db, id, action);
-    if (done) this.mapChanged();
-    return done;
-  }
   // A main-agent card landed: the drafts it covers lose the label for good.
   upgrades(file?: string): string[] {
     const upgraded = syncUpgrades(this.db, this.graph(), this.explanations(), file);
@@ -470,7 +398,8 @@ export class Watcher {
   }
 
   // Background drafts (§3.4): when the queue is empty and a model is set up, take the
-  // best-ranked function (no card first) and draft or improve it; then look again.
+  // best-ranked function (no card first, then a thin or stale local draft) and draft it;
+  // then look again.
   // Not on a timer: each pick waits for the last item, the gates and at most 30 an hour.
   focus(file: string | undefined): void {
     this.focusFile = file;
@@ -493,8 +422,7 @@ export class Watcher {
       limit: 1,
     });
     if (!pick) return undefined;
-    const queued =
-      pick.kind === 'improve' ? this.improveDraft(pick.file, pick.symbol) : this.draftFunction(pick.file, pick.symbol);
+    const queued = this.draftFunction(pick.file, pick.symbol);
     if (!queued) return undefined;
     this.picks.push(now);
     void this.queue.idle().then(() => {
@@ -506,299 +434,6 @@ export class Watcher {
   }
   idleMs = 20_000;
   private stopped = false;
-
-  // Workflow 2 (§3.2): on a commit, queue "must stay true" proposals for the bins it
-  // touched (stages whose step code changed first; at most 3 bins). The model runs when
-  // the machine is free; lite never proposes anything.
-  async proposeMst(sha: string, files: string[]): Promise<boolean> {
-    if (this.lite !== false || !files.length) return false;
-    const file = dbPath(this.root);
-    if (!fs.existsSync(file)) return false;
-    const db = openStageDb(file);
-    const rows = files.flatMap(
-      (rel) => db.stagesUsingFile(rel) as { workflow_id: string; id: string; name: string; pinned: number }[],
-    );
-    const maps = new Map(await Promise.all(files.map(async (rel) => [rel, await this.recentFor(rel)] as const)));
-    const changedIn = (part: string, stage: string) =>
-      (db.steps(part, stage) as { file: string; symbol: string }[]).some((step) =>
-        maps.get(step.file)?.has(step.symbol),
-      );
-    const seen = new Set<string>();
-    const bins: Bin[] = [];
-    for (const row of [...rows].sort(
-      (a, b) => Number(changedIn(b.workflow_id, b.id)) - Number(changedIn(a.workflow_id, a.id)),
-    )) {
-      const key = `${row.workflow_id}|${row.id}`;
-      if (seen.has(key) || bins.length >= 3) continue;
-      seen.add(key);
-      const stage = db.stage(row.workflow_id, row.id);
-      const notes = (() => {
-        try {
-          return (
-            new Vault({ root: this.root, vaultPath: this.vaultPath }).stageNotes(row.workflow_id, row.id).text || ''
-          );
-        } catch {
-          return '';
-        }
-      })();
-      bins.push({
-        part: row.workflow_id,
-        stage: row.id,
-        name: row.name,
-        ...(stage?.gist ? { gist: stage.gist } : {}),
-        ...(notes ? { notes } : {}),
-      });
-    }
-    if (!bins.length) return false;
-    const first = bins[0] as Bin;
-    return this.queue.enqueue({
-      key: `mst:${sha}`,
-      kind: 'mst',
-      where: first.name,
-      target: 'what must stay true',
-      file: files[0] as string,
-      place: { part: first.part, stage: first.stage },
-      doing: 'Proposing what must stay true',
-      skipped: `Skipped must-stay-true lines for ${sha.slice(0, 7)}`,
-      tools: DRAFT_TOOLS,
-      task: async () => {
-        const [message, raw] = await Promise.all([
-          git(this.root, ['log', '-1', '--format=%s%n%b', sha]),
-          git(this.root, ['show', '--format=', '--unified=3', sha, '--', ...files.slice(0, 12)]),
-        ]);
-        const graph = this.graph();
-        const tests = files.flatMap((rel) =>
-          graph?.files?.[rel]
-            ? (
-                project.testsFor(graph, rel, 1, graph.files[rel].lines) as {
-                  id: string;
-                  line: number;
-                  function: string;
-                }[]
-              ).map((test) => `- ${test.function} in ${test.id} line ${test.line}`)
-            : [],
-        );
-        const existing = bins.flatMap((bin) =>
-          this.db.mstFor(bin.part, bin.stage).map((row) => ({ stage: row.stage, text: row.text })),
-        );
-        return mstTask({
-          root: this.root,
-          bins,
-          existing,
-          message,
-          diff: numberedDiff(raw) || `Changed files: ${files.join(', ')}`,
-          tests,
-        });
-      },
-      persist: (lines) => {
-        for (const item of lines) {
-          const [part, stage] = item.bin.split('|') as [string, string];
-          this.db.addMst({ part, stage, text: item.text, path: item.path, line: item.line, commit: sha });
-        }
-        if (lines.length) this.mapChanged();
-        return lines.length ? `Proposed: ${(lines[0] as { text: string }).text}` : 'Nothing new must stay true';
-      },
-    });
-  }
-  // W6: confirmed lines a commit may affect (their bin was touched, or their test file
-  // changed). With a test, the test runner decides (no model); a failure is a nudge. With
-  // no test, the local model answers yes / no / unsure; yes or unsure is a nudge.
-  async guardMst(sha: string, files: string[]): Promise<{ ran: string[]; failed: string[]; checks: number }> {
-    const out = { ran: [] as string[], failed: [] as string[], checks: 0 };
-    const file = dbPath(this.root);
-    if (!fs.existsSync(file)) return out;
-    const db = openStageDb(file);
-    const touched = new Set(
-      files.flatMap((rel) =>
-        (db.stagesUsingFile(rel) as { workflow_id: string; id: string }[]).map((row) => `${row.workflow_id}|${row.id}`),
-      ),
-    );
-    const lines = this.db
-      .mstFor(undefined, undefined, ['confirmed', 'pinned'])
-      .filter(
-        (line) => touched.has(`${line.part}|${line.stage}`) || (line.test_path && files.includes(line.test_path)),
-      );
-    for (const line of lines) {
-      if (line.test_path) {
-        if (!this.trusted()) continue;
-        const gate = await this.testGate();
-        if (!gate.ok) {
-          this.log(`local agent: tests wait (${gate.detail})`);
-          continue;
-        }
-        const result = await runTest(this.root, line.test_path, this.testTimeoutMs);
-        if (!result) continue;
-        out.ran.push(line.test_path);
-        if (result.ok) continue;
-        out.failed.push(line.test_path);
-        enqueueNudge(this.db, {
-          kind: 'failing-test',
-          title: `A must-stay-true test fails: ${line.text}`,
-          bin_id: `${line.part}|${line.stage}`,
-          reason: `${line.test_path} fails after ${sha.slice(0, 7)}`,
-          excerpt: failureExcerpt(result.output),
-          mst_id: line.id,
-        });
-        this.mapChanged();
-      } else if (this.lite === false) {
-        out.checks += Number(this.checkMst(line, sha, files));
-      }
-    }
-    return out;
-  }
-  private checkMst(line: MstRow, sha: string, files: string[]): boolean {
-    return this.queue.enqueue({
-      key: `check:${line.id}:${sha}`,
-      kind: 'check',
-      where: (() => {
-        try {
-          return openStageDb(dbPath(this.root)).stage(line.part, line.stage)?.name ?? line.stage;
-        } catch {
-          return line.stage;
-        }
-      })(),
-      target: 'a confirmed line',
-      file: line.path,
-      line: line.line,
-      place: { part: line.part, stage: line.stage },
-      doing: `Checking: ${line.text}`,
-      skipped: `Skipped checking: ${line.text}`,
-      tools: CHECK_TOOLS,
-      task: async () => {
-        const raw = await git(this.root, ['show', '--format=', '--unified=3', sha, '--', ...files.slice(0, 12)]);
-        const code = (readLines(this.root, line.path) ?? [])[line.line - 1]?.trim() ?? '';
-        return checkTask({ line, code, diff: numberedDiff(raw) || `Changed files: ${files.join(', ')}` });
-      },
-      persist: (result) => {
-        if (result.answer === 'no') return `Still true: ${line.text}`;
-        const queued = enqueueNudge(this.db, {
-          kind: 'check',
-          title: `${result.answer === 'yes' ? 'May no longer hold' : 'Check'}: ${line.text}`,
-          bin_id: `${line.part}|${line.stage}`,
-          reason: `${result.answer === 'yes' ? 'Likely broken' : 'Unsure'} after ${sha.slice(0, 7)}: ${line.text}`,
-          excerpt: result.reason,
-          ...(result.answer === 'unsure' ? { unsure: true } : {}),
-        });
-        if (queued.id) this.mapChanged();
-        return result.answer === 'yes' ? `May break: ${line.text}` : `Unsure: ${line.text}`;
-      },
-    });
-  }
-  // Tests run on the project's own code: only in a trusted project (the host says), and
-  // when the machine is free (not on battery or busy; tests need far less than a model).
-  trusted: () => boolean = () => true;
-  testTimeoutMs = 120_000;
-  private testGate() {
-    return checkGates(this.gateProbe ?? systemProbe, { memoryCap: 1e9, cpuSampleMs: 1000 });
-  }
-  gateProbe?: GateProbe;
-
-  // W7 (§3.3): every N commits (counted from where the watcher started), when the machine
-  // is free and on power, mutate what those commits changed with the project's own tool;
-  // a survivor gets one sentence from the local model, becomes a nudge and a ⚠ on its
-  // card. Waits (never runs) on battery or busy; lite and untrusted projects skip it.
-  mutationTools: MutationTool[] = TOOLS;
-  async mutationTick(sha: string): Promise<{ ran: number; survivors: number; skipped?: string } | undefined> {
-    const seen = this.db.commitCount() - 1; // the first commit seen is where the watcher started
-    const last = Number(this.db.state('mutation_at') ?? 0);
-    const every = this.currentSettings.mutationN;
-    if (seen - last < every) return undefined;
-    if (this.lite !== false) return { ran: 0, survivors: 0, skipped: 'lite' };
-    if (!this.trusted()) return { ran: 0, survivors: 0, skipped: 'untrusted' };
-    const gate = await checkGates(this.gateProbe ?? systemProbe, { memoryCap: 2e9, cpuSampleMs: 1000 });
-    if (!gate.ok) {
-      this.log(`local agent: mutation testing waits (${gate.detail})`);
-      return { ran: 0, survivors: 0, skipped: gate.reason as string };
-    }
-    this.db.setState('mutation_at', String(seen));
-    const diff = await git(this.root, ['diff', '--unified=0', `${sha}~${every}`, sha]);
-    const changed = changedRanges(diff || (await git(this.root, ['show', '--unified=0', '--format=', sha]))).filter(
-      (file) => !isTestFile(file.path) && !file.path.startsWith('.yamori/'),
-    );
-    const graph = this.graph();
-    const lineTests = this.db
-      .mstFor(undefined, undefined, ['confirmed', 'pinned'])
-      .flatMap((line) => (line.test_path ? [line.test_path] : []));
-    let ran = 0;
-    const survivors: Survivor[] = [];
-    for (const tool of this.mutationTools) {
-      const files = changed.filter((file) => tool.matches(file.path));
-      if (!files.length || !(await tool.available(this.root))) continue;
-      const tests = [
-        ...new Set([
-          ...files.flatMap((file) =>
-            graph?.files?.[file.path]
-              ? (project.testsFor(graph, file.path, 1, graph.files[file.path].lines) as { id: string }[]).map(
-                  (test) => test.id,
-                )
-              : [],
-          ),
-          ...lineTests,
-        ]),
-      ];
-      const result = await tool.run({
-        root: this.root,
-        files,
-        tests,
-        cap: this.currentSettings.mutantCap - ran,
-        timeoutMs: 15 * 60_000,
-      });
-      ran += result.ran;
-      survivors.push(...result.survivors);
-      if (ran >= this.currentSettings.mutantCap) break;
-    }
-    if (survivors.length) this.describeSurvivors(sha, survivors.slice(0, 20));
-    return { ran, survivors: survivors.length };
-  }
-  private describeSurvivors(sha: string, survivors: Survivor[]): boolean {
-    const first = survivors[0] as Survivor;
-    return this.queue.enqueue({
-      key: `survivors:${sha}`,
-      kind: 'survivors',
-      where: path.posix.basename(first.file),
-      target: `${survivors.length} surviving mutant${survivors.length === 1 ? '' : 's'}`,
-      file: first.file,
-      line: first.line,
-      doing: 'Saying what no test checks',
-      skipped: 'Skipped describing the surviving mutants',
-      tools: CHECK_TOOLS,
-      task: () => survivorTask(survivors),
-      persist: (sentences) => {
-        const file = dbPath(this.root);
-        const db = fs.existsSync(file) ? openStageDb(file) : undefined;
-        for (const { survivor, sentence } of sentences) {
-          this.db.addSurvivor({ ...survivor, sentence, commit: sha });
-          const place = db
-            ? (mapApi.placesFor(db, survivor.file, survivor.line, survivor.line)[0] as
-                | { part: string; stage: string }
-                | undefined)
-            : undefined;
-          enqueueNudge(this.db, {
-            kind: 'survivor',
-            title: `Tighten a test: ${sentence}`,
-            bin_id: place ? `${place.part}|${place.stage}` : survivor.file,
-            reason: `A mutant survived at ${survivor.file}:${survivor.line}`,
-            excerpt: `- ${survivor.original}\n+ ${survivor.mutated}`,
-          });
-        }
-        if (sentences.length) this.mapChanged();
-        return sentences.length ? `⚠ ${(sentences[0] as { sentence: string }).sentence}` : undefined;
-      },
-    });
-  }
-
-  // You or Claude confirm a proposed line, pin it, or dismiss it. Confirmed and pinned
-  // lines are never rewritten by the local agent.
-  settleMst(id: number, action: 'confirm' | 'pin' | 'dismiss', by = 'you'): boolean {
-    const done = !!settleMst(this.db, id, action, by);
-    if (done) {
-      this.mapChanged();
-      this.onMstSettled?.(id, action, by);
-    }
-    return done;
-  }
-  // W6 hooks in here (a confirmed line becomes a test nudge).
-  onMstSettled?: (id: number, action: 'confirm' | 'pin' | 'dismiss', by: string) => void;
 
   updateSettings(settings: WatchSettings): void {
     this.settings = settings;

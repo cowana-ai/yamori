@@ -372,20 +372,6 @@ body.vscode-high-contrast .st-bins .bn-bin.sibling { opacity: .5; }
    pulse and a "working" word on the bin and card; one strip along the bottom of the map
    with the live line, the last steps, queue progress and three attempt ticks; a status
    word in the corner. Words carry the state, never colour alone; no error red. */
-.st-bins .bn-badge.nudge { border-style: solid; color: var(--bn-ink); }
-.st-bins .bn-msts { display: flex; flex-wrap: wrap; gap: 6px; }
-.st-bins .bn-mst { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0 2px; max-width: 100%; background: var(--bn-surface); border: 1px dashed var(--bn-border); border-radius: 3px; font-size: 11px; color: var(--bn-ink); }
-.st-bins .bn-mst.s-confirmed, .st-bins .bn-mst.s-pinned { border-style: solid; }
-.st-bins .bn-mst-text { background: none; border: 0; padding: 3px 7px; font: inherit; color: inherit; text-align: left; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-.st-bins .bn-mst-text i { font-style: normal; color: var(--bn-muted); margin-right: 2px; }
-.st-bins .bn-mst-act { display: none; background: none; border: 0; border-left: 1px solid var(--bn-hair); padding: 3px 6px; font: inherit; font-size: 10.5px; color: var(--bn-link); cursor: pointer; }
-.st-bins .bn-mst:hover .bn-mst-act, .st-bins .bn-mst:focus-within .bn-mst-act { display: inline-block; }
-.st-bins .bn-mst:hover .bn-mst-text, .st-bins .bn-mst:focus-within .bn-mst-text { flex: 1 1 100%; white-space: normal; }
-.st-bins .bn-mst:hover .bn-mst-act:first-of-type, .st-bins .bn-mst:focus-within .bn-mst-act:first-of-type { border-left: 0; padding-left: 7px; }
-.st-bins .bn-bin:has(.bn-mst:hover, .bn-mst:focus-within) .bn-gist { display: none; }
-.st-bins .bn-mst-more { font-size: 11px; color: var(--bn-muted); align-self: center; }
-.st-bins .bn-warn { margin: 0 0 6px; }
-.st-bins .bn-warn-link { background: none; border: 0; padding: 0; font: inherit; font-size: 12.5px; font-weight: 650; color: var(--bn-stale); text-align: left; cursor: pointer; }
 .st-bins .bn-draft { display: flex; flex-direction: column; gap: 8px; padding: 4px 2px 8px; }
 .st-bins .bn-draft-head { display: flex; align-items: center; gap: 8px; }
 .st-bins .bn-draft-label { font-size: 10.5px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--bn-muted); border: 1px solid var(--bn-border); border-radius: 3px; padding: 1px 6px; }
@@ -397,12 +383,6 @@ body.vscode-high-contrast .st-bins .bn-bin.sibling { opacity: .5; }
 .st-bins .bn-draft-why { display: block; font-size: 12px; color: var(--bn-muted); }
 .st-bins .bn-draft-io { margin: 0; font-size: 12px; color: var(--bn-muted); }
 .st-bins .bn-draft-io b { color: var(--bn-ink); font-weight: 600; margin-right: 4px; }
-.st-bins .bn-suggests { display: flex; flex-direction: column; gap: 6px; border-top: 1px solid var(--bn-hair); padding-top: 8px; }
-.st-bins .bn-suggest { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; align-items: start; }
-.st-bins .bn-suggest-kind { grid-column: 1; font-size: 10.5px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--bn-muted); }
-.st-bins .bn-suggest.flagged .bn-suggest-kind { color: var(--bn-stale); }
-.st-bins .bn-suggest-text { grid-column: 1; font-size: 12.5px; color: var(--bn-ink); }
-.st-bins .bn-suggest-actions { grid-column: 2; grid-row: 1 / span 2; display: flex; gap: 6px; align-self: center; }
 .st-bins .bn-draft-actions { display: flex; align-items: center; gap: 12px; margin-top: 4px; }
 .st-bins .bn-trust { font-size: 10.5px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--bn-faint); }
 .st-bins .bn-trust.t-mixed { color: var(--bn-muted); }
@@ -413,6 +393,21 @@ body.vscode-high-contrast .st-bins .bn-bin.sibling { opacity: .5; }
 .st-bins .bn-agent-word { position: absolute; top: 12px; right: 16px; z-index: 6; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--bn-muted); pointer-events: none; }
 .st-bins .bn-agent-strip { position: absolute; left: 0; right: 0; bottom: 0; z-index: 6; display: grid; grid-template-columns: 1fr auto; gap: 4px 24px; padding: 10px 18px 12px; background: var(--bn-surface); border-top: 1px solid var(--bn-border); font-size: 12.5px; line-height: 1.45; transform: translateY(0); opacity: 1; transition: transform 280ms cubic-bezier(.25,.46,.45,.94), opacity 280ms cubic-bezier(.25,.46,.45,.94); }
 .st-bins .bn-agent-strip.leaving, .st-bins .bn-agent-strip.entering { transform: translateY(100%); opacity: 0; }
+.st-bins .bn-ag-main { display: flex; gap: 12px; align-items: flex-start; min-width: 0; }
+.st-bins .bn-ag-scene { flex: none; display: flex; align-items: center; justify-content: center; gap: 1px; width: 48px; height: 34px; border: 1px solid var(--bn-border); border-radius: 6px; background: var(--bn-page); }
+.st-bins .bn-ag-gecko { width: 22px; height: 22px; image-rendering: pixelated; }
+.st-bins .bn-ag-prop { min-width: 12px; text-align: center; font: 600 13px/1 system-ui, sans-serif; color: var(--bn-focus); }
+.st-bins .bn-ag-scene[data-stage="read"] .bn-ag-gecko { animation: bn-gecko-read 1.3s steps(3, end) infinite; }
+.st-bins .bn-ag-scene[data-stage="think"] .bn-ag-prop { animation: bn-gecko-think 1.25s steps(3, end) infinite; }
+.st-bins .bn-ag-scene[data-stage="write"] .bn-ag-gecko { animation: bn-gecko-review 1.7s steps(2, end) infinite; }
+.st-bins .bn-ag-scene[data-stage="write"] .bn-ag-prop { animation: bn-gecko-write .85s steps(3, end) infinite; }
+.st-bins .bn-ag-scene[data-stage="review"] .bn-ag-gecko { animation: bn-gecko-review 1.35s steps(2, end) infinite; }
+.st-bins .bn-ag-scene[data-stage="skipped"] .bn-ag-prop, .st-bins .bn-ag-scene[data-stage="done"] .bn-ag-prop { color: var(--bn-muted); }
+@keyframes bn-gecko-read { 0%, 100% { transform: translateX(-2px); } 50% { transform: translateX(2px); } }
+@keyframes bn-gecko-think { 0%, 100% { opacity: .5; } 65% { opacity: 1; } }
+@keyframes bn-gecko-write { 0%, 100% { transform: translate(-1px, 1px) rotate(-10deg); } 55% { transform: translate(2px, -1px) rotate(10deg); } }
+@keyframes bn-gecko-review { 0%, 100% { transform: rotate(0); } 50% { transform: rotate(9deg); } }
+.st-bins.bn-still .bn-ag-gecko, .st-bins.bn-still .bn-ag-prop { animation: none; }
 .st-bins .bn-ag-who { font-size: 11px; color: var(--bn-muted); }
 .st-bins .bn-ag-who b { color: var(--bn-ink); font-weight: 650; }
 .st-bins .bn-ag-steps { margin: 2px 0 0; padding: 0; list-style: none; }
@@ -732,25 +727,11 @@ function createBinsView(env) {
       plannedCount(item) ? h('span', { class: 'bn-badge planned', title: 'Plan steps that will change it' }, plannedCount(item) + ' planned') : undefined,
       item.here ? h('span', { class: 'bn-badge here' }, 'here') : undefined,
       item.stale ? h('span', { class: 'bn-badge stale' }, 'Needs update') : undefined,
-      item.kind === 'stage' && shell().nudges?.[item.part + '|' + item.stage] ? h('span', { class: 'bn-badge nudge', title: 'Advice from the local agent waiting for your main agent (get_nudges); it goes once acknowledged' }, shell().nudges[item.part + '|' + item.stage] + ' for your agent') : undefined,
       item.pinned && !item.pending && !item.here ? h('span', { class: 'bn-badge' }, 'pinned') : undefined);
   }
   const kicker = item => item.kind === 'flow' ? item.kicker : item.method ? 'Method' : item.kind === 'part' ? 'Class' : item.kind === 'job' ? 'Job' : item.kind === 'stage' ? 'Stage ' + (item.index + 1) : item.kind === 'step' ? (item.shape === 'class' ? 'Class' : item.shape === 'method' ? 'Method' : 'Step ' + (item.index + 1)) : item.kind === 'group' ? (item.level === 'system' ? 'Jobs' : item.level === 'job' ? 'Stages' : 'Steps') : item.kind === 'shared' ? 'Shared code' : '';
   // Trust on the map (docs/specs/local-agent §3.1), only while the local agent watches:
   // fresh, mixed or stale per job, stage and step, with when its code last changed.
-  // "Must stay true" lines on a stage bin (docs/specs/local-agent §3.2): proposed ones
-  // dashed, waiting for you or Claude; confirmed and pinned solid. The chip peeks at the
-  // line it cites; Confirm, Pin and Dismiss show on hover or focus.
-  function mstChips(item) {
-    const lines = item.kind === 'stage' ? shell().mst?.[item.part + '|' + item.stage] || [] : [];
-    if (!lines.length) return undefined;
-    const shown = lines.slice(0, 2), more = lines.length - shown.length;
-    return h('div', { class: 'bn-msts' }, shown.map(line => h('span', { class: 'bn-mst s-' + line.status },
-      h('button', { type: 'button', class: 'bn-mst-text', data: { bins: 'jump', file: line.path, line: line.line, end: '' }, title: 'Must stay true · cites ' + line.path.split('/').pop() + ':' + line.line }, h('i', {}, line.status), ' ' + line.text),
-      line.status === 'proposed' ? [h('button', { type: 'button', class: 'bn-mst-act', data: { bins: 'mst', id: line.id, action: 'confirm' }, title: 'Confirm: this must stay true' }, 'Confirm'), h('button', { type: 'button', class: 'bn-mst-act', data: { bins: 'mst', id: line.id, action: 'dismiss' }, title: 'Dismiss this line' }, 'Dismiss')]
-        : line.status === 'confirmed' ? h('button', { type: 'button', class: 'bn-mst-act', data: { bins: 'mst', id: line.id, action: 'pin' }, title: 'Pin it' }, 'Pin') : undefined)),
-    more > 0 ? h('span', { class: 'bn-mst-more' }, '+' + more + ' more') : undefined);
-  }
   function trustOf(item) {
     const trust = shell().trust;
     if (!trust || !item) return undefined;
@@ -801,7 +782,6 @@ function createBinsView(env) {
       h('div', { class: 'bn-head' }, h('div', { class: 'bn-title' }, item.title), badges(item)),
       item.gist ? h('div', { class: 'bn-gist' }, item.gist) : undefined,
       chips,
-      mstChips(item),
       h('div', { class: 'bn-meta' }, meta(item).filter(Boolean).flatMap((part, index) => index ? [h('span', { 'aria-hidden': 'true' }, '·'), part] : [part])));
     place(node, rect, scale);
     if (item.kind !== 'group' && item.kind !== 'shared') tint(node, item.part);
@@ -842,16 +822,9 @@ function createBinsView(env) {
   const range = (file, from, to) => (file || '').split('/').pop() + (from ? ' ' + from + (to && to !== from ? '–' + to : '') : '');
   const jumpButton = (file, line, end, label, attrs = {}) => h('button', { type: 'button', ...attrs, data: { bins: 'jump', file, line: line || 1, end: end || '' } }, label);
   // A card the local agent drafted (docs/specs/local-agent §3.4): labelled, gist level,
-  // its steps linked to their lines; the suggested edits wait for you (a flagged one
-  // would change meaning: dismiss it or ask Claude). Claude's card replaces it for good.
+  // its steps linked to their lines. Your main agent's card replaces it for good.
   function draftEl(payload, node) {
     const draft = payload.draft, card = draft.card || {};
-    const suggestion = item => h('div', { class: 'bn-suggest' + (item.flagged ? ' flagged' : '') },
-      h('span', { class: 'bn-suggest-kind' }, item.flagged ? 'Flagged · changes meaning' : 'Suggested · ' + ({ purpose: 'purpose', why: 'why', plainer: 'plainer words', context: 'outside context' }[item.kind] || item.kind) + (item.step && (item.kind === 'why' || item.kind === 'plainer') ? ' for step ' + item.step : '')),
-      h('span', { class: 'bn-suggest-text' }, item.text),
-      h('span', { class: 'bn-suggest-actions' },
-        item.flagged ? undefined : h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'suggest', id: item.id, action: 'accept' } }, 'Accept'),
-        h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'suggest', id: item.id, action: 'dismiss' } }, 'Dismiss')));
     return h('div', { class: 'bn-draft' + (draft.stale ? ' stale' : '') },
       h('div', { class: 'bn-draft-head' }, h('span', { class: 'bn-kicker' }, (payload.symbol || node.title) + '()'), h('span', { class: 'bn-draft-label' }, 'drafted locally'), draft.stale ? h('span', { class: 'bn-badge stale' }, 'Needs update') : undefined),
       h('p', { class: 'bn-draft-purpose' }, card.purpose || ''),
@@ -859,9 +832,8 @@ function createBinsView(env) {
       card.inputs ? h('p', { class: 'bn-draft-io' }, h('b', {}, 'Inputs '), card.inputs) : undefined,
       card.returns ? h('p', { class: 'bn-draft-io' }, h('b', {}, 'Returns '), card.returns) : undefined,
       (card.context || []).map(text => h('p', { class: 'bn-draft-io' }, h('b', {}, 'Outside context '), text)),
-      payload.suggestions?.length ? h('div', { class: 'bn-suggests' }, payload.suggestions.map(suggestion)) : undefined,
       h('div', { class: 'bn-draft-actions' },
-        h('button', { type: 'button', class: 'bn-btn', data: { bins: 'describe', file: node.file, line: draft.lines?.[0] || payload.range?.[0] || 1 }, title: 'Your main agent writes the full card (one AI request); the local label goes' }, 'Ask Claude to improve'),
+        h('button', { type: 'button', class: 'bn-btn', data: { bins: 'describe', file: node.file, line: draft.lines?.[0] || payload.range?.[0] || 1 }, title: 'Your main agent writes the full card (one AI request); the local label goes' }, 'Ask your agent to improve'),
         h('span', { class: 'bn-hint' }, 'Gist only: why and edge cases are left for Claude.')));
   }
   function sheetEl(frame) {
@@ -880,8 +852,6 @@ function createBinsView(env) {
     for (const said of decisions.said.filter(entry => entry.step === node.key)) doc_.append(h('p', { class: 'bn-decided ' + said.status }, said.text));
     const planHere = ui.planned.get(node.key) || ui.planned.get('step:' + node.file + '#' + node.title) || [];
     if (planHere.length) doc_.append(h('div', { class: 'bn-plan-in-file' }, h('div', { class: 'bn-kicker bn-plan-head' }, 'Planned here · ' + planHere.length), planHere.map(planStepEl)));
-    // Mutation testing (W7): what no test checks here, one sentence each.
-    for (const survivor of payload?.survivors || []) doc_.append(h('p', { class: 'bn-warn' }, jumpButton(node.file, survivor.line, survivor.line, '⚠ ' + survivor.sentence, { class: 'bn-warn-link', title: 'A mutant at line ' + survivor.line + ' survived every test' })));
     if (!payload) doc_.append(h('p', { class: 'bn-muted' }, 'Loading…'));
     else if (payload.missing) doc_.append(h('p', { class: 'bn-muted' }, 'This step is not in the map any more.'));
     else if (!payload.sections?.length && describing.has(node.file)) doc_.append(describingEl(node.file));
@@ -1756,8 +1726,6 @@ function createBinsView(env) {
       else if (what === 'planShow') void showPlanStep(target.dataset.step);
       else if (what === 'planToggle') { ui.showPlan = !ui.showPlan; draw(); announce(ui.showPlan ? 'Showing what the plan will change' : 'Plan marks hidden'); }
       else if (what === 'openPlan') send('openPlan', { step: target.dataset.step });
-      else if (what === 'mst') { send('watchMst', { id: Number(target.dataset.id), action: target.dataset.action }); announce(target.dataset.action === 'confirm' ? 'Confirmed: it must stay true' : target.dataset.action === 'pin' ? 'Pinned' : 'Dismissed'); }
-      else if (what === 'suggest') { send('watchSuggestion', { id: Number(target.dataset.id), action: target.dataset.action }); announce(target.dataset.action === 'accept' ? 'Suggestion applied to the local draft' : 'Suggestion dismissed'); }
       else if (what === 'hit') void goHit(Number(target.dataset.index) || 0);
       else if (what === 'method') void openMethod(target.dataset.part, target.dataset.stage, target.dataset.key);
       else if (what === 'classDoc') { const node = ui.path.at(-1); if (node) { ui.path = [...ui.path, { key: 'file:' + node.ref, kind: 'file', title: node.title, part: node.part, stage: node.stage, position: node.position, file: node.ref.split('#')[0], lines: node.lines, what: node.what, stageIndex: node.stageIndex }]; request(ui.path); draw({ enter: true }); remember(); announce('Showing the pseudocode of ' + node.title); } }
@@ -1935,7 +1903,13 @@ function createBinsView(env) {
     const tries = skipped ? h('span', { class: 'bn-ag-skipped' }, 'skipped')
       : h('span', { class: 'bn-ag-tries', 'aria-label': 'Try ' + attempt + ' of 3' }, h('span', { class: 'bn-ag-ticks', 'aria-hidden': 'true' }, [1, 2, 3].map(n => h('i', { class: n <= attempt ? 'on' : '' }))), 'try ' + attempt + ' of 3');
     const progress = activity.total > 1 || activity.index > 1 ? h('span', {}, (activity.index || 1) + ' of ' + (activity.total || 1)) : undefined;
-    return [h('div', {}, who, more, list), h('div', { class: 'bn-ag-side' }, progress, tries)];
+    // The Yamori gecko at work (Read's own activity scene): it sways while reading, the dots
+    // pulse while thinking, the pencil moves while drafting, it nods while checking.
+    const stage = skipped ? 'skipped' : activity.state === 'done' ? 'done' : ({ Reading: 'read', Thinking: 'think', Drafting: 'write', Checking: 'review' }[activity.word] || 'think');
+    const scene = h('span', { class: 'bn-ag-scene', 'aria-hidden': 'true', data: { stage } },
+      env.logo ? h('img', { class: 'bn-ag-gecko', src: env.logo, alt: '' }) : undefined,
+      h('span', { class: 'bn-ag-prop' }, { read: '≡', think: '···', write: '✎', review: '✓', done: '✓', skipped: '–' }[stage]));
+    return [h('div', { class: 'bn-ag-main' }, scene, h('div', {}, who, more, list)), h('div', { class: 'bn-ag-side' }, progress, tries)];
   }
   function onAgentActivity(activity) {
     clearTimeout(agent.timer);
@@ -1975,7 +1949,7 @@ function createBinsView(env) {
       const st = shell();
       if (st.rev !== undefined && data.rev === undefined) data.rev = st.rev;
       if (mounted && (st.planSig || '') !== data.planSig) request(ui.path);
-      const trustSig = JSON.stringify([st.trust || null, st.mst || null]);
+      const trustSig = JSON.stringify(st.trust || null);
       if (mounted && trustSig !== ui.trustSig) { ui.trustSig = trustSig; if (ui.frame) patch(true); }
       chrome();
     },

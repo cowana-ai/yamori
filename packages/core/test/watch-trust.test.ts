@@ -8,7 +8,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import test from 'node:test';
 import { watchSettings } from '../src/watch/service.ts';
-import { applyPatch, trustSummary } from '../src/watch/trust.ts';
+import { applyUpdate, pinnedSentences, sentencesChanged, trustSummary } from '../src/watch/trust.ts';
 import { Watcher } from '../src/watch/watcher.ts';
 
 const require = createRequire(import.meta.url);
@@ -118,47 +118,78 @@ test('lite marks stale and starts no model; a pinned stage is never stale but it
   }
 });
 
-test('the local patch keeps pinned sentences and founder notes; a valid "stale" is not a failure', {
+test('the local note update keeps pinned sentences and founder notes; a valid "stale" is not a failure', {
   skip,
 }, async () => {
   const pinned = ['Never call paid tools without a budget check.'];
-  const body = 'Runs each step of the plan.\nNever call paid tools without a budget check.\nReturns the results.';
+  const body = 'Runs each step of the plan. Never call paid tools without a budget check. Returns the results.';
   assert.deepEqual(
-    applyPatch(body, { op: 'patch', replace: 'Returns the results.', with: 'Returns the results in order.' }, pinned),
+    applyUpdate(
+      body,
+      {
+        op: 'update',
+        note: 'Runs each step of the plan. Never call paid tools without a budget check. Returns the results in order.',
+      },
+      pinned,
+    ),
     {
-      op: 'patch',
-      body: 'Runs each step of the plan.\nNever call paid tools without a budget check.\nReturns the results in order.',
+      op: 'update',
+      body: 'Runs each step of the plan. Never call paid tools without a budget check. Returns the results in order.',
     },
+    'one sentence changed: the whole note comes back, no exact quoting needed',
   );
   assert.equal(
-    applyPatch(
-      body,
-      { op: 'patch', replace: 'Never call paid tools without a budget check.', with: 'Calls tools.' },
-      pinned,
+    applyUpdate(body, { op: 'update', note: 'Runs each step. Returns the results.' }, pinned).op,
+    'stale',
+    'a pinned sentence dropped',
+  );
+  assert.equal(
+    applyUpdate(body, { op: 'update', note: 'One. Two. Three. Four.' }, []).op,
+    'stale',
+    'more than 2 sentences changed',
+  );
+  assert.equal(applyUpdate(body, { op: 'update', note: `  ${body}  ` }, pinned).op, 'unchanged', 'the same note');
+  assert.equal(applyUpdate(body, { op: 'unchanged', note: null }, pinned).op, 'unchanged');
+  assert.equal(sentencesChanged('A. B. C.', 'A. B2. C.'), 1);
+  // A real reply from a 3B model: the note rewritten into a change log. Not an update.
+  const note =
+    'The runner repeats many times: it picks a random batch of text, measures the error, nudges the weights, and adjusts the learning rate on a schedule that warms up then slowly decays.';
+  assert.equal(
+    applyUpdate(
+      note,
+      {
+        op: 'update',
+        note: 'The get_lr function in train.py has been updated. The only change is that the warmup logic has been removed, and the cosine decay is applied directly from the warmup to the decay iteration.',
+      },
+      [],
     ).op,
     'stale',
   );
   assert.equal(
-    applyPatch('l1\nl2\nl3\nl4', { op: 'patch', replace: 'l1\nl2\nl3', with: 'x' }, []).op,
-    'stale',
-    'more than 2 lines',
+    applyUpdate(
+      note,
+      { op: 'update', note: note.replace('that warms up then slowly decays', 'that slowly decays from the start') },
+      [],
+    ).op,
+    'update',
+    'a fixed clause is',
   );
-  assert.equal(applyPatch(body, { op: 'unchanged', replace: null, with: null }, pinned).op, 'unchanged');
+  assert.deepEqual(
+    pinnedSentences('- 2026-11-30 · You: Never call paid tools without a budget check.'),
+    pinned,
+    'the stamp is not pinned text',
+  );
   assert.throws(
-    () => applyPatch(body, { op: 'patch', replace: 'not in the note', with: 'x' }, pinned),
+    () => applyUpdate(body, { op: 'update', note: '' }, pinned),
     (error: any) => error.kind === 'patch',
   );
 
   const ctx = await mapped();
   const replies = [
-    JSON.stringify({
-      op: 'patch',
-      replace: 'Never call paid tools without a budget check.',
-      with: 'Calls tools freely.',
-    }),
+    JSON.stringify({ op: 'update', note: 'Runs each step of the plan. Calls tools freely. Returns the results.' }),
   ];
   const chat = async () => ({
-    content: replies.shift() ?? '{"op":"unchanged","replace":null,"with":null}',
+    content: replies.shift() ?? '{"op":"unchanged","note":null}',
     toolCalls: [],
   });
   const spawned: string[] = [];
@@ -256,7 +287,7 @@ test('a save and its commit at once still know which function changed (no fallba
   skip,
 }, async () => {
   const ctx = await mapped();
-  const chat = async () => ({ content: '{"op":"unchanged","replace":null,"with":null}', toolCalls: [] });
+  const chat = async () => ({ content: '{"op":"unchanged","note":null}', toolCalls: [] });
   const { watcher } = await watcherFor(ctx, model([]), chat);
   try {
     const db = openStageDb(dbPath(ctx.root));

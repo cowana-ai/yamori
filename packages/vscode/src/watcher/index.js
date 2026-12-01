@@ -68,7 +68,7 @@ function createWatcher(context, api, { stageSupport, stageScreen, Watcher = requ
     clearTimeout(statusTimer);
     if (!settings.showActivity || !activity || activity.state === 'quiet') { status?.hide(); return; }
     if (!status) { status = api.window.createStatusBarItem(api.StatusBarAlignment?.Left, 20); status.name = 'Yamori local agent'; context.subscriptions.push(status); }
-    status.text = 'Yamori: ' + (activity.word || 'Thinking');
+    status.text = '$(yamori-gecko) ' + (activity.word || 'Thinking');
     status.tooltip = [activity.where, activity.target].filter(Boolean).join(' · ') + (activity.steps?.length ? '\n' + activity.steps.at(-1) : '');
     status.show();
     if (activity.state === 'done' || activity.state === 'skipped') statusTimer = setTimeout(() => status?.hide(), HOLD[activity.state]);
@@ -89,8 +89,6 @@ function createWatcher(context, api, { stageSupport, stageScreen, Watcher = requ
       try {
         const vaultPath = api.workspace.getConfiguration('yamori').get('obsidian.vaultPath') || undefined;
         const watcher = new Watcher({ root: entry.root.fsPath, store: entry.store.dir, settings, onActivity: activity => onActivity(entry, activity), onChange: () => stageScreen?.external?.(entry, { type: 'watcher' }), log, ...(vaultPath ? { vaultPath } : {}) });
-        // Tests behind confirmed lines run project code: only in a trusted workspace.
-        watcher.trusted = () => api.workspace.isTrusted !== false;
         watcher.start();
         watchers.set(key, { watcher, entry });
       } catch (error) { log('Yamori local agent could not start: ' + error.message); }

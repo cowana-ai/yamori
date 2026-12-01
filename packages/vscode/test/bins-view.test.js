@@ -870,6 +870,9 @@ test('W2: the activity strip shows the live line, progress and tries, marks the 
     assert.match(text(strip), /Reading billing\.ts L40–80/);
     assert.match(text(strip), /3 of 12/);
     assert.match(text(strip), /try 1 of 3/);
+    const scene = () => ctx.root.querySelector('.bn-ag-scene');
+    assert.equal(scene().dataset.stage, 'read', 'the gecko reads');
+    assert.equal(text(scene()), '≡');
     const job = agentBin(ctx, 'job:billing');
     assert.ok(job.className.includes('agent-working'), 'the bin pulses');
     assert.match(text(job), /working/, 'and says so in words');
@@ -879,6 +882,7 @@ test('W2: the activity strip shows the live line, progress and tries, marks the 
     assert.deepEqual(ctx.view.binsProbe().agent().keys.sort(), ['job:billing', 'stage:charge'], 'a note: its stage and job only');
     ctx.view.receive(working());
     ctx.view.receive(working({ word: 'Drafting', attempt: 2, steps: ['Reading billing.ts L40–80', 'Checking who calls retry()', 'Try 2 of 3', 'Drafting card for retry()'] }));
+    assert.equal(scene().dataset.stage, 'write', 'and drafts');
     const lis = () => [...ctx.root.querySelector('.bn-ag-steps').children];
     const items = lis().map(text);
     assert.deepEqual(items, ['Checking who calls retry()', 'Try 2 of 3', 'Drafting card for retry()'], 'the last 3 steps');
@@ -894,6 +898,7 @@ test('W2: the activity strip shows the live line, progress and tries, marks the 
     assert.ok(!agentBin(ctx, 'job:billing').className.includes('agent-working'), 'the marker leaves');
     await sleep(320);
     assert.equal(ctx.root.querySelector('.bn-agent-strip').hidden, true, 'and the strip leaves the map');
+    assert.equal(ctx.root.querySelector('.bn-ag-scene'), null, 'the gecko leaves with it: idle is quiet');
   } finally { ctx.done(); }
 });
 
@@ -929,6 +934,7 @@ test('W2: with reduced motion there is no pulse, slide or fade: the static marks
     assert.match(BINS_STYLE, /bn-agent-pulse \{ 0%, 100% \{ opacity: 1; \} 50% \{ opacity: \.72; \} \}/);
     assert.match(BINS_STYLE, /animation: bn-agent-pulse 1600ms/);
     assert.match(BINS_STYLE, /bn-ag-line 200ms/);
+    assert.match(BINS_STYLE, /\.st-bins\.bn-still \.bn-ag-gecko, \.st-bins\.bn-still \.bn-ag-prop \{ animation: none; \}/, 'the gecko holds still');
     ctx.view.receive(working({ state: 'quiet' }));
     assert.equal(ctx.root.querySelector('.bn-agent-strip').hidden, true, 'reduced motion: gone at once');
   } finally { ctx.done(); }
@@ -955,15 +961,14 @@ test('W3: trust on the map: fresh, mixed and stale in words, only while the watc
   } finally { off.done(); }
 });
 
-test('W4: a step with no Claude card shows its local draft, labelled, with real links and suggested edits to accept or dismiss', async () => {
+test('W4: a step with no card from your agent shows its local draft, labelled, with real links', async () => {
   const ctx = await deepMap();
   try {
     await ctx.probe().enter('stage:j0s0', { animate: false });
     await ctx.probe().enter('step:model.py#fn0_3', { animate: false });
     const asked = ctx.posts.filter(post => post.type === 'map/step').at(-1);
     ctx.view.receive({ type: 'map/step', req: asked.req, part: 'j0', stage: 'j0s0', position: asked.position, rev: 1, file: 'model.py', symbol: 'fn0_3', range: [31, 38], current: false, outdated: false, kind: 'function', details: [], sections: [],
-      draft: { card: { purpose: 'Used by checkout to decide whether to retry a failed payment.', steps: [{ text: 'Count the attempts so far', lines: [31, 33] }, { text: 'likely stops after 3 retries', lines: null }] }, stale: false, origin: 'local-draft', lines: [31, 38] },
-      suggestions: [{ id: 7, kind: 'purpose', step: null, text: 'Decides whether checkout retries a failed payment.', flagged: false }, { id: 8, kind: 'plainer', step: 1, text: 'Count attempts, then retry', flagged: true }] });
+      draft: { card: { purpose: 'Used by checkout to decide whether to retry a failed payment.', steps: [{ text: 'Count the attempts so far', lines: [31, 33] }, { text: 'likely stops after 3 retries', lines: null }] }, stale: false, origin: 'local-draft', lines: [31, 38] }});
     await sleep(5);
     const sheet = ctx.root.querySelector('.bn-sheet');
     assert.match(text(sheet), /fn0_3\(\)drafted locally/);
@@ -972,53 +977,9 @@ test('W4: a step with no Claude card shows its local draft, labelled, with real 
     assert.deepEqual(links.map(text), ['L31–33'], 'only real links; an unlinked step has none');
     ctx.shell().dispatch('click', { target: links[0] });
     assert.deepEqual(ctx.posts.at(-1), { type: 'jump', file: 'model.py', line: 31, endLine: 33, preserveFocus: true });
-    assert.match(text(sheet), /Flagged · changes meaning/);
-    const buttons = sheet.querySelectorAll('.bn-btn').filter(node => node.dataset.bins === 'suggest');
-    assert.deepEqual(buttons.map(node => [node.dataset.id, node.dataset.action]), [['7', 'accept'], ['7', 'dismiss'], ['8', 'dismiss']], 'a flagged edit cannot be accepted');
-    ctx.shell().dispatch('click', { target: buttons[0] });
-    assert.deepEqual(ctx.posts.at(-1), { type: 'watchSuggestion', id: 7, action: 'accept' });
     const improve = sheet.querySelectorAll('.bn-btn').find(node => node.dataset.bins === 'describe');
-    assert.equal(text(improve), 'Ask Claude to improve');
+    assert.equal(text(improve), 'Ask your agent to improve');
     ctx.shell().dispatch('click', { target: improve });
     assert.deepEqual(ctx.posts.at(-1), { type: 'flow', file: 'model.py', line: 31 });
-  } finally { ctx.done(); }
-});
-
-test('W5: must-stay-true chips on the stage bin: proposed dashed with Confirm and Dismiss, confirmed with Pin; a chip peeks at its line', async () => {
-  const ctx = await deepMap();
-  try {
-    ctx.view.update({ layered: true, bins: true, mapped: true, repo: 'demo', rev: 1, watcher: { mode: 'ollama' },
-      mst: { 'j0|j0s0': [{ id: 3, text: 'waits at most 3 retries', status: 'proposed', path: 'train.py', line: 42 }, { id: 4, text: 'fails after the last retry', status: 'confirmed', path: 'train.py', line: 50 }, { id: 5, text: 'a third', status: 'proposed', path: 'train.py', line: 51 }] } });
-    await sleep(10);
-    const bin = ctx.root.querySelectorAll('.bn-bin').find(node => node.dataset?.bin === 'stage:j0s0');
-    assert.ok(bin, 'the stage bin');
-    const chips = bin.querySelectorAll('.bn-mst');
-    assert.equal(chips.length, 2, 'two chips, then "+1 more"');
-    assert.match(text(bin), /proposed waits at most 3 retries/);
-    assert.match(text(bin), /confirmed fails after the last retry/);
-    assert.match(text(bin), /\+1 more/);
-    assert.ok(chips[0].className.includes('s-proposed') && chips[1].className.includes('s-confirmed'));
-    const actions = bin.querySelectorAll('.bn-mst-act').map(node => [node.dataset.id, node.dataset.action]);
-    assert.deepEqual(actions, [['3', 'confirm'], ['3', 'dismiss'], ['4', 'pin']]);
-    ctx.shell().dispatch('click', { target: bin.querySelectorAll('.bn-mst-act')[0] });
-    assert.deepEqual(ctx.posts.at(-1), { type: 'watchMst', id: 3, action: 'confirm' });
-    ctx.shell().dispatch('click', { target: bin.querySelectorAll('.bn-mst-text')[0] });
-    assert.deepEqual(ctx.posts.at(-1), { type: 'jump', file: 'train.py', line: 42, preserveFocus: true });
-  } finally { ctx.done(); }
-});
-
-test('W7: a surviving mutant shows on its card as ⚠ and one sentence; it peeks at the line', async () => {
-  const ctx = await deepMap();
-  try {
-    await ctx.probe().enter('stage:j0s0', { animate: false });
-    await ctx.probe().enter('step:model.py#fn0_1', { animate: false });
-    const asked = ctx.posts.filter(post => post.type === 'map/step').at(-1);
-    ctx.view.receive({ type: 'map/step', req: asked.req, part: 'j0', stage: 'j0s0', position: asked.position, rev: 1, file: 'model.py', symbol: 'fn0_1', range: [11, 18], current: true, kind: 'function', details: [],
-      sections: [{ title: 'fn0_1', startLine: 11, endLine: 18, pseudocode: 'PURPOSE: Count things.' }], survivors: [{ line: 14, sentence: 'nothing tests what happens when the payment retry runs out' }] });
-    await sleep(5);
-    const sheet = ctx.root.querySelector('.bn-sheet'), warn = sheet.querySelector('.bn-warn-link');
-    assert.equal(text(warn), '⚠ nothing tests what happens when the payment retry runs out');
-    ctx.shell().dispatch('click', { target: warn });
-    assert.deepEqual(ctx.posts.at(-1), { type: 'jump', file: 'model.py', line: 14, endLine: 14, preserveFocus: true });
   } finally { ctx.done(); }
 });

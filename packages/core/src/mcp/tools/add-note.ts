@@ -7,7 +7,8 @@ export const NOTES_PER_HOUR = 30;
 
 export const addNote = defineTool({
   name: 'add_note',
-  description: 'A note on a stage for the founder: a decision or constraint, not progress.',
+  description:
+    'A note on a stage for the founder: a decision or constraint you found, not progress. Shown on the stage card.',
   input: z.strictObject({
     stage: STAGE,
     text: z.string().min(1).max(2000),
@@ -15,9 +16,7 @@ export const addNote = defineTool({
     agent: z.string().max(40).optional(),
   }),
   output: z.object({ ok: z.literal(true), stage: z.string() }),
-  // Not read-only and not idempotent are MCP's defaults; only "not destructive" is said.
-  annotations: { destructiveHint: false },
-  unlisted: ['agent'],
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
   run({ yamori, root, client, now }, args) {
     // Agents may call it in a loop: 30 notes an hour per project, across every server.
     if (available()) {

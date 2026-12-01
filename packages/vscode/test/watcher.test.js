@@ -82,7 +82,7 @@ test('W2: with the watcher on, activity shows a status word and reaches the map;
     assert.equal(options.root, '/p'); assert.equal(options.store, '/s');
     options.onActivity({ state: 'working', word: 'Reading', steps: ['Reading a.py L1–5'] });
     if (!showActivity) { assert.equal(items.length, 0); assert.equal(posted.length, 0); continue; }
-    assert.equal(items[0].text, 'Yamori: Reading'); assert.equal(items[0].shown, true);
+    assert.equal(items[0].text, '$(yamori-gecko) Reading', 'the gecko and a word'); assert.equal(items[0].shown, true);
     assert.equal(posted[0].reduceMotion, true);
     options.onActivity({ state: 'done', word: 'Drafting', steps: [] });
     await sleep(900);
