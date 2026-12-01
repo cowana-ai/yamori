@@ -248,6 +248,13 @@ export class Watcher {
       }
     });
     const baselined = this.baseline().catch(() => undefined);
+    // A map made before step code gets its baseline from files that have not changed.
+    try {
+      const file = dbPath(this.root);
+      if (fs.existsSync(file)) stages.backfillStepCode(openStageDb(file), this.graph());
+    } catch {
+      /* Marks fall back to whole files. */
+    }
     // Where the history stands now: the next commit is the first one that counts.
     void this.commitSeen().catch(() => undefined);
     if (options.watch === false) return baselined;
@@ -307,6 +314,26 @@ export class Watcher {
     } catch {
       return undefined;
     }
+  }
+  // The current code of each symbol in a file (for stage stale marks): only stages whose
+  // own steps changed are marked.
+  private async codeOf(rel: string) {
+    const text = this.sourceText(rel);
+    this.indexer ||= new project.Indexer();
+    const record = text === undefined ? undefined : await this.indexer.extract(rel, text).catch(() => undefined);
+    return stages.codeOf(record ?? this.graph()?.files?.[rel], text);
+  }
+  // A stage whose note now holds (confirmed, updated, or only comments changed): its
+  // steps' code today is its new baseline.
+  private noteHolds(db: ReturnType<typeof openStageDb>, part: string, stage: string): void {
+    void (async () => {
+      const codes = new Map<string, Awaited<ReturnType<Watcher['codeOf']>>>();
+      for (const step of db.steps(part, stage) as { file: string; symbol: string }[]) {
+        if (!codes.has(step.file)) codes.set(step.file, await this.codeOf(step.file));
+        const hash = codes.get(step.file)?.(step.symbol);
+        if (hash !== undefined) db.setStepCode(part, step.file, step.symbol, hash);
+      }
+    })().catch(() => undefined);
   }
   // What changed in a file since the baseline (else HEAD in git): function → before/after.
   private async functionsChanged(rel: string): Promise<Map<string, { before: string; after: string }> | undefined> {
@@ -369,7 +396,10 @@ export class Watcher {
         }
       }
       if (stageDb && mapped.length)
-        for (const row of stages.fileChanged(stageDb, rel, digest) as { workflow_id: string; id: string }[])
+        for (const row of stages.fileChanged(stageDb, rel, digest, await this.codeOf(rel)) as {
+          workflow_id: string;
+          id: string;
+        }[])
           stale.set(`${row.workflow_id}|${row.id}`, { part: row.workflow_id, stage: row.id });
       // Local drafts whose function changed are stale too.
       const lines = drafts.length ? (readLines(this.root, rel) ?? []) : [];
@@ -536,6 +566,7 @@ export class Watcher {
       )
     ) {
       db.updateStage(part, stage, { stale: false });
+      this.noteHolds(db, part, stage);
       this.onChange();
       return false;
     }
@@ -576,11 +607,13 @@ export class Watcher {
         if (!current || current.pinned) return undefined;
         if (result.op === 'update') {
           now.updateStage(part, stage, { gist: result.body, stale: false });
+          this.noteHolds(now, part, stage);
           this.onChange();
           return `Updated the note for ${current.name}`;
         }
         if (result.op === 'unchanged') {
           now.updateStage(part, stage, { stale: false });
+          this.noteHolds(now, part, stage);
           this.onChange();
           return `The note for ${current.name} still holds`;
         }

@@ -161,7 +161,7 @@ const row = (value: any) => value && { ...value };
 // The database file for a project folder.
 const dbPath = (root: any) => path.join(root, PROJECT_DIR, PROJECT_FILES.db);
 
-class StageDb { declare file: any; declare statements: any; declare db: any; declare inTransaction: any; declare dirty: any;
+class StageDb { declare stepCodeReady: boolean; declare file: any; declare statements: any; declare db: any; declare inTransaction: any; declare dirty: any;
   declare source: string; declare readOnly: boolean; declare migrated: boolean; declare pending: any[]; declare touched: Map<string, Set<string>>;
   declare own: Set<number>; declare listeners: Set<(event: any) => void>; declare watch: { dispose(): void } | undefined; declare lastSeq: number;
   constructor(file: any, { source = 'extension' }: { source?: string } = {}) {
@@ -244,7 +244,7 @@ class StageDb { declare file: any; declare statements: any; declare db: any; dec
   run(sql: any, ...args: any) {
     if (!this.inTransaction) return this.transaction(() => this.run(sql, ...args));
     const result = this.prepare(sql).run(...args);
-    if (/^\s*(INSERT|UPDATE|DELETE|REPLACE)\b/i.test(sql) && !/\b(meta|model_calls|events)\b/.test(sql)) this.dirty = true;
+    if (/^\s*(INSERT|UPDATE|DELETE|REPLACE)\b/i.test(sql) && !/\b(meta|model_calls|events|step_code)\b/.test(sql)) this.dirty = true;
     return result;
   }
   bumpRev() { this.prepare("INSERT INTO meta (key, value) VALUES ('rev', '1') ON CONFLICT(key) DO UPDATE SET value = CAST(value AS INTEGER) + 1").run(); }
@@ -342,6 +342,7 @@ class StageDb { declare file: any; declare statements: any; declare db: any; dec
       this.touch(id);
       this.run('DELETE FROM steps WHERE workflow_id = ?', id);
       this.run('DELETE FROM snapshots WHERE workflow_id = ?', id);
+      if (this.hasStepCode()) this.run('DELETE FROM step_code WHERE workflow_id = ?', id);
       this.run('DELETE FROM changes WHERE workflow_id = ?', id);
       this.run('DELETE FROM part_links WHERE from_id = ? OR to_id = ?', id, id);
       this.run('DELETE FROM workflows WHERE id = ?', id);
@@ -439,6 +440,27 @@ class StageDb { declare file: any; declare statements: any; declare db: any; dec
   staleStages(workflowId: any) {
     return workflowId === undefined ? this.all('SELECT workflow_id, id FROM stages WHERE stale = 1 ORDER BY workflow_id, position')
       : this.all('SELECT workflow_id, id FROM stages WHERE workflow_id = ? AND stale = 1 ORDER BY position', workflowId);
+  }
+
+  // --- step code: a hash of each step's source when its stage was last current, so a
+  // save marks only the stages whose own code changed. An extra table created when first
+  // needed (no schema version change): an older Yamori ignores it. ---
+  hasStepCode() {
+    if (!this.stepCodeReady) this.stepCodeReady = !!this.get("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'step_code'");
+    return this.stepCodeReady;
+  }
+  stepCode(workflowId: any, file: any, symbol: any): string | undefined {
+    if (!this.hasStepCode()) return undefined;
+    return this.get('SELECT hash FROM step_code WHERE workflow_id = ? AND file = ? AND symbol = ?', workflowId, file, symbol)?.hash;
+  }
+  setStepCode(workflowId: any, file: any, symbol: any, hash: string | undefined) {
+    if (this.readOnly) return;
+    if (!this.hasStepCode()) {
+      this.db.exec('CREATE TABLE IF NOT EXISTS step_code (workflow_id TEXT NOT NULL, file TEXT NOT NULL, symbol TEXT NOT NULL, hash TEXT NOT NULL, PRIMARY KEY (workflow_id, file, symbol))');
+      this.stepCodeReady = true;
+    }
+    if (hash === undefined) this.run('DELETE FROM step_code WHERE workflow_id = ? AND file = ? AND symbol = ?', workflowId, file, symbol);
+    else this.run('INSERT INTO step_code (workflow_id, file, symbol, hash) VALUES (?, ?, ?, ?) ON CONFLICT(workflow_id, file, symbol) DO UPDATE SET hash = excluded.hash', workflowId, file, symbol, hash);
   }
 
   // --- review baseline ---

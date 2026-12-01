@@ -10,6 +10,10 @@
 // - Deterministic, cache-friendly prompts: fixed instructions and schema
 //   first, data sorted by file path and step position, changing parts last.
 // - Bounded structured output with hard caps.
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { PROJECT_DIR } from '../shared/constants.ts';
 import { estimatePrompt } from './budget.ts';
 import { callTree, treeText } from './callgraph.ts';
 import { render } from '../prompts/index.ts';
@@ -80,6 +84,69 @@ function symbolsOf(file: any) {
   return out;
 }
 function defFor(graph: any, file: any, symbol: any) { return symbolsOf(graph.files[file]).find(def => def.name === symbol); }
+
+// --- step code: what decides, on a save, whether a stage's own code changed ---
+// A step's code is its definition's lines (trailing spaces ignored), hashed. The baseline
+// is recorded when a stage is known to be current (generated, refreshed, its note
+// confirmed); a save marks a stage stale only when one of its steps' code differs.
+const stepHash = (lines: string[]) => crypto.createHash('sha256').update(lines.map(line => line.trimEnd()).join('\n')).digest('hex').slice(0, 16);
+// The code of each symbol in one file, from its index record and its current text.
+// DEFS stands for the file's list of definitions: one added or removed may belong to a
+// stage that uses the file, so it marks them all.
+const DEFS = '\u0000defs';
+function codeOf(record: any, text: string | undefined) {
+  const lines = text?.split('\n');
+  return (symbol: string): string | undefined => {
+    if (symbol === DEFS) return lines && record ? stepHash(symbolsOf(record).map(item => item.name).sort()) : undefined;
+    const def = lines && symbolsOf(record).find(item => item.name === symbol);
+    return def ? stepHash(lines!.slice((def.start || def.line) - 1, def.end || def.line)) : undefined;
+  };
+}
+// The project folder a map's database belongs to (<root>/.yamori/yamori.db).
+function rootOf(db: any): string | undefined {
+  const file = String(db?.file || '');
+  return file && file !== ':memory:' && path.basename(path.dirname(file)) === PROJECT_DIR ? path.dirname(path.dirname(file)) : undefined;
+}
+function readSource(root: string | undefined, file: string) {
+  if (!root) return undefined;
+  try { return fs.readFileSync(path.join(root, ...file.split('/')), 'utf8'); } catch { return undefined; }
+}
+// The file's text, only when it is what the graph indexed (its line ranges fit it).
+function indexedSource(root: string | undefined, graph: any, file: string) {
+  const text = readSource(root, file);
+  return text !== undefined && crypto.createHash('sha256').update(text).digest('hex') === graph?.files?.[file]?.hash ? text : undefined;
+}
+// Record the current code of a stage's steps (or every stage of a workflow) as current.
+function recordStepCode(db: any, graph: any, workflowId: any, stageId?: any) {
+  const root = rootOf(db), codes = new Map<string, (symbol: string) => string | undefined>();
+  for (const step of db.steps(workflowId, ...(stageId === undefined ? [] : [stageId]))) {
+    if (!codes.has(step.file)) codes.set(step.file, codeOf(graph?.files?.[step.file], indexedSource(root, graph, step.file)));
+    const hash = codes.get(step.file)!(step.symbol);
+    if (hash !== undefined) db.setStepCode(workflowId, step.file, step.symbol, hash);
+  }
+  for (const [file, code] of codes) { const defs = code(DEFS); if (defs !== undefined) db.setStepCode(workflowId, file, DEFS, defs); }
+}
+// Maps made before step code: steps with no baseline whose file is unchanged since the
+// map last saw it (its recorded hash still matches) get today's code as their baseline.
+function backfillStepCode(db: any, graph: any) {
+  const root = rootOf(db);
+  if (!root || db.readOnly) return 0;
+  let added = 0;
+  for (const row of db.all('SELECT workflow_id, path, hash FROM files')) {
+    if (graph?.files?.[row.path]?.hash !== row.hash) continue;
+    const steps = db.all('SELECT stage_id, symbol FROM steps WHERE workflow_id = ? AND file = ?', row.workflow_id, row.path).filter((step: any) => db.stepCode(row.workflow_id, row.path, step.symbol) === undefined);
+    if (!steps.length && db.stepCode(row.workflow_id, row.path, DEFS) !== undefined) continue;
+    const code = codeOf(graph.files[row.path], indexedSource(root, graph, row.path));
+    const defs = code(DEFS);
+    if (defs !== undefined && db.stepCode(row.workflow_id, row.path, DEFS) === undefined) db.setStepCode(row.workflow_id, row.path, DEFS, defs);
+    for (const step of steps) {
+      if (db.stage(row.workflow_id, step.stage_id)?.stale) continue;
+      const hash = code(step.symbol);
+      if (hash !== undefined) { db.setStepCode(row.workflow_id, row.path, step.symbol, hash); added++; }
+    }
+  }
+  return added;
+}
 
 // Pseudocode for one symbol from the per-file cache, without any model call.
 function pseudocodeFor(graph: any, explanations: any, file: any, symbol: any) {
@@ -233,6 +300,7 @@ async function generateWorkflow({ db, graph, notes, explanations, entryFile, ent
     db.upsertWorkflow({ id: workflowId, entry_file: entryFile, entry_symbol: entrySymbol || '', base_sha: headSha || null });
     db.replaceStages(workflowId, parsed.stages);
     db.setFiles(workflowId, chosen.map((file: any) => [file, graph.files[file].hash]));
+    recordStepCode(db, graph, workflowId);
     // The review baseline starts at what the founder sees now.
     for (const stage of parsed.stages) for (const step of stage.steps || []) db.setSnapshot(workflowId, step.file, step.symbol, pseudocodeFor(graph, explanations, step.file, step.symbol)?.text ?? null);
     db.setMeta(versionKey(workflowId), currentVersion(model));
@@ -366,7 +434,6 @@ const STEPS_SCHEMA = {
 };
 const STEPS_RULES = render('stages/steps-rules', { LIMITS_details: LIMITS.details });
 const MAX_PER_WRITER = 10, WRITERS = 4;
-import crypto from 'node:crypto';
 const bodyOf = (texts: any, file: any, def: any) => (texts.get(file) || '').split('\n').slice((def.start || def.line) - 1, def.end || def.line).join('\n');
 const codeHash = (text: any) => crypto.createHash('sha256').update(text).digest('hex').slice(0, 24);
 
@@ -477,6 +544,7 @@ async function generateDeep({ db, graph, explanations, entryFile, entrySymbol, w
     db.upsertWorkflow({ id: workflowId, entry_file: entryFile, entry_symbol: entrySymbol || '', base_sha: headSha || null });
     db.replaceStages(workflowId, parsed.stages);
     db.setFiles(workflowId, treeFiles.map(file => [file, graph.files[file].hash]));
+    recordStepCode(db, graph, workflowId);
     for (const stage of parsed.stages) for (const step of stage.steps || []) db.setSnapshot(workflowId, step.file, step.symbol, pseudocodeFor(graph, explanations, step.file, step.symbol)?.text ?? null);
     db.setMeta(versionKey(workflowId), currentVersion(model));
     db.setMeta('fallback:' + workflowId, JSON.stringify({ files: treeFiles.length, functions: tree.nodes.length, writers: jobs.length, reused, failed, deep: true, at: new Date().toISOString() }));
@@ -562,11 +630,33 @@ function estimateDeep({ graph, explanations, entryFile, entrySymbol, texts, scop
 
 // --- incremental updates ---
 
-// A saved file: compare hashes and mark only the stages that use it. Pure IO.
-function fileChanged(db: any, file: any, hash: any) {
+// A saved file: compare hashes and mark only the stages that use it. Pure IO. With the
+// file's code (codeOf), only a stage one of whose own steps' code changed is marked; a
+// part none of whose stages changed is current for this file again (its hash moves on).
+// A step with no recorded code yet counts as changed.
+function fileChanged(db: any, file: any, hash: any, code?: (symbol: string) => string | undefined) {
   const workflows = db.all('SELECT workflow_id, hash FROM files WHERE path = ?', file);
   if (!workflows.some((row: any) => row.hash !== hash)) return [];
-  db.markStaleForFile(file);
+  if (!code) {
+    db.markStaleForFile(file);
+    return db.stagesUsingFile(file).filter((stage: any) => stage.stale && !stage.pinned);
+  }
+  db.transaction(() => {
+    const defs = code(DEFS);
+    for (const stage of db.stagesUsingFile(file)) {
+      if (stage.pinned || stage.stale) continue;
+      const steps = db.steps(stage.workflow_id, stage.id).filter((step: any) => step.file === file);
+      const listed = db.stepCode(stage.workflow_id, file, DEFS);
+      const moved = (listed !== undefined && defs !== listed) || steps.some((step: any) => {
+        const was = db.stepCode(stage.workflow_id, file, step.symbol);
+        return was === undefined || code(step.symbol) !== was;
+      });
+      if (moved) db.updateStage(stage.workflow_id, stage.id, { stale: true });
+    }
+    const stale = db.stagesUsingFile(file).filter((stage: any) => stage.stale);
+    for (const row of workflows)
+      if (row.hash !== hash && hash !== 'removed' && !stale.some((stage: any) => stage.workflow_id === row.workflow_id)) db.setFileHash(row.workflow_id, file, hash);
+  });
   return db.stagesUsingFile(file).filter((stage: any) => stage.stale && !stage.pinned);
 }
 
@@ -635,6 +725,7 @@ async function refreshStage({ db, graph, notes, explanations, workflowId, stageI
     // A file's hash moves forward once no other stale stage still needs it.
     const stillStale = new Set(db.steps(workflowId).filter((step: any) => db.stage(workflowId, step.stage_id)?.stale).map((step: any) => step.file));
     for (const file of changed) if (!stillStale.has(file) && graph.files[file]) db.setFileHash(workflowId, file, graph.files[file].hash);
+    recordStepCode(db, graph, workflowId, stageId);
   });
   return { calls: 1, changeId, behaviorChanged: !!value.behaviorChanged, sourceFallback };
 }
@@ -760,6 +851,9 @@ export {
   workflowStatus,
   generateWorkflow,
   fileChanged,
+  codeOf,
+  recordStepCode,
+  backfillStepCode,
   refreshStage,
   refreshStale,
   renameStage,

@@ -1273,6 +1273,51 @@ function blocksAt(view, start, end = start) {
   return view.sections.map((section, index) => ({ section, index })).filter(({ section }) => section.startLine <= end && section.endLine >= start);
 }
 // One file's pseudocode: a header with sizes, the outline, then the blocks.
+// --- per-block freshness: each section's own code is hashed when its pseudocode is
+// saved, so an edit elsewhere in the file leaves it current (and a block that only moved
+// is found again at its new lines). Sections saved before this have no code: they follow
+// the whole file's hash, as before. ---
+const sectionCode = lines => hash(lines.map(line => line.trimEnd()).join('\n')).slice(0, 16);
+function stampSections(text, sections) {
+  const lines = String(text ?? '').split('\n');
+  return (sections || []).map(section => ({ ...section, code: sectionCode(lines.slice(section.startLine - 1, section.endLine)) }));
+}
+// Per section: { fresh, startLine, endLine } now (moved blocks get their new lines).
+function blockFreshness(view, text) {
+  const sections = view?.sections || [];
+  if (text === undefined || text === null) return sections.map(section => ({ fresh: false, startLine: section.startLine, endLine: section.endLine }));
+  if (view.hash && view.hash === hash(text)) return sections.map(section => ({ fresh: true, startLine: section.startLine, endLine: section.endLine }));
+  const lines = String(text).split('\n'), windows = new Map();
+  const find = (size, code) => {
+    if (size < 1 || lines.length * size > 4_000_000) return [];
+    if (!windows.has(size)) {
+      const byCode = new Map();
+      for (let start = 0; start + size <= lines.length; start++) {
+        const key = sectionCode(lines.slice(start, start + size));
+        if (!byCode.has(key)) byCode.set(key, []);
+        byCode.get(key).push(start + 1);
+      }
+      windows.set(size, byCode);
+    }
+    return windows.get(size).get(code) || [];
+  };
+  return sections.map(section => {
+    const same = { startLine: section.startLine, endLine: section.endLine };
+    if (!section.code) return { fresh: false, ...same };
+    if (sectionCode(lines.slice(section.startLine - 1, section.endLine)) === section.code) return { fresh: true, ...same };
+    const size = section.endLine - section.startLine + 1;
+    const starts = find(size, section.code);
+    if (!starts.length) return { fresh: false, ...same };
+    const start = starts.reduce((best, item) => Math.abs(item - section.startLine) < Math.abs(best - section.startLine) ? item : best);
+    return { fresh: true, startLine: start, endLine: start + size - 1 };
+  });
+}
+// A section's line links moved with it.
+function shiftLineMap(lineMap, delta) {
+  if (!delta || !Array.isArray(lineMap)) return lineMap;
+  return lineMap.map(item => Array.isArray(item) ? [item[0], item[1] + delta, item[2] + delta] : { ...item, ...(item.startLine !== undefined ? { startLine: item.startLine + delta } : {}), ...(item.endLine !== undefined ? { endLine: item.endLine + delta } : {}) });
+}
+
 function pseudocodeText(rel, saved, { hash: currentHash, sourceLines, sourceTokens } = {}) {
   const levels = ['logic', 'overview'].filter(level => saved?.[level]?.sections?.length);
   if (!levels.length) return undefined;
@@ -1374,4 +1419,4 @@ function planParts(defs, text, startLine = 1, { maxParts = 6, minLines = 25 } = 
   return parts.map(part => ({ ...part, names: named.filter(item => item.line >= part.startLine && item.line <= part.endLine).map(item => item.name).slice(0, 16) }));
 }
 
-module.exports = { scriptBlocks, prioritizeFiles, includeSourceFiles, gitInfo, sourceView, sourceLimit, projectNames, tokensOf, formatTokens, blockText, outlineText, definitionOutline, blocksAt, withLock, updateStoreFile, storeDirFor, recordStore, locateProject, listSourceFiles, readInside, scanFolder, searchProject, pseudocodeText, syncMirror, MIRROR, planParts, GRAPH_VERSION, testsFor, VALUE_KINDS, valueKind, blockAt, symbolLinks, tourStep, folderTree, readingPathFor, layoutGrouped, defaultCollapsed, folderOf, GRAMMARS, GRAMMAR_FOR, QUERIES, MAX_FILES, MAX_FILE_BYTES, Indexer, regexExtract, resolveImport, resolutionContext, buildGraph, pageRank, readingPath, graphView, layoutView, folderDepth, skeleton, noteBatches, linksFor, glossaryOf, termPattern, projectContextFor, scanFiles, ProjectStore, isTest };
+module.exports = { stampSections, blockFreshness, shiftLineMap, scriptBlocks, prioritizeFiles, includeSourceFiles, gitInfo, sourceView, sourceLimit, projectNames, tokensOf, formatTokens, blockText, outlineText, definitionOutline, blocksAt, withLock, updateStoreFile, storeDirFor, recordStore, locateProject, listSourceFiles, readInside, scanFolder, searchProject, pseudocodeText, syncMirror, MIRROR, planParts, GRAPH_VERSION, testsFor, VALUE_KINDS, valueKind, blockAt, symbolLinks, tourStep, folderTree, readingPathFor, layoutGrouped, defaultCollapsed, folderOf, GRAMMARS, GRAMMAR_FOR, QUERIES, MAX_FILES, MAX_FILE_BYTES, Indexer, regexExtract, resolveImport, resolutionContext, buildGraph, pageRank, readingPath, graphView, layoutView, folderDepth, skeleton, noteBatches, linksFor, glossaryOf, termPattern, projectContextFor, scanFiles, ProjectStore, isTest };

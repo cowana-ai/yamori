@@ -1,6 +1,9 @@
 // Declarations for graph.cjs, generated once from the JavaScript with tsc and kept by
 // hand until the file is converted to TypeScript (core spec C12).
 declare const _exports: {
+    stampSections: typeof stampSections;
+    blockFreshness: typeof blockFreshness;
+    shiftLineMap: typeof shiftLineMap;
     scriptBlocks: typeof scriptBlocks;
     prioritizeFiles: typeof prioritizeFiles;
     includeSourceFiles: typeof includeSourceFiles;
@@ -443,3 +446,6 @@ declare function planParts(defs: any, text: any, startLine?: number, { maxParts,
     maxParts?: number | undefined;
     minLines?: number | undefined;
 }): any[] | undefined;
+declare function stampSections<T extends { startLine: number; endLine: number }>(text: string | undefined, sections: T[]): (T & { code: string })[];
+declare function blockFreshness(view: any, text: string | undefined): { fresh: boolean; startLine: number; endLine: number }[];
+declare function shiftLineMap(lineMap: any, delta: number): any;

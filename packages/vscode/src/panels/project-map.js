@@ -1272,7 +1272,7 @@ module.exports = function projectMapPanel({ engine, vscode, setting, cliPathFor,
         const rel = entry?.graph && relative(entry.root.fsPath, uri.fsPath);
         if (!rel || !entry.graph.files[rel]) return;
         const author = value.author?.kind === 'agent' ? value.author : { kind: 'yamori' };
-        const pack = view => ({ title: view.title, summary: view.summary, sections: view.sections.map(({ title, startLine, endLine, pseudocode, lineMap }) => ({ title, startLine, endLine, pseudocode, ...(lineMap ? { lineMap } : {}) })), hash: snapshot.fullHash, savedAt: Date.now(), author, ...(view.model || value.model ? { model: view.model || value.model } : {}) });
+        const pack = view => ({ title: view.title, summary: view.summary, sections: project.stampSections(snapshot.fullText ?? snapshot.text, view.sections.map(({ title, startLine, endLine, pseudocode, lineMap }) => ({ title, startLine, endLine, pseudocode, ...(lineMap ? { lineMap } : {}) }))), hash: snapshot.fullHash, savedAt: Date.now(), author, ...(view.model || value.model ? { model: view.model || value.model } : {}) });
         const update = { [level]: pack(value) };
         for (const [name, view] of Object.entries(value.views || {})) if (LEVELS[name] && name !== level) update[name] = pack(view);
         // Shared with agents' saves: read, merge and write under the store lock.

@@ -20,6 +20,7 @@ const TOP_LINES = 150,
   SECOND_LINES = 60,
   CALLEE_LINES = 60;
 
+import { planBlockRefresh } from './project/block-refresh.ts';
 import graphModule from './project/graph.cjs';
 import { render } from './prompts/index.ts';
 import { configuredPath } from './provider/locate.ts';
@@ -33,6 +34,7 @@ import { estimateWorkflow, generateWorkflow, readJson, stageView, workflowView }
 import { PROPOSE_SCHEMA, RATE } from './stages/mcp-tools.ts';
 import { decide } from './stages/review.ts';
 import { allowedNotesDir, Vault } from './stages/vault.ts';
+import cacheModule from './storage/cache.cjs';
 import type {
   Block,
   Change,
@@ -40,6 +42,7 @@ import type {
   CodeSpan,
   EventsApi,
   ExplainApi,
+  Explanation,
   FindHit,
   NotesApi,
   OpenOptions,
@@ -493,68 +496,61 @@ export async function openYamori(options: OpenOptions): Promise<Yamori> {
         more: 0,
       };
     },
-    async generate(file, opts = {}) {
+    // One run per file at a time: a second Describe of the same file joins the first.
+    generate(file, opts = {}) {
       const rel = relativeInside(file);
-      const text = readText(rel);
-      const graph = await graphWith(rel);
-      const { provider, config } = await registry.resolve(opts.provider);
-      const status = await provider.status();
-      if (!status.found)
-        throw new YamoriError(
-          'no_provider',
-          `${provider.displayName} was not found.`,
-          'Install it, or run `yamori doctor`.',
-        );
-      if (!status.loggedIn)
-        throw new YamoriError(
-          'provider_logged_out',
-          `${provider.displayName} is not signed in.`,
-          'Sign in to it, then try again.',
-        );
-      // The source goes in once, plus the prompt and a reply of similar size.
-      const estimate = estimateTokens(text, config.provider, config.model) * 2 + 3000;
-      if (opts.confirm && !(await opts.confirm(estimate))) throw new YamoriError('declined', 'Not generated.');
-      const absolute = path.join(root, ...rel.split('/'));
-      const snapshot = {
-        uri: `file://${absolute}`,
-        name: path.basename(rel),
-        language: graph.files[rel]?.language || 'text',
+      const running = describing.get(rel);
+      if (running) return running;
+      const job = describeFile(rel, opts).finally(() => describing.delete(rel));
+      describing.set(rel, job);
+      return job;
+    },
+  };
+  const describing = new Map<string, Promise<Explanation>>();
+  // Describe: only the blocks whose code changed when the saved pseudocode has block
+  // hashes (in small batches, at once), no model call when none changed, else the whole
+  // file in parts written at once (as the Read panel does), with the quick model for the
+  // overview.
+  async function describeFile(rel: string, opts: Parameters<ExplainApi['generate']>[1] = {}): Promise<Explanation> {
+    const text = readText(rel);
+    const graph = await graphWith(rel);
+    const record: any = await indexer.extract(rel, text).catch(() => undefined);
+    const defs = record?.defs ?? graph.files[rel]?.defs ?? [];
+    const saved = explanations()[rel]?.logic;
+    const plan = saved
+      ? planBlockRefresh(saved, text, defs)
+      : ({ kind: 'full', reason: 'no saved pseudocode' } as const);
+    const absolute = path.join(root, ...rel.split('/'));
+    const snapshot = {
+      uri: `file://${absolute}`,
+      name: path.basename(rel),
+      language: graph.files[rel]?.language || 'text',
+      text,
+      fullText: text,
+      fullHash: engine.hash(text),
+      startLine: 1,
+      endLine: text.split('\n').length,
+      workspace: root,
+      relPath: rel,
+    };
+    const pack = (view: any) => ({
+      title: view.title,
+      summary: view.summary,
+      sections: graphModule.stampSections(
         text,
-        fullText: text,
-        fullHash: engine.hash(text),
-        startLine: 1,
-        endLine: text.split('\n').length,
-        workspace: root,
-        relPath: rel,
-      };
-      const value: any = await engine.generate({
-        source: snapshot,
-        level: 'logic',
-        provider: config.provider,
-        cliPath:
-          configuredPath(config.provider, { editorPath: (id) => host.settings.get('providerPaths')?.[id] }).path || '',
-        model: config.model || '',
-        ...(config.effort ? { effort: config.effort } : {}),
-        signal: opts.signal,
-        onProgress: (progress: any) => {
-          if (progress?.reply) opts.onProgress?.(progress.reply);
-        },
-        readRoot: root,
-      } as any);
-      const pack = (view: any) => ({
-        title: view.title,
-        summary: view.summary,
-        sections: (view.sections || []).map(({ title, startLine, endLine, pseudocode, lineMap }: any) => ({
+        (view.sections || []).map(({ title, startLine, endLine, pseudocode, lineMap }: any) => ({
           title,
           startLine,
           endLine,
           pseudocode,
           ...(lineMap ? { lineMap } : {}),
         })),
-        hash: snapshot.fullHash,
-        savedAt: Date.now(),
-        author: { kind: 'yamori' },
-      });
+      ),
+      hash: snapshot.fullHash,
+      savedAt: Date.now(),
+      author: { kind: 'yamori' },
+    });
+    const save = async (value: any, call?: { model: string | null; input: number; note: string }) => {
       const update: any = { logic: pack(value) };
       for (const [name, view] of Object.entries<any>(value.views || {}))
         if (name === 'overview') update.overview = pack(view);
@@ -564,19 +560,134 @@ export async function openYamori(options: OpenOptions): Promise<Yamori> {
       }));
       if (hasMap()) {
         const db = database();
-        db.logCall({
-          trigger: `${source}.explain`,
-          model: value.actualModel || config.model || null,
-          input: estimate,
-          estimated: true,
-          note: rel,
-          at: clock(),
-        });
+        if (call)
+          db.logCall({
+            trigger: `${source}.explain`,
+            model: call.model,
+            input: call.input,
+            estimated: true,
+            note: call.note,
+            at: clock(),
+          });
         db.explanationUpdated(rel);
       }
       return explain.get(rel, { detail: 'full' });
-    },
-  };
+    };
+    // Nothing in any block changed (a comment between blocks, blocks moved): no model call.
+    if (plan.kind === 'same') return save({ ...saved, ...plan.previous });
+    const { provider, config } = await registry.resolve(opts.provider);
+    const status = await provider.status();
+    if (!status.found)
+      throw new YamoriError(
+        'no_provider',
+        `${provider.displayName} was not found.`,
+        'Install it, or run `yamori doctor`.',
+      );
+    if (!status.loggedIn)
+      throw new YamoriError(
+        'provider_logged_out',
+        `${provider.displayName} is not signed in.`,
+        'Sign in to it, then try again.',
+      );
+    const lines = text.split('\n');
+    const staleText =
+      plan.kind === 'patch'
+        ? plan.stale
+            .map((index) => {
+              const section = plan.previous.sections[index];
+              return section ? lines.slice(section.startLine - 1, section.endLine).join('\n') : '';
+            })
+            .join('\n')
+        : text;
+    // The source goes in once, plus the prompt and a reply of similar size.
+    const estimate = estimateTokens(staleText, config.provider, config.model) * 2 + 3000;
+    if (opts.confirm && !(await opts.confirm(estimate))) throw new YamoriError('declined', 'Not generated.');
+    const cliPath =
+      configuredPath(config.provider, { editorPath: (id) => host.settings.get('providerPaths')?.[id] }).path || '';
+    const connection = {
+      provider: config.provider,
+      cliPath,
+      model: config.model || '',
+      ...(config.effort ? { effort: config.effort } : {}),
+      signal: opts.signal,
+      readRoot: root,
+    };
+    const progress = (update: any) => {
+      if (update?.reply) opts.onProgress?.(update.reply);
+    };
+    const parallel = Math.max(1, Math.min(8, Number(host.settings.get('parallelRequests') ?? 6) || 6));
+    const fast = await engine
+      .fastModel(config.provider, cliPath, host.settings.get('fastModel') || 'auto')
+      .catch(() => undefined);
+    if (plan.kind === 'patch') {
+      // Changed blocks in batches of up to 4, written at once; the rest are kept.
+      const batches: number[][] = [];
+      for (const index of plan.stale) {
+        const last = batches.at(-1);
+        if (last && last.length < 4) last.push(index);
+        else batches.push([index]);
+      }
+      const results: any[] = [];
+      const queue = batches.map((batch, at) => ({ batch, at }));
+      const worker = async () => {
+        for (let next = queue.shift(); next; next = queue.shift()) {
+          const { batch, at } = next;
+          results[at] = await engine.generate({
+            ...connection,
+            source: snapshot,
+            level: 'logic',
+            fast,
+            sourceRefresh: {
+              patch: true,
+              previous: plan.previous,
+              staleBlocks: batch,
+              changedRanges: [],
+              sharedContext: cacheModule.refreshSupport(
+                snapshot,
+                batch.map((index) => plan.previous.sections[index]),
+                defs,
+                6000,
+              ),
+            },
+            ...(at === 0 ? { onProgress: progress } : {}),
+          } as any);
+        }
+      };
+      await Promise.all(Array.from({ length: Math.min(parallel, batches.length) }, worker));
+      const sections = plan.previous.sections.map((section, index) => {
+        const at = batches.findIndex((batch) => batch.includes(index));
+        return at >= 0 ? (results[at]?.sections?.[index] ?? section) : section;
+      });
+      return save(
+        { ...plan.previous, sections },
+        {
+          model: results[0]?.actualModel || config.model || null,
+          input: estimate,
+          note: `${rel} · ${plan.stale.length} of ${sections.length} blocks`,
+        },
+      );
+    }
+    const parts =
+      parallel >= 2 && record?.defs
+        ? graphModule.planParts(record.defs, text, 1, { maxParts: parallel })?.map((part: any) => ({
+            ...part,
+            context: cacheModule.refreshSupport(snapshot, [part], record.defs, 2600),
+          }))
+        : undefined;
+    const value: any = await engine.generate({
+      ...connection,
+      source: snapshot,
+      level: 'logic',
+      fast,
+      ...(parts ? { parts, parallel } : {}),
+      onProgress: progress,
+    } as any);
+    return save(value, {
+      model: value.actualModel || config.model || null,
+      input: estimate,
+      note: parts ? `${rel} · ${parts.length} parts at once` : rel,
+    });
+  }
 
   const stages: StagesApi = {
     workflows: () => (hasMap() ? database().workflows().map(toWorkflow) : []),

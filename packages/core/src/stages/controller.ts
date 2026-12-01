@@ -302,7 +302,8 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
         }
         case 'step': {
           const stage = String(value.stage || ''), position = Number(value.position);
-          const payload = part && mapApi.stepPayload(db, graph, item.entry.explanations, part, stage, position, await linksFor(part));
+          const textOf = (file: string) => { try { return fs.readFileSync(path.join(item.entry.root.fsPath, ...file.split('/')), 'utf8'); } catch { return undefined; } };
+          const payload = part && mapApi.stepPayload(db, graph, item.entry.explanations, part, stage, position, await linksFor(part), textOf);
           reply(payload ? { ...payload, ...draftFor(item, db, payload) } : { part, stage, position, missing: true, rev: db.rev() }); return;
         }
         case 'expand':
@@ -414,6 +415,8 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
     const item = projectFor(entry);
     if (workflowId) item.workflowId = workflowId;
     if (stageId) item.open = stageId;
+    // A map made before step code gets its baseline from files that have not changed.
+    try { const db = dbFor(item, false); if (db && entry.graph) stages.backfillStepCode(db, entry.graph); } catch { /* Marks fall back to whole files. */ }
     await map.showStages(entry);
     post(item);
     return item;
@@ -902,7 +905,9 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
     // Hashing and marking stale cost no AI: done even when a newer save interrupts,
     // so no changed file is ever left unmarked. Only the model work below waits.
     const affected = new Set();
-    for (const file of files) for (const stage of stages.fileChanged(db, file, entry.graph.files[file]?.hash || 'removed')) affected.add(stage.workflow_id);
+    // Only stages whose own steps' code changed (the rest of the file can change freely).
+    const textOf = (file: any) => { try { return fs.readFileSync(path.join(entry.root.fsPath, ...String(file).split('/')), 'utf8'); } catch { return undefined; } };
+    for (const file of files) for (const stage of stages.fileChanged(db, file, entry.graph.files[file]?.hash || 'removed', stages.codeOf(entry.graph.files[file], textOf(file)))) affected.add(stage.workflow_id);
     if (signal.aborted) return;
     sync(item);
     post(item);

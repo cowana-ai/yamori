@@ -135,3 +135,52 @@ test('propose_change: one structured call from the trusted provider, rate limite
     await assert.rejects(yamori.stages.propose('act', 'one too many'), error => code('rate_limited')(error) && /20 calls a day/.test(error.message));
   } finally { await yamori.close(); ctx.cleanup(); }
 });
+
+test('Describe again rewrites only the blocks whose code changed, makes no call when none did, and runs once per file', async () => {
+  const ctx = await mapped({ map: false });
+  const yamori = await openYamori({ root: ctx.root, home: ctx.home, providers: stubs() });
+  const real = { generate: engine.generate, fastModel: engine.fastModel };
+  const calls = [];
+  engine.fastModel = async () => undefined;
+  engine.generate = async opts => {
+    calls.push(opts);
+    await new Promise(resolve => setTimeout(resolve, 20));
+    if (opts.sourceRefresh) {
+      const { previous, staleBlocks } = opts.sourceRefresh;
+      return { ...previous, sections: previous.sections.map((section, index) => staleBlocks.includes(index) ? { ...section, pseudocode: 'Run it again: ' + index } : section) };
+    }
+    return { title: 'Actor', summary: 'Acts.', sections: [{ title: 'act', startLine: 4, endLine: 5, pseudocode: 'Whole file' }] };
+  };
+  try {
+    const file = path.join(ctx.root, 'agent/actor.py');
+    const text = fs.readFileSync(file, 'utf8');
+    const store = await graphModule.storeDirFor(path.join(ctx.home, 'cache'), ctx.root);
+    const saved = sections => graphModule.updateStoreFile(store, 'explanations', all => ({ ...all, 'agent/actor.py': { logic: { title: 'Actor', summary: 'Acts.', hash: engine.hash(text), sections } } }));
+    const blocks = () => JSON.parse(fs.readFileSync(path.join(store, 'explanations.json'), 'utf8'))['agent/actor.py'].logic.sections;
+    await saved(graphModule.stampSections(text, [
+      { title: 'act', startLine: 4, endLine: 5, pseudocode: 'For each step: run it', lineMap: [{ pseudocodeLine: 1, startLine: 5, endLine: 5 }] },
+      { title: 'run_step', startLine: 8, endLine: 9, pseudocode: 'Call the search tool' }]));
+    // A comment after every block: nothing to write.
+    fs.appendFileSync(file, '\n# a note\n');
+    assert.equal((await yamori.explain.generate('agent/actor.py')).status, 'current');
+    assert.equal(calls.length, 0, 'no model call');
+    // A line above both blocks and a change inside run_step: only run_step is written.
+    fs.writeFileSync(file, '# header\n' + fs.readFileSync(file, 'utf8').replace('call_tool("search", step)', 'call_tool("search", step, retries=2)'));
+    const [first, second] = await Promise.all([yamori.explain.generate('agent/actor.py'), yamori.explain.generate('agent/actor.py')]);
+    assert.equal(calls.length, 1, 'two clicks, one run');
+    assert.equal(first, second);
+    assert.deepEqual(calls[0].sourceRefresh.staleBlocks, [1]);
+    assert.deepEqual(calls[0].sourceRefresh.previous.sections.map(section => [section.startLine, section.endLine]), [[5, 6], [9, 10]], 'act moved down a line; run_step at its new lines');
+    assert.equal(first.status, 'current');
+    const now = blocks();
+    assert.equal(now[0].pseudocode, 'For each step: run it', 'act is kept');
+    assert.deepEqual(now[0].lineMap, [{ pseudocodeLine: 1, startLine: 6, endLine: 6 }], 'its links moved with it');
+    assert.equal(now[1].pseudocode, 'Run it again: 1');
+    assert.ok(now.every(section => section.code), 'saved with block hashes');
+    // Saved before block hashes: the whole file, once.
+    await saved([{ title: 'act', startLine: 4, endLine: 5, pseudocode: 'Old' }]);
+    await yamori.explain.generate('agent/actor.py');
+    assert.equal(calls.length, 2);
+    assert.equal(calls[1].sourceRefresh, undefined, 'a whole-file write');
+  } finally { Object.assign(engine, real); await yamori.close(); ctx.cleanup(); }
+});

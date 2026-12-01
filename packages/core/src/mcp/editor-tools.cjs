@@ -337,7 +337,7 @@ FORMAT FOR save_pseudocode
       if (invented.length) throw new Error('Not saved. These names are not in this file or anywhere in the project: ' + invented.map(item => 'block ' + (item.section + 1) + ': ' + item.names.map(name => '`' + name + '`').join(', ')).join('; ') + '. Correct them to names that exist, or describe them in plain words (no underscores or camelCase), then save again.');
       // Notes are not steps: links on # lines are dropped.
       const steps = section => { const lines = section.pseudocode.split('\n'); return (section.lineMap || []).filter(link => !/^\s*#/.test(lines[link.pseudocodeLine - 1] || '')); };
-      const view = { title: value.title, summary: value.summary, sections: value.sections.map(section => ({ title: section.title, startLine: section.startLine, endLine: section.endLine, pseudocode: section.pseudocode, lineMap: steps(section) })), hash: digest, savedAt: Date.now(), author: { kind: 'agent', name } };
+      const view = { title: value.title, summary: value.summary, sections: project.stampSections(text, value.sections.map(section => ({ title: section.title, startLine: section.startLine, endLine: section.endLine, pseudocode: section.pseudocode, lineMap: steps(section) }))), hash: digest, savedAt: Date.now(), author: { kind: 'agent', name } };
       let kept = false;
       await project.updateStoreFile(located.dir, 'explanations', all => {
         if (engine.hash(readMapped(rel)) !== digest) throw new Error('Source changed while saving; explanation was not saved.');

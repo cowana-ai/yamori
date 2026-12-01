@@ -53,6 +53,16 @@ async function watcherFor(ctx: any, runtime: any, chat?: any, onActivity?: (acti
   return { watcher, changes };
 }
 const edit = (root: string, rel: string, text: string) => fs.appendFileSync(path.join(root, rel), text);
+// A real code change: one line added at the top of every function in the file.
+const touch = (root: string, rel: string) => {
+  const file = path.join(root, rel);
+  fs.writeFileSync(
+    file,
+    fs
+      .readFileSync(file, 'utf8')
+      .replace(/^(\s*)(def \w+\([^)]*\):\n)/gm, (_all, indent, head) => `${indent}${head}${indent}    _touched = 0\n`),
+  );
+};
 
 test('changing one file marks its bin and ancestors stale, not a sibling job; stamps update', { skip }, async () => {
   const ctx = await mappedMulti();
@@ -60,12 +70,16 @@ test('changing one file marks its bin and ancestors stale, not a sibling job; st
   try {
     const db = openStageDb(dbPath(ctx.root));
     const rev = db.rev();
-    edit(ctx.root, 'agents/sales/crm.py', '\n# tweak\n');
+    edit(ctx.root, 'agents/sales/crm.py', '\n# a comment outside every function\n');
+    const quiet = await watcher.changed(['agents/sales/crm.py'], { at: 500 });
+    assert.deepEqual(quiet.stale, [], 'an edit outside every step marks no stage');
+    const heard = changes.length;
+    touch(ctx.root, 'agents/sales/crm.py');
     const first = await watcher.changed(['agents/sales/crm.py'], { at: 1000 });
     assert.deepEqual(first.touched, ['agents/sales/crm.py']);
     assert.ok(first.stale.length > 0 && first.stale.every((item) => item.part === 'score-leads'));
     assert.ok(db.rev() > rev, 'open maps hear about it');
-    assert.equal(changes.length, 1);
+    assert.equal(changes.length, heard + 1);
     const trust = trustSummary(db);
     assert.deepEqual(Object.keys(trust.files), ['agents/sales/crm.py']);
     assert.equal(trust.files['agents/sales/crm.py'], 1000);
@@ -76,7 +90,7 @@ test('changing one file marks its bin and ancestors stale, not a sibling job; st
     assert.equal(trust.parts['triage-loop']?.trust, 'fresh', 'the sibling job stays fresh');
     assert.ok(db.stages('triage-loop').every((stage: any) => !stage.stale));
     assert.equal(trust.system, 'mixed');
-    edit(ctx.root, 'agents/sales/crm.py', '# again\n');
+    touch(ctx.root, 'agents/sales/crm.py');
     await watcher.changed(['agents/sales/crm.py'], { at: 2000 });
     assert.equal(trustSummary(db).files['agents/sales/crm.py'], 2000, 'the last-changed stamp moves');
     assert.deepEqual(
@@ -98,8 +112,8 @@ test('lite marks stale and starts no model; a pinned stage is never stale but it
   try {
     const db = openStageDb(dbPath(ctx.root));
     db.updateStage('run-agent', 'plan', { pinned: true });
-    edit(ctx.root, 'agent/actor.py', '\n# tweak\n');
-    edit(ctx.root, 'agent/planner.py', '\n# tweak\n');
+    touch(ctx.root, 'agent/actor.py');
+    touch(ctx.root, 'agent/planner.py');
     const result = await watcher.changed(['agent/actor.py', 'agent/planner.py'], { at: 5000 });
     assert.deepEqual(
       result.stale.map((item) => item.stage),
@@ -202,8 +216,8 @@ test('the local note update keeps pinned sentences and founder notes; a valid "s
     db.updateStage('run-agent', 'act', { gist: body });
     edit(ctx.root, 'agent/actor.py', '\n# a comment outside every function\n');
     await watcher.changed(['agent/actor.py']);
-    assert.equal(db.stage('run-agent', 'act').stale, true, 'the stage is marked stale');
-    assert.equal(watcher.queue.size, 0, 'but no step code changed: no model call');
+    assert.equal(db.stage('run-agent', 'act').stale, false, 'no step code changed: the stage stays current');
+    assert.equal(watcher.queue.size, 0, 'and no model call');
     db.updateStage('run-agent', 'act', { stale: false });
     const file = path.join(ctx.root, 'agent/actor.py');
     fs.writeFileSync(
@@ -272,7 +286,7 @@ test('a commit is seen once: its files are marked and later workflows hear it', 
     const heard: string[][] = [];
     watcher.onCommit = (_sha, files) => heard.push(files);
     await watcher.commitSeen();
-    edit(ctx.root, 'agent/evaluator.py', '\n# tweak\n');
+    touch(ctx.root, 'agent/evaluator.py');
     run('commit', '-qam', 'tweak');
     const sha = await watcher.commitSeen();
     assert.match(sha ?? '', /^[0-9a-f]{40}$/);
@@ -372,6 +386,37 @@ test('a note whose steps only changed comments or names still holds: cleared wit
       assert.equal(db.stage('run-agent', 'act').stale, false, to);
     }
     assert.equal(calls.filter((call) => /Note:/.test(call)).length, 0, 'no note task was sent');
+  } finally {
+    watcher.stop();
+    ctx.cleanup();
+  }
+});
+
+test('a save marks only the stages whose own code changed; a new function marks the file; old maps are backfilled', {
+  skip,
+}, async () => {
+  const ctx = await mappedMulti();
+  const db = openStageDb(dbPath(ctx.root));
+  // A map made before step code: no baselines yet.
+  db.run('DELETE FROM step_code');
+  const { watcher } = await watcherFor(ctx, lite);
+  try {
+    assert.ok(db.stepCode('triage-loop', 'agents/email/inbox.py', 'reply'), 'backfilled when the watcher starts');
+    const file = path.join(ctx.root, 'agents/email/inbox.py');
+    fs.writeFileSync(
+      file,
+      fs.readFileSync(file, 'utf8').replace('print(message, answer)', 'print(message, answer, flush=True)'),
+    );
+    const first = await watcher.changed(['agents/email/inbox.py']);
+    assert.deepEqual(
+      first.stale.map((item) => item.stage),
+      ['answer'],
+      'reply() is in Answer; Fetch mail (fetch_unread) is untouched',
+    );
+    assert.equal(db.stage('triage-loop', 'fetch').stale, false);
+    fs.appendFileSync(file, '\n\ndef archive(message):\n    return message\n');
+    await watcher.changed(['agents/email/inbox.py']);
+    assert.equal(db.stage('triage-loop', 'fetch').stale, true, 'a new function may belong to any stage using the file');
   } finally {
     watcher.stop();
     ctx.cleanup();

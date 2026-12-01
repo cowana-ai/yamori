@@ -576,7 +576,8 @@ test('a stage is marked stale even when its batch is aborted mid-rescan', { skip
     // The rescan is slow; a second save lands while it runs and aborts it.
     const rescan = ctx.map.rescanFiles; let first = true;
     ctx.map.rescanFiles = async (entry, files) => { const result = await rescan(entry, files); if (first) { first = false; ctx.item.scheduler.saved('agents/email/run.py'); } return result; };
-    fs.appendFileSync(path.join(ctx.root, 'agents', 'email', 'inbox.py'), '\n# edited\n');
+    const inbox = path.join(ctx.root, 'agents', 'email', 'inbox.py');
+    fs.writeFileSync(inbox, fs.readFileSync(inbox, 'utf8').replace('return ["hi"]', 'return ["hi", "there"]'));
     await ctx.screen.saved({ scheme: 'file', fsPath: path.join(ctx.root, 'agents', 'email', 'inbox.py') });
     await new Promise(resolve => setTimeout(resolve, 40)); await ctx.item.scheduler.running;
     const email = ctx.screen.state(ctx.item).system.parts.find(part => part.name === 'Email helper');

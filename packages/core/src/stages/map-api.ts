@@ -4,6 +4,7 @@ import { stepSearch } from '../shared/text.ts';
 // SQLite, the graph and the pseudocode cache only: no model calls, no file reads.
 // Every reply carries the database revision (rev) it was built at, so the panel
 // can cache it and ask again only after a write.
+import project from '../project/graph.cjs';
 import * as stages from './generate.ts';
 import * as system from './system.ts';
 
@@ -86,7 +87,7 @@ function searchPayload(rows: any, q: any, rev: any) {
 
 // One step up close: its pseudocode sections by line range, what kind of code it is,
 // and (when the part's call links are known) what it calls, what calls it and its data.
-function stepPayload(db: any, graph: any, explanations: any, part: any, stage: any, position: any, links: any = {}) {
+function stepPayload(db: any, graph: any, explanations: any, part: any, stage: any, position: any, links: any = {}, textOf?: (file: string) => string | undefined) {
   const step = db.steps(part, stage).find((item: any) => item.position === position);
   if (!step) return undefined;
   graph = graph || { files: {} };
@@ -94,12 +95,21 @@ function stepPayload(db: any, graph: any, explanations: any, part: any, stage: a
   const def = stages.defFor(graph, step.file, step.symbol);
   const start = def ? def.start || def.line : step.line_start, end = def ? def.end || def.line : step.line_end;
   const saved = explanations?.[step.file], view = saved?.logic || saved?.overview;
+  const fileFresh = !!view && view.hash === graph.files[step.file]?.hash;
+  // Per block: an edit elsewhere in the file leaves this step's pseudocode current, and a
+  // block that only moved is shown at its new lines (with its links moved too).
+  const blocks = view?.sections && !fileFresh && textOf ? project.blockFreshness(view, textOf(step.file)) : undefined;
+  const now = (view?.sections || []).map((section: any, index: number) => {
+    const at = blocks?.[index], delta = at ? at.startLine - section.startLine : 0;
+    return { ...section, ...(at ? { startLine: at.startLine, endLine: at.endLine } : {}), ...(delta && section.lineMap ? { lineMap: project.shiftLineMap(section.lineMap, delta) } : {}), fresh: at ? at.fresh : fileFresh };
+  });
   // Sections overlapping the step's lines; when one is named after the function, just that one
   // (an out-of-date cache can have shifted ranges).
-  const overlapping = start && view?.sections ? view.sections.filter((section: any) => section.startLine <= end && section.endLine >= start) : [];
+  const overlapping = start ? now.filter((section: any) => section.startLine <= end && section.endLine >= start) : [];
   const named = overlapping.filter((section: any) => new RegExp('(^|[^\\w])' + step.symbol.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '([^\\w]|$)').test(section.title || ''));
-  const fresh = !!view && view.hash === graph.files[step.file]?.hash;
-  const sections = (named.length ? named : fresh ? overlapping : []).map((section: any) => ({ title: section.title, startLine: section.startLine, endLine: section.endLine, pseudocode: section.pseudocode }));
+  const chosen = named.length ? named : overlapping;
+  const fresh = !!view && (fileFresh || (chosen.length > 0 && chosen.every((section: any) => section.fresh)));
+  const sections = (named.length ? named : fresh ? overlapping : []).map((section: any) => ({ title: section.title, startLine: section.startLine, endLine: section.endLine, pseudocode: section.pseudocode, ...(section.lineMap ? { lineMap: section.lineMap } : {}) }));
   const callers = Object.entries<any>(links.links || {}).filter(([, to]: any) => to.includes(ref)).map(([from]) => from);
   // Every step of the part, to turn refs and class names into places in the map.
   const all = db.steps(part), placeOf = (item: any) => ({ ref: item.file + '#' + item.symbol, stage: item.stage_id, position: item.position, symbol: item.symbol, what: item.what || '' });
@@ -112,7 +122,7 @@ function stepPayload(db: any, graph: any, explanations: any, part: any, stage: a
   return { part, stage, position, ref, rev: db.rev(), kind: shape.kind || 'function', ...(shape.owner ? { owner: shape.owner } : {}),
     symbol: step.symbol, file: step.file, stageName: stageRow?.name || stage, steps: db.steps(part, stage).length,
     range: start ? [start, end || start] : null, what: step.what || '', details: step.details || [],
-    sections: sections.map((section: any, index: any) => ({ ...section, ...(view.sections.find((item: any) => item.startLine === section.startLine && item.title === section.title)?.lineMap ? { lineMap: view.sections.find((item: any) => item.startLine === section.startLine && item.title === section.title).lineMap } : {}) })),
+    sections,
     current: fresh, outdated: !fresh && overlapping.length > 0,
     ...(links.layers?.[ref] ? { layers: links.layers[ref] } : {}),
     ...(links.builtFrom?.[ref] ? { builtFrom: links.builtFrom[ref].map((name: any) => { const found = classStep(name); return found ? { name, ...placeOf(found) } : { name }; }) } : {}),
