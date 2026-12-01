@@ -9,14 +9,8 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import {
-  acceptQuestion,
-  acceptVerdict,
-  changeContext,
-  describeChange,
-  Questions,
-  sharedChange,
-} from '../src/watch/questions.ts';
+import { describeChange } from '../src/watch/diff.ts';
+import { acceptQuestion, acceptVerdict, changeContext, Questions, sharedChange } from '../src/watch/questions.ts';
 import { watchSettings } from '../src/watch/service.ts';
 import { WatchStore } from '../src/watch/store.ts';
 import { Watcher } from '../src/watch/watcher.ts';

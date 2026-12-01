@@ -14,13 +14,13 @@ import { dbPath, openStageDb } from '../stages/db.ts';
 import * as stages from '../stages/generate.ts';
 import * as mapApi from '../stages/map-api.ts';
 import { Vault } from '../stages/vault.ts';
+import { describeChange } from './diff.ts';
 import { type DraftCard, draftTask } from './draft.ts';
 import { type Candidate, hasAgentCard, rankCandidates, syncUpgrades } from './drafts.ts';
 import { callersOf, callSites, definitionsOf, endOf, functionContext, readLines, startOf } from './prefill.ts';
 import {
   changeContext,
   changeHint,
-  describeChange,
   type Finding,
   investigateTask,
   planGap,
@@ -527,6 +527,18 @@ export class Watcher {
       return change ? [{ file: step.file, symbol: step.symbol, ...change }] : [];
     });
     if (known && !changedSteps.length) return false;
+    // Only comments or renamed names (inside, or a parameter): what the stage does is the
+    // same, so its note still holds (no model needed, lite too).
+    if (
+      known &&
+      changedSteps.every((step) =>
+        ['comments', 'internal-rename', 'param-rename'].includes(describeChange(step.before, step.after).kind),
+      )
+    ) {
+      db.updateStage(part, stage, { stale: false });
+      this.onChange();
+      return false;
+    }
     // Lite cannot update a note (and asks nothing): the stage stays marked stale.
     if (this.lite !== false) return false;
     const founder = (() => {

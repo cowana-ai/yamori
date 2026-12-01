@@ -11,6 +11,7 @@ import path from 'node:path';
 import type { Schema } from '../ai/json-check.ts';
 import { type AgentTask, AttemptFailure } from '../ai/local-agent.ts';
 import project from '../project/graph.cjs';
+import { lineDiff } from './diff.ts';
 
 // biome-ignore lint/suspicious/noExplicitAny: the stage store is untyped (stages/db.ts).
 type StageDb = any;
@@ -153,14 +154,26 @@ export async function symbolChanges(
   }
   return changed;
 }
+// What changed, for the model: only the lines that changed in each step (not the first
+// part of a long body, which for a class is its unchanged start). Smallest steps first;
+// a step around another (a class around its changed method) shows only the lines not
+// already shown, and nothing when there are none.
 export function changeText(changed: { file: string; symbol: string; before: string; after: string }[]): string {
-  return changed
-    .slice(0, 3)
-    .map(
-      (step) =>
-        `${step.symbol}() in ${step.file}\nBefore:\n${step.before.slice(0, 1500)}\nNow:\n${step.after.slice(0, 1500) || '(removed)'}`,
-    )
-    .join('\n\n');
+  const diffs = changed
+    .map((step) => ({ step, lines: lineDiff(step.before, step.after) }))
+    .sort((a, b) => a.lines.length - b.lines.length || a.step.after.length - b.step.after.length);
+  const shown = new Set<string>();
+  const parts: string[] = [];
+  for (const { step, lines } of diffs) {
+    const rest = lines.filter((line) => !shown.has(`${step.file}\0${line}`));
+    if (!rest.length) continue;
+    for (const line of rest) shown.add(`${step.file}\0${line}`);
+    const what = !step.after ? 'removed' : !step.before ? 'new' : 'changed';
+    const body = rest.length > 40 ? [...rest.slice(0, 40), `… ${rest.length - 40} more changed lines`] : rest;
+    const label = rest.length < lines.length ? 'other lines that changed' : 'the lines that changed';
+    parts.push(`${step.symbol}() in ${step.file} (${what}), ${label} (- removed, + added):\n${body.join('\n')}`);
+  }
+  return parts.slice(0, 3).join('\n\n');
 }
 
 // --- the small local update of a stale stage note ---

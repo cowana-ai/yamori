@@ -8,7 +8,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import test from 'node:test';
 import { watchSettings } from '../src/watch/service.ts';
-import { applyUpdate, pinnedSentences, sentencesChanged, trustSummary } from '../src/watch/trust.ts';
+import { applyUpdate, changeText, pinnedSentences, sentencesChanged, trustSummary } from '../src/watch/trust.ts';
 import { Watcher } from '../src/watch/watcher.ts';
 
 const require = createRequire(import.meta.url);
@@ -227,10 +227,9 @@ test('the local note update keeps pinned sentences and founder notes; a valid "s
     await new Promise((resolve) => setTimeout(resolve, 5));
     assert.match(
       prefill,
-      /act\(\) in agent\/actor\.py\nBefore:\n.*for step in steps\]/s,
-      'the prefill shows the function before',
+      /act\(\) in agent\/actor\.py \(changed\), the lines that changed \(- removed, \+ added\):\n- .*for step in steps\]\n\+ .*if step\]/,
+      'the prefill shows only the lines that changed, before and now',
     );
-    assert.match(prefill, /Now:\n.*if step\]/s, 'and now');
     await watcher.queue.idle();
     const stage = db.stage('run-agent', 'act');
     assert.ok(
@@ -313,7 +312,66 @@ test('a save and its commit at once still know which function changed (no fallba
     await new Promise((resolve) => setTimeout(resolve, 10));
     assert.ok(prompts.length >= 1);
     for (const prompt of prompts)
-      assert.match(prompt, /act\(\) in agent\/actor\.py\nBefore:/, 'the function, not "Changed files"');
+      assert.match(prompt, /act\(\) in agent\/actor\.py \(changed\)/, 'the function, not "Changed files"');
+  } finally {
+    watcher.stop();
+    ctx.cleanup();
+  }
+});
+
+test('what changed shows only the changed lines; a class around a changed method adds only its other lines', () => {
+  const method = '    def act(self, steps):\n        return [run(step) for step in steps]';
+  const cls = `class Agent:\n    def __init__(self):\n        self.n = 1\n\n${method}`;
+  const edit = (text: string) => text.replace('for step in steps]', 'for step in steps if step]');
+  const text = changeText([
+    { file: 'agent.py', symbol: 'Agent', before: cls, after: edit(cls) },
+    { file: 'agent.py', symbol: 'act', before: method, after: edit(method) },
+  ]);
+  assert.equal(
+    text,
+    'act() in agent.py (changed), the lines that changed (- removed, + added):\n-         return [run(step) for step in steps]\n+         return [run(step) for step in steps if step]',
+  );
+  assert.doesNotMatch(text, /__init__/, 'not the unchanged start of the class');
+  const both = (text: string) => edit(text).replace('self.n = 1', 'self.n = 2');
+  assert.equal(
+    changeText([
+      { file: 'agent.py', symbol: 'Agent', before: cls, after: both(cls) },
+      { file: 'agent.py', symbol: 'act', before: method, after: edit(method) },
+    ]),
+    'act() in agent.py (changed), the lines that changed (- removed, + added):\n-         return [run(step) for step in steps]\n+         return [run(step) for step in steps if step]\n\nAgent() in agent.py (changed), other lines that changed (- removed, + added):\n-         self.n = 1\n+         self.n = 2',
+    'a change in the class outside the method is still shown',
+  );
+  assert.match(
+    changeText([{ file: 'agent.py', symbol: 'Agent', before: cls, after: edit(cls) }]),
+    /^Agent\(\) in agent\.py \(changed\)[^\n]*\n- .*\n\+ .*if step\]$/,
+    'a class alone shows its changed lines',
+  );
+});
+
+test('a note whose steps only changed comments or names still holds: cleared with no model', { skip }, async () => {
+  const ctx = await mapped();
+  const calls: string[] = [];
+  const chat = async (request: any) => {
+    calls.push(request.messages.at(-1).content);
+    return { content: '{"op":"stale","note":null}', toolCalls: [] };
+  };
+  const { watcher } = await watcherFor(ctx, model([]), chat);
+  try {
+    const db = openStageDb(dbPath(ctx.root));
+    const file = path.join(ctx.root, 'agent/actor.py');
+    for (const [from, to] of [
+      ['def act(steps):\n', 'def act(steps):\n    # run each step\n'],
+      [
+        'def act(steps):\n    # run each step\n    return [run_step(step) for step in steps]',
+        'def act(items):\n    # run each step\n    return [run_step(step) for step in items]',
+      ],
+    ] as const) {
+      fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace(from, to));
+      await watcher.changed(['agent/actor.py']);
+      await watcher.queue.idle();
+      assert.equal(db.stage('run-agent', 'act').stale, false, to);
+    }
+    assert.equal(calls.filter((call) => /Note:/.test(call)).length, 0, 'no note task was sent');
   } finally {
     watcher.stop();
     ctx.cleanup();
