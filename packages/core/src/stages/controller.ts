@@ -15,6 +15,7 @@ import { createStageScheduler } from './scheduler.ts';
 import * as mapApi from './map-api.ts';
 import { trustSummary, watcherState } from '../watch/trust.ts';
 import { WatchStore } from '../watch/store.ts';
+import { Questions } from '../watch/questions.ts';
 import { syncUpgrades } from '../watch/drafts.ts';
 import { writeProjectConfig, readProjectConfig } from '../config/user-config.ts';
 import * as review from './review.ts';
@@ -209,7 +210,7 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
   function shellState(item: any) {
     if (!available()) return { unavailable: new StageDbUnavailable().message, layered: true };
     const db = dbFor(item, false), vault = notesOf(item), mapped = !!db && db.workflows().length > 0;
-    return { ...shellBase(item, vault), layered: true, ...(bins() ? { bins: true, binsLayout: binsLayout(item), planSig: planSig(planOf(item), item.entry), ...watchShell(db) } : {}), mapped, part: item.workflowId, stage: item.open, rev: db ? db.rev() : 0, pending: db && item.workflowId ? db.pendingCount(item.workflowId) : 0, followEditor: setting('map.followEditor', true) !== false,
+    return { ...shellBase(item, vault), layered: true, ...(bins() ? { bins: true, binsLayout: binsLayout(item), planSig: planSig(planOf(item), item.entry), ...watchShell(item, db) } : {}), mapped, part: item.workflowId, stage: item.open, rev: db ? db.rev() : 0, pending: db && item.workflowId ? db.pendingCount(item.workflowId) : 0, followEditor: setting('map.followEditor', true) !== false,
       ...(mapped ? {} : { estimate: estimateFor(item) }), ...(db ? { activity: { total: activity(db, { limit: 0 }).total } } : {}) };
   }
   // The bins you dragged (yamori.map.bins): layouts.bins, 'container>bin' → place.
@@ -225,7 +226,8 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
     return { draft: { card: draft.card, stale: draft.stale, origin: draft.origin, at: draft.at, lines: [draft.start_line, draft.end_line] } };
   };
   // The local agent's trust marks (yamori.watcher): only while a watcher is on.
-  const watchShell = (db: any) => { try { if (!db || !watcherState(db).on) return {}; const state = watcherState(db); return { watcher: { mode: state.mode || 'lite' }, trust: trustSummary(db) }; } catch { return {}; } };
+  const questionsFor = (item: any, db: any) => { const store = watchStoreFor(item, db); return store ? (item.questions ||= new Questions(store.db)) : undefined; };
+  const watchShell = (item: any, db: any) => { try { if (!db || !watcherState(db).on) return {}; const state = watcherState(db), questions = questionsFor(item, db); return { watcher: { mode: state.mode || 'lite' }, trust: trustSummary(db), ...(questions ? { questions: questions.open().map((row: any) => ({ id: row.id, kind: row.kind, text: row.text, place: row.place, phrased: row.phrased })) } : {}) }; } catch { return {}; } };
   const binsLayout = (item: any) => { try { return layoutsFor(item).bins || {}; } catch { return {}; } };
   // The panel's current plan (Plan tab, or the agent's plan mode), and a short signature of
   // it: the bins map asks for map/plan again when it moves.
@@ -755,6 +757,18 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
       case 'steerCancel': item.steerController?.abort(); item.steer = undefined; break;
       case 'steerDiff': { const file = item.steer?.preview?.files.find((entry: any) => entry.file === message.file); if (file) await map.openProposed(item.entry, file.file, file.after, item.steer.preview.summary); break; }
       case 'handToAgent': handToAgent(item, message.intent, message.targets); break;
+      // A question from the local agent: yes (intended), ask (typed into your agent's
+      // prompt with what Yamori noticed), or dismiss.
+      case 'watchQuestion': {
+        const questions = questionsFor(item, db());
+        const action = message.action;
+        if (!questions || !['yes', 'ask', 'dismiss'].includes(action)) break;
+        const row = questions.settle(Number(message.id), action);
+        if (!row) break;
+        db().bumpRev();
+        if (action === 'ask') await map.openAgentSession?.(item.entry, { prefill: `${row.text} (Yamori noticed: ${row.facts})`.slice(0, 300) })?.catch(() => {});
+        break;
+      }
       case 'agentSession': await map.openAgentSession?.(item.entry, { prefill: typeof message.prefill === 'string' ? message.prefill.slice(0, 300) : '' })?.catch(() => {}); break;
       case 'layout': {
         const layouts = layoutsFor(item), key = String(message.key || '').slice(0, 200);

@@ -188,8 +188,10 @@ test('the local note update keeps pinned sentences and founder notes; a valid "s
   const replies = [
     JSON.stringify({ op: 'update', note: 'Runs each step of the plan. Calls tools freely. Returns the results.' }),
   ];
-  const chat = async () => ({
-    content: replies.shift() ?? '{"op":"unchanged","note":null}',
+  const chat = async (request: any) => ({
+    content: request.schema?.properties?.verdict
+      ? '{"verdict":"fine","question":null,"reason":null,"evidence":null}'
+      : (replies.shift() ?? '{"op":"unchanged","note":null}'),
     toolCalls: [],
   });
   const spawned: string[] = [];
@@ -214,9 +216,10 @@ test('the local note update keeps pinned sentences and founder notes; a valid "s
     const task = watcher.queue as any;
     const enqueue = task.enqueue.bind(task);
     task.enqueue = (item: any) => {
-      void Promise.resolve(item.task()).then((built: any) => {
-        prefill = built.user;
-      });
+      if (item.kind === 'patch')
+        void Promise.resolve(item.task()).then((built: any) => {
+          prefill = built.user;
+        });
       return enqueue(item);
     };
     await watcher.changed(['agent/actor.py']);
@@ -287,7 +290,12 @@ test('a save and its commit at once still know which function changed (no fallba
   skip,
 }, async () => {
   const ctx = await mapped();
-  const chat = async () => ({ content: '{"op":"unchanged","note":null}', toolCalls: [] });
+  const chat = async (request: any) => ({
+    content: request.schema?.properties?.verdict
+      ? '{"verdict":"fine","question":null,"reason":null,"evidence":null}'
+      : '{"op":"unchanged","note":null}',
+    toolCalls: [],
+  });
   const { watcher } = await watcherFor(ctx, model([]), chat);
   try {
     const db = openStageDb(dbPath(ctx.root));
@@ -296,7 +304,7 @@ test('a save and its commit at once still know which function changed (no fallba
     const queue = watcher.queue as any;
     const enqueue = queue.enqueue.bind(queue);
     queue.enqueue = (item: any) => {
-      void Promise.resolve(item.task()).then((built: any) => prompts.push(built.user));
+      if (item.kind === 'patch') void Promise.resolve(item.task()).then((built: any) => prompts.push(built.user));
       return enqueue(item);
     };
     const file = path.join(ctx.root, 'agent/actor.py');

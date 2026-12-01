@@ -983,3 +983,39 @@ test('W4: a step with no card from your agent shows its local draft, labelled, w
     assert.deepEqual(ctx.posts.at(-1), { type: 'flow', file: 'model.py', line: 31 });
   } finally { ctx.done(); }
 });
+
+test('questions from the local agent: a stack of at most 3 that flows in word by word, goes to its place, and settles', async () => {
+  const ctx = await deepMap();
+  try {
+    const base = { layered: true, bins: true, mapped: true, repo: 'demo', rev: 1, watcher: { mode: 'ollama' } };
+    ctx.view.update({ ...base, questions: [] });
+    assert.equal(ctx.root.querySelector('.bn-asks').hidden, true, 'quiet with no questions');
+    const q = (id, text, extra = {}) => ({ id, kind: 'shared-change', text, place: { part: 'j0', stage: 'j0s1', file: 'model.py', line: 12 }, phrased: false, ...extra });
+    ctx.view.update({ ...base, questions: [q(4, 'fn1() just changed. Do Stage 1 and Stage 2 still work the way you expect?'), q(3, 'Second?'), q(2, 'Third?'), q(1, 'Fourth?')] });
+    const box = ctx.root.querySelector('.bn-asks');
+    assert.equal(box.hidden, false);
+    const cards = box.querySelectorAll('.bn-ask');
+    assert.equal(cards.length, 3, 'at most 3');
+    assert.ok(cards[0].className.includes('flowing'), 'a new question flows in');
+    const words = cards[0].querySelectorAll('.bn-w');
+    assert.equal(words.length, 15);
+    assert.equal(words[3].style.cssText, '--i:3', 'each word in turn');
+    assert.match(text(box), /Yamori asks/);
+    assert.match(text(cards[0]), /model\.py:12/);
+    ctx.view.update({ ...base, questions: [q(4, 'fn1() just changed. Do Stage 1 and Stage 2 still work the way you expect?'), q(3, 'Second?'), q(2, 'Third?')] });
+    assert.ok(!ctx.root.querySelector('.bn-asks').querySelectorAll('.bn-ask')[0].className.includes('flowing'), 'the same words do not flow again');
+    ctx.view.update({ ...base, questions: [q(4, 'You changed fn1(): do Stage 1 and Stage 2 still behave?', { phrased: true }), q(3, 'Second?')] });
+    assert.ok(ctx.root.querySelector('.bn-asks').querySelectorAll('.bn-ask')[0].className.includes('flowing'), 'a rephrased question flows again');
+    const acts = ctx.root.querySelector('.bn-asks').querySelectorAll('.bn-ask')[0].querySelectorAll('button').filter(node => node.dataset.bins === 'question');
+    assert.deepEqual(acts.map(node => node.dataset.action), ['yes', 'ask', 'dismiss']);
+    ctx.shell().dispatch('click', { target: acts[1] });
+    assert.deepEqual(ctx.posts.at(-1), { type: 'watchQuestion', id: 4, action: 'ask' });
+    await sleep(400);
+    assert.equal(ctx.root.querySelector('.bn-asks').querySelectorAll('.bn-ask').length, 1, 'it flows away');
+    ctx.shell().dispatch('click', { target: ctx.root.querySelector('.bn-ask-text') });
+    await sleep(80);
+    assert.deepEqual(ctx.probe().path, ['job:j0', 'stage:j0s1'], 'a question takes you to its place');
+    ctx.view.update({ ...base, questions: [] });
+    assert.equal(ctx.root.querySelector('.bn-asks').hidden, true);
+  } finally { ctx.done(); }
+});

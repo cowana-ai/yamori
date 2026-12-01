@@ -33,11 +33,14 @@ async function setup(replies: string[]) {
   const ctx = await mapped();
   const store = await project.storeDirFor(path.join(ctx.home, 'cache'), ctx.root);
   await project.updateStoreFile(store, 'graph', () => ctx.graph);
-  // Answers by task: a stale note gets "unchanged"; drafts get the scripted cards.
+  // Answers by task: a stale note gets "unchanged", a check finds nothing, drafts get the
+  // scripted cards.
   const chat = async (request: any) =>
     request.schema?.properties?.op
       ? { content: '{"op":"unchanged","note":null}', toolCalls: [] }
-      : { content: replies.shift() ?? '{}', toolCalls: [] };
+      : request.schema?.properties?.verdict
+        ? { content: '{"verdict":"fine","question":null,"reason":null,"evidence":null}', toolCalls: [] }
+        : { content: replies.shift() ?? '{}', toolCalls: [] };
   const watcher = new Watcher({
     root: ctx.root,
     store,

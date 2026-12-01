@@ -12,10 +12,21 @@ import project from '../project/graph.cjs';
 import { STORE_FILES } from '../shared/constants.ts';
 import { dbPath, openStageDb } from '../stages/db.ts';
 import * as stages from '../stages/generate.ts';
+import * as mapApi from '../stages/map-api.ts';
 import { Vault } from '../stages/vault.ts';
 import { type DraftCard, draftTask } from './draft.ts';
 import { type Candidate, hasAgentCard, rankCandidates, syncUpgrades } from './drafts.ts';
-import { definitionsOf, endOf, functionContext, readLines, startOf } from './prefill.ts';
+import { callersOf, callSites, definitionsOf, endOf, functionContext, readLines, startOf } from './prefill.ts';
+import {
+  changeContext,
+  changeHint,
+  describeChange,
+  type Finding,
+  investigateTask,
+  planGap,
+  Questions,
+  sharedChange,
+} from './questions.ts';
 import { type Activity, AgentQueue, type QueueDeps } from './queue.ts';
 import { AgentRuntime, type RuntimeDeps, type WatchSettings } from './service.ts';
 import { WatchStore } from './store.ts';
@@ -33,6 +44,7 @@ const readJson = (file: string): Json => {
 };
 export const DRAFT_TOOLS = ['read_source', 'find_symbol', 'file_info', 'get_pseudocode', 'tests_for'] as const;
 export const PATCH_TOOLS = ['read_source', 'get_pseudocode', 'file_info', 'tests_for'] as const;
+export const CHECK_TOOLS = ['read_source', 'tests_for', 'get_pseudocode', 'file_info'] as const;
 // Saves under these never count (dependencies, VCS, Yamori's own folder, build output).
 const IGNORED =
   /(?:^|[\\/])(?:node_modules|\.git|\.yamori|__pycache__|\.venv|venv|dist|build|out|\.next|coverage)(?:[\\/]|$)/;
@@ -83,6 +95,45 @@ export class Watcher {
   private onChange: () => void;
   // A watcher record the map shows changed (a draft, a suggestion): move the map's
   // revision so open views ask again, then tell the host.
+  readonly questions: Questions;
+  // Something worth a look (a shared function changed, a plan gap): the local agent checks
+  // it first with read-only tools and asks you only when it found a likely problem, citing
+  // the line. Fine or unsure: nothing is shown. Lite (no model) never asks.
+  ask(finding: Finding | undefined): boolean {
+    if (!finding || this.lite !== false) return false;
+    if (this.questions.quiet(finding.kind) || this.questions.seen(finding.key)) return false;
+    const name = finding.names[0] ?? 'this';
+    const readLine = (file: string, line: number) => readLines(this.root, file)?.[line - 1];
+    return this.queue.enqueue({
+      key: `check:${finding.key}`,
+      kind: 'check',
+      where: name,
+      target: 'what depends on it',
+      file: finding.place.file ?? '',
+      ...(finding.place.line ? { line: finding.place.line } : {}),
+      ...(finding.place.part && finding.place.stage
+        ? { place: { part: finding.place.part, stage: finding.place.stage } }
+        : {}),
+      doing: `Checking what depends on ${name}`,
+      skipped: `Could not check ${name}`,
+      tools: CHECK_TOOLS,
+      task: () => investigateTask(finding, readLine),
+      persist: (result) => {
+        if (result.verdict !== 'problem' || !result.question || !result.evidence) {
+          this.questions.checked(finding);
+          return result.verdict === 'fine' ? `${name} looks fine` : `Not sure about ${name}; not asking`;
+        }
+        const id = this.questions.add({
+          ...finding,
+          template: result.question,
+          facts: `${result.reason ?? ''} (${result.evidence.path}:${result.evidence.line})`.trim(),
+          place: { ...finding.place, file: result.evidence.path, line: result.evidence.line },
+        });
+        if (id) this.mapChanged();
+        return `Found: ${result.question}`;
+      },
+    });
+  }
   private mapChanged(): void {
     try {
       const file = dbPath(this.root);
@@ -99,6 +150,7 @@ export class Watcher {
     this.storeDir = options.store;
     this.settings = options.settings;
     this.db = new WatchStore(options.root);
+    this.questions = new Questions(this.db.db);
     this.log = options.log ?? (() => {});
     this.onChange = options.onChange ?? (() => {});
     if (options.vaultPath) this.vaultPath = options.vaultPath;
@@ -216,6 +268,16 @@ export class Watcher {
     } catch (error) {
       this.log(`local agent: cannot watch saves (${(error as Error).message})`);
     }
+    // The plan (Plan tab or an agent's plan mode) lives in the store folder.
+    try {
+      this.handles.push(
+        factory.watch(this.storeDir, { ignore: /^(?!.*plan\.json$)/, debounceMs: 500 }, () => {
+          this.planChanged();
+        }),
+      );
+    } catch {
+      /* No plan questions without the watch. */
+    }
     const logs = path.join(this.root, '.git', 'logs');
     try {
       if (fs.existsSync(logs))
@@ -319,15 +381,138 @@ export class Watcher {
     if (touched.length && stageDb) stageDb.bumpRev();
     if (touched.length || stale.size) this.onChange();
     for (const target of stale.values()) await this.patchStage(target.part, target.stage, files);
+    if (stageDb) for (const rel of files) await this.askAboutChanges(stageDb, rel);
     return { touched, stale: [...stale.values()] };
   }
 
-  // When idle, the local model may patch 1–2 lines of a stale stage note (never a pinned
-  // stage, never founder notes). Lite never queues it.
+  // A changed function that other stages or files depend on: one question each.
+  private async askAboutChanges(db: ReturnType<typeof openStageDb>, rel: string): Promise<void> {
+    const changes = await this.recentFor(rel);
+    if (!changes?.size) return;
+    const graph = this.graph();
+    const digest = digestOf(this.root, rel);
+    // Functions only: a class "changes" whenever one of its methods does.
+    const kinds = new Map(definitionsOf(graph, rel).map((def) => [def.name, def.kind]));
+    // Comment-only edits and renames callers cannot see need no check.
+    const worth = [...changes.entries()].filter(
+      ([name, change]) =>
+        kinds.get(name) !== 'class' &&
+        !['comments', 'internal-rename'].includes(describeChange(change.before, change.after).kind),
+    );
+    for (const symbol of worth.map(([name]) => name).slice(0, 3)) {
+      const rows = db.all(
+        'SELECT DISTINCT s.workflow_id AS part, s.id AS stage, s.name AS name FROM steps st JOIN stages s ON s.workflow_id = st.workflow_id AND s.id = st.stage_id WHERE st.file = ? AND st.symbol = ?',
+        rel,
+        symbol,
+      ) as { part: string; stage: string; name: string }[];
+      const def = definitionsOf(graph, rel).find((item) => item.name === symbol);
+      const line = def ? startOf(def) : undefined;
+      const first =
+        rows[0] ??
+        (line ? (mapApi.placesFor(db, rel, line, line)[0] as { part: string; stage: string } | undefined) : undefined);
+      const finding = sharedChange({
+        file: rel,
+        symbol,
+        hash: digest.slice(0, 12),
+        stages: rows.map((row) => row.name),
+        callers: graph ? callersOf(this.root, graph, rel, symbol, 6) : [],
+        place: { ...(first ? { part: first.part, stage: first.stage } : {}), file: rel, ...(line ? { line } : {}) },
+      });
+      if (finding) {
+        const change = changes.get(symbol);
+        const sites = graph ? callSites(this.root, graph, rel, symbol, 6, 2) : [];
+        finding.context = changeContext(`${symbol}()`, change?.before ?? '', change?.after ?? '', sites);
+        finding.hint = changeHint(change?.before ?? '', change?.after ?? '');
+      }
+      this.ask(finding);
+    }
+  }
+  // The plan changed: plan steps that change a function called from files the plan does
+  // not touch.
+  planChanged(): number {
+    let plan:
+      | {
+          current?: {
+            id?: string;
+            steps?: {
+              id: string;
+              title: string;
+              file?: string;
+              startLine?: number;
+              endLine?: number;
+              newFile?: boolean;
+              status?: string;
+              change?: string;
+              why?: string;
+            }[];
+          };
+        }
+      | undefined;
+    try {
+      plan = JSON.parse(fs.readFileSync(path.join(this.storeDir, STORE_FILES.plan), 'utf8'));
+    } catch {
+      return 0;
+    }
+    const steps = (plan?.current?.steps ?? []).filter(
+      (step) => step.file && !step.newFile && step.status !== 'done' && step.status !== 'skipped',
+    );
+    const inPlan = new Set(steps.map((step) => step.file));
+    const graph = this.graph();
+    const file = dbPath(this.root);
+    const db = fs.existsSync(file) ? openStageDb(file) : undefined;
+    let asked = 0;
+    for (const step of steps) {
+      if (asked >= 3 || !graph) break;
+      const from = Number(step.startLine) || 0;
+      const to = Number(step.endLine) || from;
+      const defs = definitionsOf(graph, step.file as string).filter(
+        (def) => def.kind !== 'class' && startOf(def) <= to && endOf(def) >= from,
+      );
+      for (const def of defs.slice(0, 2)) {
+        const callers = callersOf(this.root, graph, step.file as string, def.name, 6).filter(
+          (caller) => !inPlan.has(caller.split('#')[0] as string),
+        );
+        const place = db
+          ? (mapApi.placesFor(db, step.file as string, startOf(def), startOf(def))[0] as
+              | { part: string; stage: string }
+              | undefined)
+          : undefined;
+        const finding = planGap({
+          planId: String(plan?.current?.id ?? 'plan'),
+          step: { id: String(step.id), title: String(step.title ?? '') },
+          symbol: def.name,
+          file: step.file as string,
+          callers,
+          place: {
+            ...(place ? { part: place.part, stage: place.stage } : {}),
+            file: step.file as string,
+            line: startOf(def),
+          },
+        });
+        if (finding) {
+          const outside = callSites(this.root, graph, step.file as string, def.name, 12, 2).filter(
+            (site) => !inPlan.has(site.split(':')[0] as string),
+          );
+          const code = (readLines(this.root, step.file as string) ?? []).slice(startOf(def) - 1, endOf(def));
+          finding.context = [
+            `The plan step: ${step.title}${step.change ? `\nWhat it will change: ${step.change}` : ''}${step.why ? `\nWhy: ${step.why}` : ''}`,
+            `${def.name}() today (${step.file}:${startOf(def)}):\n${code.join('\n').slice(0, 2500)}`,
+            outside.length ? `Called from outside the plan:\n${outside.slice(0, 6).join('\n\n')}` : '',
+          ]
+            .filter(Boolean)
+            .join('\n\n');
+        }
+        if (this.ask(finding)) asked++;
+      }
+    }
+    return asked;
+  }
+
+  // When idle (on power, machine free, a model set up), the local model may update a
+  // stale stage note (never a pinned stage, never founder notes). Lite asks you instead.
   // Only when a step's code really changed (its snapshot differs): an edit elsewhere in
   // the file leaves the note alone, with no model call.
   async patchStage(part: string, stage: string, files: string[]): Promise<boolean> {
-    if (this.lite !== false) return false;
     const file = dbPath(this.root);
     if (!fs.existsSync(file)) return false;
     const db = openStageDb(file);
@@ -342,6 +527,8 @@ export class Watcher {
       return change ? [{ file: step.file, symbol: step.symbol, ...change }] : [];
     });
     if (known && !changedSteps.length) return false;
+    // Lite cannot update a note (and asks nothing): the stage stays marked stale.
+    if (this.lite !== false) return false;
     const founder = (() => {
       try {
         return new Vault({ root: this.root, vaultPath: this.vaultPath }).stageNotes(part, stage).text || '';
@@ -385,6 +572,7 @@ export class Watcher {
           this.onChange();
           return `The note for ${current.name} still holds`;
         }
+        // The map already marks it stale; no question for it.
         return `Left the note for ${current.name} stale`;
       },
     });

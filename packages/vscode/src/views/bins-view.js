@@ -424,6 +424,36 @@ body.vscode-high-contrast .st-bins .bn-bin.sibling { opacity: .5; }
 .st-bins .bn-ag-skipped { font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--bn-muted); }
 .st-bins.bn-still .bn-bin.agent-working, .st-bins.bn-still .bn-ag-steps li.fresh { animation: none; opacity: 1; }
 .st-bins.bn-still .bn-agent-strip { transition: none; }
+/* Questions from the local agent (it watches changes, stale notes and the plan): a small
+   stack of at most three, newest on top, flowing in word by word; a light line flows
+   along each card in its job's colour. Click a question to fly to its place. Quiet when
+   there are none; still with reduced motion. */
+.st-bins .bn-asks { position: absolute; top: 34px; right: 14px; z-index: 7; width: min(360px, calc(100% - 28px)); display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
+.st-bins .bn-asks-head { display: flex; align-items: center; gap: 6px; font-size: 10.5px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--bn-muted); }
+.st-bins .bn-asks-head img { width: 15px; height: 15px; image-rendering: pixelated; }
+.st-bins .bn-ask { --hue: 230; --accent: light-dark(oklch(50% .13 var(--hue)), oklch(78% .11 var(--hue))); position: relative; overflow: hidden; pointer-events: auto; display: grid; grid-template-columns: auto 1fr; gap: 4px 10px; align-items: start; padding: 11px 13px 10px; border-radius: 10px; border: 1px solid color-mix(in oklch, var(--accent) 28%, var(--bn-border)); background: color-mix(in oklch, var(--accent) 7%, var(--bn-surface)); box-shadow: 0 10px 28px rgba(0, 0, 0, .22); transition: transform .3s cubic-bezier(.2, .8, .2, 1), opacity .3s ease-out; }
+.st-bins .bn-ask::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 2px; background: linear-gradient(90deg, transparent 0%, var(--accent) 45%, color-mix(in oklch, var(--accent) 30%, white) 55%, transparent 100%); background-size: 220% 100%; opacity: .75; animation: bn-ask-flow 5.5s linear infinite; }
+.st-bins .bn-ask + .bn-ask { transform: scale(.975); opacity: .86; }
+.st-bins .bn-ask + .bn-ask + .bn-ask { transform: scale(.95); opacity: .72; }
+.st-bins .bn-ask:hover, .st-bins .bn-ask:focus-within { transform: none; opacity: 1; }
+.st-bins .bn-ask-mark { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font: 700 13px/1 system-ui, sans-serif; color: var(--bn-page); background: radial-gradient(circle at 35% 30%, color-mix(in oklch, var(--accent) 55%, white), var(--accent)); animation: bn-ask-bob 3.2s ease-in-out infinite; }
+.st-bins .bn-ask-text { grid-column: 2; background: none; border: 0; padding: 0; text-align: left; font: inherit; font-size: 13px; line-height: 1.45; color: var(--bn-ink); cursor: pointer; }
+.st-bins .bn-ask-text:hover { color: var(--accent); }
+.st-bins .bn-ask .bn-w { display: inline-block; white-space: pre; }
+.st-bins .bn-ask.flowing .bn-w { animation: bn-ask-word 460ms cubic-bezier(.2, .8, .2, 1) both; animation-delay: calc(var(--i) * 42ms + 140ms); }
+.st-bins .bn-ask.new { animation: bn-ask-in 560ms cubic-bezier(.2, .8, .2, 1) both; }
+.st-bins .bn-ask.leaving { animation: bn-ask-out 340ms cubic-bezier(.4, 0, .6, 1) both; }
+.st-bins .bn-ask-where { grid-column: 2; font-size: 11px; color: var(--bn-muted); }
+.st-bins .bn-ask-acts { grid-column: 2; display: flex; gap: 6px; margin-top: 4px; max-height: 0; opacity: 0; overflow: hidden; transition: max-height .25s ease-out, opacity .2s ease-out; }
+.st-bins .bn-ask:hover .bn-ask-acts, .st-bins .bn-ask:focus-within .bn-ask-acts { max-height: 40px; opacity: 1; }
+.st-bins .bn-ask-acts button { background: none; border: 1px solid color-mix(in oklch, var(--accent) 35%, var(--bn-border)); border-radius: 999px; padding: 3px 10px; font: inherit; font-size: 11.5px; color: var(--bn-ink); cursor: pointer; }
+.st-bins .bn-ask-acts button:hover { background: color-mix(in oklch, var(--accent) 16%, transparent); }
+@keyframes bn-ask-in { from { opacity: 0; transform: translateY(18px) scale(.96); filter: blur(6px); } to { opacity: 1; transform: none; filter: none; } }
+@keyframes bn-ask-out { to { opacity: 0; transform: translateX(28px) scale(.97); filter: blur(4px); } }
+@keyframes bn-ask-word { from { opacity: 0; transform: translateY(7px); filter: blur(3px); } to { opacity: 1; transform: none; filter: none; } }
+@keyframes bn-ask-flow { from { background-position: 120% 0; } to { background-position: -120% 0; } }
+@keyframes bn-ask-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-2px); } }
+.st-bins.bn-still .bn-ask, .st-bins.bn-still .bn-ask::before, .st-bins.bn-still .bn-ask-mark, .st-bins.bn-still .bn-ask .bn-w { animation: none; filter: none; }
 @media (prefers-reduced-motion: reduce) { .st-bins * { transition: none !important; animation: none !important; } }
 `;
 
@@ -503,7 +533,10 @@ function createBinsView(env) {
   const agentWord = h('div', { class: 'bn-agent-word', 'aria-hidden': 'true', hidden: true });
   const agentStrip = h('div', { class: 'bn-agent-strip', role: 'status', 'aria-live': 'polite', 'aria-label': 'Local agent', hidden: true });
   agentWord.hidden = true; agentStrip.hidden = true;
-  const el = h('div', { class: 'st-bins' }, notices, h('div', { class: 'bn-top' }, crumbs, h('span', { class: 'bn-spacer' }), topActions), toolbar, legend, h('div', { class: 'bn-mapwrap' }, canvas.el, listBox, insideBox, planBox, agentWord, agentStrip), status, live);
+  // Questions from the local agent (shell().questions): the stack, quiet when empty.
+  const askBox = h('div', { class: 'bn-asks', role: 'region', 'aria-label': 'Questions from Yamori', hidden: true });
+  askBox.hidden = true;
+  const el = h('div', { class: 'st-bins' }, notices, h('div', { class: 'bn-top' }, crumbs, h('span', { class: 'bn-spacer' }), topActions), toolbar, legend, h('div', { class: 'bn-mapwrap' }, canvas.el, listBox, insideBox, planBox, agentWord, agentStrip, askBox), status, live);
   const announce = text => { live.textContent = text; };
 
   // --- the nest: each level's bins from the replies (no AI, no file reads) ---
@@ -1701,6 +1734,8 @@ function createBinsView(env) {
       if (what === 'back') goBack();
       else if (what === 'crumb') goUp(Number(target.dataset.depth) || 0);
       else if (what === 'reset') resetLayout();
+      else if (what === 'askGo') void goAsk(Number(target.dataset.id));
+      else if (what === 'question') settleAsk(Number(target.dataset.id), target.dataset.action, target.closest?.('.bn-ask'));
       else if (what === 'agentEarlier') { agent.earlierOpen = !agent.earlierOpen; if (agent.now) agentStrip.replaceChildren(...agentStripEl(agent.now)); }
       else if (what === 'changed') { ui.changedOnly = !ui.changedOnly; changed.setAttribute('aria-pressed', String(ui.changedOnly)); patch(true); announce(ui.changedOnly ? 'Showing what changed; other bins are dimmed' : 'Showing every bin'); }
       else if (what === 'jump') peek(target.dataset.file, target.dataset.line, target.dataset.end);
@@ -1928,6 +1963,61 @@ function createBinsView(env) {
     agentStrip.classList.remove('leaving');
     if (activity.state === 'done' || activity.state === 'skipped') agent.timer = setTimeout(agentQuiet, AGENT_HOLD[activity.state]);
   }
+
+  // --- questions from the local agent ---
+  // The local agent asks only after checking a change and finding a likely problem. Each
+  // question flows in word by word when it is new; the oldest drifts back. Click to fly to its place; Yes / Ask my agent /
+  // Dismiss on hover or focus.
+  const asks = { shown: new Map(), leaving: new Set() };
+  const askWhere = place => {
+    const part = partOf(place?.part), stage = place?.stage ? (data.sys[place.part]?.stages || []).find(item => item.id === place.stage)?.name : undefined;
+    return [part?.name, stage, place?.file ? place.file.split('/').pop() + (place.line ? ':' + place.line : '') : undefined].filter(Boolean).join(' · ');
+  };
+  function askCard(question, fresh) {
+    const words = String(question.text).split(/(\s+)/).filter(Boolean);
+    let i = 0;
+    const card = h('div', { class: 'bn-ask' + (fresh ? ' new flowing' : ''), data: { ask: question.id }, role: 'group', 'aria-label': 'Question from Yamori' },
+      h('span', { class: 'bn-ask-mark', 'aria-hidden': 'true' }, '?'),
+      h('button', { type: 'button', class: 'bn-ask-text', data: { bins: 'askGo', id: question.id }, title: 'Go to the place this question is about' },
+        words.map(word => /^\s+$/.test(word) ? textNode(' ') : h('span', { class: 'bn-w', style: '--i:' + (i++) }, word))),
+      askWhere(question.place) ? h('span', { class: 'bn-ask-where' }, askWhere(question.place)) : undefined,
+      h('div', { class: 'bn-ask-acts' },
+        h('button', { type: 'button', data: { bins: 'question', id: question.id, action: 'yes' }, title: 'It is intended' }, 'Yes, intended'),
+        h('button', { type: 'button', data: { bins: 'question', id: question.id, action: 'ask' }, title: 'Type this question into your agent’s prompt' }, 'Ask my agent'),
+        h('button', { type: 'button', data: { bins: 'question', id: question.id, action: 'dismiss' } }, 'Dismiss')));
+    const hue = question.place?.part !== undefined ? hueOf(question.place.part) : undefined;
+    if (hue !== undefined) card.style.setProperty?.('--hue', String(hue));
+    return card;
+  }
+  function drawAsks() {
+    const list = (shell().questions || []).filter(question => !asks.leaving.has(question.id)).slice(0, 3);
+    if (!list.length) { askBox.hidden = true; askBox.replaceChildren(); asks.shown.clear(); return; }
+    const still = agentStill();
+    el.classList.toggle('bn-still', still);
+    const cards = list.map(question => {
+      const before = asks.shown.get(question.id);
+      const fresh = !still && before !== question.text;
+      asks.shown.set(question.id, question.text);
+      return askCard(question, fresh);
+    });
+    askBox.replaceChildren(h('div', { class: 'bn-asks-head' }, env.logo ? h('img', { src: env.logo, alt: '' }) : undefined, 'Yamori asks'), ...cards);
+    askBox.hidden = false;
+  }
+  function settleAsk(id, action, card) {
+    asks.leaving.add(id);
+    send('watchQuestion', { id, action });
+    announce(action === 'ask' ? 'Sent to your agent' : action === 'yes' ? 'Noted' : 'Dismissed');
+    if (card && !agentStill()) { card.classList.add('leaving'); setTimeout(drawAsks, 340); } else drawAsks();
+  }
+  async function goAsk(id) {
+    const question = (shell().questions || []).find(item => item.id === id), place = question?.place;
+    if (!place) return;
+    if (place.planStep && typeof openPlanView === 'function' && data.plan?.plan) { openPlanView(); return; }
+    const keys = place.part ? ['job:' + place.part, ...(place.stage ? ['stage:' + place.stage] : [])] : [];
+    if (!keys.length) return;
+    await goPath(keys);
+    flash([keys.at(-1)], 'Here is what the question is about');
+  }
   let mounted = false, size = '';
   return {
     el,
@@ -1949,6 +2039,7 @@ function createBinsView(env) {
       const st = shell();
       if (st.rev !== undefined && data.rev === undefined) data.rev = st.rev;
       if (mounted && (st.planSig || '') !== data.planSig) request(ui.path);
+      drawAsks();
       const trustSig = JSON.stringify(st.trust || null);
       if (mounted && trustSig !== ui.trustSig) { ui.trustSig = trustSig; if (ui.frame) patch(true); }
       chrome();
@@ -2005,7 +2096,7 @@ function createBinsView(env) {
       if (!ui.landed) land(); else if (!ui.drag) { request(ui.path); if ((kind === 'changes' || kind === 'change') && ui.path.some(node => node.part === message.part) && !editing()) draw(); else patch(); }
     },
     // For tests: where the view is and what it shows.
-    probe: () => ({ agent: () => ({ word: agentWord.hidden ? '' : agent.now?.word || 'Thinking', strip: !agentStrip.hidden, keys: [...agent.keys], still: agentStill() }), agentStrip, toggleList, openPlanView, planScene: () => planScene, live: () => live.textContent, draws: ui.draws, layout: ui.layout, rects: () => new Map((ui.frame?.frame.layout.kids || []).map(kid => [kid.item.key, { ...kid.rect }])), path: ui.path.map(node => node.key), level: ui.path.length ? levelOf(ui.path.at(-1)) : 'system', view: canvas.view, canvas, world, frame: ui.frame?.frame, bins: currentBins().map(node => node.dataset.bin), data, enter, goBack, goUp })
+    probe: () => ({ asks: () => ({ shown: [...asks.shown.keys()], hidden: askBox.hidden }), agent: () => ({ word: agentWord.hidden ? '' : agent.now?.word || 'Thinking', strip: !agentStrip.hidden, keys: [...agent.keys], still: agentStill() }), agentStrip, toggleList, openPlanView, planScene: () => planScene, live: () => live.textContent, draws: ui.draws, layout: ui.layout, rects: () => new Map((ui.frame?.frame.layout.kids || []).map(kid => [kid.item.key, { ...kid.rect }])), path: ui.path.map(node => node.key), level: ui.path.length ? levelOf(ui.path.at(-1)) : 'system', view: canvas.view, canvas, world, frame: ui.frame?.frame, bins: currentBins().map(node => node.dataset.bin), data, enter, goBack, goUp })
   };
 }
 
