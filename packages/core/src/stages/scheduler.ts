@@ -7,7 +7,9 @@
 //   picks up all files.
 // - While `paused()` is true (rebase, merge, checkout), keep collecting and
 //   retry later.
-const timing = { delay: 2000, idle: 8000, burstFiles: 3, pauseRetry: 5000 };
+// autoQuiet: how long the project must be quiet before a background model update;
+// autoCallsPerHour: the most background model calls in any hour.
+const timing = { delay: 2000, idle: 8000, burstFiles: 3, pauseRetry: 5000, autoQuiet: 45_000, autoCallsPerHour: 20 };
 
 function createStageScheduler(run: any, { paused = async () => false, now = () => Date.now() }: any = {}) {
   let timer: any, files = new Set(), firstAt = 0, controller: any, disposed = false, running: any;

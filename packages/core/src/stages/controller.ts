@@ -11,7 +11,7 @@ import { openStageDb, closeStageDb, dbPath, available, StageDbUnavailable } from
 import { createRun, activity } from './budget.ts';
 import * as stages from './generate.ts';
 import * as system from './system.ts';
-import { createStageScheduler } from './scheduler.ts';
+import { createStageScheduler, timing } from './scheduler.ts';
 import * as mapApi from './map-api.ts';
 import { trustSummary, watcherState } from '../watch/trust.ts';
 import { WatchStore } from '../watch/store.ts';
@@ -38,7 +38,7 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
     const key = entry.root.toString();
     let item = projects.get(key);
     if (item) { item.entry = entry; return item; }
-    item = { key, entry, root: entry.root.fsPath, workflowId: undefined, open: undefined, busy: '', error: '', notice: '' };
+    item = { key, entry, root: entry.root.fsPath, workflowId: undefined, open: undefined, busy: '', error: '', notice: '', auto: { workflows: new Set(), calls: [] } };
     try { onProject?.(entry); } catch { /* Following other processes is optional. */ }
     item.scheduler = createStageScheduler((files: any, signal: any) => settled(item, files, signal), { paused: () => gitOperationInProgress(path.join(item.root, '.')) });
     projects.set(key, item);
@@ -55,7 +55,7 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
     if (!item.workflowId) item.workflowId = item.db.meta('last_workflow') || undefined;
     try { vaultFor(item); } catch { /* Notes are optional. */ }
     // An agent's MCP `done` touches .yamori/agent-done: settle the burst now.
-    try { item.doneWatch = watcher.watch(path.dirname(file), { ignore: NOTHING }, (paths: any) => { if (paths.some((changed: any) => path.basename(changed) === PROJECT_FILES.agentDone)) item.scheduler.done(); }); }
+    try { item.doneWatch = watcher.watch(path.dirname(file), { ignore: NOTHING }, (paths: any) => { if (paths.some((changed: any) => path.basename(changed) === PROJECT_FILES.agentDone)) agentFinished(item); }); }
     catch { /* Without the watch, the idle timer still settles the burst. */ }
     return item.db;
   }
@@ -198,7 +198,7 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
   // --- state for the panel (zero AI calls) ---
   // The panel's own fields: who is busy, errors, notes, edits in progress.
   const shellBase = (item: any, vault: any) => ({ terminalChat: map.chatInTerminal ? map.chatInTerminal() : false, agentSession: !!map.agentSessionAlive?.(item.entry), repo: path.basename(item.root), busy: item.busy, error: item.error, notice: item.notice,
-      changes: { pending: item.scheduler?.pending.length || 0, auto: autoUpdate() },
+      changes: { pending: item.scheduler?.pending.length || 0, auto: autoUpdate(), background: backgroundState(item) },
       vaultMove: item.vaultMove, vaultSuggestion: item.vaultSuggestion, trusted: trusted(),
       vault: { obsidian: vault.obsidian, where: vault.obsidian ? path.basename(vault.vaultPath) + ' › Yamori › ' + vault.repo : '.yamori/notes in this project', dir: vault.dir, lastSync: item.lastSync } });
   // yamori.map.layered: the panel gets this small shell and asks for each map layer as
@@ -417,6 +417,11 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
     if (stageId) item.open = stageId;
     // A map made before step code gets its baseline from files that have not changed.
     try { const db = dbFor(item, false); if (db && entry.graph) stages.backfillStepCode(db, entry.graph); } catch { /* Marks fall back to whole files. */ }
+    // Parts already marked when the map opens are updated in the background too.
+    try {
+      const db = dbFor(item, false), stale = db ? db.workflows().map((part: any) => part.id).filter((id: any) => db.staleStages(id).length) : [];
+      if (stale.length && !item.auto.timer && !item.auto.running) queueAuto(item, stale);
+    } catch { /* The Update buttons stay. */ }
     await map.showStages(entry);
     post(item);
     return item;
@@ -850,7 +855,7 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
       notesOf(item); sync(item);
     });
   }
-  async function updateChanged(item: any, { trigger, stageId, signal, workflows }: any = {}) {
+  async function updateChanged(item: any, { trigger, stageId, signal, workflows, quiet = false }: any = {}) {
     const db = dbFor(item), entry = item.entry;
     markChanged(item);
     const targets = workflows || db.workflows().map((workflow: any) => workflow.id).filter((id: any) => db.staleStages(id).length);
@@ -876,7 +881,8 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
       }
       sync(item);
     });
-    item.notice = skipped.length ? skipped[0].reason : 'Updated ' + calls + ' step' + (calls === 1 ? '' : 's') + ' whose code changed.' + syncLine(item);
+    // A background run says nothing unless something went wrong; the map shows its result.
+    if (!quiet || skipped.length) item.notice = skipped.length ? skipped[0].reason : 'Updated ' + calls + ' step' + (calls === 1 ? '' : 's') + ' whose code changed.' + syncLine(item);
     return { calls, skipped };
   }
   async function busy(item: any, label: any, work: any) {
@@ -897,6 +903,8 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
     if (!db || !rel || rel.startsWith('.yamori/')) return;
     if (!db.all('SELECT 1 FROM files WHERE path = ? LIMIT 1', rel).length) return;
     item.scheduler.saved(rel);
+    // Still being edited: a waiting background update waits for quiet again.
+    if (item.auto?.timer) armAuto(item, timing.autoQuiet);
     post(item);
   }
   async function settled(item: any, files: any, signal: any) {
@@ -912,8 +920,72 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
     if (signal.aborted) return;
     sync(item);
     post(item);
-    if (!affected.size || !autoUpdate() || signal.aborted) return;
-    await updateChanged(item, { trigger: 'system.auto', signal, workflows: [...affected] }).catch(error => { item.error = error.message; post(item); });
+    if (!affected.size || signal.aborted) return;
+    queueAuto(item, [...affected] as string[]);
+  }
+
+  // What the map shows about background updates: waiting (and until when), or why not.
+  function backgroundState(item: any) {
+    const auto = item.auto ? autoState(item) : undefined;
+    if (!auto) return undefined;
+    return { on: autoUpdate(), waiting: !!auto.timer, dueAt: auto.dueAt, queued: [...auto.workflows], blocked: auto.blocked, error: auto.error, last: auto.last, perHour: timing.autoCallsPerHour };
+  }
+  // --- background updates: once the code has settled ---
+  // A save marks stages at once (no AI). The model update waits until the project has been
+  // quiet for timing.autoQuiet (an agent's `done` ends the wait), no git operation is
+  // running, and fewer than timing.autoCallsPerHour background calls were made in the
+  // last hour. Otherwise the stage keeps its Update button, with the reason.
+  function autoState(item: any) {
+    const auto = item.auto;
+    const hour = Date.now() - 3600_000;
+    auto.calls = auto.calls.filter((at: number) => at > hour);
+    return auto;
+  }
+  function armAuto(item: any, ms: number) {
+    const auto = item.auto;
+    clearTimeout(auto.timer);
+    auto.timer = setTimeout(() => void runAuto(item), ms);
+    auto.timer.unref?.();
+    auto.dueAt = Date.now() + ms;
+  }
+  function queueAuto(item: any, workflows: string[]) {
+    const auto = autoState(item);
+    for (const id of workflows) auto.workflows.add(id);
+    if (!autoUpdate()) { auto.blocked = 'off'; post(item); return; }
+    if (auto.blocked !== 'budget') auto.blocked = undefined;
+    armAuto(item, auto.soon ? 0 : timing.autoQuiet);
+    post(item);
+  }
+  function agentFinished(item: any) {
+    item.scheduler.done();
+    item.auto.soon = true;
+    if (item.auto.timer) armAuto(item, 0);
+  }
+  async function runAuto(item: any) {
+    const auto = autoState(item);
+    auto.timer = undefined; auto.dueAt = undefined; auto.soon = false;
+    if (!auto.workflows.size || item.closed) return;
+    // Still being edited (a newer save is waiting), mid-rebase, or another job running: later.
+    if (item.scheduler.pending.length || item.scheduler.busy || item.busy || await gitOperationInProgress(path.join(item.root, '.')).catch(() => false)) {
+      armAuto(item, timing.autoQuiet);
+      return;
+    }
+    if (!autoUpdate()) { auto.blocked = 'off'; post(item); return; }
+    if (auto.calls.length >= timing.autoCallsPerHour) { auto.blocked = 'budget'; post(item); armAuto(item, Math.max(60_000, auto.calls[0] + 3600_000 - Date.now())); return; }
+    const db = dbFor(item, false);
+    const workflows = [...auto.workflows].filter((id) => db?.staleStages(id).length);
+    auto.workflows.clear();
+    if (!workflows.length) { post(item); return; }
+    try {
+      auto.running = updateChanged(item, { trigger: 'system.auto', workflows, quiet: true });
+      const result: any = await auto.running;
+      for (let n = 0; n < (result?.calls || 0); n++) auto.calls.push(Date.now());
+      auto.blocked = undefined; auto.error = undefined;
+      auto.last = { at: Date.now(), calls: result?.calls || 0 };
+    } catch (error: any) {
+      auto.blocked = 'error'; auto.error = error?.message || String(error);
+    }
+    post(item);
   }
 
   return {
@@ -978,7 +1050,7 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
     // The notes setting changed: pick the folder again (moving nothing by itself).
     settingsChanged() { for (const item of projects.values()) { try { if (item.vault) { vaultFor(item); post(item); } } catch { /* Shown on the next post. */ } } },
     // An agent finished a run (MCP `done`): summarize once, now.
-    agentDone(entry: any) { projectFor(entry).scheduler.done(); },
+    agentDone(entry: any) { agentFinished(projectFor(entry)); },
     dispose() { for (const item of projects.values()) { item.closed = true; try { item.watchStore?.close(); } catch { /* Closing anyway. */ } item.scheduler.dispose(); item.steerController?.abort(); item.doneWatch?.dispose(); item.vaultWatch?.dispose(); clearTimeout(item.vaultTimer); if (item.db) closeStageDb(item.db.file); } projects.clear(); }
   };
 }

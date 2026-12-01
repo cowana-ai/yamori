@@ -81,6 +81,11 @@ body.vscode-light .st-bins, body[data-palette="paper"] .st-bins { --bn-chrome: c
 .st-bins .bn-badge.here { border-color: var(--bn-focus); color: var(--bn-link); background: var(--bn-here-bg); }
 .st-bins .bn-badge.pend { border-color: var(--bn-changed); color: var(--bn-changed); background: var(--bn-changed-bg); }
 .st-bins .bn-badge.stale { border-color: var(--bn-stale); color: var(--bn-stale); border-style: dashed; }
+/* An update on its way in the background: quiet, with a slow pulse. */
+.st-bins .bn-badge.soon { color: var(--bn-muted); display: inline-flex; align-items: center; gap: 5px; }
+.st-bins .bn-badge.soon::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--bn-stale); opacity: .7; animation: bn-soon 2.4s ease-in-out infinite; }
+@keyframes bn-soon { 50% { opacity: .2; } }
+@media (prefers-reduced-motion: reduce) { .st-bins .bn-badge.soon::before { animation: none; } }
 .st-bins .bn-badge.changed { border-color: var(--bn-changed); color: var(--bn-changed); }
 .st-bins .bn-chips { display: flex; gap: 6px; align-items: flex-end; flex: 1; min-height: 0; }
 /* A chip is a tall, quiet hit area; its bar sits at the bottom and grows (transform only) on hover. */
@@ -770,14 +775,27 @@ function createBinsView(env) {
 
   // --- drawing: the entered bin, its children, and its siblings (faint, scaled) ---
   function faceClass(rect) { return rect.w >= 400 && rect.h >= 210 ? 'roomy' : rect.h < 58 ? 'tiny' : rect.h < 104 || rect.w < 230 ? 'compact' : ''; }
+  // A stage whose code changed: Yamori updates it in the background once the code has been
+  // quiet ("Updating soon", a click does it now); the amber button only when it will not
+  // (background updates off, the hourly cap reached, or the last one failed).
+  function updateLook(part) {
+    const st = shell(), bg = st.changes?.background;
+    if (st.busy) return { label: 'Updating…', quiet: true, title: st.busy };
+    if (bg?.on && !bg.blocked && (part === undefined || (bg.queued || []).includes(part))) return { label: 'Updating soon', quiet: true, title: 'The code changed. Yamori updates this in the background once the code has been quiet for a moment. Click to update now.' };
+    const why = bg?.blocked === 'budget' ? 'Background updates paused: ' + bg.perHour + ' quick AI requests in the last hour. ' : bg?.blocked === 'error' ? 'The background update failed' + (bg.error ? ': ' + bg.error : '') + '. ' : bg?.blocked === 'off' || bg?.on === false ? 'Background updates are off. ' : '';
+    return { label: 'Needs update · Update', quiet: false, title: why + 'The code changed since this was described. Update rewrites only the steps whose code changed (one quick AI request per stage).' };
+  }
+  function updateButton(item) {
+    const look = updateLook(item.part);
+    return h('button', { type: 'button', class: 'bn-badge bn-update ' + (look.quiet ? 'soon' : 'stale'), data: { bins: 'update', part: item.part, ...(item.kind === 'stage' ? { stage: item.stage } : {}) }, disabled: !!shell().busy, title: look.title }, look.label);
+  }
   function badges(item) {
     return h('span', { class: 'bn-badges' },
       item.pending ? h(item.key && item.kind !== 'step' ? 'button' : 'span', { class: 'bn-badge pend', type: item.key && item.kind !== 'step' ? 'button' : undefined, data: item.key && item.kind !== 'step' ? { bins: 'review', key: item.key } : undefined, title: item.kind !== 'step' ? 'Review the pending change' + (item.pending > 1 ? 's' : '') : undefined }, item.pending + ' pending') : item.changed ? h('span', { class: 'bn-badge changed' }, 'changed') : undefined,
       ui.search.counts.has(item.key) ? h('span', { class: 'bn-badge found' }, ui.search.counts.get(item.key) + ' found') : undefined,
       plannedCount(item) ? h('span', { class: 'bn-badge planned', title: 'Plan steps that will change it' }, plannedCount(item) + ' planned') : undefined,
       item.here ? h('span', { class: 'bn-badge here' }, 'here') : undefined,
-      item.stale && (item.kind === 'job' || item.kind === 'stage') && item.part
-        ? h('button', { type: 'button', class: 'bn-badge stale bn-update', data: { bins: 'update', part: item.part, ...(item.kind === 'stage' ? { stage: item.stage } : {}) }, disabled: !!shell().busy, title: 'The code changed since this was described. Update rewrites only the steps whose code changed (one quick AI request per stage).' }, shell().busy ? 'Updating…' : 'Needs update · Update')
+      item.stale && (item.kind === 'job' || item.kind === 'stage') && item.part ? updateButton(item)
         : item.stale ? h('span', { class: 'bn-badge stale' }, 'Needs update') : undefined,
       item.pinned && !item.pending && !item.here ? h('span', { class: 'bn-badge' }, 'pinned') : undefined);
   }
@@ -820,7 +838,7 @@ function createBinsView(env) {
       item.here ? 'you are here' : '', item.pending ? item.pending + ' pending' : '', plannedCount(item) ? plannedCount(item) + ' planned' : '', item.stale ? 'needs update' : '', trustOf(item) ? trustOf(item).trust : ''].filter(Boolean).join(', ');
   }
   function binEl(item, rect, { role = 'listitem', siblings = 0, scale } = {}) {
-    const classes = ['bn-bin', item.kind, item.method ? 'method' : '', item.flowKind ? 'f-' + item.flowKind : '', item.own ? 'own' : '', faceClass(rect), item.pending ? 'pending' : '', item.here ? 'here' : '', item.stale || trustOf(item)?.trust === 'stale' ? 'stale' : '', ui.changedOnly && !item.pending && !item.changed ? 'bn-dim' : '', ui.flash.has(item.key) ? 'flash' : '', ui.search.counts.has(item.key) ? 'bn-hit' : '', plannedCount(item) ? 'willchange' : ''].filter(Boolean).join(' ');
+    const classes = ['bn-bin', item.kind, item.method ? 'method' : '', item.flowKind ? 'f-' + item.flowKind : '', item.own ? 'own' : '', faceClass(rect), item.pending ? 'pending' : '', item.here ? 'here' : '', item.stale || trustOf(item)?.trust === 'stale' ? (updateLook(item.part).quiet ? 'soon' : 'stale') : '', ui.changedOnly && !item.pending && !item.changed ? 'bn-dim' : '', ui.flash.has(item.key) ? 'flash' : '', ui.search.counts.has(item.key) ? 'bn-hit' : '', plannedCount(item) ? 'willchange' : ''].filter(Boolean).join(' ');
     // The job's stages, one bar each: hover grows it and names the stage; a click opens it.
     // One node per chip (its bar is drawn by CSS) and one hint per row, filled on hover.
     const chips = item.kind === 'job' && item.stages?.length ? h('div', { class: 'bn-chips', 'aria-hidden': 'true' }, item.stages.slice(0, 14).map((stage, index) => {
@@ -846,7 +864,7 @@ function createBinsView(env) {
   }
   function containerEl(frame) {
     const node = frame.node, item = frame.item || { ...node, kind: node.kind };
-    const box = h('div', { class: ['bn-bin', 'bn-container', node.kind, item.pending ? 'pending' : '', item.stale ? 'stale' : ''].filter(Boolean).join(' '), role: 'group', 'aria-label': (kicker(item) || node.kind) + ', ' + (item.title || node.title) + (item.pending ? ', ' + item.pending + ' pending' : ''), data: { container: node.key } },
+    const box = h('div', { class: ['bn-bin', 'bn-container', node.kind, item.pending ? 'pending' : '', item.stale ? (updateLook(item.part ?? node.part).quiet ? 'soon' : 'stale') : ''].filter(Boolean).join(' '), role: 'group', 'aria-label': (kicker(item) || node.kind) + ', ' + (item.title || node.title) + (item.pending ? ', ' + item.pending + ' pending' : ''), data: { container: node.key } },
       h('div', { class: 'bn-kicker' }, kicker(item) || node.kind),
       h('div', { class: 'bn-head' }, h('div', { class: 'bn-title' }, isClass(node) ? node.title : item.title || node.title), badges(item), scopeActions(item.pending, node.kind === 'job' ? { part: node.part } : undefined),
         isClass(node) ? h('span', { class: 'bn-scope' }, node.position !== undefined ? h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'classDoc' } }, 'Pseudocode') : undefined,
@@ -1242,8 +1260,11 @@ function createBinsView(env) {
       st.busy ? h('p', { class: 'bn-notice', role: 'status' }, st.busy) : undefined].filter(Boolean));
     // Update buttons follow the work in progress without a redraw.
     for (const button of el.querySelectorAll?.('.bn-update') || []) {
+      const look = updateLook(button.dataset.part);
       button.disabled = !!st.busy;
-      button.replaceChildren(textNode(st.busy ? 'Updating…' : 'Needs update · Update'));
+      button.className = 'bn-badge bn-update ' + (look.quiet ? 'soon' : 'stale');
+      button.title = look.title;
+      button.replaceChildren(textNode(look.label));
     }
     const jobs = partsList(), pending = jobs.reduce((n, part) => n + (Number(part.pending) || 0), 0), node = ui.path.at(-1);
     where.textContent = [st.repo || 'This project', node ? levelWords(node) : 'System · ' + plural(jobs.length, 'job'), pending ? pending + ' pending' : ''].filter(Boolean).join('  ·  ');

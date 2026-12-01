@@ -169,13 +169,16 @@ test('one click maps the whole system: every part, its steps in plain words, and
 
 test('a save updates only the parts it touches, and the review lists changes across parts', { skip }, async () => {
   const saved = { ...timing };
-  Object.assign(timing, { delay: 10, idle: 30 });
+  Object.assign(timing, { delay: 10, idle: 30, autoQuiet: 150 });
   const ctx = await setup();
   try {
     await ctx.send({ type: 'buildSystem' });
     fs.appendFileSync(path.join(ctx.root, 'agents', 'email', 'run.py'), '\n\ndef retry(message):\n    return triage_loop()\n');
     await ctx.screen.saved({ scheme: 'file', fsPath: path.join(ctx.root, 'agents', 'email', 'run.py') });
     await new Promise(resolve => setTimeout(resolve, 60)); await ctx.item.scheduler.running;
+    assert.equal(ctx.calls.filter(prompt => /Code behind one stage changed/.test(prompt)).length, 0, 'marked at once; the model waits for quiet');
+    assert.equal(ctx.screen.state(ctx.item).changes.background.waiting, true);
+    await new Promise(resolve => setTimeout(resolve, 200)); await ctx.item.auto.running;
     const refreshes = ctx.calls.filter(prompt => /Code behind one stage changed/.test(prompt));
     assert.equal(refreshes.length, 2, 'the email step and the server step that runs it, nothing else');
     const state = ctx.screen.state(ctx.item);
@@ -189,7 +192,7 @@ test('a save updates only the parts it touches, and the review lists changes acr
 
 test('steering from the top: find where a request goes, preview it, apply, undo, or give it to the agent', { skip }, async () => {
   const saved = { ...timing };
-  Object.assign(timing, { delay: 10, idle: 30 });
+  Object.assign(timing, { delay: 10, idle: 30, autoQuiet: 20 });
   const ctx = await setup();
   try {
     await ctx.send({ type: 'buildSystem' });
@@ -339,7 +342,7 @@ test('the map shows shared code, a part opens to its files and how they use each
 
 test('changes start from any box: a part narrows the search, a file goes straight to a preview, and every request is noted by itself', { skip }, async () => {
   const saved = { ...timing };
-  Object.assign(timing, { delay: 10, idle: 30 });
+  Object.assign(timing, { delay: 10, idle: 30, autoQuiet: 20 });
   const ctx = await setup();
   try {
     await ctx.send({ type: 'buildSystem' });
@@ -475,7 +478,7 @@ test('when step writers are refused, the gap is shown and can be filled without 
 
 test('Your System says when the map no longer matches the code: edits in progress, then steps to update', { skip }, async () => {
   const saved = { ...timing };
-  Object.assign(timing, { delay: 10, idle: 30 });
+  Object.assign(timing, { delay: 10, idle: 30, autoQuiet: 20 });
   const ctx = await setup();
   try {
     await ctx.send({ type: 'buildSystem' });
@@ -484,7 +487,7 @@ test('Your System says when the map no longer matches the code: edits in progres
     // An edit from outside the editor (the terminal agent) arrives the same way as a save.
     fs.appendFileSync(path.join(ctx.root, 'agents', 'email', 'run.py'), '\n\ndef retry(message):\n    return triage_loop()\n');
     await ctx.screen.saved({ scheme: 'file', fsPath: path.join(ctx.root, 'agents', 'email', 'run.py') });
-    assert.deepEqual(ctx.last().changes, { pending: 1, auto: false }, 'the view hears about the edit at once');
+    assert.deepEqual([ctx.last().changes.pending, ctx.last().changes.auto], [1, false], 'the view hears about the edit at once');
     await new Promise(resolve => setTimeout(resolve, 60)); await ctx.item.scheduler.running;
     const state = ctx.screen.state(ctx.item);
     assert.equal(state.changes.pending, 0);
@@ -568,7 +571,7 @@ test('Obsidian renames survive every sync: while the editor was closed, and righ
 
 test('a stage is marked stale even when its batch is aborted mid-rescan', { skip }, async () => {
   const saved = { ...timing };
-  Object.assign(timing, { delay: 10, idle: 30 });
+  Object.assign(timing, { delay: 10, idle: 30, autoQuiet: 20 });
   const ctx = await setup();
   try {
     await ctx.send({ type: 'buildSystem' });
@@ -924,4 +927,45 @@ test('a note added from another process shows up in the open map within 2 second
     const reply = ctx.posted.find(message => message.type === 'map/stage');
     assert.match(reply.notes, /Keep the cache under 64 MB/);
   } finally { subscription?.dispose(); await yamori?.close(); ctx.cleanup(); }
+});
+
+test('background updates wait for quiet, a new save postpones them, they stop at the hourly cap, and say why', { skip }, async () => {
+  const saved = { ...timing };
+  Object.assign(timing, { delay: 10, idle: 30, autoQuiet: 120, autoCallsPerHour: 1 });
+  const ctx = await setup();
+  try {
+    await ctx.send({ type: 'buildSystem' });
+    const file = path.join(ctx.root, 'agents', 'email', 'run.py'), uri = { scheme: 'file', fsPath: file };
+    const refreshes = () => ctx.calls.filter(prompt => /Code behind one stage changed/.test(prompt)).length;
+    const background = () => ctx.screen.state(ctx.item).changes.background;
+    // A comment inside the function is not a code change: nothing to update.
+    fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('    for message', '    # one by one\n    for message'));
+    await ctx.screen.saved(uri);
+    await new Promise(resolve => setTimeout(resolve, 40)); await ctx.item.scheduler.running;
+    assert.equal(background().waiting, false, 'a comment marks nothing');
+    // A real change waits for quiet; a new save restarts the wait.
+    fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('"Reply to: "', '"Answer: "'));
+    await ctx.screen.saved(uri);
+    await new Promise(resolve => setTimeout(resolve, 80)); await ctx.item.scheduler.running;
+    assert.equal(background().waiting, true);
+    fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('"Answer: "', '"Please answer: "'));
+    await ctx.screen.saved(uri);
+    await new Promise(resolve => setTimeout(resolve, 80)); await ctx.item.scheduler.running;
+    assert.equal(refreshes(), 0, 'still being edited: no model call yet');
+    await new Promise(resolve => setTimeout(resolve, 160)); await ctx.item.auto.running;
+    const first = refreshes();
+    assert.ok(first >= 1, 'quiet: updated in the background');
+    assert.equal(ctx.screen.state(ctx.item).notice || '', '', 'a background run says nothing');
+    // Over the hourly cap: marked, not updated, and the map knows why.
+    fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('"Please answer: "', '"Reply now: "'));
+    await ctx.screen.saved(uri);
+    await new Promise(resolve => setTimeout(resolve, 200)); await ctx.item.scheduler.running;
+    assert.equal(refreshes(), first);
+    assert.equal(background().blocked, 'budget');
+    ctx.settings['stages.autoUpdate'] = false;
+    fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('"Reply now: "', '"Reply: "'));
+    await ctx.screen.saved(uri);
+    await new Promise(resolve => setTimeout(resolve, 60)); await ctx.item.scheduler.running;
+    assert.equal(background().blocked, 'off');
+  } finally { Object.assign(timing, saved); ctx.cleanup(); }
 });

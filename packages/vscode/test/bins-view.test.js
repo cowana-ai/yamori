@@ -1086,7 +1086,7 @@ test('pseudocode math and inline code: $…$, a bare-LaTeX FORMULA and `code` ar
   } finally { ctx.done(); }
 });
 
-test('Needs update is a button: Update a job or one stage from the changed code', async () => {
+test('Needs update: quiet while a background update is coming, a button when it will not come', async () => {
   const ctx = await binsMap(2);
   try {
     ctx.parts[0].stale = 2;
@@ -1100,5 +1100,17 @@ test('Needs update is a button: Update a job or one stage from the changed code'
     await sleep(5);
     assert.equal(text(update()), 'Updating…');
     assert.equal(update().disabled, true, 'one update at a time');
+    const shell = extra => ctx.view.update({ layered: true, bins: true, mapped: true, repo: 'demo', rev: 2, ...extra });
+    shell({ changes: { pending: 0, auto: true, background: { on: true, waiting: true, queued: ['j0'], perHour: 20 } } });
+    await sleep(5);
+    assert.equal(text(update()), 'Updating soon', 'on its way in the background: quiet');
+    assert.ok(update().className.includes('soon') && !update().className.includes('stale'));
+    assert.ok(!ctx.root.querySelector('.bn-bin.stale'), 'no amber outline while it is coming');
+    ctx.root.querySelector('.st-bins').dispatch('click', { target: update() });
+    assert.deepEqual(ctx.posts.at(-1), { type: 'refreshPart', part: 'j0' }, 'a click does it now');
+    shell({ changes: { pending: 0, auto: true, background: { on: true, blocked: 'budget', perHour: 20 } } });
+    await sleep(5);
+    assert.equal(text(update()), 'Needs update · Update');
+    assert.match(update().title, /paused: 20 quick AI requests in the last hour/);
   } finally { ctx.done(); }
 });

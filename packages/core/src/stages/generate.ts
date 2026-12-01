@@ -89,7 +89,8 @@ function defFor(graph: any, file: any, symbol: any) { return symbolsOf(graph.fil
 // A step's code is its definition's lines (trailing spaces ignored), hashed. The baseline
 // is recorded when a stage is known to be current (generated, refreshed, its note
 // confirmed); a save marks a stage stale only when one of its steps' code differs.
-const stepHash = (lines: string[]) => crypto.createHash('sha256').update(lines.map(line => line.trimEnd()).join('\n')).digest('hex').slice(0, 16);
+// Blank lines and whole-line comments do not count: a comment edit is not a code change.
+const stepHash = (lines: string[]) => crypto.createHash('sha256').update(lines.filter(line => line.trim() && !/^\s*(?:#|\/\/)/.test(line)).map(line => line.trimEnd()).join('\n')).digest('hex').slice(0, 16);
 // The code of each symbol in one file, from its index record and its current text.
 // DEFS stands for the file's list of definitions: one added or removed may belong to a
 // stage that uses the file, so it marks them all.
