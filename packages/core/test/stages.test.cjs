@@ -106,6 +106,46 @@ test('editing one file used by one stage makes exactly one cheap call for that s
   assert.equal((await stages.generateWorkflow({ ...ctx, entryFile: 'main.py', entrySymbol: 'run_agent', request: model.request, run: runFor(ctx.db) })).calls, 0);
 });
 
+test('a change inside one method is recorded on that method only: not its class, not the other steps of the file', { skip }, async () => {
+  const fs = require('node:fs'), os = require('node:os');
+  const { changesPayload } = require('../src/stages/map-api.ts');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'yamori-own-'));
+  const source = ['class Model:', '    def __init__(self, scale):', '        self.scale = scale', '', '    def generate(self, x, temperature=0.8):', '        return x * temperature * self.scale', '', '', 'def configure(model):', '    return model.scale', '', '', 'def run(model):', '    return model.generate(configure(model))', '', '', 'def report(value):', '    print(value)', ''].join('\n');
+  try {
+    fs.writeFileSync(path.join(dir, 'm.py'), source);
+    const graph = await project.scanFolder(dir, undefined, new project.Indexer());
+    const db = new StageDb(':memory:'), notes = { files: { 'm.py': { hash: graph.files['m.py'].hash, purpose: 'A model.', role: 'core', terms: [] } } };
+    const explanations = { 'm.py': { logic: { hash: graph.files['m.py'].hash, sections: stages.symbolsOf(graph.files['m.py']).map(def => ({ title: def.name, startLine: def.start || def.line, endLine: def.end || def.line, pseudocode: 'do ' + def.name + ' v1', lineMap: [] })) } } };
+    const layout = { stages: [
+      { id: 'build', name: 'Build', gist: 'Build the model.', input: 'scale', output: 'model', steps: [{ file: 'm.py', symbol: 'Model', what: 'Holds the model' }, { file: 'm.py', symbol: 'generate', what: 'Writes text' }, { file: 'm.py', symbol: 'configure', what: 'Sets it up' }] },
+      { id: 'run', name: 'Run', gist: 'Run it.', input: 'model', output: 'value', steps: [{ file: 'm.py', symbol: 'run', what: 'Runs it' }] },
+      { id: 'report', name: 'Report', gist: 'Print it.', input: 'value', output: 'text', steps: [{ file: 'm.py', symbol: 'report', what: 'Prints it' }] }] };
+    let text = source;
+    const model = fakeModel(prompt => /Code behind one stage changed/.test(prompt)
+      ? { name: 'Build', gist: 'Build the model.', input: 'scale', output: 'model', steps: layout.stages[0].steps, behaviorChanged: true, summary: 'Text generation now defaults to a temperature of 0.85.' } : layout);
+    const ctx = { db, graph, notes, explanations, provider: 'claude', model: 'cheap-model' };
+    const { workflowId } = await stages.generateWorkflow({ ...ctx, entryFile: 'm.py', entrySymbol: 'run', request: model.request, run: runFor(db) });
+    ctx.readText = () => text;
+    const record = graph.files['m.py'], code = stages.codeOf(record, source);
+    for (const step of db.steps(workflowId)) db.setStepCode(workflowId, step.file, step.symbol, code(step.symbol), code.source(step.symbol));
+    text = source.replace('temperature=0.8', 'temperature=0.85');
+    assert.deepEqual(db.steps(workflowId, 'build').map(step => step.symbol).sort(), ['Model', 'configure', 'generate']);
+    assert.notEqual(stages.codeOf(record, text)('Model'), code('Model'), 'the class holds the edited method');
+    graph.files['m.py'].hash = 'edited';
+    assert.deepEqual(stages.fileChanged(db, 'm.py', 'edited', stages.codeOf(record, text)).map(stage => stage.id), ['build']);
+    await stages.refreshStale({ ...ctx, workflowId, request: model.request, run: runFor(db) });
+    const [change] = db.changes(workflowId, { status: 'pending' });
+    assert.ok(change.detail.codeChecked);
+    assert.deepEqual(change.detail.steps.map(step => step.symbol), ['generate'], 'the class and configure are not part of it');
+    // An older record listed every step of the file: the map leaves out the ones that read the same.
+    db.addChange({ workflow_id: workflowId, stage_id: 'build', summary: 'Older.', detail: { files: ['m.py'], steps: [
+      { file: 'm.py', symbol: 'Model', before: 'do Model v1', after: 'do Model v1' },
+      { file: 'm.py', symbol: 'generate', before: 'do generate v1', after: 'do generate v2' }] } });
+    const items = changesPayload(db, graph, workflowId).items;
+    assert.deepEqual(items.map(item => item.steps.map(step => step.symbol)), [['generate'], ['generate']]);
+  } finally { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
+});
+
 test('a shared file marks every stage that uses it, and they share one call after the burst settles', { skip }, async () => {
   const ctx = await setup();
   const shared = { stages: STAGES.stages.map(stage => stage.id === 'act' ? { ...stage, steps: [...stage.steps, { file: 'agent/prompts.py', symbol: 'PLAN_PROMPT' }] } : stage) };

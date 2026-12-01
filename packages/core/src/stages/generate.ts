@@ -711,7 +711,7 @@ async function refreshInput({ db, graph, notes, explanations, workflowId, stageI
   const changedSet = new Set(changedFiles || steps.map((step: any) => step.file).filter((file: any) => known.get(file) !== graph.files[file]?.hash));
   const changed: any = [...changedSet].sort(byPath);
   let sourceFallback = 0;
-  const data = [];
+  const data = [], unchanged = new Set<string>();
   for (const file of changed) {
     const info = graph.files[file];
     if (!info) { data.push({ file, removed: true, steps: steps.filter((step: any) => step.file === file).map((step: any) => ({ symbol: step.symbol, before: db.snapshot(workflowId, file, step.symbol) || '', after: '(file removed)' })) }); continue; }
@@ -738,14 +738,44 @@ async function refreshInput({ db, graph, notes, explanations, workflowId, stageI
       if (!before && afterText?.startsWith('SOURCE EXCERPT:') && readBefore) { const old = await readBefore(file, step.symbol).catch(() => undefined); if (old) before = 'SOURCE EXCERPT:\n' + old; }
       entry.steps.push({ symbol: step.symbol, before: before || '(not recorded)', after: afterText ?? '(pseudocode not current; judge from the note)' });
     }
+    for (const symbol of sameCode(db, graph, workflowId, file, steps.filter((item: any) => item.file === file), current)) unchanged.add(file + '#' + symbol);
     data.push(entry);
   }
-  return { stage, steps, changedSet, changed, data, sourceFallback };
+  return { stage, steps, changedSet, changed, data, sourceFallback, unchanged };
+}
+// The steps of one file whose own code did not change since the map last read it (a step
+// with no recorded code counts as changed). A class or other step holding steps of its
+// own counts only for its lines outside the nested steps that changed: a change inside
+// one method belongs to that method, not to its class too.
+function sameCode(db: any, graph: any, workflowId: any, file: any, fileSteps: any[], current: ReturnType<typeof codeOf>) {
+  const moved = new Map<string, boolean>();
+  for (const step of fileSteps) {
+    const was = db.stepCode(workflowId, file, step.symbol), now = current(step.symbol);
+    moved.set(step.symbol, !was || !now || was !== now);
+  }
+  const span = (symbol: string) => { const def = defFor(graph, file, symbol); return def ? [def.start || def.line, def.end || def.line] : undefined; };
+  for (const step of fileSteps) {
+    const outer = span(step.symbol);
+    if (!moved.get(step.symbol) || !outer) continue;
+    const nested = fileSteps.filter((other: any) => {
+      const inner = other.symbol !== step.symbol && moved.get(other.symbol) ? span(other.symbol) : undefined;
+      return !!inner && inner[0] >= outer[0] && inner[1] <= outer[1] && (inner[0] > outer[0] || inner[1] < outer[1]);
+    });
+    if (!nested.length) continue;
+    let was = db.stepCodeText(workflowId, file, step.symbol), now = current.source(step.symbol);
+    for (const other of nested) {
+      const oldText = db.stepCodeText(workflowId, file, other.symbol), newText = current.source(other.symbol);
+      if (was === undefined || now === undefined || oldText === undefined || newText === undefined) { was = undefined; break; }
+      was = was.replace(oldText, ''); now = now.replace(newText, '');
+    }
+    if (was !== undefined && now !== undefined && stepHash(was.split('\n')) === stepHash(now.split('\n'))) moved.set(step.symbol, false);
+  }
+  return [...moved].filter(([, changed]) => !changed).map(([symbol]) => symbol);
 }
 // One stage's answer, written: text, steps, a pending change when behaviour changed (else
 // the baseline moves), file hashes once no other stale stage needs them, step code.
 function applyRefresh({ db, graph, explanations, workflowId, stageId, headSha, readText }: any, input: any, value: any) {
-  const { stage, steps, changedSet, changed, data } = input;
+  const { stage, steps, changedSet, changed, data, unchanged } = input;
   // Steps outside the changed files keep their place; steps in other stages stay there.
   const workflowFileList = db.files(workflowId).map((file: any) => file.path);
   const otherSteps = new Set(db.steps(workflowId).filter((step: any) => step.stage_id !== stageId).map((step: any) => step.file + '#' + step.symbol));
@@ -756,16 +786,21 @@ function applyRefresh({ db, graph, explanations, workflowId, stageId, headSha, r
   nextSteps = nextSteps.map(step => ({ ...step, depth: old.get(step.file + '#' + step.symbol)?.depth || 0, parent: old.get(step.file + '#' + step.symbol)?.parent || null }));
   const fromCode = (text: any) => text.startsWith('SOURCE EXCERPT:') || text.startsWith('CHANGED LINES') || text === '(code unchanged)' || text.startsWith('(pseudocode not current');
   const pseudoOnly = (text: any) => text.startsWith('SOURCE EXCERPT:') || text === '(not recorded)' ? '' : text;
-  const detail = { files: changed, steps: data.flatMap((entry: any) => entry.steps.map((step: any) => ({ file: entry.file, symbol: step.symbol, before: pseudoOnly(step.before), after: fromCode(step.after) ? pseudocodeFor(graph, explanations, entry.file, step.symbol, readText?.(entry.file))?.text || '' : step.after }))) };
+  const all = data.flatMap((entry: any) => entry.steps.map((step: any) => ({ file: entry.file, symbol: step.symbol, before: pseudoOnly(step.before), after: fromCode(step.after) ? pseudocodeFor(graph, explanations, entry.file, step.symbol, readText?.(entry.file))?.text || '' : step.after })));
+  // A change is recorded on the steps whose own code changed (codeChecked: older records
+  // listed every step of the changed files); the others' baseline moves on now.
+  const same = (step: any) => !!unchanged?.has(step.file + '#' + step.symbol);
+  const detail = { files: changed, codeChecked: true, steps: all.filter((step: any) => !same(step)) };
   let changeId;
   db.transaction(() => {
     db.updateStage(workflowId, stageId, { name: clip(value.name || stage.name, LIMITS.name), gist: clip(value.gist || stage.gist, LIMITS.gist), input: clip(value.input || stage.input, LIMITS.io), output: clip(value.output || stage.output, LIMITS.io), stale: false });
     db.setSteps(workflowId, stageId, nextSteps);
     if (value.behaviorChanged && String(value.summary || '').trim()) {
       changeId = db.addChange({ workflow_id: workflowId, stage_id: stageId, summary: clip(value.summary, LIMITS.summary), base_sha: db.workflow(workflowId)?.base_sha || null, head_sha: headSha || null, detail });
+      for (const step of all) if (same(step)) db.setSnapshot(workflowId, step.file, step.symbol, step.after || null);
     } else {
       // No behavior change: move the baseline forward silently.
-      for (const step of detail.steps) db.setSnapshot(workflowId, step.file, step.symbol, step.after || null);
+      for (const step of all) db.setSnapshot(workflowId, step.file, step.symbol, step.after || null);
     }
     // A file's hash moves forward once no other stale stage still needs it.
     const stillStale = new Set(db.steps(workflowId).filter((step: any) => db.stage(workflowId, step.stage_id)?.stale).map((step: any) => step.file));

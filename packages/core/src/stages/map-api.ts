@@ -210,9 +210,14 @@ function tracePayload(db: any, part: any, ref: any, links: any = {}) {
 function changeItem(db: any, graph: any, change: any, names: any, withDiff: any) {
   const detail = change.detail || {};
   const line = (step: any) => { const def = graph && stages.defFor(graph, step.file, step.symbol); return def ? def.start || def.line : undefined; };
+  // Older records list every step of the changed files: there, the steps whose pseudocode
+  // reads the same are left out (the change is not theirs), unless none differs.
+  const listed = detail.steps || [], read = (text: any) => String(text || '').trim();
+  const differ = detail.codeChecked ? listed : listed.filter((step: any) => read(step.before) !== read(step.after));
+  const steps = differ.length ? differ : listed;
   return { id: change.id, stage_id: change.stage_id, stage_name: names.get(change.stage_id) || change.stage_id, summary: change.summary, at: change.at, base_sha: change.base_sha, head_sha: change.head_sha,
     source: detail.source || '', files: detail.files || [], partial: !withDiff,
-    steps: (detail.steps || []).map((step: any) => ({ file: step.file, symbol: step.symbol, line: line(step), ...(withDiff ? { before: step.before || '', after: step.after || '' } : {}) })) };
+    steps: steps.map((step: any) => ({ file: step.file, symbol: step.symbol, line: line(step), ...(withDiff ? { before: step.before || '', after: step.after || '' } : {}) })) };
 }
 function changesPayload(db: any, graph: any, part: any, { full = 3 }: any = {}) {
   const names = new Map(db.stages(part).map((stage: any) => [stage.id, stage.name]));

@@ -591,7 +591,10 @@ function createBinsView(env) {
   }
   function stepItem(part, stage, row, index, { stageIndex = 0, inner = 0, twin = false } = {}) {
     const payload = data.steps[part], file = payload.files[row.f], ref = file + '#' + row.symbol;
-    const pending = pendingItems(part, stage).filter(item => (item.steps || []).some(step => step.file === file && step.symbol === row.symbol)).length;
+    // A change inside a nested step (a method of a class) lights the step holding it too.
+    const rows = payload.stages?.[stage] || [], under = new Set([ref]);
+    for (let grew = true; grew;) { grew = false; for (const other of rows) { const key = payload.files[other.f] + '#' + other.symbol; if (other.parent && under.has(other.parent) && !under.has(key)) { under.add(key); grew = true; } } }
+    const pending = pendingItems(part, stage).filter(item => (item.steps || []).some(step => under.has(step.file + '#' + step.symbol))).length;
     const anatomy = row.kind === 'class' ? data.layers[part]?.layers?.[ref] : undefined;
     return { key: 'step:' + ref + (twin ? '#' + (row.line_start || row.position) : ''), kind: 'step', part, stage, position: row.position, index, stageIndex, ref, pending,
       title: row.what || row.symbol, symbol: row.symbol, file, lines: row.line_start ? [row.line_start, row.line_end || row.line_start] : undefined, inner, shape: row.kind, owner: row.owner, missing: !!row.missing,
@@ -671,6 +674,8 @@ function createBinsView(env) {
   }
 
   // --- frames: the entered bin fills the canvas; its children are laid out inside ---
+  // A stage with something to decide (or a plan for it) shows the decision sheet inside it.
+  const hasSheet = node => node?.kind === 'stage' && !!(pendingItems(node.part, node.stage).length || decisions.said.some(said => said.stage === node.stage) || plannedIn(node.part, node.stage).length);
   const HEAD = { system: 0, job: 74, stage: 74, step: 74, group: 74 };
   const GRID = {
     system: { aspect: 1.65, gap: 20, maxW: 720, maxH: 440 },
@@ -686,7 +691,7 @@ function createBinsView(env) {
     const inner = { x: R.x + pad, y: R.y + head, w: Math.max(60, R.w - pad * 2), h: Math.max(60, R.h - head - pad) };
     // A stage with pending changes decides them inside itself: the decision sheet on its right.
     let review;
-    if (node?.kind === 'stage' && (pendingItems(node.part, node.stage).length || decisions.said.some(said => said.stage === node.stage) || plannedIn(node.part, node.stage).length)) {
+    if (hasSheet(node)) {
       if (inner.w >= 900) {
         const side = Math.min(560, Math.max(360, inner.w * 0.42));
         review = { x: inner.x + inner.w - side, y: inner.y, w: side, h: inner.h };
@@ -756,8 +761,10 @@ function createBinsView(env) {
         R.x = (w - R.w) / 2; R.y = 24;
         frame = { node, R, r, sheet: true, T: { s: sc, x: R.x - r.x * sc, y: R.y + R.h / 2 - (r.y + r.h / 2) * sc }, item: found?.item };
         frame.layout = { level: 'file', kids: [], inner: R, groups: [], container: node.key };
-      } else if (isClass(node)) {
-        // A class is a diagram: it takes the whole canvas, its bin growing into it from its middle.
+      } else if (isClass(node) || hasSheet(node)) {
+        // A class is a diagram, and a stage with a decision sheet needs the room for it (kept
+        // to its bin's shape, a narrow window left the sheet a sliver): either takes the whole
+        // canvas, its bin growing into it from its middle.
         const R = { x: 32, y: 24, w: w - 64, h: height - 48 }, sc = Math.min(R.w / r.w, R.h / r.h);
         frame = { node, R, r, T: { s: sc, x: R.x + R.w / 2 - (r.x + r.w / 2) * sc, y: R.y + R.h / 2 - (r.y + r.h / 2) * sc }, item: found?.item };
         frame.layout = layoutKids(node, R);
@@ -1005,19 +1012,20 @@ function createBinsView(env) {
     return h('div', { class: 'bn-change', data: { change: item.id } },
       h('div', { class: 'bn-sum' }, item.summary || 'A change'),
       h('div', { class: 'bn-by' }, (item.source === 'steer' ? 'Steer' : 'Agent run') + (item.stage_name ? ' · ' + item.stage_name : '') + (item.at ? ' · ' + ago(item.at) : '')),
+      // The decision first, then what changed (several diffs can be long).
+      h('div', { class: 'bn-decide' },
+        h('div', { class: 'bn-actions' },
+          h('button', { type: 'button', class: 'bn-btn ok', data: { bins: 'decide', id: item.id, status: 'approved', part, stage: item.stage_id } }, 'Approve'),
+          h('button', { type: 'button', class: 'bn-btn danger', data: { bins: 'decide', id: item.id, status: 'rejected', part, stage: item.stage_id } }, 'Reject'),
+          h('button', { type: 'button', class: 'bn-btn', data: { bins: 'ask', id: item.id, part, stage: item.stage_id }, disabled: asked || undefined }, 'Ask why')),
+        asked ? h('p', { class: 'bn-decided asked' }, 'Asked why: saved as a to-do for your agent. The change stays pending.') : undefined,
+        h('label', { class: 'bn-kicker', for: 'bn-why-' + item.id }, 'Note (optional, saved with your decision)'),
+        h('textarea', { id: 'bn-why-' + item.id, data: { why: item.id }, placeholder: 'Why you approve or reject it', 'aria-label': 'Why this decision', rows: '1' }, decisions.drafts[item.id] || '')),
       steps.length ? steps.map(step => h('div', { class: 'bn-change-step' },
         h('div', { class: 'bn-meta' }, jumpButton(step.file, step.line, '', range(step.file, step.line) + ' · ' + step.symbol, { class: 'bn-file bn-chipbtn', title: 'Peek at the code' }), h('span', { class: 'bn-spacer' }),
           h('button', { type: 'button', class: 'bn-link', data: { bins: 'codeDiff', id: item.id, file: step.file, line: step.line || 1 } }, 'Code diff')),
         item.partial ? h('button', { type: 'button', class: 'bn-btn', data: { bins: 'loadDiff', id: item.id } }, 'Show the change') : (step.before || step.after) ? diffEl(step) : h('p', { class: 'bn-muted' }, 'The pseudocode reads the same; only the code changed.')))
-        : (item.files || []).length ? h('div', { class: 'bn-meta' }, (item.files || []).map(file => jumpButton(file, 1, '', file.split('/').pop(), { class: 'bn-file bn-chipbtn' }))) : undefined,
-      h('div', { class: 'bn-decide' },
-        h('label', { class: 'bn-kicker', for: 'bn-why-' + item.id }, 'Note'),
-        h('textarea', { id: 'bn-why-' + item.id, data: { why: item.id }, placeholder: 'Optional note for this decision', 'aria-label': 'Why this decision', rows: '2' }, decisions.drafts[item.id] || ''),
-        asked ? h('p', { class: 'bn-decided asked' }, 'Asked why: saved as a to-do for your agent. The change stays pending.') : undefined,
-        h('div', { class: 'bn-actions' },
-          h('button', { type: 'button', class: 'bn-btn ok', data: { bins: 'decide', id: item.id, status: 'approved', part, stage: item.stage_id } }, 'Approve'),
-          h('button', { type: 'button', class: 'bn-btn danger', data: { bins: 'decide', id: item.id, status: 'rejected', part, stage: item.stage_id } }, 'Reject'),
-          h('button', { type: 'button', class: 'bn-btn', data: { bins: 'ask', id: item.id, part, stage: item.stage_id }, disabled: asked || undefined }, 'Ask why'))));
+        : (item.files || []).length ? h('div', { class: 'bn-meta' }, (item.files || []).map(file => jumpButton(file, 1, '', file.split('/').pop(), { class: 'bn-file bn-chipbtn' }))) : undefined);
   }
   // Approve all / Reject all for one bin's pending set (a stage, a job, or the system).
   function scopeActions(count, scope) {

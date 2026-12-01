@@ -523,6 +523,28 @@ test('B6: a stage with pending changes decides them inside itself; approving one
   } finally { ctx.done(); }
 });
 
+test('B6: the decision comes before the diffs, and a stage with a sheet takes the whole canvas so the sheet has room', async () => {
+  const ctx = await pendingMap();
+  try {
+    const first = ctx.sheet().querySelectorAll('.bn-change')[0], kids = [...first.children];
+    const at = name => kids.findIndex(node => String(node.className).split(' ').includes(name));
+    assert.ok(at('bn-decide') >= 0 && at('bn-decide') < at('bn-change-step'), 'Approve / Reject / Ask why sit above the step diffs');
+    const { w, h } = ctx.probe().canvas.size(), frame = ctx.probe().frame;
+    assert.deepEqual(frame.R, { x: 32, y: 24, w: Math.max(200, w) - 64, h: Math.max(160, h) - 48 }, 'not kept to the stage bin\'s shape');
+    assert.ok(frame.layout.review.y + frame.layout.review.h <= frame.R.y + frame.R.h, 'the sheet stays inside the stage');
+  } finally { ctx.done(); }
+});
+
+test('B6: a change inside a nested step lights the step holding it', async () => {
+  const ctx = await pendingMap();
+  try {
+    ctx.answer(2, [1, 0, 0], [{ id: 4, stage_id: 'j0s0', stage_name: 'Stage 0', summary: 'Inner change', steps: [{ file: 'train.py', symbol: 'inner0_0_0', line: 2 }] }]);
+    await sleep(10);
+    assert.match(text(ctx.binOf('step:train.py#fn0_0')), /1 pending/, 'fn0_0 holds inner0_0_0');
+    assert.doesNotMatch(text(ctx.binOf('step:model.py#fn0_1')), /pending/);
+  } finally { ctx.done(); }
+});
+
 test('B6: Approve all in a stage decides that stage\'s set only (decideAll with the stage); Ask why keeps it pending', async () => {
   const ctx = await pendingMap();
   try {
