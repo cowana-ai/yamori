@@ -9,7 +9,8 @@
 //   retry later.
 // autoQuiet: how long the project must be quiet before a background model update;
 // autoCallsPerHour: the most background model calls in any hour.
-const timing = { delay: 2000, idle: 8000, burstFiles: 3, pauseRetry: 5000, autoQuiet: 45_000, autoCallsPerHour: 20 };
+// autoCallsPerDay: the default daily cap (setting aiCallsPerDay), pseudocode and map together.
+const timing = { delay: 2000, idle: 8000, burstFiles: 3, pauseRetry: 5000, autoQuiet: 45_000, autoCallsPerHour: 20, autoCallsPerDay: 150 };
 
 function createStageScheduler(run: any, { paused = async () => false, now = () => Date.now() }: any = {}) {
   let timer: any, files = new Set(), firstAt = 0, controller: any, disposed = false, running: any;

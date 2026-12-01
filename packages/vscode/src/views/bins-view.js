@@ -782,7 +782,7 @@ function createBinsView(env) {
     const st = shell(), bg = st.changes?.background;
     if (st.busy) return { label: 'Updating…', quiet: true, title: st.busy };
     if (bg?.on && !bg.blocked && (part === undefined || (bg.queued || []).includes(part))) return { label: 'Updating soon', quiet: true, title: 'The code changed. Yamori updates this in the background once the code has been quiet for a moment. Click to update now.' };
-    const why = bg?.blocked === 'budget' ? 'Background updates paused: ' + bg.perHour + ' quick AI requests in the last hour. ' : bg?.blocked === 'error' ? 'The background update failed' + (bg.error ? ': ' + bg.error : '') + '. ' : bg?.blocked === 'off' || bg?.on === false ? 'Background updates are off. ' : '';
+    const why = bg?.blocked === 'budget' ? (bg.limit === 'day' ? 'Background updates paused: ' + bg.perDay + ' AI requests today (yamori.aiCallsPerDay). ' : 'Background updates paused: ' + bg.perHour + ' quick AI requests in the last hour. ') : bg?.blocked === 'error' ? 'The background update failed' + (bg.error ? ': ' + bg.error : '') + '. ' : bg?.blocked === 'off' || bg?.on === false ? 'Background updates are off. ' : '';
     return { label: 'Needs update · Update', quiet: false, title: why + 'The code changed since this was described. Update rewrites only the steps whose code changed (one quick AI request per stage).' };
   }
   function updateButton(item) {

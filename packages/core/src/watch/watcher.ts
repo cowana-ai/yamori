@@ -330,9 +330,12 @@ export class Watcher {
       const codes = new Map<string, Awaited<ReturnType<Watcher['codeOf']>>>();
       for (const step of db.steps(part, stage) as { file: string; symbol: string }[]) {
         if (!codes.has(step.file)) codes.set(step.file, await this.codeOf(step.file));
-        const hash = codes.get(step.file)?.(step.symbol);
-        if (hash !== undefined) db.setStepCode(part, step.file, step.symbol, hash);
+        const code = codes.get(step.file),
+          hash = code?.(step.symbol);
+        if (hash !== undefined) db.setStepCode(part, step.file, step.symbol, hash, code?.source(step.symbol));
       }
+      // Nothing left stale in the part: it is current for its files (no re-mark on the next open).
+      stages.settleFiles(db, part);
     })().catch(() => undefined);
   }
   // What changed in a file since the baseline (else HEAD in git): function → before/after.

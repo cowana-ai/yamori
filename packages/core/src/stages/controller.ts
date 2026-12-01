@@ -26,6 +26,8 @@ import { callTree, definitions, codeOnly } from './callgraph.ts';
 import { partData, listProjectFiles } from './datafiles.ts';
 import { partLayers } from './layers.ts';
 import { fsWatcher, NOTHING } from '../host/watcher.ts';
+import { patchBlocks } from '../project/patch-blocks.ts';
+import project from '../project/graph.cjs';
 
 // ui: the editor's questions and navigation (host Ui); trust: workspace trust;
 // watcher: file watching (host WatcherFactory). The VS Code adapters supply all three.
@@ -38,7 +40,7 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
     const key = entry.root.toString();
     let item = projects.get(key);
     if (item) { item.entry = entry; return item; }
-    item = { key, entry, root: entry.root.fsPath, workflowId: undefined, open: undefined, busy: '', error: '', notice: '', auto: { workflows: new Set(), calls: [] } };
+    item = { key, entry, root: entry.root.fsPath, workflowId: undefined, open: undefined, busy: '', error: '', notice: '', auto: { workflows: new Set(), files: new Set(), calls: [], day: [] } };
     try { onProject?.(entry); } catch { /* Following other processes is optional. */ }
     item.scheduler = createStageScheduler((files: any, signal: any) => settled(item, files, signal), { paused: () => gitOperationInProgress(path.join(item.root, '.')) });
     projects.set(key, item);
@@ -406,10 +408,23 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
   }
   function detach(entry: any) { const item = projects.get(entry.root.toString()); if (item) item.host = undefined; }
   // Code that changed while Yamori was closed: hash comparison only.
+  // A file's text, for step code.
+  const textOf = (item: any, file: any) => { try { return fs.readFileSync(path.join(item.root, ...String(file).split('/')), 'utf8'); } catch { return undefined; } };
+  // Files whose hash moved since the map last saw them: only stages whose own steps'
+  // code changed are marked (as on a save). A file whose text no longer matches the graph
+  // is left for the save that will rescan it.
   function markChanged(item: any) {
     const db = dbFor(item, false), graph = item.entry.graph;
     if (!db || !graph) return;
-    for (const workflow of db.workflows()) for (const file of stages.workflowStatus(db, graph, workflow.id).changedFiles) db.markStaleForFile(file);
+    const files = new Set<string>();
+    for (const workflow of db.workflows()) for (const file of stages.workflowStatus(db, graph, workflow.id).changedFiles) files.add(file);
+    for (const file of files) {
+      const record = graph.files[file];
+      if (!record) { stages.fileChanged(db, file, 'removed', stages.codeOf(undefined, undefined)); continue; }
+      const text = textOf(item, file);
+      if (text === undefined || stages.contentHash(text) !== record.hash) continue;
+      stages.fileChanged(db, file, record.hash, stages.codeOf(record, text));
+    }
   }
   async function show(entry: any, { workflowId, stageId }: any = {}) {
     const item = projectFor(entry);
@@ -874,7 +889,7 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
           const def = text && await map.findDefinition(file, text, symbol);
           return def && text.split('\n').slice(def.from - 1, Math.min(def.to, def.from + 60)).map((line: any, index: any) => (def.from + index) + ': ' + line).join('\n');
         };
-        const common = { db, graph: entry.graph, notes: entry.notes, explanations: entry.explanations, workflowId, request: send, run, provider, model, headSha: await head(item), readExcerpt, readBefore, signal };
+        const common = { db, graph: entry.graph, notes: entry.notes, explanations: entry.explanations, workflowId, request: send, run, provider, model, headSha: await head(item), readExcerpt, readBefore, readText: (file: any) => textOf(item, file), signal };
         if (stageId) { calls += (await stages.refreshStage({ ...common, stageId })).calls; continue; }
         const result = await stages.refreshStale(common);
         calls += result.calls; skipped.push(...result.skipped);
@@ -915,20 +930,32 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
     // so no changed file is ever left unmarked. Only the model work below waits.
     const affected = new Set();
     // Only stages whose own steps' code changed (the rest of the file can change freely).
-    const textOf = (file: any) => { try { return fs.readFileSync(path.join(entry.root.fsPath, ...String(file).split('/')), 'utf8'); } catch { return undefined; } };
-    for (const file of files) for (const stage of stages.fileChanged(db, file, entry.graph.files[file]?.hash || 'removed', stages.codeOf(entry.graph.files[file], textOf(file)))) affected.add(stage.workflow_id);
+    for (const file of files) for (const stage of stages.fileChanged(db, file, entry.graph.files[file]?.hash || 'removed', stages.codeOf(entry.graph.files[file], textOf(item, file)))) affected.add(stage.workflow_id);
     if (signal.aborted) return;
     sync(item);
     post(item);
-    if (!affected.size || signal.aborted) return;
+    if (signal.aborted) return;
+    for (const file of files) if (pseudocodeDue(item, file)) item.auto.files.add(file);
+    if (!affected.size && !item.auto.files.size) return;
     queueAuto(item, [...affected] as string[]);
+  }
+  // A changed file whose saved pseudocode has block hashes and no longer matches the code:
+  // its changed blocks are rewritten in the background. A file open in Read is left to the
+  // Read panel (it updates the file you are reading itself).
+  function pseudocodeDue(item: any, file: string) {
+    if (setting('autoRefresh', 'changedBlocks') === 'off' || !map.saveExplanation) return false;
+    const saved = item.entry.explanations?.[file]?.logic, text = textOf(item, file);
+    if (!saved?.sections?.some((section: any) => section.code) || text === undefined) return false;
+    if (saved.hash === stages.contentHash(text)) return false;
+    try { if (map.readerOpen?.(item.entry, file)) return false; } catch { /* Then Yamori does it. */ }
+    return true;
   }
 
   // What the map shows about background updates: waiting (and until when), or why not.
   function backgroundState(item: any) {
     const auto = item.auto ? autoState(item) : undefined;
     if (!auto) return undefined;
-    return { on: autoUpdate(), waiting: !!auto.timer, dueAt: auto.dueAt, queued: [...auto.workflows], blocked: auto.blocked, error: auto.error, last: auto.last, perHour: timing.autoCallsPerHour };
+    return { on: autoUpdate(), waiting: !!auto.timer, dueAt: auto.dueAt, queued: [...auto.workflows], files: [...auto.files], blocked: auto.blocked, limit: auto.limit, error: auto.error, last: auto.last, perHour: timing.autoCallsPerHour, perDay: perDay(), today: auto.day.length };
   }
   // --- background updates: once the code has settled ---
   // A save marks stages at once (no AI). The model update waits until the project has been
@@ -937,8 +964,9 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
   // last hour. Otherwise the stage keeps its Update button, with the reason.
   function autoState(item: any) {
     const auto = item.auto;
-    const hour = Date.now() - 3600_000;
+    const hour = Date.now() - 3600_000, day = Date.now() - 86_400_000;
     auto.calls = auto.calls.filter((at: number) => at > hour);
+    auto.day = auto.day.filter((at: number) => at > day);
     return auto;
   }
   function armAuto(item: any, ms: number) {
@@ -948,6 +976,10 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
     auto.timer.unref?.();
     auto.dueAt = Date.now() + ms;
   }
+  // The most background calls a day (pseudocode and map together).
+  const perDay = () => Math.max(1, Number(setting('aiCallsPerDay', timing.autoCallsPerDay)) || timing.autoCallsPerDay);
+  const spent = (auto: any) => auto.calls.length >= timing.autoCallsPerHour ? 'hour' : auto.day.length >= perDay() ? 'day' : undefined;
+  const spend = (auto: any, calls: number) => { for (let n = 0; n < calls; n++) { auto.calls.push(Date.now()); auto.day.push(Date.now()); } };
   function queueAuto(item: any, workflows: string[]) {
     const auto = autoState(item);
     for (const id of workflows) auto.workflows.add(id);
@@ -961,17 +993,50 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
     item.auto.soon = true;
     if (item.auto.timer) armAuto(item, 0);
   }
+  // Files on screen first, then the most central (graph rank), then the rest.
+  function priority(item: any, file: string) {
+    let open = false;
+    try { open = !!map.isOpen?.(item.entry, file); } catch { /* Rank only. */ }
+    return (open ? 0 : 10) - Math.min(9, Number(item.entry.graph?.files?.[file]?.rank || 0) * 9);
+  }
+  // One file's changed pseudocode blocks: the quick model for small blocks (checked, the main
+  // model again if the check fails), never a whole-file rewrite (that stays an explicit
+  // Describe). Saved through the host, which tells the open views.
+  async function patchFile(item: any, rel: string) {
+    const entry = item.entry, saved = entry.explanations?.[rel]?.logic, record = entry.graph?.files?.[rel], text = textOf(item, rel);
+    if (!saved || !record || text === undefined) return { calls: 0 };
+    const main = await map.connection('main');
+    const quick = setting('autoRefreshModel', 'quick') === 'main' ? undefined : await map.connection('cheap').catch(() => undefined);
+    const known = (() => { try { return project.projectNames(entry.graph, entry.notes); } catch { return []; } })();
+    const result = await patchBlocks({ rel, root: item.root, text, language: record.language, saved, defs: [...(record.defs || []), ...(record.blocks || [])], main, ...(quick ? { quick } : {}), known, parallel: Number(setting('parallelRequests', 6)) || 6 });
+    if (result.kind === 'full') return { calls: 0 };
+    await map.saveExplanation(entry, rel, result.value);
+    if (result.calls) dbFor(item, false)?.logCall({ trigger: 'system.auto', model: result.model || quick?.model || main?.model || null, estimated: true, note: rel + ' · ' + result.stale + ' changed block' + (result.stale === 1 ? '' : 's') + (result.quick ? ' · ' + (result.quick - result.retried) + ' on the quick model' : '') + (result.retried ? ' · ' + result.retried + ' again on the main model' : ''), at: new Date() });
+    return { calls: result.calls };
+  }
   async function runAuto(item: any) {
     const auto = autoState(item);
     auto.timer = undefined; auto.dueAt = undefined; auto.soon = false;
-    if (!auto.workflows.size || item.closed) return;
+    if ((!auto.workflows.size && !auto.files.size) || item.closed) return;
     // Still being edited (a newer save is waiting), mid-rebase, or another job running: later.
     if (item.scheduler.pending.length || item.scheduler.busy || item.busy || await gitOperationInProgress(path.join(item.root, '.')).catch(() => false)) {
       armAuto(item, timing.autoQuiet);
       return;
     }
     if (!autoUpdate()) { auto.blocked = 'off'; post(item); return; }
-    if (auto.calls.length >= timing.autoCallsPerHour) { auto.blocked = 'budget'; post(item); armAuto(item, Math.max(60_000, auto.calls[0] + 3600_000 - Date.now())); return; }
+    const waitFor = (auto: any) => { const over = spent(auto); auto.blocked = 'budget'; auto.limit = over; post(item); armAuto(item, Math.max(60_000, (over === 'day' ? auto.day[0] + 86_400_000 : auto.calls[0] + 3600_000) - Date.now())); };
+    if (spent(auto)) { waitFor(auto); return; }
+    // Pseudocode first (most important files first), so the map's update reads it fresh.
+    const files = [...auto.files].sort((a, b) => priority(item, a) - priority(item, b));
+    auto.files.clear();
+    for (const [index, file] of files.entries()) {
+      if (spent(auto)) { for (const rest of files.slice(index)) auto.files.add(rest); waitFor(auto); return; }
+      try {
+        auto.running = patchFile(item, file);
+        spend(auto, (await auto.running)?.calls || 0);
+      } catch (error: any) { auto.blocked = 'error'; auto.error = error?.message || String(error); post(item); return; }
+    }
+    if (spent(auto) && auto.workflows.size) { waitFor(auto); return; }
     const db = dbFor(item, false);
     const workflows = [...auto.workflows].filter((id) => db?.staleStages(id).length);
     auto.workflows.clear();
@@ -979,8 +1044,8 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
     try {
       auto.running = updateChanged(item, { trigger: 'system.auto', workflows, quiet: true });
       const result: any = await auto.running;
-      for (let n = 0; n < (result?.calls || 0); n++) auto.calls.push(Date.now());
-      auto.blocked = undefined; auto.error = undefined;
+      spend(auto, result?.calls || 0);
+      auto.blocked = undefined; auto.error = undefined; auto.limit = undefined;
       auto.last = { at: Date.now(), calls: result?.calls || 0 };
     } catch (error: any) {
       auto.blocked = 'error'; auto.error = error?.message || String(error);

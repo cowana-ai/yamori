@@ -408,12 +408,25 @@
             "wholeFile"
           ],
           "enumDescriptions": [
-            "About 2 seconds after you save, update only the blocks whose code changed. Unchanged blocks are reused from the cache.",
+            "Once the code has been quiet for about 45 seconds (or your agent says it is done), update only the blocks whose code changed. Unchanged blocks are reused from the cache.",
             "Mark changed blocks Needs update and wait for Update all.",
-            "About 2 seconds after you save a changed file, write every block again."
+            "Once the code has been quiet for about 45 seconds, write every block of a file open in Read again."
           ],
           "default": "changedBlocks",
-          "markdownDescription": "Update pseudocode after you save a file open in Yamori. Rapid saves are combined, a newer save cancels an update in progress, and nothing runs for large files or during a git rebase or merge."
+          "markdownDescription": "Update pseudocode in the background after the code changes: a file open in Read updates itself; other files with pseudocode are updated by the map, most important first, within `#yamori.aiCallsPerDay#`. Saves are combined, a newer save cancels an update in progress, automatic updates are not reviewed, and nothing runs for large files or during a git rebase or merge."
+        },
+        "yamori.autoRefreshModel": {
+          "type": "string",
+          "enum": ["quick", "main"],
+          "enumDescriptions": ["The quick model (Haiku for Claude) for small changed blocks, checked by Yamori; your main model again when the check fails.", "Always your main model."],
+          "default": "quick",
+          "markdownDescription": "Which model writes automatic pseudocode updates. Describe and Update all always use your main model."
+        },
+        "yamori.aiCallsPerDay": {
+          "type": "number",
+          "default": 150,
+          "minimum": 1,
+          "markdownDescription": "The most AI requests a day for background updates (pseudocode and the map together; at most 20 an hour). Past it, changed parts show Needs update with an Update button."
         },
         "yamori.codeLens": {
           "type": "boolean",

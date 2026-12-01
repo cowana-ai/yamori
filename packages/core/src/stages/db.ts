@@ -447,20 +447,27 @@ class StageDb { declare stepCodeReady: boolean; declare file: any; declare state
   // needed (no schema version change): an older Yamori ignores it. ---
   hasStepCode() {
     if (!this.stepCodeReady) this.stepCodeReady = !!this.get("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'step_code'");
+    // The step's source at its baseline (for the changed lines), added after the first maps.
+    if (this.stepCodeReady && !this.readOnly && !this.all('PRAGMA table_info(step_code)').some((column: any) => column.name === 'text'))
+      this.db.exec('ALTER TABLE step_code ADD COLUMN text TEXT');
     return this.stepCodeReady;
+  }
+  stepCodeText(workflowId: any, file: any, symbol: any): string | undefined {
+    if (!this.hasStepCode()) return undefined;
+    return this.get('SELECT text FROM step_code WHERE workflow_id = ? AND file = ? AND symbol = ?', workflowId, file, symbol)?.text ?? undefined;
   }
   stepCode(workflowId: any, file: any, symbol: any): string | undefined {
     if (!this.hasStepCode()) return undefined;
     return this.get('SELECT hash FROM step_code WHERE workflow_id = ? AND file = ? AND symbol = ?', workflowId, file, symbol)?.hash;
   }
-  setStepCode(workflowId: any, file: any, symbol: any, hash: string | undefined) {
+  setStepCode(workflowId: any, file: any, symbol: any, hash: string | undefined, text?: string) {
     if (this.readOnly) return;
     if (!this.hasStepCode()) {
-      this.db.exec('CREATE TABLE IF NOT EXISTS step_code (workflow_id TEXT NOT NULL, file TEXT NOT NULL, symbol TEXT NOT NULL, hash TEXT NOT NULL, PRIMARY KEY (workflow_id, file, symbol))');
+      this.db.exec('CREATE TABLE IF NOT EXISTS step_code (workflow_id TEXT NOT NULL, file TEXT NOT NULL, symbol TEXT NOT NULL, hash TEXT NOT NULL, text TEXT, PRIMARY KEY (workflow_id, file, symbol))');
       this.stepCodeReady = true;
     }
     if (hash === undefined) this.run('DELETE FROM step_code WHERE workflow_id = ? AND file = ? AND symbol = ?', workflowId, file, symbol);
-    else this.run('INSERT INTO step_code (workflow_id, file, symbol, hash) VALUES (?, ?, ?, ?) ON CONFLICT(workflow_id, file, symbol) DO UPDATE SET hash = excluded.hash', workflowId, file, symbol, hash);
+    else this.run('INSERT INTO step_code (workflow_id, file, symbol, hash, text) VALUES (?, ?, ?, ?, ?) ON CONFLICT(workflow_id, file, symbol) DO UPDATE SET hash = excluded.hash, text = excluded.text', workflowId, file, symbol, hash, text === undefined ? null : text.slice(0, 20_000));
   }
 
   // --- review baseline ---

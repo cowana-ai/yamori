@@ -1143,9 +1143,24 @@ module.exports = function projectMapPanel({ engine, vscode, setting, cliPathFor,
     }
     // What the stage screen needs from the project map: the same graph, notes
     // and pseudocode cache, without another scan or store.
-    let stageBaseProvider, stageProposals, stagesHost, agentSessions;
+    let stageBaseProvider, stageProposals, stagesHost, agentSessions, readerOpen;
     const stageSupport = {
       entryFor, entryForFile,
+      // Background pseudocode updates (stages/controller.ts): the changed blocks of a file,
+      // saved like a Read panel save, with block hashes; open views hear about it.
+      async saveExplanation(entry, rel, view) {
+        const text = await fs.readFile(path.join(entry.root.fsPath, ...rel.split('/')), 'utf8');
+        const logic = { title: view.title, summary: view.summary, sections: project.stampSections(text, view.sections.map(({ title, startLine, endLine, pseudocode, lineMap }) => ({ title, startLine, endLine, pseudocode, ...(lineMap ? { lineMap } : {}) }))), hash: engine.hash(text), savedAt: Date.now(), author: { kind: 'yamori' } };
+        entry.explanations = await project.updateStoreFile(entry.store.dir, 'explanations', all => ({ ...all, [rel]: { ...(all[rel] || {}), logic } }));
+        mirror(entry);
+        if (entry.panel) post(entry);
+        try { stagesHost?.explained?.(entry, rel); } catch { /* The map is optional. */ }
+        changed();
+      },
+      // A file open in a Read panel: that panel updates it itself.
+      readerOpen: (entry, rel) => !!readerOpen?.(api.Uri.file(path.join(entry.root.fsPath, ...rel.split('/')))),
+      // A file in a visible editor: updated first.
+      isOpen: (entry, rel) => (api.window.visibleTextEditors || []).some(editor => editor.document?.uri?.fsPath === path.join(entry.root.fsPath, ...rel.split('/'))),
       noteView: (entry, patch) => noteView(entry, patch),
       openAgentSession: (entry, options) => agentSessions?.open(entry, options),
       agentSessionAlive: entry => !!agentSessions?.alive(entry),
@@ -1229,7 +1244,7 @@ module.exports = function projectMapPanel({ engine, vscode, setting, cliPathFor,
       requestStructured
     };
     return {
-      stageSupport, setAgentSessions(value) { agentSessions = value; }, noteRead(uri) { const entry = mappedEntry(uri); if (entry) noteView(entry, { read: { file: relative(entry.root.fsPath, uri.fsPath) } }); },
+      stageSupport, setAgentSessions(value) { agentSessions = value; }, setReaderOpen(check) { readerOpen = check; }, noteRead(uri) { const entry = mappedEntry(uri); if (entry) noteView(entry, { read: { file: relative(entry.root.fsPath, uri.fsPath) } }); },
       setStages(host) { stagesHost = host; for (const entry of maps.values()) if (entry.panel) host.attach(entry, entry.panel.webview); },
       askSelection: (selected, question) => runSelection(selected, question, 'chat'),
       async show(folderUri, focusUri, view = 'start') {

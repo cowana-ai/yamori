@@ -969,3 +969,86 @@ test('background updates wait for quiet, a new save postpones them, they stop at
     assert.equal(background().blocked, 'off');
   } finally { Object.assign(timing, saved); ctx.cleanup(); }
 });
+
+test('a map update sends only the changed lines of a changed step, not the whole function', { skip }, async () => {
+  const saved = { ...timing };
+  Object.assign(timing, { delay: 10, idle: 30, autoQuiet: 20 });
+  const ctx = await setup();
+  try {
+    await ctx.send({ type: 'buildSystem' });
+    const file = path.join(ctx.root, 'agents', 'email', 'run.py');
+    fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('"Reply to: "', '"Answer: "'));
+    await ctx.screen.saved({ scheme: 'file', fsPath: file });
+    await new Promise(resolve => setTimeout(resolve, 120)); await ctx.item.scheduler.running; await ctx.item.auto.running;
+    const prompt = ctx.calls.find(item => /Code behind one stage changed/.test(item));
+    assert.ok(prompt, 'the map was updated');
+    const changed = JSON.parse(/CHANGED FILES \(sorted by path\): (.*)\n/.exec(prompt)[1]);
+    const after = changed[0].steps.find(step => step.symbol === 'triage_loop').after;
+    assert.equal(after.split('\n')[0], 'CHANGED LINES (- before, + now):');
+    assert.deepEqual(after.split('\n').slice(1).map(line => line.replace(/\s+/g, ' ')), ['- answer = complete("Reply to: " + message)', '+ answer = complete("Answer: " + message)']);
+    assert.doesNotMatch(prompt, /SOURCE EXCERPT/, 'no source excerpt for a step with a recorded baseline');
+  } finally { Object.assign(timing, saved); ctx.cleanup(); }
+});
+
+test('a stage whose own code did not change is not re-marked when Update runs', { skip }, async () => {
+  const saved = { ...timing };
+  Object.assign(timing, { delay: 10, idle: 30, autoQuiet: 20 });
+  const ctx = await setup();
+  try {
+    await ctx.send({ type: 'buildSystem' });
+    ctx.settings['stages.autoUpdate'] = false;
+    // One file, two stages: reply() (Answer) really changes; fetch_unread() (Fetch mail) only gets a comment.
+    const file = path.join(ctx.root, 'agents', 'email', 'inbox.py');
+    fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('print(message, answer)', 'print(message, answer, flush=True)').replace('    return ["hi"]', '    # the newest first\n    return ["hi"]'));
+    await ctx.screen.saved({ scheme: 'file', fsPath: file });
+    await new Promise(resolve => setTimeout(resolve, 60)); await ctx.item.scheduler.running;
+    const before = ctx.calls.length;
+    await ctx.send({ type: 'refresh' });
+    const sent = ctx.calls.slice(before);
+    assert.equal(sent.filter(prompt => /Several stages of one part changed/.test(prompt)).length, 0, 'Fetch mail was not re-marked and batched in');
+    assert.equal(sent.filter(prompt => /Code behind one stage changed/.test(prompt)).length, 1, 'one call, for Answer');
+  } finally { Object.assign(timing, saved); ctx.cleanup(); }
+});
+
+test('changed pseudocode is updated in the background: changed blocks only, quick model, open files first, within the daily cap', { skip }, async () => {
+  const saved = { ...timing };
+  Object.assign(timing, { delay: 10, idle: 30, autoQuiet: 30 });
+  const engine = require('../src/engine/engine.cjs');
+  const realGenerate = engine.generate, written = [];
+  engine.generate = async opts => {
+    written.push({ model: opts.model, stale: opts.sourceRefresh.staleBlocks });
+    const { previous, staleBlocks } = opts.sourceRefresh;
+    return { ...previous, sections: previous.sections.map((section, index) => staleBlocks.includes(index) ? { ...section, pseudocode: 'Rewritten: ' + section.title } : section) };
+  };
+  const ctx = await setup();
+  try {
+    await ctx.send({ type: 'buildSystem' });
+    const saves = [];
+    ctx.map.saveExplanation = async (entry, rel, view) => { saves.push(rel); entry.explanations = { ...entry.explanations, [rel]: { logic: { ...view, hash: 'new' } } }; };
+    ctx.map.isOpen = (_entry, rel) => rel === 'agents/email/inbox.py';
+    const file = rel => path.join(ctx.root, ...rel.split('/'));
+    const stamp = (rel, sections) => { const text = fs.readFileSync(file(rel), 'utf8'); ctx.entry.explanations[rel] = { logic: { title: rel, summary: '', hash: require('../src/engine/engine.cjs').hash(text), sections: project.stampSections(text, sections) } }; };
+    stamp('agents/email/run.py', [{ title: 'triage_loop', startLine: 5, endLine: 8, pseudocode: 'For each unread message: reply' }]);
+    stamp('agents/email/inbox.py', [{ title: 'fetch_unread', startLine: 1, endLine: 2, pseudocode: 'Return the unread mail' }, { title: 'reply', startLine: 5, endLine: 6, pseudocode: 'Print the reply' }]);
+    fs.writeFileSync(file('agents/email/run.py'), fs.readFileSync(file('agents/email/run.py'), 'utf8').replace('"Reply to: "', '"Answer: "'));
+    fs.writeFileSync(file('agents/email/inbox.py'), fs.readFileSync(file('agents/email/inbox.py'), 'utf8').replace('print(message, answer)', 'print(message, answer, flush=True)'));
+    await ctx.screen.saved({ scheme: 'file', fsPath: file('agents/email/run.py') });
+    await ctx.screen.saved({ scheme: 'file', fsPath: file('agents/email/inbox.py') });
+    await new Promise(resolve => setTimeout(resolve, 60)); await ctx.item.scheduler.running;
+    assert.deepEqual(ctx.screen.state(ctx.item).changes.background.files.sort(), ['agents/email/inbox.py', 'agents/email/run.py'], 'queued, not written yet');
+    assert.equal(written.length, 0);
+    await new Promise(resolve => setTimeout(resolve, 80)); await ctx.item.auto.running;
+    assert.deepEqual(saves, ['agents/email/inbox.py', 'agents/email/run.py'], 'the open file first');
+    assert.deepEqual(written.map(call => [call.model, call.stale]), [['cheap-model', [1]], ['cheap-model', [0]]], 'only reply() and triage_loop(), on the quick model');
+    assert.equal(ctx.entry.explanations['agents/email/inbox.py'].logic.sections[0].pseudocode, 'Return the unread mail', 'fetch_unread kept');
+    // The daily cap: one more change, no room left today.
+    ctx.settings.aiCallsPerDay = 1;
+    stamp('agents/email/run.py', [{ title: 'triage_loop', startLine: 5, endLine: 8, pseudocode: 'For each unread message: reply' }]);
+    fs.writeFileSync(file('agents/email/run.py'), fs.readFileSync(file('agents/email/run.py'), 'utf8').replace('"Answer: "', '"Reply now: "'));
+    await ctx.screen.saved({ scheme: 'file', fsPath: file('agents/email/run.py') });
+    await new Promise(resolve => setTimeout(resolve, 140)); await ctx.item.scheduler.running;
+    const background = ctx.screen.state(ctx.item).changes.background;
+    assert.deepEqual([background.blocked, background.limit], ['budget', 'day']);
+    assert.equal(written.length, 2, 'nothing more today');
+  } finally { engine.generate = realGenerate; Object.assign(timing, saved); ctx.cleanup(); }
+});

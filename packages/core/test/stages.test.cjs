@@ -106,15 +106,17 @@ test('editing one file used by one stage makes exactly one cheap call for that s
   assert.equal((await stages.generateWorkflow({ ...ctx, entryFile: 'main.py', entrySymbol: 'run_agent', request: model.request, run: runFor(ctx.db) })).calls, 0);
 });
 
-test('a shared file marks every stage that uses it, and each gets at most one call after the burst settles', { skip }, async () => {
+test('a shared file marks every stage that uses it, and they share one call after the burst settles', { skip }, async () => {
   const ctx = await setup();
   const shared = { stages: STAGES.stages.map(stage => stage.id === 'act' ? { ...stage, steps: [...stage.steps, { file: 'agent/prompts.py', symbol: 'PLAN_PROMPT' }] } : stage) };
-  const model = fakeModel(prompt => /Code behind one stage changed/.test(prompt) ? { name: 'Same', gist: 'Same.', input: 'a', output: 'b', steps: [{ file: 'agent/prompts.py', symbol: 'PLAN_PROMPT' }], behaviorChanged: false, summary: '' } : shared);
+  const same = { name: 'Same', gist: 'Same.', input: 'a', output: 'b', steps: [{ file: 'agent/prompts.py', symbol: 'PLAN_PROMPT' }], behaviorChanged: false, summary: '' };
+  const model = fakeModel(prompt => /Several stages of one part changed/.test(prompt) ? { stages: ['act', 'evaluate'].map(id => ({ id, ...same })) } : /Code behind one stage changed/.test(prompt) ? same : shared);
   const { workflowId } = await stages.generateWorkflow({ ...ctx, entryFile: 'main.py', entrySymbol: 'run_agent', request: model.request, run: runFor(ctx.db) });
   for (const file of ['agent/prompts.py', 'agent/tools.py', 'agent/actor.py']) stages.fileChanged(ctx.db, file, edit(ctx, file));
   assert.deepEqual(ctx.db.staleStages(workflowId).map(row => row.id), ['act', 'evaluate']);
   const result = await stages.refreshStale({ ...ctx, workflowId, request: model.request, run: runFor(ctx.db) });
-  assert.equal(result.calls, 2, 'one call per affected stage, not per file');
+  assert.equal(result.calls, 1, 'one call for every affected stage of the part, not per stage or per file');
+  assert.deepEqual(result.refreshed.map(item => item.stageId).sort(), ['act', 'evaluate']);
   assert.equal(ctx.db.changes(workflowId).length, 0, 'no behavior change, no review item');
   assert.equal(stages.workflowStatus(ctx.db, ctx.graph, workflowId).changedFiles.length, 0);
 });

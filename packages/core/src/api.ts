@@ -22,6 +22,7 @@ const TOP_LINES = 150,
 
 import { planBlockRefresh } from './project/block-refresh.ts';
 import graphModule from './project/graph.cjs';
+import { patchBlocks } from './project/patch-blocks.ts';
 import { render } from './prompts/index.ts';
 import { configuredPath } from './provider/locate.ts';
 import { createRegistry } from './provider/registry.ts';
@@ -620,52 +621,24 @@ export async function openYamori(options: OpenOptions): Promise<Yamori> {
       .fastModel(config.provider, cliPath, host.settings.get('fastModel') || 'auto')
       .catch(() => undefined);
     if (plan.kind === 'patch') {
-      // Changed blocks in batches of up to 4, written at once; the rest are kept.
-      const batches: number[][] = [];
-      for (const index of plan.stale) {
-        const last = batches.at(-1);
-        if (last && last.length < 4) last.push(index);
-        else batches.push([index]);
-      }
-      const results: any[] = [];
-      const queue = batches.map((batch, at) => ({ batch, at }));
-      const worker = async () => {
-        for (let next = queue.shift(); next; next = queue.shift()) {
-          const { batch, at } = next;
-          results[at] = await engine.generate({
-            ...connection,
-            source: snapshot,
-            level: 'logic',
-            fast,
-            sourceRefresh: {
-              patch: true,
-              previous: plan.previous,
-              staleBlocks: batch,
-              changedRanges: [],
-              sharedContext: cacheModule.refreshSupport(
-                snapshot,
-                batch.map((index) => plan.previous.sections[index]),
-                defs,
-                6000,
-              ),
-            },
-            ...(at === 0 ? { onProgress: progress } : {}),
-          } as any);
-        }
-      };
-      await Promise.all(Array.from({ length: Math.min(parallel, batches.length) }, worker));
-      const sections = plan.previous.sections.map((section, index) => {
-        const at = batches.findIndex((batch) => batch.includes(index));
-        return at >= 0 ? (results[at]?.sections?.[index] ?? section) : section;
+      // Only the changed blocks (an explicit Describe: your main model writes them).
+      const result = await patchBlocks({
+        rel,
+        root,
+        text,
+        language: snapshot.language,
+        saved,
+        defs,
+        main: connection,
+        parallel,
+        ...(opts.signal ? { signal: opts.signal } : {}),
+        onProgress: (reply) => opts.onProgress?.(reply),
       });
-      return save(
-        { ...plan.previous, sections },
-        {
-          model: results[0]?.actualModel || config.model || null,
-          input: estimate,
-          note: `${rel} · ${plan.stale.length} of ${sections.length} blocks`,
-        },
-      );
+      return save(result.value, {
+        model: result.model || config.model || null,
+        input: estimate,
+        note: `${rel} · ${result.stale} of ${result.value.sections.length} blocks`,
+      });
     }
     const parts =
       parallel >= 2 && record?.defs

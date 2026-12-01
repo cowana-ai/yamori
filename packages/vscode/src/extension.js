@@ -362,6 +362,8 @@ async function activate(context) {
   }));
   let activeReader, readingColumn, lastEditor = vscode.window.activeTextEditor;
   const projectMap = createProjectMap(context, /** @type {any} */ ({ openFile: (uri, options) => open(uri, options), openSetup: options => setup.show(options) }));
+  // A file open in a Read panel updates itself; the map's background updates leave it alone.
+  projectMap.setReaderOpen(uri => !!readers.get(uri.toString())?.hasPanel?.());
   // Setup comes before the app: opening a file with no ready AI shows it first.
   const setup = createSetup(context, /** @type {any} */ ({
     onReady: owner => { for (const reader of readers.values()) reader.useProvider(owner); projectMap.aiReady(); },

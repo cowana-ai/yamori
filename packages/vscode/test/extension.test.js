@@ -5555,3 +5555,35 @@ test('the map opens code in the column already showing code, never in a third co
     assert.deepEqual(shown.at(-1), ['pipeline/write.py', h.vscode.ViewColumn.Beside, false], 'with no code open, one column beside the map');
   } finally { await h.close(); }
 });
+
+test('auto-refresh: a small changed block is written by the quick model and not reviewed; a failed check goes to the main model', async () => {
+  const calls = [], reviews = [];
+  let invent = false;
+  const engine = () => ({
+    generate: async options => {
+      if (!options.sourceRefresh) return { title: 'Parts', summary: '', sections: Array.from({ length: 3 }, (_, i) => ({ title: 'part' + i, startLine: i * 3 + 1, endLine: i * 3 + 2, pseudocode: 'Return 1.', lineMap: [] })) };
+      const refresh = options.sourceRefresh; calls.push({ model: options.model || 'main', stale: [...refresh.staleBlocks] });
+      const said = invent && options.model === 'fast-test' ? 'Call `made_up_helper` and return.' : 'Return ' + Number(/return (\d+)/.exec(options.source.text.split('\n').slice(3, 5).join('\n'))?.[1] || 1) + '.';
+      return { ...refresh.previous, views: undefined, sections: refresh.previous.sections.map((section, i) => refresh.staleBlocks.includes(i) ? { ...section, pseudocode: said } : section) };
+    },
+    reviewDraft: async options => { reviews.push(options); return { value: options.initial }; }
+  });
+  const h = await readerHarness({ autoNotes: false, prefetchNext: false, refinementSteps: 1 }, { engine });
+  try {
+    await withAutoTiming({ delay: 40 }, async () => {
+      const { reader, save } = await openParts(h);
+      await save(partsSource.replace(/(def part1\(\):\n    return )1/, '$12'));
+      await h.until(() => calls.length === 1 && h.last(reader).stale === false && !h.last(reader).busy, 'auto-refresh finishes');
+      assert.deepEqual(calls[0], { model: 'fast-test', stale: [1] }, 'the quick model, only the changed block');
+      assert.equal(h.last(reader).result.sections[1].pseudocode, 'Return 2.');
+      await pause(60);
+      assert.equal(reviews.length, 0, 'an automatic update is not reviewed');
+      invent = true;
+      await save(partsSource.replace(/(def part1\(\):\n    return )1/, '$13'));
+      await h.until(() => calls.length === 3 && h.last(reader).stale === false && !h.last(reader).busy, 'the second auto-refresh finishes');
+      assert.equal(calls[1].model, 'fast-test');
+      assert.notEqual(calls[2].model, 'fast-test', 'the quick answer named something not in the code: the main model wrote it');
+      assert.equal(h.last(reader).result.sections[1].pseudocode, 'Return 3.');
+    });
+  } finally { await h.close(); }
+});
