@@ -2,7 +2,7 @@
 // tools and queue, and what it is doing right now (activity). Off unless the watcher
 // setting is on; the host creates one per open project and stops it when turned off.
 // Workflows add their work through the queue (W3–W7).
-import { execFile } from 'node:child_process';
+import { type ChildProcess, execFile } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -50,15 +50,21 @@ const IGNORED =
   /(?:^|[\\/])(?:node_modules|\.git|\.yamori|__pycache__|\.venv|venv|dist|build|out|\.next|coverage)(?:[\\/]|$)/;
 const HEARTBEAT_MS = 60_000;
 
-const git = (root: string, args: string[]) =>
-  new Promise<string>((resolve) =>
-    execFile(
+// Running git children are kept in `children` so stop() can end them (on Windows a child's
+// working folder cannot be removed while it runs).
+const git = (root: string, args: string[], children?: Set<ChildProcess>) =>
+  new Promise<string>((resolve) => {
+    const child = execFile(
       'git',
       args,
       { cwd: root, timeout: 10_000, windowsHide: true, maxBuffer: 4 * 1024 * 1024 },
-      (error, stdout) => resolve(error ? '' : String(stdout)),
-    ),
-  );
+      (error, stdout) => {
+        children?.delete(child);
+        resolve(error ? '' : String(stdout));
+      },
+    );
+    children?.add(child);
+  });
 export const sourceHash = (text: string): string => crypto.createHash('sha256').update(text).digest('hex').slice(0, 16);
 
 export interface WatcherOptions {
@@ -87,6 +93,8 @@ export class Watcher {
   readonly runtime: AgentRuntime;
   readonly queue: AgentQueue;
   private settings: WatchSettings;
+  // git children still running (ended by stop()).
+  private children = new Set<ChildProcess>();
   private handles: { dispose(): void }[] = [];
   private heartbeat?: ReturnType<typeof setInterval>;
   private vaultPath?: string;
@@ -343,7 +351,7 @@ export class Watcher {
     const now = this.sourceText(rel) ?? '';
     let before = this.db.source(rel)?.text;
     if (before === undefined) {
-      const shown = await git(this.root, ['show', `HEAD:${rel}`]);
+      const shown = await git(this.root, ['show', `HEAD:${rel}`], this.children);
       before = shown ? project.sourceView(rel, shown).text : undefined;
     }
     if (now.length <= 400_000) this.db.setSource(rel, digestOf(this.root, rel), now);
@@ -362,9 +370,11 @@ export class Watcher {
   // The newest commit, once: its files are changed like saves, and later workflows
   // (MST, mutation) hear about it. Returns its sha when it was new.
   async commitSeen(): Promise<string | undefined> {
-    const sha = (await git(this.root, ['rev-parse', 'HEAD'])).trim();
+    const sha = (await git(this.root, ['rev-parse', 'HEAD'], this.children)).trim();
     if (!/^[0-9a-f]{40}$/.test(sha)) return undefined;
-    const files = (await git(this.root, ['diff-tree', '--no-commit-id', '--name-only', '-r', '--root', sha]))
+    const files = (
+      await git(this.root, ['diff-tree', '--no-commit-id', '--name-only', '-r', '--root', sha], this.children)
+    )
       .split('\n')
       .map((line) => line.trim())
       .filter((line) => line && !line.startsWith('.yamori/'));
@@ -596,7 +606,7 @@ export class Watcher {
         const current = openStageDb(file).stage(part, stage);
         const diff = changedSteps.length
           ? changeText(changedSteps)
-          : (await git(this.root, ['diff', '--unified=2', 'HEAD', '--', ...files.slice(0, 8)])).trim();
+          : (await git(this.root, ['diff', '--unified=2', 'HEAD', '--', ...files.slice(0, 8)], this.children)).trim();
         return patchTask({
           stage: current,
           note: String(current?.gist ?? ''),
@@ -694,6 +704,8 @@ export class Watcher {
     }
     this.queue.stop();
     this.runtime.stop();
+    for (const child of this.children) child.kill();
+    this.children.clear();
     this.db.close();
   }
 }

@@ -4338,7 +4338,8 @@ test('confirming a separate new training script updates the plan without creatin
 test('native Codex Plan mode preserves the resolved model and effort, routes questions, and keeps cancelled turns stopped', async () => {
   const fs = require('node:fs/promises'), path = require('node:path'), os = require('node:os');
   const { createCodexPlanningSession, codexPlanMode } = require('yamori/internal/engine/planning-session');
-  const { spawn } = require('node:child_process');
+  // The fake codex is a Node script: run it with Node (a script cannot be spawned on Windows).
+  const spawn = (binary, args, options) => require('node:child_process').spawn(process.execPath, [binary, ...args], options);
   assert.throws(() => codexPlanMode('', 'low'), /did not report a model/);
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'yamori-native-plan-')), binary = path.join(dir, cliName('codex')), log = path.join(dir, 'rpc.jsonl');
   const program = `#!${process.execPath}
