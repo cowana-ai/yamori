@@ -46,6 +46,19 @@ It works only on AC power and when the machine is not busy: CPU under 60% over 5
 Otherwise the work waits; nothing is dropped. A server Yamori started stops after 10
 minutes with no calls.
 
+## How well it works (1 Dec 2026)
+
+The same 9 nanoGPT functions and 3 stale-note cases, on this Mac (M-series, 16 GB):
+
+| Model | Drafts | First try | Unlinked steps | Time for 9 | Stale notes (comment / warmup removed / decay changed) |
+|---|---|---|---|---|---|
+| Qwen3-4B Instruct Q4_K_M (default) | 9 / 9 | 9 | 0 | 111 s | unchanged / stale / stale |
+| qwen2.5-coder 3B Q4_K_M | 9 / 9 | 8 | 0 | 116 s | unchanged / stale / stale |
+
+Drafts are reliable. Note updates are safe but rarely useful yet: neither model produced
+a small, faithful update (the 4B pasted the diff into the note once; Yamori refused it),
+so a changed note is left stale for your main agent.
+
 ## What it shows while it works
 
 With `yamori.watcher.showActivity` on (the default) and the bins map open

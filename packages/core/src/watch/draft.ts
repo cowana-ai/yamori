@@ -34,21 +34,29 @@ export const CARD_SCHEMA: Schema = {
         },
       },
     },
-    // Small models often send these as {name: meaning}: Yamori turns that into words.
-    inputs: { type: ['string', 'null', 'object'], maxLength: 300 },
-    returns: { type: ['string', 'null', 'object'], maxLength: 300 },
+    // Small models often send these as {name: meaning} or a list: Yamori turns them into words.
+    inputs: { type: ['string', 'null', 'object', 'array'], maxLength: 300 },
+    returns: { type: ['string', 'null', 'object', 'array'], maxLength: 300 },
   },
 };
 
 const words = (value: unknown): string | undefined =>
   typeof value === 'string'
     ? value.trim() || undefined
-    : value && typeof value === 'object'
-      ? Object.entries(value as Record<string, unknown>)
-          .map(([key, item]) => `${key}: ${typeof item === 'string' ? item : JSON.stringify(item)}`)
+    : Array.isArray(value)
+      ? value
+          .map((item) =>
+            typeof item === 'string' ? item : item && typeof item === 'object' ? words(item) : String(item),
+          )
+          .filter(Boolean)
           .join('; ')
           .slice(0, 300) || undefined
-      : undefined;
+      : value && typeof value === 'object'
+        ? Object.entries(value as Record<string, unknown>)
+            .map(([key, item]) => `${key}: ${typeof item === 'string' ? item : JSON.stringify(item)}`)
+            .join('; ')
+            .slice(0, 300) || undefined
+        : undefined;
 
 // Keeps only links inside the function, in order; trims words.
 export function acceptCard(value: unknown, context: Pick<FunctionContext, 'start' | 'end'>): DraftCard {

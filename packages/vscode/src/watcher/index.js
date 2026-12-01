@@ -20,7 +20,7 @@ function readSettings(api) {
 const RUNTIME_WORDS = { ollama: 'Ollama', 'llama-server': 'the llama-server already running', bundled: 'llama-server, started when needed' };
 
 // Yamori: Set Up the Local Agent. Shows what it found; offers the download with its size.
-async function setup(api, { detect = detectRuntime, download = downloadModel } = {}) {
+async function setup(api, { detect = detectRuntime, download = downloadModel, installed = installedModel } = {}) {
   const settings = readSettings(api);
   const runtime = await detect({ model: settings.model, endpoint: settings.endpoint });
   const off = settings.enabled ? '' : ' The watcher is off (yamori.watcher.enabled).';
@@ -29,7 +29,7 @@ async function setup(api, { detect = detectRuntime, download = downloadModel } =
     return runtime;
   }
   const model = catalogModel(settings.model);
-  if (!model || installedModel(settings.model)) {
+  if (!model || installed(settings.model)) {
     await api.window.showInformationMessage(`Yamori local agent runs in lite mode: ${runtime.reason}${off}`);
     return runtime;
   }

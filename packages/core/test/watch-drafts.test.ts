@@ -170,3 +170,21 @@ test('asking the main agent to improve (stub) flips the origin and drops the lab
     ctx.cleanup();
   }
 });
+
+test("small models' inputs as an object or a list become words, not a failed attempt", async () => {
+  const { acceptCard, CARD_SCHEMA } = await import('../src/watch/draft.ts');
+  const { checkJson } = await import('../src/ai/json-check.ts');
+  const card = (inputs: unknown) => ({
+    purpose: 'Fetch a batch.',
+    steps: [{ text: 'Pick rows', lines: [2, 3] }],
+    inputs,
+    returns: null,
+  });
+  for (const inputs of [{ split: 'train or val' }, ['split: train or val'], 'split: train or val'])
+    assert.equal(checkJson(CARD_SCHEMA, card(inputs)), undefined, JSON.stringify(inputs));
+  assert.equal(acceptCard(card({ split: 'train or val' }), { start: 1, end: 5 }).inputs, 'split: train or val');
+  assert.equal(
+    acceptCard(card(['split: train or val', { block: 'size' }]), { start: 1, end: 5 }).inputs,
+    'split: train or val; block: size',
+  );
+});
