@@ -219,6 +219,7 @@ body[data-palette="paper"] .st-bins .bn-t-var, body[data-palette="paper"] .st-bi
 .st-bins .bn-skel { height: 10px; border-radius: 3px; background: linear-gradient(90deg, var(--bn-surface-2) 0%, color-mix(in srgb, var(--bn-link) 22%, var(--bn-surface-2)) 45%, var(--bn-surface-2) 90%); background-size: 220% 100%; animation: bn-shimmer 1.6s ease-in-out infinite; }
 @keyframes bn-shimmer { 0% { background-position: 110% 0; } 100% { background-position: -110% 0; } }
 .st-bins .bn-sheet.describing { border-color: color-mix(in srgb, var(--bn-link) 55%, var(--bn-border)); }
+.st-bins .bn-sheet.describing .bn-section { opacity: .5; transition: opacity .3s; }
 .st-bins .bn-pline.bn-reveal { animation: bn-line-in .32s ease-out both; }
 @keyframes bn-line-in { from { opacity: 0; transform: translateY(4px); clip-path: inset(0 100% 0 0); } to { opacity: 1; transform: none; clip-path: inset(0 0 0 0); } }
 .st-bins .bn-label { position: absolute; font: 600 10.5px/20px var(--bn-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--bn-muted); pointer-events: none; }
@@ -428,7 +429,16 @@ body.vscode-high-contrast .st-bins .bn-bin.sibling { opacity: .5; }
    stack of at most three, newest on top, flowing in word by word; a light line flows
    along each card in its job's colour. Click a question to fly to its place. Quiet when
    there are none; still with reduced motion. */
-.st-bins .bn-asks { position: absolute; top: 34px; right: 14px; z-index: 7; width: min(360px, calc(100% - 28px)); display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
+.st-bins .bn-asks { position: absolute; top: 8px; right: 14px; z-index: 7; width: min(360px, calc(100% - 28px)); display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
+.st-bins .bn-asks[hidden] { display: none; }
+/* Folded, the questions live in a pill in the top bar, off the map; a new one drops down
+   for a few seconds, then folds back. Click the pill (or the map, or Escape) to fold. */
+.st-bins .bn-asks-pill { display: inline-flex; align-items: center; gap: 6px; }
+.st-bins .bn-asks-pill[hidden] { display: none; }
+.st-bins .bn-asks-pill img { width: 14px; height: 14px; image-rendering: pixelated; }
+.st-bins .bn-asks-count { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; display: inline-grid; place-items: center; font-size: 11px; font-weight: 700; color: var(--bn-page); background: var(--bn-link); }
+.st-bins .bn-asks-pill.new .bn-asks-count { animation: bn-pulse 1.4s ease-out 3; }
+.st-bins .bn-asks-pill[aria-expanded="true"] { border-color: var(--bn-link); }
 .st-bins .bn-asks-head { display: flex; align-items: center; gap: 6px; font-size: 10.5px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--bn-muted); }
 .st-bins .bn-asks-head img { width: 15px; height: 15px; image-rendering: pixelated; }
 .st-bins .bn-ask { --hue: 230; --accent: light-dark(oklch(50% .13 var(--hue)), oklch(78% .11 var(--hue))); position: relative; overflow: hidden; pointer-events: auto; display: grid; grid-template-columns: auto 1fr; gap: 4px 10px; align-items: start; padding: 11px 13px 10px; border-radius: 10px; border: 1px solid color-mix(in oklch, var(--accent) 28%, var(--bn-border)); background: color-mix(in oklch, var(--accent) 7%, var(--bn-surface)); box-shadow: 0 10px 28px rgba(0, 0, 0, .22); transition: transform .3s cubic-bezier(.2, .8, .2, 1), opacity .3s ease-out; }
@@ -534,8 +544,10 @@ function createBinsView(env) {
   const agentStrip = h('div', { class: 'bn-agent-strip', role: 'status', 'aria-live': 'polite', 'aria-label': 'Local agent', hidden: true });
   agentWord.hidden = true; agentStrip.hidden = true;
   // Questions from the local agent (shell().questions): the stack, quiet when empty.
-  const askBox = h('div', { class: 'bn-asks', role: 'region', 'aria-label': 'Questions from Yamori', hidden: true });
+  const askBox = h('div', { class: 'bn-asks', id: 'bn-asks', role: 'region', 'aria-label': 'Questions from Yamori', hidden: true });
   askBox.hidden = true;
+  const askPill = h('button', { type: 'button', class: 'bn-btn sm bn-asks-pill', data: { bins: 'asksToggle' }, 'aria-expanded': 'false', 'aria-controls': 'bn-asks', title: 'Questions from Yamori: show or hide', hidden: true });
+  askPill.hidden = true;
   const el = h('div', { class: 'st-bins' }, notices, h('div', { class: 'bn-top' }, crumbs, h('span', { class: 'bn-spacer' }), topActions), toolbar, legend, h('div', { class: 'bn-mapwrap' }, canvas.el, listBox, insideBox, planBox, agentWord, agentStrip, askBox), status, live);
   const announce = text => { live.textContent = text; };
 
@@ -893,7 +905,8 @@ function createBinsView(env) {
       doc_.append(h('p', { class: 'bn-muted' }, payload.outdated ? 'The pseudocode for this file is older than the code, so it is not shown. ' : 'No pseudocode for this step yet.'),
         h('button', { type: 'button', class: 'bn-btn primary', data: { bins: 'describe', file: node.file, line: payload.range?.[0] || node.lines?.[0] || 1 }, title: 'Opens Read beside the code, which writes it (one AI request)' }, payload.outdated ? 'Describe again' : 'Describe'));
     } else {
-      if (!payload.current) doc_.append(h('p', { class: 'bn-notice' }, 'Out of date: the code changed since this pseudocode was written. ', h('button', { type: 'button', class: 'bn-link', data: { bins: 'describe', file: node.file, line: payload.range?.[0] || 1 } }, 'Describe again')));
+      if (describing.has(node.file)) doc_.append(describingEl(node.file, { replacing: true }));
+      else if (!payload.current) doc_.append(h('p', { class: 'bn-notice' }, 'Out of date: the code changed since this pseudocode was written. ', h('button', { type: 'button', class: 'bn-link', data: { bins: 'describe', file: node.file, line: payload.range?.[0] || 1 } }, 'Describe again')));
       // Just written (Describe): the lines come in one after another.
       const reveal = ui.reveal === node.file && !reducedMotion();
       let order = 0;
@@ -1019,13 +1032,16 @@ function createBinsView(env) {
     const phase = state.phase === 'reading' && Date.now() - state.since > 4000 ? 'writing' : state.phase;
     return (phase === 'writing' ? 'Writing the pseudocode' : phase === 'checking' ? 'Checking it against the code' : 'Reading ' + file.split('/').pop()) + words + ' · ' + elapsed(state.since);
   }
-  function describingEl(file) {
+  // replacing: the file already has (out-of-date) pseudocode; it stays, dimmed, until the
+  // new one lands.
+  function describingEl(file, { replacing = false } = {}) {
     const state = describing.get(file);
     const widths = [62, 88, 74, 40, 81, 69, 92, 55, 77, 48];
     return h('div', { class: 'bn-describing', role: 'status', 'aria-live': 'polite' },
-      h('div', { class: 'bn-describe-head' }, h('span', { class: 'bn-pulse', 'aria-hidden': 'true' }), h('b', {}, state?.error ? 'The pseudocode was not written' : 'Writing pseudocode for ' + file.split('/').pop())),
+      h('div', { class: 'bn-describe-head' }, h('span', { class: 'bn-pulse', 'aria-hidden': 'true' }), h('b', {}, state?.error ? 'The pseudocode was not written' : (replacing ? 'Writing new pseudocode for ' : 'Writing pseudocode for ') + file.split('/').pop())),
       h('p', { class: 'bn-describe-status bn-muted', data: { describe: file } }, describeStatus(file)),
       state?.error ? h('button', { type: 'button', class: 'bn-btn primary', data: { bins: 'describe', file, line: state.line || 1 } }, 'Try again')
+        : replacing ? h('p', { class: 'bn-hint' }, 'One AI request. The old version below stays until the new one is saved; you can keep moving around the map.')
         : [h('div', { class: 'bn-skeleton', 'aria-hidden': 'true' }, widths.map((width, index) => { const row = h('div', { class: 'bn-skel' }); row.style.width = width + '%'; row.style.animationDelay = index * 90 + 'ms'; return row; })),
           h('p', { class: 'bn-hint' }, 'One AI request, in Read beside the code. This bin fills in when it is saved; you can keep moving around the map.')]);
   }
@@ -1183,7 +1199,7 @@ function createBinsView(env) {
     }));
     back.disabled = !ui.path.length;
     const waiting = partsList().reduce((n, item) => n + (Number(item.pending) || 0), 0);
-    topActions.replaceChildren(...[planToggle(), ...(!ui.path.length && waiting ? [h('span', { class: 'bn-hint' }, plural(waiting, 'change') + ' pending'), scopeActions(waiting, {}) || ''] : [])].filter(Boolean));
+    topActions.replaceChildren(...[askPill, planToggle(), ...(!ui.path.length && waiting ? [h('span', { class: 'bn-hint' }, plural(waiting, 'change') + ' pending'), scopeActions(waiting, {}) || ''] : [])].filter(Boolean));
     notices.replaceChildren(...[st.error ? h('p', { class: 'bn-notice error', role: 'alert' }, st.error) : undefined,
       st.notice ? h('p', { class: 'bn-notice' }, st.notice) : undefined,
       st.busy ? h('p', { class: 'bn-notice', role: 'status' }, st.busy) : undefined].filter(Boolean));
@@ -1711,6 +1727,7 @@ function createBinsView(env) {
 
   // --- events ---
   el.addEventListener('pointerdown', event => { ui.press = { x: event.clientX, y: event.clientY }; });
+  canvas.el.addEventListener('pointerdown', () => { if (asks.open) setAsksOpen(false); });
   el.addEventListener('click', event => {
     const acted = insideBox.hidden ? undefined : event.target.closest?.('[data-act]');
     if (acted && insideBox.contains?.(acted)) {
@@ -1735,6 +1752,7 @@ function createBinsView(env) {
       else if (what === 'crumb') goUp(Number(target.dataset.depth) || 0);
       else if (what === 'reset') resetLayout();
       else if (what === 'askGo') void goAsk(Number(target.dataset.id));
+      else if (what === 'asksToggle') setAsksOpen(!asks.open);
       else if (what === 'question') settleAsk(Number(target.dataset.id), target.dataset.action, target.closest?.('.bn-ask'));
       else if (what === 'agentEarlier') { agent.earlierOpen = !agent.earlierOpen; if (agent.now) agentStrip.replaceChildren(...agentStripEl(agent.now)); }
       else if (what === 'changed') { ui.changedOnly = !ui.changedOnly; changed.setAttribute('aria-pressed', String(ui.changedOnly)); patch(true); announce(ui.changedOnly ? 'Showing what changed; other bins are dimmed' : 'Showing every bin'); }
@@ -1832,6 +1850,7 @@ function createBinsView(env) {
     if (event.target?.matches?.('input, textarea')) return;
     const bin = event.target?.dataset?.bin ? event.target : undefined;
     if ((event.key === 'l' || event.key === 'L') && !event.metaKey && !event.ctrlKey && !event.altKey) { event.preventDefault?.(); toggleList(); return; }
+    if (asks.open && event.key === 'Escape') { event.preventDefault?.(); setAsksOpen(false); askPill.focus?.(); return; }
     if (ui.list && event.key === 'Escape') { event.preventDefault?.(); toggleList(false); return; }
     if (ui.planView && event.key === 'Escape') { event.preventDefault?.(); if (ui.planPick) { ui.planPick = undefined; drawPlanView(); } else openPlanView(false); return; }
     if (event.key === 'Escape' || (event.key === 'ArrowLeft' && event.altKey)) { event.preventDefault?.(); goBack(); return; }
@@ -1968,7 +1987,7 @@ function createBinsView(env) {
   // The local agent asks only after checking a change and finding a likely problem. Each
   // question flows in word by word when it is new; the oldest drifts back. Click to fly to its place; Yes / Ask my agent /
   // Dismiss on hover or focus.
-  const asks = { shown: new Map(), leaving: new Set() };
+  const asks = { shown: new Map(), leaving: new Set(), open: false, timer: undefined, primed: false };
   const askWhere = place => {
     const part = partOf(place?.part), stage = place?.stage ? (data.sys[place.part]?.stages || []).find(item => item.id === place.stage)?.name : undefined;
     return [part?.name, stage, place?.file ? place.file.split('/').pop() + (place.line ? ':' + place.line : '') : undefined].filter(Boolean).join(' · ');
@@ -1989,19 +2008,44 @@ function createBinsView(env) {
     if (hue !== undefined) card.style.setProperty?.('--hue', String(hue));
     return card;
   }
+  // Open: the stack drops down over the map's corner. auto: a new question opened it; it
+  // folds back after a few seconds unless the pointer or focus is on it.
+  function setAsksOpen(open, { auto = false } = {}) {
+    asks.open = open && asks.shown.size > 0;
+    clearTimeout(asks.timer);
+    askBox.hidden = !asks.open;
+    askPill.setAttribute('aria-expanded', String(asks.open));
+    if (asks.open) askPill.classList.remove('new');
+    if (asks.open && auto) {
+      const fold = () => { if (askBox.matches?.(':hover, :focus-within')) asks.timer = setTimeout(fold, 3000); else setAsksOpen(false); };
+      asks.timer = setTimeout(fold, 8000);
+      asks.timer?.unref?.();
+    }
+  }
   function drawAsks() {
     const list = (shell().questions || []).filter(question => !asks.leaving.has(question.id)).slice(0, 3);
-    if (!list.length) { askBox.hidden = true; askBox.replaceChildren(); asks.shown.clear(); return; }
+    if (!list.length) { askBox.hidden = true; askPill.hidden = true; askBox.replaceChildren(); asks.shown.clear(); asks.open = false; clearTimeout(asks.timer); if (Array.isArray(shell().questions)) asks.primed = true; return; }
     const still = agentStill();
     el.classList.toggle('bn-still', still);
+    // Only a question that arrives while the map is open drops down; the ones already
+    // there when it opens wait in the pill.
+    const arrived = list.some(question => !asks.shown.has(question.id));
+    const drop = arrived && asks.primed;
+    asks.primed = true;
     const cards = list.map(question => {
       const before = asks.shown.get(question.id);
       const fresh = !still && before !== question.text;
       asks.shown.set(question.id, question.text);
       return askCard(question, fresh);
     });
+    for (const id of [...asks.shown.keys()]) if (!list.some(question => question.id === id)) asks.shown.delete(id);
     askBox.replaceChildren(h('div', { class: 'bn-asks-head' }, env.logo ? h('img', { src: env.logo, alt: '' }) : undefined, 'Yamori asks'), ...cards);
-    askBox.hidden = false;
+    askPill.replaceChildren(...[env.logo ? h('img', { src: env.logo, alt: '' }) : undefined, textNode('Yamori asks'), h('span', { class: 'bn-asks-count' }, String(list.length))].filter(Boolean));
+    askPill.setAttribute('aria-label', 'Yamori asks ' + plural(list.length, 'question'));
+    askPill.hidden = false;
+    if (arrived) askPill.classList.add('new');
+    if (drop) setAsksOpen(true, { auto: true });
+    else askBox.hidden = !asks.open;
   }
   function settleAsk(id, action, card) {
     asks.leaving.add(id);
@@ -2012,6 +2056,7 @@ function createBinsView(env) {
   async function goAsk(id) {
     const question = (shell().questions || []).find(item => item.id === id), place = question?.place;
     if (!place) return;
+    setAsksOpen(false);
     if (place.planStep && typeof openPlanView === 'function' && data.plan?.plan) { openPlanView(); return; }
     const keys = place.part ? ['job:' + place.part, ...(place.stage ? ['stage:' + place.stage] : [])] : [];
     if (!keys.length) return;
@@ -2096,7 +2141,7 @@ function createBinsView(env) {
       if (!ui.landed) land(); else if (!ui.drag) { request(ui.path); if ((kind === 'changes' || kind === 'change') && ui.path.some(node => node.part === message.part) && !editing()) draw(); else patch(); }
     },
     // For tests: where the view is and what it shows.
-    probe: () => ({ asks: () => ({ shown: [...asks.shown.keys()], hidden: askBox.hidden }), agent: () => ({ word: agentWord.hidden ? '' : agent.now?.word || 'Thinking', strip: !agentStrip.hidden, keys: [...agent.keys], still: agentStill() }), agentStrip, toggleList, openPlanView, planScene: () => planScene, live: () => live.textContent, draws: ui.draws, layout: ui.layout, rects: () => new Map((ui.frame?.frame.layout.kids || []).map(kid => [kid.item.key, { ...kid.rect }])), path: ui.path.map(node => node.key), level: ui.path.length ? levelOf(ui.path.at(-1)) : 'system', view: canvas.view, canvas, world, frame: ui.frame?.frame, bins: currentBins().map(node => node.dataset.bin), data, enter, goBack, goUp })
+    probe: () => ({ asks: () => ({ shown: [...asks.shown.keys()], hidden: askBox.hidden, open: asks.open, pill: !askPill.hidden }), setAsksOpen, agent: () => ({ word: agentWord.hidden ? '' : agent.now?.word || 'Thinking', strip: !agentStrip.hidden, keys: [...agent.keys], still: agentStill() }), agentStrip, toggleList, openPlanView, planScene: () => planScene, live: () => live.textContent, draws: ui.draws, layout: ui.layout, rects: () => new Map((ui.frame?.frame.layout.kids || []).map(kid => [kid.item.key, { ...kid.rect }])), path: ui.path.map(node => node.key), level: ui.path.length ? levelOf(ui.path.at(-1)) : 'system', view: canvas.view, canvas, world, frame: ui.frame?.frame, bins: currentBins().map(node => node.dataset.bin), data, enter, goBack, goUp })
   };
 }
 

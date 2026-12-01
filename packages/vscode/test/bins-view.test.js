@@ -676,6 +676,31 @@ test('Describe: the file bin shows the pseudocode being written, follows its pro
   } finally { ctx.done(); }
 });
 
+test('Describe again over out-of-date pseudocode: the bin says the new one is being written, the old one stays dimmed', async () => {
+  const ctx = await deepMap();
+  try {
+    await ctx.probe().enter('stage:j0s0', { animate: false });
+    await ctx.probe().enter('step:model.py#fn0_1', { animate: false });
+    const asked = () => ctx.posts.filter(post => post.type === 'map/step').at(-1);
+    const old = { part: 'j0', stage: 'j0s0', position: 3, rev: 1, file: 'model.py', symbol: 'fn0_1', range: [11, 18], current: false, kind: 'function', details: [], sections: [{ title: 'fn0_1', startLine: 11, endLine: 18, pseudocode: 'PURPOSE: Count.\n- Return n' }] };
+    ctx.view.receive({ type: 'map/step', req: asked().req, ...old });
+    await sleep(5);
+    const sheet = () => ctx.root.querySelector('.bn-sheet');
+    const again = sheet().querySelectorAll('button').find(node => node.dataset.bins === 'describe');
+    assert.equal(text(again), 'Describe again');
+    ctx.shell().dispatch('click', { target: again });
+    assert.deepEqual(ctx.posts.at(-1), { type: 'flow', file: 'model.py', line: 11 });
+    assert.ok(sheet().className.includes('describing'), 'the old lines dim');
+    assert.match(text(sheet().querySelector('.bn-describing')), /Writing new pseudocode for model\.py/);
+    assert.match(text(sheet().querySelector('.bn-describe-status')), /^Reading model\.py · \d+ s$/, 'with a running clock');
+    assert.ok(!sheet().querySelectorAll('button').some(node => node.dataset.bins === 'describe'), 'no second Describe again while it is written');
+    assert.equal(sheet().querySelectorAll('.bn-pline').length, 2, 'the old version is still there to read');
+    ctx.view.receive({ type: 'map/describe', req: 0, file: 'model.py', error: 'Claude is not signed in' });
+    assert.match(text(sheet()), /Not written: Claude is not signed in/);
+    assert.ok(sheet().querySelectorAll('button').some(node => text(node) === 'Try again'));
+  } finally { ctx.done(); }
+});
+
 test('a class opens as the extension\'s Inside diagram (step through, parts, look inside), with its methods and pseudocode a click away', async () => {
   const ctx = await deepMap();
   try {
@@ -984,6 +1009,18 @@ test('W4: a step with no card from your agent shows its local draft, labelled, w
   } finally { ctx.done(); }
 });
 
+test('questions already there when the map opens wait in the pill; they do not cover the map', async () => {
+  const ctx = await deepMap();
+  try {
+    const base = { layered: true, bins: true, mapped: true, repo: 'demo', rev: 1, watcher: { mode: 'ollama' } };
+    ctx.view.update({ ...base, questions: [{ id: 1, kind: 'shared-change', text: 'Does fn1() still work?', place: { part: 'j0' }, phrased: false }] });
+    assert.equal(ctx.root.querySelector('.bn-asks').hidden, true);
+    const pill = ctx.root.querySelector('.bn-asks-pill');
+    assert.equal(pill.hidden, false);
+    assert.ok(pill.className.includes('new'), 'the pill pulses');
+  } finally { ctx.done(); }
+});
+
 test('questions from the local agent: a stack of at most 3 that flows in word by word, goes to its place, and settles', async () => {
   const ctx = await deepMap();
   try {
@@ -1002,6 +1039,17 @@ test('questions from the local agent: a stack of at most 3 that flows in word by
     assert.equal(words[3].style.cssText, '--i:3', 'each word in turn');
     assert.match(text(box), /Yamori asks/);
     assert.match(text(cards[0]), /model\.py:12/);
+    assert.equal(text(ctx.root.querySelector('.bn-asks-pill')), 'Yamori asks3', 'a pill in the top bar, with how many');
+    assert.equal(ctx.probe().asks().open, true, 'new questions drop down');
+    ctx.canvas().dispatch('pointerdown', {});
+    assert.equal(box.hidden, true, 'a press on the map folds them away');
+    const pill = ctx.root.querySelector('.bn-asks-pill');
+    assert.equal(pill.getAttribute('aria-expanded'), 'false');
+    ctx.shell().dispatch('click', { target: pill });
+    assert.equal(box.hidden, false, 'the pill opens them again');
+    ctx.shell().dispatch('click', { target: pill });
+    assert.equal(box.hidden, true, 'and folds them');
+    ctx.shell().dispatch('click', { target: pill });
     ctx.view.update({ ...base, questions: [q(4, 'fn1() just changed. Do Stage 1 and Stage 2 still work the way you expect?'), q(3, 'Second?'), q(2, 'Third?')] });
     assert.ok(!ctx.root.querySelector('.bn-asks').querySelectorAll('.bn-ask')[0].className.includes('flowing'), 'the same words do not flow again');
     ctx.view.update({ ...base, questions: [q(4, 'You changed fn1(): do Stage 1 and Stage 2 still behave?', { phrased: true }), q(3, 'Second?')] });
