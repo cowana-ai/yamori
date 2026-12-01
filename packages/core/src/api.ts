@@ -516,7 +516,11 @@ export async function openYamori(options: OpenOptions): Promise<Yamori> {
     const text = readText(rel);
     const graph = await graphWith(rel);
     const record: any = await indexer.extract(rel, text).catch(() => undefined);
-    const defs = record?.defs ?? graph.files[rel]?.defs ?? [];
+    // Definitions plus a script's top-level blocks (new ones between saved blocks get blocks).
+    const defs = [
+      ...(record?.defs ?? graph.files[rel]?.defs ?? []),
+      ...(record?.blocks ?? graph.files[rel]?.blocks ?? []),
+    ];
     const saved = explanations()[rel]?.logic;
     const plan = saved
       ? planBlockRefresh(saved, text, defs)
@@ -574,7 +578,7 @@ export async function openYamori(options: OpenOptions): Promise<Yamori> {
       }
       return explain.get(rel, { detail: 'full' });
     };
-    // Nothing in any block changed (a comment between blocks, blocks moved): no model call.
+    // No block needs writing (a comment between blocks, blocks moved, a block deleted): no model call.
     if (plan.kind === 'same') return save({ ...saved, ...plan.previous });
     const { provider, config } = await registry.resolve(opts.provider);
     const status = await provider.status();

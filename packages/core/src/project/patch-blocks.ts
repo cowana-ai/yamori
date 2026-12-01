@@ -1,5 +1,6 @@
-// Rewrite only the pseudocode blocks whose code changed (block-refresh.ts plans which and
-// where they are now), in batches of up to 4 written at once. With a quick connection,
+// Rewrite only the pseudocode blocks whose code changed, and write new blocks for code added
+// between them (block-refresh.ts plans which and where they are now; deleted blocks are
+// dropped there), in batches of up to 4 written at once. With a quick connection,
 // small blocks go to the quick model first; a batch whose answer fails Yamori's check (a
 // name that is not in the code, a link outside its block) is written again once with the
 // main model. Shared by Describe (api.ts) and the background updates (stages/controller.ts).
@@ -123,9 +124,12 @@ export async function patchBlocks(options: PatchOptions): Promise<PatchResult> {
   };
   const results: any[] = [];
   let model: string | undefined;
+  let failure: { error: unknown } | undefined;
   const queue = batches.map((batch, at) => ({ batch, at }));
+  // A batch that fails on the main model fails the whole patch (nothing is saved), so
+  // no further batch is started; the ones already running finish.
   const worker = async () => {
-    for (let next = queue.shift(); next; next = queue.shift()) {
+    for (let next = queue.shift(); next && !failure; next = queue.shift()) {
       const { batch, at } = next;
       let value: any;
       if (quick && small(batch)) {
@@ -136,13 +140,24 @@ export async function patchBlocks(options: PatchOptions): Promise<PatchResult> {
           value = undefined;
         }
       }
-      value ??= await write(batch, main, at === 0);
+      try {
+        value ??= await write(batch, main, at === 0);
+      } catch (error) {
+        failure ??= { error };
+        queue.length = 0;
+        return;
+      }
       model ??= value?.actualModel || value?.model;
       results[at] = value;
     }
   };
   const parallel = Math.max(1, Math.min(8, options.parallel ?? 6));
   await Promise.all(Array.from({ length: Math.min(parallel, batches.length) }, worker));
+  // The calls made still count (the background budget spends them).
+  if (failure) {
+    const error = failure.error instanceof Error ? failure.error : new Error(String(failure.error));
+    throw Object.assign(error, { calls: counts.calls });
+  }
   const sections = plan.previous.sections.map((section, index) => {
     const at = batches.findIndex((batch) => batch.includes(index));
     return at >= 0 ? (results[at]?.sections?.[index] ?? section) : section;

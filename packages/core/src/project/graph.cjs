@@ -1289,9 +1289,18 @@ function blocksAt(view, start, end = start) {
 // is found again at its new lines). Sections saved before this have no code: they follow
 // the whole file's hash, as before. ---
 const sectionCode = lines => hash(lines.map(line => line.trimEnd()).join('\n')).slice(0, 16);
+// The code between blocks (blank and comment lines left out), so code added there, which
+// no block covers, is noticed: the first block stamps what is before it (before), every
+// block what follows it up to the next block or the end of the file (after).
+const gapCode = lines => sectionCode(lines.filter(line => line.trim() && !/^\s*(?:#|\/\/)/.test(line)));
 function stampSections(text, sections) {
-  const lines = String(text ?? '').split('\n');
-  return (sections || []).map(section => ({ ...section, code: sectionCode(lines.slice(section.startLine - 1, section.endLine)) }));
+  const lines = String(text ?? '').split('\n'), list = sections || [];
+  return list.map((section, index) => ({
+    ...section,
+    code: sectionCode(lines.slice(section.startLine - 1, section.endLine)),
+    ...(index === 0 ? { before: gapCode(lines.slice(0, Math.max(0, section.startLine - 1))) } : {}),
+    after: gapCode(lines.slice(section.endLine, index + 1 < list.length ? Math.max(section.endLine, list[index + 1].startLine - 1) : lines.length)),
+  }));
 }
 // Per section: { fresh, startLine, endLine } now (moved blocks get their new lines).
 function blockFreshness(view, text) {
@@ -1430,4 +1439,4 @@ function planParts(defs, text, startLine = 1, { maxParts = 6, minLines = 25 } = 
   return parts.map(part => ({ ...part, names: named.filter(item => item.line >= part.startLine && item.line <= part.endLine).map(item => item.name).slice(0, 16) }));
 }
 
-module.exports = { stampSections, blockFreshness, shiftLineMap, scriptBlocks, prioritizeFiles, includeSourceFiles, gitInfo, sourceView, sourceLimit, projectNames, tokensOf, formatTokens, blockText, outlineText, definitionOutline, blocksAt, withLock, updateStoreFile, storeDirFor, recordStore, locateProject, listSourceFiles, readInside, scanFolder, searchProject, pseudocodeText, syncMirror, MIRROR, planParts, GRAPH_VERSION, testsFor, VALUE_KINDS, valueKind, blockAt, symbolLinks, tourStep, folderTree, readingPathFor, layoutGrouped, defaultCollapsed, folderOf, GRAMMARS, GRAMMAR_FOR, QUERIES, MAX_FILES, MAX_FILE_BYTES, Indexer, regexExtract, resolveImport, resolutionContext, buildGraph, pageRank, readingPath, graphView, layoutView, folderDepth, skeleton, noteBatches, linksFor, glossaryOf, termPattern, projectContextFor, scanFiles, ProjectStore, isTest };
+module.exports = { stampSections, gapCode, blockFreshness, shiftLineMap, scriptBlocks, prioritizeFiles, includeSourceFiles, gitInfo, sourceView, sourceLimit, projectNames, tokensOf, formatTokens, blockText, outlineText, definitionOutline, blocksAt, withLock, updateStoreFile, storeDirFor, recordStore, locateProject, listSourceFiles, readInside, scanFolder, searchProject, pseudocodeText, syncMirror, MIRROR, planParts, GRAPH_VERSION, testsFor, VALUE_KINDS, valueKind, blockAt, symbolLinks, tourStep, folderTree, readingPathFor, layoutGrouped, defaultCollapsed, folderOf, GRAMMARS, GRAMMAR_FOR, QUERIES, MAX_FILES, MAX_FILE_BYTES, Indexer, regexExtract, resolveImport, resolutionContext, buildGraph, pageRank, readingPath, graphView, layoutView, folderDepth, skeleton, noteBatches, linksFor, glossaryOf, termPattern, projectContextFor, scanFiles, ProjectStore, isTest };

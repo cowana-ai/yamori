@@ -1095,6 +1095,8 @@ test('background pseudocode: one failing file does not stop the others and gets 
     await until(() => tried.filter(rel => rel === 'agents/email/run.py').length === 4 && !ctx.screen.state(ctx.item).changes.background.files.length, 'the retry is done'); await ctx.item.auto.running?.catch(() => {});
     assert.equal(tried.filter(rel => rel === 'agents/email/run.py').length, 4, 'tried twice (each: the quick model, then the main model), then left for Describe');
     assert.deepEqual(ctx.screen.state(ctx.item).changes.background.files, []);
+    // The calls a failed try made are logged and spent from the budget.
+    assert.equal(ctx.item.db.calls().filter(call => /^agents\/email\/run\.py · failed after 2 calls$/.test(call.note || '')).length, 2);
     // The Read panel's updates spend from the same budget, and are logged.
     const uri = { scheme: 'file', fsPath: file('agents/email/inbox.py') };
     const before = ctx.screen.state(ctx.item).changes.background.today;

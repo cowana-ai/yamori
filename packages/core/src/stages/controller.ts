@@ -1050,7 +1050,10 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
         spend(item, (await auto.running)?.calls || 0);
         auto.failures.delete(file);
       } catch (error: any) {
-        // One file failing does not stop the others; it gets one more try later.
+        // One file failing does not stop the others; it gets one more try later. The
+        // calls it made before failing still count.
+        spend(item, Number(error?.calls) || 0);
+        if (error?.calls) try { dbFor(item, false)?.logCall({ trigger: 'system.auto', model: null, estimated: true, note: file + ' · failed after ' + error.calls + ' call' + (error.calls === 1 ? '' : 's'), at: new Date() }); } catch { /* The count is kept. */ }
         auto.error = file + ': ' + (error?.message || String(error));
         const tries = (auto.failures.get(file) || 0) + 1;
         auto.failures.set(file, tries);
