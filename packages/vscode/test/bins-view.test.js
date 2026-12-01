@@ -3,6 +3,7 @@
 const test = require('node:test'), assert = require('node:assert/strict');
 const path = require('node:path');
 const { fakeDocument } = require('./helpers/fake-dom');
+const { budget } = require('./helpers/timing');
 
 const text = node => !node ? '' : typeof node === 'object' && 'text' in node && !node.tagName ? node.text : (node.textContent !== undefined && !node.children?.length ? String(node.textContent) : (node.children || []).map(text).join(''));
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -352,7 +353,7 @@ test('B3: a 155-step job enters a stage in under 80 ms with its steps cached', a
     const took = performance.now() - start;
     assert.match(ctx.crumbs(), /Stage 4$/);
     assert.ok(ctx.bins().length >= 12 && ctx.bins().length <= 16, ctx.bins().length + ' bins');
-    assert.ok(took < 80, 'entered in ' + took.toFixed(1) + ' ms');
+    assert.ok(took < budget(80), 'entered in ' + took.toFixed(1) + ' ms');
   } finally { ctx.done(); }
 });
 
@@ -601,7 +602,7 @@ test('B7: a 12-job system paints in under 150 ms with under 300 DOM nodes; a lev
     assert.ok(ctx.bins().length <= 12 && ctx.bins().some(node => node.dataset.bin.startsWith('group:')), 'over the soft cap of 9, grouped');
     const nodes = countNodes(ctx.root.querySelector('.st-world-html'));
     assert.ok(nodes <= 300, nodes + ' DOM nodes in the map');
-    assert.ok(took < 150, 'painted in ' + took.toFixed(1) + ' ms');
+    assert.ok(took < budget(150), 'painted in ' + took.toFixed(1) + ' ms');
   } finally { ctx.done(); }
   // The biggest level: 16 stages (grouped to ≤12) and a 155-step stage (grouped to ≤16), siblings included.
   const deep = await deepMap({ stages: 16, per: 30 });
