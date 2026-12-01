@@ -23,7 +23,7 @@ function sandbox() {
     done() {
       if (before === undefined) delete process.env.YAMORI_HOME;
       else process.env.YAMORI_HOME = before;
-      fs.rmSync(dir, { recursive: true, force: true });
+      fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     },
   };
 }

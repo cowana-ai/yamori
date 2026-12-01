@@ -385,6 +385,17 @@ async function gitCommit(filePath) {
     directory = parent;
   }
 }
+// Windows refuses a rename onto a file another process has open (EPERM, EACCES, EBUSY)
+// for a moment: try again briefly before giving up.
+async function renameWithRetry(from, to) {
+  for (let attempt = 0; ; attempt++) {
+    try { await fs.rename(from, to); return; }
+    catch (error) {
+      if (process.platform !== 'win32' || attempt >= 20 || !['EPERM', 'EACCES', 'EBUSY'].includes(error?.code)) throw error;
+      await new Promise(resolve => setTimeout(resolve, 5 * (attempt + 1)));
+    }
+  }
+}
 function sectionHash(source, section) {
   const lines = linesOf(source?.fullText ?? source?.text ?? '');
   const base = source?.fullText ? 0 : (source?.startLine || 1) - 1;
@@ -437,7 +448,7 @@ class LocalCache {
     const next = previous.catch(() => {}).then(async () => {
       await fs.mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
       const temp = file + '.' + randomUUID() + '.tmp';
-      try { await fs.writeFile(temp, JSON.stringify(value), { mode: 0o600 }); await fs.rename(temp, file); }
+      try { await fs.writeFile(temp, JSON.stringify(value), { mode: 0o600 }); await renameWithRetry(temp, file); }
       finally { await fs.unlink(temp).catch(() => {}); }
     });
     this.writes.set(file, next);

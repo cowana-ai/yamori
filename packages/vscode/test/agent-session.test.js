@@ -17,7 +17,7 @@ async function standing() {
   server.initialize({ name: 'claude-code' });
   await server.call('list_files', {});
   const located = await project.locateProject(root, cache);
-  return { temp, root, cache, server, store: located.dir, cleanup: () => fs.rmSync(temp, { recursive: true, force: true }) };
+  return { temp, root, cache, server, store: located.dir, cleanup: () => fs.rmSync(temp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }) };
 }
 
 test('the terminal agent reads what the founder is looking at, saves plans onto the canvas, and shows things in Yamori', async () => {
@@ -82,7 +82,7 @@ test('one persistent agent session per project: started once with Yamori\'s tool
     const again = stub.exports.createAgentSessions(context, api, { find: async () => '/usr/local/bin/claude' });
     await again.open(entry);
     assert.equal(created.length, 2); assert.match(created[1].options.shellArgs.join(' '), new RegExp('--resume ' + id));
-  } finally { fs.rmSync(home, { recursive: true, force: true }); }
+  } finally { fs.rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
 });
 
 test('an approved plan leaves the canvas for history when the terminal agent calls done', async () => {
@@ -142,5 +142,5 @@ test('Chat opens even when the chosen AI has no terminal CLI: another installed 
     const none = stub.exports.createAgentSessions(context, api, { find: async () => { throw new Error('not found'); } });
     await assert.rejects(none.open({ root: { fsPath: path.join(home, 'other'), toString: () => 'file://other' } }), /No agent CLI is installed/);
     assert.match(errors[0], /could not open your agent in the terminal\. No agent CLI is installed: Cursor needs `cursor-agent`/);
-  } finally { fs.rmSync(home, { recursive: true, force: true }); }
+  } finally { fs.rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
 });

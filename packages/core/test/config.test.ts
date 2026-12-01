@@ -50,7 +50,7 @@ test('a missing or broken file reads as {}; writes merge, remove undefined keys 
       assert.equal(fs.statSync(path.dirname(file)).mode & 0o777, 0o700);
     }
   } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 

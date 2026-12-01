@@ -1108,10 +1108,21 @@ const SCAN_SKIP = new Set(['node_modules', '.git', '.venv', 'venv', 'env', 'dist
 const indexFile = cacheRoot => path.join(cacheRoot, 'projects', 'index.json');
 const realOr = async value => { try { return await fs.realpath(value); } catch { return path.resolve(value); } };
 async function readJsonFile(file) { try { return JSON.parse(await fs.readFile(file, 'utf8')); } catch { return undefined; } }
+// Windows refuses a rename onto a file another process has open (EPERM, EACCES, EBUSY)
+// for a moment: try again briefly before giving up.
+async function renameWithRetry(from, to) {
+  for (let attempt = 0; ; attempt++) {
+    try { await fs.rename(from, to); return; }
+    catch (error) {
+      if (process.platform !== 'win32' || attempt >= 20 || !['EPERM', 'EACCES', 'EBUSY'].includes(error?.code)) throw error;
+      await new Promise(resolve => setTimeout(resolve, 5 * (attempt + 1)));
+    }
+  }
+}
 async function writeJsonFile(file, value) {
   await fs.mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
   const temp = file + '.' + crypto.randomUUID() + '.tmp';
-  try { await fs.writeFile(temp, JSON.stringify(value), { mode: 0o600 }); await fs.rename(temp, file); }
+  try { await fs.writeFile(temp, JSON.stringify(value), { mode: 0o600 }); await renameWithRetry(temp, file); }
   finally { await fs.unlink(temp).catch(() => {}); }
 }
 // A short exclusive lock for read-modify-write of shared store files.

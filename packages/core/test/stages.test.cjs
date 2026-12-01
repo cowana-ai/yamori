@@ -307,7 +307,7 @@ test('vault: readable system, part and step notes; managed parts rewritten, your
     const merged = mergeNote('---\ntags: [agent]\nname: X\n---\nhello', { front: { type: 'step', name: 'Y' }, managed: 'M' });
     assert.deepEqual(parseNote(merged).front, { tags: ['agent'], name: 'Y', type: 'step' });
     assert.match(merged, /<!-- yamori:end -->\n\nhello$/);
-  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+  } finally { fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
 });
 
 test('steer: previews with the main model on the stage\'s own code, rejects edits outside it, and applies or undoes atomically', { skip }, async () => {
@@ -727,7 +727,7 @@ test('vault: an Inside note per class, with its flow as a diagram, step by step,
     vault.syncSystem(ctx.db, ctx.graph, { notes: ctx.notes, anatomy: { 'agent/actor.py#Runner': anatomy['agent/actor.py#Runner'] } });
     assert.ok(!fs.existsSync(path.join(vault.dir, 'Inside', 'Toolbox.md')));
     assert.ok(fs.existsSync(path.join(vault.dir, '_archive', 'Inside', 'Toolbox.md')));
-  } finally { fs.rmSync(root, { recursive: true, force: true }); ctx.db.close?.(); }
+  } finally { fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); ctx.db.close?.(); }
 });
 
 test('vault: a sync never overwrites a name typed in Obsidian, and editing other front-matter keys is not a rename', { skip }, async () => {
@@ -749,5 +749,5 @@ test('vault: a sync never overwrites a name typed in Obsidian, and editing other
     vault.syncSystem(ctx.db, ctx.graph, { notes: ctx.notes });
     assert.match(fs.readFileSync(planFile, 'utf8'), /\nname: Think ahead\n/);
     assert.deepEqual(vault.renames(ctx.db, workflowId), [{ stageId: 'plan', name: 'Think ahead' }]);
-  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+  } finally { fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
 });

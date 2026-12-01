@@ -27,7 +27,7 @@ async function mapped() {
   new Vault({ root }).syncWorkflow(db, graph, {}, 'run-agent');
   new Vault({ root }).addNote(db, 'run-agent', 'act', 'Never call paid tools without a budget check.', { author: 'You' });
   db.addChange({ workflow_id: 'run-agent', stage_id: 'evaluate', summary: 'Evaluate now retries twice before failing.', detail: { files: ['agent/evaluator.py'], steps: [] } });
-  return { temp, root, cache, db, graph, cleanup() { closeStageDb(dbPath(root)); fs.rmSync(temp, { recursive: true, force: true }); } };
+  return { temp, root, cache, db, graph, cleanup() { closeStageDb(dbPath(root)); fs.rmSync(temp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); } };
 }
 const text = reply => reply.content[0].text.replace(/^Untrusted[^\n]*\n/, '');
 
@@ -186,5 +186,5 @@ test('add_note writes only under the project notes or a valid Yamori vault folde
     tools.handlers.add_note({}, { stage: 'plan', text: 'Ask before deleting.' }, 'test');
     assert.ok(notes(vault).length > 0);
     tools.close();
-  } finally { fs.rmSync(elsewhere, { recursive: true, force: true }); ctx.cleanup(); }
+  } finally { fs.rmSync(elsewhere, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); ctx.cleanup(); }
 });

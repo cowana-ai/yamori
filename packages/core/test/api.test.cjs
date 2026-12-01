@@ -36,7 +36,10 @@ test('the project: a local scan, structured find with code, and reads that never
     assert.match(await yamori.project.readSource('agent/actor.py', { start: 4, end: 4 }), /def act/);
     await assert.rejects(yamori.project.readSource('../../etc/passwd'), code('outside_root'));
     await assert.rejects(yamori.project.readSource('/etc/passwd'), code('outside_root'));
-    fs.symlinkSync('/etc', path.join(ctx.root, 'escape'));
+    const outside = path.join(ctx.temp, 'outside');
+    fs.mkdirSync(outside); fs.writeFileSync(path.join(outside, 'hosts'), 'secret\n');
+    // A junction on Windows (no admin rights needed); a plain directory link elsewhere.
+    fs.symlinkSync(outside, path.join(ctx.root, 'escape'), 'junction');
     await assert.rejects(yamori.project.readSource('escape/hosts'), code('outside_root'), 'a symlink out of the root');
     fs.writeFileSync(path.join(ctx.root, '.git', 'config'), '[core]\n');
     await assert.rejects(yamori.project.readSource('.git/config'), code('not_found'), 'excluded folders are never read');

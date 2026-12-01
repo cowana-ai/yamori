@@ -84,11 +84,22 @@ function mergeNote(existing: any, { front, managed, defaultFree = '\n\n' + NOTES
 }
 
 function readFile(file: any) { try { return fs.readFileSync(file, 'utf8'); } catch { return undefined; } }
+// Windows refuses a rename onto a file another process has open (EPERM, EACCES, EBUSY)
+// for a moment: try again briefly (about 2 s in all) before giving up.
+function renameWithRetry(from: string, to: string) {
+  for (let attempt = 0; ; attempt++) {
+    try { fs.renameSync(from, to); return; }
+    catch (error: any) {
+      if (process.platform !== 'win32' || attempt >= 20 || !['EPERM', 'EACCES', 'EBUSY'].includes(error?.code)) { try { fs.unlinkSync(from); } catch { /* Gone already. */ } throw error; }
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5 * (attempt + 1));
+    }
+  }
+}
 function writeIfChanged(file: any, text: any) {
   if (readFile(file) === text) return false;
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const temp = file + '.' + process.pid + '.' + Date.now() + '.tmp';
-  fs.writeFileSync(temp, text); fs.renameSync(temp, file);
+  fs.writeFileSync(temp, text); renameWithRetry(temp, file);
   return true;
 }
 function listMarkdown(dir: any) {

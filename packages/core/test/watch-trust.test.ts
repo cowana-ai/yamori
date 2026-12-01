@@ -265,7 +265,7 @@ test('the local note update keeps pinned sentences and founder notes; a valid "s
 
 test('a commit is seen once: its files are marked and later workflows hear it', { skip }, async () => {
   const ctx = await mapped();
-  fs.rmSync(path.join(ctx.root, '.git'), { recursive: true, force: true });
+  fs.rmSync(path.join(ctx.root, '.git'), { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   const run = (...args: string[]) =>
     execFileSync('git', args, {
       cwd: ctx.root,

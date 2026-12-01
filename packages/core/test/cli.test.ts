@@ -127,7 +127,7 @@ test('usage: --version, --help, no command, unknown commands and bad flags', () 
     assert.deepEqual(parseEntry('main.py'), { file: 'main.py' });
     assert.deepEqual(parseEntry('C:\\repo\\main.py'), { file: 'C:\\repo\\main.py' });
   } finally {
-    fs.rmSync(home, { recursive: true, force: true });
+    fs.rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 
@@ -272,7 +272,7 @@ test('config: path, set, get; bad values are refused; the file is 0600', () => {
     assert.equal(cli(home, ['config', 'get', 'model']).code, 1);
     if (posix) assert.equal(fs.statSync(file).mode & 0o777, 0o600);
   } finally {
-    fs.rmSync(home, { recursive: true, force: true });
+    fs.rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 
@@ -352,7 +352,7 @@ test('mcp install: prints, registers and removes through the agent CLIs and Curs
       other: { command: 'x' },
     });
   } finally {
-    fs.rmSync(home, { recursive: true, force: true });
+    fs.rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 

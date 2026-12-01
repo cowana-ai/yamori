@@ -22,7 +22,7 @@ say({type:'assistant',message:{content:[{type:'text',text:answer.slice(0,12)}]}}
 say({type:'assistant',message:{content:[{type:'text',text:answer.slice(12)}]}});
 say(${fail ? `{type:'result',subtype:'error',is_error:true,result:${JSON.stringify(fail)}}` : `{type:'result',subtype:'success',is_error:false,result:answer,session_id:'5f0c1e2a-0000-4000-8000-000000000001',usage:{inputTokens:900,outputTokens:40}}`});`);
   const runs = async () => (await fs.readFile(log, 'utf8').catch(() => '')).trim().split('\n').filter(Boolean).map(line => JSON.parse(line));
-  return { dir, binary, runs, close: () => fs.rm(dir, { recursive: true, force: true }) };
+  return { dir, binary, runs, close: () => fs.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }) };
 }
 
 test('Cursor answers read-only in Ask mode, with the schema in the prompt and a fenced reply parsed as JSON', async () => {
@@ -76,10 +76,13 @@ test('Cursor: an older CLI without Ask mode is refused for read-only work, error
 test('Cursor setup: found in ~/.local/bin, sign-in read from cursor-agent status, models from its list, no effort levels', async () => {
   const cursor = await fakeCursor();
   try {
+    // The macOS/Linux lookup (~/.local/bin, executable bit): only where the file system has one.
+    if (process.platform !== 'win32') {
     const home = path.join(cursor.dir, 'home'), bin = path.join(home, '.local', 'bin');
     await fs.mkdir(bin, { recursive: true }); await fs.writeFile(path.join(bin, 'cursor-agent'), '#!/bin/sh\n'); await fs.chmod(path.join(bin, 'cursor-agent'), 0o755);
     assert.equal(await engine.findCLI('cursor', '', { platform: 'darwin', env: { PATH: '' }, home }), path.join(bin, 'cursor-agent'));
     await assert.rejects(engine.findCLI('cursor', '', { platform: 'darwin', env: { PATH: '' }, home: path.join(cursor.dir, 'nobody') }), error => /Cursor was not found/.test(error.message) && !/ChatGPT/.test(error.message));
+    }
     const status = await engine.providerStatus('cursor', cursor.binary, { fresh: true });
     assert.equal(status.ready, true); assert.equal(status.signedIn, true); assert.equal(status.account, 'reader@example.com');
     const models = await engine.listModels('cursor', cursor.binary);

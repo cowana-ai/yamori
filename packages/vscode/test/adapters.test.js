@@ -83,7 +83,7 @@ test("the user's provider, model, effort and program paths are written through t
     for (const fn of api.listeners) fn({ affectsConfiguration: (key) => key === 'yamori.claudePath' });
     assert.equal(readGlobalConfig().providerPaths, undefined, 'clearing the setting clears the mirror');
   } finally {
-    fs.rmSync(home, { recursive: true, force: true });
+    fs.rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 

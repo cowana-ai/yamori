@@ -379,6 +379,6 @@ test('the bundle has no npm packages inside, activates like the source, and rend
     );
     assert.deepEqual(await talk(launcher, ['--root', project], requests), fromSource);
   } finally {
-    await fs.rm(temp, { recursive: true, force: true });
+    await fs.rm(temp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });

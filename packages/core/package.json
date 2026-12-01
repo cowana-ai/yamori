@@ -40,7 +40,7 @@
   "scripts": {
     "gen": "node scripts/gen-prompts.mjs",
     "pretest": "npm run gen",
-    "test": "node --test \"test/**/*.test.cjs\" \"test/**/*.test.ts\"",
+    "test": "node --test --test-force-exit \"test/**/*.test.cjs\" \"test/**/*.test.ts\"",
     "pretypecheck": "npm run gen",
     "typecheck": "tsc -p tsconfig.json",
     "prebuild": "npm run gen",

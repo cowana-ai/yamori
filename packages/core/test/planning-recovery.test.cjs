@@ -37,7 +37,7 @@ if(m.method==='turn/start'){send({id:m.id,result:{}});send({method:'item/complet
         assert.equal(turns[1].params.input[0].text, 'Next question');
         assert.ok(!calls.some(call => /interrupt|archive/.test(call.method || '')), 'never interrupts the existing writer');
       }
-    } finally { session.dispose(); await fs.rm(root, { recursive: true, force: true }); }
+    } finally { session.dispose(); await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
   });
 }
 

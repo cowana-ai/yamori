@@ -21,7 +21,7 @@ async function mapped() {
   const graph = await project.scanFolder(root, undefined, new project.Indexer());
   const db = openStageDb(dbPath(root));
   await stages.generateWorkflow({ db, graph, notes: { files: {} }, explanations: {}, entryFile: 'main.py', entrySymbol: 'run_agent', request: async () => ({ raw: JSON.stringify(STAGES), usage: { input: 1, output: 1 } }), run: createRun(db), provider: 'claude', model: 'm' });
-  return { root, db, graph, cleanup() { closeStageDb(dbPath(root)); fs.rmSync(temp, { recursive: true, force: true }); } };
+  return { root, db, graph, cleanup() { closeStageDb(dbPath(root)); fs.rmSync(temp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); } };
 }
 
 test('map/system: the parts and one part\'s stage cards, small', { skip }, async () => {

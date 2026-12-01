@@ -74,7 +74,7 @@ test('a clean setup is lite: nothing is downloaded, written or started', async (
     assert.equal(calls.length, 0, 'lite never starts a model process');
     assert.deepEqual(gates.calls, [], 'lite does not even measure the machine');
   } finally {
-    fs.rmSync(home, { recursive: true, force: true });
+    fs.rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 
@@ -127,7 +127,7 @@ test('the model download needs consent, shows progress and aborts on a bad check
     assert.equal(installedModel('qwen3-4b', home), undefined, 'the real catalog entry wants its own size and sum');
     await assert.rejects(downloadModel('my-model', { consent: true, home }), /not a model Yamori can download/);
   } finally {
-    fs.rmSync(home, { recursive: true, force: true });
+    fs.rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 
@@ -166,7 +166,7 @@ test('BYO and catalog models are found; llama-server is started with --jinja on 
     assert.equal(calls.length, 1, 'one server, reused');
     agent.stop();
   } finally {
-    fs.rmSync(home, { recursive: true, force: true });
+    fs.rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 

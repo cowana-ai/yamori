@@ -12,6 +12,14 @@ import test from 'node:test';
 import { Client } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 
+// A folder outside the project, linked in as escape/ (a junction on Windows, which needs no
+// admin rights): reading through it must be refused.
+const linkOutside = (ctx: any) => {
+  const outside = path.join(ctx.temp, 'outside');
+  fs.mkdirSync(outside, { recursive: true });
+  fs.writeFileSync(path.join(outside, 'hosts'), 'secret\n');
+  fs.symlinkSync(outside, path.join(ctx.root, 'escape'), 'junction');
+};
 const require = createRequire(import.meta.url);
 require('./helpers/user-dir.cjs');
 const { mapped, mappedMulti } = require('./helpers/mapped.cjs');
@@ -303,7 +311,7 @@ test('errors: no map, unknown stage, ambiguous part, paths outside the root, an 
     multi.cleanup();
   }
   const ctx = await mapped();
-  fs.symlinkSync('/etc', path.join(ctx.root, 'escape'));
+  linkOutside(ctx);
   // 30 agent notes in the last hour, and a propose_change a moment ago.
   const db = openStageDb(dbPath(ctx.root), { source: 'mcp' });
   db.transaction(() => {

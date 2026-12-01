@@ -576,13 +576,31 @@ function fromChangeRow(value: any) {
 // One open handle per file inside a process. `source` names the process (extension,
 // mcp, cli, serve) on the events its writes record.
 const open = new Map();
+// One handle per database file, however its path is spelled: a symlinked or 8.3 short
+// folder (Windows' RUNNER~1, macOS' /var → /private/var) and, on Windows, any case.
+const handleKeys = new Map<string, string>();
+function handleKey(file: any) {
+  if (file === ':memory:') return file;
+  const known = handleKeys.get(file);
+  if (known) return known;
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const real = path.join(fs.realpathSync.native(path.dirname(file)), path.basename(file));
+    const key = process.platform === 'win32' ? real.toLowerCase() : real;
+    handleKeys.set(file, key);
+    return key;
+  } catch {
+    return file;
+  }
+}
 function openStageDb(file: any, { source }: { source?: string } = {}) {
-  let db = open.get(file);
-  if (!db) { db = new StageDb(file, source ? { source } : {}); if (file !== ':memory:') open.set(file, db); }
+  const key = handleKey(file);
+  let db = open.get(key);
+  if (!db) { db = new StageDb(file, source ? { source } : {}); if (file !== ':memory:') open.set(key, db); }
   else if (source && SOURCES.includes(source)) db.source = source;
   return db;
 }
-function closeStageDb(file: any) { open.get(file)?.close(); open.delete(file); }
+function closeStageDb(file: any) { const key = handleKey(file); open.get(key)?.close(); open.delete(key); }
 
 export {
   behaviors,

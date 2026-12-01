@@ -17,7 +17,7 @@ const STAGES = { stages: [
 async function mapped({ map = true } = {}) {
   const temp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'yamori-api-'))), root = path.join(temp, 'repo'), home = path.join(temp, 'home');
   fs.cpSync(FIXTURE, root, { recursive: true }); fs.mkdirSync(path.join(root, '.git'));
-  const ctx = { temp, root, home, cleanup() { closeStageDb(dbPath(root)); fs.rmSync(temp, { recursive: true, force: true }); } };
+  const ctx = { temp, root, home, cleanup() { closeStageDb(dbPath(root)); fs.rmSync(temp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); } };
   if (!map) return ctx;
   const graph = await project.scanFolder(root, undefined, new project.Indexer());
   const db = openStageDb(dbPath(root));
@@ -49,7 +49,7 @@ async function mappedMulti() {
     new Vault({ root }).syncWorkflow(db, graph, {}, id);
   }
   db.setLinks([{ from: 'triage-loop', to: 'score-leads', label: 'hands leads to' }]);
-  return { temp, root, home, db, graph, cleanup() { closeStageDb(dbPath(root)); fs.rmSync(temp, { recursive: true, force: true }); } };
+  return { temp, root, home, db, graph, cleanup() { closeStageDb(dbPath(root)); fs.rmSync(temp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); } };
 }
 
 module.exports = { mapped, mappedMulti, STAGES };

@@ -48,7 +48,7 @@ test('the npx form: each CLI replaces its yamori entry, Cursor is edited in plac
       other: { command: 'x' },
     });
   } finally {
-    fs.rmSync(home, { recursive: true, force: true });
+    fs.rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 

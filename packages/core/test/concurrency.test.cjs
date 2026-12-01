@@ -101,7 +101,7 @@ test('two processes opening a v3 (0.28) file at once leave it at v4, migrated ex
         assert.ok(db.all("SELECT name FROM pragma_table_info('changes')").some(column => column.name === 'by'));
         assert.equal(db.lastEventSeq(), 0);
       } finally { db.close(); }
-    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+    } finally { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
   }
 });
 
@@ -117,7 +117,7 @@ test('a map a newer Yamori forbids this one to write opens read-only and says wh
       assert.deepEqual(db.workflows().map(item => item.id), ['train'], 'reads still work');
       assert.throws(() => db.setMeta('x', '1'), error => error.code === 'schema_too_new' && /Update Yamori/.test(error.hint));
     } finally { db.close(); }
-  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  } finally { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
 });
 
 test('a write still blocked after the busy timeout and two retries fails as busy, without running twice', { skip }, () => {
@@ -134,7 +134,7 @@ test('a write still blocked after the busy timeout and two retries fails as busy
     holder.exec('COMMIT');
     assert.equal(writeTransaction(writer, () => { ran++; return 'ok'; }), 'ok');
     assert.equal(ran, 1);
-  } finally { holder.close(); writer.close(); fs.rmSync(dir, { recursive: true, force: true }); }
+  } finally { holder.close(); writer.close(); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
 });
 
 test('events: kept to the last 2,000; a process hears other connections, never its own writes', { skip }, async () => {
@@ -153,5 +153,5 @@ test('events: kept to the last 2,000; a process hears other connections, never i
     other.transaction(() => { for (let i = 0; i < EVENTS_KEPT + 50; i++) other.event('note-added', { workflow_id: 'train', stage_id: 's' + i }); });
     const count = Number(other.get('SELECT COUNT(*) AS n FROM events').n);
     assert.equal(count, EVENTS_KEPT);
-  } finally { own.close(); other.close(); fs.rmSync(dir, { recursive: true, force: true }); }
+  } finally { own.close(); other.close(); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
 });

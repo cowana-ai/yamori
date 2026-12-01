@@ -20,7 +20,7 @@ const value = { title: 'Two functions', summary: 'Returns two numbers.', section
 
 async function temp() {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'yamori-migrate-'));
-  return { old: path.join(dir, 'globalStorage', 'cowana-ai.yamori', 'cache'), shared: path.join(dir, 'home', 'cache'), cleanup: () => fs.rm(dir, { recursive: true, force: true }) };
+  return { old: path.join(dir, 'globalStorage', 'cowana-ai.yamori', 'cache'), shared: path.join(dir, 'home', 'cache'), cleanup: () => fs.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }) };
 }
 
 test('an existing explanation is still an exact hit after the cache moves to ~/.yamori/cache, and the old copy stays', async () => {

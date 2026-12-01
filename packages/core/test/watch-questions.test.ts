@@ -345,6 +345,6 @@ test('at most 3 open; dismissed questions stay away a week; a kind dismissed twi
     assert.equal(questions.get(ids[1]!)?.status, 'asked');
   } finally {
     store.close();
-    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });

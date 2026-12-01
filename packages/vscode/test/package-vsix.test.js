@@ -44,6 +44,6 @@ test('the staged VSIX manifest keeps the Marketplace ID cowana-ai.yamori and shi
     await fs.access(path.join(dir, repoManifest.main));
     assert.equal(path.basename(PACKAGE_DIR), 'vscode');
   } finally {
-    await fs.rm(dir, { recursive: true, force: true });
+    await fs.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });

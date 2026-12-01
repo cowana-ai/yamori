@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
+import { pathToFileURL } from 'node:url';
 
 const CORE = path.join(import.meta.dirname, '..');
 
@@ -23,7 +24,8 @@ test('the binary embeds every tree-sitter asset core ships', () => {
 
 test('the Homebrew formula points each platform at its release file and sum', async () => {
   const script = path.join(CORE, 'scripts', 'homebrew-formula.mjs');
-  const { formula } = await import(script);
+  // A file URL: a Windows path is not a valid import specifier.
+  const { formula } = await import(pathToFileURL(script).href);
   const hash = (n: number) => String(n).repeat(64);
   const files = ['darwin-arm64', 'darwin-x64', 'linux-arm64', 'linux-x64', 'windows-x64'];
   const sums = files
