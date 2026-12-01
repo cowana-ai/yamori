@@ -208,6 +208,11 @@ body.vscode-high-contrast .st-bins .bn-bin.bn-dim { opacity: .5; background-imag
 .st-bins .bn-t-op { color: var(--bn-muted); }
 .st-bins .bn-t-note { color: var(--bn-muted); font-style: italic; }
 .st-bins .bn-t-math { font-style: italic; color: var(--bn-t-var); }
+.st-bins .bn-math math { font-size: 1.08em; }
+.st-bins .bn-math.display { display: block; margin: 4px 0; }
+/* A FORMULA line is read as an equation: full-size fractions and sums, a little larger. */
+.st-bins .bn-math.formula math { math-style: normal; font-size: 1.2em; vertical-align: middle; }
+.st-bins .bn-ic { font: .92em var(--bn-mono); padding: 0 4px; border-radius: 3px; background: color-mix(in srgb, var(--bn-ink) 8%, transparent); }
 body[data-palette="paper"] .st-bins { --bn-t-key: var(--read-ink); --bn-t-flow: var(--read-ink); --bn-t-fn: var(--read-ink); --bn-t-var: var(--read-ink); --bn-t-type: var(--read-ink); --bn-t-str: var(--read-ink); --bn-t-num: var(--read-ink); }
 body[data-palette="paper"] .st-bins .bn-t-var, body[data-palette="paper"] .st-bins .bn-t-fn { text-decoration: underline dotted color-mix(in srgb, var(--read-ink) 35%, transparent); text-underline-offset: 3px; }
 .st-bins .bn-describing { display: flex; flex-direction: column; gap: 10px; padding: 14px 2px; max-width: 80ch; }
@@ -771,7 +776,9 @@ function createBinsView(env) {
       ui.search.counts.has(item.key) ? h('span', { class: 'bn-badge found' }, ui.search.counts.get(item.key) + ' found') : undefined,
       plannedCount(item) ? h('span', { class: 'bn-badge planned', title: 'Plan steps that will change it' }, plannedCount(item) + ' planned') : undefined,
       item.here ? h('span', { class: 'bn-badge here' }, 'here') : undefined,
-      item.stale ? h('span', { class: 'bn-badge stale' }, 'Needs update') : undefined,
+      item.stale && (item.kind === 'job' || item.kind === 'stage') && item.part
+        ? h('button', { type: 'button', class: 'bn-badge stale bn-update', data: { bins: 'update', part: item.part, ...(item.kind === 'stage' ? { stage: item.stage } : {}) }, disabled: !!shell().busy, title: 'The code changed since this was described. Update rewrites only the steps whose code changed (one quick AI request per stage).' }, shell().busy ? 'Updating…' : 'Needs update · Update')
+        : item.stale ? h('span', { class: 'bn-badge stale' }, 'Needs update') : undefined,
       item.pinned && !item.pending && !item.here ? h('span', { class: 'bn-badge' }, 'pinned') : undefined);
   }
   const kicker = item => item.kind === 'flow' ? item.kicker : item.method ? 'Method' : item.kind === 'part' ? 'Class' : item.kind === 'job' ? 'Job' : item.kind === 'stage' ? 'Stage ' + (item.index + 1) : item.kind === 'step' ? (item.shape === 'class' ? 'Class' : item.shape === 'method' ? 'Method' : 'Step ' + (item.index + 1)) : item.kind === 'group' ? (item.level === 'system' ? 'Jobs' : item.level === 'job' ? 'Stages' : 'Steps') : item.kind === 'shared' ? 'Shared code' : '';
@@ -853,13 +860,43 @@ function createBinsView(env) {
   // Pseudocode in colour: keys, flow words, calls, names, types, strings, numbers, notes
   // (pseudoTokens), with **emphasis**; one inline span so a flex row keeps it whole.
   const textNode = value => (env.doc || el.ownerDocument).createTextNode(String(value));
-  function rich(parent, value) {
-    const line = h('span', { class: 'bn-code' });
-    String(value ?? '').split(/\*\*([^*\n]{1,100})\*\*/).forEach((part, index) => {
+  // Math as in the Read panel: $…$, $$…$$, \(…\) and \[…\] through KaTeX (MathML, so no
+  // fonts or styles to load); a FORMULA written as bare LaTeX is all math. Without KaTeX
+  // (tests, a page without it) the TeX shows as plain italic text, never with its $.
+  const MATH = /(?<!\\)\$\$([^$]+)\$\$|(?<!\\)\$([^$\n]+)\$|\\\[([\s\S]+?)\\\]|\\\(([^\n]+?)\\\)/g;
+  function mathEl(tex, display, formula = false) {
+    if (typeof katex !== 'undefined' && typeof DOMParser === 'function') {
+      try {
+        const markup = katex.renderToString(tex, { output: 'mathml', displayMode: display, throwOnError: true, trust: false, strict: 'ignore', maxExpand: 100, maxSize: 10 });
+        const math = new DOMParser().parseFromString(markup, 'text/html').querySelector('math');
+        if (math) { const box = h('span', { class: 'bn-math' + (display ? ' display' : '') + (formula ? ' formula' : '') }); box.append((env.doc || el.ownerDocument).importNode(math, true)); return box; }
+      } catch { /* Shown as text below. */ }
+    }
+    return h('span', { class: 'bn-t-math' }, tex);
+  }
+  // Plain text: **emphasis**, `code`, and the pseudocode colours.
+  function plainInto(line, value) {
+    value.split(/\*\*([^*\n]{1,100})\*\*/).forEach((part, index) => {
       const into = index % 2 ? h('strong', {}) : line;
-      for (const token of pseudoTokens(part)) into.append(token.kind ? h('span', { class: 'bn-t-' + token.kind }, token.text) : textNode(token.text));
+      part.split(/`([^`\n]{1,120})`/).forEach((bit, at) => {
+        if (at % 2) { into.append(h('code', { class: 'bn-ic' }, bit)); return; }
+        for (const token of pseudoTokens(bit)) into.append(token.kind ? h('span', { class: 'bn-t-' + token.kind }, token.text) : textNode(token.text));
+      });
       if (into !== line) line.append(into);
     });
+  }
+  function rich(parent, value) {
+    const line = h('span', { class: 'bn-code' });
+    let text = String(value ?? '');
+    const bare = /^(\s*FORMULA:\s*)(.+)$/.exec(text), formula = !!bare;
+    if (bare && !bare[2].includes('$') && /\\[A-Za-z]+/.test(bare[2])) text = bare[1] + '$' + bare[2] + '$';
+    let offset = 0;
+    for (const match of text.matchAll(MATH)) {
+      plainInto(line, text.slice(offset, match.index));
+      line.append(mathEl(match[1] || match[2] || match[3] || match[4], !!(match[1] || match[3]), formula));
+      offset = match.index + match[0].length;
+    }
+    plainInto(line, text.slice(offset));
     parent.append(line);
     return parent;
   }
@@ -1203,6 +1240,11 @@ function createBinsView(env) {
     notices.replaceChildren(...[st.error ? h('p', { class: 'bn-notice error', role: 'alert' }, st.error) : undefined,
       st.notice ? h('p', { class: 'bn-notice' }, st.notice) : undefined,
       st.busy ? h('p', { class: 'bn-notice', role: 'status' }, st.busy) : undefined].filter(Boolean));
+    // Update buttons follow the work in progress without a redraw.
+    for (const button of el.querySelectorAll?.('.bn-update') || []) {
+      button.disabled = !!st.busy;
+      button.replaceChildren(textNode(st.busy ? 'Updating…' : 'Needs update · Update'));
+    }
     const jobs = partsList(), pending = jobs.reduce((n, part) => n + (Number(part.pending) || 0), 0), node = ui.path.at(-1);
     where.textContent = [st.repo || 'This project', node ? levelWords(node) : 'System · ' + plural(jobs.length, 'job'), pending ? pending + ' pending' : ''].filter(Boolean).join('  ·  ');
     canvas.el.setAttribute('aria-label', 'Map of ' + (node ? node.title : st.repo || 'the system') + ', ' + (node ? levelOf(node) : 'system') + ' level');
@@ -1765,6 +1807,11 @@ function createBinsView(env) {
       else if (what === 'codeDiff') send('diff', { id: Number(target.dataset.id), file: target.dataset.file, line: Number(target.dataset.line) || 1 });
       else if (what === 'loadDiff') { const part = ui.path.find(node => node.part)?.part; if (part) send('map/change', { req: ++seq, part, id: Number(target.dataset.id) }); }
       else if (what === 'review') review(target.dataset.key);
+      else if (what === 'update') {
+        if (target.dataset.stage) send('refreshStage', { part: target.dataset.part, stage: target.dataset.stage });
+        else send('refreshPart', { part: target.dataset.part });
+        announce('Updating the map from the changed code');
+      }
       else if (what === 'list') toggleList();
       else if (what === 'stageChip') { if (!canvas.justDropped()) void goPath(['job:' + target.dataset.part, 'stage:' + target.dataset.stage]); }
       else if (what === 'planView') openPlanView();

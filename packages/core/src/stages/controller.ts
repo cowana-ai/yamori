@@ -645,7 +645,7 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
     item.steer = { intent: '', targets: valid, phase: 'saved', message: 'Saved as a to-do in ' + (valid.length ? 'the notes of ' + valid.map((target: any) => db.stage(target.part, target.stage).name).join(', ') : 'the system notes') + '. Your agents read it before they work on that code.' };
   }
 
-  const MUTATIONS = new Set(['rename', 'pin', 'merge', 'move', 'decide', 'refresh', 'refreshStage', 'handToAgent', 'steerApply', 'steerUndo', 'markReviewed']);
+  const MUTATIONS = new Set(['rename', 'pin', 'merge', 'move', 'decide', 'refresh', 'refreshPart', 'refreshStage', 'handToAgent', 'steerApply', 'steerUndo', 'markReviewed']);
   async function receive(item: any, value: any) {
     if (!value || typeof value.type !== 'string') return;
     await handle(item, value);
@@ -665,6 +665,7 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
       case 'openFile': item.file = typeof message.file === 'string' && message.file ? message.file : undefined; break;
       case 'openShared': item.shared = typeof message.id === 'string' && message.id ? message.id : undefined; item.workflowId = undefined; item.open = undefined; item.file = undefined; break;
       case 'refresh': await updateChanged(item, { trigger: 'system.update' }); break;
+      case 'refreshPart': await updateChanged(item, { trigger: 'system.update', workflows: [part] }); break;
       case 'refreshStage': await updateChanged(item, { trigger: 'system.update', stageId: message.stage, workflows: [part] }); break;
       // From a planned bin: the Plan tab, where the plan is edited and run.
       case 'openPlan': await map.openPlan?.(item.entry, typeof message.step === 'string' ? message.step : undefined); break;

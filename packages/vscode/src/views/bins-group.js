@@ -114,7 +114,9 @@ function pseudoTokens(line) {
     }
     if (at < part.length) push(part.slice(at), '');
   };
-  const BIG = /("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`[^`]*`|\s#.*$|^\s*#.*$|\/\/.*$|\$[^$\n]+\$|\b\d+(?:\.\d+)?(?:[eE][+-]?\d+)?\b|(?:^\s*(?:[-*•]\s+|\d+[.)]\s+)?)?\b(?:FOR\s+EACH|IF|OTHERWISE|ELSE\s+IF|ELSE|WHILE|REPEAT|UNTIL|WHEN|THEN|AND|OR|NOT|BREAK|CONTINUE|STOP|RETURN|YIELD|PRINT|OUTPUT|RAISE)\b)/gi;
+  // A quoted string starts and ends outside a word: the apostrophes in "PyTorch's state.
+  // The caller's" are not a string.
+  const BIG = /("(?:\\.|[^"\\])*"|(?<![A-Za-z0-9])'(?:\\.|[^'\\\n])*'(?![A-Za-z0-9])|`[^`]*`|\s#.*$|^\s*#.*$|\/\/.*$|\$[^$\n]+\$|\b\d+(?:\.\d+)?(?:[eE][+-]?\d+)?\b|(?:^\s*(?:[-*•]\s+|\d+[.)]\s+)?)?\b(?:FOR\s+EACH|IF|OTHERWISE|ELSE\s+IF|ELSE|WHILE|REPEAT|UNTIL|WHEN|THEN|AND|OR|NOT|BREAK|CONTINUE|STOP|RETURN|YIELD|PRINT|OUTPUT|RAISE)\b)/gi;
   const refineWord = (word, kind) => kind ? push(word, kind) : refine(word);
   let at = 0;
   for (const match of text.matchAll(BIG)) {

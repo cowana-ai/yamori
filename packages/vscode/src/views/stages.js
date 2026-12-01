@@ -1703,6 +1703,7 @@ function stagesHTML() {
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Yamori stages</title><style nonce="${nonce}">${BASE_STYLES}html, body { height: 100%; } body { display: flex; flex-direction: column; } #stages-view { flex: 1; }${STAGES_STYLE}${BINS_STYLE}</style></head>
 <body data-palette="auto"><section id="stages-view"></section>
+<script nonce="${nonce}">${require('node:fs').readFileSync(require('../paths').vendor('katex.min.js'), 'utf8')}</script>
 <script nonce="${nonce}">
 const vscode = acquireVsCodeApi();
 const YAMORI_LOGO = ${JSON.stringify(LOGO)};

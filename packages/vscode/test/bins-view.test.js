@@ -1067,3 +1067,38 @@ test('questions from the local agent: a stack of at most 3 that flows in word by
     assert.equal(ctx.root.querySelector('.bn-asks').hidden, true);
   } finally { ctx.done(); }
 });
+
+test('pseudocode math and inline code: $…$, a bare-LaTeX FORMULA and `code` are not shown raw', async () => {
+  const ctx = await deepMap();
+  try {
+    await ctx.probe().enter('stage:j0s0', { animate: false });
+    await ctx.probe().enter('step:model.py#fn0_1', { animate: false });
+    const asked = ctx.posts.filter(post => post.type === 'map/step').at(-1);
+    ctx.view.receive({ type: 'map/step', req: asked.req, part: 'j0', stage: 'j0s0', position: 3, rev: 1, file: 'model.py', symbol: 'fn0_1', range: [11, 18], current: true, kind: 'function', details: [],
+      sections: [{ title: 'fn0_1', startLine: 11, endLine: 18, pseudocode: 'Scale by $\\sqrt{d}$ inside `with ctx`\n    FORMULA: \\text{logits} \\leftarrow \\text{logits}/\\tau\n    FORMULA: x ← x + attn(x)' }] });
+    await sleep(5);
+    const lines = ctx.root.querySelector('.bn-sheet').querySelectorAll('.bn-pline');
+    const maths = lines.flatMap(line => line.querySelectorAll('.bn-t-math')).map(node => text(node));
+    assert.deepEqual(maths, ['\\sqrt{d}', '\\text{logits} \\leftarrow \\text{logits}/\\tau'], 'math without its $, a bare FORMULA as math');
+    assert.equal(text(lines[0].querySelector('.bn-ic')), 'with ctx');
+    assert.doesNotMatch(text(lines[0]), /[$`]/);
+    assert.equal(lines[2].querySelectorAll('.bn-t-math').length, 0, 'a FORMULA in plain symbols stays text');
+  } finally { ctx.done(); }
+});
+
+test('Needs update is a button: Update a job or one stage from the changed code', async () => {
+  const ctx = await binsMap(2);
+  try {
+    ctx.parts[0].stale = 2;
+    ctx.view.receive({ type: 'map/parts', req: 0, rev: 2, parts: ctx.parts, links: [], codeLinks: [], shared: [] });
+    await sleep(10);
+    const update = () => ctx.root.querySelectorAll('button').find(node => node.dataset.bins === 'update');
+    assert.equal(text(update()), 'Needs update · Update');
+    ctx.root.querySelector('.st-bins').dispatch('click', { target: update() });
+    assert.deepEqual(ctx.posts.at(-1), { type: 'refreshPart', part: 'j0' });
+    ctx.view.update({ layered: true, bins: true, mapped: true, repo: 'demo', rev: 2, busy: 'Updating the steps whose code changed…' });
+    await sleep(5);
+    assert.equal(text(update()), 'Updating…');
+    assert.equal(update().disabled, true, 'one update at a time');
+  } finally { ctx.done(); }
+});
