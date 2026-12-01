@@ -73,6 +73,16 @@ CREATE TABLE IF NOT EXISTS watch_nudges (
   created_at INTEGER NOT NULL,
   acked_at INTEGER
 );
+CREATE TABLE IF NOT EXISTS watch_survivors (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  file TEXT NOT NULL,
+  line INTEGER NOT NULL,
+  original TEXT NOT NULL,
+  mutated TEXT NOT NULL,
+  sentence TEXT NOT NULL,
+  commit_sha TEXT,
+  at INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS watch_state (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL
@@ -265,6 +275,30 @@ export class WatchStore {
     this.db
       .prepare(`UPDATE watch_nudges SET ${keys.map((key) => `${key} = ?`).join(', ')} WHERE id = ?`)
       .run(...keys.map((key) => fields[key] ?? null), id);
+  }
+  // Surviving mutants (W7), each with its one sentence: the ⚠ on a card.
+  addSurvivor(
+    item: { file: string; line: number; original: string; mutated: string; sentence: string; commit?: string },
+    at = Date.now(),
+  ): number {
+    // The same gap, found again, is the same ⚠ (not a second one).
+    const known = this.db
+      .prepare('SELECT id FROM watch_survivors WHERE file = ? AND line = ? AND mutated = ? AND sentence = ?')
+      .get(item.file, item.line, item.mutated, item.sentence) as { id: number } | undefined;
+    if (known) return known.id;
+    const result = this.db
+      .prepare(
+        'INSERT INTO watch_survivors (file, line, original, mutated, sentence, commit_sha, at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      )
+      .run(item.file, item.line, item.original, item.mutated, item.sentence, item.commit ?? null, at);
+    return Number(result.lastInsertRowid);
+  }
+  survivorsIn(file: string, from: number, to: number): { id: number; line: number; sentence: string }[] {
+    return this.db
+      .prepare(
+        'SELECT id, line, sentence FROM watch_survivors WHERE file = ? AND line BETWEEN ? AND ? ORDER BY id DESC LIMIT 3',
+      )
+      .all(file, from, to) as { id: number; line: number; sentence: string }[];
   }
   state(key: string): string | undefined {
     return (this.db.prepare('SELECT value FROM watch_state WHERE key = ?').get(key) as { value: string } | undefined)

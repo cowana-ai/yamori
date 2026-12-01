@@ -123,3 +123,16 @@ says when nudges are open. A stage bin with open nudges says "n for your agent";
 mark goes when they are acknowledged. Nudges are deduped, at most 3 are open, 4 are made
 an hour and 8 a day (more wait their turn), and after three dismissals in a row "unsure"
 checks stop. `yamori watch nudges` lists them in a terminal.
+
+## Mutation testing
+
+Every `yamori.watcher.mutationN` commits (5 by default), when the machine is free and on
+power, the lines those commits changed are mutated with the project's own tool, if it has
+one: Stryker for JavaScript and TypeScript (when the project depends on it), mutmut for
+Python (on PATH), PIT for Java (configured in `pom.xml`). A language with no tool is
+skipped, and Yamori never downloads one. At most `yamori.watcher.mutantCap` mutants run,
+with only the related tests and the tests behind confirmed lines. The local model writes
+one plain sentence per surviving mutant, such as "nothing tests what happens when the
+learning rate is increased": it becomes a nudge for your main agent to tighten a test,
+and a ⚠ with the sentence on the card. Mutation runs project code, so it needs a trusted
+workspace; lite mode skips it.

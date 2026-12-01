@@ -227,6 +227,13 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
     if (!draft || draft.origin !== 'local-draft') return {};
     return { draft: { card: draft.card, stale: draft.stale, origin: draft.origin, at: draft.at, lines: [draft.start_line, draft.end_line] }, suggestions: store.suggestions(payload.file, payload.symbol).map((row: any) => ({ id: row.id, kind: row.kind, step: row.step, text: row.text, flagged: row.status === 'flagged' })) };
   };
+  // Surviving mutants in the step's lines (W7): a ⚠ and one sentence on its card.
+  const survivorsFor = (item: any, db: any, payload: any) => {
+    const store = watchStoreFor(item, db);
+    if (!store || !payload.range) return {};
+    const rows = store.survivorsIn(payload.file, payload.range[0], payload.range[1]);
+    return rows.length ? { survivors: rows.map((row: any) => ({ line: row.line, sentence: row.sentence })) } : {};
+  };
   // The local agent's trust marks (yamori.watcher): only while a watcher is on.
   const watchShell = (item: any, db: any) => { try { if (!db || !watcherState(db).on) return {}; const state = watcherState(db), store = watchStoreFor(item, db); return { watcher: { mode: state.mode || 'lite' }, trust: trustSummary(db), ...(store ? { mst: mstShell(store), nudges: nudgeMarks(store) } : {}) }; } catch { return {}; } };
   const binsLayout = (item: any) => { try { return layoutsFor(item).bins || {}; } catch { return {}; } };
@@ -304,7 +311,7 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
         case 'step': {
           const stage = String(value.stage || ''), position = Number(value.position);
           const payload = part && mapApi.stepPayload(db, graph, item.entry.explanations, part, stage, position, await linksFor(part));
-          reply(payload ? { ...payload, ...draftFor(item, db, payload) } : { part, stage, position, missing: true, rev: db.rev() }); return;
+          reply(payload ? { ...payload, ...draftFor(item, db, payload), ...survivorsFor(item, db, payload) } : { part, stage, position, missing: true, rev: db.rev() }); return;
         }
         case 'expand':
           if (!value.on) { reply({ part, on: false, rev: db.rev() }); return; }

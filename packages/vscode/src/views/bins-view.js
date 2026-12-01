@@ -384,6 +384,8 @@ body.vscode-high-contrast .st-bins .bn-bin.sibling { opacity: .5; }
 .st-bins .bn-mst:hover .bn-mst-act:first-of-type, .st-bins .bn-mst:focus-within .bn-mst-act:first-of-type { border-left: 0; padding-left: 7px; }
 .st-bins .bn-bin:has(.bn-mst:hover, .bn-mst:focus-within) .bn-gist { display: none; }
 .st-bins .bn-mst-more { font-size: 11px; color: var(--bn-muted); align-self: center; }
+.st-bins .bn-warn { margin: 0 0 6px; }
+.st-bins .bn-warn-link { background: none; border: 0; padding: 0; font: inherit; font-size: 12.5px; font-weight: 650; color: var(--bn-stale); text-align: left; cursor: pointer; }
 .st-bins .bn-draft { display: flex; flex-direction: column; gap: 8px; padding: 4px 2px 8px; }
 .st-bins .bn-draft-head { display: flex; align-items: center; gap: 8px; }
 .st-bins .bn-draft-label { font-size: 10.5px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--bn-muted); border: 1px solid var(--bn-border); border-radius: 3px; padding: 1px 6px; }
@@ -878,6 +880,8 @@ function createBinsView(env) {
     for (const said of decisions.said.filter(entry => entry.step === node.key)) doc_.append(h('p', { class: 'bn-decided ' + said.status }, said.text));
     const planHere = ui.planned.get(node.key) || ui.planned.get('step:' + node.file + '#' + node.title) || [];
     if (planHere.length) doc_.append(h('div', { class: 'bn-plan-in-file' }, h('div', { class: 'bn-kicker bn-plan-head' }, 'Planned here · ' + planHere.length), planHere.map(planStepEl)));
+    // Mutation testing (W7): what no test checks here, one sentence each.
+    for (const survivor of payload?.survivors || []) doc_.append(h('p', { class: 'bn-warn' }, jumpButton(node.file, survivor.line, survivor.line, '⚠ ' + survivor.sentence, { class: 'bn-warn-link', title: 'A mutant at line ' + survivor.line + ' survived every test' })));
     if (!payload) doc_.append(h('p', { class: 'bn-muted' }, 'Loading…'));
     else if (payload.missing) doc_.append(h('p', { class: 'bn-muted' }, 'This step is not in the map any more.'));
     else if (!payload.sections?.length && describing.has(node.file)) doc_.append(describingEl(node.file));

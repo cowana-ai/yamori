@@ -12,18 +12,20 @@ import project from '../project/graph.cjs';
 import { STORE_FILES } from '../shared/constants.ts';
 import { dbPath, openStageDb } from '../stages/db.ts';
 import * as stages from '../stages/generate.ts';
+import * as mapApi from '../stages/map-api.ts';
 import { Vault } from '../stages/vault.ts';
 import { type DraftCard, draftTask } from './draft.ts';
 import { type Candidate, hasAgentCard, improveTask, rankCandidates, settleSuggestion, syncUpgrades } from './drafts.ts';
 import { checkGates, type GateProbe, systemProbe } from './gates.ts';
 import { type Bin, checkTask, mstTask, numberedDiff, settleMst } from './mst.ts';
+import { changedRanges, type MutationTool, type Survivor, survivorTask, TOOLS } from './mutation.ts';
 import { enqueueNudge } from './nudges.ts';
 import { definitionsOf, endOf, functionContext, readLines, startOf } from './prefill.ts';
 import { type Activity, AgentQueue, type QueueDeps } from './queue.ts';
 import { AgentRuntime, type RuntimeDeps, type WatchSettings } from './service.ts';
 import type { MstRow } from './store.ts';
 import { WatchStore } from './store.ts';
-import { failureExcerpt, runTest } from './tests.ts';
+import { failureExcerpt, isTestFile, runTest } from './tests.ts';
 import { inProcessTools, type ToolHost } from './tools.ts';
 import { changeText, digestOf, patchTask, pinnedSentences, symbolChanges } from './trust.ts';
 
@@ -290,6 +292,7 @@ export class Watcher {
     await this.changed(files, { commit: sha });
     await this.proposeMst(sha, files);
     await this.guardMst(sha, files);
+    await this.mutationTick(sha);
     this.onCommit?.(sha, files);
     return sha;
   }
@@ -689,6 +692,100 @@ export class Watcher {
     return checkGates(this.gateProbe ?? systemProbe, { memoryCap: 1e9, cpuSampleMs: 1000 });
   }
   gateProbe?: GateProbe;
+
+  // W7 (§3.3): every N commits (counted from where the watcher started), when the machine
+  // is free and on power, mutate what those commits changed with the project's own tool;
+  // a survivor gets one sentence from the local model, becomes a nudge and a ⚠ on its
+  // card. Waits (never runs) on battery or busy; lite and untrusted projects skip it.
+  mutationTools: MutationTool[] = TOOLS;
+  async mutationTick(sha: string): Promise<{ ran: number; survivors: number; skipped?: string } | undefined> {
+    const seen = this.db.commitCount() - 1; // the first commit seen is where the watcher started
+    const last = Number(this.db.state('mutation_at') ?? 0);
+    const every = this.currentSettings.mutationN;
+    if (seen - last < every) return undefined;
+    if (this.lite !== false) return { ran: 0, survivors: 0, skipped: 'lite' };
+    if (!this.trusted()) return { ran: 0, survivors: 0, skipped: 'untrusted' };
+    const gate = await checkGates(this.gateProbe ?? systemProbe, { memoryCap: 2e9, cpuSampleMs: 1000 });
+    if (!gate.ok) {
+      this.log(`local agent: mutation testing waits (${gate.detail})`);
+      return { ran: 0, survivors: 0, skipped: gate.reason as string };
+    }
+    this.db.setState('mutation_at', String(seen));
+    const diff = await git(this.root, ['diff', '--unified=0', `${sha}~${every}`, sha]);
+    const changed = changedRanges(diff || (await git(this.root, ['show', '--unified=0', '--format=', sha]))).filter(
+      (file) => !isTestFile(file.path) && !file.path.startsWith('.yamori/'),
+    );
+    const graph = this.graph();
+    const lineTests = this.db
+      .mstFor(undefined, undefined, ['confirmed', 'pinned'])
+      .flatMap((line) => (line.test_path ? [line.test_path] : []));
+    let ran = 0;
+    const survivors: Survivor[] = [];
+    for (const tool of this.mutationTools) {
+      const files = changed.filter((file) => tool.matches(file.path));
+      if (!files.length || !(await tool.available(this.root))) continue;
+      const tests = [
+        ...new Set([
+          ...files.flatMap((file) =>
+            graph?.files?.[file.path]
+              ? (project.testsFor(graph, file.path, 1, graph.files[file.path].lines) as { id: string }[]).map(
+                  (test) => test.id,
+                )
+              : [],
+          ),
+          ...lineTests,
+        ]),
+      ];
+      const result = await tool.run({
+        root: this.root,
+        files,
+        tests,
+        cap: this.currentSettings.mutantCap - ran,
+        timeoutMs: 15 * 60_000,
+      });
+      ran += result.ran;
+      survivors.push(...result.survivors);
+      if (ran >= this.currentSettings.mutantCap) break;
+    }
+    if (survivors.length) this.describeSurvivors(sha, survivors.slice(0, 20));
+    return { ran, survivors: survivors.length };
+  }
+  private describeSurvivors(sha: string, survivors: Survivor[]): boolean {
+    const first = survivors[0] as Survivor;
+    return this.queue.enqueue({
+      key: `survivors:${sha}`,
+      kind: 'survivors',
+      where: path.posix.basename(first.file),
+      target: `${survivors.length} surviving mutant${survivors.length === 1 ? '' : 's'}`,
+      file: first.file,
+      line: first.line,
+      doing: 'Saying what no test checks',
+      skipped: 'Skipped describing the surviving mutants',
+      tools: CHECK_TOOLS,
+      task: () => survivorTask(survivors),
+      persist: (sentences) => {
+        const file = dbPath(this.root);
+        const db = fs.existsSync(file) ? openStageDb(file) : undefined;
+        for (const { survivor, sentence } of sentences) {
+          this.db.addSurvivor({ ...survivor, sentence, commit: sha });
+          const place = db
+            ? (mapApi.placesFor(db, survivor.file, survivor.line, survivor.line)[0] as
+                | { part: string; stage: string }
+                | undefined)
+            : undefined;
+          enqueueNudge(this.db, {
+            kind: 'survivor',
+            title: `Tighten a test: ${sentence}`,
+            bin_id: place ? `${place.part}|${place.stage}` : survivor.file,
+            reason: `A mutant survived at ${survivor.file}:${survivor.line}`,
+            excerpt: `- ${survivor.original}\n+ ${survivor.mutated}`,
+          });
+        }
+        if (sentences.length) this.mapChanged();
+        return sentences.length ? `⚠ ${(sentences[0] as { sentence: string }).sentence}` : undefined;
+      },
+    });
+  }
 
   // You or Claude confirm a proposed line, pin it, or dismiss it. Confirmed and pinned
   // lines are never rewritten by the local agent.

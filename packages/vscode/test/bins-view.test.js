@@ -1006,3 +1006,19 @@ test('W5: must-stay-true chips on the stage bin: proposed dashed with Confirm an
     assert.deepEqual(ctx.posts.at(-1), { type: 'jump', file: 'train.py', line: 42, preserveFocus: true });
   } finally { ctx.done(); }
 });
+
+test('W7: a surviving mutant shows on its card as ⚠ and one sentence; it peeks at the line', async () => {
+  const ctx = await deepMap();
+  try {
+    await ctx.probe().enter('stage:j0s0', { animate: false });
+    await ctx.probe().enter('step:model.py#fn0_1', { animate: false });
+    const asked = ctx.posts.filter(post => post.type === 'map/step').at(-1);
+    ctx.view.receive({ type: 'map/step', req: asked.req, part: 'j0', stage: 'j0s0', position: asked.position, rev: 1, file: 'model.py', symbol: 'fn0_1', range: [11, 18], current: true, kind: 'function', details: [],
+      sections: [{ title: 'fn0_1', startLine: 11, endLine: 18, pseudocode: 'PURPOSE: Count things.' }], survivors: [{ line: 14, sentence: 'nothing tests what happens when the payment retry runs out' }] });
+    await sleep(5);
+    const sheet = ctx.root.querySelector('.bn-sheet'), warn = sheet.querySelector('.bn-warn-link');
+    assert.equal(text(warn), '⚠ nothing tests what happens when the payment retry runs out');
+    ctx.shell().dispatch('click', { target: warn });
+    assert.deepEqual(ctx.posts.at(-1), { type: 'jump', file: 'model.py', line: 14, endLine: 14, preserveFocus: true });
+  } finally { ctx.done(); }
+});
