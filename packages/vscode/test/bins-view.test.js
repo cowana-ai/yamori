@@ -6,6 +6,10 @@ const { fakeDocument } = require('./helpers/fake-dom');
 
 const text = node => !node ? '' : typeof node === 'object' && 'text' in node && !node.tagName ? node.text : (node.textContent !== undefined && !node.children?.length ? String(node.textContent) : (node.children || []).map(text).join(''));
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+// Waits for what a timer draws (a busy CI runner can take longer than a fixed sleep).
+async function until(check, ms = 2000) {
+  for (const end = Date.now() + ms; !check() && Date.now() < end;) await sleep(5);
+}
 
 // mountStages in the fake DOM with a shell; posts are recorded.
 function mount(shell, { webState } = {}) {
@@ -48,6 +52,7 @@ test('B1: with the setting on the panel mounts one empty canvas, fits it, pans a
     const canvas = ctx.root.querySelector('.st-canvas-html'), world = ctx.root.querySelector('.st-world-html');
     assert.ok(canvas && world, 'an html canvas and world');
     assert.equal(canvas.attributes.role, 'application'); assert.equal(canvas.attributes['aria-roledescription'], 'zoomable map');
+    await until(() => !!world.style.transform);
     assert.match(world.style.transform, /translate\(0\.00px,0\.00px\) scale\(1\.00000\)/, 'fitted');
     assert.equal(text(ctx.root.querySelector('.bn-crumbs')), 'System');
     // A shell update (busy, a notice) keeps the same view: no rebuild.
@@ -56,13 +61,13 @@ test('B1: with the setting on the panel mounts one empty canvas, fits it, pans a
     assert.equal(ctx.root.replaced, renders, 'the mounted view is kept');
     assert.match(text(ctx.root.querySelector('.bn-notices')), /Hello/);
     canvas.dispatch('wheel', { deltaY: -120, clientX: 300, clientY: 200 });
-    await sleep(10);
+    await until(() => !/scale\(1\.00000\)/.test(world.style.transform));
     assert.doesNotMatch(world.style.transform, /scale\(1\.00000\)/, 'the wheel zooms');
     const zoomed = world.style.transform;
     canvas.dispatch('pointerdown', { clientX: 100, clientY: 100, pointerId: 1, target: canvas });
     canvas.dispatch('pointermove', { clientX: 160, clientY: 130, pointerId: 1, target: canvas });
     canvas.dispatch('pointerup', { clientX: 160, clientY: 130, pointerId: 1, type: 'pointerup', target: canvas });
-    await sleep(10);
+    await until(() => world.style.transform !== zoomed);
     assert.notEqual(world.style.transform, zoomed, 'dragging empty space pans');
     assert.equal(ctx.root.replaced, renders, 'no page render for zoom or pan');
     assert.ok(!ctx.posts.some(post => /model|explain|describe/i.test(post.type)), 'no model calls');
