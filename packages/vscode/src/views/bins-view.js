@@ -48,6 +48,7 @@ body.vscode-light .st-bins, body[data-palette="paper"] .st-bins { --bn-chrome: c
 .st-bins .bn-btn[aria-pressed="true"] { background: var(--bn-here-bg); border-color: var(--bn-focus); color: var(--bn-link); }
 .st-bins .bn-btn.ok { background: var(--bn-changed); border-color: var(--bn-changed); color: var(--bn-page); }
 .st-bins .bn-btn.danger { border-color: var(--bn-danger); color: var(--bn-danger); }
+.st-bins .bn-pl-confirm { font-size: 12.5px; color: var(--bn-ink); max-width: 46ch; }
 .st-bins .bn-btn.primary { background: var(--bn-btn); border-color: var(--bn-btn); color: var(--bn-on-btn); }
 .st-bins .bn-spacer { flex: 1; }
 .st-bins .bn-hint { font-size: 11px; color: var(--bn-faint); }
@@ -1610,10 +1611,18 @@ function createBinsView(env) {
     scene.nodes.replaceChildren(...nodes);
     drawPlanLinks();
     const side = planSide(plan, graph, pick);
+    // Delete asks first, in place: the plan, its notes and its pseudocode go for good.
+    const deleting = ui.planDeleting === plan.id;
     const head = h('div', { class: 'bn-pl-head' },
       h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'planClose' }, title: 'Back to the map (Esc)' }, '← Back to the map'),
       h('div', { class: 'bn-pl-goal' }, h('span', { class: 'bn-kicker' }, plan.origin === 'native' ? 'Plan · from your agent\'s plan mode' : 'Plan'), h('b', {}, plan.goal || 'The plan')),
-      h('span', { class: 'bn-spacer' }), h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'openPlan' } }, 'Edit in the Plan tab'));
+      h('span', { class: 'bn-spacer' }),
+      ...(deleting
+        ? [h('span', { class: 'bn-pl-confirm', role: 'alert' }, 'Delete this plan? Its steps, notes and pseudocode are removed; your code is not touched.'),
+          h('button', { type: 'button', class: 'bn-btn sm danger', data: { bins: 'planDeleteYes', plan: plan.id } }, 'Delete'),
+          h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'planDeleteNo' } }, 'Keep it')]
+        : [h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'openPlan' } }, 'Edit in the Plan tab'),
+          h('button', { type: 'button', class: 'bn-btn sm danger', data: { bins: 'planDelete' }, title: 'Delete this plan (asks first)' }, 'Delete plan')]));
     // Narrow: the canvas on top, the steps under it (each gets the full width).
     const wide = (planBox.clientWidth || el.clientWidth || 1200) >= 1100;
     planBox.replaceChildren(head, h('div', { class: 'bn-pl-split' + (wide ? '' : ' stacked') }, h('div', { class: 'bn-pl-canvas' }, scene.view.el), side));
@@ -1671,7 +1680,7 @@ function createBinsView(env) {
     scene.drag = undefined;
   }
   function openPlanView(on = !ui.planView) {
-    ui.planView = on; ui.planPick = undefined;
+    ui.planView = on; ui.planPick = undefined; ui.planDeleting = undefined;
     if (on && ui.list) toggleList(false);
     planToggleSync();
     if (on) { drawPlanView(); announce('Showing the plan: ' + (data.plan?.plan?.goal || '')); }
@@ -1852,6 +1861,15 @@ function createBinsView(env) {
       }
       else if (what === 'planDetail') { send('planDetail', { step: target.dataset.step }); data.plan = { ...data.plan, busy: { stage: 'detail', text: 'Writing pseudocode for \u201c' + (data.plan?.plan?.steps?.find(item => item.id === target.dataset.step)?.title || 'this step') + '\u201d…' } }; announce('Writing proposed pseudocode (one small AI request)'); redrawPlan(); }
       else if (what === 'planClose') openPlanView(false);
+      else if (what === 'planDelete') { ui.planDeleting = data.plan?.plan?.id; drawPlanView(); el.querySelector?.('[data-bins="planDeleteNo"]')?.focus?.(); }
+      else if (what === 'planDeleteNo') { ui.planDeleting = undefined; drawPlanView(); }
+      else if (what === 'planDeleteYes') {
+        const goal = data.plan?.plan?.goal;
+        send('planDelete', { plan: target.dataset.plan });
+        ui.planDeleting = undefined; data.plan = undefined; ui.planned = new Map();
+        openPlanView(false); draw();
+        announce('Deleted the plan' + (goal ? ': ' + goal : '') + '.');
+      }
       else if (what === 'planShow') void showPlanStep(target.dataset.step);
       else if (what === 'planToggle') { ui.showPlan = !ui.showPlan; draw(); announce(ui.showPlan ? 'Showing what the plan will change' : 'Plan marks hidden'); }
       else if (what === 'openPlan') send('openPlan', { step: target.dataset.step });

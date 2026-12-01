@@ -3724,6 +3724,16 @@ test('planning: local starting points, explicit retries, no hidden draft or prev
     assert.equal(plan().busy, undefined); assert.equal(plan().question, undefined);
     let after; for (let i = 0; i < 80 && !after?.history?.length; i++) { await new Promise(resolve => setTimeout(resolve, 25)); after = JSON.parse(await fs.readFile(path.join(store, 'plan.json'), 'utf8').catch(() => 'null')); }
     assert.equal(after.history.length, 1); assert.equal(after.current, undefined);
+    // 8. Delete removes a plan for good: not into history; another plan's id changes nothing.
+    await h.guide.receive({ type: 'planFind', goal: 'drop the hook' });
+    const doomed = plan().plan; assert.equal(doomed.goal, 'drop the hook');
+    await h.guide.receive({ type: 'planDelete', id: 'not-this-one' });
+    assert.equal(plan().plan?.id, doomed.id, 'a stale delete is ignored');
+    await h.guide.receive({ type: 'planDelete', id: doomed.id });
+    assert.equal(plan().plan, undefined);
+    let gone; for (let i = 0; i < 80 && !(gone && !gone.current); i++) { await new Promise(resolve => setTimeout(resolve, 25)); gone = JSON.parse(await fs.readFile(path.join(store, 'plan.json'), 'utf8').catch(() => 'null')); }
+    assert.equal(gone.current, undefined); assert.equal(gone.history.length, 1, 'not kept in history');
+    assert.ok(!gone.history.some(item => item.id === doomed.id));
   } finally { await h.close(); }
 });
 
@@ -4142,6 +4152,16 @@ test('the Plan tab: the same map with numbered steps, ripples and suggestions, a
   assert.ok(all(node('pipeline/plan.py')).some(el => /2|1/.test(el.textContent || '')));
   map.nodes = completeNodes; cards['pipeline/plan.py'] = knownCard; push(planInfo(32));
   assert.ok(node('pipeline/plan.py'), 'real map metadata replaces a temporary plan node');
+  push(planInfo(300));
+  // Delete plan: the first click only asks; a second click (within 5 s) deletes this plan.
+  const remove = button('Delete plan');
+  assert.ok(all(elements['plan-actions']).includes(remove), 'Delete plan sits with New plan');
+  const sentBefore = messages.length;
+  remove.events.click();
+  assert.equal(messages.length, sentBefore, 'the first click only asks');
+  assert.equal(remove.textContent, 'Click again to delete');
+  remove.events.click();
+  assert.deepEqual(messages.at(-1), { type: 'planDelete', id: 'p1' });
   // Back to the map: the plan panel goes away, the map stays.
   elements['tab-map'].events.click(); assert.deepEqual([panel.hidden, elements['map-view'].hidden], [true, false]);
   assert.equal(elements['plan-actions'].hidden, true, 'plan actions do not clutter Map');

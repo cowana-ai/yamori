@@ -791,13 +791,28 @@ module.exports = function projectMapPanel({ engine, vscode, setting, cliPathFor,
       finally { if (entry.planController === controller) { entry.planController = undefined; entry.planBusy = undefined; } }
       await planAfterChange(entry);
     }
-    async function planClear(entry) {
+    // The work in flight for the current plan, stopped (New plan and Delete plan).
+    function planStopAll(entry) {
       disposePlanningSession(entry.planSession); entry.planSession = undefined;
       entry.pendingImplementation = undefined; entry.planController?.abort(); entry.planController = undefined; entry.planBusy = undefined; entry.planQuestion = undefined; entry.planQuestionTokens = undefined; entry.planSnippet = undefined; entry.planActivity = []; entry.planCandidates = undefined; entry.planEstimate = undefined; entry.planNotes = []; entry.planError = '';
+    }
+    async function planClear(entry) {
+      planStopAll(entry);
       const old = currentPlan(entry);
       entry.plans = { ...entry.plans, current: undefined, history: [...(entry.plans?.history || []), ...(old && old.steps.length ? [old] : [])].slice(-5) };
       projectConversation(entry).mode = 'plan';
       await planAfterChange(entry);
+    }
+    // Delete: the plan is gone, not kept in history as New plan keeps it. One from your
+    // agent's plan mode is not picked up again (its hash stays known). The conversation stays.
+    async function planDelete(entry, id) {
+      const plan = currentPlan(entry);
+      if (!plan || (id && plan.id !== id)) return false;
+      planStopAll(entry);
+      const known = plan.native?.hash ? [...new Set([...(entry.plans?.agentPlans || []), plan.native.hash])].slice(-20) : entry.plans?.agentPlans;
+      entry.plans = { ...entry.plans, current: undefined, history: (entry.plans?.history || []).filter(item => item?.id !== plan.id), ...(known ? { agentPlans: known } : {}) };
+      await planAfterChange(entry);
+      return true;
     }
     async function planExecute(entry, id) {
       const plan = currentPlan(entry);
@@ -1064,6 +1079,7 @@ module.exports = function projectMapPanel({ engine, vscode, setting, cliPathFor,
         case 'planDetail': await planDetail(entry, message.id); break;
         case 'planStop': entry.planController?.abort(); break;
         case 'planClear': await planClear(entry); break;
+        case 'planDelete': await planDelete(entry, typeof message.id === 'string' ? message.id : undefined); break;
         case 'planExecute': await planExecute(entry, message.id); break;
         case 'planCopy': await planCopy(entry, message.only); break;
         case 'planExport': await planExport(entry); break;
@@ -1186,6 +1202,7 @@ module.exports = function projectMapPanel({ engine, vscode, setting, cliPathFor,
       // From the bins map's Plan view: a note on a step (as the Plan tab saves it), and its pseudocode.
       planNote: (entry, id, note) => { const plan = currentPlan(entry); if (!plan?.steps.some(step => step.id === id)) return; planEdit(entry, { ...plan, steps: plan.steps.map(step => step.id === id ? { ...step, note } : step) }); post(entry); },
       planDetail: (entry, id) => planDetail(entry, id),
+      planDelete: (entry, id) => planDelete(entry, id),
       openFlow: (entry, rel, line) => entry.graph?.files[rel] ? api.commands.executeCommand('yamori.openAt', fileUri(entry, rel).toString(), line) : undefined,
       async gitHead(entry) {
         const info = entry.git || await project.gitInfo(entry.root.fsPath);

@@ -848,6 +848,33 @@ test('the plan on the map: the bins a plan step will change are marked up to the
   } finally { ctx.done(); }
 });
 
+test('Delete plan in the plan view asks first; Keep it keeps it; Delete sends planDelete and the map loses the plan marks', async () => {
+  const ctx = await deepMap();
+  try {
+    ctx.view.update({ layered: true, bins: true, mapped: true, repo: 'demo', rev: 1, planSig: 'p1:1' });
+    const asked = ctx.posts.filter(post => post.type === 'map/plan').at(-1);
+    ctx.view.receive({ type: 'map/plan', req: asked.req, rev: 1, plan: { id: 'p1', goal: 'Make it faster', steps: [
+      { id: 's1', title: 'Cache the reads', change: 'Keep the last read in memory.', status: 'todo', file: 'model.py', startLine: 11, endLine: 18, places: [{ part: 'j0', stage: 'j0s0', position: 3, symbol: 'fn0_1' }] }] } });
+    await sleep(5);
+    const marked = () => ctx.bins().filter(node => node.className.includes('willchange')).length;
+    assert.equal(marked(), 1);
+    ctx.shell().dispatch('click', { target: ctx.root.querySelector('.bn-plan-toggle') });
+    const button = name => ctx.root.querySelector('.bn-planview').querySelectorAll('.bn-btn').find(node => node.dataset.bins === name);
+    ctx.shell().dispatch('click', { target: button('planDelete') });
+    assert.match(text(ctx.root.querySelector('.bn-pl-head')), /Delete this plan\? Its steps, notes and pseudocode are removed; your code is not touched\./);
+    assert.ok(!ctx.posts.some(post => post.type === 'planDelete'), 'nothing is deleted on the first click');
+    ctx.shell().dispatch('click', { target: button('planDeleteNo') });
+    assert.ok(button('planDelete'), 'Keep it: back to the Delete plan button');
+    ctx.shell().dispatch('click', { target: button('planDelete') });
+    ctx.shell().dispatch('click', { target: button('planDeleteYes') });
+    assert.deepEqual(ctx.posts.at(-1), { type: 'planDelete', plan: 'p1' });
+    assert.ok(ctx.root.querySelector('.bn-planview').hidden, 'back on the map');
+    assert.equal(marked(), 0, 'no bin is marked as planned');
+    assert.equal(ctx.root.querySelector('.bn-plan-toggle'), null, 'no Plan button');
+    assert.match(ctx.view.binsProbe().live(), /^Deleted the plan: Make it faster\.$/);
+  } finally { ctx.done(); }
+});
+
 test('plan steps take your note (saved with the plan) and Generate pseudocode, shown as a diff against today\'s', async () => {
   const ctx = await deepMap();
   try {

@@ -735,6 +735,13 @@ test('bins map: the current plan is placed on the map (map/plan), the shell sign
     let opened = 0; ctx.map.openPlan = async () => { opened++; };
     await ctx.send({ type: 'openPlan', step: 's1' });
     assert.equal(opened, 1, 'Open in Plan asks the panel for the Plan tab');
+    // Delete plan, from the map's plan view, goes to the panel's own plan code.
+    const id = ctx.entry.plans.current.id;
+    ctx.map.planDelete = async (_entry, planId) => { calls.push(['delete', planId]); };
+    await ctx.send({ type: 'planDelete', plan: id });
+    await ctx.send({ type: 'planDelete' });
+    assert.deepEqual(calls.at(-1), ['delete', id]);
+    assert.equal(calls.filter(call => call[0] === 'delete').length, 1, 'no plan id: nothing');
     ctx.settings['map.bins'] = false;
     ctx.posted.length = 0;
     ctx.entry.plans.current.updatedAt = 2;

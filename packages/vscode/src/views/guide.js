@@ -681,6 +681,8 @@ header .top { gap:14px; }
 .workspace-actions .plan-new { background:var(--read-ink); color:var(--read-page); border-color:var(--read-ink); font-weight:600; }
 .workspace-actions .workspace-hint { margin-left:auto; font:12px var(--vscode-font-family,system-ui); color:var(--read-muted); }
 .workspace-actions .workspace-stop { color:var(--read-ink); border-color:var(--read-ink); }
+.workspace-actions .plan-delete { color:var(--vscode-errorForeground,#c74e39); border-color:var(--vscode-errorForeground,#c74e39); }
+.workspace-actions .plan-delete.armed { background:var(--vscode-errorForeground,#c74e39); color:var(--read-page); }
 .workspace-actions button:focus-visible, .tabs button:focus-visible { outline:2px solid var(--read-accent); outline-offset:2px; }
 .plan-terminal .plan-ai button { border:1px solid var(--read-border); padding:5px 9px; color:var(--read-ink); }
 .plan-terminal .plan-ai { display:flex; gap:7px; flex-wrap:wrap; }
@@ -1123,6 +1125,8 @@ canvas.addEventListener('keydown', event => {
 // The editable plan lives here (planLocal); the extension keeps and saves it and
 // computes impact. A newer revision from the extension replaces it.
 let planMode = false, planLocal, planRev = -1, planBaseline = '', planUndo = [], planRedo = [], planSendTimer, planSig = '', pendingGoal = '';
+// Delete plan asks by a second click within 5 s (a webview has no confirm dialog).
+let planDeleteArmed;
 let planSets = { steps: new Map(), starting: new Set(), ripple: new Set(), candidates: new Set() };
 const stepCards = new Map();
 let expandedStep, editingStep;
@@ -1540,10 +1544,26 @@ function drawPlan() {
     expandedStep = undefined; editingStep = undefined; select(undefined); send('planClear');
     requestAnimationFrame(() => { planComposer?.focus?.(); });
   });
+  const armed = () => !!plan && planDeleteArmed?.id === plan.id && planDeleteArmed.until > Date.now();
+  const remove = node('button', armed() ? 'Click again to delete' : 'Delete plan', 'plan-delete' + (armed() ? ' armed' : ''));
+  remove.title = 'Delete this plan for good: its steps, notes and pseudocode (New plan keeps it in local history). Your code is not touched.';
+  remove.addEventListener('click', () => {
+    if (!plan) return;
+    if (!armed()) {
+      planDeleteArmed = { id: plan.id, until: Date.now() + 5000 };
+      remove.textContent = 'Click again to delete'; remove.className = 'plan-delete armed';
+      setTimeout(() => { if (planDeleteArmed?.id === plan.id && planDeleteArmed.until <= Date.now()) { planDeleteArmed = undefined; remove.textContent = 'Delete plan'; remove.className = 'plan-delete'; } }, 5050);
+      return;
+    }
+    planDeleteArmed = undefined;
+    clearTimeout(planSendTimer); pendingGoal = ''; planComposer = undefined; planInputHistory = 0; planInputDraft = ''; nativeKey = '';
+    expandedStep = undefined; editingStep = undefined; select(undefined); send('planDelete', { id: plan.id });
+  });
   const actions = $('plan-actions');
   if (actions) {
     actions.hidden = !planMode;
     fresh.disabled = ['implement', 'handoff'].includes(busy?.stage);
+    remove.disabled = ['implement', 'handoff'].includes(busy?.stage);
     const approve = node('button', busy?.stage === 'implement' ? 'Implementing…' : state.terminalChat && plan?.approvedAt ? 'Approved · agent working' : 'Approve & implement', 'go');
     approve.disabled = !!busy || !!info.question || !plan?.steps.some(step => !['done', 'skipped'].includes(step.status) && !plan.dismissed?.includes(step.file));
     approve.title = state.terminalChat ? (plan?.approvedAt ? 'Your agent in the terminal was told to implement this plan; the plan clears when it calls done. Press to tell it again.' : 'Tell your agent in the terminal to implement this plan. The plan clears when it finishes (calls done).') : 'Allow the selected agent to edit project files and run checks. Clear the plan after successful completion.';
@@ -1552,7 +1572,7 @@ function drawPlan() {
     const copyPlan = node('button', 'Copy plan'); copyPlan.disabled = !hasSteps; copyPlan.addEventListener('click', () => { flushPlan(); send('planCopy', {}); });
     const exportPlan = node('button', 'Export'); exportPlan.disabled = !hasSteps; exportPlan.addEventListener('click', () => { flushPlan(); send('planExport'); });
     const hint = node('span', hasSteps ? plan.steps.length + (plan.steps.length === 1 ? ' change' : ' changes') + ' · click a file to explore' : 'One conversation for this project', 'workspace-hint');
-    actions.replaceChildren(...(hasSteps ? [approve] : []), fresh, fitButton, copyPlan, exportPlan, hint);
+    actions.replaceChildren(...(hasSteps ? [approve] : []), fresh, fitButton, copyPlan, exportPlan, ...(plan && (hasSteps || plan.goal) ? [remove] : []), hint);
     if (busy) { const stop = node('button', 'Stop', 'workspace-stop'); stop.addEventListener('click', () => send('planStop')); actions.append(stop); }
   }
   toolbar.append(ai); terminal.append(toolbar, transcript);

@@ -693,6 +693,8 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
       // Plan tab's own planEdit and planDetail, so both views keep one plan).
       case 'planNote': if (typeof message.step === 'string') await map.planNote?.(item.entry, message.step, String(message.note ?? '').slice(0, 2000)); break;
       case 'planDetail': if (typeof message.step === 'string') await map.planDetail?.(item.entry, message.step); break;
+      // Delete the plan (from the map's plan view), as the Plan tab's Delete plan does.
+      case 'planDelete': if (typeof message.plan === 'string') await map.planDelete?.(item.entry, message.plan); break;
       case 'jump': await map.reveal(item.entry, message.file, message.line, { preserveFocus: !!message.preserveFocus, endLine: Number(message.endLine) || undefined }); break;
       case 'flow': await map.openFlow(item.entry, message.file, message.line); break;
       case 'rename': {
