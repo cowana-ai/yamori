@@ -262,4 +262,10 @@ function inlineLayout(result, view, side) {
   return blocks;
 }
 
-module.exports = { readBlob, validRef, comparison, relativePath, changedFiles, sourcePair, workingSnapshot, behaviorChanges, inlineLayout, compareBlockSteps };
+// Whether commit `older` is an ancestor of `newer` (false when git cannot tell).
+async function isAncestor(root, older, newer) {
+  if (!validRef(older) || !validRef(newer)) return false;
+  return git(root, ['merge-base', '--is-ancestor', older, newer]).then(() => true, () => false);
+}
+
+module.exports = { isAncestor, readBlob, validRef, comparison, relativePath, changedFiles, sourcePair, workingSnapshot, behaviorChanges, inlineLayout, compareBlockSteps };

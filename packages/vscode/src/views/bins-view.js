@@ -112,6 +112,20 @@ body.vscode-light .st-bins, body[data-palette="paper"] .st-bins { --bn-chrome: c
 .st-bins .bn-bin.compact .bn-title { font-size: 13px; -webkit-line-clamp: 1; }
 .st-bins .bn-bin.compact .bn-gist { -webkit-line-clamp: 1; font-size: 12px; }
 .st-bins .bn-bin.compact .bn-chips { display: none; }
+.st-bins .bn-bin.compact .bn-head { flex-wrap: nowrap; }
+.st-bins .bn-data { position: absolute; box-sizing: border-box; display: flex; flex-direction: column; justify-content: center; gap: 2px; min-width: 0; overflow: hidden; padding: 6px 10px; border: 1px dashed var(--bn-border); border-radius: 10px; background: var(--bn-page); color: var(--bn-ink); font: inherit; text-align: left; z-index: 2; }
+.st-bins button.bn-data { cursor: pointer; }
+.st-bins button.bn-data:hover, .st-bins button.bn-data:focus-visible { border-style: solid; border-color: var(--bn-focus); }
+.st-bins .bn-data-kind { font: 600 9.5px/1.3 var(--bn-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--bn-muted); }
+.st-bins .bn-data.out .bn-data-kind { color: var(--bn-out); }
+.st-bins .bn-data-name { font-size: 12.5px; font-weight: 600; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st-bins .bn-data-where { font: 11px/1.3 var(--bn-mono); color: var(--bn-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st-bins .bn-data.more { border-style: dotted; cursor: default; }
+.st-bins .bn-links .bn-data-link { fill: none; stroke: var(--bn-muted); stroke-width: 1.2; stroke-dasharray: 4 4; opacity: .7; color: var(--bn-muted); }
+.st-bins .bn-bin.compact .bn-kicker { display: none; }
+.st-bins .bn-bin.step.compact.two .bn-title { -webkit-line-clamp: 2; }
+.st-bins .bn-dot { width: 9px; height: 9px; border-radius: 50%; flex: none; align-self: center; }
+.st-bins .bn-dot.pend { background: var(--bn-changed); box-shadow: 0 0 0 3px var(--bn-changed-bg); }
 .st-bins .bn-bin.tiny { padding: 6px 10px; justify-content: center; }
 .st-bins .bn-bin.tiny .bn-kicker, .st-bins .bn-bin.tiny .bn-gist, .st-bins .bn-bin.tiny .bn-meta, .st-bins .bn-bin.tiny .bn-chips { display: none; }
 .st-bins .bn-bin.tiny .bn-title { font-size: 13px; -webkit-line-clamp: 1; }
@@ -496,7 +510,7 @@ function createBinsView(env) {
   const ENTER_MS = 280;
   // What the view knows (map/* replies) and where it is. path: the bins entered, from
   // the system down: { key, kind, title, part?, stage?, position?, members? }.
-  const data = { rev: undefined, parts: undefined, sys: {}, steps: {}, step: {}, changes: {}, layers: {}, here: undefined, plan: undefined, planSig: undefined };
+  const data = { rev: undefined, parts: undefined, sys: {}, steps: {}, step: {}, changes: {}, layers: {}, assets: {}, here: undefined, plan: undefined, planSig: undefined };
   const stepKey = value => value.part + '|' + value.stage + '|' + value.position;
   // Decisions taken here: id → { status, part, stage, rev } (counted out until the replies catch up),
   // what was asked, notes being written, and the bins an approval left "changed".
@@ -512,7 +526,7 @@ function createBinsView(env) {
   let seq = 1000000;
   const latest = {}, inflight = {};
   const keyOf = (kind, value = {}) => kind + '|' + [value.part, value.stage, value.position].filter(item => item !== undefined && item !== null).join('|');
-  const have = (kind, value) => { const hit = kind === 'parts' ? data.parts : kind === 'system' ? data.sys[value.part] : kind === 'steps' ? data.steps[value.part] : kind === 'step' ? data.step[stepKey(value)] : kind === 'changes' ? data.changes[value.part] : kind === 'layers' ? data.layers[value.part] : undefined; return hit && (data.rev === undefined || hit.rev === data.rev) ? hit : undefined; };
+  const have = (kind, value) => { const hit = kind === 'parts' ? data.parts : kind === 'system' ? data.sys[value.part] : kind === 'steps' ? data.steps[value.part] : kind === 'step' ? data.step[stepKey(value)] : kind === 'changes' ? data.changes[value.part] : kind === 'layers' ? data.layers[value.part] : kind === 'assets' ? data.assets[value.part] : undefined; return hit && (data.rev === undefined || hit.rev === data.rev) ? hit : undefined; };
   function want(kind, value = {}) {
     const key = keyOf(kind, value);
     if (have(kind, value) || (key in inflight && inflight[key] === data.rev)) return;
@@ -590,11 +604,16 @@ function createBinsView(env) {
     const level = rows.filter(row => parent ? row.parent === parent : !row.parent || !refs.has(row.parent));
     return level.map((row, index) => stepItem(part, stage, row, index, { stageIndex, inner: inner.get(refOf(row)) || 0, twin: seen.get(refOf(row)) > 1 }));
   }
+  // A step's ref and the refs of the steps nested in it (a class's methods).
+  function refsUnder(part, stage, ref) {
+    const payload = data.steps[part], rows = payload?.stages?.[stage] || [], under = new Set([ref]);
+    for (let grew = true; grew;) { grew = false; for (const other of rows) { const key = payload.files[other.f] + '#' + other.symbol; if (other.parent && under.has(other.parent) && !under.has(key)) { under.add(key); grew = true; } } }
+    return under;
+  }
   function stepItem(part, stage, row, index, { stageIndex = 0, inner = 0, twin = false } = {}) {
     const payload = data.steps[part], file = payload.files[row.f], ref = file + '#' + row.symbol;
     // A change inside a nested step (a method of a class) lights the step holding it too.
-    const rows = payload.stages?.[stage] || [], under = new Set([ref]);
-    for (let grew = true; grew;) { grew = false; for (const other of rows) { const key = payload.files[other.f] + '#' + other.symbol; if (other.parent && under.has(other.parent) && !under.has(key)) { under.add(key); grew = true; } } }
+    const under = refsUnder(part, stage, ref);
     const pending = pendingItems(part, stage).filter(item => (item.steps || []).some(step => under.has(step.file + '#' + step.symbol))).length;
     const anatomy = row.kind === 'class' ? data.layers[part]?.layers?.[ref] : undefined;
     return { key: 'step:' + ref + (twin ? '#' + (row.line_start || row.position) : ''), kind: 'step', part, stage, position: row.position, index, stageIndex, ref, pending,
@@ -672,6 +691,8 @@ function createBinsView(env) {
     // Classes: their parts come from map/layers (the call tree, read in the background).
     if (last && (isClass(last) || last.kind === 'stage' || (last.kind === 'step' && last.shape === 'class'))) want('layers', { part: last.part });
     if (last && isLeaf(last)) want('step', { part: last.part, stage: last.stage, position: last.position });
+    // The files a job's stages or a stage's steps read and write (map/assets).
+    if (last?.part && (last.kind === 'job' || last.kind === 'stage')) want('assets', { part: last.part });
   }
 
   // --- frames: the entered bin fills the canvas; its children are laid out inside ---
@@ -681,15 +702,72 @@ function createBinsView(env) {
   const GRID = {
     system: { aspect: 1.65, gap: 20, maxW: 720, maxH: 440 },
     job: { aspect: 1.75, gap: 20, maxW: 560, maxH: 300 },
-    stage: { aspect: 3, gap: 14, maxW: 680, maxH: 150, minH: 64, maxCols: 4 },
-    step: { aspect: 3, gap: 14, maxW: 680, maxH: 150, minH: 64, maxCols: 4 }
+    stage: { aspect: 3, gap: 14, maxW: 680, maxH: 150, minH: 64, minW: 190, maxCols: 4 },
+    step: { aspect: 3, gap: 14, maxW: 680, maxH: 150, minH: 64, minW: 190, maxCols: 4 }
   };
+  // --- files: what the bins of a job (its stages) or a stage (its steps) read and write ---
+  const STRIP = 60, FILES_MAX = 6;
+  function filesFor(node, visible) {
+    const list = data.assets[node.part]?.assets;
+    if (!list?.length) return undefined;
+    const payload = data.steps[node.part], owner = new Map();
+    const stageRefs = stage => (payload?.stages?.[stage] || []).map(row => payload.files[row.f] + '#' + row.symbol);
+    const refsOf = item => item.group || item.kind === 'group' ? (item.members || []).flatMap(refsOf) : item.kind === 'stage' ? stageRefs(item.stage) : item.kind === 'step' ? [...refsUnder(item.part, item.stage, item.ref)] : [];
+    for (const item of visible) for (const ref of refsOf(item)) if (!owner.has(ref)) owner.set(ref, item.key);
+    const keysOf = refs => [...new Set((refs || []).map(ref => owner.get(ref)).filter(Boolean))];
+    const items = list.map(file => ({ file, readers: keysOf(file.reads), writers: keysOf(file.writes) })).filter(entry => entry.readers.length || entry.writers.length);
+    if (!items.length) return undefined;
+    return { inputs: items.filter(entry => !entry.writers.length), outputs: items.filter(entry => entry.writers.length) };
+  }
+  // Columns when the bins keep 760 px between them, else a row above and a row below; at
+  // most FILES_MAX a side (the last one says how many more). Takes the room from `inner`.
+  function placeFiles(files, inner) {
+    const sides = [['in', files.inputs], ['out', files.outputs]].filter(([, list]) => list.length);
+    const capped = list => list.length > FILES_MAX ? [...list.slice(0, FILES_MAX - 1), { more: list.length - FILES_MAX + 1, names: list.slice(FILES_MAX - 1).map(entry => entry.file.label || entry.file.pattern) }] : list;
+    const out = [], gapX = 40, gap = 10;
+    const columns = inner.w - sides.length * (150 + gapX) >= 760;
+    if (columns) {
+      const w = Math.round(Math.max(150, Math.min(210, inner.w * 0.17)));
+      for (const [side, list] of sides) {
+        const shown = capped(list), hh = Math.max(40, Math.min(66, (inner.h - (shown.length - 1) * gap) / shown.length));
+        const x = side === 'in' ? inner.x : inner.x + inner.w - w, y0 = inner.y + Math.max(0, (inner.h - (shown.length * hh + (shown.length - 1) * gap)) / 2);
+        shown.forEach((entry, index) => out.push({ ...entry, side, rect: { x, y: y0 + index * (hh + gap), w, h: hh } }));
+        if (side === 'in') inner.x += w + gapX;
+        inner.w -= w + gapX;
+      }
+    } else {
+      for (const [side, list] of sides) {
+        const shown = capped(list), w = Math.min(220, (inner.w - (shown.length - 1) * gap) / shown.length);
+        const y = side === 'in' ? inner.y : inner.y + inner.h - STRIP, x0 = inner.x + Math.max(0, (inner.w - (shown.length * w + (shown.length - 1) * gap)) / 2);
+        shown.forEach((entry, index) => out.push({ ...entry, side, rect: { x: x0 + index * (w + gap), y, w, h: STRIP } }));
+        if (side === 'in') inner.y += STRIP + 22;
+        inner.h -= STRIP + 22;
+      }
+    }
+    inner.w = Math.max(60, inner.w); inner.h = Math.max(60, inner.h);
+    return out;
+  }
+  function fileEl(entry) {
+    const verb = entry.side === 'out' ? 'Writes' : 'Reads';
+    if (entry.more) return h('div', { class: 'bn-data more ' + entry.side, title: entry.names.join('\n') }, h('span', { class: 'bn-data-kind' }, verb), h('span', { class: 'bn-data-name' }, '+' + entry.more + ' more files'));
+    const file = entry.file, at = file.at?.[0], name = file.label || file.pattern;
+    const by = [entry.writers.length ? 'written by ' + plural(entry.writers.length, entry.writers[0].startsWith('stage:') ? 'stage' : 'step') : '', entry.readers.length ? 'read by ' + plural(entry.readers.length, entry.readers[0].startsWith('stage:') ? 'stage' : 'step') : ''].filter(Boolean).join(', ');
+    return h(at ? 'button' : 'div', { type: at ? 'button' : undefined, class: 'bn-data ' + entry.side, data: at ? { bins: 'jump', file: at.file, line: at.line || 1, end: '' } : undefined,
+      title: [name, file.where || file.pattern, file.examples?.length ? 'For example ' + file.examples[0] : '', by, at ? 'Click to see where the code ' + (entry.side === 'out' ? 'writes' : 'reads') + ' it.' : ''].filter(Boolean).join('\n'),
+      'aria-label': (entry.side === 'out' ? 'Written file: ' : 'Read file: ') + name + (by ? ', ' + by : '') },
+      h('span', { class: 'bn-data-kind' }, entry.side === 'out' ? (entry.readers.length ? 'Written · read' : 'Written') : 'Read'),
+      h('span', { class: 'bn-data-name' }, name),
+      file.where || file.pattern !== name ? h('span', { class: 'bn-data-where' }, file.where || file.pattern) : undefined);
+  }
   function layoutKids(node, R) {
     if (isClass(node)) return classLayout(node, R);
     const level = levelOf(node), kids = kidsOf(node), caps = BIN_CAPS[level] || BIN_CAPS.job;
     const grouped = groupBins(kids, { ...caps, level });
     const pad = node ? 22 : 0, head = node ? HEAD[node.kind] || 74 : 0;
     const inner = { x: R.x + pad, y: R.y + head, w: Math.max(60, R.w - pad * 2), h: Math.max(60, R.h - head - pad) };
+    // The files these bins read and write: left (or a row above) and right (or a row below).
+    const files = node && (node.kind === 'job' || node.kind === 'stage') ? filesFor(node, grouped.visible) : undefined;
+    const strips = files ? (files.inputs.length ? STRIP + 22 : 0) + (files.outputs.length ? STRIP + 22 : 0) : 0;
     // A stage with pending changes decides them inside itself: the decision sheet on its right.
     let review;
     if (hasSheet(node)) {
@@ -698,12 +776,17 @@ function createBinsView(env) {
         review = { x: inner.x + inner.w - side, y: inner.y, w: side, h: inner.h };
         inner.w = Math.max(60, inner.w - side - 18);
       } else {
-        // Narrow: the steps on top, the sheet under them.
-        const top = Math.max(140, inner.h * 0.42);
+        // Narrow: the steps on top, with the rows they need to stay readable (cards at least
+        // 190 wide and 84 tall), the sheet under them with the rest.
+        const options = GRID[levelOf(node)] || GRID.stage, count = Math.max(1, grouped.visible.length);
+        const cols = Math.max(1, Math.min(options.maxCols || 4, count, Math.floor((inner.w + options.gap) / (190 + options.gap))));
+        const rows = Math.ceil(count / cols), need = rows * 84 + (rows - 1) * options.gap + 8 + strips;
+        const top = Math.max(140, Math.min(Math.max(need, inner.h * 0.42), inner.h - 220));
         review = { x: inner.x, y: inner.y + top + 14, w: inner.w, h: Math.max(160, inner.h - top - 14) };
         inner.h = top;
       }
     }
+    const placedFiles = files ? placeFiles(files, inner) : [];
     const extra = node ? [] : sharedOf();
     const all = [...grouped.visible.map(item => item.group ? { ...item, kind: 'group' } : item), ...extra];
     const options = GRID[level] || GRID.job;
@@ -714,7 +797,7 @@ function createBinsView(env) {
       const at = saved && Number.isFinite(saved.x) && Number.isFinite(saved.y) ? { x: inner.x + saved.x / 10000 * inner.w, y: inner.y + saved.y / 10000 * inner.h } : home;
       return { item, rect: { x: at.x, y: at.y, w: cell.w, h: cell.h }, home, saved: !!saved };
     });
-    return { level, kids: placed, inner, groups: grouped.groups, container, review };
+    return { level, kids: placed, inner, groups: grouped.groups, container, review, files: placedFiles };
   }
   // A class: "How it runs" (its parts, wired as its main method uses them) over its methods.
   function classLayout(node, R) {
@@ -782,7 +865,7 @@ function createBinsView(env) {
   const fitCamera = rect => { const { w, h: height } = viewport(), k = fitK(rect); return { k, x: (w - rect.w * k) / 2 - rect.x * k, y: (height - rect.h * k) / 2 - rect.y * k }; };
 
   // --- drawing: the entered bin, its children, and its siblings (faint, scaled) ---
-  function faceClass(rect) { return rect.w >= 400 && rect.h >= 210 ? 'roomy' : rect.h < 58 ? 'tiny' : rect.h < 104 || rect.w < 230 ? 'compact' : ''; }
+  function faceClass(rect) { return rect.w >= 400 && rect.h >= 210 ? 'roomy' : rect.h < 58 ? 'tiny' : rect.h < 104 || rect.w < 230 ? 'compact' + (rect.h >= 80 ? ' two' : '') : ''; }
   // A stage whose code changed: Yamori updates it in the background once the code has been
   // quiet ("Updating soon", a click does it now); the amber button only when it will not
   // (background updates off, the hourly cap reached, or the last one failed).
@@ -799,7 +882,8 @@ function createBinsView(env) {
   }
   function badges(item) {
     return h('span', { class: 'bn-badges' },
-      item.pending ? h(item.key && item.kind !== 'step' ? 'button' : 'span', { class: 'bn-badge pend', type: item.key && item.kind !== 'step' ? 'button' : undefined, data: item.key && item.kind !== 'step' ? { bins: 'review', key: item.key } : undefined, title: item.kind !== 'step' ? 'Review the pending change' + (item.pending > 1 ? 's' : '') : undefined }, item.pending + ' pending') : item.changed ? h('span', { class: 'bn-badge changed' }, 'changed') : undefined,
+      item.pending && item.kind === 'step' ? h('span', { class: 'bn-dot pend', title: item.pending > 1 ? item.pending + ' pending changes touch this step' : 'A pending change touches this step' })
+        : item.pending ? h(item.key && item.kind !== 'step' ? 'button' : 'span', { class: 'bn-badge pend', type: item.key && item.kind !== 'step' ? 'button' : undefined, data: item.key && item.kind !== 'step' ? { bins: 'review', key: item.key } : undefined, title: item.kind !== 'step' ? 'Review the pending change' + (item.pending > 1 ? 's' : '') : undefined }, item.pending + ' pending') : item.changed ? h('span', { class: 'bn-badge changed' }, 'changed') : undefined,
       ui.search.counts.has(item.key) ? h('span', { class: 'bn-badge found' }, ui.search.counts.get(item.key) + ' found') : undefined,
       plannedCount(item) ? h('span', { class: 'bn-badge planned', title: 'Plan steps that will change it' }, plannedCount(item) + ' planned') : undefined,
       item.here ? h('span', { class: 'bn-badge here' }, 'here') : undefined,
@@ -1019,7 +1103,7 @@ function createBinsView(env) {
           h('button', { type: 'button', class: 'bn-btn ok', data: { bins: 'decide', id: item.id, status: 'approved', part, stage: item.stage_id } }, 'Approve'),
           h('button', { type: 'button', class: 'bn-btn danger', data: { bins: 'decide', id: item.id, status: 'rejected', part, stage: item.stage_id } }, 'Reject'),
           h('button', { type: 'button', class: 'bn-btn', data: { bins: 'ask', id: item.id, part, stage: item.stage_id }, disabled: asked || undefined }, 'Ask why')),
-        asked ? h('p', { class: 'bn-decided asked' }, 'Asked why: saved as a to-do for your agent. The change stays pending.') : undefined,
+        asked ? h('p', { class: 'bn-decided asked' }, 'Asked why: saved as a to-do for your agent. The change stays pending.') : h('p', { class: 'bn-muted bn-decide-why' }, 'Neither button changes your code: this records whether the change is what you wanted. Committing it approves it for you.'),
         h('label', { class: 'bn-kicker', for: 'bn-why-' + item.id }, 'Note (optional, saved with your decision)'),
         h('textarea', { id: 'bn-why-' + item.id, data: { why: item.id }, placeholder: 'Why you approve or reject it', 'aria-label': 'Why this decision', rows: '1' }, decisions.drafts[item.id] || '')),
       steps.length ? steps.map(step => h('div', { class: 'bn-change-step' },
@@ -1158,6 +1242,7 @@ function createBinsView(env) {
     binList.replaceChildren(...items);
     binList.setAttribute('aria-label', ui.path.length ? levelWords(ui.path.at(-1)) : 'Jobs');
     nodes.push(binList);
+    for (const entry of frame.layout.files || []) { const box = fileEl(entry); place(box, entry.rect); nodes.push(box); }
     for (const text of frame.layout.labels || []) { const tag = h('div', { class: 'bn-label', 'aria-hidden': 'true' }, text.text); place(tag, { x: text.x, y: text.y, w: frame.layout.inner.w, h: 20 }); nodes.push(tag); }
     if (!kids.length && !frame.sheet) {
       nodes.push(h('div', { class: 'bn-empty' }, frame.layout.loading ? 'Reading the class…' : data.parts || data.sys[frame.node?.part] ? 'Nothing here yet.' : 'Loading…'));
@@ -1237,6 +1322,12 @@ function createBinsView(env) {
       return;
     }
     const chain = layout.kids.filter(entry => entry.item.kind !== 'shared');
+    const byKey = new Map(chain.map(entry => [entry.item.key, entry]));
+    for (const file of layout.files || []) {
+      if (file.more) continue;
+      for (const key of file.writers) { const kid = byKey.get(key); if (kid) linkLayer.append(svgNode('path', { class: 'bn-data-link out', d: curve(kid.rect, file.rect), 'marker-end': 'url(#bn-arrow)' })); }
+      for (const key of file.readers) { const kid = byKey.get(key); if (kid) linkLayer.append(svgNode('path', { class: 'bn-data-link in', d: curve(file.rect, kid.rect), 'marker-end': 'url(#bn-arrow)' })); }
+    }
     for (let index = 0; index + 1 < chain.length; index++) {
       const a = chain[index], b = chain[index + 1];
       linkLayer.append(svgNode('path', { class: 'bn-flow' + (a.item.pending || b.item.pending ? ' pend' : ''), d: curve(a.rect, b.rect), 'marker-end': 'url(#bn-arrow)' }));
@@ -2226,6 +2317,7 @@ function createBinsView(env) {
         return;
       }
       else if (kind === 'layers' && message.part) { data.layers[message.part] = message; if (!editing()) { request(ui.path); draw(); } return; }
+      else if (kind === 'assets' && message.part) { data.assets[message.part] = message; if (!editing() && ui.path.at(-1)?.part === message.part) draw(); return; }
       else if (kind === 'change' && message.item && data.changes[message.part]) data.changes[message.part] = { ...data.changes[message.part], items: data.changes[message.part].items.map(item => item.id === message.item.id ? message.item : item) };
       else return;
       if (kind === 'parts') noticeChanges();

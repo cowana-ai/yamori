@@ -691,6 +691,32 @@ test('bins map: decideAll scoped to a stage never decides another stage\'s chang
   } finally { ctx.cleanup(); }
 });
 
+test('a pending change you committed since it was recorded is approved for you; one still uncommitted or on an unrelated commit stays', { skip }, async () => {
+  const ctx = await setup();
+  try {
+    await ctx.send({ type: 'buildSystem' });
+    const db = ctx.item.db, part = 'email-helper', file = Object.keys(ctx.entry.graph.files).find(rel => rel.endsWith('.py'));
+    const add = (summary, extra = {}) => db.addChange({ workflow_id: part, stage_id: 'answer', summary, head_sha: 'old1111', detail: { files: [file], steps: [] }, by: 'agent', ...extra });
+    const committed = add('Retry once'), dirty = add('Log replies', { detail: { files: ['agent/other.py'], steps: [] } }), unrelated = add('Read faster', { head_sha: 'elsewhere' }), same = add('Same commit', { head_sha: 'new2222' });
+    // HEAD is new2222; the first file reads the same at HEAD as on disk; agent/other.py has uncommitted edits.
+    ctx.map.gitHead = async () => 'new2222';
+    ctx.map.readAtCommit = async (_entry, sha, rel) => (sha === 'new2222' && rel === file ? fs.readFileSync(path.join(ctx.root, rel), 'utf8').replace(/\n/g, '\r\n') : rel === 'agent/other.py' ? 'old text' : undefined);
+    ctx.map.isAncestor = async (_entry, older, newer) => older === 'old1111' && newer === 'new2222';
+    ctx.map.readSource = async (_entry, rel) => (rel === 'agent/other.py' ? 'edited, not committed' : fs.readFileSync(path.join(ctx.root, rel), 'utf8'));
+    await ctx.send({ type: 'ready' });
+    const kept = db.change(committed);
+    assert.equal(kept.status, 'approved', 'committed (line endings aside): approved');
+    assert.equal(kept.why, 'Committed in new2222');
+    assert.equal(db.change(dirty).status, 'pending', 'a file with uncommitted edits keeps it pending');
+    assert.equal(db.change(unrelated).status, 'pending', 'HEAD does not descend from where it was recorded');
+    assert.equal(db.change(same).status, 'pending', 'HEAD has not moved since it was recorded');
+    // Without a git reader the host settles nothing.
+    const again = add('Another'); ctx.map.readAtCommit = undefined;
+    await ctx.send({ type: 'ready' });
+    assert.equal(db.change(again).status, 'pending');
+  } finally { ctx.cleanup(); }
+});
+
 test('bins map: the current plan is placed on the map (map/plan), the shell signs it, and Open in Plan reaches the panel', { skip }, async () => {
   const ctx = await setup();
   try {

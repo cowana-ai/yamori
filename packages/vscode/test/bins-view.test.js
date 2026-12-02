@@ -122,6 +122,8 @@ test('B2 binGrid and fitRect: reading order, at most 3 columns for up to 9, a fi
   const grid = binGrid(8, 1376, 700, { aspect: 1.65, maxCols: 3 });
   assert.equal(grid.cols, 3);
   assert.deepEqual(grid.cells.slice(0, 4).map(cell => [cell.row, cell.col]), [[0, 0], [0, 1], [0, 2], [1, 0]]);
+  assert.equal(binGrid(8, 630, 300, { aspect: 3, maxCols: 4, minW: 190 }).cols, 3, 'minW: no more columns than keep cards 190 wide');
+  assert.equal(binGrid(3, 150, 300, { minW: 190 }).cols, 1, 'one column always fits');
   const rect = fitRect(2, 1000, 600);
   assert.ok(Math.abs(rect.w / rect.h - 2) < 1e-9); assert.ok(rect.x >= 32 && rect.y >= 32);
 });
@@ -546,8 +548,45 @@ test('B6: a change inside a nested step lights the step holding it', async () =>
   try {
     ctx.answer(2, [1, 0, 0], [{ id: 4, stage_id: 'j0s0', stage_name: 'Stage 0', summary: 'Inner change', steps: [{ file: 'train.py', symbol: 'inner0_0_0', line: 2 }] }]);
     await sleep(10);
-    assert.match(text(ctx.binOf('step:train.py#fn0_0')), /1 pending/, 'fn0_0 holds inner0_0_0');
-    assert.doesNotMatch(text(ctx.binOf('step:model.py#fn0_1')), /pending/);
+    assert.ok(ctx.binOf('step:train.py#fn0_0').querySelector('.bn-dot'), 'fn0_0 holds inner0_0_0');
+    assert.match(ctx.binOf('step:train.py#fn0_0').getAttribute('aria-label'), /1 pending/, 'said in words to a screen reader');
+    assert.equal(ctx.binOf('step:model.py#fn0_1').querySelector('.bn-dot'), null);
+  } finally { ctx.done(); }
+});
+
+test('B6: a pending step shows a dot, not a label that pushes its text out; a narrow stage with a sheet keeps its steps readable', async () => {
+  const ctx = await pendingMap();
+  try {
+    const step = ctx.binOf('step:train.py#fn0_0');
+    assert.ok(step.querySelector('.bn-dot'), 'a dot marks the step');
+    assert.doesNotMatch(text(step), /pending/, 'no "1 pending" label on a step');
+    assert.match(text(ctx.root.querySelectorAll('.bn-container').find(node => node.dataset.container === 'stage:j0s0')), /2 pending/, 'the stage says it in words');
+    assert.match(text(ctx.sheet()), /Neither button changes your code/, 'the sheet says what the buttons do');
+    // Narrow (under 900 px between its sides): the steps keep cards at least 84 tall and 190 wide.
+    const { kids } = ctx.probe().frame.layout;
+    assert.ok(kids.every(kid => kid.rect.h >= 80 && kid.rect.w >= 190), JSON.stringify(kids.map(kid => kid.rect)));
+  } finally { ctx.done(); }
+});
+
+test('files a job\'s stages or a stage\'s steps read and write are boxes beside them (map/assets), linked to the bins; a click shows the code', async () => {
+  const ctx = await pendingMap();
+  try {
+    await until(() => ctx.posts.some(post => post.type === 'map/assets' && post.part === 'j0'));
+    ctx.view.receive({ type: 'map/assets', req: 0, part: 'j0', rev: 1, assets: [
+      { id: 'd0', pattern: 'data/topics.json', label: 'topics JSON', reads: ['train.py#fn0_0'], writes: [], at: [{ file: 'train.py', line: 3 }] },
+      { id: 'd1', pattern: 'out/brief.md', label: 'brief Markdown', reads: ['model.py#fn0_1'], writes: ['train.py#fn0_0'], at: [{ file: 'train.py', line: 7 }] },
+      { id: 'd2', pattern: 'elsewhere.csv', label: 'not here', reads: ['other.py#x'], writes: [], at: [] }] });
+    await until(() => ctx.root.querySelectorAll('.bn-data').length === 2);
+    const boxes = ctx.root.querySelectorAll('.bn-data'), read = boxes.find(node => /topics JSON/.test(text(node))), written = boxes.find(node => /brief Markdown/.test(text(node)));
+    assert.ok(read.className.includes(' in') && written.className.includes(' out'), 'read on one side, written on the other');
+    assert.match(text(written), /Written · read/);
+    assert.ok(!ctx.root.querySelectorAll('.bn-data').some(node => /not here/.test(text(node))), 'a file no step here touches is left out');
+    assert.equal(ctx.root.querySelectorAll('.bn-data-link').length, 3, 'one dashed link per step and file');
+    ctx.shell().dispatch('click', { target: read });
+    assert.deepEqual(ctx.posts.filter(post => post.type === 'jump').at(-1)?.file, 'train.py');
+    // The files take their room from the steps, never their place.
+    const { kids, files } = ctx.probe().frame.layout;
+    for (const file of files) for (const kid of kids) assert.ok(file.rect.x + file.rect.w <= kid.rect.x || kid.rect.x + kid.rect.w <= file.rect.x || file.rect.y + file.rect.h <= kid.rect.y || kid.rect.y + kid.rect.h <= file.rect.y, 'no overlap');
   } finally { ctx.done(); }
 });
 

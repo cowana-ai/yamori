@@ -426,6 +426,40 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
       stages.fileChanged(db, file, record.hash, stages.codeOf(record, text));
     }
   }
+  // A pending change you have committed since it was recorded is kept: approved, with
+  // "Committed in abc1234" as its note. Its files must read the same on disk as at HEAD,
+  // and HEAD must have moved on from the commit it was recorded at (a descendant of it,
+  // when the host can tell). No AI call: a git read per file of a pending change.
+  function settleCommitted(item: any) {
+    if (item.settling || !map.readAtCommit) return item.settling;
+    item.settling = (async () => {
+      const db = dbFor(item, false), sha = db ? await head(item) : null;
+      if (!db || !sha) return 0;
+      const text = (value: any) => (typeof value === 'string' ? value.replace(/\r\n/g, '\n') : undefined);
+      const done: any[] = [];
+      for (const workflow of db.workflows())
+        for (const change of db.changes(workflow.id, { status: 'pending' })) {
+          const files = change.detail?.files || [];
+          if (!change.head_sha || change.head_sha === sha || !files.length) continue;
+          if (map.isAncestor && !(await map.isAncestor(item.entry, change.head_sha, sha).catch(() => false))) continue;
+          let committed = true;
+          for (const file of files) {
+            const [atHead, now] = await Promise.all([map.readAtCommit(item.entry, sha, file).catch(() => undefined), map.readSource(item.entry, file).catch(() => undefined)]);
+            if (text(atHead) !== text(now)) { committed = false; break; }
+          }
+          if (committed) done.push(change);
+        }
+      for (const change of done) {
+        try {
+          const decided = review.decide(db, change.id, 'approved', 'Committed in ' + sha.slice(0, 7), { headSha: sha });
+          try { notesOf(item).appendChange(db, decided); } catch { /* The change log is best effort here. */ }
+        } catch { /* Decided elsewhere meanwhile. */ }
+      }
+      if (done.length) { sync(item); post(item); }
+      return done.length;
+    })().catch(() => 0).finally(() => { item.settling = undefined; });
+    return item.settling;
+  }
   async function show(entry: any, { workflowId, stageId }: any = {}) {
     const item = projectFor(entry);
     if (workflowId) item.workflowId = workflowId;
@@ -437,6 +471,7 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
       const db = dbFor(item, false), stale = db ? db.workflows().map((part: any) => part.id).filter((id: any) => db.staleStages(id).length) : [];
       if (stale.length && !item.auto.timer && !item.auto.running) queueAuto(item, stale);
     } catch { /* The Update buttons stay. */ }
+    await settleCommitted(item);
     await map.showStages(entry);
     post(item);
     return item;
@@ -675,7 +710,8 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
     const db = () => dbFor(item);
     const part = typeof message.part === 'string' ? message.part : item.workflowId;
     switch (message.type) {
-      case 'ready': break;
+      // The page (re)loaded: changes committed since are settled first.
+      case 'ready': await settleCommitted(item); break;
       case 'buildSystem': await buildSystem(item, { force: !!message.force }); break;
       case 'describeParts': await describeParts(item, message.id ? [message.id] : system.systemView(dbFor(item), item.entry.graph || { files: {} }).parts.filter((part: any) => part.undescribed).map((part: any) => part.id)); break;
       case 'remapPart': await remapParts(item, [message.id || item.workflowId].filter(Boolean)); break;

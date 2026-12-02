@@ -133,7 +133,18 @@ const map = {
   readSource: async (_e, rel) => fs.readFileSync(path.join(root, rel), 'utf8'),
   fileUri: (_e, rel) => ({ scheme: 'file', fsPath: path.join(root, rel) }),
   isDirty: () => false,
-  gitHead: async () => (await git('rev-parse', '--short', 'HEAD')) || undefined,
+  gitHead: async () => (await git('rev-parse', 'HEAD')) || undefined,
+  // A file at a commit (undefined when it is not there), and whether one commit came before another.
+  readAtCommit: (_e, sha, rel) =>
+    new Promise((resolve) =>
+      execFile('git', ['-C', root, 'show', `${sha}:${rel}`], { maxBuffer: 8 * 1024 * 1024 }, (error, out) =>
+        resolve(error ? undefined : out),
+      ),
+    ),
+  isAncestor: (_e, older, newer) =>
+    new Promise((resolve) =>
+      execFile('git', ['-C', root, 'merge-base', '--is-ancestor', older, newer], (error) => resolve(!error)),
+    ),
   // Code links open in your editor when you pass --editor (code, cursor, …).
   reveal: async (_e, file, line) => {
     if (!args.editor)

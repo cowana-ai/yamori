@@ -1237,6 +1237,7 @@ module.exports = function projectMapPanel({ engine, vscode, setting, cliPathFor,
       },
       fileUri: (entry, rel) => fileUri(entry, rel),
       readAtCommit: (entry, sha, rel) => require('../project/diff-review').readBlob(entry.root.fsPath, sha, rel).catch(() => undefined),
+      isAncestor: (entry, older, newer) => require('../project/diff-review').isAncestor(entry.root.fsPath, older, newer),
       async findDefinition(rel, text, name) { const def = (await indexer.extract(rel, text)).defs.find(item => item.name === name); return def && { from: def.start || def.line, to: def.end || def.line }; },
       isDirty: (entry, rel) => !!(api.workspace.textDocuments || []).find(doc => doc.uri.scheme === 'file' && doc.isDirty && relative(entry.root.fsPath, doc.uri.fsPath) === rel),
       // Steer writes only mapped files, through a real path inside the project.
