@@ -3,6 +3,7 @@
 // with Node (engine cliLaunch), as it would a real CLI's .cmd shim.
 const cliName = name => name + (process.platform === 'win32' ? '.cjs' : '');
 const storageHome = require('./helpers/storage-home');
+const { budget } = require('./helpers/timing');
 require('../../core/test/helpers/user-dir.cjs');
 // Sandboxed extension code resolves its own requires from src/, as it does when installed.
 const srcRequire = require('node:module').createRequire(require('node:path').join(__dirname, '..', 'src', 'extension.js'));
@@ -2242,7 +2243,7 @@ async function readerHarness(settings = {}, options = {}) {
   harness.readers = () => harness.panels.filter(panel => panel.type === 'yamori');
   harness.last = panel => panel.messages.filter(m => m.type === 'state').at(-1).state;
   harness.guideState = () => harness.guide.messages.filter(m => m.type === 'map').at(-1).state;
-  harness.until = async (check, label) => { for (let i = 0; i < 400 && !check(); i++) await new Promise(resolve => setTimeout(resolve, 5)); assert.ok(check(), label); };
+  harness.until = async (check, label) => { const end = Date.now() + budget(3000); while (!check() && Date.now() < end) await new Promise(resolve => setTimeout(resolve, 5)); assert.ok(check(), label); };
   harness.close = async () => { await Promise.all(harness.context.subscriptions.map(d => d?.dispose?.())); await fs.rm(temp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); };
   return harness;
 }
