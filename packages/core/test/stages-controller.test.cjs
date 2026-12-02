@@ -691,6 +691,20 @@ test('bins map: decideAll scoped to a stage never decides another stage\'s chang
   } finally { ctx.cleanup(); }
 });
 
+test('describeStep from the map: your words replace the step\'s description and survive the next map update', { skip }, async () => {
+  const ctx = await setup();
+  try {
+    await ctx.send({ type: 'buildSystem' });
+    const db = ctx.item.db, part = db.workflows()[0].id, stage = db.stages(part)[0].id, step = db.steps(part, stage)[0];
+    await ctx.send({ type: 'describeStep', part, stage, file: step.file, symbol: step.symbol, what: '  Starts the run   and reads the brief.  ' });
+    const now = () => db.steps(part, stage).find(row => row.file === step.file && row.symbol === step.symbol).what;
+    assert.equal(now(), 'Starts the run and reads the brief.');
+    db.setSteps(part, stage, db.steps(part, stage).map(row => ({ ...row, what: 'model words' })));
+    assert.equal(now(), 'Starts the run and reads the brief.', 'kept through an update');
+    assert.equal(db.stepTexts(part)[step.file + '#' + step.symbol].by, 'founder');
+  } finally { ctx.cleanup(); }
+});
+
 test('a pending change you committed since it was recorded is approved for you; one still uncommitted or on an unrelated commit stays', { skip }, async () => {
   const ctx = await setup();
   try {

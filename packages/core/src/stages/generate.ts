@@ -884,6 +884,15 @@ async function refreshStale(options: any) {
 }
 
 // --- founder overrides (persist and survive regeneration) ---
+// A step's description, written by hand: it stays when Yamori updates or remaps the part.
+// Empty text hands the step back to Yamori (its next update writes it again).
+function describeStep(db: any, workflowId: any, ref: { file: string; symbol: string }, what: any, by = 'founder') {
+  const steps = db.steps(workflowId).filter((step: any) => step.file === ref.file && step.symbol === ref.symbol);
+  if (!steps.length) throw new Error('No such step in this part.');
+  const clean = clip(what, LIMITS.gist);
+  db.setStepText(workflowId, ref.file, ref.symbol, clean, by);
+  return { steps, what: clean };
+}
 function renameStage(db: any, workflowId: any, stageId: any, name: any) {
   const clean = clip(name, LIMITS.name);
   if (!clean) throw new Error('Give the stage a name.');
@@ -989,6 +998,7 @@ export {
   refreshStage,
   refreshStale,
   renameStage,
+  describeStep,
   pinStage,
   moveStep,
   mergeStages,

@@ -42,13 +42,14 @@ function stepsPayload(db: any, graph: any, explanations: any, part: any) {
   graph = graph || { files: {} };
   // Files once, steps point at them (f); empty fields are left out.
   const files: any = [], fileIndex = new Map(), fileOf = (file: any) => { if (!fileIndex.has(file)) { fileIndex.set(file, files.length); files.push(file); } return fileIndex.get(file); };
-  const stages_: any = {};
+  const stages_: any = {}, texts = db.stepTexts?.(part) || {};
   for (const stage of db.stages(part)) {
     const view = stages.stageView(db, graph, explanations, part, stage.id);
     stages_[stage.id] = (view?.steps || []).map((step: any) => {
+      const hand = texts[step.file + '#' + step.symbol];
       const shape: any = system.stepShape(graph, step), kinds = KIND_ORDER.filter(kind => (step.details || []).some((item: any) => item.kind === kind));
       const decisions = (step.details || []).filter((item: any) => item.kind === 'decides' || item.kind === 'stops').slice(0, 2).map((item: any) => ({ kind: item.kind, text: clip(item.text, 80) }));
-      return { position: step.position, what: clip(step.what || '', 110), symbol: step.symbol, f: fileOf(step.file), line_start: step.line_start || null, line_end: step.line_end || null,
+      return { position: step.position, what: clip(step.what || '', hand ? 240 : 110), ...(hand ? { byHand: hand.by === 'agent' ? 'agent' : 'founder' } : {}), symbol: step.symbol, f: fileOf(step.file), line_start: step.line_start || null, line_end: step.line_end || null,
         ...(step.depth ? { depth: step.depth } : {}), ...(step.parent ? { parent: step.parent } : {}), ...(step.missing ? { missing: true } : {}), ...(kinds.length ? { kinds } : {}),
         ...(shape.kind && shape.kind !== 'function' ? { kind: shape.kind } : {}), ...(shape.owner ? { owner: shape.owner } : {}), ...(decisions.length ? { decisions } : {}) };
     });

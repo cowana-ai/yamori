@@ -385,6 +385,30 @@ test('B4: a step with no inner steps opens as its file: cached pseudocode in the
   } finally { ctx.done(); }
 });
 
+test('a step\'s description can be edited on its page: Save sends describeStep and shows your words at once; Cancel keeps it', async () => {
+  const ctx = await deepMap();
+  try {
+    await ctx.probe().enter('stage:j0s0', { animate: false });
+    await ctx.probe().enter('step:model.py#fn0_1', { animate: false });
+    const sheet = () => ctx.root.querySelector('.bn-sheet'), button = label => sheet().querySelectorAll('button').find(node => text(node) === label);
+    ctx.shell().dispatch('click', { target: button('Edit description') });
+    const box = sheet().querySelector('textarea');
+    assert.equal(box.value ?? text(box), 'Step 1 of stage 0', 'starts from the description shown');
+    ctx.shell().dispatch('click', { target: button('Cancel') });
+    assert.equal(sheet().querySelector('textarea'), null);
+    assert.ok(!ctx.posts.some(post => post.type === 'describeStep'), 'Cancel sends nothing');
+    ctx.shell().dispatch('click', { target: button('Edit description') });
+    const again = sheet().querySelector('textarea');
+    again.value = 'Also an entry point:  mla run starts here.';
+    ctx.shell().dispatch('input', { target: again });
+    ctx.shell().dispatch('click', { target: button('Save') });
+    assert.deepEqual(ctx.posts.filter(post => post.type === 'describeStep').at(-1), { type: 'describeStep', part: 'j0', stage: 'j0s0', file: 'model.py', symbol: 'fn0_1', what: 'Also an entry point: mla run starts here.' });
+    assert.match(text(sheet().querySelector('.bn-sheet-title')), /Also an entry point: mla run starts here\./, 'shown at once');
+    assert.match(text(sheet()), /Written by you/);
+    assert.match(ctx.view.binsProbe().live(), /Yamori keeps this description/);
+  } finally { ctx.done(); }
+});
+
 test('B4: a step with no cached pseudocode shows an explicit Describe button, and only a click asks for it', async () => {
   const ctx = await deepMap();
   try {

@@ -121,6 +121,11 @@ body.vscode-light .st-bins, body[data-palette="paper"] .st-bins { --bn-chrome: c
 .st-bins .bn-data-name { font-size: 12.5px; font-weight: 600; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .st-bins .bn-data-where { font: 11px/1.3 var(--bn-mono); color: var(--bn-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .st-bins .bn-data.more { border-style: dotted; }
+.st-bins .bn-desc-tools { display: flex; align-items: center; gap: 10px; font-size: 12px; margin-top: 2px; }
+.st-bins .bn-byhand { color: var(--bn-muted); font-size: 11.5px; }
+.st-bins .bn-desc-edit { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; cursor: default; }
+.st-bins .bn-desc-edit textarea { box-sizing: border-box; width: 100%; min-height: 54px; resize: vertical; padding: 6px 8px; font: inherit; font-size: 13px; color: var(--bn-ink); background: var(--bn-page); border: 1px solid var(--bn-border); border-radius: 3px; }
+.st-bins .bn-desc-edit .bn-actions { display: flex; align-items: center; gap: 8px; }
 .st-bins .bn-data.open { border-style: solid; border-color: var(--bn-link); box-shadow: 0 0 0 2px var(--bn-glow); }
 .st-bins .bn-data.dragging { opacity: .85; cursor: grabbing; }
 .st-bins .bn-links.bn-quiet-files .bn-data-link { display: none; }
@@ -636,7 +641,7 @@ function createBinsView(env) {
     const pending = pendingItems(part, stage).filter(item => (item.steps || []).some(step => under.has(step.file + '#' + step.symbol))).length;
     const anatomy = row.kind === 'class' ? data.layers[part]?.layers?.[ref] : undefined;
     return { key: 'step:' + ref + (twin ? '#' + (row.line_start || row.position) : ''), kind: 'step', part, stage, position: row.position, index, stageIndex, ref, pending,
-      title: row.what || row.symbol, symbol: row.symbol, file, lines: row.line_start ? [row.line_start, row.line_end || row.line_start] : undefined, inner, shape: row.kind, owner: row.owner, missing: !!row.missing,
+      title: row.what || row.symbol, ...(row.byHand ? { byHand: row.byHand } : {}), symbol: row.symbol, file, lines: row.line_start ? [row.line_start, row.line_end || row.line_start] : undefined, inner, shape: row.kind, owner: row.owner, missing: !!row.missing,
       parts: anatomy ? anatomy.layers.filter(layer => !layer.op && !layer.unused).length : undefined,
       here: hereIn(part, stage) && data.here.step === row.position, changed: decisions.recent.has('step:' + ref) };
   }
@@ -1044,6 +1049,36 @@ function createBinsView(env) {
     node.style.width = (scale ? rect.w / scale : rect.w).toFixed(1) + 'px'; node.style.height = (scale ? rect.h / scale : rect.h).toFixed(1) + 'px';
     if (scale) node.style.transform = 'scale(' + scale.toFixed(4) + ')';
   }
+  // A step's description, in your words: it stays when Yamori updates the map.
+  function describeTools(node, item = node) {
+    if (node?.kind !== 'step' || !node.file || !node.symbol || isClass(node)) return undefined;
+    const by = item.byHand || node.byHand;
+    if (ui.describeEdit !== node.key)
+      return h('div', { class: 'bn-desc-tools' },
+        by ? h('span', { class: 'bn-byhand', title: 'Yamori keeps this description when it updates the map' }, by === 'agent' ? 'Written by your agent' : 'Written by you') : undefined,
+        h('button', { type: 'button', class: 'bn-link', data: { bins: 'descEdit', key: node.key }, title: 'Change what this step says it does' }, 'Edit description'));
+    const id = 'bn-desc-' + String(node.key).replace(/[^\w-]/g, '_');
+    return h('div', { class: 'bn-desc-edit' },
+      h('label', { class: 'bn-kicker', for: id }, 'What this step does'),
+      h('textarea', { id, data: { desc: node.key }, rows: '2', maxlength: '240', 'aria-label': 'What this step does' }, ui.describeDraft ?? (node.what || item.what || item.title || '')),
+      h('div', { class: 'bn-actions' },
+        h('button', { type: 'button', class: 'bn-btn ok sm', data: { bins: 'descSave', key: node.key } }, 'Save'),
+        h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'descCancel' } }, 'Cancel'),
+        by ? h('button', { type: 'button', class: 'bn-link', data: { bins: 'descReset', key: node.key }, title: 'Yamori writes it again at its next update' }, 'Let Yamori describe it') : undefined),
+      h('p', { class: 'bn-muted' }, 'Yamori keeps your words when it updates the map.'));
+  }
+  function saveDescription(key, what) {
+    const node = ui.path.find(item => item.key === key);
+    if (!node) return;
+    const text = String(what || '').replace(/\s+/g, ' ').trim().slice(0, 240), rows = data.steps[node.part]?.stages?.[node.stage] || [];
+    send('describeStep', { part: node.part, stage: node.stage, file: node.file, symbol: node.symbol, what: text });
+    // Shown now; the next map/steps reply says the same.
+    for (const row of rows) if (data.steps[node.part].files[row.f] === node.file && row.symbol === node.symbol) { if (text) { row.what = text; row.byHand = 'founder'; } else delete row.byHand; }
+    if (text) { node.what = text; node.byHand = 'founder'; } else delete node.byHand;
+    ui.describeEdit = undefined; ui.describeDraft = undefined;
+    draw();
+    announce(text ? 'Saved: Yamori keeps this description when it updates the map.' : 'Yamori describes this step again at its next update.');
+  }
   function containerEl(frame) {
     const node = frame.node, item = frame.item || { ...node, kind: node.kind };
     const box = h('div', { class: ['bn-bin', 'bn-container', node.kind, item.pending ? 'pending' : '', item.stale ? (updateLook(item.part ?? node.part).quiet ? 'soon' : 'stale') : ''].filter(Boolean).join(' '), role: 'group', 'aria-label': (kicker(item) || node.kind) + ', ' + (item.title || node.title) + (item.pending ? ', ' + item.pending + ' pending' : ''), data: { container: node.key } },
@@ -1051,7 +1086,8 @@ function createBinsView(env) {
       h('div', { class: 'bn-head' }, h('div', { class: 'bn-title' }, isClass(node) ? node.title : item.title || node.title), badges(item), scopeActions(item.pending, node.kind === 'job' ? { part: node.part } : undefined),
         isClass(node) ? h('span', { class: 'bn-scope' }, node.position !== undefined ? h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'classDoc' } }, 'Pseudocode') : undefined,
           h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'jump', file: node.ref.split('#')[0], line: anatomyOf(node)?.initLine || node.lines?.[0] || 1, end: '' } }, 'Code')) : undefined),
-      isClass(node) && (item.what || item.gist || (node.kind === 'step' && node.what)) ? h('div', { class: 'bn-gist bn-class-gist' }, node.what || item.gist) : undefined);
+      isClass(node) && (item.what || item.gist || (node.kind === 'step' && node.what)) ? h('div', { class: 'bn-gist bn-class-gist' }, node.what || item.gist) : undefined,
+      describeTools(node, item));
     place(box, frame.R);
     tint(box, node.part);
     return box;
@@ -1126,7 +1162,8 @@ function createBinsView(env) {
       h('h2', { class: 'bn-sheet-title' }, node.what || node.title, badges(frame.item || {})),
       h('div', { class: 'bn-meta' }, jumpButton(node.file, payload?.range?.[0] || node.lines?.[0], payload?.range?.[1] || node.lines?.[1], range(node.file, payload?.range?.[0] || node.lines?.[0], payload?.range?.[1] || node.lines?.[1]), { class: 'bn-file bn-chipbtn', title: 'Peek at the source (the editor keeps focus)' }),
         h('span', { 'aria-hidden': 'true' }, '·'), h('span', {}, stageName), payload?.kind && payload.kind !== 'function' ? [h('span', { 'aria-hidden': 'true' }, '·'), h('span', {}, payload.kind + (payload.owner ? ' of ' + payload.owner : ''))] : undefined,
-        node.title !== node.what ? [h('span', { 'aria-hidden': 'true' }, '·'), h('span', { class: 'bn-file' }, node.title)] : undefined));
+        node.title !== node.what ? [h('span', { 'aria-hidden': 'true' }, '·'), h('span', { class: 'bn-file' }, node.title)] : undefined),
+      describeTools(node, frame.item || node));
     const doc_ = h('div', { class: 'bn-doc', data: { wheel: 'own' }, tabindex: '0', 'aria-label': 'Pseudocode of ' + node.title });
     // A pending change that touched this step is decided here, above its pseudocode (as in the stage).
     const touching = pendingItems(node.part, node.stage).filter(item => (item.steps || []).some(step => step.file === node.file && step.symbol === node.title));
@@ -1474,7 +1511,7 @@ function createBinsView(env) {
   }
   const nodeOf = item => item.kind === 'flow' ? { key: item.key, kind: 'part', title: item.type || item.title, part: item.part, stage: item.stage, ref: item.own, stageIndex: item.stageIndex, what: item.gist }
     : ({ key: item.key, kind: item.kind, title: item.kind === 'step' && item.symbol ? item.symbol : item.title, part: item.part, stage: item.stage, position: item.position, ref: item.ref, stageIndex: item.stageIndex, index: item.index,
-    inner: item.inner, file: item.file, lines: item.lines, shape: item.shape, what: item.kind === 'step' ? item.what || item.title : undefined,
+    inner: item.inner, file: item.file, lines: item.lines, shape: item.shape, what: item.kind === 'step' ? item.what || item.title : undefined, symbol: item.kind === 'step' ? item.symbol : undefined, byHand: item.kind === 'step' ? item.byHand : undefined,
     level: item.kind === 'group' ? item.level : undefined, members: item.kind === 'group' ? item.members : undefined });
   async function enter(key, { animate = true } = {}) {
     const frame = ui.frame?.frame, entry = frame?.layout.kids.find(kid => kid.item.key === key);
@@ -2059,6 +2096,10 @@ function createBinsView(env) {
       else if (what === 'jump') peek(target.dataset.file, target.dataset.line, target.dataset.end);
       else if (what === 'file') { if (!canvas.justDropped()) toggleFileCard(target.dataset.id); }
       else if (what === 'fileClose') closeFile();
+      else if (what === 'descEdit') { ui.describeEdit = target.dataset.key; ui.describeDraft = undefined; draw(); raf(() => el.querySelector?.('[data-desc]')?.focus?.()); }
+      else if (what === 'descCancel') { ui.describeEdit = undefined; ui.describeDraft = undefined; draw(); }
+      else if (what === 'descSave') saveDescription(target.dataset.key, (el.querySelectorAll?.('[data-desc]') || []).find?.(node => node.dataset.desc === target.dataset.key)?.value ?? ui.describeDraft);
+      else if (what === 'descReset') saveDescription(target.dataset.key, '');
       else if (what === 'describe') describe(target.dataset.file, Number(target.dataset.line) || 1);
       else if (what === 'chip') openFile(target.dataset.key);
       else if (what === 'decide') decide(Number(target.dataset.id), target.dataset.status, target.dataset.part, target.dataset.stage);
@@ -2137,6 +2178,7 @@ function createBinsView(env) {
   }, true);
   el.addEventListener('input', event => {
     const id = event.target?.dataset?.why; if (id) decisions.drafts[Number(id)] = event.target.value;
+    if (event.target?.dataset?.desc) ui.describeDraft = event.target.value;
     const step = event.target?.dataset?.plannote;
     if (step) { (ui.planDrafts ||= {})[step] = event.target.value; const save = event.target.parentNode?.querySelector?.('[data-bins="planNoteSave"]'); if (save) save.disabled = !event.target.value.trim(); }
   });
@@ -2163,6 +2205,10 @@ function createBinsView(env) {
   });
   el.addEventListener('keydown', event => {
     if (!insideBox.hidden && insideBox.contains?.(event.target) && inside.key(event, drawInside, () => goBack())) return;
+    if (event.target?.dataset?.desc) {
+      if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) { event.preventDefault?.(); saveDescription(event.target.dataset.desc, event.target.value); return; }
+      if (event.key === 'Escape') { event.preventDefault?.(); ui.describeEdit = undefined; ui.describeDraft = undefined; draw(); return; }
+    }
     if (event.target?.matches?.('input, textarea')) return;
     const bin = event.target?.dataset?.bin ? event.target : undefined;
     if ((event.key === 'l' || event.key === 'L') && !event.metaKey && !event.ctrlKey && !event.altKey) { event.preventDefault?.(); toggleList(); return; }
@@ -2185,7 +2231,7 @@ function createBinsView(env) {
   });
 
   // Someone is typing a note: keep the sheet (its draft is kept anyway).
-  const editing = () => { const active = doc().activeElement; return !!(active?.dataset?.why || active?.dataset?.plannote) && el.contains?.(active); };
+  const editing = () => { const active = doc().activeElement; return !!(active?.dataset?.why || active?.dataset?.plannote || active?.dataset?.desc) && el.contains?.(active); };
   // More pending changes than before: flash the jobs that got them and say so.
   function noticeChanges() {
     const now = new Map(partsList().map(part => [part.id, Number(part.pending) || 0]));

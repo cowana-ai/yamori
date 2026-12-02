@@ -19,7 +19,7 @@ Register it with `yamori mcp install claude|codex|cursor` (`--print` shows the c
 | Profile | Tools | For |
 |---|---|---|
 | `lean` (default) | `explain_file`, `find`, `list_stages`, `get_stage`, `what_changed`, `add_note`, `propose_change` | Any agent through `npx yamori mcp` |
-| `editor` | The lean tools, plus `get_view`, `show_in_yamori`, `get_plan`, `save_plan`, `done`, `get_pseudocode`, `read_source`, `save_pseudocode`, `pseudocode_guide` | The extension's terminal chat and **Connect agents** |
+| `editor` | The lean tools, plus `get_view`, `show_in_yamori`, `get_plan`, `save_plan`, `done`, `describe_step`, `get_pseudocode`, `read_source`, `save_pseudocode`, `pseudocode_guide` | The extension's terminal chat and **Connect agents** |
 | `all` | Every tool the server has, under its older names too | Comparisons in the benchmark |
 
 The lean `tools/list` is 900 tokens (budget 900); the server's instructions are 75 tokens (budget 80):
@@ -163,6 +163,7 @@ The extension keeps its own tools on top of the lean set. They need the editor (
 | `get_plan` | The plan on Yamori's Plan canvas as the founder left it: steps, their comments, rejected files, and whether they approved it. |
 | `save_plan` | Put a plan on Yamori's Plan canvas for the founder to review: one step per change, each on a project file, saying what changes and why in plain words. |
 | `done` | Call once when a run that edited code is finished, so Yamori updates the map once. |
+| `describe_step` | Rewrite what a step does on the founder's map; it stays when Yamori updates the map. Only when asked or when it is wrong. |
 | `get_pseudocode` | A file's pseudocode (plain steps, each marked with its source lines L120–124), usually far smaller than the source. outline=true for block titles; line or name for one block; nothing for the whole file. |
 | `read_source` | Numbered lines of a project file (up to 200): a line range, or symbol for one function or class. |
 | `save_pseudocode` | Save pseudocode you wrote for a file with none (or outdated), in the format pseudocode_guide gives. Never replaces current pseudocode Yamori wrote. |

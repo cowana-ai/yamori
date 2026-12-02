@@ -26,6 +26,7 @@ const STAGE_READ_TOOLS = [
 ];
 const STAGE_WRITE_TOOLS = [
   { name: 'add_note', description: describe('add_note'), inputSchema: object({ workflow: WORKFLOW, stage: STAGE, text: { type: 'string', description: 'The note, at most 4000 characters.' }, agent: { type: 'string', description: 'Your name, such as Claude Code (optional).' } }, ['stage', 'text']) },
+  { name: 'describe_step', description: describe('describe_step'), inputSchema: object({ workflow: WORKFLOW, stage: STAGE, step: { type: 'string', description: 'The step: its symbol, or file:symbol, as get_stage lists it.' }, what: { type: 'string', description: 'What the step does, in plain words (at most 240 characters). Empty hands it back to Yamori.' } }, ['stage', 'step', 'what']) },
   { name: 'propose_change', description: describe('propose_change'), inputSchema: object({ workflow: WORKFLOW, stage: STAGE, intent: { type: 'string', description: 'What should change, in plain words.' } }, ['stage', 'intent']) },
   { name: 'done', description: describe('done'), inputSchema: object({}) }
 ];
@@ -127,6 +128,18 @@ function createStageTools({ root, requestStructured, now = () => Date.now() }: a
       const workflowId = workflowOf(workflow), found = stageOf(workflowId, stage);
       vault().addNote(database(), workflowId, found.id, text, { author: (typeof agent === 'string' && agent.trim() ? agent.trim() : client) || 'an agent' });
       return `Added a note to ${found.name}. The founder sees it on the stage card.`;
+    },
+    describe_step(_data: any, { workflow, stage, step, what }: any) {
+      if (typeof step !== 'string' || !step.trim()) throw new Error('Name the step: its symbol, or file:symbol.');
+      if (typeof what !== 'string') throw new Error('Give the new description (empty hands the step back to Yamori).');
+      const workflowId = workflowOf(workflow), found = stageOf(workflowId, stage), wanted = step.trim().replace('#', ':');
+      const matches = database().steps(workflowId, found.id).filter((row: any) => row.symbol === wanted || row.file + ':' + row.symbol === wanted);
+      if (!matches.length) throw new Error(`No step "${step}" in ${found.name}. get_stage lists its steps.`);
+      if (new Set(matches.map((row: any) => row.file)).size > 1) throw new Error(`"${step}" is in more than one file in ${found.name}: pass file:symbol.`);
+      const result = stages.describeStep(database(), workflowId, { file: matches[0].file, symbol: matches[0].symbol }, what, 'agent');
+      return result.what
+        ? `Updated what ${matches[0].symbol} does in ${found.name}. The founder sees it on the map, and Yamori keeps it when it updates the map.`
+        : `Handed ${matches[0].symbol} back to Yamori: its next map update describes it again.`;
     },
     done() {
       const marker = path.join(root(), PROJECT_DIR, PROJECT_FILES.agentDone);

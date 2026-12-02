@@ -77,6 +77,7 @@ const AGENT_TEXT = {
   save_plan: { description: agentDescribe('save_plan') },
   show_in_yamori: { description: agentDescribe('show_in_yamori') },
   add_note: { description: agentDescribe('add_note') },
+  describe_step: { description: agentDescribe('describe_step') },
   done: { description: agentDescribe('done') },
   pseudocode_guide: { description: agentDescribe('pseudocode_guide') }
 };
@@ -370,7 +371,7 @@ FORMAT FOR save_pseudocode
   // Yamori's own explanation requests keep their read-only tool set; stages are for the user's agents.
   // Agents see a short list: fewer, sharper tools cost fewer tokens and get used.
   // The rest stay callable by name for older callers.
-  const AGENT_SHOWN = ['find', 'list_stages', 'get_stage', 'read_source', 'file_info', 'get_pseudocode', 'get_view', 'get_plan', 'save_plan', 'show_in_yamori', 'add_note', 'done', 'pseudocode_guide', 'save_pseudocode'];
+  const AGENT_SHOWN = ['find', 'list_stages', 'get_stage', 'read_source', 'file_info', 'get_pseudocode', 'get_view', 'get_plan', 'save_plan', 'show_in_yamori', 'add_note', 'describe_step', 'done', 'pseudocode_guide', 'save_pseudocode'];
   // Write tools' fields are named plainly; their per-field notes are dropped for agents.
   const lean = schema => JSON.parse(JSON.stringify(schema, (key, value) => key === 'description' && typeof value === 'string' ? undefined : value));
   const everything = [FIND_TOOL, ...READ_TOOLS, ...STAGE_READ_TOOLS, ...SESSION_READ_TOOLS, ...WRITES].map(tool => AGENT_TEXT[tool.name] ? { ...tool, ...AGENT_TEXT[tool.name] } : tool)

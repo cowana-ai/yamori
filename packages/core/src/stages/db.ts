@@ -323,6 +323,20 @@ class StageDb { declare stepCodeReady: boolean; declare stepCodeText_: boolean; 
   }
 
   meta(key: any) { return this.get('SELECT value FROM meta WHERE key = ?', key)?.value; }
+  // Step descriptions written by hand (you, or an agent you asked), per part and
+  // file#symbol: { what, by, at }. Kept in meta (no schema change) and applied whenever
+  // the part's steps are written again, so a map update never replaces them.
+  stepTexts(workflowId: any): Record<string, { what: string; by: string; at: string }> {
+    try { const value = JSON.parse(this.meta('step_text:' + workflowId) || '{}'); return value && typeof value === 'object' ? value : {}; } catch { return {}; }
+  }
+  setStepText(workflowId: any, file: any, symbol: any, what: any, by = 'founder') {
+    if (!this.inTransaction) return this.transaction(() => this.setStepText(workflowId, file, symbol, what, by));
+    const all = this.stepTexts(workflowId), key = file + '#' + symbol;
+    if (what) all[key] = { what, by, at: now() }; else delete all[key];
+    this.setMeta('step_text:' + workflowId, JSON.stringify(all));
+    for (const row of this.all('SELECT DISTINCT stage_id FROM steps WHERE workflow_id = ? AND file = ? AND symbol = ?', workflowId, file, symbol)) this.touch(workflowId, row.stage_id);
+    if (what) this.run('UPDATE steps SET what = ? WHERE workflow_id = ? AND file = ? AND symbol = ?', what, workflowId, file, symbol);
+  }
   setMeta(key: any, value: any) { this.run('INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', key, value == null ? null : String(value)); }
 
   // --- workflows ---
@@ -404,8 +418,10 @@ class StageDb { declare stepCodeReady: boolean; declare stepCodeText_: boolean; 
     if (!this.inTransaction) return this.transaction(() => this.setSteps(workflowId, stageId, steps));
     this.touch(workflowId, stageId);
     this.run('DELETE FROM steps WHERE workflow_id = ? AND stage_id = ?', workflowId, stageId);
+    // A description written by hand wins over the one Yamori writes, every time.
+    const texts = this.stepTexts(workflowId);
     steps.forEach((step: any, position: any) => this.run('INSERT INTO steps (workflow_id, stage_id, position, file, symbol, line_start, line_end, what, details, depth, parent) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      workflowId, stageId, position, step.file, step.symbol, step.line_start ?? null, step.line_end ?? null, step.what ?? null, Array.isArray(step.details) && step.details.length ? JSON.stringify(step.details) : typeof step.details === 'string' ? step.details : null, step.depth || 0, step.parent || null));
+      workflowId, stageId, position, step.file, step.symbol, step.line_start ?? null, step.line_end ?? null, texts[step.file + '#' + step.symbol]?.what ?? step.what ?? null, Array.isArray(step.details) && step.details.length ? JSON.stringify(step.details) : typeof step.details === 'string' ? step.details : null, step.depth || 0, step.parent || null));
   }
   updateStage(workflowId: any, id: any, fields: any) {
     const allowed = ['name', 'gist', 'input', 'output', 'pinned', 'stale', 'position'];

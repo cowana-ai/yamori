@@ -700,7 +700,7 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
     item.steer = { intent: '', targets: valid, phase: 'saved', message: 'Saved as a to-do in ' + (valid.length ? 'the notes of ' + valid.map((target: any) => db.stage(target.part, target.stage).name).join(', ') : 'the system notes') + '. Your agents read it before they work on that code.' };
   }
 
-  const MUTATIONS = new Set(['rename', 'pin', 'merge', 'move', 'decide', 'refresh', 'refreshPart', 'refreshStage', 'handToAgent', 'steerApply', 'steerUndo', 'markReviewed']);
+  const MUTATIONS = new Set(['rename', 'describeStep', 'pin', 'merge', 'move', 'decide', 'refresh', 'refreshPart', 'refreshStage', 'handToAgent', 'steerApply', 'steerUndo', 'markReviewed']);
   async function receive(item: any, value: any) {
     if (!value || typeof value.type !== 'string') return;
     await handle(item, value);
@@ -737,6 +737,12 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
         const current = db().stage(part, message.stage);
         const name = await ui.input({ title: 'Rename this step', value: current?.name || '', prompt: 'Renamed steps stay as you set them when the map updates.' });
         if (name?.trim()) stages.renameStage(db(), part, message.stage, name);
+        break;
+      }
+      // A step's description, written by you on the map: it stays when the map updates.
+      case 'describeStep': {
+        if (typeof message.file !== 'string' || typeof message.symbol !== 'string' || typeof message.what !== 'string') break;
+        stages.describeStep(db(), part, { file: message.file, symbol: message.symbol }, message.what.slice(0, 2000), 'founder');
         break;
       }
       case 'pin': { const current = db().stage(part, message.stage); stages.pinStage(db(), part, message.stage, !current?.pinned); break; }
