@@ -234,6 +234,25 @@ body.vscode-high-contrast .st-bins .bn-bin.bn-dim { opacity: .5; background-imag
 .st-bins .bn-list ul { list-style: none; margin: 0; padding: 0 0 0 20px; }
 .st-bins .bn-list > ul { padding: 0; }
 .st-bins .bn-list li { margin: 2px 0; }
+.st-bins .bn-health { display: flex; flex-direction: column; gap: 14px; }
+.st-bins .bn-hintro h2 { display: flex; align-items: center; gap: 10px; margin: 0 0 4px; font-size: 17px; }
+.st-bins .bn-hpart { border: 1px solid var(--bn-border); border-radius: 4px; padding: 12px 14px; background: var(--bn-surface); display: flex; flex-direction: column; gap: 6px; }
+.st-bins .bn-hhead { display: flex; align-items: center; gap: 10px; }
+.st-bins .bn-hhead h3 { margin: 0; font-size: 15px; }
+.st-bins .bn-hscore { font: 700 13px/1 var(--bn-mono); padding: 3px 7px; border-radius: 3px; border: 1px solid currentColor; }
+.st-bins .h-good { color: var(--bn-add); } .st-bins .h-fair { color: var(--bn-stale); } .st-bins .h-poor { color: var(--bn-danger); }
+.st-bins .bn-hrow { display: grid; grid-template-columns: minmax(120px, 150px) minmax(80px, 1fr) 44px minmax(0, 2fr); align-items: center; gap: 10px; font-size: 12.5px; }
+.st-bins .bn-hlabel { color: var(--bn-ink); }
+.st-bins .bn-hbar { height: 7px; border-radius: 4px; background: var(--bn-hair); overflow: hidden; color: var(--bn-muted); }
+.st-bins .bn-hbar > span { display: block; height: 100%; width: 0; background: currentColor; }
+.st-bins .bn-hbar.h-good { color: var(--bn-add); } .st-bins .bn-hbar.h-fair { color: var(--bn-stale); } .st-bins .bn-hbar.h-poor { color: var(--bn-danger); }
+.st-bins .bn-hval { font: 600 12px var(--bn-mono); text-align: right; }
+.st-bins .bn-hdetail { color: var(--bn-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st-bins .bn-hgaps { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; align-items: flex-start; }
+.st-bins .bn-hchips { display: flex; flex-wrap: wrap; gap: 6px; }
+.st-bins .bn-hfoot { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; font-size: 12px; }
+.st-bins .bn-cov { font-weight: 600; }
+@media (max-width: 640px) { .st-bins .bn-hrow { grid-template-columns: 1fr 44px; } .st-bins .bn-hrow .bn-hbar { display: none; } .st-bins .bn-hdetail { grid-column: 1 / -1; white-space: normal; } }
 .st-bins .bn-list-go { display: inline-flex; gap: 8px; align-items: baseline; background: none; border: 0; padding: 3px 6px; border-radius: 3px; color: var(--bn-ink); font-size: 13px; text-align: left; cursor: pointer; }
 .st-bins .bn-list-go:hover { background: var(--bn-surface-2); }
 .st-bins .bn-list-go .bn-badge { margin-left: 6px; }
@@ -532,7 +551,7 @@ function createBinsView(env) {
   const ENTER_MS = 280;
   // What the view knows (map/* replies) and where it is. path: the bins entered, from
   // the system down: { key, kind, title, part?, stage?, position?, members? }.
-  const data = { rev: undefined, parts: undefined, sys: {}, steps: {}, step: {}, changes: {}, layers: {}, assets: {}, here: undefined, plan: undefined, planSig: undefined };
+  const data = { rev: undefined, parts: undefined, sys: {}, steps: {}, step: {}, changes: {}, layers: {}, assets: {}, health: undefined, here: undefined, plan: undefined, planSig: undefined };
   const stepKey = value => value.part + '|' + value.stage + '|' + value.position;
   // Decisions taken here: id → { status, part, stage, rev } (counted out until the replies catch up),
   // what was asked, notes being written, and the bins an approval left "changed".
@@ -548,7 +567,7 @@ function createBinsView(env) {
   let seq = 1000000;
   const latest = {}, inflight = {};
   const keyOf = (kind, value = {}) => kind + '|' + [value.part, value.stage, value.position].filter(item => item !== undefined && item !== null).join('|');
-  const have = (kind, value) => { const hit = kind === 'parts' ? data.parts : kind === 'system' ? data.sys[value.part] : kind === 'steps' ? data.steps[value.part] : kind === 'step' ? data.step[stepKey(value)] : kind === 'changes' ? data.changes[value.part] : kind === 'layers' ? data.layers[value.part] : kind === 'assets' ? data.assets[value.part] : undefined; return hit && (data.rev === undefined || hit.rev === data.rev) ? hit : undefined; };
+  const have = (kind, value) => { const hit = kind === 'parts' ? data.parts : kind === 'system' ? data.sys[value.part] : kind === 'steps' ? data.steps[value.part] : kind === 'step' ? data.step[stepKey(value)] : kind === 'changes' ? data.changes[value.part] : kind === 'layers' ? data.layers[value.part] : kind === 'assets' ? data.assets[value.part] : kind === 'health' ? data.health : undefined; return hit && (data.rev === undefined || hit.rev === data.rev) ? hit : undefined; };
   function want(kind, value = {}) {
     const key = keyOf(kind, value);
     if (have(kind, value) || (key in inflight && inflight[key] === data.rev)) return;
@@ -562,11 +581,12 @@ function createBinsView(env) {
   const back = h('button', { class: 'bn-btn', type: 'button', data: { bins: 'back' }, title: 'Zoom out one level (Esc)' }, 'Back');
   const changed = h('button', { class: 'bn-btn', type: 'button', data: { bins: 'changed' }, 'aria-pressed': 'false', title: 'Dim every bin without a pending change' }, 'What changed');
   const listButton = h('button', { class: 'bn-btn', type: 'button', data: { bins: 'list' }, 'aria-pressed': 'false', title: 'Every job, stage and step as a list (L)' }, 'List');
+  const healthButton = h('button', { class: 'bn-btn', type: 'button', data: { bins: 'health' }, 'aria-pressed': 'false', title: 'How reliable the map is: how much of the code is on it, and whether it matches the code now' }, 'Map health');
   const reset = h('button', { class: 'bn-btn', type: 'button', data: { bins: 'reset' }, title: 'Put every bin back where Yamori placed it' }, 'Reset layout');
   const search = h('input', { id: 'st-map-search', class: 'bn-search', type: 'search', placeholder: 'Find a job, stage, or step…', 'aria-label': 'Find a job, stage, or step', autocomplete: 'off', spellcheck: 'false' });
   const results = h('div', { class: 'bn-results', role: 'listbox', 'aria-label': 'Matches', hidden: true });
   const counter = h('span', { class: 'bn-hint bn-counter', 'aria-live': 'polite' });
-  const toolbar = h('div', { class: 'bn-toolbar', role: 'toolbar', 'aria-label': 'Map tools' }, h('span', { class: 'bn-searchwrap' }, search, results), counter, back, changed, listButton, reset);
+  const toolbar = h('div', { class: 'bn-toolbar', role: 'toolbar', 'aria-label': 'Map tools' }, h('span', { class: 'bn-searchwrap' }, search, results), counter, back, changed, listButton, healthButton, reset);
   const legend = h('div', { class: 'bn-legend' },
     h('span', {}, h('i', { class: 'bn-lg here' }), 'You are here'), h('span', {}, h('i', { class: 'bn-lg pend' }), 'Pending change'), h('span', {}, h('i', { class: 'bn-lg stale' }), 'Needs update'), h('span', {}, h('i', { class: 'bn-lg plan' }), 'Will change (plan)'),
     h('span', { class: 'bn-spacer' }), h('span', { class: 'bn-hint' }, 'Drag a bin to rearrange · drag empty space to pan · scroll to zoom'));
@@ -584,6 +604,7 @@ function createBinsView(env) {
   const topActions = h('span', { class: 'bn-top-actions' });
   // The list view (L): the same nest as nested lists, every bin reachable without the canvas.
   const listBox = h('div', { class: 'bn-list', role: 'region', 'aria-label': 'The map as a list', hidden: true });
+  const healthBox = h('div', { class: 'bn-list bn-health', role: 'region', 'aria-label': 'Map health', hidden: true });
   // Inside a class: the extension's own diagram (inside-view.js), over the map.
   const insideBox = h('div', { class: 'bn-inside', role: 'region', hidden: true });
   // The plan as its own canvas (the Plan tab's: ideas tied to the files they change).
@@ -597,7 +618,7 @@ function createBinsView(env) {
   askBox.hidden = true;
   const askPill = h('button', { type: 'button', class: 'bn-btn sm bn-asks-pill', data: { bins: 'asksToggle' }, 'aria-expanded': 'false', 'aria-controls': 'bn-asks', title: 'Questions from Yamori: show or hide', hidden: true });
   askPill.hidden = true;
-  const el = h('div', { class: 'st-bins' }, notices, h('div', { class: 'bn-top' }, crumbs, h('span', { class: 'bn-spacer' }), topActions), toolbar, legend, h('div', { class: 'bn-mapwrap' }, canvas.el, fileCard, listBox, insideBox, planBox, agentWord, agentStrip, askBox), status, live);
+  const el = h('div', { class: 'st-bins' }, notices, h('div', { class: 'bn-top' }, crumbs, h('span', { class: 'bn-spacer' }), topActions), toolbar, legend, h('div', { class: 'bn-mapwrap' }, canvas.el, fileCard, listBox, healthBox, insideBox, planBox, agentWord, agentStrip, askBox), status, live);
   const announce = text => { live.textContent = text; };
 
   // --- the nest: each level's bins from the replies (no AI, no file reads) ---
@@ -609,7 +630,7 @@ function createBinsView(env) {
   const hereIn = (part, stage) => shell().followEditor !== false && !!data.here && data.here.part === part && (stage === undefined || data.here.stage === stage);
   function jobsOf() {
     return partsList().map((part, index) => ({ key: 'job:' + part.id, kind: 'job', part: part.id, index, title: part.name || part.id, gist: part.summary || '', pending: Number(part.pending) || 0, stale: Number(part.stale) || 0,
-      here: hereIn(part.id), file: part.entry, changed: decisions.recent.has('job:' + part.id), stages: (data.sys[part.id]?.stages || part.stages || []).map(stage => ({ id: stage.id, name: stage.name, pending: pendingOf(data.sys[part.id], part.id, stage.id, stage.pending) })), count: (part.stages || []).length || data.sys[part.id]?.stages?.length || 0 }));
+      here: hereIn(part.id), file: part.entry, coverage: part.coverage, changed: decisions.recent.has('job:' + part.id), stages: (data.sys[part.id]?.stages || part.stages || []).map(stage => ({ id: stage.id, name: stage.name, pending: pendingOf(data.sys[part.id], part.id, stage.id, stage.pending) })), count: (part.stages || []).length || data.sys[part.id]?.stages?.length || 0 }));
   }
   function stagesOf(part) {
     const sys = data.sys[part];
@@ -1008,7 +1029,7 @@ function createBinsView(env) {
     return trust ? [trust, ...metaOf(item)] : metaOf(item);
   }
   function metaOf(item) {
-    if (item.kind === 'job') return [plural(item.count, 'stage'), item.file ? h('span', { class: 'bn-file' }, item.file.split('/').pop()) : undefined];
+    if (item.kind === 'job') return [plural(item.count, 'stage'), item.coverage !== undefined && item.coverage < 95 ? h('span', { class: 'bn-cov ' + grade(item.coverage), title: item.coverage + '% of the code its entry reaches is on the map. Map health says what is missing.' }, item.coverage + '% mapped') : undefined, item.file ? h('span', { class: 'bn-file' }, item.file.split('/').pop()) : undefined];
     if (item.kind === 'stage') return [item.loading ? 'Loading…' : plural(item.count || 0, 'step'), item.file ? h('span', { class: 'bn-file' }, item.file.split('/').pop() + (item.fileCount > 1 ? ' +' + (item.fileCount - 1) : '')) : undefined];
     if (item.kind === 'group') return [plural(item.members.length, item.level === 'system' ? 'job' : item.level === 'job' ? 'stage' : 'step'), item.why];
     if (item.kind === 'shared') return ['used by ' + plural(item.usedBy.length, 'job')];
@@ -2026,8 +2047,55 @@ function createBinsView(env) {
       stepsOf(job.part, stage.stage).map(step => listItem(step, [job.key, stage.key, step.key], stepsOf(job.part, stage.stage, step.ref).map(inner => listItem(inner, [job.key, stage.key, step.key, inner.key]))))))));
     listBox.replaceChildren(h('ul', { role: 'tree', 'aria-label': (shell().repo || 'The system') + ': jobs, stages and steps' }, jobs));
   }
+  // --- Map health: how reliable the map is, per part (map/health, no AI) ---
+  const SCORE_PARTS = [
+    ['code', 'Code on the map', part => part.coverage ? part.coverage.covered + ' of ' + plural(part.coverage.functions, 'function') + ' its entry reaches · ' + part.coverage.coveredFiles + ' of ' + plural(part.coverage.files, 'file') : 'Not measured yet'],
+    ['fresh', 'Up to date', part => (part.stages - part.stale) + ' of ' + plural(part.stages, 'stage') + ' match the code'],
+    ['found', 'Code still there', part => part.missingCount ? plural(part.missingCount, 'step') + ' no longer found in the code' : 'Every step is in the code'],
+    ['pseudocode', 'Pseudocode current', part => [part.pseudocode.current + ' current', part.pseudocode.outdated ? part.pseudocode.outdated + ' out of date' : '', part.pseudocode.none ? part.pseudocode.none + ' none yet' : ''].filter(Boolean).join(' · ')],
+    ['described', 'Steps described', part => part.described + ' of ' + plural(part.steps, 'step') + (part.handWritten ? ' · ' + part.handWritten + ' in your words' : '')]];
+  const grade = score => (score >= 85 ? 'h-good' : score >= 60 ? 'h-fair' : 'h-poor');
+  function healthPart(part) {
+    const bars = SCORE_PARTS.map(([key, label, detail]) => {
+      const value = part.scores[key];
+      const fill = h('span', {}), bar = h('span', { class: 'bn-hbar ' + (value === undefined ? '' : grade(value)), 'aria-hidden': 'true' }, fill);
+      if (value !== undefined) fill.style.width = value + '%';
+      return h('div', { class: 'bn-hrow' }, h('span', { class: 'bn-hlabel' }, label), bar, h('span', { class: 'bn-hval' }, value === undefined ? '—' : value + '%'), h('span', { class: 'bn-hdetail' }, detail(part)));
+    });
+    const gaps = part.coverage?.gaps || [];
+    return h('section', { class: 'bn-hpart', 'aria-label': part.name + ': ' + part.score + '% reliable' },
+      h('div', { class: 'bn-hhead' }, h('h3', {}, part.name), h('span', { class: 'bn-hscore ' + grade(part.score), title: 'Weighted: code on the map 40%, up to date 25%, code still there 15%, pseudocode 10%, steps described 10%' }, part.score + '%'),
+        h('span', { class: 'bn-spacer' }), h('button', { type: 'button', class: 'bn-link', data: { bins: 'healthOpen', part: part.id } }, 'Open on the map')),
+      bars,
+      gaps.length ? h('div', { class: 'bn-hgaps' }, h('div', { class: 'bn-kicker' }, 'Not on the map'),
+        h('div', { class: 'bn-hchips' }, gaps.slice(0, 10).map(gap => jumpButton(gap.file, gap.line, '', gap.symbol + (gap.size > 1 ? ' · ' + gap.size + ' functions' : ''), { class: 'bn-file bn-chipbtn', title: gap.file + ':' + gap.line + ': peek at the code' }))),
+        h('button', { type: 'button', class: 'bn-btn sm primary', data: { bins: 'healthRemap', part: part.id }, title: 'Maps this part again, so the planner places what is missing (a few cheap AI requests; steps already described are reused)' }, 'Map the rest')) : undefined,
+      h('div', { class: 'bn-hfoot' },
+        part.stale ? h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'update', part: part.id } }, 'Update ' + plural(part.stale, 'stage')) : undefined,
+        part.missingCount ? h('span', { class: 'bn-muted' }, 'Gone from the code: ' + part.missing.map(step => step.symbol).join(', ')) : undefined,
+        part.pending ? h('span', { class: 'bn-muted' }, plural(part.pending, 'change') + ' wait for your review') : undefined,
+        h('span', { class: 'bn-muted' }, [part.mappedAt ? 'Mapped ' + ago(part.mappedAt) : '', part.outdated ? 'in an older format (Map again for inner steps and files)' : ''].filter(Boolean).join(' · '))));
+  }
+  function drawHealth() {
+    if (!ui.health) return;
+    const payload = data.health, parts = payload?.parts || [];
+    const all = parts.length ? Math.round(parts.reduce((n, part) => n + part.score, 0) / parts.length) : undefined;
+    healthBox.replaceChildren(
+      h('div', { class: 'bn-hintro' }, h('h2', {}, 'How reliable the map is', all !== undefined ? h('span', { class: 'bn-hscore ' + grade(all) }, all + '%') : undefined),
+        h('p', { class: 'bn-muted' }, 'Measured from your code, with no AI: how much of what each part\'s entry reaches is on the map, whether its stages and pseudocode still match the code, and whether every step is described and still there.')),
+      ...(payload ? (parts.length ? parts.map(healthPart) : [h('p', { class: 'bn-muted' }, 'Nothing is mapped yet.')]) : [h('p', { class: 'bn-muted', role: 'status' }, 'Measuring…')]));
+  }
+  function toggleHealth(on = !ui.health) {
+    ui.health = on;
+    if (on && ui.list) toggleList(false);
+    healthButton.setAttribute('aria-pressed', String(on));
+    healthBox.hidden = !on; canvas.el.hidden = on || !!ui.list;
+    if (on) { want('health'); drawHealth(); announce('Showing how reliable the map is'); }
+    else { canvas.el.focus?.({ preventScroll: true }); announce('Showing the map'); }
+  }
   function toggleList(on = !ui.list) {
     ui.list = on;
+    if (on && ui.health) toggleHealth(false);
     listButton.setAttribute('aria-pressed', String(on));
     listBox.hidden = !on; canvas.el.hidden = on;
     drawInside();
@@ -2114,6 +2182,9 @@ function createBinsView(env) {
         announce('Updating the map from the changed code');
       }
       else if (what === 'list') toggleList();
+      else if (what === 'health') toggleHealth();
+      else if (what === 'healthOpen') { toggleHealth(false); void goPath(['job:' + target.dataset.part]); }
+      else if (what === 'healthRemap') { send('remapPart', { id: target.dataset.part }); data.health = undefined; drawHealth(); announce('Mapping this part again: the planner places what is missing.'); }
       else if (what === 'stageChip') { if (!canvas.justDropped()) void goPath(['job:' + target.dataset.part, 'stage:' + target.dataset.stage]); }
       else if (what === 'planView') openPlanView();
       else if (what === 'planNote') { ui.planNoting = target.dataset.step; redrawPlan(); el.querySelector?.('textarea[data-plannote]')?.focus?.(); }
@@ -2454,7 +2525,7 @@ function createBinsView(env) {
     },
     receive(message) {
       const kind = String(message?.type || '').replace(/^map\//, '');
-      if (kind === 'invalidate') { data.rev = message.rev; request(ui.path); return; }
+      if (kind === 'invalidate') { data.rev = message.rev; request(ui.path); if (ui.health) want('health'); return; }
       if (kind === 'here') { data.here = message.part ? message : undefined; patch(); return; }
       if (kind === 'search') {
         if (message.req !== searchReq) return;
@@ -2495,6 +2566,7 @@ function createBinsView(env) {
         return;
       }
       else if (kind === 'layers' && message.part) { data.layers[message.part] = message; if (!editing()) { request(ui.path); draw(); } return; }
+      else if (kind === 'health') { data.health = message; drawHealth(); return; }
       else if (kind === 'assets' && message.part) { data.assets[message.part] = message; if (!editing() && ui.path.at(-1)?.part === message.part) draw(); return; }
       else if (kind === 'change' && message.item && data.changes[message.part]) data.changes[message.part] = { ...data.changes[message.part], items: data.changes[message.part].items.map(item => item.id === message.item.id ? message.item : item) };
       else return;

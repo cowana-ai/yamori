@@ -141,6 +141,39 @@ async function binsMap(jobs, { webState, stages = 5 } = {}) {
   return { ...ctx, parts, system, bins, probe };
 }
 
+test('Map health: per part, how much code is on the map and whether it matches the code; gaps peek at the code; Map the rest remaps; job cards say when code is missing', async () => {
+  const ctx = await binsMap(3);
+  try {
+    ctx.view.receive({ type: 'map/parts', req: 0, rev: 2, parts: ctx.parts.map((part, index) => ({ ...part, ...(index === 0 ? { coverage: 77 } : { coverage: 100 }) })), links: [], codeLinks: [], shared: [] });
+    await sleep(10);
+    assert.match(text(ctx.bins().find(node => node.dataset.bin === 'job:j0')), /77% mapped/, 'a job with code off the map says so');
+    assert.doesNotMatch(text(ctx.bins().find(node => node.dataset.bin === 'job:j1')), /mapped/, 'a complete one does not');
+    const shell = ctx.root.querySelector('.st-bins'), button = shell.querySelectorAll('button').find(node => text(node) === 'Map health');
+    shell.dispatch('click', { target: button });
+    assert.ok(ctx.posts.some(post => post.type === 'map/health'), 'asks map/health');
+    const box = () => ctx.root.querySelector('.bn-health');
+    assert.match(text(box()), /Measuring/);
+    const part = (id, name, score, extra = {}) => ({ id, name, score, scores: { code: 77, fresh: 88, pseudocode: 60, found: 100, described: 100 }, coverage: { percent: 77, functions: 111, covered: 85, files: 33, coveredFiles: 25, gaps: [{ file: 'tools/create_research_file_tool.py', symbol: 'create_research_file', line: 12, size: 5 }] },
+      stages: 8, stale: 1, steps: 68, described: 68, handWritten: 2, pseudocode: { current: 40, outdated: 8, none: 20 }, missing: [], missingCount: 0, pending: 1, reviewedAt: null, mappedAt: new Date().toISOString(), outdated: false, ...extra });
+    ctx.view.receive({ type: 'map/health', req: 0, rev: 2, parts: [part('j0', 'Job 0', 83), part('j1', 'Job 1', 55, { coverage: undefined, scores: { code: undefined, fresh: 40, pseudocode: 0, found: 50, described: 90 }, missing: [{ file: 'a.py', symbol: 'gone', stage: 'S' }], missingCount: 1 })] });
+    const shown = text(box());
+    assert.match(shown, /How reliable the map is/);
+    assert.match(shown, /Job 0.*83%/); assert.match(shown, /Code on the map.*77%.*85 of 111 functions its entry reaches · 25 of 33 files/);
+    assert.match(shown, /Up to date.*88%.*7 of 8 stages match the code/);
+    assert.match(shown, /Pseudocode current.*60%.*40 current · 8 out of date · 20 none yet/);
+    assert.match(shown, /Steps described.*68 of 68 steps · 2 in your words/);
+    assert.match(shown, /Not on the map.*create_research_file · 5 functions/);
+    assert.match(shown, /Gone from the code: gone/); assert.match(shown, /Not measured yet/);
+    const chip = box().querySelectorAll('button').find(node => /create_research_file/.test(text(node)));
+    shell.dispatch('click', { target: chip });
+    assert.deepEqual(ctx.posts.filter(post => post.type === 'jump').at(-1)?.file, 'tools/create_research_file_tool.py', 'a gap peeks at its code');
+    shell.dispatch('click', { target: box().querySelectorAll('button').find(node => text(node) === 'Map the rest') });
+    assert.deepEqual(ctx.posts.filter(post => post.type === 'remapPart').at(-1), { type: 'remapPart', id: 'j0' });
+    shell.dispatch('click', { target: button });
+    assert.equal(box().hidden, true, 'the button closes it');
+  } finally { ctx.done(); }
+});
+
 test('B2: a 3-job project lands on the system grid; a 1-job project lands inside its job', async () => {
   const three = await binsMap(3);
   try {

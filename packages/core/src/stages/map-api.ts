@@ -62,12 +62,43 @@ function stepsPayload(db: any, graph: any, explanations: any, part: any) {
 function partsPayload(view: any, rev: any) {
   const cut = (text: any, n: any) => { text = String(text || ''); return text.length > n ? text.slice(0, n - 1) + '…' : text; };
   return { rev,
-    parts: view.parts.map((part: any) => ({ id: part.id, name: part.name, summary: cut(part.summary, 220), folder: part.folder, files: part.files, ...(part.entry?.file ? { entry: part.entry.file } : {}), pending: part.pending || 0, stale: part.stale || 0, outdated: !!part.outdated,
+    parts: view.parts.map((part: any) => ({ id: part.id, name: part.name, summary: cut(part.summary, 220), folder: part.folder, files: part.files, ...(part.coverage !== undefined ? { coverage: part.coverage } : {}), ...(part.entry?.file ? { entry: part.entry.file } : {}), pending: part.pending || 0, stale: part.stale || 0, outdated: !!part.outdated,
       stages: part.stages.map((stage: any) => ({ id: stage.id, name: cut(stage.name, 40) })),
       behaviors: Object.fromEntries(['ai', 'decides', 'asks', 'writes'].filter(kind => part.behaviors?.[kind]).map(kind => [kind, part.behaviors[kind]])) })),
     links: (view.links || []).map((link: any) => ({ from: link.from, to: link.to, label: cut(link.label, 60) })),
     codeLinks: (view.codeLinks || []).map((link: any) => ({ from: link.from, to: link.to })),
     shared: (view.shared || []).map((box: any) => ({ id: box.id, folder: box.folder, name: box.name, files: box.files, about: cut(box.about, 160), usedBy: box.usedBy })) };
+}
+
+// How reliable each part's map is (no AI): how much of its code is on it, whether its
+// stages and pseudocode match the code now, whether every step is described and still
+// found, what waits for review, and when it was made. coverage: per part, measured by the
+// controller (stages.measureCoverage). The score weighs code on the map most.
+function healthPayload(db: any, graph: any, explanations: any, coverage: any, rev: any) {
+  graph = graph || { files: {} };
+  const view = system.systemView(db, graph, {}), names = new Map(view.parts.map((part: any) => [part.id, part]));
+  const parts = db.workflows().map((workflow: any) => {
+    const id = workflow.id, stagesList = db.stages(id), texts = db.stepTexts?.(id) || {};
+    const steps = stagesList.flatMap((stage: any) => (stages.stageView(db, graph, explanations, id, stage.id)?.steps || []).map((step: any) => ({ ...step, stage: stage.name })));
+    const unique: any[] = [...new Map<string, any>(steps.map((step: any) => [step.file + '#' + step.symbol, step])).values()];
+    const pseudo = { current: 0, outdated: 0, none: 0 };
+    for (const step of unique) { const found = stages.pseudocodeFor(graph, explanations, step.file, step.symbol); if (!found) pseudo.none++; else if (found.current) pseudo.current++; else pseudo.outdated++; }
+    const stale = db.staleStages(id).length, missing = unique.filter((step: any) => step.missing), described = unique.filter((step: any) => step.what).length;
+    const cover = coverage?.[id];
+    const pct = (part: number, whole: number) => (whole ? Math.round((100 * part) / whole) : 100);
+    const scores = { code: cover ? cover.percent : undefined, fresh: pct(stagesList.length - stale, stagesList.length), pseudocode: pct(pseudo.current, unique.length), found: pct(unique.length - missing.length, unique.length), described: pct(described, unique.length) };
+    const weights: any = { code: 0.4, fresh: 0.25, found: 0.15, pseudocode: 0.1, described: 0.1 };
+    const used = Object.keys(weights).filter(key => (scores as any)[key] !== undefined), total = used.reduce((n, key) => n + weights[key], 0);
+    const score = Math.round(used.reduce((n, key) => n + weights[key] * (scores as any)[key], 0) / total);
+    let fallback: any = {};
+    try { fallback = JSON.parse(db.meta('fallback:' + id) || '{}') || {}; } catch { /* None. */ }
+    return { id, name: (names.get(id) as any)?.name || workflow.name || id, score, scores,
+      coverage: cover ? { percent: cover.percent, functions: cover.functions, covered: cover.covered, files: cover.files, coveredFiles: cover.coveredFiles, gaps: cover.gaps || [] } : undefined,
+      stages: stagesList.length, stale, steps: unique.length, described, handWritten: Object.keys(texts).length,
+      pseudocode: pseudo, missing: missing.slice(0, 8).map((step: any) => ({ file: step.file, symbol: step.symbol, stage: step.stage })), missingCount: missing.length,
+      pending: db.pendingCount(id), reviewedAt: workflow.reviewed_at || null, mappedAt: fallback.at || workflow.updated_at || null, outdated: !!(names.get(id) as any)?.outdated };
+  });
+  return { rev, parts };
 }
 
 // Every step of every part, flat, for search across parts (cached by the controller per rev).
@@ -288,4 +319,5 @@ export {
   searchRows,
   searchPayload,
   partsPayload,
+  healthPayload,
 };

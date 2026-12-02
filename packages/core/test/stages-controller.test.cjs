@@ -705,6 +705,31 @@ test('describeStep from the map: your words replace the step\'s description and 
   } finally { ctx.cleanup(); }
 });
 
+test('map/health: per part, coverage of its code (measured locally) and how current its map is, with no model call', { skip }, async () => {
+  const ctx = await setup();
+  try {
+    await ctx.send({ type: 'buildSystem' });
+    ctx.settings['map.bins'] = true;
+    const calls = ctx.calls.length;
+    ctx.posted.length = 0;
+    await ctx.send({ type: 'map/health', req: 9 });
+    const reply = ctx.posted.find(message => message.type === 'map/health');
+    assert.equal(reply.req, 9);
+    assert.ok(reply.parts.length >= 1);
+    for (const part of reply.parts) {
+      assert.ok(Number.isInteger(part.score) && part.score >= 0 && part.score <= 100, JSON.stringify(part));
+      assert.ok(part.coverage && Number.isInteger(part.coverage.percent), 'coverage measured for ' + part.id);
+      assert.deepEqual(Object.keys(part.scores), ['code', 'fresh', 'pseudocode', 'found', 'described']);
+    }
+    assert.equal(ctx.calls.length, calls, 'no model call');
+    // Measured once: the parts list carries it for the job cards.
+    ctx.posted.length = 0;
+    await ctx.send({ type: 'map/parts', req: 10 });
+    const parts = ctx.posted.find(message => message.type === 'map/parts');
+    assert.ok(parts.parts.every(part => Number.isInteger(part.coverage)));
+  } finally { ctx.cleanup(); }
+});
+
 test('a pending change you committed since it was recorded is approved for you; one still uncommitted or on an unrelated commit stays', { skip }, async () => {
   const ctx = await setup();
   try {

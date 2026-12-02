@@ -15,13 +15,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { PROJECT_DIR } from '../shared/constants.ts';
 import { estimatePrompt } from './budget.ts';
-import { callTree, treeText } from './callgraph.ts';
+import { branchText, callTree, coverage, treeText } from './callgraph.ts';
 import { render } from '../prompts/index.ts';
 import project from '../project/graph.cjs';
 import { lineDiff } from '../watch/diff.ts';
 
 const STAGE_PROMPT_VERSION = 5;
-const LIMITS = { what: 110, detail: 170, details: 4, deepCode: 42000, deepFunctionLines: 70, deepStages: 8, minStages: 3, maxStages: 7, name: 40, gist: 240, io: 90, summary: 160, stepsPerStage: 14, files: 30, symbolsPerFile: 40, excerptLines: 60 };
+const LIMITS = { what: 110, detail: 170, details: 4, deepCode: 42000, deepFunctionLines: 70, deepStages: 8, gapStages: 6, treeNodes: 600, minStages: 3, maxStages: 7, name: 40, gist: 240, io: 90, summary: 160, stepsPerStage: 14, files: 30, symbolsPerFile: 40, excerptLines: 60 };
 
 const STAGES_SCHEMA = {
   type: 'object', additionalProperties: false, required: ['stages'],
@@ -451,6 +451,69 @@ const PLAN_SCHEMA = {
       steps: { type: 'array', minItems: 1, maxItems: 12, items: { type: 'object', additionalProperties: false, required: ['file', 'symbol'], properties: { file: { type: 'string' }, symbol: { type: 'string' } } } } } } } }
 };
 const PLAN_RULES = render('stages/plan-rules', { LIMITS_minStages: LIMITS.minStages, LIMITS_deepStages: LIMITS.deepStages });
+// The gap planner: places the branches the plan left out, in existing or new stages.
+const GAPS_SCHEMA = {
+  type: 'object', additionalProperties: false, required: ['placements'],
+  properties: { placements: { type: 'array', maxItems: 24, items: {
+    type: 'object', additionalProperties: false, required: ['stage', 'name', 'gist', 'input', 'output', 'after', 'steps'],
+    properties: {
+      stage: { type: 'string', maxLength: 40 }, name: { type: 'string', maxLength: LIMITS.name }, gist: { type: 'string', maxLength: LIMITS.gist },
+      input: { type: 'string', maxLength: LIMITS.io }, output: { type: 'string', maxLength: LIMITS.io }, after: { type: 'string', maxLength: 40 },
+      steps: { type: 'array', minItems: 1, maxItems: 12, items: { type: 'object', additionalProperties: false, required: ['file', 'symbol'], properties: { file: { type: 'string' }, symbol: { type: 'string' } } } } } } } }
+};
+const stepRefs = (stagesList: any) => stagesList.flatMap((stage: any) => (stage.steps || []).map((step: any) => step.file + '#' + step.symbol));
+// How much of the code the part's entry reaches is on its map (no AI), as stored with it.
+function partCoverage(tree: any, stagesList: any) {
+  const value = coverage(tree, stepRefs(stagesList), trivial);
+  return { percent: value.percent, functions: value.functions, covered: value.covered, files: value.files, coveredFiles: value.coveredFiles,
+    gaps: value.gaps.slice(0, 12).map((gap: any) => ({ file: gap.file, symbol: gap.symbol, line: gap.line, size: gap.size })), at: new Date().toISOString() };
+}
+// Coverage for a part already on the map (no AI): measured again only when its files or
+// steps changed since (sig), so a map made before coverage existed gets one too.
+async function measureCoverage({ db, graph, workflowId, readText }: any) {
+  const workflow = db.workflow(workflowId);
+  if (!workflow?.entry_file || !graph?.files?.[workflow.entry_file]) return undefined;
+  const files = [...new Set([...db.files(workflowId).map((row: any) => row.path), ...workflowFiles(graph, workflow.entry_file, 80), workflow.entry_file])]
+    .filter((file: any) => graph.files[file] && !graph.files[file].test && !graph.files[file].contextFile).sort();
+  const steps = db.steps(workflowId), sig = codeHash(files.map((file: any) => file + ':' + graph.files[file].hash).join('|') + '#' + steps.map((step: any) => step.file + '#' + step.symbol).sort().join('|'));
+  try { const saved = JSON.parse(db.meta('coverage:' + workflowId) || 'null'); if (saved?.sig === sig) return saved; } catch { /* Measured again. */ }
+  const texts = new Map();
+  for (const file of files) { try { texts.set(file, await readText(file)); } catch { /* Unreadable: left out. */ } }
+  const tree = callTree(graph, texts, files, workflow.entry_file, workflow.entry_symbol, { maxNodes: LIMITS.treeNodes });
+  if (!tree.nodes.length) return undefined;
+  const value = { ...partCoverage(tree, [{ steps }]), sig };
+  db.setMeta('coverage:' + workflowId, JSON.stringify(value));
+  return value;
+}
+// What the plan left out: one more cheap call places every missing branch in a stage,
+// existing or new (at most LIMITS.gapStages new ones).
+async function fillGaps({ tree, gaps, stagesList, graph, files, part, request, run, provider, model, workflowId, signal }: any) {
+  const listed = gaps.slice(0, 16);
+  const prompt = render('stages/plan-gaps', { PLAN_RULES, schema_json: JSON.stringify(GAPS_SCHEMA), partLine: part ? 'PART: ' + JSON.stringify(part) + '\n' : '', maxNew: String(LIMITS.gapStages),
+    stages: stagesList.filter((stage: any) => !stage.pinnedPlace).map((stage: any) => '- ' + stage.id + ': ' + stage.name + ' — ' + (stage.gist || '') + '\n  steps: ' + (stage.steps || []).map((step: any) => step.symbol).join(', ')).join('\n'),
+    missing: listed.map((gap: any) => branchText(tree, gap.id, 12)).join('\n') });
+  const estimate = run.estimate(estimatePrompt(prompt, provider, model));
+  if (signal?.aborted) throw new Error('Cancelled.');
+  const answer = await request({ prompt, schema: GAPS_SCHEMA, tier: 'cheap', signal });
+  run.log({ model: answer.model || model, usage: answer.usage, workflowId, estimate, note: `plan gaps · ${listed.length} branches`, trigger: 'stages.plan' });
+  const value = parseJson(answer.raw, 'The gap planner');
+  const taken = new Set(stepRefs(stagesList)), ids = new Set(stagesList.map((stage: any) => stage.id));
+  let made = 0;
+  for (const place of Array.isArray(value?.placements) ? value.placements : []) {
+    const steps = resolveSteps(graph, files, place.steps, taken);
+    if (!steps.length) continue;
+    const existing = stagesList.find((stage: any) => stage.id === place.stage && !stage.pinnedPlace);
+    const fallback = () => [...stagesList].reverse().find((stage: any) => !stage.pinnedPlace);
+    if (existing || made >= LIMITS.gapStages || !String(place.name || '').trim()) { (existing || fallback())?.steps.push(...steps); continue; }
+    let id = slug(place.stage || place.name), n = 2;
+    while (ids.has(id)) id = slug(place.stage || place.name).slice(0, 36) + '-' + n++;
+    ids.add(id); made++;
+    const stage = { id, name: clip(place.name, LIMITS.name), gist: clip(place.gist, LIMITS.gist), input: clip(place.input, LIMITS.io), output: clip(place.output, LIMITS.io), steps };
+    const at = stagesList.findIndex((item: any) => item.id === place.after);
+    stagesList.splice(at >= 0 ? at + 1 : stagesList.length, 0, stage);
+  }
+  return { calls: 1, made };
+}
 const BEHAVIOR_KINDS = ['decides', 'ai', 'asks', 'writes', 'reads', 'loops', 'fallback', 'stops', 'limit', 'other'];
 const STEPS_SCHEMA = {
   type: 'object', additionalProperties: false, required: ['steps'],
@@ -545,7 +608,8 @@ async function generateDeep({ db, graph, explanations, entryFile, entrySymbol, w
   const files = [...new Set([...(scope || []), ...workflowFiles(graph, entryFile, 80), entryFile])].filter(file => graph.files[file] && !graph.files[file].test && !graph.files[file].contextFile);
   const texts = new Map();
   for (const file of files) { try { texts.set(file, await readText(file)); } catch { /* Unreadable: left out. */ } }
-  const tree = callTree(graph, texts, files, entryFile, entrySymbol);
+  // The whole reach of the entry (the planner reads it as text, every branch its share of lines).
+  const tree = callTree(graph, texts, files, entryFile, entrySymbol, { maxNodes: LIMITS.treeNodes });
   if (!tree.nodes.length) throw new Error(`Could not find ${entrySymbol} in ${entryFile}.`);
   const treeFiles = [...new Set(tree.nodes.map(node => node.file))];
   const previous = db.stages(workflowId);
@@ -557,6 +621,9 @@ async function generateDeep({ db, graph, explanations, entryFile, entrySymbol, w
   const planned = await request({ prompt, schema: planSchema(tree.nodes.length), tier: 'cheap', signal });
   run.log({ model: planned.model || model, usage: planned.usage, workflowId, estimate, note: `plan · ${tree.nodes.length} functions`, trigger: 'stages.plan' });
   const parsed = parseStages(planned.raw, graph, treeFiles, { previous, pinnedSteps });
+  // 1a. Coverage, without AI: branches of the code the plan left out are placed in one more call.
+  const gaps = coverage(tree, [...stepRefs(parsed.stages), ...pinnedSteps], trivial).gaps;
+  const filled = gaps.length ? await fillGaps({ tree, gaps, stagesList: parsed.stages, graph, files: treeFiles, part, request, run, provider, model, workflowId, signal }).catch((error: any) => { if (signal?.aborted) throw error; return { calls: 1, made: 0 }; }) : { calls: 0, made: 0 };
   // 1b. Sub-steps, without AI: what each step calls, from the call tree, so the
   // functions inside a step (a ranking helper, a judge, a retry) are on the map too.
   // The planner decides structure only; step writers (or the cache) describe every step.
@@ -565,7 +632,7 @@ async function generateDeep({ db, graph, explanations, entryFile, entrySymbol, w
   addSubSteps(parsed.stages, tree);
   // 2. Step writers, in parallel, for functions whose code has no saved description.
   const written = await describeSteps({ db, graph, explanations, texts, stagesList: parsed.stages, part, request, run, provider, model, workflowId, signal });
-  const calls = 1 + written.calls, failed = written.failed, reused = written.reused, jobs = { length: written.writers };
+  const calls = 1 + filled.calls + written.calls, failed = written.failed, reused = written.reused, jobs = { length: written.writers };
   if (signal?.aborted) throw new Error('Cancelled.');
   db.transaction(() => {
     db.upsertWorkflow({ id: workflowId, entry_file: entryFile, entry_symbol: entrySymbol || '', base_sha: headSha || null });
@@ -574,6 +641,7 @@ async function generateDeep({ db, graph, explanations, entryFile, entrySymbol, w
     recordStepCode(db, graph, workflowId);
     for (const stage of parsed.stages) for (const step of stage.steps || []) db.setSnapshot(workflowId, step.file, step.symbol, pseudocodeFor(graph, explanations, step.file, step.symbol)?.text ?? null);
     db.setMeta(versionKey(workflowId), currentVersion(model));
+    db.setMeta('coverage:' + workflowId, JSON.stringify(partCoverage(tree, [...parsed.stages, ...db.stages(workflowId).filter((stage: any) => stage.pinned).map((stage: any) => ({ steps: db.steps(workflowId, stage.id) }))])));
     db.setMeta('fallback:' + workflowId, JSON.stringify({ files: treeFiles.length, functions: tree.nodes.length, writers: jobs.length, reused, failed, deep: true, at: new Date().toISOString() }));
   });
   return { workflowId, stages: db.stages(workflowId), calls, deep: true, functions: tree.nodes.length, reused, failed };
@@ -980,6 +1048,7 @@ export {
   slug,
   symbolsOf,
   pseudocodeFor,
+  measureCoverage,
   workflowFiles,
   coarse,
   stageInput,

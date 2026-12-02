@@ -320,6 +320,13 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
         case 'layers': reply({ part, rev: db.rev(), layers: (await linksFor(part)).layers || {} }); return;
         // Every workflow on one map: parts, what flows between them, shared code.
         case 'parts': reply(mapApi.partsPayload(system.systemView(db, graph, item.entry.notes), db.rev())); return;
+        // How reliable each part's map is; coverage measured again only where code or steps changed.
+        case 'health': {
+          const coverage: any = {};
+          for (const workflow of db.workflows()) coverage[workflow.id] = await stages.measureCoverage({ db, graph, workflowId: workflow.id, readText: (file: any) => map.readSource(item.entry, file) }).catch(() => undefined);
+          reply(mapApi.healthPayload(db, graph, item.entry.explanations, coverage, db.rev()));
+          return;
+        }
         // Search across every part, with the webview's ranking.
         case 'search': {
           if (item.searchRows?.rev !== db.rev()) item.searchRows = { rev: db.rev(), rows: mapApi.searchRows(db, graph, item.entry.explanations) };
