@@ -560,6 +560,8 @@ test('B6: a pending step shows a dot, not a label that pushes its text out; a na
     const step = ctx.binOf('step:train.py#fn0_0');
     assert.ok(step.querySelector('.bn-dot'), 'a dot marks the step');
     assert.doesNotMatch(text(step), /pending/, 'no "1 pending" label on a step');
+    assert.equal(step.getAttribute('title'), 'Step 0 of stage 0', 'its whole text on hover');
+    assert.match(ctx.root.querySelectorAll('.bn-bin').find(node => node.dataset?.bin === 'stage:j0s1')?.getAttribute('title') || '', /^Stage 1\ng$/, 'a stage: its name and description');
     assert.match(text(ctx.root.querySelectorAll('.bn-container').find(node => node.dataset.container === 'stage:j0s0')), /2 pending/, 'the stage says it in words');
     assert.match(text(ctx.sheet()), /Neither button changes your code/, 'the sheet says what the buttons do');
     // Narrow (under 900 px between its sides): the steps keep cards at least 84 tall and 190 wide.

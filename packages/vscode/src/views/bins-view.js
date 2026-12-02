@@ -138,7 +138,9 @@ body.vscode-light .st-bins, body[data-palette="paper"] .st-bins { --bn-chrome: c
 .st-bins .bn-fc-item + .bn-fc-item { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--bn-hair); }
 .st-bins .bn-links .bn-data-link { fill: none; stroke: var(--bn-muted); stroke-width: 1.2; stroke-dasharray: 4 4; opacity: .7; color: var(--bn-muted); }
 .st-bins .bn-bin.compact .bn-kicker { display: none; }
-.st-bins .bn-bin.step.compact.two .bn-title { -webkit-line-clamp: 2; }
+.st-bins .bn-bin.step.compact.two .bn-title, .st-bins .bn-bin.compact.two-gist .bn-title { -webkit-line-clamp: 2; }
+.st-bins .bn-bin.compact.nogist .bn-gist { display: none; }
+.st-bins .bn-bin .bn-gist { flex-shrink: 0; }
 .st-bins .bn-dot { width: 9px; height: 9px; border-radius: 50%; flex: none; align-self: center; }
 .st-bins .bn-dot.pend { background: var(--bn-changed); box-shadow: 0 0 0 3px var(--bn-changed-bg); }
 .st-bins .bn-bin.tiny { padding: 6px 10px; justify-content: center; }
@@ -718,9 +720,9 @@ function createBinsView(env) {
   const HEAD = { system: 0, job: 74, stage: 74, step: 74, group: 74 };
   const GRID = {
     system: { aspect: 1.65, gap: 20, maxW: 720, maxH: 440 },
-    job: { aspect: 1.75, gap: 20, maxW: 560, maxH: 300 },
-    stage: { aspect: 3, gap: 14, maxW: 680, maxH: 150, minH: 64, minW: 190, maxCols: 4 },
-    step: { aspect: 3, gap: 14, maxW: 680, maxH: 150, minH: 64, minW: 190, maxCols: 4 }
+    job: { aspect: 1.75, gap: 20, maxW: 560, maxH: 300, minW: 200, minH: 96, readH: 96 },
+    stage: { aspect: 3, gap: 14, maxW: 680, maxH: 150, minH: 84, minW: 190, readH: 84, maxCols: 4 },
+    step: { aspect: 3, gap: 14, maxW: 680, maxH: 150, minH: 84, minW: 190, readH: 84, maxCols: 4 }
   };
   // --- files: what the bins of a job (its stages) or a stage (its steps) read and write ---
   // Outside the job's or stage's box: read files in a column on its left and written ones
@@ -826,6 +828,17 @@ function createBinsView(env) {
   }
   function toggleFileCard(id) { ui.fileOpen = ui.fileOpen === id ? undefined : id; drawFileCard(); drawLinks(); }
   function closeFile() { if (!ui.fileOpen) return false; ui.fileOpen = undefined; drawFileCard(); drawLinks(); return true; }
+  // The height a job or stage needs for its cards to stay readable (at least minW x readH)
+  // at this width; 0 when it has no such cards.
+  function readableHeight(node, width) {
+    const level = levelOf(node), options = GRID[level], caps = BIN_CAPS[level] || BIN_CAPS.job;
+    if (!node || !options?.readH) return 0;
+    const count = groupBins(kidsOf(node), { ...caps, level }).visible.length;
+    if (!count) return 0;
+    const cols = Math.max(1, Math.min(options.maxCols || 4, count, Math.floor((width - 44 + options.gap) / (options.minW + options.gap))));
+    const rows = Math.ceil(count / cols);
+    return (HEAD[node.kind] || 74) + 22 + rows * options.readH + (rows - 1) * options.gap + 8;
+  }
   function layoutKids(node, R) {
     if (isClass(node)) return classLayout(node, R);
     const level = levelOf(node), kids = kidsOf(node), caps = BIN_CAPS[level] || BIN_CAPS.job;
@@ -844,7 +857,7 @@ function createBinsView(env) {
         // 190 wide and 84 tall), the sheet under them with the rest.
         const options = GRID[levelOf(node)] || GRID.stage, count = Math.max(1, grouped.visible.length);
         const cols = Math.max(1, Math.min(options.maxCols || 4, count, Math.floor((inner.w + options.gap) / (190 + options.gap))));
-        const rows = Math.ceil(count / cols), need = rows * 84 + (rows - 1) * options.gap + 8;
+        const rows = Math.ceil(count / cols), need = rows * (options.readH || 84) + (rows - 1) * options.gap + 8;
         const top = Math.max(140, Math.min(Math.max(need, inner.h * 0.42), inner.h - 220));
         review = { x: inner.x, y: inner.y + top + 14, w: inner.w, h: Math.max(160, inner.h - top - 14) };
         inner.h = top;
@@ -912,13 +925,24 @@ function createBinsView(env) {
         // A class is a diagram, and a stage with a decision sheet needs the room for it (kept
         // to its bin's shape, a narrow window left the sheet a sliver): either takes the whole
         // canvas, its bin growing into it from its middle.
-        const room = filesRoom(node, w), R = { x: 32 + room.left, y: 24 + room.top, w: w - 64 - room.left - room.right, h: height - 48 - room.top - room.bottom }, sc = Math.min(R.w / r.w, R.h / r.h);
+        const room = filesRoom(node, w), R = { x: 32 + room.left, y: 24 + room.top, w: w - 64 - room.left - room.right, h: height - 48 - room.top - room.bottom };
+        // Its cards stay readable: the box grows below the canvas when it must (pan to see it).
+        if (hasSheet(node)) {
+          const wide = R.w - 44 >= 900, side = wide ? Math.min(560, Math.max(360, (R.w - 44) * 0.42)) + 18 : 0;
+          R.h = Math.max(R.h, readableHeight(node, R.w - side) + (wide ? 0 : 14 + 220));
+        }
+        const sc = Math.min(R.w / r.w, R.h / r.h);
         frame = { node, R, r, T: { s: sc, x: R.x + R.w / 2 - (r.x + r.w / 2) * sc, y: R.y + R.h / 2 - (r.y + r.h / 2) * sc }, item: found?.item };
         frame.layout = layoutKids(node, R);
         frame.files = room.files ? placeFiles(node, room, R) : [];
       } else {
-        const room = filesRoom(node, w), R = fitRect(r.w / r.h, w - room.left - room.right, height - room.top - room.bottom, 32), sc = R.w / r.w;
+        const room = filesRoom(node, w), availW = w - room.left - room.right, availH = height - room.top - room.bottom;
+        let R = fitRect(r.w / r.h, availW, availH, 32);
+        // Too small to read at the bin's shape: the whole width, and taller than the canvas
+        // when it must be (pan or scroll to see the rest).
+        if (readableHeight(node, R.w) > R.h) R = { x: 32, y: 24, w: availW - 64, h: Math.max(availH - 48, readableHeight(node, availW - 64)) };
         R.x += room.left; R.y += room.top;
+        const sc = R.w / r.w;
         frame = { node, R, r, T: { s: sc, x: R.x - r.x * sc, y: R.y - r.y * sc }, item: found?.item };
         frame.layout = layoutKids(node, R);
         frame.files = room.files ? placeFiles(node, room, R) : [];
@@ -931,7 +955,7 @@ function createBinsView(env) {
   const fitCamera = rect => { const { w, h: height } = viewport(), k = fitK(rect); return { k, x: (w - rect.w * k) / 2 - rect.x * k, y: (height - rect.h * k) / 2 - rect.y * k }; };
 
   // --- drawing: the entered bin, its children, and its siblings (faint, scaled) ---
-  function faceClass(rect) { return rect.w >= 400 && rect.h >= 210 ? 'roomy' : rect.h < 58 ? 'tiny' : rect.h < 104 || rect.w < 230 ? 'compact' + (rect.h >= 80 ? ' two' : '') : ''; }
+  function faceClass(rect) { return rect.w >= 400 && rect.h >= 210 ? 'roomy' : rect.h < 58 ? 'tiny' : rect.h < 104 || rect.w < 230 ? 'compact' + (rect.h >= 80 ? ' two' : '') + (rect.h >= 100 ? ' two-gist' : '') + (rect.h < 78 ? ' nogist' : '') : ''; }
   // A stage whose code changed: Yamori updates it in the background once the code has been
   // quiet ("Updating soon", a click does it now); the amber button only when it will not
   // (background updates off, the hourly cap reached, or the last one failed).
@@ -1005,7 +1029,7 @@ function createBinsView(env) {
       chip.style.setProperty?.('--step', String(index));
       return chip;
     }), h('span', { class: 'bn-chip-tip' })) : undefined;
-    const node = h('div', { class: classes, role, title: item.kind === 'flow' || item.method ? [item.kicker, item.gist || (item.method ? item.title : '')].filter(Boolean).join(': ') : undefined, tabindex: role === 'listitem' ? '-1' : undefined, 'aria-label': role === 'listitem' ? label(item, siblings) : undefined, 'aria-hidden': role === 'listitem' ? undefined : 'true', data: { bin: item.key, drag: role === 'listitem' ? item.key : undefined } },
+    const node = h('div', { class: classes, role, title: item.kind === 'flow' || item.method ? [item.kicker, item.gist || (item.method ? item.title : '')].filter(Boolean).join(': ') : [item.title, item.gist].filter(Boolean).join('\n') || undefined, tabindex: role === 'listitem' ? '-1' : undefined, 'aria-label': role === 'listitem' ? label(item, siblings) : undefined, 'aria-hidden': role === 'listitem' ? undefined : 'true', data: { bin: item.key, drag: role === 'listitem' ? item.key : undefined } },
       kicker(item) ? h('div', { class: 'bn-kicker' }, kicker(item)) : undefined,
       h('div', { class: 'bn-head' }, h('div', { class: 'bn-title' }, item.title), badges(item)),
       item.gist ? h('div', { class: 'bn-gist' }, item.gist) : undefined,
@@ -1501,11 +1525,19 @@ function createBinsView(env) {
     announce(box.title + ' is used by ' + box.usedBy.map(id => partOf(id)?.name || id).join(', '));
   }
   // Wheel / pinch past a bin's size enters it; out past the level's fit leaves it.
+  // The zoom at which the whole level (its box and files) fits the canvas; 1 when it already does.
+  function levelFit() {
+    const frame = ui.frame?.frame;
+    if (!frame?.R) return 1;
+    const rects = [frame.R, ...(frame.files || []).map(file => file.rect)], { w, h: height } = viewport();
+    const top = Math.min(...rects.map(r => r.y)), bottom = Math.max(...rects.map(r => r.y + r.h)), left = Math.min(...rects.map(r => r.x)), right = Math.max(...rects.map(r => r.x + r.w));
+    return Math.min(1, (height - 24) / Math.max(1, bottom - top + 24), (w - 24) / Math.max(1, right - left + 24));
+  }
   function onView(k) {
     cull();
     placeFileCard();
     if (ui.animating || Date.now() - ui.semanticAt < 400 || !ui.frame) return;
-    if (ui.path.length && k < 0.72) { ui.semanticAt = Date.now(); goBack(); return; }
+    if (ui.path.length && k < 0.72 * levelFit()) { ui.semanticAt = Date.now(); goBack(); return; }
     const pointer = canvas.pointer, view = canvas.view;
     if (!pointer || k <= 1.05) return;
     const at = { x: (pointer.x - view.x) / view.k, y: (pointer.y - view.y) / view.k };
