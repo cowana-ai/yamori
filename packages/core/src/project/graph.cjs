@@ -1132,9 +1132,12 @@ async function withLock(dir, work) {
   for (let attempt = 0; ; attempt++) {
     try { await (await fs.open(lock, 'wx')).close(); break; }
     catch (error) {
-      if (error.code !== 'EEXIST') throw error;
+      // Windows refuses to create a file that is still being deleted (EPERM, EACCES): busy too.
+      if (error.code !== 'EEXIST' && !(process.platform === 'win32' && ['EPERM', 'EACCES'].includes(error.code))) throw error;
+      // Only a stale lock is removed. One that is gone was just released: try again, never
+      // remove it, or the lock another writer took in between goes with it.
       const stat = await fs.stat(lock).catch(() => undefined);
-      if (!stat || Date.now() - stat.mtimeMs > 2000) { await fs.rm(lock, { force: true }); continue; }
+      if (stat && Date.now() - stat.mtimeMs > 2000) { await fs.rm(lock, { force: true }); continue; }
       if (attempt > 150) throw new Error('The Yamori project store is busy. Try again.');
       await new Promise(resolve => setTimeout(resolve, 20));
     }
