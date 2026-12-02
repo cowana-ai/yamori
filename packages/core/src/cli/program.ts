@@ -8,6 +8,7 @@ import { doctorCommand } from './doctor.ts';
 import { explainCommand } from './explain.ts';
 import { installCommand } from './install.ts';
 import { asCliError, createIo, ErrorOutput, EXIT, type GlobalOptions, type Io, type Streams } from './io.ts';
+import { serveCommand } from './serve.ts';
 import { changesCommand, generateCommand, stagesCommand } from './stages.ts';
 import { watchSetup, watchStatus } from './watch.ts';
 
@@ -98,6 +99,17 @@ export function buildProgram(streams: Streams, done: (code: number) => void): Co
     .option('--all', 'every change, not only since the review')
     .option('--limit <n>', 'at most this many (1-50, default 10)', positive)
     .action(action((io, global, options) => changesCommand(options as never, global, io)));
+
+  program
+    .command('serve')
+    .description('show the map in your browser, on this machine (until you press Ctrl-C)')
+    .argument('[folder]', 'the project folder (default: --root, or the current folder)')
+    .option('--port <n>', 'the first port to try (default 4820)', positive)
+    .addOption(new Option('--theme <theme>', 'the page colors').choices(['dark', 'light', 'hc']))
+    .option('--editor <command>', 'open code links with this editor command, such as code or cursor')
+    .action(
+      action((io, global, folder: string | undefined, options) => serveCommand(folder, options as never, global, io)),
+    );
 
   const mcp = program
     .command('mcp')

@@ -1,6 +1,7 @@
 // Where core keeps things: per-user state (~/.yamori, or $YAMORI_HOME) and its own
 // assets (the tree-sitter runtime and grammars). The only module that looks at
 // import.meta.url, so bundling core into CommonJS or a binary changes one place.
+import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -48,6 +49,15 @@ function defaultAssets(): string {
 }
 export function assetsDir(...parts: string[]): string {
   return path.join(assets ?? defaultAssets(), ...parts);
+}
+
+// `yamori serve` shows the VS Code panel's own map page, so it runs the launcher from the
+// Yamori source checkout (packages/vscode next to this package). Undefined when core is
+// installed on its own, bundled into the extension or built as the single-file binary.
+export function mapHostScript(): string | undefined {
+  if (typeof YAMORI_BUNDLE_ASSETS === 'string' || binary) return undefined;
+  const file = fileURLToPath(new URL('../../vscode/scripts/map-host.mjs', import.meta.url));
+  return fs.existsSync(file) ? file : undefined;
 }
 
 // The binary's own path when core runs as the single-file binary, else undefined.

@@ -3,7 +3,7 @@
 // its schema, exit codes are right, and costly commands with no terminal and no --yes
 // exit 5 having called nothing. Provider CLIs are fakes that record being run.
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
@@ -114,7 +114,7 @@ test('usage: --version, --help, no command, unknown commands and bad flags', () 
     assert.equal(version.stdout.trim(), VERSION);
     const help = cli(home, ['--help']);
     assert.equal(help.code, 0);
-    for (const command of ['explain', 'stages', 'changes', 'mcp', 'config', 'doctor'])
+    for (const command of ['explain', 'stages', 'changes', 'serve', 'mcp', 'config', 'doctor'])
       assert.match(help.stdout, new RegExp(command));
     assert.equal(cli(home, []).code, 2);
     assert.equal(cli(home, ['bogus']).code, 2);
@@ -123,6 +123,8 @@ test('usage: --version, --help, no command, unknown commands and bad flags', () 
     assert.equal(cli(home, ['changes', '--limit', '0']).code, 2);
     assert.equal(cli(home, ['explain', 'a.py', '--root', path.join(home, 'missing')]).code, 2);
     assert.equal(cli(home, ['stages', 'generate']).code, 2, '--entry is required');
+    assert.equal(cli(home, ['serve', '--theme', 'pink']).code, 2);
+    assert.equal(cli(home, ['serve', '--port', '0']).code, 2);
     assert.deepEqual(parseEntry('src/main.py:run_agent'), { file: 'src/main.py', symbol: 'run_agent' });
     assert.deepEqual(parseEntry('main.py'), { file: 'main.py' });
     assert.deepEqual(parseEntry('C:\\repo\\main.py'), { file: 'C:\\repo\\main.py' });
@@ -376,6 +378,65 @@ test('yamori --root <dir> mcp serves the lean tools through the command line', {
     assert.equal(JSON.parse(reply.content[0].text).workflow, 'run-agent');
   } finally {
     await client.close();
+    ctx.cleanup();
+  }
+});
+
+test('yamori serve shows the map page on this machine, and only to that page', { skip }, async () => {
+  const ctx = await mapped();
+  const child = spawn(
+    process.execPath,
+    [BIN, '--root', ctx.root, 'serve', '--port', String(4900 + (process.pid % 500))],
+    {
+      env: {
+        ...process.env,
+        YAMORI_HOME: ctx.home,
+        HOME: ctx.home,
+        USERPROFILE: ctx.home,
+        APPDATA: ctx.home,
+        PATH: path.join(ctx.home, 'no-bin'),
+      },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    },
+  );
+  let out = '';
+  child.stdout.on('data', (chunk) => {
+    out += chunk;
+  });
+  child.stderr.on('data', (chunk) => {
+    out += chunk;
+  });
+  try {
+    const url = await new Promise<string>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error(`no address in: ${out}`)), 60_000);
+      const check = () => {
+        const found = /http:\/\/localhost:\d+\//.exec(out);
+        if (found) {
+          clearTimeout(timer);
+          resolve(found[0]);
+        }
+      };
+      child.stdout.on('data', check);
+      child.on('exit', () => reject(new Error(`stopped: ${out}`)));
+    });
+    assert.match(out, new RegExp(`Yamori map for ${path.basename(ctx.root)}`));
+    const page = await fetch(url);
+    assert.equal(page.status, 200);
+    const html = await page.text();
+    assert.match(html, /id="stages-view"/);
+    const token = /const __t = "([^"]+)"/.exec(html)?.[1];
+    assert.ok(token, 'the page carries its key');
+    // Another page in your browser cannot drive the map or listen to it.
+    assert.equal((await fetch(new URL('/msg', url), { method: 'POST', body: '{}' })).status, 403);
+    assert.equal((await fetch(new URL('/events', url))).status, 403);
+    assert.equal(
+      (await fetch(new URL('/msg', url), { method: 'POST', headers: { 'x-yamori': token }, body: '{"type":"ready"}' }))
+        .status,
+      204,
+    );
+  } finally {
+    child.kill();
+    await new Promise((resolve) => (child.exitCode === null ? child.once('exit', resolve) : resolve(undefined)));
     ctx.cleanup();
   }
 });

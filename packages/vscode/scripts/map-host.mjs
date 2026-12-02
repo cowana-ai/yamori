@@ -44,6 +44,9 @@ try {
   process.exit(1);
 }
 
+// Started by `yamori serve`: stop when it stops (its channel closes, even when killed).
+if (process.send) process.on('disconnect', () => process.exit(0));
+
 const project = coreReq('./src/project/graph.cjs');
 const engine = coreReq('./src/engine/engine.cjs');
 const { createStages } = coreReq('./src/stages/controller.ts');
