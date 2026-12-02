@@ -120,7 +120,22 @@ body.vscode-light .st-bins, body[data-palette="paper"] .st-bins { --bn-chrome: c
 .st-bins .bn-data.out .bn-data-kind { color: var(--bn-out); }
 .st-bins .bn-data-name { font-size: 12.5px; font-weight: 600; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .st-bins .bn-data-where { font: 11px/1.3 var(--bn-mono); color: var(--bn-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.st-bins .bn-data.more { border-style: dotted; cursor: default; }
+.st-bins .bn-data.more { border-style: dotted; }
+.st-bins .bn-data.open { border-style: solid; border-color: var(--bn-link); box-shadow: 0 0 0 2px var(--bn-glow); }
+.st-bins .bn-data.dragging { opacity: .85; cursor: grabbing; }
+.st-bins .bn-links.bn-quiet-files .bn-data-link { display: none; }
+.st-bins .bn-links .bn-data-link.on { display: inline; stroke: var(--bn-link); opacity: 1; stroke-width: 1.6; color: var(--bn-link); }
+.st-bins .bn-file-card { position: absolute; z-index: 40; box-sizing: border-box; max-height: 70%; overflow: auto; padding: 12px 14px 14px; background: var(--bn-surface); color: var(--bn-ink); border: 1px solid var(--bn-border); border-radius: 6px; box-shadow: 0 8px 28px rgba(0, 0, 0, .35); font-size: 13px; line-height: 1.45; }
+.st-bins .bn-fc-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.st-bins .bn-fc-x { margin-left: auto; background: transparent; border: 0; color: var(--bn-muted); font-size: 18px; line-height: 1; cursor: pointer; padding: 2px 6px; }
+.st-bins .bn-fc-x:hover { color: var(--bn-ink); }
+.st-bins .bn-fc-name { font-weight: 650; font-size: 14.5px; overflow-wrap: anywhere; }
+.st-bins .bn-fc-path { font: 12px/1.4 var(--bn-mono); color: var(--bn-muted); overflow-wrap: anywhere; margin-top: 2px; }
+.st-bins .bn-fc-sec { font: 600 10px/1.6 var(--bn-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--bn-muted); margin-top: 10px; }
+.st-bins .bn-fc-list { margin: 2px 0 0; padding-left: 18px; }
+.st-bins .bn-fc-list.mono { font: 12px/1.5 var(--bn-mono); overflow-wrap: anywhere; }
+.st-bins .bn-fc-code { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.st-bins .bn-fc-item + .bn-fc-item { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--bn-hair); }
 .st-bins .bn-links .bn-data-link { fill: none; stroke: var(--bn-muted); stroke-width: 1.2; stroke-dasharray: 4 4; opacity: .7; color: var(--bn-muted); }
 .st-bins .bn-bin.compact .bn-kicker { display: none; }
 .st-bins .bn-bin.step.compact.two .bn-title { -webkit-line-clamp: 2; }
@@ -551,7 +566,9 @@ function createBinsView(env) {
   const where = h('span', { class: 'bn-where' });
   const status = h('div', { class: 'bn-status' }, where, h('span', { class: 'bn-spacer' }), h('span', { class: 'bn-hint' }, 'system › job › stage › step › file'));
   const live = h('div', { class: 'bn-live', role: 'status', 'aria-live': 'polite' });
-  const canvas = createCanvas({ h, s: env.s, html: true, label: 'Map of the system', minZoom: 0.15, maxZoom: 8, reducedMotion, onView, onTap: () => goBack(), onDrag, onDrop });
+  // The card of an open file box (files around a job or stage), over the canvas.
+  const fileCard = h('div', { class: 'bn-file-card', role: 'dialog', 'aria-label': 'File details', hidden: true });
+  const canvas = createCanvas({ h, s: env.s, html: true, label: 'Map of the system', minZoom: 0.15, maxZoom: 8, reducedMotion, onView, onTap: () => { if (!closeFile()) goBack(); }, onDrag, onDrop });
   canvas.onFit = () => void canvas.setView({ k: 1, x: 0, y: 0 }, { animate: true, ms: 200 });
   const world = canvas.world;
   // The current level's bins are one list; the entered bin's frame, its siblings and the
@@ -573,7 +590,7 @@ function createBinsView(env) {
   askBox.hidden = true;
   const askPill = h('button', { type: 'button', class: 'bn-btn sm bn-asks-pill', data: { bins: 'asksToggle' }, 'aria-expanded': 'false', 'aria-controls': 'bn-asks', title: 'Questions from Yamori: show or hide', hidden: true });
   askPill.hidden = true;
-  const el = h('div', { class: 'st-bins' }, notices, h('div', { class: 'bn-top' }, crumbs, h('span', { class: 'bn-spacer' }), topActions), toolbar, legend, h('div', { class: 'bn-mapwrap' }, canvas.el, listBox, insideBox, planBox, agentWord, agentStrip, askBox), status, live);
+  const el = h('div', { class: 'st-bins' }, notices, h('div', { class: 'bn-top' }, crumbs, h('span', { class: 'bn-spacer' }), topActions), toolbar, legend, h('div', { class: 'bn-mapwrap' }, canvas.el, fileCard, listBox, insideBox, planBox, agentWord, agentStrip, askBox), status, live);
   const announce = text => { live.textContent = text; };
 
   // --- the nest: each level's bins from the replies (no AI, no file reads) ---
@@ -706,7 +723,10 @@ function createBinsView(env) {
     step: { aspect: 3, gap: 14, maxW: 680, maxH: 150, minH: 64, minW: 190, maxCols: 4 }
   };
   // --- files: what the bins of a job (its stages) or a stage (its steps) read and write ---
-  const STRIP = 60, FILES_MAX = 6;
+  // Outside the job's or stage's box: read files in a column on its left and written ones
+  // on its right, or (a narrow canvas) in a row above it and a row below. Draggable, kept
+  // per box and file; a click opens a card with the whole name, path and who uses it.
+  const FILE_W = 200, FILE_H = 58, FILE_GAP = 10, FILE_SIDE = 36, FILE_ROW = 24, FILE_MIN_W = 150;
   function filesFor(node, visible) {
     const list = data.assets[node.part]?.assets;
     if (!list?.length) return undefined;
@@ -719,55 +739,99 @@ function createBinsView(env) {
     if (!items.length) return undefined;
     return { inputs: items.filter(entry => !entry.writers.length), outputs: items.filter(entry => entry.writers.length) };
   }
-  // Columns when the bins keep 760 px between them, else a row above and a row below; at
-  // most FILES_MAX a side (the last one says how many more). Takes the room from `inner`.
-  function placeFiles(files, inner) {
-    const sides = [['in', files.inputs], ['out', files.outputs]].filter(([, list]) => list.length);
-    const capped = list => list.length > FILES_MAX ? [...list.slice(0, FILES_MAX - 1), { more: list.length - FILES_MAX + 1, names: list.slice(FILES_MAX - 1).map(entry => entry.file.label || entry.file.pattern) }] : list;
-    const out = [], gapX = 40, gap = 10;
-    const columns = inner.w - sides.length * (150 + gapX) >= 760;
-    if (columns) {
-      const w = Math.round(Math.max(150, Math.min(210, inner.w * 0.17)));
-      for (const [side, list] of sides) {
-        const shown = capped(list), hh = Math.max(40, Math.min(66, (inner.h - (shown.length - 1) * gap) / shown.length));
-        const x = side === 'in' ? inner.x : inner.x + inner.w - w, y0 = inner.y + Math.max(0, (inner.h - (shown.length * hh + (shown.length - 1) * gap)) / 2);
-        shown.forEach((entry, index) => out.push({ ...entry, side, rect: { x, y: y0 + index * (hh + gap), w, h: hh } }));
-        if (side === 'in') inner.x += w + gapX;
-        inner.w -= w + gapX;
-      }
-    } else {
-      for (const [side, list] of sides) {
-        const shown = capped(list), w = Math.min(220, (inner.w - (shown.length - 1) * gap) / shown.length);
-        const y = side === 'in' ? inner.y : inner.y + inner.h - STRIP, x0 = inner.x + Math.max(0, (inner.w - (shown.length * w + (shown.length - 1) * gap)) / 2);
-        shown.forEach((entry, index) => out.push({ ...entry, side, rect: { x: x0 + index * (w + gap), y, w, h: STRIP } }));
-        if (side === 'in') inner.y += STRIP + 22;
-        inner.h -= STRIP + 22;
+  // The room the files need around the box, from the canvas size.
+  function filesRoom(node, w) {
+    const none = { left: 0, right: 0, top: 0, bottom: 0 };
+    if (!node || (node.kind !== 'job' && node.kind !== 'stage')) return none;
+    const level = levelOf(node), caps = BIN_CAPS[level] || BIN_CAPS.job;
+    const files = filesFor(node, groupBins(kidsOf(node), { ...caps, level }).visible);
+    if (!files) return none;
+    const left = files.inputs.length ? FILE_W + FILE_SIDE : 0, right = files.outputs.length ? FILE_W + FILE_SIDE : 0;
+    if (w - 64 - left - right >= 560) return { files, side: true, left, right, top: 0, bottom: 0 };
+    return { files, side: false, left: 0, right: 0, top: files.inputs.length ? FILE_H + FILE_ROW : 0, bottom: files.outputs.length ? FILE_H + FILE_ROW : 0 };
+  }
+  const fileId = entry => (entry.more ? 'more-' + entry.side : entry.file.pattern);
+  const fileDrag = (node, entry) => 'file:' + node.key + '>' + fileId(entry);
+  // As many as fit a side; the last one opens the rest.
+  const capFiles = (list, n) => (list.length > n ? [...list.slice(0, Math.max(0, n - 1)), { more: list.length - Math.max(0, n - 1), list: list.slice(Math.max(0, n - 1)) }] : list);
+  function placeFiles(node, room, R) {
+    const out = [];
+    for (const [side, list] of [['in', room.files.inputs], ['out', room.files.outputs]]) {
+      if (!list.length) continue;
+      if (room.side) {
+        const shown = capFiles(list, Math.min(8, Math.max(1, Math.floor((R.h + FILE_GAP) / (FILE_H + FILE_GAP)))));
+        const x = side === 'in' ? R.x - FILE_SIDE - FILE_W : R.x + R.w + FILE_SIDE, total = shown.length * FILE_H + (shown.length - 1) * FILE_GAP, y0 = R.y + Math.max(0, (R.h - total) / 2);
+        shown.forEach((entry, index) => out.push({ ...entry, side, rect: { x, y: y0 + index * (FILE_H + FILE_GAP), w: FILE_W, h: FILE_H } }));
+      } else {
+        const shown = capFiles(list, Math.max(1, Math.floor((R.w + FILE_GAP) / (FILE_MIN_W + FILE_GAP)))), bw = Math.min(FILE_W, (R.w - (shown.length - 1) * FILE_GAP) / shown.length);
+        const y = side === 'in' ? R.y - FILE_ROW - FILE_H : R.y + R.h + FILE_ROW, total = shown.length * bw + (shown.length - 1) * FILE_GAP, x0 = R.x + Math.max(0, (R.w - total) / 2);
+        shown.forEach((entry, index) => out.push({ ...entry, side, rect: { x: x0 + index * (bw + FILE_GAP), y, w: bw, h: FILE_H } }));
       }
     }
-    inner.w = Math.max(60, inner.w); inner.h = Math.max(60, inner.h);
+    // Where you dragged them, relative to the box.
+    for (const entry of out) {
+      entry.drag = fileDrag(node, entry);
+      const saved = ui.layout[entry.drag];
+      if (saved && Number.isFinite(saved.x) && Number.isFinite(saved.y)) { entry.rect.x = R.x + saved.x / 10000 * R.w; entry.rect.y = R.y + saved.y / 10000 * R.h; }
+    }
     return out;
   }
   function fileEl(entry) {
-    const verb = entry.side === 'out' ? 'Writes' : 'Reads';
-    if (entry.more) return h('div', { class: 'bn-data more ' + entry.side, title: entry.names.join('\n') }, h('span', { class: 'bn-data-kind' }, verb), h('span', { class: 'bn-data-name' }, '+' + entry.more + ' more files'));
-    const file = entry.file, at = file.at?.[0], name = file.label || file.pattern;
-    const by = [entry.writers.length ? 'written by ' + plural(entry.writers.length, entry.writers[0].startsWith('stage:') ? 'stage' : 'step') : '', entry.readers.length ? 'read by ' + plural(entry.readers.length, entry.readers[0].startsWith('stage:') ? 'stage' : 'step') : ''].filter(Boolean).join(', ');
-    return h(at ? 'button' : 'div', { type: at ? 'button' : undefined, class: 'bn-data ' + entry.side, data: at ? { bins: 'jump', file: at.file, line: at.line || 1, end: '' } : undefined,
-      title: [name, file.where || file.pattern, file.examples?.length ? 'For example ' + file.examples[0] : '', by, at ? 'Click to see where the code ' + (entry.side === 'out' ? 'writes' : 'reads') + ' it.' : ''].filter(Boolean).join('\n'),
-      'aria-label': (entry.side === 'out' ? 'Written file: ' : 'Read file: ') + name + (by ? ', ' + by : '') },
+    const verb = entry.side === 'out' ? 'Writes' : 'Reads', open = ui.fileOpen === entry.drag;
+    const attrs = { type: 'button', class: 'bn-data ' + entry.side + (entry.more ? ' more' : '') + (open ? ' open' : ''), data: { bins: 'file', id: entry.drag, drag: entry.drag }, 'aria-expanded': open ? 'true' : 'false' };
+    if (entry.more) return h('button', { ...attrs, title: 'Show the other ' + entry.more + ' files', 'aria-label': entry.more + ' more ' + (entry.side === 'out' ? 'written' : 'read') + ' files' }, h('span', { class: 'bn-data-kind' }, verb), h('span', { class: 'bn-data-name' }, '+' + entry.more + ' more'));
+    const file = entry.file, name = file.label || file.pattern, where = file.where || file.pattern;
+    return h('button', { ...attrs, title: name + (where !== name ? '\n' + where : '') + '\nClick for details; drag to move', 'aria-label': (entry.side === 'out' ? 'Written file: ' : 'Read file: ') + name },
       h('span', { class: 'bn-data-kind' }, entry.side === 'out' ? (entry.readers.length ? 'Written · read' : 'Written') : 'Read'),
       h('span', { class: 'bn-data-name' }, name),
-      file.where || file.pattern !== name ? h('span', { class: 'bn-data-where' }, file.where || file.pattern) : undefined);
+      where !== name ? h('span', { class: 'bn-data-where' }, where) : undefined);
   }
+  // The card of an open file box: its whole name and path, real files, who writes and reads
+  // it, and where in the code.
+  function fileRows(frame, entry) {
+    const file = entry.file, titleOf = key => frame.layout.kids.find(kid => kid.item.key === key)?.item.title || key.replace(/^\w+:/, '');
+    const names = keys => h('ul', { class: 'bn-fc-list' }, keys.map(key => h('li', {}, titleOf(key))));
+    return [
+      h('div', { class: 'bn-fc-name' }, file.label || file.pattern),
+      h('div', { class: 'bn-fc-path' }, file.where || file.pattern),
+      file.examples?.length ? [h('div', { class: 'bn-fc-sec' }, 'In this project'), h('ul', { class: 'bn-fc-list mono' }, file.examples.map(example => h('li', {}, example))), file.matches > file.examples.length ? h('div', { class: 'bn-muted' }, '+' + (file.matches - file.examples.length) + ' more like it') : undefined] : undefined,
+      entry.writers.length ? [h('div', { class: 'bn-fc-sec' }, 'Written by'), names(entry.writers)] : undefined,
+      entry.readers.length ? [h('div', { class: 'bn-fc-sec' }, 'Read by'), names(entry.readers)] : undefined,
+      file.at?.length ? [h('div', { class: 'bn-fc-sec' }, 'In the code'), h('div', { class: 'bn-fc-code' }, file.at.map(at => jumpButton(at.file, at.line, '', at.file.split('/').pop() + ':' + at.line, { class: 'bn-file bn-chipbtn', title: 'Peek at the code' })))] : undefined].flat(2).filter(Boolean);
+  }
+  function drawFileCard() {
+    const frame = ui.frame?.frame, entry = (frame?.files || []).find(item => item.drag === ui.fileOpen);
+    for (const node of currentBins()) node.classList.remove('uses');
+    for (const node of world.children ? [...world.children] : []) if (node.classList?.contains('bn-data')) node.classList.toggle('open', !!entry && node.dataset.id === entry.drag);
+    if (!entry) { ui.fileOpen = undefined; fileCard.hidden = true; return; }
+    const close = h('button', { type: 'button', class: 'bn-fc-x', data: { bins: 'fileClose' }, 'aria-label': 'Close', title: 'Close (Esc)' }, '×');
+    const kicker = entry.more ? (entry.side === 'out' ? 'More written files' : 'More read files') : entry.side === 'out' ? (entry.readers.length ? 'Written file · also read' : 'Written file') : 'Read file';
+    fileCard.replaceChildren(h('div', { class: 'bn-fc-head' }, h('span', { class: 'bn-kicker' }, kicker), close),
+      ...(entry.more ? entry.list.map(item => h('div', { class: 'bn-fc-item' }, fileRows(frame, item))) : fileRows(frame, entry)));
+    fileCard.hidden = false;
+    const users = new Set(entry.more ? entry.list.flatMap(item => [...item.readers, ...item.writers]) : [...entry.readers, ...entry.writers]);
+    for (const node of currentBins()) node.classList.toggle('uses', users.has(node.dataset.bin));
+    placeFileCard(entry);
+  }
+  // Beside the box on screen (it follows pan and zoom), kept inside the canvas.
+  function placeFileCard(entry = (ui.frame?.frame?.files || []).find(item => item.drag === ui.fileOpen)) {
+    if (!entry || fileCard.hidden) return;
+    const view = canvas.view || { k: 1, x: 0, y: 0 }, { w, h: height } = viewport(), r = entry.rect, width = Math.min(340, w - 24);
+    const left = r.x * view.k + view.x, right = left + r.w * view.k, top = r.y * view.k + view.y;
+    let x = right + 12;
+    if (x + width > w - 12) x = left - 12 - width;
+    if (x < 12) x = Math.max(12, Math.min(w - width - 12, left));
+    fileCard.style.left = Math.round(x) + 'px'; fileCard.style.width = Math.round(width) + 'px';
+    fileCard.style.top = Math.round(Math.max(12, Math.min(top, height - 12 - Math.min(height * 0.7, fileCard.offsetHeight || 240)))) + 'px';
+  }
+  function toggleFileCard(id) { ui.fileOpen = ui.fileOpen === id ? undefined : id; drawFileCard(); drawLinks(); }
+  function closeFile() { if (!ui.fileOpen) return false; ui.fileOpen = undefined; drawFileCard(); drawLinks(); return true; }
   function layoutKids(node, R) {
     if (isClass(node)) return classLayout(node, R);
     const level = levelOf(node), kids = kidsOf(node), caps = BIN_CAPS[level] || BIN_CAPS.job;
     const grouped = groupBins(kids, { ...caps, level });
     const pad = node ? 22 : 0, head = node ? HEAD[node.kind] || 74 : 0;
     const inner = { x: R.x + pad, y: R.y + head, w: Math.max(60, R.w - pad * 2), h: Math.max(60, R.h - head - pad) };
-    // The files these bins read and write: left (or a row above) and right (or a row below).
-    const files = node && (node.kind === 'job' || node.kind === 'stage') ? filesFor(node, grouped.visible) : undefined;
-    const strips = files ? (files.inputs.length ? STRIP + 22 : 0) + (files.outputs.length ? STRIP + 22 : 0) : 0;
     // A stage with pending changes decides them inside itself: the decision sheet on its right.
     let review;
     if (hasSheet(node)) {
@@ -780,13 +844,12 @@ function createBinsView(env) {
         // 190 wide and 84 tall), the sheet under them with the rest.
         const options = GRID[levelOf(node)] || GRID.stage, count = Math.max(1, grouped.visible.length);
         const cols = Math.max(1, Math.min(options.maxCols || 4, count, Math.floor((inner.w + options.gap) / (190 + options.gap))));
-        const rows = Math.ceil(count / cols), need = rows * 84 + (rows - 1) * options.gap + 8 + strips;
+        const rows = Math.ceil(count / cols), need = rows * 84 + (rows - 1) * options.gap + 8;
         const top = Math.max(140, Math.min(Math.max(need, inner.h * 0.42), inner.h - 220));
         review = { x: inner.x, y: inner.y + top + 14, w: inner.w, h: Math.max(160, inner.h - top - 14) };
         inner.h = top;
       }
     }
-    const placedFiles = files ? placeFiles(files, inner) : [];
     const extra = node ? [] : sharedOf();
     const all = [...grouped.visible.map(item => item.group ? { ...item, kind: 'group' } : item), ...extra];
     const options = GRID[level] || GRID.job;
@@ -797,7 +860,7 @@ function createBinsView(env) {
       const at = saved && Number.isFinite(saved.x) && Number.isFinite(saved.y) ? { x: inner.x + saved.x / 10000 * inner.w, y: inner.y + saved.y / 10000 * inner.h } : home;
       return { item, rect: { x: at.x, y: at.y, w: cell.w, h: cell.h }, home, saved: !!saved };
     });
-    return { level, kids: placed, inner, groups: grouped.groups, container, review, files: placedFiles };
+    return { level, kids: placed, inner, groups: grouped.groups, container, review };
   }
   // A class: "How it runs" (its parts, wired as its main method uses them) over its methods.
   function classLayout(node, R) {
@@ -849,13 +912,16 @@ function createBinsView(env) {
         // A class is a diagram, and a stage with a decision sheet needs the room for it (kept
         // to its bin's shape, a narrow window left the sheet a sliver): either takes the whole
         // canvas, its bin growing into it from its middle.
-        const R = { x: 32, y: 24, w: w - 64, h: height - 48 }, sc = Math.min(R.w / r.w, R.h / r.h);
+        const room = filesRoom(node, w), R = { x: 32 + room.left, y: 24 + room.top, w: w - 64 - room.left - room.right, h: height - 48 - room.top - room.bottom }, sc = Math.min(R.w / r.w, R.h / r.h);
         frame = { node, R, r, T: { s: sc, x: R.x + R.w / 2 - (r.x + r.w / 2) * sc, y: R.y + R.h / 2 - (r.y + r.h / 2) * sc }, item: found?.item };
         frame.layout = layoutKids(node, R);
+        frame.files = room.files ? placeFiles(node, room, R) : [];
       } else {
-        const R = fitRect(r.w / r.h, w, height, 32), sc = R.w / r.w;
+        const room = filesRoom(node, w), R = fitRect(r.w / r.h, w - room.left - room.right, height - room.top - room.bottom, 32), sc = R.w / r.w;
+        R.x += room.left; R.y += room.top;
         frame = { node, R, r, T: { s: sc, x: R.x - r.x * sc, y: R.y - r.y * sc }, item: found?.item };
         frame.layout = layoutKids(node, R);
+        frame.files = room.files ? placeFiles(node, room, R) : [];
       }
       chain.push(frame);
     }
@@ -1242,13 +1308,14 @@ function createBinsView(env) {
     binList.replaceChildren(...items);
     binList.setAttribute('aria-label', ui.path.length ? levelWords(ui.path.at(-1)) : 'Jobs');
     nodes.push(binList);
-    for (const entry of frame.layout.files || []) { const box = fileEl(entry); place(box, entry.rect); nodes.push(box); }
+    for (const entry of frame.files || []) { const box = fileEl(entry); place(box, entry.rect); nodes.push(box); }
     for (const text of frame.layout.labels || []) { const tag = h('div', { class: 'bn-label', 'aria-hidden': 'true' }, text.text); place(tag, { x: text.x, y: text.y, w: frame.layout.inner.w, h: 20 }); nodes.push(tag); }
     if (!kids.length && !frame.sheet) {
       nodes.push(h('div', { class: 'bn-empty' }, frame.layout.loading ? 'Reading the class…' : data.parts || data.sys[frame.node?.part] ? 'Nothing here yet.' : 'Loading…'));
       place(nodes.at(-1), { x: frame.R.x + 24, y: frame.R.y + (frame.node ? 84 : 24), w: 300, h: 24 });
     }
     world.replaceChildren(...nodes);
+    drawFileCard();
     drawLinks();
     roving();
     chrome();
@@ -1322,11 +1389,13 @@ function createBinsView(env) {
       return;
     }
     const chain = layout.kids.filter(entry => entry.item.kind !== 'shared');
-    const byKey = new Map(chain.map(entry => [entry.item.key, entry]));
-    for (const file of layout.files || []) {
-      if (file.more) continue;
-      for (const key of file.writers) { const kid = byKey.get(key); if (kid) linkLayer.append(svgNode('path', { class: 'bn-data-link out', d: curve(kid.rect, file.rect), 'marker-end': 'url(#bn-arrow)' })); }
-      for (const key of file.readers) { const kid = byKey.get(key); if (kid) linkLayer.append(svgNode('path', { class: 'bn-data-link in', d: curve(file.rect, kid.rect), 'marker-end': 'url(#bn-arrow)' })); }
+    const byKey = new Map(chain.map(entry => [entry.item.key, entry])), files = (ui.frame.frame.files || []).filter(file => !file.more);
+    const count = files.reduce((n, file) => n + file.writers.length + file.readers.length, 0), lit = new Set([ui.fileOpen, ui.fileHover].filter(Boolean));
+    linkLayer.classList.toggle('bn-quiet-files', count > 10);
+    for (const file of files) {
+      const on = lit.has(file.drag) ? ' on' : '';
+      for (const key of file.writers) { const kid = byKey.get(key); if (kid) linkLayer.append(svgNode('path', { class: 'bn-data-link out' + on, 'data-file': file.drag, d: curve(kid.rect, file.rect), 'marker-end': 'url(#bn-arrow)' })); }
+      for (const key of file.readers) { const kid = byKey.get(key); if (kid) linkLayer.append(svgNode('path', { class: 'bn-data-link in' + on, 'data-file': file.drag, d: curve(file.rect, kid.rect), 'marker-end': 'url(#bn-arrow)' })); }
     }
     for (let index = 0; index + 1 < chain.length; index++) {
       const a = chain[index], b = chain[index + 1];
@@ -1434,6 +1503,7 @@ function createBinsView(env) {
   // Wheel / pinch past a bin's size enters it; out past the level's fit leaves it.
   function onView(k) {
     cull();
+    placeFileCard();
     if (ui.animating || Date.now() - ui.semanticAt < 400 || !ui.frame) return;
     if (ui.path.length && k < 0.72) { ui.semanticAt = Date.now(); goBack(); return; }
     const pointer = canvas.pointer, view = canvas.view;
@@ -1448,6 +1518,16 @@ function createBinsView(env) {
   function onDrag(id, dx, dy) {
     const frame = ui.frame?.frame;
     if (!frame) return;
+    if (String(id).startsWith('file:')) {
+      const entry = (frame.files || []).find(item => item.drag === id);
+      if (!entry) return;
+      if (!ui.fileDrag || ui.fileDrag.id !== id) ui.fileDrag = { id, x: entry.rect.x, y: entry.rect.y };
+      entry.rect.x = ui.fileDrag.x + dx; entry.rect.y = ui.fileDrag.y + dy;
+      const node = world.children ? [...world.children].find(item => item.dataset?.id === id) : undefined;
+      if (node) { node.style.left = entry.rect.x.toFixed(1) + 'px'; node.style.top = entry.rect.y.toFixed(1) + 'px'; node.classList.add('dragging'); }
+      drawLinks(); placeFileCard();
+      return;
+    }
     if (id === 'sheet') { if (!ui.sheetDrag) ui.sheetDrag = { x: frame.R.x, y: frame.R.y }; frame.R.x = ui.sheetDrag.x + dx; frame.R.y = ui.sheetDrag.y + dy; if (ui.sheet) { ui.sheet.style.left = frame.R.x + 'px'; ui.sheet.style.top = frame.R.y + 'px'; ui.sheet.classList.add('dragging'); } return; }
     let drag = ui.drag;
     if (!drag || drag.id !== id) {
@@ -1478,6 +1558,19 @@ function createBinsView(env) {
   }
   function onDrop(id, dx, dy) {
     onDrag(id, dx, dy);
+    if (String(id).startsWith('file:')) {
+      const frame = ui.frame?.frame, entry = (frame?.files || []).find(item => item.drag === id);
+      ui.fileDrag = undefined;
+      for (const node of world.children ? [...world.children] : []) node.classList?.remove('dragging');
+      if (!entry) return;
+      const R = frame.R, place = { x: Math.round((entry.rect.x - R.x) / R.w * 10000), y: Math.round((entry.rect.y - R.y) / R.h * 10000) };
+      ui.layout[id] = place;
+      const value = webState.get() || {};
+      webState.set({ ...value, bins: { ...(value.bins || {}), layout: { ...(value.bins?.layout || {}), [id]: place } } });
+      send('layout', { key: 'bins', id, x: place.x, y: place.y });
+      announce('Moved ' + (entry.more ? 'the other files' : entry.file.label || entry.file.pattern));
+      return;
+    }
     if (id === 'sheet') { ui.sheetDrag = undefined; ui.sheet?.classList.remove('dragging'); announce('Moved the file'); return; }
     const drag = ui.drag, frame = ui.frame?.frame;
     ui.drag = undefined;
@@ -1899,6 +1992,10 @@ function createBinsView(env) {
   // --- events ---
   el.addEventListener('pointerdown', event => { ui.press = { x: event.clientX, y: event.clientY }; });
   canvas.el.addEventListener('pointerdown', () => { if (asks.open) setAsksOpen(false); });
+  // A file box under the pointer lights its links (with many files, only its links show).
+  const fileUnder = event => event.target?.closest?.('.bn-data')?.dataset?.id;
+  el.addEventListener('pointerover', event => { const id = fileUnder(event); if (id !== ui.fileHover && (id || ui.fileHover)) { ui.fileHover = id; drawLinks(); } });
+  el.addEventListener('pointerout', event => { if (ui.fileHover && !event.relatedTarget?.closest?.('.bn-data')) { ui.fileHover = undefined; drawLinks(); } });
   el.addEventListener('click', event => {
     const acted = insideBox.hidden ? undefined : event.target.closest?.('[data-act]');
     if (acted && insideBox.contains?.(acted)) {
@@ -1928,6 +2025,8 @@ function createBinsView(env) {
       else if (what === 'agentEarlier') { agent.earlierOpen = !agent.earlierOpen; if (agent.now) agentStrip.replaceChildren(...agentStripEl(agent.now)); }
       else if (what === 'changed') { ui.changedOnly = !ui.changedOnly; changed.setAttribute('aria-pressed', String(ui.changedOnly)); patch(true); announce(ui.changedOnly ? 'Showing what changed; other bins are dimmed' : 'Showing every bin'); }
       else if (what === 'jump') peek(target.dataset.file, target.dataset.line, target.dataset.end);
+      else if (what === 'file') { if (!canvas.justDropped()) toggleFileCard(target.dataset.id); }
+      else if (what === 'fileClose') closeFile();
       else if (what === 'describe') describe(target.dataset.file, Number(target.dataset.line) || 1);
       else if (what === 'chip') openFile(target.dataset.key);
       else if (what === 'decide') decide(Number(target.dataset.id), target.dataset.status, target.dataset.part, target.dataset.stage);
@@ -2036,6 +2135,7 @@ function createBinsView(env) {
     const bin = event.target?.dataset?.bin ? event.target : undefined;
     if ((event.key === 'l' || event.key === 'L') && !event.metaKey && !event.ctrlKey && !event.altKey) { event.preventDefault?.(); toggleList(); return; }
     if (asks.open && event.key === 'Escape') { event.preventDefault?.(); setAsksOpen(false); askPill.focus?.(); return; }
+    if (ui.fileOpen && event.key === 'Escape') { event.preventDefault?.(); const id = ui.fileOpen; closeFile(); (world.children ? [...world.children] : []).find(node => node.dataset?.id === id)?.focus?.({ preventScroll: true }); return; }
     if (ui.list && event.key === 'Escape') { event.preventDefault?.(); toggleList(false); return; }
     if (ui.planView && event.key === 'Escape') { event.preventDefault?.(); if (ui.planPick) { ui.planPick = undefined; drawPlanView(); } else openPlanView(false); return; }
     if (event.key === 'Escape' || (event.key === 'ArrowLeft' && event.altKey)) { event.preventDefault?.(); goBack(); return; }

@@ -568,25 +568,48 @@ test('B6: a pending step shows a dot, not a label that pushes its text out; a na
   } finally { ctx.done(); }
 });
 
-test('files a job\'s stages or a stage\'s steps read and write are boxes beside them (map/assets), linked to the bins; a click shows the code', async () => {
+test('files a stage\'s steps read and write sit outside its box, drag and keep their place, and a click opens a readable card', async () => {
   const ctx = await pendingMap();
   try {
     await until(() => ctx.posts.some(post => post.type === 'map/assets' && post.part === 'j0'));
     ctx.view.receive({ type: 'map/assets', req: 0, part: 'j0', rev: 1, assets: [
-      { id: 'd0', pattern: 'data/topics.json', label: 'topics JSON', reads: ['train.py#fn0_0'], writes: [], at: [{ file: 'train.py', line: 3 }] },
+      { id: 'd0', pattern: 'assets/research/{month}/topics.json', label: 'topics JSON in a month folder in the research folder', reads: ['train.py#fn0_0'], writes: [], at: [{ file: 'train.py', line: 3 }], examples: ['assets/research/2026-11/topics.json'], matches: 4 },
       { id: 'd1', pattern: 'out/brief.md', label: 'brief Markdown', reads: ['model.py#fn0_1'], writes: ['train.py#fn0_0'], at: [{ file: 'train.py', line: 7 }] },
       { id: 'd2', pattern: 'elsewhere.csv', label: 'not here', reads: ['other.py#x'], writes: [], at: [] }] });
     await until(() => ctx.root.querySelectorAll('.bn-data').length === 2);
-    const boxes = ctx.root.querySelectorAll('.bn-data'), read = boxes.find(node => /topics JSON/.test(text(node))), written = boxes.find(node => /brief Markdown/.test(text(node)));
+    const box = name => ctx.root.querySelectorAll('.bn-data').find(node => text(node).includes(name));
+    const read = box('topics JSON'), written = box('brief Markdown');
     assert.ok(read.className.includes(' in') && written.className.includes(' out'), 'read on one side, written on the other');
     assert.match(text(written), /Written · read/);
-    assert.ok(!ctx.root.querySelectorAll('.bn-data').some(node => /not here/.test(text(node))), 'a file no step here touches is left out');
+    assert.ok(!box('not here'), 'a file no step here touches is left out');
+    // Outside the stage's box: the steps keep all of it.
+    const { R, files } = ctx.probe().frame;
+    for (const file of files) assert.ok(file.rect.x + file.rect.w <= R.x || file.rect.x >= R.x + R.w || file.rect.y + file.rect.h <= R.y || file.rect.y >= R.y + R.h, 'outside the box: ' + JSON.stringify([file.rect, R]));
     assert.equal(ctx.root.querySelectorAll('.bn-data-link').length, 3, 'one dashed link per step and file');
+    // A click opens the card: the whole name and path, real files, who uses it, the code.
     ctx.shell().dispatch('click', { target: read });
-    assert.deepEqual(ctx.posts.filter(post => post.type === 'jump').at(-1)?.file, 'train.py');
-    // The files take their room from the steps, never their place.
-    const { kids, files } = ctx.probe().frame.layout;
-    for (const file of files) for (const kid of kids) assert.ok(file.rect.x + file.rect.w <= kid.rect.x || kid.rect.x + kid.rect.w <= file.rect.x || file.rect.y + file.rect.h <= kid.rect.y || kid.rect.y + kid.rect.h <= file.rect.y, 'no overlap');
+    const card = () => ctx.root.querySelector('.bn-file-card');
+    assert.equal(card().hidden, false);
+    assert.match(text(card()), /topics JSON in a month folder in the research folder/);
+    assert.match(text(card()), /assets\/research\/\{month\}\/topics\.json/);
+    assert.match(text(card()), /assets\/research\/2026-11\/topics\.json/);
+    assert.match(text(card()), /Read by.*Step 0 of stage 0/);
+    assert.ok(ctx.binOf('step:train.py#fn0_0').className.includes('uses'), 'the steps using it are marked');
+    ctx.shell().dispatch('click', { target: card().querySelectorAll('.bn-chipbtn')[0] });
+    assert.deepEqual(ctx.posts.filter(post => post.type === 'jump').at(-1)?.file, 'train.py', 'the card shows the code');
+    ctx.shell().dispatch('keydown', { key: 'Escape', target: read });
+    assert.equal(card().hidden, true, 'Esc closes it');
+    assert.ok(!ctx.binOf('step:train.py#fn0_0').className.includes('uses'));
+    // Drag: it moves alone, and its place is kept relative to the box.
+    const id = read.dataset.id, before = { ...ctx.probe().frame.files.find(file => file.drag === id).rect };
+    ctx.canvas().dispatch('pointerdown', { clientX: 100, clientY: 100, pointerId: 1, target: read });
+    ctx.canvas().dispatch('pointermove', { clientX: 160, clientY: 130, pointerId: 1, target: read });
+    ctx.canvas().dispatch('pointerup', { clientX: 160, clientY: 130, pointerId: 1, type: 'pointerup', target: read });
+    const after = ctx.probe().frame.files.find(file => file.drag === id).rect;
+    assert.ok(Math.abs(after.x - before.x - 60) < 1 && Math.abs(after.y - before.y - 30) < 1, 'moved with the pointer');
+    assert.equal(ctx.posts.filter(post => post.type === 'layout' && post.key === 'bins').at(-1).id, id, 'the place is saved');
+    ctx.shell().dispatch('click', { target: read });
+    assert.equal(card().hidden, true, 'the click that ends a drag does not open the card');
   } finally { ctx.done(); }
 });
 
