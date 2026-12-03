@@ -63,7 +63,7 @@ claude mcp add --scope user yamori -- npx -y yamori mcp
 codex mcp add yamori -- npx -y yamori mcp
 ```
 
-Or let Yamori do it: `npx yamori mcp install claude` (also `codex` and `cursor`; `--print` shows what it would change). The tools are listed in [docs/mcp.md](docs/mcp.md).
+Or let Yamori do it: `npx yamori mcp install claude` (also `codex` and `cursor`; `--print` shows what it would change). For Claude Code and Codex this also adds Yamori's grep and read hooks, the part that saves tokens (`--no-hooks` to skip them). The tools are listed in [docs/mcp.md](docs/mcp.md).
 
 ### From the terminal
 

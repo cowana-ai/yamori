@@ -7,6 +7,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { MCP_SERVER_NAME } from '../shared/constants.ts';
+import { DEFAULT_EVENTS, type HookEvent, withHooks } from './hooks-config.ts';
 
 export interface Launch {
   command: string;
@@ -19,6 +20,8 @@ export interface CliStep {
   add: string[];
   remove: string[];
   legacy: { instructions: string; settings?: string };
+  // Where the agent keeps hooks: Claude Code's settings.json, Codex's hooks.json.
+  hooks: string;
 }
 export interface InstallPlan {
   claude?: CliStep;
@@ -55,6 +58,7 @@ export function installPlan(
               ...launch.args,
             ],
             remove: ['mcp', 'remove', '--scope', scope, MCP_SERVER_NAME],
+            hooks: path.join(home, '.claude', 'settings.json'),
             // Earlier versions also wrote these; install and remove clean them up.
             legacy: {
               settings: path.join(home, '.claude', 'settings.json'),
@@ -77,6 +81,7 @@ export function installPlan(
               ...launch.args,
             ],
             remove: ['mcp', 'remove', MCP_SERVER_NAME],
+            hooks: path.join(home, '.codex', 'hooks.json'),
             legacy: { instructions: path.join(home, '.codex', 'AGENTS.md') },
           },
         }
@@ -123,6 +128,36 @@ export function stripHooks(settings: any, marker: string): any {
 
 export type Runner = (cli: string, args: string[], input: string, options: { timeout: number }) => Promise<unknown>;
 
+// Yamori's hooks with an agent: what they run (`yamori hook`, or the extension's
+// launcher) and which tool calls they answer. false takes them out.
+export interface HookSpec {
+  command: string;
+  events?: HookEvent[];
+}
+
+// Writes (or takes out) Yamori's hook entries in an agent's hook file, keeping the
+// user's own. Returns whether the file changed.
+export async function applyHooks(file: string, agent: 'claude' | 'codex', hooks: HookSpec | false): Promise<boolean> {
+  const before = await fs.readFile(file, 'utf8').catch(() => undefined);
+  let current: any = {};
+  if (before !== undefined)
+    try {
+      current = JSON.parse(before);
+    } catch {
+      throw new Error(`${file} is not valid JSON; hooks not changed`);
+    }
+  const next = hooks
+    ? withHooks(current, agent, hooks.events ?? [...DEFAULT_EVENTS], hooks.command)
+    : withHooks(current, agent, [], '', true);
+  const after = `${JSON.stringify(next, null, 2)}\n`;
+  if (before === undefined ? !hooks : after === before) return false;
+  await fs.mkdir(path.dirname(file), { recursive: true });
+  const temp = `${file}.${process.pid}.tmp`;
+  await fs.writeFile(temp, after);
+  await fs.rename(temp, file);
+  return true;
+}
+
 // Carries the plan out: for each agent, the old entry is removed and (unless removing)
 // the new one added; Cursor's mcp.json is edited in place, only when Cursor is
 // installed. Returns one line per agent, such as "Codex: connected".
@@ -133,7 +168,8 @@ export async function applyInstall(
     remove = false,
     only,
     legacyMarker = 'yamori-mcp.js',
-  }: { run: Runner; remove?: boolean; only?: Agent[]; legacyMarker?: string },
+    hooks,
+  }: { run: Runner; remove?: boolean; only?: Agent[]; legacyMarker?: string; hooks?: HookSpec | false },
 ): Promise<string[]> {
   const results: string[] = [];
   const wanted = (agent: Agent) => !only || only.includes(agent);
@@ -167,6 +203,15 @@ export async function applyInstall(
           (text) => `${JSON.stringify(stripHooks(JSON.parse(text), legacyMarker), null, 2)}\n`,
         );
       results.push(`${name}${remove ? ': disconnected' : ': connected'}`);
+      // Hooks after the server (and after cleaning what earlier versions wrote): on
+      // connect when asked, out on disconnect or when turned off.
+      if (hooks !== undefined || remove)
+        try {
+          const changed = await applyHooks(step.hooks, agent, remove ? false : (hooks as HookSpec | false));
+          if (changed) results.push(`${name}: ${!remove && hooks ? 'hooks added' : 'hooks removed'}`);
+        } catch (error) {
+          results.push(`${name}: hooks not changed (${String((error as Error)?.message || error).slice(0, 160)})`);
+        }
     } catch (error) {
       results.push(
         `${name}: ${String((error as Error)?.message || error)

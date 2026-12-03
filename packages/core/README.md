@@ -31,7 +31,7 @@ or add this to `~/.cursor/mcp.json`:
 { "mcpServers": { "yamori": { "command": "npx", "args": ["-y", "yamori", "mcp", "--root", "${workspaceFolder}"] } } }
 ```
 
-Or let Yamori register itself: `npx yamori mcp install claude` (or `codex`, `cursor`).
+Or let Yamori register itself: `npx yamori mcp install claude` (or `codex`, `cursor`). For Claude Code and Codex this also adds Yamori's grep and read hooks, the part that saves tokens (`--no-hooks` to skip them).
 `--print` shows the command or config first, and `--remove` takes it out again.
 
 ## Without Node

@@ -66,3 +66,61 @@ test('what earlier versions wrote is cleaned up; nothing else of the user is tou
     theme: 'x',
   });
 });
+
+test('connecting adds the grep and read hooks next to the user’s own; disconnecting or turning them off takes them out', async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'yamori-install-hooks-'));
+  try {
+    fs.mkdirSync(path.join(home, '.claude'));
+    const mine = { matcher: 'Edit', hooks: [{ type: 'command', command: 'prettier --write' }] };
+    // A hook an early version wrote (marked by its launcher) goes; the user's stays.
+    const early = { matcher: 'Bash', hooks: [{ type: 'command', command: 'node /x/yamori-mcp.js --hook' }] };
+    fs.writeFileSync(
+      path.join(home, '.claude', 'settings.json'),
+      JSON.stringify({ model: 'opus', hooks: { PostToolUse: [mine, early] } }),
+    );
+    const plan = installPlan(
+      { command: 'npx', args: ['-y', 'yamori', 'mcp'] },
+      { claude: '/bin/claude', codex: '/bin/codex', home },
+    );
+    const run = async () => {};
+    const command = '"/Applications/Code Helper" "/storage/bin/yamori-hook.js"';
+    assert.deepEqual(await applyInstall(plan, { run, hooks: { command }, only: ['claude', 'codex'] }), [
+      'Claude Code: connected',
+      'Claude Code: hooks added',
+      'Codex: connected',
+      'Codex: hooks added',
+    ]);
+    const claude = JSON.parse(fs.readFileSync(path.join(home, '.claude', 'settings.json'), 'utf8'));
+    assert.equal(claude.model, 'opus');
+    assert.deepEqual(claude.hooks.PostToolUse[0], mine);
+    assert.deepEqual(claude.hooks.PostToolUse[1], {
+      matcher: 'Grep|Read|Bash',
+      hooks: [{ type: 'command', command, timeout: 30 }],
+    });
+    assert.equal(claude.hooks.PostToolUse.length, 2, 'the early hook is gone');
+    const codex = JSON.parse(fs.readFileSync(path.join(home, '.codex', 'hooks.json'), 'utf8'));
+    assert.equal(codex.hooks.PostToolUse[0].matcher, '^Bash$');
+
+    // Connecting again changes nothing (no second entry).
+    assert.deepEqual(await applyInstall(plan, { run, hooks: { command }, only: ['claude'] }), [
+      'Claude Code: connected',
+    ]);
+    // Turned off: taken out on the next connect.
+    assert.deepEqual(await applyInstall(plan, { run, hooks: false, only: ['codex'] }), [
+      'Codex: connected',
+      'Codex: hooks removed',
+    ]);
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(home, '.codex', 'hooks.json'), 'utf8')), {});
+    // Disconnect: out, the user's own stay.
+    await applyInstall(plan, { run, remove: true, only: ['claude'] });
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(home, '.claude', 'settings.json'), 'utf8')).hooks, {
+      PostToolUse: [mine],
+    });
+    // A settings file that isn't JSON is left alone and said so.
+    fs.writeFileSync(path.join(home, '.claude', 'settings.json'), '{ not json');
+    const [, note] = await applyInstall(plan, { run, hooks: { command }, only: ['claude'] });
+    assert.match(String(note), /Claude Code: hooks not changed \(.*not valid JSON/);
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  }
+});

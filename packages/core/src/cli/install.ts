@@ -1,12 +1,14 @@
 // `yamori mcp install <claude|codex|cursor>`: registers `npx -y yamori mcp` with that
-// agent, through the same code as the extension's "Connect agents" (mcp/install.ts).
-// --print shows the command or config and changes nothing.
+// agent, through the same code as the extension's "Connect agents" (mcp/install.ts), and
+// for Claude Code and Codex adds Yamori's grep and read hooks (`yamori hook`) unless
+// --no-hooks. --print shows the command or config and changes nothing.
 import * as z from 'zod/v4';
 import engine from '../engine/engine.cjs';
 import { type Agent, applyInstall, installPlan, type Launch } from '../mcp/install.ts';
 import { binaryPath } from '../paths.ts';
 import { configuredPath } from '../provider/locate.ts';
 import { MCP_SERVER_NAME } from '../shared/constants.ts';
+import { hookLaunch } from './hook-install.ts';
 import { CliError, EXIT, type Io, usage } from './io.ts';
 
 export const AGENTS: readonly Agent[] = ['claude', 'codex', 'cursor'];
@@ -20,12 +22,16 @@ export const InstallOutput = z.object({
   file: z.string().optional(),
   entry: z.unknown().optional(),
   result: z.string().optional(),
+  results: z.array(z.string()).optional(),
+  hooks: z.object({ file: z.string(), command: z.string() }).optional(),
 });
 
 export interface InstallOptions {
   print?: boolean;
   scope?: 'user' | 'project';
   remove?: boolean;
+  // commander's --no-hooks: false. Hooks are on by default.
+  hooks?: boolean;
 }
 
 // What agents start: npx fetches the published package. Windows needs cmd for npx.
@@ -49,6 +55,7 @@ export async function installCommand(agent: string, options: InstallOptions, io:
   if (options.scope && options.scope !== 'user' && options.scope !== 'project')
     throw usage('--scope is user or project.');
   const action = options.remove ? 'remove' : 'install';
+  const withHooks = id !== 'cursor' && options.hooks !== false;
   const cli =
     id === 'cursor'
       ? undefined
@@ -75,8 +82,15 @@ export async function installCommand(agent: string, options: InstallOptions, io:
     const shown = installPlan(launch(), { [id]: cli ?? id, scope: options.scope ?? 'user' });
     const printed = (id === 'claude' ? shown.claude : shown.codex) as NonNullable<typeof step>;
     const command = [printed.cli, ...(options.remove ? printed.remove : printed.add)];
-    if (io.json) io.value(InstallOutput, { agent: id, action, changed: false, command });
-    else io.out(command.map(quote).join(' '));
+    const hooks = withHooks ? { file: printed.hooks, command: hookLaunch().command } : undefined;
+    if (io.json) io.value(InstallOutput, { agent: id, action, changed: false, command, ...(hooks ? { hooks } : {}) });
+    else {
+      io.out(command.map(quote).join(' '));
+      if (hooks)
+        io.out(
+          `${options.remove ? "and take Yamori's hooks out of" : "and add Yamori's grep and read hooks to"} ${hooks.file}: ${hooks.command}`,
+        );
+    }
     return EXIT.ok;
   }
 
@@ -87,11 +101,13 @@ export async function installCommand(agent: string, options: InstallOptions, io:
       `${NAMES[id]} was not found.`,
       'Install it, or run `yamori doctor`.',
     );
-  const [result] = await applyInstall(plan, {
+  const results = await applyInstall(plan, {
     run: (program, args, input, opts) => engine.runProcess(program, args, input, opts),
     remove: !!options.remove,
     only: [id],
+    ...(id === 'cursor' ? {} : { hooks: options.hooks === false ? false : { command: hookLaunch().command } }),
   });
+  const [result] = results;
   if (!result)
     throw new CliError(
       EXIT.provider,
@@ -100,9 +116,14 @@ export async function installCommand(agent: string, options: InstallOptions, io:
       'Install Cursor first.',
     );
   const changed = /: (connected|disconnected)$/.test(result);
-  if (io.json) io.value(InstallOutput, { agent: id, action, changed, result });
-  else io.out(result);
+  if (io.json) io.value(InstallOutput, { agent: id, action, changed, result, results });
+  else for (const line of results) io.out(line);
   if (!changed) return EXIT.error;
-  if (!options.remove) io.note(`Start a new ${NAMES[id]} session to use Yamori's tools.`);
+  if (!options.remove) {
+    io.note(`Start a new ${NAMES[id]} session to use Yamori's tools.`);
+    if (id === 'codex' && results.some((line) => /hooks added/.test(line)))
+      io.note('Codex asks you to trust a new hook once: open /hooks in Codex.');
+    if (withHooks && /npx/.test(hookLaunch().command)) io.note(hookLaunch().note ?? '');
+  }
   return EXIT.ok;
 }

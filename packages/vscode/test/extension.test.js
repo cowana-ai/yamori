@@ -3502,7 +3502,7 @@ test('Connect also registers Yamori in Cursor\'s mcp.json when Cursor is install
     vm.runInNewContext(await fs.readFile(path.join(__dirname, '..', 'src', 'extension.js'), 'utf8'), { module: stub, require: id => id === 'vscode' ? api : srcRequire(id), Buffer, AbortController, setTimeout, clearTimeout, process, __dirname: path.join(__dirname, '..', 'src'), console, URL, URLSearchParams });
     const values = new Map(), context = { globalStorageUri: { fsPath: storageHome(storage) }, extensionUri: { fsPath: path.join(__dirname, '..') }, globalState: { get: k => values.get(k), update: async (k, v) => values.set(k, v) } };
     const options = { run: async () => '', discover: async owner => '/usr/local/bin/' + owner, home, platform: 'darwin' };
-    assert.deepEqual(JSON.parse(JSON.stringify(await stub.exports.connectAgents(context, api, options))), ['Claude Code: connected', 'Codex: connected', 'Cursor: connected']);
+    assert.deepEqual(JSON.parse(JSON.stringify(await stub.exports.connectAgents(context, api, options))), ['Claude Code: connected', 'Claude Code: hooks added', 'Codex: connected', 'Codex: hooks added', 'Cursor: connected']);
     let config = JSON.parse(await fs.readFile(path.join(home, '.cursor', 'mcp.json'), 'utf8'));
     assert.deepEqual(config.mcpServers.mine, { command: 'mine' });
     assert.deepEqual(config.mcpServers.yamori.args, [path.join(storage, 'bin', 'yamori-mcp.js')]); assert.deepEqual(config.mcpServers.yamori.env, { ELECTRON_RUN_AS_NODE: '1' });
@@ -3511,7 +3511,7 @@ test('Connect also registers Yamori in Cursor\'s mcp.json when Cursor is install
     assert.deepEqual(config, { mcpServers: { mine: { command: 'mine' } } });
   } finally { await fs.rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
 });
-test('Connect only registers the server with both CLIs, removes what earlier versions added, and leaves the user\'s own settings alone', async () => {
+test('Connect registers the server with both CLIs, adds Yamori\'s hooks next to the user\'s own, and removes what earlier versions added', async () => {
   const fs = require('node:fs/promises'), path = require('node:path'), os = require('node:os');
   const home = await fs.mkdtemp(path.join(os.tmpdir(), 'yamori-home-')), storage = path.join(home, 'storage'), runs = [];
   try {
@@ -3528,8 +3528,8 @@ test('Connect only registers the server with both CLIs, removes what earlier ver
     const run = async (cli, args) => { runs.push([path.basename(cli), ...args]); return ''; };
     const discover = async owner => '/usr/local/bin/' + owner;
     const results = await stub.exports.connectAgents(context, api, { run, discover, home, platform: 'darwin' });
-    assert.deepEqual(JSON.parse(JSON.stringify(results)), ['Claude Code: connected', 'Codex: connected']);
-    assert.match(runs.find(row => row[0] === 'ask')[1], /This only registers the server .* your settings and instruction files are not changed\./);
+    assert.deepEqual(JSON.parse(JSON.stringify(results)), ['Claude Code: connected', 'Claude Code: hooks added', 'Codex: connected', 'Codex: hooks added']);
+    assert.match(runs.find(row => row[0] === 'ask')[1], /This registers the server .* It also adds Yamori's hooks to ~\/\.claude\/settings\.json and ~\/\.codex\/hooks\.json, next to your own.* Your instruction files are not changed\./);
     const launcher = path.join(storage, 'bin', 'yamori-mcp.js');
     // The registration stays the stable launcher; it starts `yamori mcp` with the editor tools.
     assert.match(await fs.readFile(launcher, 'utf8'), /'mcp', '--tools', 'editor', '--cache', current\.cache/);
@@ -3537,13 +3537,23 @@ test('Connect only registers the server with both CLIs, removes what earlier ver
     const claudeAdd = runs.find(row => row[0] === 'claude' && row[2] === 'add'), codexAdd = runs.find(row => row[0] === 'codex' && row[2] === 'add');
     assert.deepEqual(claudeAdd.slice(1, 8), ['mcp', 'add', '--scope', 'user', 'yamori', '-e', 'ELECTRON_RUN_AS_NODE=1']); assert.equal(claudeAdd.at(-1), launcher);
     assert.deepEqual(codexAdd.slice(1, 6), ['mcp', 'add', 'yamori', '--env', 'ELECTRON_RUN_AS_NODE=1']); assert.equal(codexAdd.at(-1), launcher);
-    // What an earlier version wrote is gone; everything of the user's stays.
-    assert.deepEqual(JSON.parse(JSON.stringify(JSON.parse(await fs.readFile(path.join(home, '.claude', 'settings.json'), 'utf8')))), mine);
+    // What an earlier version wrote is gone; everything of the user's stays; Yamori's hook
+    // runs the hook launcher with the editor's runtime as Node.js.
+    const hookLauncher = path.join(storage, 'bin', 'yamori-hook.js');
+    const settings = JSON.parse(await fs.readFile(path.join(home, '.claude', 'settings.json'), 'utf8'));
+    assert.deepEqual(JSON.parse(JSON.stringify({ ...settings, hooks: { PreToolUse: settings.hooks.PreToolUse } })), mine);
+    assert.deepEqual(Object.keys(settings.hooks).sort(), ['PostToolUse', 'PreToolUse']);
+    assert.equal(settings.hooks.PostToolUse[0].matcher, 'Grep|Read|Bash');
+    assert.equal(settings.hooks.PostToolUse[0].hooks[0].command, 'ELECTRON_RUN_AS_NODE=1 "' + process.execPath + '" "' + hookLauncher + '"');
+    assert.equal(JSON.parse(await fs.readFile(path.join(home, '.codex', 'hooks.json'), 'utf8')).hooks.PostToolUse[0].matcher, '^Bash$');
+    // The hook launcher really runs `yamori hook`: a command that is no search adds nothing.
+    assert.equal(await runProcess(process.execPath, [hookLauncher], JSON.stringify({ hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_input: { command: 'ls' }, tool_response: '' }), {}), '');
     assert.equal(await fs.readFile(path.join(home, '.claude', 'CLAUDE.md'), 'utf8'), '# My rules\n\nBe brief.\n');
     assert.equal(await fs.stat(path.join(home, '.codex', 'AGENTS.md')).then(() => true, () => false), false, 'no instruction file is created');
     assert.equal(values.get('agentsConnected'), true);
     await stub.exports.connectAgents(context, api, { run, discover, home, platform: 'darwin', disconnect: true });
     assert.ok(runs.some(row => row[0] === 'claude' && row[2] === 'remove') && values.get('agentsConnected') === false);
+    assert.deepEqual(JSON.parse(JSON.stringify(JSON.parse(await fs.readFile(path.join(home, '.claude', 'settings.json'), 'utf8')))), mine, 'Disconnect takes the hooks out');
     // The launcher really starts the server from the installed extension.
     const replies = await runProcess(process.execPath, [launcher, '--cache', path.join(storage, 'cache')], JSON.stringify(hello()) + '\n', { cwd: path.join(__dirname, '..', '..', '..', 'examples') });
     assert.equal(JSON.parse(replies.trim()).result.serverInfo.name, 'yamori');

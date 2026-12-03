@@ -6,13 +6,13 @@ Your own Claude Code, Codex and Cursor sessions can look things up in Yamori's p
 
 ## Connect once
 
-Run **Yamori: Connect Claude Code, Codex & Cursor**, or press **Connect agents** in the Project guide. Yamori asks first. It only registers its knowledge server with each agent:
+Run **Yamori: Connect Claude Code, Codex & Cursor**, or press **Connect agents** in the Project guide. Yamori asks first. It registers its knowledge server with each agent and, for Claude Code and Codex, adds its hooks:
 
-- Claude Code: `claude mcp add --scope user yamori …`
-- Codex: `codex mcp add yamori …`
-- Cursor, when it is installed: a `yamori` entry in `~/.cursor/mcp.json`
+- Claude Code: `claude mcp add --scope user yamori …`, and a `PostToolUse` hook (Grep, Read, Bash) in `~/.claude/settings.json`
+- Codex: `codex mcp add yamori …`, and a `PostToolUse` hook (Bash) in `~/.codex/hooks.json`; Codex asks you to trust a new hook once, in `/hooks`
+- Cursor, when it is installed: a `yamori` entry in `~/.cursor/mcp.json` (no hooks)
 
-It does not edit your settings, hooks or instruction files (`CLAUDE.md`, `AGENTS.md`). A small launcher in Yamori's storage folder starts the server from the installed extension (`yamori mcp --tools editor`), so updating Yamori never breaks the registration. **Yamori: Disconnect Claude Code, Codex & Cursor** removes it. If an earlier version of Yamori added hooks or a rules block, connecting or disconnecting removes those too, and leaves everything of yours alone.
+The hooks are what saves tokens: after each search or read your agent makes, it gets the functions involved, who calls them and what they call, the short ones whole, so it needs fewer steps (see below). They sit next to your own hooks and never replace them. Turn off **yamori.agentHooks** and connect again to register the server only. Your instruction files (`CLAUDE.md`, `AGENTS.md`) are not edited. Small launchers in Yamori's storage folder start the server and the hook from the installed extension, so updating Yamori never breaks them. **Yamori: Disconnect Claude Code, Codex & Cursor** removes both. If an earlier version of Yamori added other hooks or a rules block, connecting or disconnecting removes those too, and leaves everything of yours alone.
 
 The server finds the project from the agent's working folder and maps it by itself if needed, so it works with VS Code closed. Files that changed since the last scan are rescanned before it answers.
 
@@ -24,7 +24,7 @@ Any agent can run the server straight from npm, with no editor open:
 npx yamori mcp install claude   # or codex, cursor; --print shows what it changes
 ```
 
-That registers `npx -y yamori mcp`, the seven lean tools. The two registrations use the same name, `yamori`: installing one replaces the other instead of adding a second server.
+That registers `npx -y yamori mcp`, the seven lean tools, and for Claude Code and Codex the same hooks as above (`--no-hooks` for the server only; `yamori hook install` adds or removes just the hooks). The two registrations use the same name, `yamori`: installing one replaces the other instead of adding a second server.
 
 ## What agents can ask
 

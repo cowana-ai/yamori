@@ -33,7 +33,30 @@ module.exports = function agentSessions({ vscode, os, engine, connectionOptions,
       "import(pathToFileURL(server).href);",
       ''
     ].join('\n'));
-    return { launcher, runtime: process.execPath, env: { ...NODE_RUNTIME_ENV } };
+    // The hooks' launcher: `yamori hook` from the same installed extension, on the same
+    // cache. Claude Code and Codex run it after each grep and read (see connectAgents).
+    const hook = path.join(bin, LAUNCHER.hook);
+    await fs.writeFile(hook, [
+      '#!/usr/bin/env node',
+      "// Written by the Yamori extension: runs `yamori hook` (Claude Code and Codex hooks)",
+      '// from the installed extension. Safe to delete; Connect writes it again.',
+      "'use strict';",
+      "const fs = require('fs'), path = require('path'), { pathToFileURL } = require('url');",
+      "const current = JSON.parse(fs.readFileSync(path.join(__dirname, '" + LAUNCHER.current + "'), 'utf8'));",
+      "const server = current.server || path.join(current.extension, 'dist', 'yamori.mjs');",
+      "if (!process.env.YAMORI_HOME && current.cache && path.basename(current.cache) === 'cache') process.env.YAMORI_HOME = path.dirname(current.cache);",
+      "process.argv = [process.argv[0], server, 'hook'];",
+      "import(pathToFileURL(server).href);",
+      ''
+    ].join('\n'));
+    return { launcher, hook, runtime: process.execPath, env: { ...NODE_RUNTIME_ENV } };
+  }
+  // The shell command the agents' hooks run: the editor's runtime as Node.js on the hook
+  // launcher (hooks run through a shell, so the variable goes in front).
+  function hookCommand(launch) {
+    const quoted = value => '"' + String(value).replace(/(["\\$`])/g, '\\$1') + '"';
+    const env = Object.entries(launch.env || {}).map(([key, value]) => key + '=' + value).join(' ');
+    return (env ? env + ' ' : '') + quoted(launch.runtime) + ' ' + quoted(launch.hook);
   }
   // One agent session per project in the VS Code terminal: Claude Code, Codex or Cursor,
   // connected to Yamori's MCP server, told to look at what the founder has open
@@ -151,9 +174,14 @@ module.exports = function agentSessions({ vscode, os, engine, connectionOptions,
     const env = serverEnv(api), plan = agentPlan(launch, { claude, codex, home, env });
     if (!plan.claude && !plan.codex) { api.window.showWarningMessage?.('Yamori: neither Claude Code nor Codex is installed. Use Yamori: Set Up AI first.'); return; }
     const action = disconnect ? 'Disconnect' : 'Connect';
-    const choice = await api.window.showWarningMessage(disconnect ? 'Remove Yamori\'s knowledge server from your Claude Code and Codex?' : 'Add Yamori\'s knowledge server to your own Claude Code and Codex sessions?\n\nThey can then look up the project map, your stages and their notes, and Yamori\'s pseudocode, and save pseudocode for files that have none, so you see it in Yamori without generating it. This only registers the server (claude mcp add, codex mcp add, and the yamori entry in ~/.cursor/mcp.json when Cursor is installed); your settings and instruction files are not changed.', { modal: true }, action);
+    // Yamori's grep and read hooks go in with the server unless yamori.agentHooks is off.
+    const withHooks = api.workspace?.getConfiguration?.('yamori')?.get?.('agentHooks', true) !== false;
+    const hooksLine = withHooks
+      ? ' It also adds Yamori\'s hooks to ~/.claude/settings.json and ~/.codex/hooks.json, next to your own: after each search or read, your agent gets the functions involved, who calls them and what they call, so it needs fewer steps (Codex asks you to trust a new hook once, in /hooks; turn this off with the yamori.agentHooks setting).'
+      : '';
+    const choice = await api.window.showWarningMessage(disconnect ? 'Remove Yamori\'s knowledge server and hooks from your Claude Code and Codex?' : 'Add Yamori to your own Claude Code and Codex sessions?\n\nThey can then look up the project map, your stages and their notes, and Yamori\'s pseudocode, and save pseudocode for files that have none, so you see it in Yamori without generating it. This registers the server (claude mcp add, codex mcp add, and the yamori entry in ~/.cursor/mcp.json when Cursor is installed).' + hooksLine + ' Your instruction files are not changed.', { modal: true }, action);
     if (choice !== action) return;
-    const results = await install.applyInstall(plan, { run, remove: disconnect, legacyMarker: LAUNCHER.script });
+    const results = await install.applyInstall(plan, { run, remove: disconnect, legacyMarker: LAUNCHER.script, hooks: withHooks ? { command: hookCommand(launch) } : false });
     await context.globalState.update('agentsConnected', !disconnect && results.some(row => /connected$/.test(row)));
     api.window.showInformationMessage?.('Yamori · ' + results.join(' · ') + (disconnect ? '' : '. Start a new Claude Code or Codex session to use it.'));
     return results;
