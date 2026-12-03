@@ -11,13 +11,13 @@
 // The agent's own tool call says what it is after, so Yamori answers then, with what it
 // would look up next; code it has already read or been sent is never sent again. Prints nothing when it has nothing to add, and never
 // fails the agent's step: errors go to stderr, exit code 0.
-// How much each agent gets (POLICY) comes from a 576-run benchmark (2026-12-03,
-// scripts/bench-mcp/results): the first search's answer saves the most, later ones cost
-// more than they save, so the first search is answered in full, the second with names
-// only, later ones not at all. Claude Code's Read already shows whole files and every
-// answer is new text it writes to its prompt cache (the expensive kind), so it gets no read
-// answers and a smaller budget per session; Codex reads in shell slices and gains from
-// callers.
+// How much a session gets is one rule for both agents, balanced from two 576-run
+// benchmarks (scripts/bench-mcp/results/2026-12-03-hooks-*): later answers cost Claude Code
+// (each is new text it writes to its prompt cache, the expensive kind) and still help
+// Codex, so the first two searches are answered in full, the third with names only, later
+// ones not at all; a session gets at most SESSION_BUDGET characters (Claude Code saved most
+// at 1-4k, Codex at 4-7k); a read gets a short answer (under 1.5k a read answer was about
+// neutral for Claude Code and saved Codex 4%; longer ones cost Claude Code 5%).
 import fs from 'node:fs';
 import path from 'node:path';
 import type { ReadRange } from '../codeindex/annotate.ts';
@@ -25,24 +25,14 @@ import type { ReadRange } from '../codeindex/annotate.ts';
 const GREP_BUDGET_CHARS = 5000;
 const GREP_COMMAND = /(^|[\s;|&(])(rg|grep|egrep|ag|ack|git\s+grep)\s/;
 const READ_COMMAND = /(^|[\s;|&(])(sed|cat|head|tail|nl|bat|less)\s/;
-const READ_BUDGET_CHARS = 3000;
+const READ_BUDGET_CHARS = 1200;
 const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'apply_patch']);
-export type HookAgentName = 'claude' | 'codex';
-// budget: characters of answers per session; read: answer reads (callers, callees).
-export const POLICY: Record<HookAgentName, { budget: number; read: boolean }> = {
-  claude: { budget: 3000, read: false },
-  codex: { budget: 6000, read: true },
-};
-// The second search's answer: the functions' names and lines, no code.
+// Characters of answers per session.
+export const SESSION_BUDGET = 4500;
+// Searches answered in full; the next one gets names only, later ones nothing.
+const FULL_SEARCHES = 2;
+// The names-only answer: the functions' names and lines, no code.
 const NAMES_ONLY_CHARS = 500;
-
-// Which agent runs the hook: `--agent` (what `yamori hook install` writes), else Codex when
-// its transcript is under ~/.codex, else Claude Code's rules (the smaller budget).
-export function hookAgent(argv: string[], input: any): HookAgentName {
-  const flag = argv[argv.indexOf('--agent') + 1];
-  if (argv.includes('--agent') && (flag === 'claude' || flag === 'codex')) return flag;
-  return /[\\/]\.codex[\\/]/.test(String(input?.transcript_path || '')) ? 'codex' : 'claude';
-}
 
 // The files an edit tool changed: Claude's file_path (notebook_path), or the paths in a
 // Codex patch (*** Update File: / Add File: / Delete File: / Move to:).
@@ -252,13 +242,12 @@ export async function hookCommand(argv: string[] = []): Promise<number> {
     const session = await sessionStore(homeDir(), input.session_id);
     try {
       const before = JSON.stringify([...session.sent]);
-      const policy = POLICY[hookAgent(argv, input)];
       // This session's answers so far ('@' keys never clash with file:lines keys).
       const spent = Number(session.sent.get('@chars')) || 0;
       const searches = Number(session.sent.get('@searches')) || 0;
-      const left = () => Math.max(0, policy.budget - spent - parts.join('').length);
+      const left = () => Math.max(0, SESSION_BUDGET - spent - parts.join('').length);
       // Reads first: what the agent has just read counts as seen before a grep hint (with
-      // no read answers, the read is still marked seen: a budget of 0 says nothing).
+      // the budget spent, the read is still marked seen: a budget of 0 says nothing).
       const tool = String(input.tool_name || '');
       const command = ` ${String(input.tool_input?.command ?? '')}`;
       const parts: string[] = [];
@@ -269,13 +258,13 @@ export async function hookCommand(argv: string[] = []): Promise<number> {
             root,
             cwd,
             sent: session.sent,
-            budget: policy.read ? Math.min(READ_BUDGET_CHARS, left()) : 0,
+            budget: Math.min(READ_BUDGET_CHARS, left()),
           }),
         );
       if (tool === 'Grep' || (tool === 'Bash' && GREP_COMMAND.test(command))) {
-        if (searches >= 2) notes.push('later search: quiet');
+        if (searches > FULL_SEARCHES) notes.push('later search: quiet');
         else {
-          const names = searches === 1;
+          const names = searches === FULL_SEARCHES;
           const found = await grepContext(yamori, input, {
             root,
             cwd,
@@ -290,7 +279,7 @@ export async function hookCommand(argv: string[] = []): Promise<number> {
       }
       const text = parts.filter(Boolean).join('\n\n');
       if (text) session.sent.set('@chars', String(spent + text.length));
-      if (!text && spent >= policy.budget) notes.push('session budget spent');
+      if (!text && spent >= SESSION_BUDGET) notes.push('session budget spent');
       log(text.length, notes.join('; '));
       if (text) process.stdout.write(reply(event, text));
       if (text || JSON.stringify([...session.sent]) !== before) session.save();

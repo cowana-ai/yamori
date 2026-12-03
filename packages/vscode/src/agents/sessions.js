@@ -45,7 +45,7 @@ module.exports = function agentSessions({ vscode, os, engine, connectionOptions,
       "const current = JSON.parse(fs.readFileSync(path.join(__dirname, '" + LAUNCHER.current + "'), 'utf8'));",
       "const server = current.server || path.join(current.extension, 'dist', 'yamori.mjs');",
       "if (!process.env.YAMORI_HOME && current.cache && path.basename(current.cache) === 'cache') process.env.YAMORI_HOME = path.dirname(current.cache);",
-      "process.argv = [process.argv[0], server, 'hook', ...process.argv.slice(2)];",
+      "process.argv = [process.argv[0], server, 'hook'];",
       "import(pathToFileURL(server).href);",
       ''
     ].join('\n'));

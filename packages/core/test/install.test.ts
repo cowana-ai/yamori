@@ -95,7 +95,7 @@ test('connecting adds the grep and read hooks next to the user’s own; disconne
     assert.deepEqual(claude.hooks.PostToolUse[0], mine);
     assert.deepEqual(claude.hooks.PostToolUse[1], {
       matcher: 'Grep|Read|Bash|Edit|Write|MultiEdit|NotebookEdit',
-      hooks: [{ type: 'command', command: `${command} --agent claude`, timeout: 30 }],
+      hooks: [{ type: 'command', command, timeout: 30 }],
     });
     assert.equal(claude.hooks.PostToolUse.length, 2, 'the early hook is gone');
     const codex = JSON.parse(fs.readFileSync(path.join(home, '.codex', 'hooks.json'), 'utf8'));

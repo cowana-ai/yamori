@@ -73,8 +73,7 @@ const claudeMatcher = (arm) =>
 const codexMatcher = (arm) => (arm === 'hooks' ? '^(Bash|apply_patch|Edit|Write)$' : '^Bash$');
 const hookEvents = (arm) => HOOK_ARMS[arm] || [];
 const usesYamori = (arm) => arm !== 'without' && !HOOK_ARMS[arm];
-// --agent as `yamori hook install` writes it (each agent gets its own budget).
-const hookCommand = (agent) => `${JSON.stringify(process.execPath)} ${JSON.stringify(SERVER)} hook --agent ${agent}`;
+const hookCommand = () => `${JSON.stringify(process.execPath)} ${JSON.stringify(SERVER)} hook`;
 const serverArgs = (arm, cwd) => [SERVER, 'mcp', '--tools', profileOf(arm), '--root', cwd];
 
 function claudeArgs(task, arm, cwd) {
@@ -95,7 +94,7 @@ function claudeArgs(task, arm, cwd) {
             hooks: Object.fromEntries(
               hookEvents(arm).map((event) => [
                 event,
-                [{ ...(event === 'PostToolUse' ? { matcher: claudeMatcher(arm) } : {}), hooks: [{ type: 'command', command: hookCommand('claude'), timeout: 30 }] }],
+                [{ ...(event === 'PostToolUse' ? { matcher: claudeMatcher(arm) } : {}), hooks: [{ type: 'command', command: hookCommand(), timeout: 30 }] }],
               ]),
             ),
           }),
@@ -117,7 +116,7 @@ function codexArgs(task, arm, cwd) {
     : ['-c', 'mcp_servers.yamori.enabled=false'];
   const hooks = hookEvents(arm).flatMap((event) => [
     '-c',
-    `hooks.${event}=[{${event === 'PostToolUse' ? `matcher=${JSON.stringify(codexMatcher(arm))},` : ''}hooks=[{type="command",command=${JSON.stringify(hookCommand('codex'))},timeout=30}]}]`,
+    `hooks.${event}=[{${event === 'PostToolUse' ? `matcher=${JSON.stringify(codexMatcher(arm))},` : ''}hooks=[{type="command",command=${JSON.stringify(hookCommand())},timeout=30}]}]`,
   ]);
   return ['exec', '--json', '--ephemeral', '--sandbox', 'read-only', '--skip-git-repo-check', '-c', 'approval_policy="never"', ...off, ...yamori, ...hooks, ...(hooks.length ? ['--dangerously-bypass-hook-trust'] : []), prompt(task)];
 }
