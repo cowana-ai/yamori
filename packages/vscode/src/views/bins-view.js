@@ -2371,19 +2371,23 @@ function createBinsView(env) {
     if (!list) { branchMenu.replaceChildren(h('p', { class: 'bn-muted', role: 'status' }, 'Reading branches…')); return; }
     if (list.error) { branchMenu.replaceChildren(h('p', { class: 'bn-notice error', role: 'alert' }, list.error)); return; }
     const base = ui.branchBase || list.base || 'main', others = (list.refs || []).filter(ref => ref.name !== base);
+    // A pull request that merges into another branch than the default one (stacked).
+    const stacked = pr => pr.baseName && pr.baseName !== String(list.base || '').replace(/^origin\//, '');
     const row = ref => {
       const blocked = ref.pr && !ref.pr.fetched;
       return h('button', { type: 'button', class: 'bn-branch-row' + (ui.branch?.ref === ref.name ? ' on' : ''), data: { bins: 'branchPick', ref: ref.name }, disabled: blocked ? true : undefined,
-        title: blocked ? 'Fetch it first (git fetch), then pick it here' : 'Show what ' + ref.name + ' adds and changes since it left ' + base },
+        title: blocked ? 'Fetch it first (git fetch), then pick it here' : 'Show what ' + ref.name + ' adds and changes since it left ' + baseFor(ref.name).base },
         h('span', { class: 'bn-branch-name' }, ref.pr ? '#' + ref.pr.number + ' ' + ref.pr.title : ref.name),
-        h('span', { class: 'bn-muted' }, [ref.pr ? ref.pr.branch + (ref.pr.author ? ' by ' + ref.pr.author : '') : '', ref.name === list.current ? 'checked out: includes changes not committed yet' : '',
+        h('span', { class: 'bn-muted' }, [ref.pr ? ref.pr.branch + (stacked(ref.pr) ? ' into ' + ref.pr.baseName : '') + (ref.pr.author ? ' by ' + ref.pr.author : '') : '', ref.name === list.current ? 'checked out: includes changes not committed yet' : '',
           !ref.pr && ref.subject ? ref.subject : '', ref.date ? ago(ref.date) : '', blocked ? 'not fetched yet' : ''].filter(Boolean).join(' · ')));
     };
     const group = (title, refs) => (refs.length ? [h('div', { class: 'bn-kicker bn-branch-group' }, title), ...refs.map(row)] : []);
-    const bases = [...new Set([base, ...(list.refs || []).filter(ref => ref.kind !== 'pr').map(ref => ref.name)])];
+    const bases = [...new Set([list.base || 'main', ...(ui.branchBase ? [ui.branchBase] : []), ...(list.refs || []).filter(ref => ref.kind !== 'pr').map(ref => ref.name)])];
     branchMenu.replaceChildren(...[
       h('div', { class: 'bn-branch-head' }, h('label', { for: 'bn-branch-base' }, 'Compare with'),
-        h('select', { id: 'bn-branch-base', data: { branchbase: '1' } }, bases.map(name => h('option', { value: name, selected: name === base ? true : undefined }, name))),
+        h('select', { id: 'bn-branch-base', data: { branchbase: '1' }, title: 'Automatic: a pull request is compared with the branch it merges into, like GitHub; anything else with ' + (list.base || 'main') },
+          h('option', { value: '', selected: ui.branchBase ? undefined : true }, 'Automatic · the PR\'s base, else ' + (list.base || 'main')),
+          bases.map(name => h('option', { value: name, selected: name === ui.branchBase ? true : undefined }, name))),
         h('span', { class: 'bn-spacer' }), ui.branch ? h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'branchClear' } }, 'Stop comparing') : undefined),
       list.current && list.current !== base ? h('button', { type: 'button', class: 'bn-branch-row bn-branch-follow' + (ui.branch?.follow ? ' on' : ''), data: { bins: 'branchFollow' }, title: 'Compare the branch you have checked out, and switch when you check out another' },
         h('span', { class: 'bn-branch-name' }, 'Follow your checked-out branch'), h('span', { class: 'bn-muted' }, 'Now ' + list.current + ' · switches when you check out another branch · includes changes not committed yet')) : undefined,
@@ -2405,11 +2409,22 @@ function createBinsView(env) {
     const state = webState.get() || {};
     webState.set({ ...state, bins: { ...(state.bins || {}), branch: value } });
   }
-  function pickBranch(ref, { follow = false } = {}) {
-    ui.branch = { ref, base: ui.branchBase || data.branches?.base || 'main', follow };
+  // The pull request a branch belongs to (by its branch on GitHub, local or origin/).
+  const prOf = ref => (data.branches?.refs || []).find(item => item.kind === 'pr' && (item.name === ref || item.pr?.branch === ref || 'origin/' + item.pr?.branch === ref))?.pr;
+  // What a branch is compared with: the base you chose, else its pull request's base (a PR
+  // stacked on another merges into that one, as GitHub shows), else the repository's default.
+  function baseFor(ref, saved) {
+    if (ui.branchBase) return { base: ui.branchBase, chosen: true };
+    const pr = prOf(ref);
+    if (pr?.base) return { base: pr.base, pr };
+    return { base: saved || data.branches?.base || 'main', pr, unfetched: pr?.baseName && !pr.base ? pr.baseName : undefined };
+  }
+  function pickBranch(ref, { follow = false, base: saved } = {}) {
+    const choice = baseFor(ref, saved);
+    ui.branch = { ref, base: choice.base, follow, pr: choice.pr?.base ? choice.pr.number : undefined, unfetched: choice.unfetched && { number: choice.pr.number, base: choice.unfetched } };
     ui.branchCommit = undefined;
     data.branch = { loading: true, ref, base: ui.branch.base };
-    rememberBranch({ ref, base: ui.branch.base, follow });
+    rememberBranch({ ref, base: ui.branch.base, follow, chosen: !!choice.chosen });
     toggleBranchMenu(false); askBranch(); drawBranchBar(); draw();
     announce('Comparing ' + ref + ' with ' + ui.branch.base + (follow ? ', following your checkout.' : '.'));
   }
@@ -2422,8 +2437,8 @@ function createBinsView(env) {
   function restoreBranch() {
     const saved = webState.get()?.bins?.branch;
     if (!saved) return;
-    ui.branchBase = saved.base;
-    if (saved.follow) { ui.followOnLoad = true; want('branches'); } else if (saved.ref) pickBranch(saved.ref);
+    if (saved.chosen) ui.branchBase = saved.base;
+    if (saved.follow) { ui.followOnLoad = true; want('branches'); } else if (saved.ref) pickBranch(saved.ref, { base: saved.base });
   }
   const commitOf = short => (short === 'working' ? { short: '', subject: 'Not committed yet', author: '', date: '' } : data.branch?.commits?.find(commit => commit.short === short));
   const commitsLine = shorts => shorts.map(commitOf).filter(Boolean).map(commit => (commit.short ? commit.short + ' ' : '') + commit.subject).join('\n');
@@ -2445,7 +2460,9 @@ function createBinsView(env) {
     branchButton.replaceChildren(branchIcon(), ui.branch ? ui.branch.ref : 'Branch');
     if (!ui.branch) { branchPanel.hidden = true; return; }
     const close = h('button', { type: 'button', class: 'bn-btn sm bn-close', data: { bins: 'branchClear' }, 'aria-label': 'Stop comparing', title: 'Stop comparing' }, '×');
-    const pair = h('span', { class: 'bn-branch-pair' }, branchIcon(), h('b', {}, ui.branch.ref), h('span', { class: 'bn-muted' }, 'into'), h('b', {}, ui.branch.base));
+    const pair = h('span', { class: 'bn-branch-pair' }, branchIcon(), h('b', {}, ui.branch.ref), h('span', { class: 'bn-muted' }, 'into'), h('b', {}, ui.branch.base),
+      ui.branch.pr ? h('span', { class: 'bn-muted', title: 'Pull request #' + ui.branch.pr + ' merges into ' + ui.branch.base + ', so it is compared with that branch, as on GitHub' }, '(PR #' + ui.branch.pr + '\'s base)') : undefined,
+      ui.branch.unfetched ? h('span', { class: 'bn-branch-error', title: 'Run git fetch, then pick the branch again' }, '(PR #' + ui.branch.unfetched.number + ' merges into ' + ui.branch.unfetched.base + ', not fetched yet)') : undefined);
     if (!b || b.loading) { branchBar.replaceChildren(pair, h('span', { class: 'bn-muted', role: 'status' }, 'Comparing…'), h('span', { class: 'bn-spacer' }), close); branchPanel.hidden = true; return; }
     if (b.error) { branchBar.replaceChildren(pair, h('span', { class: 'bn-branch-error' }, b.error), h('span', { class: 'bn-spacer' }), close); branchPanel.hidden = true; return; }
     const { added, changed, uncommitted } = branchCounts();
@@ -2520,7 +2537,7 @@ function createBinsView(env) {
   el.addEventListener('focusin', event => { if (!data.branch?.files) return; const bin = event.target?.closest?.('[data-bin]'); if (bin) showBranchCard(bin, itemOfBin(bin.dataset.bin)); });
   el.addEventListener('change', event => {
     if (!event.target?.dataset?.branchbase) return;
-    ui.branchBase = event.target.value;
+    ui.branchBase = event.target.value || undefined;
     if (ui.branch) pickBranch(ui.branch.ref); else drawBranchMenu();
   });
   const fileUnder = event => event.target?.closest?.('.bn-data')?.dataset?.id;

@@ -523,11 +523,44 @@ test('Branch: pick a branch to compare; new and edited code is marked in words u
     assert.equal(card.hidden, false);
     assert.match(text(card), /Edited in feature\/x, by this commit/); assert.match(text(card), /abc1234 Speed up the first step/); assert.match(text(card), /Caches the reads\./);
     // Remembered for the next time the map opens.
-    assert.deepEqual(webState.value.bins.branch, { ref: 'feature/x', base: 'main', follow: false });
+    assert.deepEqual(webState.value.bins.branch, { ref: 'feature/x', base: 'main', follow: false, chosen: false });
     click(byBins('branchClear'));
     assert.equal(bar().hidden, true);
     assert.doesNotMatch(text(ctx.binOf('step:train.py#fn0_0')), /in branch/);
     assert.equal(webState.value.bins.branch, undefined);
+  } finally { ctx.done(); }
+});
+
+test('Branch: a pull request stacked on another is compared with the branch it merges into, as on GitHub; a base you choose wins; Automatic goes back', async () => {
+  const ctx = await deepMap();
+  try {
+    const shell = ctx.shell(), click = node => shell.dispatch('click', { target: node }), byBins = name => ctx.root.querySelectorAll('button').find(node => node.dataset?.bins === name);
+    const bar = () => text(ctx.root.querySelector('.bn-branch-bar')), asked = () => ctx.posts.filter(post => post.type === 'map/branch').at(-1);
+    click(byBins('branchMenu'));
+    ctx.view.receive({ type: 'map/branches', req: 0, current: 'feat/search', base: 'origin/main', refs: [
+      { name: 'feat/search', kind: 'pr', subject: 'Search by keyword', pr: { number: 21, title: 'Search by keyword', branch: 'feat/search', fetched: true, base: 'origin/feat/filters', baseName: 'feat/filters' } },
+      { name: 'origin/feat/export', kind: 'pr', subject: 'Export', pr: { number: 7, title: 'Export', branch: 'feat/export', fetched: true, baseName: 'feat/gone' } },
+      { name: 'feat/search', kind: 'local' }, { name: 'feat/filters', kind: 'local' }, { name: 'origin/feat/filters', kind: 'remote' }, { name: 'origin/feat/export', kind: 'remote' }, { name: 'origin/main', kind: 'remote' }] });
+    const menu = () => ctx.root.querySelector('.bn-branch-menu');
+    assert.match(text(menu()), /#21 Search by keyword\s*feat\/search into feat\/filters/, 'the menu says where a stacked PR merges');
+    // Following the checkout: its PR's base, not main.
+    click(byBins('branchFollow'));
+    assert.deepEqual([asked().ref, asked().base], ['feat/search', 'origin/feat/filters']);
+    ctx.view.receive({ type: 'map/branch', req: asked().req, ref: 'feat/search', base: 'origin/feat/filters', working: true, commits: [], files: [] });
+    assert.match(bar(), /feat\/search\s*into\s*origin\/feat\/filters\s*\(PR #21's base\)/);
+    // A base you choose wins, for every branch, until you pick Automatic again.
+    click(byBins('branchMenu'));
+    const select = () => menu().querySelector('select');
+    assert.match(text(select()), /^Automatic · the PR's base, else origin\/main/);
+    select().value = 'origin/main'; shell.dispatch('change', { target: select() });
+    assert.deepEqual([asked().ref, asked().base], ['feat/search', 'origin/main']);
+    assert.doesNotMatch(bar(), /PR #21's base/);
+    select().value = ''; shell.dispatch('change', { target: select() });
+    assert.equal(asked().base, 'origin/feat/filters', 'Automatic: the PR\'s base again');
+    // A PR whose base is not fetched: the default, and the bar says why.
+    click(menu().querySelectorAll('button').find(node => node.dataset.ref === 'origin/feat/export' && /#7/.test(text(node))));
+    assert.equal(asked().base, 'origin/main');
+    assert.match(bar(), /PR #7 merges into feat\/gone, not fetched yet/);
   } finally { ctx.done(); }
 });
 
@@ -614,7 +647,7 @@ test('Branch: following your checkout compares the branch you have checked out, 
     click(byBins('branchFollow'));
     const last = () => ctx.posts.filter(post => post.type === 'map/branch').at(-1);
     assert.equal(last().ref, 'feature/x');
-    assert.deepEqual(webState.value.bins.branch, { ref: 'feature/x', base: 'main', follow: true });
+    assert.deepEqual(webState.value.bins.branch, { ref: 'feature/x', base: 'main', follow: true, chosen: false });
     ctx.view.receive({ type: 'map/branch', req: last().req, ref: 'feature/x', base: 'main', working: true, commits: [], files: [] });
     assert.match(text(ctx.root.querySelector('.bn-branch-bar')), /feature\/x\s*into\s*main.*following checkout/);
     // git checkout feature/y

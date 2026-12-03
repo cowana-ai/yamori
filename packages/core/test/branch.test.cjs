@@ -4,7 +4,7 @@ const test = require('node:test'), assert = require('node:assert/strict');
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const project = require('../src/project/graph.cjs');
-const { listRefs, branchChanges, currentBranch, NOT_COMMITTED } = require('../src/stages/branch.ts');
+const { listRefs, branchChanges, currentBranch, prChoices, NOT_COMMITTED } = require('../src/stages/branch.ts');
 
 const gitOk = (() => { try { execFileSync('git', ['--version'], { stdio: 'ignore' }); return true; } catch { return false; } })();
 const skip = !gitOk && 'git is not installed';
@@ -57,4 +57,18 @@ test('a branch against main: its commits, new and edited functions with the comm
     assert.deepEqual(refs.refs.filter(ref => ref.kind === 'local').map(ref => ref.name).sort(), ['feature/discount', 'main']);
     await assert.rejects(branchChanges(root, { ref: '--output=x', base: 'main', indexer }), /Pick a branch/);
   } finally { cleanup(); }
+});
+
+test('pull requests carry the branch they merge into: a stacked one its parent (the remote copy first, as GitHub compares), one not fetched says so', () => {
+  const names = new Set(['feat/search', 'feat/filters', 'origin/feat/filters', 'origin/main', 'main', 'origin/feat/export']);
+  const [stacked, plain, gone, remoteOnly] = prChoices([
+    { number: 21, title: 'Search', headRefName: 'feat/search', baseRefName: 'feat/filters', author: { login: 'dev' } },
+    { number: 20, title: 'Filters', headRefName: 'feat/filters', baseRefName: 'main' },
+    { number: 9, title: 'Gone', headRefName: 'feat/export', baseRefName: 'feat/deleted' },
+    { number: 4, title: 'Not here', headRefName: 'feat/elsewhere', baseRefName: 'main' }], names);
+  assert.deepEqual([stacked.name, stacked.kind, stacked.pr.base, stacked.pr.baseName, stacked.pr.author], ['feat/search', 'pr', 'origin/feat/filters', 'feat/filters', 'dev']);
+  assert.equal(plain.pr.base, 'origin/main');
+  assert.deepEqual([gone.name, gone.pr.base, gone.pr.baseName], ['origin/feat/export', undefined, 'feat/deleted'], 'its base is not here: the map says so and uses the default');
+  assert.equal(remoteOnly.pr.fetched, false);
+  assert.deepEqual(prChoices(null, names), []);
 });

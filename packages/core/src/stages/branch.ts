@@ -32,7 +32,20 @@ export interface RefChoice {
   kind: 'local' | 'remote' | 'pr';
   date?: string;
   subject?: string;
-  pr?: { number: number; title: string; author?: string; branch: string; fetched: boolean };
+  // base: the branch the pull request merges into, as it can be compared here (the remote's
+  // copy first, as GitHub compares with it); missing when it is not fetched. baseName: as on GitHub.
+  pr?: { number: number; title: string; author?: string; branch: string; fetched: boolean; base?: string; baseName?: string };
+}
+
+// Open pull requests (from the GitHub CLI's JSON) as menu choices. A pull request stacked on
+// another one merges into that branch, not the default one: its base comes along.
+export function prChoices(list: any[], names: Set<string>): RefChoice[] {
+  return (Array.isArray(list) ? list : []).map((pr: any) => {
+    const branch = String(pr.headRefName || ''), baseName = String(pr.baseRefName || '');
+    const base = baseName ? [`origin/${baseName}`, baseName].find((name) => names.has(name)) : undefined;
+    return { name: names.has(branch) ? branch : `origin/${branch}`, kind: 'pr' as const, date: pr.updatedAt, subject: pr.title,
+      pr: { number: pr.number, title: String(pr.title || ''), author: pr.author?.login, branch, fetched: names.has(branch) || names.has(`origin/${branch}`), ...(base ? { base } : {}), ...(baseName ? { baseName } : {}) } };
+  });
 }
 
 // The branches to compare (newest first), the one checked out, the base they are
@@ -53,13 +66,8 @@ export async function listRefs(root: string): Promise<{ current: string | null; 
   if (!base) base = ['main', 'master', 'origin/main', 'origin/master'].find((name) => names.has(name)) || null;
   // Open pull requests, when the GitHub CLI can tell (best effort, a few seconds at most).
   try {
-    const out = await run(root, 'gh', ['pr', 'list', '--state', 'open', '--limit', String(LIMITS.prs), '--json', 'number,title,headRefName,author,updatedAt'], 8000);
-    for (const pr of JSON.parse(out || '[]')) {
-      const branch = String(pr.headRefName || '');
-      const fetched = names.has(branch) || names.has(`origin/${branch}`);
-      refs.unshift({ name: names.has(branch) ? branch : `origin/${branch}`, kind: 'pr', date: pr.updatedAt, subject: pr.title,
-        pr: { number: pr.number, title: String(pr.title || ''), author: pr.author?.login, branch, fetched } });
-    }
+    const out = await run(root, 'gh', ['pr', 'list', '--state', 'open', '--limit', String(LIMITS.prs), '--json', 'number,title,headRefName,baseRefName,author,updatedAt'], 8000);
+    refs.unshift(...prChoices(JSON.parse(out || '[]'), names));
   } catch {
     /* No GitHub CLI, not signed in, or not a GitHub repository: branches only. */
   }
