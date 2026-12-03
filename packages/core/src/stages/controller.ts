@@ -323,8 +323,10 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
         // How reliable each part's map is; coverage measured again only where code or steps changed.
         case 'health': {
           const coverage: any = {};
-          for (const workflow of db.workflows()) coverage[workflow.id] = await stages.measureCoverage({ db, graph, workflowId: workflow.id, readText: (file: any) => map.readSource(item.entry, file) }).catch(() => undefined);
-          reply(mapApi.healthPayload(db, graph, item.entry.explanations, coverage, db.rev()));
+          try {
+            for (const workflow of db.workflows()) coverage[workflow.id] = await stages.measureCoverage({ db, graph, workflowId: workflow.id, readText: (file: any) => map.readSource(item.entry, file) }).catch(() => undefined);
+            reply(mapApi.healthPayload(db, graph, item.entry.explanations, coverage, db.rev()));
+          } catch (error: any) { reply({ rev: db.rev(), parts: [], error: 'Could not measure the map: ' + (error?.message || error) }); }
           return;
         }
         // Search across every part, with the webview's ranking.
@@ -863,8 +865,14 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
   // Map one part (or every outdated part) again, deeply, keeping the parts as they are.
   async function remapParts(item: any, ids: any) {
     const entry = item.entry = await map.ensureGraph(item.entry), db = dbFor(item);
-    const parts = ids.map((id: any) => db.workflow(id)).filter(Boolean);
-    if (!parts.length) return;
+    // A part already being mapped again is not started twice (a second click, another window).
+    item.remapping ||= new Set();
+    const parts = ids.map((id: any) => db.workflow(id)).filter((part: any) => part && !item.remapping.has(part.id));
+    if (!parts.length) { if (ids.length) { item.notice = 'Already mapping that part again.'; post(item); } return; }
+    for (const part of parts) item.remapping.add(part.id);
+    try { await remapNow(item, entry, db, parts); } finally { for (const part of parts) item.remapping.delete(part.id); }
+  }
+  async function remapNow(item: any, entry: any, db: any, parts: any) {
     const { provider, model, request: send } = await request('cheap');
     const run = createRun(db, { trigger: 'system.remap' });
     let done = 0; const failed: any = [];
@@ -872,7 +880,8 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
       await Promise.all(parts.map(async (part: any) => {
         try {
           const result: any = await stages.generateWorkflow({ db, graph: entry.graph, notes: entry.notes, explanations: entry.explanations, entryFile: part.entry_file, entrySymbol: part.entry_symbol, id: part.id, request: send, run, provider, model, headSha: await head(item), force: true,
-            readText: (file: any) => map.readSource(entry, file), scope: system.areasOf(entry.graph).find(area => area.folder === part.folder)?.files, part: { name: part.name, does: part.summary } });
+            readText: (file: any) => map.readSource(entry, file), scope: system.areasOf(entry.graph).find(area => area.folder === part.folder)?.files, part: { name: part.name, does: part.summary },
+            onProgress: (text: any) => { item.busy = (parts.length > 1 ? (part.name || part.id) + ': ' : '') + text; post(item); } });
           if (result.failed?.length) failed.push((part.name || part.id) + ': ' + result.failed.length + ' stage(s) not described (' + result.failed[0].replace(/^[^:]+: /, '').slice(0, 120) + ')');
         } catch (error: any) { failed.push((part.name || part.id) + ': ' + error.message); }
         item.busy = 'Mapped ' + (++done) + ' of ' + parts.length + '…'; post(item);
@@ -1179,7 +1188,7 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
     // (yamori.map.bins only; the layered map is untouched). The bins map shows it in the file's bin and asks again for the step when it lands.
     describing(entry: any, file: any, progress: any = {}) {
       const item = projects.get(entry.root.toString());
-      if (bins() && item?.host && typeof file === 'string') void item.host.postMessage({ type: 'map/describe', req: 0, file, ...(progress && typeof progress === 'object' ? { phase: String(progress.phase || 'writing'), words: Number(progress.words) || 0, ...(progress.error ? { error: String(progress.error).slice(0, 300) } : {}) } : {}) });
+      if (bins() && item?.host && typeof file === 'string') void item.host.postMessage({ type: 'map/describe', req: 0, file, ...(progress && typeof progress === 'object' ? { phase: String(progress.phase || 'writing'), words: Number(progress.words) || 0, ...(progress.detail ? { detail: String(progress.detail).slice(0, 120) } : {}), ...(progress.error ? { error: String(progress.error).slice(0, 300) } : {}) } : {}) });
     },
     // The panel posted its state: when the plan moved, the bins map hears it (shell planSig).
     planChanged(entry: any) {

@@ -1326,7 +1326,7 @@ function createBinsView(env) {
     if (state.error) return 'Not written: ' + state.error;
     const words = state.words ? ' · ' + state.words + ' words so far' : '';
     const phase = state.phase === 'reading' && Date.now() - state.since > 4000 ? 'writing' : state.phase;
-    return (phase === 'writing' ? 'Writing the pseudocode' : phase === 'checking' ? 'Checking it against the code' : 'Reading ' + file.split('/').pop()) + words + ' · ' + elapsed(state.since);
+    return (phase === 'writing' ? state.detail || 'Writing the pseudocode' : phase === 'checking' ? 'Checking it against the code' : 'Reading ' + file.split('/').pop()) + words + ' · ' + elapsed(state.since);
   }
   // replacing: the file already has (out-of-date) pseudocode; it stays, dimmed, until the
   // new one lands.
@@ -2069,7 +2069,8 @@ function createBinsView(env) {
       bars,
       gaps.length ? h('div', { class: 'bn-hgaps' }, h('div', { class: 'bn-kicker' }, 'Not on the map'),
         h('div', { class: 'bn-hchips' }, gaps.slice(0, 10).map(gap => jumpButton(gap.file, gap.line, '', gap.symbol + (gap.size > 1 ? ' · ' + gap.size + ' functions' : ''), { class: 'bn-file bn-chipbtn', title: gap.file + ':' + gap.line + ': peek at the code' }))),
-        h('button', { type: 'button', class: 'bn-btn sm primary', data: { bins: 'healthRemap', part: part.id }, title: 'Maps this part again, so the planner places what is missing (a few cheap AI requests; steps already described are reused)' }, 'Map the rest')) : undefined,
+        h('button', { type: 'button', class: 'bn-btn sm primary', data: { bins: 'healthRemap', part: part.id }, disabled: shell().busy ? true : undefined, title: shell().busy ? 'Wait for the current update to finish' : 'Maps this part again, so the planner places what is missing (a few cheap AI requests; steps already described are reused)' }, 'Map the rest')) : undefined,
+      ui.remapping?.has(part.id) && shell().busy ? h('div', { class: 'bn-plan-busy', role: 'status' }, h('span', { class: 'bn-pulse', 'aria-hidden': 'true' }), shell().busy, ' · the numbers above update when it is done') : undefined,
       h('div', { class: 'bn-hfoot' },
         part.stale ? h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'update', part: part.id } }, 'Update ' + plural(part.stale, 'stage')) : undefined,
         part.missingCount ? h('span', { class: 'bn-muted' }, 'Gone from the code: ' + part.missing.map(step => step.symbol).join(', ')) : undefined,
@@ -2079,11 +2080,14 @@ function createBinsView(env) {
   function drawHealth() {
     if (!ui.health) return;
     const payload = data.health, parts = payload?.parts || [];
+    const slow = !payload && ui.healthAsked && Date.now() - ui.healthAsked > 20000;
     const all = parts.length ? Math.round(parts.reduce((n, part) => n + part.score, 0) / parts.length) : undefined;
     healthBox.replaceChildren(
       h('div', { class: 'bn-hintro' }, h('h2', {}, 'How reliable the map is', all !== undefined ? h('span', { class: 'bn-hscore ' + grade(all) }, all + '%') : undefined),
         h('p', { class: 'bn-muted' }, 'Measured from your code, with no AI: how much of what each part\'s entry reaches is on the map, whether its stages and pseudocode still match the code, and whether every step is described and still there.')),
-      ...(payload ? (parts.length ? parts.map(healthPart) : [h('p', { class: 'bn-muted' }, 'Nothing is mapped yet.')]) : [h('p', { class: 'bn-muted', role: 'status' }, 'Measuring…')]));
+      ...(payload?.error ? [h('p', { class: 'bn-notice error', role: 'alert' }, payload.error), h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'healthRetry' } }, 'Try again')] : []),
+      ...(payload ? (parts.length ? parts.map(healthPart) : payload.error ? [] : [h('p', { class: 'bn-muted' }, 'Nothing is mapped yet.')])
+        : [h('p', { class: 'bn-muted', role: 'status' }, slow ? 'Still measuring: a big project takes longer the first time. ' : 'Measuring…'), slow ? h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'healthRetry' } }, 'Ask again') : undefined]));
   }
   // A plan step's pseudocode was asked for: when Yamori has not said it started within
   // 15 seconds, the map stops showing "Writing…" and says so (the button works again).
@@ -2096,12 +2100,21 @@ function createBinsView(env) {
       redrawPlan();
     }, 15000);
   }
+  // Ask for the numbers (again); after 20 seconds without them the panel offers to ask again.
+  let healthTimer;
+  function askHealth({ force = false } = {}) {
+    if (force) { data.health = undefined; for (const key of Object.keys(inflight)) if (key.startsWith('health|')) delete inflight[key]; }
+    if (!data.health) ui.healthAsked = Date.now();
+    want('health');
+    clearTimeout(healthTimer);
+    healthTimer = setTimeout(() => { if (ui.health && !data.health) drawHealth(); }, 20500);
+  }
   function toggleHealth(on = !ui.health) {
     ui.health = on;
     if (on && ui.list) toggleList(false);
     healthButton.setAttribute('aria-pressed', String(on));
     healthBox.hidden = !on; canvas.el.hidden = on || !!ui.list;
-    if (on) { want('health'); drawHealth(); announce('Showing how reliable the map is'); }
+    if (on) { askHealth(); drawHealth(); announce('Showing how reliable the map is'); }
     else { canvas.el.focus?.({ preventScroll: true }); announce('Showing the map'); }
   }
   function toggleList(on = !ui.list) {
@@ -2195,7 +2208,8 @@ function createBinsView(env) {
       else if (what === 'list') toggleList();
       else if (what === 'health') toggleHealth();
       else if (what === 'healthOpen') { toggleHealth(false); void goPath(['job:' + target.dataset.part]); }
-      else if (what === 'healthRemap') { send('remapPart', { id: target.dataset.part }); data.health = undefined; drawHealth(); announce('Mapping this part again: the planner places what is missing.'); }
+      else if (what === 'healthRemap') { if (shell().busy) return; send('remapPart', { id: target.dataset.part }); (ui.remapping ||= new Set()).add(target.dataset.part); drawHealth(); announce('Mapping this part again: the planner places what is missing.'); }
+      else if (what === 'healthRetry') { askHealth({ force: true }); drawHealth(); }
       else if (what === 'stageChip') { if (!canvas.justDropped()) void goPath(['job:' + target.dataset.part, 'stage:' + target.dataset.stage]); }
       else if (what === 'planView') openPlanView();
       else if (what === 'planNote') { ui.planNoting = target.dataset.step; redrawPlan(); el.querySelector?.('textarea[data-plannote]')?.focus?.(); }
@@ -2533,10 +2547,15 @@ function createBinsView(env) {
       const trustSig = JSON.stringify(st.trust || null);
       if (mounted && trustSig !== ui.trustSig) { ui.trustSig = trustSig; if (ui.frame) patch(true); }
       chrome();
+      // A remap's progress (the shell's busy line) shows on its part in Map health.
+      const busy = st.busy || '';
+      // Done mapping (busy went quiet): the part is no longer marked.
+      if (ui.healthBusy && !busy) ui.remapping?.clear();
+      if (ui.health && busy !== ui.healthBusy) { ui.healthBusy = busy; drawHealth(); }
     },
     receive(message) {
       const kind = String(message?.type || '').replace(/^map\//, '');
-      if (kind === 'invalidate') { data.rev = message.rev; request(ui.path); if (ui.health) want('health'); return; }
+      if (kind === 'invalidate') { data.rev = message.rev; request(ui.path); if (ui.health) askHealth(); return; }
       if (kind === 'here') { data.here = message.part ? message : undefined; patch(); return; }
       if (kind === 'search') {
         if (message.req !== searchReq) return;
@@ -2547,7 +2566,7 @@ function createBinsView(env) {
       }
       if (kind === 'describe' && message.file) {
         const state = describing.get(message.file) || { since: Date.now() };
-        describing.set(message.file, { ...state, phase: message.phase || 'writing', words: message.words || state.words || 0, ...(message.error ? { error: message.error } : {}) });
+        describing.set(message.file, { ...state, phase: message.phase || 'writing', words: message.words || state.words || 0, ...(message.detail ? { detail: message.detail } : {}), ...(message.error ? { error: message.error } : {}) });
         if (message.error) draw(); else for (const node of el.querySelectorAll?.('.bn-describe-status') || []) node.replaceChildren(textNode(describeStatus(node.dataset.describe)));
         tick(); return;
       }

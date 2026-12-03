@@ -300,7 +300,7 @@ function workflowStatus(db: any, graph: any, id: any, model?: any) {
  * request({ prompt, schema, tier }) → { raw, usage, model }
  * Returns { workflow, stages, calls }.
  */
-async function generateWorkflow({ db, graph, notes, explanations, entryFile, entrySymbol, id, files, request, run, provider, model, headSha, force = false, signal, readText, scope, part }: any) {
+async function generateWorkflow({ db, graph, notes, explanations, entryFile, entrySymbol, id, files, request, run, provider, model, headSha, force = false, signal, readText, scope, part, onProgress }: any) {
   const workflowId = id || slug(entrySymbol || entryFile.split('/').at(-1).replace(/\.[^.]+$/, ''));
   const status = workflowStatus(db, graph, workflowId, model);
   // Rerunning with no code change costs nothing.
@@ -311,7 +311,7 @@ async function generateWorkflow({ db, graph, notes, explanations, entryFile, ent
     const result = await refreshStale({ db, graph, notes, explanations, workflowId, request, run, provider, model, headSha, signal });
     return { workflowId, stages: db.stages(workflowId), calls: result.calls, refreshed: result.refreshed, skipped: result.skipped };
   }
-  if (readText) return generateDeep({ db, graph, explanations, entryFile, entrySymbol, workflowId, request, run, provider, model, headSha, signal, readText, scope, part });
+  if (readText) return generateDeep({ db, graph, explanations, entryFile, entrySymbol, workflowId, request, run, provider, model, headSha, signal, readText, scope, part, onProgress });
   const chosen = files?.length ? files.filter((file: any) => graph.files[file]) : workflowFiles(graph, entryFile);
   if (!chosen.includes(entryFile)) chosen.push(entryFile);
   const previous = db.stages(workflowId);
@@ -604,7 +604,8 @@ async function pool(items: any, size: any, work: any) {
   await Promise.all(Array.from({ length: Math.min(size, items.length) }, async () => { while (next < items.length) await work(items[next++]); }));
 }
 
-async function generateDeep({ db, graph, explanations, entryFile, entrySymbol, workflowId, request, run, provider, model, headSha, signal, readText, scope, part }: any) {
+async function generateDeep({ db, graph, explanations, entryFile, entrySymbol, workflowId, request, run, provider, model, headSha, signal, readText, scope, part, onProgress }: any) {
+  const say = (text: string) => { try { onProgress?.(text); } catch { /* Progress is best effort. */ } };
   const files = [...new Set([...(scope || []), ...workflowFiles(graph, entryFile, 80), entryFile])].filter(file => graph.files[file] && !graph.files[file].test && !graph.files[file].contextFile);
   const texts = new Map();
   for (const file of files) { try { texts.set(file, await readText(file)); } catch { /* Unreadable: left out. */ } }
@@ -615,6 +616,7 @@ async function generateDeep({ db, graph, explanations, entryFile, entrySymbol, w
   const previous = db.stages(workflowId);
   const pinnedSteps = new Set(previous.filter((stage: any) => stage.pinned).flatMap((stage: any) => db.steps(workflowId, stage.id).map((step: any) => step.file + '#' + step.symbol)));
   // 1. The planner: structure from the call tree and docs only.
+  say(`Planning the stages from ${tree.nodes.length} functions…`);
   const prompt = planPrompt({ tree: treeText(tree), docs: await partDocs(graph, entryFile, readText), entryFile, entrySymbol, previous, part, functions: tree.nodes.length });
   const estimate = run.estimate(estimatePrompt(prompt, provider, model));
   if (signal?.aborted) throw new Error('Cancelled.');
@@ -623,6 +625,7 @@ async function generateDeep({ db, graph, explanations, entryFile, entrySymbol, w
   const parsed = parseStages(planned.raw, graph, treeFiles, { previous, pinnedSteps });
   // 1a. Coverage, without AI: branches of the code the plan left out are placed in one more call.
   const gaps = coverage(tree, [...stepRefs(parsed.stages), ...pinnedSteps], trivial).gaps;
+  if (gaps.length) say(`Placing ${Math.min(gaps.length, 16)} parts of the code the plan left out…`);
   const filled = gaps.length ? await fillGaps({ tree, gaps, stagesList: parsed.stages, graph, files: treeFiles, part, request, run, provider, model, workflowId, signal }).catch((error: any) => { if (signal?.aborted) throw error; return { calls: 1, made: 0 }; }) : { calls: 0, made: 0 };
   // 1b. Sub-steps, without AI: what each step calls, from the call tree, so the
   // functions inside a step (a ranking helper, a judge, a retry) are on the map too.
@@ -631,6 +634,7 @@ async function generateDeep({ db, graph, explanations, entryFile, entrySymbol, w
   unwrap(parsed.stages, tree, graph);
   addSubSteps(parsed.stages, tree);
   // 2. Step writers, in parallel, for functions whose code has no saved description.
+  say(`Describing the steps of ${parsed.stages.length} stages…`);
   const written = await describeSteps({ db, graph, explanations, texts, stagesList: parsed.stages, part, request, run, provider, model, workflowId, signal });
   const calls = 1 + filled.calls + written.calls, failed = written.failed, reused = written.reused, jobs = { length: written.writers };
   if (signal?.aborted) throw new Error('Cancelled.');

@@ -56,7 +56,8 @@ export interface ExplainApi {
       provider?: Partial<ProviderConfig>;
       confirm?: (estimateTokens: number) => Promise<boolean>;
       signal?: AbortSignal;
-      onProgress?: (text: string) => void;
+      // text: the reply so far (when it streams); update: the phase and size (parts written in parallel).
+      onProgress?: (text: string, update?: { phase?: string; characters?: number }) => void;
     },
   ): Promise<Explanation>;
 }

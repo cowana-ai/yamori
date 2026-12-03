@@ -174,6 +174,35 @@ test('Map health: per part, how much code is on the map and whether it matches t
   } finally { ctx.done(); }
 });
 
+test('Map health while a part is mapped again: the numbers stay, its progress shows there, Map the rest waits; a failed measure says so and asks again', async () => {
+  const ctx = await binsMap(2);
+  try {
+    const shell = ctx.root.querySelector('.st-bins'), click = node => shell.dispatch('click', { target: node });
+    click(shell.querySelectorAll('button').find(node => text(node) === 'Map health'));
+    const box = () => ctx.root.querySelector('.bn-health'), remap = () => box().querySelectorAll('button').find(node => text(node) === 'Map the rest');
+    const part = { id: 'j0', name: 'Job 0', score: 70, scores: { code: 60, fresh: 100, pseudocode: 50, found: 100, described: 100 }, coverage: { percent: 60, functions: 10, covered: 6, files: 3, coveredFiles: 2, gaps: [{ file: 'a.py', symbol: 'later', line: 3, size: 4 }] },
+      stages: 3, stale: 0, steps: 6, described: 6, handWritten: 0, pseudocode: { current: 3, outdated: 0, none: 3 }, missing: [], missingCount: 0, pending: 0, reviewedAt: null, mappedAt: null, outdated: false };
+    ctx.view.receive({ type: 'map/health', req: 0, rev: 1, parts: [part] });
+    click(remap());
+    assert.deepEqual(ctx.posts.filter(post => post.type === 'remapPart').length, 1);
+    ctx.view.update({ layered: true, bins: true, mapped: true, repo: 'demo', rev: 1, busy: 'Planning the stages from 230 functions…' });
+    assert.match(text(box()), /Job 0.*70%/, 'the numbers stay while it maps');
+    assert.match(text(box()), /Planning the stages from 230 functions…/, 'its progress shows on the part');
+    assert.equal(remap().disabled, true, 'a second click waits');
+    click(remap());
+    assert.equal(ctx.posts.filter(post => post.type === 'remapPart').length, 1, 'no second remap');
+    ctx.view.update({ layered: true, bins: true, mapped: true, repo: 'demo', rev: 1, busy: '' });
+    assert.doesNotMatch(text(box()), /Planning the stages/);
+    // A measure that fails says why and asks again.
+    ctx.view.receive({ type: 'map/health', req: 0, rev: 1, parts: [], error: 'Could not measure the map: disk is gone' });
+    assert.match(text(box()), /Could not measure the map: disk is gone/);
+    const asked = ctx.posts.filter(post => post.type === 'map/health').length;
+    click(box().querySelectorAll('button').find(node => text(node) === 'Try again'));
+    assert.equal(ctx.posts.filter(post => post.type === 'map/health').length, asked + 1, 'asked again');
+    assert.match(text(box()), /Measuring/);
+  } finally { ctx.done(); }
+});
+
 test('B2: a 3-job project lands on the system grid; a 1-job project lands inside its job', async () => {
   const three = await binsMap(3);
   try {
@@ -810,6 +839,9 @@ test('Describe: the file bin shows the pseudocode being written, follows its pro
     assert.match(text(sheet().querySelector('.bn-describe-status')), /^Reading model\.py · \d+ s$/);
     ctx.view.receive({ type: 'map/describe', req: 0, file: 'model.py', phase: 'writing', words: 42 });
     assert.match(text(sheet().querySelector('.bn-describe-status')), /^Writing the pseudocode · 42 words so far/);
+    // Parts written in parallel say how far they are, not "0 words" for a minute.
+    ctx.view.receive({ type: 'map/describe', req: 0, file: 'model.py', phase: 'writing', words: 60, detail: 'Writing 5 parts in parallel (2/5 done)' });
+    assert.match(text(sheet().querySelector('.bn-describe-status')), /^Writing 5 parts in parallel \(2\/5 done\) · 60 words so far/);
     const before = ctx.posts.length;
     ctx.view.receive({ type: 'map/explained', req: 0, file: 'model.py' });
     const again = ctx.posts.slice(before).find(post => post.type === 'map/step');

@@ -618,7 +618,11 @@ export async function openYamori(options: OpenOptions): Promise<Yamori> {
       readRoot: root,
     };
     const progress = (update: any) => {
-      if (update?.reply) opts.onProgress?.(update.reply);
+      if (update?.reply || update?.phase)
+        opts.onProgress?.(typeof update.reply === 'string' ? update.reply : '', {
+          phase: update.phase,
+          characters: update.characters,
+        });
     };
     const parallel = Math.max(1, Math.min(8, Number(host.settings.get('parallelRequests') ?? 6) || 6));
     const fast = await engine

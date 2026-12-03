@@ -458,6 +458,21 @@ test('a part opens on how it works, old maps say so, and one click maps a part a
   } finally { ctx.cleanup(); }
 });
 
+test('a part already being mapped again is not started twice, and mapping says where it is', { skip }, async () => {
+  const ctx = await setup();
+  try {
+    await ctx.send({ type: 'buildSystem' });
+    const before = ctx.calls.length, busyLines = [];
+    const watch = setInterval(() => { const text = ctx.screen.state(ctx.item).busy; if (text && busyLines.at(-1) !== text) busyLines.push(text); }, 1);
+    const first = ctx.send({ type: 'remapPart', id: 'email-helper' }), second = ctx.send({ type: 'remapPart', id: 'email-helper' });
+    await Promise.all([first, second]);
+    clearInterval(watch);
+    const plans = ctx.calls.slice(before).filter(prompt => /Yamori's planner/.test(prompt));
+    assert.equal(plans.length, 1, 'one remap, not two');
+    assert.ok(busyLines.some(line => /Mapping .* again|Planning the stages|Describing the steps/.test(line)), busyLines.join(' | '));
+  } finally { ctx.cleanup(); }
+});
+
 test('when step writers are refused, the gap is shown and can be filled without re-planning', { skip }, async () => {
   const ctx = await setup();
   try {

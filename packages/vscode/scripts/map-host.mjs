@@ -259,13 +259,12 @@ async function describe(rel) {
     let words = 0;
     let last = 0;
     await api.explain.generate(rel, {
-      onProgress: (reply) => {
-        words = String(reply || '')
-          .split(/\s+/)
-          .filter(Boolean).length;
+      // Streamed text when there is one; parts written in parallel report their phase and size.
+      onProgress: (reply, update) => {
+        words = reply ? String(reply).split(/\s+/).filter(Boolean).length : Math.round((update?.characters || 0) / 6);
         if (Date.now() - last > 400) {
           last = Date.now();
-          screen.describing(entry, rel, { phase: 'writing', words });
+          screen.describing(entry, rel, { phase: 'writing', words, detail: update?.phase });
         }
       },
     });
