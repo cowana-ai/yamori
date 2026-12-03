@@ -27,18 +27,25 @@ export interface StepTextContext {
 }
 
 // 3 to 10 words, no code names (snake_case, camelCase, calls, backticks), one line.
-// GitHub passes; getUser does not.
-export function acceptStepText(value: unknown): string {
-  const raw = String((value as { what?: unknown })?.what ?? '');
-  const text = raw
+// GitHub passes; getUser does not. A small model's usual miss is a good but long answer
+// ("Checks each line, skips broken ones, keeps the rest"); its first clause is kept when
+// that alone is 3 to 10 words (a retry repeats the same answer).
+const tidy = (text: string) =>
+  text
     .replace(/\s+/g, ' ')
     .trim()
     .replace(/^["'“‘]+|["'”’]+$/g, '')
     .replace(/[.;:,]+$/, '')
     .trim();
-  const words = text.split(' ').filter(Boolean);
-  if (words.length < 3 || words.length > 10)
-    throw new AttemptFailure('schema', `what should be 3 to 10 words, not ${words.length}`);
+const count = (text: string) => text.split(' ').filter(Boolean).length;
+export function acceptStepText(value: unknown): string {
+  let text = tidy(String((value as { what?: unknown })?.what ?? ''));
+  if (count(text) > 10) {
+    const first = tidy(text.split(/[,;:]| - | — /)[0] ?? '');
+    if (count(first) >= 3 && count(first) <= 10) text = first;
+  }
+  const words = count(text);
+  if (words < 3 || words > 10) throw new AttemptFailure('schema', `what should be 3 to 10 words, not ${words}`);
   if (/[`(){}[\]<>=]|\w_\w|\b[a-z][a-z0-9]*[A-Z]/.test(text))
     throw new AttemptFailure('schema', 'what should be everyday words, with no code names');
   return text.charAt(0).toUpperCase() + text.slice(1);
@@ -53,7 +60,8 @@ export function stepTextTask(context: StepTextContext): AgentTask<string> {
     system: [
       `Say in 3 to 10 everyday words what ${context.symbol}() does, as one step of "${context.stageName}" on a map of the project.`,
       'Write for someone who does not read code: no function, variable or file names, no jargon.',
-      'Start with a verb, for example "Check the payment went through". If unsure, say what it most likely does.',
+      'One short phrase, no commas. Start with a verb, for example "Check the payment went through".',
+      'If unsure, say what it most likely does.',
     ].join(' '),
     user: [
       context.callerWhat ? `The step it belongs to: ${context.callerWhat}` : '',

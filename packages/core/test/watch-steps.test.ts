@@ -335,6 +335,11 @@ test('a pinned stage or a refresh in between: the step stays', { skip }, async (
 test('the step text check: 3 to 10 words, no code names, tidy', () => {
   assert.equal(acceptStepText({ what: '  "write each attempt to the log."  ' }), 'Write each attempt to the log');
   assert.equal(acceptStepText({ what: 'Push the branch to GitHub' }), 'Push the branch to GitHub');
+  // Long but good: its first clause.
+  assert.equal(
+    acceptStepText({ what: 'Checks each log line for validity, skips broken ones, keeps only good ones in order' }),
+    'Checks each log line for validity',
+  );
   for (const what of [
     'Logs',
     'Calls record_attempt',
