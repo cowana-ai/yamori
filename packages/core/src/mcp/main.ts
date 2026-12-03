@@ -2,10 +2,9 @@
 // Also accepts what older registrations pass: --cache (the shared cache), --store and
 // --root (Yamori's own read-only requests), and the hooks of early versions, which stay
 // silent.
-import { serveStdio } from '@modelcontextprotocol/server/stdio';
-import { chokidarWatcher } from '../host/chokidar.ts';
 import { createLogger } from '../host/logger.ts';
 import { createNodeHost } from '../host/node-host.ts';
+import type { WatcherFactory } from '../host/types.ts';
 import { logDir } from '../paths.ts';
 import { PROFILES, type Profile } from './profiles.ts';
 import { createServer } from './server.ts';
@@ -54,19 +53,36 @@ export async function main(argv: string[]): Promise<void> {
     return;
   }
   const logger = createLogger(args.logFile ? { file: args.logFile } : {});
-  const host = { ...createNodeHost({ watcher: chokidarWatcher }), logger };
-  serveStdio(
-    () =>
-      createServer({
-        profile: args.profile,
-        host,
-        ...(args.root ? { root: args.root } : {}),
-        ...(args.store ? { store: args.store } : {}),
-        ...(args.cache ? { cache: args.cache } : {}),
-        ...(args.log ? { log: args.log } : {}),
-      }),
-    { onerror: (error) => logger.error('mcp', error.message) },
-  );
+  // The watcher (chokidar) loads with the project, on the first call that opens it.
+  const host = { ...createNodeHost({ watcher: lazyWatcher }), logger };
+  const editorTools = args.profile !== 'lean' || args.store ? (await import('./editor-tools.cjs')).default : undefined;
+  const server = createServer({
+    profile: args.profile,
+    host,
+    ...(editorTools ? { editorTools } : {}),
+    ...(args.root ? { root: args.root } : {}),
+    ...(args.store ? { store: args.store } : {}),
+    ...(args.cache ? { cache: args.cache } : {}),
+    ...(args.log ? { log: args.log } : {}),
+  });
+  server.connect(process.stdin, process.stdout);
   // The client closed its end: leave promptly, even with a watcher still open.
   process.stdin.on('end', () => setTimeout(() => process.exit(0), 50));
 }
+
+// chokidar on first use: watching starts when the project opens, not at start-up.
+const lazyWatcher: WatcherFactory = {
+  watch(dir, options, onChange) {
+    let inner: { dispose(): void } | undefined;
+    let disposed = false;
+    void import('../host/chokidar.ts').then(({ chokidarWatcher }) => {
+      if (!disposed) inner = chokidarWatcher.watch(dir, options, onChange);
+    });
+    return {
+      dispose() {
+        disposed = true;
+        inner?.dispose();
+      },
+    };
+  },
+};

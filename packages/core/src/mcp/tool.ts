@@ -9,6 +9,9 @@ export interface ToolContext {
   // The connecting agent's name (Claude Code, Codex, Cursor …), if it said.
   client(): string | undefined;
   now(): Date;
+  // What one agent session has been sent, for leaving out repeats (find). The server's
+  // Yamori instance is the session when this is unset.
+  session?: object;
 }
 export interface Annotations {
   readOnlyHint?: boolean;

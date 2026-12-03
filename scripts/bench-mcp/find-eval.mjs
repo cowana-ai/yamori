@@ -84,7 +84,8 @@ for (const [id] of Object.entries(projects)) {
   const context = { yamori, root, client: () => 'find-eval', now: () => new Date() };
   for (const task of tasks.filter((item) => item.project === id)) for (const query of queriesFor(task)) {
     const started = Date.now();
-    const value = await find.run(context, { query: query.slice(0, 200) });
+    // Each query is its own agent session: nothing counts as sent before.
+    const value = await find.run({ ...context, session: {} }, { query: query.slice(0, 200) });
     const text = answerText(value);
     // find v2 answers in text with a JSON last line; v1 answered JSON.
     const hits = (typeof value === 'string' ? findTail(value).hits : value?.hits) || [];

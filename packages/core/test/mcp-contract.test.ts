@@ -71,12 +71,7 @@ async function connect(root: string, home: string, args: string[] = []) {
 // Answers JSON that matches the tool's output schema and fits its budget.
 function checked(name: string, reply: { text: string; value: unknown; isError: boolean }, budget: number) {
   assert.equal(reply.isError, false, `${name}: ${reply.text}`);
-  if (name === 'find')
-    assert.doesNotMatch(
-      reply.text.split('\n').slice(0, -1).join('\n'),
-      /\\n|\\"/,
-      'find code is plain text, not escaped',
-    );
+  if (name === 'find') assert.doesNotMatch(reply.text, /\\n|\\"/, 'find code is plain text, not escaped');
   else assert.equal(reply.text, JSON.stringify(reply.value), `${name} answers minified JSON`);
   assert.doesNotMatch(reply.text, /null/, `${name} has no nulls`);
   byName[name]!.output.parse(reply.value);

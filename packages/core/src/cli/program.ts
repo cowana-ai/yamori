@@ -100,6 +100,57 @@ export function buildProgram(streams: Streams, done: (code: number) => void): Co
     .option('--limit <n>', 'at most this many (1-50, default 10)', positive)
     .action(action((io, global, options) => changesCommand(options as never, global, io)));
 
+  // Help only: main.ts runs `yamori hook` and `yamori hook install` itself.
+  const hook = program
+    .command('hook')
+    .description("Yamori inside Claude Code's and Codex's own loop (what their hooks run; reads JSON on stdin)")
+    .action(
+      action(async () => {
+        const { hookCommand } = await import('./hook.ts');
+        return hookCommand();
+      }),
+    );
+  hook
+    .command('install')
+    .description('add the hooks to Claude Code (~/.claude/settings.json) or Codex (~/.codex/hooks.json)')
+    .argument('<agent>', 'claude or codex')
+    .option('--events <list>', 'grep, read or grep,read (default)')
+    .option('--print', 'show the entries, change nothing')
+    .option('--remove', 'take Yamori’s hooks out')
+    .action(
+      action(async (_io, _global, agent: string, options: { events?: string; print?: boolean; remove?: boolean }) => {
+        const { hookInstallCommand } = await import('./hook-install.ts');
+        return hookInstallCommand([
+          agent,
+          ...(options.events ? ['--events', options.events] : []),
+          ...(options.print ? ['--print'] : []),
+          ...(options.remove ? ['--remove'] : []),
+        ]);
+      }),
+    );
+
+  // Help only: main.ts runs `yamori find` itself, before the command line loads.
+  program
+    .command('find')
+    .description('where/how in this project: the best functions with their code, callers and callees')
+    .argument('<query...>', 'a question or a name, such as "where is the loss computed" or get_lr')
+    .option('--also <query>', 'one more query in the same answer (up to two)')
+    .option('--limit <n>', 'at most this many hits (1-10, default 5)', positive)
+    .option('--brief', 'locations and signatures, no code')
+    .action(
+      action(async (_io, global, query: string[], options: { also?: string; limit?: number; brief?: boolean }) => {
+        const { findCommand } = await import('./find.ts');
+        return findCommand([
+          ...query,
+          ...(options.also ? ['--also', options.also] : []),
+          ...(options.limit ? ['--limit', String(options.limit)] : []),
+          ...(options.brief ? ['--brief'] : []),
+          ...(global.json ? ['--json'] : []),
+          ...(global.root ? ['--root', global.root] : []),
+        ]);
+      }),
+    );
+
   program
     .command('serve')
     .description('show the map in your browser, on this machine (until you press Ctrl-C)')

@@ -69,7 +69,11 @@ function options(outdir) {
 function cliOptions(outdir) {
   return {
     ...options(outdir),
-    entryPoints: { yamori: path.join(PACKAGE_DIR, '..', 'core', 'src', 'bin.ts') },
+    // parse-worker: the code index's parsing thread, found next to yamori.mjs.
+    entryPoints: {
+      yamori: path.join(PACKAGE_DIR, '..', 'core', 'src', 'bin.ts'),
+      'parse-worker': path.join(PACKAGE_DIR, '..', 'core', 'src', 'codeindex', 'parse-worker.ts'),
+    },
     outExtension: { '.js': '.mjs' },
     format: 'esm',
     external: ['ajv', 'ajv/*', 'esbuild', '@vscode/tree-sitter-wasm', '@vscode/tree-sitter-wasm/*'],
