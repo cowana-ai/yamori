@@ -1029,6 +1029,33 @@ test('plan steps take your note (saved with the plan) and Generate pseudocode, s
   } finally { ctx.done(); }
 });
 
+test('Generate pseudocode that never starts stops saying "Writing…" after 15 seconds and says so; one that started keeps its progress', async (t) => {
+  const ctx = await deepMap();
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    ctx.view.update({ layered: true, bins: true, mapped: true, repo: 'demo', rev: 1, planSig: 'p1:1' });
+    const asked = () => ctx.posts.filter(post => post.type === 'map/plan').at(-1);
+    const plan = { id: 'p1', goal: 'Faster', steps: [{ id: 's1', title: 'Cache the reads', change: 'Keep the last read.', status: 'todo', file: 'model.py', startLine: 11, endLine: 18, places: [] }] };
+    ctx.view.receive({ type: 'map/plan', req: asked().req, rev: 1, plan });
+    ctx.shell().dispatch('click', { target: ctx.root.querySelector('.bn-plan-toggle') });
+    const step = () => ctx.root.querySelector('.bn-planview').querySelectorAll('.bn-pl-step')[0];
+    ctx.shell().dispatch('toggle', { target: { dataset: { plancard: 's1' }, open: true } });
+    const generate = () => ctx.shell().dispatch('click', { target: step().querySelectorAll('.bn-btn').find(node => node.dataset.bins === 'planDetail') });
+    generate();
+    assert.match(text(ctx.root.querySelector('.bn-plan-busy')), /Writing pseudocode for “Cache the reads”/);
+    t.mock.timers.tick(15000);
+    assert.equal(ctx.root.querySelector('.bn-plan-busy'), null, 'no longer "Writing…"');
+    assert.match(text(ctx.root.querySelector('.bn-planview')), /Yamori did not start writing this pseudocode/);
+    assert.equal(step().querySelectorAll('.bn-btn').find(node => node.dataset.bins === 'planDetail').disabled, undefined, 'the button works again');
+    // Started: the host's own busy state (with progress) is never cleared by the wait.
+    generate();
+    ctx.view.update({ layered: true, bins: true, mapped: true, repo: 'demo', rev: 1, planSig: 'p1:2' });
+    ctx.view.receive({ type: 'map/plan', req: asked().req, rev: 1, plan, busy: { stage: 'detail', text: '“Cache the reads”: writing, 40 words · 9 s' } });
+    t.mock.timers.tick(15000);
+    assert.match(text(ctx.root.querySelector('.bn-plan-busy')), /writing, 40 words/);
+  } finally { t.mock.timers.reset(); ctx.done(); }
+});
+
 test('a job\'s stage chips name their stage on hover, and a click opens that stage', async () => {
   const ctx = await binsMap(2, { stages: 3 });
   try {

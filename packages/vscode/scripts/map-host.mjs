@@ -228,15 +228,34 @@ async function saveLogic(rel, logic) {
   screen.explained(entry, rel);
 }
 
-// Describe: the engine writes the file's pseudocode (one request with your provider).
+// What happened to each request, so a slow or failed one can be looked at later:
+// ~/.yamori/logs/map-host.log (and this terminal).
+const logFile = path.join(process.env.YAMORI_HOME || path.join(os.homedir(), '.yamori'), 'logs', 'map-host.log');
+function note(...parts) {
+  const line = `${new Date().toISOString()} ${path.basename(root)} ${parts.filter((part) => part !== undefined && part !== '').join(' · ')}`;
+  console.log(line);
+  try {
+    fs.mkdirSync(path.dirname(logFile), { recursive: true });
+    fs.appendFileSync(logFile, `${line}\n`);
+  } catch {
+    /* The terminal still has it. */
+  }
+}
+const seconds = (since) => `${Math.round((Date.now() - since) / 1000)} s`;
+
+// Describe: the engine writes the file's pseudocode, from the same store the map reads,
+// so pseudocode you already have counts (only the blocks whose code changed are written).
 let api;
 async function describe(rel) {
+  const started = Date.now();
   try {
     screen.describing(entry, rel, { phase: 'reading' });
     api ||= await (await import(pathToFileURL(path.join(checkout, 'packages/core/src/index.ts')).href)).openYamori({
       root,
       source: 'extension',
+      home: path.dirname(store.cacheRoot),
     });
+    await remember();
     let words = 0;
     let last = 0;
     await api.explain.generate(rel, {
@@ -251,30 +270,52 @@ async function describe(rel) {
       },
     });
     screen.describing(entry, rel, { phase: 'checking', words });
-    // openYamori writes to ~/.yamori's cache; the map's store may be VS Code's.
-    const written = JSON.parse(
-      fs.readFileSync(path.join(await project.storeDirFor(cliCache, root), 'explanations.json'), 'utf8'),
-    )[rel]?.logic;
-    if (!written) throw new Error('No pseudocode was saved.');
-    await saveLogic(rel, written);
-    console.log('described', rel);
+    const written = readStore('explanations')?.[rel];
+    if (!written?.logic) throw new Error('The pseudocode was written but not saved where the map reads it.');
+    entry.explanations = { ...entry.explanations, [rel]: written };
+    screen.explained(entry, rel);
+    note('described', rel, seconds(started));
   } catch (error) {
-    console.error('describe failed:', error?.message || error);
+    note('describe failed', rel, seconds(started), error?.message || String(error));
     screen.describing(entry, rel, { error: error?.message || String(error) });
   }
 }
 
+// A plan step's pseudocode: its progress shows on the map; a new request stops the last one.
+let planRun;
 async function planDetail(id) {
+  // The plan as saved now: an agent may have changed it since the map opened.
+  entry.plans = readStore('plan') ?? entry.plans;
   const plan = entry.plans?.current;
   const step = plan?.steps?.find((item) => item.id === id);
-  if (!step) return;
+  if (!step) {
+    entry.planError = 'That plan step is no longer in the plan. Reload the page to see the plan as it is now.';
+    note('plan pseudocode skipped', id, 'step not in the plan');
+    screen.planChanged(entry);
+    return;
+  }
+  planRun?.abort();
+  const controller = new AbortController();
+  planRun = controller;
+  const started = Date.now();
   entry.planBusy = { stage: 'detail', text: `Writing pseudocode for “${step.title}”…` };
   entry.planError = '';
   screen.planChanged(entry);
+  let shown = 0;
+  const show = (text) => {
+    if (controller.signal.aborted) return;
+    entry.planBusy = { ...entry.planBusy, text };
+    if (Date.now() - shown > 700) {
+      shown = Date.now();
+      screen.planChanged(entry);
+    }
+  };
   try {
     const text = step.newFile ? '' : fs.readFileSync(path.join(root, step.file), 'utf8');
+    // Today's pseudocode for those lines, when it matches the code.
     const view = entry.explanations?.[step.file]?.logic;
-    const found = view && !step.newFile ? project.blocksAt(view, step.startLine, step.endLine) : [];
+    const current = view && !step.newFile && view.hash === engine.hash(text);
+    const found = current ? project.blocksAt(view, step.startLine, step.endLine) : [];
     const before = found.length
       ? found
           .slice(0, 3)
@@ -299,6 +340,14 @@ async function planDetail(id) {
       prompt: engine.stepDetailPrompt({ step, before, source, goal: plan.goal }),
       schema: engine.STEP_DETAIL_SCHEMA,
       showPreview: false,
+      signal: controller.signal,
+      onProgress: (update) => {
+        if (update?.stage === 'usage') return;
+        const words = update?.characters ? Math.max(1, Math.round(update.characters / 6)) : 0;
+        show(
+          `“${step.title}”: ${words ? `writing, ${words} words` : (update?.phase || 'working').toLowerCase()} · ${seconds(started)}`,
+        );
+      },
     });
     const value = engine.parseStepDetail(response.raw);
     await changePlan((plans) => {
@@ -309,11 +358,19 @@ async function planDetail(id) {
       plans.current.updatedAt = Date.now();
       return plans;
     });
+    note('plan pseudocode', step.title, seconds(started), response.actualModel);
   } catch (error) {
-    entry.planError = `Pseudocode not written: ${error?.message || error}`;
+    if (!controller.signal.aborted) {
+      entry.planError = `Pseudocode not written: ${error?.message || error}`;
+      note('plan pseudocode failed', step.title, seconds(started), error?.message || String(error));
+    }
+  } finally {
+    if (planRun === controller) {
+      planRun = undefined;
+      entry.planBusy = undefined;
+    }
+    screen.planChanged(entry);
   }
-  entry.planBusy = undefined;
-  screen.planChanged(entry);
 }
 
 const gitBusy = async () => {

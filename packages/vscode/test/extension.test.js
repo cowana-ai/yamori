@@ -3706,6 +3706,9 @@ test('planning: local starting points, explicit retries, no hidden draft or prev
     assert.deepEqual(calls.slice(2).map(call => [call.kind, call.model]), [['detail', ''], ['detail', '']], 'only an explicit retry starts the next preview');
     assert.match(calls[2].prompt, /SOURCE LINES 3–8/); assert.match(calls[2].prompt, /GOAL: "plan the loops and skip the hook"/);
     assert.equal(plan().plan.steps[1].after, 'Number the loops from L2.');
+    // A step that is gone is said, not dropped (the map would show "Writing…" for ever).
+    const before = calls.length; await h.guide.receive({ type: 'planDetail', id: 'gone' });
+    assert.equal(calls.length, before, 'no model call'); assert.match(plan().error, /no longer in the plan/);
     // 5. Improve: the default model, keeping the user's edits.
     queue.push({ summary: 'Improved.', steps: [{ file: 'pipeline/plan.py', lines: [3, 8], title: 'Number loops after the hook (clearer)', change: 'Start numbering at L2', why: 'y' }] });
     await h.guide.receive({ type: 'planImprove' });

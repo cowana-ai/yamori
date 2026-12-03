@@ -2085,6 +2085,17 @@ function createBinsView(env) {
         h('p', { class: 'bn-muted' }, 'Measured from your code, with no AI: how much of what each part\'s entry reaches is on the map, whether its stages and pseudocode still match the code, and whether every step is described and still there.')),
       ...(payload ? (parts.length ? parts.map(healthPart) : [h('p', { class: 'bn-muted' }, 'Nothing is mapped yet.')]) : [h('p', { class: 'bn-muted', role: 'status' }, 'Measuring…')]));
   }
+  // A plan step's pseudocode was asked for: when Yamori has not said it started within
+  // 15 seconds, the map stops showing "Writing…" and says so (the button works again).
+  let planWaitTimer;
+  function planWaiting() {
+    clearTimeout(planWaitTimer);
+    planWaitTimer = setTimeout(() => {
+      if (!data.plan?.busy?.local) return;
+      data.plan = { ...data.plan, busy: undefined, error: 'Yamori did not start writing this pseudocode. Try again; if it happens again, reload the map.' };
+      redrawPlan();
+    }, 15000);
+  }
   function toggleHealth(on = !ui.health) {
     ui.health = on;
     if (on && ui.list) toggleList(false);
@@ -2193,7 +2204,7 @@ function createBinsView(env) {
         const id = target.dataset.step, step = data.plan?.plan?.steps?.find(item => item.id === id), text = String(ui.planDrafts?.[id] || '').trim();
         if (step && text) { send('planNote', { step: id, note: step.note ? step.note + '\n' + text : text }); step.note = step.note ? step.note + '\n' + text : text; delete ui.planDrafts[id]; ui.planNoting = undefined; announce('Note saved with the plan' + (shell().terminalChat ? ' and typed into your agent\u2019s prompt' : '')); redrawPlan(); }
       }
-      else if (what === 'planDetail') { send('planDetail', { step: target.dataset.step }); data.plan = { ...data.plan, busy: { stage: 'detail', text: 'Writing pseudocode for \u201c' + (data.plan?.plan?.steps?.find(item => item.id === target.dataset.step)?.title || 'this step') + '\u201d…' } }; announce('Writing proposed pseudocode (one small AI request)'); redrawPlan(); }
+      else if (what === 'planDetail') { send('planDetail', { step: target.dataset.step }); planWaiting(); data.plan = { ...data.plan, busy: { local: true, stage: 'detail', text: 'Writing pseudocode for \u201c' + (data.plan?.plan?.steps?.find(item => item.id === target.dataset.step)?.title || 'this step') + '\u201d…' } }; announce('Writing proposed pseudocode (one small AI request)'); redrawPlan(); }
       else if (what === 'planClose') openPlanView(false);
       else if (what === 'planDelete') { ui.planDeleting = data.plan?.plan?.id; drawPlanView(); el.querySelector?.('[data-bins="planDeleteNo"]')?.focus?.(); }
       else if (what === 'planDeleteNo') { ui.planDeleting = undefined; drawPlanView(); }

@@ -757,7 +757,9 @@ module.exports = function projectMapPanel({ engine, vscode, setting, cliPathFor,
     }
     // Pseudocode stays on demand, with one request and no hidden fallback.
     async function planDetail(entry, id) {
-      const plan = currentPlan(entry), step = plan?.steps.find(item => item.id === id); if (!step || !step.newFile && !entry.graph?.files[step.file]) return;
+      const plan = currentPlan(entry), step = plan?.steps.find(item => item.id === id);
+      // Said, not dropped: the map shows "Writing…" until it hears back.
+      if (!step || !step.newFile && !entry.graph?.files[step.file]) { entry.planError = !step ? 'That plan step is no longer in the plan.' : 'Pseudocode not written: ' + step.file + ' is not in the map yet. Save it, then try again.'; post(entry); return; }
       if (!(await planReady(entry, 'preview this change', () => planDetail(entry, id)))) return;
       entry.planController?.abort();
       const controller = new AbortController(); entry.planController = controller; entry.planError = ''; entry.planActivity = [];
