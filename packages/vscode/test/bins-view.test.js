@@ -1487,6 +1487,21 @@ test('questions from the local agent: a stack of at most 3 that flows in word by
   } finally { ctx.done(); }
 });
 
+test('a suggested stage move: the reason under it, Move it / Keep it here, no Ask my agent', async () => {
+  const ctx = await deepMap();
+  try {
+    const base = { layered: true, bins: true, mapped: true, repo: 'demo', rev: 1, watcher: { mode: 'ollama' } };
+    const move = { id: 7, kind: 'stage-move', text: 'Move “Write each attempt to the log” from Stage 1 to Stage 2?', facts: 'It keeps a record of results.', place: { part: 'j0', stage: 'j0s1', file: 'model.py', line: 12, symbol: 'record', to: 'j0s2', after: 1 }, phrased: false };
+    ctx.view.update({ ...base, questions: [move] });
+    const card = ctx.root.querySelector('.bn-asks').querySelectorAll('.bn-ask')[0];
+    assert.match(text(card), /It keeps a record of results\./);
+    const acts = card.querySelectorAll('button').filter(node => node.dataset.bins === 'question');
+    assert.deepEqual(acts.map(node => [node.dataset.action, text(node)]), [['yes', 'Move it'], ['dismiss', 'Keep it here']]);
+    ctx.shell().dispatch('click', { target: acts[0] });
+    assert.deepEqual(ctx.posts.at(-1), { type: 'watchQuestion', id: 7, action: 'yes' });
+  } finally { ctx.done(); }
+});
+
 test('pseudocode math and inline code: $…$, a bare-LaTeX FORMULA and `code` are not shown raw', async () => {
   const ctx = await deepMap();
   try {

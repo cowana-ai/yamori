@@ -11,13 +11,18 @@ import { type AgentTask, AttemptFailure } from '../ai/local-agent.ts';
 import type { Database } from '../stages/sqlite.ts';
 import { describeChange, lineDiff, paramNames } from './diff.ts';
 
-export type QuestionKind = 'shared-change' | 'plan-gap';
+// stage-move: the local agent suggests a new step belongs in another stage; yes moves it.
+export type QuestionKind = 'shared-change' | 'plan-gap' | 'stage-move';
 export interface Place {
   part?: string;
   stage?: string;
   file?: string;
   line?: number;
   planStep?: string;
+  // stage-move: the step, the stage it would move to and the step it would follow there.
+  symbol?: string;
+  to?: string;
+  after?: number | null;
 }
 export interface Finding {
   kind: QuestionKind;

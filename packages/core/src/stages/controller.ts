@@ -16,6 +16,7 @@ import * as mapApi from './map-api.ts';
 import { trustSummary, watcherState } from '../watch/trust.ts';
 import { WatchStore } from '../watch/store.ts';
 import { Questions } from '../watch/questions.ts';
+import { answerMove } from './drafted.ts';
 import { syncUpgrades } from '../watch/drafts.ts';
 import { writeProjectConfig, readProjectConfig } from '../config/user-config.ts';
 import * as review from './review.ts';
@@ -231,7 +232,7 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
   };
   // The local agent's trust marks (yamori.watcher): only while a watcher is on.
   const questionsFor = (item: any, db: any) => { const store = watchStoreFor(item, db); return store ? (item.questions ||= new Questions(store.db)) : undefined; };
-  const watchShell = (item: any, db: any) => { try { if (!db || !watcherState(db).on) return {}; const state = watcherState(db), questions = questionsFor(item, db); return { watcher: { mode: state.mode || 'lite' }, trust: trustSummary(db), ...(questions ? { questions: questions.open().map((row: any) => ({ id: row.id, kind: row.kind, text: row.text, place: row.place, phrased: row.phrased })) } : {}) }; } catch { return {}; } };
+  const watchShell = (item: any, db: any) => { try { if (!db || !watcherState(db).on) return {}; const state = watcherState(db), questions = questionsFor(item, db); return { watcher: { mode: state.mode || 'lite' }, trust: trustSummary(db), ...(questions ? { questions: questions.open().map((row: any) => ({ id: row.id, kind: row.kind, text: row.text, place: row.place, phrased: row.phrased, ...(row.kind === 'stage-move' && row.facts ? { facts: row.facts } : {}) })) } : {}) }; } catch { return {}; } };
   const binsLayout = (item: any) => { try { return layoutsFor(item).bins || {}; } catch { return {}; } };
   // The panel's current plan (Plan tab, or the agent's plan mode), and a short signature of
   // it: the bins map asks for map/plan again when it moves.
@@ -918,13 +919,17 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
       case 'steerDiff': { const file = item.steer?.preview?.files.find((entry: any) => entry.file === message.file); if (file) await map.openProposed(item.entry, file.file, file.after, item.steer.preview.summary); break; }
       case 'handToAgent': handToAgent(item, message.intent, message.targets); break;
       // A question from the local agent: yes (intended), ask (typed into your agent's
-      // prompt with what Yamori noticed), or dismiss.
+      // prompt with what Yamori noticed), or dismiss. A suggested stage move: yes moves the
+      // step (if it is still as it was), dismiss keeps it where it is.
       case 'watchQuestion': {
         const questions = questionsFor(item, db());
         const action = message.action;
         if (!questions || !['yes', 'ask', 'dismiss'].includes(action)) break;
+        const move = questions.get(Number(message.id))?.kind === 'stage-move';
+        if (move && action === 'ask') break;
         const row = questions.settle(Number(message.id), action);
         if (!row) break;
+        if (move) answerMove(db(), row.place, action);
         db().bumpRev();
         if (action === 'ask') await map.openAgentSession?.(item.entry, { prefill: `${row.text} (Yamori noticed: ${row.facts})`.slice(0, 300) })?.catch(() => {});
         break;

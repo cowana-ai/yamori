@@ -394,11 +394,12 @@ export async function reconcileMap(options: ReconcileOptions): Promise<Reconcile
             if (lines) db.setStepCode(id, item.callee.file, item.callee.name, stepHash(lines.slice(item.callee.start - 1, item.callee.end)), lines.slice(item.callee.start - 1, item.callee.end).join('\n'));
             result.added.push({ workflow: id, stage: stageId, file: item.callee.file, symbol: item.callee.name, calledBy: item.after.symbol });
           }
-          // Each is a draft: the local agent may reword it, until a refresh or the founder does.
+          // Each is a draft: the local agent may reword it and check its stage, until a
+          // refresh or the founder changes it.
           recordDrafts(
             db,
             id,
-            list.map((item) => ({ file: item.callee.file, symbol: item.callee.name, what: item.what, from: item.from, caller: `${item.after.file}#${item.after.symbol}` })),
+            list.map((item) => ({ file: item.callee.file, symbol: item.callee.name, what: item.what, from: item.from, caller: `${item.after.file}#${item.after.symbol}`, stage: stageId })),
           );
         }
       });

@@ -2866,10 +2866,16 @@ function createBinsView(env) {
       h('button', { type: 'button', class: 'bn-ask-text', data: { bins: 'askGo', id: question.id }, title: 'Go to the place this question is about' },
         words.map(word => /^\s+$/.test(word) ? textNode(' ') : h('span', { class: 'bn-w', style: '--i:' + (i++) }, word))),
       askWhere(question.place) ? h('span', { class: 'bn-ask-where' }, askWhere(question.place)) : undefined,
-      h('div', { class: 'bn-ask-acts' },
-        h('button', { type: 'button', data: { bins: 'question', id: question.id, action: 'yes' }, title: 'It is intended' }, 'Yes, intended'),
-        h('button', { type: 'button', data: { bins: 'question', id: question.id, action: 'ask' }, title: 'Type this question into your agent’s prompt' }, 'Ask my agent'),
-        h('button', { type: 'button', data: { bins: 'question', id: question.id, action: 'dismiss' } }, 'Dismiss')));
+      // A suggested stage move (a new step, placed by the local model): only you move it.
+      question.kind === 'stage-move' && question.facts ? h('span', { class: 'bn-ask-where' }, question.facts) : undefined,
+      question.kind === 'stage-move'
+        ? h('div', { class: 'bn-ask-acts' },
+          h('button', { type: 'button', data: { bins: 'question', id: question.id, action: 'yes' }, title: 'Move the step to that stage' }, 'Move it'),
+          h('button', { type: 'button', data: { bins: 'question', id: question.id, action: 'dismiss' }, title: 'Leave it where it is' }, 'Keep it here'))
+        : h('div', { class: 'bn-ask-acts' },
+          h('button', { type: 'button', data: { bins: 'question', id: question.id, action: 'yes' }, title: 'It is intended' }, 'Yes, intended'),
+          h('button', { type: 'button', data: { bins: 'question', id: question.id, action: 'ask' }, title: 'Type this question into your agent’s prompt' }, 'Ask my agent'),
+          h('button', { type: 'button', data: { bins: 'question', id: question.id, action: 'dismiss' } }, 'Dismiss')));
     const hue = question.place?.part !== undefined ? hueOf(question.place.part) : undefined;
     if (hue !== undefined) card.style.setProperty?.('--hue', String(hue));
     return card;
@@ -2916,7 +2922,8 @@ function createBinsView(env) {
   function settleAsk(id, action, card) {
     asks.leaving.add(id);
     send('watchQuestion', { id, action });
-    announce(action === 'ask' ? 'Sent to your agent' : action === 'yes' ? 'Noted' : 'Dismissed');
+    const move = (shell().questions || []).find(item => item.id === id)?.kind === 'stage-move';
+    announce(action === 'ask' ? 'Sent to your agent' : move ? (action === 'yes' ? 'Moved' : 'Kept where it is') : action === 'yes' ? 'Noted' : 'Dismissed');
     if (card && !agentStill()) { card.classList.add('leaving'); setTimeout(drawAsks, 340); } else drawAsks();
   }
   async function goAsk(id) {
