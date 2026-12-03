@@ -324,6 +324,7 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
         // How reliable each part's map is; coverage measured again only where code or steps changed.
         // Branches and open pull requests to compare (local git; PRs when the GitHub CLI can tell).
         case 'branches': {
+          watchHead(item);
           try { reply(await branches.listRefs(item.root)); } catch (error: any) { reply({ refs: [], error: 'Could not list branches: ' + (error?.message || error) }); }
           return;
         }
@@ -455,6 +456,28 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
   // "Committed in abc1234" as its note. Its files must read the same on disk as at HEAD,
   // and HEAD must have moved on from the commit it was recorded at (a descendant of it,
   // when the host can tell). No AI call: a git read per file of a pending change.
+  // The branch you have checked out: the map hears when it changes (git checkout, switch),
+  // so a comparison that follows it moves with you. One non-recursive watch on the git dir.
+  function watchHead(item: any) {
+    if (item.headWatch !== undefined) return;
+    item.headWatch = null;
+    void project.gitInfo(item.root).then((info: any) => {
+      if (!info?.gitDir || item.closed) return;
+      let last = info.detached ? null : info.name, timer: any;
+      try {
+        item.headWatch = fs.watch(info.gitDir, (_event: any, name: any) => {
+          if (name && String(name) !== 'HEAD') return;
+          clearTimeout(timer);
+          timer = setTimeout(async () => {
+            const now = await branches.currentBranch(item.root).catch(() => null);
+            if (now === last) return;
+            last = now;
+            void item.host?.postMessage({ type: 'map/head', req: 0, branch: now });
+          }, 150);
+        });
+      } catch { /* No watch: the menu still shows the branch checked out when it opens. */ }
+    }).catch(() => {});
+  }
   function settleCommitted(item: any) {
     if (item.settling || !map.readAtCommit) return item.settling;
     item.settling = (async () => {
@@ -497,6 +520,7 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
       if (stale.length && !item.auto.timer && !item.auto.running) queueAuto(item, stale);
     } catch { /* The Update buttons stay. */ }
     await settleCommitted(item);
+    watchHead(item);
     await map.showStages(entry);
     post(item);
     return item;
@@ -1239,7 +1263,7 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
     settingsChanged() { for (const item of projects.values()) { try { if (item.vault) { vaultFor(item); post(item); } } catch { /* Shown on the next post. */ } } },
     // An agent finished a run (MCP `done`): summarize once, now.
     agentDone(entry: any) { agentFinished(projectFor(entry)); },
-    dispose() { for (const item of projects.values()) { item.closed = true; try { item.watchStore?.close(); } catch { /* Closing anyway. */ } item.scheduler.dispose(); item.steerController?.abort(); item.doneWatch?.dispose(); item.vaultWatch?.dispose(); clearTimeout(item.vaultTimer); if (item.db) closeStageDb(item.db.file); } projects.clear(); }
+    dispose() { for (const item of projects.values()) { item.closed = true; try { item.headWatch?.close(); } catch { /* Closing anyway. */ } try { item.watchStore?.close(); } catch { /* Closing anyway. */ } item.scheduler.dispose(); item.steerController?.abort(); item.doneWatch?.dispose(); item.vaultWatch?.dispose(); clearTimeout(item.vaultTimer); if (item.db) closeStageDb(item.db.file); } projects.clear(); }
   };
 }
 

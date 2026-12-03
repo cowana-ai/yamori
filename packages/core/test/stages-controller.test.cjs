@@ -6,8 +6,11 @@ const project = require('../src/project/graph.cjs');
 const { available, closeStageDb, dbPath } = require('../src/stages/db.ts');
 const { createStages } = require('../src/stages/controller.ts');
 const { timing } = require('../src/stages/scheduler.ts');
+const { execFileSync } = require('node:child_process');
+const { budget } = require('./helpers/timing.cjs');
 
 const skip = !available() && 'node:sqlite is not available in this runtime';
+const gitMissing = (() => { try { execFileSync('git', ['--version'], { stdio: 'ignore' }); return false; } catch { return 'git is not installed'; } })();
 const FIXTURE = path.join(__dirname, 'fixtures', 'multi-repo');
 
 // A stand-in AI that answers each Yamori prompt the way a model would.
@@ -1095,6 +1098,26 @@ test('a stage whose own code did not change is not re-marked when Update runs', 
     assert.equal(sent.filter(prompt => /Several stages of one part changed/.test(prompt)).length, 0, 'Fetch mail was not re-marked and batched in');
     assert.equal(sent.filter(prompt => /Code behind one stage changed/.test(prompt)).length, 1, 'one call, for Answer');
   } finally { Object.assign(timing, saved); ctx.cleanup(); }
+});
+
+test('map/branches lists the branch checked out, and the map hears when you check out another (map/head), with no model call', { skip: skip || gitMissing }, async () => {
+  const ctx = await setup();
+  try {
+    const git = (...args) => execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=Dev', '-c', 'commit.gpgsign=false', ...args], { cwd: ctx.root, encoding: 'utf8' });
+    git('init', '-q', '-b', 'main'); git('add', '.'); git('commit', '-qm', 'Start');
+    git('branch', 'feature/a');
+    await ctx.send({ type: 'buildSystem' });
+    ctx.settings['map.bins'] = true;
+    const calls = ctx.calls.length;
+    await ctx.send({ type: 'map/branches', req: 3 });
+    const list = ctx.posted.find(message => message.type === 'map/branches');
+    assert.equal(list.current, 'main'); assert.equal(list.base, 'main');
+    assert.deepEqual(list.refs.map(ref => ref.name).sort(), ['feature/a', 'main']);
+    await new Promise(resolve => setTimeout(resolve, 100));
+    git('checkout', '-q', 'feature/a');
+    await until(() => ctx.posted.some(message => message.type === 'map/head' && message.branch === 'feature/a'), 'map/head after git checkout', budget(5000));
+    assert.equal(ctx.calls.length, calls, 'no model call');
+  } finally { ctx.cleanup(); }
 });
 
 // Waits for a condition (slow CI machines), failing after a few seconds.

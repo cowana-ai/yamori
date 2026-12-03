@@ -488,14 +488,16 @@ test('B4: a step with no cached pseudocode shows an explicit Describe button, an
   } finally { ctx.done(); }
 });
 
-test('Branch: pick a branch to compare; new and edited code is marked in words up the map, the rest fades; hovering shows the commits; Stop comparing ends it', async () => {
-  const ctx = await deepMap();
+test('Branch: pick a branch to compare; new and edited code is marked in words up the map, the rest fades; a one-line bar; hovering a card shows the commits; Stop comparing ends it', async () => {
+  const webState = { value: undefined, get() { return this.value; }, set(next) { this.value = next; } };
+  const ctx = await deepMap({ webState });
   try {
     const shell = ctx.shell(), click = node => shell.dispatch('click', { target: node }), byBins = name => ctx.root.querySelectorAll('button').find(node => node.dataset?.bins === name);
     click(byBins('branchMenu'));
     assert.ok(ctx.posts.some(post => post.type === 'map/branches'), 'asks for branches');
     ctx.view.receive({ type: 'map/branches', req: 0, current: 'feature/x', base: 'main', refs: [{ name: 'feature/x', kind: 'local', subject: 'Speed up' }, { name: 'main', kind: 'local' }, { name: 'origin/pr-7', kind: 'pr', subject: 'Faster', pr: { number: 7, title: 'Faster loop', branch: 'pr-7', fetched: true } }] });
     const menu = () => ctx.root.querySelector('.bn-branch-menu');
+    assert.match(text(menu()), /^.*Follow your checked-out branch.*Now feature\/x/, 'following your checkout comes first');
     assert.match(text(menu()), /Pull requests.*#7 Faster loop/); assert.match(text(menu()), /feature\/x.*checked out: includes changes not committed yet/);
     click(menu().querySelectorAll('button').find(node => node.dataset.ref === 'feature/x'));
     const asked = ctx.posts.filter(post => post.type === 'map/branch').at(-1);
@@ -507,13 +509,11 @@ test('Branch: pick a branch to compare; new and edited code is marked in words u
         { path: 'extra/new.py', status: 'A', onMap: false, commits: ['working'], added: [[1, 5]], defs: [] }] });
     await sleep(10);
     const bar = () => ctx.root.querySelector('.bn-branch-bar');
-    assert.match(text(bar()), /Comparing feature\/x with main/); assert.match(text(bar()), /1 commit · 1 edited · 2 new/);
+    assert.match(text(bar()), /feature\/x\s*into\s*main/); assert.match(text(bar()), /1 commit · 1 edited · 2 new · incl\. uncommitted/);
+    assert.doesNotMatch(text(bar()), /not on the map/, 'the bar stays one line: the lists are in the side panel');
     assert.match(text(ctx.binOf('stage:j0s0')), /1 new · 1 edited in branch/, 'the stage counts its steps in words');
     assert.ok(ctx.binOf('stage:j0s1').className.includes('br-dim'), 'an untouched stage fades back');
     assert.ok(!ctx.binOf('stage:j0s0').className.includes('br-dim'));
-    // What is not on the map: behind one link.
-    click(bar().querySelectorAll('button').find(node => /not on the map \(2\)/.test(text(node))));
-    assert.match(text(bar()), /extra\/new\.py \(new\)/); assert.match(text(bar()), /helper\(\) in train\.py/);
     await ctx.probe().enter('stage:j0s0', { animate: false });
     assert.match(text(ctx.binOf('step:train.py#fn0_0')), /Edited in branch/); assert.match(text(ctx.binOf('step:train.py#fn0_2')), /New in branch/);
     assert.match(ctx.binOf('step:train.py#fn0_0').getAttribute('aria-label'), /Edited in branch on feature\/x/);
@@ -522,9 +522,114 @@ test('Branch: pick a branch to compare; new and edited code is marked in words u
     const card = ctx.root.querySelector('.bn-branch-card');
     assert.equal(card.hidden, false);
     assert.match(text(card), /Edited in feature\/x, by this commit/); assert.match(text(card), /abc1234 Speed up the first step/); assert.match(text(card), /Caches the reads\./);
+    // Remembered for the next time the map opens.
+    assert.deepEqual(webState.value.bins.branch, { ref: 'feature/x', base: 'main', follow: false });
     click(byBins('branchClear'));
     assert.equal(bar().hidden, true);
     assert.doesNotMatch(text(ctx.binOf('step:train.py#fn0_0')), /in branch/);
+    assert.equal(webState.value.bins.branch, undefined);
+  } finally { ctx.done(); }
+});
+
+// A branch with two commits, compared while checked out.
+const TWO_COMMITS = {
+  type: 'map/branch', ref: 'feature/x', base: 'main', working: true,
+  commits: [{ sha: 'b'.repeat(40), short: 'bcd2345', subject: 'Add the second step', author: 'Dev One', date: new Date().toISOString() },
+    { sha: 'a'.repeat(40), short: 'abc1234', subject: 'Speed up the first step', author: 'Dev One', date: new Date().toISOString(), body: 'Caches the reads.' }],
+  files: [{ path: 'train.py', status: 'M', onMap: true, commits: ['bcd2345', 'abc1234'], added: [[1, 8], [21, 28], [40, 44]], defs: [
+    { name: 'fn0_0', start: 1, end: 8, state: 'changed', commits: ['abc1234'] }, { name: 'fn0_2', start: 21, end: 28, state: 'new', commits: ['bcd2345'] }, { name: 'helper', start: 40, end: 44, state: 'new', commits: ['working'] }] },
+  { path: 'model.py', status: 'M', onMap: true, commits: ['abc1234'], added: [[12, 12]], defs: [{ name: 'fn0_1', start: 11, end: 18, state: 'changed', commits: ['abc1234'] }] },
+  { path: 'extra/new.py', status: 'A', onMap: false, commits: ['working'], added: [[1, 5]], defs: [] }],
+};
+
+test('Branch: the side panel lists what changed on the map by job and stage (a click goes there), the commits (a click shows only what one touched), and what is not on the map', async () => {
+  const ctx = await deepMap();
+  try {
+    const shell = ctx.shell(), click = node => shell.dispatch('click', { target: node }), byBins = name => ctx.root.querySelectorAll('button').find(node => node.dataset?.bins === name);
+    click(byBins('branchMenu'));
+    ctx.view.receive({ type: 'map/branches', req: 0, current: 'feature/x', base: 'main', refs: [{ name: 'feature/x', kind: 'local' }, { name: 'main', kind: 'local' }] });
+    click(ctx.root.querySelector('.bn-branch-menu').querySelectorAll('button').find(node => node.dataset.ref === 'feature/x'));
+    ctx.view.receive({ ...TWO_COMMITS, req: ctx.posts.filter(post => post.type === 'map/branch').at(-1).req });
+    await sleep(10);
+    const panel = () => ctx.root.querySelector('.bn-branch-panel');
+    assert.equal(panel().hidden, true, 'closed until asked');
+    click(byBins('branchPanel'));
+    assert.equal(panel().hidden, false);
+    assert.match(text(panel()), /On the map.*Job 0.*3 steps.*Stage 0.*Step 0 of stage 0.*edited.*Step 1 of stage 0.*edited.*Step 2 of stage 0.*new/);
+    assert.match(text(panel()), /Commits · newest first.*bcd2345 Add the second step.*abc1234 Speed up the first step/);
+    assert.match(text(panel()), /Not on the map yet · 2.*extra\/new\.py.*new.*helper\(\) · train\.py.*new/);
+    // A commit: only what it touched, on the map and in the panel.
+    click(panel().querySelectorAll('button').find(node => node.dataset.short === 'bcd2345'));
+    assert.match(text(ctx.root.querySelector('.bn-branch-bar')), /Only bcd2345\s*show all/);
+    assert.match(text(panel()), /Step 2 of stage 0/); assert.doesNotMatch(text(panel()), /Step 0 of stage 0/);
+    assert.doesNotMatch(text(panel()), /Not on the map yet/, 'what is not on the map came from other work');
+    await ctx.probe().enter('stage:j0s0', { animate: false });
+    assert.match(text(ctx.binOf('step:train.py#fn0_2')), /New in branch/); assert.doesNotMatch(text(ctx.binOf('step:train.py#fn0_0')), /in branch/, 'another commit\'s step is not marked');
+    click(ctx.root.querySelector('.bn-branch-bar').querySelectorAll('button').find(node => node.dataset.bins === 'branchCommit'));
+    assert.match(text(ctx.binOf('step:train.py#fn0_0')), /Edited in branch/, 'show all again');
+    // A row goes to its step.
+    await ctx.probe().goUp(0);
+    click(panel().querySelectorAll('button').find(node => /Step 1 of stage 0/.test(text(node))));
+    await sleep(120);
+    assert.match(ctx.crumbs(), /Stage 0›fn0_1/);
+    click(byBins('branchPanel'));
+    assert.equal(panel().hidden, true);
+  } finally { ctx.done(); }
+});
+
+test('Branch: a pseudocode page marks the changed blocks and lines and names their commits; hovering it shows no commit card over the text', async () => {
+  const ctx = await deepMap();
+  try {
+    const shell = ctx.shell(), click = node => shell.dispatch('click', { target: node }), byBins = name => ctx.root.querySelectorAll('button').find(node => node.dataset?.bins === name);
+    click(byBins('branchMenu'));
+    ctx.view.receive({ type: 'map/branches', req: 0, current: 'feature/x', base: 'main', refs: [{ name: 'feature/x', kind: 'local' }, { name: 'main', kind: 'local' }] });
+    click(ctx.root.querySelector('.bn-branch-menu').querySelectorAll('button').find(node => node.dataset.ref === 'feature/x'));
+    ctx.view.receive({ ...TWO_COMMITS, req: ctx.posts.filter(post => post.type === 'map/branch').at(-1).req });
+    await ctx.probe().enter('stage:j0s0', { animate: false });
+    await ctx.probe().enter('step:model.py#fn0_1', { animate: false });
+    const asked = ctx.posts.filter(post => post.type === 'map/step').at(-1);
+    ctx.view.receive({ type: 'map/step', req: asked.req, part: 'j0', stage: 'j0s0', position: 3, rev: 1, file: 'model.py', symbol: 'fn0_1', range: [11, 18], current: true, kind: 'function', details: [],
+      sections: [{ title: 'fn0_1', startLine: 11, endLine: 18, pseudocode: 'PURPOSE: Count things.\nSTEPS:\n- Add one\n- Return it', lineMap: [[3, 12, 12], [4, 17, 18]] }] });
+    await sleep(5);
+    const sheet = ctx.root.querySelector('.bn-sheet');
+    const block = sheet.querySelector('.bn-section');
+    assert.ok(block.className.includes('br-sec'), 'the block is marked');
+    assert.match(text(block.querySelector('.bn-br-note')), /Edited in feature\/x: the marked lines changed.*abc1234\s*Speed up the first step/);
+    const lines = sheet.querySelectorAll('.bn-pline');
+    assert.deepEqual(lines.map(line => line.className.includes('br-line')), [false, false, true, false], 'only the line whose source changed');
+    assert.match(lines[2].getAttribute('title'), /changed in feature\/x/);
+    // Reading: the commit card stays away from the text.
+    shell.dispatch('pointerover', { target: lines[2] });
+    assert.equal(ctx.root.querySelector('.bn-branch-card').hidden, true);
+  } finally { ctx.done(); }
+});
+
+test('Branch: following your checkout compares the branch you have checked out, moves along when you check out another, and comes back after a reload', async () => {
+  const webState = { value: undefined, get() { return this.value; }, set(next) { this.value = next; } };
+  let ctx = await deepMap({ webState });
+  try {
+    const click = node => ctx.shell().dispatch('click', { target: node }), byBins = name => ctx.root.querySelectorAll('button').find(node => node.dataset?.bins === name);
+    click(byBins('branchMenu'));
+    ctx.view.receive({ type: 'map/branches', req: 0, current: 'feature/x', base: 'main', refs: [{ name: 'feature/x', kind: 'local' }, { name: 'feature/y', kind: 'local' }, { name: 'main', kind: 'local' }] });
+    click(byBins('branchFollow'));
+    const last = () => ctx.posts.filter(post => post.type === 'map/branch').at(-1);
+    assert.equal(last().ref, 'feature/x');
+    assert.deepEqual(webState.value.bins.branch, { ref: 'feature/x', base: 'main', follow: true });
+    ctx.view.receive({ type: 'map/branch', req: last().req, ref: 'feature/x', base: 'main', working: true, commits: [], files: [] });
+    assert.match(text(ctx.root.querySelector('.bn-branch-bar')), /feature\/x\s*into\s*main.*following checkout/);
+    // git checkout feature/y
+    ctx.view.receive({ type: 'map/head', req: 0, branch: 'feature/y' });
+    assert.equal(last().ref, 'feature/y', 'compares the new checkout');
+    assert.match(text(ctx.root.querySelector('.bn-branch-bar')), /feature\/y/);
+    // A detached checkout: nothing to follow, said plainly.
+    ctx.view.receive({ type: 'map/head', req: 0, branch: null });
+    assert.match(text(ctx.root.querySelector('.bn-branch-bar')), /Not on a branch/);
+    ctx.done();
+    // The map opens again: it asks which branch is checked out, and follows it.
+    ctx = await deepMap({ webState });
+    assert.ok(ctx.posts.some(post => post.type === 'map/branches'), 'asks which branch is checked out');
+    ctx.view.receive({ type: 'map/branches', req: 0, current: 'feature/z', base: 'main', refs: [{ name: 'feature/z', kind: 'local' }, { name: 'main', kind: 'local' }] });
+    assert.equal(ctx.posts.filter(post => post.type === 'map/branch').at(-1).ref, 'feature/z');
   } finally { ctx.done(); }
 });
 
