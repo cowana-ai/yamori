@@ -118,7 +118,15 @@ export async function hookCommand(): Promise<number> {
       /* best effort */
     }
   };
-  const cwd = typeof input?.cwd === 'string' && fs.existsSync(input.cwd) ? input.cwd : process.cwd();
+  const given = typeof input?.cwd === 'string' && fs.existsSync(input.cwd) ? input.cwd : process.cwd();
+  // The real path, as the project root is: Windows short names (RUNNER~1) would otherwise
+  // make every file look outside the project.
+  let cwd = given;
+  try {
+    cwd = fs.realpathSync.native(given);
+  } catch {
+    /* keep it as given */
+  }
   // Leave early, before loading anything, when there is nothing for Yamori here.
   if (event === 'PostToolUse') {
     const tool = String(input.tool_name || '');
@@ -185,7 +193,13 @@ function reader(root: string) {
 // shell's sed -n 'a,bp', head -n, tail -n, cat and nl, one command at a time.
 export function readRanges(input: any, root: string, cwd: string, lengthOf: (file: string) => number): ReadRange[] {
   const rel = (file: string) => {
-    const relative = path.relative(root, path.resolve(cwd, file));
+    let absolute = path.resolve(cwd, file);
+    try {
+      absolute = fs.realpathSync.native(absolute);
+    } catch {
+      /* a file that is gone: as given */
+    }
+    const relative = path.relative(root, absolute);
     return relative && !relative.startsWith('..') && !path.isAbsolute(relative)
       ? relative.split(path.sep).join('/')
       : undefined;

@@ -4,11 +4,14 @@
 // (CI and a test run it). Run after changing a lean tool: `npm run gen:tools`.
 import fs from 'node:fs';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 const CORE = path.join(import.meta.dirname, '..');
 const OUT = path.join(CORE, 'src', 'mcp', 'tools', 'manifest.ts');
-const { LEAN } = await import(path.join(CORE, 'src', 'mcp', 'tools', 'index.ts'));
-const { leanInputSchema } = await import(path.join(CORE, 'src', 'mcp', 'schema.ts'));
+// file:// URLs: Windows can't import an absolute path (D:\…) as is.
+const load = (...parts) => import(pathToFileURL(path.join(CORE, ...parts)).href);
+const { LEAN } = await load('src', 'mcp', 'tools', 'index.ts');
+const { leanInputSchema } = await load('src', 'mcp', 'schema.ts');
 
 const tools = LEAN.map((tool) => ({
   name: tool.name,

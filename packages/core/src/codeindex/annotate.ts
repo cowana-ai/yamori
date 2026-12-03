@@ -3,6 +3,7 @@
 // search with grep and then read around each hit; this puts that read in the grep's own
 // result (through a hook), so the step after it isn't needed.
 import crypto from 'node:crypto';
+import fs from 'node:fs';
 import path from 'node:path';
 import { relationsOf } from './answer.ts';
 import type { CodeIndex, Unit } from './store.ts';
@@ -17,6 +18,22 @@ const MAX_UNITS = 12;
 const MAX_BODIES = 3;
 const BODY_LINES = 80;
 
+// A path as the file system names it: on Windows a temp folder can be C:\Users\RUNNER~1 in
+// one place and C:\Users\runneradmin in another, and only the real form compares.
+const realCache = new Map<string, string>();
+export function realPath(file: string): string {
+  let real = realCache.get(file);
+  if (real === undefined) {
+    try {
+      real = fs.realpathSync.native(file);
+    } catch {
+      real = file;
+    }
+    realCache.set(file, real);
+  }
+  return real;
+}
+
 // file:line: or file:line- (rg, grep -n, git grep -n), or line: alone for a search in
 // one file (`defaultFile`). Paths are made relative to the project root.
 export function matchesIn(
@@ -26,7 +43,7 @@ export function matchesIn(
   const out: Match[] = [];
   const seen = new Set<string>();
   const relative = (file: string) => {
-    const absolute = path.resolve(cwd, file);
+    const absolute = realPath(path.resolve(cwd, file));
     const rel = path.relative(root, absolute);
     return rel && !rel.startsWith('..') && !path.isAbsolute(rel) ? rel.split(path.sep).join('/') : undefined;
   };
@@ -56,7 +73,12 @@ export function matchesIn(
 // The files a grep listed (files-with-matches mode), made relative to the root.
 export function filesIn(list: string[], { root, cwd }: { root: string; cwd: string }): string[] {
   return list
-    .map((file) => path.relative(root, path.resolve(cwd, file)).split(path.sep).join('/'))
+    .map((file) =>
+      path
+        .relative(root, realPath(path.resolve(cwd, file)))
+        .split(path.sep)
+        .join('/'),
+    )
     .filter((rel) => rel && !rel.startsWith('..'));
 }
 
