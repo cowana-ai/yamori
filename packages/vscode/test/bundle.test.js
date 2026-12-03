@@ -270,12 +270,7 @@ test('the bundle has no npm packages inside, activates like the source, and rend
       ].sort();
     const outputOf = (name) => Object.keys(metafile.outputs).find((output) => output.endsWith(name));
     assert.deepEqual(packagesIn(outputOf('dist/extension.js')), [], 'zero runtime npm dependencies in the extension');
-    assert.deepEqual(packagesIn(outputOf('dist/yamori.mjs')), [
-      'chokidar',
-      'commander',
-      'readdirp',
-      'zod',
-    ]);
+    assert.deepEqual(packagesIn(outputOf('dist/yamori.mjs')), ['chokidar', 'commander', 'readdirp', 'zod']);
     for (const output of Object.values(metafile.outputs)) {
       const external = [...new Set(output.imports.filter((item) => item.external).map((item) => item.path))];
       for (const id of external)
