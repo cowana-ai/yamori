@@ -6,9 +6,13 @@ import os from 'node:os';
 import path from 'node:path';
 
 export type HookAgent = 'claude' | 'codex';
-export type HookEvent = 'grep' | 'read';
-export const HOOK_EVENTS: readonly HookEvent[] = ['grep', 'read'];
+// grep and read answer the agent; edit tells the map which files changed (no answer).
+export type HookEvent = 'grep' | 'read' | 'edit';
+export const HOOK_EVENTS: readonly HookEvent[] = ['grep', 'read', 'edit'];
 export const DEFAULT_EVENTS: readonly HookEvent[] = HOOK_EVENTS;
+
+// Codex matches tool names by regex; apply_patch is also reported as Edit or Write.
+const codexMatcher = (names: string[]) => (names.length === 1 ? `^${names[0]}$` : `^(${names.join('|')})$`);
 
 export function settingsFile(agent: HookAgent, home = os.homedir()): string {
   return agent === 'claude' ? path.join(home, '.claude', 'settings.json') : path.join(home, '.codex', 'hooks.json');
@@ -28,7 +32,7 @@ export function withHooks(settings: any, agent: HookAgent, events: HookEvent[], 
   const next = settings && typeof settings === 'object' ? structuredClone(settings) : {};
   next.hooks = next.hooks && typeof next.hooks === 'object' ? next.hooks : {};
   const wanted: Record<string, any> = {
-    ...(events.includes('grep') || events.includes('read')
+    ...(events.length
       ? {
           PostToolUse: {
             matcher:
@@ -36,9 +40,13 @@ export function withHooks(settings: any, agent: HookAgent, events: HookEvent[], 
                 ? [
                     ...(events.includes('grep') ? ['Grep'] : []),
                     ...(events.includes('read') ? ['Read'] : []),
-                    'Bash',
+                    ...(events.includes('grep') || events.includes('read') ? ['Bash'] : []),
+                    ...(events.includes('edit') ? ['Edit', 'Write', 'MultiEdit', 'NotebookEdit'] : []),
                   ].join('|')
-                : '^Bash$',
+                : codexMatcher([
+                    ...(events.includes('grep') || events.includes('read') ? ['Bash'] : []),
+                    ...(events.includes('edit') ? ['apply_patch', 'Edit', 'Write'] : []),
+                  ]),
             hooks: [{ type: 'command', command, timeout: 30 }],
           },
         }

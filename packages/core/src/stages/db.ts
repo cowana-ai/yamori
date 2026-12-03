@@ -617,6 +617,8 @@ function openStageDb(file: any, { source }: { source?: string } = {}) {
   return db;
 }
 function closeStageDb(file: any) { const key = handleKey(file); open.get(key)?.close(); open.delete(key); }
+// Whether this process already holds the database open (its handle is shared).
+function isOpen(file: any) { return open.has(handleKey(file)); }
 
 export {
   behaviors,
@@ -625,6 +627,7 @@ export {
   StageDbUnavailable,
   openStageDb,
   closeStageDb,
+  isOpen,
   dbPath,
   available,
   dayOf,

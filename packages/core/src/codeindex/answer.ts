@@ -23,6 +23,9 @@ const GENERIC = new Set(
     ' ',
   ),
 );
+// Calls stay within one language family (TypeScript and JavaScript are one).
+const family = (lang: string) =>
+  /^(javascript|typescript|tsx|jsx|js|ts|mjs|cjs)$/i.test(lang || '') ? 'js' : String(lang || '').toLowerCase();
 const digest = (text: string) => crypto.createHash('sha256').update(text).digest('hex');
 const escapeName = (name: string) => name.replace(/[$]/g, '\\$');
 
@@ -63,7 +66,14 @@ export function relationsOf(unit: Unit, { index, sourceOf }: AnswerContext) {
     seen.add(key);
     const named = index
       .unitsNamed(name)
-      .filter((item) => item.kind !== 'constant' && item.kind !== 'block' && item.name === name && !item.test);
+      .filter(
+        (item) =>
+          item.kind !== 'constant' &&
+          item.kind !== 'block' &&
+          item.name === name &&
+          !item.test &&
+          family(item.lang) === family(unit.lang),
+      );
     let callee: Unit | undefined;
     if (receiver === 'self' || receiver === 'this' || receiver === 'cls')
       callee =
@@ -71,7 +81,12 @@ export function relationsOf(unit: Unit, { index, sourceOf }: AnswerContext) {
         named.find((item) => item.file === unit.file);
     else if (receiver)
       callee = named.length === 1 && !GENERIC.has(name.toLowerCase()) && name.length > 3 ? named[0] : undefined;
-    else callee = named.find((item) => item.file === unit.file) || (named.length <= 3 ? named[0] : undefined);
+    else {
+      // A bare call is a function (or a class), not some class's method: open() is the
+      // builtin, not Renderer.open.
+      const plain = named.filter((item) => item.kind !== 'method');
+      callee = plain.find((item) => item.file === unit.file) || (plain.length === 1 ? plain[0] : undefined);
+    }
     if (callee && !calls.some((item) => item.id === callee.id)) calls.push(callee);
   }
   const callers: string[] = [];

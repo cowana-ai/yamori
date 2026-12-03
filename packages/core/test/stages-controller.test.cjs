@@ -176,8 +176,10 @@ test('a save updates only the parts it touches, and the review lists changes acr
   const ctx = await setup();
   try {
     await ctx.send({ type: 'buildSystem' });
-    fs.appendFileSync(path.join(ctx.root, 'agents', 'email', 'run.py'), '\n\ndef retry(message):\n    return triage_loop()\n');
-    await ctx.screen.saved({ scheme: 'file', fsPath: path.join(ctx.root, 'agents', 'email', 'run.py') });
+    // A real change to a mapped step (replies sent twice), not just a new function.
+    const run = path.join(ctx.root, 'agents', 'email', 'run.py');
+    fs.writeFileSync(run, fs.readFileSync(run, 'utf8').replace('        reply(message, answer)\n', '        reply(message, answer)\n        reply(message, answer)\n'));
+    await ctx.screen.saved({ scheme: 'file', fsPath: run });
     await new Promise(resolve => setTimeout(resolve, 60)); await ctx.item.scheduler.running;
     assert.equal(ctx.calls.filter(prompt => /Code behind one stage changed/.test(prompt)).length, 0, 'marked at once; the model waits for quiet');
     assert.equal(ctx.screen.state(ctx.item).changes.background.waiting, true);
@@ -503,8 +505,9 @@ test('Your System says when the map no longer matches the code: edits in progres
     ctx.settings['stages.autoUpdate'] = false;
     assert.equal(ctx.screen.state(ctx.item).system.parts.some(part => part.stale), false);
     // An edit from outside the editor (the terminal agent) arrives the same way as a save.
-    fs.appendFileSync(path.join(ctx.root, 'agents', 'email', 'run.py'), '\n\ndef retry(message):\n    return triage_loop()\n');
-    await ctx.screen.saved({ scheme: 'file', fsPath: path.join(ctx.root, 'agents', 'email', 'run.py') });
+    const run = path.join(ctx.root, 'agents', 'email', 'run.py');
+    fs.writeFileSync(run, fs.readFileSync(run, 'utf8').replace('        reply(message, answer)\n', '        reply(message, answer)\n        reply(message, answer)\n'));
+    await ctx.screen.saved({ scheme: 'file', fsPath: run });
     assert.deepEqual([ctx.last().changes.pending, ctx.last().changes.auto], [1, false], 'the view hears about the edit at once');
     await new Promise(resolve => setTimeout(resolve, 60)); await ctx.item.scheduler.running;
     const state = ctx.screen.state(ctx.item);

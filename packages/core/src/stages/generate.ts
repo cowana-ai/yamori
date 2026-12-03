@@ -1051,6 +1051,7 @@ export {
   REFRESH_SCHEMA,
   slug,
   symbolsOf,
+  DEFS,
   pseudocodeFor,
   measureCoverage,
   workflowFiles,

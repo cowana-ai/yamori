@@ -5,6 +5,9 @@
 //                     the functions the matches are in, the likeliest ones whole; after a
 //                     read (Claude's Read, or sed -n/cat/head/tail/nl in a shell): who
 //                     calls what was read and what it calls, short callees whole
+//                     after an edit (Claude's Edit/Write/MultiEdit, Codex's apply_patch):
+//                     nothing for the agent; the map hears which files changed, through
+//                     a background worker (stages/mark.ts), editor open or not
 // The agent's own tool call says what it is after, so Yamori answers then, with what it
 // would look up next; code it has already read or been sent is never sent again. Prints nothing when it has nothing to add, and never
 // fails the agent's step: errors go to stderr, exit code 0.
@@ -16,6 +19,21 @@ const GREP_BUDGET_CHARS = 5000;
 const GREP_COMMAND = /(^|[\s;|&(])(rg|grep|egrep|ag|ack|git\s+grep)\s/;
 const READ_COMMAND = /(^|[\s;|&(])(sed|cat|head|tail|nl|bat|less)\s/;
 const READ_BUDGET_CHARS = 3000;
+const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'apply_patch']);
+
+// The files an edit tool changed: Claude's file_path (notebook_path), or the paths in a
+// Codex patch (*** Update File: / Add File: / Delete File: / Move to:).
+export function editedFiles(input: any): string[] {
+  const toolInput = input?.tool_input || {};
+  const out: string[] = [];
+  for (const key of ['file_path', 'notebook_path', 'path'])
+    if (typeof toolInput[key] === 'string') out.push(toolInput[key]);
+  for (const value of Object.values(toolInput))
+    if (typeof value === 'string')
+      for (const match of value.matchAll(/^\*\*\* (?:Update File|Add File|Delete File|Move to): (.+)$/gm))
+        out.push((match[1] as string).trim());
+  return [...new Set(out)];
+}
 
 async function readStdin(): Promise<string> {
   let text = '';
@@ -96,7 +114,17 @@ function sessionStore(home: string, id: unknown) {
 const reply = (event: string, context: string) =>
   `${JSON.stringify({ hookSpecificOutput: { hookEventName: event, additionalContext: context } })}\n`;
 
-export async function hookCommand(): Promise<number> {
+export async function hookCommand(argv: string[] = []): Promise<number> {
+  // The background worker an edit hook starts: `yamori hook --mark <root>`.
+  if (argv[0] === '--mark' && argv[1]) {
+    try {
+      const { runMarks } = await import('../stages/mark.ts');
+      await runMarks(argv[1]);
+    } catch (error) {
+      process.stderr.write(`yamori hook --mark: ${(error as Error)?.message ?? error}\n`);
+    }
+    return 0;
+  }
   let input: any;
   try {
     input = JSON.parse(await readStdin());
@@ -131,6 +159,32 @@ export async function hookCommand(): Promise<number> {
   if (event === 'PostToolUse') {
     const tool = String(input.tool_name || '');
     const command = String(input.tool_input?.command ?? '');
+    // An edit: queue its files for the map (a background worker does the rest) and leave.
+    if (EDIT_TOOLS.has(tool)) {
+      try {
+        const files = editedFiles(input);
+        if (!files.length) return 0;
+        const { findRoot } = await import('./project.ts');
+        const root = await findRoot(undefined, cwd);
+        const inside = files
+          .map((file) => {
+            let absolute = path.resolve(cwd, file);
+            try {
+              absolute = fs.realpathSync.native(absolute);
+            } catch {
+              /* a deleted file: as given */
+            }
+            return path.relative(root, absolute).split(path.sep).join('/');
+          })
+          .filter((rel) => rel && !rel.startsWith('..') && !path.isAbsolute(rel) && !rel.startsWith('.yamori/'));
+        const { queueMarks } = await import('../stages/mark.ts');
+        const started = queueMarks(root, inside);
+        log(0, `queued ${inside.length} for the map${started ? ', worker started' : ''}`);
+      } catch (error) {
+        log(0, `error: ${(error as Error)?.message ?? error}`);
+      }
+      return 0;
+    }
     const shell = tool === 'Bash' && (GREP_COMMAND.test(` ${command}`) || READ_COMMAND.test(` ${command}`));
     if (!(tool === 'Grep' || tool === 'Read' || shell)) {
       log(0, 'not a search or read');

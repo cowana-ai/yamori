@@ -572,7 +572,11 @@ const TWO_COMMITS = {
   files: [{ path: 'train.py', status: 'M', onMap: true, commits: ['bcd2345', 'abc1234'], added: [[1, 8], [21, 28], [40, 44]], defs: [
     { name: 'fn0_0', start: 1, end: 8, state: 'changed', commits: ['abc1234'] }, { name: 'fn0_2', start: 21, end: 28, state: 'new', commits: ['bcd2345'] }, { name: 'helper', start: 40, end: 44, state: 'new', commits: ['working'] }] },
   { path: 'model.py', status: 'M', onMap: true, commits: ['abc1234'], added: [[12, 12]], defs: [{ name: 'fn0_1', start: 11, end: 18, state: 'changed', commits: ['abc1234'] }] },
-  { path: 'extra/new.py', status: 'A', onMap: false, commits: ['working'], added: [[1, 5]], defs: [] }],
+  { path: 'extra/new.py', status: 'A', onMap: false, commits: ['working'], added: [[1, 5]], defs: [] },
+  // Never on the map: counted apart, not listed as missing.
+  { path: 'README.md', status: 'M', onMap: false, commits: ['working'], added: [[1, 2]], defs: [] },
+  { path: 'tests/test_train.py', status: 'M', onMap: false, commits: ['working'], added: [[1, 2]], defs: [] },
+  { path: 'docs/guide.md', status: 'A', onMap: false, commits: ['working'], added: [[1, 2]], defs: [] }],
 };
 
 test('Branch: the side panel lists what changed on the map by job and stage (a click goes there), the commits (a click shows only what one touched), and what is not on the map', async () => {
@@ -591,6 +595,8 @@ test('Branch: the side panel lists what changed on the map by job and stage (a c
     assert.match(text(panel()), /On the map.*Job 0.*3 steps.*Stage 0.*Step 0 of stage 0.*edited.*Step 1 of stage 0.*edited.*Step 2 of stage 0.*new/);
     assert.match(text(panel()), /Commits · newest first.*bcd2345 Add the second step.*abc1234 Speed up the first step/);
     assert.match(text(panel()), /Not on the map yet · 2.*extra\/new\.py.*new.*helper\(\) · train\.py.*new/);
+    assert.doesNotMatch(text(panel()), /README\.md|test_train\.py/, 'docs and tests are not listed as missing from the map');
+    assert.match(text(panel()), /Also changed, not part of the map: 2 docs, 1 test\./);
     // A commit: only what it touched, on the map and in the panel.
     click(panel().querySelectorAll('button').find(node => node.dataset.short === 'bcd2345'));
     assert.match(text(ctx.root.querySelector('.bn-branch-bar')), /Only bcd2345\s*show all/);

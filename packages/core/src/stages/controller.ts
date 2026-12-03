@@ -29,6 +29,7 @@ import { fsWatcher, NOTHING } from '../host/watcher.ts';
 import { patchBlocks } from '../project/patch-blocks.ts';
 import project from '../project/graph.cjs';
 import * as branches from './branch.ts';
+import { gitRenames, reconcileMap, triageStale } from './reconcile.ts';
 
 // ui: the editor's questions and navigation (host Ui); trust: workspace trust;
 // watcher: file watching (host WatcherFactory). The VS Code adapters supply all three.
@@ -452,6 +453,44 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
       stages.fileChanged(db, file, record.hash, stages.codeOf(record, text));
     }
   }
+  // The map made true to the code with no model call (stages/reconcile.ts): steps follow
+  // their functions within and across files, gone files leave, and functions a mapped step
+  // newly calls are queued for the next update. `files`: after a save, only growth from
+  // those files is looked for, and git is not asked about renames (the last answer is reused).
+  async function reconcile(item: any, files?: string[]) {
+    const db = dbFor(item, false), graph = item.entry.graph;
+    if (!db || !graph || db.readOnly) return undefined;
+    if (!files) {
+      const renames = new Map<string, string>();
+      for (const base of new Set(db.workflows().map((workflow: any) => workflow.base_sha).filter(Boolean)))
+        for (const [from, to] of await gitRenames(item.root, base as string)) renames.set(from, to);
+      item.renames = renames;
+    }
+    // A file's text at a base commit, read once per map session (git, no model).
+    const atBase = (item.atBase ||= new Map<string, Promise<string | undefined>>());
+    const existedAtBase = async (workflowId: string, file: string, symbol: string) => {
+      const base = db.workflow(workflowId)?.base_sha;
+      if (!base || !map.readAtCommit) return true;
+      const key = base + ':' + file;
+      if (!atBase.has(key)) atBase.set(key, map.readAtCommit(item.entry, base, file).catch(() => undefined));
+      const text = await atBase.get(key);
+      if (typeof text !== 'string') return false;
+      const found = map.findDefinition ? await map.findDefinition(file, text, symbol).catch(() => undefined) : undefined;
+      return found ? true : new RegExp('(?:def|function|class|func)\\s+' + symbol.replace(/[$]/g, '\\$') + '\\b').test(text);
+    };
+    try {
+      const readText = (file: string) => textOf(item, file);
+      const result = await reconcileMap({
+        db, graph, explanations: item.entry.explanations, readText, exists: (file: string) => fs.existsSync(path.join(item.root, file)),
+        renames: item.renames || new Map(), existedAtBase, ...(files ? { files: new Set(files) } : {}),
+      });
+      // Stages whose code changed only in comments or names: current again, no model.
+      const triaged = triageStale({ db, graph, readText });
+      const stale = result.stale.filter((id: string) => db.staleStages(id).length);
+      if (stale.length) queueAuto(item, stale);
+      return { ...result, stale, cleared: triaged.cleared };
+    } catch { return undefined; }
+  }
   // A pending change you have committed since it was recorded is kept: approved, with
   // "Committed in abc1234" as its note. Its files must read the same on disk as at HEAD,
   // and HEAD must have moved on from the commit it was recorded at (a descendant of it,
@@ -514,6 +553,10 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
     if (stageId) item.open = stageId;
     // A map made before step code gets its baseline from files that have not changed.
     try { const db = dbFor(item, false); if (db && entry.graph) stages.backfillStepCode(db, entry.graph); } catch { /* Marks fall back to whole files. */ }
+    // Follow moved functions, then mark what changed while the map was closed (an agent
+    // or git working with the editor shut), so no change waits for the next save.
+    await reconcile(item);
+    try { markChanged(item); } catch { /* The next save marks it. */ }
     // Parts already marked when the map opens are updated in the background too.
     try {
       const db = dbFor(item, false), stale = db ? db.workflows().map((part: any) => part.id).filter((id: any) => db.staleStages(id).length) : [];
@@ -972,6 +1015,7 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
   }
   async function updateChanged(item: any, { trigger, stageId, signal, workflows, quiet = false }: any = {}) {
     const db = dbFor(item), entry = item.entry;
+    await reconcile(item);
     markChanged(item);
     const targets = workflows || db.workflows().map((workflow: any) => workflow.id).filter((id: any) => db.staleStages(id).length);
     if (!targets.length) { sync(item); item.notice = 'Everything is up to date: no code changed since the last update.' + syncLine(item); return { calls: 0 }; }
@@ -1035,6 +1079,11 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
     sync(item);
     post(item);
     if (signal.aborted) return;
+    // Lines, moves, functions a step in these files newly calls, and stages whose change
+    // was only comments or names (no git, no model).
+    const reconciled = await reconcile(item, files);
+    for (const id of reconciled?.stale || []) affected.add(id);
+    for (const id of [...affected]) if (!db.staleStages(id as string).length) affected.delete(id);
     for (const file of files) if (pseudocodeDue(item, file)) item.auto.files.add(file);
     if (!affected.size && !item.auto.files.size) return;
     queueAuto(item, [...affected] as string[]);

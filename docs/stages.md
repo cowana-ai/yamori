@@ -111,6 +111,25 @@ After you save a file, Yamori compares its content hash. Only steps with code in
 - `yamori.stages.autoUpdate` (default on): turn off to wait for **Update**.
 - **AI use** (top right) lists every call today: what it was for, model, input, cached and output tokens, and cost.
 
+### Keeping the map true to the code, with no AI
+
+Before any of that, Yamori fixes what it can by itself, each time the map opens and after every settled save:
+
+- **Lines.** A step whose function moved within its file points at its new lines.
+- **Moves and renames.** A step whose function left its file (a renamed module, a split) follows it, found by git's rename detection or by its unchanged code. Its stage is marked only if the code itself changed.
+- **Gone files.** A deleted file no step uses leaves the map's file list.
+- **New code joins.** Some new functions join a stage with no AI call:
+  - A function a mapped step newly calls joins that step's stage, right after it.
+  - A new command or route beside mapped ones joins its nearest neighbour's stage. That covers a decorated function such as `@app.command`, or a public function in a workflow's entry file.
+
+  The step's words come from the function's saved pseudocode, else its docstring, else its name. A function that already existed when the map was made was left out on purpose and is never added. Private helpers, one- or two-liners and nested closures stay inside their caller's step.
+- **Comment-only changes.** A stage whose steps changed only in comments, docstrings or a renamed local name or parameter is current again, with no AI call.
+- **Edits made while the map was closed.** An agent or git changing files with the editor shut marks the right stages when the map opens.
+
+With `yamori hook install` (or **Connect agents**), Claude Code's and Codex's edits reach the map as they happen, through the same steps, even with VS Code closed. A background worker does it, so the agent waits for nothing and gets no extra tokens.
+
+**Compare a branch** lists what the branch changed that is not on the map. Docs, tests and config are never on the map, so they are counted in one line instead of being listed.
+
 Changing the AI model or Yamori's prompts does not redo the map by itself.
 
 ## Agents (MCP)

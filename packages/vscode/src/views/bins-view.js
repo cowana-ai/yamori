@@ -2445,12 +2445,24 @@ function createBinsView(env) {
   function branchCounts() {
     const b = data.branch, defs = (b?.files || []).flatMap(file => file.defs || []), added = defs.filter(def => def.state === 'new').length;
     const inFocus = list => !ui.branchCommit || (list || []).includes(ui.branchCommit);
-    const offMap = (b?.files || []).filter(file => !file.onMap && file.status !== 'D' && inFocus(file.commits));
+    // Docs, tests and config are never on the map: counted apart, so the list says only
+    // what the map is missing.
+    const offAll = (b?.files || []).filter(file => !file.onMap && file.status !== 'D' && inFocus(file.commits));
+    const notMapped = file => notMapKind(file.path);
+    const offMap = offAll.filter(file => !notMapped(file)), offOther = offAll.filter(notMapped);
     const stepRefs = new Set(Object.values(data.steps).flatMap(payload => Object.values(payload?.stages || {}).flat().map(row => payload.files[row.f] + '#' + row.symbol)));
     const newOff = (b?.files || []).filter(file => file.onMap).flatMap(file => (file.defs || []).filter(def => def.state === 'new' && !stepRefs.has(file.path + '#' + def.name) && inFocus(def.commits)).map(def => ({ file, def })));
     // Changes not committed yet (only on the branch checked out).
     const uncommitted = (b?.files || []).some(file => (file.commits || []).includes('working') || (file.defs || []).some(def => def.commits.includes('working')));
-    return { added, changed: defs.length - added, offMap, newOff, uncommitted };
+    return { added, changed: defs.length - added, offMap, newOff, offOther, uncommitted };
+  }
+  // What a changed file is when the map never shows it: 'docs', 'tests' or 'config'.
+  function notMapKind(file) {
+    const name = String(file || '').toLowerCase();
+    if (/(^|\/)(tests?|__tests__|specs?)\/|(^|\/)test_[^/]*$|_test\.[^/.]+$|\.(test|spec)\.[^/.]+$|(^|\/)conftest\.py$/.test(name)) return 'tests';
+    if (/\.(md|mdx|markdown|txt|rst|adoc)$/.test(name) || /(^|\/)(readme|changelog|license|contributing)(\.|$)/.test(name)) return 'docs';
+    if (/\.(json|ya?ml|toml|ini|cfg|lock|env|csv|tsv|svg|png|jpe?g|gif)$/.test(name) || /(^|\/)(\.[^/]+|dockerfile|makefile)$/.test(name)) return 'config';
+    return '';
   }
   function drawBranchBar() {
     const b = data.branch;
@@ -2493,7 +2505,7 @@ function createBinsView(env) {
       }).filter(Boolean);
       return stages.length ? { part, stages } : undefined;
     }).filter(Boolean);
-    const { offMap, newOff } = branchCounts();
+    const { offMap, newOff, offOther } = branchCounts();
     const onMap = jobs.length ? jobs.map(({ part, stages }) => h('details', { class: 'bn-bp-job', open: true },
       h('summary', {}, h('b', {}, part.name || part.id), h('span', { class: 'bn-muted' }, plural(stages.reduce((n, entry) => n + entry.marked.length, 0), 'step'))),
       ...stages.map(({ stage, marked }) => h('div', { class: 'bn-bp-stage' },
@@ -2509,7 +2521,8 @@ function createBinsView(env) {
       h('div', { class: 'bn-fc-sec' }, 'On the map'), ...onMap,
       commits.length ? h('div', { class: 'bn-fc-sec' }, 'Commits · newest first') : undefined,
       commits.length ? h('p', { class: 'bn-muted bn-bp-hint' }, 'Pick one to see only what it touched.') : undefined, ...commits,
-      off.length ? h('div', { class: 'bn-fc-sec' }, 'Not on the map yet · ' + off.length) : undefined, ...off.slice(0, 40)].filter(Boolean));
+      off.length ? h('div', { class: 'bn-fc-sec' }, 'Not on the map yet · ' + off.length) : undefined, ...off.slice(0, 40),
+      offOther.length ? h('p', { class: 'bn-muted bn-bp-hint', title: offOther.map(file => file.path).join('\n') }, 'Also changed, not part of the map: ' + ['docs', 'tests', 'config'].map(kind => [kind, offOther.filter(file => notMapKind(file.path) === kind).length]).filter(([, n]) => n).map(([kind, n]) => n + ' ' + (n === 1 ? kind.replace(/s$/, '') : kind)).join(', ') + '.') : undefined].filter(Boolean));
   }
   // The commits behind a marked bin: on hover or keyboard focus, beside it.
   const itemOfBin = key => (ui.frame?.frame?.layout.kids || []).find(kid => kid.item.key === key)?.item || (ui.frame?.frame?.node?.key === key ? ui.frame.frame.item || ui.frame.frame.node : undefined);

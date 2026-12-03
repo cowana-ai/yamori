@@ -93,7 +93,7 @@ export function hookInstallCommand(argv: string[]): number {
           .filter(Boolean)
       : [...HOOK_EVENTS];
   if (!events.length || events.some((event) => !HOOK_EVENTS.includes(event as HookEvent))) {
-    process.stderr.write('yamori hook install: --events is grep, read or grep,read.\n');
+    process.stderr.write('yamori hook install: --events is a list of grep, read and edit.\n');
     return 2;
   }
   try {
