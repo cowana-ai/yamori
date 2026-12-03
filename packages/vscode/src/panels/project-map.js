@@ -934,12 +934,18 @@ module.exports = function projectMapPanel({ engine, vscode, setting, cliPathFor,
       await savePlanNow(entry); post(entry);
     }
     async function refreshNative(entry, force = false, quiet = false) {
-      if (entry.planBusy || entry.nativeRefreshing || !force && Date.now() - (entry.nativeRefreshAt || 0) < 3000) return;
+      // A sync you asked for while a background refresh is reading waits for it, then reads
+      // again (it used to return, so the sync did nothing).
+      if (entry.nativeRefreshing) { if (!force) return; await entry.nativeRefreshing.catch(() => {}); }
+      if (entry.planBusy || !force && Date.now() - (entry.nativeRefreshAt || 0) < 3000) return;
       const provider = planningProvider(), session = projectConversation(entry).sessions[provider]; if (!session?.linked) return;
-      entry.nativeRefreshing = true; entry.nativeRefreshAt = Date.now();
-      try { const loaded = await nativeSessions.read(provider, session.id, entry.root.fsPath, cliPathFor(api, provider)); if (!entry.planBusy) await importNative(entry, loaded); }
-      catch (error) { if (force && !quiet) { entry.planError = error.message; post(entry); } }
-      finally { entry.nativeRefreshing = false; }
+      entry.nativeRefreshAt = Date.now();
+      const run = (async () => {
+        try { const loaded = await nativeSessions.read(provider, session.id, entry.root.fsPath, cliPathFor(api, provider)); if (!entry.planBusy) await importNative(entry, loaded); }
+        catch (error) { if (force && !quiet) { entry.planError = error.message; post(entry); } }
+      })();
+      entry.nativeRefreshing = run;
+      try { await run; } finally { if (entry.nativeRefreshing === run) entry.nativeRefreshing = undefined; }
     }
     async function handoff(entry) {
       if (entry.planBusy) return;
