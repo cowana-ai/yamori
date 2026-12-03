@@ -10,7 +10,8 @@
 //     it; a new entry next to mapped ones (a public function in the workflow's entry
 //     file, or a decorated one such as @app.command in a step's file) joins its nearest
 //     mapped neighbour's stage. With no model call: its text comes from its saved pseudocode, else its docstring,
-//     else its name in words (a draft the next update or the local model rewrites). A
+//     else its name in words (a draft the next update or the local model rewrites; see
+//     drafted.ts). A
 //     function is added once; one the map left out on purpose (it existed when the map was
 //     made) never is.
 // Cheap enough to run on every map open and after every settled save.
@@ -18,6 +19,7 @@ import { execFile } from 'node:child_process';
 import crypto from 'node:crypto';
 import graphModule from '../project/graph.cjs';
 import { describeChange } from '../watch/diff.ts';
+import { type DraftSource, recordDrafts } from './drafted.ts';
 import { codeOf, DEFS, pseudocodeFor, symbolsOf } from './generate.ts';
 
 const { isTest } = graphModule as any;
@@ -156,12 +158,12 @@ const readJson = (db: any, key: string, fallback: any) => {
 
 // An added step's text, free: its saved pseudocode's first block title, else the first
 // sentence of its docstring or leading comment, else its name in words.
-function draftText(def: Def, lines: string[] | undefined, graph: any, explanations: any): string {
+function draftText(def: Def, lines: string[] | undefined, graph: any, explanations: any): { text: string; from: DraftSource } {
   const clip = (text: string) => (text.length > WHAT_MAX ? `${text.slice(0, WHAT_MAX - 1).trimEnd()}…` : text);
   try {
     const saved = pseudocodeFor(graph, explanations, def.file, def.name, lines?.join('\n'));
     const title = saved?.text && /^## (.+)$/m.exec(saved.text)?.[1];
-    if (title) return clip(title.trim());
+    if (title) return { text: clip(title.trim()), from: 'pseudocode' };
   } catch {
     /* no pseudocode */
   }
@@ -176,7 +178,7 @@ function draftText(def: Def, lines: string[] | undefined, graph: any, explanatio
         .map((line) => line.replace(/^\s*(#|\/\/)\s?/, ''))
         .join(' ');
     const sentence = doc?.trim().split(/(?<=[.!?])\s|\n\s*\n/)[0]?.replace(/\s+/g, ' ').trim();
-    if (sentence && sentence.length > 8) return clip(sentence.replace(/\.$/, ''));
+    if (sentence && sentence.length > 8) return { text: clip(sentence.replace(/\.$/, '')), from: 'docstring' };
   }
   const words = def.name
     .replace(/^_+/, '')
@@ -184,7 +186,7 @@ function draftText(def: Def, lines: string[] | undefined, graph: any, explanatio
     .replace(/[_-]+/g, ' ')
     .toLowerCase()
     .trim();
-  return clip(words ? words.charAt(0).toUpperCase() + words.slice(1) : def.name);
+  return { text: clip(words ? words.charAt(0).toUpperCase() + words.slice(1) : def.name), from: 'name' };
 }
 
 export async function reconcileMap(options: ReconcileOptions): Promise<ReconcileResult> {
@@ -336,7 +338,7 @@ export async function reconcileMap(options: ReconcileOptions): Promise<Reconcile
     }
     let changedMeta = firstRun;
     const perStage = new Map<string, number>();
-    const inserts = new Map<string, { after: any; callee: Def; what: string }[]>();
+    const inserts = new Map<string, { after: any; callee: Def; what: string; from: DraftSource }[]>();
     for (const { step, callee } of found) {
       const key = `${callee.file}#${callee.name}`;
       // What existed when the map was made was left out on purpose: never added. (Without
@@ -358,7 +360,8 @@ export async function reconcileMap(options: ReconcileOptions): Promise<Reconcile
       onMap.add(key);
       changedMeta = true;
       const list = inserts.get(step.stage_id) || [];
-      list.push({ after: step, callee, what: draftText(callee, linesOf(callee.file), graph, explanations) });
+      const draft = draftText(callee, linesOf(callee.file), graph, explanations);
+      list.push({ after: step, callee, what: draft.text, from: draft.from });
       inserts.set(step.stage_id, list);
     }
     if (inserts.size)
@@ -391,6 +394,12 @@ export async function reconcileMap(options: ReconcileOptions): Promise<Reconcile
             if (lines) db.setStepCode(id, item.callee.file, item.callee.name, stepHash(lines.slice(item.callee.start - 1, item.callee.end)), lines.slice(item.callee.start - 1, item.callee.end).join('\n'));
             result.added.push({ workflow: id, stage: stageId, file: item.callee.file, symbol: item.callee.name, calledBy: item.after.symbol });
           }
+          // Each is a draft: the local agent may reword it, until a refresh or the founder does.
+          recordDrafts(
+            db,
+            id,
+            list.map((item) => ({ file: item.callee.file, symbol: item.callee.name, what: item.what, from: item.from, caller: `${item.after.file}#${item.after.symbol}` })),
+          );
         }
       });
     if (changedMeta) db.setMeta(knownKey, JSON.stringify([...known].slice(-5000)));

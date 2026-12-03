@@ -25,7 +25,8 @@ import type { WatchStore } from './store.ts';
 import type { ToolHost } from './tools.ts';
 
 export const MAX_ATTEMPTS = 3;
-export type ItemKind = 'patch' | 'draft' | 'improve' | 'mst' | 'check' | 'survivors';
+// step: a map step's drafted text, worded by the local model (step-text.ts).
+export type ItemKind = 'patch' | 'draft' | 'step' | 'improve' | 'mst' | 'check' | 'survivors';
 // The status words (§6): words only, hidden when quiet.
 export type ActivityWord = 'Thinking' | 'Reading' | 'Drafting' | 'Checking' | 'Giving up';
 
