@@ -7,20 +7,16 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { answer as answerFind, CALLEE_LINES, SECOND_LINES, TOP_LINES } from './codeindex/answer.ts';
+import { CodeIndex } from './codeindex/store.ts';
 import { readProjectConfig } from './config/user-config.ts';
 import engine from './engine/engine.cjs';
 import { asYamoriError, NO_MAP_HINT, YamoriError } from './errors.ts';
 import { createNodeHost } from './host/node-host.ts';
 import type { Host } from './host/types.ts';
 import { cacheDir, configure } from './paths.ts';
-import { rank, relationsOf, relevance, span, unitsOf } from './project/find.ts';
-
-// find v2 line budgets: the top hit, a short second hit, and each callee shown with code.
-const TOP_LINES = 150,
-  SECOND_LINES = 60,
-  CALLEE_LINES = 60;
-
 import { planBlockRefresh } from './project/block-refresh.ts';
+import { rank, relationsOf, relevance, span, unitsOf } from './project/find.ts';
 import graphModule from './project/graph.cjs';
 import { patchBlocks } from './project/patch-blocks.ts';
 import { render } from './prompts/index.ts';
@@ -295,6 +291,86 @@ export async function openYamori(options: OpenOptions): Promise<Yamori> {
     });
   };
 
+  // --- the code index (codeindex/): every function in the project, kept current by
+  // file size and time; find searches it instead of the map's first 500 files ---
+  let codeIndex: CodeIndex | undefined;
+  let codeIndexFailed = false;
+  // Paths a watcher reported since the last refresh. Without a watcher (the CLI, the
+  // extension's own calls) every find checks the folder, at most once a second.
+  const pendingPaths = new Set<string>();
+  let watched = false;
+  let lastFullCheck = 0;
+  const FULL_CHECK_MS = 60_000;
+  async function freshCodeIndex(): Promise<CodeIndex | undefined> {
+    if (codeIndexFailed || !CodeIndex.available()) return undefined;
+    try {
+      codeIndex ||= CodeIndex.open({
+        root,
+        dir: storeDir,
+        ...(options.assetsDir ? { assets: path.join(options.assetsDir, 'tree-sitter') } : {}),
+      });
+      const now = Date.now();
+      if (now - lastFullCheck > (watched ? FULL_CHECK_MS : 1000)) {
+        pendingPaths.clear();
+        lastFullCheck = now;
+        await codeIndex.refresh();
+      } else if (pendingPaths.size) {
+        const paths = [...pendingPaths];
+        pendingPaths.clear();
+        await codeIndex.refresh(paths);
+      }
+      codeIndex.setProse(proseKey(), {
+        get steps() {
+          return allSteps();
+        },
+        get sections() {
+          return proseSections();
+        },
+      });
+      return codeIndex;
+    } catch (error) {
+      host.logger.warn(`code index unavailable: ${(error as Error)?.message ?? error}`);
+      codeIndexFailed = true;
+      codeIndex?.close();
+      codeIndex = undefined;
+      return undefined;
+    }
+  }
+  // Steps and pseudocode change when their files do: a key of sizes and times.
+  const statKey = (file: string) => {
+    const stat = fs.statSync(file, { throwIfNoEntry: false });
+    return stat ? `${stat.size}:${stat.mtimeMs}` : '-';
+  };
+  const proseKey = () =>
+    [
+      statKey(path.join(storeDir, STORE_FILES.explanations)),
+      statKey(dbPath(root)),
+      statKey(`${dbPath(root)}-wal`),
+    ].join('|');
+  // explanations.json, parsed once per change.
+  let explanationsCache: { key: string; value: any } | undefined;
+  function cachedExplanations(): any {
+    const key = statKey(path.join(storeDir, STORE_FILES.explanations));
+    if (explanationsCache?.key !== key) explanationsCache = { key, value: explanations() };
+    return explanationsCache.value;
+  }
+  function proseSections() {
+    const out: { file: string; start: number; end: number; title?: string; pseudocode?: string }[] = [];
+    for (const [file, saved] of Object.entries<any>(cachedExplanations())) {
+      const view = saved?.logic || saved?.overview;
+      for (const section of view?.sections || [])
+        if (Number.isInteger(section?.startLine))
+          out.push({
+            file,
+            start: section.startLine,
+            end: section.endLine ?? section.startLine,
+            title: section.title,
+            pseudocode: section.pseudocode,
+          });
+    }
+    return out;
+  }
+
   const project: ProjectApi = {
     scan: () => scan(),
     // find v2 (agent optimization spec, item 1): one call that ends the search. The top hit
@@ -303,6 +379,75 @@ export async function openYamori(options: OpenOptions): Promise<Yamori> {
     // gap-free, hashed, and says whether it is complete.
     async find(query, { limit = 5, code = true, also = [] } = {}) {
       if (typeof query !== 'string' || !query.trim()) throw new YamoriError('not_found', 'Give a question or a name.');
+      const queries = [query, ...(Array.isArray(also) ? also : [])]
+        .filter((item) => typeof item === 'string' && item.trim())
+        .slice(0, 3);
+      const index = await freshCodeIndex();
+      if (index) {
+        const lines = new Map<string, string[] | undefined>();
+        const sourceOf = (file: string) => {
+          if (!lines.has(file)) {
+            let text: string[] | undefined;
+            try {
+              text = readText(relativeInside(file)).split('\n');
+            } catch {
+              text = undefined;
+            }
+            lines.set(file, text);
+          }
+          return lines.get(file);
+        };
+        return answerFind({ index, sourceOf, explanations: cachedExplanations() }, queries, { limit, code });
+      }
+      return legacyFind(queries, { limit, code });
+    },
+    async readSource(file, range) {
+      const rel = relativeInside(file);
+      const text = readText(rel);
+      if (!range) return text;
+      const lines = text.split('\n');
+      const from = Math.max(1, Math.min(range.start, lines.length));
+      const to = Math.max(from, Math.min(range.end, lines.length));
+      return lines.slice(from - 1, to).join('\n');
+    },
+    async outline(file) {
+      const index = await freshCodeIndex();
+      const wanted = String(file || '')
+        .trim()
+        .replace(/^\.\//, '');
+      if (!index || !wanted) return undefined;
+      const paths = index.allPaths();
+      const rel = paths.includes(wanted)
+        ? wanted
+        : paths.filter((item) => item.endsWith(`/${wanted}`)).sort((a, b) => a.length - b.length)[0];
+      if (!rel) return undefined;
+      return {
+        file: rel,
+        lines: index.fileInfo(rel)?.lines ?? 0,
+        units: index
+          .unitsIn(rel)
+          .map((unit) => ({
+            label: unit.label,
+            kind: unit.kind,
+            lines: [unit.start, unit.end] as [number, number],
+            sig: unit.sig,
+          })),
+      };
+    },
+    noteChanges(paths) {
+      if (!Array.isArray(paths)) return;
+      watched = true;
+      for (const item of paths) if (typeof item === 'string') pendingPaths.add(item);
+    },
+  };
+
+  // find before the code index, for a Node without node:sqlite: ranks the map's units
+  // (the first 500 files) in memory.
+  async function legacyFind(
+    queries: string[],
+    { limit = 5, code = true }: { limit?: number; code?: boolean },
+  ): Promise<{ hits: FindHit[]; more: number; confidence: 'high' | 'low'; check?: string }> {
+    {
       const graph = await currentGraph();
       const lines = new Map<string, string[] | undefined>();
       const sourceOf = (file: string) => {
@@ -319,9 +464,6 @@ export async function openYamori(options: OpenOptions): Promise<Yamori> {
       };
       const known = explanations();
       const steps = allSteps();
-      const queries = [query, ...(Array.isArray(also) ? also : [])]
-        .filter((item) => typeof item === 'string' && item.trim())
-        .slice(0, 3);
       const ranked = queries.map((item) =>
         rank({ graph, explanations: known, steps, sourceOf, query: item, limit: 10 }),
       );
@@ -431,17 +573,8 @@ export async function openYamori(options: OpenOptions): Promise<Yamori> {
         } as FindHit;
       });
       return { hits: out, more: Math.max(0, merged.length - wanted), confidence, ...(check ? { check } : {}) };
-    },
-    async readSource(file, range) {
-      const rel = relativeInside(file);
-      const text = readText(rel);
-      if (!range) return text;
-      const lines = text.split('\n');
-      const from = Math.max(1, Math.min(range.start, lines.length));
-      const to = Math.max(from, Math.min(range.end, lines.length));
-      return lines.slice(from - 1, to).join('\n');
-    },
-  };
+    }
+  }
 
   const explain: ExplainApi = {
     async get(file, opts = {}) {
@@ -957,6 +1090,8 @@ export async function openYamori(options: OpenOptions): Promise<Yamori> {
     events,
     async close() {
       for (const handle of [...subscriptions]) handle.dispose();
+      codeIndex?.close();
+      codeIndex = undefined;
     },
   };
 }

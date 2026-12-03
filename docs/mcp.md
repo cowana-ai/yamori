@@ -45,7 +45,7 @@ Answer fields: `file`, `status`, `lang`, `tokens`, `blocks`, `block`, `more`, `h
 
 ### `find`
 
-For "where is X / how does Y work", before grep: whole functions as current numbered lines, key callees, callers. complete means don't re-open it.
+Where is X, how does Y work: before grep. Whole functions as current numbered lines, callers, key callees; complete = no re-read. Path: its outline.
 
 *read-only, no model call* · answer budget: code 3500, brief 400 tokens
 

@@ -28,6 +28,12 @@ export async function run(argv: string[]): Promise<void> {
     await main(argv.slice(1));
     return;
   }
+  // `yamori find` is called by agents in a loop: straight to the search, no command line.
+  if (command === 'find' && !argv.includes('--help') && !argv.includes('-h')) {
+    const { findCommand } = await import('./cli/find.ts');
+    process.exitCode = await findCommand(argv.slice(1));
+    return;
+  }
   const { runCli } = await import('./cli/program.ts');
   process.exitCode = await runCli(argv, {
     stdout: process.stdout,

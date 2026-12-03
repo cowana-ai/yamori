@@ -255,7 +255,8 @@ test('the bundle has no npm packages inside, activates like the source, and rend
     await fs.copyFile(path.join(PACKAGE_DIR, 'package.json'), path.join(pkg, 'package.json'));
     await copyDir(path.join(PACKAGE_DIR, 'media'), path.join(pkg, 'media'));
     // The extension itself bundles no npm package; dist/yamori.mjs (the MCP server)
-    // bundles exactly core's four dependencies and what they need.
+    // bundles exactly core's three dependencies and what they need (the MCP wire is
+    // core's own, not the SDK's).
     const packagesIn = (output) =>
       [
         ...new Set(
@@ -270,8 +271,6 @@ test('the bundle has no npm packages inside, activates like the source, and rend
     const outputOf = (name) => Object.keys(metafile.outputs).find((output) => output.endsWith(name));
     assert.deepEqual(packagesIn(outputOf('dist/extension.js')), [], 'zero runtime npm dependencies in the extension');
     assert.deepEqual(packagesIn(outputOf('dist/yamori.mjs')), [
-      '@modelcontextprotocol/core',
-      '@modelcontextprotocol/server',
       'chokidar',
       'commander',
       'readdirp',

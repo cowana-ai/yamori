@@ -47,6 +47,8 @@ No, not in our benchmark. In the benchmark in [scripts/bench-mcp](../scripts/ben
 
 What the transcripts show: Yamori's answers usually point at the right function, but agents still check them by reading and searching around them, and every extra step costs a turn. We then made `find` return whole functions with their most related callees, which stopped agents re-reading what it returned; they went on reading other files and searching anyway, and used more tokens ([what we tried](bench/agent-optimization.md)). So Yamori doesn't claim to save tokens. What it adds is understanding: the map, your notes on stages as rules for edits, plans you review, and agents' explanations reaching you.
 
+Since then, each call got cheaper rather than fewer: `find` searches the whole project from a code index instead of the map's first 500 files, its answers are 12–16% smaller (no JSON line at the end), code already sent in a session isn't sent again, a file path returns the file's outline, and `yamori find` gives the same answer in a shell. The server starts in about 55 ms and 60 MB. Whether that changes agents' totals hasn't been measured with agents yet ([numbers](bench/performance.md), [how the index works](indexing.md)).
+
 ## Optional: text copies in the project
 
 Turn on `yamori.pseudocodeMirror` to keep plain-text pseudocode in `<project>/.yamori/pseudocode/<path>.md`, plus `.yamori/INDEX.md` listing each file with its size and purpose. It's off by default because Yamori's tools don't need it; it's there for agents or scripts that read files directly. When on, Yamori adds `.yamori/` to `.git/info/exclude`, which stays on your machine.
