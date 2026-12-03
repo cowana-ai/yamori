@@ -104,10 +104,35 @@ function filesNamed(command: string, cwd: string): string[] {
     });
 }
 
-function sessionStore(home: string, id: unknown) {
+// One hook call per session at a time: Codex runs shell commands side by side, and two
+// calls reading the session at once would both spend the same budget. A lock older than
+// 10 s is a crashed call's; after 3 s of waiting the call goes ahead anyway.
+async function lockSession(file: string | undefined): Promise<() => void> {
+  if (!file) return () => {};
+  const lock = `${file}.lock`;
+  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+  const deadline = Date.now() + 3000;
+  while (true) {
+    try {
+      fs.closeSync(fs.openSync(lock, 'wx', 0o600));
+      return () => fs.rmSync(lock, { force: true });
+    } catch {
+      try {
+        if (Date.now() - fs.statSync(lock).mtimeMs > 10_000) fs.rmSync(lock, { force: true });
+      } catch {
+        /* gone already */
+      }
+      if (Date.now() > deadline) return () => {};
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+  }
+}
+
+async function sessionStore(home: string, id: unknown) {
   const safe = typeof id === 'string' && /^[\w-]{1,100}$/.test(id) ? id : undefined;
   const dir = path.join(home, 'cache', 'hook-sessions');
   const file = safe ? path.join(dir, `${safe}.json`) : undefined;
+  const release = await lockSession(file);
   let sent = new Map<string, string>();
   if (file)
     try {
@@ -117,6 +142,7 @@ function sessionStore(home: string, id: unknown) {
     }
   return {
     sent,
+    release,
     save() {
       if (!file) return;
       try {
@@ -124,6 +150,7 @@ function sessionStore(home: string, id: unknown) {
         fs.writeFileSync(file, JSON.stringify(Object.fromEntries(sent)), { mode: 0o600 });
         // Sessions older than a day are dropped.
         for (const name of fs.readdirSync(dir)) {
+          if (name.endsWith('.lock')) continue;
           const other = path.join(dir, name);
           if (Date.now() - fs.statSync(other).mtimeMs > 86_400_000) fs.rmSync(other, { force: true });
         }
@@ -222,7 +249,7 @@ export async function hookCommand(argv: string[] = []): Promise<number> {
     const { createNodeHost } = await import('../host/node-host.ts');
     const { homeDir } = await import('../paths.ts');
     const yamori = await openYamori({ root, source: 'cli', host: createNodeHost() });
-    const session = sessionStore(homeDir(), input.session_id);
+    const session = await sessionStore(homeDir(), input.session_id);
     try {
       const before = JSON.stringify([...session.sent]);
       const policy = POLICY[hookAgent(argv, input)];
@@ -268,6 +295,7 @@ export async function hookCommand(argv: string[] = []): Promise<number> {
       if (text) process.stdout.write(reply(event, text));
       if (text || JSON.stringify([...session.sent]) !== before) session.save();
     } finally {
+      session.release();
       await yamori.close();
     }
   } catch (error) {

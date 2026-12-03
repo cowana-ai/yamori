@@ -2,7 +2,7 @@
 // `yamori hook` (src/cli/hook.ts): Yamori in Claude Code's and Codex's own loop. After
 // a grep, the functions it hit; after a read, who calls it and what it calls.
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
@@ -190,6 +190,31 @@ test('each agent gets its own rules: the first search in full, the second names 
     assert.equal(hook('read-claude', 'claude', read), '');
     assert.match(hook('read-claude', 'claude', first), /already sent whole in this session/);
     assert.match(hook('read-codex', 'codex', read), /called from main\.py/, 'Codex still gets read answers');
+
+    // Calls at the same moment (Codex runs commands side by side) share one budget: of
+    // three searches started together, one is answered in full, one with names, one not.
+    const together = await Promise.all(
+      [first, second, third].map(
+        (input) =>
+          new Promise<string>((resolve) => {
+            const child = spawn(process.execPath, [BIN, 'hook', '--agent', 'codex'], {
+              env: { ...process.env, YAMORI_HOME: ctx.home, HOME: ctx.home },
+              cwd: ctx.root,
+            });
+            let out = '';
+            child.stdout.on('data', (chunk) => (out += chunk));
+            child.on('close', () =>
+              resolve(out.trim() ? String(JSON.parse(out).hookSpecificOutput.additionalContext) : ''),
+            );
+            child.stdin.end(
+              JSON.stringify({ cwd: ctx.root, session_id: 'together', hook_event_name: 'PostToolUse', ...input }),
+            );
+          }),
+      ),
+    );
+    assert.equal(together.filter((text) => /whole:/.test(text)).length, 1, 'one full answer');
+    assert.equal(together.filter((text) => /these matches are in:/.test(text)).length, 1, 'one names-only');
+    assert.equal(together.filter((text) => !text).length, 1, 'one quiet');
 
     // Over the session's budget: quiet.
     const dir = path.join(ctx.home, 'cache', 'hook-sessions');
