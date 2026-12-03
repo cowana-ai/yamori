@@ -74,7 +74,7 @@ test('yamori hook says, after a grep, the functions it hit, and after a read, th
     });
     assert.match(again.additionalContext, /already sent whole in this session/);
 
-    // After a read: who calls what was read, what it calls, short callees whole.
+    // After a read: who calls what was read and what it calls, by name.
     const read = hook({
       hook_event_name: 'PostToolUse',
       session_id: 's3',
@@ -86,7 +86,7 @@ test('yamori hook says, after a grep, the functions it hit, and after a read, th
       read.additionalContext,
       /agent\/actor\.py:4-5 act · called from main\.py:\d+ \(run_agent\) · calls run_step \(agent\/actor\.py:8-9\)/,
     );
-    assert.match(read.additionalContext, /agent\/actor\.py:8-9 run_step · whole:/);
+    assert.doesNotMatch(read.additionalContext, /whole:/, 'callers and callees by name, no code');
     // A shell read in the same session: what it covers was already sent.
     const sed = hook({
       hook_event_name: 'PostToolUse',
@@ -133,14 +133,14 @@ test('yamori hook install adds its entries next to the user’s own, once, and r
   assert.deepEqual(withHooks(once, 'claude', [], command, true), mine);
 });
 
-test('a session gets the first two searches in full, the third as names, then nothing; reads a short answer; one budget', {
+test('searches are answered in full until the agent reads code an answer sent; then names only; reads get names, no code', {
   skip,
 }, async () => {
   const ctx = await mapped();
-  const run = (session: string, input: Record<string, unknown>) =>
+  const run = (session: string, input: Record<string, unknown>, env: Record<string, string> = {}) =>
     new Promise<string>((resolve) => {
       const child = spawn(process.execPath, [BIN, 'hook'], {
-        env: { ...process.env, YAMORI_HOME: ctx.home, HOME: ctx.home },
+        env: { ...process.env, YAMORI_HOME: ctx.home, HOME: ctx.home, ...env },
         cwd: ctx.root,
       });
       let out = '';
@@ -153,45 +153,54 @@ test('a session gets the first two searches in full, the third as names, then no
     tool_input: { command },
     tool_response: response,
   });
-  const first = search("rg -n 'def act' agent/actor.py", '4:def act(steps):');
-  const second = search("rg -n 'def run_step' agent/actor.py", '8:def run_step(step):');
-  const third = search("rg -n 'def evaluate' agent/evaluator.py", '4:def evaluate(results):');
-  const fourth = search("rg -n 'def plan' agent/planner.py", '4:def plan(goal):');
+  const read = (file: string, from: number, to: number) => ({
+    tool_name: 'Bash',
+    tool_input: { command: `sed -n '${from},${to}p' ${file}` },
+    tool_response: '...',
+  });
+  const act = search("rg -n 'def act' agent/actor.py", '4:def act(steps):');
+  const evaluate = search("rg -n 'def evaluate' agent/evaluator.py", '4:def evaluate(results):');
+  const plan = search("rg -n 'def plan' agent/planner.py", '4:def plan(goal):');
   try {
-    assert.match(await run('rules', first), /act \(function\) · matches at 4 · whole:/, 'first: in full');
-    assert.match(await run('rules', second), /run_step \(function\) · matches at 8 · whole:/, 'second: in full');
-    const names = await run('rules', third);
-    assert.match(
-      names,
-      /^Yamori: the functions these matches are in:\nagent\/evaluator\.py:\d+-\d+ evaluate/,
-      'third: names',
+    // An agent that uses the answers: every search in full.
+    assert.match(await run('uses', act), /act \(function\) · matches at 4 · whole:/);
+    assert.match(await run('uses', read('agent/evaluator.py', 1, 3)), /^$|called from|calls/, 'a read elsewhere');
+    assert.match(await run('uses', evaluate), /evaluate \(function\) · matches at 4 · whole:/, 'still in full');
+
+    // An agent that reads past them: after it reads code an answer sent, names only.
+    assert.match(await run('past', act), /whole:/);
+    await run('past', read('agent/actor.py', 4, 5));
+    const later = await run('past', evaluate);
+    assert.match(later, /^Yamori: the functions these matches are in:\nagent\/evaluator\.py:\d+-\d+ evaluate/);
+    assert.doesNotMatch(later, /whole:/);
+    assert.ok(later.length <= 500);
+    assert.doesNotMatch(await run('past', plan), /whole:/, 'for the rest of the session');
+
+    // A read: who calls it and what it calls, by name, no code.
+    const around = await run('read', read('agent/actor.py', 4, 5));
+    assert.match(around, /act · called from main\.py:\d+ \(run_agent\) · calls run_step/);
+    assert.doesNotMatch(around, /whole:/);
+    assert.ok(around.length <= 800);
+
+    // The earlier rules (benchmarks): reads get callee code, re-reads change nothing.
+    const old = { YAMORI_HOOK_RULES: 'old' };
+    assert.match(await run('old-read', read('agent/actor.py', 4, 5), old), /run_step · whole:/);
+    await run('old', act, old);
+    await run('old', read('agent/actor.py', 4, 5), old);
+    assert.match(await run('old', evaluate, old), /whole:/);
+
+    // Calls at the same moment (Codex runs commands side by side) don't lose each other's
+    // count: the session's total is every answer's length.
+    const together = await Promise.all([act, evaluate, plan].map((input) => run('together', input)));
+    const saved = JSON.parse(fs.readFileSync(path.join(ctx.home, 'cache', 'hook-sessions', 'together.json'), 'utf8'));
+    assert.equal(
+      Number(saved['@chars']),
+      together.reduce((sum, text) => sum + text.length, 0),
     );
-    assert.doesNotMatch(names, /whole:/);
-    assert.ok(names.length <= 500);
-    assert.equal(await run('rules', fourth), '', 'later: quiet');
-    // A search with nothing to say doesn't use up an answer.
-    assert.equal(await run('empty', search("rg -n 'nothing here' agent/actor.py", '')), '');
-    assert.match(await run('empty', first), /whole:/);
 
-    // A read: a short answer (callers and callees), within 1,200 characters.
-    const read = await run('read', {
-      tool_name: 'Read',
-      tool_input: { file_path: path.join(ctx.root, 'agent', 'actor.py'), offset: 4, limit: 2 },
-      tool_response: { type: 'text' },
-    });
-    assert.match(read, /act · called from main\.py/);
-    assert.ok(read.length <= 1200);
-
-    // Calls at the same moment (Codex runs commands side by side) share one session: of
-    // three searches started together, two are answered in full and one with names.
-    const together = await Promise.all([first, second, third].map((input) => run('together', input)));
-    assert.equal(together.filter((text) => /whole:/.test(text)).length, 2, 'two full answers');
-    assert.equal(together.filter((text) => /these matches are in:/.test(text)).length, 1, 'one names-only');
-
-    // Over the session's budget: quiet, though what is read still counts as seen.
-    const dir = path.join(ctx.home, 'cache', 'hook-sessions');
-    fs.writeFileSync(path.join(dir, 'spent.json'), JSON.stringify({ '@chars': '4500' }));
-    assert.equal(await run('spent', first), '');
+    // Over the session's budget: quiet.
+    fs.writeFileSync(path.join(ctx.home, 'cache', 'hook-sessions', 'spent.json'), JSON.stringify({ '@chars': '6000' }));
+    assert.equal(await run('spent', act), '');
   } finally {
     ctx.cleanup();
   }

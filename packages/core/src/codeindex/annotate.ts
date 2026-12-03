@@ -115,6 +115,8 @@ export interface AnnotateOptions {
   budgetChars?: number;
   // false: names and lines only, no code (a later search in the session).
   bodies?: boolean;
+  // aroundRead: false leaves out the callees' code (callers and callees by name only).
+  calleeBodies?: boolean;
 }
 
 // Matches grouped by their enclosing unit, with the bodies of the units most likely to
@@ -198,7 +200,7 @@ const CALLEE_BODIES = 2;
 // function the read covered whole counts as seen, so no hook sends it again.
 export function aroundRead(
   ranges: ReadRange[],
-  { index, sourceOf, sent, budgetChars = 3000 }: AnnotateOptions,
+  { index, sourceOf, sent, budgetChars = 3000, calleeBodies = true }: AnnotateOptions,
 ): string {
   const inRead = (file: string, start: number, end: number) =>
     ranges.some((range) => range.file === file && range.from <= start && range.to >= end);
@@ -241,7 +243,7 @@ export function aroundRead(
   }
   let bodies = 0;
   for (const { unit } of [...callees.values()].sort((a, b) => b.count - a.count)) {
-    if (bodies >= CALLEE_BODIES) break;
+    if (!calleeBodies || bodies >= CALLEE_BODIES) break;
     const size = unit.end - unit.start + 1;
     if (size > CALLEE_BODY_LINES || unit.kind === 'class') continue;
     const key = `${unit.file}:${unit.start}-${unit.end}`;

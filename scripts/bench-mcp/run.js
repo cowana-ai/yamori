@@ -67,10 +67,13 @@ const profileOf = (arm) => (arm === 'all' ? 'all' : PROFILE);
 // hooks: exactly what `yamori hook install` writes since PR #20 (grep, read and edit
 // events; matchers from mcp/hooks-config.ts withHooks). The edit hook never fires here
 // (edits are off), but it is installed, as a user would have it.
-const HOOK_ARMS = { grephint: ['PostToolUse'], tools: ['PostToolUse'], hooks: ['PostToolUse'] };
+// hooksold: the same install with the hook's earlier rules (YAMORI_HOOK_RULES=old: every
+// answer in full), to compare rules side by side in one run.
+const HOOK_ARMS = { grephint: ['PostToolUse'], tools: ['PostToolUse'], hooks: ['PostToolUse'], hooksold: ['PostToolUse'] };
+const installed = (arm) => arm === 'hooks' || arm === 'hooksold';
 const claudeMatcher = (arm) =>
-  arm === 'hooks' ? 'Grep|Read|Bash|Edit|Write|MultiEdit|NotebookEdit' : arm === 'tools' ? 'Grep|Read|Bash' : 'Grep|Bash';
-const codexMatcher = (arm) => (arm === 'hooks' ? '^(Bash|apply_patch|Edit|Write)$' : '^Bash$');
+  installed(arm) ? 'Grep|Read|Bash|Edit|Write|MultiEdit|NotebookEdit' : arm === 'tools' ? 'Grep|Read|Bash' : 'Grep|Bash';
+const codexMatcher = (arm) => (installed(arm) ? '^(Bash|apply_patch|Edit|Write)$' : '^Bash$');
 const hookEvents = (arm) => HOOK_ARMS[arm] || [];
 const usesYamori = (arm) => arm !== 'without' && !HOOK_ARMS[arm];
 const hookCommand = () => `${JSON.stringify(process.execPath)} ${JSON.stringify(SERVER)} hook`;
@@ -190,7 +193,7 @@ function runOne(job) {
     const [cmd, args] = agent === 'claude' ? [CLAUDE, claudeArgs(task, arm, cwd)] : [CODEX, codexArgs(task, arm, cwd)];
     const load = os.loadavg()[0];
     const started = Date.now();
-    const child = spawn(cmd, args, { cwd, env: { ...process.env, ...(hookEvents(arm).length ? { YAMORI_HOME: HOME, YAMORI_HOOK_LOG: path.join(RAW, `${task.id}.${agent}.${arm}.${rep}.hooks.jsonl`) } : {}) }, stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(cmd, args, { cwd, env: { ...process.env, ...(hookEvents(arm).length ? { YAMORI_HOME: HOME, YAMORI_HOOK_LOG: path.join(RAW, `${task.id}.${agent}.${arm}.${rep}.hooks.jsonl`), ...(arm === 'hooksold' ? { YAMORI_HOOK_RULES: 'old' } : {}) } : {}) }, stdio: ['ignore', 'pipe', 'pipe'] });
     let out = '', err = '';
     const timer = setTimeout(() => child.kill('SIGTERM'), 10 * 60 * 1000);
     child.stdout.on('data', (d) => { out += d; });
