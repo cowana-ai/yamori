@@ -383,10 +383,11 @@ test('yamori --root <dir> mcp serves the lean tools through the command line', {
 });
 
 test('yamori serve shows the map page on this machine, and only to that page', { skip }, async () => {
+  // A port fetch will open: not one of its refused ports (5060, 5061, 6000, 6665-6669, …).
   const ctx = await mapped();
   const child = spawn(
     process.execPath,
-    [BIN, '--root', ctx.root, 'serve', '--port', String(4900 + (process.pid % 500))],
+    [BIN, '--root', ctx.root, 'serve', '--port', String(41000 + (process.pid % 900))],
     {
       env: {
         ...process.env,
