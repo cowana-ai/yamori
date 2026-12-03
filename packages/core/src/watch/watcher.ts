@@ -11,13 +11,21 @@ import { fsWatcher } from '../host/watcher.ts';
 import project from '../project/graph.cjs';
 import { STORE_FILES } from '../shared/constants.ts';
 import { dbPath, openStageDb } from '../stages/db.ts';
-import { type DraftedStep, draftedSteps, settleDraft } from '../stages/drafted.ts';
+import {
+  type DraftedStep,
+  draftedSteps,
+  placeStep,
+  settleDraft,
+  type UnplacedStep,
+  unplacedSteps,
+} from '../stages/drafted.ts';
 import * as stages from '../stages/generate.ts';
 import * as mapApi from '../stages/map-api.ts';
 import { Vault } from '../stages/vault.ts';
 import { describeChange } from './diff.ts';
 import { type DraftCard, draftTask } from './draft.ts';
 import { type Candidate, hasAgentCard, rankCandidates, syncUpgrades } from './drafts.ts';
+import { placeTask } from './place-step.ts';
 import { callersOf, callSites, definitionsOf, endOf, functionContext, readLines, startOf } from './prefill.ts';
 import {
   changeContext,
@@ -47,7 +55,8 @@ const readJson = (file: string): Json => {
 export const DRAFT_TOOLS = ['read_source', 'find_symbol', 'file_info', 'get_pseudocode', 'tests_for'] as const;
 export const PATCH_TOOLS = ['read_source', 'get_pseudocode', 'file_info', 'tests_for'] as const;
 export const CHECK_TOOLS = ['read_source', 'tests_for', 'get_pseudocode', 'file_info'] as const;
-// Wording a drafted step needs no tools: its code and its caller's text are given.
+// Wording or placing a drafted step needs no tools: its code, its caller's text and the
+// stages are given.
 export const STEP_TOOLS = [] as const;
 // Saves under these never count (dependencies, VCS, Yamori's own folder, build output).
 const IGNORED =
@@ -287,6 +296,45 @@ export class Watcher {
         if (!settleDraft(openStageDb(file), part, step.file, symbol, what)) return undefined;
         this.onChange();
         return `Worded the step for ${symbol}()`;
+      },
+    });
+  }
+  // Once its words are settled, ask the local model which stage such a step belongs in; a
+  // sure answer for another stage moves it there (with the steps under it). Checked once.
+  placeStepFor(step: UnplacedStep): boolean {
+    if (this.lite !== false) return false;
+    const file = dbPath(this.root);
+    if (!fs.existsSync(file)) return false;
+    const { part, symbol } = step;
+    return this.queue.enqueue({
+      key: `place:${part}|${step.file}#${symbol}`,
+      kind: 'place',
+      where: step.stageName,
+      target: `${symbol}()`,
+      file: step.file,
+      ...(step.line_start ? { line: step.line_start } : {}),
+      ...(step.line_end ? { end: step.line_end } : {}),
+      place: { part, stage: step.stage },
+      doing: `Checking which stage ${symbol}() belongs in`,
+      skipped: `Left ${symbol}() in ${step.stageName}`,
+      tools: STEP_TOOLS,
+      task: () => {
+        // The stages as they are now.
+        const current =
+          unplacedSteps(openStageDb(file)).find(
+            (item) => item.part === part && item.file === step.file && item.symbol === symbol,
+          ) ?? step;
+        const def = definitionsOf(this.graph(), step.file).find((item) => item.name === symbol);
+        const start = def ? startOf(def) : (current.line_start ?? 1);
+        const end = def ? endOf(def) : (current.line_end ?? start);
+        return placeTask(current, (readLines(this.root, step.file) ?? []).slice(start - 1, end), start);
+      },
+      persist: (placement) => {
+        const db = openStageDb(file);
+        const to = placeStep(db, part, step.file, symbol, placement.sure ? placement : undefined);
+        if (!to) return `${symbol}() stays in ${step.stageName}`;
+        this.onChange();
+        return `Moved ${symbol}() to ${db.stage(part, to)?.name ?? to}`;
       },
     });
   }
@@ -711,29 +759,35 @@ export class Watcher {
     this.idleTimer = setTimeout(() => void this.idleWork(), this.idleMs);
     this.idleTimer.unref?.();
   }
-  // A drafted map step comes first (it shows on the map); one the model gave up on waits
-  // a day. Shares the hourly budget with card drafts.
-  private draftedStep(now: number): DraftedStep | undefined {
+  // Drafted map steps come first (they show on the map): wording, then placing. One the
+  // model gave up on waits a day. Shares the hourly budget with card drafts.
+  private mapStep(
+    now: number,
+  ): { step: DraftedStep; kind: 'step' } | { step: UnplacedStep; kind: 'place' } | undefined {
     const file = dbPath(this.root);
     if (!fs.existsSync(file)) return undefined;
+    const fresh = (kind: string, step: DraftedStep) =>
+      !this.db.skippedSince(`${kind}:${step.part}|${step.file}#${step.symbol}`, now - 24 * 3600_000);
     try {
-      return draftedSteps(openStageDb(file)).find(
-        (step) => !this.db.skippedSince(`step:${step.part}|${step.file}#${step.symbol}`, now - 24 * 3600_000),
-      );
+      const db = openStageDb(file);
+      const word = draftedSteps(db).find((step) => fresh('step', step));
+      if (word) return { step: word, kind: 'step' };
+      const place = unplacedSteps(db).find((step) => fresh('place', step));
+      return place ? { step: place, kind: 'place' } : undefined;
     } catch {
       return undefined;
     }
   }
-  async idleWork(): Promise<Candidate | (DraftedStep & { kind: 'step' }) | undefined> {
+  async idleWork(): Promise<Candidate | (DraftedStep & { kind: 'step' | 'place' }) | undefined> {
     if (this.stopped || this.lite !== false || this.queue.size) return undefined;
     const now = Date.now();
     this.picks = this.picks.filter((at) => now - at < 3600_000);
     if (this.picks.length >= 30) return undefined;
-    const step = this.draftedStep(now);
-    if (step && this.rewriteStep(step)) {
+    const work = this.mapStep(now);
+    if (work && (work.kind === 'step' ? this.rewriteStep(work.step) : this.placeStepFor(work.step))) {
       this.picks.push(now);
       void this.queue.idle().then(() => this.wake());
-      return { ...step, kind: 'step' };
+      return { ...work.step, kind: work.kind };
     }
     this.upgrades();
     const [pick] = rankCandidates({
