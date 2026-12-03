@@ -530,6 +530,76 @@ body.vscode-high-contrast .st-bins .bn-bin.sibling { opacity: .5; }
 @keyframes bn-ask-flow { from { background-position: 120% 0; } to { background-position: -120% 0; } }
 @keyframes bn-ask-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-2px); } }
 .st-bins.bn-still .bn-ask, .st-bins.bn-still .bn-ask::before, .st-bins.bn-still .bn-ask-mark, .st-bins.bn-still .bn-ask .bn-w { animation: none; filter: none; }
+/* ---- Design pass: calm, flat, legible (Swiss / flat dashboard rules) ----------------
+   One neutral surface, hairline borders, status by border style and a text label (never
+   colour alone), no glows or tinted washes, sentence-case labels, mono only for code and
+   paths, a 12/13/14/16 type scale, 2px focus rings, 24px+ controls. Each part keeps a thin
+   tick of its colour so jobs stay easy to tell apart. */
+.st-bins { --bn-r: 4px; --bn-r-lg: 6px; --bn-glow: none; --bn-hint: var(--bn-muted); font-size: 13px; line-height: 1.4; }
+.st-bins :focus-visible { outline: 2px solid var(--bn-focus); outline-offset: 2px; }
+.st-bins .bn-bin:focus-visible { outline: 2px solid var(--bn-focus); outline-offset: 2px; }
+/* Chrome: one toolbar line, quiet hints, the legend as plain labels. */
+.st-bins .bn-top { padding: 10px 16px 0; }
+.st-bins .bn-toolbar { padding: 8px 16px 6px; gap: 6px; }
+.st-bins .bn-legend { padding: 0 16px 8px; gap: 14px; font-size: 12px; }
+.st-bins .bn-hint { font-size: 12px; color: var(--bn-hint); }
+.st-bins .bn-search { height: 28px; box-sizing: border-box; font-size: 13px; border-radius: var(--bn-r); }
+.st-bins .bn-btn { min-height: 26px; padding: 3px 10px; font-weight: 600; font-size: 12px; border-radius: var(--bn-r); }
+.st-bins .bn-btn.sm { min-height: 24px; padding: 2px 8px; }
+.st-bins .bn-btn:disabled { opacity: .5; cursor: not-allowed; }
+.st-bins .bn-btn.ok { color: var(--vscode-button-foreground, #fff); background: color-mix(in srgb, var(--bn-changed) 88%, #000); border-color: transparent; }
+.st-bins .bn-mapwrap { margin: 0 12px 8px; border-radius: var(--bn-r-lg); }
+.st-bins .bn-status { font-size: 12px; }
+/* Cards: neutral surface, hairline border, a part's colour as a thin tick on the left. */
+.st-bins .bn-bin { border-radius: var(--bn-r); padding: 10px 12px; gap: 4px; }
+.st-bins .bn-bin.hued, .st-bins .bn-sheet.hued { --bn-tick: color-mix(in oklch, var(--accent) 75%, var(--bn-surface)); background: var(--bn-surface); border-color: var(--bn-border); box-shadow: inset 3px 0 0 var(--bn-tick); }
+.st-bins .bn-bin.hued:hover { background: color-mix(in srgb, var(--bn-ink) 4%, var(--bn-surface)); border-color: color-mix(in srgb, var(--bn-ink) 28%, var(--bn-border)); }
+.st-bins .bn-bin.hued.bn-container { background: var(--bn-page); box-shadow: inset 3px 0 0 var(--bn-tick); }
+.st-bins .bn-bin.hued > .bn-kicker, .st-bins .bn-sheet.hued .bn-sheet-head > .bn-kicker { color: var(--bn-muted); }
+.st-bins .bn-bin.hued > .bn-kicker::before, .st-bins .bn-sheet.hued .bn-sheet-head > .bn-kicker::before { content: none; }
+.st-bins .bn-bin.hued .bn-chip { --bar: color-mix(in srgb, var(--bn-ink) 22%, var(--bn-surface)); }
+.st-bins .bn-bin.hued .bn-chip.pend, .st-bins .bn-chip.pend { --bar: var(--bn-changed); }
+/* Labels: sentence case, the UI font; numbers line up. */
+.st-bins .bn-kicker { font: 500 11.5px/1.5 var(--vscode-font-family, system-ui, sans-serif); letter-spacing: 0; text-transform: none; color: var(--bn-muted); font-variant-numeric: tabular-nums; }
+.st-bins .bn-binlist > .bn-bin.job > .bn-kicker { display: none; }
+.st-bins .bn-title { font-weight: 600; font-size: 14px; line-height: 1.3; letter-spacing: 0; }
+.st-bins .bn-bin.roomy .bn-title { font-size: 16px; }
+.st-bins .bn-bin.bn-container > .bn-head .bn-title, .st-bins .bn-sheet-title { font-size: 16px; font-weight: 600; letter-spacing: -.005em; }
+.st-bins .bn-gist { font-size: 13px; line-height: 1.5; }
+.st-bins .bn-bin.compact .bn-gist { font-size: 12px; }
+.st-bins .bn-meta { font-size: 12px; gap: 6px; }
+.st-bins .bn-file { font-size: 11.5px; }
+.st-bins .bn-trust { font-size: 11.5px; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--bn-hint); }
+.st-bins .bn-trust.t-stale { color: var(--bn-stale); font-weight: 600; }
+/* Badges: small text labels with a hairline; status colour plus the words. */
+.st-bins .bn-badge { font-size: 11px; font-weight: 600; padding: 2px 6px; border-radius: var(--bn-r); letter-spacing: 0; }
+.st-bins .bn-badge.pend { background: transparent; }
+/* Status: border style and a label, no glow. Pending solid, stale dashed, planned a dashed outline. */
+.st-bins .bn-bin.pending, .st-bins .bn-bin.hued.pending { box-shadow: inset 3px 0 0 var(--bn-changed); border-color: var(--bn-changed); background: var(--bn-surface); }
+.st-bins .bn-bin.pending.here { box-shadow: inset 3px 0 0 var(--bn-changed), 0 0 0 1px var(--bn-focus); }
+.st-bins .bn-bin.bn-container.pending, .st-bins .bn-bin.hued.bn-container.pending { background: var(--bn-page); }
+.st-bins .bn-bin.here { box-shadow: 0 0 0 1px var(--bn-focus); }
+.st-bins .bn-bin.willchange { outline: 1px dashed var(--bn-plan); outline-offset: 3px; }
+@keyframes bn-flash { 0% { outline: 2px solid var(--bn-changed); outline-offset: 4px; } 100% { outline: 2px solid transparent; outline-offset: 2px; } }
+/* Neighbours around the bin you entered: a faint shape only. */
+.st-bins .bn-bin.sibling { opacity: .14; border-style: solid !important; outline: none !important; box-shadow: none !important; }
+body.vscode-high-contrast .st-bins .bn-bin.sibling { opacity: .4; }
+/* Links between bins: thinner, the pending one in its colour. */
+.st-bins .bn-links path.bn-flow { stroke-width: 1.25; opacity: .7; }
+/* Files read and written: hairline, square-ish, the direction in words. */
+.st-bins .bn-data { border-style: solid; border-color: var(--bn-border); border-radius: var(--bn-r); background: var(--bn-surface); padding: 6px 10px; }
+.st-bins .bn-data.out { box-shadow: inset 3px 0 0 color-mix(in srgb, var(--bn-out) 70%, var(--bn-surface)); }
+.st-bins .bn-data-kind { font: 500 11px/1.3 var(--vscode-font-family, system-ui, sans-serif); letter-spacing: 0; text-transform: none; }
+.st-bins .bn-data.open { box-shadow: 0 0 0 2px var(--bn-focus); }
+.st-bins .bn-file-card { border-radius: var(--bn-r-lg); box-shadow: 0 6px 20px rgba(0, 0, 0, .28); }
+.st-bins .bn-fc-sec, .st-bins .bn-kicker.bn-plan-head { font: 600 11.5px/1.6 var(--vscode-font-family, system-ui, sans-serif); letter-spacing: 0; text-transform: none; }
+/* Decision box and Map health: the same quiet system. */
+.st-bins .bn-review { border-radius: var(--bn-r-lg); }
+.st-bins .bn-hpart { border-radius: var(--bn-r-lg); padding: 12px 14px; }
+.st-bins .bn-hscore { font: 600 12px/1 var(--vscode-font-family, system-ui, sans-serif); padding: 3px 7px; border-radius: var(--bn-r); }
+.st-bins .bn-hbar { height: 6px; border-radius: 3px; }
+.st-bins .bn-hlabel { font-size: 12.5px; }
+.st-bins .bn-hdetail { font-size: 12px; }
 @media (prefers-reduced-motion: reduce) { .st-bins * { transition: none !important; animation: none !important; } }
 `;
 
@@ -2055,6 +2125,8 @@ function createBinsView(env) {
     ['pseudocode', 'Pseudocode current', part => [part.pseudocode.current + ' current', part.pseudocode.outdated ? part.pseudocode.outdated + ' out of date' : '', part.pseudocode.none ? part.pseudocode.none + ' none yet' : ''].filter(Boolean).join(' · ')],
     ['described', 'Steps described', part => part.described + ' of ' + plural(part.steps, 'step') + (part.handWritten ? ' · ' + part.handWritten + ' in your words' : '')]];
   const grade = score => (score >= 85 ? 'h-good' : score >= 60 ? 'h-fair' : 'h-poor');
+  // The grade in words too: never colour alone.
+  const gradeWord = score => (score >= 85 ? 'good' : score >= 60 ? 'fair' : 'low');
   function healthPart(part) {
     const bars = SCORE_PARTS.map(([key, label, detail]) => {
       const value = part.scores[key];
@@ -2064,7 +2136,7 @@ function createBinsView(env) {
     });
     const gaps = part.coverage?.gaps || [];
     return h('section', { class: 'bn-hpart', 'aria-label': part.name + ': ' + part.score + '% reliable' },
-      h('div', { class: 'bn-hhead' }, h('h3', {}, part.name), h('span', { class: 'bn-hscore ' + grade(part.score), title: 'Weighted: code on the map 40%, up to date 25%, code still there 15%, pseudocode 10%, steps described 10%' }, part.score + '%'),
+      h('div', { class: 'bn-hhead' }, h('h3', {}, part.name), h('span', { class: 'bn-hscore ' + grade(part.score), title: 'Weighted: code on the map 40%, up to date 25%, code still there 15%, pseudocode 10%, steps described 10%' }, part.score + '% · ' + gradeWord(part.score)),
         h('span', { class: 'bn-spacer' }), h('button', { type: 'button', class: 'bn-link', data: { bins: 'healthOpen', part: part.id } }, 'Open on the map')),
       bars,
       gaps.length ? h('div', { class: 'bn-hgaps' }, h('div', { class: 'bn-kicker' }, 'Not on the map'),
@@ -2083,7 +2155,7 @@ function createBinsView(env) {
     const slow = !payload && ui.healthAsked && Date.now() - ui.healthAsked > 20000;
     const all = parts.length ? Math.round(parts.reduce((n, part) => n + part.score, 0) / parts.length) : undefined;
     healthBox.replaceChildren(
-      h('div', { class: 'bn-hintro' }, h('h2', {}, 'How reliable the map is', all !== undefined ? h('span', { class: 'bn-hscore ' + grade(all) }, all + '%') : undefined),
+      h('div', { class: 'bn-hintro' }, h('h2', {}, 'How reliable the map is', all !== undefined ? h('span', { class: 'bn-hscore ' + grade(all) }, all + '% · ' + gradeWord(all)) : undefined),
         h('p', { class: 'bn-muted' }, 'Measured from your code, with no AI: how much of what each part\'s entry reaches is on the map, whether its stages and pseudocode still match the code, and whether every step is described and still there.')),
       ...(payload?.error ? [h('p', { class: 'bn-notice error', role: 'alert' }, payload.error), h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'healthRetry' } }, 'Try again')] : []),
       ...(payload ? (parts.length ? parts.map(healthPart) : payload.error ? [] : [h('p', { class: 'bn-muted' }, 'Nothing is mapped yet.')])

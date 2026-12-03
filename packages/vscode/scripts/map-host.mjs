@@ -440,6 +440,9 @@ const VARS = {
   hc: '--vscode-editor-background:#000000;--vscode-editor-foreground:#ffffff;--vscode-foreground:#ffffff;--vscode-descriptionForeground:#ffffff;--vscode-editorWidget-background:#0c141f;--vscode-sideBar-background:#000000;--vscode-panel-border:#6fc3df;--vscode-contrastBorder:#6fc3df;--vscode-focusBorder:#f38518;--vscode-textLink-foreground:#21a6ff;--vscode-button-background:#000000;--vscode-button-foreground:#ffffff;--vscode-editorWarning-foreground:#ff0000;--vscode-errorForeground:#f48771;',
 };
 function page(url) {
+  // The page's code is read again on each load, so a change in this checkout shows on reload.
+  for (const key of Object.keys(vsReq.cache))
+    if (key.includes(`${path.sep}packages${path.sep}vscode${path.sep}src${path.sep}`)) delete vsReq.cache[key];
   const html = vsReq('./src/views/stages.js').stagesHTML();
   const nonce = /nonce-([^']+)'/.exec(html)[1];
   const theme = THEMES[url.searchParams.get('theme')]
