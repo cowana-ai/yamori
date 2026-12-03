@@ -3,6 +3,7 @@
 // a grep, the functions it hit; after a read, who calls it and what it calls.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import test from 'node:test';
@@ -12,6 +13,7 @@ require('./helpers/user-dir.cjs');
 const { mapped } = require('./helpers/mapped.cjs');
 const { available } = require('../src/stages/db.ts');
 const { matchesIn } = await import('../src/codeindex/annotate.ts');
+const { hookAgent } = await import('../src/cli/hook.ts');
 const BIN = path.join(import.meta.dirname, '..', 'src', 'bin.ts');
 const skip = !available() && 'node:sqlite is not available in this runtime';
 
@@ -37,8 +39,8 @@ test('yamori hook says, after a grep, the functions it hit, and after a read, th
   skip,
 }, async () => {
   const ctx = await mapped();
-  const hook = (input: Record<string, unknown>) => {
-    const run = spawnSync(process.execPath, [BIN, 'hook'], {
+  const hook = (input: Record<string, unknown>, agent = 'codex') => {
+    const run = spawnSync(process.execPath, [BIN, 'hook', '--agent', agent], {
       input: JSON.stringify({ cwd: ctx.root, session_id: 's1', ...input }),
       encoding: 'utf8',
       env: { ...process.env, YAMORI_HOME: ctx.home, HOME: ctx.home },
@@ -73,7 +75,7 @@ test('yamori hook says, after a grep, the functions it hit, and after a read, th
     });
     assert.match(again.additionalContext, /already sent whole in this session/);
 
-    // After a read: who calls what was read, what it calls, short callees whole.
+    // After a read (Codex): who calls what was read, what it calls, short callees whole.
     const read = hook({
       hook_event_name: 'PostToolUse',
       session_id: 's3',
@@ -127,7 +129,84 @@ test('yamori hook install adds its entries next to the user’s own, once, and r
   assert.equal(once.hooks.UserPromptSubmit, undefined);
   assert.equal(withHooks({}, 'claude', ['grep', 'read'], command).hooks.PostToolUse[0].matcher, 'Grep|Read|Bash');
   assert.equal(withHooks({}, 'claude', ['grep', 'read'], command).hooks.UserPromptSubmit, undefined, 'no prompt hook');
-  assert.equal(once.hooks.PostToolUse[1].hooks[0].command, command);
+  assert.equal(once.hooks.PostToolUse[1].hooks[0].command, `${command} --agent claude`, 'says which agent');
+  assert.equal(
+    withHooks({}, 'codex', ['grep'], command).hooks.PostToolUse[0].hooks[0].command,
+    `${command} --agent codex`,
+  );
+  // An entry written before --agent is still Yamori's: replaced, not doubled.
+  const older = { hooks: { PostToolUse: [{ matcher: 'Grep|Bash', hooks: [{ type: 'command', command }] }] } };
+  assert.equal(withHooks(older, 'claude', ['grep'], command).hooks.PostToolUse.length, 1);
   assert.equal(withHooks({}, 'codex', ['grep'], command).hooks.PostToolUse[0].matcher, '^Bash$');
   assert.deepEqual(withHooks(once, 'claude', [], command, true), mine);
+});
+
+test('each agent gets its own rules: the first search in full, the second names only, then quiet; no read answers for Claude Code', {
+  skip,
+}, async () => {
+  const ctx = await mapped();
+  const hook = (session: string, agent: string, input: Record<string, unknown>) => {
+    const run = spawnSync(process.execPath, [BIN, 'hook', '--agent', agent], {
+      input: JSON.stringify({ cwd: ctx.root, session_id: session, hook_event_name: 'PostToolUse', ...input }),
+      encoding: 'utf8',
+      env: { ...process.env, YAMORI_HOME: ctx.home, HOME: ctx.home },
+      cwd: ctx.root,
+    });
+    assert.equal(run.status, 0, run.stderr);
+    return run.stdout.trim() ? String(JSON.parse(run.stdout).hookSpecificOutput.additionalContext) : '';
+  };
+  const search = (command: string, response: string) => ({
+    tool_name: 'Bash',
+    tool_input: { command },
+    tool_response: response,
+  });
+  const first = search("rg -n 'def act' agent/actor.py", '4:def act(steps):');
+  const second = search("rg -n 'def run_step' agent/actor.py", '8:def run_step(step):');
+  const third = search("rg -n 'def evaluate' agent/evaluator.py", '4:def evaluate(results):');
+  try {
+    for (const agent of ['claude', 'codex']) {
+      const one = hook(`rules-${agent}`, agent, first);
+      assert.match(one, /act \(function\) · matches at 4 · whole:/, `${agent}: the first search in full`);
+      const two = hook(`rules-${agent}`, agent, second);
+      assert.match(
+        two,
+        /^Yamori: the functions these matches are in:\nagent\/actor\.py:8-9 run_step/,
+        `${agent}: names`,
+      );
+      assert.doesNotMatch(two, /whole:|call_tool\(/, `${agent}: no code the second time`);
+      assert.ok(two.length <= 500);
+      assert.equal(hook(`rules-${agent}`, agent, third), '', `${agent}: later searches are quiet`);
+    }
+    // A search with nothing to say doesn't use up the first answer.
+    assert.equal(hook('empty', 'claude', search("rg -n 'nothing here' agent/actor.py", '')), '');
+    assert.match(hook('empty', 'claude', first), /whole:/);
+
+    // Claude Code's Read gets no answer, but what it read counts as seen.
+    const read = {
+      tool_name: 'Read',
+      tool_input: { file_path: path.join(ctx.root, 'agent', 'actor.py'), offset: 1, limit: 20 },
+      tool_response: { type: 'text' },
+    };
+    assert.equal(hook('read-claude', 'claude', read), '');
+    assert.match(hook('read-claude', 'claude', first), /already sent whole in this session/);
+    assert.match(hook('read-codex', 'codex', read), /called from main\.py/, 'Codex still gets read answers');
+
+    // Over the session's budget: quiet.
+    const dir = path.join(ctx.home, 'cache', 'hook-sessions');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'spent.json'), JSON.stringify({ '@chars': '3000' }));
+    assert.equal(hook('spent', 'claude', first), '');
+    fs.writeFileSync(path.join(dir, 'spent2.json'), JSON.stringify({ '@chars': '3000' }));
+    assert.match(hook('spent2', 'codex', first), /whole:/, "Codex's budget is larger");
+  } finally {
+    ctx.cleanup();
+  }
+});
+
+test('the hook knows its agent from --agent, else from where the transcript is', () => {
+  assert.equal(hookAgent(['--agent', 'codex'], {}), 'codex');
+  assert.equal(hookAgent(['--agent', 'claude'], { transcript_path: '/u/.codex/sessions/x.jsonl' }), 'claude');
+  assert.equal(hookAgent([], { transcript_path: '/u/.codex/sessions/x.jsonl' }), 'codex');
+  assert.equal(hookAgent([], { transcript_path: '/u/.claude/projects/x.jsonl' }), 'claude');
+  assert.equal(hookAgent(['--agent', 'other'], {}), 'claude', 'unknown: the smaller budget');
 });

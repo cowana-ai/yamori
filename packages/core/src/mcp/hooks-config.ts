@@ -24,7 +24,8 @@ const isOurs = (entry: any) =>
   Array.isArray(entry?.hooks) &&
   entry.hooks.some((hook: any) => {
     const command = typeof hook?.command === 'string' ? hook.command.trim() : '';
-    return /yamori/i.test(command) && (/\shook$/.test(command) || /yamori-hook\.js['"]?$/.test(command));
+    const bare = command.replace(/\s+--agent\s+\w+$/, '');
+    return /yamori/i.test(bare) && (/\shook$/.test(bare) || /yamori-hook\.js['"]?$/.test(bare));
   });
 
 // The agent's settings with Yamori's hook entries replaced (or removed).
@@ -47,7 +48,8 @@ export function withHooks(settings: any, agent: HookAgent, events: HookEvent[], 
                     ...(events.includes('grep') || events.includes('read') ? ['Bash'] : []),
                     ...(events.includes('edit') ? ['apply_patch', 'Edit', 'Write'] : []),
                   ]),
-            hooks: [{ type: 'command', command, timeout: 30 }],
+            // --agent: the hook gives each agent its own budget (cli/hook.ts POLICY).
+            hooks: [{ type: 'command', command: `${command} --agent ${agent}`, timeout: 30 }],
           },
         }
       : {}),
