@@ -4,7 +4,7 @@
 // tokens on your own sign-ins; not part of npm test.
 //
 // node scripts/bench-mcp/run.js [--project id,id] [--only taskId,taskId] [--agents claude,codex]
-//   [--arms without,with,mapfirst,all,prefill,grephint,hooks] [--profile lean|all] [--reps n] [--par n] [--out dir] [--fresh]
+//   [--arms without,with,mapfirst,all,grephint,tools] [--profile lean|all] [--reps n] [--par n] [--out dir] [--fresh]
 //   [--tasks file] [--projects-file file] [--projects-dir dir]
 //
 // Arms: without (no Yamori); with (the server as `yamori mcp install` registers it: its own
@@ -55,10 +55,10 @@ const prompt = (task) =>
 
 const profileOf = (arm) => (arm === 'all' ? 'all' : PROFILE);
 // Hook arms: Yamori inside the agent's loop through `yamori hook` (Claude Code and Codex
-// hooks), with no MCP server. prefill: the question's best functions before the first
-// step. grephint: after each grep, the functions the matches are in. hooks: both.
-// tools: grep and read hooks (what `yamori hook install` sets up by default).
-const HOOK_ARMS = { prefill: ['UserPromptSubmit'], grephint: ['PostToolUse'], hooks: ['UserPromptSubmit', 'PostToolUse'], tools: ['PostToolUse'] };
+// hooks), with no MCP server. grephint: after each grep, the functions the matches are in.
+// tools: grep and read hooks (what `yamori hook install` sets up). A prompt hook
+// (prefill) was tried on 2026-12-03 and removed: it guesses before the agent shows intent.
+const HOOK_ARMS = { grephint: ['PostToolUse'], tools: ['PostToolUse'] };
 const claudeMatcher = (arm) => (arm === 'tools' ? 'Grep|Read|Bash' : 'Grep|Bash');
 const hookEvents = (arm) => HOOK_ARMS[arm] || [];
 const usesYamori = (arm) => arm !== 'without' && !HOOK_ARMS[arm];

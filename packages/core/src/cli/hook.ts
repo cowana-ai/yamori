@@ -1,9 +1,6 @@
 // biome-ignore-all lint/suspicious/noExplicitAny: hook input is whatever the agent sends.
 // `yamori hook`: Yamori inside the agent's own loop, for Claude Code and Codex hooks
 // (both send the same JSON on stdin and read `additionalContext` back).
-//   UserPromptSubmit  (opt-in) the question's best functions from the code index, before
-//                     the agent's first step; off by default, since it guesses before the
-//                     agent has shown what it is after
 //   PostToolUse       after a grep (Claude's Grep tool, or rg/grep/git grep in a shell):
 //                     the functions the matches are in, the likeliest ones whole; after a
 //                     read (Claude's Read, or sed -n/cat/head/tail/nl in a shell): who
@@ -15,8 +12,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { ReadRange } from '../codeindex/annotate.ts';
 
-const PROMPT_BUDGET = 1500;
-const BRIEF_BUDGET = 350;
 const GREP_BUDGET_CHARS = 5000;
 const GREP_COMMAND = /(^|[\s;|&(])(rg|grep|egrep|ag|ack|git\s+grep)\s/;
 const READ_COMMAND = /(^|[\s;|&(])(sed|cat|head|tail|nl|bat|less)\s/;
@@ -133,9 +128,6 @@ export async function hookCommand(): Promise<number> {
       log(0, 'not a search or read');
       return 0;
     }
-  } else if (event === 'UserPromptSubmit') {
-    const prompt = String(input.prompt || '').trim();
-    if (!prompt || prompt.startsWith('/') || prompt.split(/\s+/).length < 2) return 0;
   } else return 0;
 
   try {
@@ -148,19 +140,15 @@ export async function hookCommand(): Promise<number> {
     const session = sessionStore(homeDir(), input.session_id);
     try {
       const before = JSON.stringify([...session.sent]);
-      let text = '';
-      if (event === 'UserPromptSubmit') text = await promptContext(yamori, input, session.sent);
-      else {
-        // Reads first: what the agent has just read counts as seen before a grep hint.
-        const tool = String(input.tool_name || '');
-        const command = ` ${String(input.tool_input?.command ?? '')}`;
-        const parts: string[] = [];
-        if (tool === 'Read' || (tool === 'Bash' && READ_COMMAND.test(command)))
-          parts.push(await readContext(yamori, input, { root, cwd, sent: session.sent }));
-        if (tool === 'Grep' || (tool === 'Bash' && GREP_COMMAND.test(command)))
-          parts.push(await grepContext(yamori, input, { root, cwd, sent: session.sent }));
-        text = parts.filter(Boolean).join('\n\n');
-      }
+      // Reads first: what the agent has just read counts as seen before a grep hint.
+      const tool = String(input.tool_name || '');
+      const command = ` ${String(input.tool_input?.command ?? '')}`;
+      const parts: string[] = [];
+      if (tool === 'Read' || (tool === 'Bash' && READ_COMMAND.test(command)))
+        parts.push(await readContext(yamori, input, { root, cwd, sent: session.sent }));
+      if (tool === 'Grep' || (tool === 'Bash' && GREP_COMMAND.test(command)))
+        parts.push(await grepContext(yamori, input, { root, cwd, sent: session.sent }));
+      const text = parts.filter(Boolean).join('\n\n');
       log(text.length);
       if (text) process.stdout.write(reply(event, text));
       if (text || JSON.stringify([...session.sent]) !== before) session.save();
@@ -172,22 +160,6 @@ export async function hookCommand(): Promise<number> {
     process.stderr.write(`yamori hook: ${(error as Error)?.message ?? error}\n`);
   }
   return 0;
-}
-
-async function promptContext(yamori: any, input: any, sent: Map<string, string>): Promise<string> {
-  const { fitFind, markRepeats, recordSent } = await import('../mcp/tools/find.ts');
-  const question = String(input.prompt).slice(0, 200);
-  const answer = await yamori.project.find(question, { limit: 4, code: true });
-  if (!answer.hits.length) return '';
-  // Sure: the code. Unsure: where to look, in a few lines.
-  if (answer.confidence !== 'high') {
-    const brief = await yamori.project.find(question, { limit: 4, code: false });
-    return `Yamori's code index, likely places for this (unsure; current code):\n${fitFind(brief, BRIEF_BUDGET)}`;
-  }
-  markRepeats(answer, sent);
-  const text = fitFind(answer, PROMPT_BUDGET);
-  recordSent(answer, text, sent);
-  return `Yamori's code index found these for this question (current code, read just now; "complete" means the whole function is here, no need to re-read it):\n${text}`;
 }
 
 // A project file's lines, read once per hook call; nothing outside the root.

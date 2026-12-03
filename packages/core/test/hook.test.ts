@@ -1,6 +1,6 @@
 // biome-ignore-all lint/suspicious/noExplicitAny: hook replies are parsed JSON.
-// `yamori hook` (src/cli/hook.ts): Yamori in Claude Code's and Codex's own loop. The
-// question's functions before the first step; after a grep, the functions it hit.
+// `yamori hook` (src/cli/hook.ts): Yamori in Claude Code's and Codex's own loop. After
+// a grep, the functions it hit; after a read, who calls it and what it calls.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
@@ -33,7 +33,7 @@ test('grep output becomes file and line matches, relative to the project', () =>
   assert.deepEqual(matchesIn('/elsewhere/x.py:3:y', { root, cwd: root }), [], 'nothing outside the project');
 });
 
-test('yamori hook adds the question’s functions to a prompt, and after a grep the functions it hit', {
+test('yamori hook says, after a grep, the functions it hit, and after a read, their callers and callees', {
   skip,
 }, async () => {
   const ctx = await mapped();
@@ -48,10 +48,11 @@ test('yamori hook adds the question’s functions to a prompt, and after a grep 
     return run.stdout.trim() ? (JSON.parse(run.stdout).hookSpecificOutput as any) : undefined;
   };
   try {
-    const prompt = hook({ hook_event_name: 'UserPromptSubmit', prompt: 'Where does run_step call the tool?' });
-    assert.equal(prompt.hookEventName, 'UserPromptSubmit');
-    assert.match(prompt.additionalContext, /agent\/actor\.py:\d+-\d+ · run_step/);
-    assert.match(prompt.additionalContext, /def run_step/);
+    // A prompt is not a tool call: nothing.
+    assert.equal(
+      hook({ hook_event_name: 'UserPromptSubmit', prompt: 'Where does run_step call the tool?' }),
+      undefined,
+    );
 
     // A shell rg on one file prints no file name; the command names it.
     const grep = hook({
@@ -99,7 +100,6 @@ test('yamori hook adds the question’s functions to a prompt, and after a grep 
       hook({ hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_input: { command: 'ls' }, tool_response: 'x' }),
       undefined,
     );
-    assert.equal(hook({ hook_event_name: 'UserPromptSubmit', prompt: '/clear' }), undefined);
     const broken = spawnSync(process.execPath, [BIN, 'hook'], { input: 'not json', encoding: 'utf8' });
     assert.equal(broken.status, 0);
     assert.equal(broken.stdout, '');
@@ -114,18 +114,20 @@ test('yamori hook install adds its entries next to the user’s own, once, and r
     hooks: { PostToolUse: [{ matcher: 'Edit', hooks: [{ type: 'command', command: 'prettier --write' }] }] },
   };
   const command = '/usr/bin/node /opt/yamori/dist/bin.js hook';
-  const once = withHooks(mine, 'claude', ['prompt', 'grep'], command);
-  const twice = withHooks(once, 'claude', ['prompt', 'grep'], command);
+  // A prompt hook an earlier version installed goes; the user's own hooks stay.
+  const earlier = {
+    ...mine,
+    hooks: { ...mine.hooks, UserPromptSubmit: [{ hooks: [{ type: 'command', command }] }] },
+  };
+  const once = withHooks(earlier, 'claude', ['grep', 'read'], command);
+  const twice = withHooks(once, 'claude', ['grep', 'read'], command);
   assert.deepEqual(twice, once);
   assert.equal(once.hooks.PostToolUse.length, 2);
-  assert.equal(once.hooks.PostToolUse[1].matcher, 'Grep|Bash');
+  assert.equal(once.hooks.PostToolUse[1].matcher, 'Grep|Read|Bash');
+  assert.equal(once.hooks.UserPromptSubmit, undefined);
   assert.equal(withHooks({}, 'claude', ['grep', 'read'], command).hooks.PostToolUse[0].matcher, 'Grep|Read|Bash');
-  assert.equal(
-    withHooks({}, 'claude', ['grep', 'read'], command).hooks.UserPromptSubmit,
-    undefined,
-    'no prompt hook by default',
-  );
-  assert.equal(once.hooks.UserPromptSubmit[0].hooks[0].command, command);
+  assert.equal(withHooks({}, 'claude', ['grep', 'read'], command).hooks.UserPromptSubmit, undefined, 'no prompt hook');
+  assert.equal(once.hooks.PostToolUse[1].hooks[0].command, command);
   assert.equal(withHooks({}, 'codex', ['grep'], command).hooks.PostToolUse[0].matcher, '^Bash$');
   assert.deepEqual(withHooks(once, 'claude', [], command, true), mine);
 });

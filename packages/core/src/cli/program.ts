@@ -114,7 +114,7 @@ export function buildProgram(streams: Streams, done: (code: number) => void): Co
     .command('install')
     .description('add the hooks to Claude Code (~/.claude/settings.json) or Codex (~/.codex/hooks.json)')
     .argument('<agent>', 'claude or codex')
-    .option('--events <list>', 'grep, read, prompt (default grep,read)')
+    .option('--events <list>', 'grep, read or grep,read (default)')
     .option('--print', 'show the entries, change nothing')
     .option('--remove', 'take Yamori’s hooks out')
     .action(

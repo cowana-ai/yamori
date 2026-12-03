@@ -81,7 +81,7 @@ cache writes ×1.25 + output ×5 (Codex reports no cost).
 | MCP + "start with find" rule | 100% | +8% | 2.0 | 99% | +45% | +28% | 4.6 |
 | **Hooks: grep + read** (`yamori hook install`) | **100%** | **−2%** (total −5%) | 1.9 | **100%** | **−11%** | 0% | 2.7 |
 | Hook: grep only | 98% | −2% | 1.9 | 100% | −11% | −7% | 2.5 |
-| Hook: prompt only (stopped early, 60 runs) | 95% | −1% | 2.3 | 100% | −10% | −4% | 2.7 |
+| Prompt hook (tried and removed; 60 runs) | 95% | −1% | 2.3 | 100% | −10% | −4% | 2.7 |
 
 - The MCP server in this PR roughly halves Claude's cost of having Yamori (+10% → +1%)
   and cuts Codex's extra time by a third, but Codex still spends more with an MCP tool
@@ -90,6 +90,10 @@ cache writes ×1.25 + output ×5 (Codex reports no cost).
   first setup that costs less than no Yamori on both agents, with the same or better
   correctness. The saving is modest: about 11% of Codex's priced tokens and 2–5% of
   Claude's cost, from fewer tool calls.
+- A prompt hook, which added the question's best functions before the agent's first
+  step, saved about as much, but it guesses before the agent has shown what it is after
+  and stays in the conversation either way. It was removed; hooks act on the agent's own
+  tool calls only.
 - Django (12 runs per arm): no clear gain from hooks yet (Claude cost +8% with grep +
   read, Codex −3%); the old server's +28% (Claude) and +58% (Codex) on it are gone with
   the new one (+5%, +44%).

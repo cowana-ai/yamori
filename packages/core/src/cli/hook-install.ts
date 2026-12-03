@@ -3,8 +3,6 @@
 // so Yamori works inside the agent's own loop instead of as a tool it has to choose:
 //   grep    PostToolUse on Grep and shell searches: the functions the matches are in
 //   read    PostToolUse on Read and shell reads: callers and callees of what was read
-//   prompt  UserPromptSubmit (opt-in): the question's best functions before the first
-//           step; off by default, since it guesses before the agent has shown intent
 // Claude Code: ~/.claude/settings.json. Codex: ~/.codex/hooks.json (Codex asks you to
 // trust a new hook once, in /hooks). Entries already there stay; Yamori's own are
 // replaced. --print shows the entries and changes nothing; --remove takes them out.
@@ -14,11 +12,11 @@ import path from 'node:path';
 import { binaryPath } from '../paths.ts';
 
 export type HookAgent = 'claude' | 'codex';
-export type HookEvent = 'prompt' | 'grep' | 'read';
-export const HOOK_EVENTS: readonly HookEvent[] = ['grep', 'read', 'prompt'];
-export const DEFAULT_EVENTS: readonly HookEvent[] = ['grep', 'read'];
+export type HookEvent = 'grep' | 'read';
+export const HOOK_EVENTS: readonly HookEvent[] = ['grep', 'read'];
+export const DEFAULT_EVENTS: readonly HookEvent[] = HOOK_EVENTS;
 
-// What the hook runs. Hooks run on every prompt and every search, so a resolved path
+// What the hook runs. Hooks run on every search and read, so a resolved path
 // (a Node start, ~0.1 s) beats npx (a package lookup each time): the binary, else this
 // installation of yamori, else npx when this copy lives in npx's throwaway cache.
 export function hookLaunch(
@@ -36,7 +34,7 @@ export function hookLaunch(
     return { command: `${quote(process.execPath)} ${quote(script)} hook` };
   return {
     command: 'npx -y yamori hook',
-    note: 'Hooks run on every prompt and search; `npm i -g yamori` and running this again makes each call faster.',
+    note: 'Hooks run on every search and read; `npm i -g yamori` and running this again makes each call faster.',
   };
 }
 const quote = (value: string) => (/^[\w@%+=:,./-]+$/.test(value) ? value : `'${value.replace(/'/g, `'\\''`)}'`);
@@ -57,7 +55,6 @@ export function withHooks(settings: any, agent: HookAgent, events: HookEvent[], 
   const next = settings && typeof settings === 'object' ? structuredClone(settings) : {};
   next.hooks = next.hooks && typeof next.hooks === 'object' ? next.hooks : {};
   const wanted: Record<string, any> = {
-    ...(events.includes('prompt') ? { UserPromptSubmit: { hooks: [{ type: 'command', command, timeout: 30 }] } } : {}),
     ...(events.includes('grep') || events.includes('read')
       ? {
           PostToolUse: {
@@ -74,6 +71,7 @@ export function withHooks(settings: any, agent: HookAgent, events: HookEvent[], 
         }
       : {}),
   };
+  // UserPromptSubmit too: a prompt hook an earlier version installed is taken out.
   for (const event of ['UserPromptSubmit', 'PostToolUse']) {
     const kept = (Array.isArray(next.hooks[event]) ? next.hooks[event] : []).filter((entry: any) => !isOurs(entry));
     if (!remove && wanted[event]) kept.push(wanted[event]);
@@ -118,7 +116,7 @@ export function hookInstall(
 
 const NAMES: Record<HookAgent, string> = { claude: 'Claude Code', codex: 'Codex' };
 
-// `yamori hook install <claude|codex> [--events prompt,grep] [--print] [--remove]`.
+// `yamori hook install <claude|codex> [--events grep,read] [--print] [--remove]`.
 export function hookInstallCommand(argv: string[]): number {
   const agent = argv[0] as HookAgent;
   if (agent !== 'claude' && agent !== 'codex') {
@@ -133,7 +131,7 @@ export function hookInstallCommand(argv: string[]): number {
           .filter(Boolean)
       : [...HOOK_EVENTS];
   if (!events.length || events.some((event) => !HOOK_EVENTS.includes(event as HookEvent))) {
-    process.stderr.write('yamori hook install: --events is a list of grep, read and prompt.\n');
+    process.stderr.write('yamori hook install: --events is grep, read or grep,read.\n');
     return 2;
   }
   try {
