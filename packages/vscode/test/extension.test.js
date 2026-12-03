@@ -5185,7 +5185,7 @@ test('reader shows collapsed function summaries and links nested steps and edge 
   const find = name => all(elements.content).find(element => element.className?.split(' ').includes(name));
   show([section]);
   assert.equal(find('card-purpose').textContent, 'Look up a user by email.');
-  assert.equal(find('card-risk-count').textContent, '⚠ 1');
+  assert.equal(find('card-risk-count').textContent, '1 to check', 'in words, not a warning sign');
   assert.equal(find('pseudocode-card'), undefined);
   find('map-item').events.click();
   assert.ok(find('card-handled'));

@@ -4,7 +4,7 @@
 // boxes: drag a box to move it, click its header to fold it, click a file for
 // details, double-click to explain it. Text is always inserted with textContent.
 const { randomBytes } = require('node:crypto');
-const { BASE_STYLES, LOGO, READING_STYLES, pseudocodeLines, emphasisParts, mathParts, tokenize } = require('./reader');
+const { BASE_STYLES, DESIGN_LAYER, LOGO, READING_STYLES, pseudocodeLines, emphasisParts, mathParts, tokenize } = require('./reader');
 const { STAGES_STYLE, BINS_STYLE, stagesClient } = require('./stages');
 
 // Pure helpers run in Node tests and are inserted into the webview script.
@@ -728,6 +728,11 @@ body[data-chat-focused="true"] #canvas, body[data-chat-focused="true"] #drawer, 
 /* The empty-canvas guide stays visible above the chat bar, and clickable. */
 #plan-panel:not([data-inspecting="true"]) > .plan-onboarding { display:block !important; position:fixed; left:50%; top:38%; transform:translate(-50%,-50%); width:min(420px,calc(100% - 40px)); margin:0; padding:18px 20px; background:var(--read-page); border:1px solid var(--read-border); border-radius:8px; pointer-events:auto; z-index:7; }
 body[data-view="stages"] .search, body[data-view="stages"] #rescan { display:none; }
+${DESIGN_LAYER}
+/* The guide's labels in sentence case; a new plan is an ordinary button, not a white slab. */
+h2, .folder-label, .plan-sub, .flow .role, .ba label { font-family: var(--vscode-font-family, system-ui, sans-serif); text-transform: none; letter-spacing: 0; font-weight: 600; font-size: 12px; }
+.workspace-actions .plan-new { background: transparent; color: var(--read-ink); border-color: var(--read-border); font-weight: 600; }
+.workspace-actions .plan-new:hover { background: var(--read-hover); }
 </style></head><body data-palette="${palette}">
 <header><div class="top"><span class="brand"><img src="${LOGO}" alt="Pixel gecko samurai"><span class="wordmark">yamori</span></span>
 <button id="project-branch" class="project-branch" title="Current Git branch. Local metadata, no AI." hidden></button>

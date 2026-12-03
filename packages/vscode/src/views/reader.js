@@ -238,6 +238,15 @@ button:hover:not(:disabled) { background: var(--read-hover); }
 button:focus-visible, summary:focus-visible { outline: 2px solid var(--read-ink); outline-offset: 3px; }
 button:disabled { opacity: .45; cursor: default; }
 `;
+// Design pass, shared by the Read panel and the project guide (as on the map): rounded
+// 4px controls, a 2px focus ring in the theme's focus colour, a real disabled state, and
+// sentence-case labels in the UI font (mono stays for code, paths and the terminal).
+const DESIGN_LAYER = `
+button { border-radius: 4px; }
+button:focus-visible, summary:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible { outline: 2px solid var(--vscode-focusBorder, var(--read-link, var(--read-ink))); outline-offset: 2px; }
+button:disabled { opacity: .5; cursor: not-allowed; }
+.eyebrow { font-family: var(--vscode-font-family, system-ui, sans-serif); text-transform: none; letter-spacing: 0; font-size: 12px; font-weight: 600; }
+`;
 // Reading blocks and pseudocode lines: shared by the reader and the project guide.
 const READING_STYLES = `details.reading-block { margin: 0 0 26px; border: 1px solid var(--read-ink); background: var(--read-surface); }
 .block-check { padding: 7px 14px; border-bottom: 1px dotted var(--read-border); font-size: 12px; line-height: 1.5; color: var(--read-note-ink); background: var(--read-note-bg); }
@@ -545,7 +554,11 @@ body.vscode-light:not([data-palette="slate"]), body[data-palette="paper"] { --di
 .comparison-label { margin: 0 0 14px; color: var(--read-muted); font-size: 12px; overflow-wrap: anywhere; }
 body[data-comparison] .ai-settings, body[data-comparison] #colors, body[data-comparison] #map, body[data-comparison] #stages, body[data-comparison] #plan { display: none; }
 
-${LOGIC_STYLE}</style></head><body data-palette="${palette}">
+${LOGIC_STYLE}
+${DESIGN_LAYER}
+.map-caption h2, .block-count, .editor-caption, .block-check-title, .control-label, .run-key, .card-field-label { font-family: var(--vscode-font-family, system-ui, sans-serif); text-transform: none; letter-spacing: 0; font-weight: 600; font-size: 12px; }
+.card-risk-count { font-size: 12px; font-weight: 600; color: var(--vscode-editorWarning-foreground, var(--read-ink)); }
+</style></head><body data-palette="${palette}">
 <header><div class="top"><span class="brand"><img src="${logo}" alt="Pixel gecko samurai"><span class="wordmark">yamori</span></span>
 <nav class="workspace-nav" aria-label="Yamori navigation"><button aria-current="page" class="current-view" disabled>Read</button><button id="map" title="Which files use which, grouped by folder">File links</button><button id="stages" title="How the whole project works: its parts, their steps and how they connect">Your System</button><button id="plan" title="Plan changes with Codex or Claude">Plan</button></nav>
 <button id="source" class="crumb" title="Show this file in the editor">No file yet</button>
@@ -591,7 +604,9 @@ const pseudocodeLines = ${pseudocodeLines.toString()};
 const parseCard = ${parseCard.toString()};
 function appendCardSummary(parent, card) {
   parent.append(node('span', card.purpose, 'card-purpose'));
-  const badge = node('span', '⚠ ' + card.riskCount, 'card-risk-count');
+  // Only when there is something to check, and in words (no warning sign with a zero).
+  if (!card.riskCount) return;
+  const badge = node('span', card.riskCount + ' to check', 'card-risk-count');
   badge.setAttribute('aria-label', card.riskCount + ' risks or caveats to check');
   parent.append(badge);
 }
@@ -1284,4 +1299,4 @@ window.addEventListener('beforeunload', flushDrafts);
 send('ready');
 </script></body></html>`;
 }
-module.exports = { READING_STYLES, glossaryMatcher, glossaryParts, BASE_STYLES, LOGO, cleanEmphasis, panelHTML, tokenize, pseudocodeLines, mathParts, emphasisParts };
+module.exports = { DESIGN_LAYER, READING_STYLES, glossaryMatcher, glossaryParts, BASE_STYLES, LOGO, cleanEmphasis, panelHTML, tokenize, pseudocodeLines, mathParts, emphasisParts };
