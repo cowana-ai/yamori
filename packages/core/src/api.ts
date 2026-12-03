@@ -784,7 +784,10 @@ export async function openYamori(options: OpenOptions): Promise<Yamori> {
             'Use get_stage.',
           );
         // The last call on any day: one just before midnight still counts.
-        const last = db.all('SELECT at FROM model_calls WHERE trigger = ? ORDER BY id DESC LIMIT 1', PROPOSE_TRIGGER)[0];
+        const last = db.all(
+          'SELECT at FROM model_calls WHERE trigger = ? ORDER BY id DESC LIMIT 1',
+          PROPOSE_TRIGGER,
+        )[0];
         if (last && at.getTime() - Date.parse(last.at) < RATE.minIntervalMs)
           throw new YamoriError(
             'rate_limited',
