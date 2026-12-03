@@ -488,6 +488,46 @@ test('B4: a step with no cached pseudocode shows an explicit Describe button, an
   } finally { ctx.done(); }
 });
 
+test('Branch: pick a branch to compare; new and edited code is marked in words up the map, the rest fades; hovering shows the commits; Stop comparing ends it', async () => {
+  const ctx = await deepMap();
+  try {
+    const shell = ctx.shell(), click = node => shell.dispatch('click', { target: node }), byBins = name => ctx.root.querySelectorAll('button').find(node => node.dataset?.bins === name);
+    click(byBins('branchMenu'));
+    assert.ok(ctx.posts.some(post => post.type === 'map/branches'), 'asks for branches');
+    ctx.view.receive({ type: 'map/branches', req: 0, current: 'feature/x', base: 'main', refs: [{ name: 'feature/x', kind: 'local', subject: 'Speed up' }, { name: 'main', kind: 'local' }, { name: 'origin/pr-7', kind: 'pr', subject: 'Faster', pr: { number: 7, title: 'Faster loop', branch: 'pr-7', fetched: true } }] });
+    const menu = () => ctx.root.querySelector('.bn-branch-menu');
+    assert.match(text(menu()), /Pull requests.*#7 Faster loop/); assert.match(text(menu()), /feature\/x.*checked out: includes changes not committed yet/);
+    click(menu().querySelectorAll('button').find(node => node.dataset.ref === 'feature/x'));
+    const asked = ctx.posts.filter(post => post.type === 'map/branch').at(-1);
+    assert.deepEqual([asked.ref, asked.base], ['feature/x', 'main']);
+    ctx.view.receive({ type: 'map/branch', req: asked.req, ref: 'feature/x', base: 'main', working: true,
+      commits: [{ sha: 'a'.repeat(40), short: 'abc1234', subject: 'Speed up the first step', author: 'Dev One', date: new Date().toISOString(), body: 'Caches the reads.' }],
+      files: [{ path: 'train.py', status: 'M', onMap: true, commits: ['abc1234'], added: [[1, 30]], defs: [
+        { name: 'fn0_0', start: 1, end: 8, state: 'changed', commits: ['abc1234'] }, { name: 'fn0_2', start: 21, end: 28, state: 'new', commits: ['abc1234'] }, { name: 'helper', start: 40, end: 44, state: 'new', commits: ['working'] }] },
+        { path: 'extra/new.py', status: 'A', onMap: false, commits: ['working'], added: [[1, 5]], defs: [] }] });
+    await sleep(10);
+    const bar = () => ctx.root.querySelector('.bn-branch-bar');
+    assert.match(text(bar()), /Comparing feature\/x with main/); assert.match(text(bar()), /1 commit · 1 edited · 2 new/);
+    assert.match(text(ctx.binOf('stage:j0s0')), /1 new · 1 edited in branch/, 'the stage counts its steps in words');
+    assert.ok(ctx.binOf('stage:j0s1').className.includes('br-dim'), 'an untouched stage fades back');
+    assert.ok(!ctx.binOf('stage:j0s0').className.includes('br-dim'));
+    // What is not on the map: behind one link.
+    click(bar().querySelectorAll('button').find(node => /not on the map \(2\)/.test(text(node))));
+    assert.match(text(bar()), /extra\/new\.py \(new\)/); assert.match(text(bar()), /helper\(\) in train\.py/);
+    await ctx.probe().enter('stage:j0s0', { animate: false });
+    assert.match(text(ctx.binOf('step:train.py#fn0_0')), /Edited in branch/); assert.match(text(ctx.binOf('step:train.py#fn0_2')), /New in branch/);
+    assert.match(ctx.binOf('step:train.py#fn0_0').getAttribute('aria-label'), /Edited in branch on feature\/x/);
+    // Hover: the commits and their messages.
+    shell.dispatch('pointerover', { target: ctx.binOf('step:train.py#fn0_0') });
+    const card = ctx.root.querySelector('.bn-branch-card');
+    assert.equal(card.hidden, false);
+    assert.match(text(card), /Edited in feature\/x, by this commit/); assert.match(text(card), /abc1234 Speed up the first step/); assert.match(text(card), /Caches the reads\./);
+    click(byBins('branchClear'));
+    assert.equal(bar().hidden, true);
+    assert.doesNotMatch(text(ctx.binOf('step:train.py#fn0_0')), /in branch/);
+  } finally { ctx.done(); }
+});
+
 test('B4: a step\'s file chip and a double-click open its file and peek at the source', async () => {
   const ctx = await deepMap();
   try {

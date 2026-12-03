@@ -28,6 +28,7 @@ import { partLayers } from './layers.ts';
 import { fsWatcher, NOTHING } from '../host/watcher.ts';
 import { patchBlocks } from '../project/patch-blocks.ts';
 import project from '../project/graph.cjs';
+import * as branches from './branch.ts';
 
 // ui: the editor's questions and navigation (host Ui); trust: workspace trust;
 // watcher: file watching (host WatcherFactory). The VS Code adapters supply all three.
@@ -321,6 +322,21 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
         // Every workflow on one map: parts, what flows between them, shared code.
         case 'parts': reply(mapApi.partsPayload(system.systemView(db, graph, item.entry.notes), db.rev())); return;
         // How reliable each part's map is; coverage measured again only where code or steps changed.
+        // Branches and open pull requests to compare (local git; PRs when the GitHub CLI can tell).
+        case 'branches': {
+          try { reply(await branches.listRefs(item.root)); } catch (error: any) { reply({ refs: [], error: 'Could not list branches: ' + (error?.message || error) }); }
+          return;
+        }
+        // What a branch changes since it left its base: commits, files, new and changed functions.
+        case 'branch': {
+          const ref = String(value.ref || ''), base = String(value.base || '');
+          try {
+            const changes = await branches.branchChanges(item.root, { ref, base, indexer: item.indexer ||= new project.Indexer(), current: await branches.currentBranch(item.root) });
+            const mapped = new Set(db.workflows().flatMap((workflow: any) => db.steps(workflow.id).map((step: any) => step.file)));
+            reply({ ...changes, files: changes.files.map((file: any) => ({ ...file, onMap: mapped.has(file.path) })) });
+          } catch (error: any) { reply({ ref, base, error: String(error?.message || error).split('\n')[0] }); }
+          return;
+        }
         case 'health': {
           const coverage: any = {};
           try {

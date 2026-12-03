@@ -1,0 +1,60 @@
+'use strict';
+require('./helpers/user-dir.cjs');
+const test = require('node:test'), assert = require('node:assert/strict');
+const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
+const { execFileSync } = require('node:child_process');
+const project = require('../src/project/graph.cjs');
+const { listRefs, branchChanges, currentBranch, NOT_COMMITTED } = require('../src/stages/branch.ts');
+
+const gitOk = (() => { try { execFileSync('git', ['--version'], { stdio: 'ignore' }); return true; } catch { return false; } })();
+const skip = !gitOk && 'git is not installed';
+
+function repo() {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'yamori-branch-')));
+  const git = (...args) => execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=Dev One', '-c', 'commit.gpgsign=false', ...args], { cwd: root, encoding: 'utf8' });
+  git('init', '-q', '-b', 'main');
+  fs.writeFileSync(path.join(root, 'app.py'), ['class Shop:', '    def total(self, items):', '        return sum(items)', '', '    def tax(self, amount):', '        return amount * 0.2', '', 'def main():', '    return Shop().total([1, 2])', ''].join('\n'));
+  git('add', '.'); git('commit', '-qm', 'Start the shop');
+  return { root, git, cleanup: () => fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }) };
+}
+
+test('a branch against main: its commits, new and edited functions with the commits behind them; a class edited only in its methods is not itself marked', { skip }, async () => {
+  const { root, git, cleanup } = repo();
+  try {
+    git('checkout', '-qb', 'feature/discount');
+    const app = fs.readFileSync(path.join(root, 'app.py'), 'utf8').replace('        return amount * 0.2', '        return round(amount * 0.2, 2)');
+    fs.writeFileSync(path.join(root, 'app.py'), `${app}\ndef discount(total, percent):\n    return total * (1 - percent / 100)\n`);
+    git('add', '.'); git('commit', '-qm', 'Round tax and add a discount', '-m', 'Tax is rounded to cents; discount takes a percent.');
+    fs.writeFileSync(path.join(root, 'coupons.py'), 'def apply(code):\n    return code.upper()\n');
+    git('add', '.'); git('commit', '-qm', 'Add coupons');
+    fs.mkdirSync(path.join(root, '.yamori', 'notes'), { recursive: true }); fs.writeFileSync(path.join(root, '.yamori', 'notes', 'x.md'), 'note');
+    git('checkout', '-q', 'main');
+    const indexer = new project.Indexer();
+    const changes = await branchChanges(root, { ref: 'feature/discount', base: 'main', indexer, current: await currentBranch(root) });
+    assert.equal(changes.working, false, 'not checked out: read from the branch');
+    assert.deepEqual(changes.commits.map(commit => commit.subject), ['Add coupons', 'Round tax and add a discount']);
+    assert.match(changes.commits[1].body, /rounded to cents/);
+    const file = name => changes.files.find(item => item.path === name);
+    assert.deepEqual(changes.files.map(item => item.path).sort(), ['app.py', 'coupons.py'], "Yamori's own folder is not the project's code");
+    const defs = Object.fromEntries(file('app.py').defs.map(def => [def.name, def]));
+    assert.equal(defs.discount.state, 'new'); assert.equal(defs.tax.state, 'changed');
+    assert.equal(defs.Shop, undefined, 'the class changed only inside a method');
+    assert.equal(defs.total, undefined, 'an untouched method is not marked');
+    const short = subject => changes.commits.find(commit => commit.subject === subject).short;
+    assert.deepEqual(defs.tax.commits, [short('Round tax and add a discount')]);
+    assert.equal(file('coupons.py').status, 'A');
+    assert.deepEqual(file('coupons.py').defs.map(def => [def.name, def.state, def.commits[0]]), [['apply', 'new', short('Add coupons')]]);
+    // Checked out: what is not committed yet counts too.
+    git('checkout', '-q', 'feature/discount');
+    fs.appendFileSync(path.join(root, 'coupons.py'), '\ndef expire(code):\n    return None\n');
+    const live = await branchChanges(root, { ref: 'feature/discount', base: 'main', indexer, current: await currentBranch(root) });
+    assert.equal(live.working, true);
+    const expire = live.files.find(item => item.path === 'coupons.py').defs.find(def => def.name === 'expire');
+    assert.deepEqual([expire.state, expire.commits], ['new', [NOT_COMMITTED]]);
+    // The menu: branches, the one checked out, and the base.
+    const refs = await listRefs(root);
+    assert.equal(refs.current, 'feature/discount'); assert.equal(refs.base, 'main');
+    assert.deepEqual(refs.refs.filter(ref => ref.kind === 'local').map(ref => ref.name).sort(), ['feature/discount', 'main']);
+    await assert.rejects(branchChanges(root, { ref: '--output=x', base: 'main', indexer }), /Pick a branch/);
+  } finally { cleanup(); }
+});
