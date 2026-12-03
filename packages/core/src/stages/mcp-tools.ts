@@ -160,7 +160,9 @@ function createStageTools({ root, requestStructured, now = () => Date.now() }: a
       // Rate limit: agents may call tools in loops.
       const today = base.all("SELECT at FROM model_calls WHERE trigger = 'mcp.propose_change' AND day = ? ORDER BY id DESC", dayOf(new Date(now())));
       if (today.length >= RATE.perDay) throw new Error(`propose_change is limited to ${RATE.perDay} calls a day. Use get_stage.`);
-      if (today.length && now() - Date.parse(today[0].at) < RATE.minIntervalMs) throw new Error('propose_change was called less than 30 seconds ago. Use get_stage, or wait.');
+      // The last call on any day: one just before midnight still counts.
+      const last = base.all("SELECT at FROM model_calls WHERE trigger = 'mcp.propose_change' ORDER BY id DESC LIMIT 1")[0];
+      if (last && now() - Date.parse(last.at) < RATE.minIntervalMs) throw new Error('propose_change was called less than 30 seconds ago. Use get_stage, or wait.');
       const view = stages.stageView(base, graph || { files: {} }, explanations, workflowId, found.id);
       const notes = vault().constraints(workflowId, found.id);
       const prompt = render('stages/propose-change', { schema_json: JSON.stringify(PROPOSE_SCHEMA), stage_json: JSON.stringify({ name: view.name, gist: view.gist, in: view.input, out: view.output }), steps_json: JSON.stringify(view.steps.map((step: any) => ({ file: step.file, symbol: step.symbol, lines: [step.line_start, step.line_end], pseudocode: (step.pseudocode || '').slice(0, 1500) }))), notes_json: JSON.stringify(notes.slice(0, 4000)), intent_json: JSON.stringify(intent.trim().slice(0, 2000)) });

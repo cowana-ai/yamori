@@ -783,7 +783,9 @@ export async function openYamori(options: OpenOptions): Promise<Yamori> {
             `propose_change is limited to ${RATE.perDay} calls a day.`,
             'Use get_stage.',
           );
-        if (today.length && at.getTime() - Date.parse(today[0].at) < RATE.minIntervalMs)
+        // The last call on any day: one just before midnight still counts.
+        const last = db.all('SELECT at FROM model_calls WHERE trigger = ? ORDER BY id DESC LIMIT 1', PROPOSE_TRIGGER)[0];
+        if (last && at.getTime() - Date.parse(last.at) < RATE.minIntervalMs)
           throw new YamoriError(
             'rate_limited',
             'propose_change was called less than 30 seconds ago.',

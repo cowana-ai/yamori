@@ -139,6 +139,22 @@ test('propose_change: one structured call from the trusted provider, rate limite
   } finally { await yamori.close(); ctx.cleanup(); }
 });
 
+test('propose_change: a call just before midnight still counts for the 30 seconds after it', { skip }, async () => {
+  const ctx = await mapped();
+  let now = Date.parse('2026-11-29T23:59:50Z');
+  const providers = stubs(() => ({ summary: 'Add a budget check', steps: [{ file: 'agent/actor.py', symbol: 'act', change: 'Check the budget first' }], constraints: [] }));
+  const yamori = await openYamori({ root: ctx.root, home: ctx.home, source: 'mcp', providers, clock: () => new Date(now) });
+  try {
+    await yamori.stages.propose('act', 'Check the budget before acting');
+    now = Date.parse('2026-11-30T00:00:05Z');
+    await assert.rejects(yamori.stages.propose('act', 'again, a new day'), error => code('rate_limited')(error) && /30 seconds/.test(error.message));
+    assert.equal(providers.claude.requests.length, 1);
+    now += 31000;
+    await yamori.stages.propose('act', 'later');
+    assert.equal(providers.claude.requests.length, 2);
+  } finally { await yamori.close(); ctx.cleanup(); }
+});
+
 test('Describe again rewrites only the blocks whose code changed, makes no call when none did, and runs once per file', async () => {
   const ctx = await mapped({ map: false });
   const yamori = await openYamori({ root: ctx.root, home: ctx.home, providers: stubs() });
