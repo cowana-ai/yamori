@@ -1,0 +1,46 @@
+{
+  "date": "2026-12-03",
+  "agents": [
+    "claude",
+    "codex"
+  ],
+  "arms": [
+    "with"
+  ],
+  "profile": "lean",
+  "reps": 2,
+  "claudeModel": "sonnet",
+  "projects": {
+    "nanogpt": {
+      "repo": "https://github.com/karpathy/nanoGPT.git",
+      "commit": "3adf61e154c3fe3fca428ad6bc3818b27a3b8291",
+      "role": "small-repo control"
+    },
+    "h3": {
+      "repo": "https://github.com/unjs/h3.git",
+      "commit": "f0e17808ac2439b6434bb10609a961067f4d555b"
+    },
+    "lazydocker": {
+      "repo": "https://github.com/jesseduffield/lazydocker.git",
+      "commit": "7e7aadc2071d58031bf2daafca1fbd4093efc23f"
+    },
+    "django": {
+      "repo": "https://github.com/django/django.git",
+      "commit": "5b0c26e7f6165433e212b27939e6e7940e0eb471",
+      "role": "large repo (7,105 files), not mapped: no stages or pseudocode"
+    }
+  },
+  "overhead": {
+    "lean": {
+      "tools": [
+        "explain_file",
+        "find",
+        "list_stages",
+        "get_stage",
+        "what_changed"
+      ],
+      "toolsListTokens": 630,
+      "instructionsTokens": 75
+    }
+  }
+}

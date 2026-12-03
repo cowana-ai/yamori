@@ -17,6 +17,12 @@ const MAX_CALLERS = 4;
 // is not worth reading the project for.
 const CALLER_FILES = 60;
 
+// Method names too common to resolve without knowing the receiver's type.
+const GENERIC = new Set(
+  'get set put add update run call apply bind then catch close open read write send start stop init load save find filter map reduce join split format parse render handle process execute clear reset copy delete remove append extend insert pop push keys values items next'.split(
+    ' ',
+  ),
+);
 const digest = (text: string) => crypto.createHash('sha256').update(text).digest('hex');
 const escapeName = (name: string) => name.replace(/[$]/g, '\\$');
 
@@ -37,14 +43,36 @@ export function relationsOf(unit: Unit, { index, sourceOf }: AnswerContext) {
   };
   const body = (sourceOf(unit.file) || []).slice(unit.start - 1, unit.end).join('\n');
   const calls: Unit[] = [];
-  for (const name of new Set([...body.matchAll(/([A-Za-z_$][\w$]*)\s*\(/g)].map((match) => match[1] as string))) {
+  // Who a call means: self.x() / this.x() a method of the same class; obj.x() only a name
+  // the project defines once (and not a generic one like get or run); x() the same
+  // file's first, else the project's.
+  const owner = unit.label.includes('.') ? unit.label.slice(0, unit.label.lastIndexOf('.')) : undefined;
+  const seen = new Set<string>();
+  // Calls in code only: not in comments or docstrings.
+  const code = body
+    .replace(/("""|''')[\s\S]*?\1/g, '')
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/(^|\s)(#|\/\/).*$/gm, '$1');
+  for (const match of code.matchAll(/(?:\b([A-Za-z_$][\w$]*)\s*\.\s*)?\b([A-Za-z_$][\w$]*)\s*\(/g)) {
     if (calls.length >= 5) break;
-    if (name === unit.name) continue;
+    const receiver = match[1];
+    const name = match[2] as string;
+    const key = `${receiver ?? ''}.${name}`;
+    if (seen.has(key) || name === unit.name || /^(if|for|while|switch|return|function|def|print|super)$/.test(name))
+      continue;
+    seen.add(key);
     const named = index
       .unitsNamed(name)
-      .filter((item) => item.kind !== 'constant' && item.kind !== 'block' && item.name === name);
-    const callee = named.find((item) => item.file === unit.file && !item.test) || named.find((item) => !item.test);
-    if (callee) calls.push(callee);
+      .filter((item) => item.kind !== 'constant' && item.kind !== 'block' && item.name === name && !item.test);
+    let callee: Unit | undefined;
+    if (receiver === 'self' || receiver === 'this' || receiver === 'cls')
+      callee =
+        named.find((item) => owner && item.label === `${owner}.${name}`) ||
+        named.find((item) => item.file === unit.file);
+    else if (receiver)
+      callee = named.length === 1 && !GENERIC.has(name.toLowerCase()) && name.length > 3 ? named[0] : undefined;
+    else callee = named.find((item) => item.file === unit.file) || (named.length <= 3 ? named[0] : undefined);
+    if (callee && !calls.some((item) => item.id === callee.id)) calls.push(callee);
   }
   const callers: string[] = [];
   if (unit.kind !== 'block') {

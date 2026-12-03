@@ -1,12 +1,12 @@
 {
  "summary": {
-  "label": "final",
+  "label": "calls",
   "date": "2026-12-03",
   "tasks": 30,
   "recall1": 16,
   "recall3": 22,
   "sufficient": 24,
-  "medianTokens": 1882
+  "medianTokens": 1584
  },
  "rows": [
   {
@@ -22,7 +22,7 @@
     "train.py:estimate_loss"
    ],
    "tokens": 822,
-   "ms": 18
+   "ms": 26
   },
   {
    "task": "N2-lr",
@@ -37,7 +37,7 @@
     "train.py:top-level code"
    ],
    "tokens": 3075,
-   "ms": 12
+   "ms": 18
   },
   {
    "task": "N3-ckpt",
@@ -55,7 +55,7 @@
     "train.py:default config values designed to train a gpt2…"
    ],
    "tokens": 2054,
-   "ms": 11
+   "ms": 9
   },
   {
    "task": "N4-sample",
@@ -88,7 +88,7 @@
     "model.py:GPT.__init__"
    ],
    "tokens": 1386,
-   "ms": 7
+   "ms": 8
   },
   {
    "task": "N6-flash",
@@ -102,7 +102,7 @@
     "model.py:CausalSelfAttention.__init__"
    ],
    "tokens": 1235,
-   "ms": 4
+   "ms": 3
   },
   {
    "task": "N7-decay",
@@ -117,7 +117,7 @@
     "config/finetune_shakespeare.py:finetune at constant LR"
    ],
    "tokens": 984,
-   "ms": 6
+   "ms": 5
   },
   {
    "task": "N8-generate",
@@ -147,7 +147,7 @@
     "bench.py:top-level code (line 44)"
    ],
    "tokens": 609,
-   "ms": 5
+   "ms": 6
   },
   {
    "task": "N10-config",
@@ -177,7 +177,7 @@
     "src/utils/json-rpc.ts:processJsonRpcMethod"
    ],
    "tokens": 2965,
-   "ms": 34
+   "ms": 66
   },
   {
    "task": "H2-throw",
@@ -192,7 +192,7 @@
     "src/utils/json-rpc.ts:processJsonRpcMethod"
    ],
    "tokens": 1898,
-   "ms": 16
+   "ms": 47
   },
   {
    "task": "H3-middleware",
@@ -207,7 +207,7 @@
     "src/h3.ts:H3.use"
    ],
    "tokens": 3002,
-   "ms": 20
+   "ms": 18
   },
   {
    "task": "H4-body",
@@ -221,8 +221,8 @@
     "src/utils/body.ts:readValidatedBody",
     "src/utils/internal/cache.ts:isCacheMatch"
    ],
-   "tokens": 2121,
-   "ms": 15
+   "tokens": 1584,
+   "ms": 13
   },
   {
    "task": "H5-session",
@@ -238,8 +238,8 @@
     "src/utils/session.ts:updateSession",
     "src/utils/cookie.ts:setChunkedCookie"
    ],
-   "tokens": 3307,
-   "ms": 14
+   "tokens": 3500,
+   "ms": 12
   },
   {
    "task": "H6-cors",
@@ -253,8 +253,8 @@
     "src/rules/middleware.ts:liftPreflightCors",
     "src/utils/cors.ts:isPreflightRequest"
    ],
-   "tokens": 1891,
-   "ms": 11
+   "tokens": 1889,
+   "ms": 10
   },
   {
    "task": "H7-basic-auth",
@@ -267,8 +267,8 @@
     "src/utils/auth.ts:requireBasicAuth",
     "src/utils/auth.ts:basicAuth"
    ],
-   "tokens": 1882,
-   "ms": 9
+   "tokens": 1274,
+   "ms": 8
   },
   {
    "task": "H8-chunked",
@@ -283,7 +283,7 @@
     "src/utils/json-rpc.ts:defineJsonRpcHandler"
    ],
    "tokens": 2089,
-   "ms": 17
+   "ms": 16
   },
   {
    "task": "H9-static",
@@ -296,7 +296,7 @@
     "src/utils/static.ts:serveStatic",
     "src/response.ts:prepareResponseBody"
    ],
-   "tokens": 2585,
+   "tokens": 3473,
    "ms": 11
   },
   {
@@ -327,7 +327,7 @@
     "pkg/commands/container_stats.go:CalculateContainerMemoryUsage"
    ],
    "tokens": 1071,
-   "ms": 17
+   "ms": 38
   },
   {
    "task": "L2-stats",
@@ -341,8 +341,8 @@
     "pkg/gui/containers_panel.go:getContainersPanel",
     "pkg/gui/custom_commands.go:createCommandMenu"
    ],
-   "tokens": 1295,
-   "ms": 10
+   "tokens": 1190,
+   "ms": 33
   },
   {
    "task": "L3-host",
@@ -357,7 +357,7 @@
     "pkg/commands/ssh/ssh.go:createDockerHostTunnel"
    ],
    "tokens": 1484,
-   "ms": 8
+   "ms": 7
   },
   {
    "task": "L4-config",
@@ -387,7 +387,7 @@
     "pkg/gui/gui.go:listenForEvents"
    ],
    "tokens": 1437,
-   "ms": 11
+   "ms": 10
   },
   {
    "task": "L6-tasks",
@@ -419,8 +419,8 @@
     "pkg/gui/services_panel.go:renderServiceLogs",
     "pkg/gui/container_logs.go:renderContainerLogsToMainAux"
    ],
-   "tokens": 1502,
-   "ms": 9
+   "tokens": 1216,
+   "ms": 10
   },
   {
    "task": "L8-custom",
@@ -435,7 +435,7 @@
     "pkg/gui/networks_panel.go:handleNetworksCustomCommand"
    ],
    "tokens": 1824,
-   "ms": 10
+   "ms": 11
   },
   {
    "task": "L9-services",
@@ -452,7 +452,7 @@
     "pkg/gui/containers_panel.go:getContainersPanel"
    ],
    "tokens": 3069,
-   "ms": 11
+   "ms": 9
   },
   {
    "task": "L10-remove",
@@ -469,8 +469,8 @@
     "pkg/commands/container.go:Stop",
     "pkg/commands/container.go:Remove"
    ],
-   "tokens": 1539,
-   "ms": 11
+   "tokens": 1562,
+   "ms": 12
   }
  ]
 }

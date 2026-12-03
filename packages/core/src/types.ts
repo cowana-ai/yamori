@@ -47,6 +47,9 @@ export interface ProjectApi {
   // The outline of a file the code index knows (a path, or the end of one); undefined
   // when none matches.
   outline?(file: string): Promise<Outline | undefined>;
+  // The code index, brought up to date (internal: the hooks read it); undefined without
+  // node:sqlite.
+  codeIndex?(): Promise<import('./codeindex/store.ts').CodeIndex | undefined>;
 }
 
 export interface ExplainApi {

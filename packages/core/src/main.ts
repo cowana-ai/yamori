@@ -34,6 +34,18 @@ export async function run(argv: string[]): Promise<void> {
     process.exitCode = await findCommand(argv.slice(1));
     return;
   }
+  // `yamori hook`: called by Claude Code and Codex hooks on every prompt and tool call.
+  const help = argv.includes('--help') || argv.includes('-h');
+  if (command === 'hook' && next === 'install' && !help) {
+    const { hookInstallCommand } = await import('./cli/hook-install.ts');
+    process.exitCode = hookInstallCommand(argv.slice(2));
+    return;
+  }
+  if (command === 'hook' && !help) {
+    const { hookCommand } = await import('./cli/hook.ts');
+    process.exitCode = await hookCommand();
+    return;
+  }
   const { runCli } = await import('./cli/program.ts');
   process.exitCode = await runCli(argv, {
     stdout: process.stdout,

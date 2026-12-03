@@ -4,7 +4,7 @@
 // tokens on your own sign-ins; not part of npm test.
 //
 // node scripts/bench-mcp/run.js [--project id,id] [--only taskId,taskId] [--agents claude,codex]
-//   [--arms without,with,mapfirst,all] [--profile lean|all] [--reps n] [--par n] [--out dir] [--fresh]
+//   [--arms without,with,mapfirst,all,prefill,grephint,hooks] [--profile lean|all] [--reps n] [--par n] [--out dir] [--fresh]
 //   [--tasks file] [--projects-file file] [--projects-dir dir]
 //
 // Arms: without (no Yamori); with (the server as `yamori mcp install` registers it: its own
@@ -54,7 +54,15 @@ const prompt = (task) =>
   "\n\nAnswer from this project's code. Do not edit any files. Answer in at most 150 words and name the files and functions involved (file paths and function or class names).";
 
 const profileOf = (arm) => (arm === 'all' ? 'all' : PROFILE);
-const usesYamori = (arm) => arm !== 'without';
+// Hook arms: Yamori inside the agent's loop through `yamori hook` (Claude Code and Codex
+// hooks), with no MCP server. prefill: the question's best functions before the first
+// step. grephint: after each grep, the functions the matches are in. hooks: both.
+// tools: grep and read hooks (what `yamori hook install` sets up by default).
+const HOOK_ARMS = { prefill: ['UserPromptSubmit'], grephint: ['PostToolUse'], hooks: ['UserPromptSubmit', 'PostToolUse'], tools: ['PostToolUse'] };
+const claudeMatcher = (arm) => (arm === 'tools' ? 'Grep|Read|Bash' : 'Grep|Bash');
+const hookEvents = (arm) => HOOK_ARMS[arm] || [];
+const usesYamori = (arm) => arm !== 'without' && !HOOK_ARMS[arm];
+const hookCommand = () => `${JSON.stringify(process.execPath)} ${JSON.stringify(SERVER)} hook`;
 const serverArgs = (arm, cwd) => [SERVER, 'mcp', '--tools', profileOf(arm), '--root', cwd];
 
 function claudeArgs(task, arm, cwd) {
@@ -68,6 +76,19 @@ function claudeArgs(task, arm, cwd) {
     '--allowedTools', 'Read,Grep,Glob,Bash(grep:*),Bash(rg:*),Bash(ls:*),Bash(sed:*),Bash(cat:*),Bash(head:*),Bash(tail:*),Bash(find:*),Bash(wc:*),Bash(git grep:*),Bash(git ls-files:*)' + (uses ? ',mcp__yamori' : ''),
     '--disallowedTools', ['Edit', 'Write', 'NotebookEdit', ...WRITE_TOOLS.map((name) => 'mcp__yamori__' + name)].join(','),
     ...(arm === 'mapfirst' ? ['--append-system-prompt', MAP_FIRST] : []),
+    ...(hookEvents(arm).length
+      ? [
+          '--settings',
+          JSON.stringify({
+            hooks: Object.fromEntries(
+              hookEvents(arm).map((event) => [
+                event,
+                [{ ...(event === 'PostToolUse' ? { matcher: claudeMatcher(arm) } : {}), hooks: [{ type: 'command', command: hookCommand(), timeout: 30 }] }],
+              ]),
+            ),
+          }),
+        ]
+      : []),
   ];
 }
 function codexArgs(task, arm, cwd) {
@@ -82,7 +103,11 @@ function codexArgs(task, arm, cwd) {
         ...(arm === 'mapfirst' ? ['-c', 'developer_instructions=' + JSON.stringify(MAP_FIRST)] : []),
       ]
     : ['-c', 'mcp_servers.yamori.enabled=false'];
-  return ['exec', '--json', '--ephemeral', '--sandbox', 'read-only', '--skip-git-repo-check', '-c', 'approval_policy="never"', ...off, ...yamori, prompt(task)];
+  const hooks = hookEvents(arm).flatMap((event) => [
+    '-c',
+    `hooks.${event}=[{${event === 'PostToolUse' ? 'matcher="^Bash$",' : ''}hooks=[{type="command",command=${JSON.stringify(hookCommand())},timeout=30}]}]`,
+  ]);
+  return ['exec', '--json', '--ephemeral', '--sandbox', 'read-only', '--skip-git-repo-check', '-c', 'approval_policy="never"', ...off, ...yamori, ...hooks, ...(hooks.length ? ['--dangerously-bypass-hook-trust'] : []), prompt(task)];
 }
 
 function parseClaude(lines) {
@@ -151,7 +176,7 @@ function runOne(job) {
     const cwd = path.join(PROJECTS_DIR, task.project);
     const [cmd, args] = agent === 'claude' ? [CLAUDE, claudeArgs(task, arm, cwd)] : [CODEX, codexArgs(task, arm, cwd)];
     const started = Date.now();
-    const child = spawn(cmd, args, { cwd, env: { ...process.env }, stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(cmd, args, { cwd, env: { ...process.env, ...(hookEvents(arm).length ? { YAMORI_HOME: HOME, YAMORI_HOOK_LOG: path.join(RAW, `${task.id}.${agent}.${arm}.${rep}.hooks.jsonl`) } : {}) }, stdio: ['ignore', 'pipe', 'pipe'] });
     let out = '', err = '';
     const timer = setTimeout(() => child.kill('SIGTERM'), 10 * 60 * 1000);
     child.stdout.on('data', (d) => { out += d; });
@@ -228,7 +253,7 @@ function reparse() {
 
 (async () => {
   if (process.argv.includes('--reparse')) return reparse();
-  if (arms.some(usesYamori) && !fs.existsSync(SERVER)) {
+  if (arms.some((arm) => arm !== 'without') && !fs.existsSync(SERVER)) {
     console.error(`No server at ${SERVER}. Run: npm run build --workspace yamori`);
     process.exit(2);
   }

@@ -27,5 +27,14 @@
       "main.go"
     ],
     "skip": "^pkg/i18n/(?!english\\.go$)|^scripts/"
+  },
+  "django": {
+    "repo": "https://github.com/django/django.git",
+    "commit": "5b0c26e7f6165433e212b27939e6e7940e0eb471",
+    "language": "Python",
+    "entries": [
+      "django/core/handlers/base.py"
+    ],
+    "role": "large repo (7,105 files), not mapped: no stages or pseudocode"
   }
 }

@@ -64,13 +64,7 @@ On first run it unpacks its parser into `~/.yamori/runtime/`.
 Only `propose_change` calls a model. The full reference, with every argument, is
 [docs/mcp.md](https://github.com/cowana-ai/yamori/blob/main/docs/mcp.md).
 
-**Does it save tokens?** No, not in our benchmark. On 30 questions on 3 open-source
-repos, Claude Code and Codex used 32% more tokens (median) with Yamori, for the same
-answers (97% vs 97% correct), and returning whole functions didn't change that: agents
-check an answer by reading around it. Yamori is for understanding: the map, the founder's
-notes on its stages as rules for edits, and plans to review.
-[What we tried](https://github.com/cowana-ai/yamori/blob/main/docs/bench/agent-optimization.md) ·
-[method and numbers](https://github.com/cowana-ai/yamori/tree/main/scripts/bench-mcp).
+**Does it save tokens?** Through hooks, a little; as an MCP tool, no. On 36 questions across 4 open-source repos, `yamori hook install` (Yamori adds the functions behind each grep and read the agent makes) used about 11% fewer priced tokens for Codex and cost 2–5% less for Claude Code than no Yamori, with the same or better answers. The MCP server alone still costs Codex more (agents call it, then search anyway). Yamori is mainly for understanding a project: the map, your notes on its stages as rules for edits, pseudocode, and reviewing a plan before your agent changes code. Numbers: [docs/bench/performance.md](https://github.com/cowana-ai/yamori/blob/main/docs/bench/performance.md).
 
 ## The command line
 

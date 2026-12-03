@@ -410,6 +410,7 @@ export async function openYamori(options: OpenOptions): Promise<Yamori> {
       const to = Math.max(from, Math.min(range.end, lines.length));
       return lines.slice(from - 1, to).join('\n');
     },
+    codeIndex: () => freshCodeIndex(),
     async outline(file) {
       const index = await freshCodeIndex();
       const wanted = String(file || '')
@@ -424,14 +425,12 @@ export async function openYamori(options: OpenOptions): Promise<Yamori> {
       return {
         file: rel,
         lines: index.fileInfo(rel)?.lines ?? 0,
-        units: index
-          .unitsIn(rel)
-          .map((unit) => ({
-            label: unit.label,
-            kind: unit.kind,
-            lines: [unit.start, unit.end] as [number, number],
-            sig: unit.sig,
-          })),
+        units: index.unitsIn(rel).map((unit) => ({
+          label: unit.label,
+          kind: unit.kind,
+          lines: [unit.start, unit.end] as [number, number],
+          sig: unit.sig,
+        })),
       };
     },
     noteChanges(paths) {

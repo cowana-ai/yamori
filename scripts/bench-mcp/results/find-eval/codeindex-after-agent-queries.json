@@ -1,12 +1,12 @@
 {
  "summary": {
-  "label": "final-aq",
+  "label": "calls-aq",
   "date": "2026-12-03",
   "tasks": 358,
   "recall1": 210,
   "recall3": 306,
   "sufficient": 305,
-  "medianTokens": 1790
+  "medianTokens": 1572
  },
  "rows": [
   {
@@ -23,7 +23,7 @@
     "train.py:estimate_loss"
    ],
    "tokens": 822,
-   "ms": 17
+   "ms": 25
   },
   {
    "task": "N1-loss",
@@ -39,7 +39,7 @@
     "bench.py:model init"
    ],
    "tokens": 560,
-   "ms": 6
+   "ms": 12
   },
   {
    "task": "N1-loss",
@@ -55,7 +55,7 @@
     "train.py:estimate_loss"
    ],
    "tokens": 822,
-   "ms": 8
+   "ms": 6
   },
   {
    "task": "N1-loss",
@@ -71,7 +71,7 @@
     "train.py:training loop"
    ],
    "tokens": 960,
-   "ms": 9
+   "ms": 8
   },
   {
    "task": "N1-loss",
@@ -86,7 +86,7 @@
     "bench.py:model init"
    ],
    "tokens": 521,
-   "ms": 6
+   "ms": 4
   },
   {
    "task": "N1-loss",
@@ -102,7 +102,7 @@
     "bench.py:model init"
    ],
    "tokens": 665,
-   "ms": 9
+   "ms": 8
   },
   {
    "task": "N1-loss",
@@ -118,7 +118,7 @@
     "train.py:training loop"
    ],
    "tokens": 873,
-   "ms": 8
+   "ms": 6
   },
   {
    "task": "N1-loss",
@@ -134,7 +134,7 @@
     "train.py:training loop"
    ],
    "tokens": 822,
-   "ms": 8
+   "ms": 7
   },
   {
    "task": "N1-loss",
@@ -166,7 +166,7 @@
     "bench.py:model init"
    ],
    "tokens": 560,
-   "ms": 7
+   "ms": 6
   },
   {
    "task": "N1-loss",
@@ -198,7 +198,7 @@
     "train.py:training loop"
    ],
    "tokens": 820,
-   "ms": 8
+   "ms": 6
   },
   {
    "task": "N2-lr",
@@ -214,7 +214,7 @@
     "train.py:default config values designed to train a gpt2…"
    ],
    "tokens": 531,
-   "ms": 5
+   "ms": 4
   },
   {
    "task": "N2-lr",
@@ -233,7 +233,7 @@
     "train.py:default config values designed to train a gpt2…"
    ],
    "tokens": 466,
-   "ms": 5
+   "ms": 4
   },
   {
    "task": "N2-lr",
@@ -249,7 +249,7 @@
     "train.py:default config values designed to train a gpt2…"
    ],
    "tokens": 531,
-   "ms": 5
+   "ms": 4
   },
   {
    "task": "N2-lr",
@@ -281,7 +281,7 @@
     "train.py:default config values designed to train a gpt2…"
    ],
    "tokens": 1242,
-   "ms": 7
+   "ms": 6
   },
   {
    "task": "N2-lr",
@@ -313,7 +313,7 @@
     "train.py:top-level code"
    ],
    "tokens": 1252,
-   "ms": 7
+   "ms": 6
   },
   {
    "task": "N2-lr",
@@ -329,7 +329,7 @@
     "config/finetune_shakespeare.py:decay_lr"
    ],
    "tokens": 1222,
-   "ms": 6
+   "ms": 5
   },
   {
    "task": "N2-lr",
@@ -345,7 +345,7 @@
     "config/train_shakespeare_char.py:min_lr"
    ],
    "tokens": 1210,
-   "ms": 7
+   "ms": 6
   },
   {
    "task": "N2-lr",
@@ -361,7 +361,7 @@
     "train.py:learning_rate"
    ],
    "tokens": 1252,
-   "ms": 7
+   "ms": 6
   },
   {
    "task": "N2-lr",
@@ -377,7 +377,7 @@
     "train.py:training loop"
    ],
    "tokens": 1141,
-   "ms": 6
+   "ms": 5
   },
   {
    "task": "N2-lr",
@@ -409,7 +409,7 @@
     "train.py:warmup_iters"
    ],
    "tokens": 551,
-   "ms": 5
+   "ms": 6
   },
   {
    "task": "N3-ckpt",
@@ -447,7 +447,7 @@
     "train.py:training loop"
    ],
    "tokens": 325,
-   "ms": 6
+   "ms": 7
   },
   {
    "task": "N3-ckpt",
@@ -484,7 +484,7 @@
     "train.py:best_val_loss"
    ],
    "tokens": 888,
-   "ms": 6
+   "ms": 7
   },
   {
    "task": "N3-ckpt",
@@ -502,7 +502,7 @@
     "train.py:best_val_loss"
    ],
    "tokens": 288,
-   "ms": 5
+   "ms": 4
   },
   {
    "task": "N3-ckpt",
@@ -520,7 +520,7 @@
     "train.py:always_save_checkpoint"
    ],
    "tokens": 292,
-   "ms": 4
+   "ms": 5
   },
   {
    "task": "N3-ckpt",
@@ -539,7 +539,7 @@
     "train.py:training loop"
    ],
    "tokens": 302,
-   "ms": 6
+   "ms": 5
   },
   {
    "task": "N3-ckpt",
@@ -558,7 +558,7 @@
     "train.py:estimate_loss"
    ],
    "tokens": 325,
-   "ms": 6
+   "ms": 5
   },
   {
    "task": "N3-ckpt",
@@ -592,7 +592,7 @@
     "model.py:GPT.crop_block_size"
    ],
    "tokens": 3384,
-   "ms": 11
+   "ms": 10
   },
   {
    "task": "N4-sample",
@@ -608,7 +608,7 @@
     "model.py:GPT.crop_block_size"
    ],
    "tokens": 3384,
-   "ms": 10
+   "ms": 9
   },
   {
    "task": "N4-sample",
@@ -642,7 +642,7 @@
     "model.py:GPT.crop_block_size"
    ],
    "tokens": 3384,
-   "ms": 9
+   "ms": 10
   },
   {
    "task": "N4-sample",
@@ -660,7 +660,7 @@
     "train.py:model init"
    ],
    "tokens": 1799,
-   "ms": 11
+   "ms": 10
   },
   {
    "task": "N4-sample",
@@ -678,7 +678,7 @@
     "sample.py:model"
    ],
    "tokens": 2349,
-   "ms": 12
+   "ms": 11
   },
   {
    "task": "N4-sample",
@@ -768,7 +768,7 @@
     "sample.py:init_from"
    ],
    "tokens": 2392,
-   "ms": 11
+   "ms": 10
   },
   {
    "task": "N4-sample",
@@ -804,7 +804,7 @@
     "sample.py:out_dir"
    ],
    "tokens": 1861,
-   "ms": 10
+   "ms": 9
   },
   {
    "task": "N5-tying",
@@ -836,7 +836,7 @@
     "model.py:GPT.forward"
    ],
    "tokens": 1848,
-   "ms": 8
+   "ms": 7
   },
   {
    "task": "N5-tying",
@@ -900,7 +900,7 @@
     "model.py:GPT.estimate_mfu"
    ],
    "tokens": 1955,
-   "ms": 9
+   "ms": 8
   },
   {
    "task": "N5-tying",
@@ -964,7 +964,7 @@
     "model.py:GPT.get_num_params"
    ],
    "tokens": 2038,
-   "ms": 9
+   "ms": 8
   },
   {
    "task": "N5-tying",
@@ -1011,7 +1011,7 @@
     "model.py:CausalSelfAttention.__init__"
    ],
    "tokens": 1235,
-   "ms": 4
+   "ms": 3
   },
   {
    "task": "N6-flash",
@@ -1074,7 +1074,7 @@
     "model.py:CausalSelfAttention.forward"
    ],
    "tokens": 2119,
-   "ms": 5
+   "ms": 6
   },
   {
    "task": "N6-flash",
@@ -1090,7 +1090,7 @@
     "model.py:CausalSelfAttention.forward"
    ],
    "tokens": 2119,
-   "ms": 6
+   "ms": 5
   },
   {
    "task": "N6-flash",
@@ -1154,7 +1154,7 @@
     "model.py:GPT.__init__"
    ],
    "tokens": 1537,
-   "ms": 7
+   "ms": 5
   },
   {
    "task": "N6-flash",
@@ -1170,7 +1170,7 @@
     "model.py:CausalSelfAttention.forward"
    ],
    "tokens": 2073,
-   "ms": 6
+   "ms": 7
   },
   {
    "task": "N6-flash",
@@ -1202,7 +1202,7 @@
     "train.py:optimizer"
    ],
    "tokens": 957,
-   "ms": 5
+   "ms": 4
   },
   {
    "task": "N7-decay",
@@ -1282,7 +1282,7 @@
     "train.py:default config values designed to train a gpt2…"
    ],
    "tokens": 943,
-   "ms": 8
+   "ms": 6
   },
   {
    "task": "N7-decay",
@@ -1330,7 +1330,7 @@
     "train.py:default config values designed to train a gpt2…"
    ],
    "tokens": 940,
-   "ms": 6
+   "ms": 5
   },
   {
    "task": "N7-decay",
@@ -1346,7 +1346,7 @@
     "train.py:default config values designed to train a gpt2…"
    ],
    "tokens": 994,
-   "ms": 6
+   "ms": 5
   },
   {
    "task": "N7-decay",
@@ -1362,7 +1362,7 @@
     "train.py:default config values designed to train a gpt2…"
    ],
    "tokens": 995,
-   "ms": 4
+   "ms": 6
   },
   {
    "task": "N7-decay",
@@ -1378,7 +1378,7 @@
     "train.py:default config values designed to train a gpt2…"
    ],
    "tokens": 1019,
-   "ms": 5
+   "ms": 4
   },
   {
    "task": "N7-decay",
@@ -1428,7 +1428,7 @@
     "model.py:GPT.generate"
    ],
    "tokens": 438,
-   "ms": 5
+   "ms": 4
   },
   {
    "task": "N8-generate",
@@ -1444,7 +1444,7 @@
     "sample.py:run generation"
    ],
    "tokens": 852,
-   "ms": 3
+   "ms": 4
   },
   {
    "task": "N8-generate",
@@ -1492,7 +1492,7 @@
     "sample.py:top_k"
    ],
    "tokens": 1231,
-   "ms": 6
+   "ms": 5
   },
   {
    "task": "N8-generate",
@@ -1508,7 +1508,7 @@
     "model.py:GPT.forward"
    ],
    "tokens": 918,
-   "ms": 6
+   "ms": 8
   },
   {
    "task": "N8-generate",
@@ -1540,7 +1540,7 @@
     "sample.py:top_k"
    ],
    "tokens": 832,
-   "ms": 6
+   "ms": 5
   },
   {
    "task": "N8-generate",
@@ -1556,7 +1556,7 @@
     "sample.py:top_k"
    ],
    "tokens": 1355,
-   "ms": 7
+   "ms": 6
   },
   {
    "task": "N8-generate",
@@ -1732,7 +1732,7 @@
     "bench.py:get_batch"
    ],
    "tokens": 776,
-   "ms": 5
+   "ms": 6
   },
   {
    "task": "N9-batch",
@@ -1764,7 +1764,7 @@
     "bench.py:data loading init"
    ],
    "tokens": 904,
-   "ms": 6
+   "ms": 5
   },
   {
    "task": "N10-config",
@@ -1780,7 +1780,7 @@
     "configurator.py:loop"
    ],
    "tokens": 997,
-   "ms": 5
+   "ms": 6
   },
   {
    "task": "N10-config",
@@ -1796,7 +1796,7 @@
     "configurator.py:loop"
    ],
    "tokens": 997,
-   "ms": 5
+   "ms": 4
   },
   {
    "task": "N10-config",
@@ -1828,7 +1828,7 @@
     "configurator.py:loop"
    ],
    "tokens": 348,
-   "ms": 5
+   "ms": 4
   },
   {
    "task": "N10-config",
@@ -1844,7 +1844,7 @@
     "train.py:model init"
    ],
    "tokens": 998,
-   "ms": 5
+   "ms": 6
   },
   {
    "task": "N10-config",
@@ -1876,7 +1876,7 @@
     "train.py:top-level code"
    ],
    "tokens": 707,
-   "ms": 5
+   "ms": 4
   },
   {
    "task": "N10-config",
@@ -1908,7 +1908,7 @@
     "train.py:default config values designed to train a gpt2…"
    ],
    "tokens": 707,
-   "ms": 6
+   "ms": 5
   },
   {
    "task": "N10-config",
@@ -1940,7 +1940,7 @@
     "train.py:default config values designed to train a gpt2…"
    ],
    "tokens": 707,
-   "ms": 4
+   "ms": 5
   },
   {
    "task": "H1-response",
@@ -1956,7 +1956,7 @@
     "src/rules/cache.ts:createOcacheRuleHandler"
    ],
    "tokens": 2612,
-   "ms": 21
+   "ms": 57
   },
   {
    "task": "H1-response",
@@ -1972,7 +1972,7 @@
     "src/rules/cache.ts:createOcacheRuleHandler"
    ],
    "tokens": 2612,
-   "ms": 14
+   "ms": 49
   },
   {
    "task": "H1-response",
@@ -1988,7 +1988,7 @@
     "src/utils/middleware.ts:onResponse"
    ],
    "tokens": 2377,
-   "ms": 17
+   "ms": 18
   },
   {
    "task": "H1-response",
@@ -2004,7 +2004,7 @@
     "src/utils/middleware.ts:onResponse"
    ],
    "tokens": 2288,
-   "ms": 20
+   "ms": 17
   },
   {
    "task": "H1-response",
@@ -2019,8 +2019,8 @@
     "src/response.ts:toResponse",
     "src/h3.ts:H3Core.fetch"
    ],
-   "tokens": 3475,
-   "ms": 18
+   "tokens": 2768,
+   "ms": 20
   },
   {
    "task": "H1-response",
@@ -2051,7 +2051,7 @@
     "src/response.ts:toResponse",
     "src/utils/middleware.ts:onResponse"
    ],
-   "tokens": 3442,
+   "tokens": 3487,
    "ms": 18
   },
   {
@@ -2068,7 +2068,7 @@
     "src/response.ts:prepareResponse"
    ],
    "tokens": 2495,
-   "ms": 17
+   "ms": 16
   },
   {
    "task": "H1-response",
@@ -2084,7 +2084,7 @@
     "src/rules/cache.ts:createOcacheRuleHandler"
    ],
    "tokens": 2561,
-   "ms": 17
+   "ms": 15
   },
   {
    "task": "H1-response",
@@ -2100,7 +2100,7 @@
     "src/response.ts:prepareResponse"
    ],
    "tokens": 2598,
-   "ms": 15
+   "ms": 16
   },
   {
    "task": "H1-response",
@@ -2116,7 +2116,7 @@
     "src/response.ts:prepareResponse"
    ],
    "tokens": 2598,
-   "ms": 16
+   "ms": 13
   },
   {
    "task": "H2-throw",
@@ -2132,7 +2132,7 @@
     "src/response.ts:prepareResponse"
    ],
    "tokens": 842,
-   "ms": 14
+   "ms": 13
   },
   {
    "task": "H2-throw",
@@ -2147,8 +2147,8 @@
     "src/utils/middleware.ts:onError",
     "src/utils/json-rpc.ts:processJsonRpcMethod"
    ],
-   "tokens": 2042,
-   "ms": 17
+   "tokens": 2039,
+   "ms": 16
   },
   {
    "task": "H2-throw",
@@ -2179,8 +2179,8 @@
     "src/utils/middleware.ts:onError",
     "src/utils/json-rpc.ts:processJsonRpcMethod"
    ],
-   "tokens": 2042,
-   "ms": 18
+   "tokens": 2039,
+   "ms": 16
   },
   {
    "task": "H2-throw",
@@ -2213,8 +2213,8 @@
     "src/response.ts:toResponse",
     "src/response.ts:prepareResponse"
    ],
-   "tokens": 1669,
-   "ms": 16
+   "tokens": 1611,
+   "ms": 14
   },
   {
    "task": "H2-throw",
@@ -2229,8 +2229,8 @@
     "src/utils/middleware.ts:onError",
     "src/utils/json-rpc.ts:processJsonRpcMethod"
    ],
-   "tokens": 2517,
-   "ms": 16
+   "tokens": 2514,
+   "ms": 17
   },
   {
    "task": "H2-throw",
@@ -2246,7 +2246,7 @@
     "src/utils/middleware.ts:onError"
    ],
    "tokens": 2298,
-   "ms": 15
+   "ms": 14
   },
   {
    "task": "H2-throw",
@@ -2278,7 +2278,7 @@
     "src/response.ts:prepareResponse"
    ],
    "tokens": 2277,
-   "ms": 17
+   "ms": 15
   },
   {
    "task": "H2-throw",
@@ -2294,7 +2294,7 @@
     "src/utils/middleware.ts:onError"
    ],
    "tokens": 2520,
-   "ms": 16
+   "ms": 14
   },
   {
    "task": "H2-throw",
@@ -2310,7 +2310,7 @@
     "src/utils/middleware.ts:onError"
    ],
    "tokens": 2216,
-   "ms": 17
+   "ms": 16
   },
   {
    "task": "H2-throw",
@@ -2326,7 +2326,7 @@
     "src/utils/static.ts:serveStatic"
    ],
    "tokens": 2484,
-   "ms": 17
+   "ms": 16
   },
   {
    "task": "H2-throw",
@@ -2342,7 +2342,7 @@
     "src/handler.ts:handlerWithFetch"
    ],
    "tokens": 2193,
-   "ms": 17
+   "ms": 16
   },
   {
    "task": "H3-middleware",
@@ -2358,7 +2358,7 @@
     "src/rules/middleware.ts:routeRules"
    ],
    "tokens": 1349,
-   "ms": 15
+   "ms": 14
   },
   {
    "task": "H3-middleware",
@@ -2406,7 +2406,7 @@
     "src/h3.ts:H3.mount"
    ],
    "tokens": 1310,
-   "ms": 17
+   "ms": 14
   },
   {
    "task": "H3-middleware",
@@ -2422,7 +2422,7 @@
     "src/rules/handlers/cache.ts:createCacheRuleHandler"
    ],
    "tokens": 1618,
-   "ms": 13
+   "ms": 12
   },
   {
    "task": "H3-middleware",
@@ -2440,7 +2440,7 @@
     "src/h3.ts:createDispatcher"
    ],
    "tokens": 1704,
-   "ms": 13
+   "ms": 12
   },
   {
    "task": "H3-middleware",
@@ -2488,7 +2488,7 @@
     "src/h3.ts:H3.use"
    ],
    "tokens": 1415,
-   "ms": 14
+   "ms": 13
   },
   {
    "task": "H3-middleware",
@@ -2504,7 +2504,7 @@
     "src/rules/handlers/cache.ts:createCacheRuleHandler"
    ],
    "tokens": 1586,
-   "ms": 13
+   "ms": 14
   },
   {
    "task": "H3-middleware",
@@ -2520,7 +2520,7 @@
     "src/rules/handlers/cache.ts:createCacheRuleHandler"
    ],
    "tokens": 1790,
-   "ms": 15
+   "ms": 14
   },
   {
    "task": "H3-middleware",
@@ -2535,7 +2535,7 @@
     "src/h3.ts:createDispatcher",
     "src/h3.ts:routeHandler"
    ],
-   "tokens": 2487,
+   "tokens": 3019,
    "ms": 16
   },
   {
@@ -2552,7 +2552,7 @@
     "src/middleware.ts:normalizeMiddleware"
    ],
    "tokens": 1356,
-   "ms": 12
+   "ms": 13
   },
   {
    "task": "H4-body",
@@ -2567,8 +2567,8 @@
     "src/utils/body.ts:readValidatedBody",
     "src/utils/json-rpc.ts:defineJsonRpcHandler"
    ],
-   "tokens": 2179,
-   "ms": 15
+   "tokens": 1642,
+   "ms": 14
   },
   {
    "task": "H4-body",
@@ -2583,8 +2583,8 @@
     "src/utils/body.ts:readValidatedBody",
     "src/utils/cookie.ts:parseCookies"
    ],
-   "tokens": 2089,
-   "ms": 10
+   "tokens": 1552,
+   "ms": 11
   },
   {
    "task": "H4-body",
@@ -2599,8 +2599,8 @@
     "src/utils/body.ts:readValidatedBody",
     "src/utils/json-rpc.ts:defineJsonRpcHandler"
    ],
-   "tokens": 2104,
-   "ms": 14
+   "tokens": 1567,
+   "ms": 11
   },
   {
    "task": "H4-body",
@@ -2615,7 +2615,7 @@
     "src/utils/body.ts:readValidatedBody",
     "src/_deprecated.ts:readFormDataBody"
    ],
-   "tokens": 1925,
+   "tokens": 1317,
    "ms": 8
   },
   {
@@ -2631,8 +2631,8 @@
     "src/utils/internal/body.ts:parseURLEncodedBody",
     "src/utils/static.ts:serveStatic"
    ],
-   "tokens": 1971,
-   "ms": 13
+   "tokens": 1434,
+   "ms": 12
   },
   {
    "task": "H4-body",
@@ -2647,8 +2647,8 @@
     "src/utils/json-rpc.ts:defineJsonRpcHandler",
     "src/utils/static.ts:serveStatic"
    ],
-   "tokens": 2002,
-   "ms": 15
+   "tokens": 1465,
+   "ms": 13
   },
   {
    "task": "H4-body",
@@ -2663,8 +2663,8 @@
     "src/utils/json-rpc.ts:defineJsonRpcHandler",
     "src/utils/static.ts:serveStatic"
    ],
-   "tokens": 2009,
-   "ms": 15
+   "tokens": 1472,
+   "ms": 14
   },
   {
    "task": "H4-body",
@@ -2679,8 +2679,8 @@
     "src/utils/json-rpc.ts:defineJsonRpcHandler",
     "src/response.ts:prepareResponseBody"
    ],
-   "tokens": 1862,
-   "ms": 14
+   "tokens": 1325,
+   "ms": 11
   },
   {
    "task": "H4-body",
@@ -2695,8 +2695,8 @@
     "src/utils/json-rpc.ts:processJsonRpcMethod",
     "src/response.ts:prepareResponseBody"
    ],
-   "tokens": 1997,
-   "ms": 17
+   "tokens": 1460,
+   "ms": 15
   },
   {
    "task": "H5-session",
@@ -2714,7 +2714,7 @@
     "src/utils/session.ts:updateSession"
    ],
    "tokens": 2981,
-   "ms": 13
+   "ms": 12
   },
   {
    "task": "H5-session",
@@ -2730,7 +2730,7 @@
     "src/utils/session.ts:updateSession"
    ],
    "tokens": 2061,
-   "ms": 11
+   "ms": 10
   },
   {
    "task": "H5-session",
@@ -2746,7 +2746,7 @@
     "src/utils/internal/iron-crypto.ts:hmacWithPassword"
    ],
    "tokens": 2601,
-   "ms": 11
+   "ms": 12
   },
   {
    "task": "H5-session",
@@ -2782,7 +2782,7 @@
     "src/utils/cookie.ts:setCookie"
    ],
    "tokens": 2421,
-   "ms": 10
+   "ms": 12
   },
   {
    "task": "H5-session",
@@ -2798,7 +2798,7 @@
     "src/utils/session.ts:updateSession"
    ],
    "tokens": 1883,
-   "ms": 8
+   "ms": 12
   },
   {
    "task": "H5-session",
@@ -2850,7 +2850,7 @@
     "src/utils/cookie.ts:setCookie"
    ],
    "tokens": 2561,
-   "ms": 12
+   "ms": 14
   },
   {
    "task": "H5-session",
@@ -2868,7 +2868,7 @@
     "src/utils/session.ts:getSession"
    ],
    "tokens": 2293,
-   "ms": 11
+   "ms": 12
   },
   {
    "task": "H6-cors",
@@ -2884,7 +2884,7 @@
     "src/rules/middleware.ts:routeRules"
    ],
    "tokens": 1529,
-   "ms": 13
+   "ms": 15
   },
   {
    "task": "H6-cors",
@@ -2899,8 +2899,8 @@
     "src/utils/cors.ts:isPreflightRequest",
     "src/utils/response.ts:noContent"
    ],
-   "tokens": 1307,
-   "ms": 14
+   "tokens": 1303,
+   "ms": 17
   },
   {
    "task": "H6-cors",
@@ -2915,8 +2915,8 @@
     "src/utils/cors.ts:isPreflightRequest",
     "src/utils/cors.ts:appendCorsPreflightHeaders"
    ],
-   "tokens": 1271,
-   "ms": 14
+   "tokens": 1267,
+   "ms": 16
   },
   {
    "task": "H6-cors",
@@ -2931,8 +2931,8 @@
     "src/utils/cors.ts:isPreflightRequest",
     "src/utils/response.ts:noContent"
    ],
-   "tokens": 1318,
-   "ms": 14
+   "tokens": 1314,
+   "ms": 16
   },
   {
    "task": "H6-cors",
@@ -2947,7 +2947,7 @@
     "src/utils/cors.ts:handleCors",
     "src/utils/cors.ts:appendCorsPreflightHeaders"
    ],
-   "tokens": 1494,
+   "tokens": 886,
    "ms": 11
   },
   {
@@ -2963,8 +2963,8 @@
     "src/utils/cors.ts:isPreflightRequest",
     "src/utils/response.ts:noContent"
    ],
-   "tokens": 1614,
-   "ms": 13
+   "tokens": 1610,
+   "ms": 20
   },
   {
    "task": "H6-cors",
@@ -2979,8 +2979,8 @@
     "src/utils/cors.ts:isPreflightRequest",
     "src/utils/cors.ts:appendCorsPreflightHeaders"
    ],
-   "tokens": 1268,
-   "ms": 15
+   "tokens": 1264,
+   "ms": 17
   },
   {
    "task": "H6-cors",
@@ -2995,8 +2995,8 @@
     "src/utils/cors.ts:isPreflightRequest",
     "src/utils/cors.ts:appendCorsPreflightHeaders"
    ],
-   "tokens": 1271,
-   "ms": 14
+   "tokens": 1267,
+   "ms": 16
   },
   {
    "task": "H6-cors",
@@ -3012,7 +3012,7 @@
     "src/utils/cors.ts:isPreflightRequest"
    ],
    "tokens": 1469,
-   "ms": 15
+   "ms": 20
   },
   {
    "task": "H6-cors",
@@ -3027,8 +3027,8 @@
     "src/utils/cors.ts:isPreflightRequest",
     "src/utils/response.ts:noContent"
    ],
-   "tokens": 1318,
-   "ms": 16
+   "tokens": 1314,
+   "ms": 15
   },
   {
    "task": "H7-basic-auth",
@@ -3042,8 +3042,8 @@
     "src/utils/auth.ts:requireBasicAuth",
     "src/utils/auth.ts:basicAuth"
    ],
-   "tokens": 1882,
-   "ms": 9
+   "tokens": 1274,
+   "ms": 13
   },
   {
    "task": "H7-basic-auth",
@@ -3057,8 +3057,8 @@
     "src/utils/auth.ts:requireBasicAuth",
     "src/utils/auth.ts:basicAuth"
    ],
-   "tokens": 1882,
-   "ms": 8
+   "tokens": 1274,
+   "ms": 7
   },
   {
    "task": "H7-basic-auth",
@@ -3073,7 +3073,7 @@
     "src/utils/auth.ts:basicAuth"
    ],
    "tokens": 1527,
-   "ms": 12
+   "ms": 10
   },
   {
    "task": "H7-basic-auth",
@@ -3088,7 +3088,7 @@
     "src/utils/auth.ts:basicAuth",
     "src/utils/internal/auth.ts:timingSafeEqual"
    ],
-   "tokens": 2084,
+   "tokens": 1476,
    "ms": 10
   },
   {
@@ -3104,8 +3104,8 @@
     "src/utils/auth.ts:basicAuth",
     "src/utils/internal/auth.ts:timingSafeEqual"
    ],
-   "tokens": 2084,
-   "ms": 16
+   "tokens": 1476,
+   "ms": 10
   },
   {
    "task": "H7-basic-auth",
@@ -3119,8 +3119,8 @@
     "src/utils/auth.ts:requireBasicAuth",
     "src/utils/auth.ts:basicAuth"
    ],
-   "tokens": 1882,
-   "ms": 11
+   "tokens": 1527,
+   "ms": 9
   },
   {
    "task": "H7-basic-auth",
@@ -3135,7 +3135,7 @@
     "src/utils/auth.ts:basicAuth"
    ],
    "tokens": 1559,
-   "ms": 12
+   "ms": 10
   },
   {
    "task": "H7-basic-auth",
@@ -3150,7 +3150,7 @@
     "src/utils/auth.ts:basicAuth"
    ],
    "tokens": 1527,
-   "ms": 10
+   "ms": 9
   },
   {
    "task": "H7-basic-auth",
@@ -3164,8 +3164,8 @@
     "src/utils/auth.ts:requireBasicAuth",
     "src/utils/auth.ts:basicAuth"
    ],
-   "tokens": 1882,
-   "ms": 10
+   "tokens": 1274,
+   "ms": 9
   },
   {
    "task": "H7-basic-auth",
@@ -3180,7 +3180,7 @@
     "src/utils/auth.ts:basicAuth"
    ],
    "tokens": 1527,
-   "ms": 12
+   "ms": 9
   },
   {
    "task": "H7-basic-auth",
@@ -3195,8 +3195,8 @@
     "src/utils/auth.ts:basicAuth",
     "src/utils/internal/auth.ts:timingSafeEqual"
    ],
-   "tokens": 2048,
-   "ms": 12
+   "tokens": 1440,
+   "ms": 11
   },
   {
    "task": "H8-chunked",
@@ -3211,8 +3211,8 @@
     "src/utils/cookie.ts:getChunkedCookie",
     "src/utils/cookie.ts:deleteChunkedCookie"
    ],
-   "tokens": 2432,
-   "ms": 11
+   "tokens": 2426,
+   "ms": 10
   },
   {
    "task": "H8-chunked",
@@ -3227,7 +3227,7 @@
     "src/utils/cookie.ts:splitCookieValue",
     "src/utils/cookie.ts:deleteChunkedCookie"
    ],
-   "tokens": 2629,
+   "tokens": 2621,
    "ms": 13
   },
   {
@@ -3244,7 +3244,7 @@
     "src/utils/proxy.ts:proxy"
    ],
    "tokens": 2074,
-   "ms": 16
+   "ms": 14
   },
   {
    "task": "H8-chunked",
@@ -3259,7 +3259,7 @@
     "src/utils/cookie.ts:splitCookieValue",
     "src/utils/cookie.ts:deleteChunkedCookie"
    ],
-   "tokens": 2629,
+   "tokens": 2621,
    "ms": 12
   },
   {
@@ -3275,7 +3275,7 @@
     "src/utils/cookie.ts:getChunkedCookie",
     "src/utils/cookie.ts:splitCookieValue"
    ],
-   "tokens": 2385,
+   "tokens": 2379,
    "ms": 11
   },
   {
@@ -3291,8 +3291,8 @@
     "src/utils/cookie.ts:getChunkedCookie",
     "src/utils/cookie.ts:splitCookieValue"
    ],
-   "tokens": 2351,
-   "ms": 14
+   "tokens": 2345,
+   "ms": 15
   },
   {
    "task": "H8-chunked",
@@ -3306,8 +3306,8 @@
     "src/utils/cookie.ts:setChunkedCookie",
     "src/utils/cookie.ts:getChunkedCookie"
    ],
-   "tokens": 2037,
-   "ms": 11
+   "tokens": 2031,
+   "ms": 10
   },
   {
    "task": "H8-chunked",
@@ -3322,8 +3322,8 @@
     "src/utils/cookie.ts:getChunkedCookie",
     "src/utils/cookie.ts:splitCookieValue"
    ],
-   "tokens": 2379,
-   "ms": 13
+   "tokens": 2373,
+   "ms": 10
   },
   {
    "task": "H8-chunked",
@@ -3339,7 +3339,7 @@
     "src/utils/cookie.ts:getChunkedCookie"
    ],
    "tokens": 2277,
-   "ms": 15
+   "ms": 13
   },
   {
    "task": "H8-chunked",
@@ -3355,7 +3355,7 @@
     "src/utils/cookie.ts:getChunkedCookie"
    ],
    "tokens": 1943,
-   "ms": 12
+   "ms": 14
   },
   {
    "task": "H8-chunked",
@@ -3370,8 +3370,8 @@
     "src/utils/cookie.ts:getChunkedCookie",
     "src/utils/cookie.ts:splitCookieValue"
    ],
-   "tokens": 2331,
-   "ms": 14
+   "tokens": 2325,
+   "ms": 17
   },
   {
    "task": "H8-chunked",
@@ -3386,8 +3386,8 @@
     "src/utils/cookie.ts:getChunkedCookie",
     "src/utils/cookie.ts:deleteChunkedCookie"
    ],
-   "tokens": 2341,
-   "ms": 15
+   "tokens": 2335,
+   "ms": 13
   },
   {
    "task": "H9-static",
@@ -3400,7 +3400,7 @@
    "top": [
     "src/utils/static.ts:serveStatic"
    ],
-   "tokens": 2499,
+   "tokens": 3387,
    "ms": 13
   },
   {
@@ -3414,7 +3414,7 @@
    "top": [
     "src/utils/static.ts:serveStatic"
    ],
-   "tokens": 2499,
+   "tokens": 3387,
    "ms": 12
   },
   {
@@ -3429,7 +3429,7 @@
     "src/utils/static.ts:serveStatic",
     "src/rules/handlers/_at-target.ts:prepareTargetPathCheck"
    ],
-   "tokens": 3008,
+   "tokens": 3471,
    "ms": 9
   },
   {
@@ -3443,8 +3443,8 @@
    "top": [
     "src/utils/static.ts:serveStatic"
    ],
-   "tokens": 2499,
-   "ms": 11
+   "tokens": 3151,
+   "ms": 10
   },
   {
    "task": "H9-static",
@@ -3457,7 +3457,7 @@
    "top": [
     "src/utils/static.ts:serveStatic"
    ],
-   "tokens": 2499,
+   "tokens": 3387,
    "ms": 9
   },
   {
@@ -3471,8 +3471,8 @@
    "top": [
     "src/utils/static.ts:serveStatic"
    ],
-   "tokens": 2499,
-   "ms": 12
+   "tokens": 3387,
+   "ms": 11
   },
   {
    "task": "H9-static",
@@ -3485,8 +3485,8 @@
    "top": [
     "src/utils/static.ts:serveStatic"
    ],
-   "tokens": 2375,
-   "ms": 8
+   "tokens": 3387,
+   "ms": 9
   },
   {
    "task": "H9-static",
@@ -3499,7 +3499,7 @@
    "top": [
     "src/utils/static.ts:serveStatic"
    ],
-   "tokens": 2821,
+   "tokens": 3387,
    "ms": 12
   },
   {
@@ -3513,7 +3513,7 @@
    "top": [
     "src/utils/static.ts:serveStatic"
    ],
-   "tokens": 2499,
+   "tokens": 3387,
    "ms": 10
   },
   {
@@ -3527,8 +3527,8 @@
    "top": [
     "src/utils/static.ts:serveStatic"
    ],
-   "tokens": 2821,
-   "ms": 12
+   "tokens": 3387,
+   "ms": 13
   },
   {
    "task": "H10-proxy",
@@ -3543,8 +3543,8 @@
     "src/utils/proxy.ts:getProxyRequestHeaders",
     "src/utils/proxy.ts:fetchWithEvent"
    ],
-   "tokens": 3376,
-   "ms": 14
+   "tokens": 3374,
+   "ms": 13
   },
   {
    "task": "H10-proxy",
@@ -3559,7 +3559,7 @@
     "src/utils/proxy.ts:getProxyRequestHeaders",
     "src/utils/internal/proxy.ts:applyXForwardedHeaders"
    ],
-   "tokens": 3352,
+   "tokens": 3350,
    "ms": 12
   },
   {
@@ -3575,8 +3575,8 @@
     "src/utils/proxy.ts:getProxyRequestHeaders",
     "src/response.ts:mergeHeaders"
    ],
-   "tokens": 3456,
-   "ms": 15
+   "tokens": 3454,
+   "ms": 14
   },
   {
    "task": "H10-proxy",
@@ -3591,8 +3591,8 @@
     "src/utils/proxy.ts:getProxyRequestHeaders",
     "src/utils/proxy.ts:fetchWithEvent"
    ],
-   "tokens": 3308,
-   "ms": 16
+   "tokens": 3306,
+   "ms": 15
   },
   {
    "task": "H10-proxy",
@@ -3607,7 +3607,7 @@
     "src/utils/proxy.ts:getProxyRequestHeaders",
     "src/utils/proxy.ts:fetchWithEvent"
    ],
-   "tokens": 3399,
+   "tokens": 3397,
    "ms": 12
   },
   {
@@ -3623,8 +3623,8 @@
     "src/utils/proxy.ts:getProxyRequestHeaders",
     "src/utils/proxy.ts:proxy"
    ],
-   "tokens": 3346,
-   "ms": 14
+   "tokens": 3344,
+   "ms": 13
   },
   {
    "task": "H10-proxy",
@@ -3639,7 +3639,7 @@
     "src/utils/proxy.ts:getProxyRequestHeaders",
     "src/utils/proxy.ts:fetchWithEvent"
    ],
-   "tokens": 3346,
+   "tokens": 3344,
    "ms": 15
   },
   {
@@ -3655,8 +3655,8 @@
     "src/utils/proxy.ts:getProxyRequestHeaders",
     "src/utils/proxy.ts:fetchWithEvent"
    ],
-   "tokens": 3410,
-   "ms": 20
+   "tokens": 3408,
+   "ms": 12
   },
   {
    "task": "H10-proxy",
@@ -3671,8 +3671,8 @@
     "src/utils/proxy.ts:getProxyRequestHeaders",
     "src/rules/cache.ts:createOcacheRuleHandler"
    ],
-   "tokens": 3436,
-   "ms": 14
+   "tokens": 3434,
+   "ms": 13
   },
   {
    "task": "H10-proxy",
@@ -3687,7 +3687,7 @@
     "src/utils/proxy.ts:getProxyRequestHeaders",
     "src/response.ts:mergeHeaders"
    ],
-   "tokens": 3419,
+   "tokens": 3417,
    "ms": 14
   },
   {
@@ -3703,8 +3703,8 @@
     "src/utils/proxy.ts:getProxyRequestHeaders",
     "src/utils/internal/proxy.ts:mergeHeaders"
    ],
-   "tokens": 3403,
-   "ms": 15
+   "tokens": 3401,
+   "ms": 13
   },
   {
    "task": "L1-cpu",
@@ -3720,7 +3720,7 @@
     "pkg/commands/container_stats.go:CalculateContainerMemoryUsage"
    ],
    "tokens": 1071,
-   "ms": 12
+   "ms": 38
   },
   {
    "task": "L1-cpu",
@@ -3736,7 +3736,7 @@
     "pkg/commands/container_stats.go:CalculateContainerMemoryUsage"
    ],
    "tokens": 1071,
-   "ms": 6
+   "ms": 29
   },
   {
    "task": "L1-cpu",
@@ -3752,7 +3752,7 @@
     "pkg/commands/docker.go:CreateClientStatMonitor"
    ],
    "tokens": 491,
-   "ms": 9
+   "ms": 8
   },
   {
    "task": "L1-cpu",
@@ -3800,7 +3800,7 @@
     "pkg/config/app_config.go:GetDefaultConfig"
    ],
    "tokens": 1104,
-   "ms": 10
+   "ms": 9
   },
   {
    "task": "L1-cpu",
@@ -3815,7 +3815,7 @@
     "pkg/commands/docker.go:CreateClientStatMonitor"
    ],
    "tokens": 737,
-   "ms": 6
+   "ms": 8
   },
   {
    "task": "L1-cpu",
@@ -3876,7 +3876,7 @@
     "pkg/commands/container_stats.go:CalculateContainerMemoryUsage"
    ],
    "tokens": 1069,
-   "ms": 9
+   "ms": 8
   },
   {
    "task": "L2-stats",
@@ -3891,7 +3891,7 @@
     "pkg/commands/container_stats.go:eraseOldHistory",
     "pkg/gui/presentation/container_stats.go:RenderStats"
    ],
-   "tokens": 1340,
+   "tokens": 1235,
    "ms": 10
   },
   {
@@ -3907,7 +3907,7 @@
     "pkg/commands/docker.go:CreateClientStatMonitor",
     "pkg/commands/volume.go:RefreshVolumes"
    ],
-   "tokens": 1703,
+   "tokens": 1691,
    "ms": 10
   },
   {
@@ -3923,7 +3923,7 @@
     "pkg/gui/custom_commands.go:createCommandMenu",
     "pkg/config/app_config.go:GetDefaultConfig"
    ],
-   "tokens": 1795,
+   "tokens": 1783,
    "ms": 10
   },
   {
@@ -3940,7 +3940,7 @@
     "pkg/gui/gui.go:monitorContainerStats"
    ],
    "tokens": 2662,
-   "ms": 12
+   "ms": 9
   },
   {
    "task": "L2-stats",
@@ -3972,7 +3972,7 @@
     "pkg/config/app_config.go:GetDefaultConfig"
    ],
    "tokens": 2438,
-   "ms": 8
+   "ms": 10
   },
   {
    "task": "L2-stats",
@@ -4005,8 +4005,8 @@
     "pkg/gui/gui.go:monitorContainerStats",
     "pkg/gui/gui.go:listenForEvents"
    ],
-   "tokens": 2473,
-   "ms": 9
+   "tokens": 2471,
+   "ms": 10
   },
   {
    "task": "L2-stats",
@@ -4022,7 +4022,7 @@
     "pkg/config/app_config.go:GetDefaultConfig"
    ],
    "tokens": 2728,
-   "ms": 9
+   "ms": 8
   },
   {
    "task": "L2-stats",
@@ -4037,8 +4037,8 @@
     "main.go:main",
     "pkg/config/app_config.go:GetDefaultConfig"
    ],
-   "tokens": 1882,
-   "ms": 12
+   "tokens": 1836,
+   "ms": 14
   },
   {
    "task": "L2-stats",
@@ -4069,7 +4069,7 @@
     "pkg/commands/docker.go:CreateClientStatMonitor"
    ],
    "tokens": 2313,
-   "ms": 9
+   "ms": 7
   },
   {
    "task": "L3-host",
@@ -4105,7 +4105,7 @@
     "pkg/commands/ssh/ssh.go:createDockerHostTunnel"
    ],
    "tokens": 784,
-   "ms": 7
+   "ms": 9
   },
   {
    "task": "L3-host",
@@ -4141,7 +4141,7 @@
     "main.go:main"
    ],
    "tokens": 1104,
-   "ms": 11
+   "ms": 10
   },
   {
    "task": "L3-host",
@@ -4160,7 +4160,7 @@
     "pkg/commands/docker.go:NewDockerCommand"
    ],
    "tokens": 1119,
-   "ms": 9
+   "ms": 10
   },
   {
    "task": "L3-host",
@@ -4178,7 +4178,7 @@
     "pkg/commands/docker.go:determineDockerHost"
    ],
    "tokens": 1100,
-   "ms": 9
+   "ms": 8
   },
   {
    "task": "L3-host",
@@ -4210,7 +4210,7 @@
     "pkg/commands/ssh/ssh.go:createDockerHostTunnel"
    ],
    "tokens": 1361,
-   "ms": 9
+   "ms": 8
   },
   {
    "task": "L3-host",
@@ -4226,7 +4226,7 @@
     "pkg/commands/ssh/ssh.go:createDockerHostTunnel"
    ],
    "tokens": 1307,
-   "ms": 12
+   "ms": 8
   },
   {
    "task": "L3-host",
@@ -4244,7 +4244,7 @@
     "pkg/i18n/english.go:englishSet"
    ],
    "tokens": 2311,
-   "ms": 10
+   "ms": 14
   },
   {
    "task": "L3-host",
@@ -4278,8 +4278,8 @@
     "pkg/config/app_config.go:loadUserConfig",
     "pkg/config/app_config.go:NewAppConfig"
    ],
-   "tokens": 1292,
-   "ms": 10
+   "tokens": 1288,
+   "ms": 9
   },
   {
    "task": "L4-config",
@@ -4314,7 +4314,7 @@
     "pkg/commands/docker.go:NewDockerCommand",
     "pkg/config/app_config.go:NewAppConfig"
    ],
-   "tokens": 1032,
+   "tokens": 1028,
    "ms": 9
   },
   {
@@ -4330,8 +4330,8 @@
     "pkg/config/app_config.go:loadUserConfig",
     "pkg/config/app_config.go:loadUserConfigWithDefaults"
    ],
-   "tokens": 2471,
-   "ms": 11
+   "tokens": 2467,
+   "ms": 10
   },
   {
    "task": "L4-config",
@@ -4346,8 +4346,8 @@
     "pkg/config/app_config.go:loadUserConfig",
     "pkg/config/app_config.go:loadUserConfigWithDefaults"
    ],
-   "tokens": 2637,
-   "ms": 11
+   "tokens": 2633,
+   "ms": 10
   },
   {
    "task": "L4-config",
@@ -4362,8 +4362,8 @@
     "pkg/config/app_config.go:loadUserConfig",
     "pkg/config/app_config.go:loadUserConfigWithDefaults"
    ],
-   "tokens": 2471,
-   "ms": 11
+   "tokens": 2467,
+   "ms": 13
   },
   {
    "task": "L4-config",
@@ -4380,7 +4380,7 @@
     "pkg/config/app_config.go:NewAppConfig",
     "pkg/config/app_config.go:loadUserConfigWithDefaults"
    ],
-   "tokens": 1311,
+   "tokens": 1307,
    "ms": 9
   },
   {
@@ -4399,7 +4399,7 @@
     "pkg/config/app_config.go:loadUserConfig"
    ],
    "tokens": 2775,
-   "ms": 11
+   "ms": 10
   },
   {
    "task": "L4-config",
@@ -4414,7 +4414,7 @@
     "pkg/config/app_config.go:loadUserConfig",
     "pkg/config/app_config.go:loadUserConfigWithDefaults"
    ],
-   "tokens": 2637,
+   "tokens": 2633,
    "ms": 9
   },
   {
@@ -4430,7 +4430,7 @@
     "pkg/config/app_config.go:loadUserConfigWithDefaults",
     "pkg/config/app_config.go:WriteToUserConfig"
    ],
-   "tokens": 979,
+   "tokens": 975,
    "ms": 7
   },
   {
@@ -4446,8 +4446,8 @@
     "pkg/gui/gui.go:listenForEvents",
     "pkg/commands/docker.go:GetContainers"
    ],
-   "tokens": 2715,
-   "ms": 11
+   "tokens": 2834,
+   "ms": 13
   },
   {
    "task": "L5-events",
@@ -4462,8 +4462,8 @@
     "pkg/gui/gui.go:listenForEvents",
     "pkg/commands/docker.go:GetContainers"
    ],
-   "tokens": 2715,
-   "ms": 14
+   "tokens": 2834,
+   "ms": 13
   },
   {
    "task": "L5-events",
@@ -4478,8 +4478,8 @@
     "pkg/gui/gui.go:listenForEvents",
     "pkg/commands/docker.go:GetContainers"
    ],
-   "tokens": 2702,
-   "ms": 10
+   "tokens": 2777,
+   "ms": 12
   },
   {
    "task": "L5-events",
@@ -4494,7 +4494,7 @@
     "pkg/gui/gui.go:listenForEvents",
     "pkg/commands/docker.go:GetContainers"
    ],
-   "tokens": 2715,
+   "tokens": 2834,
    "ms": 11
   },
   {
@@ -4510,7 +4510,7 @@
     "pkg/gui/gui.go:listenForEvents",
     "pkg/commands/docker.go:GetContainers"
    ],
-   "tokens": 2715,
+   "tokens": 2834,
    "ms": 11
   },
   {
@@ -4526,7 +4526,7 @@
     "pkg/gui/gui.go:listenForEvents",
     "pkg/commands/docker.go:GetContainers"
    ],
-   "tokens": 2702,
+   "tokens": 2777,
    "ms": 10
   },
   {
@@ -4542,8 +4542,8 @@
     "pkg/gui/gui.go:listenForEvents",
     "pkg/commands/docker.go:GetContainers"
    ],
-   "tokens": 2742,
-   "ms": 10
+   "tokens": 2817,
+   "ms": 13
   },
   {
    "task": "L5-events",
@@ -4558,7 +4558,7 @@
     "pkg/gui/gui.go:listenForEvents",
     "pkg/commands/docker.go:GetContainers"
    ],
-   "tokens": 2657,
+   "tokens": 2823,
    "ms": 13
   },
   {
@@ -4575,7 +4575,7 @@
     "pkg/commands/docker.go:GetContainers"
    ],
    "tokens": 1345,
-   "ms": 10
+   "ms": 9
   },
   {
    "task": "L5-events",
@@ -4590,8 +4590,8 @@
     "pkg/gui/gui.go:listenForEvents",
     "pkg/commands/docker.go:GetContainers"
    ],
-   "tokens": 2433,
-   "ms": 9
+   "tokens": 2552,
+   "ms": 11
   },
   {
    "task": "L5-events",
@@ -4639,7 +4639,7 @@
     "pkg/commands/docker.go:NewDockerCommand"
    ],
    "tokens": 1632,
-   "ms": 11
+   "ms": 13
   },
   {
    "task": "L5-events",
@@ -4654,8 +4654,8 @@
     "pkg/gui/gui.go:listenForEvents",
     "pkg/commands/docker.go:GetContainers"
    ],
-   "tokens": 2715,
-   "ms": 12
+   "tokens": 2834,
+   "ms": 11
   },
   {
    "task": "L5-events",
@@ -4670,8 +4670,8 @@
     "pkg/gui/gui.go:listenForEvents",
     "pkg/gui/containers_panel.go:refreshContainersAndServices"
    ],
-   "tokens": 2647,
-   "ms": 12
+   "tokens": 2813,
+   "ms": 14
   },
   {
    "task": "L5-events",
@@ -4686,8 +4686,8 @@
     "pkg/gui/gui.go:listenForEvents",
     "pkg/commands/docker.go:GetContainers"
    ],
-   "tokens": 2668,
-   "ms": 12
+   "tokens": 2834,
+   "ms": 13
   },
   {
    "task": "L6-tasks",
@@ -4704,8 +4704,8 @@
     "pkg/gui/panels/side_list_panel.go:renderContext",
     "pkg/gui/project_panel.go:renderAllLogs"
    ],
-   "tokens": 2179,
-   "ms": 10
+   "tokens": 2300,
+   "ms": 14
   },
   {
    "task": "L6-tasks",
@@ -4722,8 +4722,8 @@
     "pkg/gui/container_logs.go:renderContainerLogsToMain",
     "pkg/gui/keybindings.go:GetInitialKeybindings"
    ],
-   "tokens": 2266,
-   "ms": 11
+   "tokens": 3084,
+   "ms": 12
   },
   {
    "task": "L6-tasks",
@@ -4738,8 +4738,8 @@
     "pkg/gui/container_logs.go:renderContainerLogsToMain",
     "pkg/tasks/tasks.go:NewTask"
    ],
-   "tokens": 2225,
-   "ms": 13
+   "tokens": 2893,
+   "ms": 12
   },
   {
    "task": "L6-tasks",
@@ -4754,8 +4754,8 @@
     "pkg/gui/container_logs.go:renderContainerLogsToMain",
     "pkg/gui/project_panel.go:renderAllLogs"
    ],
-   "tokens": 2190,
-   "ms": 11
+   "tokens": 3008,
+   "ms": 12
   },
   {
    "task": "L6-tasks",
@@ -4770,8 +4770,8 @@
     "pkg/gui/gui.go:Run",
     "pkg/gui/container_logs.go:renderContainerLogsToMain"
    ],
-   "tokens": 1017,
-   "ms": 10
+   "tokens": 867,
+   "ms": 9
   },
   {
    "task": "L6-tasks",
@@ -4786,8 +4786,8 @@
     "pkg/gui/gui.go:Run",
     "pkg/gui/container_logs.go:renderContainerLogsToMain"
    ],
-   "tokens": 1086,
-   "ms": 10
+   "tokens": 936,
+   "ms": 12
   },
   {
    "task": "L6-tasks",
@@ -4802,8 +4802,8 @@
     "pkg/gui/gui.go:Run",
     "pkg/gui/container_logs.go:renderContainerLogsToMain"
    ],
-   "tokens": 1086,
-   "ms": 11
+   "tokens": 936,
+   "ms": 10
   },
   {
    "task": "L6-tasks",
@@ -4818,8 +4818,8 @@
     "pkg/tasks/tasks.go:NewTask",
     "pkg/gui/project_panel.go:renderAllLogs"
    ],
-   "tokens": 2466,
-   "ms": 11
+   "tokens": 2583,
+   "ms": 12
   },
   {
    "task": "L6-tasks",
@@ -4834,7 +4834,7 @@
     "pkg/gui/container_logs.go:renderContainerLogsToMain",
     "pkg/tasks/tasks.go:Close"
    ],
-   "tokens": 2319,
+   "tokens": 2436,
    "ms": 14
   },
   {
@@ -4850,8 +4850,8 @@
     "pkg/gui/container_logs.go:renderContainerLogsToMain",
     "pkg/tasks/tasks.go:Close"
    ],
-   "tokens": 2319,
-   "ms": 12
+   "tokens": 2436,
+   "ms": 15
   },
   {
    "task": "L6-tasks",
@@ -4868,8 +4868,8 @@
     "pkg/i18n/english.go:englishSet",
     "pkg/gui/container_logs.go:renderContainerLogsToMain"
    ],
-   "tokens": 1956,
-   "ms": 12
+   "tokens": 2077,
+   "ms": 13
   },
   {
    "task": "L6-tasks",
@@ -4884,8 +4884,8 @@
     "pkg/i18n/english.go:englishSet",
     "pkg/gui/container_logs.go:renderContainerLogsToMain"
    ],
-   "tokens": 2025,
-   "ms": 12
+   "tokens": 2847,
+   "ms": 14
   },
   {
    "task": "L6-tasks",
@@ -4900,8 +4900,8 @@
     "pkg/i18n/english.go:englishSet",
     "pkg/gui/container_logs.go:renderContainerLogsToMain"
    ],
-   "tokens": 2040,
-   "ms": 13
+   "tokens": 2161,
+   "ms": 14
   },
   {
    "task": "L6-tasks",
@@ -4916,8 +4916,8 @@
     "pkg/i18n/english.go:englishSet",
     "pkg/gui/container_logs.go:renderContainerLogsToMain"
    ],
-   "tokens": 2116,
-   "ms": 13
+   "tokens": 2938,
+   "ms": 15
   },
   {
    "task": "L6-tasks",
@@ -4934,8 +4934,8 @@
     "pkg/gui/project_panel.go:renderAllLogs",
     "pkg/gui/container_logs.go:renderContainerLogsToMain"
    ],
-   "tokens": 2285,
-   "ms": 11
+   "tokens": 3109,
+   "ms": 13
   },
   {
    "task": "L6-tasks",
@@ -4950,7 +4950,7 @@
     "pkg/gui/gui.go:Run",
     "pkg/i18n/english.go:englishSet"
    ],
-   "tokens": 1055,
+   "tokens": 905,
    "ms": 10
   },
   {
@@ -4966,7 +4966,7 @@
     "pkg/gui/services_panel.go:renderServiceLogs",
     "pkg/gui/container_logs.go:renderContainerLogsToMainAux"
    ],
-   "tokens": 1502,
+   "tokens": 1216,
    "ms": 9
   },
   {
@@ -4982,8 +4982,8 @@
     "pkg/gui/services_panel.go:renderServiceLogs",
     "pkg/gui/container_logs.go:renderContainerLogsToMainAux"
    ],
-   "tokens": 1502,
-   "ms": 9
+   "tokens": 1216,
+   "ms": 8
   },
   {
    "task": "L7-logs",
@@ -4998,8 +4998,8 @@
     "pkg/gui/container_logs.go:writeContainerLogs",
     "pkg/gui/containers_panel.go:getContainersPanel"
    ],
-   "tokens": 1872,
-   "ms": 15
+   "tokens": 1845,
+   "ms": 14
   },
   {
    "task": "L7-logs",
@@ -5014,8 +5014,8 @@
     "pkg/gui/container_logs.go:renderContainerLogsToMainAux",
     "pkg/commands/docker.go:NewDockerCommand"
    ],
-   "tokens": 1609,
-   "ms": 12
+   "tokens": 1500,
+   "ms": 11
   },
   {
    "task": "L7-logs",
@@ -5031,7 +5031,7 @@
     "pkg/gui/container_logs.go:renderContainerLogsToMainAux"
    ],
    "tokens": 1907,
-   "ms": 13
+   "ms": 14
   },
   {
    "task": "L7-logs",
@@ -5046,7 +5046,7 @@
     "pkg/gui/services_panel.go:getServicesPanel",
     "pkg/gui/containers_panel.go:getContainersPanel"
    ],
-   "tokens": 1368,
+   "tokens": 1347,
    "ms": 11
   },
   {
@@ -5062,8 +5062,8 @@
     "pkg/gui/containers_panel.go:getContainersPanel",
     "pkg/gui/container_logs.go:writeContainerLogs"
    ],
-   "tokens": 1461,
-   "ms": 12
+   "tokens": 1440,
+   "ms": 11
   },
   {
    "task": "L7-logs",
@@ -5078,8 +5078,8 @@
     "pkg/gui/container_logs.go:writeContainerLogs",
     "pkg/gui/containers_panel.go:getContainersPanel"
    ],
-   "tokens": 1872,
-   "ms": 13
+   "tokens": 1845,
+   "ms": 11
   },
   {
    "task": "L7-logs",
@@ -5094,8 +5094,8 @@
     "pkg/gui/containers_panel.go:getContainersPanel",
     "pkg/gui/container_logs.go:writeContainerLogs"
    ],
-   "tokens": 1478,
-   "ms": 12
+   "tokens": 1472,
+   "ms": 14
   },
   {
    "task": "L7-logs",
@@ -5110,7 +5110,7 @@
     "pkg/gui/container_logs.go:writeContainerLogs",
     "pkg/gui/containers_panel.go:getContainersPanel"
    ],
-   "tokens": 1942,
+   "tokens": 1915,
    "ms": 11
   },
   {
@@ -5126,8 +5126,8 @@
     "pkg/gui/services_panel.go:renderServiceLogs",
     "pkg/i18n/english.go:englishSet"
    ],
-   "tokens": 1505,
-   "ms": 9
+   "tokens": 1219,
+   "ms": 10
   },
   {
    "task": "L8-custom",
@@ -5143,7 +5143,7 @@
     "pkg/commands/docker.go:setDockerComposeCommand"
    ],
    "tokens": 1594,
-   "ms": 11
+   "ms": 10
   },
   {
    "task": "L8-custom",
@@ -5159,7 +5159,7 @@
     "pkg/gui/services_panel.go:handleServiceRestartMenu"
    ],
    "tokens": 1952,
-   "ms": 13
+   "ms": 11
   },
   {
    "task": "L8-custom",
@@ -5175,7 +5175,7 @@
     "pkg/gui/networks_panel.go:handleNetworksCustomCommand"
    ],
    "tokens": 1535,
-   "ms": 9
+   "ms": 10
   },
   {
    "task": "L8-custom",
@@ -5209,7 +5209,7 @@
     "pkg/gui/custom_commands.go:createCommandMenu"
    ],
    "tokens": 1572,
-   "ms": 10
+   "ms": 12
   },
   {
    "task": "L8-custom",
@@ -5241,7 +5241,7 @@
     "pkg/gui/containers_panel.go:containerExecShell"
    ],
    "tokens": 1135,
-   "ms": 7
+   "ms": 8
   },
   {
    "task": "L8-custom",
@@ -5257,7 +5257,7 @@
     "pkg/gui/volumes_panel.go:handleVolumesCustomCommand"
    ],
    "tokens": 1514,
-   "ms": 14
+   "ms": 13
   },
   {
    "task": "L8-custom",
@@ -5273,7 +5273,7 @@
     "pkg/gui/networks_panel.go:handleNetworksCustomCommand"
    ],
    "tokens": 1274,
-   "ms": 15
+   "ms": 11
   },
   {
    "task": "L8-custom",
@@ -5289,7 +5289,7 @@
     "pkg/gui/volumes_panel.go:handleVolumesCustomCommand"
    ],
    "tokens": 1541,
-   "ms": 13
+   "ms": 14
   },
   {
    "task": "L8-custom",
@@ -5321,7 +5321,7 @@
     "pkg/gui/keybindings.go:GetInitialKeybindings"
    ],
    "tokens": 1322,
-   "ms": 11
+   "ms": 12
   },
   {
    "task": "L8-custom",
@@ -5337,7 +5337,7 @@
     "pkg/gui/gui.go:Run"
    ],
    "tokens": 1170,
-   "ms": 14
+   "ms": 11
   },
   {
    "task": "L8-custom",
@@ -5369,7 +5369,7 @@
     "pkg/gui/networks_panel.go:handleNetworksCustomCommand"
    ],
    "tokens": 1262,
-   "ms": 11
+   "ms": 13
   },
   {
    "task": "L9-services",
@@ -5418,8 +5418,8 @@
     "pkg/commands/docker.go:RefreshContainersAndServices",
     "pkg/commands/docker.go:NewDockerCommand"
    ],
-   "tokens": 2064,
-   "ms": 12
+   "tokens": 2069,
+   "ms": 10
   },
   {
    "task": "L9-services",
@@ -5467,7 +5467,7 @@
     "pkg/i18n/english.go:englishSet"
    ],
    "tokens": 2271,
-   "ms": 11
+   "ms": 12
   },
   {
    "task": "L9-services",
@@ -5483,7 +5483,7 @@
     "pkg/i18n/english.go:englishSet"
    ],
    "tokens": 2294,
-   "ms": 10
+   "ms": 9
   },
   {
    "task": "L9-services",
@@ -5517,7 +5517,7 @@
     "pkg/commands/docker.go:GetContainers"
    ],
    "tokens": 2294,
-   "ms": 14
+   "ms": 13
   },
   {
    "task": "L9-services",
@@ -5549,7 +5549,7 @@
     "pkg/i18n/english.go:englishSet"
    ],
    "tokens": 2966,
-   "ms": 13
+   "ms": 15
   },
   {
    "task": "L9-services",
@@ -5581,7 +5581,7 @@
     "pkg/gui/containers_panel.go:getContainersPanel"
    ],
    "tokens": 3175,
-   "ms": 11
+   "ms": 10
   },
   {
    "task": "L9-services",
@@ -5597,7 +5597,7 @@
     "pkg/commands/docker.go:GetContainers"
    ],
    "tokens": 2294,
-   "ms": 14
+   "ms": 12
   },
   {
    "task": "L10-remove",
@@ -5615,8 +5615,8 @@
     "pkg/commands/container.go:Stop",
     "pkg/commands/container.go:Remove"
    ],
-   "tokens": 1539,
-   "ms": 11
+   "tokens": 1562,
+   "ms": 10
   },
   {
    "task": "L10-remove",
@@ -5634,8 +5634,8 @@
     "pkg/commands/container.go:Stop",
     "pkg/commands/container.go:Remove"
    ],
-   "tokens": 1539,
-   "ms": 10
+   "tokens": 1562,
+   "ms": 12
   },
   {
    "task": "L10-remove",
@@ -5653,8 +5653,8 @@
     "pkg/commands/container.go:Stop",
     "pkg/commands/container.go:Remove"
    ],
-   "tokens": 1539,
-   "ms": 10
+   "tokens": 1562,
+   "ms": 11
   },
   {
    "task": "L10-remove",
@@ -5669,7 +5669,7 @@
     "pkg/gui/containers_panel.go:handleContainersRemoveMenu",
     "pkg/gui/container_logs.go:renderContainerLogsToMainAux"
    ],
-   "tokens": 1380,
+   "tokens": 1321,
    "ms": 10
   },
   {
@@ -5685,8 +5685,8 @@
     "pkg/gui/containers_panel.go:handleContainersRemoveMenu",
     "pkg/i18n/english.go:englishSet"
    ],
-   "tokens": 1504,
-   "ms": 12
+   "tokens": 1620,
+   "ms": 11
   },
   {
    "task": "L10-remove",
@@ -5701,7 +5701,7 @@
     "pkg/gui/containers_panel.go:handleContainersRemoveMenu",
     "pkg/i18n/english.go:englishSet"
    ],
-   "tokens": 1253,
+   "tokens": 1194,
    "ms": 10
   },
   {
@@ -5717,8 +5717,8 @@
     "pkg/i18n/english.go:englishSet",
     "pkg/gui/container_logs.go:renderContainerLogsToMainAux"
    ],
-   "tokens": 1350,
-   "ms": 15
+   "tokens": 1225,
+   "ms": 14
   },
   {
    "task": "L10-remove",
@@ -5733,7 +5733,7 @@
     "pkg/i18n/english.go:englishSet",
     "pkg/commands/container.go:Remove"
    ],
-   "tokens": 1346,
+   "tokens": 1228,
    "ms": 13
   },
   {
@@ -5749,8 +5749,8 @@
     "pkg/gui/containers_panel.go:handleRemoveContainers",
     "pkg/gui/containers_panel.go:handleContainersRemoveMenu"
    ],
-   "tokens": 3115,
-   "ms": 8
+   "tokens": 3110,
+   "ms": 11
   },
   {
    "task": "L10-remove",
@@ -5765,7 +5765,7 @@
     "pkg/gui/containers_panel.go:handleRemoveContainers",
     "pkg/gui/containers_panel.go:handleContainersRemoveMenu"
    ],
-   "tokens": 902,
+   "tokens": 836,
    "ms": 10
   },
   {
@@ -5785,8 +5785,8 @@
     "pkg/gui/container_logs.go:renderContainerLogsToMainAux",
     "pkg/i18n/english.go:englishSet"
    ],
-   "tokens": 2371,
-   "ms": 10
+   "tokens": 3189,
+   "ms": 12
   },
   {
    "task": "L10-remove",
@@ -5801,7 +5801,7 @@
     "pkg/gui/containers_panel.go:handleContainersRemoveMenu",
     "pkg/i18n/dutch.go:dutchSet"
    ],
-   "tokens": 1240,
+   "tokens": 1181,
    "ms": 10
   },
   {
@@ -5817,8 +5817,8 @@
     "pkg/i18n/english.go:englishSet",
     "pkg/gui/containers_panel.go:handleContainersRemoveMenu"
    ],
-   "tokens": 704,
-   "ms": 12
+   "tokens": 643,
+   "ms": 10
   }
  ]
 }

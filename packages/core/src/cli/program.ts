@@ -100,6 +100,35 @@ export function buildProgram(streams: Streams, done: (code: number) => void): Co
     .option('--limit <n>', 'at most this many (1-50, default 10)', positive)
     .action(action((io, global, options) => changesCommand(options as never, global, io)));
 
+  // Help only: main.ts runs `yamori hook` and `yamori hook install` itself.
+  const hook = program
+    .command('hook')
+    .description("Yamori inside Claude Code's and Codex's own loop (what their hooks run; reads JSON on stdin)")
+    .action(
+      action(async () => {
+        const { hookCommand } = await import('./hook.ts');
+        return hookCommand();
+      }),
+    );
+  hook
+    .command('install')
+    .description('add the hooks to Claude Code (~/.claude/settings.json) or Codex (~/.codex/hooks.json)')
+    .argument('<agent>', 'claude or codex')
+    .option('--events <list>', 'grep, read, prompt (default grep,read)')
+    .option('--print', 'show the entries, change nothing')
+    .option('--remove', 'take Yamori’s hooks out')
+    .action(
+      action(async (_io, _global, agent: string, options: { events?: string; print?: boolean; remove?: boolean }) => {
+        const { hookInstallCommand } = await import('./hook-install.ts');
+        return hookInstallCommand([
+          agent,
+          ...(options.events ? ['--events', options.events] : []),
+          ...(options.print ? ['--print'] : []),
+          ...(options.remove ? ['--remove'] : []),
+        ]);
+      }),
+    );
+
   // Help only: main.ts runs `yamori find` itself, before the command line loads.
   program
     .command('find')
