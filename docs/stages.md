@@ -55,6 +55,14 @@ Inside a part:
 - Part boxes on the map count their key behaviors, for example "14 AI calls · 49 decisions · 19 writes".
 - **A step card** also shows what the stage does, takes and gives, and how; **Show functions** lists the code behind it, with **Move to…** another step. **Rename**, **Merge with…** and **Keep as is** fix the grouping; updates keep your changes.
 
+### Navigate the zoomable map
+
+When `yamori.map.bins` is enabled, the toolbar switches between **Map**, **List**, and **Map health**. Press `/` to search for a job, stage, or step. Use the breadcrumbs to move up a level and **Fit** at the bottom to frame the current level. **Map key** explains the status markers and keyboard controls. Choose **Compare** to see a branch or pull request against its base.
+
+**Map health** shows how much code is mapped, which stages are current, and where explanations or source links need attention. **Open on the map** takes you to that job. Expand **How scoring works** to see what each score measures.
+
+Open a class to see its methods and pseudocode above the diagram. Select a part to see where it is created and used. In a narrow panel, the details appear below the diagram.
+
 ## Chat, plan and change things in the terminal
 
 Opening Yamori's project panel starts one agent session for the project in the VS Code terminal by itself, in the background (`yamori.chatAutoStart`); it uses no AI until you write to it. **Chat** (top of the Your System tab), **Show chat** (in Your System and in Plan), or **Yamori: Chat with Your Agent in the Terminal** brings it up: Claude Code or Codex, whichever Yamori uses. It stays open while you work; with Claude Code the same conversation resumes after VS Code restarts. You can enlarge a diagram and chat beside it.

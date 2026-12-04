@@ -365,7 +365,7 @@ test('B3: dragging onto a sibling\'s slot swaps them, with the flow connectors r
     assert.equal(ctx.probe().rects().get('stage:j0s1').x, start.x, 'the sibling eases into the vacated home');
     ctx.canvas().dispatch('pointerup', { clientX: b.x - start.x + 5, clientY: b.y - start.y, pointerId: 1, type: 'pointerup', target: a });
     assert.equal(ctx.probe().rects().get('stage:j0s0').x, b.x, 'the dragged bin snaps to the slot');
-    ctx.shell().dispatch('click', { target: ctx.root.querySelector('.bn-toolbar').children.find(node => node.dataset?.bins === 'reset') });
+    ctx.shell().dispatch('click', { target: ctx.shell().querySelectorAll('button').find(node => node.dataset.bins === 'reset') });
     const reset = ctx.probe().rects();
     assert.deepEqual([reset.get('stage:j0s0').x, reset.get('stage:j0s1').x], [start.x, b.x], 'back to the default grid');
     assert.ok(ctx.posts.some(post => post.type === 'layout' && post.key === 'bins' && post.reset), 'and .yamori forgets the places');
@@ -729,7 +729,7 @@ test('B5: What changed dims the bins with no pending change (never below 50% in 
   try {
     ctx.view.receive({ type: 'map/parts', req: 0, rev: 1, parts: ctx.parts.map(part => ({ ...part, pending: part.id === 'j2' ? 1 : 0 })), links: [], codeLinks: [], shared: [] });
     await sleep(5);
-    const button = ctx.root.querySelector('.bn-toolbar').children.find(node => node.dataset?.bins === 'changed');
+    const button = ctx.root.querySelector('.bn-toolbar').querySelectorAll('button').find(node => node.dataset.bins === 'changed');
     ctx.root.querySelector('.st-bins').dispatch('click', { target: button });
     assert.equal(button.attributes['aria-pressed'], 'true');
     assert.deepEqual(ctx.bins().map(node => node.className.includes('bn-dim')), [true, true, false]);
@@ -1087,6 +1087,11 @@ test('a class opens as the extension\'s Inside diagram (step through, parts, loo
     assert.equal(box().querySelectorAll('.st-inside-node').length, 4, 'the same boxes as the layered map\'s Inside view');
     assert.ok(box().querySelectorAll('button').some(node => node.dataset.act === 'inWalk'), 'Step through');
     assert.match(text(box()), /Inside a class/);
+    const health = ctx.shell().querySelectorAll('button').find(node => node.dataset.bins === 'health');
+    ctx.shell().dispatch('click', { target: health });
+    assert.ok(box().hidden && ctx.canvas().hidden, 'health replaces the class diagram');
+    ctx.shell().dispatch('keydown', { target: health, key: 'Escape' });
+    assert.ok(!box().hidden && ctx.canvas().hidden, 'Escape restores the diagram, without revealing the bins beneath it');
     const methods = box().querySelectorAll('.bn-method').map(text);
     assert.deepEqual(methods, ['count()', 'forward()'], 'its methods, inner and elsewhere');
     // A part that is a class of its own opens in place (the view's own trail).
