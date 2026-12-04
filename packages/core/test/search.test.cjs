@@ -2,6 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { stepSearch } = require('../src/shared/text.ts');
+const { budget } = require('./helpers/timing.cjs');
 
 const steps = [
   { stage: 'Set up the month', what: 'Creates the research folder for the month and writes its brief.', symbol: 'init_month', file: 'research/tools.py' },
@@ -39,9 +40,9 @@ test('search: 600 steps rank in at most 10 ms', () => {
   // other test files hold the CPU.
   const cpu = run => Math.min(...Array.from({ length: 5 }, () => { const start = process.cpuUsage(); run(); const used = process.cpuUsage(start); return (used.user + used.system) / 1000; }));
   const times = ['pick topic', 'scrape page', 'propse', 'month folder brief'].map(query => cpu(() => names(query, many)));
-  assert.ok(Math.max(...times) <= 10, 'ranked in ' + Math.max(...times).toFixed(2) + ' ms');
+  assert.ok(Math.max(...times) <= budget(10), 'ranked in ' + Math.max(...times).toFixed(2) + ' ms');
   const cold = cpu(() => { const fresh = stepSearch(); fresh.rank(many, fresh.queryWords('scrape page'), step => fresh.stepFields(step, step.stage, step.file)); });
-  assert.ok(cold <= 30, 'even cold (' + cold.toFixed(1) + ' ms)');
+  assert.ok(cold <= budget(30), 'even cold (' + cold.toFixed(1) + ' ms)');
 });
 
 test('search across parts (map/search) uses the same ranking', () => {

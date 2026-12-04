@@ -30,7 +30,7 @@ async function fixture() {
   const explanations = { 'app/render.py': { logic: { title: 'Render shorts', summary: 'Trims long shorts.', hash: hash('app/render.py'), sections: [
     { title: 'Trim a long short', startLine: 3, endLine: 10, pseudocode: 'Pick the core lines after the first two.\nFor each line, longest first:\n    Stop once the short is under 90 seconds.\n    Otherwise add the line to the cuts.', lineMap: [] },
     { title: 'Render every short', startLine: 12, endLine: 13, pseudocode: 'Trim each short of the script.', lineMap: [] }] } } };
-  return { root, graph, notes, explanations, cleanup: () => fs.rm(root, { recursive: true, force: true }) };
+  return { root, graph, notes, explanations, cleanup: () => fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }) };
 }
 
 test('proposal colors distinguish additions and removals, with mixed and unclear changes kept yellow', () => {

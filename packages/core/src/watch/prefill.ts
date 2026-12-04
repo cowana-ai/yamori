@@ -76,6 +76,50 @@ export function cardFor(explanations: Graph, rel: string, def: Def): string | un
     .slice(0, 2500);
 }
 
+// Which functions call this one ('file#name'), from their bodies; at most limit.
+export function callersOf(root: string, graph: Graph, rel: string, name: string, limit = 8): string[] {
+  const out: string[] = [];
+  const call = new RegExp(`\\b${escapeRegExp(name)}\\s*\\(`);
+  for (const file of Object.keys(graph?.files ?? {})) {
+    if (out.length >= limit || graph.files[file]?.test) continue;
+    const text = readLines(root, file);
+    if (!text) continue;
+    for (const other of definitionsOf(graph, file)) {
+      if (file === rel && other.name === name) continue;
+      if (other.kind === 'class') continue;
+      if (call.test(text.slice(startOf(other), endOf(other)).join('\n'))) {
+        out.push(`${file}#${other.name}`);
+        if (out.length >= limit) break;
+      }
+    }
+  }
+  return out;
+}
+
+// The lines that call name (outside its own body), with where they are: what a check reads
+// first. "file:line: text" (and the next `around` lines), at most limit.
+export function callSites(root: string, graph: Graph, rel: string, name: string, limit = 6, around = 0): string[] {
+  const out: string[] = [];
+  const call = new RegExp(`\\b${escapeRegExp(name)}\\s*\\(`);
+  const own = definitionsOf(graph, rel).find((def) => def.name === name);
+  for (const file of Object.keys(graph?.files ?? {})) {
+    if (out.length >= limit || graph.files[file]?.test) continue;
+    const text = readLines(root, file);
+    if (!text) continue;
+    text.forEach((line, index) => {
+      const at = index + 1;
+      if (out.length >= limit || !call.test(line)) return;
+      if (file === rel && own && at >= startOf(own) && at <= endOf(own)) return;
+      if (/^\s*(?:def|function|async function)\s/.test(line)) return;
+      const block = text
+        .slice(at - 1, at + around)
+        .map((item, offset) => `${file}:${at + offset}: ${item.trimEnd().slice(0, 160)}`);
+      out.push(block.join('\n'));
+    });
+  }
+  return out;
+}
+
 export function functionContext({
   root,
   graph,

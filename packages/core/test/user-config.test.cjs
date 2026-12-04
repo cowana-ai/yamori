@@ -23,5 +23,5 @@ test('per-user project settings live outside the project, keyed by its real path
     assert.deepEqual(readProjectConfig(root), {});
     fs.writeFileSync(file, '{ not json');
     assert.deepEqual(readProjectConfig(root), {}, 'unreadable is empty');
-  } finally { fs.rmSync(temp, { recursive: true, force: true }); }
+  } finally { fs.rmSync(temp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
 });

@@ -26,6 +26,7 @@ const STAGE_READ_TOOLS = [
 ];
 const STAGE_WRITE_TOOLS = [
   { name: 'add_note', description: describe('add_note'), inputSchema: object({ workflow: WORKFLOW, stage: STAGE, text: { type: 'string', description: 'The note, at most 4000 characters.' }, agent: { type: 'string', description: 'Your name, such as Claude Code (optional).' } }, ['stage', 'text']) },
+  { name: 'describe_step', description: describe('describe_step'), inputSchema: object({ workflow: WORKFLOW, stage: STAGE, step: { type: 'string', description: 'The step: its symbol, or file:symbol, as get_stage lists it.' }, what: { type: 'string', description: 'What the step does, in plain words (at most 240 characters). Empty hands it back to Yamori.' } }, ['stage', 'step', 'what']) },
   { name: 'propose_change', description: describe('propose_change'), inputSchema: object({ workflow: WORKFLOW, stage: STAGE, intent: { type: 'string', description: 'What should change, in plain words.' } }, ['stage', 'intent']) },
   { name: 'done', description: describe('done'), inputSchema: object({}) }
 ];
@@ -128,6 +129,18 @@ function createStageTools({ root, requestStructured, now = () => Date.now() }: a
       vault().addNote(database(), workflowId, found.id, text, { author: (typeof agent === 'string' && agent.trim() ? agent.trim() : client) || 'an agent' });
       return `Added a note to ${found.name}. The founder sees it on the stage card.`;
     },
+    describe_step(_data: any, { workflow, stage, step, what }: any) {
+      if (typeof step !== 'string' || !step.trim()) throw new Error('Name the step: its symbol, or file:symbol.');
+      if (typeof what !== 'string') throw new Error('Give the new description (empty hands the step back to Yamori).');
+      const workflowId = workflowOf(workflow), found = stageOf(workflowId, stage), wanted = step.trim().replace('#', ':');
+      const matches = database().steps(workflowId, found.id).filter((row: any) => row.symbol === wanted || row.file + ':' + row.symbol === wanted);
+      if (!matches.length) throw new Error(`No step "${step}" in ${found.name}. get_stage lists its steps.`);
+      if (new Set(matches.map((row: any) => row.file)).size > 1) throw new Error(`"${step}" is in more than one file in ${found.name}: pass file:symbol.`);
+      const result = stages.describeStep(database(), workflowId, { file: matches[0].file, symbol: matches[0].symbol }, what, 'agent');
+      return result.what
+        ? `Updated what ${matches[0].symbol} does in ${found.name}. The founder sees it on the map, and Yamori keeps it when it updates the map.`
+        : `Handed ${matches[0].symbol} back to Yamori: its next map update describes it again.`;
+    },
     done() {
       const marker = path.join(root(), PROJECT_DIR, PROJECT_FILES.agentDone);
       fs.mkdirSync(path.dirname(marker), { recursive: true });
@@ -147,7 +160,9 @@ function createStageTools({ root, requestStructured, now = () => Date.now() }: a
       // Rate limit: agents may call tools in loops.
       const today = base.all("SELECT at FROM model_calls WHERE trigger = 'mcp.propose_change' AND day = ? ORDER BY id DESC", dayOf(new Date(now())));
       if (today.length >= RATE.perDay) throw new Error(`propose_change is limited to ${RATE.perDay} calls a day. Use get_stage.`);
-      if (today.length && now() - Date.parse(today[0].at) < RATE.minIntervalMs) throw new Error('propose_change was called less than 30 seconds ago. Use get_stage, or wait.');
+      // The last call on any day: one just before midnight still counts.
+      const last = base.all("SELECT at FROM model_calls WHERE trigger = 'mcp.propose_change' ORDER BY id DESC LIMIT 1")[0];
+      if (last && now() - Date.parse(last.at) < RATE.minIntervalMs) throw new Error('propose_change was called less than 30 seconds ago. Use get_stage, or wait.');
       const view = stages.stageView(base, graph || { files: {} }, explanations, workflowId, found.id);
       const notes = vault().constraints(workflowId, found.id);
       const prompt = render('stages/propose-change', { schema_json: JSON.stringify(PROPOSE_SCHEMA), stage_json: JSON.stringify({ name: view.name, gist: view.gist, in: view.input, out: view.output }), steps_json: JSON.stringify(view.steps.map((step: any) => ({ file: step.file, symbol: step.symbol, lines: [step.line_start, step.line_end], pseudocode: (step.pseudocode || '').slice(0, 1500) }))), notes_json: JSON.stringify(notes.slice(0, 4000)), intent_json: JSON.stringify(intent.trim().slice(0, 2000)) });

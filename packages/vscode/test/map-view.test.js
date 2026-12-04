@@ -1,5 +1,6 @@
 'use strict';
 const test = require('node:test'), assert = require('node:assert/strict');
+const { budget } = require('./helpers/timing');
 const { gridLayout } = require('../src/views/map-view');
 
 // Does the segment a→b pass through the inside of a box (touching its edge is fine)?
@@ -145,7 +146,7 @@ test('semantic zoom: steps open at L2 with at most 120 boxes mounted, no page re
     assert.ok(mounted <= 120, 'only boxes near the view are mounted (' + mounted + ')');
     assert.ok(map.root.querySelectorAll('.st-box').length > 500, 'every box has its place');
     assert.equal(map.root.replaced, renders, 'the level switch does not re-render the page');
-    assert.ok(Math.max(...map.times) <= 60, 'the switch fits in a frame (' + Math.max(...map.times).toFixed(1) + ' ms)');
+    assert.ok(Math.max(...map.times) <= budget(60), 'the switch fits in a frame (' + Math.max(...map.times).toFixed(1) + ' ms)');
   } finally { map.done(); }
 });
 

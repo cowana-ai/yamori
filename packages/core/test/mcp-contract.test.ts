@@ -12,6 +12,14 @@ import test from 'node:test';
 import { Client } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 
+// A folder outside the project, linked in as escape/ (a junction on Windows, which needs no
+// admin rights): reading through it must be refused.
+const linkOutside = (ctx: any) => {
+  const outside = path.join(ctx.temp, 'outside');
+  fs.mkdirSync(outside, { recursive: true });
+  fs.writeFileSync(path.join(outside, 'hosts'), 'secret\n');
+  fs.symlinkSync(outside, path.join(ctx.root, 'escape'), 'junction');
+};
 const require = createRequire(import.meta.url);
 require('./helpers/user-dir.cjs');
 const { mapped, mappedMulti } = require('./helpers/mapped.cjs');
@@ -63,12 +71,7 @@ async function connect(root: string, home: string, args: string[] = []) {
 // Answers JSON that matches the tool's output schema and fits its budget.
 function checked(name: string, reply: { text: string; value: unknown; isError: boolean }, budget: number) {
   assert.equal(reply.isError, false, `${name}: ${reply.text}`);
-  if (name === 'find')
-    assert.doesNotMatch(
-      reply.text.split('\n').slice(0, -1).join('\n'),
-      /\\n|\\"/,
-      'find code is plain text, not escaped',
-    );
+  if (name === 'find') assert.doesNotMatch(reply.text, /\\n|\\"/, 'find code is plain text, not escaped');
   else assert.equal(reply.text, JSON.stringify(reply.value), `${name} answers minified JSON`);
   assert.doesNotMatch(reply.text, /null/, `${name} has no nulls`);
   byName[name]!.output.parse(reply.value);
@@ -141,8 +144,11 @@ test('tools/list: exactly the 7 lean tools, under 900 tokens, short descriptions
     for (const tool of list.tools) {
       if (reads.includes(tool.name)) assert.deepEqual(tool.annotations, { readOnlyHint: true });
     }
-    // Not read-only and not idempotent are MCP's defaults: only "not destructive" is said.
-    assert.deepEqual(list.tools.find((tool) => tool.name === 'add_note')!.annotations, { destructiveHint: false });
+    assert.deepEqual(list.tools.find((tool) => tool.name === 'add_note')!.annotations, {
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: false,
+    });
     assert.deepEqual(list.tools.find((tool) => tool.name === 'propose_change')!.annotations, {
       readOnlyHint: true,
       openWorldHint: true,
@@ -300,7 +306,7 @@ test('errors: no map, unknown stage, ambiguous part, paths outside the root, an 
     multi.cleanup();
   }
   const ctx = await mapped();
-  fs.symlinkSync('/etc', path.join(ctx.root, 'escape'));
+  linkOutside(ctx);
   // 30 agent notes in the last hour, and a propose_change a moment ago.
   const db = openStageDb(dbPath(ctx.root), { source: 'mcp' });
   db.transaction(() => {
@@ -459,69 +465,5 @@ test('propose_change answers within its budget and schema, from the provider the
   } finally {
     await yamori.close();
     ctx.cleanup();
-  }
-});
-
-test('with the local agent watcher on, get_nudges is listed, tools/list stays under 900 tokens, one nudge per confirmed line, ack clears it', {
-  skip,
-}, async () => {
-  const ctx = await mapped();
-  const { WatchStore } = await import('../src/watch/store.ts');
-  const { settleMst } = await import('../src/watch/mst.ts');
-  const store = new WatchStore(ctx.root);
-  store.setState('watcher', JSON.stringify({ on: true, at: Date.now() }));
-  const server = await connect(ctx.root, ctx.home);
-  try {
-    const list = await server.client.listTools();
-    assert.deepEqual(
-      list.tools.map((tool) => tool.name),
-      ['explain_file', 'find', 'list_stages', 'get_stage', 'what_changed', 'add_note', 'propose_change', 'get_nudges'],
-    );
-    const size = tokens(JSON.stringify(list));
-    assert.ok(size <= BUDGETS.toolsList, `tools/list is ${size} tokens with the watcher on`);
-    const tool = list.tools.at(-1)!;
-    assert.ok(words(tool.description ?? '') <= 30);
-    assert.deepEqual(tool.inputSchema, {
-      type: 'object',
-      properties: { ack: { type: 'integer' }, useful: { type: 'boolean' } },
-    });
-
-    assert.deepEqual(
-      (await server.call('get_nudges')).value,
-      {},
-      'nothing open (empty lists are left out, as in every answer)',
-    );
-    const id = store.addMst({
-      part: 'run-agent',
-      stage: 'act',
-      text: 'act returns one result per step',
-      path: 'agent/actor.py',
-      line: 5,
-    });
-    settleMst(store, id, 'confirm', 'you');
-    settleMst(store, id, 'pin', 'you');
-    const open = (await server.call('get_nudges')).value;
-    assert.equal(open.nudges.length, 1, 'a confirmed line becomes one nudge, not two');
-    assert.equal(open.nudges[0].kind, 'test');
-    assert.equal(open.nudges[0].bin, 'run-agent|act');
-    assert.match(open.nudges[0].title, /^Write a unit test: act returns one result per step$/);
-    assert.match(open.nudges[0].excerpt, /^agent\/actor\.py:5 {2}return \[run_step\(step\) for step in steps\]$/);
-    const acked = (await server.call('get_nudges', { ack: open.nudges[0].id, useful: true })).value;
-    assert.equal(acked.nudges, undefined, 'ack clears it');
-    assert.deepEqual(acked.acked, { id: open.nudges[0].id, as: 'useful' });
-    assert.equal(store.nudge(open.nudges[0].id)?.ack, 'useful');
-  } finally {
-    await server.close();
-    store.close();
-    ctx.cleanup();
-  }
-  // Off: the tool is not there.
-  const off = await mapped();
-  const plain = await connect(off.root, off.home);
-  try {
-    assert.ok(!(await plain.client.listTools()).tools.some((tool) => tool.name === 'get_nudges'));
-  } finally {
-    await plain.close();
-    off.cleanup();
   }
 });

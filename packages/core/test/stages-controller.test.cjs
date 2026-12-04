@@ -6,8 +6,11 @@ const project = require('../src/project/graph.cjs');
 const { available, closeStageDb, dbPath } = require('../src/stages/db.ts');
 const { createStages } = require('../src/stages/controller.ts');
 const { timing } = require('../src/stages/scheduler.ts');
+const { execFileSync } = require('node:child_process');
+const { budget } = require('./helpers/timing.cjs');
 
 const skip = !available() && 'node:sqlite is not available in this runtime';
+const gitMissing = (() => { try { execFileSync('git', ['--version'], { stdio: 'ignore' }); return false; } catch { return 'git is not installed'; } })();
 const FIXTURE = path.join(__dirname, 'fixtures', 'multi-repo');
 
 // A stand-in AI that answers each Yamori prompt the way a model would.
@@ -107,7 +110,7 @@ async function setup({ obsidianConfig = '/nonexistent/obsidian.json', answers = 
   const last = () => posted.filter(message => message.type === 'stages').at(-1).state;
   const item = screen.projectFor(entry);
   const settle = async () => { while (item.estimating) await new Promise(resolve => setTimeout(resolve, 5)); };
-  return { api, root, entry, screen, posted, send, last, settle, settings, item, map, live: model.live, fail: model.fail, calls: model.calls, close() { screen.dispose(); closeStageDb(dbPath(root)); }, cleanup() { this.close(); fs.rmSync(root, { recursive: true, force: true }); } };
+  return { api, root, entry, screen, posted, send, last, settle, settings, item, map, live: model.live, fail: model.fail, calls: model.calls, close() { screen.dispose(); closeStageDb(dbPath(root)); }, cleanup() { this.close(); fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); } };
 }
 
 test('one click maps the whole system: every part, its steps in plain words, and how the parts connect', { skip }, async () => {
@@ -169,13 +172,16 @@ test('one click maps the whole system: every part, its steps in plain words, and
 
 test('a save updates only the parts it touches, and the review lists changes across parts', { skip }, async () => {
   const saved = { ...timing };
-  Object.assign(timing, { delay: 10, idle: 30 });
+  Object.assign(timing, { delay: 10, idle: 30, autoQuiet: 150 });
   const ctx = await setup();
   try {
     await ctx.send({ type: 'buildSystem' });
     fs.appendFileSync(path.join(ctx.root, 'agents', 'email', 'run.py'), '\n\ndef retry(message):\n    return triage_loop()\n');
     await ctx.screen.saved({ scheme: 'file', fsPath: path.join(ctx.root, 'agents', 'email', 'run.py') });
     await new Promise(resolve => setTimeout(resolve, 60)); await ctx.item.scheduler.running;
+    assert.equal(ctx.calls.filter(prompt => /Code behind one stage changed/.test(prompt)).length, 0, 'marked at once; the model waits for quiet');
+    assert.equal(ctx.screen.state(ctx.item).changes.background.waiting, true);
+    await until(() => ctx.calls.filter(prompt => /Code behind one stage changed/.test(prompt)).length >= 2, 'both parts updated'); await ctx.item.auto.running;
     const refreshes = ctx.calls.filter(prompt => /Code behind one stage changed/.test(prompt));
     assert.equal(refreshes.length, 2, 'the email step and the server step that runs it, nothing else');
     const state = ctx.screen.state(ctx.item);
@@ -189,7 +195,7 @@ test('a save updates only the parts it touches, and the review lists changes acr
 
 test('steering from the top: find where a request goes, preview it, apply, undo, or give it to the agent', { skip }, async () => {
   const saved = { ...timing };
-  Object.assign(timing, { delay: 10, idle: 30 });
+  Object.assign(timing, { delay: 10, idle: 30, autoQuiet: 20 });
   const ctx = await setup();
   try {
     await ctx.send({ type: 'buildSystem' });
@@ -252,7 +258,7 @@ test('an open Obsidian vault is suggested, notes move only when the founder conf
     assert.equal(again.last().vaultMove, undefined);
     await again.send({ type: 'openNote', part: 'email-helper', stage: 'answer' });
     assert.match(again.posted.find(message => message.external).external, /^obsidian:\/\/open\?path=/);
-  } finally { again.cleanup(); fs.rmSync(vault, { recursive: true, force: true }); }
+  } finally { again.cleanup(); fs.rmSync(vault, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
 });
 
 test('changing the vault path does not move or delete notes until the founder confirms; moveNotes keeps both versions', { skip }, async () => {
@@ -276,7 +282,7 @@ test('changing the vault path does not move or delete notes until the founder co
     assert.match(fs.readFileSync(path.join(target, 'Email helper', 'Answer (from project notes).md'), 'utf8'), /Project copy\./, 'the other version is kept side by side');
     assert.equal(fs.existsSync(local), false);
     assert.ok(fs.readdirSync(path.join(ctx.root, '.yamori')).some(name => name.startsWith('notes.moved-')), 'renamed, not deleted');
-  } finally { ctx.cleanup(); fs.rmSync(vault, { recursive: true, force: true }); }
+  } finally { ctx.cleanup(); fs.rmSync(vault, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
 });
 
 test('opening another vault in Obsidian (obsidian.json changes) does not change the notes folder, and state() never copies or deletes', { skip }, async () => {
@@ -295,7 +301,7 @@ test('opening another vault in Obsidian (obsidian.json changes) does not change 
     ctx.screen.post(ctx.item); ctx.screen.state(ctx.item); ctx.screen.post(ctx.item);
     assert.equal(ctx.item.vault.dir, before);
     assert.deepEqual(calls, [], 'a refresh never copies, deletes or renames notes');
-  } finally { Object.assign(fs, originals); ctx.cleanup(); fs.rmSync(vault, { recursive: true, force: true }); }
+  } finally { Object.assign(fs, originals); ctx.cleanup(); fs.rmSync(vault, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
 });
 
 test('renaming a step keeps the name through a new map', { skip }, async () => {
@@ -339,7 +345,7 @@ test('the map shows shared code, a part opens to its files and how they use each
 
 test('changes start from any box: a part narrows the search, a file goes straight to a preview, and every request is noted by itself', { skip }, async () => {
   const saved = { ...timing };
-  Object.assign(timing, { delay: 10, idle: 30 });
+  Object.assign(timing, { delay: 10, idle: 30, autoQuiet: 20 });
   const ctx = await setup();
   try {
     await ctx.send({ type: 'buildSystem' });
@@ -379,7 +385,7 @@ test('a file shows its cached pseudocode, Update always says what it did, and no
     assert.match(ctx.last().notice, /Everything is up to date: no code changed since the last update\. Notes updated \(\d+ notes\)\./);
     await ctx.send({ type: 'syncNotes' });
     const state = ctx.last();
-    assert.match(state.notice, /^Notes updated: \d+ notes in .*\.yamori\/notes\.$/);
+    assert.match(state.notice, /^Notes updated: \d+ notes in .*\.yamori[\\/]notes\.$/);
     assert.ok(state.vault.lastSync.notes > 5); assert.equal(state.vault.lastSync.error, '');
     assert.equal(ctx.calls.length, calls, 'neither calls AI');
   } finally { ctx.cleanup(); }
@@ -455,6 +461,21 @@ test('a part opens on how it works, old maps say so, and one click maps a part a
   } finally { ctx.cleanup(); }
 });
 
+test('a part already being mapped again is not started twice, and mapping says where it is', { skip }, async () => {
+  const ctx = await setup();
+  try {
+    await ctx.send({ type: 'buildSystem' });
+    const before = ctx.calls.length, busyLines = [];
+    const watch = setInterval(() => { const text = ctx.screen.state(ctx.item).busy; if (text && busyLines.at(-1) !== text) busyLines.push(text); }, 1);
+    const first = ctx.send({ type: 'remapPart', id: 'email-helper' }), second = ctx.send({ type: 'remapPart', id: 'email-helper' });
+    await Promise.all([first, second]);
+    clearInterval(watch);
+    const plans = ctx.calls.slice(before).filter(prompt => /Yamori's planner/.test(prompt));
+    assert.equal(plans.length, 1, 'one remap, not two');
+    assert.ok(busyLines.some(line => /Mapping .* again|Planning the stages|Describing the steps/.test(line)), busyLines.join(' | '));
+  } finally { ctx.cleanup(); }
+});
+
 test('when step writers are refused, the gap is shown and can be filled without re-planning', { skip }, async () => {
   const ctx = await setup();
   try {
@@ -475,7 +496,7 @@ test('when step writers are refused, the gap is shown and can be filled without 
 
 test('Your System says when the map no longer matches the code: edits in progress, then steps to update', { skip }, async () => {
   const saved = { ...timing };
-  Object.assign(timing, { delay: 10, idle: 30 });
+  Object.assign(timing, { delay: 10, idle: 30, autoQuiet: 20 });
   const ctx = await setup();
   try {
     await ctx.send({ type: 'buildSystem' });
@@ -484,7 +505,7 @@ test('Your System says when the map no longer matches the code: edits in progres
     // An edit from outside the editor (the terminal agent) arrives the same way as a save.
     fs.appendFileSync(path.join(ctx.root, 'agents', 'email', 'run.py'), '\n\ndef retry(message):\n    return triage_loop()\n');
     await ctx.screen.saved({ scheme: 'file', fsPath: path.join(ctx.root, 'agents', 'email', 'run.py') });
-    assert.deepEqual(ctx.last().changes, { pending: 1, auto: false }, 'the view hears about the edit at once');
+    assert.deepEqual([ctx.last().changes.pending, ctx.last().changes.auto], [1, false], 'the view hears about the edit at once');
     await new Promise(resolve => setTimeout(resolve, 60)); await ctx.item.scheduler.running;
     const state = ctx.screen.state(ctx.item);
     assert.equal(state.changes.pending, 0);
@@ -516,7 +537,7 @@ test('migration moves the provider to user config, drops cliPath, clears DB keys
     assert.equal(readProjectConfig(root).connection.provider, 'claude');
     assert.equal(db.meta('connection:cheap'), undefined, 'removed on every open, even when present again');
     db.close();
-  } finally { fs.rmSync(temp, { recursive: true, force: true }); }
+  } finally { fs.rmSync(temp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
 });
 
 test('Steer respects workspace trust: preview, apply and undo refuse, write nothing and make no model call', { skip }, async () => {
@@ -568,7 +589,7 @@ test('Obsidian renames survive every sync: while the editor was closed, and righ
 
 test('a stage is marked stale even when its batch is aborted mid-rescan', { skip }, async () => {
   const saved = { ...timing };
-  Object.assign(timing, { delay: 10, idle: 30 });
+  Object.assign(timing, { delay: 10, idle: 30, autoQuiet: 20 });
   const ctx = await setup();
   try {
     await ctx.send({ type: 'buildSystem' });
@@ -576,7 +597,8 @@ test('a stage is marked stale even when its batch is aborted mid-rescan', { skip
     // The rescan is slow; a second save lands while it runs and aborts it.
     const rescan = ctx.map.rescanFiles; let first = true;
     ctx.map.rescanFiles = async (entry, files) => { const result = await rescan(entry, files); if (first) { first = false; ctx.item.scheduler.saved('agents/email/run.py'); } return result; };
-    fs.appendFileSync(path.join(ctx.root, 'agents', 'email', 'inbox.py'), '\n# edited\n');
+    const inbox = path.join(ctx.root, 'agents', 'email', 'inbox.py');
+    fs.writeFileSync(inbox, fs.readFileSync(inbox, 'utf8').replace('return ["hi"]', 'return ["hi", "there"]'));
     await ctx.screen.saved({ scheme: 'file', fsPath: path.join(ctx.root, 'agents', 'email', 'inbox.py') });
     await new Promise(resolve => setTimeout(resolve, 40)); await ctx.item.scheduler.running;
     const email = ctx.screen.state(ctx.item).system.parts.find(part => part.name === 'Email helper');
@@ -687,6 +709,71 @@ test('bins map: decideAll scoped to a stage never decides another stage\'s chang
   } finally { ctx.cleanup(); }
 });
 
+test('describeStep from the map: your words replace the step\'s description and survive the next map update', { skip }, async () => {
+  const ctx = await setup();
+  try {
+    await ctx.send({ type: 'buildSystem' });
+    const db = ctx.item.db, part = db.workflows()[0].id, stage = db.stages(part)[0].id, step = db.steps(part, stage)[0];
+    await ctx.send({ type: 'describeStep', part, stage, file: step.file, symbol: step.symbol, what: '  Starts the run   and reads the brief.  ' });
+    const now = () => db.steps(part, stage).find(row => row.file === step.file && row.symbol === step.symbol).what;
+    assert.equal(now(), 'Starts the run and reads the brief.');
+    db.setSteps(part, stage, db.steps(part, stage).map(row => ({ ...row, what: 'model words' })));
+    assert.equal(now(), 'Starts the run and reads the brief.', 'kept through an update');
+    assert.equal(db.stepTexts(part)[step.file + '#' + step.symbol].by, 'founder');
+  } finally { ctx.cleanup(); }
+});
+
+test('map/health: per part, coverage of its code (measured locally) and how current its map is, with no model call', { skip }, async () => {
+  const ctx = await setup();
+  try {
+    await ctx.send({ type: 'buildSystem' });
+    ctx.settings['map.bins'] = true;
+    const calls = ctx.calls.length;
+    ctx.posted.length = 0;
+    await ctx.send({ type: 'map/health', req: 9 });
+    const reply = ctx.posted.find(message => message.type === 'map/health');
+    assert.equal(reply.req, 9);
+    assert.ok(reply.parts.length >= 1);
+    for (const part of reply.parts) {
+      assert.ok(Number.isInteger(part.score) && part.score >= 0 && part.score <= 100, JSON.stringify(part));
+      assert.ok(part.coverage && Number.isInteger(part.coverage.percent), 'coverage measured for ' + part.id);
+      assert.deepEqual(Object.keys(part.scores), ['code', 'fresh', 'pseudocode', 'found', 'described']);
+    }
+    assert.equal(ctx.calls.length, calls, 'no model call');
+    // Measured once: the parts list carries it for the job cards.
+    ctx.posted.length = 0;
+    await ctx.send({ type: 'map/parts', req: 10 });
+    const parts = ctx.posted.find(message => message.type === 'map/parts');
+    assert.ok(parts.parts.every(part => Number.isInteger(part.coverage)));
+  } finally { ctx.cleanup(); }
+});
+
+test('a pending change you committed since it was recorded is approved for you; one still uncommitted or on an unrelated commit stays', { skip }, async () => {
+  const ctx = await setup();
+  try {
+    await ctx.send({ type: 'buildSystem' });
+    const db = ctx.item.db, part = 'email-helper', file = Object.keys(ctx.entry.graph.files).find(rel => rel.endsWith('.py'));
+    const add = (summary, extra = {}) => db.addChange({ workflow_id: part, stage_id: 'answer', summary, head_sha: 'old1111', detail: { files: [file], steps: [] }, by: 'agent', ...extra });
+    const committed = add('Retry once'), dirty = add('Log replies', { detail: { files: ['agent/other.py'], steps: [] } }), unrelated = add('Read faster', { head_sha: 'elsewhere' }), same = add('Same commit', { head_sha: 'new2222' });
+    // HEAD is new2222; the first file reads the same at HEAD as on disk; agent/other.py has uncommitted edits.
+    ctx.map.gitHead = async () => 'new2222';
+    ctx.map.readAtCommit = async (_entry, sha, rel) => (sha === 'new2222' && rel === file ? fs.readFileSync(path.join(ctx.root, rel), 'utf8').replace(/\n/g, '\r\n') : rel === 'agent/other.py' ? 'old text' : undefined);
+    ctx.map.isAncestor = async (_entry, older, newer) => older === 'old1111' && newer === 'new2222';
+    ctx.map.readSource = async (_entry, rel) => (rel === 'agent/other.py' ? 'edited, not committed' : fs.readFileSync(path.join(ctx.root, rel), 'utf8'));
+    await ctx.send({ type: 'ready' });
+    const kept = db.change(committed);
+    assert.equal(kept.status, 'approved', 'committed (line endings aside): approved');
+    assert.equal(kept.why, 'Committed in new2222');
+    assert.equal(db.change(dirty).status, 'pending', 'a file with uncommitted edits keeps it pending');
+    assert.equal(db.change(unrelated).status, 'pending', 'HEAD does not descend from where it was recorded');
+    assert.equal(db.change(same).status, 'pending', 'HEAD has not moved since it was recorded');
+    // Without a git reader the host settles nothing.
+    const again = add('Another'); ctx.map.readAtCommit = undefined;
+    await ctx.send({ type: 'ready' });
+    assert.equal(db.change(again).status, 'pending');
+  } finally { ctx.cleanup(); }
+});
+
 test('bins map: the current plan is placed on the map (map/plan), the shell signs it, and Open in Plan reaches the panel', { skip }, async () => {
   const ctx = await setup();
   try {
@@ -731,6 +818,13 @@ test('bins map: the current plan is placed on the map (map/plan), the shell sign
     let opened = 0; ctx.map.openPlan = async () => { opened++; };
     await ctx.send({ type: 'openPlan', step: 's1' });
     assert.equal(opened, 1, 'Open in Plan asks the panel for the Plan tab');
+    // Delete plan, from the map's plan view, goes to the panel's own plan code.
+    const id = ctx.entry.plans.current.id;
+    ctx.map.planDelete = async (_entry, planId) => { calls.push(['delete', planId]); };
+    await ctx.send({ type: 'planDelete', plan: id });
+    await ctx.send({ type: 'planDelete' });
+    assert.deepEqual(calls.at(-1), ['delete', id]);
+    assert.equal(calls.filter(call => call[0] === 'delete').length, 1, 'no plan id: nothing');
     ctx.settings['map.bins'] = false;
     ctx.posted.length = 0;
     ctx.entry.plans.current.updatedAt = 2;
@@ -923,4 +1017,207 @@ test('a note added from another process shows up in the open map within 2 second
     const reply = ctx.posted.find(message => message.type === 'map/stage');
     assert.match(reply.notes, /Keep the cache under 64 MB/);
   } finally { subscription?.dispose(); await yamori?.close(); ctx.cleanup(); }
+});
+
+test('background updates wait for quiet, a new save postpones them, they stop at the hourly cap, and say why', { skip }, async () => {
+  const saved = { ...timing };
+  Object.assign(timing, { delay: 10, idle: 30, autoQuiet: 120, autoCallsPerHour: 1 });
+  const ctx = await setup();
+  try {
+    await ctx.send({ type: 'buildSystem' });
+    const file = path.join(ctx.root, 'agents', 'email', 'run.py'), uri = { scheme: 'file', fsPath: file };
+    const refreshes = () => ctx.calls.filter(prompt => /Code behind one stage changed/.test(prompt)).length;
+    const background = () => ctx.screen.state(ctx.item).changes.background;
+    // A comment inside the function is not a code change: nothing to update.
+    fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('    for message', '    # one by one\n    for message'));
+    await ctx.screen.saved(uri);
+    await new Promise(resolve => setTimeout(resolve, 40)); await ctx.item.scheduler.running;
+    assert.equal(background().waiting, false, 'a comment marks nothing');
+    // A real change waits for quiet; a new save restarts the wait.
+    fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('"Reply to: "', '"Answer: "'));
+    await ctx.screen.saved(uri);
+    await new Promise(resolve => setTimeout(resolve, 80)); await ctx.item.scheduler.running;
+    assert.equal(background().waiting, true);
+    fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('"Answer: "', '"Please answer: "'));
+    await ctx.screen.saved(uri);
+    await new Promise(resolve => setTimeout(resolve, 80)); await ctx.item.scheduler.running;
+    assert.equal(refreshes(), 0, 'still being edited: no model call yet');
+    await until(() => refreshes() >= 1, 'the background update ran'); await ctx.item.auto.running;
+    const first = refreshes();
+    assert.ok(first >= 1, 'quiet: updated in the background');
+    assert.equal(ctx.screen.state(ctx.item).notice || '', '', 'a background run says nothing');
+    // Over the hourly cap: marked, not updated, and the map knows why.
+    fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('"Please answer: "', '"Reply now: "'));
+    await ctx.screen.saved(uri);
+    await until(() => background().blocked === 'budget', 'the hourly cap is reached');
+    assert.equal(refreshes(), first);
+    assert.equal(background().blocked, 'budget');
+    ctx.settings['stages.autoUpdate'] = false;
+    fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('"Reply now: "', '"Reply: "'));
+    await ctx.screen.saved(uri);
+    await until(() => background().blocked === 'off', 'background updates are off');
+    assert.equal(background().blocked, 'off');
+  } finally { Object.assign(timing, saved); ctx.cleanup(); }
+});
+
+test('a map update sends only the changed lines of a changed step, not the whole function', { skip }, async () => {
+  const saved = { ...timing };
+  Object.assign(timing, { delay: 10, idle: 30, autoQuiet: 20 });
+  const ctx = await setup();
+  try {
+    await ctx.send({ type: 'buildSystem' });
+    const file = path.join(ctx.root, 'agents', 'email', 'run.py');
+    fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('"Reply to: "', '"Answer: "'));
+    await ctx.screen.saved({ scheme: 'file', fsPath: file });
+    await until(() => ctx.calls.some(item => /Code behind one stage changed/.test(item)), 'the map was updated'); await ctx.item.auto.running;
+    const prompt = ctx.calls.find(item => /Code behind one stage changed/.test(item));
+    assert.ok(prompt, 'the map was updated');
+    const changed = JSON.parse(/CHANGED FILES \(sorted by path\): (.*)\n/.exec(prompt)[1]);
+    const after = changed[0].steps.find(step => step.symbol === 'triage_loop').after;
+    assert.equal(after.split('\n')[0], 'CHANGED LINES (- before, + now):');
+    assert.deepEqual(after.split('\n').slice(1).map(line => line.replace(/\s+/g, ' ')), ['- answer = complete("Reply to: " + message)', '+ answer = complete("Answer: " + message)']);
+    assert.doesNotMatch(prompt, /SOURCE EXCERPT/, 'no source excerpt for a step with a recorded baseline');
+  } finally { Object.assign(timing, saved); ctx.cleanup(); }
+});
+
+test('a stage whose own code did not change is not re-marked when Update runs', { skip }, async () => {
+  const saved = { ...timing };
+  Object.assign(timing, { delay: 10, idle: 30, autoQuiet: 20 });
+  const ctx = await setup();
+  try {
+    await ctx.send({ type: 'buildSystem' });
+    ctx.settings['stages.autoUpdate'] = false;
+    // One file, two stages: reply() (Answer) really changes; fetch_unread() (Fetch mail) only gets a comment.
+    const file = path.join(ctx.root, 'agents', 'email', 'inbox.py');
+    fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('print(message, answer)', 'print(message, answer, flush=True)').replace('    return ["hi"]', '    # the newest first\n    return ["hi"]'));
+    await ctx.screen.saved({ scheme: 'file', fsPath: file });
+    await new Promise(resolve => setTimeout(resolve, 60)); await ctx.item.scheduler.running;
+    const before = ctx.calls.length;
+    await ctx.send({ type: 'refresh' });
+    const sent = ctx.calls.slice(before);
+    assert.equal(sent.filter(prompt => /Several stages of one part changed/.test(prompt)).length, 0, 'Fetch mail was not re-marked and batched in');
+    assert.equal(sent.filter(prompt => /Code behind one stage changed/.test(prompt)).length, 1, 'one call, for Answer');
+  } finally { Object.assign(timing, saved); ctx.cleanup(); }
+});
+
+test('map/branches lists the branch checked out, and the map hears when you check out another (map/head), with no model call', { skip: skip || gitMissing }, async () => {
+  const ctx = await setup();
+  try {
+    const git = (...args) => execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=Dev', '-c', 'commit.gpgsign=false', ...args], { cwd: ctx.root, encoding: 'utf8' });
+    git('init', '-q', '-b', 'main'); git('add', '.'); git('commit', '-qm', 'Start');
+    git('branch', 'feature/a');
+    await ctx.send({ type: 'buildSystem' });
+    ctx.settings['map.bins'] = true;
+    const calls = ctx.calls.length;
+    await ctx.send({ type: 'map/branches', req: 3 });
+    const list = ctx.posted.find(message => message.type === 'map/branches');
+    assert.equal(list.current, 'main'); assert.equal(list.base, 'main');
+    assert.deepEqual(list.refs.map(ref => ref.name).sort(), ['feature/a', 'main']);
+    await new Promise(resolve => setTimeout(resolve, 100));
+    git('checkout', '-q', 'feature/a');
+    await until(() => ctx.posted.some(message => message.type === 'map/head' && message.branch === 'feature/a'), 'map/head after git checkout', budget(5000));
+    assert.equal(ctx.calls.length, calls, 'no model call');
+  } finally { ctx.cleanup(); }
+});
+
+// Waits for a condition (slow CI machines), failing after a few seconds.
+async function until(check, label, ms = 5000) {
+  for (const start = Date.now(); !(await check()); ) {
+    if (Date.now() - start > ms) throw new Error('Timed out waiting: ' + label);
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+}
+
+test('changed pseudocode is updated in the background: changed blocks only, quick model, open files first, within the daily cap', { skip }, async () => {
+  const saved = { ...timing };
+  Object.assign(timing, { delay: 10, idle: 30, autoQuiet: 400 });
+  const engine = require('../src/engine/engine.cjs');
+  const realGenerate = engine.generate, written = [];
+  engine.generate = async opts => {
+    written.push({ model: opts.model, stale: opts.sourceRefresh.staleBlocks });
+    const { previous, staleBlocks } = opts.sourceRefresh;
+    return { ...previous, sections: previous.sections.map((section, index) => staleBlocks.includes(index) ? { ...section, pseudocode: 'Rewritten: ' + section.title } : section) };
+  };
+  const ctx = await setup();
+  try {
+    await ctx.send({ type: 'buildSystem' });
+    const saves = [];
+    ctx.map.saveExplanation = async (entry, rel, view) => { saves.push(rel); entry.explanations = { ...entry.explanations, [rel]: { logic: { ...view, hash: 'new' } } }; };
+    ctx.map.isOpen = (_entry, rel) => rel === 'agents/email/inbox.py';
+    const file = rel => path.join(ctx.root, ...rel.split('/'));
+    const stamp = (rel, sections) => { const text = fs.readFileSync(file(rel), 'utf8'); ctx.entry.explanations[rel] = { logic: { title: rel, summary: '', hash: require('../src/engine/engine.cjs').hash(text), sections: project.stampSections(text, sections) } }; };
+    stamp('agents/email/run.py', [{ title: 'triage_loop', startLine: 5, endLine: 8, pseudocode: 'For each unread message: reply' }]);
+    stamp('agents/email/inbox.py', [{ title: 'fetch_unread', startLine: 1, endLine: 2, pseudocode: 'Return the unread mail' }, { title: 'reply', startLine: 5, endLine: 6, pseudocode: 'Print the reply' }]);
+    fs.writeFileSync(file('agents/email/run.py'), fs.readFileSync(file('agents/email/run.py'), 'utf8').replace('"Reply to: "', '"Answer: "'));
+    fs.writeFileSync(file('agents/email/inbox.py'), fs.readFileSync(file('agents/email/inbox.py'), 'utf8').replace('print(message, answer)', 'print(message, answer, flush=True)'));
+    await ctx.screen.saved({ scheme: 'file', fsPath: file('agents/email/run.py') });
+    await ctx.screen.saved({ scheme: 'file', fsPath: file('agents/email/inbox.py') });
+    await until(() => ctx.screen.state(ctx.item).changes.background.files.length === 2, 'both files queued');
+    assert.deepEqual(ctx.screen.state(ctx.item).changes.background.files.sort(), ['agents/email/inbox.py', 'agents/email/run.py'], 'queued, not written yet');
+    assert.equal(written.length, 0);
+    await until(() => saves.length === 2 && !ctx.screen.state(ctx.item).changes.background.waiting, 'both files written'); await ctx.item.auto.running;
+    assert.deepEqual(saves, ['agents/email/inbox.py', 'agents/email/run.py'], 'the open file first');
+    assert.deepEqual(written.map(call => [call.model, call.stale]), [['cheap-model', [1]], ['cheap-model', [0]]], 'only reply() and triage_loop(), on the quick model');
+    assert.equal(ctx.entry.explanations['agents/email/inbox.py'].logic.sections[0].pseudocode, 'Return the unread mail', 'fetch_unread kept');
+    // The daily cap: one more change, no room left today.
+    ctx.settings.aiCallsPerDay = 1;
+    stamp('agents/email/run.py', [{ title: 'triage_loop', startLine: 5, endLine: 8, pseudocode: 'For each unread message: reply' }]);
+    fs.writeFileSync(file('agents/email/run.py'), fs.readFileSync(file('agents/email/run.py'), 'utf8').replace('"Answer: "', '"Reply now: "'));
+    await ctx.screen.saved({ scheme: 'file', fsPath: file('agents/email/run.py') });
+    await until(() => ctx.screen.state(ctx.item).changes.background.blocked === 'budget', 'the daily cap is reached');
+    const background = ctx.screen.state(ctx.item).changes.background;
+    assert.deepEqual([background.blocked, background.limit], ['budget', 'day']);
+    assert.equal(written.length, 2, 'nothing more today');
+  } finally { engine.generate = realGenerate; Object.assign(timing, saved); ctx.cleanup(); }
+});
+
+test('background pseudocode: one failing file does not stop the others and gets one more try; the daily count survives a reload; the Read panel spends from the same budget', { skip }, async () => {
+  const saved = { ...timing };
+  Object.assign(timing, { delay: 10, idle: 30, autoQuiet: 400 });
+  const engine = require('../src/engine/engine.cjs');
+  const realGenerate = engine.generate, tried = [];
+  engine.generate = async opts => {
+    tried.push(opts.source.relPath);
+    if (opts.source.relPath === 'agents/email/run.py') throw new Error('The CLI timed out.');
+    const { previous, staleBlocks } = opts.sourceRefresh;
+    return { ...previous, sections: previous.sections.map((section, index) => staleBlocks.includes(index) ? { ...section, pseudocode: 'Rewritten' } : section) };
+  };
+  const ctx = await setup();
+  let again, closed = false;
+  try {
+    await ctx.send({ type: 'buildSystem' });
+    const saves = [];
+    ctx.map.saveExplanation = async (entry, rel, view) => { saves.push(rel); entry.explanations = { ...entry.explanations, [rel]: { logic: { ...view, hash: 'new' } } }; };
+    ctx.map.isOpen = (_entry, rel) => rel === 'agents/email/run.py';
+    const file = rel => path.join(ctx.root, ...rel.split('/'));
+    const stamp = (rel, sections) => { const text = fs.readFileSync(file(rel), 'utf8'); ctx.entry.explanations[rel] = { logic: { title: rel, summary: '', hash: engine.hash(text), sections: project.stampSections(text, sections) } }; };
+    stamp('agents/email/run.py', [{ title: 'triage_loop', startLine: 5, endLine: 8, pseudocode: 'For each unread message: reply' }]);
+    stamp('agents/email/inbox.py', [{ title: 'fetch_unread', startLine: 1, endLine: 2, pseudocode: 'Return the unread mail' }, { title: 'reply', startLine: 5, endLine: 6, pseudocode: 'Print the reply' }]);
+    fs.writeFileSync(file('agents/email/run.py'), fs.readFileSync(file('agents/email/run.py'), 'utf8').replace('"Reply to: "', '"Answer: "'));
+    fs.writeFileSync(file('agents/email/inbox.py'), fs.readFileSync(file('agents/email/inbox.py'), 'utf8').replace('print(message, answer)', 'print(message, answer, flush=True)'));
+    await ctx.screen.saved({ scheme: 'file', fsPath: file('agents/email/run.py') });
+    await ctx.screen.saved({ scheme: 'file', fsPath: file('agents/email/inbox.py') });
+    await until(() => saves.length === 1 && ctx.screen.state(ctx.item).changes.background.files.length === 1, 'the first run is done'); await ctx.item.auto.running?.catch(() => {});
+    assert.deepEqual(saves, ['agents/email/inbox.py'], 'run.py (first: it is open) failed; inbox.py was still written');
+    const background = ctx.screen.state(ctx.item).changes.background;
+    assert.deepEqual(background.files, ['agents/email/run.py'], 'one more try later');
+    assert.match(background.error, /run\.py: The CLI timed out/);
+    await until(() => tried.filter(rel => rel === 'agents/email/run.py').length === 4 && !ctx.screen.state(ctx.item).changes.background.files.length, 'the retry is done'); await ctx.item.auto.running?.catch(() => {});
+    assert.equal(tried.filter(rel => rel === 'agents/email/run.py').length, 4, 'tried twice (each: the quick model, then the main model), then left for Describe');
+    assert.deepEqual(ctx.screen.state(ctx.item).changes.background.files, []);
+    // The calls a failed try made are logged and spent from the budget.
+    assert.equal(ctx.item.db.calls().filter(call => /^agents\/email\/run\.py · failed after 2 calls$/.test(call.note || '')).length, 2);
+    // The Read panel's updates spend from the same budget, and are logged.
+    const uri = { scheme: 'file', fsPath: file('agents/email/inbox.py') };
+    const before = ctx.screen.state(ctx.item).changes.background.today;
+    await ctx.screen.autoSpent(uri, 2, '2 requests');
+    assert.equal(ctx.screen.state(ctx.item).changes.background.today, before + 2);
+    ctx.settings.aiCallsPerDay = before + 2;
+    assert.deepEqual(await ctx.screen.autoAllowed(uri), { ok: false, reason: 'Auto-update paused: ' + (before + 2) + ' background AI requests today (yamori.aiCallsPerDay). Use Update all to update now.' });
+    // A reload (a new controller on the same project) still knows today's count.
+    ctx.close(); closed = true;
+    again = await setup({ root: ctx.root });
+    again.settings.aiCallsPerDay = before + 2;
+    assert.equal((await again.screen.autoAllowed(uri)).ok, false, 'the count was kept');
+  } finally { engine.generate = realGenerate; Object.assign(timing, saved); if (!closed) ctx.close(); again?.close(); fs.rmSync(ctx.root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
 });

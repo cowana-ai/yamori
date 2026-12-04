@@ -633,7 +633,7 @@ async function implementPlan({ provider, cliPath, model, effort, cwd, prompt, si
   } catch (error) {
     if (prior && !nativeSession && /no (?:saved )?session|session.*(?:not found|does not exist)|no rollout|failed to load.*session/i.test(error.message) && !signal?.aborted) { onProgress?.({ phase: 'Continuing from saved project history' }); return implementPlan({ provider, cliPath, model, effort, cwd, prompt: fallbackPrompt || prompt, signal, onProgress, onSession, mode, tools }); }
     throw error;
-  } finally { await fs.rm(dir, { recursive: true, force: true }); }
+  } finally { await fs.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }).catch(() => {}); }
 }
 function redact(text) { return text.replace(/AIza[\w-]+|sk-[\w-]+/g, '[redacted]'); }
 const claudeSettingsCache = new Map();
@@ -1343,7 +1343,9 @@ async function requestStructured({ prompt, schema, provider, cliPath, model = ''
       }
     } catch (error) { if (retained) disposePlanningSession(retained); throw error; } finally {
       if (timer) { clearInterval(timer); await tail(); }
-      if (!retained?.ready) await fs.rm(dir, { recursive: true, force: true });
+      // Best effort: on Windows a just-stopped CLI can hold its folder a moment; a cleanup
+      // must never replace the answer or the real error.
+      if (!retained?.ready) await fs.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }).catch(() => {});
     }
   } else throw new Error('Unknown provider.');
   if (usage) onUsage?.(usage);

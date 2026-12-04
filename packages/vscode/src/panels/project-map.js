@@ -757,7 +757,9 @@ module.exports = function projectMapPanel({ engine, vscode, setting, cliPathFor,
     }
     // Pseudocode stays on demand, with one request and no hidden fallback.
     async function planDetail(entry, id) {
-      const plan = currentPlan(entry), step = plan?.steps.find(item => item.id === id); if (!step || !step.newFile && !entry.graph?.files[step.file]) return;
+      const plan = currentPlan(entry), step = plan?.steps.find(item => item.id === id);
+      // Said, not dropped: the map shows "Writing…" until it hears back.
+      if (!step || !step.newFile && !entry.graph?.files[step.file]) { entry.planError = !step ? 'That plan step is no longer in the plan.' : 'Pseudocode not written: ' + step.file + ' is not in the map yet. Save it, then try again.'; post(entry); return; }
       if (!(await planReady(entry, 'preview this change', () => planDetail(entry, id)))) return;
       entry.planController?.abort();
       const controller = new AbortController(); entry.planController = controller; entry.planError = ''; entry.planActivity = [];
@@ -791,13 +793,28 @@ module.exports = function projectMapPanel({ engine, vscode, setting, cliPathFor,
       finally { if (entry.planController === controller) { entry.planController = undefined; entry.planBusy = undefined; } }
       await planAfterChange(entry);
     }
-    async function planClear(entry) {
+    // The work in flight for the current plan, stopped (New plan and Delete plan).
+    function planStopAll(entry) {
       disposePlanningSession(entry.planSession); entry.planSession = undefined;
       entry.pendingImplementation = undefined; entry.planController?.abort(); entry.planController = undefined; entry.planBusy = undefined; entry.planQuestion = undefined; entry.planQuestionTokens = undefined; entry.planSnippet = undefined; entry.planActivity = []; entry.planCandidates = undefined; entry.planEstimate = undefined; entry.planNotes = []; entry.planError = '';
+    }
+    async function planClear(entry) {
+      planStopAll(entry);
       const old = currentPlan(entry);
       entry.plans = { ...entry.plans, current: undefined, history: [...(entry.plans?.history || []), ...(old && old.steps.length ? [old] : [])].slice(-5) };
       projectConversation(entry).mode = 'plan';
       await planAfterChange(entry);
+    }
+    // Delete: the plan is gone, not kept in history as New plan keeps it. One from your
+    // agent's plan mode is not picked up again (its hash stays known). The conversation stays.
+    async function planDelete(entry, id) {
+      const plan = currentPlan(entry);
+      if (!plan || (id && plan.id !== id)) return false;
+      planStopAll(entry);
+      const known = plan.native?.hash ? [...new Set([...(entry.plans?.agentPlans || []), plan.native.hash])].slice(-20) : entry.plans?.agentPlans;
+      entry.plans = { ...entry.plans, current: undefined, history: (entry.plans?.history || []).filter(item => item?.id !== plan.id), ...(known ? { agentPlans: known } : {}) };
+      await planAfterChange(entry);
+      return true;
     }
     async function planExecute(entry, id) {
       const plan = currentPlan(entry);
@@ -917,12 +934,18 @@ module.exports = function projectMapPanel({ engine, vscode, setting, cliPathFor,
       await savePlanNow(entry); post(entry);
     }
     async function refreshNative(entry, force = false, quiet = false) {
-      if (entry.planBusy || entry.nativeRefreshing || !force && Date.now() - (entry.nativeRefreshAt || 0) < 3000) return;
+      // A sync you asked for while a background refresh is reading waits for it, then reads
+      // again (it used to return, so the sync did nothing).
+      if (entry.nativeRefreshing) { if (!force) return; await entry.nativeRefreshing.catch(() => {}); }
+      if (entry.planBusy || !force && Date.now() - (entry.nativeRefreshAt || 0) < 3000) return;
       const provider = planningProvider(), session = projectConversation(entry).sessions[provider]; if (!session?.linked) return;
-      entry.nativeRefreshing = true; entry.nativeRefreshAt = Date.now();
-      try { const loaded = await nativeSessions.read(provider, session.id, entry.root.fsPath, cliPathFor(api, provider)); if (!entry.planBusy) await importNative(entry, loaded); }
-      catch (error) { if (force && !quiet) { entry.planError = error.message; post(entry); } }
-      finally { entry.nativeRefreshing = false; }
+      entry.nativeRefreshAt = Date.now();
+      const run = (async () => {
+        try { const loaded = await nativeSessions.read(provider, session.id, entry.root.fsPath, cliPathFor(api, provider)); if (!entry.planBusy) await importNative(entry, loaded); }
+        catch (error) { if (force && !quiet) { entry.planError = error.message; post(entry); } }
+      })();
+      entry.nativeRefreshing = run;
+      try { await run; } finally { if (entry.nativeRefreshing === run) entry.nativeRefreshing = undefined; }
     }
     async function handoff(entry) {
       if (entry.planBusy) return;
@@ -1064,6 +1087,7 @@ module.exports = function projectMapPanel({ engine, vscode, setting, cliPathFor,
         case 'planDetail': await planDetail(entry, message.id); break;
         case 'planStop': entry.planController?.abort(); break;
         case 'planClear': await planClear(entry); break;
+        case 'planDelete': await planDelete(entry, typeof message.id === 'string' ? message.id : undefined); break;
         case 'planExecute': await planExecute(entry, message.id); break;
         case 'planCopy': await planCopy(entry, message.only); break;
         case 'planExport': await planExport(entry); break;
@@ -1143,9 +1167,24 @@ module.exports = function projectMapPanel({ engine, vscode, setting, cliPathFor,
     }
     // What the stage screen needs from the project map: the same graph, notes
     // and pseudocode cache, without another scan or store.
-    let stageBaseProvider, stageProposals, stagesHost, agentSessions;
+    let stageBaseProvider, stageProposals, stagesHost, agentSessions, readerOpen;
     const stageSupport = {
       entryFor, entryForFile,
+      // Background pseudocode updates (stages/controller.ts): the changed blocks of a file,
+      // saved like a Read panel save, with block hashes; open views hear about it.
+      async saveExplanation(entry, rel, view) {
+        const text = await fs.readFile(path.join(entry.root.fsPath, ...rel.split('/')), 'utf8');
+        const logic = { title: view.title, summary: view.summary, sections: project.stampSections(text, view.sections.map(({ title, startLine, endLine, pseudocode, lineMap }) => ({ title, startLine, endLine, pseudocode, ...(lineMap ? { lineMap } : {}) }))), hash: engine.hash(text), savedAt: Date.now(), author: { kind: 'yamori' } };
+        entry.explanations = await project.updateStoreFile(entry.store.dir, 'explanations', all => ({ ...all, [rel]: { ...(all[rel] || {}), logic } }));
+        mirror(entry);
+        if (entry.panel) post(entry);
+        try { stagesHost?.explained?.(entry, rel); } catch { /* The map is optional. */ }
+        changed();
+      },
+      // A file open in a Read panel: that panel updates it itself.
+      readerOpen: (entry, rel) => !!readerOpen?.(api.Uri.file(path.join(entry.root.fsPath, ...rel.split('/')))),
+      // A file in a visible editor: updated first.
+      isOpen: (entry, rel) => (api.window.visibleTextEditors || []).some(editor => editor.document?.uri?.fsPath === path.join(entry.root.fsPath, ...rel.split('/'))),
       noteView: (entry, patch) => noteView(entry, patch),
       openAgentSession: (entry, options) => agentSessions?.open(entry, options),
       agentSessionAlive: entry => !!agentSessions?.alive(entry),
@@ -1171,6 +1210,7 @@ module.exports = function projectMapPanel({ engine, vscode, setting, cliPathFor,
       // From the bins map's Plan view: a note on a step (as the Plan tab saves it), and its pseudocode.
       planNote: (entry, id, note) => { const plan = currentPlan(entry); if (!plan?.steps.some(step => step.id === id)) return; planEdit(entry, { ...plan, steps: plan.steps.map(step => step.id === id ? { ...step, note } : step) }); post(entry); },
       planDetail: (entry, id) => planDetail(entry, id),
+      planDelete: (entry, id) => planDelete(entry, id),
       openFlow: (entry, rel, line) => entry.graph?.files[rel] ? api.commands.executeCommand('yamori.openAt', fileUri(entry, rel).toString(), line) : undefined,
       async gitHead(entry) {
         const info = entry.git || await project.gitInfo(entry.root.fsPath);
@@ -1205,6 +1245,7 @@ module.exports = function projectMapPanel({ engine, vscode, setting, cliPathFor,
       },
       fileUri: (entry, rel) => fileUri(entry, rel),
       readAtCommit: (entry, sha, rel) => require('../project/diff-review').readBlob(entry.root.fsPath, sha, rel).catch(() => undefined),
+      isAncestor: (entry, older, newer) => require('../project/diff-review').isAncestor(entry.root.fsPath, older, newer),
       async findDefinition(rel, text, name) { const def = (await indexer.extract(rel, text)).defs.find(item => item.name === name); return def && { from: def.start || def.line, to: def.end || def.line }; },
       isDirty: (entry, rel) => !!(api.workspace.textDocuments || []).find(doc => doc.uri.scheme === 'file' && doc.isDirty && relative(entry.root.fsPath, doc.uri.fsPath) === rel),
       // Steer writes only mapped files, through a real path inside the project.
@@ -1229,7 +1270,7 @@ module.exports = function projectMapPanel({ engine, vscode, setting, cliPathFor,
       requestStructured
     };
     return {
-      stageSupport, setAgentSessions(value) { agentSessions = value; }, noteRead(uri) { const entry = mappedEntry(uri); if (entry) noteView(entry, { read: { file: relative(entry.root.fsPath, uri.fsPath) } }); },
+      stageSupport, setAgentSessions(value) { agentSessions = value; }, setReaderOpen(check) { readerOpen = check; }, noteRead(uri) { const entry = mappedEntry(uri); if (entry) noteView(entry, { read: { file: relative(entry.root.fsPath, uri.fsPath) } }); },
       setStages(host) { stagesHost = host; for (const entry of maps.values()) if (entry.panel) host.attach(entry, entry.panel.webview); },
       askSelection: (selected, question) => runSelection(selected, question, 'chat'),
       async show(folderUri, focusUri, view = 'start') {
@@ -1272,7 +1313,7 @@ module.exports = function projectMapPanel({ engine, vscode, setting, cliPathFor,
         const rel = entry?.graph && relative(entry.root.fsPath, uri.fsPath);
         if (!rel || !entry.graph.files[rel]) return;
         const author = value.author?.kind === 'agent' ? value.author : { kind: 'yamori' };
-        const pack = view => ({ title: view.title, summary: view.summary, sections: view.sections.map(({ title, startLine, endLine, pseudocode, lineMap }) => ({ title, startLine, endLine, pseudocode, ...(lineMap ? { lineMap } : {}) })), hash: snapshot.fullHash, savedAt: Date.now(), author, ...(view.model || value.model ? { model: view.model || value.model } : {}) });
+        const pack = view => ({ title: view.title, summary: view.summary, sections: project.stampSections(snapshot.fullText ?? snapshot.text, view.sections.map(({ title, startLine, endLine, pseudocode, lineMap }) => ({ title, startLine, endLine, pseudocode, ...(lineMap ? { lineMap } : {}) }))), hash: snapshot.fullHash, savedAt: Date.now(), author, ...(view.model || value.model ? { model: view.model || value.model } : {}) });
         const update = { [level]: pack(value) };
         for (const [name, view] of Object.entries(value.views || {})) if (LEVELS[name] && name !== level) update[name] = pack(view);
         // Shared with agents' saves: read, merge and write under the store lock.

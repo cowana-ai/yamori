@@ -65,7 +65,8 @@ function groupBins(items, { soft = 9, hard = 12, level = 'job', noun } = {}) {
 // cell is close to the aspect wanted (wide rows for steps), at most maxCols (3 for up
 // to 9 stages, as gridLayout); cells no larger than max, the grid centred. Returns the
 // cells in reading order and the columns.
-function binGrid(n, w, h, { aspect = 1.7, gap = 20, maxCols = 4, maxW = 640, maxH = 400, minH = 56 } = {}) {
+// minW: no more columns than keep each card at least that wide (one column always fits).
+function binGrid(n, w, h, { aspect = 1.7, gap = 20, maxCols = 4, maxW = 640, maxH = 400, minH = 56, minW = 0 } = {}) {
   if (!n) return { cols: 0, rows: 0, cells: [] };
   const size = cols => {
     const rows = Math.ceil(n / cols), room = (h - gap * (rows - 1)) / rows;
@@ -75,7 +76,7 @@ function binGrid(n, w, h, { aspect = 1.7, gap = 20, maxCols = 4, maxW = 640, max
   let best, score = Infinity;
   for (let cols = 1; cols <= Math.min(n, maxCols); cols++) {
     const option = size(cols);
-    if (option.cw <= 0 || option.room <= 0) continue;
+    if (option.cw <= 0 || option.room <= 0 || (cols > 1 && option.cw < minW)) continue;
     const value = Math.abs(Math.log(option.cw / option.ch / aspect)) + 0.12 * (option.cols * option.rows - n) / n + (option.room < minH ? 3 + (minH - option.room) / minH : 0);
     if (value < score) { score = value; best = option; }
   }
@@ -114,7 +115,9 @@ function pseudoTokens(line) {
     }
     if (at < part.length) push(part.slice(at), '');
   };
-  const BIG = /("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`[^`]*`|\s#.*$|^\s*#.*$|\/\/.*$|\$[^$\n]+\$|\b\d+(?:\.\d+)?(?:[eE][+-]?\d+)?\b|(?:^\s*(?:[-*•]\s+|\d+[.)]\s+)?)?\b(?:FOR\s+EACH|IF|OTHERWISE|ELSE\s+IF|ELSE|WHILE|REPEAT|UNTIL|WHEN|THEN|AND|OR|NOT|BREAK|CONTINUE|STOP|RETURN|YIELD|PRINT|OUTPUT|RAISE)\b)/gi;
+  // A quoted string starts and ends outside a word: the apostrophes in "PyTorch's state.
+  // The caller's" are not a string.
+  const BIG = /("(?:\\.|[^"\\])*"|(?<![A-Za-z0-9])'(?:\\.|[^'\\\n])*'(?![A-Za-z0-9])|`[^`]*`|\s#.*$|^\s*#.*$|\/\/.*$|\$[^$\n]+\$|\b\d+(?:\.\d+)?(?:[eE][+-]?\d+)?\b|(?:^\s*(?:[-*•]\s+|\d+[.)]\s+)?)?\b(?:FOR\s+EACH|IF|OTHERWISE|ELSE\s+IF|ELSE|WHILE|REPEAT|UNTIL|WHEN|THEN|AND|OR|NOT|BREAK|CONTINUE|STOP|RETURN|YIELD|PRINT|OUTPUT|RAISE)\b)/gi;
   const refineWord = (word, kind) => kind ? push(word, kind) : refine(word);
   let at = 0;
   for (const match of text.matchAll(BIG)) {

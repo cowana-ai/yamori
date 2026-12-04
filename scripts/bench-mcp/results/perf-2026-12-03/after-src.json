@@ -1,0 +1,126 @@
+{
+ "label": "after-src",
+ "date": "2026-12-03",
+ "rows": [
+  {
+   "project": "nanogpt",
+   "files": 26,
+   "cold": {
+    "readyMs": 109,
+    "toolsListChars": 2575,
+    "toolsListTokens": 715,
+    "firstFindMs": 485,
+    "warmFindMedianMs": 6,
+    "warmFindP90Ms": 10,
+    "answerTokensAvg": 791,
+    "idleRssMb": 94,
+    "peakRssMb": 169,
+    "settledRssMb": 169
+   },
+   "warm": {
+    "readyMs": 99,
+    "toolsListChars": 2575,
+    "toolsListTokens": 715,
+    "firstFindMs": 101,
+    "warmFindMedianMs": 5,
+    "warmFindP90Ms": 11,
+    "findAfterEditMs": 117,
+    "answerTokensAvg": 791,
+    "idleRssMb": 95,
+    "peakRssMb": 161,
+    "settledRssMb": 161
+   },
+   "storeMb": 0.2
+  },
+  {
+   "project": "h3",
+   "files": 277,
+   "cold": {
+    "readyMs": 102,
+    "toolsListChars": 2575,
+    "toolsListTokens": 715,
+    "firstFindMs": 817,
+    "warmFindMedianMs": 8,
+    "warmFindP90Ms": 13,
+    "answerTokensAvg": 1897,
+    "idleRssMb": 94,
+    "peakRssMb": 235,
+    "settledRssMb": 235
+   },
+   "warm": {
+    "readyMs": 104,
+    "toolsListChars": 2575,
+    "toolsListTokens": 715,
+    "firstFindMs": 114,
+    "warmFindMedianMs": 11,
+    "warmFindP90Ms": 16,
+    "findAfterEditMs": 197,
+    "answerTokensAvg": 1897,
+    "idleRssMb": 95,
+    "peakRssMb": 175,
+    "settledRssMb": 175
+   },
+   "storeMb": 0.4
+  },
+  {
+   "project": "lazydocker",
+   "files": 1547,
+   "cold": {
+    "readyMs": 95,
+    "toolsListChars": 2575,
+    "toolsListTokens": 715,
+    "firstFindMs": 488,
+    "warmFindMedianMs": 8,
+    "warmFindP90Ms": 10,
+    "answerTokensAvg": 992,
+    "idleRssMb": 95,
+    "peakRssMb": 172,
+    "settledRssMb": 172
+   },
+   "warm": {
+    "readyMs": 110,
+    "toolsListChars": 2575,
+    "toolsListTokens": 715,
+    "firstFindMs": 103,
+    "warmFindMedianMs": 9,
+    "warmFindP90Ms": 11,
+    "findAfterEditMs": 12,
+    "answerTokensAvg": 992,
+    "idleRssMb": 94,
+    "peakRssMb": 133,
+    "settledRssMb": 133
+   },
+   "storeMb": 0.4
+  },
+  {
+   "project": "django",
+   "files": 7105,
+   "cold": {
+    "readyMs": 106,
+    "toolsListChars": 2575,
+    "toolsListTokens": 715,
+    "firstFindMs": 4230,
+    "warmFindMedianMs": 11,
+    "warmFindP90Ms": 15,
+    "answerTokensAvg": 1904,
+    "idleRssMb": 93,
+    "peakRssMb": 361,
+    "settledRssMb": 361
+   },
+   "warm": {
+    "readyMs": 105,
+    "toolsListChars": 2575,
+    "toolsListTokens": 715,
+    "firstFindMs": 141,
+    "warmFindMedianMs": 12,
+    "warmFindP90Ms": 16,
+    "findAfterEditMs": 117,
+    "answerTokensAvg": 1904,
+    "idleRssMb": 95,
+    "peakRssMb": 226,
+    "settledRssMb": 226
+   },
+   "storeMb": 10.2
+  }
+ ]
+}

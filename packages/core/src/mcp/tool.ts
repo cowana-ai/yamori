@@ -9,6 +9,9 @@ export interface ToolContext {
   // The connecting agent's name (Claude Code, Codex, Cursor …), if it said.
   client(): string | undefined;
   now(): Date;
+  // What one agent session has been sent, for leaving out repeats (find). The server's
+  // Yamori instance is the session when this is unset.
+  session?: object;
 }
 export interface Annotations {
   readOnlyHint?: boolean;
@@ -22,9 +25,6 @@ export interface LeanTool<I extends z.ZodType = z.ZodType> {
   input: I;
   output: z.ZodType;
   annotations: Annotations;
-  // Arguments the tool still accepts but tools/list does not show (the server already
-  // knows them, such as the agent's own name from the MCP handshake).
-  unlisted?: string[];
   run(ctx: ToolContext, args: z.infer<I>): Promise<unknown> | unknown;
 }
 

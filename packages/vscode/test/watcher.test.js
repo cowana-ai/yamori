@@ -28,13 +28,13 @@ test('setup offers the model with its size and downloads only when you agree', a
   const downloads = [];
   const download = async (name, options) => { downloads.push({ name, consent: options.consent }); options.onProgress(1, 2); };
   const declined = fakeApi({}, ['Not now']);
-  await setup(declined, { detect: lite, download });
+  await setup(declined, { detect: lite, download, installed: () => undefined });
   assert.match(declined.shown[0].message, /2\.5 GB from huggingface\.co, checked against its sha256/);
   assert.deepEqual(declined.shown[0].items, ['Download 2.5 GB', 'Not now']);
   assert.deepEqual(downloads, [], 'no OK, no download');
 
   const agreed = fakeApi({}, ['Download 2.5 GB']);
-  await setup(agreed, { detect: lite, download });
+  await setup(agreed, { detect: lite, download, installed: () => undefined });
   assert.deepEqual(downloads, [{ name: 'qwen3-4b', consent: true }]);
 
   const running = fakeApi({ enabled: true });
@@ -82,7 +82,7 @@ test('W2: with the watcher on, activity shows a status word and reaches the map;
     assert.equal(options.root, '/p'); assert.equal(options.store, '/s');
     options.onActivity({ state: 'working', word: 'Reading', steps: ['Reading a.py L1–5'] });
     if (!showActivity) { assert.equal(items.length, 0); assert.equal(posted.length, 0); continue; }
-    assert.equal(items[0].text, 'Yamori: Reading'); assert.equal(items[0].shown, true);
+    assert.equal(items[0].text, '$(yamori-gecko) Reading', 'the gecko and a word'); assert.equal(items[0].shown, true);
     assert.equal(posted[0].reduceMotion, true);
     options.onActivity({ state: 'done', word: 'Drafting', steps: [] });
     await sleep(900);

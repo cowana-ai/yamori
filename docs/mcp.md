@@ -19,10 +19,10 @@ Register it with `yamori mcp install claude|codex|cursor` (`--print` shows the c
 | Profile | Tools | For |
 |---|---|---|
 | `lean` (default) | `explain_file`, `find`, `list_stages`, `get_stage`, `what_changed`, `add_note`, `propose_change` | Any agent through `npx yamori mcp` |
-| `editor` | The lean tools, plus `get_view`, `show_in_yamori`, `get_plan`, `save_plan`, `done`, `get_pseudocode`, `read_source`, `save_pseudocode`, `pseudocode_guide` | The extension's terminal chat and **Connect agents** |
+| `editor` | The lean tools, plus `get_view`, `show_in_yamori`, `get_plan`, `save_plan`, `done`, `describe_step`, `get_pseudocode`, `read_source`, `save_pseudocode`, `pseudocode_guide` | The extension's terminal chat and **Connect agents** |
 | `all` | Every tool the server has, under its older names too | Comparisons in the benchmark |
 
-The lean `tools/list` is 818 tokens (budget 900); the server's instructions are 75 tokens (budget 80):
+The lean `tools/list` is 900 tokens (budget 900); the server's instructions are 75 tokens (budget 80):
 
 > For "where is X" or "how does Y work", call find {"query": "..."} first, not grep or file reads: matching functions with file:lines, current code, callers and callees; cite those lines. list_stages and get_stage map the parts; founder notes there are constraints for edits.
 
@@ -30,7 +30,7 @@ The lean `tools/list` is 818 tokens (budget 900); the server's instructions are 
 
 ### `explain_file`
 
-Before reading a long file: its pseudocode as an outline, one block (line or symbol), or all.
+Use before reading a long file: its cached pseudocode, as an outline, one block (line or symbol), or all.
 
 *read-only, no model call* · answer budget: outline 500, block 1200, full 4000, missing 40 tokens
 
@@ -45,7 +45,7 @@ Answer fields: `file`, `status`, `lang`, `tokens`, `blocks`, `block`, `more`, `h
 
 ### `find`
 
-For "where is X / how does Y work", before grep: whole functions as current numbered lines, key callees, callers. complete means don't re-open it.
+Where is X, how does Y work: before grep. Whole functions as current numbered lines, callers, key callees; complete = no re-read. Path: its outline.
 
 *read-only, no model call* · answer budget: code 3500, brief 400 tokens
 
@@ -60,7 +60,7 @@ Answer fields: `hits`, `confidence`, `check`, `more`.
 
 ### `list_stages`
 
-The founder's map: all parts, or one part's stages.
+The founder's map: all parts, or one part's stages in order with one-line gists.
 
 *read-only, no model call* · answer budget: brief 400, full 1500 tokens
 
@@ -73,7 +73,7 @@ Answer fields: `workflow`, `part`, `does`, `stages`, `more`, `notes`, `system`, 
 
 ### `get_stage`
 
-One stage: its steps (file:lines, what each does) and founder notes, the rules for edits there.
+One stage: its steps (file:lines, what each does) and the founder's notes, which are rules for edits there.
 
 *read-only, no model call* · answer budget: brief 600, full 2500, pseudocode 6000 tokens
 
@@ -88,7 +88,7 @@ Answer fields: `workflow`, `id`, `name`, `gist`, `in`, `out`, `notes`, `notesAre
 
 ### `what_changed`
 
-Stage changes since the founder's last review (or all).
+Stage changes since the founder's last review (or all), newest first.
 
 *read-only, no model call* · answer budget: normal 500, most 2000 tokens
 
@@ -102,7 +102,7 @@ Answer fields: `workflow`, `since`, `changes`, `more`.
 
 ### `add_note`
 
-A note on a stage for the founder: a decision or constraint, not progress.
+A note on a stage for the founder: a decision or constraint you found, not progress. Shown on the stage card.
 
 *writes to the stage store, no model call* · answer budget: 30 tokens · At most 30 notes an hour per project; the note is tagged with the agent's name.
 
@@ -117,7 +117,7 @@ Answer fields: `ok`, `stage`.
 
 ### `propose_change`
 
-Costly model call: files and steps to change for an intent on a stage, under its founder notes. Call get_stage first.
+Costly, rate-limited model call: the files and steps to change for an intent on a stage, under its founder notes. Call get_stage first.
 
 *calls a model* · answer budget: 800 tokens · Calls your provider (costly): at most 20 a day per project, 30 seconds apart.
 
@@ -163,6 +163,7 @@ The extension keeps its own tools on top of the lean set. They need the editor (
 | `get_plan` | The plan on Yamori's Plan canvas as the founder left it: steps, their comments, rejected files, and whether they approved it. |
 | `save_plan` | Put a plan on Yamori's Plan canvas for the founder to review: one step per change, each on a project file, saying what changes and why in plain words. |
 | `done` | Call once when a run that edited code is finished, so Yamori updates the map once. |
+| `describe_step` | Rewrite what a step does on the founder's map; it stays when Yamori updates the map. Only when asked or when it is wrong. |
 | `get_pseudocode` | A file's pseudocode (plain steps, each marked with its source lines L120–124), usually far smaller than the source. outline=true for block titles; line or name for one block; nothing for the whole file. |
 | `read_source` | Numbered lines of a project file (up to 200): a line range, or symbol for one function or class. |
 | `save_pseudocode` | Save pseudocode you wrote for a file with none (or outdated), in the format pseudocode_guide gives. Never replaces current pseudocode Yamori wrote. |

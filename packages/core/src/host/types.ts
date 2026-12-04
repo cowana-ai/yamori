@@ -12,6 +12,9 @@ export interface UserSettings {
   obsidianVault?: string;
   sendSource?: 'fallback' | 'never';
   autoUpdate?: boolean;
+  // Describe: how many requests write one file at once, and the quick model (auto, or a name).
+  parallelRequests?: number;
+  fastModel?: string;
 }
 // Trusted, user-scope settings only: never a value a project folder can set.
 export interface Settings {

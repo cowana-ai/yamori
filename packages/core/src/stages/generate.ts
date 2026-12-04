@@ -10,12 +10,18 @@
 // - Deterministic, cache-friendly prompts: fixed instructions and schema
 //   first, data sorted by file path and step position, changing parts last.
 // - Bounded structured output with hard caps.
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { PROJECT_DIR } from '../shared/constants.ts';
 import { estimatePrompt } from './budget.ts';
-import { callTree, treeText } from './callgraph.ts';
+import { branchText, callTree, coverage, treeText } from './callgraph.ts';
 import { render } from '../prompts/index.ts';
+import project from '../project/graph.cjs';
+import { lineDiff } from '../watch/diff.ts';
 
 const STAGE_PROMPT_VERSION = 5;
-const LIMITS = { what: 110, detail: 170, details: 4, deepCode: 42000, deepFunctionLines: 70, deepStages: 8, minStages: 3, maxStages: 7, name: 40, gist: 240, io: 90, summary: 160, stepsPerStage: 14, files: 30, symbolsPerFile: 40, excerptLines: 60 };
+const LIMITS = { what: 110, detail: 170, details: 4, deepCode: 42000, deepFunctionLines: 70, deepStages: 8, gapStages: 6, treeNodes: 600, minStages: 3, maxStages: 7, name: 40, gist: 240, io: 90, summary: 160, stepsPerStage: 14, files: 30, symbolsPerFile: 40, excerptLines: 60 };
 
 const STAGES_SCHEMA = {
   type: 'object', additionalProperties: false, required: ['stages'],
@@ -81,14 +87,102 @@ function symbolsOf(file: any) {
 }
 function defFor(graph: any, file: any, symbol: any) { return symbolsOf(graph.files[file]).find(def => def.name === symbol); }
 
+// --- step code: what decides, on a save, whether a stage's own code changed ---
+// A step's code is its definition's lines (trailing spaces ignored), hashed. The baseline
+// is recorded when a stage is known to be current (generated, refreshed, its note
+// confirmed); a save marks a stage stale only when one of its steps' code differs.
+// Blank lines and whole-line comments do not count: a comment edit is not a code change.
+const stepHash = (lines: string[]) => crypto.createHash('sha256').update(lines.filter(line => line.trim() && !/^\s*(?:#|\/\/)/.test(line)).map(line => line.trimEnd()).join('\n')).digest('hex').slice(0, 16);
+// The code of each symbol in one file, from its index record and its current text.
+// DEFS stands for the file's list of definitions: one added or removed may belong to a
+// stage that uses the file, so it marks them all.
+const DEFS = '\u0000defs';
+// codeOf(…)(symbol) is the hash; codeOf(…).source(symbol) the definition's text.
+function codeOf(record: any, text: string | undefined) {
+  const lines = text?.split('\n');
+  const linesOf = (symbol: string) => {
+    const def = lines && symbolsOf(record).find(item => item.name === symbol);
+    return def ? lines!.slice((def.start || def.line) - 1, def.end || def.line) : undefined;
+  };
+  const code = (symbol: string): string | undefined => {
+    if (symbol === DEFS) return lines && record ? stepHash(symbolsOf(record).map(item => item.name).sort()) : undefined;
+    const found = linesOf(symbol);
+    return found ? stepHash(found) : undefined;
+  };
+  return Object.assign(code, { source: (symbol: string) => linesOf(symbol)?.join('\n') });
+}
+// The project folder a map's database belongs to (<root>/.yamori/yamori.db).
+function rootOf(db: any): string | undefined {
+  const file = String(db?.file || '');
+  return file && file !== ':memory:' && path.basename(path.dirname(file)) === PROJECT_DIR ? path.dirname(path.dirname(file)) : undefined;
+}
+function readSource(root: string | undefined, file: string) {
+  if (!root) return undefined;
+  try { return fs.readFileSync(path.join(root, ...file.split('/')), 'utf8'); } catch { return undefined; }
+}
+// The file's text, only when it is what the graph indexed (its line ranges fit it).
+// The graph's hash of a file's text.
+const contentHash = (text: string) => crypto.createHash('sha256').update(text).digest('hex');
+function indexedSource(root: string | undefined, graph: any, file: string) {
+  const text = readSource(root, file);
+  return text !== undefined && contentHash(text) === graph?.files?.[file]?.hash ? text : undefined;
+}
+// A part none of whose stages is stale is current for its files: their hashes move on.
+function settleFiles(db: any, workflowId: any) {
+  if (db.staleStages(workflowId).length) return 0;
+  const root = rootOf(db);
+  let moved = 0;
+  for (const row of db.files(workflowId)) {
+    const text = readSource(root, row.path), hash = text === undefined ? undefined : contentHash(text);
+    if (hash && hash !== row.hash) { db.setFileHash(workflowId, row.path, hash); moved++; }
+  }
+  return moved;
+}
+// Record the current code of a stage's steps (or every stage of a workflow) as current.
+function recordStepCode(db: any, graph: any, workflowId: any, stageId?: any) {
+  const root = rootOf(db), codes = new Map<string, ReturnType<typeof codeOf>>();
+  for (const step of db.steps(workflowId, ...(stageId === undefined ? [] : [stageId]))) {
+    if (!codes.has(step.file)) codes.set(step.file, codeOf(graph?.files?.[step.file], indexedSource(root, graph, step.file)));
+    const code = codes.get(step.file)!, hash = code(step.symbol);
+    if (hash !== undefined) db.setStepCode(workflowId, step.file, step.symbol, hash, code.source(step.symbol));
+  }
+  for (const [file, code] of codes) { const defs = code(DEFS); if (defs !== undefined) db.setStepCode(workflowId, file, DEFS, defs); }
+}
+// Maps made before step code: steps with no baseline whose file is unchanged since the
+// map last saw it (its recorded hash still matches) get today's code as their baseline.
+function backfillStepCode(db: any, graph: any) {
+  const root = rootOf(db);
+  if (!root || db.readOnly) return 0;
+  let added = 0;
+  for (const row of db.all('SELECT workflow_id, path, hash FROM files')) {
+    if (graph?.files?.[row.path]?.hash !== row.hash) continue;
+    const steps = db.all('SELECT stage_id, symbol FROM steps WHERE workflow_id = ? AND file = ?', row.workflow_id, row.path).filter((step: any) => db.stepCode(row.workflow_id, row.path, step.symbol) === undefined);
+    if (!steps.length && db.stepCode(row.workflow_id, row.path, DEFS) !== undefined) continue;
+    const code = codeOf(graph.files[row.path], indexedSource(root, graph, row.path));
+    const defs = code(DEFS);
+    if (defs !== undefined && db.stepCode(row.workflow_id, row.path, DEFS) === undefined) db.setStepCode(row.workflow_id, row.path, DEFS, defs);
+    for (const step of steps) {
+      if (db.stage(row.workflow_id, step.stage_id)?.stale) continue;
+      const hash = code(step.symbol);
+      if (hash !== undefined) { db.setStepCode(row.workflow_id, row.path, step.symbol, hash, code.source(step.symbol)); added++; }
+    }
+  }
+  return added;
+}
+
 // Pseudocode for one symbol from the per-file cache, without any model call.
-function pseudocodeFor(graph: any, explanations: any, file: any, symbol: any) {
+// With the file's text, current per block: an edit elsewhere in the file leaves it current.
+function pseudocodeFor(graph: any, explanations: any, file: any, symbol: any, text?: string) {
   const def = defFor(graph, file, symbol), saved = explanations?.[file];
   const view = saved?.logic || saved?.overview;
   if (!def || !view?.sections) return undefined;
-  const sections = view.sections.filter((section: any) => section.startLine <= (def.end || def.line) && section.endLine >= def.line);
+  const whole = view.hash === graph.files[file]?.hash;
+  const blocks = !whole && text !== undefined ? project.blockFreshness(view, text) : undefined;
+  const sections = view.sections
+    .map((section: any, index: number) => blocks ? { ...section, startLine: blocks[index]!.startLine, endLine: blocks[index]!.endLine, fresh: blocks[index]!.fresh } : { ...section, fresh: whole })
+    .filter((section: any) => section.startLine <= (def.end || def.line) && section.endLine >= def.line);
   if (!sections.length) return undefined;
-  return { text: sections.map((section: any) => '## ' + section.title + '\n' + section.pseudocode).join('\n\n'), current: view.hash === graph.files[file]?.hash, startLine: sections[0].startLine, endLine: sections.at(-1).endLine };
+  return { text: sections.map((section: any) => '## ' + section.title + '\n' + section.pseudocode).join('\n\n'), current: sections.every((section: any) => section.fresh), startLine: sections[0].startLine, endLine: sections.at(-1).endLine };
 }
 
 // Which files a workflow covers: the entry file and what it reaches, nearest first.
@@ -206,7 +300,7 @@ function workflowStatus(db: any, graph: any, id: any, model?: any) {
  * request({ prompt, schema, tier }) → { raw, usage, model }
  * Returns { workflow, stages, calls }.
  */
-async function generateWorkflow({ db, graph, notes, explanations, entryFile, entrySymbol, id, files, request, run, provider, model, headSha, force = false, signal, readText, scope, part }: any) {
+async function generateWorkflow({ db, graph, notes, explanations, entryFile, entrySymbol, id, files, request, run, provider, model, headSha, force = false, signal, readText, scope, part, onProgress }: any) {
   const workflowId = id || slug(entrySymbol || entryFile.split('/').at(-1).replace(/\.[^.]+$/, ''));
   const status = workflowStatus(db, graph, workflowId, model);
   // Rerunning with no code change costs nothing.
@@ -217,7 +311,7 @@ async function generateWorkflow({ db, graph, notes, explanations, entryFile, ent
     const result = await refreshStale({ db, graph, notes, explanations, workflowId, request, run, provider, model, headSha, signal });
     return { workflowId, stages: db.stages(workflowId), calls: result.calls, refreshed: result.refreshed, skipped: result.skipped };
   }
-  if (readText) return generateDeep({ db, graph, explanations, entryFile, entrySymbol, workflowId, request, run, provider, model, headSha, signal, readText, scope, part });
+  if (readText) return generateDeep({ db, graph, explanations, entryFile, entrySymbol, workflowId, request, run, provider, model, headSha, signal, readText, scope, part, onProgress });
   const chosen = files?.length ? files.filter((file: any) => graph.files[file]) : workflowFiles(graph, entryFile);
   if (!chosen.includes(entryFile)) chosen.push(entryFile);
   const previous = db.stages(workflowId);
@@ -233,6 +327,7 @@ async function generateWorkflow({ db, graph, notes, explanations, entryFile, ent
     db.upsertWorkflow({ id: workflowId, entry_file: entryFile, entry_symbol: entrySymbol || '', base_sha: headSha || null });
     db.replaceStages(workflowId, parsed.stages);
     db.setFiles(workflowId, chosen.map((file: any) => [file, graph.files[file].hash]));
+    recordStepCode(db, graph, workflowId);
     // The review baseline starts at what the founder sees now.
     for (const stage of parsed.stages) for (const step of stage.steps || []) db.setSnapshot(workflowId, step.file, step.symbol, pseudocodeFor(graph, explanations, step.file, step.symbol)?.text ?? null);
     db.setMeta(versionKey(workflowId), currentVersion(model));
@@ -356,6 +451,69 @@ const PLAN_SCHEMA = {
       steps: { type: 'array', minItems: 1, maxItems: 12, items: { type: 'object', additionalProperties: false, required: ['file', 'symbol'], properties: { file: { type: 'string' }, symbol: { type: 'string' } } } } } } } }
 };
 const PLAN_RULES = render('stages/plan-rules', { LIMITS_minStages: LIMITS.minStages, LIMITS_deepStages: LIMITS.deepStages });
+// The gap planner: places the branches the plan left out, in existing or new stages.
+const GAPS_SCHEMA = {
+  type: 'object', additionalProperties: false, required: ['placements'],
+  properties: { placements: { type: 'array', maxItems: 24, items: {
+    type: 'object', additionalProperties: false, required: ['stage', 'name', 'gist', 'input', 'output', 'after', 'steps'],
+    properties: {
+      stage: { type: 'string', maxLength: 40 }, name: { type: 'string', maxLength: LIMITS.name }, gist: { type: 'string', maxLength: LIMITS.gist },
+      input: { type: 'string', maxLength: LIMITS.io }, output: { type: 'string', maxLength: LIMITS.io }, after: { type: 'string', maxLength: 40 },
+      steps: { type: 'array', minItems: 1, maxItems: 12, items: { type: 'object', additionalProperties: false, required: ['file', 'symbol'], properties: { file: { type: 'string' }, symbol: { type: 'string' } } } } } } } }
+};
+const stepRefs = (stagesList: any) => stagesList.flatMap((stage: any) => (stage.steps || []).map((step: any) => step.file + '#' + step.symbol));
+// How much of the code the part's entry reaches is on its map (no AI), as stored with it.
+function partCoverage(tree: any, stagesList: any) {
+  const value = coverage(tree, stepRefs(stagesList), trivial);
+  return { percent: value.percent, functions: value.functions, covered: value.covered, files: value.files, coveredFiles: value.coveredFiles,
+    gaps: value.gaps.slice(0, 12).map((gap: any) => ({ file: gap.file, symbol: gap.symbol, line: gap.line, size: gap.size })), at: new Date().toISOString() };
+}
+// Coverage for a part already on the map (no AI): measured again only when its files or
+// steps changed since (sig), so a map made before coverage existed gets one too.
+async function measureCoverage({ db, graph, workflowId, readText }: any) {
+  const workflow = db.workflow(workflowId);
+  if (!workflow?.entry_file || !graph?.files?.[workflow.entry_file]) return undefined;
+  const files = [...new Set([...db.files(workflowId).map((row: any) => row.path), ...workflowFiles(graph, workflow.entry_file, 80), workflow.entry_file])]
+    .filter((file: any) => graph.files[file] && !graph.files[file].test && !graph.files[file].contextFile).sort();
+  const steps = db.steps(workflowId), sig = codeHash(files.map((file: any) => file + ':' + graph.files[file].hash).join('|') + '#' + steps.map((step: any) => step.file + '#' + step.symbol).sort().join('|'));
+  try { const saved = JSON.parse(db.meta('coverage:' + workflowId) || 'null'); if (saved?.sig === sig) return saved; } catch { /* Measured again. */ }
+  const texts = new Map();
+  for (const file of files) { try { texts.set(file, await readText(file)); } catch { /* Unreadable: left out. */ } }
+  const tree = callTree(graph, texts, files, workflow.entry_file, workflow.entry_symbol, { maxNodes: LIMITS.treeNodes });
+  if (!tree.nodes.length) return undefined;
+  const value = { ...partCoverage(tree, [{ steps }]), sig };
+  db.setMeta('coverage:' + workflowId, JSON.stringify(value));
+  return value;
+}
+// What the plan left out: one more cheap call places every missing branch in a stage,
+// existing or new (at most LIMITS.gapStages new ones).
+async function fillGaps({ tree, gaps, stagesList, graph, files, part, request, run, provider, model, workflowId, signal }: any) {
+  const listed = gaps.slice(0, 16);
+  const prompt = render('stages/plan-gaps', { PLAN_RULES, schema_json: JSON.stringify(GAPS_SCHEMA), partLine: part ? 'PART: ' + JSON.stringify(part) + '\n' : '', maxNew: String(LIMITS.gapStages),
+    stages: stagesList.filter((stage: any) => !stage.pinnedPlace).map((stage: any) => '- ' + stage.id + ': ' + stage.name + ' — ' + (stage.gist || '') + '\n  steps: ' + (stage.steps || []).map((step: any) => step.symbol).join(', ')).join('\n'),
+    missing: listed.map((gap: any) => branchText(tree, gap.id, 12)).join('\n') });
+  const estimate = run.estimate(estimatePrompt(prompt, provider, model));
+  if (signal?.aborted) throw new Error('Cancelled.');
+  const answer = await request({ prompt, schema: GAPS_SCHEMA, tier: 'cheap', signal });
+  run.log({ model: answer.model || model, usage: answer.usage, workflowId, estimate, note: `plan gaps · ${listed.length} branches`, trigger: 'stages.plan' });
+  const value = parseJson(answer.raw, 'The gap planner');
+  const taken = new Set(stepRefs(stagesList)), ids = new Set(stagesList.map((stage: any) => stage.id));
+  let made = 0;
+  for (const place of Array.isArray(value?.placements) ? value.placements : []) {
+    const steps = resolveSteps(graph, files, place.steps, taken);
+    if (!steps.length) continue;
+    const existing = stagesList.find((stage: any) => stage.id === place.stage && !stage.pinnedPlace);
+    const fallback = () => [...stagesList].reverse().find((stage: any) => !stage.pinnedPlace);
+    if (existing || made >= LIMITS.gapStages || !String(place.name || '').trim()) { (existing || fallback())?.steps.push(...steps); continue; }
+    let id = slug(place.stage || place.name), n = 2;
+    while (ids.has(id)) id = slug(place.stage || place.name).slice(0, 36) + '-' + n++;
+    ids.add(id); made++;
+    const stage = { id, name: clip(place.name, LIMITS.name), gist: clip(place.gist, LIMITS.gist), input: clip(place.input, LIMITS.io), output: clip(place.output, LIMITS.io), steps };
+    const at = stagesList.findIndex((item: any) => item.id === place.after);
+    stagesList.splice(at >= 0 ? at + 1 : stagesList.length, 0, stage);
+  }
+  return { calls: 1, made };
+}
 const BEHAVIOR_KINDS = ['decides', 'ai', 'asks', 'writes', 'reads', 'loops', 'fallback', 'stops', 'limit', 'other'];
 const STEPS_SCHEMA = {
   type: 'object', additionalProperties: false, required: ['steps'],
@@ -366,7 +524,6 @@ const STEPS_SCHEMA = {
 };
 const STEPS_RULES = render('stages/steps-rules', { LIMITS_details: LIMITS.details });
 const MAX_PER_WRITER = 10, WRITERS = 4;
-import crypto from 'node:crypto';
 const bodyOf = (texts: any, file: any, def: any) => (texts.get(file) || '').split('\n').slice((def.start || def.line) - 1, def.end || def.line).join('\n');
 const codeHash = (text: any) => crypto.createHash('sha256').update(text).digest('hex').slice(0, 24);
 
@@ -447,22 +604,29 @@ async function pool(items: any, size: any, work: any) {
   await Promise.all(Array.from({ length: Math.min(size, items.length) }, async () => { while (next < items.length) await work(items[next++]); }));
 }
 
-async function generateDeep({ db, graph, explanations, entryFile, entrySymbol, workflowId, request, run, provider, model, headSha, signal, readText, scope, part }: any) {
+async function generateDeep({ db, graph, explanations, entryFile, entrySymbol, workflowId, request, run, provider, model, headSha, signal, readText, scope, part, onProgress }: any) {
+  const say = (text: string) => { try { onProgress?.(text); } catch { /* Progress is best effort. */ } };
   const files = [...new Set([...(scope || []), ...workflowFiles(graph, entryFile, 80), entryFile])].filter(file => graph.files[file] && !graph.files[file].test && !graph.files[file].contextFile);
   const texts = new Map();
   for (const file of files) { try { texts.set(file, await readText(file)); } catch { /* Unreadable: left out. */ } }
-  const tree = callTree(graph, texts, files, entryFile, entrySymbol);
+  // The whole reach of the entry (the planner reads it as text, every branch its share of lines).
+  const tree = callTree(graph, texts, files, entryFile, entrySymbol, { maxNodes: LIMITS.treeNodes });
   if (!tree.nodes.length) throw new Error(`Could not find ${entrySymbol} in ${entryFile}.`);
   const treeFiles = [...new Set(tree.nodes.map(node => node.file))];
   const previous = db.stages(workflowId);
   const pinnedSteps = new Set(previous.filter((stage: any) => stage.pinned).flatMap((stage: any) => db.steps(workflowId, stage.id).map((step: any) => step.file + '#' + step.symbol)));
   // 1. The planner: structure from the call tree and docs only.
+  say(`Planning the stages from ${tree.nodes.length} functions…`);
   const prompt = planPrompt({ tree: treeText(tree), docs: await partDocs(graph, entryFile, readText), entryFile, entrySymbol, previous, part, functions: tree.nodes.length });
   const estimate = run.estimate(estimatePrompt(prompt, provider, model));
   if (signal?.aborted) throw new Error('Cancelled.');
   const planned = await request({ prompt, schema: planSchema(tree.nodes.length), tier: 'cheap', signal });
   run.log({ model: planned.model || model, usage: planned.usage, workflowId, estimate, note: `plan · ${tree.nodes.length} functions`, trigger: 'stages.plan' });
   const parsed = parseStages(planned.raw, graph, treeFiles, { previous, pinnedSteps });
+  // 1a. Coverage, without AI: branches of the code the plan left out are placed in one more call.
+  const gaps = coverage(tree, [...stepRefs(parsed.stages), ...pinnedSteps], trivial).gaps;
+  if (gaps.length) say(`Placing ${Math.min(gaps.length, 16)} parts of the code the plan left out…`);
+  const filled = gaps.length ? await fillGaps({ tree, gaps, stagesList: parsed.stages, graph, files: treeFiles, part, request, run, provider, model, workflowId, signal }).catch((error: any) => { if (signal?.aborted) throw error; return { calls: 1, made: 0 }; }) : { calls: 0, made: 0 };
   // 1b. Sub-steps, without AI: what each step calls, from the call tree, so the
   // functions inside a step (a ranking helper, a judge, a retry) are on the map too.
   // The planner decides structure only; step writers (or the cache) describe every step.
@@ -470,15 +634,18 @@ async function generateDeep({ db, graph, explanations, entryFile, entrySymbol, w
   unwrap(parsed.stages, tree, graph);
   addSubSteps(parsed.stages, tree);
   // 2. Step writers, in parallel, for functions whose code has no saved description.
+  say(`Describing the steps of ${parsed.stages.length} stages…`);
   const written = await describeSteps({ db, graph, explanations, texts, stagesList: parsed.stages, part, request, run, provider, model, workflowId, signal });
-  const calls = 1 + written.calls, failed = written.failed, reused = written.reused, jobs = { length: written.writers };
+  const calls = 1 + filled.calls + written.calls, failed = written.failed, reused = written.reused, jobs = { length: written.writers };
   if (signal?.aborted) throw new Error('Cancelled.');
   db.transaction(() => {
     db.upsertWorkflow({ id: workflowId, entry_file: entryFile, entry_symbol: entrySymbol || '', base_sha: headSha || null });
     db.replaceStages(workflowId, parsed.stages);
     db.setFiles(workflowId, treeFiles.map(file => [file, graph.files[file].hash]));
+    recordStepCode(db, graph, workflowId);
     for (const stage of parsed.stages) for (const step of stage.steps || []) db.setSnapshot(workflowId, step.file, step.symbol, pseudocodeFor(graph, explanations, step.file, step.symbol)?.text ?? null);
     db.setMeta(versionKey(workflowId), currentVersion(model));
+    db.setMeta('coverage:' + workflowId, JSON.stringify(partCoverage(tree, [...parsed.stages, ...db.stages(workflowId).filter((stage: any) => stage.pinned).map((stage: any) => ({ steps: db.steps(workflowId, stage.id) }))])));
     db.setMeta('fallback:' + workflowId, JSON.stringify({ files: treeFiles.length, functions: tree.nodes.length, writers: jobs.length, reused, failed, deep: true, at: new Date().toISOString() }));
   });
   return { workflowId, stages: db.stages(workflowId), calls, deep: true, functions: tree.nodes.length, reused, failed };
@@ -562,38 +729,77 @@ function estimateDeep({ graph, explanations, entryFile, entrySymbol, texts, scop
 
 // --- incremental updates ---
 
-// A saved file: compare hashes and mark only the stages that use it. Pure IO.
-function fileChanged(db: any, file: any, hash: any) {
+// A saved file: compare hashes and mark only the stages that use it. Pure IO. With the
+// file's code (codeOf), only a stage one of whose own steps' code changed is marked; a
+// part none of whose stages changed is current for this file again (its hash moves on).
+// A step with no recorded code yet counts as changed.
+function fileChanged(db: any, file: any, hash: any, code?: (symbol: string) => string | undefined) {
   const workflows = db.all('SELECT workflow_id, hash FROM files WHERE path = ?', file);
   if (!workflows.some((row: any) => row.hash !== hash)) return [];
-  db.markStaleForFile(file);
+  if (!code) {
+    db.markStaleForFile(file);
+    return db.stagesUsingFile(file).filter((stage: any) => stage.stale && !stage.pinned);
+  }
+  db.transaction(() => {
+    const defs = code(DEFS);
+    for (const stage of db.stagesUsingFile(file)) {
+      if (stage.pinned || stage.stale) continue;
+      const steps = db.steps(stage.workflow_id, stage.id).filter((step: any) => step.file === file);
+      const listed = db.stepCode(stage.workflow_id, file, DEFS);
+      const moved = (listed !== undefined && defs !== listed) || steps.some((step: any) => {
+        const was = db.stepCode(stage.workflow_id, file, step.symbol);
+        return was === undefined || code(step.symbol) !== was;
+      });
+      if (moved) db.updateStage(stage.workflow_id, stage.id, { stale: true });
+    }
+    const stale = db.stagesUsingFile(file).filter((stage: any) => stage.stale);
+    for (const row of workflows)
+      if (row.hash !== hash && hash !== 'removed' && !stale.some((stage: any) => stage.workflow_id === row.workflow_id)) db.setFileHash(row.workflow_id, file, hash);
+  });
   return db.stagesUsingFile(file).filter((stage: any) => stage.stale && !stage.pinned);
 }
 
+const stageJson = (stage: any) => ({ name: stage.name, gist: stage.gist, input: stage.input, output: stage.output });
+const stepsJson = (steps: any) => steps.map((step: any) => ({ file: step.file, symbol: step.symbol, depth: step.depth || 0, what: step.what || '', details: step.details || [] }));
 function refreshPrompt({ stage, steps, changed }: any) {
-  return render('stages/refresh', { REFRESH_RULES, schema_json: JSON.stringify(REFRESH_SCHEMA), stage_json: JSON.stringify({ name: stage.name, gist: stage.gist, input: stage.input, output: stage.output }), steps_json: JSON.stringify(steps.map((step: any) => ({ file: step.file, symbol: step.symbol, depth: step.depth || 0, what: step.what || '', details: step.details || [] }))), changed_json: JSON.stringify(changed) });
+  return render('stages/refresh', { REFRESH_RULES, schema_json: JSON.stringify(REFRESH_SCHEMA), stage_json: JSON.stringify(stageJson(stage)), steps_json: JSON.stringify(stepsJson(steps)), changed_json: JSON.stringify(changed) });
+}
+// Several stale stages of one part in one call: one result per stage id.
+const REFRESH_MANY_SCHEMA = {
+  type: 'object', additionalProperties: false, required: ['stages'],
+  properties: { stages: { type: 'array', minItems: 1, maxItems: 12, items: { ...REFRESH_SCHEMA, required: ['id', ...REFRESH_SCHEMA.required], properties: { id: { type: 'string' }, ...REFRESH_SCHEMA.properties } } } }
+};
+function refreshManyPrompt(items: any[]) {
+  return render('stages/refresh-many', { REFRESH_RULES, schema_json: JSON.stringify(REFRESH_MANY_SCHEMA), stages_json: JSON.stringify(items.map((item: any) => ({ id: item.stage.id, stage: stageJson(item.stage), steps: stepsJson(item.steps), changed: item.data }))) });
 }
 
-// Re-cluster one stale stage from its own steps and the changed files' notes.
-async function refreshStage({ db, graph, notes, explanations, workflowId, stageId, request, run, provider, model, headSha, readExcerpt, readBefore, signal, changedFiles }: any) {
+// What changed behind one stale stage, for the model: per changed file, each step's
+// pseudocode before and now. A step whose pseudocode is not current gets its changed lines
+// (the function at the map's base commit against now), else a bounded source excerpt.
+async function refreshInput({ db, graph, notes, explanations, workflowId, stageId, readExcerpt, readBefore, readText, changedFiles }: any) {
   const stage = db.stage(workflowId, stageId);
   if (!stage) throw new Error('No such stage.');
-  if (stage.pinned) { db.updateStage(workflowId, stageId, { stale: false }); return { calls: 0, pinned: true }; }
   const steps = db.steps(workflowId, stageId), known = new Map(db.files(workflowId).map((file: any) => [file.path, file.hash]));
   const changedSet = new Set(changedFiles || steps.map((step: any) => step.file).filter((file: any) => known.get(file) !== graph.files[file]?.hash));
   const changed: any = [...changedSet].sort(byPath);
-  if (!changed.length) { db.updateStage(workflowId, stageId, { stale: false }); return { calls: 0 }; }
   let sourceFallback = 0;
-  const data = [];
+  const data = [], unchanged = new Set<string>();
   for (const file of changed) {
     const info = graph.files[file];
     if (!info) { data.push({ file, removed: true, steps: steps.filter((step: any) => step.file === file).map((step: any) => ({ symbol: step.symbol, before: db.snapshot(workflowId, file, step.symbol) || '', after: '(file removed)' })) }); continue; }
     const note = notes?.files?.[file];
+    const text = readText?.(file), current = codeOf(info, text);
     const entry: any = { file, ...(note?.purpose && note.hash === info.hash ? { purpose: note.purpose } : {}), symbols: symbolsOf(info).slice(0, LIMITS.symbolsPerFile).map(def => def.name), steps: [] };
     for (const step of steps.filter((item: any) => item.file === file).sort((a: any, b: any) => a.position - b.position)) {
-      const after = pseudocodeFor(graph, explanations, file, step.symbol);
+      const after = pseudocodeFor(graph, explanations, file, step.symbol, text);
       let afterText = after?.current ? after.text : undefined;
       if (afterText === undefined && !defFor(graph, file, step.symbol)) afterText = '(symbol removed)';
+      // Only the lines that changed: far smaller than the function, and exactly the change.
+      const was = afterText === undefined ? db.stepCodeText(workflowId, file, step.symbol) : undefined, now = was === undefined ? undefined : current.source(step.symbol);
+      if (was !== undefined && now !== undefined) {
+        const lines = lineDiff(was, now);
+        afterText = lines.length ? 'CHANGED LINES (- before, + now):\n' + lines.slice(0, LIMITS.excerptLines).join('\n') : '(code unchanged)';
+      }
       if (afterText === undefined && entry.purpose === undefined && readExcerpt) {
         const def = defFor(graph, file, step.symbol);
         const excerpt = await readExcerpt(file, def.start || def.line, Math.min(def.end || def.line, (def.start || def.line) + LIMITS.excerptLines));
@@ -604,14 +810,44 @@ async function refreshStage({ db, graph, notes, explanations, workflowId, stageI
       if (!before && afterText?.startsWith('SOURCE EXCERPT:') && readBefore) { const old = await readBefore(file, step.symbol).catch(() => undefined); if (old) before = 'SOURCE EXCERPT:\n' + old; }
       entry.steps.push({ symbol: step.symbol, before: before || '(not recorded)', after: afterText ?? '(pseudocode not current; judge from the note)' });
     }
+    for (const symbol of sameCode(db, graph, workflowId, file, steps.filter((item: any) => item.file === file), current)) unchanged.add(file + '#' + symbol);
     data.push(entry);
   }
-  const prompt = refreshPrompt({ stage, steps, changed: data });
-  const estimate = run.estimate(estimatePrompt(prompt, provider, model));
-  if (signal?.aborted) throw new Error('Cancelled.');
-  const response = await request({ prompt, schema: REFRESH_SCHEMA, tier: 'cheap', signal });
-  run.log({ model: response.model || model, usage: response.usage, workflowId, stageId, estimate, note: 'refresh · ' + changed.length + ' changed file' + (changed.length === 1 ? '' : 's') + (sourceFallback ? ' · ' + sourceFallback + ' source excerpt' : ''), trigger: 'stages.refresh' });
-  const value = parseJson(response.raw, 'The stage mapper');
+  return { stage, steps, changedSet, changed, data, sourceFallback, unchanged };
+}
+// The steps of one file whose own code did not change since the map last read it (a step
+// with no recorded code counts as changed). A class or other step holding steps of its
+// own counts only for its lines outside the nested steps that changed: a change inside
+// one method belongs to that method, not to its class too.
+function sameCode(db: any, graph: any, workflowId: any, file: any, fileSteps: any[], current: ReturnType<typeof codeOf>) {
+  const moved = new Map<string, boolean>();
+  for (const step of fileSteps) {
+    const was = db.stepCode(workflowId, file, step.symbol), now = current(step.symbol);
+    moved.set(step.symbol, !was || !now || was !== now);
+  }
+  const span = (symbol: string) => { const def = defFor(graph, file, symbol); return def ? [def.start || def.line, def.end || def.line] : undefined; };
+  for (const step of fileSteps) {
+    const outer = span(step.symbol);
+    if (!moved.get(step.symbol) || !outer) continue;
+    const nested = fileSteps.filter((other: any) => {
+      const inner = other.symbol !== step.symbol && moved.get(other.symbol) ? span(other.symbol) : undefined;
+      return !!inner && inner[0] >= outer[0] && inner[1] <= outer[1] && (inner[0] > outer[0] || inner[1] < outer[1]);
+    });
+    if (!nested.length) continue;
+    let was = db.stepCodeText(workflowId, file, step.symbol), now = current.source(step.symbol);
+    for (const other of nested) {
+      const oldText = db.stepCodeText(workflowId, file, other.symbol), newText = current.source(other.symbol);
+      if (was === undefined || now === undefined || oldText === undefined || newText === undefined) { was = undefined; break; }
+      was = was.replace(oldText, ''); now = now.replace(newText, '');
+    }
+    if (was !== undefined && now !== undefined && stepHash(was.split('\n')) === stepHash(now.split('\n'))) moved.set(step.symbol, false);
+  }
+  return [...moved].filter(([, changed]) => !changed).map(([symbol]) => symbol);
+}
+// One stage's answer, written: text, steps, a pending change when behaviour changed (else
+// the baseline moves), file hashes once no other stale stage needs them, step code.
+function applyRefresh({ db, graph, explanations, workflowId, stageId, headSha, readText }: any, input: any, value: any) {
+  const { stage, steps, changedSet, changed, data, unchanged } = input;
   // Steps outside the changed files keep their place; steps in other stages stay there.
   const workflowFileList = db.files(workflowId).map((file: any) => file.path);
   const otherSteps = new Set(db.steps(workflowId).filter((step: any) => step.stage_id !== stageId).map((step: any) => step.file + '#' + step.symbol));
@@ -620,40 +856,97 @@ async function refreshStage({ db, graph, notes, explanations, workflowId, stageI
   // Keep each step's place in the nesting; a new function goes after the step that calls it, or at the top level.
   const old: Map<any, any> = new Map(steps.map((step: any) => [step.file + '#' + step.symbol, step]));
   nextSteps = nextSteps.map(step => ({ ...step, depth: old.get(step.file + '#' + step.symbol)?.depth || 0, parent: old.get(step.file + '#' + step.symbol)?.parent || null }));
+  const fromCode = (text: any) => text.startsWith('SOURCE EXCERPT:') || text.startsWith('CHANGED LINES') || text === '(code unchanged)' || text.startsWith('(pseudocode not current');
   const pseudoOnly = (text: any) => text.startsWith('SOURCE EXCERPT:') || text === '(not recorded)' ? '' : text;
-  const detail = { files: changed, steps: data.flatMap(entry => entry.steps.map((step: any) => ({ file: entry.file, symbol: step.symbol, before: pseudoOnly(step.before), after: step.after.startsWith('SOURCE EXCERPT:') || step.after.startsWith('(pseudocode not current') ? pseudocodeFor(graph, explanations, entry.file, step.symbol)?.text || '' : step.after }))) };
+  const all = data.flatMap((entry: any) => entry.steps.map((step: any) => ({ file: entry.file, symbol: step.symbol, before: pseudoOnly(step.before), after: fromCode(step.after) ? pseudocodeFor(graph, explanations, entry.file, step.symbol, readText?.(entry.file))?.text || '' : step.after })));
+  // A change is recorded on the steps whose own code changed (codeChecked: older records
+  // listed every step of the changed files); the others' baseline moves on now.
+  const same = (step: any) => !!unchanged?.has(step.file + '#' + step.symbol);
+  const detail = { files: changed, codeChecked: true, steps: all.filter((step: any) => !same(step)) };
   let changeId;
   db.transaction(() => {
     db.updateStage(workflowId, stageId, { name: clip(value.name || stage.name, LIMITS.name), gist: clip(value.gist || stage.gist, LIMITS.gist), input: clip(value.input || stage.input, LIMITS.io), output: clip(value.output || stage.output, LIMITS.io), stale: false });
     db.setSteps(workflowId, stageId, nextSteps);
     if (value.behaviorChanged && String(value.summary || '').trim()) {
       changeId = db.addChange({ workflow_id: workflowId, stage_id: stageId, summary: clip(value.summary, LIMITS.summary), base_sha: db.workflow(workflowId)?.base_sha || null, head_sha: headSha || null, detail });
+      for (const step of all) if (same(step)) db.setSnapshot(workflowId, step.file, step.symbol, step.after || null);
     } else {
       // No behavior change: move the baseline forward silently.
-      for (const step of detail.steps) db.setSnapshot(workflowId, step.file, step.symbol, step.after || null);
+      for (const step of all) db.setSnapshot(workflowId, step.file, step.symbol, step.after || null);
     }
     // A file's hash moves forward once no other stale stage still needs it.
     const stillStale = new Set(db.steps(workflowId).filter((step: any) => db.stage(workflowId, step.stage_id)?.stale).map((step: any) => step.file));
     for (const file of changed) if (!stillStale.has(file) && graph.files[file]) db.setFileHash(workflowId, file, graph.files[file].hash);
+    recordStepCode(db, graph, workflowId, stageId);
   });
-  return { calls: 1, changeId, behaviorChanged: !!value.behaviorChanged, sourceFallback };
+  return { changeId, behaviorChanged: !!value.behaviorChanged };
+}
+const refreshNote = (changed: any[], sourceFallback: number, stages = 1) => 'refresh · ' + (stages > 1 ? stages + ' stages · ' : '') + changed.length + ' changed file' + (changed.length === 1 ? '' : 's') + (sourceFallback ? ' · ' + sourceFallback + ' source excerpt' : '');
+
+// Re-cluster one stale stage from its own steps and the changed files' notes.
+async function refreshStage(options: any) {
+  const { db, workflowId, stageId, request, run, provider, model, signal } = options;
+  const stage = db.stage(workflowId, stageId);
+  if (!stage) throw new Error('No such stage.');
+  if (stage.pinned) { db.updateStage(workflowId, stageId, { stale: false }); return { calls: 0, pinned: true }; }
+  const input = await refreshInput(options);
+  if (!input.changed.length) { db.updateStage(workflowId, stageId, { stale: false }); return { calls: 0 }; }
+  const prompt = refreshPrompt({ stage, steps: input.steps, changed: input.data });
+  const estimate = run.estimate(estimatePrompt(prompt, provider, model));
+  if (signal?.aborted) throw new Error('Cancelled.');
+  const response = await request({ prompt, schema: REFRESH_SCHEMA, tier: 'cheap', signal });
+  run.log({ model: response.model || model, usage: response.usage, workflowId, stageId, estimate, note: refreshNote(input.changed, input.sourceFallback), trigger: 'stages.refresh' });
+  const value = parseJson(response.raw, 'The stage mapper');
+  return { calls: 1, ...applyRefresh(options, input, value), sourceFallback: input.sourceFallback };
 }
 
-// Refresh every stale stage of a workflow: at most one cheap call per stage.
+// Refresh every stale stage of a workflow: one cheap call for all of them (up to 6 per
+// call); a stage the answer leaves out gets a call of its own.
 async function refreshStale(options: any) {
-  const { db, workflowId, graph } = options;
+  const { db, workflowId, graph, request, run, provider, model, signal } = options;
   const stale = db.staleStages(workflowId).map((row: any) => row.id);
   // Decide changed files for every stage before any hash moves forward.
   const known: any = new Map(db.files(workflowId).map((file: any) => [file.path, file.hash]));
-  const plan = stale.map((stageId: any) => ({ stageId, changedFiles: db.steps(workflowId, stageId).map((step: any) => step.file).filter((file: any) => known.get(file) !== graph.files[file]?.hash) }));
-  let calls = 0; const refreshed = [], skipped = [];
+  const plan = stale.map((stageId: any) => ({ stageId, changedFiles: [...new Set(db.steps(workflowId, stageId).map((step: any) => step.file).filter((file: any) => known.get(file) !== graph.files[file]?.hash))] }));
+  let calls = 0; const refreshed: any[] = [], skipped: any[] = [];
+  const work: any[] = [];
   for (const item of plan) {
-    if (options.signal?.aborted) break;
+    const stage = db.stage(workflowId, item.stageId);
+    if (!stage) continue;
+    if (stage.pinned) { db.updateStage(workflowId, item.stageId, { stale: false }); refreshed.push({ stageId: item.stageId, calls: 0, pinned: true }); continue; }
+    const input = await refreshInput({ ...options, stageId: item.stageId, changedFiles: item.changedFiles });
+    if (!input.changed.length) { db.updateStage(workflowId, item.stageId, { stale: false }); refreshed.push({ stageId: item.stageId, calls: 0 }); continue; }
+    work.push({ stageId: item.stageId, input });
+  }
+  const single = async (item: any) => {
     try {
-      const result = await refreshStage({ ...options, stageId: item.stageId, changedFiles: [...new Set(item.changedFiles)] });
+      const result = await refreshStage({ ...options, stageId: item.stageId, changedFiles: item.input.changed });
       calls += result.calls; refreshed.push({ stageId: item.stageId, ...result });
+    } catch (error: any) { skipped.push({ stageId: item.stageId, reason: error.message }); }
+  };
+  for (let at = 0; at < work.length; at += 6) {
+    if (signal?.aborted) break;
+    const batch = work.slice(at, at + 6);
+    if (batch.length === 1) { await single(batch[0]); continue; }
+    let answers: any[] = [];
+    try {
+      const prompt = refreshManyPrompt(batch.map((item: any) => ({ stage: item.input.stage, steps: item.input.steps, data: item.input.data })));
+      const estimate = run.estimate(estimatePrompt(prompt, provider, model));
+      if (signal?.aborted) break;
+      const response = await request({ prompt, schema: REFRESH_MANY_SCHEMA, tier: 'cheap', signal });
+      calls++;
+      const files = [...new Set(batch.flatMap((item: any) => item.input.changed))];
+      run.log({ model: response.model || model, usage: response.usage, workflowId, estimate, note: refreshNote(files, batch.reduce((n: number, item: any) => n + item.input.sourceFallback, 0), batch.length), trigger: 'stages.refresh' });
+      answers = parseJson(response.raw, 'The stage mapper')?.stages || [];
     } catch (error: any) {
-      skipped.push({ stageId: item.stageId, reason: error.message });
+      if (signal?.aborted) break;
+      answers = [];
+    }
+    for (const item of batch) {
+      const value = answers.find((answer: any) => answer?.id === item.stageId);
+      if (!value) { await single(item); continue; }
+      try { refreshed.push({ stageId: item.stageId, calls: 0, ...applyRefresh({ ...options, stageId: item.stageId }, item.input, value) }); }
+      catch (error: any) { skipped.push({ stageId: item.stageId, reason: error.message }); }
     }
   }
   // Files no stage uses any more simply move forward.
@@ -663,6 +956,15 @@ async function refreshStale(options: any) {
 }
 
 // --- founder overrides (persist and survive regeneration) ---
+// A step's description, written by hand: it stays when Yamori updates or remaps the part.
+// Empty text hands the step back to Yamori (its next update writes it again).
+function describeStep(db: any, workflowId: any, ref: { file: string; symbol: string }, what: any, by = 'founder') {
+  const steps = db.steps(workflowId).filter((step: any) => step.file === ref.file && step.symbol === ref.symbol);
+  if (!steps.length) throw new Error('No such step in this part.');
+  const clean = clip(what, LIMITS.gist);
+  db.setStepText(workflowId, ref.file, ref.symbol, clean, by);
+  return { steps, what: clean };
+}
 function renameStage(db: any, workflowId: any, stageId: any, name: any) {
   const clean = clip(name, LIMITS.name);
   if (!clean) throw new Error('Give the stage a name.');
@@ -750,6 +1052,7 @@ export {
   slug,
   symbolsOf,
   pseudocodeFor,
+  measureCoverage,
   workflowFiles,
   coarse,
   stageInput,
@@ -760,9 +1063,15 @@ export {
   workflowStatus,
   generateWorkflow,
   fileChanged,
+  codeOf,
+  contentHash,
+  settleFiles,
+  recordStepCode,
+  backfillStepCode,
   refreshStage,
   refreshStale,
   renameStage,
+  describeStep,
   pinStage,
   moveStep,
   mergeStages,

@@ -8,7 +8,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import test from 'node:test';
 import { watchSettings } from '../src/watch/service.ts';
-import { applyPatch, trustSummary } from '../src/watch/trust.ts';
+import { applyUpdate, changeText, pinnedSentences, sentencesChanged, trustSummary } from '../src/watch/trust.ts';
 import { Watcher } from '../src/watch/watcher.ts';
 
 const require = createRequire(import.meta.url);
@@ -53,6 +53,16 @@ async function watcherFor(ctx: any, runtime: any, chat?: any, onActivity?: (acti
   return { watcher, changes };
 }
 const edit = (root: string, rel: string, text: string) => fs.appendFileSync(path.join(root, rel), text);
+// A real code change: one line added at the top of every function in the file.
+const touch = (root: string, rel: string) => {
+  const file = path.join(root, rel);
+  fs.writeFileSync(
+    file,
+    fs
+      .readFileSync(file, 'utf8')
+      .replace(/^(\s*)(def \w+\([^)]*\):\n)/gm, (_all, indent, head) => `${indent}${head}${indent}    _touched = 0\n`),
+  );
+};
 
 test('changing one file marks its bin and ancestors stale, not a sibling job; stamps update', { skip }, async () => {
   const ctx = await mappedMulti();
@@ -60,12 +70,16 @@ test('changing one file marks its bin and ancestors stale, not a sibling job; st
   try {
     const db = openStageDb(dbPath(ctx.root));
     const rev = db.rev();
-    edit(ctx.root, 'agents/sales/crm.py', '\n# tweak\n');
+    edit(ctx.root, 'agents/sales/crm.py', '\n# a comment outside every function\n');
+    const quiet = await watcher.changed(['agents/sales/crm.py'], { at: 500 });
+    assert.deepEqual(quiet.stale, [], 'an edit outside every step marks no stage');
+    const heard = changes.length;
+    touch(ctx.root, 'agents/sales/crm.py');
     const first = await watcher.changed(['agents/sales/crm.py'], { at: 1000 });
     assert.deepEqual(first.touched, ['agents/sales/crm.py']);
     assert.ok(first.stale.length > 0 && first.stale.every((item) => item.part === 'score-leads'));
     assert.ok(db.rev() > rev, 'open maps hear about it');
-    assert.equal(changes.length, 1);
+    assert.equal(changes.length, heard + 1);
     const trust = trustSummary(db);
     assert.deepEqual(Object.keys(trust.files), ['agents/sales/crm.py']);
     assert.equal(trust.files['agents/sales/crm.py'], 1000);
@@ -76,7 +90,7 @@ test('changing one file marks its bin and ancestors stale, not a sibling job; st
     assert.equal(trust.parts['triage-loop']?.trust, 'fresh', 'the sibling job stays fresh');
     assert.ok(db.stages('triage-loop').every((stage: any) => !stage.stale));
     assert.equal(trust.system, 'mixed');
-    edit(ctx.root, 'agents/sales/crm.py', '# again\n');
+    touch(ctx.root, 'agents/sales/crm.py');
     await watcher.changed(['agents/sales/crm.py'], { at: 2000 });
     assert.equal(trustSummary(db).files['agents/sales/crm.py'], 2000, 'the last-changed stamp moves');
     assert.deepEqual(
@@ -98,8 +112,8 @@ test('lite marks stale and starts no model; a pinned stage is never stale but it
   try {
     const db = openStageDb(dbPath(ctx.root));
     db.updateStage('run-agent', 'plan', { pinned: true });
-    edit(ctx.root, 'agent/actor.py', '\n# tweak\n');
-    edit(ctx.root, 'agent/planner.py', '\n# tweak\n');
+    touch(ctx.root, 'agent/actor.py');
+    touch(ctx.root, 'agent/planner.py');
     const result = await watcher.changed(['agent/actor.py', 'agent/planner.py'], { at: 5000 });
     assert.deepEqual(
       result.stale.map((item) => item.stage),
@@ -118,47 +132,80 @@ test('lite marks stale and starts no model; a pinned stage is never stale but it
   }
 });
 
-test('the local patch keeps pinned sentences and founder notes; a valid "stale" is not a failure', {
+test('the local note update keeps pinned sentences and founder notes; a valid "stale" is not a failure', {
   skip,
 }, async () => {
   const pinned = ['Never call paid tools without a budget check.'];
-  const body = 'Runs each step of the plan.\nNever call paid tools without a budget check.\nReturns the results.';
+  const body = 'Runs each step of the plan. Never call paid tools without a budget check. Returns the results.';
   assert.deepEqual(
-    applyPatch(body, { op: 'patch', replace: 'Returns the results.', with: 'Returns the results in order.' }, pinned),
+    applyUpdate(
+      body,
+      {
+        op: 'update',
+        note: 'Runs each step of the plan. Never call paid tools without a budget check. Returns the results in order.',
+      },
+      pinned,
+    ),
     {
-      op: 'patch',
-      body: 'Runs each step of the plan.\nNever call paid tools without a budget check.\nReturns the results in order.',
+      op: 'update',
+      body: 'Runs each step of the plan. Never call paid tools without a budget check. Returns the results in order.',
     },
+    'one sentence changed: the whole note comes back, no exact quoting needed',
   );
   assert.equal(
-    applyPatch(
-      body,
-      { op: 'patch', replace: 'Never call paid tools without a budget check.', with: 'Calls tools.' },
-      pinned,
+    applyUpdate(body, { op: 'update', note: 'Runs each step. Returns the results.' }, pinned).op,
+    'stale',
+    'a pinned sentence dropped',
+  );
+  assert.equal(
+    applyUpdate(body, { op: 'update', note: 'One. Two. Three. Four.' }, []).op,
+    'stale',
+    'more than 2 sentences changed',
+  );
+  assert.equal(applyUpdate(body, { op: 'update', note: `  ${body}  ` }, pinned).op, 'unchanged', 'the same note');
+  assert.equal(applyUpdate(body, { op: 'unchanged', note: null }, pinned).op, 'unchanged');
+  assert.equal(sentencesChanged('A. B. C.', 'A. B2. C.'), 1);
+  // A real reply from a 3B model: the note rewritten into a change log. Not an update.
+  const note =
+    'The runner repeats many times: it picks a random batch of text, measures the error, nudges the weights, and adjusts the learning rate on a schedule that warms up then slowly decays.';
+  assert.equal(
+    applyUpdate(
+      note,
+      {
+        op: 'update',
+        note: 'The get_lr function in train.py has been updated. The only change is that the warmup logic has been removed, and the cosine decay is applied directly from the warmup to the decay iteration.',
+      },
+      [],
     ).op,
     'stale',
   );
   assert.equal(
-    applyPatch('l1\nl2\nl3\nl4', { op: 'patch', replace: 'l1\nl2\nl3', with: 'x' }, []).op,
-    'stale',
-    'more than 2 lines',
+    applyUpdate(
+      note,
+      { op: 'update', note: note.replace('that warms up then slowly decays', 'that slowly decays from the start') },
+      [],
+    ).op,
+    'update',
+    'a fixed clause is',
   );
-  assert.equal(applyPatch(body, { op: 'unchanged', replace: null, with: null }, pinned).op, 'unchanged');
+  assert.deepEqual(
+    pinnedSentences('- 2026-11-30 · You: Never call paid tools without a budget check.'),
+    pinned,
+    'the stamp is not pinned text',
+  );
   assert.throws(
-    () => applyPatch(body, { op: 'patch', replace: 'not in the note', with: 'x' }, pinned),
+    () => applyUpdate(body, { op: 'update', note: '' }, pinned),
     (error: any) => error.kind === 'patch',
   );
 
   const ctx = await mapped();
   const replies = [
-    JSON.stringify({
-      op: 'patch',
-      replace: 'Never call paid tools without a budget check.',
-      with: 'Calls tools freely.',
-    }),
+    JSON.stringify({ op: 'update', note: 'Runs each step of the plan. Calls tools freely. Returns the results.' }),
   ];
-  const chat = async () => ({
-    content: replies.shift() ?? '{"op":"unchanged","replace":null,"with":null}',
+  const chat = async (request: any) => ({
+    content: request.schema?.properties?.verdict
+      ? '{"verdict":"fine","question":null,"reason":null,"evidence":null}'
+      : (replies.shift() ?? '{"op":"unchanged","note":null}'),
     toolCalls: [],
   });
   const spawned: string[] = [];
@@ -169,8 +216,8 @@ test('the local patch keeps pinned sentences and founder notes; a valid "stale" 
     db.updateStage('run-agent', 'act', { gist: body });
     edit(ctx.root, 'agent/actor.py', '\n# a comment outside every function\n');
     await watcher.changed(['agent/actor.py']);
-    assert.equal(db.stage('run-agent', 'act').stale, true, 'the stage is marked stale');
-    assert.equal(watcher.queue.size, 0, 'but no step code changed: no model call');
+    assert.equal(db.stage('run-agent', 'act').stale, false, 'no step code changed: the stage stays current');
+    assert.equal(watcher.queue.size, 0, 'and no model call');
     db.updateStage('run-agent', 'act', { stale: false });
     const file = path.join(ctx.root, 'agent/actor.py');
     fs.writeFileSync(
@@ -183,9 +230,10 @@ test('the local patch keeps pinned sentences and founder notes; a valid "stale" 
     const task = watcher.queue as any;
     const enqueue = task.enqueue.bind(task);
     task.enqueue = (item: any) => {
-      void Promise.resolve(item.task()).then((built: any) => {
-        prefill = built.user;
-      });
+      if (item.kind === 'patch')
+        void Promise.resolve(item.task()).then((built: any) => {
+          prefill = built.user;
+        });
       return enqueue(item);
     };
     await watcher.changed(['agent/actor.py']);
@@ -193,10 +241,9 @@ test('the local patch keeps pinned sentences and founder notes; a valid "stale" 
     await new Promise((resolve) => setTimeout(resolve, 5));
     assert.match(
       prefill,
-      /act\(\) in agent\/actor\.py\nBefore:\n.*for step in steps\]/s,
-      'the prefill shows the function before',
+      /act\(\) in agent\/actor\.py \(changed\), the lines that changed \(- removed, \+ added\):\n- .*for step in steps\]\n\+ .*if step\]/,
+      'the prefill shows only the lines that changed, before and now',
     );
-    assert.match(prefill, /Now:\n.*if step\]/s, 'and now');
     await watcher.queue.idle();
     const stage = db.stage('run-agent', 'act');
     assert.ok(
@@ -218,7 +265,7 @@ test('the local patch keeps pinned sentences and founder notes; a valid "stale" 
 
 test('a commit is seen once: its files are marked and later workflows hear it', { skip }, async () => {
   const ctx = await mapped();
-  fs.rmSync(path.join(ctx.root, '.git'), { recursive: true, force: true });
+  fs.rmSync(path.join(ctx.root, '.git'), { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   const run = (...args: string[]) =>
     execFileSync('git', args, {
       cwd: ctx.root,
@@ -239,7 +286,7 @@ test('a commit is seen once: its files are marked and later workflows hear it', 
     const heard: string[][] = [];
     watcher.onCommit = (_sha, files) => heard.push(files);
     await watcher.commitSeen();
-    edit(ctx.root, 'agent/evaluator.py', '\n# tweak\n');
+    touch(ctx.root, 'agent/evaluator.py');
     run('commit', '-qam', 'tweak');
     const sha = await watcher.commitSeen();
     assert.match(sha ?? '', /^[0-9a-f]{40}$/);
@@ -256,7 +303,12 @@ test('a save and its commit at once still know which function changed (no fallba
   skip,
 }, async () => {
   const ctx = await mapped();
-  const chat = async () => ({ content: '{"op":"unchanged","replace":null,"with":null}', toolCalls: [] });
+  const chat = async (request: any) => ({
+    content: request.schema?.properties?.verdict
+      ? '{"verdict":"fine","question":null,"reason":null,"evidence":null}'
+      : '{"op":"unchanged","note":null}',
+    toolCalls: [],
+  });
   const { watcher } = await watcherFor(ctx, model([]), chat);
   try {
     const db = openStageDb(dbPath(ctx.root));
@@ -265,7 +317,7 @@ test('a save and its commit at once still know which function changed (no fallba
     const queue = watcher.queue as any;
     const enqueue = queue.enqueue.bind(queue);
     queue.enqueue = (item: any) => {
-      void Promise.resolve(item.task()).then((built: any) => prompts.push(built.user));
+      if (item.kind === 'patch') void Promise.resolve(item.task()).then((built: any) => prompts.push(built.user));
       return enqueue(item);
     };
     const file = path.join(ctx.root, 'agent/actor.py');
@@ -274,7 +326,97 @@ test('a save and its commit at once still know which function changed (no fallba
     await new Promise((resolve) => setTimeout(resolve, 10));
     assert.ok(prompts.length >= 1);
     for (const prompt of prompts)
-      assert.match(prompt, /act\(\) in agent\/actor\.py\nBefore:/, 'the function, not "Changed files"');
+      assert.match(prompt, /act\(\) in agent\/actor\.py \(changed\)/, 'the function, not "Changed files"');
+  } finally {
+    watcher.stop();
+    ctx.cleanup();
+  }
+});
+
+test('what changed shows only the changed lines; a class around a changed method adds only its other lines', () => {
+  const method = '    def act(self, steps):\n        return [run(step) for step in steps]';
+  const cls = `class Agent:\n    def __init__(self):\n        self.n = 1\n\n${method}`;
+  const edit = (text: string) => text.replace('for step in steps]', 'for step in steps if step]');
+  const text = changeText([
+    { file: 'agent.py', symbol: 'Agent', before: cls, after: edit(cls) },
+    { file: 'agent.py', symbol: 'act', before: method, after: edit(method) },
+  ]);
+  assert.equal(
+    text,
+    'act() in agent.py (changed), the lines that changed (- removed, + added):\n-         return [run(step) for step in steps]\n+         return [run(step) for step in steps if step]',
+  );
+  assert.doesNotMatch(text, /__init__/, 'not the unchanged start of the class');
+  const both = (text: string) => edit(text).replace('self.n = 1', 'self.n = 2');
+  assert.equal(
+    changeText([
+      { file: 'agent.py', symbol: 'Agent', before: cls, after: both(cls) },
+      { file: 'agent.py', symbol: 'act', before: method, after: edit(method) },
+    ]),
+    'act() in agent.py (changed), the lines that changed (- removed, + added):\n-         return [run(step) for step in steps]\n+         return [run(step) for step in steps if step]\n\nAgent() in agent.py (changed), other lines that changed (- removed, + added):\n-         self.n = 1\n+         self.n = 2',
+    'a change in the class outside the method is still shown',
+  );
+  assert.match(
+    changeText([{ file: 'agent.py', symbol: 'Agent', before: cls, after: edit(cls) }]),
+    /^Agent\(\) in agent\.py \(changed\)[^\n]*\n- .*\n\+ .*if step\]$/,
+    'a class alone shows its changed lines',
+  );
+});
+
+test('a note whose steps only changed comments or names still holds: cleared with no model', { skip }, async () => {
+  const ctx = await mapped();
+  const calls: string[] = [];
+  const chat = async (request: any) => {
+    calls.push(request.messages.at(-1).content);
+    return { content: '{"op":"stale","note":null}', toolCalls: [] };
+  };
+  const { watcher } = await watcherFor(ctx, model([]), chat);
+  try {
+    const db = openStageDb(dbPath(ctx.root));
+    const file = path.join(ctx.root, 'agent/actor.py');
+    for (const [from, to] of [
+      ['def act(steps):\n', 'def act(steps):\n    # run each step\n'],
+      [
+        'def act(steps):\n    # run each step\n    return [run_step(step) for step in steps]',
+        'def act(items):\n    # run each step\n    return [run_step(step) for step in items]',
+      ],
+    ] as const) {
+      fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace(from, to));
+      await watcher.changed(['agent/actor.py']);
+      await watcher.queue.idle();
+      assert.equal(db.stage('run-agent', 'act').stale, false, to);
+    }
+    assert.equal(calls.filter((call) => /Note:/.test(call)).length, 0, 'no note task was sent');
+  } finally {
+    watcher.stop();
+    ctx.cleanup();
+  }
+});
+
+test('a save marks only the stages whose own code changed; a new function marks the file; old maps are backfilled', {
+  skip,
+}, async () => {
+  const ctx = await mappedMulti();
+  const db = openStageDb(dbPath(ctx.root));
+  // A map made before step code: no baselines yet.
+  db.run('DELETE FROM step_code');
+  const { watcher } = await watcherFor(ctx, lite);
+  try {
+    assert.ok(db.stepCode('triage-loop', 'agents/email/inbox.py', 'reply'), 'backfilled when the watcher starts');
+    const file = path.join(ctx.root, 'agents/email/inbox.py');
+    fs.writeFileSync(
+      file,
+      fs.readFileSync(file, 'utf8').replace('print(message, answer)', 'print(message, answer, flush=True)'),
+    );
+    const first = await watcher.changed(['agents/email/inbox.py']);
+    assert.deepEqual(
+      first.stale.map((item) => item.stage),
+      ['answer'],
+      'reply() is in Answer; Fetch mail (fetch_unread) is untouched',
+    );
+    assert.equal(db.stage('triage-loop', 'fetch').stale, false);
+    fs.appendFileSync(file, '\n\ndef archive(message):\n    return message\n');
+    await watcher.changed(['agents/email/inbox.py']);
+    assert.equal(db.stage('triage-loop', 'fetch').stale, true, 'a new function may belong to any stage using the file');
   } finally {
     watcher.stop();
     ctx.cleanup();

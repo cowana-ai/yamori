@@ -11,6 +11,7 @@ import path from 'node:path';
 import type { Schema } from '../ai/json-check.ts';
 import { type AgentTask, AttemptFailure } from '../ai/local-agent.ts';
 import project from '../project/graph.cjs';
+import { lineDiff } from './diff.ts';
 
 // biome-ignore lint/suspicious/noExplicitAny: the stage store is untyped (stages/db.ts).
 type StageDb = any;
@@ -36,33 +37,6 @@ export function watcherState(db: StageDb, now = Date.now()): { on: boolean; mode
   } catch {
     return { on: false };
   }
-}
-
-// The same check for a folder, without a stage store open: the project around dir (the
-// nearest .yamori/yamori.db), read once, read-only. For the MCP server at start.
-export function watcherOnAt(dir: string, now = Date.now()): boolean {
-  let at = path.resolve(dir);
-  for (let depth = 0; depth < 40; depth++) {
-    const file = path.join(at, '.yamori', 'yamori.db');
-    if (fs.existsSync(file)) {
-      try {
-        const sqlite = process.getBuiltinModule('node:sqlite') as typeof import('node:sqlite') | undefined;
-        if (!sqlite) return false;
-        const db = new sqlite.DatabaseSync(file, { readOnly: true });
-        try {
-          return watcherState({ get: (sql: string) => db.prepare(sql).get() }, now).on;
-        } finally {
-          db.close();
-        }
-      } catch {
-        return false;
-      }
-    }
-    const up = path.dirname(at);
-    if (up === at) break;
-    at = up;
-  }
-  return false;
 }
 
 export type Trust = 'fresh' | 'mixed' | 'stale';
@@ -180,63 +154,117 @@ export async function symbolChanges(
   }
   return changed;
 }
+// What changed, for the model: only the lines that changed in each step (not the first
+// part of a long body, which for a class is its unchanged start). Smallest steps first;
+// a step around another (a class around its changed method) shows only the lines not
+// already shown, and nothing when there are none.
 export function changeText(changed: { file: string; symbol: string; before: string; after: string }[]): string {
-  return changed
-    .slice(0, 3)
-    .map(
-      (step) =>
-        `${step.symbol}() in ${step.file}\nBefore:\n${step.before.slice(0, 1500)}\nNow:\n${step.after.slice(0, 1500) || '(removed)'}`,
-    )
-    .join('\n\n');
+  const diffs = changed
+    .map((step) => ({ step, lines: lineDiff(step.before, step.after) }))
+    .sort((a, b) => a.lines.length - b.lines.length || a.step.after.length - b.step.after.length);
+  const shown = new Set<string>();
+  const parts: string[] = [];
+  for (const { step, lines } of diffs) {
+    const rest = lines.filter((line) => !shown.has(`${step.file}\0${line}`));
+    if (!rest.length) continue;
+    for (const line of rest) shown.add(`${step.file}\0${line}`);
+    const what = !step.after ? 'removed' : !step.before ? 'new' : 'changed';
+    const body = rest.length > 40 ? [...rest.slice(0, 40), `… ${rest.length - 40} more changed lines`] : rest;
+    const label = rest.length < lines.length ? 'other lines that changed' : 'the lines that changed';
+    parts.push(`${step.symbol}() in ${step.file} (${what}), ${label} (- removed, + added):\n${body.join('\n')}`);
+  }
+  return parts.slice(0, 3).join('\n\n');
 }
 
-// --- the 1–2 line local patch of a stale stage note ---
-export interface PatchResult {
-  op: 'patch' | 'stale' | 'unchanged';
-  replace: string | null;
-  with: string | null;
+// --- the small local update of a stale stage note ---
+// The model sends the whole note back (small models cannot quote text exactly), and
+// Yamori decides: at most two sentences changed, most of the note's words kept in order
+// (60%, few added: a rewrite or a change log is not an update), every pinned sentence
+// still there; otherwise the note stays stale. "unchanged" and "stale" are valid answers.
+export interface UpdateResult {
+  op: 'update' | 'stale' | 'unchanged';
+  note: string | null;
 }
-export const PATCH_SCHEMA: Schema = {
+export const UPDATE_SCHEMA: Schema = {
   type: 'object',
   additionalProperties: false,
-  required: ['op', 'replace', 'with'],
+  required: ['op', 'note'],
   properties: {
-    op: { type: 'string', enum: ['patch', 'stale', 'unchanged'] },
-    replace: { type: ['string', 'null'], maxLength: 600 },
-    with: { type: ['string', 'null'], maxLength: 600 },
+    op: { type: 'string', enum: ['update', 'stale', 'unchanged'] },
+    note: { type: ['string', 'null'], maxLength: 2000 },
   },
 };
 
-const lineCount = (text: string) => text.split('\n').length;
-// The note after the patch, or "stale" when it cannot be applied safely: replace must
-// occur exactly once, change at most 2 lines, and leave every pinned sentence whole.
-// A replace that is not in the body is a failed attempt (the model misread the note).
-export function applyPatch(
+const squash = (text: string) => text.replace(/\s+/g, ' ').trim();
+export const sentencesOf = (text: string): string[] =>
+  text
+    .split(/(?<=[.!?])\s+|\n+/)
+    .map(squash)
+    .filter(Boolean);
+// How many sentences were removed or added (a changed one counts once).
+export function sentencesChanged(before: string, after: string): number {
+  const a = sentencesOf(before);
+  const b = sentencesOf(after);
+  const table = Array.from({ length: a.length + 1 }, () => new Array<number>(b.length + 1).fill(0));
+  for (let i = a.length - 1; i >= 0; i--)
+    for (let j = b.length - 1; j >= 0; j--)
+      (table[i] as number[])[j] =
+        a[i] === b[j]
+          ? ((table[i + 1] as number[])[j + 1] as number) + 1
+          : Math.max((table[i + 1] as number[])[j] as number, (table[i] as number[])[j + 1] as number);
+  const kept = (table[0] as number[])[0] as number;
+  return Math.max(a.length - kept, b.length - kept);
+}
+// How much of the old note survives, word by word in order (0..1), and how many words
+// were added: an update keeps the note and fixes a part of it; a rewrite is not one.
+const wordsOf = (text: string) => text.toLowerCase().match(/[a-z0-9_]+/g) ?? [];
+export function wordsKept(before: string, after: string): { kept: number; added: number } {
+  const a = wordsOf(before);
+  const b = wordsOf(after);
+  let previous = new Array<number>(b.length + 1).fill(0);
+  for (let i = a.length - 1; i >= 0; i--) {
+    const row = new Array<number>(b.length + 1).fill(0);
+    for (let j = b.length - 1; j >= 0; j--)
+      row[j] = a[i] === b[j] ? (previous[j + 1] as number) + 1 : Math.max(previous[j] as number, row[j + 1] as number);
+    previous = row;
+  }
+  const common = previous[0] as number;
+  return { kept: a.length ? common / a.length : 1, added: b.length - common };
+}
+export function applyUpdate(
   body: string,
-  patch: PatchResult,
+  result: UpdateResult,
   pinned: string[],
-): { op: PatchResult['op']; body: string } {
-  if (patch.op !== 'patch') return { op: patch.op, body };
-  const replace = patch.replace ?? '';
-  const next = patch.with ?? '';
-  if (!replace.trim()) throw new AttemptFailure('patch', 'A patch needs the text it replaces.');
-  const at = body.indexOf(replace);
-  if (at < 0) throw new AttemptFailure('patch', 'The text to replace is not in the note.');
-  if (body.indexOf(replace, at + 1) >= 0) return { op: 'stale', body };
-  if (lineCount(replace) > 2 || lineCount(next) > 2) return { op: 'stale', body };
-  const patched = body.slice(0, at) + next + body.slice(at + replace.length);
+): { op: UpdateResult['op']; body: string } {
+  if (result.op !== 'update') return { op: result.op, body };
+  const note = (result.note ?? '').trim();
+  if (!note) throw new AttemptFailure('patch', 'An update needs the new note.');
+  if (squash(note) === squash(body)) return { op: 'unchanged', body };
+  const words = wordsKept(body, note);
+  if (
+    sentencesChanged(body, note) > 2 ||
+    words.kept < 0.6 ||
+    words.added > Math.max(20, wordsOf(body).length * 0.4) ||
+    note.length > body.length * 2 + 200
+  )
+    return { op: 'stale', body };
   for (const sentence of pinned)
-    if (body.includes(sentence) && !patched.includes(sentence)) return { op: 'stale', body };
-  for (const sentence of pinned)
-    if (replace.includes(sentence) || sentence.includes(replace)) return { op: 'stale', body };
-  return { op: 'patch', body: patched };
+    if (squash(body).includes(squash(sentence)) && !squash(note).includes(squash(sentence)))
+      return { op: 'stale', body };
+  return { op: 'update', body: note };
 }
 
 // Founder notes, line by line: the sentences no patch may change.
 export const pinnedSentences = (notes: string): string[] =>
   notes
     .split('\n')
-    .map((line) => line.replace(/^\s*(?:[-*•]|\d+[.)])\s*/, '').trim())
+    .map((line) =>
+      line
+        .replace(/^\s*(?:[-*•]|\d+[.)])\s*/, '')
+        // A founder note's stamp ("2026-11-30 · You: …") is not part of the sentence.
+        .replace(/^\d{4}-\d{2}-\d{2}\s*·\s*[^:]{1,60}:\s*/, '')
+        .trim(),
+    )
     .filter((line) => line.length > 3);
 
 export function patchTask({
@@ -249,23 +277,25 @@ export function patchTask({
   note: string;
   pinned: string[];
   changed: string;
-}): AgentTask<{ op: PatchResult['op']; body: string }> {
+}): AgentTask<{ op: UpdateResult['op']; body: string }> {
   return {
     system: [
       `The note for the stage "${stage.name}" may be out of date: its code changed.`,
-      'Answer op "unchanged" if the note is still true, "patch" to fix one or two lines (replace: the exact old text,',
-      'with: the new text), or "stale" if it needs more than that. Never change the pinned lines.',
+      'Answer op "unchanged" if the note is still true. If one or two sentences are now wrong, answer',
+      '"update" with the whole note, those sentences fixed and every other word kept. If it needs more',
+      'than that, answer "stale". The note says what the stage does, never what changed: do not',
+      'describe the change. Keep the pinned sentences exactly.',
     ].join(' '),
     user: [
       `Note:\n${note}`,
-      pinned.length ? `Pinned lines (never change):\n- ${pinned.join('\n- ')}` : '',
+      pinned.length ? `Pinned sentences (keep exactly):\n- ${pinned.join('\n- ')}` : '',
       `What changed:\n${changed.slice(0, 6000)}`,
-      'Return {"op": "patch"|"stale"|"unchanged", "replace": string|null, "with": string|null}.',
+      'Return {"op": "update"|"stale"|"unchanged", "note": the whole note | null}.',
     ]
       .filter(Boolean)
       .join('\n\n'),
-    schema: PATCH_SCHEMA,
-    accept: (value) => applyPatch(note, value as PatchResult, pinned),
+    schema: UPDATE_SCHEMA,
+    accept: (value) => applyUpdate(note, value as UpdateResult, pinned),
     temperature: 0.2,
   };
 }

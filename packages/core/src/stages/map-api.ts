@@ -4,6 +4,7 @@ import { stepSearch } from '../shared/text.ts';
 // SQLite, the graph and the pseudocode cache only: no model calls, no file reads.
 // Every reply carries the database revision (rev) it was built at, so the panel
 // can cache it and ask again only after a write.
+import project from '../project/graph.cjs';
 import * as stages from './generate.ts';
 import * as system from './system.ts';
 
@@ -41,13 +42,14 @@ function stepsPayload(db: any, graph: any, explanations: any, part: any) {
   graph = graph || { files: {} };
   // Files once, steps point at them (f); empty fields are left out.
   const files: any = [], fileIndex = new Map(), fileOf = (file: any) => { if (!fileIndex.has(file)) { fileIndex.set(file, files.length); files.push(file); } return fileIndex.get(file); };
-  const stages_: any = {};
+  const stages_: any = {}, texts = db.stepTexts?.(part) || {};
   for (const stage of db.stages(part)) {
     const view = stages.stageView(db, graph, explanations, part, stage.id);
     stages_[stage.id] = (view?.steps || []).map((step: any) => {
+      const hand = texts[step.file + '#' + step.symbol];
       const shape: any = system.stepShape(graph, step), kinds = KIND_ORDER.filter(kind => (step.details || []).some((item: any) => item.kind === kind));
       const decisions = (step.details || []).filter((item: any) => item.kind === 'decides' || item.kind === 'stops').slice(0, 2).map((item: any) => ({ kind: item.kind, text: clip(item.text, 80) }));
-      return { position: step.position, what: clip(step.what || '', 110), symbol: step.symbol, f: fileOf(step.file), line_start: step.line_start || null, line_end: step.line_end || null,
+      return { position: step.position, what: clip(step.what || '', hand ? 240 : 110), ...(hand ? { byHand: hand.by === 'agent' ? 'agent' : 'founder' } : {}), symbol: step.symbol, f: fileOf(step.file), line_start: step.line_start || null, line_end: step.line_end || null,
         ...(step.depth ? { depth: step.depth } : {}), ...(step.parent ? { parent: step.parent } : {}), ...(step.missing ? { missing: true } : {}), ...(kinds.length ? { kinds } : {}),
         ...(shape.kind && shape.kind !== 'function' ? { kind: shape.kind } : {}), ...(shape.owner ? { owner: shape.owner } : {}), ...(decisions.length ? { decisions } : {}) };
     });
@@ -60,12 +62,43 @@ function stepsPayload(db: any, graph: any, explanations: any, part: any) {
 function partsPayload(view: any, rev: any) {
   const cut = (text: any, n: any) => { text = String(text || ''); return text.length > n ? text.slice(0, n - 1) + '…' : text; };
   return { rev,
-    parts: view.parts.map((part: any) => ({ id: part.id, name: part.name, summary: cut(part.summary, 220), folder: part.folder, files: part.files, ...(part.entry?.file ? { entry: part.entry.file } : {}), pending: part.pending || 0, stale: part.stale || 0, outdated: !!part.outdated,
+    parts: view.parts.map((part: any) => ({ id: part.id, name: part.name, summary: cut(part.summary, 220), folder: part.folder, files: part.files, ...(part.coverage !== undefined ? { coverage: part.coverage } : {}), ...(part.entry?.file ? { entry: part.entry.file } : {}), pending: part.pending || 0, stale: part.stale || 0, outdated: !!part.outdated,
       stages: part.stages.map((stage: any) => ({ id: stage.id, name: cut(stage.name, 40) })),
       behaviors: Object.fromEntries(['ai', 'decides', 'asks', 'writes'].filter(kind => part.behaviors?.[kind]).map(kind => [kind, part.behaviors[kind]])) })),
     links: (view.links || []).map((link: any) => ({ from: link.from, to: link.to, label: cut(link.label, 60) })),
     codeLinks: (view.codeLinks || []).map((link: any) => ({ from: link.from, to: link.to })),
     shared: (view.shared || []).map((box: any) => ({ id: box.id, folder: box.folder, name: box.name, files: box.files, about: cut(box.about, 160), usedBy: box.usedBy })) };
+}
+
+// How reliable each part's map is (no AI): how much of its code is on it, whether its
+// stages and pseudocode match the code now, whether every step is described and still
+// found, what waits for review, and when it was made. coverage: per part, measured by the
+// controller (stages.measureCoverage). The score weighs code on the map most.
+function healthPayload(db: any, graph: any, explanations: any, coverage: any, rev: any) {
+  graph = graph || { files: {} };
+  const view = system.systemView(db, graph, {}), names = new Map(view.parts.map((part: any) => [part.id, part]));
+  const parts = db.workflows().map((workflow: any) => {
+    const id = workflow.id, stagesList = db.stages(id), texts = db.stepTexts?.(id) || {};
+    const steps = stagesList.flatMap((stage: any) => (stages.stageView(db, graph, explanations, id, stage.id)?.steps || []).map((step: any) => ({ ...step, stage: stage.name })));
+    const unique: any[] = [...new Map<string, any>(steps.map((step: any) => [step.file + '#' + step.symbol, step])).values()];
+    const pseudo = { current: 0, outdated: 0, none: 0 };
+    for (const step of unique) { const found = stages.pseudocodeFor(graph, explanations, step.file, step.symbol); if (!found) pseudo.none++; else if (found.current) pseudo.current++; else pseudo.outdated++; }
+    const stale = db.staleStages(id).length, missing = unique.filter((step: any) => step.missing), described = unique.filter((step: any) => step.what).length;
+    const cover = coverage?.[id];
+    const pct = (part: number, whole: number) => (whole ? Math.round((100 * part) / whole) : 100);
+    const scores = { code: cover ? cover.percent : undefined, fresh: pct(stagesList.length - stale, stagesList.length), pseudocode: pct(pseudo.current, unique.length), found: pct(unique.length - missing.length, unique.length), described: pct(described, unique.length) };
+    const weights: any = { code: 0.4, fresh: 0.25, found: 0.15, pseudocode: 0.1, described: 0.1 };
+    const used = Object.keys(weights).filter(key => (scores as any)[key] !== undefined), total = used.reduce((n, key) => n + weights[key], 0);
+    const score = Math.round(used.reduce((n, key) => n + weights[key] * (scores as any)[key], 0) / total);
+    let fallback: any = {};
+    try { fallback = JSON.parse(db.meta('fallback:' + id) || '{}') || {}; } catch { /* None. */ }
+    return { id, name: (names.get(id) as any)?.name || workflow.name || id, score, scores,
+      coverage: cover ? { percent: cover.percent, functions: cover.functions, covered: cover.covered, files: cover.files, coveredFiles: cover.coveredFiles, gaps: cover.gaps || [] } : undefined,
+      stages: stagesList.length, stale, steps: unique.length, described, handWritten: Object.keys(texts).length,
+      pseudocode: pseudo, missing: missing.slice(0, 8).map((step: any) => ({ file: step.file, symbol: step.symbol, stage: step.stage })), missingCount: missing.length,
+      pending: db.pendingCount(id), reviewedAt: workflow.reviewed_at || null, mappedAt: fallback.at || workflow.updated_at || null, outdated: !!(names.get(id) as any)?.outdated };
+  });
+  return { rev, parts };
 }
 
 // Every step of every part, flat, for search across parts (cached by the controller per rev).
@@ -86,7 +119,7 @@ function searchPayload(rows: any, q: any, rev: any) {
 
 // One step up close: its pseudocode sections by line range, what kind of code it is,
 // and (when the part's call links are known) what it calls, what calls it and its data.
-function stepPayload(db: any, graph: any, explanations: any, part: any, stage: any, position: any, links: any = {}) {
+function stepPayload(db: any, graph: any, explanations: any, part: any, stage: any, position: any, links: any = {}, textOf?: (file: string) => string | undefined) {
   const step = db.steps(part, stage).find((item: any) => item.position === position);
   if (!step) return undefined;
   graph = graph || { files: {} };
@@ -94,12 +127,21 @@ function stepPayload(db: any, graph: any, explanations: any, part: any, stage: a
   const def = stages.defFor(graph, step.file, step.symbol);
   const start = def ? def.start || def.line : step.line_start, end = def ? def.end || def.line : step.line_end;
   const saved = explanations?.[step.file], view = saved?.logic || saved?.overview;
+  const fileFresh = !!view && view.hash === graph.files[step.file]?.hash;
+  // Per block: an edit elsewhere in the file leaves this step's pseudocode current, and a
+  // block that only moved is shown at its new lines (with its links moved too).
+  const blocks = view?.sections && !fileFresh && textOf ? project.blockFreshness(view, textOf(step.file)) : undefined;
+  const now = (view?.sections || []).map((section: any, index: number) => {
+    const at = blocks?.[index], delta = at ? at.startLine - section.startLine : 0;
+    return { ...section, ...(at ? { startLine: at.startLine, endLine: at.endLine } : {}), ...(delta && section.lineMap ? { lineMap: project.shiftLineMap(section.lineMap, delta) } : {}), fresh: at ? at.fresh : fileFresh };
+  });
   // Sections overlapping the step's lines; when one is named after the function, just that one
   // (an out-of-date cache can have shifted ranges).
-  const overlapping = start && view?.sections ? view.sections.filter((section: any) => section.startLine <= end && section.endLine >= start) : [];
+  const overlapping = start ? now.filter((section: any) => section.startLine <= end && section.endLine >= start) : [];
   const named = overlapping.filter((section: any) => new RegExp('(^|[^\\w])' + step.symbol.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '([^\\w]|$)').test(section.title || ''));
-  const fresh = !!view && view.hash === graph.files[step.file]?.hash;
-  const sections = (named.length ? named : fresh ? overlapping : []).map((section: any) => ({ title: section.title, startLine: section.startLine, endLine: section.endLine, pseudocode: section.pseudocode }));
+  const chosen = named.length ? named : overlapping;
+  const fresh = !!view && (fileFresh || (chosen.length > 0 && chosen.every((section: any) => section.fresh)));
+  const sections = (named.length ? named : fresh ? overlapping : []).map((section: any) => ({ title: section.title, startLine: section.startLine, endLine: section.endLine, pseudocode: section.pseudocode, ...(section.lineMap ? { lineMap: section.lineMap } : {}) }));
   const callers = Object.entries<any>(links.links || {}).filter(([, to]: any) => to.includes(ref)).map(([from]) => from);
   // Every step of the part, to turn refs and class names into places in the map.
   const all = db.steps(part), placeOf = (item: any) => ({ ref: item.file + '#' + item.symbol, stage: item.stage_id, position: item.position, symbol: item.symbol, what: item.what || '' });
@@ -112,7 +154,7 @@ function stepPayload(db: any, graph: any, explanations: any, part: any, stage: a
   return { part, stage, position, ref, rev: db.rev(), kind: shape.kind || 'function', ...(shape.owner ? { owner: shape.owner } : {}),
     symbol: step.symbol, file: step.file, stageName: stageRow?.name || stage, steps: db.steps(part, stage).length,
     range: start ? [start, end || start] : null, what: step.what || '', details: step.details || [],
-    sections: sections.map((section: any, index: any) => ({ ...section, ...(view.sections.find((item: any) => item.startLine === section.startLine && item.title === section.title)?.lineMap ? { lineMap: view.sections.find((item: any) => item.startLine === section.startLine && item.title === section.title).lineMap } : {}) })),
+    sections,
     current: fresh, outdated: !fresh && overlapping.length > 0,
     ...(links.layers?.[ref] ? { layers: links.layers[ref] } : {}),
     ...(links.builtFrom?.[ref] ? { builtFrom: links.builtFrom[ref].map((name: any) => { const found = classStep(name); return found ? { name, ...placeOf(found) } : { name }; }) } : {}),
@@ -200,9 +242,14 @@ function tracePayload(db: any, part: any, ref: any, links: any = {}) {
 function changeItem(db: any, graph: any, change: any, names: any, withDiff: any) {
   const detail = change.detail || {};
   const line = (step: any) => { const def = graph && stages.defFor(graph, step.file, step.symbol); return def ? def.start || def.line : undefined; };
+  // Older records list every step of the changed files: there, the steps whose pseudocode
+  // reads the same are left out (the change is not theirs), unless none differs.
+  const listed = detail.steps || [], read = (text: any) => String(text || '').trim();
+  const differ = detail.codeChecked ? listed : listed.filter((step: any) => read(step.before) !== read(step.after));
+  const steps = differ.length ? differ : listed;
   return { id: change.id, stage_id: change.stage_id, stage_name: names.get(change.stage_id) || change.stage_id, summary: change.summary, at: change.at, base_sha: change.base_sha, head_sha: change.head_sha,
     source: detail.source || '', files: detail.files || [], partial: !withDiff,
-    steps: (detail.steps || []).map((step: any) => ({ file: step.file, symbol: step.symbol, line: line(step), ...(withDiff ? { before: step.before || '', after: step.after || '' } : {}) })) };
+    steps: steps.map((step: any) => ({ file: step.file, symbol: step.symbol, line: line(step), ...(withDiff ? { before: step.before || '', after: step.after || '' } : {}) })) };
 }
 function changesPayload(db: any, graph: any, part: any, { full = 3 }: any = {}) {
   const names = new Map(db.stages(part).map((stage: any) => [stage.id, stage.name]));
@@ -272,4 +319,5 @@ export {
   searchRows,
   searchPayload,
   partsPayload,
+  healthPayload,
 };

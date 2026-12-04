@@ -28,7 +28,7 @@ async function fixture() {
   const explanations = { 'app/render.py': { logic: { title: 'Render shorts', summary: 'Trims long shorts.', hash: hash('app/render.py'), sections: [
     { title: 'Trim a long short', startLine: 3, endLine: 10, pseudocode: 'Pick the core lines after the first two.\nFor each line, longest first:\n    Stop once the short is under 90 seconds.\n    Otherwise add the line to the cuts.', lineMap: [] },
     { title: 'Render every short', startLine: 12, endLine: 13, pseudocode: 'Trim each short of the script.', lineMap: [] }] } } };
-  return { root, graph, notes, explanations, cleanup: () => fs.rm(root, { recursive: true, force: true }) };
+  return { root, graph, notes, explanations, cleanup: () => fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }) };
 }
 
 test('starting points: goal words are matched against names, definitions, purposes and pseudocode, with no AI', async () => {
@@ -157,7 +157,7 @@ test('plan requests: compact schemas, parsing that rejects bad answers, and the 
 process.stdin.resume();process.stdin.on('data',()=>{}).on('end',()=>process.stdout.write(JSON.stringify({type:'result',structured_output:{files:['app/render.py']},usage:{input_tokens:1200,cache_creation_input_tokens:300,cache_read_input_tokens:5000,output_tokens:90},total_cost_usd:0.012,modelUsage:{'claude-test':{}}})));`);
     const response = await engine.requestStructured({ provider: 'claude', cliPath: binary, prompt: 'p', schema: engine.RANK_SCHEMA, showPreview: false });
     assert.deepEqual(JSON.parse(JSON.stringify(response.usage)), { input: 1200, cacheWrite: 300, cacheRead: 5000, output: 90, costUsd: 0.012 });
-  } finally { await fs.rm(dir, { recursive: true, force: true }); }
+  } finally { await fs.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
 });
 
 test('default and legacy automatic planning use one selected model; fast requires explicit selection', async () => {
@@ -227,7 +227,7 @@ test('agents read the saved human plan from storage without a .yamori mirror', a
     await fs.writeFile(path.join(store, 'plan.json'), JSON.stringify(stored));
     const proposed = await call({ path: 'train_lstm.py' }); assert.equal(proposed.steps.length, 1); assert.equal(proposed.steps[0].newFile, true); assert.equal(proposed.steps[0].sourceLines, null);
     await assert.rejects(fs.access(path.join(f.root, '.yamori')));
-  } finally { await f.cleanup(); await fs.rm(store, { recursive: true, force: true }); }
+  } finally { await f.cleanup(); await fs.rm(store, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
 });
 
 
@@ -296,7 +296,7 @@ test('over the file cap, code files come before docs and data, so content folder
     const graph = await project.scanFolder(root, undefined, new project.Indexer());
     assert.ok(graph.files['zeta/run.py'], 'the code file is mapped'); assert.equal(graph.limited, true);
     assert.deepEqual(project.prioritizeFiles(['b.md', 'a.md', 'z.py', 'c.json', 'm.ts']), ['m.ts', 'z.py', 'a.md', 'b.md', 'c.json']);
-  } finally { await fs.rm(root, { recursive: true, force: true }); }
+  } finally { await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
 });
 
 test('targeted MCP reads reach source beyond a capped overview and keep outside symlinks inaccessible', async () => {
@@ -313,7 +313,7 @@ test('targeted MCP reads reach source beyond a capped overview and keep outside 
     assert.ok(JSON.parse(await fs.readFile(path.join(store, 'graph.json'), 'utf8')).files['src/calculate.py'], 'subsequent capped scans retain files used by the plan');
     await fs.writeFile(path.join(root, 'private.py'), 'PRIVATE_CONTENT'); await fs.symlink(path.join(root, 'private.py'), path.join(repo, 'src', 'outside.py'));
     const outside = await server.call('read_source', { path: 'src/outside.py' }); assert.equal(outside.isError, true); assert.doesNotMatch(outside.content[0].text, /PRIVATE_CONTENT/);
-  } finally { await fs.rm(root, { recursive: true, force: true }); }
+  } finally { await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
 });
 
 
@@ -326,5 +326,5 @@ test('planning can verify local commit authorship without a shell or model turn'
     const store = path.join(root, 'store'); await fs.mkdir(store); const server = require('../src/mcp/editor-tools.cjs').createServer({ root, store });
     const result = await server.call('git_history', { author: 'Fixture Author', limit: 2 }); assert.equal(result.isError, undefined); assert.match(result.content[0].text, /Fixture Author/); assert.match(result.content[0].text, /source.py/);
     const missing = await server.call('git_history', { author: 'Different Author' }); assert.match(missing.content[0].text, /No matching local commits/);
-  } finally { await fs.rm(root, { recursive: true, force: true }); }
+  } finally { await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
 });

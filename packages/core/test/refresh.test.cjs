@@ -52,7 +52,7 @@ test('origin recovery accepts only previously fresh matching explanations', asyn
     await cache.save({ ...source, text: 'changed', fullHash: hash('changed') }, opts, value, hash('stale'), { staleBlocks: [0] });
     const origins = await cache.origins(source, opts, value);
     assert.equal(origins.get(0).source.fullHash, source.fullHash);
-  } finally { await fs.rm(dir, { recursive: true, force: true }); }
+  } finally { await fs.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
 });
 
 test('declaration decorators are part of the behavior being compared', async () => {

@@ -81,7 +81,7 @@ test('plan mode logs: Claude Code ExitPlanMode and Codex <proposed_plan>, only f
   assert.deepEqual(reader.read(), []);
   fs.appendFileSync(codexLog, line.slice(30) + '\n');
   assert.deepEqual(reader.read().map(plan => plan.text.split('\n')[0]), ['# Second']);
-  fs.rmSync(home, { recursive: true, force: true });
+  fs.rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 test('adopting a plan keeps the old one in history and notes it in the conversation', () => {

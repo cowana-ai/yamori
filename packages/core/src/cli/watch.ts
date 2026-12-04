@@ -4,12 +4,8 @@
 import * as z from 'zod/v4';
 import { checkGates } from '../watch/gates.ts';
 import { catalogModel, DEFAULT_MODEL, downloadModel, formatBytes, installedModel, MODELS } from '../watch/models.ts';
-import { openNudges } from '../watch/nudges.ts';
 import { detectRuntime } from '../watch/runtime.ts';
-import { WatchStore } from '../watch/store.ts';
-import { watcherOnAt } from '../watch/trust.ts';
 import { CliError, EXIT, type Io, usage } from './io.ts';
-import { findRoot } from './project.ts';
 
 export const WatchStatusOutput = z.object({
   runtime: z.enum(['ollama', 'llama-server', 'bundled', 'lite']),
@@ -105,36 +101,4 @@ export async function watchSetup(options: { model?: string; yes?: boolean }, io:
   });
   io.out(`Downloaded and checked: ${file}`);
   return EXIT.ok;
-}
-
-// `yamori watch nudges`: what the local agent queued for your main agent. With --hook
-// (Claude Code's prompt hook) it prints one short line only when some are open, and
-// nothing at all otherwise, so a prompt costs no tokens when there is nothing to say.
-export async function watchNudges(options: { hook?: boolean }, root: string | undefined, io: Io): Promise<number> {
-  let dir: string;
-  try {
-    dir = await findRoot(root);
-  } catch {
-    return EXIT.ok;
-  }
-  if (!watcherOnAt(dir)) {
-    if (!options.hook) io.out('The local agent watcher is off for this project.');
-    return EXIT.ok;
-  }
-  const store = new WatchStore(dir);
-  try {
-    const open = openNudges(store);
-    if (options.hook) {
-      if (open.length)
-        io.out(
-          `Yamori's local checks left ${open.length} nudge${open.length === 1 ? '' : 's'} (call get_nudges; advice only, ask before changing code).`,
-        );
-      return EXIT.ok;
-    }
-    if (!open.length) io.out('No open nudges.');
-    for (const row of open) io.out(`${row.id}. ${row.title}\n   ${row.excerpt.split('\n')[0]}`);
-    return EXIT.ok;
-  } finally {
-    store.close();
-  }
 }

@@ -13,7 +13,11 @@ const crypto = require('node:crypto');
 
 const TAIL = 4 * 1024 * 1024, RECENT = 10 * 60 * 1000, ACTIVE = 2 * 60 * 60 * 1000;
 const hashOf = text => crypto.createHash('sha256').update(String(text).trim()).digest('hex').slice(0, 16);
-const same = (a, b) => !!a && !!b && path.resolve(a) === path.resolve(b);
+// The same folder however it is spelled: symlinks, Windows 8.3 short names (RUNNER~1) and
+// case on Windows.
+const realOf = value => { try { return fs.realpathSync.native(value); } catch { return path.resolve(value); } };
+const spelled = value => process.platform === 'win32' ? realOf(value).toLowerCase() : realOf(value);
+const same = (a, b) => !!a && !!b && (path.resolve(a) === path.resolve(b) || spelled(a) === spelled(b));
 
 // ---- Transcripts ----
 // Claude Code keeps one folder per working directory, named after its path.
@@ -67,7 +71,7 @@ function createNativePlanReader({ root, home = os.homedir(), since = Date.now() 
   const seen = new Map(), cwds = new Map();
   // The CLIs record the real path; the editor may hold a symlinked one.
   let real = root; try { real = fs.realpathSync(root); } catch {}
-  const folders = [...new Set([claudeFolder(root, home), claudeFolder(real, home)])];
+  const folders = [...new Set([claudeFolder(root, home), claudeFolder(real, home), claudeFolder(realOf(root), home)])];
   const files = () => [...folders.flatMap(listJsonl).map(file => ({ file, agent: 'claude' })), ...codexFolders(home).flatMap(folder => listJsonl(folder).map(file => ({ file, agent: 'codex' })))];
   function codexCwd(file) {
     if (cwds.has(file)) return cwds.get(file);

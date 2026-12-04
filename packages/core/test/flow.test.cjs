@@ -44,7 +44,7 @@ test('Flow sends only requested source, useful cached wording, and definition lo
 
 test('Flow gist runs once on the fast model with no file tools', async t => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'yamori-gist-cli-'));
-  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  t.after(() => fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
   const cli = path.join(root, 'claude.js'), log = path.join(root, 'calls');
   await fs.writeFile(cli, `
     const fs = require('node:fs'), args = process.argv.slice(2);
@@ -69,7 +69,7 @@ test('Flow gist runs once on the fast model with no file tools', async t => {
 
 test('Flow keeps usable gist entries from an imperfect provider response', async t => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'yamori-partial-gist-'));
-  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  t.after(() => fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
   const cli = path.join(root, 'claude.js');
   const blocks = [{ identity: 'first', startLine: 1, endLine: 1 }, { identity: 'second', startLine: 2, endLine: 2 }];
   const story = 'Read the settings before selecting the output. '.repeat(4).trim();
@@ -136,7 +136,7 @@ test('typed steps and checks preserve source links, depth, and annotations in ca
 
 test('Flow shortens an oversized routine block even when both reviewers find the draft clear', async t => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'yamori-compress-'));
-  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  t.after(() => fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
   const cli = path.join(root, 'claude.js'), log = path.join(root, 'calls');
   const snapshot = source('def set_rate(self, rate):\n    self.rate = rate\n\ndef scores(x):\n    return softmax(x @ weights)\n');
   const summary = 'Manage learning rates and scores.';

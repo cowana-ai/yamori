@@ -20,6 +20,7 @@ export const EDITOR_TOOLS = [
   'get_plan',
   'save_plan',
   'done',
+  'describe_step',
   'get_pseudocode',
   'read_source',
   'save_pseudocode',

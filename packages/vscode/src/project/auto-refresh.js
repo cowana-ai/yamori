@@ -7,8 +7,9 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 
 const MODES = ['changedBlocks', 'off', 'wholeFile'];
-// Tests shorten the delay; the extension reads these values at call time.
-const timing = { delay: 2000, maxBytes: 200000 };
+// Tests shorten the delay; the extension reads these values at call time. The delay is the
+// same quiet period as the map's background updates: spend once the code has settled.
+const timing = { delay: 45_000, maxBytes: 200000 };
 
 function autoRefreshMode(value) {
   return MODES.includes(value) ? value : 'changedBlocks';

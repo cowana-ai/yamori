@@ -247,6 +247,7 @@ function systemView(db: any, graph: any, notes?: any) {
       outdated: !String(db.meta(stages.versionKey(workflow.id)) || '').startsWith(stages.STAGE_PROMPT_VERSION + '|'),
       // Steps a step writer never described (refused or failed): offered to finish.
       undescribed: db.steps(workflow.id).filter((step: any) => !step.what).length,
+      coverage: (() => { try { const value = JSON.parse(db.meta('coverage:' + workflow.id) || 'null'); return typeof value?.percent === 'number' ? value.percent : undefined; } catch { return undefined; } })(),
       // How many key behaviors the part has: AI calls, decisions, points where it waits for you.
       behaviors: db.steps(workflow.id).reduce((counts: any, step: any) => { for (const item of step.details || []) counts[item.kind] = (counts[item.kind] || 0) + 1; return counts; }, {}),
       uses: links.filter((link: any) => link.from === workflow.id).map((link: any) => ({ to: link.to, label: link.label })),

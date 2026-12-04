@@ -1531,7 +1531,7 @@ function mountStages(root, post, webState) {
   // The bins map (yamori.map.bins, default off): its own module and its own events;
   // the panel only mounts it once the project is mapped.
   let binsView;
-  const bins = () => binsView || (binsView = createBinsView({ h, s, act, link, muted, spacer, plural, fileName, doc, root, send, lineDiff, layeredLayout, getState: () => state, webState,
+  const bins = () => binsView || (binsView = createBinsView({ h, s, act, link, muted, spacer, plural, fileName, doc, root, send, lineDiff, layeredLayout, getState: () => state, webState, logo: typeof YAMORI_LOGO === 'string' ? YAMORI_LOGO : '',
     flowText: typeof flowText !== 'undefined' ? flowText : flowWords() }));
   const binsShown = () => !!(state.bins && state.mapped && !state.unavailable);
   function render() {
@@ -1696,15 +1696,17 @@ function planClient() {
 }
 // A standalone page (previews and tests); in VS Code the project panel hosts it.
 function stagesHTML() {
-  const { BASE_STYLES } = require('./reader');
+  const { BASE_STYLES, LOGO } = require('./reader');
   const nonce = randomBytes(18).toString('base64');
   return `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}';">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}';">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Yamori stages</title><style nonce="${nonce}">${BASE_STYLES}html, body { height: 100%; } body { display: flex; flex-direction: column; } #stages-view { flex: 1; }${STAGES_STYLE}${BINS_STYLE}</style></head>
 <body data-palette="auto"><section id="stages-view"></section>
+<script nonce="${nonce}">${require('node:fs').readFileSync(require('../paths').vendor('katex.min.js'), 'utf8')}</script>
 <script nonce="${nonce}">
 const vscode = acquireVsCodeApi();
+const YAMORI_LOGO = ${JSON.stringify(LOGO)};
 ${planClient()}
 ${stagesClient()}
 const stages = mountStages(document.getElementById('stages-view'), message => vscode.postMessage({ type: 'stages', message }), { get: () => vscode.getState(), set: value => vscode.setState(value) });

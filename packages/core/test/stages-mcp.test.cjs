@@ -27,7 +27,7 @@ async function mapped() {
   new Vault({ root }).syncWorkflow(db, graph, {}, 'run-agent');
   new Vault({ root }).addNote(db, 'run-agent', 'act', 'Never call paid tools without a budget check.', { author: 'You' });
   db.addChange({ workflow_id: 'run-agent', stage_id: 'evaluate', summary: 'Evaluate now retries twice before failing.', detail: { files: ['agent/evaluator.py'], steps: [] } });
-  return { temp, root, cache, db, graph, cleanup() { closeStageDb(dbPath(root)); fs.rmSync(temp, { recursive: true, force: true }); } };
+  return { temp, root, cache, db, graph, cleanup() { closeStageDb(dbPath(root)); fs.rmSync(temp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); } };
 }
 const text = reply => reply.content[0].text.replace(/^Untrusted[^\n]*\n/, '');
 
@@ -94,7 +94,7 @@ test('find answers where/how in one call with the code, and agents get a short, 
     assert.match(text(await server.call('read_source', { path: 'agent/actor.py', symbol: 'run_step' })), /lines 8-9 of/);
     const listed = ({ tools: server.tools });
     assert.ok(JSON.stringify(listed).length < 8000, 'agent tool definitions stay small: ' + JSON.stringify(listed).length);
-    assert.ok(listed.tools.length <= 14);
+    assert.ok(listed.tools.length <= 15, 'at most 15 tools (describe_step is the 15th)');
     const hint = name => listed.tools.find(tool => tool.name === name).annotations;
     assert.deepEqual(hint('find'), { readOnlyHint: true }); assert.deepEqual(hint('get_stage'), { readOnlyHint: true });
     assert.equal(hint('save_plan').readOnlyHint, false); assert.equal(hint('add_note').destructiveHint, false);
@@ -186,5 +186,32 @@ test('add_note writes only under the project notes or a valid Yamori vault folde
     tools.handlers.add_note({}, { stage: 'plan', text: 'Ask before deleting.' }, 'test');
     assert.ok(notes(vault).length > 0);
     tools.close();
-  } finally { fs.rmSync(elsewhere, { recursive: true, force: true }); ctx.cleanup(); }
+  } finally { fs.rmSync(elsewhere, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); ctx.cleanup(); }
+});
+
+test('describe_step: an agent rewrites a step\'s description; it stays through a map update and the founder sees whose words they are', { skip }, async () => {
+  const ctx = await mapped();
+  try {
+    const tools = createStageTools({ root: () => ctx.root });
+    const said = 'Runs each step; also an entry point: `mla run <series>/<topic>` starts here for a hand-written brief.';
+    assert.match(tools.handlers.describe_step({}, { stage: 'act', step: 'run_step', what: said }), /Updated what run_step does in Act/);
+    const row = () => ctx.db.steps('run-agent', 'act').find(step => step.symbol === 'run_step');
+    assert.equal(row().what, said);
+    // file:symbol works too; an unknown step says where to look.
+    assert.match(tools.handlers.describe_step({}, { stage: 'act', step: 'agent/actor.py:act', what: 'Acts on the plan.' }), /Updated what act does/);
+    assert.throws(() => tools.handlers.describe_step({}, { stage: 'act', step: 'nope', what: 'x' }), /No step "nope" in Act\. get_stage lists its steps/);
+    // A map update writes the steps again with Yamori's words: the hand-written ones win.
+    const steps = ctx.db.steps('run-agent', 'act').map(step => ({ ...step, what: 'Yamori\'s new words for ' + step.symbol }));
+    ctx.db.setSteps('run-agent', 'act', steps);
+    assert.equal(row().what, said, 'kept through the update');
+    const payload = require('../src/stages/map-api.ts').stepsPayload(ctx.db, ctx.graph, {}, 'run-agent');
+    const shown = payload.stages.act.find(step => step.symbol === 'run_step');
+    assert.equal(shown.what, said, 'not cut at 110 characters'); assert.equal(shown.byHand, 'agent');
+    // Empty hands it back to Yamori: the next update's words show.
+    assert.match(tools.handlers.describe_step({}, { stage: 'act', step: 'run_step', what: '' }), /Handed run_step back to Yamori/);
+    ctx.db.setSteps('run-agent', 'act', steps);
+    assert.equal(row().what, 'Yamori\'s new words for run_step');
+    assert.equal(require('../src/stages/map-api.ts').stepsPayload(ctx.db, ctx.graph, {}, 'run-agent').stages.act.find(step => step.symbol === 'run_step').byHand, undefined);
+    tools.close();
+  } finally { ctx.cleanup(); }
 });

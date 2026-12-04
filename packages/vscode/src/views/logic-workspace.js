@@ -672,7 +672,9 @@ function logicWorkspaceUI({ node, send, appendInline, appendReply, edgeMark, par
       if (kind === 'card-annotation' || kind === 'note') {
         const detail = node('div', undefined, 'logic-detail'), match = /^\s*(WHY|SHAPES|FORMULA): *(.*)$/.exec(text);
         if (match) detail.append(node('b', match[1] === 'SHAPES' ? 'SHAPE' : match[1]));
-        appendInline(detail, match?.[2] || text.trim().replace(/^#\s*/, ''));
+        // A FORMULA written as bare LaTeX (no $…$) is all math.
+        const body = match?.[2] || text.trim().replace(/^#\s*/, '');
+        appendInline(detail, match?.[1] === 'FORMULA' && !body.includes('$') && /\\[A-Za-z]+/.test(body) ? '$' + body + '$' : body);
         const parentStep = parent;
         if (parentStep && matches.has(parentStep)) detail.addEventListener('click', () => pickStep(row, parentStep));
         steps.append(detail);
