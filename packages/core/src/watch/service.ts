@@ -1,0 +1,104 @@
+// The local agent's runtime as the watcher sees it (local agent spec §2, §4, §7):
+// settings, the detected runtime, the gates, and the one on-demand server. Work asks
+// for a model through acquire(): lite gets none and starts nothing; a closed gate
+// defers (the caller keeps the job); otherwise the server is started if needed.
+import { checkGates, type GateOptions, type GateProbe, type GateResult, systemProbe } from './gates.ts';
+import { DEFAULT_MODEL } from './models.ts';
+import { detectRuntime, LocalServer, type Runtime, type SpawnLike } from './runtime.ts';
+
+export interface WatchSettings {
+  enabled: boolean;
+  showActivity: boolean;
+  model: string;
+  endpoint: string;
+  mutationN: number;
+  mutantCap: number;
+  maxSteps: number;
+}
+export const WATCH_DEFAULTS: WatchSettings = {
+  enabled: false,
+  showActivity: true,
+  model: DEFAULT_MODEL,
+  endpoint: 'auto',
+  mutationN: 5,
+  mutantCap: 40,
+  maxSteps: 8,
+};
+const clampInt = (value: unknown, min: number, max: number, fallback: number) =>
+  Number.isInteger(value) && (value as number) >= min && (value as number) <= max ? (value as number) : fallback;
+export function watchSettings(raw: Partial<Record<keyof WatchSettings, unknown>> = {}): WatchSettings {
+  return {
+    enabled: raw.enabled === true,
+    showActivity: raw.showActivity !== false,
+    model: typeof raw.model === 'string' && raw.model.trim() ? raw.model.trim() : WATCH_DEFAULTS.model,
+    endpoint: typeof raw.endpoint === 'string' && raw.endpoint.trim() ? raw.endpoint.trim() : 'auto',
+    mutationN: clampInt(raw.mutationN, 1, 100, WATCH_DEFAULTS.mutationN),
+    mutantCap: clampInt(raw.mutantCap, 1, 500, WATCH_DEFAULTS.mutantCap),
+    maxSteps: clampInt(raw.maxSteps, 1, 16, WATCH_DEFAULTS.maxSteps),
+  };
+}
+
+export type Acquired =
+  | { kind: 'lite'; reason: string }
+  | { kind: 'deferred'; gate: GateResult }
+  | { kind: 'model'; runtime: Runtime; url: string };
+
+export interface RuntimeDeps {
+  fetch?: typeof globalThis.fetch;
+  spawn?: SpawnLike;
+  probe?: GateProbe;
+  gateOptions?: GateOptions;
+  which?: (name: string) => string | undefined;
+  home?: string;
+  detect?: typeof detectRuntime;
+}
+
+export class AgentRuntime {
+  private detected?: Promise<Runtime>;
+  private server?: LocalServer;
+  private settings: WatchSettings;
+  private deps: RuntimeDeps;
+  constructor(settings: WatchSettings, deps: RuntimeDeps = {}) {
+    this.settings = settings;
+    this.deps = deps;
+  }
+  runtime(): Promise<Runtime> {
+    this.detected ||= (this.deps.detect ?? detectRuntime)({
+      endpoint: this.settings.endpoint,
+      model: this.settings.model,
+      ...(this.deps.home ? { home: this.deps.home } : {}),
+      ...(this.deps.fetch ? { fetch: this.deps.fetch } : {}),
+      ...(this.deps.which ? { which: this.deps.which } : {}),
+    });
+    return this.detected;
+  }
+  // Settings changed or a model was downloaded: look again (stops a server we started).
+  refresh(settings: WatchSettings = this.settings): void {
+    this.settings = settings;
+    this.detected = undefined;
+    this.server?.stop();
+    this.server = undefined;
+  }
+  // Lite before the gates: lite never measures the machine nor starts anything.
+  async acquire(): Promise<Acquired> {
+    const runtime = await this.runtime();
+    if (runtime.kind === 'lite') return { kind: 'lite', reason: runtime.reason ?? 'No local model.' };
+    const gate = await checkGates(this.deps.probe ?? systemProbe, {
+      ...(runtime.memory ? { modelMemory: runtime.memory } : {}),
+      ...this.deps.gateOptions,
+    });
+    if (!gate.ok) return { kind: 'deferred', gate };
+    if (runtime.kind !== 'bundled') return { kind: 'model', runtime, url: runtime.url as string };
+    this.server ||= new LocalServer(runtime, {
+      ...(this.deps.spawn ? { spawn: this.deps.spawn } : {}),
+      ...(this.deps.fetch ? { fetch: this.deps.fetch } : {}),
+    });
+    return { kind: 'model', runtime, url: await this.server.ensure() };
+  }
+  touch(): void {
+    this.server?.touch();
+  }
+  stop(): void {
+    this.server?.stop();
+  }
+}

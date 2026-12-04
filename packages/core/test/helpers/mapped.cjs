@@ -14,10 +14,21 @@ const STAGES = { stages: [
   { id: 'act', name: 'Act', gist: 'Run each step.', input: 'steps', output: 'results', steps: [{ file: 'agent/actor.py', symbol: 'act' }, { file: 'agent/actor.py', symbol: 'run_step' }] },
   { id: 'evaluate', name: 'Evaluate result', gist: 'Score.', input: 'results', output: 'verdict', steps: [{ file: 'agent/evaluator.py', symbol: 'evaluate' }] }] };
 
+// Windows: something still closing (for example a git process a stopped watcher started)
+// can hold the folder longer than the blocking retries wait, and they keep the event loop
+// from finishing the close. The folder is then removed in the background; a leftover
+// temp folder fails no test.
+function removeTemp(temp) {
+  try { fs.rmSync(temp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
+  catch (error) {
+    if (!['EBUSY', 'EPERM', 'ENOTEMPTY'].includes(error?.code)) throw error;
+    fs.promises.rm(temp, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }).catch(() => {});
+  }
+}
 async function mapped({ map = true } = {}) {
   const temp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'yamori-api-'))), root = path.join(temp, 'repo'), home = path.join(temp, 'home');
   fs.cpSync(FIXTURE, root, { recursive: true }); fs.mkdirSync(path.join(root, '.git'));
-  const ctx = { temp, root, home, cleanup() { closeStageDb(dbPath(root)); fs.rmSync(temp, { recursive: true, force: true }); } };
+  const ctx = { temp, root, home, cleanup() { closeStageDb(dbPath(root)); removeTemp(temp); } };
   if (!map) return ctx;
   const graph = await project.scanFolder(root, undefined, new project.Indexer());
   const db = openStageDb(dbPath(root));
@@ -49,7 +60,7 @@ async function mappedMulti() {
     new Vault({ root }).syncWorkflow(db, graph, {}, id);
   }
   db.setLinks([{ from: 'triage-loop', to: 'score-leads', label: 'hands leads to' }]);
-  return { temp, root, home, db, graph, cleanup() { closeStageDb(dbPath(root)); fs.rmSync(temp, { recursive: true, force: true }); } };
+  return { temp, root, home, db, graph, cleanup() { closeStageDb(dbPath(root)); removeTemp(temp); } };
 }
 
 module.exports = { mapped, mappedMulti, STAGES };

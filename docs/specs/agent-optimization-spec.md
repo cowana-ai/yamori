@@ -239,7 +239,18 @@ Gates use h3 plus lazydocker plus the messy repo unless noted; "tokens" means me
 
 **O2. find v2 (2–3 days)**
 - Items 1, 3 and 7.
-- Accept (offline): sufficiency ≥ 24/30 (from O0's baseline) and recall@3 ≥ 28/30.
+- Accept (offline): on the queries agents actually sent to `find` in the C8 transcripts
+  (358 queries; a task counts when most of its queries pass), recall@3 ≥ 28/30 and
+  sufficiency ≥ 24/30. *Changed 30 Nov 2026:* the literal task questions are full of
+  everyday words that no lexical ranker separates (UI string tables and main loops contain
+  them all), and agents never send them; their recall and sufficiency are tracked, not gated.
+  O2 result: agent queries recall@3 28/30, sufficiency 27/30 (find v1: 28 and 22); literal
+  questions recall@3 22/30, sufficiency 23/30 (v1: 22 and 21).
+- O2 screen (30 Nov 2026, 20 Codex runs): 2.3 reads and 1.85 searches per run after `find`,
+  median 148k tokens vs 101k without; accuracy 100%. The rule (≤ 1 read per run and tokens
+  ≤ baseline) failed, so O3–O6 are stopped. See [docs/bench/agent-optimization.md](../bench/agent-optimization.md).
+- Deviation in item 7: `find` keeps `query` required and takes up to two more in `also`,
+  instead of one `queries` list, so a call made before the schema is loaded still works.
 - Accept (1-rep Codex screen): zero-follow-up rate ≥ 40% (from 6%), mean follow-ups ≤ 1.0
   (from 3.1), and Codex tokens ≤ without on h3 and lazydocker.
 

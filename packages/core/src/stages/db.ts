@@ -161,7 +161,7 @@ const row = (value: any) => value && { ...value };
 // The database file for a project folder.
 const dbPath = (root: any) => path.join(root, PROJECT_DIR, PROJECT_FILES.db);
 
-class StageDb { declare file: any; declare statements: any; declare db: any; declare inTransaction: any; declare dirty: any;
+class StageDb { declare stepCodeReady: boolean; declare stepCodeText_: boolean; declare file: any; declare statements: any; declare db: any; declare inTransaction: any; declare dirty: any;
   declare source: string; declare readOnly: boolean; declare migrated: boolean; declare pending: any[]; declare touched: Map<string, Set<string>>;
   declare own: Set<number>; declare listeners: Set<(event: any) => void>; declare watch: { dispose(): void } | undefined; declare lastSeq: number;
   constructor(file: any, { source = 'extension' }: { source?: string } = {}) {
@@ -244,7 +244,7 @@ class StageDb { declare file: any; declare statements: any; declare db: any; dec
   run(sql: any, ...args: any) {
     if (!this.inTransaction) return this.transaction(() => this.run(sql, ...args));
     const result = this.prepare(sql).run(...args);
-    if (/^\s*(INSERT|UPDATE|DELETE|REPLACE)\b/i.test(sql) && !/\b(meta|model_calls|events)\b/.test(sql)) this.dirty = true;
+    if (/^\s*(INSERT|UPDATE|DELETE|REPLACE)\b/i.test(sql) && !/\b(meta|model_calls|events|step_code)\b/.test(sql)) this.dirty = true;
     return result;
   }
   bumpRev() { this.prepare("INSERT INTO meta (key, value) VALUES ('rev', '1') ON CONFLICT(key) DO UPDATE SET value = CAST(value AS INTEGER) + 1").run(); }
@@ -323,6 +323,20 @@ class StageDb { declare file: any; declare statements: any; declare db: any; dec
   }
 
   meta(key: any) { return this.get('SELECT value FROM meta WHERE key = ?', key)?.value; }
+  // Step descriptions written by hand (you, or an agent you asked), per part and
+  // file#symbol: { what, by, at }. Kept in meta (no schema change) and applied whenever
+  // the part's steps are written again, so a map update never replaces them.
+  stepTexts(workflowId: any): Record<string, { what: string; by: string; at: string }> {
+    try { const value = JSON.parse(this.meta('step_text:' + workflowId) || '{}'); return value && typeof value === 'object' ? value : {}; } catch { return {}; }
+  }
+  setStepText(workflowId: any, file: any, symbol: any, what: any, by = 'founder') {
+    if (!this.inTransaction) return this.transaction(() => this.setStepText(workflowId, file, symbol, what, by));
+    const all = this.stepTexts(workflowId), key = file + '#' + symbol;
+    if (what) all[key] = { what, by, at: now() }; else delete all[key];
+    this.setMeta('step_text:' + workflowId, JSON.stringify(all));
+    for (const row of this.all('SELECT DISTINCT stage_id FROM steps WHERE workflow_id = ? AND file = ? AND symbol = ?', workflowId, file, symbol)) this.touch(workflowId, row.stage_id);
+    if (what) this.run('UPDATE steps SET what = ? WHERE workflow_id = ? AND file = ? AND symbol = ?', what, workflowId, file, symbol);
+  }
   setMeta(key: any, value: any) { this.run('INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', key, value == null ? null : String(value)); }
 
   // --- workflows ---
@@ -342,6 +356,7 @@ class StageDb { declare file: any; declare statements: any; declare db: any; dec
       this.touch(id);
       this.run('DELETE FROM steps WHERE workflow_id = ?', id);
       this.run('DELETE FROM snapshots WHERE workflow_id = ?', id);
+      if (this.hasStepCode()) this.run('DELETE FROM step_code WHERE workflow_id = ?', id);
       this.run('DELETE FROM changes WHERE workflow_id = ?', id);
       this.run('DELETE FROM part_links WHERE from_id = ? OR to_id = ?', id, id);
       this.run('DELETE FROM workflows WHERE id = ?', id);
@@ -403,8 +418,10 @@ class StageDb { declare file: any; declare statements: any; declare db: any; dec
     if (!this.inTransaction) return this.transaction(() => this.setSteps(workflowId, stageId, steps));
     this.touch(workflowId, stageId);
     this.run('DELETE FROM steps WHERE workflow_id = ? AND stage_id = ?', workflowId, stageId);
+    // A description written by hand wins over the one Yamori writes, every time.
+    const texts = this.stepTexts(workflowId);
     steps.forEach((step: any, position: any) => this.run('INSERT INTO steps (workflow_id, stage_id, position, file, symbol, line_start, line_end, what, details, depth, parent) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      workflowId, stageId, position, step.file, step.symbol, step.line_start ?? null, step.line_end ?? null, step.what ?? null, Array.isArray(step.details) && step.details.length ? JSON.stringify(step.details) : typeof step.details === 'string' ? step.details : null, step.depth || 0, step.parent || null));
+      workflowId, stageId, position, step.file, step.symbol, step.line_start ?? null, step.line_end ?? null, texts[step.file + '#' + step.symbol]?.what ?? step.what ?? null, Array.isArray(step.details) && step.details.length ? JSON.stringify(step.details) : typeof step.details === 'string' ? step.details : null, step.depth || 0, step.parent || null));
   }
   updateStage(workflowId: any, id: any, fields: any) {
     const allowed = ['name', 'gist', 'input', 'output', 'pinned', 'stale', 'position'];
@@ -439,6 +456,38 @@ class StageDb { declare file: any; declare statements: any; declare db: any; dec
   staleStages(workflowId: any) {
     return workflowId === undefined ? this.all('SELECT workflow_id, id FROM stages WHERE stale = 1 ORDER BY workflow_id, position')
       : this.all('SELECT workflow_id, id FROM stages WHERE workflow_id = ? AND stale = 1 ORDER BY position', workflowId);
+  }
+
+  // --- step code: a hash of each step's source when its stage was last current, so a
+  // save marks only the stages whose own code changed. An extra table created when first
+  // needed (no schema version change): an older Yamori ignores it. ---
+  hasStepCode() {
+    if (!this.stepCodeReady) this.stepCodeReady = !!this.get("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'step_code'");
+    // The step's source at its baseline (for the changed lines), added after the first maps.
+    // Checked once per open database.
+    if (this.stepCodeReady && !this.stepCodeText_ && !this.readOnly) {
+      if (!this.all('PRAGMA table_info(step_code)').some((column: any) => column.name === 'text')) this.db.exec('ALTER TABLE step_code ADD COLUMN text TEXT');
+      this.stepCodeText_ = true;
+    }
+    return this.stepCodeReady;
+  }
+  stepCodeText(workflowId: any, file: any, symbol: any): string | undefined {
+    if (!this.hasStepCode()) return undefined;
+    return this.get('SELECT text FROM step_code WHERE workflow_id = ? AND file = ? AND symbol = ?', workflowId, file, symbol)?.text ?? undefined;
+  }
+  stepCode(workflowId: any, file: any, symbol: any): string | undefined {
+    if (!this.hasStepCode()) return undefined;
+    return this.get('SELECT hash FROM step_code WHERE workflow_id = ? AND file = ? AND symbol = ?', workflowId, file, symbol)?.hash;
+  }
+  setStepCode(workflowId: any, file: any, symbol: any, hash: string | undefined, text?: string) {
+    if (this.readOnly) return;
+    if (!this.hasStepCode()) {
+      this.db.exec('CREATE TABLE IF NOT EXISTS step_code (workflow_id TEXT NOT NULL, file TEXT NOT NULL, symbol TEXT NOT NULL, hash TEXT NOT NULL, text TEXT, PRIMARY KEY (workflow_id, file, symbol))');
+      this.stepCodeReady = true;
+      this.stepCodeText_ = true;
+    }
+    if (hash === undefined) this.run('DELETE FROM step_code WHERE workflow_id = ? AND file = ? AND symbol = ?', workflowId, file, symbol);
+    else this.run('INSERT INTO step_code (workflow_id, file, symbol, hash, text) VALUES (?, ?, ?, ?, ?) ON CONFLICT(workflow_id, file, symbol) DO UPDATE SET hash = excluded.hash, text = excluded.text', workflowId, file, symbol, hash, text === undefined ? null : text.slice(0, 20_000));
   }
 
   // --- review baseline ---
@@ -543,13 +592,33 @@ function fromChangeRow(value: any) {
 // One open handle per file inside a process. `source` names the process (extension,
 // mcp, cli, serve) on the events its writes record.
 const open = new Map();
+// One handle per database file, however its path is spelled: a symlinked or 8.3 short
+// folder (Windows' RUNNER~1, macOS' /var → /private/var) and, on Windows, any case.
+const handleKeys = new Map<string, string>();
+function handleKey(file: any) {
+  if (file === ':memory:') return file;
+  const known = handleKeys.get(file);
+  if (known) return known;
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const real = path.join(fs.realpathSync.native(path.dirname(file)), path.basename(file));
+    const key = process.platform === 'win32' ? real.toLowerCase() : real;
+    handleKeys.set(file, key);
+    return key;
+  } catch {
+    return file;
+  }
+}
 function openStageDb(file: any, { source }: { source?: string } = {}) {
-  let db = open.get(file);
-  if (!db) { db = new StageDb(file, source ? { source } : {}); if (file !== ':memory:') open.set(file, db); }
+  const key = handleKey(file);
+  let db = open.get(key);
+  if (!db) { db = new StageDb(file, source ? { source } : {}); if (file !== ':memory:') open.set(key, db); }
   else if (source && SOURCES.includes(source)) db.source = source;
   return db;
 }
-function closeStageDb(file: any) { open.get(file)?.close(); open.delete(file); }
+function closeStageDb(file: any) { const key = handleKey(file); open.get(key)?.close(); open.delete(key); }
+// Whether this process already holds the database open (its handle is shared).
+function isOpen(file: any) { return open.has(handleKey(file)); }
 
 export {
   behaviors,
@@ -558,6 +627,7 @@ export {
   StageDbUnavailable,
   openStageDb,
   closeStageDb,
+  isOpen,
   dbPath,
   available,
   dayOf,

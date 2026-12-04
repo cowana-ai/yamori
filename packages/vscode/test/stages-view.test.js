@@ -6,8 +6,10 @@ const { createMapClient } = require('../src/views/stages');
 
 test('the stage screen script parses', () => {
   const html = require('../src/views/stages').stagesHTML();
-  const script = /<script nonce="[^"]+">([\s\S]*)<\/script>/.exec(html)[1];
-  assert.doesNotThrow(() => new Function(script));
+  // KaTeX, then the page script: each one parses.
+  const scripts = [...html.matchAll(/<script nonce="[^"]+">([\s\S]*?)<\/script>/g)].map((match) => match[1]);
+  assert.equal(scripts.length, 2);
+  for (const script of scripts) assert.doesNotThrow(() => new Function(script));
 });
 
 test('the map client drops a reply older than the latest request of its kind, and serves a layer from cache until rev moves', () => {

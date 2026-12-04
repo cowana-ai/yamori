@@ -17,7 +17,7 @@ const value = { title: 'Two functions', summary: 'Returns two numbers.', section
 
 async function tempCache(options) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'yamori-cache-'));
-  return { root, store: new LocalCache(root, options), cleanup: () => fs.rm(root, { recursive: true, force: true }) };
+  return { root, store: new LocalCache(root, options), cleanup: () => fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }) };
 }
 
 test('an unchanged file is an exact cache hit, including line links, and a content change misses', async () => {
@@ -149,7 +149,7 @@ test('the git commit is stored and is not part of the cache key', async () => {
     const again = await store.exact(snapshot, opts);
     assert.equal(again.meta.git.commit, first, 'a later commit does not invalidate the saved explanation');
     assert.equal(again.value.sections[1].lineMap[0].endLine, 5);
-  } finally { await fs.rm(root, { recursive: true, force: true }); }
+  } finally { await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
 });
 
 test('name flows are cached and invalidated with the flow format', async () => {

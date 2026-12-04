@@ -3,6 +3,8 @@ const { gridLayout, pathOf, createLayeredView } = require('./map-view');
 const { createCanvas } = require('./canvas');
 const { lineDiff, stepSearch } = require('yamori/internal/shared/text');
 const { createInsideView } = require('./inside-view');
+const { createBinsView, BINS_STYLE } = require('./bins-view');
+const { BIN_CAPS, groupBins, binGrid, fitRect, pseudoTokens } = require('./bins-group');
 const { FRAME, frameColumns, frameLayout, framePath, routeRects, nextLevel, sizeLevel, inView } = require('./map-scene');
 // Stages inside Yamori's main panel (the project panel's Stages tab).
 // The stage graph stays on top; a stage card (and anything opened from it)
@@ -1526,7 +1528,15 @@ function mountStages(root, post, webState) {
     getState: () => state, render: () => render(), empty: () => empty(), webState, layeredLayout,
     // The words for a class's flow: a page global in the webview, built here in Node.
     flowText: typeof flowText !== 'undefined' ? flowText : flowWords() });
+  // The bins map (yamori.map.bins, default off): its own module and its own events;
+  // the panel only mounts it once the project is mapped.
+  let binsView;
+  const bins = () => binsView || (binsView = createBinsView({ h, s, act, link, muted, spacer, plural, fileName, doc, root, send, lineDiff, layeredLayout, getState: () => state, webState, logo: typeof YAMORI_LOGO === 'string' ? YAMORI_LOGO : '',
+    flowText: typeof flowText !== 'undefined' ? flowText : flowWords() }));
+  const binsShown = () => !!(state.bins && state.mapped && !state.unavailable);
   function render() {
+    if (binsShown()) { bins().mount(root); return; }
+    binsView?.unmount(root);
     const active = doc.activeElement, keep = active && /^st-(note|why|intent|system-note|flowsearch|map-search)$/.test(active.id || '') ? { id: active.id, value: active.value, start: active.selectionStart, end: active.selectionEnd } : undefined;
     const scrollTop = root.scrollTop;
     root.replaceChildren(...(state.layered ? layered.body() : body()).flat(Infinity).filter(Boolean));
@@ -1542,6 +1552,7 @@ function mountStages(root, post, webState) {
     else { ui.picked = undefined; send('route', { intent, scope: where.scope }); }
   }
   root.addEventListener('click', event => {
+    if (binsShown()) return;
     if (ui.suppressClick && Date.now() - ui.suppressClick < 300) { ui.suppressClick = 0; return; }
     const target = event.target.closest('[data-act]');
     if (!target || target.tagName === 'SELECT' || !root.contains(target)) return;
@@ -1632,6 +1643,7 @@ function mountStages(root, post, webState) {
     canvas.querySelector('.st-world')?.setAttribute('transform', 'translate(' + ui.views[places.key].x + ' ' + ui.views[places.key].y + ') scale(' + k + ')');
   }
   root.addEventListener('keydown', event => {
+    if (binsShown()) return;
     if (state.layered && layered.key(event)) return;
     if (event.target.id === 'st-flowsearch' && event.key === 'Enter') { event.preventDefault(); ui.flowHit = (ui.flowHit || 0) + (event.shiftKey ? -1 : 1); (ui.flowStep = ui.flowRoot = undefined, resetInside()); render(); jumpToHit(); return; }
     if (event.target.id === 'st-flowsearch' && event.key === 'Escape') { ui.flowQuery = ''; render(); return; }
@@ -1639,12 +1651,14 @@ function mountStages(root, post, webState) {
     if ((event.key === 'Enter' || event.key === ' ') && event.target.matches?.('.st-node[data-act]')) { event.preventDefault(); event.target.click(); }
   });
   root.addEventListener('change', event => {
+    if (binsShown()) return;
     const target = event.target;
     if (state.layered && layered.change(event)) return;
     if (target.dataset?.act === 'move' && target.value) send('move', { part: target.dataset.part, stage: target.dataset.stage, position: Number(target.dataset.position), to: target.value === '__new' ? '' : target.value });
     if (target.type === 'checkbox' && target.dataset.key && ui.picked) { if (target.checked) ui.picked.keys.add(target.dataset.key); else ui.picked.keys.delete(target.dataset.key); }
   });
   root.addEventListener('input', event => {
+    if (binsShown()) return;
     const id = event.target.id;
     if (state.layered && layered.input?.(event)) return;
     if (id === 'st-note') ui.noteDraft = event.target.value;
@@ -1660,28 +1674,40 @@ function mountStages(root, post, webState) {
       render();
     },
     shown() { send('ready'); },
+    // The bins map's state, for tests.
+    binsProbe: () => binsView?.probe(),
     // map/* replies go to the layered map; the shell is the panel's state.
     receive(message) {
       if (message?.type === 'map/shell') { this.update(message.state); return; }
+      if (state.bins) { bins().receive(message); return; }
       layered.receive(message);
     }
   };
 }
 
 // The client as a string for a webview script.
-const stagesClient = () => `const createCanvas = ${createCanvas.toString()};\nconst FRAME = ${JSON.stringify(FRAME)};\nconst frameColumns = ${frameColumns.toString()};\nconst frameLayout = ${frameLayout.toString()};\nconst framePath = ${framePath.toString()};\nconst routeRects = ${routeRects.toString()};\nconst nextLevel = ${nextLevel.toString()};\nconst sizeLevel = ${sizeLevel.toString()};\nconst inView = ${inView.toString()};\nconst gridLayout = ${gridLayout.toString()};\nconst pathOf = ${pathOf.toString()};\nconst createInsideView = ${createInsideView.toString()};\nconst createLayeredView = ${createLayeredView.toString()};\nconst createMapClient = ${createMapClient.toString()};\nconst lineDiff = ${lineDiff.toString()};\nconst flowText = (${flowWords.toString()})();\nconst stepSearch = ${stepSearch.toString()};\nconst layeredLayout = ${layeredLayout.toString()};\nconst mountStages = ${mountStages.toString()};`;
+const stagesClient = () => `const createCanvas = ${createCanvas.toString()};\nconst FRAME = ${JSON.stringify(FRAME)};\nconst frameColumns = ${frameColumns.toString()};\nconst frameLayout = ${frameLayout.toString()};\nconst framePath = ${framePath.toString()};\nconst routeRects = ${routeRects.toString()};\nconst nextLevel = ${nextLevel.toString()};\nconst sizeLevel = ${sizeLevel.toString()};\nconst inView = ${inView.toString()};\nconst gridLayout = ${gridLayout.toString()};\nconst pathOf = ${pathOf.toString()};\nconst createInsideView = ${createInsideView.toString()};\nconst createLayeredView = ${createLayeredView.toString()};\nconst BIN_CAPS = ${JSON.stringify(BIN_CAPS)};\nconst groupBins = ${groupBins.toString()};\nconst binGrid = ${binGrid.toString()};\nconst fitRect = ${fitRect.toString()};\nconst pseudoTokens = ${pseudoTokens.toString()};\nconst createBinsView = ${createBinsView.toString()};\nconst createMapClient = ${createMapClient.toString()};\nconst lineDiff = ${lineDiff.toString()};\nconst flowText = (${flowWords.toString()})();\nconst stepSearch = ${stepSearch.toString()};\nconst layeredLayout = ${layeredLayout.toString()};\nconst mountStages = ${mountStages.toString()};`;
 
+// The Plan tab's canvas functions (guide.js), for the bins map's Plan view on a standalone
+// page; the project panel's page defines them itself.
+function planClient() {
+  const guide = require('./guide');
+  return ['proposalKind', 'planPseudocodeDiff', 'planIdeaGraph', 'planFilePathLines', 'planFileHeight', 'planCanvasLayout'].map(name => 'const ' + name + ' = ' + guide[name].toString() + ';').join('\n');
+}
 // A standalone page (previews and tests); in VS Code the project panel hosts it.
 function stagesHTML() {
-  const { BASE_STYLES } = require('./reader');
+  const { BASE_STYLES, LOGO } = require('./reader');
   const nonce = randomBytes(18).toString('base64');
   return `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}';">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}';">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Yamori stages</title><style nonce="${nonce}">${BASE_STYLES}html, body { height: 100%; } body { display: flex; flex-direction: column; } #stages-view { flex: 1; }${STAGES_STYLE}</style></head>
+<title>Yamori stages</title><style nonce="${nonce}">${BASE_STYLES}html, body { height: 100%; } body { display: flex; flex-direction: column; } #stages-view { flex: 1; }${STAGES_STYLE}${BINS_STYLE}</style></head>
 <body data-palette="auto"><section id="stages-view"></section>
+<script nonce="${nonce}">${require('node:fs').readFileSync(require('../paths').vendor('katex.min.js'), 'utf8')}</script>
 <script nonce="${nonce}">
 const vscode = acquireVsCodeApi();
+const YAMORI_LOGO = ${JSON.stringify(LOGO)};
+${planClient()}
 ${stagesClient()}
 const stages = mountStages(document.getElementById('stages-view'), message => vscode.postMessage({ type: 'stages', message }), { get: () => vscode.getState(), set: value => vscode.setState(value) });
 window.addEventListener('message', event => { if (event.data?.type === 'stages') stages.update(event.data.state); else if (String(event.data?.type || '').startsWith('map/')) stages.receive(event.data); });
@@ -1689,4 +1715,4 @@ stages.shown();
 </script></body></html>`;
 }
 
-module.exports = { createMapClient, stagesHTML, stagesClient, STAGES_STYLE, lineDiff, mountStages, layeredLayout, stepSearch };
+module.exports = { createMapClient, stagesHTML, stagesClient, STAGES_STYLE, BINS_STYLE, lineDiff, mountStages, layeredLayout, stepSearch };

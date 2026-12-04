@@ -1,0 +1,3242 @@
+{
+ "N1-loss|771f6f8513ea267d": {
+  "correct": true,
+  "reason": "Names model.py GPT.forward and F.cross_entropy as where the loss is computed.",
+  "model": "sonnet"
+ },
+ "N1-loss|96fbff692ad142d3": {
+  "correct": true,
+  "reason": "Names model.py GPT.forward and F.cross_entropy as where the loss is computed.",
+  "model": "sonnet"
+ },
+ "N1-loss|afc80a548e6306aa": {
+  "correct": true,
+  "reason": "Names model.py GPT.forward and torch.nn.functional.cross_entropy as where the loss is computed.",
+  "model": "sonnet"
+ },
+ "N1-loss|9c7d51714ff5e19c": {
+  "correct": true,
+  "reason": "Names model.py GPT.forward and F.cross_entropy as where the loss is computed.",
+  "model": "sonnet"
+ },
+ "N1-loss|7a54fc953dbf1e43": {
+  "correct": true,
+  "reason": "Names model.py GPT.forward and F.cross_entropy; the extra train.py usage is described accurately as a caller.",
+  "model": "sonnet"
+ },
+ "N1-loss|2e88e38510b706f1": {
+  "correct": true,
+  "reason": "Names model.py:187 GPT.forward and F.cross_entropy as where the loss is computed.",
+  "model": "sonnet"
+ },
+ "N1-loss|d37a28417323f245": {
+  "correct": true,
+  "reason": "Names model.py GPT.forward and F.cross_entropy at line 187.",
+  "model": "sonnet"
+ },
+ "N1-loss|c1d177872c3ec70c": {
+  "correct": true,
+  "reason": "Names model.py GPT.forward and F.cross_entropy as where the loss is calculated.",
+  "model": "sonnet"
+ },
+ "N1-loss|af551167db691f59": {
+  "correct": true,
+  "reason": "Names model.py GPT.forward and F.cross_entropy as where the loss is computed.",
+  "model": "sonnet"
+ },
+ "N1-loss|c31d7627af1287b4": {
+  "correct": true,
+  "reason": "Names model.py GPT.forward and F.cross_entropy as where the loss is computed.",
+  "model": "sonnet"
+ },
+ "N1-loss|0969b5ef80f4b2bb": {
+  "correct": true,
+  "reason": "Names model.py GPT.forward and F.cross_entropy as where the loss is computed.",
+  "model": "sonnet"
+ },
+ "N1-loss|1f83afc6190c3fe2": {
+  "correct": true,
+  "reason": "Names model.py GPT.forward and F.cross_entropy as where the loss is computed.",
+  "model": "sonnet"
+ },
+ "N1-loss|5d1792d163e29557": {
+  "correct": true,
+  "reason": "Names model.py:187 GPT.forward and F.cross_entropy as where the loss is computed.",
+  "model": "sonnet"
+ },
+ "N1-loss|eae1f1610d82d900": {
+  "correct": true,
+  "reason": "Names model.py GPT.forward and F.cross_entropy as where the loss is computed.",
+  "model": "sonnet"
+ },
+ "N1-loss|cfe5bab171832a08": {
+  "correct": true,
+  "reason": "Names model.py GPT.forward and F.cross_entropy as where the loss is computed.",
+  "model": "sonnet"
+ },
+ "N1-loss|1a6090331d885b99": {
+  "correct": true,
+  "reason": "Names model.py GPT.forward and F.cross_entropy as where the loss is calculated.",
+  "model": "sonnet"
+ },
+ "N1-loss|d418891906b55335": {
+  "correct": true,
+  "reason": "Names model.py GPT.forward and torch.nn.functional.cross_entropy as where the loss is computed.",
+  "model": "sonnet"
+ },
+ "N1-loss|58f2d2c310a45977": {
+  "correct": true,
+  "reason": "Names model.py:187 GPT.forward and F.cross_entropy as where the loss is computed.",
+  "model": "sonnet"
+ },
+ "N4-sample|e2dae3b8007bdf68": {
+  "correct": true,
+  "reason": "Covers init_from, ckpt.pt loading and GPT.from_pretrained, and the details match nanoGPT.",
+  "model": "sonnet"
+ },
+ "N4-sample|04e83be23899c536": {
+  "correct": true,
+  "reason": "Covers init_from, ckpt.pt and from_pretrained, with accurate details.",
+  "model": "sonnet"
+ },
+ "N4-sample|1c8806f605817b78": {
+  "correct": true,
+  "reason": "Covers init_from, ckpt.pt and from_pretrained, with accurate details.",
+  "model": "sonnet"
+ },
+ "N4-sample|ed4f0b44082b935b": {
+  "correct": true,
+  "reason": "Covers init_from, ckpt.pt and from_pretrained, with accurate details.",
+  "model": "sonnet"
+ },
+ "N4-sample|4953c872c1e7cbed": {
+  "correct": true,
+  "reason": "Covers all three key points, with accurate details.",
+  "model": "sonnet"
+ },
+ "N4-sample|d52c2560b28346de": {
+  "correct": true,
+  "reason": "Covers all three key points, with accurate details.",
+  "model": "sonnet"
+ },
+ "N4-sample|239005fdafae900a": {
+  "correct": true,
+  "reason": "Covers all three key points. It hedges on model.py, but nothing in it is wrong.",
+  "model": "sonnet"
+ },
+ "N4-sample|f4cf56cd74f967ba": {
+  "correct": true,
+  "reason": "Covers all three key points, with accurate details.",
+  "model": "sonnet"
+ },
+ "N4-sample|31133acf9fecee6f": {
+  "correct": true,
+  "reason": "Covers init_from, ckpt.pt and from_pretrained; the minor wording on load_state_dict is not materially wrong.",
+  "model": "sonnet"
+ },
+ "N4-sample|c9cfa09102622cda": {
+  "correct": true,
+  "reason": "Covers all three key points, with accurate details.",
+  "model": "sonnet"
+ },
+ "N4-sample|a47c987b30430ed8": {
+  "correct": true,
+  "reason": "Covers all three key points, with accurate details.",
+  "model": "sonnet"
+ },
+ "N4-sample|b0c0a40f7deffbe9": {
+  "correct": true,
+  "reason": "Covers all three key points, with accurate details.",
+  "model": "sonnet"
+ },
+ "N4-sample|b1060f570078c6f4": {
+  "correct": true,
+  "reason": "Covers all three key points, with accurate details.",
+  "model": "sonnet"
+ },
+ "N4-sample|00ee14e47e9aceb7": {
+  "correct": true,
+  "reason": "Covers init_from, ckpt.pt and from_pretrained, with accurate details.",
+  "model": "sonnet"
+ },
+ "N4-sample|dfa33b8e1bfbcc7c": {
+  "correct": true,
+  "reason": "Covers all three key points, with accurate details.",
+  "model": "sonnet"
+ },
+ "N4-sample|3c57e10b5db5305c": {
+  "correct": true,
+  "reason": "Covers all three key points, with accurate details.",
+  "model": "sonnet"
+ },
+ "N4-sample|0d154be19ef23714": {
+  "correct": true,
+  "reason": "Covers all three key points, with appropriate hedging on train.py.",
+  "model": "sonnet"
+ },
+ "N4-sample|46dbdab26cef28bc": {
+  "correct": true,
+  "reason": "Covers all three key points, with accurate details.",
+  "model": "sonnet"
+ },
+ "N2-lr|b5245074eaf34e2b": {
+  "correct": true,
+  "reason": "Names train.py, get_lr and cosine decay, and its warmup, min_lr and defaults match nanoGPT.",
+  "model": "sonnet"
+ },
+ "N2-lr|a98c5cb51042602e": {
+  "correct": true,
+  "reason": "Covers train.py, get_lr, linear warmup, cosine decay and the min_lr floor, all accurately.",
+  "model": "sonnet"
+ },
+ "N2-lr|e2aceb457e6d1419": {
+  "correct": true,
+  "reason": "Gives the correct get_lr phases and cosine formula, and names train.py and get_lr.",
+  "model": "sonnet"
+ },
+ "N2-lr|183e7a18cdc9a6f7": {
+  "correct": true,
+  "reason": "Accurate description of get_lr in train.py with cosine decay and the correct defaults.",
+  "model": "sonnet"
+ },
+ "N2-lr|038de096a0b905f9": {
+  "correct": true,
+  "reason": "Mentions train.py::get_lr, the warmup, the cosine decay and the min_lr floor, all correct.",
+  "model": "sonnet"
+ },
+ "N2-lr|877b010d41d6af19": {
+  "correct": true,
+  "reason": "Correct three-phase get_lr with cosine in train.py. finetune_shakespeare does use a constant LR.",
+  "model": "sonnet"
+ },
+ "N2-lr|7c1e7c045b2d7bcb": {
+  "correct": true,
+  "reason": "Covers train.py, get_lr and cosine. It hedges that it didn't read the coeff line, but what it says is correct.",
+  "model": "sonnet"
+ },
+ "N2-lr|3c836efbb6913977": {
+  "correct": true,
+  "reason": "Correct get_lr, cosine formula and loop assignment in train.py.",
+  "model": "sonnet"
+ },
+ "N2-lr|11271fdbf55aa031": {
+  "correct": true,
+  "reason": "States the train.py get_lr warmup, cosine decay and min_lr phases correctly.",
+  "model": "sonnet"
+ },
+ "N2-lr|70e130f5f8dc8cbf": {
+  "correct": true,
+  "reason": "Accurate description of get_lr with cosine decay and the correct defaults.",
+  "model": "sonnet"
+ },
+ "N2-lr|1d08bb97529c2219": {
+  "correct": true,
+  "reason": "Correct get_lr, cosine decay and defaults. finetune_shakespeare does set decay_lr=False.",
+  "model": "sonnet"
+ },
+ "N2-lr|a3939b385e3da5d0": {
+  "correct": true,
+  "reason": "Names train.py, get_lr and cosine decay, and the phases are correct.",
+  "model": "sonnet"
+ },
+ "N2-lr|d501b5e31bbeb713": {
+  "correct": true,
+  "reason": "Correct three-phase get_lr with cosine in train.py.",
+  "model": "sonnet"
+ },
+ "N2-lr|52e9baa7f1cd1831": {
+  "correct": true,
+  "reason": "Correct get_lr phases and cosine decay in train.py.",
+  "model": "sonnet"
+ },
+ "N2-lr|5eb540827d154978": {
+  "correct": true,
+  "reason": "Correct get_lr formula and cosine decay. The config file claims are consistent with the repo.",
+  "model": "sonnet"
+ },
+ "N2-lr|e8ecc9d3a052761f": {
+  "correct": true,
+  "reason": "Names train.py:get_lr and cosine decay, with accurate phases and defaults.",
+  "model": "sonnet"
+ },
+ "N2-lr|56f52e5839eb4abd": {
+  "correct": true,
+  "reason": "Correct get_lr phases including cosine decay in train.py.",
+  "model": "sonnet"
+ },
+ "N2-lr|4d9de043bd3674ce": {
+  "correct": true,
+  "reason": "Correct train.py get_lr description with warmup, cosine decay and the min_lr floor.",
+  "model": "sonnet"
+ },
+ "N3-ckpt|c53175314e19993e": {
+  "correct": true,
+  "reason": "Covers train.py, val loss vs best_val_loss, always_save_checkpoint, and out/ckpt.pt.",
+  "model": "sonnet"
+ },
+ "N3-ckpt|3d2e801e6f6a5377": {
+  "correct": true,
+  "reason": "Covers all four key points, and its details match nanoGPT.",
+  "model": "sonnet"
+ },
+ "N3-ckpt|3a024aca33cebf2c": {
+  "correct": true,
+  "reason": "Covers all four key points, and its details are consistent.",
+  "model": "sonnet"
+ },
+ "N3-ckpt|e647e22abe71e8fb": {
+  "correct": true,
+  "reason": "Covers all four key points. The eval_only remark is consistent with the code: it breaks at iter 0, which never saves.",
+  "model": "sonnet"
+ },
+ "N3-ckpt|1565e92651e4c0ca": {
+  "correct": true,
+  "reason": "Covers all four key points, and its details are consistent.",
+  "model": "sonnet"
+ },
+ "N3-ckpt|d51fb89fa5207ba1": {
+  "correct": true,
+  "reason": "Covers all four key points and explains the always_save_checkpoint=False case.",
+  "model": "sonnet"
+ },
+ "N3-ckpt|04aa48573c5c8c49": {
+  "correct": true,
+  "reason": "Covers all four key points, and its details are consistent.",
+  "model": "sonnet"
+ },
+ "N3-ckpt|8a158f727d073510": {
+  "correct": true,
+  "reason": "Covers train.py, best_val_loss, always_save_checkpoint, and out/ckpt.pt.",
+  "model": "sonnet"
+ },
+ "N3-ckpt|42bbc3f23df48e8a": {
+  "correct": true,
+  "reason": "Covers all four key points, and its details are consistent.",
+  "model": "sonnet"
+ },
+ "N3-ckpt|278886a96273bc93": {
+  "correct": true,
+  "reason": "Covers all four key points, and its details are consistent.",
+  "model": "sonnet"
+ },
+ "N3-ckpt|56c033b9e3c9e597": {
+  "correct": true,
+  "reason": "Covers all four key points, and its details are consistent.",
+  "model": "sonnet"
+ },
+ "N3-ckpt|32b54a90a0a09732": {
+  "correct": true,
+  "reason": "Covers all four key points, and its details are consistent.",
+  "model": "sonnet"
+ },
+ "N3-ckpt|423e779d18518842": {
+  "correct": true,
+  "reason": "Covers all four key points, and its details are consistent.",
+  "model": "sonnet"
+ },
+ "N3-ckpt|70d31412f31ff40f": {
+  "correct": true,
+  "reason": "Covers train.py, val loss vs best_val_loss, always_save_checkpoint, and ckpt.pt.",
+  "model": "sonnet"
+ },
+ "N3-ckpt|b73bb39288c2025a": {
+  "correct": true,
+  "reason": "Covers train.py, validation loss improvement, always_save_checkpoint, and ckpt.pt.",
+  "model": "sonnet"
+ },
+ "N3-ckpt|af8e97847b653870": {
+  "correct": true,
+  "reason": "Covers all four key points, and its details are consistent.",
+  "model": "sonnet"
+ },
+ "N3-ckpt|b8003128f3210e7c": {
+  "correct": true,
+  "reason": "Covers all four key points, and its details are consistent.",
+  "model": "sonnet"
+ },
+ "N3-ckpt|f1bda761546e5af7": {
+  "correct": true,
+  "reason": "Covers all four key points, and its details are consistent.",
+  "model": "sonnet"
+ },
+ "N6-flash|ad60d77622cc9021": {
+  "correct": true,
+  "reason": "Names model.py and CausalSelfAttention, and correctly describes the hasattr check for scaled_dot_product_attention and the forward branch.",
+  "model": "sonnet"
+ },
+ "N6-flash|2451b54748d00222": {
+  "correct": true,
+  "reason": "Covers model.py, CausalSelfAttention and the scaled_dot_product_attention hasattr check, and describes both branches correctly.",
+  "model": "sonnet"
+ },
+ "N6-flash|f820458ffe6cee7e": {
+  "correct": true,
+  "reason": "Covers all key points and correctly describes the version check and both paths.",
+  "model": "sonnet"
+ },
+ "N6-flash|3b7e5b453098aa62": {
+  "correct": true,
+  "reason": "Covers all key points; the flash flag and the fused and manual paths are accurate.",
+  "model": "sonnet"
+ },
+ "N6-flash|d3549c06a140e770": {
+  "correct": true,
+  "reason": "Covers all key points and describes the flash flag and both branches correctly.",
+  "model": "sonnet"
+ },
+ "N6-flash|9f92860ad30763e1": {
+  "correct": true,
+  "reason": "Covers all key points; the description is accurate.",
+  "model": "sonnet"
+ },
+ "N6-flash|767ddc018678414a": {
+  "correct": true,
+  "reason": "Covers all key points; the description is accurate, and the link line number is only a minor detail.",
+  "model": "sonnet"
+ },
+ "N6-flash|1940792a35f6c1f7": {
+  "correct": true,
+  "reason": "Covers all key points; the description is accurate.",
+  "model": "sonnet"
+ },
+ "N6-flash|e25c22b376b38f28": {
+  "correct": true,
+  "reason": "Covers all key points; the description is accurate.",
+  "model": "sonnet"
+ },
+ "N6-flash|13cc29b7eb9e5d77": {
+  "correct": true,
+  "reason": "Covers all key points; the description is accurate.",
+  "model": "sonnet"
+ },
+ "N6-flash|8bc66c34f8ac33cf": {
+  "correct": true,
+  "reason": "Covers all key points; the description is accurate.",
+  "model": "sonnet"
+ },
+ "N6-flash|09344eab81ca5070": {
+  "correct": true,
+  "reason": "Covers all key points; the description is accurate.",
+  "model": "sonnet"
+ },
+ "N6-flash|9f96e61fddf71980": {
+  "correct": true,
+  "reason": "Covers all key points; the description is accurate.",
+  "model": "sonnet"
+ },
+ "N6-flash|e196a6f67c6bae6e": {
+  "correct": true,
+  "reason": "Covers all key points; the description is accurate.",
+  "model": "sonnet"
+ },
+ "N6-flash|228b81185d16fa77": {
+  "correct": true,
+  "reason": "Covers all key points; the description is accurate.",
+  "model": "sonnet"
+ },
+ "N6-flash|2c9ff3192a10f5e7": {
+  "correct": true,
+  "reason": "Covers all key points; the description is accurate.",
+  "model": "sonnet"
+ },
+ "N6-flash|6dc9b32fcf821613": {
+  "correct": true,
+  "reason": "Covers all key points; the description is accurate.",
+  "model": "sonnet"
+ },
+ "N6-flash|7fdceac0776e503c": {
+  "correct": true,
+  "reason": "Covers all key points; the description is accurate.",
+  "model": "sonnet"
+ },
+ "N5-tying|08bc1a66c2127bae": {
+  "correct": true,
+  "reason": "Names model.py, wte and lm_head, and states they share one weight via the tying assignment in GPT.__init__.",
+  "model": "sonnet"
+ },
+ "N5-tying|4549992556ef995f": {
+  "correct": true,
+  "reason": "Correctly describes the weight tying wte.weight = lm_head.weight in model.py's GPT.__init__.",
+  "model": "sonnet"
+ },
+ "N5-tying|168c271d4d8ce392": {
+  "correct": true,
+  "reason": "Correctly identifies the weight tying in model.py between wte and lm_head.",
+  "model": "sonnet"
+ },
+ "N5-tying|e96abf31ac51d9d8": {
+  "correct": true,
+  "reason": "Covers model.py, wte and lm_head, and states they are tied through a shared parameter.",
+  "model": "sonnet"
+ },
+ "N5-tying|543fe4c1974e8ee4": {
+  "correct": true,
+  "reason": "Describes the tying accurately, and its extra details about init and the compile warning are consistent with the code.",
+  "model": "sonnet"
+ },
+ "N5-tying|15a9c6595b706227": {
+  "correct": true,
+  "reason": "Correctly describes the weight tying and cites the model.py line numbers accurately.",
+  "model": "sonnet"
+ },
+ "N5-tying|493c1ac2759d443f": {
+  "correct": true,
+  "reason": "Correctly describes tied weights between wte and lm_head in model.py.",
+  "model": "sonnet"
+ },
+ "N5-tying|a89f41da1e61b23c": {
+  "correct": true,
+  "reason": "Correct tying explanation, with a hedged note about the other functions it did not check.",
+  "model": "sonnet"
+ },
+ "N5-tying|7addbd4a808ec413": {
+  "correct": true,
+  "reason": "Correct tying explanation, and the get_num_params note is consistent with the code.",
+  "model": "sonnet"
+ },
+ "N5-tying|aa6d1af035142a61": {
+  "correct": true,
+  "reason": "Correctly describes the shared parameter between wte and lm_head in model.py.",
+  "model": "sonnet"
+ },
+ "N5-tying|92530290764d2d0a": {
+  "correct": true,
+  "reason": "Correctly identifies the weight tying assignment in model.py and how both layers use the matrix.",
+  "model": "sonnet"
+ },
+ "N5-tying|bf7bae18d42d4676": {
+  "correct": true,
+  "reason": "Correct tying explanation, and the init and parameter-count details are consistent with the code.",
+  "model": "sonnet"
+ },
+ "N5-tying|2d86775b34b316f3": {
+  "correct": true,
+  "reason": "Correct tying explanation, and the extra claims about the optimizer, parameter count and pretrained weights are accurate.",
+  "model": "sonnet"
+ },
+ "N5-tying|63d9fbd3ba7e63f9": {
+  "correct": true,
+  "reason": "Correctly describes the shared weight between wte and lm_head in model.py.",
+  "model": "sonnet"
+ },
+ "N5-tying|09761afd82eb3713": {
+  "correct": true,
+  "reason": "Correct tying explanation; the link line number points at the GPT class region, a minor issue.",
+  "model": "sonnet"
+ },
+ "N5-tying|d9db902713b54057": {
+  "correct": true,
+  "reason": "Correct tying explanation, with accurate details on the comment and the initialisation.",
+  "model": "sonnet"
+ },
+ "N5-tying|f1db18cb280cb0b9": {
+  "correct": true,
+  "reason": "Correct tying explanation covering model.py, wte and lm_head.",
+  "model": "sonnet"
+ },
+ "N5-tying|03ed7bd8f56e1a34": {
+  "correct": true,
+  "reason": "Correct tying explanation covering model.py, wte and lm_head, with accurate extra details.",
+  "model": "sonnet"
+ },
+ "N7-decay|32da7080f74ff944": {
+  "correct": true,
+  "reason": "Names model.py, configure_optimizers, dim()>=2 split, and AdamW, with consistent details.",
+  "model": "sonnet"
+ },
+ "N7-decay|4c2d9df0a49a5325": {
+  "correct": true,
+  "reason": "Covers all four key points: model.py, configure_optimizers, p.dim()>=2, and AdamW.",
+  "model": "sonnet"
+ },
+ "N7-decay|a733096e97c0272e": {
+  "correct": true,
+  "reason": "Covers all four key points: model.py, configure_optimizers, p.dim()>=2, and AdamW.",
+  "model": "sonnet"
+ },
+ "N7-decay|a9e8fe7f5f3c7286": {
+  "correct": true,
+  "reason": "Covers all four key points, and its extra claims about train.py, configurator and resume are plausible.",
+  "model": "sonnet"
+ },
+ "N7-decay|d19598598523a152": {
+  "correct": true,
+  "reason": "Says 'rank 2 or higher', which means dim()>=2, and also names model.py, configure_optimizers and AdamW.",
+  "model": "sonnet"
+ },
+ "N7-decay|77110d96506871c6": {
+  "correct": true,
+  "reason": "Covers all four key points: model.py, configure_optimizers, p.dim()>=2, and AdamW.",
+  "model": "sonnet"
+ },
+ "N7-decay|8ea29454eed50552": {
+  "correct": true,
+  "reason": "Says 'two or more dimensions' for the decay group, and names model.py, configure_optimizers and AdamW.",
+  "model": "sonnet"
+ },
+ "N7-decay|e9add111b2daf3dc": {
+  "correct": true,
+  "reason": "Says 'two or more dimensions' for the decay group, and names model.py, configure_optimizers and AdamW.",
+  "model": "sonnet"
+ },
+ "N7-decay|181f961e52d80a8a": {
+  "correct": true,
+  "reason": "Covers all four key points: model.py, configure_optimizers, p.dim()>=2, and AdamW.",
+  "model": "sonnet"
+ },
+ "N7-decay|d7908c6a81f9fd72": {
+  "correct": true,
+  "reason": "Says 'two or more dimensions' for the decay group, and names model.py, configure_optimizers and AdamW.",
+  "model": "sonnet"
+ },
+ "N7-decay|5accf280991cb478": {
+  "correct": true,
+  "reason": "Covers all four key points: model.py, configure_optimizers, p.dim()>=2, and AdamW.",
+  "model": "sonnet"
+ },
+ "N7-decay|b35a1609628c1af0": {
+  "correct": true,
+  "reason": "Covers all four key points: model.py, configure_optimizers, p.dim()>=2, and AdamW.",
+  "model": "sonnet"
+ },
+ "N7-decay|d50914d051ac7ea3": {
+  "correct": true,
+  "reason": "Covers all four key points: model.py, configure_optimizers, p.dim()>=2, and AdamW.",
+  "model": "sonnet"
+ },
+ "N7-decay|93671edef314cbbc": {
+  "correct": true,
+  "reason": "Covers all four key points: model.py, configure_optimizers, p.dim()>=2, and AdamW.",
+  "model": "sonnet"
+ },
+ "N7-decay|2564a0da7a25212f": {
+  "correct": true,
+  "reason": "Covers all four key points: model.py, configure_optimizers, p.dim()>=2, and AdamW.",
+  "model": "sonnet"
+ },
+ "N7-decay|e27b5e5d1893f3a4": {
+  "correct": true,
+  "reason": "Covers all four key points: model.py, configure_optimizers, p.dim()>=2, and AdamW.",
+  "model": "sonnet"
+ },
+ "N7-decay|6b4dc41f9f0332e4": {
+  "correct": true,
+  "reason": "Covers all four key points: model.py, configure_optimizers, p.dim()>=2, and AdamW.",
+  "model": "sonnet"
+ },
+ "N7-decay|ca306f76ec45fd3d": {
+  "correct": true,
+  "reason": "Covers all four key points: model.py, configure_optimizers, p.dim()>=2, and AdamW.",
+  "model": "sonnet"
+ },
+ "N8-generate|d7e1e3285a82df9d": {
+  "correct": true,
+  "reason": "Names model.py and GPT.generate, and describes temperature, top_k masking, softmax and torch.multinomial correctly.",
+  "model": "sonnet"
+ },
+ "N8-generate|e5a3c392e506a764": {
+  "correct": true,
+  "reason": "Covers model.py, generate, top_k and multinomial, and the description matches nanoGPT's generate.",
+  "model": "sonnet"
+ },
+ "N8-generate|ff234afbfcf3200f": {
+  "correct": true,
+  "reason": "Covers model.py, generate, top_k and multinomial, with accurate steps.",
+  "model": "sonnet"
+ },
+ "N8-generate|00abe38e5aac7f05": {
+  "correct": true,
+  "reason": "Gives the full generate loop in model.py with topk and multinomial, all accurate.",
+  "model": "sonnet"
+ },
+ "N8-generate|26b440f810b9442b": {
+  "correct": true,
+  "reason": "Accurate step-by-step account in model.py's generate, including topk and multinomial.",
+  "model": "sonnet"
+ },
+ "N8-generate|b83bc8ad2679857a": {
+  "correct": true,
+  "reason": "Accurate step-by-step account in model.py's generate, including topk and multinomial.",
+  "model": "sonnet"
+ },
+ "N8-generate|61905205e327591e": {
+  "correct": true,
+  "reason": "Accurate step-by-step account in model.py's generate, including topk and multinomial.",
+  "model": "sonnet"
+ },
+ "N8-generate|04994ff7b5bb5000": {
+  "correct": true,
+  "reason": "Names model.py and generate, and covers top_k masking and multinomial sampling.",
+  "model": "sonnet"
+ },
+ "N8-generate|16ddb602ac37ea90": {
+  "correct": true,
+  "reason": "Accurate step-by-step account in model.py's generate, including topk and multinomial.",
+  "model": "sonnet"
+ },
+ "N8-generate|5d4724c01ba0d044": {
+  "correct": true,
+  "reason": "Names model.py and GPT.generate, and covers top_k and multinomial.",
+  "model": "sonnet"
+ },
+ "N8-generate|8dc455bc616618d4": {
+  "correct": true,
+  "reason": "Names model.py and GPT.generate, and covers top_k and multinomial.",
+  "model": "sonnet"
+ },
+ "N8-generate|c41a91ab60eea459": {
+  "correct": true,
+  "reason": "Names model.py and GPT.generate, and covers top_k and multinomial.",
+  "model": "sonnet"
+ },
+ "N8-generate|c4569836e290fc2b": {
+  "correct": true,
+  "reason": "Accurate step-by-step account in model.py's generate, including topk and multinomial.",
+  "model": "sonnet"
+ },
+ "N8-generate|f403f48f7119736d": {
+  "correct": true,
+  "reason": "Covers model.py, generate, top_k and multinomial. The claim that the lm_head runs only at the last position at inference is correct.",
+  "model": "sonnet"
+ },
+ "N8-generate|d66e660aefa94b06": {
+  "correct": true,
+  "reason": "Accurate step-by-step account in model.py's generate, including topk and multinomial.",
+  "model": "sonnet"
+ },
+ "N8-generate|a41746286e44d1ef": {
+  "correct": true,
+  "reason": "Accurate account in model.py's generate, including topk and multinomial.",
+  "model": "sonnet"
+ },
+ "N8-generate|ebce354f2a2f42b5": {
+  "correct": true,
+  "reason": "Accurate account in model.py's generate, including topk and multinomial.",
+  "model": "sonnet"
+ },
+ "N8-generate|5f23728518c43448": {
+  "correct": true,
+  "reason": "Names model.py and GPT.generate, and covers top_k and multinomial.",
+  "model": "sonnet"
+ },
+ "N9-batch|6b5b9f1722a624a1": {
+  "correct": true,
+  "reason": "Names train.py, get_batch and np.memmap, and the details match nanoGPT.",
+  "model": "sonnet"
+ },
+ "N9-batch|8019a7e8de14992a": {
+  "correct": true,
+  "reason": "Names train.py:get_batch and np.memmap, and the call sites it gives are plausible.",
+  "model": "sonnet"
+ },
+ "N9-batch|33cf4bc56b856a44": {
+  "correct": true,
+  "reason": "Names train.py, get_batch and np.memmap, and the details are accurate.",
+  "model": "sonnet"
+ },
+ "N9-batch|388871761d7a2361": {
+  "correct": true,
+  "reason": "Names train.py, get_batch and np.memmap, and the details are accurate.",
+  "model": "sonnet"
+ },
+ "N9-batch|6b2bbaaaa00942b8": {
+  "correct": true,
+  "reason": "Names train.py and get_batch and describes a NumPy memory map, which is the memmap point. The loop description is accurate.",
+  "model": "sonnet"
+ },
+ "N9-batch|4a9a28a22a83cb29": {
+  "correct": true,
+  "reason": "Names train.py and get_batch and describes a NumPy memory map, with accurate details.",
+  "model": "sonnet"
+ },
+ "N9-batch|8db1655fe7b1ff2f": {
+  "correct": true,
+  "reason": "Names train.py and get_batch and describes a NumPy memory map, with accurate details.",
+  "model": "sonnet"
+ },
+ "N9-batch|d3bc8732243824c8": {
+  "correct": true,
+  "reason": "Names train.py and get_batch and describes a NumPy memory map, with accurate details.",
+  "model": "sonnet"
+ },
+ "N9-batch|1d635dbb0123df1f": {
+  "correct": true,
+  "reason": "Names train.py and get_batch and describes a NumPy memory map, with accurate details.",
+  "model": "sonnet"
+ },
+ "N9-batch|6e45ab2d4bbdd31e": {
+  "correct": true,
+  "reason": "Names train.py, get_batch and np.memmap, and the details are accurate.",
+  "model": "sonnet"
+ },
+ "N9-batch|fc4ef06ea184167f": {
+  "correct": true,
+  "reason": "Names train.py and get_batch and describes a NumPy memory map, with accurate details.",
+  "model": "sonnet"
+ },
+ "N9-batch|26408445e5d8949e": {
+  "correct": true,
+  "reason": "Names train.py, get_batch and np.memmap, and the details are accurate.",
+  "model": "sonnet"
+ },
+ "N9-batch|bc66e3b5116be94b": {
+  "correct": true,
+  "reason": "Names train.py and get_batch and describes a NumPy memory map, with accurate details.",
+  "model": "sonnet"
+ },
+ "N9-batch|957da4fcfbbdb413": {
+  "correct": true,
+  "reason": "Names train.py, get_batch and np.memmap, and the details are accurate.",
+  "model": "sonnet"
+ },
+ "N9-batch|36a0adc96cb6f374": {
+  "correct": true,
+  "reason": "Names train.py, get_batch and np.memmap, and the details are accurate.",
+  "model": "sonnet"
+ },
+ "N9-batch|e48c9d98add83c4f": {
+  "correct": true,
+  "reason": "Names train.py:get_batch and describes a NumPy memory map, with accurate details.",
+  "model": "sonnet"
+ },
+ "N9-batch|f91edc004ca83fc4": {
+  "correct": true,
+  "reason": "Names train.py and get_batch and describes a NumPy memory map, with accurate details.",
+  "model": "sonnet"
+ },
+ "N9-batch|bcc950961208550f": {
+  "correct": true,
+  "reason": "Names train.py, get_batch and np.memmap, and the details are accurate. It says plainly what it didn't check.",
+  "model": "sonnet"
+ },
+ "N10-config|cb441f47ca6099cc": {
+  "correct": true,
+  "reason": "Names configurator.py, exec() and globals(), and its description matches the code.",
+  "model": "sonnet"
+ },
+ "N10-config|685c5f5c5e0d7ab2": {
+  "correct": true,
+  "reason": "Names configurator.py and exec(), and describes updating existing globals. The behavior it describes is accurate.",
+  "model": "sonnet"
+ },
+ "N10-config|3ce55f79d6ab5408": {
+  "correct": true,
+  "reason": "Covers configurator.py, exec and the globals namespace, and the details match the code.",
+  "model": "sonnet"
+ },
+ "N10-config|6abe64a30e5efe2b": {
+  "correct": true,
+  "reason": "Covers configurator.py, exec and globals(), and the details match the code.",
+  "model": "sonnet"
+ },
+ "N10-config|f1376f0eb1d17207": {
+  "correct": true,
+  "reason": "Says train.py exec()s configurator.py in the same global namespace, and the override behavior is accurate.",
+  "model": "sonnet"
+ },
+ "N10-config|4ef1f651fb0eca64": {
+  "correct": true,
+  "reason": "Covers configurator.py, exec() and globals, and the behavior is accurate.",
+  "model": "sonnet"
+ },
+ "N10-config|ee7b927d7fd5c538": {
+  "correct": true,
+  "reason": "Covers configurator.py, exec() and globals, and the behavior is accurate.",
+  "model": "sonnet"
+ },
+ "N10-config|93e9c808d5f88468": {
+  "correct": true,
+  "reason": "Covers configurator.py, exec and globals(), and is accurate.",
+  "model": "sonnet"
+ },
+ "N10-config|fa50a9e42c603fb6": {
+  "correct": true,
+  "reason": "Covers configurator.py, exec and globals(), and is accurate, including the assert that the argument doesn't start with --.",
+  "model": "sonnet"
+ },
+ "N10-config|3f468475142a8f93": {
+  "correct": true,
+  "reason": "Covers configurator.py, exec() and the global namespace, and is accurate.",
+  "model": "sonnet"
+ },
+ "N10-config|dd5dc3d1f1820ff9": {
+  "correct": true,
+  "reason": "Covers configurator.py, exec and globals(), and is accurate.",
+  "model": "sonnet"
+ },
+ "N10-config|08dfdfa8f21bdd59": {
+  "correct": true,
+  "reason": "Covers configurator.py, exec() and globals, and correctly describes the config_keys filter.",
+  "model": "sonnet"
+ },
+ "N10-config|d47dc2e1b192a4f8": {
+  "correct": true,
+  "reason": "Covers configurator.py, exec() and globals, and the batch_size example (default 12, config 64, flag 32) is correct.",
+  "model": "sonnet"
+ },
+ "N10-config|3cecbae4c27da019": {
+  "correct": true,
+  "reason": "Covers configurator.py, exec and globals(), and is accurate.",
+  "model": "sonnet"
+ },
+ "N10-config|2ad1ec02c17ee9e9": {
+  "correct": true,
+  "reason": "Covers configurator.py, exec and globals(), and is accurate.",
+  "model": "sonnet"
+ },
+ "N10-config|89d0ee20ae6374cd": {
+  "correct": true,
+  "reason": "Covers configurator.py, exec() and globals, and is accurate.",
+  "model": "sonnet"
+ },
+ "N10-config|ac47de7ad48a229d": {
+  "correct": true,
+  "reason": "Covers configurator.py, exec and globals(), and is accurate.",
+  "model": "sonnet"
+ },
+ "N10-config|2ede9c457c059202": {
+  "correct": true,
+  "reason": "Covers configurator.py, exec and the global namespace/globals(), and is accurate.",
+  "model": "sonnet"
+ },
+ "H1-response|681e2cd8c0d0401c": {
+  "correct": true,
+  "reason": "Names src/response.ts, toResponse and prepareResponse, and the described flow is consistent.",
+  "model": "sonnet"
+ },
+ "H1-response|487329b39197e60f": {
+  "correct": true,
+  "reason": "Covers response.ts, toResponse and prepareResponse with a consistent flow.",
+  "model": "sonnet"
+ },
+ "H1-response|c27bc0881c74295f": {
+  "correct": true,
+  "reason": "Covers response.ts, toResponse and prepareResponse.",
+  "model": "sonnet"
+ },
+ "H1-response|25870d69bd43bfb8": {
+  "correct": true,
+  "reason": "Covers response.ts, toResponse and prepareResponse.",
+  "model": "sonnet"
+ },
+ "H1-response|a61ae61ab936ea70": {
+  "correct": true,
+  "reason": "Covers response.ts, toResponse and prepareResponse.",
+  "model": "sonnet"
+ },
+ "H1-response|864dcd62df2f674f": {
+  "correct": true,
+  "reason": "Covers response.ts, toResponse and prepareResponse.",
+  "model": "sonnet"
+ },
+ "H1-response|2db9f9211e18b0f8": {
+  "correct": true,
+  "reason": "Covers response.ts, toResponse and prepareResponse in detail.",
+  "model": "sonnet"
+ },
+ "H1-response|9d624bd33c499225": {
+  "correct": true,
+  "reason": "Covers response.ts, toResponse and prepareResponse.",
+  "model": "sonnet"
+ },
+ "H1-response|1b2ab2632194cdb3": {
+  "correct": true,
+  "reason": "Covers response.ts, toResponse and prepareResponse in detail.",
+  "model": "sonnet"
+ },
+ "H1-response|96dbf830612c2968": {
+  "correct": true,
+  "reason": "Covers response.ts, toResponse and prepareResponse in detail.",
+  "model": "sonnet"
+ },
+ "H1-response|b6caf1310a4265d6": {
+  "correct": true,
+  "reason": "Covers response.ts, toResponse and prepareResponse.",
+  "model": "sonnet"
+ },
+ "H1-response|fddff4a8d6ef3b69": {
+  "correct": true,
+  "reason": "Covers response.ts, toResponse and prepareResponse.",
+  "model": "sonnet"
+ },
+ "H1-response|0f49dde1eca3d446": {
+  "correct": true,
+  "reason": "Covers response.ts, toResponse and prepareResponse.",
+  "model": "sonnet"
+ },
+ "H1-response|5400adefa5ef2808": {
+  "correct": true,
+  "reason": "Covers response.ts, toResponse and prepareResponse.",
+  "model": "sonnet"
+ },
+ "H1-response|0daa5904211c4afd": {
+  "correct": true,
+  "reason": "Covers response.ts, toResponse and prepareResponse.",
+  "model": "sonnet"
+ },
+ "H1-response|7d7da404a5115c26": {
+  "correct": true,
+  "reason": "Covers response.ts, toResponse and prepareResponse.",
+  "model": "sonnet"
+ },
+ "H1-response|47f16f8dbc2972f4": {
+  "correct": true,
+  "reason": "Covers response.ts, toResponse and prepareResponse in detail.",
+  "model": "sonnet"
+ },
+ "H1-response|0add3af3a6c23d3f": {
+  "correct": true,
+  "reason": "Covers response.ts, toResponse and prepareResponse in detail.",
+  "model": "sonnet"
+ },
+ "H2-throw|bb6a6de40a372b9d": {
+  "correct": true,
+  "reason": "Covers response.ts, toError and the generic 500, and its middleware note is consistent.",
+  "model": "sonnet"
+ },
+ "H2-throw|df540eb208d0a9c6": {
+  "correct": true,
+  "reason": "Names toError in response.ts and the 500 result, with the number special case.",
+  "model": "sonnet"
+ },
+ "H2-throw|638c5f25cec9d576": {
+  "correct": true,
+  "reason": "Covers all key points, and its onError middleware note is plausible.",
+  "model": "sonnet"
+ },
+ "H2-throw|d224c9fe7d291627": {
+  "correct": true,
+  "reason": "Covers toError in response.ts and the generic 500 with the thrown value kept as cause.",
+  "model": "sonnet"
+ },
+ "H2-throw|5eb3f41395dec777": {
+  "correct": true,
+  "reason": "Covers response.ts, toError and the 500, with accurate details.",
+  "model": "sonnet"
+ },
+ "H2-throw|c0ef8659c8f7e39d": {
+  "correct": true,
+  "reason": "Covers all three key points with accurate details.",
+  "model": "sonnet"
+ },
+ "H2-throw|b4ce066c2caa4250": {
+  "correct": true,
+  "reason": "Covers all key points and explains that nothing is read from the thrown value.",
+  "model": "sonnet"
+ },
+ "H2-throw|59d37b9687b8623f": {
+  "correct": true,
+  "reason": "Covers the key points, including the line reference to toError, and honestly flags one thing it didn't check.",
+  "model": "sonnet"
+ },
+ "H2-throw|53ccd39176e95e28": {
+  "correct": false,
+  "reason": "It says the middleware onError hook receives the raw thrown value. The middleware wraps it in an HTTPError first, so the hook gets the wrapped error.",
+  "model": "sonnet"
+ },
+ "H2-throw|28e33e786706d882": {
+  "correct": true,
+  "reason": "Covers all key points, and its description of the onError middleware wrapping is accurate.",
+  "model": "sonnet"
+ },
+ "H2-throw|aa8791c114ad4e95": {
+  "correct": true,
+  "reason": "Covers all key points and correctly says the onError middleware sees the wrapper.",
+  "model": "sonnet"
+ },
+ "H2-throw|47c05eab58dc9cc6": {
+  "correct": true,
+  "reason": "Covers response.ts, toError and the 500.",
+  "model": "sonnet"
+ },
+ "H2-throw|d667984774782cff": {
+  "correct": true,
+  "reason": "Covers response.ts, toError and the 500, with consistent details.",
+  "model": "sonnet"
+ },
+ "H2-throw|05ad3a911b6ab902": {
+  "correct": true,
+  "reason": "Covers all key points and honestly notes what it didn't read.",
+  "model": "sonnet"
+ },
+ "H2-throw|bd97f487ffad581b": {
+  "correct": true,
+  "reason": "Covers all key points, and its middleware note is consistent.",
+  "model": "sonnet"
+ },
+ "H2-throw|bcd801040c3dec67": {
+  "correct": true,
+  "reason": "Covers response.ts, toError and the 500 with accurate details.",
+  "model": "sonnet"
+ },
+ "H2-throw|880d36753f15dd40": {
+  "correct": true,
+  "reason": "Covers all key points and gives the expected JSON body.",
+  "model": "sonnet"
+ },
+ "H2-throw|11a9516202706f1a": {
+  "correct": true,
+  "reason": "Covers response.ts, toError and the 500.",
+  "model": "sonnet"
+ },
+ "H3-middleware|8049a4fb3f3137e4": {
+  "correct": true,
+  "reason": "Names src/h3.ts, createDispatcher and composeMiddleware, and its description of dispatch and caching is consistent.",
+  "model": "sonnet"
+ },
+ "H3-middleware|dfa52950c91e6178": {
+  "correct": true,
+  "reason": "Covers h3.ts, createDispatcher and composeMiddleware, and describes the caches accurately.",
+  "model": "sonnet"
+ },
+ "H3-middleware|33f78818386e4680": {
+  "correct": true,
+  "reason": "Covers h3.ts, createDispatcher and composeMiddleware, with the caching described correctly.",
+  "model": "sonnet"
+ },
+ "H3-middleware|e3b210c6a1e4ed67": {
+  "correct": true,
+  "reason": "Covers h3.ts, createDispatcher and composeMiddleware, with consistent caching claims.",
+  "model": "sonnet"
+ },
+ "H3-middleware|47736889114418f6": {
+  "correct": true,
+  "reason": "Covers all three key terms and a consistent description of the caches.",
+  "model": "sonnet"
+ },
+ "H3-middleware|2cbe10e3ea5e5479": {
+  "correct": true,
+  "reason": "Covers h3.ts, createDispatcher and composeMiddleware, with a consistent description.",
+  "model": "sonnet"
+ },
+ "H3-middleware|7fd62351efab198d": {
+  "correct": true,
+  "reason": "Mentions src/h3.ts, createDispatcher and composeMiddleware, and the caches described are plausible.",
+  "model": "sonnet"
+ },
+ "H3-middleware|1a90afe834fcb69a": {
+  "correct": true,
+  "reason": "Covers all three key terms and accurate caching details.",
+  "model": "sonnet"
+ },
+ "H3-middleware|c9e16b275fa7d0f7": {
+  "correct": true,
+  "reason": "Covers h3.ts, createDispatcher and composeMiddleware, with consistent caching claims.",
+  "model": "sonnet"
+ },
+ "H3-middleware|262aa94022098caf": {
+  "correct": true,
+  "reason": "Covers all three key points and describes the caches consistently.",
+  "model": "sonnet"
+ },
+ "H3-middleware|eec0a539cd6de93f": {
+  "correct": true,
+  "reason": "Covers all three key terms and a detailed, consistent dispatch and cache description.",
+  "model": "sonnet"
+ },
+ "H3-middleware|7c8f4ef772be1b03": {
+  "correct": true,
+  "reason": "Covers h3.ts, createDispatcher and composeMiddleware, with consistent caches.",
+  "model": "sonnet"
+ },
+ "H3-middleware|1765c0aa9222dfbd": {
+  "correct": true,
+  "reason": "Covers h3.ts, createDispatcher and composeMiddleware, with consistent caching claims.",
+  "model": "sonnet"
+ },
+ "H3-middleware|0cbb6dbf8f016f89": {
+  "correct": true,
+  "reason": "Covers all three key terms and describes the caches consistently.",
+  "model": "sonnet"
+ },
+ "H3-middleware|47f682a2048b574e": {
+  "correct": true,
+  "reason": "References src/h3.ts, createDispatcher and composeMiddleware, with accurate caching claims.",
+  "model": "sonnet"
+ },
+ "H3-middleware|16f987b31fa10bb3": {
+  "correct": true,
+  "reason": "Names h3.ts, createDispatcher and composeMiddleware. It admits it didn't open middleware.ts, but the claims are consistent.",
+  "model": "sonnet"
+ },
+ "H3-middleware|bf86c57be2b56950": {
+  "correct": true,
+  "reason": "Covers all three key terms and a consistent description of dispatch and caching.",
+  "model": "sonnet"
+ },
+ "H3-middleware|55eb61e0e5ecf19e": {
+  "correct": true,
+  "reason": "Covers h3.ts, createDispatcher and composeMiddleware, with consistent caches.",
+  "model": "sonnet"
+ },
+ "H4-body|82d0e18e23bb4347": {
+  "correct": true,
+  "reason": "Names body.ts and readBody, and says the parser comes from options.type, then Content-Type. It covers urlencoded and JSON.parse.",
+  "model": "sonnet"
+ },
+ "H4-body|39146abec0e39570": {
+  "correct": true,
+  "reason": "Covers type precedence, the formData opt-in, urlencoded detection and JSON.parse in body.ts, with no inconsistencies.",
+  "model": "sonnet"
+ },
+ "H4-body|8620a3cdb1114b36": {
+  "correct": true,
+  "reason": "Covers every key point (body.ts, readBody, urlencoded, JSON.parse) and the same flow as the other answers.",
+  "model": "sonnet"
+ },
+ "H4-body|774410e28a321e92": {
+  "correct": true,
+  "reason": "Covers every key point and describes the correct flow.",
+  "model": "sonnet"
+ },
+ "H4-body|0c3a51e68c077339": {
+  "correct": true,
+  "reason": "Covers every key point and describes the correct flow.",
+  "model": "sonnet"
+ },
+ "H4-body|62860fc8329fd622": {
+  "correct": true,
+  "reason": "Covers every key point and describes the correct flow.",
+  "model": "sonnet"
+ },
+ "H4-body|770d36447670fdb2": {
+  "correct": true,
+  "reason": "Covers every key point; the extra detail about collectEntries is consistent.",
+  "model": "sonnet"
+ },
+ "H4-body|517477c0eb8b7a1d": {
+  "correct": true,
+  "reason": "Covers every key point with the correct precedence and fallback.",
+  "model": "sonnet"
+ },
+ "H4-body|0888a7437d4238a5": {
+  "correct": true,
+  "reason": "Covers every key point with the correct precedence and fallback.",
+  "model": "sonnet"
+ },
+ "H4-body|f550624c5a74876b": {
+  "correct": true,
+  "reason": "Covers every key point; it says Request.text() where the others say event.req.text(), which is still correct.",
+  "model": "sonnet"
+ },
+ "H4-body|6068960fae2af987": {
+  "correct": true,
+  "reason": "Covers every key point and lists the order of checks correctly.",
+  "model": "sonnet"
+ },
+ "H4-body|734f4732f34dac7e": {
+  "correct": true,
+  "reason": "Covers every key point and describes the correct flow.",
+  "model": "sonnet"
+ },
+ "H4-body|32f3ce52459dadd4": {
+  "correct": true,
+  "reason": "Covers every key point and describes the correct flow.",
+  "model": "sonnet"
+ },
+ "H4-body|f9ca2146161a8549": {
+  "correct": true,
+  "reason": "Covers every key point with the correct fallback logic.",
+  "model": "sonnet"
+ },
+ "H4-body|a5f58068038efbd6": {
+  "correct": true,
+  "reason": "Covers every key point with the correct fallback logic.",
+  "model": "sonnet"
+ },
+ "H4-body|a29028b2323eec66": {
+  "correct": true,
+  "reason": "Covers every key point with the correct fallback logic.",
+  "model": "sonnet"
+ },
+ "H4-body|efcbd48d48cfd078": {
+  "correct": true,
+  "reason": "Covers every key point and describes the correct flow.",
+  "model": "sonnet"
+ },
+ "H4-body|53928f3efab62406": {
+  "correct": true,
+  "reason": "Covers every key point with the correct fallback logic.",
+  "model": "sonnet"
+ },
+ "H6-cors|04245ad0626eef4b": {
+  "correct": true,
+  "reason": "Names cors.ts, isPreflightRequest and handleCors, and describes the flow, which returns noContent with 204 by default.",
+  "model": "sonnet"
+ },
+ "H6-cors|0a875bc484206aa0": {
+  "correct": true,
+  "reason": "Covers cors.ts, isPreflightRequest and handleCors, with a consistent description of the header setup and noContent.",
+  "model": "sonnet"
+ },
+ "H6-cors|fb97ce1f4e2c90e4": {
+  "correct": true,
+  "reason": "Covers handleCors in cors.ts, isPreflightRequest, appendCorsPreflightHeaders and noContent(204).",
+  "model": "sonnet"
+ },
+ "H6-cors|f68d8cfd314cae6b": {
+  "correct": true,
+  "reason": "Names all three key terms and gives a consistent preflight flow.",
+  "model": "sonnet"
+ },
+ "H6-cors|95400f152071b6ea": {
+  "correct": true,
+  "reason": "Names all three key terms and gives a consistent flow.",
+  "model": "sonnet"
+ },
+ "H6-cors|c8445f446a1763b6": {
+  "correct": true,
+  "reason": "Names all three key terms and gives an accurate step-by-step flow.",
+  "model": "sonnet"
+ },
+ "H6-cors|32695336bb4c59ff": {
+  "correct": true,
+  "reason": "Names all three key terms and gives an accurate flow.",
+  "model": "sonnet"
+ },
+ "H6-cors|d2acd56ceab4ea1c": {
+  "correct": true,
+  "reason": "Names all three key terms and gives an accurate flow.",
+  "model": "sonnet"
+ },
+ "H6-cors|931cb7df67d56020": {
+  "correct": true,
+  "reason": "Names all three key terms and gives an accurate flow.",
+  "model": "sonnet"
+ },
+ "H6-cors|7cfc62e0a457e3ab": {
+  "correct": true,
+  "reason": "Names all three key terms and gives a consistent flow.",
+  "model": "sonnet"
+ },
+ "H6-cors|a988228c5a86967c": {
+  "correct": true,
+  "reason": "Names all three key terms and gives a consistent flow.",
+  "model": "sonnet"
+ },
+ "H6-cors|03168a9fe23497e0": {
+  "correct": true,
+  "reason": "Names all three key terms and gives an accurate flow.",
+  "model": "sonnet"
+ },
+ "H6-cors|88c20c2b71ca8695": {
+  "correct": true,
+  "reason": "Names all three key terms and gives an accurate flow.",
+  "model": "sonnet"
+ },
+ "H6-cors|7516d7381b6f79ee": {
+  "correct": true,
+  "reason": "Names all three key terms and gives a consistent flow.",
+  "model": "sonnet"
+ },
+ "H6-cors|00f5493b94699176": {
+  "correct": true,
+  "reason": "Names all three key terms and gives a consistent flow.",
+  "model": "sonnet"
+ },
+ "H6-cors|a2923ce28a66169d": {
+  "correct": true,
+  "reason": "Names all three key terms and gives a consistent flow.",
+  "model": "sonnet"
+ },
+ "H6-cors|9ea2df4579e3dca2": {
+  "correct": true,
+  "reason": "Names cors.ts, isPreflightRequest and handleCors and describes the flow correctly. It says it didn't read the rules handler, but the core answer is complete.",
+  "model": "sonnet"
+ },
+ "H6-cors|b812a7785fd133dc": {
+  "correct": true,
+  "reason": "Names handleCors, cors.ts and isPreflightRequest and describes the flow accurately.",
+  "model": "sonnet"
+ },
+ "H5-session|0991f3445c1b9a6b": {
+  "correct": true,
+  "reason": "Names session.ts, sealSession and the iron-crypto seal (AES-CBC plus HMAC), with details consistent with the code.",
+  "model": "sonnet"
+ },
+ "H5-session|2bf7208ac44d8a40": {
+  "correct": true,
+  "reason": "Covers session.ts, sealSession and the Iron-style seal in iron-crypto.ts, with accurate details.",
+  "model": "sonnet"
+ },
+ "H5-session|03ac3265a236e3dc": {
+  "correct": true,
+  "reason": "Covers session.ts, sealSession and iron-crypto.ts seal/unseal. The cookie-defaults file path is slightly uncertain but not material.",
+  "model": "sonnet"
+ },
+ "H5-session|ca7933c61f20ca29": {
+  "correct": true,
+  "reason": "Covers session.ts, sealSession, and the Iron-style seal in iron-crypto.ts.",
+  "model": "sonnet"
+ },
+ "H5-session|7b1678fa118c1e07": {
+  "correct": true,
+  "reason": "Covers session.ts, sealSession, and the Iron-style seal in iron-crypto.ts.",
+  "model": "sonnet"
+ },
+ "H5-session|3de16446a741a197": {
+  "correct": true,
+  "reason": "Covers session.ts, sealSession, and the Iron-style seal in iron-crypto.ts.",
+  "model": "sonnet"
+ },
+ "H5-session|222c3eb16e7a516d": {
+  "correct": true,
+  "reason": "Covers session.ts, sealSession, and the Iron-style seal in iron-crypto.ts.",
+  "model": "sonnet"
+ },
+ "H5-session|c53b3c65b26b3d17": {
+  "correct": true,
+  "reason": "Covers session.ts, sealSession, and iron-crypto.ts seal/unseal.",
+  "model": "sonnet"
+ },
+ "H5-session|cfe7f4d675cf938e": {
+  "correct": true,
+  "reason": "Covers session.ts, sealSession, and the Iron-style seal in iron-crypto.ts.",
+  "model": "sonnet"
+ },
+ "H5-session|d7a635e01065652a": {
+  "correct": true,
+  "reason": "Covers session.ts, sealSession, and the iron-style seal in iron-crypto.ts.",
+  "model": "sonnet"
+ },
+ "H5-session|fa0340f515c0a766": {
+  "correct": true,
+  "reason": "Covers session.ts, sealSession, and iron-crypto.ts seal.",
+  "model": "sonnet"
+ },
+ "H5-session|3f2cde82df535c2e": {
+  "correct": true,
+  "reason": "Covers session.ts, sealSession, and iron-crypto.ts seal.",
+  "model": "sonnet"
+ },
+ "H5-session|8ff46b47c793d454": {
+  "correct": true,
+  "reason": "Covers session.ts, sealSession, and iron-crypto.ts seal.",
+  "model": "sonnet"
+ },
+ "H5-session|a4ad159197fc2924": {
+  "correct": true,
+  "reason": "Covers session.ts, sealSession, and iron-crypto.ts seal.",
+  "model": "sonnet"
+ },
+ "H5-session|3bcca0156f784460": {
+  "correct": true,
+  "reason": "Covers session.ts, sealSession, and the Iron-style seal in iron-crypto.ts.",
+  "model": "sonnet"
+ },
+ "H5-session|1b356cfd9b942829": {
+  "correct": true,
+  "reason": "Covers session.ts, sealSession, and the Iron-style seal in iron-crypto.ts. The aes-128-ctr remark is slightly loose but not a clear error.",
+  "model": "sonnet"
+ },
+ "H5-session|62e7ad58768dc13c": {
+  "correct": true,
+  "reason": "Covers session.ts, sealSession, and iron-crypto.ts seal.",
+  "model": "sonnet"
+ },
+ "H5-session|27626d371ddb60a8": {
+  "correct": true,
+  "reason": "Covers session.ts, sealSession, and iron-crypto.ts seal.",
+  "model": "sonnet"
+ },
+ "H7-basic-auth|3665963e555d9442": {
+  "correct": true,
+  "reason": "Names src/utils/auth.ts, requireBasicAuth and timingSafeEqual, and the described flow is consistent with the others.",
+  "model": "sonnet"
+ },
+ "H7-basic-auth|cbb8d5ec3cca0984": {
+  "correct": true,
+  "reason": "Covers auth.ts, requireBasicAuth and timingSafeEqual, with a consistent description of the checks.",
+  "model": "sonnet"
+ },
+ "H7-basic-auth|5a9934d6960fb085": {
+  "correct": true,
+  "reason": "Covers auth.ts, requireBasicAuth and timingSafeEqual, with a consistent description.",
+  "model": "sonnet"
+ },
+ "H7-basic-auth|9623ce31d5c25cc4": {
+  "correct": true,
+  "reason": "Covers auth.ts, requireBasicAuth and timingSafeEqual, with a consistent description.",
+  "model": "sonnet"
+ },
+ "H7-basic-auth|6458efbc2edf4bdc": {
+  "correct": true,
+  "reason": "Covers auth.ts, requireBasicAuth and timingSafeEqual, with a consistent description.",
+  "model": "sonnet"
+ },
+ "H7-basic-auth|948f641167d26f5f": {
+  "correct": true,
+  "reason": "Covers auth.ts, requireBasicAuth and timingSafeEqual, with a consistent description.",
+  "model": "sonnet"
+ },
+ "H7-basic-auth|67badc0a37352877": {
+  "correct": true,
+  "reason": "Covers auth.ts, requireBasicAuth and timingSafeEqual, with a consistent description.",
+  "model": "sonnet"
+ },
+ "H7-basic-auth|a1d2a4dd73344f57": {
+  "correct": true,
+  "reason": "Covers auth.ts, requireBasicAuth and timingSafeEqual, with a consistent description.",
+  "model": "sonnet"
+ },
+ "H7-basic-auth|9b96664f9ea69ac5": {
+  "correct": true,
+  "reason": "Covers auth.ts, requireBasicAuth and timingSafeEqual, with a consistent description.",
+  "model": "sonnet"
+ },
+ "H7-basic-auth|968f5aee9da47844": {
+  "correct": true,
+  "reason": "Covers auth.ts, requireBasicAuth and timingSafeEqual, with a consistent description.",
+  "model": "sonnet"
+ },
+ "H7-basic-auth|be164f245fafb693": {
+  "correct": true,
+  "reason": "Covers auth.ts, requireBasicAuth and timingSafeEqual, with a consistent description.",
+  "model": "sonnet"
+ },
+ "H7-basic-auth|87724d80574353a7": {
+  "correct": true,
+  "reason": "Covers auth.ts, requireBasicAuth and timingSafeEqual, with a consistent description.",
+  "model": "sonnet"
+ },
+ "H7-basic-auth|1583eb894fb088a4": {
+  "correct": true,
+  "reason": "Covers auth.ts, requireBasicAuth and timingSafeEqual, with a consistent description.",
+  "model": "sonnet"
+ },
+ "H7-basic-auth|5fef7c513c97e6ca": {
+  "correct": true,
+  "reason": "Covers auth.ts, requireBasicAuth and timingSafeEqual, with a consistent description.",
+  "model": "sonnet"
+ },
+ "H7-basic-auth|dac451dafbb1f202": {
+  "correct": true,
+  "reason": "Covers auth.ts, requireBasicAuth and timingSafeEqual, with a consistent description.",
+  "model": "sonnet"
+ },
+ "H7-basic-auth|7d4aef0caf5cb38d": {
+  "correct": true,
+  "reason": "Covers auth.ts, requireBasicAuth and timingSafeEqual, with a consistent description.",
+  "model": "sonnet"
+ },
+ "H7-basic-auth|e4806597b48270ab": {
+  "correct": true,
+  "reason": "Covers auth.ts, requireBasicAuth and timingSafeEqual, with a consistent description.",
+  "model": "sonnet"
+ },
+ "H7-basic-auth|6730a691c9e4420a": {
+  "correct": true,
+  "reason": "Covers auth.ts, requireBasicAuth and timingSafeEqual, with a consistent description.",
+  "model": "sonnet"
+ },
+ "H8-chunked|1147c94c4511277d": {
+  "correct": true,
+  "reason": "Names cookie.ts, setChunkedCookie and getChunkedCookie, and describes the marker and numbered chunks correctly.",
+  "model": "sonnet"
+ },
+ "H8-chunked|cd8a81849457edc9": {
+  "correct": true,
+  "reason": "Names cookie.ts, setChunkedCookie and getChunkedCookie, with a consistent description of the write and read.",
+  "model": "sonnet"
+ },
+ "H8-chunked|8a865142e65603fd": {
+  "correct": true,
+  "reason": "Names cookie.ts, setChunkedCookie and getChunkedCookie, with an accurate description.",
+  "model": "sonnet"
+ },
+ "H8-chunked|68d1ada16ae26770": {
+  "correct": true,
+  "reason": "Names cookie.ts, setChunkedCookie and getChunkedCookie, and describes the split, marker and join correctly.",
+  "model": "sonnet"
+ },
+ "H8-chunked|707f83bcd9050921": {
+  "correct": true,
+  "reason": "Names cookie.ts, setChunkedCookie and getChunkedCookie, with an accurate description.",
+  "model": "sonnet"
+ },
+ "H8-chunked|4471df34a575e740": {
+  "correct": true,
+  "reason": "Names cookie.ts, setChunkedCookie and getChunkedCookie, plus the session usage.",
+  "model": "sonnet"
+ },
+ "H8-chunked|1f778e29ccb36f33": {
+  "correct": true,
+  "reason": "Names cookie.ts, setChunkedCookie and getChunkedCookie, with an accurate description.",
+  "model": "sonnet"
+ },
+ "H8-chunked|cb19a8f5505e6b91": {
+  "correct": true,
+  "reason": "Names cookie.ts, setChunkedCookie and getChunkedCookie, with an accurate description.",
+  "model": "sonnet"
+ },
+ "H8-chunked|3fb45ad10823b63c": {
+  "correct": true,
+  "reason": "Names cookie.ts, setChunkedCookie and getChunkedCookie, with an accurate description.",
+  "model": "sonnet"
+ },
+ "H8-chunked|950426212dcb0ec5": {
+  "correct": true,
+  "reason": "Names cookie.ts, setChunkedCookie and getChunkedCookie, with an accurate description.",
+  "model": "sonnet"
+ },
+ "H8-chunked|19bb19a094f08fa6": {
+  "correct": true,
+  "reason": "Names cookie.ts, setChunkedCookie and getChunkedCookie, with an accurate description.",
+  "model": "sonnet"
+ },
+ "H8-chunked|6a9222ed2eadcc47": {
+  "correct": true,
+  "reason": "Names cookie.ts, setChunkedCookie and getChunkedCookie, with an accurate description.",
+  "model": "sonnet"
+ },
+ "H8-chunked|36b368689085e5b8": {
+  "correct": true,
+  "reason": "Names cookie.ts, setChunkedCookie and getChunkedCookie, with an accurate description.",
+  "model": "sonnet"
+ },
+ "H8-chunked|f16b8a09d013a9be": {
+  "correct": true,
+  "reason": "Names cookie.ts, setChunkedCookie and getChunkedCookie, with an accurate description.",
+  "model": "sonnet"
+ },
+ "H8-chunked|e575eaa4bdf7a22b": {
+  "correct": true,
+  "reason": "Names cookie.ts, setChunkedCookie and getChunkedCookie, with an accurate description.",
+  "model": "sonnet"
+ },
+ "H8-chunked|f00602816c6992c8": {
+  "correct": true,
+  "reason": "Names cookie.ts, setChunkedCookie and getChunkedCookie, with an accurate description.",
+  "model": "sonnet"
+ },
+ "H8-chunked|10c51819c3481360": {
+  "correct": true,
+  "reason": "Names cookie.ts, setChunkedCookie and getChunkedCookie, with an accurate description.",
+  "model": "sonnet"
+ },
+ "H8-chunked|cd9de971aa0f8f99": {
+  "correct": true,
+  "reason": "Names cookie.ts, setChunkedCookie and getChunkedCookie, with an accurate description.",
+  "model": "sonnet"
+ },
+ "L1-cpu|637d54a9d08d1496": {
+  "correct": true,
+  "reason": "Names container_stats.go, CalculateContainerCPUPercentage and PrecpuStats/SystemCPUUsage, and the formula and no-core-multiplier note match the code.",
+  "model": "sonnet"
+ },
+ "L1-cpu|bb2494de25730099": {
+  "correct": true,
+  "reason": "Gives the correct file, function, PrecpuStats/SystemCPUUsage deltas and formula.",
+  "model": "sonnet"
+ },
+ "L1-cpu|04028c997769a437": {
+  "correct": true,
+  "reason": "Gives the correct file, function and PrecpuStats-based deltas.",
+  "model": "sonnet"
+ },
+ "L1-cpu|5ba71b938a1e041b": {
+  "correct": true,
+  "reason": "All key terms are present and the formula, NaN handling and comment-vs-code mismatch are accurate.",
+  "model": "sonnet"
+ },
+ "L1-cpu|2ba7a688e0b9b66b": {
+  "correct": true,
+  "reason": "All key terms are present and the formula and NaN handling are correct.",
+  "model": "sonnet"
+ },
+ "L1-cpu|a2ab0f3eed3d5339": {
+  "correct": true,
+  "reason": "Has all key terms and a correct formula; the NaN, infinity and test details are consistent.",
+  "model": "sonnet"
+ },
+ "L1-cpu|003129a88756d9af": {
+  "correct": true,
+  "reason": "Has all key terms and the correct formula.",
+  "model": "sonnet"
+ },
+ "L1-cpu|81cd2e9705dc2260": {
+  "correct": true,
+  "reason": "Has all key terms and the correct formula and NaN handling.",
+  "model": "sonnet"
+ },
+ "L1-cpu|758dfdf9d9cb6dc0": {
+  "correct": true,
+  "reason": "Has all key terms and the correct formula.",
+  "model": "sonnet"
+ },
+ "L1-cpu|031487b53c2e03d4": {
+  "correct": true,
+  "reason": "Has all key terms and the correct formula.",
+  "model": "sonnet"
+ },
+ "L1-cpu|cf7eed75f41c0ed5": {
+  "correct": true,
+  "reason": "Has all key terms and the correct formula.",
+  "model": "sonnet"
+ },
+ "L1-cpu|28de9e4d5d7def0d": {
+  "correct": true,
+  "reason": "Has all key terms and the correct formula, and the test values are consistent.",
+  "model": "sonnet"
+ },
+ "L1-cpu|8bf7144ddb4c8267": {
+  "correct": true,
+  "reason": "Has all key terms and the correct formula.",
+  "model": "sonnet"
+ },
+ "L1-cpu|aacefb60ce45834e": {
+  "correct": true,
+  "reason": "Has all key terms and the correct formula.",
+  "model": "sonnet"
+ },
+ "L1-cpu|4eefa3e46c52f2f6": {
+  "correct": true,
+  "reason": "Has all key terms, the correct formula and a correct test example.",
+  "model": "sonnet"
+ },
+ "L1-cpu|11cc3f332a3894db": {
+  "correct": true,
+  "reason": "Has all key terms and the correct formula.",
+  "model": "sonnet"
+ },
+ "L1-cpu|b74f07a82fed2b10": {
+  "correct": true,
+  "reason": "Has all key terms and the correct formula.",
+  "model": "sonnet"
+ },
+ "L1-cpu|fff73b406ede05e6": {
+  "correct": true,
+  "reason": "Has all key terms and the correct formula.",
+  "model": "sonnet"
+ },
+ "L2-stats|1048ba24a9d63f57": {
+  "correct": true,
+  "reason": "Names docker.go, CreateClientStatMonitor and appendStats with an accurate description of collection and trimming.",
+  "model": "sonnet"
+ },
+ "L2-stats|4a28cc4f149950e2": {
+  "correct": true,
+  "reason": "Covers all three key points, and the description matches the code.",
+  "model": "sonnet"
+ },
+ "L2-stats|97386240c2cc6033": {
+  "correct": true,
+  "reason": "Covers docker.go, CreateClientStatMonitor and appendStats accurately.",
+  "model": "sonnet"
+ },
+ "L2-stats|9f05cfce6292692e": {
+  "correct": true,
+  "reason": "Covers all key points, and the claims are consistent with the code.",
+  "model": "sonnet"
+ },
+ "L2-stats|7139003f8c5e6789": {
+  "correct": true,
+  "reason": "Covers all key points, and the claims are consistent with the code.",
+  "model": "sonnet"
+ },
+ "L2-stats|dddf3824ae966551": {
+  "correct": true,
+  "reason": "Covers all key points, and the claims are consistent with the code.",
+  "model": "sonnet"
+ },
+ "L2-stats|a206321c6645d554": {
+  "correct": true,
+  "reason": "Covers all key points with an accurate description.",
+  "model": "sonnet"
+ },
+ "L2-stats|2c8529e89c10dcbc": {
+  "correct": true,
+  "reason": "Covers all key points with an accurate description.",
+  "model": "sonnet"
+ },
+ "L2-stats|90bb613efd7b592a": {
+  "correct": true,
+  "reason": "Covers all key points with an accurate description.",
+  "model": "sonnet"
+ },
+ "L2-stats|93e73446e3bb3095": {
+  "correct": true,
+  "reason": "Covers all key points with an accurate description.",
+  "model": "sonnet"
+ },
+ "L2-stats|e746b407fc6edc59": {
+  "correct": true,
+  "reason": "Covers all key points with an accurate description.",
+  "model": "sonnet"
+ },
+ "L2-stats|66bb084ca9317e3b": {
+  "correct": true,
+  "reason": "Covers all key points with an accurate description.",
+  "model": "sonnet"
+ },
+ "L2-stats|40443bfac0377a4d": {
+  "correct": true,
+  "reason": "Covers all key points with an accurate description.",
+  "model": "sonnet"
+ },
+ "L2-stats|70e2874a68e9af27": {
+  "correct": true,
+  "reason": "Covers all key points with an accurate description.",
+  "model": "sonnet"
+ },
+ "L2-stats|13cb3a63d154bc81": {
+  "correct": true,
+  "reason": "Covers all key points with an accurate description.",
+  "model": "sonnet"
+ },
+ "L2-stats|b81594f18b5738cb": {
+  "correct": true,
+  "reason": "Covers all key points with an accurate description.",
+  "model": "sonnet"
+ },
+ "L2-stats|8123e7d8d16d354e": {
+  "correct": false,
+  "reason": "It says the default MaxDuration is five minutes, but the default is three minutes.",
+  "model": "sonnet"
+ },
+ "L2-stats|fd3f6acf11c867df": {
+  "correct": true,
+  "reason": "Covers all key points, and the three-minute default is correct.",
+  "model": "sonnet"
+ },
+ "H9-static|ef1905ebf82f8ba0": {
+  "correct": true,
+  "reason": "Covers static.ts, serveStatic and parseAcceptEncoding, and the ranking and candidate lookup match the expected behavior.",
+  "model": "sonnet"
+ },
+ "H9-static|6aa8b1a9c1548ea6": {
+  "correct": true,
+  "reason": "Covers all three key terms and describes the parse, candidate list and first-hit lookup consistently.",
+  "model": "sonnet"
+ },
+ "H9-static|b2b414baf13ae254": {
+  "correct": true,
+  "reason": "Names the file, serveStatic and parseAcceptEncoding, and gives a consistent account of ranking and lookup.",
+  "model": "sonnet"
+ },
+ "H9-static|cea8766475274004": {
+  "correct": true,
+  "reason": "Covers all key terms and accurately describes parsing, candidate building and the first match.",
+  "model": "sonnet"
+ },
+ "H9-static|90fe2eb944ef8713": {
+  "correct": true,
+  "reason": "Covers all key terms and gives an accurate, detailed description.",
+  "model": "sonnet"
+ },
+ "H9-static|2aace13ea6cea46a": {
+  "correct": true,
+  "reason": "Covers all key terms with a consistent description.",
+  "model": "sonnet"
+ },
+ "H9-static|0239a308b6d459a2": {
+  "correct": true,
+  "reason": "Covers all key terms with a consistent description.",
+  "model": "sonnet"
+ },
+ "H9-static|68196e7048f16d15": {
+  "correct": true,
+  "reason": "Covers all key terms with a consistent description, including the WEIGHT_RE check.",
+  "model": "sonnet"
+ },
+ "H9-static|253355f997ce48ca": {
+  "correct": true,
+  "reason": "Covers all key terms with a consistent description.",
+  "model": "sonnet"
+ },
+ "H9-static|111ce0e8b6ab9a1f": {
+  "correct": true,
+  "reason": "Covers all key terms with a consistent description.",
+  "model": "sonnet"
+ },
+ "H9-static|6bc36328b7031ceb": {
+  "correct": true,
+  "reason": "Covers all key terms with a consistent description.",
+  "model": "sonnet"
+ },
+ "H9-static|c6d76ea0b61357b8": {
+  "correct": true,
+  "reason": "Covers all key terms with a consistent description.",
+  "model": "sonnet"
+ },
+ "H9-static|2aecd42c949dd0f7": {
+  "correct": true,
+  "reason": "Covers all key terms with a consistent description.",
+  "model": "sonnet"
+ },
+ "H9-static|73b79d19df919cd6": {
+  "correct": true,
+  "reason": "Covers all key terms with a consistent description.",
+  "model": "sonnet"
+ },
+ "H9-static|77fc33eeb68166ab": {
+  "correct": true,
+  "reason": "Covers all key terms with a consistent description.",
+  "model": "sonnet"
+ },
+ "H9-static|f8b1b93f4aece177": {
+  "correct": true,
+  "reason": "Covers all key terms with a consistent description.",
+  "model": "sonnet"
+ },
+ "H9-static|f90abc4c76cdbb22": {
+  "correct": true,
+  "reason": "Covers all key terms with a consistent description.",
+  "model": "sonnet"
+ },
+ "H9-static|8fa5c4770853bfd6": {
+  "correct": true,
+  "reason": "Covers all key terms with a consistent description.",
+  "model": "sonnet"
+ },
+ "H10-proxy|bf2b3009160ea8df": {
+  "correct": true,
+  "reason": "Names proxy.ts, proxyRequest and getProxyRequestHeaders as the decision point, and its details match the other answers.",
+  "model": "sonnet"
+ },
+ "H10-proxy|8f95f437d9929b97": {
+  "correct": true,
+  "reason": "Names proxyRequest calling getProxyRequestHeaders in src/utils/proxy.ts, with a consistent exclusion list.",
+  "model": "sonnet"
+ },
+ "H10-proxy|5f2b11172e44a18b": {
+  "correct": true,
+  "reason": "Places the decision in getProxyRequestHeaders in src/utils/proxy.ts, called by proxyRequest, with a consistent denylist and overrides.",
+  "model": "sonnet"
+ },
+ "H10-proxy|73d3f4dd22dd5eaa": {
+  "correct": true,
+  "reason": "Identifies proxy.ts, proxyRequest and getProxyRequestHeaders as the decision point, with accurate rules.",
+  "model": "sonnet"
+ },
+ "H10-proxy|a4ce9692d07b2f70": {
+  "correct": true,
+  "reason": "Names getProxyRequestHeaders in src/utils/proxy.ts as the decider for what proxyRequest forwards, with accurate rules.",
+  "model": "sonnet"
+ },
+ "H10-proxy|a4ef49f8784f2499": {
+  "correct": true,
+  "reason": "Covers proxyRequest, getProxyRequestHeaders and src/utils/proxy.ts, with accurate details.",
+  "model": "sonnet"
+ },
+ "H10-proxy|1658b95afd668142": {
+  "correct": true,
+  "reason": "Cites proxyRequest and getProxyRequestHeaders in src/utils/proxy.ts, with a consistent denylist and options.",
+  "model": "sonnet"
+ },
+ "H10-proxy|0cd22690d3160390": {
+  "correct": true,
+  "reason": "Cites getProxyRequestHeaders in src/utils/proxy.ts as the decider, called by proxyRequest, with accurate details.",
+  "model": "sonnet"
+ },
+ "H10-proxy|64819bef102d21ac": {
+  "correct": true,
+  "reason": "Names getProxyRequestHeaders in src/utils/proxy.ts and proxyRequest, with accurate rules.",
+  "model": "sonnet"
+ },
+ "H10-proxy|00b1a4edc3999947": {
+  "correct": true,
+  "reason": "Covers proxy.ts, proxyRequest and getProxyRequestHeaders, with accurate details.",
+  "model": "sonnet"
+ },
+ "H10-proxy|a5822752999c1926": {
+  "correct": true,
+  "reason": "Covers proxyRequest, getProxyRequestHeaders and src/utils/proxy.ts, with accurate details.",
+  "model": "sonnet"
+ },
+ "H10-proxy|4953dd46bbb7a0a5": {
+  "correct": true,
+  "reason": "Covers proxyRequest, getProxyRequestHeaders and src/utils/proxy.ts, with accurate details.",
+  "model": "sonnet"
+ },
+ "H10-proxy|673e9604c4fbda17": {
+  "correct": true,
+  "reason": "Names getProxyRequestHeaders in src/utils/proxy.ts as the decider, called by proxyRequest, with accurate rules.",
+  "model": "sonnet"
+ },
+ "H10-proxy|0b2b4ea68894081d": {
+  "correct": true,
+  "reason": "Names proxy.ts, proxyRequest and getProxyRequestHeaders, with accurate rules.",
+  "model": "sonnet"
+ },
+ "H10-proxy|844f50b5df74918a": {
+  "correct": true,
+  "reason": "Names getProxyRequestHeaders in src/utils/proxy.ts, called by proxyRequest, with accurate rules.",
+  "model": "sonnet"
+ },
+ "H10-proxy|2f400fc45f1735ff": {
+  "correct": true,
+  "reason": "Names getProxyRequestHeaders in src/utils/proxy.ts and proxyRequest, with accurate rules.",
+  "model": "sonnet"
+ },
+ "H10-proxy|b90257b6a27eb774": {
+  "correct": true,
+  "reason": "Covers proxyRequest, getProxyRequestHeaders and src/utils/proxy.ts, with accurate details.",
+  "model": "sonnet"
+ },
+ "H10-proxy|e2c63fca59a03f5e": {
+  "correct": true,
+  "reason": "Covers proxyRequest, getProxyRequestHeaders and src/utils/proxy.ts, with accurate details.",
+  "model": "sonnet"
+ },
+ "L5-events|97333a104adf32d7": {
+  "correct": true,
+  "reason": "Names gui.go, listenForEvents and Client.Events, and describes the event-driven refresh.",
+  "model": "sonnet"
+ },
+ "L5-events|bed63bf935d7458f": {
+  "correct": true,
+  "reason": "Covers gui.go, listenForEvents and Client.Events, with throttling and reconnect behaviour.",
+  "model": "sonnet"
+ },
+ "L5-events|5877ecc638b2760d": {
+  "correct": true,
+  "reason": "Covers gui.go, listenForEvents and Client.Events accurately.",
+  "model": "sonnet"
+ },
+ "L5-events|4ae41bae1540133c": {
+  "correct": true,
+  "reason": "Covers gui.go, listenForEvents and Client.Events, and notes what it didn't verify.",
+  "model": "sonnet"
+ },
+ "L5-events|c7a452b1142b0425": {
+  "correct": true,
+  "reason": "Names gui.go, listenForEvents and DockerCommand.Client.Events.",
+  "model": "sonnet"
+ },
+ "L5-events|0c148624030b5f75": {
+  "correct": true,
+  "reason": "Covers gui.go, listenForEvents and Client.Events, and adds the polling path.",
+  "model": "sonnet"
+ },
+ "L5-events|5467658a92f1d560": {
+  "correct": true,
+  "reason": "Covers gui.go, listenForEvents and Client.Events with correct reconnect details.",
+  "model": "sonnet"
+ },
+ "L5-events|3cc42086ea4cc066": {
+  "correct": true,
+  "reason": "Names gui.go, listenForEvents and Client.Events.",
+  "model": "sonnet"
+ },
+ "L5-events|f2393660115e7dc0": {
+  "correct": true,
+  "reason": "Covers gui.go, listenForEvents and Client.Events, plus the 1s timer.",
+  "model": "sonnet"
+ },
+ "L5-events|83f5cab5f6410d51": {
+  "correct": true,
+  "reason": "Names gui.go, listenForEvents and Client.Events.",
+  "model": "sonnet"
+ },
+ "L5-events|5fee951418960f69": {
+  "correct": true,
+  "reason": "Links gui.go and names listenForEvents and Client.Events.",
+  "model": "sonnet"
+ },
+ "L5-events|743cca7b6e9946db": {
+  "correct": true,
+  "reason": "Links gui.go and names listenForEvents and Client.Events.",
+  "model": "sonnet"
+ },
+ "L5-events|66bbb97fea5ea1b5": {
+  "correct": true,
+  "reason": "Names gui.go, listenForEvents and Client.Events.",
+  "model": "sonnet"
+ },
+ "L5-events|f3428fdcf50170e6": {
+  "correct": true,
+  "reason": "Covers gui.go, listenForEvents and Client.Events in detail.",
+  "model": "sonnet"
+ },
+ "L5-events|cf0b080786019fd8": {
+  "correct": true,
+  "reason": "Links gui.go and names listenForEvents and Client.Events.",
+  "model": "sonnet"
+ },
+ "L5-events|7eb2832199c7768c": {
+  "correct": true,
+  "reason": "Covers gui.go, listenForEvents and Client.Events.",
+  "model": "sonnet"
+ },
+ "L5-events|1fa73530eb705850": {
+  "correct": true,
+  "reason": "Covers gui.go, listenForEvents and Client.Events.",
+  "model": "sonnet"
+ },
+ "L5-events|259c813ff3b87eef": {
+  "correct": true,
+  "reason": "Names gui.go, listenForEvents and Client.Events.",
+  "model": "sonnet"
+ },
+ "L3-host|95fb36e3c188a4ad": {
+  "correct": true,
+  "reason": "Names docker.go, determineDockerHost, DOCKER_HOST and DOCKER_CONTEXT, and the precedence, SSH tunnel and re-read flow is accurate.",
+  "model": "sonnet"
+ },
+ "L3-host|47c4e9902544b15f": {
+  "correct": true,
+  "reason": "Covers all four key terms with the correct precedence and SSH tunnel handling.",
+  "model": "sonnet"
+ },
+ "L3-host|08afa0e72c7e1bb5": {
+  "correct": true,
+  "reason": "Covers all four key terms with the correct order and fallbacks.",
+  "model": "sonnet"
+ },
+ "L3-host|8e77ccdcdcf9c6db": {
+  "correct": true,
+  "reason": "Covers all four key terms; the flow described is accurate.",
+  "model": "sonnet"
+ },
+ "L3-host|81d5d2baac9819a8": {
+  "correct": true,
+  "reason": "Covers all four key terms; the flow described is accurate.",
+  "model": "sonnet"
+ },
+ "L3-host|e63c7b12562f2de2": {
+  "correct": true,
+  "reason": "Covers all four key terms; the flow described is accurate.",
+  "model": "sonnet"
+ },
+ "L3-host|52adfd1f6cf9888d": {
+  "correct": true,
+  "reason": "Covers all four key terms; the flow described is accurate.",
+  "model": "sonnet"
+ },
+ "L3-host|db2139f41e2b57e6": {
+  "correct": true,
+  "reason": "Covers all four key terms; the flow described is accurate.",
+  "model": "sonnet"
+ },
+ "L3-host|f26bc545c014f32f": {
+  "correct": true,
+  "reason": "Covers all four key terms and correctly notes DOCKER_HOST beats DOCKER_CONTEXT.",
+  "model": "sonnet"
+ },
+ "L3-host|5b2a82437373fdfc": {
+  "correct": true,
+  "reason": "Covers all four key terms; the flow described is accurate.",
+  "model": "sonnet"
+ },
+ "L3-host|c898694352d32f57": {
+  "correct": true,
+  "reason": "Covers all four key terms; the flow described is accurate.",
+  "model": "sonnet"
+ },
+ "L3-host|44fa7855ee2d2759": {
+  "correct": true,
+  "reason": "Covers all four key terms; the flow described is accurate.",
+  "model": "sonnet"
+ },
+ "L3-host|441179048e4ea0e4": {
+  "correct": true,
+  "reason": "Covers all four key terms; the flow described is accurate.",
+  "model": "sonnet"
+ },
+ "L3-host|b9262eee28605855": {
+  "correct": true,
+  "reason": "Covers all four key terms; the DOCKER_CONFIG mention is consistent with cliconfig.Dir.",
+  "model": "sonnet"
+ },
+ "L3-host|481601c3f442f906": {
+  "correct": true,
+  "reason": "Covers all four key terms; the flow described is accurate.",
+  "model": "sonnet"
+ },
+ "L3-host|e20a07c51c593e26": {
+  "correct": true,
+  "reason": "Covers all four key terms; the flow described is accurate.",
+  "model": "sonnet"
+ },
+ "L3-host|a3b22cef3a7ae8b0": {
+  "correct": true,
+  "reason": "Covers all four key terms; the flow described is accurate.",
+  "model": "sonnet"
+ },
+ "L3-host|ca015618e15c37a1": {
+  "correct": true,
+  "reason": "Covers all four key terms; the flow described is accurate.",
+  "model": "sonnet"
+ },
+ "L6-tasks|96d5c4da5275b932": {
+  "correct": true,
+  "reason": "Names pkg/tasks/tasks.go, TaskManager.NewTask calling currentTask.Stop(), which cancels the context and waits on notifyStopped.",
+  "model": "sonnet"
+ },
+ "L6-tasks|4def3beda2e2fe97": {
+  "correct": true,
+  "reason": "Cites tasks.go and NewTask calling currentTask.Stop, which cancels the context and blocks on notifyStopped.",
+  "model": "sonnet"
+ },
+ "L6-tasks|8fd2e3c185fa66eb": {
+  "correct": true,
+  "reason": "Covers tasks.go, NewTask and Stop, with the cancel and notifyStopped mechanism.",
+  "model": "sonnet"
+ },
+ "L6-tasks|cce6bc60fd922d7b": {
+  "correct": true,
+  "reason": "Links pkg/tasks/tasks.go, with NewTask calling Stop, which cancels the context and waits for the old task.",
+  "model": "sonnet"
+ },
+ "L6-tasks|380281447d1b4a21": {
+  "correct": true,
+  "reason": "Names tasks.go, NewTask and Stop, and describes the cancel and notifyStopped wait accurately.",
+  "model": "sonnet"
+ },
+ "L6-tasks|8db5b065c9091393": {
+  "correct": true,
+  "reason": "Gives tasks.go, NewTask and Stop (cancel plus waiting on notifyStopped); the ticker detail is a minor imprecision.",
+  "model": "sonnet"
+ },
+ "L6-tasks|f138358b5a231ed9": {
+  "correct": true,
+  "reason": "Covers tasks.go, NewTask and Stop with the cancel and wait mechanism.",
+  "model": "sonnet"
+ },
+ "L6-tasks|a452f7d6690f2abb": {
+  "correct": true,
+  "reason": "Names pkg/tasks/tasks.go, NewTask calling currentTask.Stop, which cancels the context and blocks on notifyStopped.",
+  "model": "sonnet"
+ },
+ "L6-tasks|318a1d5435ac1917": {
+  "correct": true,
+  "reason": "Cites tasks.go, NewTask and Stop with cancel and notifyStopped.",
+  "model": "sonnet"
+ },
+ "L6-tasks|0b26688582bde133": {
+  "correct": true,
+  "reason": "Covers tasks.go, NewTask and Stop cancelling the context and waiting.",
+  "model": "sonnet"
+ },
+ "L6-tasks|4a4698b0dfd669ac": {
+  "correct": true,
+  "reason": "Links tasks.go, NewTask and Task.Stop, with cancel and notifyStopped.",
+  "model": "sonnet"
+ },
+ "L6-tasks|bfddddd049edea23": {
+  "correct": true,
+  "reason": "Covers tasks.go, NewTask and Stop (cancel, then block on notifyStopped).",
+  "model": "sonnet"
+ },
+ "L6-tasks|ba7fbe8bd1b6c633": {
+  "correct": true,
+  "reason": "Covers tasks.go, NewTask and Stop with the cancel and wait mechanism.",
+  "model": "sonnet"
+ },
+ "L6-tasks|333dce1253fcd8c6": {
+  "correct": true,
+  "reason": "Names pkg/tasks/tasks.go, NewTask calling Stop, which cancels and waits on notifyStopped.",
+  "model": "sonnet"
+ },
+ "L6-tasks|f726f183917aa002": {
+  "correct": true,
+  "reason": "Covers tasks.go, NewTask and Stop with cancel and notifyStopped.",
+  "model": "sonnet"
+ },
+ "L6-tasks|19fab3d9d7efd1ac": {
+  "correct": true,
+  "reason": "Cites pkg/tasks/tasks.go, NewTask calling currentTask.Stop, which cancels and waits.",
+  "model": "sonnet"
+ },
+ "L6-tasks|9cca908a126de459": {
+  "correct": true,
+  "reason": "Names tasks.go, NewTask and Stop with the cancel and notifyStopped wait.",
+  "model": "sonnet"
+ },
+ "L6-tasks|70d7c51351e81523": {
+  "correct": true,
+  "reason": "Cites pkg/tasks/tasks.go, NewTask calling Task.Stop, which cancels the context and blocks on notifyStopped.",
+  "model": "sonnet"
+ },
+ "L4-config|376e6b6809eeb2c8": {
+  "correct": true,
+  "reason": "Names app_config.go, config.yml, GetDefaultConfig and loadUserConfig, and correctly describes the yaml.Unmarshal overlay onto the defaults.",
+  "model": "sonnet"
+ },
+ "L4-config|40b2e3f7beac9f90": {
+  "correct": true,
+  "reason": "Covers app_config.go, config.yml, loadUserConfigWithDefaults, loadUserConfig and GetDefaultConfig, with an accurate unmarshal-into-defaults description.",
+  "model": "sonnet"
+ },
+ "L4-config|44ffdd3c2c86d0c9": {
+  "correct": true,
+  "reason": "Covers every key term and correctly describes unmarshalling over the defaults and the WriteToUserConfig empty base.",
+  "model": "sonnet"
+ },
+ "L4-config|fa3667f00f07c44a": {
+  "correct": true,
+  "reason": "Covers every key term and gives an accurate overlay description of the merge.",
+  "model": "sonnet"
+ },
+ "L4-config|49fa5ab02c378da5": {
+  "correct": true,
+  "reason": "Covers every key point accurately. The extra remark about explicit null clearing a section is plausible for this yaml fork.",
+  "model": "sonnet"
+ },
+ "L4-config|0e2eef8d0d698bff": {
+  "correct": true,
+  "reason": "Covers every key point accurately. It hedges that it didn't open two functions, but the claims it makes are correct.",
+  "model": "sonnet"
+ },
+ "L4-config|59369afe746b93f3": {
+  "correct": true,
+  "reason": "Names app_config.go, loadUserConfigWithDefaults, loadUserConfig, GetDefaultConfig and config.yml, and describes the merge correctly.",
+  "model": "sonnet"
+ },
+ "L4-config|2c1834d11001a719": {
+  "correct": true,
+  "reason": "Covers every key point and the in-place unmarshal onto the defaults.",
+  "model": "sonnet"
+ },
+ "L4-config|43f77b71969f944a": {
+  "correct": true,
+  "reason": "Covers every key point and describes the merge correctly.",
+  "model": "sonnet"
+ },
+ "L4-config|9fb1f81eccea39fd": {
+  "correct": true,
+  "reason": "Covers every key point; the xdg and jesseduffield/yaml details are accurate.",
+  "model": "sonnet"
+ },
+ "L4-config|4d8ffd46fc5ac277": {
+  "correct": true,
+  "reason": "Covers every key point and the overlay merge accurately.",
+  "model": "sonnet"
+ },
+ "L4-config|33840b903418868a": {
+  "correct": true,
+  "reason": "Covers every key point and describes the merge correctly.",
+  "model": "sonnet"
+ },
+ "L4-config|e62609ca34d89bfb": {
+  "correct": true,
+  "reason": "Covers every key point and describes the merge correctly.",
+  "model": "sonnet"
+ },
+ "L4-config|d43d9e05b5b71b0b": {
+  "correct": true,
+  "reason": "Covers every key point and describes the merge correctly.",
+  "model": "sonnet"
+ },
+ "L4-config|eaefb0a438105ab7": {
+  "correct": true,
+  "reason": "Covers every key point and describes the merge correctly.",
+  "model": "sonnet"
+ },
+ "L4-config|9ae7d7d4a8361faa": {
+  "correct": true,
+  "reason": "Covers every key point with an accurate step-by-step account of the merge.",
+  "model": "sonnet"
+ },
+ "L4-config|c75adf186cb809c7": {
+  "correct": true,
+  "reason": "Covers every key point and describes the merge correctly.",
+  "model": "sonnet"
+ },
+ "L4-config|27ed4743b421a01a": {
+  "correct": true,
+  "reason": "Covers every key point and accurately describes the overlay and the write path.",
+  "model": "sonnet"
+ },
+ "L7-logs|ca3e7afa1fc711bf": {
+  "correct": true,
+  "reason": "Names container_logs.go, renderContainerLogsToMain, writeContainerLogs and Docker's ContainerLogs, and describes the streaming correctly.",
+  "model": "sonnet"
+ },
+ "L7-logs|56f50c6746b9af7e": {
+  "correct": true,
+  "reason": "Covers the file, the render and write functions, and the ContainerLogs call, with a consistent flow.",
+  "model": "sonnet"
+ },
+ "L7-logs|602bed5feae4f979": {
+  "correct": true,
+  "reason": "Covers the file, the functions and the ContainerLogs call, with a consistent flow.",
+  "model": "sonnet"
+ },
+ "L7-logs|b33d6a7fd7fa294e": {
+  "correct": true,
+  "reason": "Covers the file, the functions and the ContainerLogs call, with a consistent flow.",
+  "model": "sonnet"
+ },
+ "L7-logs|01b90075e096b955": {
+  "correct": true,
+  "reason": "Covers the file, the functions and the ContainerLogs call, with a consistent flow.",
+  "model": "sonnet"
+ },
+ "L7-logs|104a1ac561fda28b": {
+  "correct": true,
+  "reason": "Names container_logs.go, renderContainerLogsToMainAux, writeContainerLogs and ContainerLogs, and describes the streaming correctly.",
+  "model": "sonnet"
+ },
+ "L7-logs|c436b15aeb6415fa": {
+  "correct": true,
+  "reason": "Names the file (in the link), renderContainerLogsToMainAux, writeContainerLogs and ContainerLogs, and the description is accurate.",
+  "model": "sonnet"
+ },
+ "L7-logs|9e1a053b96c49206": {
+  "correct": true,
+  "reason": "Covers the file, the functions and the ContainerLogs call, with a consistent flow.",
+  "model": "sonnet"
+ },
+ "L7-logs|cc3bdbeaaa80d12a": {
+  "correct": true,
+  "reason": "Covers the file, the functions and the ContainerLogs call, with a consistent flow.",
+  "model": "sonnet"
+ },
+ "L7-logs|a6a3501c53226d66": {
+  "correct": true,
+  "reason": "Covers the file, the functions and the ContainerLogs call, with a consistent flow.",
+  "model": "sonnet"
+ },
+ "L7-logs|8fa2f8c9b704e455": {
+  "correct": true,
+  "reason": "Covers the file, the functions and the ContainerLogs call, with a consistent flow.",
+  "model": "sonnet"
+ },
+ "L7-logs|b1b01b0ac9a5ebfe": {
+  "correct": true,
+  "reason": "Covers the file, the functions and the ContainerLogs call. The extra details about View.Write and redraws are plausible.",
+  "model": "sonnet"
+ },
+ "L7-logs|681e5ede801ded31": {
+  "correct": true,
+  "reason": "Covers the file, the functions and the ContainerLogs call, with a consistent flow.",
+  "model": "sonnet"
+ },
+ "L7-logs|7b7ec2cbe160c434": {
+  "correct": true,
+  "reason": "Covers the file, the functions and the ContainerLogs call, with a consistent flow.",
+  "model": "sonnet"
+ },
+ "L7-logs|a6d1a75f0cf658a6": {
+  "correct": true,
+  "reason": "Covers the file, the functions and the ContainerLogs call, with a consistent flow.",
+  "model": "sonnet"
+ },
+ "L7-logs|e4a2cece5c58aa5d": {
+  "correct": true,
+  "reason": "Covers the file, the functions and the ContainerLogs call, with a consistent flow.",
+  "model": "sonnet"
+ },
+ "L7-logs|c45839435b55150f": {
+  "correct": true,
+  "reason": "Covers the file, the functions and the ContainerLogs call, with a consistent flow.",
+  "model": "sonnet"
+ },
+ "L7-logs|b10661e56ed96afe": {
+  "correct": true,
+  "reason": "Covers the file, the functions and the ContainerLogs call, with a consistent flow.",
+  "model": "sonnet"
+ },
+ "L8-custom|c010d669128fbff0": {
+  "correct": true,
+  "reason": "Names custom_commands.go, createCommandMenu and ApplyTemplate, and the flow matches the code.",
+  "model": "sonnet"
+ },
+ "L8-custom|796eaa36ebda45fd": {
+  "correct": true,
+  "reason": "Names all three key terms, and the template and execution flow is consistent with the code.",
+  "model": "sonnet"
+ },
+ "L8-custom|ff5b777592818afb": {
+  "correct": true,
+  "reason": "Covers createCommandMenu in custom_commands.go calling utils.ApplyTemplate, then the shell, attach and run paths.",
+  "model": "sonnet"
+ },
+ "L8-custom|2a72362809d264a3": {
+  "correct": true,
+  "reason": "Has all three key terms and an accurate flow. It lists Shell as one of three paths, which is a slight simplification.",
+  "model": "sonnet"
+ },
+ "L8-custom|f025b1d7f037e75e": {
+  "correct": true,
+  "reason": "Has all key terms and an accurate description of template resolution and execution.",
+  "model": "sonnet"
+ },
+ "L8-custom|5b10041f660f7b47": {
+  "correct": true,
+  "reason": "Has all key terms and accurately describes the template step, shell wrapping and execution.",
+  "model": "sonnet"
+ },
+ "L8-custom|d69337a75f12d4f8": {
+  "correct": true,
+  "reason": "Has all key terms and a consistent flow.",
+  "model": "sonnet"
+ },
+ "L8-custom|c5290dce2003f31c": {
+  "correct": true,
+  "reason": "Names createCommandMenu, custom_commands.go and ApplyTemplate, with a consistent flow.",
+  "model": "sonnet"
+ },
+ "L8-custom|5d9b42ea16a12d55": {
+  "correct": true,
+  "reason": "Has all three key terms and an accurate flow.",
+  "model": "sonnet"
+ },
+ "L8-custom|b700d81780463656": {
+  "correct": true,
+  "reason": "Has all three key terms and an accurate flow.",
+  "model": "sonnet"
+ },
+ "L8-custom|05ff8854fb9b709f": {
+  "correct": true,
+  "reason": "Has all three key terms and an accurate flow.",
+  "model": "sonnet"
+ },
+ "L8-custom|1caf11247cc97106": {
+  "correct": true,
+  "reason": "Has all three key terms and an accurate flow.",
+  "model": "sonnet"
+ },
+ "L8-custom|51345ef41c0714bd": {
+  "correct": true,
+  "reason": "Has all three key terms and an accurate flow.",
+  "model": "sonnet"
+ },
+ "L8-custom|93b5ecab87a646da": {
+  "correct": true,
+  "reason": "Has all three key terms and an accurate flow.",
+  "model": "sonnet"
+ },
+ "L8-custom|f02b130b1afbf033": {
+  "correct": true,
+  "reason": "Has all three key terms and an accurate flow.",
+  "model": "sonnet"
+ },
+ "L8-custom|a04c251f4d5f6e23": {
+  "correct": true,
+  "reason": "Has all three key terms and an accurate flow.",
+  "model": "sonnet"
+ },
+ "L8-custom|03069d2a692820b0": {
+  "correct": true,
+  "reason": "Mentions createCommandMenu, custom_commands.go and ApplyTemplate, with a correct overall flow.",
+  "model": "sonnet"
+ },
+ "L8-custom|9bc416321a10dc61": {
+  "correct": true,
+  "reason": "Has all key terms, and ApplyTemplate is called with command.Command and the command object, as in the code.",
+  "model": "sonnet"
+ },
+ "D1-404|e7b882770918661a": {
+  "correct": true,
+  "reason": "Covers shortcuts.py, get_object_or_404, DoesNotExist→Http404, and the handler conversion, all consistent with Django.",
+  "model": "sonnet"
+ },
+ "D1-404|f82d9a5123d7fcc5": {
+  "correct": true,
+  "reason": "Names all four key terms and correctly describes the exception-to-404 path.",
+  "model": "sonnet"
+ },
+ "D1-404|0f31ecae53326620": {
+  "correct": true,
+  "reason": "Names all four key terms and gives an accurate chain through handlers and handler404.",
+  "model": "sonnet"
+ },
+ "D1-404|cd913ae2e53a40f6": {
+  "correct": true,
+  "reason": "Names all four key terms and gives an accurate chain.",
+  "model": "sonnet"
+ },
+ "D1-404|1e470949d6414181": {
+  "correct": true,
+  "reason": "Names all four key terms and correctly describes how the handlers build the 404.",
+  "model": "sonnet"
+ },
+ "D1-404|9d501499d014a8f3": {
+  "correct": true,
+  "reason": "Names all four key terms and gives the correct flow.",
+  "model": "sonnet"
+ },
+ "D1-404|60aebb12cee823db": {
+  "correct": true,
+  "reason": "Names all four key terms and gives the correct flow.",
+  "model": "sonnet"
+ },
+ "D1-404|f64cfe6e7fa1a8cb": {
+  "correct": true,
+  "reason": "Names all four key terms and gives the correct flow.",
+  "model": "sonnet"
+ },
+ "D1-404|d41cd8303d1f7fe6": {
+  "correct": true,
+  "reason": "Names all four key terms and gives the correct flow.",
+  "model": "sonnet"
+ },
+ "D1-404|60b9b5db64259573": {
+  "correct": true,
+  "reason": "Names all four key terms and gives the correct flow.",
+  "model": "sonnet"
+ },
+ "D1-404|6b26b0c40d53b3d2": {
+  "correct": true,
+  "reason": "Names all four key terms and gives the correct flow.",
+  "model": "sonnet"
+ },
+ "D1-404|01e4a05a0f6ca17c": {
+  "correct": true,
+  "reason": "Names all four key terms and gives the correct flow.",
+  "model": "sonnet"
+ },
+ "D1-404|ac34847b385558ca": {
+  "correct": true,
+  "reason": "Names all four key terms and gives the correct flow.",
+  "model": "sonnet"
+ },
+ "D1-404|053ab60c696096ef": {
+  "correct": true,
+  "reason": "Names all four key terms and gives the correct flow.",
+  "model": "sonnet"
+ },
+ "D1-404|d729c5ec001d83d6": {
+  "correct": true,
+  "reason": "Names all four key terms and gives the correct flow, and it says which part comes from background knowledge.",
+  "model": "sonnet"
+ },
+ "D1-404|4f48a43327f156ed": {
+  "correct": true,
+  "reason": "Names all four key terms and gives the correct flow.",
+  "model": "sonnet"
+ },
+ "D1-404|d6368f8923108c28": {
+  "correct": true,
+  "reason": "Names all four key terms (shortcuts.py appears in the path and link) and gives the correct flow.",
+  "model": "sonnet"
+ },
+ "D1-404|ef8d437d8365020c": {
+  "correct": true,
+  "reason": "Names all four key terms and gives the correct flow.",
+  "model": "sonnet"
+ },
+ "L10-remove|4f2ab0caaebe9547": {
+  "correct": true,
+  "reason": "Names containers_panel.go and handleContainersRemoveMenu, and says it retries with Force=true after a confirmation prompt. The details fit the reference flow.",
+  "model": "sonnet"
+ },
+ "L10-remove|44f19b1e316ba66e": {
+  "correct": true,
+  "reason": "Covers all key points. The extra claim that bulk removal always passes Force: true matches the code.",
+  "model": "sonnet"
+ },
+ "L10-remove|2129fe5d7f4312fb": {
+  "correct": true,
+  "reason": "Covers all key points and describes the confirm-then-force flow accurately.",
+  "model": "sonnet"
+ },
+ "L10-remove|5e29b0fd11f100d6": {
+  "correct": true,
+  "reason": "Names the file and handler and says confirming retries with Force = true. WithWaitingStatus does show the retry error.",
+  "model": "sonnet"
+ },
+ "L10-remove|6b7f3d3fea5b088d": {
+  "correct": true,
+  "reason": "Has the file, the handler, and Force = true on the retry.",
+  "model": "sonnet"
+ },
+ "L10-remove|bba3e5fd8d369ac7": {
+  "correct": true,
+  "reason": "Has all key points and an accurate description of the flow.",
+  "model": "sonnet"
+ },
+ "L10-remove|1a2e6ae81358cb91": {
+  "correct": true,
+  "reason": "Has all key points and an accurate description of the flow.",
+  "model": "sonnet"
+ },
+ "L10-remove|7c173a700cebf442": {
+  "correct": true,
+  "reason": "Names containers_panel.go and handleContainersRemoveMenu, and says the retry uses Force: true.",
+  "model": "sonnet"
+ },
+ "L10-remove|d45aeffd6ec22ac1": {
+  "correct": true,
+  "reason": "Has the file, the handler, and the Force = true retry. The key-binding detail is plausible.",
+  "model": "sonnet"
+ },
+ "L10-remove|bbb4f42b22e6519e": {
+  "correct": true,
+  "reason": "Has all key points. The note that HasErrorCode ignores its code argument matches the code.",
+  "model": "sonnet"
+ },
+ "L10-remove|8860a4f7dc5392bb": {
+  "correct": true,
+  "reason": "Has all key points and an accurate description of the flow.",
+  "model": "sonnet"
+ },
+ "L10-remove|02f6d0633afad54f": {
+  "correct": true,
+  "reason": "Names the file and handler and says confirming retries with Force = true.",
+  "model": "sonnet"
+ },
+ "L10-remove|bb5acdacb8580eb1": {
+  "correct": true,
+  "reason": "Names the file and handler and says the retry uses Force: true after confirmation.",
+  "model": "sonnet"
+ },
+ "L10-remove|a89a0d0d16ba15e9": {
+  "correct": true,
+  "reason": "Names the file and handler and says confirming sets Force = true and retries.",
+  "model": "sonnet"
+ },
+ "L10-remove|486326f953a856d3": {
+  "correct": true,
+  "reason": "Has all key points and an accurate description of the flow.",
+  "model": "sonnet"
+ },
+ "L10-remove|31f25ede0263478a": {
+  "correct": true,
+  "reason": "Names the file and handler and says confirming retries with Force: true.",
+  "model": "sonnet"
+ },
+ "L10-remove|02670e6f9f752f8e": {
+  "correct": true,
+  "reason": "Names the file and handler and says confirming retries with Force = true.",
+  "model": "sonnet"
+ },
+ "L10-remove|a5d18158769805b3": {
+  "correct": true,
+  "reason": "Names the file and handler and says confirming retries with Force = true.",
+  "model": "sonnet"
+ },
+ "L9-services|40eab738870223f2": {
+  "correct": true,
+  "reason": "Names docker.go, GetContainers and assignContainersToServices, and the com.docker.compose labels. Its description of the service/project match is consistent with the code.",
+  "model": "sonnet"
+ },
+ "L9-services|2d1eb860718200a6": {
+  "correct": true,
+  "reason": "Covers docker.go, GetContainers, assignContainersToServices and the com.docker.compose labels, and the matching logic is accurate.",
+  "model": "sonnet"
+ },
+ "L9-services|027b67a82c6a3c6a": {
+  "correct": true,
+  "reason": "Covers all key points, and the first-match and nil-fallback behaviour is accurate.",
+  "model": "sonnet"
+ },
+ "L9-services|0dc400cabde781df": {
+  "correct": true,
+  "reason": "Mentions docker.go, GetContainers, assignContainersToServices and the com.docker.compose labels, with accurate matching details.",
+  "model": "sonnet"
+ },
+ "L9-services|851d5593fa153633": {
+  "correct": true,
+  "reason": "All key points are present, and the label-to-field mapping and matching are accurate.",
+  "model": "sonnet"
+ },
+ "L9-services|5877b43cda928e11": {
+  "correct": true,
+  "reason": "All key points are present. The isStandaloneContainer reference and the project-name inference are plausible and consistent with the code.",
+  "model": "sonnet"
+ },
+ "L9-services|d91aa8ccba9dda90": {
+  "correct": true,
+  "reason": "Covers docker.go, GetContainers, assignContainersToServices and the com.docker.compose labels, with accurate details.",
+  "model": "sonnet"
+ },
+ "L9-services|6ad8f0f5db129115": {
+  "correct": true,
+  "reason": "All key points are present, and the `!OneOff` plus service and project match is correct.",
+  "model": "sonnet"
+ },
+ "L9-services|1595de726f8d7ed9": {
+  "correct": true,
+  "reason": "All key points are present, and the description is accurate.",
+  "model": "sonnet"
+ },
+ "L9-services|b547c2db218776fc": {
+  "correct": true,
+  "reason": "All key points are present, and the description is accurate.",
+  "model": "sonnet"
+ },
+ "L9-services|3729eefee3a3ae9b": {
+  "correct": true,
+  "reason": "All key points are present, and the description is accurate.",
+  "model": "sonnet"
+ },
+ "L9-services|c7e0362d5f94b2b1": {
+  "correct": true,
+  "reason": "All key points are present, and the project-name inference is accurate.",
+  "model": "sonnet"
+ },
+ "L9-services|387793e3487e104e": {
+  "correct": true,
+  "reason": "All key points are present, and the description is accurate.",
+  "model": "sonnet"
+ },
+ "L9-services|4b1b94c6948962c8": {
+  "correct": true,
+  "reason": "All key points are present, and the extra detail on mergeServices and LocalProjectName is consistent with the code.",
+  "model": "sonnet"
+ },
+ "L9-services|ed498fece74c8d70": {
+  "correct": true,
+  "reason": "All key points are present. Its mention of `docker-compose config --services` is a minor wording variance, since the command template is configurable.",
+  "model": "sonnet"
+ },
+ "L9-services|29e09938651d67ca": {
+  "correct": true,
+  "reason": "All key points are present, and the description is accurate.",
+  "model": "sonnet"
+ },
+ "L9-services|a5e31899668ccc94": {
+  "correct": true,
+  "reason": "All key points are present, and the description is accurate.",
+  "model": "sonnet"
+ },
+ "L9-services|91c3e8254c3874b3": {
+  "correct": true,
+  "reason": "All key points are present, and the description is accurate.",
+  "model": "sonnet"
+ },
+ "D4-filter|bda2264a86f968e5": {
+  "correct": true,
+  "reason": "Names query.py, _filter_or_exclude, add_q and build_filter, and the described flow matches Django.",
+  "model": "sonnet"
+ },
+ "D4-filter|b8c58da01c144f2b": {
+  "correct": true,
+  "reason": "Covers all four key terms, and the flow through Q, add_q, build_filter, build_lookup and compilation is accurate.",
+  "model": "sonnet"
+ },
+ "D4-filter|9a44b46d9cced59b": {
+  "correct": true,
+  "reason": "Covers query.py, _filter_or_exclude, add_q and build_filter, with an accurate flow.",
+  "model": "sonnet"
+ },
+ "D4-filter|e27a67d44c73e3b9": {
+  "correct": true,
+  "reason": "Includes all four key terms. The build_where remark is loose but not materially wrong.",
+  "model": "sonnet"
+ },
+ "D4-filter|44a26160f7ff73e4": {
+  "correct": true,
+  "reason": "Includes all key terms with an accurate flow and line references.",
+  "model": "sonnet"
+ },
+ "D4-filter|03b3f37425d9047d": {
+  "correct": true,
+  "reason": "Includes all four key terms and the flow is accurate.",
+  "model": "sonnet"
+ },
+ "D4-filter|00b6bfce48bdded4": {
+  "correct": true,
+  "reason": "Includes all four key terms and the flow is accurate.",
+  "model": "sonnet"
+ },
+ "D4-filter|2848ebe46e3bc793": {
+  "correct": true,
+  "reason": "Includes all four key terms, and the description of get_lookup in RegisterLookupMixin is accurate.",
+  "model": "sonnet"
+ },
+ "D4-filter|d72a863f14f37c66": {
+  "correct": true,
+  "reason": "Includes all four key terms and the flow is accurate.",
+  "model": "sonnet"
+ },
+ "D4-filter|cd95141ff0563896": {
+  "correct": true,
+  "reason": "Includes all four key terms and the flow is accurate.",
+  "model": "sonnet"
+ },
+ "D4-filter|fdd01a56256dd01d": {
+  "correct": true,
+  "reason": "Includes all four key terms and the flow is accurate.",
+  "model": "sonnet"
+ },
+ "D4-filter|adf8f3104e714e90": {
+  "correct": true,
+  "reason": "Includes all four key terms and the flow is accurate.",
+  "model": "sonnet"
+ },
+ "D4-filter|508b8f18e3e43904": {
+  "correct": true,
+  "reason": "Includes all four key terms and an accurate build-filter flow.",
+  "model": "sonnet"
+ },
+ "D4-filter|c83b03b4ae8caed5": {
+  "correct": true,
+  "reason": "Includes all four key terms. Attributing _add_q's collection of lookups to where.py is a minor slip, since it builds WhereNode objects defined there.",
+  "model": "sonnet"
+ },
+ "D4-filter|347ce3e482c2035b": {
+  "correct": true,
+  "reason": "Includes all four key terms and the flow is accurate.",
+  "model": "sonnet"
+ },
+ "D4-filter|95f6105f98822966": {
+  "correct": true,
+  "reason": "Includes all four key terms and the flow is accurate.",
+  "model": "sonnet"
+ },
+ "D4-filter|3492c9f778297dc8": {
+  "correct": true,
+  "reason": "Includes all four key terms and the flow is accurate.",
+  "model": "sonnet"
+ },
+ "D4-filter|11219533f5ee12e3": {
+  "correct": true,
+  "reason": "Includes all four key terms and the flow is accurate.",
+  "model": "sonnet"
+ },
+ "D3-urls|03e4f6cc6435ca72": {
+  "correct": true,
+  "reason": "Names resolve_request in base.py and resolve in resolvers.py, and the described flow matches Django.",
+  "model": "sonnet"
+ },
+ "D3-urls|eb8dd4828f91707b": {
+  "correct": true,
+  "reason": "Accurate flow, and it covers resolve_request, resolvers.py and resolve.",
+  "model": "sonnet"
+ },
+ "D3-urls|3e7c94430cbfd439": {
+  "correct": false,
+  "reason": "It says resolve_request calls resolve() from urls/base.py. It actually calls get_resolver(...).resolve(request.path_info) directly.",
+  "model": "sonnet"
+ },
+ "D3-urls|8eb55308b80fd2c3": {
+  "correct": true,
+  "reason": "Accurate, and it covers all the key points.",
+  "model": "sonnet"
+ },
+ "D3-urls|15abb1eac8e21afb": {
+  "correct": true,
+  "reason": "Accurate, and it covers all the key points.",
+  "model": "sonnet"
+ },
+ "D3-urls|3c41d580c1f1fae1": {
+  "correct": false,
+  "reason": "It claims resolve_request calls resolve() from urls/base.py, which is wrong. It also says resolve_request returns callback, args and kwargs, but it returns the ResolverMatch.",
+  "model": "sonnet"
+ },
+ "D3-urls|b2da22971eca87f4": {
+  "correct": true,
+  "reason": "Accurate flow, and it covers all the key points.",
+  "model": "sonnet"
+ },
+ "D3-urls|276a8a15e2dde0c4": {
+  "correct": true,
+  "reason": "Accurate, and it covers all the key points.",
+  "model": "sonnet"
+ },
+ "D3-urls|a8aae98d6a0ae908": {
+  "correct": true,
+  "reason": "Accurate, and it covers all the key points.",
+  "model": "sonnet"
+ },
+ "D3-urls|7c928ec13adf7609": {
+  "correct": true,
+  "reason": "Accurate, and Resolver404 does live in urls/exceptions.py.",
+  "model": "sonnet"
+ },
+ "D3-urls|c95690d128e1d5c1": {
+  "correct": true,
+  "reason": "Accurate, and it covers all the key points.",
+  "model": "sonnet"
+ },
+ "D3-urls|94cf22921e0c793c": {
+  "correct": true,
+  "reason": "Accurate, and it covers all the key points.",
+  "model": "sonnet"
+ },
+ "D3-urls|2e01d75d5b51d156": {
+  "correct": true,
+  "reason": "Accurate, and it covers all the key points.",
+  "model": "sonnet"
+ },
+ "D3-urls|15b31527771271be": {
+  "correct": true,
+  "reason": "Accurate, including the unpacking of ResolverMatch and the cached resolver.",
+  "model": "sonnet"
+ },
+ "D3-urls|43ec1ace802f9dc3": {
+  "correct": true,
+  "reason": "Accurate, and it covers all the key points.",
+  "model": "sonnet"
+ },
+ "D3-urls|f3259bf2ebb5f424": {
+  "correct": true,
+  "reason": "Accurate, and it covers all the key points.",
+  "model": "sonnet"
+ },
+ "D3-urls|10acc7d4eb460cde": {
+  "correct": true,
+  "reason": "Accurate, and it covers all the key points.",
+  "model": "sonnet"
+ },
+ "D3-urls|1504d730b182f74d": {
+  "correct": true,
+  "reason": "Accurate, and it covers all the key points.",
+  "model": "sonnet"
+ },
+ "D2-csrf|abf1e0a4b1b5cfab": {
+  "correct": true,
+  "reason": "Names csrf.py, _check_token, _does_token_match and constant_time_compare, and describes them accurately.",
+  "model": "sonnet"
+ },
+ "D2-csrf|95c3bf8709c8c7e0": {
+  "correct": true,
+  "reason": "Covers all four key terms and describes the flow correctly.",
+  "model": "sonnet"
+ },
+ "D2-csrf|d4f8d9aa2034950d": {
+  "correct": true,
+  "reason": "Covers all four key terms and describes the flow correctly.",
+  "model": "sonnet"
+ },
+ "D2-csrf|8d1114e22c9c8609": {
+  "correct": true,
+  "reason": "Covers all four key terms and describes the flow correctly.",
+  "model": "sonnet"
+ },
+ "D2-csrf|18040cfab1b230b4": {
+  "correct": true,
+  "reason": "Covers all four key terms and describes the flow correctly.",
+  "model": "sonnet"
+ },
+ "D2-csrf|ce73b850146d30eb": {
+  "correct": true,
+  "reason": "Covers all four key terms and describes the flow correctly.",
+  "model": "sonnet"
+ },
+ "D2-csrf|e0d3acf1502a37f2": {
+  "correct": true,
+  "reason": "Covers all four key terms and describes the flow correctly.",
+  "model": "sonnet"
+ },
+ "D2-csrf|071f70b591826171": {
+  "correct": true,
+  "reason": "Covers all four key terms and describes the flow correctly.",
+  "model": "sonnet"
+ },
+ "D2-csrf|ce2db18ee66531ba": {
+  "correct": false,
+  "reason": "Never names _check_token. It attributes the token reading and the rejection to process_view, which is inaccurate.",
+  "model": "sonnet"
+ },
+ "D2-csrf|49cfc9a0703da5e7": {
+  "correct": true,
+  "reason": "Covers all four key terms and describes the flow correctly.",
+  "model": "sonnet"
+ },
+ "D2-csrf|4ae87ac022887461": {
+  "correct": true,
+  "reason": "Covers all four key terms and describes the flow correctly, including the 64-to-32 character unmasking.",
+  "model": "sonnet"
+ },
+ "D2-csrf|c27d173cc916911c": {
+  "correct": false,
+  "reason": "Covers the key terms, but says the second half is subtracted from the mask. The code subtracts the mask from the cipher, so the direction is reversed.",
+  "model": "sonnet"
+ },
+ "D2-csrf|f2f422de9610b4a0": {
+  "correct": true,
+  "reason": "Covers all four key terms and describes the flow correctly.",
+  "model": "sonnet"
+ },
+ "D2-csrf|903e5b34218a2dae": {
+  "correct": true,
+  "reason": "Covers all four key terms and describes the unmasking correctly.",
+  "model": "sonnet"
+ },
+ "D2-csrf|7e4744e3b0b4385d": {
+  "correct": true,
+  "reason": "Covers all four key terms and describes the flow correctly.",
+  "model": "sonnet"
+ },
+ "D2-csrf|60ca426c8810279c": {
+  "correct": true,
+  "reason": "Covers all four key terms and describes the flow correctly.",
+  "model": "sonnet"
+ },
+ "D2-csrf|c15e52c694de0973": {
+  "correct": true,
+  "reason": "Covers all four key terms and describes the flow correctly.",
+  "model": "sonnet"
+ },
+ "D2-csrf|59b6822bc0b1e2d3": {
+  "correct": true,
+  "reason": "Covers all four key terms and describes the flow correctly.",
+  "model": "sonnet"
+ },
+ "D5-template|3ea35b6c9f608758": {
+  "correct": true,
+  "reason": "Names base.py, _resolve_lookup, and the dict/getattr/index order, and its details match Django.",
+  "model": "sonnet"
+ },
+ "D5-template|c5210904dfe25d0e": {
+  "correct": true,
+  "reason": "Names base.py and _resolve_lookup, and describes the attribute lookup step with no inaccuracies. It doesn't write the word getattr.",
+  "model": "sonnet"
+ },
+ "D5-template|90847828558eb93d": {
+  "correct": true,
+  "reason": "Covers base.py, _resolve_lookup and getattr, and the details are accurate.",
+  "model": "sonnet"
+ },
+ "D5-template|d6af139aeb5b6c83": {
+  "correct": true,
+  "reason": "Covers all key points, and the lookup order and callable handling are accurate.",
+  "model": "sonnet"
+ },
+ "D5-template|0921d9fd7369edf5": {
+  "correct": true,
+  "reason": "Covers all key points accurately.",
+  "model": "sonnet"
+ },
+ "D5-template|c64278a09886ae69": {
+  "correct": true,
+  "reason": "Covers all key points accurately.",
+  "model": "sonnet"
+ },
+ "D5-template|91bf6341a6bee9ea": {
+  "correct": true,
+  "reason": "Covers all key points accurately.",
+  "model": "sonnet"
+ },
+ "D5-template|18c914b80d98a7db": {
+  "correct": true,
+  "reason": "Mentions base.py, _resolve_lookup and getattr, and the details are accurate.",
+  "model": "sonnet"
+ },
+ "D5-template|85279fc73043b66b": {
+  "correct": true,
+  "reason": "Mentions base.py, _resolve_lookup and getattr, and the details are accurate.",
+  "model": "sonnet"
+ },
+ "D5-template|d558ff76c2e982fd": {
+  "correct": true,
+  "reason": "Mentions base.py, _resolve_lookup and getattr, and the details are accurate.",
+  "model": "sonnet"
+ },
+ "D5-template|3809d339c322e68d": {
+  "correct": true,
+  "reason": "Covers all key points. It attributes the silent_variable_failure fallback slightly loosely, but this isn't materially wrong.",
+  "model": "sonnet"
+ },
+ "D5-template|26ae43466f7e17f0": {
+  "correct": false,
+  "reason": "It says VariableNode.render reaches FilterExpression.resolve through render_annotated. That is backwards: render_annotated calls render, and render calls resolve directly.",
+  "model": "sonnet"
+ },
+ "D5-template|28c12ef223b22270": {
+  "correct": true,
+  "reason": "Covers all key points accurately.",
+  "model": "sonnet"
+ },
+ "D5-template|2c3d837920a4191a": {
+  "correct": true,
+  "reason": "Covers all key points accurately.",
+  "model": "sonnet"
+ },
+ "D5-template|04403d5ce47bd96c": {
+  "correct": true,
+  "reason": "Covers all key points accurately.",
+  "model": "sonnet"
+ },
+ "D5-template|4b28f50a3762b7f0": {
+  "correct": true,
+  "reason": "Covers all key points accurately.",
+  "model": "sonnet"
+ },
+ "D5-template|8a6c1afab23ae92d": {
+  "correct": true,
+  "reason": "Covers all key points accurately.",
+  "model": "sonnet"
+ },
+ "D5-template|41830f34bfac255c": {
+  "correct": true,
+  "reason": "Names base.py and _resolve_lookup and describes the attribute lookup step accurately. It doesn't write the word getattr.",
+  "model": "sonnet"
+ },
+ "D6-middleware|de631ebedb8f2ae3": {
+  "correct": true,
+  "reason": "Names base.py, load_middleware and convert_exception_to_response, and describes the reversed-MIDDLEWARE wrapping accurately.",
+  "model": "sonnet"
+ },
+ "D6-middleware|f72be3d6bd581c15": {
+  "correct": true,
+  "reason": "Covers all three key terms. The reversed wrapping, hook insertion order and entry points match Django.",
+  "model": "sonnet"
+ },
+ "D6-middleware|264b57d4204298ef": {
+  "correct": true,
+  "reason": "Names base.py, load_middleware and convert_exception_to_response, and its description is accurate.",
+  "model": "sonnet"
+ },
+ "D6-middleware|d39c2c80ba49c7ce": {
+  "correct": true,
+  "reason": "Names all three key terms, and its description of the reversed wrapping and hook ordering is accurate.",
+  "model": "sonnet"
+ },
+ "D6-middleware|85342a26114b162d": {
+  "correct": true,
+  "reason": "Names all three key terms, and the description is accurate.",
+  "model": "sonnet"
+ },
+ "D6-middleware|592f8f6660208a40": {
+  "correct": true,
+  "reason": "Names all three key terms and correctly describes the chain construction and the handlers' __init__ calling load_middleware.",
+  "model": "sonnet"
+ },
+ "D6-middleware|283ee3067977328d": {
+  "correct": true,
+  "reason": "Names all three key terms, and its details on wrapping and hook order are accurate.",
+  "model": "sonnet"
+ },
+ "D6-middleware|90f25dd250dba9ab": {
+  "correct": true,
+  "reason": "Names base.py, load_middleware and convert_exception_to_response, and the description is accurate.",
+  "model": "sonnet"
+ },
+ "D6-middleware|52dff9f593946076": {
+  "correct": true,
+  "reason": "Names all three key terms, and its description is consistent with Django.",
+  "model": "sonnet"
+ },
+ "D6-middleware|bddbd473962c53d7": {
+  "correct": true,
+  "reason": "Names all three key terms, and its description is accurate.",
+  "model": "sonnet"
+ },
+ "D6-middleware|37bcc286c96a80a7": {
+  "correct": true,
+  "reason": "Names all three key terms, and its description is accurate.",
+  "model": "sonnet"
+ },
+ "D6-middleware|78c80a912f5bd459": {
+  "correct": true,
+  "reason": "Names all three key terms, and its description is accurate.",
+  "model": "sonnet"
+ },
+ "D6-middleware|44537fc87fe9f693": {
+  "correct": true,
+  "reason": "Names all three key terms and correctly describes the onion construction and the flow inside _get_response.",
+  "model": "sonnet"
+ },
+ "D6-middleware|068d58da2134ac89": {
+  "correct": true,
+  "reason": "Names all three key terms, and the construction and request flow are accurate.",
+  "model": "sonnet"
+ },
+ "D6-middleware|ca70a5ccad69a523": {
+  "correct": true,
+  "reason": "Names all three key terms, and its description is accurate.",
+  "model": "sonnet"
+ },
+ "D6-middleware|dc442a9072f880a0": {
+  "correct": true,
+  "reason": "Names all three key terms, and its details are accurate.",
+  "model": "sonnet"
+ },
+ "D6-middleware|6b481fc56a73884b": {
+  "correct": true,
+  "reason": "Names all three key terms, and its step-by-step description is accurate.",
+  "model": "sonnet"
+ },
+ "D6-middleware|340451fa531245e8": {
+  "correct": true,
+  "reason": "Names all three key terms, and its construction and request-time steps are accurate.",
+  "model": "sonnet"
+ }
+}

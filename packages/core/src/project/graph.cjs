@@ -1108,10 +1108,21 @@ const SCAN_SKIP = new Set(['node_modules', '.git', '.venv', 'venv', 'env', 'dist
 const indexFile = cacheRoot => path.join(cacheRoot, 'projects', 'index.json');
 const realOr = async value => { try { return await fs.realpath(value); } catch { return path.resolve(value); } };
 async function readJsonFile(file) { try { return JSON.parse(await fs.readFile(file, 'utf8')); } catch { return undefined; } }
+// Windows refuses a rename onto a file another process has open (EPERM, EACCES, EBUSY)
+// for a moment: try again briefly before giving up.
+async function renameWithRetry(from, to) {
+  for (let attempt = 0; ; attempt++) {
+    try { await fs.rename(from, to); return; }
+    catch (error) {
+      if (process.platform !== 'win32' || attempt >= 20 || !['EPERM', 'EACCES', 'EBUSY'].includes(error?.code)) throw error;
+      await new Promise(resolve => setTimeout(resolve, 5 * (attempt + 1)));
+    }
+  }
+}
 async function writeJsonFile(file, value) {
   await fs.mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
   const temp = file + '.' + crypto.randomUUID() + '.tmp';
-  try { await fs.writeFile(temp, JSON.stringify(value), { mode: 0o600 }); await fs.rename(temp, file); }
+  try { await fs.writeFile(temp, JSON.stringify(value), { mode: 0o600 }); await renameWithRetry(temp, file); }
   finally { await fs.unlink(temp).catch(() => {}); }
 }
 // A short exclusive lock for read-modify-write of shared store files.
@@ -1121,9 +1132,12 @@ async function withLock(dir, work) {
   for (let attempt = 0; ; attempt++) {
     try { await (await fs.open(lock, 'wx')).close(); break; }
     catch (error) {
-      if (error.code !== 'EEXIST') throw error;
+      // Windows refuses to create a file that is still being deleted (EPERM, EACCES): busy too.
+      if (error.code !== 'EEXIST' && !(process.platform === 'win32' && ['EPERM', 'EACCES'].includes(error.code))) throw error;
+      // Only a stale lock is removed. One that is gone was just released: try again, never
+      // remove it, or the lock another writer took in between goes with it.
       const stat = await fs.stat(lock).catch(() => undefined);
-      if (!stat || Date.now() - stat.mtimeMs > 2000) { await fs.rm(lock, { force: true }); continue; }
+      if (stat && Date.now() - stat.mtimeMs > 2000) { await fs.rm(lock, { force: true }); continue; }
       if (attempt > 150) throw new Error('The Yamori project store is busy. Try again.');
       await new Promise(resolve => setTimeout(resolve, 20));
     }
@@ -1273,6 +1287,60 @@ function blocksAt(view, start, end = start) {
   return view.sections.map((section, index) => ({ section, index })).filter(({ section }) => section.startLine <= end && section.endLine >= start);
 }
 // One file's pseudocode: a header with sizes, the outline, then the blocks.
+// --- per-block freshness: each section's own code is hashed when its pseudocode is
+// saved, so an edit elsewhere in the file leaves it current (and a block that only moved
+// is found again at its new lines). Sections saved before this have no code: they follow
+// the whole file's hash, as before. ---
+const sectionCode = lines => hash(lines.map(line => line.trimEnd()).join('\n')).slice(0, 16);
+// The code between blocks (blank and comment lines left out), so code added there, which
+// no block covers, is noticed: the first block stamps what is before it (before), every
+// block what follows it up to the next block or the end of the file (after).
+const gapCode = lines => sectionCode(lines.filter(line => line.trim() && !/^\s*(?:#|\/\/)/.test(line)));
+function stampSections(text, sections) {
+  const lines = String(text ?? '').split('\n'), list = sections || [];
+  return list.map((section, index) => ({
+    ...section,
+    code: sectionCode(lines.slice(section.startLine - 1, section.endLine)),
+    ...(index === 0 ? { before: gapCode(lines.slice(0, Math.max(0, section.startLine - 1))) } : {}),
+    after: gapCode(lines.slice(section.endLine, index + 1 < list.length ? Math.max(section.endLine, list[index + 1].startLine - 1) : lines.length)),
+  }));
+}
+// Per section: { fresh, startLine, endLine } now (moved blocks get their new lines).
+function blockFreshness(view, text) {
+  const sections = view?.sections || [];
+  if (text === undefined || text === null) return sections.map(section => ({ fresh: false, startLine: section.startLine, endLine: section.endLine }));
+  if (view.hash && view.hash === hash(text)) return sections.map(section => ({ fresh: true, startLine: section.startLine, endLine: section.endLine }));
+  const lines = String(text).split('\n'), windows = new Map();
+  const find = (size, code) => {
+    if (size < 1 || lines.length * size > 4_000_000) return [];
+    if (!windows.has(size)) {
+      const byCode = new Map();
+      for (let start = 0; start + size <= lines.length; start++) {
+        const key = sectionCode(lines.slice(start, start + size));
+        if (!byCode.has(key)) byCode.set(key, []);
+        byCode.get(key).push(start + 1);
+      }
+      windows.set(size, byCode);
+    }
+    return windows.get(size).get(code) || [];
+  };
+  return sections.map(section => {
+    const same = { startLine: section.startLine, endLine: section.endLine };
+    if (!section.code) return { fresh: false, ...same };
+    if (sectionCode(lines.slice(section.startLine - 1, section.endLine)) === section.code) return { fresh: true, ...same };
+    const size = section.endLine - section.startLine + 1;
+    const starts = find(size, section.code);
+    if (!starts.length) return { fresh: false, ...same };
+    const start = starts.reduce((best, item) => Math.abs(item - section.startLine) < Math.abs(best - section.startLine) ? item : best);
+    return { fresh: true, startLine: start, endLine: start + size - 1 };
+  });
+}
+// A section's line links moved with it.
+function shiftLineMap(lineMap, delta) {
+  if (!delta || !Array.isArray(lineMap)) return lineMap;
+  return lineMap.map(item => Array.isArray(item) ? [item[0], item[1] + delta, item[2] + delta] : { ...item, ...(item.startLine !== undefined ? { startLine: item.startLine + delta } : {}), ...(item.endLine !== undefined ? { endLine: item.endLine + delta } : {}) });
+}
+
 function pseudocodeText(rel, saved, { hash: currentHash, sourceLines, sourceTokens } = {}) {
   const levels = ['logic', 'overview'].filter(level => saved?.[level]?.sections?.length);
   if (!levels.length) return undefined;
@@ -1374,4 +1442,4 @@ function planParts(defs, text, startLine = 1, { maxParts = 6, minLines = 25 } = 
   return parts.map(part => ({ ...part, names: named.filter(item => item.line >= part.startLine && item.line <= part.endLine).map(item => item.name).slice(0, 16) }));
 }
 
-module.exports = { scriptBlocks, prioritizeFiles, includeSourceFiles, gitInfo, sourceView, sourceLimit, projectNames, tokensOf, formatTokens, blockText, outlineText, definitionOutline, blocksAt, withLock, updateStoreFile, storeDirFor, recordStore, locateProject, listSourceFiles, readInside, scanFolder, searchProject, pseudocodeText, syncMirror, MIRROR, planParts, GRAPH_VERSION, testsFor, VALUE_KINDS, valueKind, blockAt, symbolLinks, tourStep, folderTree, readingPathFor, layoutGrouped, defaultCollapsed, folderOf, GRAMMARS, GRAMMAR_FOR, QUERIES, MAX_FILES, MAX_FILE_BYTES, Indexer, regexExtract, resolveImport, resolutionContext, buildGraph, pageRank, readingPath, graphView, layoutView, folderDepth, skeleton, noteBatches, linksFor, glossaryOf, termPattern, projectContextFor, scanFiles, ProjectStore, isTest };
+module.exports = { stampSections, gapCode, blockFreshness, shiftLineMap, scriptBlocks, prioritizeFiles, includeSourceFiles, gitInfo, sourceView, sourceLimit, projectNames, tokensOf, formatTokens, blockText, outlineText, definitionOutline, blocksAt, withLock, updateStoreFile, storeDirFor, recordStore, locateProject, listSourceFiles, readInside, scanFolder, searchProject, pseudocodeText, syncMirror, MIRROR, planParts, GRAPH_VERSION, testsFor, VALUE_KINDS, valueKind, blockAt, symbolLinks, tourStep, folderTree, readingPathFor, layoutGrouped, defaultCollapsed, folderOf, GRAMMARS, GRAMMAR_FOR, QUERIES, MAX_FILES, MAX_FILE_BYTES, Indexer, regexExtract, resolveImport, resolutionContext, buildGraph, pageRank, readingPath, graphView, layoutView, folderDepth, skeleton, noteBatches, linksFor, glossaryOf, termPattern, projectContextFor, scanFiles, ProjectStore, isTest };

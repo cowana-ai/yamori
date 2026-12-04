@@ -34,9 +34,22 @@ export interface Yamori {
 export interface ProjectApi {
   // Tree-sitter, no AI.
   scan(opts?: { signal?: AbortSignal }): Promise<{ files: number; changed: number }>;
-  find(query: string, opts?: { limit?: number; code?: boolean }): Promise<{ hits: FindHit[]; more: number }>;
+  // `also`: up to two more queries answered in the same bundle, duplicates removed.
+  find(
+    query: string,
+    opts?: { limit?: number; code?: boolean; also?: string[] },
+  ): Promise<{ hits: FindHit[]; more: number; confidence: 'high' | 'low'; check?: string }>;
   // Inside root only.
   readSource(file: string, range?: { start: number; end: number }): Promise<string>;
+  // Files a watcher saw change (absolute or relative to the root): the next find
+  // re-checks only these, plus the whole folder once a minute.
+  noteChanges?(paths: string[]): void;
+  // The outline of a file the code index knows (a path, or the end of one); undefined
+  // when none matches.
+  outline?(file: string): Promise<Outline | undefined>;
+  // The code index, brought up to date (internal: the hooks read it); undefined without
+  // node:sqlite.
+  codeIndex?(): Promise<import('./codeindex/store.ts').CodeIndex | undefined>;
 }
 
 export interface ExplainApi {
@@ -52,7 +65,8 @@ export interface ExplainApi {
       provider?: Partial<ProviderConfig>;
       confirm?: (estimateTokens: number) => Promise<boolean>;
       signal?: AbortSignal;
-      onProgress?: (text: string) => void;
+      // text: the reply so far (when it streams); update: the phase and size (parts written in parallel).
+      onProgress?: (text: string, update?: { phase?: string; characters?: number }) => void;
     },
   ): Promise<Explanation>;
 }
@@ -191,6 +205,21 @@ export interface Explanation {
   blocks: Block[];
   more: number;
 }
+// Exact lines of one function, method or block, as they are on disk now.
+export interface CodeSpan {
+  file: string;
+  symbol: string;
+  lines: [number, number];
+  // Numbered lines ("58  text"), with no gaps.
+  code: string;
+  // The whole unit is shown; otherwise `omitted` is the range left out.
+  complete: boolean;
+  omitted?: [number, number];
+  // 8 hex characters of the unit's text (sha256), to tell whether it changed since.
+  sha: string;
+  // Sent earlier in this MCP session with the same sha: the code is left out.
+  repeat?: boolean;
+}
 export interface FindHit {
   file: string;
   symbol: string;
@@ -198,7 +227,30 @@ export interface FindHit {
   does?: string;
   part?: string;
   stage?: string;
+  // "file:symbol" of each caller.
   callers: string[];
   calls: string[];
+  // The top hits only: the unit's lines (see CodeSpan), whole when it fits.
   code?: string;
+  complete?: boolean;
+  omitted?: [number, number];
+  sha?: string;
+  // The first line of the unit, for hits shown without code.
+  signature?: string;
+  // "file:line (caller) | the calling line".
+  callerLines?: string[];
+  // The callees most related to the query, with their code (the top hit only).
+  callees?: CodeSpan[];
+  // The file on disk is what the map was built from.
+  fresh?: boolean;
+  coverage?: { pseudocode: 'current' | 'outdated' | 'none'; steps: boolean };
+  score?: number;
+  // Sent earlier in this MCP session with the same sha: the code is left out.
+  repeat?: boolean;
+}
+// A file's functions, methods, classes and script sections, in order (find on a path).
+export interface Outline {
+  file: string;
+  lines: number;
+  units: { label: string; kind: string; lines: [number, number]; sig: string }[];
 }

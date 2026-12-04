@@ -4,8 +4,8 @@
 // boxes: drag a box to move it, click its header to fold it, click a file for
 // details, double-click to explain it. Text is always inserted with textContent.
 const { randomBytes } = require('node:crypto');
-const { BASE_STYLES, LOGO, READING_STYLES, pseudocodeLines, emphasisParts, mathParts, tokenize } = require('./reader');
-const { STAGES_STYLE, stagesClient } = require('./stages');
+const { BASE_STYLES, DESIGN_LAYER, LOGO, READING_STYLES, pseudocodeLines, emphasisParts, mathParts, tokenize } = require('./reader');
+const { STAGES_STYLE, BINS_STYLE, stagesClient } = require('./stages');
 
 // Pure helpers run in Node tests and are inserted into the webview script.
 function edgePath(a, b) {
@@ -681,6 +681,8 @@ header .top { gap:14px; }
 .workspace-actions .plan-new { background:var(--read-ink); color:var(--read-page); border-color:var(--read-ink); font-weight:600; }
 .workspace-actions .workspace-hint { margin-left:auto; font:12px var(--vscode-font-family,system-ui); color:var(--read-muted); }
 .workspace-actions .workspace-stop { color:var(--read-ink); border-color:var(--read-ink); }
+.workspace-actions .plan-delete { color:var(--vscode-errorForeground,#c74e39); border-color:var(--vscode-errorForeground,#c74e39); }
+.workspace-actions .plan-delete.armed { background:var(--vscode-errorForeground,#c74e39); color:var(--read-page); }
 .workspace-actions button:focus-visible, .tabs button:focus-visible { outline:2px solid var(--read-accent); outline-offset:2px; }
 .plan-terminal .plan-ai button { border:1px solid var(--read-border); padding:5px 9px; color:var(--read-ink); }
 .plan-terminal .plan-ai { display:flex; gap:7px; flex-wrap:wrap; }
@@ -719,12 +721,18 @@ body[data-chat-focused="true"] #canvas, body[data-chat-focused="true"] #drawer, 
 .conversation-project { display:flex; align-items:center; flex-shrink:0; gap:12px; padding:3px 0 12px; color:var(--read-ink); font:13px/1.4 ui-monospace,monospace; }
 .conversation-project .conversation-branch { color:var(--read-muted); font:11px ui-monospace,monospace; background:transparent; border:1px solid var(--read-border); padding:4px 7px; max-width:50%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
  ${STAGES_STYLE}
+ ${BINS_STYLE}
 #plan-panel .plan-chatbar { display:flex !important; position:fixed; left:20px; right:20px; bottom:12px; align-items:center; gap:14px; padding:10px 14px; background:var(--read-surface); border:1px solid var(--read-border); z-index:8; font-size:12px; color:var(--read-muted); }
 #plan-panel .plan-chatbar .plan-chatbar-text { flex:1; }
 #plan-panel:not([data-inspecting="true"]) > .plan-chatbar { display:flex !important; }
 /* The empty-canvas guide stays visible above the chat bar, and clickable. */
 #plan-panel:not([data-inspecting="true"]) > .plan-onboarding { display:block !important; position:fixed; left:50%; top:38%; transform:translate(-50%,-50%); width:min(420px,calc(100% - 40px)); margin:0; padding:18px 20px; background:var(--read-page); border:1px solid var(--read-border); border-radius:8px; pointer-events:auto; z-index:7; }
 body[data-view="stages"] .search, body[data-view="stages"] #rescan { display:none; }
+${DESIGN_LAYER}
+/* The guide's labels in sentence case; a new plan is an ordinary button, not a white slab. */
+h2, .folder-label, .plan-sub, .flow .role, .ba label { font-family: var(--vscode-font-family, system-ui, sans-serif); text-transform: none; letter-spacing: 0; font-weight: 600; font-size: 12px; }
+.workspace-actions .plan-new { background: transparent; color: var(--read-ink); border-color: var(--read-border); font-weight: 600; }
+.workspace-actions .plan-new:hover { background: var(--read-hover); }
 </style></head><body data-palette="${palette}">
 <header><div class="top"><span class="brand"><img src="${LOGO}" alt="Pixel gecko samurai"><span class="wordmark">yamori</span></span>
 <button id="project-branch" class="project-branch" title="Current Git branch. Local metadata, no AI." hidden></button>
@@ -1122,6 +1130,8 @@ canvas.addEventListener('keydown', event => {
 // The editable plan lives here (planLocal); the extension keeps and saves it and
 // computes impact. A newer revision from the extension replaces it.
 let planMode = false, planLocal, planRev = -1, planBaseline = '', planUndo = [], planRedo = [], planSendTimer, planSig = '', pendingGoal = '';
+// Delete plan asks by a second click within 5 s (a webview has no confirm dialog).
+let planDeleteArmed;
 let planSets = { steps: new Map(), starting: new Set(), ripple: new Set(), candidates: new Set() };
 const stepCards = new Map();
 let expandedStep, editingStep;
@@ -1539,10 +1549,26 @@ function drawPlan() {
     expandedStep = undefined; editingStep = undefined; select(undefined); send('planClear');
     requestAnimationFrame(() => { planComposer?.focus?.(); });
   });
+  const armed = () => !!plan && planDeleteArmed?.id === plan.id && planDeleteArmed.until > Date.now();
+  const remove = node('button', armed() ? 'Click again to delete' : 'Delete plan', 'plan-delete' + (armed() ? ' armed' : ''));
+  remove.title = 'Delete this plan for good: its steps, notes and pseudocode (New plan keeps it in local history). Your code is not touched.';
+  remove.addEventListener('click', () => {
+    if (!plan) return;
+    if (!armed()) {
+      planDeleteArmed = { id: plan.id, until: Date.now() + 5000 };
+      remove.textContent = 'Click again to delete'; remove.className = 'plan-delete armed';
+      setTimeout(() => { if (planDeleteArmed?.id === plan.id && planDeleteArmed.until <= Date.now()) { planDeleteArmed = undefined; remove.textContent = 'Delete plan'; remove.className = 'plan-delete'; } }, 5050);
+      return;
+    }
+    planDeleteArmed = undefined;
+    clearTimeout(planSendTimer); pendingGoal = ''; planComposer = undefined; planInputHistory = 0; planInputDraft = ''; nativeKey = '';
+    expandedStep = undefined; editingStep = undefined; select(undefined); send('planDelete', { id: plan.id });
+  });
   const actions = $('plan-actions');
   if (actions) {
     actions.hidden = !planMode;
     fresh.disabled = ['implement', 'handoff'].includes(busy?.stage);
+    remove.disabled = ['implement', 'handoff'].includes(busy?.stage);
     const approve = node('button', busy?.stage === 'implement' ? 'Implementing…' : state.terminalChat && plan?.approvedAt ? 'Approved · agent working' : 'Approve & implement', 'go');
     approve.disabled = !!busy || !!info.question || !plan?.steps.some(step => !['done', 'skipped'].includes(step.status) && !plan.dismissed?.includes(step.file));
     approve.title = state.terminalChat ? (plan?.approvedAt ? 'Your agent in the terminal was told to implement this plan; the plan clears when it calls done. Press to tell it again.' : 'Tell your agent in the terminal to implement this plan. The plan clears when it finishes (calls done).') : 'Allow the selected agent to edit project files and run checks. Clear the plan after successful completion.';
@@ -1551,7 +1577,7 @@ function drawPlan() {
     const copyPlan = node('button', 'Copy plan'); copyPlan.disabled = !hasSteps; copyPlan.addEventListener('click', () => { flushPlan(); send('planCopy', {}); });
     const exportPlan = node('button', 'Export'); exportPlan.disabled = !hasSteps; exportPlan.addEventListener('click', () => { flushPlan(); send('planExport'); });
     const hint = node('span', hasSteps ? plan.steps.length + (plan.steps.length === 1 ? ' change' : ' changes') + ' · click a file to explore' : 'One conversation for this project', 'workspace-hint');
-    actions.replaceChildren(...(hasSteps ? [approve] : []), fresh, fitButton, copyPlan, exportPlan, hint);
+    actions.replaceChildren(...(hasSteps ? [approve] : []), fresh, fitButton, copyPlan, exportPlan, ...(plan && (hasSteps || plan.goal) ? [remove] : []), hint);
     if (busy) { const stop = node('button', 'Stop', 'workspace-stop'); stop.addEventListener('click', () => send('planStop')); actions.append(stop); }
   }
   toolbar.append(ai); terminal.append(toolbar, transcript);

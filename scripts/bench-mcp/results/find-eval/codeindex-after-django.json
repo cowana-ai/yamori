@@ -1,0 +1,105 @@
+{
+ "summary": {
+  "label": "django",
+  "date": "2026-12-03",
+  "tasks": 6,
+  "recall1": 3,
+  "recall3": 4,
+  "sufficient": 5,
+  "medianTokens": 2158
+ },
+ "rows": [
+  {
+   "task": "D1-404",
+   "project": "django",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "django/shortcuts.py:get_object_or_404",
+    "django/middleware/locale.py:LocaleMiddleware.process_response",
+    "django/contrib/redirects/middleware.py:RedirectFallbackMiddleware.process_response"
+   ],
+   "tokens": 2158,
+   "ms": 3922
+  },
+  {
+   "task": "D2-csrf",
+   "project": "django",
+   "recall1": false,
+   "recall3": true,
+   "sufficient": false,
+   "missing": [
+    "constant_time_compare"
+   ],
+   "top": [
+    "django/middleware/csrf.py:CsrfViewMiddleware.process_view",
+    "django/middleware/csrf.py:CsrfViewMiddleware._check_token",
+    "django/middleware/csrf.py:_does_token_match"
+   ],
+   "tokens": 3036,
+   "ms": 35
+  },
+  {
+   "task": "D3-urls",
+   "project": "django",
+   "recall1": false,
+   "recall3": false,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "django/core/checks/urls.py:check_custom_error_handlers",
+    "django/contrib/admin/sites.py:AdminSite.password_change",
+    "django/urls/resolvers.py:URLResolver.resolve_error_handler"
+   ],
+   "tokens": 2066,
+   "ms": 15
+  },
+  {
+   "task": "D4-filter",
+   "project": "django",
+   "recall1": false,
+   "recall3": false,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "django/db/models/query.py:QuerySet.filter",
+    "django/db/models/query.py:QuerySet.complex_filter",
+    "django/db/models/query.py:QuerySet.get"
+   ],
+   "tokens": 1748,
+   "ms": 16
+  },
+  {
+   "task": "D5-template",
+   "project": "django",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "django/template/base.py:Variable._resolve_lookup",
+    "django/template/defaulttags.py:regroup",
+    "django/template/loader_tags.py:IncludeNode.render"
+   ],
+   "tokens": 2105,
+   "ms": 13
+  },
+  {
+   "task": "D6-middleware",
+   "project": "django",
+   "recall1": true,
+   "recall3": true,
+   "sufficient": true,
+   "missing": [],
+   "top": [
+    "django/core/handlers/base.py:BaseHandler.load_middleware",
+    "django/contrib/auth/middleware.py:LoginRequiredMiddleware.process_view",
+    "django/middleware/csrf.py:CsrfViewMiddleware._check_token"
+   ],
+   "tokens": 3272,
+   "ms": 13
+  }
+ ]
+}

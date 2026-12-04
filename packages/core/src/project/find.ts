@@ -85,6 +85,7 @@ function rank({ graph, explanations, steps = [], sourceOf, query, limit = 5 }: a
   const identifiers: any = namesIn(raw);
   const items = indexOf({ graph, explanations, steps, sourceOf });
   const scored = new Map();
+  const rare: string[] = [];
   if (words.length) {
     // Which project words each question word stands for (endings, one typo, same-meaning verbs).
     const vocabulary = new Set();
@@ -94,6 +95,7 @@ function rank({ graph, explanations, steps = [], sourceOf, query, limit = 5 }: a
     const live = items.filter(item => item.fields.length);
     // Rare words say more than common ones.
     const idf = new Map(words.map(word => [word, Math.log(1 + live.length / (1 + live.filter(item => item.fields.some((field: any) => has(field, word))).length))]));
+    rare.push(...[...words].sort((a, b) => idf.get(b)! - idf.get(a)!));
     for (const item of live) {
       let score = 0, matched = 0;
       for (const word of words) { const best = Math.max(0, ...item.fields.filter((field: any) => has(field, word)).map((field: any) => field.weight)); if (best) { matched++; score += best * idf.get(word)!; } }
@@ -119,9 +121,9 @@ function rank({ graph, explanations, steps = [], sourceOf, query, limit = 5 }: a
   for (const item of ranked) {
     if (out.length >= limit) break;
     if (out.some((kept: any) => kept.unit.file === item.unit.file && kept.unit.start === item.unit.start && kept.unit.end === item.unit.end)) continue;
-    out.push(item);
+    out.push({ ...item, score: scored.get(item) });
   }
-  return { words, hits: out };
+  return { words, hits: out, rare, identifiers: [...identifiers] };
 }
 
 // The lines worth showing: the start of the unit, then lines that mention the
@@ -189,4 +191,23 @@ function findText({ graph, explanations, steps, readText, query, limit = 3, code
   return 'Current source, read just now.\n\n' + blocks.join('\n\n') + (code ? '' : '\n\nPass code: true to include the source lines.');
 }
 
-export { findText, rank, unitsOf, relationsOf, excerpt, FULL_LINES, CODE_LINES };
+// How many of the query's words a unit's name, code or pseudocode mentions: picks the
+// callees worth showing with a hit.
+function relevance(unit: any, words: string[], { sourceOf, explanations }: any) {
+  const text = [unit.label, (sourceOf(unit.file) || []).slice(unit.start - 1, unit.end).join('\n')];
+  const view = explanations?.[unit.file]?.logic || explanations?.[unit.file]?.overview;
+  for (const section of view?.sections || []) if (section.startLine <= unit.end && section.endLine >= unit.start) text.push(section.pseudocode);
+  const tokens = new Set(tokensOf(text.join('\n')));
+  return words.filter((word) => [...tokens].some((token) => close(word, token))).length;
+}
+
+// Lines from..to of a file, numbered, with no gaps: at most `max` lines from the start,
+// the rest named as omitted.
+function span(lines: string[], unit: any, max: number) {
+  const from = unit.start, to = Math.min(unit.end, lines.length);
+  const last = Math.min(to, from + max - 1);
+  const code = lines.slice(from - 1, last).map((text: string, i: number) => `${from + i}  ${text}`).join('\n');
+  return { code, complete: last >= to, ...(last < to ? { omitted: [last + 1, to] as [number, number] } : {}) };
+}
+
+export { findText, rank, unitsOf, relationsOf, relevance, span, excerpt, FULL_LINES, CODE_LINES };

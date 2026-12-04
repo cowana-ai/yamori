@@ -77,6 +77,7 @@ const AGENT_TEXT = {
   save_plan: { description: agentDescribe('save_plan') },
   show_in_yamori: { description: agentDescribe('show_in_yamori') },
   add_note: { description: agentDescribe('add_note') },
+  describe_step: { description: agentDescribe('describe_step') },
   done: { description: agentDescribe('done') },
   pseudocode_guide: { description: agentDescribe('pseudocode_guide') }
 };
@@ -88,8 +89,7 @@ function options(argv) {
   return { store: value('store'), root: value('root'), log: value('log'), cache: value('cache') };
 }
 function readJson(file) { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return undefined; } }
-const AGENT_NAMES = { 'claude-code': 'Claude Code', claude: 'Claude Code', codex: 'Codex', 'codex-mcp-client': 'Codex', 'codex_mcp_client': 'Codex', cursor: 'Cursor', 'cursor-vscode': 'Cursor', 'cursor-agent': 'Cursor' };
-const agentName = info => AGENT_NAMES[String(info?.name || '').toLowerCase()] || (info?.name ? String(info.name).slice(0, 60) : 'an agent');
+const { agentName } = require('./agents.ts');
 
 // The standing store: located from the agent's folder, built if missing,
 // rescanned when stale, mirrored into .yamori/.
@@ -337,7 +337,7 @@ FORMAT FOR save_pseudocode
       if (invented.length) throw new Error('Not saved. These names are not in this file or anywhere in the project: ' + invented.map(item => 'block ' + (item.section + 1) + ': ' + item.names.map(name => '`' + name + '`').join(', ')).join('; ') + '. Correct them to names that exist, or describe them in plain words (no underscores or camelCase), then save again.');
       // Notes are not steps: links on # lines are dropped.
       const steps = section => { const lines = section.pseudocode.split('\n'); return (section.lineMap || []).filter(link => !/^\s*#/.test(lines[link.pseudocodeLine - 1] || '')); };
-      const view = { title: value.title, summary: value.summary, sections: value.sections.map(section => ({ title: section.title, startLine: section.startLine, endLine: section.endLine, pseudocode: section.pseudocode, lineMap: steps(section) })), hash: digest, savedAt: Date.now(), author: { kind: 'agent', name } };
+      const view = { title: value.title, summary: value.summary, sections: project.stampSections(text, value.sections.map(section => ({ title: section.title, startLine: section.startLine, endLine: section.endLine, pseudocode: section.pseudocode, lineMap: steps(section) }))), hash: digest, savedAt: Date.now(), author: { kind: 'agent', name } };
       let kept = false;
       await project.updateStoreFile(located.dir, 'explanations', all => {
         if (engine.hash(readMapped(rel)) !== digest) throw new Error('Source changed while saving; explanation was not saved.');
@@ -370,7 +370,7 @@ FORMAT FOR save_pseudocode
   // Yamori's own explanation requests keep their read-only tool set; stages are for the user's agents.
   // Agents see a short list: fewer, sharper tools cost fewer tokens and get used.
   // The rest stay callable by name for older callers.
-  const AGENT_SHOWN = ['find', 'list_stages', 'get_stage', 'read_source', 'file_info', 'get_pseudocode', 'get_view', 'get_plan', 'save_plan', 'show_in_yamori', 'add_note', 'done', 'pseudocode_guide', 'save_pseudocode'];
+  const AGENT_SHOWN = ['find', 'list_stages', 'get_stage', 'read_source', 'file_info', 'get_pseudocode', 'get_view', 'get_plan', 'save_plan', 'show_in_yamori', 'add_note', 'describe_step', 'done', 'pseudocode_guide', 'save_pseudocode'];
   // Write tools' fields are named plainly; their per-field notes are dropped for agents.
   const lean = schema => JSON.parse(JSON.stringify(schema, (key, value) => key === 'description' && typeof value === 'string' ? undefined : value));
   const everything = [FIND_TOOL, ...READ_TOOLS, ...STAGE_READ_TOOLS, ...SESSION_READ_TOOLS, ...WRITES].map(tool => AGENT_TEXT[tool.name] ? { ...tool, ...AGENT_TEXT[tool.name] } : tool)

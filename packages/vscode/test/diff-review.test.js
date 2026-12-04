@@ -26,7 +26,7 @@ const snapshot = (file, text) => ({ uri: pathToFileURL(file).href, text, fullTex
 
 async function repo(t) {
   const temp = await fs.mkdtemp(path.join(os.tmpdir(), 'yamori-review-'));
-  t.after(() => fs.rm(temp, { recursive: true, force: true }));
+  t.after(() => fs.rm(temp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
   const real = await fs.realpath(temp);
   const git = (...args) => execFileSync('git', args, { cwd: real, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
   git('init', '-b', 'main');
@@ -74,23 +74,25 @@ test('compact cards align their mapped actions with older cached pseudocode', ()
 
 test('working changes include staged, unstaged, unsaved, deleted and literal untracked paths', async t => {
   const { root, git, write } = await repo(t);
+  // A newline is a legal file name character on macOS and Linux, not on Windows.
+  const literal = process.platform === 'win32' ? '[new] file.py' : '[new]\nfile.py';
   await Promise.all(['staged.py', 'edit.py', 'unsaved.py', 'delete.py'].map(file => write(file, before)));
   git('add', '.');
   git('commit', '-qm', 'Base');
   await write('staged.py', after);
   git('add', 'staged.py');
   await write('edit.py', after);
-  await write('[new]\nfile.py', after);
+  await write(literal, after);
   await fs.unlink(path.join(root, 'delete.py'));
   const pair = await comparison(root, 'working');
   const files = await changedFiles(root, pair, ['unsaved.py']);
   const wanted = new Map(files.map(file => [file.after || file.before, file]));
   assert.deepEqual(Object.fromEntries([...wanted].map(([name, row]) => [name, row.status])), {
-    '[new]\nfile.py': 'A', 'delete.py': 'D', 'edit.py': 'M', 'staged.py': 'M', 'unsaved.py': 'M'
+    [literal]: 'A', 'delete.py': 'D', 'edit.py': 'M', 'staged.py': 'M', 'unsaved.py': 'M'
   });
   assert.deepEqual(await sourcePair(root, pair, wanted.get('unsaved.py'), after), [before, after]);
   assert.deepEqual(await sourcePair(root, pair, wanted.get('delete.py')), [before, undefined]);
-  assert.deepEqual(await sourcePair(root, pair, wanted.get('[new]\nfile.py')), [undefined, after]);
+  assert.deepEqual(await sourcePair(root, pair, wanted.get(literal)), [undefined, after]);
 });
 
 test('branch review uses the merge base, reads renames, and excludes dirty working files', async t => {

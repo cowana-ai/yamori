@@ -30,18 +30,28 @@ A map of how a project works, every file as numbered pseudocode, and your agent 
   <a href="https://try-yamori.dev">try-yamori.dev</a>
 </p>
 
-Yamori works in VS Code and Cursor, and in any agent through `npx yamori mcp`. No API key: it uses the Claude Code, Codex or Cursor login already on your machine. Python, JavaScript, TypeScript, Go, Rust, and Java. Free, [MIT](LICENSE).
+Yamori works in VS Code and Cursor, and in Claude Code, Codex, Cursor or any MCP client through the `yamori` command. No API key: it uses the Claude Code, Codex or Cursor login already on your machine. Python, JavaScript, TypeScript, Go, Rust, and Java. Free, [MIT](LICENSE).
 
 ## Install
 
-From the Extensions view, search for **Yamori** (`cowana-ai.yamori`).
+Yamori has two parts that share one engine and one cache on your computer. Install either or both:
 
-- [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=cowana-ai.yamori)
-- [Open VSX](https://open-vsx.org/extension/cowana-ai/yamori) for Cursor and other compatible editors
+| | What you get | Install |
+|---|---|---|
+| **Editor extension** | The map, numbered pseudocode beside each file, plans you review | [VS Code or Cursor](#in-vs-code-or-cursor) |
+| **For your agents** | Claude Code, Codex and Cursor can look things up in Yamori, and Claude Code and Codex get hooks that save them steps | [`npm install -g yamori`, then `yamori mcp install claude`](#in-claude-code-codex-and-cursor) |
+
+Both use the Claude Code, Codex or Cursor login already on your machine. There is no API key and nothing to sign up for.
+
+### In VS Code or Cursor
+
+From the Extensions view, search for **Yamori** (`cowana-ai.yamori`), or:
 
 ```sh
 code --install-extension cowana-ai.yamori
 ```
+
+It is on the [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=cowana-ai.yamori), and on [Open VSX](https://open-vsx.org/extension/cowana-ai/yamori) for Cursor and other compatible editors.
 
 Open a file and click the gecko at the top right of the editor, or **Yamori** in the status bar. The first time, **Set up Yamori** offers **Use**, **Sign in**, or **Install** for Claude Code or Codex.
 
@@ -49,9 +59,29 @@ Open a file and click the gecko at the top right of the editor, or **Yamori** in
   <img src="media/screenshots/setup.png" width="620" alt="Set up Yamori: Claude is signed in through Claude Desktop, and ChatGPT is installed but not signed in">
 </p>
 
-### In any agent
+To give your agents Yamori from the editor, run **Yamori: Connect Claude Code, Codex & Cursor**. It does the same as `yamori mcp install` below, and needs no separate Node install.
 
-The same map and pseudocode, as an MCP server for Claude Code, Codex, Cursor or any MCP client. It needs Node 22.13 or newer and reads only; it never runs your code.
+### In Claude Code, Codex and Cursor
+
+You need Node 22.13 or newer (`node --version`). Then:
+
+```sh
+npm install -g yamori
+yamori mcp install claude    # Claude Code
+yamori mcp install codex     # Codex
+yamori mcp install cursor    # Cursor
+```
+
+Start a new agent session afterwards. Each `install` does two things:
+
+- **Registers Yamori's MCP server** with that agent (`claude mcp add …`, `codex mcp add …`, or the `yamori` entry in `~/.cursor/mcp.json`). Agents can then ask it where things happen, read pseudocode, and see the map and your notes. The tools are in [docs/mcp.md](docs/mcp.md).
+- **Adds Yamori's hooks** (Claude Code and Codex only) to `~/.claude/settings.json` or `~/.codex/hooks.json`, next to any hooks you already have. After each search or file read your agent makes, it also gets the functions involved, who calls them and what they call, so it needs fewer steps. This is the part that saves tokens ([numbers](#for-your-agents)). Codex asks you to trust a new hook once: open `/hooks` in Codex.
+
+`--print` shows what would change without changing it. `--no-hooks` registers the server only. `--remove` takes both out. Yamori reads your project and never runs its code.
+
+Installing globally keeps the hooks fast, since they run on every search and read. You can also skip the install and run `npx yamori mcp install claude`. That works too, but each hook call then goes through npx and is slower.
+
+To register only the server, by hand:
 
 <a href="https://cursor.com/install-mcp?name=yamori&config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyIteSIsInlhbW9yaSIsIm1jcCIsIi0tcm9vdCIsIiR7d29ya3NwYWNlRm9sZGVyfSJdfQ%3D%3D"><img src="https://img.shields.io/badge/Add_to-Cursor-161616?logo=cursor&logoColor=white" alt="Add Yamori to Cursor"></a>
 
@@ -63,15 +93,19 @@ claude mcp add --scope user yamori -- npx -y yamori mcp
 codex mcp add yamori -- npx -y yamori mcp
 ```
 
-Or let Yamori do it: `npx yamori mcp install claude` (also `codex` and `cursor`; `--print` shows what it would change). The tools are listed in [docs/mcp.md](docs/mcp.md).
+**Without Node.** Each release also has `yamori` as a single file for macOS, Linux and Windows. Install it with `brew install cowana-ai/tap/yamori`, or download it from [Releases](https://github.com/cowana-ai/yamori/releases) and put it on your `PATH`. Then run `yamori mcp install claude` as above.
 
 ### From the terminal
 
+The same `yamori` command reads the map and pseudocode for you:
+
 ```sh
-npx yamori explain src/train.py
+yamori find "where is the loss computed"   # the functions that answer it, with their code
+yamori explain src/train.py                # a file's pseudocode
+yamori stages                              # the map
 ```
 
-`yamori stages` prints your map, `yamori changes` what changed since your last review, and `yamori doctor` what Yamori found on your machine. See [docs/cli.md](docs/cli.md).
+`yamori changes` shows what changed since your last review, and `yamori doctor` what Yamori found on your machine. See [docs/cli.md](docs/cli.md).
 
 ## Your System
 
@@ -123,23 +157,25 @@ Try [examples/demo.py](examples/demo.py), a small logistic-regression example.
 
 ## For your agents
 
-**Yamori: Connect Claude Code, Codex & Cursor** registers Yamori's MCP server with Claude Code, Codex, and Cursor when Cursor is installed. It does not edit your instruction files. Without the extension, `npx yamori mcp` gives any agent the seven lean tools in [docs/mcp.md](docs/mcp.md).
+**Yamori: Connect Claude Code, Codex & Cursor** in the editor, or `yamori mcp install` in a terminal, registers Yamori's MCP server with your agents and adds its hooks to Claude Code and Codex ([how to install](#in-claude-code-codex-and-cursor)). It does not edit your instruction files (`CLAUDE.md`, `AGENTS.md`).
 
-Through the extension, agents are shown fourteen tools. Reads come from the map, the pseudocode cache, and notes, with no model call:
+Through the extension, agents see seventeen tools. Reads come from the map, the pseudocode cache, and your notes, with no model call:
 
 | Tool | What you get |
 |---|---|
-| `find` | Where or how something happens, in one call: matching functions, what they do, their stage, and their source |
-| `list_stages`, `get_stage` | The workflows, or one stage. Brief text unless you ask for `detail: "full"` |
-| `read_source`, `file_info`, `get_pseudocode` | Source lines (or one symbol), a file's links, or its pseudocode |
+| `find` | Where or how something happens, in one call: the matching functions whole, with their callers and key callees. A file path alone gives the file's outline |
+| `explain_file`, `get_pseudocode` | A file's pseudocode: an outline, one block, or all of it |
+| `read_source` | Numbered source lines, or one function or class |
+| `list_stages`, `get_stage`, `what_changed` | The workflows, one stage with your notes on it, and what changed since your last review |
 | `get_view`, `get_plan` | What you have open, and the current plan |
 | `save_plan`, `show_in_yamori` | Put a plan on the canvas, or bring a stage, file, or plan into view |
-| `add_note`, `done`, `save_pseudocode` | Append a note, finish an edit (so changed stages update once), or save pseudocode for a file that has none |
+| `add_note`, `describe_step`, `done`, `save_pseudocode` | Add a note, reword a step on the map, finish an edit (so changed stages update once), or save pseudocode for a file that has none |
 | `pseudocode_guide` | How to write pseudocode Yamori will accept |
+| `propose_change` | Which files and steps to change for an intent. The only tool that calls a model, at most 20 times a day |
 
-Older names still work if something already calls them, including `what_changed` and a rate-limited `propose_change`. Details are in [Yamori for your own agents](docs/agents.md) and [Your System](docs/stages.md#agents-mcp).
+Without the extension, `yamori mcp` gives any agent seven of these: `find`, `explain_file`, `list_stages`, `get_stage`, `what_changed`, `add_note` and `propose_change`. Details are in [Yamori for your own agents](docs/agents.md) and [Your System](docs/stages.md#agents-mcp).
 
-**Does it save tokens?** Not today. On 30 questions across 3 open-source repos, Claude Code and Codex used 32% more tokens (median) with Yamori, with 97% vs 97% correct answers; Claude Code's cost stayed flat (+1%), because the extra tokens are cached. What Yamori adds is the same answers plus a map you can see and review: stages, your notes on them, and pseudocode. Method and raw numbers: [scripts/bench-mcp](scripts/bench-mcp/results/2026-11-29/RESULTS.md).
+**Does it save tokens?** With the hooks, a little; with the MCP server alone, no. We asked Claude Code and Codex 36 questions about 4 open-source repos, with and without Yamori. With the hooks, Codex used about 11% fewer priced tokens and Claude Code cost 2–5% less, with the same or better answers. With only the MCP server, Codex spent more: it called Yamori, then searched anyway. Yamori is mainly for understanding a project: the map, your notes on its stages as rules for edits, pseudocode, and reviewing a plan before your agent changes code. Numbers: [docs/bench/performance.md](docs/bench/performance.md).
 
 ## Settings
 
@@ -152,6 +188,7 @@ Search Settings for Yamori. The ones you are most likely to touch:
 | `yamori.stages.autoUpdate` | on | After saves settle, update only stages whose code changed. |
 | `yamori.chatInTerminal` | on | Chat in the VS Code terminal instead of the panel. |
 | `yamori.agentPlanMode` | on | Show plans from the agent's own plan mode. |
+| `yamori.agentHooks` | on | **Connect** also adds Yamori's hooks to Claude Code and Codex. |
 | `yamori.obsidian.vaultPath` | empty | Notes go to the project's vault, the vault Obsidian has open, or `.yamori/notes/`. |
 | `yamori.obsidian.auto` | on | Suggest a vault. Notes are not moved unless you agree. |
 | `yamori.cache` | on | Reopen an unchanged explanation with no model call. |

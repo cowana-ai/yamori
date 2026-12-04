@@ -12,7 +12,7 @@ test('branch identity reads local HEAD, nested folders, detached HEAD and worktr
     const tree = path.join(root, 'work tree'), metadata = path.join(git, 'worktrees', 'task'); await fs.mkdir(tree); await fs.mkdir(metadata,{recursive:true}); await fs.writeFile(path.join(tree,'.git'),'gitdir: '+path.relative(tree,metadata)+'\n'); await fs.writeFile(path.join(metadata,'HEAD'),'ref: refs/heads/fix/clarity\n'); assert.equal((await gitInfo(tree)).name,'fix/clarity');
     assert.equal(await gitInfo(path.join(root, 'not-a-repo')), undefined);
     const json = JSON.stringify({ summary: 'Model data', weights: [1, 2] }); assert.equal(sessions.visible([{ type: 'agentMessage', id: 'json', text: json }], 'codex')[0].text, json, 'import preserves ordinary JSON answers');
-  } finally { await fs.rm(root,{recursive:true,force:true}); }
+  } finally { await fs.rm(root,{ recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
 });
 test('Claude import is limited to the current project, retains visible messages and excludes private reasoning', async () => {
   const root=await fs.mkdtemp(path.join(os.tmpdir(),'yamori-claude-history-')), repo=path.join(root,'repo'), home=path.join(root,'claude'); await fs.mkdir(repo);
@@ -23,7 +23,7 @@ test('Claude import is limited to the current project, retains visible messages 
     const list=await sessions.list('claude',repo,'',options); assert.equal(list.length,1); assert.equal(list[0].id,'session-one');
     const loaded=await sessions.read('claude','session-one',repo,'',options); assert.equal(loaded.messages.length,4); assert.equal(loaded.messages.filter(row=>row.text==='Continue').length,2); assert.doesNotMatch(JSON.stringify(loaded),/PRIVATE_REASONING/);
     await assert.rejects(sessions.read('claude','other-project',repo,'',options),/different project/); await assert.rejects(sessions.read('claude','../secret',repo,'',options),/Invalid session/);
-  } finally { await fs.rm(root,{recursive:true,force:true}); }
+  } finally { await fs.rm(root,{ recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
 });
 test('Codex history lookup uses only local RPC reads, validates project scope and imports paged visible turns', async () => {
   const root=await fs.mkdtemp(path.join(os.tmpdir(),'yamori-codex-history-')), binary=path.join(root,'fixture.js'), log=path.join(root,'rpc.jsonl');
@@ -35,7 +35,7 @@ test('Codex history lookup uses only local RPC reads, validates project scope an
     await assert.rejects(sessions.read('codex','other',root,'',options),/different project/);
     const calls=(await fs.readFile(log,'utf8')).trim().split('\n').map(JSON.parse); assert.ok(calls.every(call=>!['turn/start','thread/start','thread/resume'].includes(call.method)), 'history transfer starts no model turn');
     assert.equal(calls.find(call=>call.method==='thread/list').params.cwd,root);
-  } finally { await fs.rm(root,{recursive:true,force:true}); }
+  } finally { await fs.rm(root,{ recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
 });
 
 

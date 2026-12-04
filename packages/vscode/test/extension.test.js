@@ -1,5 +1,9 @@
 'use strict';
+// A fake CLI written as a Node script: on Windows it needs a .cjs name, which Yamori runs
+// with Node (engine cliLaunch), as it would a real CLI's .cmd shim.
+const cliName = name => name + (process.platform === 'win32' ? '.cjs' : '');
 const storageHome = require('./helpers/storage-home');
+const { budget } = require('./helpers/timing');
 require('../../core/test/helpers/user-dir.cjs');
 // Sandboxed extension code resolves its own requires from src/, as it does when installed.
 const srcRequire = require('node:module').createRequire(require('node:path').join(__dirname, '..', 'src', 'extension.js'));
@@ -106,7 +110,7 @@ test('npm JavaScript CLI runs with literal arguments and stdin through the Node 
     assert.equal(launch.command, process.execPath); assert.equal(launch.env.TEST, 'keep');
     const output = JSON.parse(await runProcess(binary, args, 'literal $(echo source)'));
     assert.deepEqual(output, { args, text: 'literal $(echo source)', node: '1' });
-  } finally { await fs.rm(dir, { recursive: true, force: true }); }
+  } finally { await fs.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
 });
 test('Claude safe mode preserves auth setup, uses default effort, and parses a final event without newline', async () => {
   const fs = require('node:fs/promises'), path = require('node:path'), os = require('node:os');
@@ -120,7 +124,7 @@ test('Claude safe mode preserves auth setup, uses default effort, and parses a f
       const result = await generate({ source, level: 'logic', provider: 'claude', cliPath: binary, onProgress() {} });
       assert.equal(result.title, valid.title); assert.equal(result.requestedEffort, null);
     }
-  } finally { await fs.rm(dir, { recursive: true, force: true }); }
+  } finally { await fs.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
 });
 test('setup terminals: sign-in runs the CLI itself, installs are visible and wait on failure', async () => {
   const fs = require('node:fs/promises'), path = require('node:path'), terminals = [];
@@ -183,7 +187,7 @@ test('Claude Desktop’s own Claude Code is found, newest first, and status chec
     assert.deepEqual([b.installed, b.signedIn, b.ready, b.problem], [true, false, false, 'Not signed in']);
     const c = await realProviderStatus('codex', '', { fresh: true, system: { platform: 'linux', home: dir, env: { PATH: dir }, fs: { stat: async () => { throw new Error('ENOENT'); }, access: async () => {} } } });
     assert.deepEqual([c.installed, c.ready, c.problem], [false, false, 'Not installed']);
-  } finally { await fsp.rm(dir, { recursive: true, force: true }); }
+  } finally { await fsp.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
 });
 test('Overview opens Setup without a provider, one click continues, and readers switch AI', async () => {
   const h = await readerHarness({ prefetchNext: false, autoNotes: false });
@@ -324,7 +328,7 @@ test('validates and preserves step links and companion views across disk seriali
 test('Codex receives a schema object and returns companion views through its output file', async () => {
   const fs = require('node:fs/promises'), os = require('node:os'), path = require('node:path');
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'yamori-cli-test-'));
-  const executable = path.join(dir, 'codex');
+  const executable = path.join(dir, cliName('codex'));
   const response = { ...valid, views: { overview: valid } };
   try {
     await fs.writeFile(executable, '#!' + process.execPath + '\n' +
@@ -335,7 +339,7 @@ test('Codex receives a schema object and returns companion views through its out
     const value = await generate({ source, level: 'logic', provider: 'codex', cliPath: executable, model: 'test-choice' });
     assert.equal(value.views.overview.title, valid.title);
     assert.equal(value.requestedModel, 'test-choice');
-  } finally { await fs.rm(dir, { recursive: true, force: true }); }
+  } finally { await fs.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
 });
 
 test('line formatting preserves real newlines, indentation, blank lines and note styles', () => {
@@ -652,7 +656,7 @@ test('extension workflow switches levels, reuses cache, marks edits stale and ig
     assert.equal(messages.at(-1).readingPalette, 'paper', 'reading palette survives restart');
 
 
-  } finally { await Promise.all(context.subscriptions.map(d => d?.dispose?.())); await fs.rm(temp, { recursive: true, force: true }); }
+  } finally { await Promise.all(context.subscriptions.map(d => d?.dispose?.())); await fs.rm(temp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
 });
 
 test('identity migration imports valid preferences once without overwriting newer choices', async () => {
@@ -671,7 +675,7 @@ test('identity migration imports valid preferences once without overwriting newe
     await assert.rejects(fs.access(file));
     await stub.exports.migratePreferences(context);
     assert.equal(state.get('detail'), 'overview');
-  } finally { await fs.rm(dir, { recursive: true, force: true }); }
+  } finally { await fs.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
 });
 
 test('live JSON preview handles incomplete strings and never displays companion JSON', () => {
@@ -688,7 +692,7 @@ test('live JSON preview handles incomplete strings and never displays companion 
 test('Codex streaming uses saved auth, emits output deltas, reports model, rejects failed turns', async () => {
   const fs = require('node:fs/promises'), path = require('node:path'), os = require('node:os');
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'yamori-stream-test-'));
-  const binary = path.join(dir, 'codex');
+  const binary = path.join(dir, cliName('codex'));
   const program = `#!${process.execPath}
 const rl = require('node:readline').createInterface({input:process.stdin});
 const out = event => process.stdout.write(JSON.stringify(event)+'\\n');
@@ -723,7 +727,7 @@ rl.on('line', line => {
     await assert.rejects(streamCodex(binary, 'FAIL', SCHEMA, { cwd: dir }), /simulated failure/);
     const controller = new AbortController(); controller.abort();
     await assert.rejects(streamCodex(binary, 'Translate', SCHEMA, { cwd: dir, signal: controller.signal }), /Cancelled/);
-  } finally { await fs.rm(dir, { recursive: true, force: true }); }
+  } finally { await fs.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
 });
 
 
@@ -768,7 +772,7 @@ test('custom calls use bounded workspace definitions and callable model forward 
     const target = { targetUri: new Uri(path.join(dir, 'network.py')), targetRange: { start: { line: 0 }, end: { line: 89 } } };
     const api = {
       Uri, Position: class { constructor(line, character) { this.line = line; this.character = character; } },
-      workspace: { getWorkspaceFolder: uri => uri.fsPath.startsWith(dir + '/') ? { uri: new Uri(dir) } : undefined, asRelativePath: uri => path.basename(uri.fsPath), openTextDocument: async uri => ({ languageId: 'python', getText: () => body }) },
+      workspace: { getWorkspaceFolder: uri => uri.fsPath.startsWith(dir + path.sep) ? { uri: new Uri(dir) } : undefined, asRelativePath: uri => path.basename(uri.fsPath), openTextDocument: async uri => ({ languageId: 'python', getText: () => body }) },
       commands: { executeCommand: async (command, uri, position) => position.line === 0 ? [target] : [{ uri: new Uri(path.join(dir, 'linked.py')), range: { start: { line: 0 }, end: { line: 0 } } }] }
     };
     const main = { ...source, uri: 'file://' + path.join(dir, 'train.py'), startLine: 1, endLine: 2, text: 'predictions = self.student_model(inputs, times, labels)\nresult = unknown_custom(predictions)' };
@@ -787,13 +791,13 @@ test('custom calls use bounded workspace definitions and callable model forward 
     const partial = await collect(main, api, 20);
     assert.equal(partial.callContext.definitions.length, 0);
     assert.ok(partial.callContext.unresolved.includes('self.student_model'), 'language server timeout remains useful');
-  } finally { await fs.rm(dir, { recursive: true, force: true }); await fs.rm(outside, { recursive: true, force: true }); }
+  } finally { await fs.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); await fs.rm(outside, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
 });
 
 test('Claude receives the selected alias and reports the actual response model', async () => {
   const fs = require('node:fs/promises'), path = require('node:path'), os = require('node:os');
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'yamori-claude-model-'));
-  const binary = path.join(dir, 'claude');
+  const binary = path.join(dir, cliName('claude'));
   try {
     const envelope = { type: 'result', structured_output: { ...valid, views: { overview: valid } }, modelUsage: { 'claude-actual-version': {} } };
     await fs.writeFile(binary, '#!' + process.execPath + '\n' +
@@ -806,7 +810,7 @@ test('Claude receives the selected alias and reports the actual response model',
       assert.equal(parseResult(JSON.stringify(value), source).requestedModel, 'opus');
     }
     assert.ok((await listModels('claude')).some(m => m.id === 'sonnet'));
-  } finally { await fs.rm(dir, { recursive: true, force: true }); }
+  } finally { await fs.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
 });
 
 
@@ -970,7 +974,7 @@ test('file tabs reuse one reader column and isolate generation, detail, edits, c
     const tsDoc={...docs[1],uri:new Uri('file:///project/current.ts'),languageId:'typescript',getText:()=> 'const x = 1;\nconsole.log(x);'};docs.push(tsDoc);vscode.window.activeTextEditor={...editors[1],document:tsDoc};vscode.window.visibleTextEditors=[vscode.window.activeTextEditor];
     editorChanged(vscode.window.activeTextEditor);assert.match(launchers[0].tooltip,/current.ts/);
     await commands.get('yamori.read')();assert.equal(panels.at(-1).title,'current.ts · Yamori');assert.ok(panels.at(-1).messages.at(-1).result,'TypeScript explanation works in Restricted Mode');
-  } finally { await Promise.all(context.subscriptions.map(item => item.dispose?.())); await fs.rm(temp, { recursive: true, force: true }); }
+  } finally { await Promise.all(context.subscriptions.map(item => item.dispose?.())); await fs.rm(temp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
 });
 
 test('source alignment rebases unchanged links and identifies helper callers conservatively', () => {
@@ -1018,7 +1022,7 @@ test('local cache retains every version, provenance and drafts with atomic lates
     assert.deepEqual(await new LocalCache(root).drafts(scope), [row]);
     assert.equal((await fs.readdir(root)).filter(name => name.endsWith('.tmp')).length, 0);
     await assert.rejects(new LocalCache(path.join(root, records[0])).save(source, opts, valid, 'a'.repeat(64)), /ENOTDIR|EEXIST/);
-  } finally { await fs.rm(root, { recursive: true, force: true }); }
+  } finally { await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
 });
 
 test('CodeMirror text, selection and undo history survive a local JSON round trip', () => {
@@ -1129,7 +1133,7 @@ test('disk changes, selective refresh, durable drafts and offline restarts reuse
     assert.match(state().cacheWarning,/revision could not be saved/);
     assert.equal(state().result.sections[0].pseudocode,'Return 14.','a failed revision save keeps the last cached result visible');
     assert.equal(state().stale,true);
-  } finally { await stop();await fs.rm(temp,{recursive:true,force:true}); }
+  } finally { await stop();await fs.rm(temp,{ recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
 });
 
 test('a batched source refresh returns only changed blocks and merges untouched cached text exactly', async () => {
@@ -1151,7 +1155,7 @@ test('a batched source refresh returns only changed blocks and merges untouched 
     assert.equal(value.views,undefined,'other levels are refreshed lazily from the new cached revision');
     await assert.rejects(generate({...options,model:'bad'}),/unexpected block patch/);
     await assert.rejects(generate({...options,model:'bounds'}),/changed source boundaries/);
-  } finally {await fs.rm(temp,{recursive:true,force:true});}
+  } finally {await fs.rm(temp,{ recursive: true, force: true, maxRetries: 10, retryDelay: 100 });}
 });
 
 test('a focused refresh starts with changed lines and expands only when needed', async () => {
@@ -1184,7 +1188,7 @@ test('a focused refresh starts with changed lines and expands only when needed',
     assert.doesNotMatch(calls[0].prompt, /SAME_BLOCK_SOURCE|UNRELATED_BLOCK_SOURCE|Unrelated cached block/);
     assert.match(calls[2].prompt, /SAME_BLOCK_SOURCE/);
     assert.doesNotMatch(calls[2].prompt, /UNRELATED_BLOCK_SOURCE/);
-  } finally { await fs.rm(temp, { recursive: true, force: true }); }
+  } finally { await fs.rm(temp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
 });
 
  test('deleted selections are not silently remapped to unrelated code', () => {
@@ -1314,7 +1318,7 @@ if(args[0]==='app-server'){
     await assert.rejects(generate({source:input,level:'logic',provider:'codex',cliPath:cli,model:'hard',refinementSteps:1,signal:stopped.signal,onProgress:update=>{if(update.phase.startsWith('Review 0/'))stopped.abort();}}),/Cancelled/);
     calls=(await fs.readFile(log,'utf8')).trim().split('\n').map(JSON.parse);assert.ok(calls.every(row=>!['entropy','readCost'].includes(row.type)),'cancelling at review start prevents both evaluator calls');
 
-  }finally{await fs.rm(temp,{recursive:true,force:true});}
+  }finally{await fs.rm(temp,{ recursive: true, force: true, maxRetries: 10, retryDelay: 100 });}
 });
 
 test('refinement policies have separate caches while old cached files remain readable without inference',async()=>{
@@ -1330,7 +1334,7 @@ test('refinement policies have separate caches while old cached files remain rea
     const skipped={...valid,refinement:{version:1,status:'skipped',stepsRequested:2,stepsCompleted:0,selectedBlocks:[]}};
     await cache.save(source,{...opts,refinementSteps:2},skipped,hashForTest('selected-none'));
     assert.equal((await cache.latest(source,{...opts,refinementSteps:2},true)).value.refinement.status,'skipped');
-  }finally{await fs.rm(temp,{recursive:true,force:true});}
+  }finally{await fs.rm(temp,{ recursive: true, force: true, maxRetries: 10, retryDelay: 100 });}
   function hashForTest(value){return require('yamori/internal/engine/engine.cjs').hash(value);}
 });
 
@@ -1450,7 +1454,7 @@ test('a refined view derived from another level does not invalidate that level a
     await moduleStub.exports.activate(context);await commands.get('yamori.read')();
     for(const level of ['overview','logic','overview','logic'])await receive({type:'level',level});
     assert.deepEqual(generated,['logic','overview<logic'],'returning to a refined level uses its cached result');
-  }finally{await Promise.all(context.subscriptions.map(d=>d?.dispose?.()));await fs.rm(temp,{recursive:true,force:true});}
+  }finally{await Promise.all(context.subscriptions.map(d=>d?.dispose?.()));await fs.rm(temp,{ recursive: true, force: true, maxRetries: 10, retryDelay: 100 });}
 });
 
 // ---- Project map ---------------------------------------------------------------
@@ -1732,7 +1736,7 @@ test('opening the project map scans locally, AI notes use the estimated requests
   const docFor = uri => fs.readFile(uri.fsPath, 'utf8').then(text => ({ uri, languageId: 'python', isDirty: false, lineCount: text.split('\n').length, getText: () => text, lineAt: i => ({ text: text.split('\n')[i] }) }));
   const vscode = { Uri, RelativePattern, Range, Selection, ThemeColor: class {}, StatusBarAlignment: { Right: 2 }, ViewColumn: { One: 1, Beside: -2, Active: -1 }, TextEditorRevealType: {},
     commands: { registerCommand(id, fn) { commands.set(id, fn); return noop(); } },
-    workspace: { isTrusted: true, workspaceFolders: [{ uri: new Uri(root) }], textDocuments: [], getWorkspaceFolder: uri => uri.fsPath.startsWith(root) ? { uri: new Uri(root) } : undefined, asRelativePath: uri => path.relative(root, uri.fsPath), openTextDocument: docFor,
+    workspace: { isTrusted: true, workspaceFolders: [{ uri: new Uri(root) }], textDocuments: [], getWorkspaceFolder: uri => uri.fsPath.startsWith(root) ? { uri: new Uri(root) } : undefined, asRelativePath: uri => path.relative(root, uri.fsPath).split(path.sep).join('/'), openTextDocument: docFor,
       findFiles: async pattern => (await walk(root)).filter(file => /package\.json/.test(pattern.pattern) ? /(package\.json|go\.mod|Cargo\.toml)$/.test(file) : /\.py$/.test(file)).map(file => new Uri(file)),
       createFileSystemWatcher: () => ({ onDidCreate: noop, onDidDelete: noop, onDidChange: noop, dispose() {} }), getConfiguration: () => ({ get: (key, fallback) => key === 'autoNotes' ? false : fallback }), onDidChangeTextDocument: noop },
     window: { createStatusBarItem: statusItem, activeTextEditor: undefined, visibleTextEditors: [], createTextEditorDecorationType: noop, onDidChangeActiveTextEditor: noop, showErrorMessage(message) { throw new Error(message); }, showInformationMessage: async () => undefined,
@@ -1810,7 +1814,7 @@ test('opening the project map scans locally, AI notes use the estimated requests
     // Unmapped workspaces add nothing and never trigger a scan.
     const plain = moduleStub.exports.createProjectMap({ globalStorageUri: { fsPath: storageHome(path.join(temp, 'empty')) }, globalState: context.globalState }, { api: vscode });
     assert.equal(await plain.contextFor({ uri: 'file://' + path.join(root, 'main.py'), text: 'x' }), undefined);
-  } finally { await Promise.all(context.subscriptions.map(d => d?.dispose?.())); await fs.rm(temp, { recursive: true, force: true }); }
+  } finally { await Promise.all(context.subscriptions.map(d => d?.dispose?.())); await fs.rm(temp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
 });
 
 async function mappedFixture(extra = {}) {
@@ -1826,7 +1830,7 @@ async function mappedFixture(extra = {}) {
   await fs.writeFile(path.join(store, 'graph.json'), JSON.stringify(graph));
   await fs.writeFile(path.join(store, 'notes.json'), JSON.stringify({ overview: 'Writes video scripts.', files: { 'models/script.py': { hash: graph.files['models/script.py'].hash, purpose: 'Defines script sections.', role: 'data model', terms: [{ term: 'HOOK', aliases: [], meaning: 'Opening section that raises the main question.', line: 1 }] } } }));
   await fs.writeFile(path.join(store, 'explanations.json'), JSON.stringify({ 'pipeline/write.py': { overview: { title: 'Write blocks', summary: 'Turns loops into hints.', sections: [{ title: 'Write', startLine: 1, endLine: 5, pseudocode: 'Build each hint.' }], hash: graph.files['pipeline/write.py'].hash } } }));
-  return { temp, root, store, graph, cleanup: () => fs.rm(temp, { recursive: true, force: true }) };
+  return { temp, root, store, graph, cleanup: () => fs.rm(temp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }) };
 }
 
 // Talks to `yamori mcp` the way an agent does: stdin stays open until every request has
@@ -1925,7 +1929,7 @@ process.stdin.resume();process.stdin.on('end',()=>process.stdout.write(${JSON.st
 test('Codex tool runs load only Yamori\'s server and approve only its requests', async () => {
   const fs = require('node:fs/promises'), path = require('node:path');
   const fixture = await mappedFixture(), tools = { command: process.execPath, args: [require.resolve('yamori/internal/bin'), 'mcp', '--store', fixture.store, '--root', fixture.root], env: { ELECTRON_RUN_AS_NODE: '1' } };
-  const record = path.join(fixture.temp, 'codex.json'), binary = path.join(fixture.temp, 'codex');
+  const record = path.join(fixture.temp, 'codex.json'), binary = path.join(fixture.temp, cliName('codex'));
   await fs.writeFile(binary, `#!${process.execPath}
 const fs=require('fs'),out=e=>process.stdout.write(JSON.stringify(e)+'\\n'),seen={launch:process.argv.slice(2),responses:{}};
 require('readline').createInterface({input:process.stdin}).on('line',line=>{const q=JSON.parse(line);
@@ -2026,7 +2030,7 @@ test('Switch file groups project files by folder, lists open tabs first, and an 
     await commands.get('yamori.switchFile')();
     assert.deepEqual(JSON.parse(JSON.stringify(picked.slice(0, 2).map(item => item.kind === -1 ? '[' + item.label + ']' : item.label))), ['[Open in Yamori]', 'write.py'], 'open files come first');
     assert.ok(!picked.slice(2).some(item => item.label === 'write.py'), 'an open file is not listed twice');
-  } finally { await Promise.all(context.subscriptions.map(d => d?.dispose?.())); await fs.rm(temp, { recursive: true, force: true }); }
+  } finally { await Promise.all(context.subscriptions.map(d => d?.dispose?.())); await fs.rm(temp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
 });
 
 test('Claude and Codex progress becomes visible stages: start, thinking with token counts, writing, review', async () => {
@@ -2055,7 +2059,7 @@ process.stdin.resume();process.stdin.on('end',async()=>{for(const e of ${JSON.st
     const firstWrite = updates.findIndex(update => update.stage === 'write');
     assert.ok(updates.slice(firstWrite).every(update => update.stage !== 'think'), 'once writing starts, the stage does not flip back to thinking');
     // Codex reports reasoning as an item; it becomes the thinking stage too.
-    const codex = path.join(dir, 'codex');
+    const codex = path.join(dir, cliName('codex'));
     await fs.writeFile(codex, `#!${process.execPath}
 const out=e=>process.stdout.write(JSON.stringify(e)+'\\n');require('readline').createInterface({input:process.stdin}).on('line',line=>{const q=JSON.parse(line);
 if(q.id===1)out({id:1,result:{}});if(q.id===2)out({id:2,result:{thread:{id:'t'},model:'codex-test'}});
@@ -2065,7 +2069,7 @@ if(q.id===3){out({method:'item/started',params:{item:{type:'reasoning',id:'r'}}}
     await generate({ source, level: 'logic', provider: 'codex', cliPath: codex, onProgress: update => codexUpdates.push(update) });
     assert.deepEqual(codexUpdates.map(update => update.stage).filter((value, index, all) => value && value !== all[index - 1]), ['start', 'think', 'write']);
     assert.ok(codexUpdates.some(update => update.phase === 'Thinking'));
-  } finally { await fs.rm(dir, { recursive: true, force: true }); }
+  } finally { await fs.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
 });
 
 test('refinement reports its review rounds, and the difficulty selector thinks at low effort', async () => {
@@ -2086,7 +2090,7 @@ process.stdin.resume();process.stdin.on('end',()=>process.stdout.write(JSON.stri
     const reviews = updates.filter(update => update.stage === 'review');
     assert.ok(reviews.some(update => /readable now/.test(update.detail)) && reviews.some(update => /reviewers/.test(update.detail)));
     assert.ok(reviews.at(-1).done, 'the review stage ends explicitly');
-  } finally { await fs.rm(dir, { recursive: true, force: true }); }
+  } finally { await fs.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
 });
 
 test('the reader shows who is writing and each stage live, then a finished summary; Claude defaults to medium effort', async () => {
@@ -2165,7 +2169,7 @@ test('the reader tracks a run through every stage and marks it stopped when the 
     await receive({ type: 'stop' }); await again;
     run = states.at(-1).run;
     assert.equal(run.state, 'stopped'); assert.equal(run.steps[1].state, 'stopped'); assert.equal(states.at(-1).busy, false);
-  } finally { await Promise.all(context.subscriptions.map(d => d?.dispose?.())); await fs.rm(temp, { recursive: true, force: true }); }
+  } finally { await Promise.all(context.subscriptions.map(d => d?.dispose?.())); await fs.rm(temp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
 });
 
 test('project links and tours come from the map: names a file uses, the block that explains them, and its reading position', async () => {
@@ -2201,13 +2205,13 @@ async function readerHarness(settings = {}, options = {}) {
     MarkdownString, Hover: class { constructor(contents, range) { this.contents = contents; this.range = range; } }, CodeLens: class { constructor(range, command) { this.range = range; this.command = command; } }, EventEmitter: class { constructor() { this.fired = 0; this.event = () => noop(); } fire() { this.fired++; } dispose() {} },
     languages: { registerHoverProvider: (_, provider) => { harness.hover = provider; return noop(); }, registerCodeLensProvider: (_, provider) => { harness.lens = provider; return noop(); } },
     commands: { registerCommand(id, fn) { harness.commands.set(id, fn); return noop(); } },
-    workspace: { isTrusted: options.trusted !== false, onDidGrantWorkspaceTrust: fn => { (harness.trustListeners ||= []).push(fn); harness.grantTrust = () => harness.trustListeners.forEach(listener => listener()); return noop(); }, workspaceFolders: [{ uri: new Uri(root) }], textDocuments: [], getWorkspaceFolder: uri => uri.fsPath.startsWith(root) ? { uri: new Uri(root) } : undefined, asRelativePath: uri => path.relative(root, uri.fsPath), openTextDocument: docFor,
+    workspace: { isTrusted: options.trusted !== false, onDidGrantWorkspaceTrust: fn => { (harness.trustListeners ||= []).push(fn); harness.grantTrust = () => harness.trustListeners.forEach(listener => listener()); return noop(); }, workspaceFolders: [{ uri: new Uri(root) }], textDocuments: [], getWorkspaceFolder: uri => uri.fsPath.startsWith(root) ? { uri: new Uri(root) } : undefined, asRelativePath: uri => path.relative(root, uri.fsPath).split(path.sep).join('/'), openTextDocument: docFor,
       findFiles: async pattern => (await walk(root)).filter(file => /package\.json/.test(pattern.pattern) ? false : /\.(py|md|mdx|txt|rst|json|yaml|yml|toml|ini|cfg)$/.test(file)).map(file => new Uri(file)),
       createFileSystemWatcher: () => ({ onDidCreate: noop, onDidDelete: noop, onDidChange: noop, dispose() {} }), getConfiguration: () => ({ get: (key, fallback) => key in settings ? settings[key] : fallback, inspect: key => /^(claude|codex|cursor)Path$/.test(key) && key in settings ? { globalValue: settings[key] } : {} }), onDidChangeTextDocument: fn => { harness.changeDocument = fn; return noop(); }, onDidSaveTextDocument: fn => { harness.saveDocument = fn; return noop(); } },
     window: { createStatusBarItem: statusItem, activeTextEditor: undefined, visibleTextEditors: [], createTextEditorDecorationType: noop, onDidChangeActiveTextEditor: noop, showErrorMessage(message) { throw new Error(message); }, showInformationMessage: async () => undefined,
       showWarningMessage: async message => { harness.warnings.push(message); return harness.answer; },
       onDidCloseTerminal(fn) { (harness.terminalClosers ||= []).push(fn); return noop(); },
-      showTextDocument: async (doc, options) => { harness.shown.push([path.relative(root, doc.uri.fsPath), options?.selection?.start.line]); return { document: doc, setDecorations() {}, revealRange() {} }; },
+      showTextDocument: async (doc, options) => { harness.shown.push([path.relative(root, doc.uri.fsPath).split(path.sep).join('/'), options?.selection?.start.line]); return { document: doc, setDecorations() {}, revealRange() {} }; },
       createWebviewPanel: type => { const panel = { type, messages: [], reveal() {}, onDidDispose: noop, ...(type === 'yamori' ? { onDidDispose(fn) { this.onClose = fn; return noop(); }, dispose() { this.onClose?.(); } } : {}), onDidChangeViewState: noop, webview: { postMessage: m => panel.messages.push(JSON.parse(JSON.stringify(m))), onDidReceiveMessage(fn) { panel.receive = fn; return noop(); } } }; harness.panels.push(panel); return panel; } },
     env: { clipboard: { writeText: async () => {} } } };
   harness.vscode = vscode;
@@ -2224,7 +2228,7 @@ async function readerHarness(settings = {}, options = {}) {
     if (schema === real.SIMULATION_SCHEMA) { harness.simulations = (harness.simulations || 0) + 1; return { raw: JSON.stringify({ inputs: [{ name: 'blocks', value: "['HOOK', 'x', 'ENDING']" }, { name: 'cover', value: "'assets/cover.png'" }], steps: [{ line: 5, note: 'Start with the hook loop', values: [{ name: 'loops', value: "[{'id': 'L1'}]" }] }, { line: 99, note: 'outside', values: [] }], output: { kind: 'return', value: "[{'id': 'L1'}, {'id': 'L2'}]" }, caveats: 'HOOK and ENDING come from models/script.py.' }), actualModel: 'sim-model' }; }
     return { raw: JSON.stringify({ overview: 'Writes video scripts.', clusters: [], readingPath: [{ file: 'main.py', why: 'Start.' }] }) };
   }, generate: async opts => {
-    const rel = path.relative(root, vscode.Uri.parse(opts.source.uri).fsPath), lines = opts.source.text.split('\n').length;
+    const rel = path.relative(root, vscode.Uri.parse(opts.source.uri).fsPath).split(path.sep).join('/'), lines = opts.source.text.split('\n').length;
     harness.generated.push(rel);
     const view = { title: 'About ' + rel, summary: 'Explains ' + rel + '.', sections: [{ title: 'Block for ' + rel, startLine: 1, endLine: lines, pseudocode: 'Call _loop_hint for each loop, then add BRIDGE in write_blocks.', lineMap: [] }] };
     return { ...view, views: { overview: view }, requestedModel: opts.model, requestedEffort: opts.effort, effort: opts.effort };
@@ -2239,8 +2243,8 @@ async function readerHarness(settings = {}, options = {}) {
   harness.readers = () => harness.panels.filter(panel => panel.type === 'yamori');
   harness.last = panel => panel.messages.filter(m => m.type === 'state').at(-1).state;
   harness.guideState = () => harness.guide.messages.filter(m => m.type === 'map').at(-1).state;
-  harness.until = async (check, label) => { for (let i = 0; i < 400 && !check(); i++) await new Promise(resolve => setTimeout(resolve, 5)); assert.ok(check(), label); };
-  harness.close = async () => { await Promise.all(harness.context.subscriptions.map(d => d?.dispose?.())); await fs.rm(temp, { recursive: true, force: true }); };
+  harness.until = async (check, label) => { const end = Date.now() + budget(3000); while (!check() && Date.now() < end) await new Promise(resolve => setTimeout(resolve, 5)); assert.ok(check(), label); };
+  harness.close = async () => { await Promise.all(harness.context.subscriptions.map(d => d?.dispose?.())); await fs.rm(temp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); };
   return harness;
 }
 
@@ -2873,7 +2877,7 @@ setTimeout(()=>process.stdout.write(JSON.stringify({type:'result',structured_out
     calls = await read();
     assert.deepEqual(calls.map(call => [call.kind, call.views, call.companions]), [['logic', true, true]], 'without a fast model the companion stays in the same answer');
     // Codex: the fast model comes from its own catalog.
-    const codex = path.join(dir, 'codex');
+    const codex = path.join(dir, cliName('codex'));
     await fs.writeFile(codex, `#!${process.execPath}
 const out=e=>process.stdout.write(JSON.stringify(e)+'\\n');require('readline').createInterface({input:process.stdin}).on('line',line=>{const q=JSON.parse(line);
 if(q.id===1)out({id:1,result:{}});if(q.id===4)out({id:4,result:{data:[{model:'big',displayName:'Big',description:'Frontier intelligence.',supportedReasoningEfforts:[{reasoningEffort:'low'}]},{model:'quick',displayName:'Quick',description:'Fast and affordable model for easier tasks.',supportedReasoningEfforts:[{reasoningEffort:'low'},{reasoningEffort:'high'}]}]}});});`);
@@ -2882,7 +2886,7 @@ if(q.id===1)out({id:1,result:{}});if(q.id===4)out({id:4,result:{data:[{model:'bi
     assert.deepEqual(await realFastModel('claude'), { model: 'haiku', effort: 'low' });
     assert.equal(await realFastModel('claude', '', 'off'), undefined, 'off keeps every job on the main model');
     assert.deepEqual(await realFastModel('claude', '', 'sonnet'), { model: 'sonnet', effort: 'low' });
-  } finally { await fs.rm(dir, { recursive: true, force: true }); }
+  } finally { await fs.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
 });
 
 test('AI notes use the fast model and run three batches at a time', async () => {
@@ -2957,7 +2961,7 @@ test('the Python runner records a function\'s real inputs, steps and output unde
     if (fixture.runner === 'plain') assert.match(fixture.message, /needs pytest fixtures \(tmp_path\)/);
     const unit = await run('TestLoad::test_empty', 'load', 8, 11);
     assert.equal(unit.outcome, 'passed'); assert.equal(unit.calls[0].error.type, 'ValueError'); assert.equal(unit.calls[0].inputs[1].kind, 'bytes');
-  } finally { await fs.rm(root, { recursive: true, force: true }); }
+  } finally { await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
 });
 
 test('a block runs its unit test for real once allowed, and simulates in Restricted Mode', { skip: !pythonAvailable && 'python3 is not installed' }, async () => {
@@ -3046,13 +3050,16 @@ test('monorepo sub-projects resolve `src.` imports and run tests from their own 
   try {
     const python = require('node:child_process').execFileSync('python3', ['-c', 'import sys; print(sys.executable)']).toString().trim();
     await fs.writeFile(path.join(h.root, 'pyproject.toml'), '[project]\nname = "video"\n');
-    await fs.mkdir(path.join(h.root, '.venv', 'bin'), { recursive: true }); await fs.symlink(python, path.join(h.root, '.venv', 'bin', 'python'));
+    // The project's own .venv: a link on macOS and Linux; a real one on Windows (Scripts\python.exe).
+    const venvPython = process.platform === 'win32' ? path.join(h.root, '.venv', 'Scripts', 'python.exe') : path.join(h.root, '.venv', 'bin', 'python');
+    if (process.platform === 'win32') require('node:child_process').execFileSync(python, ['-m', 'venv', '--without-pip', '--system-site-packages', path.join(h.root, '.venv')]);
+    else { await fs.mkdir(path.join(h.root, '.venv', 'bin'), { recursive: true }); await fs.symlink(python, venvPython); }
     await h.guide.receive({ type: 'openFile', id: 'pipeline/plan.py' });
     const reader = h.readers()[0];
     await h.until(() => Object.keys(h.last(reader).blockTests || {}).length, 'tests listed');
     h.answer = 'Run';
     await reader.receive({ type: 'runTest', index: 0, id: 'tests/test_plan.py::test_first_loop', documentKey: h.last(reader).documentKey });
-    assert.ok(h.warnings[0].includes(path.join(h.root, '.venv', 'bin', 'python')), 'the project\'s own .venv runs the test');
+    assert.ok(h.warnings[0].includes(venvPython), 'the project\'s own .venv runs the test');
     assert.equal(h.last(reader).runs[0].outcome, 'passed', h.last(reader).runs[0].message);
   } finally { await h.close(); }
 });
@@ -3173,7 +3180,7 @@ finish({title:k===1?'Whole file':'Part '+k,summary:k===1?'Explains the file.':'p
     // Stop aborts every part.
     const stop = new AbortController(); setTimeout(() => stop.abort(), 60);
     await assert.rejects(generate({ source: input, level: 'logic', provider: 'claude', cliPath: binary, model: 'opus', effort: 'low', parts, parallel: 3, signal: stop.signal }), /Cancelled/);
-  } finally { await fs.rm(dir, { recursive: true, force: true }); }
+  } finally { await fs.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
 });
 
 test('reviews use one tier below the writer, never above it', async () => {
@@ -3277,7 +3284,7 @@ out({title:'File',summary:'Explains.',sections:[{title:'Part '+p[1],startLine:+p
     assert.equal(reviewed.refinement.acceptedStep, 1, 'the rewrite is kept');
     assert.equal(reviewed.sections[0].pseudocode, 'Reviewed text\n\nCount the items'); assert.equal(reviewed.sections[1].pseudocode, 'Draft 2');
     assert.deepEqual(JSON.parse(JSON.stringify(reviewed.sections[0].lineMap.map(link => link.pseudocodeLine))), [1, 3], 'only the link on a blank line was dropped');
-  } finally { await fs.rm(dir, { recursive: true, force: true }); }
+  } finally { await fs.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
 });
 
 test('guide search: a visible header box highlights every file that mentions a name, and Explain traces its flow with AI', async () => {
@@ -3368,7 +3375,7 @@ async function agentProject() {
   const temp = await fs.mkdtemp(path.join(os.tmpdir(), 'yamori-agent-')), root = path.join(temp, 'video'), cache = path.join(temp, 'cache');
   for (const [rel, text] of Object.entries(videoProject)) { await fs.mkdir(path.dirname(path.join(root, rel)), { recursive: true }); await fs.writeFile(path.join(root, rel), text); }
   await fs.mkdir(path.join(root, '.git', 'info'), { recursive: true }); await fs.writeFile(path.join(root, '.git', 'info', 'exclude'), '# local\n');
-  return { temp, root, cache, cleanup: () => fs.rm(temp, { recursive: true, force: true }) };
+  return { temp, root, cache, cleanup: () => fs.rm(temp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }) };
 }
 const mcpSession = async (root, cache, messages) => {
   const path = require('node:path');
@@ -3495,16 +3502,16 @@ test('Connect also registers Yamori in Cursor\'s mcp.json when Cursor is install
     vm.runInNewContext(await fs.readFile(path.join(__dirname, '..', 'src', 'extension.js'), 'utf8'), { module: stub, require: id => id === 'vscode' ? api : srcRequire(id), Buffer, AbortController, setTimeout, clearTimeout, process, __dirname: path.join(__dirname, '..', 'src'), console, URL, URLSearchParams });
     const values = new Map(), context = { globalStorageUri: { fsPath: storageHome(storage) }, extensionUri: { fsPath: path.join(__dirname, '..') }, globalState: { get: k => values.get(k), update: async (k, v) => values.set(k, v) } };
     const options = { run: async () => '', discover: async owner => '/usr/local/bin/' + owner, home, platform: 'darwin' };
-    assert.deepEqual(JSON.parse(JSON.stringify(await stub.exports.connectAgents(context, api, options))), ['Claude Code: connected', 'Codex: connected', 'Cursor: connected']);
+    assert.deepEqual(JSON.parse(JSON.stringify(await stub.exports.connectAgents(context, api, options))), ['Claude Code: connected', 'Claude Code: hooks added', 'Codex: connected', 'Codex: hooks added', 'Cursor: connected']);
     let config = JSON.parse(await fs.readFile(path.join(home, '.cursor', 'mcp.json'), 'utf8'));
     assert.deepEqual(config.mcpServers.mine, { command: 'mine' });
     assert.deepEqual(config.mcpServers.yamori.args, [path.join(storage, 'bin', 'yamori-mcp.js')]); assert.deepEqual(config.mcpServers.yamori.env, { ELECTRON_RUN_AS_NODE: '1' });
     await stub.exports.connectAgents(context, api, { ...options, disconnect: true });
     config = JSON.parse(await fs.readFile(path.join(home, '.cursor', 'mcp.json'), 'utf8'));
     assert.deepEqual(config, { mcpServers: { mine: { command: 'mine' } } });
-  } finally { await fs.rm(home, { recursive: true, force: true }); }
+  } finally { await fs.rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
 });
-test('Connect only registers the server with both CLIs, removes what earlier versions added, and leaves the user\'s own settings alone', async () => {
+test('Connect registers the server with both CLIs, adds Yamori\'s hooks next to the user\'s own, and removes what earlier versions added', async () => {
   const fs = require('node:fs/promises'), path = require('node:path'), os = require('node:os');
   const home = await fs.mkdtemp(path.join(os.tmpdir(), 'yamori-home-')), storage = path.join(home, 'storage'), runs = [];
   try {
@@ -3521,8 +3528,8 @@ test('Connect only registers the server with both CLIs, removes what earlier ver
     const run = async (cli, args) => { runs.push([path.basename(cli), ...args]); return ''; };
     const discover = async owner => '/usr/local/bin/' + owner;
     const results = await stub.exports.connectAgents(context, api, { run, discover, home, platform: 'darwin' });
-    assert.deepEqual(JSON.parse(JSON.stringify(results)), ['Claude Code: connected', 'Codex: connected']);
-    assert.match(runs.find(row => row[0] === 'ask')[1], /This only registers the server .* your settings and instruction files are not changed\./);
+    assert.deepEqual(JSON.parse(JSON.stringify(results)), ['Claude Code: connected', 'Claude Code: hooks added', 'Codex: connected', 'Codex: hooks added']);
+    assert.match(runs.find(row => row[0] === 'ask')[1], /This registers the server .* It also adds Yamori's hooks to ~\/\.claude\/settings\.json and ~\/\.codex\/hooks\.json, next to your own.* Your instruction files are not changed\./);
     const launcher = path.join(storage, 'bin', 'yamori-mcp.js');
     // The registration stays the stable launcher; it starts `yamori mcp` with the editor tools.
     assert.match(await fs.readFile(launcher, 'utf8'), /'mcp', '--tools', 'editor', '--cache', current\.cache/);
@@ -3530,17 +3537,29 @@ test('Connect only registers the server with both CLIs, removes what earlier ver
     const claudeAdd = runs.find(row => row[0] === 'claude' && row[2] === 'add'), codexAdd = runs.find(row => row[0] === 'codex' && row[2] === 'add');
     assert.deepEqual(claudeAdd.slice(1, 8), ['mcp', 'add', '--scope', 'user', 'yamori', '-e', 'ELECTRON_RUN_AS_NODE=1']); assert.equal(claudeAdd.at(-1), launcher);
     assert.deepEqual(codexAdd.slice(1, 6), ['mcp', 'add', 'yamori', '--env', 'ELECTRON_RUN_AS_NODE=1']); assert.equal(codexAdd.at(-1), launcher);
-    // What an earlier version wrote is gone; everything of the user's stays.
-    assert.deepEqual(JSON.parse(JSON.stringify(JSON.parse(await fs.readFile(path.join(home, '.claude', 'settings.json'), 'utf8')))), mine);
+    // What an earlier version wrote is gone; everything of the user's stays; Yamori's hook
+    // runs the hook launcher with the editor's runtime as Node.js.
+    const hookLauncher = path.join(storage, 'bin', 'yamori-hook.js');
+    const settings = JSON.parse(await fs.readFile(path.join(home, '.claude', 'settings.json'), 'utf8'));
+    assert.deepEqual(JSON.parse(JSON.stringify({ ...settings, hooks: { PreToolUse: settings.hooks.PreToolUse } })), mine);
+    assert.deepEqual(Object.keys(settings.hooks).sort(), ['PostToolUse', 'PreToolUse']);
+    assert.equal(settings.hooks.PostToolUse[0].matcher, 'Grep|Read|Bash|Edit|Write|MultiEdit|NotebookEdit');
+    // Quoted for the shell the hook runs in: backslashes (Windows paths) and quotes escaped.
+    const shellQuoted = value => '"' + String(value).replace(/(["\\$`])/g, '\\$1') + '"';
+    assert.equal(settings.hooks.PostToolUse[0].hooks[0].command, 'ELECTRON_RUN_AS_NODE=1 ' + shellQuoted(process.execPath) + ' ' + shellQuoted(hookLauncher));
+    assert.equal(JSON.parse(await fs.readFile(path.join(home, '.codex', 'hooks.json'), 'utf8')).hooks.PostToolUse[0].matcher, '^(Bash|apply_patch|Edit|Write)$');
+    // The hook launcher really runs `yamori hook`: a command that is no search adds nothing.
+    assert.equal(await runProcess(process.execPath, [hookLauncher], JSON.stringify({ hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_input: { command: 'ls' }, tool_response: '' }), {}), '');
     assert.equal(await fs.readFile(path.join(home, '.claude', 'CLAUDE.md'), 'utf8'), '# My rules\n\nBe brief.\n');
     assert.equal(await fs.stat(path.join(home, '.codex', 'AGENTS.md')).then(() => true, () => false), false, 'no instruction file is created');
     assert.equal(values.get('agentsConnected'), true);
     await stub.exports.connectAgents(context, api, { run, discover, home, platform: 'darwin', disconnect: true });
     assert.ok(runs.some(row => row[0] === 'claude' && row[2] === 'remove') && values.get('agentsConnected') === false);
+    assert.deepEqual(JSON.parse(JSON.stringify(JSON.parse(await fs.readFile(path.join(home, '.claude', 'settings.json'), 'utf8')))), mine, 'Disconnect takes the hooks out');
     // The launcher really starts the server from the installed extension.
     const replies = await runProcess(process.execPath, [launcher, '--cache', path.join(storage, 'cache')], JSON.stringify(hello()) + '\n', { cwd: path.join(__dirname, '..', '..', '..', 'examples') });
     assert.equal(JSON.parse(replies.trim()).result.serverInfo.name, 'yamori');
-  } finally { await fs.rm(home, { recursive: true, force: true }); }
+  } finally { await fs.rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
 });
 
 test('agents\' saves are checked against the source: an invented name is refused with its cause, other findings are reported, project names pass', async () => {
@@ -3570,7 +3589,7 @@ test('agents\' saves are checked against the source: an invented name is refused
 test('the reader checks pseudocode against its source with fixed rules, and shows only what is worth a look', async () => {
   const path = require('node:path');
   const engine = h => ({ generate: async opts => {
-    const rel = path.relative(h.root, h.vscode.Uri.parse(opts.source.uri).fsPath), lines = opts.source.text.split('\n').length;
+    const rel = path.relative(h.root, h.vscode.Uri.parse(opts.source.uri).fsPath).split(path.sep).join('/'), lines = opts.source.text.split('\n').length;
     const bad = rel === 'pipeline/plan.py';
     const view = { title: 'About ' + rel, summary: 'Explains ' + rel + '.', sections: [{ title: 'Block for ' + rel, startLine: 1, endLine: lines,
       pseudocode: bad ? 'Make the list with plan_loops, then call ghost_function on it.' : 'Call _loop_hint for each loop, then add BRIDGE in write_blocks.', lineMap: [] }] };
@@ -3623,8 +3642,9 @@ const BAD_PLAN = { summary: 'x', steps: [{ file: 'pipeline/missing.py', lines: [
 
 test('a plan from Claude Code plan mode (/plan) appears on the Plan canvas by itself, once', async () => {
   const fs = require('node:fs/promises'), path = require('node:path'), os = require('node:os');
-  const home = await fs.mkdtemp(path.join(os.tmpdir(), 'yamori-home-')), before = process.env.HOME;
-  process.env.HOME = home;
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), 'yamori-home-')), before = process.env.HOME, beforeProfile = process.env.USERPROFILE;
+  // os.homedir() reads USERPROFILE on Windows, HOME elsewhere.
+  process.env.HOME = home; process.env.USERPROFILE = home;
   let h;
   try {
     h = await readerHarness({ prefetchNext: false, autoNotes: false });
@@ -3642,7 +3662,7 @@ test('a plan from Claude Code plan mode (/plan) appears on the Plan canvas by it
     const id = shown.plan.id;
     await new Promise(resolve => setTimeout(resolve, 3500));
     assert.equal(h.guideState().plan.plan.id, id, 'the same plan is not added again');
-  } finally { await h?.close(); process.env.HOME = before; await fs.rm(home, { recursive: true, force: true }); }
+  } finally { await h?.close(); process.env.HOME = before; if (beforeProfile === undefined) delete process.env.USERPROFILE; else process.env.USERPROFILE = beforeProfile; await fs.rm(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); }
 });
 
 test('planning: local starting points, explicit retries, no hidden draft or preview fallback, and durable usage', async () => {
@@ -3698,6 +3718,9 @@ test('planning: local starting points, explicit retries, no hidden draft or prev
     assert.deepEqual(calls.slice(2).map(call => [call.kind, call.model]), [['detail', ''], ['detail', '']], 'only an explicit retry starts the next preview');
     assert.match(calls[2].prompt, /SOURCE LINES 3–8/); assert.match(calls[2].prompt, /GOAL: "plan the loops and skip the hook"/);
     assert.equal(plan().plan.steps[1].after, 'Number the loops from L2.');
+    // A step that is gone is said, not dropped (the map would show "Writing…" for ever).
+    const before = calls.length; await h.guide.receive({ type: 'planDetail', id: 'gone' });
+    assert.equal(calls.length, before, 'no model call'); assert.match(plan().error, /no longer in the plan/);
     // 5. Improve: the default model, keeping the user's edits.
     queue.push({ summary: 'Improved.', steps: [{ file: 'pipeline/plan.py', lines: [3, 8], title: 'Number loops after the hook (clearer)', change: 'Start numbering at L2', why: 'y' }] });
     await h.guide.receive({ type: 'planImprove' });
@@ -3717,6 +3740,16 @@ test('planning: local starting points, explicit retries, no hidden draft or prev
     assert.equal(plan().busy, undefined); assert.equal(plan().question, undefined);
     let after; for (let i = 0; i < 80 && !after?.history?.length; i++) { await new Promise(resolve => setTimeout(resolve, 25)); after = JSON.parse(await fs.readFile(path.join(store, 'plan.json'), 'utf8').catch(() => 'null')); }
     assert.equal(after.history.length, 1); assert.equal(after.current, undefined);
+    // 8. Delete removes a plan for good: not into history; another plan's id changes nothing.
+    await h.guide.receive({ type: 'planFind', goal: 'drop the hook' });
+    const doomed = plan().plan; assert.equal(doomed.goal, 'drop the hook');
+    await h.guide.receive({ type: 'planDelete', id: 'not-this-one' });
+    assert.equal(plan().plan?.id, doomed.id, 'a stale delete is ignored');
+    await h.guide.receive({ type: 'planDelete', id: doomed.id });
+    assert.equal(plan().plan, undefined);
+    let gone; for (let i = 0; i < 80 && !(gone && !gone.current); i++) { await new Promise(resolve => setTimeout(resolve, 25)); gone = JSON.parse(await fs.readFile(path.join(store, 'plan.json'), 'utf8').catch(() => 'null')); }
+    assert.equal(gone.current, undefined); assert.equal(gone.history.length, 1, 'not kept in history');
+    assert.ok(!gone.history.some(item => item.id === doomed.id));
   } finally { await h.close(); }
 });
 
@@ -4135,6 +4168,16 @@ test('the Plan tab: the same map with numbered steps, ripples and suggestions, a
   assert.ok(all(node('pipeline/plan.py')).some(el => /2|1/.test(el.textContent || '')));
   map.nodes = completeNodes; cards['pipeline/plan.py'] = knownCard; push(planInfo(32));
   assert.ok(node('pipeline/plan.py'), 'real map metadata replaces a temporary plan node');
+  push(planInfo(300));
+  // Delete plan: the first click only asks; a second click (within 5 s) deletes this plan.
+  const remove = button('Delete plan');
+  assert.ok(all(elements['plan-actions']).includes(remove), 'Delete plan sits with New plan');
+  const sentBefore = messages.length;
+  remove.events.click();
+  assert.equal(messages.length, sentBefore, 'the first click only asks');
+  assert.equal(remove.textContent, 'Click again to delete');
+  remove.events.click();
+  assert.deepEqual(messages.at(-1), { type: 'planDelete', id: 'p1' });
   // Back to the map: the plan panel goes away, the map stays.
   elements['tab-map'].events.click(); assert.deepEqual([panel.hidden, elements['map-view'].hidden], [true, false]);
   assert.equal(elements['plan-actions'].hidden, true, 'plan actions do not clutter Map');
@@ -4253,7 +4296,7 @@ test('planning follow-ups reuse the session and apply only validated patches; qu
 
 test('retained Codex planning keeps one thread and reports per-turn token deltas, resetting on model changes and cancellation', async () => {
   const fs = require('node:fs/promises'), path = require('node:path'), os = require('node:os');
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'yamori-session-test-')), binary = path.join(dir, 'codex'), log = path.join(dir, 'rpc.jsonl');
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'yamori-session-test-')), binary = path.join(dir, cliName('codex')), log = path.join(dir, 'rpc.jsonl');
   const program = `#!${process.execPath}
 const fs=require('node:fs'),args=process.argv.slice(2);if(args[0]==='mcp'){console.log(JSON.stringify([{name:'node_repl',enabled:true}]));process.exit(0);}
 if(!args.includes('mcp_servers.node_repl.enabled=false')){console.error('MCP overrides must use valid bare key paths');process.exit(1);}
@@ -4278,13 +4321,13 @@ out({method:'item/completed',params:{item:{type:'agentMessage',text:JSON.stringi
     events = (await fs.readFile(log, 'utf8')).trim().split('\n').map(JSON.parse); assert.equal(events.filter(e => e.method === 'thread/start').length, 2);
     const controller = new AbortController(), pending = real.requestStructured({ ...opts, model: 'different-model', prompt: 'ABORT', signal: controller.signal });
     setTimeout(() => controller.abort(), 80); await assert.rejects(pending, /Cancelled/); assert.equal(session.ready, false);
-  } finally { real.disposePlanningSession(session); if (previousCodeHome === undefined) delete process.env.CODEX_HOME; else process.env.CODEX_HOME = previousCodeHome; await fs.rm(dir, { recursive: true, force: true }); }
+  } finally { real.disposePlanningSession(session); if (previousCodeHome === undefined) delete process.env.CODEX_HOME; else process.env.CODEX_HOME = previousCodeHome; await fs.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
 });
 
 
 test('Claude planning creates a resumable session and continues it without disabling persistence', async () => {
   const fs = require('node:fs/promises'), path = require('node:path'), os = require('node:os'), real = require('yamori/internal/engine/engine.cjs');
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'yamori-claude-session-')), binary = path.join(dir, 'claude'), log = path.join(dir, 'args.jsonl'), session = {};
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'yamori-claude-session-')), binary = path.join(dir, cliName('claude')), log = path.join(dir, 'args.jsonl'), session = {};
   const program = `#!${process.execPath}
 const fs=require('node:fs'),args=process.argv.slice(2);if(args.includes('--help')){console.log('--safe --setting-sources --permission-prompts');process.exit(0);}
 fs.appendFileSync(${JSON.stringify(log)},JSON.stringify(args)+'\\n');const flag=args.includes('--resume')?'--resume':'--session-id';
@@ -4299,7 +4342,7 @@ console.log(JSON.stringify({structured_output:flag==='--resume'?{draft:null,patc
     assert.ok(args.every(row => !row.includes('--no-session-persistence')));
     assert.ok(args.every(row => row[row.indexOf('--permission-mode') + 1] === 'plan'), 'draft and resumed Claude sessions use native Plan mode');
     assert.ok(args.every(row => row[row.indexOf('--tools') + 1] === ''), 'native Plan mode does not enable file-writing tools');
-  } finally { real.disposePlanningSession(session); await fs.rm(dir, { recursive: true, force: true }); }
+  } finally { real.disposePlanningSession(session); await fs.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
 });
 
 
@@ -4331,9 +4374,10 @@ test('confirming a separate new training script updates the plan without creatin
 test('native Codex Plan mode preserves the resolved model and effort, routes questions, and keeps cancelled turns stopped', async () => {
   const fs = require('node:fs/promises'), path = require('node:path'), os = require('node:os');
   const { createCodexPlanningSession, codexPlanMode } = require('yamori/internal/engine/planning-session');
-  const { spawn } = require('node:child_process');
+  // The fake codex is a Node script: run it with Node (a script cannot be spawned on Windows).
+  const spawn = (binary, args, options) => require('node:child_process').spawn(process.execPath, [binary, ...args], options);
   assert.throws(() => codexPlanMode('', 'low'), /did not report a model/);
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'yamori-native-plan-')), binary = path.join(dir, 'codex'), log = path.join(dir, 'rpc.jsonl');
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'yamori-native-plan-')), binary = path.join(dir, cliName('codex')), log = path.join(dir, 'rpc.jsonl');
   const program = `#!${process.execPath}
 const fs=require('node:fs'), rl=require('node:readline').createInterface({input:process.stdin}), out=r=>process.stdout.write(JSON.stringify(r)+'\\n');
 rl.on('line',s=>{const r=JSON.parse(s);fs.appendFileSync(${JSON.stringify(log)},JSON.stringify(r)+'\\n');
@@ -4356,7 +4400,7 @@ if(r.id===901 && r.result){out({method:'item/completed',params:{item:{type:'agen
     answer({ answers: { dataset: { answers: ['late'] } } }); await new Promise(resolve => setTimeout(resolve, 20));
     const after = (await fs.readFile(log, 'utf8')).trim().split('\n').map(JSON.parse);
     assert.equal(after.filter(e => e.id === 901 && e.result).length, 1, 'a late answer never resumes a cancelled turn');
-  } finally { session.dispose(); await fs.rm(dir, { recursive: true, force: true }); }
+  } finally { session.dispose(); await fs.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
 });
 
 test('native planning questions are answered in the same running request and dismissal cancels cleanly', async () => {
@@ -4388,7 +4432,7 @@ test('native planning questions are answered in the same running request and dis
 
 test('one-shot Codex planning uses native Plan mode without requiring streaming listeners, and routes colliding request IDs', async () => {
   const fs = require('node:fs/promises'), path = require('node:path'), os = require('node:os'), real = require('yamori/internal/engine/engine.cjs');
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'yamori-native-once-')), binary = path.join(dir, 'codex'), log = path.join(dir, 'turn.json');
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'yamori-native-once-')), binary = path.join(dir, cliName('codex')), log = path.join(dir, 'turn.json');
   const program = `#!${process.execPath}
 const fs=require('node:fs'),rl=require('node:readline').createInterface({input:process.stdin}),out=r=>process.stdout.write(JSON.stringify(r)+'\\n');
 rl.on('line',s=>{const r=JSON.parse(s);
@@ -4404,7 +4448,7 @@ if(r.id===2 && r.result?.answers){out({method:'item/completed',params:{item:{typ
     assert.deepEqual(JSON.parse(reply.raw), { files: ['example.py'] }); assert.equal(questions, 1);
     const turn = JSON.parse(await fs.readFile(log, 'utf8'));
     assert.deepEqual(turn.collaborationMode, { mode: 'plan', settings: { model: 'selected-model', reasoning_effort: 'low', developer_instructions: null } });
-  } finally { await fs.rm(dir, { recursive: true, force: true }); }
+  } finally { await fs.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
 });
 
 
@@ -4452,7 +4496,7 @@ test('notebooks and files added after a pull become readable through scoped plan
     await fs.unlink(path.join(root, 'main.py')); await fs.symlink(path.join(folder, 'outside.py'), path.join(root, 'main.py'));
     const swapped = await server.call('read_source', { path: 'main.py' });
     assert.equal(swapped.isError, true); assert.doesNotMatch(text(swapped), /SECRET_OUTSIDE/);
-  } finally { await fs.rm(folder, { recursive: true, force: true }); }
+  } finally { await fs.rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
 });
 
 test('incremental refresh prompts send changed block source and keep unrelated bodies out', () => {
@@ -4519,7 +4563,7 @@ test('a notebook main-model answer with bad step links remains readable without 
     assert.equal(value.sections[0].omittedSourceLinks, 3);
     assert.equal(await fs.readFile(count, 'utf8'), 'call\n', 'recovery costs no second model call');
     assert.match(promptFor({ ...source, notebook: true }, 'logic'), /not notebook JSON lines/);
-  } finally { await fs.rm(dir, { recursive: true, force: true }); }
+  } finally { await fs.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
 });
 
 
@@ -4557,7 +4601,7 @@ test('approved implementation uses writing tools, honors selected settings and r
     const updates = [];
     const result = await implementPlan({ provider: 'codex', cliPath: binary, cwd: root, model: 'selected-model', effort: 'medium', prompt: 'implement', onProgress: u => updates.push(u) });
     const received = JSON.parse(await fs.readFile(path.join(root, 'received.json'), 'utf8'));
-    assert.equal(received.cwd, await fs.realpath(root)); assert.equal(received.thread.sandbox, 'workspace-write'); assert.equal(received.thread.model, 'selected-model'); assert.equal(received.thread.config.model_reasoning_effort, 'medium');
+    assert.equal(await fs.realpath(received.cwd), await fs.realpath(root)); assert.equal(received.thread.sandbox, 'workspace-write'); assert.equal(received.thread.model, 'selected-model'); assert.equal(received.thread.config.model_reasoning_effort, 'medium');
     assert.ok(!received.args.includes('--dangerously-bypass-approvals-and-sandbox'));
     assert.deepEqual(result.usage, { input: 60, output: 20, cacheRead: 40, cacheWrite: 0 }); assert.ok(updates.some(u => /npm test/.test(u.phase || '')));
     assert.match(await fs.readFile(path.join(root, 'changed.py'), 'utf8'), /42/);
@@ -4569,7 +4613,7 @@ test('approved implementation uses writing tools, honors selected settings and r
     assert.ok(c.includes('acceptEdits')); assert.ok(c.includes('Read,Glob,Grep,Edit,Write,Bash')); assert.ok(c.includes('sonnet')); assert.ok(!c.includes('--dangerously-skip-permissions'));
     for (const prompt of ['denied','error']) await assert.rejects(implementPlan({ provider: 'claude', cliPath: binary, cwd: root, prompt }), /Permission needed/);
     const controller = new AbortController(); const running = implementPlan({ provider: 'codex', cliPath: binary, cwd: root, prompt: 'cancel', signal: controller.signal }); setTimeout(() => controller.abort(), 80); await assert.rejects(running, /Cancelled/);
-  } finally { await fs.rm(root, { recursive: true, force: true }); }
+  } finally { await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
 });
 
 test('approving a plan executes once, excludes rejected and finished steps, archives only success and keeps failures', async () => {
@@ -4657,7 +4701,7 @@ test('read-only project tools find text configs, report Git changes and reject e
     const escape = await server.call('read_source', { path: 'escape.md' }); assert.equal(escape.isError, true); assert.doesNotMatch(text(escape), /OUTSIDE_PROJECT/);
     const graph = await projectMap.scanFolder(root, undefined, new projectMap.Indexer()); assert.equal(graph.files['audience.md'].contextFile, true); assert.deepEqual(graph.files['audience.md'].defs, []); assert.deepEqual(graph.files['audience.md'].refs, []);
     assert.match(projectMap.skeleton('# Audience\nGrade 10.\n', graph.files['audience.md']), /2: Grade 10/);
-  } finally { await fs.rm(folder, { recursive: true, force: true }); }
+  } finally { await fs.rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
 });
 
 
@@ -4667,8 +4711,8 @@ test('native Codex planning uses the project cwd and reports MCP startup failure
   try {
     await fs.writeFile(binary, `const fs=require('node:fs');const rl=require('node:readline').createInterface({input:process.stdin});const send=x=>console.log(JSON.stringify(x));fs.writeFileSync(${JSON.stringify(log)},process.cwd());rl.on('line',s=>{const m=JSON.parse(s);if(m.method==='initialize')send({id:m.id,result:{}});if(m.method==='thread/start'){send({id:m.id,result:{thread:{id:'failure'},model:'fixture'}});send({method:'mcpServer/startupStatus/updated',params:{name:'yamori',status:'failed',error:'Fixture could not start project tools.'}});}});`);
     await assert.rejects(real.requestStructured({ provider: 'codex', cliPath: binary, planning: true, session, tools: { command: process.execPath, args: [], projectRoot: root }, prompt: 'Make a plan', schema: real.PLAN_SCHEMA }), /Yamori project tools could not start.*attachments are not needed/);
-    assert.equal(await fs.readFile(log, 'utf8'), await fs.realpath(root));
-  } finally { real.disposePlanningSession(session); await fs.rm(root, { recursive: true, force: true }); }
+    assert.equal(await fs.realpath(await fs.readFile(log, 'utf8')), await fs.realpath(root));
+  } finally { real.disposePlanningSession(session); await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
 });
 
 
@@ -4730,7 +4774,7 @@ test('native coding and chat runners resume their session, keep chat read-only a
     assert.ok(calls[3].args.includes('--resume')); assert.ok(calls[3].args.includes('claude-native-session')); assert.equal(calls[3].args[calls[3].args.indexOf('--permission-mode')+1], 'plan'); assert.equal(calls[3].args[calls[3].args.indexOf('--tools')+1], 'Read,Glob,Grep');
     const recovered = await real.implementPlan({ provider: 'codex', cliPath: binary, cwd: root, mode: 'chat', session: { provider: 'codex', cwd: root, id: 'missing-session' }, prompt: 'Only new question', fallbackPrompt: 'Full saved project conversation plus new question' }); assert.equal(recovered.summary, 'Read-only answer.');
     const last = JSON.parse((await fs.readFile(log, 'utf8')).trim().split('\n').at(-1)); assert.match(last.prompt, /Full saved project conversation/); assert.equal(last.method, 'thread/start');
-  } finally { await fs.rm(root, { recursive: true, force: true }); }
+  } finally { await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
 });
 
 
@@ -4749,6 +4793,8 @@ test('Continue from imports a native session, syncs external updates and opens t
     settings.codexPath=binary;let pick=0;h.vscode.window.showQuickPick=async items=>pick++===0?{action:'codex'}:items[0];
     await h.guide.receive({type:'handoff'}); assert.doesNotMatch(JSON.stringify(h.guideState().plan.conversation), /CURRENT INTERNAL TEXT/); assert.ok(h.guideState().plan.conversation.some(row => row.text === 'Continuing Codex: Codex conversation')); assert.equal(h.guideState().plan.nativeSession.id,'external-session');assert.equal(h.guideState().plan.mode,'work');assert.ok(h.guideState().plan.conversation.some(row=>row.text==='Simplify the audience language'));assert.equal(h.requests.length,0);
     const more=JSON.parse(await fs.readFile(rowsFile,'utf8'));more.push({id:'u2',type:'userMessage',content:[{type:'text',text:'Also explain unfamiliar terms'}]});await fs.writeFile(rowsFile,JSON.stringify(more));await h.guide.receive({type:'conversationSync'});const count=h.guideState().plan.conversation.length;assert.ok(h.guideState().plan.conversation.some(row=>row.text==='Also explain unfamiliar terms'));await h.guide.receive({type:'conversationSync'});assert.equal(h.guideState().plan.conversation.length,count,'sync does not duplicate imported turns');
+    // A sync asked for while another is still reading waits for it and reads again (it used to do nothing).
+    const first=h.guide.receive({type:'conversationSync'});const later=JSON.parse(await fs.readFile(rowsFile,'utf8'));later.push({id:'u3',type:'userMessage',content:[{type:'text',text:'And keep it short'}]});await fs.writeFile(rowsFile,JSON.stringify(later));await h.guide.receive({type:'conversationSync'});await first;assert.ok(h.guideState().plan.conversation.some(row=>row.text==='And keep it short'),'the second sync read the new turn');
     let terminal;h.vscode.window.createTerminal=options=>(terminal={options,show(){this.shown=true;}});h.vscode.window.showQuickPick=async()=>({action:'open'});await h.guide.receive({type:'handoff'});assert.equal(terminal.shown,true);assert.ok(terminal.options.shellArgs.includes('resume'));assert.ok(terminal.options.shellArgs.includes('external-session'));assert.equal(terminal.options.cwd,h.root);assert.equal(h.requests.length,0);
   }finally{await h.close();}
 });
@@ -4759,7 +4805,7 @@ test('persistent planning resumes its own read-only native session and returns i
   await fs.writeFile(binary,`const fs=require('node:fs'),rl=require('node:readline').createInterface({input:process.stdin}),send=x=>console.log(JSON.stringify(x));rl.on('line',s=>{const m=JSON.parse(s);fs.appendFileSync(${JSON.stringify(log)},s+'\\n');if(m.method==='initialize')send({id:m.id,result:{}});if(m.method==='thread/resume')send({id:m.id,result:{thread:{id:m.params.threadId},model:'fixture-model'}});if(m.method==='turn/start'){send({id:m.id,result:{turn:{id:'t'}}});send({method:'item/completed',params:{item:{type:'agentMessage',text:JSON.stringify({draft:{question:'',summary:'Inspect the audience.',steps:[]},patch:null})}}});send({method:'turn/completed',params:{turn:{status:'completed'}}});}});`);
   const response=await real.requestStructured({provider:'codex',cliPath:binary,planning:true,session,tools:{command:process.execPath,args:[],projectRoot:root},schema:real.PLAN_SCHEMA,prompt:'Plan from the project conversation.'});assert.equal(response.nativeSession.id,'saved-planning-session');
   const calls=(await fs.readFile(log,'utf8')).trim().split('\n').map(JSON.parse),resume=calls.find(call=>call.method==='thread/resume');assert.equal(resume.params.sandbox,'read-only');assert.equal(resume.params.excludeTurns,true);assert.ok(!calls.some(call=>call.method==='thread/start'));assert.equal(calls.find(call=>call.method==='turn/start').params.collaborationMode.mode,'plan');
- }finally{real.disposePlanningSession(session);await fs.rm(root,{recursive:true,force:true});}
+ }finally{real.disposePlanningSession(session);await fs.rm(root,{ recursive: true, force: true, maxRetries: 10, retryDelay: 100 });}
 });
 
 
@@ -4893,7 +4939,7 @@ test('implementation exposes newer tool completions, provider retries and idle g
     assert.ok(stages.some(text => /reconnecting.*Connection interrupted/.test(text)));
     assert.ok(stages.some(text => /No new Codex activity.*Stop/.test(text)), 'quiet periods are labelled without starting another run');
     await assert.rejects(streamCodex(binary, 'fatal', IMPLEMENTATION_SCHEMA, { cwd: root, execution: 'work' }), /Provider usage limit reached/);
-  } finally { await fs.rm(root, { recursive: true, force: true }); }
+  } finally { await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
 });
 
 
@@ -5153,7 +5199,7 @@ test('reader shows collapsed function summaries and links nested steps and edge 
   const find = name => all(elements.content).find(element => element.className?.split(' ').includes(name));
   show([section]);
   assert.equal(find('card-purpose').textContent, 'Look up a user by email.');
-  assert.equal(find('card-risk-count').textContent, '⚠ 1');
+  assert.equal(find('card-risk-count').textContent, '1 to check', 'in words, not a warning sign');
   assert.equal(find('pseudocode-card'), undefined);
   find('map-item').events.click();
   assert.ok(find('card-handled'));
@@ -5282,7 +5328,7 @@ console.log(JSON.stringify({type:'result',structured_output:{title:'Sample',summ
     assert.ok(seen.includes('Repairing the refresh response'));
     assert.equal(result.sections[0].lineMap[0].startLine, 2);
     assert.deepEqual(result.sections[1], main.sections[1]);
-  } finally { await fs.rm(dir, { recursive: true, force: true }); }
+  } finally { await fs.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
 });
 
 
@@ -5335,7 +5381,7 @@ test('auto-refresh: the setting accepts only known modes and a burst of saves ru
 
 test('auto-refresh: a git rebase, merge, cherry-pick or revert pauses it, including in a linked worktree', async t => {
   const fs = require('node:fs/promises'), path = require('node:path'), os = require('node:os');
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'yamori-git-op-')); t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'yamori-git-op-')); t.after(() => fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
   const repo = path.join(root, 'repo'), file = path.join(repo, 'src', 'a.py');
   await fs.mkdir(path.join(repo, '.git'), { recursive: true }); await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, 'x = 1\n');
   assert.equal(await autoRefreshing.gitOperationInProgress(file), false);
@@ -5482,7 +5528,7 @@ test('a CLI path set in VS Code reaches Yamori\'s MCP server through the agent\'
     assert.ok(!runs.flat().some(arg => String(arg).includes('evil-cursor')), 'a workspace-scope path never reaches an agent');
     const cursor = JSON.parse(await fs.readFile(path.join(home, '.cursor', 'mcp.json'), 'utf8'));
     assert.deepEqual(cursor.mcpServers.yamori.env, { ELECTRON_RUN_AS_NODE: '1', YAMORI_CLAUDE_PATH: '/opt/me/claude' });
-  } finally { await fs.rm(home, { recursive: true, force: true }); }
+  } finally { await fs.rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
 });
 
 test('Logic step pencils: Restricted Mode says why they are off and offers trust; granting trust brings them back', async () => {
@@ -5538,7 +5584,7 @@ test('the map opens code in the column already showing code, never in a third co
   const h = await readerHarness({ autoNotes: false });
   try {
     const shown = [], show = h.vscode.window.showTextDocument;
-    h.vscode.window.showTextDocument = async (doc, options) => { shown.push([path.relative(h.root, doc.uri.fsPath), options.viewColumn, !!options.preserveFocus]); return show(doc, options); };
+    h.vscode.window.showTextDocument = async (doc, options) => { shown.push([path.relative(h.root, doc.uri.fsPath).split(path.sep).join('/'), options.viewColumn, !!options.preserveFocus]); return show(doc, options); };
     const editor = (column, rel) => ({ viewColumn: column, document: { uri: h.Uri.file(path.join(h.root, rel)) } });
     h.guide.viewColumn = 2;
     h.vscode.window.visibleTextEditors = [editor(1, 'main.py')];
@@ -5553,5 +5599,75 @@ test('the map opens code in the column already showing code, never in a third co
     h.vscode.window.visibleTextEditors = [];
     await h.guide.receive({ type: 'revealSource', id: 'pipeline/write.py' });
     assert.deepEqual(shown.at(-1), ['pipeline/write.py', h.vscode.ViewColumn.Beside, false], 'with no code open, one column beside the map');
+  } finally { await h.close(); }
+});
+
+test('auto-refresh: a small changed block is written by the quick model and not reviewed; a failed check goes to the main model', async () => {
+  const calls = [], reviews = [];
+  let invent = false;
+  const engine = () => ({
+    generate: async options => {
+      if (!options.sourceRefresh) return { title: 'Parts', summary: '', sections: Array.from({ length: 3 }, (_, i) => ({ title: 'part' + i, startLine: i * 3 + 1, endLine: i * 3 + 2, pseudocode: 'Return 1.', lineMap: [] })) };
+      const refresh = options.sourceRefresh; calls.push({ model: options.model || 'main', stale: [...refresh.staleBlocks] });
+      const said = invent && options.model === 'fast-test' ? 'Call `made_up_helper` and return.' : 'Return ' + Number(/return (\d+)/.exec(options.source.text.split('\n').slice(3, 5).join('\n'))?.[1] || 1) + '.';
+      return { ...refresh.previous, views: undefined, sections: refresh.previous.sections.map((section, i) => refresh.staleBlocks.includes(i) ? { ...section, pseudocode: said } : section) };
+    },
+    reviewDraft: async options => { reviews.push(options); return { value: options.initial }; }
+  });
+  const h = await readerHarness({ autoNotes: false, prefetchNext: false, refinementSteps: 1 }, { engine });
+  try {
+    await withAutoTiming({ delay: 40 }, async () => {
+      const { reader, save } = await openParts(h);
+      await save(partsSource.replace(/(def part1\(\):\n    return )1/, '$12'));
+      await h.until(() => calls.length === 1 && h.last(reader).stale === false && !h.last(reader).busy, 'auto-refresh finishes');
+      assert.deepEqual(calls[0], { model: 'fast-test', stale: [1] }, 'the quick model, only the changed block');
+      assert.equal(h.last(reader).result.sections[1].pseudocode, 'Return 2.');
+      await pause(60);
+      assert.equal(reviews.length, 0, 'an automatic update is not reviewed');
+      invent = true;
+      await save(partsSource.replace(/(def part1\(\):\n    return )1/, '$13'));
+      await h.until(() => calls.length === 3 && h.last(reader).stale === false && !h.last(reader).busy, 'the second auto-refresh finishes');
+      assert.equal(calls[1].model, 'fast-test');
+      assert.notEqual(calls[2].model, 'fast-test', 'the quick answer named something not in the code: the main model wrote it');
+      assert.equal(h.last(reader).result.sections[1].pseudocode, 'Return 3.');
+    });
+  } finally { await h.close(); }
+});
+
+test('auto-refresh: a reader with no panel (Prepare files) makes no calls of its own', async () => {
+  const calls = [];
+  const h = await readerHarness({ autoNotes: false, prefetchNext: false, refinementSteps: 0 }, { engine: partsEngine(calls) });
+  try {
+    await withAutoTiming({ delay: 40 }, async () => {
+      const fs = require('node:fs/promises'), path = require('node:path'), file = path.join(h.root, 'parts.py');
+      await fs.writeFile(file, partsSource);
+      h.vscode.window.showQuickPick = async items => (await items).filter(item => item.label.endsWith('parts.py'));
+      h.vscode.window.withProgress = async (_options, work) => work({ report() {} }, { onCancellationRequested: () => ({ dispose() {} }) });
+      h.vscode.ProgressLocation ||= { Notification: 15 };
+      const panels = h.readers().length;
+      await h.commands.get('yamori.project')(h.Uri.file(h.root));
+      assert.equal(h.readers().length, panels, 'prepared without opening a panel');
+      await fs.writeFile(file, partsSource.replace(/(def part1\(\):\n    return )1/, '$12'));
+      h.saveDocument({ uri: h.Uri.file(file) });
+      await pause(250);
+      assert.deepEqual(calls, [], 'no block update from a reader nobody is looking at');
+    });
+  } finally { await h.close(); }
+});
+
+test('auto-refresh: the open file spends from the shared daily budget and pauses with the reason when it is used up', async () => {
+  const calls = [];
+  const h = await readerHarness({ autoNotes: false, prefetchNext: false, refinementSteps: 0, aiCallsPerDay: 1 }, { engine: partsEngine(calls) });
+  try {
+    await withAutoTiming({ delay: 40 }, async () => {
+      const { reader, save } = await openParts(h);
+      await save(partsSource.replace(/(def part1\(\):\n    return )1/, '$12'));
+      await h.until(() => calls.length === 1 && h.last(reader).stale === false && !h.last(reader).busy, 'the first auto-update runs');
+      await pause(50);
+      await save(partsSource.replace(/(def part1\(\):\n    return )1/, '$13'));
+      await h.until(() => /Auto-update paused: 1 background AI requests today/.test(h.last(reader).workspace?.autoRefresh?.notice || ''), 'the second waits for the budget');
+      assert.equal(calls.length, 1, 'no second call today');
+      assert.equal(h.last(reader).stale, true, 'the changed block stays marked');
+    });
   } finally { await h.close(); }
 });

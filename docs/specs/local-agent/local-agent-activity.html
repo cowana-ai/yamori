@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Yamori local agent — activity UI mock</title>
+  <style>
+    :root {
+      --page: #1e1e1e;
+      --bin: #252526;
+      --ink: #e4e4e4;
+      --muted: #9a9a96;
+      --border: #3c3c3c;
+      --focus: #3784d4;
+      --warn: #c8a44e;
+      --chip: #2d2d2d;
+      --font: "Segoe UI", system-ui, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0; background: var(--page); color: var(--ink);
+      font: 12.5px/1.45 var(--font);
+    }
+    body { padding: 32px 40px 48px; }
+    h1 {
+      font-size: 17px; font-weight: 700; margin: 0 0 4px;
+    }
+    .lede {
+      color: var(--muted); font-size: 12.5px; margin: 0 0 28px; max-width: 52ch;
+    }
+    .map {
+      position: relative;
+      background: var(--page);
+      min-height: 420px;
+      padding: 28px 28px 88px;
+      border: 1px solid var(--border);
+      border-radius: 3px;
+    }
+    .crumb {
+      font-size: 11px; color: var(--muted); letter-spacing: 0.02em; margin-bottom: 24px;
+    }
+    .crumb b { color: var(--ink); font-weight: 650; }
+    .corner {
+      position: absolute; top: 24px; right: 28px;
+      font-size: 11px; font-weight: 600; color: var(--muted);
+      letter-spacing: 0.06em; text-transform: uppercase;
+    }
+    .row { display: flex; gap: 20px; align-items: stretch; }
+    .bin {
+      background: var(--bin);
+      border: 1px solid var(--border);
+      border-radius: 3px;
+      padding: 13px 16px 14px;
+      width: 280px;
+      min-height: 168px;
+    }
+    .bin.working, .card.working {
+      box-shadow: 0 0 0 1px var(--focus);
+    }
+    body.live .bin.working { animation: pulse 1600ms ease-in-out infinite; }
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.72; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .bin.working { animation: none; opacity: 1; }
+    }
+    .eyebrow {
+      font-size: 10.5px; font-weight: 600; letter-spacing: 0.08em;
+      text-transform: uppercase; color: var(--muted); margin: 0 0 6px;
+    }
+    .title {
+      font-size: 14.5px; font-weight: 650; margin: 0 0 8px;
+    }
+    .gist { color: var(--muted); margin: 0 0 12px; }
+    .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+    .chip {
+      background: var(--chip);
+      border: 1px dashed var(--border);
+      border-radius: 3px;
+      padding: 3px 7px;
+      font-size: 11px;
+      color: var(--ink);
+    }
+    .chip span { color: var(--muted); margin-right: 4px; }
+    .marker {
+      display: inline-block;
+      font-size: 10.5px; font-weight: 600;
+      letter-spacing: 0.06em; text-transform: uppercase;
+      color: var(--focus); margin-left: 8px;
+    }
+    .card-col { flex: 1; min-width: 0; }
+    .card {
+      background: var(--bin);
+      border: 1px solid var(--border);
+      border-radius: 3px;
+      padding: 13px 16px 16px;
+      max-width: 440px;
+    }
+    .card.working { box-shadow: 0 0 0 1px var(--focus); }
+    .label {
+      display: inline-block;
+      font-size: 10.5px; font-weight: 600;
+      letter-spacing: 0.06em; text-transform: uppercase;
+      color: var(--muted);
+      border: 1px solid var(--border);
+      border-radius: 3px;
+      padding: 2px 6px;
+      margin-left: 8px;
+    }
+    .purpose { margin: 8px 0 10px; font-size: 12.5px; }
+    ol { margin: 0; padding-left: 1.2em; color: var(--ink); }
+    ol li { margin: 0 0 4px; }
+    .src { color: var(--muted); font-size: 11px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+    .warn { color: var(--warn); font-weight: 650; margin: 10px 0 0; font-size: 12.5px; }
+    .strip {
+      position: absolute; left: 0; right: 0; bottom: 0;
+      border-top: 1px solid var(--border);
+      background: var(--bin);
+      padding: 12px 20px 14px;
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 8px 24px;
+    }
+    .who { font-size: 11px; color: var(--muted); }
+    .who b { color: var(--ink); font-weight: 650; }
+    .progress { font-size: 11px; color: var(--muted); align-self: start; }
+    .steps { margin: 0; padding: 0; list-style: none; }
+    .steps li { color: var(--muted); }
+    .steps li.now { color: var(--ink); font-weight: 500; }
+    .tries { color: var(--muted); font-size: 11px; }
+    .status {
+      margin-top: 16px; font-size: 11px; color: var(--muted);
+    }
+  </style>
+</head>
+<body>
+  <h1>Local agent, mid-draft</h1>
+  <p class="lede">A static mock of the activity UI. Quiet when idle: no strip, no corner word, no pulse. This frame is the agent drafting a card for <i>retry()</i> on a second attempt.</p>
+
+  <div class="map" role="img" aria-label="Bins map with the billing bin being drafted, activity strip visible">
+    <div class="crumb">System › Checkout › <b>Billing</b></div>
+    <div class="corner">Drafting</div>
+
+    <div class="row">
+      <div class="bin working">
+        <p class="eyebrow">Stage</p>
+        <p class="title">Billing <span class="marker">working</span></p>
+        <p class="gist">Charges a card and retries a failed payment.</p>
+        <div class="chips">
+          <div class="chip"><span>proposed</span> waits at most 3 retries</div>
+          <div class="chip"><span>proposed</span> fails after the last retry</div>
+        </div>
+      </div>
+
+      <div class="card-col">
+        <div class="card working">
+          <p class="eyebrow">retry() <span class="label">drafted locally</span></p>
+          <p class="purpose">Used by checkout to decide whether to retry a failed payment.</p>
+          <ol>
+            <li>Count the attempts so far <span class="src">L40–48</span></li>
+            <li>Wait, then try the charge again <span class="src">L52–67</span></li>
+            <li>Stop after 3 retries and return the error <span class="src">L70–84</span></li>
+          </ol>
+          <p class="warn">⚠ nothing tests what happens when the payment retry runs out</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="strip">
+      <div>
+        <div class="who">billing · <b>retry()</b> · working</div>
+        <ul class="steps">
+          <li>Reading billing.ts L40–80</li>
+          <li>Checking who calls retry()</li>
+          <li class="now">Drafting card for retry()</li>
+        </ul>
+      </div>
+      <div class="progress">3 of 12<br><span class="tries">try 2 of 3</span></div>
+    </div>
+  </div>
+
+  <p class="status">Status bar would show the same word, “Drafting”. When the item finishes, the strip holds 800 ms and disappears. The map is then completely quiet.</p>
+<script>if (new URLSearchParams(location.search).has("live")) document.body.classList.add("live");</script>
+</body>
+</html>

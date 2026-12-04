@@ -8,7 +8,9 @@ import { doctorCommand } from './doctor.ts';
 import { explainCommand } from './explain.ts';
 import { installCommand } from './install.ts';
 import { asCliError, createIo, ErrorOutput, EXIT, type GlobalOptions, type Io, type Streams } from './io.ts';
+import { serveCommand } from './serve.ts';
 import { changesCommand, generateCommand, stagesCommand } from './stages.ts';
+import { watchSetup, watchStatus } from './watch.ts';
 
 const PROVIDERS = ['claude', 'codex', 'cursor'];
 const EFFORTS = ['low', 'medium', 'high'];
@@ -98,6 +100,68 @@ export function buildProgram(streams: Streams, done: (code: number) => void): Co
     .option('--limit <n>', 'at most this many (1-50, default 10)', positive)
     .action(action((io, global, options) => changesCommand(options as never, global, io)));
 
+  // Help only: main.ts runs `yamori hook` and `yamori hook install` itself.
+  const hook = program
+    .command('hook')
+    .description("Yamori inside Claude Code's and Codex's own loop (what their hooks run; reads JSON on stdin)")
+    .action(
+      action(async () => {
+        const { hookCommand } = await import('./hook.ts');
+        return hookCommand();
+      }),
+    );
+  hook
+    .command('install')
+    .description('add the hooks to Claude Code (~/.claude/settings.json) or Codex (~/.codex/hooks.json)')
+    .argument('<agent>', 'claude or codex')
+    .option('--events <list>', 'grep, read, edit (default: all three)')
+    .option('--print', 'show the entries, change nothing')
+    .option('--remove', 'take Yamori’s hooks out')
+    .action(
+      action(async (_io, _global, agent: string, options: { events?: string; print?: boolean; remove?: boolean }) => {
+        const { hookInstallCommand } = await import('./hook-install.ts');
+        return hookInstallCommand([
+          agent,
+          ...(options.events ? ['--events', options.events] : []),
+          ...(options.print ? ['--print'] : []),
+          ...(options.remove ? ['--remove'] : []),
+        ]);
+      }),
+    );
+
+  // Help only: main.ts runs `yamori find` itself, before the command line loads.
+  program
+    .command('find')
+    .description('where/how in this project: the best functions with their code, callers and callees')
+    .argument('<query...>', 'a question or a name, such as "where is the loss computed" or get_lr')
+    .option('--also <query>', 'one more query in the same answer (up to two)')
+    .option('--limit <n>', 'at most this many hits (1-10, default 5)', positive)
+    .option('--brief', 'locations and signatures, no code')
+    .action(
+      action(async (_io, global, query: string[], options: { also?: string; limit?: number; brief?: boolean }) => {
+        const { findCommand } = await import('./find.ts');
+        return findCommand([
+          ...query,
+          ...(options.also ? ['--also', options.also] : []),
+          ...(options.limit ? ['--limit', String(options.limit)] : []),
+          ...(options.brief ? ['--brief'] : []),
+          ...(global.json ? ['--json'] : []),
+          ...(global.root ? ['--root', global.root] : []),
+        ]);
+      }),
+    );
+
+  program
+    .command('serve')
+    .description('show the map in your browser, on this machine (until you press Ctrl-C)')
+    .argument('[folder]', 'the project folder (default: --root, or the current folder)')
+    .option('--port <n>', 'the first port to try (default 4820)', positive)
+    .addOption(new Option('--theme <theme>', 'the page colors').choices(['dark', 'light', 'hc']))
+    .option('--editor <command>', 'open code links with this editor command, such as code or cursor')
+    .action(
+      action((io, global, folder: string | undefined, options) => serveCommand(folder, options as never, global, io)),
+    );
+
   const mcp = program
     .command('mcp')
     .description("run Yamori's MCP server on stdio (for agents)")
@@ -123,6 +187,7 @@ export function buildProgram(streams: Streams, done: (code: number) => void): Co
     .option('--print', 'show the command or config; change nothing')
     .addOption(new Option('--scope <scope>', 'Claude Code: user or project').choices(['user', 'project']))
     .option('--remove', 'unregister it instead')
+    .option('--no-hooks', 'Claude Code and Codex: register the server only, without the grep and read hooks')
     .action(action((io, _global, agent: string, options) => installCommand(agent, options as never, io)));
 
   const config = program.command('config').description('read or change ~/.yamori/config.json');
@@ -141,6 +206,22 @@ export function buildProgram(streams: Streams, done: (code: number) => void): Co
     .command('path')
     .description("print the config file's path")
     .action(action(async (io) => configPath(io)));
+
+  const watch = program
+    .command('watch')
+    .description("the local agent's runtime and model (off unless you turn the watcher on)");
+  watch
+    .command('status')
+    .description('which local runtime and model the agent would use, and whether the machine is free')
+    .option('--model <name>', 'qwen3-4b (default), qwen3-8b, or your own .gguf in ~/.yamori/models')
+    .option('--endpoint <url>', 'auto (default) or a server on this machine')
+    .action(action((io, _global, options) => watchStatus(options as never, io)));
+  watch
+    .command('setup')
+    .description('download the local model after you agree to its size; the file is checked')
+    .option('--model <name>', 'qwen3-4b (default) or qwen3-8b')
+    .option('--yes', 'agree to the download without asking')
+    .action(action((io, _global, options) => watchSetup(options as never, io)));
 
   program
     .command('doctor')

@@ -38,13 +38,21 @@
         "yamori.tokenBudgetPerFilePerDay",
         "yamori.planModel",
         "yamori.map.layered",
+        "yamori.map.bins",
         "yamori.map.followEditor",
         "yamori.stages.autoUpdate",
         "yamori.obsidian.vaultPath",
         "yamori.obsidian.auto",
         "yamori.chatInTerminal",
         "yamori.chatAutoStart",
-        "yamori.agentPlanMode"
+        "yamori.agentPlanMode",
+        "yamori.watcher.enabled",
+        "yamori.watcher.showActivity",
+        "yamori.watcher.model",
+        "yamori.watcher.endpoint",
+        "yamori.watcher.mutationN",
+        "yamori.watcher.mutantCap",
+        "yamori.watcher.maxSteps"
       ]
     }
   },
@@ -170,6 +178,14 @@
       {
         "command": "yamori.agentSession",
         "title": "Yamori: Chat with Your Agent in the Terminal"
+      },
+      {
+        "command": "yamori.watcher.setup",
+        "title": "Yamori: Set Up the Local Agent"
+      },
+      {
+        "command": "yamori.watcher.draftHere",
+        "title": "Yamori: Draft This Function Locally"
       }
     ],
     "menus": {
@@ -374,6 +390,12 @@
           "description": "Which model drafts plans. main (default) and legacy auto use your selected model once; fast uses the quick model once. No automatic second draft or fallback model.",
           "scope": "application"
         },
+        "yamori.agentHooks": {
+          "type": "boolean",
+          "default": true,
+          "scope": "application",
+          "description": "When you connect Claude Code and Codex (Yamori: Connect Claude Code, Codex & Cursor), also add Yamori's hooks: after each search or read your agent makes, it gets the functions involved, who calls them and what they call, so it needs fewer steps; after each edit, the map catches up, even with VS Code closed. Writes ~/.claude/settings.json and ~/.codex/hooks.json next to your own hooks. Turn off and connect again to take them out."
+        },
         "yamori.agentTools": {
           "type": "boolean",
           "default": true,
@@ -392,12 +414,25 @@
             "wholeFile"
           ],
           "enumDescriptions": [
-            "About 2 seconds after you save, update only the blocks whose code changed. Unchanged blocks are reused from the cache.",
+            "Once the code has been quiet for about 45 seconds (or your agent says it is done), update only the blocks whose code changed. Unchanged blocks are reused from the cache.",
             "Mark changed blocks Needs update and wait for Update all.",
-            "About 2 seconds after you save a changed file, write every block again."
+            "Once the code has been quiet for about 45 seconds, write every block of a file open in Read again."
           ],
           "default": "changedBlocks",
-          "markdownDescription": "Update pseudocode after you save a file open in Yamori. Rapid saves are combined, a newer save cancels an update in progress, and nothing runs for large files or during a git rebase or merge."
+          "markdownDescription": "Update pseudocode in the background after the code changes: a file open in Read updates itself; other files with pseudocode are updated by the map, most important first, within `#yamori.aiCallsPerDay#`. Saves are combined, a newer save cancels an update in progress, automatic updates are not reviewed, and nothing runs for large files or during a git rebase or merge."
+        },
+        "yamori.autoRefreshModel": {
+          "type": "string",
+          "enum": ["quick", "main"],
+          "enumDescriptions": ["The quick model (Haiku for Claude) for small changed blocks, checked by Yamori; your main model again when the check fails.", "Always your main model."],
+          "default": "quick",
+          "markdownDescription": "Which model writes automatic pseudocode updates. Describe and Update all always use your main model."
+        },
+        "yamori.aiCallsPerDay": {
+          "type": "number",
+          "default": 150,
+          "minimum": 1,
+          "markdownDescription": "The most AI requests a day for background updates (pseudocode and the map together; at most 20 an hour). Past it, changed parts show Needs update with an Update button."
         },
         "yamori.codeLens": {
           "type": "boolean",
@@ -434,6 +469,59 @@
           "type": "boolean",
           "default": true,
           "description": "Layered map: mark the stage and step the editor cursor is in (\"you are here\"), and scroll that step into view when its stage is open. The map never moves to another stage by itself."
+        },
+        "yamori.map.bins": {
+          "type": "boolean",
+          "default": false,
+          "description": "Your System as zoomable bins: system, job, stage, step, file. Off: the current layered map."
+        },
+        "yamori.watcher.enabled": {
+          "type": "boolean",
+          "default": false,
+          "scope": "machine",
+          "description": "The local agent: watches saves and commits, keeps the bins map honest (stale marks), and when a local model is set up, drafts cards and queues nudges for your main agent. Code never leaves this machine. Without a model it runs in lite mode."
+        },
+        "yamori.watcher.showActivity": {
+          "type": "boolean",
+          "default": true,
+          "scope": "machine",
+          "description": "While the local agent works: a status word, a slim activity strip on the map and a pulse on the bin it is reading. Quiet when idle. Has no effect while the watcher is off."
+        },
+        "yamori.watcher.model": {
+          "type": "string",
+          "default": "qwen3-4b",
+          "scope": "machine",
+          "description": "qwen3-4b (Qwen3-4B Instruct Q4_K_M, 2.5 GB), qwen3-8b (5.0 GB), or the name of your own .gguf in ~/.yamori/models. Downloads only after you agree (Yamori: Set Up the Local Agent)."
+        },
+        "yamori.watcher.endpoint": {
+          "type": "string",
+          "default": "auto",
+          "scope": "machine",
+          "description": "auto: a running Ollama, then a running llama-server on 127.0.0.1:8080, then llama-server started by Yamori. Or the URL of an OpenAI-compatible server on this machine. Remote addresses are refused."
+        },
+        "yamori.watcher.mutationN": {
+          "type": "integer",
+          "default": 5,
+          "minimum": 1,
+          "maximum": 100,
+          "scope": "machine",
+          "description": "Run mutation testing on changed lines every this many commits (only when idle and on AC)."
+        },
+        "yamori.watcher.mutantCap": {
+          "type": "integer",
+          "default": 40,
+          "minimum": 1,
+          "maximum": 500,
+          "scope": "machine",
+          "description": "At most this many mutants per mutation run."
+        },
+        "yamori.watcher.maxSteps": {
+          "type": "integer",
+          "default": 8,
+          "minimum": 1,
+          "maximum": 16,
+          "scope": "machine",
+          "description": "Tool steps per attempt for the local agent."
         },
         "yamori.map.layered": {
           "type": "boolean",
@@ -483,7 +571,7 @@
     }
   },
   "scripts": {
-    "test": "node --test \"test/**/*.test.js\"",
+    "test": "node --test --test-force-exit \"test/**/*.test.js\"",
     "build": "node esbuild.mjs",
     "watch": "node esbuild.mjs --watch",
     "check": "tsc -p jsconfig.json",

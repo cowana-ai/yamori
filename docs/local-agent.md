@@ -1,0 +1,108 @@
+# The local agent
+
+[← Yamori](../README.md) · [Design spec](specs/local-agent/yamori-local-agent-spec.md)
+
+A small agent on your own machine that watches saves and commits and keeps the bins map
+honest: it marks what went stale, drafts cards for functions that have none, and keeps
+those drafts and stale stage notes up to date. It never writes source, and code never
+leaves the machine. It is off until you turn it on.
+
+**For now it does two jobs only:** local cards (drafts) and small updates to stale cards
+and notes. The spec's other workflows (must-stay-true lines, test nudges through
+`get_nudges`, mutation testing, suggested edits to drafts) are built on the branch
+`ui/local-agent-full` and wait until the local model proves reliable on these two.
+
+## Turn it on
+
+In VS Code settings:
+
+| Setting | Default | What it does |
+|---|---|---|
+| `yamori.watcher.enabled` | off | The master switch. |
+| `yamori.watcher.showActivity` | on | Status word, activity strip and pulse while it works. Quiet when idle. |
+| `yamori.watcher.model` | `qwen3-4b` | `qwen3-4b` (2.5 GB), `qwen3-8b` (5.0 GB), or your own `.gguf` in `~/.yamori/models`. |
+| `yamori.watcher.endpoint` | `auto` | A running Ollama, then a running llama-server on 127.0.0.1:8080, then llama-server started by Yamori. Or a URL on this machine; remote URLs are refused. |
+| `yamori.watcher.mutationN` | 5 | Mutation testing every this many commits. |
+| `yamori.watcher.mutantCap` | 40 | Mutants per run. |
+| `yamori.watcher.maxSteps` | 8 | Tool steps per attempt. |
+
+The spec names the switch `yamori.watcher`; VS Code cannot have a setting that is both
+a switch and the parent of other settings, so it is `yamori.watcher.enabled`.
+
+## The model
+
+Nothing is downloaded until you agree. **Yamori: Set Up the Local Agent** (or
+`yamori watch setup`) says which runtime it found and offers the model with its size; the
+download is checked against its sha256 and kept in `~/.yamori/models/`. A wrong checksum
+keeps nothing. `yamori watch status` shows what it would use and whether the machine is
+free right now.
+
+Without a model it runs in **lite** mode: no model process is ever started, and the
+deterministic work (stale marks, trust on the map, nudges your main agent wrote) still
+runs.
+
+It works only on AC power and when the machine is not busy: CPU under 60% over 5 s,
+1-minute load under 0.6 × cores, and enough free memory for the model (at least 4 GB).
+Otherwise the work waits; nothing is dropped. A server Yamori started stops after 10
+minutes with no calls.
+
+## How well it works (1 Dec 2026)
+
+The same 9 nanoGPT functions and 3 stale-note cases, on this Mac (M-series, 16 GB):
+
+| Model | Drafts | First try | Unlinked steps | Time for 9 | Stale notes (comment / warmup removed / decay changed) |
+|---|---|---|---|---|---|
+| Qwen3-4B Instruct Q4_K_M (default) | 9 / 9 | 9 | 0 | 111 s | unchanged / stale / stale |
+| qwen2.5-coder 3B Q4_K_M | 9 / 9 | 8 | 0 | 116 s | unchanged / stale / stale |
+
+Drafts are reliable. Note updates are safe but rarely useful yet: neither model produced
+a small, faithful update (the 4B pasted the diff into the note once; Yamori refused it),
+so a changed note is left stale for your main agent.
+
+## What it shows while it works
+
+With `yamori.watcher.showActivity` on (the default) and the bins map open
+(`yamori.map.bins`): the Yamori gecko and a word in the status bar and the map's corner (*Thinking*,
+*Reading*, *Drafting*, *Checking*, *Giving up*), a slow pulse and a "working" word on
+the bins and the card it is on, and a slim strip along the bottom of the map with the
+gecko at work (it sways while reading, the dots pulse while thinking, the pencil moves
+while drafting), the live line, the last 3 steps (older ones fold under "earlier steps"), queue progress
+("3 of 12") and three ticks for the attempt. A finished item holds 800 ms, a give-up
+shows *skipped* for 1500 ms, then everything leaves: idle is completely quiet. Reduced
+motion (the OS or `workbench.reduceMotion`) turns off the pulse, slide and fade.
+
+Each item gets at most 3 attempts: the tool loop twice, then one single prompt (all
+three single prompts for a model that cannot call tools). After that it is "skipped by
+local agent" in the log, with no error and no nudge, and the next item starts.
+
+To try it now: open a function and run **Yamori: Draft This Function Locally**.
+
+## Trust on the map
+
+With the watcher on, every save and commit marks the bins whose code changed, at once
+and with no model: the stages using a changed file are stale (a pinned stage never is),
+and each job, stage and step says **fresh**, **mixed** or **stale** in words, with when
+its code last changed. Sibling jobs that do not use the file stay fresh. This is lite
+mode's main use.
+
+When idle (on power, machine free, a model set up), the local agent may update a stale
+stage note, or leave it stale. It only looks at a note when a step's own function changed
+(an edit elsewhere in the file costs no model call), and it sees the function before and
+now. The model sends the whole note back; Yamori keeps it only if at most two sentences
+changed and every founder note sentence is still there, otherwise the note stays stale
+for your main agent. A pinned stage is never touched.
+
+## Local drafts
+
+When the machine is idle and on power, the local agent drafts cards for functions that
+have none, best first: no card at all, then thin or stale local drafts, favouring
+functions that are called a lot, changed today, or in the file you are in. A function
+with a Claude or Codex card (current or not) is never drafted.
+
+A local draft is gist level, a one-line purpose and a few steps linked to their lines,
+and it is labelled **drafted locally** on the map where Claude's card would be. Step
+links outside the function are dropped, never invented.
+
+When a drafted function's code changes, its draft is marked stale and drafted again;
+**Ask your agent to improve** has your main agent (Claude Code, Codex or Cursor, the
+provider you chose) write the full card, and the local label goes for good.

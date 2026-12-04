@@ -4,8 +4,13 @@
 // tokens on your own sign-ins; not part of npm test.
 //
 // node scripts/bench-mcp/run.js [--project id,id] [--only taskId,taskId] [--agents claude,codex]
-//   [--arms without,with,mapfirst,all] [--profile lean|all] [--reps n] [--par n] [--out dir] [--fresh]
-//   [--tasks file] [--projects-file file] [--projects-dir dir]
+//   [--arms without,with,mapfirst,all,grephint,tools] [--profile lean|all] [--reps n] [--par n] [--out dir] [--fresh]
+//   [--tasks file] [--projects-file file] [--projects-dir dir] [--order grouped|shuffle] [--seed n]
+//
+// --order shuffle: jobs run in a seeded random order of (rep, task, agent) blocks, each
+// block's arms back to back in random order, so paired runs share machine load and
+// neither arm is always first (warm caches) or last.
+// --budget <usd>: no new runs start once the Claude runs so far cost this much.
 //
 // Arms: without (no Yamori); with (the server as `yamori mcp install` registers it: its own
 // instructions, nothing added to the prompt); mapfirst (with, plus rules telling the agent
@@ -17,6 +22,7 @@
 // scripts/bench-mcp/home (BENCH_HOME), where premap.mjs left the pseudocode cache.
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const HERE = __dirname;
 const ROOT = path.join(HERE, '..', '..');
@@ -54,7 +60,23 @@ const prompt = (task) =>
   "\n\nAnswer from this project's code. Do not edit any files. Answer in at most 150 words and name the files and functions involved (file paths and function or class names).";
 
 const profileOf = (arm) => (arm === 'all' ? 'all' : PROFILE);
-const usesYamori = (arm) => arm !== 'without';
+// Hook arms: Yamori inside the agent's loop through `yamori hook` (Claude Code and Codex
+// hooks), with no MCP server. grephint: after each grep, the functions the matches are in.
+// tools: grep and read hooks (what `yamori hook install` sets up). A prompt hook
+// (prefill) was tried on 2026-12-03 and removed: it guesses before the agent shows intent.
+// hooks: exactly what `yamori hook install` writes since PR #20 (grep, read and edit
+// events; matchers from mcp/hooks-config.ts withHooks). The edit hook never fires here
+// (edits are off), but it is installed, as a user would have it.
+// hooksold: the same install with the hook's earlier rules (YAMORI_HOOK_RULES=old: every
+// answer in full), to compare rules side by side in one run.
+const HOOK_ARMS = { grephint: ['PostToolUse'], tools: ['PostToolUse'], hooks: ['PostToolUse'], hooksold: ['PostToolUse'] };
+const installed = (arm) => arm === 'hooks' || arm === 'hooksold';
+const claudeMatcher = (arm) =>
+  installed(arm) ? 'Grep|Read|Bash|Edit|Write|MultiEdit|NotebookEdit' : arm === 'tools' ? 'Grep|Read|Bash' : 'Grep|Bash';
+const codexMatcher = (arm) => (installed(arm) ? '^(Bash|apply_patch|Edit|Write)$' : '^Bash$');
+const hookEvents = (arm) => HOOK_ARMS[arm] || [];
+const usesYamori = (arm) => arm !== 'without' && !HOOK_ARMS[arm];
+const hookCommand = () => `${JSON.stringify(process.execPath)} ${JSON.stringify(SERVER)} hook`;
 const serverArgs = (arm, cwd) => [SERVER, 'mcp', '--tools', profileOf(arm), '--root', cwd];
 
 function claudeArgs(task, arm, cwd) {
@@ -68,6 +90,19 @@ function claudeArgs(task, arm, cwd) {
     '--allowedTools', 'Read,Grep,Glob,Bash(grep:*),Bash(rg:*),Bash(ls:*),Bash(sed:*),Bash(cat:*),Bash(head:*),Bash(tail:*),Bash(find:*),Bash(wc:*),Bash(git grep:*),Bash(git ls-files:*)' + (uses ? ',mcp__yamori' : ''),
     '--disallowedTools', ['Edit', 'Write', 'NotebookEdit', ...WRITE_TOOLS.map((name) => 'mcp__yamori__' + name)].join(','),
     ...(arm === 'mapfirst' ? ['--append-system-prompt', MAP_FIRST] : []),
+    ...(hookEvents(arm).length
+      ? [
+          '--settings',
+          JSON.stringify({
+            hooks: Object.fromEntries(
+              hookEvents(arm).map((event) => [
+                event,
+                [{ ...(event === 'PostToolUse' ? { matcher: claudeMatcher(arm) } : {}), hooks: [{ type: 'command', command: hookCommand(), timeout: 30 }] }],
+              ]),
+            ),
+          }),
+        ]
+      : []),
   ];
 }
 function codexArgs(task, arm, cwd) {
@@ -82,7 +117,11 @@ function codexArgs(task, arm, cwd) {
         ...(arm === 'mapfirst' ? ['-c', 'developer_instructions=' + JSON.stringify(MAP_FIRST)] : []),
       ]
     : ['-c', 'mcp_servers.yamori.enabled=false'];
-  return ['exec', '--json', '--ephemeral', '--sandbox', 'read-only', '--skip-git-repo-check', '-c', 'approval_policy="never"', ...off, ...yamori, prompt(task)];
+  const hooks = hookEvents(arm).flatMap((event) => [
+    '-c',
+    `hooks.${event}=[{${event === 'PostToolUse' ? `matcher=${JSON.stringify(codexMatcher(arm))},` : ''}hooks=[{type="command",command=${JSON.stringify(hookCommand())},timeout=30}]}]`,
+  ]);
+  return ['exec', '--json', '--ephemeral', '--sandbox', 'read-only', '--skip-git-repo-check', '-c', 'approval_policy="never"', ...off, ...yamori, ...hooks, ...(hooks.length ? ['--dangerously-bypass-hook-trust'] : []), prompt(task)];
 }
 
 function parseClaude(lines) {
@@ -106,7 +145,9 @@ function parseClaude(lines) {
           r.toolBytes += bytes;
           if (String(ids.get(c.tool_use_id) || '').startsWith('mcp__yamori')) r.yamoriBytes += bytes;
         }
+    if (m.type === 'system' && m.subtype === 'init' && m.model) r.model = m.model;
     if (m.type === 'result') {
+      if (m.modelUsage) r.models = Object.keys(m.modelUsage);
       r.answer = m.result || ''; r.cost = m.total_cost_usd || 0; r.turns = m.num_turns || 0;
       const u = m.usage || {};
       r.cached = u.cache_read_input_tokens || 0; r.cacheWrite = u.cache_creation_input_tokens || 0;
@@ -150,8 +191,9 @@ function runOne(job) {
     const { task, agent, arm, rep } = job;
     const cwd = path.join(PROJECTS_DIR, task.project);
     const [cmd, args] = agent === 'claude' ? [CLAUDE, claudeArgs(task, arm, cwd)] : [CODEX, codexArgs(task, arm, cwd)];
+    const load = os.loadavg()[0];
     const started = Date.now();
-    const child = spawn(cmd, args, { cwd, env: { ...process.env }, stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(cmd, args, { cwd, env: { ...process.env, ...(hookEvents(arm).length ? { YAMORI_HOME: HOME, YAMORI_HOOK_LOG: path.join(RAW, `${task.id}.${agent}.${arm}.${rep}.hooks.jsonl`), ...(arm === 'hooksold' ? { YAMORI_HOOK_RULES: 'old' } : {}) } : {}) }, stdio: ['ignore', 'pipe', 'pipe'] });
     let out = '', err = '';
     const timer = setTimeout(() => child.kill('SIGTERM'), 10 * 60 * 1000);
     child.stdout.on('data', (d) => { out += d; });
@@ -164,6 +206,7 @@ function runOne(job) {
       const row = {
         task: task.id, project: task.project, agent, arm, profile: usesYamori(arm) ? profileOf(arm) : undefined, rep, code,
         seconds: Math.round((Date.now() - started) / 100) / 10,
+        load1: Math.round(load * 100) / 100, load1End: Math.round(os.loadavg()[0] * 100) / 100, startedAt: new Date(started).toISOString(), order: job.order,
         correct: hits.every(Boolean), score: hits.filter(Boolean).length / hits.length,
         missed: task.must.filter((_, i) => !hits[i]),
         ...parsed,
@@ -228,7 +271,7 @@ function reparse() {
 
 (async () => {
   if (process.argv.includes('--reparse')) return reparse();
-  if (arms.some(usesYamori) && !fs.existsSync(SERVER)) {
+  if (arms.some((arm) => arm !== 'without') && !fs.existsSync(SERVER)) {
     console.error(`No server at ${SERVER}. Run: npm run build --workspace yamori`);
     process.exit(2);
   }
@@ -258,9 +301,29 @@ function reparse() {
             if (fs.existsSync(path.join(RAW, `${task.id}.${agent}.${arm}.${rep}.json`)) && !process.argv.includes('--fresh')) continue;
             jobs.push({ task, agent, arm, rep });
           }
+  if (arg('order', 'grouped') === 'shuffle') {
+    // mulberry32, seeded, so the order can be repeated.
+    let seed = Number(arg('seed', 1)) >>> 0;
+    const rand = () => { seed = (seed + 0x6d2b79f5) >>> 0; let t = seed; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+    const shuffle = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+    const blocks = new Map();
+    for (const job of jobs) { const key = `${job.rep}|${job.task.id}|${job.agent}`; if (!blocks.has(key)) blocks.set(key, []); blocks.get(key).push(job); }
+    // Reps stay in order (rep 1's blocks all run before rep 2's), so a stop leaves whole reps.
+    const byRep = [...new Set(jobs.map((job) => job.rep))].sort((a, b) => a - b);
+    jobs.splice(0, jobs.length, ...byRep.flatMap((rep) => shuffle([...blocks.values()].filter((block) => block[0].rep === rep)).flatMap((block) => shuffle(block))));
+  }
+  jobs.forEach((job, i) => { job.order = i; });
   console.log(`${jobs.length} runs → ${OUT}`);
   let next = 0;
-  await Promise.all(Array.from({ length: par }, async () => { while (next < jobs.length) await runOne(jobs[next++]); }));
+  let spent = 0;
+  const budget = Number(arg('budget', Infinity));
+  await Promise.all(Array.from({ length: par }, async () => {
+    while (next < jobs.length) {
+      if (spent >= budget) { console.log(`budget $${budget} reached ($${spent.toFixed(2)}): stopping with ${jobs.length - next} runs left`); next = jobs.length; break; }
+      const row = await runOne(jobs[next++]);
+      spent += row.cost || 0;
+    }
+  }));
   // One file to commit: every run's numbers, without the answers or transcripts (they can
   // quote the projects' code).
   const rows = fs.readdirSync(RAW).filter((f) => f.endsWith('.json')).map((f) => JSON.parse(fs.readFileSync(path.join(RAW, f), 'utf8')));

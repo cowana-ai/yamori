@@ -22,7 +22,8 @@
       "!**/validation.min.*",
       "!**/assets",
       "!**/*.d.cts",
-      "!**/test/golden"
+      "!**/test/golden",
+      "!**/src/mcp/tools/manifest.ts"
     ]
   },
   "formatter": {

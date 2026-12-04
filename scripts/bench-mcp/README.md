@@ -17,7 +17,9 @@ their own; each script's header lists its flags.
 ## Method
 
 - **Projects** (`projects.json`): karpathy/nanoGPT (Python), unjs/h3 v2.0.8 (TypeScript)
-  and jesseduffield/lazydocker v0.25.2 (Go), at the commits recorded there.
+  and jesseduffield/lazydocker v0.25.2 (Go), at the commits recorded there; since
+  2026-12-03 also django/django (7,105 files), cloned but not mapped, as a large project a
+  new user would point Yamori at.
 - **Tasks** (`tasks.json`): 10 read-only where/how/why questions per project, written from
   the code before any run and not tuned afterwards. An answer counts as correct when every
   `must` pattern appears in it.
@@ -41,3 +43,19 @@ their own; each script's header lists its flags.
 `results/<date>/` keeps `results.json` (every run's numbers, without answers),
 `meta.json`, `premap.json` and `RESULTS.md`. Transcripts stay in `raw/`, which is not
 committed because they quote the projects' code.
+
+## Without an agent
+
+- `perf.mjs`: start-up, memory, `find` latency (cold, warm, after an edit) and answer size of
+  `yamori mcp`, the way agents start it. Free.
+- `find-eval.mjs`: recall and sufficiency of `find` answers on the tasks, or on the queries
+  agents sent (`--agent-queries`). Free.
+- `analyze.mjs <dir> --judge <dir>/judge.json`: for a two-arm folder (default without vs
+  hooks), each arm's median and IQR of cost, priced tokens, tokens, time and tool calls,
+  judged correctness with a Wilson interval, and the paired change with a bootstrap interval
+  over tasks; per agent, for the smaller repos and Django apart. Pair it with run.js
+  `--order shuffle --seed n` (random, interleaved order) and `--budget <usd>` (a spend cap).
+- `compare.mjs <dir>[=label] …`: paired comparison of run.js result folders (a folder's
+  `with` arm can be relabelled, e.g. to compare two servers): tokens, priced tokens, Claude
+  cost, time and tool calls against `without`, per agent and project size.
+

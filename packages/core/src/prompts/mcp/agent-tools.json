@@ -8,6 +8,7 @@
   "save_plan": "Put a plan on Yamori's Plan canvas for the founder to review: one step per change, each on a project file, saying what changes and why in plain words.",
   "show_in_yamori": "Bring a part, step, file (at a line) or the Plan canvas into view in Yamori.",
   "add_note": "Add a note to a step (the founder sees it): decisions and constraints you found, not progress.",
+  "describe_step": "Rewrite what a step does on the founder's map; it stays when Yamori updates the map. Only when asked or when it is wrong.",
   "done": "Call once when a run that edited code is finished, so Yamori updates the map once.",
   "pseudocode_guide": "How to write pseudocode for save_pseudocode."
 }

@@ -6,13 +6,13 @@ Your own Claude Code, Codex and Cursor sessions can look things up in Yamori's p
 
 ## Connect once
 
-Run **Yamori: Connect Claude Code, Codex & Cursor**, or press **Connect agents** in the Project guide. Yamori asks first. It only registers its knowledge server with each agent:
+Run **Yamori: Connect Claude Code, Codex & Cursor**, or press **Connect agents** in the Project guide. Yamori asks first. It registers its knowledge server with each agent and, for Claude Code and Codex, adds its hooks:
 
-- Claude Code: `claude mcp add --scope user yamori …`
-- Codex: `codex mcp add yamori …`
-- Cursor, when it is installed: a `yamori` entry in `~/.cursor/mcp.json`
+- Claude Code: `claude mcp add --scope user yamori …`, and a `PostToolUse` hook (Grep, Read, Bash) in `~/.claude/settings.json`
+- Codex: `codex mcp add yamori …`, and a `PostToolUse` hook (Bash) in `~/.codex/hooks.json`; Codex asks you to trust a new hook once, in `/hooks`
+- Cursor, when it is installed: a `yamori` entry in `~/.cursor/mcp.json` (no hooks)
 
-It does not edit your settings, hooks or instruction files (`CLAUDE.md`, `AGENTS.md`). A small launcher in Yamori's storage folder starts the server from the installed extension (`yamori mcp --tools editor`), so updating Yamori never breaks the registration. **Yamori: Disconnect Claude Code, Codex & Cursor** removes it. If an earlier version of Yamori added hooks or a rules block, connecting or disconnecting removes those too, and leaves everything of yours alone.
+The hooks save steps: after each search your agent makes, it gets the functions the matches are in, the likeliest ones whole, and after each read, who calls that code and what it calls, so it needs fewer reads (see below). Once the agent reads code a hook already sent, the rest of the session gets names only. They sit next to your own hooks and never replace them. Turn off **yamori.agentHooks** and connect again to register the server only. Your instruction files (`CLAUDE.md`, `AGENTS.md`) are not edited. Small launchers in Yamori's storage folder start the server and the hook from the installed extension, so updating Yamori never breaks them. **Yamori: Disconnect Claude Code, Codex & Cursor** removes both. If an earlier version of Yamori added other hooks or a rules block, connecting or disconnecting removes those too, and leaves everything of yours alone.
 
 The server finds the project from the agent's working folder and maps it by itself if needed, so it works with VS Code closed. Files that changed since the last scan are rescanned before it answers.
 
@@ -24,7 +24,7 @@ Any agent can run the server straight from npm, with no editor open:
 npx yamori mcp install claude   # or codex, cursor; --print shows what it changes
 ```
 
-That registers `npx -y yamori mcp`, the seven lean tools. The two registrations use the same name, `yamori`: installing one replaces the other instead of adding a second server.
+That registers `npx -y yamori mcp`, the seven lean tools, and for Claude Code and Codex the same hooks as above (`--no-hooks` for the server only; `yamori hook install` adds or removes just the hooks). The two registrations use the same name, `yamori`: installing one replaces the other instead of adding a second server.
 
 ## What agents can ask
 
@@ -43,9 +43,11 @@ When an agent reads a whole file to understand it and Yamori has no pseudocode f
 
 ## Does it save agent tokens?
 
-Not today. In the benchmark in [scripts/bench-mcp](../scripts/bench-mcp/results/2026-11-29/RESULTS.md), 30 read-only questions on three open-source projects (nanoGPT, h3 and lazydocker), Claude Code and Codex answered just as well with Yamori as without it (97% correct in both) but used 32% more tokens (median per question). Claude Code's bill barely moved (+1%), because the extra tokens were cached.
+No, not in our benchmark. In the benchmark in [scripts/bench-mcp](../scripts/bench-mcp/results/2026-11-29/RESULTS.md), 30 read-only questions on three open-source projects (nanoGPT, h3 and lazydocker), Claude Code and Codex answered just as well with Yamori as without it (97% correct in both) but used 32% more tokens (median per question). Claude Code's bill barely moved (+1%), because the extra tokens were cached.
 
-What the transcripts show: Yamori's answers are small (about 3 KB a call) and usually point at the right function, but agents still check them by reading and grepping the same code, and every extra step costs a turn. So Yamori doesn't claim to save tokens. What it adds is the same answers plus a map you can see and review, and agents' explanations reaching you.
+What the transcripts show: Yamori's answers usually point at the right function, but agents still check them by reading and searching around them, and every extra step costs a turn. We then made `find` return whole functions with their most related callees, which stopped agents re-reading what it returned; they went on reading other files and searching anyway, and used more tokens ([what we tried](bench/agent-optimization.md)). So Yamori doesn't claim to save tokens. What it adds is understanding: the map, your notes on stages as rules for edits, plans you review, and agents' explanations reaching you.
+
+Since then two things changed ([numbers](bench/performance.md), [how the index works](indexing.md)). The MCP server got cheaper per call: `find` searches the whole project, answers are 23–30% smaller, and the server starts in ~55 ms and 60 MB; that cut Claude Code's extra cost from +10% to +1%, but Codex still spends more with it. And Yamori can now work inside the agent's own loop with no tool to choose: `yamori hook install claude` (or `codex`) adds hooks that, after each grep, name the functions the matches are in (the likeliest whole), and after each read, say who calls what was read and what it calls. Measured side by side on 36 questions ([results](../scripts/bench-mcp/results/2026-12-04-hooks-adaptive/RESULTS.md)), with the same answers: Codex uses 3% fewer priced tokens and 11% fewer tool calls; Claude Code costs the same as without Yamori but makes 25% fewer tool calls and finishes 5% sooner. The hooks used to cost Claude Code 4% more; they now send only names once an agent reads past their answers, and no code after a read. On a large unmapped project (Django) there is no saving yet. A modest effect, not a large one.
 
 ## Optional: text copies in the project
 

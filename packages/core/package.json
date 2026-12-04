@@ -39,12 +39,15 @@
   },
   "scripts": {
     "gen": "node scripts/gen-prompts.mjs",
+    "gen:tools": "node scripts/gen-tools-manifest.mjs",
     "pretest": "npm run gen",
-    "test": "node --test \"test/**/*.test.cjs\" \"test/**/*.test.ts\"",
+    "test": "node --test --test-force-exit \"test/**/*.test.cjs\" \"test/**/*.test.ts\"",
     "pretypecheck": "npm run gen",
     "typecheck": "tsc -p tsconfig.json",
     "prebuild": "npm run gen",
     "build": "tsdown",
+    "build:binary": "node scripts/build-binary.mjs",
+    "smoke:binary": "node scripts/binary-smoke.mjs",
     "build:parser": "node scripts/build-parser.mjs",
     "build:validation": "node scripts/build-validation.mjs",
     "pack:check": "node scripts/pack-check.mjs",
@@ -63,7 +66,6 @@
     "tsdown": "0.23.7"
   },
   "dependencies": {
-    "@modelcontextprotocol/server": "2.4.0",
     "chokidar": "6.0.0",
     "commander": "15.1.0",
     "zod": "4.6.7"

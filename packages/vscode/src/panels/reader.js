@@ -9,6 +9,7 @@ const project = require('yamori/internal/project/graph.cjs');
 const logicWorkspace = require('../project/reader-workspace');
 const autoRefreshing = require('../project/auto-refresh');
 const { verifyPseudocode } = require('yamori/internal/engine/verify');
+const { blocksPass, SMALL_BLOCK_LINES } = require('yamori/internal/project/patch-blocks');
 const { parseCard } = require('yamori/internal/engine/cards');
 const { inputComparison, estimateTokens, isReadingQuestion } = require('yamori/internal/shared/tokens');
 const { createStepPreview } = require('../project/step-preview');
@@ -1299,10 +1300,15 @@ module.exports = function readerPanel({ engine, vscode, os, setting, connectionO
       autoRefresh.schedule();
       if (panel) post();
     }
+    // Requests made by the automatic update now running (counted against the budget).
+    let autoCalls = 0;
     async function runAutoRefresh(isCurrent) {
       const mode = autoRefreshMode();
       const skip = notice => { autoNotice = notice || ''; if (panel && !disposed) post(); };
       if (mode === 'off' || disposed || !source || sourceMissing) return skip();
+      // A reader with no panel (Prepare files) makes no calls of its own: the map's background
+      // updates write its changed blocks, once the code has settled.
+      if (!panel) return skip();
       await inspect(undefined, 'refresh');
       if (!isCurrent() || disposed || !source) return;
       if (!result || sourceMissing || !stale || source.stamp?.dirty) return skip();
@@ -1313,11 +1319,17 @@ module.exports = function readerPanel({ engine, vscode, os, setting, connectionO
       if (!isCurrent() || disposed) return;
       if (refreshJob) { await refreshJob.catch(() => {}); if (!isCurrent() || disposed) return; }
       if (busy || refreshJob) return skip();
+      // The same budget as the map's background updates (yamori.aiCallsPerDay, 20 an hour).
+      const budget = await Promise.resolve(navigation.autoAllowed?.(source.uri)).catch(() => undefined);
+      if (budget && !budget.ok) return skip(budget.reason);
+      if (!isCurrent() || disposed) return;
       autoNotice = '';
+      autoCalls = 0;
       const settings = mode === 'wholeFile' ? { all: true, auto: true, flow: level === 'logic' && (flowOn || !!fileGist) } :
         { dirtyOnly: true, auto: true, flow: level === 'logic' && (flowOn || !!fileGist) };
       try { await refresh(undefined, false, settings); }
       catch (e) { if (!disposed) { error = e.message; post(); } }
+      finally { if (autoCalls) void Promise.resolve(navigation.autoSpent?.(source?.uri, autoCalls, autoCalls + ' request' + (autoCalls === 1 ? '' : 's'))).catch(() => {}); autoCalls = 0; }
     }
     function setDemand(indices) {
       const rows = logicData()?.rows || [];
@@ -1348,7 +1360,9 @@ module.exports = function readerPanel({ engine, vscode, os, setting, connectionO
       cancel(); const id = serial, opts = options(contextSource), task = new AbortController(); controller = task;
       busy = true; error = ''; startedAt = Date.now(); activity = []; progress = 'Matching cached blocks to current source'; post();
       const explicitRewrite = !!extra.all || !stale && !upgradeOnly && !dirtyOnly;
-      const refineDraft = opts.refinementSteps && (!flow || flow.update);
+      // Automatic updates are not reviewed (a review is several more requests); an explicit
+      // update or a card with a risk is.
+      const refineDraft = !extra.auto && opts.refinementSteps && (!flow || flow.update);
       let current = base, remaining = new Set(staleBlocks), savedCount = 0, failure, reviewDraftAfterRefresh;
       const drafted = new Set(!flow && base.refinement?.status === 'pending' ? base.refinement.refreshBlocks || [] : []);
       const pendingRefinement = value => refineDraft && drafted.size ? {
@@ -1457,9 +1471,19 @@ module.exports = function readerPanel({ engine, vscode, os, setting, connectionO
             });
             for (const key of targets) writingBlocks.add(key);
             if (targets.length) post();
-            const updated = await generate({ onUsage: usage => recordReaderUsage(usage, 'card'), onFocusedRefresh: () => { focusedAccepted = true; },
-              source: contextSource, ...opts, refinementSteps: 0, fast, sourceRefresh: { patch: true, previous: baseline, staleBlocks: indices, cardBlocks: indices.filter(requiresCard), changedRanges, sharedContext, focused, flow: !!flow, gist, checks },
-              signal: task.signal, onProgress: concurrency === 1 ? progressFor(id, task) : flow ? () => {} : undefined });
+            const write = connection => (extra.auto && autoCalls++, generate({ onUsage: usage => recordReaderUsage(usage, 'card'), onFocusedRefresh: () => { focusedAccepted = true; },
+              source: contextSource, ...opts, ...connection, refinementSteps: 0, fast, sourceRefresh: { patch: true, previous: baseline, staleBlocks: indices, cardBlocks: indices.filter(requiresCard), changedRanges, sharedContext, focused, flow: !!flow, gist, checks },
+              signal: task.signal, onProgress: concurrency === 1 ? progressFor(id, task) : flow ? () => {} : undefined }));
+            // Automatic updates of small blocks: the quick model, checked by Yamori (no invented
+            // names, links inside their block); your main model again when the check fails.
+            const small = indices.every(index => baseline.sections[index] && baseline.sections[index].endLine - baseline.sections[index].startLine + 1 <= SMALL_BLOCK_LINES);
+            let updated;
+            if (extra.auto && fast && small && setting(vscode, 'autoRefreshModel', 'quick') !== 'main') {
+              updated = await write(fast).catch(e => { if (task.signal.aborted) throw e; return undefined; });
+              if (updated && !blocksPass(updated.sections || [], indices, contextSource.fullText ?? contextSource.text, knownNames || [])) updated = undefined;
+              if (!updated) activity.push('The quick model\'s update did not pass the check; your main model wrote it');
+            }
+            updated ||= await write({});
             await queueCommit(async () => {
               if (!await alive()) return;
               const unconverted = new Set(indices.filter(index => requiresCard(index) && !parseCard(updated.sections[index]?.pseudocode || '')));

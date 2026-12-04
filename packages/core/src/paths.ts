@@ -1,6 +1,7 @@
 // Where core keeps things: per-user state (~/.yamori, or $YAMORI_HOME) and its own
 // assets (the tree-sitter runtime and grammars). The only module that looks at
 // import.meta.url, so bundling core into CommonJS or a binary changes one place.
+import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -15,11 +16,20 @@ export const VERSION = '0.1.0';
 let assets: string | undefined;
 let client: string | undefined;
 let home: string | undefined;
+let binary: string | undefined;
 
 // A host can point core at its own assets folder, and name the client version core
 // reports to provider CLIs (the extension reports its own version, as it always has).
-export function configure(options: { assetsDir?: string; clientVersion?: string; home?: string }): void {
+// The single-file binary (binary.mjs) also names itself, so `yamori install` registers
+// that file with agents instead of npx.
+export function configure(options: {
+  assetsDir?: string;
+  clientVersion?: string;
+  home?: string;
+  binary?: string;
+}): void {
   if (options.home !== undefined) home = options.home;
+  if (options.binary !== undefined) binary = options.binary;
   if (options.assetsDir !== undefined) assets = options.assetsDir;
   if (options.clientVersion !== undefined) client = options.clientVersion;
 }
@@ -39,6 +49,20 @@ function defaultAssets(): string {
 }
 export function assetsDir(...parts: string[]): string {
   return path.join(assets ?? defaultAssets(), ...parts);
+}
+
+// `yamori serve` shows the VS Code panel's own map page, so it runs the launcher from the
+// Yamori source checkout (packages/vscode next to this package). Undefined when core is
+// installed on its own, bundled into the extension or built as the single-file binary.
+export function mapHostScript(): string | undefined {
+  if (typeof YAMORI_BUNDLE_ASSETS === 'string' || binary) return undefined;
+  const file = fileURLToPath(new URL('../../vscode/scripts/map-host.mjs', import.meta.url));
+  return fs.existsSync(file) ? file : undefined;
+}
+
+// The binary's own path when core runs as the single-file binary, else undefined.
+export function binaryPath(): string | undefined {
+  return binary;
 }
 
 export function clientVersion(): string {

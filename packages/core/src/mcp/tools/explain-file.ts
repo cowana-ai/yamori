@@ -13,7 +13,7 @@ const OUTDATED = 'Source changed since this was written; check lines before edit
 export const explainFile = defineTool({
   name: 'explain_file',
   description:
-    'Use before reading a long file: its cached pseudocode, an outline by default, one block by line or symbol, or all.',
+    'Use before reading a long file: its cached pseudocode, as an outline, one block (line or symbol), or all.',
   input: z.strictObject({
     path: z.string().max(400),
     line: z.number().int().min(1).optional(),

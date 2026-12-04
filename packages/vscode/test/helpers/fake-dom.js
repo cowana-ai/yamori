@@ -8,6 +8,7 @@ class FakeElement {
   setAttribute(name, value) { this.attributes[name] = String(value); if (name === 'class') this.className = String(value); if (name === 'id' || name === 'value' || name === 'checked') this[name] = String(value); if (name.startsWith('data-')) this.dataset[name.slice(5).replace(/-(\w)/g, (_, c) => c.toUpperCase())] = String(value); }
   getAttribute(name) { return this.attributes[name]; }
   append(...nodes) { for (const node of nodes) { if (node && typeof node === 'object') { node.parentNode?.children && (node.parentNode.children = node.parentNode.children.filter(child => child !== node)); node.parentNode = this; } this.children.push(node); } }
+  replaceChild(node, old) { const index = this.children.indexOf(old); if (index < 0) return; node.parentNode?.children && (node.parentNode.children = node.parentNode.children.filter(child => child !== node)); node.parentNode = this; old.parentNode = null; this.children.splice(this.children.indexOf(old), 1, node); }
   insertBefore(node, ref) { const index = this.children.indexOf(ref); node.parentNode = this; this.children.splice(index < 0 ? this.children.length : index, 0, node); }
   replaceChildren(...nodes) { this.replaced = (this.replaced || 0) + 1; this.children = []; this.append(...nodes.filter(node => node !== undefined && node !== null)); }
   addEventListener(type, handler) { (this.listeners[type] ||= []).push(handler); }

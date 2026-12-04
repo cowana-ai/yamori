@@ -11,8 +11,13 @@ import { openStageDb, closeStageDb, dbPath, available, StageDbUnavailable } from
 import { createRun, activity } from './budget.ts';
 import * as stages from './generate.ts';
 import * as system from './system.ts';
-import { createStageScheduler } from './scheduler.ts';
+import { createStageScheduler, timing } from './scheduler.ts';
 import * as mapApi from './map-api.ts';
+import { trustSummary, watcherState } from '../watch/trust.ts';
+import { WatchStore } from '../watch/store.ts';
+import { Questions } from '../watch/questions.ts';
+import { answerMove } from './drafted.ts';
+import { syncUpgrades } from '../watch/drafts.ts';
 import { writeProjectConfig, readProjectConfig } from '../config/user-config.ts';
 import * as review from './review.ts';
 import { Vault, vaultRoot, allowedNotesDir } from './vault.ts';
@@ -22,6 +27,10 @@ import { callTree, definitions, codeOnly } from './callgraph.ts';
 import { partData, listProjectFiles } from './datafiles.ts';
 import { partLayers } from './layers.ts';
 import { fsWatcher, NOTHING } from '../host/watcher.ts';
+import { patchBlocks } from '../project/patch-blocks.ts';
+import project from '../project/graph.cjs';
+import * as branches from './branch.ts';
+import { gitRenames, reconcileMap, triageStale } from './reconcile.ts';
 
 // ui: the editor's questions and navigation (host Ui); trust: workspace trust;
 // watcher: file watching (host WatcherFactory). The VS Code adapters supply all three.
@@ -34,7 +43,7 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
     const key = entry.root.toString();
     let item = projects.get(key);
     if (item) { item.entry = entry; return item; }
-    item = { key, entry, root: entry.root.fsPath, workflowId: undefined, open: undefined, busy: '', error: '', notice: '' };
+    item = { key, entry, root: entry.root.fsPath, workflowId: undefined, open: undefined, busy: '', error: '', notice: '', auto: { workflows: new Set(), files: new Set(), failures: new Map(), calls: [], day: [] } };
     try { onProject?.(entry); } catch { /* Following other processes is optional. */ }
     item.scheduler = createStageScheduler((files: any, signal: any) => settled(item, files, signal), { paused: () => gitOperationInProgress(path.join(item.root, '.')) });
     projects.set(key, item);
@@ -51,7 +60,7 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
     if (!item.workflowId) item.workflowId = item.db.meta('last_workflow') || undefined;
     try { vaultFor(item); } catch { /* Notes are optional. */ }
     // An agent's MCP `done` touches .yamori/agent-done: settle the burst now.
-    try { item.doneWatch = watcher.watch(path.dirname(file), { ignore: NOTHING }, (paths: any) => { if (paths.some((changed: any) => path.basename(changed) === PROJECT_FILES.agentDone)) item.scheduler.done(); }); }
+    try { item.doneWatch = watcher.watch(path.dirname(file), { ignore: NOTHING }, (paths: any) => { if (paths.some((changed: any) => path.basename(changed) === PROJECT_FILES.agentDone)) agentFinished(item); }); }
     catch { /* Without the watch, the idle timer still settles the burst. */ }
     return item.db;
   }
@@ -194,18 +203,43 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
   // --- state for the panel (zero AI calls) ---
   // The panel's own fields: who is busy, errors, notes, edits in progress.
   const shellBase = (item: any, vault: any) => ({ terminalChat: map.chatInTerminal ? map.chatInTerminal() : false, agentSession: !!map.agentSessionAlive?.(item.entry), repo: path.basename(item.root), busy: item.busy, error: item.error, notice: item.notice,
-      changes: { pending: item.scheduler?.pending.length || 0, auto: autoUpdate() },
+      changes: { pending: item.scheduler?.pending.length || 0, auto: autoUpdate(), background: backgroundState(item) },
       vaultMove: item.vaultMove, vaultSuggestion: item.vaultSuggestion, trusted: trusted(),
       vault: { obsidian: vault.obsidian, where: vault.obsidian ? path.basename(vault.vaultPath) + ' › Yamori › ' + vault.repo : '.yamori/notes in this project', dir: vault.dir, lastSync: item.lastSync } });
   // yamori.map.layered: the panel gets this small shell and asks for each map layer as
   // it opens it (map/* messages, mapRequest); otherwise one full state, as before.
-  const layered = () => setting('map.layered', true) !== false;
+  // yamori.map.bins (default off): the zoomable bins map. It speaks the same map/*
+  // protocol, so it turns the layered transport on with it.
+  const bins = () => setting('map.bins', false) === true;
+  const layered = () => bins() || setting('map.layered', true) !== false;
   function shellState(item: any) {
     if (!available()) return { unavailable: new StageDbUnavailable().message, layered: true };
     const db = dbFor(item, false), vault = notesOf(item), mapped = !!db && db.workflows().length > 0;
-    return { ...shellBase(item, vault), layered: true, mapped, part: item.workflowId, stage: item.open, rev: db ? db.rev() : 0, pending: db && item.workflowId ? db.pendingCount(item.workflowId) : 0, followEditor: setting('map.followEditor', true) !== false,
+    return { ...shellBase(item, vault), layered: true, ...(bins() ? { bins: true, binsLayout: binsLayout(item), planSig: planSig(planOf(item), item.entry), ...watchShell(item, db) } : {}), mapped, part: item.workflowId, stage: item.open, rev: db ? db.rev() : 0, pending: db && item.workflowId ? db.pendingCount(item.workflowId) : 0, followEditor: setting('map.followEditor', true) !== false,
       ...(mapped ? {} : { estimate: estimateFor(item) }), ...(db ? { activity: { total: activity(db, { limit: 0 }).total } } : {}) };
   }
+  // The bins you dragged (yamori.map.bins): layouts.bins, 'container>bin' → place.
+  // The local agent's records (yamori.watcher), read through a connection of the
+  // controller's own; only while a watcher is on.
+  const watchStoreFor = (item: any, db: any) => { if (!db || !watcherState(db).on) return undefined; try { return item.watchStore ||= new WatchStore(item.root); } catch { return undefined; } };
+  // A step with no current card from the main agent shows its local draft, labelled.
+  const draftFor = (item: any, db: any, payload: any) => {
+    const store = watchStoreFor(item, db);
+    if (!store || payload.current && payload.sections?.length) return {};
+    const draft = store.draft(payload.file, payload.symbol);
+    if (!draft || draft.origin !== 'local-draft') return {};
+    return { draft: { card: draft.card, stale: draft.stale, origin: draft.origin, at: draft.at, lines: [draft.start_line, draft.end_line] } };
+  };
+  // The local agent's trust marks (yamori.watcher): only while a watcher is on.
+  const questionsFor = (item: any, db: any) => { const store = watchStoreFor(item, db); return store ? (item.questions ||= new Questions(store.db)) : undefined; };
+  const watchShell = (item: any, db: any) => { try { if (!db || !watcherState(db).on) return {}; const state = watcherState(db), questions = questionsFor(item, db); return { watcher: { mode: state.mode || 'lite' }, trust: trustSummary(db), ...(questions ? { questions: questions.open().map((row: any) => ({ id: row.id, kind: row.kind, text: row.text, place: row.place, phrased: row.phrased, ...(row.kind === 'stage-move' && row.facts ? { facts: row.facts } : {}) })) } : {}) }; } catch { return {}; } };
+  const binsLayout = (item: any) => { try { return layoutsFor(item).bins || {}; } catch { return {}; } };
+  // The panel's current plan (Plan tab, or the agent's plan mode), and a short signature of
+  // it: the bins map asks for map/plan again when it moves.
+  const planOf = (item: any) => item.entry?.plans?.current;
+  const planSig = (plan: any, entry: any = {}) => plan?.steps?.length ? [plan.id, plan.updatedAt || 0, plan.steps.length,
+    plan.steps.map((step: any) => (step.status || '') + (step.file || '') + (step.startLine || '') + '/' + (step.note || '').length + '/' + (step.after || '').length).join(','),
+    entry.planBusy?.stage === 'detail' ? entry.planBusy.text || '' : '', entry.planError || ''].join(':') : '';
   function state(item: any) {
     if (!available()) return { unavailable: new StageDbUnavailable().message };
     const graph = item.entry.graph || { files: {} };
@@ -273,8 +307,9 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
         }
         case 'step': {
           const stage = String(value.stage || ''), position = Number(value.position);
-          const payload = part && mapApi.stepPayload(db, graph, item.entry.explanations, part, stage, position, await linksFor(part));
-          reply(payload || { part, stage, position, missing: true, rev: db.rev() }); return;
+          const textOf = (file: string) => { try { return fs.readFileSync(path.join(item.entry.root.fsPath, ...file.split('/')), 'utf8'); } catch { return undefined; } };
+          const payload = part && mapApi.stepPayload(db, graph, item.entry.explanations, part, stage, position, await linksFor(part), textOf);
+          reply(payload ? { ...payload, ...draftFor(item, db, payload) } : { part, stage, position, missing: true, rev: db.rev() }); return;
         }
         case 'expand':
           if (!value.on) { reply({ part, on: false, rev: db.rev() }); return; }
@@ -288,12 +323,39 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
         case 'layers': reply({ part, rev: db.rev(), layers: (await linksFor(part)).layers || {} }); return;
         // Every workflow on one map: parts, what flows between them, shared code.
         case 'parts': reply(mapApi.partsPayload(system.systemView(db, graph, item.entry.notes), db.rev())); return;
+        // How reliable each part's map is; coverage measured again only where code or steps changed.
+        // Branches and open pull requests to compare (local git; PRs when the GitHub CLI can tell).
+        case 'branches': {
+          watchHead(item);
+          try { reply(await branches.listRefs(item.root)); } catch (error: any) { reply({ refs: [], error: 'Could not list branches: ' + (error?.message || error) }); }
+          return;
+        }
+        // What a branch changes since it left its base: commits, files, new and changed functions.
+        case 'branch': {
+          const ref = String(value.ref || ''), base = String(value.base || '');
+          try {
+            const changes = await branches.branchChanges(item.root, { ref, base, indexer: item.indexer ||= new project.Indexer(), current: await branches.currentBranch(item.root) });
+            const mapped = new Set(db.workflows().flatMap((workflow: any) => db.steps(workflow.id).map((step: any) => step.file)));
+            reply({ ...changes, files: changes.files.map((file: any) => ({ ...file, onMap: mapped.has(file.path) })) });
+          } catch (error: any) { reply({ ref, base, error: String(error?.message || error).split('\n')[0] }); }
+          return;
+        }
+        case 'health': {
+          const coverage: any = {};
+          try {
+            for (const workflow of db.workflows()) coverage[workflow.id] = await stages.measureCoverage({ db, graph, workflowId: workflow.id, readText: (file: any) => map.readSource(item.entry, file) }).catch(() => undefined);
+            reply(mapApi.healthPayload(db, graph, item.entry.explanations, coverage, db.rev()));
+          } catch (error: any) { reply({ rev: db.rev(), parts: [], error: 'Could not measure the map: ' + (error?.message || error) }); }
+          return;
+        }
         // Search across every part, with the webview's ranking.
         case 'search': {
           if (item.searchRows?.rev !== db.rev()) item.searchRows = { rev: db.rev(), rows: mapApi.searchRows(db, graph, item.entry.explanations) };
           reply(mapApi.searchPayload(item.searchRows.rows, String(value.q || '').slice(0, 200), db.rev())); return;
         }
         case 'changes': reply(mapApi.changesPayload(db, graph, part)); return;
+        // The current plan, placed on the map (the bins map's "will change" marks).
+        case 'plan': reply(mapApi.planPayload(db, planOf(item), { busy: item.entry?.planBusy, error: item.entry?.planError })); return;
         case 'change': reply(mapApi.changePayload(db, graph, part, Number(value.id))); return;
         // Edges and trace need the call tree: they wait for it (never shown half-built).
         case 'edges': reply(mapApi.edgesPayload(db, part, String(value.stage || ''), await linksFor(part))); return;
@@ -374,15 +436,135 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
   }
   function detach(entry: any) { const item = projects.get(entry.root.toString()); if (item) item.host = undefined; }
   // Code that changed while Yamori was closed: hash comparison only.
+  // A file's text, for step code.
+  const textOf = (item: any, file: any) => { try { return fs.readFileSync(path.join(item.root, ...String(file).split('/')), 'utf8'); } catch { return undefined; } };
+  // Files whose hash moved since the map last saw them: only stages whose own steps'
+  // code changed are marked (as on a save). A file whose text no longer matches the graph
+  // is left for the save that will rescan it.
   function markChanged(item: any) {
     const db = dbFor(item, false), graph = item.entry.graph;
     if (!db || !graph) return;
-    for (const workflow of db.workflows()) for (const file of stages.workflowStatus(db, graph, workflow.id).changedFiles) db.markStaleForFile(file);
+    const files = new Set<string>();
+    for (const workflow of db.workflows()) for (const file of stages.workflowStatus(db, graph, workflow.id).changedFiles) files.add(file);
+    for (const file of files) {
+      const record = graph.files[file];
+      if (!record) { stages.fileChanged(db, file, 'removed', stages.codeOf(undefined, undefined)); continue; }
+      const text = textOf(item, file);
+      if (text === undefined || stages.contentHash(text) !== record.hash) continue;
+      stages.fileChanged(db, file, record.hash, stages.codeOf(record, text));
+    }
+  }
+  // The map made true to the code with no model call (stages/reconcile.ts): steps follow
+  // their functions within and across files, gone files leave, and functions a mapped step
+  // newly calls are queued for the next update. `files`: after a save, only growth from
+  // those files is looked for, and git is not asked about renames (the last answer is reused).
+  async function reconcile(item: any, files?: string[]) {
+    const db = dbFor(item, false), graph = item.entry.graph;
+    if (!db || !graph || db.readOnly) return undefined;
+    if (!files) {
+      const renames = new Map<string, string>();
+      for (const base of new Set(db.workflows().map((workflow: any) => workflow.base_sha).filter(Boolean)))
+        for (const [from, to] of await gitRenames(item.root, base as string)) renames.set(from, to);
+      item.renames = renames;
+    }
+    // A file's text at a base commit, read once per map session (git, no model).
+    const atBase = (item.atBase ||= new Map<string, Promise<string | undefined>>());
+    const existedAtBase = async (workflowId: string, file: string, symbol: string) => {
+      const base = db.workflow(workflowId)?.base_sha;
+      if (!base || !map.readAtCommit) return true;
+      const key = base + ':' + file;
+      if (!atBase.has(key)) atBase.set(key, map.readAtCommit(item.entry, base, file).catch(() => undefined));
+      const text = await atBase.get(key);
+      if (typeof text !== 'string') return false;
+      const found = map.findDefinition ? await map.findDefinition(file, text, symbol).catch(() => undefined) : undefined;
+      return found ? true : new RegExp('(?:def|function|class|func)\\s+' + symbol.replace(/[$]/g, '\\$') + '\\b').test(text);
+    };
+    try {
+      const readText = (file: string) => textOf(item, file);
+      const result = await reconcileMap({
+        db, graph, explanations: item.entry.explanations, readText, exists: (file: string) => fs.existsSync(path.join(item.root, file)),
+        renames: item.renames || new Map(), existedAtBase, ...(files ? { files: new Set(files) } : {}),
+      });
+      // Stages whose code changed only in comments or names: current again, no model.
+      const triaged = triageStale({ db, graph, readText });
+      const stale = result.stale.filter((id: string) => db.staleStages(id).length);
+      if (stale.length) queueAuto(item, stale);
+      return { ...result, stale, cleared: triaged.cleared };
+    } catch { return undefined; }
+  }
+  // A pending change you have committed since it was recorded is kept: approved, with
+  // "Committed in abc1234" as its note. Its files must read the same on disk as at HEAD,
+  // and HEAD must have moved on from the commit it was recorded at (a descendant of it,
+  // when the host can tell). No AI call: a git read per file of a pending change.
+  // The branch you have checked out: the map hears when it changes (git checkout, switch),
+  // so a comparison that follows it moves with you. One non-recursive watch on the git dir.
+  function watchHead(item: any) {
+    if (item.headWatch !== undefined) return;
+    item.headWatch = null;
+    void project.gitInfo(item.root).then((info: any) => {
+      if (!info?.gitDir || item.closed) return;
+      let last = info.detached ? null : info.name, timer: any;
+      try {
+        item.headWatch = fs.watch(info.gitDir, (_event: any, name: any) => {
+          if (name && String(name) !== 'HEAD') return;
+          clearTimeout(timer);
+          timer = setTimeout(async () => {
+            const now = await branches.currentBranch(item.root).catch(() => null);
+            if (now === last) return;
+            last = now;
+            void item.host?.postMessage({ type: 'map/head', req: 0, branch: now });
+          }, 150);
+        });
+      } catch { /* No watch: the menu still shows the branch checked out when it opens. */ }
+    }).catch(() => {});
+  }
+  function settleCommitted(item: any) {
+    if (item.settling || !map.readAtCommit) return item.settling;
+    item.settling = (async () => {
+      const db = dbFor(item, false), sha = db ? await head(item) : null;
+      if (!db || !sha) return 0;
+      const text = (value: any) => (typeof value === 'string' ? value.replace(/\r\n/g, '\n') : undefined);
+      const done: any[] = [];
+      for (const workflow of db.workflows())
+        for (const change of db.changes(workflow.id, { status: 'pending' })) {
+          const files = change.detail?.files || [];
+          if (!change.head_sha || change.head_sha === sha || !files.length) continue;
+          if (map.isAncestor && !(await map.isAncestor(item.entry, change.head_sha, sha).catch(() => false))) continue;
+          let committed = true;
+          for (const file of files) {
+            const [atHead, now] = await Promise.all([map.readAtCommit(item.entry, sha, file).catch(() => undefined), map.readSource(item.entry, file).catch(() => undefined)]);
+            if (text(atHead) !== text(now)) { committed = false; break; }
+          }
+          if (committed) done.push(change);
+        }
+      for (const change of done) {
+        try {
+          const decided = review.decide(db, change.id, 'approved', 'Committed in ' + sha.slice(0, 7), { headSha: sha });
+          try { notesOf(item).appendChange(db, decided); } catch { /* The change log is best effort here. */ }
+        } catch { /* Decided elsewhere meanwhile. */ }
+      }
+      if (done.length) { sync(item); post(item); }
+      return done.length;
+    })().catch(() => 0).finally(() => { item.settling = undefined; });
+    return item.settling;
   }
   async function show(entry: any, { workflowId, stageId }: any = {}) {
     const item = projectFor(entry);
     if (workflowId) item.workflowId = workflowId;
     if (stageId) item.open = stageId;
+    // A map made before step code gets its baseline from files that have not changed.
+    try { const db = dbFor(item, false); if (db && entry.graph) stages.backfillStepCode(db, entry.graph); } catch { /* Marks fall back to whole files. */ }
+    // Follow moved functions, then mark what changed while the map was closed (an agent
+    // or git working with the editor shut), so no change waits for the next save.
+    await reconcile(item);
+    try { markChanged(item); } catch { /* The next save marks it. */ }
+    // Parts already marked when the map opens are updated in the background too.
+    try {
+      const db = dbFor(item, false), stale = db ? db.workflows().map((part: any) => part.id).filter((id: any) => db.staleStages(id).length) : [];
+      if (stale.length && !item.auto.timer && !item.auto.running) queueAuto(item, stale);
+    } catch { /* The Update buttons stay. */ }
+    await settleCommitted(item);
+    watchHead(item);
     await map.showStages(entry);
     post(item);
     return item;
@@ -611,7 +793,7 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
     item.steer = { intent: '', targets: valid, phase: 'saved', message: 'Saved as a to-do in ' + (valid.length ? 'the notes of ' + valid.map((target: any) => db.stage(target.part, target.stage).name).join(', ') : 'the system notes') + '. Your agents read it before they work on that code.' };
   }
 
-  const MUTATIONS = new Set(['rename', 'pin', 'merge', 'move', 'decide', 'refresh', 'refreshStage', 'handToAgent', 'steerApply', 'steerUndo', 'markReviewed']);
+  const MUTATIONS = new Set(['rename', 'describeStep', 'pin', 'merge', 'move', 'decide', 'refresh', 'refreshPart', 'refreshStage', 'handToAgent', 'steerApply', 'steerUndo', 'markReviewed']);
   async function receive(item: any, value: any) {
     if (!value || typeof value.type !== 'string') return;
     await handle(item, value);
@@ -621,7 +803,8 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
     const db = () => dbFor(item);
     const part = typeof message.part === 'string' ? message.part : item.workflowId;
     switch (message.type) {
-      case 'ready': break;
+      // The page (re)loaded: changes committed since are settled first.
+      case 'ready': await settleCommitted(item); break;
       case 'buildSystem': await buildSystem(item, { force: !!message.force }); break;
       case 'describeParts': await describeParts(item, message.id ? [message.id] : system.systemView(dbFor(item), item.entry.graph || { files: {} }).parts.filter((part: any) => part.undescribed).map((part: any) => part.id)); break;
       case 'remapPart': await remapParts(item, [message.id || item.workflowId].filter(Boolean)); break;
@@ -631,13 +814,28 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
       case 'openFile': item.file = typeof message.file === 'string' && message.file ? message.file : undefined; break;
       case 'openShared': item.shared = typeof message.id === 'string' && message.id ? message.id : undefined; item.workflowId = undefined; item.open = undefined; item.file = undefined; break;
       case 'refresh': await updateChanged(item, { trigger: 'system.update' }); break;
+      case 'refreshPart': await updateChanged(item, { trigger: 'system.update', workflows: [part] }); break;
       case 'refreshStage': await updateChanged(item, { trigger: 'system.update', stageId: message.stage, workflows: [part] }); break;
+      // From a planned bin: the Plan tab, where the plan is edited and run.
+      case 'openPlan': await map.openPlan?.(item.entry, typeof message.step === 'string' ? message.step : undefined); break;
+      // The bins map's Plan view: a note on a plan step, and its proposed pseudocode (the
+      // Plan tab's own planEdit and planDetail, so both views keep one plan).
+      case 'planNote': if (typeof message.step === 'string') await map.planNote?.(item.entry, message.step, String(message.note ?? '').slice(0, 2000)); break;
+      case 'planDetail': if (typeof message.step === 'string') await map.planDetail?.(item.entry, message.step); break;
+      // Delete the plan (from the map's plan view), as the Plan tab's Delete plan does.
+      case 'planDelete': if (typeof message.plan === 'string') await map.planDelete?.(item.entry, message.plan); break;
       case 'jump': await map.reveal(item.entry, message.file, message.line, { preserveFocus: !!message.preserveFocus, endLine: Number(message.endLine) || undefined }); break;
       case 'flow': await map.openFlow(item.entry, message.file, message.line); break;
       case 'rename': {
         const current = db().stage(part, message.stage);
         const name = await ui.input({ title: 'Rename this step', value: current?.name || '', prompt: 'Renamed steps stay as you set them when the map updates.' });
         if (name?.trim()) stages.renameStage(db(), part, message.stage, name);
+        break;
+      }
+      // A step's description, written by you on the map: it stays when the map updates.
+      case 'describeStep': {
+        if (typeof message.file !== 'string' || typeof message.symbol !== 'string' || typeof message.what !== 'string') break;
+        stages.describeStep(db(), part, { file: message.file, symbol: message.symbol }, message.what.slice(0, 2000), 'founder');
         break;
       }
       case 'pin': { const current = db().stage(part, message.stage); stages.pinStage(db(), part, message.stage, !current?.pinned); break; }
@@ -660,11 +858,13 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
         try { notesOf(item).appendChange(db(), decided); } catch (error: any) { item.notice = 'The change log was not written: ' + error.message; }
         break;
       }
-      // Approve (or reject) every pending change of a part at once: one transaction.
+      // Approve (or reject) every pending change of a part at once: one transaction. With a
+      // stage (the bins map's stage bin), only that stage's changes: never another stage's.
       case 'decideAll': {
         if (!['approved', 'rejected'].includes(message.status)) break;
         const sha = await head(item), why = typeof message.why === 'string' ? message.why : '';
-        const decided = db().transaction(() => db().changes(part, { status: 'pending' }).map((change: any) => review.decide(db(), change.id, message.status, why, { headSha: sha })));
+        const scope = typeof message.stage === 'string' && message.stage ? { stageId: message.stage } : {};
+        const decided = db().transaction(() => db().changes(part, { status: 'pending', ...scope }).map((change: any) => review.decide(db(), change.id, message.status, why, { headSha: sha })));
         for (const change of decided) { try { notesOf(item).appendChange(db(), change); } catch (error: any) { item.notice = 'The change log was not written: ' + error.message; } }
         item.notice = (message.status === 'approved' ? 'Approved ' : 'Rejected ') + decided.length + ' changes.';
         break;
@@ -718,6 +918,22 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
       case 'steerCancel': item.steerController?.abort(); item.steer = undefined; break;
       case 'steerDiff': { const file = item.steer?.preview?.files.find((entry: any) => entry.file === message.file); if (file) await map.openProposed(item.entry, file.file, file.after, item.steer.preview.summary); break; }
       case 'handToAgent': handToAgent(item, message.intent, message.targets); break;
+      // A question from the local agent: yes (intended), ask (typed into your agent's
+      // prompt with what Yamori noticed), or dismiss. A suggested stage move: yes moves the
+      // step (if it is still as it was), dismiss keeps it where it is.
+      case 'watchQuestion': {
+        const questions = questionsFor(item, db());
+        const action = message.action;
+        if (!questions || !['yes', 'ask', 'dismiss'].includes(action)) break;
+        const move = questions.get(Number(message.id))?.kind === 'stage-move';
+        if (move && action === 'ask') break;
+        const row = questions.settle(Number(message.id), action);
+        if (!row) break;
+        if (move) answerMove(db(), row.place, action);
+        db().bumpRev();
+        if (action === 'ask') await map.openAgentSession?.(item.entry, { prefill: `${row.text} (Yamori noticed: ${row.facts})`.slice(0, 300) })?.catch(() => {});
+        break;
+      }
       case 'agentSession': await map.openAgentSession?.(item.entry, { prefill: typeof message.prefill === 'string' ? message.prefill.slice(0, 300) : '' })?.catch(() => {}); break;
       case 'layout': {
         const layouts = layoutsFor(item), key = String(message.key || '').slice(0, 200);
@@ -737,8 +953,14 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
   // Map one part (or every outdated part) again, deeply, keeping the parts as they are.
   async function remapParts(item: any, ids: any) {
     const entry = item.entry = await map.ensureGraph(item.entry), db = dbFor(item);
-    const parts = ids.map((id: any) => db.workflow(id)).filter(Boolean);
-    if (!parts.length) return;
+    // A part already being mapped again is not started twice (a second click, another window).
+    item.remapping ||= new Set();
+    const parts = ids.map((id: any) => db.workflow(id)).filter((part: any) => part && !item.remapping.has(part.id));
+    if (!parts.length) { if (ids.length) { item.notice = 'Already mapping that part again.'; post(item); } return; }
+    for (const part of parts) item.remapping.add(part.id);
+    try { await remapNow(item, entry, db, parts); } finally { for (const part of parts) item.remapping.delete(part.id); }
+  }
+  async function remapNow(item: any, entry: any, db: any, parts: any) {
     const { provider, model, request: send } = await request('cheap');
     const run = createRun(db, { trigger: 'system.remap' });
     let done = 0; const failed: any = [];
@@ -746,7 +968,8 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
       await Promise.all(parts.map(async (part: any) => {
         try {
           const result: any = await stages.generateWorkflow({ db, graph: entry.graph, notes: entry.notes, explanations: entry.explanations, entryFile: part.entry_file, entrySymbol: part.entry_symbol, id: part.id, request: send, run, provider, model, headSha: await head(item), force: true,
-            readText: (file: any) => map.readSource(entry, file), scope: system.areasOf(entry.graph).find(area => area.folder === part.folder)?.files, part: { name: part.name, does: part.summary } });
+            readText: (file: any) => map.readSource(entry, file), scope: system.areasOf(entry.graph).find(area => area.folder === part.folder)?.files, part: { name: part.name, does: part.summary },
+            onProgress: (text: any) => { item.busy = (parts.length > 1 ? (part.name || part.id) + ': ' : '') + text; post(item); } });
           if (result.failed?.length) failed.push((part.name || part.id) + ': ' + result.failed.length + ' stage(s) not described (' + result.failed[0].replace(/^[^:]+: /, '').slice(0, 120) + ')');
         } catch (error: any) { failed.push((part.name || part.id) + ': ' + error.message); }
         item.busy = 'Mapped ' + (++done) + ' of ' + parts.length + '…'; post(item);
@@ -795,8 +1018,9 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
       notesOf(item); sync(item);
     });
   }
-  async function updateChanged(item: any, { trigger, stageId, signal, workflows }: any = {}) {
+  async function updateChanged(item: any, { trigger, stageId, signal, workflows, quiet = false }: any = {}) {
     const db = dbFor(item), entry = item.entry;
+    await reconcile(item);
     markChanged(item);
     const targets = workflows || db.workflows().map((workflow: any) => workflow.id).filter((id: any) => db.staleStages(id).length);
     if (!targets.length) { sync(item); item.notice = 'Everything is up to date: no code changed since the last update.' + syncLine(item); return { calls: 0 }; }
@@ -814,14 +1038,15 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
           const def = text && await map.findDefinition(file, text, symbol);
           return def && text.split('\n').slice(def.from - 1, Math.min(def.to, def.from + 60)).map((line: any, index: any) => (def.from + index) + ': ' + line).join('\n');
         };
-        const common = { db, graph: entry.graph, notes: entry.notes, explanations: entry.explanations, workflowId, request: send, run, provider, model, headSha: await head(item), readExcerpt, readBefore, signal };
+        const common = { db, graph: entry.graph, notes: entry.notes, explanations: entry.explanations, workflowId, request: send, run, provider, model, headSha: await head(item), readExcerpt, readBefore, readText: (file: any) => textOf(item, file), signal };
         if (stageId) { calls += (await stages.refreshStage({ ...common, stageId })).calls; continue; }
         const result = await stages.refreshStale(common);
         calls += result.calls; skipped.push(...result.skipped);
       }
       sync(item);
     });
-    item.notice = skipped.length ? skipped[0].reason : 'Updated ' + calls + ' step' + (calls === 1 ? '' : 's') + ' whose code changed.' + syncLine(item);
+    // A background run says nothing unless something went wrong; the map shows its result.
+    if (!quiet || skipped.length) item.notice = skipped.length ? skipped[0].reason : 'Updated ' + calls + ' step' + (calls === 1 ? '' : 's') + ' whose code changed.' + syncLine(item);
     return { calls, skipped };
   }
   async function busy(item: any, label: any, work: any) {
@@ -842,6 +1067,8 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
     if (!db || !rel || rel.startsWith('.yamori/')) return;
     if (!db.all('SELECT 1 FROM files WHERE path = ? LIMIT 1', rel).length) return;
     item.scheduler.saved(rel);
+    // Still being edited: a waiting background update waits for quiet again.
+    if (item.auto?.timer) armAuto(item, timing.autoQuiet);
     post(item);
   }
   async function settled(item: any, files: any, signal: any) {
@@ -851,12 +1078,180 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
     // Hashing and marking stale cost no AI: done even when a newer save interrupts,
     // so no changed file is ever left unmarked. Only the model work below waits.
     const affected = new Set();
-    for (const file of files) for (const stage of stages.fileChanged(db, file, entry.graph.files[file]?.hash || 'removed')) affected.add(stage.workflow_id);
+    // Only stages whose own steps' code changed (the rest of the file can change freely).
+    for (const file of files) for (const stage of stages.fileChanged(db, file, entry.graph.files[file]?.hash || 'removed', stages.codeOf(entry.graph.files[file], textOf(item, file)))) affected.add(stage.workflow_id);
     if (signal.aborted) return;
     sync(item);
     post(item);
-    if (!affected.size || !autoUpdate() || signal.aborted) return;
-    await updateChanged(item, { trigger: 'system.auto', signal, workflows: [...affected] }).catch(error => { item.error = error.message; post(item); });
+    if (signal.aborted) return;
+    // Lines, moves, functions a step in these files newly calls, and stages whose change
+    // was only comments or names (no git, no model).
+    const reconciled = await reconcile(item, files);
+    for (const id of reconciled?.stale || []) affected.add(id);
+    for (const id of [...affected]) if (!db.staleStages(id as string).length) affected.delete(id);
+    for (const file of files) if (pseudocodeDue(item, file)) item.auto.files.add(file);
+    if (!affected.size && !item.auto.files.size) return;
+    queueAuto(item, [...affected] as string[]);
+  }
+  // A changed file whose saved pseudocode has block hashes and no longer matches the code:
+  // its changed blocks are rewritten in the background. A file open in Read is left to the
+  // Read panel (it updates the file you are reading itself).
+  function pseudocodeDue(item: any, file: string) {
+    if (setting('autoRefresh', 'changedBlocks') === 'off' || !map.saveExplanation) return false;
+    const saved = item.entry.explanations?.[file]?.logic, text = textOf(item, file);
+    if (!saved?.sections?.some((section: any) => section.code) || text === undefined) return false;
+    if (saved.hash === stages.contentHash(text)) return false;
+    try { if (map.readerOpen?.(item.entry, file)) return false; } catch { /* Then Yamori does it. */ }
+    return true;
+  }
+
+  // What the map shows about background updates: waiting (and until when), or why not.
+  function backgroundState(item: any) {
+    const auto = item.auto ? autoState(item) : undefined;
+    if (!auto) return undefined;
+    return { on: autoUpdate(), waiting: !!auto.timer, dueAt: auto.dueAt, queued: [...auto.workflows], files: [...auto.files], blocked: auto.blocked, limit: auto.limit, error: auto.error, last: auto.last, perHour: timing.autoCallsPerHour, perDay: perDay(), today: auto.day.length };
+  }
+  // --- background updates: once the code has settled ---
+  // A save marks stages at once (no AI). The model update waits until the project has been
+  // quiet for timing.autoQuiet (an agent's `done` ends the wait), no git operation is
+  // running, and fewer than timing.autoCallsPerHour background calls were made in the
+  // last hour. Otherwise the stage keeps its Update button, with the reason.
+  // Background calls in the last day, kept in the map's database so a reload does not reset
+  // the daily cap (meta: not map data, no revision bump).
+  function autoState(item: any) {
+    const auto = item.auto;
+    if (!auto.loaded) {
+      auto.loaded = true;
+      try {
+        const kept = JSON.parse(dbFor(item, false)?.meta('auto_calls') || '[]');
+        if (Array.isArray(kept)) { auto.day = [...kept.filter(Number.isFinite), ...auto.day].sort((a, b) => a - b); auto.calls = auto.day.filter((at: number) => at > Date.now() - 3600_000); }
+      } catch { /* Counted from now. */ }
+    }
+    const hour = Date.now() - 3600_000, day = Date.now() - 86_400_000;
+    auto.calls = auto.calls.filter((at: number) => at > hour);
+    auto.day = auto.day.filter((at: number) => at > day);
+    return auto;
+  }
+  function armAuto(item: any, ms: number) {
+    const auto = item.auto;
+    clearTimeout(auto.timer);
+    auto.timer = setTimeout(() => void runAuto(item), ms);
+    auto.timer.unref?.();
+    auto.dueAt = Date.now() + ms;
+  }
+  // The most background calls a day (pseudocode and map together).
+  const perDay = () => Math.max(1, Number(setting('aiCallsPerDay', timing.autoCallsPerDay)) || timing.autoCallsPerDay);
+  const spent = (auto: any) => auto.calls.length >= timing.autoCallsPerHour ? 'hour' : auto.day.length >= perDay() ? 'day' : undefined;
+  function spend(item: any, calls: number) {
+    const auto = autoState(item);
+    if (!calls) return;
+    for (let n = 0; n < calls; n++) { auto.calls.push(Date.now()); auto.day.push(Date.now()); }
+    try { dbFor(item, false)?.setMeta('auto_calls', JSON.stringify(auto.day)); } catch { /* Kept in memory. */ }
+  }
+  function queueAuto(item: any, workflows: string[]) {
+    const auto = autoState(item);
+    for (const id of workflows) auto.workflows.add(id);
+    if (!autoUpdate()) { auto.blocked = 'off'; post(item); return; }
+    if (auto.blocked !== 'budget') auto.blocked = undefined;
+    armAuto(item, auto.soon ? 0 : timing.autoQuiet);
+    post(item);
+  }
+  function agentFinished(item: any) {
+    item.scheduler.done();
+    item.auto.soon = true;
+    if (item.auto.timer) armAuto(item, 0);
+  }
+  // Files on screen first, then the most central (graph rank), then the rest.
+  function priority(item: any, file: string) {
+    let open = false;
+    try { open = !!map.isOpen?.(item.entry, file); } catch { /* Rank only. */ }
+    return (open ? 0 : 10) - Math.min(9, Number(item.entry.graph?.files?.[file]?.rank || 0) * 9);
+  }
+  // One file's changed pseudocode blocks: the quick model for small blocks (checked, the main
+  // model again if the check fails), never a whole-file rewrite (that stays an explicit
+  // Describe). Saved through the host, which tells the open views.
+  async function patchFile(item: any, rel: string) {
+    const entry = item.entry, saved = entry.explanations?.[rel]?.logic, record = entry.graph?.files?.[rel], text = textOf(item, rel);
+    if (!saved || !record || text === undefined) return { calls: 0 };
+    const main = await map.connection('main');
+    const quick = setting('autoRefreshModel', 'quick') === 'main' ? undefined : await map.connection('cheap').catch(() => undefined);
+    const known = (() => { try { return project.projectNames(entry.graph, entry.notes); } catch { return []; } })();
+    const result = await patchBlocks({ rel, root: item.root, text, language: record.language, saved, defs: [...(record.defs || []), ...(record.blocks || [])], main, ...(quick ? { quick } : {}), known, parallel: Number(setting('parallelRequests', 6)) || 6 });
+    if (result.kind === 'full') return { calls: 0 };
+    await map.saveExplanation(entry, rel, result.value);
+    if (result.calls) dbFor(item, false)?.logCall({ trigger: 'system.auto', model: result.model || quick?.model || main?.model || null, estimated: true, note: rel + ' · ' + result.stale + ' changed block' + (result.stale === 1 ? '' : 's') + (result.quick ? ' · ' + (result.quick - result.retried) + ' on the quick model' : '') + (result.retried ? ' · ' + result.retried + ' again on the main model' : ''), at: new Date() });
+    return { calls: result.calls };
+  }
+  async function runAuto(item: any) {
+    const auto = autoState(item);
+    auto.timer = undefined; auto.dueAt = undefined; auto.soon = false;
+    if ((!auto.workflows.size && !auto.files.size) || item.closed) return;
+    // Still being edited (a newer save is waiting), mid-rebase, or another job running: later.
+    if (item.scheduler.pending.length || item.scheduler.busy || item.busy || await gitOperationInProgress(path.join(item.root, '.')).catch(() => false)) {
+      armAuto(item, timing.autoQuiet);
+      return;
+    }
+    if (!autoUpdate()) { auto.blocked = 'off'; post(item); return; }
+    const waitFor = (auto: any) => { const over = spent(auto); auto.blocked = 'budget'; auto.limit = over; post(item); armAuto(item, Math.max(60_000, (over === 'day' ? auto.day[0] + 86_400_000 : auto.calls[0] + 3600_000) - Date.now())); };
+    if (spent(auto)) { waitFor(auto); return; }
+    // Pseudocode first (most important files first), so the map's update reads it fresh.
+    const files = [...auto.files].sort((a, b) => priority(item, a) - priority(item, b)), failed: string[] = [];
+    auto.files.clear();
+    for (const [index, file] of files.entries()) {
+      if (spent(auto)) { for (const rest of files.slice(index)) auto.files.add(rest); waitFor(auto); return; }
+      try {
+        auto.running = patchFile(item, file);
+        spend(item, (await auto.running)?.calls || 0);
+        auto.failures.delete(file);
+      } catch (error: any) {
+        // One file failing does not stop the others; it gets one more try later. The
+        // calls it made before failing still count.
+        spend(item, Number(error?.calls) || 0);
+        if (error?.calls) try { dbFor(item, false)?.logCall({ trigger: 'system.auto', model: null, estimated: true, note: file + ' · failed after ' + error.calls + ' call' + (error.calls === 1 ? '' : 's'), at: new Date() }); } catch { /* The count is kept. */ }
+        auto.error = file + ': ' + (error?.message || String(error));
+        const tries = (auto.failures.get(file) || 0) + 1;
+        auto.failures.set(file, tries);
+        if (tries < 2) failed.push(file);
+      }
+    }
+    for (const file of failed) auto.files.add(file);
+    if (spent(auto) && auto.workflows.size) { waitFor(auto); return; }
+    const db = dbFor(item, false);
+    const workflows = [...auto.workflows].filter((id) => db?.staleStages(id).length);
+    auto.workflows.clear();
+    const later = () => { if (auto.files.size && !auto.timer) armAuto(item, timing.autoQuiet); };
+    if (!workflows.length) { later(); post(item); return; }
+    try {
+      auto.running = updateChanged(item, { trigger: 'system.auto', workflows, quiet: true });
+      const result: any = await auto.running;
+      spend(item, result?.calls || 0);
+      auto.blocked = undefined; auto.limit = undefined;
+      if (!failed.length) auto.error = undefined;
+      auto.last = { at: Date.now(), calls: result?.calls || 0 };
+    } catch (error: any) {
+      auto.blocked = 'error'; auto.error = error?.message || String(error);
+    }
+    later();
+    post(item);
+  }
+  // The Read panel's own automatic updates (a file open in Read) spend from the same budget.
+  async function itemForUri(uri: any) {
+    const entry = await map.entryForFile(uri).catch(() => undefined);
+    return entry ? projectFor(entry) : undefined;
+  }
+  async function autoAllowed(uri: any) {
+    const item = await itemForUri(uri);
+    if (!item) return { ok: true };
+    const over = spent(autoState(item));
+    return over ? { ok: false, reason: over === 'day' ? 'Auto-update paused: ' + perDay() + ' background AI requests today (yamori.aiCallsPerDay). Use Update all to update now.' : 'Auto-update paused: ' + timing.autoCallsPerHour + ' background AI requests in the last hour. Use Update all to update now.' } : { ok: true };
+  }
+  async function autoSpent(uri: any, calls: number, note = '', model: any = null) {
+    const item = await itemForUri(uri);
+    if (!item || !calls) return;
+    spend(item, calls);
+    const rel = map.relative?.(item.entry, uri) || '';
+    try { dbFor(item, false)?.logCall({ trigger: 'system.auto', model, estimated: true, note: [rel, 'Read panel', note].filter(Boolean).join(' · '), at: new Date() }); } catch { /* The count is kept. */ }
+    post(item);
   }
 
   return {
@@ -868,7 +1263,7 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
       if (!item || item.closed || !item.host) return;
       post(item);
     },
-    attach, detach, message, reveal,
+    attach, detach, message, reveal, autoAllowed, autoSpent,
     // Command palette: map the whole system, with one confirmation.
     fromEntry: async (entry: any) => { const item = projectFor(entry); await show(entry); await buildSystem(item, { confirm: true }); post(item); },
     regenerate: async (entry: any) => { const item = projectFor(entry); await show(entry); await buildSystem(item, { force: true }); post(item); },
@@ -878,14 +1273,51 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
       const item = projectFor(entry), db = dbFor(item, false); if (!db) return;
       const layouts = layoutsFor(item), prefix = item.workflowId ? 'map:' + item.workflowId + ':' : 'map:';
       for (const key of Object.keys(layouts)) if (key.startsWith(prefix)) delete layouts[key];
+      // The bins map's places are the project's, one arrangement: they go too.
+      delete layouts.bins;
       db.setMeta('layouts', JSON.stringify(layouts));
       if (item.host) void item.host.postMessage({ type: 'map/layoutReset', part: item.workflowId || '' });
     },
+    // Pseudocode for a file is being written (Describe): progress for the map, then done
+    // (yamori.map.bins only; the layered map is untouched). The bins map shows it in the file's bin and asks again for the step when it lands.
+    describing(entry: any, file: any, progress: any = {}) {
+      const item = projects.get(entry.root.toString());
+      if (bins() && item?.host && typeof file === 'string') void item.host.postMessage({ type: 'map/describe', req: 0, file, ...(progress && typeof progress === 'object' ? { phase: String(progress.phase || 'writing'), words: Number(progress.words) || 0, ...(progress.detail ? { detail: String(progress.detail).slice(0, 120) } : {}), ...(progress.error ? { error: String(progress.error).slice(0, 300) } : {}) } : {}) });
+    },
+    // The panel posted its state: when the plan moved, the bins map hears it (shell planSig).
+    planChanged(entry: any) {
+      const item = projects.get(entry.root.toString());
+      if (!bins() || !item?.host || item.closed) return;
+      const sig = planSig(planOf(item), item.entry);
+      if (sig === (item.planSig ?? '')) return;
+      item.planSig = sig;
+      try { postShell(item); } catch { /* Shown on the next post. */ }
+    },
+    // The local agent's activity (docs/specs/local-agent §6): what it is doing, placed on
+    // the bins it touches; ephemeral, never stored. Quiet ends it.
+    activity(entry: any, activity: any) {
+      const item = projects.get(entry.root.toString());
+      if (!bins() || !item?.host || item.closed || !activity || typeof activity !== 'object') return;
+      let places: any[] = [];
+      try {
+        if (activity.place?.part && activity.place?.stage) places = [{ part: String(activity.place.part), stage: String(activity.place.stage), position: -1, symbol: '' }];
+        else { const db = activity.file ? dbFor(item, false) : undefined; if (db) places = mapApi.placesFor(db, String(activity.file), Number(activity.line) || 0, Number(activity.end) || Number(activity.line) || 0); }
+      } catch { /* Marks are a nicety. */ }
+      void item.host.postMessage({ type: 'map/activity', req: 0, activity: { ...activity, steps: Array.isArray(activity.steps) ? activity.steps.slice(-8).map((step: any) => String(step).slice(0, 160)) : [], places } });
+    },
+    explained(entry: any, file: any) {
+      const item = projects.get(entry.root.toString());
+      // A main-agent card landed: local drafts it covers lose the label for good.
+      try { const store = item && watchStoreFor(item, item.db); if (store && typeof file === 'string' && syncUpgrades(store, item.entry.graph, item.entry.explanations, file).length) item.db.bumpRev(); } catch { /* Labels follow on the next look. */ }
+      if (bins() && item?.host && typeof file === 'string') void item.host.postMessage({ type: 'map/explained', req: 0, file });
+    },
+    // A yamori.map setting changed (bins, layered): post every open panel again.
+    repost() { for (const item of projects.values()) { try { if (item.host && !item.closed) post(item); } catch { /* Shown on the next post. */ } } },
     // The notes setting changed: pick the folder again (moving nothing by itself).
     settingsChanged() { for (const item of projects.values()) { try { if (item.vault) { vaultFor(item); post(item); } } catch { /* Shown on the next post. */ } } },
     // An agent finished a run (MCP `done`): summarize once, now.
-    agentDone(entry: any) { projectFor(entry).scheduler.done(); },
-    dispose() { for (const item of projects.values()) { item.closed = true; item.scheduler.dispose(); item.steerController?.abort(); item.doneWatch?.dispose(); item.vaultWatch?.dispose(); clearTimeout(item.vaultTimer); if (item.db) closeStageDb(item.db.file); } projects.clear(); }
+    agentDone(entry: any) { agentFinished(projectFor(entry)); },
+    dispose() { for (const item of projects.values()) { item.closed = true; try { item.headWatch?.close(); } catch { /* Closing anyway. */ } try { item.watchStore?.close(); } catch { /* Closing anyway. */ } item.scheduler.dispose(); item.steerController?.abort(); item.doneWatch?.dispose(); item.vaultWatch?.dispose(); clearTimeout(item.vaultTimer); if (item.db) closeStageDb(item.db.file); } projects.clear(); }
   };
 }
 

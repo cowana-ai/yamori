@@ -17,11 +17,11 @@ flowchart LR
   end
   ext["VS Code / Cursor extension<br/>packages/vscode"] --> api
   cli["yamori CLI<br/>explain · stages · changes · doctor"] --> api
-  mcp["yamori mcp<br/>MCP SDK, lean and editor tools"] --> api
+  mcp["yamori mcp<br/>own stdio wire, lean and editor tools"] --> api
   agents["Claude Code · Codex · Cursor<br/>(the user's own agents)"] -- stdio --> mcp
   ext -- "Connect agents" --> agents
   api --> db[("project/.yamori/yamori.db<br/>stages, changes, notes, events")]
-  api --> cache[("~/.yamori/cache<br/>pseudocode, graph")]
+  api --> cache[("~/.yamori/cache<br/>pseudocode, graph, code.db")]
 ```
 
 - **Core** is ESM TypeScript (Node runs it directly with type stripping, so tests need no
@@ -35,6 +35,13 @@ flowchart LR
 - **The CLI and the MCP server** use the Node host: settings from `~/.yamori/config.json`
   and logging to stderr. The MCP server watches the project with chokidar (300 ms debounce,
   with a 15-second rescan as a fallback); its stdout is the MCP protocol and nothing else.
+  It speaks MCP through `mcp/stdio.ts` (JSON-RPC over stdio: initialize, ping, tools/list,
+  tools/call, roots/list) rather than the SDK's server, and lists the lean tools from a
+  generated manifest (`mcp/tools/manifest.ts`), so start-up loads neither the SDK nor zod;
+  the API, the tools and the watcher load on the first call.
+- **The code index** (`src/codeindex/`, see [indexing.md](indexing.md)) is what `find`
+  searches: every function, method, class and script section of the project in
+  `code.db` (SQLite FTS5) in the project's store, kept current by file size and time.
 - **Providers** are the user's own CLIs, found only in trusted places (an environment
   variable, `~/.yamori/config.json`, the editor's user settings, `PATH`). Yamori stores no
   keys and never takes a program path from the project.

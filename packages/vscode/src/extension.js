@@ -19,6 +19,7 @@ const { createVscodeHost } = require('./adapters/host');
 const { editorPath, mirrorChoices, userValue } = require('./adapters/settings');
 const { openYamori } = require('yamori/internal/api');
 const { createLiveMap } = require('./project/live-map');
+const { createWatcher } = require('./watcher');
 // Provider CLIs see the extension's own version, as before core existed.
 corePaths.configure({ clientVersion: require('./paths').packageVersion() });
 
@@ -361,6 +362,8 @@ async function activate(context) {
   }));
   let activeReader, readingColumn, lastEditor = vscode.window.activeTextEditor;
   const projectMap = createProjectMap(context, /** @type {any} */ ({ openFile: (uri, options) => open(uri, options), openSetup: options => setup.show(options) }));
+  // A file open in a Read panel updates itself; the map's background updates leave it alone.
+  projectMap.setReaderOpen(uri => !!readers.get(uri.toString())?.hasPanel?.());
   // Setup comes before the app: opening a file with no ready AI shows it first.
   const setup = createSetup(context, /** @type {any} */ ({
     onReady: owner => { for (const reader of readers.values()) reader.useProvider(owner); projectMap.aiReady(); },
@@ -504,6 +507,9 @@ async function activate(context) {
         testsFor: (snapshot, sections) => projectMap.testsForBlocks(vscode.Uri.parse(snapshot.uri), sections),
         runTest: request => runTest(request),
         recordExplanation: (snapshot, level, value) => projectMap.recordExplanation(snapshot, level, value),
+        // Automatic updates share the map's background budget.
+        autoAllowed: uri => stageScreen.autoAllowed(vscode.Uri.parse(uri)),
+        autoSpent: (uri, calls, note) => stageScreen.autoSpent(vscode.Uri.parse(uri), calls, note),
         savedPseudocode: (snapshot, level) => projectMap.savedPseudocode(snapshot, level),
         knownNames: snapshot => projectMap.knownNames(snapshot),
         active(value, panel) { activeReader = value; if (panel.viewColumn) readingColumn = panel.viewColumn; void value.showSource().catch(() => {}); const uri = value.snapshot?.()?.uri; if (uri?.startsWith('file:')) projectMap.noteRead(vscode.Uri.parse(uri)); },
@@ -636,8 +642,10 @@ async function activate(context) {
   });
   context.subscriptions.push({ dispose: () => stageScreen.dispose() });
   // A new notes setting picks the notes folder again; it never moves notes by itself.
-  if (vscode.workspace.onDidChangeConfiguration) context.subscriptions.push(vscode.workspace.onDidChangeConfiguration(event => { if (event.affectsConfiguration?.('yamori.obsidian')) stageScreen.settingsChanged(); }));
+  if (vscode.workspace.onDidChangeConfiguration) context.subscriptions.push(vscode.workspace.onDidChangeConfiguration(event => { if (event.affectsConfiguration?.('yamori.obsidian')) stageScreen.settingsChanged(); if (event.affectsConfiguration?.('yamori.map')) stageScreen.repost(); }));
   projectMap.setStages(stageScreen);
+  // The local agent (docs/specs/local-agent): off unless yamori.watcher.enabled.
+  const watcher = createWatcher(context, vscode, { stageSupport: projectMap.stageSupport, stageScreen, log: message => host.logger?.info?.(message, undefined) });
   const agentSessions = createAgentSessions(context);
   projectMap.setAgentSessions(agentSessions);
   command('yamori.agentSession', async () => agentSessions.open(await stageEntry()));

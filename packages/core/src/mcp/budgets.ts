@@ -7,7 +7,8 @@ export const BUDGETS = {
   toolsList: 900,
   error: 80,
   explainFile: { outline: 500, block: 1200, full: 4000, missing: 40 },
-  find: { code: 1500, brief: 400 },
+  // find v2 answers whole functions: still far below one more round trip (15–40k tokens).
+  find: { code: 3500, brief: 400 },
   listStages: { brief: 400, full: 1500 },
   getStage: { brief: 600, full: 2500, pseudocode: 6000 },
   whatChanged: { normal: 500, most: 2000 },
@@ -18,8 +19,6 @@ export const BUDGETS = {
 export const CAPS = {
   outlineBlocks: 40,
   relations: 3,
-  codeLinesPerHit: 40,
-  codeLinesPerAnswer: 120,
   stages: 30,
   parts: 12,
   steps: 25,

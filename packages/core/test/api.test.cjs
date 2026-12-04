@@ -36,7 +36,10 @@ test('the project: a local scan, structured find with code, and reads that never
     assert.match(await yamori.project.readSource('agent/actor.py', { start: 4, end: 4 }), /def act/);
     await assert.rejects(yamori.project.readSource('../../etc/passwd'), code('outside_root'));
     await assert.rejects(yamori.project.readSource('/etc/passwd'), code('outside_root'));
-    fs.symlinkSync('/etc', path.join(ctx.root, 'escape'));
+    const outside = path.join(ctx.temp, 'outside');
+    fs.mkdirSync(outside); fs.writeFileSync(path.join(outside, 'hosts'), 'secret\n');
+    // A junction on Windows (no admin rights needed); a plain directory link elsewhere.
+    fs.symlinkSync(outside, path.join(ctx.root, 'escape'), 'junction');
     await assert.rejects(yamori.project.readSource('escape/hosts'), code('outside_root'), 'a symlink out of the root');
     fs.writeFileSync(path.join(ctx.root, '.git', 'config'), '[core]\n');
     await assert.rejects(yamori.project.readSource('.git/config'), code('not_found'), 'excluded folders are never read');
@@ -134,4 +137,69 @@ test('propose_change: one structured call from the trusted provider, rate limite
     now += 31000;
     await assert.rejects(yamori.stages.propose('act', 'one too many'), error => code('rate_limited')(error) && /20 calls a day/.test(error.message));
   } finally { await yamori.close(); ctx.cleanup(); }
+});
+
+test('propose_change: a call just before midnight still counts for the 30 seconds after it', { skip }, async () => {
+  const ctx = await mapped();
+  let now = Date.parse('2026-11-29T23:59:50Z');
+  const providers = stubs(() => ({ summary: 'Add a budget check', steps: [{ file: 'agent/actor.py', symbol: 'act', change: 'Check the budget first' }], constraints: [] }));
+  const yamori = await openYamori({ root: ctx.root, home: ctx.home, source: 'mcp', providers, clock: () => new Date(now) });
+  try {
+    await yamori.stages.propose('act', 'Check the budget before acting');
+    now = Date.parse('2026-11-30T00:00:05Z');
+    await assert.rejects(yamori.stages.propose('act', 'again, a new day'), error => code('rate_limited')(error) && /30 seconds/.test(error.message));
+    assert.equal(providers.claude.requests.length, 1);
+    now += 31000;
+    await yamori.stages.propose('act', 'later');
+    assert.equal(providers.claude.requests.length, 2);
+  } finally { await yamori.close(); ctx.cleanup(); }
+});
+
+test('Describe again rewrites only the blocks whose code changed, makes no call when none did, and runs once per file', async () => {
+  const ctx = await mapped({ map: false });
+  const yamori = await openYamori({ root: ctx.root, home: ctx.home, providers: stubs() });
+  const real = { generate: engine.generate, fastModel: engine.fastModel };
+  const calls = [];
+  engine.fastModel = async () => undefined;
+  engine.generate = async opts => {
+    calls.push(opts);
+    await new Promise(resolve => setTimeout(resolve, 20));
+    if (opts.sourceRefresh) {
+      const { previous, staleBlocks } = opts.sourceRefresh;
+      return { ...previous, sections: previous.sections.map((section, index) => staleBlocks.includes(index) ? { ...section, pseudocode: 'Run it again: ' + index } : section) };
+    }
+    return { title: 'Actor', summary: 'Acts.', sections: [{ title: 'act', startLine: 4, endLine: 5, pseudocode: 'Whole file' }] };
+  };
+  try {
+    const file = path.join(ctx.root, 'agent/actor.py');
+    const text = fs.readFileSync(file, 'utf8');
+    const store = await graphModule.storeDirFor(path.join(ctx.home, 'cache'), ctx.root);
+    const saved = sections => graphModule.updateStoreFile(store, 'explanations', all => ({ ...all, 'agent/actor.py': { logic: { title: 'Actor', summary: 'Acts.', hash: engine.hash(text), sections } } }));
+    const blocks = () => JSON.parse(fs.readFileSync(path.join(store, 'explanations.json'), 'utf8'))['agent/actor.py'].logic.sections;
+    await saved(graphModule.stampSections(text, [
+      { title: 'act', startLine: 4, endLine: 5, pseudocode: 'For each step: run it', lineMap: [{ pseudocodeLine: 1, startLine: 5, endLine: 5 }] },
+      { title: 'run_step', startLine: 8, endLine: 9, pseudocode: 'Call the search tool' }]));
+    // A comment after every block: nothing to write.
+    fs.appendFileSync(file, '\n# a note\n');
+    assert.equal((await yamori.explain.generate('agent/actor.py')).status, 'current');
+    assert.equal(calls.length, 0, 'no model call');
+    // A line above both blocks and a change inside run_step: only run_step is written.
+    fs.writeFileSync(file, '# header\n' + fs.readFileSync(file, 'utf8').replace('call_tool("search", step)', 'call_tool("search", step, retries=2)'));
+    const [first, second] = await Promise.all([yamori.explain.generate('agent/actor.py'), yamori.explain.generate('agent/actor.py')]);
+    assert.equal(calls.length, 1, 'two clicks, one run');
+    assert.equal(first, second);
+    assert.deepEqual(calls[0].sourceRefresh.staleBlocks, [1]);
+    assert.deepEqual(calls[0].sourceRefresh.previous.sections.map(section => [section.startLine, section.endLine]), [[5, 6], [9, 10]], 'act moved down a line; run_step at its new lines');
+    assert.equal(first.status, 'current');
+    const now = blocks();
+    assert.equal(now[0].pseudocode, 'For each step: run it', 'act is kept');
+    assert.deepEqual(now[0].lineMap, [{ pseudocodeLine: 1, startLine: 6, endLine: 6 }], 'its links moved with it');
+    assert.equal(now[1].pseudocode, 'Run it again: 1');
+    assert.ok(now.every(section => section.code), 'saved with block hashes');
+    // Saved before block hashes: the whole file, once.
+    await saved([{ title: 'act', startLine: 4, endLine: 5, pseudocode: 'Old' }]);
+    await yamori.explain.generate('agent/actor.py');
+    assert.equal(calls.length, 2);
+    assert.equal(calls[1].sourceRefresh, undefined, 'a whole-file write');
+  } finally { Object.assign(engine, real); await yamori.close(); ctx.cleanup(); }
 });

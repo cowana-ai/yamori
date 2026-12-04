@@ -27,7 +27,7 @@ test('the logger writes at or above its level, redacts keys, and rotates its fil
     assert.match(fs.readFileSync(file, 'utf8'), /after rotation/);
     assert.equal(fs.statSync(`${file}.1`).size, LOG_FILE_BYTES);
   } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 
@@ -45,7 +45,7 @@ test('the Node host reads ~/.yamori/config.json, trusts the folder it runs in an
       (error: Error & { code?: string }) => error.code === 'secrets_unavailable',
     );
   } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 
@@ -66,6 +66,6 @@ test('the fs watcher reports changed files, honours ignore and debounce, and thr
     assert.ok(seen.flat().some((file) => file.endsWith('note.md')));
     assert.ok(!seen.flat().some((file) => file.endsWith('skip.md')));
   } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
