@@ -4,9 +4,12 @@ import { stepSearch } from '../shared/text.ts';
 // SQLite, the graph and the pseudocode cache only: no model calls, no file reads.
 // Every reply carries the database revision (rev) it was built at, so the panel
 // can cache it and ask again only after a write.
+import engine from '../engine/engine.cjs';
 import project from '../project/graph.cjs';
 import * as stages from './generate.ts';
+import { definitions, docOf } from './callgraph.ts';
 import * as system from './system.ts';
+import { cachedWalkthrough } from './walkthrough.ts';
 
 const clip = (text: any, max: any) => { const value = String(text ?? ''); return value.length > max ? value.slice(0, max - 1) + '…' : value; };
 const pendingOf = (db: any, workflowId: any, stageId?: any) => db.changes(workflowId, { status: 'pending', ...(stageId ? { stageId } : {}) }).length;
@@ -117,21 +120,20 @@ function searchPayload(rows: any, q: any, rev: any) {
   return { q, scope: 'all', rev, hits: hits.map(({ item }: any) => ({ part: item.part, partName: item.partName, stage: item.stage, stageName: item.stageName, position: item.position, what: item.what, symbol: item.symbol, file: item.file, line: item.line_start })) };
 }
 
-// One step up close: its pseudocode sections by line range, what kind of code it is,
-// and (when the part's call links are known) what it calls, what calls it and its data.
-function stepPayload(db: any, graph: any, explanations: any, part: any, stage: any, position: any, links: any = {}, textOf?: (file: string) => string | undefined) {
-  const step = db.steps(part, stage).find((item: any) => item.position === position);
-  if (!step) return undefined;
-  graph = graph || { files: {} };
-  const ref = step.file + '#' + step.symbol, shape: any = system.stepShape(graph, step);
-  const def = stages.defFor(graph, step.file, step.symbol);
+function stepPseudocode(graph: any, explanations: any, step: any, shape: any, textOf?: (file: string) => string | undefined, sourceHash?: string) {
+  const def = definitions(graph, step.file).find(item => item.name === step.symbol && item.start === shape.line_start)
+    || stages.defFor(graph, step.file, step.symbol);
   const start = def ? def.start || def.line : step.line_start, end = def ? def.end || def.line : step.line_end;
   const saved = explanations?.[step.file], view = saved?.logic || saved?.overview;
-  const fileFresh = !!view && view.hash === graph.files[step.file]?.hash;
+  const owner = def?.owner || undefined;
+  const stored = saved?.walkthroughs?.filter((item: any) => item.title === step.symbol && item.owner === owner);
+  const focused = start && end && stored?.length && cachedWalkthrough(stored, step.symbol, owner, start, end,
+    graph.files[step.file]?.hash, textOf?.(step.file));
+  const fileFresh = !!view && view.hash === (sourceHash ?? graph.files[step.file]?.hash);
   // Per block: an edit elsewhere in the file leaves this step's pseudocode current, and a
   // block that only moved is shown at its new lines (with its links moved too).
-  const blocks = view?.sections && !fileFresh && textOf ? project.blockFreshness(view, textOf(step.file)) : undefined;
-  const now = (view?.sections || []).map((section: any, index: number) => {
+  const blocks = !focused && view?.sections && !fileFresh && textOf ? project.blockFreshness(view, textOf(step.file)) : undefined;
+  const now = (focused ? [] : view?.sections || []).map((section: any, index: number) => {
     const at = blocks?.[index], delta = at ? at.startLine - section.startLine : 0;
     return { ...section, ...(at ? { startLine: at.startLine, endLine: at.endLine } : {}), ...(delta && section.lineMap ? { lineMap: project.shiftLineMap(section.lineMap, delta) } : {}), fresh: at ? at.fresh : fileFresh };
   });
@@ -142,6 +144,18 @@ function stepPayload(db: any, graph: any, explanations: any, part: any, stage: a
   const chosen = named.length ? named : overlapping;
   const fresh = !!view && (fileFresh || (chosen.length > 0 && chosen.every((section: any) => section.fresh)));
   const sections = (named.length ? named : fresh ? overlapping : []).map((section: any) => ({ title: section.title, startLine: section.startLine, endLine: section.endLine, pseudocode: section.pseudocode, ...(section.lineMap ? { lineMap: section.lineMap } : {}) }));
+  return { range: start ? [start, end || start] : null, sections: focused ? [focused] : sections,
+    current: !!focused || fresh, outdated: !focused && !fresh && (overlapping.length > 0 || !!stored?.length) };
+}
+
+// One step up close: its pseudocode sections by line range, what kind of code it is,
+// and (when the part's call links are known) what it calls, what calls it and its data.
+function stepPayload(db: any, graph: any, explanations: any, part: any, stage: any, position: any, links: any = {}, textOf?: (file: string) => string | undefined) {
+  const step = db.steps(part, stage).find((item: any) => item.position === position);
+  if (!step) return undefined;
+  graph = graph || { files: {} };
+  const ref = step.file + '#' + step.symbol, shape: any = system.stepShape(graph, step);
+  const pseudocode = stepPseudocode(graph, explanations, step, shape, textOf);
   const callers = Object.entries<any>(links.links || {}).filter(([, to]: any) => to.includes(ref)).map(([from]) => from);
   // Every step of the part, to turn refs and class names into places in the map.
   const all = db.steps(part), placeOf = (item: any) => ({ ref: item.file + '#' + item.symbol, stage: item.stage_id, position: item.position, symbol: item.symbol, what: item.what || '' });
@@ -153,13 +167,95 @@ function stepPayload(db: any, graph: any, explanations: any, part: any, stage: a
   const stageRow = db.stage(part, stage);
   return { part, stage, position, ref, rev: db.rev(), kind: shape.kind || 'function', ...(shape.owner ? { owner: shape.owner } : {}),
     symbol: step.symbol, file: step.file, stageName: stageRow?.name || stage, steps: db.steps(part, stage).length,
-    range: start ? [start, end || start] : null, what: step.what || '', details: step.details || [],
-    sections,
-    current: fresh, outdated: !fresh && overlapping.length > 0,
+    what: step.what || '', details: step.details || [],
+    ...pseudocode,
     ...(links.layers?.[ref] ? { layers: links.layers[ref] } : {}),
     ...(links.builtFrom?.[ref] ? { builtFrom: links.builtFrom[ref].map((name: any) => { const found = classStep(name); return found ? { name, ...placeOf(found) } : { name }; }) } : {}),
     ...(methods.length ? { methods } : {}),
     calls: (links.links?.[ref] || []).map(place), callers: callers.map(place), data: (links.data || []).filter((item: any) => item.reads.includes(ref) || item.writes.includes(ref)) };
+}
+
+// Resolve the line against the saved walkthrough and the current bytes on disk.
+const MAX_SOURCE_LINES = 64;
+const MAX_SOURCE_CHARS = 16_000;
+function sourcePayload(graph: any, explanations: any, step: any, text: string, selection: any) {
+  const { section: index, pseudocodeLine: row, sectionStart, sectionEnd } = selection;
+  if (!Number.isSafeInteger(index) || index < 0 || !Number.isSafeInteger(row) || row < 1) return { status: 'missing' };
+  const saved = stepPseudocode(graph, explanations, step, system.stepShape(graph, step), () => text, engine.hash(text));
+  const section = saved.sections[index];
+  if (saved.outdated) return { status: 'outdated' };
+  if (!section || section.startLine !== sectionStart || section.endLine !== sectionEnd) return { status: 'changed' };
+  if (!section.pseudocode.split(/\r?\n/)[row - 1]?.trim()) return { status: 'missing' };
+  const source = text.split(/\r?\n/);
+  const link = Array.isArray(section.lineMap) ? section.lineMap.find((item: any) => (item?.pseudocodeLine ?? item?.[0]) === row) : undefined;
+  const from = link?.startLine ?? link?.[1], to = link?.endLine ?? link?.[2] ?? from;
+  const valid = (start: number, end: number) => Number.isInteger(start) && Number.isInteger(end) && start >= 1 && end >= start && end <= source.length;
+  const exact = valid(from, to);
+  const line = exact ? from : section.startLine, end = exact ? to : section.endLine;
+  if (!valid(line, end) || !valid(section.startLine, section.endLine)) return { status: 'changed' };
+  const full = selection.full === true;
+  const first = full ? section.startLine : exact ? Math.max(1, line - 2) : line;
+  const last = full ? section.endLine : exact ? Math.min(source.length, end + 2) : end;
+  const lines = [];
+  let remaining = MAX_SOURCE_CHARS, truncated = false;
+  for (let n = first; n <= last; n++) {
+    if (!full && (lines.length === MAX_SOURCE_LINES || remaining <= 0)) { truncated = true; break; }
+    const code = source[n - 1] || '', limit = Math.min(1500, remaining);
+    const shown = full ? code : clip(code, limit);
+    if (shown !== code) truncated = true;
+    lines.push({ number: n, text: shown, matched: exact && line <= n && n <= end });
+    remaining -= shown.length + 1;
+  }
+  return { status: 'found', file: step.file, language: graph.files[step.file]?.language, line, end, exact, full,
+    blockStart: section.startLine, blockEnd: section.endLine, lines, truncated };
+}
+
+// Resolve a pseudocode name from the function being read. Stay with its direct
+// references, file, and indexed imports so a common method name cannot open unrelated code.
+function functionReferences(graph: any, step: any, links: any = {}) {
+  const nodes = links.tree?.nodes || [];
+  const caller = nodes.find((node: any) => node.file === step.file && node.symbol === step.symbol && node.line === step.range?.[0]);
+  const direct = new Set(caller?.calls || []);
+  const callable = (entry: any) => ['function', 'method', 'class'].includes(entry.kind);
+  const known = [
+    ...nodes.filter((node: any) => direct.has(node.id) && callable(node)).map((node: any) => ({ name: node.symbol, file: node.file, line: node.line, end: node.end, rank: 0 })),
+    ...definitions(graph, step.file).filter(callable).map(def => ({ name: def.name, file: step.file, line: def.start, end: def.end, rank: 1 })),
+  ];
+  const used = new Set((graph.files[step.file]?.refs || []).map(([name]: [string]) => name));
+  for (const edge of graph.edges || []) {
+    if (edge.from !== step.file || edge.to === step.file) continue;
+    const imported = new Set(edge.names || []);
+    for (const def of definitions(graph, edge.to)) {
+      if (callable(def) && (imported.has(def.name) || used.has(def.name))) {
+        known.push({ name: def.name, file: edge.to, line: def.start, end: def.end, rank: imported.has(def.name) ? 2 : 3 });
+      }
+    }
+  }
+  return known;
+}
+async function functionPayload(db: any, graph: any, explanations: any, primary: any, name: string, links: any, read: (file: string) => Promise<string>) {
+  if (!/^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*$/.test(name) || name.length > 160) return { name, status: 'unresolved' };
+  const parts = name.split('.'), symbol = parts.at(-1);
+  const matches = functionReferences(graph, primary, links).filter(ref => ref.name === symbol || ref.name === name);
+  // Qualified names may refer to a receiver whose type is only known at runtime.
+  // A qualified reference is useful when it resolves on an immediate call path.
+  const candidates = parts.length > 1 && !matches.some(ref => ref.name === name) ? matches.filter(ref => ref.rank === 0) : matches;
+  const best = Math.min(...candidates.map(ref => ref.rank));
+  const unique = new Map(candidates.filter(ref => ref.rank === best).map(ref => [ref.file + ':' + ref.line, ref]));
+  if (unique.size !== 1) return { name, status: unique.size ? 'ambiguous' : 'unresolved' };
+  const hit = unique.values().next().value!;
+  const mapped = db.steps(primary.part).find((step: any) => step.file === hit.file && step.symbol === hit.name && step.line_start === hit.line);
+  let source;
+  try { source = project.sourceView(hit.file, await read(hit.file)).text; } catch { /* Cached knowledge still applies. */ }
+  const def = definitions(graph, hit.file).find(item => item.start === hit.line && item.name === hit.name);
+  const pseudocode = def && stages.defFor(graph, hit.file, hit.name)?.line === def.line
+    ? stages.pseudocodeFor(graph, explanations, hit.file, hit.name, source) : undefined;
+  const summary = mapped?.what || (def && source ? docOf(source.split('\n'), def) : '');
+  return { name, status: 'found', file: hit.file, line: hit.line, end: hit.end,
+    summary: clip(summary, 500),
+    details: (mapped?.details || []).filter((item: any) => item.text).slice(0, 5).map((item: any) => ({ kind: item.kind, text: clip(item.text, 280) })),
+    ...(pseudocode?.current ? { pseudocode: clip(pseudocode.text, 3600) } : {}),
+    ...(pseudocode && !pseudocode.current ? { outdated: true } : {}) };
 }
 
 // Where an editor line sits in the map: the innermost step whose lines contain it
@@ -315,6 +411,9 @@ export {
   systemPayload,
   stagePayload,
   stepPayload,
+  sourcePayload,
+  functionPayload,
+  functionReferences,
   expandPayload,
   searchRows,
   searchPayload,

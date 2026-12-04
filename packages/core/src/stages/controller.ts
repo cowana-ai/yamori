@@ -13,6 +13,7 @@ import * as stages from './generate.ts';
 import * as system from './system.ts';
 import { createStageScheduler, timing } from './scheduler.ts';
 import * as mapApi from './map-api.ts';
+import { inspectJavaScriptStep, inspectPythonStep } from './step-logic.ts';
 import { trustSummary, watcherState } from '../watch/trust.ts';
 import { WatchStore } from '../watch/store.ts';
 import { Questions } from '../watch/questions.ts';
@@ -29,6 +30,9 @@ import { partLayers } from './layers.ts';
 import { fsWatcher, NOTHING } from '../host/watcher.ts';
 import { patchBlocks } from '../project/patch-blocks.ts';
 import project from '../project/graph.cjs';
+import engine from '../engine/engine.cjs';
+import { estimateTokens } from '../shared/tokens.ts';
+import { cachedWalkthrough, parseWalkthrough, validateQuickWalkthrough, walkthroughSchema, walkthroughTask } from './walkthrough.ts';
 import * as branches from './branch.ts';
 import { gitRenames, reconcileMap, triageStale } from './reconcile.ts';
 
@@ -215,7 +219,7 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
   function shellState(item: any) {
     if (!available()) return { unavailable: new StageDbUnavailable().message, layered: true };
     const db = dbFor(item, false), vault = notesOf(item), mapped = !!db && db.workflows().length > 0;
-    return { ...shellBase(item, vault), layered: true, ...(bins() ? { bins: true, binsLayout: binsLayout(item), planSig: planSig(planOf(item), item.entry), ...watchShell(item, db) } : {}), mapped, part: item.workflowId, stage: item.open, rev: db ? db.rev() : 0, pending: db && item.workflowId ? db.pendingCount(item.workflowId) : 0, followEditor: setting('map.followEditor', true) !== false,
+    return { ...shellBase(item, vault), layered: true, ...(bins() ? { bins: true, binsLayout: binsLayout(item), planSig: planSig(planOf(item), item.entry), ...watchShell(item, db) } : {}), mapped, steer: bins() && item.steer ? steerState(item.steer) : undefined, canApplySteer: map.canApplySteer !== false, part: item.workflowId, stage: item.open, rev: db ? db.rev() : 0, pending: db && item.workflowId ? db.pendingCount(item.workflowId) : 0, followEditor: setting('map.followEditor', true) !== false,
       ...(mapped ? {} : { estimate: estimateFor(item) }), ...(db ? { activity: { total: activity(db, { limit: 0 }).total } } : {}) };
   }
   // The bins you dragged (yamori.map.bins): layouts.bins, 'container>bin' → place.
@@ -281,8 +285,86 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
     if (item.mapRev !== undefined && shell.rev !== undefined && shell.rev !== item.mapRev) void item.host.postMessage({ type: 'map/invalidate', part: item.workflowId, stages: [], rev: shell.rev });
     if (shell.rev !== undefined) item.mapRev = shell.rev;
   }
-  // One map/* request from the panel: the payload for one layer, tagged with the
-  // request id it answers. Reads only; the call tree is built in the background.
+  let walkthroughIndexer: InstanceType<typeof project.Indexer> | undefined;
+  async function describeWalkthrough(item: any, message: any) {
+    const db = dbFor(item, false);
+    const part = typeof message.part === 'string' ? message.part : '';
+    const stage = typeof message.stage === 'string' ? message.stage : '';
+    const step = db?.steps(part, stage).find((row: any) => row.position === Number(message.position));
+    if (!step) throw new Error('This step is no longer in the map.');
+    const { file, symbol } = step;
+    const key = JSON.stringify([file, symbol, step.line_start]);
+    const running: Map<string, AbortController> = item.walkthroughs ||= new Map();
+    if (running.has(key)) return;
+    const controller = new AbortController();
+    running.set(key, controller);
+    const { signal } = controller;
+    const post = (type: string, data: object = {}) => item.host?.postMessage({ type: 'map/' + type, req: 0, file, symbol, ...data });
+    const progress = (phase: string, detail?: string, words?: number) => void post('describe', { phase, detail, words });
+    const started = Date.now();
+    try {
+      requireTrust('write pseudocode');
+      const entry = item.entry;
+      const graph = entry.graph || { files: {} };
+      const source = async () => project.sourceView(file, await map.readSource(entry, file)).text;
+      const text = await source();
+      const sourceHash = engine.hash(text);
+      const indexed = graph.files[file];
+      const record = indexed?.hash === sourceHash ? indexed
+        : await (walkthroughIndexer ||= new project.Indexer()).extract(file, text);
+      const choices = definitions({ files: { [file]: record } }, file).filter(def => def.name === symbol);
+      const def = choices.length === 1 ? choices[0] : choices.find(candidate => candidate.start === step.line_start);
+      if (!def) throw new Error('Yamori could not locate this function in the current source.');
+      const start = def.start, end = def.end, owner = def.owner || undefined;
+      const saved = entry.explanations?.[file];
+      const cached = cachedWalkthrough(saved?.walkthroughs, symbol, owner, start, end, sourceHash, text);
+      const full = stages.pseudocodeFor({ files: { [file]: record } }, entry.explanations, file, symbol, text);
+      if (cached || full?.current && choices.length === 1) { void post('explained'); return; }
+      if (!map.saveWalkthrough) throw new Error('This host cannot save the walkthrough.');
+      const task = walkthroughTask(text, symbol, start, end);
+      const preferred = task.effort === 'quick' && setting('fastModel', 'auto') !== 'off' ? 'cheap' : 'main';
+      const connectionFor = map.walkthroughConnection || map.connection;
+      progress('reading', 'Reading the selected function');
+      const run = createRun(db, { trigger: 'system.describeStep' });
+      const meta = { title: symbol, owner, startLine: start, endLine: end, sourceHash, blockHash: task.blockHash };
+      const write = async (tier: string) => {
+        const connection = await connectionFor(tier);
+        if (signal.aborted) throw new Error('The map was closed.');
+        let lastUpdate = 0;
+        await acquire();
+        try {
+          if (signal.aborted) throw new Error('The map was closed.');
+          progress('writing', 'Waiting for the model');
+          const response = await map.requestStructured({ ...connection, prompt: task.prompt, schema: walkthroughSchema, signal, showPreview: false,
+            onProgress: (update: any) => {
+              if (update.stage !== 'write' || Date.now() - lastUpdate < 350) return;
+              lastUpdate = Date.now();
+              progress('writing', 'Writing the walkthrough', Math.round((update.characters || 0) / 7));
+            } });
+          run.log({ model: response.actualModel || connection.model, usage: response.usage, workflowId: part, stageId: stage,
+            estimate: estimateTokens(task.prompt, connection.provider, connection.model) + 450, note: file + ' · ' + symbol });
+          return response.raw;
+        } finally { release(); }
+      };
+      const raw = await write(preferred);
+      let walkthrough;
+      try {
+        walkthrough = parseWalkthrough(raw, meta);
+        if (preferred === 'cheap') validateQuickWalkthrough(walkthrough, task.body);
+      }
+      catch (error) {
+        if (preferred === 'main') throw error;
+        progress('checking', 'Checking source links with the main model');
+        walkthrough = parseWalkthrough(await write('main'), meta);
+      }
+      progress('checking', 'Saving the walkthrough');
+      if (signal.aborted || engine.hash(await source()) !== sourceHash) throw new Error('The file changed while this was written. Try again for the current version.');
+      await map.saveWalkthrough(entry, file, walkthrough, Date.now() - started);
+      void post('explained');
+    } catch (error: any) { void post('describe', { error: String(error?.message || error).slice(0, 300) }); }
+    finally { running.delete(key); }
+  }
+  // Map requests read one layer at a time. Describe is an explicit write for one step.
   async function mapRequest(item: any, value: any) {
     const kind = String(value.type).slice(4), req = Number(value.req) || 0;
     const reply = (payload: any) => item.host && void item.host.postMessage({ type: 'map/' + kind, req, ...payload });
@@ -308,8 +390,42 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
         case 'step': {
           const stage = String(value.stage || ''), position = Number(value.position);
           const textOf = (file: string) => { try { return fs.readFileSync(path.join(item.entry.root.fsPath, ...file.split('/')), 'utf8'); } catch { return undefined; } };
-          const payload = part && mapApi.stepPayload(db, graph, item.entry.explanations, part, stage, position, await linksFor(part), textOf);
-          reply(payload ? { ...payload, ...draftFor(item, db, payload) } : { part, stage, position, missing: true, rev: db.rev() }); return;
+          const links = await linksFor(part);
+          const payload = part && mapApi.stepPayload(db, graph, item.entry.explanations, part, stage, position, links, textOf);
+          const logic = bins() && payload ? await stepLogic(item, payload, links, textOf) : undefined;
+          const references = bins() && payload ? [...new Set(mapApi.functionReferences(graph, payload, links).map(ref => ref.name))] : undefined;
+          reply(payload ? { ...payload, ...draftFor(item, db, payload), ...(logic ? { logic } : {}), ...(references ? { references } : {}) } : { part, stage, position, missing: true, rev: db.rev() }); return;
+        }
+        case 'describeStep':
+          if (bins()) await describeWalkthrough(item, value);
+          return;
+        case 'source':
+        case 'sourceEditor': {
+          const step = bins() && part && db.steps(part, String(value.stage || '')).find((row: any) => row.position === Number(value.position));
+          if (!step || !graph.files[step.file]) { reply({ status: 'missing' }); return; }
+          try {
+            const contents = await map.readSource(item.entry, step.file);
+            const text = contents.startsWith('# Yamori notebook code view (source cells only)')
+              ? contents : project.sourceView(step.file, contents).text;
+            const source = mapApi.sourcePayload(graph, item.entry.explanations, step, text, value);
+            if (kind === 'sourceEditor' && source.status === 'found') {
+              await map.reveal(item.entry, source.file, source.line, { endLine: source.end, preserveFocus: false });
+              reply({ status: 'opened' });
+            } else reply(source);
+          } catch (error: any) {
+            reply({ status: 'unavailable', ...(kind === 'sourceEditor' ? { error: String(error?.message || error).slice(0, 260) } : {}) });
+          }
+          return;
+        }
+        case 'symbol': {
+          const name = typeof value.name === 'string' ? value.name.slice(0, 161) : '';
+          const stage = String(value.stage || ''), position = Number(value.position);
+          const step = part && db.steps(part, stage).find((row: any) => row.position === position);
+          if (!step) { reply({ name, status: 'unresolved' }); return; }
+          const def = stages.defFor(graph, step.file, step.symbol);
+          const primary = { part, file: step.file, symbol: step.symbol, range: [def?.start || def?.line || step.line_start] };
+          reply(await mapApi.functionPayload(db, graph, item.entry.explanations, primary, name, await linksFor(part), file => map.readSource(item.entry, file)));
+          return;
         }
         case 'expand':
           if (!value.on) { reply({ part, on: false, rev: db.rev() }); return; }
@@ -642,7 +758,60 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
     // The documents and data files its steps read and write (no AI).
     let data = [];
     try { data = partData({ steps, tree, texts, listFiles: () => listProjectFiles(item.root, { skip: [...EXCLUDED_DIRS, PROJECT_DIR] }) }); } catch { /* The diagram shows without data. */ }
-    item.callLinks[workflowId] = { signature, links, builtFrom, layers, data };
+    item.callLinks[workflowId] = { signature, links, builtFrom, layers, data, tree };
+  }
+  async function stepLogic(item: any, step: any, links: any, textOf: (file: string) => string | undefined) {
+    const nodes = links.tree?.nodes || [];
+    const root = nodes.find((node: any) => node.file === step.file && node.symbol === step.symbol && node.line === step.range?.[0]);
+    const directlyUsed = new Set(root?.calls || []);
+    const helpers = nodes.filter((node: any) => directlyUsed.has(node.id)).slice(0, 16).map((node: any) => ({
+      file: node.file, symbol: node.symbol, line: node.line, description: node.doc,
+    }));
+    const related = [{ file: step.file, symbol: step.symbol, line: step.range?.[0] }, ...helpers];
+    const settings = new Set<string>(), rules = new Map(), outcomes = [];
+    const trees = new Map();
+    try {
+      const indexer = item.indexer ||= new project.Indexer();
+      for (const ref of related) {
+        const grammar = ref.file.endsWith('.py') ? 'python' : /\.(?:[mc]?js|jsx)$/.test(ref.file) ? 'javascript' : /\.(?:[mc]?ts|tsx)$/.test(ref.file) ? 'tsx' : '';
+        if (!grammar || !ref.line || (grammar !== 'python' && ref !== related[0])) continue;
+        if (!trees.has(ref.file)) {
+          const text = textOf(ref.file);
+          if (text) {
+            const { parser } = await indexer.language(grammar);
+            trees.set(ref.file, parser.parse(text));
+          } else trees.set(ref.file, undefined);
+        }
+        const tree = trees.get(ref.file);
+        if (!tree) continue;
+        if (grammar === 'python') {
+          const found = inspectPythonStep(tree.rootNode, ref.file, ref.symbol, ref.line);
+          for (const setting of found.settings) settings.add(setting);
+          for (const rule of found.rules) rules.set(rule.file + '#' + rule.symbol, rule);
+        } else outcomes.push(...inspectJavaScriptStep(tree.rootNode, ref.file, ref.symbol, ref.line));
+      }
+    } catch { /* Map descriptions and resolved dependencies still work without a grammar. */ }
+    finally { for (const tree of trees.values()) tree?.delete(); }
+    const settingValues: Record<string, { file: string; value: number | boolean }> = {};
+    // Show literal project settings where available. Runtime overrides and derived values
+    // are deliberately left as references because the map has no active run context.
+    if (settings.size) {
+      const segments = step.file.split('/').slice(0, -1);
+      for (let depth = segments.length; depth >= 0; depth--) {
+        const file = [...segments.slice(0, depth), 'config.json'].join('/');
+        const text = textOf(file);
+        if (!text || text.length > 256_000) continue;
+        try {
+          const config = JSON.parse(text);
+          for (const setting of settings) {
+            if (settingValues[setting]) continue;
+            const value: unknown = setting.split('.').reduce((value, key) => value && Object.hasOwn(value, key) ? value[key] : undefined, config);
+            if (typeof value === 'boolean' || typeof value === 'number' && Number.isFinite(value)) settingValues[setting] = { file, value };
+          }
+        } catch { /* The closest parseable configuration containing the setting wins. */ }
+      }
+    }
+    return { helpers, settings: [...settings], settingValues, rules: [...rules.values()], outcomes };
   }
   // What classes are made of, read from code (no AI), cached by the files' content:
   // the Your System tab and the Obsidian notes ask for the same files often.
@@ -711,7 +880,7 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
     return out;
   }
   function steerState(value: any) {
-    return { phase: value.phase, intent: value.intent, message: value.message || '', targets: value.targets || [],
+    return { phase: value.phase, intent: value.intent, id: value.preview?.id || value.applied?.id, message: value.message || '', targets: value.targets || [],
       summary: value.preview?.summary || value.applied?.summary || '',
       files: (value.preview?.files || []).map((entry: any) => ({ file: entry.file, edits: entry.edits, hunks: hunks(entry.before, entry.after) })),
       applied: value.applied ? value.applied.files.map((entry: any) => entry.file) : [] };
@@ -732,13 +901,24 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
   function requireTrust(action: any) { if (!trusted()) throw new Error('Trust this workspace to ' + action + ' with Yamori.'); }
   async function steerPreview(item: any, intent: any, targets: any) {
     requireTrust('preview changes');
+    if (item.steerWriting) throw new Error('Wait for the current write to finish.');
     const db = dbFor(item), graph = item.entry.graph, vault = notesOf(item);
-    const valid = (targets || []).filter((target: any) => target.file ? !!graph.files[target.file] : db.stage(target.part, target.stage));
+    const valid = (targets || []).filter((target: any) => {
+      if (target.file) return !!graph.files[target.file];
+      if (!db.stage(target.part, target.stage)) return false;
+      return target.position === undefined || db.steps(target.part, target.stage).some((step: any) => step.position === target.position && step.symbol === target.symbol);
+    });
     if (!valid.length) throw new Error('Pick where the change goes first.');
     // A file target stands for its own functions.
-    const fileView = (file: any) => ({ id: 'file', name: file, gist: item.entry.notes?.files?.[file]?.purpose || '', input: '', output: '',
-      steps: stages.symbolsOf(graph.files[file]).filter(def => ['function', 'method', 'class'].includes(def.kind)).slice(0, 16).map(def => ({ file, symbol: def.name, line_start: def.start || def.line, line_end: def.end || def.line })) });
-    const views = valid.map((target: any) => target.file ? fileView(target.file) : stages.stageView(db, graph, item.entry.explanations, target.part, target.stage));
+    const fileView = ({ file, symbol, line }: any) => ({ id: 'file', name: file, gist: item.entry.notes?.files?.[file]?.purpose || '', input: '', output: '',
+      steps: stages.symbolsOf(graph.files[file]).filter(def => ['function', 'method', 'class'].includes(def.kind)
+        && (!symbol || (def.name === symbol && (!line || (def.start || def.line) === line)))).slice(0, 16)
+        .map(def => ({ file, symbol: def.name, line_start: def.start || def.line, line_end: def.end || def.line })) });
+    const views = valid.map((target: any) => {
+      if (target.file) return fileView(target);
+      const view = stages.stageView(db, graph, item.entry.explanations, target.part, target.stage);
+      return target.position === undefined ? view : { ...view, steps: view.steps.filter((step: any) => step.position === target.position) };
+    });
     const view = { ...views[0], name: views.map((entry: any) => entry.name).join(' + '), gist: views.map((entry: any) => entry.name + ': ' + (entry.gist || '')).join(' '), steps: views.flatMap((entry: any) => entry.steps) };
     const notes = [...new Set(valid.flatMap((target: any) => target.file ? stepsOfFile(db, target.file).map((step: any) => vault.constraints(step.part, step.stage)).concat(stepsOfFile(db, target.file).length ? [] : [vault.systemNotes()]) : [vault.constraints(target.part, target.stage)]))].filter(Boolean).join('\n\n');
     item.steerController?.abort();
@@ -783,6 +963,7 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
   const stepsOfFile = (db: any, file: any) => db.all('SELECT DISTINCT workflow_id AS part, stage_id AS stage FROM steps WHERE file = ?', file);
   // Leave the request for the next agent run instead (no AI call).
   function handToAgent(item: any, intent: any, targets: any) {
+    if (item.steerWriting) throw new Error('Wait for the current write to finish.');
     const db = dbFor(item), vault = notesOf(item), text = String(intent || '').trim();
     if (!text) throw new Error('Say what should change.');
     const expanded = (targets || []).flatMap((target: any) => target.file ? stepsOfFile(db, target.file) : target.part && !target.stage ? db.stages(target.part).map((stage: any) => ({ part: target.part, stage: stage.id })) : [target]);
@@ -791,7 +972,7 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
     else vault.addSystemNote(db, 'To do: ' + text, { author: 'You' });
     logRequest(item, text, valid.length ? valid : targets, 'given to your agent');
     item.route = undefined;
-    item.steer = { intent: '', targets: valid, phase: 'saved', message: 'Saved as a to-do in ' + (valid.length ? 'the notes of ' + valid.map((target: any) => db.stage(target.part, target.stage).name).join(', ') : 'the system notes') + '. Your agents read it before they work on that code.' };
+    item.steer = { intent: text, targets: valid, phase: 'saved', message: 'Saved as a to-do in ' + (valid.length ? 'the notes of ' + valid.map((target: any) => db.stage(target.part, target.stage).name).join(', ') : 'the system notes') + '. Your agents read it before they work on that code.' };
   }
 
   const MUTATIONS = new Set(['rename', 'describeStep', 'pin', 'merge', 'move', 'decide', 'refresh', 'refreshPart', 'refreshStage', 'handToAgent', 'steerApply', 'steerUndo', 'markReviewed']);
@@ -914,9 +1095,18 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
       case 'route': await route(item, typeof message.intent === 'string' ? message.intent.trim() : '', message.scope); break;
       case 'routeCancel': item.route = undefined; item.steer = undefined; item.steerController?.abort(); break;
       case 'steerPreview': await steerPreview(item, String(message.intent || '').trim(), message.targets); break;
-      case 'steerApply': await steerApply(item); break;
-      case 'steerUndo': await steerUndo(item); break;
-      case 'steerCancel': item.steerController?.abort(); item.steer = undefined; break;
+      case 'steerApply':
+      case 'steerUndo': {
+        if (item.steerWriting) break;
+        if (map.canApplySteer === false) throw new Error('Apply or undo this change in the Yamori editor extension.');
+        const apply = message.type === 'steerApply';
+        const expected = apply ? item.steer?.preview?.id : item.steer?.applied?.id;
+        if (message.id && expected !== message.id) throw new Error('This change has expired. Preview it again.');
+        item.steerWriting = true;
+        try { if (apply) await steerApply(item); else await steerUndo(item); } finally { item.steerWriting = false; }
+        break;
+      }
+      case 'steerCancel': if (!item.steerWriting) { item.steerController?.abort(); item.steer = undefined; } break;
       case 'steerDiff': { const file = item.steer?.preview?.files.find((entry: any) => entry.file === message.file); if (file) await map.openProposed(item.entry, file.file, file.after, item.steer.preview.summary); break; }
       case 'handToAgent': handToAgent(item, message.intent, message.targets); break;
       // A question from the local agent: yes (intended), ask (typed into your agent's
@@ -1318,7 +1508,7 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
     settingsChanged() { for (const item of projects.values()) { try { if (item.vault) { vaultFor(item); post(item); } } catch { /* Shown on the next post. */ } } },
     // An agent finished a run (MCP `done`): summarize once, now.
     agentDone(entry: any) { agentFinished(projectFor(entry)); },
-    dispose() { for (const item of projects.values()) { item.closed = true; try { item.headWatch?.close(); } catch { /* Closing anyway. */ } try { item.watchStore?.close(); } catch { /* Closing anyway. */ } item.scheduler.dispose(); item.steerController?.abort(); item.doneWatch?.dispose(); item.vaultWatch?.dispose(); clearTimeout(item.vaultTimer); if (item.db) closeStageDb(item.db.file); } projects.clear(); }
+    dispose() { for (const item of projects.values()) { item.closed = true; try { item.headWatch?.close(); } catch { /* Closing anyway. */ } try { item.watchStore?.close(); } catch { /* Closing anyway. */ } item.scheduler.dispose(); item.steerController?.abort(); for (const writing of item.walkthroughs?.values() || []) writing.abort(); item.doneWatch?.dispose(); item.vaultWatch?.dispose(); clearTimeout(item.vaultTimer); if (item.db) closeStageDb(item.db.file); } projects.clear(); }
   };
 }
 

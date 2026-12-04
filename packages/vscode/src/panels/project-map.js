@@ -1170,6 +1170,10 @@ module.exports = function projectMapPanel({ engine, vscode, setting, cliPathFor,
     let stageBaseProvider, stageProposals, stagesHost, agentSessions, readerOpen;
     const stageSupport = {
       entryFor, entryForFile,
+      async saveWalkthrough(entry, rel, value) {
+        const { saveWalkthrough } = require('yamori/internal/stages/walkthrough');
+        entry.explanations = await saveWalkthrough(entry.store.dir, rel, value);
+      },
       // Background pseudocode updates (stages/controller.ts): the changed blocks of a file,
       // saved like a Read panel save, with block hashes; open views hear about it.
       async saveExplanation(entry, rel, view) {

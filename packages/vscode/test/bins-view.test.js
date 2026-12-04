@@ -422,7 +422,7 @@ test('B3: a 155-step job enters a stage in under 80 ms with its steps cached', a
 });
 
 // --- B4: the file level ---
-test('B4: a step with no inner steps opens as its file: cached pseudocode in the bin; a line or the chip peeks at the source without taking focus; no model call', async () => {
+test('B4: a step with no inner steps opens as its file: cached pseudocode in the bin; line clicks show source in place without a model call', async () => {
   const ctx = await deepMap();
   try {
     await ctx.probe().enter('stage:j0s0', { animate: false });
@@ -439,10 +439,36 @@ test('B4: a step with no inner steps opens as its file: cached pseudocode in the
     const lines = sheet.querySelectorAll('.bn-pline');
     assert.equal(lines.length, 4);
     ctx.shell().dispatch('click', { target: lines[2] });
-    assert.deepEqual(ctx.posts.at(-1), { type: 'jump', file: 'model.py', line: 12, endLine: 12, preserveFocus: true }, 'the line, peeked: focus stays in the map');
+    const request = ctx.posts.at(-1);
+    assert.deepEqual(request, { type: 'map/source', req: request.req, part: 'j0', stage: 'j0s0', position: 3,
+      section: 0, pseudocodeLine: 3, sectionStart: 11, sectionEnd: 18 });
+    ctx.view.receive({ type: 'map/source', req: request.req, status: 'found', exact: true, file: 'model.py', line: 12, end: 12, lines: [
+      { number: 11, text: 'def count():' }, { number: 12, text: '    n += 1', matched: true }, { number: 13, text: '    return n' },
+    ] });
+    const pane = sheet.querySelector('#bn-function-reference');
+    assert.equal(pane.hidden, false);
+    assert.match(text(pane.querySelector('.is-match')), /12    n \+= 1/);
+    assert.equal(lines[2].querySelector('.bn-source-line').getAttribute('aria-pressed'), 'true');
+    assert.equal(lines[1].querySelector('.bn-source-line').getAttribute('aria-pressed'), 'false');
+    ctx.click(pane.querySelectorAll('button').find(button => text(button) === 'Expand block'));
+    const full = ctx.posts.at(-1);
+    assert.deepEqual(full, { ...request, req: full.req, full: true });
+    ctx.view.receive({ type: 'map/source', req: full.req, status: 'found', exact: true, full: true, file: 'model.py', line: 12, end: 12,
+      blockStart: 11, blockEnd: 18, language: 'python', lines: [
+        { number: 11, text: 'def count():' }, { number: 12, text: '    n += 1', matched: true }, { number: 18, text: '    return n' },
+      ] });
+    assert.ok(pane.parentNode.classList.contains('has-expanded-source'));
+    assert.match(text(pane.querySelector('.bn-source-code')), /return n/);
+    assert.equal(text(pane.querySelector('.bn-t-key')), 'def');
+    assert.equal(text(pane.querySelector('.bn-t-num')), '1');
+    ctx.click(pane.querySelectorAll('button').find(button => text(button) === 'Open in editor'));
+    const editor = ctx.posts.at(-1);
+    assert.deepEqual(editor, { ...request, type: 'map/sourceEditor', req: editor.req });
+    ctx.view.receive({ type: 'map/sourceEditor', req: editor.req, status: 'unavailable', error: 'No editor found.' });
+    assert.match(text(pane.querySelector('.bn-source-status')), /No editor found/);
     ctx.shell().dispatch('click', { target: sheet.querySelector('.bn-chipbtn') });
     assert.deepEqual(ctx.posts.at(-1), { type: 'jump', file: 'model.py', line: 11, endLine: 18, preserveFocus: true });
-    assert.ok(!ctx.posts.some(post => post.type === 'flow'), 'the cache exists: no request to write pseudocode');
+    assert.ok(!ctx.posts.some(post => post.type === 'map/describeStep'), 'the cache exists: no request to write pseudocode');
     assert.ok(ctx.posts.every(post => /^map\//.test(post.type) || post.type === 'jump'), 'no model calls');
   } finally { ctx.done(); }
 });
@@ -465,9 +491,48 @@ test('a step\'s description can be edited on its page: Save sends describeStep a
     ctx.shell().dispatch('input', { target: again });
     ctx.shell().dispatch('click', { target: button('Save') });
     assert.deepEqual(ctx.posts.filter(post => post.type === 'describeStep').at(-1), { type: 'describeStep', part: 'j0', stage: 'j0s0', file: 'model.py', symbol: 'fn0_1', what: 'Also an entry point: mla run starts here.' });
-    assert.match(text(sheet().querySelector('.bn-sheet-title')), /Also an entry point: mla run starts here\./, 'shown at once');
+    assert.match(text(sheet().querySelector('.bn-logic-purpose')), /Also an entry point: mla run starts here\./, 'shown at once');
     assert.match(text(sheet()), /Written by you/);
     assert.match(ctx.view.binsProbe().live(), /Yamori keeps this description/);
+  } finally { ctx.done(); }
+});
+
+test('Behavior opens by default, scopes a check request and shows the preview without applying it', async () => {
+  const ctx = await deepMap();
+  try {
+    await ctx.probe().enter('stage:j0s0', { animate: false });
+    await ctx.probe().enter('step:model.py#fn0_1', { animate: false });
+    const asked = ctx.posts.filter(post => post.type === 'map/step').at(-1);
+    ctx.view.receive({ type: 'map/step', ...asked, rev: 1, file: 'model.py', symbol: 'fn0_1', current: true,
+      sections: [{ title: 'fn0_1', startLine: 12, endLine: 13, pseudocode: 'INPUTS: A script.\nRETURNS: Findings.' }],
+      details: [{ kind: 'decides', text: 'Checks whether the script fits.' }],
+      logic: { outcomes: [{ kind: 'Fallback', file: 'model.py', line: 12, cases: [{ when: 'pace is missing', outcome: 'Use the configured pace.' }] }],
+        settings: ['video.wpm'], settingValues: { 'video.wpm': { value: 140, file: 'config.json' } },
+        rules: [{ file: 'rules.py', line: 4, symbol: '_runtime', title: 'runtime', limits: [{ name: 'grace', value: '15' }],
+          findings: [{ level: 'Warning', label: 'nearly over', message: 'Leave room for pauses.' }] }] } });
+    const byId = id => ctx.root.querySelector('#bn-step-' + id);
+    const button = (action, match = () => true) => ctx.shell().querySelectorAll('button').find(node => node.dataset.bins === action && match(node.dataset));
+    const click = node => ctx.shell().dispatch('click', { target: node });
+    assert.equal(!!byId('behavior').hidden, false);
+    assert.equal(byId('pseudocode').getAttribute('hidden'), '');
+    assert.match(text(byId('behavior')), /Pace is missing.*Use the configured pace.*Runtime.*Leave room for pauses.*140 in config.json/);
+    assert.doesNotMatch(text(byId('behavior')), /A script|RETURNS/);
+    assert.match(text(byId('pseudocode')), /Execution walkthrough.*A script.*Findings/);
+    click(button('logicRequest', data => data.rule === '0'));
+    const field = ctx.root.querySelector('#bn-logic-intent');
+    field.value = 'Allow another five seconds.';
+    ctx.shell().dispatch('input', { target: field });
+    click(button('logicSubmit', data => data.action === 'preview'));
+    const sent = ctx.posts.find(post => post.type === 'steerPreview');
+    assert.deepEqual(sent.targets, [{ file: 'rules.py', symbol: '_runtime', line: 4 }]);
+    assert.match(sent.intent, /Allow another five seconds/);
+    ctx.view.update({ layered: true, bins: true, mapped: true, rev: 1, canApplySteer: false,
+      steer: { intent: sent.intent, phase: 'preview', summary: 'Adds five seconds of grace.', files: [] } });
+    assert.match(text(byId('changes')), /Adds five seconds of grace/);
+    assert.equal(button('logicSteer', data => data.action === 'steerApply'), undefined);
+    click(button('logicSubmit', data => data.action === 'save'));
+    assert.deepEqual(ctx.posts.find(post => post.type === 'handToAgent').targets, [{ part: 'j0', stage: 'j0s0' }]);
+    assert.ok(!ctx.posts.some(post => post.type === 'steerApply'));
   } finally { ctx.done(); }
 });
 
@@ -482,9 +547,9 @@ test('B4: a step with no cached pseudocode shows an explicit Describe button, an
     const sheet = ctx.root.querySelector('.bn-sheet'), describe = sheet.querySelectorAll('.bn-btn').find(node => node.dataset.bins === 'describe');
     assert.ok(describe, 'a Describe button');
     assert.match(text(sheet), /No pseudocode for this step yet\./);
-    assert.ok(!ctx.posts.some(post => post.type === 'flow'), 'nothing is written by itself');
+    assert.ok(!ctx.posts.some(post => post.type === 'map/describeStep'), 'nothing is written by itself');
     ctx.shell().dispatch('click', { target: describe });
-    assert.deepEqual(ctx.posts.at(-1), { type: 'flow', file: 'model.py', line: 31 });
+    assert.deepEqual(ctx.posts.at(-1), { type: 'map/describeStep', part: 'j0', stage: 'j0s0', position: asked.position });
   } finally { ctx.done(); }
 });
 
@@ -1017,17 +1082,18 @@ test('Describe: the file bin shows the pseudocode being written, follows its pro
     await sleep(5);
     const sheet = () => ctx.root.querySelector('.bn-sheet');
     ctx.shell().dispatch('click', { target: sheet().querySelectorAll('.bn-btn').find(node => node.dataset.bins === 'describe') });
-    assert.deepEqual(ctx.posts.at(-1), { type: 'flow', file: 'model.py', line: 11 }, 'Read writes it (one request)');
+    assert.deepEqual(ctx.posts.at(-1), { type: 'map/describeStep', part: 'j0', stage: 'j0s0', position: 3 }, 'the current mapped function is sent');
     assert.ok(sheet().querySelector('.bn-describing'), 'the bin says it is being written');
-    assert.equal(sheet().querySelectorAll('.bn-skel').length, 10, 'with lines to come');
-    assert.match(text(sheet().querySelector('.bn-describe-status')), /^Reading model\.py · \d+ s$/);
-    ctx.view.receive({ type: 'map/describe', req: 0, file: 'model.py', phase: 'writing', words: 42 });
+    assert.equal(sheet().querySelectorAll('.bn-skel').length, 5, 'with lines to come');
+    assert.match(text(sheet().querySelector('.bn-describe-status')), /^Reading the selected function · \d+ s$/);
+    ctx.view.receive({ type: 'map/describe', req: 0, file: 'model.py', symbol: 'fn0_1', phase: 'writing', words: 42 });
     assert.match(text(sheet().querySelector('.bn-describe-status')), /^Writing the pseudocode · 42 words so far/);
-    // Parts written in parallel say how far they are, not "0 words" for a minute.
-    ctx.view.receive({ type: 'map/describe', req: 0, file: 'model.py', phase: 'writing', words: 60, detail: 'Writing 5 parts in parallel (2/5 done)' });
-    assert.match(text(sheet().querySelector('.bn-describe-status')), /^Writing 5 parts in parallel \(2\/5 done\) · 60 words so far/);
+    ctx.view.receive({ type: 'map/describe', req: 0, file: 'model.py', symbol: 'fn0_3', phase: 'writing', words: 70 });
+    assert.match(text(sheet().querySelector('.bn-describe-status')), /^Writing the pseudocode · 42 words so far/);
+    ctx.view.receive({ type: 'map/describe', req: 0, file: 'model.py', symbol: 'fn0_1', phase: 'checking', detail: 'Saving the walkthrough' });
+    assert.match(text(sheet().querySelector('.bn-describe-status')), /^Saving the walkthrough/);
     const before = ctx.posts.length;
-    ctx.view.receive({ type: 'map/explained', req: 0, file: 'model.py' });
+    ctx.view.receive({ type: 'map/explained', req: 0, file: 'model.py', symbol: 'fn0_1' });
     const again = ctx.posts.slice(before).find(post => post.type === 'map/step');
     assert.ok(again, 'asks again for the step');
     ctx.view.receive({ type: 'map/step', req: again.req, ...empty, current: true, sections: [{ title: 'fn0_1', startLine: 11, endLine: 18, pseudocode: 'PURPOSE: Count.\n- Return n' }] });
@@ -1037,7 +1103,7 @@ test('Describe: the file bin shows the pseudocode being written, follows its pro
     assert.equal(lines.length, 2);
     assert.ok(lines.every(line => line.className.includes('bn-reveal')), 'the new lines come in one after another');
     assert.ok(lines[0].querySelector('.bn-t-key'), 'in colour');
-    assert.match(ctx.view.binsProbe().live(), /pseudocode for model\.py is ready/);
+    assert.match(ctx.view.binsProbe().live(), /pseudocode for fn0_1 is ready/);
   } finally { ctx.done(); }
 });
 
@@ -1054,14 +1120,14 @@ test('Describe again over out-of-date pseudocode: the bin says the new one is be
     const again = sheet().querySelectorAll('button').find(node => node.dataset.bins === 'describe');
     assert.equal(text(again), 'Describe again');
     ctx.shell().dispatch('click', { target: again });
-    assert.deepEqual(ctx.posts.at(-1), { type: 'flow', file: 'model.py', line: 11 });
+    assert.deepEqual(ctx.posts.at(-1), { type: 'map/describeStep', part: 'j0', stage: 'j0s0', position: 3 });
     assert.ok(sheet().className.includes('describing'), 'the old lines dim');
-    assert.match(text(sheet().querySelector('.bn-describing')), /Writing new pseudocode for model\.py/);
-    assert.match(text(sheet().querySelector('.bn-describe-status')), /^Reading model\.py · \d+ s$/, 'with a running clock');
+    assert.match(text(sheet().querySelector('.bn-describing')), /Writing pseudocode for fn0_1/);
+    assert.match(text(sheet().querySelector('.bn-describe-status')), /^Reading the selected function · \d+ s$/, 'with a running clock');
     assert.ok(!sheet().querySelectorAll('button').some(node => node.dataset.bins === 'describe'), 'no second Describe again while it is written');
     assert.equal(sheet().querySelectorAll('.bn-pline').length, 2, 'the old version is still there to read');
-    ctx.view.receive({ type: 'map/describe', req: 0, file: 'model.py', error: 'Claude is not signed in' });
-    assert.match(text(sheet()), /Not written: Claude is not signed in/);
+    ctx.view.receive({ type: 'map/describe', req: 0, file: 'model.py', symbol: 'fn0_1', error: 'Claude is not signed in' });
+    assert.match(text(sheet()), /The walkthrough could not be savedClaude is not signed in/);
     assert.ok(sheet().querySelectorAll('button').some(node => text(node) === 'Try again'));
   } finally { ctx.done(); }
 });
@@ -1427,9 +1493,9 @@ test('W4: a step with no card from your agent shows its local draft, labelled, w
     ctx.shell().dispatch('click', { target: links[0] });
     assert.deepEqual(ctx.posts.at(-1), { type: 'jump', file: 'model.py', line: 31, endLine: 33, preserveFocus: true });
     const improve = sheet.querySelectorAll('.bn-btn').find(node => node.dataset.bins === 'describe');
-    assert.equal(text(improve), 'Ask your agent to improve');
+    assert.equal(text(improve), 'Write full walkthrough');
     ctx.shell().dispatch('click', { target: improve });
-    assert.deepEqual(ctx.posts.at(-1), { type: 'flow', file: 'model.py', line: 31 });
+    assert.deepEqual(ctx.posts.at(-1), { type: 'map/describeStep', part: 'j0', stage: 'j0s0', position: asked.position });
   } finally { ctx.done(); }
 });
 
@@ -1504,6 +1570,71 @@ test('a suggested stage move: the reason under it, Move it / Keep it here, no As
     assert.deepEqual(acts.map(node => [node.dataset.action, text(node)]), [['yes', 'Move it'], ['dismiss', 'Keep it here']]);
     ctx.shell().dispatch('click', { target: acts[0] });
     assert.deepEqual(ctx.posts.at(-1), { type: 'watchQuestion', id: 7, action: 'yes' });
+  } finally { ctx.done(); }
+});
+
+test('source syntax keeps code verbatim and colours strings, calls and comments', () => {
+  const { sourceTokens } = require('../src/views/source-syntax');
+  const lines = ['def read(name):', '    value = parse(name, "literal # text", 42)', '    return value  # done', '    """Multiple', '    lines"""'];
+  const tokens = sourceTokens(lines, 'python');
+  assert.deepEqual(tokens.map(line => line.map(token => token.text).join('')), lines);
+  assert.equal(tokens[0].find(token => token.text === 'def').kind, 'key');
+  assert.equal(tokens[1].find(token => token.text === 'parse').kind, 'fn');
+  assert.equal(tokens[1].find(token => token.text === '"literal # text"').kind, 'str');
+  assert.equal(tokens[1].find(token => token.text === '42').kind, 'num');
+  assert.equal(tokens[2].find(token => token.text === '# done').kind, 'note');
+  assert.equal(tokens[4][0].kind, 'str');
+});
+
+test('pseudocode lets you switch between function details and source without a jump', async () => {
+  const ctx = await deepMap();
+  try {
+    await ctx.probe().enter('stage:j0s0', { animate: false });
+    await ctx.probe().enter('step:model.py#fn0_1', { animate: false });
+    const { req } = ctx.posts.findLast(post => post.type === 'map/step');
+    ctx.view.receive({ type: 'map/step', req, part: 'j0', stage: 'j0s0', position: 3, rev: 1, file: 'model.py', symbol: 'fn0_1',
+      range: [11, 18], current: true, kind: 'function', details: [], references: ['readProfile', 'load', 'reply'],
+      sections: [{ title: 'fn0_1', startLine: 11, endLine: 18,
+        pseudocode: '- Run readProfile then reply(). Use `load` to load results and pass them to missingCall(value).\n# missingCall(comment)' }] });
+    await until(() => ctx.root.querySelectorAll('.bn-reference-name').length === 4);
+    ctx.click(ctx.root.querySelectorAll('button').find(node => node.dataset.bins === 'logicTab' && node.dataset.tab === 'pseudocode'));
+    const pane = () => ctx.root.querySelector('#bn-function-reference');
+    const crumbs = ctx.crumbs();
+    const [read, reply, load, missing] = ctx.root.querySelectorAll('.bn-reference-name');
+    assert.deepEqual([read, reply, load, missing].map(node => text(node)), ['readProfile', 'reply', 'load', 'missingCall']);
+    assert.ok(pane().hidden);
+    ctx.click(read);
+    const lookup = ctx.posts.at(-1);
+    assert.deepEqual(lookup, { type: 'map/symbol', req: lookup.req, part: 'j0', stage: 'j0s0', position: 3, name: 'readProfile' });
+    assert.match(text(pane()), /Finding the project definition/);
+    ctx.click(load);
+    const next = ctx.posts.at(-1);
+    ctx.view.receive({ type: 'map/symbol', req: lookup.req, status: 'found', summary: 'Ignored earlier selection' });
+    assert.doesNotMatch(text(pane()), /Ignored earlier selection/);
+    ctx.view.receive({ type: 'map/symbol', req: next.req, status: 'found', name: 'load', file: 'settings.py', line: 4, end: 7,
+      summary: 'Reads the active profile.', details: [{ text: 'Falls back to defaults.' }], pseudocode: 'PURPOSE: Read settings.\n- Return the profile' });
+    assert.equal(pane().hidden, false);
+    assert.match(text(pane()), /load.*Reads the active profile.*Falls back to defaults.*Return the profile/);
+    assert.equal(load.getAttribute('aria-pressed'), 'true');
+    assert.equal(ctx.crumbs(), crumbs);
+    const source = ctx.root.querySelector('.bn-source-line');
+    ctx.click(source);
+    const sourceRequest = ctx.posts.at(-1);
+    assert.equal(sourceRequest.type, 'map/source');
+    ctx.view.receive({ type: 'map/symbol', req: next.req, status: 'found', summary: 'Late function details' });
+    assert.doesNotMatch(text(pane()), /Late function details/);
+    ctx.view.receive({ type: 'map/source', req: sourceRequest.req, status: 'found', exact: false, file: 'model.py',
+      line: 11, end: 18, lines: [{ number: 11, text: 'def fn0_1():' }] });
+    assert.match(text(pane()), /links to the whole block/);
+    assert.equal(load.getAttribute('aria-pressed'), 'false');
+    assert.equal(source.getAttribute('aria-pressed'), 'true');
+    ctx.shell().dispatch('keydown', { key: 'Escape', target: source });
+
+    assert.ok(pane().hidden);
+    assert.equal(ctx.crumbs(), crumbs);
+    ctx.click(missing);
+    ctx.view.receive({ type: 'map/symbol', req: ctx.posts.at(-1).req, status: 'unresolved' });
+    assert.match(text(pane()), /couldn’t resolve this name/);
   } finally { ctx.done(); }
 });
 

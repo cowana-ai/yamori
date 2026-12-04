@@ -9,7 +9,7 @@
 // files. Model calls go through your Claude Code CLI, as in VS Code: only when you click
 // Describe, Update or ask for a plan step's pseudocode, and the background map updates
 // after a change. The page is served on this machine only (127.0.0.1).
-import { execFile, spawn } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -50,6 +50,8 @@ if (process.send) process.on('disconnect', () => process.exit(0));
 const project = coreReq('./src/project/graph.cjs');
 const engine = coreReq('./src/engine/engine.cjs');
 const { createStages } = coreReq('./src/stages/controller.ts');
+const { saveWalkthrough } = coreReq('./src/stages/walkthrough.ts');
+const { createRegistry } = coreReq('./src/provider/registry.ts');
 
 // --- where the folder's pseudocode, notes and plans are ---
 const vscodeCache = (() => {
@@ -120,6 +122,60 @@ async function changePlan(change) {
   if (next !== undefined) entry.plans = next;
   screen.planChanged(entry);
 }
+const walkthroughProviders = createRegistry({ root });
+// A browser does not have an editor API. Use a VS Code-compatible launcher
+// from PATH or its standard installation, unless the host named a command.
+function editorCommand() {
+  const choices = args.editor ? [args.editor] : ['code', 'cursor', 'codium'];
+  const pathDirs = (process.env.PATH || '').split(path.delimiter).filter(Boolean);
+  const apps = { code: 'Visual Studio Code', cursor: 'Cursor', codium: 'VSCodium' };
+  for (const command of choices) {
+    const withPath = path.isAbsolute(command) || command.includes('/') || command.includes(path.sep);
+    const executable = process.platform === 'win32' && !/\.exe$/i.test(command) ? command + '.exe' : command;
+    const standalone = withPath ? [path.resolve(command)] : pathDirs.map((dir) => path.join(dir, executable));
+    const name = apps[command];
+    if (name && process.platform === 'darwin') {
+      for (const dir of ['/Applications', path.join(os.homedir(), 'Applications')]) {
+        standalone.push(path.join(dir, name + '.app', 'Contents', 'Resources', 'app', 'bin', command));
+      }
+    }
+    if (name && process.platform === 'win32') {
+      for (const dir of [
+        process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, 'Programs'),
+        process.env.ProgramFiles,
+      ].filter(Boolean)) {
+        const exe = command === 'code' ? 'Code.exe' : name + '.exe';
+        standalone.push(path.join(dir, name === 'Visual Studio Code' ? 'Microsoft VS Code' : name, exe));
+      }
+    }
+    for (const binary of standalone) {
+      try {
+        fs.accessSync(binary, fs.constants.X_OK);
+        if (fs.statSync(binary).isFile()) return binary;
+      } catch {
+        /* Try the next standard installation. */
+      }
+    }
+  }
+  throw new Error(
+    args.editor
+      ? `Couldn’t find the editor command “${args.editor}”.`
+      : 'No code editor was found. Start the map with --editor and the path to your editor command.',
+  );
+}
+async function revealSource(file, line) {
+  const absolute = await fs.promises.realpath(path.resolve(root, file));
+  const rel = path.relative(root, absolute);
+  if (!rel || rel === '..' || rel.startsWith('..' + path.sep) || path.isAbsolute(rel) || !entry.graph.files[file])
+    throw new Error('That source file is outside the current map.');
+  const binary = editorCommand();
+  await new Promise((resolve, reject) =>
+    execFile(binary, ['--goto', `${absolute}:${Number(line) || 1}`], { timeout: 12000, windowsHide: true }, (error) => {
+      if (error) reject(new Error('The editor couldn’t open this file. Check that the editor command can launch.'));
+      else resolve();
+    }),
+  );
+}
 const map = {
   entryFor: async () => entry,
   entryForFile: async () => entry,
@@ -145,14 +201,10 @@ const map = {
     new Promise((resolve) =>
       execFile('git', ['-C', root, 'merge-base', '--is-ancestor', older, newer], (error) => resolve(!error)),
     ),
-  // Code links open in your editor when you pass --editor (code, cursor, …).
-  reveal: async (_e, file, line) => {
-    if (!args.editor)
-      return notice(`Open ${file}:${line} in your editor (start with --editor code to do it from here).`);
-    spawn(args.editor, ['-g', `${path.join(root, file)}:${line || 1}`], { stdio: 'ignore', detached: true }).unref();
-  },
+  reveal: (_e, file, line) => revealSource(file, line),
   openDiff: async () => notice('Diffs open in VS Code.'),
   openProposed: async () => notice('Proposed code opens in VS Code.'),
+  canApplySteer: false,
   writeSource: async () => {
     throw new Error('This browser map does not edit files. Apply the change in VS Code or with your agent.');
   },
@@ -160,6 +212,19 @@ const map = {
   openPlan: async () => notice('The Plan tab is in VS Code.'),
   openFlow: async (_e, rel) => {
     void describe(rel);
+  },
+  walkthroughConnection: async (tier) => {
+    const { config, provider } = await walkthroughProviders.resolve();
+    const status = await provider.status();
+    if (!status.loggedIn) throw new Error(`Sign in to ${provider.displayName}, then try again.`);
+    const main = { ...config, cliPath: status.path || '' };
+    const fast = tier === 'cheap' ? await engine.fastModel(config.provider, main.cliPath, 'auto') : undefined;
+    return { ...main, ...fast };
+  },
+  saveWalkthrough: async (_entry, rel, walkthrough, ms) => {
+    await remember();
+    entry.explanations = await saveWalkthrough(store.dir, rel, walkthrough);
+    note('described step', rel, walkthrough.title, `${ms} ms`);
   },
   connection: async (tier) => {
     const main = { provider: 'claude', cliPath: await claude(), model: '' };

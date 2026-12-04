@@ -1491,7 +1491,7 @@ async function generate({ source, level, provider, cliPath, model = '', effort =
   // An Overview-level explanation is itself a quick job.
   const writer = { ...connection, ...(level === 'overview' && fresh && fast ? fast : {}),
     ...(provider === 'claude' && readRoot && (useParts || sourceRefresh?.patch || sourceRefresh?.flow) ? { readRoot } : {}) };
-  const task = sourceRefresh ? refreshPrompt({ ...source, readContext: !!(tools || writer.readRoot) }, level, sourceRefresh) : edit ? editPrompt(source, level, edit) : revision ? revisionPrompt(source, level, revision) : promptFor(source, level, !!fast && !edit && !revision && !initialDraft && level !== 'overview' ? SCHEMA : schemaFor(level));
+  const task = useParts ? '' : sourceRefresh ? refreshPrompt({ ...source, readContext: !!(tools || writer.readRoot) }, level, sourceRefresh) : edit ? editPrompt(source, level, edit) : revision ? revisionPrompt(source, level, revision) : promptFor(source, level, !!fast && !edit && !revision && !initialDraft && level !== 'overview' ? SCHEMA : schemaFor(level));
   const companion = parallelOverview && requestStructured({ ...connection, ...fast, prompt: promptFor(source, 'overview'), schema: schemaFor('overview'), signal, showPreview: false })
     .then(response => { const view = parseResult(response.raw, source, { dropInvalidLinks: true, validateCards: true }); return { ...view, model: response.actualModel || fast.model || view.model }; }).catch(() => undefined);
   const write = async (prompt = task, focused = false) => {

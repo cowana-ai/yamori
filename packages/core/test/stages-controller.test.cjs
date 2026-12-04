@@ -225,6 +225,37 @@ test('steering from the top: find where a request goes, preview it, apply, undo,
   } finally { Object.assign(timing, saved); ctx.cleanup(); }
 });
 
+test('the bins shell previews an exact step and guards the preview id before applying', { skip }, async () => {
+  const ctx = await setup();
+  try {
+    await ctx.send({ type: 'buildSystem' });
+    await ctx.send({ type: 'openStage', part: 'email-helper', id: 'answer' });
+    const reply = ctx.last().card.steps.find(step => step.symbol === 'reply');
+    assert.ok(reply);
+    ctx.settings['map.bins'] = true;
+    const shell = () => ctx.posted.filter(message => message.type === 'map/shell').at(-1).state;
+    const target = { part: 'email-helper', stage: 'answer', position: reply.position, symbol: 'reply' };
+    await ctx.send({ type: 'steerPreview', intent: 'retry failed replies', targets: [target] });
+    assert.match(ctx.calls.at(-1), /"symbol":"reply"/);
+    assert.doesNotMatch(ctx.calls.at(-1), /"symbol":"triage_loop"/);
+    assert.equal(shell().steer.phase, 'preview');
+    const { id } = shell().steer;
+    assert.ok(id);
+    const file = path.join(ctx.root, 'agents/email/inbox.py'), original = fs.readFileSync(file, 'utf8');
+    await ctx.send({ type: 'steerApply', id: 'stale' });
+    assert.match(shell().error, /change has expired/);
+    ctx.map.canApplySteer = false;
+    await ctx.send({ type: 'steerApply', id });
+    assert.equal(shell().canApplySteer, false);
+    assert.equal(fs.readFileSync(file, 'utf8'), original);
+    ctx.map.canApplySteer = true;
+    await ctx.send({ type: 'steerApply', id });
+    assert.match(fs.readFileSync(file, 'utf8'), /or print/);
+    await ctx.send({ type: 'steerUndo', id });
+    assert.equal(fs.readFileSync(file, 'utf8'), original);
+  } finally { ctx.cleanup(); }
+});
+
 test('an open Obsidian vault is suggested, notes move only when the founder confirms, and nothing is deleted', { skip }, async () => {
   const vault = fs.mkdtempSync(path.join(os.tmpdir(), 'yamori-obsidian-'));
   fs.mkdirSync(path.join(vault, '.obsidian'));
@@ -685,6 +716,126 @@ test('bins map (yamori.map.bins, default off): the shell says so only when it is
     ctx.screen.explained(ctx.entry, 'agents/email/run.py');
     assert.deepEqual(ctx.posted.map(message => [message.type, message.file, message.phase, message.words]), [['map/describe', 'agents/email/run.py', 'writing', 12], ['map/explained', 'agents/email/run.py', undefined, undefined]]);
     assert.equal(ctx.calls.length, calls, 'no model calls');
+  } finally { ctx.cleanup(); }
+});
+
+test('Describe on the map writes and caches just the selected function', { skip }, async () => {
+  const ctx = await setup();
+  try {
+    await ctx.send({ type: 'buildSystem' });
+    ctx.settings['map.bins'] = true;
+    const part = 'email-helper', stage = 'answer';
+    const caller = ctx.item.db.steps(part, stage).find(step => step.symbol === 'triage_loop');
+    const selection = { part, stage, position: caller.position };
+    const file = caller.file, writes = [], tiers = [];
+    const real = ctx.map.connection;
+    const dir = path.join(ctx.root, '.pseudocode-test');
+    const { saveWalkthrough } = require('../src/stages/walkthrough.ts');
+    ctx.map.connection = tier => { tiers.push(tier); return real(tier); };
+    ctx.map.saveWalkthrough = async (entry, rel, value) => {
+      assert.equal(rel, file);
+      entry.explanations = await saveWalkthrough(dir, rel, value);
+    };
+    let invalidQuick = false;
+    ctx.map.requestStructured = async opts => {
+      writes.push(opts.prompt);
+      const badLink = invalidQuick && tiers.at(-1) === 'cheap';
+      return { raw: JSON.stringify({ purpose: 'Answers unread email.', inputs: '', returns: '', effects: 'Sends replies.',
+        steps: [{ text: 'Fetch unread email and reply to each message.', start: 6, end: badLink ? 11 : 8 }] }) };
+    };
+    const click = { type: 'map/describeStep', ...selection };
+    await Promise.all([ctx.send(click), ctx.send(click)]);
+    assert.equal(writes.length, 1, 'two simultaneous clicks join the same function');
+    assert.deepEqual(tiers, ['cheap']);
+    assert.match(writes[0], /5: def triage_loop/);
+    assert.doesNotMatch(writes[0], /from agents.email|if __name__/);
+    assert.equal(ctx.posted.findLast(value => value.type === 'map/explained').symbol, caller.symbol);
+    await ctx.send({ type: 'map/step', req: 44, ...selection });
+    const current = ctx.posted.findLast(value => value.type === 'map/step');
+    assert.ok(current.current);
+    assert.equal(current.sections.length, 1);
+    assert.match(current.sections[0].pseudocode, /Answers unread email\./);
+    assert.deepEqual(current.sections[0].lineMap[0], { pseudocodeLine: 3, startLine: 6, endLine: 8 });
+    await ctx.send(click);
+    fs.appendFileSync(path.join(ctx.root, file), '\n# Comment outside the selected function\n');
+    await ctx.send(click);
+    assert.equal(writes.length, 1, 'an unchanged function needs no provider even if the file changed');
+    assert.equal(ctx.entry.explanations[file].logic, undefined, 'the cache does not claim it explained the whole file');
+
+    const sourcePath = path.join(ctx.root, file);
+    fs.writeFileSync(sourcePath, fs.readFileSync(sourcePath, 'utf8').replace('reply(message, answer)', 'reply(message, answer.strip())'));
+    invalidQuick = true;
+    await ctx.send(click);
+    assert.deepEqual(tiers, ['cheap', 'cheap', 'main'], 'an out-of-range link gets one retry with the main model');
+    assert.match(writes.at(-1), /answer\.strip\(\)/);
+    const item = ctx.entry.explanations[file].walkthroughs[0];
+    assert.equal(item.lineMap[0].endLine, 8, 'the rejected link is never stored');
+  } finally { ctx.cleanup(); }
+});
+
+test('pseudocode source opens the saved line mapping with context and rejects outdated links', { skip }, async () => {
+  const ctx = await setup();
+  try {
+    await ctx.send({ type: 'buildSystem' });
+    ctx.settings['map.bins'] = true;
+    const calls = ctx.calls.length, part = 'email-helper', stage = 'answer';
+    const step = ctx.item.db.steps(part, stage).find(row => row.symbol === 'triage_loop');
+    const file = path.join(ctx.root, step.file), position = step.position;
+    ctx.entry.explanations[step.file] = { logic: { hash: ctx.entry.graph.files[step.file].hash,
+      sections: [{ title: 'triage_loop', startLine: 5, endLine: 8, pseudocode: 'PURPOSE: Answer each message.\n- Read and answer the mail.',
+        lineMap: [{ pseudocodeLine: 2, startLine: 6, endLine: 8 }] }] } };
+    const request = { type: 'map/source', req: 49, part, stage, position, section: 0, pseudocodeLine: 2, sectionStart: 5, sectionEnd: 8 };
+    const last = () => ctx.posted.findLast(message => message.type === 'map/source');
+    await ctx.send(request);
+    assert.deepEqual([last().req, last().status, last().file, last().line, last().end, last().exact], [49, 'found', step.file, 6, 8, true]);
+    assert.deepEqual(last().lines.map(line => [line.number, line.matched]), [[4, false], [5, false], [6, true], [7, true], [8, true], [9, false], [10, false]]);
+    assert.match(last().lines.find(line => line.number === 8).text, /reply\(message, answer\)/);
+
+    await ctx.send({ ...request, full: true });
+    assert.deepEqual([last().full, last().blockStart, last().blockEnd], [true, 5, 8]);
+    assert.deepEqual(last().lines.map(line => line.number), [5, 6, 7, 8]);
+
+    let opened;
+    ctx.map.reveal = async (_entry, rel, line, opts) => { opened = { rel, line, ...opts }; };
+    await ctx.send({ ...request, type: 'map/sourceEditor' });
+    assert.equal(ctx.posted.findLast(message => message.type === 'map/sourceEditor').status, 'opened');
+    assert.deepEqual(opened, { rel: step.file, line: 6, endLine: 8, preserveFocus: false });
+
+    await ctx.send({ ...request, pseudocodeLine: 1 });
+    assert.deepEqual([last().line, last().end, last().exact], [5, 8, false]);
+    assert.ok(last().lines.every(line => !line.matched));
+    await ctx.send({ ...request, sectionStart: 1 });
+    assert.equal(last().status, 'changed');
+
+    fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('reply(message, answer)', 'reply(message, answer.strip())'));
+    await ctx.send(request);
+    assert.equal(last().status, 'outdated', 'check the live source before returning a saved line link');
+    assert.equal(last().lines, undefined);
+    assert.equal(ctx.calls.length, calls);
+  } finally { ctx.cleanup(); }
+});
+
+test('pseudocode function details resolve from the current mapped step without an AI call', { skip }, async () => {
+  const ctx = await setup();
+  try {
+    await ctx.send({ type: 'buildSystem' });
+    ctx.settings['map.bins'] = true;
+    const calls = ctx.calls.length;
+    const part = 'email-helper', stage = 'answer';
+    const caller = ctx.item.db.steps(part, stage).find(step => step.symbol === 'triage_loop');
+    const selection = { part, stage, position: caller.position };
+    const targetFile = 'agents/email/inbox.py';
+    ctx.entry.explanations[targetFile] = { logic: { hash: ctx.entry.graph.files[targetFile].hash,
+      sections: [{ title: 'reply', startLine: 5, endLine: 6, pseudocode: 'PURPOSE: Sends the reply.\n- Output the message and answer' }] } };
+    await ctx.send({ type: 'map/step', req: 33, ...selection });
+    assert.ok(ctx.posted.findLast(message => message.type === 'map/step').references.includes('reply'));
+    await ctx.send({ type: 'map/symbol', req: 34, ...selection, name: 'reply' });
+    const answer = ctx.posted.findLast(message => message.type === 'map/symbol');
+    assert.deepEqual([answer.req, answer.status, answer.file, answer.line, answer.summary], [34, 'found', targetFile, 5, 'Sends the reply']);
+    assert.match(answer.pseudocode, /Output the message and answer/);
+    await ctx.send({ type: 'map/symbol', req: 35, ...selection, name: 'not_a_project_function' });
+    assert.equal(ctx.posted.findLast(message => message.type === 'map/symbol').status, 'unresolved');
+    assert.equal(ctx.calls.length, calls);
   } finally { ctx.cleanup(); }
 });
 
