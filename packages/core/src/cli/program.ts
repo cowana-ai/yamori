@@ -187,6 +187,7 @@ export function buildProgram(streams: Streams, done: (code: number) => void): Co
     .option('--print', 'show the command or config; change nothing')
     .addOption(new Option('--scope <scope>', 'Claude Code: user or project').choices(['user', 'project']))
     .option('--remove', 'unregister it instead')
+    .option('--no-hooks', 'Claude Code and Codex: register the server only, without the grep and read hooks')
     .action(action((io, _global, agent: string, options) => installCommand(agent, options as never, io)));
 
   const config = program.command('config').description('read or change ~/.yamori/config.json');

@@ -390,6 +390,12 @@
           "description": "Which model drafts plans. main (default) and legacy auto use your selected model once; fast uses the quick model once. No automatic second draft or fallback model.",
           "scope": "application"
         },
+        "yamori.agentHooks": {
+          "type": "boolean",
+          "default": true,
+          "scope": "application",
+          "description": "When you connect Claude Code and Codex (Yamori: Connect Claude Code, Codex & Cursor), also add Yamori's hooks: after each search or read your agent makes, it gets the functions involved, who calls them and what they call, so it needs fewer steps. Writes ~/.claude/settings.json and ~/.codex/hooks.json next to your own hooks. Turn off and connect again to take them out."
+        },
         "yamori.agentTools": {
           "type": "boolean",
           "default": true,

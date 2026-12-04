@@ -89,3 +89,21 @@ run without a command shell. Supported Claude versions use safe mode to preserve
 authentication and network settings while excluding customizations; older versions
 retain the isolated fallback. Update Claude Code if your older installation needs
 user settings to authenticate.
+
+## Connect your agents
+
+To let your own Claude Code, Codex and Cursor sessions use Yamori, run **Yamori: Connect
+Claude Code, Codex & Cursor**. It registers Yamori's MCP server with each agent and, for
+Claude Code and Codex, adds Yamori's hooks: after each search or file read, the agent also
+gets the functions involved, who calls them and what they call. Codex asks you to trust a
+new hook once, in `/hooks`. Start a new agent session afterwards.
+
+Without the extension, the same from a terminal (Node 22.13 or newer):
+
+```sh
+npm install -g yamori
+yamori mcp install claude    # or codex, cursor
+```
+
+See [Yamori for your own agents](agents.md) for what agents can ask and what changes on
+your machine.

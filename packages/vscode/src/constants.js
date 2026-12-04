@@ -5,7 +5,7 @@
 // Runs the editor's bundled runtime as plain Node.js.
 const NODE_RUNTIME_ENV = { ELECTRON_RUN_AS_NODE: '1' };
 // The stable launcher written into global storage (see writeLauncher).
-const LAUNCHER = { dir: 'bin', script: 'yamori-mcp.js', current: 'current.json', cache: 'cache' };
+const LAUNCHER = { dir: 'bin', script: 'yamori-mcp.js', hook: 'yamori-hook.js', current: 'current.json', cache: 'cache' };
 // Preferences from versions that stored them in a file.
 const MIGRATION_FILE = 'migration.json';
 

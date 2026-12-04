@@ -9,12 +9,17 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import {
+  DEFAULT_EVENTS,
+  HOOK_EVENTS,
+  type HookAgent,
+  type HookEvent,
+  settingsFile,
+  withHooks,
+} from '../mcp/hooks-config.ts';
 import { binaryPath } from '../paths.ts';
 
-export type HookAgent = 'claude' | 'codex';
-export type HookEvent = 'grep' | 'read';
-export const HOOK_EVENTS: readonly HookEvent[] = ['grep', 'read'];
-export const DEFAULT_EVENTS: readonly HookEvent[] = HOOK_EVENTS;
+export { DEFAULT_EVENTS, HOOK_EVENTS, type HookAgent, type HookEvent, settingsFile, withHooks };
 
 // What the hook runs. Hooks run on every search and read, so a resolved path
 // (a Node start, ~0.1 s) beats npx (a package lookup each time): the binary, else this
@@ -38,49 +43,6 @@ export function hookLaunch(
   };
 }
 const quote = (value: string) => (/^[\w@%+=:,./-]+$/.test(value) ? value : `'${value.replace(/'/g, `'\\''`)}'`);
-
-export function settingsFile(agent: HookAgent, home = os.homedir()): string {
-  return agent === 'claude' ? path.join(home, '.claude', 'settings.json') : path.join(home, '.codex', 'hooks.json');
-}
-
-const isOurs = (entry: any) =>
-  Array.isArray(entry?.hooks) &&
-  entry.hooks.some(
-    (hook: any) =>
-      typeof hook?.command === 'string' && /yamori/i.test(hook.command) && /\shook$/.test(hook.command.trim()),
-  );
-
-// The agent's settings with Yamori's hook entries replaced (or removed).
-export function withHooks(settings: any, agent: HookAgent, events: HookEvent[], command: string, remove = false): any {
-  const next = settings && typeof settings === 'object' ? structuredClone(settings) : {};
-  next.hooks = next.hooks && typeof next.hooks === 'object' ? next.hooks : {};
-  const wanted: Record<string, any> = {
-    ...(events.includes('grep') || events.includes('read')
-      ? {
-          PostToolUse: {
-            matcher:
-              agent === 'claude'
-                ? [
-                    ...(events.includes('grep') ? ['Grep'] : []),
-                    ...(events.includes('read') ? ['Read'] : []),
-                    'Bash',
-                  ].join('|')
-                : '^Bash$',
-            hooks: [{ type: 'command', command, timeout: 30 }],
-          },
-        }
-      : {}),
-  };
-  // UserPromptSubmit too: a prompt hook an earlier version installed is taken out.
-  for (const event of ['UserPromptSubmit', 'PostToolUse']) {
-    const kept = (Array.isArray(next.hooks[event]) ? next.hooks[event] : []).filter((entry: any) => !isOurs(entry));
-    if (!remove && wanted[event]) kept.push(wanted[event]);
-    if (kept.length) next.hooks[event] = kept;
-    else delete next.hooks[event];
-  }
-  if (!Object.keys(next.hooks).length) delete next.hooks;
-  return next;
-}
 
 export interface HookInstallOptions {
   events?: HookEvent[];
