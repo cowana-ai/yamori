@@ -10,22 +10,75 @@ permissions:
 
 jobs:
   test:
-    name: Test (${{ matrix.os }})
+    name: Test (${{ matrix.os }}, Node ${{ matrix.node }})
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        node: [22, 24]
+    runs-on: ${{ matrix.os }}
+    # Windows is new in the matrix; it reports but doesn't block until it's green.
+    continue-on-error: ${{ matrix.os == 'windows-latest' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      # docs/mcp.md is generated from the tool schemas; it must match them.
+      - run: npm run docs:tools -- --check
+
+  # The npm package as users get it: packed, then `npx ./yamori-0.1.0.tgz explain <file>`
+  # on each OS (packages/core/scripts/pack-check.mjs).
+  npm-package:
+    name: npm package (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - uses: actions/setup-python@v5
+      - run: npm ci
+      - run: npm run pack:check --workspace yamori
+
+  # The single-file binary (core spec C11): built with Bun on each OS and CPU, then run
+  # with no Node on PATH (packages/core/scripts/binary-smoke.mjs). binaries.yml does the
+  # same for a release.
+  binary:
+    name: Binary (${{ matrix.target }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-latest, target: darwin-arm64, file: yamori-darwin-arm64 }
+          - { os: macos-15-intel, target: darwin-x64, file: yamori-darwin-x64 }
+          - { os: ubuntu-latest, target: linux-x64, file: yamori-linux-x64 }
+          - { os: ubuntu-24.04-arm, target: linux-arm64, file: yamori-linux-arm64 }
+          - { os: windows-latest, target: windows-x64, file: yamori-windows-x64.exe }
+    runs-on: ${{ matrix.os }}
+    # Windows reports but doesn't block, as in the test matrix.
+    continue-on-error: ${{ matrix.os == 'windows-latest' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
-          python-version: '3.12'
-      - run: npm run check
-      - run: npm test
+          node-version: 24
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.4.4
+      - run: npm ci
+      - run: npm run build:binary --workspace yamori -- ${{ matrix.target }}
+      - run: npm run smoke:binary --workspace yamori -- dist-bin/${{ matrix.file }}
 
   package:
     name: Package
@@ -35,6 +88,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - run: npm ci
       - run: npm run package
       - uses: actions/upload-artifact@v4
         with:

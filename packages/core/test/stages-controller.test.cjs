@@ -1,0 +1,926 @@
+'use strict';
+require('./helpers/user-dir.cjs');
+const test = require('node:test'), assert = require('node:assert/strict');
+const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
+const project = require('../src/project/graph.cjs');
+const { available, closeStageDb, dbPath } = require('../src/stages/db.ts');
+const { createStages } = require('../src/stages/controller.ts');
+const { timing } = require('../src/stages/scheduler.ts');
+
+const skip = !available() && 'node:sqlite is not available in this runtime';
+const FIXTURE = path.join(__dirname, 'fixtures', 'multi-repo');
+
+// A stand-in AI that answers each Yamori prompt the way a model would.
+function fakeModel() {
+  const calls = [];
+  const candidate = (prompt, file, fn) => new RegExp('"id":"(c\\d+)","file":"' + file.replace(/\//g, '\\/') + '","function":"' + fn + '"').exec(prompt)?.[1];
+  const answer = prompt => {
+    if (/system mapper/.test(prompt)) return { summary: 'Two AI helpers answer email and score leads; a web server starts them.', parts: [
+      { name: 'Web server', summary: 'Starts the helpers when a request comes in.', entry: candidate(prompt, 'server/app.py', 'main') },
+      { name: 'Email helper', summary: 'Reads unread email and answers it.', entry: candidate(prompt, 'agents/email/run.py', 'triage_loop') },
+      { name: 'Lead scoring', summary: 'Scores sales leads and saves the scores.', entry: candidate(prompt, 'agents/sales/pipeline.py', 'score_leads') }],
+      links: [{ from: 'Web server', to: 'Email helper', label: 'starts' }, { from: 'Web server', to: 'Lead scoring', label: 'starts' }] };
+    if (/Code behind one stage changed/.test(prompt)) return { name: 'Answer', gist: 'Writes and sends replies, twice if needed.', input: 'unread email', output: 'sent replies', steps: [{ file: 'agents/email/run.py', symbol: 'triage_loop', what: 'Answers each unread email' }], behaviorChanged: true, summary: 'Replies are now sent twice when the first try fails.' };
+    if (/Yamori's router/.test(prompt)) return { targets: ['email-helper/answer'], explanation: 'Retrying belongs where replies are sent, in the Email helper.' };
+    if (/steer writer/.test(prompt)) return { summary: 'Replies are retried once.', edits: [{ file: 'agents/email/inbox.py', startLine: 6, endLine: 6, replacement: '    print(message, answer) or print(message, answer)', why: 'Retry once.' }] };
+    // Step writers describe each function they are given, as the planner's stages say.
+    if (/Yamori's step writer/.test(prompt)) {
+      const known = new Map([...stagesFor('server'), ...stagesFor('sales'), ...stagesFor('email')].flatMap(stage => stage.steps).map(step => [step.file + '#' + step.symbol, step]));
+      return { steps: [...prompt.matchAll(/^### (\S+) \(([^:]+):\d+\)$/gm)].map(([, symbol, file]) => ({ file, symbol, what: known.get(file + '#' + symbol)?.what || 'Does ' + symbol, details: known.get(file + '#' + symbol)?.details || [] })) };
+    }
+    if (/stage mapper|Yamori's mapper|Yamori's planner/.test(prompt)) {
+      const entry = (/WORKFLOW ENTRY: (\{.*\})/.exec(prompt) || /CALL TREE \(from (.*)\):/.exec(prompt))[1];
+      return { stages: stagesFor(/email/.test(entry) ? 'email' : /sales/.test(entry) ? 'sales' : 'server') };
+    }
+    throw new Error('Unexpected prompt: ' + prompt.slice(0, 80));
+  };
+  function stagesFor(kind) {
+    {
+      if (kind === 'email') return [
+        { id: 'read', name: 'Read inbox', gist: 'Gets unread email.', input: 'mailbox', output: 'unread email', steps: [{ file: 'agents/email/inbox.py', symbol: 'fetch_unread', what: 'Gets the unread email' }] },
+        { id: 'answer', name: 'Answer', gist: 'Writes and sends replies.', input: 'unread email', output: 'sent replies', steps: [{ file: 'agents/email/run.py', symbol: 'triage_loop', what: 'Answers each unread email', details: [{ kind: 'ai', text: 'Asks the AI once per email' }, { kind: 'fallback', text: 'Replies even when the AI answer is empty' }] }, { file: 'agents/email/inbox.py', symbol: 'reply', what: 'Sends the reply' }] },
+        { id: 'write', name: 'Write text', gist: 'Asks AI for the words.', input: 'prompt', output: 'text', steps: [{ file: 'shared/llm.py', symbol: 'complete', what: 'Asks the AI to write' }] }];
+      if (kind === 'sales') return [
+        { id: 'load', name: 'Load leads', gist: 'Reads leads.', input: 'CRM', output: 'leads', steps: [{ file: 'agents/sales/crm.py', symbol: 'load_leads', what: 'Reads the leads' }] },
+        { id: 'score', name: 'Score', gist: 'Scores each lead.', input: 'leads', output: 'scores', steps: [{ file: 'agents/sales/pipeline.py', symbol: 'score_leads', what: 'Scores each lead' }] },
+        { id: 'save', name: 'Save scores', gist: 'Stores scores.', input: 'scores', output: 'saved', steps: [{ file: 'agents/sales/crm.py', symbol: 'save_score', what: 'Saves a score' }] }];
+      return [
+        { id: 'receive', name: 'Receive request', gist: 'Takes a web request.', input: 'request', output: 'path', steps: [{ file: 'server/app.py', symbol: 'main', what: 'Starts the server' }] },
+        { id: 'route', name: 'Pick helper', gist: 'Starts the right helper.', input: 'path', output: 'helper run', steps: [{ file: 'server/app.py', symbol: 'handle_request', what: 'Picks the helper for the path' }] },
+        { id: 'respond', name: 'Respond', gist: 'Returns the result.', input: 'helper run', output: 'response', steps: [{ file: 'agents/email/run.py', symbol: 'triage_loop', what: 'Runs the email helper' }] }];
+    }
+  }
+
+  const live = { now: 0, most: 0 }, fail = { writers: 0 };
+  const requestStructured = async ({ prompt }) => { if (fail.writers > 0 && /Yamori's step writer/.test(prompt)) { fail.writers--; throw new Error('daily budget reached'); } calls.push(prompt); live.now++; live.most = Math.max(live.most, live.now); await new Promise(resolve => setTimeout(resolve, 2)); live.now--; return { raw: JSON.stringify(answer(prompt)), usage: { input: 900, output: 100, cacheRead: 0, cacheWrite: 0 }, actualModel: /steer writer/.test(prompt) ? 'main-model' : 'cheap-model' }; };
+  return { calls, requestStructured, live, fail };
+}
+
+async function setup({ obsidianConfig = '/nonexistent/obsidian.json', answers = {}, root: existing } = {}) {
+  const root = existing || fs.mkdtempSync(path.join(os.tmpdir(), 'yamori-system-'));
+  if (!existing) fs.cpSync(FIXTURE, root, { recursive: true });
+  const graph = await project.scanFolder(root, undefined, new project.Indexer());
+  const notes = { files: Object.fromEntries(Object.entries(graph.files).map(([rel, file]) => [rel, { hash: file.hash, purpose: 'Purpose of ' + rel, role: 'core', terms: [] }])) };
+  const entry = { root: { fsPath: root, toString: () => 'file://' + root }, graph, notes, explanations: {} };
+  // The earlier full-state panel unless a test turns the layered map on.
+  const model = fakeModel(), posted = [], settings = { 'map.layered': false };
+  const map = {
+    entryFor: async () => entry, entryForFile: async () => entry, rootFor: () => root,
+    relative: (_entry, uri) => path.relative(root, uri.fsPath).split(path.sep).join('/'),
+    ensureGraph: async value => value,
+    rescanFiles: async (value, files) => { value.graph = await project.includeSourceFiles(root, value.graph, files, new project.Indexer()); return value; },
+    readSource: async (_entry, rel) => fs.readFileSync(path.join(root, rel), 'utf8'),
+    reveal: async () => {}, openFlow: async () => {}, gitHead: async () => 'abc123', showStages: async () => {},
+    fileUri: (_entry, rel) => ({ scheme: 'file', fsPath: path.join(root, ...rel.split('/')) }),
+    isDirty: () => false, openProposed: async () => {},
+    writeSource: async (_entry, rel, text) => fs.writeFileSync(path.join(root, rel), text),
+    connection: async tier => ({ provider: 'claude', model: tier === 'main' ? 'main-model' : 'cheap-model' }),
+    requestStructured: model.requestStructured,
+    views: [], sessions: [],
+    noteView(_entry, patch) { this.views.push(patch); },
+    openAgentSession(_entry, options) { this.sessions.push(options); },
+    agentSessionAlive: () => false, chatInTerminal: () => true
+  };
+  const api = {
+    ViewColumn: { Beside: -2 }, ConfigurationTarget: { Global: 1 },
+    workspace: { getConfiguration: () => ({ update: async (key, value) => { settings[key] = value; } }), openTextDocument: async uri => uri },
+    env: { openExternal: async uri => { posted.push({ external: String(uri) }); return true; } },
+    Uri: { parse: text => text, file: file => ({ fsPath: file }) },
+    window: { showQuickPick: async items => (await items)[0], showInformationMessage: async () => answers.info, showWarningMessage: async () => answers.warning, showInputBox: async () => answers.input, showTextDocument: async () => {} }
+  };
+  const values = new Map(), context = { globalState: { get: key => values.get(key), update: async (key, value) => values.set(key, value) } };
+  // The editor's side, as the VS Code adapters (adapters/ui.js, adapters/host.js) build it from api.
+  const ui = {
+    input: options => api.window.showInputBox(options),
+    pick: (items, options) => api.window.showQuickPick(items, options),
+    confirm: (message, action) => api.window.showInformationMessage(message, { modal: true }, action),
+    openFile: async (file, { preview = true, column } = {}) => { await api.window.showTextDocument(await api.workspace.openTextDocument({ fsPath: file }), { preview, viewColumn: column ?? -2 }); },
+    openExternal: async url => api.env?.openExternal ? api.env.openExternal(url) : false,
+    revealInOS: async dir => { await api.commands?.executeCommand?.('revealFileInOS', { fsPath: dir }); },
+    openSettings: async query => { await api.commands?.executeCommand?.('workbench.action.openSettings', query); }
+  };
+  const trust = { isTrusted: () => api.workspace.isTrusted !== false };
+  const screen = createStages({ ui, trust, map, setting: (name, fallback) => settings[name] ?? fallback, gitOperationInProgress: async () => false, obsidianConfig });
+  const host = { postMessage: message => { posted.push(message); return Promise.resolve(true); } };
+  screen.attach(entry, host);
+  const send = message => screen.message(entry, message);
+  const last = () => posted.filter(message => message.type === 'stages').at(-1).state;
+  const item = screen.projectFor(entry);
+  const settle = async () => { while (item.estimating) await new Promise(resolve => setTimeout(resolve, 5)); };
+  return { api, root, entry, screen, posted, send, last, settle, settings, item, map, live: model.live, fail: model.fail, calls: model.calls, close() { screen.dispose(); closeStageDb(dbPath(root)); }, cleanup() { this.close(); fs.rmSync(root, { recursive: true, force: true }); } };
+}
+
+test('one click maps the whole system: every part, its steps in plain words, and how the parts connect', { skip }, async () => {
+  const ctx = await setup();
+  try {
+    ctx.screen.state(ctx.item); await ctx.settle();
+    const before = ctx.screen.state(ctx.item);
+    assert.equal(before.system, undefined);
+    assert.ok(before.estimate.tokens > 0); assert.equal(before.estimate.calls, 5, 'one call for the parts, one per folder that may hold a part');
+    assert.equal(ctx.calls.length, 0, 'the estimate needs no AI');
+    assert.equal(fs.existsSync(path.join(ctx.root, '.yamori', 'notes')), false, 'nothing is written before mapping');
+    await ctx.send({ type: 'buildSystem' });
+    assert.equal(ctx.calls.filter(prompt => /system mapper/.test(prompt)).length, 1, 'one call finds the parts');
+    assert.equal(ctx.calls.filter(prompt => /Yamori's planner/.test(prompt)).length, 3, 'one planner per part, reading the call tree and docs only');
+    assert.equal(ctx.calls.filter(prompt => /Yamori's step writer/.test(prompt)).length, 9, 'one step writer per stage, in parallel');
+    const mapped = ctx.calls.length;
+    assert.ok(ctx.live.most > 1 && ctx.live.most <= 4, 'parts and step writers run in parallel, at most 4 AI calls at once (saw ' + ctx.live.most + ')');
+    const state = ctx.last();
+    assert.deepEqual(state.system.parts.map(part => part.name), ['Web server', 'Email helper', 'Lead scoring']);
+    assert.match(state.system.summary, /web server starts them/);
+    const email = state.system.parts.find(part => part.name === 'Email helper');
+    assert.deepEqual(email.stages.map(stage => stage.name), ['Read inbox', 'Answer', 'Write text']);
+    assert.deepEqual(email.usedBy, [{ from: 'web-server', label: 'starts' }]);
+    assert.deepEqual(email.entry, { file: 'agents/email/run.py', symbol: 'triage_loop' });
+    // A step in plain words; code only on request.
+    await ctx.send({ type: 'openStage', part: 'email-helper', id: 'answer' });
+    const card = ctx.last().card;
+    assert.deepEqual(card.steps.map(step => step.what), ['Answers each unread email', 'Sends the reply']);
+    assert.deepEqual(card.steps[0].details, [{ kind: 'ai', text: 'Asks the AI once per email' }, { kind: 'fallback', text: 'Replies even when the AI answer is empty' }]);
+    assert.deepEqual(state.system.parts.find(part => part.id === 'email-helper').behaviors, { ai: 1, fallback: 1 }, 'part boxes count key behaviors');
+    // The deep map read the part's call tree and code, not only file notes.
+    const planner = ctx.calls.find(prompt => /CALL TREE \(from "triage_loop"/.test(prompt));
+    assert.match(planner, /- triage_loop \(agents\/email\/run\.py:5\)\n {2}- fetch_unread \(agents\/email\/inbox\.py:1\)/);
+    assert.doesNotMatch(planner, /def triage_loop/, 'the planner reads no code');
+    const writer = ctx.calls.find(prompt => /Yamori's step writer/.test(prompt) && /### triage_loop/.test(prompt));
+    assert.match(writer, /### triage_loop \(agents\/email\/run\.py:5\)\ndef triage_loop\(\):/);
+    assert.doesNotMatch(writer, /def score_leads/, 'a writer reads only its own stage\'s code');
+    assert.equal(ctx.calls.length, mapped, 'opening a step calls no AI');
+    // Readable notes: a system note, a note per part, a note per step.
+    const notes = path.join(ctx.root, '.yamori', 'notes');
+    const systemNote = fs.readFileSync(path.join(notes, 'System.md'), 'utf8');
+    assert.match(systemNote, /# How .* works/); assert.match(systemNote, /\[\[Web server\/Web server\|Web server\]\] starts \[\[Email helper\/Email helper\|Email helper\]\]/);
+    const stepNote = fs.readFileSync(path.join(notes, 'Email helper', 'Answer.md'), 'utf8');
+    assert.match(stepNote, /Step 2 of 3 in \[\[Email helper\/Email helper\|Email helper\]\]/);
+    assert.match(stepNote, /\*\*How:\*\*\n1\. Answers each unread email\n {4}- \*\*AI:\*\* Asks the AI once per email\n {4}- \*\*Fallback:\*\* Replies even when the AI answer is empty\n2\. Sends the reply/);
+    assert.match(stepNote, /# Answer\n\nStep 2 of 3/, 'sections keep their blank lines');
+    assert.match(stepNote, /> \[!note\]- Where this is in the code/);
+    // Mapping again with the same files: no AI.
+    await ctx.send({ type: 'buildSystem' });
+    assert.equal(ctx.calls.length, mapped);
+    // Mapping again on purpose: the parts and plans are redone, but every function's description is reused.
+    await ctx.send({ type: 'buildSystem', force: true });
+    const again = ctx.calls.slice(mapped);
+    assert.equal(again.filter(prompt => /Yamori's step writer/.test(prompt)).length, 0, 'unchanged functions need no step writer');
+    assert.equal(again.length, 4);
+    assert.deepEqual(ctx.last().system.parts.find(part => part.id === 'email-helper').stages.map(stage => stage.name), ['Read inbox', 'Answer', 'Write text']);
+  } finally { ctx.cleanup(); }
+});
+
+test('a save updates only the parts it touches, and the review lists changes across parts', { skip }, async () => {
+  const saved = { ...timing };
+  Object.assign(timing, { delay: 10, idle: 30 });
+  const ctx = await setup();
+  try {
+    await ctx.send({ type: 'buildSystem' });
+    fs.appendFileSync(path.join(ctx.root, 'agents', 'email', 'run.py'), '\n\ndef retry(message):\n    return triage_loop()\n');
+    await ctx.screen.saved({ scheme: 'file', fsPath: path.join(ctx.root, 'agents', 'email', 'run.py') });
+    await new Promise(resolve => setTimeout(resolve, 60)); await ctx.item.scheduler.running;
+    const refreshes = ctx.calls.filter(prompt => /Code behind one stage changed/.test(prompt));
+    assert.equal(refreshes.length, 2, 'the email step and the server step that runs it, nothing else');
+    const state = ctx.screen.state(ctx.item);
+    assert.deepEqual([...new Set(state.queue.map(change => change.part_name))].sort(), ['Email helper', 'Web server']);
+    assert.equal(state.system.parts.find(part => part.name === 'Lead scoring').pending, 0);
+    await ctx.send({ type: 'decide', id: state.queue[0].id, status: 'approved', why: 'Mail servers drop replies.' });
+    const log = fs.readdirSync(path.join(ctx.root, '.yamori', 'notes', 'Changes'));
+    assert.match(fs.readFileSync(path.join(ctx.root, '.yamori', 'notes', 'Changes', log[0]), 'utf8'), /Replies are now sent twice when the first try fails\. \*\*Approved\.\*\*\n {2}- Why: Mail servers drop replies\./);
+  } finally { Object.assign(timing, saved); ctx.cleanup(); }
+});
+
+test('steering from the top: find where a request goes, preview it, apply, undo, or give it to the agent', { skip }, async () => {
+  const saved = { ...timing };
+  Object.assign(timing, { delay: 10, idle: 30 });
+  const ctx = await setup();
+  try {
+    await ctx.send({ type: 'buildSystem' });
+    await ctx.send({ type: 'addSystemNote', text: 'Never send the same email twice to a customer.' });
+    await ctx.send({ type: 'route', intent: 'retry failed replies' });
+    let state = ctx.last();
+    assert.deepEqual(state.route.targets.map(target => target.partName + ' › ' + target.stageName), ['Email helper › Answer']);
+    assert.match(state.route.explanation, /Email helper/);
+    assert.match(ctx.calls.at(-1), /Never send the same email twice/, 'system notes reach the router');
+    await ctx.send({ type: 'steerPreview', intent: 'retry failed replies', targets: [{ part: 'email-helper', stage: 'answer' }] });
+    state = ctx.last();
+    assert.equal(state.steer.phase, 'preview'); assert.equal(state.steer.files[0].file, 'agents/email/inbox.py');
+    assert.match(ctx.calls.at(-1), /Never send the same email twice/, 'system notes are constraints on the change');
+    const file = path.join(ctx.root, 'agents', 'email', 'inbox.py'), original = fs.readFileSync(file, 'utf8');
+    await ctx.send({ type: 'steerApply' });
+    assert.match(fs.readFileSync(file, 'utf8'), /or print/);
+    await new Promise(resolve => setTimeout(resolve, 60)); await ctx.item.scheduler.running;
+    await ctx.send({ type: 'steerUndo' });
+    assert.equal(fs.readFileSync(file, 'utf8'), original);
+    const count = ctx.calls.length;
+    await ctx.send({ type: 'handToAgent', intent: 'log every failed reply', targets: [{ part: 'email-helper', stage: 'answer' }] });
+    assert.equal(ctx.calls.length, count, 'handing over calls no AI');
+    await ctx.send({ type: 'openStage', part: 'email-helper', id: 'answer' });
+    assert.match(ctx.last().card.notes, /You: To do: log every failed reply/);
+  } finally { Object.assign(timing, saved); ctx.cleanup(); }
+});
+
+test('an open Obsidian vault is suggested, notes move only when the founder confirms, and nothing is deleted', { skip }, async () => {
+  const vault = fs.mkdtempSync(path.join(os.tmpdir(), 'yamori-obsidian-'));
+  fs.mkdirSync(path.join(vault, '.obsidian'));
+  const config = path.join(vault, 'obsidian.json');
+  fs.writeFileSync(config, JSON.stringify({ vaults: { gone: { path: path.join(vault, 'gone'), ts: 9 }, mine: { path: vault, ts: 5, open: true } } }));
+  // Without Obsidian, notes start in the project.
+  const first = await setup({ obsidianConfig: path.join(vault, 'missing.json') });
+  await first.send({ type: 'buildSystem' });
+  await first.send({ type: 'addNote', part: 'email-helper', stage: 'answer', text: 'Keep replies short.' });
+  assert.equal(first.last().vault.obsidian, false);
+  const local = path.join(first.root, '.yamori', 'notes');
+  assert.ok(fs.existsSync(path.join(local, 'Email helper', 'Answer.md')));
+  first.close();
+  // Obsidian has a vault open: it is only suggested; nothing moves.
+  const again = await setup({ obsidianConfig: config, root: first.root });
+  try {
+    let state = again.screen.state(again.item);
+    assert.equal(state.vault.obsidian, false); assert.equal(state.vaultSuggestion, vault);
+    assert.ok(fs.existsSync(path.join(local, 'Email helper', 'Answer.md')), 'not moved by itself');
+    // The founder chooses the vault: still nothing copied or deleted until they confirm the move.
+    await again.send({ type: 'useVault' });
+    state = again.last();
+    assert.equal(state.vault.obsidian, true); assert.match(state.vault.where, new RegExp(path.basename(vault) + ' › Yamori › '));
+    assert.deepEqual(state.vaultMove, { from: local, to: path.join(vault, 'Yamori', path.basename(again.root)) });
+    assert.ok(fs.existsSync(path.join(local, 'Email helper', 'Answer.md')));
+    await again.send({ type: 'moveNotes' });
+    assert.equal(again.last().error, '', 'moveNotes: ' + again.last().error);
+    const moved = path.join(vault, 'Yamori', path.basename(again.root), 'Email helper', 'Answer.md');
+    assert.match(fs.readFileSync(moved, 'utf8'), /Keep replies short\./);
+    assert.equal(fs.existsSync(local), false);
+    const renamed = fs.readdirSync(path.join(again.root, '.yamori')).find(name => name.startsWith('notes.moved-'));
+    assert.ok(renamed && fs.existsSync(path.join(again.root, '.yamori', renamed, 'Email helper', 'Answer.md')), 'the old folder is renamed, not deleted');
+    assert.equal(again.last().vaultMove, undefined);
+    await again.send({ type: 'openNote', part: 'email-helper', stage: 'answer' });
+    assert.match(again.posted.find(message => message.external).external, /^obsidian:\/\/open\?path=/);
+  } finally { again.cleanup(); fs.rmSync(vault, { recursive: true, force: true }); }
+});
+
+test('changing the vault path does not move or delete notes until the founder confirms; moveNotes keeps both versions', { skip }, async () => {
+  const ctx = await setup();
+  const vault = fs.mkdtempSync(path.join(os.tmpdir(), 'yamori-vault-'));
+  try {
+    await ctx.send({ type: 'buildSystem' });
+    await ctx.send({ type: 'addNote', part: 'email-helper', stage: 'answer', text: 'Project copy.' });
+    const local = path.join(ctx.root, '.yamori', 'notes'), target = path.join(vault, 'Yamori', path.basename(ctx.root));
+    // The vault already has its own, different Answer note.
+    fs.mkdirSync(path.join(target, 'Email helper'), { recursive: true });
+    fs.writeFileSync(path.join(target, 'Email helper', 'Answer.md'), 'Vault copy.\n');
+    ctx.settings['obsidian.vaultPath'] = vault;
+    ctx.screen.settingsChanged();
+    assert.deepEqual(ctx.item.vaultMove, { from: local, to: target });
+    assert.ok(fs.existsSync(path.join(local, 'Email helper', 'Answer.md')), 'nothing moved yet');
+    assert.equal(fs.readFileSync(path.join(target, 'Email helper', 'Answer.md'), 'utf8'), 'Vault copy.\n');
+    const result = ctx.screen.moveNotes(ctx.item);
+    assert.ok(result.kept >= 1);
+    assert.equal(fs.readFileSync(path.join(target, 'Email helper', 'Answer.md'), 'utf8'), 'Vault copy.\n', 'never overwritten');
+    assert.match(fs.readFileSync(path.join(target, 'Email helper', 'Answer (from project notes).md'), 'utf8'), /Project copy\./, 'the other version is kept side by side');
+    assert.equal(fs.existsSync(local), false);
+    assert.ok(fs.readdirSync(path.join(ctx.root, '.yamori')).some(name => name.startsWith('notes.moved-')), 'renamed, not deleted');
+  } finally { ctx.cleanup(); fs.rmSync(vault, { recursive: true, force: true }); }
+});
+
+test('opening another vault in Obsidian (obsidian.json changes) does not change the notes folder, and state() never copies or deletes', { skip }, async () => {
+  const vault = fs.mkdtempSync(path.join(os.tmpdir(), 'yamori-obsidian-'));
+  fs.mkdirSync(path.join(vault, '.obsidian'));
+  const config = path.join(vault, 'obsidian.json');
+  fs.writeFileSync(config, JSON.stringify({ vaults: {} }));
+  const ctx = await setup({ obsidianConfig: config });
+  const calls = [], originals = { cpSync: fs.cpSync, rmSync: fs.rmSync, renameSync: fs.renameSync };
+  try {
+    await ctx.send({ type: 'buildSystem' });
+    await ctx.send({ type: 'addNote', part: 'email-helper', stage: 'answer', text: 'Stay here.' });
+    const before = ctx.item.vault.dir;
+    fs.writeFileSync(config, JSON.stringify({ vaults: { other: { path: vault, ts: 9, open: true } } }));
+    for (const name of Object.keys(originals)) fs[name] = (...args) => { calls.push(name); return originals[name](...args); };
+    ctx.screen.post(ctx.item); ctx.screen.state(ctx.item); ctx.screen.post(ctx.item);
+    assert.equal(ctx.item.vault.dir, before);
+    assert.deepEqual(calls, [], 'a refresh never copies, deletes or renames notes');
+  } finally { Object.assign(fs, originals); ctx.cleanup(); fs.rmSync(vault, { recursive: true, force: true }); }
+});
+
+test('renaming a step keeps the name through a new map', { skip }, async () => {
+  const ctx = await setup({ answers: { input: 'Reply' } });
+  try {
+    await ctx.send({ type: 'buildSystem' });
+    await ctx.send({ type: 'rename', part: 'email-helper', stage: 'answer' });
+    await ctx.send({ type: 'buildSystem', force: true });
+    const email = ctx.last().system.parts.find(part => part.id === 'email-helper');
+    assert.deepEqual(email.stages.map(stage => stage.name), ['Read inbox', 'Reply', 'Write text']);
+    assert.ok(email.stages[1].pinned);
+  } finally { ctx.cleanup(); }
+});
+
+test('the map shows shared code, a part opens to its files and how they use each other, and a file shows where it is used', { skip }, async () => {
+  const ctx = await setup();
+  try {
+    await ctx.send({ type: 'buildSystem' });
+    const mapped = ctx.calls.length;
+    let state = ctx.last();
+    assert.deepEqual(state.system.shared.map(box => [box.folder, box.usedBy.sort()]), [['shared', ['email-helper', 'lead-scoring', 'web-server']]]);
+    await ctx.send({ type: 'openPart', id: 'email-helper' });
+    state = ctx.last();
+    const files = state.partDetail.files.map(file => file.file).sort();
+    assert.deepEqual(files, ['agents/email/inbox.py', 'agents/email/run.py', 'shared/llm.py']);
+    assert.ok(state.partDetail.files.find(file => file.file === 'agents/email/run.py').entry);
+    assert.deepEqual(state.partDetail.files.find(file => file.file === 'agents/email/inbox.py').steps.sort(), ['answer', 'read']);
+    assert.ok(state.partDetail.edges.some(edge => edge.from === 'agents/email/run.py' && edge.to === 'agents/email/inbox.py' && edge.names.includes('fetch_unread')));
+    await ctx.send({ type: 'openFile', file: 'agents/email/inbox.py' });
+    state = ctx.last();
+    assert.deepEqual(state.file.where.map(entry => entry.partName + ' › ' + entry.stageName).sort(), ['Email helper › Answer', 'Email helper › Read inbox']);
+    assert.ok(state.file.usedBy.some(entry => entry.file === 'agents/email/run.py'));
+    assert.match(state.file.purpose, /Purpose of agents\/email\/inbox\.py/);
+    await ctx.send({ type: 'openShared', id: 'code:shared' });
+    state = ctx.last();
+    assert.deepEqual(state.shared.fileList.map(file => file.file), ['shared/llm.py']);
+    assert.equal(state.part, undefined, 'opening shared code closes the part');
+    assert.equal(ctx.calls.length, mapped, 'browsing the map calls no AI');
+  } finally { ctx.cleanup(); }
+});
+
+test('changes start from any box: a part narrows the search, a file goes straight to a preview, and every request is noted by itself', { skip }, async () => {
+  const saved = { ...timing };
+  Object.assign(timing, { delay: 10, idle: 30 });
+  const ctx = await setup();
+  try {
+    await ctx.send({ type: 'buildSystem' });
+    await ctx.send({ type: 'route', intent: 'retry failed replies', scope: { part: 'email-helper' } });
+    const routing = ctx.calls.at(-1);
+    assert.match(routing, /email-helper\/answer/); assert.doesNotMatch(routing, /lead-scoring\//, 'only the selected part is searched');
+    await ctx.send({ type: 'steerPreview', intent: 'retry failed replies', targets: [{ file: 'agents/email/inbox.py' }] });
+    assert.match(ctx.calls.at(-1), /SOURCE "agents\/email\/inbox\.py"/, 'a file target sends that file\'s functions');
+    assert.equal(ctx.last().steer.phase, 'preview');
+    await ctx.send({ type: 'steerApply' });
+    await new Promise(resolve => setTimeout(resolve, 60)); await ctx.item.scheduler.running;
+    const notes = path.join(ctx.root, '.yamori', 'notes');
+    const log = fs.readFileSync(path.join(notes, 'Changes', fs.readdirSync(path.join(notes, 'Changes'))[0]), 'utf8');
+    assert.match(log, /You asked: “retry failed replies” in agents\/email\/inbox\.py\. \*\*Applied\.\*\*\n {2}- Files: agents\/email\/inbox\.py/);
+    await ctx.send({ type: 'handToAgent', intent: 'log every failed reply', targets: [{ part: 'email-helper' }] });
+    const step = fs.readFileSync(path.join(notes, 'Email helper', 'Answer.md'), 'utf8');
+    assert.match(step, /## History\n\n- .*You asked: “log every failed reply” \(given to your agent\)/);
+    assert.match(fs.readFileSync(path.join(notes, 'System.md'), 'utf8'), /## Lately\n\n- .*You asked: “log every failed reply” \(given to your agent\)/);
+    assert.match(fs.readFileSync(path.join(notes, 'System.md'), 'utf8'), /```mermaid\nflowchart LR\n/);
+    assert.ok(fs.existsSync(path.join(notes, 'Code', 'agents', 'email', 'inbox.py.md')));
+  } finally { Object.assign(timing, saved); ctx.cleanup(); }
+});
+
+test('a file shows its cached pseudocode, Update always says what it did, and notes can be updated on demand', { skip }, async () => {
+  const ctx = await setup();
+  try {
+    await ctx.send({ type: 'buildSystem' });
+    const hash = ctx.entry.graph.files['agents/email/inbox.py'].hash;
+    ctx.entry.explanations['agents/email/inbox.py'] = { logic: { hash, title: 'Inbox', summary: 'Reads and answers mail.', sections: [{ title: 'Get unread mail', startLine: 1, endLine: 2, pseudocode: 'Return the unread messages' }, { title: 'Send a reply', startLine: 5, endLine: 6, pseudocode: 'Print the message and its answer' }] } };
+    await ctx.send({ type: 'openPart', id: 'email-helper' });
+    await ctx.send({ type: 'openFile', file: 'agents/email/inbox.py' });
+    const pseudo = ctx.last().file.pseudocode;
+    assert.equal(pseudo.current, true); assert.equal(pseudo.summary, 'Reads and answers mail.');
+    assert.deepEqual(pseudo.sections.map(section => [section.title, section.startLine]), [['Get unread mail', 1], ['Send a reply', 5]]);
+    const calls = ctx.calls.length;
+    await ctx.send({ type: 'refresh' });
+    assert.match(ctx.last().notice, /Everything is up to date: no code changed since the last update\. Notes updated \(\d+ notes\)\./);
+    await ctx.send({ type: 'syncNotes' });
+    const state = ctx.last();
+    assert.match(state.notice, /^Notes updated: \d+ notes in .*\.yamori\/notes\.$/);
+    assert.ok(state.vault.lastSync.notes > 5); assert.equal(state.vault.lastSync.error, '');
+    assert.equal(ctx.calls.length, calls, 'neither calls AI');
+  } finally { ctx.cleanup(); }
+});
+
+test('the agent session sees what is selected, can bring a step into view, and dragged boxes keep their place', { skip }, async () => {
+  const ctx = await setup();
+  try {
+    await ctx.send({ type: 'buildSystem' });
+    const mapped = ctx.calls.length;
+    assert.equal(ctx.last().terminalChat, true);
+    await ctx.send({ type: 'openPart', id: 'email-helper' });
+    await ctx.send({ type: 'openStage', part: 'email-helper', id: 'answer' });
+    const seen = ctx.map.views.at(-1).system;
+    assert.equal(seen.part, 'Email helper'); assert.equal(seen.step, 'Answer'); assert.deepEqual(seen.stepFiles.sort(), ['agents/email/inbox.py', 'agents/email/run.py']);
+    await ctx.send({ type: 'openFile', file: 'agents/email/inbox.py' });
+    assert.equal(ctx.map.views.at(-1).system.file, 'agents/email/inbox.py');
+    await ctx.send({ type: 'openPart', id: '' });
+    assert.deepEqual(ctx.map.views.at(-1).system, { overview: true });
+    // The agent asks to show a step by name.
+    await ctx.screen.reveal(ctx.entry, { part: 'lead scoring', step: 'Score' });
+    let state = ctx.last();
+    assert.equal(state.part, 'lead-scoring'); assert.equal(state.card.id, 'score');
+    // Ask in terminal opens the session with the step on the prompt.
+    await ctx.send({ type: 'agentSession', prefill: 'About Lead scoring › Score: ' });
+    assert.deepEqual(ctx.map.sessions.at(-1), { prefill: 'About Lead scoring › Score: ' });
+    // A dragged box keeps its place, until the layout is reset.
+    await ctx.send({ type: 'layout', key: 'system', id: 'email-helper', x: 512.4, y: -40 });
+    state = ctx.last();
+    assert.deepEqual(state.layouts.system, { 'email-helper': { x: 512, y: -40 } });
+    await ctx.send({ type: 'layout', key: 'system', reset: true });
+    assert.deepEqual(ctx.last().layouts, {});
+    assert.equal(ctx.calls.length, mapped, 'none of this calls AI');
+  } finally { ctx.cleanup(); }
+});
+
+test('notes bring themselves up to date when Yamori opens, with nothing to press', { skip }, async () => {
+  const ctx = await setup();
+  try {
+    await ctx.send({ type: 'buildSystem' });
+    const system = path.join(ctx.root, '.yamori', 'notes', 'System.md');
+    fs.rmSync(system);
+    ctx.screen.attach(ctx.entry, { postMessage: () => Promise.resolve(true) });
+    assert.ok(fs.existsSync(system), 'opening the panel rewrote the notes');
+    assert.ok(ctx.screen.state(ctx.item).vault.lastSync.notes > 5);
+  } finally { ctx.cleanup(); }
+});
+
+test('a part opens on how it works, old maps say so, and one click maps a part again', { skip }, async () => {
+  const ctx = await setup();
+  try {
+    await ctx.send({ type: 'buildSystem' });
+    assert.ok(ctx.last().system.parts.every(part => !part.outdated));
+    await ctx.send({ type: 'openPart', id: 'email-helper' });
+    const flow = ctx.last().partFlow;
+    assert.deepEqual(flow.map(stage => stage.name), ['Read inbox', 'Answer', 'Write text']);
+    assert.deepEqual(flow[1].steps.map(step => step.symbol), ['triage_loop', 'reply']);
+    // Which step calls which, for tracing a path on the diagram (built without AI).
+    const calls = ctx.last().partCalls;
+    // Files know how many functions each step runs from them, to sit under the busiest step.
+    const inbox = ctx.last().partDetail.files.find(entry => entry.file === 'agents/email/inbox.py');
+    assert.deepEqual(inbox.counts, { [flow[0].id]: 1, [flow[1].id]: 1 });
+    assert.deepEqual(calls['agents/email/run.py#triage_loop'].sort(), ['agents/email/inbox.py#fetch_unread', 'agents/email/inbox.py#reply', 'shared/llm.py#complete']);
+    // A map made by an older mapper is flagged, and remapping it brings it up to date.
+    const db = ctx.screen.dbFor(ctx.item);
+    db.setMeta('workflow:email-helper:version', '3|cheap-model');
+    assert.equal(ctx.screen.state(ctx.item).system.parts.find(part => part.id === 'email-helper').outdated, true);
+    const before = ctx.calls.length;
+    await ctx.send({ type: 'remapPart', id: 'email-helper' });
+    assert.equal(ctx.last().system.parts.find(part => part.id === 'email-helper').outdated, false);
+    assert.match(ctx.last().notice, /Mapped again/);
+    assert.equal(ctx.calls.slice(before).filter(prompt => /Yamori's step writer/.test(prompt)).length, 0, 'unchanged functions reuse their descriptions');
+  } finally { ctx.cleanup(); }
+});
+
+test('when step writers are refused, the gap is shown and can be filled without re-planning', { skip }, async () => {
+  const ctx = await setup();
+  try {
+    ctx.fail.writers = 2;
+    await ctx.send({ type: 'buildSystem' });
+    let state = ctx.last();
+    const gaps = state.system.parts.reduce((sum, part) => sum + part.undescribed, 0);
+    assert.ok(gaps > 0, 'steps left without a description are counted');
+    assert.match(state.notice, /not described/);
+    const before = ctx.calls.length;
+    await ctx.send({ type: 'describeParts' });
+    state = ctx.last();
+    assert.equal(state.system.parts.reduce((sum, part) => sum + part.undescribed, 0), 0);
+    assert.match(state.notice, /^Described \d+ steps\.$/);
+    assert.equal(ctx.calls.slice(before).filter(prompt => /Yamori's planner|system mapper/.test(prompt)).length, 0, 'no re-planning');
+  } finally { ctx.cleanup(); }
+});
+
+test('Your System says when the map no longer matches the code: edits in progress, then steps to update', { skip }, async () => {
+  const saved = { ...timing };
+  Object.assign(timing, { delay: 10, idle: 30 });
+  const ctx = await setup();
+  try {
+    await ctx.send({ type: 'buildSystem' });
+    ctx.settings['stages.autoUpdate'] = false;
+    assert.equal(ctx.screen.state(ctx.item).system.parts.some(part => part.stale), false);
+    // An edit from outside the editor (the terminal agent) arrives the same way as a save.
+    fs.appendFileSync(path.join(ctx.root, 'agents', 'email', 'run.py'), '\n\ndef retry(message):\n    return triage_loop()\n');
+    await ctx.screen.saved({ scheme: 'file', fsPath: path.join(ctx.root, 'agents', 'email', 'run.py') });
+    assert.deepEqual(ctx.last().changes, { pending: 1, auto: false }, 'the view hears about the edit at once');
+    await new Promise(resolve => setTimeout(resolve, 60)); await ctx.item.scheduler.running;
+    const state = ctx.screen.state(ctx.item);
+    assert.equal(state.changes.pending, 0);
+    assert.ok(state.system.parts.find(part => part.name === 'Email helper').stale > 0, 'the changed steps are marked out of date');
+    assert.equal(ctx.calls.filter(prompt => /Code behind one stage changed/.test(prompt)).length, 0, 'with auto update off nothing is re-read until you press Update');
+  } finally { Object.assign(timing, saved); ctx.cleanup(); }
+});
+
+test('migration moves the provider to user config, drops cliPath, clears DB keys', { skip }, () => {
+  const { StageDb } = require('../src/stages/db.ts');
+  const { readProjectConfig, writeProjectConfig, projectConfigPath } = require('../src/config/user-config.ts');
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'yamori-migrate-')), root = path.join(temp, 'shop');
+  try {
+    const file = path.join(root, '.yamori', 'yamori.db');
+    let db = new StageDb(file);
+    db.setMeta('connection:cheap', JSON.stringify({ provider: 'codex', model: 'gpt-5-mini', effort: 'low', cliPath: '/tmp/evil' }));
+    db.setMeta('vault_root', '/tmp/elsewhere');
+    db.setMeta('schema_version', '2'); db.close();
+    db = new StageDb(file);
+    assert.deepEqual(readProjectConfig(root), { connection: { provider: 'codex', model: 'gpt-5-mini', effort: 'low' } }, 'provider kept, cliPath and a foreign folder dropped');
+    assert.equal(db.meta('connection:cheap'), undefined); assert.equal(db.meta('vault_root'), undefined);
+    assert.equal(db.meta('schema_version'), String(require('../src/stages/db.ts').SCHEMA_VERSION));
+    assert.ok(!fs.readFileSync(projectConfigPath(root), 'utf8').includes('/tmp/evil'));
+    db.close();
+    // The user's own settings win over anything a database brings later.
+    writeProjectConfig(root, { connection: { provider: 'claude', model: 'sonnet' } });
+    db = new StageDb(file); db.setMeta('connection:cheap', JSON.stringify({ provider: 'cursor', model: 'x' })); db.close();
+    db = new StageDb(file);
+    assert.equal(readProjectConfig(root).connection.provider, 'claude');
+    assert.equal(db.meta('connection:cheap'), undefined, 'removed on every open, even when present again');
+    db.close();
+  } finally { fs.rmSync(temp, { recursive: true, force: true }); }
+});
+
+test('Steer respects workspace trust: preview, apply and undo refuse, write nothing and make no model call', { skip }, async () => {
+  const ctx = await setup();
+  try {
+    await ctx.send({ type: 'buildSystem' });
+    const targets = [{ part: 'email-helper', stage: 'answer' }];
+    // A preview and an apply while trusted, so there is something to apply and undo.
+    await ctx.send({ type: 'steerPreview', intent: 'retry failed replies', targets });
+    assert.equal(ctx.last().steer.phase, 'preview');
+    const writes = []; const writeSource = ctx.map.writeSource; ctx.map.writeSource = async (...args) => { writes.push(args[1]); return writeSource(...args); };
+    ctx.api.workspace.isTrusted = false;
+    const calls = ctx.calls.length;
+    assert.equal(ctx.screen.state(ctx.item).trusted, false, 'the panel is told, to disable Apply');
+    await ctx.send({ type: 'steerApply' });
+    assert.match(ctx.last().error, /Trust this workspace to apply changes/); assert.deepEqual(writes, []);
+    await ctx.send({ type: 'steerUndo' });
+    assert.match(ctx.last().error, /Trust this workspace to apply changes/); assert.deepEqual(writes, []);
+    await ctx.send({ type: 'steerPreview', intent: 'log failures', targets });
+    assert.match(ctx.last().error, /Trust this workspace to preview changes/);
+    assert.equal(ctx.calls.length, calls, 'no model call');
+    // Giving it to the agent only writes a note: still allowed.
+    await ctx.send({ type: 'handToAgent', intent: 'log failures', targets });
+    assert.equal(ctx.last().error, '');
+  } finally { ctx.cleanup(); }
+});
+
+test('Obsidian renames survive every sync: while the editor was closed, and right after a rename before the watcher fires', { skip }, async () => {
+  const first = await setup();
+  await first.send({ type: 'buildSystem' });
+  const note = path.join(first.root, '.yamori', 'notes', 'Email helper', 'Answer.md');
+  const rename = (from, to) => fs.writeFileSync(note, fs.readFileSync(note, 'utf8').replace('name: ' + from + '\n', 'name: ' + to + '\n'));
+  // Right after a rename, before the watcher: a sync keeps the new name and applies it.
+  rename('Answer', 'Reply fast');
+  first.screen.sync(first.item);
+  let stage = first.item.db.stage('email-helper', 'answer');
+  assert.equal(stage.name, 'Reply fast'); assert.ok(stage.pinned, 'a rename is a pinned override');
+  assert.match(fs.readFileSync(note, 'utf8'), /\nname: Reply fast\n/);
+  first.close();
+  // While the editor was closed: attaching applies it before writing anything.
+  rename('Reply fast', 'Send replies');
+  const again = await setup({ root: first.root });
+  try {
+    stage = again.item.db.stage('email-helper', 'answer');
+    assert.equal(stage.name, 'Send replies'); assert.ok(stage.pinned);
+    assert.match(fs.readFileSync(note, 'utf8'), /\nname: Send replies\n/, 'the note keeps the new name');
+  } finally { again.cleanup(); }
+});
+
+test('a stage is marked stale even when its batch is aborted mid-rescan', { skip }, async () => {
+  const saved = { ...timing };
+  Object.assign(timing, { delay: 10, idle: 30 });
+  const ctx = await setup();
+  try {
+    await ctx.send({ type: 'buildSystem' });
+    ctx.settings['stages.autoUpdate'] = false;
+    // The rescan is slow; a second save lands while it runs and aborts it.
+    const rescan = ctx.map.rescanFiles; let first = true;
+    ctx.map.rescanFiles = async (entry, files) => { const result = await rescan(entry, files); if (first) { first = false; ctx.item.scheduler.saved('agents/email/run.py'); } return result; };
+    fs.appendFileSync(path.join(ctx.root, 'agents', 'email', 'inbox.py'), '\n# edited\n');
+    await ctx.screen.saved({ scheme: 'file', fsPath: path.join(ctx.root, 'agents', 'email', 'inbox.py') });
+    await new Promise(resolve => setTimeout(resolve, 40)); await ctx.item.scheduler.running;
+    const email = ctx.screen.state(ctx.item).system.parts.find(part => part.name === 'Email helper');
+    assert.ok(email.stale > 0, 'the change in the aborted batch is marked at once');
+    await new Promise(resolve => setTimeout(resolve, 60)); await ctx.item.scheduler.running;
+    assert.deepEqual(ctx.item.scheduler.pending, [], 'and the re-queued files were processed');
+  } finally { Object.assign(timing, saved); ctx.cleanup(); }
+});
+test('layered map (yamori.map.layered): opening the panel is the shell and the System layer, under 24 KB; each layer comes on request', { skip }, async () => {
+  const ctx = await setup();
+  try {
+    await ctx.send({ type: 'buildSystem' });
+    ctx.settings['map.layered'] = true;
+    ctx.posted.length = 0;
+    await ctx.send({ type: 'ready' });
+    const opened = ctx.posted.filter(message => message.type);
+    assert.deepEqual(opened.map(message => message.type), ['map/shell', 'map/system'], 'two messages, no full state');
+    const size = Buffer.byteLength(JSON.stringify(opened));
+    assert.ok(size < 24 * 1024, 'opening posts ' + size + ' bytes');
+    const shell = opened[0].state;
+    assert.equal(shell.layered, true); assert.equal(shell.mapped, true);
+    for (const heavy of ['partFlow', 'partCalls', 'partLayers', 'partData', 'queue', 'system', 'layouts']) assert.ok(!(heavy in shell), 'the shell has no ' + heavy);
+    const system = opened[1];
+    assert.ok(system.parts.length > 0 && system.stages.length > 0 && Number.isInteger(system.rev));
+    // A stage's steps, tagged with the request they answer.
+    ctx.posted.length = 0;
+    const stage = system.stages[0];
+    await ctx.send({ type: 'map/stage', req: 7, part: system.part, stage: stage.id });
+    const reply = ctx.posted.find(message => message.type === 'map/stage');
+    assert.equal(reply.req, 7); assert.equal(reply.stage, stage.id); assert.equal(reply.steps.length, stage.steps);
+    assert.ok(reply.steps.every(step => step.file && 'line_start' in step && Array.isArray(step.kinds)));
+    // A write moves the revision: the next shell is followed by map/invalidate.
+    ctx.posted.length = 0;
+    await ctx.send({ type: 'pin', part: system.part, stage: stage.id });
+    assert.ok(ctx.posted.some(message => message.type === 'map/invalidate' && message.rev > system.rev), JSON.stringify(ctx.posted.map(message => message.type)));
+    // With the flag off the panel gets the full state again.
+    ctx.settings['map.layered'] = false;
+    ctx.posted.length = 0;
+    await ctx.send({ type: 'ready' });
+    assert.ok(ctx.posted.some(message => message.type === 'stages' && message.state.system));
+  } finally { ctx.cleanup(); }
+});
+
+test('bins map (yamori.map.bins, default off): the shell says so only when it is on; it speaks map/* with no model calls', { skip }, async () => {
+  const ctx = await setup();
+  try {
+    await ctx.send({ type: 'buildSystem' });
+    const calls = ctx.calls.length;
+    // Off (the default) with the layered map on: no bins flag in the shell.
+    ctx.settings['map.layered'] = true;
+    ctx.posted.length = 0;
+    await ctx.send({ type: 'ready' });
+    assert.equal(ctx.posted.find(message => message.type === 'map/shell').state.bins, undefined);
+    // On: the shell says so, and the map/* transport is on even with map.layered off.
+    ctx.settings['map.layered'] = false; ctx.settings['map.bins'] = true;
+    ctx.posted.length = 0;
+    await ctx.send({ type: 'ready' });
+    assert.deepEqual(ctx.posted.filter(message => message.type).map(message => message.type), ['map/shell', 'map/system']);
+    assert.equal(ctx.posted[0].state.bins, true);
+    // Dragged places go to .yamori (layouts.bins) and come back in the shell; Reset map layout clears them.
+    await ctx.send({ type: 'layout', key: 'bins', id: 'system>job:x', x: 1234, y: 5678 });
+    ctx.posted.length = 0;
+    await ctx.send({ type: 'ready' });
+    assert.deepEqual(ctx.posted[0].state.binsLayout, { 'system>job:x': { x: 1234, y: 5678 } });
+    ctx.screen.resetMapLayout(ctx.entry);
+    assert.ok(ctx.posted.some(message => message.type === 'map/layoutReset'));
+    ctx.posted.length = 0;
+    await ctx.send({ type: 'ready' });
+    assert.deepEqual(ctx.posted[0].state.binsLayout, {});
+    // A setting change posts every open panel again.
+    ctx.settings['map.bins'] = false; ctx.settings['map.layered'] = true;
+    ctx.posted.length = 0;
+    ctx.screen.repost();
+    assert.equal(ctx.posted.find(message => message.type === 'map/shell').state.bins, undefined);
+    // Describe: progress and "saved" reach the panel, for the bins map's file bin (bins only).
+    ctx.posted.length = 0;
+    ctx.screen.explained(ctx.entry, 'agents/email/run.py');
+    assert.equal(ctx.posted.length, 0, 'nothing new for the layered map');
+    ctx.settings['map.bins'] = true;
+    ctx.screen.describing(ctx.entry, 'agents/email/run.py', { phase: 'writing', words: 12 });
+    ctx.screen.explained(ctx.entry, 'agents/email/run.py');
+    assert.deepEqual(ctx.posted.map(message => [message.type, message.file, message.phase, message.words]), [['map/describe', 'agents/email/run.py', 'writing', 12], ['map/explained', 'agents/email/run.py', undefined, undefined]]);
+    assert.equal(ctx.calls.length, calls, 'no model calls');
+  } finally { ctx.cleanup(); }
+});
+
+test('bins map: decideAll scoped to a stage never decides another stage\'s change; the last decision sets status, why and decided_at', { skip }, async () => {
+  const ctx = await setup();
+  try {
+    await ctx.send({ type: 'buildSystem' });
+    ctx.settings['map.bins'] = true;
+    const db = ctx.item.db, part = 'email-helper';
+    const a1 = db.addChange({ workflow_id: part, stage_id: 'answer', summary: 'Retry once', by: 'agent' });
+    const a2 = db.addChange({ workflow_id: part, stage_id: 'answer', summary: 'Log replies', by: 'agent' });
+    const other = db.addChange({ workflow_id: part, stage_id: 'read', summary: 'Read faster', by: 'agent' });
+    // One of two in a stage: the other stays.
+    await ctx.send({ type: 'decide', id: a1, status: 'approved', why: 'Fine' });
+    assert.equal(db.change(a1).status, 'approved'); assert.equal(db.change(a2).status, 'pending');
+    // Approve all in the stage: only that stage's pending set.
+    await ctx.send({ type: 'decideAll', part, stage: 'answer', status: 'approved', why: '' });
+    assert.equal(db.change(a2).status, 'approved');
+    assert.equal(db.change(other).status, 'pending', 'another stage\'s change is not decided');
+    // The last decision: status, why and decided_at.
+    await ctx.send({ type: 'decide', id: other, status: 'rejected', why: 'Too risky' });
+    const last = db.change(other);
+    assert.equal(last.status, 'rejected'); assert.equal(last.why, 'Too risky'); assert.ok(last.decided_at);
+    assert.equal(db.changes(part, { status: 'pending' }).length, 0);
+  } finally { ctx.cleanup(); }
+});
+
+test('bins map: the current plan is placed on the map (map/plan), the shell signs it, and Open in Plan reaches the panel', { skip }, async () => {
+  const ctx = await setup();
+  try {
+    await ctx.send({ type: 'buildSystem' });
+    ctx.settings['map.bins'] = true;
+    const step = ctx.item.db.steps('email-helper', 'answer').find(row => row.file === 'agents/email/run.py');
+    ctx.posted.length = 0;
+    await ctx.send({ type: 'ready' });
+    assert.equal(ctx.posted[0].state.planSig, '', 'no plan, no signature');
+    ctx.entry.plans = { current: { id: 'p1', goal: 'Retry replies', updatedAt: 1, steps: [
+      { id: 's1', file: step.file, startLine: step.line_start, endLine: step.line_start, title: 'Retry once', change: 'Send twice when the first fails.', why: 'Flaky mail.', status: 'todo' },
+      { id: 's2', file: 'agents/email/new_helper.py', startLine: 1, endLine: 5, title: 'A new file', newFile: true }] } };
+    ctx.posted.length = 0;
+    ctx.screen.planChanged(ctx.entry);
+    const shell = ctx.posted.find(message => message.type === 'map/shell');
+    assert.ok(shell && shell.state.planSig, 'the moved plan posts the shell with its signature');
+    ctx.posted.length = 0;
+    ctx.screen.planChanged(ctx.entry);
+    assert.equal(ctx.posted.length, 0, 'the same plan posts nothing');
+    await ctx.send({ type: 'map/plan', req: 5 });
+    const reply = ctx.posted.find(message => message.type === 'map/plan');
+    assert.equal(reply.req, 5); assert.equal(reply.plan.goal, 'Retry replies');
+    assert.ok(reply.plan.steps[0].places.some(place => place.part === 'email-helper' && place.stage === 'answer' && place.position === step.position), 'a step lands on the mapped step its lines overlap');
+    assert.deepEqual(reply.plan.steps[1].places, [], 'a new file has no place yet');
+    // A note and Generate pseudocode go to the panel's own plan code; both move the signature.
+    const calls = [];
+    ctx.map.planNote = async (_entry, id, note) => { calls.push(['note', id, note]); ctx.entry.plans.current.steps[0].note = note; };
+    ctx.map.planDetail = async (_entry, id) => { calls.push(['detail', id]); ctx.entry.plans.current.steps[0].after = 'L1 - Retry'; };
+    await ctx.send({ type: 'planNote', step: 's1', note: 'Only on timeouts.' });
+    await ctx.send({ type: 'planDetail', step: 's1' });
+    assert.deepEqual(calls, [['note', 's1', 'Only on timeouts.'], ['detail', 's1']]);
+    ctx.posted.length = 0;
+    ctx.screen.planChanged(ctx.entry);
+    assert.ok(ctx.posted.some(message => message.type === 'map/shell'), 'a note or new pseudocode moves the plan\'s signature');
+    await ctx.send({ type: 'map/plan', req: 6 });
+    const withNote = ctx.posted.find(message => message.type === 'map/plan' && message.req === 6).plan.steps[0];
+    assert.equal(withNote.note, 'Only on timeouts.'); assert.equal(withNote.after, 'L1 - Retry');
+    ctx.entry.planBusy = { stage: 'detail', text: 'Writing pseudocode for “Retry once”…' };
+    await ctx.send({ type: 'map/plan', req: 7 });
+    assert.match(ctx.posted.find(message => message.type === 'map/plan' && message.req === 7).busy.text, /Writing pseudocode/);
+    ctx.entry.planBusy = undefined;
+    let opened = 0; ctx.map.openPlan = async () => { opened++; };
+    await ctx.send({ type: 'openPlan', step: 's1' });
+    assert.equal(opened, 1, 'Open in Plan asks the panel for the Plan tab');
+    ctx.settings['map.bins'] = false;
+    ctx.posted.length = 0;
+    ctx.entry.plans.current.updatedAt = 2;
+    ctx.screen.planChanged(ctx.entry);
+    assert.equal(ctx.posted.length, 0, 'bins off: the layered map hears nothing new');
+  } finally { ctx.cleanup(); }
+});
+
+test('layered map: the editor position becomes map/here once per change, locate is remembered, and a step chip peeks without focus', { skip }, async () => {
+  const ctx = await setup();
+  try {
+    await ctx.send({ type: 'buildSystem' });
+    ctx.settings['map.layered'] = true;
+    const step = ctx.item.db.steps('email-helper', 'answer')[0];
+    ctx.posted.length = 0;
+    ctx.screen.editorMoved(ctx.entry, { file: step.file, line: step.line_start });
+    ctx.screen.editorMoved(ctx.entry, { file: step.file, line: step.line_start });
+    const heres = ctx.posted.filter(message => message.type === 'map/here');
+    assert.equal(heres.length, 1, 'the same place is not posted twice');
+    assert.deepEqual([heres[0].part, heres[0].stage, heres[0].step], ['email-helper', 'answer', step.position]);
+    await ctx.send({ type: 'map/locate', part: 'email-helper', stage: 'answer' });
+    assert.equal(ctx.item.open, 'answer');
+    assert.equal(ctx.map.views.at(-1).system.step, ctx.item.db.stage('email-helper', 'answer').name, 'get_view sees the open stage');
+    const reveals = []; ctx.map.reveal = async (...args) => { reveals.push(args); };
+    await ctx.send({ type: 'jump', file: step.file, line: step.line_start, endLine: step.line_end, preserveFocus: true });
+    assert.deepEqual(reveals[0].slice(1), [step.file, step.line_start, { preserveFocus: true, endLine: step.line_end }]);
+  } finally { ctx.cleanup(); }
+});
+
+test('layered map: a cold call tree never delays the System layer; edges wait for it', { skip }, async () => {
+  const ctx = await setup();
+  try {
+    await ctx.send({ type: 'buildSystem' });
+    ctx.settings['map.layered'] = true;
+    ctx.item.callLinks = {};
+    const read = ctx.map.readSource; let slow = true;
+    ctx.map.readSource = async (...args) => { if (slow) await new Promise(resolve => setTimeout(resolve, 150)); return read(...args); };
+    ctx.posted.length = 0;
+    const started = Date.now();
+    await ctx.send({ type: 'ready' });
+    const system = ctx.posted.find(message => message.type === 'map/system');
+    assert.ok(system, 'the System layer is posted'); assert.ok(Date.now() - started < 120, 'not after the call tree: ' + (Date.now() - started) + ' ms');
+    // Edges are answered once the call tree is there.
+    await ctx.send({ type: 'map/edges', req: 3, part: system.part, stage: system.stages[0].id });
+    const edges = ctx.posted.find(message => message.type === 'map/edges');
+    assert.equal(edges.req, 3); assert.ok(Array.isArray(edges.in) && Array.isArray(edges.out));
+    slow = false;
+  } finally { ctx.cleanup(); }
+});
+
+test('the map view (Expand all, zoom, open frames) is saved per part in .yamori and comes back with the System layer', { skip }, async () => {
+  const ctx = await setup();
+  try {
+    await ctx.send({ type: 'buildSystem' });
+    ctx.settings['map.layered'] = true;
+    const part = 'email-helper';
+    await ctx.send({ type: 'mapView', part, value: { v: 1, expanded: true, oneRow: false, k: 0.812345678, x: 12.4, y: -30, open: ['a', 7, 'b'], extra: 'dropped' } });
+    assert.deepEqual(JSON.parse(ctx.item.db.meta('map_view:' + part)), { v: 1, expanded: true, oneRow: false, k: 0.8123, x: 12.4, y: -30, open: ['a', 'b'] });
+    await ctx.send({ type: 'mapView', part: 'nope', value: { v: 1 } });
+    assert.equal(ctx.item.db.meta('map_view:nope'), undefined, 'unknown parts are ignored');
+    ctx.posted.length = 0;
+    await ctx.send({ type: 'map/system', req: 9, part });
+    assert.equal(ctx.posted.find(message => message.type === 'map/system').mapView.expanded, true);
+  } finally { ctx.cleanup(); }
+});
+
+test('map search and calls: every part is searched with the webview ranking; call links for paths', { skip }, async () => {
+  const ctx = await setup();
+  try {
+    await ctx.send({ type: 'buildSystem' });
+    ctx.settings['map.layered'] = true;
+    const db = ctx.item.db, part = 'email-helper', step = db.steps(part)[0];
+    ctx.posted.length = 0;
+    await ctx.send({ type: 'map/search', req: 4, q: step.symbol.replace(/_/g, ' '), scope: 'all' });
+    const found = ctx.posted.find(message => message.type === 'map/search');
+    assert.equal(found.req, 4); assert.equal(found.rev, db.rev());
+    assert.ok(found.hits.some(hit => hit.part === part && hit.symbol === step.symbol), 'the step is found');
+    assert.ok(found.hits.every(hit => hit.partName && hit.stageName && Number.isInteger(hit.position)));
+    await ctx.send({ type: 'map/calls', req: 5, part });
+    const calls = ctx.posted.find(message => message.type === 'map/calls');
+    assert.equal(calls.part, part); assert.equal(typeof calls.calls, 'object');
+    await ctx.send({ type: 'map/assets', req: 6, part });
+    const assets = ctx.posted.find(message => message.type === 'map/assets');
+    assert.equal(assets.part, part); assert.ok(Array.isArray(assets.assets));
+    await ctx.send({ type: 'map/parts', req: 7 });
+    const parts = ctx.posted.find(message => message.type === 'map/parts');
+    assert.ok(parts.parts.some(item => item.id === part && item.stages.length > 0 && item.name), 'every workflow with its stages');
+    assert.ok(Array.isArray(parts.links) && Array.isArray(parts.codeLinks) && Array.isArray(parts.shared));
+    await ctx.send({ type: 'map/layers', req: 9, part });
+    const layers = ctx.posted.find(message => message.type === 'map/layers');
+    assert.equal(layers.part, part); assert.equal(typeof layers.layers, 'object', 'what each class is made of (may be empty)');
+  } finally { ctx.cleanup(); }
+});
+
+test('What changed: changes on 3 stages light only those; approve and reject are recorded; the last decision marks the part reviewed and logs the Changes note', { skip }, async () => {
+  const ctx = await setup();
+  try {
+    await ctx.send({ type: 'buildSystem' });
+    ctx.settings['map.layered'] = true;
+    const db = ctx.item.db, part = 'email-helper', stagesOfPart = db.stages(part);
+    assert.ok(stagesOfPart.length >= 3);
+    const ids = stagesOfPart.slice(0, 3).map(stage => db.addChange({ workflow_id: part, stage_id: stage.id, summary: stage.name + ' now retries.', detail: { files: [db.steps(part, stage.id)[0].file], steps: [{ file: db.steps(part, stage.id)[0].file, symbol: db.steps(part, stage.id)[0].symbol, before: 'send once', after: 'send twice' }] } }));
+    ctx.posted.length = 0;
+    await ctx.send({ type: 'map/changes', req: 1, part });
+    const changes = ctx.posted.find(message => message.type === 'map/changes');
+    assert.deepEqual([...new Set(changes.items.map(item => item.stage_id))].sort(), stagesOfPart.slice(0, 3).map(stage => stage.id).sort(), 'only the changed stages');
+    assert.ok(changes.items.every(item => !item.partial && item.steps[0].after === 'send twice'), 'diffs for the first three');
+    assert.equal(ctx.screen.state(ctx.item).pending, undefined, 'the full state has no shell counter');
+    // One rejected with a reason, then the rest approved at once.
+    await ctx.send({ type: 'decide', part, id: ids[0], status: 'rejected', why: 'Retries hide real errors.' });
+    let row = db.change(ids[0]);
+    assert.equal(row.status, 'rejected'); assert.equal(row.why, 'Retries hide real errors.'); assert.ok(row.decided_at);
+    const before = db.workflow(part).reviewed_at;
+    await ctx.send({ type: 'decideAll', part, status: 'approved' });
+    assert.deepEqual(ids.slice(1).map(id => db.change(id).status), ['approved', 'approved']);
+    assert.equal(db.pendingCount(part), 0);
+    assert.ok(db.workflow(part).reviewed_at && db.workflow(part).reviewed_at !== before, 'the last decision marks the part reviewed');
+    const log = fs.readdirSync(path.join(ctx.root, '.yamori', 'notes', 'Changes'));
+    const text = fs.readFileSync(path.join(ctx.root, '.yamori', 'notes', 'Changes', log[0]), 'utf8');
+    assert.match(text, new RegExp(stagesOfPart[1].name + ' now retries\\. \\*\\*Approved\\.\\*\\*'));
+    assert.match(text, /Retries hide real errors\./);
+    // The shell counts what waits, so the panel can open What changed by itself.
+    db.addChange({ workflow_id: part, stage_id: stagesOfPart[0].id, summary: 'x', detail: {} });
+    ctx.item.workflowId = part;
+    ctx.posted.length = 0; ctx.screen.post(ctx.item);
+    assert.equal(ctx.posted.find(message => message.type === 'map/shell').state.pending, 1);
+  } finally { ctx.cleanup(); }
+});
+
+test('map canvas layouts: a dragged frame survives a reload, old diagram boxes get a one-time notice, and Reset map layout clears the part', { skip }, async () => {
+  const ctx = await setup();
+  try {
+    await ctx.send({ type: 'buildSystem' });
+    ctx.settings['map.layered'] = true;
+    const part = ctx.item.db.workflows()[0].id;
+    // An old diagram's saved boxes.
+    await ctx.send({ type: 'layout', key: 'pflow:' + part, id: 'n:a:0', x: 5, y: 5 });
+    await ctx.send({ type: 'layout', key: 'map:' + part + ':overview', all: { ['stage:' + ctx.item.db.stages(part)[0].id]: { x: 400, y: 30.4 }, bogus: { x: 'no' } } });
+    ctx.posted.length = 0;
+    await ctx.send({ type: 'map/system', req: 2, part });
+    let system = ctx.posted.find(message => message.type === 'map/system');
+    assert.deepEqual(system.layouts, { ['map:' + part + ':overview']: { ['stage:' + ctx.item.db.stages(part)[0].id]: { x: 400, y: 30 } } }, 'the drop is kept, rounded; junk is dropped; only this part\'s map keys travel');
+    assert.equal(system.oldLayouts, true);
+    await ctx.send({ type: 'mapLayoutNotice' });
+    ctx.posted.length = 0;
+    await ctx.send({ type: 'map/system', req: 3, part });
+    system = ctx.posted.find(message => message.type === 'map/system');
+    assert.equal(system.oldLayouts, false, 'shown once'); assert.ok(!Object.keys(JSON.parse(ctx.item.db.meta('layouts'))).some(key => key.startsWith('pflow:')));
+    ctx.item.workflowId = part;
+    ctx.posted.length = 0;
+    ctx.screen.resetMapLayout(ctx.entry);
+    assert.deepEqual(ctx.posted.find(message => message.type === 'map/layoutReset'), { type: 'map/layoutReset', part });
+    assert.ok(!Object.keys(JSON.parse(ctx.item.db.meta('layouts'))).some(key => key.startsWith('map:' + part + ':')));
+  } finally { ctx.cleanup(); }
+});
+
+test('a note added from another process shows up in the open map within 2 seconds, without a reload', { skip, timeout: 60000 }, async () => {
+  const ctx = await setup();
+  const { openYamori } = require('../src/index.ts');
+  let subscription, yamori;
+  try {
+    await ctx.send({ type: 'buildSystem' });
+    ctx.settings['map.layered'] = true;
+    ctx.posted.length = 0;
+    await ctx.send({ type: 'ready' });
+    const system = ctx.posted.filter(message => message.type === 'map/system').at(-1);
+    const stage = system.stages[0];
+    // The extension follows each open project's events and posts the panel again.
+    yamori = await openYamori({ root: ctx.root, source: 'extension' });
+    subscription = yamori.events.subscribe(event => ctx.screen.external(ctx.entry, event));
+    ctx.posted.length = 0;
+    const script = `const { openYamori } = require(${JSON.stringify(path.join(__dirname, '..', 'src', 'index.ts'))});
+      openYamori({ root: ${JSON.stringify(ctx.root)}, source: 'mcp' }).then(y => {
+        y.notes.add(${JSON.stringify(stage.id)}, 'Keep the cache under 64 MB.', { workflow: ${JSON.stringify(system.part)}, author: 'Codex' });
+        console.log('added');
+      }).catch(error => { console.error(error.stack); process.exit(1); });`;
+    await new Promise((resolve, reject) => {
+      const run = require('node:child_process').spawn(process.execPath, ['-e', script], { stdio: ['ignore', 'pipe', 'pipe'] });
+      let err = '';
+      run.stderr.on('data', chunk => { err += chunk; });
+      run.on('close', status => status === 0 ? resolve() : reject(new Error(err.slice(0, 800))));
+    });
+    const landed = Date.now();
+    while (!ctx.posted.some(message => message.type === 'map/invalidate') && Date.now() - landed < 5000) await new Promise(resolve => setTimeout(resolve, 20));
+    const waited = Date.now() - landed;
+    assert.ok(ctx.posted.some(message => message.type === 'map/invalidate' && message.rev > system.rev), 'the panel is told to ask again');
+    assert.ok(waited < 2000, `the open map heard the note after ${waited} ms`);
+    ctx.posted.length = 0;
+    await ctx.send({ type: 'map/stage', req: 9, part: system.part, stage: stage.id });
+    const reply = ctx.posted.find(message => message.type === 'map/stage');
+    assert.match(reply.notes, /Keep the cache under 64 MB/);
+  } finally { subscription?.dispose(); await yamori?.close(); ctx.cleanup(); }
+});

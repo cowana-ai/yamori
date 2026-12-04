@@ -1,0 +1,13 @@
+model.py · python · current
+pseudocode ~120 tokens · source ~300
+
+1. GPT.generate  L305–330
+   PURPOSE: Extend token sequences one sampled token at a time.
+   STEPS:
+   - Repeat max_new_tokens times  L312
+       - If idx is longer than block_size, keep only its last block_size tokens
+         before running the model  L313–314
+           # It returns scores for the last position only.
+   EDGE CASES:
+   ✓ Sequence grows beyond block_size -> only the latest tokens are fed in  L314
+   ⚠ temperature = 0 -> division by zero  L318

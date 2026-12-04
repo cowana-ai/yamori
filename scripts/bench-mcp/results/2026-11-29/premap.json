@@ -1,0 +1,55 @@
+{
+  "h3": {
+    "parts": 1,
+    "files": 91,
+    "failed": [
+      "src/utils/cors.ts: yamori: The provider returned an invalid compact function card for \"handleCors\": too many checks for this source range.",
+      "src/rules/compiler/codegen.ts: yamori: The provider returned an invalid compact function card for \"assertHandlerBinding\": too many checks for this source range.",
+      "src/utils/event-stream.ts: yamori: The provider returned an invalid compact function card for \"onClosed\": too many checks for this source range.",
+      "src/utils/internal/dispose.ts: yamori: The provider returned an invalid compact function card for \"fireDispose\": too many checks for this source range.",
+      "src/utils/query.ts: yamori: The provider returned an invalid compact function card for \"unquote\": too many checks for this source range.",
+      "src/utils/request.ts: yamori: The provider returned an invalid compact function card for \"requestWithBaseURL\": too many checks for this source range."
+    ],
+    "seconds": 477,
+    "calls": 86,
+    "tokens": 597290,
+    "input": 594413,
+    "cached": 3741,
+    "output": 2877,
+    "cost": 0.1289282,
+    "estimatedCalls": 85
+  },
+  "lazydocker": {
+    "parts": 1,
+    "files": 68,
+    "failed": [
+      "pkg/commands/volume.go: yamori: The provider returned an invalid compact function card for \"PruneVolumes\": too many checks for this source range.",
+      "pkg/gui/gocui.go: yamori: The provider returned an invalid compact function card for \"GetGocuiStyle\": too many checks for this source range.",
+      "pkg/gui/presentation/projects.go: yamori: The provider returned an invalid compact function card for \"GetProjectDisplayStrings\": too many checks for this source range.",
+      "pkg/gui/panels/side_list_panel.go: yamori: The provider returned an invalid compact function card for \"GetSelectedItem\": too many checks for this source range.",
+      "pkg/gui/theme.go: yamori: The provider returned an invalid compact function card for \"SetColorScheme\": too many checks for this source range.",
+      "pkg/utils/utils.go: yamori: The provider returned an invalid compact function card for \"ResolvePlaceholderString\": too many checks for this source range."
+    ],
+    "seconds": 605,
+    "calls": 63,
+    "tokens": 391876,
+    "input": 387853,
+    "cached": 3741,
+    "output": 4023,
+    "cost": 0.14956019999999998,
+    "estimatedCalls": 62
+  },
+  "nanogpt": {
+    "parts": 2,
+    "files": 15,
+    "failed": [],
+    "seconds": 300,
+    "calls": 17,
+    "tokens": 100307,
+    "input": 95489,
+    "cached": 5562,
+    "output": 4818,
+    "cost": 0.2061364,
+    "estimatedCalls": 15
+  }
+}

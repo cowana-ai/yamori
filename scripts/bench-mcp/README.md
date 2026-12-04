@@ -1,0 +1,43 @@
+# Yamori MCP benchmark
+
+How many tokens Claude Code and Codex use to answer questions about a codebase with
+Yamori's MCP server (`yamori mcp`), compared with without it. It spends real tokens on
+your own Claude Code and Codex sign-ins and is not part of `npm test`.
+
+```sh
+node scripts/bench-mcp/bench.mjs --project h3   # one project, end to end
+node scripts/bench-mcp/bench.mjs                # all three
+```
+
+`bench.mjs` builds core, clones the project at its pinned commit (`setup.mjs`), maps it
+once if it has no map yet (`premap.mjs`, which asks first), runs every arm and agent
+(`run.js`) and writes `results/<date>/RESULTS.md` (`report.js`). The steps also run on
+their own; each script's header lists its flags.
+
+## Method
+
+- **Projects** (`projects.json`): karpathy/nanoGPT (Python), unjs/h3 v2.0.8 (TypeScript)
+  and jesseduffield/lazydocker v0.25.2 (Go), at the commits recorded there.
+- **Tasks** (`tasks.json`): 10 read-only where/how/why questions per project, written from
+  the code before any run and not tuned afterwards. An answer counts as correct when every
+  `must` pattern appears in it.
+- **Pre-mapping:** stages from each entry point and pseudocode for every source file, made
+  once with the `yamori` CLI, into the benchmark's own Yamori home (`home/`). Its cost is
+  reported separately, with how many questions it takes to pay back.
+- **Arms:** `without` (no Yamori); `with` (the server as `yamori mcp install` registers it,
+  lean tools, nothing added to the prompt); `mapfirst` (`with`, plus rules telling the agent
+  to start with `find`); `all` (`with` on the `all` tool profile). Write tools stay off.
+- **Runs:** Claude Code (Sonnet) and Codex (its default model), 3 repetitions per task, arm
+  and agent, the same prompt in every arm, no file edits, other MCP servers off. The
+  server runs as `node packages/core/dist/bin.js mcp` (`YAMORI_MCP` overrides the path).
+- **Metrics per run:** total tokens (input including cache reads and writes, plus output),
+  uncached input, output, cost where the CLI reports it (Claude Code), turns, tool calls,
+  Yamori tool calls, wall time and correctness. `meta.json` records each profile's fixed
+  overhead (tools/list and instructions).
+- **Analysis:** runs are paired by task, agent and repetition. The headline is the median
+  per-task change in total tokens, `with` against `without`, with the interquartile range,
+  next to correctness for both arms, for each agent and combined.
+
+`results/<date>/` keeps `results.json` (every run's numbers, without answers),
+`meta.json`, `premap.json` and `RESULTS.md`. Transcripts stay in `raw/`, which is not
+committed because they quote the projects' code.

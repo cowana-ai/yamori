@@ -1,0 +1,2 @@
+# LF everywhere, so Biome sees the same files on Windows as on macOS and Linux.
+* text=auto eol=lf

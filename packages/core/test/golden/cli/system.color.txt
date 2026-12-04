@@ -1,0 +1,26 @@
+[1mnanoGPT[22m
+[2m  A small toolkit for training and running GPT-style language models, from tiny[22m
+[2m  character-level demos up to GPT-2 scale.[22m
+
+[2m── Parts (3) ───────────────────────────────────────────────────────────────────[22m
+
+  [1m[36mTraining runner[39m[22m
+  [2mtraining-runner · train.py[22m
+  Prepare the run [2m›[22m Build the model [2m›[22m Prepare the optimizer [2m›[22m Train the model
+  [2m›[22m Check progress
+
+  [1m[36mText generator[39m[22m
+  [2mtext-generator · sample.py[22m
+  Load the model [2m›[22m Write new text
+
+  [1m[36mCharacter data prep[39m[22m
+  [2mchar-prep · data/shakespeare_char/prepare.py[22m
+  Get the text
+
+[2m── Links ───────────────────────────────────────────────────────────────────────[22m
+
+  [1mTraining runner[22m      [2m──[22mhands the trained model[2m──▶[22m    Text generator
+  [1mCharacter data prep[22m  [2m──[22mfeeds training data[2m──▶[22m        Training runner
+                       [2m──[22mshares the letter mapping[2m──▶[22m  Text generator
+
+[2m  yamori stages <part> for details[22m

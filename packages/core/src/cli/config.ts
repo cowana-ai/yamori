@@ -1,0 +1,79 @@
+// `yamori config get|set|path`: ~/.yamori/config.json, the user's global choices.
+// Known keys are checked before anything is written; unknown keys are kept as text.
+import * as z from 'zod/v4';
+import { cleanGlobalConfig, type GlobalConfig, readGlobalConfig, writeGlobalConfig } from '../config/global-config.ts';
+import { configFile } from '../paths.ts';
+import { CliError, EXIT, type Io, usage } from './io.ts';
+
+export const KNOWN_KEYS = [
+  'provider',
+  'model',
+  'effort',
+  'providerPaths.claude',
+  'providerPaths.codex',
+  'providerPaths.cursor',
+  'obsidianVault',
+  'sendSource',
+  'autoUpdate',
+] as const;
+
+export const ConfigPathOutput = z.object({ path: z.string() });
+export const ConfigGetOutput = z.object({ key: z.string().optional(), value: z.unknown() });
+
+const KEY = /^[A-Za-z][\w-]{0,63}(?:\.[A-Za-z][\w-]{0,63})?$/;
+
+function lookup(config: GlobalConfig, key: string): unknown {
+  const [head, tail] = key.split('.') as [string, string | undefined];
+  const value = (config as Record<string, unknown>)[head];
+  if (tail === undefined) return value;
+  return value && typeof value === 'object' ? (value as Record<string, unknown>)[tail] : undefined;
+}
+
+export function configPath(io: Io): void {
+  if (io.json) io.value(ConfigPathOutput, { path: configFile() });
+  else io.out(configFile());
+}
+
+export function configGet(key: string | undefined, io: Io): void {
+  const config = readGlobalConfig();
+  if (key !== undefined && !KEY.test(key)) throw usage(`Not a config key: ${key}.`);
+  const value = key === undefined ? config : lookup(config, key);
+  if (value === undefined) throw new CliError(EXIT.error, 'not_found', `${key} is not set.`);
+  if (io.json) {
+    io.value(ConfigGetOutput, { ...(key ? { key } : {}), value });
+    return;
+  }
+  io.out(typeof value === 'string' ? value : JSON.stringify(value, null, 2));
+}
+
+// `set <key>` with no value removes the key.
+export function configSet(key: string, raw: string | undefined, io: Io): void {
+  if (!KEY.test(key)) throw usage(`Not a config key: ${key}.`);
+  const [head, tail] = key.split('.') as [string, string | undefined];
+  const current = readGlobalConfig();
+  const value: unknown =
+    raw === undefined || raw === '' ? undefined : head === 'autoUpdate' ? { true: true, false: false }[raw] : raw;
+  if (raw && head === 'autoUpdate' && value === undefined) throw usage('autoUpdate is true or false.');
+  let patch: Record<string, unknown>;
+  if (tail === undefined) patch = { [head]: value };
+  else {
+    if (head !== 'providerPaths') throw usage(`Only providerPaths.<claude|codex|cursor> takes a dot: ${key}.`);
+    const paths = { ...((current.providerPaths as Record<string, unknown>) ?? {}), [tail]: value };
+    if (value === undefined) delete paths[tail];
+    patch = { providerPaths: Object.keys(paths).length ? paths : undefined };
+  }
+  // A known key whose value does not survive the check is refused, not dropped.
+  if (value !== undefined && lookup(cleanGlobalConfig({ ...current, ...patch }), key) === undefined)
+    throw usage(`Not a valid ${key}: ${raw}.`, hintFor(head));
+  const saved = writeGlobalConfig(patch);
+  if (io.json) io.value(ConfigGetOutput, { key, value: lookup(saved, key) });
+  else io.note(value === undefined ? `Removed ${key}.` : `Set ${key}.`);
+}
+
+function hintFor(key: string): string | undefined {
+  if (key === 'provider') return 'Use claude, codex or cursor.';
+  if (key === 'effort') return 'Use low, medium or high (Claude also takes xhigh and max).';
+  if (key === 'providerPaths' || key === 'obsidianVault') return 'Give an absolute path.';
+  if (key === 'sendSource') return 'Use fallback or never.';
+  return undefined;
+}

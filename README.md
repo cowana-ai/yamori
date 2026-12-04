@@ -30,7 +30,7 @@ A map of how a project works, every file as numbered pseudocode, and your agent 
   <a href="https://try-yamori.dev">try-yamori.dev</a>
 </p>
 
-No API key. Yamori uses the Claude Code or Codex login already on your machine. It runs in VS Code, Cursor, and other editors that install VS Code extensions. Python, JavaScript, TypeScript, Go, Rust, and Java. Free, [MIT](LICENSE).
+Yamori works in VS Code and Cursor, and in any agent through `npx yamori mcp`. No API key: it uses the Claude Code, Codex or Cursor login already on your machine. Python, JavaScript, TypeScript, Go, Rust, and Java. Free, [MIT](LICENSE).
 
 ## Install
 
@@ -48,6 +48,30 @@ Open a file and click the gecko at the top right of the editor, or **Yamori** in
 <p align="center">
   <img src="media/screenshots/setup.png" width="620" alt="Set up Yamori: Claude is signed in through Claude Desktop, and ChatGPT is installed but not signed in">
 </p>
+
+### In any agent
+
+The same map and pseudocode, as an MCP server for Claude Code, Codex, Cursor or any MCP client. It needs Node 22.13 or newer and reads only; it never runs your code.
+
+<a href="https://cursor.com/install-mcp?name=yamori&config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyIteSIsInlhbW9yaSIsIm1jcCIsIi0tcm9vdCIsIiR7d29ya3NwYWNlRm9sZGVyfSJdfQ%3D%3D"><img src="https://img.shields.io/badge/Add_to-Cursor-161616?logo=cursor&logoColor=white" alt="Add Yamori to Cursor"></a>
+
+```sh
+claude mcp add --scope user yamori -- npx -y yamori mcp
+```
+
+```sh
+codex mcp add yamori -- npx -y yamori mcp
+```
+
+Or let Yamori do it: `npx yamori mcp install claude` (also `codex` and `cursor`; `--print` shows what it would change). The tools are listed in [docs/mcp.md](docs/mcp.md).
+
+### From the terminal
+
+```sh
+npx yamori explain src/train.py
+```
+
+`yamori stages` prints your map, `yamori changes` what changed since your last review, and `yamori doctor` what Yamori found on your machine. See [docs/cli.md](docs/cli.md).
 
 ## Your System
 
@@ -99,9 +123,9 @@ Try [examples/demo.py](examples/demo.py), a small logistic-regression example.
 
 ## For your agents
 
-**Yamori: Connect Claude Code, Codex & Cursor** registers Yamori's MCP server with Claude Code, Codex, and Cursor when Cursor is installed. It does not edit your instruction files.
+**Yamori: Connect Claude Code, Codex & Cursor** registers Yamori's MCP server with Claude Code, Codex, and Cursor when Cursor is installed. It does not edit your instruction files. Without the extension, `npx yamori mcp` gives any agent the seven lean tools in [docs/mcp.md](docs/mcp.md).
 
-Agents are shown fourteen tools. Reads come from the map, the pseudocode cache, and notes, with no model call:
+Through the extension, agents are shown fourteen tools. Reads come from the map, the pseudocode cache, and notes, with no model call:
 
 | Tool | What you get |
 |---|---|
@@ -114,6 +138,8 @@ Agents are shown fourteen tools. Reads come from the map, the pseudocode cache, 
 | `pseudocode_guide` | How to write pseudocode Yamori will accept |
 
 Older names still work if something already calls them, including `what_changed` and a rate-limited `propose_change`. Details are in [Yamori for your own agents](docs/agents.md) and [Your System](docs/stages.md#agents-mcp).
+
+**Does it save tokens?** No, not in our benchmark. On 30 questions across 3 open-source repos, Claude Code and Codex used 32% more tokens (median) with Yamori, with 97% vs 97% correct answers; Claude Code's cost stayed flat (+1%), because the extra tokens are cached. A reworked `find` that returns whole functions with their callees didn't change that: agents still check an answer by reading and searching around it ([what we tried](docs/bench/agent-optimization.md)). Yamori is for understanding a project: the map, your notes on its stages as rules for edits, pseudocode, and reviewing a plan before your agent changes code. Method and raw numbers: [scripts/bench-mcp](scripts/bench-mcp/results/2026-11-29/RESULTS.md).
 
 ## Settings
 
@@ -135,7 +161,7 @@ Notes stay between `<!-- yamori:start -->` and `<!-- yamori:end -->`. A name you
 
 ## Privacy and cost
 
-Explanations are cached in local extension storage, outside the project. The map, review history, and layouts are in `.yamori/` inside the project, and that folder is gitignored. **Yamori: Clear Cached Explanations** deletes saved explanations.
+Explanations are cached in `~/.yamori/cache` on your computer, outside the project, and shared by every editor, the CLI and the MCP server. The map, review history, and layouts are in `.yamori/` inside the project, and that folder is gitignored. **Yamori: Clear Cached Explanations** deletes saved explanations.
 
 In Restricted Mode, Yamori does not run project code and ignores workspace-controlled settings. Applying a change, Steer, or a real test run needs a trusted workspace.
 
@@ -166,7 +192,9 @@ The extension is free and [MIT](LICENSE). Generation uses your Claude or ChatGPT
 - [Project guide](docs/project-guide.md): Files, File links, and [planning](docs/project-guide.md#plan-a-change)
 - [Run a function with its tests](docs/tests.md)
 - [Models, speed, and review](docs/models.md)
-- [Yamori for your own agents](docs/agents.md)
+- [Yamori for your own agents](docs/agents.md) and the [MCP tools](docs/mcp.md)
+- [The `yamori` command](docs/cli.md)
+- [Architecture](docs/architecture.md)
 - [Development](docs/development.md)
 - [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Credits](docs/credits.md)
 

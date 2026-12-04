@@ -1,0 +1,847 @@
+'use strict';
+// The bins map (yamori.map.bins, docs/specs/bins-map-ui-spec.md), in the fake DOM.
+const test = require('node:test'), assert = require('node:assert/strict');
+const path = require('node:path');
+const { fakeDocument } = require('./helpers/fake-dom');
+
+const text = node => !node ? '' : typeof node === 'object' && 'text' in node && !node.tagName ? node.text : (node.textContent !== undefined && !node.children?.length ? String(node.textContent) : (node.children || []).map(text).join(''));
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+// mountStages in the fake DOM with a shell; posts are recorded.
+function mount(shell, { webState } = {}) {
+  const { mountStages } = require('../src/views/stages');
+  const doc = fakeDocument(), root = doc.createElement('section'), posts = [];
+  global.ResizeObserver = undefined;
+  global.requestAnimationFrame = callback => setTimeout(callback, 0);
+  const view = mountStages(root, message => posts.push(message), webState);
+  view.update(shell);
+  return { root, view, posts, done: () => { delete global.requestAnimationFrame; } };
+}
+
+test('B1: yamori.map.bins is contributed, boolean, default off, with the spec\'s description', () => {
+  const manifest = require('../package.json'), setting = manifest.contributes.configuration.properties['yamori.map.bins'];
+  assert.equal(setting.type, 'boolean'); assert.equal(setting.default, false);
+  assert.equal(setting.description, 'Your System as zoomable bins: system, job, stage, step, file. Off: the current layered map.');
+  assert.ok(manifest.capabilities.untrustedWorkspaces.restrictedConfigurations.includes('yamori.map.bins'));
+  assert.equal(manifest.version, '0.28.0', 'no version bump');
+});
+
+test('B1: with the setting off the panel is the layered map, untouched', async () => {
+  const ctx = mount({ layered: true, mapped: true, repo: 'x' });
+  try {
+    ctx.view.receive({ type: 'map/system', req: 0, part: 'p', parts: [{ id: 'p', name: 'P' }], stages: [{ id: 'a', position: 0, name: 'A', gist: 'g', input: 'i', output: 'o', steps: 1, files: ['f.py'], fileCount: 1 }], rev: 1 });
+    await sleep(10);
+    assert.equal(ctx.root.querySelector('.st-bins'), null, 'no bins');
+    assert.ok(ctx.root.querySelector('.st-frame'), 'the layered canvas draws its stage frames');
+    assert.ok(!ctx.root.className.includes('st-bins-on'));
+  } finally { ctx.done(); }
+});
+
+test('B1: with the setting on the panel mounts one empty canvas, fits it, pans and zooms it, and shows "System"', async () => {
+  const ctx = mount({ layered: true, bins: true, mapped: true, repo: 'nanoGPT' });
+  try {
+    await sleep(10);
+    const bins = ctx.root.querySelector('.st-bins');
+    assert.ok(bins, 'the bins view is mounted');
+    assert.ok(ctx.root.className.includes('st-bins-on'));
+    assert.equal(ctx.root.querySelectorAll('.st-frame').length, 0, 'no layered map');
+    const canvas = ctx.root.querySelector('.st-canvas-html'), world = ctx.root.querySelector('.st-world-html');
+    assert.ok(canvas && world, 'an html canvas and world');
+    assert.equal(canvas.attributes.role, 'application'); assert.equal(canvas.attributes['aria-roledescription'], 'zoomable map');
+    assert.match(world.style.transform, /translate\(0\.00px,0\.00px\) scale\(1\.00000\)/, 'fitted');
+    assert.equal(text(ctx.root.querySelector('.bn-crumbs')), 'System');
+    // A shell update (busy, a notice) keeps the same view: no rebuild.
+    const renders = ctx.root.replaced;
+    ctx.view.update({ layered: true, bins: true, mapped: true, repo: 'nanoGPT', notice: 'Hello' });
+    assert.equal(ctx.root.replaced, renders, 'the mounted view is kept');
+    assert.match(text(ctx.root.querySelector('.bn-notices')), /Hello/);
+    canvas.dispatch('wheel', { deltaY: -120, clientX: 300, clientY: 200 });
+    await sleep(10);
+    assert.doesNotMatch(world.style.transform, /scale\(1\.00000\)/, 'the wheel zooms');
+    const zoomed = world.style.transform;
+    canvas.dispatch('pointerdown', { clientX: 100, clientY: 100, pointerId: 1, target: canvas });
+    canvas.dispatch('pointermove', { clientX: 160, clientY: 130, pointerId: 1, target: canvas });
+    canvas.dispatch('pointerup', { clientX: 160, clientY: 130, pointerId: 1, type: 'pointerup', target: canvas });
+    await sleep(10);
+    assert.notEqual(world.style.transform, zoomed, 'dragging empty space pans');
+    assert.equal(ctx.root.replaced, renders, 'no page render for zoom or pan');
+    assert.ok(!ctx.posts.some(post => /model|explain|describe/i.test(post.type)), 'no model calls');
+  } finally { ctx.done(); }
+});
+
+test('B1: an unmapped project with the setting on still gets the map-this-project screen', () => {
+  const ctx = mount({ layered: true, bins: true, mapped: false, repo: 'x', estimate: { tokens: 1000, calls: 2 } });
+  try { assert.equal(ctx.root.querySelector('.st-bins'), null); }
+  finally { ctx.done(); }
+});
+
+test('B1: the page script defines the bins view (stagesClient), and the panel styles include it', () => {
+  const { stagesClient, stagesHTML } = require('../src/views/stages');
+  assert.equal(new Function(stagesClient() + '\nreturn typeof createBinsView;')(), 'function');
+  assert.match(stagesHTML(), /\.st-bins \{/);
+  assert.match(require('node:fs').readFileSync(path.join(__dirname, '../src/views/guide.js'), 'utf8'), /\$\{BINS_STYLE\}/);
+});
+
+// --- B2: grouping, the system and job levels ---
+const { groupBins, binGrid, fitRect, BIN_CAPS } = require('../src/views/bins-group');
+const stagesN = n => Array.from({ length: n }, (_, index) => ({ key: 'stage:s' + index, title: 'Stage ' + index }));
+
+test('B2 groupBins: under the soft cap and at it, the items as they are', () => {
+  for (const n of [0, 3, 9]) { const out = groupBins(stagesN(n), { soft: 9, hard: 12, level: 'job' }); assert.equal(out.visible.length, n); assert.equal(out.groups.length, 0); }
+});
+test('B2 groupBins: over the cap, the earliest stay and a run becomes one group, labelled by its stage numbers', () => {
+  const out = groupBins(stagesN(15), { soft: 9, hard: 12, level: 'job' });
+  assert.ok(out.visible.length <= 9, 'within the soft cap: ' + out.visible.length);
+  assert.equal(out.groups.length, 1);
+  assert.equal(out.groups[0].title, 'Stages 9–15'); assert.equal(out.groups[0].members.length, 7);
+  assert.deepEqual(out.visible.slice(0, 8).map(item => item.key), stagesN(8).map(item => item.key));
+});
+test('B2 groupBins: pending and here stay first-class, groups roll their marks up, ids are stable', () => {
+  const items = stagesN(15); items[12].pending = 2; items[10].here = true; items[13].stale = true;
+  const out = groupBins(items, { soft: 9, hard: 12, level: 'job' });
+  const keys = out.visible.map(item => item.key);
+  assert.ok(keys.includes('stage:s12') && keys.includes('stage:s10'), 'the only pending and here items are never hidden');
+  assert.ok(out.visible.length <= 12);
+  const again = groupBins(items.map(item => ({ ...item })), { soft: 9, hard: 12, level: 'job' });
+  assert.deepEqual(again.visible.map(item => item.key), keys, 'same membership, same ids');
+  const withStale = out.groups.find(group => group.members.some(item => item.key === 'stage:s13'));
+  assert.ok(!withStale || withStale.stale === 1, 'a group counts the stale stages inside');
+  // Steps of one file group as "N steps in file".
+  const steps = Array.from({ length: 20 }, (_, index) => ({ key: 'step:m.py#f' + index, title: 'f' + index, file: index < 10 ? 'a.py' : 'pkg/model.py' }));
+  const stepped = groupBins(steps, { ...BIN_CAPS.stage, level: 'stage' });
+  assert.ok(stepped.visible.length <= 16);
+  assert.match(stepped.groups.at(-1).title, /^\d+ steps in model\.py$/);
+});
+test('B2 binGrid and fitRect: reading order, at most 3 columns for up to 9, a fitted rect keeps its aspect', () => {
+  const grid = binGrid(8, 1376, 700, { aspect: 1.65, maxCols: 3 });
+  assert.equal(grid.cols, 3);
+  assert.deepEqual(grid.cells.slice(0, 4).map(cell => [cell.row, cell.col]), [[0, 0], [0, 1], [0, 2], [1, 0]]);
+  const rect = fitRect(2, 1000, 600);
+  assert.ok(Math.abs(rect.w / rect.h - 2) < 1e-9); assert.ok(rect.x >= 32 && rect.y >= 32);
+});
+
+// A bins panel with N jobs (and the first job's 5 stages), in the fake DOM.
+async function binsMap(jobs, { webState, stages = 5 } = {}) {
+  const ctx = mount({ layered: true, bins: true, mapped: true, repo: 'demo', rev: 1 }, { webState });
+  await sleep(5);
+  const parts = Array.from({ length: jobs }, (_, index) => ({ id: 'j' + index, name: 'Job ' + index, summary: 'Does thing ' + index, entry: 'j' + index + '.py', pending: 0, stale: 0, stages: Array.from({ length: stages }, (_, s) => ({ id: 'j' + index + 's' + s, name: 'Stage ' + s })) }));
+  ctx.view.receive({ type: 'map/parts', req: 0, rev: 1, parts, links: [], codeLinks: [], shared: [] });
+  const system = part => ctx.view.receive({ type: 'map/system', req: 0, part, rev: 1, parts, stages: Array.from({ length: stages }, (_, s) => ({ id: part + 's' + s, position: s, name: 'Stage ' + s, gist: 'g', input: 'i', output: 'o', steps: 3, files: ['f.py'], fileCount: 1, stale: false, pinned: false, pending: 0 })) });
+  await sleep(10);
+  const bins = () => (ctx.root.querySelector('.bn-binlist')?.children || []).filter(node => node.dataset.bin);
+  const probe = () => ctx.root.querySelector('.st-bins') && ctx.view.__probe?.();
+  return { ...ctx, parts, system, bins, probe };
+}
+
+test('B2: a 3-job project lands on the system grid; a 1-job project lands inside its job', async () => {
+  const three = await binsMap(3);
+  try {
+    assert.deepEqual(three.bins().map(node => node.dataset.bin), ['job:j0', 'job:j1', 'job:j2']);
+    assert.equal(text(three.root.querySelector('.bn-crumbs')), 'System');
+    assert.ok(three.posts.some(post => post.type === 'map/parts'), 'the jobs come from map/parts');
+  } finally { three.done(); }
+  const one = await binsMap(1);
+  try {
+    assert.match(text(one.root.querySelector('.bn-crumbs')), /^System›Job 0$/);
+    assert.ok(one.posts.some(post => post.type === 'map/system' && post.part === 'j0'), 'its stages are asked for');
+    one.system('j0'); await sleep(10);
+    assert.deepEqual(one.bins().map(node => node.dataset.bin), ['stage:j0s0', 'stage:j0s1', 'stage:j0s2', 'stage:j0s3', 'stage:j0s4']);
+    assert.match(one.bins()[1].attributes['aria-label'], /^Stage 2 of 5, Stage 1, 3 steps/);
+    assert.ok(one.posts.every(post => /^map\//.test(post.type)), 'only map/* messages: no model calls');
+  } finally { one.done(); }
+});
+
+test('B2: 15 jobs show at most 12 bins, groups included; a group opens to its members and closes to the same grouping', async () => {
+  const ctx = await binsMap(15);
+  try {
+    const before = ctx.bins().map(node => node.dataset.bin);
+    assert.ok(before.length <= 12, before.length + ' bins');
+    const group = before.find(key => key.startsWith('group:'));
+    assert.ok(group, 'a group bin');
+    const groupNode = ctx.bins().find(node => node.dataset.bin === group);
+    assert.match(groupNode.attributes['aria-label'], /grouped as/);
+    ctx.root.querySelector('.st-bins').dispatch('click', { clientX: 10, clientY: 10, target: groupNode });
+    await sleep(350);
+    const inside = ctx.bins().map(node => node.dataset.bin);
+    assert.ok(inside.length > 1 && inside.every(key => key.startsWith('job:')), 'the group\'s jobs: ' + inside);
+    assert.match(text(ctx.root.querySelector('.bn-crumbs')), /^System›\d+ more jobs$/);
+    ctx.root.querySelector('.st-bins').dispatch('keydown', { key: 'Escape', target: ctx.root.querySelector('.st-canvas-html') });
+    await sleep(350);
+    assert.deepEqual(ctx.bins().map(node => node.dataset.bin), before, 'the same grouping after zooming out');
+    assert.equal(text(ctx.root.querySelector('.bn-crumbs')), 'System');
+  } finally { ctx.done(); }
+});
+
+test('B2: keyboard: arrows move focus between bins in reading order, Enter enters, Esc returns focus to that bin', async () => {
+  const ctx = await binsMap(4);
+  try {
+    const shell = ctx.root.querySelector('.st-bins'), bins = ctx.bins();
+    assert.deepEqual(bins.map(node => node.attributes.tabindex), ['0', '-1', '-1', '-1'], 'one bin in the tab order');
+    let focused; for (const node of bins) node.focus = () => { focused = node.dataset.bin; };
+    shell.dispatch('keydown', { key: 'ArrowRight', target: bins[0] });
+    assert.equal(focused, 'job:j1');
+    shell.dispatch('keydown', { key: 'End', target: ctx.bins()[1] });
+    assert.equal(focused, 'job:j3');
+    shell.dispatch('keydown', { key: 'Enter', target: ctx.bins()[3] });
+    await sleep(350);
+    assert.match(text(ctx.root.querySelector('.bn-crumbs')), /Job 3$/);
+    ctx.system('j3'); await sleep(10);
+    shell.dispatch('keydown', { key: 'ArrowLeft', altKey: true, target: ctx.root.querySelector('.st-canvas-html') });
+    await sleep(10);
+    const back = ctx.bins().find(node => node.dataset.bin === 'job:j3');
+    assert.equal(back.attributes.tabindex, '0', 'focus goes back to the job we came from');
+  } finally { ctx.done(); }
+});
+
+// --- B3: stage and step levels, zoom, breadcrumbs, drag, saved layout ---
+// One job, `stages` stages of `per` steps each (every 4th with two inner steps), mounted at the job.
+async function deepMap({ stages = 3, per = 5, webState, reduced = false } = {}) {
+  if (reduced) global.matchMedia = query => ({ matches: /reduce/.test(query) });
+  const ctx = await binsMap(1, { webState, stages });
+  ctx.system('j0');
+  const rows = {}, files = ['train.py', 'model.py'];
+  for (let s = 0; s < stages; s++) {
+    rows['j0s' + s] = [];
+    for (let i = 0; i < per; i++) {
+      rows['j0s' + s].push({ position: rows['j0s' + s].length, what: 'Step ' + i + ' of stage ' + s, symbol: 'fn' + s + '_' + i, f: i % 2, line_start: 10 * i + 1, line_end: 10 * i + 8 });
+      if (i % 4 === 0) for (let j = 0; j < 2; j++) rows['j0s' + s].push({ position: rows['j0s' + s].length, what: 'Inner ' + j, symbol: 'inner' + s + '_' + i + '_' + j, f: i % 2, line_start: 10 * i + 2 + j, line_end: 10 * i + 3 + j, depth: 1, parent: files[i % 2] + '#fn' + s + '_' + i });
+    }
+  }
+  ctx.view.receive({ type: 'map/steps', req: 0, part: 'j0', rev: 1, files, stages: rows });
+  await sleep(10);
+  const shell = () => ctx.root.querySelector('.st-bins'), canvas = () => ctx.root.querySelector('.st-canvas-html');
+  const probe = () => ctx.view.binsProbe();
+  const crumbs = () => text(ctx.root.querySelector('.bn-crumbs'));
+  const click = (node, at = { clientX: 50, clientY: 50 }) => shell().dispatch('click', { ...at, target: node });
+  const binOf = key => ctx.bins().find(node => node.dataset.bin === key);
+  return { ...ctx, rows, shell, canvas, probe, crumbs, click, binOf, done: () => { delete global.matchMedia; ctx.done(); } };
+}
+
+test('B3: a click and Enter each enter one level: job › stage › step, the step\'s inner steps inside it; breadcrumbs jump back', async () => {
+  const ctx = await deepMap();
+  try {
+    assert.match(ctx.crumbs(), /^System›Job 0$/);
+    ctx.click(ctx.binOf('stage:j0s1'));
+    await sleep(350);
+    assert.equal(ctx.crumbs(), 'System›Job 0›Stage 1');
+    assert.deepEqual(ctx.bins().map(node => node.dataset.bin), ['step:train.py#fn1_0', 'step:model.py#fn1_1', 'step:train.py#fn1_2', 'step:model.py#fn1_3', 'step:train.py#fn1_4'], 'the top-level steps in order');
+    assert.match(ctx.binOf('step:train.py#fn1_0').attributes['aria-label'], /^Step 1 of 5, Step 0 of stage 1, 2 inner steps/);
+    ctx.shell().dispatch('keydown', { key: 'Enter', target: ctx.binOf('step:train.py#fn1_0') });
+    await sleep(350);
+    assert.equal(ctx.crumbs(), 'System›Job 0›Stage 1›fn1_0');
+    assert.deepEqual(ctx.bins().map(node => node.dataset.bin), ['step:train.py#inner1_0_0', 'step:train.py#inner1_0_1']);
+    const crumb = ctx.root.querySelector('.bn-crumbs').children.find(node => node.dataset?.depth === '1');
+    ctx.shell().dispatch('click', { target: crumb });
+    await sleep(350);
+    assert.equal(ctx.crumbs(), 'System›Job 0', 'the breadcrumb jumps two levels');
+    assert.equal(ctx.binOf('stage:j0s1').attributes.tabindex, '0', 'focus is back on the stage we came from');
+  } finally { ctx.done(); }
+});
+
+test('B3: a drag of 4 px or more moves a bin and does not enter it; the place is saved and still there after a reload; under 4 px is a click', async () => {
+  const webState = { value: undefined, get() { return this.value; }, set(next) { this.value = next; } };
+  const ctx = await deepMap({ webState });
+  try {
+    const node = ctx.binOf('stage:j0s0'), before = ctx.probe().rects().get('stage:j0s0');
+    ctx.canvas().dispatch('pointerdown', { clientX: 100, clientY: 100, pointerId: 1, target: node });
+    ctx.canvas().dispatch('pointermove', { clientX: 103, clientY: 100, pointerId: 1, target: node });
+    assert.equal(ctx.probe().rects().get('stage:j0s0').x, before.x, 'under 4 px nothing moves');
+    ctx.canvas().dispatch('pointermove', { clientX: 300, clientY: 40, pointerId: 1, target: node });
+    ctx.canvas().dispatch('pointerup', { clientX: 300, clientY: 40, pointerId: 1, type: 'pointerup', target: node });
+    ctx.click(node, { clientX: 300, clientY: 40 });
+    await sleep(350);
+    assert.match(ctx.crumbs(), /^System›Job 0$/, 'the drag did not enter the stage');
+    const after = ctx.probe().rects().get('stage:j0s0');
+    assert.ok(Math.abs(after.x - before.x - 200) < 1 && Math.abs(after.y - before.y + 60) < 1, 'it moved with the pointer, free of every slot');
+    const saved = ctx.posts.filter(post => post.type === 'layout' && post.key === 'bins');
+    assert.equal(saved.at(-1).id, 'job:j0>stage:j0s0');
+    assert.ok(webState.value.bins.layout['job:j0>stage:j0s0'], 'kept in the webview state');
+    ctx.done();
+    // A reload: a new panel with the same webview state lands in the same place, the bin where it was dropped.
+    const again = await deepMap({ webState });
+    try {
+      assert.match(again.crumbs(), /^System›Job 0$/);
+      const reloaded = again.probe().rects().get('stage:j0s0');
+      assert.ok(Math.abs(reloaded.x - after.x) < 1 && Math.abs(reloaded.y - after.y) < 1, 'still there after a reload');
+      // From .yamori alone (no webview state) too: the shell carries the places.
+      const fromShell = mount({ layered: true, bins: true, mapped: true, repo: 'demo', rev: 1, binsLayout: { 'system>job:j0': { x: 5000, y: 5000 } } });
+      await sleep(5);
+      fromShell.view.receive({ type: 'map/parts', req: 0, rev: 1, parts: [{ id: 'j0', name: 'J0', stages: [] }, { id: 'j1', name: 'J1', stages: [] }], shared: [] });
+      await sleep(5);
+      const probe = fromShell.view.binsProbe(), frame = probe.frame;
+      assert.ok(Math.abs(probe.rects().get('job:j0').x - (frame.layout.inner.x + frame.layout.inner.w / 2)) < 1);
+      fromShell.done();
+      // A click (under 4 px) still enters.
+      const stage = again.binOf('stage:j0s2');
+      again.canvas().dispatch('pointerdown', { clientX: 100, clientY: 100, pointerId: 1, target: stage });
+      again.canvas().dispatch('pointerup', { clientX: 102, clientY: 101, pointerId: 1, type: 'pointerup', target: stage });
+      again.click(stage, { clientX: 102, clientY: 101 });
+      await sleep(350);
+      assert.match(again.crumbs(), /Stage 2$/);
+    } finally { again.done(); }
+  } finally { ctx.done(); }
+});
+
+test('B3: dragging onto a sibling\'s slot swaps them, with the flow connectors redrawn every move; Reset layout puts back the default grid', async () => {
+  const ctx = await deepMap();
+  try {
+    const home = ctx.probe().rects(), a = ctx.binOf('stage:j0s0'), b = home.get('stage:j0s1'), start = home.get('stage:j0s0');
+    const paths = () => ctx.root.querySelector('.bn-links').children.filter(node => node.className?.includes?.('bn-flow') || node.attributes?.class?.includes('bn-flow')).map(node => node.attributes.d);
+    const firstLinks = paths();
+    assert.equal(firstLinks.length, 2, 'stage → stage connectors at the job level');
+    ctx.canvas().dispatch('pointerdown', { clientX: 0, clientY: 0, pointerId: 1, target: a });
+    ctx.canvas().dispatch('pointermove', { clientX: b.x - start.x, clientY: b.y - start.y, pointerId: 1, target: a });
+    assert.notDeepEqual(paths(), firstLinks, 'connectors follow the drag live');
+    assert.equal(ctx.probe().rects().get('stage:j0s1').x, start.x, 'the sibling eases into the vacated home');
+    ctx.canvas().dispatch('pointerup', { clientX: b.x - start.x + 5, clientY: b.y - start.y, pointerId: 1, type: 'pointerup', target: a });
+    assert.equal(ctx.probe().rects().get('stage:j0s0').x, b.x, 'the dragged bin snaps to the slot');
+    ctx.shell().dispatch('click', { target: ctx.root.querySelector('.bn-toolbar').children.find(node => node.dataset?.bins === 'reset') });
+    const reset = ctx.probe().rects();
+    assert.deepEqual([reset.get('stage:j0s0').x, reset.get('stage:j0s1').x], [start.x, b.x], 'back to the default grid');
+    assert.ok(ctx.posts.some(post => post.type === 'layout' && post.key === 'bins' && post.reset), 'and .yamori forgets the places');
+    assert.match(ctx.crumbs(), /^System›Job 0$/, 'without leaving the level');
+  } finally { ctx.done(); }
+});
+
+test('B3: wheel and pan only move the world: no page render, no redraw of the bins', async () => {
+  const ctx = await deepMap();
+  try {
+    const renders = ctx.root.replaced, draws = ctx.probe().draws, world = ctx.root.querySelector('.st-world-html'), before = world.style.transform;
+    ctx.canvas().dispatch('wheel', { deltaY: 10, deltaX: 30 });
+    ctx.canvas().dispatch('wheel', { deltaY: -60, clientX: 10, clientY: 10, ctrlKey: true });
+    ctx.canvas().dispatch('pointerdown', { clientX: 10, clientY: 10, pointerId: 2, target: ctx.canvas() });
+    ctx.canvas().dispatch('pointermove', { clientX: 90, clientY: 50, pointerId: 2, target: ctx.canvas() });
+    ctx.canvas().dispatch('pointerup', { clientX: 90, clientY: 50, pointerId: 2, type: 'pointerup', target: ctx.canvas() });
+    await sleep(20);
+    assert.notEqual(world.style.transform, before);
+    assert.equal(ctx.root.replaced, renders, 'no render()');
+    assert.equal(ctx.probe().draws, draws, 'no redraw');
+  } finally { ctx.done(); }
+});
+
+test('B3: wheel zoom past a bin\'s fit enters it and out past the level\'s fit leaves it (hysteresis); reduced motion jumps', async () => {
+  const ctx = await deepMap({ reduced: true });
+  try {
+    const rect = ctx.probe().rects().get('stage:j0s1');
+    const at = { clientX: rect.x + rect.w / 2, clientY: rect.y + rect.h / 2 };
+    ctx.canvas().dispatch('pointermove', { ...at, pointerId: 3, target: ctx.canvas() });
+    for (let i = 0; i < 30 && /Job 0$/.test(ctx.crumbs()); i++) { ctx.canvas().dispatch('wheel', { deltaY: -100, ...at }); await sleep(5); }
+    assert.match(ctx.crumbs(), /Stage 1$/, 'zoomed into the stage under the pointer');
+    assert.equal(ctx.probe().view.k, 1, 'reduced motion: the camera jumps, no animation');
+    await sleep(420);
+    for (let i = 0; i < 30 && /Stage 1$/.test(ctx.crumbs()); i++) { ctx.canvas().dispatch('wheel', { deltaY: 100, ...at }); await sleep(5); }
+    assert.match(ctx.crumbs(), /Job 0$/, 'zoomed back out');
+    ctx.shell().dispatch('keydown', { key: 'Enter', target: ctx.binOf('stage:j0s2') });
+    await sleep(0);
+    assert.match(ctx.crumbs(), /Stage 2$/, 'Enter jumps in at once');
+  } finally { ctx.done(); }
+});
+
+test('B3: a 155-step job enters a stage in under 80 ms with its steps cached', async () => {
+  const ctx = await deepMap({ stages: 9, per: 13 });
+  try {
+    const steps = Object.values(ctx.rows).flat().length;
+    assert.ok(steps >= 155, steps + ' steps');
+    const start = performance.now();
+    await ctx.probe().enter('stage:j0s4', { animate: false });
+    const took = performance.now() - start;
+    assert.match(ctx.crumbs(), /Stage 4$/);
+    assert.ok(ctx.bins().length >= 12 && ctx.bins().length <= 16, ctx.bins().length + ' bins');
+    assert.ok(took < 80, 'entered in ' + took.toFixed(1) + ' ms');
+  } finally { ctx.done(); }
+});
+
+// --- B4: the file level ---
+test('B4: a step with no inner steps opens as its file: cached pseudocode in the bin; a line or the chip peeks at the source without taking focus; no model call', async () => {
+  const ctx = await deepMap();
+  try {
+    await ctx.probe().enter('stage:j0s0', { animate: false });
+    await ctx.probe().enter('step:model.py#fn0_1', { animate: false });
+    assert.equal(ctx.crumbs(), 'System›Job 0›Stage 0›fn0_1›model.py', 'the file is the last breadcrumb');
+    const asked = ctx.posts.filter(post => post.type === 'map/step');
+    assert.deepEqual(asked.map(post => [post.part, post.stage, post.position]), [['j0', 'j0s0', 3]], 'its pseudocode comes from map/step (cache only)');
+    ctx.view.receive({ type: 'map/step', req: asked[0].req, part: 'j0', stage: 'j0s0', position: 3, rev: 1, file: 'model.py', symbol: 'fn0_1', range: [11, 18], current: true, kind: 'function', details: [],
+      sections: [{ title: 'fn0_1', startLine: 11, endLine: 18, pseudocode: 'PURPOSE: Count things.\nSTEPS:\n- Add one\n- Return it', lineMap: [[3, 12, 12], [4, 17, 18]] }] });
+    await sleep(5);
+    const sheet = ctx.root.querySelector('.bn-sheet');
+    assert.ok(sheet, 'the file bin');
+    assert.match(text(sheet), /Count things\./);
+    const lines = sheet.querySelectorAll('.bn-pline');
+    assert.equal(lines.length, 4);
+    ctx.shell().dispatch('click', { target: lines[2] });
+    assert.deepEqual(ctx.posts.at(-1), { type: 'jump', file: 'model.py', line: 12, endLine: 12, preserveFocus: true }, 'the line, peeked: focus stays in the map');
+    ctx.shell().dispatch('click', { target: sheet.querySelector('.bn-chipbtn') });
+    assert.deepEqual(ctx.posts.at(-1), { type: 'jump', file: 'model.py', line: 11, endLine: 18, preserveFocus: true });
+    assert.ok(!ctx.posts.some(post => post.type === 'flow'), 'the cache exists: no request to write pseudocode');
+    assert.ok(ctx.posts.every(post => /^map\//.test(post.type) || post.type === 'jump'), 'no model calls');
+  } finally { ctx.done(); }
+});
+
+test('B4: a step with no cached pseudocode shows an explicit Describe button, and only a click asks for it', async () => {
+  const ctx = await deepMap();
+  try {
+    await ctx.probe().enter('stage:j0s0', { animate: false });
+    await ctx.probe().enter('step:model.py#fn0_3', { animate: false });
+    const asked = ctx.posts.filter(post => post.type === 'map/step').at(-1);
+    ctx.view.receive({ type: 'map/step', req: asked.req, part: 'j0', stage: 'j0s0', position: asked.position, rev: 1, file: 'model.py', symbol: 'fn0_3', range: [31, 38], current: false, outdated: false, kind: 'function', details: [], sections: [] });
+    await sleep(5);
+    const sheet = ctx.root.querySelector('.bn-sheet'), describe = sheet.querySelectorAll('.bn-btn').find(node => node.dataset.bins === 'describe');
+    assert.ok(describe, 'a Describe button');
+    assert.match(text(sheet), /No pseudocode for this step yet\./);
+    assert.ok(!ctx.posts.some(post => post.type === 'flow'), 'nothing is written by itself');
+    ctx.shell().dispatch('click', { target: describe });
+    assert.deepEqual(ctx.posts.at(-1), { type: 'flow', file: 'model.py', line: 31 });
+  } finally { ctx.done(); }
+});
+
+test('B4: a step\'s file chip and a double-click open its file and peek at the source', async () => {
+  const ctx = await deepMap();
+  try {
+    await ctx.probe().enter('stage:j0s1', { animate: false });
+    const chip = ctx.binOf('step:model.py#fn1_1').querySelector('.bn-chipbtn');
+    ctx.shell().dispatch('click', { target: chip });
+    await sleep(350);
+    assert.deepEqual(ctx.posts.find(post => post.type === 'jump'), { type: 'jump', file: 'model.py', line: 11, endLine: 18, preserveFocus: true });
+    assert.match(ctx.crumbs(), /fn1_1›model\.py$/);
+    await ctx.probe().goUp(2);
+    await sleep(350);
+    ctx.shell().dispatch('dblclick', { target: ctx.binOf('step:model.py#fn1_3') });
+    await sleep(350);
+    assert.match(ctx.crumbs(), /fn1_3›model\.py$/);
+  } finally { ctx.done(); }
+});
+
+// --- B5: change highlighting through the levels ---
+test('B5: a change on two stages of one job lights those steps and stages, the job and the system, and no other job; the job counts 2', async () => {
+  const ctx = await binsMap(3, { stages: 3 });
+  try {
+    const parts = ctx.parts.map(part => ({ ...part, pending: part.id === 'j1' ? 2 : 0 }));
+    // addChange in another process: the controller posts map/invalidate, the view asks again.
+    ctx.view.receive({ type: 'map/invalidate', part: 'j1', stages: [], rev: 2 });
+    assert.ok(ctx.posts.some(post => post.type === 'map/parts' && post.req > 0), 'asks for the jobs again');
+    ctx.view.receive({ type: 'map/parts', req: 0, rev: 2, parts, links: [], codeLinks: [], shared: [] });
+    await sleep(5);
+    const job = key => ctx.bins().find(node => node.dataset.bin === key);
+    assert.ok(job('job:j1').className.includes('pending'));
+    assert.match(text(job('job:j1')), /2 pending/);
+    assert.ok(!job('job:j0').className.includes('pending') && !job('job:j2').className.includes('pending'), 'no other job');
+    assert.match(text(ctx.root.querySelector('.bn-crumbs')), /^System2$/, 'the system carries the count');
+    assert.ok(job('job:j1').className.includes('flash'), 'the job flashes once');
+    assert.match(ctx.view.binsProbe().live(), /^2 changes in Job 1$/);
+    // The job's stages and steps: map/system, map/steps and map/changes for that part.
+    const cards = Array.from({ length: 3 }, (_, s) => ({ id: 'j1s' + s, position: s, name: 'Stage ' + s, gist: 'g', steps: 2, files: ['a.py'], fileCount: 1, pending: s === 1 ? 0 : 1 }));
+    ctx.view.receive({ type: 'map/system', req: 0, part: 'j1', rev: 2, parts, stages: cards });
+    await ctx.view.binsProbe().enter('job:j1', { animate: false });
+    const stage = key => ctx.bins().find(node => node.dataset.bin === key);
+    assert.deepEqual(['j1s0', 'j1s1', 'j1s2'].map(id => stage('stage:' + id).className.includes('pending')), [true, false, true]);
+    assert.ok(ctx.posts.some(post => post.type === 'map/changes' && post.part === 'j1'), 'the job\'s changes are asked for');
+    ctx.view.receive({ type: 'map/steps', req: 0, part: 'j1', rev: 2, files: ['a.py'], stages: { j1s0: [{ position: 0, what: 'Read', symbol: 'read', f: 0 }, { position: 1, what: 'Write', symbol: 'write', f: 0 }], j1s1: [], j1s2: [] } });
+    ctx.view.receive({ type: 'map/changes', req: 0, part: 'j1', rev: 2, stages: 3, items: [
+      { id: 7, stage_id: 'j1s0', stage_name: 'Stage 0', summary: 'Reads twice', steps: [{ file: 'a.py', symbol: 'write', before: 'a', after: 'b' }] },
+      { id: 8, stage_id: 'j1s2', stage_name: 'Stage 2', summary: 'Other', steps: [] }] });
+    await ctx.view.binsProbe().enter('stage:j1s0', { animate: false });
+    const step = key => ctx.bins().find(node => node.dataset.bin === key);
+    assert.ok(step('step:a.py#write').className.includes('pending'), 'the touched step');
+    assert.ok(!step('step:a.py#read').className.includes('pending'));
+  } finally { ctx.done(); }
+});
+
+test('B5: What changed dims the bins with no pending change (never below 50% in high contrast), keeping the nest', async () => {
+  const ctx = await binsMap(3);
+  try {
+    ctx.view.receive({ type: 'map/parts', req: 0, rev: 1, parts: ctx.parts.map(part => ({ ...part, pending: part.id === 'j2' ? 1 : 0 })), links: [], codeLinks: [], shared: [] });
+    await sleep(5);
+    const button = ctx.root.querySelector('.bn-toolbar').children.find(node => node.dataset?.bins === 'changed');
+    ctx.root.querySelector('.st-bins').dispatch('click', { target: button });
+    assert.equal(button.attributes['aria-pressed'], 'true');
+    assert.deepEqual(ctx.bins().map(node => node.className.includes('bn-dim')), [true, true, false]);
+    assert.equal(text(ctx.root.querySelector('.bn-crumbs')).startsWith('System'), true, 'the same page, not a Changes mode');
+    const { BINS_STYLE } = require('../src/views/bins-view');
+    const hc = /body\.vscode-high-contrast \.st-bins \.bn-bin\.bn-dim \{ opacity: ([\d.]+);[^}]*repeating-linear-gradient/.exec(BINS_STYLE);
+    assert.ok(hc && Number(hc[1]) >= 0.5, 'high contrast dims with a hatch at 50% or more');
+    assert.match(BINS_STYLE, /prefers-reduced-motion: reduce\) \{ \.st-bins \* \{ transition: none !important; animation: none !important; \}/, 'no flash or glow animation under reduced motion');
+  } finally { ctx.done(); }
+});
+
+test('B5: following the editor marks "here" by patching bins, never moving the camera to another job or stage', async () => {
+  const ctx = await binsMap(3);
+  try {
+    const probe = ctx.view.binsProbe(), view = { ...probe.view }, draws = probe.draws;
+    ctx.view.receive({ type: 'map/here', req: 0, part: 'j2', stage: 'j2s1', step: 0, file: 'x.py', line: 3 });
+    const here = ctx.bins().find(node => node.dataset.bin === 'job:j2');
+    assert.ok(here.className.includes('here'));
+    assert.match(here.attributes['aria-label'], /you are here/);
+    assert.deepEqual(ctx.view.binsProbe().view, view, 'the camera did not move');
+    assert.equal(ctx.view.binsProbe().draws, draws, 'a patch, not a redraw');
+    assert.deepEqual(ctx.view.binsProbe().path, [], 'still on the system');
+    // With yamori.map.followEditor off there is no mark.
+    ctx.view.update({ layered: true, bins: true, mapped: true, repo: 'demo', rev: 1, followEditor: false });
+    ctx.view.receive({ type: 'map/here', req: 0, part: 'j1', stage: 'j1s0' });
+    assert.ok(!ctx.bins().some(node => node.className.includes('here')));
+  } finally { ctx.done(); }
+});
+
+// --- B6: decisions in the touched bin ---
+// Job j0 with two pending changes in stage j0s0 and one in j0s1, opened at stage j0s0.
+async function pendingMap() {
+  const ctx = await deepMap({ stages: 3, per: 3 });
+  const parts = ctx.parts.map(part => ({ ...part, pending: 3 }));
+  const cards = pending => Array.from({ length: 3 }, (_, s) => ({ id: 'j0s' + s, position: s, name: 'Stage ' + s, gist: 'g', steps: 3, files: ['train.py'], fileCount: 1, pending: pending[s] }));
+  const items = [
+    { id: 1, stage_id: 'j0s0', stage_name: 'Stage 0', summary: 'Retry once', at: new Date().toISOString(), source: 'agent', steps: [{ file: 'train.py', symbol: 'fn0_0', line: 1, before: 'a\nb', after: 'a\nc' }] },
+    { id: 2, stage_id: 'j0s0', stage_name: 'Stage 0', summary: 'Log it', steps: [{ file: 'model.py', symbol: 'fn0_1', line: 11, before: 'x', after: 'x\ny' }] },
+    { id: 3, stage_id: 'j0s1', stage_name: 'Stage 1', summary: 'Elsewhere', steps: [] }];
+  const answer = (rev, pending, list) => {
+    ctx.view.receive({ type: 'map/parts', req: 0, rev, parts: parts.map(part => ({ ...part, pending: pending.reduce((a, b) => a + b, 0) })), links: [], codeLinks: [], shared: [] });
+    ctx.view.receive({ type: 'map/system', req: 0, part: 'j0', rev, parts, stages: cards(pending) });
+    ctx.view.receive({ type: 'map/changes', req: 0, part: 'j0', rev, stages: 3, items: list });
+  };
+  answer(1, [2, 1, 0], items);
+  await ctx.probe().enter('stage:j0s0', { animate: false });
+  const sheet = () => ctx.root.querySelector('.bn-review');
+  const button = (label, scope = sheet()) => scope.querySelectorAll('.bn-btn').find(node => text(node).startsWith(label));
+  return { ...ctx, items, answer, sheet, button };
+}
+
+test('B6: a stage with pending changes decides them inside itself; approving one of two leaves the other', async () => {
+  const ctx = await pendingMap();
+  try {
+    assert.ok(ctx.sheet(), 'the decision sheet is in the stage bin');
+    assert.equal(ctx.sheet().querySelectorAll('.bn-change').length, 2, 'only this stage\'s changes');
+    assert.match(text(ctx.sheet()), /Retry once/); assert.doesNotMatch(text(ctx.sheet()), /Elsewhere/);
+    assert.ok(ctx.sheet().querySelector('.bn-diff'), 'the first diffs travel with map/changes');
+    const first = ctx.sheet().querySelectorAll('.bn-change')[0];
+    const why = first.querySelector('textarea');
+    why.value = 'Looks right';
+    ctx.shell().dispatch('input', { target: why });
+    ctx.shell().dispatch('click', { target: ctx.button('Approve', first) });
+    assert.deepEqual(ctx.posts.at(-1), { type: 'decide', id: 1, status: 'approved', why: 'Looks right' });
+    assert.equal(ctx.sheet().querySelectorAll('.bn-change').length, 1, 'the other one stays');
+    assert.match(text(ctx.sheet()), /Approved: Retry once/);
+    assert.match(ctx.view.binsProbe().live(), /^Approved the change in Stage 0\. 1 change still pending here\. Note saved\.$/);
+    assert.match(text(ctx.root.querySelectorAll('.bn-container').find(node => node.dataset.container === 'stage:j0s0')), /1 pending/, 'the stage counts one');
+  } finally { ctx.done(); }
+});
+
+test('B6: Approve all in a stage decides that stage\'s set only (decideAll with the stage); Ask why keeps it pending', async () => {
+  const ctx = await pendingMap();
+  try {
+    const all = ctx.button('Approve all 2');
+    assert.ok(all, 'Approve all for the two in this stage');
+    ctx.shell().dispatch('click', { target: ctx.sheet().querySelectorAll('.bn-change')[1].querySelectorAll('.bn-btn').find(node => text(node) === 'Ask why') });
+    assert.equal(ctx.posts.at(-1).type, 'handToAgent');
+    assert.deepEqual(ctx.posts.at(-1).targets, [{ part: 'j0', stage: 'j0s0' }]);
+    assert.match(text(ctx.sheet()), /Asked why/);
+    ctx.shell().dispatch('click', { target: ctx.button('Approve all 2') });
+    assert.deepEqual(ctx.posts.at(-1), { type: 'decideAll', part: 'j0', stage: 'j0s0', status: 'approved', why: '' });
+    assert.ok(!ctx.posts.some(post => post.type === 'decide' && post.id === 3), 'never another stage\'s change');
+  } finally { ctx.done(); }
+});
+
+test('B6: after Approve, the stage, job and system lose their pending counts and glow; no review bar on this path', async () => {
+  const ctx = await pendingMap();
+  try {
+    for (const id of [1, 2]) ctx.shell().dispatch('click', { target: ctx.sheet().querySelectorAll('.bn-change')[0].querySelectorAll('.bn-btn').find(node => text(node) === 'Approve') });
+    assert.deepEqual(ctx.posts.filter(post => post.type === 'decide').map(post => post.id), [1, 2]);
+    // The controller writes, posts map/invalidate, and the view asks again: the replies no longer list them.
+    ctx.view.receive({ type: 'map/invalidate', part: 'j0', stages: [], rev: 2 });
+    ctx.answer(2, [0, 1, 0], [ctx.items[2]]);
+    await sleep(5);
+    const stage = ctx.root.querySelectorAll('.bn-container').find(node => node.dataset.container === 'stage:j0s0');
+    assert.ok(!stage.className.includes('pending'), 'the stage has no glow');
+    assert.doesNotMatch(text(stage), /pending/);
+    assert.match(text(stage), /changed/, 'a lighter "changed" mark until the next review');
+    await ctx.probe().goUp(1); await sleep(350);
+    const job = ctx.root.querySelectorAll('.bn-container').find(node => node.dataset.container === 'job:j0');
+    assert.match(text(job), /1 pending/, 'the job still counts the other stage\'s change');
+    assert.ok(!ctx.bins().find(node => node.dataset.bin === 'stage:j0s0').className.includes('pending'));
+    ctx.answer(3, [0, 0, 0], []);
+    await sleep(5);
+    assert.ok(!ctx.root.querySelectorAll('.bn-container').find(node => node.dataset.container === 'job:j0').className.includes('pending'), 'no glow on the job');
+    assert.match(text(ctx.root.querySelector('.bn-crumbs')), /^System›/, 'none on the system (no count after "System")');
+    for (const gone of ['.st-review', '.st-map-review', '.st-reviewbar']) assert.equal(ctx.root.querySelector(gone), null, 'no review bar: ' + gone);
+  } finally { ctx.done(); }
+});
+
+// --- B7: list view, keyboard-only path, performance budgets ---
+const countNodes = node => !node || typeof node !== 'object' || !node.tagName ? 0 : 1 + (node.children || []).reduce((n, child) => n + countNodes(child), 0);
+
+test('B7: a 12-job system paints in under 150 ms with under 300 DOM nodes; a level never mounts more than 120 bins', async () => {
+  const start = performance.now();
+  const ctx = await binsMap(12, { stages: 9 });
+  try {
+    const took = performance.now() - start - 15;
+    assert.ok(ctx.bins().length <= 12 && ctx.bins().some(node => node.dataset.bin.startsWith('group:')), 'over the soft cap of 9, grouped');
+    const nodes = countNodes(ctx.root.querySelector('.st-world-html'));
+    assert.ok(nodes <= 300, nodes + ' DOM nodes in the map');
+    assert.ok(took < 150, 'painted in ' + took.toFixed(1) + ' ms');
+  } finally { ctx.done(); }
+  // The biggest level: 16 stages (grouped to ≤12) and a 155-step stage (grouped to ≤16), siblings included.
+  const deep = await deepMap({ stages: 16, per: 30 });
+  try {
+    const mounted = () => deep.root.querySelectorAll('.bn-bin').length;
+    assert.ok(mounted() <= 120, mounted() + ' bins mounted');
+    await deep.probe().enter('stage:j0s3', { animate: false });
+    assert.ok(deep.bins().length <= 16, deep.bins().length + ' steps shown');
+    assert.ok(mounted() <= 120, mounted() + ' bins mounted');
+  } finally { deep.done(); }
+});
+
+test('B7: the list view (L) lists every job, stage and step, and a click goes to that bin', async () => {
+  const ctx = await deepMap({ stages: 2, per: 2 });
+  try {
+    ctx.shell().dispatch('keydown', { key: 'l', target: ctx.canvas() });
+    const list = ctx.root.querySelector('.bn-list');
+    assert.ok(!list.hidden && ctx.canvas().hidden, 'the list replaces the canvas');
+    const rows = list.querySelectorAll('.bn-list-go').map(text);
+    assert.ok(rows.some(row => /Job 0/.test(row)) && rows.some(row => /Stage 1/.test(row)) && rows.some(row => /Inner 1/.test(row)), rows.join(' | '));
+    const target = list.querySelectorAll('.bn-list-go').find(node => /Step 1 of stage 1/.test(text(node)));
+    ctx.shell().dispatch('click', { target });
+    await sleep(20);
+    assert.ok(list.hidden, 'the list closes');
+    assert.equal(ctx.crumbs(), 'System›Job 0›Stage 1›fn1_1›model.py');
+  } finally { ctx.done(); }
+});
+
+test('B7: keyboard only: arrows and Enter to the change, a note, Approve, then Esc back out with focus on the bin', async () => {
+  const ctx = await pendingMap();
+  try {
+    await ctx.probe().goUp(1); await sleep(350);
+    const key = (name, target, extra = {}) => ctx.shell().dispatch('keydown', { key: name, target, ...extra });
+    let focused; const track = () => { for (const node of ctx.bins()) node.focus = () => { focused = node; }; };
+    track();
+    key('Home', ctx.bins()[1]);
+    assert.equal(focused.dataset.bin, 'stage:j0s0');
+    key('Enter', focused);
+    await sleep(350);
+    assert.match(ctx.crumbs(), /Stage 0$/);
+    // Tab reaches the note and the buttons (all real buttons); Enter on a button is a click.
+    const change = ctx.sheet().querySelectorAll('.bn-change')[0], why = change.querySelector('textarea');
+    assert.equal(why.tagName, 'TEXTAREA');
+    why.value = 'Keyboard'; ctx.shell().dispatch('input', { target: why });
+    const approve = change.querySelectorAll('.bn-btn').find(node => text(node) === 'Approve');
+    assert.equal(approve.tagName, 'BUTTON');
+    ctx.shell().dispatch('click', { target: approve });
+    assert.deepEqual(ctx.posts.at(-1), { type: 'decide', id: 1, status: 'approved', why: 'Keyboard' });
+    key('Escape', ctx.canvas());
+    await sleep(350);
+    assert.match(ctx.crumbs(), /Job 0$/);
+    assert.equal(ctx.bins().find(node => node.dataset.bin === 'stage:j0s0').attributes.tabindex, '0', 'focus returns to the stage');
+    assert.match(ctx.view.binsProbe().live(), /Showing/);
+  } finally { ctx.done(); }
+});
+
+// --- Describe progress, coloured pseudocode, classes from the inside ---
+test('pseudocode in colour: section keys, flow words, calls, names, types, strings, numbers, notes', () => {
+  const { pseudoTokens } = require('../src/views/bins-group');
+  const kinds = line => pseudoTokens(line).filter(token => token.kind).map(token => token.kind + ':' + token.text.trim());
+  assert.deepEqual(kinds('PURPOSE: Count model parameters.'), ['key:PURPOSE:']);
+  assert.deepEqual(kinds('- If non_embedding, subtract wpe weight'), ['flow:If', 'var:non_embedding']);
+  assert.deepEqual(kinds('- Return n_params'), ['out:Return', 'var:n_params']);
+  assert.deepEqual(kinds('Score it with model.forward(idx) on a GPTConfig'), ['fn:model.forward', 'type:GPTConfig']);
+  assert.deepEqual(kinds('config: "hello", block_size = 1024'), ['key:config', 'str:"hello"', 'var:block_size', 'op:=', 'num:1024']);
+  assert.deepEqual(kinds('  # shared tensors are tied'), ['note:# shared tensors are tied']);
+  assert.deepEqual(kinds('a band and an orange'), [], 'plain words stay plain');
+});
+
+test('Describe: the file bin shows the pseudocode being written, follows its progress, and fills in when it is saved', async () => {
+  const ctx = await deepMap();
+  try {
+    await ctx.probe().enter('stage:j0s0', { animate: false });
+    await ctx.probe().enter('step:model.py#fn0_1', { animate: false });
+    const asked = () => ctx.posts.filter(post => post.type === 'map/step').at(-1);
+    const empty = { part: 'j0', stage: 'j0s0', position: 3, rev: 1, file: 'model.py', symbol: 'fn0_1', range: [11, 18], current: false, kind: 'function', details: [], sections: [] };
+    ctx.view.receive({ type: 'map/step', req: asked().req, ...empty });
+    await sleep(5);
+    const sheet = () => ctx.root.querySelector('.bn-sheet');
+    ctx.shell().dispatch('click', { target: sheet().querySelectorAll('.bn-btn').find(node => node.dataset.bins === 'describe') });
+    assert.deepEqual(ctx.posts.at(-1), { type: 'flow', file: 'model.py', line: 11 }, 'Read writes it (one request)');
+    assert.ok(sheet().querySelector('.bn-describing'), 'the bin says it is being written');
+    assert.equal(sheet().querySelectorAll('.bn-skel').length, 10, 'with lines to come');
+    assert.match(text(sheet().querySelector('.bn-describe-status')), /^Reading model\.py · \d+ s$/);
+    ctx.view.receive({ type: 'map/describe', req: 0, file: 'model.py', phase: 'writing', words: 42 });
+    assert.match(text(sheet().querySelector('.bn-describe-status')), /^Writing the pseudocode · 42 words so far/);
+    const before = ctx.posts.length;
+    ctx.view.receive({ type: 'map/explained', req: 0, file: 'model.py' });
+    const again = ctx.posts.slice(before).find(post => post.type === 'map/step');
+    assert.ok(again, 'asks again for the step');
+    ctx.view.receive({ type: 'map/step', req: again.req, ...empty, current: true, sections: [{ title: 'fn0_1', startLine: 11, endLine: 18, pseudocode: 'PURPOSE: Count.\n- Return n' }] });
+    await sleep(5);
+    assert.equal(sheet().querySelector('.bn-describing'), null);
+    const lines = sheet().querySelectorAll('.bn-pline');
+    assert.equal(lines.length, 2);
+    assert.ok(lines.every(line => line.className.includes('bn-reveal')), 'the new lines come in one after another');
+    assert.ok(lines[0].querySelector('.bn-t-key'), 'in colour');
+    assert.match(ctx.view.binsProbe().live(), /pseudocode for model\.py is ready/);
+  } finally { ctx.done(); }
+});
+
+test('a class opens as the extension\'s Inside diagram (step through, parts, look inside), with its methods and pseudocode a click away', async () => {
+  const ctx = await deepMap();
+  try {
+    const files = ['model.py'];
+    ctx.view.receive({ type: 'map/steps', req: 0, part: 'j0', rev: 1, files, stages: {
+      j0s0: [{ position: 0, what: 'Builds the network.', symbol: 'Net', f: 0, line_start: 1, line_end: 40, kind: 'class' }, { position: 1, what: 'Counts weights.', symbol: 'count', f: 0, line_start: 10, line_end: 12, depth: 1, parent: 'model.py#Net', kind: 'method', owner: 'Net' }],
+      j0s1: [{ position: 0, what: 'Runs the network.', symbol: 'forward', f: 0, line_start: 20, line_end: 30, kind: 'method', owner: 'Net' }], j0s2: [] } });
+    await ctx.probe().enter('stage:j0s0', { animate: false });
+    await ctx.probe().enter('step:model.py#Net', { animate: false });
+    assert.ok(ctx.posts.some(post => post.type === 'map/layers' && post.part === 'j0'), 'its parts come from map/layers');
+    const box = () => ctx.root.querySelector('.bn-inside');
+    assert.ok(!box().hidden && ctx.canvas().hidden, 'the diagram replaces the bins');
+    assert.match(text(box()), /Reading the class from its code/);
+    ctx.view.receive({ type: 'map/layers', req: 0, part: 'j0', rev: 1, layers: {
+      'model.py#Net': { runs: 'forward', inputs: ['x'], outputs: ['y'], initLine: 2, layers: [{ name: 'emb', type: 'Embedding', plain: 'A lookup table.', line: 3 }, { name: 'blocks', type: 'Block', own: 'model.py#Block', line: 4 }],
+        flow: { nodes: [{ kind: 'in', name: 'x', id: 'a' }, { kind: 'part', name: 'emb', id: 'b', line: 21 }, { kind: 'part', name: 'blocks', id: 'c', line: 22 }, { kind: 'out', names: ['y'], id: 'd' }], edges: [['a', 'b'], ['b', 'c'], ['c', 'd']] } },
+      'model.py#Block': { runs: 'forward', inputs: ['x'], layers: [{ name: 'attn', type: 'Attention', plain: 'Looks back.' }], flow: { nodes: [{ kind: 'in', name: 'x', id: 'p' }, { kind: 'part', name: 'attn', id: 'q' }, { kind: 'out', names: ['x'], id: 'r' }], edges: [['p', 'q'], ['q', 'r']] } } } });
+    await sleep(10);
+    assert.equal(box().querySelectorAll('.st-inside-node').length, 4, 'the same boxes as the layered map\'s Inside view');
+    assert.ok(box().querySelectorAll('button').some(node => node.dataset.act === 'inWalk'), 'Step through');
+    assert.match(text(box()), /Inside a class/);
+    const methods = box().querySelectorAll('.bn-method').map(text);
+    assert.deepEqual(methods, ['count()', 'forward()'], 'its methods, inner and elsewhere');
+    // A part that is a class of its own opens in place (the view's own trail).
+    const look = { dataset: { act: 'inLook', ref: 'model.py#Block' }, closest: () => look };
+    box().contains = () => true;
+    ctx.shell().dispatch('click', { target: look });
+    await sleep(10);
+    assert.match(text(box()), /Attention/, 'Look inside Block');
+    // A method opens its step's file, in its own stage.
+    ctx.shell().dispatch('click', { target: box().querySelectorAll('.bn-method')[1] });
+    await sleep(60);
+    assert.match(ctx.crumbs(), /Stage 1›forward›model\.py$/);
+    assert.ok(box().hidden, 'back on the bins');
+    // Back into the class: Pseudocode opens its file.
+    await ctx.probe().goUp(1); await sleep(350);
+    await ctx.probe().enter('stage:j0s0', { animate: false });
+    await ctx.probe().enter('step:model.py#Net', { animate: false });
+    ctx.shell().dispatch('click', { target: box().querySelectorAll('.bn-btn').find(node => node.dataset.bins === 'classDoc') });
+    assert.match(ctx.crumbs(), /Net›model\.py$/, 'Pseudocode opens the class\'s file');
+  } finally { ctx.done(); }
+});
+
+test('search: names of jobs and stages here, steps through map/search; hits badge their bins; Enter goes to the hit, again to the next', async () => {
+  const ctx = await binsMap(3, { stages: 3 });
+  try {
+    const input = ctx.root.querySelector('.bn-search');
+    input.value = 'stage 1';
+    input.dispatch('input', { target: input });
+    await sleep(140);
+    const asked = ctx.posts.filter(post => post.type === 'map/search').at(-1);
+    assert.equal(asked.q, 'stage 1');
+    ctx.view.receive({ type: 'map/search', req: asked.req, q: 'stage 1', scope: 'all', rev: 1, hits: [{ part: 'j2', partName: 'Job 2', stage: 'j2s1', stageName: 'Stage 1', position: 0, what: 'Reads the input', symbol: 'read', file: 'a.py', line: 3 }] });
+    await sleep(5);
+    const options = ctx.root.querySelectorAll('.bn-result');
+    assert.equal(options.length, 4, 'three stages named "Stage 1" and one step');
+    assert.match(text(ctx.root.querySelector('.bn-counter')), /^1 of 4$/);
+    const job = key => ctx.bins().find(node => node.dataset.bin === key);
+    assert.match(text(job('job:j2')), /2 found/, 'a job counts the hits inside it');
+    input.dispatch('keydown', { key: 'Enter', target: input });
+    await sleep(200);
+    assert.equal(text(ctx.root.querySelector('.bn-crumbs')), 'System›Job 0›Stage 1', 'Enter goes to the first hit');
+    input.dispatch('keydown', { key: 'Enter', target: input });
+    await sleep(200);
+    assert.equal(text(ctx.root.querySelector('.bn-crumbs')), 'System›Job 1›Stage 1', 'again: the next one');
+    input.dispatch('keydown', { key: 'Escape', target: input });
+    assert.equal(input.value, '');
+    assert.equal(ctx.root.querySelectorAll('.bn-badge').filter(node => node.className.includes('found')).length, 0, 'Esc clears the hits');
+  } finally { ctx.done(); }
+});
+
+test('the plan on the map: the bins a plan step will change are marked up to the job, a touched stage lists the plan steps, and Open in Plan goes to the Plan tab', async () => {
+  const { mountStages } = require('../src/views/stages');
+  void mountStages;
+  const ctx = await deepMap();
+  try {
+    ctx.view.update({ layered: true, bins: true, mapped: true, repo: 'demo', rev: 1, planSig: 'p1:1' });
+    const asked = ctx.posts.filter(post => post.type === 'map/plan').at(-1);
+    assert.ok(asked, 'a moved plan signature asks for map/plan');
+    ctx.view.receive({ type: 'map/plan', req: asked.req, rev: 1, plan: { id: 'p1', goal: 'Make it faster', steps: [
+      { id: 's1', title: 'Cache the reads', change: 'Keep the last read in memory.', why: 'Fewer disk reads.', status: 'todo', file: 'model.py', startLine: 11, endLine: 18, places: [{ part: 'j0', stage: 'j0s0', position: 3, symbol: 'fn0_1' }] },
+      { id: 's2', title: 'Batch writes', change: 'Write once per batch.', status: 'todo', file: 'train.py', startLine: 1, endLine: 8, places: [{ part: 'j0', stage: 'j0s0', position: 0, symbol: 'fn0_0' }] }] } });
+    await sleep(5);
+    const marked = () => ctx.bins().filter(node => node.className.includes('willchange')).map(node => node.dataset.bin + ' ' + text(node.querySelector('.planned')));
+    assert.deepEqual(marked(), ['stage:j0s0 2 planned'], 'the stage counts both, the others none');
+    assert.match(text(ctx.root.querySelector('.bn-container')), /2 planned/, 'and the job');
+    const toggle = ctx.root.querySelector('.bn-plan-toggle');
+    assert.match(text(toggle), /Plan · 2 steps/);
+    await ctx.probe().enter('stage:j0s0', { animate: false });
+    assert.deepEqual(marked(), ['step:train.py#fn0_0 1 planned', 'step:model.py#fn0_1 1 planned']);
+    let sheet = ctx.root.querySelector('.bn-review');
+    assert.match(text(sheet), /Planned here · 2/); assert.match(text(sheet), /Cache the reads/);
+    assert.doesNotMatch(text(sheet), /Why:/, 'calm: a card shows its title, where and a line of the change');
+    ctx.shell().dispatch('toggle', { target: { dataset: { plancard: 's1' }, open: true } });
+    sheet = ctx.root.querySelector('.bn-review');
+    assert.match(text(sheet), /Why: Fewer disk reads\./, 'opened, the whole step');
+    ctx.shell().dispatch('click', { target: sheet.querySelectorAll('.bn-link').find(node => node.dataset.bins === 'openPlan') });
+    assert.deepEqual(ctx.posts.at(-1), { type: 'openPlan', step: 's1' });
+    // The Plan button: the plan on its own canvas, as the Plan tab draws it.
+    ctx.shell().dispatch('click', { target: ctx.root.querySelector('.bn-plan-toggle') });
+    const view = ctx.root.querySelector('.bn-planview');
+    assert.ok(!view.hidden && ctx.canvas().hidden, 'the plan canvas replaces the bins');
+    const files = view.querySelectorAll('.bn-pl-file').map(node => node.dataset.planfile);
+    assert.deepEqual(files.sort(), ['model.py', 'train.py']);
+    const ideas = view.querySelectorAll('.bn-pl-idea').map(text);
+    assert.deepEqual(ideas, ['Cache the reads', 'Batch writes']);
+    assert.match(text(view.querySelectorAll('.bn-pl-file').find(node => node.dataset.planfile === 'model.py')), /^1model\.py/, 'the step number on its file');
+    assert.equal(view.querySelector('.bn-pl-links').children.length, 2, 'each idea tied to its file');
+    assert.equal(view.querySelectorAll('.bn-pl-step').length, 2, 'every step beside the canvas');
+    // A file lists its own steps; Show on the map goes to the bin it changes.
+    ctx.shell().dispatch('click', { target: view.querySelectorAll('.bn-pl-file').find(node => node.dataset.planfile === 'model.py') });
+    assert.equal(ctx.root.querySelector('.bn-planview').querySelectorAll('.bn-pl-step').length, 1);
+    ctx.shell().dispatch('click', { target: ctx.root.querySelector('.bn-planview').querySelectorAll('.bn-link').find(node => node.dataset.bins === 'planShow') });
+    await sleep(80);
+    assert.ok(ctx.root.querySelector('.bn-planview').hidden, 'back on the map');
+    assert.match(ctx.crumbs(), /Stage 0›fn0_1›model\.py$/, 'at the step the plan changes');
+    assert.ok(ctx.posts.every(post => /^map\//.test(post.type) || post.type === 'openPlan' || post.type === 'layout'), 'no model calls');
+  } finally { ctx.done(); }
+});
+
+test('plan steps take your note (saved with the plan) and Generate pseudocode, shown as a diff against today\'s', async () => {
+  const ctx = await deepMap();
+  try {
+    ctx.view.update({ layered: true, bins: true, mapped: true, repo: 'demo', rev: 1, planSig: 'p1:1' });
+    const asked = () => ctx.posts.filter(post => post.type === 'map/plan').at(-1);
+    const plan = { id: 'p1', goal: 'Faster', steps: [{ id: 's1', title: 'Cache the reads', change: 'Keep the last read.', status: 'todo', file: 'model.py', startLine: 11, endLine: 18, places: [{ part: 'j0', stage: 'j0s0', position: 3, symbol: 'fn0_1' }] }] };
+    ctx.view.receive({ type: 'map/plan', req: asked().req, rev: 1, plan });
+    ctx.shell().dispatch('click', { target: ctx.root.querySelector('.bn-plan-toggle') });
+    const step = () => ctx.root.querySelector('.bn-planview').querySelectorAll('.bn-pl-step')[0];
+    ctx.shell().dispatch('toggle', { target: { dataset: { plancard: 's1' }, open: true } });
+    ctx.shell().dispatch('click', { target: step().querySelectorAll('.bn-btn').find(node => node.dataset.bins === 'planNote') });
+    const area = step().querySelector('textarea');
+    area.value = 'Only for the eval loop.';
+    ctx.shell().dispatch('input', { target: area });
+    ctx.shell().dispatch('click', { target: step().querySelectorAll('.bn-btn').find(node => node.dataset.bins === 'planNoteSave') });
+    assert.deepEqual(ctx.posts.at(-1), { type: 'planNote', step: 's1', note: 'Only for the eval loop.' });
+    assert.match(text(step().querySelector('.bn-plan-note')), /Only for the eval loop\./);
+    ctx.shell().dispatch('click', { target: step().querySelectorAll('.bn-btn').find(node => node.dataset.bins === 'planDetail') });
+    assert.deepEqual(ctx.posts.at(-1), { type: 'planDetail', step: 's1' });
+    assert.match(text(ctx.root.querySelector('.bn-plan-busy')), /Writing pseudocode for “Cache the reads”/);
+    // The panel saves it: the plan's signature moves, the view asks again and draws the diff.
+    ctx.view.update({ layered: true, bins: true, mapped: true, repo: 'demo', rev: 1, planSig: 'p1:2' });
+    ctx.view.receive({ type: 'map/plan', req: asked().req, rev: 1, plan: { ...plan, steps: [{ ...plan.steps[0], note: 'Only for the eval loop.', before: 'PURPOSE: Read it.\n- Open the file', after: 'L11 PURPOSE: Read it.\nL12 - Open the file\nL13 - Keep it for next time' }] } });
+    const lines = step().querySelectorAll('.bn-pp-line');
+    assert.equal(lines.length, 3);
+    assert.deepEqual(lines.map(node => node.className.includes('diff-add')), [false, false, true], 'the new line is marked added');
+    assert.equal(text(lines[2].querySelector('.bn-pp-src')), 'L13', 'its source line, a peek away');
+    assert.equal(text(step().querySelectorAll('.bn-btn').find(node => node.dataset.bins === 'planDetail')), 'Regenerate pseudocode');
+    assert.equal(ctx.root.querySelector('.bn-plan-busy'), null);
+  } finally { ctx.done(); }
+});
+
+test('a job\'s stage chips name their stage on hover, and a click opens that stage', async () => {
+  const ctx = await binsMap(2, { stages: 3 });
+  try {
+    const job = ctx.bins().find(node => node.dataset.bin === 'job:j1');
+    const chips = job.querySelectorAll('.bn-chip');
+    assert.equal(chips.length, 3);
+    ctx.root.querySelector('.st-bins').dispatch('pointerover', { target: chips[1] });
+    const tip = job.querySelector('.bn-chip-tip');
+    assert.equal(text(tip), 'Stage 2Stage 1', 'the hint: its number and name');
+    assert.ok(tip.className.includes('on'));
+    const { BINS_STYLE } = require('../src/views/bins-view');
+    assert.match(BINS_STYLE, /\.bn-chip:hover::before \{ opacity: 1; transform: scaleY\(2\.2\); \}/, 'it grows with a transform, not a layout change');
+    ctx.root.querySelector('.st-bins').dispatch('click', { target: chips[2] });
+    await sleep(150);
+    assert.equal(text(ctx.root.querySelector('.bn-crumbs')), 'System›Job 1›Stage 2', 'straight into that stage');
+  } finally { ctx.done(); }
+});

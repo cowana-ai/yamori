@@ -1,0 +1,13 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "strict": false,
+    "noUncheckedIndexedAccess": false,
+    "verbatimModuleSyntax": false,
+    "checkJs": false,
+    "noEmit": true,
+    "types": ["node", "vscode"]
+  },
+  "include": ["src/**/*.js", "src/**/*.d.ts", "scripts/**/*.mjs", "esbuild.mjs"],
+  "exclude": ["src/ai/validation.min.js"]
+}

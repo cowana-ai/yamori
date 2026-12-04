@@ -1,0 +1,19 @@
+Train the model
+train-loop · part training-runner
+Picks a batch, measures the error and nudges the weights.
+in: batches · out: a trained model
+
+── Steps (2) ───────────────────────────────────────────────────────────────────
+
+  train.py:116–131  get_batch
+    Grabs a random batch of text chunks.
+  train.py:231–242  get_lr  missing
+    Sets the learning rate.
+
+── Founder notes · rules for edits here ────────────────────────────────────────
+
+  Never change the learning-rate schedule without a run to compare.
+
+── Pending changes (1) ─────────────────────────────────────────────────────────
+
+  • Training now stops early when validation loss stops improving.

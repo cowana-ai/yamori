@@ -1,0 +1,56 @@
+# The `yamori` command
+
+[← Yamori](../README.md) · [MCP tools](mcp.md) · [Agents](agents.md) · [Architecture](architecture.md) · [Development](development.md)
+
+The same map and pseudocode as the extension, from a terminal. Run it with `npx yamori …`, or
+install it once with `npm i -g yamori`. It needs Node 22.13 or newer, unless you use the
+single-file binary (`brew install cowana-ai/tap/yamori`, or a file from the GitHub
+release), which has no Node requirement.
+
+```sh
+npx yamori explain src/train.py
+```
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `yamori explain <file>` | Prints the file's pseudocode: numbered blocks with their source lines (`L120–124`). `--outline` for block titles, `--line <n>` or `--symbol <name>` for one block. With no cached pseudocode it offers to generate it (costly); `--no-generate` exits 3 instead. `--provider`, `--model` and `--effort` choose the AI. |
+| `yamori stages [part]` | Lists the parts, or one part's stages in order. `--stage <id>` shows one stage: its steps, your notes (the rules for edits there) and pending changes. `--full` adds inputs, outputs and files; `--pseudocode` adds each step's pseudocode. |
+| `yamori stages generate --entry <file[:symbol]>` | Maps a part from its entry point (costly), as in `--entry main.py:run_agent`. |
+| `yamori changes` | Stage changes since your last review, newest first. `--all` for every change, `--workflow <id>`, `--limit <n>` (1–50). |
+| `yamori mcp` | Runs the MCP server on stdio for an agent: `--tools lean` (default), `editor` or `all`; `--log-file`. See [mcp.md](mcp.md). |
+| `yamori mcp install <claude\|codex\|cursor>` | Registers `npx -y yamori mcp` (the binary's own path when run from the single-file binary) with that agent, with the same code as the extension's **Connect agents**. `--print` shows the command or config and changes nothing; `--scope user\|project` for Claude Code; `--remove` unregisters it. |
+| `yamori config get [key]`, `set <key> [value]`, `path` | Reads or changes `~/.yamori/config.json`: `provider`, `model`, `effort`, `providerPaths.<claude\|codex\|cursor>`, `obsidianVault`, `sendSource`, `autoUpdate`. `set` with no value removes the key; a bad value is refused. |
+| `yamori doctor` | Checks Node (or, for the single-file binary, its built-in runtime), `node:sqlite` and whether it keeps WAL, which AI CLIs are found and signed in, Yamori's folders, and whether this project has a map. Changes nothing. |
+
+## Options for every command
+
+- `--root <dir>`: the project. By default, the project around the current folder (its git root, or the nearest `package.json`, `pyproject.toml`, `go.mod` and so on).
+- `--json`: machine output on stdout. Answers have the same shape as the matching MCP tool (`explain_file`, `list_stages`, `get_stage`, `what_changed`); errors are `{"error", "message", "hint"}`.
+- `--quiet` prints only the answer; `--verbose` logs debug lines on stderr; `--no-color` (or `NO_COLOR`) turns colors off. Text output wraps to the terminal's width (40–100 columns; 80 when piped). Piped output has no color unless `FORCE_COLOR=1`; `--json` never does.
+
+## Costly steps
+
+Only `explain` (when nothing is cached) and `stages generate` call your AI. They first say
+how many tokens they will use, as in "This will use about 12k tokens of your Claude Code
+plan. Continue? [y/N]". Without a terminal, for example in a script or CI, they stop with
+exit code 5 before running anything, unless you pass `--yes`.
+
+## Exit codes
+
+| Code | Meaning |
+|---|---|
+| 0 | Done |
+| 1 | Error (a missing file or stage, a path outside the project, …) |
+| 2 | Bad usage: an unknown command or flag, a bad value |
+| 3 | No map, or no pseudocode for the file |
+| 4 | No AI provider found, or it isn't signed in |
+| 5 | Rate limited, or a costly step wasn't confirmed |
+
+## Where things are
+
+Per-user state is in `~/.yamori` (or `$YAMORI_HOME`): `config.json`, per-project choices in
+`projects/`, the shared pseudocode cache in `cache/`, logs in `logs/`. The stage map is
+`<project>/.yamori/yamori.db`. Settings come only from these places and flags, never from
+files in the project.

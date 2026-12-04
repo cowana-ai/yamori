@@ -1,0 +1,19 @@
+[1m[36mTrain the model[39m[22m
+[2mtrain-loop · part training-runner[22m
+Picks a batch, measures the error and nudges the weights.
+[2min: batches · out: a trained model[22m
+
+[2m── Steps (2) ───────────────────────────────────────────────────────────────────[22m
+
+  [36mtrain.py:116–131[39m  [1mget_batch[22m
+    Grabs a random batch of text chunks.
+  [36mtrain.py:231–242[39m  [1mget_lr[22m  [33mmissing[39m
+    Sets the learning rate.
+
+[2m── Founder notes · rules for edits here ────────────────────────────────────────[22m
+
+  Never change the learning-rate schedule without a run to compare.
+
+[2m── Pending changes (1) ─────────────────────────────────────────────────────────[22m
+
+  [33m•[39m Training now stops early when validation loss stops improving.

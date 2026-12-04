@@ -1,0 +1,135 @@
+{
+  "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
+  "vcs": {
+    "enabled": true,
+    "clientKind": "git",
+    "useIgnoreFile": true
+  },
+  "files": {
+    "includes": [
+      "**/*.js",
+      "**/*.cjs",
+      "**/*.mjs",
+      "**/*.ts",
+      "**/*.mts",
+      "**/*.json",
+      "**/*.jsonc",
+      "!**/vendor",
+      "!**/test/fixtures",
+      "!**/dist",
+      "!.vsix-stage",
+      "!**/package.json",
+      "!**/validation.min.*",
+      "!**/assets",
+      "!**/*.d.cts",
+      "!**/test/golden"
+    ]
+  },
+  "formatter": {
+    "enabled": true,
+    "indentStyle": "space",
+    "indentWidth": 2,
+    "lineWidth": 120
+  },
+  "javascript": {
+    "formatter": {
+      "quoteStyle": "single"
+    }
+  },
+  "linter": {
+    "enabled": true,
+    "rules": {
+      "preset": "recommended"
+    }
+  },
+  "overrides": [
+    {
+      "includes": ["packages/core/src/**"],
+      "linter": {
+        "rules": {
+          "suspicious": {
+            "noConsole": {
+              "level": "error",
+              "options": {
+                "allow": ["error"]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": [
+        "packages/vscode/src/**",
+        "packages/vscode/test/**",
+        "!packages/vscode/test/package-vsix.test.js",
+        "!packages/vscode/test/bundle.test.js",
+        "!packages/vscode/test/stages-view.test.js",
+        "packages/core/src/stages/**",
+        "packages/core/src/shared/constants.ts",
+        "packages/core/src/shared/text.ts",
+        "packages/core/src/shared/tokens.ts",
+        "packages/core/src/config/user-config.ts",
+        "packages/core/test/*.test.cjs",
+        "packages/core/test/helpers/**",
+        "scripts/bench-mcp/**",
+        "packages/core/src/engine/**",
+        "packages/core/src/project/**",
+        "packages/core/src/storage/cache.cjs",
+        "!packages/vscode/src/adapters/**",
+        "!packages/vscode/test/adapters.test.js",
+        "!packages/vscode/test/helpers/storage-home.js",
+        "!packages/vscode/src/project/live-map.js",
+        "!packages/vscode/test/live-map.test.js",
+        "packages/core/src/mcp/editor-tools.cjs"
+      ],
+      "formatter": {
+        "enabled": false
+      },
+      "linter": {
+        "rules": {
+          "complexity": {
+            "noUselessLoneBlockStatements": "off",
+            "noAdjacentSpacesInRegex": "off",
+            "noUselessEscapeInRegex": "off",
+            "noExtraBooleanCast": "off",
+            "useOptionalChain": "off",
+            "noCommaOperator": "off"
+          },
+          "correctness": {
+            "noEmptyCharacterClassInRegex": "off",
+            "noUnusedFunctionParameters": "off",
+            "noUnusedVariables": "off"
+          },
+          "style": {
+            "useNodejsImportProtocol": "off",
+            "useTemplate": "off",
+            "useConst": "off",
+            "noNonNullAssertion": "off"
+          },
+          "suspicious": {
+            "noControlCharactersInRegex": "off",
+            "useIterableCallbackReturn": "off",
+            "noTemplateCurlyInString": "off",
+            "noShadowRestrictedNames": "off",
+            "noAssignInExpressions": "off",
+            "noRedundantUseStrict": "off",
+            "noPrototypeBuiltins": "off",
+            "noThenProperty": "off",
+            "noSparseArray": "off",
+            "noExplicitAny": "off",
+            "noImplicitAnyLet": "off",
+            "noNonNullAssertedOptionalChain": "off"
+          }
+        }
+      },
+      "assist": {
+        "actions": {
+          "source": {
+            "organizeImports": "off"
+          }
+        }
+      }
+    }
+  ]
+}

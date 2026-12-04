@@ -1,1 +1,2 @@
-results/
+# Transcripts quote the projects' code: commit the numbers (results.json, RESULTS.md), not raw/.
+results/*/raw/

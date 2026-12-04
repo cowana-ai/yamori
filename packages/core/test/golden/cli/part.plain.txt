@@ -1,0 +1,14 @@
+Training runner
+training-runner · train.py:main
+Trains a GPT model on your prepared data.
+
+── Stages (2) ──────────────────────────────────────────────────────────────────
+
+  1  Prepare the run  prepare-run
+     Sets up the output folder, device and random seed, then reads the prepared
+     data to count the distinct tokens.
+
+  2  Train the model  train-loop  needs update · 2 pending
+     Picks a batch, measures the error and nudges the weights.
+
+  yamori stages --stage <id> for a stage's steps and notes
