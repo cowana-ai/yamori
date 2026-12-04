@@ -113,7 +113,7 @@ An **item** (one note to patch, one commit's MST, one ranked function, one batch
 
 ### 4.2 Model
 
-Default: **Qwen3-4B Instruct, Q4_K_M**, about 2.5 GB. Offer Qwen3-8B Instruct Q4_K_M on machines with more memory. Yamori reuses Ollama or llama-server when available, and can install a verified llama.cpp runtime during setup. The model is an opt-in download: show the size, verify a checksum, cache under `~/.yamori/models/`. **Lite mode:** no model. Deterministic work still runs (stale marks, trust indicators, mechanical "this file changed" / "these tests failed" marks, the MST and nudge stores once a main agent has written to them). No drafts, no MST proposals, no survivor sentences. Repo text never leaves the machine.
+Default: **Qwen3.5-4B, Q4_K_M**, about 3.0 GB. Qwen3-4B Instruct remains available at 2.5 GB. Offer Qwen3-8B Instruct Q4_K_M on machines with more memory. Yamori reuses Ollama or llama-server when available, and can install a verified llama.cpp runtime during setup. The model is an opt-in download: show the size, verify a checksum, cache under `~/.yamori/models/`. **Lite mode:** no model. Deterministic work still runs (stale marks, trust indicators, mechanical "this file changed" / "these tests failed" marks, the MST and nudge stores once a main agent has written to them). No drafts, no MST proposals, no survivor sentences. Repo text never leaves the machine.
 
 ### 4.3 Nudges
 
@@ -214,7 +214,7 @@ All under `yamori.watcher.*`.
 |---|---|---|
 | `yamori.watcher.enabled` | `true` | Master switch for trusted mapped workspaces. |
 | `yamori.watcher.showActivity` | `true` | Activity strip, pulses, status words. Harmless if the watcher is off. |
-| `yamori.watcher.model` | `qwen3-4b` | `qwen3-4b`, `qwen3-8b`, or a BYO local model name. |
+| `yamori.watcher.model` | `qwen3.5-4b` | `qwen3.5-4b`, `qwen3-4b`, `qwen3-8b`, or a BYO local model name. |
 | `yamori.watcher.endpoint` | `auto` | `auto` (Ollama, then llama-server, then a bundled llama.cpp), or a local OpenAI-compatible URL. |
 | `yamori.watcher.mutationN` | `5` | Run workflow 3 every N commits. |
 | `yamori.watcher.mutantCap` | `40` | Max mutants per run. |

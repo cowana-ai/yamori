@@ -29,8 +29,21 @@ function clean(value: any) {
   const out: any = {};
   const connection = cleanConnection(value?.connection);
   if (connection) out.connection = connection;
+  const pseudocode = cleanPseudocodeSettings(value?.pseudocode);
+  if (pseudocode && (pseudocode.provider || pseudocode.speed !== 'default')) out.pseudocode = pseudocode;
   if (typeof value?.vaultDir === 'string' && path.isAbsolute(value.vaultDir)) out.vaultDir = value.vaultDir;
   return out;
+}
+
+type PseudocodeSettings = { provider: string; model: string; speed: 'default' | 'fast' | 'main' };
+
+function cleanPseudocodeSettings(value: unknown): PseudocodeSettings | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const { provider, model, speed } = value as Record<string, unknown>;
+  if (typeof provider !== 'string' || (provider && !PROVIDERS.includes(provider))) return undefined;
+  if (typeof model !== 'string' || (model && (!provider || !/^[a-z0-9][\w.:/@+-]{0,99}$/i.test(model)))) return undefined;
+  if (speed !== 'default' && speed !== 'fast' && speed !== 'main') return undefined;
+  return { provider, model, speed };
 }
 // A provider Yamori knows, a plain model name and a known effort. Never a program path.
 function cleanConnection(value: any) {
@@ -51,4 +64,4 @@ function writeProjectConfig(root: any, patch: any) {
   return next;
 }
 
-export { projectConfigPath, readProjectConfig, writeProjectConfig, cleanConnection, PROVIDERS };
+export { projectConfigPath, readProjectConfig, writeProjectConfig, cleanConnection, cleanPseudocodeSettings, PROVIDERS };

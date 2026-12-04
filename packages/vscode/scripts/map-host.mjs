@@ -52,6 +52,7 @@ const engine = coreReq('./src/engine/engine.cjs');
 const { createStages } = coreReq('./src/stages/controller.ts');
 const { saveWalkthrough } = coreReq('./src/stages/walkthrough.ts');
 const { createRegistry } = coreReq('./src/provider/registry.ts');
+const { configuredPath } = coreReq('./src/provider/locate.ts');
 
 // --- where the folder's pseudocode, notes and plans are ---
 const vscodeCache = (() => {
@@ -163,10 +164,10 @@ function editorCommand() {
       : 'No code editor was found. Start the map with --editor and the path to your editor command.',
   );
 }
-async function revealSource(file, line) {
+async function revealSource(file, line, isReferenceAsset = false) {
   const absolute = await fs.promises.realpath(path.resolve(root, file));
   const rel = path.relative(root, absolute);
-  if (!rel || rel === '..' || rel.startsWith('..' + path.sep) || path.isAbsolute(rel) || !entry.graph.files[file])
+  if (!rel || rel === '..' || rel.startsWith('..' + path.sep) || path.isAbsolute(rel) || (!isReferenceAsset && !entry.graph.files[file]))
     throw new Error('That source file is outside the current map.');
   const binary = editorCommand();
   await new Promise((resolve, reject) =>
@@ -187,6 +188,7 @@ const map = {
     return value;
   },
   readSource: async (_e, rel) => fs.readFileSync(path.join(root, rel), 'utf8'),
+  readConnectionsSource: async (_e, rel) => project.readInside(root, rel),
   fileUri: (_e, rel) => ({ scheme: 'file', fsPath: path.join(root, rel) }),
   isDirty: () => false,
   gitHead: async () => (await git('rev-parse', 'HEAD')) || undefined,
@@ -202,6 +204,7 @@ const map = {
       execFile('git', ['-C', root, 'merge-base', '--is-ancestor', older, newer], (error) => resolve(!error)),
     ),
   reveal: (_e, file, line) => revealSource(file, line),
+  openReferenceAsset: (_e, file) => revealSource(file, 1, true),
   openDiff: async () => notice('Diffs open in VS Code.'),
   openProposed: async () => notice('Proposed code opens in VS Code.'),
   canApplySteer: false,
@@ -213,10 +216,15 @@ const map = {
   openFlow: async (_e, rel) => {
     void describe(rel);
   },
-  walkthroughConnection: async (tier) => {
+  agentProviderPath: (provider) => configuredPath(provider).path,
+  editorWatcherOnly: true,
+  // The browser may use an isolated map store. Report the editor's default model store.
+  localAgentHome: path.join(os.homedir(), '.yamori'),
+  localAgentConfigFile: path.join(os.homedir(), '.yamori', 'config.json'),
+  walkthroughConnection: async (tier, { inspect = false } = {}) => {
     const { config, provider } = await walkthroughProviders.resolve();
     const status = await provider.status();
-    if (!status.loggedIn) throw new Error(`Sign in to ${provider.displayName}, then try again.`);
+    if (!status.loggedIn && !inspect) throw new Error(`Sign in to ${provider.displayName}, then try again.`);
     const main = { ...config, cliPath: status.path || '' };
     const fast = tier === 'cheap' ? await engine.fastModel(config.provider, main.cliPath, 'auto') : undefined;
     return { ...main, ...fast };

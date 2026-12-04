@@ -15,11 +15,15 @@ import { createStageScheduler, timing } from './scheduler.ts';
 import * as mapApi from './map-api.ts';
 import { inspectJavaScriptStep, inspectPythonStep } from './step-logic.ts';
 import { trustSummary, watcherState } from '../watch/trust.ts';
+import { catalogModel, formatBytes, installedModel, MODELS } from '../watch/models.ts';
+import { inspectLocalAgent, watchSettings } from '../watch/service.ts';
+import { systemProbe } from '../watch/gates.ts';
 import { WatchStore } from '../watch/store.ts';
 import { Questions } from '../watch/questions.ts';
 import { answerMove } from './drafted.ts';
 import { syncUpgrades } from '../watch/drafts.ts';
-import { writeProjectConfig, readProjectConfig } from '../config/user-config.ts';
+import { cleanPseudocodeSettings, writeProjectConfig, readProjectConfig } from '../config/user-config.ts';
+import { readGlobalConfig, writeGlobalConfig } from '../config/global-config.ts';
 import * as review from './review.ts';
 import { Vault, vaultRoot, allowedNotesDir } from './vault.ts';
 import * as steer from './steer.ts';
@@ -32,6 +36,8 @@ import { patchBlocks } from '../project/patch-blocks.ts';
 import project from '../project/graph.cjs';
 import engine from '../engine/engine.cjs';
 import { estimateTokens } from '../shared/tokens.ts';
+import { ValueFlow } from './value-flow.ts';
+import { Connections } from './connections.ts';
 import { cachedWalkthrough, parseWalkthrough, validateQuickWalkthrough, walkthroughSchema, walkthroughTask } from './walkthrough.ts';
 import * as branches from './branch.ts';
 import { gitRenames, reconcileMap, triageStale } from './reconcile.ts';
@@ -322,13 +328,13 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
       if (cached || full?.current && choices.length === 1) { void post('explained'); return; }
       if (!map.saveWalkthrough) throw new Error('This host cannot save the walkthrough.');
       const task = walkthroughTask(text, symbol, start, end);
-      const preferred = task.effort === 'quick' && setting('fastModel', 'auto') !== 'off' ? 'cheap' : 'main';
-      const connectionFor = map.walkthroughConnection || map.connection;
+      const profile = readProjectConfig(item.root).pseudocode;
+      const preferred = task.effort === 'quick' && useQuickWalkthrough(profile) ? 'cheap' : 'main';
       progress('reading', 'Reading the selected function');
       const run = createRun(db, { trigger: 'system.describeStep' });
       const meta = { title: symbol, owner, startLine: start, endLine: end, sourceHash, blockHash: task.blockHash };
       const write = async (tier: string) => {
-        const connection = await connectionFor(tier);
+        const connection = await walkthroughConnection(tier, profile);
         if (signal.aborted) throw new Error('The map was closed.');
         let lastUpdate = 0;
         await acquire();
@@ -364,12 +370,122 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
     } catch (error: any) { void post('describe', { error: String(error?.message || error).slice(0, 300) }); }
     finally { running.delete(key); }
   }
+  const useQuickWalkthrough = (profile: any) => profile?.speed === 'fast' || (
+    profile?.speed !== 'main' && setting('fastModel', 'auto') !== 'off'
+  );
+  async function walkthroughConnection(tier: string, profile: any, inspect = false) {
+    const base = map.walkthroughConnection || map.connection;
+    if (!profile?.provider && profile?.speed !== 'fast') return base(tier, { inspect });
+    const main = await (async () => {
+      if (!profile.provider) return base('main', { inspect });
+      const status = await engine.providerStatus(profile.provider, map.agentProviderPath?.(profile.provider) || '');
+      if (!status.ready && !inspect) throw new Error('Sign in to the selected pseudocode provider, then try again.');
+      return { provider: profile.provider, model: profile.model, cliPath: status.path || '' };
+    })();
+    const fast = tier === 'cheap' && await engine.fastModel(main.provider, main.cliPath, 'auto');
+    return { ...main, ...fast };
+  }
+
+  function saveAgentSettings(item: any, save: any) {
+    requireTrust('change agent settings');
+    if (save?.scope === 'pseudocode') {
+      const pseudocode = cleanPseudocodeSettings(save.value);
+      if (!pseudocode) throw new Error('Choose a provider and enter a valid model ID.');
+      writeProjectConfig(item.root, { pseudocode });
+    } else if (save?.scope === 'local') {
+      const old = readGlobalConfig(map.localAgentConfigFile).localAgent;
+      const { model, enabled } = save.value || {};
+      if (typeof enabled !== 'boolean' || typeof model !== 'string' || (!catalogModel(model) && old?.model !== model))
+        throw new Error('Choose an available local model setting.');
+      if (old?.model !== model || old.enabled !== enabled)
+        writeGlobalConfig({ localAgent: { model, enabled } }, map.localAgentConfigFile);
+    } else throw new Error('This agent setting is unavailable.');
+  }
+
+  async function connectionsStatus(item: any, db: any, graph: any) {
+    if (!db || db.readOnly || !graph?.files) return undefined;
+    const index: Connections = item.connections ||= new Connections(db.db, item.indexer ||= new project.Indexer());
+    const active = watcherState(db);
+    const defaults = watchSettings(readGlobalConfig(map.localAgentConfigFile).localAgent);
+    const configured = map.nativeWatchSettings?.() || defaults;
+    const mode = !trusted() ? 'restricted' : !configured.enabled ? 'off' : active.on
+      ? (active.mode === 'lite' ? 'lite' : 'active') : map.editorWatcherOnly ? 'preview' : 'inactive';
+    let activity;
+    if (mode === 'active') {
+      try {
+        const row = db.get("SELECT value FROM watch_state WHERE key = 'connection_activity'");
+        const phase = row && JSON.parse(row.value);
+        if (phase && ['queued', 'working', 'deferred', 'done', 'skipped'].includes(phase.state) && Number.isFinite(phase.at)
+          && Date.now() - phase.at < 5 * 60_000) activity = { state: phase.state, reason: phase.reason, file: path.posix.basename(String(phase.file || '')) };
+      } catch { /* A watcher may not have started a connection job yet. */ }
+    }
+    const onBattery = (await systemProbe.onAC().catch(() => undefined)) === false;
+    return { ...index.progress(graph), mode, activity, onBattery };
+  }
+
+  async function agentStatus(item: any, fresh: boolean) {
+    const profile = readProjectConfig(item.root).pseudocode;
+    const describeConnection = async () => {
+      const main = await walkthroughConnection('main', profile, true).catch(() => undefined);
+      if (!main?.provider) return undefined;
+      const quick = useQuickWalkthrough(profile) ? await walkthroughConnection('cheap', profile, true).catch(() => undefined) : undefined;
+      return { provider: main.provider, main: main.model || undefined, quick: quick?.model || undefined, fast: !!quick };
+    };
+    const localStatus = async () => {
+      const defaults = watchSettings(readGlobalConfig(map.localAgentConfigFile).localAgent);
+      const configured = map.nativeWatchSettings?.() || defaults;
+      const { runtime, gate } = await inspectLocalAgent({ ...configured, home: map.localAgentHome });
+      const db = map.editorWatcherOnly ? undefined : dbFor(item, false);
+      const mode = !trusted() ? 'restricted' : !configured.enabled ? 'off'
+        : map.editorWatcherOnly ? 'editor' : db && watcherState(db).on ? 'on' : 'inactive';
+      const models = Object.values(MODELS).map(model => ({
+        id: model.id, label: model.label, size: formatBytes(model.bytes), installed: !!installedModel(model.id, map.localAgentHome),
+      }));
+      return { mode, model: runtime.catalog?.label || runtime.model || catalogModel(configured.model)?.label || configured.model,
+        runtime: runtime.kind, gate, models, defaults: { model: defaults.model, enabled: defaults.enabled },
+        editorOverride: configured.model !== defaults.model || configured.enabled !== defaults.enabled };
+    };
+    const [pseudocode, local, providers, connections] = await Promise.all([
+      describeConnection(),
+      localStatus().catch(() => undefined),
+      Promise.all(Object.entries(engine.PROVIDERS).map(async ([id, label]) => {
+        const status = await engine.providerStatus(id, map.agentProviderPath?.(id) || '', { fresh }).catch(() => undefined);
+        const state = !status ? 'unknown' : !status.installed ? 'missing' : status.signedIn === true ? 'ready'
+          : status.signedIn === false ? 'signedOut' : 'unknown';
+        return { id, label, state };
+      })),
+      connectionsStatus(item, dbFor(item, false), item.entry.graph).catch(() => undefined),
+    ]);
+    return { pseudocode, profile, providers, local, connections, editable: trusted() };
+  }
+  // The notes only preview files that were matched to a verified relationship in this map.
+  const assetPath = (file: unknown): file is string => typeof file === 'string' && file.length <= 520 &&
+    !/[\\:\x00]/.test(file) && file.split('/').every(segment => segment && !segment.startsWith('.') && !EXCLUDED_DIRS.includes(segment));
+  async function referenceAsset(root: string, file: string) {
+    if (!assetPath(file)) throw new Error('That file is outside this map.');
+    const [realRoot, realFile] = await Promise.all([fs.promises.realpath(root), fs.promises.realpath(path.join(root, file))]);
+    const rel = path.relative(realRoot, realFile);
+    if (path.isAbsolute(rel) || !assetPath(rel.split(path.sep).join('/')) || !(await fs.promises.stat(realFile)).isFile())
+      throw new Error('That file is outside this map.');
+    return realFile;
+  }
+
   // Map requests read one layer at a time. Describe is an explicit write for one step.
   async function mapRequest(item: any, value: any) {
     const kind = String(value.type).slice(4), req = Number(value.req) || 0;
     const reply = (payload: any) => item.host && void item.host.postMessage({ type: 'map/' + kind, req, ...payload });
     try {
+      if (kind === 'agents') {
+        let saved: string | undefined, saveError: string | undefined;
+        if (value.save) {
+          try { saveAgentSettings(item, value.save); saved = value.save.scope; }
+          catch (error: any) { saveError = error.code ? 'Couldn’t write agent settings. Check the Yamori user folder and try again.' : error.message; }
+        }
+        reply({ ...await agentStatus(item, value.fresh === true), saved, saveError });
+        return;
+      }
       const db = dbFor(item, false), graph = item.entry.graph || { files: {} };
+      if (kind === 'connectionsStatus') { reply({ progress: await connectionsStatus(item, db, graph) }); return; }
       if (!db) { reply({ part: undefined, parts: [], stages: [], rev: 0 }); return; }
       const part = typeof value.part === 'string' && db.workflow(value.part) ? value.part : item.workflowId;
       const linksFor = async (id: any) => { await callLinks(item, id).catch(() => {}); return item.callLinks?.[id] || {}; };
@@ -399,6 +515,117 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
         case 'describeStep':
           if (bins()) await describeWalkthrough(item, value);
           return;
+        case 'valueFlow': {
+          const step = bins() && part && db.steps(part, String(value.stage || '')).find((row: any) => row.position === Number(value.position));
+          if (!step || !step.line_start) { reply({ status: 'unsupported' }); return; }
+          const flow: ValueFlow = item.valueFlow ||= new ValueFlow(item.indexer ||= new project.Indexer());
+          const textOf = (file: string) => map.readSource(item.entry, file);
+          reply(await flow.ask(graph, { file: step.file, symbol: step.symbol, line: step.line_start }, textOf, {
+            ...(typeof value.target === 'string' ? { target: value.target.slice(0, 2048) } : {}),
+            ...(typeof value.evidence === 'string' ? { evidence: value.evidence.slice(0, 2048) } : {}),
+            ...(Number.isSafeInteger(value.start) ? { start: value.start } : {}),
+            ...(Number.isSafeInteger(value.end) ? { end: value.end } : {}),
+            full: value.full === true,
+          }));
+          return;
+        }
+        case 'connectionReferences':
+        case 'connections': {
+          const step = bins() && part && db.steps(part, String(value.stage || '')).find((row: any) => row.position === Number(value.position));
+          if (!step?.line_start || db.readOnly) { reply({ status: 'unavailable' }); return; }
+          const connections: Connections = item.connections ||= new Connections(db.db, item.indexer ||= new project.Indexer());
+          const textOf = (file: string) => (map.readConnectionsSource || map.readSource)(item.entry, file);
+          const end = step.line_end || definitions(graph, step.file).find(def => def.name === step.symbol && def.start === step.line_start)?.end || step.line_start;
+          const related = await connections.forStep(graph, { file: step.file, symbol: step.symbol, line: step.line_start, end }, textOf,
+            typeof value.name === 'string' ? value.name.slice(0, 160) : '');
+          if (kind === 'connectionReferences') {
+            const edge = related.find(link => link.id === value.edge && link.kind !== 'import');
+            if (!edge) { reply({ status: 'changed' }); return; }
+            const links = await linksFor(part);
+            await connections.describeCalls(graph, [edge], textOf);
+            type MappedAsset = { pattern: string; where?: string; examples?: string[]; reads?: string[]; at?: { file: string; line: number }[] };
+            const records: MappedAsset[] = Array.isArray(links.data) ? links.data : [];
+            const asset = (file: string, access: 'read' | 'write') => ({ file, access });
+            const fileRefs = (rows: MappedAsset[], access: 'read' | 'write') =>
+              [...new Map(rows.flatMap(row => (row.examples || []).filter(assetPath)
+                .map((file: string) => [file, asset(file, access)] as const))).values()].slice(0, 4);
+            let inputs: { name: string; binding: { file: string; line: number; end: number }; origins: { file: string; symbol: string; line: number; returnSites: { file: string; line: number; end: number }[] }[]; complete: boolean }[] = [];
+            if ((edge.kind === 'call' || edge.kind === 'caller') && edge.callName) {
+              const site = edge.sites[edge.kind === 'call' ? 0 : 1];
+              const def = site && definitions(graph, site.file).find(def => def.name === site.symbol && def.start <= site.line && def.end >= site.line);
+              if (site && def) {
+                const flow: ValueFlow = item.valueFlow ||= new ValueFlow(item.indexer ||= new project.Indexer());
+                inputs = await flow.noteReferences(graph, { entry: { file: site.file, symbol: def.name, line: def.start }, name: edge.callName, line: site.line }, textOf,
+                  async (entry) => {
+                    const links = await connections.forStep(graph, { ...entry, end: entry.line }, textOf);
+                    return links.flatMap(link => {
+                      const caller = link.kind === 'caller' && link.sites[1];
+                      const def = caller && definitions(graph, caller.file).find(def => def.name === caller.symbol && def.start <= caller.line && def.end >= caller.line);
+                      return caller && def && link.callName ? [{ entry: { file: caller.file, symbol: def.name, line: def.start }, name: link.callName, line: caller.line }] : [];
+                    });
+                  });
+              }
+            }
+            const values = inputs.map(input => {
+              const fromReturn = (row: MappedAsset) => input.origins.some(origin =>
+                row.reads?.includes(origin.file + '#' + origin.symbol) &&
+                row.at?.some(access => origin.returnSites.some(site => site.file === access.file && site.line <= access.line && site.end >= access.line)));
+              const assets = fileRefs(records.filter(fromReturn), 'read');
+              const origins = input.origins.map(({ file, symbol, line }) => ({ file, symbol, line }));
+              return { ...input, origins, assets };
+            });
+            const direct = edge.work?.files || (edge.sharedFile ? [{ path: edge.sharedFile.path, access: edge.sharedFile.first }] : []);
+            const files = [...new Map(direct.flatMap(({ path: file, access }) => {
+              const mapped = fileRefs(records.filter(row => row.pattern === file || row.where === file), access);
+              return [...mapped, ...(assetPath(file) ? [asset(file, access)] : [])];
+            }).map(ref => [ref.file, ref])).values()].slice(0, 6);
+            const candidates = [...new Set([...files, ...values.flatMap(input => input.assets)].map(ref => ref.file))];
+            const available = new Set((await Promise.all(candidates.map(file => referenceAsset(item.root, file).then(() => file, () => undefined))))
+              .filter((file): file is string => !!file));
+            const verified = (refs: typeof files) => refs.filter(ref => available.has(ref.file));
+            item.noteAssets ||= new Map();
+            if (item.noteAssets.size >= 24) item.noteAssets.delete(item.noteAssets.keys().next().value);
+            item.noteAssets.set(part + '|' + edge.id, available);
+            reply({ status: 'found', values: values.map(input => ({ ...input, assets: verified(input.assets) })), files: verified(files) });
+            return;
+          }
+          if (typeof value.edge === 'string') {
+            const edge = related.find(link => link.id === value.edge);
+            const source = edge && await connections.evidence(edge, graph, textOf);
+            reply(source ? { status: 'found', source } : { status: 'changed' });
+          } else {
+            await connections.describeCalls(graph, related, textOf);
+            reply({ status: 'found', related });
+            const links = related.filter(link => link.kind !== 'import');
+            const preferred = links.find(link => link.id === value.prefer) || links[0];
+            if (preferred && !preferred.annotation?.story && trusted()) map.focusCanvasConnection?.(item.entry, preferred);
+          }
+          return;
+        }
+        case 'connectionAsset': {
+          const file = value.file;
+          if (!item.noteAssets?.get(part + '|' + value.edge)?.has(file) || !assetPath(file)) { reply({ status: 'missing' }); return; }
+          const real = await referenceAsset(item.root, file);
+          if (value.open === true) {
+            if (!map.openReferenceAsset) { reply({ status: 'unavailable' }); return; }
+            await map.openReferenceAsset(item.entry, file, real);
+            reply({ status: 'opened' });
+            return;
+          }
+          if (!/\.(?:md|mdx|markdown|txt|json|jsonl|csv|tsv|yaml|yml|toml|xml|rst)$/i.test(file)) {
+            reply({ status: 'found', file });
+            return;
+          }
+          const handle = await fs.promises.open(real, 'r');
+          try {
+            const bytes = Buffer.alloc(8193);
+            const { bytesRead } = await handle.read(bytes, 0, bytes.length, 0);
+            const text = bytes.toString('utf8', 0, Math.min(bytesRead, 8192));
+            const lines = text.split(/\r?\n/);
+            reply({ status: 'found', file, text: lines.slice(0, 34).join('\n'), truncated: bytesRead > 8192 || lines.length > 34 });
+          } finally { await handle.close(); }
+          return;
+        }
         case 'source':
         case 'sourceEditor': {
           const step = bins() && part && db.steps(part, String(value.stage || '')).find((row: any) => row.position === Number(value.position));

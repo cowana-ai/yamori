@@ -38,6 +38,16 @@ export function watchSettings(raw: Partial<Record<keyof WatchSettings, unknown>>
   };
 }
 
+/** Read model availability and machine readiness without starting a model server. */
+export async function inspectLocalAgent(options: { model?: string; endpoint?: string; home?: string } = {}) {
+  const runtime = await detectRuntime(options);
+  const gate = runtime.kind === 'lite' ? undefined : await checkGates(undefined, {
+    cpuSampleMs: 1000,
+    modelMemory: runtime.memory,
+  });
+  return { runtime, gate };
+}
+
 export type Acquired =
   | { kind: 'lite'; reason: string }
   | { kind: 'deferred'; gate: GateResult }

@@ -19,13 +19,14 @@ function fakeApi(values = {}, answers = []) {
 const { MODELS } = require('yamori/internal/watch/models');
 const { runtimeArchive } = require('yamori/internal/watch/runtime-install');
 const plan = {
-  runtime: { kind: 'lite', reason: 'Qwen3-4B is not downloaded.' },
-  modelDownload: MODELS['qwen3-4b'],
+  runtime: { kind: 'lite', reason: 'Qwen3.5-4B is not downloaded.' },
+  modelDownload: MODELS['qwen3.5-4b'],
   runtimeDownload: runtimeArchive('darwin', 'arm64')
 };
 
 test('watcher settings are on by default and read from yamori.watcher.*', () => {
-  assert.deepEqual(readSettings(fakeApi()), { enabled: true, showActivity: true, model: 'qwen3-4b', endpoint: 'auto', mutationN: 5, mutantCap: 40, maxSteps: 8 });
+  assert.deepEqual(readSettings(fakeApi()), { enabled: true, showActivity: true, model: 'qwen3.5-4b', endpoint: 'auto', mutationN: 5, mutantCap: 40, maxSteps: 8 });
+  assert.equal(readSettings(fakeApi({ model: 'qwen3-4b' })).model, 'qwen3-4b');
   assert.equal(readSettings(fakeApi({ enabled: false, maxSteps: 4 })).enabled, false);
   assert.equal(readSettings(fakeApi({ maxSteps: 4 })).maxSteps, 4);
 });
@@ -36,7 +37,7 @@ test('setup shows both downloads and starts only after you agree', async () => {
   const planSetup = async () => plan;
   const declined = fakeApi({}, ['Not now']);
   await setup(declined, { planSetup, install });
-  assert.match(declined.shown[0].message, /llama.cpp runtime \(17 MB\).*Qwen3-4B.*2\.5 GB/);
+  assert.match(declined.shown[0].message, /llama.cpp runtime \(17 MB\).*Qwen3\.5-4B.*3\.0 GB/);
   assert.deepEqual(declined.shown[0].items, ['Download', 'Not now']);
   assert.deepEqual(installs, []);
 

@@ -3,6 +3,7 @@
 // logged out, 5 rate limited or declined.
 import { Command, CommanderError, InvalidArgumentError, Option } from 'commander';
 import { VERSION } from '../paths.ts';
+import { DEFAULT_MODEL, MODELS } from '../watch/models.ts';
 import { configGet, configPath, configSet } from './config.ts';
 import { doctorCommand } from './doctor.ts';
 import { explainCommand } from './explain.ts';
@@ -14,6 +15,9 @@ import { watchSetup, watchStatus } from './watch.ts';
 
 const PROVIDERS = ['claude', 'codex', 'cursor'];
 const EFFORTS = ['low', 'medium', 'high'];
+const WATCH_MODELS =
+  [DEFAULT_MODEL + ' (default)', ...Object.keys(MODELS).filter((model) => model !== DEFAULT_MODEL)].join(', ') +
+  ', or your own .gguf in ~/.yamori/models';
 
 const positive = (value: string): number => {
   const number = Number(value);
@@ -211,13 +215,13 @@ export function buildProgram(streams: Streams, done: (code: number) => void): Co
   watch
     .command('status')
     .description('which local runtime and model the agent would use, and whether the machine is free')
-    .option('--model <name>', 'qwen3-4b (default), qwen3-8b, or your own .gguf in ~/.yamori/models')
+    .option('--model <name>', WATCH_MODELS)
     .option('--endpoint <url>', 'auto (default) or a server on this machine')
     .action(action((io, _global, options) => watchStatus(options as never, io)));
   watch
     .command('setup')
     .description('set up the local runtime and model after you agree to the download')
-    .option('--model <name>', 'qwen3-4b (default), qwen3-8b, or your own .gguf in ~/.yamori/models')
+    .option('--model <name>', WATCH_MODELS)
     .option('--endpoint <url>', 'auto (default) or a server on this machine')
     .option('--yes', 'agree to the download without asking')
     .action(action((io, _global, options) => watchSetup(options as never, io)));

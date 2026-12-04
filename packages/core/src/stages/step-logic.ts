@@ -116,7 +116,7 @@ export function inspectPythonStep(root: SyntaxNode, file: string, symbol: string
 const JS_FUNCTION = /^(?:function_declaration|function_expression|generator_function_declaration|method_definition|arrow_function)$/;
 const JS_REFERENCE = /^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*$/;
 
-function referenceLabel(ref: string) {
+export function referenceLabel(ref: string) {
   return words(ref.split('.').slice(-2).join(' ').replace(/([a-z\d])([A-Z])/g, '$1 $2').toLowerCase());
 }
 

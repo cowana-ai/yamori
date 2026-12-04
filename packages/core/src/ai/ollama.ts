@@ -147,6 +147,7 @@ export async function chatOllama(
     model,
     tools,
     temperature = 0,
+    think,
     signal,
     timeout = 300000,
     base = OLLAMA_ENDPOINT,
@@ -156,6 +157,7 @@ export async function chatOllama(
     model: string;
     tools?: ToolSpec[];
     temperature?: number;
+    think?: boolean;
     signal?: AbortSignal;
     timeout?: number;
     base?: string;
@@ -169,6 +171,7 @@ export async function chatOllama(
     // A JSON format constrains every token, which would also forbid a tool call.
     ...(schema && !tools?.length ? { format: schema } : {}),
     stream: false,
+    ...(think === undefined ? {} : { think }),
     options: { temperature },
   });
   const raw = typeof reply?.message?.content === 'string' ? reply.message.content : '';
@@ -202,6 +205,7 @@ export async function requestOllama(
     model: preferred = '',
     signal,
     temperature = 0,
+    think,
     timeout,
     base = OLLAMA_ENDPOINT,
   }: {
@@ -210,6 +214,7 @@ export async function requestOllama(
     model?: string;
     signal?: AbortSignal;
     temperature?: number;
+    think?: boolean;
     timeout?: number;
     base?: string;
   },
@@ -223,6 +228,7 @@ export async function requestOllama(
       schema,
       model,
       temperature,
+      ...(think === undefined ? {} : { think }),
       ...(timeout ? { timeout } : {}),
       ...(signal ? { signal } : {}),
       base,

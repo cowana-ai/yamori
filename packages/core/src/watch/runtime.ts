@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import { homeDir } from '../paths.ts';
-import { type CatalogModel, catalogModel, DEFAULT_MODEL, installedModel } from './models.ts';
+import { type CatalogModel, catalogModel, DEFAULT_MODEL, installedModel, MODELS } from './models.ts';
 import { managedLlamaServer } from './runtime-install.ts';
 
 export const OLLAMA_URL = 'http://127.0.0.1:11434';
@@ -85,6 +85,21 @@ async function getJSON(fetcher: typeof globalThis.fetch, url: string, timeout = 
   return response.json();
 }
 
+// Match Qwen family and size exactly. Ollama tags and llama-server IDs
+// may add a namespace, quantization suffix, or GGUF file extension.
+function servesModel(name: string, wanted: string): boolean {
+  if (name === wanted || name === wanted + ':latest') return true;
+  if (!catalogModel(wanted)) return false;
+  const variant = (id: string) => /^(qwen3(?:\.5)?)[-:](\d+b)(?=$|[-:._])/i.exec(id.split(/[\\/]/).at(-1) || '');
+  const actual = variant(name),
+    expected = variant(wanted);
+  return !!actual && actual[1]?.toLowerCase() === expected?.[1] && actual[2]?.toLowerCase() === expected?.[2];
+}
+
+function modelProfile(model: string): CatalogModel | undefined {
+  return Object.values(MODELS).find((entry) => servesModel(model, entry.id));
+}
+
 // Ollama: the wanted model if it is pulled (a catalog id matches qwen3 of that size),
 // else none. Capabilities say whether it calls tools.
 async function ollama(fetcher: typeof globalThis.fetch, base: string, wanted: string): Promise<Runtime | undefined> {
@@ -97,11 +112,10 @@ async function ollama(fetcher: typeof globalThis.fetch, base: string, wanted: st
   const names: string[] = (Array.isArray(tags?.models) ? tags.models : [])
     .filter((item: Reply) => item && !item.remote_host && !item.remote_model)
     .map((item: Reply) => item.model || item.name)
-    .filter((name: unknown) => typeof name === 'string' && !/[:-]cloud$/i.test(name) && !/embed/i.test(name));
-  const size = /^qwen3-(\d+)b$/.exec(wanted)?.[1];
-  const pick = size
-    ? names.find((name) => new RegExp(`^qwen3[^/]*[:-]${size}b`, 'i').test(name))
-    : names.find((name) => name === wanted || name === `${wanted}:latest`);
+    .filter(
+      (name: unknown) => typeof name === 'string' && !/(?:^|[:-])cloud(?:$|[:-])/i.test(name) && !/embed/i.test(name),
+    );
+  const pick = names.find((name) => servesModel(name, wanted));
   if (!pick) return undefined;
   let tools: boolean | undefined;
   try {
@@ -117,15 +131,33 @@ async function ollama(fetcher: typeof globalThis.fetch, base: string, wanted: st
   } catch {
     /* Capabilities unknown: the first try tells. */
   }
-  return { kind: 'ollama', url: base, model: pick, ...(tools === undefined ? {} : { tools }) };
+  const catalog = modelProfile(pick);
+  return {
+    kind: 'ollama',
+    url: base,
+    model: pick,
+    ...(catalog?.template ? { catalog } : {}),
+    ...(tools === undefined ? {} : { tools }),
+  };
 }
 
 // An OpenAI-compatible server already running (llama-server, Hermes Agent's, LM Studio…).
-async function openAI(fetcher: typeof globalThis.fetch, base: string): Promise<Runtime | undefined> {
+async function openAI(
+  fetcher: typeof globalThis.fetch,
+  base: string,
+  wanted: string,
+  allowOtherModel: boolean,
+): Promise<Runtime | undefined> {
   try {
-    const models = await getJSON(fetcher, `${base.replace(/\/v1\/?$/, '')}/v1/models`);
-    const id = models?.data?.[0]?.id;
-    return typeof id === 'string' ? { kind: 'llama-server', url: base.replace(/\/v1\/?$/, ''), model: id } : undefined;
+    const url = base.replace(/\/v1\/?$/, '');
+    const models = await getJSON(fetcher, `${url}/v1/models`);
+    const ids = (Array.isArray(models?.data) ? models.data : [])
+      .map((entry: Reply) => entry?.id)
+      .filter((id: unknown): id is string => typeof id === 'string' && !!id);
+    const model = ids.find((id: string) => servesModel(id, wanted)) ?? (allowOtherModel ? ids[0] : undefined);
+    if (!model) return undefined;
+    const catalog = modelProfile(model);
+    return { kind: 'llama-server', url, model, ...(catalog?.template ? { catalog } : {}) };
   } catch {
     return undefined;
   }
@@ -142,10 +174,12 @@ export async function detectRuntime(options: DetectOptions = {}): Promise<Runtim
     const base = endpoint.replace(/\/+$/, '');
     return (
       (await ollama(fetcher, base, wanted)) ??
-      (await openAI(fetcher, base)) ?? { kind: 'lite', reason: `Nothing answers at ${base}.` }
+      (await openAI(fetcher, base, wanted, true)) ?? { kind: 'lite', reason: `Nothing answers at ${base}.` }
     );
   }
-  const running = (await ollama(fetcher, OLLAMA_URL, wanted)) ?? (await openAI(fetcher, LLAMA_SERVER_URL));
+  const running =
+    (await ollama(fetcher, OLLAMA_URL, wanted)) ??
+    (await openAI(fetcher, LLAMA_SERVER_URL, wanted, !catalogModel(wanted)));
   if (running) return running;
   const model = installedModel(wanted, home);
   const binary = findLlamaServer(home, options.which);

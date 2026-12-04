@@ -141,6 +141,62 @@ async function binsMap(jobs, { webState, stages = 5 } = {}) {
   return { ...ctx, parts, system, bins, probe };
 }
 
+test('Agent settings shows readiness and saves project and local preferences separately', async () => {
+  const ctx = await binsMap(2);
+  try {
+    const shell = ctx.root.querySelector('.st-bins');
+    const panel = ctx.root.querySelector('#bn-agents-panel');
+    const button = action => shell.querySelectorAll('button').find(node => node.dataset.bins === action);
+    const click = action => shell.dispatch('click', { target: button(action) });
+    assert.equal(panel.hidden, true);
+    assert.ok(!ctx.posts.some(post => post.type === 'map/agents'));
+    click('agentsToggle');
+    assert.equal(panel.hidden, false);
+    const request = ctx.posts.at(-1);
+    assert.equal(request.type, 'map/agents');
+    assert.match(text(panel), /Checking agent status/);
+    const status = { pseudocode: { provider: 'claude', quick: 'haiku' }, providers: [
+      { id: 'claude', label: 'Claude Code', state: 'ready' }, { id: 'codex', label: 'Codex', state: 'ready' },
+      { id: 'cursor', label: 'Cursor', state: 'missing' },
+    ], connections: { checkedFiles: 14, eligibleFiles: 36, mode: 'preview', onBattery: true, notesSaved: 0 },
+    local: { model: 'Qwen3.5-4B (Q4_K_M)', runtime: 'bundled', mode: 'editor', gate: { ok: false, reason: 'battery' },
+      defaults: { enabled: true, model: 'qwen3.5-4b' }, models: [{ id: 'qwen3.5-4b', label: 'Qwen3.5-4B (Q4_K_M)', installed: true, size: '3.0 GB' }] } };
+    ctx.view.receive({ type: 'map/agents', req: request.req, ...status });
+    assert.match(text(panel), /Claude Code · Signed in.*Codex · Signed in.*Cursor · CLI unavailable.*Haiku.*CLI default/);
+    assert.match(text(panel), /Qwen3\.5-4B.*Waiting for AC power/);
+    assert.match(text(panel), /Canvas note activity.*Background notes run in the editor.*14 of 36 supported files.*No connection notes saved yet/);
+    assert.match(text(panel), /Runs without AI.*Rules and Value flow/);
+    const provider = panel.querySelector('#bn-agent-provider');
+    provider.value = 'codex';
+    panel.querySelector('#bn-agent-speed').value = 'main';
+    shell.dispatch('change', { target: provider });
+    panel.querySelector('#bn-agent-model').value = 'codex-test';
+    panel.querySelector('#bn-agent-local-model').value = 'qwen3.5-4b';
+    const enabled = panel.querySelector('#bn-agent-enabled');
+    enabled.checked = false;
+    shell.dispatch('change', { target: enabled });
+    shell.dispatch('submit', { target: provider.closest('form') });
+    const saved = ctx.posts.at(-1);
+    assert.deepEqual(saved.save, { scope: 'pseudocode', value: { provider: 'codex', model: 'codex-test', speed: 'main' } });
+    ctx.view.receive({ type: 'map/agents', req: saved.req, ...status, saved: 'pseudocode', profile: saved.save.value });
+    assert.match(text(panel), /Pseudocode settings saved/);
+    shell.dispatch('submit', { target: panel.querySelector('#bn-agent-enabled').closest('form') });
+    const localSave = ctx.posts.at(-1);
+    assert.deepEqual(localSave.save, { scope: 'local', value: { model: 'qwen3.5-4b', enabled: false } });
+    ctx.view.receive({ type: 'map/agents', req: localSave.req, ...status, profile: saved.save.value, saved: 'local',
+      local: { ...status.local, mode: 'off', defaults: localSave.save.value } });
+    assert.match(text(panel), /Yamori’s defaults saved.*Watcher off/);
+    click('agentsRefresh');
+    assert.equal(ctx.posts.at(-1).fresh, true);
+    ctx.view.receive({ type: 'map/agents', req: request.req, error: 'old error' });
+    assert.doesNotMatch(text(panel), /Couldn’t check agent status/);
+    shell.dispatch('keydown', { target: button('agentsClose'), key: 'Escape' });
+    assert.equal(panel.hidden, true);
+    assert.equal(button('agentsToggle').getAttribute('aria-expanded'), 'false');
+    assert.ok(ctx.posts.every(post => /^map\//.test(post.type) && post.type !== 'map/describeStep'));
+  } finally { ctx.done(); }
+});
+
 test('Map health: per part, how much code is on the map and whether it matches the code; gaps peek at the code; Map the rest remaps; job cards say when code is missing', async () => {
   const ctx = await binsMap(3);
   try {
@@ -1573,6 +1629,252 @@ test('a suggested stage move: the reason under it, Move it / Keep it here, no As
   } finally { ctx.done(); }
 });
 
+test('Yamori walks to a note with a six-pose gait and stops when motion is reduced', async () => {
+  const ctx = await deepMap();
+  try {
+    await ctx.probe().enter('stage:j0s0', { animate: false });
+    const layer = ctx.root.querySelector('.bn-yamori');
+    const note = layer.querySelector('#bn-yamori-pin');
+    const dock = layer.querySelector('.bn-yamori-dock').querySelector('.bn-yamori-gecko');
+    const traveller = layer.querySelector('.bn-yamori-traveller');
+    const actions = [];
+    const animate = (frames, options) => {
+      const animation = { frames, options, cancelled: false, cancel() { this.cancelled = true; } };
+      actions.push(animation);
+      return animation;
+    };
+    dock.getBoundingClientRect = () => ({ left: 760, top: 540, width: 30, height: 23 });
+    note.getBoundingClientRect = () => ({ left: 420, top: 180, width: 282, height: 160 });
+    traveller.animate = animate;
+    traveller.querySelector('.bn-yamori-gecko').animate = animate;
+
+    await ctx.probe().enter('step:model.py#fn0_1', { animate: false });
+    const req = ctx.posts.findLast(post => post.type === 'map/connections');
+    ctx.view.receive({ type: 'map/connections', req: req.req, status: 'found', related: [
+      { id: 'a', kind: 'fallback', title: 'fn0_2', detail: 'Same fallback', related: 'train.py' },
+    ] });
+    assert.equal(traveller.hidden, false);
+    assert.ok(layer.classList.contains('is-visiting'));
+    const [motion, sprite] = actions;
+    assert.ok(motion.frames.some(frame => frame.transform.startsWith('translate3d(435px,161px,0)')));
+    assert.deepEqual(motion.frames[0].transform, motion.frames.at(-1).transform, 'it returns to the dock');
+    assert.ok(motion.options.duration >= 4500, 'the across-canvas walk has time for visible footfalls');
+    const walkingPoses = new Set(sprite.frames.map(frame => frame.backgroundPosition));
+    assert.equal(walkingPoses.size, 8, 'rest, six walking poses, and the blink are all shown');
+    assert.ok(walkingPoses.has('100% 0'), 'the arrival includes the blink pose');
+    assert.equal(sprite.options.duration, motion.options.duration);
+    motion.onfinish();
+    assert.equal(traveller.hidden, true);
+    assert.ok(!layer.classList.contains('is-visiting'));
+
+    const button = layer.querySelector('.bn-yamori-dock').querySelector('button');
+    ctx.click(button);
+    ctx.click(button);
+    assert.equal(traveller.hidden, false);
+    ctx.view.receive(working({ kind: 'connection', reduceMotion: true }));
+    assert.equal(traveller.hidden, true);
+    assert.ok(actions.slice(-2).every(animation => animation.cancelled));
+    assert.equal(actions.length, 4, 'reduced motion does not start another visit');
+    assert.equal(note.hidden, false, 'the note remains available');
+  } finally { ctx.done(); }
+});
+
+test('Yamori pins a verified link on the graph and keeps its own title, evidence and position', async () => {
+  let persisted = {};
+  const ctx = await deepMap({ webState: { get: () => persisted, set: value => { persisted = value; } } });
+  try {
+    await ctx.probe().enter('stage:j0s0', { animate: false });
+    const button = (what, field, value) => ctx.root.querySelectorAll('button').find(node =>
+      node.dataset.bins === what && (!field || node.dataset[field] === value));
+    const pinned = () => ctx.root.querySelector('#bn-yamori-pin');
+    const noteButton = () => button('connectionsOpen', 'key', 'step:model.py#fn0_1');
+    await until(noteButton);
+    ctx.click(noteButton());
+    const req = ctx.posts.at(-1);
+    assert.equal(req.type, 'map/connections');
+    assert.equal(req.position, 3);
+    assert.equal(ctx.probe().path.at(-1), 'stage:j0s0', 'opens on the graph without entering a step');
+    const related = [
+      { id: 'a', kind: 'fallback', title: 'fn0_2', detail: 'Same fallback', overview: 'Both choose the canvas theme.', related: 'train.py' },
+      { id: 'b', kind: 'import', title: 'Imports theme.mjs', detail: 'Import in export.mjs.', related: 'theme.mjs' },
+      { id: 'c', kind: 'caller', title: 'create_mcp_server', detail: 'This function calls register_mcp_prompts.', related: 'server.py',
+        sites: [{ file: 'prompts.py', symbol: 'register_mcp_prompts' }, { file: 'server.py', symbol: 'create_mcp_server' }],
+        handoff: { inputs: ['mcp'] }, work: { files: [], prompts: ['drafting_workflow'], tools: [] } },
+    ];
+    ctx.view.receive({ type: 'map/connections', req: req.req, status: 'found', related });
+    assert.match(text(pinned()), /Makes the same choice.*Both places try the first value first.*they use the backup value instead.*1 \/ 2/);
+    assert.doesNotMatch(text(pinned()), /Imports theme\.mjs|Pinned by Yamori|each make that choice on their own/);
+    assert.ok(ctx.root.querySelector('.bn-yamori-edge').getAttribute('d'), 'the verified relationship has a line to the other visible step');
+    const handle = pinned().querySelector('.bn-yamori-handle');
+    const x = parseFloat(pinned().style.left), initialPath = ctx.root.querySelector('.bn-yamori-trail').querySelectorAll('path')[1].getAttribute('d');
+    handle.dispatch('pointerdown', { clientX: 720, clientY: 150, pointerId: 7 });
+    handle.dispatch('pointermove', { clientX: 565, clientY: 190, pointerId: 7 });
+    handle.dispatch('pointerup', { clientX: 565, clientY: 190, pointerId: 7 });
+    const moved = parseFloat(pinned().style.left);
+    assert.equal(moved, x - 155);
+    assert.notEqual(ctx.root.querySelector('.bn-yamori-trail').querySelectorAll('path')[1].getAttribute('d'), initialPath);
+    assert.ok(persisted.bins.yamoriPins.a.x < 1, 'drag position is stored separately from the source');
+    ctx.click(button('yamoriGuide'));
+    assert.equal(ctx.posts.at(-1).prefer, 'a', 'the opened note is prioritized for a detailed guide');
+    assert.match(text(pinned()), /each make that choice on their own.*different results for the same input/);
+    assert.doesNotMatch(text(pinned()), /Loading cited lines/);
+    const update = ctx.posts.at(-1);
+    const annotation = { title: 'Picks a theme for the export', comment: 'Each export tries the canvas theme first.',
+      story: ['A dark canvas keeps its dark theme in either export. If there’s no canvas theme, both exports use the supplied backup.'],
+    };
+    ctx.view.receive({ type: 'map/connections', req: update.req, status: 'found', related: [
+      { ...related[0], annotation, note: annotation.comment }, ...related.slice(1),
+    ] });
+    assert.match(text(pinned()), /Pinned by Yamori.*Picks a theme for the export.*Each export tries the canvas theme first/);
+    assert.match(text(pinned()), /A dark canvas keeps its dark theme in either export/);
+    assert.doesNotMatch(text(pinned()), /Step by step|Words to know|Why it matters/);
+    ctx.click(button('yamoriGuide'));
+    assert.doesNotMatch(text(pinned()), /A dark canvas/);
+    assert.equal(parseFloat(pinned().style.left), moved, 'expanding the note preserves the saved pin location');
+    ctx.click(button('connectionEvidence', 'edge', 'a'));
+    const source = ctx.posts.at(-1);
+    assert.equal(source.edge, 'a');
+    assert.match(text(pinned()), /Loading cited lines/);
+    ctx.view.receive({ type: 'map/connections', req: source.req, status: 'found', source: [
+      { file: 'model.py', line: 12, end: 12, symbol: 'fn0_1', language: 'python',
+        lines: [{ number: 12, text: 'return theme', matched: true }] },
+    ] });
+    assert.match(text(pinned()), /model\.py 12.*return theme/);
+    ctx.click(button('yamoriPage', 'delta', '1'));
+    assert.match(text(pinned()), /Adds prompts to the server.*sets up the server.*drafting prompt.*2 \/ 2/);
+    assert.doesNotMatch(text(pinned()), /return theme|Calls this step|gives “mcp”/);
+    ctx.click(button('yamoriGuide'));
+    assert.match(text(pinned()), /Create MCP server hands the server to the setup in prompts\.py/);
+    ctx.click(button('yamoriGuide'));
+    ctx.click(button('yamoriPage', 'delta', '-1'));
+    assert.equal(parseFloat(pinned().style.left), moved);
+    await ctx.probe().enter('step:model.py#fn0_1', { animate: false });
+    assert.equal(button('logicTab', 'tab', 'connections'), undefined, 'there is no Connections tab');
+    const sheet = ctx.posts.findLast(post => post.type === 'map/connections');
+    ctx.view.receive({ type: 'map/connections', req: sheet.req, status: 'found', related });
+    assert.equal(pinned().hidden, false, 'pins also show automatically on step details');
+    assert.equal(parseFloat(pinned().style.left), moved);
+    assert.equal(button('logicTab', 'tab', 'behavior').getAttribute('aria-pressed'), 'true');
+    ctx.click(button('yamoriToggle'));
+    assert.equal(pinned().hidden, true);
+  } finally { ctx.done(); }
+});
+
+test('Yamori’s audience reference previews the mapped file and links back to the variable', async () => {
+  const ctx = await deepMap();
+  try {
+    await ctx.probe().enter('stage:j0s0', { animate: false });
+    const button = (action, field, value) => ctx.root.querySelectorAll('button').find(node =>
+      node.dataset.bins === action && (!field || node.dataset[field] === value));
+    const note = () => ctx.root.querySelector('#bn-yamori-pin');
+    ctx.click(button('connectionsOpen', 'key', 'step:model.py#fn0_1'));
+    const list = ctx.posts.at(-1);
+    ctx.view.receive({ type: 'map/connections', req: list.req, status: 'found', related: [
+      { id: 'aud', kind: 'call', title: 'audience_section', callName: 'audience_section',
+        handoff: { inputs: ['audience'] }, sites: [{ file: 'model.py', symbol: 'build_month_brief' }] },
+    ] });
+    const lookup = ctx.posts.at(-1);
+    assert.equal(lookup.type, 'map/connectionReferences');
+    assert.equal(lookup.edge, 'aud');
+    const file = 'assets/audience/research.md';
+    ctx.view.receive({ type: lookup.type, req: lookup.req, status: 'found', files: [], values: [
+      { name: 'audience', binding: { file: 'model.py', line: 11, end: 12 },
+        origins: [{ file: 'topics.py', line: 5, symbol: 'read_audience' }], assets: [{ file, access: 'read' }], complete: true },
+    ] });
+    assert.equal(text(button('yamoriReference', 'refname', 'audience')), 'audience');
+    assert.equal(text(button('yamoriReference', 'reffile', file)), 'research.md');
+    ctx.click(button('yamoriReference', 'refname', 'audience'));
+    const preview = ctx.posts.at(-1);
+    assert.equal(preview.type, 'map/connectionAsset');
+    assert.equal(preview.file, file);
+    assert.match(text(note()), /Mapped source for audience.*Loading file/);
+    ctx.view.receive({ type: preview.type, req: preview.req, status: 'found', file, text: '# Audience\nReaders learning the basics.' });
+    assert.match(text(note()), /# Audience.*Readers learning the basics/s);
+    const binding = ctx.root.querySelector('#bn-yamori-context').querySelectorAll('button').find(node => node.dataset.bins === 'jump' && node.dataset.file === 'model.py');
+    ctx.click(binding);
+    assert.equal(ctx.posts.at(-1).line, 11);
+    ctx.click(button('yamoriAssetOpen'));
+    const open = ctx.posts.at(-1);
+    assert.equal(open.open, true);
+    assert.equal(open.file, file);
+    ctx.click(button('yamoriReferenceClose'));
+    assert.equal(ctx.root.querySelector('#bn-yamori-context'), null);
+  } finally { ctx.done(); }
+});
+
+test('Value flow is visible before it loads, filters the current step, and highlights cited source', async () => {
+  const ctx = await deepMap();
+  try {
+    await ctx.probe().enter('stage:j0s0', { animate: false });
+    await ctx.probe().enter('step:model.py#fn0_1', { animate: false });
+    const step = ctx.posts.findLast(post => post.type === 'map/step');
+    ctx.view.receive({ ...step, rev: 1, file: 'model.py', symbol: 'fn0_1', range: [11, 18], sections: [], details: [] });
+    const valueTab = () => ctx.root.querySelectorAll('button').find(node => node.dataset.bins === 'logicTab' && node.dataset.tab === 'value');
+    await until(valueTab);
+    assert.equal(text(valueTab()), 'Value flow');
+    assert.equal(valueTab().getAttribute('aria-pressed'), 'false');
+    assert.ok(!ctx.posts.some(post => post.type === 'map/valueFlow'), 'analysis starts on demand');
+    const all = () => ctx.root.querySelectorAll('button');
+    const act = (bins, value) => all().find(node => node.dataset.bins === bins && (value === undefined || node.dataset.target === value));
+    ctx.click(valueTab());
+    assert.equal(valueTab().getAttribute('aria-pressed'), 'true');
+    const request = ctx.posts.at(-1);
+    assert.equal(request.type, 'map/valueFlow');
+    assert.equal(request.position, 3);
+    assert.equal(request.start, undefined, 'the tab starts with the full step');
+    ctx.view.receive({ type: 'map/valueFlow', req: request.req, status: 'found', candidates: [
+      { target: 'theme', name: 'themeId', kind: 'Value', line: 12 },
+      { target: 'fallback', name: 'opts.theme', kind: 'Field', line: 11 },
+    ] });
+    const input = ctx.root.querySelector('.bn-value-search');
+    input.value = 'themeId';
+    ctx.shell().dispatch('input', { target: input });
+    assert.equal(act('valuePick', 'fallback').hidden, true);
+    ctx.shell().dispatch('keydown', { target: input, key: 'Enter' });
+    const trace = ctx.posts.at(-1);
+    assert.equal(trace.target, 'theme');
+    const sample = { name: 'themeId', kind: 'Value', origins: [
+      { title: 'Take opts.theme', condition: 'When the canvas theme is missing', site: { file: 'model.py', line: 12, end: 12 },
+        evidence: 'e12', follow: { target: 'fallback', name: 'opts.theme' } },
+    ], uses: [
+      { title: 'Pass into render()', site: { file: 'model.py', line: 17, end: 17 }, evidence: 'e17', depth: 1 },
+    ] };
+    ctx.view.receive({ type: 'map/valueFlow', req: trace.req, status: 'found', trace: sample });
+    const card = id => all().find(node => node.dataset.bins === 'valueEvidence' && node.dataset.id === id);
+    const preview = () => ctx.root.querySelector('.bn-value-source');
+    ctx.click(card('e12').querySelector('strong'));
+    const originEvidence = ctx.posts.at(-1);
+    assert.equal(originEvidence.evidence, 'e12');
+    assert.equal(card('e12').getAttribute('aria-pressed'), 'true');
+    assert.equal(text(preview().querySelector('h3')), 'Take opts.theme');
+    assert.match(text(preview()), /When the canvas theme is missing/);
+    assert.match(text(preview()), /Loading source/);
+    ctx.click(card('e17').querySelector('strong'));
+    const useEvidence = ctx.posts.at(-1);
+    assert.equal(useEvidence.evidence, 'e17');
+    assert.equal(card('e12').getAttribute('aria-pressed'), 'false');
+    assert.equal(card('e17').getAttribute('aria-pressed'), 'true');
+    assert.match(text(card('e17')), /Through another value/);
+    ctx.view.receive({ type: 'map/valueFlow', req: originEvidence.req, status: 'found',
+      source: { file: 'model.py', line: 12, end: 12, language: 'python', lines: [{ number: 12, text: 'themeId = opts.theme', matched: true }] } });
+    assert.equal(text(preview().querySelector('h3')), 'Pass into render()');
+    assert.equal(preview().querySelector('.is-match'), null, 'the older source response is ignored');
+    ctx.view.receive({ type: 'map/valueFlow', req: useEvidence.req, status: 'found',
+      source: { file: 'model.py', line: 17, end: 17, language: 'python', lines: [{ number: 17, text: 'render(themeId)', matched: true }] } });
+    assert.match(text(preview().querySelector('.is-match')), /render\(themeId\)/);
+    ctx.click(act('valueEvidenceClose'));
+    assert.equal(preview(), null);
+    assert.equal(card('e17').getAttribute('aria-pressed'), 'false');
+    ctx.click(all().find(node => node.dataset.bins === 'valuePick' && text(node) === 'Follow opts.theme'));
+    const follow = ctx.posts.at(-1);
+    assert.equal(follow.target, 'fallback');
+    ctx.view.receive({ type: 'map/valueFlow', req: follow.req, status: 'found', trace: { ...sample, name: 'opts.theme', origins: [] } });
+    assert.match(text(ctx.root.querySelector('.bn-value-trail')), /themeId›opts.theme/);
+    ctx.click(ctx.root.querySelector('.bn-value-trail').querySelector('button'));
+    assert.equal(ctx.posts.at(-1).target, 'theme');
+  } finally { ctx.done(); }
+});
+
 test('source syntax keeps code verbatim and colours strings, calls and comments', () => {
   const { sourceTokens } = require('../src/views/source-syntax');
   const lines = ['def read(name):', '    value = parse(name, "literal # text", 42)', '    return value  # done', '    """Multiple', '    lines"""'];
@@ -1628,6 +1930,16 @@ test('pseudocode lets you switch between function details and source without a j
     assert.match(text(pane()), /links to the whole block/);
     assert.equal(load.getAttribute('aria-pressed'), 'false');
     assert.equal(source.getAttribute('aria-pressed'), 'true');
+    ctx.click(pane().querySelectorAll('button').find(node => node.dataset.bins === 'valueStart'));
+    assert.equal(ctx.posts.at(-1).type, 'map/valueFlow');
+    assert.deepEqual([ctx.posts.at(-1).start, ctx.posts.at(-1).end], [11, 18]);
+    const valuePanel = ctx.root.querySelector('#bn-step-value');
+    assert.match(text(valuePanel), /Lines 11–18/);
+    ctx.click(valuePanel.querySelectorAll('button').find(node => text(node) === 'Show all values'));
+    assert.equal(ctx.posts.at(-1).start, undefined);
+    assert.equal(ctx.posts.at(-1).end, undefined);
+    ctx.shell().dispatch('keydown', { key: 'Escape', target: valuePanel });
+    assert.equal(ctx.root.querySelector('#bn-step-value').getAttribute('hidden'), '');
     ctx.shell().dispatch('keydown', { key: 'Escape', target: source });
 
     assert.ok(pane().hidden);

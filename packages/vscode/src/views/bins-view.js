@@ -140,6 +140,135 @@ body.vscode-high-contrast .st-bins, body.vscode-high-contrast-light .st-bins { -
 .st-bins .bn-source-row.is-match { background: var(--bn-here-bg); }
 .st-bins .bn-pseudocode-split.has-source.has-expanded-source { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
 .st-bins .bn-pseudocode-split.has-expanded-source > .bn-doc { display: none; }
+
+.st-bins .bn-value-work { display: grid; grid-template-columns: minmax(145px, 21%) minmax(0, 1fr); gap: 16px; align-items: start; }
+.st-bins .bn-value-picker { display: grid; gap: 6px; min-width: 0; }
+.st-bins .bn-value-picker input { min-width: 0; width: 100%; padding: 6px 8px; border: 1px solid var(--bn-hair); border-radius: var(--bn-r); background: var(--bn-page); }
+.st-bins .bn-value-list { display: grid; gap: 3px; max-height: min(44vh, 440px); overflow: auto; overscroll-behavior: contain; }
+.st-bins .bn-value-list [hidden] { display: none; }
+.st-bins .bn-value-option { display: flex; align-items: baseline; justify-content: space-between; width: 100%; gap: 6px; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+.st-bins .bn-value-option code, .st-bins .bn-value-node code { font-family: var(--bn-mono); }
+.st-bins .bn-value-option small { flex: none; color: var(--bn-muted); }
+.st-bins .bn-value-inner { min-width: 0; display: grid; gap: 10px; }
+.st-bins .bn-value-trail { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: 11px; }
+.st-bins .bn-value-trail > * { overflow-wrap: anywhere; }
+.st-bins .bn-value-result { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; align-items: start; }
+.st-bins .bn-value-result.with-source { grid-template-columns: minmax(0, 1.65fr) minmax(175px, 1fr); }
+.st-bins .bn-value-graph { display: grid; grid-template-columns: minmax(0, 1fr) minmax(68px, .68fr) minmax(0, 1fr); gap: 8px; align-items: start; min-width: 0; }
+.st-bins .bn-value-lane { display: grid; gap: 6px; min-width: 0; }
+.st-bins .bn-value-lane h3, .st-bins .bn-value-source h3 { margin: 0 0 3px; font-size: 12px; }
+.st-bins .bn-value-node { position: relative; display: grid; gap: 4px; padding: 10px 8px; margin-top: 20px; border: 1px solid var(--bn-focus); border-radius: var(--bn-r); background: var(--bn-here-bg); font-weight: 650; text-align: center; overflow-wrap: anywhere; animation: bn-value-in .2s ease-out; }
+.st-bins .bn-value-node::before, .st-bins .bn-value-node::after { content: ''; position: absolute; width: 8px; top: 50%; border-top: 1px solid var(--bn-focus); }
+.st-bins .bn-value-node::before { right: 100%; }
+.st-bins .bn-value-node::after { left: 100%; }
+.st-bins .bn-value-node small { font-weight: 400; color: var(--bn-muted); }
+.st-bins .bn-value-edge { display: grid; border: 1px solid var(--bn-hair); border-radius: var(--bn-r); background: var(--bn-page); min-width: 0; transition: border-color .15s ease-out, background-color .15s ease-out; }
+.st-bins .bn-value-edge.indirect { border-style: dashed; }
+.st-bins .bn-value-edge.selected, .st-bins .bn-value-edge:has(.bn-value-edge-main:hover) { border-color: var(--bn-focus); background: var(--bn-here-bg); }
+.st-bins .bn-value-edge-main { display: grid; gap: 4px; width: 100%; min-width: 0; padding: 9px; border: 0; border-radius: inherit; background: transparent; color: var(--bn-ink); text-align: left; font: inherit; cursor: pointer; overflow-wrap: anywhere; }
+.st-bins .bn-value-edge strong { font-size: 11.5px; }
+.st-bins .bn-value-edge small { color: var(--bn-muted); }
+.st-bins .bn-value-edge-cite { color: var(--bn-link); font-size: 11px; }
+.st-bins .bn-value-edge .bn-value-edge-follow { padding: 7px 9px; border-top: 1px solid var(--bn-hair); font-size: 11px; overflow-wrap: anywhere; }
+.st-bins .bn-value-source { min-width: 0; display: grid; gap: 6px; padding: 8px; border: 1px solid var(--bn-hair); border-radius: var(--bn-r); background: var(--bn-page); }
+.st-bins .bn-value-source .bn-source-code { max-height: min(36vh, 360px); overflow: auto; }
+.st-bins .bn-value-source.expanded { grid-column: 1 / -1; }
+.st-bins .bn-value-result:has(.bn-value-source.expanded) { grid-template-columns: minmax(0, 1fr); }
+.st-bins .bn-value-source-meta { display: flex; gap: 8px; flex-wrap: wrap; justify-content: space-between; align-items: baseline; }
+.st-bins .bn-value-source-context { margin: 0; color: var(--bn-muted); overflow-wrap: anywhere; }
+/* Viewport-sized layer so a pin stays readable while the map zooms underneath it. */
+.st-bins .bn-yamori { position: absolute; inset: 0; z-index: 5; pointer-events: none; --yamori-accent: var(--bn-changed); }
+.st-bins .bn-yamori[hidden], .st-bins .bn-yamori-pin[hidden], .st-bins .bn-yamori-trail[hidden] { display: none; }
+.st-bins .bn-yamori-trail { position: absolute; inset: 0; width: 100%; height: 100%; overflow: hidden; fill: none; stroke: var(--yamori-accent); stroke-width: 1.2; opacity: .57; }
+.st-bins .bn-yamori-trail path { stroke-dasharray: 3 5; }
+.st-bins .bn-yamori-trail .bn-yamori-edge { stroke-dasharray: none; stroke-width: 1.8; }
+.st-bins .bn-yamori-edge[hidden] { display: none; }
+.st-bins .bn-yamori-trail circle { fill: var(--yamori-accent); stroke: var(--bn-page); }
+.st-bins .bn-yamori-dock { position: absolute; right: 14px; bottom: 14px; pointer-events: auto; }
+.st-bins .bn-yamori-dock .bn-btn { min-height: 37px; gap: 7px; padding: 3px 10px 3px 5px; border-radius: 12px; background: var(--bn-surface); color: var(--bn-ink); box-shadow: 0 3px 12px #0003; }
+.st-bins .bn-yamori-dock .bn-btn:hover { border-color: var(--yamori-accent); }
+/* Sprite strip: resting, six crawling poses, blinking. */
+.st-bins .bn-yamori-gecko { display: inline-block; flex: none; width: 32px; height: 24px; image-rendering: pixelated; transform-origin: 50% 50%; background: 0 0 / 800% 100% no-repeat url("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAANAAAAAUCAYAAAD83bPWAAACNElEQVR42u2aO04EMQyG9wj0iJYbcAA4DwU3oaGmoqPhFByAg0BFyyAjWYqCk9jxYza7thStlp3xN/ljk2TiwyEtLS0tLS0tLe3c7O37dcN2Skxvxin0IePa4ObL25vt/uNpg8+IBwTOLFPK8WRY+e/pGMGwSNKoRI+Ia9HN8Pvd88MUZOYBkcdlapJ0tl/R/ns6WnFGDG2SSnxoki0irkUOcDZotb05KBhXDG1/uIOr5XD0GzFa9+zBOZV4E4sGwQkNAgY+v37et3qJNQpwZHhx8DdvDidhrTijMZrhjMbbmxMRb7Oc0jfJGQVf2dBh3QB2cX3112poj9PKcg1H8l9lBU7k+PQSZUWOu269zlCZSH0vWwkq15tRnNHssBonUjeKtSrHWre6/ZuBSlidkZRjuL51DUytnE55clqircqJ0I1aVq/MsdatmUT12y38Tk1nnOykprwoDiXaypzI8aGCe2VOqG4lYAQs/9ZaQwLo8+Wxuc715NQDszoncnxaM8SqHGvdoPX6w3otWW++ehsyyUaO8/qQw6EEOzaOhW6UDw6Lu6eL5hxTvM1yRIdO9TUzZxkzB3XcM6DWHsWTI9ENlw9S3SQHjyUrgqM500ItPOMtLK4lp7YW5SLep90cP5xBtNRNUykh0WP2jEmqRZ2sHmU22lgIi2uJgBaBN/ITwbCoybJ6Tg8GBgXnXm2toqcGGv9hcS0R0KoY0LtoMaJw8dirrM+9kn2PuE5LS0tLS7O3X8PVUM+h3hD7AAAAAElFTkSuQmCC"); }
+.st-bins .bn-yamori-dock button:is(:hover, :focus-visible) .bn-yamori-gecko { animation: bn-yamori-peek 570ms steps(1, end); }
+.st-bins .bn-yamori[data-working="true"] .bn-yamori-dock .bn-yamori-gecko { animation: bn-yamori-thinking 2.6s steps(1, end) infinite; }
+.st-bins .bn-yamori.is-visiting .bn-yamori-dock .bn-yamori-gecko { opacity: 0; animation: none; }
+.st-bins .bn-yamori-traveller { position: absolute; display: grid; inset: 0 auto auto 0; z-index: 2; pointer-events: none; transform-origin: 50% 50%; }
+.st-bins .bn-yamori-traveller[hidden] { display: none; }
+@keyframes bn-yamori-peek { 0%, 100% { background-position: 0 0; transform: none; } 19% { transform: translateY(-2px) rotate(-7deg); } 57% { transform: translateY(-1px); background-position: 100% 0; } 72% { background-position: 0 0; transform: translateY(-1px); } }
+@keyframes bn-yamori-thinking { 0%, 100% { background-position: 0 0; } 46% { background-position: 100% 0; } 50% { background-position: 0 0; } }
+.st-bins .bn-yamori-count:empty { display: none; }
+.st-bins .bn-yamori-step { margin-inline-start: auto; padding: 0 2px; width: 22px; height: 20px; flex: none; border: 0; border-radius: 4px; background: transparent; color: var(--bn-changed); cursor: pointer; opacity: 0; }
+.st-bins .bn-yamori-step svg { width: 15px; height: 15px; vertical-align: middle; }
+.st-bins .bn-bin:hover .bn-yamori-step, .st-bins .bn-bin:focus-within .bn-yamori-step, .st-bins .bn-yamori-step[aria-expanded="true"] { opacity: 1; }
+.st-bins .bn-yamori-step:hover { background: var(--bn-changed-bg); }
+@media (hover: none) { .st-bins .bn-yamori-step { opacity: 1; } }
+.st-bins .bn-yamori-count { min-width: 15px; text-align: center; font-size: 10px; color: var(--yamori-accent); font-variant-numeric: tabular-nums; }
+.st-bins .bn-yamori-pin { position: absolute; top: 0; left: 0; box-sizing: border-box; width: min(282px, calc(100% - 24px)); max-height: calc(100% - 62px); overflow: auto; overscroll-behavior: contain; pointer-events: auto; padding: 11px 13px 12px; border: 1px solid color-mix(in srgb, var(--yamori-accent) 30%, var(--bn-border)); border-radius: 13px; background: var(--bn-surface); box-shadow: 0 8px 27px #0004; color: var(--bn-ink); }
+.st-bins .bn-yamori-pin.show-evidence, .st-bins .bn-yamori-pin.show-reference { width: min(410px, calc(100% - 24px)); }
+.st-bins .bn-yamori-pin.show-guide { width: min(470px, calc(100% - 24px)); }
+.st-bins .bn-yamori-guide { display: grid; gap: 9px; margin-top: 12px; padding-top: 11px; border-top: 1px solid var(--bn-hair); }
+.st-bins .bn-yamori-pin .bn-yamori-intro,
+.st-bins .bn-yamori-pin .bn-yamori-guide p { margin: 0; font-size: 13px; line-height: 1.55; color: var(--bn-ink); overflow-wrap: anywhere; }
+.st-bins .bn-yamori-pin .bn-yamori-intro { margin-top: 6px; }
+.st-bins .bn-yamori-evidence h4 { margin: 0; font-size: 13px; font-weight: 650; }
+.st-bins .bn-yamori-inline { padding: 0; border: 0; color: var(--bn-link); background: none; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; overflow-wrap: anywhere; }
+.st-bins .bn-yamori-inline:hover, .st-bins .bn-yamori-inline[aria-pressed="true"] { text-decoration-style: solid; }
+.st-bins .bn-yamori-references { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 9px; }
+.st-bins .bn-yamori-ref-chip { min-height: 25px; max-width: 100%; padding: 2px 7px; font-size: 11px; white-space: normal; overflow-wrap: anywhere; }
+.st-bins .bn-yamori-ref-chip svg { width: 13px; height: 13px; flex: none; }
+.st-bins .bn-yamori-ref-chip[aria-pressed="true"] { border-color: var(--bn-focus); color: var(--bn-link); }
+.st-bins .bn-yamori-context { display: grid; gap: 6px; margin-top: 11px; padding: 10px 0 0; border-top: 1px solid var(--bn-hair); }
+.st-bins .bn-yamori-context h4 { margin: 0; font-size: 13px; overflow-wrap: anywhere; }
+.st-bins .bn-yamori-context .bn-yamori-note-actions { align-items: baseline; justify-content: space-between; flex-wrap: nowrap; }
+.st-bins .bn-yamori-context .bn-yamori-path { font: 11px/1.4 var(--bn-mono); overflow-wrap: anywhere; color: var(--bn-muted); }
+.st-bins .bn-yamori-context pre { max-height: 28vh; margin: 0; padding: 8px; background: var(--bn-page); border: 1px solid var(--bn-hair); border-radius: 6px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--bn-ink); font: 12px/1.55 var(--bn-mono); }
+.st-bins .bn-yamori-context-links { display: grid; gap: 4px; justify-items: start; }
+.st-bins .bn-yamori-context .bn-link { font-size: 11px; text-align: start; }
+.st-bins .bn-yamori-note-actions { display: flex; flex-wrap: wrap; gap: 4px 10px; }
+.st-bins .bn-yamori-note-actions .bn-link[aria-expanded="true"] { color: var(--bn-ink); }
+.st-bins .bn-yamori-pin:focus-visible { outline: 2px solid var(--bn-focus); outline-offset: -2px; }
+.st-bins .bn-yamori-paper { animation: bn-yamori-settle 270ms cubic-bezier(.2,.7,.2,1) both; }
+@keyframes bn-yamori-settle { from { opacity: .22; transform: translateY(7px) scale(.98); } to { opacity: 1; transform: none; } }
+.st-bins .bn-yamori-bar, .st-bins .bn-yamori-actions, .st-bins .bn-yamori-pages { display: flex; align-items: center; gap: 7px; }
+.st-bins .bn-yamori-bar { justify-content: space-between; margin-bottom: 5px; }
+.st-bins .bn-yamori-pin.show-guide .bn-yamori-bar { position: sticky; top: -11px; z-index: 1; padding-block: 5px; margin-block-start: -5px; background: var(--bn-surface); }
+.st-bins .bn-yamori-guide, .st-bins .bn-yamori-evidence h4 { scroll-margin-top: 39px; }
+.st-bins .bn-yamori-handle { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; min-height: 24px; padding: 0 1px; border: 0; color: var(--bn-muted); background: none; text-align: left; font-size: 11px; font-weight: 600; line-height: 1.3; cursor: grab; touch-action: none; user-select: none; }
+.st-bins .bn-yamori-handle:hover { color: var(--bn-ink); }
+.st-bins .bn-yamori-pin.dragging .bn-yamori-handle { cursor: grabbing; }
+.st-bins .bn-yamori-icon { display: inline-grid; place-items: center; flex: none; width: 26px; height: 26px; padding: 0; }
+.st-bins .bn-yamori-icon svg, .st-bins .bn-yamori-handle svg { width: 14px; height: 14px; }
+.st-bins .bn-yamori-pin h3 { margin: 0; font-size: 15px; line-height: 1.25; letter-spacing: -.012em; overflow-wrap: anywhere; }
+.st-bins .bn-yamori-pin p { margin: 6px 0 0; font-size: 12px; line-height: 1.5; color: var(--bn-muted); overflow-wrap: anywhere; }
+.st-bins .bn-yamori-actions { margin-top: 9px; justify-content: space-between; }
+.st-bins .bn-yamori-actions .bn-link { font-size: 11px; }
+.st-bins .bn-yamori-pages { color: var(--bn-muted); font-size: 10px; font-variant-numeric: tabular-nums; }
+.st-bins .bn-yamori-evidence { display: grid; gap: 8px; min-width: 0; margin-top: 10px; padding-top: 9px; border-top: 1px solid var(--bn-hair); }
+.st-bins .bn-yamori-evidence section { min-width: 0; }
+.st-bins .bn-yamori-cite { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 7px; padding-bottom: 4px; font-size: 11px; overflow-wrap: anywhere; }
+.st-bins .bn-yamori-evidence .bn-source-code { max-width: 100%; max-height: 17vh; }
+.st-bins.bn-still .bn-yamori .bn-yamori-gecko, .st-bins.bn-still .bn-yamori-paper { animation: none !important; }
+.st-bins.bn-still .bn-yamori.is-visiting .bn-yamori-dock .bn-yamori-gecko { opacity: 1; }
+.st-bins.bn-still .bn-yamori-traveller { display: none; }
+@media (prefers-reduced-motion: reduce) {
+  .st-bins .bn-yamori-gecko, .st-bins .bn-yamori-paper { animation: none !important; }
+  .st-bins .bn-yamori.is-visiting .bn-yamori-dock .bn-yamori-gecko { opacity: 1; }
+  .st-bins .bn-yamori-traveller { display: none; }
+}
+@keyframes bn-value-in { from { opacity: .45; transform: translateY(3px); } }
+@container (max-width: 1000px) {
+  .st-bins .bn-value-result.with-source { grid-template-columns: minmax(0, 1fr); }
+  .st-bins .bn-value-result.with-source .bn-value-source { grid-row: 1; }
+}
+@container (max-width: 650px) {
+  .st-bins .bn-value-work { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .st-bins .bn-value-list { max-height: 142px; }
+}
+@container (max-width: 460px) {
+  .st-bins .bn-value-graph { grid-template-columns: minmax(0, 1fr); }
+  .st-bins .bn-value-node { grid-row: 1; margin-top: 0; text-align: left; }
+  .st-bins .bn-value-node::before, .st-bins .bn-value-node::after { display: none; }
+}
 .st-bins .bn-source-tools { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 4px; }
 .st-bins .bn-source-tools .bn-btn { min-height: 28px; }
 .st-bins .bn-source-status { margin: 6px 0 0; color: var(--bn-muted); font-size: 12px; }
@@ -271,6 +400,30 @@ body.vscode-high-contrast .st-bins, body.vscode-high-contrast-light .st-bins { -
 .st-bins { --br-new-c: var(--vscode-gitDecoration-addedResourceForeground, var(--bn-add)); --br-changed-c: var(--vscode-gitDecoration-modifiedResourceForeground, var(--bn-stale)); }
 .st-bins .bn-toolbar { position: relative; }
 .st-bins .bn-branch-menu { position: absolute; right: 16px; top: calc(100% - 2px); z-index: 50; width: min(460px, calc(100cqi - 32px)); box-sizing: border-box; max-height: 60vh; overflow: auto; padding: 8px; background: var(--bn-surface); border: 1px solid var(--bn-border); border-radius: 6px; box-shadow: 0 8px 24px rgba(0, 0, 0, .3); }
+.st-bins .bn-agents-panel { position: absolute; inset: 0; z-index: 52; overflow: auto; overscroll-behavior: contain; background: var(--bn-page); }
+.st-bins .bn-agents-panel[hidden] { display: none; }
+.st-bins .bn-agents-header, .st-bins .bn-agents-body { max-width: 780px; margin-inline: auto; padding-inline: clamp(14px, 4cqi, 36px); }
+.st-bins .bn-agents-header { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding-block: 22px 16px; }
+.st-bins .bn-agents-header h2 { margin: 0; font-size: 24px; letter-spacing: -.035em; }
+.st-bins .bn-agents-body { display: grid; gap: 14px; padding-bottom: 22px; }
+.st-bins .bn-agents-section { margin: 0; border: 1px solid var(--bn-hair); border-radius: var(--bn-r-lg); background: var(--bn-surface); overflow-wrap: anywhere; }
+.st-bins .bn-agents-section-head { padding: 13px 16px 11px; }
+.st-bins .bn-agents-section h3 { margin: 0; font-size: 15px; }
+.st-bins .bn-agents-section p { margin: 4px 0 0; }
+.st-bins .bn-agents-rows { display: grid; gap: 6px; margin: 0; padding: 11px 16px; border-top: 1px solid var(--bn-hair); }
+.st-bins .bn-agents-row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 3px 12px; }
+.st-bins .bn-agents-row dd { margin: 0; color: var(--bn-muted); font-size: 12px; }
+.st-bins .bn-agents-row dd.ready { color: var(--bn-add); }
+.st-bins .bn-agents-field { display: grid; grid-template-columns: minmax(140px, 1fr) minmax(160px, 48%); align-items: center; gap: 8px 20px; padding: 11px 16px; border-top: 1px solid var(--bn-hair); }
+.st-bins .bn-agents-field label { display: block; font-weight: 600; }
+.st-bins .bn-agents-field select, .st-bins .bn-agents-field input[type="text"] { width: 100%; min-width: 0; min-height: 34px; box-sizing: border-box; padding: 5px 8px; border: 1px solid var(--bn-border); border-radius: var(--bn-r); background: var(--bn-page); color: var(--bn-ink); font: inherit; }
+.st-bins .bn-agents-field input[type="checkbox"] { margin: 0; justify-self: start; width: 16px; height: 16px; accent-color: var(--bn-focus); }
+.st-bins .bn-agents-actions { display: flex; justify-content: flex-end; align-items: center; flex-wrap: wrap; gap: 8px; padding: 10px 16px; border-top: 1px solid var(--bn-hair); }
+.st-bins .bn-agents-message { margin: 0; color: var(--bn-muted); }
+@container (max-width: 520px) {
+  .st-bins .bn-agents-field { grid-template-columns: minmax(0, 1fr); }
+  .st-bins .bn-agents-header { padding-block: 12px; }
+}
 .st-bins .bn-branch-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 2px 4px 8px; font-size: 12.5px; }
 .st-bins .bn-branch-head select { min-width: 0; max-width: 100%; font: inherit; color: var(--bn-ink); background: var(--bn-page); border: 1px solid var(--bn-border); border-radius: 4px; padding: 3px 6px; min-height: 26px; }
 .st-bins .bn-branch-group { padding: 8px 6px 2px; }
@@ -699,7 +852,7 @@ body.vscode-high-contrast .st-bins .bn-bin.sibling { opacity: .5; }
 .st-bins .bn-agent-strip.leaving, .st-bins .bn-agent-strip.entering { transform: translateY(100%); opacity: 0; }
 .st-bins .bn-ag-main { display: flex; gap: 12px; align-items: flex-start; min-width: 0; }
 .st-bins .bn-ag-scene { flex: none; display: flex; align-items: center; justify-content: center; gap: 1px; width: 48px; height: 34px; border: 1px solid var(--bn-border); border-radius: 6px; background: var(--bn-page); }
-.st-bins .bn-ag-gecko { width: 22px; height: 22px; image-rendering: pixelated; }
+.st-bins .bn-ag-gecko { width: 22px; height: 16px; image-rendering: pixelated; }
 .st-bins .bn-ag-prop { min-width: 12px; text-align: center; font: 600 13px/1 system-ui, sans-serif; color: var(--bn-focus); }
 .st-bins .bn-ag-scene[data-stage="read"] .bn-ag-gecko { animation: bn-gecko-read 1.3s steps(3, end) infinite; }
 .st-bins .bn-ag-scene[data-stage="think"] .bn-ag-prop { animation: bn-gecko-think 1.25s steps(3, end) infinite; }
@@ -888,6 +1041,13 @@ function createBinsView(env) {
   const listButton = tool('list', 'List', 'M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01', { 'aria-pressed': 'false', 'aria-controls': 'bn-map-list', title: 'Browse jobs, stages and steps (L)' });
   const healthButton = tool('health', 'Map health', 'M3 12h4l3-7 4 14 3-7h4', { 'aria-pressed': 'false', 'aria-controls': 'bn-map-health' });
   const changed = tool('changed', 'What changed', 'M4 7h16M7 12h10M10 17h4', { 'aria-pressed': 'false', title: 'Highlight bins with pending changes' });
+  const agentsButton = tool('agentsToggle', 'Agents', 'M7 3v4m10-4v4M4 8h16v11H4zM9 12v2m6-2v2', { 'aria-expanded': 'false', 'aria-haspopup': 'dialog', 'aria-controls': 'bn-agents-panel' });
+  const agentsClose = tool('agentsClose', '', 'M6 6l12 12M18 6L6 18', { class: 'bn-btn bn-icon-btn', 'aria-label': 'Close agents' });
+  const agentsRefresh = tool('agentsRefresh', 'Refresh', undefined, { class: 'bn-btn sm' });
+  const agentsBody = h('div', { class: 'bn-agents-body' });
+  const agentsPanel = h('section', { id: 'bn-agents-panel', class: 'bn-agents-panel', role: 'dialog', 'aria-labelledby': 'bn-agents-heading' },
+    h('header', { class: 'bn-agents-header' }, h('h2', { id: 'bn-agents-heading' }, 'Agent settings'), h('div', { class: 'bn-actions' }, agentsRefresh, agentsClose)), agentsBody);
+  agentsPanel.hidden = true;
   const branchButton = tool('branchMenu', 'Compare', undefined, { 'aria-expanded': 'false', 'aria-haspopup': 'dialog', 'aria-controls': 'bn-branch-menu', title: 'Compare a branch or pull request' });
   const branchMenu = h('div', { id: 'bn-branch-menu', class: 'bn-branch-menu', role: 'dialog', 'aria-label': 'Compare a branch', hidden: true });
   const branchBar = h('div', { class: 'bn-branch-bar', 'aria-label': 'Branch comparison', hidden: true });
@@ -900,7 +1060,7 @@ function createBinsView(env) {
   const searchKey = h('kbd', { class: 'bn-search-key', 'aria-hidden': 'true' }, '/');
   const searchWrap = h('div', { class: 'bn-searchwrap' }, icon('M21 21l-5-5M18 11a7 7 0 1 1-14 0 7 7 0 0 1 14 0z'), search, searchKey, counter, results);
   const modes = h('div', { class: 'bn-modes', role: 'group', 'aria-label': 'View' }, mapButton, listButton, healthButton);
-  const actions = h('div', { class: 'bn-toolbar-actions' }, changed, branchButton, branchMenu);
+  const actions = h('div', { class: 'bn-toolbar-actions' }, changed, branchButton, agentsButton, branchMenu);
   const toolbar = h('div', { class: 'bn-toolbar', 'aria-label': 'Map tools' }, modes, searchWrap, actions);
   const legendNew = h('span', { hidden: true }, h('i', { class: 'bn-lg br-new' }), 'New in branch');
   const legendEdited = h('span', { hidden: true }, h('i', { class: 'bn-lg br-changed' }), 'Edited in branch');
@@ -947,14 +1107,26 @@ function createBinsView(env) {
   const planBox = h('div', { class: 'bn-planview', role: 'region', 'aria-label': 'The plan', hidden: true });
   // The local agent's corner word and strip: in the DOM only while it works (§6).
   const agentWord = h('div', { class: 'bn-agent-word', 'aria-hidden': 'true', hidden: true });
-  const agentStrip = h('div', { class: 'bn-agent-strip', role: 'status', 'aria-live': 'polite', 'aria-label': 'Local agent', hidden: true });
+  const agentStrip = h('div', { class: 'bn-agent-strip', role: 'status', 'aria-live': 'polite', 'aria-label': 'Yamori', hidden: true });
+  const noteCount = h('span', { class: 'bn-yamori-count', 'aria-hidden': 'true' });
+  const geckoSprite = h('span', { class: 'bn-yamori-gecko', 'aria-hidden': 'true' });
+  const gecko = h('button', { type: 'button', class: 'bn-btn', data: { bins: 'yamoriToggle' }, 'aria-label': 'Yamori’s canvas notes', 'aria-controls': 'bn-yamori-pin', 'aria-expanded': 'false' },
+    geckoSprite, 'Yamori', noteCount);
+  const travellingSprite = h('span', { class: 'bn-yamori-gecko' });
+  const traveller = h('span', { class: 'bn-yamori-traveller', 'aria-hidden': 'true', hidden: true }, travellingSprite);
+  traveller.hidden = true;
+  const noteEdge = env.s('path', { class: 'bn-yamori-edge', hidden: true });
+  const trailPath = env.s('path', {}), trailDot = env.s('circle', { r: 3.5 });
+  const noteTrail = env.s('svg', { class: 'bn-yamori-trail', 'aria-hidden': 'true', hidden: true }, noteEdge, trailPath, trailDot);
+  const notePin = h('aside', { id: 'bn-yamori-pin', class: 'bn-yamori-pin', 'aria-label': 'Yamori’s canvas note', tabindex: '-1', hidden: true });
+  const noteLayer = h('div', { class: 'bn-yamori' }, noteTrail, notePin, h('div', { class: 'bn-yamori-dock' }, gecko), traveller);
   agentWord.hidden = true; agentStrip.hidden = true;
   // Questions from the local agent (shell().questions): the stack, quiet when empty.
   const askBox = h('div', { class: 'bn-asks', id: 'bn-asks', role: 'region', 'aria-label': 'Questions from Yamori', hidden: true });
   askBox.hidden = true;
   const askPill = h('button', { type: 'button', class: 'bn-btn sm bn-asks-pill', data: { bins: 'asksToggle' }, 'aria-expanded': 'false', 'aria-controls': 'bn-asks', title: 'Questions from Yamori: show or hide', hidden: true });
   askPill.hidden = true;
-  const el = h('div', { class: 'st-bins' }, notices, h('div', { class: 'bn-top' }, back, crumbs, topActions), toolbar, branchBar, h('div', { class: 'bn-mapwrap' }, canvas.el, fileCard, branchCard, branchPanel, listBox, healthBox, insideBox, planBox, agentWord, agentStrip, askBox), status, live);
+  const el = h('div', { class: 'st-bins' }, notices, h('div', { class: 'bn-top' }, back, crumbs, topActions), toolbar, branchBar, h('div', { class: 'bn-mapwrap' }, canvas.el, fileCard, branchCard, branchPanel, listBox, healthBox, insideBox, planBox, noteLayer, agentWord, agentStrip, askBox, agentsPanel), status, live);
   const announce = text => { live.textContent = text; };
 
   // --- the nest: each level's bins from the replies (no AI, no file reads) ---
@@ -1457,7 +1629,12 @@ function createBinsView(env) {
       h('div', { class: 'bn-head' }, h('div', { class: 'bn-title' }, item.title), badges(item)),
       item.gist ? h('div', { class: 'bn-gist' }, item.gist) : undefined,
       chips,
-      h('div', { class: 'bn-meta' }, meta(item).filter(Boolean).flatMap((part, index) => index ? [h('span', { 'aria-hidden': 'true' }, '·'), part] : [part])));
+      h('div', { class: 'bn-meta' }, meta(item).filter(Boolean).flatMap((part, index) => index ? [h('span', { 'aria-hidden': 'true' }, '·'), part] : [part]),
+        role === 'listitem' && item.kind === 'step' && item.position !== undefined ? h('button', {
+          type: 'button', class: 'bn-yamori-step', data: { bins: 'connectionsOpen', key: item.key },
+          'aria-label': 'Yamori’s notes for ' + item.title, 'aria-expanded': String(ui.connections?.open && ui.connections.anchor === item.key || false),
+          'aria-controls': 'bn-yamori-pin', title: 'Yamori’s notes for this step',
+        }, icon('M4 4h16v12h-9l-5 4v-4H4zM8 8h8m-8 4h5')) : undefined));
     place(node, rect, scale);
     if (item.kind !== 'group' && item.kind !== 'shared') tint(node, item.part);
     return node;
@@ -1505,7 +1682,10 @@ function createBinsView(env) {
         isClass(node) ? h('span', { class: 'bn-scope' }, node.position !== undefined ? h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'classDoc' } }, 'Pseudocode') : undefined,
           h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'jump', file: node.ref.split('#')[0], line: anatomyOf(node)?.initLine || node.lines?.[0] || 1, end: '' } }, 'Code')) : undefined),
       isClass(node) && (item.what || item.gist || (node.kind === 'step' && node.what)) ? h('div', { class: 'bn-gist bn-class-gist' }, node.what || item.gist) : undefined,
-      node.kind === 'step' && !isClass(node) ? h('button', { type: 'button', class: 'bn-btn sm bn-open-logic', data: { bins: 'logicOpen' } }, 'Rules') : undefined,
+      node.kind === 'step' && !isClass(node) ? h('div', { class: 'bn-actions bn-open-logic' },
+        h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'logicOpen' } }, 'Rules'),
+        h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'logicOpen', tab: 'value' } }, 'Value flow'),
+        h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'connectionsOpen' } }, 'Yamori’s notes')) : undefined,
       describeTools(node, item));
     place(box, frame.R);
     tint(box, node.part);
@@ -1729,10 +1909,20 @@ function createBinsView(env) {
 
   function showLogicTab(tab, focus) {
     const node = ui.path.at(-1);
-    if (!isLeaf(node) || !['behavior', 'pseudocode', 'changes'].includes(tab)) return;
-    (ui.logicTabs ||= new Map()).set(logicKey(node), tab);
+    if (!isLeaf(node) || !['behavior', 'pseudocode', 'changes', 'value'].includes(tab)) return;
+    const scope = logicKey(node);
+    if (tab === 'value') {
+      const flow = scopedValueFlow() || loadValueList(node);
+      const prior = ui.logicTabs?.get(scope);
+      if (prior && prior !== 'value') flow.returnTab = prior;
+    }
+    (ui.logicTabs ||= new Map()).set(scope, tab);
     draw();
-    if (focus) raf(() => el.querySelector?.('#bn-step-' + tab)?.focus?.({ preventScroll: true }));
+    if (focus) raf(() => {
+      const panel = el.querySelector?.('#bn-step-' + tab);
+      const picker = tab === 'value' && panel?.querySelector?.('.bn-value-search');
+      (picker || panel)?.focus?.({ preventScroll: true });
+    });
   }
 
   function openLogicSheet(tab = 'behavior') {
@@ -1796,6 +1986,14 @@ function createBinsView(env) {
     else send('map/symbol', { ...step, name: reference.name });
   }
 
+  function sourceExcerpt(result) {
+    const tokens = sourceTokens(result.lines.map(line => line.text), result.language);
+    return h('div', { class: 'bn-source-code', role: 'region', 'aria-label': result.exact ? 'Source excerpt with matching lines highlighted' : 'Source block', tabindex: '0' },
+        h('div', { class: 'bn-source-lines' }, result.lines.map((line, index) => h('div', { class: 'bn-source-row' + (line.matched ? ' is-match' : '') },
+          h('span', { class: 'bn-source-gutter', 'aria-hidden': 'true' }, line.number),
+          h('code', {}, tokens[index].map(token => token.kind ? h('span', { class: 'bn-t-' + token.kind }, token.text) : textNode(token.text)))))));
+  }
+
   function sourceContents(reference) {
     const result = reference.result;
     if (result?.status !== 'found') {
@@ -1804,18 +2002,16 @@ function createBinsView(env) {
       return [h('p', { role: 'status', class: 'bn-logic-caption' }, result
         ? messages[result.status] || 'Yamori couldn’t open the source for this line.' : 'Loading source…')];
     }
-    const tokens = sourceTokens(result.lines.map(line => line.text), result.language);
     const location = result.full ? range(result.file, result.blockStart, result.blockEnd) : range(result.file, result.line, result.end);
     return [
       h('div', { class: 'bn-source-meta' },
         h('span', { class: 'bn-source-location', title: result.file }, location),
-        h('button', { type: 'button', class: 'bn-link', data: { bins: 'sourceEditor' } }, 'Open in editor')),
+        h('div', { class: 'bn-actions' },
+          h('button', { type: 'button', class: 'bn-link', data: { bins: 'valueStart', start: result.line, end: result.end } }, 'Follow a value'),
+          h('button', { type: 'button', class: 'bn-link', data: { bins: 'sourceEditor' } }, 'Open in editor'))),
       h('p', { class: 'bn-source-status', role: 'status' }),
       result.exact ? undefined : h('p', { class: 'bn-logic-caption' }, 'This pseudocode line links to the whole block.'),
-      h('div', { class: 'bn-source-code', role: 'region', 'aria-label': result.exact ? 'Source excerpt with matching lines highlighted' : 'Source block', tabindex: '0' },
-        h('div', { class: 'bn-source-lines' }, result.lines.map((line, index) => h('div', { class: 'bn-source-row' + (line.matched ? ' is-match' : '') },
-          h('span', { class: 'bn-source-gutter', 'aria-hidden': 'true' }, line.number),
-          h('code', {}, tokens[index].map(token => token.kind ? h('span', { class: 'bn-t-' + token.kind }, token.text) : textNode(token.text))))))),
+      sourceExcerpt(result),
       result.truncated ? h('p', { class: 'bn-logic-caption' }, 'The preview shows part of the source. Open it in the editor for the full range.') : undefined,
     ].filter(Boolean);
   }
@@ -1929,10 +2125,642 @@ function createBinsView(env) {
     trigger?.focus?.({ preventScroll: true });
   }
 
+  function scopedValueFlow() {
+    return ui.valueFlow?.scope === logicKey(ui.path.at(-1)) ? ui.valueFlow : undefined;
+  }
+
+  function askConnections(state, edge, prefer) {
+    const node = state.subject, req = ++seq;
+    state[edge ? 'sourceReq' : 'listReq'] = req;
+    send('map/connections', { req, part: node.part, stage: node.stage, position: node.position,
+      ...(state.name ? { name: state.name } : {}), ...(edge ? { edge } : {}), ...(prefer ? { prefer } : {}) });
+  }
+
+  const noteEdges = state => (state?.related || []).filter(edge => edge.kind !== 'import');
+  const noteScope = () => logicKey(ui.path.at(-1));
+  const noteState = () => ui.connections?.scope === noteScope() ? ui.connections : undefined;
+  let pinDrag, geckoTravel, lastNoteScope;
+
+  function startConnections(name = '', open = false, subject = ui.path.at(-1), anchor) {
+    ui.yamoriHint = false;
+    const state = ui.connections = { scope: noteScope(), name, open, subject, anchor, presented: open };
+    askConnections(state);
+    paintConnections();
+  }
+
+  function currentNote(state) {
+    const edges = noteEdges(state);
+    return edges.find(edge => edge.id === state?.pick) || edges[0];
+  }
+
+  const noteWidth = () => notePin.offsetWidth || (notePin.classList.contains('show-guide') ? 470 : (notePin.classList.contains('show-evidence') || notePin.classList.contains('show-reference')) ? 410 : 282);
+
+  function noteRoom() {
+    const { width, height } = noteLayer.getBoundingClientRect();
+    return { width, height, x: Math.max(0, width - noteWidth() - 24),
+      y: Math.max(0, height - (notePin.offsetHeight || 162) - 62) };
+  }
+
+  function notePosition(edge, room) {
+    const saved = webState.get()?.bins?.yamoriPins?.[edge?.id];
+    return saved || { x: 1, y: room.width < 540 ? 1 : Math.min(1, 105 / (room.y || 1)) };
+  }
+
+  function placeNote() {
+    if (notePin.hidden || noteLayer.hidden) return;
+    const state = noteState(), edge = currentNote(state), room = noteRoom();
+    const pos = state?.position || notePosition(edge, room);
+    const x = 12 + pos.x * room.x, y = 12 + pos.y * room.y;
+    notePin.style.left = x + 'px';
+    notePin.style.top = y + 'px';
+    const frame = ui.frame?.frame;
+    const anchor = state?.anchor && ui.nodes?.get(state.anchor);
+    const target = anchor?.getBoundingClientRect() ||
+      (frame?.sheet ? ui.sheet?.querySelector?.('.bn-sheet-title') : world.querySelector?.('.bn-container')?.querySelector?.('.bn-title'))?.getBoundingClientRect();
+    if (!edge || !target) { noteTrail.setAttribute('hidden', ''); return; }
+    const bounds = noteLayer.getBoundingClientRect();
+    const related = anchor && frame?.layout.kids.find(({ item }) =>
+      item.key !== state.anchor && (item.ref === edge.related + '#' + edge.title || item.file === edge.related && item.symbol === edge.title));
+    const other = related && ui.nodes.get(related.item.key)?.getBoundingClientRect();
+    let ax = target.right - bounds.left + 7, ay = target.top - bounds.top + Math.min(target.height / 2, 18);
+    if (other) {
+      const a = edge.kind === 'caller' ? other : target, b = a === target ? other : target;
+      const dx = b.left + b.width / 2 - a.left - a.width / 2, dy = b.top + b.height / 2 - a.top - a.height / 2;
+      const horizontal = Math.abs(dx) >= Math.abs(dy);
+      const fromX = (horizontal ? (dx >= 0 ? a.right : a.left) : a.left + a.width / 2) - bounds.left;
+      const fromY = (horizontal ? a.top + a.height / 2 : (dy >= 0 ? a.bottom : a.top)) - bounds.top;
+      const toX = (horizontal ? (dx >= 0 ? b.left : b.right) : b.left + b.width / 2) - bounds.left;
+      const toY = (horizontal ? b.top + b.height / 2 : (dy >= 0 ? b.top : b.bottom)) - bounds.top;
+      ax = (fromX + toX) / 2;
+      ay = (fromY + toY) / 2;
+      const control = horizontal ? `${ax},${fromY} ${ax},${toY}` : `${fromX},${ay} ${toX},${ay}`;
+      noteEdge.setAttribute('d', `M${fromX},${fromY} C${control} ${toX},${toY}`);
+      noteEdge.removeAttribute?.('hidden');
+    } else noteEdge.setAttribute('hidden', '');
+    ax = Math.max(5, Math.min(room.width - 5, ax));
+    ay = Math.max(5, Math.min(room.height - 5, ay));
+    const side = ax <= x + noteWidth() / 2 ? x : x + noteWidth();
+    const py = y + 24;
+    const mid = (ax + side) / 2;
+    trailPath.setAttribute('d', `M${ax},${ay} C${mid},${ay} ${mid},${py} ${side},${py}`);
+    trailDot.setAttribute('cx', ax);
+    trailDot.setAttribute('cy', ay);
+    noteTrail.removeAttribute?.('hidden');
+  }
+
+  function moveNote(state, x, y, room, commit = false) {
+    const fraction = (value, limit, previous) => limit ? Math.max(0, Math.min(1, value / limit)) : previous;
+    const before = state.position || notePosition(currentNote(state), room);
+    state.position = { x: fraction(x, room.x, before.x), y: fraction(y, room.y, before.y) };
+    placeNote();
+    if (!commit) return;
+    const edge = currentNote(state);
+    if (!edge) return;
+    const value = webState.get() || {}, bins = value.bins || {};
+    const pins = { ...bins.yamoriPins };
+    delete pins[edge.id];
+    pins[edge.id] = state.position;
+    webState.set({ ...value, bins: { ...bins, yamoriPins: Object.fromEntries(Object.entries(pins).slice(-150)) } });
+  }
+
+  function noteHandle(state, edge) {
+    const handle = h('button', { type: 'button', class: 'bn-yamori-handle', disabled: !edge,
+      'aria-label': 'Move Yamori’s note. Use the arrow keys.', title: 'Drag to move this note' },
+      icon('M9 5h.01M15 5h.01M9 12h.01M15 12h.01M9 19h.01M15 19h.01'), edge?.annotation?.story ? 'Pinned by Yamori' : 'Yamori’s canvas');
+    handle.addEventListener('pointerdown', event => {
+      if (!edge || (event.button ?? 0) !== 0) return;
+      const room = noteRoom(), position = state.position || notePosition(edge, room);
+      pinDrag = { id: event.pointerId, x: event.clientX, y: event.clientY, position };
+      handle.setPointerCapture?.(event.pointerId);
+      notePin.classList.add('dragging');
+    });
+    handle.addEventListener('pointermove', event => {
+      if (!pinDrag || pinDrag.id !== event.pointerId) return;
+      const room = noteRoom();
+      moveNote(state, pinDrag.position.x * room.x + event.clientX - pinDrag.x,
+        pinDrag.position.y * room.y + event.clientY - pinDrag.y, room);
+    });
+    const stop = event => {
+      if (!pinDrag || pinDrag.id !== event.pointerId) return;
+      const room = noteRoom(), position = state.position || pinDrag.position;
+      moveNote(state, position.x * room.x, position.y * room.y, room, true);
+      pinDrag = undefined;
+      notePin.classList.remove('dragging');
+    };
+    handle.addEventListener('pointerup', stop);
+    handle.addEventListener('pointercancel', stop);
+    handle.addEventListener('lostpointercapture', stop);
+    handle.addEventListener('keydown', event => {
+      const delta = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[event.key];
+      if (!edge || !delta) return;
+      event.preventDefault();
+      event.stopPropagation?.();
+      const room = noteRoom(), position = state.position || notePosition(edge, room);
+      moveNote(state, position.x * room.x + delta[0] * 20, position.y * room.y + delta[1] * 20, room, true);
+    });
+    return handle;
+  }
+
+  function stopGeckoVisit() {
+    const visit = geckoTravel;
+    geckoTravel = undefined;
+    visit?.move.cancel();
+    visit?.stride.cancel();
+    traveller.hidden = true;
+    noteLayer.classList.remove('is-visiting');
+  }
+
+  function geckoVisit(target) {
+    if (!target || noteLayer.hidden || agentStill() || !traveller.animate || geckoTravel?.target === target) return;
+    stopGeckoVisit();
+
+    const bounds = noteLayer.getBoundingClientRect(), dock = geckoSprite.getBoundingClientRect(), perch = target.getBoundingClientRect();
+    const x = dock.left - bounds.left, y = dock.top - bounds.top;
+    const px = Math.max(4, Math.min(bounds.width - dock.width - 4, perch.left - bounds.left + 15));
+    const py = Math.max(4, Math.min(bounds.height - dock.height - 4, perch.top - bounds.top - dock.height + 4));
+    const dx = px - x, dy = py - y, distance = Math.hypot(dx, dy);
+    if (distance < 30) return;
+
+    const heading = Math.atan2(dy, dx) * 180 / Math.PI;
+    const back = heading + 180;
+    const home = back > 180 ? 360 : 0;
+    const walk = Math.round(Math.max(780, Math.min(2700, distance * 5.4)));
+    const start = 145, arrive = start + walk, leave = arrive + 500;
+    const returnAt = leave + Math.round(walk * .86), duration = returnAt + 105;
+    const poses = [];
+    const pose = (time, left, top, angle, frame = 0) =>
+      poses.push({ offset: time / duration, transform: `translate3d(${left}px,${top}px,0) rotate(${angle}deg)`,
+        backgroundPosition: (frame / 7 * 100) + '% 0' });
+
+    // Turn before taking the first step. Keep the body low and let the feet and
+    // sideways weight shifts carry the gait along the surface.
+    pose(0, x, y, 0);
+    pose(start, x, y, heading, 1);
+    const crawl = (from, to, returning) => {
+      const count = Math.max(6, Math.round((to - from) / 92));
+      const angle = returning ? back : heading;
+      for (let step = 1; step < count; step++) {
+        const part = step / count, progress = returning ? 1 - part : part;
+        const phase = step % 6;
+        const sway = Math.sin(phase * Math.PI / 3) * Math.sin(part * Math.PI);
+        pose(from + (to - from) * part, x + dx * progress - dy / distance * sway * 1.3,
+          y + dy * progress + dx / distance * sway * 1.3, angle + sway * 4, phase + 1);
+      }
+    };
+    crawl(start, arrive, false);
+    pose(arrive, px, py, heading);
+    pose(arrive + 110, px, py, heading + 8, 7);
+    pose(arrive + 225, px, py, heading + 8);
+    pose(arrive + 355, px, py, heading + 8);
+    pose(leave, px, py, back, 1);
+    crawl(leave, returnAt, true);
+    pose(returnAt, x, y, back);
+    pose(duration, x, y, home);
+
+    traveller.hidden = false;
+    noteLayer.classList.add('is-visiting');
+    const move = traveller.animate(poses.map(({ offset, transform }) => ({ offset, transform })), { duration, fill: 'both' });
+    const feet = travellingSprite.animate(poses.map(({ offset, backgroundPosition }) => ({
+      offset, backgroundPosition, easing: 'steps(1, end)',
+    })), { duration, fill: 'both' });
+    geckoTravel = { move, stride: feet, target };
+    move.onfinish = () => { if (geckoTravel?.move === move) stopGeckoVisit(); };
+  }
+
+  const spokenName = name => logicLabel(name).replace(/\b(mcp|api|json|url)\b/gi, word => word.toUpperCase());
+  const spokenList = items => items.length > 1 ? items.slice(0, -1).join(', ') + ' and ' + items.at(-1) : items[0] || '';
+  const fileNameForNote = path => '“' + path + '”';
+
+  function sourceNote(state, edge) {
+    const here = spokenName(edge.sites?.[0]?.symbol || state.subject.symbol || state.subject.title);
+    const there = spokenName(edge.title);
+    if (edge.kind === 'fallback') {
+      const preferred = edge.rule?.preferred || 'the first value';
+      const otherwise = edge.rule?.otherwise || 'the backup value';
+      return {
+        title: 'Makes the same choice',
+        comment: 'Both places try ' + preferred + ' first. If it’s missing, they use ' + otherwise + ' instead.',
+        story: [here + ' and ' + there + ' each make that choice on their own. Changing the order in one place could give you different results for the same input.'],
+      };
+    }
+    if (edge.kind === 'data') {
+      const file = edge.sharedFile, path = file?.path ? fileNameForNote(file.path) : 'the same file';
+      const writes = file?.first === 'write' ? here : there, reads = writes === here ? there : here;
+      const shared = file && file.first !== file.second ? writes + ' writes to ' + path + ', and ' + reads + ' reads it.' :
+        here + ' and ' + there + (file?.first === 'read' ? ' both read ' : file?.first === 'write' ? ' both write to ' : ' both use ') + path + '.';
+      return { title: 'Shares ' + (file?.path.split('/').at(-1) || 'a file'), comment: shared, story: [] };
+    }
+
+    const callsHere = edge.kind === 'call', caller = callsHere ? here : there, callee = callsHere ? there : here;
+    const calleeFile = edge.sites?.[callsHere ? 1 : 0]?.file.split('/').at(-1);
+    const work = edge.work;
+    if (work?.prompts.length || work?.tools.length) {
+      const prompts = work.prompts.map(name => spokenName(name.replace(/_workflow$/, '')).toLowerCase());
+      const tools = work.tools.map(name => spokenName(name).toLowerCase());
+      const exposed = spokenList([prompts.length && 'the ' + spokenList(prompts) + (prompts.length === 1 ? ' prompt' : ' prompts'),
+        tools.length && 'the ' + spokenList(tools) + (tools.length === 1 ? ' tool' : ' tools')].filter(Boolean));
+      return {
+        title: prompts.length && !tools.length ? 'Adds prompts to the server' : tools.length && !prompts.length ? 'Adds tools to the server' : 'Adds prompts and tools',
+        comment: 'When it sets up the server, it adds ' + exposed + '.',
+        story: [caller + ' hands the server to the setup in ' + (calleeFile || callee) + '. That’s where it makes ' +
+          (prompts.length && tools.length ? 'the prompts and tools' : prompts.length ? 'the prompts' : 'the tools') + ' available to clients.'],
+      };
+    }
+    if (work?.files.length) {
+      const files = kind => spokenList([...new Set(work.files.filter(file => file.access === kind).map(file => fileNameForNote(file.path)))]);
+      const reads = files('read'), writes = files('write');
+      return {
+        title: reads ? 'Reads ' + work.files.find(file => file.access === 'read').path.split('/').at(-1) : 'Writes ' + work.files[0].path.split('/').at(-1),
+        comment: 'This is where it ' + [reads && 'reads ' + reads, writes && 'writes to ' + writes].filter(Boolean).join(' and ') + '.',
+        story: [caller + ' uses ' + callee + ' for that file work.'],
+      };
+    }
+    const inputs = spokenList((edge.handoff?.inputs || []).map(input => input === 'text' ? 'the text' : '“' + input + '”'));
+    const result = edge.handoff?.result;
+    const next = result?.kind === 'pass' ? ' and passes the result to ' + spokenName(result.name) :
+      result?.kind === 'store' ? ' and saves the result as “' + result.name + '”' :
+        result?.kind === 'return' ? ' and sends back the result' : '';
+    const purpose = edge.overview?.replaceAll('`', '').trim();
+    return {
+      title: callee,
+      comment: caller + (inputs ? ' gives ' + inputs + ' to ' : ' uses ') + callee + next + '.',
+      story: purpose ? [purpose] : [],
+    };
+  }
+
+  const noteFilename = file => file.split('/').at(-1);
+  const noteFileLabel = (file, assets) => assets.filter(asset => noteFilename(asset.file) === noteFilename(file)).length > 1 ? file : noteFilename(file);
+
+  function requestNoteRefs(state, edge) {
+    if (!state.open || !edge || !(edge.callName || edge.sharedFile || edge.work?.files.length)) return;
+    const refs = state.refs ||= new Map();
+    if (refs.has(edge.id)) return;
+    const req = ++seq;
+    refs.set(edge.id, { req });
+    const { part, stage, position } = state.subject;
+    send('map/connectionReferences', { req, part, stage, position, edge: edge.id, ...(state.name ? { name: state.name } : {}) });
+  }
+
+  function noteContextData(state, edge) {
+    const refs = state?.refs?.get(edge?.id);
+    const values = refs?.values || [];
+    const files = [...new Map([...(refs?.files || []), ...values.flatMap(value => value.assets)].map(asset => [asset.file, asset])).values()];
+    return { values, files };
+  }
+
+  function noteRefButton({ name, file, label, chip }, selection) {
+    const title = file ? 'Show ' + file : 'Where ' + name + ' comes from';
+    return h('button', { type: 'button', class: chip ? 'bn-btn bn-yamori-ref-chip' : 'bn-yamori-inline', title,
+      'aria-pressed': String(file ? selection?.file === file : selection?.name === name), 'aria-controls': 'bn-yamori-context',
+      data: { bins: 'yamoriReference', refname: name, reffile: file } },
+      chip && file ? icon('M6 3h8l4 4v14H6zM14 3v5h4M9 12h6m-6 4h6') : undefined, label);
+  }
+
+  function noteProse(text, refs, selection, className) {
+    const words = new Map();
+    for (const asset of refs.files) {
+      words.set(asset.file, { file: asset.file });
+      const base = noteFilename(asset.file);
+      if (refs.files.filter(other => noteFilename(other.file) === base).length === 1) words.set(base, { file: asset.file });
+    }
+    for (const value of refs.values) words.set(value.name, { name: value.name });
+    const explicit = new Set([...text.matchAll(/[“"'`]([\w$.]+)[”"'`]/g)].map(match => match[1]));
+    const content = [];
+    let offset = 0;
+    for (const match of text.matchAll(/`([^`]+)`|[\p{L}\p{N}_$]+(?:[./-]+[\p{L}\p{N}_$]+)*/gu)) {
+      const label = match[1] || match[0], linked = words.get(label);
+      if (!linked) continue;
+      if (linked.name && explicit.has(label) && !match[1] && !/[“"']/.test(text[match.index - 1] || '')) continue;
+      content.push(text.slice(offset, match.index), noteRefButton({ ...linked, label }, selection));
+      offset = match.index + match[0].length;
+    }
+    content.push(text.slice(offset));
+    return h('p', { class: className }, content);
+  }
+
+  function requestNoteAsset(state, edge, open = false) {
+    const selection = state.context;
+    const { part } = state.subject, req = ++seq;
+    selection[open ? 'openReq' : 'req'] = req;
+    send('map/connectionAsset', { req, part, edge: edge.id, file: selection.file, ...(open ? { open: true } : {}) });
+  }
+
+  function closeNoteContext() {
+    const state = noteState(), trigger = state?.context?.trigger;
+    if (!trigger) return;
+    state.context = undefined;
+    paintConnections();
+    const button = [...notePin.querySelectorAll('button')].find(button =>
+      button.dataset.bins === 'yamoriReference' && button.dataset.refname === trigger.name && button.dataset.reffile === trigger.file);
+    button?.focus?.({ preventScroll: true });
+  }
+
+  function noteContextPanel(state, refs) {
+    const selection = state.context;
+    if (!selection) return undefined;
+    const value = refs.values.find(item => item.name === selection.name);
+    const file = selection.file;
+    const link = (label, bins, data = {}) => h('button', { type: 'button', class: 'bn-link', data: { bins, ...data } }, label);
+    return h('section', { id: 'bn-yamori-context', class: 'bn-yamori-context', 'aria-labelledby': 'bn-yamori-context-heading' },
+      h('div', { class: 'bn-yamori-note-actions' },
+        h('h4', { id: 'bn-yamori-context-heading', tabindex: '-1' }, file ? noteFilename(file) : value?.name),
+        h('button', { type: 'button', class: 'bn-btn bn-yamori-icon', 'aria-label': 'Close reference', title: 'Close reference',
+          data: { bins: 'yamoriReferenceClose' } }, icon('M7 7l10 10M17 7 7 17'))),
+      file ? h('div', { class: 'bn-yamori-path' }, file) : undefined,
+      file && value ? h('div', { class: 'bn-muted' }, (value.complete && value.assets.length === 1 ? 'Mapped source for ' : 'Possible source for ') + value.name) : undefined,
+      value && !file && value.assets.length ? h('div', { class: 'bn-yamori-context-links' },
+        h('span', { class: 'bn-muted' }, value.complete && value.assets.length === 1 ? 'Mapped source' : 'Possible source files'),
+        value.assets.map(asset => noteRefButton({ file: asset.file, name: value.name, label: noteFileLabel(asset.file, value.assets), chip: true }, selection))) : undefined,
+      file && selection.req ? h('p', { role: 'status' }, 'Loading file…') : undefined,
+      file && selection.error ? h('p', { role: 'status' }, selection.error) : undefined,
+      file && selection.text !== undefined ? h('pre', { tabindex: '0', 'aria-label': 'File preview' }, selection.text || 'This file is empty.') : undefined,
+      file && selection.truncated ? h('span', { class: 'bn-muted' }, 'Preview of the first lines') : undefined,
+      h('div', { class: 'bn-yamori-context-links' },
+        file && !selection.req ? link(selection.openReq ? 'Opening…' : 'Open file', 'yamoriAssetOpen') : undefined,
+        value?.binding ? jumpButton(value.binding.file, value.binding.line, value.binding.end, 'Variable in ' + range(value.binding.file, value.binding.line), { class: 'bn-link' }) : undefined,
+        value?.origins?.slice(0, 3).map(origin => jumpButton(origin.file, origin.line, undefined, spokenName(origin.symbol) + ' · ' + range(origin.file, origin.line), { class: 'bn-link' }))));
+  }
+
+  function noteStory(note, refs, selection) {
+    return h('section', { id: 'bn-yamori-walkthrough', class: 'bn-yamori-guide', tabindex: '-1', 'aria-label': 'More from Yamori' },
+      note.story.map(paragraph => noteProse(paragraph, refs, selection)));
+  }
+
+  function paintConnections({ focus = false, visit = false } = {}) {
+    const state = noteState(), edge = currentNote(state), edges = noteEdges(state), index = edges.indexOf(edge);
+    const open = !!state?.open || !!ui.yamoriHint;
+    const active = doc().activeElement;
+    const reading = active?.id && notePin.contains?.(active) ? active.id : undefined;
+    const scroll = notePin.scrollTop;
+    const refs = noteContextData(state, edge), selection = state?.context;
+    const note = edge && (edge.annotation?.story ? edge.annotation : sourceNote(state, edge));
+    const more = !!note?.story.length;
+    noteCount.textContent = edges.length ? String(edges.length) : '';
+    gecko.setAttribute('aria-expanded', String(open));
+    for (const button of world.querySelectorAll('.bn-yamori-step')) {
+      button.setAttribute('aria-expanded', String(open && button.dataset.key === state?.anchor));
+    }
+    notePin.hidden = !open;
+    notePin.classList.toggle('show-evidence', !!state?.sourceOpen);
+    notePin.classList.toggle('show-guide', more && !!state.guideOpen);
+    notePin.classList.toggle('show-reference', !!selection);
+    if (!open) { noteTrail.setAttribute('hidden', ''); if (noteLayer.dataset.working !== 'true') stopGeckoVisit(); return; }
+    const action = (label, bins, data = {}, extra = {}) => h('button', { type: 'button', class: 'bn-link', data: { bins, ...data }, ...extra }, label);
+    const glyph = (label, bins, path, data, disabled) => h('button', { type: 'button', class: 'bn-btn bn-yamori-icon', data: { bins, ...data }, disabled,
+      title: label, 'aria-label': label }, icon(path));
+    const close = glyph('Hide Yamori’s note', 'yamoriToggle', 'M7 7l10 10M17 7 7 17');
+    const nav = edges.length > 1 ? h('div', { class: 'bn-yamori-pages', 'aria-label': 'Notes for this step' },
+      glyph('Previous note', 'yamoriPage', 'M14 6l-6 6 6 6', { delta: '-1' }, index <= 0),
+      h('span', {}, (index + 1) + ' / ' + edges.length),
+      glyph('Next note', 'yamoriPage', 'M10 6l6 6-6 6', { delta: '1' }, index >= edges.length - 1)) : undefined;
+    const evidence = state?.sourceOpen ? h('section', { id: 'bn-yamori-evidence', class: 'bn-yamori-evidence', 'aria-labelledby': 'bn-yamori-evidence-heading' },
+      h('h4', { id: 'bn-yamori-evidence-heading', tabindex: '-1' }, 'Source evidence'),
+      state.source?.map(result => h('section', {}, h('div', { class: 'bn-yamori-cite' },
+        result.symbol ? h('strong', {}, result.symbol) : undefined,
+        jumpButton(result.file, result.line, result.end, range(result.file, result.line, result.end), { class: 'bn-link', title: 'Open cited lines in the editor' })),
+        sourceExcerpt({ ...result, exact: true })))
+      || h('p', { role: 'status' }, state.sourceError ? 'These lines have changed. Refresh this note for current evidence.' : 'Loading cited lines…'),
+      state.sourceError ? action('Refresh note', 'connectionsRefresh') : undefined) : undefined;
+    const empty = !state ? 'Open a step or select its note icon to see what it uses and what to check if it changes.'
+      : state.listReq ? 'Checking this step for related logic…'
+        : state.error ? 'Yamori couldn’t check this step.' : state.name ? 'No verified links for this value.' : 'No verified links for this step yet.';
+    notePin.replaceChildren(
+      h('div', { class: 'bn-yamori-bar' }, noteHandle(state, edge), close),
+      h('div', { class: visit ? 'bn-yamori-paper' : '' },
+        edge ? [
+          h('h3', {}, note.title),
+          noteProse(note.comment, refs, selection, 'bn-yamori-intro'),
+          refs.files.length ? h('div', { class: 'bn-yamori-references', 'aria-label': 'Referenced files' }, refs.files.slice(0, 4)
+            .map(asset => noteRefButton({ file: asset.file, label: noteFileLabel(asset.file, refs.files), chip: true }, selection))) : undefined,
+          h('div', { class: 'bn-yamori-actions' },
+            h('div', { class: 'bn-yamori-note-actions' },
+              more ? action(state.guideOpen ? 'Show less' : 'Tell me more', 'yamoriGuide', { guide: '1' },
+                { 'aria-expanded': String(!!state.guideOpen), 'aria-controls': 'bn-yamori-walkthrough' }) : undefined,
+              action(state.sourceOpen ? 'Hide code' : 'Show code', 'connectionEvidence', { edge: edge.id },
+                { 'aria-expanded': String(!!state.sourceOpen), 'aria-controls': 'bn-yamori-evidence' })), nav),
+          more && state.guideOpen ? noteStory(note, refs, selection) : undefined,
+          noteContextPanel(state, refs),
+          evidence,
+        ] : [h('h3', {}, state ? 'Step notes' : 'Meet Yamori'), h('p', { role: 'status' }, empty),
+          h('div', { class: 'bn-yamori-actions' },
+            state?.error ? action('Try again', 'connectionsRefresh') : !state ? action('Yamori settings', 'agentsToggle') : undefined)],
+        state?.name ? h('div', { class: 'bn-yamori-actions' }, action('All step notes', 'connectionsOpen', state.anchor ? { key: state.anchor } : {})) : undefined));
+    placeNote();
+    notePin.scrollTop = scroll || 0;
+    if (focus) notePin.focus?.({ preventScroll: true });
+    else if (reading === 'bn-yamori-walkthrough' || reading === 'bn-yamori-evidence-heading' || reading === 'bn-yamori-context-heading')
+      notePin.querySelector?.('#' + reading)?.focus?.({ preventScroll: true });
+    if (visit && edge) geckoVisit(notePin);
+    if (state) requestNoteRefs(state, edge);
+  }
+
+  function syncYamori() {
+    const node = ui.path.at(-1), scope = noteScope();
+    if (scope !== lastNoteScope) {
+      lastNoteScope = scope;
+      stopGeckoVisit();
+      if (ui.yamoriHint) { ui.yamoriHint = false; paintConnections(); }
+    }
+    const hidden = !!(ui.list || ui.health || ui.planView);
+    noteLayer.hidden = hidden;
+    if (hidden) { stopGeckoVisit(); return; }
+    if (node?.position !== undefined && isLeaf(node)) {
+      if (!noteState()) {
+        ui.yamoriHint = false;
+        startConnections();
+      }
+    } else if (ui.connections && ui.connections.scope !== noteScope()) {
+      ui.connections = undefined;
+      ui.yamoriHint = false;
+      paintConnections();
+    }
+    placeNote();
+  }
+
+  function connectionAgentStatus(progress) {
+    const phases = { queued: 'Connection note queued', working: 'Explaining a connection', done: 'Finished checking a connection', skipped: 'Skipped a connection note' };
+    const waiting = { battery: 'Waiting for AC power', memory: 'Waiting for free memory', cpu: 'Waiting for CPU to settle', load: 'Waiting for system load to drop' };
+    if (!progress) return 'Status unavailable';
+    if (progress.mode === 'preview') return 'Background notes run in the editor' + (progress.onBattery ? ' · Mac is on battery' : '');
+    if (progress.mode === 'off') return 'Background watcher is off';
+    if (progress.mode === 'restricted') return 'Workspace trust required';
+    if (progress.mode === 'lite') return 'Local model unavailable';
+    if (progress.mode === 'inactive') return 'Editor watcher is inactive';
+    const phase = progress.activity;
+    if (phase?.state === 'deferred') return waiting[phase.reason] || 'Waiting for system resources';
+    if (phase?.state === 'working') return phases.working + (phase.file ? ' · ' + phase.file : '');
+    if (progress.onBattery) return waiting.battery;
+    return phases[phase?.state] || 'Waiting for idle work';
+  }
+
+  function connectionNoteStatus(progress) {
+    if (!progress) return '';
+    if (!progress.notesSaved) return 'No connection notes saved yet';
+    const minutes = Math.max(0, Math.floor((Date.now() - progress.lastNoteAt) / 60000));
+    const since = minutes < 1 ? 'just now' : minutes < 60 ? `${plural(minutes, 'minute')} ago`
+      : minutes < 1440 ? `${plural(Math.floor(minutes / 60), 'hour')} ago` : `${plural(Math.floor(minutes / 1440), 'day')} ago`;
+    return plural(progress.notesSaved, 'saved note') + ' · Last saved ' + since;
+  }
+
+  function askValueFlow(flow, lane, fields = {}) {
+    const node = ui.path.at(-1), req = ++seq;
+    flow.pending[lane] = req;
+    send('map/valueFlow', { req, part: node.part, stage: node.stage, position: node.position, ...fields });
+  }
+
+  function paintValueFlow(focus) {
+    const pane = ui.sheet?.querySelector?.('#bn-step-value');
+    const flow = scopedValueFlow();
+    if (!pane || !flow) return;
+    const previous = pane.querySelector?.('.bn-value-list')?.scrollTop || 0;
+    pane.replaceChildren(valueFlowEl(flow));
+    filterValues(pane.querySelector?.('.bn-value-search'));
+    if (previous && pane.querySelector?.('.bn-value-list')) pane.querySelector('.bn-value-list').scrollTop = previous;
+    if (pane.hidden) return;
+    const target = focus === 'trace' ? '.bn-value-node' : focus === 'source' ? '.bn-value-source h3' : focus;
+    const element = target && pane.querySelector?.(target);
+    if (focus === 'source') {
+      element?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+      const excerpt = pane.querySelector?.('.bn-value-source')?.querySelector?.('.bn-source-code');
+      const match = excerpt?.querySelector?.('.is-match');
+      if (match) {
+        const row = match.getBoundingClientRect();
+        excerpt.scrollTop += Math.max(0, row.top - excerpt.getBoundingClientRect().top - 2 * row.height);
+      }
+    }
+    element?.focus?.({ preventScroll: true });
+  }
+
+  function loadValueList(node, start, end) {
+    const returnTab = scopedValueFlow()?.returnTab || 'behavior';
+    const flow = ui.valueFlow = { scope: logicKey(node), pending: {}, trail: [], search: '', start, end, returnTab };
+    askValueFlow(flow, 'list', { start, end });
+    return flow;
+  }
+
+  function startValueFlow(anchor) {
+    const node = ui.path.at(-1);
+    if (!isLeaf(node)) return;
+    loadValueList(node, Number(anchor.dataset.start) || undefined, Number(anchor.dataset.end) || undefined);
+    showLogicTab('value', true);
+  }
+
+  function pickValue(button) {
+    const flow = scopedValueFlow(), { target, name, crumb } = button.dataset;
+    if (!flow || !target) return;
+    if (crumb !== undefined) flow.trail = flow.trail.slice(0, Number(crumb) + 1);
+    else if (flow.trail.at(-1)?.target !== target) flow.trail.push({ target, name });
+    flow.trace = undefined;
+    flow.error = undefined;
+    flow.evidence = undefined;
+    delete flow.pending.source;
+    askValueFlow(flow, 'trace', { target });
+    paintValueFlow();
+  }
+
+  function showValueEvidence({ id, side, full: mode }) {
+    const flow = scopedValueFlow();
+    const edges = side === 'origin' ? flow?.trace?.origins : flow?.trace?.uses;
+    const edge = edges?.find(item => item.evidence === id);
+    if (!edge) return;
+    const full = mode === 'yes';
+    flow.evidence = { id, side, edge, full };
+    askValueFlow(flow, 'source', { evidence: id, ...(full ? { full: true } : {}) });
+    paintValueFlow('source');
+  }
+
+  function closeValueEvidence() {
+    const flow = scopedValueFlow(), detail = flow?.evidence;
+    if (!detail) return;
+    flow.evidence = undefined;
+    delete flow.pending.source;
+    paintValueFlow();
+    const card = [...(ui.sheet?.querySelectorAll?.('.bn-value-edge-main') || [])].find(button =>
+      button.dataset.id === detail.id && button.dataset.side === detail.side);
+    card?.focus?.();
+  }
+
+  function filterValues(input) {
+    const flow = scopedValueFlow();
+    if (!input || !flow) return;
+    flow.search = input.value || '';
+    const terms = flow.search.trim().toLowerCase().split(/\s+/);
+    let matches = 0;
+    for (const option of input.parentNode.querySelectorAll?.('.bn-value-option') || []) {
+      option.hidden = !terms.every(term => option.dataset.name.toLowerCase().includes(term));
+      if (!option.hidden) matches++;
+    }
+    const empty = input.parentNode.querySelector?.('.bn-value-empty');
+    if (empty) empty.hidden = matches > 0 || !flow.candidates?.length;
+  }
+
+  function valueFlowEl(flow) {
+    const choice = flow.trail.at(-1)?.target;
+    const act = (label, bins, data = {}, attrs = {}) => h('button', { type: 'button', class: 'bn-link', data: { bins, ...data }, ...attrs }, label);
+    const picker = h('div', { class: 'bn-value-picker' },
+      h('label', { for: 'bn-value-search' }, 'Find a value'),
+      h('input', { id: 'bn-value-search', class: 'bn-value-search', type: 'search', data: { valueSearch: '1' }, value: flow.search, placeholder: 'Find a field or variable' }),
+      flow.start ? h('div', { class: 'bn-value-trail' },
+        h('span', { class: 'bn-muted' }, flow.end && flow.end !== flow.start ? 'Lines ' + flow.start + '–' + flow.end : 'Line ' + flow.start),
+        act('Show all values', 'valueStart')) : undefined,
+      h('div', { class: 'bn-value-list', 'aria-label': 'Values in this step' }, (flow.candidates || []).map(item => h('button', {
+        type: 'button', class: 'bn-btn bn-value-option', 'aria-pressed': String(choice === item.target),
+        data: { bins: 'valuePick', target: item.target, name: item.name }, title: item.kind + ' · line ' + item.line,
+      }, h('code', {}, item.name), h('small', {}, item.line)))),
+      h('p', { class: 'bn-value-empty bn-muted', hidden: true }, 'No matching values.'));
+    const trail = flow.trail.length > 1 ? h('nav', { class: 'bn-value-trail', 'aria-label': 'Values followed' }, flow.trail.flatMap((value, index) => [
+      index ? h('span', { 'aria-hidden': 'true' }, '›') : undefined,
+      index === flow.trail.length - 1 ? h('span', { 'aria-current': 'location' }, value.name)
+        : act(value.name, 'valuePick', { ...value, crumb: index }),
+    ])) : undefined;
+    const detail = flow.evidence;
+    const lane = (label, side, edges) => h('section', { class: 'bn-value-lane', 'aria-label': label }, h('h3', {}, label),
+      edges.length ? edges.map(edge => {
+        const selected = detail?.id === edge.evidence && detail.side === side;
+        const location = range(edge.site.file, edge.site.line, edge.site.end);
+        return h('div', { class: 'bn-value-edge' + (edge.depth ? ' indirect' : '') + (selected ? ' selected' : '') },
+          h('button', { type: 'button', class: 'bn-value-edge-main', data: { bins: 'valueEvidence', id: edge.evidence, side },
+            'aria-label': 'Show source for ' + edge.title, 'aria-pressed': String(selected),
+            'aria-description': [edge.condition, edge.boundary, location].filter(Boolean).join('. ') },
+          h('strong', {}, edge.title), edge.condition ? h('small', {}, edge.condition) : undefined,
+          edge.depth ? h('small', {}, 'Through another value') : undefined,
+          edge.boundary ? h('small', {}, edge.boundary) : undefined,
+          h('span', { class: 'bn-value-edge-cite' }, location)),
+          edge.follow ? act('Follow ' + edge.follow.name, 'valuePick', edge.follow, { class: 'bn-link bn-value-edge-follow' }) : undefined);
+      }) : h('p', { class: 'bn-logic-caption' }, 'No link found in this function.'));
+    const trace = flow.trace;
+    const graph = trace ? h('div', { class: 'bn-value-graph' },
+      lane('Comes from', 'origin', trace.origins),
+      h('div', { class: 'bn-value-node', tabindex: '-1' }, h('code', {}, trace.name), h('small', {}, trace.kind)),
+      lane('Goes to', 'use', trace.uses)) : undefined;
+    const source = detail?.source;
+    const evidence = detail ? h('aside', { class: 'bn-value-source' + (detail.full ? ' expanded' : ''), 'aria-label': 'Evidence source' },
+      h('div', { class: 'bn-value-source-meta' },
+        h('h3', { tabindex: '-1' }, detail.edge.title),
+        h('div', { class: 'bn-actions' },
+          source ? act(detail.full ? 'Show excerpt' : 'Expand source', 'valueEvidence', { id: detail.id, side: detail.side, full: detail.full ? 'no' : 'yes' }) : undefined,
+          act('Close', 'valueEvidenceClose'))),
+      detail.edge.condition ? h('p', { class: 'bn-value-source-context' }, detail.edge.condition) : undefined,
+      h('span', { class: 'bn-source-location', title: detail.edge.site.file }, range(detail.edge.site.file, detail.edge.site.line, detail.edge.site.end)),
+      source ? sourceExcerpt({ ...source, exact: true }) : h('p', { role: 'status' }, detail.error || 'Loading source…'),
+      detail.changed ? act('Reload values', 'valueStart', { start: flow.start, end: flow.end }) : undefined) : undefined;
+    return h('div', { class: 'bn-value-work' }, picker,
+      h('div', { class: 'bn-value-inner' }, trail,
+        flow.error ? h('div', { role: 'status' }, h('p', { class: 'bn-logic-caption' }, flow.error),
+          act('Reload values', 'valueStart', { start: flow.start, end: flow.end })) : undefined,
+        graph ? [flow.trail.length === 1 ? act('Ask Yamori about ' + trace.name, 'connectionsOpen', { name: trace.name }) : undefined,
+          h('div', { class: 'bn-value-result' + (evidence ? ' with-source' : '') }, graph, evidence)]
+          : !flow.error ? h('p', { class: 'bn-logic-caption', role: 'status' }, flow.pending.list ? 'Finding values in this step…'
+            : flow.pending.trace ? 'Following the source links…' : flow.candidates?.length ? 'Pick a value to see where it comes from and where it goes.'
+              : 'Yamori found no traceable values in this step.') : undefined));
+  }
+
   function sheetEl(frame) {
     const node = frame.node, payload = data.step[stepKey(node)];
     const stageName = stagesOf(node.part).find(item => item.stage === node.stage)?.title || '';
-    const activeTab = ui.logicTabs?.get(logicKey(node)) || 'behavior';
+    const scope = logicKey(node), savedTab = ui.logicTabs?.get(scope);
+    const flow = ui.valueFlow?.scope === scope ? ui.valueFlow : undefined;
+    const activeTab = savedTab && (savedTab !== 'value' || flow) ? savedTab : 'behavior';
     const head = h('div', { class: 'bn-sheet-head', data: { drag: 'sheet' } },
       h('div', { class: 'bn-logic-heading' }, h('h2', { class: 'bn-sheet-title' }, logicLabel(payload?.symbol || node.symbol || node.title)),
         h('button', { type: 'button', class: 'bn-btn primary', data: { bins: 'logicRequest' }, disabled: !payload || !!payload.missing || !!payload.error }, 'Request a change')),
@@ -2018,13 +2846,15 @@ function createBinsView(env) {
     const status = doc_.querySelector?.('.bn-describing');
     if (status && doc_.firstChild !== status) doc_.prepend?.(status);
     if (ui.reveal === node.file && payload?.sections?.length) ui.reveal = undefined;
-    const tabs = h('div', { class: 'bn-logic-tabs', role: 'group', 'aria-label': 'Step view' }, [['behavior', 'Rules'], ['pseudocode', 'Pseudocode'], ['changes', 'Changes']].map(([tab, label]) =>
+    const value = h('div', { id: 'bn-step-value', class: 'bn-logic-content', data: { wheel: 'own' }, hidden: activeTab !== 'value', tabindex: '0', 'aria-label': 'Value flow for ' + node.title }, flow ? valueFlowEl(flow) : undefined);
+    const tabOptions = [['behavior', 'Rules'], ['pseudocode', 'Pseudocode'], ['value', 'Value flow'], ['changes', 'Changes']];
+    const tabs = h('div', { class: 'bn-logic-tabs', role: 'group', 'aria-label': 'Step view' }, tabOptions.map(([tab, label]) =>
       h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'logicTab', tab }, 'aria-controls': 'bn-step-' + tab, 'aria-pressed': String(tab === activeTab) },
         label, tab === 'changes' && touching.length + planHere.length ? h('span', { class: 'bn-logic-count' }, String(touching.length + planHere.length)) : undefined)));
     const behavior = h('div', { id: 'bn-step-behavior', class: 'bn-logic-content', data: { wheel: 'own' }, hidden: activeTab !== 'behavior', tabindex: '0', 'aria-label': 'Rules for ' + node.title }, behaviorEl(node, payload));
     const split = h('div', { class: 'bn-pseudocode-split', hidden: activeTab !== 'pseudocode' }, doc_,
       h('aside', { id: 'bn-function-reference', class: 'bn-function-pane', 'aria-label': 'Function details', data: { wheel: 'own' }, hidden: true }));
-    const sheet = h('div', { class: ['bn-bin', 'bn-sheet', 'bn-logic-sheet', touching.length ? 'pending' : '', writing ? 'describing' : ''].filter(Boolean).join(' '), role: 'region', 'aria-label': 'Rules, pseudocode and changes for ' + node.title, data: { container: node.key, logickey: logicKey(node) } }, head, tabs, behavior, split, changes);
+    const sheet = h('div', { class: ['bn-bin', 'bn-sheet', 'bn-logic-sheet', touching.length ? 'pending' : '', writing ? 'describing' : ''].filter(Boolean).join(' '), role: 'region', 'aria-label': 'Step details for ' + node.title, data: { container: node.key, logickey: scope } }, head, tabs, behavior, split, value, changes);
     place(sheet, frame.R);
     tint(sheet, node.part);
     const previous = ui.sheet?.querySelector?.('#bn-step-' + activeTab);
@@ -2035,6 +2865,7 @@ function createBinsView(env) {
     }
     const previousPane = ui.sheet?.dataset.logickey === logicKey(node) && ui.sheet.querySelector?.('#bn-function-reference');
     ui.sheet = sheet;
+    filterValues(value.querySelector?.('.bn-value-search'));
     renderReferencePane();
     const pane = previousPane && sheet.querySelector?.('#bn-function-reference');
     if (pane) {
@@ -2198,6 +3029,8 @@ function createBinsView(env) {
   // Rebuild the world for the current path (a level change or new data), camera untouched.
   function draw({ enter = false } = {}) {
     hideBranchCard();
+    const picker = doc().activeElement;
+    const focusedValueScope = picker?.dataset?.valueSearch && picker.closest?.('.bn-logic-sheet')?.dataset.logickey;
     ui.planned = plannedMap();
     const chain = frames(ui.path), frame = chain.at(-1);
     ui.frame = { chain, frame };
@@ -2234,11 +3067,16 @@ function createBinsView(env) {
       place(nodes.at(-1), { x: frame.R.x + 24, y: frame.R.y + (frame.node ? 84 : 24), w: 300, h: 24 });
     }
     world.replaceChildren(...nodes);
+    if (frame.sheet && focusedValueScope === logicKey(frame.node)) {
+      const panel = ui.sheet?.querySelector?.('#bn-step-value');
+      if (panel && !panel.hidden) panel.querySelector?.('.bn-value-search')?.focus?.({ preventScroll: true });
+    }
     drawFileCard();
     drawLinks();
     roving();
     chrome();
     drawInside();
+    syncYamori();
     agentMarks();
   }
   // Marks moved (here, pending, What changed): patch the bins in place when the level shows
@@ -2432,6 +3270,7 @@ function createBinsView(env) {
     zoomLevel.textContent = Math.round(k * 100) + '%';
     cull();
     placeFileCard();
+    placeNote();
     if (ui.animating || Date.now() - ui.semanticAt < 400 || !ui.frame) return;
     if (ui.path.length && k < 0.72 * levelFit()) { ui.semanticAt = Date.now(); goBack(); return; }
     const pointer = canvas.pointer, view = canvas.view;
@@ -2568,6 +3407,7 @@ function createBinsView(env) {
     insideBox.hidden = !on;
     mapButton.setAttribute('aria-controls', on ? 'bn-class-inspector' : 'bn-map-canvas');
     canvas.el.hidden = !mapVisible || on;
+    noteLayer.hidden = !mapVisible;
     zoom.hidden = canvas.el.hidden || isLeaf(node);
     legend.hidden = zoom.hidden;
     if (legend.hidden) { legend.open = false; hideBranchCard(); }
@@ -3023,8 +3863,12 @@ function createBinsView(env) {
   }
 
   // --- events ---
-  el.addEventListener('pointerdown', event => { ui.press = { x: event.clientX, y: event.clientY }; });
-  canvas.el.addEventListener('pointerdown', () => { if (asks.open) setAsksOpen(false); });
+  el.addEventListener('pointerdown', event => {
+    ui.press = { x: event.clientX, y: event.clientY };
+    if (!agentsPanel.hidden && !agentsPanel.contains(event.target) && !agentsButton.contains(event.target)) toggleAgents(false, false);
+  });
+  notePin.addEventListener('pointerdown', event => { if (event.target?.closest?.('.bn-yamori-handle')) stopGeckoVisit(); });
+  canvas.el.addEventListener('pointerdown', () => { stopGeckoVisit(); if (asks.open) setAsksOpen(false); });
   // A file box under the pointer lights its links (with many files, only its links show).
   // --- the Branch menu, the comparison's summary line and the commits card ---
   function drawBranchMenu() {
@@ -3059,8 +3903,129 @@ function createBinsView(env) {
       others.length ? undefined : h('p', { class: 'bn-muted' }, 'No other branch to compare yet.')].filter(Boolean));
   }
   function toggleBranchMenu(on = !ui.branchMenu) {
+    if (on) toggleAgents(false, false);
     ui.branchMenu = on; branchMenu.hidden = !on; branchButton.setAttribute('aria-expanded', String(on));
     if (on) { want('branches'); drawBranchMenu(); branchMenu.querySelector?.('button, select')?.focus?.({ preventScroll: true }); }
+  }
+
+  function agentPreferences(scope) {
+    return scope === 'pseudocode'
+      ? ui.agents?.profile || { provider: '', model: '', speed: 'default' }
+      : ui.agents?.local?.defaults;
+  }
+
+  function agentFormValue(form) {
+    const input = name => form.querySelector('#bn-agent-' + name);
+    return form.dataset.agentForm === 'pseudocode'
+      ? { provider: input('provider').value, model: input('provider').value ? input('model').value.trim() : '', speed: input('speed').value }
+      : { model: input('local-model').value, enabled: input('enabled').checked };
+  }
+
+  function agentChanged(scope, value) {
+    const saved = agentPreferences(scope);
+    return Object.keys(value).some(key => value[key] !== saved?.[key]);
+  }
+
+  function editAgentSetting(target) {
+    const form = target.closest?.('form');
+    if (!form?.dataset.agentForm) return;
+    const scope = form.dataset.agentForm;
+    if (target.id === 'bn-agent-provider') {
+      const model = form.querySelector('#bn-agent-model');
+      const prior = ui.agentDraft?.pseudocode || agentPreferences(scope);
+      if (prior.provider !== target.value) model.value = '';
+      model.disabled = !target.value;
+    }
+    const value = agentFormValue(form);
+    (ui.agentDraft ||= {})[scope] = value;
+    form.querySelector('.bn-agent-save').disabled = !agentChanged(scope, value);
+  }
+
+  function drawAgents() {
+    const result = ui.agents;
+    const locked = result?.editable === false || !!ui.agentsReq;
+    const heading = (title, scope) => h('header', { class: 'bn-agents-section-head' }, h('h3', {}, title), scope ? h('p', { class: 'bn-muted' }, scope) : undefined);
+    const section = (title, scope, ...content) => h('section', { class: 'bn-agents-section' }, heading(title, scope), content);
+    const row = (label, value, ready = false) => h('div', { class: 'bn-agents-row' }, h('dt', {}, label), h('dd', { class: ready ? 'ready' : undefined }, value));
+    const rows = (...content) => h('dl', { class: 'bn-agents-rows' }, content);
+    const field = (name, label, hint, control) => h('div', { class: 'bn-agents-field' },
+      h('div', {}, h('label', { for: 'bn-agent-' + name }, label), hint ? h('p', { class: 'bn-muted', id: 'bn-agent-' + name + '-hint' }, hint) : undefined), control);
+    const select = (name, value, options) => {
+      const control = h('select', { id: 'bn-agent-' + name, disabled: locked, data: { agentSetting: '1' }, 'aria-describedby': 'bn-agent-' + name + '-hint' },
+        options.map(([id, label]) => h('option', { value: id }, label)));
+      control.value = value;
+      return control;
+    };
+    const form = (scope, title, note, ...content) => h('form', { class: 'bn-agents-section', data: { agentForm: scope } }, heading(title, note), content);
+    const save = (scope, value) => h('div', { class: 'bn-agents-actions' }, h('button', {
+      type: 'submit', class: 'bn-btn primary bn-agent-save', disabled: locked || !agentChanged(scope, value),
+    }, ui.agentSaving === scope ? 'Saving…' : 'Save changes'));
+    const modelLabel = name => /^(haiku|sonnet|opus)$/.test(name || '') ? name[0].toUpperCase() + name.slice(1) : name;
+    const providers = result?.providers || [];
+    const pseudocode = result?.pseudocode, selected = pseudocode && providers.find(item => item.id === pseudocode.provider);
+    const walkthroughDraft = ui.agentDraft?.pseudocode || agentPreferences('pseudocode');
+    const local = result?.local;
+    const localDraft = ui.agentDraft?.local || agentPreferences('local');
+    const readiness = { ready: 'Signed in', missing: 'CLI unavailable', signedOut: 'Sign-in needed', unknown: 'Status unknown' };
+    const runtime = local && { bundled: 'llama.cpp on demand', 'llama-server': 'llama-server', ollama: 'Ollama', lite: 'Lite mode' }[local.runtime];
+    const availability = local && { off: 'Watcher off', restricted: 'Workspace trust required', editor: 'Watcher runs in the editor', inactive: 'Watcher inactive' }[local.mode];
+    const gate = local?.gate;
+    const readinessNote = local?.runtime === 'lite' ? 'Local model unavailable. Use Yamori: Set Up On-Device Model in the editor.'
+      : gate?.reason === 'battery' ? 'Waiting for AC power' : gate?.ok === false ? 'Waiting · ' + gate.detail : gate?.ok ? 'Ready when needed' : undefined;
+    const localOptions = (local?.models || []).map(item => [item.id, item.label + ' · ' + item.size + (item.installed ? '' : ' · Setup may be needed')]);
+    if (localDraft && !localOptions.some(([id]) => id === localDraft.model)) localOptions.unshift([localDraft.model, localDraft.model]);
+    const watcherToggle = h('input', { type: 'checkbox', id: 'bn-agent-enabled', disabled: locked, 'aria-describedby': 'bn-agent-enabled-hint', data: { agentSetting: '1' } });
+    watcherToggle.checked = !!localDraft?.enabled;
+    agentsRefresh.disabled = !!ui.agentsReq;
+    agentsBody.setAttribute('aria-busy', String(!!ui.agentsReq));
+    agentsBody.replaceChildren(...[
+      ui.agentsReq ? h('p', { class: 'bn-agents-message', role: 'status' }, ui.agentSaving ? 'Saving agent settings…' : 'Checking agent status…') : undefined,
+      ui.agentNotice ? h('p', { class: 'bn-agents-message', role: 'status', tabindex: '-1' }, ui.agentNotice) : undefined,
+      result?.editable === false ? h('p', { class: 'bn-agents-message' }, 'Trust this workspace to change agent settings.') : undefined,
+      providers.length ? form('pseudocode', 'Pseudocode', 'This project · Applies to new step walkthroughs',
+        field('provider', 'Provider', 'Choose who writes new pseudocode.', select('provider', walkthroughDraft.provider, [
+          ['', 'Use configured provider'], ...providers.map(item => [item.id, item.label + ' · ' + readiness[item.state]]),
+        ])),
+        field('model', 'Model ID', 'Leave blank for the selected provider’s default.', h('input', { type: 'text', id: 'bn-agent-model', value: walkthroughDraft.model, placeholder: 'Provider default',
+          maxlength: 100, spellcheck: 'false', 'aria-describedby': 'bn-agent-model-hint', disabled: locked || !walkthroughDraft.provider, data: { agentSetting: '1' } })),
+        field('speed', 'Short walkthroughs', 'Use a faster model when available.', select('speed', walkthroughDraft.speed, [
+          ['default', 'Use configured preference'], ['fast', 'Prefer a fast model'], ['main', 'Always use the main model'],
+        ])),
+        selected ? rows(row('Active provider', selected.label + ' · ' + readiness[selected.state], selected.state === 'ready'),
+          pseudocode.quick ? row('Quick model', modelLabel(pseudocode.quick)) : undefined,
+          row('Main model', modelLabel(pseudocode.main) || 'CLI default')) : rows(row('Active provider', 'None selected')),
+        save('pseudocode', walkthroughDraft)) : undefined,
+      localDraft ? form('local', 'Yamori', 'On-device model and canvas notes',
+        field('enabled', 'Background watcher', 'Check mapped code for changes and write canvas notes during idle time.', watcherToggle),
+        field('local-model', 'Yamori’s model', 'Selecting a model saves the preference without downloading it.', select('local-model', localDraft.model, localOptions)),
+        rows(row('Active model', local.model), runtime ? row(runtime, ['off', 'restricted'].includes(local.mode) ? availability : readinessNote || availability || '') : undefined,
+          local.editorOverride ? row('Editor override', 'Editor settings take precedence.') : undefined),
+        save('local', localDraft)) : undefined,
+      result?.connections ? section('Canvas note activity', connectionAgentStatus(result.connections),
+        rows(row('Source files checked', `${result.connections.checkedFiles} of ${result.connections.eligibleFiles} supported files`),
+          row('Canvas notes', connectionNoteStatus(result.connections)))) : undefined,
+      section('Runs without AI', 'Rules and Value flow trace the source locally.'),
+    ].filter(Boolean));
+  }
+
+  function refreshAgents(fresh = false, save) {
+    if (ui.agentsReq) return;
+    ui.agentsReq = ++seq;
+    ui.agentNotice = undefined;
+    ui.agentSaving = save?.scope;
+    drawAgents();
+    send('map/agents', { req: ui.agentsReq, fresh, ...(save ? { save } : {}) });
+  }
+
+  function toggleAgents(on = agentsPanel.hidden, focus = true) {
+    agentsPanel.hidden = !on;
+    for (const element of agentsPanel.parentNode?.children || []) if (element !== agentsPanel) element.inert = on;
+    agentsButton.setAttribute('aria-expanded', String(on));
+    if (on) {
+      if (ui.branchMenu) toggleBranchMenu(false);
+      refreshAgents();
+      agentsClose.focus?.({ preventScroll: true });
+    } else if (focus) agentsButton.focus?.({ preventScroll: true });
   }
   function askBranch() {
     if (!ui.branch) return;
@@ -3211,9 +4176,21 @@ function createBinsView(env) {
   el.addEventListener('pointerover', event => { if (!data.branch?.files) return; const bin = event.target?.closest?.('[data-bin]'); if (!bin) { hideBranchCard(); return; } showBranchCard(bin, itemOfBin(bin.dataset.bin || bin.dataset.container)); });
   el.addEventListener('focusin', event => { if (!data.branch?.files) return; const bin = event.target?.closest?.('[data-bin]'); if (bin) showBranchCard(bin, itemOfBin(bin.dataset.bin)); });
   el.addEventListener('change', event => {
+    if (event.target?.dataset?.agentSetting) { editAgentSetting(event.target); return; }
     if (!event.target?.dataset?.branchbase) return;
     ui.branchBase = event.target.value || undefined;
     if (ui.branch) pickBranch(ui.branch.ref); else drawBranchMenu();
+  });
+  el.addEventListener('submit', event => {
+    const form = event.target, scope = form?.dataset?.agentForm;
+    if (!scope) return;
+    event.preventDefault?.();
+    if (ui.agentsReq || ui.agents?.editable === false) return;
+    const value = agentFormValue(form);
+    if (agentChanged(scope, value)) {
+      (ui.agentDraft ||= {})[scope] = value;
+      refreshAgents(false, { scope, value });
+    }
   });
   const fileUnder = event => event.target?.closest?.('.bn-data')?.dataset?.id;
   el.addEventListener('pointerover', event => { const id = fileUnder(event); if (id !== ui.fileHover && (id || ui.fileHover)) { ui.fileHover = id; drawLinks(); } });
@@ -3259,6 +4236,83 @@ function createBinsView(env) {
       else if (what === 'referenceClose') closeReference();
       else if (what === 'sourceExpand') toggleSourceSize();
       else if (what === 'sourceEditor') openSourceEditor();
+      else if (what === 'valueStart') startValueFlow(target);
+      else if (what === 'valuePick') pickValue(target);
+      else if (what === 'valueEvidence') showValueEvidence(target.dataset);
+      else if (what === 'valueEvidenceClose') closeValueEvidence();
+      else if (what === 'yamoriToggle') {
+        const state = noteState();
+        const wasOpen = !notePin.hidden;
+        if (state) { state.open = !state.open; state.presented = true; }
+        else if (!wasOpen && ui.path.at(-1)?.position !== undefined) startConnections('', true);
+        else ui.yamoriHint = !ui.yamoriHint;
+        paintConnections({ focus: !wasOpen, visit: !wasOpen });
+        if (wasOpen) gecko.focus?.({ preventScroll: true });
+      }
+      else if (what === 'connectionsOpen') {
+        const key = target.dataset.key;
+        const entry = key && ui.frame?.frame.layout.kids.find(kid => kid.item.key === key);
+        if (!key || entry) startConnections(target.dataset.name || '', true, entry ? nodeOf(entry.item) : undefined, key);
+        notePin.focus?.({ preventScroll: true });
+      }
+      else if (what === 'connectionsRefresh') {
+        const state = noteState();
+        if (state) { state.sourceOpen = false; askConnections(state); paintConnections({ focus: true }); }
+      }
+      else if (what === 'yamoriPage') {
+        const state = noteState(), edges = noteEdges(state);
+        const pick = edges[edges.indexOf(currentNote(state)) + Number(target.dataset.delta)];
+        if (state && pick) {
+          Object.assign(state, { pick: pick.id, position: undefined, sourceOpen: false, sourceReq: undefined, source: undefined, context: undefined });
+          notePin.scrollTop = 0;
+          if (state.guideOpen && !pick.annotation?.story) askConnections(state, undefined, pick.id);
+          paintConnections({ visit: true });
+          const next = [...notePin.querySelectorAll('button')].find(button =>
+            button.dataset.bins === 'yamoriPage' && button.dataset.delta === target.dataset.delta && !button.disabled);
+          (next || notePin).focus?.({ preventScroll: true });
+        }
+      }
+      else if (what === 'yamoriGuide') {
+        const state = noteState(), edge = currentNote(state);
+        if (edge) {
+          state.guideOpen = !state.guideOpen;
+          if (state.guideOpen && !edge.annotation?.story) askConnections(state, undefined, edge.id);
+          paintConnections();
+          notePin.querySelector?.(state.guideOpen ? '#bn-yamori-walkthrough' : '[data-guide]')?.focus?.();
+        }
+      }
+      else if (what === 'yamoriReference') {
+        const state = noteState(), edge = currentNote(state);
+        const refs = noteContextData(state, edge);
+        const explicit = refs.files.find(file => file.file === target.dataset.reffile);
+        const fromFile = explicit ? refs.values.filter(item => item.assets.some(asset => asset.file === explicit.file)) : [];
+        const value = refs.values.find(item => item.name === target.dataset.refname) || (fromFile.length === 1 ? fromFile[0] : undefined);
+        const file = explicit?.file || (value?.assets.length === 1 ? value.assets[0].file : undefined);
+        if (edge && (file || value)) {
+          state.context = { name: value?.name, file, trigger: { name: target.dataset.refname, file: target.dataset.reffile } };
+          if (file) requestNoteAsset(state, edge);
+          paintConnections();
+          notePin.querySelector?.('#bn-yamori-context-heading')?.focus?.();
+        }
+      }
+      else if (what === 'yamoriReferenceClose') closeNoteContext();
+      else if (what === 'yamoriAssetOpen') {
+        const state = noteState(), edge = currentNote(state);
+        if (edge && state.context?.file && !state.context.openReq) {
+          requestNoteAsset(state, edge, true);
+          paintConnections();
+        }
+      }
+      else if (what === 'connectionEvidence') {
+        const state = noteState(), edge = currentNote(state);
+        if (edge?.id === target.dataset.edge) {
+          state.sourceOpen = !state.sourceOpen;
+          state.source = state.sourceReq = state.sourceError = undefined;
+          if (state.sourceOpen) askConnections(state, edge.id);
+          paintConnections();
+          notePin.querySelector?.(state.sourceOpen ? '#bn-yamori-evidence-heading' : '[data-edge]')?.focus?.();
+        }
+      }
       else if (what === 'logicTab') showLogicTab(target.dataset.tab, true);
       else if (what === 'logicClearFilter') {
         const input = target.closest?.('.bn-logic-search')?.querySelector?.('input');
@@ -3274,7 +4328,7 @@ function createBinsView(env) {
         if (action === 'steerCancel') draw();
       }
       else if (what === 'logicFollow') void followLogicStep(target.dataset);
-      else if (what === 'logicOpen') openLogicSheet();
+      else if (what === 'logicOpen') openLogicSheet(target.dataset.tab);
       else if (what === 'descEdit') { ui.describeEdit = target.dataset.key; ui.describeDraft = undefined; draw(); raf(() => el.querySelector?.('[data-desc]')?.focus?.()); }
       else if (what === 'descCancel') { ui.describeEdit = undefined; ui.describeDraft = undefined; draw(); }
       else if (what === 'descSave') saveDescription(target.dataset.key, (el.querySelectorAll?.('[data-desc]') || []).find?.(node => node.dataset.desc === target.dataset.key)?.value ?? ui.describeDraft);
@@ -3294,6 +4348,9 @@ function createBinsView(env) {
       }
       else if (what === 'list') toggleList();
       else if (what === 'health') toggleHealth();
+      else if (what === 'agentsToggle') toggleAgents();
+      else if (what === 'agentsClose') toggleAgents(false);
+      else if (what === 'agentsRefresh') refreshAgents(true);
       else if (what === 'branchMenu') toggleBranchMenu();
       else if (what === 'branchPick') pickBranch(target.dataset.ref);
       else if (what === 'branchClear') clearBranch();
@@ -3373,6 +4430,8 @@ function createBinsView(env) {
     if (was !== event.target.open && !editing()) redrawPlan();
   }, true);
   el.addEventListener('input', event => {
+    if (event.target?.id === 'bn-agent-model') { editAgentSetting(event.target); return; }
+    if (event.target?.dataset?.valueSearch) { filterValues(event.target); return; }
     if (event.target?.dataset?.logicfilter) filterLogicRules(event.target);
     if (event.target?.dataset?.logicintent && ui.logicDraft) {
       ui.logicDraft.text = event.target.value;
@@ -3414,7 +4473,29 @@ function createBinsView(env) {
       if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) { event.preventDefault?.(); saveDescription(event.target.dataset.desc, event.target.value); return; }
       if (event.key === 'Escape') { event.preventDefault?.(); ui.describeEdit = undefined; ui.describeDraft = undefined; draw(); return; }
     }
+    if (!agentsPanel.hidden && event.key === 'Escape') { event.preventDefault?.(); toggleAgents(false); return; }
     if (ui.branchMenu && event.key === 'Escape') { event.preventDefault?.(); toggleBranchMenu(false); branchButton.focus?.(); return; }
+    if (event.key === 'Escape' && !notePin.hidden && !noteLayer.hidden && event.target?.closest?.('.bn-yamori')) {
+      event.preventDefault?.();
+      const state = noteState();
+      if (state?.context) closeNoteContext();
+      else if (state?.sourceOpen) { state.sourceOpen = false; state.sourceReq = undefined; paintConnections(); notePin.querySelector?.('[data-edge]')?.focus?.(); }
+      else if (state?.guideOpen) { state.guideOpen = false; paintConnections(); notePin.querySelector?.('[data-guide]')?.focus?.(); }
+      else { if (state) state.open = false; ui.yamoriHint = false; paintConnections(); gecko.focus?.(); }
+      return;
+    }
+    if (event.key === 'Escape' && scopedValueFlow() && ui.logicTabs?.get(scopedValueFlow().scope) === 'value') {
+      event.preventDefault?.();
+      const flow = scopedValueFlow();
+      if (flow.evidence) closeValueEvidence();
+      else showLogicTab(flow.returnTab, true);
+      return;
+    }
+    if (event.target?.dataset?.valueSearch && event.key === 'Enter') {
+      const first = [...(event.target.parentNode.querySelectorAll?.('.bn-value-option') || [])].find(option => !option.hidden);
+      if (first) { event.preventDefault?.(); pickValue(first); }
+      return;
+    }
     if (event.target?.matches?.('input, textarea, select, [contenteditable="true"]')) return;
     if (event.key === '/' && !event.metaKey && !event.ctrlKey && !event.altKey) { event.preventDefault?.(); search.focus?.(); return; }
     const bin = event.target?.dataset?.bin ? event.target : undefined;
@@ -3509,6 +4590,8 @@ function createBinsView(env) {
   }
   function agentQuiet() {
     clearTimeout(agent.timer);
+    noteLayer.dataset.working = 'false';
+    gecko.title = '';
     agent.now = undefined; agent.keys = new Set(); agent.shown = [];
     agentMarks();
     agentWord.hidden = true; agentWord.replaceChildren();
@@ -3524,7 +4607,7 @@ function createBinsView(env) {
     agent.shown = steps.slice();
     const skipped = activity.state === 'skipped';
     const words = [activity.where, activity.target].filter(Boolean);
-    const who = h('div', { class: 'bn-ag-who' }, words.length > 1 ? [words[0] + ' · ', h('b', {}, words[1])] : h('b', {}, words[0] || 'Local agent'), ' · ' + (skipped ? 'skipped' : activity.state === 'done' ? 'done' : 'working'));
+    const who = h('div', { class: 'bn-ag-who' }, words.length > 1 ? [words[0] + ' · ', h('b', {}, words[1])] : h('b', {}, words[0] || 'Yamori'), ' · ' + (skipped ? 'skipped' : activity.state === 'done' ? 'done' : 'working'));
     const list = h('ol', { class: 'bn-ag-steps' }, (agent.earlierOpen ? earlier : []).map(text => h('li', {}, text)),
       recent.map((text, index) => h('li', { class: (index === recent.length - 1 ? 'now' : '') + (fresh.has(text) && !agentStill() ? ' fresh' : '') }, text)));
     const more = earlier.length ? h('button', { type: 'button', class: 'bn-ag-earlier', data: { bins: 'agentEarlier' }, 'aria-expanded': agent.earlierOpen ? 'true' : 'false' }, (agent.earlierOpen ? 'Hide earlier steps' : 'earlier steps · ' + earlier.length)) : undefined;
@@ -3536,7 +4619,7 @@ function createBinsView(env) {
     // pulse while thinking, the pencil moves while drafting, it nods while checking.
     const stage = skipped ? 'skipped' : activity.state === 'done' ? 'done' : ({ Reading: 'read', Thinking: 'think', Drafting: 'write', Checking: 'review' }[activity.word] || 'think');
     const scene = h('span', { class: 'bn-ag-scene', 'aria-hidden': 'true', data: { stage } },
-      env.logo ? h('img', { class: 'bn-ag-gecko', src: env.logo, alt: '' }) : undefined,
+      h('span', { class: 'bn-yamori-gecko bn-ag-gecko' }),
       h('span', { class: 'bn-ag-prop' }, { read: '≡', think: '···', write: '✎', review: '✓', done: '✓', skipped: '–' }[stage]));
     return [h('div', { class: 'bn-ag-main' }, scene, h('div', {}, who, more, list)), h('div', { class: 'bn-ag-side' }, progress, tries)];
   }
@@ -3545,10 +4628,24 @@ function createBinsView(env) {
     if (!activity || activity.state === 'quiet') { agentQuiet(); return; }
     agent.still = !!activity.reduceMotion;
     el.classList.toggle('bn-still', agent.still);
+    if (agentStill()) stopGeckoVisit();
+    const visiting = activity.kind === 'connection' && activity.state !== 'skipped' && activity.state !== 'done';
+    const arrived = visiting && noteLayer.dataset.working !== 'true';
+    noteLayer.dataset.working = String(visiting);
+    if (arrived && !noteLayer.hidden) geckoVisit(notePin.hidden ? world.querySelector?.('.bn-sheet-title') : notePin);
     agent.now = activity;
     agent.keys = agentKeysFor(activity);
     for (const part of new Set((activity.places || []).map(place => place.part))) want('steps', { part });
     agentMarks();
+    gecko.title = visiting ? 'Yamori is writing a canvas note' : '';
+    if (activity.kind === 'connection' && !noteLayer.hidden) {
+      agentWord.hidden = true;
+      agentStrip.hidden = true;
+      agentStrip.replaceChildren();
+      if (arrived) announce('Yamori is writing a canvas note.');
+      if (activity.state === 'done' || activity.state === 'skipped') agent.timer = setTimeout(agentQuiet, AGENT_HOLD[activity.state]);
+      return;
+    }
     agentWord.hidden = false; agentWord.replaceChildren(textNode(activity.word || 'Thinking'));
     const entering = agentStrip.hidden;
     agentStrip.replaceChildren(...agentStripEl(activity));
@@ -3660,8 +4757,8 @@ function createBinsView(env) {
         raf(() => { draw(); void canvas.setView({ k: 1, x: 0, y: 0 }); });
       }
       this.update();
-    },
-    unmount(root) { root.classList?.remove('st-bins-on'); },
+      },
+    unmount(root) { stopGeckoVisit(); root.classList?.remove('st-bins-on'); },
     update() {
       const st = shell();
       if (st.rev !== undefined && data.rev === undefined) data.rev = st.rev;
@@ -3682,13 +4779,103 @@ function createBinsView(env) {
     },
     receive(message) {
       const kind = String(message?.type || '').replace(/^map\//, '');
-      if (kind === 'invalidate') { data.rev = message.rev; request(ui.path); if (ui.reference && ui.reference.scope === logicKey(ui.path.at(-1))) { sendReferenceRequest(ui.reference, ui.path.at(-1)); renderReferencePane(); } if (ui.health) askHealth(); if (ui.branch) askBranch(); return; }
+      if (kind === 'invalidate') {
+        data.rev = message.rev; request(ui.path);
+        const scope = logicKey(ui.path.at(-1)), connections = ui.connections;
+        if (ui.reference && ui.reference.scope === scope) { sendReferenceRequest(ui.reference, ui.path.at(-1)); renderReferencePane(); }
+        if (connections && !connections.listReq && connections.scope === scope) {
+          connections.refs = undefined;
+          connections.context = undefined;
+          askConnections(connections, undefined, connections.guideOpen ? currentNote(connections)?.id : undefined);
+        }
+        if (ui.health) askHealth(); if (ui.branch) askBranch(); return;
+      }
       if (kind === 'here') { data.here = message.part ? message : undefined; patch(); return; }
       // You checked out another branch: a comparison that follows it moves along.
       if (kind === 'head') {
         if (data.branches) data.branches = { ...data.branches, current: message.branch || null };
         if (ui.branch?.follow && message.branch && message.branch !== ui.branch.ref) pickBranch(message.branch, { follow: true });
         else if (ui.branch?.follow && !message.branch) { data.branch = { ref: ui.branch.ref, base: ui.branch.base, error: 'Not on a branch (a detached checkout): nothing to follow.' }; drawBranchBar(); draw(); }
+        return;
+      }
+      if (kind === 'agents') {
+        if (!ui.agentsReq || message.req !== ui.agentsReq) return;
+        ui.agentsReq = undefined;
+        ui.agentSaving = undefined;
+        if (!message.error) ui.agents = message;
+        if (message.saved && ui.agentDraft) delete ui.agentDraft[message.saved];
+        ui.agentNotice = message.error ? 'Couldn’t check agent status. Try Refresh.' : message.saveError
+          || (message.saved === 'local' ? 'Yamori’s defaults saved.' : message.saved === 'pseudocode' ? 'Pseudocode settings saved.' : undefined);
+        drawAgents();
+        if (ui.agentNotice && !agentsPanel.hidden) agentsBody.querySelector?.('[role="status"]')?.focus?.({ preventScroll: true });
+        return;
+      }
+      if (kind === 'connections') {
+        const state = noteState();
+        if (!state) return;
+        if (message.req === state.listReq) {
+          const before = currentNote(state);
+          state.listReq = undefined;
+          state.error = message.status !== 'found';
+          state.related = message.related;
+          const edge = currentNote(state);
+          if (before?.id !== edge?.id) Object.assign(state, { position: undefined, sourceOpen: false, source: undefined, sourceReq: undefined, context: undefined });
+          if (edge && !state.presented && !state.name && isLeaf(ui.path.at(-1))) state.open = true;
+          state.presented = true;
+          paintConnections({ visit: !!state.open && !!edge && (before?.id !== edge.id || !!edge.annotation?.story && !before?.annotation?.story) });
+        } else if (message.req === state.sourceReq) {
+          state.sourceReq = undefined;
+          state.sourceError = message.status !== 'found';
+          state.source = message.source;
+          paintConnections();
+        }
+        return;
+      }
+      if (kind === 'connectionReferences') {
+        const state = noteState();
+        const match = state?.refs && [...state.refs].find(([, entry]) => entry.req === message.req);
+        if (!match) return;
+        state.refs.set(match[0], { values: message.values, files: message.files });
+        if (currentNote(state)?.id === match[0]) paintConnections();
+        return;
+      }
+      if (kind === 'connectionAsset') {
+        const selection = noteState()?.context;
+        if (!selection) return;
+        if (selection.req === message.req) {
+          selection.req = undefined;
+          selection.text = message.text;
+          selection.truncated = message.truncated;
+          if (message.status !== 'found') selection.error = 'Yamori couldn’t read this file.';
+        } else if (selection.openReq === message.req) {
+          selection.openReq = undefined;
+          selection.error = message.status === 'opened' ? undefined : 'Yamori couldn’t open this file in the editor.';
+        } else return;
+        paintConnections();
+        return;
+      }
+      if (kind === 'valueFlow') {
+        const flow = ui.valueFlow;
+        const lane = flow && Object.keys(flow.pending).find(key => flow.pending[key] === message.req);
+        if (!flow || !lane) return;
+        delete flow.pending[lane];
+        const error = message.status === 'changed' ? 'The source changed. Reload the values to see the current links.'
+          : message.status === 'unsupported' ? 'Value flow is available for mapped Python, JavaScript, and TypeScript functions.'
+            : 'Yamori couldn’t read this value from the current source.';
+        if (lane === 'list') {
+          flow.candidates = message.candidates;
+          flow.error = message.status === 'found' ? undefined : error;
+        } else if (lane === 'trace') {
+          flow.trace = message.trace;
+          flow.error = message.status === 'found' ? undefined : error;
+        } else if (flow.evidence) {
+          flow.evidence.source = message.source;
+          flow.evidence.error = message.status === 'found' ? undefined : error;
+          flow.evidence.changed = message.status === 'changed';
+        }
+        const focus = lane === 'trace' ? 'trace' : lane === 'source' ? (doc().activeElement?.closest?.('.bn-value-source') && 'source')
+          : doc().activeElement?.dataset?.valueSearch ? '.bn-value-search' : undefined;
+        paintValueFlow(focus);
         return;
       }
       if (kind === 'sourceEditor') {

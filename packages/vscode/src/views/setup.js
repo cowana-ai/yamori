@@ -58,7 +58,7 @@ button.quiet { justify-self: start; padding: 2px 0; font-size: 12px; color: var(
 <div id="notice" class="notice" role="status" hidden></div>
 <div id="done" class="done" hidden></div>
 <div id="cards" class="cards" aria-live="polite"></div>
-<div class="foot"><button id="local-map" hidden>Open Your System with the local agent</button><button id="check">Check again</button><span id="foot-text"></span></div>
+<div class="foot"><button id="local-map" hidden>Open Your System with Yamori</button><button id="check">Check again</button><span id="foot-text"></span></div>
 </main><script nonce="${nonce}">
 const vscode = acquireVsCodeApi();
 const send = (type, extra = {}) => vscode.postMessage({ type, ...extra });

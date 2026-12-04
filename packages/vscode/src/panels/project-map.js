@@ -20,7 +20,7 @@ const { NODE_RUNTIME_ENV } = require('../constants');
 
 module.exports = function projectMapPanel({ engine, vscode, setting, cliPathFor, connectionOptions, quickModel, openNotebookAt, connectAgents, planComments, APPROVED_PROMPT }) {
   const { CHAT_SCHEMA, implementPlan, disposePlanningSession, planPatchPrompt, parsePlanPatch, PLAN_PATCH_SCHEMA, planPrompt, parsePlan, stepDetailPrompt, parseStepDetail, PLAN_SCHEMA, STEP_DETAIL_SCHEMA, flowPrompt, parseFlow, FLOW_SCHEMA, FLOW_FORMAT_VERSION, providerStatus, clearProviderStatus, isSetupProblem, LEVELS, PROVIDERS, PROMPT_FORMAT_VERSION, hash, listModels, listEfforts, findCLI, cliLaunch, requestStructured, notesPrompt, parseNotes, mapSummaryPrompt, parseMapSummary, NOTES_SCHEMA, MAP_SUMMARY_SCHEMA } = engine;
-  function createProjectMap(context, { openFile, openSetup, api = vscode, indexer = new project.Indexer() } = {}) {
+  function createProjectMap(context, { openFile, openSetup, focusCanvasConnection, api = vscode, indexer = new project.Indexer() } = {}) {
     const cache = new LocalCache(require('yamori/internal/paths').cacheDir());
     const maps = new Map(), listeners = new Set();
     const visibleSourceEditors = (api.window.visibleTextEditors || []).filter(editor => editor.document?.uri?.scheme === 'file');
@@ -1208,6 +1208,7 @@ module.exports = function projectMapPanel({ engine, vscode, setting, cliPathFor,
       // Notebooks as their code view, the text the indexer's lines refer to.
       async readSource(entry, rel) { return readSource(entry, await fs.realpath(entry.root.fsPath), fileUri(entry, rel), !/\.ipynb$/i.test(rel)); },
       reveal: (entry, rel, line, options) => entry.graph?.files[rel] ? reveal(entry, rel, line, undefined, options) : undefined,
+      openReferenceAsset: (_entry, _rel, real) => api.commands.executeCommand('vscode.open', api.Uri.file(real)),
       sourceColumn: (entry, uri) => sourceColumn(entry, uri),
       // The Plan tab, from the bins map (a planned bin's "Open in Plan").
       openPlan: entry => { entry.viewRequest = { view: 'plan', token: Date.now() }; post(entry); },
@@ -1225,6 +1226,9 @@ module.exports = function projectMapPanel({ engine, vscode, setting, cliPathFor,
         try { return (await fs.readFile(path.join(info.gitDir, ...ref.split('/')), 'utf8')).trim(); }
         catch { return ((await fs.readFile(path.join(info.gitDir, 'packed-refs'), 'utf8').catch(() => '')).split('\n').find(line => line.endsWith(' ' + ref)) || '').split(' ')[0] || undefined; }
       },
+      agentProviderPath: provider => cliPathFor(api, provider),
+      nativeWatchSettings: () => require('../watcher').readSettings(api),
+      focusCanvasConnection,
       async connection(tier) {
         const provider = context.globalState.get('provider');
         if (!PROVIDERS[provider]) throw new Error('Set up Claude Code, Codex or Cursor first (Yamori: Set Up AI).');
