@@ -44,13 +44,15 @@ function createInsideView(env) {
   // One box of the flow: a part, a math step, a merge, or where data goes in and comes out.
   function nodeBox(ctx, anatomy, node, picked) {
     const { OPERATOR } = flowText, { whatOf } = words(ctx), graph = flowText.links(anatomy.flow || { nodes: [] });
-    const pick = { act: 'inPick', name: node.kind === 'part' ? node.name : 'node:' + node.id }, on = picked ? ' selected' : '';
-    if (node.kind === 'in' || node.kind === 'out') return h('div', { class: 'st-node st-layer-end' + on, data: pick, role: 'button', tabindex: 0 }, h('b', {}, node.kind === 'in' ? 'Goes in' : 'Comes out'), node.kind === 'in' ? h('code', {}, node.name) : node.names?.length ? h('code', {}, node.names.join(', ')) : undefined);
-    if (node.kind === 'merge') return h('div', { class: 'st-node st-layer-merge' + on, data: pick, role: 'button', tabindex: 0, title: 'Combines ' + graph.into(node.id).map(flowText.nameOf).join(' and ') }, h('b', {}, node.name), h('span', {}, OPERATOR[node.name] || 'combine'));
-    if (node.kind === 'op') return h('div', { class: 'st-node st-layer op' + on, data: pick, role: 'button', tabindex: 0, title: node.name },
+    const pick = { act: 'inPick', name: node.kind === 'part' ? node.name : 'node:' + node.id };
+    const selectable = { data: pick, role: 'button', tabindex: 0, 'aria-pressed': String(picked) };
+    const on = picked ? ' selected' : '';
+    if (node.kind === 'in' || node.kind === 'out') return h('div', { class: 'st-node st-layer-end' + on, ...selectable }, h('b', {}, node.kind === 'in' ? 'Goes in' : 'Comes out'), node.kind === 'in' ? h('code', {}, node.name) : node.names?.length ? h('code', {}, node.names.join(', ')) : undefined);
+    if (node.kind === 'merge') return h('div', { class: 'st-node st-layer-merge' + on, ...selectable, title: 'Combines ' + graph.into(node.id).map(flowText.nameOf).join(' and ') }, h('b', {}, node.name), h('span', {}, OPERATOR[node.name] || 'combine'));
+    if (node.kind === 'op') return h('div', { class: 'st-node st-layer op' + on, ...selectable, title: node.name },
       h('div', {}, h('span', { class: 'st-opname' }, '∑ ' + node.name)), node.plain ? h('div', { class: 'st-layer-what' }, node.plain) : undefined, ...(node.when || []).map(when => h('div', { class: 'st-layer-badge when' }, '◇ Only ' + when)));
     const layer = anatomy.layers.find(item => !item.op && item.name === node.name) || { name: node.name, type: node.name }, what = whatOf(layer), sub = openedIn(ctx, layer);
-    return h('div', { class: 'st-node st-layer' + (layer.own ? ' own' : '') + (layer.repeat ? ' repeat' : '') + on, data: pick, role: 'button', tabindex: 0, title: layer.name + ' = ' + layer.type + '(…)' },
+    return h('div', { class: 'st-node st-layer' + (layer.own ? ' own' : '') + (layer.repeat ? ' repeat' : '') + on, ...selectable, title: layer.name + ' = ' + layer.type + '(…)' },
       h('div', { class: 'st-layer-head' }, h('span', { class: 'st-classname', title: layer.plain || '' }, layer.type), h('code', { class: 'st-layer-name' }, layer.name)),
       argsOf(layer),
       what ? h('div', { class: 'st-layer-what' }, what) : h('div', { class: 'st-layer-what st-muted' }, 'A part made from ' + layer.type + '.'),
@@ -83,8 +85,10 @@ function createInsideView(env) {
   function layoutOf(ctx, key, anatomy) {
     const flow = anatomy.flow || { nodes: [], edges: [] }, graph = flowText.links(flow), unused = anatomy.layers.filter(layer => !layer.op && layer.unused);
     const nodes = [...flow.nodes, ...unused.map((layer, index) => ({ kind: 'part', name: layer.name, id: 'u' + index, spare: true }))];
-    const boxes = nodes.map(node => nodeBox(ctx, anatomy, node, false)), heights = measure(boxes.map((box, index) => [box, widthOf(nodes[index])]));
-    const sized = nodes.map((node, index) => ({ node, w: widthOf(node), h: heights[index] || estimate(ctx, anatomy, node) }));
+    const widths = nodes.map(node => env.docked && nodes.length === 1
+      ? Math.min(widthOf(node), Math.max(240, root.clientWidth - 108)) : widthOf(node));
+    const heights = measure(nodes.map((node, index) => [nodeBox(ctx, anatomy, node, false), widths[index]]));
+    const sized = nodes.map((node, index) => ({ node, w: widths[index], h: heights[index] || estimate(ctx, anatomy, node) }));
     const layout = layeredLayout(flow.nodes.map(node => ({ id: node.id })), (flow.edges || []).map(([from, to]) => ({ from, to })), { width: 1, height: W, gapX: 0, gapY: GAP });
     const row = new Map(flow.nodes.map(node => [node.id, layout.positions.get(node.id)?.layer || 0]));
     // A source other than an input (a part read with nothing fed in) sits just above where it is used.
@@ -137,7 +141,7 @@ function createInsideView(env) {
       const edges = s('g', { class: 'st-inside-edges', 'aria-hidden': 'true' }), nodes = s('g', { class: 'st-inside-nodes', role: 'list' });
       canvas.world.append(edges, nodes);
       canvas.onFit = () => fit(true);
-      scene = { canvas, edges, nodes, wrap: h('div', { class: 'st-map-canvaswrap st-inside-canvas' }, canvas.el), sig: '', fits: new Set() };
+      scene = { canvas, edges, nodes, wrap: h('div', { class: 'st-map-canvaswrap st-inside-canvas' }, canvas.el), sig: '', fittedKey: undefined };
     }
     scene.ctx = ctx;
     const sig = JSON.stringify([key, ctx.rev, ctx.saved(key) || {}]);
@@ -162,13 +166,29 @@ function createInsideView(env) {
     for (const [id, box] of scene.boxes) {
       const picked = walking ? walking.id === id : st.pick === (box.node.kind === 'part' ? box.node.name : 'node:' + id);
       const look = String(!!picked);
-      if (scene.looks.get(id) !== look) { scene.looks.set(id, look); box.fo.replaceChildren(nodeBox(ctx, anatomy, box.node, picked)); }
+      if (scene.looks.get(id) !== look) {
+        const focused = box.fo.ownerDocument.activeElement;
+        const hadFocus = focused?.parentNode === box.fo;
+        const element = nodeBox(ctx, anatomy, box.node, picked);
+        scene.looks.set(id, look);
+        box.fo.replaceChildren(element);
+        if (hadFocus) raf(() => element.focus?.({ preventScroll: true }));
+      }
     }
     drawEdges(anatomy);
-    if (!scene.fits.has(key)) raf(() => { if (scene && !scene.fits.has(key)) { scene.fits.add(key); fit(); } });
+    if (scene.fittedKey !== key) raf(() => {
+      if (scene?.key !== key || scene.fittedKey === key || !scene.canvas.el.isConnected) return;
+      scene.fittedKey = key;
+      fit();
+    });
     return scene;
   }
-  function fit(animate = false) { if (scene?.bounds) scene.canvas.fit(scene.bounds, { maxK: 1, minK: 0.45, padding: 24, animate, byWidth: scene.bounds.h > scene.bounds.w * 1.6 }); }
+  function fit(animate = false) {
+    if (!scene?.bounds) return;
+    const single = env.docked && scene.list.length === 1 ? scene.rects.get(scene.list[0].id) : undefined;
+    const bounds = single || scene.bounds;
+    scene.canvas.fit(bounds, { maxK: 1, minK: 0.45, padding: single ? 20 : 24, animate, byWidth: bounds.h > bounds.w * 1.6 });
+  }
   function dragBox(id, dx, dy) {
     const box = scene?.rects.get(id.slice(3)); if (!box) return;
     box.start ||= { x: box.x, y: box.y };
@@ -217,19 +237,19 @@ function createInsideView(env) {
       h('p', {}, sentence(node)), node.line ? act('jump', { file, line: node.line }, fileName(file) + ':' + node.line, { class: 'st-chip' }) : undefined);
     const step = ctx.stepOf(key), parts = anatomy.layers.filter(item => !item.op && !item.unused);
     return h('aside', { class: 'st-map-panel st-inside-panel', 'aria-label': name },
-      h('p', { class: 'st-eyebrow' }, 'Inside a class'), h('h2', {}, name),
-      h('p', {}, step?.what || anatomy.doc || madeOf(key) || 'A class in ' + fileName(file) + '.'),
+      env.docked ? h('h3', {}, 'Inside a class') : [h('p', { class: 'st-eyebrow' }, 'Inside a class'), h('h2', {}, name)],
+      !env.docked || key !== st.root ? h('p', {}, step?.what || anatomy.doc || madeOf(key) || 'A class in ' + fileName(file) + '.') : undefined,
       h('p', { class: 'st-muted' }, plural(parts.length, 'part') + (runs ? ', run by ' + runs : '') + (anatomy.inputs?.length ? '; it is given ' + anatomy.inputs.join(', ') : '') + (anatomy.outputs?.length ? ' and gives back ' + anatomy.outputs.join(', ') : '') + '.'),
       anatomy.defaults?.length ? muted('Numbers use ' + anatomy.defaults.join(', ') + '; a run can pass other values.') : undefined,
       h('div', { class: 'st-row' }, anatomy.initLine ? act('jump', { file, line: anatomy.initLine }, 'Where it builds its parts', { class: 'st-chip' }) : undefined, anatomy.runsLine ? act('jump', { file, line: anatomy.runsLine }, runs || 'Main method', { class: 'st-chip' }) : undefined),
-      muted('Click a box to read about it; drag boxes to arrange them.'));
+      muted('Select a part to see where it is made and used.'));
   }
 
   // The whole layer: a bar (back, the trail of classes opened, step through), the canvas and its panel.
   function view(ctx) {
     const key = keyNow(ctx), anatomy = ctx.layers[key], st = ui.mapInside, name = shortName(key);
     const trail = [st.root, ...(st.trail || []).filter(item => item !== st.root && ctx.layers[item])];
-    const crumbs = h('span', { class: 'st-crumbs' }, trail.map((item, index) => [index ? ' › ' : '', index === trail.length - 1 ? h('b', {}, shortName(item)) : link('inCrumb', { depth: index }, shortName(item))]));
+    const crumbs = env.docked && trail.length === 1 ? undefined : h('span', { class: 'st-crumbs' }, trail.map((item, index) => [index ? ' › ' : '', index === trail.length - 1 ? h('b', {}, shortName(item)) : link('inCrumb', { depth: index }, shortName(item))]));
     if (!anatomy) {
       // No parts found (a class that only has methods, or code the reader could not follow).
       const methods = ctx.methodsOf(key), place = ctx.placeOf(key);
@@ -239,13 +259,14 @@ function createInsideView(env) {
     }
     const flow = anatomy.flow || { nodes: [] };
     const place = ctx.placeOf(key), source = act('jump', { file: place.file, line: place.line, end: place.end || '' }, 'Open the source', { class: 'st-chip', title: place.file + ':' + place.line });
-    const bar = h('div', { class: 'st-flowbar st-inside-bar' }, act('inBack', {}, '← Back to the map', { title: 'Back to the stages (Esc)' }), crumbs, source,
+    const bar = h('div', { class: 'st-flowbar st-inside-bar' }, env.docked ? undefined : act('inBack', {}, '← Back to the map', { title: 'Back to the stages (Esc)' }), crumbs, source,
       flow.nodes.length > 1 ? act('inWalk', { at: st.walk === undefined ? 0 : '' }, st.walk === undefined ? '▶ Step through' : '■ Stop', { title: 'Follow the data one step at a time (← →)' }) : undefined,
-      muted(flow.order ? 'Top to bottom in the order ' + (anatomy.runs ? anatomy.runs + '()' : 'it') + ' uses them.' : 'Arrows show what feeds what' + (anatomy.runs ? ' in ' + anatomy.runs + '()' : '') + '.'));
+      !env.docked || flow.nodes.length > 1 ? muted(flow.order ? 'Top to bottom in the order ' + (anatomy.runs ? anatomy.runs + '()' : 'it') + ' uses them.' : 'Arrows show what feeds what' + (anatomy.runs ? ' in ' + anatomy.runs + '()' : '') + '.') : undefined);
     const sceneNow = canvasFor(ctx, key, anatomy);
     const tools = h('div', { class: 'st-zoom st-map-zoom' }, act('inZoom', { by: 1.25 }, '+', { title: 'Zoom in' }), act('inZoom', { by: 0.8 }, '−', { title: 'Zoom out' }), act('inFit', {}, 'Fit', { title: 'See the whole class' }),
       Object.keys(ctx.saved(key) || {}).length ? act('inReset', {}, 'Reset layout', { title: 'Put the boxes back' }) : undefined, ctx.fullButton());
     sceneNow.wrap.replaceChildren(sceneNow.canvas.el, tools);
+    if (env.docked) return [bar, h('div', { class: 'st-map-split st-inside-docked' }, h('div', { class: 'st-map-left' }, sceneNow.wrap), detail(ctx, key, anatomy))];
     raf(() => { const top = sceneNow.wrap.getBoundingClientRect?.().top || 0; sceneNow.wrap.style.height = Math.max(360, (root.ownerDocument.defaultView?.innerHeight || 800) - top - 16) + 'px'; });
     const wide = (root.clientWidth || 900) >= 760;
     return [bar, h('div', { class: 'st-map-split' + (wide ? '' : ' overlay') }, h('div', { class: 'st-map-left' }, sceneNow.wrap), detail(ctx, key, anatomy))];
@@ -266,7 +287,7 @@ function createInsideView(env) {
       case 'inWalk': st.walk = d.at === '' || d.at === undefined ? undefined : Number(d.at); st.pick = undefined; render(); centreWalk(); return true;
       case 'inZoom': scene?.canvas.zoomAt(Number(d.by), undefined, undefined, { animate: true }); return true;
       case 'inFit': fit(true); return true;
-      case 'inReset': scene?.ctx.save(scene.key, {}); if (scene) { scene.sig = ''; scene.fits.delete(scene.key); } render(); return true;
+      case 'inReset': scene?.ctx.save(scene.key, {}); if (scene) { scene.sig = ''; scene.fittedKey = undefined; } render(); return true;
       default: return false;
     }
   }
@@ -274,6 +295,10 @@ function createInsideView(env) {
   function key(event, render, back) {
     const st = ui.mapInside; if (!st) return false;
     if (/^(INPUT|TEXTAREA|SELECT)$/.test(event.target.tagName)) return false;
+    if ((event.key === 'Enter' || event.key === ' ') && event.target.dataset?.act === 'inPick') {
+      event.preventDefault();
+      return click('inPick', event.target.dataset, render);
+    }
     // The canvas pans with the arrow keys; elsewhere they step, and [ ] always do.
     const arrows = (event.key === 'ArrowRight' || event.key === 'ArrowLeft') && !event.target.classList?.contains('st-canvas2'), brackets = event.key === ']' || event.key === '[';
     if (st.walk !== undefined && (arrows || brackets)) {

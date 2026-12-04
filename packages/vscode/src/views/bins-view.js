@@ -13,14 +13,19 @@ const { pathOf } = require('./map-view');
 // onto VS Code tokens (spec §7); no raw hex in the map itself.
 const BINS_STYLE = `
 #stages-view.st-bins-on:not([hidden]) { padding: 0; overflow: hidden; display: flex; flex-direction: column; min-height: 0; }
-.st-bins { flex: 1; min-height: 0; height: 100%; display: flex; flex-direction: column; color: var(--bn-ink); background: var(--bn-chrome); font-family: var(--vscode-font-family, system-ui, sans-serif); font-size: 13px;
-  --bn-page: var(--vscode-editor-background, var(--read-page)); --bn-ink: var(--vscode-editor-foreground, var(--read-ink)); --bn-muted: var(--read-muted);
-  --bn-chrome: color-mix(in srgb, var(--bn-page) 92%, var(--bn-ink) 0%);
-  --bn-surface: color-mix(in srgb, var(--bn-ink) 3.5%, var(--vscode-editorWidget-background, var(--read-surface)));
-  --bn-surface-2: color-mix(in srgb, var(--bn-ink) 7%, var(--bn-page));
-  --bn-faint: color-mix(in srgb, var(--bn-muted) 92%, var(--bn-page));
-  --bn-border: color-mix(in srgb, var(--bn-ink) 9%, var(--vscode-panel-border, var(--read-border)));
-  --bn-hair: color-mix(in srgb, var(--bn-ink) 6%, var(--bn-page));
+.st-bins { flex: 1; min-height: 0; height: 100%; display: flex; flex-direction: column; color: var(--bn-ink); background: var(--bn-chrome); font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif; font-size: 13px;
+  --bn-page: var(--vscode-editor-background, var(--read-page));
+  --bn-ink: color-mix(in oklch, var(--vscode-editor-foreground, var(--read-ink)) 84%, light-dark(oklch(18% .012 255), oklch(98% .006 255)));
+  --bn-muted: color-mix(in oklch, var(--bn-ink) 74%, var(--bn-page));
+  --bn-faint: var(--bn-muted);
+  --bn-chrome: color-mix(in oklch, var(--bn-ink) 3%, var(--bn-page));
+  --bn-surface: color-mix(in oklch, var(--bn-ink) 6%, var(--bn-page));
+  --bn-surface-2: color-mix(in oklch, var(--bn-ink) 10%, var(--bn-page));
+  --bn-border: var(--vscode-contrastBorder, color-mix(in oklch, var(--bn-ink) 18%, var(--bn-page)));
+  --bn-hair: color-mix(in oklch, var(--bn-ink) 10%, var(--bn-page));
+  --bn-grid: radial-gradient(circle, color-mix(in oklch, var(--bn-ink) 15%, transparent) .65px, transparent 1px);
+  --bn-shadow: 0 1px 2px oklch(12% .012 255 / .13);
+  --bn-popover: 0 8px 32px oklch(12% .012 255 / .22);
   --bn-focus: var(--vscode-focusBorder, var(--read-link, #4daafc)); --bn-link: var(--vscode-textLink-foreground, var(--read-link, var(--bn-ink)));
   --bn-out: var(--vscode-editorWarning-foreground, var(--st-warn));
   --bn-changed: var(--st-add); --bn-stale: var(--st-warn); --bn-danger: var(--st-del, var(--vscode-errorForeground)); --bn-add: var(--st-add); --bn-del: var(--st-del);
@@ -29,41 +34,62 @@ const BINS_STYLE = `
   --bn-btn: var(--vscode-button-background, var(--bn-focus)); --bn-on-btn: var(--vscode-button-foreground, var(--read-on-accent, #fff));
   --bn-mono: var(--vscode-editor-font-family, ui-monospace, Menlo, monospace);
   --bn-glow: 0 0 0 1px var(--bn-changed-ring), 0 0 26px color-mix(in srgb, var(--bn-changed) 20%, transparent); }
-body.vscode-light .st-bins, body[data-palette="paper"] .st-bins { --bn-chrome: color-mix(in srgb, var(--bn-page) 96%, var(--bn-ink)); --bn-surface: var(--vscode-editorWidget-background, var(--read-surface)); --bn-glow: 0 0 0 1px var(--bn-changed-ring), 0 0 18px color-mix(in srgb, var(--bn-changed) 14%, transparent); }
+body.vscode-high-contrast .st-bins, body.vscode-high-contrast-light .st-bins { --bn-ink: var(--vscode-editor-foreground); --bn-muted: var(--bn-ink); --bn-grid: none; --bn-hair: var(--bn-border); }
+.st-bins { --bn-r: 8px; --bn-r-lg: 12px; --bn-gutter: 16px; container-type: inline-size; line-height: 1.45; }
 .st-bins button, .st-bins input, .st-bins textarea { font: inherit; color: inherit; }
-.st-bins :focus { outline: none; }
-.st-bins :focus-visible { outline: 1px solid var(--bn-focus); outline-offset: 2px; }
-.st-bins .bn-top { display: flex; align-items: center; gap: 12px; padding: 12px 20px 0; min-height: 34px; }
-.st-bins .bn-crumbs { display: flex; align-items: center; flex-wrap: wrap; font-size: 13px; color: var(--bn-muted); min-width: 0; }
-.st-bins .bn-crumbs button { background: none; border: 0; padding: 2px 1px; color: var(--bn-muted); font-size: 13px; cursor: pointer; border-radius: 3px; }
-.st-bins .bn-crumbs button:hover { color: var(--bn-ink); }
-.st-bins .bn-crumbs button.now { color: var(--bn-ink); font-weight: 600; cursor: default; }
-.st-bins .bn-crumbs .bn-sep { margin: 0 8px; color: var(--bn-faint); }
-.st-bins .bn-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 10px 20px 6px; }
-.st-bins .bn-search { width: 260px; max-width: 40vw; border: 1px solid var(--bn-border); background: var(--bn-page); color: var(--bn-ink); padding: 6px 10px; font-size: 12.5px; border-radius: 3px; }
-.st-bins .bn-search:focus { border-color: var(--bn-focus); }
-.st-bins .bn-btn { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--bn-border); background: transparent; color: var(--bn-ink); font-weight: 650; font-size: 12px; padding: 5px 11px; border-radius: 3px; white-space: nowrap; cursor: pointer; }
-.st-bins .bn-btn:hover { background: var(--bn-surface-2); }
-.st-bins .bn-btn:disabled { opacity: .45; cursor: default; }
-.st-bins .bn-btn[aria-pressed="true"] { background: var(--bn-here-bg); border-color: var(--bn-focus); color: var(--bn-link); }
+.st-bins :focus-visible { outline: 2px solid var(--bn-focus); outline-offset: 2px; }
+.st-bins .bn-top { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 8px var(--bn-gutter) 7px; }
+.st-bins .bn-crumbs { flex: 1; display: flex; align-items: center; flex-wrap: wrap; gap: 0 6px; color: var(--bn-muted); min-width: 0; overflow-wrap: anywhere; }
+.st-bins .bn-crumbs button { background: none; border: 0; padding: 4px 3px; color: inherit; cursor: pointer; border-radius: 4px; text-align: left; }
+.st-bins .bn-crumbs button:hover { background: var(--bn-surface-2); color: var(--bn-ink); }
+.st-bins .bn-crumbs .now { color: var(--bn-ink); font-weight: 680; }
+.st-bins .bn-crumbs .bn-sep { color: var(--bn-faint); }
+.st-bins .bn-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 0 var(--bn-gutter) 10px; }
+.st-bins .bn-modes, .st-bins .bn-toolbar-actions, .st-bins .bn-zoom, .st-bins .bn-status-tools { display: flex; align-items: center; gap: 4px; }
+.st-bins .bn-modes { border: 1px solid var(--bn-hair); padding: 3px; border-radius: 10px; background: var(--bn-page); }
+.st-bins .bn-toolbar-actions { position: relative; margin-left: auto; flex-wrap: wrap; }
+.st-bins .bn-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 32px; border: 1px solid transparent; background: transparent; color: var(--bn-ink); font-size: 12.5px; font-weight: 600; padding: 4px 10px; border-radius: var(--bn-r); white-space: nowrap; cursor: pointer; transition: background-color .16s ease, border-color .16s ease; }
+.st-bins .bn-btn:hover:not(:disabled) { background: var(--bn-surface-2); }
+.st-bins .bn-btn:active:not(:disabled) { background: var(--bn-border); }
+.st-bins .bn-btn:disabled { opacity: .5; cursor: default; }
+.st-bins .bn-btn[hidden], .st-bins .bn-zoom[hidden], .st-bins .bn-legend[hidden] { display: none; }
+.st-bins .bn-btn[aria-pressed="true"], .st-bins .bn-btn.comparing { background: var(--bn-here-bg); color: var(--bn-link); }
+.st-bins .bn-modes .bn-btn { min-height: 28px; color: var(--bn-muted); padding: 3px 9px; border-radius: 7px; }
+.st-bins .bn-modes .bn-btn[aria-pressed="true"] { color: var(--bn-ink); background: var(--bn-surface-2); border-color: var(--bn-border); box-shadow: var(--bn-shadow); }
 .st-bins .bn-btn.ok { background: var(--bn-changed); border-color: var(--bn-changed); color: var(--bn-page); }
 .st-bins .bn-btn.danger { border-color: var(--bn-danger); color: var(--bn-danger); }
-.st-bins .bn-pl-confirm { font-size: 12.5px; color: var(--bn-ink); max-width: 46ch; }
 .st-bins .bn-btn.primary { background: var(--bn-btn); border-color: var(--bn-btn); color: var(--bn-on-btn); }
+.st-bins .bn-btn.primary:hover:not(:disabled) { background: color-mix(in oklch, var(--bn-btn) 84%, var(--bn-on-btn)); }
+.st-bins .bn-icon-btn { padding: 0; width: 32px; flex: none; }
+.st-bins .bn-btn svg { flex: none; }
+.st-bins .bn-pl-confirm { font-size: 12.5px; color: var(--bn-ink); max-width: 46ch; }
 .st-bins .bn-spacer { flex: 1; }
-.st-bins .bn-hint { font-size: 11px; color: var(--bn-faint); }
-.st-bins .bn-legend { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; padding: 0 20px 10px; font-size: 11px; color: var(--bn-muted); }
-.st-bins .bn-lg { display: inline-block; width: 13px; height: 9px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; border: 1.5px solid var(--bn-border); }
+.st-bins .bn-hint { font-size: 12px; color: var(--bn-muted); }
+.st-bins .bn-searchwrap { position: relative; display: flex; align-items: center; flex: 1 1 180px; min-width: 0; max-width: 34rem; }
+.st-bins .bn-searchwrap > svg { position: absolute; left: 10px; pointer-events: none; color: var(--bn-muted); }
+.st-bins .bn-search { width: 100%; height: 36px; box-sizing: border-box; border: 1px solid var(--bn-border); background: var(--bn-page); color: var(--bn-ink); padding: 0 32px; font-size: 13px; border-radius: var(--bn-r); }
+.st-bins .bn-search::placeholder { color: var(--bn-muted); }
+.st-bins .bn-search-key { position: absolute; right: 8px; padding: 0 5px; color: var(--bn-muted); background: var(--bn-surface); border: 1px solid var(--bn-hair); border-radius: 4px; pointer-events: none; }
+.st-bins .bn-searchwrap:focus-within .bn-search-key { display: none; }
+.st-bins .bn-legend { position: relative; }
+.st-bins .bn-legend summary { padding: 6px; cursor: pointer; white-space: nowrap; border-radius: 4px; }
+.st-bins .bn-legend-body { position: absolute; right: 0; bottom: calc(100% + 8px); z-index: 35; width: min(218px, 65cqi); display: grid; gap: 8px; padding: 12px; border: 1px solid var(--bn-border); border-radius: var(--bn-r); background: var(--bn-surface); box-shadow: var(--bn-popover); }
+.st-bins .bn-legend-body p { margin: 4px 0 0; padding-top: 8px; border-top: 1px solid var(--bn-border); }
+.st-bins .bn-lg { display: inline-block; width: 11px; height: 8px; border-radius: 3px; margin-right: 8px; border: 1.5px solid var(--bn-border); }
 .st-bins .bn-lg.here { border-color: var(--bn-focus); background: var(--bn-here-bg); }
 .st-bins .bn-lg.pend { border-color: var(--bn-changed); background: var(--bn-changed-bg); }
 .st-bins .bn-lg.stale { border-style: dashed; border-color: var(--bn-stale); }
 .st-bins .bn-notice { margin: 8px 20px 0; padding: 7px 10px; border: 1px solid var(--bn-border); background: var(--bn-surface); font-size: 12px; border-radius: 3px; }
 .st-bins .bn-notice.error { border-color: var(--bn-danger); color: var(--bn-danger); }
-.st-bins .bn-mapwrap { flex: 1; min-height: 240px; position: relative; margin: 0 12px 8px; border: 1px solid var(--bn-hair); border-radius: 3px; background: var(--bn-page); overflow: hidden; }
-.st-bins .st-canvas2.st-canvas-html { position: absolute; inset: 0; overflow: hidden; cursor: grab; touch-action: none; background: var(--bn-page); }
+.st-bins .bn-mapwrap { flex: 1; min-height: 0; position: relative; margin: 0 var(--bn-gutter); border: 1px solid var(--bn-border); border-radius: var(--bn-r-lg); background: var(--bn-page); overflow: hidden; }
+.st-bins .st-canvas2.st-canvas-html { position: absolute; inset: 0; overflow: hidden; cursor: grab; touch-action: none; background: var(--bn-grid) 0 0 / 18px 18px var(--bn-page); }
 .st-bins .st-canvas2.st-canvas-html.dragging { cursor: grabbing; }
 .st-bins .st-world-html { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
-.st-bins .bn-status { display: flex; align-items: center; gap: 16px; padding: 4px 14px; border-top: 1px solid var(--bn-hair); font-size: 11.5px; color: var(--bn-muted); }
+.st-bins .bn-status { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; column-gap: 8px; padding: 4px var(--bn-gutter) 5px; font-size: 12px; color: var(--bn-muted); }
+.st-bins .bn-where { min-width: 0; flex: 1 1 12ch; overflow-wrap: anywhere; }
+.st-bins .bn-zoom .bn-btn { min-height: 28px; }
+.st-bins .bn-zoom .bn-icon-btn { width: 28px; }
+.st-bins .bn-zoom-value { min-width: 4ch; text-align: center; font-variant-numeric: tabular-nums; }
 .st-bins .bn-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .st-bins .bn-bin { position: absolute; box-sizing: border-box; display: flex; flex-direction: column; gap: 5px; overflow: hidden; padding: 11px 13px 10px; background: var(--bn-surface); border: 1px solid var(--bn-border); border-radius: 3px; color: var(--bn-ink); text-align: left; cursor: pointer; transform-origin: 0 0;
   transition: left .2s ease, top .2s ease, box-shadow .2s ease, border-color .15s ease, background-color .15s ease, opacity .2s ease; }
@@ -113,7 +139,7 @@ body.vscode-light .st-bins, body[data-palette="paper"] .st-bins { --bn-chrome: c
 .st-bins .bn-bin.compact .bn-gist { -webkit-line-clamp: 1; font-size: 12px; }
 .st-bins .bn-bin.compact .bn-chips { display: none; }
 .st-bins .bn-bin.compact .bn-head { flex-wrap: nowrap; }
-.st-bins .bn-bin.compact .bn-head > .bn-title { min-width: 50%; }
+.st-bins .bn-bin.compact .bn-head > .bn-title { flex-basis: 45%; min-width: 0; }
 .st-bins .bn-bin.compact .bn-badges { flex: 0 1 auto; min-width: 0; overflow: hidden; }
 .st-bins .bn-bin.compact .bn-br-long { display: none; }
 .st-bins .bn-data { position: absolute; box-sizing: border-box; display: flex; flex-direction: column; justify-content: center; gap: 2px; min-width: 0; overflow: hidden; padding: 6px 10px; border: 1px dashed var(--bn-border); border-radius: 10px; background: var(--bn-page); color: var(--bn-ink); font: inherit; text-align: left; z-index: 2; }
@@ -124,11 +150,11 @@ body.vscode-light .st-bins, body[data-palette="paper"] .st-bins { --bn-chrome: c
 .st-bins .bn-data-name { font-size: 12.5px; font-weight: 600; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .st-bins .bn-data-where { font: 11px/1.3 var(--bn-mono); color: var(--bn-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .st-bins .bn-data.more { border-style: dotted; }
-.st-bins { --br-new-c: var(--vscode-gitDecoration-addedResourceForeground, #73c991); --br-changed-c: var(--vscode-gitDecoration-modifiedResourceForeground, #e2c08d); }
+.st-bins { --br-new-c: var(--vscode-gitDecoration-addedResourceForeground, var(--bn-add)); --br-changed-c: var(--vscode-gitDecoration-modifiedResourceForeground, var(--bn-stale)); }
 .st-bins .bn-toolbar { position: relative; }
-.st-bins .bn-branch-menu { position: absolute; right: 16px; top: calc(100% - 2px); z-index: 50; width: min(460px, calc(100% - 32px)); max-height: 60vh; overflow: auto; padding: 8px; background: var(--bn-surface); border: 1px solid var(--bn-border); border-radius: 6px; box-shadow: 0 8px 24px rgba(0, 0, 0, .3); }
-.st-bins .bn-branch-head { display: flex; align-items: center; gap: 8px; padding: 2px 4px 8px; font-size: 12.5px; }
-.st-bins .bn-branch-head select { font: inherit; color: var(--bn-ink); background: var(--bn-page); border: 1px solid var(--bn-border); border-radius: 4px; padding: 3px 6px; min-height: 26px; }
+.st-bins .bn-branch-menu { position: absolute; right: 16px; top: calc(100% - 2px); z-index: 50; width: min(460px, calc(100cqi - 32px)); box-sizing: border-box; max-height: 60vh; overflow: auto; padding: 8px; background: var(--bn-surface); border: 1px solid var(--bn-border); border-radius: 6px; box-shadow: 0 8px 24px rgba(0, 0, 0, .3); }
+.st-bins .bn-branch-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 2px 4px 8px; font-size: 12.5px; }
+.st-bins .bn-branch-head select { min-width: 0; max-width: 100%; font: inherit; color: var(--bn-ink); background: var(--bn-page); border: 1px solid var(--bn-border); border-radius: 4px; padding: 3px 6px; min-height: 26px; }
 .st-bins .bn-branch-group { padding: 8px 6px 2px; }
 .st-bins .bn-branch-row { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; width: 100%; padding: 6px 8px; border: 0; border-radius: 4px; background: transparent; text-align: left; cursor: pointer; }
 .st-bins .bn-branch-row:hover:not(:disabled) { background: var(--bn-surface-2); }
@@ -137,15 +163,17 @@ body.vscode-light .st-bins, body[data-palette="paper"] .st-bins { --bn-chrome: c
 .st-bins .bn-branch-name { font-weight: 600; font-size: 13px; overflow-wrap: anywhere; }
 .st-bins .bn-branch-row .bn-muted { font-size: 12px; }
 .st-bins .bn-branch-bar[hidden], .st-bins .bn-branch-menu[hidden] { display: none; }
-.st-bins .bn-branch-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 0 16px 8px; padding: 6px 10px; font-size: 12.5px; border: 1px solid var(--bn-border); border-radius: 4px; background: var(--bn-surface); box-shadow: inset 3px 0 0 var(--br-new-c); }
-.st-bins .bn-branch-error { color: var(--bn-danger); }
-.st-bins .bn-branch-bar { flex-wrap: nowrap; overflow: hidden; }
-.st-bins .bn-branch-bar > * { flex: none; }
-.st-bins .bn-branch-bar > .bn-muted { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.st-bins .bn-branch-pair { display: inline-flex; align-items: center; gap: 6px; }
+.st-bins .bn-branch-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 0 var(--bn-gutter) 10px; padding: 6px 8px 6px 12px; border: 1px solid var(--bn-hair); border-radius: var(--bn-r); background: var(--bn-page); }
+.st-bins .bn-branch-bar .bn-spacer { flex: 1 1 0; }
+.st-bins .bn-branch-pair { display: flex; align-items: center; flex-wrap: wrap; gap: 0 6px; min-width: 0; max-width: 100%; }
+.st-bins .bn-branch-ref { font: 600 11.5px/1.6 var(--bn-mono); overflow-wrap: anywhere; }
+.st-bins .bn-branch-arrow, .st-bins .bn-branch-summary { color: var(--bn-muted); }
+.st-bins .bn-branch-summary { font-size: 12px; font-variant-numeric: tabular-nums; }
+.st-bins .bn-branch-bar .bn-muted { margin: 0; overflow-wrap: anywhere; }
+.st-bins .bn-branch-bar .bn-close { font-size: 16px; }
 .st-bins .bn-tag { display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; padding: 1px 6px; border: 1px solid var(--bn-border); border-radius: 10px; color: var(--bn-muted); }
 .st-bins .bn-tag.on { color: var(--bn-ink); border-color: var(--bn-focus); }
-.st-bins .bn-close { min-width: 26px; justify-content: center; font-size: 15px; line-height: 1; }
+.st-bins .bn-branch-error { color: var(--bn-danger); overflow-wrap: anywhere; }
 .st-bins .bn-branch-panel { position: absolute; top: 0; right: 0; bottom: 0; z-index: 30; width: min(380px, 44%); overflow: auto; box-sizing: border-box; padding: 12px 14px 16px; background: var(--bn-surface); border-left: 1px solid var(--bn-border); box-shadow: -8px 0 24px rgba(0, 0, 0, .18); font-size: 13px; }
 .st-bins .bn-branch-panel[hidden] { display: none; }
 .st-bins .bn-bp-job { margin: 4px 0 8px; }
@@ -292,25 +320,37 @@ body.vscode-high-contrast .st-bins .bn-bin.bn-dim { opacity: .5; background-imag
 .st-bins .bn-list ul { list-style: none; margin: 0; padding: 0 0 0 20px; }
 .st-bins .bn-list > ul { padding: 0; }
 .st-bins .bn-list li { margin: 2px 0; }
-.st-bins .bn-health { display: flex; flex-direction: column; gap: 14px; }
-.st-bins .bn-hintro h2 { display: flex; align-items: center; gap: 10px; margin: 0 0 4px; font-size: 17px; }
-.st-bins .bn-hpart { border: 1px solid var(--bn-border); border-radius: 4px; padding: 12px 14px; background: var(--bn-surface); display: flex; flex-direction: column; gap: 6px; }
-.st-bins .bn-hhead { display: flex; align-items: center; gap: 10px; }
-.st-bins .bn-hhead h3 { margin: 0; font-size: 15px; }
-.st-bins .bn-hscore { font: 700 13px/1 var(--bn-mono); padding: 3px 7px; border-radius: 3px; border: 1px solid currentColor; }
+.st-bins .bn-health { padding: 24px clamp(14px, 4cqi, 40px) 36px; }
+.st-bins .bn-health > * { max-width: 980px; margin-inline: auto; }
+.st-bins .bn-hintro { padding-bottom: 20px; }
+.st-bins .bn-hintro-head, .st-bins .bn-hhead { display: flex; gap: 6px 12px; flex-wrap: wrap; align-items: center; }
+.st-bins .bn-hintro h2 { margin: 0; font-size: 25px; letter-spacing: -.035em; line-height: 1.2; }
+.st-bins .bn-hintro p { color: var(--bn-muted); max-width: 64ch; margin: 6px 0; }
+.st-bins .bn-hintro summary, .st-bins .bn-hgaps summary { color: var(--bn-link); width: fit-content; cursor: pointer; padding: 4px 0; }
+.st-bins .bn-hpart { border-top: 1px solid var(--bn-border); padding: 14px 0 18px; }
+.st-bins .bn-hhead { margin-bottom: 8px; }
+.st-bins .bn-hhead h3 { margin: 0; font-size: 17px; letter-spacing: -.02em; overflow-wrap: anywhere; }
+.st-bins .bn-hopen { margin-left: auto; color: var(--bn-link); }
+.st-bins .bn-hscore { font-weight: 650; font-variant-numeric: tabular-nums; border-radius: 999px; background: color-mix(in oklch, currentColor 11%, transparent); padding: 3px 9px; font-size: 12px; white-space: nowrap; }
 .st-bins .h-good { color: var(--bn-add); } .st-bins .h-fair { color: var(--bn-stale); } .st-bins .h-poor { color: var(--bn-danger); }
-.st-bins .bn-hrow { display: grid; grid-template-columns: minmax(120px, 150px) minmax(80px, 1fr) 44px minmax(0, 2fr); align-items: center; gap: 10px; font-size: 12.5px; }
-.st-bins .bn-hlabel { color: var(--bn-ink); }
-.st-bins .bn-hbar { height: 7px; border-radius: 4px; background: var(--bn-hair); overflow: hidden; color: var(--bn-muted); }
-.st-bins .bn-hbar > span { display: block; height: 100%; width: 0; background: currentColor; }
-.st-bins .bn-hbar.h-good { color: var(--bn-add); } .st-bins .bn-hbar.h-fair { color: var(--bn-stale); } .st-bins .bn-hbar.h-poor { color: var(--bn-danger); }
-.st-bins .bn-hval { font: 600 12px var(--bn-mono); text-align: right; }
-.st-bins .bn-hdetail { color: var(--bn-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.st-bins .bn-hgaps { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; align-items: flex-start; }
-.st-bins .bn-hchips { display: flex; flex-wrap: wrap; gap: 6px; }
-.st-bins .bn-hfoot { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; font-size: 12px; }
+.st-bins .bn-hmetrics { background: var(--bn-chrome); border: 1px solid var(--bn-hair); border-radius: var(--bn-r-lg); padding: 0 12px; }
+.st-bins .bn-hrow { display: grid; grid-template-columns: minmax(120px, 155px) minmax(48px, 1fr) 5ch minmax(0, 2.8fr); align-items: center; column-gap: 10px; padding: 8px 0; font-size: 12.5px; }
+.st-bins .bn-hrow + .bn-hrow { border-top: 1px solid var(--bn-hair); }
+.st-bins .bn-hlabel { font-weight: 570; }
+.st-bins .bn-hbar { height: 5px; border-radius: 999px; background: var(--bn-border); overflow: hidden; }
+.st-bins .bn-hbar > span { display: block; height: 100%; background: currentColor; border-radius: inherit; }
+.st-bins .bn-hval { font-variant-numeric: tabular-nums; font-weight: 650; text-align: right; }
+.st-bins .bn-hdetail { color: var(--bn-muted); overflow-wrap: anywhere; }
+.st-bins .bn-hgaps { display: grid; justify-items: start; gap: 8px; margin: 12px 0; }
+.st-bins .bn-hchips { display: flex; flex-wrap: wrap; gap: 6px; max-width: 100%; }
+.st-bins .bn-hchips button { padding: 4px 8px; max-width: 100%; background: var(--bn-surface); border: 1px solid var(--bn-hair); border-radius: 6px; overflow-wrap: anywhere; text-decoration: none; }
+.st-bins .bn-hfoot { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 8px; }
+.st-bins .bn-hfoot .bn-muted { margin: 0; font-size: 12px; overflow-wrap: anywhere; }
 .st-bins .bn-cov { font-weight: 600; }
-@media (max-width: 640px) { .st-bins .bn-hrow { grid-template-columns: 1fr 44px; } .st-bins .bn-hrow .bn-hbar { display: none; } .st-bins .bn-hdetail { grid-column: 1 / -1; white-space: normal; } }
+@container (max-width: 650px) {
+  .st-bins .bn-hrow { grid-template-columns: minmax(0, 1fr) minmax(42px, 26%) 5ch; row-gap: 2px; }
+  .st-bins .bn-hdetail { grid-column: 1 / -1; }
+}
 .st-bins .bn-list-go { display: inline-flex; gap: 8px; align-items: baseline; background: none; border: 0; padding: 3px 6px; border-radius: 3px; color: var(--bn-ink); font-size: 13px; text-align: left; cursor: pointer; }
 .st-bins .bn-list-go:hover { background: var(--bn-surface-2); }
 .st-bins .bn-list-go .bn-badge { margin-left: 6px; }
@@ -362,25 +402,34 @@ body[data-palette="paper"] .st-bins .bn-t-var, body[data-palette="paper"] .st-bi
 .st-bins .bn-when { color: var(--bn-t-flow); font-size: 10.5px; overflow: hidden; text-overflow: ellipsis; }
 .st-bins .bn-look { color: var(--bn-link); font-weight: 600; margin-left: auto; }
 .st-bins .bn-class-gist { max-width: 90ch; margin-top: -2px; }
-.st-bins .bn-inside { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 8px; padding: 10px 12px 12px; background: var(--bn-page); overflow: hidden; }
+.st-bins .bn-inside { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 12px; padding: 14px 16px 16px; background: var(--bn-page); overflow: auto; }
 .st-bins .bn-inside[hidden] { display: none; }
-.st-bins .bn-inside .st-map-split { flex: 1; min-height: 0; }
-.st-bins .bn-inside .st-map-split { align-items: stretch; }
-.st-bins .bn-inside .st-map-left { min-height: 0; display: flex; flex-direction: column; align-self: stretch; }
-.st-bins .bn-inside .st-inside-canvas { height: auto !important; flex: 1; min-height: 280px; position: relative; }
-.st-bins .bn-inside .st-inside-canvas > .st-canvas2 { position: absolute; inset: 0; width: 100%; height: 100%; }
-.st-bins .bn-inside .st-inside-panel { overflow: auto; max-height: 100%; }
-.st-bins .bn-inside .st-inside-bar { margin: 0; }
-.st-bins .bn-classrow { display: flex; flex-direction: column; gap: 8px; padding: 4px 2px 8px; border-bottom: 1px solid var(--bn-hair); }
-.st-bins .bn-classrow-head { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
-.st-bins .bn-classname { font-size: 17px; font-weight: 700; }
-.st-bins .bn-classwhat { font-size: 12.5px; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-.st-bins .bn-methods { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-.st-bins .bn-method { font: 12px/1 var(--bn-mono); color: var(--bn-t-fn); background: var(--bn-surface); border: 1px solid var(--bn-border); border-radius: 3px; padding: 5px 8px; cursor: pointer; }
-.st-bins .bn-method:hover { border-color: var(--bn-link); }
+#stages-view .st-bins .st-inside-docked { flex: 1; min-height: 230px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(190px, min(32%, 310px)); align-items: stretch; gap: 10px; }
+#stages-view .st-bins .st-inside-docked .st-map-left { min-height: 0; overflow: visible; }
+#stages-view .st-bins .st-inside-docked .st-inside-canvas { height: auto; min-height: 0; border-radius: var(--bn-r-lg); background: var(--bn-grid) 0 0 / 18px 18px var(--bn-chrome); border-color: var(--bn-border); }
+#stages-view .st-bins .st-inside-docked .st-inside-canvas > .st-canvas2 { position: absolute; inset: 0; }
+#stages-view .st-bins .st-inside-docked .st-inside-panel { box-sizing: border-box; min-width: 0; max-height: none; overflow: auto; resize: none; position: static; width: auto; padding: 12px 14px; background: var(--bn-surface); border: 1px solid var(--bn-hair); border-radius: var(--bn-r-lg); overflow-wrap: anywhere; }
+#stages-view .st-bins .st-inside-panel h3 { margin: 0 0 8px; font-size: 14px; }
+#stages-view .st-bins .st-inside-panel p { margin: 6px 0 10px; }
+#stages-view .st-bins .st-inside-panel .st-muted, #stages-view .st-bins .st-inside-bar .st-muted { color: var(--bn-muted); }
+#stages-view .st-bins .st-inside-bar { margin: 0; gap: 5px 8px; }
+#stages-view .st-bins .st-inside-bar button, #stages-view .st-bins .st-inside-panel button, #stages-view .st-bins .st-inside-canvas button { border-radius: 6px; min-height: 28px; white-space: normal; }
+#stages-view .st-bins .st-inside-canvas .st-map-zoom { top: auto; bottom: 8px; }
+#stages-view .st-bins .st-inside-node .st-node { border-radius: var(--bn-r); }
+.st-bins .bn-classrow { display: grid; gap: 6px; padding-bottom: 10px; border-bottom: 1px solid var(--bn-hair); }
+.st-bins .bn-classrow-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 10px; }
+.st-bins .bn-classrow-head .bn-btn { background: var(--bn-surface); border-color: var(--bn-border); }
+.st-bins .bn-classname { font-size: 24px; margin: 0; line-height: 1.1; letter-spacing: -.035em; overflow-wrap: anywhere; }
+.st-bins .bn-classwhat { margin: 0; max-width: 72ch; color: var(--bn-muted); }
+.st-bins .bn-methods { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 6px; }
+.st-bins .bn-methods .bn-kicker { margin-right: 4px; }
+.st-bins .bn-method { border: 1px solid var(--bn-hair); border-radius: 6px; background: var(--bn-surface); color: var(--bn-ink); font: 11.5px/1.35 var(--bn-mono); cursor: pointer; text-align: left; padding: 5px 8px; max-width: 100%; overflow-wrap: anywhere; }
+.st-bins .bn-method:hover { border-color: var(--bn-focus); color: var(--bn-link); }
 .st-bins .bn-inside-wait { padding: 16px; }
-.st-bins .bn-searchwrap { position: relative; display: inline-flex; }
-.st-bins .bn-results { position: absolute; left: 0; top: calc(100% + 4px); z-index: 20; width: min(520px, 80vw); max-height: 320px; overflow: auto; background: var(--bn-surface); border: 1px solid var(--bn-border); border-radius: 3px; box-shadow: 0 12px 32px rgba(0, 0, 0, .3); padding: 4px; }
+@container (max-width: 570px) {
+  #stages-view .st-bins .st-inside-docked { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(210px, 1fr) auto; flex: 1 0 auto; }
+}
+.st-bins .bn-results { position: absolute; left: 0; top: calc(100% + 4px); z-index: 20; width: min(520px, 100%); box-sizing: border-box; max-height: 320px; overflow: auto; background: var(--bn-surface); border: 1px solid var(--bn-border); border-radius: 3px; box-shadow: 0 12px 32px rgba(0, 0, 0, .3); padding: 4px; }
 .st-bins .bn-results[hidden] { display: none; }
 .st-bins .bn-result { display: grid; grid-template-columns: 52px 1fr; column-gap: 8px; width: 100%; text-align: left; background: none; border: 0; border-radius: 3px; padding: 6px 8px; cursor: pointer; color: var(--bn-ink); }
 .st-bins .bn-result.on, .st-bins .bn-result:hover { background: var(--bn-surface-2); }
@@ -517,6 +566,7 @@ body.vscode-high-contrast .st-bins .bn-bin.sibling { opacity: .5; }
 .st-bins .bn-agent-mark { flex: none; margin-left: 8px; font-size: 10.5px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--bn-focus); }
 .st-bins .bn-agent-word { position: absolute; top: 12px; right: 16px; z-index: 6; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--bn-muted); pointer-events: none; }
 .st-bins .bn-agent-strip { position: absolute; left: 0; right: 0; bottom: 0; z-index: 6; display: grid; grid-template-columns: 1fr auto; gap: 4px 24px; padding: 10px 18px 12px; background: var(--bn-surface); border-top: 1px solid var(--bn-border); font-size: 12.5px; line-height: 1.45; transform: translateY(0); opacity: 1; transition: transform 280ms cubic-bezier(.25,.46,.45,.94), opacity 280ms cubic-bezier(.25,.46,.45,.94); }
+.st-bins .bn-agent-strip[hidden] { display: none; }
 .st-bins .bn-agent-strip.leaving, .st-bins .bn-agent-strip.entering { transform: translateY(100%); opacity: 0; }
 .st-bins .bn-ag-main { display: flex; gap: 12px; align-items: flex-start; min-width: 0; }
 .st-bins .bn-ag-scene { flex: none; display: flex; align-items: center; justify-content: center; gap: 1px; width: 48px; height: 34px; border: 1px solid var(--bn-border); border-radius: 6px; background: var(--bn-page); }
@@ -588,35 +638,21 @@ body.vscode-high-contrast .st-bins .bn-bin.sibling { opacity: .5; }
 @keyframes bn-ask-flow { from { background-position: 120% 0; } to { background-position: -120% 0; } }
 @keyframes bn-ask-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-2px); } }
 .st-bins.bn-still .bn-ask, .st-bins.bn-still .bn-ask::before, .st-bins.bn-still .bn-ask-mark, .st-bins.bn-still .bn-ask .bn-w { animation: none; filter: none; }
-/* ---- Design pass: calm, flat, legible (Swiss / flat dashboard rules) ----------------
-   One neutral surface, hairline borders, status by border style and a text label (never
-   colour alone), no glows or tinted washes, sentence-case labels, mono only for code and
-   paths, a 12/13/14/16 type scale, 2px focus rings, 24px+ controls. Each part keeps a thin
-   tick of its colour so jobs stay easy to tell apart. */
-.st-bins { --bn-r: 4px; --bn-r-lg: 6px; --bn-glow: none; --bn-hint: var(--bn-muted); font-size: 13px; line-height: 1.4; }
-.st-bins :focus-visible { outline: 2px solid var(--bn-focus); outline-offset: 2px; }
-.st-bins .bn-bin:focus-visible { outline: 2px solid var(--bn-focus); outline-offset: 2px; }
-/* Chrome: one toolbar line, quiet hints, the legend as plain labels. */
-.st-bins .bn-top { padding: 10px 16px 0; }
-.st-bins .bn-toolbar { padding: 8px 16px 6px; gap: 6px; }
-.st-bins .bn-legend { padding: 0 16px 8px; gap: 14px; font-size: 12px; }
-.st-bins .bn-hint { font-size: 12px; color: var(--bn-hint); }
-.st-bins .bn-search { height: 28px; box-sizing: border-box; font-size: 13px; border-radius: var(--bn-r); }
-.st-bins .bn-btn { min-height: 26px; padding: 3px 10px; font-weight: 600; font-size: 12px; border-radius: var(--bn-r); }
-.st-bins .bn-btn.sm { min-height: 24px; padding: 2px 8px; }
-.st-bins .bn-btn:disabled { opacity: .5; cursor: not-allowed; }
-.st-bins .bn-btn.ok { color: var(--vscode-button-foreground, #fff); background: color-mix(in srgb, var(--bn-changed) 88%, #000); border-color: transparent; }
-.st-bins .bn-mapwrap { margin: 0 12px 8px; border-radius: var(--bn-r-lg); }
-.st-bins .bn-status { font-size: 12px; }
-/* Cards: neutral surface, hairline border, a part's colour as a thin tick on the left. */
-.st-bins .bn-bin { border-radius: var(--bn-r); padding: 10px 12px; gap: 4px; }
-.st-bins .bn-bin.hued, .st-bins .bn-sheet.hued { --bn-tick: color-mix(in oklch, var(--accent) 75%, var(--bn-surface)); background: var(--bn-surface); border-color: var(--bn-border); box-shadow: inset 3px 0 0 var(--bn-tick); }
-.st-bins .bn-bin.hued:hover { background: color-mix(in srgb, var(--bn-ink) 4%, var(--bn-surface)); border-color: color-mix(in srgb, var(--bn-ink) 28%, var(--bn-border)); }
-.st-bins .bn-bin.hued.bn-container { background: var(--bn-page); box-shadow: inset 3px 0 0 var(--bn-tick); }
-.st-bins .bn-bin.hued > .bn-kicker, .st-bins .bn-sheet.hued .bn-sheet-head > .bn-kicker { color: var(--bn-muted); }
-.st-bins .bn-bin.hued > .bn-kicker::before, .st-bins .bn-sheet.hued .bn-sheet-head > .bn-kicker::before { content: none; }
-.st-bins .bn-bin.hued .bn-chip { --bar: color-mix(in srgb, var(--bn-ink) 22%, var(--bn-surface)); }
+/* Map surfaces and semantic states */
+.st-bins .bn-bin { border-radius: var(--bn-r-lg); padding: 10px 12px; gap: 4px; box-shadow: var(--bn-shadow); }
+.st-bins .bn-bin.hued, .st-bins .bn-sheet.hued { background: var(--bn-surface); border-color: var(--bn-border); }
+.st-bins .bn-bin.hued:hover { background: var(--bn-surface-2); border-color: color-mix(in oklch, var(--bn-ink) 30%, var(--bn-page)); }
+.st-bins .bn-bin.hued.bn-container { background: color-mix(in oklch, var(--bn-page) 96%, var(--accent)); }
+.st-bins .bn-bin.hued > .bn-kicker::before, .st-bins .bn-sheet.hued .bn-sheet-head > .bn-kicker::before { border-radius: 50%; }
+.st-bins .bn-bin.hued .bn-chip { --bar: color-mix(in oklch, var(--accent) 34%, var(--bn-surface)); }
 .st-bins .bn-bin.hued .bn-chip.pend, .st-bins .bn-chip.pend { --bar: var(--bn-changed); }
+.st-bins .bn-badges { flex: 0 0 auto; max-width: 100%; min-width: 0; justify-content: flex-start; }
+.st-bins .bn-badge.br-new, .st-bins .bn-badge.br-changed { background: color-mix(in oklch, currentColor 10%, transparent); border-color: transparent; }
+.st-bins .bn-bin.br-mark::after { display: none; }
+.st-bins .bn-bin.br-mark { border-color: color-mix(in oklch, var(--br-c) 56%, var(--bn-border)); }
+.st-bins .bn-bin.br-dim { background: var(--bn-chrome); opacity: 1; box-shadow: none; }
+.st-bins .bn-bin.br-dim:hover { background: var(--bn-surface); }
+.st-bins .bn-bin.stage:not(.tiny):not(.nogist) .bn-gist { -webkit-line-clamp: 2; }
 /* Labels: sentence case, the UI font; numbers line up. */
 .st-bins .bn-kicker { font: 500 11.5px/1.5 var(--vscode-font-family, system-ui, sans-serif); letter-spacing: 0; text-transform: none; color: var(--bn-muted); font-variant-numeric: tabular-nums; }
 .st-bins .bn-binlist > .bn-bin.job > .bn-kicker { display: none; }
@@ -633,8 +669,8 @@ body.vscode-high-contrast .st-bins .bn-bin.sibling { opacity: .5; }
 .st-bins .bn-badge { font-size: 11px; font-weight: 600; padding: 2px 6px; border-radius: var(--bn-r); letter-spacing: 0; }
 .st-bins .bn-badge.pend { background: transparent; }
 /* Status: border style and a label, no glow. Pending solid, stale dashed, planned a dashed outline. */
-.st-bins .bn-bin.pending, .st-bins .bn-bin.hued.pending { box-shadow: inset 3px 0 0 var(--bn-changed); border-color: var(--bn-changed); background: var(--bn-surface); }
-.st-bins .bn-bin.pending.here { box-shadow: inset 3px 0 0 var(--bn-changed), 0 0 0 1px var(--bn-focus); }
+.st-bins .bn-bin.pending, .st-bins .bn-bin.hued.pending { box-shadow: var(--bn-shadow); border-color: var(--bn-changed); background: color-mix(in oklch, var(--bn-changed) 6%, var(--bn-surface)); }
+.st-bins .bn-bin.pending.here { box-shadow: 0 0 0 1px var(--bn-focus); }
 .st-bins .bn-bin.bn-container.pending, .st-bins .bn-bin.hued.bn-container.pending { background: var(--bn-page); }
 .st-bins .bn-bin.here { box-shadow: 0 0 0 1px var(--bn-focus); }
 .st-bins .bn-bin.willchange { outline: 1px dashed var(--bn-plan); outline-offset: 3px; }
@@ -646,18 +682,28 @@ body.vscode-high-contrast .st-bins .bn-bin.sibling { opacity: .4; }
 .st-bins .bn-links path.bn-flow { stroke-width: 1.25; opacity: .7; }
 /* Files read and written: hairline, square-ish, the direction in words. */
 .st-bins .bn-data { border-style: solid; border-color: var(--bn-border); border-radius: var(--bn-r); background: var(--bn-surface); padding: 6px 10px; }
-.st-bins .bn-data.out { box-shadow: inset 3px 0 0 color-mix(in srgb, var(--bn-out) 70%, var(--bn-surface)); }
+.st-bins .bn-data.out { border-color: color-mix(in oklch, var(--bn-out) 42%, var(--bn-border)); }
 .st-bins .bn-data-kind { font: 500 11px/1.3 var(--vscode-font-family, system-ui, sans-serif); letter-spacing: 0; text-transform: none; }
 .st-bins .bn-data.open { box-shadow: 0 0 0 2px var(--bn-focus); }
 .st-bins .bn-file-card { border-radius: var(--bn-r-lg); box-shadow: 0 6px 20px rgba(0, 0, 0, .28); }
 .st-bins .bn-fc-sec, .st-bins .bn-kicker.bn-plan-head { font: 600 11.5px/1.6 var(--vscode-font-family, system-ui, sans-serif); letter-spacing: 0; text-transform: none; }
-/* Decision box and Map health: the same quiet system. */
 .st-bins .bn-review { border-radius: var(--bn-r-lg); }
-.st-bins .bn-hpart { border-radius: var(--bn-r-lg); padding: 12px 14px; }
-.st-bins .bn-hscore { font: 600 12px/1 var(--vscode-font-family, system-ui, sans-serif); padding: 3px 7px; border-radius: var(--bn-r); }
-.st-bins .bn-hbar { height: 6px; border-radius: 3px; }
-.st-bins .bn-hlabel { font-size: 12.5px; }
-.st-bins .bn-hdetail { font-size: 12px; }
+@container (max-width: 680px) {
+  .st-bins .bn-searchwrap { order: 2; flex-basis: 100%; max-width: none; }
+  .st-bins .bn-toolbar-actions { position: static; }
+}
+@container (max-width: 470px) {
+  .st-bins .bn-top, .st-bins .bn-toolbar { gap: 5px; }
+  .st-bins .bn-toolbar-actions { margin-left: 0; }
+  .st-bins .bn-modes .bn-btn svg, .st-bins .bn-toolbar-actions .bn-btn svg { display: none; }
+  .st-bins .bn-top { flex-wrap: wrap; }
+  .st-bins .bn-branch-panel { width: min(100%, 335px); }
+  .st-bins .bn-legend-body { right: auto; left: 0; }
+  .st-bins .bn-hopen { margin-left: 0; }
+}
+@media (pointer: coarse) {
+  .st-bins .bn-toolbar .bn-btn, .st-bins .bn-top .bn-icon-btn, .st-bins .bn-search, .st-bins .bn-classrow .bn-btn { min-height: 44px; }
+}
 @media (prefers-reduced-motion: reduce) { .st-bins * { transition: none !important; animation: none !important; } }
 `;
 
@@ -704,43 +750,70 @@ function createBinsView(env) {
   }
 
   // --- chrome ---
+  const icon = (path, size = 16) => env.s('svg', { width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': 1.7, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true', focusable: 'false' }, env.s('path', { d: path }));
+  const tool = (action, label, path, attrs = {}) => h('button', { type: 'button', class: 'bn-btn', data: { bins: action }, ...attrs }, path ? icon(path) : undefined, label);
   const crumbs = h('nav', { class: 'bn-crumbs', 'aria-label': 'Location' });
   const notices = h('div', { class: 'bn-notices' });
-  const back = h('button', { class: 'bn-btn', type: 'button', data: { bins: 'back' }, title: 'Zoom out one level (Esc)' }, 'Back');
-  const changed = h('button', { class: 'bn-btn', type: 'button', data: { bins: 'changed' }, 'aria-pressed': 'false', title: 'Dim every bin without a pending change' }, 'What changed');
-  const listButton = h('button', { class: 'bn-btn', type: 'button', data: { bins: 'list' }, 'aria-pressed': 'false', title: 'Every job, stage and step as a list (L)' }, 'List');
-  const branchButton = h('button', { class: 'bn-btn', type: 'button', data: { bins: 'branchMenu' }, 'aria-expanded': 'false', 'aria-haspopup': 'true', title: 'Compare a branch or pull request with its base: what it adds and changes shows on the map' }, 'Branch');
-  const branchMenu = h('div', { class: 'bn-branch-menu', role: 'dialog', 'aria-label': 'Compare a branch', hidden: true });
-  const branchBar = h('div', { class: 'bn-branch-bar', role: 'status', hidden: true });
+  const back = tool('back', '', 'M14 6l-6 6 6 6', { class: 'bn-btn bn-icon-btn', 'aria-label': 'Back', title: 'Back one level (Esc)' });
+  const mapButton = tool('map', 'Map', 'M4 5h6v5H4z M14 14h6v5h-6z M7 10v6h7', { 'aria-pressed': 'true', 'aria-controls': 'bn-map-canvas' });
+  const listButton = tool('list', 'List', 'M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01', { 'aria-pressed': 'false', 'aria-controls': 'bn-map-list', title: 'Browse jobs, stages and steps (L)' });
+  const healthButton = tool('health', 'Map health', 'M3 12h4l3-7 4 14 3-7h4', { 'aria-pressed': 'false', 'aria-controls': 'bn-map-health' });
+  const changed = tool('changed', 'What changed', 'M4 7h16M7 12h10M10 17h4', { 'aria-pressed': 'false', title: 'Highlight bins with pending changes' });
+  const branchButton = tool('branchMenu', 'Compare', undefined, { 'aria-expanded': 'false', 'aria-haspopup': 'dialog', 'aria-controls': 'bn-branch-menu', title: 'Compare a branch or pull request' });
+  const branchMenu = h('div', { id: 'bn-branch-menu', class: 'bn-branch-menu', role: 'dialog', 'aria-label': 'Compare a branch', hidden: true });
+  const branchBar = h('div', { class: 'bn-branch-bar', 'aria-label': 'Branch comparison', hidden: true });
   const branchCard = h('div', { class: 'bn-file-card bn-branch-card', role: 'tooltip', hidden: true });
   const branchPanel = h('aside', { class: 'bn-branch-panel', 'aria-label': 'What the branch changes', hidden: true });
-  const healthButton = h('button', { class: 'bn-btn', type: 'button', data: { bins: 'health' }, 'aria-pressed': 'false', title: 'How reliable the map is: how much of the code is on it, and whether it matches the code now' }, 'Map health');
-  const reset = h('button', { class: 'bn-btn', type: 'button', data: { bins: 'reset' }, title: 'Put every bin back where Yamori placed it' }, 'Reset layout');
-  const search = h('input', { id: 'st-map-search', class: 'bn-search', type: 'search', placeholder: 'Find a job, stage, or step…', 'aria-label': 'Find a job, stage, or step', autocomplete: 'off', spellcheck: 'false' });
-  const results = h('div', { class: 'bn-results', role: 'listbox', 'aria-label': 'Matches', hidden: true });
-  const counter = h('span', { class: 'bn-hint bn-counter', 'aria-live': 'polite' });
-  const toolbar = h('div', { class: 'bn-toolbar', role: 'toolbar', 'aria-label': 'Map tools' }, h('span', { class: 'bn-searchwrap' }, search, results), counter, back, changed, listButton, healthButton, branchButton, reset, branchMenu);
-  const legendNew = h('span', { hidden: true }, h('i', { class: 'bn-lg br-new' }), 'New in branch'), legendEdited = h('span', { hidden: true }, h('i', { class: 'bn-lg br-changed' }), 'Edited in branch');
-  const legend = h('div', { class: 'bn-legend' },
-    h('span', {}, h('i', { class: 'bn-lg here' }), 'You are here'), h('span', {}, h('i', { class: 'bn-lg pend' }), 'Pending change'), h('span', {}, h('i', { class: 'bn-lg stale' }), 'Needs update'), h('span', {}, h('i', { class: 'bn-lg plan' }), 'Will change (plan)'), legendNew, legendEdited,
-    h('span', { class: 'bn-spacer' }), h('span', { class: 'bn-hint' }, 'Drag a bin to rearrange · drag empty space to pan · scroll to zoom'));
+  const reset = tool('reset', '', 'M4 11a8 8 0 1 1 2 6M4 5v6h6', { class: 'bn-btn bn-icon-btn', 'aria-label': 'Reset layout', title: 'Reset saved bin positions' });
+  const search = h('input', { id: 'st-map-search', class: 'bn-search', type: 'search', role: 'combobox', placeholder: 'Find jobs, stages or steps', 'aria-label': 'Find a job, stage, or step', 'aria-autocomplete': 'list', 'aria-expanded': 'false', 'aria-controls': 'bn-map-results', autocomplete: 'off', spellcheck: 'false' });
+  const results = h('div', { id: 'bn-map-results', class: 'bn-results', role: 'listbox', 'aria-label': 'Matches', hidden: true });
+  const counter = h('span', { class: 'bn-counter bn-live', 'aria-live': 'polite' });
+  const searchKey = h('kbd', { class: 'bn-search-key', 'aria-hidden': 'true' }, '/');
+  const searchWrap = h('div', { class: 'bn-searchwrap' }, icon('M21 21l-5-5M18 11a7 7 0 1 1-14 0 7 7 0 0 1 14 0z'), search, searchKey, counter, results);
+  const modes = h('div', { class: 'bn-modes', role: 'group', 'aria-label': 'View' }, mapButton, listButton, healthButton);
+  const actions = h('div', { class: 'bn-toolbar-actions' }, changed, branchButton, branchMenu);
+  const toolbar = h('div', { class: 'bn-toolbar', 'aria-label': 'Map tools' }, modes, searchWrap, actions);
+  const legendNew = h('span', { hidden: true }, h('i', { class: 'bn-lg br-new' }), 'New in branch');
+  const legendEdited = h('span', { hidden: true }, h('i', { class: 'bn-lg br-changed' }), 'Edited in branch');
+  const legend = h('details', { class: 'bn-legend' }, h('summary', { title: 'Symbols and keyboard shortcuts' }, 'Map key'),
+    h('div', { class: 'bn-legend-body' },
+      h('span', {}, h('i', { class: 'bn-lg here' }), 'You are here'),
+      h('span', {}, h('i', { class: 'bn-lg pend' }), 'Pending change'),
+      h('span', {}, h('i', { class: 'bn-lg stale' }), 'Needs update'),
+      h('span', {}, h('i', { class: 'bn-lg plan' }), 'Will change (plan)'),
+      legendNew, legendEdited,
+      h('p', {}, 'Drag bins to move them. Drag the canvas or use arrow keys to pan. Use + and − to zoom.')));
   const where = h('span', { class: 'bn-where' });
-  const status = h('div', { class: 'bn-status' }, where, h('span', { class: 'bn-spacer' }), h('span', { class: 'bn-hint' }, 'system › job › stage › step › file'));
+  const zoomLevel = h('span', { class: 'bn-zoom-value' }, '100%');
+  const zoom = h('div', { class: 'bn-zoom', role: 'group', 'aria-label': 'Canvas controls' },
+    tool('zoomOut', '', 'M5 12h14', { class: 'bn-btn bn-icon-btn', 'aria-label': 'Zoom out', title: 'Zoom out (−)' }), zoomLevel,
+    tool('zoomIn', '', 'M5 12h14M12 5v14', { class: 'bn-btn bn-icon-btn', 'aria-label': 'Zoom in', title: 'Zoom in (+)' }),
+    tool('fit', 'Fit', 'M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5', { title: 'Fit the current level (0)' }), reset);
+  const status = h('div', { class: 'bn-status' }, where, h('div', { class: 'bn-status-tools' }, legend, zoom));
   const live = h('div', { class: 'bn-live', role: 'status', 'aria-live': 'polite' });
   // The card of an open file box (files around a job or stage), over the canvas.
   const fileCard = h('div', { class: 'bn-file-card', role: 'dialog', 'aria-label': 'File details', hidden: true });
   const canvas = createCanvas({ h, s: env.s, html: true, label: 'Map of the system', minZoom: 0.15, maxZoom: 8, reducedMotion, onView, onTap: () => { if (!closeFile()) goBack(); }, onDrag, onDrop });
-  canvas.onFit = () => void canvas.setView({ k: 1, x: 0, y: 0 }, { animate: true, ms: 200 });
+  canvas.el.id = 'bn-map-canvas';
+  canvas.onFit = () => {
+    const frame = ui.frame?.frame;
+    if (!frame) return;
+    const rects = [frame.R, ...(frame.files || []).map(file => file.rect), ...frame.layout.kids.map(kid => kid.rect)];
+    const x = Math.min(...rects.map(rect => rect.x)), y = Math.min(...rects.map(rect => rect.y));
+    const right = Math.max(...rects.map(rect => rect.x + rect.w)), bottom = Math.max(...rects.map(rect => rect.y + rect.h));
+    ui.semanticAt = Date.now();
+    canvas.fit({ x, y, w: right - x, h: bottom - y }, { maxK: 1, padding: 12, animate: true });
+  };
   const world = canvas.world;
   // The current level's bins are one list; the entered bin's frame, its siblings and the
   // connectors sit beside it in the world.
   const binList = h('div', { class: 'bn-binlist', role: 'list' });
   const topActions = h('span', { class: 'bn-top-actions' });
   // The list view (L): the same nest as nested lists, every bin reachable without the canvas.
-  const listBox = h('div', { class: 'bn-list', role: 'region', 'aria-label': 'The map as a list', hidden: true });
-  const healthBox = h('div', { class: 'bn-list bn-health', role: 'region', 'aria-label': 'Map health', hidden: true });
+  const listBox = h('div', { id: 'bn-map-list', class: 'bn-list', role: 'region', 'aria-label': 'The map as a list', hidden: true });
+  const healthBox = h('div', { id: 'bn-map-health', class: 'bn-list bn-health', role: 'region', 'aria-label': 'Map health', hidden: true });
   // Inside a class: the extension's own diagram (inside-view.js), over the map.
-  const insideBox = h('div', { class: 'bn-inside', role: 'region', hidden: true });
+  const insideBox = h('div', { id: 'bn-class-inspector', class: 'bn-inside', role: 'region', 'aria-label': 'Class inspector', hidden: true });
   // The plan as its own canvas (the Plan tab's: ideas tied to the files they change).
   const planBox = h('div', { class: 'bn-planview', role: 'region', 'aria-label': 'The plan', hidden: true });
   // The local agent's corner word and strip: in the DOM only while it works (§6).
@@ -752,7 +825,7 @@ function createBinsView(env) {
   askBox.hidden = true;
   const askPill = h('button', { type: 'button', class: 'bn-btn sm bn-asks-pill', data: { bins: 'asksToggle' }, 'aria-expanded': 'false', 'aria-controls': 'bn-asks', title: 'Questions from Yamori: show or hide', hidden: true });
   askPill.hidden = true;
-  const el = h('div', { class: 'st-bins' }, notices, h('div', { class: 'bn-top' }, crumbs, h('span', { class: 'bn-spacer' }), topActions), toolbar, branchBar, legend, h('div', { class: 'bn-mapwrap' }, canvas.el, fileCard, branchCard, branchPanel, listBox, healthBox, insideBox, planBox, agentWord, agentStrip, askBox), status, live);
+  const el = h('div', { class: 'st-bins' }, notices, h('div', { class: 'bn-top' }, back, crumbs, topActions), toolbar, branchBar, h('div', { class: 'bn-mapwrap' }, canvas.el, fileCard, branchCard, branchPanel, listBox, healthBox, insideBox, planBox, agentWord, agentStrip, askBox), status, live);
   const announce = text => { live.textContent = text; };
 
   // --- the nest: each level's bins from the replies (no AI, no file reads) ---
@@ -945,10 +1018,12 @@ function createBinsView(env) {
     const attrs = { type: 'button', class: 'bn-data ' + entry.side + (entry.more ? ' more' : '') + (open ? ' open' : ''), data: { bins: 'file', id: entry.drag, drag: entry.drag }, 'aria-expanded': open ? 'true' : 'false' };
     if (entry.more) return h('button', { ...attrs, title: 'Show the other ' + entry.more + ' files', 'aria-label': entry.more + ' more ' + (entry.side === 'out' ? 'written' : 'read') + ' files' }, h('span', { class: 'bn-data-kind' }, verb), h('span', { class: 'bn-data-name' }, '+' + entry.more + ' more'));
     const file = entry.file, name = file.label || file.pattern, where = file.where || file.pattern;
+    const basename = String(file.pattern || '').split('/').at(-1);
+    const title = basename && name.startsWith(basename + ' ') ? basename : name;
     return h('button', { ...attrs, title: name + (where !== name ? '\n' + where : '') + '\nClick for details; drag to move', 'aria-label': (entry.side === 'out' ? 'Written file: ' : 'Read file: ') + name },
       h('span', { class: 'bn-data-kind' }, entry.side === 'out' ? (entry.readers.length ? 'Written · read' : 'Written') : 'Read'),
-      h('span', { class: 'bn-data-name' }, name),
-      where !== name ? h('span', { class: 'bn-data-where' }, where) : undefined);
+      h('span', { class: 'bn-data-name' }, title),
+      where !== title ? h('span', { class: 'bn-data-where' }, where) : undefined);
   }
   // The card of an open file box: its whole name and path, real files, who writes and reads
   // it, and where in the code.
@@ -1439,7 +1514,15 @@ function createBinsView(env) {
     return sheet;
   }
   // --- decisions in the touched bin (spec §6): no review bar, no Changes page ---
-  const ago = at => { const t = Date.parse(at); if (!Number.isFinite(t)) return ''; const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'just now' : m < 60 ? m + ' minutes ago' : m < 1440 ? Math.round(m / 60) + ' hours ago' : Math.round(m / 1440) + ' days ago'; };
+  const ago = at => {
+    const time = Date.parse(at);
+    if (!Number.isFinite(time)) return '';
+    const minutes = Math.floor((Date.now() - time) / 60000);
+    if (minutes < 1) return 'just now';
+    if (minutes < 60) return plural(minutes, 'minute') + ' ago';
+    if (minutes < 1440) return plural(Math.floor(minutes / 60), 'hour') + ' ago';
+    return plural(Math.floor(minutes / 1440), 'day') + ' ago';
+  };
   const diffOf = typeof lineDiff === 'function' ? lineDiff : env.lineDiff || ((a, b) => [...String(a || '').split('\n').map(line => ({ kind: 'del', text: line })), ...String(b || '').split('\n').map(line => ({ kind: 'add', text: line }))]);
   function diffEl(step) {
     const rows = diffOf(step.before || '', step.after || '');
@@ -1569,6 +1652,7 @@ function createBinsView(env) {
   const peek = (file, line, end) => { if (file) send('jump', { file, line: Number(line) || 1, ...(Number(end) ? { endLine: Number(end) } : {}), preserveFocus: true }); };
   // Rebuild the world for the current path (a level change or new data), camera untouched.
   function draw({ enter = false } = {}) {
+    hideBranchCard();
     ui.planned = plannedMap();
     const chain = frames(ui.path), frame = chain.at(-1);
     ui.frame = { chain, frame };
@@ -1707,7 +1791,7 @@ function createBinsView(env) {
     crumbs.replaceChildren(...parts.flatMap((part, index) => {
       const last = index === parts.length - 1;
       const total = index === 0 ? partsList().reduce((n, item) => n + (Number(item.pending) || 0), 0) : 0;
-      const button = h('button', { type: 'button', class: last ? 'now' : undefined, data: last ? undefined : { bins: 'crumb', depth: part.depth }, 'aria-current': last ? 'location' : undefined }, part.label,
+      const button = h(last ? 'span' : 'button', { type: last ? undefined : 'button', class: last ? 'now' : undefined, data: last ? undefined : { bins: 'crumb', depth: part.depth }, 'aria-current': last ? 'location' : undefined }, part.label,
         total ? h('span', { class: 'bn-badge pend bn-crumb-badge', 'aria-label': total + ' pending in the system' }, String(total)) : undefined);
       return index ? [h('span', { class: 'bn-sep', 'aria-hidden': 'true' }, '›'), button] : [button];
     }));
@@ -1800,6 +1884,7 @@ function createBinsView(env) {
     return Math.min(1, (height - 24) / Math.max(1, bottom - top + 24), (w - 24) / Math.max(1, right - left + 24));
   }
   function onView(k) {
+    zoomLevel.textContent = Math.round(k * 100) + '%';
     cull();
     placeFileCard();
     if (ui.animating || Date.now() - ui.semanticAt < 400 || !ui.frame) return;
@@ -1903,7 +1988,7 @@ function createBinsView(env) {
   // --- inside a class: the same diagram as the layered map (step through, parts, look inside) ---
   const insideUi = {};
   const inside = createInsideView({ h, s: env.s, act: env.act, link: env.link, muted: env.muted, spacer: env.spacer, plural, fileName: env.fileName || (file => String(file).split('/').pop()),
-    flowText: env.flowText, createCanvas, layeredLayout: env.layeredLayout, pathOf, root: env.root || el, ui: insideUi, announce });
+    flowText: env.flowText, createCanvas, layeredLayout: env.layeredLayout, pathOf, root: env.root || el, ui: insideUi, announce, docked: true });
   const insideKey = node => isClass(node) ? node.ref : undefined;
   function rowsOf(part) {
     const payload = data.steps[part];
@@ -1922,23 +2007,31 @@ function createBinsView(env) {
   // The class's own row above the diagram: what it is, its pseudocode, its methods.
   function classRow(node) {
     const methods = methodsOf(node);
-    return h('div', { class: 'bn-classrow' },
-      h('div', { class: 'bn-classrow-head' }, h('span', { class: 'bn-kicker' }, node.kind === 'part' ? 'Class (a part)' : 'Class'), h('b', { class: 'bn-classname' }, node.title),
-        node.what ? h('span', { class: 'bn-muted bn-classwhat' }, node.what) : undefined, h('span', { class: 'bn-spacer' }),
-        node.position !== undefined ? h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'classDoc' } }, 'Pseudocode') : undefined),
-      methods.length ? h('div', { class: 'bn-methods', role: 'list', 'aria-label': 'Methods of ' + node.title }, h('span', { class: 'bn-kicker' }, 'Methods'),
-        methods.map(item => h('button', { type: 'button', role: 'listitem', class: 'bn-method', data: { bins: 'method', part: item.part, stage: item.stage, key: item.key }, title: item.gist || '' }, item.symbol + '()'))) : undefined);
+    return h('header', { class: 'bn-classrow' },
+      h('div', { class: 'bn-classrow-head' }, h('div', {}, h('span', { class: 'bn-kicker' }, 'Class'), h('h2', { class: 'bn-classname' }, node.title)),
+        node.position !== undefined ? h('button', { type: 'button', class: 'bn-btn', data: { bins: 'classDoc' } }, 'Pseudocode') : undefined),
+      node.what ? h('p', { class: 'bn-classwhat' }, node.what) : undefined,
+      methods.length ? h('div', { class: 'bn-methods', role: 'group', 'aria-label': 'Methods of ' + node.title }, h('span', { class: 'bn-kicker' }, 'Methods'),
+        methods.map(item => h('button', { type: 'button', class: 'bn-method', data: { bins: 'method', part: item.part, stage: item.stage, key: item.key }, title: item.gist || '' }, item.symbol + '()'))) : undefined);
   }
   function drawInside() {
     const node = ui.path.at(-1), key = insideKey(node);
-    const on = !!key && !ui.list && !ui.planView;
-    insideBox.hidden = !on; canvas.el.hidden = on || !!ui.list || !!ui.planView;
-    if (!on) { if (insideUi.mapInside) { insideUi.mapInside = undefined; ui.insideFitted = undefined; inside.reset(); } return; }
+    const mapVisible = !ui.health && !ui.list && !ui.planView;
+    const on = !!key && mapVisible;
+    insideBox.hidden = !on;
+    mapButton.setAttribute('aria-controls', on ? 'bn-class-inspector' : 'bn-map-canvas');
+    canvas.el.hidden = !mapVisible || on;
+    zoom.hidden = canvas.el.hidden;
+    legend.hidden = canvas.el.hidden;
+    if (legend.hidden) { legend.open = false; hideBranchCard(); }
+    changed.hidden = canvas.el.hidden;
+    branchBar.hidden = !mapVisible || !ui.branch;
+    branchPanel.hidden = !mapVisible || !ui.branchPanel || !data.branch?.files;
+    if (!on) { if (insideUi.mapInside) { insideUi.mapInside = undefined; inside.reset(); } return; }
     if (insideUi.mapInside?.root !== key || insideUi.mapInside.part !== node.part) { insideUi.mapInside = { part: node.part, stage: node.stage, position: node.position, root: key, trail: [] }; inside.reset(); }
     const body = data.layers[node.part] ? inside.view(insideCtx(node)) : [h('p', { class: 'bn-muted bn-inside-wait', role: 'status' }, 'Reading the class from its code…')];
     insideBox.replaceChildren(classRow(node), ...[body].flat(Infinity).filter(Boolean));
-    // Fit the diagram once the box has its size (the view fits on its first frame, maybe too early).
-    if (data.layers[node.part] && ui.insideFitted !== key) { ui.insideFitted = key; raf(() => raf(() => inside.click('inFit', {}, () => {}))); }
+
   }
   // A method from the class row: its step's file, wherever its stage is.
   async function openMethod(part, stage, key) {
@@ -2163,10 +2256,12 @@ function createBinsView(env) {
   }
   function openPlanView(on = !ui.planView) {
     ui.planView = on; ui.planPick = undefined; ui.planDeleting = undefined;
+    if (on && ui.health) toggleHealth(false);
     if (on && ui.list) toggleList(false);
+    syncMode();
     planToggleSync();
     if (on) { drawPlanView(); announce('Showing the plan: ' + (data.plan?.plan?.goal || '')); }
-    else { planBox.hidden = true; canvas.el.hidden = false; drawInside(); announce('Back to the map'); }
+    else { planBox.hidden = true; announce('Back to the map'); }
   }
   const planToggleSync = () => { for (const node of el.querySelectorAll?.('.bn-plan-toggle') || []) node.setAttribute('aria-pressed', String(!!ui.planView)); };
   // From a step: close the plan and go to the bin it lands on.
@@ -2190,6 +2285,7 @@ function createBinsView(env) {
       for (const stage of stagesOf(job.part)) if (matches(stage.title + ' ' + stage.gist)) local.push({ kind: 'stage', title: stage.title, where: job.title, keys: [job.key, stage.key], part: job.part, stage: stage.stage });
     }
     ui.search.local = local;
+    ui.search.steps = [];
     searchReq = ++seq;
     send('map/search', { req: searchReq, q: q.slice(0, 200) });
     showResults();
@@ -2203,7 +2299,7 @@ function createBinsView(env) {
     return ['job:' + hit.part, 'stage:' + hit.stage, ...(chain.length ? chain : ['step:' + hit.file + '#' + hit.symbol])];
   }
   function showResults() {
-    const hits = [...(ui.search.local || []), ...(ui.search.steps || [])];
+    const hits = ui.search.q.trim() ? [...(ui.search.local || []), ...(ui.search.steps || [])] : [];
     ui.search.hits = hits;
     ui.search.at = Math.min(ui.search.at, Math.max(0, hits.length - 1));
     // Every bin on a hit's way down counts it.
@@ -2212,8 +2308,13 @@ function createBinsView(env) {
     ui.search.counts = ui.search.q.trim() ? counts : new Map();
     counter.textContent = ui.search.q.trim() ? (hits.length ? (ui.search.at + 1) + ' of ' + hits.length : 'No match') : '';
     results.hidden = !ui.search.q.trim() || !hits.length || ui.search.closed;
-    results.replaceChildren(...hits.slice(0, 40).map((hit, index) => h('button', { type: 'button', role: 'option', class: 'bn-result' + (index === ui.search.at ? ' on' : ''), 'aria-selected': String(index === ui.search.at), data: { bins: 'hit', index } },
+    search.setAttribute('aria-expanded', String(!results.hidden));
+    if (results.hidden) search.removeAttribute?.('aria-activedescendant');
+    else search.setAttribute('aria-activedescendant', 'bn-map-result-' + ui.search.at);
+    searchKey.hidden = !!search.value;
+    results.replaceChildren(...hits.map((hit, index) => h('button', { id: 'bn-map-result-' + index, type: 'button', role: 'option', tabindex: '-1', class: 'bn-result' + (index === ui.search.at ? ' on' : ''), 'aria-selected': String(index === ui.search.at), data: { bins: 'hit', index } },
       h('span', { class: 'bn-kicker' }, hit.kind === 'job' ? 'Job' : hit.kind === 'stage' ? 'Stage' : 'Step'), h('span', { class: 'bn-result-title' }, hit.title), h('span', { class: 'bn-result-where' }, hit.where))));
+    if (!results.hidden) results.children[ui.search.at]?.scrollIntoView?.({ block: 'nearest' });
     patch(true);
   }
   async function goHit(index) {
@@ -2224,18 +2325,18 @@ function createBinsView(env) {
     announce('Going to ' + hit.title);
     await goPath(hit.keys);
   }
-  search.addEventListener('input', () => { ui.search.closed = false; ui.search.at = 0; clearTimeout(searchTimer); searchTimer = setTimeout(() => runSearch(search.value), 120); });
+  search.addEventListener('input', () => { searchKey.hidden = !!search.value; ui.search.closed = false; ui.search.at = 0; clearTimeout(searchTimer); searchTimer = setTimeout(() => runSearch(search.value), 120); });
   search.addEventListener('keydown', event => {
     const hits = ui.search.hits;
-    if (event.key === 'Escape') { event.preventDefault?.(); if (search.value) { search.value = ''; runSearch(''); } else canvas.el.focus?.(); return; }
+    if (event.key === 'Escape') { event.preventDefault?.(); event.stopPropagation?.(); if (search.value) { search.value = ''; runSearch(''); } else canvas.el.focus?.(); return; }
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { event.preventDefault?.(); if (hits.length) { ui.search.closed = false; ui.search.at = (ui.search.at + (event.key === 'ArrowDown' ? 1 : -1) + hits.length) % hits.length; showResults(); } return; }
     if (event.key === 'Enter') {
       event.preventDefault?.();
       clearTimeout(searchTimer);
-      if (search.value !== ui.search.q) { runSearch(search.value); return; }
-      if (!hits.length) return;
+      if (search.value !== ui.search.q) runSearch(search.value);
+      if (!ui.search.hits.length) return;
       // Enter goes to the hit; again goes to the next (Shift: the previous).
-      const next = ui.search.closed ? (ui.search.at + (event.shiftKey ? -1 : 1) + hits.length) % hits.length : ui.search.at;
+      const next = ui.search.closed ? (ui.search.at + (event.shiftKey ? -1 : 1) + ui.search.hits.length) % ui.search.hits.length : ui.search.at;
       void goHit(next);
     }
   });
@@ -2270,15 +2371,17 @@ function createBinsView(env) {
       const value = part.scores[key];
       const fill = h('span', {}), bar = h('span', { class: 'bn-hbar ' + (value === undefined ? '' : grade(value)), 'aria-hidden': 'true' }, fill);
       if (value !== undefined) fill.style.width = value + '%';
-      return h('div', { class: 'bn-hrow' }, h('span', { class: 'bn-hlabel' }, label), bar, h('span', { class: 'bn-hval' }, value === undefined ? '—' : value + '%'), h('span', { class: 'bn-hdetail' }, detail(part)));
+      return h('div', { class: 'bn-hrow' }, h('span', { class: 'bn-hlabel' }, label), bar, h('span', { class: 'bn-hval ' + (value === undefined ? '' : grade(value)) }, value === undefined ? '—' : value + '%'), h('span', { class: 'bn-hdetail' }, detail(part)));
     });
     const gaps = part.coverage?.gaps || [];
-    return h('section', { class: 'bn-hpart', 'aria-label': part.name + ': ' + part.score + '% reliable' },
+    const gapLink = gap => jumpButton(gap.file, gap.line, '', gap.symbol + (gap.size > 1 ? ' · ' + gap.size + ' functions' : ''), { class: 'bn-file bn-chipbtn', title: gap.file + ':' + gap.line + ' · Open source' });
+    return h('section', { class: 'bn-hpart', 'aria-label': part.name + ', ' + part.score + '% reliable' },
       h('div', { class: 'bn-hhead' }, h('h3', {}, part.name), h('span', { class: 'bn-hscore ' + grade(part.score), title: 'Weighted: code on the map 40%, up to date 25%, code still there 15%, pseudocode 10%, steps described 10%' }, part.score + '% · ' + gradeWord(part.score)),
-        h('span', { class: 'bn-spacer' }), h('button', { type: 'button', class: 'bn-link', data: { bins: 'healthOpen', part: part.id } }, 'Open on the map')),
-      bars,
+        h('button', { type: 'button', class: 'bn-btn sm bn-hopen', data: { bins: 'healthOpen', part: part.id } }, 'Open on the map', icon('M6 18L18 6M8 6h10v10', 13))),
+      h('div', { class: 'bn-hmetrics' }, bars),
       gaps.length ? h('div', { class: 'bn-hgaps' }, h('div', { class: 'bn-kicker' }, 'Not on the map'),
-        h('div', { class: 'bn-hchips' }, gaps.slice(0, 10).map(gap => jumpButton(gap.file, gap.line, '', gap.symbol + (gap.size > 1 ? ' · ' + gap.size + ' functions' : ''), { class: 'bn-file bn-chipbtn', title: gap.file + ':' + gap.line + ': peek at the code' }))),
+        h('div', { class: 'bn-hchips' }, gaps.slice(0, 4).map(gapLink)),
+        gaps.length > 4 ? h('details', {}, h('summary', {}, 'Show ' + (gaps.length - 4) + ' more'), h('div', { class: 'bn-hchips' }, gaps.slice(4).map(gapLink))) : undefined,
         h('button', { type: 'button', class: 'bn-btn sm primary', data: { bins: 'healthRemap', part: part.id }, disabled: shell().busy ? true : undefined, title: shell().busy ? 'Wait for the current update to finish' : 'Maps this part again, so the planner places what is missing (a few cheap AI requests; steps already described are reused)' }, 'Map the rest')) : undefined,
       ui.remapping?.has(part.id) && shell().busy ? h('div', { class: 'bn-plan-busy', role: 'status' }, h('span', { class: 'bn-pulse', 'aria-hidden': 'true' }), shell().busy, ' · the numbers above update when it is done') : undefined,
       h('div', { class: 'bn-hfoot' },
@@ -2293,8 +2396,10 @@ function createBinsView(env) {
     const slow = !payload && ui.healthAsked && Date.now() - ui.healthAsked > 20000;
     const all = parts.length ? Math.round(parts.reduce((n, part) => n + part.score, 0) / parts.length) : undefined;
     healthBox.replaceChildren(
-      h('div', { class: 'bn-hintro' }, h('h2', {}, 'How reliable the map is', all !== undefined ? h('span', { class: 'bn-hscore ' + grade(all) }, all + '% · ' + gradeWord(all)) : undefined),
-        h('p', { class: 'bn-muted' }, 'Measured from your code, with no AI: how much of what each part\'s entry reaches is on the map, whether its stages and pseudocode still match the code, and whether every step is described and still there.')),
+      h('header', { class: 'bn-hintro' }, h('div', { class: 'bn-hintro-head' }, h('h2', {}, 'How reliable the map is'),
+        all !== undefined ? h('span', { class: 'bn-hscore ' + grade(all) }, all + '% · ' + gradeWord(all) + ' overall') : undefined),
+        h('p', {}, 'Coverage, freshness and explanations measured directly from your code.'),
+        all !== undefined ? h('details', {}, h('summary', {}, 'How scoring works'), h('p', {}, 'Code coverage 40%, stage freshness 25%, source links 15%, current pseudocode 10%, step descriptions 10%. The overall score averages the jobs.')) : undefined),
       ...(payload?.error ? [h('p', { class: 'bn-notice error', role: 'alert' }, payload.error), h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'healthRetry' } }, 'Try again')] : []),
       ...(payload ? (parts.length ? parts.map(healthPart) : payload.error ? [] : [h('p', { class: 'bn-muted' }, 'Nothing is mapped yet.')])
         : [h('p', { class: 'bn-muted', role: 'status' }, slow ? 'Still measuring: a big project takes longer the first time. ' : 'Measuring…'), slow ? h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'healthRetry' } }, 'Ask again') : undefined]));
@@ -2319,25 +2424,35 @@ function createBinsView(env) {
     clearTimeout(healthTimer);
     healthTimer = setTimeout(() => { if (ui.health && !data.health) drawHealth(); }, 20500);
   }
+  function syncMode() {
+    const map = !ui.health && !ui.list && !ui.planView;
+    mapButton.setAttribute('aria-pressed', String(map));
+    healthButton.setAttribute('aria-pressed', String(!!ui.health));
+    listButton.setAttribute('aria-pressed', String(!!ui.list));
+    healthBox.hidden = !ui.health;
+    listBox.hidden = !ui.list;
+    drawInside();
+  }
   function toggleHealth(on = !ui.health) {
     ui.health = on;
+    if (on && ui.planView) openPlanView(false);
     if (on && ui.list) toggleList(false);
-    healthButton.setAttribute('aria-pressed', String(on));
-    healthBox.hidden = !on; canvas.el.hidden = on || !!ui.list;
+    syncMode();
     if (on) { askHealth(); drawHealth(); announce('Showing how reliable the map is'); }
-    else { canvas.el.focus?.({ preventScroll: true }); announce('Showing the map'); }
+    else { mapButton.focus?.({ preventScroll: true }); announce('Showing the map'); }
   }
   function toggleList(on = !ui.list) {
     ui.list = on;
+    if (on && ui.planView) openPlanView(false);
     if (on && ui.health) toggleHealth(false);
-    listButton.setAttribute('aria-pressed', String(on));
-    listBox.hidden = !on; canvas.el.hidden = on;
-    drawInside();
+    syncMode();
     if (on) { drawList(); listBox.querySelector?.('button')?.focus?.({ preventScroll: true }); announce('Showing the map as a list'); }
-    else { canvas.el.focus?.({ preventScroll: true }); announce('Showing the map'); }
+    else { mapButton.focus?.({ preventScroll: true }); announce('Showing the map'); }
   }
   // From the list: close it and open that bin, level by level (no animation).
   async function goPath(keys) {
+    if (ui.health) toggleHealth(false);
+    if (ui.planView) openPlanView(false);
     if (ui.list) toggleList(false);
     if (ui.path.length) goUp(0);
     ui.animating = false;
@@ -2466,13 +2581,13 @@ function createBinsView(env) {
   }
   function drawBranchBar() {
     const b = data.branch;
-    branchBar.hidden = !ui.branch;
+    branchBar.hidden = !ui.branch || !!ui.health || !!ui.list || !!ui.planView;
     legendNew.hidden = legendEdited.hidden = !b?.files;
-    branchButton.setAttribute('aria-pressed', String(!!ui.branch));
-    branchButton.replaceChildren(branchIcon(), ui.branch ? ui.branch.ref : 'Branch');
+    branchButton.classList.toggle('comparing', !!ui.branch);
+    branchButton.replaceChildren(branchIcon(), 'Compare');
     if (!ui.branch) { branchPanel.hidden = true; return; }
     const close = h('button', { type: 'button', class: 'bn-btn sm bn-close', data: { bins: 'branchClear' }, 'aria-label': 'Stop comparing', title: 'Stop comparing' }, '×');
-    const pair = h('span', { class: 'bn-branch-pair' }, branchIcon(), h('b', {}, ui.branch.ref), h('span', { class: 'bn-muted' }, 'into'), h('b', {}, ui.branch.base),
+    const pair = h('span', { class: 'bn-branch-pair' }, branchIcon(), h('b', { class: 'bn-branch-ref' }, ui.branch.ref), h('span', { class: 'bn-branch-arrow' }, 'into'), h('b', { class: 'bn-branch-ref' }, ui.branch.base),
       ui.branch.pr ? h('span', { class: 'bn-muted', title: 'Pull request #' + ui.branch.pr + ' merges into ' + ui.branch.base + ', so it is compared with that branch, as on GitHub' }, '(PR #' + ui.branch.pr + '\'s base)') : undefined,
       ui.branch.unfetched ? h('span', { class: 'bn-branch-error', title: 'Run git fetch, then pick the branch again' }, '(PR #' + ui.branch.unfetched.number + ' merges into ' + ui.branch.unfetched.base + ', not fetched yet)') : undefined);
     if (!b || b.loading) { branchBar.replaceChildren(pair, h('span', { class: 'bn-muted', role: 'status' }, 'Comparing…'), h('span', { class: 'bn-spacer' }), close); branchPanel.hidden = true; return; }
@@ -2480,7 +2595,7 @@ function createBinsView(env) {
     const { added, changed, uncommitted } = branchCounts();
     branchBar.replaceChildren(...[pair,
       ui.branch.follow ? h('span', { class: 'bn-tag', title: 'Switches when you check out another branch' }, 'following checkout') : undefined,
-      h('span', { class: 'bn-muted', title: [plural(b.commits?.length || 0, 'commit'), plural(changed, 'function') + ' edited', added + ' new', uncommitted ? 'includes changes not committed yet' : ''].filter(Boolean).join(' · ') }, [plural(b.commits?.length || 0, 'commit'), changed ? changed + ' edited' : '', added ? added + ' new' : '', uncommitted ? 'incl. uncommitted' : ''].filter(Boolean).join(' · ')),
+      h('span', { class: 'bn-branch-summary', title: [plural(b.commits?.length || 0, 'commit'), plural(changed, 'function') + ' edited', added + ' new', uncommitted ? 'includes changes not committed yet' : ''].filter(Boolean).join(' · ') }, [plural(b.commits?.length || 0, 'commit'), changed ? changed + ' edited' : '', added ? added + ' new' : '', uncommitted ? 'incl. uncommitted' : ''].filter(Boolean).join(' · ')),
       ui.branchCommit ? h('span', { class: 'bn-tag on' }, 'Only ', h('code', {}, ui.branchCommit), h('button', { type: 'button', class: 'bn-link', data: { bins: 'branchCommit', short: '' } }, 'show all')) : undefined,
       h('span', { class: 'bn-spacer' }),
       h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'branchPanel' }, 'aria-pressed': String(!!ui.branchPanel), 'aria-controls': 'bn-branch-panel' }, ui.branchPanel ? 'Hide changes' : 'Show changes'),
@@ -2491,7 +2606,7 @@ function createBinsView(env) {
   // its commits (a click shows only what one touched), and what is not on the map.
   function drawBranchPanel() {
     const b = data.branch, show = !!(ui.branch && ui.branchPanel && b?.files);
-    branchPanel.hidden = !show;
+    branchPanel.hidden = !show || !!ui.health || !!ui.list || !!ui.planView;
     branchPanel.id = 'bn-branch-panel';
     if (!show) return;
     const tag = state => h('span', { class: 'bn-badge br-' + state }, state === 'new' ? 'new' : 'edited');
@@ -2577,6 +2692,12 @@ function createBinsView(env) {
     if (target) {
       const what = target.dataset.bins;
       if (what === 'back') goBack();
+      else if (what === 'map') { if (ui.planView) openPlanView(false); if (ui.health) toggleHealth(false); if (ui.list) toggleList(false); }
+      else if (what === 'fit') canvas.onFit();
+      else if (what === 'zoomIn' || what === 'zoomOut') {
+        ui.semanticAt = Date.now();
+        canvas.zoomAt(what === 'zoomIn' ? 1.2 : 1 / 1.2);
+      }
       else if (what === 'crumb') goUp(Number(target.dataset.depth) || 0);
       else if (what === 'reset') resetLayout();
       else if (what === 'askGo') void goAsk(Number(target.dataset.id));
@@ -2706,17 +2827,22 @@ function createBinsView(env) {
     if (bin && !bin.classList.contains('sibling') && bin.classList.contains('step')) openFile(bin.dataset.bin);
   });
   el.addEventListener('keydown', event => {
-    if (!insideBox.hidden && insideBox.contains?.(event.target) && inside.key(event, drawInside, () => goBack())) return;
+    if (!insideBox.hidden && insideBox.contains?.(event.target)) {
+      if (inside.key(event, drawInside, () => goBack())) return;
+    }
     if (event.target?.dataset?.desc) {
       if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) { event.preventDefault?.(); saveDescription(event.target.dataset.desc, event.target.value); return; }
       if (event.key === 'Escape') { event.preventDefault?.(); ui.describeEdit = undefined; ui.describeDraft = undefined; draw(); return; }
     }
-    if (event.target?.matches?.('input, textarea')) return;
+    if (ui.branchMenu && event.key === 'Escape') { event.preventDefault?.(); toggleBranchMenu(false); branchButton.focus?.(); return; }
+    if (event.target?.matches?.('input, textarea, select, [contenteditable="true"]')) return;
+    if (event.key === '/' && !event.metaKey && !event.ctrlKey && !event.altKey) { event.preventDefault?.(); search.focus?.(); return; }
     const bin = event.target?.dataset?.bin ? event.target : undefined;
     if ((event.key === 'l' || event.key === 'L') && !event.metaKey && !event.ctrlKey && !event.altKey) { event.preventDefault?.(); toggleList(); return; }
     if (asks.open && event.key === 'Escape') { event.preventDefault?.(); setAsksOpen(false); askPill.focus?.(); return; }
-    if (ui.branchMenu && event.key === 'Escape') { event.preventDefault?.(); toggleBranchMenu(false); branchButton.focus?.(); return; }
     if (ui.fileOpen && event.key === 'Escape') { event.preventDefault?.(); const id = ui.fileOpen; closeFile(); (world.children ? [...world.children] : []).find(node => node.dataset?.id === id)?.focus?.({ preventScroll: true }); return; }
+    if (legend.open && event.key === 'Escape') { event.preventDefault?.(); legend.open = false; legend.querySelector?.('summary')?.focus?.(); return; }
+    if (ui.health && event.key === 'Escape') { event.preventDefault?.(); toggleHealth(false); return; }
     if (ui.list && event.key === 'Escape') { event.preventDefault?.(); toggleList(false); return; }
     if (ui.planView && event.key === 'Escape') { event.preventDefault?.(); if (ui.planPick) { ui.planPick = undefined; drawPlanView(); } else openPlanView(false); return; }
     if (event.key === 'Escape' || (event.key === 'ArrowLeft' && event.altKey)) { event.preventDefault?.(); goBack(); return; }
