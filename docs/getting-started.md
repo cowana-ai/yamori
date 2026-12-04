@@ -90,6 +90,14 @@ authentication and network settings while excluding customizations; older versio
 retain the isolated fallback. Update Claude Code if your older installation needs
 user settings to authenticate.
 
+## Local agent
+
+The local agent keeps mapped projects up to date in trusted workspaces. It can mark
+stale items immediately. Open **Your System** directly from **Set up Yamori** to
+start without a cloud sign-in. For on-device drafts, the first visit offers
+to download the runtime and model if needed. Yamori can manage both downloads from
+one prompt, and can reuse a compatible local server. [Local agent guide](local-agent.md)
+
 ## Connect your agents
 
 To let your own Claude Code, Codex and Cursor sessions use Yamori, run **Yamori: Connect

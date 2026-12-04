@@ -9,8 +9,10 @@ import path from 'node:path';
 import test from 'node:test';
 import { checkGates, type GateProbe } from '../src/watch/gates.ts';
 import { type CatalogModel, ChecksumError, downloadModel, installedModel, MODELS } from '../src/watch/models.ts';
-import { detectRuntime, isLoopback } from '../src/watch/runtime.ts';
+import { detectRuntime, isLoopback, LocalServer } from '../src/watch/runtime.ts';
+import { installLlamaServer, runtimeArchive } from '../src/watch/runtime-install.ts';
 import { AgentRuntime, watchSettings } from '../src/watch/service.ts';
+import { installLocalSetup, localDownloads, planLocalSetup } from '../src/watch/setup.ts';
 
 const tempHome = () => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'yamori-watch-')));
 const listAll = (dir: string): string[] =>
@@ -131,6 +133,90 @@ test('the model download needs consent, shows progress and aborts on a bad check
   }
 });
 
+test('a clean install offers the runtime and model, while ready servers need neither', async () => {
+  const archive = runtimeArchive('darwin', 'arm64');
+  assert.ok(archive);
+  const plan = await planLocalSetup({
+    model: 'qwen3-4b',
+    detect: async () => ({ kind: 'lite' }),
+    installed: () => undefined,
+    find: () => undefined,
+    archive: () => archive,
+  });
+  assert.deepEqual(localDownloads(plan), ['llama.cpp runtime (17 MB)', 'Qwen3-4B Instruct (Q4_K_M) (2.5 GB)']);
+  const installed: string[] = [];
+  await installLocalSetup(plan, {
+    install: async (asset) => {
+      installed.push(asset.label);
+    },
+    download: async (model, options) => {
+      assert.equal(options.consent, true);
+      installed.push(model);
+      return '/model.gguf';
+    },
+  });
+  assert.deepEqual(installed, ['llama.cpp runtime', 'qwen3-4b']);
+  const installedModelOnly = await planLocalSetup({
+    model: 'qwen3-4b',
+    detect: async () => ({ kind: 'lite' }),
+    installed: () => ({ path: '/model.gguf', memory: 4e9 }),
+    find: () => undefined,
+    archive: () => archive,
+  });
+  assert.deepEqual(localDownloads(installedModelOnly), ['llama.cpp runtime (17 MB)']);
+  const ready = await planLocalSetup({
+    model: 'qwen3-4b',
+    detect: async () => ({ kind: 'ollama', model: 'qwen3:4b' }),
+  });
+  assert.deepEqual(localDownloads(ready), []);
+});
+
+test('the runtime is unpacked only after verification and published as a complete directory', async () => {
+  const home = tempHome();
+  const archive = runtimeArchive('darwin', 'arm64');
+  assert.ok(archive);
+  const bytes = Buffer.from('fixture');
+  const asset = { ...archive, bytes: bytes.length, sha256: crypto.createHash('sha256').update(bytes).digest('hex') };
+  try {
+    let extractions = 0;
+    const options = {
+      home,
+      fetch: serving(bytes),
+      verify: async () => undefined,
+      extract: async (_source: string, destination: string) => {
+        extractions++;
+        const folder = path.join(destination, asset.archiveRoot);
+        fs.mkdirSync(folder);
+        fs.writeFileSync(path.join(folder, asset.executable), 'fixture executable');
+      },
+    };
+    await assert.rejects(installLlamaServer({ ...asset, sha256: 'a'.repeat(64) }, options), ChecksumError);
+    assert.equal(extractions, 0);
+    assert.deepEqual(fs.readdirSync(path.join(home, 'runtime')), []);
+    await installLlamaServer(asset, options);
+    await installLlamaServer(asset, options);
+    assert.equal(extractions, 1);
+    assert.equal(
+      fs.readFileSync(path.join(home, 'runtime', asset.directory, asset.executable), 'utf8'),
+      'fixture executable',
+    );
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  }
+});
+
+test('stopping a pending runtime start prevents a background process', async () => {
+  const { calls, spawn } = spawnSpy();
+  const server = new LocalServer(
+    { kind: 'bundled', binary: '/opt/bin/llama-server', modelPath: '/models/model.gguf' },
+    { port: async () => 8089, spawn },
+  );
+  const starting = server.ensure();
+  server.stop();
+  await assert.rejects(starting, /Stopped while starting/);
+  assert.deepEqual(calls, []);
+});
+
 test('BYO and catalog models are found; llama-server is started with --jinja on loopback', async () => {
   const home = tempHome();
   try {
@@ -240,9 +326,9 @@ test('a running Ollama or OpenAI-compatible server is reused; a remote endpoint 
   assert.equal(asked, false, 'repo text never leaves the machine: a remote URL is not even asked');
 });
 
-test('watcher settings default off and are clamped', () => {
+test('watcher settings default on, honor explicit opt-out, and are clamped', () => {
   assert.deepEqual(watchSettings(), {
-    enabled: false,
+    enabled: true,
     showActivity: true,
     model: 'qwen3-4b',
     endpoint: 'auto',
@@ -252,5 +338,5 @@ test('watcher settings default off and are clamped', () => {
   });
   assert.equal(watchSettings({ maxSteps: 99, mutationN: 0, enabled: 'yes' }).maxSteps, 8);
   assert.equal(watchSettings({ mutationN: 0 }).mutationN, 5);
-  assert.equal(watchSettings({ enabled: 'yes' }).enabled, false);
+  assert.equal(watchSettings({ enabled: false }).enabled, false);
 });

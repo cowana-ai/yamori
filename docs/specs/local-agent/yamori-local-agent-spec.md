@@ -24,7 +24,7 @@ Three kinds of work, never mixed.
 2. **The local agent.** A tight TypeScript loop in `packages/core` (~80 lines) talking to a small on-device model. Read-only tools, called in-process from the existing `mcp.js` handlers. It returns JSON (a card, an MST list, a proposed edit, a check result, or a survivor sentence). Yamori's own code decides whether to save it. The model never writes a file and is never given `save_pseudocode`.
 3. **The main agent.** Writes living notes and bins (`write_notes`, `update_bins`), refreshes notes that stayed stale, confirms or corrects MST lines, writes unit tests and tightens them, and upgrades a local draft when you ask. It pulls work through `get_nudges` / `ack_nudge`. You approve any code change.
 
-State lives in `.yamori/yamori.db`. Runtime and models live under `~/.yamori/`, not in the VSIX. Behind `yamori.watcher`, default **off**. Code belongs in `packages/core` (TypeScript): extend the existing Ollama client to pass `tools`, add the loop beside it, and a `watch/` module that owns queues and gates. Do not replace `host/watcher.ts`; call it.
+State lives in `.yamori/yamori.db`. Runtime and models live under `~/.yamori/`, not in the VSIX. Enabled by default in trusted mapped workspaces via `yamori.watcher.enabled`. Code belongs in `packages/core` (TypeScript): extend the existing Ollama client to pass `tools`, add the loop beside it, and a `watch/` module that owns queues and gates. Do not replace `host/watcher.ts`; call it.
 
 ---
 
@@ -113,7 +113,7 @@ An **item** (one note to patch, one commit's MST, one ranked function, one batch
 
 ### 4.2 Model
 
-Default: **Qwen3-4B Instruct, Q4_K_M**, about 2.5 GB. Offer Qwen3-8B Instruct Q4_K_M on machines with more memory. The installer ships only a small runtime (or reuses Ollama / llama-server). The model is an opt-in download: show the size, verify a checksum, cache under `~/.yamori/models/`. **Lite mode:** no model. Deterministic work still runs (stale marks, trust indicators, mechanical "this file changed" / "these tests failed" marks, the MST and nudge stores once a main agent has written to them). No drafts, no MST proposals, no survivor sentences. Repo text never leaves the machine.
+Default: **Qwen3-4B Instruct, Q4_K_M**, about 2.5 GB. Offer Qwen3-8B Instruct Q4_K_M on machines with more memory. Yamori reuses Ollama or llama-server when available, and can install a verified llama.cpp runtime during setup. The model is an opt-in download: show the size, verify a checksum, cache under `~/.yamori/models/`. **Lite mode:** no model. Deterministic work still runs (stale marks, trust indicators, mechanical "this file changed" / "these tests failed" marks, the MST and nudge stores once a main agent has written to them). No drafts, no MST proposals, no survivor sentences. Repo text never leaves the machine.
 
 ### 4.3 Nudges
 
@@ -208,11 +208,11 @@ When quiet, that whole region is gone. Activity is ephemeral: do not persist the
 
 ## 7. Settings
 
-All under `yamori.watcher.*`. The feature is off until the first one is on.
+All under `yamori.watcher.*`.
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `yamori.watcher` | `false` | Master switch. |
+| `yamori.watcher.enabled` | `true` | Master switch for trusted mapped workspaces. |
 | `yamori.watcher.showActivity` | `true` | Activity strip, pulses, status words. Harmless if the watcher is off. |
 | `yamori.watcher.model` | `qwen3-4b` | `qwen3-4b`, `qwen3-8b`, or a BYO local model name. |
 | `yamori.watcher.endpoint` | `auto` | `auto` (Ollama, then llama-server, then a bundled llama.cpp), or a local OpenAI-compatible URL. |

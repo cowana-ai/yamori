@@ -2,18 +2,17 @@
 // ~/.yamori/models/, shown with its size first and checked against its sha256. No
 // weights ship with Yamori. A BYO model is any other .gguf already in that folder,
 // named without the extension; it is the user's own file, so it is not checked.
-import crypto from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { homeDir } from '../paths.ts';
+import { type DownloadAsset, type DownloadOptions, downloadChecked } from './download.ts';
 
-export interface CatalogModel {
+export { ChecksumError } from './download.ts';
+
+export interface CatalogModel extends DownloadAsset {
   id: 'qwen3-4b' | 'qwen3-8b';
-  label: string;
   file: string;
-  url: string;
-  bytes: number;
-  sha256: string;
   // Memory the server needs with this model loaded (weights plus context), for the gate.
   memory: number;
   // Chat template switches the server should pass (Qwen3-8B thinks unless told not to).
@@ -78,23 +77,10 @@ export function installedModel(
   return stat?.isFile() ? { path: file, memory: Math.max(4 * GB, stat.size * 1.6) } : undefined;
 }
 
-export class ChecksumError extends Error {
-  readonly code = 'checksum';
-}
-
-// Downloads a catalog model once the user agreed to its size (consent must be true).
-// Streams to <file>.part while hashing; a wrong size or sum deletes the part and throws.
+// Each attempt writes to a private file. Only a verified download becomes visible to the watcher.
 export async function downloadModel(
   name: string,
-  options: {
-    consent: boolean;
-    home?: string;
-    fetch?: typeof globalThis.fetch;
-    signal?: AbortSignal;
-    onProgress?: (received: number, total: number) => void;
-    // Tests pass a small entry in place of the catalog's.
-    catalog?: CatalogModel;
-  },
+  options: DownloadOptions & { consent: boolean; home?: string; catalog?: CatalogModel },
 ): Promise<string> {
   const model = options.catalog ?? catalogModel(name);
   if (!model)
@@ -104,38 +90,14 @@ export async function downloadModel(
   const dir = modelsDir(options.home);
   fs.mkdirSync(dir, { recursive: true });
   const target = path.join(dir, model.file);
-  const part = `${target}.part`;
-  const response = await (options.fetch ?? globalThis.fetch)(model.url, {
-    redirect: 'follow',
-    ...(options.signal ? { signal: options.signal } : {}),
-  });
-  if (!response.ok || !response.body) throw new Error(`The model download failed (HTTP ${response.status}).`);
-  const hash = crypto.createHash('sha256');
-  const out = fs.createWriteStream(part);
-  let received = 0;
+  const part = `${target}.${randomUUID()}.part`;
   try {
-    for await (const chunk of response.body as unknown as AsyncIterable<Uint8Array>) {
-      hash.update(chunk);
-      received += chunk.length;
-      if (!out.write(chunk)) await new Promise<void>((resolve) => out.once('drain', () => resolve()));
-      options.onProgress?.(received, model.bytes);
-    }
-    await new Promise<void>((resolve, reject) =>
-      out.end((error?: Error | null) => (error ? reject(error) : resolve())),
-    );
-  } catch (error) {
-    out.destroy();
+    await downloadChecked(model, part, options);
+    options.signal?.throwIfAborted();
+    fs.renameSync(part, target);
+    fs.writeFileSync(`${target}.verified`, `${model.sha256}\n`);
+    return target;
+  } finally {
     fs.rmSync(part, { force: true });
-    throw error;
   }
-  const sum = hash.digest('hex');
-  if (received !== model.bytes || sum !== model.sha256) {
-    fs.rmSync(part, { force: true });
-    throw new ChecksumError(
-      `The downloaded ${model.label} did not match its checksum (${formatBytes(received)}, sha256 ${sum.slice(0, 12)}…). Nothing was kept.`,
-    );
-  }
-  fs.renameSync(part, target);
-  fs.writeFileSync(`${target}.verified`, `${sum}\n`);
-  return target;
 }

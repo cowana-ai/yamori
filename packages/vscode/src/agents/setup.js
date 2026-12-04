@@ -87,7 +87,7 @@ module.exports = function setupScreen({ vscode, os, engine, cliPathFor }) {
     return view;
   }
   // The setup screen and the check behind every "can Yamori explain now?".
-  function createSetup(context, { api = vscode, system = {}, status = providerStatus, onReady = () => {}, onNext = () => {} } = {}) {
+  function createSetup(context, { api = vscode, system = {}, status = providerStatus, onReady = () => {}, onNext = () => {}, canOpenLocalMap = () => false } = {}) {
     let panel, pending, done, intent, checking = false, serial = 0, statuses = {};
     const working = {}, terminals = new Map(), subscriptions = [];
     if (api.window.onDidCloseTerminal) subscriptions.push(api.window.onDidCloseTerminal(terminal => {
@@ -96,7 +96,7 @@ module.exports = function setupScreen({ vscode, os, engine, cliPathFor }) {
     }));
     // Coming back from the browser sign-in re-checks without a click.
     if (api.window.onDidChangeWindowState) subscriptions.push(api.window.onDidChangeWindowState(state => { if (state.focused && panel && !done) void check().catch(() => {}); }));
-    const view = () => ({ readingPalette: context.globalState.get('readingPalette', 'auto'), checking, ...setupView(statuses, { chosen: context.globalState.get('provider'), working, pending, done }) });
+    const view = () => ({ readingPalette: context.globalState.get('readingPalette', 'auto'), checking, localMap: canOpenLocalMap(), ...setupView(statuses, { chosen: context.globalState.get('provider'), working, pending, done }) });
     const post = () => panel?.webview.postMessage({ type: 'setup', state: view() });
     const statusOf = (owner, fresh) => status(owner, cliPathFor(api, owner), { fresh, system }).catch(error => ({ provider: owner, installed: false, signedIn: false, ready: false, problem: error.message }));
     async function check() {
@@ -132,7 +132,7 @@ module.exports = function setupScreen({ vscode, os, engine, cliPathFor }) {
         case 'ready': post(); break;
         case 'check': clearProviderStatus(); await check(); break;
         case 'primary': case 'alt': await act(message.provider, message.type); break;
-        case 'next': if (['read', 'map', 'close'].includes(message.id)) { panel?.dispose?.(); if (message.id !== 'close') await onNext(message.id); } break;
+        case 'next': if (['read', 'map', 'close'].includes(message.id) || (message.id === 'localMap' && canOpenLocalMap())) { panel?.dispose?.(); if (message.id !== 'close') await onNext(message.id); } break;
       }
     }
     return {

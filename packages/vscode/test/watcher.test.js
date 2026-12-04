@@ -1,6 +1,5 @@
 'use strict';
-// The local agent in the editor (docs/specs/local-agent): settings default off, and the
-// setup command downloads only after the button that names the size.
+// The local agent in the editor: settings default on, and setup asks before downloads.
 const test = require('node:test'), assert = require('node:assert/strict');
 const { readSettings, setup } = require('../src/watcher');
 
@@ -17,30 +16,38 @@ function fakeApi(values = {}, answers = []) {
     ProgressLocation: { Notification: 15 }
   };
 }
-const lite = async () => ({ kind: 'lite', reason: 'Qwen3-4B Instruct (Q4_K_M) is not downloaded.' });
+const { MODELS } = require('yamori/internal/watch/models');
+const { runtimeArchive } = require('yamori/internal/watch/runtime-install');
+const plan = {
+  runtime: { kind: 'lite', reason: 'Qwen3-4B is not downloaded.' },
+  modelDownload: MODELS['qwen3-4b'],
+  runtimeDownload: runtimeArchive('darwin', 'arm64')
+};
 
-test('watcher settings are off by default and read from yamori.watcher.*', () => {
-  assert.deepEqual(readSettings(fakeApi()), { enabled: false, showActivity: true, model: 'qwen3-4b', endpoint: 'auto', mutationN: 5, mutantCap: 40, maxSteps: 8 });
-  assert.equal(readSettings(fakeApi({ enabled: true, maxSteps: 4 })).maxSteps, 4);
+test('watcher settings are on by default and read from yamori.watcher.*', () => {
+  assert.deepEqual(readSettings(fakeApi()), { enabled: true, showActivity: true, model: 'qwen3-4b', endpoint: 'auto', mutationN: 5, mutantCap: 40, maxSteps: 8 });
+  assert.equal(readSettings(fakeApi({ enabled: false, maxSteps: 4 })).enabled, false);
+  assert.equal(readSettings(fakeApi({ maxSteps: 4 })).maxSteps, 4);
 });
 
-test('setup offers the model with its size and downloads only when you agree', async () => {
-  const downloads = [];
-  const download = async (name, options) => { downloads.push({ name, consent: options.consent }); options.onProgress(1, 2); };
+test('setup shows both downloads and starts only after you agree', async () => {
+  const installs = [];
+  const install = async (value, options) => { installs.push(value); options.onProgress(1, 2); };
+  const planSetup = async () => plan;
   const declined = fakeApi({}, ['Not now']);
-  await setup(declined, { detect: lite, download, installed: () => undefined });
-  assert.match(declined.shown[0].message, /2\.5 GB from huggingface\.co, checked against its sha256/);
-  assert.deepEqual(declined.shown[0].items, ['Download 2.5 GB', 'Not now']);
-  assert.deepEqual(downloads, [], 'no OK, no download');
+  await setup(declined, { planSetup, install });
+  assert.match(declined.shown[0].message, /llama.cpp runtime \(17 MB\).*Qwen3-4B.*2\.5 GB/);
+  assert.deepEqual(declined.shown[0].items, ['Download', 'Not now']);
+  assert.deepEqual(installs, []);
 
-  const agreed = fakeApi({}, ['Download 2.5 GB']);
-  await setup(agreed, { detect: lite, download, installed: () => undefined });
-  assert.deepEqual(downloads, [{ name: 'qwen3-4b', consent: true }]);
+  const agreed = fakeApi({}, ['Download']);
+  await setup(agreed, { planSetup, install });
+  assert.deepEqual(installs, [plan]);
 
-  const running = fakeApi({ enabled: true });
-  await setup(running, { detect: async () => ({ kind: 'ollama', model: 'qwen3:4b' }), download });
-  assert.match(running.shown[0].message, /Ollama with qwen3:4b\. Code stays on this machine\.$/);
-  assert.equal(downloads.length, 1);
+  const running = fakeApi();
+  await setup(running, { planSetup: async () => ({ runtime: { kind: 'ollama', model: 'qwen3:4b' } }), install });
+  assert.match(running.shown[0].message, /Ollama with qwen3:4b\.$/);
+  assert.equal(installs.length, 1);
 });
 
 function hostApi(values) {
@@ -62,7 +69,7 @@ test('W2: with the watcher off there is no watcher, no status and no server', as
   class Watcher { constructor() { built++; } stop() {} }
   const { api, items } = hostApi({ enabled: false });
   const context = { subscriptions: [] };
-  const host = createWatcher(context, api, { stageSupport: { entryFor: async () => ({ root: { fsPath: '/p' }, store: { dir: '/s' } }) }, Watcher });
+  const host = createWatcher(context, api, { stageSupport: { entryFor: async () => ({ root: { fsPath: '/p' }, graph: {}, store: { dir: '/s' } }) }, Watcher });
   await host.sync();
   assert.equal(built, 0);
   assert.equal(items.length, 0, 'no status bar item');
@@ -75,9 +82,9 @@ test('W2: with the watcher on, activity shows a status word and reaches the map;
     let options;
     class Watcher { constructor(value) { options = value; } updateSettings() {} stop() {} }
     const posted = [];
-    const { api, items } = hostApi({ enabled: true, showActivity, reduceMotion: 'on' });
+    const { api, items } = hostApi({ showActivity, reduceMotion: 'on' });
     const context = { subscriptions: [] };
-    const host = createWatcher(context, api, { stageSupport: { entryFor: async () => ({ root: { fsPath: '/p' }, store: { dir: '/s' } }) }, stageScreen: { activity: (entry, activity) => posted.push(activity) }, Watcher });
+    const host = createWatcher(context, api, { stageSupport: { entryFor: async () => ({ root: { fsPath: '/p' }, graph: {}, store: { dir: '/s' } }) }, stageScreen: { activity: (entry, activity) => posted.push(activity) }, Watcher });
     await host.sync();
     assert.equal(options.root, '/p'); assert.equal(options.store, '/s');
     options.onActivity({ state: 'working', word: 'Reading', steps: ['Reading a.py L1–5'] });
@@ -89,4 +96,32 @@ test('W2: with the watcher on, activity shows a status word and reaches the map;
     assert.equal(items[0].shown, false, 'hidden when quiet');
     for (const item of context.subscriptions) item.dispose?.();
   }
+});
+
+test('default startup waits for a trusted mapped workspace', async () => {
+  const { createWatcher } = require('../src/watcher');
+  let built = 0, stopped = 0;
+  class Watcher {
+    constructor() { built++; }
+    start() {}
+    stop() { stopped++; }
+    updateSettings() {}
+  }
+  const { api } = hostApi({});
+  api.workspace.isTrusted = false;
+  const context = { subscriptions: [] };
+  const entry = { root: { fsPath: '/p' }, store: { dir: '/s' } };
+  const host = createWatcher(context, api, { stageSupport: { entryFor: async () => entry }, Watcher });
+  await host.sync();
+  assert.equal(built, 0);
+  api.workspace.isTrusted = true;
+  await host.sync();
+  assert.equal(built, 0);
+  entry.graph = {};
+  await Promise.all([host.sync(), host.sync()]);
+  assert.equal(built, 1);
+  api.workspace.workspaceFolders = [];
+  await host.sync();
+  assert.equal(stopped, 1);
+  for (const item of context.subscriptions) item.dispose?.();
 });
