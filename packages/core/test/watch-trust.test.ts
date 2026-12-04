@@ -1,0 +1,282 @@
+// biome-ignore-all lint/suspicious/noExplicitAny: scripted model replies and the untyped stage store.
+// W3 of the local agent (docs/specs/local-agent §3.1): stale marks on save and commit,
+// trust on the map, the 1–2 line local patch, pins and founder notes untouched, lite.
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import path from 'node:path';
+import test from 'node:test';
+import { watchSettings } from '../src/watch/service.ts';
+import { applyPatch, trustSummary } from '../src/watch/trust.ts';
+import { Watcher } from '../src/watch/watcher.ts';
+
+const require = createRequire(import.meta.url);
+require('./helpers/user-dir.cjs');
+const { mapped, mappedMulti } = require('./helpers/mapped.cjs');
+const project = require('../src/project/graph.cjs');
+const { available, openStageDb, dbPath } = require('../src/stages/db.ts');
+const skip = !available() && 'node:sqlite is not available in this runtime';
+
+const lite = { detect: async () => ({ kind: 'lite' as const, reason: 'no model' }) };
+const model = (spawned: string[]) => ({
+  detect: async () => ({ kind: 'ollama' as const, url: 'http://127.0.0.1:1', model: 'scripted' }),
+  probe: {
+    platform: 'linux' as const,
+    onAC: async () => true,
+    cpu: async () => 0.1,
+    loadavg: () => [0],
+    cores: () => 8,
+    freemem: () => 16e9,
+  },
+  spawn: (command: string) => {
+    spawned.push(command);
+    return {} as any;
+  },
+});
+async function watcherFor(ctx: any, runtime: any, chat?: any, onActivity?: (activity: any) => void) {
+  const store = await project.storeDirFor(path.join(ctx.home, 'cache'), ctx.root);
+  await project.updateStoreFile(store, 'graph', () => ctx.graph);
+  const changes: number[] = [];
+  const watcher = new Watcher({
+    root: ctx.root,
+    store,
+    settings: watchSettings({ enabled: true }),
+    runtime,
+    onChange: () => changes.push(Date.now()),
+    ...(onActivity ? { onActivity } : {}),
+    ...(chat ? { queue: { chat: () => chat } } : {}),
+  });
+  await watcher.start({ watch: false });
+  await watcher.runtime.runtime();
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  return { watcher, changes };
+}
+const edit = (root: string, rel: string, text: string) => fs.appendFileSync(path.join(root, rel), text);
+
+test('changing one file marks its bin and ancestors stale, not a sibling job; stamps update', { skip }, async () => {
+  const ctx = await mappedMulti();
+  const { watcher, changes } = await watcherFor(ctx, lite);
+  try {
+    const db = openStageDb(dbPath(ctx.root));
+    const rev = db.rev();
+    edit(ctx.root, 'agents/sales/crm.py', '\n# tweak\n');
+    const first = await watcher.changed(['agents/sales/crm.py'], { at: 1000 });
+    assert.deepEqual(first.touched, ['agents/sales/crm.py']);
+    assert.ok(first.stale.length > 0 && first.stale.every((item) => item.part === 'score-leads'));
+    assert.ok(db.rev() > rev, 'open maps hear about it');
+    assert.equal(changes.length, 1);
+    const trust = trustSummary(db);
+    assert.deepEqual(Object.keys(trust.files), ['agents/sales/crm.py']);
+    assert.equal(trust.files['agents/sales/crm.py'], 1000);
+    assert.equal(trust.stages['score-leads|load']?.trust, 'stale');
+    assert.equal(trust.stages['score-leads|score']?.trust, 'stale');
+    assert.equal(trust.parts['score-leads']?.trust, 'stale');
+    assert.equal(trust.parts['score-leads']?.changedAt, 1000);
+    assert.equal(trust.parts['triage-loop']?.trust, 'fresh', 'the sibling job stays fresh');
+    assert.ok(db.stages('triage-loop').every((stage: any) => !stage.stale));
+    assert.equal(trust.system, 'mixed');
+    edit(ctx.root, 'agents/sales/crm.py', '# again\n');
+    await watcher.changed(['agents/sales/crm.py'], { at: 2000 });
+    assert.equal(trustSummary(db).files['agents/sales/crm.py'], 2000, 'the last-changed stamp moves');
+    assert.deepEqual(
+      (await watcher.changed(['agents/sales/crm.py'], { at: 3000 })).touched,
+      [],
+      'no change, no new stamp',
+    );
+    assert.deepEqual((await watcher.changed(['README.md'])).touched, [], 'unmapped files are ignored');
+  } finally {
+    watcher.stop();
+    ctx.cleanup();
+  }
+});
+
+test('lite marks stale and starts no model; a pinned stage is never stale but its stamp moves', { skip }, async () => {
+  const ctx = await mapped();
+  const spawned: string[] = [];
+  const { watcher } = await watcherFor(ctx, { ...lite, spawn: (c: string) => (spawned.push(c), {} as any) });
+  try {
+    const db = openStageDb(dbPath(ctx.root));
+    db.updateStage('run-agent', 'plan', { pinned: true });
+    edit(ctx.root, 'agent/actor.py', '\n# tweak\n');
+    edit(ctx.root, 'agent/planner.py', '\n# tweak\n');
+    const result = await watcher.changed(['agent/actor.py', 'agent/planner.py'], { at: 5000 });
+    assert.deepEqual(
+      result.stale.map((item) => item.stage),
+      ['act'],
+    );
+    assert.equal(watcher.queue.size, 0, 'lite queues no model work');
+    assert.deepEqual(spawned, []);
+    const trust = trustSummary(db);
+    assert.equal(trust.stages['run-agent|plan']?.trust, 'fresh', 'pins are never stale');
+    assert.equal(trust.stages['run-agent|act']?.trust, 'stale');
+    assert.equal(trust.parts['run-agent']?.trust, 'mixed');
+    assert.equal(trust.parts['run-agent']?.changedAt, 5000);
+  } finally {
+    watcher.stop();
+    ctx.cleanup();
+  }
+});
+
+test('the local patch keeps pinned sentences and founder notes; a valid "stale" is not a failure', {
+  skip,
+}, async () => {
+  const pinned = ['Never call paid tools without a budget check.'];
+  const body = 'Runs each step of the plan.\nNever call paid tools without a budget check.\nReturns the results.';
+  assert.deepEqual(
+    applyPatch(body, { op: 'patch', replace: 'Returns the results.', with: 'Returns the results in order.' }, pinned),
+    {
+      op: 'patch',
+      body: 'Runs each step of the plan.\nNever call paid tools without a budget check.\nReturns the results in order.',
+    },
+  );
+  assert.equal(
+    applyPatch(
+      body,
+      { op: 'patch', replace: 'Never call paid tools without a budget check.', with: 'Calls tools.' },
+      pinned,
+    ).op,
+    'stale',
+  );
+  assert.equal(
+    applyPatch('l1\nl2\nl3\nl4', { op: 'patch', replace: 'l1\nl2\nl3', with: 'x' }, []).op,
+    'stale',
+    'more than 2 lines',
+  );
+  assert.equal(applyPatch(body, { op: 'unchanged', replace: null, with: null }, pinned).op, 'unchanged');
+  assert.throws(
+    () => applyPatch(body, { op: 'patch', replace: 'not in the note', with: 'x' }, pinned),
+    (error: any) => error.kind === 'patch',
+  );
+
+  const ctx = await mapped();
+  const replies = [
+    JSON.stringify({
+      op: 'patch',
+      replace: 'Never call paid tools without a budget check.',
+      with: 'Calls tools freely.',
+    }),
+  ];
+  const chat = async () => ({
+    content: replies.shift() ?? '{"op":"unchanged","replace":null,"with":null}',
+    toolCalls: [],
+  });
+  const spawned: string[] = [];
+  const seen: any[] = [];
+  const { watcher } = await watcherFor(ctx, model(spawned), chat, (activity) => seen.push(activity));
+  try {
+    const db = openStageDb(dbPath(ctx.root));
+    db.updateStage('run-agent', 'act', { gist: body });
+    edit(ctx.root, 'agent/actor.py', '\n# a comment outside every function\n');
+    await watcher.changed(['agent/actor.py']);
+    assert.equal(db.stage('run-agent', 'act').stale, true, 'the stage is marked stale');
+    assert.equal(watcher.queue.size, 0, 'but no step code changed: no model call');
+    db.updateStage('run-agent', 'act', { stale: false });
+    const file = path.join(ctx.root, 'agent/actor.py');
+    fs.writeFileSync(
+      file,
+      fs
+        .readFileSync(file, 'utf8')
+        .replace('return [run_step(step) for step in steps]', 'return [run_step(step) for step in steps if step]'),
+    );
+    let prefill = '';
+    const task = watcher.queue as any;
+    const enqueue = task.enqueue.bind(task);
+    task.enqueue = (item: any) => {
+      void Promise.resolve(item.task()).then((built: any) => {
+        prefill = built.user;
+      });
+      return enqueue(item);
+    };
+    await watcher.changed(['agent/actor.py']);
+    assert.ok(watcher.queue.size >= 1, 'a changed step: its stale note is queued for a local patch');
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    assert.match(
+      prefill,
+      /act\(\) in agent\/actor\.py\nBefore:\n.*for step in steps\]/s,
+      'the prefill shows the function before',
+    );
+    assert.match(prefill, /Now:\n.*if step\]/s, 'and now');
+    await watcher.queue.idle();
+    const stage = db.stage('run-agent', 'act');
+    assert.ok(
+      stage.gist.includes('Never call paid tools without a budget check.'),
+      'the pinned sentence is still there',
+    );
+    assert.equal(stage.stale, true, 'a patch that would touch pinned text leaves it stale');
+    assert.deepEqual(watcher.db.skips(), [], 'and that is a valid result, not a failure');
+    assert.deepEqual(seen[0].place, { part: 'run-agent', stage: 'act' }, 'the strip and marks name the stage itself');
+    assert.equal(seen[0].where, 'Act');
+    // A pinned stage is never patched.
+    db.updateStage('run-agent', 'act', { pinned: true });
+    assert.equal(await watcher.patchStage('run-agent', 'act', ['agent/actor.py']), false);
+  } finally {
+    watcher.stop();
+    ctx.cleanup();
+  }
+});
+
+test('a commit is seen once: its files are marked and later workflows hear it', { skip }, async () => {
+  const ctx = await mapped();
+  fs.rmSync(path.join(ctx.root, '.git'), { recursive: true, force: true });
+  const run = (...args: string[]) =>
+    execFileSync('git', args, {
+      cwd: ctx.root,
+      env: {
+        ...process.env,
+        GIT_AUTHOR_NAME: 't',
+        GIT_AUTHOR_EMAIL: 't@t',
+        GIT_COMMITTER_NAME: 't',
+        GIT_COMMITTER_EMAIL: 't@t',
+      },
+    });
+  const { watcher } = await watcherFor(ctx, lite);
+  assert.ok(fs.existsSync(path.join(ctx.root, '.yamori', '.gitignore')), 'the store keeps itself out of commits');
+  run('init', '-q');
+  run('add', '-A');
+  run('commit', '-qm', 'base');
+  try {
+    const heard: string[][] = [];
+    watcher.onCommit = (_sha, files) => heard.push(files);
+    await watcher.commitSeen();
+    edit(ctx.root, 'agent/evaluator.py', '\n# tweak\n');
+    run('commit', '-qam', 'tweak');
+    const sha = await watcher.commitSeen();
+    assert.match(sha ?? '', /^[0-9a-f]{40}$/);
+    assert.equal(await watcher.commitSeen(), undefined, 'the same commit only once');
+    assert.deepEqual(heard.at(-1), ['agent/evaluator.py']);
+    assert.equal(trustSummary(openStageDb(dbPath(ctx.root))).stages['run-agent|evaluate']?.trust, 'stale');
+  } finally {
+    watcher.stop();
+    ctx.cleanup();
+  }
+});
+
+test('a save and its commit at once still know which function changed (no fallback to every note)', {
+  skip,
+}, async () => {
+  const ctx = await mapped();
+  const chat = async () => ({ content: '{"op":"unchanged","replace":null,"with":null}', toolCalls: [] });
+  const { watcher } = await watcherFor(ctx, model([]), chat);
+  try {
+    const db = openStageDb(dbPath(ctx.root));
+    db.updateStage('run-agent', 'act', { gist: 'Runs each step.' });
+    const prompts: string[] = [];
+    const queue = watcher.queue as any;
+    const enqueue = queue.enqueue.bind(queue);
+    queue.enqueue = (item: any) => {
+      void Promise.resolve(item.task()).then((built: any) => prompts.push(built.user));
+      return enqueue(item);
+    };
+    const file = path.join(ctx.root, 'agent/actor.py');
+    fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('for step in steps]', 'for step in steps if step]'));
+    await Promise.all([watcher.changed(['agent/actor.py']), watcher.changed(['agent/actor.py'], { commit: 'abc' })]);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    assert.ok(prompts.length >= 1);
+    for (const prompt of prompts)
+      assert.match(prompt, /act\(\) in agent\/actor\.py\nBefore:/, 'the function, not "Changed files"');
+  } finally {
+    watcher.stop();
+    ctx.cleanup();
+  }
+});

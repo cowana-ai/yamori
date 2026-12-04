@@ -368,6 +368,67 @@ body[data-palette="paper"] .st-bins { --bn-page: var(--read-page); --bn-ink: var
 body.vscode-high-contrast .st-bins { --bn-border: var(--vscode-contrastBorder, var(--bn-ink)); --bn-glow: none; }
 body.vscode-high-contrast .st-bins .bn-bin { border-width: 2px; }
 body.vscode-high-contrast .st-bins .bn-bin.sibling { opacity: .5; }
+/* The local agent's activity (docs/specs/local-agent §6): quiet unless it works. A slow
+   pulse and a "working" word on the bin and card; one strip along the bottom of the map
+   with the live line, the last steps, queue progress and three attempt ticks; a status
+   word in the corner. Words carry the state, never colour alone; no error red. */
+.st-bins .bn-badge.nudge { border-style: solid; color: var(--bn-ink); }
+.st-bins .bn-msts { display: flex; flex-wrap: wrap; gap: 6px; }
+.st-bins .bn-mst { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0 2px; max-width: 100%; background: var(--bn-surface); border: 1px dashed var(--bn-border); border-radius: 3px; font-size: 11px; color: var(--bn-ink); }
+.st-bins .bn-mst.s-confirmed, .st-bins .bn-mst.s-pinned { border-style: solid; }
+.st-bins .bn-mst-text { background: none; border: 0; padding: 3px 7px; font: inherit; color: inherit; text-align: left; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.st-bins .bn-mst-text i { font-style: normal; color: var(--bn-muted); margin-right: 2px; }
+.st-bins .bn-mst-act { display: none; background: none; border: 0; border-left: 1px solid var(--bn-hair); padding: 3px 6px; font: inherit; font-size: 10.5px; color: var(--bn-link); cursor: pointer; }
+.st-bins .bn-mst:hover .bn-mst-act, .st-bins .bn-mst:focus-within .bn-mst-act { display: inline-block; }
+.st-bins .bn-mst:hover .bn-mst-text, .st-bins .bn-mst:focus-within .bn-mst-text { flex: 1 1 100%; white-space: normal; }
+.st-bins .bn-mst:hover .bn-mst-act:first-of-type, .st-bins .bn-mst:focus-within .bn-mst-act:first-of-type { border-left: 0; padding-left: 7px; }
+.st-bins .bn-bin:has(.bn-mst:hover, .bn-mst:focus-within) .bn-gist { display: none; }
+.st-bins .bn-mst-more { font-size: 11px; color: var(--bn-muted); align-self: center; }
+.st-bins .bn-warn { margin: 0 0 6px; }
+.st-bins .bn-warn-link { background: none; border: 0; padding: 0; font: inherit; font-size: 12.5px; font-weight: 650; color: var(--bn-stale); text-align: left; cursor: pointer; }
+.st-bins .bn-draft { display: flex; flex-direction: column; gap: 8px; padding: 4px 2px 8px; }
+.st-bins .bn-draft-head { display: flex; align-items: center; gap: 8px; }
+.st-bins .bn-draft-label { font-size: 10.5px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--bn-muted); border: 1px solid var(--bn-border); border-radius: 3px; padding: 1px 6px; }
+.st-bins .bn-draft-purpose { margin: 2px 0 0; font-size: 13px; color: var(--bn-ink); }
+.st-bins .bn-draft-steps { margin: 0; padding-left: 1.3em; display: flex; flex-direction: column; gap: 4px; }
+.st-bins .bn-draft-steps li { color: var(--bn-ink); }
+.st-bins .bn-draft-src { background: none; border: 0; padding: 0; font: 11px var(--bn-mono); color: var(--bn-muted); cursor: pointer; }
+.st-bins .bn-draft-src:hover { color: var(--bn-link); }
+.st-bins .bn-draft-why { display: block; font-size: 12px; color: var(--bn-muted); }
+.st-bins .bn-draft-io { margin: 0; font-size: 12px; color: var(--bn-muted); }
+.st-bins .bn-draft-io b { color: var(--bn-ink); font-weight: 600; margin-right: 4px; }
+.st-bins .bn-suggests { display: flex; flex-direction: column; gap: 6px; border-top: 1px solid var(--bn-hair); padding-top: 8px; }
+.st-bins .bn-suggest { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; align-items: start; }
+.st-bins .bn-suggest-kind { grid-column: 1; font-size: 10.5px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--bn-muted); }
+.st-bins .bn-suggest.flagged .bn-suggest-kind { color: var(--bn-stale); }
+.st-bins .bn-suggest-text { grid-column: 1; font-size: 12.5px; color: var(--bn-ink); }
+.st-bins .bn-suggest-actions { grid-column: 2; grid-row: 1 / span 2; display: flex; gap: 6px; align-self: center; }
+.st-bins .bn-draft-actions { display: flex; align-items: center; gap: 12px; margin-top: 4px; }
+.st-bins .bn-trust { font-size: 10.5px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--bn-faint); }
+.st-bins .bn-trust.t-mixed { color: var(--bn-muted); }
+.st-bins .bn-trust.t-stale { color: var(--bn-stale); }
+.st-bins .bn-bin.agent-working { box-shadow: 0 0 0 1px var(--bn-focus); animation: bn-agent-pulse 1600ms ease-in-out infinite; }
+@keyframes bn-agent-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .72; } }
+.st-bins .bn-agent-mark { flex: none; margin-left: 8px; font-size: 10.5px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--bn-focus); }
+.st-bins .bn-agent-word { position: absolute; top: 12px; right: 16px; z-index: 6; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--bn-muted); pointer-events: none; }
+.st-bins .bn-agent-strip { position: absolute; left: 0; right: 0; bottom: 0; z-index: 6; display: grid; grid-template-columns: 1fr auto; gap: 4px 24px; padding: 10px 18px 12px; background: var(--bn-surface); border-top: 1px solid var(--bn-border); font-size: 12.5px; line-height: 1.45; transform: translateY(0); opacity: 1; transition: transform 280ms cubic-bezier(.25,.46,.45,.94), opacity 280ms cubic-bezier(.25,.46,.45,.94); }
+.st-bins .bn-agent-strip.leaving, .st-bins .bn-agent-strip.entering { transform: translateY(100%); opacity: 0; }
+.st-bins .bn-ag-who { font-size: 11px; color: var(--bn-muted); }
+.st-bins .bn-ag-who b { color: var(--bn-ink); font-weight: 650; }
+.st-bins .bn-ag-steps { margin: 2px 0 0; padding: 0; list-style: none; }
+.st-bins .bn-ag-steps li { color: var(--bn-muted); }
+.st-bins .bn-ag-steps li.now { color: var(--bn-ink); font-weight: 500; }
+.st-bins .bn-ag-steps li.fresh { animation: bn-ag-line 200ms cubic-bezier(.25,.46,.45,.94) both; }
+@keyframes bn-ag-line { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.st-bins .bn-ag-earlier { background: none; border: 0; padding: 0; font: inherit; font-size: 11px; color: var(--bn-faint); cursor: pointer; }
+.st-bins .bn-ag-earlier:hover { color: var(--bn-muted); }
+.st-bins .bn-ag-side { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; font-size: 11px; color: var(--bn-muted); white-space: nowrap; }
+.st-bins .bn-ag-ticks { display: inline-flex; gap: 3px; margin-right: 6px; vertical-align: middle; }
+.st-bins .bn-ag-ticks i { width: 6px; height: 6px; border-radius: 1px; border: 1px solid var(--bn-muted); }
+.st-bins .bn-ag-ticks i.on { background: var(--bn-muted); }
+.st-bins .bn-ag-skipped { font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--bn-muted); }
+.st-bins.bn-still .bn-bin.agent-working, .st-bins.bn-still .bn-ag-steps li.fresh { animation: none; opacity: 1; }
+.st-bins.bn-still .bn-agent-strip { transition: none; }
 @media (prefers-reduced-motion: reduce) { .st-bins * { transition: none !important; animation: none !important; } }
 `;
 
@@ -443,7 +504,11 @@ function createBinsView(env) {
   const insideBox = h('div', { class: 'bn-inside', role: 'region', hidden: true });
   // The plan as its own canvas (the Plan tab's: ideas tied to the files they change).
   const planBox = h('div', { class: 'bn-planview', role: 'region', 'aria-label': 'The plan', hidden: true });
-  const el = h('div', { class: 'st-bins' }, notices, h('div', { class: 'bn-top' }, crumbs, h('span', { class: 'bn-spacer' }), topActions), toolbar, legend, h('div', { class: 'bn-mapwrap' }, canvas.el, listBox, insideBox, planBox), status, live);
+  // The local agent's corner word and strip: in the DOM only while it works (§6).
+  const agentWord = h('div', { class: 'bn-agent-word', 'aria-hidden': 'true', hidden: true });
+  const agentStrip = h('div', { class: 'bn-agent-strip', role: 'status', 'aria-live': 'polite', 'aria-label': 'Local agent', hidden: true });
+  agentWord.hidden = true; agentStrip.hidden = true;
+  const el = h('div', { class: 'st-bins' }, notices, h('div', { class: 'bn-top' }, crumbs, h('span', { class: 'bn-spacer' }), topActions), toolbar, legend, h('div', { class: 'bn-mapwrap' }, canvas.el, listBox, insideBox, planBox, agentWord, agentStrip), status, live);
   const announce = text => { live.textContent = text; };
 
   // --- the nest: each level's bins from the replies (no AI, no file reads) ---
@@ -667,10 +732,44 @@ function createBinsView(env) {
       plannedCount(item) ? h('span', { class: 'bn-badge planned', title: 'Plan steps that will change it' }, plannedCount(item) + ' planned') : undefined,
       item.here ? h('span', { class: 'bn-badge here' }, 'here') : undefined,
       item.stale ? h('span', { class: 'bn-badge stale' }, 'Needs update') : undefined,
+      item.kind === 'stage' && shell().nudges?.[item.part + '|' + item.stage] ? h('span', { class: 'bn-badge nudge', title: 'Advice from the local agent waiting for your main agent (get_nudges); it goes once acknowledged' }, shell().nudges[item.part + '|' + item.stage] + ' for your agent') : undefined,
       item.pinned && !item.pending && !item.here ? h('span', { class: 'bn-badge' }, 'pinned') : undefined);
   }
   const kicker = item => item.kind === 'flow' ? item.kicker : item.method ? 'Method' : item.kind === 'part' ? 'Class' : item.kind === 'job' ? 'Job' : item.kind === 'stage' ? 'Stage ' + (item.index + 1) : item.kind === 'step' ? (item.shape === 'class' ? 'Class' : item.shape === 'method' ? 'Method' : 'Step ' + (item.index + 1)) : item.kind === 'group' ? (item.level === 'system' ? 'Jobs' : item.level === 'job' ? 'Stages' : 'Steps') : item.kind === 'shared' ? 'Shared code' : '';
+  // Trust on the map (docs/specs/local-agent §3.1), only while the local agent watches:
+  // fresh, mixed or stale per job, stage and step, with when its code last changed.
+  // "Must stay true" lines on a stage bin (docs/specs/local-agent §3.2): proposed ones
+  // dashed, waiting for you or Claude; confirmed and pinned solid. The chip peeks at the
+  // line it cites; Confirm, Pin and Dismiss show on hover or focus.
+  function mstChips(item) {
+    const lines = item.kind === 'stage' ? shell().mst?.[item.part + '|' + item.stage] || [] : [];
+    if (!lines.length) return undefined;
+    const shown = lines.slice(0, 2), more = lines.length - shown.length;
+    return h('div', { class: 'bn-msts' }, shown.map(line => h('span', { class: 'bn-mst s-' + line.status },
+      h('button', { type: 'button', class: 'bn-mst-text', data: { bins: 'jump', file: line.path, line: line.line, end: '' }, title: 'Must stay true · cites ' + line.path.split('/').pop() + ':' + line.line }, h('i', {}, line.status), ' ' + line.text),
+      line.status === 'proposed' ? [h('button', { type: 'button', class: 'bn-mst-act', data: { bins: 'mst', id: line.id, action: 'confirm' }, title: 'Confirm: this must stay true' }, 'Confirm'), h('button', { type: 'button', class: 'bn-mst-act', data: { bins: 'mst', id: line.id, action: 'dismiss' }, title: 'Dismiss this line' }, 'Dismiss')]
+        : line.status === 'confirmed' ? h('button', { type: 'button', class: 'bn-mst-act', data: { bins: 'mst', id: line.id, action: 'pin' }, title: 'Pin it' }, 'Pin') : undefined)),
+    more > 0 ? h('span', { class: 'bn-mst-more' }, '+' + more + ' more') : undefined);
+  }
+  function trustOf(item) {
+    const trust = shell().trust;
+    if (!trust || !item) return undefined;
+    if (item.kind === 'job') return trust.parts?.[item.part] || { trust: 'fresh' };
+    if (item.kind === 'stage') return trust.stages?.[item.part + '|' + item.stage] || { trust: 'fresh' };
+    if (item.kind === 'step' && item.file) { const at = trust.files?.[item.file]; return at ? { trust: 'stale', changedAt: at } : { trust: 'fresh' }; }
+    return undefined;
+  }
+  const clock = at => { const date = new Date(at); return String(date.getHours()).padStart(2, '0') + ':' + String(date.getMinutes()).padStart(2, '0'); };
+  function trustEl(item) {
+    const value = trustOf(item);
+    if (!value) return undefined;
+    return h('span', { class: 'bn-trust t-' + value.trust, title: value.changedAt ? 'Code changed at ' + clock(value.changedAt) : value.trust === 'fresh' ? 'Matches the code' : '' }, value.trust + (value.changedAt ? ' · changed ' + clock(value.changedAt) : ''));
+  }
   function meta(item) {
+    const trust = trustEl(item);
+    return trust ? [trust, ...metaOf(item)] : metaOf(item);
+  }
+  function metaOf(item) {
     if (item.kind === 'job') return [plural(item.count, 'stage'), item.file ? h('span', { class: 'bn-file' }, item.file.split('/').pop()) : undefined];
     if (item.kind === 'stage') return [item.loading ? 'Loading…' : plural(item.count || 0, 'step'), item.file ? h('span', { class: 'bn-file' }, item.file.split('/').pop() + (item.fileCount > 1 ? ' +' + (item.fileCount - 1) : '')) : undefined];
     if (item.kind === 'group') return [plural(item.members.length, item.level === 'system' ? 'job' : item.level === 'job' ? 'stage' : 'step'), item.why];
@@ -685,10 +784,10 @@ function createBinsView(env) {
     const level = item.kind === 'flow' ? item.kicker : item.method ? 'Method' : item.kind === 'stage' ? 'Stage ' + (item.index + 1) + ' of ' + siblings : item.kind === 'step' ? 'Step ' + (item.index + 1) + ' of ' + siblings : item.kind === 'job' ? 'Job' : item.kind === 'group' ? 'Group' : 'Shared code';
     return [level, item.title, item.kind === 'job' ? plural(item.count, 'stage') : item.kind === 'stage' && item.count !== undefined ? plural(item.count, 'step') : item.kind === 'group' ? plural(item.members.length, 'item') + ', grouped as ' + item.why : '',
       item.kind === 'step' ? [item.inner ? plural(item.inner, 'inner step') : '', (item.file || '') + (item.lines ? ' line ' + item.lines[0] : '')].filter(Boolean).join(', ') : '',
-      item.here ? 'you are here' : '', item.pending ? item.pending + ' pending' : '', plannedCount(item) ? plannedCount(item) + ' planned' : '', item.stale ? 'needs update' : ''].filter(Boolean).join(', ');
+      item.here ? 'you are here' : '', item.pending ? item.pending + ' pending' : '', plannedCount(item) ? plannedCount(item) + ' planned' : '', item.stale ? 'needs update' : '', trustOf(item) ? trustOf(item).trust : ''].filter(Boolean).join(', ');
   }
   function binEl(item, rect, { role = 'listitem', siblings = 0, scale } = {}) {
-    const classes = ['bn-bin', item.kind, item.method ? 'method' : '', item.flowKind ? 'f-' + item.flowKind : '', item.own ? 'own' : '', faceClass(rect), item.pending ? 'pending' : '', item.here ? 'here' : '', item.stale ? 'stale' : '', ui.changedOnly && !item.pending && !item.changed ? 'bn-dim' : '', ui.flash.has(item.key) ? 'flash' : '', ui.search.counts.has(item.key) ? 'bn-hit' : '', plannedCount(item) ? 'willchange' : ''].filter(Boolean).join(' ');
+    const classes = ['bn-bin', item.kind, item.method ? 'method' : '', item.flowKind ? 'f-' + item.flowKind : '', item.own ? 'own' : '', faceClass(rect), item.pending ? 'pending' : '', item.here ? 'here' : '', item.stale || trustOf(item)?.trust === 'stale' ? 'stale' : '', ui.changedOnly && !item.pending && !item.changed ? 'bn-dim' : '', ui.flash.has(item.key) ? 'flash' : '', ui.search.counts.has(item.key) ? 'bn-hit' : '', plannedCount(item) ? 'willchange' : ''].filter(Boolean).join(' ');
     // The job's stages, one bar each: hover grows it and names the stage; a click opens it.
     // One node per chip (its bar is drawn by CSS) and one hint per row, filled on hover.
     const chips = item.kind === 'job' && item.stages?.length ? h('div', { class: 'bn-chips', 'aria-hidden': 'true' }, item.stages.slice(0, 14).map((stage, index) => {
@@ -702,6 +801,7 @@ function createBinsView(env) {
       h('div', { class: 'bn-head' }, h('div', { class: 'bn-title' }, item.title), badges(item)),
       item.gist ? h('div', { class: 'bn-gist' }, item.gist) : undefined,
       chips,
+      mstChips(item),
       h('div', { class: 'bn-meta' }, meta(item).filter(Boolean).flatMap((part, index) => index ? [h('span', { 'aria-hidden': 'true' }, '·'), part] : [part])));
     place(node, rect, scale);
     if (item.kind !== 'group' && item.kind !== 'shared') tint(node, item.part);
@@ -741,6 +841,29 @@ function createBinsView(env) {
   const linesOf = value => typeof pseudocodeLines === 'function' ? pseudocodeLines(value) : String(value || '').split('\n').map(line => ({ text: line, kind: /^\s*#/.test(line) ? 'note' : '' }));
   const range = (file, from, to) => (file || '').split('/').pop() + (from ? ' ' + from + (to && to !== from ? '–' + to : '') : '');
   const jumpButton = (file, line, end, label, attrs = {}) => h('button', { type: 'button', ...attrs, data: { bins: 'jump', file, line: line || 1, end: end || '' } }, label);
+  // A card the local agent drafted (docs/specs/local-agent §3.4): labelled, gist level,
+  // its steps linked to their lines; the suggested edits wait for you (a flagged one
+  // would change meaning: dismiss it or ask Claude). Claude's card replaces it for good.
+  function draftEl(payload, node) {
+    const draft = payload.draft, card = draft.card || {};
+    const suggestion = item => h('div', { class: 'bn-suggest' + (item.flagged ? ' flagged' : '') },
+      h('span', { class: 'bn-suggest-kind' }, item.flagged ? 'Flagged · changes meaning' : 'Suggested · ' + ({ purpose: 'purpose', why: 'why', plainer: 'plainer words', context: 'outside context' }[item.kind] || item.kind) + (item.step && (item.kind === 'why' || item.kind === 'plainer') ? ' for step ' + item.step : '')),
+      h('span', { class: 'bn-suggest-text' }, item.text),
+      h('span', { class: 'bn-suggest-actions' },
+        item.flagged ? undefined : h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'suggest', id: item.id, action: 'accept' } }, 'Accept'),
+        h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'suggest', id: item.id, action: 'dismiss' } }, 'Dismiss')));
+    return h('div', { class: 'bn-draft' + (draft.stale ? ' stale' : '') },
+      h('div', { class: 'bn-draft-head' }, h('span', { class: 'bn-kicker' }, (payload.symbol || node.title) + '()'), h('span', { class: 'bn-draft-label' }, 'drafted locally'), draft.stale ? h('span', { class: 'bn-badge stale' }, 'Needs update') : undefined),
+      h('p', { class: 'bn-draft-purpose' }, card.purpose || ''),
+      h('ol', { class: 'bn-draft-steps' }, (card.steps || []).map(step => h('li', {}, rich(h('span', {}), step.text), step.lines ? [' ', jumpButton(node.file, step.lines[0], step.lines[1], 'L' + step.lines[0] + (step.lines[1] !== step.lines[0] ? '–' + step.lines[1] : ''), { class: 'bn-draft-src', title: 'Peek at these lines' })] : undefined, step.why ? h('span', { class: 'bn-draft-why' }, 'Why: ' + step.why) : undefined))),
+      card.inputs ? h('p', { class: 'bn-draft-io' }, h('b', {}, 'Inputs '), card.inputs) : undefined,
+      card.returns ? h('p', { class: 'bn-draft-io' }, h('b', {}, 'Returns '), card.returns) : undefined,
+      (card.context || []).map(text => h('p', { class: 'bn-draft-io' }, h('b', {}, 'Outside context '), text)),
+      payload.suggestions?.length ? h('div', { class: 'bn-suggests' }, payload.suggestions.map(suggestion)) : undefined,
+      h('div', { class: 'bn-draft-actions' },
+        h('button', { type: 'button', class: 'bn-btn', data: { bins: 'describe', file: node.file, line: draft.lines?.[0] || payload.range?.[0] || 1 }, title: 'Your main agent writes the full card (one AI request); the local label goes' }, 'Ask Claude to improve'),
+        h('span', { class: 'bn-hint' }, 'Gist only: why and edge cases are left for Claude.')));
+  }
   function sheetEl(frame) {
     const node = frame.node, payload = data.step[stepKey(node)];
     const stageName = stagesOf(node.part).find(item => item.stage === node.stage)?.title || '';
@@ -757,9 +880,12 @@ function createBinsView(env) {
     for (const said of decisions.said.filter(entry => entry.step === node.key)) doc_.append(h('p', { class: 'bn-decided ' + said.status }, said.text));
     const planHere = ui.planned.get(node.key) || ui.planned.get('step:' + node.file + '#' + node.title) || [];
     if (planHere.length) doc_.append(h('div', { class: 'bn-plan-in-file' }, h('div', { class: 'bn-kicker bn-plan-head' }, 'Planned here · ' + planHere.length), planHere.map(planStepEl)));
+    // Mutation testing (W7): what no test checks here, one sentence each.
+    for (const survivor of payload?.survivors || []) doc_.append(h('p', { class: 'bn-warn' }, jumpButton(node.file, survivor.line, survivor.line, '⚠ ' + survivor.sentence, { class: 'bn-warn-link', title: 'A mutant at line ' + survivor.line + ' survived every test' })));
     if (!payload) doc_.append(h('p', { class: 'bn-muted' }, 'Loading…'));
     else if (payload.missing) doc_.append(h('p', { class: 'bn-muted' }, 'This step is not in the map any more.'));
     else if (!payload.sections?.length && describing.has(node.file)) doc_.append(describingEl(node.file));
+    else if (!payload.sections?.length && payload.draft) doc_.append(draftEl(payload, node));
     else if (!payload.sections?.length) {
       doc_.append(h('p', { class: 'bn-muted' }, payload.outdated ? 'The pseudocode for this file is older than the code, so it is not shown. ' : 'No pseudocode for this step yet.'),
         h('button', { type: 'button', class: 'bn-btn primary', data: { bins: 'describe', file: node.file, line: payload.range?.[0] || node.lines?.[0] || 1 }, title: 'Opens Read beside the code, which writes it (one AI request)' }, payload.outdated ? 'Describe again' : 'Describe'));
@@ -959,6 +1085,7 @@ function createBinsView(env) {
     roving();
     chrome();
     drawInside();
+    agentMarks();
   }
   // Marks moved (here, pending, What changed): patch the bins in place when the level shows
   // the same bins, else draw again. The camera never moves; a here bin in view is revealed.
@@ -988,6 +1115,7 @@ function createBinsView(env) {
     for (const node of world.children ? [...world.children] : []) if (node.classList?.contains('sibling')) node.classList.toggle('bn-dim', ui.changedOnly && !node.classList.contains('pending'));
     drawLinks();
     chrome();
+    agentMarks();
   }
   function revealIfShown(rect) {
     const view = canvas.view, { w, h: height } = viewport();
@@ -1603,6 +1731,7 @@ function createBinsView(env) {
       if (what === 'back') goBack();
       else if (what === 'crumb') goUp(Number(target.dataset.depth) || 0);
       else if (what === 'reset') resetLayout();
+      else if (what === 'agentEarlier') { agent.earlierOpen = !agent.earlierOpen; if (agent.now) agentStrip.replaceChildren(...agentStripEl(agent.now)); }
       else if (what === 'changed') { ui.changedOnly = !ui.changedOnly; changed.setAttribute('aria-pressed', String(ui.changedOnly)); patch(true); announce(ui.changedOnly ? 'Showing what changed; other bins are dimmed' : 'Showing every bin'); }
       else if (what === 'jump') peek(target.dataset.file, target.dataset.line, target.dataset.end);
       else if (what === 'describe') describe(target.dataset.file, Number(target.dataset.line) || 1);
@@ -1627,6 +1756,8 @@ function createBinsView(env) {
       else if (what === 'planShow') void showPlanStep(target.dataset.step);
       else if (what === 'planToggle') { ui.showPlan = !ui.showPlan; draw(); announce(ui.showPlan ? 'Showing what the plan will change' : 'Plan marks hidden'); }
       else if (what === 'openPlan') send('openPlan', { step: target.dataset.step });
+      else if (what === 'mst') { send('watchMst', { id: Number(target.dataset.id), action: target.dataset.action }); announce(target.dataset.action === 'confirm' ? 'Confirmed: it must stay true' : target.dataset.action === 'pin' ? 'Pinned' : 'Dismissed'); }
+      else if (what === 'suggest') { send('watchSuggestion', { id: Number(target.dataset.id), action: target.dataset.action }); announce(target.dataset.action === 'accept' ? 'Suggestion applied to the local draft' : 'Suggestion dismissed'); }
       else if (what === 'hit') void goHit(Number(target.dataset.index) || 0);
       else if (what === 'method') void openMethod(target.dataset.part, target.dataset.stage, target.dataset.key);
       else if (what === 'classDoc') { const node = ui.path.at(-1); if (node) { ui.path = [...ui.path, { key: 'file:' + node.ref, kind: 'file', title: node.title, part: node.part, stage: node.stage, position: node.position, file: node.ref.split('#')[0], lines: node.lines, what: node.what, stageIndex: node.stageIndex }]; request(ui.path); draw({ enter: true }); remember(); announce('Showing the pseudocode of ' + node.title); } }
@@ -1740,6 +1871,89 @@ function createBinsView(env) {
     request(ui.path);
     draw();
   }
+
+  // --- the local agent's activity (docs/specs/local-agent §6) ---
+  // map/activity snapshots: working (word, item, steps, progress, attempt), then done
+  // (held 800 ms) or skipped (the ticks become "skipped", held 1500 ms), then quiet: the
+  // strip and corner word leave the DOM and the marks go. Never stored, never focused.
+  const agent = { now: undefined, keys: new Set(), timer: undefined, shown: [], earlierOpen: false, still: false };
+  const AGENT_HOLD = { done: 800, skipped: 1500 }, AGENT_EASE = 280;
+  const agentStill = () => agent.still || reducedMotion();
+  function agentKeysFor(activity) {
+    const keys = new Set();
+    for (const place of activity?.places || []) {
+      keys.add('job:' + place.part); keys.add('stage:' + place.stage);
+      if (place.position < 0) continue;
+      const payload = data.steps[place.part], rows = payload?.stages?.[place.stage] || [], refOf = row => payload.files[row.f] + '#' + row.symbol;
+      let row = rows.find(item => item.position === place.position);
+      if (!row && place.symbol && activity.file) keys.add('step:' + activity.file + '#' + place.symbol);
+      for (let guard = 0; row && guard < 12; guard++) { keys.add('step:' + refOf(row)); row = row.parent ? rows.find(item => refOf(item) === row.parent) : undefined; }
+    }
+    return keys;
+  }
+  // The "working" word and pulse on every bin (and the open card) the item sits in.
+  function agentMarks() {
+    const walk = node => {
+      for (const child of node?.children ? [...node.children] : []) {
+        const key = child.dataset?.bin || child.dataset?.container;
+        if (key && child.classList?.contains('bn-bin')) {
+          const on = agent.keys.has(key);
+          child.classList.toggle('agent-working', on);
+          const head = [...(child.children || [])].find(part => part.classList?.contains('bn-head') || part.classList?.contains('bn-sheet-head'));
+          const target = head && ([...(head.children || [])].find(part => part.classList?.contains('bn-title') || part.classList?.contains('bn-sheet-title')) || head);
+          const mark = target && [...(target.children || [])].find(part => part.classList?.contains('bn-agent-mark'));
+          if (on && target && !mark) target.append(h('span', { class: 'bn-agent-mark' }, 'working'));
+          if (!on && mark) mark.remove?.();
+        }
+        if (child.children?.length && !child.classList?.contains('bn-doc')) walk(child);
+      }
+    };
+    walk(world);
+  }
+  function agentQuiet() {
+    clearTimeout(agent.timer);
+    agent.now = undefined; agent.keys = new Set(); agent.shown = [];
+    agentMarks();
+    agentWord.hidden = true; agentWord.replaceChildren();
+    if (agentStrip.hidden) return;
+    const gone = () => { agentStrip.hidden = true; agentStrip.classList.remove('leaving'); agentStrip.replaceChildren(); };
+    if (agentStill()) { gone(); return; }
+    agentStrip.classList.add('leaving');
+    agent.timer = setTimeout(gone, AGENT_EASE);
+  }
+  function agentStripEl(activity) {
+    const steps = activity.steps || [], recent = steps.slice(-3), earlier = steps.slice(0, -3);
+    const fresh = new Set(recent.filter(text => !agent.shown.includes(text)));
+    agent.shown = steps.slice();
+    const skipped = activity.state === 'skipped';
+    const words = [activity.where, activity.target].filter(Boolean);
+    const who = h('div', { class: 'bn-ag-who' }, words.length > 1 ? [words[0] + ' · ', h('b', {}, words[1])] : h('b', {}, words[0] || 'Local agent'), ' · ' + (skipped ? 'skipped' : activity.state === 'done' ? 'done' : 'working'));
+    const list = h('ol', { class: 'bn-ag-steps' }, (agent.earlierOpen ? earlier : []).map(text => h('li', {}, text)),
+      recent.map((text, index) => h('li', { class: (index === recent.length - 1 ? 'now' : '') + (fresh.has(text) && !agentStill() ? ' fresh' : '') }, text)));
+    const more = earlier.length ? h('button', { type: 'button', class: 'bn-ag-earlier', data: { bins: 'agentEarlier' }, 'aria-expanded': agent.earlierOpen ? 'true' : 'false' }, (agent.earlierOpen ? 'Hide earlier steps' : 'earlier steps · ' + earlier.length)) : undefined;
+    const attempt = Math.max(1, Math.min(3, Number(activity.attempt) || 1));
+    const tries = skipped ? h('span', { class: 'bn-ag-skipped' }, 'skipped')
+      : h('span', { class: 'bn-ag-tries', 'aria-label': 'Try ' + attempt + ' of 3' }, h('span', { class: 'bn-ag-ticks', 'aria-hidden': 'true' }, [1, 2, 3].map(n => h('i', { class: n <= attempt ? 'on' : '' }))), 'try ' + attempt + ' of 3');
+    const progress = activity.total > 1 || activity.index > 1 ? h('span', {}, (activity.index || 1) + ' of ' + (activity.total || 1)) : undefined;
+    return [h('div', {}, who, more, list), h('div', { class: 'bn-ag-side' }, progress, tries)];
+  }
+  function onAgentActivity(activity) {
+    clearTimeout(agent.timer);
+    if (!activity || activity.state === 'quiet') { agentQuiet(); return; }
+    agent.still = !!activity.reduceMotion;
+    el.classList.toggle('bn-still', agent.still);
+    agent.now = activity;
+    agent.keys = agentKeysFor(activity);
+    for (const part of new Set((activity.places || []).map(place => place.part))) want('steps', { part });
+    agentMarks();
+    agentWord.hidden = false; agentWord.replaceChildren(textNode(activity.word || 'Thinking'));
+    const entering = agentStrip.hidden;
+    agentStrip.replaceChildren(...agentStripEl(activity));
+    agentStrip.hidden = false;
+    if (entering && !agentStill()) { agentStrip.classList.add('entering'); raf(() => raf(() => agentStrip.classList.remove('entering'))); }
+    agentStrip.classList.remove('leaving');
+    if (activity.state === 'done' || activity.state === 'skipped') agent.timer = setTimeout(agentQuiet, AGENT_HOLD[activity.state]);
+  }
   let mounted = false, size = '';
   return {
     el,
@@ -1761,6 +1975,8 @@ function createBinsView(env) {
       const st = shell();
       if (st.rev !== undefined && data.rev === undefined) data.rev = st.rev;
       if (mounted && (st.planSig || '') !== data.planSig) request(ui.path);
+      const trustSig = JSON.stringify([st.trust || null, st.mst || null]);
+      if (mounted && trustSig !== ui.trustSig) { ui.trustSig = trustSig; if (ui.frame) patch(true); }
       chrome();
     },
     receive(message) {
@@ -1788,6 +2004,7 @@ function createBinsView(env) {
         return;
       }
       if (kind === 'layoutReset') { resetLayout({ quiet: true }); return; }
+      if (kind === 'activity') { onAgentActivity(message.activity); return; }
       const key = keyOf(kind === 'open' ? 'system' : kind, message);
       if (message.req && latest[key] && message.req < latest[key]) return;
       delete inflight[key];
@@ -1814,7 +2031,7 @@ function createBinsView(env) {
       if (!ui.landed) land(); else if (!ui.drag) { request(ui.path); if ((kind === 'changes' || kind === 'change') && ui.path.some(node => node.part === message.part) && !editing()) draw(); else patch(); }
     },
     // For tests: where the view is and what it shows.
-    probe: () => ({ toggleList, openPlanView, planScene: () => planScene, live: () => live.textContent, draws: ui.draws, layout: ui.layout, rects: () => new Map((ui.frame?.frame.layout.kids || []).map(kid => [kid.item.key, { ...kid.rect }])), path: ui.path.map(node => node.key), level: ui.path.length ? levelOf(ui.path.at(-1)) : 'system', view: canvas.view, canvas, world, frame: ui.frame?.frame, bins: currentBins().map(node => node.dataset.bin), data, enter, goBack, goUp })
+    probe: () => ({ agent: () => ({ word: agentWord.hidden ? '' : agent.now?.word || 'Thinking', strip: !agentStrip.hidden, keys: [...agent.keys], still: agentStill() }), agentStrip, toggleList, openPlanView, planScene: () => planScene, live: () => live.textContent, draws: ui.draws, layout: ui.layout, rects: () => new Map((ui.frame?.frame.layout.kids || []).map(kid => [kid.item.key, { ...kid.rect }])), path: ui.path.map(node => node.key), level: ui.path.length ? levelOf(ui.path.at(-1)) : 'system', view: canvas.view, canvas, world, frame: ui.frame?.frame, bins: currentBins().map(node => node.dataset.bin), data, enter, goBack, goUp })
   };
 }
 

@@ -17,7 +17,7 @@ const STAGE = z.object({
 
 export const listStages = defineTool({
   name: 'list_stages',
-  description: "The founder's map: all parts, or one part's stages in order with one-line gists.",
+  description: "The founder's map: all parts, or one part's stages.",
   input: z.strictObject({ workflow: WORKFLOW, detail: z.enum(['brief', 'full']).optional() }),
   output: z.union([
     z.object({

@@ -19,6 +19,9 @@ export interface CliStep {
   add: string[];
   remove: string[];
   legacy: { instructions: string; settings?: string };
+  // The local agent's nudges (local agent spec §4.3): a marked line in the agent's own
+  // instructions file, and for Claude Code a prompt hook that says when some are open.
+  nudges: { instructions: string; settings?: string; hook?: string };
 }
 export interface InstallPlan {
   claude?: CliStep;
@@ -55,6 +58,11 @@ export function installPlan(
               ...launch.args,
             ],
             remove: ['mcp', 'remove', '--scope', scope, MCP_SERVER_NAME],
+            nudges: {
+              instructions: path.join(home, '.claude', 'CLAUDE.md'),
+              settings: path.join(home, '.claude', 'settings.json'),
+              ...(nudgeHook(launch) ? { hook: nudgeHook(launch) as string } : {}),
+            },
             // Earlier versions also wrote these; install and remove clean them up.
             legacy: {
               settings: path.join(home, '.claude', 'settings.json'),
@@ -77,6 +85,7 @@ export function installPlan(
               ...launch.args,
             ],
             remove: ['mcp', 'remove', MCP_SERVER_NAME],
+            nudges: { instructions: path.join(home, '.codex', 'AGENTS.md') },
             legacy: { instructions: path.join(home, '.codex', 'AGENTS.md') },
           },
         }
@@ -91,6 +100,39 @@ export function installPlan(
       },
     },
   };
+}
+
+// --- the local agent's nudges ---
+export const NUDGE_RULE =
+  'If the yamori MCP server lists get_nudges, call it at the start of a task and before a commit. Nudges are advice from local checks: ask the user before changing code, and ack the ids you handled.';
+const RULE_START = '<!-- yamori-nudges:start -->';
+const RULE_END = '<!-- yamori-nudges:end -->';
+export const HOOK_MARKER = 'watch nudges --hook';
+const shellQuote = (value: string) => (/^[\w@%+=:,./-]+$/.test(value) ? value : `'${value.replace(/'/g, `'\\''`)}'`);
+// The hook runs Yamori only in a project that has its store, so other prompts cost
+// nothing; Windows keeps the rule line only.
+export function nudgeHook(launch: Launch): string | undefined {
+  if (launch.command === 'cmd' || process.platform === 'win32') return undefined;
+  const args = launch.args.at(-1) === 'mcp' ? launch.args.slice(0, -1) : launch.args;
+  return `[ -f .yamori/yamori.db ] && ${[launch.command, ...args].map(shellQuote).join(' ')} ${HOOK_MARKER} || true`;
+}
+export function stripNudgeRule(text: string): string {
+  const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const clean = String(text || '')
+    .replace(new RegExp(`\\n?${escapeRegExp(RULE_START)}[\\s\\S]*?${escapeRegExp(RULE_END)}\\n?`, 'g'), '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trimEnd();
+  return clean ? `${clean}\n` : '';
+}
+export function withNudgeRule(text: string): string {
+  const kept = stripNudgeRule(text).trimEnd();
+  return `${kept ? `${kept}\n\n` : ''}${RULE_START}\n${NUDGE_RULE}\n${RULE_END}\n`;
+}
+export function withNudgeHook(settings: any, command: string): any {
+  const next = stripHooks(settings, HOOK_MARKER);
+  const hooks = { ...(next.hooks || {}) };
+  hooks.UserPromptSubmit = [...(hooks.UserPromptSubmit || []), { hooks: [{ type: 'command', command }] }];
+  return { ...next, hooks };
 }
 
 // The marked rules block an earlier version added to an instructions file.
@@ -121,6 +163,32 @@ export function stripHooks(settings: any, marker: string): any {
   return next;
 }
 
+// Adds (or with remove, takes out) the nudge line and hook. Creates the instructions
+// file only to add the line; a settings file that is not JSON is left alone.
+async function nudgeFiles(nudges: CliStep['nudges'], remove: boolean): Promise<void> {
+  const before = await fs.readFile(nudges.instructions, 'utf8').catch(() => undefined);
+  const after = remove ? (before === undefined ? undefined : stripNudgeRule(before)) : withNudgeRule(before ?? '');
+  if (after !== undefined && after !== before) {
+    await fs.mkdir(path.dirname(nudges.instructions), { recursive: true });
+    await fs.writeFile(nudges.instructions, after);
+  }
+  if (!nudges.settings) return;
+  const text = await fs.readFile(nudges.settings, 'utf8').catch(() => undefined);
+  let settings: any;
+  try {
+    settings = text === undefined ? {} : JSON.parse(text);
+  } catch {
+    return;
+  }
+  const next = remove || !nudges.hook ? stripHooks(settings, HOOK_MARKER) : withNudgeHook(settings, nudges.hook);
+  const out = `${JSON.stringify(next, null, 2)}\n`;
+  if (text === undefined && (remove || !nudges.hook)) return;
+  if (out !== text) {
+    await fs.mkdir(path.dirname(nudges.settings), { recursive: true });
+    await fs.writeFile(nudges.settings, out);
+  }
+}
+
 export type Runner = (cli: string, args: string[], input: string, options: { timeout: number }) => Promise<unknown>;
 
 // Carries the plan out: for each agent, the old entry is removed and (unless removing)
@@ -133,7 +201,8 @@ export async function applyInstall(
     remove = false,
     only,
     legacyMarker = 'yamori-mcp.js',
-  }: { run: Runner; remove?: boolean; only?: Agent[]; legacyMarker?: string },
+    nudges = false,
+  }: { run: Runner; remove?: boolean; only?: Agent[]; legacyMarker?: string; nudges?: boolean },
 ): Promise<string[]> {
   const results: string[] = [];
   const wanted = (agent: Agent) => !only || only.includes(agent);
@@ -166,6 +235,9 @@ export async function applyInstall(
           step.legacy.settings,
           (text) => `${JSON.stringify(stripHooks(JSON.parse(text), legacyMarker), null, 2)}\n`,
         );
+      // `yamori mcp install` only (its command runs the CLI the hook calls); a remove
+      // always takes them out.
+      if (nudges || remove) await nudgeFiles(step.nudges, remove);
       results.push(`${name}${remove ? ': disconnected' : ': connected'}`);
     } catch (error) {
       results.push(

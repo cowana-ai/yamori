@@ -45,7 +45,14 @@
         "yamori.obsidian.auto",
         "yamori.chatInTerminal",
         "yamori.chatAutoStart",
-        "yamori.agentPlanMode"
+        "yamori.agentPlanMode",
+        "yamori.watcher.enabled",
+        "yamori.watcher.showActivity",
+        "yamori.watcher.model",
+        "yamori.watcher.endpoint",
+        "yamori.watcher.mutationN",
+        "yamori.watcher.mutantCap",
+        "yamori.watcher.maxSteps"
       ]
     }
   },
@@ -171,6 +178,14 @@
       {
         "command": "yamori.agentSession",
         "title": "Yamori: Chat with Your Agent in the Terminal"
+      },
+      {
+        "command": "yamori.watcher.setup",
+        "title": "Yamori: Set Up the Local Agent"
+      },
+      {
+        "command": "yamori.watcher.draftHere",
+        "title": "Yamori: Draft This Function Locally"
       }
     ],
     "menus": {
@@ -440,6 +455,54 @@
           "type": "boolean",
           "default": false,
           "description": "Your System as zoomable bins: system, job, stage, step, file. Off: the current layered map."
+        },
+        "yamori.watcher.enabled": {
+          "type": "boolean",
+          "default": false,
+          "scope": "machine",
+          "description": "The local agent: watches saves and commits, keeps the bins map honest (stale marks), and when a local model is set up, drafts cards and queues nudges for your main agent. Code never leaves this machine. Without a model it runs in lite mode."
+        },
+        "yamori.watcher.showActivity": {
+          "type": "boolean",
+          "default": true,
+          "scope": "machine",
+          "description": "While the local agent works: a status word, a slim activity strip on the map and a pulse on the bin it is reading. Quiet when idle. Has no effect while the watcher is off."
+        },
+        "yamori.watcher.model": {
+          "type": "string",
+          "default": "qwen3-4b",
+          "scope": "machine",
+          "description": "qwen3-4b (Qwen3-4B Instruct Q4_K_M, 2.5 GB), qwen3-8b (5.0 GB), or the name of your own .gguf in ~/.yamori/models. Downloads only after you agree (Yamori: Set Up the Local Agent)."
+        },
+        "yamori.watcher.endpoint": {
+          "type": "string",
+          "default": "auto",
+          "scope": "machine",
+          "description": "auto: a running Ollama, then a running llama-server on 127.0.0.1:8080, then llama-server started by Yamori. Or the URL of an OpenAI-compatible server on this machine. Remote addresses are refused."
+        },
+        "yamori.watcher.mutationN": {
+          "type": "integer",
+          "default": 5,
+          "minimum": 1,
+          "maximum": 100,
+          "scope": "machine",
+          "description": "Run mutation testing on changed lines every this many commits (only when idle and on AC)."
+        },
+        "yamori.watcher.mutantCap": {
+          "type": "integer",
+          "default": 40,
+          "minimum": 1,
+          "maximum": 500,
+          "scope": "machine",
+          "description": "At most this many mutants per mutation run."
+        },
+        "yamori.watcher.maxSteps": {
+          "type": "integer",
+          "default": 8,
+          "minimum": 1,
+          "maximum": 16,
+          "scope": "machine",
+          "description": "Tool steps per attempt for the local agent."
         },
         "yamori.map.layered": {
           "type": "boolean",

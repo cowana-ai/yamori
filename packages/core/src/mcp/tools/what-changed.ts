@@ -4,7 +4,7 @@ import { defineTool, WORKFLOW } from '../tool.ts';
 
 export const whatChanged = defineTool({
   name: 'what_changed',
-  description: "Stage changes since the founder's last review (or all), newest first.",
+  description: "Stage changes since the founder's last review (or all).",
   input: z.strictObject({
     workflow: WORKFLOW,
     since: z.enum(['review', 'all']).optional(),

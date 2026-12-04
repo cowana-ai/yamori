@@ -9,6 +9,7 @@ import { explainCommand } from './explain.ts';
 import { installCommand } from './install.ts';
 import { asCliError, createIo, ErrorOutput, EXIT, type GlobalOptions, type Io, type Streams } from './io.ts';
 import { changesCommand, generateCommand, stagesCommand } from './stages.ts';
+import { watchNudges, watchSetup, watchStatus } from './watch.ts';
 
 const PROVIDERS = ['claude', 'codex', 'cursor'];
 const EFFORTS = ['low', 'medium', 'high'];
@@ -141,6 +142,27 @@ export function buildProgram(streams: Streams, done: (code: number) => void): Co
     .command('path')
     .description("print the config file's path")
     .action(action(async (io) => configPath(io)));
+
+  const watch = program
+    .command('watch')
+    .description("the local agent's runtime and model (off unless you turn the watcher on)");
+  watch
+    .command('status')
+    .description('which local runtime and model the agent would use, and whether the machine is free')
+    .option('--model <name>', 'qwen3-4b (default), qwen3-8b, or your own .gguf in ~/.yamori/models')
+    .option('--endpoint <url>', 'auto (default) or a server on this machine')
+    .action(action((io, _global, options) => watchStatus(options as never, io)));
+  watch
+    .command('setup')
+    .description('download the local model after you agree to its size; the file is checked')
+    .option('--model <name>', 'qwen3-4b (default) or qwen3-8b')
+    .option('--yes', 'agree to the download without asking')
+    .action(action((io, _global, options) => watchSetup(options as never, io)));
+  watch
+    .command('nudges')
+    .description('what the local agent queued for your main agent (advice; you approve any change)')
+    .option('--hook', "one short line for Claude Code's prompt hook, only when some are open")
+    .action(action((io, global, options) => watchNudges(options as never, global.root, io)));
 
   program
     .command('doctor')

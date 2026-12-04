@@ -11,10 +11,12 @@ import { cacheDir, VERSION } from '../paths.ts';
 import graphModule from '../project/graph.cjs';
 import { IGNORED_CHANGE } from '../shared/constants.ts';
 import type { Yamori } from '../types.ts';
+import { watcherOnAt } from '../watch/trust.ts';
 import editorTools from './editor-tools.cjs';
 import { ok, type ToolResult, toolError } from './errors.ts';
 import { EDITOR_TOOLS, LEAN_INSTRUCTIONS, type Profile } from './profiles.ts';
 import { type LeanTool, parseArgs, type ToolContext } from './tool.ts';
+import { getNudges } from './tools/get-nudges.ts';
 import { LEAN } from './tools/index.ts';
 
 export interface ServerOptions {
@@ -58,10 +60,14 @@ function advertisedShape(node: unknown): unknown {
       key === 'maxItems' ||
       key === 'minItems' ||
       key === 'additionalProperties' ||
-      key === '$schema'
+      key === '$schema' ||
+      // Ranges too: each tool checks its numbers (parseArgs) and says what was wrong.
+      key === 'maximum' ||
+      key === 'minimum' ||
+      key === 'exclusiveMaximum' ||
+      key === 'exclusiveMinimum'
     )
       continue;
-    if ((key === 'maximum' || key === 'minimum') && Math.abs(item as number) === Number.MAX_SAFE_INTEGER) continue;
     if (key === 'type' && value.enum) continue;
     out[key] =
       key === 'properties'
@@ -72,10 +78,13 @@ function advertisedShape(node: unknown): unknown {
   }
   return out;
 }
-export const leanInputSchema = (tool: LeanTool): Record<string, unknown> =>
-  advertisedShape(
+export const leanInputSchema = (tool: LeanTool): Record<string, unknown> => {
+  const shape = advertisedShape(
     (tool.input as unknown as StandardSchemaWithJSON)['~standard'].jsonSchema.input({ target: 'draft-2020-12' }),
-  ) as Record<string, unknown>;
+  ) as Record<string, unknown> & { properties?: Record<string, unknown> };
+  for (const name of tool.unlisted ?? []) delete shape.properties?.[name];
+  return shape;
+};
 const leanSchema = (tool: LeanTool) => advertised(leanInputSchema(tool));
 
 // registerTool's callback type follows the schema it gets; ours is pass-through by design.
@@ -154,12 +163,18 @@ export function createServer(options: ServerOptions): McpServer {
   };
 
   // --- the lean tools (lean and editor; "all" is today's full set, for the benchmark) ---
-  const wanted = new Set<string>(LEAN.map((tool) => tool.name));
+  // get_nudges only while the project's local agent watcher is on (its heartbeat in .yamori).
+  const lean = !internal && watcherOnAt(options.root ?? options.cwd ?? process.cwd()) ? [...LEAN, getNudges] : LEAN;
+  const wanted = new Set<string>(lean.map((tool) => tool.name));
   if (!internal && options.profile !== 'all')
-    for (const tool of LEAN) {
+    for (const tool of lean) {
       register(
         tool.name,
-        { description: tool.description, inputSchema: leanSchema(tool as LeanTool), annotations: tool.annotations },
+        {
+          description: tool.description,
+          inputSchema: leanSchema(tool as LeanTool),
+          ...(Object.keys(tool.annotations).length ? { annotations: tool.annotations } : {}),
+        },
         async (args: unknown): Promise<ToolResult> => {
           let at: string | undefined;
           try {
@@ -176,14 +191,15 @@ export function createServer(options: ServerOptions): McpServer {
 
   // What tools/list shows. Every tool a mode answers is registered; some stay unlisted
   // but callable, as today's server kept them for older callers.
-  const shown: { name: string; description: string; inputSchema: Record<string, unknown>; annotations: unknown }[] = [];
+  const shown: { name: string; description: string; inputSchema: Record<string, unknown>; annotations?: unknown }[] =
+    [];
   if (!internal && options.profile !== 'all')
-    for (const tool of LEAN)
+    for (const tool of lean)
       shown.push({
         name: tool.name,
         description: tool.description,
         inputSchema: leanInputSchema(tool as LeanTool),
-        annotations: tool.annotations,
+        ...(Object.keys(tool.annotations).length ? { annotations: tool.annotations } : {}),
       });
 
   // --- the editor profile's tools: today's server, unchanged ---

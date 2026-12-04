@@ -6,8 +6,7 @@
         "type": "string"
       },
       "line": {
-        "type": "integer",
-        "minimum": 1
+        "type": "integer"
       },
       "symbol": {
         "type": "string"
@@ -37,9 +36,7 @@
         }
       },
       "limit": {
-        "type": "integer",
-        "minimum": 1,
-        "maximum": 10
+        "type": "integer"
       },
       "code": {
         "type": "boolean"
@@ -99,9 +96,7 @@
         ]
       },
       "limit": {
-        "type": "integer",
-        "minimum": 1,
-        "maximum": 50
+        "type": "integer"
       }
     }
   },
@@ -115,9 +110,6 @@
         "type": "string"
       },
       "workflow": {
-        "type": "string"
-      },
-      "agent": {
         "type": "string"
       }
     },
