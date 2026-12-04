@@ -67,6 +67,13 @@ preview the configuration, `--no-hooks` to register only the server, or
 `--remove` to undo the registration. Details for other MCP clients are in
 the [agent integration guide](docs/agents.md).
 
+To register the MCP server directly, use [Add Yamori to Cursor](https://cursor.com/install-mcp?name=yamori&config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyIteSIsInlhbW9yaSIsIm1jcCIsIi0tcm9vdCIsIiR7d29ya3NwYWNlRm9sZGVyfSJdfQ%3D%3D) or run the command for your agent.
+
+```sh
+claude mcp add --scope user yamori -- npx -y yamori mcp
+codex mcp add yamori -- npx -y yamori mcp
+```
+
 Standalone CLI binaries are available for macOS, Linux, and Windows. You can
 also install with `brew install cowana-ai/tap/yamori`. [GitHub Releases](https://github.com/cowana-ai/yamori/releases)
 
