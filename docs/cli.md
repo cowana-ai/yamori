@@ -26,6 +26,8 @@ npx yamori explain src/train.py
 | `yamori mcp` | Runs the MCP server on stdio for an agent: `--tools lean` (default), `editor` or `all`; `--log-file`. See [mcp.md](mcp.md). |
 | `yamori mcp install <claude\|codex\|cursor>` | Registers `npx -y yamori mcp` (the binary's own path when run from the single-file binary) with that agent, with the same code as the extension's **Connect agents**, and for Claude Code and Codex adds Yamori's grep and read hooks (see `yamori hook install`); `--no-hooks` registers the server only. `--print` shows the command or config and changes nothing; `--scope user\|project` for Claude Code (the hooks always go in your user settings); `--remove` unregisters it and takes the hooks out. |
 | `yamori config get [key]`, `set <key> [value]`, `path` | Reads or changes `~/.yamori/config.json`: `provider`, `model`, `effort`, `providerPaths.<claude\|codex\|cursor>`, `obsidianVault`, `sendSource`, `autoUpdate`. `set` with no value removes the key; a bad value is refused. |
+| `yamori watch setup` | Shows the sizes of any missing local-agent downloads and asks before installing the verified runtime and model. `--model` selects a model, `--yes` accepts the download. |
+| `yamori watch status` | Shows the detected local runtime and model and whether the machine is free to run it. |
 | `yamori doctor` | Checks Node (or, for the single-file binary, its built-in runtime), `node:sqlite` and whether it keeps WAL, which AI CLIs are found and signed in, Yamori's folders, and whether this project has a map. Changes nothing. |
 
 ## Options for every command

@@ -3,9 +3,10 @@
 // ~/.yamori/models); setup downloads a model once you agree to its size, and checks it.
 import * as z from 'zod/v4';
 import { checkGates } from '../watch/gates.ts';
-import { catalogModel, DEFAULT_MODEL, downloadModel, formatBytes, installedModel, MODELS } from '../watch/models.ts';
+import { DEFAULT_MODEL, formatBytes, installedModel, MODELS } from '../watch/models.ts';
 import { detectRuntime } from '../watch/runtime.ts';
-import { CliError, EXIT, type Io, usage } from './io.ts';
+import { installLocalSetup, localDownloads, planLocalSetup } from '../watch/setup.ts';
+import { CliError, EXIT, type Io } from './io.ts';
 
 export const WatchStatusOutput = z.object({
   runtime: z.enum(['ollama', 'llama-server', 'bundled', 'lite']),
@@ -56,49 +57,48 @@ export async function watchStatus(options: { model?: string; endpoint?: string }
       `  ${model.installed ? '✓' : '·'} ${model.id}  ${model.label}, ${model.size}${model.installed ? '' : ' (not downloaded)'}`,
     );
   if (runtime.kind === 'lite')
-    io.note(io.dim('  Lite still marks stale bins. `yamori watch setup` downloads a model (asks first).'));
+    io.note(io.dim('  Lite still marks stale bins. `yamori watch setup` offers to download the runtime and model.'));
   return EXIT.ok;
 }
 
-export async function watchSetup(options: { model?: string; yes?: boolean }, io: Io): Promise<number> {
-  const id = options.model ?? DEFAULT_MODEL;
-  const model = catalogModel(id);
-  if (!model)
-    throw usage(
-      `Unknown model ${id}.`,
-      `Use ${Object.keys(MODELS).join(' or ')}, or put your own .gguf in ~/.yamori/models.`,
+export async function watchSetup(
+  options: { model?: string; endpoint?: string; yes?: boolean },
+  io: Io,
+): Promise<number> {
+  const plan = await planLocalSetup({ model: options.model ?? DEFAULT_MODEL, endpoint: options.endpoint ?? 'auto' });
+  const downloads = localDownloads(plan);
+  if (!downloads.length) {
+    const runtime = plan.runtime;
+    io.out(
+      runtime.kind === 'lite'
+        ? `Local agent in lite mode. ${runtime.reason ?? ''}`.trim()
+        : `Local agent ready with ${runtime.model} on ${LABELS[runtime.kind]}.`,
     );
-  if (installedModel(id)) {
-    io.out(`${model.label} is already downloaded and checked.`);
     return EXIT.ok;
   }
-  const what = `${model.label}, ${formatBytes(model.bytes)} from huggingface.co, checked against its sha256`;
-  let consent = options.yes === true;
-  if (!consent) {
-    if (!io.interactive)
-      throw new CliError(
-        EXIT.declined,
-        'declined',
-        `Downloading ${what} needs your OK.`,
-        'Run it at a terminal, or pass --yes.',
-      );
-    consent = /^y(es)?$/i.test((await io.ask(`Download ${what}? [y/N] `)).trim());
-  }
-  if (!consent) {
-    io.out('Nothing downloaded. Lite mode keeps working without a model.');
+
+  const what = downloads.join(' and ');
+  if (!options.yes && !io.interactive)
+    throw new CliError(
+      EXIT.declined,
+      'declined',
+      `Downloading ${what} needs your OK.`,
+      'Run it at a terminal, or pass --yes.',
+    );
+  if (!options.yes && !/^y(es)?$/i.test((await io.ask(`Download ${what}? [y/N] `)).trim())) {
+    io.out('Lite mode will continue marking stale bins.');
     return EXIT.declined;
   }
-  let shown = -1;
-  const file = await downloadModel(id, {
-    consent,
+  let shown = -10;
+  await installLocalSetup(plan, {
     onProgress: (received, total) => {
-      const percent = Math.floor((received / total) * 100);
+      const percent = Math.floor((received * 100) / total);
       if (percent >= shown + 10) {
         shown = percent;
         io.note(io.dim(`  ${percent}% of ${formatBytes(total)}`));
       }
     },
   });
-  io.out(`Downloaded and checked: ${file}`);
+  io.out('Local agent ready. The runtime and model downloads were verified.');
   return EXIT.ok;
 }

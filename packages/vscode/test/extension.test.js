@@ -238,6 +238,23 @@ test('Overview opens Setup without a provider, one click continues, and readers 
     assert.equal(h.last(reader).providerLabel, 'Codex');
   } finally { for (const key of Object.keys(testStatus)) delete testStatus[key]; await h.close(); }
 });
+test('first-run setup can open Your System without choosing a cloud provider', async () => {
+  const h = await readerHarness({ prefetchNext: false, autoNotes: false });
+  try {
+    const state = new Map();
+    h.context.globalState.get = (key, fallback) => state.get(key) ?? fallback;
+    h.context.globalState.update = async (key, value) => state.set(key, value);
+    const opened = [];
+    h.vscode.commands.executeCommand = async id => opened.push(id);
+    await h.commands.get('yamori.setup')();
+    const setup = h.panels.find(panel => panel.type === 'yamoriSetup');
+    const view = setup.messages.filter(message => message.type === 'setup').at(-1).state;
+    assert.equal(view.localMap, true);
+    await setup.receive({ type: 'next', id: 'localMap' });
+    assert.deepEqual(opened, ['yamori.stages.open']);
+    assert.equal(state.has('provider'), false);
+  } finally { await h.close(); }
+});
 test('process cancellation terminates a running request', async () => {
   const controller = new AbortController();
   const promise = runProcess(process.execPath, ['-e', 'setInterval(()=>{},1000)'], '', { signal: controller.signal });

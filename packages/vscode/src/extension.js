@@ -367,7 +367,12 @@ async function activate(context) {
   // Setup comes before the app: opening a file with no ready AI shows it first.
   const setup = createSetup(context, /** @type {any} */ ({
     onReady: owner => { for (const reader of readers.values()) reader.useProvider(owner); projectMap.aiReady(); },
-    onNext: async id => id === 'map' ? projectMap.show(undefined, (vscode.window.activeTextEditor || lastEditor)?.document.uri) : open(undefined, { ready: true })
+    canOpenLocalMap: () => Boolean(vscode.workspace.workspaceFolders?.length) && watcher.enabled(),
+    onNext: async id => {
+      if (id === 'localMap') return vscode.commands.executeCommand('yamori.stages.open');
+      if (id === 'map') return projectMap.show(undefined, (vscode.window.activeTextEditor || lastEditor)?.document.uri);
+      return open(undefined, { ready: true });
+    }
   }));
   context.subscriptions.push(setup);
   const diffReview = createDiffReview(context, vscode, {
@@ -635,6 +640,7 @@ async function activate(context) {
   context.subscriptions.push(liveMap);
   const stageScreen = require('yamori/internal/stages/controller').createStages({
     onProject: entry => void liveMap.follow(entry),
+    onShow: () => watcher.offerSetup(),
     ui: host.ui, trust: host.trust, watcher: host.watcher, map: projectMap.stageSupport,
     // The notes vault is a write location: user scope only (core spec §10, rule 1).
     setting: (name, fallback) => name === 'obsidian.vaultPath' ? userValue(vscode, name) ?? fallback : setting(vscode, name, fallback),
@@ -643,9 +649,10 @@ async function activate(context) {
   context.subscriptions.push({ dispose: () => stageScreen.dispose() });
   // A new notes setting picks the notes folder again; it never moves notes by itself.
   if (vscode.workspace.onDidChangeConfiguration) context.subscriptions.push(vscode.workspace.onDidChangeConfiguration(event => { if (event.affectsConfiguration?.('yamori.obsidian')) stageScreen.settingsChanged(); if (event.affectsConfiguration?.('yamori.map')) stageScreen.repost(); }));
-  projectMap.setStages(stageScreen);
-  // The local agent (docs/specs/local-agent): off unless yamori.watcher.enabled.
+  // The local agent keeps the map up to date in trusted workspaces.
   const watcher = createWatcher(context, vscode, { stageSupport: projectMap.stageSupport, stageScreen, log: message => host.logger?.info?.(message, undefined) });
+  projectMap.setStages(stageScreen);
+  context.subscriptions.push(projectMap.onChange(() => { void watcher.sync().catch(() => {}); }));
   const agentSessions = createAgentSessions(context);
   projectMap.setAgentSessions(agentSessions);
   command('yamori.agentSession', async () => agentSessions.open(await stageEntry()));

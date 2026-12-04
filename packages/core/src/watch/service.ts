@@ -16,7 +16,7 @@ export interface WatchSettings {
   maxSteps: number;
 }
 export const WATCH_DEFAULTS: WatchSettings = {
-  enabled: false,
+  enabled: true,
   showActivity: true,
   model: DEFAULT_MODEL,
   endpoint: 'auto',
@@ -28,7 +28,7 @@ const clampInt = (value: unknown, min: number, max: number, fallback: number) =>
   Number.isInteger(value) && (value as number) >= min && (value as number) <= max ? (value as number) : fallback;
 export function watchSettings(raw: Partial<Record<keyof WatchSettings, unknown>> = {}): WatchSettings {
   return {
-    enabled: raw.enabled === true,
+    enabled: raw.enabled !== false,
     showActivity: raw.showActivity !== false,
     model: typeof raw.model === 'string' && raw.model.trim() ? raw.model.trim() : WATCH_DEFAULTS.model,
     endpoint: typeof raw.endpoint === 'string' && raw.endpoint.trim() ? raw.endpoint.trim() : 'auto',

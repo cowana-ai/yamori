@@ -5,20 +5,20 @@
 A small agent on your own machine that watches saves and commits and keeps the bins map
 honest: it marks what went stale, drafts cards for functions that have none, and keeps
 those drafts and stale stage notes up to date. It never writes source, and code never
-leaves the machine. It is off until you turn it on.
+leaves the machine. It starts in trusted workspaces once the project has a map.
 
 **For now it does two jobs only:** local cards (drafts) and small updates to stale cards
 and notes. The spec's other workflows (must-stay-true lines, test nudges through
 `get_nudges`, mutation testing, suggested edits to drafts) are built on the branch
 `ui/local-agent-full` and wait until the local model proves reliable on these two.
 
-## Turn it on
+## Settings
 
 In VS Code settings:
 
 | Setting | Default | What it does |
 |---|---|---|
-| `yamori.watcher.enabled` | off | The master switch. |
+| `yamori.watcher.enabled` | on | Turn the local agent off in VS Code settings. |
 | `yamori.watcher.showActivity` | on | Status word, activity strip and pulse while it works. Quiet when idle. |
 | `yamori.watcher.model` | `qwen3-4b` | `qwen3-4b` (2.5 GB), `qwen3-8b` (5.0 GB), or your own `.gguf` in `~/.yamori/models`. |
 | `yamori.watcher.endpoint` | `auto` | A running Ollama, then a running llama-server on 127.0.0.1:8080, then llama-server started by Yamori. Or a URL on this machine; remote URLs are refused. |
@@ -26,20 +26,24 @@ In VS Code settings:
 | `yamori.watcher.mutantCap` | 40 | Mutants per run. |
 | `yamori.watcher.maxSteps` | 8 | Tool steps per attempt. |
 
-The spec names the switch `yamori.watcher`; VS Code cannot have a setting that is both
-a switch and the parent of other settings, so it is `yamori.watcher.enabled`.
-
 ## The model
 
-Nothing is downloaded until you agree. **Yamori: Set Up the Local Agent** (or
-`yamori watch setup`) says which runtime it found and offers the model with its size; the
-download is checked against its sha256 and kept in `~/.yamori/models/`. A wrong checksum
-keeps nothing. `yamori watch status` shows what it would use and whether the machine is
-free right now.
+Yamori offers setup when you first open **Your System** or choose **Draft This Function
+Locally** on a machine that needs a runtime or model. You can open the map directly
+from **Set up Yamori**. Setup checks for a running Ollama with the selected model
+or a compatible local server first. If needed, Yamori can install its
+own `llama-server` on macOS, Linux, and Windows on x64 or ARM64. The Linux build
+uses glibc and OpenSSL 3. You can also run
+**Yamori: Set Up the Local Agent** or `yamori watch setup` at any time.
 
-Without a model it runs in **lite** mode: no model process is ever started, and the
-deterministic work (stale marks, trust on the map, nudges your main agent wrote) still
-runs.
+Setup shows what's needed and its size before downloading. The llama.cpp runtime is
+verified and stored in `~/.yamori/runtime/`. The default model, Qwen3-4B Instruct, is
+about 2.5 GB and is verified and stored in `~/.yamori/models/`. The downloads are shared
+across editor workspaces. `yamori watch status` shows which runtime and model it would
+use and whether the machine is free right now.
+
+Until a compatible runtime and model are available, the agent runs in **lite** mode.
+It can mark stale map items without starting a model process.
 
 It works only on AC power and when the machine is not busy: CPU under 60% over 5 s,
 1-minute load under 0.6 × cores, and enough free memory for the model (at least 4 GB).

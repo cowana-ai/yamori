@@ -371,12 +371,8 @@ export class Watcher {
     beat();
     this.heartbeat = setInterval(beat, HEARTBEAT_MS);
     this.heartbeat.unref?.();
-    void this.runtime.runtime().then((runtime) => {
-      this.lite = runtime.kind === 'lite';
-      this.db.setState('mode', runtime.kind);
-      this.idleOn = options.drafts !== false;
-      this.wake();
-    });
+    this.idleOn = options.drafts !== false;
+    this.observeRuntime();
     const baselined = this.baseline().catch(() => undefined);
     // A map made before step code gets its baseline from files that have not changed.
     try {
@@ -834,15 +830,27 @@ export class Watcher {
   idleMs = 20_000;
   private stopped = false;
 
+  private runtimeProbe = 0;
+
+  private observeRuntime(): void {
+    const probe = ++this.runtimeProbe;
+    void this.runtime
+      .runtime()
+      .then((runtime) => {
+        if (this.stopped || probe !== this.runtimeProbe) return;
+        this.lite = runtime.kind === 'lite';
+        this.db.setState('mode', runtime.kind);
+        this.wake();
+      })
+      .catch((error) => {
+        if (!this.stopped && probe === this.runtimeProbe) this.log(`local agent: ${error.message}`);
+      });
+  }
+
   updateSettings(settings: WatchSettings): void {
     this.settings = settings;
     this.runtime.refresh(settings);
-    void this.runtime.runtime().then((runtime) => {
-      this.lite = runtime.kind === 'lite';
-      this.db.setState('mode', runtime.kind);
-      // A model set up now: idle work starts (lite: wake does nothing).
-      this.wake();
-    });
+    this.observeRuntime();
   }
   get currentSettings(): WatchSettings {
     return this.settings;

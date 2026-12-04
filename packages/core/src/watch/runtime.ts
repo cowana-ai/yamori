@@ -9,6 +9,7 @@ import net from 'node:net';
 import path from 'node:path';
 import { homeDir } from '../paths.ts';
 import { type CatalogModel, catalogModel, DEFAULT_MODEL, installedModel } from './models.ts';
+import { managedLlamaServer } from './runtime-install.ts';
 
 export const OLLAMA_URL = 'http://127.0.0.1:11434';
 export const LLAMA_SERVER_URL = 'http://127.0.0.1:8080';
@@ -65,8 +66,10 @@ export function whichOnPath(name: string, env = process.env): string | undefined
   return undefined;
 }
 
-// llama-server from ~/.yamori/runtime/llama (a runtime Yamori may install) or PATH.
+// Prefer Yamori’s verified runtime, then an existing llama.cpp installation.
 export function findLlamaServer(home = homeDir(), which = whichOnPath): string | undefined {
+  const managed = managedLlamaServer(home);
+  if (managed && fs.existsSync(managed)) return managed;
   const own = path.join(home, 'runtime', 'llama', process.platform === 'win32' ? 'llama-server.exe' : 'llama-server');
   return fs.existsSync(own) ? own : which('llama-server');
 }
@@ -190,6 +193,7 @@ const freePort = () =>
 export class LocalServer {
   private child?: ReturnType<SpawnLike>;
   private starting?: Promise<string>;
+  private generation = 0;
   private idle?: ReturnType<typeof setTimeout>;
   url?: string;
   private runtime: Runtime;
@@ -210,15 +214,19 @@ export class LocalServer {
   async ensure(): Promise<string> {
     this.touch();
     if (this.url && this.running) return this.url;
-    this.starting ||= this.start().finally(() => {
-      this.starting = undefined;
-    });
+    if (!this.starting) {
+      const attempt = this.start(this.generation).finally(() => {
+        if (this.starting === attempt) this.starting = undefined;
+      });
+      this.starting = attempt;
+    }
     return this.starting;
   }
-  private async start(): Promise<string> {
+  private async start(generation: number): Promise<string> {
     const { binary, modelPath } = this.runtime;
     if (!binary || !modelPath) throw new Error('No local model to start.');
     const port = await (this.deps.port ?? freePort)();
+    if (generation !== this.generation) throw new Error('Stopped while starting llama-server.');
     const args = [
       '-m',
       modelPath,
@@ -234,8 +242,14 @@ export class LocalServer {
     const child = (this.deps.spawn ?? (spawnProcess as unknown as SpawnLike))(binary, args, {
       stdio: 'ignore',
       windowsHide: true,
+      ...(path.isAbsolute(binary) ? { cwd: path.dirname(binary) } : {}),
     });
     this.child = child;
+    let launchError: Error | undefined;
+    child.once('error', (error: Error) => {
+      launchError = error;
+      if (this.child === child) this.child = undefined;
+    });
     child.once('exit', () => {
       if (this.child === child) {
         this.child = undefined;
@@ -246,19 +260,24 @@ export class LocalServer {
     const deadline = Date.now() + (this.deps.readyMs ?? 120_000);
     const fetcher = this.deps.fetch ?? globalThis.fetch;
     while (Date.now() < deadline) {
+      if (generation !== this.generation) throw new Error('Stopped while starting llama-server.');
+      if (launchError) throw new Error('Could not start llama-server.', { cause: launchError });
       if (!this.running) throw new Error('llama-server exited while loading the model.');
       try {
         const response = await fetcher(`${url}/health`, { signal: AbortSignal.timeout(2000) });
         if (response.ok) {
-          this.url = url;
-          this.touch();
-          return url;
+          if (this.child === child) {
+            this.url = url;
+            this.touch();
+            return url;
+          }
         }
       } catch {
         /* Still loading. */
       }
       await new Promise((resolve) => setTimeout(resolve, 250));
     }
+    if (generation !== this.generation) throw new Error('Stopped while starting llama-server.');
     this.stop();
     throw new Error('llama-server did not become ready in time.');
   }
@@ -269,6 +288,8 @@ export class LocalServer {
   }
   stop(): void {
     clearTimeout(this.idle);
+    this.generation++;
+    this.starting = undefined;
     this.child?.kill();
     this.child = undefined;
     this.url = undefined;

@@ -34,8 +34,8 @@ import { gitRenames, reconcileMap, triageStale } from './reconcile.ts';
 
 // ui: the editor's questions and navigation (host Ui); trust: workspace trust;
 // watcher: file watching (host WatcherFactory). The VS Code adapters supply all three.
-// onProject(entry): called once per project the map opens (the extension follows its events).
-function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperationInProgress, extensions = {}, obsidianConfig = defaultObsidianConfig(), onProject }: any) {
+// onProject follows project events. onShow runs when the System tab becomes visible.
+function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperationInProgress, extensions = {}, obsidianConfig = defaultObsidianConfig(), onProject, onShow }: any) {
   const projects = new Map();
   const autoUpdate = () => setting('stages.autoUpdate', true) !== false;
 
@@ -689,6 +689,7 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
   // A message from the System tab: errors show in the tab.
   async function message(entry: any, value: any) {
     const item = projectFor(entry);
+    if (value?.type === 'ready') onShow?.();
     if (layered() && typeof value?.type === 'string' && value.type.startsWith('map/')) { await mapRequest(item, value); return; }
     // Layered: opening the panel is the shell and the System layer, nothing more.
     if (layered() && value?.type === 'ready') { item.error = ''; postShell(item); await mapRequest(item, { type: 'map/system', req: 0, part: item.workflowId }); return; }

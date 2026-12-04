@@ -58,7 +58,7 @@ button.quiet { justify-self: start; padding: 2px 0; font-size: 12px; color: var(
 <div id="notice" class="notice" role="status" hidden></div>
 <div id="done" class="done" hidden></div>
 <div id="cards" class="cards" aria-live="polite"></div>
-<div class="foot"><button id="check">Check again</button><span id="foot-text"></span></div>
+<div class="foot"><button id="local-map" hidden>Open Your System with the local agent</button><button id="check">Check again</button><span id="foot-text"></span></div>
 </main><script nonce="${nonce}">
 const vscode = acquireVsCodeApi();
 const send = (type, extra = {}) => vscode.postMessage({ type, ...extra });
@@ -100,9 +100,11 @@ function render(s) {
     if (card.alt) { const alt = node('button', card.alt.label, 'quiet'); alt.addEventListener('click', () => send('alt', { provider: card.id })); go.append(alt); }
     el.append(head, checks, go); cards.append(el);
   }
+  $('local-map').hidden = !s.localMap || !!s.done;
   $('check').disabled = !!s.checking; $('check').textContent = s.checking ? 'Checking…' : 'Check again';
   $('foot-text').textContent = s.foot || '';
 }
+$('local-map').addEventListener('click', () => send('next', { id: 'localMap' }));
 $('check').addEventListener('click', () => send('check'));
 window.addEventListener('message', event => { if (event.data?.type === 'setup') render(event.data.state); });
 send('ready');

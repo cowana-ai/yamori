@@ -477,7 +477,7 @@
         },
         "yamori.watcher.enabled": {
           "type": "boolean",
-          "default": false,
+          "default": true,
           "scope": "machine",
           "description": "The local agent: watches saves and commits, keeps the bins map honest (stale marks), and when a local model is set up, drafts cards and queues nudges for your main agent. Code never leaves this machine. Without a model it runs in lite mode."
         },
