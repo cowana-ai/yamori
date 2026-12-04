@@ -113,11 +113,18 @@ export interface AnnotateOptions {
   // file:start-end → sha of what this session was already sent whole.
   sent?: Map<string, string>;
   budgetChars?: number;
+  // false: names and lines only, no code (a later search in the session).
+  bodies?: boolean;
+  // aroundRead: false leaves out the callees' code (callers and callees by name only).
+  calleeBodies?: boolean;
 }
 
 // Matches grouped by their enclosing unit, with the bodies of the units most likely to
 // be read next: those whose definition line matched, then those with the most matches.
-export function annotate(matches: Match[], { index, sourceOf, sent, budgetChars = 5000 }: AnnotateOptions): string {
+export function annotate(
+  matches: Match[],
+  { index, sourceOf, sent, budgetChars = 5000, bodies: withBodies = true }: AnnotateOptions,
+): string {
   const files = [...new Set(matches.map((match) => match.file))].slice(0, MAX_FILES);
   if (!files.length) return '';
   const groups = new Map<string, { unit: Unit; lines: number[]; definition: boolean }>();
@@ -142,7 +149,11 @@ export function annotate(matches: Match[], { index, sourceOf, sent, budgetChars 
     (a, b) =>
       Number(b.definition) - Number(a.definition) || b.lines.length - a.lines.length || a.unit.start - b.unit.start,
   );
-  const out = ['Yamori: where these matches are (current code, read just now; "whole" means no need to re-read it):'];
+  const out = [
+    withBodies
+      ? 'Yamori: where these matches are (current code, read just now; "whole" means no need to re-read it):'
+      : 'Yamori: the functions these matches are in:',
+  ];
   let used = out[0]?.length ?? 0;
   let bodies = 0;
   for (const [position, group] of ranked.slice(0, MAX_UNITS).entries()) {
@@ -155,7 +166,7 @@ export function annotate(matches: Match[], { index, sourceOf, sent, budgetChars 
     const repeat = sent?.get(key) === sha;
     const head = `${key} ${unit.label} (${unit.kind}) · matches at ${group.lines.slice(0, 6).join(', ')}${group.lines.length > 6 ? ', …' : ''}`;
     const body =
-      !repeat && bodies < MAX_BODIES && size <= BODY_LINES && (group.definition || position < 2)
+      withBodies && !repeat && bodies < MAX_BODIES && size <= BODY_LINES && (group.definition || position < 2)
         ? text.map((line, i) => `${unit.start + i}  ${line}`).join('\n')
         : '';
     if (body && used + head.length + body.length + 20 <= budgetChars) {
@@ -171,7 +182,7 @@ export function annotate(matches: Match[], { index, sourceOf, sent, budgetChars 
     }
   }
   if (ranked.length > MAX_UNITS) out.push(`… and ${ranked.length - MAX_UNITS} more functions`);
-  return out.join('\n');
+  return out.length > 1 ? out.join('\n') : '';
 }
 
 export interface ReadRange {
@@ -189,7 +200,7 @@ const CALLEE_BODIES = 2;
 // function the read covered whole counts as seen, so no hook sends it again.
 export function aroundRead(
   ranges: ReadRange[],
-  { index, sourceOf, sent, budgetChars = 3000 }: AnnotateOptions,
+  { index, sourceOf, sent, budgetChars = 3000, calleeBodies = true }: AnnotateOptions,
 ): string {
   const inRead = (file: string, start: number, end: number) =>
     ranges.some((range) => range.file === file && range.from <= start && range.to >= end);
@@ -232,7 +243,7 @@ export function aroundRead(
   }
   let bodies = 0;
   for (const { unit } of [...callees.values()].sort((a, b) => b.count - a.count)) {
-    if (bodies >= CALLEE_BODIES) break;
+    if (!calleeBodies || bodies >= CALLEE_BODIES) break;
     const size = unit.end - unit.start + 1;
     if (size > CALLEE_BODY_LINES || unit.kind === 'class') continue;
     const key = `${unit.file}:${unit.start}-${unit.end}`;

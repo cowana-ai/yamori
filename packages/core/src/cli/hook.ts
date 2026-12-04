@@ -5,9 +5,19 @@
 //                     the functions the matches are in, the likeliest ones whole; after a
 //                     read (Claude's Read, or sed -n/cat/head/tail/nl in a shell): who
 //                     calls what was read and what it calls, short callees whole
+//                     after an edit (Claude's Edit/Write/MultiEdit, Codex's apply_patch):
+//                     nothing for the agent; the map hears which files changed, through
+//                     a background worker (stages/mark.ts), editor open or not
 // The agent's own tool call says what it is after, so Yamori answers then, with what it
 // would look up next; code it has already read or been sent is never sent again. Prints nothing when it has nothing to add, and never
 // fails the agent's step: errors go to stderr, exit code 0.
+// How much a session gets follows how the agent uses it (one rule for every agent; from
+// the transcripts of three benchmarks, scripts/bench-mcp/results/2026-12-03-hooks-*):
+// answers save when they stand in for the read the agent would do next, and cost when the
+// agent reads past them. So searches are answered in full until the agent reads code an
+// answer already sent; from then on, in that session, only names and lines. Reads get who
+// calls it and what it calls, no code. A session gets at most SESSION_BUDGET characters.
+// YAMORI_HOOK_RULES=old (benchmarks only): the earlier rules, every answer in full.
 import fs from 'node:fs';
 import path from 'node:path';
 import type { ReadRange } from '../codeindex/annotate.ts';
@@ -15,7 +25,33 @@ import type { ReadRange } from '../codeindex/annotate.ts';
 const GREP_BUDGET_CHARS = 5000;
 const GREP_COMMAND = /(^|[\s;|&(])(rg|grep|egrep|ag|ack|git\s+grep)\s/;
 const READ_COMMAND = /(^|[\s;|&(])(sed|cat|head|tail|nl|bat|less)\s/;
-const READ_BUDGET_CHARS = 3000;
+const READ_BUDGET_CHARS = 800;
+const OLD_READ_BUDGET_CHARS = 3000;
+const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'apply_patch']);
+// Characters of answers per session.
+export const SESSION_BUDGET = 6000;
+// A names-only answer: the functions' names and lines, no code.
+const NAMES_ONLY_CHARS = 500;
+const OLD_RULES = () => process.env.YAMORI_HOOK_RULES === 'old';
+// Session keys ('@' never clashes with file:lines keys): characters sent, whether the agent
+// read code an answer had sent, and which functions an answer sent whole.
+const CHARS = '@chars';
+const REREAD = '@reread';
+const SENT_WHOLE = '@whole:';
+
+// The files an edit tool changed: Claude's file_path (notebook_path), or the paths in a
+// Codex patch (*** Update File: / Add File: / Delete File: / Move to:).
+export function editedFiles(input: any): string[] {
+  const toolInput = input?.tool_input || {};
+  const out: string[] = [];
+  for (const key of ['file_path', 'notebook_path', 'path'])
+    if (typeof toolInput[key] === 'string') out.push(toolInput[key]);
+  for (const value of Object.values(toolInput))
+    if (typeof value === 'string')
+      for (const match of value.matchAll(/^\*\*\* (?:Update File|Add File|Delete File|Move to): (.+)$/gm))
+        out.push((match[1] as string).trim());
+  return [...new Set(out)];
+}
 
 async function readStdin(): Promise<string> {
   let text = '';
@@ -63,10 +99,35 @@ function filesNamed(command: string, cwd: string): string[] {
     });
 }
 
-function sessionStore(home: string, id: unknown) {
+// One hook call per session at a time: Codex runs shell commands side by side, and two
+// calls reading the session at once would both spend the same budget. A lock older than
+// 10 s is a crashed call's; after 3 s of waiting the call goes ahead anyway.
+async function lockSession(file: string | undefined): Promise<() => void> {
+  if (!file) return () => {};
+  const lock = `${file}.lock`;
+  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+  const deadline = Date.now() + 3000;
+  while (true) {
+    try {
+      fs.closeSync(fs.openSync(lock, 'wx', 0o600));
+      return () => fs.rmSync(lock, { force: true });
+    } catch {
+      try {
+        if (Date.now() - fs.statSync(lock).mtimeMs > 10_000) fs.rmSync(lock, { force: true });
+      } catch {
+        /* gone already */
+      }
+      if (Date.now() > deadline) return () => {};
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+  }
+}
+
+async function sessionStore(home: string, id: unknown) {
   const safe = typeof id === 'string' && /^[\w-]{1,100}$/.test(id) ? id : undefined;
   const dir = path.join(home, 'cache', 'hook-sessions');
   const file = safe ? path.join(dir, `${safe}.json`) : undefined;
+  const release = await lockSession(file);
   let sent = new Map<string, string>();
   if (file)
     try {
@@ -76,6 +137,7 @@ function sessionStore(home: string, id: unknown) {
     }
   return {
     sent,
+    release,
     save() {
       if (!file) return;
       try {
@@ -83,6 +145,7 @@ function sessionStore(home: string, id: unknown) {
         fs.writeFileSync(file, JSON.stringify(Object.fromEntries(sent)), { mode: 0o600 });
         // Sessions older than a day are dropped.
         for (const name of fs.readdirSync(dir)) {
+          if (name.endsWith('.lock')) continue;
           const other = path.join(dir, name);
           if (Date.now() - fs.statSync(other).mtimeMs > 86_400_000) fs.rmSync(other, { force: true });
         }
@@ -96,7 +159,17 @@ function sessionStore(home: string, id: unknown) {
 const reply = (event: string, context: string) =>
   `${JSON.stringify({ hookSpecificOutput: { hookEventName: event, additionalContext: context } })}\n`;
 
-export async function hookCommand(): Promise<number> {
+export async function hookCommand(argv: string[] = []): Promise<number> {
+  // The background worker an edit hook starts: `yamori hook --mark <root>`.
+  if (argv[0] === '--mark' && argv[1]) {
+    try {
+      const { runMarks } = await import('../stages/mark.ts');
+      await runMarks(argv[1]);
+    } catch (error) {
+      process.stderr.write(`yamori hook --mark: ${(error as Error)?.message ?? error}\n`);
+    }
+    return 0;
+  }
   let input: any;
   try {
     input = JSON.parse(await readStdin());
@@ -131,6 +204,32 @@ export async function hookCommand(): Promise<number> {
   if (event === 'PostToolUse') {
     const tool = String(input.tool_name || '');
     const command = String(input.tool_input?.command ?? '');
+    // An edit: queue its files for the map (a background worker does the rest) and leave.
+    if (EDIT_TOOLS.has(tool)) {
+      try {
+        const files = editedFiles(input);
+        if (!files.length) return 0;
+        const { findRoot } = await import('./project.ts');
+        const root = await findRoot(undefined, cwd);
+        const inside = files
+          .map((file) => {
+            let absolute = path.resolve(cwd, file);
+            try {
+              absolute = fs.realpathSync.native(absolute);
+            } catch {
+              /* a deleted file: as given */
+            }
+            return path.relative(root, absolute).split(path.sep).join('/');
+          })
+          .filter((rel) => rel && !rel.startsWith('..') && !path.isAbsolute(rel) && !rel.startsWith('.yamori/'));
+        const { queueMarks } = await import('../stages/mark.ts');
+        const started = queueMarks(root, inside);
+        log(0, `queued ${inside.length} for the map${started ? ', worker started' : ''}`);
+      } catch (error) {
+        log(0, `error: ${(error as Error)?.message ?? error}`);
+      }
+      return 0;
+    }
     const shell = tool === 'Bash' && (GREP_COMMAND.test(` ${command}`) || READ_COMMAND.test(` ${command}`));
     if (!(tool === 'Grep' || tool === 'Read' || shell)) {
       log(0, 'not a search or read');
@@ -145,22 +244,59 @@ export async function hookCommand(): Promise<number> {
     const { createNodeHost } = await import('../host/node-host.ts');
     const { homeDir } = await import('../paths.ts');
     const yamori = await openYamori({ root, source: 'cli', host: createNodeHost() });
-    const session = sessionStore(homeDir(), input.session_id);
+    const session = await sessionStore(homeDir(), input.session_id);
     try {
       const before = JSON.stringify([...session.sent]);
-      // Reads first: what the agent has just read counts as seen before a grep hint.
+      const old = OLD_RULES();
+      const spent = Number(session.sent.get(CHARS)) || 0;
+      const budget = old ? Number.POSITIVE_INFINITY : SESSION_BUDGET;
+      const left = () => Math.max(0, budget - spent - parts.join('').length);
+      // Reads first: what the agent has just read counts as seen before a grep hint (with
+      // the budget spent, the read is still marked seen: a budget of 0 says nothing).
       const tool = String(input.tool_name || '');
       const command = ` ${String(input.tool_input?.command ?? '')}`;
       const parts: string[] = [];
-      if (tool === 'Read' || (tool === 'Bash' && READ_COMMAND.test(command)))
-        parts.push(await readContext(yamori, input, { root, cwd, sent: session.sent }));
-      if (tool === 'Grep' || (tool === 'Bash' && GREP_COMMAND.test(command)))
-        parts.push(await grepContext(yamori, input, { root, cwd, sent: session.sent }));
+      const notes: string[] = [];
+      if (tool === 'Read' || (tool === 'Bash' && READ_COMMAND.test(command))) {
+        const read = await readContext(yamori, input, {
+          root,
+          cwd,
+          sent: session.sent,
+          budget: old ? OLD_READ_BUDGET_CHARS : Math.min(READ_BUDGET_CHARS, left()),
+          calleeBodies: old,
+        });
+        // The agent read code an answer had already sent: it reads past answers, so the
+        // rest of the session gets names only.
+        if (read.reread && !session.sent.has(REREAD)) {
+          session.sent.set(REREAD, '1');
+          notes.push('read what an answer sent: names only from now on');
+        }
+        parts.push(read.text);
+      }
+      if (tool === 'Grep' || (tool === 'Bash' && GREP_COMMAND.test(command))) {
+        const names = !old && session.sent.has(REREAD);
+        const whole = new Set(session.sent.keys());
+        const found = await grepContext(yamori, input, {
+          root,
+          cwd,
+          sent: session.sent,
+          budget: Math.min(names ? NAMES_ONLY_CHARS : GREP_BUDGET_CHARS, left()),
+          bodies: !names,
+        });
+        // What this answer sent whole (annotate records it in sent), to know a re-read.
+        for (const key of [...session.sent.keys()])
+          if (!whole.has(key) && !key.startsWith('@')) session.sent.set(`${SENT_WHOLE}${key}`, '1');
+        if (names) notes.push('names only');
+        parts.push(found);
+      }
       const text = parts.filter(Boolean).join('\n\n');
-      log(text.length);
+      if (text) session.sent.set(CHARS, String(spent + text.length));
+      if (!text && spent >= budget) notes.push('session budget spent');
+      log(text.length, notes.join('; '));
       if (text) process.stdout.write(reply(event, text));
       if (text || JSON.stringify([...session.sent]) !== before) session.save();
     } finally {
+      session.release();
       await yamori.close();
     }
   } catch (error) {
@@ -232,25 +368,46 @@ export function readRanges(input: any, root: string, cwd: string, lengthOf: (fil
   return out;
 }
 
+// A read's answer, and whether it covered code a search answer had sent whole.
 async function readContext(
   yamori: any,
   input: any,
-  { root, cwd, sent }: { root: string; cwd: string; sent: Map<string, string> },
-): Promise<string> {
+  {
+    root,
+    cwd,
+    sent,
+    budget,
+    calleeBodies,
+  }: { root: string; cwd: string; sent: Map<string, string>; budget: number; calleeBodies: boolean },
+): Promise<{ text: string; reread: boolean }> {
   const { aroundRead } = await import('../codeindex/annotate.ts');
   const index = await yamori.project.codeIndex?.();
-  if (!index) return '';
+  if (!index) return { text: '', reread: false };
   const sourceOf = reader(root);
   const ranges = readRanges(input, root, cwd, (file) => sourceOf(file)?.length ?? 0);
-  if (!ranges.length) return '';
-  return aroundRead(ranges, { index, sourceOf, sent, budgetChars: READ_BUDGET_CHARS });
+  if (!ranges.length) return { text: '', reread: false };
+  const reread = [...sent.keys()].some((key) => {
+    const match = key.startsWith(SENT_WHOLE) ? /^(.*):(\d+)-(\d+)$/.exec(key.slice(SENT_WHOLE.length)) : null;
+    return (
+      !!match &&
+      ranges.some((range) => range.file === match[1] && range.from <= Number(match[3]) && range.to >= Number(match[2]))
+    );
+  });
+  return { text: aroundRead(ranges, { index, sourceOf, sent, budgetChars: budget, calleeBodies }), reread };
 }
 
 async function grepContext(
   yamori: any,
   input: any,
-  { root, cwd, sent }: { root: string; cwd: string; sent: Map<string, string> },
+  {
+    root,
+    cwd,
+    sent,
+    budget,
+    bodies,
+  }: { root: string; cwd: string; sent: Map<string, string>; budget: number; bodies: boolean },
 ): Promise<string> {
+  if (budget <= 0) return '';
   const { annotate, filesIn, matchesIn, searchFiles } = await import('../codeindex/annotate.ts');
   // The index, current (the same refresh find runs).
   const index = await yamori.project.codeIndex?.();
@@ -286,5 +443,5 @@ async function grepContext(
     if (pattern && files.length) matches = searchFiles([...new Set(files)], String(pattern), ignoreCase, sourceOf);
   }
   if (!matches.length) return '';
-  return annotate(matches, { index, sourceOf, sent, budgetChars: GREP_BUDGET_CHARS });
+  return annotate(matches, { index, sourceOf, sent, budgetChars: budget, bodies });
 }

@@ -177,7 +177,7 @@ module.exports = function agentSessions({ vscode, os, engine, connectionOptions,
     // Yamori's grep and read hooks go in with the server unless yamori.agentHooks is off.
     const withHooks = api.workspace?.getConfiguration?.('yamori')?.get?.('agentHooks', true) !== false;
     const hooksLine = withHooks
-      ? ' It also adds Yamori\'s hooks to ~/.claude/settings.json and ~/.codex/hooks.json, next to your own: after each search or read, your agent gets the functions involved, who calls them and what they call, so it needs fewer steps (Codex asks you to trust a new hook once, in /hooks; turn this off with the yamori.agentHooks setting).'
+      ? ' It also adds Yamori\'s hooks to ~/.claude/settings.json and ~/.codex/hooks.json, next to your own: after each search or read, your agent gets the functions involved, who calls them and what they call, so it needs fewer steps, and after each edit the map catches up (Codex asks you to trust a new hook once, in /hooks; turn this off with the yamori.agentHooks setting).'
       : '';
     const choice = await api.window.showWarningMessage(disconnect ? 'Remove Yamori\'s knowledge server and hooks from your Claude Code and Codex?' : 'Add Yamori to your own Claude Code and Codex sessions?\n\nThey can then look up the project map, your stages and their notes, and Yamori\'s pseudocode, and save pseudocode for files that have none, so you see it in Yamori without generating it. This registers the server (claude mcp add, codex mcp add, and the yamori entry in ~/.cursor/mcp.json when Cursor is installed).' + hooksLine + ' Your instruction files are not changed.', { modal: true }, action);
     if (choice !== action) return;

@@ -11,12 +11,22 @@ import { fsWatcher } from '../host/watcher.ts';
 import project from '../project/graph.cjs';
 import { STORE_FILES } from '../shared/constants.ts';
 import { dbPath, openStageDb } from '../stages/db.ts';
+import {
+  type DraftedStep,
+  draftedSteps,
+  markAsked,
+  placeStep,
+  settleDraft,
+  type UnplacedStep,
+  unplacedSteps,
+} from '../stages/drafted.ts';
 import * as stages from '../stages/generate.ts';
 import * as mapApi from '../stages/map-api.ts';
 import { Vault } from '../stages/vault.ts';
 import { describeChange } from './diff.ts';
 import { type DraftCard, draftTask } from './draft.ts';
 import { type Candidate, hasAgentCard, rankCandidates, syncUpgrades } from './drafts.ts';
+import { placeTask } from './place-step.ts';
 import { callersOf, callSites, definitionsOf, endOf, functionContext, readLines, startOf } from './prefill.ts';
 import {
   changeContext,
@@ -29,6 +39,7 @@ import {
 } from './questions.ts';
 import { type Activity, AgentQueue, type QueueDeps } from './queue.ts';
 import { AgentRuntime, type RuntimeDeps, type WatchSettings } from './service.ts';
+import { stepTextTask } from './step-text.ts';
 import { WatchStore } from './store.ts';
 import { inProcessTools, type ToolHost } from './tools.ts';
 import { changeText, digestOf, patchTask, pinnedSentences, symbolChanges } from './trust.ts';
@@ -45,6 +56,9 @@ const readJson = (file: string): Json => {
 export const DRAFT_TOOLS = ['read_source', 'find_symbol', 'file_info', 'get_pseudocode', 'tests_for'] as const;
 export const PATCH_TOOLS = ['read_source', 'get_pseudocode', 'file_info', 'tests_for'] as const;
 export const CHECK_TOOLS = ['read_source', 'tests_for', 'get_pseudocode', 'file_info'] as const;
+// Wording or placing a drafted step needs no tools: its code, its caller's text and the
+// stages are given.
+export const STEP_TOOLS = [] as const;
 // Saves under these never count (dependencies, VCS, Yamori's own folder, build output).
 const IGNORED =
   /(?:^|[\\/])(?:node_modules|\.git|\.yamori|__pycache__|\.venv|venv|dist|build|out|\.next|coverage)(?:[\\/]|$)/;
@@ -240,6 +254,116 @@ export class Watcher {
       },
     });
   }
+  // Queue the local model's words for a step that joined the map with a draft (reconcile
+  // growth, stages/drafted.ts). Lite leaves the draft. The words land only if the step
+  // still shows its draft then: never over founder text or a refresh's.
+  rewriteStep(step: DraftedStep): boolean {
+    if (this.lite !== false) return false;
+    const file = dbPath(this.root);
+    if (!fs.existsSync(file)) return false;
+    const { part, symbol } = step;
+    return this.queue.enqueue({
+      key: `step:${part}|${step.file}#${symbol}`,
+      kind: 'step',
+      where: step.stageName,
+      target: `${symbol}()`,
+      file: step.file,
+      ...(step.line_start ? { line: step.line_start } : {}),
+      ...(step.line_end ? { end: step.line_end } : {}),
+      place: { part, stage: step.stage },
+      doing: `Wording the step for ${symbol}()`,
+      skipped: `Left the drafted step for ${symbol}()`,
+      tools: STEP_TOOLS,
+      task: () => {
+        // The code and the caller's words as they are now.
+        const now = draftedSteps(openStageDb(file)).find(
+          (item) => item.part === part && item.file === step.file && item.symbol === symbol,
+        );
+        const current = now ?? step;
+        const def = definitionsOf(this.graph(), step.file).find((item) => item.name === symbol);
+        const start = def ? startOf(def) : (current.line_start ?? 1);
+        const end = def ? endOf(def) : (current.line_end ?? start);
+        return stepTextTask({
+          file: step.file,
+          symbol,
+          source: (readLines(this.root, step.file) ?? []).slice(start - 1, end),
+          start,
+          draft: current.what,
+          stageName: current.stageName,
+          ...(current.callerWhat ? { callerWhat: current.callerWhat } : {}),
+        });
+      },
+      persist: (what) => {
+        if (!settleDraft(openStageDb(file), part, step.file, symbol, what)) return undefined;
+        this.onChange();
+        return `Worded the step for ${symbol}()`;
+      },
+    });
+  }
+  // Once its words are settled, ask the local model which stage such a step belongs in.
+  // Another stage becomes a question on the map ("Move … from Act to Report?"): the step
+  // moves only when the founder says yes (controller.ts, answerMove). Checked once; a
+  // founder who keeps dismissing these quiets them (Questions.quiet).
+  placeStepFor(step: UnplacedStep): boolean {
+    if (this.lite !== false) return false;
+    const file = dbPath(this.root);
+    if (!fs.existsSync(file)) return false;
+    const { part, symbol } = step;
+    return this.queue.enqueue({
+      key: `place:${part}|${step.file}#${symbol}`,
+      kind: 'place',
+      where: step.stageName,
+      target: `${symbol}()`,
+      file: step.file,
+      ...(step.line_start ? { line: step.line_start } : {}),
+      ...(step.line_end ? { end: step.line_end } : {}),
+      place: { part, stage: step.stage },
+      doing: `Checking which stage ${symbol}() belongs in`,
+      skipped: `Left ${symbol}() in ${step.stageName}`,
+      tools: STEP_TOOLS,
+      task: () => {
+        // The stages as they are now.
+        const current =
+          unplacedSteps(openStageDb(file)).find(
+            (item) => item.part === part && item.file === step.file && item.symbol === symbol,
+          ) ?? step;
+        const def = definitionsOf(this.graph(), step.file).find((item) => item.name === symbol);
+        const start = def ? startOf(def) : (current.line_start ?? 1);
+        const end = def ? endOf(def) : (current.line_end ?? start);
+        return placeTask(current, (readLines(this.root, step.file) ?? []).slice(start - 1, end), start);
+      },
+      persist: (placement) => {
+        const db = openStageDb(file);
+        const stays = () => {
+          placeStep(db, part, step.file, symbol, undefined);
+          return `${symbol}() stays in ${step.stageName}`;
+        };
+        if (placement.stage === step.stage) return stays();
+        const toName = db.stage(part, placement.stage)?.name ?? placement.stage;
+        const id = this.questions.add({
+          kind: 'stage-move',
+          key: `move:${part}|${step.file}#${symbol}`,
+          names: [symbol],
+          facts: placement.reason,
+          template: `Move “${step.what}” from ${step.stageName} to ${toName}?`,
+          place: {
+            part,
+            stage: step.stage,
+            file: step.file,
+            ...(step.line_start ? { line: step.line_start } : {}),
+            symbol,
+            to: placement.stage,
+            after: placement.after,
+          },
+        });
+        // Quiet, or asked and dismissed lately: it stays.
+        if (!id) return stays();
+        markAsked(db, part, step.file, symbol);
+        this.mapChanged();
+        return `Asked whether ${symbol}() belongs in ${toName}`;
+      },
+    });
+  }
   // Turned on: say so in the store (the MCP server and the map read it), and watch saves
   // and commits. A heartbeat keeps "on" honest if the editor quits without stopping.
   start(options: Pick<WatcherOptions, 'watch' | 'watcher'> & { drafts?: boolean } = {}): Promise<void> {
@@ -250,10 +374,8 @@ export class Watcher {
     void this.runtime.runtime().then((runtime) => {
       this.lite = runtime.kind === 'lite';
       this.db.setState('mode', runtime.kind);
-      if (options.drafts !== false && !this.lite) {
-        this.idleTimer = setTimeout(() => void this.idleWork(), this.idleMs);
-        this.idleTimer.unref?.();
-      }
+      this.idleOn = options.drafts !== false;
+      this.wake();
     });
     const baselined = this.baseline().catch(() => undefined);
     // A map made before step code gets its baseline from files that have not changed.
@@ -423,6 +545,8 @@ export class Watcher {
     }
     if (touched.length && stageDb) stageDb.bumpRev();
     if (touched.length || stale.size) this.onChange();
+    // A save may grow the map (reconcile adds drafted steps): look again once things settle.
+    if (touched.length) this.wake();
     for (const target of stale.values()) await this.patchStage(target.part, target.stage, files);
     if (stageDb) for (const rel of files) await this.askAboutChanges(stageDb, rel);
     return { touched, stale: [...stale.values()] };
@@ -653,11 +777,44 @@ export class Watcher {
   private focusFile?: string;
   private picks: number[] = [];
   private idleTimer?: ReturnType<typeof setTimeout>;
-  async idleWork(): Promise<Candidate | undefined> {
+  private idleOn = false;
+  // Idle work in idleMs (again), when it is on and a model is set up.
+  private wake(): void {
+    if (!this.idleOn || this.stopped || this.lite !== false) return;
+    clearTimeout(this.idleTimer);
+    this.idleTimer = setTimeout(() => void this.idleWork(), this.idleMs);
+    this.idleTimer.unref?.();
+  }
+  // Drafted map steps come first (they show on the map): wording, then placing. One the
+  // model gave up on waits a day. Shares the hourly budget with card drafts.
+  private mapStep(
+    now: number,
+  ): { step: DraftedStep; kind: 'step' } | { step: UnplacedStep; kind: 'place' } | undefined {
+    const file = dbPath(this.root);
+    if (!fs.existsSync(file)) return undefined;
+    const fresh = (kind: string, step: DraftedStep) =>
+      !this.db.skippedSince(`${kind}:${step.part}|${step.file}#${step.symbol}`, now - 24 * 3600_000);
+    try {
+      const db = openStageDb(file);
+      const word = draftedSteps(db).find((step) => fresh('step', step));
+      if (word) return { step: word, kind: 'step' };
+      const place = unplacedSteps(db).find((step) => fresh('place', step));
+      return place ? { step: place, kind: 'place' } : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+  async idleWork(): Promise<Candidate | (DraftedStep & { kind: 'step' | 'place' }) | undefined> {
     if (this.stopped || this.lite !== false || this.queue.size) return undefined;
     const now = Date.now();
     this.picks = this.picks.filter((at) => now - at < 3600_000);
     if (this.picks.length >= 30) return undefined;
+    const work = this.mapStep(now);
+    if (work && (work.kind === 'step' ? this.rewriteStep(work.step) : this.placeStepFor(work.step))) {
+      this.picks.push(now);
+      void this.queue.idle().then(() => this.wake());
+      return { ...work.step, kind: work.kind };
+    }
     this.upgrades();
     const [pick] = rankCandidates({
       graph: this.graph(),
@@ -671,11 +828,7 @@ export class Watcher {
     const queued = this.draftFunction(pick.file, pick.symbol);
     if (!queued) return undefined;
     this.picks.push(now);
-    void this.queue.idle().then(() => {
-      clearTimeout(this.idleTimer);
-      this.idleTimer = setTimeout(() => void this.idleWork(), this.idleMs);
-      this.idleTimer.unref?.();
-    });
+    void this.queue.idle().then(() => this.wake());
     return pick;
   }
   idleMs = 20_000;
@@ -687,6 +840,8 @@ export class Watcher {
     void this.runtime.runtime().then((runtime) => {
       this.lite = runtime.kind === 'lite';
       this.db.setState('mode', runtime.kind);
+      // A model set up now: idle work starts (lite: wake does nothing).
+      this.wake();
     });
   }
   get currentSettings(): WatchSettings {

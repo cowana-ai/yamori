@@ -94,12 +94,12 @@ test('connecting adds the grep and read hooks next to the user’s own; disconne
     assert.equal(claude.model, 'opus');
     assert.deepEqual(claude.hooks.PostToolUse[0], mine);
     assert.deepEqual(claude.hooks.PostToolUse[1], {
-      matcher: 'Grep|Read|Bash',
+      matcher: 'Grep|Read|Bash|Edit|Write|MultiEdit|NotebookEdit',
       hooks: [{ type: 'command', command, timeout: 30 }],
     });
     assert.equal(claude.hooks.PostToolUse.length, 2, 'the early hook is gone');
     const codex = JSON.parse(fs.readFileSync(path.join(home, '.codex', 'hooks.json'), 'utf8'));
-    assert.equal(codex.hooks.PostToolUse[0].matcher, '^Bash$');
+    assert.equal(codex.hooks.PostToolUse[0].matcher, '^(Bash|apply_patch|Edit|Write)$');
 
     // Connecting again changes nothing (no second entry).
     assert.deepEqual(await applyInstall(plan, { run, hooks: { command }, only: ['claude'] }), [

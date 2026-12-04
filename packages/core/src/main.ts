@@ -43,7 +43,7 @@ export async function run(argv: string[]): Promise<void> {
   }
   if (command === 'hook' && !help) {
     const { hookCommand } = await import('./cli/hook.ts');
-    process.exitCode = await hookCommand();
+    process.exitCode = await hookCommand(argv.slice(1));
     return;
   }
   const { runCli } = await import('./cli/program.ts');

@@ -50,6 +50,11 @@ committed because they quote the projects' code.
   `yamori mcp`, the way agents start it. Free.
 - `find-eval.mjs`: recall and sufficiency of `find` answers on the tasks, or on the queries
   agents sent (`--agent-queries`). Free.
+- `analyze.mjs <dir> --judge <dir>/judge.json`: for a two-arm folder (default without vs
+  hooks), each arm's median and IQR of cost, priced tokens, tokens, time and tool calls,
+  judged correctness with a Wilson interval, and the paired change with a bootstrap interval
+  over tasks; per agent, for the smaller repos and Django apart. Pair it with run.js
+  `--order shuffle --seed n` (random, interleaved order) and `--budget <usd>` (a spend cap).
 - `compare.mjs <dir>[=label] …`: paired comparison of run.js result folders (a folder's
   `with` arm can be relabelled, e.g. to compare two servers): tokens, priced tokens, Claude
   cost, time and tool calls against `without`, per agent and project size.

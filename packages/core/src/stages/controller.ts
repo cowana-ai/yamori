@@ -16,6 +16,7 @@ import * as mapApi from './map-api.ts';
 import { trustSummary, watcherState } from '../watch/trust.ts';
 import { WatchStore } from '../watch/store.ts';
 import { Questions } from '../watch/questions.ts';
+import { answerMove } from './drafted.ts';
 import { syncUpgrades } from '../watch/drafts.ts';
 import { writeProjectConfig, readProjectConfig } from '../config/user-config.ts';
 import * as review from './review.ts';
@@ -29,6 +30,7 @@ import { fsWatcher, NOTHING } from '../host/watcher.ts';
 import { patchBlocks } from '../project/patch-blocks.ts';
 import project from '../project/graph.cjs';
 import * as branches from './branch.ts';
+import { gitRenames, reconcileMap, triageStale } from './reconcile.ts';
 
 // ui: the editor's questions and navigation (host Ui); trust: workspace trust;
 // watcher: file watching (host WatcherFactory). The VS Code adapters supply all three.
@@ -230,7 +232,7 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
   };
   // The local agent's trust marks (yamori.watcher): only while a watcher is on.
   const questionsFor = (item: any, db: any) => { const store = watchStoreFor(item, db); return store ? (item.questions ||= new Questions(store.db)) : undefined; };
-  const watchShell = (item: any, db: any) => { try { if (!db || !watcherState(db).on) return {}; const state = watcherState(db), questions = questionsFor(item, db); return { watcher: { mode: state.mode || 'lite' }, trust: trustSummary(db), ...(questions ? { questions: questions.open().map((row: any) => ({ id: row.id, kind: row.kind, text: row.text, place: row.place, phrased: row.phrased })) } : {}) }; } catch { return {}; } };
+  const watchShell = (item: any, db: any) => { try { if (!db || !watcherState(db).on) return {}; const state = watcherState(db), questions = questionsFor(item, db); return { watcher: { mode: state.mode || 'lite' }, trust: trustSummary(db), ...(questions ? { questions: questions.open().map((row: any) => ({ id: row.id, kind: row.kind, text: row.text, place: row.place, phrased: row.phrased, ...(row.kind === 'stage-move' && row.facts ? { facts: row.facts } : {}) })) } : {}) }; } catch { return {}; } };
   const binsLayout = (item: any) => { try { return layoutsFor(item).bins || {}; } catch { return {}; } };
   // The panel's current plan (Plan tab, or the agent's plan mode), and a short signature of
   // it: the bins map asks for map/plan again when it moves.
@@ -452,6 +454,44 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
       stages.fileChanged(db, file, record.hash, stages.codeOf(record, text));
     }
   }
+  // The map made true to the code with no model call (stages/reconcile.ts): steps follow
+  // their functions within and across files, gone files leave, and functions a mapped step
+  // newly calls are queued for the next update. `files`: after a save, only growth from
+  // those files is looked for, and git is not asked about renames (the last answer is reused).
+  async function reconcile(item: any, files?: string[]) {
+    const db = dbFor(item, false), graph = item.entry.graph;
+    if (!db || !graph || db.readOnly) return undefined;
+    if (!files) {
+      const renames = new Map<string, string>();
+      for (const base of new Set(db.workflows().map((workflow: any) => workflow.base_sha).filter(Boolean)))
+        for (const [from, to] of await gitRenames(item.root, base as string)) renames.set(from, to);
+      item.renames = renames;
+    }
+    // A file's text at a base commit, read once per map session (git, no model).
+    const atBase = (item.atBase ||= new Map<string, Promise<string | undefined>>());
+    const existedAtBase = async (workflowId: string, file: string, symbol: string) => {
+      const base = db.workflow(workflowId)?.base_sha;
+      if (!base || !map.readAtCommit) return true;
+      const key = base + ':' + file;
+      if (!atBase.has(key)) atBase.set(key, map.readAtCommit(item.entry, base, file).catch(() => undefined));
+      const text = await atBase.get(key);
+      if (typeof text !== 'string') return false;
+      const found = map.findDefinition ? await map.findDefinition(file, text, symbol).catch(() => undefined) : undefined;
+      return found ? true : new RegExp('(?:def|function|class|func)\\s+' + symbol.replace(/[$]/g, '\\$') + '\\b').test(text);
+    };
+    try {
+      const readText = (file: string) => textOf(item, file);
+      const result = await reconcileMap({
+        db, graph, explanations: item.entry.explanations, readText, exists: (file: string) => fs.existsSync(path.join(item.root, file)),
+        renames: item.renames || new Map(), existedAtBase, ...(files ? { files: new Set(files) } : {}),
+      });
+      // Stages whose code changed only in comments or names: current again, no model.
+      const triaged = triageStale({ db, graph, readText });
+      const stale = result.stale.filter((id: string) => db.staleStages(id).length);
+      if (stale.length) queueAuto(item, stale);
+      return { ...result, stale, cleared: triaged.cleared };
+    } catch { return undefined; }
+  }
   // A pending change you have committed since it was recorded is kept: approved, with
   // "Committed in abc1234" as its note. Its files must read the same on disk as at HEAD,
   // and HEAD must have moved on from the commit it was recorded at (a descendant of it,
@@ -514,6 +554,10 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
     if (stageId) item.open = stageId;
     // A map made before step code gets its baseline from files that have not changed.
     try { const db = dbFor(item, false); if (db && entry.graph) stages.backfillStepCode(db, entry.graph); } catch { /* Marks fall back to whole files. */ }
+    // Follow moved functions, then mark what changed while the map was closed (an agent
+    // or git working with the editor shut), so no change waits for the next save.
+    await reconcile(item);
+    try { markChanged(item); } catch { /* The next save marks it. */ }
     // Parts already marked when the map opens are updated in the background too.
     try {
       const db = dbFor(item, false), stale = db ? db.workflows().map((part: any) => part.id).filter((id: any) => db.staleStages(id).length) : [];
@@ -875,13 +919,17 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
       case 'steerDiff': { const file = item.steer?.preview?.files.find((entry: any) => entry.file === message.file); if (file) await map.openProposed(item.entry, file.file, file.after, item.steer.preview.summary); break; }
       case 'handToAgent': handToAgent(item, message.intent, message.targets); break;
       // A question from the local agent: yes (intended), ask (typed into your agent's
-      // prompt with what Yamori noticed), or dismiss.
+      // prompt with what Yamori noticed), or dismiss. A suggested stage move: yes moves the
+      // step (if it is still as it was), dismiss keeps it where it is.
       case 'watchQuestion': {
         const questions = questionsFor(item, db());
         const action = message.action;
         if (!questions || !['yes', 'ask', 'dismiss'].includes(action)) break;
+        const move = questions.get(Number(message.id))?.kind === 'stage-move';
+        if (move && action === 'ask') break;
         const row = questions.settle(Number(message.id), action);
         if (!row) break;
+        if (move) answerMove(db(), row.place, action);
         db().bumpRev();
         if (action === 'ask') await map.openAgentSession?.(item.entry, { prefill: `${row.text} (Yamori noticed: ${row.facts})`.slice(0, 300) })?.catch(() => {});
         break;
@@ -972,6 +1020,7 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
   }
   async function updateChanged(item: any, { trigger, stageId, signal, workflows, quiet = false }: any = {}) {
     const db = dbFor(item), entry = item.entry;
+    await reconcile(item);
     markChanged(item);
     const targets = workflows || db.workflows().map((workflow: any) => workflow.id).filter((id: any) => db.staleStages(id).length);
     if (!targets.length) { sync(item); item.notice = 'Everything is up to date: no code changed since the last update.' + syncLine(item); return { calls: 0 }; }
@@ -1035,6 +1084,11 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
     sync(item);
     post(item);
     if (signal.aborted) return;
+    // Lines, moves, functions a step in these files newly calls, and stages whose change
+    // was only comments or names (no git, no model).
+    const reconciled = await reconcile(item, files);
+    for (const id of reconciled?.stale || []) affected.add(id);
+    for (const id of [...affected]) if (!db.staleStages(id as string).length) affected.delete(id);
     for (const file of files) if (pseudocodeDue(item, file)) item.auto.files.add(file);
     if (!affected.size && !item.auto.files.size) return;
     queueAuto(item, [...affected] as string[]);

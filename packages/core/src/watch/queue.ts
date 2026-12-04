@@ -25,7 +25,9 @@ import type { WatchStore } from './store.ts';
 import type { ToolHost } from './tools.ts';
 
 export const MAX_ATTEMPTS = 3;
-export type ItemKind = 'patch' | 'draft' | 'improve' | 'mst' | 'check' | 'survivors';
+// step: a map step's drafted text, worded by the local model (step-text.ts); place: which
+// stage such a step belongs in (place-step.ts).
+export type ItemKind = 'patch' | 'draft' | 'step' | 'place' | 'improve' | 'mst' | 'check' | 'survivors';
 // The status words (§6): words only, hidden when quiet.
 export type ActivityWord = 'Thinking' | 'Reading' | 'Drafting' | 'Checking' | 'Giving up';
 
@@ -93,7 +95,7 @@ export function stepWords(name: string, args: Record<string, unknown>): string {
 }
 
 const answerWord = (kind: ItemKind): ActivityWord =>
-  kind === 'check' || kind === 'survivors' ? 'Checking' : 'Drafting';
+  kind === 'check' || kind === 'survivors' || kind === 'place' ? 'Checking' : 'Drafting';
 
 // The chat function for a runtime: Ollama's /api/chat, or OpenAI-compatible /v1.
 export function chatFor(runtime: Runtime, url: string): Chat {

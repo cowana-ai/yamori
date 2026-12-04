@@ -2,7 +2,8 @@
 // `yamori hook` (src/cli/hook.ts): Yamori in Claude Code's and Codex's own loop. After
 // a grep, the functions it hit; after a read, who calls it and what it calls.
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import test from 'node:test';
@@ -73,7 +74,7 @@ test('yamori hook says, after a grep, the functions it hit, and after a read, th
     });
     assert.match(again.additionalContext, /already sent whole in this session/);
 
-    // After a read: who calls what was read, what it calls, short callees whole.
+    // After a read: who calls what was read and what it calls, by name.
     const read = hook({
       hook_event_name: 'PostToolUse',
       session_id: 's3',
@@ -85,7 +86,7 @@ test('yamori hook says, after a grep, the functions it hit, and after a read, th
       read.additionalContext,
       /agent\/actor\.py:4-5 act · called from main\.py:\d+ \(run_agent\) · calls run_step \(agent\/actor\.py:8-9\)/,
     );
-    assert.match(read.additionalContext, /agent\/actor\.py:8-9 run_step · whole:/);
+    assert.doesNotMatch(read.additionalContext, /whole:/, 'callers and callees by name, no code');
     // A shell read in the same session: what it covers was already sent.
     const sed = hook({
       hook_event_name: 'PostToolUse',
@@ -130,4 +131,77 @@ test('yamori hook install adds its entries next to the user’s own, once, and r
   assert.equal(once.hooks.PostToolUse[1].hooks[0].command, command);
   assert.equal(withHooks({}, 'codex', ['grep'], command).hooks.PostToolUse[0].matcher, '^Bash$');
   assert.deepEqual(withHooks(once, 'claude', [], command, true), mine);
+});
+
+test('searches are answered in full until the agent reads code an answer sent; then names only; reads get names, no code', {
+  skip,
+}, async () => {
+  const ctx = await mapped();
+  const run = (session: string, input: Record<string, unknown>, env: Record<string, string> = {}) =>
+    new Promise<string>((resolve) => {
+      const child = spawn(process.execPath, [BIN, 'hook'], {
+        env: { ...process.env, YAMORI_HOME: ctx.home, HOME: ctx.home, ...env },
+        cwd: ctx.root,
+      });
+      let out = '';
+      child.stdout.on('data', (chunk) => (out += chunk));
+      child.on('close', () => resolve(out.trim() ? String(JSON.parse(out).hookSpecificOutput.additionalContext) : ''));
+      child.stdin.end(JSON.stringify({ cwd: ctx.root, session_id: session, hook_event_name: 'PostToolUse', ...input }));
+    });
+  const search = (command: string, response: string) => ({
+    tool_name: 'Bash',
+    tool_input: { command },
+    tool_response: response,
+  });
+  const read = (file: string, from: number, to: number) => ({
+    tool_name: 'Bash',
+    tool_input: { command: `sed -n '${from},${to}p' ${file}` },
+    tool_response: '...',
+  });
+  const act = search("rg -n 'def act' agent/actor.py", '4:def act(steps):');
+  const evaluate = search("rg -n 'def evaluate' agent/evaluator.py", '4:def evaluate(results):');
+  const plan = search("rg -n 'def plan' agent/planner.py", '4:def plan(goal):');
+  try {
+    // An agent that uses the answers: every search in full.
+    assert.match(await run('uses', act), /act \(function\) · matches at 4 · whole:/);
+    assert.match(await run('uses', read('agent/evaluator.py', 1, 3)), /^$|called from|calls/, 'a read elsewhere');
+    assert.match(await run('uses', evaluate), /evaluate \(function\) · matches at 4 · whole:/, 'still in full');
+
+    // An agent that reads past them: after it reads code an answer sent, names only.
+    assert.match(await run('past', act), /whole:/);
+    await run('past', read('agent/actor.py', 4, 5));
+    const later = await run('past', evaluate);
+    assert.match(later, /^Yamori: the functions these matches are in:\nagent\/evaluator\.py:\d+-\d+ evaluate/);
+    assert.doesNotMatch(later, /whole:/);
+    assert.ok(later.length <= 500);
+    assert.doesNotMatch(await run('past', plan), /whole:/, 'for the rest of the session');
+
+    // A read: who calls it and what it calls, by name, no code.
+    const around = await run('read', read('agent/actor.py', 4, 5));
+    assert.match(around, /act · called from main\.py:\d+ \(run_agent\) · calls run_step/);
+    assert.doesNotMatch(around, /whole:/);
+    assert.ok(around.length <= 800);
+
+    // The earlier rules (benchmarks): reads get callee code, re-reads change nothing.
+    const old = { YAMORI_HOOK_RULES: 'old' };
+    assert.match(await run('old-read', read('agent/actor.py', 4, 5), old), /run_step · whole:/);
+    await run('old', act, old);
+    await run('old', read('agent/actor.py', 4, 5), old);
+    assert.match(await run('old', evaluate, old), /whole:/);
+
+    // Calls at the same moment (Codex runs commands side by side) don't lose each other's
+    // count: the session's total is every answer's length.
+    const together = await Promise.all([act, evaluate, plan].map((input) => run('together', input)));
+    const saved = JSON.parse(fs.readFileSync(path.join(ctx.home, 'cache', 'hook-sessions', 'together.json'), 'utf8'));
+    assert.equal(
+      Number(saved['@chars']),
+      together.reduce((sum, text) => sum + text.length, 0),
+    );
+
+    // Over the session's budget: quiet.
+    fs.writeFileSync(path.join(ctx.home, 'cache', 'hook-sessions', 'spent.json'), JSON.stringify({ '@chars': '6000' }));
+    assert.equal(await run('spent', act), '');
+  } finally {
+    ctx.cleanup();
+  }
 });

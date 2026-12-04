@@ -572,7 +572,11 @@ const TWO_COMMITS = {
   files: [{ path: 'train.py', status: 'M', onMap: true, commits: ['bcd2345', 'abc1234'], added: [[1, 8], [21, 28], [40, 44]], defs: [
     { name: 'fn0_0', start: 1, end: 8, state: 'changed', commits: ['abc1234'] }, { name: 'fn0_2', start: 21, end: 28, state: 'new', commits: ['bcd2345'] }, { name: 'helper', start: 40, end: 44, state: 'new', commits: ['working'] }] },
   { path: 'model.py', status: 'M', onMap: true, commits: ['abc1234'], added: [[12, 12]], defs: [{ name: 'fn0_1', start: 11, end: 18, state: 'changed', commits: ['abc1234'] }] },
-  { path: 'extra/new.py', status: 'A', onMap: false, commits: ['working'], added: [[1, 5]], defs: [] }],
+  { path: 'extra/new.py', status: 'A', onMap: false, commits: ['working'], added: [[1, 5]], defs: [] },
+  // Never on the map: counted apart, not listed as missing.
+  { path: 'README.md', status: 'M', onMap: false, commits: ['working'], added: [[1, 2]], defs: [] },
+  { path: 'tests/test_train.py', status: 'M', onMap: false, commits: ['working'], added: [[1, 2]], defs: [] },
+  { path: 'docs/guide.md', status: 'A', onMap: false, commits: ['working'], added: [[1, 2]], defs: [] }],
 };
 
 test('Branch: the side panel lists what changed on the map by job and stage (a click goes there), the commits (a click shows only what one touched), and what is not on the map', async () => {
@@ -591,6 +595,8 @@ test('Branch: the side panel lists what changed on the map by job and stage (a c
     assert.match(text(panel()), /On the map.*Job 0.*3 steps.*Stage 0.*Step 0 of stage 0.*edited.*Step 1 of stage 0.*edited.*Step 2 of stage 0.*new/);
     assert.match(text(panel()), /Commits · newest first.*bcd2345 Add the second step.*abc1234 Speed up the first step/);
     assert.match(text(panel()), /Not on the map yet · 2.*extra\/new\.py.*new.*helper\(\) · train\.py.*new/);
+    assert.doesNotMatch(text(panel()), /README\.md|test_train\.py/, 'docs and tests are not listed as missing from the map');
+    assert.match(text(panel()), /Also changed, not part of the map: 2 docs, 1 test\./);
     // A commit: only what it touched, on the map and in the panel.
     click(panel().querySelectorAll('button').find(node => node.dataset.short === 'bcd2345'));
     assert.match(text(ctx.root.querySelector('.bn-branch-bar')), /Only bcd2345\s*show all/);
@@ -1478,6 +1484,21 @@ test('questions from the local agent: a stack of at most 3 that flows in word by
     assert.deepEqual(ctx.probe().path, ['job:j0', 'stage:j0s1'], 'a question takes you to its place');
     ctx.view.update({ ...base, questions: [] });
     assert.equal(ctx.root.querySelector('.bn-asks').hidden, true);
+  } finally { ctx.done(); }
+});
+
+test('a suggested stage move: the reason under it, Move it / Keep it here, no Ask my agent', async () => {
+  const ctx = await deepMap();
+  try {
+    const base = { layered: true, bins: true, mapped: true, repo: 'demo', rev: 1, watcher: { mode: 'ollama' } };
+    const move = { id: 7, kind: 'stage-move', text: 'Move “Write each attempt to the log” from Stage 1 to Stage 2?', facts: 'It keeps a record of results.', place: { part: 'j0', stage: 'j0s1', file: 'model.py', line: 12, symbol: 'record', to: 'j0s2', after: 1 }, phrased: false };
+    ctx.view.update({ ...base, questions: [move] });
+    const card = ctx.root.querySelector('.bn-asks').querySelectorAll('.bn-ask')[0];
+    assert.match(text(card), /It keeps a record of results\./);
+    const acts = card.querySelectorAll('button').filter(node => node.dataset.bins === 'question');
+    assert.deepEqual(acts.map(node => [node.dataset.action, text(node)]), [['yes', 'Move it'], ['dismiss', 'Keep it here']]);
+    ctx.shell().dispatch('click', { target: acts[0] });
+    assert.deepEqual(ctx.posts.at(-1), { type: 'watchQuestion', id: 7, action: 'yes' });
   } finally { ctx.done(); }
 });
 

@@ -3543,9 +3543,11 @@ test('Connect registers the server with both CLIs, adds Yamori\'s hooks next to 
     const settings = JSON.parse(await fs.readFile(path.join(home, '.claude', 'settings.json'), 'utf8'));
     assert.deepEqual(JSON.parse(JSON.stringify({ ...settings, hooks: { PreToolUse: settings.hooks.PreToolUse } })), mine);
     assert.deepEqual(Object.keys(settings.hooks).sort(), ['PostToolUse', 'PreToolUse']);
-    assert.equal(settings.hooks.PostToolUse[0].matcher, 'Grep|Read|Bash');
-    assert.equal(settings.hooks.PostToolUse[0].hooks[0].command, 'ELECTRON_RUN_AS_NODE=1 "' + process.execPath + '" "' + hookLauncher + '"');
-    assert.equal(JSON.parse(await fs.readFile(path.join(home, '.codex', 'hooks.json'), 'utf8')).hooks.PostToolUse[0].matcher, '^Bash$');
+    assert.equal(settings.hooks.PostToolUse[0].matcher, 'Grep|Read|Bash|Edit|Write|MultiEdit|NotebookEdit');
+    // Quoted for the shell the hook runs in: backslashes (Windows paths) and quotes escaped.
+    const shellQuoted = value => '"' + String(value).replace(/(["\\$`])/g, '\\$1') + '"';
+    assert.equal(settings.hooks.PostToolUse[0].hooks[0].command, 'ELECTRON_RUN_AS_NODE=1 ' + shellQuoted(process.execPath) + ' ' + shellQuoted(hookLauncher));
+    assert.equal(JSON.parse(await fs.readFile(path.join(home, '.codex', 'hooks.json'), 'utf8')).hooks.PostToolUse[0].matcher, '^(Bash|apply_patch|Edit|Write)$');
     // The hook launcher really runs `yamori hook`: a command that is no search adds nothing.
     assert.equal(await runProcess(process.execPath, [hookLauncher], JSON.stringify({ hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_input: { command: 'ls' }, tool_response: '' }), {}), '');
     assert.equal(await fs.readFile(path.join(home, '.claude', 'CLAUDE.md'), 'utf8'), '# My rules\n\nBe brief.\n');
