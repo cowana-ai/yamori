@@ -987,6 +987,33 @@ test('bins map: the current plan is placed on the map (map/plan), the shell sign
   } finally { ctx.cleanup(); }
 });
 
+test('learning survives reopening a project without invalidating any map layers', { skip }, async () => {
+  const ctx = await setup();
+  try {
+    await ctx.send({ type: 'buildSystem' });
+    ctx.settings['map.bins'] = true;
+    const db = ctx.item.db, rev = db.rev(), part = 'email-helper', stage = 'answer';
+    const { file, symbol, position } = db.steps(part, stage)[0];
+    const place = { type: 'map/learning', part, stage, file, symbol, position, path: ['job:' + part, 'stage:' + stage, 'step:' + file + '#' + symbol] };
+    await ctx.send({ ...place, action: 'visit' });
+    assert.equal(ctx.posted.at(-1).trail.visits[0].understood, false);
+    await ctx.send({ ...place, action: 'mark', understood: true });
+    await ctx.send({ ...place, action: 'visit' });
+    await ctx.send({ type: 'map/parts' });
+    assert.equal(ctx.posted.at(-1).trail.visits.length, 1);
+    assert.equal(ctx.posted.at(-1).trail.visits[0].understood, true);
+    assert.equal(db.rev(), rev);
+    const second = await setup({ root: ctx.entry.root.fsPath });
+    try {
+      second.settings['map.bins'] = true;
+      await second.send({ type: 'map/parts' });
+      assert.equal(second.posted.at(-1).trail.visits[0].symbol, symbol);
+      await second.send({ type: 'map/learning', action: 'clear' });
+      assert.deepEqual(second.posted.at(-1).trail.visits, []);
+    } finally { second.cleanup(); }
+  } finally { ctx.cleanup(); }
+});
+
 test('layered map: the editor position becomes map/here once per change, locate is remembered, and a step chip peeks without focus', { skip }, async () => {
   const ctx = await setup();
   try {

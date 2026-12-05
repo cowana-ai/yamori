@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import project from '../src/project/graph.cjs';
+import { highlightBrief, highlightTask } from '../src/stages/path-highlights.ts';
 import { inputPaths } from '../src/stages/input-paths.ts';
 
 test('recovers alternate inputs and literal dispatch from source independently of step descriptions', async () => {
@@ -28,6 +29,14 @@ test('recovers alternate inputs and literal dispatch from source independently o
   assert.equal(mode?.input, 'options.mode');
   assert.equal(mode?.evidence[0]?.otherwise, 'return full();');
   assert.equal(mode?.evidence.length, 1);
+  const plain = highlightBrief([mode], 'output');
+  const familiar = highlightBrief([mode], 'output', new Set([JSON.stringify(['output', 'mode.ts', 'format'])]));
+  assert.notEqual(familiar.signature, plain.signature, 'a changed mark invalidates the affected summary');
+  const before = JSON.parse(highlightTask(plain.choices).user)[0];
+  const after = JSON.parse(highlightTask(familiar.choices).user)[0];
+  assert.equal(before.readerMarkedStepsUnderstood, undefined);
+  assert.equal(after.readerMarkedStepsUnderstood, true);
+  assert.deepEqual(before.facts, after.facts, 'personalization preserves all the source evidence');
 });
 
 test('upgrades old indexes, reuses unchanged files and removes a decision when its guard disappears', async () => {

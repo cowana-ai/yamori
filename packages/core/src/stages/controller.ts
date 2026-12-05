@@ -12,6 +12,7 @@ import { createRun, activity } from './budget.ts';
 import * as stages from './generate.ts';
 import * as system from './system.ts';
 import { createStageScheduler, timing } from './scheduler.ts';
+import { learningTrail, recordLearning } from './learning.ts';
 import { highlightBrief, highlightTask } from './path-highlights.ts';
 import { runSinglePrompt } from '../ai/local-agent.ts';
 import { chatFor } from '../watch/queue.ts';
@@ -673,7 +674,9 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
             if (!settings.enabled) throw new Error('Yamori is turned off in Agent settings.');
             const paths = inputPaths(graph, db.steps(part), db.workflow(part)?.folder);
             if (value.stamp && value.stamp !== engine.hash(JSON.stringify(paths))) throw new Error('The indexed paths changed. Reopen the map to load them.');
-            const { choices, signature } = highlightBrief(paths, stage);
+            const understood = new Set(learningTrail(db).visits.filter(v => v.part === part && v.understood)
+              .map(v => JSON.stringify([v.stage, v.file, v.symbol])));
+            const { choices, signature } = highlightBrief(paths, stage, understood);
             const cacheKey = 'pathHighlights:' + JSON.stringify([part, stage]);
             const profile = JSON.stringify([settings.model, settings.endpoint]);
             let cached;
@@ -716,7 +719,8 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
         // What each class is made of (layers.js: Python, JS/TS, Java, Go, Rust), for the Inside view.
         case 'layers': reply({ part, rev: db.rev(), layers: (await linksFor(part)).layers || {} }); return;
         // Every workflow on one map: parts, what flows between them, shared code.
-        case 'parts': reply(mapApi.partsPayload(system.systemView(db, graph, item.entry.notes), db.rev())); return;
+        case 'learning': reply({ trail: db.readOnly ? learningTrail(db) : recordLearning(db, value) }); return;
+        case 'parts': reply({ ...mapApi.partsPayload(system.systemView(db, graph, item.entry.notes), db.rev()), ...(bins() ? { trail: learningTrail(db), canRemember: !db.readOnly } : {}) }); return;
         // How reliable each part's map is; coverage measured again only where code or steps changed.
         // Branches and open pull requests to compare (local git; PRs when the GitHub CLI can tell).
         case 'branches': {

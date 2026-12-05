@@ -629,6 +629,10 @@ body.vscode-high-contrast .st-bins .bn-bin.bn-dim { opacity: .5; background-imag
 .st-bins .bn-list ul { list-style: none; margin: 0; padding: 0 0 0 20px; }
 .st-bins .bn-list > ul { padding: 0; }
 .st-bins .bn-list li { margin: 2px 0; }
+.st-bins .bn-learning ol { list-style: none; margin: 0; padding: 0; }
+.st-bins .bn-learning li { padding: 6px 0; border-bottom: 1px solid var(--bn-hair); }
+.st-bins .bn-learning li small { display: block; color: var(--bn-muted); }
+.st-bins .bn-learning summary { cursor: pointer; margin-block: 8px; }
 .st-bins .bn-health { padding: 24px clamp(14px, 4cqi, 40px) 36px; }
 .st-bins .bn-health > * { max-width: 980px; margin-inline: auto; }
 .st-bins .bn-hintro { padding-bottom: 20px; }
@@ -642,12 +646,11 @@ body.vscode-high-contrast .st-bins .bn-bin.bn-dim { opacity: .5; background-imag
 .st-bins .bn-hopen { margin-left: auto; color: var(--bn-link); }
 .st-bins .bn-hscore { font-weight: 650; font-variant-numeric: tabular-nums; border-radius: 999px; background: color-mix(in oklch, currentColor 11%, transparent); padding: 3px 9px; font-size: 12px; white-space: nowrap; }
 .st-bins .h-good { color: var(--bn-add); } .st-bins .h-fair { color: var(--bn-stale); } .st-bins .h-poor { color: var(--bn-danger); }
-.st-bins .bn-hmetrics { background: var(--bn-chrome); border: 1px solid var(--bn-hair); border-radius: var(--bn-r-lg); padding: 0 12px; }
 .st-bins .bn-hrow { display: grid; grid-template-columns: minmax(120px, 155px) minmax(48px, 1fr) 5ch minmax(0, 2.8fr); align-items: center; column-gap: 10px; padding: 8px 0; font-size: 12.5px; }
 .st-bins .bn-hrow + .bn-hrow { border-top: 1px solid var(--bn-hair); }
 .st-bins .bn-hlabel { font-weight: 570; }
 .st-bins .bn-hbar { height: 5px; border-radius: 999px; background: var(--bn-border); overflow: hidden; }
-.st-bins .bn-hbar > span { display: block; height: 100%; background: currentColor; border-radius: inherit; }
+.st-bins .bn-hbar > span { display: block; width: 0; height: 100%; background: currentColor; border-radius: inherit; }
 .st-bins .bn-hval { font-variant-numeric: tabular-nums; font-weight: 650; text-align: right; }
 .st-bins .bn-hdetail { color: var(--bn-muted); overflow-wrap: anywhere; }
 .st-bins .bn-hgaps { display: grid; justify-items: start; gap: 8px; margin: 12px 0; }
@@ -909,8 +912,7 @@ body.vscode-high-contrast .st-bins .bn-bin.sibling { opacity: .5; }
 .st-bins.bn-still .bn-bin.agent-working, .st-bins.bn-still .bn-ag-steps li.fresh { animation: none; opacity: 1; }
 .st-bins.bn-still .bn-agent-strip { transition: none; }
 /* Questions from the local agent (it watches changes, stale notes and the plan): a small
-   stack of at most three, newest on top, flowing in word by word; a light line flows
-   along each card in its job's colour. Click a question to fly to its place. Quiet when
+   stack of at most three, newest on top, flowing in word by word. Click a question to fly to its place. Quiet when
    there are none; still with reduced motion. */
 .st-bins .bn-asks { position: absolute; top: 8px; right: 14px; z-index: 7; width: min(360px, calc(100% - 28px)); display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
 .st-bins .bn-asks[hidden] { display: none; }
@@ -924,29 +926,22 @@ body.vscode-high-contrast .st-bins .bn-bin.sibling { opacity: .5; }
 .st-bins .bn-asks-pill[aria-expanded="true"] { border-color: var(--bn-link); }
 .st-bins .bn-asks-head { display: flex; align-items: center; gap: 6px; font-size: 10.5px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--bn-muted); }
 .st-bins .bn-asks-head img { width: 15px; height: 15px; image-rendering: pixelated; }
-.st-bins .bn-ask { --hue: 230; --accent: light-dark(oklch(50% .13 var(--hue)), oklch(78% .11 var(--hue))); position: relative; overflow: hidden; pointer-events: auto; display: grid; grid-template-columns: auto 1fr; gap: 4px 10px; align-items: start; padding: 11px 13px 10px; border-radius: 10px; border: 1px solid color-mix(in oklch, var(--accent) 28%, var(--bn-border)); background: color-mix(in oklch, var(--accent) 7%, var(--bn-surface)); box-shadow: 0 10px 28px rgba(0, 0, 0, .22); transition: transform .3s cubic-bezier(.2, .8, .2, 1), opacity .3s ease-out; }
-.st-bins .bn-ask::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 2px; background: linear-gradient(90deg, transparent 0%, var(--accent) 45%, color-mix(in oklch, var(--accent) 30%, white) 55%, transparent 100%); background-size: 220% 100%; opacity: .75; animation: bn-ask-flow 5.5s linear infinite; }
-.st-bins .bn-ask + .bn-ask { transform: scale(.975); opacity: .86; }
-.st-bins .bn-ask + .bn-ask + .bn-ask { transform: scale(.95); opacity: .72; }
-.st-bins .bn-ask:hover, .st-bins .bn-ask:focus-within { transform: none; opacity: 1; }
-.st-bins .bn-ask-mark { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font: 700 13px/1 system-ui, sans-serif; color: var(--bn-page); background: radial-gradient(circle at 35% 30%, color-mix(in oklch, var(--accent) 55%, white), var(--accent)); animation: bn-ask-bob 3.2s ease-in-out infinite; }
-.st-bins .bn-ask-text { grid-column: 2; background: none; border: 0; padding: 0; text-align: left; font: inherit; font-size: 13px; line-height: 1.45; color: var(--bn-ink); cursor: pointer; }
+.st-bins .bn-ask { --hue: 230; --accent: light-dark(oklch(50% .13 var(--hue)), oklch(78% .11 var(--hue))); position: relative; overflow: hidden; pointer-events: auto; display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; align-items: start; padding: 12px; border-radius: 10px; border: 1px solid color-mix(in oklch, var(--accent) 28%, var(--bn-border)); background: color-mix(in oklch, var(--accent) 7%, var(--bn-surface)); box-shadow: 0 4px 14px rgba(0, 0, 0, .16); }
+.st-bins .bn-ask-text { background: none; border: 0; padding: 0; text-align: left; font: inherit; font-size: 13px; line-height: 1.45; color: var(--bn-ink); cursor: pointer; }
 .st-bins .bn-ask-text:hover { color: var(--accent); }
 .st-bins .bn-ask .bn-w { display: inline-block; white-space: pre; }
 .st-bins .bn-ask.flowing .bn-w { animation: bn-ask-word 460ms cubic-bezier(.2, .8, .2, 1) both; animation-delay: calc(var(--i) * 42ms + 140ms); }
 .st-bins .bn-ask.new { animation: bn-ask-in 560ms cubic-bezier(.2, .8, .2, 1) both; }
 .st-bins .bn-ask.leaving { animation: bn-ask-out 340ms cubic-bezier(.4, 0, .6, 1) both; }
-.st-bins .bn-ask-where { grid-column: 2; font-size: 11px; color: var(--bn-muted); }
-.st-bins .bn-ask-acts { grid-column: 2; display: flex; gap: 6px; margin-top: 4px; max-height: 0; opacity: 0; overflow: hidden; transition: max-height .25s ease-out, opacity .2s ease-out; }
+.st-bins .bn-ask-where { font-size: 11px; color: var(--bn-muted); }
+.st-bins .bn-ask-acts { display: flex; gap: 6px; margin-top: 4px; max-height: 0; opacity: 0; overflow: hidden; transition: max-height .25s ease-out, opacity .2s ease-out; }
 .st-bins .bn-ask:hover .bn-ask-acts, .st-bins .bn-ask:focus-within .bn-ask-acts { max-height: 40px; opacity: 1; }
 .st-bins .bn-ask-acts button { background: none; border: 1px solid color-mix(in oklch, var(--accent) 35%, var(--bn-border)); border-radius: 999px; padding: 3px 10px; font: inherit; font-size: 11.5px; color: var(--bn-ink); cursor: pointer; }
 .st-bins .bn-ask-acts button:hover { background: color-mix(in oklch, var(--accent) 16%, transparent); }
 @keyframes bn-ask-in { from { opacity: 0; transform: translateY(18px) scale(.96); filter: blur(6px); } to { opacity: 1; transform: none; filter: none; } }
 @keyframes bn-ask-out { to { opacity: 0; transform: translateX(28px) scale(.97); filter: blur(4px); } }
 @keyframes bn-ask-word { from { opacity: 0; transform: translateY(7px); filter: blur(3px); } to { opacity: 1; transform: none; filter: none; } }
-@keyframes bn-ask-flow { from { background-position: 120% 0; } to { background-position: -120% 0; } }
-@keyframes bn-ask-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-2px); } }
-.st-bins.bn-still .bn-ask, .st-bins.bn-still .bn-ask::before, .st-bins.bn-still .bn-ask-mark, .st-bins.bn-still .bn-ask .bn-w { animation: none; filter: none; }
+.st-bins.bn-still .bn-ask, .st-bins.bn-still .bn-ask .bn-w { animation: none; filter: none; }
 /* Map surfaces and semantic states */
 .st-bins .bn-bin { border-radius: var(--bn-r-lg); padding: 10px 12px; gap: 4px; box-shadow: var(--bn-shadow); }
 .st-bins .bn-bin.hued, .st-bins .bn-sheet.hued { background: var(--bn-surface); border-color: var(--bn-border); }
@@ -1153,6 +1148,43 @@ function createBinsView(env) {
   const noteTrail = env.s('svg', { class: 'bn-yamori-trail', 'aria-hidden': 'true', hidden: true }, noteEdge, trailPath, trailDot);
   const notePin = h('aside', { id: 'bn-yamori-pin', class: 'bn-yamori-pin', 'aria-label': 'Yamori’s canvas note', tabindex: '-1', hidden: true });
   const guide = { seen: new Set() };
+  let trail = { version: -1, visits: [] };
+  const familiarity = new Map();
+  const memoryKey = (part, stage, file, symbol) => JSON.stringify([part, stage, file, symbol]);
+  function acceptTrail(next) {
+    if (!next || !Array.isArray(next.visits) || next.version <= trail.version) return;
+    trail = next;
+    familiarity.clear();
+    for (const v of trail.visits) if (v.symbol) {
+      const key = memoryKey(v.part, v.stage, v.file, v.symbol);
+      familiarity.set(key, v.understood || familiarity.get(key) || false);
+    }
+  }
+  function trailPlace() {
+    const path = ui.path.filter(node => node.kind !== 'file'), node = path.at(-1);
+    if (!node || !['stage', 'step'].includes(node.kind)) return;
+    const step = node.kind === 'step';
+    return { part: node.part, stage: node.stage, path: path.map(n => n.key),
+      ...(step ? { symbol: node.symbol || node.title, file: node.file, position: node.position } : {}) };
+  }
+  const understoodHere = place => !!place?.symbol && trail.visits.some(v => v.understood &&
+    v.part === place.part && v.stage === place.stage && v.path.at(-1) === place.path.at(-1));
+  function trackLearning(action) {
+    const place = trailPlace();
+    if (!data.parts?.canRemember || !place) return;
+    send('map/learning', { ...place, action, req: ++seq, ...(action === 'mark' ? { understood: !understoodHere(place) } : {}) });
+  }
+  function learningSection() {
+    const rows = trail.visits.map((v, index) => h('li', {}, h('button', { type: 'button', class: 'bn-link', data: { bins: 'learningOpen', index } },
+      v.symbol ? spokenName(v.symbol) : v.title), h('small', {}, [partOf(v.part)?.name || v.part, v.symbol && v.stageName, v.understood && 'Marked understood'].filter(Boolean).join(' · '))));
+    return h('section', { class: 'bn-agents-section bn-learning' }, h('h3', {}, 'Your learning trail'),
+      h('p', { class: 'bn-muted' }, rows.length ? 'Most recent first. Only you mark a step understood.' : 'Open a stage or step to start your trail.'),
+      rows.length ? h('ol', {}, rows.slice(0, 5)) : undefined,
+      rows.length > 5 ? h('details', {}, h('summary', {}, 'Show ' + (rows.length - 5) + ' more'), h('ol', { start: 6 }, rows.slice(5))) : undefined,
+      rows.length && data.parts?.canRemember ? h('details', {}, h('summary', {}, 'Forget this trail…'),
+        h('p', {}, 'Remove all visits and understood marks for this project?'),
+        h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'learningClear' } }, 'Forget trail')) : undefined);
+  }
   const noteLayer = h('div', { class: 'bn-yamori' }, noteTrail, notePin, h('div', { class: 'bn-yamori-dock' }, gecko), traveller);
   agentWord.hidden = true; agentStrip.hidden = true;
   // Questions from the local agent (shell().questions): the stack, quiet when empty.
@@ -1648,7 +1680,7 @@ function createBinsView(env) {
     if (item.kind === 'group') return [plural(item.members.length, item.level === 'system' ? 'job' : item.level === 'job' ? 'stage' : 'step'), item.why];
     if (item.kind === 'shared') return ['used by ' + plural(item.usedBy.length, 'job')];
     if (item.kind === 'flow') return [item.args?.length ? h('span', { class: 'bn-file' }, '(' + item.args.map(arg => (arg.name ? arg.name + '=' : '') + (arg.value !== undefined ? arg.value : arg.code)).join(', ') + ')') : undefined,
-      ...(item.when || []).map(when => h('span', { class: 'bn-when' }, '◇ ' + when)), item.own ? h('span', { class: 'bn-look' }, 'Look inside →') : undefined];
+      ...(item.when || []).map(when => h('span', { class: 'bn-when' }, '◇ ' + when)), item.own ? h('span', { class: 'bn-look' }, 'Look inside') : undefined];
     if (item.kind === 'step') return [item.parts ? plural(item.parts, 'part') : undefined, item.inner ? plural(item.inner, 'inner step') : undefined, item.symbol && item.symbol !== item.title ? h('span', { class: 'bn-file bn-symbol' }, item.symbol) : undefined,
       h('button', { type: 'button', class: 'bn-file bn-chipbtn', data: { bins: 'chip', key: item.key }, title: 'Open the file here and peek at the source' }, (item.file || '').split('/').pop() + (item.lines ? ' ' + item.lines[0] + (item.lines[1] !== item.lines[0] ? '–' + item.lines[1] : '') : ''))];
     return [];
@@ -1722,7 +1754,7 @@ function createBinsView(env) {
   function containerEl(frame) {
     const node = frame.node, item = frame.item || { ...node, kind: node.kind };
     const box = h('div', { class: ['bn-bin', 'bn-container', node.kind, item.pending ? 'pending' : '', item.stale ? (updateLook(item.part ?? node.part).quiet ? 'soon' : 'stale') : ''].filter(Boolean).join(' '), role: 'group', 'aria-label': (kicker(item) || node.kind) + ', ' + (item.title || node.title) + (item.pending ? ', ' + item.pending + ' pending' : ''), data: { container: node.key } },
-      h('div', { class: 'bn-kicker' }, kicker(item) || node.kind),
+      node.kind !== 'job' ? h('div', { class: 'bn-kicker' }, kicker(item) || node.kind) : undefined,
       h('div', { class: 'bn-head' }, h('div', { class: 'bn-title' }, isClass(node) ? node.title : item.title || node.title), badges(item), scopeActions(item.pending, node.kind === 'job' ? { part: node.part } : undefined),
         isClass(node) ? h('span', { class: 'bn-scope' }, node.position !== undefined ? h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'classDoc' } }, 'Pseudocode') : undefined,
           h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'jump', file: node.ref.split('#')[0], line: anatomyOf(node)?.initLine || node.lines?.[0] || 1, end: '' } }, 'Code')) : undefined),
@@ -1847,7 +1879,6 @@ function createBinsView(env) {
     const entries = rules.map(rule => ({ rule, keywords: [rule.title, rule.description, ...rule.findings.flatMap(item => [item.level, item.label, item.message, item.when]), ...rule.limits.map(item => item.name)].filter(Boolean).join(' ').toLowerCase() }));
     return h('section', { class: 'bn-logic-section bn-rule-section' }, h('div', { class: 'bn-logic-heading' },
       h('h3', {}, 'Checks in this step'), h('span', { class: 'bn-hint' }, plural(rules.length, 'check'))),
-      h('p', { class: 'bn-logic-caption' }, 'Inspect the outcomes each registered check can report.'),
       rules.length > 6 ? h('div', { class: 'bn-logic-search' },
         h('input', { type: 'search', class: 'bn-logic-filter', 'aria-label': 'Filter checks', placeholder: 'Filter checks', value: query, data: { logicfilter: '1' } }),
         h('button', { type: 'button', class: 'bn-btn sm bn-logic-clear', data: { bins: 'logicClearFilter' }, hidden: !query }, 'Clear')) : undefined,
@@ -1861,7 +1892,7 @@ function createBinsView(env) {
           h('div', { class: 'bn-rule-body' }, rule.description ? h('p', {}, rule.description) : undefined,
             rule.findings.length ? h('ul', { class: 'bn-outcomes' }, rule.findings.map(item => h('li', {},
               h('span', { class: 'bn-rule-level ' + item.level.toLowerCase() }, item.level), h('div', {}, h('strong', {}, logicLabel(item.label)), item.when ? h('p', { class: 'bn-rule-when' }, 'Branch condition: ', item.when) : undefined, h('p', {}, item.message))))) :
-              h('p', { class: 'bn-logic-caption' }, 'Yamori found this check in the rule list. Its outcomes are not available here yet.'),
+              h('p', { class: 'bn-logic-caption' }, 'No outcomes available for this check yet.'),
             rule.limits.length ? h('dl', { class: 'bn-rule-limits' }, rule.limits.map(item => h('div', {}, h('dt', {}, logicLabel(item.name)), h('dd', {}, item.value)))) : undefined,
             h('div', { class: 'bn-actions' }, h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'logicRequest', rule: index } }, 'Change this check'),
               jumpButton(rule.file, rule.line, undefined, 'Source', { class: 'bn-btn sm bn-source' }))));
@@ -1978,6 +2009,7 @@ function createBinsView(env) {
     request(ui.path);
     showLogicTab(tab, true);
     remember();
+    trackLearning('visit');
   }
 
   async function followLogicStep({ stage, position, ref }) {
@@ -2119,7 +2151,7 @@ function createBinsView(env) {
       cached.length ? h('details', { class: 'bn-reference-walk' }, h('summary', {}, 'Function pseudocode'),
         h('div', {}, cached.map(item => rich(h('div', { class: 'bn-reference-line' }), item.text)))) : undefined,
       result.outdated ? h('p', { class: 'bn-logic-caption' }, 'The saved walkthrough is out of date.') : undefined,
-      !summary && !result.details?.length && !cached.length ? h('p', { class: 'bn-logic-caption' }, 'The definition exists in the project. There’s no current explanation saved for it yet.') : undefined].filter(Boolean));
+      !summary && !result.details?.length && !cached.length ? h('p', { class: 'bn-logic-caption' }, 'No saved explanation for this function yet.') : undefined].filter(Boolean));
     if (hadFocus) heading.firstChild?.focus?.({ preventScroll: true });
   }
 
@@ -2861,6 +2893,9 @@ function createBinsView(env) {
       h('div', { class: 'bn-meta' }, jumpButton(node.file, payload?.range?.[0] || node.lines?.[0], payload?.range?.[1] || node.lines?.[1], range(node.file, payload?.range?.[0] || node.lines?.[0], payload?.range?.[1] || node.lines?.[1]), { class: 'bn-file bn-chipbtn', title: 'Peek at the source (the editor keeps focus)' }),
         h('span', { 'aria-hidden': 'true' }, '·'), h('span', {}, stageName), payload?.kind && payload.kind !== 'function' ? [h('span', { 'aria-hidden': 'true' }, '·'), h('span', {}, payload.kind + (payload.owner ? ' of ' + payload.owner : ''))] : undefined,
         node.title !== node.what ? [h('span', { 'aria-hidden': 'true' }, '·'), h('span', { class: 'bn-file' }, node.title)] : undefined),
+      data.parts?.canRemember ? h('button', { type: 'button', class: 'bn-link bn-learning-mark', data: { bins: 'learningMark' },
+        'aria-pressed': String(understoodHere(trailPlace())), title: 'Save or remove your understanding of this step in Your learning trail' },
+        understoodHere(trailPlace()) ? 'Marked understood' : 'I understand this') : undefined,
       describeTools(node, frame.item || node));
     const doc_ = h('div', { id: 'bn-step-pseudocode', class: 'bn-logic-content bn-doc', hidden: activeTab !== 'pseudocode', data: { wheel: 'own' }, tabindex: '0', 'aria-label': 'Pseudocode of ' + node.title });
     const changes = h('div', { id: 'bn-step-changes', class: 'bn-logic-content', hidden: activeTab !== 'changes', data: { wheel: 'own' }, tabindex: '0', 'aria-label': 'Changes to ' + node.title });
@@ -3295,25 +3330,41 @@ function createBinsView(env) {
       h('span', { class: 'bn-pred-copy' },
         h('span', { class: 'bn-pred-by' }, route.following ? 'Next with Yamori' : 'Yamori suggests', time),
         h('span', { class: 'bn-pred-title' }, label)),
-      h('span', { class: 'bn-pred-action' }, route.following ? stop.action : 'Follow', icon('m9 5 7 7-7 7', 12)));
+      h('span', { class: 'bn-pred-action' }, route.following ? stop.action : 'Follow'));
     if (timed) follow.append(h('span', { class: 'bn-pred-clock', 'aria-hidden': 'true' }));
     prediction.replaceChildren(follow, h('button', { type: 'button', class: 'bn-pred-close', data: { bins: 'predictionClose' },
       title: 'Dismiss suggestion', 'aria-label': 'Dismiss suggestion' }, icon('m6 6 12 12M18 6 6 18', 12)));
-    if (timed) {
-      // Read the deadline on every tick so a throttled tab never drifts.
-      const tick = () => {
-        if (guide.active !== route || route.held || route.following) return;
-        const remaining = route.expiresAt - Date.now();
-        if (remaining <= 0) { endPrediction(); return; }
-        const seconds = Math.ceil(remaining / 1000);
-        time.textContent = seconds + 's';
-        guide.expiry = setTimeout(tick, remaining - (seconds - 1) * 1000);
-      };
-      tick();
-    }
+    if (timed) syncPredictionClock();
   }
-  // Keep the route under the pointer or keyboard focus. Explicit navigation
-  // advances it. Looking at a suggestion never opens a file or takes focus.
+  // Give the reader a full travel window each time they leave the trigger or
+  // popup. Crossing other bins may inform the next suggestion, never cancel this one.
+  function syncPredictionClock() {
+    const route = guide.active;
+    if (!route || route.held || route.following) return;
+    const reading = place => !!place && (place === prediction || place === route.trigger || place === guide.mark);
+    const paused = reading(guide.pointer) || reading(guide.focus);
+    if (route.paused === paused) return;
+    route.paused = paused;
+    clearTimeout(guide.expiry);
+    const time = prediction.querySelector('.bn-pred-time');
+    const clock = prediction.querySelector('.bn-pred-clock');
+    clock.hidden = paused;
+    if (paused) { time.textContent = 'Paused'; return; }
+    const deadline = Date.now() + 12000;
+    const tick = () => {
+      if (route !== guide.active || route.paused || route.held || route.following) return;
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) {
+        endPrediction();
+        if (guide.pointer || guide.focus) schedulePrediction();
+        return;
+      }
+      const seconds = Math.ceil(remaining / 1000);
+      time.textContent = seconds + 's';
+      guide.expiry = setTimeout(tick, remaining - (seconds - 1) * 1000);
+    };
+    tick();
+  }
   function holdPrediction() {
     const route = guide.active;
     if (!route || route.held) return;
@@ -3323,8 +3374,6 @@ function createBinsView(env) {
     const time = prediction.querySelector('.bn-pred-time');
     if (time) time.hidden = true;
   }
-  prediction.addEventListener('pointerenter', holdPrediction);
-  prediction.addEventListener('focusin', holdPrediction);
   prediction.addEventListener('keydown', event => {
     if (event.key !== 'Escape') return;
     event.preventDefault?.(); event.stopPropagation?.();
@@ -3380,7 +3429,9 @@ function createBinsView(env) {
       if (terms.length && !matches) return;
       const identity = JSON.stringify([guideLocation(), query, p.stage, evidence.file, evidence.line]);
       if (!guide.request && guide.seen.has(identity)) return;
-      const rank = matches * 10 + (query && name.toLowerCase().includes(query) ? 12 : 0) +
+      const known = familiarity.get(memoryKey(part, p.stage, evidence.file, evidence.symbol));
+      const novelty = known === true ? 0 : known === false ? 1 : 2;
+      const rank = novelty + matches * 10 + (query && name.toLowerCase().includes(query) ? 12 : 0) +
         (pick ? 6 : 0) + (p.references.length ? 4 : 0) + (evidence.kind === 'guard' ? 2 : 0);
       if (rank > score) { score = rank; best = { p, evidence, name, entry, description, pick, identity }; }
     });
@@ -3408,7 +3459,7 @@ function createBinsView(env) {
     guide.active = { scope: guideLocation(), part, payload, query, stops, index: 0, title: pick?.title || name,
       description: description || ('See how ' + name.toLowerCase() + ' affects ' + entry.title + '.'), following: false };
     guide.active.held = !!guide.request; guide.request = undefined;
-    guide.active.expiresAt = Date.now() + 12000;
+    guide.active.trigger = hover?.key;
     markPrediction(first.key, false); renderPrediction();
     if (guide.active.held && doc().activeElement === prediction) prediction.querySelector('.bn-pred-follow')?.focus?.({ preventScroll: true });
     announce('Yamori predicts you may be looking for ' + (pick?.title || name));
@@ -3417,7 +3468,9 @@ function createBinsView(env) {
     suggestions.hidden = !!(ui.list || ui.health || ui.planView);
     if (guide.request && (suggestions.hidden || guide.request.scope !== guideLocation() || guide.request.query !== ui.search.q.trim().toLowerCase())) endPrediction();
     const active = guide.active;
-    if (active && have('inputPaths', { part: active.part }) === active.payload && !ui.list && !ui.health && !ui.planView && active.query === ui.search.q.trim().toLowerCase()) {
+    const current = active && have('inputPaths', { part: active.part });
+    const samePaths = current && (current === active.payload || (current.stamp && current.stamp === active.payload.stamp && current.rev === active.payload.rev));
+    if (samePaths && !ui.list && !ui.health && !ui.planView && active.query === ui.search.q.trim().toLowerCase()) {
       if (active.scope === guideLocation() || guide.advancing) { markPrediction(active.stops[active.index].key, false); return; }
       // Entering the highlighted box directly also accepts the prediction.
       if (ui.path.at(-1)?.key === active.stops[active.index].key && active.index + 1 < active.stops.length) {
@@ -3496,7 +3549,7 @@ function createBinsView(env) {
       button.replaceChildren(textNode(look.label));
     }
     const jobs = partsList(), pending = jobs.reduce((n, part) => n + (Number(part.pending) || 0), 0), node = ui.path.at(-1);
-    where.textContent = [st.repo || 'This project', node ? levelWords(node) : 'System · ' + plural(jobs.length, 'job'), pending ? pending + ' pending' : ''].filter(Boolean).join('  ·  ');
+    where.textContent = [st.repo || 'This project', node ? '' : plural(jobs.length, 'job'), pending ? pending + ' pending' : ''].filter(Boolean).join('  ·  ');
     canvas.el.setAttribute('aria-label', 'Map of ' + (node ? node.title : st.repo || 'the system') + ', ' + (node ? levelOf(node) : 'system') + ' level');
   }
   const levelWords = node => node.kind === 'job' ? 'stages of ' + node.title : node.kind === 'group' ? node.title : node.title;
@@ -3529,6 +3582,7 @@ function createBinsView(env) {
     void canvas.setView({ k: 1, x: 0, y: 0 });
     draw({ enter: animate && !reducedMotion() });
     remember();
+    trackLearning('visit');
     announce('Showing ' + (entry.item.kind === 'job' ? 'the stages of ' + entry.item.title : entry.item.kind === 'stage' ? 'the steps of ' + entry.item.title : entry.item.kind === 'step' && !entry.item.inner ? 'the file for ' + entry.item.symbol : entry.item.title));
     focusFirst();
   }
@@ -3785,7 +3839,7 @@ function createBinsView(env) {
         h('span', { class: 'bn-spacer' }),
         ui.planNoting === step.id ? undefined : h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'planNote', step: step.id } }, step.note ? 'Add to note' : 'Add a note'),
         h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'planDetail', step: step.id }, disabled: busy ? true : undefined, title: 'Preview this change as pseudocode (one small AI request, as in the Plan tab)' }, step.after ? 'Regenerate pseudocode' : 'Generate pseudocode'),
-        show && (step.places || []).length ? h('button', { type: 'button', class: 'bn-link', data: { bins: 'planShow', step: step.id } }, 'Show on the map →') : undefined,
+        show && (step.places || []).length ? h('button', { type: 'button', class: 'bn-link', data: { bins: 'planShow', step: step.id } }, 'Show on the map') : undefined,
         openPlan ? h('button', { type: 'button', class: 'bn-link', data: { bins: 'openPlan', step: step.id } }, 'Open in Plan') : undefined)];
   }
   // Proposed pseudocode, marked against today's: + added, ~ changed; L-numbers peek at the code.
@@ -4065,20 +4119,22 @@ function createBinsView(env) {
       return h('div', { class: 'bn-hrow' }, h('span', { class: 'bn-hlabel' }, label), bar, h('span', { class: 'bn-hval ' + (value === undefined ? '' : grade(value)) }, value === undefined ? '—' : value + '%'), h('span', { class: 'bn-hdetail' }, detail(part)));
     });
     const gaps = part.coverage?.gaps || [];
+    const entries = part.entryPoints;
+    const entryCount = entries ? (entries.total - entries.missing.length) + ' of ' + entries.total + ' detected entry points appear as steps' : '';
     const gapLink = gap => jumpButton(gap.file, gap.line, '', gap.symbol + (gap.size > 1 ? ' · ' + gap.size + ' functions' : ''), { class: 'bn-file bn-chipbtn', title: gap.file + ':' + gap.line + ' · Open source' });
     return h('section', { class: 'bn-hpart', 'aria-label': part.name + ', ' + part.score + '% map health' },
       h('div', { class: 'bn-hhead' }, h('h3', {}, part.name), h('span', { class: 'bn-hscore ' + grade(part.score), title: 'Weighted: code on the map 40%, up to date 25%, code still there 15%, pseudocode 10%, steps described 10%' }, part.score + '% · ' + gradeWord(part.score)),
-        h('button', { type: 'button', class: 'bn-btn sm bn-hopen', data: { bins: 'healthOpen', part: part.id } }, 'Open on the map', icon('M6 18L18 6M8 6h10v10', 13))),
+        h('button', { type: 'button', class: 'bn-btn sm bn-hopen', data: { bins: 'healthOpen', part: part.id } }, 'Open on the map')),
       h('div', { class: 'bn-hmetrics' }, bars),
-      part.entryPoints ? h('details', { class: 'bn-hgaps' },
-        h('summary', {}, (part.entryPoints.total - part.entryPoints.missing.length) + ' of ' + part.entryPoints.total + ' detected entry points appear as steps'),
-        part.entryPoints.missing.length ? h('div', { class: 'bn-hchips' }, part.entryPoints.missing.map(entry =>
-          jumpButton(entry.file, entry.line, entry.line, entry.name, { class: 'bn-file bn-chipbtn', title: 'Unmapped entry point · ' + entry.file }))) : undefined) : undefined,
+      entries?.missing.length ? h('details', { class: 'bn-hgaps' }, h('summary', {}, entryCount),
+        h('div', { class: 'bn-hchips' }, entries.missing.map(entry =>
+          jumpButton(entry.file, entry.line, entry.line, entry.name, { class: 'bn-file bn-chipbtn', title: 'Unmapped entry point · ' + entry.file })))) :
+        entries ? h('p', { class: 'bn-muted' }, entryCount) : undefined,
       gaps.length ? h('div', { class: 'bn-hgaps' }, h('div', { class: 'bn-kicker' }, 'Not on the map'),
         h('div', { class: 'bn-hchips' }, gaps.slice(0, 4).map(gapLink)),
         gaps.length > 4 ? h('details', {}, h('summary', {}, 'Show ' + (gaps.length - 4) + ' more'), h('div', { class: 'bn-hchips' }, gaps.slice(4).map(gapLink))) : undefined,
         h('button', { type: 'button', class: 'bn-btn sm primary', data: { bins: 'healthRemap', part: part.id }, disabled: shell().busy ? true : undefined, title: shell().busy ? 'Wait for the current update to finish' : 'Maps this part again, so the planner places what is missing (a few cheap AI requests; steps already described are reused)' }, 'Map the rest')) : undefined,
-      ui.remapping?.has(part.id) && shell().busy ? h('div', { class: 'bn-plan-busy', role: 'status' }, h('span', { class: 'bn-pulse', 'aria-hidden': 'true' }), shell().busy, ' · the numbers above update when it is done') : undefined,
+      ui.remapping?.has(part.id) && shell().busy ? h('div', { class: 'bn-plan-busy', role: 'status' }, h('span', { class: 'bn-pulse', 'aria-hidden': 'true' }), shell().busy) : undefined,
       h('div', { class: 'bn-hfoot' },
         part.stale ? h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'update', part: part.id } }, 'Update ' + plural(part.stale, 'stage')) : undefined,
         part.missingCount ? h('span', { class: 'bn-muted' }, 'Gone from the code: ' + part.missing.map(step => step.symbol).join(', ')) : undefined,
@@ -4091,13 +4147,13 @@ function createBinsView(env) {
     const slow = !payload && ui.healthAsked && Date.now() - ui.healthAsked > 20000;
     const all = parts.length ? Math.round(parts.reduce((n, part) => n + part.score, 0) / parts.length) : undefined;
     healthBox.replaceChildren(
-      h('header', { class: 'bn-hintro' }, h('div', { class: 'bn-hintro-head' }, h('h2', {}, 'How reliable the map is'),
+      h('header', { class: 'bn-hintro' }, h('div', { class: 'bn-hintro-head' }, h('h2', {}, 'Map health'),
         all !== undefined ? h('span', { class: 'bn-hscore ' + grade(all) }, all + '% · ' + gradeWord(all) + ' overall') : undefined),
         h('p', {}, 'Coverage counts functions reachable from the mapped entry. Other entry points and runtime choices can fall outside that count.'),
         all !== undefined ? h('details', {}, h('summary', {}, 'How scoring works'), h('p', {}, 'Code coverage 40%, stage freshness 25%, source links 15%, current pseudocode 10%, step descriptions 10%. The overall score averages the jobs.')) : undefined),
       ...(payload?.error ? [h('p', { class: 'bn-notice error', role: 'alert' }, payload.error), h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'healthRetry' } }, 'Try again')] : []),
       ...(payload ? (parts.length ? parts.map(healthPart) : payload.error ? [] : [h('p', { class: 'bn-muted' }, 'Nothing is mapped yet.')])
-        : [h('p', { class: 'bn-muted', role: 'status' }, slow ? 'Still measuring: a big project takes longer the first time. ' : 'Measuring…'), slow ? h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'healthRetry' } }, 'Ask again') : undefined]));
+        : [h('p', { class: 'bn-muted', role: 'status' }, slow ? 'Still measuring: a big project takes longer the first time. ' : 'Measuring…'), slow ? h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'healthRetry' } }, 'Retry measurement') : undefined]));
   }
   // A plan step's pseudocode was asked for: when Yamori has not said it started within
   // 15 seconds, the map stops showing "Writing…" and says so (the button works again).
@@ -4292,6 +4348,7 @@ function createBinsView(env) {
       ui.agentsReq ? h('p', { class: 'bn-agents-message', role: 'status' }, ui.agentSaving ? 'Saving agent settings…' : 'Checking agent status…') : undefined,
       ui.agentNotice ? h('p', { class: 'bn-agents-message', role: 'status', tabindex: '-1' }, ui.agentNotice) : undefined,
       result?.editable === false ? h('p', { class: 'bn-agents-message' }, 'Trust this workspace to change agent settings.') : undefined,
+      data.parts?.trail ? learningSection() : undefined,
       providers.length ? form('pseudocode', 'Pseudocode', 'This project · Applies to new step walkthroughs',
         field('provider', 'Provider', 'Choose who writes new pseudocode.', select('provider', walkthroughDraft.provider, [
           ['', 'Use configured provider'], ...providers.map(item => [item.id, item.label + ' · ' + readiness[item.state]]),
@@ -4483,15 +4540,19 @@ function createBinsView(env) {
     branchCard.style.top = Math.round(Math.max(12, Math.min(rect.top - wrap.top, wrap.height - 200))) + 'px';
   }
   function hideBranchCard() { branchCard.hidden = true; }
-  function considerBin(event) {
-    const key = event.target?.closest?.('[data-bin]')?.dataset.bin;
-    if (!key || guide.active?.following || (key === guide.hover && guide.hoverScope === guideLocation())) return;
-    guide.hover = key; guide.hoverScope = guideLocation();
-    if (guide.active && !guide.active.held && guide.mark !== key) endPrediction();
+  function trackGuidePlace(channel, target) {
+    const place = target?.closest?.('.bn-prediction') || target?.closest?.('[data-bin]')?.dataset.bin;
+    guide[channel] = place;
+    syncPredictionClock();
+    if (!place || place === prediction || guide.active?.following) return;
+    if (place === guide.hover && guide.hoverScope === guideLocation()) return;
+    guide.hover = place; guide.hoverScope = guideLocation();
     schedulePrediction();
   }
-  el.addEventListener('pointerover', considerBin);
-  el.addEventListener('focusin', considerBin);
+  el.addEventListener('pointerover', event => trackGuidePlace('pointer', event.target));
+  el.addEventListener('pointerout', event => trackGuidePlace('pointer', event.relatedTarget));
+  el.addEventListener('focusin', event => trackGuidePlace('focus', event.target));
+  el.addEventListener('focusout', event => trackGuidePlace('focus', event.relatedTarget));
   el.addEventListener('pointerover', event => { if (!data.branch?.files) return; const bin = event.target?.closest?.('[data-bin]'); if (!bin) { hideBranchCard(); return; } showBranchCard(bin, itemOfBin(bin.dataset.bin || bin.dataset.container)); });
   el.addEventListener('focusin', event => { if (!data.branch?.files) return; const bin = event.target?.closest?.('[data-bin]'); if (bin) showBranchCard(bin, itemOfBin(bin.dataset.bin)); });
   el.addEventListener('change', event => {
@@ -4670,6 +4731,17 @@ function createBinsView(env) {
       }
       else if (what === 'list') toggleList();
       else if (what === 'health') toggleHealth();
+      else if (what === 'learningMark') trackLearning('mark');
+      else if (what === 'learningClear') send('map/learning', { req: ++seq, action: 'clear' });
+      else if (what === 'learningOpen') {
+        const visit = trail.visits[Number(target.dataset.index)];
+        if (visit) {
+          toggleAgents(false, false);
+          void goPath(visit.path).then(() => {
+            if (ui.path.at(-1)?.key !== visit.path.at(-1)) announce('This place has moved on the map.');
+          });
+        }
+      }
       else if (what === 'agentsToggle') toggleAgents();
       else if (what === 'agentsClose') toggleAgents(false);
       else if (what === 'agentsRefresh') refreshAgents(true);
@@ -4990,7 +5062,6 @@ function createBinsView(env) {
     const words = String(question.text).split(/(\s+)/).filter(Boolean);
     let i = 0;
     const card = h('div', { class: 'bn-ask' + (fresh ? ' new flowing' : ''), data: { ask: question.id }, role: 'group', 'aria-label': 'Question from Yamori' },
-      h('span', { class: 'bn-ask-mark', 'aria-hidden': 'true' }, '?'),
       h('button', { type: 'button', class: 'bn-ask-text', data: { bins: 'askGo', id: question.id }, title: 'Go to the place this question is about' },
         words.map(word => /^\s+$/.test(word) ? textNode(' ') : h('span', { class: 'bn-w', style: '--i:' + (i++) }, word))),
       askWhere(question.place) ? h('span', { class: 'bn-ask-where' }, askWhere(question.place)) : undefined,
@@ -5111,6 +5182,18 @@ function createBinsView(env) {
           askConnections(connections, undefined, connections.guideOpen ? currentNote(connections)?.id : undefined);
         }
         if (ui.health) askHealth(); if (ui.branch) askBranch(); return;
+      }
+      if (kind === 'learning') {
+        if (message.error) { announce('Could not save your learning trail.'); return; }
+        acceptTrail(message.trail);
+        const mark = el.querySelector('.bn-learning-mark');
+        if (mark) {
+          const known = understoodHere(trailPlace());
+          mark.setAttribute('aria-pressed', String(known));
+          mark.textContent = known ? 'Marked understood' : 'I understand this';
+        }
+        if (!agentsPanel.hidden) drawAgents();
+        return;
       }
       if (kind === 'here') { data.here = message.part ? message : undefined; patch(); return; }
       // You checked out another branch: a comparison that follows it moves along.
@@ -5266,7 +5349,7 @@ function createBinsView(env) {
       if (message.req && latest[key] && message.req < latest[key]) return;
       delete inflight[key];
       if (message.rev !== undefined && (data.rev === undefined || message.rev > data.rev)) data.rev = message.rev;
-      if (kind === 'parts') data.parts = message;
+      if (kind === 'parts') { data.parts = message; acceptTrail(message.trail); }
       else if ((kind === 'system' || kind === 'open') && message.part) data.sys[message.part] = message;
       else if (kind === 'steps' && message.part) { data.steps[message.part] = message; if (data.branch?.files) drawBranchBar(); if (ui.search.steps?.some(item => item.part === message.part)) { for (const item of ui.search.steps) if (item.part === message.part) item.keys = keysForStep(item.hit); showResults(); } }
       else if (kind === 'step' && message.part) data.step[stepKey(message)] = message;

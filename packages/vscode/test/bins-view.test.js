@@ -211,9 +211,11 @@ test('Map health: per part, how much code is on the map and whether it matches t
     assert.match(text(box()), /Measuring/);
     const part = (id, name, score, extra = {}) => ({ id, name, score, scores: { code: 77, fresh: 88, pseudocode: 60, found: 100, described: 100 }, coverage: { percent: 77, functions: 111, covered: 85, files: 33, coveredFiles: 25, gaps: [{ file: 'tools/create_research_file_tool.py', symbol: 'create_research_file', line: 12, size: 5 }] },
       stages: 8, stale: 1, steps: 68, described: 68, handWritten: 2, pseudocode: { current: 40, outdated: 8, none: 20 }, missing: [], missingCount: 0, pending: 1, reviewedAt: null, mappedAt: new Date().toISOString(), outdated: false, ...extra });
-    ctx.view.receive({ type: 'map/health', req: 0, rev: 2, parts: [part('j0', 'Job 0', 83), part('j1', 'Job 1', 55, { coverage: undefined, scores: { code: undefined, fresh: 40, pseudocode: 0, found: 50, described: 90 }, missing: [{ file: 'a.py', symbol: 'gone', stage: 'S' }], missingCount: 1 })] });
+    ctx.view.receive({ type: 'map/health', req: 0, rev: 2, parts: [part('j0', 'Job 0', 83, { entryPoints: { total: 2, missing: [] } }), part('j1', 'Job 1', 55, { entryPoints: { total: 3, missing: [{ name: 'main', file: 'app.py', line: 3 }] }, coverage: undefined, scores: { code: undefined, fresh: 40, pseudocode: 0, found: 50, described: 90 }, missing: [{ file: 'a.py', symbol: 'gone', stage: 'S' }], missingCount: 1 })] });
     const shown = text(box());
-    assert.match(shown, /How reliable the map is/);
+    assert.match(shown, /Map health/);
+    assert.ok(box().querySelectorAll('p').some(node => text(node).includes('2 of 2 detected entry points')));
+    assert.ok(box().querySelectorAll('summary').some(node => text(node).includes('2 of 3 detected entry points')));
     assert.match(shown, /Job 0.*83%/); assert.match(shown, /Entry-point coverage.*77%.*85 of 111 functions its entry reaches · 25 of 33 files/);
     assert.match(shown, /Up to date.*88%.*7 of 8 stages match the code/);
     assert.match(shown, /Pseudocode current.*60%.*40 current · 8 out of date · 20 none yet/);
@@ -478,6 +480,35 @@ test('B3: a 155-step job enters a stage in under 80 ms with its steps cached', a
 });
 
 // --- B4: the file level ---
+test('learning trail distinguishes opening a step from marking it understood and shows it in settings', async () => {
+  const ctx = await deepMap();
+  try {
+    ctx.view.receive({ type: 'map/parts', req: 0, rev: 1, parts: ctx.parts, links: [], shared: [], canRemember: true, trail: { version: 0, visits: [] } });
+    await ctx.probe().enter('stage:j0s0', { animate: false });
+    await ctx.probe().enter('step:model.py#fn0_1', { animate: false });
+    const last = () => ctx.posts.filter(p => p.type === 'map/learning').at(-1);
+    assert.equal(last().action, 'visit');
+    assert.equal(last().symbol, 'fn0_1');
+    const button = ctx.root.querySelector('.bn-learning-mark');
+    assert.equal(button.getAttribute('aria-pressed'), 'false');
+    ctx.shell().dispatch('click', { target: button });
+    assert.equal(last().action, 'mark');
+    const visit = { ...last(), title: 'fn0_1', stageName: 'Stage 0' };
+    ctx.view.receive({ type: 'map/learning', trail: { version: 2, visits: [visit] } });
+    ctx.view.receive({ type: 'map/learning', trail: { version: 1, visits: [] } });
+    assert.equal(button.getAttribute('aria-pressed'), 'true');
+    ctx.shell().dispatch('click', { target: ctx.root.querySelectorAll('button').find(b => b.dataset.bins === 'agentsToggle') });
+    const trailPanel = ctx.root.querySelector('.bn-learning');
+    assert.match(text(trailPanel), /Your learning trail.*Stage 0.*Marked understood/);
+    ctx.click(trailPanel.querySelectorAll('button').find(b => b.dataset.bins === 'learningOpen'));
+    await until(() => /fn0_1›model.py$/.test(ctx.crumbs()));
+    const reopened = ctx.root.querySelector('.bn-learning-mark');
+    assert.equal(reopened.getAttribute('aria-pressed'), 'true');
+    ctx.click(reopened);
+    assert.equal(last().understood, false);
+  } finally { ctx.done(); }
+});
+
 test('B4: a step with no inner steps opens as its file: cached pseudocode in the bin; line clicks show source in place without a model call', async () => {
   const ctx = await deepMap();
   try {
@@ -1208,7 +1239,7 @@ test('a class opens as the extension\'s Inside diagram (step through, parts, loo
     await sleep(10);
     assert.equal(box().querySelectorAll('.st-inside-node').length, 4, 'the same boxes as the layered map\'s Inside view');
     assert.ok(box().querySelectorAll('button').some(node => node.dataset.act === 'inWalk'), 'Step through');
-    assert.match(text(box()), /Inside a class/);
+    assert.match(text(box()), /2 parts, run by forward/);
     const health = ctx.shell().querySelectorAll('button').find(node => node.dataset.bins === 'health');
     ctx.shell().dispatch('click', { target: health });
     assert.ok(box().hidden && ctx.canvas().hidden, 'health replaces the class diagram');
@@ -2082,6 +2113,39 @@ test('in-canvas suggestions leave the camera in place until followed and lead to
     follow();
     assert.equal(panel.hidden, true);
     assert.ok(ctx.posts.some(p => p.type === 'jump' && p.file === 'model.py' && p.line === 12));
+  } finally { ctx.done(); }
+});
+
+test('a hover suggestion waits for its reader and survives crossing other bins to Follow', async () => {
+  const ctx = await deepMap();
+  try {
+    const stage = ctx.binOf('stage:j0s0'), other = ctx.binOf('stage:j0s1');
+    const shell = ctx.shell(), panel = ctx.root.querySelector('.bn-prediction');
+    shell.dispatch('pointerover', { target: stage });
+    const paths = { type: 'map/inputPaths', part: 'j0', rev: 1, stamp: 'layout', paths: [
+      { stage: 'j0s0', input: 'layout', evidence: [{ kind: 'doc', symbol: 'fn0_1', file: 'model.py', line: 12 }], references: [] },
+    ] };
+    ctx.view.receive(paths);
+    await sleep(1500);
+    const timer = panel.querySelector('.bn-pred-time');
+    assert.equal(timer.textContent, 'Paused');
+    await sleep(12100);
+    assert.equal(panel.hidden, false, 'the trigger stays readable past the usual deadline');
+    shell.dispatch('pointerout', { target: stage, relatedTarget: other });
+    shell.dispatch('pointerover', { target: other });
+    assert.equal(timer.textContent, '12s');
+    ctx.view.receive({ ...paths });
+    assert.equal(panel.hidden, false, 'an identical background reply keeps the route');
+    const follow = panel.querySelector('.bn-pred-follow');
+    shell.dispatch('pointerover', { target: follow });
+    shell.dispatch('focusin', { target: follow });
+    shell.dispatch('pointerout', { target: follow, relatedTarget: other });
+    assert.equal(timer.textContent, 'Paused', 'keyboard focus continues the hold');
+    shell.dispatch('focusout', { target: follow, relatedTarget: null });
+    assert.equal(timer.textContent, '12s');
+    ctx.click(follow);
+    await sleep(350);
+    assert.equal(ctx.probe().path.at(-1), 'stage:j0s0');
   } finally { ctx.done(); }
 });
 

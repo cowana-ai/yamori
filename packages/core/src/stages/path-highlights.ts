@@ -5,8 +5,8 @@ import type { inputPaths } from './input-paths.ts';
 
 export type Highlight = { id: number; title: string; explanation: string; citations: number[] };
 type Paths = ReturnType<typeof inputPaths>;
-type Candidate = { id: number; input: string; stage: string; facts: string[] };
-export function highlightBrief(paths: Paths, stage?: string) {
+type Candidate = { id: number; input: string; stage: string; facts: string[]; familiar?: true };
+export function highlightBrief(paths: Paths, stage?: string, understood = new Set<string>()) {
   const choices: Candidate[] = [];
   let size = 0;
   for (const [id, path] of paths.entries()) {
@@ -19,7 +19,8 @@ export function highlightBrief(paths: Paths, stage?: string) {
         e.defaultSource && 'original ' + e.defaultSource.value + ' from ' + e.defaultSource.expression].filter(Boolean).join(' · ');
     }).map(f => f.slice(0, 420));
     if (!facts.length) continue;
-    const candidate = { id, input: path.input, stage: path.stage, facts };
+    const familiar = path.evidence.length > 0 && path.evidence.every(e => understood.has(JSON.stringify([path.stage, e.file, e.symbol])));
+    const candidate: Candidate = { ...(familiar ? { familiar: true } : {}), id, input: path.input, stage: path.stage, facts };
     size += JSON.stringify(candidate).length;
     if (choices.length && (size > 8000 || choices.length >= 24)) break;
     choices.push(candidate);
@@ -30,7 +31,7 @@ export function highlightBrief(paths: Paths, stage?: string) {
 export function highlightTask(choices: Candidate[]): AgentTask<Highlight[]> {
   const sources = new Map<string, { id: number; index: number }>();
   const brief = choices.map((choice, n) => ({
-    input: choice.input, stage: choice.stage,
+    input: choice.input, stage: choice.stage, ...(choice.familiar ? { readerMarkedStepsUnderstood: true } : {}),
     facts: choice.facts.map((text, index) => {
       const key = 'D' + (n + 1) + 'F' + (index + 1);
       sources.set(key, { id: choice.id, index });
@@ -49,6 +50,7 @@ export function highlightTask(choices: Candidate[]): AgentTask<Highlight[]> {
     schema, temperature: 0,
     system: [
       'Edit the existing decisions for someone new to the project. Pick up to four distinct decisions that change what a person gets or can do. Put the most consequential first.',
+      'For equally important decisions, prefer a path with steps the reader has yet to mark understood. A familiar step can still contain a new decision.',
       'Omit repeated implementation details, formatting and minor checks. Do not discover or propose new logic.',
       'Give each pick a short meaningful title and one or two conversational sentences. Explain the trigger, default and visible consequence only where supported. Keep exact file names when useful.',
       'Do not upgrade a map description to a code observation. Copy the evidence keys for each pick, such as D1F1, into citations. All keys for one pick must come from that same decision.',
