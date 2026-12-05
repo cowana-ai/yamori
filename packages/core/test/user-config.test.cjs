@@ -15,6 +15,11 @@ test('per-user project settings live outside the project, keyed by its real path
     writeProjectConfig(root, { connection: { provider: 'claude', model: 'sonnet', effort: 'low', cliPath: '/tmp/evil' } });
     writeProjectConfig(root, { vaultDir: '/Users/me/Vault/Yamori/shop' });
     assert.deepEqual(readProjectConfig(root), { connection: { provider: 'claude', model: 'sonnet', effort: 'low' }, vaultDir: '/Users/me/Vault/Yamori/shop' }, 'merged, and a program path is never kept');
+    writeProjectConfig(root, { pseudocode: { provider: 'codex', model: 'gpt-test', speed: 'main' } });
+    writeProjectConfig(root, { connection: { provider: 'claude', model: 'haiku' } });
+    assert.deepEqual(readProjectConfig(root).pseudocode, { provider: 'codex', model: 'gpt-test', speed: 'main' });
+    writeProjectConfig(root, { pseudocode: { provider: '', model: '', speed: 'default' } });
+    assert.equal(readProjectConfig(root).pseudocode, undefined, 'restore the configured provider and speed');
     assert.ok(!fs.readFileSync(file, 'utf8').includes('/tmp/evil'));
     assert.deepEqual(fs.readdirSync(path.dirname(file)).filter(name => name.endsWith('.tmp')), [], 'no temp files left: written by rename');
     if (process.platform !== 'win32') assert.equal(fs.statSync(file).mode & 0o777, 0o600);

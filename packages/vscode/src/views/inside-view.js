@@ -60,7 +60,7 @@ function createInsideView(env) {
       sub ? h('div', { class: 'st-layer-inner' }, h('div', { class: 'st-layer-inner-head' }, (layer.repeat ? 'Inside each ' : 'Inside ') + layer.type + ':'),
         sub.layers.filter(item => !item.unused).slice(0, 8).map((item, index) => h('div', { class: 'st-layer-row' + (item.op ? ' op' : '') }, index ? h('span', { class: 'st-layer-down' }, '↓') : undefined,
           h('span', { class: item.op ? 'st-opname' : 'st-classname small' }, item.type), item.op ? undefined : [' ', h('code', {}, item.name)]))) : undefined,
-      layer.own && ctx.layers[layer.own] ? act('inLook', { ref: layer.own }, 'Look inside ' + layer.type + ' →', { class: 'st-link st-inside-look', title: 'Open ' + layer.type + ' on its own' }) : undefined);
+      layer.own && ctx.layers[layer.own] ? act('inLook', { ref: layer.own }, 'Look inside ' + layer.type, { class: 'st-link st-inside-look', title: 'Open ' + layer.type + ' on its own' }) : undefined);
   }
   const estimate = (ctx, anatomy, node) => {
     if (node.kind === 'merge' || node.kind === 'in' || node.kind === 'out') return 36;
@@ -214,14 +214,14 @@ function createInsideView(env) {
       return h('aside', { class: 'st-map-panel st-inside-panel', 'aria-label': 'Step through ' + name, 'aria-live': 'polite' },
         h('p', { class: 'st-eyebrow' }, 'Step ' + (at + 1) + ' of ' + flow.nodes.length), h('p', { class: 'st-sentence' }, sentence(node)),
         node.line ? h('div', { class: 'st-row' }, act('jump', { file, line: node.line }, fileName(file) + ':' + node.line, { class: 'st-chip', title: 'Open this line' })) : undefined,
-        h('div', { class: 'st-row' }, act('inWalk', { at: at - 1 }, '← Back', { disabled: at === 0 }), act('inWalk', { at: at + 1 }, 'Next →', { disabled: at === flow.nodes.length - 1 }), spacer(), link('inWalk', { at: '' }, 'Stop')),
+        h('div', { class: 'st-row' }, act('inWalk', { at: at - 1 }, 'Back', { disabled: at === 0 }), act('inWalk', { at: at + 1 }, 'Next', { disabled: at === flow.nodes.length - 1 }), spacer(), link('inWalk', { at: '' }, 'Stop')),
         muted('← and → move through the steps.'));
     }
     const layer = anatomy.layers.find(item => !item.op && item.name === st.pick), node = /^node:/.test(st.pick || '') ? flow.nodes.find(item => item.id === st.pick.slice(5)) : undefined;
     if (layer) {
       const uses = flow.nodes.filter(item => item.kind === 'part' && item.name === layer.name), conditions = [...new Set(uses.flatMap(item => item.when || []))], step = layer.own && ctx.stepOf(layer.own);
       return h('aside', { class: 'st-map-panel st-inside-panel', 'aria-label': layer.type },
-        h('p', { class: 'st-eyebrow' }, 'A part of ' + name), h('h2', {}, layer.type, spacer(), link('inPick', { name: '' }, 'Close')),
+        h('h2', {}, layer.type, spacer(), link('inPick', { name: '' }, 'Close')),
         muted(name + ' keeps it as ' + layer.name + '.'),
         whatOf(layer) ? h('p', {}, whatOf(layer)) : muted('No plain-words note for ' + layer.type + ' yet.'),
         layer.args?.length ? h('p', {}, 'Made with ', h('code', {}, layer.type + '(' + layer.args.map(arg => (arg.name ? arg.name + '=' : '') + (arg.value !== undefined && arg.value !== arg.code ? arg.value + ' ‹' + arg.code + '›' : arg.code)).join(', ') + ')')) : undefined,
@@ -229,7 +229,7 @@ function createInsideView(env) {
         conditions.length ? h('p', {}, 'Runs only ' + conditions.join('; or ') + '.') : undefined,
         h('div', { class: 'st-row' }, layer.line ? act('jump', { file, line: layer.line }, 'Made at ' + fileName(file) + ':' + layer.line, { class: 'st-chip', title: 'Where it is created' }) : undefined,
           ...uses.filter(item => item.line).map(item => act('jump', { file, line: item.line }, 'Used at ' + fileName(file) + ':' + item.line, { class: 'st-chip', title: 'Where ' + (runs || 'the code') + ' uses it' }))),
-        layer.own && ctx.layers[layer.own] ? h('div', { class: 'st-row' }, act('inLook', { ref: layer.own }, 'Look inside ' + layer.type + ' →')) : undefined,
+        layer.own && ctx.layers[layer.own] ? h('div', { class: 'st-row' }, act('inLook', { ref: layer.own }, 'Look inside ' + layer.type)) : undefined,
         step && step.stage !== undefined ? h('div', { class: 'st-row' }, link('mapOpenStep', { stage: step.stage, position: step.position }, 'Its step in the map: ' + (step.what || layer.type))) : undefined);
     }
     if (node) return h('aside', { class: 'st-map-panel st-inside-panel' },
@@ -237,12 +237,11 @@ function createInsideView(env) {
       h('p', {}, sentence(node)), node.line ? act('jump', { file, line: node.line }, fileName(file) + ':' + node.line, { class: 'st-chip' }) : undefined);
     const step = ctx.stepOf(key), parts = anatomy.layers.filter(item => !item.op && !item.unused);
     return h('aside', { class: 'st-map-panel st-inside-panel', 'aria-label': name },
-      env.docked ? h('h3', {}, 'Inside a class') : [h('p', { class: 'st-eyebrow' }, 'Inside a class'), h('h2', {}, name)],
+      env.docked ? undefined : h('h2', {}, name),
       !env.docked || key !== st.root ? h('p', {}, step?.what || anatomy.doc || madeOf(key) || 'A class in ' + fileName(file) + '.') : undefined,
       h('p', { class: 'st-muted' }, plural(parts.length, 'part') + (runs ? ', run by ' + runs : '') + (anatomy.inputs?.length ? '; it is given ' + anatomy.inputs.join(', ') : '') + (anatomy.outputs?.length ? ' and gives back ' + anatomy.outputs.join(', ') : '') + '.'),
       anatomy.defaults?.length ? muted('Numbers use ' + anatomy.defaults.join(', ') + '; a run can pass other values.') : undefined,
-      h('div', { class: 'st-row' }, anatomy.initLine ? act('jump', { file, line: anatomy.initLine }, 'Where it builds its parts', { class: 'st-chip' }) : undefined, anatomy.runsLine ? act('jump', { file, line: anatomy.runsLine }, runs || 'Main method', { class: 'st-chip' }) : undefined),
-      muted('Select a part to see where it is made and used.'));
+      h('div', { class: 'st-row' }, anatomy.initLine ? act('jump', { file, line: anatomy.initLine }, 'Where it builds its parts', { class: 'st-chip' }) : undefined, anatomy.runsLine ? act('jump', { file, line: anatomy.runsLine }, runs || 'Main method', { class: 'st-chip' }) : undefined));
   }
 
   // The whole layer: a bar (back, the trail of classes opened, step through), the canvas and its panel.
@@ -260,7 +259,7 @@ function createInsideView(env) {
     const flow = anatomy.flow || { nodes: [] };
     const place = ctx.placeOf(key), source = act('jump', { file: place.file, line: place.line, end: place.end || '' }, 'Open the source', { class: 'st-chip', title: place.file + ':' + place.line });
     const bar = h('div', { class: 'st-flowbar st-inside-bar' }, env.docked ? undefined : act('inBack', {}, '← Back to the map', { title: 'Back to the stages (Esc)' }), crumbs, source,
-      flow.nodes.length > 1 ? act('inWalk', { at: st.walk === undefined ? 0 : '' }, st.walk === undefined ? '▶ Step through' : '■ Stop', { title: 'Follow the data one step at a time (← →)' }) : undefined,
+      flow.nodes.length > 1 ? act('inWalk', { at: st.walk === undefined ? 0 : '' }, st.walk === undefined ? 'Step through' : 'Stop', { title: 'Follow the data one step at a time (← →)' }) : undefined,
       !env.docked || flow.nodes.length > 1 ? muted(flow.order ? 'Top to bottom in the order ' + (anatomy.runs ? anatomy.runs + '()' : 'it') + ' uses them.' : 'Arrows show what feeds what' + (anatomy.runs ? ' in ' + anatomy.runs + '()' : '') + '.') : undefined);
     const sceneNow = canvasFor(ctx, key, anatomy);
     const tools = h('div', { class: 'st-zoom st-map-zoom' }, act('inZoom', { by: 1.25 }, '+', { title: 'Zoom in' }), act('inZoom', { by: 0.8 }, '−', { title: 'Zoom out' }), act('inFit', {}, 'Fit', { title: 'See the whole class' }),

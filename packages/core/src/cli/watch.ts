@@ -2,9 +2,8 @@
 // agent spec §4.2, W1). status only looks (servers on this machine, files under
 // ~/.yamori/models); setup downloads a model once you agree to its size, and checks it.
 import * as z from 'zod/v4';
-import { checkGates } from '../watch/gates.ts';
 import { DEFAULT_MODEL, formatBytes, installedModel, MODELS } from '../watch/models.ts';
-import { detectRuntime } from '../watch/runtime.ts';
+import { inspectLocalAgent } from '../watch/service.ts';
 import { installLocalSetup, localDownloads, planLocalSetup } from '../watch/setup.ts';
 import { CliError, EXIT, type Io } from './io.ts';
 
@@ -25,12 +24,7 @@ const LABELS = {
 };
 
 export async function watchStatus(options: { model?: string; endpoint?: string }, io: Io): Promise<number> {
-  const runtime = await detectRuntime({ model: options.model ?? DEFAULT_MODEL, endpoint: options.endpoint ?? 'auto' });
-  // Lite measures nothing; otherwise one quick look (1 s CPU sample) at the gates.
-  const gate =
-    runtime.kind === 'lite'
-      ? undefined
-      : await checkGates(undefined, { cpuSampleMs: 1000, ...(runtime.memory ? { modelMemory: runtime.memory } : {}) });
+  const { runtime, gate } = await inspectLocalAgent(options);
   const models = Object.values(MODELS).map((model) => ({
     id: model.id,
     label: model.label,

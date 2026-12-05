@@ -10,6 +10,7 @@
 // - Deterministic, cache-friendly prompts: fixed instructions and schema
 //   first, data sorted by file path and step position, changing parts last.
 // - Bounded structured output with hard caps.
+import { cachedWalkthrough } from './walkthrough.ts';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -174,8 +175,12 @@ function backfillStepCode(db: any, graph: any) {
 // With the file's text, current per block: an edit elsewhere in the file leaves it current.
 function pseudocodeFor(graph: any, explanations: any, file: any, symbol: any, text?: string) {
   const def = defFor(graph, file, symbol), saved = explanations?.[file];
+  if (!def) return undefined;
+  const focused = cachedWalkthrough(saved?.walkthroughs, symbol, def.owner || undefined,
+    def.start || def.line, def.end || def.line, graph.files[file]?.hash, text);
+  if (focused) return { text: focused.pseudocode, current: true, startLine: focused.startLine, endLine: focused.endLine };
   const view = saved?.logic || saved?.overview;
-  if (!def || !view?.sections) return undefined;
+  if (!view?.sections) return undefined;
   const whole = view.hash === graph.files[file]?.hash;
   const blocks = !whole && text !== undefined ? project.blockFreshness(view, text) : undefined;
   const sections = view.sections

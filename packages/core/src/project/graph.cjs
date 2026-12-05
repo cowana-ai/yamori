@@ -20,7 +20,8 @@ const isContextFile = rel => CONTEXT_EXTENSIONS.has(posix.extname(rel).toLowerCa
 const prioritizeFiles = rels => [...rels].sort((a, b) => (isContextFile(a) ? 1 : 0) - (isContextFile(b) ? 1 : 0) || (a < b ? -1 : a > b ? 1 : 0));
 const MAX_FILE_BYTES = 500000, MAX_FILES = 500, MAX_REFS = 600, MAX_PATH_STEPS = 15;
 // Version 2 adds definition end lines and test cases; older scans rebuild once.
-const GRAPH_VERSION = 4;
+const GRAPH_VERSION = 5;
+const { observePath } = require('./input-paths.cjs');
 const IMPORT_WEIGHT = 3, MAX_LINKS_PER_FILE = 12;
 const TEST_PATH = /(^|\/)(tests?|__tests__|specs?)\/|(^|\/)(test_[^/]*|tests?\.[^/.]+|conftest\.py)$|_test\.[^/.]+$|\.(test|spec)\.[^/.]+$/i;
 // In these languages a file must import what it uses, so shared names only
@@ -112,6 +113,15 @@ function join(...parts) {
 
 // ---- Extraction ---------------------------------------------------------
 
+// Capture small expressions, never whole function bodies. Literal targets are hints
+// until a named registration can be located in the same project.
+for (const grammar of GRAMMARS) {
+  const statement = grammar === 'rust' ? 'if_expression' : 'if_statement';
+  QUERIES[grammar].push('(' + statement + ' condition: (_) @path.guard)');
+  if (['javascript','tsx','java'].includes(grammar)) QUERIES[grammar].push('(ternary_expression condition: (_) @path.guard)');
+  if (grammar === 'python') QUERIES[grammar].push('(argument_list . (string) @path.dispatch)', '(argument_list . (string) (string) @path.dispatch)');
+  if (grammar === 'javascript' || grammar === 'tsx') QUERIES[grammar].push('(arguments . (string) @path.dispatch)', '(arguments . (string) (string) @path.dispatch)');
+}
 class Indexer {
   constructor(grammarDir = assetsDir('tree-sitter')) { this.dir = grammarDir; this.runtime = undefined; this.languages = new Map(); }
   init() {
@@ -208,8 +218,13 @@ function fromCaptures(grammar, captures, rel, text) {
   const defs = [], refs = new Map(), statements = new Map(), seen = new Set();
   // Test files also keep where each name is used, to find what each test calls.
   const testFile = isTest(rel), uses = [], cases = [];
+  const paths = [], owners = new Map();
   for (const { name, node } of captures) {
     if (name.startsWith('_')) continue;
+    if (name.startsWith('path.')) {
+      if (!testFile) observePath(name.slice(5), node, paths, owners);
+      continue;
+    }
     const value = node.text, line = node.startPosition.row + 1;
     if (name === 'ref') {
       if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(value) || value.length < 2) continue;
@@ -225,6 +240,7 @@ function fromCaptures(grammar, captures, rel, text) {
       if (!seen.has(key)) {
         seen.add(key);
         let kind = name.slice(4);
+        if (!testFile && (kind === 'function' || kind === 'method')) observePath('definition', node, paths, owners);
         // A Go struct is the language's class; Go and Rust methods sit outside it.
         if (grammar === 'go' && kind === 'type' && node.parent?.childForFieldName?.('type')?.type === 'struct_type') kind = 'class';
         const owner = ownerOf(grammar, node);
@@ -245,6 +261,7 @@ function fromCaptures(grammar, captures, rel, text) {
   }
   const imports = [...statements.values()].filter(record => record.spec);
   const record = finishRecord(defs, refs, imports, rel, text);
+  if (paths.length) record.inputPaths = paths;
   if (testFile) record.tests = testCases(grammar, defs, cases, uses);
   return record;
 }
@@ -1082,7 +1099,7 @@ async function scanFiles(files, previous, indexer, { signal, onProgress } = {}) 
     try { const raw = await item.read(); view = sourceView(item.rel, raw); text = view.text; } catch { skipped++; continue; }
     if (typeof text !== 'string' || (!text.trim() && !isContextFile(item.rel)) || Buffer.byteLength(text) > MAX_FILE_BYTES || text.includes('\0')) { skipped++; continue; }
     const digest = hash(text), old = previous?.files?.[item.rel];
-    if (old && old.hash === digest) { const { test, entry, rank, ...record } = old; records[item.rel] = record; reused++; }
+    if (old && (previous.version === undefined || previous.version === GRAPH_VERSION) && old.hash === digest) { const { test, entry, rank, ...record } = old; records[item.rel] = record; reused++; }
     else { records[item.rel] = { hash: digest, ...(isContextFile(item.rel) ? { contextFile: true } : {}), language: view.language || GRAMMAR_FOR[posix.extname(item.rel).toLowerCase()] || posix.extname(item.rel).slice(1), ...(view.notebookCells ? { notebookCells: view.notebookCells } : {}), lines: lineCount(text), ...(await indexer.extract(view.notebookCells && view.language === 'python' ? item.rel.replace(/\.ipynb$/i, '.py') : item.rel, text)) }; parsed++; }
     if (onProgress && i % 25 === 0) onProgress({ done: i + 1, total: files.length });
   }

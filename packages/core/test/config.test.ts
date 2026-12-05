@@ -23,6 +23,9 @@ test('known keys are checked and unknown keys are kept', () => {
     { model: 'opus', providerPaths: { claude: '/opt/claude' }, telemetry: false },
   );
   assert.deepEqual(cleanGlobalConfig([1, 2]), {});
+  assert.deepEqual(cleanGlobalConfig({ localAgent: { model: 'qwen3.5-4b', enabled: false, endpoint: 'https://example.test' } }),
+    { localAgent: { model: 'qwen3.5-4b', enabled: false } });
+  assert.deepEqual(cleanGlobalConfig({ localAgent: { model: '../elsewhere', enabled: 'yes' } }), {});
   assert.deepEqual(cleanGlobalConfig({ provider: 'cursor', effort: 'high', sendSource: 'never', autoUpdate: true }), {
     provider: 'cursor',
     effort: 'high',

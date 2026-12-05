@@ -646,14 +646,17 @@ export async function openYamori(options: OpenOptions): Promise<Yamori> {
   // overview.
   async function describeFile(rel: string, opts: Parameters<ExplainApi['generate']>[1] = {}): Promise<Explanation> {
     const text = readText(rel);
+    const fullHash = engine.hash(text);
+    const saved = explanations()[rel]?.logic;
+    if (saved?.hash === fullHash && saved.sections?.length) return explain.get(rel, { detail: 'full' });
     const graph = await graphWith(rel);
-    const record: any = await indexer.extract(rel, text).catch(() => undefined);
+    const indexed = graph.files[rel];
+    const record: any = indexed?.hash === fullHash ? indexed : await indexer.extract(rel, text).catch(() => undefined);
     // Definitions plus a script's top-level blocks (new ones between saved blocks get blocks).
     const defs = [
       ...(record?.defs ?? graph.files[rel]?.defs ?? []),
       ...(record?.blocks ?? graph.files[rel]?.blocks ?? []),
     ];
-    const saved = explanations()[rel]?.logic;
     const plan = saved
       ? planBlockRefresh(saved, text, defs)
       : ({ kind: 'full', reason: 'no saved pseudocode' } as const);
@@ -664,7 +667,7 @@ export async function openYamori(options: OpenOptions): Promise<Yamori> {
       language: graph.files[rel]?.language || 'text',
       text,
       fullText: text,
-      fullHash: engine.hash(text),
+      fullHash,
       startLine: 1,
       endLine: text.split('\n').length,
       workspace: root,
@@ -757,9 +760,6 @@ export async function openYamori(options: OpenOptions): Promise<Yamori> {
         });
     };
     const parallel = Math.max(1, Math.min(8, Number(host.settings.get('parallelRequests') ?? 6) || 6));
-    const fast = await engine
-      .fastModel(config.provider, cliPath, host.settings.get('fastModel') || 'auto')
-      .catch(() => undefined);
     if (plan.kind === 'patch') {
       // Only the changed blocks (an explicit Describe: your main model writes them).
       const result = await patchBlocks({
@@ -769,6 +769,7 @@ export async function openYamori(options: OpenOptions): Promise<Yamori> {
         language: snapshot.language,
         saved,
         defs,
+        plan,
         main: connection,
         parallel,
         ...(opts.signal ? { signal: opts.signal } : {}),
@@ -787,6 +788,11 @@ export async function openYamori(options: OpenOptions): Promise<Yamori> {
             context: cacheModule.refreshSupport(snapshot, [part], record.defs, 2600),
           }))
         : undefined;
+    const fast = parts
+      ? undefined
+      : await engine
+          .fastModel(config.provider, cliPath, host.settings.get('fastModel') || 'auto')
+          .catch(() => undefined);
     const value: any = await engine.generate({
       ...connection,
       source: snapshot,

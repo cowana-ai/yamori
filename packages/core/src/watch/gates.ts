@@ -23,6 +23,8 @@ export interface GateProbe {
   loadavg(): number[];
   cores(): number;
   freemem(): number | Promise<number>;
+  // Darwin kernel memory pressure (1 normal, 2 warning, 4 critical).
+  memoryPressure?(): Promise<number>;
 }
 export interface GateOptions {
   cpuLimit?: number;
@@ -123,6 +125,7 @@ export const systemProbe: GateProbe = {
   loadavg: () => os.loadavg(),
   cores: () => Math.max(1, os.availableParallelism?.() ?? os.cpus().length),
   freemem: () => availableMemory(process.platform),
+  memoryPressure: async () => Number(await run('/usr/sbin/sysctl', ['-n', 'kern.memorystatus_vm_pressure_level'])),
 };
 
 // One check, cheapest first. Unknown power counts as AC (desktops have no battery).

@@ -1039,7 +1039,7 @@ function drawMap() {
     if ((item.entry || planMode) && item.kind === 'file') g.append(svgNode('rect', { class: 'shadow', x: 3, y: 3, width: item.w, height: item.h }));
     g.append(svgNode('rect', { class: 'shape', width: item.w, height: item.h }));
     if (item.kind === 'folder') {
-      g.append(svgNode('text', { class: 'label', x: 12, y: 19 }, '▸ ' + item.label), svgNode('text', { class: 'caption', x: 12, y: 35 }, item.count + ' file' + (item.count === 1 ? '' : 's') + ' · click to unfold'));
+      g.append(svgNode('text', { class: 'label', x: 12, y: 19 }, '▸ ' + item.label), svgNode('text', { class: 'caption', x: 12, y: 35 }, item.count + ' file' + (item.count === 1 ? '' : 's')));
     } else g.append(svgNode('text', { class: 'label', x: item.step && !planMode ? 30 : 10, y: planMode ? 25 : item.h / 2 + 4 }, planMode && item.label.length > 23 ? item.label.slice(0, 20) + '…' : item.label));
     if (planMode && item.kind === 'file') {
       const reference = !fileChanges.length;
@@ -1576,8 +1576,8 @@ function drawPlan() {
     const fitButton = node('button', 'Fit canvas'); fitButton.addEventListener('click', fit);
     const copyPlan = node('button', 'Copy plan'); copyPlan.disabled = !hasSteps; copyPlan.addEventListener('click', () => { flushPlan(); send('planCopy', {}); });
     const exportPlan = node('button', 'Export'); exportPlan.disabled = !hasSteps; exportPlan.addEventListener('click', () => { flushPlan(); send('planExport'); });
-    const hint = node('span', hasSteps ? plan.steps.length + (plan.steps.length === 1 ? ' change' : ' changes') + ' · click a file to explore' : 'One conversation for this project', 'workspace-hint');
-    actions.replaceChildren(...(hasSteps ? [approve] : []), fresh, fitButton, copyPlan, exportPlan, ...(plan && (hasSteps || plan.goal) ? [remove] : []), hint);
+    const count = hasSteps ? [node('span', plan.steps.length + (plan.steps.length === 1 ? ' change' : ' changes'), 'workspace-hint')] : [];
+    actions.replaceChildren(...(hasSteps ? [approve] : []), fresh, fitButton, copyPlan, exportPlan, ...(plan && (hasSteps || plan.goal) ? [remove] : []), ...count);
     if (busy) { const stop = node('button', 'Stop', 'workspace-stop'); stop.addEventListener('click', () => send('planStop')); actions.append(stop); }
   }
   toolbar.append(ai); terminal.append(toolbar, transcript);

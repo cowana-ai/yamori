@@ -4,6 +4,7 @@ const { createCanvas } = require('./canvas');
 const { lineDiff, stepSearch } = require('yamori/internal/shared/text');
 const { createInsideView } = require('./inside-view');
 const { createBinsView, BINS_STYLE } = require('./bins-view');
+const { sourceTokens } = require('./source-syntax');
 const { BIN_CAPS, groupBins, binGrid, fitRect, pseudoTokens } = require('./bins-group');
 const { FRAME, frameColumns, frameLayout, framePath, routeRects, nextLevel, sizeLevel, inView } = require('./map-scene');
 // Stages inside Yamori's main panel (the project panel's Stages tab).
@@ -858,7 +859,7 @@ function mountStages(root, post, webState) {
         const content = item.entry ? fileNode(part, item.entry, file === item.id, !lit)
           : item.box ? h('div', { class: 'st-node out' + (lit ? '' : ' dim'), title: item.box.files.join('\n') }, h('b', {}, item.box.folder), h('div', { class: 'st-node-meta' }, plural(item.box.count, 'file') + ' used'))
           : item.less ? h('div', { class: 'st-node out', data: { act: 'allSupport' }, role: 'button' }, h('b', {}, 'Hide supporting files'))
-          : h('div', { class: 'st-node out', data: { act: 'allSupport' }, role: 'button' }, h('b', {}, item.more + ' supporting file' + (item.more === 1 ? '' : 's')), h('div', { class: 'st-node-meta' }, 'Helpers the steps use · click to show'));
+          : h('div', { class: 'st-node out', data: { act: 'allSupport' }, role: 'button' }, h('b', {}, item.more + ' supporting file' + (item.more === 1 ? '' : 's')), h('div', { class: 'st-node-meta' }, 'Helpers the steps use'));
         placed.push({ id: item.id, x, y, w: W, h: H, content });
       });
     });
@@ -1063,10 +1064,10 @@ function mountStages(root, post, webState) {
     const summary = (before.size ? plural(before.size, 'step') + ' lead here' : 'Nothing in this part calls it') + (after.size ? ' · it calls ' + plural(after.size, 'step') : '');
     const bar = () => h('div', { class: 'st-flowbar' },
       act('flowBack', {}, '← Whole part', { title: 'Back to every step of this part' }), modeSwitch(clicked.step),
-      h('b', {}, 'Path of ' + clicked.step.symbol), muted(summary + '. Read left to right; click a box for its details.'));
+      h('b', {}, 'Path of ' + clicked.step.symbol), muted(summary));
     ui.flowPlaces = { key: graphKey, hits: [] };
     // Another box's own path, only when asked.
-    const detail = () => [selected !== clicked ? h('div', { class: 'st-row' }, link('flowRoot', { key: selected.key }, 'Show the path of ' + selected.step.symbol + ' →', { title: 'Lay out what leads to this step and what it calls' })) : undefined, flowStepDetail(selected.step)];
+    const detail = () => [selected !== clicked ? h('div', { class: 'st-row' }, link('flowRoot', { key: selected.key }, 'Show the path of ' + selected.step.symbol, { title: 'Lay out what leads to this step and what it calls' })) : undefined, flowStepDetail(selected.step)];
     const canvas = graphView(graphKey, { nodes, edges, width: layout.width, height: layout.height, minHeight: 300, maxHeight: 760, minZoom: 0.7, label: 'Path of ' + clicked.step.symbol + ' in ' + part.name, aside: detail(), toolbar: bar });
     const box = nodes.find(node => node.ref === selected.ref);
     ui.flowSelected = { key: graphKey, x: box.x, y: box.y, w: box.w, h: box.h };
@@ -1117,7 +1118,7 @@ function mountStages(root, post, webState) {
       layer.unused ? h('div', { class: 'st-layer-badge' }, runs ? 'Not used by ' + runs : 'Not used by its main method') : undefined].filter(Boolean);
     const inner = layer => {
       const sub = opened(layer);
-      if (!sub) return layer.own && state.partLayers?.[layer.own] ? link('flowInside', { ref: layer.own }, 'Look inside ' + layer.type + ' →', { title: 'Show ' + layer.type + ' on its own' }) : undefined;
+      if (!sub) return layer.own && state.partLayers?.[layer.own] ? link('flowInside', { ref: layer.own }, 'Look inside ' + layer.type, { title: 'Show ' + layer.type + ' on its own' }) : undefined;
       // In the order its own flow runs, each with its condition; additions as "+ add".
       const steps = (sub.flow?.nodes || []).filter(node => node.kind === 'part' || node.kind === 'op' || node.kind === 'merge');
       const rows = steps.length ? steps.map(node => node.kind === 'part' ? { ...(sub.layers.find(item => item.name === node.name) || { name: node.name, type: node.name }), when: node.when } : node.kind === 'op' ? { op: true, type: node.name, plain: node.plain, when: node.when } : { merge: node.name, when: node.when })
@@ -1127,7 +1128,7 @@ function mountStages(root, post, webState) {
           item.merge ? h('span', { class: 'st-layer-plus' }, item.merge + ' ' + (OPERATOR[item.merge] || 'combine') + ' (joins two paths)') : [h('span', { class: item.op ? 'st-opname' : 'st-classname small' }, marked(item.type, words)), item.op ? undefined : h('code', {}, ' ' + item.name)],
           item.when?.length ? h('span', { class: 'st-layer-badge when' }, ' ◇ ' + item.when.join('; ')) : undefined,
           !item.merge && whatOf(item) ? h('div', { class: 'st-layer-row-what' }, marked(whatOf(item), words)) : undefined)),
-        link('flowInside', { ref: layer.own }, 'Look inside ' + layer.type + ' →', { title: 'Show ' + layer.type + ' on its own' }));
+        link('flowInside', { ref: layer.own }, 'Look inside ' + layer.type, { title: 'Show ' + layer.type + ' on its own' }));
     };
     const heightOf = (layer, node) => {
       const sub = opened(layer), what = whatOf(layer);
@@ -1206,7 +1207,7 @@ function mountStages(root, post, webState) {
     const bar = () => h('div', { class: 'st-flowbar' },
       act('flowBack', {}, '← Whole part', { title: 'Back to every step of this part' }), modeSwitch(clicked.step),
       crumbs.length > 1 ? h('span', { class: 'st-crumbs' }, crumbs.map((item, index) => [index ? ' › ' : '', index === crumbs.length - 1 ? h('b', {}, shortName(item)) : link('flowInside', { depth: index }, shortName(item))])) : h('b', {}, 'Inside ' + name),
-      flowNodes.length > 1 ? act('walk', { key, at: walking === undefined ? 0 : '' }, walking === undefined ? '▶ Step through' : '■ Stop', { title: 'Follow the data one step at a time' }) : undefined,
+      flowNodes.length > 1 ? act('walk', { key, at: walking === undefined ? 0 : '' }, walking === undefined ? 'Step through' : 'Stop', { title: 'Follow the data one step at a time' }) : undefined,
       muted((flow.order ? 'Top to bottom in the order ' + (runs || 'it') + ' uses them' : 'Arrows show what feeds what' + (runs ? ' in ' + runs : '')) + '. ' + defaults));
     // Step through: one sentence per step, built from the graph.
     const sentence = node => flowText.sentence(anatomy, node, { name, whatOf, graph });
@@ -1214,7 +1215,7 @@ function mountStages(root, post, webState) {
       h('h2', {}, 'Step ' + (walking + 1) + ' of ' + flowNodes.length, spacer(), link('walk', { key, at: '' }, 'Stop')),
       h('p', {}, sentence(current)),
       current.line ? h('div', { class: 'st-row' }, link('jump', { file, line: current.line }, file + ':' + current.line, { title: 'Open this line' })) : undefined,
-      h('div', { class: 'st-row' }, act('walk', { key, at: walking - 1 }, '← Back', { disabled: walking === 0 ? true : undefined }), act('walk', { key, at: walking + 1 }, 'Next →', { disabled: walking === flowNodes.length - 1 ? true : undefined })));
+      h('div', { class: 'st-row' }, act('walk', { key, at: walking - 1 }, 'Back', { disabled: walking === 0 ? true : undefined }), act('walk', { key, at: walking + 1 }, 'Next', { disabled: walking === flowNodes.length - 1 ? true : undefined })));
     const selectedLayer = anatomy.layers.find(layer => !layer.op && layer.name === ui.flowLayer), selectedNode = /^node:/.test(ui.flowLayer || '') ? at.get(ui.flowLayer.slice(5)) : undefined;
     const uses = layer => flowNodes.filter(node => node.kind === 'part' && node.name === layer.name);
     const detail = () => current ? walkCard() : selectedLayer ? layerCard(selectedLayer, name, whatOf, classStep, { file, uses: uses(selectedLayer), runs, times })
@@ -1252,7 +1253,7 @@ function mountStages(root, post, webState) {
       conditions.length ? h('p', {}, 'Runs only ' + conditions.join('; or ') + '.') : undefined,
       h('div', { class: 'st-row' }, layer.line ? link('jump', { file, line: layer.line }, 'Made at ' + file + ':' + layer.line, { title: 'Where the constructor creates it' }) : undefined,
         ...uses.filter(node => node.line).map(node => link('jump', { file, line: node.line }, 'Used at ' + file + ':' + node.line, { title: 'Where ' + (runs || 'the code') + ' uses it' }))),
-      layer.own && state.partLayers?.[layer.own] ? h('div', { class: 'st-row' }, link('flowInside', { ref: layer.own }, 'Look inside ' + layer.type + ' →')) : undefined,
+      layer.own && state.partLayers?.[layer.own] ? h('div', { class: 'st-row' }, link('flowInside', { ref: layer.own }, 'Look inside ' + layer.type)) : undefined,
       layer.own && !step ? h('div', { class: 'st-row' }, link('openFile', { file: layer.own.split('#')[0] }, 'About ' + fileName(layer.own.split('#')[0]))) : undefined,
       step ? flowStepDetail(step) : undefined);
   }
@@ -1504,7 +1505,7 @@ function mountStages(root, post, webState) {
     if (!sys) return [header(), h('div', { class: 'st-top st-plain' }, notices), activity(), empty()];
     return [header(), notesPanel(), h('div', { class: 'st-top' }, sys.summary ? h('p', { class: 'st-summary' }, sys.summary) : undefined, notices, reviewBar(), state.terminalChat ? chatBar() : steerBox()),
       activity(), reviewPanel(), systemGraph(),
-      h('p', { class: 'st-muted st-hint' }, 'Click a box to open it. Arrows show what starts or uses what; dashed arrows are code one part uses from another.'),
+      h('p', { class: 'st-muted st-hint' }, 'Arrows show what starts or uses what; dashed arrows are code one part uses from another.'),
       partPanel(), sharedPanel(), !state.part && !state.shared ? fileCard() : undefined, systemNotes(),
       h('p', { class: 'st-muted st-foot' }, 'Not right? ', link('rebuild', {}, 'Map the system again'), ' (one AI call for the parts, plus one per part).')];
   }
@@ -1531,7 +1532,7 @@ function mountStages(root, post, webState) {
   // The bins map (yamori.map.bins, default off): its own module and its own events;
   // the panel only mounts it once the project is mapped.
   let binsView;
-  const bins = () => binsView || (binsView = createBinsView({ h, s, act, link, muted, spacer, plural, fileName, doc, root, send, lineDiff, layeredLayout, getState: () => state, webState, logo: typeof YAMORI_LOGO === 'string' ? YAMORI_LOGO : '',
+  const bins = () => binsView || (binsView = createBinsView({ h, s, act, link, muted, spacer, plural, fileName, doc, root, send, lineDiff, diffBlock, KIND, layeredLayout, getState: () => state, webState, logo: typeof YAMORI_LOGO === 'string' ? YAMORI_LOGO : '',
     flowText: typeof flowText !== 'undefined' ? flowText : flowWords() }));
   const binsShown = () => !!(state.bins && state.mapped && !state.unavailable);
   function render() {
@@ -1686,7 +1687,7 @@ function mountStages(root, post, webState) {
 }
 
 // The client as a string for a webview script.
-const stagesClient = () => `const createCanvas = ${createCanvas.toString()};\nconst FRAME = ${JSON.stringify(FRAME)};\nconst frameColumns = ${frameColumns.toString()};\nconst frameLayout = ${frameLayout.toString()};\nconst framePath = ${framePath.toString()};\nconst routeRects = ${routeRects.toString()};\nconst nextLevel = ${nextLevel.toString()};\nconst sizeLevel = ${sizeLevel.toString()};\nconst inView = ${inView.toString()};\nconst gridLayout = ${gridLayout.toString()};\nconst pathOf = ${pathOf.toString()};\nconst createInsideView = ${createInsideView.toString()};\nconst createLayeredView = ${createLayeredView.toString()};\nconst BIN_CAPS = ${JSON.stringify(BIN_CAPS)};\nconst groupBins = ${groupBins.toString()};\nconst binGrid = ${binGrid.toString()};\nconst fitRect = ${fitRect.toString()};\nconst pseudoTokens = ${pseudoTokens.toString()};\nconst createBinsView = ${createBinsView.toString()};\nconst createMapClient = ${createMapClient.toString()};\nconst lineDiff = ${lineDiff.toString()};\nconst flowText = (${flowWords.toString()})();\nconst stepSearch = ${stepSearch.toString()};\nconst layeredLayout = ${layeredLayout.toString()};\nconst mountStages = ${mountStages.toString()};`;
+const stagesClient = () => `const createCanvas = ${createCanvas.toString()};\nconst FRAME = ${JSON.stringify(FRAME)};\nconst frameColumns = ${frameColumns.toString()};\nconst frameLayout = ${frameLayout.toString()};\nconst framePath = ${framePath.toString()};\nconst routeRects = ${routeRects.toString()};\nconst nextLevel = ${nextLevel.toString()};\nconst sizeLevel = ${sizeLevel.toString()};\nconst inView = ${inView.toString()};\nconst gridLayout = ${gridLayout.toString()};\nconst pathOf = ${pathOf.toString()};\nconst createInsideView = ${createInsideView.toString()};\nconst createLayeredView = ${createLayeredView.toString()};\nconst BIN_CAPS = ${JSON.stringify(BIN_CAPS)};\nconst groupBins = ${groupBins.toString()};\nconst binGrid = ${binGrid.toString()};\nconst fitRect = ${fitRect.toString()};\nconst pseudoTokens = ${pseudoTokens.toString()};\nconst sourceTokens = ${sourceTokens.toString()};\nconst createBinsView = ${createBinsView.toString()};\nconst createMapClient = ${createMapClient.toString()};\nconst lineDiff = ${lineDiff.toString()};\nconst flowText = (${flowWords.toString()})();\nconst stepSearch = ${stepSearch.toString()};\nconst layeredLayout = ${layeredLayout.toString()};\nconst mountStages = ${mountStages.toString()};`;
 
 // The Plan tab's canvas functions (guide.js), for the bins map's Plan view on a standalone
 // page; the project panel's page defines them itself.
