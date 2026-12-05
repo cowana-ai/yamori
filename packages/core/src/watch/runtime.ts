@@ -237,6 +237,7 @@ export class LocalServer {
     port?: () => Promise<number>;
     idleMs?: number;
     readyMs?: number;
+    compact?: boolean;
   };
   constructor(runtime: Runtime, deps: LocalServer['deps'] = {}) {
     this.runtime = runtime;
@@ -244,6 +245,9 @@ export class LocalServer {
   }
   get running(): boolean {
     return !!this.child && this.child.exitCode == null;
+  }
+  get active(): boolean {
+    return this.running || !!this.starting;
   }
   async ensure(): Promise<string> {
     this.touch();
@@ -271,6 +275,7 @@ export class LocalServer {
       String(port),
       '-c',
       '8192',
+      ...(this.deps.compact ? ['--parallel', '1', '-ngl', '8', '--mmap', '--no-warmup', '-b', '128', '-ub', '64'] : []),
       '--no-webui',
     ];
     const child = (this.deps.spawn ?? (spawnProcess as unknown as SpawnLike))(binary, args, {

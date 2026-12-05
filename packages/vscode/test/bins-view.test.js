@@ -214,7 +214,7 @@ test('Map health: per part, how much code is on the map and whether it matches t
     ctx.view.receive({ type: 'map/health', req: 0, rev: 2, parts: [part('j0', 'Job 0', 83), part('j1', 'Job 1', 55, { coverage: undefined, scores: { code: undefined, fresh: 40, pseudocode: 0, found: 50, described: 90 }, missing: [{ file: 'a.py', symbol: 'gone', stage: 'S' }], missingCount: 1 })] });
     const shown = text(box());
     assert.match(shown, /How reliable the map is/);
-    assert.match(shown, /Job 0.*83%/); assert.match(shown, /Code on the map.*77%.*85 of 111 functions its entry reaches · 25 of 33 files/);
+    assert.match(shown, /Job 0.*83%/); assert.match(shown, /Entry-point coverage.*77%.*85 of 111 functions its entry reaches · 25 of 33 files/);
     assert.match(shown, /Up to date.*88%.*7 of 8 stages match the code/);
     assert.match(shown, /Pseudocode current.*60%.*40 current · 8 out of date · 20 none yet/);
     assert.match(shown, /Steps described.*68 of 68 steps · 2 in your words/);
@@ -1760,6 +1760,42 @@ test('Yamori pins a verified link on the graph and keeps its own title, evidence
   } finally { ctx.done(); }
 });
 
+test('Yamori explains project terms before showing code names', async () => {
+  const ctx = await deepMap();
+  try {
+    await ctx.probe().enter('stage:j0s0', { animate: false });
+    const button = (action, key) => ctx.root.querySelectorAll('button').find(node => node.dataset.bins === action && (!key || node.dataset.key === key));
+    ctx.click(button('connectionsOpen', 'step:model.py#fn0_1'));
+    const list = ctx.posts.at(-1);
+    ctx.view.receive({ type: 'map/connections', req: list.req, status: 'found', related: [
+      { id: 'client', kind: 'call', title: 'clientOf', sites: [{ file: 'image.mjs', symbol: 'draw' }],
+        choice: { supplied: 'opts.client', otherwise: 'clientFor', scope: { subject: 'topic', field: 'series' },
+          lookup: { overview: 'The client (brand and skill id) for a series.' } },
+        handoff: { inputs: ['topic', 'opts'], result: { kind: 'store', name: 'client' } },
+        annotation: { title: 'Chooses the client', comment: 'It picks a client for Draw.', story: [] } },
+      { id: 'other', kind: 'call', title: 'clientOf', sites: [{ file: 'image.mjs', symbol: 'draw' }],
+        choice: { supplied: 'opts.client', otherwise: 'clientFor', scope: { subject: 'topic', field: 'series' },
+          lookup: { overview: 'The client (network connection) for a series.' } },
+        handoff: { inputs: ['topic', 'opts'], result: { kind: 'store', name: 'client' } },
+        annotation: { title: 'Client Of', comment: 'Draw gives topic and opts to Client Of.', story: [] } },
+      { id: 'parse', kind: 'call', title: 'parserHelper', overview: 'Parse the script into sections.', handoff: { inputs: ['text'] } },
+    ] });
+    const note = ctx.root.querySelector('#bn-yamori-pin');
+    assert.equal(text(note.querySelector('h3')), 'Picks which brand’s style to use');
+    assert.match(text(note), /which style guide to look for.*brand picked for this run.*usual brand for the topic’s series/);
+    assert.doesNotMatch(text(note), /client|opts/i);
+    ctx.click(button('yamoriGuide'));
+    assert.match(text(note), /Changing the series’ brand changes its usual look.*called “client”.*“opts\.client”/, 'the exact names are available on demand');
+    ctx.click(button('yamoriPage'));
+    assert.equal(text(note.querySelector('h3')), 'Picks which brand’s style to use', 'the disabled previous control does not move from note one');
+    const next = () => note.querySelectorAll('button').find(node => node.dataset.bins === 'yamoriPage' && node.dataset.delta === '1');
+    ctx.click(next());
+    assert.equal(text(note.querySelector('h3')), 'Chooses the client for the topic', 'the brand description requires source support');
+    ctx.click(next());
+    assert.equal(text(note.querySelector('h3')), 'Parses the script into sections');
+  } finally { ctx.done(); }
+});
+
 test('Yamori’s audience reference previews the mapped file and links back to the variable', async () => {
   const ctx = await deepMap();
   try {
@@ -1994,5 +2030,100 @@ test('Needs update: quiet while a background update is coming, a button when it 
     await sleep(5);
     assert.equal(text(update()), 'Needs update · Update');
     assert.match(update().title, /paused: 20 quick AI requests in the last hour/);
+  } finally { ctx.done(); }
+});
+
+test('stage reviews still supply suggestions without a manual decision panel', async () => {
+  const ctx = await deepMap();
+  try {
+    await ctx.probe().enter('stage:j0s0', { animate: false });
+    const paths = ['format', 'template'].map(input => ({ stage: 'j0s0', input, references: [], evidence: [
+      { kind: 'doc', symbol: 'fn0_1', description: 'With a ' + input + ', use its layout.', file: 'model.py', line: 12 },
+    ] }));
+    ctx.view.receive({ type: 'map/inputPaths', part: 'j0', rev: 1, paths });
+    assert.equal(ctx.root.querySelector('.bn-input-paths'), null);
+    await sleep(1250);
+    const request = ctx.posts.find(p => p.type === 'map/pathHighlights');
+    assert.equal(request?.stage, 'j0s0');
+    ctx.view.receive({ ...request, picks: [{ id: 1, title: 'Choose your layout', explanation: 'Your template supplies the layout.', citations: [0] }], reviewed: 2 });
+    await sleep(250);
+    const dock = ctx.root.querySelector('.bn-mapwrap').querySelector('.bn-prediction');
+    assert.equal(dock.hidden, false);
+    assert.equal(text(dock.querySelector('.bn-pred-title')), 'Choose your layout');
+    assert.match(dock.querySelector('.bn-pred-follow').getAttribute('aria-label'), /Your template supplies the layout/);
+    ctx.click(dock.querySelector('.bn-pred-close'));
+    assert.equal(dock.hidden, true);
+  } finally { ctx.done(); }
+});
+
+test('in-canvas suggestions leave the camera in place until followed and lead to the cited source', async () => {
+  const ctx = await deepMap({ reduced: true });
+  try {
+    const camera = { ...ctx.probe().view };
+    ctx.view.receive({ type: 'map/inputPaths', part: 'j0', rev: 1, paths: [
+      { stage: 'j0s1', input: 'template', evidence: [
+        { kind: 'doc', symbol: 'fn1_1', description: 'With a template, use its layout.', file: 'model.py', line: 12 },
+      ], references: [] },
+    ] });
+    await sleep(1550);
+    const panel = ctx.root.querySelector('.bn-prediction');
+    assert.equal(panel.hidden, false);
+    assert.equal(ctx.root.querySelector('.bn-mapwrap').querySelector('.bn-prediction'), panel);
+    assert.equal(text(panel.querySelector('.bn-pred-title')), 'Template');
+    assert.equal(text(panel.querySelector('.bn-pred-action')), 'Follow');
+    assert.deepEqual({ ...ctx.probe().view }, camera);
+    assert.ok(ctx.binOf('stage:j0s1').classList.contains('bn-predicted'));
+    const follow = () => ctx.click(panel.querySelectorAll('button').find(b => b.dataset.bins === 'predictionFollow'));
+    follow(); await sleep(350);
+    assert.equal(ctx.probe().path.at(-1), 'stage:j0s1');
+    assert.match(panel.querySelector('.bn-pred-follow').getAttribute('aria-label'), /Open step.*Step 1 of stage 1/);
+    follow(); await sleep(350);
+    assert.match(ctx.probe().path.at(-1), /model.py#fn1_1/);
+    follow();
+    assert.equal(panel.hidden, true);
+    assert.ok(ctx.posts.some(p => p.type === 'jump' && p.file === 'model.py' && p.line === 12));
+  } finally { ctx.done(); }
+});
+
+test('unanswered canvas predictions expire and clear the automatic stage highlight', async () => {
+  const ctx = await deepMap();
+  try {
+    ctx.view.receive({ type: 'map/inputPaths', part: 'j0', rev: 1, paths: [
+      { stage: 'j0s0', input: 'choice', evidence: [{ kind: 'doc', description: 'Choose a layout.', symbol: 'fn0_1', file: 'model.py', line: 12 }], references: [] },
+    ] });
+    await sleep(1600);
+    const panel = ctx.root.querySelector('.bn-prediction');
+    assert.equal(panel.hidden, false);
+    assert.ok(panel.querySelector('.bn-pred-clock'));
+    const timer = panel.querySelector('.bn-pred-time');
+    const before = parseInt(timer.textContent);
+    assert.ok(before > 0 && before <= 12);
+    await sleep(1100);
+    assert.ok(parseInt(timer.textContent) < before);
+    await sleep(10900);
+    assert.equal(panel.hidden, true);
+    assert.ok(!ctx.binOf('stage:j0s0').classList.contains('bn-predicted'));
+    assert.equal(ctx.probe().path.at(-1), 'job:j0');
+    const launcher = ctx.root.querySelector('.bn-suggestions');
+    assert.equal(launcher.getAttribute('aria-expanded'), 'false');
+    ctx.click(launcher);
+    assert.equal(panel.hidden, false);
+    assert.match(text(panel), /Choice/);
+    assert.equal(panel.querySelector('.bn-pred-clock'), null, 'a requested suggestion stays available');
+  } finally { ctx.done(); }
+});
+
+test('Suggestions explains an empty map result and clears it on navigation', async () => {
+  const ctx = await deepMap();
+  try {
+    const button = ctx.root.querySelector('.bn-suggestions'), panel = ctx.root.querySelector('.bn-prediction');
+    ctx.click(button);
+    assert.match(text(panel), /Checking/);
+    ctx.view.receive({ type: 'map/inputPaths', part: 'j0', rev: 1, paths: [] });
+    await sleep(1500);
+    assert.match(text(panel), /No mapped decision/);
+    await ctx.probe().enter('stage:j0s0', { animate: false });
+    assert.equal(panel.hidden, true);
+    assert.equal(button.getAttribute('aria-expanded'), 'false');
   } finally { ctx.done(); }
 });

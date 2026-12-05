@@ -88,6 +88,12 @@ function healthPayload(db: any, graph: any, explanations: any, coverage: any, re
     for (const step of unique) { const found = stages.pseudocodeFor(graph, explanations, step.file, step.symbol); if (!found) pseudo.none++; else if (found.current) pseudo.current++; else pseudo.outdated++; }
     const stale = db.staleStages(id).length, missing = unique.filter((step: any) => step.missing), described = unique.filter((step: any) => step.what).length;
     const cover = coverage?.[id];
+    const mapped = new Set(steps.map((step: any) => step.file + '#' + step.symbol));
+    const entries = Object.entries(graph.files).flatMap(([file, record]: [string, any]) => {
+      if (record.test || !(file === workflow.entry_file || (workflow.folder === '(root)' ? !file.includes('/') : workflow.folder && file.startsWith(workflow.folder + '/')))) return [];
+      return (record.inputPaths || []).filter((fact: any) => ['entry', 'handler'].includes(fact.kind))
+        .map((fact: any) => ({ file, line: fact.line, symbol: fact.symbol, name: fact.name, mapped: mapped.has(file + '#' + fact.symbol) }));
+    });
     const pct = (part: number, whole: number) => (whole ? Math.round((100 * part) / whole) : 100);
     const scores = { code: cover ? cover.percent : undefined, fresh: pct(stagesList.length - stale, stagesList.length), pseudocode: pct(pseudo.current, unique.length), found: pct(unique.length - missing.length, unique.length), described: pct(described, unique.length) };
     const weights: any = { code: 0.4, fresh: 0.25, found: 0.15, pseudocode: 0.1, described: 0.1 };
@@ -96,6 +102,7 @@ function healthPayload(db: any, graph: any, explanations: any, coverage: any, re
     let fallback: any = {};
     try { fallback = JSON.parse(db.meta('fallback:' + id) || '{}') || {}; } catch { /* None. */ }
     return { id, name: (names.get(id) as any)?.name || workflow.name || id, score, scores,
+      entryPoints: entries.length ? { total: entries.length, missing: entries.filter(entry => !entry.mapped) } : undefined,
       coverage: cover ? { percent: cover.percent, functions: cover.functions, covered: cover.covered, files: cover.files, coveredFiles: cover.coveredFiles, gaps: cover.gaps || [] } : undefined,
       stages: stagesList.length, stale, steps: unique.length, described, handWritten: Object.keys(texts).length,
       pseudocode: pseudo, missing: missing.slice(0, 8).map((step: any) => ({ file: step.file, symbol: step.symbol, stage: step.stage })), missingCount: missing.length,

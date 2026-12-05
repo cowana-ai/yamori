@@ -12,11 +12,15 @@ import { createRun, activity } from './budget.ts';
 import * as stages from './generate.ts';
 import * as system from './system.ts';
 import { createStageScheduler, timing } from './scheduler.ts';
+import { highlightBrief, highlightTask } from './path-highlights.ts';
+import { runSinglePrompt } from '../ai/local-agent.ts';
+import { chatFor } from '../watch/queue.ts';
+import { inputPaths } from './input-paths.ts';
 import * as mapApi from './map-api.ts';
 import { inspectJavaScriptStep, inspectPythonStep } from './step-logic.ts';
 import { trustSummary, watcherState } from '../watch/trust.ts';
 import { catalogModel, formatBytes, installedModel, MODELS } from '../watch/models.ts';
-import { inspectLocalAgent, watchSettings } from '../watch/service.ts';
+import { AgentRuntime, inspectLocalAgent, watchSettings } from '../watch/service.ts';
 import { systemProbe } from '../watch/gates.ts';
 import { WatchStore } from '../watch/store.ts';
 import { Questions } from '../watch/questions.ts';
@@ -591,6 +595,7 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
           }
           if (typeof value.edge === 'string') {
             const edge = related.find(link => link.id === value.edge);
+            if (edge) await connections.describeCalls(graph, [edge], textOf);
             const source = edge && await connections.evidence(edge, graph, textOf);
             reply(source ? { status: 'found', source } : { status: 'changed' });
           } else {
@@ -657,6 +662,52 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
         case 'expand':
           if (!value.on) { reply({ part, on: false, rev: db.rev() }); return; }
           reply({ ...mapApi.expandPayload(db, graph, item.entry.notes, part, await linksFor(part)), on: true, layouts: layoutsFor(item) }); return;
+        case 'pathHighlights': {
+          const stage = typeof value.stage === 'string' ? value.stage : '';
+          const rev = db.rev();
+          const respond = (result: any) => reply({ part, stage, rev, ...result });
+          try {
+            requireTrust('summarize decisions');
+            if (!part || (stage && !db.stage(part, stage)) || value.rev !== rev) throw new Error('The map changed. Open this stage again.');
+            const settings = map.nativeWatchSettings?.() || watchSettings(readGlobalConfig(map.localAgentConfigFile).localAgent);
+            if (!settings.enabled) throw new Error('Yamori is turned off in Agent settings.');
+            const paths = inputPaths(graph, db.steps(part), db.workflow(part)?.folder);
+            if (value.stamp && value.stamp !== engine.hash(JSON.stringify(paths))) throw new Error('The indexed paths changed. Reopen the map to load them.');
+            const { choices, signature } = highlightBrief(paths, stage);
+            const cacheKey = 'pathHighlights:' + JSON.stringify([part, stage]);
+            const profile = JSON.stringify([settings.model, settings.endpoint]);
+            let cached;
+            try { cached = JSON.parse(db.meta(cacheKey) || 'null'); } catch { /* Recreate an unreadable cache. */ }
+            if (cached?.signature === signature && cached.profile === profile) { respond(cached.result); return; }
+            if (!choices.length) { respond({ picks: [], reviewed: 0 }); return; }
+            if (item.highlightWork) throw new Error('Yamori is summarizing another view. Try again in a moment.');
+            const work = item.highlightWork = new AbortController();
+            try {
+              const shared = map.decisionRuntime?.(item.entry);
+              if (!shared && (!item.highlightRuntime || item.highlightProfile !== profile)) {
+                item.highlightRuntime?.stop();
+                item.highlightProfile = profile;
+                item.highlightRuntime = new AgentRuntime(settings, { home: map.localAgentHome });
+              }
+              const acquired = await (shared || item.highlightRuntime).acquire('summary');
+              if (acquired.kind === 'lite') throw new Error(acquired.reason);
+              if (acquired.kind === 'deferred') { respond({ error: 'Summary paused · ' + acquired.gate.detail, retryAt: Date.now() + 120000 }); return; }
+              const reviewed = acquired.compact ? choices.slice(0, 6) : choices;
+              const { value: picks } = await runSinglePrompt({ task: highlightTask(reviewed),
+                chat: chatFor(acquired.runtime, acquired.url), signal: work.signal, timeoutMs: acquired.compact ? 150000 : 90000 }).finally(() => acquired.release?.());
+              if (work.signal.aborted || db.rev() !== rev || item.entry.graph !== graph) throw new Error('The map changed during the summary. Try again.');
+              const result = { picks, reviewed: reviewed.length, model: acquired.runtime.catalog?.label || acquired.runtime.model };
+              if (!db.readOnly) db.setMeta(cacheKey, JSON.stringify({ signature, profile, result }));
+              respond(result);
+            } finally { item.highlightWork = undefined; }
+          } catch (error: any) { respond({ error: error.message || 'Could not summarize this view.' }); }
+          return;
+        }
+        case 'inputPaths': {
+          const paths = part ? inputPaths(graph, db.steps(part), db.workflow(part)?.folder) : [];
+          reply({ part, rev: db.rev(), stamp: engine.hash(JSON.stringify(paths)), paths });
+          return;
+        }
         case 'steps': reply(mapApi.stepsPayload(db, graph, item.entry.explanations, part)); return;
         // The part's call links (for the path of a search hit or a selected step on the canvas).
         case 'calls': reply({ part, rev: db.rev(), calls: (await linksFor(part)).links || {} }); return;
@@ -1735,7 +1786,7 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
     settingsChanged() { for (const item of projects.values()) { try { if (item.vault) { vaultFor(item); post(item); } } catch { /* Shown on the next post. */ } } },
     // An agent finished a run (MCP `done`): summarize once, now.
     agentDone(entry: any) { agentFinished(projectFor(entry)); },
-    dispose() { for (const item of projects.values()) { item.closed = true; try { item.headWatch?.close(); } catch { /* Closing anyway. */ } try { item.watchStore?.close(); } catch { /* Closing anyway. */ } item.scheduler.dispose(); item.steerController?.abort(); for (const writing of item.walkthroughs?.values() || []) writing.abort(); item.doneWatch?.dispose(); item.vaultWatch?.dispose(); clearTimeout(item.vaultTimer); if (item.db) closeStageDb(item.db.file); } projects.clear(); }
+    dispose() { for (const item of projects.values()) { item.closed = true; item.highlightWork?.abort(); item.highlightRuntime?.stop(); try { item.headWatch?.close(); } catch { /* Closing anyway. */ } try { item.watchStore?.close(); } catch { /* Closing anyway. */ } item.scheduler.dispose(); item.steerController?.abort(); for (const writing of item.walkthroughs?.values() || []) writing.abort(); item.doneWatch?.dispose(); item.vaultWatch?.dispose(); clearTimeout(item.vaultTimer); if (item.db) closeStageDb(item.db.file); } projects.clear(); }
   };
 }
 

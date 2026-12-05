@@ -1375,3 +1375,44 @@ test('background pseudocode: one failing file does not stop the others and gets 
     assert.equal((await again.screen.autoAllowed(uri)).ok, false, 'the count was kept');
   } finally { engine.generate = realGenerate; Object.assign(timing, saved); if (!closed) ctx.close(); again?.close(); fs.rmSync(ctx.root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
 });
+
+test('local highlights rank existing decisions, reject invented citations and reuse the same evidence', { skip }, async () => {
+  const ctx = await setup();
+  let hits = 0;
+  const server = require('node:http').createServer(async (req, res) => {
+    let body = '';
+    for await (const chunk of req) body += chunk;
+    const prompt = JSON.parse(body).messages[0].content;
+    const candidates = JSON.parse(prompt.split('\n\n').at(-1));
+    const row = candidates.find(c => c.facts.some(([, fact]) => fact.includes('Replies even when')));
+    hits++;
+    const pick = { title: 'An empty answer', explanation: 'The app still sends a reply if the answer is empty.', citations: hits === 1 ? ['unknown source'] : [row.facts[0][0]] };
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ picks: [pick, pick] }) } }] }));
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  try {
+    await ctx.send({ type: 'buildSystem' });
+    ctx.settings['map.layered'] = true;
+    ctx.map.nativeWatchSettings = () => ({ enabled: true, model: 'test', endpoint: 'auto' });
+    ctx.map.decisionRuntime = () => ({ acquire: async () => ({ kind: 'model', runtime: { kind: 'llama-server', model: 'test' }, url: 'http://127.0.0.1:' + server.address().port }) });
+    const request = { type: 'map/pathHighlights', part: 'email-helper', stage: 'answer', rev: ctx.item.db.rev() };
+    await ctx.send(request);
+    assert.ok(ctx.posted.at(-1).error, 'rejects invented evidence keys');
+    await ctx.send(request);
+    const result = ctx.posted.at(-1);
+    assert.equal(result.error, undefined);
+    assert.deepEqual(result.picks.map(p => p.title), ['An empty answer']);
+    await ctx.send(request);
+    assert.deepEqual(ctx.posted.at(-1).picks, result.picks);
+    assert.equal(hits, 2);
+    ctx.map.nativeWatchSettings = () => ({ enabled: false });
+    await ctx.send(request);
+    assert.match(ctx.posted.at(-1).error, /turned off/);
+    assert.equal(hits, 2);
+  } finally {
+    server.closeAllConnections();
+    await new Promise(resolve => server.close(resolve));
+    ctx.cleanup();
+  }
+});

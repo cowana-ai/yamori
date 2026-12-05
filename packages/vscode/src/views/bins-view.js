@@ -82,12 +82,38 @@ body.vscode-high-contrast .st-bins, body.vscode-high-contrast-light .st-bins { -
 .st-bins .bn-lg.stale { border-style: dashed; border-color: var(--bn-stale); }
 .st-bins .bn-notice { margin: 8px 20px 0; padding: 7px 10px; border: 1px solid var(--bn-border); background: var(--bn-surface); font-size: 12px; border-radius: 3px; }
 .st-bins .bn-notice.error { border-color: var(--bn-danger); color: var(--bn-danger); }
+.st-bins .bn-status-context { display: grid; align-items: center; flex: 1 1 12ch; min-width: 0; min-height: 28px; }
+.st-bins .bn-prediction[hidden], .st-bins .bn-pred-clock[hidden], .st-bins .bn-pred-time[hidden] { display: none; }
+.st-bins .bn-suggestions { min-height: 38px; padding-inline: 14px; gap: 8px; color: var(--bn-ink); background: var(--bn-changed-bg); border-color: var(--bn-changed-ring); font-size: 14px; }
+.st-bins .bn-suggestions svg { color: var(--bn-ink); }
+.st-bins .bn-prediction { position: absolute; z-index: 4; inset-inline-start: 10px; bottom: 10px; box-sizing: border-box; width: fit-content; max-width: min(292px, calc(100% - 20px)); min-height: 46px; display: flex; align-items: center; gap: 4px; padding: 4px 4px 5px 10px; border-radius: 10px; border: 1px solid var(--bn-changed-ring); background: color-mix(in oklch, var(--bn-changed) 9%, var(--bn-page)); box-shadow: 0 3px 12px rgb(0 0 0 / .18); }
+.st-bins .bn-mapwrap:has(.bn-agent-strip:not([hidden])) .bn-prediction { top: 10px; bottom: auto; }
+.st-bins .bn-pred-time { margin-inline-start: 6px; font-variant-numeric: tabular-nums; }
+@media (prefers-reduced-motion: no-preference) { .st-bins .bn-prediction:not([hidden]) { animation: bn-guide-in .18s ease-out; } }
+@keyframes bn-guide-in { from { opacity: 0; transform: translateY(4px); } }
+.st-bins .bn-pred-follow { min-width: 0; flex: 1; display: flex; align-items: center; gap: 9px; text-align: start; padding: 0; border: 0; border-radius: 5px; background: transparent; cursor: pointer; }
+.st-bins .bn-pred-copy { display: grid; min-width: 0; flex: 1; }
+.st-bins .bn-pred-by { font-size: 11.5px; font-weight: 600; color: var(--bn-muted); }
+.st-bins .bn-pred-title { font-size: 14px; font-weight: 650; line-height: 1.3; color: var(--bn-ink); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.st-bins .bn-pred-action { flex: none; display: inline-flex; align-items: center; gap: 3px; padding: 6px 9px; border-radius: 6px; background: var(--bn-btn); color: var(--bn-on-btn); font-size: 12px; font-weight: 650; }
+.st-bins .bn-pred-follow:hover .bn-pred-action { background: color-mix(in oklch, var(--bn-btn) 85%, var(--bn-on-btn)); }
+.st-bins .bn-pred-message { flex: 1; line-height: 1.35; }
+.st-bins .bn-pred-close { flex: none; display: grid; place-items: center; width: 28px; min-height: 32px; background: transparent; color: var(--bn-muted); border: 0; border-radius: 6px; cursor: pointer; }
+.st-bins .bn-pred-close:hover { background: var(--bn-surface-2); color: var(--bn-ink); }
+.st-bins .bn-pred-clock { position: absolute; bottom: 0; left: 10px; right: 10px; height: 2px; background: var(--bn-changed); transform-origin: left; animation: bn-guide-clock 12s linear forwards; }
+@keyframes bn-guide-clock { to { transform: scaleX(0); } }
+.st-bins .bn-bin.bn-predicted { outline: 2px dashed var(--bn-changed); outline-offset: 2px; }
+.st-bins .bn-bin.bn-predicted:focus-visible { outline: 2px solid var(--bn-focus); }
+@container (max-width: 680px) {
+  .st-bins .bn-top { flex-wrap: wrap; }
+}
+@container (max-width: 480px) { .st-bins .bn-status-context { flex-basis: 100%; } .st-bins .bn-status-tools { margin-left: auto; } }
 .st-bins .bn-mapwrap { flex: 1; min-height: 0; position: relative; margin: 0 var(--bn-gutter); border: 1px solid var(--bn-border); border-radius: var(--bn-r-lg); background: var(--bn-page); overflow: hidden; }
 .st-bins .st-canvas2.st-canvas-html { position: absolute; inset: 0; overflow: hidden; cursor: grab; touch-action: none; background: var(--bn-grid) 0 0 / 18px 18px var(--bn-page); }
 .st-bins .st-canvas2.st-canvas-html.dragging { cursor: grabbing; }
 .st-bins .st-world-html { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
 .st-bins .bn-status { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; column-gap: 8px; padding: 4px var(--bn-gutter) 5px; font-size: 12px; color: var(--bn-muted); }
-.st-bins .bn-where { min-width: 0; flex: 1 1 12ch; overflow-wrap: anywhere; }
+.st-bins .bn-where { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .st-bins .bn-zoom .bn-btn { min-height: 28px; }
 .st-bins .bn-zoom .bn-icon-btn { width: 28px; }
 .st-bins .bn-zoom-value { min-width: 4ch; text-align: center; font-variant-numeric: tabular-nums; }
@@ -528,6 +554,7 @@ body.vscode-high-contrast .st-bins, body.vscode-high-contrast-light .st-bins { -
 @keyframes bn-in { from { opacity: 0; transform: scale(.985); } to { opacity: 1; transform: none; } }
 .st-bins .bn-links { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; color: var(--bn-faint); }
 .st-bins .bn-links path.bn-flow { fill: none; stroke: var(--bn-faint); stroke-width: 1.6; opacity: .8; }
+.st-bins .bn-links path.bn-order { stroke-dasharray: 4 5; }
 .st-bins .bn-links path.bn-flow.pend { stroke: var(--bn-changed); opacity: 1; }
 .st-bins .bn-bin.dragging { cursor: grabbing; z-index: 9; box-shadow: 0 18px 40px rgba(0, 0, 0, .35); transition: none; }
 .st-bins .bn-bin.swap-target { box-shadow: 0 0 0 1px var(--bn-focus); }
@@ -1007,7 +1034,7 @@ function createBinsView(env) {
   const ENTER_MS = 280;
   // What the view knows (map/* replies) and where it is. path: the bins entered, from
   // the system down: { key, kind, title, part?, stage?, position?, members? }.
-  const data = { rev: undefined, parts: undefined, sys: {}, steps: {}, step: {}, changes: {}, layers: {}, assets: {}, health: undefined, branches: undefined, branch: undefined, here: undefined, plan: undefined, planSig: undefined };
+  const data = { rev: undefined, parts: undefined, sys: {}, steps: {}, step: {}, changes: {}, layers: {}, assets: {}, inputPaths: {}, health: undefined, branches: undefined, branch: undefined, here: undefined, plan: undefined, planSig: undefined };
   const stepKey = value => value.part + '|' + value.stage + '|' + value.position;
   // Decisions taken here: id → { status, part, stage, rev } (counted out until the replies catch up),
   // what was asked, notes being written, and the bins an approval left "changed".
@@ -1023,7 +1050,7 @@ function createBinsView(env) {
   let seq = 1000000;
   const latest = {}, inflight = {};
   const keyOf = (kind, value = {}) => kind + '|' + [value.part, value.stage, value.position].filter(item => item !== undefined && item !== null).join('|');
-  const have = (kind, value) => { const hit = kind === 'parts' ? data.parts : kind === 'system' ? data.sys[value.part] : kind === 'steps' ? data.steps[value.part] : kind === 'step' ? data.step[stepKey(value)] : kind === 'changes' ? data.changes[value.part] : kind === 'layers' ? data.layers[value.part] : kind === 'assets' ? data.assets[value.part] : kind === 'health' ? data.health : kind === 'branches' ? data.branches : undefined; return hit && (data.rev === undefined || hit.rev === data.rev) ? hit : undefined; };
+  const have = (kind, value) => { const hit = kind === 'parts' ? data.parts : kind === 'system' ? data.sys[value.part] : kind === 'steps' ? data.steps[value.part] : kind === 'step' ? data.step[stepKey(value)] : kind === 'changes' ? data.changes[value.part] : kind === 'layers' ? data.layers[value.part] : kind === 'assets' ? data.assets[value.part] : kind === 'inputPaths' ? data.inputPaths[value.part] : kind === 'health' ? data.health : kind === 'branches' ? data.branches : undefined; return hit && (data.rev === undefined || hit.rev === data.rev) ? hit : undefined; };
   function want(kind, value = {}) {
     const key = keyOf(kind, value);
     if (have(kind, value) || (key in inflight && inflight[key] === data.rev)) return;
@@ -1071,6 +1098,7 @@ function createBinsView(env) {
       h('span', {}, h('i', { class: 'bn-lg stale' }), 'Needs update'),
       h('span', {}, h('i', { class: 'bn-lg plan' }), 'Will change (plan)'),
       legendNew, legendEdited,
+      h('span', {}, 'Dashed connectors follow the displayed order. A run can skip or revisit stages.'),
       h('p', {}, 'Drag bins to move them. Drag the canvas or use arrow keys to pan. Use + and − to zoom.')));
   const where = h('span', { class: 'bn-where' });
   const zoomLevel = h('span', { class: 'bn-zoom-value' }, '100%');
@@ -1078,7 +1106,12 @@ function createBinsView(env) {
     tool('zoomOut', '', 'M5 12h14', { class: 'bn-btn bn-icon-btn', 'aria-label': 'Zoom out', title: 'Zoom out (−)' }), zoomLevel,
     tool('zoomIn', '', 'M5 12h14M12 5v14', { class: 'bn-btn bn-icon-btn', 'aria-label': 'Zoom in', title: 'Zoom in (+)' }),
     tool('fit', 'Fit', 'M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5', { title: 'Fit the current level (0)' }), reset);
-  const status = h('div', { class: 'bn-status' }, where, h('div', { class: 'bn-status-tools' }, legend, zoom));
+  const suggestions = tool('suggestions', 'Suggestions', 'M4 18c6 0 2-12 10-12h5m-4-4 4 4-4 4', {
+    class: 'bn-btn bn-suggestions', 'aria-controls': 'bn-guide', 'aria-expanded': 'false', title: 'Show a suggestion for this part of the map',
+  });
+  const prediction = h('aside', { id: 'bn-guide', tabindex: '-1', class: 'bn-prediction', 'aria-label': 'Yamori guide', hidden: true });
+  prediction.hidden = true;
+  const status = h('div', { class: 'bn-status' }, h('div', { class: 'bn-status-context' }, where), h('div', { class: 'bn-status-tools' }, legend, zoom));
   const live = h('div', { class: 'bn-live', role: 'status', 'aria-live': 'polite' });
   // The card of an open file box (files around a job or stage), over the canvas.
   const fileCard = h('div', { class: 'bn-file-card', role: 'dialog', 'aria-label': 'File details', hidden: true });
@@ -1119,6 +1152,7 @@ function createBinsView(env) {
   const trailPath = env.s('path', {}), trailDot = env.s('circle', { r: 3.5 });
   const noteTrail = env.s('svg', { class: 'bn-yamori-trail', 'aria-hidden': 'true', hidden: true }, noteEdge, trailPath, trailDot);
   const notePin = h('aside', { id: 'bn-yamori-pin', class: 'bn-yamori-pin', 'aria-label': 'Yamori’s canvas note', tabindex: '-1', hidden: true });
+  const guide = { seen: new Set() };
   const noteLayer = h('div', { class: 'bn-yamori' }, noteTrail, notePin, h('div', { class: 'bn-yamori-dock' }, gecko), traveller);
   agentWord.hidden = true; agentStrip.hidden = true;
   // Questions from the local agent (shell().questions): the stack, quiet when empty.
@@ -1126,7 +1160,17 @@ function createBinsView(env) {
   askBox.hidden = true;
   const askPill = h('button', { type: 'button', class: 'bn-btn sm bn-asks-pill', data: { bins: 'asksToggle' }, 'aria-expanded': 'false', 'aria-controls': 'bn-asks', title: 'Questions from Yamori: show or hide', hidden: true });
   askPill.hidden = true;
-  const el = h('div', { class: 'st-bins' }, notices, h('div', { class: 'bn-top' }, back, crumbs, topActions), toolbar, branchBar, h('div', { class: 'bn-mapwrap' }, canvas.el, fileCard, branchCard, branchPanel, listBox, healthBox, insideBox, planBox, noteLayer, agentWord, agentStrip, askBox, agentsPanel), status, live);
+  let reviewSchedule, pathReviewTimer;
+  const pathReviews = new Map();
+  const reviewKey = (part, stage) => JSON.stringify([part, stage || '']);
+  function reviewPaths(node, payload) {
+    const key = reviewKey(node.part, node.stage);
+    const req = ++seq;
+    pathReviews.set(key, { req, rev: payload.rev, stamp: payload.stamp, busy: true });
+    syncPathReview();
+    send('map/pathHighlights', { req, rev: payload.rev, stamp: payload.stamp, part: node.part, stage: node.stage || '' });
+  }
+  const el = h('div', { class: 'st-bins' }, notices, h('div', { class: 'bn-top' }, back, crumbs, topActions, suggestions), toolbar, branchBar, h('div', { class: 'bn-mapwrap' }, canvas.el, fileCard, branchCard, branchPanel, listBox, healthBox, insideBox, planBox, noteLayer, prediction, agentWord, agentStrip, askBox, agentsPanel), status, live);
   const announce = text => { live.textContent = text; };
 
   // --- the nest: each level's bins from the replies (no AI, no file reads) ---
@@ -1241,6 +1285,7 @@ function createBinsView(env) {
     // Pending changes light their steps: the touched parts' changes, and their stages for the chips.
     for (const part of partsList()) if (Number(part.pending) > 0) { want('system', { part: part.id }); if (path.some(node => node.part === part.id)) want('changes', { part: part.id }); }
     const last = path.at(-1);
+    if (last && (last.kind === 'job' || last.kind === 'stage')) want('inputPaths', { part: last.part });
     // Classes: their parts come from map/layers (the call tree, read in the background).
     if (last && (isClass(last) || last.kind === 'stage' || (last.kind === 'step' && last.shape === 'class'))) want('layers', { part: last.part });
     if (last && isLeaf(last)) want('step', { part: last.part, stage: last.stage, position: last.position });
@@ -2331,6 +2376,29 @@ function createBinsView(env) {
   const spokenList = items => items.length > 1 ? items.slice(0, -1).join(', ') + ' and ' + items.at(-1) : items[0] || '';
   const fileNameForNote = path => '“' + path + '”';
 
+  function describedCall(purpose) {
+    if (!purpose) return undefined;
+    const verb = /^(Returns?|Reads?|Writes?|Loads?|Builds?|Creates?|Renders?|Parses?|Checks?|Finds?|Chooses?|Picks?|Gets?|Sets?|Uses?|Converts?|Resolves?|Collects?|Calculates?|Computes?|Adds?|Removes?|Formats?|Saves?|Fetch(?:es)?|Opens?|Sends?|Turns?|Validates?|Normalizes?)\b/i;
+    const comment = purpose.replace(verb, word => {
+      const lower = word.toLowerCase(), ending = lower.endsWith('s') ? '' : lower === 'fetch' ? 'es' : 's';
+      return word[0].toUpperCase() + lower.slice(1) + ending;
+    });
+    const lead = comment.split(/[:.!?](?=\s|$)|,?\s+(?:otherwise|or|when|if)\b/i)[0].trim();
+    const title = verb.test(purpose) && lead.length <= 56 ? lead : 'What the helper does';
+    return { title, comment: /[.!?]$/.test(comment) ? comment : comment + '.' };
+  }
+
+  function describeReturnChoice(choice) {
+    const value = spokenName(choice.supplied.split('.').at(-1)).toLowerCase();
+    const subject = choice.scope && spokenName(choice.scope.subject).toLowerCase();
+    const scope = choice.scope && spokenName(choice.scope.field).toLowerCase();
+    const otherwise = subject && scope ? 'looks up the ' + value + ' using the ' + subject + '’s ' + scope : 'looks it up through ' + choice.otherwise + '()';
+    return {
+      title: 'Chooses the ' + value + (subject ? ' for the ' + subject : ''),
+      comment: 'Uses the ' + value + ' you pass in. Otherwise, it ' + otherwise + '.',
+    };
+  }
+
   function sourceNote(state, edge) {
     const here = spokenName(edge.sites?.[0]?.symbol || state.subject.symbol || state.subject.title);
     const there = spokenName(edge.title);
@@ -2380,12 +2448,17 @@ function createBinsView(env) {
     const next = result?.kind === 'pass' ? ' and passes the result to ' + spokenName(result.name) :
       result?.kind === 'store' ? ' and saves the result as “' + result.name + '”' :
         result?.kind === 'return' ? ' and sends back the result' : '';
-    const purpose = edge.overview?.replaceAll('`', '').trim();
-    return {
-      title: callee,
-      comment: caller + (inputs ? ' gives ' + inputs + ' to ' : ' uses ') + callee + next + '.',
-      story: purpose ? [purpose] : [],
-    };
+    if (edge.choice) {
+      const note = describeReturnChoice(edge.choice);
+      const kept = result?.kind === 'store' ? ' ' + caller + ' saves the selected value as “' + result.name + '”.' : '';
+      return { ...note, story: ['In the code, “' + edge.choice.supplied + '” is the override.' + kept] };
+    }
+    const symbol = (callsHere ? edge.title : edge.sites?.[0]?.symbol) || callee;
+    const handoff = caller + (inputs ? ' gives ' + inputs + ' to ' : ' uses ') + symbol + '()' + next + '.';
+    const described = describedCall(edge.overview?.replaceAll('`', '').trim());
+    return described
+      ? { ...described, story: [handoff] }
+      : { title: result?.kind === 'store' ? 'Sets “' + result.name + '”' : 'Calls a helper', comment: handoff, story: [] };
   }
 
   const noteFilename = file => file.split('/').at(-1);
@@ -2486,6 +2559,26 @@ function createBinsView(env) {
       note.story.map(paragraph => noteProse(paragraph, refs, selection)));
   }
 
+  function noteForEdge(state, edge) {
+    const choice = edge.choice;
+    const value = choice?.supplied.split('.').at(-1);
+    // In this context the lookup documents what the project's term means.
+    // The same variable name in networking or another project could mean something else.
+    if (value === 'client' && choice.scope?.subject === 'topic' && choice.scope.field === 'series' &&
+        /\bclient \(brand and skill id\)/i.test(choice.lookup?.overview || '')) {
+      return {
+        title: 'Picks which brand’s style to use',
+        comment: 'The brand tells the app which style guide to look for. It uses the brand picked for this run, or looks up the usual brand for the topic’s series.',
+        story: ['Changing the series’ brand changes its usual look. In the code, this brand choice is called “client”, and a run can set it with “' + choice.supplied + '”.'],
+      };
+    }
+    const annotation = edge.annotation;
+    const symbol = edge.kind === 'caller' ? edge.sites?.[0]?.symbol : edge.title;
+    const words = title => spokenName(title).replace(/[^a-z0-9]/gi, '').toLowerCase();
+    if (annotation?.story && (!symbol || words(annotation.title) !== words(symbol))) return annotation;
+    return sourceNote(state, edge);
+  }
+
   function paintConnections({ focus = false, visit = false } = {}) {
     const state = noteState(), edge = currentNote(state), edges = noteEdges(state), index = edges.indexOf(edge);
     const open = !!state?.open || !!ui.yamoriHint;
@@ -2493,7 +2586,7 @@ function createBinsView(env) {
     const reading = active?.id && notePin.contains?.(active) ? active.id : undefined;
     const scroll = notePin.scrollTop;
     const refs = noteContextData(state, edge), selection = state?.context;
-    const note = edge && (edge.annotation?.story ? edge.annotation : sourceNote(state, edge));
+    const note = edge && noteForEdge(state, edge);
     const more = !!note?.story.length;
     noteCount.textContent = edges.length ? String(edges.length) : '';
     gecko.setAttribute('aria-expanded', String(open));
@@ -3156,7 +3249,7 @@ function createBinsView(env) {
     }
     for (let index = 0; index + 1 < chain.length; index++) {
       const a = chain[index], b = chain[index + 1];
-      linkLayer.append(svgNode('path', { class: 'bn-flow' + (a.item.pending || b.item.pending ? ' pend' : ''), d: curve(a.rect, b.rect), 'marker-end': 'url(#bn-arrow)' }));
+      linkLayer.append(svgNode('path', { class: 'bn-flow bn-order' + (a.item.pending || b.item.pending ? ' pend' : ''), d: curve(a.rect, b.rect) }));
     }
   }
   // One bin of the level is in the tab order (the focused one, else the first).
@@ -3166,7 +3259,217 @@ function createBinsView(env) {
     for (const node of bins) node.setAttribute('tabindex', node === keep ? '0' : '-1');
   }
   const currentBins = () => binList.children ? [...binList.children].filter(node => node.dataset?.bin) : [];
+  const guideLocation = () => ui.path.map(node => node.key).join('|');
+  function endPrediction() {
+    clearTimeout(guide.expiry); guide.active = undefined; guide.request = undefined;
+    suggestions.setAttribute('aria-expanded', 'false');
+    ui.nodes.get(guide.mark)?.classList.remove('bn-predicted');
+    guide.mark = undefined; prediction.hidden = true;
+  }
+  function targetBin(key) {
+    return ui.frame?.frame.layout.kids.find(({item}) => item.key === key || item.members?.some(member => member.key === key));
+  }
+  function markPrediction(key, reveal) {
+    const target = targetBin(key);
+    ui.nodes.get(guide.mark)?.classList.remove('bn-predicted');
+    guide.mark = target?.item.key;
+    if (!target) return;
+    ui.nodes.get(guide.mark)?.classList.add('bn-predicted');
+    if (reveal) {
+      ui.semanticAt = Date.now();
+      canvas.reveal(target.rect, { margin: 18 });
+    }
+  }
+  function renderPrediction() {
+    const route = guide.active;
+    if (!route) return;
+    const stop = route.stops[route.index];
+    prediction.hidden = false;
+    suggestions.setAttribute('aria-expanded', 'true');
+    const action = route.following ? stop.action : 'Follow path';
+    const label = route.following ? stop.label : route.title;
+    const hint = route.following ? action + ' · ' + label : 'Follow ' + label + ' · ' + route.description;
+    const timed = !route.following && !route.held;
+    const time = timed ? h('span', { class: 'bn-pred-time', 'aria-hidden': 'true' }) : undefined;
+    const follow = h('button', { type: 'button', class: 'bn-pred-follow', data: { bins: 'predictionFollow' }, title: hint, 'aria-label': hint },
+      h('span', { class: 'bn-pred-copy' },
+        h('span', { class: 'bn-pred-by' }, route.following ? 'Next with Yamori' : 'Yamori suggests', time),
+        h('span', { class: 'bn-pred-title' }, label)),
+      h('span', { class: 'bn-pred-action' }, route.following ? stop.action : 'Follow', icon('m9 5 7 7-7 7', 12)));
+    if (timed) follow.append(h('span', { class: 'bn-pred-clock', 'aria-hidden': 'true' }));
+    prediction.replaceChildren(follow, h('button', { type: 'button', class: 'bn-pred-close', data: { bins: 'predictionClose' },
+      title: 'Dismiss suggestion', 'aria-label': 'Dismiss suggestion' }, icon('m6 6 12 12M18 6 6 18', 12)));
+    if (timed) {
+      // Read the deadline on every tick so a throttled tab never drifts.
+      const tick = () => {
+        if (guide.active !== route || route.held || route.following) return;
+        const remaining = route.expiresAt - Date.now();
+        if (remaining <= 0) { endPrediction(); return; }
+        const seconds = Math.ceil(remaining / 1000);
+        time.textContent = seconds + 's';
+        guide.expiry = setTimeout(tick, remaining - (seconds - 1) * 1000);
+      };
+      tick();
+    }
+  }
+  // Keep the route under the pointer or keyboard focus. Explicit navigation
+  // advances it. Looking at a suggestion never opens a file or takes focus.
+  function holdPrediction() {
+    const route = guide.active;
+    if (!route || route.held) return;
+    route.held = true; clearTimeout(guide.expiry);
+    const clock = prediction.querySelector('.bn-pred-clock');
+    if (clock) clock.hidden = true;
+    const time = prediction.querySelector('.bn-pred-time');
+    if (time) time.hidden = true;
+  }
+  prediction.addEventListener('pointerenter', holdPrediction);
+  prediction.addEventListener('focusin', holdPrediction);
+  prediction.addEventListener('keydown', event => {
+    if (event.key !== 'Escape') return;
+    event.preventDefault?.(); event.stopPropagation?.();
+    endPrediction(); canvas.el.focus?.({ preventScroll: true });
+  });
+  function guideMessage(message) {
+    if (!guide.request || guide.request.message === message) return;
+    guide.request.message = message;
+    prediction.hidden = false;
+    suggestions.setAttribute('aria-expanded', 'true');
+    prediction.replaceChildren(h('span', { class: 'bn-pred-message', title: message, role: 'status' }, message),
+      h('button', { type: 'button', class: 'bn-pred-close', data: { bins: 'predictionClose' }, 'aria-label': 'Dismiss suggestion' }, icon('m6 6 12 12M18 6 6 18', 12)));
+  }
+  function showSuggestions() {
+    if (!guide.active) {
+      guide.request = { scope: guideLocation(), query: ui.search.q.trim().toLowerCase() };
+      guideMessage('Checking this part of the map…');
+      predict();
+    }
+    holdPrediction();
+    (prediction.querySelector('.bn-pred-follow') || prediction).focus?.({ preventScroll: true });
+  }
+  function predict() {
+    if (guide.active || (!guide.request && doc().activeElement === suggestions)) return;
+    if (ui.drag || canvas.el.classList.contains('dragging') || ui.animating || editing() || el.isConnected === false || el.ownerDocument?.hidden || !ui.frame || ui.list || ui.health || ui.planView) return;
+    const node = ui.path.at(-1);
+    const hover = guide.hoverScope === guideLocation() && ui.frame.frame.layout.kids.find(k => k.item.key === guide.hover)?.item;
+    const query = ui.search.q.trim().toLowerCase();
+    const hit = query && ui.search.hits[ui.search.at];
+    const part = node?.part || hover?.part || hit?.part || (!node && (data.here?.part || partsList()[0]?.id));
+    if (!part) { guideMessage('Open a mapped job to explore its decisions.'); return; }
+    const payload = have('inputPaths', { part });
+    if (!payload) { want('inputPaths', { part }); if (!node) { want('steps', { part }); want('system', { part }); } return; }
+    const stage = node?.stage || hover?.stage;
+    const symbol = node?.symbol || hover?.symbol;
+    const terms = query.split(/[^\p{L}\p{N}_]+/u).filter(Boolean);
+    const review = pathReviews.get(reviewKey(part, stage));
+    const picks = review?.rev === payload.rev && review?.stamp === payload.stamp ? review.picks || [] : [];
+    const stageEntries = new Map(stagesOf(part).map(entry => [entry.stage, entry]));
+    let best, score = -1;
+    payload.paths.forEach((p, id) => {
+      if (!p.stage || (stage && p.stage !== stage)) return;
+      const evidence = p.evidence.find(e => e.kind === 'guard' && (!symbol || e.symbol === symbol)) ||
+        p.evidence.find(e => !symbol || e.symbol === symbol);
+      if (!evidence?.file || !evidence.line) return;
+      const pick = picks.find(row => row.id === id);
+      const description = pick?.explanation || p.evidence.find(e => e.description)?.description;
+      const name = spokenName(p.input);
+      const entry = stageEntries.get(p.stage);
+      if (!entry) return;
+      const words = [name, description, entry.title, evidence.symbol, evidence.file].join(' ').toLowerCase();
+      const matches = terms.filter(t => words.includes(t)).length;
+      if (terms.length && !matches) return;
+      const identity = JSON.stringify([guideLocation(), query, p.stage, evidence.file, evidence.line]);
+      if (!guide.request && guide.seen.has(identity)) return;
+      const rank = matches * 10 + (query && name.toLowerCase().includes(query) ? 12 : 0) +
+        (pick ? 6 : 0) + (p.references.length ? 4 : 0) + (evidence.kind === 'guard' ? 2 : 0);
+      if (rank > score) { score = rank; best = { p, evidence, name, entry, description, pick, identity }; }
+    });
+    if (!best) {
+      guideMessage(query ? 'No matching decision here. Try clearing the map search.' : 'No mapped decision here. Try another stage.');
+      return;
+    }
+    const { p, evidence, name, entry, description, pick, identity } = best;
+    const stops = [];
+    if (!node) stops.push({ key: 'job:' + part, kind: 'Job', label: partOf(part)?.name || part, action: 'Open job' });
+    if (!node?.stage) stops.push({ key: entry.key, kind: 'Stage', label: entry.title, action: 'Open stage' });
+    const table = have('steps', { part });
+    if (!table) { want('steps', { part }); return; }
+    const row = table.stages?.[p.stage]?.find(r => r.symbol === evidence.symbol && table.files[r.f] === evidence.file &&
+      (!r.line_start || r.line_start <= evidence.line && (r.line_end || r.line_start) >= evidence.line));
+    if (row && node?.kind !== 'step' && node?.kind !== 'file') {
+      const chain = keysForStep({ part, stage: p.stage, position: row.position, file: evidence.file, symbol: evidence.symbol });
+      for (const key of chain.slice(2)) stops.push({ key, kind: 'Step', label: key === chain.at(-1) ? row.what || spokenName(row.symbol) : spokenName(key.split('#').pop()), action: 'Open step' });
+    }
+    stops.push({ kind: 'Source', label: range(evidence.file, evidence.line), action: 'Show source', evidence });
+    const first = stops[0];
+    if (first.key && !targetBin(first.key)) { guideMessage('Open the stage to explore this decision.'); return; }
+    guide.seen.add(identity);
+    if (guide.seen.size > 150) guide.seen.delete(guide.seen.values().next().value);
+    guide.active = { scope: guideLocation(), part, payload, query, stops, index: 0, title: pick?.title || name,
+      description: description || ('See how ' + name.toLowerCase() + ' affects ' + entry.title + '.'), following: false };
+    guide.active.held = !!guide.request; guide.request = undefined;
+    guide.active.expiresAt = Date.now() + 12000;
+    markPrediction(first.key, false); renderPrediction();
+    if (guide.active.held && doc().activeElement === prediction) prediction.querySelector('.bn-pred-follow')?.focus?.({ preventScroll: true });
+    announce('Yamori predicts you may be looking for ' + (pick?.title || name));
+  }
+  function schedulePrediction() {
+    suggestions.hidden = !!(ui.list || ui.health || ui.planView);
+    if (guide.request && (suggestions.hidden || guide.request.scope !== guideLocation() || guide.request.query !== ui.search.q.trim().toLowerCase())) endPrediction();
+    const active = guide.active;
+    if (active && have('inputPaths', { part: active.part }) === active.payload && !ui.list && !ui.health && !ui.planView && active.query === ui.search.q.trim().toLowerCase()) {
+      if (active.scope === guideLocation() || guide.advancing) { markPrediction(active.stops[active.index].key, false); return; }
+      // Entering the highlighted box directly also accepts the prediction.
+      if (ui.path.at(-1)?.key === active.stops[active.index].key && active.index + 1 < active.stops.length) {
+        clearTimeout(guide.expiry); active.following = true; active.index++; active.scope = guideLocation();
+        markPrediction(active.stops[active.index].key, true); renderPrediction(); return;
+      }
+    }
+    if (active) endPrediction();
+    if (suggestions.hidden) { clearTimeout(guide.intent); guide.intent = undefined; return; }
+    // Background map updates can arrive faster than the dwell delay. Keep the
+    // existing timer and read the latest location when it fires.
+    if (!guide.intent) guide.intent = setTimeout(() => { guide.intent = undefined; predict(); }, 1350);
+  }
+  async function followPrediction() {
+    const route = guide.active;
+    if (!route || guide.advancing) return;
+    holdPrediction(); route.following = true;
+    const stop = route.stops[route.index];
+    if (stop.evidence) { peek(stop.evidence.file, stop.evidence.line); endPrediction(); return; }
+    const target = targetBin(stop.key);
+    if (!target) { endPrediction(); return; }
+    guide.advancing = true;
+    try {
+      if (target.item.key !== stop.key) await enter(target.item.key, { animate: false });
+      await enter(stop.key, { animate: !reducedMotion() });
+      if (route !== guide.active) return;
+      if (ui.path.at(-1)?.key !== stop.key) { endPrediction(); return; }
+      route.scope = guideLocation(); route.index++;
+      markPrediction(route.stops[route.index].key, true); renderPrediction();
+      prediction.querySelector('[data-bins="predictionFollow"]')?.focus?.({ preventScroll: true });
+    } finally { guide.advancing = false; }
+  }
+  // Review decisions in the background while the user stays on a stage.
+  function syncPathReview() {
+    const node = ui.path.at(-1);
+    const payload = node?.kind === 'stage' && !ui.list && !ui.health && !ui.planView &&
+      shell().trusted !== false && have('inputPaths', node);
+    const key = payload && reviewKey(node.part, node.stage);
+    const saved = pathReviews.get(key);
+    const review = saved && saved.rev === payload.rev && saved.stamp === payload.stamp ? saved : undefined;
+    if (reviewSchedule && reviewSchedule.key === key && reviewSchedule.payload === payload && reviewSchedule.review === review) return;
+    clearTimeout(pathReviewTimer);
+    reviewSchedule = { key, payload, review };
+    if (!payload || !Number.isFinite(payload.rev) || (review && !review.retryAt) || !payload.paths.some(p => p.stage === node.stage)) return;
+    pathReviewTimer = setTimeout(() => {
+      if (el.isConnected !== false && !el.ownerDocument?.hidden) reviewPaths(node, payload);
+      else reviewSchedule = undefined;
+    }, Math.max(1200, (review?.retryAt || 0) - Date.now()));
+  }
   function chrome() {
+    schedulePrediction();
+    syncPathReview();
     const st = shell();
     const parts = [{ label: 'System', depth: 0 }, ...ui.path.map((node, index) => ({ label: node.kind === 'file' ? String(node.file || node.title).split('/').pop() : node.title, depth: index + 1 }))];
     const leaf = ui.path.at(-1);
@@ -3686,6 +3989,7 @@ function createBinsView(env) {
     return ['job:' + hit.part, 'stage:' + hit.stage, ...(chain.length ? chain : ['step:' + hit.file + '#' + hit.symbol])];
   }
   function showResults() {
+    schedulePrediction();
     const hits = ui.search.q.trim() ? [...(ui.search.local || []), ...(ui.search.steps || [])] : [];
     ui.search.hits = hits;
     ui.search.at = Math.min(ui.search.at, Math.max(0, hits.length - 1));
@@ -3745,7 +4049,7 @@ function createBinsView(env) {
   }
   // --- Map health: how reliable the map is, per part (map/health, no AI) ---
   const SCORE_PARTS = [
-    ['code', 'Code on the map', part => part.coverage ? part.coverage.covered + ' of ' + plural(part.coverage.functions, 'function') + ' its entry reaches · ' + part.coverage.coveredFiles + ' of ' + plural(part.coverage.files, 'file') : 'Not measured yet'],
+    ['code', 'Entry-point coverage', part => part.coverage ? part.coverage.covered + ' of ' + plural(part.coverage.functions, 'function') + ' its entry reaches · ' + part.coverage.coveredFiles + ' of ' + plural(part.coverage.files, 'file') : 'Not measured yet'],
     ['fresh', 'Up to date', part => (part.stages - part.stale) + ' of ' + plural(part.stages, 'stage') + ' match the code'],
     ['found', 'Code still there', part => part.missingCount ? plural(part.missingCount, 'step') + ' no longer found in the code' : 'Every step is in the code'],
     ['pseudocode', 'Pseudocode current', part => [part.pseudocode.current + ' current', part.pseudocode.outdated ? part.pseudocode.outdated + ' out of date' : '', part.pseudocode.none ? part.pseudocode.none + ' none yet' : ''].filter(Boolean).join(' · ')],
@@ -3762,10 +4066,14 @@ function createBinsView(env) {
     });
     const gaps = part.coverage?.gaps || [];
     const gapLink = gap => jumpButton(gap.file, gap.line, '', gap.symbol + (gap.size > 1 ? ' · ' + gap.size + ' functions' : ''), { class: 'bn-file bn-chipbtn', title: gap.file + ':' + gap.line + ' · Open source' });
-    return h('section', { class: 'bn-hpart', 'aria-label': part.name + ', ' + part.score + '% reliable' },
+    return h('section', { class: 'bn-hpart', 'aria-label': part.name + ', ' + part.score + '% map health' },
       h('div', { class: 'bn-hhead' }, h('h3', {}, part.name), h('span', { class: 'bn-hscore ' + grade(part.score), title: 'Weighted: code on the map 40%, up to date 25%, code still there 15%, pseudocode 10%, steps described 10%' }, part.score + '% · ' + gradeWord(part.score)),
         h('button', { type: 'button', class: 'bn-btn sm bn-hopen', data: { bins: 'healthOpen', part: part.id } }, 'Open on the map', icon('M6 18L18 6M8 6h10v10', 13))),
       h('div', { class: 'bn-hmetrics' }, bars),
+      part.entryPoints ? h('details', { class: 'bn-hgaps' },
+        h('summary', {}, (part.entryPoints.total - part.entryPoints.missing.length) + ' of ' + part.entryPoints.total + ' detected entry points appear as steps'),
+        part.entryPoints.missing.length ? h('div', { class: 'bn-hchips' }, part.entryPoints.missing.map(entry =>
+          jumpButton(entry.file, entry.line, entry.line, entry.name, { class: 'bn-file bn-chipbtn', title: 'Unmapped entry point · ' + entry.file }))) : undefined) : undefined,
       gaps.length ? h('div', { class: 'bn-hgaps' }, h('div', { class: 'bn-kicker' }, 'Not on the map'),
         h('div', { class: 'bn-hchips' }, gaps.slice(0, 4).map(gapLink)),
         gaps.length > 4 ? h('details', {}, h('summary', {}, 'Show ' + (gaps.length - 4) + ' more'), h('div', { class: 'bn-hchips' }, gaps.slice(4).map(gapLink))) : undefined,
@@ -3785,7 +4093,7 @@ function createBinsView(env) {
     healthBox.replaceChildren(
       h('header', { class: 'bn-hintro' }, h('div', { class: 'bn-hintro-head' }, h('h2', {}, 'How reliable the map is'),
         all !== undefined ? h('span', { class: 'bn-hscore ' + grade(all) }, all + '% · ' + gradeWord(all) + ' overall') : undefined),
-        h('p', {}, 'Coverage, freshness and explanations measured directly from your code.'),
+        h('p', {}, 'Coverage counts functions reachable from the mapped entry. Other entry points and runtime choices can fall outside that count.'),
         all !== undefined ? h('details', {}, h('summary', {}, 'How scoring works'), h('p', {}, 'Code coverage 40%, stage freshness 25%, source links 15%, current pseudocode 10%, step descriptions 10%. The overall score averages the jobs.')) : undefined),
       ...(payload?.error ? [h('p', { class: 'bn-notice error', role: 'alert' }, payload.error), h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'healthRetry' } }, 'Try again')] : []),
       ...(payload ? (parts.length ? parts.map(healthPart) : payload.error ? [] : [h('p', { class: 'bn-muted' }, 'Nothing is mapped yet.')])
@@ -3812,6 +4120,8 @@ function createBinsView(env) {
     healthTimer = setTimeout(() => { if (ui.health && !data.health) drawHealth(); }, 20500);
   }
   function syncMode() {
+    schedulePrediction();
+    syncPathReview();
     const map = !ui.health && !ui.list && !ui.planView;
     mapButton.setAttribute('aria-pressed', String(map));
     healthButton.setAttribute('aria-pressed', String(!!ui.health));
@@ -4173,6 +4483,15 @@ function createBinsView(env) {
     branchCard.style.top = Math.round(Math.max(12, Math.min(rect.top - wrap.top, wrap.height - 200))) + 'px';
   }
   function hideBranchCard() { branchCard.hidden = true; }
+  function considerBin(event) {
+    const key = event.target?.closest?.('[data-bin]')?.dataset.bin;
+    if (!key || guide.active?.following || (key === guide.hover && guide.hoverScope === guideLocation())) return;
+    guide.hover = key; guide.hoverScope = guideLocation();
+    if (guide.active && !guide.active.held && guide.mark !== key) endPrediction();
+    schedulePrediction();
+  }
+  el.addEventListener('pointerover', considerBin);
+  el.addEventListener('focusin', considerBin);
   el.addEventListener('pointerover', event => { if (!data.branch?.files) return; const bin = event.target?.closest?.('[data-bin]'); if (!bin) { hideBranchCard(); return; } showBranchCard(bin, itemOfBin(bin.dataset.bin || bin.dataset.container)); });
   el.addEventListener('focusin', event => { if (!data.branch?.files) return; const bin = event.target?.closest?.('[data-bin]'); if (bin) showBranchCard(bin, itemOfBin(bin.dataset.bin)); });
   el.addEventListener('change', event => {
@@ -4229,6 +4548,9 @@ function createBinsView(env) {
       else if (what === 'question') settleAsk(Number(target.dataset.id), target.dataset.action, target.closest?.('.bn-ask'));
       else if (what === 'agentEarlier') { agent.earlierOpen = !agent.earlierOpen; if (agent.now) agentStrip.replaceChildren(...agentStripEl(agent.now)); }
       else if (what === 'changed') { ui.changedOnly = !ui.changedOnly; changed.setAttribute('aria-pressed', String(ui.changedOnly)); patch(true); announce(ui.changedOnly ? 'Showing what changed; other bins are dimmed' : 'Showing every bin'); }
+      else if (what === 'suggestions') showSuggestions();
+      else if (what === 'predictionClose') { endPrediction(); suggestions.focus?.({ preventScroll: true }); }
+      else if (what === 'predictionFollow') void followPrediction();
       else if (what === 'jump') peek(target.dataset.file, target.dataset.line, target.dataset.end);
       else if (what === 'file') { if (!canvas.justDropped()) toggleFileCard(target.dataset.id); }
       else if (what === 'fileClose') closeFile();
@@ -4931,6 +5253,13 @@ function createBinsView(env) {
         request(ui.path);
         return;
       }
+      if (kind === 'pathHighlights') {
+        const key = reviewKey(message.part, message.stage), pending = pathReviews.get(key);
+        if (!pending?.busy || pending.req !== message.req || (!message.error && pending.rev !== message.rev)) return;
+        pathReviews.set(key, { ...message, rev: pending.rev, stamp: pending.stamp, busy: false });
+        syncPathReview();
+        return;
+      }
       if (kind === 'layoutReset') { resetLayout({ quiet: true }); return; }
       if (kind === 'activity') { onAgentActivity(message.activity); return; }
       const key = keyOf(kind === 'open' ? 'system' : kind, message);
@@ -4948,6 +5277,10 @@ function createBinsView(env) {
         for (const part of new Set((message.plan?.steps || []).flatMap(step => (step.places || []).map(place => place.part)))) want('steps', { part });
         if (!editing()) { draw(); if (ui.planView) drawPlanView(); }
         return;
+      }
+      else if (kind === 'inputPaths' && message.part) {
+        if (message.rev !== undefined && message.rev < data.rev) return;
+        data.inputPaths[message.part] = message; syncPathReview(); schedulePrediction(); return;
       }
       else if (kind === 'layers' && message.part) { data.layers[message.part] = message; if (!editing()) { request(ui.path); draw(); } return; }
       else if (kind === 'health') { data.health = message; drawHealth(); return; }

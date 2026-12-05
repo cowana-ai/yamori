@@ -9,7 +9,7 @@ import { referenceLabel } from './step-logic.ts';
 
 type Source = { file: string; line: number; end: number; hash: string; symbol?: string };
 type Anchor = { file: string; symbol?: string; line: number; end: number };
-type Fact = { file: string; line: number; end: number; hash: string; symbol: string; kind: 'fallback' | 'read' | 'write' | 'call' | 'import' | 'expose'; key: string; name: string; binding?: string };
+type Fact = { file: string; line: number; end: number; hash: string; symbol: string; kind: 'fallback' | 'read' | 'write' | 'call' | 'import' | 'expose' | 'return-choice'; key: string; name: string; binding?: string };
 type Record = { hash: string; language?: string; imports?: { spec: string; line: number; kind: string; names: string[] }[] };
 type Graph = { files: { [file: string]: Record }; edges?: { from: string; to: string; imported: boolean; names?: string[] }[] };
 type Read = (file: string) => string | Promise<string>;
@@ -17,10 +17,15 @@ type Syntax = { type: string; text: string; parent: Syntax | null; startIndex: n
 
 export type ConnectionAnnotation = { title: string; comment: string; story?: string[] };
 type CallHandoff = { inputs: string[]; result?: { kind: 'pass' | 'store'; name: string } | { kind: 'return' } };
+type ReturnChoice = {
+  supplied: string; otherwise: string; scope?: { subject: string; field: string };
+  lookup?: { overview: string; site: Source };
+};
 export type Connection = {
   id: string; kind: 'fallback' | 'data' | 'import' | 'call' | 'caller'; title: string; detail: string; related: string; sites: Source[];
   note?: string; annotation?: ConnectionAnnotation; overview?: string;
   handoff?: CallHandoff;
+  choice?: ReturnChoice;
   callName?: string;
   work?: { files: { access: 'read' | 'write'; path: string }[]; prompts: string[]; tools: string[] };
   rule?: { preferred: string; otherwise: string };
@@ -54,7 +59,7 @@ const SCHEMA = `
   CREATE INDEX IF NOT EXISTS connections_facts_key ON connections_facts (key);
   CREATE TABLE IF NOT EXISTS connections_notes (id TEXT PRIMARY KEY, note TEXT NOT NULL, saved INTEGER NOT NULL);
 `;
-const VERSION = '4:';
+const VERSION = '5:';
 const MAX_BYTES = 128_000;
 const reference = /^[\w$]+(?:\.[\w$]+)*$/;
 const identifier = /^[a-z_$][\w$]*$/i;
@@ -120,6 +125,39 @@ function observedHandoff(call: Fact): CallHandoff | undefined {
   try { return JSON.parse(call.binding) as CallHandoff; } catch { return undefined; }
 }
 
+// A short selector may return an explicitly supplied option before doing a lookup.
+// Record the guard rather than inferring behavior from the function name.
+function returnChoice(node: Syntax): ReturnChoice | undefined {
+  const body = field(node, 'body');
+  const statements = body?.namedChildren.filter(child => child.type !== 'comment') || [];
+  const [guard, tail] = statements;
+  if (statements.length !== 2 || guard?.type !== 'if_statement' || tail?.type !== 'return_statement' || field(guard, 'alternative')) return undefined;
+  const test = field(guard, 'condition')?.namedChildren[0];
+  const left = test && field(test, 'left'), right = test && field(test, 'right');
+  const branch = field(guard, 'consequence');
+  const early = branch?.type === 'statement_block' && branch.namedChildren.length === 1 ? branch.namedChildren[0] : branch;
+  const supplied = left?.text || '', other = tail.namedChildren[0];
+  const params = field(node, 'parameters')?.namedChildren.map(parameter =>
+    (parameter.type === 'identifier' ? parameter : field(parameter, 'left') || field(parameter, 'pattern'))?.text);
+  if (!params?.includes(supplied.split('.')[0])) return undefined;
+  if (test?.type !== 'binary_expression' || field(test, 'operator')?.type !== '!==' || right?.type !== 'undefined' ||
+      !reference.test(supplied) || early?.type !== 'return_statement' || early.namedChildren[0]?.text !== supplied ||
+      !other || other.text.length > 140) return undefined;
+  const lookup = field(other, 'function');
+  if (other.type !== 'call_expression' || lookup?.type !== 'identifier') return undefined;
+  const choice: ReturnChoice = { supplied, otherwise: lookup.text };
+  for (const argument of field(other, 'arguments')?.namedChildren || []) {
+    if (argument.type !== 'member_expression') continue;
+    const getter = field(argument, 'object'), property = field(argument, 'property');
+    const args = getter?.type === 'call_expression' && field(getter, 'arguments')?.namedChildren;
+    if (property?.type === 'property_identifier' && args && args.length === 1 && args[0]?.type === 'identifier' && params.includes(args[0].text)) {
+      choice.scope = { subject: args[0].text, field: property.text };
+      break;
+    }
+  }
+  return choice;
+}
+
 function syntaxFacts(root: Syntax, add: (fact: Observation) => void) {
   const moduleScope: Scope = { names: new Set() };
   const calls: { fact: Observation; scope: Scope }[] = [];
@@ -134,6 +172,8 @@ function syntaxFacts(root: Syntax, add: (fact: Observation) => void) {
       if (scope !== moduleScope && /(?:definition|declaration)$/.test(node.type)) bind(scope, field(node, 'name'));
       scope = { names: new Set(), parent: scope };
       bind(scope, field(node, 'parameters') || field(node, 'parameter'), true);
+      const choice = returnChoice(node);
+      if (choice) add({ kind: 'return-choice', key: 'return-choice', name: choice.supplied, binding: JSON.stringify(choice), ...span(node) });
     }
     if (/^(?:variable_declarator|assignment|assignment_expression|augmented_assignment|named_expression|for_statement|for_in_statement|for_in_clause|class_definition|class_declaration)$/.test(node.type)) {
       bind(scope, field(node, 'name') || field(node, 'left'));
@@ -314,14 +354,14 @@ export class Connections {
     return matches;
   }
 
-  private callConnections(graph: Graph, anchor: Anchor, context: ReturnType<typeof project.resolutionContext>) {
+  private callTarget(graph: Graph, context?: ReturnType<typeof project.resolutionContext>) {
     const byName = this.db.prepare("SELECT * FROM connections_facts WHERE file = ? AND key = ? AND kind = 'import'");
     const sources = new Map<string, ReturnType<typeof definitions>>();
     const defs = (file: string) => {
       if (!sources.has(file)) sources.set(file, definitions(graph, file));
       return sources.get(file) || [];
     };
-    const target = (fact: Fact) => {
+    return (fact: Fact) => {
       const record = graph.files[fact.file];
       if (!record || record.hash !== fact.hash) return undefined;
       const bindings = (byName.all(fact.file, 'import:' + fact.name) as Fact[]).filter(row => row.hash === fact.hash);
@@ -333,10 +373,15 @@ export class Connections {
       if (bindings.length !== 1 || local.length) return undefined;
       const statement = record.imports?.find(item => item.line === bound.line && item.names.includes(bound.name));
       if (!statement) return undefined;
+      context ??= project.resolutionContext(Object.keys(graph.files));
       const targets = project.resolveImport(fact.file, statement, context).flatMap((file: string) =>
         topLevel(file, bound.name).map(def => ({ file, def })));
       return targets.length === 1 ? targets[0] : undefined;
     };
+  }
+
+  private callConnections(graph: Graph, anchor: Anchor, context: ReturnType<typeof project.resolutionContext>) {
+    const target = this.callTarget(graph, context);
     const calls = this.db.prepare("SELECT * FROM connections_facts WHERE file = ? AND kind = 'call' AND line BETWEEN ? AND ? ORDER BY line").all(anchor.file, anchor.line, anchor.end) as Fact[];
     const result: Connection[] = [];
     const seen = new Set<string>();
@@ -373,26 +418,50 @@ export class Connections {
   }
 
   async describeCalls(graph: Graph, links: Connection[], read: Read) {
-    const sources = new Map<string, Promise<string | undefined>>();
+    const sources = new Map<string, Promise<string[] | undefined>>();
+    const rowsAt = (file: string, hash: string) => {
+      if (graph.files[file]?.hash !== hash) return undefined;
+      if (!sources.has(file)) sources.set(file, Promise.resolve().then(() => read(file))
+        .then(text => digest(text) === hash ? text.split(/\r?\n/) : undefined).catch(() => undefined));
+      return sources.get(file);
+    };
+    const target = this.callTarget(graph);
     await Promise.all(links.filter(edge => edge.kind === 'call' || edge.kind === 'caller').slice(0, 8).map(async edge => {
       const site = edge.sites[edge.kind === 'call' ? 1 : 0];
       if (!site) return;
-      if (!sources.has(site.file)) sources.set(site.file, Promise.resolve().then(() => read(site.file)).catch(() => undefined));
-      const text = await sources.get(site.file);
-      if (!text || digest(text) !== site.hash) return;
+      const rows = await rowsAt(site.file, site.hash);
+      if (!rows) return;
       const def = definitions(graph, site.file).find(item => item.name === site.symbol && item.start <= site.line && item.end >= site.line);
       if (!def) return;
-      edge.overview = docOf(text.split(/\r?\n/), def) || undefined;
+      edge.overview = docOf(rows, def) || undefined;
       const work = this.db.prepare(`SELECT * FROM connections_facts
         WHERE file = ? AND hash = ? AND symbol = ? AND line BETWEEN ? AND ?
-        AND kind IN ('expose', 'read', 'write') ORDER BY line, rowid LIMIT 24`)
+        AND kind IN ('expose', 'read', 'write', 'return-choice') ORDER BY line, rowid LIMIT 24`)
         .all(site.file, site.hash, site.symbol!, def.start, def.end) as Fact[];
-      if (work.length) edge.work = {
-        files: work.filter(fact => fact.kind === 'read' || fact.kind === 'write')
+      const choice = work.find(fact => fact.kind === 'return-choice')?.binding;
+      if (choice) {
+        try { edge.choice = JSON.parse(choice) as ReturnChoice; } catch { /* Old indexes can only show the source description. */ }
+      }
+      const actions = work.filter(fact => fact.kind !== 'return-choice');
+      if (actions.length) edge.work = {
+        files: actions.filter(fact => fact.kind === 'read' || fact.kind === 'write')
           .map(fact => ({ access: fact.kind as 'read' | 'write', path: fact.name })),
-        prompts: work.filter(fact => fact.key === 'expose:prompt').map(fact => fact.name),
-        tools: work.filter(fact => fact.key === 'expose:tool').map(fact => fact.name),
+        prompts: actions.filter(fact => fact.key === 'expose:prompt').map(fact => fact.name),
+        tools: actions.filter(fact => fact.key === 'expose:tool').map(fact => fact.name),
       };
+      // A selector's name rarely explains the thing it picks. The actual lookup's docs can.
+      if (!edge.choice) return;
+      const calls = this.db.prepare(`SELECT * FROM connections_facts WHERE file = ? AND hash = ? AND symbol = ?
+        AND kind = 'call' AND key = ? AND line BETWEEN ? AND ?`).all(site.file, site.hash, def.name,
+        'call:' + edge.choice.otherwise, def.start, def.end) as Fact[];
+      const lookup = calls.length === 1 && calls[0] && target(calls[0]);
+      if (!lookup || !lookup.def) return;
+      const hash = graph.files[lookup.file]?.hash;
+      if (!hash) return;
+      const lookupRows = await rowsAt(lookup.file, hash);
+      const overview = lookupRows && docOf(lookupRows, lookup.def);
+      if (overview) edge.choice.lookup = { overview, site: { file: lookup.file, hash,
+        symbol: lookup.def.name, line: lookup.def.start, end: lookup.def.end } };
     }));
   }
 
@@ -467,11 +536,14 @@ export class Connections {
   async evidence(connection: Connection, graph: Graph, read: Read, { withContext = false } = {}) {
     const snippets = [];
     const callee = connection.kind === 'call' ? 1 : connection.kind === 'caller' ? 0 : -1;
-    for (const [index, site] of connection.sites.entries()) {
-      if (!Object.hasOwn(graph.files, site.file)) return undefined;
-      let text: string;
-      try { text = await read(site.file); } catch { return undefined; }
-      if (digest(text) !== site.hash) return undefined;
+    const lookup = connection.choice?.lookup?.site;
+    for (const [index, site] of (lookup ? [...connection.sites, lookup] : connection.sites).entries()) {
+      let text: string | undefined;
+      try { if (Object.hasOwn(graph.files, site.file)) text = await read(site.file); } catch { /* Missing source. */ }
+      if (text === undefined || digest(text) !== site.hash) {
+        if (site === lookup) continue;
+        return undefined;
+      }
       const rows = text.split(/\r?\n/), start = Math.max(1, site.line - 2);
       const def = (withContext || index === callee) && definitions(graph, site.file).find(item => item.name === site.symbol && item.start <= site.line && item.end >= site.line);
       const context = withContext && def ? {

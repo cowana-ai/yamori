@@ -20,7 +20,7 @@ const { NODE_RUNTIME_ENV } = require('../constants');
 
 module.exports = function projectMapPanel({ engine, vscode, setting, cliPathFor, connectionOptions, quickModel, openNotebookAt, connectAgents, planComments, APPROVED_PROMPT }) {
   const { CHAT_SCHEMA, implementPlan, disposePlanningSession, planPatchPrompt, parsePlanPatch, PLAN_PATCH_SCHEMA, planPrompt, parsePlan, stepDetailPrompt, parseStepDetail, PLAN_SCHEMA, STEP_DETAIL_SCHEMA, flowPrompt, parseFlow, FLOW_SCHEMA, FLOW_FORMAT_VERSION, providerStatus, clearProviderStatus, isSetupProblem, LEVELS, PROVIDERS, PROMPT_FORMAT_VERSION, hash, listModels, listEfforts, findCLI, cliLaunch, requestStructured, notesPrompt, parseNotes, mapSummaryPrompt, parseMapSummary, NOTES_SCHEMA, MAP_SUMMARY_SCHEMA } = engine;
-  function createProjectMap(context, { openFile, openSetup, focusCanvasConnection, api = vscode, indexer = new project.Indexer() } = {}) {
+  function createProjectMap(context, { openFile, openSetup, focusCanvasConnection, decisionRuntime, api = vscode, indexer = new project.Indexer() } = {}) {
     const cache = new LocalCache(require('yamori/internal/paths').cacheDir());
     const maps = new Map(), listeners = new Set();
     const visibleSourceEditors = (api.window.visibleTextEditors || []).filter(editor => editor.document?.uri?.scheme === 'file');
@@ -1228,7 +1228,7 @@ module.exports = function projectMapPanel({ engine, vscode, setting, cliPathFor,
       },
       agentProviderPath: provider => cliPathFor(api, provider),
       nativeWatchSettings: () => require('../watcher').readSettings(api),
-      focusCanvasConnection,
+      focusCanvasConnection, decisionRuntime,
       async connection(tier) {
         const provider = context.globalState.get('provider');
         if (!PROVIDERS[provider]) throw new Error('Set up Claude Code, Codex or Cursor first (Yamori: Set Up AI).');

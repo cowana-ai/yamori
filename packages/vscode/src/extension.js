@@ -363,6 +363,7 @@ async function activate(context) {
   let activeReader, readingColumn, lastEditor = vscode.window.activeTextEditor;
   const projectMap = createProjectMap(context, /** @type {any} */ ({
     openFile: (uri, options) => open(uri, options), openSetup: options => setup.show(options),
+    decisionRuntime: entry => watcher.watchers.get(entry.root.toString())?.watcher.runtime,
     focusCanvasConnection: (entry, connection) => watcher.focusCanvasConnection(entry, connection),
   }));
   // A file open in a Read panel updates itself; the map's background updates leave it alone.

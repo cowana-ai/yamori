@@ -397,3 +397,33 @@ test('watcher settings default on, honor explicit opt-out, and are clamped', () 
   assert.equal(watchSettings({ mutationN: 0 }).mutationN, 5);
   assert.equal(watchSettings({ enabled: false }).enabled, false);
 });
+
+test('short summaries can page weights on a low-memory Mac and release the server when finished', async () => {
+  const catalog = MODELS['qwen3.5-4b'];
+  const runtime = { kind: 'bundled' as const, catalog, memory: catalog.memory, binary: '/bin/llama', modelPath: '/m.gguf' };
+  const { calls, spawn } = spawnSpy();
+  let pressure = 4;
+  let free = 2.7e9;
+  const agent = new AgentRuntime(watchSettings(), {
+    detect: async () => runtime, spawn, fetch: async () => new Response('{}'),
+    probe: probe({ platform: 'darwin', memoryPressure: async () => pressure, freemem: () => free }),
+  });
+  try {
+    assert.equal((await agent.acquire('summary')).kind, 'deferred');
+    pressure = 2;
+    assert.equal((await agent.acquire()).kind, 'deferred');
+    free = 0.5e9;
+    assert.equal((await agent.acquire('summary')).kind, 'deferred');
+    assert.equal(calls.length, 0);
+    free = 2.7e9;
+    const job = await agent.acquire('summary');
+    assert.equal(job.kind, 'model');
+    assert.ok(calls[0]?.args.includes('--no-warmup'));
+    assert.equal((await agent.acquire('summary')).kind, 'deferred', 'one temporary model at a time');
+    if (job.kind === 'model') job.release?.();
+    free = 8e9;
+    assert.equal((await agent.acquire()).kind, 'model');
+    assert.equal(calls.length, 2);
+    assert.ok(!calls[1]?.args.includes('--no-warmup'));
+  } finally { agent.stop(); }
+});

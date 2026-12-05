@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -38,6 +39,22 @@ test('connections cite both fallback sites, reuse local notes, and drop stale ed
       'def wrapper(text):', '    return check_text(text)'].join('\n'),
     'rules.py': 'def check_script(parsed):\n    return parsed',
     'parsing.py': 'def parse_script(text):\n    return text',
+    'image.mjs': [
+      'import { clientFor } from "./settings.ts";',
+      '/** The client for a topic. */',
+      'function clientOf(topic, opts = {}) {',
+      '  if (opts.client !== undefined) return opts.client;',
+      '  return clientFor(loadSettings(), parseTopicRef(topic).series);',
+      '}',
+      'export function draw(topic, opts) {',
+      '  const client = clientOf(topic, opts);',
+      '  return client;',
+      '}',
+    ].join('\n'),
+    'settings.ts': [
+      '/** The client (brand and skill id) for a series. */',
+      'export function clientFor(settings, series) { return settings.brands[series]; }',
+    ].join('\n'),
     'server.py': ['from prompts import register_mcp_prompts', '', 'def create_mcp_server():',
       '    mcp = FastMCP()', '    register_mcp_prompts(mcp)', '    return mcp'].join('\n'),
     'prompts.py': ['def register_mcp_prompts(mcp: FastMCP):', '    """Add the workflow prompts."""',
@@ -102,6 +119,18 @@ test('connections cite both fallback sites, reuse local notes, and drop stale ed
       inputs: [], result: { kind: 'return' },
     });
     assert.equal(index.unannotated(graph, 'checks.py', id => id === fallback.id)?.kind, 'call');
+    const selectedClient = await index.forStep(graph, { file: 'image.mjs', symbol: 'draw', line: 7, end: 10 }, read);
+    await index.describeCalls(graph, selectedClient, read);
+    const client = selectedClient.find(edge => edge.title === 'clientOf');
+    assert.deepEqual(client?.choice, { supplied: 'opts.client', otherwise: 'clientFor', scope: { subject: 'topic', field: 'series' },
+      lookup: { overview: 'The client (brand and skill id) for a series.',
+        site: { file: 'settings.ts', hash: createHash('sha256').update(read('settings.ts')).digest('hex'), symbol: 'clientFor', line: 2, end: 2 } } });
+    assert.equal(client?.overview, 'The client for a topic.');
+    assert.ok(client);
+    assert.deepEqual((await index.evidence(client, graph, read))?.map(site => site.file), ['image.mjs', 'image.mjs', 'settings.ts']);
+    const changedLookup = (file: string) => file === 'settings.ts' ? 'export function clientFor() {}' : read(file);
+    await index.describeCalls(graph, selectedClient, changedLookup);
+    assert.equal(client.choice?.lookup, undefined, 'stale documentation cannot explain the term');
     const creator = await index.forStep(graph, { file: 'server.py', symbol: 'create_mcp_server', line: 3, end: 6 }, read);
     const registration = await index.forStep(graph, { file: 'prompts.py', symbol: 'register_mcp_prompts', line: 1, end: 10 }, read);
     await index.describeCalls(graph, [...creator, ...registration], read);
