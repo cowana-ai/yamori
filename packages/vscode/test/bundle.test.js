@@ -6,224 +6,16 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const childProcess = require('node:child_process');
 const fs = require('node:fs/promises');
-const Module = require('node:module');
 const os = require('node:os');
 const path = require('node:path');
 const vm = require('node:vm');
 const { stagesHTML } = require('../src/views/stages');
 
+const { copyDir, activate } = require('./helpers/hosts');
+
 const PACKAGE_DIR = path.join(__dirname, '..');
 const FIXTURE = path.join(__dirname, '..', '..', 'core', 'test', 'fixtures', 'agent-repo');
 const realSpawn = childProcess.spawn;
-
-async function copyDir(from, to) {
-  await fs.cp(from, to, { recursive: true });
-}
-
-// A fake `vscode` with explicit parts for what activation and the project guide
-// use, and a permissive fallback for everything else.
-function fakeVscode(root, record) {
-  const noop = () => ({ dispose() {} });
-  const loose = (name) =>
-    new Proxy(function stub() {}, {
-      get: (_, key) => {
-        if (key === 'then') return undefined;
-        if (key === Symbol.toPrimitive || key === 'toString') return () => '';
-        if (key === Symbol.iterator) return function* empty() {};
-        if (key === 'dispose') return () => {};
-        return loose(`${name}.${String(key)}`);
-      },
-      apply: () => loose(`${name}()`),
-      construct: () => loose(`new ${name}`),
-    });
-  const withFallback = (name, object) =>
-    new Proxy(object, {
-      get: (target, key) =>
-        key in target || typeof key === 'symbol' || key === 'then' ? target[key] : loose(`${name}.${key}`),
-    });
-  class Uri {
-    constructor(fsPath, scheme = 'file') {
-      this.fsPath = fsPath;
-      this.path = fsPath;
-      this.scheme = scheme;
-    }
-    toString() {
-      return `${this.scheme}://${this.fsPath}`;
-    }
-    static file(p) {
-      return new Uri(p);
-    }
-    static parse(v) {
-      return new Uri(decodeURIComponent(String(v).replace(/^[a-z-]+:\/\//, '')), String(v).match(/^([a-z-]+):/)?.[1]);
-    }
-    static joinPath(base, ...parts) {
-      return new Uri(path.join(base.fsPath, ...parts));
-    }
-    static from(parts) {
-      return new Uri(parts.path, parts.scheme);
-    }
-    with() {
-      return this;
-    }
-  }
-  class Range {
-    constructor(a, b, c, d) {
-      this.start = { line: a, character: b };
-      this.end = { line: c, character: d };
-    }
-  }
-  const onEvent = () => noop();
-  const panel = (type) => {
-    const webview = {
-      html: '',
-      options: {},
-      cspSource: 'vscode-resource:',
-      asWebviewUri: (uri) => uri,
-      // What the extension sends the page, and the page's way in (the river's request below).
-      postMessage: async (message) => {
-        created.posted.push(message);
-        return true;
-      },
-      onDidReceiveMessage: (handler) => {
-        created.handlers.push(handler);
-        return noop();
-      },
-    };
-    const created = {
-      type,
-      webview,
-      posted: [],
-      handlers: [],
-      visible: true,
-      reveal() {},
-      dispose() {},
-      onDidDispose: onEvent,
-      onDidChangeViewState: onEvent,
-    };
-    record.panels.push(created);
-    return created;
-  };
-  const settings = { autoNotes: false, chatAutoStart: false, chatInTerminal: false, agentPlanMode: false };
-  const configuration = {
-    get: (key, fallback) => (key in settings ? settings[key] : fallback),
-    inspect: () => ({}),
-    update: async () => {},
-  };
-  return withFallback('vscode', {
-    Uri,
-    Range,
-    Position: class {
-      constructor(line, character) {
-        this.line = line;
-        this.character = character;
-      }
-    },
-    Selection: class extends Range {},
-    RelativePattern: class {
-      constructor(base, pattern) {
-        this.base = base;
-        this.pattern = pattern;
-      }
-    },
-    EventEmitter: class {
-      constructor() {
-        this.event = onEvent;
-      }
-      fire() {}
-      dispose() {}
-    },
-    Disposable: class {
-      static from() {
-        return { dispose() {} };
-      }
-      dispose() {}
-    },
-    MarkdownString: class {
-      appendMarkdown() {
-        return this;
-      }
-      appendText() {
-        return this;
-      }
-    },
-    ThemeColor: class {},
-    ThemeIcon: class {},
-    CodeLens: class {},
-    Hover: class {},
-    StatusBarAlignment: { Left: 1, Right: 2 },
-    ViewColumn: { Active: -1, Beside: -2, One: 1, Two: 2 },
-    commands: withFallback('commands', {
-      registerCommand(id, fn) {
-        record.commands.set(id, fn);
-        return noop();
-      },
-      executeCommand: async () => undefined,
-    }),
-    workspace: withFallback('workspace', {
-      isTrusted: true,
-      workspaceFolders: [{ uri: new Uri(root), name: path.basename(root), index: 0 }],
-      textDocuments: [],
-      getConfiguration: () => configuration,
-      getWorkspaceFolder: (uri) => (uri.fsPath.startsWith(root) ? { uri: new Uri(root) } : undefined),
-      asRelativePath: (uri) => path.relative(root, uri.fsPath || String(uri)),
-      findFiles: async () => [],
-      createFileSystemWatcher: () => ({
-        onDidCreate: onEvent,
-        onDidDelete: onEvent,
-        onDidChange: onEvent,
-        dispose() {},
-      }),
-    }),
-    window: withFallback('window', {
-      activeTextEditor: undefined,
-      visibleTextEditors: [],
-      createWebviewPanel: (type) => panel(type),
-      createOutputChannel: () => ({ appendLine() {}, append() {}, show() {}, dispose() {} }),
-      createStatusBarItem: () => ({ show() {}, hide() {}, dispose() {} }),
-      showErrorMessage: async (message) => {
-        record.errors.push(message);
-      },
-      showWarningMessage: async () => undefined,
-      showInformationMessage: async () => undefined,
-    }),
-  });
-}
-
-// Loads one extension entry with `vscode` resolved to the fake, then activates it.
-async function activate(entry, root, storage) {
-  const record = { commands: new Map(), panels: [], errors: [] };
-  const vscode = fakeVscode(root, record);
-  const load = Module._load;
-  Module._load = function patched(request, ...rest) {
-    return request === 'vscode' ? vscode : load.call(this, request, ...rest);
-  };
-  try {
-    const extension = require(entry);
-    const state = new Map([['launcherHintShown', true]]);
-    const memento = {
-      get: (k, f) => state.get(k) ?? f,
-      update: async (k, v) => state.set(k, v),
-      keys: () => [...state.keys()],
-    };
-    const context = {
-      subscriptions: [],
-      extensionUri: vscode.Uri.file(path.dirname(path.dirname(entry))),
-      extensionPath: path.dirname(path.dirname(entry)),
-      globalStorageUri: vscode.Uri.file(storage),
-      storageUri: vscode.Uri.file(path.join(storage, 'workspace')),
-      globalState: memento,
-      workspaceState: memento,
-      secrets: { get: async () => undefined, store: async () => {}, delete: async () => {} },
-      environmentVariableCollection: { replace() {}, clear() {} },
-    };
-    await extension.activate(context);
-    record.context = context;
-    record.vscode = vscode;
-    return record;
-  } finally {
-    Module._load = load;
-  }
-}
 
 // Every inline <script> in a webview must parse.
 function inlineScripts(html) {
@@ -341,7 +133,11 @@ test('the bundle has no npm packages inside, activates like the source, and rend
       for (const handler of map.handlers) await handler({ type: 'stages', message: { type: 'agentView/timeline' } });
       for (let i = 0; i < 300 && !map.posted.slice(from).some((message) => message.type === 'map/timeline'); i++)
         await new Promise((resolve) => setTimeout(resolve, 10));
-      river[name] = map.posted.slice(from).map((message) => message.type);
+      // Only the river's answers: the map may post its shell meanwhile (the scan finishing).
+      river[name] = map.posted
+        .slice(from)
+        .map((message) => message.type)
+        .filter((type) => type.startsWith('map/timeline'));
     }
     assert.ok(river.src.includes('map/timeline'), 'the river gets its first page');
     assert.deepEqual(river.dist, river.src, 'the bundle answers the river like the source');

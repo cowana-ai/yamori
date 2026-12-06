@@ -8,7 +8,7 @@ const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
 
-const SCRIPT = path.join(__dirname, '..', 'scripts', 'map-host.mjs');
+const { startMapHost } = require('./helpers/hosts');
 const FIXTURE = path.join(__dirname, '..', '..', 'core', 'test', 'fixtures', 'agent-repo');
 const run = (cwd, ...args) => childProcess.execFileSync('git', args, { cwd, stdio: 'ignore' });
 
@@ -22,53 +22,18 @@ test('the browser map answers the timeline from git alone, without --agents', { 
   run(repo, '-c', 'user.name=Ledgerly Dev', '-c', 'user.email=dev@ledgerly.example', 'commit', '-q', '-m', 'Add the refund planner');
   const home = path.join(temp, 'home');
   await fs.mkdir(home);
-  const port = String(47_000 + Math.floor(Math.random() * 2000));
-  const child = childProcess.spawn(process.execPath, [SCRIPT, repo, '--port', port, '--cache', path.join(temp, 'cache'), '--new'], {
+  const host = await startMapHost(repo, {
+    args: ['--cache', path.join(temp, 'cache')],
     env: { PATH: process.env.PATH, HOME: home, YAMORI_HOME: path.join(home, '.yamori') },
-    stdio: ['ignore', 'pipe', 'pipe'],
   });
-  const stop = new AbortController();
-  t.after(() => {
-    stop.abort();
-    child.kill();
-  });
-  let output = '';
-  const url = await new Promise((resolve, reject) => {
-    child.stdout.on('data', (chunk) => {
-      output += chunk;
-      const found = /(http:\/\/localhost:\d+)\//.exec(output);
-      if (found) resolve(found[1]);
-    });
-    child.stderr.on('data', (chunk) => {
-      output += chunk;
-    });
-    child.on('exit', (code) => reject(new Error(`the map host stopped (${code}): ${output}`)));
-  });
-
-  const page = await (await fetch(`${url}/`)).text();
-  const token = /const __t = ("[^"]+")/.exec(page)?.[1];
-  assert.ok(token, 'the page carries its token');
-  const t0 = JSON.parse(token);
-  const events = await fetch(`${url}/events?t=${encodeURIComponent(t0)}`, { signal: stop.signal });
-  const reader = events.body.getReader();
-  const seen = [];
-  const answered = (async () => {
-    let buffer = '';
-    for (;;) {
-      const { value, done } = await reader.read();
-      if (done) return false;
-      buffer += Buffer.from(value).toString('utf8');
-      for (const line of buffer.split('\n')) if (line.startsWith('data: ')) seen.push(JSON.parse(line.slice(6)).type);
-      buffer = buffer.slice(buffer.lastIndexOf('\n') + 1);
-      if (seen.includes('map/timeline')) return true;
-    }
-  })();
-  const sent = await fetch(`${url}/msg`, {
-    method: 'POST',
-    headers: { 'x-yamori': t0 },
-    body: JSON.stringify({ type: 'stages', message: { type: 'agentView/timeline' } }),
-  });
+  t.after(() => host.stop());
+  const sent = await host.send({ type: 'stages', message: { type: 'agentView/timeline' } });
   assert.equal(sent.status, 204);
-  const timeout = new Promise((resolve) => setTimeout(() => resolve(false), 20_000).unref());
-  assert.equal(await Promise.race([answered, timeout]), true, `the timeline answered (seen: ${[...new Set(seen)].join(', ')})`);
+  const end = Date.now() + 20_000;
+  while (!host.posted.some((message) => message.type === 'map/timeline') && Date.now() < end)
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.ok(
+    host.posted.some((message) => message.type === 'map/timeline'),
+    `the timeline answered (seen: ${[...new Set(host.posted.map((message) => message.type))].join(', ')})`,
+  );
 });
