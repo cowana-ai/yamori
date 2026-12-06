@@ -38,7 +38,8 @@ export type ItemKind =
   | 'check'
   | 'survivors'
   | 'connection'
-  | 'settle';
+  | 'settle'
+  | 'enrich';
 // The status words (§6): words only, hidden when quiet.
 export type ActivityWord = 'Thinking' | 'Reading' | 'Drafting' | 'Checking' | 'Giving up';
 

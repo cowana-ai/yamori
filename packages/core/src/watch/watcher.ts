@@ -9,6 +9,7 @@ import path from 'node:path';
 import { AttemptFailure } from '../ai/local-agent.ts';
 import type { WatcherFactory } from '../host/types.ts';
 import { fsWatcher } from '../host/watcher.ts';
+import { KeptBacklog, type KeptItem } from '../problems/backlog.ts';
 import { type Concern, type SettleAnswer, settleTask, settleWith } from '../problems/settle.ts';
 import project from '../project/graph.cjs';
 import { STORE_FILES } from '../shared/constants.ts';
@@ -29,6 +30,7 @@ import { Vault } from '../stages/vault.ts';
 import { describeChange } from './diff.ts';
 import { type DraftCard, draftTask } from './draft.ts';
 import { type Candidate, hasAgentCard, rankCandidates, syncUpgrades } from './drafts.ts';
+import { enrichTask } from './enrich.ts';
 import { placeTask } from './place-step.ts';
 import { callersOf, callSites, definitionsOf, endOf, functionContext, readLines, startOf } from './prefill.ts';
 import {
@@ -199,6 +201,122 @@ export class Watcher {
         resolve({ verdict: 'unsure', why: '' });
       }
     });
+  }
+  /** A local model is set up (not lite): it can take model work. */
+  get local(): boolean {
+    return this.lite === false;
+  }
+  // Behaviours you kept (problems/backlog.ts): each goes to the map's description of the stage
+  // that holds it. Placing it is code (the line in the file now, else anywhere in the repo;
+  // then the map's step and stage there); wording it is the local agent's (enrich.ts).
+  async drainKept(done: () => void = () => {}): Promise<number> {
+    if (this.lite !== false) return 0;
+    const file = dbPath(this.root);
+    if (!fs.existsSync(file)) return 0;
+    const backlog = new KeptBacklog(this.root);
+    let queued = 0;
+    for (const item of backlog.waiting().slice(0, 5)) {
+      const key = `enrich:${item.id}`;
+      if (this.queue.has(key)) continue;
+      const db = openStageDb(file);
+      const at = await this.placeKept(db, item);
+      const row = at ? db.stage(at.part, at.stage) : undefined;
+      if (!at || !row) {
+        backlog.update(item.id, { state: 'unplaced', ts: Date.now() });
+        done();
+        continue;
+      }
+      const partName =
+        (db.workflows() as { id: string; name?: string }[]).find((part) => String(part.id) === at.part)?.name ??
+        at.part;
+      const where = { part: at.part, stage: at.stage, name: `${partName} › ${row.name}` };
+      if (row.pinned) {
+        backlog.update(item.id, { state: 'skipped', why: 'pinned', where, ts: Date.now() });
+        done();
+        continue;
+      }
+      const founder = (() => {
+        try {
+          return new Vault({ root: this.root, vaultPath: this.vaultPath }).stageNotes(at.part, at.stage).text || '';
+        } catch {
+          return '';
+        }
+      })();
+      const lines = readLines(this.root, at.file) ?? [];
+      const code = lines.slice(Math.max(0, at.line - 10), at.line + 10).join('\n');
+      const queuedOne = this.queue.enqueue({
+        key,
+        kind: 'enrich',
+        where: row.name,
+        target: 'its note',
+        file: at.file,
+        ...(at.line ? { line: at.line } : {}),
+        place: { part: at.part, stage: at.stage },
+        doing: `Adding a behaviour you kept to the note for ${row.name}`,
+        skipped: `Could not add a behaviour you kept to ${row.name}`,
+        tools: PATCH_TOOLS,
+        task: () =>
+          enrichTask({
+            stage: row,
+            note: String(openStageDb(file).stage(at.part, at.stage)?.gist ?? ''),
+            behaviour: item.behaviour,
+            code,
+            file: at.file,
+            line: at.line,
+            pinned: pinnedSentences(founder),
+          }),
+        persist: (result) => {
+          const now = openStageDb(file);
+          const current = now.stage(at.part, at.stage);
+          if (!current || current.pinned) {
+            backlog.update(item.id, { state: 'skipped', why: 'pinned', where, ts: Date.now() });
+            done();
+            return undefined;
+          }
+          if (result.op === 'update') {
+            now.updateStage(at.part, at.stage, { gist: result.body });
+            backlog.update(item.id, { state: 'added', where, ts: Date.now() });
+            this.mapChanged();
+            done();
+            return `Added a behaviour you kept to ${current.name}`;
+          }
+          backlog.update(item.id, { state: result.op === 'unchanged' ? 'already' : 'skipped', where, ts: Date.now() });
+          done();
+          return result.op === 'unchanged' ? `The note for ${current.name} already says it` : undefined;
+        },
+      });
+      if (queuedOne) queued++;
+    }
+    return queued;
+  }
+  // Where a kept behaviour lives now: its line in that file, else the same line anywhere in
+  // the repo (moved), then the map's stage there (else the file's first stage).
+  private async placeKept(
+    db: ReturnType<typeof openStageDb>,
+    item: KeptItem,
+  ): Promise<{ file: string; line: number; part: string; stage: string } | undefined> {
+    const want = item.line?.trim() ?? '';
+    let file = item.file;
+    let line = 0;
+    if (file && want) {
+      const at = (readLines(this.root, file) ?? []).findIndex((text) => text.trim() === want);
+      if (at >= 0) line = at + 1;
+    }
+    if (!line && want.length >= 8) {
+      const hit = (await git(this.root, ['grep', '-n', '-I', '-F', '-e', want], this.children)).split('\n')[0] ?? '';
+      const found = /^([^:]+):(\d+):/.exec(hit);
+      if (found) {
+        file = found[1] as string;
+        line = Number(found[2]);
+      }
+    }
+    if (!file || (want && !line)) return undefined;
+    const places = [
+      ...(line ? (mapApi.placesFor(db, file, line, line) as { part: string; stage: string }[]) : []),
+      ...(mapApi.placesFor(db, file, 0, 0) as { part: string; stage: string }[]),
+    ];
+    const place = places[0];
+    return place ? { file, line, part: place.part, stage: place.stage } : undefined;
   }
   private mapChanged(): void {
     try {

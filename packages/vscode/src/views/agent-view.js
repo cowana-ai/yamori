@@ -333,7 +333,9 @@ function createAgentView({ h, el, world, nodes, partName, send, still, frames, n
       undo.addEventListener('click', () => { pb.kept.set(item.id, false); send('agentView/problemUnkeep', { id: item.id }); onChange(); apply(); });
       const what = (item.facts?.behaviour || item.sentence || '').replace(/[.!]+$/, '');
       return h('li', { class: 'bn-av-item bn-pb sent kept', data: { id: item.id } }, h('span', { class: 'bn-pb-check', 'aria-hidden': 'true' }, '✓'),
-        h('div', { class: 'bn-pb-keptline' }, h('p', { class: 'bn-pb-sent', role: 'status' }, 'Kept. You agree with this: ' + what.charAt(0).toLowerCase() + what.slice(1) + '.'), undo));
+        h('div', { class: 'bn-pb-keptline' }, h('div', { class: 'bn-pb-keptwords' }, h('p', { class: 'bn-pb-sent', role: 'status' }, 'Kept. You agree with this: ' + what.charAt(0).toLowerCase() + what.slice(1) + '.'),
+          // Where it stands with Yamori's local agent (it adds kept behaviours to the map's descriptions).
+          item.keptLine ? h('p', { class: 'bn-pb-keptnote' }, item.keptLine) : undefined), undo));
     }
     const done = sentOf(item);
     // Sent: one line, and the suggested rule under it when it has one (rules-view.js).
@@ -902,6 +904,8 @@ const AGENT_VIEW_STYLE = `
 .st-bins .bn-pb-struck s { text-decoration-thickness: 1px; }
 .st-bins .bn-pb-keptline { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; min-width: 0; }
 .st-bins .bn-pb.kept .bn-pb-sent { overflow-wrap: anywhere; }
+.st-bins .bn-pb-keptwords { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.st-bins .bn-pb-keptnote { margin: 0; font-size: 12px; line-height: 1.4; color: var(--bn-muted); }
 .st-bins .bn-pb-text { margin: 0; font-size: 14px; line-height: 1.45; color: var(--bn-ink); text-wrap: pretty; overflow-wrap: anywhere; }
 .st-bins .bn-pb-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-top: 10px; }
 .st-bins .bn-pb-send { display: inline-flex; align-items: center; gap: 6px; padding-inline: 9px 11px; }

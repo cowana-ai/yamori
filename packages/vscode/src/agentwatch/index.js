@@ -34,7 +34,7 @@ function readSettings(api) {
 
 /**
  * @param {any} context @param {any} api
- * @param {{ AgentWatch?: any, history?: (root: string, mode?: string) => any, mayHaveLogs?: (roots: string[]) => boolean, available?: () => boolean, log?: (message: string) => void, now?: () => number, stageScreen?: any, stageSupport?: any, screen?: Function, problems?: Function, problemRequest?: Function, rulesFor?: Function, findAgentCLI?: (agent: string) => Promise<any>, liveAgent?: { id(entry: any): string | undefined, type(entry: any, text: string): Promise<boolean> }, localAgent?: { settle(entry: any, concerns: any[], done: () => void): boolean }, settle?: any }} [options]
+ * @param {{ AgentWatch?: any, history?: (root: string, mode?: string) => any, mayHaveLogs?: (roots: string[]) => boolean, available?: () => boolean, log?: (message: string) => void, now?: () => number, stageScreen?: any, stageSupport?: any, screen?: Function, problems?: Function, problemRequest?: Function, rulesFor?: Function, findAgentCLI?: (agent: string) => Promise<any>, liveAgent?: { id(entry: any): string | undefined, type(entry: any, text: string): Promise<boolean> }, localAgent?: { settle(entry: any, concerns: any[], done: () => void): boolean, running?(entry: any): boolean, enrich?(entry: any, done: () => void): void }, settle?: any }} [options]
  */
 function createAgentWatch(context, api, {
   AgentWatch = require('yamori/internal/agentwatch/service').AgentWatch,
@@ -163,6 +163,9 @@ function createAgentWatch(context, api, {
       changed: () => post(),
       // Concerns the latest commits may have settled: the local agent checks them; with none
       // running, the map's AI CLI does. Either way Yamori checks the cited commit and line.
+      // Behaviours you kept: the local agent's backlog (it adds them to the map's descriptions).
+      localAgent: !!localAgent?.running?.(entry),
+      enrich: () => localAgent?.enrich?.(entry, () => post()),
       settle: concerns => {
         if (localAgent?.settle?.(entry, concerns, () => post())) return;
         if (!stageScreen?.askModel || !trusted()) return;

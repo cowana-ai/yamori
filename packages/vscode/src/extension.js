@@ -667,7 +667,15 @@ async function activate(context) {
   agentWatch = createAgentWatch(context, vscode, { stageScreen, stageSupport: projectMap.stageSupport, log: message => host.logger?.info?.(message, undefined),
     findAgentCLI: agent => findCLI(agent, cliPathFor(vscode, agent)).catch(() => undefined), liveAgent,
     // The local agent of that folder (when the background watcher runs) crosses off settled concerns.
-    localAgent: { settle: (entry, concerns, done) => !![...watcher.watchers.values()].find(item => item.entry?.root?.fsPath === entry.root.fsPath)?.watcher.settle(concerns, done) } });
+    localAgent: (() => {
+      const of = entry => [...watcher.watchers.values()].find(item => item.entry?.root?.fsPath === entry.root.fsPath)?.watcher;
+      return {
+        settle: (entry, concerns, done) => !!of(entry)?.settle(concerns, done),
+        // Behaviours you kept: its backlog, added to the map's descriptions.
+        running: entry => !!of(entry)?.local,
+        enrich: (entry, done) => { const local = of(entry); if (local?.local) void local.drainKept(done).catch(() => {}); },
+      };
+    })() });
   projectMap.setStages(stageScreen);
   context.subscriptions.push(projectMap.onChange(() => { void watcher.sync().catch(() => {}); }));
   projectMap.setAgentSessions(agentSessions);

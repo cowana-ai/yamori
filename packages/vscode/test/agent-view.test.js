@@ -282,9 +282,10 @@ test('Keep it: on something it decided on its own (not on a failure), you agree 
     assert.deepEqual(ctx.posts.filter(post => post.type === 'agentView/problemUnkeep'), [{ type: 'agentView/problemUnkeep', id: 'p2' }]);
     assert.ok(item('p2').querySelector('.bn-pb-send'));
     // The host remembers it: kept on the next post too; only kept ones left: nothing needs you.
-    await ctx.show({ ...data, problems: [{ ...data.problems[0], kept: { ts: T0 } }] });
+    await ctx.show({ ...data, problems: [{ ...data.problems[0], kept: { ts: T0 }, keptLine: 'Yamori’s local agent added it to the description of Pricing › Plans.' }] });
     assert.equal(text(side.querySelector('.bn-tl-calm')), 'Nothing in them needs you.');
     assert.match(text(item('p2')), /^✓Kept\./);
+    assert.equal(text(item('p2').querySelector('.bn-pb-keptnote')), 'Yamori’s local agent added it to the description of Pricing › Plans.', 'where it stands with the local agent');
   } finally { ctx.done(); }
 });
 

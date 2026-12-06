@@ -378,11 +378,11 @@ test('U4: the rules requests go to core with this folder and its trust; the view
   close(context);
 });
 
-test('concerns the latest commits may have settled go to the local agent; with none running, to the map\'s AI CLI (not in Restricted Mode)', async () => {
+test('kept behaviours go to the local agent\'s backlog; concerns the latest commits may have settled go to the local agent; with none running, to the map\'s AI CLI (not in Restricted Mode)', async () => {
   const { api, context } = fakeApi({ answers: ['Turn on'] });
   const { AgentWatch } = fakeWatch();
   let ctxSeen, local = true;
-  const handed = [], fallback = [];
+  const handed = [], fallback = [], drained = [];
   createAgentWatch(context, api, {
     AgentWatch, mayHaveLogs: () => true, available: () => true,
     stageScreen: { agents: () => {}, askModel: async () => '{}', stepMap: () => undefined },
@@ -390,10 +390,14 @@ test('concerns the latest commits may have settled go to the local agent; with n
     screen: () => ({ sessions: [{ id: 'c1' }] }),
     problems: async ctx => { ctxSeen = ctx; return []; },
     rulesFor: () => ({ read: () => ({ ok: true, rules: [] }) }),
-    localAgent: { settle: (entry, concerns) => { handed.push({ root: entry.root.fsPath, concerns }); return local; } },
+    localAgent: { settle: (entry, concerns) => { handed.push({ root: entry.root.fsPath, concerns }); return local; }, running: () => local, enrich: (entry, done) => { drained.push(entry.root.fsPath); done(); } },
     settle: { settleWith: async (input, concerns) => { fallback.push({ root: input.root, concerns }); }, settleWithModel: async () => ({ verdict: 'unsure', why: '' }) },
   });
   await until(() => !!ctxSeen, 'the panel asked for problems');
+  // Behaviours you kept: the local agent's backlog (it says whether one runs here).
+  assert.equal(ctxSeen.localAgent, true);
+  ctxSeen.enrich();
+  assert.deepEqual(drained, ['/repo']);
   ctxSeen.settle([{ id: 'p1' }]);
   assert.deepEqual([handed.length, fallback.length], [1, 0], 'the local agent took it');
   local = false;

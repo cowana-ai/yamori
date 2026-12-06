@@ -199,10 +199,27 @@ test('Keep it: a decision you agree with stays, is one line for a day, is never 
     const { problemRequest } = await import('../src/problems/screen.ts');
     const [item] = (await screenProblems(w.ctx)).filter((problem) => problem.kind === 'assumed');
     assert.ok(item);
-    assert.deepEqual(await problemRequest({ type: 'agentView/problemKeep', id: item?.id }, w.ctx), { ok: true });
-    const kept = (await screenProblems(w.ctx)).find((problem) => problem.id === item?.id);
+    let asked = 0;
+    const withAgent = { ...w.ctx, localAgent: true, enrich: () => asked++ };
+    assert.deepEqual(await problemRequest({ type: 'agentView/problemKeep', id: item?.id }, withAgent), { ok: true });
+    const kept = (await screenProblems(withAgent)).find((problem) => problem.id === item?.id);
     assert.ok(kept?.kept, 'one line for now');
     assert.equal(kept?.suggestion, undefined);
+    // It waits in the local agent's backlog, which is asked to take it.
+    const { KeptBacklog } = await import('../src/problems/backlog.ts');
+    const waiting = new KeptBacklog(w.ctx.root, { home: w.ctx.home }).waiting();
+    assert.deepEqual(
+      waiting.map((entry) => [entry.id, entry.behaviour, entry.file]),
+      [
+        [
+          item?.id,
+          "Legacy Starter isn't covered by the request. I'll assume it should be eligible too.",
+          'src/billing/plans.ts',
+        ],
+      ],
+    );
+    assert.ok(asked >= 1, 'the local agent is asked');
+    assert.equal(kept?.keptLine, 'Yamori’s local agent will add it to the map’s description.');
     const later = await screenProblems({ ...w.ctx, now: () => T0 + 30 * M + 25 * 3600_000 });
     assert.equal(
       later.find((problem) => problem.id === item?.id),
@@ -211,10 +228,20 @@ test('Keep it: a decision you agree with stays, is one line for a day, is never 
     );
     await problemRequest({ type: 'agentView/problemUnkeep', id: item?.id }, w.ctx);
     assert.equal(
+      new KeptBacklog(w.ctx.root, { home: w.ctx.home }).get(item?.id ?? ''),
+      undefined,
+      'Undo: out of the backlog',
+    );
+    assert.equal(
       (await screenProblems(w.ctx)).find((problem) => problem.id === item?.id)?.kept,
       undefined,
       'back on the list',
     );
+    // Kept before the backlog existed (remembered, not in it): it joins on the next look.
+    const { ProblemMemory } = await import('../src/problems/memory.ts');
+    new ProblemMemory(w.ctx.root, { home: w.ctx.home }).keep(item?.id ?? '');
+    await screenProblems(w.ctx);
+    assert.equal(new KeptBacklog(w.ctx.root, { home: w.ctx.home }).get(item?.id ?? '')?.state, 'waiting');
   } finally {
     w.cleanup();
   }

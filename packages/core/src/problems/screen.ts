@@ -27,6 +27,7 @@ import { shellQuote } from '../history/requests.ts';
 import { inScope } from '../rules/checks.ts';
 import type { AgentRules } from '../rules/files.ts';
 import { AssumptionStore, assumptionsTask, parseAssumptions } from './assumptions.ts';
+import { KeptBacklog, keptItemOf, keptLine } from './backlog.ts';
 import { type Problem, productChanges } from './detect.ts';
 import { ProblemMemory, type Sent, sessionProblems } from './memory.ts';
 import { type Concern, codeSettled, concernOf, goneWhy, removedBy, type Settled, SettledStore } from './settle.ts';
@@ -55,6 +56,8 @@ export interface ScreenProblem extends Problem {
   sentLine?: string;
   // A decision you agree with (Keep it): one line for a while, then gone.
   kept?: { ts: number };
+  // Where the kept behaviour stands with the local agent (backlog.ts), in one sentence.
+  keptLine?: string;
   // Crossed off: the work since settled it (settle.ts): one struck line for a while, then gone.
   settled?: Settled;
   suggestion?: Suggestion;
@@ -108,6 +111,10 @@ export interface ScreenContext {
   // The local agent (or the host's stand-in): checks the latest commits against the open
   // concerns and crosses off the settled ones (settle.ts), then calls changed().
   settle?(concerns: Concern[]): void;
+  // Behaviours you kept wait in a backlog: the local agent adds them to the map's
+  // descriptions (watch/enrich.ts). `localAgent`: one runs here (the panel says so).
+  enrich?(): void;
+  localAgent?: boolean;
 }
 export interface SendHost extends ScreenContext {
   terminal?(cwd: string, command: string, name: string): void;
@@ -283,6 +290,7 @@ export async function screenProblems(ctx: ScreenContext): Promise<ScreenProblem[
   const out: ScreenProblem[] = [];
   const store = new AssumptionStore(ctx.root, { ...(ctx.home ? { home: ctx.home } : {}) });
   const settledStore = new SettledStore(ctx.root, { ...(ctx.home ? { home: ctx.home } : {}) });
+  const backlog = new KeptBacklog(ctx.root, { ...(ctx.home ? { home: ctx.home } : {}) });
   let asked = 0;
   const seen = new Set<string>();
   for (const session of sessions) {
@@ -326,6 +334,9 @@ export async function screenProblems(ctx: ScreenContext): Promise<ScreenProblem[
       const sent = memory.sentTo(problem.id);
       if (sent && now - sent.ts > SENT_SHOWN_MS) continue;
       const kept = memory.keptAt(problem.id);
+      // A decision kept before the backlog existed joins it (the local agent still adds it).
+      if (kept !== undefined && problem.kind === 'assumed' && !backlog.get(problem.id))
+        backlog.add(keptItemOf(problem, kept));
       if (kept !== undefined && now - kept > SENT_SHOWN_MS) continue;
       // Crossed off: the code no longer has it (here), or the local agent found the commit.
       let settled = settledStore.get(problem.id);
@@ -370,7 +381,9 @@ export async function screenProblems(ctx: ScreenContext): Promise<ScreenProblem[
               sentLine: sentLine(sent.to as How, agentName, route.snapshotTs ?? last?.ts),
             }
           : {}),
-        ...(kept !== undefined ? { kept: { ts: kept } } : {}),
+        ...(kept !== undefined
+          ? { kept: { ts: kept }, keptLine: keptLine(backlog.get(problem.id), !!ctx.localAgent) }
+          : {}),
         ...(settled ? { settled } : {}),
       });
     }
@@ -385,6 +398,8 @@ export async function screenProblems(ctx: ScreenContext): Promise<ScreenProblem[
   const shown = [...waiting, ...out.filter((problem) => problem.sent || problem.kept || problem.settled)];
   // The open ones go to the local agent: did the latest commits settle any of them?
   if (waiting.length) ctx.settle?.(waiting.map(concernOf));
+  // Kept behaviours waiting for the local agent: it takes them now if it runs here.
+  if (backlog.waiting().length) ctx.enrich?.();
   suggest(shown, memory, rules, ctx.rules.side?.().tombstones ?? []);
   return shown;
 }
@@ -495,12 +510,19 @@ export async function problemRequest(
     return { ok: true };
   }
   // Keep it: you agree with what it decided; it stays and is not raised again (Undo brings it back).
+  // Keep it: the behaviour also goes to the local agent's backlog (backlog.ts), so the map's
+  // description of where it lives says it. Undo takes it back (an added sentence stays).
+  const backlog = new KeptBacklog(host.root, { ...(host.home ? { home: host.home } : {}) });
   if (value?.type === 'agentView/problemKeep' && typeof value.id === 'string') {
+    const problem = (await screenProblems({ ...host, memory })).find((item) => item.id === value.id);
     memory.keep(value.id);
+    if (problem?.kind === 'assumed') backlog.add(keptItemOf(problem, host.now?.() ?? Date.now()));
+    host.enrich?.();
     return { ok: true };
   }
   if (value?.type === 'agentView/problemUnkeep' && typeof value.id === 'string') {
     memory.unkeep(value.id);
+    backlog.takeBack(value.id);
     return { ok: true };
   }
   if (value?.type !== 'agentView/problemSend' || typeof value.id !== 'string') return undefined;
