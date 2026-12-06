@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 // Yamori's Your System map in a browser, for any project folder, run from this checkout's code.
 //
-//   node map-host.mjs [folder] [--port 4820] [--theme dark|light|hc] [--editor code|cursor] [--cache <dir>] [--agents]
+//   node map-host.mjs [folder] [--port 4820] [--theme dark|light|hc] [--editor code|cursor] [--cache <dir>] [--agents] [--new]
+// One host per project folder: a second start for a folder already open prints that host's
+// address and exits (--new starts another anyway).
 //
 // --agents reads this machine's Claude Code and Codex session logs for the folder (as Turn
 // on does in VS Code; YAMORI_AGENT_LOG_DIR points it at other logs) and shows their work on
@@ -33,10 +35,11 @@ for (let index = 0; index < rest.length; index++) {
   const arg = rest[index];
   if (arg === '-h' || arg === '--help') {
     console.log(
-      'node map-host.mjs [folder] [--port 4820] [--theme dark|light|hc] [--editor code|cursor] [--cache <dir>] [--agents]',
+      'node map-host.mjs [folder] [--port 4820] [--theme dark|light|hc] [--editor code|cursor] [--cache <dir>] [--agents] [--new]',
     );
     process.exit(0);
   } else if (arg === '--agents') args.agents = true;
+  else if (arg === '--new') args.new = true;
   else if (arg.startsWith('--')) args[arg.slice(2)] = rest[++index];
   else args.folder = arg;
 }
@@ -47,6 +50,17 @@ try {
 } catch {
   console.error(`yamori map: ${args.folder || process.cwd()} is not a folder.`);
   process.exit(1);
+}
+// One Yamori per project: this folder may be open already.
+const single = coreReq('./src/host/single.ts');
+if (!args.new) {
+  const other = await single.runningHost(root);
+  if (other) {
+    console.log(
+      `Yamori is already open for ${path.basename(root)}: ${other.url} (pid ${other.pid}). Use that one, or pass --new for another.`,
+    );
+    process.exit(0);
+  }
 }
 
 // Started by `yamori serve`: stop when it stops (its channel closes, even when killed).
@@ -782,6 +796,9 @@ const server = http.createServer(async (req, res) => {
     req.on('close', () => clients.delete(res));
     return;
   }
+  // Who this host is (a second start for the same folder checks it before opening this one).
+  if (url.pathname === '/whoami')
+    return res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ root, pid: process.pid }));
   if (url.pathname !== '/') return res.writeHead(404).end();
   res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }).end(page(url));
 });
@@ -794,6 +811,12 @@ server.on('error', (error) => {
   }
 });
 server.on('listening', () => {
+  // This folder's host now (unless --new: then the first one stays the one recorded).
+  if (!args.new) {
+    single.claimHost({ pid: process.pid, port, url: `http://localhost:${port}/`, root, startedAt: Date.now() });
+    process.on('exit', () => single.releaseHost(root));
+    for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => process.exit(0));
+  }
   console.log(`Yamori map for ${path.basename(root)}: http://localhost:${port}/`);
   console.log(`Data: ${path.join(root, '.yamori')} and ${store.dir}`);
 });
