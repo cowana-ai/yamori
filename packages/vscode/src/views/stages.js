@@ -1533,7 +1533,7 @@ function mountStages(root, post, webState) {
     getState: () => state, render: () => render(), empty: () => empty(), webState, layeredLayout,
     // The words for a class's flow: a page global in the webview, built here in Node.
     flowText: typeof flowText !== 'undefined' ? flowText : flowWords() });
-  // The bins map (yamori.map.bins, default off): its own module and its own events;
+  // The bins map (yamori.map.bins, default on): its own module and its own events;
   // the panel only mounts it once the project is mapped.
   let binsView;
   const bins = () => binsView || (binsView = createBinsView({ h, s, act, link, muted, spacer, plural, fileName, doc, root, send, lineDiff, diffBlock, KIND, layeredLayout, getState: () => state, webState, logo: typeof YAMORI_LOGO === 'string' ? YAMORI_LOGO : '',

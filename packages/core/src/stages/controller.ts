@@ -238,9 +238,9 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
       vault: { obsidian: vault.obsidian, where: vault.obsidian ? path.basename(vault.vaultPath) + ' › Yamori › ' + vault.repo : '.yamori/notes in this project', dir: vault.dir, lastSync: item.lastSync } });
   // yamori.map.layered: the panel gets this small shell and asks for each map layer as
   // it opens it (map/* messages, mapRequest); otherwise one full state, as before.
-  // yamori.map.bins (default off): the zoomable bins map. It speaks the same map/*
-  // protocol, so it turns the layered transport on with it.
-  const bins = () => setting('map.bins', false) === true;
+  // yamori.map.bins (default on, as in the browser map): the zoomable bins map. It speaks the
+  // same map/* protocol, so it turns the layered transport on with it.
+  const bins = () => setting('map.bins', true) === true;
   const layered = () => bins() || setting('map.layered', true) !== false;
   function shellState(item: any) {
     if (!available()) return { unavailable: new StageDbUnavailable().message, layered: true };

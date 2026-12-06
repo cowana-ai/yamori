@@ -291,6 +291,7 @@ Do not ship B7 as "default on". Do not publish, merge to `main`, or bump the ver
 ## 13. Constraints
 
 - Behind `yamori.map.bins`, default **off**. The shipped Your System map stays the layered view until a later, explicit decision.
+  - Decided 2026-12-06: on by default, so VS Code shows the same map as the browser map. Off still gives the layered view.
 - **No publish**, no Marketplace / npm / Open VSX release from this work.
 - **No `main`.** Branch off `core/agent-opt` or `core/c1-c9`. Do not merge.
 - **No version bump** in any `package.json`.

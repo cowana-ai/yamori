@@ -472,8 +472,8 @@
         },
         "yamori.map.bins": {
           "type": "boolean",
-          "default": false,
-          "description": "Your System as zoomable bins: system, job, stage, step, file. Off: the current layered map."
+          "default": true,
+          "description": "Your System as zoomable bins: system, job, stage, step, file. Off: the earlier layered map."
         },
         "yamori.watcher.enabled": {
           "type": "boolean",

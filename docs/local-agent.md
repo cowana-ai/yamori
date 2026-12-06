@@ -66,7 +66,7 @@ so a changed note is left stale for your main agent.
 ## What it shows while it works
 
 With `yamori.watcher.showActivity` on (the default) and the bins map open
-(`yamori.map.bins`): the Yamori gecko and a word in the status bar and the map's corner (*Thinking*,
+(`yamori.map.bins`, on by default): the Yamori gecko and a word in the status bar and the map's corner (*Thinking*,
 *Reading*, *Drafting*, *Checking*, *Giving up*), a slow pulse and a "working" word on
 the bins and the card it is on, and a slim strip along the bottom of the map with the
 gecko at work (it sways while reading, the dots pulse while thinking, the pencil moves

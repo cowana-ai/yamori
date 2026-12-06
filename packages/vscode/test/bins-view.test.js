@@ -23,10 +23,11 @@ function mount(shell, { webState } = {}) {
   return { root, view, posts, done: () => { delete global.requestAnimationFrame; } };
 }
 
-test('B1: yamori.map.bins is contributed, boolean, default off, with the spec\'s description', () => {
+// On by default (2026-12-06), so VS Code shows the same map as the browser map.
+test('B1: yamori.map.bins is contributed, boolean, default on, with the spec\'s description', () => {
   const manifest = require('../package.json'), setting = manifest.contributes.configuration.properties['yamori.map.bins'];
-  assert.equal(setting.type, 'boolean'); assert.equal(setting.default, false);
-  assert.equal(setting.description, 'Your System as zoomable bins: system, job, stage, step, file. Off: the current layered map.');
+  assert.equal(setting.type, 'boolean'); assert.equal(setting.default, true);
+  assert.equal(setting.description, 'Your System as zoomable bins: system, job, stage, step, file. Off: the earlier layered map.');
   assert.ok(manifest.capabilities.untrustedWorkspaces.restrictedConfigurations.includes('yamori.map.bins'));
   assert.equal(manifest.version, '0.28.0', 'no version bump');
 });

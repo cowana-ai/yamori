@@ -65,8 +65,9 @@ async function setup({ obsidianConfig = '/nonexistent/obsidian.json', answers = 
   const graph = await project.scanFolder(root, undefined, new project.Indexer());
   const notes = { files: Object.fromEntries(Object.entries(graph.files).map(([rel, file]) => [rel, { hash: file.hash, purpose: 'Purpose of ' + rel, role: 'core', terms: [] }])) };
   const entry = { root: { fsPath: root, toString: () => 'file://' + root }, graph, notes, explanations: {} };
-  // The earlier full-state panel unless a test turns the layered map on.
-  const model = fakeModel(), posted = [], settings = { 'map.layered': false };
+  // The earlier full-state panel unless a test turns the layered or bins map on (the bins
+  // map is on by default; these tests are about the views before it).
+  const model = fakeModel(), posted = [], settings = { 'map.layered': false, 'map.bins': false };
   const map = {
     entryFor: async () => entry, entryForFile: async () => entry, rootFor: () => root,
     relative: (_entry, uri) => path.relative(root, uri.fsPath).split(path.sep).join('/'),
@@ -676,13 +677,18 @@ test('layered map (yamori.map.layered): opening the panel is the shell and the S
   } finally { ctx.cleanup(); }
 });
 
-test('bins map (yamori.map.bins, default off): the shell says so only when it is on; it speaks map/* with no model calls', { skip }, async () => {
+test('bins map (yamori.map.bins, default on): the shell says so only when it is on; it speaks map/* with no model calls', { skip }, async () => {
   const ctx = await setup();
   try {
     await ctx.send({ type: 'buildSystem' });
     const calls = ctx.calls.length;
-    // Off (the default) with the layered map on: no bins flag in the shell.
-    ctx.settings['map.layered'] = true;
+    // Not set at all: on, as in the browser map.
+    delete ctx.settings['map.bins'];
+    ctx.posted.length = 0;
+    await ctx.send({ type: 'ready' });
+    assert.equal(ctx.posted.find(message => message.type === 'map/shell').state.bins, true, 'on by default');
+    // Off with the layered map on: no bins flag in the shell.
+    ctx.settings['map.layered'] = true; ctx.settings['map.bins'] = false;
     ctx.posted.length = 0;
     await ctx.send({ type: 'ready' });
     assert.equal(ctx.posted.find(message => message.type === 'map/shell').state.bins, undefined);

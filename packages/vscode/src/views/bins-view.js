@@ -1,5 +1,5 @@
 'use strict';
-// The bins map (yamori.map.bins, default off; docs/specs/bins-map-ui-spec.md): Your
+// The bins map (yamori.map.bins, default on; docs/specs/bins-map-ui-spec.md): Your
 // System as a nest of bins, system › job › stage › step › file, on one pan / zoom
 // canvas. It speaks the map/* messages of the layered map and nothing else, so it can
 // move to packages/web as it is. In the webview these functions come from the page
