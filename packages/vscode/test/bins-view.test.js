@@ -1548,17 +1548,33 @@ function agentMap() {
 const working = (over = {}) => ({ type: 'map/activity', req: 0, activity: { state: 'working', word: 'Reading', kind: 'draft', where: 'Billing', target: 'retry()', file: 'billing.ts', line: 40, end: 84, steps: ['Reading billing.ts L40–80'], index: 3, total: 12, attempt: 1, places: [{ part: 'billing', stage: 'charge', position: 0, symbol: 'retry' }], ...over } });
 const agentBin = (ctx, key) => ctx.root.querySelectorAll('.bn-bin').find(node => node.dataset?.bin === key);
 
-test('W2: the activity strip shows the live line, progress and tries, marks the bin, then goes quiet after 800 ms', async () => {
+test('W2: the activity card shows the live line, progress and tries (on the gecko, not over the river), marks the bin, then goes quiet after 800 ms', async () => {
   const ctx = agentMap();
   try {
     await sleep(10);
     const probe = () => ctx.view.binsProbe().agent();
-    assert.deepEqual(probe(), { word: '', strip: false, keys: [], still: false }, 'completely quiet when idle');
+    assert.deepEqual(probe(), { word: '', strip: false, card: false, keys: [], still: false }, 'completely quiet when idle');
     assert.equal(ctx.root.querySelector('.bn-agent-strip').hidden, true);
     ctx.view.receive(working());
     assert.equal(probe().word, 'Reading');
     assert.equal(probe().strip, true);
     const strip = ctx.root.querySelector('.bn-agent-strip');
+    assert.equal(strip.hidden, true, 'nothing covers the river: the card opens on the gecko');
+    assert.match(ctx.view.binsProbe().live(), /^Yamori: Billing · retry\(\)\.$/, 'a new job is said once');
+    // Pointing at the gecko on Yamori's button (or focusing it) opens it; leaving closes it.
+    const button = ctx.root.querySelector('.bn-yamori-dock').querySelector('button');
+    button.dispatch('pointerenter');
+    assert.equal(probe().card, true);
+    assert.ok(strip.style.left && strip.style.width, 'placed next to the gecko');
+    button.dispatch('pointerleave');
+    strip.dispatch('pointerenter');
+    await sleep(350);
+    assert.equal(probe().card, true, 'still open while you are on the card');
+    strip.dispatch('pointerleave');
+    await sleep(350);
+    assert.equal(probe().card, false);
+    button.dispatch('focus');
+    assert.equal(probe().card, true);
     assert.match(text(strip), /Billing · retry\(\) · working/);
     assert.match(text(strip), /Reading billing\.ts L40–80/);
     assert.match(text(strip), /3 of 12/);
@@ -1798,6 +1814,84 @@ test('Yamori walks to a note with a six-pose gait and stops when motion is reduc
     assert.ok(actions.slice(-2).every(animation => animation.cancelled));
     assert.equal(actions.length, 4, 'reduced motion does not start another visit');
     assert.equal(note.hidden, false, 'the note remains available');
+  } finally { ctx.done(); }
+});
+
+test('the local agent at a job: Yamori’s gecko walks from its button to the job’s step, reads, writes along its description, glows when done and walks back', async () => {
+  const ctx = await deepMap();
+  try {
+    await ctx.probe().enter('stage:j0s1', { animate: false });
+    const layer = ctx.root.querySelector('.bn-yamori');
+    const dock = layer.querySelector('.bn-yamori-dock').querySelector('.bn-yamori-gecko');
+    const gecko = () => ctx.probe().localGecko();
+    const rect = node => ({ x: parseFloat(node.style.left), y: parseFloat(node.style.top), w: parseFloat(node.style.width), h: parseFloat(node.style.height) });
+    const step = ctx.binOf('step:train.py#fn1_2'), r = rect(step), view = ctx.probe().view;
+    // The button's gecko sits a little below and right of the step, on screen.
+    const home = [r.x + 120, r.y + r.h + 60];
+    dock.getBoundingClientRect = () => ({ left: view.x + home[0] * view.k - 15, top: view.y + home[1] * view.k - 11.5, width: 30, height: 23 });
+    const job = over => working({ kind: 'step', where: 'Stage 1', target: 'fn1_2()', file: 'train.py', line: 21, end: 28, places: [{ part: 'j0', stage: 'j0s1', position: -1, symbol: '' }], ...over });
+    assert.equal(gecko(), undefined, 'no job, no walk');
+
+    ctx.view.receive(job({ word: 'Reading', steps: ['Reading train.py L21–28'] }));
+    let g = gecko();
+    assert.ok(layer.classList.contains('is-out'), 'the button’s own gecko is the one that left');
+    assert.equal(g.s, 'crawl');
+    assert.deepEqual(g.at.map(Math.round), home.map(Math.round), 'it starts on the button');
+    assert.deepEqual(g.to, [r.x + 26, r.y + r.h - 2], 'to the job’s own step (from its function), not just its stage');
+    assert.deepEqual([g.next, g.nextLabel], ['read', 'Reading'], 'it reads there (the strip says what)');
+    const walker = () => ctx.root.querySelectorAll('.bn-av-gk').find(node => node.classList.contains('local'));
+    assert.ok(walker(), 'drawn on the map, in its coordinates');
+    const body = walker().querySelector('.bn-av-body');
+    body.dispatch('pointerenter');
+    assert.equal(ctx.probe().agent().card, true, 'pointing at the walking gecko opens what it is doing');
+    body.dispatch('pointerleave');
+
+    // The job moves on while it is still walking: it keeps walking (no restart) and writes on arrival.
+    ctx.view.receive(job({ word: 'Drafting', steps: ['Reading train.py L21–28', 'Wording the step for fn1_2()'] }));
+    g = gecko();
+    assert.equal(g.s, 'crawl');
+    assert.deepEqual([g.next, g.nextLabel], ['edit', 'Writing'], 'along the step’s description');
+    // A check is a look around, not writing.
+    ctx.view.receive(job({ kind: 'place', word: 'Checking' }));
+    assert.deepEqual([gecko().next, gecko().nextLabel], ['scan', 'Checking']);
+
+    // Done: a mint glow at the step, then back to the button, where it was.
+    ctx.view.receive(job({ kind: 'place', state: 'done', word: 'Checking' }));
+    assert.equal(gecko().next, 'done');
+    await sleep(1500);
+    g = gecko();
+    assert.ok(g.homeward && g.s === 'crawl', 'on its way back');
+    assert.deepEqual(g.to.map(Math.round), home.map(Math.round));
+    await sleep(g.d + 120);
+    assert.equal(gecko(), undefined);
+    assert.ok(!layer.classList.contains('is-out'), 'the button has its gecko again');
+    assert.equal(walker(), undefined);
+
+    // A job whose bins are not on the map now stays on the button; a skipped one walks straight back.
+    ctx.view.receive(job({ target: 'elsewhere()', file: 'other.py', places: [{ part: 'zz', stage: 'zz-s', position: -1, symbol: '' }] }));
+    assert.equal(gecko(), undefined);
+    ctx.view.receive(job({}));
+    assert.ok(gecko());
+    ctx.view.receive(job({ state: 'skipped', word: 'Giving up' }));
+    assert.ok(gecko().homeward);
+    ctx.view.receive(job({}));
+    assert.equal(gecko().homeward, false, 'a new job turns it round');
+    // A canvas note has its own visit: the walking gecko goes home for it.
+    ctx.view.receive(job({ kind: 'connection' }));
+    assert.ok(gecko().homeward);
+  } finally { ctx.done(); }
+});
+
+test('the local agent’s gecko stays on its button when motion is reduced', async () => {
+  const ctx = await deepMap({ reduced: true });
+  try {
+    await ctx.probe().enter('stage:j0s1', { animate: false });
+    const layer = ctx.root.querySelector('.bn-yamori');
+    layer.querySelector('.bn-yamori-dock').querySelector('.bn-yamori-gecko').getBoundingClientRect = () => ({ left: 700, top: 500, width: 30, height: 23 });
+    ctx.view.receive(working({ kind: 'enrich', target: 'its note', file: 'train.py', places: [{ part: 'j0', stage: 'j0s1', position: -1, symbol: '' }] }));
+    assert.equal(ctx.probe().localGecko(), undefined);
+    assert.ok(!layer.classList.contains('is-out'));
+    assert.equal(ctx.probe().agent().strip, true, 'the card on Yamori’s button still says what it is doing');
   } finally { ctx.done(); }
 });
 

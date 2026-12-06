@@ -93,7 +93,6 @@ body.vscode-high-contrast .st-bins, body.vscode-high-contrast-light .st-bins { -
 .st-bins .bn-suggestions { min-height: 38px; padding-inline: 14px; gap: 8px; color: var(--bn-ink); background: var(--bn-changed-bg); border-color: var(--bn-changed-ring); font-size: 14px; }
 .st-bins .bn-suggestions svg { color: var(--bn-ink); }
 .st-bins .bn-prediction { position: absolute; z-index: 4; inset-inline-start: 10px; bottom: 10px; box-sizing: border-box; width: fit-content; max-width: min(292px, calc(100% - 20px)); min-height: 46px; display: flex; align-items: center; gap: 4px; padding: 4px 4px 5px 10px; border-radius: 10px; border: 1px solid var(--bn-changed-ring); background: color-mix(in oklch, var(--bn-changed) 9%, var(--bn-page)); box-shadow: 0 3px 12px rgb(0 0 0 / .18); }
-.st-bins .bn-mapwrap:has(.bn-agent-strip:not([hidden])) .bn-prediction { top: 10px; bottom: auto; }
 .st-bins .bn-pred-time { margin-inline-start: 6px; font-variant-numeric: tabular-nums; }
 @media (prefers-reduced-motion: no-preference) { .st-bins .bn-prediction:not([hidden]) { animation: bn-guide-in .18s ease-out; } }
 @keyframes bn-guide-in { from { opacity: 0; transform: translateY(4px); } }
@@ -223,7 +222,7 @@ body.vscode-high-contrast .st-bins, body.vscode-high-contrast-light .st-bins { -
 .st-bins .bn-yamori-gecko { display: inline-block; flex: none; width: 32px; height: 24px; image-rendering: pixelated; transform-origin: 50% 50%; background: 0 0 / 800% 100% no-repeat url("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAANAAAAAUCAYAAAD83bPWAAACNElEQVR42u2aO04EMQyG9wj0iJYbcAA4DwU3oaGmoqPhFByAg0BFyyAjWYqCk9jxYza7thStlp3xN/ljk2TiwyEtLS0tLS0tLe3c7O37dcN2Skxvxin0IePa4ObL25vt/uNpg8+IBwTOLFPK8WRY+e/pGMGwSNKoRI+Ia9HN8Pvd88MUZOYBkcdlapJ0tl/R/ns6WnFGDG2SSnxoki0irkUOcDZotb05KBhXDG1/uIOr5XD0GzFa9+zBOZV4E4sGwQkNAgY+v37et3qJNQpwZHhx8DdvDidhrTijMZrhjMbbmxMRb7Oc0jfJGQVf2dBh3QB2cX3112poj9PKcg1H8l9lBU7k+PQSZUWOu269zlCZSH0vWwkq15tRnNHssBonUjeKtSrHWre6/ZuBSlidkZRjuL51DUytnE55clqircqJ0I1aVq/MsdatmUT12y38Tk1nnOykprwoDiXaypzI8aGCe2VOqG4lYAQs/9ZaQwLo8+Wxuc715NQDszoncnxaM8SqHGvdoPX6w3otWW++ehsyyUaO8/qQw6EEOzaOhW6UDw6Lu6eL5hxTvM1yRIdO9TUzZxkzB3XcM6DWHsWTI9ENlw9S3SQHjyUrgqM500ItPOMtLK4lp7YW5SLep90cP5xBtNRNUykh0WP2jEmqRZ2sHmU22lgIi2uJgBaBN/ITwbCoybJ6Tg8GBgXnXm2toqcGGv9hcS0R0KoY0LtoMaJw8dirrM+9kn2PuE5LS0tLS7O3X8PVUM+h3hD7AAAAAElFTkSuQmCC"); }
 .st-bins .bn-yamori-dock button:is(:hover, :focus-visible) .bn-yamori-gecko { animation: bn-yamori-peek 570ms steps(1, end); }
 .st-bins .bn-yamori[data-working="true"] .bn-yamori-dock .bn-yamori-gecko { animation: bn-yamori-thinking 2.6s steps(1, end) infinite; }
-.st-bins .bn-yamori.is-visiting .bn-yamori-dock .bn-yamori-gecko { opacity: 0; animation: none; }
+.st-bins .bn-yamori:is(.is-visiting, .is-out) .bn-yamori-dock .bn-yamori-gecko { opacity: 0; animation: none; }
 .st-bins .bn-yamori-traveller { position: absolute; display: grid; inset: 0 auto auto 0; z-index: 2; pointer-events: none; transform-origin: 50% 50%; }
 .st-bins .bn-yamori-traveller[hidden] { display: none; }
 @keyframes bn-yamori-peek { 0%, 100% { background-position: 0 0; transform: none; } 19% { transform: translateY(-2px) rotate(-7deg); } 57% { transform: translateY(-1px); background-position: 100% 0; } 72% { background-position: 0 0; transform: translateY(-1px); } }
@@ -280,11 +279,11 @@ body.vscode-high-contrast .st-bins, body.vscode-high-contrast-light .st-bins { -
 .st-bins .bn-yamori-cite { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 7px; padding-bottom: 4px; font-size: 11px; overflow-wrap: anywhere; }
 .st-bins .bn-yamori-evidence .bn-source-code { max-width: 100%; max-height: 17vh; }
 .st-bins.bn-still .bn-yamori .bn-yamori-gecko, .st-bins.bn-still .bn-yamori-paper { animation: none !important; }
-.st-bins.bn-still .bn-yamori.is-visiting .bn-yamori-dock .bn-yamori-gecko { opacity: 1; }
+.st-bins.bn-still .bn-yamori:is(.is-visiting, .is-out) .bn-yamori-dock .bn-yamori-gecko { opacity: 1; }
 .st-bins.bn-still .bn-yamori-traveller { display: none; }
 @media (prefers-reduced-motion: reduce) {
   .st-bins .bn-yamori-gecko, .st-bins .bn-yamori-paper { animation: none !important; }
-  .st-bins .bn-yamori.is-visiting .bn-yamori-dock .bn-yamori-gecko { opacity: 1; }
+  .st-bins .bn-yamori:is(.is-visiting, .is-out) .bn-yamori-dock .bn-yamori-gecko { opacity: 1; }
   .st-bins .bn-yamori-traveller { display: none; }
 }
 @keyframes bn-value-in { from { opacity: .45; transform: translateY(3px); } }
@@ -939,9 +938,8 @@ body.vscode-high-contrast .st-bins .bn-bin.sibling { opacity: .5; }
 @keyframes bn-agent-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .72; } }
 .st-bins .bn-agent-mark { flex: none; margin-left: 8px; font-size: 10.5px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--bn-focus); }
 .st-bins .bn-agent-word { position: absolute; top: 12px; right: 16px; z-index: 6; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--bn-muted); pointer-events: none; }
-.st-bins .bn-agent-strip { position: absolute; left: 0; right: 0; bottom: 0; z-index: 6; display: grid; grid-template-columns: 1fr auto; gap: 4px 24px; padding: 10px 18px 12px; background: var(--bn-surface); border-top: 1px solid var(--bn-border); font-size: 12.5px; line-height: 1.45; transform: translateY(0); opacity: 1; transition: transform 280ms cubic-bezier(.25,.46,.45,.94), opacity 280ms cubic-bezier(.25,.46,.45,.94); }
+.st-bins .bn-agent-strip { position: absolute; z-index: 7; box-sizing: border-box; display: grid; grid-template-columns: 1fr auto; gap: 4px 18px; padding: 10px 14px 11px; background: var(--bn-surface); border: 1px solid var(--bn-border); border-radius: 8px; box-shadow: var(--bn-shadow); font-size: 12.5px; line-height: 1.45; }
 .st-bins .bn-agent-strip[hidden] { display: none; }
-.st-bins .bn-agent-strip.leaving, .st-bins .bn-agent-strip.entering { transform: translateY(100%); opacity: 0; }
 .st-bins .bn-ag-main { display: flex; gap: 12px; align-items: flex-start; min-width: 0; }
 .st-bins .bn-ag-scene { flex: none; display: flex; align-items: center; justify-content: center; gap: 1px; width: 48px; height: 34px; border: 1px solid var(--bn-border); border-radius: 6px; background: var(--bn-page); }
 .st-bins .bn-ag-gecko { width: 22px; height: 16px; image-rendering: pixelated; }
@@ -972,7 +970,6 @@ body.vscode-high-contrast .st-bins .bn-bin.sibling { opacity: .5; }
 .st-bins .bn-ag-ticks i.on { background: var(--bn-muted); }
 .st-bins .bn-ag-skipped { font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--bn-muted); }
 .st-bins.bn-still .bn-bin.agent-working, .st-bins.bn-still .bn-ag-steps li.fresh { animation: none; opacity: 1; }
-.st-bins.bn-still .bn-agent-strip { transition: none; }
 /* Questions from the local agent (it watches changes, stale notes and the plan): a small
    stack of at most three, newest on top, flowing in word by word. Click a question to fly to its place. Quiet when
    there are none; still with reduced motion. */
@@ -1279,7 +1276,17 @@ function createBinsView(env) {
   const copyText = text => { try { void navigator.clipboard?.writeText?.(text)?.catch?.(() => {}); } catch { /* The host copies too. */ } send('agentView/copy', { text }); };
   const rulesView = createRulesView({ h, s: env.s, send, partName: id => partOf(id)?.name || id, onChange: () => timelineView.redraw(), goTo: ts => { ui.rulesOpen = false; rulesPill.setAttribute('aria-pressed', 'false'); timelineView.at(ts); }, copy: copyText });
   const agentView = createAgentView({ h, el, world, nodes: () => ui.nodes, partName: id => partOf(id)?.name || id, send, still: () => agentStill(), frames: GECKO_FRAMES, fit: () => canvas.onFit?.(), onChange: () => timelineView.redraw(),
-    suggestion: (suggestion, part) => rulesView.suggestionLine(suggestion, part) });
+    suggestion: (suggestion, part) => rulesView.suggestionLine(suggestion, part),
+    // The local agent's walk starts and ends at the gecko on Yamori's button; pointing at the
+    // walking gecko opens what it is doing.
+    dock: { home: dockHome, away: out => noteLayer.classList.toggle('is-out', !!out), peek: node => (node ? agentPeek(node) : agentUnpeek()) } });
+  // Where the button's gecko sits, in the map's own coordinates, and the zoom.
+  function dockHome() {
+    if (noteLayer.hidden || !geckoSprite.getBoundingClientRect || !canvas.el.getBoundingClientRect) return undefined;
+    const box = canvas.el.getBoundingClientRect(), dot = geckoSprite.getBoundingClientRect(), view = canvas.view;
+    if (!dot.width || !view?.k) return undefined;
+    return [(dot.left + dot.width / 2 - box.left - view.x) / view.k, (dot.top + dot.height / 2 - box.top - view.y) / view.k, view.k];
+  }
   // The river under the map and the one panel on its right (timeline-view.js), always there.
   const stepTotal = (part, stage) => {
     const stages = data.sys[part]?.stages || [];
@@ -5192,8 +5199,8 @@ function createBinsView(env) {
   // map/activity snapshots: working (word, item, steps, progress, attempt), then done
   // (held 800 ms) or skipped (the ticks become "skipped", held 1500 ms), then quiet: the
   // strip and corner word leave the DOM and the marks go. Never stored, never focused.
-  const agent = { now: undefined, keys: new Set(), timer: undefined, shown: [], earlierOpen: false, still: false };
-  const AGENT_HOLD = { done: 800, skipped: 1500 }, AGENT_EASE = 280;
+  const agent = { now: undefined, keys: new Set(), timer: undefined, shown: [], earlierOpen: false, still: false, job: undefined };
+  const AGENT_HOLD = { done: 800, skipped: 1500 };
   const agentStill = () => agent.still || reducedMotion();
   function agentKeysFor(activity) {
     const keys = new Set();
@@ -5239,15 +5246,46 @@ function createBinsView(env) {
     clearTimeout(agent.timer);
     noteLayer.dataset.working = 'false';
     gecko.title = '';
-    agent.now = undefined; agent.keys = new Set(); agent.shown = [];
+    agent.now = undefined; agent.keys = new Set(); agent.shown = []; agent.job = undefined;
     agentMarks();
     agentWord.hidden = true; agentWord.replaceChildren();
-    if (agentStrip.hidden) return;
-    const gone = () => { agentStrip.hidden = true; agentStrip.classList.remove('leaving'); agentStrip.replaceChildren(); };
-    if (agentStill()) { gone(); return; }
-    agentStrip.classList.add('leaving');
-    agent.timer = setTimeout(gone, AGENT_EASE);
+    agentUnpeek(true);
+    agentStrip.replaceChildren();
   }
+  // What the local agent is doing is a card on the gecko, not a strip over the river: it opens
+  // while you point at the gecko at work (out on the map, or on Yamori's button, also on focus)
+  // or at the card itself, and closes a moment after you leave both.
+  const card = { anchor: undefined, timer: undefined };
+  function agentPeek(anchor) {
+    clearTimeout(card.timer);
+    if (!anchor || !agent.now || agent.now.kind === 'connection' || !agentStrip.children?.length) return;
+    card.anchor = anchor;
+    agentStrip.hidden = false;
+    placePeek();
+  }
+  function agentUnpeek(now) {
+    clearTimeout(card.timer);
+    const close = () => { card.anchor = undefined; agentStrip.hidden = true; };
+    if (now) close(); else card.timer = setTimeout(close, 300);
+  }
+  // Next to the gecko: above it when there is room, else below; inside the map and clear of
+  // the panel on its right.
+  function placePeek() {
+    const wrap = agentStrip.parentNode?.getBoundingClientRect?.(), at = card.anchor?.getBoundingClientRect?.();
+    if (!wrap || !at) return;
+    const panel = el.querySelector?.('.bn-tl-card')?.getBoundingClientRect?.();
+    const right = panel?.width && panel.left > wrap.left + wrap.width / 2 ? panel.left - wrap.left : wrap.width;
+    const width = Math.max(220, Math.min(380, right - 24));
+    const left = Math.max(12, Math.min(right - width - 12, at.left + at.width / 2 - wrap.left - width / 2));
+    const above = at.top - wrap.top > 150;
+    Object.assign(agentStrip.style, { left: left + 'px', width: width + 'px', top: above ? 'auto' : at.bottom - wrap.top + 8 + 'px', bottom: above ? wrap.bottom - at.top + 8 + 'px' : 'auto' });
+  }
+  gecko.addEventListener('pointerenter', () => agentPeek(gecko));
+  gecko.addEventListener('pointerleave', () => agentUnpeek());
+  gecko.addEventListener('focus', () => agentPeek(gecko));
+  gecko.addEventListener('blur', () => agentUnpeek());
+  agentStrip.addEventListener('pointerenter', () => clearTimeout(card.timer));
+  agentStrip.addEventListener('pointerleave', () => agentUnpeek());
   function agentStripEl(activity) {
     const steps = activity.steps || [], recent = steps.slice(-3), earlier = steps.slice(0, -3);
     const fresh = new Set(recent.filter(text => !agent.shown.includes(text)));
@@ -5270,9 +5308,16 @@ function createBinsView(env) {
       h('span', { class: 'bn-ag-prop' }, { read: '≡', think: '···', write: '✎', review: '✓', done: '✓', skipped: '–' }[stage]));
     return [h('div', { class: 'bn-ag-main' }, scene, h('div', {}, who, more, list)), h('div', { class: 'bn-ag-side' }, progress, tries)];
   }
+  // The bins the gecko may walk to, the most specific first: the job's own step (from its
+  // function), then the steps around it, its stage, its part.
+  function localKeysFor(activity, keys) {
+    const symbol = /^([\w$.]+)\(\)$/.exec(activity?.target || '')?.[1];
+    const rank = key => (key.startsWith('step:') ? 0 : key.startsWith('stage:') ? 1 : 2);
+    return [...new Set([...(symbol && activity.file ? ['step:' + activity.file + '#' + symbol] : []), ...[...keys].sort((a, b) => rank(a) - rank(b))])];
+  }
   function onAgentActivity(activity) {
     clearTimeout(agent.timer);
-    if (!activity || activity.state === 'quiet') { agentQuiet(); return; }
+    if (!activity || activity.state === 'quiet') { agentView.local(activity); agentQuiet(); return; }
     agent.still = !!activity.reduceMotion;
     el.classList.toggle('bn-still', agent.still);
     if (agentStill()) stopGeckoVisit();
@@ -5283,22 +5328,25 @@ function createBinsView(env) {
     agent.now = activity;
     agent.keys = agentKeysFor(activity);
     for (const part of new Set((activity.places || []).map(place => place.part))) want('steps', { part });
+    // Yamori's gecko walks to the job's bin (a canvas note has its own visit).
+    agentView.local(activity.kind === 'connection' ? undefined : activity, localKeysFor(activity, agent.keys));
     agentMarks();
     gecko.title = visiting ? 'Yamori is writing a canvas note' : '';
     if (activity.kind === 'connection' && !noteLayer.hidden) {
       agentWord.hidden = true;
-      agentStrip.hidden = true;
+      agentUnpeek(true);
       agentStrip.replaceChildren();
       if (arrived) announce('Yamori is writing a canvas note.');
       if (activity.state === 'done' || activity.state === 'skipped') agent.timer = setTimeout(agentQuiet, AGENT_HOLD[activity.state]);
       return;
     }
     agentWord.hidden = false; agentWord.replaceChildren(textNode(activity.word || 'Thinking'));
-    const entering = agentStrip.hidden;
+    // A new job is said once to a screen reader (the card itself opens only on the gecko).
+    const job = [activity.kind, activity.where, activity.target].join('|');
+    if (activity.state === 'working' && job !== agent.job) announce('Yamori: ' + [activity.where, activity.target].filter(Boolean).join(' · ') + '.');
+    agent.job = activity.state === 'working' ? job : undefined;
     agentStrip.replaceChildren(...agentStripEl(activity));
-    agentStrip.hidden = false;
-    if (entering && !agentStill()) { agentStrip.classList.add('entering'); raf(() => raf(() => agentStrip.classList.remove('entering'))); }
-    agentStrip.classList.remove('leaving');
+    if (card.anchor) placePeek();
     if (activity.state === 'done' || activity.state === 'skipped') agent.timer = setTimeout(agentQuiet, AGENT_HOLD[activity.state]);
   }
 
@@ -5641,7 +5689,7 @@ function createBinsView(env) {
       if (!ui.landed) land(); else if (!ui.drag) { request(ui.path); if ((kind === 'changes' || kind === 'change') && ui.path.some(node => node.part === message.part) && !editing()) draw(); else patch(); }
     },
     // For tests: where the view is and what it shows.
-    probe: () => ({ asks: () => ({ shown: [...asks.shown.keys()], hidden: askBox.hidden, open: asks.open, pill: !askPill.hidden }), setAsksOpen, agent: () => ({ word: agentWord.hidden ? '' : agent.now?.word || 'Thinking', strip: !agentStrip.hidden, keys: [...agent.keys], still: agentStill() }), agentStrip, toggleList, openPlanView, planScene: () => planScene, live: () => live.textContent, draws: ui.draws, layout: ui.layout, rects: () => new Map((ui.frame?.frame.layout.kids || []).map(kid => [kid.item.key, { ...kid.rect }])), path: ui.path.map(node => node.key), level: ui.path.length ? levelOf(ui.path.at(-1)) : 'system', view: canvas.view, canvas, world, frame: ui.frame?.frame, bins: currentBins().map(node => node.dataset.bin), data, enter, goBack, goUp })
+    probe: () => ({ asks: () => ({ shown: [...asks.shown.keys()], hidden: askBox.hidden, open: asks.open, pill: !askPill.hidden }), setAsksOpen, agent: () => ({ word: agentWord.hidden ? '' : agent.now?.word || 'Thinking', strip: !!agentStrip.children?.length, card: !agentStrip.hidden, keys: [...agent.keys], still: agentStill() }), localGecko: () => agentView.localGecko, agentStrip, toggleList, openPlanView, planScene: () => planScene, live: () => live.textContent, draws: ui.draws, layout: ui.layout, rects: () => new Map((ui.frame?.frame.layout.kids || []).map(kid => [kid.item.key, { ...kid.rect }])), path: ui.path.map(node => node.key), level: ui.path.length ? levelOf(ui.path.at(-1)) : 'system', view: canvas.view, canvas, world, frame: ui.frame?.frame, bins: currentBins().map(node => node.dataset.bin), data, enter, goBack, goUp })
   };
 }
 

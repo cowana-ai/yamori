@@ -36,7 +36,11 @@ const GECKO_FRAMES = {
  * @param {{ h: Function, el: any, world: any, nodes: () => Map<string, any>, partName: (part: string) => string, send: (type: string, payload?: any) => void, still: () => boolean, frames: Record<string, string>, now?: () => number, fit?: () => void }} env
  */
 // onChange: the problems or the open item changed, so the map's panel draws them again.
-function createAgentView({ h, el, world, nodes, partName, send, still, frames, now = () => Date.now(), fit = () => {}, onChange = () => {}, suggestion = () => undefined }) {
+// dock: the Yamori button's gecko, for the local agent's own walk: home() is where it sits in
+// the map's coordinates ([x, y, zoom], or nothing when the map is hidden), away(true) hides
+// it while the gecko is out at a job, and peek(node) / peek() open and close what it is doing
+// while you point at the walking gecko.
+function createAgentView({ h, el, world, nodes, partName, send, still, frames, now = () => Date.now(), fit = () => {}, onChange = () => {}, suggestion = () => undefined, dock = { home: () => undefined, away: () => {}, peek: () => {} } }) {
   const raf = typeof requestAnimationFrame === 'function' ? requestAnimationFrame : fn => setTimeout(fn, 16);
   const clock = () => (typeof performance === 'object' ? performance.now() : Date.now());
   const NAMES = { claude: 'Claude Code', codex: 'Codex', cursor: 'Cursor' };
@@ -109,11 +113,13 @@ function createAgentView({ h, el, world, nodes, partName, send, still, frames, n
     if (seg.s === 'rest') {
       if (!stay) { if (blink(4200, 2100)) P.frame = 'f7'; else if (tau % 7000 > 2600 && tau % 7000 < 4600) P.frame = 'curl'; P.dy = Math.sin(tau / 900) * .4; }
     } else if (seg.s === 'crawl' || seg.s === 'edit') {
-      const d = seg.d || 1, points = seg.path || [seg.from, seg.to];
-      const p = stay ? 1 : seg.s === 'crawl' ? ease(clamp(tau / d, 0, 1)) : clamp(tau / d, 0, 1);
+      // A looping edit goes to and fro along its path (turning at each end) until it is told otherwise.
+      const d = seg.d || 1, lap = seg.loop && !stay ? Math.floor(tau / d) : 0, path = seg.path || [seg.from, seg.to];
+      const points = lap % 2 ? path.slice().reverse() : path, into = tau - lap * d;
+      const p = stay ? 1 : seg.s === 'crawl' ? ease(clamp(into / d, 0, 1)) : clamp(into / d, 0, 1);
       const q = along(points, p); P.x = q.x; P.y = q.y; P.angle = q.h * 180 / Math.PI;
       if (seg.s === 'edit') { P.glow = .45; P.glowColor = 'cyan'; }
-      if (!stay && tau < d) {
+      if (!stay && (seg.loop || tau < d)) {
         const phase = Math.floor(tau / (seg.s === 'edit' ? 150 : 92)) % 6, sway = Math.sin(phase * Math.PI / 3) * Math.sin(p * Math.PI);
         P.x += -Math.sin(q.h) * sway * 1.3 * px; P.y += Math.cos(q.h) * sway * 1.3 * px; P.angle += sway * 4; P.frame = 'f' + (phase + 1);
       }
@@ -270,6 +276,8 @@ function createAgentView({ h, el, world, nodes, partName, send, still, frames, n
     closeVersions();
     if (vsEl) { drop(vsEl); vsEl = undefined; }
     mounted = false;
+    // Yamori's own gecko is not the agents': it stays at its job.
+    placeLocal();
   }
   // Words are asked for while there is agent work on the map (core: the controller's agentView/mode).
   function tell() {
@@ -744,12 +752,16 @@ function createAgentView({ h, el, world, nodes, partName, send, still, frames, n
   function place(g, target, seg, t) {
     const [x, y] = target;
     if (!g.seg) { g.seg = { ...seg, at: target }; g.since = t; return; }
-    const moved = Math.hypot(x - g.x, y - g.y) > 30;
+    // Already on its way there: it keeps walking, and does the latest thing when it arrives.
+    const heading = g.seg.s === 'crawl' && t - g.since < g.seg.d ? g.seg.to : undefined;
+    const from = heading || [g.x, g.y];
+    const moved = Math.hypot(x - from[0], y - from[1]) > 30;
     const same = g.seg.s === seg.s && g.seg.label === seg.label && g.seg.item === seg.item;
     if (moved) {
       const d = Math.round(Math.max(780, Math.min(2700, Math.hypot(x - g.x, y - g.y) * 5.4)));
       g.seg = { s: 'crawl', from: [g.x, g.y], to: target, d }; g.next = { ...seg, at: target }; g.since = t;
-    } else if (!same && !g.next) { g.seg = { ...seg, at: [g.x, g.y] }; g.since = t; }
+    } else if (heading) g.next = { ...seg, at: g.seg.to };
+    else if (!same && !g.next) { g.seg = { ...seg, at: [g.x, g.y] }; g.since = t; }
   }
   function placeGeckos(shownNodes) {
     const t = clock(), on = new Set(), crowd = new Map();
@@ -781,23 +793,137 @@ function createAgentView({ h, el, world, nodes, partName, send, still, frames, n
     }
     for (const [id, g] of geckos) if (!on.has(id)) { drop(g.node); geckos.delete(id); }
   }
+  // --- Yamori's own gecko: the local agent at a job (docs/specs/local-agent §6) ------------
+  // When the local agent takes a job, the gecko on Yamori's button walks out to the bin the
+  // job is about (the step, else its stage, else its part) and does the job there the way it
+  // goes: it reads (sways, tongue out) while the agent reads code or thinks; it looks around
+  // while it checks something (what depends on a change, the latest commits, where a step
+  // belongs, whether a note still holds); it crawls to and fro along the bin's description
+  // while it writes one (a behaviour you kept, a card, a step's words). Done: a mint glow,
+  // then on to the next job's bin, or back to its button. Skipped: straight back. Its label is
+  // one word for what it is doing (the strip under the map has the rest), so it stays on its
+  // own bin. Reduced motion: it stays on its button (the bin's "working" mark and the strip
+  // say it).
+  const local = { g: undefined, act: undefined, keys: [], timer: undefined, homeward: false, glowing: false };
+  const LOCAL_DONE_MS = 1400;
+  // The jobs that write a description; the rest check something (what depends on a change, the
+  // latest commits, where a step belongs, whether a note still holds).
+  const WRITES = new Set(['enrich', 'draft', 'step']);
+  function localSeg(act, node) {
+    const r = rectOf(node), spot = [r.x + 26, r.y + r.h - 2];
+    const answering = act.word === 'Drafting' || act.word === 'Checking';
+    if (answering && WRITES.has(act.kind)) {
+      // Along the description's last line (or the bin's bottom edge when it has none yet).
+      const gist = node.querySelector?.('.bn-gist'), scale = r.w / (parseFloat(node.style.width) || r.w || 1);
+      const y = gist?.offsetHeight ? r.y + (gist.offsetTop + gist.offsetHeight) * scale + 3 : spot[1];
+      const path = [[r.x + 26, y], [r.x + Math.max(60, r.w - 64), y]];
+      return { seg: { s: 'edit', path, d: 3800, loop: true, label: 'Writing' }, target: path[0] };
+    }
+    if (answering) return { seg: { s: 'scan', label: 'Checking' }, target: spot };
+    return { seg: { s: 'read', label: act.word === 'Reading' ? 'Reading' : 'Thinking' }, target: spot };
+  }
+  const localNode = () => { const shown = nodes(); return local.keys.map(key => shown?.get?.(key)).find(Boolean); };
+  function ensureLayer() {
+    layer = layer && layer.parentNode === world ? layer : h('div', { class: 'bn-av-layer', 'aria-hidden': 'true' });
+    if (layer.parentNode !== world) world.append(layer);
+  }
+  function localGone() {
+    clearTimeout(local.timer);
+    if (local.g) { drop(local.g.node); dock.peek?.(); }
+    local.g = undefined; local.homeward = false; local.glowing = false;
+    dock.away(false);
+  }
+  // Back to its button; there the button's own gecko shows again.
+  function localBack() {
+    const g = local.g;
+    if (!g || local.homeward) return;
+    clearTimeout(local.timer); local.glowing = false;
+    const home = dock.home();
+    if (!home || still() || !g.seg || !layer || layer.parentNode !== world || g.node.parentNode !== layer) { localGone(); return; }
+    local.homeward = true;
+    place(g, [home[0], home[1]], { s: 'rest', label: '' }, clock());
+    local.timer = setTimeout(() => { if (local.g === g) localGone(); }, (g.seg.s === 'crawl' ? g.seg.d : 0) + 60);
+    if (!ticking) frame();
+  }
+  function placeLocal() {
+    const act = local.act, node = act && !still() ? localNode() : undefined, home = node && dock.home();
+    // Its bin is not on the map now (another part is open, or the map is hidden): it goes back.
+    if (!node || !home) {
+      if (act?.state === 'done') { local.act = undefined; local.keys = []; }
+      localBack();
+      return;
+    }
+    ensureLayer();
+    const t = clock();
+    let g = local.g;
+    if (!g) {
+      // As big on screen as the button's gecko, whatever the zoom.
+      g = local.g = gecko('yamori', clamp(1.07 / (home[2] || 1), .8, 2.6));
+      g.node.classList.add('local');
+      // Its words sit above it, on its own bin, not under it on the next bin's title.
+      Object.assign(g.label.style, { top: 'auto', bottom: (PH * g.px * .55 + 3).toFixed(1) + 'px' });
+      // Pointing at it opens what it is doing (bins-view's card).
+      const body = g.body;
+      body.addEventListener?.('pointerenter', () => dock.peek?.(body));
+      body.addEventListener?.('pointerleave', () => dock.peek?.());
+      layer.append(g.node);
+      g.x = home[0]; g.y = home[1]; g.seg = { s: 'rest', at: [home[0], home[1]] }; g.since = t;
+      dock.away(true);
+    }
+    // The map was drawn again: straight to its place, no walk across the new layout.
+    if (g.node.parentNode !== layer) { layer.append(g.node); g.seg = undefined; g.next = undefined; }
+    if (local.homeward) { local.homeward = false; clearTimeout(local.timer); }
+    if (act.state === 'done') {
+      // A mint glow where it is, then home (or the next job's bin, if one comes first).
+      const glow = { s: 'done', label: '' };
+      if (!g.seg) place(g, localSeg({ ...act, state: 'working' }, node).target, glow, t);
+      else if (g.next) { if (g.next.s !== 'done') g.next = { ...glow, at: g.next.at }; }
+      else if (g.seg.s !== 'done') { g.seg = { ...glow, at: [g.x, g.y] }; g.since = t; }
+      if (!local.glowing) {
+        local.glowing = true;
+        local.timer = setTimeout(() => { local.act = undefined; local.keys = []; localBack(); }, LOCAL_DONE_MS);
+      }
+    } else {
+      if (local.glowing) { local.glowing = false; clearTimeout(local.timer); }
+      const { seg, target } = localSeg(act, node);
+      place(g, target, seg, t);
+    }
+    if (!ticking) frame();
+  }
+  // Each activity the local agent posts (bins-view: keys, most specific bin first).
+  function localWork(act, keys = []) {
+    if (!act || act.state === 'quiet' || act.state === 'skipped') {
+      // A done job keeps its glow until its own time is up.
+      if (act?.state === 'quiet' && local.act?.state === 'done') return;
+      local.act = undefined; local.keys = [];
+      localBack();
+      return;
+    }
+    local.act = act; local.keys = keys;
+    placeLocal();
+  }
+
   function frame() {
     ticking = false;
-    if (!data || !geckos.size) return;
+    if (!geckos.size && !local.g) return;
     const t = clock();
     for (const g of geckos.values()) render(g, t);
+    if (local.g) render(local.g, t);
     if (!still()) { ticking = true; raf(frame); }
   }
   // After each draw of the bins (they are rebuilt), and when T or the payload changes.
   function apply() {
-    if (!showing() || !mounted) return;
-    const shownNodes = marks();
-    layer = layer && layer.parentNode === world ? layer : h('div', { class: 'bn-av-layer', 'aria-hidden': 'true' });
-    for (const old of [...(layer.children || [])].filter(child => child.classList?.contains('bn-av-print'))) drop(old);
-    const prints = trails(shownNodes);
-    layer.prepend ? layer.prepend(...prints) : prints.forEach(dot => layer.append(dot));
-    if (layer.parentNode !== world) world.append(layer);
-    placeGeckos(shownNodes);
+    if (showing() && mounted) {
+      const shownNodes = marks();
+      ensureLayer();
+      for (const old of [...(layer.children || [])].filter(child => child.classList?.contains('bn-av-print'))) drop(old);
+      const prints = trails(shownNodes);
+      layer.prepend ? layer.prepend(...prints) : prints.forEach(dot => layer.append(dot));
+      placeGeckos(shownNodes);
+    }
+    if (local.act) placeLocal();
+    // On its way home when the map was drawn again: it is simply back.
+    else if (local.g && (!layer || layer.parentNode !== world || local.g.node.parentNode !== layer)) localGone();
     if (!ticking) frame();
   }
   function refresh() {
@@ -819,6 +945,13 @@ function createAgentView({ h, el, world, nodes, partName, send, still, frames, n
       onChange();
     },
     apply,
+    // The local agent's activity: Yamori's gecko walks to its bin and does the job there.
+    local: localWork,
+    // Where Yamori's gecko is and what it is doing (tests).
+    get localGecko() {
+      const g = local.g;
+      return g && { s: g.seg?.s, label: g.seg?.label || '', next: g.next?.s, nextLabel: g.next?.label || '', at: [g.x, g.y], to: g.seg?.to, d: g.seg?.d, px: g.px, homeward: local.homeward };
+    },
     // The river's time (undefined: now): the geckos and badges as they were then.
     setTime(next) {
       const value = next === undefined || !data || next >= data.to ? undefined : next;
@@ -941,6 +1074,8 @@ const AGENT_VIEW_STYLE = `
 .st-bins .bn-av-body { background-repeat: no-repeat; image-rendering: pixelated; transform-origin: 45% 55%; }
 .st-bins .bn-av-gklabel { right: -8px; white-space: nowrap; padding: 4px 7px; border-radius: 6px; font-size: 11px; line-height: 1.2; color: var(--bn-ink); background: var(--bn-surface); box-shadow: inset 0 0 0 1px var(--bn-border), var(--bn-shadow); }
 .st-bins .bn-av-gklabel.empty { display: none; }
+.st-bins .bn-av-gk.local .bn-av-gklabel { right: auto; left: -8px; }
+.st-bins .bn-av-gk.local .bn-av-body { pointer-events: auto; cursor: default; }
 .st-bins .bn-av-gklabel.amber { color: var(--av-amber); }
 .st-bins .bn-av-gklabel.mint { color: var(--av-mint); }
 .st-bins .bn-av-print { position: absolute; width: 3px; height: 3px; margin: -1.5px 0 0 -1.5px; border-radius: 50%; opacity: .5; }
