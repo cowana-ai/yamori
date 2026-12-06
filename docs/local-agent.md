@@ -28,15 +28,20 @@ In VS Code settings:
 
 ## The model
 
-Yamori offers setup when you first open **Your System** or choose **Draft This Function
-Locally** on a machine that needs a runtime or model. You can open the map directly
-from **Set up Yamori**. Setup checks for a running Ollama with the selected model
-or a compatible local server first. If needed, Yamori can install its
-own `llama-server` on macOS, Linux, and Windows on x64 or ARM64. The Linux build
-uses glibc and OpenSSL 3. You can also run
-**Yamori: Set Up On-Device Model** or `yamori watch setup` at any time.
+The local agent comes with Yamori. The first time Yamori starts in a trusted workspace,
+it sets up its runtime and model by itself: a notification shows what it is downloading,
+its size and progress, and **Cancel** stops it (Yamori then leaves it until you run
+**Yamori: Set Up On-Device Model**). A download that fails is tried again the next time
+Yamori starts. Turning off `yamori.watcher.enabled` means no local agent and no download.
 
-Setup shows what's needed and its size before downloading. The llama.cpp runtime is
+Setup checks for a running Ollama with the selected model or a compatible local server
+first, and downloads nothing then. If needed, Yamori installs its own `llama-server` on
+macOS, Linux, and Windows on x64 or ARM64. The Linux build uses glibc and OpenSSL 3.
+
+Yamori asks before downloading only where the model could not run: less than twice the
+model's memory in total (10 GB for the default) or too little free disk for the downloads.
+**Yamori: Set Up On-Device Model** and `yamori watch setup` always show what's needed and
+its size, and ask first. The llama.cpp runtime is
 verified and stored in `~/.yamori/runtime/`. The default model, Qwen3.5-4B (Q4_K_M), is
 about 3.0 GB and is verified and stored in `~/.yamori/models/`. The downloads are shared
 across editor workspaces. `yamori watch status` shows which runtime and model it would

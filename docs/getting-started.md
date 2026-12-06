@@ -94,9 +94,10 @@ user settings to authenticate.
 
 The local agent keeps mapped projects up to date in trusted workspaces. It can mark
 stale items immediately. Open **Your System** directly from **Set up Yamori** to
-start without a cloud sign-in. For on-device drafts, the first visit offers
-to download the runtime and model if needed. Yamori can manage both downloads from
-one prompt, and can reuse a compatible local server. [Local agent guide](local-agent.md)
+start without a cloud sign-in. The local agent comes with Yamori: the first time Yamori
+starts in a trusted workspace, it downloads its runtime and model (about 3 GB) by itself,
+with progress you can cancel, unless a compatible local server already serves the model.
+[Local agent guide](local-agent.md)
 
 ## Connect your agents
 

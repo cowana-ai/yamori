@@ -479,7 +479,7 @@
           "type": "boolean",
           "default": true,
           "scope": "machine",
-          "description": "Yamori watches saves and commits, keeps the bins map honest (stale marks), and when a local model is set up, drafts cards and queues nudges for your main agent. Code never leaves this machine. Without a model it runs in lite mode."
+          "description": "Yamori's local agent: it watches saves and commits, keeps the bins map honest (stale marks), and with its local model drafts cards and queues nudges for your main agent. It comes with Yamori: the first time Yamori starts in a trusted workspace, its runtime and model download by themselves (about 3 GB, with progress you can cancel). Code never leaves this machine. Off: no local agent and no download."
         },
         "yamori.watcher.showActivity": {
           "type": "boolean",
@@ -491,7 +491,7 @@
           "type": "string",
           "default": "qwen3.5-4b",
           "scope": "machine",
-          "description": "qwen3.5-4b (Qwen3.5-4B Q4_K_M, 3.0 GB), qwen3-4b (2.5 GB), qwen3-8b (5.0 GB), or the name of your own .gguf in ~/.yamori/models. Downloads only after you agree (Yamori: Set Up On-Device Model)."
+          "description": "qwen3.5-4b (Qwen3.5-4B Q4_K_M, 3.0 GB), qwen3-4b (2.5 GB), qwen3-8b (5.0 GB), or the name of your own .gguf in ~/.yamori/models. Yamori downloads the chosen model by itself the first time (it asks first where the model could not run); Yamori: Set Up On-Device Model asks before downloading."
         },
         "yamori.watcher.endpoint": {
           "type": "string",

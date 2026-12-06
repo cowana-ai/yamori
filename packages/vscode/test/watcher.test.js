@@ -1,7 +1,8 @@
 'use strict';
-// The local agent in the editor: settings default on, and setup asks before downloads.
+// The local agent in the editor: settings default on; it comes with Yamori (its first start in
+// a real editor sets it up by itself where the model can run), and the setup command asks.
 const test = require('node:test'), assert = require('node:assert/strict');
-const { readSettings, setup } = require('../src/watcher');
+const { readSettings, setup, fitsHere } = require('../src/watcher');
 
 function fakeApi(values = {}, answers = []) {
   const shown = [];
@@ -125,4 +126,70 @@ test('default startup waits for a trusted mapped workspace', async () => {
   await host.sync();
   assert.equal(stopped, 1);
   for (const item of context.subscriptions) item.dispose?.();
+});
+
+test('on its own first start: no question where the model can run; Cancel and failures are told apart', async () => {
+  const planSetup = async () => plan, fits = () => true;
+  const installs = [];
+  const done = fakeApi();
+  const result = await setup(done, { planSetup, fits, auto: true, install: async (value, options) => { installs.push(value); options.onProgress(1, 2); } });
+  assert.equal(result.outcome, 'done');
+  assert.deepEqual(installs, [plan], 'downloaded');
+  assert.equal(done.shown.filter(item => item.items?.length).length, 0, 'nothing asked');
+  assert.match(done.shown.at(-1).message, /^Yamori is ready\./);
+  // Where the model could not run: the question, as from the command.
+  const small = fakeApi({}, ['Not now']);
+  assert.equal((await setup(small, { planSetup, fits: () => false, auto: true, install: async () => assert.fail('no download') })).outcome, 'declined');
+  assert.deepEqual(small.shown[0].items, ['Download', 'Not now']);
+  // Cancel in the progress notification.
+  const cancelled = fakeApi();
+  cancelled.window.withProgress = async (_options, run) => run({ report() {} }, { isCancellationRequested: true, onCancellationRequested() { return { dispose() {} }; } });
+  const stopped = await setup(cancelled, { planSetup, fits, auto: true, install: async (_value, options) => { options.signal.throwIfAborted(); } });
+  assert.equal(stopped.outcome, 'cancelled');
+  assert.equal(cancelled.shown.length, 0, 'no warning for your own Cancel');
+  // A failed download: said, and tried again on the next start.
+  const offline = fakeApi();
+  const failed = await setup(offline, { planSetup, fits, auto: true, install: async () => { throw new Error('getaddrinfo ENOTFOUND huggingface.co'); } });
+  assert.equal(failed.outcome, 'failed');
+  assert.match(offline.shown.at(-1).message, /ENOTFOUND huggingface\.co Yamori tries again the next time it starts\.$/);
+});
+
+test('the model can run here: memory for it twice over and room for the downloads', () => {
+  const GB = 1e9, bytes = plan.modelDownload.bytes + plan.runtimeDownload.bytes;
+  assert.equal(fitsHere(plan, { totalMemory: 16 * GB, freeDisk: 100 * GB }), true);
+  assert.equal(fitsHere(plan, { totalMemory: 8 * GB, freeDisk: 100 * GB }), false, '8 GB: it would rarely have 5 GB free');
+  assert.equal(fitsHere(plan, { totalMemory: 16 * GB, freeDisk: bytes }), false, 'no room to spare');
+  assert.equal(fitsHere(plan, { totalMemory: 16 * GB, freeDisk: undefined }), true, 'disk unknown: memory decides');
+});
+
+test('a real editor sets the local agent up when Yamori starts, once per model; a test host and a watcher turned off never do', async () => {
+  const { createWatcher } = require('../src/watcher');
+  class Watcher { start() {} stop() {} updateSettings() {} }
+  const MODE = { Production: 1, Development: 2, Test: 3 };
+  const state = new Map();
+  const start = async ({ mode, values = {}, install }) => {
+    const { api } = hostApi(values);
+    api.ExtensionMode = MODE;
+    const context = { subscriptions: [], extensionMode: mode, globalState: { get: key => state.get(key), update: async (key, value) => state.set(key, value) } };
+    const host = createWatcher(context, api, { stageSupport: { entryFor: async () => undefined }, Watcher, setupOptions: { planSetup: async () => plan, fits: () => true, install } });
+    await sleep(20);
+    for (const item of context.subscriptions) item.dispose?.();
+    return { api, host };
+  };
+  const installs = [];
+  const install = async value => { installs.push(value); };
+  await start({ mode: MODE.Test, install });
+  await start({ mode: undefined, install });
+  await start({ mode: MODE.Production, values: { enabled: false }, install });
+  assert.deepEqual(installs, [], 'tests and a watcher turned off: nothing downloaded');
+  // A failed download is tried again on the next start.
+  await start({ mode: MODE.Production, install: async () => { throw new Error('offline'); } });
+  assert.equal(state.get('localAgentSetup:qwen3.5-4b'), undefined);
+  const { api } = await start({ mode: MODE.Production, install });
+  assert.deepEqual(installs, [plan], 'downloaded at start');
+  assert.deepEqual(api.shown.filter(item => item.items?.length), [], 'nothing asked');
+  assert.match(api.shown.at(-1).message, /^Yamori is ready\./);
+  assert.equal(state.get('localAgentSetup:qwen3.5-4b'), 'done');
+  await start({ mode: MODE.Development, install });
+  assert.equal(installs.length, 1, 'once per model');
 });
