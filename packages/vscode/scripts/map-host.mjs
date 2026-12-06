@@ -491,9 +491,9 @@ const screen = createStages({
   map,
   setting: (name, fallback) => settings[name] ?? fallback,
   gitOperationInProgress: gitBusy,
-  // The agent view's Accept (Copy happens in the browser), versions and full diffs.
-  onAgents: (_entry, value) => agents?.accept(value),
-  // Yamori history's disk use and Delete, in the Agent settings panel (with --agents).
+  // The map's agentView/* requests (the timeline, the rules, and with --agents the agent view).
+  onAgents: (_entry, value) => agents?.request(value),
+  // Yamori history's disk use and Delete, in the Agent settings panel.
   history: { usage: () => agents?.historyUsage(), remove: () => agents?.historyDelete() },
 });
 screen.attach(entry, {
@@ -504,208 +504,46 @@ screen.attach(entry, {
 });
 await screen.show(entry).catch((error) => console.error('The map did not open:', error?.message || error));
 
-// --- the agent view (--agents): this repo's agent sessions on the map ---
-if (args.agents) {
-  const { AgentWatch } = coreReq('./src/agentwatch/service.ts');
-  const { agentScreen } = coreReq('./src/agentwatch/screen.ts');
-  const { History } = coreReq('./src/history/capture.ts');
-  const { HistoryObserver } = coreReq('./src/history/observer.ts');
-  // Yamori history: a snapshot of the folder per agent turn, in ~/.yamori/history (never the repo).
-  const { historyRequest } = coreReq('./src/history/requests.ts');
-  const { versionBoundaries } = coreReq('./src/history/evidence.ts');
-  const { Timeline, timelineRequest } = coreReq('./src/timeline/index.ts');
-  // What needs you (problems/screen.ts) and the rules they are checked against (rules/files.ts).
-  const { screenProblems, problemRequest } = coreReq('./src/problems/screen.ts');
-  const { AgentRules } = coreReq('./src/rules/files.ts');
-  const { rulesRequest } = coreReq('./src/rules/requests.ts');
-  // Concerns the latest commits may have settled: no local agent here, so the map's AI CLI checks.
-  const { settleWith, settleWithModel } = coreReq('./src/problems/settle.ts');
-  // The mode last chosen for this project (VS Code's yamori.agentWatch.historyMode).
-  const store = new History(root);
-  let swept = false;
-  const history = new HistoryObserver(store, { log: (message) => console.error(message) });
-  // YAMORI_AGENT_BACKFILL_DAYS: how far back the logs are read (VS Code's yamori.agentWatch.backfillDays).
-  const backfillDays = Number(process.env.YAMORI_AGENT_BACKFILL_DAYS) || undefined;
-  const watch = new AgentWatch({
+// --- the agents on the map: core's agentwatch/link.ts, as in VS Code ---
+// The timeline and the rules always; with --agents, this repo's agent sessions too (the agent
+// view). The browser opens no terminal and cannot type into a running agent: Send gives the
+// command to run (resume) or makes Redo's copy and gives its command; Copy happens in the page;
+// a full diff shows in place.
+{
+  const { agentLink } = coreReq('./src/agentwatch/link.ts');
+  let watch, store;
+  if (args.agents) {
+    const { AgentWatch } = coreReq('./src/agentwatch/service.ts');
+    const { History } = coreReq('./src/history/capture.ts');
+    const { HistoryObserver } = coreReq('./src/history/observer.ts');
+    // Yamori history: a snapshot of the folder per agent turn, in ~/.yamori/history (never the repo).
+    store = new History(root);
+    // YAMORI_AGENT_BACKFILL_DAYS: how far back the logs are read (VS Code's yamori.agentWatch.backfillDays).
+    const backfillDays = Number(process.env.YAMORI_AGENT_BACKFILL_DAYS) || undefined;
+    watch = new AgentWatch({
+      root,
+      history: new HistoryObserver(store, { log: (message) => console.error(message) }),
+      ...(backfillDays ? { backfillDays } : {}),
+      log: (message) => console.error(message),
+    });
+  }
+  agents = agentLink({
     root,
-    history,
-    ...(backfillDays ? { backfillDays } : {}),
+    entry: () => entry,
+    map: screen,
+    ...(watch ? { watch, history: store } : {}),
+    cli: (agent) => engine.findCLI(agent, configuredPath(agent).path).catch(() => undefined),
     log: (message) => console.error(message),
   });
-  const timeline = new Timeline(root, {
-    sessions: { sessions: () => watch.sessions(), events: (id) => watch.events(id, { limit: 1_000_000 }) },
-    history: store,
-    map: () => screen.stepMap(entry),
-    wording: store.wording(),
-  });
-  const accepted = { sessions: {}, sentences: [] };
-  // The browser opens no terminal and cannot type into a running agent: Send gives the
-  // command to run (resume) or makes Redo's copy and gives its command.
-  const problemCache = new Map();
-  const problemHost = () => ({
-    root,
-    watch,
-    history: store,
-    ...(screen.stepMap(entry) ? { map: screen.stepMap(entry) } : {}),
-    rules: new AgentRules(root),
-    cache: problemCache,
-    reach: {
-      live: () => false,
-      terminal: false,
-      cli: async (agent) => {
-        const found = await engine.findCLI(agent, configuredPath(agent).path).catch(() => undefined);
-        return typeof found === 'string' ? found : found?.path;
-      },
-    },
-    redo: async (sessionId, commit, reply) =>
-      (
-        await historyRequest(
-          { type: 'agentView/redo', sessionId, commit, reply },
-          {
-            history: store,
-            sessions: () => watch.sessions(),
-            events: (id) => watch.events(id, { limit: 1_000_000 }),
-            map: () => screen.stepMap(entry),
-            post: () => {},
-          },
-        )
-      )?.notice || '',
-    // The suggested rule's words: the map's own AI CLI, then the panel again.
-    model: (prompt, schema) => screen.askModel(entry, prompt, schema),
-    changed: () => post(),
-    settle: (concerns) =>
-      void settleWith(
-        { root },
-        concerns,
-        (concern, commits) =>
-          settleWithModel((prompt, schema) => screen.askModel(entry, prompt, schema), concern, commits),
-        () => post(),
-      ).catch((error) => console.error('settle:', error.message)),
-  });
-  let timer;
-  const post = () => {
-    clearTimeout(timer);
-    timer = setTimeout(async () => {
-      const data = agentScreen(watch, accepted);
-      // How many snapshots Yamori history holds per session.
-      await store.open().catch(() => {});
-      // Retention: once per run, at most once a day per project.
-      if (!swept) {
-        swept = true;
-        void store
-          .maybeGc({
-            boundaries: versionBoundaries(store, screen.stepMap(entry), (id) => watch.events(id, { limit: 1_000_000 })),
-          })
-          .catch((error) => console.error('history gc:', error.message));
-      }
-      data.history = {};
-      for (const snapshot of store.journal())
-        data.history[snapshot.session] = (data.history[snapshot.session] || 0) + 1;
-      if (data.sessions?.length)
-        data.problems = await screenProblems(problemHost()).catch((error) => {
-          console.error('problems:', error.message);
-          return [];
-        });
-      screen.agents(entry, data);
-    }, 250);
-  };
-  const COMMIT = /^[0-9a-f]{40}$/;
-  agents = {
-    historyUsage: () => store.usage(),
-    historyDelete: async () => {
-      await store.remove();
-      post();
-    },
-    async accept(value) {
-      // The rules: AGENTS.md, written only on a click.
-      if (
-        typeof value?.type === 'string' &&
-        (value.type.startsWith('agentView/rule') || value.type === 'agentView/suggestionDismiss')
-      ) {
-        const answer = await rulesRequest(value, {
-          root,
-          trusted: () => true,
-          ...(screen.stepMap(entry) ? { map: screen.stepMap(entry) } : {}),
-        }).catch((error) => ({
-          ok: false,
-          type: value.type,
-          notice: `That didn’t work: ${error.message.split('\n')[0]}`,
-        }));
-        if (answer) screen.rulesPost(entry, { view: answer.view, answer: { ...answer, view: undefined } });
-        if (answer && value.type !== 'agentView/rules' && value.type !== 'agentView/rulePreview') post();
-        return;
-      }
-      // Send and Dismiss on a problem: never without that click.
-      if (
-        [
-          'agentView/problemSend',
-          'agentView/problemDismiss',
-          'agentView/problemKeep',
-          'agentView/problemUnkeep',
-        ].includes(value?.type)
-      ) {
-        const answer = await problemRequest(value, problemHost()).catch((error) => ({
-          ok: false,
-          notice: `That didn’t work: ${error.message.split('\n')[0]}`,
-        }));
-        if (answer) screen.problemAnswer(entry, { id: value.id, ...answer });
-        post();
-        return;
-      }
-      // Yamori history (versions, Accept, Reject and its undo, Redo): the browser shows a
-      // Redo's command instead of opening a terminal.
-      if (typeof value?.type === 'string' && value.type !== 'agentView/diff') {
-        const answer = await historyRequest(value, {
-          history: store,
-          sessions: () => watch.sessions(),
-          events: (id) => watch.events(id, { limit: 1_000_000 }),
-          map: () => screen.stepMap(entry),
-          needs: (id) => screen.needs(entry, id),
-          model: (prompt, schema) => screen.askModel(entry, prompt, schema),
-          post: (answer) => screen.agentVersions(entry, answer),
-        }).catch((error) => ({ sessionId: value.sessionId, error: error.message }));
-        if (answer) {
-          screen.agentVersions(entry, answer);
-          if (value.type === 'agentView/historyAccept') accepted.sessions[value.sessionId] = Date.now();
-          if (['agentView/historyAccept', 'agentView/reject', 'agentView/undoReject'].includes(value.type)) post();
-        }
-      }
-      // Your project's history: the same timeline requests as VS Code.
-      if (value?.type === 'agentView/timeline' || value?.type === 'agentView/timelineDigest') {
-        await timelineRequest(value, {
-          timeline,
-          words: store,
-          post: (type, payload) => screen.timelinePost(entry, type, payload),
-          model: (prompt, schema) => screen.askModel(entry, prompt, schema),
-        }).catch((error) => console.error('timeline:', error.message));
-        return;
-      }
-      // The full diff of two versions: in the browser, the whole text in place.
-      if (value?.type === 'agentView/diff' && COMMIT.test(value.a) && COMMIT.test(value.b))
-        screen.agentDiff(entry, {
-          a: value.a,
-          b: value.b,
-          text: await store.diff(value.a, value.b, ['--no-ext-diff']).catch(() => ''),
-        });
-      // The agent view opened: the code may have changed since it was last read.
-      if (value?.type === 'agentView/mode' && value.open === true)
-        watch.recheck(
-          watch
-            .sessions()
-            .slice(0, 6)
-            .map((session) => session.id),
-        );
-      if (value?.type !== 'agentView/accept') return;
-      for (const id of Array.isArray(value.sessions) ? value.sessions : [])
-        accepted.sessions[id] = Number(value.at) || Date.now();
-      if (typeof value.sentence === 'string') accepted.sentences.push(value.sentence);
-      post();
-    },
-  };
-  watch.onEvent((event) => {
-    if (event.type !== 'events' || !event.backfill) post();
-  });
-  await watch.start().then(post, (error) => console.error('Agent logs could not be read:', error?.message || error));
+  if (watch) {
+    watch.onEvent((event) => {
+      if (event.type !== 'events' || !event.backfill) agents.post();
+    });
+    await watch.start().then(
+      () => agents.post(),
+      (error) => console.error('Agent logs could not be read:', error?.message || error),
+    );
+  }
 }
 
 // Saves and outside edits reach the map, as VS Code's file watcher does.

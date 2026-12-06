@@ -334,7 +334,7 @@ test('U3: the map gets the problems with the data; Send reaches the live session
   });
   await until(() => shown.some(screen => screen.problems?.length === 1), 'the problems ride along with the agent data');
   assert.equal(ctxSeen.root, '/repo');
-  assert.equal(ctxSeen.rules.trusted, true);
+  assert.equal(ctxSeen.rules.trusted(), true, 'the rules get the folder\'s trust as a check, as AgentRules reads it');
   assert.equal(ctxSeen.reach.live('c1'), true, 'the session Yamori\'s terminal runs');
   assert.equal(ctxSeen.reach.live('other'), false);
   assert.equal(await ctxSeen.reach.cli('claude'), '/usr/local/bin/claude');
