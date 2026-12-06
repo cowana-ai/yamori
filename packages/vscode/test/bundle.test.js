@@ -10,6 +10,7 @@ const Module = require('node:module');
 const os = require('node:os');
 const path = require('node:path');
 const vm = require('node:vm');
+const { stagesHTML } = require('../src/views/stages');
 
 const PACKAGE_DIR = path.join(__dirname, '..');
 const FIXTURE = path.join(__dirname, '..', '..', 'core', 'test', 'fixtures', 'agent-repo');
@@ -316,10 +317,26 @@ test('the bundle has no npm packages inside, activates like the source, and rend
         await new Promise((resolve) => setTimeout(resolve, 10));
       results[name] = record;
       t.after(() => Promise.all(record.context.subscriptions.map((item) => item?.dispose?.())));
+      // Your System opens in its own tab from the project panel's button, with the very page
+      // the browser map serves (map-host.mjs), so the two look and work the same. The project
+      // panel's page holds no map of its own any more.
+      const guide = record.panels.find((panel) => panel.type === 'yamoriMap');
+      assert.doesNotMatch(guide.webview.html, /id="stages-view"/, `${name}: the project panel holds no map`);
+      for (const handler of guide.handlers) await handler({ type: 'openSystem' });
+      for (
+        let i = 0;
+        i < 200 && !record.panels.some((panel) => panel.type === 'yamoriSystem' && panel.webview.html);
+        i++
+      )
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      const map = record.panels.find((panel) => panel.type === 'yamoriSystem');
+      assert.ok(map, `${name}: Your System opened in its own tab`);
+      const nonceFree = (html) => html.replace(/nonce-[^']+'/g, "nonce-'").replace(/nonce="[^"]*"/g, 'nonce=""');
+      if (name === 'src')
+        assert.equal(nonceFree(map.webview.html), nonceFree(stagesHTML()), "Your System is the browser map's page");
       // The river's first request. Core's timeline once read import.meta.url, which is empty
       // in this CommonJS bundle: the module threw, the error was swallowed, and in VS Code the
       // river stayed on "reading…".
-      const map = record.panels.find((panel) => panel.webview.html);
       const from = map.posted.length;
       for (const handler of map.handlers) await handler({ type: 'stages', message: { type: 'agentView/timeline' } });
       for (let i = 0; i < 300 && !map.posted.slice(from).some((message) => message.type === 'map/timeline'); i++)

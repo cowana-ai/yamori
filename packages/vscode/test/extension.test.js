@@ -3847,12 +3847,10 @@ test('the Plan tab: the same map with numbered steps, ripples and suggestions, a
   assert.ok(vm.runInNewContext('view.k', sandbox) >= 0.75, 'planning refits at a readable zoom instead of inheriting the full-project zoom');
   assert.deepEqual([panel.hidden, elements['map-view'].hidden, elements['start-view'].hidden, elements['tab-plan'].attributes['aria-selected'], elements['tab-map'].attributes['aria-selected']], [false, false, true, 'true', 'false']);
   assert.ok(button('Approve & implement'), 'approval is directly above the canvas');
-  // Stages is a tab of the same panel: it hides the map and asks for stage state.
+  // Your System opens in its own tab (the browser map's page): the Plan stays as it is.
   elements['tab-stages'].events.click();
-  assert.deepEqual([elements['stages-view'].hidden, elements['map-view'].hidden, elements['start-view'].hidden, elements['tab-stages'].attributes['aria-selected'], elements['tab-plan'].attributes['aria-selected']], [false, true, true, 'true', 'false']);
-  assert.deepEqual(messages.at(-1), { type: 'stages', message: { type: 'ready' } });
-  elements['tab-plan'].events.click();
-  assert.equal(elements['stages-view'].hidden, true);
+  assert.deepEqual(messages.at(-1), { type: 'openSystem' });
+  assert.deepEqual([panel.hidden, elements['map-view'].hidden, elements['tab-plan'].attributes['aria-selected']], [false, false, 'true']);
   button('Approve & implement').events.click(); assert.deepEqual(messages.at(-1), { type: 'planExecute', id: 'p1' });
   // The map: numbered steps, ripple, suggestions, everything else fades.
   const badge = id => all(node(id)).find(el => el.attributes?.class === 'plan-badge');

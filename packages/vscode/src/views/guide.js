@@ -6,7 +6,6 @@
 const { randomBytes } = require('node:crypto');
 const { withBundleNames } = require('./bundle-names');
 const { BASE_STYLES, DESIGN_LAYER, LOGO, READING_STYLES, pseudocodeLines, emphasisParts, mathParts, tokenize } = require('./reader');
-const { STAGES_STYLE, BINS_STYLE, stagesClient } = require('./stages');
 
 // Pure helpers run in Node tests and are inserted into the webview script.
 function edgePath(a, b) {
@@ -165,13 +164,13 @@ ${BASE_STYLES}
 ${require('node:fs').readFileSync(require('../paths').vendor('terminal.css'), 'utf8')}
 html, body { height: 100%; overflow: hidden; }
 body { display: flex; flex-direction: column; }
-header:where(:not(#stages-view *)) { flex: none; padding: 10px 16px 8px; border-bottom: 1px solid var(--read-border); background: var(--read-page); }
+header { flex: none; padding: 10px 16px 8px; border-bottom: 1px solid var(--read-border); background: var(--read-page); }
 .top { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .brand { display: flex; align-items: center; gap: 8px; }
 .brand img { width: 26px; height: 26px; image-rendering: pixelated; filter: brightness(0) invert(1); }
 body.vscode-light:not([data-palette="slate"]) .brand img, body[data-palette="paper"] .brand img { filter: brightness(0); }
 .wordmark { font: 800 16px/1.2 ui-monospace, SFMono-Regular, Consolas, monospace; letter-spacing: -.05em; }
-.eyebrow, h2:where(:not(#stages-view *)), .folder-label { font: 600 11px/1.6 ui-monospace, monospace; text-transform: uppercase; letter-spacing: .06em; }
+.eyebrow, h2, .folder-label { font: 600 11px/1.6 ui-monospace, monospace; text-transform: uppercase; letter-spacing: .06em; }
 .eyebrow { color: var(--read-muted); }
 .tabs { display: inline-flex; margin-left: 10px; }
 .tabs button { font-size: 13px; padding: 6px 14px; border: 1px solid var(--read-border); }
@@ -244,7 +243,7 @@ body.vscode-light:not([data-palette="slate"]) .brand img, body[data-palette="pap
 .badge rect { fill: var(--read-accent); }
 .badge text { fill: var(--read-on-accent); font: 700 10px ui-monospace, monospace; pointer-events: none; }
 .dim { opacity: .2; }
-aside:where(:not(#stages-view *)) { flex: none; width: min(340px, 40vw); height: 100%; overflow: auto; border-left: 1px solid var(--read-border); background: var(--read-surface); padding: 10px 16px 28px; }
+aside { flex: none; width: min(340px, 40vw); height: 100%; overflow: auto; border-left: 1px solid var(--read-border); background: var(--read-surface); padding: 10px 16px 28px; }
 .drawer-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
 .drawer-head button { font-size: 11px; border: 1px solid var(--read-border); padding: 2px 8px; }
 .step-details { margin-top: 6px; font-size: 12px; }
@@ -252,8 +251,8 @@ aside:where(:not(#stages-view *)) { flex: none; width: min(340px, 40vw); height:
 .step-details p { margin: 4px 0; }
 .step-details .term-name { font: 600 12px ui-monospace, monospace; }
 aside[hidden] { display: none; }
-aside:where(:not(#stages-view *)) h2 { margin: 18px 0 8px; padding-bottom: 6px; border-bottom: 2px solid var(--read-ink); }
-aside:where(:not(#stages-view *)) section:first-child h2 { margin-top: 0; }
+aside h2 { margin: 18px 0 8px; padding-bottom: 6px; border-bottom: 2px solid var(--read-ink); }
+aside section:first-child h2 { margin-top: 0; }
 .folder-label { margin: 10px 0 2px; color: var(--read-muted); font-size: 10px; }
 .card-title { font: 700 14px/1.4 ui-monospace, monospace; overflow-wrap: anywhere; margin: 0 0 6px; }
 .muted { color: var(--read-muted); }
@@ -289,10 +288,10 @@ ${READING_STYLES}
 }
 .flow-reading { margin-top: 12px; }
 .flow-reading details.reading-block { margin-bottom: 14px; }
-aside:where(:not(#stages-view *)) .flow-reading .section-heading { padding: 10px 12px; gap: 8px; }
-aside:where(:not(#stages-view *)) .flow-reading .section-heading h2 { margin: 0; padding: 0; border: 0; font: 650 14px/1.45 var(--vscode-font-family, system-ui); text-transform: none; letter-spacing: 0; }
-aside:where(:not(#stages-view *)) .flow-reading .line { border: 1px solid var(--read-border); padding: 2px 6px; }
-aside:where(:not(#stages-view *)) .flow-reading pre { font-size: 14px; padding: 12px 8px 14px; }
+aside .flow-reading .section-heading { padding: 10px 12px; gap: 8px; }
+aside .flow-reading .section-heading h2 { margin: 0; padding: 0; border: 0; font: 650 14px/1.45 var(--vscode-font-family, system-ui); text-transform: none; letter-spacing: 0; }
+aside .flow-reading .line { border: 1px solid var(--read-border); padding: 2px 6px; }
+aside .flow-reading pre { font-size: 14px; padding: 12px 8px 14px; }
 #search-panel.wide { width: min(640px, 56vw); }
 .match { display: grid; grid-template-columns: 4ch minmax(0, 1fr); gap: 6px; width: 100%; text-align: left; padding: 1px 4px; font: 11px/1.5 ui-monospace, monospace; color: var(--read-muted); }
 .match:hover { color: var(--read-ink); }
@@ -353,7 +352,7 @@ button.go:disabled { opacity: .4; }
 .node.planned .shape { stroke-width: 3; }
 @media(max-width: 720px) { #plan-panel { width: 100%; height: 55%; border-left: 0; border-top: 1px solid var(--read-border); } .ba { grid-template-columns: 1fr; } }
 /* Narrow columns: details sit below the map, never on top of it. */
-@media(max-width: 720px) { .search { order: 5; flex-basis: 100%; max-width: none; margin: 8px 0 0; } #search-panel { width: 100%; } .start-body { grid-template-columns: 1fr; } #folders { position: static; } .stage { flex-direction: column; } aside:where(:not(#stages-view *)) { width: 100%; height: 45%; border-left: 0; border-top: 1px solid var(--read-border); } }
+@media(max-width: 720px) { .search { order: 5; flex-basis: 100%; max-width: none; margin: 8px 0 0; } #search-panel { width: 100%; } .start-body { grid-template-columns: 1fr; } #folders { position: static; } .stage { flex-direction: column; } aside { width: 100%; height: 45%; border-left: 0; border-top: 1px solid var(--read-border); } }
 @media(prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 @media(forced-colors: active) { .node .shape, .box .frame { stroke: CanvasText; fill: Canvas; } .edge { stroke: CanvasText; } }
 
@@ -721,23 +720,20 @@ body[data-chat-focused="true"] #canvas, body[data-chat-focused="true"] #drawer, 
 .plan-terminal[data-focused="true"] .terminal-resizer { display:none; }
 .conversation-project { display:flex; align-items:center; flex-shrink:0; gap:12px; padding:3px 0 12px; color:var(--read-ink); font:13px/1.4 ui-monospace,monospace; }
 .conversation-project .conversation-branch { color:var(--read-muted); font:11px ui-monospace,monospace; background:transparent; border:1px solid var(--read-border); padding:4px 7px; max-width:50%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
- ${STAGES_STYLE}
- ${BINS_STYLE}
 #plan-panel .plan-chatbar { display:flex !important; position:fixed; left:20px; right:20px; bottom:12px; align-items:center; gap:14px; padding:10px 14px; background:var(--read-surface); border:1px solid var(--read-border); z-index:8; font-size:12px; color:var(--read-muted); }
 #plan-panel .plan-chatbar .plan-chatbar-text { flex:1; }
 #plan-panel:not([data-inspecting="true"]) > .plan-chatbar { display:flex !important; }
 /* The empty-canvas guide stays visible above the chat bar, and clickable. */
 #plan-panel:not([data-inspecting="true"]) > .plan-onboarding { display:block !important; position:fixed; left:50%; top:38%; transform:translate(-50%,-50%); width:min(420px,calc(100% - 40px)); margin:0; padding:18px 20px; background:var(--read-page); border:1px solid var(--read-border); border-radius:8px; pointer-events:auto; z-index:7; }
-body[data-view="stages"] .search, body[data-view="stages"] #rescan { display:none; }
 ${DESIGN_LAYER}
 /* The guide's labels in sentence case; a new plan is an ordinary button, not a white slab. */
-h2:where(:not(#stages-view *)), .folder-label, .plan-sub, .flow .role, .ba label { font-family: var(--vscode-font-family, system-ui, sans-serif); text-transform: none; letter-spacing: 0; font-weight: 600; font-size: 12px; }
+h2, .folder-label, .plan-sub, .flow .role, .ba label { font-family: var(--vscode-font-family, system-ui, sans-serif); text-transform: none; letter-spacing: 0; font-weight: 600; font-size: 12px; }
 .workspace-actions .plan-new { background: transparent; color: var(--read-ink); border-color: var(--read-border); font-weight: 600; }
 .workspace-actions .plan-new:hover { background: var(--read-hover); }
 </style></head><body data-palette="${palette}">
 <header><div class="top"><span class="brand"><img src="${LOGO}" alt="Pixel gecko samurai"><span class="wordmark">yamori</span></span>
 <button id="project-branch" class="project-branch" title="Current Git branch. Local metadata, no AI." hidden></button>
-<span class="tabs" role="tablist" aria-label="Yamori navigation"><button id="read-current" title="Read the current script as pseudocode">Read</button><button id="tab-start" role="tab" aria-selected="true" aria-controls="start-view" title="Which files to read first, folder by folder">Files</button><button id="tab-map" role="tab" aria-selected="false" aria-controls="map-view" title="Which files use which, grouped by folder">File links</button><button id="tab-stages" role="tab" aria-selected="false" aria-controls="stages-view" title="How the whole project works: its parts, their steps and how they connect. Ask for changes and review them here">Your System</button><button id="tab-plan" role="tab" aria-selected="false" aria-controls="map-view" title="Chat about your project, plan changes and work with your agent">Chat &amp; plan</button></span>
+<span class="tabs" role="tablist" aria-label="Yamori navigation"><button id="read-current" title="Read the current script as pseudocode">Read</button><button id="tab-start" role="tab" aria-selected="true" aria-controls="start-view" title="Which files to read first, folder by folder">Files</button><button id="tab-map" role="tab" aria-selected="false" aria-controls="map-view" title="Which files use which, grouped by folder">File links</button><button id="tab-stages" title="Open Your System in its own tab: how the whole project works, its parts, their steps and how they connect">Your System</button><button id="tab-plan" role="tab" aria-selected="false" aria-controls="map-view" title="Chat about your project, plan changes and work with your agent">Chat &amp; plan</button></span>
 <form class="search" id="search-form" role="search"><input id="search" type="search" placeholder="Search a name: variable, function, term…" aria-label="Search the project for a variable, function or term" autocomplete="off" spellcheck="false"><button id="search-go" type="submit" title="Highlight every file that mentions it (local, no AI)">Search</button></form>
 <span class="spacer"></span>
 <button id="rescan" title="Re-read changed files. Local and free; no AI.">Rescan</button><button id="notes" title="Ask your selected AI for a one-line purpose per file, project terms and a reading order">Write AI notes</button></div>
@@ -745,7 +741,6 @@ h2:where(:not(#stages-view *)), .folder-label, .plan-sub, .flow .role, .ba label
 <p id="status" class="status" role="status">Scanning project…</p><p id="agents" class="status agents"></p></header>
 <section id="start-view" class="view" role="tabpanel" aria-labelledby="tab-start"><div class="start-head" id="start-head"></div>
 <div class="start-body"><nav id="folders" aria-label="Choose a folder"></nav><div><h1 class="steps-title" id="steps-title">Start here</h1><p class="steps-hint" id="steps-hint"></p><ol id="steps"></ol></div></div></section>
-<section id="stages-view" class="view" role="tabpanel" aria-labelledby="tab-stages" hidden></section>
 <section id="map-view" class="view" role="tabpanel" aria-labelledby="tab-map" hidden><div class="tools">
 <button id="expand-all" title="Show the files inside every folder">Expand all</button><button id="collapse-all" title="Show folders only">Collapse all</button>
 <button id="zoom-out" title="Zoom out" aria-label="Zoom out">−</button><button id="zoom-in" title="Zoom in" aria-label="Zoom in">+</button><button id="fit" title="Fit the map to the window">Fit</button><button id="reset" title="Put folders back where Yamori placed them">Reset layout</button><button id="drawer-toggle" aria-expanded="false" aria-controls="drawer" title="Show details: the selected file's purpose, terms, what it uses and what uses it, and all project terms">Details</button>
@@ -781,8 +776,6 @@ const mathParts = ${mathParts.toString()};
 const tokenize = ${tokenize.toString()};
 const vscode = acquireVsCodeApi();
 const send = (type, extra = {}) => vscode.postMessage({ type, ...extra });
-${stagesClient()}
-const stagesView = mountStages(document.getElementById('stages-view'), message => send('stages', { message }));
 const SVG = 'http://www.w3.org/2000/svg';
 const svgNode = (tag, attrs = {}, text) => { const el = document.createElementNS(SVG, tag); for (const [key, value] of Object.entries(attrs)) el.setAttribute(key, String(value)); if (text !== undefined) el.textContent = text; return el; };
 const node = (tag, text, className) => { const el = document.createElement(tag); if (text !== undefined) el.textContent = text; if (className) el.className = className; return el; };
@@ -795,17 +788,6 @@ const fileName = id => id.split('/').at(-1);
 let viewReported = false;
 function show(name) {
   if (viewReported) send('viewChanged', { view: name });
-  const stagesNow = name === 'stages';
-  $('tab-stages').setAttribute('aria-selected', String(stagesNow)); $('stages-view').hidden = !stagesNow; document.body.setAttribute('data-view', stagesNow ? 'stages' : '');
-  if (stagesNow) {
-    if (planMode) { planMode = false; document.body.setAttribute('data-planning', 'false'); needsFit = true; }
-    current = 'stages';
-    $('tab-start').setAttribute('aria-selected', 'false'); $('tab-map').setAttribute('aria-selected', 'false'); $('tab-plan').setAttribute('aria-selected', 'false');
-    if ($('plan-actions')) $('plan-actions').hidden = true;
-    $('start-view').hidden = true; $('map-view').hidden = true;
-    stagesView.shown();
-    return;
-  }
   // Plan is the same map with the plan panel beside it.
   const changedMode = planMode !== (name === 'plan');
   planMode = name === 'plan'; if (changedMode) needsFit = true; document.body.setAttribute('data-planning', String(planMode)); current = planMode ? 'map' : name;
@@ -1994,7 +1976,7 @@ function render(s) {
     const found = [...hits.keys()].filter(id => byId.has(id) && positions.has(id)).map(box);
     if (found.length) { const { width, height } = size(); view = fitTransform(found, width, height, 140); needsFit = false; applyView(); }
   }
-  if (s.viewToken && s.viewToken !== viewToken) { viewToken = s.viewToken; show(['map', 'plan', 'stages'].includes(s.view) ? s.view : 'start'); }
+  if (s.viewToken && s.viewToken !== viewToken) { viewToken = s.viewToken; show(['map', 'plan'].includes(s.view) ? s.view : 'start'); }
   if (s.focusToken && s.focusToken !== focusToken && byId.has(s.focus)) { focusToken = s.focusToken; if (current === 'map' && !planMode) select(s.focus, true); }
 }
 // Typing searches after a short pause; Enter searches at once. Results show on the map.
@@ -2007,7 +1989,8 @@ document.addEventListener('keydown', event => { if ((event.metaKey || event.ctrl
 $('tab-start').addEventListener('click', () => { closePlanFiles(); show('start'); });
 $('tab-map').addEventListener('click', () => { closePlanFiles(); show('map'); });
 $('tab-plan').addEventListener('click', () => show('plan'));
-$('tab-stages').addEventListener('click', () => { closePlanFiles(); show('stages'); });
+// Your System opens in its own tab, the same page as the browser map.
+$('tab-stages').addEventListener('click', () => send('openSystem'));
 $('read-current')?.addEventListener('click', () => send('readCurrent'));
 document.addEventListener('keydown', event => {
   if (!planMode || !(event.metaKey || event.ctrlKey) || event.key !== 'z') return;
@@ -2028,8 +2011,6 @@ $('drawer-close').addEventListener('click', () => showDetails(false));
 window.addEventListener('focus', () => send('conversationSync'));
 window.addEventListener('message', event => {
   if (event.data?.type === 'map') render(event.data.state);
-  else if (event.data?.type === 'stages') stagesView.update(event.data.state);
-  else if (String(event.data?.type || '').startsWith('map/')) stagesView.receive(event.data);
   else if (event.data?.type === 'agentStream' && state.plan?.busy && typeof event.data.reply === 'string') {
     state.plan.busy.reply = event.data.reply;
     const live = $('plan-panel').querySelector?.('.terminal-stream');

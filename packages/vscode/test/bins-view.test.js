@@ -81,11 +81,11 @@ test('B1: an unmapped project with the setting on still gets the map-this-projec
   finally { ctx.done(); }
 });
 
-test('B1: the page script defines the bins view (stagesClient), and the panel styles include it', () => {
+// VS Code's Your System tab and the browser map both serve stagesHTML (bundle.test.js).
+test('B1: the page script defines the bins view (stagesClient), and the map page styles include it', () => {
   const { stagesClient, stagesHTML } = require('../src/views/stages');
   assert.equal(new Function(stagesClient() + '\nreturn typeof createBinsView;')(), 'function');
   assert.match(stagesHTML(), /\.st-bins \{/);
-  assert.match(require('node:fs').readFileSync(path.join(__dirname, '../src/views/guide.js'), 'utf8'), /\$\{BINS_STYLE\}/);
 });
 
 // --- B2: grouping, the system and job levels ---

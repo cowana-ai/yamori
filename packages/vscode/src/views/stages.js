@@ -1699,15 +1699,17 @@ function planClient() {
   const guide = require('./guide');
   return ['proposalKind', 'planPseudocodeDiff', 'planIdeaGraph', 'planFilePathLines', 'planFileHeight', 'planCanvasLayout'].map(name => 'const ' + name + ' = ' + guide[name].toString() + ';').join('\n');
 }
-// A standalone page (previews and tests); in VS Code the project panel hosts it.
-function stagesHTML() {
+// The map's page: VS Code's Your System tab and the browser map (scripts/map-host.mjs) both
+// serve it, so they look and work the same. The palette is the reader's (paper, slate or auto).
+function stagesHTML(initialPalette = 'auto') {
   const { BASE_STYLES, LOGO } = require('./reader');
   const nonce = randomBytes(18).toString('base64');
+  const palette = ['paper', 'slate'].includes(initialPalette) ? initialPalette : 'auto';
   return withBundleNames(`<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}';">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Yamori stages</title><style nonce="${nonce}">${BASE_STYLES}html, body { height: 100%; } body { display: flex; flex-direction: column; } #stages-view { flex: 1; }${STAGES_STYLE}${BINS_STYLE}</style></head>
-<body data-palette="auto"><section id="stages-view"></section>
+<body data-palette="${palette}"><section id="stages-view"></section>
 <script nonce="${nonce}">${require('node:fs').readFileSync(require('../paths').vendor('katex.min.js'), 'utf8')}</script>
 <script nonce="${nonce}">
 const vscode = acquireVsCodeApi();
