@@ -78,12 +78,21 @@ function fakeVscode(root, record) {
       options: {},
       cspSource: 'vscode-resource:',
       asWebviewUri: (uri) => uri,
-      postMessage: async () => true,
-      onDidReceiveMessage: onEvent,
+      // What the extension sends the page, and the page's way in (the river's request below).
+      postMessage: async (message) => {
+        created.posted.push(message);
+        return true;
+      },
+      onDidReceiveMessage: (handler) => {
+        created.handlers.push(handler);
+        return noop();
+      },
     };
     const created = {
       type,
       webview,
+      posted: [],
+      handlers: [],
       visible: true,
       reveal() {},
       dispose() {},
@@ -294,6 +303,7 @@ test('the bundle has no npm packages inside, activates like the source, and rend
     await fs.mkdir(process.env.HOME, { recursive: true });
 
     const results = {};
+    const river = {};
     for (const [name, entry] of [
       ['src', path.join(PACKAGE_DIR, 'src', 'extension.js')],
       ['dist', path.join(pkg, 'dist', 'extension.js')],
@@ -306,7 +316,18 @@ test('the bundle has no npm packages inside, activates like the source, and rend
         await new Promise((resolve) => setTimeout(resolve, 10));
       results[name] = record;
       t.after(() => Promise.all(record.context.subscriptions.map((item) => item?.dispose?.())));
+      // The river's first request. Core's timeline once read import.meta.url, which is empty
+      // in this CommonJS bundle: the module threw, the error was swallowed, and in VS Code the
+      // river stayed on "reading…".
+      const map = record.panels.find((panel) => panel.webview.html);
+      const from = map.posted.length;
+      for (const handler of map.handlers) await handler({ type: 'stages', message: { type: 'agentView/timeline' } });
+      for (let i = 0; i < 300 && !map.posted.slice(from).some((message) => message.type === 'map/timeline'); i++)
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      river[name] = map.posted.slice(from).map((message) => message.type);
     }
+    assert.ok(river.src.includes('map/timeline'), 'the river gets its first page');
+    assert.deepEqual(river.dist, river.src, 'the bundle answers the river like the source');
 
     const manifest = require('../package.json');
     const contributed = manifest.contributes.commands.map((item) => item.command).sort();

@@ -3,8 +3,8 @@
 // to the agent session it came from with the reason and evidence, and on demand the step
 // cards a commit changed and what the timeline says about it (digest.ts). Read-only git
 // only (git.ts); same repo, logs and snapshots, same output.
-import { createRequire } from 'node:module';
 import type { StepInfo, StepMap } from '../history/evidence.ts';
+import project from '../project/graph.cjs';
 import { commitCards } from './cards.ts';
 import { type CommitDigest, commitDigest } from './digest.ts';
 import { catFile, currentBranch, git, LOG_FORMAT, parseLog, userEmail } from './git.ts';
@@ -13,7 +13,9 @@ import { type SessionSource, type SnapshotSource, timelineSessions } from './ses
 import type { CommitCards, TimelineCommit, TimelinePage, TimelineSession } from './types.ts';
 import type { CommitWordsInput } from './words.ts';
 
-const isTestFile: (file: string) => boolean = createRequire(import.meta.url)('../project/graph.cjs').isTest;
+// A plain import, not createRequire(import.meta.url): the extension bundles core as CommonJS,
+// where import.meta.url is empty, and the river never loaded in VS Code.
+const isTestFile = (file: string) => project.isTest(file) as boolean;
 
 export { BUDGET, CODE_ONLY, type CommitDigest, commitKey, listRows } from './digest.ts';
 export { AFTER_MS, matchCommits, PATH_SHARE } from './match.ts';
