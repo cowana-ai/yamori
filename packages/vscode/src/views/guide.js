@@ -4,6 +4,7 @@
 // boxes: drag a box to move it, click its header to fold it, click a file for
 // details, double-click to explain it. Text is always inserted with textContent.
 const { randomBytes } = require('node:crypto');
+const { withBundleNames } = require('./bundle-names');
 const { BASE_STYLES, DESIGN_LAYER, LOGO, READING_STYLES, pseudocodeLines, emphasisParts, mathParts, tokenize } = require('./reader');
 const { STAGES_STYLE, BINS_STYLE, stagesClient } = require('./stages');
 
@@ -156,7 +157,7 @@ function planCanvasLayout(graph, { expanded, offsets = {}, ideaOffsets = {} } = 
 function mapHTML(initialPalette = 'auto') {
   const nonce = randomBytes(18).toString('base64');
   const palette = ['paper', 'slate'].includes(initialPalette) ? initialPalette : 'auto';
-  return `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8">
+  return withBundleNames(`<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}';">
 <title>Yamori project guide</title><style nonce="${nonce}">
@@ -2039,6 +2040,6 @@ showDetails(false);
 show('map');
 send('ready');
 viewReported = true;
-</script></body></html>`;
+</script></body></html>`);
 }
 module.exports = { mapHTML, edgePath, fitTransform, neighbourSet, relativeTime, byFolder, proposalKind, planPseudocodeDiff, planIdeaGraph, planFilePathLines, planFileHeight, planCanvasLayout };

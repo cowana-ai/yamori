@@ -250,6 +250,7 @@ test('the bundle has no npm packages inside, activates like the source, and rend
   const spawn = childProcess.spawn;
   const execFile = childProcess.execFile;
   const env = { HOME: process.env.HOME, PATH: process.env.PATH };
+  let pages = [];
   try {
     const metafile = await build({ outdir: path.join(pkg, 'dist') });
     await fs.copyFile(path.join(PACKAGE_DIR, 'package.json'), path.join(pkg, 'package.json'));
@@ -325,15 +326,64 @@ test('the bundle has no npm packages inside, activates like the source, and rend
           assert.doesNotThrow(() => new vm.Script(code), `${name}: ${panel.type} script parses`);
       }
     }
+    // The bundle-names prelude (src/views/bundle-names.js) depends on what the bundle renamed.
+    const pageScripts = (html) =>
+      inlineScripts(html.replace(/<script\b[^>]*\bdata-bundle-names\b[^>]*>[\s\S]*?<\/script>/g, ''));
     assert.deepEqual(
-      results.dist.panels.map((panel) => [panel.type, inlineScripts(panel.webview.html).length]),
-      results.src.panels.map((panel) => [panel.type, inlineScripts(panel.webview.html).length]),
+      results.dist.panels.map((panel) => [panel.type, pageScripts(panel.webview.html).length]),
+      results.src.panels.map((panel) => [panel.type, pageScripts(panel.webview.html).length]),
     );
+    pages = results.dist.panels.map((panel, index) => ({
+      type: panel.type,
+      dist: panel.webview.html,
+      src: results.src.panels[index].webview.html,
+    }));
   } finally {
     childProcess.spawn = spawn;
     childProcess.execFile = execFile;
     process.env.HOME = env.HOME;
     process.env.PATH = env.PATH;
+  }
+
+  // Pages are written partly from functions' source, and in dist/ esbuild renames a helper
+  // another module also declares (stepSearch → stepSearch2): the map in VS Code once stopped
+  // at "Scanning project…" on "stepSearch2 is not defined". Biome lists each page's undeclared
+  // names; the bundle's page may only add ones its bundle-names prelude binds.
+  const biome = require.resolve('@biomejs/biome/bin/biome');
+  const lintDir = path.join(temp, 'lint');
+  await fs.mkdir(lintDir, { recursive: true });
+  await fs.writeFile(
+    path.join(lintDir, 'biome.json'),
+    JSON.stringify({
+      files: { maxSize: 16_000_000 },
+      formatter: { enabled: false },
+      assist: { enabled: false },
+      linter: { enabled: true, rules: { preset: 'none', correctness: { noUndeclaredVariables: 'error' } } },
+    }),
+  );
+  const undeclared = async (html, file) => {
+    await fs.writeFile(path.join(lintDir, file), inlineScripts(html).join('\n;\n'));
+    const run = childProcess.spawnSync(process.execPath, [biome, 'lint', '--max-diagnostics=10000', file], {
+      cwd: lintDir,
+      encoding: 'utf8',
+    });
+    const output = run.stdout + run.stderr;
+    assert.match(output, /Checked 1 file/, `Biome read ${file}`);
+    return new Set([...output.matchAll(/The (\S+) variable is undeclared/g)].map((match) => match[1]));
+  };
+  // The source page has its own few, behind `typeof` checks (`typeof flowText !== 'undefined' ?
+  // flowText : flowWords()`, `typeof require === 'function' ? require('./guide') : …`); in the
+  // bundle they read flowWords2 and require_guide.
+  const inSource = (name, fromSource) =>
+    fromSource.has(name) || fromSource.has(name.replace(/\d+$/, '')) || /^require_\w+$/.test(name);
+  assert.ok(pages.length > 0);
+  for (const page of pages) {
+    const bound = new Set([...page.dist.matchAll(/defineProperty\(globalThis, "([^"]+)"/g)].map((match) => match[1]));
+    const fromSource = await undeclared(page.src, 'src.js');
+    const unbound = [...(await undeclared(page.dist, 'dist.js'))].filter(
+      (name) => !inSource(name, fromSource) && !bound.has(name),
+    );
+    assert.deepEqual(unbound, [], `${page.type}: the bundled page calls names it never binds`);
   }
 
   // dist/yamori.mjs answers exactly like core's bin.ts, both as a script and through a

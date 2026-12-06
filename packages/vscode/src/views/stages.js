@@ -15,6 +15,7 @@ const { FRAME, frameColumns, frameLayout, framePath, routeRects, nextLevel, size
 // expands below the graph instead of replacing it. Rendering uses only the
 // state the extension posts, so opening anything here never calls a model.
 const { randomBytes } = require('node:crypto');
+const { withBundleNames } = require('./bundle-names');
 const { flowWords } = require('yamori/internal/stages/layers');
 
 // Scoped to #stages-view so it never touches the rest of the panel. Uses the
@@ -1702,7 +1703,7 @@ function planClient() {
 function stagesHTML() {
   const { BASE_STYLES, LOGO } = require('./reader');
   const nonce = randomBytes(18).toString('base64');
-  return `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8">
+  return withBundleNames(`<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}';">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Yamori stages</title><style nonce="${nonce}">${BASE_STYLES}html, body { height: 100%; } body { display: flex; flex-direction: column; } #stages-view { flex: 1; }${STAGES_STYLE}${BINS_STYLE}</style></head>
@@ -1716,7 +1717,7 @@ ${stagesClient()}
 const stages = mountStages(document.getElementById('stages-view'), message => vscode.postMessage({ type: 'stages', message }), { get: () => vscode.getState(), set: value => vscode.setState(value) });
 window.addEventListener('message', event => { if (event.data?.type === 'stages') stages.update(event.data.state); else if (String(event.data?.type || '').startsWith('map/')) stages.receive(event.data); });
 stages.shown();
-</script></body></html>`;
+</script></body></html>`);
 }
 
 module.exports = { createMapClient, stagesHTML, stagesClient, STAGES_STYLE, BINS_STYLE, lineDiff, mountStages, layeredLayout, stepSearch };
