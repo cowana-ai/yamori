@@ -165,13 +165,13 @@ ${BASE_STYLES}
 ${require('node:fs').readFileSync(require('../paths').vendor('terminal.css'), 'utf8')}
 html, body { height: 100%; overflow: hidden; }
 body { display: flex; flex-direction: column; }
-header { flex: none; padding: 10px 16px 8px; border-bottom: 1px solid var(--read-border); background: var(--read-page); }
+header:where(:not(#stages-view *)) { flex: none; padding: 10px 16px 8px; border-bottom: 1px solid var(--read-border); background: var(--read-page); }
 .top { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .brand { display: flex; align-items: center; gap: 8px; }
 .brand img { width: 26px; height: 26px; image-rendering: pixelated; filter: brightness(0) invert(1); }
 body.vscode-light:not([data-palette="slate"]) .brand img, body[data-palette="paper"] .brand img { filter: brightness(0); }
 .wordmark { font: 800 16px/1.2 ui-monospace, SFMono-Regular, Consolas, monospace; letter-spacing: -.05em; }
-.eyebrow, h2, .folder-label { font: 600 11px/1.6 ui-monospace, monospace; text-transform: uppercase; letter-spacing: .06em; }
+.eyebrow, h2:where(:not(#stages-view *)), .folder-label { font: 600 11px/1.6 ui-monospace, monospace; text-transform: uppercase; letter-spacing: .06em; }
 .eyebrow { color: var(--read-muted); }
 .tabs { display: inline-flex; margin-left: 10px; }
 .tabs button { font-size: 13px; padding: 6px 14px; border: 1px solid var(--read-border); }
@@ -244,7 +244,7 @@ body.vscode-light:not([data-palette="slate"]) .brand img, body[data-palette="pap
 .badge rect { fill: var(--read-accent); }
 .badge text { fill: var(--read-on-accent); font: 700 10px ui-monospace, monospace; pointer-events: none; }
 .dim { opacity: .2; }
-aside { flex: none; width: min(340px, 40vw); height: 100%; overflow: auto; border-left: 1px solid var(--read-border); background: var(--read-surface); padding: 10px 16px 28px; }
+aside:where(:not(#stages-view *)) { flex: none; width: min(340px, 40vw); height: 100%; overflow: auto; border-left: 1px solid var(--read-border); background: var(--read-surface); padding: 10px 16px 28px; }
 .drawer-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
 .drawer-head button { font-size: 11px; border: 1px solid var(--read-border); padding: 2px 8px; }
 .step-details { margin-top: 6px; font-size: 12px; }
@@ -252,8 +252,8 @@ aside { flex: none; width: min(340px, 40vw); height: 100%; overflow: auto; borde
 .step-details p { margin: 4px 0; }
 .step-details .term-name { font: 600 12px ui-monospace, monospace; }
 aside[hidden] { display: none; }
-aside h2 { margin: 18px 0 8px; padding-bottom: 6px; border-bottom: 2px solid var(--read-ink); }
-aside section:first-child h2 { margin-top: 0; }
+aside:where(:not(#stages-view *)) h2 { margin: 18px 0 8px; padding-bottom: 6px; border-bottom: 2px solid var(--read-ink); }
+aside:where(:not(#stages-view *)) section:first-child h2 { margin-top: 0; }
 .folder-label { margin: 10px 0 2px; color: var(--read-muted); font-size: 10px; }
 .card-title { font: 700 14px/1.4 ui-monospace, monospace; overflow-wrap: anywhere; margin: 0 0 6px; }
 .muted { color: var(--read-muted); }
@@ -289,10 +289,10 @@ ${READING_STYLES}
 }
 .flow-reading { margin-top: 12px; }
 .flow-reading details.reading-block { margin-bottom: 14px; }
-aside .flow-reading .section-heading { padding: 10px 12px; gap: 8px; }
-aside .flow-reading .section-heading h2 { margin: 0; padding: 0; border: 0; font: 650 14px/1.45 var(--vscode-font-family, system-ui); text-transform: none; letter-spacing: 0; }
-aside .flow-reading .line { border: 1px solid var(--read-border); padding: 2px 6px; }
-aside .flow-reading pre { font-size: 14px; padding: 12px 8px 14px; }
+aside:where(:not(#stages-view *)) .flow-reading .section-heading { padding: 10px 12px; gap: 8px; }
+aside:where(:not(#stages-view *)) .flow-reading .section-heading h2 { margin: 0; padding: 0; border: 0; font: 650 14px/1.45 var(--vscode-font-family, system-ui); text-transform: none; letter-spacing: 0; }
+aside:where(:not(#stages-view *)) .flow-reading .line { border: 1px solid var(--read-border); padding: 2px 6px; }
+aside:where(:not(#stages-view *)) .flow-reading pre { font-size: 14px; padding: 12px 8px 14px; }
 #search-panel.wide { width: min(640px, 56vw); }
 .match { display: grid; grid-template-columns: 4ch minmax(0, 1fr); gap: 6px; width: 100%; text-align: left; padding: 1px 4px; font: 11px/1.5 ui-monospace, monospace; color: var(--read-muted); }
 .match:hover { color: var(--read-ink); }
@@ -353,7 +353,7 @@ button.go:disabled { opacity: .4; }
 .node.planned .shape { stroke-width: 3; }
 @media(max-width: 720px) { #plan-panel { width: 100%; height: 55%; border-left: 0; border-top: 1px solid var(--read-border); } .ba { grid-template-columns: 1fr; } }
 /* Narrow columns: details sit below the map, never on top of it. */
-@media(max-width: 720px) { .search { order: 5; flex-basis: 100%; max-width: none; margin: 8px 0 0; } #search-panel { width: 100%; } .start-body { grid-template-columns: 1fr; } #folders { position: static; } .stage { flex-direction: column; } aside { width: 100%; height: 45%; border-left: 0; border-top: 1px solid var(--read-border); } }
+@media(max-width: 720px) { .search { order: 5; flex-basis: 100%; max-width: none; margin: 8px 0 0; } #search-panel { width: 100%; } .start-body { grid-template-columns: 1fr; } #folders { position: static; } .stage { flex-direction: column; } aside:where(:not(#stages-view *)) { width: 100%; height: 45%; border-left: 0; border-top: 1px solid var(--read-border); } }
 @media(prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 @media(forced-colors: active) { .node .shape, .box .frame { stroke: CanvasText; fill: Canvas; } .edge { stroke: CanvasText; } }
 
@@ -731,7 +731,7 @@ body[data-chat-focused="true"] #canvas, body[data-chat-focused="true"] #drawer, 
 body[data-view="stages"] .search, body[data-view="stages"] #rescan { display:none; }
 ${DESIGN_LAYER}
 /* The guide's labels in sentence case; a new plan is an ordinary button, not a white slab. */
-h2, .folder-label, .plan-sub, .flow .role, .ba label { font-family: var(--vscode-font-family, system-ui, sans-serif); text-transform: none; letter-spacing: 0; font-weight: 600; font-size: 12px; }
+h2:where(:not(#stages-view *)), .folder-label, .plan-sub, .flow .role, .ba label { font-family: var(--vscode-font-family, system-ui, sans-serif); text-transform: none; letter-spacing: 0; font-weight: 600; font-size: 12px; }
 .workspace-actions .plan-new { background: transparent; color: var(--read-ink); border-color: var(--read-border); font-weight: 600; }
 .workspace-actions .plan-new:hover { background: var(--read-hover); }
 </style></head><body data-palette="${palette}">

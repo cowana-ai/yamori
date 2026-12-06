@@ -262,11 +262,11 @@ details:not([open]) .section-heading { border-bottom-color: transparent; }
 .card-risk-count { display: inline-block; font-size: 11px; margin-top: 4px; color: var(--vscode-editorWarning-foreground, var(--read-ink)); }
 .reading-block[open] .card-closed-summary { display: none; }
 .block-index { font: 600 11px ui-monospace, monospace; min-width: 20px; color: var(--read-muted); }
-h2 { flex: 1; font-size: 15px; line-height: 1.5; font-weight: 650; margin: 0; }
+h2:where(:not(#stages-view *)) { flex: 1; font-size: 15px; line-height: 1.5; font-weight: 650; margin: 0; }
 .line { font: 10px ui-monospace, monospace; white-space: nowrap; }
 .block-actions { display: inline-flex; gap: 3px; }
 .block-actions button { padding: 3px 5px; font-size: 11px; }
-pre { font: 15px/1.85 var(--vscode-font-family, system-ui); white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; tab-size: 4; padding: 18px 12px 20px; }
+pre:where(:not(#stages-view *)) { font: 15px/1.85 var(--vscode-font-family, system-ui); white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; tab-size: 4; padding: 18px 12px 20px; }
 .code-line { display: grid; grid-template-columns: 2.1em minmax(0, 1fr); align-items: baseline; min-height: 1.9em; padding-block: 3px; }
 .step-body { min-width: 0; }
 .code-line.blank { min-height: 1.2em; line-height: 1; padding: 0; }
@@ -281,7 +281,7 @@ pre { font: 15px/1.85 var(--vscode-font-family, system-ui); white-space: pre-wra
 .number, .literal { font-weight: 550; }
 .code-line.note { margin: 7px 0; padding-block: 9px; font-size: 13px; line-height: 1.7; color: var(--note); background: var(--read-note-bg); border-block: 1px dotted var(--read-border); }
 .code-line.context-note { font-size: 14px; }
-math { max-inline-size:100%; font: 1.12em 'STIX Two Math', 'Cambria Math', math; margin-inline: 2px; }
+math:where(:not(#stages-view *)) { max-inline-size:100%; font: 1.12em 'STIX Two Math', 'Cambria Math', math; margin-inline: 2px; }
 .math-display { display:block; overflow:auto; margin-block:.4em; }
 .reader-reply { white-space:pre-wrap; overflow-wrap:anywhere; }
 .reader-reply code { color:var(--read-ink); background:var(--read-surface); border-radius:3px; padding-inline:3px; }
