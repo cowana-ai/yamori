@@ -30,7 +30,7 @@
  * @param {{ h: Function, s: Function, el: any, nodes: () => Map<string, any>, send: (type: string, payload?: any) => void, sprite: (tint: string) => string, frameKeys: string[], reduced: () => boolean, openVersions: (id: string, session: any, redo?: string) => void, project: () => string, fit?: () => void, now?: () => number }} env
  */
 function createTimelineView({ h, s, el, nodes, send, sprite, frameKeys, reduced, openVersions, project, openedBefore = () => 0, fit = () => {}, now = () => Date.now(),
-  problems = () => [], problemRows = () => [], override = () => undefined, stepCount = () => undefined, onTime = () => {}, unfocus = () => {}, rules = () => [], toast = () => undefined, logsFrom = () => [] }) {
+  problems = () => [], problemRows = () => [], override = () => undefined, stepCount = () => undefined, onTime = () => {}, unfocus = () => {}, rules = () => [], toast = () => undefined, logsFrom = () => [], sideHidden = false, onSideHidden = () => {} }) {
   const raf = typeof requestAnimationFrame === 'function' ? requestAnimationFrame : fn => setTimeout(fn, 16);
   const DAY = 86_400_000;
   const COLOR = { people: '#dfe7f2', claude: '#f0a77c', codex: '#a8b8ff', cursor: '#c9a6ff', more: '#8a93a6' };
@@ -65,6 +65,9 @@ function createTimelineView({ h, s, el, nodes, send, sprite, frameKeys, reduced,
   // T: the line's time; undefined is now (live). ref: the branch read, when not the checkout's.
   const st = { open: false, commits: [], sessions: [], cards: {}, digests: {}, now: now(), more: undefined, loading: false, T: undefined, view: undefined, selected: undefined, filter: undefined, range: undefined, away: undefined, copied: false, branch: {}, hidden: new Set(), peopleOpen: false, peopleQuery: '', collapsed: false, ref: undefined };
   const MAX_RANGE = 50;
+  // The logs panel hidden (Hide in its header): the map takes its room and a tab brings it back.
+  st.sideHidden = sideHidden === true;
+  let sideTab, sideDot;
   let mapwrap, river, plot, card, overlay, cap, banner, head, headTag, hint, fold, nowButton, geckos = {}, dragging = false, looping = false, lit = new Set(), afterLit = new Set(), framed = new Set(), ghosted = new Set(), shown;
   const live = () => st.T === undefined;
 
@@ -166,13 +169,20 @@ function createTimelineView({ h, s, el, nodes, send, sprite, frameKeys, reduced,
     head.addEventListener('keydown', key);
     river.addEventListener('pointerdown', down);
     river.addEventListener('wheel', wheel, { passive: false });
-    mapwrap.append(cap, banner, overlay, card, river);
+    sideDot = h('i', { class: 'bn-tl-sidedot', 'aria-hidden': 'true', hidden: true });
+    sideTab = h('button', { type: 'button', class: 'bn-tl-sidetab', hidden: true, 'aria-controls': 'bn-side', 'aria-expanded': 'false' },
+      sideDot, h('span', { 'aria-hidden': 'true' }, '‹'), 'Agents’ logs');
+    sideTab.addEventListener('click', event => { event.stopPropagation?.(); setSide(false); });
+    sideTab.addEventListener('pointerdown', event => event.stopPropagation?.());
+    mapwrap.append(cap, banner, overlay, card, sideTab, river);
     mapwrap.classList.add('bn-tl-on');
     // Esc anywhere in the map clears the filter before it does anything else.
     mapwrap.addEventListener('keydown', escape);
   }
   function unmount() {
-    for (const node of [cap, banner, overlay, card, river]) drop(node);
+    for (const node of [cap, banner, overlay, card, sideTab, river]) drop(node);
+    sideTab = sideDot = undefined;
+    mapwrap?.classList.remove('bn-tl-sidehid');
     picker = undefined; st.peopleOpen = false;
     unlight();
     mapwrap?.removeEventListener?.('keydown', escape);
@@ -517,6 +527,11 @@ function createTimelineView({ h, s, el, nodes, send, sprite, frameKeys, reduced,
   // --- the card ----------------------------------------------------------------------
   function drawCard(chosen) {
     if (!card) return;
+    // Hidden by you: the logs panel only. What you open in the panel (a change, a part, the
+    // rules, people, a range of time, an Undo) shows it again for as long as it is open.
+    const quiet = st.sideHidden && live() && !st.peopleOpen && !st.filter && !st.range && !override() && !toast();
+    sideRoom(!quiet);
+    if (quiet) { card.hidden = true; return; }
     // The people list holds the panel while it is open (kept as it is, focus and all).
     if (st.peopleOpen && picker) {
       card.hidden = false;
@@ -539,14 +554,37 @@ function createTimelineView({ h, s, el, nodes, send, sprite, frameKeys, reduced,
     // The small Undo after a rule changed: at the top of the panel, over nothing.
     if (foot) { if (card.prepend) card.prepend(foot); else card.replaceChildren(foot, ...(card.children || [])); }
   }
+  // The panel's room on the map, and the tab while it is hidden (a red dot when a problem
+  // was found, as on the river).
+  function sideRoom(shown) {
+    if (sideTab) {
+      sideTab.hidden = shown;
+      const found = !shown && problems().some(item => !item.sent);
+      sideDot.hidden = !found;
+      const words = 'Show what Yamori found in your agents’ logs' + (found ? ': problem found' : '');
+      sideTab.setAttribute('aria-label', words);
+      sideTab.setAttribute('title', words);
+    }
+    if (!mapwrap?.classList || mapwrap.classList.contains('bn-tl-sidehid') === !shown) return;
+    mapwrap.classList.toggle('bn-tl-sidehid', !shown);
+    setTimeout(fit, 160);
+  }
+  function setSide(hidden) {
+    st.sideHidden = hidden;
+    onSideHidden(hidden);
+    update();
+    raf(() => (hidden ? sideTab : card?.querySelector?.('.bn-tl-hide'))?.focus?.({ preventScroll: true }));
+  }
   // Now: what needs your attention (the agent view's problems), nothing else. Sent ones
   // stay a while as one line each; with only those, nothing needs you.
   function drawNow() {
     const items = problems();
     card.classList?.add('list');
+    const hide = h('button', { type: 'button', class: 'bn-tl-showall bn-tl-hide', 'aria-controls': 'bn-side', 'aria-expanded': 'true', title: 'Hide this panel: the map takes its room' }, 'Hide ›');
+    hide.addEventListener('click', () => setSide(true));
     // Where this comes from, said once: Yamori reads the agents' logs and checks them against the code.
     const names = logsFrom(), who = names.length ? 'your ' + (names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names.at(-1) : names[0]) : 'your agents’';
-    card.replaceChildren(h('header', { class: 'bn-tl-fhead' }, h('h2', {}, 'From your agents’ logs')),
+    card.replaceChildren(h('header', { class: 'bn-tl-fhead' }, h('h2', {}, 'From your agents’ logs'), hide),
       h('p', { class: 'bn-tl-muted bn-tl-source' }, 'Yamori reads ' + who + ' logs on this computer and checks what they did against your code.'),
       ...(items.some(item => !item.sent) ? [] : [h('p', { class: 'bn-tl-calm' }, 'Nothing in them needs you.')]),
       ...(items.length ? problemRows(items) : []));
@@ -863,6 +901,13 @@ const TIMELINE_STYLE = `
 .st-bins :is(.bn-bin, .bn-chip).bn-tl-after { box-shadow: 0 0 0 1px color-mix(in oklch, var(--av-cyan) calc(var(--tl-after, .5) * 45%), transparent), 0 0 14px color-mix(in oklch, var(--av-cyan) calc(var(--tl-after, .5) * 25%), transparent); }
 .st-bins .bn-tl-card { position: absolute; right: 14px; top: 12px; z-index: 6; box-sizing: border-box; width: calc(var(--tl-card) - 28px); max-height: calc(100% - var(--tl-river, 240px) - 24px); overflow: auto; padding: 16px 18px; display: flex; flex-direction: column; gap: 10px; border: 1px solid var(--bn-border); border-radius: var(--bn-r-lg); background: color-mix(in oklch, var(--bn-surface) 92%, transparent); box-shadow: var(--bn-shadow-2, 0 20px 50px -30px rgba(0,0,0,.6)); color: var(--bn-ink); font-size: 13px; line-height: 1.45; }
 .st-bins .bn-tl-card[hidden] { display: none; }
+.st-bins .bn-mapwrap.bn-tl-on.bn-tl-sidehid { --tl-card: 0px; --tl-band: 0px; }
+.st-bins .bn-tl-sidetab { all: unset; position: absolute; right: 14px; top: 12px; z-index: 6; display: inline-flex; align-items: center; gap: 7px; padding: 6px 12px; border: 1px solid var(--bn-border); border-radius: 999px; background: color-mix(in oklch, var(--bn-surface) 92%, transparent); box-shadow: var(--bn-shadow-2, 0 20px 50px -30px rgba(0,0,0,.6)); color: var(--bn-ink); font-size: 12px; line-height: 1.4; cursor: pointer; }
+.st-bins .bn-tl-sidetab[hidden], .st-bins .bn-mapwrap.bn-br-docked .bn-tl-sidetab { display: none; }
+.st-bins .bn-tl-sidetab:hover { background: var(--bn-surface); }
+.st-bins .bn-tl-sidetab:focus-visible, .st-bins .bn-tl-hide:focus-visible { outline: 2px solid var(--vscode-focusBorder, #0078d4); outline-offset: 2px; }
+.st-bins .bn-tl-sidedot { width: 7px; height: 7px; border-radius: 50%; background: var(--bn-danger, #f26d6d); }
+.st-bins .bn-tl-sidedot[hidden] { display: none; }
 .st-bins .bn-tl-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; font: 500 10.5px var(--bn-mono); letter-spacing: .06em; color: var(--bn-muted); }
 .st-bins .bn-tl-sha { padding: 1px 6px; border: 1px solid var(--bn-hair); border-radius: 5px; font: 11px var(--bn-mono); color: var(--bn-muted); }
 .st-bins .bn-tl-who { display: flex; align-items: center; gap: 8px; color: var(--bn-muted); }

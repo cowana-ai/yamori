@@ -1299,7 +1299,10 @@ function createBinsView(env) {
     fit: () => { if (!ui.animating) canvas.onFit?.(); },
     problems: () => agentView.problems(), problemRows: items => agentView.rows(items), override: () => rulesView.sheet() || (ui.rulesOpen ? rulesView.all() : undefined),
     rules: filter => rulesView.forPart(filter), toast: () => rulesView.toast(), logsFrom: () => agentView.readFrom(),
-    stepCount: stepTotal, onTime: T => agentView.setTime(T), unfocus: () => { if (ui.path.length) goUp(0); else timelineView.focus(undefined); } });
+    stepCount: stepTotal, onTime: T => agentView.setTime(T), unfocus: () => { if (ui.path.length) goUp(0); else timelineView.focus(undefined); },
+    // The logs panel hidden or shown: remembered with the map's other choices.
+    sideHidden: webState.get()?.bins?.logsHidden === true,
+    onSideHidden: hidden => { const state = webState.get() || {}; webState.set({ ...state, bins: { ...(state.bins || {}), logsHidden: hidden } }); } });
   // The map's focus: the part, stage or step you are in (the panel and the river follow it).
   function focusSpec() {
     const node = [...ui.path].reverse().find(item => item.part && ['job', 'stage', 'step'].includes(item.kind));

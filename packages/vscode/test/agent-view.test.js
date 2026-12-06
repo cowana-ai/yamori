@@ -12,13 +12,13 @@ const { GECKO_FRAMES } = require('../src/views/agent-view');
 const text = node => !node ? '' : typeof node === 'string' ? node : typeof node === 'object' && 'text' in node && !node.tagName ? node.text : (node.children || []).map(text).join('');
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
-async function binsMap({ reduce = true } = {}) {
+async function binsMap({ reduce = true, state } = {}) {
   const { mountStages } = require('../src/views/stages');
   const doc = fakeDocument(), root = doc.createElement('section'), posts = [];
   global.ResizeObserver = undefined;
   global.requestAnimationFrame = callback => setTimeout(callback, 0);
   global.matchMedia = () => ({ matches: reduce });
-  const view = mountStages(root, message => posts.push(message));
+  const view = mountStages(root, message => posts.push(message), state);
   view.update({ layered: true, bins: true, mapped: true, repo: 'ledgerly', rev: 1 });
   await sleep(5);
   const parts = ['pricing', 'login', 'checkout', 'team'].map(id => ({ id, name: id[0].toUpperCase() + id.slice(1), summary: 'Does ' + id, entry: id + '.ts', pending: 0, stale: 0, stages: [{ id: id + '-s', name: 'S' }] }));
@@ -173,6 +173,58 @@ test('one screen: no bar, no panel of its own, no replay, no "Changed by" lines;
       { id: 'x1', agent: 'codex', title: 'Fix the timeouts', start: T0 + 80 * M, end: T0 + 162 * M, worktree: false, snapshots: 0 }], now: T0 + 300 * M });
     assert.equal(ctx.root.querySelector('.bn-tl-river').querySelectorAll('.bn-tl-problem').length, 2);
   } finally { ctx.done(); }
+});
+
+test('Hide folds the logs panel away and the map takes its room; a tab brings it back, with a red dot while a problem is open; the choice is remembered; what you open in the panel still shows', async () => {
+  let kept;
+  const state = { get: () => kept, set: value => { kept = value; } };
+  const ctx = await binsMap({ state });
+  try {
+    await ctx.show(payload());
+    const side = () => ctx.root.querySelector('#bn-side'), tab = () => ctx.root.querySelector('.bn-tl-sidetab');
+    const mapwrap = ctx.root.querySelector('.bn-mapwrap');
+    assert.equal(side().hidden, false);
+    assert.equal(tab().hidden, true, 'no tab while the panel shows');
+    const hide = side().querySelector('.bn-tl-hide');
+    assert.equal(text(hide), 'Hide ›');
+    assert.equal(hide.attributes['aria-controls'], 'bn-side');
+    hide.dispatch('click');
+    await sleep(10);
+    assert.equal(side().hidden, true, 'hidden');
+    assert.ok(mapwrap.className.includes('bn-tl-sidehid'), 'the map takes its room');
+    assert.equal(tab().hidden, false);
+    assert.match(text(tab()), /Agents’ logs/);
+    assert.equal(tab().attributes['aria-expanded'], 'false');
+    assert.equal(tab().querySelector('.bn-tl-sidedot').hidden, false, 'a problem is open: the river\'s red dot');
+    assert.match(tab().attributes['aria-label'], /problem found$/);
+    assert.equal(kept.bins.logsHidden, true, 'remembered');
+    // New data keeps it hidden; with no open problem, no dot.
+    await ctx.show({ ...payload(), problems: [] });
+    assert.equal(side().hidden, true);
+    assert.equal(tab().querySelector('.bn-tl-sidedot').hidden, true);
+    // What you open in the panel shows it: the rules, then back to hidden when closed.
+    const bins = ctx.root.querySelector('.st-bins'), byBins = name => ctx.root.querySelectorAll('button').find(node => node.dataset?.bins === name);
+    bins.dispatch('click', { target: byBins('rules') });
+    await sleep(10);
+    assert.equal(side().hidden, false, 'the rules show in the panel');
+    assert.equal(tab().hidden, true);
+    bins.dispatch('click', { target: byBins('rules') });
+    await sleep(10);
+    assert.equal(side().hidden, true, 'hidden again once the rules close');
+    tab().dispatch('click');
+    await sleep(10);
+    assert.equal(side().hidden, false);
+    assert.ok(!mapwrap.className.includes('bn-tl-sidehid'));
+    assert.equal(kept.bins.logsHidden, false);
+  } finally { ctx.done(); }
+  // Opened again (a reload): hidden from the start when you left it hidden.
+  kept = { bins: { logsHidden: true } };
+  const again = await binsMap({ state });
+  try {
+    await again.show(payload());
+    assert.equal(again.root.querySelector('#bn-side').hidden, true);
+    assert.equal(again.root.querySelector('.bn-tl-sidetab').hidden, false);
+  } finally { again.done(); }
 });
 
 test('the panel lists exactly the problems core found, nothing of its own (not the readings); none open: "Nothing in them needs you."', async () => {
