@@ -64,6 +64,24 @@ test('the controller places the screen\'s files on the map, re-sends it when the
   } finally { screen.dispose(); ctx.cleanup(); }
 });
 
+// VS Code reads the agents' logs when it starts, before the map is opened in that window:
+// the map's panel said "Nothing in them needs you" until an agent wrote to its log again.
+test('the agent view read before the map is opened shows when it opens', { skip: !available() && 'node:sqlite is not available' }, async () => {
+  const ctx = await mapped();
+  const posted = [];
+  const entry = { root: { fsPath: ctx.root, toString: () => 'file://' + ctx.root }, graph: ctx.graph, notes: { files: {} }, explanations: {} };
+  const screen = createStages({ ui: {}, trust: { isTrusted: () => true }, map: {}, setting: (name, fallback) => (name === 'map.bins' ? true : fallback), gitOperationInProgress: async () => false });
+  try {
+    screen.agents(entry, { sessions: [{ id: 's1' }], moves: { s1: [{ ts: 1, kind: 'edit', file: 'agent/planner.py', label: 'Changing planner.py' }] }, changed: [], sentences: [] });
+    screen.attach(entry, { postMessage: message => { posted.push(message); return Promise.resolve(true); } });
+    await screen.message(entry, { type: 'ready' });
+    const sent = posted.filter(message => message.type === 'map/agentView');
+    assert.equal(sent.length, 1);
+    assert.deepEqual(sent[0].agentView.sessions.map(session => session.id), ['s1']);
+    assert.deepEqual(sent[0].agentView.places['agent/planner.py'], [{ part: 'run-agent', stage: 'plan' }]);
+  } finally { screen.dispose(); ctx.cleanup(); }
+});
+
 test('Yamori history through the controller: disk use and Delete in the Agent settings reply, the step map, versions and diffs to the map', { skip: !available() && 'node:sqlite is not available' }, async () => {
   const ctx = await mapped();
   const posted = [], removed = [];

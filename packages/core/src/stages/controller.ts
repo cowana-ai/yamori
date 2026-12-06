@@ -58,13 +58,18 @@ import { dbStepMap } from '../history/stepmap.ts';
 // history (optional): Yamori history's disk use and delete, for the Agent settings panel.
 function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperationInProgress, extensions = {}, obsidianConfig = defaultObsidianConfig(), onProject, onShow, onAgents, history }: any) {
   const projects = new Map();
+  // The agent view that came before this window opened the project's map (VS Code reads the
+  // logs when it starts): kept for the map's first open, which then shows it.
+  const agentsBeforeOpen = new Map();
   const autoUpdate = () => setting('stages.autoUpdate', true) !== false;
 
   function projectFor(entry: any) {
     const key = entry.root.toString();
     let item = projects.get(key);
     if (item) { item.entry = entry; return item; }
-    item = { key, entry, root: entry.root.fsPath, workflowId: undefined, open: undefined, busy: '', error: '', notice: '', auto: { workflows: new Set(), files: new Set(), failures: new Map(), calls: [], day: [] } };
+    item = { key, entry, root: entry.root.fsPath, workflowId: undefined, open: undefined, busy: '', error: '', notice: '', auto: { workflows: new Set(), files: new Set(), failures: new Map(), calls: [], day: [] },
+      agents: agentsBeforeOpen.get(key) };
+    agentsBeforeOpen.delete(key);
     try { onProject?.(entry); } catch { /* Following other processes is optional. */ }
     item.scheduler = createStageScheduler((files: any, signal: any) => settled(item, files, signal), { paused: () => gitOperationInProgress(path.join(item.root, '.')) });
     projects.set(key, item);
@@ -1944,8 +1949,9 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
     },
     // The agent view: kept per project, so a map opened later shows it too.
     agents(entry: any, screen: any) {
+      if (!screen || typeof screen !== 'object') return;
       const item = projects.get(entry.root.toString());
-      if (!item || !screen || typeof screen !== 'object') return;
+      if (!item) { agentsBeforeOpen.set(entry.root.toString(), screen); return; }
       item.agents = screen;
       postAgents(item);
     },
