@@ -9,6 +9,9 @@ const { BIN_CAPS, groupBins, binGrid, fitRect, pseudoTokens } = require('./bins-
 const { createInsideView } = require('./inside-view');
 const { sourceTokens } = require('./source-syntax');
 const { pathOf } = require('./map-view');
+const { createAgentView, GECKO_FRAMES, AGENT_VIEW_STYLE } = require('./agent-view');
+const { createTimelineView, TIMELINE_STYLE } = require('./timeline-view');
+const { createRulesView, RULES_STYLE } = require('./rules-view');
 
 // The styles, added to the panel page after STAGES_STYLE. Colours are roles mapped
 // onto VS Code tokens (spec §7); no raw hex in the map itself.
@@ -40,6 +43,9 @@ body.vscode-high-contrast .st-bins, body.vscode-high-contrast-light .st-bins { -
 .st-bins button, .st-bins input, .st-bins textarea { font: inherit; color: inherit; }
 .st-bins :focus-visible { outline: 2px solid var(--bn-focus); outline-offset: 2px; }
 .st-bins .bn-top { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 8px var(--bn-gutter) 7px; }
+.st-bins .bn-headbranch { flex: none; display: inline-flex; align-items: center; gap: 5px; max-width: 260px; padding: 2px 9px; border: 1px solid color-mix(in oklch, var(--av-cyan, #72e4ff) 45%, var(--bn-border)); border-radius: 999px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 12px/1.5 var(--bn-mono); color: var(--bn-ink); background: color-mix(in oklch, var(--av-cyan, #72e4ff) 7%, transparent); }
+.st-bins .bn-headbranch[hidden] { display: none; }
+.st-bins .bn-headbranch i { font-style: normal; color: var(--av-cyan, #72e4ff); }
 .st-bins .bn-crumbs { flex: 1; display: flex; align-items: center; flex-wrap: wrap; gap: 0 6px; color: var(--bn-muted); min-width: 0; overflow-wrap: anywhere; }
 .st-bins .bn-crumbs button { background: none; border: 0; padding: 4px 3px; color: inherit; cursor: pointer; border-radius: 4px; text-align: left; }
 .st-bins .bn-crumbs button:hover { background: var(--bn-surface-2); color: var(--bn-ink); }
@@ -412,7 +418,18 @@ body.vscode-high-contrast .st-bins, body.vscode-high-contrast-light .st-bins { -
 .st-bins .bn-bin.compact .bn-gist { -webkit-line-clamp: 1; font-size: 12px; }
 .st-bins .bn-bin.compact .bn-chips { display: none; }
 .st-bins .bn-bin.compact .bn-head { flex-wrap: nowrap; }
-.st-bins .bn-bin.compact .bn-head > .bn-title { flex-basis: 45%; min-width: 0; }
+/* A frame's header is one line: its cards are laid out under that line, so a badge that
+   wrapped would sit on them. The title shortens instead; the badges keep their size. */
+.st-bins .bn-bin.bn-container > .bn-head { flex-wrap: nowrap; align-items: center; }
+.st-bins .bn-bin.bn-container > .bn-head > .bn-title { -webkit-line-clamp: 1; }
+.st-bins .bn-bin.bn-container > .bn-head > .bn-badges { flex-wrap: nowrap; }
+/* In a one-line header the title wins: it keeps at least ten characters, the update badge
+   shortens with an ellipsis (its full words are its tooltip), the problem numbers stay. */
+.st-bins .bn-bin.tiny > .bn-head { flex-wrap: nowrap; align-items: center; }
+.st-bins :is(.bn-bin.compact, .bn-bin.tiny, .bn-bin.bn-container) > .bn-head > .bn-title { flex: 0 1 auto; min-width: min(10ch, 55%); }
+.st-bins :is(.bn-bin.compact, .bn-bin.tiny, .bn-bin.bn-container) > .bn-head > .bn-badges { flex: 0 1 auto; min-width: 22px; overflow: hidden; }
+.st-bins :is(.bn-bin.compact, .bn-bin.tiny, .bn-bin.bn-container) > .bn-head > .bn-badges > .bn-badge { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st-bins .bn-bin.compact .bn-head > .bn-title { flex: 0 1 auto; min-width: min(10ch, 55%); }
 .st-bins .bn-bin.compact .bn-badges { flex: 0 1 auto; min-width: 0; overflow: hidden; }
 .st-bins .bn-bin.compact .bn-br-long { display: none; }
 .st-bins .bn-data { position: absolute; box-sizing: border-box; display: flex; flex-direction: column; justify-content: center; gap: 2px; min-width: 0; overflow: hidden; padding: 6px 10px; border: 1px dashed var(--bn-border); border-radius: 10px; background: var(--bn-page); color: var(--bn-ink); font: inherit; text-align: left; z-index: 2; }
@@ -425,7 +442,7 @@ body.vscode-high-contrast .st-bins, body.vscode-high-contrast-light .st-bins { -
 .st-bins .bn-data.more { border-style: dotted; }
 .st-bins { --br-new-c: var(--vscode-gitDecoration-addedResourceForeground, var(--bn-add)); --br-changed-c: var(--vscode-gitDecoration-modifiedResourceForeground, var(--bn-stale)); }
 .st-bins .bn-toolbar { position: relative; }
-.st-bins .bn-branch-menu { position: absolute; right: 16px; top: calc(100% - 2px); z-index: 50; width: min(460px, calc(100cqi - 32px)); box-sizing: border-box; max-height: 60vh; overflow: auto; padding: 8px; background: var(--bn-surface); border: 1px solid var(--bn-border); border-radius: 6px; box-shadow: 0 8px 24px rgba(0, 0, 0, .3); }
+.st-bins .bn-branch-menu { position: absolute; left: 16px; bottom: calc(var(--tl-river, 0px) + 6px); z-index: 50; width: min(460px, calc(100cqi - 32px)); box-sizing: border-box; max-height: 60vh; overflow: auto; padding: 8px; background: var(--bn-surface); border: 1px solid var(--bn-border); border-radius: 6px; box-shadow: 0 8px 24px rgba(0, 0, 0, .3); }
 .st-bins .bn-agents-panel { position: absolute; inset: 0; z-index: 52; overflow: auto; overscroll-behavior: contain; background: var(--bn-page); }
 .st-bins .bn-agents-panel[hidden] { display: none; }
 .st-bins .bn-agents-header, .st-bins .bn-agents-body { max-width: 780px; margin-inline: auto; padding-inline: clamp(14px, 4cqi, 36px); }
@@ -453,7 +470,16 @@ body.vscode-high-contrast .st-bins, body.vscode-high-contrast-light .st-bins { -
 .st-bins .bn-branch-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 2px 4px 8px; font-size: 12.5px; }
 .st-bins .bn-branch-head select { min-width: 0; max-width: 100%; font: inherit; color: var(--bn-ink); background: var(--bn-page); border: 1px solid var(--bn-border); border-radius: 4px; padding: 3px 6px; min-height: 26px; }
 .st-bins .bn-branch-group { padding: 8px 6px 2px; }
-.st-bins .bn-branch-row { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; width: 100%; padding: 6px 8px; border: 0; border-radius: 4px; background: transparent; text-align: left; cursor: pointer; }
+.st-bins .bn-branch-row { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; width: 100%; min-width: 0; padding: 6px 8px; border: 0; border-radius: 4px; background: transparent; text-align: left; cursor: pointer; }
+.st-bins .bn-branch-row:focus-visible { outline: 2px solid var(--bn-focus); outline-offset: -2px; }
+.st-bins .bn-branch-line { display: flex; align-items: baseline; gap: 10px; width: 100%; min-width: 0; }
+.st-bins .bn-branch-line .bn-branch-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; overflow-wrap: normal; }
+.st-bins .bn-branch-ahead { flex: none; font-size: 11.5px; font-variant-numeric: tabular-nums; color: var(--br-new-c); }
+.st-bins .bn-branch-row .bn-branch-sub { display: block; width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st-bins .bn-branch-find { display: block; width: 100%; box-sizing: border-box; min-height: 30px; margin: 4px 0 2px; padding: 4px 8px; font: inherit; font-size: 12.5px; color: var(--bn-ink); background: var(--bn-page); border: 1px solid var(--bn-border); border-radius: 4px; }
+.st-bins .bn-branch-find:focus-visible { outline: 2px solid var(--bn-focus); outline-offset: -1px; }
+.st-bins .bn-branch-merged > summary { cursor: pointer; list-style-position: inside; }
+.st-bins .bn-branch-merged > summary:focus-visible { outline: 2px solid var(--bn-focus); outline-offset: -2px; border-radius: 4px; }
 .st-bins .bn-branch-row:hover:not(:disabled) { background: var(--bn-surface-2); }
 .st-bins .bn-branch-row.on { box-shadow: inset 3px 0 0 var(--br-new-c); }
 .st-bins .bn-branch-row:disabled { opacity: .55; cursor: not-allowed; }
@@ -467,12 +493,41 @@ body.vscode-high-contrast .st-bins, body.vscode-high-contrast-light .st-bins { -
 .st-bins .bn-branch-arrow, .st-bins .bn-branch-summary { color: var(--bn-muted); }
 .st-bins .bn-branch-summary { font-size: 12px; font-variant-numeric: tabular-nums; }
 .st-bins .bn-branch-bar .bn-muted { margin: 0; overflow-wrap: anywhere; }
-.st-bins .bn-branch-bar .bn-close { font-size: 16px; }
+.st-bins .bn-branch-bar .bn-close { font-size: 16px; margin-left: auto; }
+.st-bins .bn-branch-bar .bn-branch-none { flex: 1 1 240px; min-width: 0; }
 .st-bins .bn-tag { display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; padding: 1px 6px; border: 1px solid var(--bn-border); border-radius: 10px; color: var(--bn-muted); }
 .st-bins .bn-tag.on { color: var(--bn-ink); border-color: var(--bn-focus); }
 .st-bins .bn-branch-error { color: var(--bn-danger); overflow-wrap: anywhere; }
-.st-bins .bn-branch-panel { position: absolute; top: 0; right: 0; bottom: 0; z-index: 30; width: min(380px, 44%); overflow: auto; box-sizing: border-box; padding: 12px 14px 16px; background: var(--bn-surface); border-left: 1px solid var(--bn-border); box-shadow: -8px 0 24px rgba(0, 0, 0, .18); font-size: 13px; }
+.st-bins { --br-panel: min(380px, 44%); }
+.st-bins .bn-mapwrap.bn-br-docked > :is(.st-canvas2, .bn-yamori) { right: var(--br-panel); width: auto !important; }
+.st-bins .bn-branch-panel { position: absolute; top: 0; right: 0; bottom: var(--tl-river, 0px); z-index: 30; width: var(--br-panel); overflow: auto; box-sizing: border-box; padding: 12px 14px 16px; background: var(--bn-surface); border-left: 1px solid var(--bn-border); box-shadow: -8px 0 24px rgba(0, 0, 0, .18); font-size: 13px; }
 .st-bins .bn-branch-panel[hidden] { display: none; }
+.st-bins .bn-mapwrap.bn-br-docked .bn-tl-card { display: none; }
+.st-bins .bn-branch-panel .bn-branch-bar { margin: 0 0 10px; padding: 0 0 10px; border: 0; border-bottom: 1px solid var(--bn-hair); border-radius: 0; background: transparent; }
+/* Compare's panel, like the map's panel, goes under the map in a narrow pane. */
+@container (max-width: 760px) {
+  .st-bins { --br-panel: 0px; }
+  .st-bins .bn-mapwrap.bn-br-docked > :is(.st-canvas2, .bn-yamori) { bottom: calc(var(--tl-river, 0px) + (100% - var(--tl-river, 0px)) * .45); }
+  .st-bins .bn-branch-panel { top: auto; left: 0; right: 0; width: auto; height: calc((100% - var(--tl-river, 0px)) * .45); border-left: 0; border-top: 1px solid var(--bn-border); box-shadow: 0 -8px 24px rgba(0, 0, 0, .18); }
+}
+.st-bins .bn-top .bn-toolbar { flex: 1 1 420px; min-width: 0; padding: 0; margin-left: auto; flex-wrap: nowrap; }
+.st-bins .bn-top .bn-searchwrap { flex: 1 1 280px; min-width: 150px; max-width: 560px; }
+.st-bins .bn-rules-pill { flex: none; border-radius: 999px; padding-inline: 12px; white-space: nowrap; }
+/* The top bar scales: the path stays on one line (the parts between shrink to an ellipsis,
+   with the full name on hover; System and where you are stay readable), and the search and
+   tools go under it when the pane is too narrow for both, instead of squeezing the path. */
+.st-bins .bn-top { flex-wrap: wrap; row-gap: 6px; }
+.st-bins .bn-top > :is(.bn-icon-btn, .bn-headbranch, .bn-top-actions) { flex: none; }
+.st-bins .bn-top-actions { white-space: nowrap; }
+.st-bins .bn-crumbs { flex: 1 1 auto; min-width: 0; max-width: calc(100% - 130px); flex-wrap: nowrap; overflow: hidden; white-space: nowrap; overflow-wrap: normal; }
+.st-bins .bn-top .bn-toolbar-actions { flex: none; flex-wrap: nowrap; }
+.st-bins .bn-crumbs > :is(button, .now) { flex: 0 1 auto; min-width: 3.5ch; max-width: 24ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st-bins .bn-crumbs > button:first-child { flex-shrink: 0; max-width: none; }
+.st-bins .bn-crumbs > .now { flex-shrink: .2; max-width: 36ch; }
+.st-bins .bn-crumbs > .bn-sep { flex: none; }
+@container (max-width: 760px) { .st-bins .bn-rules-pill .bn-pill-label { display: none; } .st-bins .bn-rules-pill { padding-inline: 9px; } .st-bins .bn-top .bn-toolbar { flex-basis: 300px; } }
+.st-bins .bn-toolbar .bn-btn[hidden] { display: none; }
+.st-bins .bn-menu-item .bn-kicker { color: var(--bn-muted); }
 .st-bins .bn-bp-job { margin: 4px 0 8px; }
 .st-bins .bn-bp-job > summary { display: flex; align-items: baseline; gap: 8px; cursor: pointer; padding: 4px 0; }
 .st-bins .bn-bp-stage { display: flex; flex-direction: column; margin: 2px 0 6px 10px; padding-left: 10px; border-left: 1px solid var(--bn-hair); }
@@ -485,6 +540,9 @@ body.vscode-high-contrast .st-bins, body.vscode-high-contrast-light .st-bins { -
 .st-bins .bn-bp-commit code { font: 11.5px var(--bn-mono); color: var(--bn-muted); }
 .st-bins .bn-bp-commit.on { box-shadow: inset 3px 0 0 var(--bn-focus); background: var(--bn-surface-2); }
 .st-bins .bn-bp-hint { margin: 0 0 4px; font-size: 12px; }
+.st-bins .bn-bp-facts { margin: -2px 0 8px; font-size: 12px; overflow-wrap: anywhere; }
+.st-bins .bn-bp-other { margin-top: 10px; }
+.st-bins .bn-bp-other > summary { cursor: pointer; }
 .st-bins .bn-section.br-sec { box-shadow: inset 3px 0 0 var(--br-changed-c); padding-left: 10px; }
 .st-bins .bn-br-note { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 2px 0 6px; font-size: 12px; color: var(--br-changed-c); }
 .st-bins .bn-br-note code { font: 11.5px var(--bn-mono); }
@@ -493,6 +551,10 @@ body.vscode-high-contrast .st-bins, body.vscode-high-contrast-light .st-bins { -
 .st-bins .bn-bin.br-mark::after { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 3px; background: var(--br-c); pointer-events: none; }
 .st-bins .bn-bin.br-new { --br-c: var(--br-new-c); } .st-bins .bn-bin.br-changed { --br-c: var(--br-changed-c); }
 .st-bins .bn-badge.br-new, .st-bins .bn-badge.br-changed { display: inline-flex; align-items: center; gap: 4px; }
+@container (max-width: 640px) {
+  .st-bins .bn-mapwrap { --br-panel: 100%; }
+  .st-bins .bn-mapwrap.bn-br-docked > :is(.st-canvas2, .bn-yamori) { right: 0; }
+}
 .st-bins .bn-br-icon { flex: none; }
 .st-bins .bn-bin.br-dim { opacity: .5; }
 .st-bins .bn-bin.br-dim:hover, .st-bins .bn-bin.br-dim:focus-visible { opacity: 1; }
@@ -999,9 +1061,8 @@ body.vscode-high-contrast .st-bins .bn-bin.sibling { opacity: .4; }
 @container (max-width: 470px) {
   .st-bins .bn-top, .st-bins .bn-toolbar { gap: 5px; }
   .st-bins .bn-toolbar-actions { margin-left: 0; }
-  .st-bins .bn-modes .bn-btn svg, .st-bins .bn-toolbar-actions .bn-btn svg { display: none; }
+  .st-bins .bn-modes .bn-btn svg { display: none; }
   .st-bins .bn-top { flex-wrap: wrap; }
-  .st-bins .bn-branch-panel { width: min(100%, 335px); }
   .st-bins .bn-legend-body { right: auto; left: 0; }
   .st-bins .bn-hopen { margin-left: 0; }
 }
@@ -1057,33 +1118,40 @@ function createBinsView(env) {
   const icon = (path, size = 16) => env.s('svg', { width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': 1.7, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true', focusable: 'false' }, env.s('path', { d: path }));
   const tool = (action, label, path, attrs = {}) => h('button', { type: 'button', class: 'bn-btn', data: { bins: action }, ...attrs }, path ? icon(path) : undefined, label);
   const crumbs = h('nav', { class: 'bn-crumbs', 'aria-label': 'Location' });
+  // The branch checked out: the map (and its history) is of this branch.
+  const headChip = h('span', { class: 'bn-headbranch', role: 'status', hidden: true });
   const notices = h('div', { class: 'bn-notices' });
   const back = tool('back', '', 'M14 6l-6 6 6 6', { class: 'bn-btn bn-icon-btn', 'aria-label': 'Back', title: 'Back one level (Esc)' });
-  const mapButton = tool('map', 'Map', 'M4 5h6v5H4z M14 14h6v5h-6z M7 10v6h7', { 'aria-pressed': 'true', 'aria-controls': 'bn-map-canvas' });
+  // One screen (v8 U1): no view tabs. The list and Map health open from the search box's
+  // menu; while one shows, Map brings the map back.
+  const mapButton = tool('map', 'Map', 'M14 6l-6 6 6 6', { 'aria-pressed': 'true', 'aria-controls': 'bn-map-canvas', title: 'Back to the map' });
+  mapButton.hidden = true;
   const listButton = tool('list', 'List', 'M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01', { 'aria-pressed': 'false', 'aria-controls': 'bn-map-list', title: 'Browse jobs, stages and steps (L)' });
   const healthButton = tool('health', 'Map health', 'M3 12h4l3-7 4 14 3-7h4', { 'aria-pressed': 'false', 'aria-controls': 'bn-map-health' });
-  const changed = tool('changed', 'What changed', 'M4 7h16M7 12h10M10 17h4', { 'aria-pressed': 'false', title: 'Highlight bins with pending changes' });
-  const agentsButton = tool('agentsToggle', 'Agents', 'M7 3v4m10-4v4M4 8h16v11H4zM9 12v2m6-2v2', { 'aria-expanded': 'false', 'aria-haspopup': 'dialog', 'aria-controls': 'bn-agents-panel' });
+  // The gear: settings (Yamori history, your agents, your learning trail).
+  const agentsButton = tool('agentsToggle', '', 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z', { class: 'bn-btn bn-icon-btn bn-gear', 'aria-label': 'Settings', title: 'Settings: Yamori history, your agents, your learning trail', 'aria-expanded': 'false', 'aria-haspopup': 'dialog', 'aria-controls': 'bn-agents-panel' });
+  // The rules your agents follow here, for the whole repo (the panel's rules view).
+  const rulesPill = tool('rules', h('span', { class: 'bn-pill-label' }, 'Rules for agents'), 'M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6z', { class: 'bn-btn bn-rules-pill', 'aria-label': 'Rules for agents', 'aria-pressed': 'false', 'aria-controls': 'bn-side', title: 'The rules your agents follow in this project' });
   const agentsClose = tool('agentsClose', '', 'M6 6l12 12M18 6L6 18', { class: 'bn-btn bn-icon-btn', 'aria-label': 'Close agents' });
   const agentsRefresh = tool('agentsRefresh', 'Refresh', undefined, { class: 'bn-btn sm' });
   const agentsBody = h('div', { class: 'bn-agents-body' });
   const agentsPanel = h('section', { id: 'bn-agents-panel', class: 'bn-agents-panel', role: 'dialog', 'aria-labelledby': 'bn-agents-heading' },
-    h('header', { class: 'bn-agents-header' }, h('h2', { id: 'bn-agents-heading' }, 'Agent settings'), h('div', { class: 'bn-actions' }, agentsRefresh, agentsClose)), agentsBody);
+    h('header', { class: 'bn-agents-header' }, h('h2', { id: 'bn-agents-heading' }, 'Settings'), h('div', { class: 'bn-actions' }, agentsRefresh, agentsClose)), agentsBody);
   agentsPanel.hidden = true;
+  // Compare is the river of another branch: its chip in the river's label opens this list.
   const branchButton = tool('branchMenu', 'Compare', undefined, { 'aria-expanded': 'false', 'aria-haspopup': 'dialog', 'aria-controls': 'bn-branch-menu', title: 'Compare a branch or pull request' });
   const branchMenu = h('div', { id: 'bn-branch-menu', class: 'bn-branch-menu', role: 'dialog', 'aria-label': 'Compare a branch', hidden: true });
+  let branchList;
   const branchBar = h('div', { class: 'bn-branch-bar', 'aria-label': 'Branch comparison', hidden: true });
   const branchCard = h('div', { class: 'bn-file-card bn-branch-card', role: 'tooltip', hidden: true });
   const branchPanel = h('aside', { class: 'bn-branch-panel', 'aria-label': 'What the branch changes', hidden: true });
   const reset = tool('reset', '', 'M4 11a8 8 0 1 1 2 6M4 5v6h6', { class: 'bn-btn bn-icon-btn', 'aria-label': 'Reset layout', title: 'Reset saved bin positions' });
-  const search = h('input', { id: 'st-map-search', class: 'bn-search', type: 'search', role: 'combobox', placeholder: 'Find jobs, stages or steps', 'aria-label': 'Find a job, stage, or step', 'aria-autocomplete': 'list', 'aria-expanded': 'false', 'aria-controls': 'bn-map-results', autocomplete: 'off', spellcheck: 'false' });
+  const search = h('input', { id: 'st-map-search', class: 'bn-search', type: 'search', role: 'combobox', placeholder: 'Find a part or a change', 'aria-label': 'Find a part or a change; the list, Map health and suggestions are here too', 'aria-autocomplete': 'list', 'aria-expanded': 'false', 'aria-controls': 'bn-map-results', autocomplete: 'off', spellcheck: 'false' });
   const results = h('div', { id: 'bn-map-results', class: 'bn-results', role: 'listbox', 'aria-label': 'Matches', hidden: true });
   const counter = h('span', { class: 'bn-counter bn-live', 'aria-live': 'polite' });
   const searchKey = h('kbd', { class: 'bn-search-key', 'aria-hidden': 'true' }, '/');
   const searchWrap = h('div', { class: 'bn-searchwrap' }, icon('M21 21l-5-5M18 11a7 7 0 1 1-14 0 7 7 0 0 1 14 0z'), search, searchKey, counter, results);
-  const modes = h('div', { class: 'bn-modes', role: 'group', 'aria-label': 'View' }, mapButton, listButton, healthButton);
-  const actions = h('div', { class: 'bn-toolbar-actions' }, changed, branchButton, agentsButton, branchMenu);
-  const toolbar = h('div', { class: 'bn-toolbar', 'aria-label': 'Map tools' }, modes, searchWrap, actions);
+  const toolbar = h('div', { class: 'bn-toolbar', 'aria-label': 'Map tools' }, mapButton, searchWrap, h('div', { class: 'bn-toolbar-actions' }, rulesPill, agentsButton));
   const legendNew = h('span', { hidden: true }, h('i', { class: 'bn-lg br-new' }), 'New in branch');
   const legendEdited = h('span', { hidden: true }, h('i', { class: 'bn-lg br-changed' }), 'Edited in branch');
   const legend = h('details', { class: 'bn-legend' }, h('summary', { title: 'Symbols and keyboard shortcuts' }, 'Map key'),
@@ -1110,6 +1178,7 @@ function createBinsView(env) {
   const live = h('div', { class: 'bn-live', role: 'status', 'aria-live': 'polite' });
   // The card of an open file box (files around a job or stage), over the canvas.
   const fileCard = h('div', { class: 'bn-file-card', role: 'dialog', 'aria-label': 'File details', hidden: true });
+  // A tap on the empty map: with the timeline filtered, it shows every change again.
   const canvas = createCanvas({ h, s: env.s, html: true, label: 'Map of the system', minZoom: 0.15, maxZoom: 8, reducedMotion, onView, onTap: () => { if (!closeFile()) goBack(); }, onDrag, onDrop });
   canvas.el.id = 'bn-map-canvas';
   canvas.onFit = () => {
@@ -1202,8 +1271,34 @@ function createBinsView(env) {
     syncPathReview();
     send('map/pathHighlights', { req, rev: payload.rev, stamp: payload.stamp, part: node.part, stage: node.stage || '' });
   }
-  const el = h('div', { class: 'st-bins' }, notices, h('div', { class: 'bn-top' }, back, crumbs, topActions, suggestions), toolbar, branchBar, h('div', { class: 'bn-mapwrap' }, canvas.el, fileCard, branchCard, branchPanel, listBox, healthBox, insideBox, planBox, noteLayer, prediction, agentWord, agentStrip, askBox, agentsPanel), status, live);
+  // One row: back, the branch checked out, where you are, search, Rules for agents, the gear.
+  const el = h('div', { class: 'st-bins' }, notices, h('div', { class: 'bn-top' }, back, headChip, crumbs, topActions, toolbar), h('div', { class: 'bn-mapwrap' }, canvas.el, fileCard, branchCard, branchPanel, listBox, healthBox, insideBox, planBox, noteLayer, prediction, agentWord, agentStrip, askBox, agentsPanel, branchMenu), status, live);
   const announce = text => { live.textContent = text; };
+  // What coding agents did (agent-view.js): badges and geckos on the bins, an item's drill-in.
+  // Rules for agents (rules-view.js): the suggested rule, the sheet, the rules, the Undo.
+  const copyText = text => { try { void navigator.clipboard?.writeText?.(text)?.catch?.(() => {}); } catch { /* The host copies too. */ } send('agentView/copy', { text }); };
+  const rulesView = createRulesView({ h, s: env.s, send, partName: id => partOf(id)?.name || id, onChange: () => timelineView.redraw(), goTo: ts => { ui.rulesOpen = false; rulesPill.setAttribute('aria-pressed', 'false'); timelineView.at(ts); }, copy: copyText });
+  const agentView = createAgentView({ h, el, world, nodes: () => ui.nodes, partName: id => partOf(id)?.name || id, send, still: () => agentStill(), frames: GECKO_FRAMES, fit: () => canvas.onFit?.(), onChange: () => timelineView.redraw(),
+    suggestion: (suggestion, part) => rulesView.suggestionLine(suggestion, part) });
+  // The river under the map and the one panel on its right (timeline-view.js), always there.
+  const stepTotal = (part, stage) => {
+    const stages = data.sys[part]?.stages || [];
+    const total = stage ? Number(stages.find(card => card.id === stage)?.steps) : stages.reduce((n, card) => n + (Number(card.steps) || 0), 0);
+    return Number.isFinite(total) && total > 0 ? total : undefined;
+  };
+  const timelineView = createTimelineView({ h, s: env.s, el, nodes: () => ui.nodes, send, sprite: agentView.sprite, frameKeys: agentView.frameKeys, reduced: reducedMotion,
+    openVersions: (id, session, redo) => agentView.openVersions(id, session, redo), project: () => shell().repo || '', openedBefore: () => shell().openedBefore,
+    // The river took (or gave back) room: fit the map again, unless you are moving through it.
+    fit: () => { if (!ui.animating) canvas.onFit?.(); },
+    problems: () => agentView.problems(), problemRows: items => agentView.rows(items), override: () => rulesView.sheet() || (ui.rulesOpen ? rulesView.all() : undefined),
+    rules: filter => rulesView.forPart(filter), toast: () => rulesView.toast(), logsFrom: () => agentView.readFrom(),
+    stepCount: stepTotal, onTime: T => agentView.setTime(T), unfocus: () => { if (ui.path.length) goUp(0); else timelineView.focus(undefined); } });
+  // The map's focus: the part, stage or step you are in (the panel and the river follow it).
+  function focusSpec() {
+    const node = [...ui.path].reverse().find(item => item.part && ['job', 'stage', 'step'].includes(item.kind));
+    if (!node) return undefined;
+    return { part: node.part, ...(node.kind !== 'job' && node.stage ? { stage: node.stage } : {}), ...(node.kind === 'step' && node.file ? { step: { file: node.file, symbol: node.symbol || node.title } } : {}), name: partOf(node.part)?.name && node.kind === 'job' ? partOf(node.part).name : node.title };
+  }
 
   // --- the nest: each level's bins from the replies (no AI, no file reads) ---
   // Changes decided here but not yet gone from a reply built before the decision.
@@ -2592,18 +2687,6 @@ function createBinsView(env) {
   }
 
   function noteForEdge(state, edge) {
-    const choice = edge.choice;
-    const value = choice?.supplied.split('.').at(-1);
-    // In this context the lookup documents what the project's term means.
-    // The same variable name in networking or another project could mean something else.
-    if (value === 'client' && choice.scope?.subject === 'topic' && choice.scope.field === 'series' &&
-        /\bclient \(brand and skill id\)/i.test(choice.lookup?.overview || '')) {
-      return {
-        title: 'Picks which brand’s style to use',
-        comment: 'The brand tells the app which style guide to look for. It uses the brand picked for this run, or looks up the usual brand for the topic’s series.',
-        story: ['Changing the series’ brand changes its usual look. In the code, this brand choice is called “client”, and a run can set it with “' + choice.supplied + '”.'],
-      };
-    }
     const annotation = edge.annotation;
     const symbol = edge.kind === 'caller' ? edge.sites?.[0]?.symbol : edge.title;
     const words = title => spokenName(title).replace(/[^a-z0-9]/gi, '').toLowerCase();
@@ -3530,11 +3613,16 @@ function createBinsView(env) {
     crumbs.replaceChildren(...parts.flatMap((part, index) => {
       const last = index === parts.length - 1;
       const total = index === 0 ? partsList().reduce((n, item) => n + (Number(item.pending) || 0), 0) : 0;
-      const button = h(last ? 'span' : 'button', { type: last ? undefined : 'button', class: last ? 'now' : undefined, data: last ? undefined : { bins: 'crumb', depth: part.depth }, 'aria-current': last ? 'location' : undefined }, part.label,
+      const button = h(last ? 'span' : 'button', { type: last ? undefined : 'button', class: last ? 'now' : undefined, title: part.label, data: last ? undefined : { bins: 'crumb', depth: part.depth }, 'aria-current': last ? 'location' : undefined }, part.label,
         total ? h('span', { class: 'bn-badge pend bn-crumb-badge', 'aria-label': total + ' pending in the system' }, String(total)) : undefined);
       return index ? [h('span', { class: 'bn-sep', 'aria-hidden': 'true' }, '›'), button] : [button];
     }));
     back.disabled = !ui.path.length;
+    const head = st.head || {}, branchWords = head.name || (head.detached ? 'detached at ' + String(head.detached).slice(0, 7) : '');
+    headChip.hidden = !branchWords;
+    headChip.title = branchWords ? (head.name ? 'Branch ' + head.name + ' is checked out: the map and its history are of this branch.' : 'No branch is checked out (a detached checkout at ' + String(head.detached).slice(0, 7) + ').') : '';
+    headChip.setAttribute('aria-label', branchWords ? 'On branch ' + branchWords : '');
+    headChip.replaceChildren(...(branchWords ? [h('i', { 'aria-hidden': 'true' }, '⎇'), branchWords] : []));
     const waiting = partsList().reduce((n, item) => n + (Number(item.pending) || 0), 0);
     topActions.replaceChildren(...[askPill, planToggle(), ...(!ui.path.length && waiting ? [h('span', { class: 'bn-hint' }, plural(waiting, 'change') + ' pending'), scopeActions(waiting, {}) || ''] : [])].filter(Boolean));
     notices.replaceChildren(...[st.error ? h('p', { class: 'bn-notice error', role: 'alert' }, st.error) : undefined,
@@ -3768,9 +3856,8 @@ function createBinsView(env) {
     zoom.hidden = canvas.el.hidden || isLeaf(node);
     legend.hidden = zoom.hidden;
     if (legend.hidden) { legend.open = false; hideBranchCard(); }
-    changed.hidden = canvas.el.hidden || isLeaf(node);
-    branchBar.hidden = !mapVisible || !ui.branch;
-    branchPanel.hidden = !mapVisible || !ui.branchPanel || !data.branch?.files;
+    branchPanel.hidden = !mapVisible || !ui.branch;
+    dockBranch();
     if (!on) { if (insideUi.mapInside) { insideUi.mapInside = undefined; inside.reset(); } return; }
     if (insideUi.mapInside?.root !== key || insideUi.mapInside.part !== node.part) { insideUi.mapInside = { part: node.part, stage: node.stage, position: node.position, root: key, trail: [] }; inside.reset(); }
     const body = data.layers[node.part] ? inside.view(insideCtx(node)) : [h('p', { class: 'bn-muted bn-inside-wait', role: 'status' }, 'Reading the class from its code…')];
@@ -4030,6 +4117,8 @@ function createBinsView(env) {
     }
     ui.search.local = local;
     ui.search.steps = [];
+    // Changes on the river, by their subject or sentence (a click moves the line there).
+    ui.search.changes = timelineView.search(q).map(change => ({ kind: 'change', title: change.text, where: change.when, sha: change.sha, keys: [] }));
     searchReq = ++seq;
     send('map/search', { req: searchReq, q: q.slice(0, 200) });
     showResults();
@@ -4044,7 +4133,7 @@ function createBinsView(env) {
   }
   function showResults() {
     schedulePrediction();
-    const hits = ui.search.q.trim() ? [...(ui.search.local || []), ...(ui.search.steps || [])] : [];
+    const hits = ui.search.q.trim() ? [...(ui.search.local || []), ...(ui.search.steps || []), ...(ui.search.changes || [])] : [];
     ui.search.hits = hits;
     ui.search.at = Math.min(ui.search.at, Math.max(0, hits.length - 1));
     // Every bin on a hit's way down counts it.
@@ -4052,13 +4141,24 @@ function createBinsView(env) {
     for (const hit of hits) for (const key of hit.keys || []) counts.set(key, (counts.get(key) || 0) + 1);
     ui.search.counts = ui.search.q.trim() ? counts : new Map();
     counter.textContent = ui.search.q.trim() ? (hits.length ? (ui.search.at + 1) + ' of ' + hits.length : 'No match') : '';
+    // An empty search box opens a menu: the map as a list, Map health, suggestions here.
+    if (!ui.search.q.trim() && ui.search.menu) {
+      results.hidden = false;
+      search.setAttribute('aria-expanded', 'true');
+      search.removeAttribute?.('aria-activedescendant');
+      searchKey.hidden = !!search.value;
+      results.replaceChildren(...MENU.map(([action, title, where]) => h('button', { type: 'button', role: 'option', tabindex: '-1', class: 'bn-result bn-menu-item', data: { bins: action } },
+        h('span', { class: 'bn-kicker' }, 'Open'), h('span', { class: 'bn-result-title' }, title), h('span', { class: 'bn-result-where' }, where))));
+      patch(true);
+      return;
+    }
     results.hidden = !ui.search.q.trim() || !hits.length || ui.search.closed;
     search.setAttribute('aria-expanded', String(!results.hidden));
     if (results.hidden) search.removeAttribute?.('aria-activedescendant');
     else search.setAttribute('aria-activedescendant', 'bn-map-result-' + ui.search.at);
     searchKey.hidden = !!search.value;
     results.replaceChildren(...hits.map((hit, index) => h('button', { id: 'bn-map-result-' + index, type: 'button', role: 'option', tabindex: '-1', class: 'bn-result' + (index === ui.search.at ? ' on' : ''), 'aria-selected': String(index === ui.search.at), data: { bins: 'hit', index } },
-      h('span', { class: 'bn-kicker' }, hit.kind === 'job' ? 'Job' : hit.kind === 'stage' ? 'Stage' : 'Step'), h('span', { class: 'bn-result-title' }, hit.title), h('span', { class: 'bn-result-where' }, hit.where))));
+      h('span', { class: 'bn-kicker' }, hit.kind === 'job' ? 'Job' : hit.kind === 'stage' ? 'Stage' : hit.kind === 'change' ? 'Change' : 'Step'), h('span', { class: 'bn-result-title' }, hit.title), h('span', { class: 'bn-result-where' }, hit.where))));
     if (!results.hidden) results.children[ui.search.at]?.scrollIntoView?.({ block: 'nearest' });
     patch(true);
   }
@@ -4067,13 +4167,19 @@ function createBinsView(env) {
     if (!hit) return;
     ui.search.at = index; ui.search.closed = true;
     showResults();
+    if (hit.kind === 'change') { timelineView.go(hit.sha); announce('The map as it was after: ' + hit.title); return; }
     announce('Going to ' + hit.title);
     await goPath(hit.keys);
   }
+  // The search box's menu: what used to be tabs, two clicks away at most.
+  const MENU = [['list', 'The map as a list', 'Every job, stage and step (L)'], ['health', 'Map health', 'How reliable the map is'], ['suggestions', 'Suggestions', 'A path through this part']];
+  function closeMenu() { if (!ui.search.menu) return; ui.search.menu = false; showResults(); }
+  search.addEventListener('focus', () => { if (!search.value) { ui.search.menu = true; showResults(); } });
+  search.addEventListener('blur', () => setTimeout(() => { if (!results.contains?.(doc().activeElement)) closeMenu(); }, 150));
   search.addEventListener('input', () => { searchKey.hidden = !!search.value; ui.search.closed = false; ui.search.at = 0; clearTimeout(searchTimer); searchTimer = setTimeout(() => runSearch(search.value), 120); });
   search.addEventListener('keydown', event => {
     const hits = ui.search.hits;
-    if (event.key === 'Escape') { event.preventDefault?.(); event.stopPropagation?.(); if (search.value) { search.value = ''; runSearch(''); } else canvas.el.focus?.(); return; }
+    if (event.key === 'Escape') { event.preventDefault?.(); event.stopPropagation?.(); if (search.value) { search.value = ''; runSearch(''); } else { closeMenu(); canvas.el.focus?.(); } return; }
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { event.preventDefault?.(); if (hits.length) { ui.search.closed = false; ui.search.at = (ui.search.at + (event.key === 'ArrowDown' ? 1 : -1) + hits.length) % hits.length; showResults(); } return; }
     if (event.key === 'Enter') {
       event.preventDefault?.();
@@ -4180,6 +4286,7 @@ function createBinsView(env) {
     syncPathReview();
     const map = !ui.health && !ui.list && !ui.planView;
     mapButton.setAttribute('aria-pressed', String(map));
+    mapButton.hidden = map;
     healthButton.setAttribute('aria-pressed', String(!!ui.health));
     listButton.setAttribute('aria-pressed', String(!!ui.list));
     healthBox.hidden = !ui.health;
@@ -4237,24 +4344,31 @@ function createBinsView(env) {
   canvas.el.addEventListener('pointerdown', () => { stopGeckoVisit(); if (asks.open) setAsksOpen(false); });
   // A file box under the pointer lights its links (with many files, only its links show).
   // --- the Branch menu, the comparison's summary line and the commits card ---
+  // One row per branch: a pull request takes its branch's own rows, and a local branch and
+  // its origin/ copy at the same commit are one row ("same as origin/…").
+  function branchChoices(list, base) {
+    const refs = (list.refs || []).filter(ref => ref.name !== base);
+    const prs = refs.filter(ref => ref.kind === 'pr');
+    const taken = new Set(prs.flatMap(ref => [ref.name, ref.pr?.branch, 'origin/' + ref.pr?.branch]));
+    const rows = prs.map(ref => ({ ...ref })), locals = new Map();
+    for (const ref of refs.filter(item => item.kind === 'local' && !taken.has(item.name))) { const row = { ...ref }; locals.set(ref.name, row); rows.push(row); }
+    for (const ref of refs.filter(item => item.kind === 'remote' && !taken.has(item.name))) {
+      const twin = locals.get(ref.name.replace(/^[^/]+\//, ''));
+      if (twin?.sha && twin.sha === ref.sha) twin.twin = ref.name; else rows.push({ ...ref });
+    }
+    // Newest first, as git listed them (pull requests as GitHub did).
+    const order = new Map(refs.filter(ref => ref.kind !== 'pr').map((ref, index) => [ref.name, index]));
+    return [...rows.filter(row => row.kind === 'pr'), ...rows.filter(row => row.kind !== 'pr').sort((a, b) => (order.get(a.name) ?? 0) - (order.get(b.name) ?? 0))];
+  }
   function drawBranchMenu() {
     if (!ui.branchMenu) return;
     const list = data.branches;
     if (!list) { branchMenu.replaceChildren(h('p', { class: 'bn-muted', role: 'status' }, 'Reading branches…')); return; }
     if (list.error) { branchMenu.replaceChildren(h('p', { class: 'bn-notice error', role: 'alert' }, list.error)); return; }
-    const base = ui.branchBase || list.base || 'main', others = (list.refs || []).filter(ref => ref.name !== base);
-    // A pull request that merges into another branch than the default one (stacked).
-    const stacked = pr => pr.baseName && pr.baseName !== String(list.base || '').replace(/^origin\//, '');
-    const row = ref => {
-      const blocked = ref.pr && !ref.pr.fetched;
-      return h('button', { type: 'button', class: 'bn-branch-row' + (ui.branch?.ref === ref.name ? ' on' : ''), data: { bins: 'branchPick', ref: ref.name }, disabled: blocked ? true : undefined,
-        title: blocked ? 'Fetch it first (git fetch), then pick it here' : 'Show what ' + ref.name + ' adds and changes since it left ' + baseFor(ref.name).base },
-        h('span', { class: 'bn-branch-name' }, ref.pr ? '#' + ref.pr.number + ' ' + ref.pr.title : ref.name),
-        h('span', { class: 'bn-muted' }, [ref.pr ? ref.pr.branch + (stacked(ref.pr) ? ' into ' + ref.pr.baseName : '') + (ref.pr.author ? ' by ' + ref.pr.author : '') : '', ref.name === list.current ? 'checked out: includes changes not committed yet' : '',
-          !ref.pr && ref.subject ? ref.subject : '', ref.date ? ago(ref.date) : '', blocked ? 'not fetched yet' : ''].filter(Boolean).join(' · ')));
-    };
-    const group = (title, refs) => (refs.length ? [h('div', { class: 'bn-kicker bn-branch-group' }, title), ...refs.map(row)] : []);
+    const base = ui.branchBase || list.base || 'main';
+    ui.branchRows = branchChoices(list, base);
     const bases = [...new Set([list.base || 'main', ...(ui.branchBase ? [ui.branchBase] : []), ...(list.refs || []).filter(ref => ref.kind !== 'pr').map(ref => ref.name)])];
+    branchList = h('div', { class: 'bn-branch-list' });
     branchMenu.replaceChildren(...[
       h('div', { class: 'bn-branch-head' }, h('label', { for: 'bn-branch-base' }, 'Compare with'),
         h('select', { id: 'bn-branch-base', data: { branchbase: '1' }, title: 'Automatic: a pull request is compared with the branch it merges into, like GitHub; anything else with ' + (list.base || 'main') },
@@ -4263,15 +4377,77 @@ function createBinsView(env) {
         h('span', { class: 'bn-spacer' }), ui.branch ? h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'branchClear' } }, 'Stop comparing') : undefined),
       list.current && list.current !== base ? h('button', { type: 'button', class: 'bn-branch-row bn-branch-follow' + (ui.branch?.follow ? ' on' : ''), data: { bins: 'branchFollow' }, title: 'Compare the branch you have checked out, and switch when you check out another' },
         h('span', { class: 'bn-branch-name' }, 'Follow your checked-out branch'), h('span', { class: 'bn-muted' }, 'Now ' + list.current + ' · switches when you check out another branch · includes changes not committed yet')) : undefined,
-      ...group('Pull requests', others.filter(ref => ref.kind === 'pr')),
-      ...group('Branches', others.filter(ref => ref.kind === 'local')),
-      ...group('Remote branches', others.filter(ref => ref.kind === 'remote')),
-      others.length ? undefined : h('p', { class: 'bn-muted' }, 'No other branch to compare yet.')].filter(Boolean));
+      // Many branches: find one by its name, its pull request, its last commit or who made it.
+      ui.branchRows.length > 8 ? h('input', { type: 'search', class: 'bn-branch-find', data: { branchfind: '1' }, value: ui.branchFind || '', placeholder: 'Find a branch or pull request', 'aria-label': 'Find a branch or pull request', autocomplete: 'off', spellcheck: 'false' }) : undefined,
+      branchList].filter(Boolean));
+    drawBranchList();
+  }
+  // The rows, in groups. Each says how many commits it has that its base lacks; those with
+  // none (everything on them is already in the base) fold away at the end.
+  function drawBranchList() {
+    const list = data.branches, rows = ui.branchRows || [];
+    if (!list || !branchList) return;
+    const versus = list.against || list.base || 'main';
+    // A pull request that merges into another branch than the default one (stacked).
+    const stacked = pr => pr.baseName && pr.baseName !== String(list.base || '').replace(/^origin\//, '');
+    const needle = String(ui.branchFind || '').trim().toLowerCase();
+    const hit = ref => !needle || [ref.name, ref.twin, ref.subject, ref.pr && '#' + ref.pr.number, ref.pr?.title, ref.pr?.branch, ref.pr?.author].some(value => value && String(value).toLowerCase().includes(needle));
+    const row = ref => {
+      const blocked = ref.pr && !ref.pr.fetched, against = baseFor(ref.name).base, ahead = typeof ref.ahead === 'number' && ref.ahead > 0;
+      const sub = [ref.pr ? ref.pr.branch + (stacked(ref.pr) ? ' into ' + ref.pr.baseName : '') + (ref.pr.author ? ' by ' + ref.pr.author : '') : '', ref.name === list.current ? 'checked out: includes changes not committed yet' : '',
+        !ref.pr && ref.subject ? ref.subject : '', ref.date ? ago(ref.date) : '', ref.twin ? 'same as ' + ref.twin : '', blocked ? 'not fetched yet' : ''].filter(Boolean).join(' · ');
+      const counts = typeof ref.ahead === 'number' ? plural(ref.ahead, 'commit') + ' that ' + against + ' does not have' + (ref.behind ? '; ' + against + ' has ' + plural(ref.behind, 'commit') + ' it does not' : '') : '';
+      return h('button', { type: 'button', class: 'bn-branch-row' + (ui.branch?.ref === ref.name ? ' on' : ''), data: { bins: 'branchPick', ref: ref.name }, disabled: blocked ? true : undefined,
+        title: blocked ? 'Fetch it first (git fetch), then pick it here' : ['Show what ' + ref.name + ' adds and changes since it left ' + against, counts, sub].filter(Boolean).join('\n') },
+        h('span', { class: 'bn-branch-line' }, h('span', { class: 'bn-branch-name' }, ref.pr ? '#' + ref.pr.number + ' ' + ref.pr.title : ref.name),
+          ahead ? h('span', { class: 'bn-branch-ahead' }, plural(ref.ahead, 'commit')) : undefined),
+        sub ? h('span', { class: 'bn-muted bn-branch-sub' }, sub) : undefined);
+    };
+    const group = (title, refs) => (refs.length ? [h('div', { class: 'bn-kicker bn-branch-group' }, title), ...refs.map(row)] : []);
+    const found = rows.filter(hit), merged = ref => ref.kind !== 'pr' && ref.ahead === 0 && ref.name !== list.current;
+    const done = found.filter(merged), open = found.filter(ref => !merged(ref));
+    branchList.replaceChildren(...[
+      ...group('Pull requests', open.filter(ref => ref.kind === 'pr')),
+      ...group('Branches', open.filter(ref => ref.kind === 'local')),
+      ...group('Remote branches', open.filter(ref => ref.kind === 'remote')),
+      done.length ? h('details', { class: 'bn-branch-merged', open: needle ? true : undefined },
+        h('summary', { class: 'bn-kicker bn-branch-group', title: 'Every commit on these is already in ' + versus + ': nothing to compare' }, 'Already in ' + versus + ' · ' + done.length), ...done.map(row)) : undefined,
+      !rows.length ? h('p', { class: 'bn-muted' }, 'No other branch to compare yet.')
+        : !found.length ? h('p', { class: 'bn-muted', role: 'status' }, 'No branch or pull request matches “' + ui.branchFind.trim() + '”.') : undefined].filter(Boolean));
   }
   function toggleBranchMenu(on = !ui.branchMenu) {
     if (on) toggleAgents(false, false);
     ui.branchMenu = on; branchMenu.hidden = !on; branchButton.setAttribute('aria-expanded', String(on));
-    if (on) { want('branches'); drawBranchMenu(); branchMenu.querySelector?.('button, select')?.focus?.({ preventScroll: true }); }
+    if (!on) ui.branchFind = '';
+    if (on) { want('branches', ui.branchBase ? { against: ui.branchBase } : {}); drawBranchMenu(); (branchMenu.querySelector?.('.bn-branch-find') || branchMenu.querySelector?.('button, select'))?.focus?.({ preventScroll: true }); }
+  }
+  // The menu by keyboard: in the find field Enter picks the first match, Down goes to the
+  // rows and Escape clears it first; on the rows Up and Down move between them.
+  function branchKey(event) {
+    const target = event.target;
+    if (!branchMenu.contains?.(target)) return false;
+    const shut = row => { const box = row.closest?.('.bn-branch-merged'); return !!box && !box.open; };
+    const rows = () => [...(branchMenu.querySelectorAll?.('.bn-branch-row') || [])].filter(row => !row.disabled && !shut(row));
+    const listed = () => rows().filter(row => row.dataset?.ref);
+    if (target.dataset?.branchfind) {
+      if (event.key === 'Enter') { event.preventDefault?.(); const first = listed()[0]; if (first) pickBranch(first.dataset.ref); return true; }
+      if (event.key === 'ArrowDown') { event.preventDefault?.(); listed()[0]?.focus?.(); return true; }
+      if (event.key === 'Escape' && target.value) { event.preventDefault?.(); event.stopPropagation?.(); target.value = ''; ui.branchFind = ''; drawBranchList(); return true; }
+      return false;
+    }
+    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return false;
+    const all = rows(), at = all.indexOf(target);
+    if (at < 0) return false;
+    event.preventDefault?.();
+    const next = all[at + (event.key === 'ArrowDown' ? 1 : -1)];
+    if (next) next.focus?.(); else if (event.key === 'ArrowUp') branchMenu.querySelector?.('.bn-branch-find')?.focus?.();
+    return true;
+  }
+  // The counts again, against a base you chose (or the default one).
+  function askBranches() {
+    const key = keyOf('branches'), req = ++seq;
+    latest[key] = req; inflight[key] = data.rev;
+    send('map/branches', { req, ...(ui.branchBase ? { against: ui.branchBase } : {}) });
   }
 
   function agentPreferences(scope) {
@@ -4371,17 +4547,42 @@ function createBinsView(env) {
       result?.connections ? section('Canvas note activity', connectionAgentStatus(result.connections),
         rows(row('Source files checked', `${result.connections.checkedFiles} of ${result.connections.eligibleFiles} supported files`),
           row('Canvas notes', connectionNoteStatus(result.connections)))) : undefined,
+      result?.history ? historySection(result.history, section, rows, row, locked) : undefined,
+      // Rules for agents: which agents read the file.
+      section('Rules for agents', 'Kept in a marked block of AGENTS.md, at the root of this repo.', ...rulesView.settingsLine()),
       section('Runs without AI', 'Rules and Value flow trace the source locally.'),
     ].filter(Boolean));
   }
 
-  function refreshAgents(fresh = false, save) {
+  // Yamori history: its disk use, and Delete (a second click confirms; the files stay as they are).
+  function historySection(info, section, rows, row, locked) {
+    const bytes = Number(info.bytes) || 0;
+    const size = bytes < 1024 * 1024 ? Math.max(1, Math.round(bytes / 1024)) + ' KB' : (bytes / 1024 / 1024).toFixed(1) + ' MB';
+    const confirm = ui.historyConfirm && bytes > 0;
+    const count = info.snapshots + (info.snapshots === 1 ? ' snapshot' : ' snapshots');
+    // Fast mode: the snapshots share the project's .git objects, so their size is not theirs alone.
+    const fast = info.mode === 'fast';
+    return section('Yamori history', 'Snapshots of this project after each agent turn, on this computer, outside your branches.',
+      rows(
+        row('Kept in', fast ? "This project's .git, under refs/yamori/ (fast mode)" : "Yamori's own repo in ~/.yamori/history"),
+        row('Disk use', fast ? (info.snapshots ? count + " · stored with this project's .git objects" : 'None yet') : bytes ? size + ' · ' + count : 'None yet'),
+      ),
+      fast ? h('p', { class: 'bn-agents-message' }, 'git push, --all and --tags leave refs/yamori/ out. git push --mirror and some backup tools copy it.') : undefined,
+      info.note ? h('p', { class: 'bn-agents-message' }, info.note) : undefined,
+      h('div', { class: 'bn-agents-actions' }, ...[
+        confirm ? h('p', { class: 'bn-agents-message' }, 'This deletes every snapshot of this project. Your files stay as they are.') : undefined,
+        confirm ? h('button', { type: 'button', class: 'bn-btn', data: { bins: 'historyKeep' } }, 'Keep it') : undefined,
+        h('button', { type: 'button', class: 'bn-btn', data: { bins: 'historyDelete' }, disabled: locked || !bytes }, confirm ? 'Delete for good' : 'Delete history for this project'),
+      ].filter(Boolean)));
+  }
+
+  function refreshAgents(fresh = false, save, extra = {}) {
     if (ui.agentsReq) return;
     ui.agentsReq = ++seq;
     ui.agentNotice = undefined;
     ui.agentSaving = save?.scope;
     drawAgents();
-    send('map/agents', { req: ui.agentsReq, fresh, ...(save ? { save } : {}) });
+    send('map/agents', { req: ui.agentsReq, fresh, ...(save ? { save } : {}), ...extra });
   }
 
   function toggleAgents(on = agentsPanel.hidden, focus = true) {
@@ -4419,6 +4620,8 @@ function createBinsView(env) {
     ui.branchCommit = undefined;
     data.branch = { loading: true, ref, base: ui.branch.base };
     rememberBranch({ ref, base: ui.branch.base, follow, chosen: !!choice.chosen });
+    ui.branchPanel = true;
+    timelineView.setRef(ref, data.branches?.current);
     toggleBranchMenu(false); askBranch(); drawBranchBar(); draw();
     announce('Comparing ' + ref + ' with ' + ui.branch.base + (follow ? ', following your checkout.' : '.'));
   }
@@ -4426,7 +4629,9 @@ function createBinsView(env) {
     const current = data.branches?.current;
     if (current) pickBranch(current, { follow: true });
   }
-  function clearBranch() { ui.branch = undefined; ui.branchCommit = undefined; ui.branchPanel = false; data.branch = undefined; rememberBranch(undefined); hideBranchCard(); toggleBranchMenu(false); drawBranchBar(); draw(); announce('Stopped comparing branches.'); }
+  function clearBranch() { ui.branch = undefined; ui.branchCommit = undefined; ui.branchPanel = false; data.branch = undefined; rememberBranch(undefined); hideBranchCard(); toggleBranchMenu(false); timelineView.setRef(undefined); drawBranchBar(); draw(); announce('Stopped comparing branches.'); }
+  // The map's right side holds one panel: Compare's changes take its place while you compare
+  // (the river shows that branch), and the panel comes back when you stop.
   // After a reload: the comparison you had, or following your checkout again.
   function restoreBranch() {
     const saved = webState.get()?.bins?.branch;
@@ -4458,42 +4663,65 @@ function createBinsView(env) {
     if (/\.(json|ya?ml|toml|ini|cfg|lock|env|csv|tsv|svg|png|jpe?g|gif)$/.test(name) || /(^|\/)(\.[^/]+|dockerfile|makefile)$/.test(name)) return 'config';
     return '';
   }
-  function drawBranchBar() {
+  // The jobs whose steps the branch changes, by name ("in Billing and Invoices"), or that it
+  // changes nothing on the map (once every job's steps are read).
+  function branchWhere() {
+    const parts = partsList(), touched = parts.filter(part => data.steps[part.id] && branchSteps({ kind: 'job', part: part.id }).length).map(part => part.name || part.id);
+    if (!touched.length) return parts.length && parts.every(part => data.steps[part.id]) ? 'nothing on the map' : '';
+    return 'in ' + (touched.length > 3 ? touched.slice(0, 2).join(', ') + ' +' + (touched.length - 2) : touched.length === 2 ? touched.join(' and ') : touched.join(', '));
+  }
+  // Compare's side panel docks like the agents' panel: the canvas ends where it starts and the
+  // map fits the space left, so no bin hides behind it.
+  function dockBranch() {
+    const wrap = branchPanel.parentNode, show = !branchPanel.hidden;
+    if (!wrap?.classList || wrap.classList.contains('bn-br-docked') === show) return;
+    wrap.classList.toggle('bn-br-docked', show);
+    setTimeout(() => canvas.onFit?.(), 160);
+  }
+  function drawBranchBar() { drawBranchBarOnly(); dockBranch(); }
+  // The comparison's summary heads Compare's panel (no bar over the map).
+  function drawBranchBarOnly() {
     const b = data.branch;
-    branchBar.hidden = !ui.branch || !!ui.health || !!ui.list || !!ui.planView;
+    branchBar.hidden = false;
     legendNew.hidden = legendEdited.hidden = !b?.files;
-    branchButton.classList.toggle('comparing', !!ui.branch);
-    branchButton.replaceChildren(branchIcon(), 'Compare');
-    if (!ui.branch) { branchPanel.hidden = true; return; }
+    branchPanel.hidden = !ui.branch || !!ui.health || !!ui.list || !!ui.planView;
+    branchPanel.id = 'bn-branch-panel';
+    if (!ui.branch) return;
     const close = h('button', { type: 'button', class: 'bn-btn sm bn-close', data: { bins: 'branchClear' }, 'aria-label': 'Stop comparing', title: 'Stop comparing' }, '×');
     const pair = h('span', { class: 'bn-branch-pair' }, branchIcon(), h('b', { class: 'bn-branch-ref' }, ui.branch.ref), h('span', { class: 'bn-branch-arrow' }, 'into'), h('b', { class: 'bn-branch-ref' }, ui.branch.base),
       ui.branch.pr ? h('span', { class: 'bn-muted', title: 'Pull request #' + ui.branch.pr + ' merges into ' + ui.branch.base + ', so it is compared with that branch, as on GitHub' }, '(PR #' + ui.branch.pr + '\'s base)') : undefined,
       ui.branch.unfetched ? h('span', { class: 'bn-branch-error', title: 'Run git fetch, then pick the branch again' }, '(PR #' + ui.branch.unfetched.number + ' merges into ' + ui.branch.unfetched.base + ', not fetched yet)') : undefined);
-    if (!b || b.loading) { branchBar.replaceChildren(pair, h('span', { class: 'bn-muted', role: 'status' }, 'Comparing…'), h('span', { class: 'bn-spacer' }), close); branchPanel.hidden = true; return; }
-    if (b.error) { branchBar.replaceChildren(pair, h('span', { class: 'bn-branch-error' }, b.error), h('span', { class: 'bn-spacer' }), close); branchPanel.hidden = true; return; }
-    const { added, changed, uncommitted } = branchCounts();
-    branchBar.replaceChildren(...[pair,
-      ui.branch.follow ? h('span', { class: 'bn-tag', title: 'Switches when you check out another branch' }, 'following checkout') : undefined,
-      h('span', { class: 'bn-branch-summary', title: [plural(b.commits?.length || 0, 'commit'), plural(changed, 'function') + ' edited', added + ' new', uncommitted ? 'includes changes not committed yet' : ''].filter(Boolean).join(' · ') }, [plural(b.commits?.length || 0, 'commit'), changed ? changed + ' edited' : '', added ? added + ' new' : '', uncommitted ? 'incl. uncommitted' : ''].filter(Boolean).join(' · ')),
+    if (!b || b.loading) { branchBar.replaceChildren(pair, h('span', { class: 'bn-muted', role: 'status' }, 'Comparing…'), h('span', { class: 'bn-spacer' }), close); branchPanel.replaceChildren(branchBar); return; }
+    if (b.error) { branchBar.replaceChildren(pair, h('span', { class: 'bn-branch-error' }, b.error), h('span', { class: 'bn-spacer' }), close); branchPanel.replaceChildren(branchBar); return; }
+    const follow = ui.branch.follow ? h('span', { class: 'bn-tag', title: 'Switches when you check out another branch' }, 'following checkout') : undefined;
+    // Every commit already in the base, nothing uncommitted: said plainly, no lists to open.
+    if (!b.commits?.length && !b.files?.length) {
+      branchBar.replaceChildren(...[pair, follow, h('span', { class: 'bn-branch-summary bn-branch-none', role: 'status' }, 'Nothing to compare: ' + b.base + ' already has everything on ' + b.ref + '.'), h('span', { class: 'bn-spacer' }), close].filter(Boolean));
+      branchPanel.replaceChildren(branchBar);
+      return;
+    }
+    const { added, changed, uncommitted } = branchCounts(), where = branchWhere();
+    branchBar.replaceChildren(...[pair, follow,
+      h('span', { class: 'bn-branch-summary', title: [plural(b.commits?.length || 0, 'commit'), plural(changed, 'function') + ' edited', added + ' new', uncommitted ? 'includes changes not committed yet' : '', where, b.behind ? b.base + ' is ' + plural(b.behind, 'commit') + ' ahead of it' : ''].filter(Boolean).join(' · ') },
+        [plural(b.commits?.length || 0, 'commit'), changed ? changed + ' edited' : '', added ? added + ' new' : '', uncommitted ? 'incl. uncommitted' : '', where].filter(Boolean).join(' · ')),
       ui.branchCommit ? h('span', { class: 'bn-tag on' }, 'Only ', h('code', {}, ui.branchCommit), h('button', { type: 'button', class: 'bn-link', data: { bins: 'branchCommit', short: '' } }, 'show all')) : undefined,
       h('span', { class: 'bn-spacer' }),
-      h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'branchPanel' }, 'aria-pressed': String(!!ui.branchPanel), 'aria-controls': 'bn-branch-panel' }, ui.branchPanel ? 'Hide changes' : 'Show changes'),
       close].filter(Boolean));
     drawBranchPanel();
   }
   // What the branch changes, as lists: on the map (by job and stage, a click goes there),
   // its commits (a click shows only what one touched), and what is not on the map.
   function drawBranchPanel() {
-    const b = data.branch, show = !!(ui.branch && ui.branchPanel && b?.files);
-    branchPanel.hidden = !show || !!ui.health || !!ui.list || !!ui.planView;
-    branchPanel.id = 'bn-branch-panel';
+    const b = data.branch, show = !!(ui.branch && b?.files);
     if (!show) return;
     const tag = state => h('span', { class: 'bn-badge br-' + state }, state === 'new' ? 'new' : 'edited');
     const go = (keys, label, extra) => h('button', { type: 'button', class: 'bn-bp-row', data: { bins: 'branchGo', path: JSON.stringify(keys) } }, label, extra);
     const jobs = partsList().map(part => {
       const payload = data.steps[part.id];
       if (!payload) return undefined;
-      const stages = (data.sys[part.id]?.stages || []).map(stage => {
+      // The job's stages as its own map has them, else as its card on the System map has them
+      // (a job not opened yet), so the list agrees with the marks.
+      const stages = (data.sys[part.id]?.stages || part.stages || Object.keys(payload.stages || {}).map(id => ({ id, name: id }))).map(stage => {
         const marked = (payload.stages?.[stage.id] || []).map(row => ({ row, mark: stepBranch({ file: payload.files[row.f], symbol: row.symbol, lines: row.line_start ? [row.line_start] : undefined }) })).filter(entry => entry.mark);
         return marked.length ? { stage, marked } : undefined;
       }).filter(Boolean);
@@ -4510,13 +4738,24 @@ function createBinsView(env) {
       h('span', {}, h('code', {}, commit.short), ' ', h('b', {}, commit.subject)), h('span', { class: 'bn-muted' }, [commit.author, commit.date ? ago(commit.date) : ''].filter(Boolean).join(' · '))));
     const off = [...offMap.map(file => h('button', { type: 'button', class: 'bn-bp-row', data: { bins: 'jump', file: file.path, line: 1, end: '' }, title: commitsLine(file.commits) }, h('span', { class: 'bn-bp-step mono' }, file.path), file.status === 'A' ? tag('new') : tag('changed'))),
       ...newOff.map(({ file, def }) => h('button', { type: 'button', class: 'bn-bp-row', data: { bins: 'jump', file: file.path, line: def.start, end: def.end }, title: commitsLine(def.commits) }, h('span', { class: 'bn-bp-step mono' }, def.name + '() · ' + file.path.split('/').pop()), tag('new')))];
+    // Who made it, since when, and how far its base has moved on since it left.
+    const authors = [...new Set((b.commits || []).map(commit => commit.author).filter(Boolean))], first = b.commits?.at(-1)?.date;
+    const facts = [b.commits?.length ? plural(b.commits.length, 'commit') + (authors.length ? ' by ' + (authors.length > 2 ? authors.slice(0, 2).join(', ') + ' +' + (authors.length - 2) : authors.join(' and ')) : '') : '',
+      first ? 'started ' + ago(first) : '', b.behind ? b.base + ' is ' + plural(b.behind, 'commit') + ' ahead of it' : ''].filter(Boolean).join(' · ');
+    // Docs, tests and config: never on the map, listed apart so each opens.
+    const kinds = ['docs', 'tests', 'config'].map(kind => [kind, offOther.filter(file => notMapKind(file.path) === kind).length]).filter(([, n]) => n);
     branchPanel.replaceChildren(...[
-      h('div', { class: 'bn-fc-head' }, h('b', {}, 'What ' + b.ref + ' changes'), h('button', { type: 'button', class: 'bn-fc-x', data: { bins: 'branchPanel' }, 'aria-label': 'Hide changes' }, '×')),
+      branchBar,
+      h('div', { class: 'bn-fc-head' }, h('b', {}, 'What ' + b.ref + ' changes')),
+      facts ? h('p', { class: 'bn-muted bn-bp-facts' }, facts) : undefined,
       h('div', { class: 'bn-fc-sec' }, 'On the map'), ...onMap,
       commits.length ? h('div', { class: 'bn-fc-sec' }, 'Commits · newest first') : undefined,
       commits.length ? h('p', { class: 'bn-muted bn-bp-hint' }, 'Pick one to see only what it touched.') : undefined, ...commits,
       off.length ? h('div', { class: 'bn-fc-sec' }, 'Not on the map yet · ' + off.length) : undefined, ...off.slice(0, 40),
-      offOther.length ? h('p', { class: 'bn-muted bn-bp-hint', title: offOther.map(file => file.path).join('\n') }, 'Also changed, not part of the map: ' + ['docs', 'tests', 'config'].map(kind => [kind, offOther.filter(file => notMapKind(file.path) === kind).length]).filter(([, n]) => n).map(([kind, n]) => n + ' ' + (n === 1 ? kind.replace(/s$/, '') : kind)).join(', ') + '.') : undefined].filter(Boolean));
+      offOther.length ? h('details', { class: 'bn-bp-other' },
+        h('summary', { class: 'bn-muted bn-bp-hint' }, 'Also changed, not part of the map: ' + kinds.map(([kind, n]) => n + ' ' + (n === 1 ? kind.replace(/s$/, '') : kind)).join(', ') + '.'),
+        ...offOther.slice(0, 60).map(file => h('button', { type: 'button', class: 'bn-bp-row', data: { bins: 'jump', file: file.path, line: 1, end: '' }, title: commitsLine(file.commits) }, h('span', { class: 'bn-bp-step mono' }, file.path), file.status === 'A' ? tag('new') : tag('changed'))),
+        offOther.length > 60 ? h('span', { class: 'bn-muted' }, '+' + (offOther.length - 60) + ' more') : undefined) : undefined].filter(Boolean));
   }
   // The commits behind a marked bin: on hover or keyboard focus, beside it.
   const itemOfBin = key => (ui.frame?.frame?.layout.kids || []).find(kid => kid.item.key === key)?.item || (ui.frame?.frame?.node?.key === key ? ui.frame.frame.item || ui.frame.frame.node : undefined);
@@ -4559,6 +4798,7 @@ function createBinsView(env) {
     if (event.target?.dataset?.agentSetting) { editAgentSetting(event.target); return; }
     if (!event.target?.dataset?.branchbase) return;
     ui.branchBase = event.target.value || undefined;
+    askBranches();
     if (ui.branch) pickBranch(ui.branch.ref); else drawBranchMenu();
   });
   el.addEventListener('submit', event => {
@@ -4608,9 +4848,9 @@ function createBinsView(env) {
       else if (what === 'asksToggle') setAsksOpen(!asks.open);
       else if (what === 'question') settleAsk(Number(target.dataset.id), target.dataset.action, target.closest?.('.bn-ask'));
       else if (what === 'agentEarlier') { agent.earlierOpen = !agent.earlierOpen; if (agent.now) agentStrip.replaceChildren(...agentStripEl(agent.now)); }
-      else if (what === 'changed') { ui.changedOnly = !ui.changedOnly; changed.setAttribute('aria-pressed', String(ui.changedOnly)); patch(true); announce(ui.changedOnly ? 'Showing what changed; other bins are dimmed' : 'Showing every bin'); }
-      else if (what === 'suggestions') showSuggestions();
-      else if (what === 'predictionClose') { endPrediction(); suggestions.focus?.({ preventScroll: true }); }
+      else if (what === 'suggestions') { closeMenu(); showSuggestions(); }
+      else if (what === 'predictionClose') { endPrediction(); search.focus?.({ preventScroll: true }); }
+      else if (what === 'rules') { ui.rulesOpen = !ui.rulesOpen; rulesPill.setAttribute('aria-pressed', String(!!ui.rulesOpen)); if (ui.rulesOpen) rulesView.request(); timelineView.redraw(); announce(ui.rulesOpen ? 'Showing the rules for agents' : 'Showing what needs your attention'); }
       else if (what === 'predictionFollow') void followPrediction();
       else if (what === 'jump') peek(target.dataset.file, target.dataset.line, target.dataset.end);
       else if (what === 'file') { if (!canvas.justDropped()) toggleFileCard(target.dataset.id); }
@@ -4729,8 +4969,8 @@ function createBinsView(env) {
         else send('refreshPart', { part: target.dataset.part });
         announce('Updating the map from the changed code');
       }
-      else if (what === 'list') toggleList();
-      else if (what === 'health') toggleHealth();
+      else if (what === 'list') { closeMenu(); toggleList(); }
+      else if (what === 'health') { closeMenu(); toggleHealth(); }
       else if (what === 'learningMark') trackLearning('mark');
       else if (what === 'learningClear') send('map/learning', { req: ++seq, action: 'clear' });
       else if (what === 'learningOpen') {
@@ -4745,10 +4985,12 @@ function createBinsView(env) {
       else if (what === 'agentsToggle') toggleAgents();
       else if (what === 'agentsClose') toggleAgents(false);
       else if (what === 'agentsRefresh') refreshAgents(true);
+      else if (what === 'historyDelete') { if (ui.historyConfirm) { ui.historyConfirm = false; refreshAgents(false, undefined, { deleteHistory: true }); } else { ui.historyConfirm = true; drawAgents(); } }
+      else if (what === 'historyKeep') { ui.historyConfirm = false; drawAgents(); }
       else if (what === 'branchMenu') toggleBranchMenu();
       else if (what === 'branchPick') pickBranch(target.dataset.ref);
       else if (what === 'branchClear') clearBranch();
-      else if (what === 'branchPanel') { ui.branchPanel = !ui.branchPanel; drawBranchBar(); }
+      else if (what === 'branchPanel') { ui.branchPanel = true; drawBranchBar(); }
       else if (what === 'branchFollow') followCheckout();
       else if (what === 'branchCommit') { ui.branchCommit = target.dataset.short && ui.branchCommit !== target.dataset.short ? target.dataset.short : undefined; drawBranchBar(); draw(); }
       else if (what === 'branchGo') { try { void goPath(JSON.parse(target.dataset.path)); } catch { /* A path the map no longer has. */ } }
@@ -4825,6 +5067,7 @@ function createBinsView(env) {
   }, true);
   el.addEventListener('input', event => {
     if (event.target?.id === 'bn-agent-model') { editAgentSetting(event.target); return; }
+    if (event.target?.dataset?.branchfind) { ui.branchFind = event.target.value; drawBranchList(); return; }
     if (event.target?.dataset?.valueSearch) { filterValues(event.target); return; }
     if (event.target?.dataset?.logicfilter) filterLogicRules(event.target);
     if (event.target?.dataset?.logicintent && ui.logicDraft) {
@@ -4868,7 +5111,8 @@ function createBinsView(env) {
       if (event.key === 'Escape') { event.preventDefault?.(); ui.describeEdit = undefined; ui.describeDraft = undefined; draw(); return; }
     }
     if (!agentsPanel.hidden && event.key === 'Escape') { event.preventDefault?.(); toggleAgents(false); return; }
-    if (ui.branchMenu && event.key === 'Escape') { event.preventDefault?.(); toggleBranchMenu(false); branchButton.focus?.(); return; }
+    if (ui.branchMenu && branchKey(event)) return;
+    if (ui.branchMenu && event.key === 'Escape') { event.preventDefault?.(); toggleBranchMenu(false); el.querySelector?.('.bn-tl-branchbtn')?.focus?.(); return; }
     if (event.key === 'Escape' && !notePin.hidden && !noteLayer.hidden && event.target?.closest?.('.bn-yamori')) {
       event.preventDefault?.();
       const state = noteState();
@@ -4981,6 +5225,15 @@ function createBinsView(env) {
       }
     };
     walk(world);
+    agentView.apply();
+    // The river is always under the map (once the map is there), following your focus.
+    if (!timelineView.open && (data.parts || Object.keys(data.sys).length)) timelineView.toggle(true);
+    const spec = focusSpec();
+    // A part in focus: its rules read again (a hand edit in AGENTS.md shows).
+    if (spec?.part && spec.part !== ui.rulesPart) rulesView.request();
+    ui.rulesPart = spec?.part;
+    timelineView.focus(spec);
+    timelineView.redraw();
   }
   function agentQuiet() {
     clearTimeout(agent.timer);
@@ -5209,6 +5462,7 @@ function createBinsView(env) {
         ui.agentSaving = undefined;
         if (!message.error) ui.agents = message;
         if (message.saved && ui.agentDraft) delete ui.agentDraft[message.saved];
+        if (message.history && !message.history.bytes) ui.historyConfirm = false;
         ui.agentNotice = message.error ? 'Couldn’t check agent status. Try Refresh.' : message.saveError
           || (message.saved === 'local' ? 'Yamori’s defaults saved.' : message.saved === 'pseudocode' ? 'Pseudocode settings saved.' : undefined);
         drawAgents();
@@ -5345,6 +5599,14 @@ function createBinsView(env) {
       }
       if (kind === 'layoutReset') { resetLayout({ quiet: true }); return; }
       if (kind === 'activity') { onAgentActivity(message.activity); return; }
+      if (kind === 'agentView') { agentView.update(message.agentView); return; }
+      if (kind === 'agentVersions') { agentView.versions(message.view); return; }
+      if (kind === 'agentDiff') { agentView.diff(message.diff); return; }
+      if (kind === 'problemAnswer') { agentView.answer(message.answer); return; }
+      if (kind === 'rules') { rulesView.update(message); return; }
+      if (kind === 'timeline') { timelineView.page(message); return; }
+      if (kind === 'timelineCards') { timelineView.cards(message); return; }
+      if (kind === 'timelineDigest') { timelineView.digest(message); return; }
       const key = keyOf(kind === 'open' ? 'system' : kind, message);
       if (message.req && latest[key] && message.req < latest[key]) return;
       delete inflight[key];
@@ -5383,4 +5645,4 @@ function createBinsView(env) {
   };
 }
 
-module.exports = { createBinsView, BINS_STYLE };
+module.exports = { createBinsView, BINS_STYLE: BINS_STYLE + AGENT_VIEW_STYLE + TIMELINE_STYLE + RULES_STYLE };

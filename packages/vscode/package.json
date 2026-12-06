@@ -523,6 +523,39 @@
           "scope": "machine",
           "description": "Tool steps per attempt for Yamori."
         },
+        "yamori.agentWatch.enabled": {
+          "type": "boolean",
+          "default": false,
+          "scope": "machine",
+          "description": "Read this machine's Claude Code and Codex session logs for every trusted repo you open, to show on the map what your agents changed. Off by default: Yamori asks once per repo instead. Logs are read on this machine; while the agents panel on the map is open, your own AI CLI (the one the map uses) gets the requests and changes of each session to put them in plain words."
+        },
+        "yamori.agentWatch.agents": {
+          "type": "array",
+          "items": { "type": "string", "enum": ["claude", "codex"] },
+          "default": ["claude", "codex"],
+          "uniqueItems": true,
+          "scope": "machine",
+          "description": "Which agents' session logs Yamori reads."
+        },
+        "yamori.agentWatch.backfillDays": {
+          "type": "number",
+          "default": 7,
+          "minimum": 1,
+          "maximum": 30,
+          "scope": "machine",
+          "description": "When Yamori starts reading agent logs, it reads sessions changed in this many days (at most 50 sessions and 200 MB)."
+        },
+        "yamori.agentWatch.historyMode": {
+          "type": "string",
+          "enum": ["shadow", "fast"],
+          "enumDescriptions": [
+            "Snapshots in Yamori's own repo in ~/.yamori/history: nothing is written into your project or its .git.",
+            "Snapshots as refs under refs/yamori/ in your project's own .git, sharing its objects: faster on big repos. git push, --all and --tags leave them out, but git push --mirror and some backup tools copy them."
+          ],
+          "default": "shadow",
+          "scope": "machine",
+          "markdownDescription": "Where Yamori history keeps its snapshots of each agent turn. **Fast** puts them under `refs/yamori/` in the project's own `.git` (never `refs/heads`): `git push`, `--all` and `--tags` leave them out, but **`git push --mirror` and some backup tools would push or copy them**. Fast mode needs the top folder of a main checkout; other folders keep using Yamori's own repo."
+        },
         "yamori.map.layered": {
           "type": "boolean",
           "default": true,

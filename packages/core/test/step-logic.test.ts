@@ -18,7 +18,7 @@ def _empty(report):
 RULES = (_length, _empty)
 
 def check(report, ctx):
-    rate = ctx.settings.video.wpm
+    rate = ctx.settings.invoice.max_lines
     return [finding for rule in RULES for finding in rule(report)]
 
 def list_rules():
@@ -29,7 +29,7 @@ def list_rules():
   try {
     const line = (name: string) => code.split('\n').findIndex((text) => text.startsWith('def ' + name + '(')) + 1;
     const result = inspectPythonStep(tree.rootNode, 'checks.py', 'check', line('check'));
-    assert.deepEqual(result.settings, ['video.wpm']);
+    assert.deepEqual(result.settings, ['invoice.max_lines']);
     assert.deepEqual(
       result.rules.map((rule) => rule.symbol),
       ['_length', '_empty'],

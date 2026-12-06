@@ -62,3 +62,32 @@ export function withHooks(settings: any, agent: HookAgent, events: HookEvent[], 
   if (!Object.keys(next.hooks).length) delete next.hooks;
   return next;
 }
+
+// Yamori history's hooks (`yamori hook history`, Claude Code only): their own entries,
+// added and taken out on their own, so `yamori hook install` never turns history on.
+const isHistory = (entry: any) =>
+  Array.isArray(entry?.hooks) &&
+  entry.hooks.some((hook: any) => {
+    const command = typeof hook?.command === 'string' ? hook.command.trim() : '';
+    return /yamori/i.test(command) && /\shook['"]?\s+history$/.test(command);
+  });
+export const HISTORY_TOOLS = 'Edit|Write|MultiEdit|NotebookEdit|Bash';
+
+/** Claude Code's settings with Yamori history's PostToolUse and Stop hooks added (or removed). */
+export function withHistoryHooks(settings: any, command: string, remove = false): any {
+  const next = settings && typeof settings === 'object' ? structuredClone(settings) : {};
+  next.hooks = next.hooks && typeof next.hooks === 'object' ? next.hooks : {};
+  const hook = { type: 'command', command, timeout: 30 };
+  const wanted: Record<string, any> = {
+    PostToolUse: { matcher: HISTORY_TOOLS, hooks: [hook] },
+    Stop: { hooks: [hook] },
+  };
+  for (const event of ['PostToolUse', 'Stop']) {
+    const kept = (Array.isArray(next.hooks[event]) ? next.hooks[event] : []).filter((entry: any) => !isHistory(entry));
+    if (!remove) kept.push(wanted[event]);
+    if (kept.length) next.hooks[event] = kept;
+    else delete next.hooks[event];
+  }
+  if (!Object.keys(next.hooks).length) delete next.hooks;
+  return next;
+}

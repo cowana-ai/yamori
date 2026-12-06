@@ -32,6 +32,11 @@ export interface RefChoice {
   kind: 'local' | 'remote' | 'pr';
   date?: string;
   subject?: string;
+  // Its tip, so a local branch and its origin/ copy at the same commit read as one.
+  sha?: string;
+  // Commits it has that the base lacks (0: already in the base), and the base's own since.
+  ahead?: number;
+  behind?: number;
   // base: the branch the pull request merges into, as it can be compared here (the remote's
   // copy first, as GitHub compares with it); missing when it is not fetched. baseName: as on GitHub.
   pr?: { number: number; title: string; author?: string; branch: string; fetched: boolean; base?: string; baseName?: string };
@@ -48,30 +53,66 @@ export function prChoices(list: any[], names: Set<string>): RefChoice[] {
   });
 }
 
+// Commits each ref has that `versus` lacks, and the other way round: [ahead, behind] by
+// ref name. One for-each-ref (git 2.41+); older git counts the first refs one by one.
+async function aheadBehind(root: string, versus: string, names: string[]): Promise<Map<string, [number, number]>> {
+  const counts = new Map<string, [number, number]>();
+  const out = await git(root, ['for-each-ref', `--format=%(refname)%09%(ahead-behind:${versus})`, 'refs/heads', 'refs/remotes']).catch(() => '');
+  for (const line of out.split('\n')) {
+    const [full = '', pair = ''] = line.split('\t');
+    const match = /^(\d+) (\d+)$/.exec(pair.trim());
+    if (match) counts.set(full.replace(/^refs\/(heads|remotes)\//, ''), [Number(match[1]), Number(match[2])]);
+  }
+  if (counts.size) return counts;
+  await Promise.all(names.slice(0, 30).map(async (name) => {
+    const pair = await git(root, ['rev-list', '--left-right', '--count', `${versus}...${name}`]).catch(() => '');
+    const match = /^(\d+)\s+(\d+)$/.exec(pair.trim());
+    if (match) counts.set(name, [Number(match[2]), Number(match[1])]);
+  }));
+  return counts;
+}
+
 // The branches to compare (newest first), the one checked out, the base they are
 // compared with (origin's default branch, else main or master), and open pull requests.
-export async function listRefs(root: string): Promise<{ current: string | null; base: string | null; refs: RefChoice[] }> {
+// Each says how many commits it has that the base (or `against`, a base you chose) lacks.
+export async function listRefs(root: string, { against }: { against?: string } = {}): Promise<{ current: string | null; base: string | null; against?: string; refs: RefChoice[] }> {
   const current = (await git(root, ['rev-parse', '--abbrev-ref', 'HEAD']).catch(() => '')).trim() || null;
-  const lines = (await git(root, ['for-each-ref', '--sort=-committerdate', `--count=${LIMITS.refs}`, '--format=%(refname)%09%(committerdate:iso8601-strict)%09%(subject)', 'refs/heads', 'refs/remotes']).catch(() => ''))
+  const lines = (await git(root, ['for-each-ref', '--sort=-committerdate', `--count=${LIMITS.refs}`, '--format=%(refname)%09%(committerdate:iso8601-strict)%09%(objectname)%09%(subject)', 'refs/heads', 'refs/remotes']).catch(() => ''))
     .split('\n').filter(Boolean);
   const refs: RefChoice[] = [];
   for (const line of lines) {
-    const [full = '', date, subject] = line.split('\t');
+    const [full = '', date, sha, ...subject] = line.split('\t');
     if (full.endsWith('/HEAD')) continue;
     const local = full.startsWith('refs/heads/');
-    refs.push({ name: full.replace(/^refs\/(heads|remotes)\//, ''), kind: local ? 'local' : 'remote', ...(date ? { date } : {}), ...(subject ? { subject } : {}) });
+    refs.push({ name: full.replace(/^refs\/(heads|remotes)\//, ''), kind: local ? 'local' : 'remote', ...(date ? { date } : {}), ...(sha ? { sha } : {}), ...(subject.join('\t') ? { subject: subject.join('\t') } : {}) });
   }
   const names = new Set(refs.map((ref) => ref.name));
   let base: string | null = (await git(root, ['symbolic-ref', '--short', 'refs/remotes/origin/HEAD']).catch(() => '')).trim() || null;
   if (!base) base = ['main', 'master', 'origin/main', 'origin/master'].find((name) => names.has(name)) || null;
+  const chosen = validRef(against) ? against : undefined;
+  const versus = chosen || base;
+  const counts = versus ? await aheadBehind(root, versus, [...names]) : new Map<string, [number, number]>();
+  const count = (ref: RefChoice, pair = counts.get(ref.name)) => pair && Object.assign(ref, { ahead: pair[0], behind: pair[1] });
+  for (const ref of refs) count(ref);
   // Open pull requests, when the GitHub CLI can tell (best effort, a few seconds at most).
   try {
     const out = await run(root, 'gh', ['pr', 'list', '--state', 'open', '--limit', String(LIMITS.prs), '--json', 'number,title,headRefName,baseRefName,author,updatedAt'], 8000);
-    refs.unshift(...prChoices(JSON.parse(out || '[]'), names));
+    const prs = prChoices(JSON.parse(out || '[]'), names);
+    // A pull request is counted against the branch it merges into, unless you chose a base.
+    await Promise.all(prs.map(async (pr) => {
+      const tip = refs.find((ref) => ref.name === pr.name)?.sha;
+      if (tip) pr.sha = tip;
+      const own = !chosen && pr.pr?.base && pr.pr.base !== versus ? pr.pr.base : undefined;
+      if (!own) { count(pr); return; }
+      const pair = await git(root, ['rev-list', '--left-right', '--count', `${own}...${pr.name}`]).catch(() => '');
+      const match = /^(\d+)\s+(\d+)$/.exec(pair.trim());
+      if (match) count(pr, [Number(match[2]), Number(match[1])]);
+    }));
+    refs.unshift(...prs);
   } catch {
     /* No GitHub CLI, not signed in, or not a GitHub repository: branches only. */
   }
-  return { current, base, refs };
+  return { current, base, ...(chosen ? { against: chosen } : {}), refs };
 }
 
 // The branch checked out (a working tree's changes count for it), or null when detached.
@@ -83,7 +124,8 @@ export async function currentBranch(root: string): Promise<string | null> {
 export interface Commit { sha: string; short: string; subject: string; body?: string; author: string; date: string }
 export interface DefMark { name: string; start: number; end: number; state: 'new' | 'changed'; commits: string[] }
 export interface FileChange { path: string; status: string; from?: string; commits: string[]; added: number[][]; defs: DefMark[] }
-export interface BranchChanges { ref: string; base: string; mergeBase: string; working: boolean; commits: Commit[]; files: FileChange[] }
+// behind: commits the base got after the branch left it.
+export interface BranchChanges { ref: string; base: string; mergeBase: string; working: boolean; behind?: number; commits: Commit[]; files: FileChange[] }
 
 // New-side line ranges a diff adds or changes (from its -U0 hunks).
 function addedRanges(diff: string) {
@@ -108,6 +150,7 @@ export async function branchChanges(root: string, { ref, base, indexer, current 
     return { sha, short, author, date, subject, ...(body.trim() ? { body: body.trim().slice(0, LIMITS.body) } : {}) };
   });
   const inRange = new Map(commits.map((commit) => [commit.sha, commit.short]));
+  const behind = Number((await git(root, ['rev-list', '--count', `${mergeBase}..${base}`]).catch(() => '')).trim());
   // Changed files: committed on the branch, plus (checked out) what is not committed yet.
   const names = await git(root, ['diff', '--name-status', '-z', '-M', mergeBase, ...(working ? [] : [ref]), '--']);
   const fields = names.split('\0');
@@ -161,7 +204,21 @@ export async function branchChanges(root: string, { ref, base, indexer, current 
       change.defs.push({ name: def.name, start, end, state: isNew ? 'new' : 'changed', commits: [...new Set(marks.length ? marks : change.commits)] });
     }
   }
-  return { ref, base, mergeBase, working, commits, files };
+  return { ref, base, mergeBase, working, ...(Number.isFinite(behind) ? { behind } : {}), commits, files };
+}
+
+/** The repo's checkout and every worktree of it (absolute paths); just `root` when git cannot tell. */
+export async function worktreeRoots(root: string): Promise<string[]> {
+  try {
+    const listed = (await git(root, ['worktree', 'list', '--porcelain']))
+      .split('\n')
+      .filter((line) => line.startsWith('worktree '))
+      .map((line) => line.slice('worktree '.length).trim())
+      .filter(Boolean);
+    return [...new Set([path.resolve(root), ...listed.map((item) => path.resolve(item))])];
+  } catch {
+    return [path.resolve(root)];
+  }
 }
 
 export { NOT_COMMITTED, validRef };

@@ -22,7 +22,7 @@ Open the Your System tab and click **Map my system**. The tab says up front abou
 
    What each function does is saved against a hash of its code, so mapping again or updating reuses every unchanged function without a call. At most 4 AI calls run at once (`yamori.parallelRequests`).
 
-   On a 49-file research agent (153 functions, 62 steps): 36 seconds and $0.017 to map, against 114 seconds and $0.016 for one big call; mapping it again reused 51 functions' descriptions and cost $0.014.
+   On a 49-file agent project (153 functions, 62 steps): 36 seconds and $0.017 to map, against 114 seconds and $0.016 for one big call; mapping it again reused 51 functions' descriptions and cost $0.014.
 
 Mapping again with the same files makes no AI call. When files are added or removed, the tab offers **Update the map**; parts whose code did not change are reused. **Map the system again** at the bottom redoes the parts.
 
@@ -30,7 +30,7 @@ Mapping again with the same files makes no AI call. When files are added or remo
 
 The map is a graph you can pan, zoom (scroll or + / −) and **Fit**. Drag any box to move it; its arrows follow, and it stays there (per graph) until **Reset layout**. **⤢ Enlarge** fills the panel with it (Esc or **Exit full view** to go back), **✕** closes it, and dragging its bottom edge makes it taller. In full view, whatever you click (a step, a file) opens beside the diagram, and the search bar comes along:
 
-- **Parts** are boxes with what they do and their steps in order. Arrows say how parts work together ("asks to research each topic"); dashed arrows are code one part uses from another.
+- **Parts** are boxes with what they do and their steps in order. Arrows say how parts work together ("asks to price each invoice"); dashed arrows are code one part uses from another.
 - **Shared code** (for example a contracts package several parts import) is its own dashed box, linked to every part that uses it. Click it for its files and how they use each other.
 - Parts with no links sit in a row underneath.
 
@@ -40,7 +40,7 @@ For Python, **Inside** draws how data moves through the main method, read from i
 
 Click a box and the diagram becomes that step's path, read left to right with arrows: the steps that lead to it (from any stage), the step itself, and what it calls, each box labeled with its stage. Its behaviors are listed below (beside it in full view). Clicking along the path only selects that box, so the layout stays where it is; **Show the path of …** re-centers on the selected box when you want its own path, and **← Whole part** goes back.
 
-The search bar above the diagram finds steps as you type, for example `angle selection`: it reads what each step does, its key behaviors, function and file names, forgives word endings and one typo, and knows a few verbs that mean the same thing (select, pick, choose). Matched words are marked on the boxes, matching steps are outlined, and the diagram centers on the best one and traces how the part gets there. **Enter** (or ↓) goes to the next match, **Shift+Enter** (or ↑) back, **Esc** or **Clear** ends the search. Which step calls which comes from the part's call tree, built without AI.
+The search bar above the diagram finds steps as you type, for example `refund rules`: it reads what each step does, its key behaviors, function and file names, forgives word endings and one typo, and knows a few verbs that mean the same thing (select, pick, choose). Matched words are marked on the boxes, matching steps are outlined, and the diagram centers on the best one and traces how the part gets there. **Enter** (or ↓) goes to the next match, **Shift+Enter** (or ↑) back, **Esc** or **Clear** ends the search. Which step calls which comes from the part's call tree, built without AI.
 
 **Files** is the second tab.
 
@@ -50,7 +50,7 @@ Inside a part:
 
 - **Files** (the part's second tab): one column per step of the part, in the order the work happens, then the code it uses from other folders. The columns are the part's own mapped steps, not a fixed list; each file sits under the step that runs most of its functions, and its color strip shows every step it serves. The helper files the steps use are folded into one box; click it to show them. Colors are steps. Click a file and its links light up.
 - **A file** shows what it is for, which steps of which parts use it, its pseudocode block by block when Yamori already wrote it (no AI call; each block's line range opens Read there), what it uses and what uses it, and its functions.
-- **Documents and data** sit on a part's diagram: files its steps only read on the left, files they write on the right, each with its format (MD, CSV, PDF, JSON…) and a path pattern such as `{research_root}/{month}/brief.md`, where `{name}` is filled in when the code runs. Yamori finds them in each step's code and the helpers it calls, with no AI. Click one for the steps that read and write it, the code lines, and real files in the project that fit the pattern; a step's details list the files it reads and writes.
+- **Documents and data** sit on a part's diagram: files its steps only read on the left, files they write on the right, each with its format (MD, CSV, PDF, JSON…) and a path pattern such as `{billing_root}/{month}/terms.md`, where `{name}` is filled in when the code runs. Yamori finds them in each step's code and the helpers it calls, with no AI. Click one for the steps that read and write it, the code lines, and real files in the project that fit the pattern; a step's details list the files it reads and writes.
 - **A step** shows **How it works** as a diagram: its steps left to right, what each calls stacked under it, every box with its behavior badges and up to three decisions or stop conditions written on it. Click a box for all of that step's behaviors, with links to the line, Read and your terminal agent. The same steps are also listed in full under **All steps and behaviors as a list**.
 - Part boxes on the map count their key behaviors, for example "14 AI calls · 49 decisions · 19 writes".
 - **A step card** also shows what the stage does, takes and gives, and how; **Show functions** lists the code behind it, with **Move to…** another step. **Rename**, **Merge with…** and **Keep as is** fix the grouping; updates keep your changes.

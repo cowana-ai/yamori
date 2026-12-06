@@ -6,6 +6,9 @@
 // Claude Code: ~/.claude/settings.json. Codex: ~/.codex/hooks.json (Codex asks you to
 // trust a new hook once, in /hooks). Entries already there stay; Yamori's own are
 // replaced. --print shows the entries and changes nothing; --remove takes them out.
+// --history (Claude Code only) adds Yamori history's own hooks instead, PostToolUse on
+// edits and shell commands and Stop, which run `yamori hook history` (history/hook.ts);
+// they are separate entries, never added by a plain install.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -15,6 +18,7 @@ import {
   type HookAgent,
   type HookEvent,
   settingsFile,
+  withHistoryHooks,
   withHooks,
 } from '../mcp/hooks-config.ts';
 import { binaryPath } from '../paths.ts';
@@ -49,6 +53,8 @@ export interface HookInstallOptions {
   print?: boolean;
   remove?: boolean;
   home?: string;
+  // Yamori history's hooks instead of grep/read/edit (Claude Code only).
+  history?: boolean;
 }
 
 export function hookInstall(
@@ -65,7 +71,9 @@ export function hookInstall(
       throw new Error(`${file} is not valid JSON; fix it first, then run this again.`);
     }
   }
-  const settings = withHooks(current, agent, options.events ?? [...DEFAULT_EVENTS], launch.command, options.remove);
+  const settings = options.history
+    ? withHistoryHooks(current, `${launch.command} history`, options.remove)
+    : withHooks(current, agent, options.events ?? [...DEFAULT_EVENTS], launch.command, options.remove);
   const changed = JSON.stringify(settings) !== JSON.stringify(current);
   if (changed && !options.print) {
     fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -85,6 +93,11 @@ export function hookInstallCommand(argv: string[]): number {
     process.stderr.write('yamori hook install: claude or codex.\n');
     return 2;
   }
+  const history = argv.includes('--history');
+  if (history && agent !== 'claude') {
+    process.stderr.write("yamori hook install: --history is for Claude Code's hooks only.\n");
+    return 2;
+  }
   const at = argv.indexOf('--events');
   const events =
     at >= 0
@@ -101,16 +114,18 @@ export function hookInstallCommand(argv: string[]): number {
       events: events as HookEvent[],
       print: argv.includes('--print'),
       remove: argv.includes('--remove'),
+      history,
     });
+    const what = history ? "Yamori history's hooks" : "Yamori's hooks";
     if (argv.includes('--print'))
       process.stdout.write(`${result.file}\n${JSON.stringify(result.settings.hooks ?? {}, null, 2)}\n`);
     else if (!result.changed)
       process.stdout.write(
-        `${NAMES[agent]} already has ${argv.includes('--remove') ? 'no Yamori hooks' : "Yamori's hooks"} (${result.file}).\n`,
+        `${NAMES[agent]} already has ${argv.includes('--remove') ? `no ${history ? 'Yamori history hooks' : 'Yamori hooks'}` : what} (${result.file}).\n`,
       );
     else
       process.stdout.write(
-        `${argv.includes('--remove') ? 'Removed' : 'Added'} Yamori's hooks ${argv.includes('--remove') ? 'from' : 'to'} ${NAMES[agent]} (${result.file}).${agent === 'codex' && !argv.includes('--remove') ? ' Codex asks you to trust a new hook once: open /hooks in Codex.' : ''}\n`,
+        `${argv.includes('--remove') ? 'Removed' : 'Added'} ${what} ${argv.includes('--remove') ? 'from' : 'to'} ${NAMES[agent]} (${result.file}).${agent === 'codex' && !argv.includes('--remove') ? ' Codex asks you to trust a new hook once: open /hooks in Codex.' : ''}${history && !argv.includes('--remove') ? ' They snapshot only folders Yamori already keeps a history for.' : ''}\n`,
       );
     if (result.note && !argv.includes('--remove')) process.stdout.write(`${result.note}\n`);
     return 0;

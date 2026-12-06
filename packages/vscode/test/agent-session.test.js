@@ -71,6 +71,8 @@ test('one persistent agent session per project: started once with Yamori\'s tool
     const args = created[0].options.shellArgs.join(' ');
     assert.match(args, /--session-id [0-9a-f-]{36}/); assert.match(args, /--append-system-prompt .*call the yamori get_view tool first/s); assert.match(args, /--mcp-config \{"mcpServers":\{"yamori":/);
     assert.ok(sessions.alive(entry));
+    // Send on a problem types into this session while it runs: its id is the session's.
+    assert.equal(sessions.liveId(entry), values.get('agentSession:file://' + path.join(home, 'shop')));
     await sessions.open(entry, { prefill: 'About Email helper › Answer: ' });
     assert.equal(created.length, 1, 'the open session is reused');
     await new Promise(resolve => setTimeout(resolve, 10));
@@ -79,8 +81,10 @@ test('one persistent agent session per project: started once with Yamori\'s tool
     const id = values.get('agentSession:file://' + path.join(home, 'shop'));
     fs.mkdirSync(path.join(home, '.claude', 'projects', 'x'), { recursive: true }); fs.writeFileSync(path.join(home, '.claude', 'projects', 'x', id + '.jsonl'), '{}');
     created[0].exitStatus = { code: 0 };
+    assert.equal(sessions.liveId(entry), undefined, 'an ended terminal runs no session');
     const again = stub.exports.createAgentSessions(context, api, { find: async () => '/usr/local/bin/claude' });
     await again.open(entry);
+    assert.equal(again.liveId(entry), id);
     assert.equal(created.length, 2); assert.match(created[1].options.shellArgs.join(' '), new RegExp('--resume ' + id));
   } finally { fs.rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
 });

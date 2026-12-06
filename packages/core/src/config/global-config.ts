@@ -58,10 +58,11 @@ export function cleanGlobalConfig(value: unknown): GlobalConfig {
       const candidate = text(fields.model);
       const model = candidate && /^[a-z0-9][\w. -]{0,119}$/i.test(candidate) ? candidate : undefined;
       const enabled = fields.enabled;
-      if (model || typeof enabled === 'boolean') out.localAgent = {
-        ...(model ? { model } : {}),
-        ...(typeof enabled === 'boolean' ? { enabled } : {}),
-      };
+      if (model || typeof enabled === 'boolean')
+        out.localAgent = {
+          ...(model ? { model } : {}),
+          ...(typeof enabled === 'boolean' ? { enabled } : {}),
+        };
     } else out[key] = item;
   }
   return out;

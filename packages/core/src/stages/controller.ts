@@ -45,12 +45,18 @@ import { ValueFlow } from './value-flow.ts';
 import { Connections } from './connections.ts';
 import { cachedWalkthrough, parseWalkthrough, validateQuickWalkthrough, walkthroughSchema, walkthroughTask } from './walkthrough.ts';
 import * as branches from './branch.ts';
+import { currentBranch as headOf } from '../timeline/git.ts';
 import { gitRenames, reconcileMap, triageStale } from './reconcile.ts';
+import { needsYou } from '../agentwatch/needs.ts';
+import { applyWords, NEED_AI_CLI, parseWords, WORDS_SCHEMA, wordsTask } from '../agentwatch/words.ts';
+import { dbStepMap } from '../history/stepmap.ts';
 
 // ui: the editor's questions and navigation (host Ui); trust: workspace trust;
 // watcher: file watching (host WatcherFactory). The VS Code adapters supply all three.
 // onProject follows project events. onShow runs when the System tab becomes visible.
-function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperationInProgress, extensions = {}, obsidianConfig = defaultObsidianConfig(), onProject, onShow }: any) {
+// onAgents gets the agent view's requests (agentView/copy, agentView/accept).
+// history (optional): Yamori history's disk use and delete, for the Agent settings panel.
+function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperationInProgress, extensions = {}, obsidianConfig = defaultObsidianConfig(), onProject, onShow, onAgents, history }: any) {
   const projects = new Map();
   const autoUpdate = () => setting('stages.autoUpdate', true) !== false;
 
@@ -184,6 +190,8 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
     } catch (error: any) { item.lastSync = { at: new Date().toISOString(), notes: 0, error: error.message }; item.notice = 'Notes were not written: ' + error.message; }
   }
 
+  // Finds a step's symbol in an old snapshot (Yamori history), made on first use.
+  let stepIndexer: any;
   // At most a few AI calls at once, across parts and step writers: each is a CLI process.
   const slots: any = { free: Math.max(1, Math.min(8, Number(setting('parallelRequests', 4)) || 4)), waiting: [] };
   const acquire = () => slots.free > 0 ? (slots.free--, Promise.resolve()) : new Promise((resolve: any) => slots.waiting.push(resolve));
@@ -217,7 +225,9 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
   const syncLine = (item: any) => item.lastSync && !item.lastSync.error ? ' Notes updated' + (item.vault?.obsidian ? ' in Obsidian' : '') + ' (' + item.lastSync.notes + ' notes).' : '';
   // --- state for the panel (zero AI calls) ---
   // The panel's own fields: who is busy, errors, notes, edits in progress.
-  const shellBase = (item: any, vault: any) => ({ terminalChat: map.chatInTerminal ? map.chatInTerminal() : false, agentSession: !!map.agentSessionAlive?.(item.entry), repo: path.basename(item.root), busy: item.busy, error: item.error, notice: item.notice,
+  const shellBase = (item: any, vault: any) => ({ terminalChat: map.chatInTerminal ? map.chatInTerminal() : false, agentSession: !!map.agentSessionAlive?.(item.entry), repo: path.basename(item.root), ...(item.openedBefore ? { openedBefore: item.openedBefore } : {}),
+    // The branch checked out (read from HEAD as a file): the map always says which.
+    head: headOf(item.root), busy: item.busy, error: item.error, notice: item.notice,
       changes: { pending: item.scheduler?.pending.length || 0, auto: autoUpdate(), background: backgroundState(item) },
       vaultMove: item.vaultMove, vaultSuggestion: item.vaultSuggestion, trusted: trusted(),
       vault: { obsidian: vault.obsidian, where: vault.obsidian ? path.basename(vault.vaultPath) + ' › Yamori › ' + vault.repo : '.yamori/notes in this project', dir: vault.dir, lastSync: item.lastSync } });
@@ -486,7 +496,13 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
           try { saveAgentSettings(item, value.save); saved = value.save.scope; }
           catch (error: any) { saveError = error.code ? 'Couldn’t write agent settings. Check the Yamori user folder and try again.' : error.message; }
         }
-        reply({ ...await agentStatus(item, value.fresh === true), saved, saveError });
+        // Yamori history: delete it on request (the person's click), and say how much there is.
+        let historyError: string | undefined;
+        if (value.deleteHistory === true && history) {
+          try { await history.remove(item.entry); } catch (error: any) { historyError = 'Couldn’t delete the history: ' + error.message; }
+        }
+        const kept = history ? await Promise.resolve(history.usage(item.entry)).catch(() => undefined) : undefined;
+        reply({ ...await agentStatus(item, value.fresh === true), saved, saveError, ...(kept ? { history: kept } : {}), ...(historyError ? { saveError: historyError } : {}) });
         return;
       }
       const db = dbFor(item, false), graph = item.entry.graph || { files: {} };
@@ -725,7 +741,7 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
         // Branches and open pull requests to compare (local git; PRs when the GitHub CLI can tell).
         case 'branches': {
           watchHead(item);
-          try { reply(await branches.listRefs(item.root)); } catch (error: any) { reply({ refs: [], error: 'Could not list branches: ' + (error?.message || error) }); }
+          try { reply(await branches.listRefs(item.root, { against: typeof value.against === 'string' ? value.against : undefined })); } catch (error: any) { reply({ refs: [], error: 'Could not list branches: ' + (error?.message || error) }); }
           return;
         }
         // What a branch changes since it left its base: commits, files, new and changed functions.
@@ -911,6 +927,8 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
             if (now === last) return;
             last = now;
             void item.host?.postMessage({ type: 'map/head', req: 0, branch: now });
+            // The header's branch chip follows the checkout.
+            try { postShell(item); } catch { /* Shown on the next post. */ }
           }, 150);
         });
       } catch { /* No watch: the menu still shows the branch checked out when it opens. */ }
@@ -1137,13 +1155,114 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
       try { sync(item); } catch { /* Notes are written on the next sync. */ }
     }, () => { item.notesLayersBusy = false; });
   }
+  // The agent view (agentwatch/screen.ts) on the bins map: each file it names, placed on the
+  // jobs and stages that hold it, and the words a model wrote for each session
+  // (agentwatch/words.ts): asked only while the agent view is open, kept in the map's meta.
+  function agentPlaces(item: any, db: any) {
+    const screen = item.agents, places: Record<string, { part: string; stage: string }[]> = {};
+    const files = [...Object.values(screen.moves || {}).flat(), ...(screen.changed || []), ...(screen.sentences || []), ...(screen.problems || []),
+      ...(screen.sentences || []).flatMap((entry: any) => [...(entry.code || []), ...(entry.candidates || [])])].map((entry: any) => entry.file);
+    for (const file of new Set(files.filter((file: unknown) => typeof file === 'string' && file))) {
+      try {
+        const seen = new Set<string>();
+        places[file as string] = mapApi.placesFor(db, file as string, 0, 0).map((place: any) => ({ part: String(place.part), stage: String(place.stage) }))
+          .filter((place: any) => !seen.has(place.part + '/' + place.stage) && !!seen.add(place.part + '/' + place.stage));
+      } catch { places[file as string] = []; }
+    }
+    return places;
+  }
+  const agentParts = (db: any) => new Map<string, any>(db.workflows().map((row: any) => [String(row.id), { id: String(row.id), name: row.name || String(row.id), summary: row.summary || '' }]));
+  // A session's words are worth asking for once it has been quiet a minute.
+  const AGENT_QUIET_MS = 60_000;
+  function agentWordsFor(item: any, db: any, places: any, parts: any) {
+    const out: Record<string, any> = {}, wanted: any[] = [];
+    item.agentWords ??= new Map();
+    for (const session of item.agents.sessions || []) {
+      const task = wordsTask(item.agents, session.id, places, parts);
+      if (!task) continue;
+      let kept = item.agentWords.get(session.id);
+      if (kept?.key !== task.key) {
+        try { kept = JSON.parse(db.meta('agentWords:' + session.id) || 'null'); } catch { kept = undefined; }
+        if (kept?.key === task.key) item.agentWords.set(session.id, kept);
+      }
+      if (kept?.key === task.key) out[session.id] = kept.words;
+      // Asked and failed for this very work: not again until the work changes.
+      else if (item.agentWordsFailed?.has(task.key)) continue;
+      else if (Date.now() - session.lastEventAt >= AGENT_QUIET_MS || session.state === 'done') wanted.push(task);
+      else if (item.agentMode) {
+        // Look again once it has been quiet for a minute.
+        clearTimeout(item.agentQuiet);
+        item.agentQuiet = setTimeout(() => { if (!item.closed && item.agents) postAgents(item); }, session.lastEventAt + AGENT_QUIET_MS - Date.now() + 50);
+        item.agentQuiet.unref?.();
+      }
+    }
+    return { words: out, wanted };
+  }
+  function postAgents(item: any) {
+    const db = bins() && item.host && !item.closed ? dbFor(item, false) : undefined;
+    if (!db) return;
+    const places = agentPlaces(item, db), parts = agentParts(db);
+    const { words, wanted } = agentWordsFor(item, db, places, parts);
+    const screen = applyWords(item.agents, words, places, parts);
+    // What needs the person, decided once (agentwatch/needs.ts): the panel numbers these
+    // and the versions view shows the same (stages.needs).
+    item.agentNeeds = needsYou(screen.sentences, screen.accepted?.sentences);
+    void item.host.postMessage({ type: 'map/agentView', req: 0, agentView: { ...screen, places, needs: item.agentNeeds.map((sentence: any) => sentence.id),
+      words: { busy: !!item.agentWordsBusy, ...(item.agentWordsError ? { error: item.agentWordsError } : {}) } } });
+    if (item.agentMode && wanted.length && !item.agentWordsBusy) void writeAgentWords(item, wanted);
+  }
+  // One session at a time, the cheap model, only with a trusted folder.
+  async function writeAgentWords(item: any, tasks: any[]) {
+    if (!trusted()) return;
+    item.agentWordsBusy = true; item.agentWordsError = '';
+    postAgents(item);
+    try {
+      const connection = await request('cheap');
+      for (const task of tasks) {
+        if (item.closed || !item.agentMode) break;
+        const response = await connection.request({ prompt: task.prompt, schema: WORDS_SCHEMA });
+        const words = parseWords(response.raw, task);
+        if (!words) throw new Error('the answer was not readable');
+        const kept = { key: task.key, words };
+        item.agentWords.set(task.sessionId, kept);
+        try { dbFor(item, false)?.setMeta('agentWords:' + task.sessionId, JSON.stringify(kept)); } catch { /* Kept for this run only. */ }
+      }
+    } catch (error: any) {
+      // Remembered, so a failure is not asked again in a loop (it fails at once with no CLI).
+      item.agentWordsFailed ??= new Set();
+      for (const task of tasks) if (!item.agentWords.has(task.sessionId) || item.agentWords.get(task.sessionId)?.key !== task.key) item.agentWordsFailed.add(task.key);
+      const said = String(error?.message || error);
+      item.agentWordsError = engine.isSetupProblem(said) ? NEED_AI_CLI
+        : 'Yamori could not write the summary: ' + (said.split('\n')[0] || '').slice(0, 160);
+    } finally {
+      item.agentWordsBusy = false;
+    }
+    if (!item.closed) postAgents(item);
+  }
+
+  // When the map was last opened (the project's map store): the time before this window's
+  // first open is "while you were away" for the timeline (kept for the whole session).
+  function noteOpened(item: any) {
+    try {
+      const db = dbFor(item, false);
+      if (!db) return;
+      if (item.openedBefore === undefined) item.openedBefore = Number(db.meta('yamoriOpened')) || 0;
+      db.setMeta('yamoriOpened', String(Date.now()));
+    } catch { /* The timeline starts at the latest change instead. */ }
+  }
   // A message from the System tab: errors show in the tab.
   async function message(entry: any, value: any) {
     const item = projectFor(entry);
-    if (value?.type === 'ready') onShow?.();
+    if (value?.type === 'ready') { noteOpened(item); watchHead(item); onShow?.(); }
+    if (typeof value?.type === 'string' && value.type.startsWith('agentView/')) {
+      // The agent view opened or closed: words are written only while it is open.
+      if (value.type === 'agentView/mode') { item.agentMode = value.open === true; if (item.agentMode && item.agents) postAgents(item); }
+      onAgents?.(entry, value);
+      return;
+    }
     if (layered() && typeof value?.type === 'string' && value.type.startsWith('map/')) { await mapRequest(item, value); return; }
     // Layered: opening the panel is the shell and the System layer, nothing more.
-    if (layered() && value?.type === 'ready') { item.error = ''; postShell(item); await mapRequest(item, { type: 'map/system', req: 0, part: item.workflowId }); return; }
+    if (layered() && value?.type === 'ready') { item.error = ''; postShell(item); await mapRequest(item, { type: 'map/system', req: 0, part: item.workflowId }); if (item.agents) postAgents(item); return; }
     try {
       item.error = ''; await receive(item, value);
       if (['openPart', 'openStage', 'openFile', 'openShared'].includes(value?.type)) noteSelection(item);
@@ -1777,6 +1896,58 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
         else { const db = activity.file ? dbFor(item, false) : undefined; if (db) places = mapApi.placesFor(db, String(activity.file), Number(activity.line) || 0, Number(activity.end) || Number(activity.line) || 0); }
       } catch { /* Marks are a nicety. */ }
       void item.host.postMessage({ type: 'map/activity', req: 0, activity: { ...activity, steps: Array.isArray(activity.steps) ? activity.steps.slice(-8).map((step: any) => String(step).slice(0, 160)) : [], places } });
+    },
+    // Yamori history's versions view of one session, and a full diff, for the bins map.
+    agentVersions(entry: any, view: any) {
+      const item = projects.get(entry.root.toString());
+      if (item?.host && !item.closed) void item.host.postMessage({ type: 'map/agentVersions', req: 0, view });
+    },
+    // The timeline (core timeline/requests.ts): a page, step cards, a commit's digest.
+    timelinePost(entry: any, type: string, payload: any) {
+      const item = projects.get(entry.root.toString());
+      if (!['timeline', 'timelineCards', 'timelineDigest'].includes(type)) return;
+      if (item?.host && !item.closed) void item.host.postMessage({ type: 'map/' + type, req: 0, ...payload });
+    },
+    // The rules for agents (core rules/requests.ts): the view, and the answer to a click.
+    rulesPost(entry: any, payload: any) {
+      const item = projects.get(entry.root.toString());
+      if (item?.host && !item.closed) void item.host.postMessage({ type: 'map/rules', req: 0, ...payload });
+    },
+    // Send / Dismiss on a problem (core problems/screen.ts): where it went, in one sentence.
+    problemAnswer(entry: any, answer: any) {
+      const item = projects.get(entry.root.toString());
+      if (item?.host && !item.closed) void item.host.postMessage({ type: 'map/problemAnswer', req: 0, answer });
+    },
+    agentDiff(entry: any, diff: any) {
+      const item = projects.get(entry.root.toString());
+      if (item?.host && !item.closed) void item.host.postMessage({ type: 'map/agentDiff', req: 0, diff });
+    },
+    // Yamori history's card words (history/words.ts): the map's own AI CLI, the cheap model,
+    // only in a trusted folder. Returns the raw answer.
+    async askModel(_entry: any, prompt: string, schema: any) {
+      if (!trusted()) throw new Error('this folder is not trusted');
+      const connection = await request('cheap');
+      return (await connection.request({ prompt, schema })).raw;
+    },
+    // The map's steps for Yamori history's evidence (history/stepmap.ts), or none before a map.
+    stepMap(entry: any) {
+      const item = projects.get(entry.root.toString());
+      const db = item ? dbFor(item, false) : undefined;
+      if (!db) return undefined;
+      stepIndexer ??= new project.Indexer();
+      return dbStepMap(db, (file: string, text: string) => stepIndexer.extract(file, text));
+    },
+    // What needs the person in one session: the list the agent view's panel shows.
+    needs(entry: any, sessionId: string) {
+      const item = projects.get(entry.root.toString());
+      return (item?.agentNeeds || []).filter((sentence: any) => sentence.sessionId === sessionId);
+    },
+    // The agent view: kept per project, so a map opened later shows it too.
+    agents(entry: any, screen: any) {
+      const item = projects.get(entry.root.toString());
+      if (!item || !screen || typeof screen !== 'object') return;
+      item.agents = screen;
+      postAgents(item);
     },
     explained(entry: any, file: any) {
       const item = projects.get(entry.root.toString());

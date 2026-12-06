@@ -121,15 +121,33 @@ export function buildProgram(streams: Streams, done: (code: number) => void): Co
     .option('--events <list>', 'grep, read, edit (default: all three)')
     .option('--print', 'show the entries, change nothing')
     .option('--remove', 'take Yamori’s hooks out')
+    .option('--history', 'Yamori history’s hooks instead (Claude Code: PostToolUse on edits and Bash, and Stop)')
     .action(
-      action(async (_io, _global, agent: string, options: { events?: string; print?: boolean; remove?: boolean }) => {
-        const { hookInstallCommand } = await import('./hook-install.ts');
-        return hookInstallCommand([
-          agent,
-          ...(options.events ? ['--events', options.events] : []),
-          ...(options.print ? ['--print'] : []),
-          ...(options.remove ? ['--remove'] : []),
-        ]);
+      action(
+        async (
+          _io,
+          _global,
+          agent: string,
+          options: { events?: string; print?: boolean; remove?: boolean; history?: boolean },
+        ) => {
+          const { hookInstallCommand } = await import('./hook-install.ts');
+          return hookInstallCommand([
+            agent,
+            ...(options.events ? ['--events', options.events] : []),
+            ...(options.print ? ['--print'] : []),
+            ...(options.remove ? ['--remove'] : []),
+            ...(options.history ? ['--history'] : []),
+          ]);
+        },
+      ),
+    );
+  hook
+    .command('history')
+    .description('a Yamori history snapshot from a Claude Code hook (PostToolUse or Stop JSON on stdin)')
+    .action(
+      action(async () => {
+        const { historyHookCommand } = await import('../history/hook.ts');
+        return historyHookCommand();
       }),
     );
 

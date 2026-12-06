@@ -193,7 +193,7 @@ test('describe_step: an agent rewrites a step\'s description; it stays through a
   const ctx = await mapped();
   try {
     const tools = createStageTools({ root: () => ctx.root });
-    const said = 'Runs each step; also an entry point: `mla run <series>/<topic>` starts here for a hand-written brief.';
+    const said = 'Runs each step; also an entry point: `ledgerly run <customer>/<invoice>` starts here for a hand-written statement.';
     assert.match(tools.handlers.describe_step({}, { stage: 'act', step: 'run_step', what: said }), /Updated what run_step does in Act/);
     const row = () => ctx.db.steps('run-agent', 'act').find(step => step.symbol === 'run_step');
     assert.equal(row().what, said);

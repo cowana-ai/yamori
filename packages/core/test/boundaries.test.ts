@@ -37,3 +37,27 @@ test('functions the stage webview inlines run with nothing else in scope', () =>
   same(finder.queryWords('Selecting winners'), stepSearch().queryWords('Selecting winners'));
   assert.equal(typeof fresh(flowWords)().sentence, typeof flowWords().sentence);
 });
+
+test('Agent Watch has no network code: no net modules, no fetch, XMLHttpRequest or WebSocket', () => {
+  const dir = path.join(SRC, 'agentwatch');
+  const NET = /(?:from\s+|require\(\s*|import\(\s*)['"](?:node:)?(?:http|https|net|dns|tls|dgram|http2)['"]/;
+  const CALLS = /\bfetch\s*\(|\bXMLHttpRequest\b|\bWebSocket\b/;
+  const offenders = files(dir)
+    .filter((file) => /\.(ts|js|mjs|cjs)$/.test(file))
+    .filter((file) => {
+      const text = fs.readFileSync(file, 'utf8');
+      return NET.test(text) || CALLS.test(text);
+    })
+    .map((file) => path.relative(SRC, file));
+  assert.ok(files(dir).length > 5, 'the folder was scanned');
+  assert.deepEqual(offenders, []);
+  // The check itself catches each form.
+  for (const sample of [
+    "import http from 'node:http';",
+    "require('https')",
+    "import('node:net')",
+    'await fetch(url)',
+    'new WebSocket(u)',
+  ])
+    assert.ok(NET.test(sample) || CALLS.test(sample), sample);
+});

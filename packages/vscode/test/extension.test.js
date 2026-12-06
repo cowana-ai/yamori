@@ -3057,10 +3057,10 @@ test('the run cell shows In, Out and steps that highlight the pseudocode, with f
 });
 
 test('monorepo sub-projects resolve `src.` imports and run tests from their own folder and .venv', { skip: !pythonAvailable && 'python3 is not installed' }, async () => {
-  const ctx = projectMap.resolutionContext(['research/agent/mcp_server/src/app/decisions_handler.py', 'research/agent/mcp_server/src/config/constants.py', 'research/agent/mcp_server/tests/test_decisions.py', 'tools/utils.py', 'tools/run.py']);
+  const ctx = projectMap.resolutionContext(['billing/agent/mcp_server/src/app/decisions_handler.py', 'billing/agent/mcp_server/src/config/constants.py', 'billing/agent/mcp_server/tests/test_decisions.py', 'tools/utils.py', 'tools/run.py']);
   const resolve = (from, spec, names = []) => projectMap.resolveImport(from, { kind: 'module', spec, names }, ctx);
-  assert.deepEqual(resolve('research/agent/mcp_server/tests/test_decisions.py', 'src.app.decisions_handler'), ['research/agent/mcp_server/src/app/decisions_handler.py'], 'tests import from their sub-project root');
-  assert.deepEqual(resolve('research/agent/mcp_server/src/app/decisions_handler.py', 'src.config.constants'), ['research/agent/mcp_server/src/config/constants.py']);
+  assert.deepEqual(resolve('billing/agent/mcp_server/tests/test_decisions.py', 'src.app.decisions_handler'), ['billing/agent/mcp_server/src/app/decisions_handler.py'], 'tests import from their sub-project root');
+  assert.deepEqual(resolve('billing/agent/mcp_server/src/app/decisions_handler.py', 'src.config.constants'), ['billing/agent/mcp_server/src/config/constants.py']);
   assert.deepEqual(resolve('tools/run.py', 'utils'), ['tools/utils.py'], 'a script\'s sibling module comes first');
   const fs = require('node:fs/promises'), path = require('node:path');
   const h = await readerHarness({ prefetchNext: false, autoNotes: false });
@@ -4153,16 +4153,16 @@ test('the Plan tab: the same map with numbered steps, ripples and suggestions, a
   assert.ok(all(panel).some(el => el.textContent === 'Activity'));
   push({ ...measured, rev: 27, snippet: { step: 'a', text: 'source reply' } });
   assert.ok(button('Generate pseudocode'), 'source updates preserve the inspector');
-  push({ ...measured, rev: 28, mode: 'chat', conversationHasMore: true, git: { name: 'feature/audience', root: '/repo' } });
+  push({ ...measured, rev: 28, mode: 'chat', conversationHasMore: true, git: { name: 'feature/customers', root: '/repo' } });
   assert.equal(button('Chat').attributes['aria-pressed'], 'true');
   const chatGoal = all(panel).find(el => el.id === 'plan-goal'); chatGoal.value = 'Why did we change the writer?'; chatGoal.events.input(); button('Send').events.click(); assert.deepEqual(messages.at(-1), { type: 'projectMessage', mode: 'chat', text: 'Why did we change the writer?' });
   button('Work').events.click(); assert.deepEqual(messages.at(-1), { type: 'projectMode', mode: 'work' });
   button('Continue from…').events.click(); assert.equal(messages.at(-1).type, 'handoff'); button('Earlier messages').events.click(); assert.equal(messages.at(-1).type, 'conversationEarlier');
-  assert.match(elements['project-branch'].textContent, /feature\/audience/); elements['project-branch'].onclick(); assert.equal(messages.at(-1).type, 'refreshGit');
+  assert.match(elements['project-branch'].textContent, /feature\/customers/); elements['project-branch'].onclick(); assert.equal(messages.at(-1).type, 'refreshGit');
   assert.equal(vm.runInNewContext('chatFocused', sandbox), false, 'the canvas is the default');
   button('Focus chat').events.click(); assert.equal(document.body.attributes['data-chat-focused'], 'true'); assert.equal(button('Back to canvas').attributes['aria-pressed'], 'true');
   const focusedBranch = () => all(panel).find(el => el.className === 'conversation-branch');
-  assert.equal(focusedBranch().textContent, '⎇ feature/audience');
+  assert.equal(focusedBranch().textContent, '⎇ feature/customers');
   composer().value = 'Keep my unfinished message'; composer().events.input();
   // Same plan revision and conversation: only local HEAD changed.
   push({ ...measured, rev: 28, mode: 'chat', conversationHasMore: true, git: { name: 'feat/script-quality-skills', root: '/repo' } });
@@ -4681,15 +4681,15 @@ test('planning can inspect Markdown profiles and prompts in Restricted Mode with
     assert.equal(options.tools.projectRoot, h.root); assert.equal(options.tools.env.ELECTRON_RUN_AS_NODE, '1');
     const args = options.tools.args, root = args[args.indexOf('--root') + 1], store = args[args.indexOf('--store') + 1];
     const server = require('yamori/internal/mcp/editor-tools.cjs').createServer({ root, store });
-    const files = await server.call('list_files', {}); assert.match(files.content[0].text, /audience-profile\.md/); assert.match(files.content[0].text, /writer\.md/);
-    const source = await server.call('read_source', { path: 'prompts/writer.md' }); assert.equal(source.isError, undefined); assert.match(source.content[0].text, /Grade 10/);
-    const profile = await server.call('read_source', { path: 'audience-profile.md' }); assert.equal(profile.isError, undefined); assert.match(profile.content[0].text, /No prior programming knowledge/);
+    const files = await server.call('list_files', {}); assert.match(files.content[0].text, /customer-account\.md/); assert.match(files.content[0].text, /writer\.md/);
+    const source = await server.call('read_source', { path: 'prompts/writer.md' }); assert.equal(source.isError, undefined); assert.match(source.content[0].text, /Net 30/);
+    const profile = await server.call('read_source', { path: 'customer-account.md' }); assert.equal(profile.isError, undefined); assert.match(profile.content[0].text, /Pays monthly, by card/);
     inspected = true;
-    return { raw: JSON.stringify({ question: '', summary: 'Use the audience profile for plain language.', steps: [{ file: 'prompts/writer.md', lines: [1, 2], title: 'Use the audience profile', change: 'Read the audience profile before writing; explain unfamiliar terms in simple language.', why: 'Readers can follow without prior knowledge.' }] }), actualModel: 'fixture-model', usage: { input: 100, output: 20 } };
+    return { raw: JSON.stringify({ question: '', summary: 'Use the customer file for invoice wording.', steps: [{ file: 'prompts/writer.md', lines: [1, 2], title: 'Use the customer file', change: 'Read the customer file before writing; write amounts with their currency.', why: 'Customers see what they pay for.' }] }), actualModel: 'fixture-model', usage: { input: 100, output: 20 } };
   } }) });
   try {
-    await fs.mkdir(path.join(h.root, 'prompts')); await fs.writeFile(path.join(h.root, 'prompts/writer.md'), '# Writer\nGrade 10 explanations.\n'); await fs.writeFile(path.join(h.root, 'audience-profile.md'), '# Audience\nNo prior programming knowledge.\n');
-    await h.guide.receive({ type: 'planGoal', goal: 'Make the writer use the audience profile and simplify its language' });
+    await fs.mkdir(path.join(h.root, 'prompts')); await fs.writeFile(path.join(h.root, 'prompts/writer.md'), '# Writer\nNet 30 on every invoice.\n'); await fs.writeFile(path.join(h.root, 'customer-account.md'), '# Customer\nPays monthly, by card.\n');
+    await h.guide.receive({ type: 'planGoal', goal: 'Make the writer use the customer file and keep invoices short' });
     assert.ok(inspected); assert.equal(h.guideState().notes.total, 4, 'text discovery does not create extra automatic AI note requests'); assert.equal(h.guideState().plan.plan.steps.length, 1); assert.equal(h.guideState().plan.question, undefined); assert.match(captured.prompt, /Do not ask the user to attach/); assert.match(captured.prompt, /INITIAL REQUEST/);
     const id = h.guideState().plan.plan.id; let trustCommand;
     h.vscode.commands.executeCommand = async command => { trustCommand = command; };
@@ -4705,19 +4705,19 @@ test('read-only project tools find text configs, report Git changes and reject e
   const folder = await fs.mkdtemp(path.join(os.tmpdir(), 'yamori-context-files-')), root = path.join(folder, 'repo'), store = path.join(folder, 'store');
   await fs.mkdir(root); const git = (...args) => cp.execFileSync('git', args, { cwd: root, stdio: 'pipe' });
   try {
-    await fs.writeFile(path.join(root, 'main.py'), 'def main():\n    return 1\n'); await fs.writeFile(path.join(root, 'audience.md'), '# Audience\nNo experience.\n'); await fs.writeFile(path.join(root, 'settings.yaml'), 'audience: audience.md\n');
+    await fs.writeFile(path.join(root, 'main.py'), 'def main():\n    return 1\n'); await fs.writeFile(path.join(root, 'customers.md'), '# Customers\nNet 15.\n'); await fs.writeFile(path.join(root, 'settings.yaml'), 'customers: customers.md\n');
     git('init','-q'); git('add','.'); git('-c','user.name=Fixture','-c','user.email=fixture@example.invalid','commit','-qm','Initial');
-    await fs.writeFile(path.join(root, 'audience.md'), '# Audience\nGrade 10.\n');
+    await fs.writeFile(path.join(root, 'customers.md'), '# Customers\nNet 30.\n');
     const server = require('yamori/internal/mcp/editor-tools.cjs').createServer({ root, store }), text = reply => reply.content[0].text;
-    const files = await server.call('list_files', {}); assert.match(text(files), /audience\.md/); assert.match(text(files), /settings\.yaml/);
-    assert.match(text(await server.call('search_name', { query: 'Grade 10' })), /audience\.md/);
-    assert.match(text(await server.call('read_source', { path: 'settings.yaml' })), /audience: audience.md/);
-    const diff = await server.call('git_changes', { path: 'audience.md' }); assert.equal(diff.isError, undefined, text(diff)); assert.match(text(diff), /Grade 10/); assert.match(text(diff), /No experience/);
+    const files = await server.call('list_files', {}); assert.match(text(files), /customers\.md/); assert.match(text(files), /settings\.yaml/);
+    assert.match(text(await server.call('search_name', { query: 'Net 30' })), /customers\.md/);
+    assert.match(text(await server.call('read_source', { path: 'settings.yaml' })), /customers: customers.md/);
+    const diff = await server.call('git_changes', { path: 'customers.md' }); assert.equal(diff.isError, undefined, text(diff)); assert.match(text(diff), /Net 30/); assert.match(text(diff), /Net 15/);
     assert.equal((await server.call('git_changes', { base: '--ext-diff' })).isError, true);
     await fs.writeFile(path.join(folder, 'private.md'), 'OUTSIDE_PROJECT'); await fs.symlink(path.join(folder, 'private.md'), path.join(root, 'escape.md'));
     const escape = await server.call('read_source', { path: 'escape.md' }); assert.equal(escape.isError, true); assert.doesNotMatch(text(escape), /OUTSIDE_PROJECT/);
-    const graph = await projectMap.scanFolder(root, undefined, new projectMap.Indexer()); assert.equal(graph.files['audience.md'].contextFile, true); assert.deepEqual(graph.files['audience.md'].defs, []); assert.deepEqual(graph.files['audience.md'].refs, []);
-    assert.match(projectMap.skeleton('# Audience\nGrade 10.\n', graph.files['audience.md']), /2: Grade 10/);
+    const graph = await projectMap.scanFolder(root, undefined, new projectMap.Indexer()); assert.equal(graph.files['customers.md'].contextFile, true); assert.deepEqual(graph.files['customers.md'].defs, []); assert.deepEqual(graph.files['customers.md'].refs, []);
+    assert.match(projectMap.skeleton('# Customers\nNet 30.\n', graph.files['customers.md']), /2: Net 30/);
   } finally { await fs.rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
 });
 
@@ -4797,7 +4797,7 @@ test('native coding and chat runners resume their session, keep chat read-only a
 
 test('branch display refreshes from HEAD changes without a model call', async () => {
   const h=await readerHarness({autoNotes:false}); const fs=require('node:fs/promises'),path=require('node:path');
-  try { await fs.mkdir(path.join(h.root,'.git'));await fs.writeFile(path.join(h.root,'.git','HEAD'),'ref: refs/heads/feature/audience\n');await h.guide.receive({type:'refreshGit'});assert.equal(h.guideState().git.name,'feature/audience');const calls=h.requests.length;await fs.writeFile(path.join(h.root,'.git','HEAD'),'ref: refs/heads/fix/clarity\n');await h.until(()=>h.guideState().git?.name==='fix/clarity','branch watcher refreshes the display');assert.equal(h.requests.length,calls); await fs.writeFile(path.join(h.root,'.git','HEAD'),'ref: refs/heads/feat/script-quality-skills\n'); await h.guide.receive({type:'conversationSync'}); assert.equal(h.guideState().git.name,'feat/script-quality-skills'); assert.equal(h.requests.length,calls); }finally{await h.close();}
+  try { await fs.mkdir(path.join(h.root,'.git'));await fs.writeFile(path.join(h.root,'.git','HEAD'),'ref: refs/heads/feature/customers\n');await h.guide.receive({type:'refreshGit'});assert.equal(h.guideState().git.name,'feature/customers');const calls=h.requests.length;await fs.writeFile(path.join(h.root,'.git','HEAD'),'ref: refs/heads/fix/clarity\n');await h.until(()=>h.guideState().git?.name==='fix/clarity','branch watcher refreshes the display');assert.equal(h.requests.length,calls); await fs.writeFile(path.join(h.root,'.git','HEAD'),'ref: refs/heads/feat/script-quality-skills\n'); await h.guide.receive({type:'conversationSync'}); assert.equal(h.guideState().git.name,'feat/script-quality-skills'); assert.equal(h.requests.length,calls); }finally{await h.close();}
 });
 
 
@@ -4805,11 +4805,11 @@ test('Continue from imports a native session, syncs external updates and opens t
   const fs=require('node:fs/promises'),path=require('node:path'), settings={autoNotes:false};const h=await readerHarness(settings);
   try {
     const binary=path.join(h.temp,'native-history.js'), rowsFile=path.join(h.temp,'native-rows.json');
-    await fs.writeFile(rowsFile,JSON.stringify([{id:'u1',type:'userMessage',content:[{type:'text',text:'Simplify the audience language'}]},{id:'a1',type:'agentMessage',text:'Use a beginner audience profile.'}]));
+    await fs.writeFile(rowsFile,JSON.stringify([{id:'u1',type:'userMessage',content:[{type:'text',text:'Shorten the customers wording'}]},{id:'a1',type:'agentMessage',text:'Use the monthly customer file.'}]));
     await fs.writeFile(binary,`const fs=require('node:fs'),rl=require('node:readline').createInterface({input:process.stdin});rl.on('line',s=>{const m=JSON.parse(s),reply=result=>console.log(JSON.stringify({id:m.id,result}));if(m.method==='initialize')reply({});if(m.method==='thread/list')reply({data:[{id:'external-session',cwd:${JSON.stringify(h.root)},preview:'Answer the current question about this project. CURRENT INTERNAL TEXT',updatedAt:1000}]});if(m.method==='thread/read')reply({thread:{id:'external-session',cwd:${JSON.stringify(h.root)},preview:'Answer the current question about this project. CURRENT INTERNAL TEXT'}});if(m.method==='thread/turns/list')reply({data:[{items:JSON.parse(fs.readFileSync(${JSON.stringify(rowsFile)},'utf8'))}],nextCursor:null});});`);
     settings.codexPath=binary;let pick=0;h.vscode.window.showQuickPick=async items=>pick++===0?{action:'codex'}:items[0];
-    await h.guide.receive({type:'handoff'}); assert.doesNotMatch(JSON.stringify(h.guideState().plan.conversation), /CURRENT INTERNAL TEXT/); assert.ok(h.guideState().plan.conversation.some(row => row.text === 'Continuing Codex: Codex conversation')); assert.equal(h.guideState().plan.nativeSession.id,'external-session');assert.equal(h.guideState().plan.mode,'work');assert.ok(h.guideState().plan.conversation.some(row=>row.text==='Simplify the audience language'));assert.equal(h.requests.length,0);
-    const more=JSON.parse(await fs.readFile(rowsFile,'utf8'));more.push({id:'u2',type:'userMessage',content:[{type:'text',text:'Also explain unfamiliar terms'}]});await fs.writeFile(rowsFile,JSON.stringify(more));await h.guide.receive({type:'conversationSync'});const count=h.guideState().plan.conversation.length;assert.ok(h.guideState().plan.conversation.some(row=>row.text==='Also explain unfamiliar terms'));await h.guide.receive({type:'conversationSync'});assert.equal(h.guideState().plan.conversation.length,count,'sync does not duplicate imported turns');
+    await h.guide.receive({type:'handoff'}); assert.doesNotMatch(JSON.stringify(h.guideState().plan.conversation), /CURRENT INTERNAL TEXT/); assert.ok(h.guideState().plan.conversation.some(row => row.text === 'Continuing Codex: Codex conversation')); assert.equal(h.guideState().plan.nativeSession.id,'external-session');assert.equal(h.guideState().plan.mode,'work');assert.ok(h.guideState().plan.conversation.some(row=>row.text==='Shorten the customers wording'));assert.equal(h.requests.length,0);
+    const more=JSON.parse(await fs.readFile(rowsFile,'utf8'));more.push({id:'u2',type:'userMessage',content:[{type:'text',text:'Also show the tax line'}]});await fs.writeFile(rowsFile,JSON.stringify(more));await h.guide.receive({type:'conversationSync'});const count=h.guideState().plan.conversation.length;assert.ok(h.guideState().plan.conversation.some(row=>row.text==='Also show the tax line'));await h.guide.receive({type:'conversationSync'});assert.equal(h.guideState().plan.conversation.length,count,'sync does not duplicate imported turns');
     // A sync asked for while another is still reading waits for it and reads again (it used to do nothing).
     const first=h.guide.receive({type:'conversationSync'});const later=JSON.parse(await fs.readFile(rowsFile,'utf8'));later.push({id:'u3',type:'userMessage',content:[{type:'text',text:'And keep it short'}]});await fs.writeFile(rowsFile,JSON.stringify(later));await h.guide.receive({type:'conversationSync'});await first;assert.ok(h.guideState().plan.conversation.some(row=>row.text==='And keep it short'),'the second sync read the new turn');
     let terminal;h.vscode.window.createTerminal=options=>(terminal={options,show(){this.shown=true;}});h.vscode.window.showQuickPick=async()=>({action:'open'});await h.guide.receive({type:'handoff'});assert.equal(terminal.shown,true);assert.ok(terminal.options.shellArgs.includes('resume'));assert.ok(terminal.options.shellArgs.includes('external-session'));assert.equal(terminal.options.cwd,h.root);assert.equal(h.requests.length,0);
@@ -4819,7 +4819,7 @@ test('Continue from imports a native session, syncs external updates and opens t
 test('persistent planning resumes its own read-only native session and returns its session reference', async () => {
  const fs=require('node:fs/promises'),path=require('node:path'),os=require('node:os'),real=require('yamori/internal/engine/engine.cjs');const root=await fs.mkdtemp(path.join(os.tmpdir(),'yamori-plan-resume-')),binary=path.join(root,'fixture.js'),log=path.join(root,'calls.jsonl'),session={persist:true,resumeId:'saved-planning-session'};
  try{
-  await fs.writeFile(binary,`const fs=require('node:fs'),rl=require('node:readline').createInterface({input:process.stdin}),send=x=>console.log(JSON.stringify(x));rl.on('line',s=>{const m=JSON.parse(s);fs.appendFileSync(${JSON.stringify(log)},s+'\\n');if(m.method==='initialize')send({id:m.id,result:{}});if(m.method==='thread/resume')send({id:m.id,result:{thread:{id:m.params.threadId},model:'fixture-model'}});if(m.method==='turn/start'){send({id:m.id,result:{turn:{id:'t'}}});send({method:'item/completed',params:{item:{type:'agentMessage',text:JSON.stringify({draft:{question:'',summary:'Inspect the audience.',steps:[]},patch:null})}}});send({method:'turn/completed',params:{turn:{status:'completed'}}});}});`);
+  await fs.writeFile(binary,`const fs=require('node:fs'),rl=require('node:readline').createInterface({input:process.stdin}),send=x=>console.log(JSON.stringify(x));rl.on('line',s=>{const m=JSON.parse(s);fs.appendFileSync(${JSON.stringify(log)},s+'\\n');if(m.method==='initialize')send({id:m.id,result:{}});if(m.method==='thread/resume')send({id:m.id,result:{thread:{id:m.params.threadId},model:'fixture-model'}});if(m.method==='turn/start'){send({id:m.id,result:{turn:{id:'t'}}});send({method:'item/completed',params:{item:{type:'agentMessage',text:JSON.stringify({draft:{question:'',summary:'Inspect the customers.',steps:[]},patch:null})}}});send({method:'turn/completed',params:{turn:{status:'completed'}}});}});`);
   const response=await real.requestStructured({provider:'codex',cliPath:binary,planning:true,session,tools:{command:process.execPath,args:[],projectRoot:root},schema:real.PLAN_SCHEMA,prompt:'Plan from the project conversation.'});assert.equal(response.nativeSession.id,'saved-planning-session');
   const calls=(await fs.readFile(log,'utf8')).trim().split('\n').map(JSON.parse),resume=calls.find(call=>call.method==='thread/resume');assert.equal(resume.params.sandbox,'read-only');assert.equal(resume.params.excludeTurns,true);assert.ok(!calls.some(call=>call.method==='thread/start'));assert.equal(calls.find(call=>call.method==='turn/start').params.collaborationMode.mode,'plan');
  }finally{real.disposePlanningSession(session);await fs.rm(root,{ recursive: true, force: true, maxRetries: 10, retryDelay: 100 });}

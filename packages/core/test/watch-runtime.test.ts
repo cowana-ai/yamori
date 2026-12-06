@@ -400,12 +400,20 @@ test('watcher settings default on, honor explicit opt-out, and are clamped', () 
 
 test('short summaries can page weights on a low-memory Mac and release the server when finished', async () => {
   const catalog = MODELS['qwen3.5-4b'];
-  const runtime = { kind: 'bundled' as const, catalog, memory: catalog.memory, binary: '/bin/llama', modelPath: '/m.gguf' };
+  const runtime = {
+    kind: 'bundled' as const,
+    catalog,
+    memory: catalog.memory,
+    binary: '/bin/llama',
+    modelPath: '/m.gguf',
+  };
   const { calls, spawn } = spawnSpy();
   let pressure = 4;
   let free = 2.7e9;
   const agent = new AgentRuntime(watchSettings(), {
-    detect: async () => runtime, spawn, fetch: async () => new Response('{}'),
+    detect: async () => runtime,
+    spawn,
+    fetch: async () => new Response('{}'),
     probe: probe({ platform: 'darwin', memoryPressure: async () => pressure, freemem: () => free }),
   });
   try {
@@ -425,5 +433,7 @@ test('short summaries can page weights on a low-memory Mac and release the serve
     assert.equal((await agent.acquire()).kind, 'model');
     assert.equal(calls.length, 2);
     assert.ok(!calls[1]?.args.includes('--no-warmup'));
-  } finally { agent.stop(); }
+  } finally {
+    agent.stop();
+  }
 });

@@ -19,16 +19,26 @@ import {
 } from '../ai/local-agent.ts';
 import type { ChatMessage, ToolSpec } from '../ai/ollama.ts';
 import { chatOllama, chatOpenAI, requestOllama } from '../ai/ollama.ts';
+import type { GateResult } from './gates.ts';
 import type { Runtime } from './runtime.ts';
 import type { Acquired } from './service.ts';
-import type { GateResult } from './gates.ts';
 import type { WatchStore } from './store.ts';
 import type { ToolHost } from './tools.ts';
 
 export const MAX_ATTEMPTS = 3;
 // step: a map step's drafted text, worded by the local model (step-text.ts); place: which
 // stage such a step belongs in (place-step.ts).
-export type ItemKind = 'patch' | 'draft' | 'step' | 'place' | 'improve' | 'mst' | 'check' | 'survivors' | 'connection';
+export type ItemKind =
+  | 'patch'
+  | 'draft'
+  | 'step'
+  | 'place'
+  | 'improve'
+  | 'mst'
+  | 'check'
+  | 'survivors'
+  | 'connection'
+  | 'settle';
 // The status words (§6): words only, hidden when quiet.
 export type ActivityWord = 'Thinking' | 'Reading' | 'Drafting' | 'Checking' | 'Giving up';
 

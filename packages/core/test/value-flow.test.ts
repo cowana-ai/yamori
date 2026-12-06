@@ -110,67 +110,112 @@ test('value flow keeps shadowed bindings separate and lists guarded writes as al
 
 test('note references trace the exact argument to its upstream reader and respect a later reassignment', async () => {
   const files = {
-    'topics.py': [
-      'def read_audience():',
-      '    return read_file_safe("assets/audience/research.md")',
+    'invoices.py': [
+      'def read_customers():',
+      '    return read_file_safe("assets/customers/pricing.md")',
       '',
-      'def audience_section(audience):',
-      '    return audience.strip()',
+      'def customers_section(customers):',
+      '    return customers.strip()',
       '',
-      'def build_month_brief(title, audience=""):',
-      '    return f"{title} {audience_section(audience)}"',
+      'def build_month_terms(title, customers=""):',
+      '    return f"{title} {customers_section(customers)}"',
       '',
       'def build_from_local():',
-      '    audience = read_audience()',
-      '    audience = "fixed"',
-      '    return build_month_brief("Plan", audience)',
+      '    customers = read_customers()',
+      '    customers = "fixed"',
+      '    return build_month_terms("Plan", customers)',
       '',
       'def unrelated_read():',
       '    read_file_safe("unrelated.md")',
       '    return "fixed"',
       '',
       'def build_from_other():',
-      '    audience = unrelated_read()',
-      '    return build_month_brief("Plan", audience)',
+      '    customers = unrelated_read()',
+      '    return build_month_terms("Plan", customers)',
       '',
-      'def prepare_research():',
-      '    text = read_file_safe("brief.md")',
+      'def prepare_billing():',
+      '    text = read_file_safe("terms.md")',
       '    return path, text',
       '',
       'def from_folder():',
-      '    folder, brief = prepare_research()',
-      '    return build_month_brief("Plan", folder.name)',
+      '    folder, terms = prepare_billing()',
+      '    return build_month_terms("Plan", folder.name)',
       '',
       'def use_reader():',
-      '    audience = read_audience()',
-      '    return build_month_brief("Plan", audience)',
+      '    customers = read_customers()',
+      '    return build_month_terms("Plan", customers)',
     ].join('\n'),
     'init.py': [
-      'from topics import build_month_brief, read_audience',
+      'from invoices import build_month_terms, read_customers',
       'def init_month():',
-      '    return build_month_brief("Plan", audience=read_audience())',
+      '    return build_month_terms("Plan", customers=read_customers())',
     ].join('\n'),
   };
   const { graph, read, flow } = await setup(files, [
-    { from: 'init.py', to: 'topics.py', names: ['build_month_brief', 'read_audience'] },
+    { from: 'init.py', to: 'invoices.py', names: ['build_month_terms', 'read_customers'] },
   ]);
-  const init = { entry: { file: 'init.py', symbol: 'init_month', line: 2 }, name: 'build_month_brief', line: 3 };
-  const selected = { entry: { file: 'topics.py', symbol: 'build_month_brief', line: 7 }, name: 'audience_section', line: 8 };
+  const init = { entry: { file: 'init.py', symbol: 'init_month', line: 2 }, name: 'build_month_terms', line: 3 };
+  const selected = {
+    entry: { file: 'invoices.py', symbol: 'build_month_terms', line: 7 },
+    name: 'customers_section',
+    line: 8,
+  };
   const refs = await flow.noteReferences(graph, selected, read, async () => [init]);
-  assert.deepEqual(refs, [{ name: 'audience', binding: { file: 'topics.py', line: 7, end: 7 },
-    origins: [{ file: 'topics.py', symbol: 'read_audience', line: 1, returnSites: [{ file: 'topics.py', line: 2, end: 2 }] }], complete: true }]);
-  const local = { entry: { file: 'topics.py', symbol: 'build_from_local', line: 10 }, name: 'build_month_brief', line: 13 };
+  assert.deepEqual(refs, [
+    {
+      name: 'customers',
+      binding: { file: 'invoices.py', line: 7, end: 7 },
+      origins: [
+        {
+          file: 'invoices.py',
+          symbol: 'read_customers',
+          line: 1,
+          returnSites: [{ file: 'invoices.py', line: 2, end: 2 }],
+        },
+      ],
+      complete: true,
+    },
+  ]);
+  const local = {
+    entry: { file: 'invoices.py', symbol: 'build_from_local', line: 10 },
+    name: 'build_month_terms',
+    line: 13,
+  };
   const overwritten = await flow.noteReferences(graph, local, read, async () => []);
-  assert.deepEqual(overwritten, [{ name: 'audience', binding: { file: 'topics.py', line: 12, end: 12 }, origins: [], complete: true }]);
-  const other = { entry: { file: 'topics.py', symbol: 'build_from_other', line: 19 }, name: 'build_month_brief', line: 21 };
+  assert.deepEqual(overwritten, [
+    { name: 'customers', binding: { file: 'invoices.py', line: 12, end: 12 }, origins: [], complete: true },
+  ]);
+  const other = {
+    entry: { file: 'invoices.py', symbol: 'build_from_other', line: 19 },
+    name: 'build_month_terms',
+    line: 21,
+  };
   const otherRefs = await flow.noteReferences(graph, other, read, async () => []);
-  assert.deepEqual(otherRefs[0]?.origins, [{ file: 'topics.py', symbol: 'unrelated_read', line: 15, returnSites: [] }],
-    'a file read elsewhere in the producer does not become a source for the return value');
-  const fromFolder = { entry: { file: 'topics.py', symbol: 'from_folder', line: 27 }, name: 'build_month_brief', line: 29 };
+  assert.deepEqual(
+    otherRefs[0]?.origins,
+    [{ file: 'invoices.py', symbol: 'unrelated_read', line: 15, returnSites: [] }],
+    'a file read elsewhere in the producer does not become a source for the return value',
+  );
+  const fromFolder = {
+    entry: { file: 'invoices.py', symbol: 'from_folder', line: 27 },
+    name: 'build_month_terms',
+    line: 29,
+  };
   const folderRefs = await flow.noteReferences(graph, fromFolder, read, async () => []);
-  assert.deepEqual(folderRefs[0]?.origins, [{ file: 'topics.py', symbol: 'prepare_research', line: 23, returnSites: [] }],
-    'an unrelated tuple value does not inherit the file reference');
-  const localRead = { entry: { file: 'topics.py', symbol: 'use_reader', line: 31 }, name: 'build_month_brief', line: 33 };
+  assert.deepEqual(
+    folderRefs[0]?.origins,
+    [{ file: 'invoices.py', symbol: 'prepare_billing', line: 23, returnSites: [] }],
+    'an unrelated tuple value does not inherit the file reference',
+  );
+  const localRead = {
+    entry: { file: 'invoices.py', symbol: 'use_reader', line: 31 },
+    name: 'build_month_terms',
+    line: 33,
+  };
   const localRefs = await flow.noteReferences(graph, localRead, read, async () => []);
-  assert.deepEqual(localRefs[0]?.origins, refs[0]?.origins, 'a local assignment from the reader keeps its file provenance');
+  assert.deepEqual(
+    localRefs[0]?.origins,
+    refs[0]?.origins,
+    'a local assignment from the reader keeps its file provenance',
+  );
 });

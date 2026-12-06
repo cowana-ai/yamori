@@ -195,8 +195,8 @@ Never communicate state by colour alone: stale is dashed and labelled, changed h
 ## 8. Accessibility and keyboard
 
 - Canvas: `tabindex="0"`, `role="application"`, `aria-roledescription="zoomable map"`, label "Map of <job or system>, <level>".
-- Bins are `role="list"` / `role="listitem"` (or a group of buttons) with labels like "Stage 7 of 9, Propose topics, 22 steps, you are here, 2 pending". Group bins include the count and why they were grouped. Edges are `aria-hidden`; the accessible form of I/O is the text in the bin and the legend.
-- Live region (`role="status"`): level changes ("Showing stages of Training"), search counts, "3 changes in Propose topics", decision results, "Map updated".
+- Bins are `role="list"` / `role="listitem"` (or a group of buttons) with labels like "Stage 7 of 9, Send invoices, 22 steps, you are here, 2 pending". Group bins include the count and why they were grouped. Edges are `aria-hidden`; the accessible form of I/O is the text in the bin and the legend.
+- Live region (`role="status"`): level changes ("Showing stages of Training"), search counts, "3 changes in Send invoices", decision results, "Map updated".
 - Visible focus: `outline: 1px solid var(--vscode-focusBorder)`. Focus returns to the opener on zoom-out.
 - Culled off-screen bins leave the tab order. Keep a **List view** toggle (`L`) as a nested list (jobs → stages → steps) so every node stays reachable without the canvas, same idea as the follow-up spec.
 - `prefers-reduced-motion` as in §4.
