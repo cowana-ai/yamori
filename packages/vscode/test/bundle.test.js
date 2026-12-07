@@ -58,7 +58,7 @@ function talk(script, args, requests) {
 
 test('the bundle has no npm packages inside, activates like the source, and renders parseable webviews', {
   timeout: 10 * STEP_MS,
-}, async (t) => {
+}, async () => {
   const { build } = await import('../esbuild.mjs');
   const temp = await fs.mkdtemp(path.join(os.tmpdir(), 'yamori-bundle-'));
   const pkg = path.join(temp, 'pkg');
@@ -66,6 +66,19 @@ test('the bundle has no npm packages inside, activates like the source, and rend
   const execFile = childProcess.execFile;
   const env = { HOME: process.env.HOME, PATH: process.env.PATH };
   let pages = [];
+  const results = {};
+  // Both extensions stop before their folders go: the local agent works in them, and Windows
+  // never finished removing a folder it was still working in.
+  let stopped;
+  const stop = () => {
+    stopped ||= within(
+      'stopping the extensions',
+      Promise.all(
+        Object.values(results).flatMap((record) => record.context.subscriptions.map((item) => item?.dispose?.())),
+      ),
+    );
+    return stopped;
+  };
   try {
     const metafile = await within('esbuild', build({ outdir: path.join(pkg, 'dist') }));
     await fs.copyFile(path.join(PACKAGE_DIR, 'package.json'), path.join(pkg, 'package.json'));
@@ -108,7 +121,6 @@ test('the bundle has no npm packages inside, activates like the source, and rend
     process.env.PATH = path.join(temp, 'empty-bin');
     await fs.mkdir(process.env.HOME, { recursive: true });
 
-    const results = {};
     const river = {};
     for (const [name, entry] of [
       ['src', path.join(PACKAGE_DIR, 'src', 'extension.js')],
@@ -121,9 +133,6 @@ test('the bundle has no npm packages inside, activates like the source, and rend
       for (let i = 0; i < 200 && !record.panels.some((panel) => panel.webview.html); i++)
         await new Promise((resolve) => setTimeout(resolve, 10));
       results[name] = record;
-      t.after(() =>
-        within(`${name}: dispose`, Promise.all(record.context.subscriptions.map((item) => item?.dispose?.()))),
-      );
       // Your System opens in its own tab from the project panel's button, with the very page
       // the browser map serves (map-host.mjs), so the two look and work the same. The project
       // panel's page holds no map of its own any more.
@@ -189,6 +198,7 @@ test('the bundle has no npm packages inside, activates like the source, and rend
       src: results.src.panels[index].webview.html,
     }));
   } finally {
+    await stop();
     childProcess.spawn = spawn;
     childProcess.execFile = execFile;
     process.env.HOME = env.HOME;
