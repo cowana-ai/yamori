@@ -52,6 +52,7 @@ export class StdioServer {
   private readonly pending = new Map<Id, { resolve: (value: any) => void; reject: (error: Error) => void }>();
   private buffer = '';
   private readonly closers: (() => void | Promise<void>)[] = [];
+  private readonly initializedHandlers: (() => void)[] = [];
 
   constructor(info: { name: string; title?: string; version: string }, options: { instructions?: string } = {}) {
     this.info = info;
@@ -69,6 +70,10 @@ export class StdioServer {
   }
   onClose(work: () => void | Promise<void>): void {
     this.closers.push(work);
+  }
+  // The client said it is ready (notifications/initialized): it can answer requests now.
+  onInitialized(work: () => void): void {
+    this.initializedHandlers.push(work);
   }
 
   // A request to the client: its roots (folders it works in).
@@ -151,7 +156,17 @@ export class StdioServer {
       return { jsonrpc: '2.0', id: message.id ?? null, error: { code: INVALID_REQUEST, message: 'Invalid request' } };
     // Notifications (initialized, cancelled, roots changed) need no answer.
     const isRequest = message.id !== undefined && message.id !== null;
-    if (!isRequest) return undefined;
+    if (!isRequest) {
+      if (message.method === 'notifications/initialized')
+        for (const work of this.initializedHandlers.splice(0)) {
+          try {
+            work();
+          } catch {
+            /* A listener cannot break the wire. */
+          }
+        }
+      return undefined;
+    }
     try {
       return { jsonrpc: '2.0', id: message.id as Id, result: await this.answer(message.method, message.params ?? {}) };
     } catch (error) {

@@ -5,15 +5,15 @@
 // not run (too little memory or disk) does Yamori ask first; the setup command always asks.
 const { watchSettings } = require('yamori/internal/watch/service');
 const { formatBytes } = require('yamori/internal/watch/models');
-const { installLocalSetup, localDownloads, planLocalSetup } = require('yamori/internal/watch/setup');
-const { existsSync, statfsSync, watchFile, unwatchFile } = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
+// fitsHere and the per-model first-start memory are core's, as `yamori mcp install` and `yamori serve` use them.
+const { fitsHere, installLocalSetup, localDownloads, planLocalSetup, settleSetup, setupSettled } = require('yamori/internal/watch/setup');
+const { existsSync, watchFile, unwatchFile } = require('node:fs');
 const { readGlobalConfig } = require('yamori/internal/config/global-config');
-const { configFile, homeDir } = require('yamori/internal/paths');
+const { configFile } = require('yamori/internal/paths');
 const { available, dbPath } = require('yamori/internal/stages/db');
 const { userValue } = require('../adapters/settings');
 const { definitionsOf, startOf, endOf } = require('yamori/internal/watch/prefill');
+const { LocalAgentRunner } = require('yamori/internal/watch/runner');
 
 // How long a finished item stays in view before the activity goes quiet (spec §6).
 const HOLD = { done: 800, skipped: 1500 };
@@ -33,22 +33,6 @@ function readSettings(api) {
 }
 
 const RUNTIME_WORDS = { ollama: 'Ollama', 'llama-server': 'the llama-server already running', bundled: 'llama-server, started when needed' };
-
-const GB = 1e9;
-// Free space on the disk that holds Yamori's home (it may not exist yet: its nearest folder).
-function diskFree(dir = homeDir()) {
-  for (let at = dir; ; at = path.dirname(at)) {
-    try { const stat = statfsSync(at); return stat.bavail * stat.bsize; } catch { /* Up one folder. */ }
-    if (path.dirname(at) === at) return undefined;
-  }
-}
-// Where the model can run: memory for it twice over (it waits for that much free), and room
-// for the downloads with 1 GB to spare. Elsewhere Yamori asks before downloading.
-function fitsHere(plan, { totalMemory = os.totalmem(), freeDisk = diskFree() } = {}) {
-  const need = plan.modelDownload?.memory ?? 0;
-  const bytes = (plan.modelDownload?.bytes ?? 0) + (plan.runtimeDownload?.bytes ?? 0);
-  return totalMemory >= 2 * need && (freeDisk === undefined || freeDisk >= bytes + GB);
-}
 
 // Use the same verified downloads in the editor and CLI. auto: Yamori's own first start,
 // which downloads without asking where the model can run. The outcome: 'ready' (nothing to
@@ -100,8 +84,9 @@ async function setup(api, { planSetup = planLocalSetup, install = installLocalSe
   return { runtime, outcome };
 }
 
-// One core Watcher per open project while yamori.watcher.enabled is on; none otherwise
-// (no status, no server). Activity goes to the status bar (a word, hidden when quiet)
+// One local agent per open project while yamori.watcher.enabled is on; none otherwise
+// (no status, no server). It runs through core's runner (watch/runner.ts), as in the browser
+// map and agents' MCP servers: one per project across them, the editor's first. Activity goes to the status bar (a word, hidden when quiet)
 // and to the bins map (strip, corner word, pulse) when showActivity is on.
 /** @param {any} context @param {any} api @param {{ stageSupport?: any, stageScreen?: any, Watcher?: any, log?: (message: string) => void }} [options] */
 function createWatcher(context, api, { stageSupport, stageScreen, Watcher = require('yamori/internal/watch/watcher').Watcher, log = () => {}, setupOptions = {} } = {}) {
@@ -121,11 +106,14 @@ function createWatcher(context, api, { stageSupport, stageScreen, Watcher = requ
   // Only a real editor (in use, or an Extension Development Host) sets it up by itself: tests and
   // test hosts never download.
   const realEditor = () => context.extensionMode !== undefined && context.extensionMode !== api.ExtensionMode?.Test;
+  // What the first start settled is kept per model in ~/.yamori/config.json too (core's
+  // setupSettled), so the CLI and this editor download or ask once on this machine.
   function offerSetup() {
-    const setupKey = 'localAgentSetup:' + settings.model;
-    if (!enabled() || context.globalState?.get(setupKey)) return;
-    void configure({ quiet: true, auto: realEditor(), beforePrompt: () => context.globalState?.update(setupKey, 'asked') }).then(result => {
-      if (['done', 'cancelled', 'ready'].includes(result?.outcome)) return context.globalState?.update(setupKey, result.outcome);
+    const model = settings.model, setupKey = 'localAgentSetup:' + model;
+    if (!enabled() || context.globalState?.get(setupKey) || setupSettled(model)) return;
+    const settle = state => { try { settleSetup(model, state); } catch { /* This editor still remembers it. */ } return context.globalState?.update(setupKey, state); };
+    void configure({ quiet: true, auto: realEditor(), beforePrompt: () => settle('asked') }).then(result => {
+      if (['done', 'cancelled', 'ready'].includes(result?.outcome)) return settle(result.outcome);
     }).catch(report);
   }
   const reduceMotion = () => api.workspace.getConfiguration('workbench').get('reduceMotion') === 'on';
@@ -148,22 +136,26 @@ function createWatcher(context, api, { stageSupport, stageScreen, Watcher = requ
     const folders = api.workspace.workspaceFolders || [];
     const keys = new Set(folders.map(folder => folder.uri.toString()));
     for (const [key, item] of watchers) if (!enabled() || !keys.has(key)) {
-      item.watcher.stop(); watchers.delete(key);
+      item.runner.stop(); watchers.delete(key);
     }
     if (disposed || !enabled()) { showStatus(undefined); return; }
     for (const folder of folders) {
       const key = folder.uri.toString();
       const existing = watchers.get(key);
-      if (existing) { if (refresh) existing.watcher.updateSettings(settings); continue; }
+      if (existing) { if (refresh) existing.runner.updateSettings(settings); continue; }
       const entry = await stageSupport?.entryFor(folder.uri).catch(() => undefined);
       if (disposed || !entry?.store?.dir || !enabled() || watchers.has(key) ||
           !api.workspace.workspaceFolders?.some(item => item.uri.toString() === key)) continue;
       if (!entry.graph && !existsSync(dbPath(entry.root.fsPath))) continue;
       try {
         const vaultPath = userValue(api, 'obsidian.vaultPath') || undefined;
-        const watcher = new Watcher({ root: entry.root.fsPath, store: entry.store.dir, settings, onActivity: activity => onActivity(entry, activity), onChange: () => stageScreen?.external?.(entry, { type: 'watcher' }), log, ...(vaultPath ? { vaultPath } : {}) });
-        void watcher.start()?.catch(report);
-        watchers.set(key, { watcher, entry });
+        const root = entry.root.fsPath;
+        const runner = new LocalAgentRunner({ root, store: entry.store.dir, holder: 'editor', Watcher, settings: () => settings,
+          trusted: () => api.workspace.isTrusted !== false, mapped: () => !!entry.graph || existsSync(dbPath(root)),
+          onActivity: activity => onActivity(entry, activity), onChange: () => stageScreen?.external?.(entry, { type: 'watcher' }), log, ...(vaultPath ? { vaultPath } : {}) });
+        // `watcher`: the working one, while this window holds the project (none while another does).
+        watchers.set(key, { runner, entry, get watcher() { return runner.current(); } });
+        runner.start();
       } catch (error) { log('Yamori could not start: ' + error.message); }
     }
   }
@@ -179,8 +171,9 @@ function createWatcher(context, api, { stageSupport, stageScreen, Watcher = requ
     offerSetup();
     await sync();
     const editor = api.window.activeTextEditor, uri = editor?.document?.uri;
-    const item = uri && [...watchers.values()].find(candidate => uri.fsPath.startsWith(candidate.watcher.root));
+    const item = uri && [...watchers.values()].find(candidate => uri.fsPath.startsWith(candidate.runner.root));
     if (!item) return;
+    if (!item.watcher) { void api.window.showInformationMessage('Yamori’s local agent for this project is running in another window or agent session.'); return; }
     const rel = uri.fsPath.slice(item.watcher.root.length + 1).split(/[\\/]/).join('/');
     const line = (editor.selection?.active?.line ?? 0) + 1;
     const def = definitionsOf(item.watcher.graph(), rel).filter(candidate => startOf(candidate) <= line && endOf(candidate) >= line).sort((a, b) => startOf(b) - startOf(a))[0];
@@ -190,7 +183,7 @@ function createWatcher(context, api, { stageSupport, stageScreen, Watcher = requ
   // Where you are working ranks first for background drafts.
   const focus = editor => {
     const uri = editor?.document?.uri;
-    for (const item of watchers.values()) item.watcher.focus?.(uri?.fsPath?.startsWith(item.watcher.root + require('node:path').sep) ? uri.fsPath.slice(item.watcher.root.length + 1).split(/[\\/]/).join('/') : undefined);
+    for (const item of watchers.values()) item.watcher?.focus?.(uri?.fsPath?.startsWith(item.runner.root + require('node:path').sep) ? uri.fsPath.slice(item.runner.root.length + 1).split(/[\\/]/).join('/') : undefined);
   };
   if (api.window.onDidChangeActiveTextEditor) context.subscriptions.push(api.window.onDidChangeActiveTextEditor(focus));
   if (api.workspace.onDidChangeConfiguration) context.subscriptions.push(api.workspace.onDidChangeConfiguration(event => {
@@ -209,9 +202,9 @@ function createWatcher(context, api, { stageSupport, stageScreen, Watcher = requ
   const trust = api.workspace.onDidGrantWorkspaceTrust?.(syncWorkspace);
   if (folders) context.subscriptions.push(folders);
   if (trust) context.subscriptions.push(trust);
-  context.subscriptions.push({ dispose() { disposed = true; unwatchFile(preferences, defaultsChanged); for (const item of watchers.values()) item.watcher.stop(); watchers.clear(); clearTimeout(statusTimer); } });
+  context.subscriptions.push({ dispose() { disposed = true; unwatchFile(preferences, defaultsChanged); for (const item of watchers.values()) item.runner.stop(); watchers.clear(); clearTimeout(statusTimer); } });
   syncWorkspace();
-  const focusCanvasConnection = (entry, connection) => watchers.get(entry.root.toString())?.watcher.focusConnection?.(connection);
+  const focusCanvasConnection = (entry, connection) => watchers.get(entry.root.toString())?.watcher?.focusConnection?.(connection);
   return { settings: () => readSettings(api), sync, watchers, draftHere, offerSetup, enabled, focusCanvasConnection };
 }
 

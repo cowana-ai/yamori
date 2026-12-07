@@ -242,7 +242,6 @@ const map = {
     void describe(rel);
   },
   agentProviderPath: (provider) => configuredPath(provider).path,
-  editorWatcherOnly: true,
   // The browser may use an isolated map store. Report the editor's default model store.
   localAgentHome: path.join(os.homedir(), '.yamori'),
   localAgentConfigFile: path.join(os.homedir(), '.yamori', 'config.json'),
@@ -503,6 +502,26 @@ screen.attach(entry, {
   },
 });
 await screen.show(entry).catch((error) => console.error('The map did not open:', error?.message || error));
+
+// --- the local agent, as in VS Code and agents' MCP servers (core watch/runner.ts): one per
+// project across them, the editor's first. Its defaults are ~/.yamori/config.json's localAgent.
+{
+  const { LocalAgentRunner } = coreReq('./src/watch/runner.ts');
+  const { watchSettings } = coreReq('./src/watch/service.ts');
+  const { readGlobalConfig } = coreReq('./src/config/global-config.ts');
+  const runner = new LocalAgentRunner({
+    root,
+    store: store.dir,
+    holder: 'serve',
+    settings: () => watchSettings(readGlobalConfig(map.localAgentConfigFile).localAgent),
+    onActivity: (activity) => screen.activity(entry, activity),
+    onChange: () => screen.external(entry, { type: 'watcher' }),
+    onRunning: () => screen.repost(),
+    log: (message) => note(message),
+  }).start();
+  // The lease goes back however the map ends.
+  process.on('exit', () => runner.stop());
+}
 
 // --- the agents on the map: core's agentwatch/link.ts, as in VS Code ---
 // The timeline and the rules always; with --agents, this repo's agent sessions too (the agent

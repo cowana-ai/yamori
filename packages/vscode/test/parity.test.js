@@ -147,6 +147,9 @@ test('VS Code and the browser map answer the same requests with the same message
     YAMORI_CURSOR_PATH: path.join(nowhere, 'cursor-agent'),
   };
   Object.assign(process.env, env);
+  // The local agent off in both (VS Code's setting below; the browser map reads Yamori's config).
+  await fs.mkdir(env.YAMORI_HOME, { recursive: true });
+  await fs.writeFile(path.join(env.YAMORI_HOME, 'config.json'), JSON.stringify({ localAgent: { enabled: false } }));
 
   // A mapped Ledgerly project (core's test helper), copied once per host.
   const { mapped } = require('../../core/test/helpers/mapped.cjs');

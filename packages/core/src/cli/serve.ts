@@ -12,11 +12,11 @@ export interface ServeOptions {
   editor?: string;
 }
 
-export function serveCommand(
+export async function serveCommand(
   folder: string | undefined,
   options: ServeOptions,
   global: GlobalOptions,
-  _io: Io,
+  io: Io,
 ): Promise<number> {
   const script = mapHostScript();
   if (!script)
@@ -26,6 +26,9 @@ export function serveCommand(
       'yamori serve runs from the Yamori source checkout for now.',
       'Open the map in VS Code (Yamori: Your System), or run yamori from a clone of the repository.',
     );
+  // Yamori's local agent runs with the map (as in the editor); its first start is here.
+  const { localAgentFirstStart } = await import('./watch.ts');
+  await localAgentFirstStart(io).catch((error: Error) => io.note(`Yamori's local agent: ${error.message}`));
   // The page's code is core's TypeScript source: Node strips the types (on by default
   // from Node 23.6; asked for on older 22.x).
   const strip = (process.features as { typescript?: unknown }).typescript ? [] : ['--experimental-strip-types'];

@@ -418,7 +418,7 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
       if (typeof enabled !== 'boolean' || typeof model !== 'string' || (!catalogModel(model) && old?.model !== model))
         throw new Error('Choose an available local model setting.');
       if (old?.model !== model || old.enabled !== enabled)
-        writeGlobalConfig({ localAgent: { model, enabled } }, map.localAgentConfigFile);
+        writeGlobalConfig({ localAgent: { ...old, model, enabled } }, map.localAgentConfigFile);
     } else throw new Error('This agent setting is unavailable.');
   }
 

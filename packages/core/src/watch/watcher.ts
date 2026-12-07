@@ -31,6 +31,7 @@ import { describeChange } from './diff.ts';
 import { type DraftCard, draftTask } from './draft.ts';
 import { type Candidate, hasAgentCard, rankCandidates, syncUpgrades } from './drafts.ts';
 import { enrichTask } from './enrich.ts';
+import { claimLease, type Lease, newLease, releaseLease } from './lease.ts';
 import { placeTask } from './place-step.ts';
 import { callersOf, callSites, definitionsOf, endOf, functionContext, readLines, startOf } from './prefill.ts';
 import {
@@ -67,7 +68,8 @@ export const STEP_TOOLS = [] as const;
 // Saves under these never count (dependencies, VCS, Yamori's own folder, build output).
 const IGNORED =
   /(?:^|[\\/])(?:node_modules|\.git|\.yamori|__pycache__|\.venv|venv|dist|build|out|\.next|coverage)(?:[\\/]|$)/;
-const HEARTBEAT_MS = 60_000;
+// Also the lease's renewal (lease.ts): a host that took over is noticed within this.
+const HEARTBEAT_MS = 20_000;
 // How long a concern's check may wait on the local agent before it counts as unsure.
 const SETTLE_WAIT_MS = 10 * 60_000;
 
@@ -105,6 +107,13 @@ export interface WatcherOptions {
   vaultPath?: string;
   queue?: Partial<Pick<QueueDeps, 'chat' | 'loopTimeoutMs' | 'fallbackTimeoutMs' | 'retryMs'>>;
   tools?: ToolHost;
+  // The project's lease (lease.ts): one local agent per project, whichever host runs it.
+  // Default: an editor's.
+  lease?: Lease;
+  // Another host took the project over: this watcher has stopped.
+  onLeaseLost?: () => void;
+  // How often the heartbeat renews the lease (tests).
+  heartbeatMs?: number;
 }
 
 export class Watcher {
@@ -119,6 +128,11 @@ export class Watcher {
   private handles: { dispose(): void }[] = [];
   private heartbeat?: ReturnType<typeof setInterval>;
   private vaultPath?: string;
+  readonly lease: Lease;
+  private onLeaseLost: () => void;
+  private heartbeatMs: number;
+  // Whether this watcher holds the project's lease (false: start() found another host at work).
+  holdsLease = false;
   private log: (message: string) => void;
   private lite?: boolean;
   private onChange: () => void;
@@ -333,6 +347,9 @@ export class Watcher {
     this.root = options.root;
     this.storeDir = options.store;
     this.settings = options.settings;
+    this.lease = options.lease ?? newLease('editor');
+    this.onLeaseLost = options.onLeaseLost ?? (() => {});
+    this.heartbeatMs = options.heartbeatMs ?? HEARTBEAT_MS;
     this.db = new WatchStore(options.root);
     this.questions = new Questions(this.db.db);
     this.log = options.log ?? (() => {});
@@ -535,10 +552,17 @@ export class Watcher {
   // Turned on: say so in the store (the MCP server and the map read it), and watch saves
   // and commits. A heartbeat keeps "on" honest if the editor quits without stopping.
   start(options: Pick<WatcherOptions, 'watch' | 'watcher'> & { drafts?: boolean } = {}): Promise<void> {
+    // Another host at work on this project: it keeps the work, this one does not start.
+    if (claimLease(this.db.db, this.lease) === 'taken') return Promise.resolve();
+    this.holdsLease = true;
     this.db.setState('connection_activity', undefined);
-    const beat = () => this.db.setState('watcher', JSON.stringify({ on: true, at: Date.now() }));
-    beat();
-    this.heartbeat = setInterval(beat, HEARTBEAT_MS);
+    const beat = () => {
+      if (this.stopped || claimLease(this.db.db, this.lease) !== 'taken') return;
+      this.log('local agent: another Yamori took over this project');
+      this.stop();
+      this.onLeaseLost();
+    };
+    this.heartbeat = setInterval(beat, this.heartbeatMs);
     this.heartbeat.unref?.();
     this.idleOn = options.drafts !== false;
     this.observeRuntime();
@@ -1159,15 +1183,14 @@ export class Watcher {
     return this.settings;
   }
   stop(): void {
+    // Once: a host may stop it after its lease was lost.
+    if (this.stopped) return;
     this.stopped = true;
     clearTimeout(this.idleTimer);
     clearInterval(this.heartbeat);
     for (const handle of this.handles.splice(0)) handle.dispose();
-    try {
-      this.db.setState('watcher', undefined);
-    } catch {
-      /* Closing anyway. */
-    }
+    if (this.holdsLease) releaseLease(this.db.db, this.lease);
+    this.holdsLease = false;
     this.queue.stop();
     this.runtime.stop();
     for (const child of this.children) child.kill();

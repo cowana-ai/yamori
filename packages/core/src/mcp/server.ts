@@ -31,7 +31,13 @@ export interface ServerOptions {
   // The editor profile's tools (editor-tools.cjs): required for the editor and "all"
   // profiles and for --store, loaded by the caller so the lean server never loads them.
   editorTools?: typeof EditorTools;
+  // Run Yamori's local agent for the project (watch/runner.ts), as the editor does: one per
+  // project across hosts, the editor's first. `yamori mcp` turns it on; tests leave it off.
+  localAgent?: boolean;
 }
+
+// How long after the client is ready the local agent starts: the agent's first calls go first.
+const LOCAL_AGENT_DELAY_MS = 1500;
 
 // How often the map is rescanned for tools that read it, without a watcher event.
 const RESCAN_MS = 15_000;
@@ -184,7 +190,44 @@ export function createServer(options: ServerOptions): StdioServer {
     }
   }
   server.tools = shown as never;
+
+  // --- the local agent, as in the editor (local agent spec; watch/runner.ts) ---
+  let agent: { stop(): void } | undefined;
+  let closed = false;
+  if (options.localAgent && !internal) {
+    const startAgent = async () => {
+      try {
+        const at = await root();
+        const { default: graphModule } = await import('../project/graph.cjs');
+        const located = await graphModule.locateProject(at, cache);
+        const store = located.root === at ? located.dir : await graphModule.storeDirFor(cache, at);
+        const [{ LocalAgentRunner }, { watchSettings }, { readGlobalConfig }] = await Promise.all([
+          import('../watch/runner.ts'),
+          import('../watch/service.ts'),
+          import('../config/global-config.ts'),
+        ]);
+        if (closed) return;
+        agent = new LocalAgentRunner({
+          root: at,
+          store,
+          holder: 'mcp',
+          // ~/.yamori/config.json's localAgent (enabled, model), as the editor's defaults.
+          settings: () => watchSettings(readGlobalConfig().localAgent),
+          log: (message) => host.logger?.info?.(message),
+        }).start();
+      } catch (error) {
+        host.logger?.warn?.(`local agent: ${(error as Error).message}`);
+      }
+    };
+    server.onInitialized(() => {
+      setTimeout(() => void startAgent(), LOCAL_AGENT_DELAY_MS).unref?.();
+    });
+    // The lease goes back however the server ends (the client closing stdin ends it at once).
+    process.once('exit', () => agent?.stop());
+  }
   server.onClose(async () => {
+    closed = true;
+    agent?.stop();
     watching?.dispose();
     await (await opened?.catch(() => undefined))?.close();
   });
