@@ -52,6 +52,13 @@ export async function run(argv: string[]): Promise<void> {
     process.exitCode = await hookCommand(argv.slice(1));
     return;
   }
+  // A newer Yamori published: one line after the command (cli/update-check.ts).
+  const { startUpdateCheck } = await import('./cli/update-check.ts');
+  const notice = startUpdateCheck({
+    argv,
+    env: process.env,
+    isTTY: !!process.stderr.isTTY && !help && argv[0] !== '--version',
+  });
   const { runCli } = await import('./cli/program.ts');
   process.exitCode = await runCli(argv, {
     stdout: process.stdout,
@@ -59,4 +66,6 @@ export async function run(argv: string[]): Promise<void> {
     stdin: process.stdin,
     env: process.env,
   });
+  const line = await notice?.().catch(() => undefined);
+  if (line) process.stderr.write(`\n${line}\n`);
 }

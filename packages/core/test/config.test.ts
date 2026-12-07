@@ -34,6 +34,9 @@ test('known keys are checked and unknown keys are kept', () => {
     sendSource: 'never',
     autoUpdate: true,
   });
+  // The CLI's update notice: on unless false; anything else is dropped.
+  assert.deepEqual(cleanGlobalConfig({ updateCheck: false }), { updateCheck: false });
+  assert.deepEqual(cleanGlobalConfig({ updateCheck: 'no' }), {});
 });
 
 test('a missing or broken file reads as {}; writes merge, remove undefined keys and leave no temp file', () => {

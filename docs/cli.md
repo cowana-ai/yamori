@@ -26,7 +26,7 @@ npx yamori explain src/train.py
 | `yamori hook history` | What the history hooks run: a snapshot of the folder after the tool or at the turn's end, unless the tree is the session's last one, into the same refs the map's agent view writes (`~/.yamori/history`, or `refs/yamori/` in the project's `.git` in fast mode). The first call in a session takes the "before" first, with the edited file's original text when Claude Code sends it. Only folders Yamori already keeps a history for are captured; the log tailer skips sessions the hooks capture. Prints nothing, always exits 0. |
 | `yamori mcp` | Runs the MCP server on stdio for an agent: `--tools lean` (default), `editor` or `all`; `--log-file`. It also runs Yamori's [local agent](local-agent.md) for the project a moment after the agent connects (one per project: an editor or the browser map goes first), in lite mode until the model is set up; it never downloads anything itself. See [mcp.md](mcp.md). |
 | `yamori mcp install <claude\|codex\|cursor>` | Registers `npx -y yamori mcp` (the binary's own path when run from the single-file binary) with that agent, with the same code as the extension's **Connect agents**, and for Claude Code and Codex adds Yamori's grep and read hooks (see `yamori hook install`); `--no-hooks` registers the server only. `--print` shows the command or config and changes nothing; `--scope user\|project` for Claude Code (the hooks always go in your user settings); `--remove` unregisters it and takes the hooks out. At a terminal, it then sets up Yamori's [local agent](local-agent.md) the first time, as the extension does: where the model can run, it downloads the verified runtime and model (about 3 GB) with progress, and Ctrl-C skips it; elsewhere it asks first. Once per model on this machine, shared with the extension; `{"localAgent": {"enabled": false}}` in `~/.yamori/config.json` turns the local agent off. |
-| `yamori config get [key]`, `set <key> [value]`, `path` | Reads or changes `~/.yamori/config.json`: `provider`, `model`, `effort`, `providerPaths.<claude\|codex\|cursor>`, `obsidianVault`, `sendSource`, `autoUpdate`. `set` with no value removes the key; a bad value is refused. |
+| `yamori config get [key]`, `set <key> [value]`, `path` | Reads or changes `~/.yamori/config.json`: `provider`, `model`, `effort`, `providerPaths.<claude\|codex\|cursor>`, `obsidianVault`, `sendSource`, `autoUpdate`, `updateCheck`. `set` with no value removes the key; a bad value is refused. |
 | `yamori watch setup` | Shows the sizes of any missing local-agent downloads and asks before installing the verified runtime and model, also after a first start you skipped. `--model` selects a model, `--yes` accepts the download. |
 | `yamori watch status` | Shows the detected local runtime and model and whether the machine is free to run it. |
 | `yamori doctor` | Checks Node (or, for the single-file binary, its built-in runtime), `node:sqlite` and whether it keeps WAL, which AI CLIs are found and signed in, Yamori's folders, and whether this project has a map. Changes nothing. |
@@ -43,6 +43,20 @@ Only `explain` (when nothing is cached) and `stages generate` call your AI. They
 how many tokens they will use, as in "This will use about 12k tokens of your Claude Code
 plan. Continue? [y/N]". Without a terminal, for example in a script or CI, they stop with
 exit code 5 before running anything, unless you pass `--yes`.
+
+## Updates
+
+When a newer `yamori` is published, a command at a terminal ends with one line saying so and
+how to update this copy: `npm i -g yamori@latest`, `brew upgrade yamori`, or the latest
+binary from GitHub Releases. To know, Yamori asks the npm registry for the latest version at
+most once a day (no project data is sent) and keeps the answer in `~/.yamori/update-check.json`;
+the line shows at most once a day. Never with `--json` or `--quiet`, when the output is not a
+terminal, in CI, or for agents (`yamori mcp`, `yamori find`, `yamori hook`). Turn it off with
+`yamori config set updateCheck false` or `YAMORI_NO_UPDATE_CHECK=1`.
+
+The editor extension updates itself (VS Code and Cursor do that by default); the first start
+after an update names the new version and its main change, and **See what’s new** opens the
+changelog. That one asks nothing of the network.
 
 ## Exit codes
 

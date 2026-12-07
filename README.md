@@ -150,6 +150,8 @@ Use `yamori changes` to review updates or `yamori doctor` to check your setup.
   what it read in your agents' logs so that provider can put it in plain words.
   For a plan from an agent's plan mode, your request, the agent's reasoning and
   the plan go to it once, to list what the plan decided on its own.
+  The CLI asks the npm registry for Yamori's latest version at most once a day
+  (`yamori config set updateCheck false` turns it off).
   Running project code, using **Steer**, applying a plan, or adding a rule to
   `AGENTS.md` requires a trusted workspace, and the rules file changes only
   when you click. To skip the local agent and its download, turn off

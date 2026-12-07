@@ -56,6 +56,8 @@ export function cleanGlobalConfig(value: unknown): GlobalConfig {
       if (item === 'fallback' || item === 'never') out.sendSource = item;
     } else if (key === 'autoUpdate') {
       if (typeof item === 'boolean') out.autoUpdate = item;
+    } else if (key === 'updateCheck') {
+      if (typeof item === 'boolean') out.updateCheck = item;
     } else if (key === 'localAgent') {
       if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
       const fields = item as Record<string, unknown>;

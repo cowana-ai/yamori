@@ -349,6 +349,8 @@ async function activate(context) {
   // The pseudocode cache is shared in ~/.yamori/cache: copy this editor's old one in once.
   await migrateCache(path.join(context.globalStorageUri.fsPath, 'cache')).catch(() => undefined);
   mirrorChoices(vscode, context);
+  // VS Code updated Yamori: say so once, with the release's first change (no network).
+  void require('./adapters/whats-new').whatsNew(context, vscode).catch(() => undefined);
   const host = createVscodeHost(vscode, context);
   await context.secrets.delete?.('geminiKey');
   const readers = new Map();
