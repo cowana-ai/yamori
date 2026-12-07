@@ -650,17 +650,24 @@ function page(url) {
     : THEMES[args.theme]
       ? args.theme
       : 'dark';
-  const bridge = `const __t = ${JSON.stringify(token)}, __queue = []; let __open = false;
-const __post = (m) => fetch('/msg', { method: 'POST', headers: { 'x-yamori': __t }, body: JSON.stringify(m) });
+  // The page's bridge to this host (in place of VS Code's webview API). A banner says what VS
+  // Code would say in a notification: the host's notices, and that the map stopped when its
+  // host is gone (a click then reaches nothing; the page would only time out).
+  const bridge = `const __t = ${JSON.stringify(token)}, __queue = []; let __open = false, __hide;
+const __say = (text, stopped) => { let b = document.getElementById('yamori-host'); if (!b) { b = document.createElement('div'); b.id = 'yamori-host'; document.body.append(b); } b.setAttribute('role', stopped ? 'alert' : 'status'); b.className = stopped ? 'stopped' : ''; b.textContent = text; b.hidden = false; clearTimeout(__hide); if (!stopped) __hide = setTimeout(() => { b.hidden = true; }, 8000); };
+const __unsay = () => { const b = document.getElementById('yamori-host'); if (b && b.className === 'stopped') b.hidden = true; };
+const __stopped = () => { __open = false; __say('This map stopped: its yamori serve ended. Run yamori serve again, then reload this page.', true); };
+const __post = (m) => fetch('/msg', { method: 'POST', headers: { 'x-yamori': __t }, body: JSON.stringify(m) }).then((r) => { if (!r.ok) __stopped(); }, __stopped);
 window.__fakeApi = () => ({ postMessage(m) { if (__open) __post(m); else __queue.push(m); }, getState() { try { return JSON.parse(localStorage.getItem('yamori-map-state') || 'null'); } catch { return null; } }, setState(v) { try { localStorage.setItem('yamori-map-state', JSON.stringify(v)); } catch {} } });
-const events = new EventSource('/events?t=' + __t); events.onopen = () => { __open = true; __queue.splice(0).forEach(__post); };
-events.onmessage = (event) => { const data = JSON.parse(event.data); if (data.type === '__host') { console.log(data.text); return; } window.postMessage(data, '*'); };`;
+const events = new EventSource('/events?t=' + __t); events.onopen = () => { __open = true; __unsay(); __queue.splice(0).forEach(__post); };
+events.onerror = () => { if (__open || events.readyState === EventSource.CLOSED) __stopped(); };
+events.onmessage = (event) => { const data = JSON.parse(event.data); if (data.type === '__host') { __say(data.text); return; } window.postMessage(data, '*'); };`;
   return html
     .replace("default-src 'none';", "default-src 'none'; connect-src 'self';")
     .replace('acquireVsCodeApi()', 'window.__fakeApi()')
     .replace(
       '<body data-palette="auto">',
-      `<body data-palette="${url.searchParams.get('palette') || 'auto'}" class="${THEMES[theme]}"><style nonce="${nonce}">body{${VARS[theme]}--vscode-font-family:-apple-system,BlinkMacSystemFont,"Segoe WPC","Segoe UI",sans-serif;--vscode-editor-font-family:Menlo,Monaco,"Courier New",monospace;--vscode-font-size:13px;margin:0;color-scheme:${theme === 'light' ? 'light' : 'dark'}}</style>`,
+      `<body data-palette="${url.searchParams.get('palette') || 'auto'}" class="${THEMES[theme]}"><style nonce="${nonce}">body{${VARS[theme]}--vscode-font-family:-apple-system,BlinkMacSystemFont,"Segoe WPC","Segoe UI",sans-serif;--vscode-editor-font-family:Menlo,Monaco,"Courier New",monospace;--vscode-font-size:13px;margin:0;color-scheme:${theme === 'light' ? 'light' : 'dark'}}#yamori-host{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:1000;max-width:min(560px,calc(100vw - 32px));padding:10px 14px;border-radius:10px;font:13px/1.45 var(--vscode-font-family);background:var(--vscode-editorWidget-background);color:var(--vscode-foreground);border:1px solid var(--vscode-panel-border);box-shadow:0 12px 32px -16px rgba(0,0,0,.6)}#yamori-host.stopped{border-color:var(--vscode-errorForeground)}#yamori-host[hidden]{display:none}</style>`,
     )
     .replace(
       '<section id="stages-view">',
