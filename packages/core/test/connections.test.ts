@@ -6,6 +6,7 @@ import path from 'node:path';
 import test from 'node:test';
 import project from '../src/project/graph.cjs';
 import { Connections } from '../src/stages/connections.ts';
+import { closeStageDb, dbPath } from '../src/stages/db.ts';
 import { sqliteDriver } from '../src/stages/sqlite.ts';
 import { watchSettings } from '../src/watch/service.ts';
 import { Watcher } from '../src/watch/watcher.ts';
@@ -332,6 +333,8 @@ test('the idle watcher rewrites a structured guide as plain prose through the ga
     assert.ok(progress.lastNoteAt);
   } finally {
     watcher.stop();
-    await fs.rm(temp, { recursive: true, force: true });
+    // The watcher reads the map through the shared stage database; Windows deletes no open file.
+    closeStageDb(dbPath(root));
+    await fs.rm(temp, { recursive: true, force: true, maxRetries: 5 });
   }
 });

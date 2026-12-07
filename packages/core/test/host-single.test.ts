@@ -26,7 +26,7 @@ test('a second start finds the folder’s running host; a dead process, a silent
   try {
     assert.equal(await runningHost(root, { home }), undefined, 'nothing recorded');
     claimHost(record, { home });
-    assert.match(hostFile(root, { home }), new RegExp(`hosts/${path.basename(root)}-[0-9a-f]{16}\\.json$`));
+    assert.match(hostFile(root, { home }), new RegExp(`hosts[\\\\/]${path.basename(root)}-[0-9a-f]{16}\\.json$`));
     assert.deepEqual(await runningHost(root, { home }), record, 'alive and answering for this folder');
     answer = { root: '/somewhere/else', pid };
     assert.equal(await runningHost(root, { home }), undefined, 'answers for another folder');

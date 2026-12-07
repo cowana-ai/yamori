@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { pathToFileURL } from 'node:url';
 import { History, refPart, repoId, ZERO } from '../src/history/capture.ts';
 
 const ENV = (() => {
@@ -63,7 +64,7 @@ function fingerprint(root: string) {
       if (entry.name === '.git') continue;
       const full = path.join(dir, entry.name);
       if (entry.isDirectory()) walk(full);
-      else mtimes.push(`${path.relative(root, full)} ${fs.lstatSync(full).mtimeMs}`);
+      else mtimes.push(`${path.relative(root, full).split(path.sep).join('/')} ${fs.lstatSync(full).mtimeMs}`);
     }
   };
   walk(root);
@@ -193,11 +194,15 @@ test('(c) a crash between commit-tree and update-ref leaves no corruption; the j
   const script = path.join(path.dirname(root), 'crash.mts');
   fs.writeFileSync(
     script,
-    `import { History } from ${JSON.stringify(path.resolve(import.meta.dirname, '../src/history/capture.ts'))};\nawait new History(${JSON.stringify(root)}, { home: ${JSON.stringify(home)}, crashAt: 'after-commit-tree' }).snapshot({ agent: 'claude', session: 'c1' });\n`,
+    `import { History } from ${JSON.stringify(pathToFileURL(path.resolve(import.meta.dirname, '../src/history/capture.ts')).href)};\nawait new History(${JSON.stringify(root)}, { home: ${JSON.stringify(home)}, crashAt: 'after-commit-tree' }).snapshot({ agent: 'claude', session: 'c1' });\n`,
   );
   const child = spawn(process.execPath, [script], { stdio: 'ignore' });
-  const signal = await new Promise((resolve) => child.on('exit', (_code, sig) => resolve(sig)));
-  assert.equal(signal, 'SIGKILL');
+  const [code, signal] = await new Promise<[number | null, string | null]>((resolve) =>
+    child.on('exit', (exitCode, sig) => resolve([exitCode, sig])),
+  );
+  // Killed: by SIGKILL on Unix; Windows has no signals and ends it with a failing code.
+  if (process.platform === 'win32') assert.notEqual(code, 0);
+  else assert.equal(signal, 'SIGKILL');
   assert.ok(fs.existsSync(history.lockFile), 'the killed process left its lock');
   // Lose the journal too: it must come back from the refs.
   fs.writeFileSync(history.journalFile, '{"ref":"refs/yamori/s/claude-c1/9","commit":"deadbeef"}\nnot json\n');

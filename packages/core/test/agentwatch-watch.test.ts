@@ -127,7 +127,10 @@ test('tail: a read takes at most one chunk and says more is waiting', async () =
 
 // --- paths.ts --------------------------------------------------------------------------
 test('paths: Claude Code folder names, env overrides, and the name-only check', () => {
-  assert.equal(claudeDirName('/Users/a/My Repo/.claude/x'), '-Users-a-My-Repo--claude-x');
+  // Claude Code names a folder by its absolute path, so on Windows with its drive letter.
+  if (process.platform === 'win32')
+    assert.equal(claudeDirName('C:\\Users\\a\\My Repo\\.claude\\x'), 'C--Users-a-My-Repo--claude-x');
+  else assert.equal(claudeDirName('/Users/a/My Repo/.claude/x'), '-Users-a-My-Repo--claude-x');
   assert.deepEqual(logDirs({ CLAUDE_CONFIG_DIR: '/c', CODEX_HOME: '/x' }, '/h'), { claudeHome: '/c', codexHome: '/x' });
   assert.deepEqual(logDirs({ YAMORI_AGENT_LOG_DIR: '/d' }, '/h'), {
     claudeHome: path.join('/d', 'claude'),
@@ -502,7 +505,7 @@ test('a new log in the folder becomes a session through the folder watch, and re
   await until(() => watch.events('n1').length === 2, 'its events are read');
   const [prompt, run] = watch.events('n1');
   assert.equal(prompt?.text, 'deploy with STRIPE_SECRET=[hidden] please');
-  assert.equal(run?.cmd, 'cat ./src/a.py');
+  assert.equal(run?.cmd, `cat ${['.', 'src', 'a.py'].join(path.sep)}`);
   watch.stop();
 });
 

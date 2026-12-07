@@ -176,10 +176,12 @@ test("Redo from here: a detached copy at the snapshot with .worktreeinclude file
   const { history, before } = await session(root, home);
   const was = fingerprint(root);
   const copy = await history.redo({ commit: before.commit, slug: 'claude-before' });
+  // The copy is checked out as the user's git checks files out (on Windows, with CRLF).
+  const text = (folder: string, file: string) => read(folder, file)?.replace(/\r\n/g, '\n');
   assert.deepEqual(fingerprint(root), was, "HEAD, index, status, branch, file times and the user's refs");
   assert.equal(copy.path, path.join(home, 'worktrees', history.id, 'claude-before'));
-  assert.equal(read(copy.path, 'src/billing/plans.ts'), START['src/billing/plans.ts'], 'the copy is the snapshot');
-  assert.equal(read(copy.path, 'src/refunds/refund.ts'), START['src/refunds/refund.ts']);
+  assert.equal(text(copy.path, 'src/billing/plans.ts'), START['src/billing/plans.ts'], 'the copy is the snapshot');
+  assert.equal(text(copy.path, 'src/refunds/refund.ts'), START['src/refunds/refund.ts']);
   assert.deepEqual(copy.copied, ['.env']);
   assert.equal(read(copy.path, '.env'), 'STRIPE_KEY=sk_test_x\n');
   assert.equal(git(copy.path, 'rev-parse', 'HEAD').trim(), before.commit, 'detached at the snapshot');
@@ -191,7 +193,7 @@ test("Redo from here: a detached copy at the snapshot with .worktreeinclude file
   const plain = world({ gitRepo: false });
   const other = await session(plain.root, plain.home);
   const loose = await other.history.redo({ commit: other.after.commit, slug: 'claude-final' });
-  assert.equal(read(loose.path, 'src/billing/yearly.ts'), 'export const DISCOUNT = 0.2;\n');
+  assert.equal(text(loose.path, 'src/billing/yearly.ts'), 'export const DISCOUNT = 0.2;\n');
   assert.ok(!fs.existsSync(path.join(plain.root, '.git')));
   assert.ok(dir);
 });

@@ -24,6 +24,17 @@ function inlineScripts(html) {
     .filter((code) => code.trim());
 }
 
+// Each step that waits gets a limit: a step that never ends fails with its name (a Windows
+// runner once sat on this file until the job's own time ran out, naming nothing).
+const STEP_MS = 120_000;
+function within(label, promise, ms = STEP_MS) {
+  let timer;
+  const late = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`${label}: not done after ${ms / 1000} s`)), ms);
+  });
+  return Promise.race([promise, late]).finally(() => clearTimeout(timer));
+}
+
 // Starts a knowledge server script and returns its replies to the given requests.
 function talk(script, args, requests) {
   return new Promise((resolve, reject) => {
@@ -45,7 +56,9 @@ function talk(script, args, requests) {
   });
 }
 
-test('the bundle has no npm packages inside, activates like the source, and renders parseable webviews', async (t) => {
+test('the bundle has no npm packages inside, activates like the source, and renders parseable webviews', {
+  timeout: 10 * STEP_MS,
+}, async (t) => {
   const { build } = await import('../esbuild.mjs');
   const temp = await fs.mkdtemp(path.join(os.tmpdir(), 'yamori-bundle-'));
   const pkg = path.join(temp, 'pkg');
@@ -54,7 +67,7 @@ test('the bundle has no npm packages inside, activates like the source, and rend
   const env = { HOME: process.env.HOME, PATH: process.env.PATH };
   let pages = [];
   try {
-    const metafile = await build({ outdir: path.join(pkg, 'dist') });
+    const metafile = await within('esbuild', build({ outdir: path.join(pkg, 'dist') }));
     await fs.copyFile(path.join(PACKAGE_DIR, 'package.json'), path.join(pkg, 'package.json'));
     await copyDir(path.join(PACKAGE_DIR, 'media'), path.join(pkg, 'media'));
     // The extension itself bundles no npm package; dist/yamori.mjs (the MCP server)
@@ -103,18 +116,20 @@ test('the bundle has no npm packages inside, activates like the source, and rend
     ]) {
       const root = path.join(temp, `${name}-project`);
       await copyDir(FIXTURE, root);
-      const record = await activate(entry, root, path.join(temp, `${name}-storage`));
-      await record.commands.get('yamori.map')(record.vscode.Uri.file(root));
+      const record = await within(`${name}: activate`, activate(entry, root, path.join(temp, `${name}-storage`)));
+      await within(`${name}: the project panel`, record.commands.get('yamori.map')(record.vscode.Uri.file(root)));
       for (let i = 0; i < 200 && !record.panels.some((panel) => panel.webview.html); i++)
         await new Promise((resolve) => setTimeout(resolve, 10));
       results[name] = record;
-      t.after(() => Promise.all(record.context.subscriptions.map((item) => item?.dispose?.())));
+      t.after(() =>
+        within(`${name}: dispose`, Promise.all(record.context.subscriptions.map((item) => item?.dispose?.()))),
+      );
       // Your System opens in its own tab from the project panel's button, with the very page
       // the browser map serves (map-host.mjs), so the two look and work the same. The project
       // panel's page holds no map of its own any more.
       const guide = record.panels.find((panel) => panel.type === 'yamoriMap');
       assert.doesNotMatch(guide.webview.html, /id="stages-view"/, `${name}: the project panel holds no map`);
-      for (const handler of guide.handlers) await handler({ type: 'openSystem' });
+      for (const handler of guide.handlers) await within(`${name}: open Your System`, handler({ type: 'openSystem' }));
       for (
         let i = 0;
         i < 200 && !record.panels.some((panel) => panel.type === 'yamoriSystem' && panel.webview.html);
@@ -130,7 +145,8 @@ test('the bundle has no npm packages inside, activates like the source, and rend
       // in this CommonJS bundle: the module threw, the error was swallowed, and in VS Code the
       // river stayed on "reading…".
       const from = map.posted.length;
-      for (const handler of map.handlers) await handler({ type: 'stages', message: { type: 'agentView/timeline' } });
+      for (const handler of map.handlers)
+        await within(`${name}: the river`, handler({ type: 'stages', message: { type: 'agentView/timeline' } }));
       for (let i = 0; i < 300 && !map.posted.slice(from).some((message) => message.type === 'map/timeline'); i++)
         await new Promise((resolve) => setTimeout(resolve, 10));
       // Only the river's answers: the map may post its shell meanwhile (the scan finishing).
@@ -200,6 +216,7 @@ test('the bundle has no npm packages inside, activates like the source, and rend
     const run = childProcess.spawnSync(process.execPath, [biome, 'lint', '--max-diagnostics=10000', file], {
       cwd: lintDir,
       encoding: 'utf8',
+      timeout: STEP_MS,
     });
     const output = run.stdout + run.stderr;
     assert.match(output, /Checked 1 file/, `Biome read ${file}`);
@@ -236,8 +253,8 @@ test('the bundle has no npm packages inside, activates like the source, and rend
     const project = path.join(temp, 'mcp-project');
     await copyDir(FIXTURE, project);
     const args = ['mcp', '--tools', 'editor', '--root', project, '--cache', path.join(temp, 'mcp-cache')];
-    const fromSource = await talk(require.resolve('yamori/internal/bin'), args, requests);
-    const fromBundle = await talk(path.join(pkg, 'dist', 'yamori.mjs'), args, requests);
+    const fromSource = await within('MCP from source', talk(require.resolve('yamori/internal/bin'), args, requests));
+    const fromBundle = await within('MCP from the bundle', talk(path.join(pkg, 'dist', 'yamori.mjs'), args, requests));
     assert.equal(fromSource.length, 2);
     assert.ok(
       fromSource[1].result.tools.some((tool) => tool.name === 'get_view'),
@@ -255,8 +272,11 @@ test('the bundle has no npm packages inside, activates like the source, and rend
         '',
       ].join('\n'),
     );
-    assert.deepEqual(await talk(launcher, ['--root', project], requests), fromSource);
+    assert.deepEqual(await within('MCP through a launcher', talk(launcher, ['--root', project], requests)), fromSource);
   } finally {
-    await fs.rm(temp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    await within(
+      'removing the temp folder',
+      fs.rm(temp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }),
+    );
   }
 });
