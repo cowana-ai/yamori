@@ -1894,6 +1894,12 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
       const item = projects.get(entry.root.toString());
       if (bins() && item?.host && typeof file === 'string') void item.host.postMessage({ type: 'map/describe', req: 0, file, ...(progress && typeof progress === 'object' ? { phase: String(progress.phase || 'writing'), words: Number(progress.words) || 0, ...(progress.detail ? { detail: String(progress.detail).slice(0, 120) } : {}), ...(progress.error ? { error: String(progress.error).slice(0, 300) } : {}) } : {}) });
     },
+    // A new plan from an agent's plan mode: the bins map opens it on its own canvas.
+    showPlan(entry: any) {
+      const item = projects.get(entry.root.toString());
+      if (!bins() || !item?.host || item.closed) return;
+      void item.host.postMessage({ type: 'map/showPlan' });
+    },
     // The panel posted its state: when the plan moved, the bins map hears it (shell planSig).
     planChanged(entry: any) {
       const item = projects.get(entry.root.toString());

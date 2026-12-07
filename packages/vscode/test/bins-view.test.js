@@ -1471,6 +1471,31 @@ test('the plan on the map: the bins a plan step will change are marked up to the
   } finally { ctx.done(); }
 });
 
+test("a plan from an agent's plan mode opens on its own canvas by itself, whether it arrives before or after the host says so", async () => {
+  // Both hosts (VS Code's Your System and the browser map) send map/showPlan for a new plan-mode plan.
+  const ctx = await deepMap();
+  try {
+    const plan = { id: 'p1', goal: 'Skip empty goals', origin: 'native', native: { agent: 'claude' }, steps: [
+      { id: 's1', title: 'Return no steps for an empty goal', change: 'Check the goal first.', status: 'todo', file: 'model.py', startLine: 11, endLine: 18, places: [{ part: 'j0', stage: 'j0s0', position: 3, symbol: 'fn0_1' }] }] };
+    const view = () => ctx.root.querySelector('.bn-planview');
+    // The host's word first, then the plan.
+    ctx.view.receive({ type: 'map/showPlan' });
+    ctx.view.update({ layered: true, bins: true, mapped: true, repo: 'demo', rev: 1, planSig: 'p1:1' });
+    const asked = ctx.posts.filter(post => post.type === 'map/plan').at(-1);
+    ctx.view.receive({ type: 'map/plan', req: asked.req, rev: 1, plan });
+    await sleep(5);
+    assert.equal(view()?.hidden, false, 'open on its canvas');
+    assert.match(text(view()), /Plan · from your agent's plan mode.*Skip empty goals/);
+    ctx.shell().dispatch('click', { target: view().querySelectorAll('.bn-btn').find(node => node.dataset.bins === 'planClose') });
+    assert.ok(view().hidden, 'back on the map');
+    // The plan already here: the host's word opens it at once.
+    ctx.view.receive({ type: 'map/showPlan' });
+    await sleep(5);
+    assert.equal(view().hidden, false);
+    assert.ok(ctx.posts.every(post => post.type !== 'planDetail'), 'no model calls');
+  } finally { ctx.done(); }
+});
+
 test('Delete plan in the plan view asks first; Keep it keeps it; Delete sends planDelete and the map loses the plan marks', async () => {
   const ctx = await deepMap();
   try {

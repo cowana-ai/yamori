@@ -503,6 +503,40 @@ screen.attach(entry, {
 });
 await screen.show(entry).catch((error) => console.error('The map did not open:', error?.message || error));
 
+// --- plans from the agents' own plan mode (/plan in Claude Code, Plan mode in Codex), as in
+// VS Code (src/panels/project-map.js): read from their session logs on this computer every few
+// seconds and put on the Plan canvas, with the same code (src/project/native-plans.js).
+{
+  const agentPlanMode = vsReq('./src/project/native-plans.js');
+  const reader = agentPlanMode.createNativePlanReader({ root });
+  const waiting = [];
+  let looking = false;
+  const look = async () => {
+    if (looking) return;
+    looking = true;
+    try {
+      waiting.push(...reader.read());
+      if (!waiting.length || !entry.graph) return;
+      const found = waiting.splice(0);
+      let shown;
+      await changePlan((plans) => {
+        shown = agentPlanMode.adoptNativePlans(plans, found, entry.graph);
+        return shown ? plans : undefined;
+      });
+      if (shown) {
+        note('plan from', shown.native?.agent === 'codex' ? 'Codex' : 'Claude Code', 'plan mode');
+        screen.showPlan(entry);
+      }
+    } catch (error) {
+      note('plan mode:', error?.message || String(error));
+    } finally {
+      looking = false;
+    }
+  };
+  setInterval(() => void look(), 3000).unref();
+  void look();
+}
+
 // --- the local agent, as in VS Code and agents' MCP servers (core watch/runner.ts): one per
 // project across them, the editor's first. Its defaults are ~/.yamori/config.json's localAgent.
 {

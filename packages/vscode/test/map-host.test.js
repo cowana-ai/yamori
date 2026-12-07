@@ -41,3 +41,48 @@ test('the browser map answers the timeline from git alone, without --agents', { 
     `the timeline answered (seen: ${[...new Set(host.posted.map((message) => message.type))].join(', ')})`,
   );
 });
+
+test("the browser map puts a plan from Claude Code's plan mode on the Plan canvas, as VS Code does", { timeout: 60_000 }, async (t) => {
+  const temp = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'yamori-map-host-')));
+  const repo = path.join(temp, 'ledgerly');
+  await fs.cp(FIXTURE, repo, { recursive: true });
+  run(repo, 'init', '-q');
+  run(repo, 'add', '-A');
+  run(repo, '-c', 'user.name=Ledgerly Dev', '-c', 'user.email=dev@ledgerly.example', 'commit', '-q', '-m', 'Add the refund planner');
+  const home = path.join(temp, 'home');
+  // Claude Code's session log for this folder, ending plan mode with ExitPlanMode (example data).
+  const logs = path.join(home, '.claude', 'projects', repo.replace(/[^A-Za-z0-9]/g, '-'));
+  await fs.mkdir(logs, { recursive: true });
+  const plan = '## Plan\n\n1. In `agent/planner.py`, make `plan` return no steps for an empty goal.\n2. Add a test for it.';
+  await fs.writeFile(
+    path.join(logs, 'c1.jsonl'),
+    `${JSON.stringify({ type: 'assistant', cwd: repo, sessionId: 'c1', timestamp: new Date().toISOString(), message: { content: [{ type: 'tool_use', name: 'ExitPlanMode', input: { plan } }] } })}\n`,
+  );
+  const cache = path.join(temp, 'cache');
+  let host;
+  t.after(async () => {
+    await host?.stop();
+    await fs.rm(temp, { recursive: true, force: true, maxRetries: 5 });
+  });
+  host = await startMapHost(repo, {
+    args: ['--cache', cache],
+    env: { PATH: process.env.PATH, HOME: home, YAMORI_HOME: path.join(home, '.yamori') },
+  });
+  const current = async () => {
+    for (const dir of await fs.readdir(path.join(cache, 'projects')).catch(() => [])) {
+      const plans = JSON.parse(await fs.readFile(path.join(cache, 'projects', dir, 'plan.json'), 'utf8').catch(() => '{}'));
+      if (plans.current) return plans.current;
+    }
+    return undefined;
+  };
+  const end = Date.now() + 20_000;
+  let found;
+  while (!(found = await current()) && Date.now() < end) await new Promise((resolve) => setTimeout(resolve, 200));
+  assert.equal(found?.origin, 'native', 'the plan is on the Plan canvas');
+  assert.equal(found.native.agent, 'claude');
+  assert.ok(found.steps.some((step) => step.file === 'agent/planner.py'), 'its step on agent/planner.py');
+  const shown = Date.now() + 5000;
+  while (!host.posted.some((message) => message.type === 'map/showPlan') && Date.now() < shown)
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.ok(host.posted.some((message) => message.type === 'map/showPlan'), 'and the map opens it');
+});

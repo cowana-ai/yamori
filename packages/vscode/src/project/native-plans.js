@@ -198,4 +198,29 @@ function planFromMarkdown(markdown, graph, { agent } = {}) {
   return { goal: clip(goal, 600), summary, steps: merged, unplaced };
 }
 
-module.exports = { createNativePlanReader, planFromMarkdown, plansInLines, claudeFolder, codexFolders, hashOf, fileMentions };
+// Puts plans found in the agents' logs on the project's Plan canvas (plans.current), as both
+// the VS Code panel and the browser map do: one already shown, deleted, or also saved with
+// save_plan is left out. Returns the last plan it put there (undefined: nothing new).
+function adoptNativePlans(plans, found, graph, {
+  planner = require('yamori/internal/project/plan'),
+  journal = require('yamori/internal/project/conversation'),
+  adoptPlan = require('yamori/internal/project/session-tools').adoptPlan,
+} = {}) {
+  let shown;
+  for (const item of found) {
+    const known = (plans.agentPlans || []).includes(item.hash) || [plans.current, ...(plans.history || [])].some(plan => plan?.native?.hash === item.hash);
+    // The agent also saved it with save_plan: that richer copy stays.
+    const saved = plans.current?.origin === 'agent' && Math.abs((plans.current.createdAt || 0) - item.at) < 10 * 60 * 1000;
+    if (known || saved) continue;
+    plans.agentPlans = [...(plans.agentPlans || []), item.hash].slice(-20);
+    const raw = planFromMarkdown(item.text, graph, { agent: item.agent });
+    const { plan } = planner.normalizePlan({ ...raw, origin: 'native', native: { agent: item.agent, hash: item.hash, at: item.at }, createdAt: item.at }, graph);
+    const who = item.agent === 'codex' ? 'Codex' : 'Claude Code';
+    const left = raw.unplaced.length ? '\n\nNot tied to a mapped file: ' + raw.unplaced.slice(0, 6).join(' · ') : '';
+    adoptPlan(plans, plan, who + ' plan mode' + (plan.steps.length ? ' (' + plan.steps.length + ' step' + (plan.steps.length === 1 ? '' : 's') + ' on the canvas)' : ' (no step names a mapped file)') + ':\n\n' + item.text + left, journal);
+    shown = plan;
+  }
+  return shown;
+}
+
+module.exports = { adoptNativePlans, createNativePlanReader, planFromMarkdown, plansInLines, claudeFolder, codexFolders, hashOf, fileMentions };

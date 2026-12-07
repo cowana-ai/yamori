@@ -5495,6 +5495,11 @@ function createBinsView(env) {
         }
         if (ui.health) askHealth(); if (ui.branch) askBranch(); return;
       }
+      // A new plan from an agent's plan mode: open it on its canvas, now or when it arrives.
+      if (kind === 'showPlan') {
+        if (data.plan?.plan?.steps?.length) openPlanView(true); else ui.wantPlan = true;
+        return;
+      }
       if (kind === 'learning') {
         if (message.error) { announce('Could not save your learning trail.'); return; }
         acceptTrail(message.trail);
@@ -5680,6 +5685,7 @@ function createBinsView(env) {
         // Its steps' parts: the step marks need their rows.
         for (const part of new Set((message.plan?.steps || []).flatMap(step => (step.places || []).map(place => place.part)))) want('steps', { part });
         if (!editing()) { draw(); if (ui.planView) drawPlanView(); }
+        if (ui.wantPlan && message.plan?.steps?.length) { ui.wantPlan = false; openPlanView(true); }
         return;
       }
       else if (kind === 'inputPaths' && message.part) {

@@ -859,7 +859,8 @@ const TIMELINE_STYLE = `
 /* The panel beside the map: never narrower than 300px; in a narrow pane it goes under the
    map (full width, above the river) and the map shrinks above it, so nothing is covered. */
 .st-bins .bn-mapwrap.bn-tl-on { --tl-card: clamp(300px, 36%, 420px); --tl-band: 0px; }
-.st-bins .bn-mapwrap.bn-tl-on > :is(.st-canvas2, .bn-yamori) { bottom: calc(var(--tl-river, 240px) + var(--tl-band)); right: var(--tl-card); height: auto !important; width: auto !important; }
+/* The plan view too: the agents' logs and the river never cover its steps. */
+.st-bins .bn-mapwrap.bn-tl-on > :is(.st-canvas2, .bn-yamori, .bn-planview) { bottom: calc(var(--tl-river, 240px) + var(--tl-band)); right: var(--tl-card); height: auto !important; width: auto !important; }
 /* Yamori's suggestion card sits on the map, above the river (and the panel when it is under the map). */
 .st-bins .bn-mapwrap.bn-tl-on .bn-prediction { bottom: calc(var(--tl-river, 240px) + var(--tl-band) + 10px); max-width: min(292px, calc(100% - var(--tl-card) - 170px)); }
 /* Clear of the Yamori button at the map's other bottom corner; in a very narrow pane, above it. */
@@ -902,6 +903,10 @@ const TIMELINE_STYLE = `
 .st-bins .bn-tl-card { position: absolute; right: 14px; top: 12px; z-index: 6; box-sizing: border-box; width: calc(var(--tl-card) - 28px); max-height: calc(100% - var(--tl-river, 240px) - 24px); overflow: auto; padding: 16px 18px; display: flex; flex-direction: column; gap: 10px; border: 1px solid var(--bn-border); border-radius: var(--bn-r-lg); background: color-mix(in oklch, var(--bn-surface) 92%, transparent); box-shadow: var(--bn-shadow-2, 0 20px 50px -30px rgba(0,0,0,.6)); color: var(--bn-ink); font-size: 13px; line-height: 1.45; }
 .st-bins .bn-tl-card[hidden] { display: none; }
 .st-bins .bn-mapwrap.bn-tl-on.bn-tl-sidehid { --tl-card: 0px; --tl-band: 0px; }
+/* The plan on its own canvas: the agents' logs step aside while it is open (Back to the map
+   brings them back); the river stays under it. */
+.st-bins .bn-mapwrap.bn-tl-on:has(> .bn-planview:not([hidden])) { --tl-card: 0px; --tl-band: 0px; }
+.st-bins .bn-mapwrap:has(> .bn-planview:not([hidden])) :is(.bn-tl-card, .bn-tl-sidetab) { display: none; }
 .st-bins .bn-tl-sidetab { all: unset; position: absolute; right: 14px; top: 12px; z-index: 6; display: inline-flex; align-items: center; gap: 7px; padding: 6px 12px; border: 1px solid var(--bn-border); border-radius: 999px; background: color-mix(in oklch, var(--bn-surface) 92%, transparent); box-shadow: var(--bn-shadow-2, 0 20px 50px -30px rgba(0,0,0,.6)); color: var(--bn-ink); font-size: 12px; line-height: 1.4; cursor: pointer; }
 .st-bins .bn-tl-sidetab[hidden], .st-bins .bn-mapwrap.bn-br-docked .bn-tl-sidetab { display: none; }
 .st-bins .bn-tl-sidetab:hover { background: var(--bn-surface); }
