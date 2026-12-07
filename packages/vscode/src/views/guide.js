@@ -319,6 +319,10 @@ button.go:disabled { opacity: .4; }
 .sel-bar { margin: 8px 0; padding: 7px 9px; border: 1px dashed var(--read-ink); font-size: 12px; }
 .sel-bar .path { font: 700 12px ui-monospace, monospace; overflow-wrap: anywhere; display: block; margin-bottom: 4px; }
 .plan-summary { margin: 8px 0; font-size: 13px; }
+.plan-review { margin: 12px 0; padding: 8px 12px; border: 1px solid var(--read-line, rgba(127,127,127,.3)); border-radius: 8px; font-size: 13px; }
+.plan-review > summary { cursor: pointer; font-weight: 600; }
+.plan-review p { margin: 4px 0; }
+.plan-review-item { display: flex; flex-direction: column; gap: 2px; margin: 6px 0 10px; }
 .plan-notes p { margin: 2px 0; font-size: 11px; color: var(--read-muted); }
 .step-card { border: 1px solid var(--read-ink); background: var(--read-page); margin: 10px 0; }
 .step-card.dragging { opacity: .4; }
@@ -779,6 +783,29 @@ const send = (type, extra = {}) => vscode.postMessage({ type, ...extra });
 const SVG = 'http://www.w3.org/2000/svg';
 const svgNode = (tag, attrs = {}, text) => { const el = document.createElementNS(SVG, tag); for (const [key, value] of Object.entries(attrs)) el.setAttribute(key, String(value)); if (text !== undefined) el.textContent = text; return el; };
 const node = (tag, text, className) => { const el = document.createElement(tag); if (text !== undefined) el.textContent = text; if (className) el.className = className; return el; };
+// From an agent's plan mode: what you asked, what it decided on its own and why it says so (core
+// problems/plan-review.ts), in the same words as the map's plan view (bins-view.js planReviewEl).
+function planReview(review) {
+  if (!review || !(review.asked || review.decided?.length || review.reasons?.length || review.said?.length)) return undefined;
+  const box = node('details', undefined, 'plan-review'); box.open = true;
+  box.append(node('summary', 'What the plan decided'));
+  const quote = text => '\u201c' + text + '\u201d';
+  const item = (...parts) => { const row = node('div', undefined, 'plan-review-item'); row.append(...parts.filter(Boolean)); return row; };
+  if (review.asked) box.append(node('div', 'You asked', 'plan-sub'), node('p', review.asked));
+  if (review.decided?.length) {
+    box.append(node('div', 'It decided on its own', 'plan-sub'));
+    for (const one of review.decided) box.append(item(node('b', one.behaviour), node('div', one.asked || 'Your request didn\u2019t mention this.', 'muted'), node('div', 'In the plan: ' + one.line, 'muted'), one.quote ? node('div', 'It said: ' + quote(one.quote)) : undefined));
+  } else if (review.model) box.append(node('div', 'It decided on its own', 'plan-sub'), node('p', 'Nothing beyond your request.', 'muted'));
+  if (review.reasons?.length) {
+    box.append(node('div', 'Why it says so', 'plan-sub'));
+    for (const one of review.reasons) box.append(item(node('div', quote(one.quote)), node('div', 'In the plan: ' + one.line, 'muted')));
+  }
+  if (!review.model && review.said?.length) {
+    box.append(node('div', 'It said', 'plan-sub'));
+    for (const text of review.said) box.append(node('p', quote(text)));
+  }
+  return box;
+}
 const $ = id => document.getElementById(id);
 const canvas = $('canvas'), viewport = $('viewport'), boxLayer = $('boxes'), edgeLayer = $('edges'), nodeLayer = $('nodes');
 let state = {}, view = { x: 40, y: 40, k: 1 }, current = 'map', viewToken, focusToken, layoutKey, needsFit = true, query = '', selected, drag, pan;
@@ -1693,6 +1720,8 @@ function drawPlan() {
     if (plan.tokens?.sent) models.push((plan.tokens.used ? 'used ' + tokenText(plan.tokens.used) + ' tokens' : 'sent about ' + tokenText(plan.tokens.sent) + ' tokens') + (plan.tokens.whole ? ' vs ' + tokenText(plan.tokens.whole) + ' for whole files' : ''));
     if (models.length) { const line = node('p', models.join(' · '), 'plan-models'); line.title = (plan.calls || []).map(call => call.stage + ': ' + call.model + ' ' + (call.estimated ? '~' : '') + tokenText(call.tokens)).join(' | '); const meta = node('details', undefined, 'plan-meta'); meta.open = planDisclosures.get('meta') || false; meta.addEventListener('toggle', () => planDisclosures.set('meta', meta.open)); meta.append(node('summary', 'Model & usage'), line); content.append(meta); }
     if ((info.notes || []).length) { const notes = node('details', undefined, 'plan-notes'); notes.append(node('summary', 'Checks · ' + info.notes.length)); for (const text of [...new Set(info.notes.map(item => item.text))]) notes.append(node('p', '• ' + text)); content.append(notes); }
+    const review = planReview(plan.review);
+    if (review) content.append(review);
     content.append(node('div', 'Steps · ' + plan.steps.length, 'plan-sub'));
     plan.steps.forEach((step, index) => content.append(drawStep(step, index)));
     if (fileFeedback) content.append(fileFeedback);

@@ -150,6 +150,10 @@ module.exports = function projectMapPanel({ engine, vscode, setting, cliPathFor,
         bump(entry); planSave(entry);
         // Your System opens it too (the browser map does the same).
         stagesHost?.showPlan?.(entry);
+        // What it decided on its own and why it says so: one cheap request to the map's AI CLI
+        // (trusted folders only; else the agent's own words), then the plan again.
+        void agentPlanMode.reviewNativePlan(shown, { root: entry.root.fsPath, ask: stagesHost?.askModel ? (prompt, schema) => stagesHost.askModel(entry, prompt, schema) : undefined })
+          .then(found => { if (!entry.closed && agentPlanMode.attachPlanReview(entry.plans, shown.native.hash, found)) { bump(entry); planSave(entry); post(entry); } }).catch(() => {});
         entry.viewRequest = { view: 'plan', token: Date.now() };
         ensurePanel(entry); post(entry);
       };

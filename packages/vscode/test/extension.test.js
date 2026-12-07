@@ -3847,6 +3847,15 @@ test('the Plan tab: the same map with numbered steps, ripples and suggestions, a
   assert.ok(vm.runInNewContext('view.k', sandbox) >= 0.75, 'planning refits at a readable zoom instead of inheriting the full-project zoom');
   assert.deepEqual([panel.hidden, elements['map-view'].hidden, elements['start-view'].hidden, elements['tab-plan'].attributes['aria-selected'], elements['tab-map'].attributes['aria-selected']], [false, false, true, 'true', 'false']);
   assert.ok(button('Approve & implement'), 'approval is directly above the canvas');
+  // From an agent's plan mode: what you asked, what it decided on its own and why it says so,
+  // as on the map's plan view (core problems/plan-review.ts).
+  push(planInfo(2, { plan: { ...planInfo(2).plan, origin: 'native', review: { asked: 'Skip the hook in shorts.', model: true, said: [],
+    decided: [{ behaviour: 'Shorts no longer open with a hook.', asked: '', line: 'Start at L2', quote: 'The hook is not a loop.' }],
+    reasons: [{ line: 'Skip the hook hint', quote: 'Hints follow the loops.' }] } } }));
+  const reviewText = all(panel).filter(el => el.className === 'plan-review').flatMap(box => all(box).map(el => el.textContent || '')).join(' ');
+  assert.match(reviewText, /What the plan decided.*You asked.*Skip the hook in shorts\..*It decided on its own.*Shorts no longer open with a hook\..*Your request didn’t mention this\..*In the plan: Start at L2.*It said: “The hook is not a loop\.”.*Why it says so.*“Hints follow the loops\.”.*In the plan: Skip the hook hint/);
+  push(planInfo(1));
+  assert.ok(!all(panel).some(el => el.className === 'plan-review'), 'a plan without a review shows none');
   // Your System opens in its own tab (the browser map's page): the Plan stays as it is.
   elements['tab-stages'].events.click();
   assert.deepEqual(messages.at(-1), { type: 'openSystem' });

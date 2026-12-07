@@ -840,6 +840,13 @@ body.vscode-high-contrast .st-bins .bn-bin.willchange { outline-width: 2px; }
 .st-bins .bn-pl-split.stacked .bn-pl-canvas { flex: 0 0 42%; min-height: 220px; }
 .st-bins .bn-pl-split.stacked .bn-pl-side { flex: 1; border-left: 0; border-top: 1px solid var(--bn-hair); }
 .st-bins .bn-pl-summary > summary { cursor: pointer; color: var(--bn-link); font-size: 12.5px; }
+.st-bins .bn-pl-review { display: flex; flex-direction: column; gap: 12px; padding: 12px 14px; border: 1px solid var(--bn-hair); border-radius: var(--bn-r-lg); background: var(--bn-surface); }
+.st-bins .bn-pl-rpart { display: flex; flex-direction: column; gap: 6px; }
+.st-bins .bn-pl-rpart p { margin: 0; }
+.st-bins .bn-pl-rpart ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 10px; }
+.st-bins .bn-pl-rpart li { display: flex; flex-direction: column; gap: 3px; }
+.st-bins .bn-pl-quote { font-style: italic; }
+.st-bins .bn-pl-line code { font: 12px/1.45 var(--bn-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 .st-bins .bn-pl-summary .bn-sum { margin: 8px 0 0; }
 .st-bins .bn-pl-card { border: 1px solid var(--bn-border); border-radius: 3px; background: var(--bn-surface); }
 .st-bins .bn-pl-card[open] { background: color-mix(in srgb, var(--bn-ink) 2%, var(--bn-surface)); }
@@ -4073,6 +4080,26 @@ function createBinsView(env) {
     }
     scene.links.replaceChildren(...paths);
   }
+  // From an agent's plan mode: what you asked, what it decided on its own and why it says so
+  // (core problems/plan-review.ts). Facts with their sources: the plan's own line, the agent's own words.
+  function planReviewEl(review) {
+    if (!review) return undefined;
+    const quote = text => h('q', { class: 'bn-pl-quote' }, text);
+    const line = text => h('div', { class: 'bn-pl-line' }, h('span', { class: 'bn-muted' }, 'In the plan: '), h('code', {}, text));
+    const decided = (review.decided || []).map(item => h('li', {}, h('b', {}, item.behaviour),
+      h('div', { class: 'bn-muted' }, item.asked || 'Your request didn’t mention this.'), line(item.line),
+      item.quote ? h('div', {}, 'It said: ', quote(item.quote)) : undefined));
+    const reasons = (review.reasons || []).map(item => h('li', {}, quote(item.quote), line(item.line)));
+    const said = review.model ? [] : (review.said || []).map(text => h('li', {}, quote(text)));
+    if (!review.asked && !decided.length && !reasons.length && !said.length) return undefined;
+    const part = (title, body) => h('div', { class: 'bn-pl-rpart' }, h('div', { class: 'bn-kicker' }, title), body);
+    return h('section', { class: 'bn-pl-review', 'aria-label': 'What the plan decided' },
+      review.asked ? part('You asked', h('p', {}, review.asked)) : undefined,
+      decided.length ? part('It decided on its own', h('ul', {}, decided))
+        : review.model ? part('It decided on its own', h('p', { class: 'bn-muted' }, 'Nothing beyond your request.')) : undefined,
+      reasons.length ? part('Why it says so', h('ul', {}, reasons)) : undefined,
+      said.length ? part('It said', h('ul', {}, said)) : undefined);
+  }
   // Beside the canvas: the plan's summary and numbered steps, or the picked file's or idea's.
   function planSide(plan, graph, pick) {
     const steps = pick?.file ? plan.steps.filter(step => step.file === pick.file) : pick?.idea ? (graph.ideas.find(idea => idea.id === pick.idea)?.steps || []) : plan.steps;
@@ -4082,6 +4109,7 @@ function createBinsView(env) {
       h('h3', { class: 'bn-pl-title' }, title),
       planBusyEl(),
       !pick && plan.summary ? h('details', { class: 'bn-pl-summary' }, h('summary', {}, 'What the plan does'), rich(h('p', { class: 'bn-sum' }), plan.summary)) : undefined,
+      !pick ? planReviewEl(plan.review) : undefined,
       h('div', { class: 'bn-pl-steps', role: 'list' }, steps.map(step => h('div', { class: 'bn-pl-step', role: 'listitem' }, planCard(step, { show: true })))));
   }
   function planDrag(id, dx, dy) {

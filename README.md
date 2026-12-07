@@ -148,6 +148,8 @@ Use `yamori changes` to review updates or `yamori doctor` to check your setup.
 - **AI requests and workspace trust.** Yamori sends source context for AI
   requests to the provider you select, and, while the agents panel is open,
   what it read in your agents' logs so that provider can put it in plain words.
+  For a plan from an agent's plan mode, your request, the agent's reasoning and
+  the plan go to it once, to list what the plan decided on its own.
   Running project code, using **Steer**, applying a plan, or adding a rule to
   `AGENTS.md` requires a trusted workspace, and the rules file changes only
   when you click. To skip the local agent and its download, turn off

@@ -526,6 +526,16 @@ await screen.show(entry).catch((error) => console.error('The map did not open:',
       if (shown) {
         note('plan from', shown.native?.agent === 'codex' ? 'Codex' : 'Claude Code', 'plan mode');
         screen.showPlan(entry);
+        // What it decided on its own and why it says so (as in VS Code): the model first, then
+        // the plan store under its lock.
+        const review = await agentPlanMode.reviewNativePlan(shown, {
+          root,
+          ask: (prompt, schema) => screen.askModel(entry, prompt, schema),
+        });
+        if (review)
+          await changePlan((plans) =>
+            agentPlanMode.attachPlanReview(plans, shown.native.hash, review) ? plans : undefined,
+          );
       }
     } catch (error) {
       note('plan mode:', error?.message || String(error));

@@ -214,7 +214,7 @@ function adoptNativePlans(plans, found, graph, {
     if (known || saved) continue;
     plans.agentPlans = [...(plans.agentPlans || []), item.hash].slice(-20);
     const raw = planFromMarkdown(item.text, graph, { agent: item.agent });
-    const { plan } = planner.normalizePlan({ ...raw, origin: 'native', native: { agent: item.agent, hash: item.hash, at: item.at }, createdAt: item.at }, graph);
+    const { plan } = planner.normalizePlan({ ...raw, origin: 'native', native: { agent: item.agent, hash: item.hash, at: item.at, ...(item.file ? { file: item.file } : {}) }, createdAt: item.at }, graph);
     const who = item.agent === 'codex' ? 'Codex' : 'Claude Code';
     const left = raw.unplaced.length ? '\n\nNot tied to a mapped file: ' + raw.unplaced.slice(0, 6).join(' · ') : '';
     adoptPlan(plans, plan, who + ' plan mode' + (plan.steps.length ? ' (' + plan.steps.length + ' step' + (plan.steps.length === 1 ? '' : 's') + ' on the canvas)' : ' (no step names a mapped file)') + ':\n\n' + item.text + left, journal);
@@ -223,4 +223,19 @@ function adoptNativePlans(plans, found, graph, {
   return shown;
 }
 
-module.exports = { adoptNativePlans, createNativePlanReader, planFromMarkdown, plansInLines, claudeFolder, codexFolders, hashOf, fileMentions };
+// What the plan decided on its own and why the agent says so (core problems/plan-review.ts),
+// read from the plan's session log: put on that plan (current or kept) for the plan view.
+// Returns whether a plan took it. Both hosts call it after adopting a plan.
+async function reviewNativePlan(plan, { root, ask, review = require('yamori/internal/problems/plan-review').reviewPlan } = {}) {
+  if (!plan?.native?.hash) return undefined;
+  return review({ root, native: plan.native, ...(ask ? { ask } : {}) }).catch(() => undefined);
+}
+// Puts a review on its plan (current or kept): whether one took it.
+function attachPlanReview(plans, hash, found) {
+  const target = found && [plans?.current, ...(plans?.history || [])].find(item => item?.native?.hash === hash);
+  if (!target) return false;
+  target.review = found; target.updatedAt = Date.now();
+  return true;
+}
+
+module.exports = { reviewNativePlan, attachPlanReview, adoptNativePlans, createNativePlanReader, planFromMarkdown, plansInLines, claudeFolder, codexFolders, hashOf, fileMentions };

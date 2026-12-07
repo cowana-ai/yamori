@@ -54,10 +54,6 @@ test("the browser map puts a plan from Claude Code's plan mode on the Plan canva
   const logs = path.join(home, '.claude', 'projects', repo.replace(/[^A-Za-z0-9]/g, '-'));
   await fs.mkdir(logs, { recursive: true });
   const plan = '## Plan\n\n1. In `agent/planner.py`, make `plan` return no steps for an empty goal.\n2. Add a test for it.';
-  await fs.writeFile(
-    path.join(logs, 'c1.jsonl'),
-    `${JSON.stringify({ type: 'assistant', cwd: repo, sessionId: 'c1', timestamp: new Date().toISOString(), message: { content: [{ type: 'tool_use', name: 'ExitPlanMode', input: { plan } }] } })}\n`,
-  );
   const cache = path.join(temp, 'cache');
   let host;
   t.after(async () => {
@@ -66,8 +62,27 @@ test("the browser map puts a plan from Claude Code's plan mode on the Plan canva
   });
   host = await startMapHost(repo, {
     args: ['--cache', cache],
-    env: { PATH: process.env.PATH, HOME: home, YAMORI_HOME: path.join(home, '.yamori') },
+    // No AI CLI here: the review is the agent's own words only.
+    env: {
+      PATH: process.env.PATH,
+      HOME: home,
+      YAMORI_HOME: path.join(home, '.yamori'),
+      YAMORI_CLAUDE_PATH: path.join(temp, 'no-cli', 'claude'),
+      YAMORI_CODEX_PATH: path.join(temp, 'no-cli', 'codex'),
+      YAMORI_CURSOR_PATH: path.join(temp, 'no-cli', 'cursor-agent'),
+    },
   });
+  // The agent finishes its plan while the map is open.
+  await fs.writeFile(
+    path.join(logs, 'c1.jsonl'),
+    [
+      { type: 'user', cwd: repo, sessionId: 'c1', timestamp: new Date().toISOString(), message: { content: 'Plans with no goal should do nothing.' } },
+      { type: 'assistant', cwd: repo, sessionId: 'c1', timestamp: new Date().toISOString(), message: { content: [
+        { type: 'thinking', thinking: "I'll assume an empty goal means a goal of only spaces too." },
+        { type: 'tool_use', name: 'ExitPlanMode', input: { plan } },
+      ] } },
+    ].map((record) => `${JSON.stringify(record)}\n`).join(''),
+  );
   const current = async () => {
     for (const dir of await fs.readdir(path.join(cache, 'projects')).catch(() => [])) {
       const plans = JSON.parse(await fs.readFile(path.join(cache, 'projects', dir, 'plan.json'), 'utf8').catch(() => '{}'));
@@ -85,4 +100,11 @@ test("the browser map puts a plan from Claude Code's plan mode on the Plan canva
   while (!host.posted.some((message) => message.type === 'map/showPlan') && Date.now() < shown)
     await new Promise((resolve) => setTimeout(resolve, 50));
   assert.ok(host.posted.some((message) => message.type === 'map/showPlan'), 'and the map opens it');
+  // What you asked and what it said it assumed, read from the plan's session log.
+  const reviewed = Date.now() + 20_000;
+  while (!(await current())?.review && Date.now() < reviewed) await new Promise((resolve) => setTimeout(resolve, 200));
+  const { review } = await current();
+  assert.equal(review?.asked, 'Plans with no goal should do nothing.');
+  assert.deepEqual(review.said, ["I'll assume an empty goal means a goal of only spaces too."]);
+  assert.equal(review.model, false);
 });

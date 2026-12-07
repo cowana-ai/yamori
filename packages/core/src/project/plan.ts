@@ -164,11 +164,25 @@ function normalizePlan(raw: any, graph: any, { maxSteps = MAX_USER_STEPS }: any 
     starting: (Array.isArray(raw?.starting) ? raw.starting : []).filter((rel: any) => known.has(rel)).slice(0, 30), dismissed: (Array.isArray(raw?.dismissed) ? raw.dismissed : []).filter((rel: any) => known.has(rel)).slice(0, 30), steps,
     ...(['agent', 'native'].includes(raw?.origin) ? { origin: raw.origin } : {}),
     ...(Number(raw?.approvedAt) > 0 ? { approvedAt: Number(raw.approvedAt) } : {}),
-    ...(raw?.native && typeof raw.native === 'object' ? { native: { agent: raw.native.agent === 'codex' ? 'codex' : 'claude', hash: clip(raw.native.hash, 32), at: Number(raw.native.at) || Date.now() } } : {}),
+    // From an agent's plan mode: the session log it came from (an absolute path), and what it decided on its own (problems/plan-review.ts).
+    ...(raw?.native && typeof raw.native === 'object' ? { native: { agent: raw.native.agent === 'codex' ? 'codex' : 'claude', hash: clip(raw.native.hash, 32), at: Number(raw.native.at) || Date.now(),
+      ...(typeof raw.native.file === 'string' && raw.native.file.length < 1024 && /^(?:\/|[A-Za-z]:[\\/])/.test(raw.native.file) ? { file: raw.native.file } : {}) } } : {}),
+    ...(raw?.review && typeof raw.review === 'object' ? { review: cleanReview(raw.review) } : {}),
     ...(raw?.models && typeof raw.models === 'object' ? { models: { draft: clip(raw.models.draft, 80), escalated: !!raw.models.escalated, improved: !!raw.models.improved } } : {}),
     ...(raw?.tokens && typeof raw.tokens === 'object' ? { tokens: { sent: Number(raw.tokens.sent) || 0, whole: Number(raw.tokens.whole) || 0, used: Number(raw.tokens.used) || 0 } } : {}),
     ...(Array.isArray(raw?.calls) ? { calls: raw.calls.slice(0, 12).map((call: any) => ({ stage: clip(call?.stage, 24), model: clip(call?.model, 80), tokens: Number(call?.tokens) || 0, estimated: !!call?.estimated })) } : {}) };
   return { plan, dropped };
+}
+
+// A plan's review (problems/plan-review.ts), kept to its fields and lengths.
+function cleanReview(review: any) {
+  const list = (value: any, max: number) => (Array.isArray(value) ? value.slice(0, max) : []);
+  return {
+    asked: clip(review.asked, 300), model: !!review.model,
+    decided: list(review.decided, 4).map((item: any) => ({ behaviour: clip(item?.behaviour, 220), asked: clip(item?.asked, 160), line: clip(item?.line, 300), quote: clip(item?.quote, 300) })),
+    reasons: list(review.reasons, 3).map((item: any) => ({ line: clip(item?.line, 300), quote: clip(item?.quote, 300) })),
+    said: list(review.said, 3).map((text: any) => clip(text, 300)),
+  };
 }
 
 // Apply a revision atomically. Unmentioned steps keep identity, notes, status and cached snippets.

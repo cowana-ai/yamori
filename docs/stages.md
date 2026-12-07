@@ -87,6 +87,8 @@ The session is connected to Yamori and knows what you are looking at: the file, 
 - items that say to leave code alone are kept but marked skipped;
 - context, assumptions and verification sections are not steps.
 
+**What the plan decided, as for a commit.** Next to the plan's steps (the map's plan view and VS Code's Plan tab), Yamori shows what you asked, what the plan decided on its own that your request didn't say (each with what you asked about it, the plan's own line, and the agent's own words), and why the agent says it chose something, in its own words. It reads them from the plan's session log: your messages before the plan, and the agent's reasoning and messages on the way (Claude Code's thinking text where its log keeps it, Codex's reasoning summaries). One request to your AI CLI's quick model per plan lists them, in a trusted folder only, and Yamori keeps an item only when its plan line is in the plan and its quote in the agent's own words. The answer is kept in `~/.yamori/problems`, outside the repo. With no AI CLI, the agent's own "I'll assume …" sentences show instead. Facts, not verdicts: nothing is judged.
+
 The full plan text is in the conversation, with any items that name no mapped file. A plan the agent also saved with `save_plan` is not added twice. Turn this off with `yamori.agentPlanMode`.
 
 `yamori.chatInTerminal` (default on): turn it off to use the chat inside the Plan tab and the **What should change** box in Your System instead.

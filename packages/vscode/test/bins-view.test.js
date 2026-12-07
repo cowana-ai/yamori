@@ -1496,6 +1496,33 @@ test("a plan from an agent's plan mode opens on its own canvas by itself, whethe
   } finally { ctx.done(); }
 });
 
+test("the plan view says what you asked, what the plan decided on its own and why the agent says so", async () => {
+  // As a commit's You asked / It decided (core problems/plan-review.ts): facts with their sources.
+  const ctx = await deepMap();
+  try {
+    const step = { id: 's1', title: 'Refuse late refunds', change: 'Refuse refunds after 30 days.', status: 'todo', file: 'model.py', startLine: 11, endLine: 18, places: [{ part: 'j0', stage: 'j0s0', position: 3, symbol: 'fn0_1' }] };
+    const show = review => {
+      ctx.view.update({ layered: true, bins: true, mapped: true, repo: 'demo', rev: 1, planSig: 'p1:' + Math.random() });
+      const asked = ctx.posts.filter(post => post.type === 'map/plan').at(-1);
+      ctx.view.receive({ type: 'map/plan', req: asked.req, rev: 1, plan: { id: 'p1', goal: 'Add a refund window', origin: 'native', steps: [step], review } });
+    };
+    show({ asked: 'Add a refund window to Ledgerly.', model: true, said: [],
+      decided: [{ behaviour: 'Refunds asked for more than 30 days after payment are refused.', asked: '', line: 'Refuse refunds requested more than 30 days after payment.', quote: 'I will assume 30 days, the usual card dispute window.' }],
+      reasons: [{ line: 'Show "Refund window closed" to the customer.', quote: 'Customers should see why a refund was refused.' }] });
+    await sleep(5);
+    ctx.shell().dispatch('click', { target: ctx.root.querySelector('.bn-plan-toggle') });
+    const review = () => text(ctx.root.querySelector('.bn-pl-review'));
+    assert.match(review(), /You asked.*Add a refund window to Ledgerly\./);
+    assert.match(review(), /It decided on its own.*Refunds asked for more than 30 days after payment are refused\..*Your request didn’t mention this\..*In the plan: Refuse refunds requested more than 30 days.*It said: I will assume 30 days/);
+    assert.match(review(), /Why it says so.*Customers should see why a refund was refused\..*In the plan: Show "Refund window closed"/);
+    // No model: its own words only.
+    show({ asked: 'Add a refund window to Ledgerly.', model: false, decided: [], reasons: [], said: ['I will assume 30 days, the usual card dispute window.'] });
+    await sleep(5);
+    assert.match(review(), /It said.*I will assume 30 days/);
+    assert.doesNotMatch(review(), /It decided on its own/);
+  } finally { ctx.done(); }
+});
+
 test('Delete plan in the plan view asks first; Keep it keeps it; Delete sends planDelete and the map loses the plan marks', async () => {
   const ctx = await deepMap();
   try {
