@@ -42,20 +42,20 @@ jobs:
       - id: changesets
         uses: changesets/action@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2.1.2
         with:
-          version: npm run version-packages
-          publish: npm run release
-          title: Version packages
-          commit: Version packages
+          version-script: npm run version-packages
+          publish-script: npm run release
+          pr-title: Version packages
+          commit-message: Version packages
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       # The core version changesets just published (and tagged yamori@<version>), if any.
       - id: core
         if: steps.changesets.outputs.published == 'true'
         env:
-          PUBLISHED: ${{ steps.changesets.outputs.publishedPackages }}
+          PUBLISHED: ${{ steps.changesets.outputs.published-packages }}
         run: echo "version=$(echo "$PUBLISHED" | jq -r '.[] | select(.name == "yamori") | .version')" >> "$GITHUB_OUTPUT"
       - name: Publish the extension
-        if: steps.changesets.outputs.hasChangesets == 'false'
+        if: steps.changesets.outputs.has-changesets == 'false'
         run: node scripts/release-extension.mjs
         env:
           VSCE_PAT: ${{ secrets.VSCE_PAT }}
