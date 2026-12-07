@@ -7,7 +7,8 @@
 // package.json there named `yamori`, and run vsce from that folder.
 //
 // Each `files` entry is taken from packages/vscode/ when it exists there,
-// otherwise from the repo root (README, CHANGELOG, LICENSE, HISTORY, examples).
+// otherwise from the repo root (README, LICENSE, HISTORY, examples). CHANGELOG.md is
+// always the root one: packages/vscode/CHANGELOG.md is changesets' own record.
 // main() bundles dist/ first (esbuild.mjs); stage() copies what is there.
 
 import { spawnSync } from 'node:child_process';
@@ -24,6 +25,9 @@ const BASE_CONTENT_URL = 'https://github.com/cowana-ai/yamori/blob/main';
 const BASE_IMAGES_URL = 'https://raw.githubusercontent.com/cowana-ai/yamori/main';
 // The pinned vsce from devDependencies (not `npx --yes`, which takes whatever is latest).
 export const VSCE = fileURLToPath(import.meta.resolve('@vscode/vsce/vsce'));
+
+// Taken from the repo root even when packages/vscode has a file of that name.
+const FROM_ROOT = new Set(['CHANGELOG.md']);
 
 async function exists(file) {
   try {
@@ -42,7 +46,7 @@ export async function stage(stageDir = path.join(REPO_ROOT, '.vsix-stage')) {
   for (const entry of manifest.files || []) {
     const rel = entry.replace(/\/+$/, '');
     const fromPackage = path.join(PACKAGE_DIR, rel);
-    const source = (await exists(fromPackage)) ? fromPackage : path.join(REPO_ROOT, rel);
+    const source = !FROM_ROOT.has(rel) && (await exists(fromPackage)) ? fromPackage : path.join(REPO_ROOT, rel);
     if (!(await exists(source)))
       throw new Error(
         `package-vsix: "${entry}" from package.json files was not found in packages/vscode or the repo root`,
