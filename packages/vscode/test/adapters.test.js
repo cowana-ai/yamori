@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const storageHome = require('./helpers/storage-home');
-const { createSettings, editorPath, mirrorChoices, userValue } = require('../src/adapters/settings');
+const { createSettings, editorPath, mirrorChoices, mirrorLocalAgent, userValue } = require('../src/adapters/settings');
 const { createUi } = require('../src/adapters/ui');
 const { createVscodeHost } = require('../src/adapters/host');
 const { configuredPath } = require('yamori/internal/provider/locate');
@@ -82,6 +82,33 @@ test("the user's provider, model, effort and program paths are written through t
     delete scopes.claudePath;
     for (const fn of api.listeners) fn({ affectsConfiguration: (key) => key === 'yamori.claudePath' });
     assert.equal(readGlobalConfig().providerPaths, undefined, 'clearing the setting clears the mirror');
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  }
+});
+
+test("the local agent's user settings reach ~/.yamori/config.json, where the browser map and agents' sessions read them", () => {
+  const home = storageHome(fs.mkdtempSync(path.join(os.tmpdir(), 'yamori-adapter-')));
+  try {
+    const scopes = { enabled: { globalValue: false }, model: { workspaceValue: 'qwen3-8b' } };
+    const api = fakeApi(scopes);
+    const { settleSetup } = require('yamori/internal/watch/setup');
+    settleSetup('qwen3.5-4b', 'done');
+    mirrorLocalAgent(api, true);
+    assert.deepEqual(
+      readGlobalConfig().localAgent,
+      { setup: { 'qwen3.5-4b': 'done' }, enabled: false },
+      "off in VS Code's user settings: off for them too; a workspace's model stays its own",
+    );
+    delete scopes.enabled;
+    mirrorLocalAgent(api, true);
+    assert.equal(readGlobalConfig().localAgent.enabled, false, 'at start a value is only added');
+    mirrorLocalAgent(api);
+    assert.deepEqual(
+      readGlobalConfig().localAgent,
+      { setup: { 'qwen3.5-4b': 'done' } },
+      'reset to the default: taken out, so it is on again',
+    );
   } finally {
     fs.rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }

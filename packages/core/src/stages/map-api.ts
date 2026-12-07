@@ -395,7 +395,14 @@ function planPayload(db: any, plan: any, { busy, error }: any = {}) {
       // Your note on the step, and its pseudocode now and as proposed (the Plan tab's Generate pseudocode).
       ...(step.note ? { note: clip(step.note, 2000) } : {}), ...(step.before ? { before: clip(step.before, 6000) } : {}), ...(step.after ? { after: clip(step.after, 6000) } : {}) };
   });
-  return { rev: db.rev(), plan: { id: String(plan.id || ''), goal: clip(plan.goal, 300), summary: clip(plan.summary, 700), origin: plan.origin || '', steps },
+  // From an agent's plan mode: what it decided on its own and why it says so (problems/plan-review.ts).
+  const review = plan.review && typeof plan.review === 'object' ? {
+    asked: clip(plan.review.asked, 300), model: !!plan.review.model,
+    decided: (Array.isArray(plan.review.decided) ? plan.review.decided : []).slice(0, 4).map((item: any) => ({ behaviour: clip(item?.behaviour, 220), asked: clip(item?.asked, 160), line: clip(item?.line, 300), quote: clip(item?.quote, 300) })),
+    reasons: (Array.isArray(plan.review.reasons) ? plan.review.reasons : []).slice(0, 3).map((item: any) => ({ line: clip(item?.line, 300), quote: clip(item?.quote, 300) })),
+    said: (Array.isArray(plan.review.said) ? plan.review.said : []).slice(0, 3).map((text: any) => clip(text, 300)),
+  } : undefined;
+  return { rev: db.rev(), plan: { id: String(plan.id || ''), goal: clip(plan.goal, 300), summary: clip(plan.summary, 700), origin: plan.origin || '', steps, ...(review ? { review } : {}) },
     ...(busy?.stage === 'detail' ? { busy: { stage: busy.stage, text: clip(busy.text, 200) } } : {}), ...(error ? { error: clip(error, 400) } : {}) };
 }
 

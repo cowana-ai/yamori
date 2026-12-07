@@ -13,7 +13,11 @@ export const PROVIDER_IDS: readonly ProviderId[] = ['claude', 'codex', 'cursor']
 const EFFORTS = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
 const MAX_TEXT = 500;
 
-export type LocalAgentDefaults = { model?: string; enabled?: boolean };
+// setup: what the local agent's first start settled, per model (watch/setup.ts), shared by
+// the extension and the CLI so Yamori downloads or asks once on this machine.
+export const SETUP_STATES = ['ready', 'done', 'cancelled', 'asked'] as const;
+export type SetupState = (typeof SETUP_STATES)[number];
+export type LocalAgentDefaults = { model?: string; enabled?: boolean; setup?: Record<string, SetupState> };
 export type GlobalConfig = UserSettings & { localAgent?: LocalAgentDefaults; [key: string]: unknown };
 
 const text = (value: unknown): string | undefined =>
@@ -52,16 +56,26 @@ export function cleanGlobalConfig(value: unknown): GlobalConfig {
       if (item === 'fallback' || item === 'never') out.sendSource = item;
     } else if (key === 'autoUpdate') {
       if (typeof item === 'boolean') out.autoUpdate = item;
+    } else if (key === 'updateCheck') {
+      if (typeof item === 'boolean') out.updateCheck = item;
     } else if (key === 'localAgent') {
       if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
       const fields = item as Record<string, unknown>;
-      const candidate = text(fields.model);
-      const model = candidate && /^[a-z0-9][\w. -]{0,119}$/i.test(candidate) ? candidate : undefined;
+      const modelName = (value: unknown) => {
+        const candidate = text(value);
+        return candidate && /^[a-z0-9][\w. -]{0,119}$/i.test(candidate) ? candidate : undefined;
+      };
+      const model = modelName(fields.model);
       const enabled = fields.enabled;
-      if (model || typeof enabled === 'boolean')
+      const setup: Record<string, SetupState> = {};
+      if (fields.setup && typeof fields.setup === 'object' && !Array.isArray(fields.setup))
+        for (const [name, state] of Object.entries(fields.setup as Record<string, unknown>))
+          if (modelName(name) === name && SETUP_STATES.includes(state as SetupState)) setup[name] = state as SetupState;
+      if (model || typeof enabled === 'boolean' || Object.keys(setup).length)
         out.localAgent = {
           ...(model ? { model } : {}),
           ...(typeof enabled === 'boolean' ? { enabled } : {}),
+          ...(Object.keys(setup).length ? { setup } : {}),
         };
     } else out[key] = item;
   }

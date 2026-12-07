@@ -186,7 +186,7 @@ test('Hide folds the logs panel away and the map takes its room; a tab brings it
     assert.equal(side().hidden, false);
     assert.equal(tab().hidden, true, 'no tab while the panel shows');
     const hide = side().querySelector('.bn-tl-hide');
-    assert.equal(text(hide), 'Hide ›');
+    assert.equal(text(hide), 'Hide');
     assert.equal(hide.attributes['aria-controls'], 'bn-side');
     hide.dispatch('click');
     await sleep(10);
@@ -268,9 +268,9 @@ test('U3: a problem is one sentence, who and when, and one button (Send to its a
     const side = ctx.root.querySelector('#bn-side'), item = id => side.querySelectorAll('li.bn-av-item').find(node => node.dataset.id === id);
     const acts = node => { const row = node.querySelectorAll('.bn-pb-acts').at(-1); return [row.children[0], ...row.querySelector('.bn-pb-links').children]; };
     assert.match(text(item('p2').querySelector('.bn-av-meta')), /^Claude Code · (\w+ \d+ |Yesterday |Last night |)\d\d:\d\d · Pricing$/);
-    assert.deepEqual(acts(item('p2')).map(text), ['Send to Claude Code', 'Evidence ▸', 'Dismiss']);
-    assert.deepEqual(acts(item('p1')).map(text), ['Send to Codex', 'Evidence ▸', 'Dismiss']);
-    assert.equal(text(item('p2').querySelector('.bn-pb-more')), '⋯', 'and ⋯ in its corner');
+    assert.deepEqual(acts(item('p2')).map(text), ['Send to Claude Code', 'Evidence', 'Dismiss']);
+    assert.deepEqual(acts(item('p1')).map(text), ['Send to Codex', 'Evidence', 'Dismiss']);
+    assert.equal(item('p2').querySelector('.bn-pb-more').attributes['aria-label'], 'More for this problem', 'and a More icon in its corner');
     assert.ok(acts(item('p2'))[0].querySelector('.bn-av-icon'), 'the gecko on the button');
     assert.ok(acts(item('p2'))[0].className.includes('bn-av-primary'));
     // Evidence: the rule's words, the log line, the diff lines.
@@ -321,8 +321,8 @@ test('Keep it: on something it decided on its own (not on a failure), you agree 
     await ctx.show(data);
     const side = ctx.root.querySelector('#bn-side'), item = id => side.querySelectorAll('li.bn-av-item').find(node => node.dataset.id === id);
     const links = id => item(id).querySelector('.bn-pb-links').children.map(text);
-    assert.deepEqual(links('p2'), ['Evidence ▸', 'Keep it', 'Dismiss']);
-    assert.deepEqual(links('p1'), ['Evidence ▸', 'Dismiss'], 'a failure is not something to agree with');
+    assert.deepEqual(links('p2'), ['Evidence', 'Keep it', 'Dismiss']);
+    assert.deepEqual(links('p1'), ['Evidence', 'Dismiss'], 'a failure is not something to agree with');
     item('p2').querySelector('.bn-pb-links').children[1].dispatch('click');
     assert.deepEqual(ctx.posts.filter(post => post.type === 'agentView/problemKeep'), [{ type: 'agentView/problemKeep', id: 'p2' }]);
     assert.deepEqual(ctx.posts.filter(post => post.type === 'agentView/problemSend'), []);
@@ -663,4 +663,34 @@ test('U1: every old entry point is at most two clicks from the main screen: the 
       click(ctx.root.querySelector('.bn-branch-menu').querySelectorAll('button').find(node => node.dataset.ref === 'feat/yearly'));
     }, () => ctx.posts.some(post => post.type === 'map/branch' && post.ref === 'feat/yearly'));
   } finally { ctx.done(); }
+});
+
+test('each file an agent reads sends a small gecko to its bin, read after read; history sends none; reduced motion glows the bin instead', async () => {
+  const live = (moves, t) => payload({ from: t - 10 * M, to: t, problems: [], sentences: [], changed: [],
+    sessions: [{ id: 'c1', agent: 'claude', title: 'Add a yearly plan', startedAt: t - 10 * M, lastEventAt: t, state: 'live' }], moves: { c1: moves } });
+  const read = (file, ts) => ({ ts, kind: 'read', file, label: 'Reading ' + file.split('/').pop() });
+  const ctx = await binsMap({ reduce: false });
+  try {
+    const t = Date.now(), darts = () => ctx.root.querySelectorAll('.bn-av-dart');
+    const before = [read('src/plans.ts', t - 5 * M)];
+    await ctx.show(live(before, t));
+    assert.equal(darts().length, 0, 'what it read before the map saw it is history');
+    const one = [...before, read('src/plans.ts', Date.now() - 500)];
+    await ctx.show(live(one, Date.now()));
+    assert.equal(darts().length, 1, 'a new read: a gecko on its way to plans.ts');
+    const two = [...one, read('src/plans.ts', Date.now() - 400), read('src/checkout.ts', Date.now() - 300), read('README.md', Date.now() - 200)];
+    await ctx.show(live(two, Date.now()));
+    assert.equal(darts().length, 2, 'one more for checkout.ts; none twice for plans.ts, none for a file off the map');
+    await ctx.show(live(two, Date.now()));
+    assert.equal(darts().length, 2, 'the same reads send nothing again');
+  } finally { ctx.done(); }
+
+  const calm = await binsMap({ reduce: true });
+  try {
+    const t = Date.now();
+    await calm.show(live([read('src/plans.ts', t - 5 * M)], t));
+    await calm.show(live([read('src/plans.ts', t - 5 * M), read('src/plans.ts', Date.now() - 200)], Date.now()));
+    assert.equal(calm.root.querySelectorAll('.bn-av-dart').length, 0, 'reduced motion: no gecko moves');
+    assert.ok(calm.bin('pricing').className.includes('bn-av-readping'), 'its bin glows a moment instead');
+  } finally { calm.done(); }
 });

@@ -15,11 +15,13 @@ export const KNOWN_KEYS = [
   'obsidianVault',
   'sendSource',
   'autoUpdate',
+  'updateCheck',
 ] as const;
 
 export const ConfigPathOutput = z.object({ path: z.string() });
 export const ConfigGetOutput = z.object({ key: z.string().optional(), value: z.unknown() });
 
+const BOOLEAN_KEYS = new Set(['autoUpdate', 'updateCheck']);
 const KEY = /^[A-Za-z][\w-]{0,63}(?:\.[A-Za-z][\w-]{0,63})?$/;
 
 function lookup(config: GlobalConfig, key: string): unknown {
@@ -52,8 +54,8 @@ export function configSet(key: string, raw: string | undefined, io: Io): void {
   const [head, tail] = key.split('.') as [string, string | undefined];
   const current = readGlobalConfig();
   const value: unknown =
-    raw === undefined || raw === '' ? undefined : head === 'autoUpdate' ? { true: true, false: false }[raw] : raw;
-  if (raw && head === 'autoUpdate' && value === undefined) throw usage('autoUpdate is true or false.');
+    raw === undefined || raw === '' ? undefined : BOOLEAN_KEYS.has(head) ? { true: true, false: false }[raw] : raw;
+  if (raw && BOOLEAN_KEYS.has(head) && value === undefined) throw usage(`${head} is true or false.`);
   let patch: Record<string, unknown>;
   if (tail === undefined) patch = { [head]: value };
   else {

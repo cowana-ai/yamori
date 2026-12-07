@@ -40,7 +40,10 @@ const GECKO_FRAMES = {
 // the map's coordinates ([x, y, zoom], or nothing when the map is hidden), away(true) hides
 // it while the gecko is out at a job, and peek(node) / peek() open and close what it is doing
 // while you point at the walking gecko.
-function createAgentView({ h, el, world, nodes, partName, send, still, frames, now = () => Date.now(), fit = () => {}, onChange = () => {}, suggestion = () => undefined, dock = { home: () => undefined, away: () => {}, peek: () => {} } }) {
+function createAgentView({ h, s, el, world, nodes, partName, send, still, frames, now = () => Date.now(), fit = () => {}, onChange = () => {}, suggestion = () => undefined, dock = { home: () => undefined, away: () => {}, peek: () => {} } }) {
+  // The map's small stroked icons (24-unit), in place of text symbols such as ⋯ and ▸.
+  const GLYPHS = { right: 'M9 6l6 6-6 6', more: 'M5 12h.01M12 12h.01M19 12h.01' };
+  const glyph = (name, cls = '') => (s ? s('svg', { class: ('bn-ico ' + cls).trim(), viewBox: '0 0 24 24', 'aria-hidden': 'true' }, s('path', { d: GLYPHS[name] })) : h('span', { class: ('bn-ico ' + cls).trim(), 'aria-hidden': 'true' }));
   const raf = typeof requestAnimationFrame === 'function' ? requestAnimationFrame : fn => setTimeout(fn, 16);
   const clock = () => (typeof performance === 'object' ? performance.now() : Date.now());
   const NAMES = { claude: 'Claude Code', codex: 'Codex', cursor: 'Cursor' };
@@ -275,6 +278,9 @@ function createAgentView({ h, el, world, nodes, partName, send, still, frames, n
     clear();
     closeVersions();
     if (vsEl) { drop(vsEl); vsEl = undefined; }
+    // The geckos sent to files go too; reads from before the agents show again are history.
+    for (const item of [...darts]) { darts.delete(item); drop(item.g.node); }
+    readSeen.clear();
     mounted = false;
     // Yamori's own gecko is not the agents': it stays at its job.
     placeLocal();
@@ -357,14 +363,15 @@ function createAgentView({ h, el, world, nodes, partName, send, still, frames, n
       onChange();
       raf(() => pb.boxes.get(item.id)?.area?.focus?.());
     });
-    const ev = h('button', { type: 'button', class: 'bn-pb-link', 'aria-expanded': String(evidence) }, evidence ? 'Evidence ▾' : 'Evidence ▸');
+    // Icons, not text symbols (ui-ux-pro-max): a chevron that turns when the evidence is open.
+    const ev = h('button', { type: 'button', class: 'bn-pb-link', 'aria-expanded': String(evidence) }, 'Evidence', glyph('right', 'bn-pb-chev'));
     ev.addEventListener('click', () => { if (evidence) pb.evidence.delete(item.id); else pb.evidence.add(item.id); onChange(); });
     const dismiss = h('button', { type: 'button', class: 'bn-pb-link quiet' }, 'Dismiss');
     dismiss.addEventListener('click', () => { pb.gone.add(item.id); pb.boxes.delete(item.id); send('agentView/problemDismiss', { id: item.id }); onChange(); apply(); });
     // Something it decided on its own that you agree with: Keep it (it stays, and is not raised again).
     const keep = item.kind === 'assumed' ? h('button', { type: 'button', class: 'bn-pb-link', title: 'You agree with this behaviour: it stays, and Yamori won’t raise it again.' }, 'Keep it') : undefined;
     keep?.addEventListener('click', () => { pb.kept.set(item.id, true); pb.boxes.delete(item.id); send('agentView/problemKeep', { id: item.id }); onChange(); apply(); });
-    const more = h('button', { type: 'button', class: 'bn-pb-more', 'aria-haspopup': 'menu', 'aria-expanded': String(pb.menu === item.id), 'aria-label': 'More for this problem' }, '⋯');
+    const more = h('button', { type: 'button', class: 'bn-pb-more', 'aria-haspopup': 'menu', 'aria-expanded': String(pb.menu === item.id), 'aria-label': 'More for this problem', title: 'More for this problem' }, glyph('more'));
     more.addEventListener('click', () => { pb.menu = pb.menu === item.id ? undefined : item.id; onChange(); });
     return h('li', { class: 'bn-av-item bn-pb' + (selected === item.id ? ' sel' : ''), data: { id: item.id } },
       h('span', { class: 'bn-av-num', 'aria-hidden': 'true' }, String(numberOf(item))),
@@ -903,12 +910,67 @@ function createAgentView({ h, el, world, nodes, partName, send, still, frames, n
     placeLocal();
   }
 
+  // --- a gecko to each file your agents read (live) ----------------------------------------
+  // Each new read of a file on the map sends a small gecko, in its session's colour, from the
+  // session's gecko to that file's bin: it reads there a moment, then fades. Read after read,
+  // at most DART_MAX at once (the oldest goes first), none for a file one is already reading.
+  // Live only: not for history the session had when it first showed, nor on the river's past.
+  // Reduced motion: no gecko, the bin glows a moment instead.
+  const darts = new Set(), readSeen = new Map();
+  const DART_MAX = 3, DART_READ_MS = 1800, DART_FRESH_MS = 60_000, PING_MS = 1200;
+  function dartNode(file) { return keysOf(file).map(key => nodes()?.get?.(key)).find(Boolean); }
+  function dartGone(dart) {
+    darts.delete(dart);
+    dart.g.node.classList?.add('leaving');
+    setTimeout(() => drop(dart.g.node), 260);
+  }
+  function sendDarts() {
+    if (!data || !mounted || T !== undefined) return;
+    const t = now();
+    for (const session of data.sessions) {
+      const moves = data.moves[session.id] || [];
+      const latest = moves.length ? moves[moves.length - 1].ts : 0, seen = readSeen.get(session.id);
+      readSeen.set(session.id, Math.max(seen ?? 0, latest));
+      if (seen === undefined) continue;
+      const fresh = moves.filter(move => move.ts > seen && move.kind === 'read' && move.file && t - move.ts < DART_FRESH_MS);
+      for (const move of fresh.slice(-DART_MAX)) dart(session, move.file);
+    }
+  }
+  function dart(session, file) {
+    const node = dartNode(file);
+    if (!node || [...darts].some(item => item.file === file)) return;
+    if (still()) {
+      // No motion: the bin glows a moment.
+      node.classList?.add('bn-av-readping');
+      setTimeout(() => node.classList?.remove('bn-av-readping'), PING_MS);
+      return;
+    }
+    if (darts.size >= DART_MAX) dartGone([...darts][0]);
+    ensureLayer();
+    const r = rectOf(node), parent = geckos.get(session.id), t = clock();
+    const from = parent?.seg ? [parent.x, parent.y] : dock.home() || [r.x - 48, r.y + r.h / 2];
+    const g = gecko(tintOf(session), SMALL);
+    g.node.classList?.add('bn-av-dart');
+    g.x = from[0]; g.y = from[1]; g.seg = { s: 'rest', at: from }; g.since = t;
+    layer.append(g.node);
+    // On the bin's bottom edge, right of its words and left of the session gecko's corner.
+    const left = r.x + r.w * 0.55, right = Math.max(left, r.x + r.w - 72);
+    place(g, [left + Math.random() * (right - left), r.y + r.h - 2], { s: 'read', label: '' }, t);
+    darts.add({ g, file, until: t + (g.seg.s === 'crawl' ? g.seg.d : 0) + DART_READ_MS });
+    if (!ticking) frame();
+  }
   function frame() {
     ticking = false;
-    if (!geckos.size && !local.g) return;
+    if (!geckos.size && !local.g && !darts.size) return;
     const t = clock();
     for (const g of geckos.values()) render(g, t);
     if (local.g) render(local.g, t);
+    for (const item of [...darts]) {
+      // The map was drawn again without it, or its read is over.
+      if (!layer || item.g.node.parentNode !== layer) darts.delete(item);
+      else if (t >= item.until) dartGone(item);
+      else render(item.g, t);
+    }
     if (!still()) { ticking = true; raf(frame); }
   }
   // After each draw of the bins (they are rebuilt), and when T or the payload changes.
@@ -941,6 +1003,7 @@ function createAgentView({ h, el, world, nodes, partName, send, still, frames, n
       pb.kept.clear();
       mount();
       refresh();
+      sendDarts();
       tell();
       onChange();
     },
@@ -1043,10 +1106,14 @@ const AGENT_VIEW_STYLE = `
 .st-bins .bn-pb-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-top: 10px; }
 .st-bins .bn-pb-send { display: inline-flex; align-items: center; gap: 6px; padding-inline: 9px 11px; }
 .st-bins .bn-pb-links { display: inline-flex; align-items: center; gap: 12px; white-space: nowrap; }
-.st-bins .bn-pb-link { all: unset; cursor: pointer; font-size: 12.5px; color: var(--bn-ink); }
+.st-bins .bn-pb-link { all: unset; box-sizing: border-box; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; min-height: 24px; padding: 0 6px; margin: 0 -6px; border-radius: 4px; font-size: 12.5px; color: var(--bn-ink); }
 .st-bins .bn-pb-link.quiet { color: var(--bn-muted); }
-.st-bins .bn-pb-link:hover { text-decoration: underline; }
-.st-bins .bn-pb-more { all: unset; cursor: pointer; align-self: start; padding: 2px 6px 6px; border-radius: 4px; font-size: 16px; line-height: 1; color: var(--bn-muted); }
+.st-bins .bn-pb-link:hover { background: var(--bn-surface-2); color: var(--bn-ink); }
+.st-bins .bn-pb-chev { transition: transform .15s ease; }
+.st-bins .bn-pb-link[aria-expanded="true"] .bn-pb-chev { transform: rotate(90deg); }
+.st-bins .bn-pb-more { all: unset; box-sizing: border-box; cursor: pointer; align-self: start; display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 6px; color: var(--bn-muted); }
+.st-bins .bn-pb-more .bn-ico { width: 18px; height: 18px; stroke-width: 3; }
+@media (prefers-reduced-motion: reduce) { .st-bins .bn-pb-chev { transition: none; } }
 .st-bins .bn-pb-more:hover, .st-bins .bn-pb-more[aria-expanded="true"] { color: var(--bn-ink); background: var(--bn-surface-2); }
 .st-bins :is(.bn-pb-link, .bn-pb-more, .bn-pb-menu button):focus-visible { outline: 2px solid var(--bn-focus); outline-offset: 2px; border-radius: 3px; }
 .st-bins .bn-pb-menu { display: flex; flex-direction: column; margin-top: 6px; padding: 4px; border: 1px solid var(--bn-border); border-radius: var(--bn-r); background: var(--bn-surface-2); }
@@ -1068,6 +1135,11 @@ const AGENT_VIEW_STYLE = `
 .st-bins .bn-av-badge.sel { box-shadow: inset 0 0 0 1.5px var(--av-amber); }
 .st-bins .bn-av-layer { position: absolute; left: 0; top: 0; width: 0; height: 0; z-index: 3; pointer-events: none; }
 .st-bins .bn-av-gk { position: absolute; left: 0; top: 0; width: 0; height: 0; will-change: transform; }
+/* A gecko sent to a file an agent read: it fades out when the read is over. */
+.st-bins .bn-av-gk.bn-av-dart { transition: opacity .25s ease; }
+.st-bins .bn-av-gk.bn-av-dart.leaving { opacity: 0; }
+/* Reduced motion: the bin of the file read glows a moment instead. */
+.st-bins .bn-av-readping { box-shadow: 0 0 0 2px var(--bn-focus), 0 0 18px -4px var(--bn-focus); transition: box-shadow .3s ease; }
 .st-bins .bn-av-gk > span { position: absolute; }
 .st-bins .bn-av-glow { border-radius: 50%; opacity: 0; }
 .st-bins .bn-av-cone { left: 0; opacity: 0; transform-origin: 0 50%; background: radial-gradient(ellipse at 0% 50%, rgba(114, 228, 255, .22), transparent 70%); clip-path: polygon(0 50%, 100% 0, 100% 100%); }

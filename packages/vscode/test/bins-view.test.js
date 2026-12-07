@@ -148,6 +148,41 @@ const fromMenu = (root, action) => {
   return root.querySelector('.st-bins').querySelectorAll('button').find(node => node.dataset.bins === action);
 };
 
+test('Agent settings says where the local agent runs when another Yamori has the project', async () => {
+  // One local agent per project across the editor, the browser map and agents' Yamori sessions
+  // (core watch/lease.ts): the map names the one at work when it is not this window's own.
+  const ctx = await binsMap(2);
+  try {
+    const shell = ctx.root.querySelector('.st-bins');
+    const panel = ctx.root.querySelector('#bn-agents-panel');
+    const click = action => shell.dispatch('click', { target: shell.querySelectorAll('button').find(node => node.dataset.bins === action) });
+    click('agentsToggle');
+    // Each answer to its own request (Refresh asks again).
+    let first = true;
+    const answer = reply => {
+      if (!first) click('agentsRefresh');
+      first = false;
+      ctx.view.receive({ type: 'map/agents', req: ctx.posts.at(-1).req, providers: [], ...reply });
+    };
+    const local = where => ({ model: 'Qwen3.5-4B (Q4_K_M)', runtime: 'bundled', mode: 'on', ...(where ? { where } : {}), gate: { ok: true },
+      defaults: { enabled: false, model: 'qwen3.5-4b' }, models: [{ id: 'qwen3.5-4b', label: 'Qwen3.5-4B (Q4_K_M)', installed: true, size: '3.0 GB' }] });
+    const connections = where => ({ checkedFiles: 4, eligibleFiles: 4, mode: 'active', ...(where ? { where } : {}), onBattery: true, notesSaved: 0 });
+    answer({ local: local('mcp'), connections: connections('mcp') });
+    assert.match(text(panel), /Where it runs.*Running in an agent’s Yamori session/);
+    assert.match(text(panel), /Canvas note activity.*Running in an agent’s Yamori session · Waiting for AC power/);
+    answer({ local: local('serve'), connections: connections('serve') });
+    assert.match(text(panel), /Where it runs.*Running in the browser map/);
+    answer({ local: local('editor'), connections: connections('editor') });
+    assert.match(text(panel), /Where it runs.*Running in another editor window/);
+    // This window's own: nothing extra to say.
+    answer({ local: local('here'), connections: connections('here') });
+    assert.doesNotMatch(text(panel), /Where it runs|Running in/);
+    // No model yet: both ways to set it up.
+    answer({ local: { ...local('here'), runtime: 'lite' } });
+    assert.match(text(panel), /Local model not set up\. Run Yamori: Set Up On-Device Model, or yamori watch setup\./);
+  } finally { ctx.done(); }
+});
+
 test('Agent settings shows readiness and saves project and local preferences separately', async () => {
   const ctx = await binsMap(2);
   try {
@@ -1433,6 +1468,82 @@ test('the plan on the map: the bins a plan step will change are marked up to the
     assert.ok(ctx.root.querySelector('.bn-planview').hidden, 'back on the map');
     assert.match(ctx.crumbs(), /Stage 0›fn0_1›model\.py$/, 'at the step the plan changes');
     assert.ok(ctx.posts.every(post => (/^map\//.test(post.type) || ['agentView/timeline', 'agentView/rules'].includes(post.type)) || post.type === 'openPlan' || post.type === 'layout'), 'no model calls');
+  } finally { ctx.done(); }
+});
+
+test("a plan from an agent's plan mode opens on its own canvas by itself, whether it arrives before or after the host says so", async () => {
+  // Both hosts (VS Code's Your System and the browser map) send map/showPlan for a new plan-mode plan.
+  const ctx = await deepMap();
+  try {
+    const plan = { id: 'p1', goal: 'Skip empty goals', origin: 'native', native: { agent: 'claude' }, steps: [
+      { id: 's1', title: 'Return no steps for an empty goal', change: 'Check the goal first.', status: 'todo', file: 'model.py', startLine: 11, endLine: 18, places: [{ part: 'j0', stage: 'j0s0', position: 3, symbol: 'fn0_1' }] }] };
+    const view = () => ctx.root.querySelector('.bn-planview');
+    // The host's word first, then the plan.
+    ctx.view.receive({ type: 'map/showPlan' });
+    ctx.view.update({ layered: true, bins: true, mapped: true, repo: 'demo', rev: 1, planSig: 'p1:1' });
+    const asked = ctx.posts.filter(post => post.type === 'map/plan').at(-1);
+    ctx.view.receive({ type: 'map/plan', req: asked.req, rev: 1, plan });
+    await sleep(5);
+    assert.equal(view()?.hidden, false, 'open on its canvas');
+    assert.match(text(view()), /Plan · from your agent's plan mode.*Skip empty goals/);
+    ctx.shell().dispatch('click', { target: view().querySelectorAll('.bn-btn').find(node => node.dataset.bins === 'planClose') });
+    assert.ok(view().hidden, 'back on the map');
+    // The plan already here: the host's word opens it at once.
+    ctx.view.receive({ type: 'map/showPlan' });
+    await sleep(5);
+    assert.equal(view().hidden, false);
+    assert.ok(ctx.posts.every(post => post.type !== 'planDetail'), 'no model calls');
+  } finally { ctx.done(); }
+});
+
+test("the plan view says what you asked, what the plan decided on its own and why the agent says so", async () => {
+  // As a commit's You asked / It decided (core problems/plan-review.ts): facts with their sources.
+  const ctx = await deepMap();
+  try {
+    const step = { id: 's1', title: 'Refuse late refunds', change: 'Refuse refunds after 30 days.', status: 'todo', file: 'model.py', startLine: 11, endLine: 18, places: [{ part: 'j0', stage: 'j0s0', position: 3, symbol: 'fn0_1' }] };
+    const show = review => {
+      ctx.view.update({ layered: true, bins: true, mapped: true, repo: 'demo', rev: 1, planSig: 'p1:' + Math.random() });
+      const asked = ctx.posts.filter(post => post.type === 'map/plan').at(-1);
+      ctx.view.receive({ type: 'map/plan', req: asked.req, rev: 1, plan: { id: 'p1', goal: 'Add a refund window', origin: 'native', steps: [step], review } });
+    };
+    show({ asked: 'Add a refund window to Ledgerly.', model: true, said: [],
+      decided: [{ behaviour: 'Refunds asked for more than 30 days after payment are refused.', asked: '', line: 'Refuse refunds requested more than 30 days after payment.', quote: 'I will assume 30 days, the usual card dispute window.' }],
+      reasons: [{ line: 'Show "Refund window closed" to the customer.', quote: 'Customers should see why a refund was refused.' }] });
+    await sleep(5);
+    ctx.shell().dispatch('click', { target: ctx.root.querySelector('.bn-plan-toggle') });
+    const review = () => text(ctx.root.querySelector('.bn-pl-review'));
+    assert.match(review(), /You asked.*Add a refund window to Ledgerly\./);
+    assert.match(review(), /It decided on its own.*Refunds asked for more than 30 days after payment are refused\..*Your request didn’t mention this\..*In the planRefuse refunds requested more than 30 days.*It saidI will assume 30 days/);
+    assert.match(review(), /Why it says so.*Customers should see why a refund was refused\..*In the planShow "Refund window closed"/);
+    // No model: its own words only.
+    show({ asked: 'Add a refund window to Ledgerly.', model: false, decided: [], reasons: [], said: ['I will assume 30 days, the usual card dispute window.'] });
+    await sleep(5);
+    assert.match(review(), /It said.*I will assume 30 days/);
+    assert.doesNotMatch(review(), /It decided on its own/);
+  } finally { ctx.done(); }
+});
+
+test('the plan view offers the Plan tab only where there is one, and says a step\'s words once', async () => {
+  const ctx = await deepMap();
+  try {
+    const step = { id: 's1', title: 'Refuse refunds after 30 days.', change: 'Refuse refunds after 30 days.', status: 'todo', file: 'model.py', startLine: 11, endLine: 18, places: [{ part: 'j0', stage: 'j0s0', position: 3, symbol: 'fn0_1' }] };
+    const show = shell => {
+      ctx.view.update({ layered: true, bins: true, mapped: true, repo: 'demo', rev: 1, planSig: 'p1:' + Math.random(), ...shell });
+      const asked = ctx.posts.filter(post => post.type === 'map/plan').at(-1);
+      ctx.view.receive({ type: 'map/plan', req: asked.req, rev: 1, plan: { id: 'p1', goal: 'Refund window', origin: 'native', steps: [step] } });
+    };
+    const buttons = () => ctx.root.querySelector('.bn-pl-head').querySelectorAll('.bn-btn').map(text);
+    show({ planTab: false });
+    await sleep(5);
+    ctx.shell().dispatch('click', { target: ctx.root.querySelector('.bn-plan-toggle') });
+    assert.ok(!buttons().includes('Edit in the Plan tab'), 'the browser map has no Plan tab');
+    assert.ok(buttons().includes('Back to the map'));
+    // A plan-mode step's title is its change: the card says it once.
+    const card = ctx.root.querySelector('.bn-pl-card');
+    assert.equal(card.querySelector('.bn-pl-preview'), null);
+    show({});
+    await sleep(5);
+    assert.ok(buttons().includes('Edit in the Plan tab'), 'VS Code has one');
   } finally { ctx.done(); }
 });
 

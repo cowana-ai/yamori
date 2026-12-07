@@ -12,6 +12,8 @@ export interface UserSettings {
   obsidianVault?: string;
   sendSource?: 'fallback' | 'never';
   autoUpdate?: boolean;
+  // Whether the CLI says when a newer Yamori is out (cli/update-check.ts; default on).
+  updateCheck?: boolean;
   // Describe: how many requests write one file at once, and the quick model (auto, or a name).
   parallelRequests?: number;
   fastModel?: string;

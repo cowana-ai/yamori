@@ -24,6 +24,8 @@ function createRulesView({ h, s, send, partName, onChange, goTo, copy, now = () 
   const sameScope = (a, b) => (a === 'repo' ? b === 'repo' : b !== 'repo' && a.folder === b.folder);
   const icon = (d, cls) => (s ? s('svg', { class: cls, viewBox: '0 0 24 24', 'aria-hidden': 'true' }, s('path', { d })) : h('span', { class: cls, 'aria-hidden': 'true' }));
   const SHIELD = 'M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6z';
+  // Icons in place of text symbols (+, ✕, ‹): the map's small stroked ones.
+  const PLUS = 'M12 5v14M5 12h14', CLOSE = 'M6 6l12 12M18 6L6 18', LEFT = 'M15 6l-6 6 6 6';
   const PIN = 'M9 3h6l-1.2 6 3.2 3.5H7L10.2 9zM12 12.5V21';
   const button = (label, cls, fn, attrs = {}) => { const node = h('button', { type: 'button', class: cls, ...attrs }, label); node.addEventListener('click', fn); return node; };
 
@@ -100,7 +102,7 @@ function createRulesView({ h, s, send, partName, onChange, goTo, copy, now = () 
     }, { disabled: !sh.diff });
     const no = button('Not now', 'bn-btn', closeSheet);
     const node = h('section', { class: 'bn-rl-sheet', 'aria-label': 'Add a rule for your agents' },
-      h('header', { class: 'bn-tl-fhead' }, h('h2', {}, 'Add a rule for your agents'), button('✕', 'bn-tl-showall', closeSheet, { 'aria-label': 'Not now' })),
+      h('header', { class: 'bn-tl-fhead' }, h('h2', {}, 'Add a rule for your agents'), button(icon(CLOSE, 'bn-ico'), 'bn-tl-showall bn-tl-iconbtn', closeSheet, { 'aria-label': 'Not now', title: 'Not now' })),
       h('p', { class: 'bn-rl-lead' }, 'Yamori keeps rules for agents in a marked block of AGENTS.md, at the root of this repo. It writes only what is shown here, only when you click Add to rules, and commits nothing.'),
       h('blockquote', { class: 'bn-rl-quote' }, sh.text),
       choices,
@@ -151,7 +153,11 @@ function createRulesView({ h, s, send, partName, onChange, goTo, copy, now = () 
   function addRow(scope, label, part) {
     if (!trusted()) return undefined;
     const key = scope === 'repo' ? 'repo' : scope.folder;
-    if (st.adding?.key !== key) return button('+ ' + label, 'bn-rl-add', () => { st.adding = { key, text: '' }; onChange(); });
+    if (st.adding?.key !== key) {
+      const add = h('button', { type: 'button', class: 'bn-rl-add' }, icon(PLUS, 'bn-ico'), label);
+      add.addEventListener('click', () => { st.adding = { key, text: '' }; onChange(); });
+      return add;
+    }
     const input = h('input', { type: 'text', class: 'bn-rl-edit', placeholder: 'One plain sentence, e.g. Use date-fns, not moment.js.', 'aria-label': label + ' (Enter adds, Esc cancels)' });
     input.value = st.adding.text;
     input.addEventListener('input', () => { st.adding.text = input.value; });
@@ -180,14 +186,14 @@ function createRulesView({ h, s, send, partName, onChange, goTo, copy, now = () 
   // The Rules for agents pill: the whole repo's rules, then each folder's.
   function all() {
     if (!asked) request();
-    const close = h('button', { type: 'button', class: 'bn-tl-showall', data: { bins: 'rules' } }, 'Back ✕');
+    const close = h('button', { type: 'button', class: 'bn-tl-showall', data: { bins: 'rules' }, title: 'Back to your agents’ logs' }, icon(LEFT, 'bn-ico'), 'Back');
     const head = h('header', { class: 'bn-tl-fhead' }, h('h2', {}, 'Rules for agents'), close);
     const waiting = waitOrError();
     if (waiting) return [head, ...waiting];
     const folders = [...new Set(view.rules.filter(rule => rule.scope !== 'repo').map(rule => rule.scope.folder))];
     const partOfFolder = folder => Object.entries(view.parts || {}).find(([, info]) => info.folder === folder);
     return [head, h('p', { class: 'bn-rl-lead' }, 'In AGENTS.md, at the root of this repo. Each one is a plain sentence your agents read before they start.'), readOnly(),
-      h('h3', { class: 'bn-tl-sub' }, 'Whole repo'), list(view.rules.filter(rule => rule.scope === 'repo'), undefined, 'No rules for the whole repo yet.'),
+      h('h3', { class: 'bn-tl-sub' }, 'Whole repo'), list(view.rules.filter(rule => rule.scope === 'repo'), undefined, 'No rules for the whole repo yet. A rule is one plain sentence, such as “Never change prices without asking.”'),
       addRow('repo', 'Add a rule in your own words'),
       ...folders.flatMap(folder => {
         const found = partOfFolder(folder);
@@ -246,7 +252,7 @@ const RULES_STYLE = `
 .st-bins .bn-rl-suggest p { margin: 0; font-size: 12.5px; line-height: 1.45; color: var(--bn-muted); }
 .st-bins .bn-rl-words { color: var(--bn-ink); }
 .st-bins .bn-rl-sacts { grid-column: 2; display: flex; flex-wrap: wrap; gap: 4px 14px; }
-.st-bins .bn-rl-act { all: unset; cursor: pointer; font-size: 12.5px; font-weight: 600; color: var(--bn-link, var(--bn-ink)); }
+.st-bins .bn-rl-act { all: unset; box-sizing: border-box; cursor: pointer; display: inline-flex; align-items: center; min-height: 24px; font-size: 12.5px; font-weight: 600; color: var(--bn-link, var(--bn-ink)); }
 .st-bins .bn-rl-act.quiet { font-weight: 400; color: var(--bn-muted); }
 .st-bins .bn-rl-act:hover { text-decoration: underline; }
 .st-bins :is(.bn-rl-act, .bn-rl-text, .bn-rl-src, .bn-rl-pinbtn, .bn-rl-add):focus-visible { outline: 2px solid var(--bn-focus); outline-offset: 2px; border-radius: 3px; }
@@ -267,16 +273,16 @@ const RULES_STYLE = `
 .st-bins .bn-rl-body { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; }
 .st-bins .bn-rl-text { all: unset; margin: 0; font-size: 13.5px; line-height: 1.45; color: var(--bn-ink); overflow-wrap: anywhere; cursor: text; }
 .st-bins button.bn-rl-text:hover { text-decoration: underline dotted; text-underline-offset: 3px; }
-.st-bins .bn-rl-src { all: unset; cursor: pointer; font-size: 11.5px; color: var(--bn-link, var(--bn-muted)); }
+.st-bins .bn-rl-src { all: unset; box-sizing: border-box; cursor: pointer; display: inline-flex; align-items: center; min-height: 24px; font-size: 12px; color: var(--bn-link, var(--bn-muted)); }
 .st-bins .bn-rl-src:hover { text-decoration: underline; }
 .st-bins .bn-rl-src.plain { cursor: default; color: var(--bn-muted); text-decoration: none; }
 .st-bins .bn-rl-acts { display: flex; align-items: flex-start; gap: 2px; }
-.st-bins .bn-rl-pinbtn { all: unset; cursor: pointer; display: inline-grid; place-items: center; width: 22px; height: 20px; border-radius: 4px; }
+.st-bins .bn-rl-pinbtn { all: unset; box-sizing: border-box; cursor: pointer; display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 6px; }
 .st-bins .bn-rl-pin { width: 13px; height: 13px; fill: none; stroke: var(--bn-muted); stroke-width: 1.8; }
 .st-bins .bn-rl-pinbtn.on .bn-rl-pin { fill: var(--av-amber, #ffbd5a); stroke: var(--av-amber, #ffbd5a); }
 .st-bins .bn-rl-pinbtn:hover { background: var(--bn-surface-2); }
 .st-bins .bn-rl-edit { box-sizing: border-box; width: 100%; padding: 6px 8px; border: 1px solid var(--bn-focus); border-radius: var(--bn-r); background: var(--bn-page); color: var(--bn-ink); font: 13.5px/1.45 var(--vscode-font-family, system-ui, sans-serif); }
-.st-bins .bn-rl-add { all: unset; box-sizing: border-box; cursor: pointer; display: block; padding: 9px 12px; border: 1px dashed var(--bn-border); border-radius: var(--bn-r-lg); font-size: 12.5px; color: var(--bn-muted); }
+.st-bins .bn-rl-add { all: unset; box-sizing: border-box; cursor: pointer; display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 9px 12px; border: 1px dashed var(--bn-border); border-radius: var(--bn-r-lg); font-size: 12.5px; color: var(--bn-muted); }
 .st-bins .bn-rl-add:hover { color: var(--bn-ink); border-color: var(--bn-hair); }
 .st-bins .bn-rl-toast { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; padding: 8px 12px; border: 1px solid var(--bn-border); border-radius: var(--bn-r); background: var(--bn-surface-2); font-size: 12.5px; color: var(--bn-ink); }
 `;

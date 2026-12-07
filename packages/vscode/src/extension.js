@@ -349,6 +349,8 @@ async function activate(context) {
   // The pseudocode cache is shared in ~/.yamori/cache: copy this editor's old one in once.
   await migrateCache(path.join(context.globalStorageUri.fsPath, 'cache')).catch(() => undefined);
   mirrorChoices(vscode, context);
+  // VS Code updated Yamori: say so once, with the release's first change (no network).
+  void require('./adapters/whats-new').whatsNew(context, vscode).catch(() => undefined);
   const host = createVscodeHost(vscode, context);
   await context.secrets.delete?.('geminiKey');
   const readers = new Map();
@@ -660,6 +662,8 @@ async function activate(context) {
   if (vscode.workspace.onDidChangeConfiguration) context.subscriptions.push(vscode.workspace.onDidChangeConfiguration(event => { if (event.affectsConfiguration?.('yamori.obsidian')) stageScreen.settingsChanged(); if (event.affectsConfiguration?.('yamori.map')) stageScreen.repost(); }));
   // The local agent keeps the map up to date in trusted workspaces.
   const watcher = createWatcher(context, vscode, { stageSupport: projectMap.stageSupport, stageScreen, log: message => host.logger?.info?.(message, undefined) });
+  // The map tells this window's local agent from one another host runs (watch/lease.ts).
+  projectMap.stageSupport.localAgentLease = entry => watcher.leaseOf(entry);
   // Agent logs: this repo's Claude Code and Codex sessions, read only after the user agrees.
   const agentSessions = createAgentSessions(context);
   // Send on a problem: Claude Code's live session in Yamori's terminal, typed in and sent.

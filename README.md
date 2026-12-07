@@ -65,7 +65,9 @@ yamori mcp install codex     # Codex
 yamori mcp install cursor    # Cursor
 ```
 
-Start a new agent session after connecting. Claude Code and Codex also get
+At a terminal, connecting also sets up Yamori's local agent the first time, as
+the extension does (about 3 GB, with progress; Ctrl-C skips it). Start a new
+agent session after connecting. Claude Code and Codex also get
 hooks that supply relevant functions, callers, and callees after searches and
 file reads. In Codex, open `/hooks` to trust the new hook. Use `--print` to
 preview the configuration, `--no-hooks` to register only the server, or
@@ -111,7 +113,9 @@ Use `yamori changes` to review updates or `yamori doctor` to check your setup.
 - **Keep the map current on your machine.** The local agent watches saves and
   commits, marks what went stale, and drafts cards for functions that have
   none. It uses a model on your computer, so code never leaves it, and works
-  only when the machine is idle and on power. [Local agent guide](docs/local-agent.md)
+  only when the machine is idle and on power. It runs with the editor, the
+  browser map and your agents' Yamori sessions, one per project.
+  [Local agent guide](docs/local-agent.md)
 - **Read code at two levels.** **Overview** explains the goal and main stages.
   **Logic** gives numbered steps with rendered formulas. Click a step to jump
   to its source, or use the block titles above the code to navigate the
@@ -144,10 +148,16 @@ Use `yamori changes` to review updates or `yamori doctor` to check your setup.
 - **AI requests and workspace trust.** Yamori sends source context for AI
   requests to the provider you select, and, while the agents panel is open,
   what it read in your agents' logs so that provider can put it in plain words.
+  For a plan from an agent's plan mode, your request, the agent's reasoning and
+  the plan go to it once, to list what the plan decided on its own.
+  The CLI asks the npm registry for Yamori's latest version at most once a day
+  (`yamori config set updateCheck false` turns it off).
   Running project code, using **Steer**, applying a plan, or adding a rule to
   `AGENTS.md` requires a trusted workspace, and the rules file changes only
   when you click. To skip the local agent and its download, turn off
-  `yamori.watcher.enabled`. [Security policy](SECURITY.md)
+  `yamori.watcher.enabled` in VS Code's user settings (the CLI and agents follow
+  it), or set `{"localAgent": {"enabled": false}}` in `~/.yamori/config.json`.
+  [Security policy](SECURITY.md)
 
 ## Project resources
 

@@ -2,6 +2,8 @@
 // The local agent in the editor: settings default on; it comes with Yamori (its first start in
 // a real editor sets it up by itself where the model can run), and the setup command asks.
 const test = require('node:test'), assert = require('node:assert/strict');
+// Yamori's home (~/.yamori/config.json keeps what the first start settled): a temp one here.
+process.env.YAMORI_HOME = require('node:fs').mkdtempSync(require('node:path').join(require('node:os').tmpdir(), 'yamori-watcher-home-'));
 const { readSettings, setup, fitsHere } = require('../src/watcher');
 
 function fakeApi(values = {}, answers = []) {
@@ -192,4 +194,12 @@ test('a real editor sets the local agent up when Yamori starts, once per model; 
   assert.equal(state.get('localAgentSetup:qwen3.5-4b'), 'done');
   await start({ mode: MODE.Development, install });
   assert.equal(installs.length, 1, 'once per model');
+  // Shared with the CLI through ~/.yamori/config.json: settled here, settled there; settled by
+  // `yamori mcp install` or `yamori serve`, this editor does not ask or download again.
+  const { setupSettled, settleSetup } = require('yamori/internal/watch/setup');
+  assert.equal(setupSettled('qwen3.5-4b'), 'done');
+  state.clear();
+  settleSetup('qwen3.5-4b', 'cancelled');
+  await start({ mode: MODE.Production, install });
+  assert.equal(installs.length, 1, 'cancelled at the terminal: nothing downloaded here');
 });

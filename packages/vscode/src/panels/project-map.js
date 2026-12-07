@@ -144,23 +144,16 @@ module.exports = function projectMapPanel({ engine, vscode, setting, cliPathFor,
         try { waiting.push(...reader.read()); } catch { return; }
         // Never while Yamori is planning or saving itself; the plan waits for the next look.
         if (!waiting.length || !entry.graph || entry.planController || entry.planBusy) return;
-        const plans = entry.plans ||= {};
-        let shown;
-        for (const found of waiting.splice(0)) {
-          const known = (plans.agentPlans || []).includes(found.hash) || [plans.current, ...(plans.history || [])].some(plan => plan?.native?.hash === found.hash);
-          // The agent also saved it with save_plan: that richer copy stays.
-          const saved = plans.current?.origin === 'agent' && Math.abs((plans.current.createdAt || 0) - found.at) < 10 * 60 * 1000;
-          if (known || saved) continue;
-          plans.agentPlans = [...(plans.agentPlans || []), found.hash].slice(-20);
-          const raw = agentPlanMode.planFromMarkdown(found.text, entry.graph, { agent: found.agent });
-          const { plan } = planner.normalizePlan({ ...raw, origin: 'native', native: { agent: found.agent, hash: found.hash, at: found.at }, createdAt: found.at }, entry.graph);
-          const who = found.agent === 'codex' ? 'Codex' : 'Claude Code';
-          const left = raw.unplaced.length ? '\n\nNot tied to a mapped file: ' + raw.unplaced.slice(0, 6).join(' · ') : '';
-          adoptPlan(plans, plan, who + ' plan mode' + (plan.steps.length ? ' (' + plan.steps.length + ' step' + (plan.steps.length === 1 ? '' : 's') + ' on the canvas)' : ' (no step names a mapped file)') + ':\n\n' + found.text + left, journal);
-          shown = plan;
-        }
+        // The same as the browser map (map-host.mjs): native-plans.js adoptNativePlans.
+        const shown = agentPlanMode.adoptNativePlans(entry.plans ||= {}, waiting.splice(0), entry.graph, { planner, journal, adoptPlan });
         if (!shown) return;
         bump(entry); planSave(entry);
+        // Your System opens it too (the browser map does the same).
+        stagesHost?.showPlan?.(entry);
+        // What it decided on its own and why it says so: one cheap request to the map's AI CLI
+        // (trusted folders only; else the agent's own words), then the plan again.
+        void agentPlanMode.reviewNativePlan(shown, { root: entry.root.fsPath, ask: stagesHost?.askModel ? (prompt, schema) => stagesHost.askModel(entry, prompt, schema) : undefined })
+          .then(found => { if (!entry.closed && agentPlanMode.attachPlanReview(entry.plans, shown.native.hash, found)) { bump(entry); planSave(entry); post(entry); } }).catch(() => {});
         entry.viewRequest = { view: 'plan', token: Date.now() };
         ensurePanel(entry); post(entry);
       };

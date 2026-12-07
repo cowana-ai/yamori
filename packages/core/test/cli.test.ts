@@ -261,6 +261,7 @@ test('config: path, set, get; bad values are refused; the file is 0600', () => {
     assert.equal(cli(home, ['config', 'set', 'effort', 'huge']).code, 2);
     assert.equal(cli(home, ['config', 'set', 'providerPaths.claude', 'relative/claude']).code, 2);
     assert.equal(cli(home, ['config', 'set', 'autoUpdate', 'maybe']).code, 2);
+    assert.equal(cli(home, ['config', 'set', 'updateCheck', 'maybe']).code, 2, 'updateCheck is true or false');
     const all = ConfigGetOutput.parse(cli(home, ['config', 'get', '--json']).json());
     assert.deepEqual(all.value, {
       provider: 'codex',

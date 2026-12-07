@@ -5,7 +5,7 @@
 // value, so a project cannot name a program to run or a folder to write to.
 // Provider, model and effort are the extension's own choices (globalState); they are
 // written through to ~/.yamori/config.json so the CLI and MCP server see the same.
-const { writeGlobalConfig } = require('yamori/internal/config/global-config');
+const { readGlobalConfig, writeGlobalConfig } = require('yamori/internal/config/global-config');
 
 const PATH_SETTINGS = { claude: 'claudePath', codex: 'codexPath', cursor: 'cursorPath' };
 const EFFORTS = new Set(['minimal', 'low', 'medium', 'high', 'xhigh', 'max']);
@@ -65,6 +65,28 @@ function choices(globalState) {
   };
 }
 
+// The local agent's user settings (yamori.watcher.enabled, .model) go to ~/.yamori/config.json
+// too, where the browser map and agents' Yamori sessions read them: turned off in VS Code, it
+// is off there. Only user-level values (a workspace's are its own); a value reset to the
+// default is taken out (atStart: a value is only ever added).
+function mirrorLocalAgent(/** @type {any} */ api, atStart = false) {
+  const config = api.workspace.getConfiguration('yamori.watcher');
+  if (!config?.inspect) return;
+  const old = readGlobalConfig().localAgent || {};
+  const next = /** @type {any} */ ({ ...old });
+  for (const key of ['enabled', 'model']) {
+    const value = config.inspect(key)?.globalValue;
+    if (value !== undefined) next[key] = value;
+    else if (!atStart) delete next[key];
+  }
+  if (JSON.stringify(next) === JSON.stringify(old)) return;
+  try {
+    writeGlobalConfig({ localAgent: next });
+  } catch {
+    /* Best effort. */
+  }
+}
+
 // Writes the user's choices through to ~/.yamori/config.json whenever they change
 // in VS Code. Never throws: the editor works the same if the file can't be written.
 /** @param {any} api @param {any} context */
@@ -83,9 +105,11 @@ function mirrorChoices(api, context) {
     if (key === 'provider' || key === 'effortChoices' || /Model$/.test(key)) write(choices(state));
     return result;
   };
+  mirrorLocalAgent(api, true);
   if (api.workspace.onDidChangeConfiguration) {
     context.subscriptions.push(
       api.workspace.onDidChangeConfiguration((/** @type {any} */ event) => {
+        if (event.affectsConfiguration?.('yamori.watcher')) mirrorLocalAgent(api);
         if (Object.values(PATH_SETTINGS).some((key) => event.affectsConfiguration?.('yamori.' + key))) {
           const paths = providerPaths(api);
           write({ providerPaths: Object.keys(paths).length ? paths : undefined });
@@ -95,4 +119,4 @@ function mirrorChoices(api, context) {
   }
 }
 
-module.exports = { createSettings, editorPath, userValue, choices, mirrorChoices, PATH_SETTINGS };
+module.exports = { createSettings, editorPath, userValue, choices, mirrorChoices, mirrorLocalAgent, PATH_SETTINGS };

@@ -233,6 +233,8 @@ const map = {
   openDiff: async () => notice('Diffs open in VS Code.'),
   openProposed: async () => notice('Proposed code opens in VS Code.'),
   canApplySteer: false,
+  // No Plan tab here: the plan view offers no "Edit in the Plan tab".
+  planTab: false,
   writeSource: async () => {
     throw new Error('This browser map does not edit files. Apply the change in VS Code or with your agent.');
   },
@@ -242,10 +244,11 @@ const map = {
     void describe(rel);
   },
   agentProviderPath: (provider) => configuredPath(provider).path,
-  editorWatcherOnly: true,
   // The browser may use an isolated map store. Report the editor's default model store.
-  localAgentHome: path.join(os.homedir(), '.yamori'),
-  localAgentConfigFile: path.join(os.homedir(), '.yamori', 'config.json'),
+  // Yamori's own home (YAMORI_HOME, else ~/.yamori), as the editor and the CLI read it. Not
+  // os.homedir(): on Windows it ignores HOME, and a test's (or a second) home would be missed.
+  localAgentHome: coreReq('./src/paths.ts').homeDir(),
+  localAgentConfigFile: coreReq('./src/paths.ts').configFile(),
   walkthroughConnection: async (tier, { inspect = false } = {}) => {
     const { config, provider } = await walkthroughProviders.resolve();
     const status = await provider.status();
@@ -504,6 +507,72 @@ screen.attach(entry, {
 });
 await screen.show(entry).catch((error) => console.error('The map did not open:', error?.message || error));
 
+// --- plans from the agents' own plan mode (/plan in Claude Code, Plan mode in Codex), as in
+// VS Code (src/panels/project-map.js): read from their session logs on this computer every few
+// seconds and put on the Plan canvas, with the same code (src/project/native-plans.js).
+{
+  const agentPlanMode = vsReq('./src/project/native-plans.js');
+  const reader = agentPlanMode.createNativePlanReader({ root });
+  const waiting = [];
+  let looking = false;
+  const look = async () => {
+    if (looking) return;
+    looking = true;
+    try {
+      waiting.push(...reader.read());
+      if (!waiting.length || !entry.graph) return;
+      const found = waiting.splice(0);
+      let shown;
+      await changePlan((plans) => {
+        shown = agentPlanMode.adoptNativePlans(plans, found, entry.graph);
+        return shown ? plans : undefined;
+      });
+      if (shown) {
+        note('plan from', shown.native?.agent === 'codex' ? 'Codex' : 'Claude Code', 'plan mode');
+        screen.showPlan(entry);
+        // What it decided on its own and why it says so (as in VS Code): the model first, then
+        // the plan store under its lock.
+        const review = await agentPlanMode.reviewNativePlan(shown, {
+          root,
+          ask: (prompt, schema) => screen.askModel(entry, prompt, schema),
+        });
+        if (review)
+          await changePlan((plans) =>
+            agentPlanMode.attachPlanReview(plans, shown.native.hash, review) ? plans : undefined,
+          );
+      }
+    } catch (error) {
+      note('plan mode:', error?.message || String(error));
+    } finally {
+      looking = false;
+    }
+  };
+  setInterval(() => void look(), 3000).unref();
+  void look();
+}
+
+// --- the local agent, as in VS Code and agents' MCP servers (core watch/runner.ts): one per
+// project across them, the editor's first. Its defaults are ~/.yamori/config.json's localAgent.
+{
+  const { LocalAgentRunner } = coreReq('./src/watch/runner.ts');
+  const { watchSettings } = coreReq('./src/watch/service.ts');
+  const { readGlobalConfig } = coreReq('./src/config/global-config.ts');
+  const runner = new LocalAgentRunner({
+    root,
+    store: store.dir,
+    holder: 'serve',
+    settings: () => watchSettings(readGlobalConfig(map.localAgentConfigFile).localAgent),
+    onActivity: (activity) => screen.activity(entry, activity),
+    onChange: () => screen.external(entry, { type: 'watcher' }),
+    onRunning: () => screen.repost(),
+    log: (message) => note(message),
+  }).start();
+  // The map tells its own local agent from one another host runs (watch/lease.ts).
+  map.localAgentLease = () => (runner.current() ? runner.lease.id : undefined);
+  // The lease goes back however the map ends.
+  process.on('exit', () => runner.stop());
+}
+
 // --- the agents on the map: core's agentwatch/link.ts, as in VS Code ---
 // The timeline and the rules always; with --agents, this repo's agent sessions too (the agent
 // view). The browser opens no terminal and cannot type into a running agent: Send gives the
@@ -595,17 +664,24 @@ function page(url) {
     : THEMES[args.theme]
       ? args.theme
       : 'dark';
-  const bridge = `const __t = ${JSON.stringify(token)}, __queue = []; let __open = false;
-const __post = (m) => fetch('/msg', { method: 'POST', headers: { 'x-yamori': __t }, body: JSON.stringify(m) });
+  // The page's bridge to this host (in place of VS Code's webview API). A banner says what VS
+  // Code would say in a notification: the host's notices, and that the map stopped when its
+  // host is gone (a click then reaches nothing; the page would only time out).
+  const bridge = `const __t = ${JSON.stringify(token)}, __queue = []; let __open = false, __hide;
+const __say = (text, stopped) => { let b = document.getElementById('yamori-host'); if (!b) { b = document.createElement('div'); b.id = 'yamori-host'; document.body.append(b); } b.setAttribute('role', stopped ? 'alert' : 'status'); b.className = stopped ? 'stopped' : ''; b.textContent = text; b.hidden = false; clearTimeout(__hide); if (!stopped) __hide = setTimeout(() => { b.hidden = true; }, 8000); };
+const __unsay = () => { const b = document.getElementById('yamori-host'); if (b && b.className === 'stopped') b.hidden = true; };
+const __stopped = () => { __open = false; __say('This map stopped: its yamori serve ended. Run yamori serve again, then reload this page.', true); };
+const __post = (m) => fetch('/msg', { method: 'POST', headers: { 'x-yamori': __t }, body: JSON.stringify(m) }).then((r) => { if (!r.ok) __stopped(); }, __stopped);
 window.__fakeApi = () => ({ postMessage(m) { if (__open) __post(m); else __queue.push(m); }, getState() { try { return JSON.parse(localStorage.getItem('yamori-map-state') || 'null'); } catch { return null; } }, setState(v) { try { localStorage.setItem('yamori-map-state', JSON.stringify(v)); } catch {} } });
-const events = new EventSource('/events?t=' + __t); events.onopen = () => { __open = true; __queue.splice(0).forEach(__post); };
-events.onmessage = (event) => { const data = JSON.parse(event.data); if (data.type === '__host') { console.log(data.text); return; } window.postMessage(data, '*'); };`;
+const events = new EventSource('/events?t=' + __t); events.onopen = () => { __open = true; __unsay(); __queue.splice(0).forEach(__post); };
+events.onerror = () => { if (__open || events.readyState === EventSource.CLOSED) __stopped(); };
+events.onmessage = (event) => { const data = JSON.parse(event.data); if (data.type === '__host') { __say(data.text); return; } window.postMessage(data, '*'); };`;
   return html
     .replace("default-src 'none';", "default-src 'none'; connect-src 'self';")
     .replace('acquireVsCodeApi()', 'window.__fakeApi()')
     .replace(
       '<body data-palette="auto">',
-      `<body data-palette="${url.searchParams.get('palette') || 'auto'}" class="${THEMES[theme]}"><style nonce="${nonce}">body{${VARS[theme]}--vscode-font-family:-apple-system,BlinkMacSystemFont,"Segoe WPC","Segoe UI",sans-serif;--vscode-editor-font-family:Menlo,Monaco,"Courier New",monospace;--vscode-font-size:13px;margin:0;color-scheme:${theme === 'light' ? 'light' : 'dark'}}</style>`,
+      `<body data-palette="${url.searchParams.get('palette') || 'auto'}" class="${THEMES[theme]}"><style nonce="${nonce}">body{${VARS[theme]}--vscode-font-family:-apple-system,BlinkMacSystemFont,"Segoe WPC","Segoe UI",sans-serif;--vscode-editor-font-family:Menlo,Monaco,"Courier New",monospace;--vscode-font-size:13px;margin:0;color-scheme:${theme === 'light' ? 'light' : 'dark'}}#yamori-host{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:1000;max-width:min(560px,calc(100vw - 32px));padding:10px 14px;border-radius:10px;font:13px/1.45 var(--vscode-font-family);background:var(--vscode-editorWidget-background);color:var(--vscode-foreground);border:1px solid var(--vscode-panel-border);box-shadow:0 12px 32px -16px rgba(0,0,0,.6)}#yamori-host.stopped{border-color:var(--vscode-errorForeground)}#yamori-host[hidden]{display:none}</style>`,
     )
     .replace(
       '<section id="stages-view">',

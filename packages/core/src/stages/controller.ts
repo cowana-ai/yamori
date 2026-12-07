@@ -245,7 +245,7 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
   function shellState(item: any) {
     if (!available()) return { unavailable: new StageDbUnavailable().message, layered: true };
     const db = dbFor(item, false), vault = notesOf(item), mapped = !!db && db.workflows().length > 0;
-    return { ...shellBase(item, vault), layered: true, ...(bins() ? { bins: true, binsLayout: binsLayout(item), planSig: planSig(planOf(item), item.entry), ...watchShell(item, db) } : {}), mapped, steer: bins() && item.steer ? steerState(item.steer) : undefined, canApplySteer: map.canApplySteer !== false, part: item.workflowId, stage: item.open, rev: db ? db.rev() : 0, pending: db && item.workflowId ? db.pendingCount(item.workflowId) : 0, followEditor: setting('map.followEditor', true) !== false,
+    return { ...shellBase(item, vault), layered: true, ...(bins() ? { bins: true, binsLayout: binsLayout(item), planSig: planSig(planOf(item), item.entry), ...watchShell(item, db) } : {}), mapped, steer: bins() && item.steer ? steerState(item.steer) : undefined, canApplySteer: map.canApplySteer !== false, planTab: map.planTab !== false, part: item.workflowId, stage: item.open, rev: db ? db.rev() : 0, pending: db && item.workflowId ? db.pendingCount(item.workflowId) : 0, followEditor: setting('map.followEditor', true) !== false,
       ...(mapped ? {} : { estimate: estimateFor(item) }), ...(db ? { activity: { total: activity(db, { limit: 0 }).total } } : {}) };
   }
   // The bins you dragged (yamori.map.bins): layouts.bins, 'container>bin' → place.
@@ -418,8 +418,15 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
       if (typeof enabled !== 'boolean' || typeof model !== 'string' || (!catalogModel(model) && old?.model !== model))
         throw new Error('Choose an available local model setting.');
       if (old?.model !== model || old.enabled !== enabled)
-        writeGlobalConfig({ localAgent: { model, enabled } }, map.localAgentConfigFile);
+        writeGlobalConfig({ localAgent: { ...old, model, enabled } }, map.localAgentConfigFile);
     } else throw new Error('This agent setting is unavailable.');
+  }
+
+  // Where the project's local agent runs: 'here' (this host's own), or the kind of host that
+  // holds it (another editor window, the browser map, an agent's MCP server).
+  function runsWhere(item: any, active: { holder?: string; id?: string }) {
+    if (active.id && map.localAgentLease?.(item.entry) === active.id) return 'here';
+    return active.holder || 'editor';
   }
 
   async function connectionsStatus(item: any, db: any, graph: any) {
@@ -428,8 +435,11 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
     const active = watcherState(db);
     const defaults = watchSettings(readGlobalConfig(map.localAgentConfigFile).localAgent);
     const configured = map.nativeWatchSettings?.() || defaults;
-    const mode = !trusted() ? 'restricted' : !configured.enabled ? 'off' : active.on
-      ? (active.mode === 'lite' ? 'lite' : 'active') : map.editorWatcherOnly ? 'preview' : 'inactive';
+    const mode = active.on ? (active.mode === 'lite' ? 'lite' : 'active')
+      : !trusted() ? 'restricted' : !configured.enabled ? 'off' : map.editorWatcherOnly ? 'preview' : 'inactive';
+    // Who runs it: this host (here), or another one (another editor window, the browser map,
+    // an agent's MCP server). One works per project (watch/lease.ts).
+    const where = active.on ? runsWhere(item, active) : undefined;
     let activity;
     if (mode === 'active') {
       try {
@@ -440,7 +450,7 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
       } catch { /* A watcher may not have started a connection job yet. */ }
     }
     const onBattery = (await systemProbe.onAC().catch(() => undefined)) === false;
-    return { ...index.progress(graph), mode, activity, onBattery };
+    return { ...index.progress(graph), mode, activity, onBattery, ...(where ? { where } : {}) };
   }
 
   async function agentStatus(item: any, fresh: boolean) {
@@ -456,12 +466,15 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
       const configured = map.nativeWatchSettings?.() || defaults;
       const { runtime, gate } = await inspectLocalAgent({ ...configured, home: map.localAgentHome });
       const db = map.editorWatcherOnly ? undefined : dbFor(item, false);
-      const mode = !trusted() ? 'restricted' : !configured.enabled ? 'off'
-        : map.editorWatcherOnly ? 'editor' : db && watcherState(db).on ? 'on' : 'inactive';
+      const active = db ? watcherState(db) : { on: false };
+      // On elsewhere counts too: an agent's session may run it while this editor's setting is off.
+      const mode = map.editorWatcherOnly ? (!trusted() ? 'restricted' : !configured.enabled ? 'off' : 'editor')
+        : active.on ? 'on' : !trusted() ? 'restricted' : !configured.enabled ? 'off' : 'inactive';
+      const where = active.on ? runsWhere(item, active) : undefined;
       const models = Object.values(MODELS).map(model => ({
         id: model.id, label: model.label, size: formatBytes(model.bytes), installed: !!installedModel(model.id, map.localAgentHome),
       }));
-      return { mode, model: runtime.catalog?.label || runtime.model || catalogModel(configured.model)?.label || configured.model,
+      return { mode, ...(where ? { where } : {}), model: runtime.catalog?.label || runtime.model || catalogModel(configured.model)?.label || configured.model,
         runtime: runtime.kind, gate, models, defaults: { model: defaults.model, enabled: defaults.enabled },
         editorOverride: configured.model !== defaults.model || configured.enabled !== defaults.enabled };
     };
@@ -1880,6 +1893,12 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
     describing(entry: any, file: any, progress: any = {}) {
       const item = projects.get(entry.root.toString());
       if (bins() && item?.host && typeof file === 'string') void item.host.postMessage({ type: 'map/describe', req: 0, file, ...(progress && typeof progress === 'object' ? { phase: String(progress.phase || 'writing'), words: Number(progress.words) || 0, ...(progress.detail ? { detail: String(progress.detail).slice(0, 120) } : {}), ...(progress.error ? { error: String(progress.error).slice(0, 300) } : {}) } : {}) });
+    },
+    // A new plan from an agent's plan mode: the bins map opens it on its own canvas.
+    showPlan(entry: any) {
+      const item = projects.get(entry.root.toString());
+      if (!bins() || !item?.host || item.closed) return;
+      void item.host.postMessage({ type: 'map/showPlan' });
     },
     // The panel posted its state: when the plan moved, the bins map hears it (shell planSig).
     planChanged(entry: any) {

@@ -16,7 +16,7 @@
     "build:parser": "npm run build:parser --workspace yamori",
     "package": "npm run package --workspace yamori-vscode",
     "changeset": "changeset",
-    "version-packages": "changeset version && node scripts/changelog-extension.mjs && npm install --package-lock-only",
+    "version-packages": "changeset version && node scripts/sync-core-version.mjs && node scripts/changelog-extension.mjs && npm install --package-lock-only",
     "release": "changeset publish",
     "docs:tools": "node packages/core/scripts/gen-tool-docs.mjs"
   },

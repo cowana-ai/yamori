@@ -41,3 +41,72 @@ test('the browser map answers the timeline from git alone, without --agents', { 
     `the timeline answered (seen: ${[...new Set(host.posted.map((message) => message.type))].join(', ')})`,
   );
 });
+
+test("the browser map puts a plan from Claude Code's plan mode on the Plan canvas, as VS Code does", { timeout: 60_000 }, async (t) => {
+  const temp = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'yamori-map-host-')));
+  const repo = path.join(temp, 'ledgerly');
+  await fs.cp(FIXTURE, repo, { recursive: true });
+  run(repo, 'init', '-q');
+  run(repo, 'add', '-A');
+  run(repo, '-c', 'user.name=Ledgerly Dev', '-c', 'user.email=dev@ledgerly.example', 'commit', '-q', '-m', 'Add the refund planner');
+  const home = path.join(temp, 'home');
+  // Claude Code's session log for this folder, ending plan mode with ExitPlanMode (example data).
+  const logs = path.join(home, '.claude', 'projects', repo.replace(/[^A-Za-z0-9]/g, '-'));
+  await fs.mkdir(logs, { recursive: true });
+  const plan = '## Plan\n\n1. In `agent/planner.py`, make `plan` return no steps for an empty goal.\n2. Add a test for it.';
+  const cache = path.join(temp, 'cache');
+  let host;
+  t.after(async () => {
+    await host?.stop();
+    await fs.rm(temp, { recursive: true, force: true, maxRetries: 5 });
+  });
+  host = await startMapHost(repo, {
+    args: ['--cache', cache],
+    // No AI CLI here: the review is the agent's own words only.
+    // HOME, and USERPROFILE for Windows (where Claude Code keeps its logs).
+    env: {
+      PATH: process.env.PATH,
+      HOME: home,
+      USERPROFILE: home,
+      YAMORI_HOME: path.join(home, '.yamori'),
+      YAMORI_CLAUDE_PATH: path.join(temp, 'no-cli', 'claude'),
+      YAMORI_CODEX_PATH: path.join(temp, 'no-cli', 'codex'),
+      YAMORI_CURSOR_PATH: path.join(temp, 'no-cli', 'cursor-agent'),
+    },
+  });
+  // The agent finishes its plan while the map is open.
+  await fs.writeFile(
+    path.join(logs, 'c1.jsonl'),
+    [
+      { type: 'user', cwd: repo, sessionId: 'c1', timestamp: new Date().toISOString(), message: { content: 'Plans with no goal should do nothing.' } },
+      { type: 'assistant', cwd: repo, sessionId: 'c1', timestamp: new Date().toISOString(), message: { content: [
+        { type: 'thinking', thinking: "I'll assume an empty goal means a goal of only spaces too." },
+        { type: 'tool_use', name: 'ExitPlanMode', input: { plan } },
+      ] } },
+    ].map((record) => `${JSON.stringify(record)}\n`).join(''),
+  );
+  const current = async () => {
+    for (const dir of await fs.readdir(path.join(cache, 'projects')).catch(() => [])) {
+      const plans = JSON.parse(await fs.readFile(path.join(cache, 'projects', dir, 'plan.json'), 'utf8').catch(() => '{}'));
+      if (plans.current) return plans.current;
+    }
+    return undefined;
+  };
+  const end = Date.now() + 20_000;
+  let found;
+  while (!(found = await current()) && Date.now() < end) await new Promise((resolve) => setTimeout(resolve, 200));
+  assert.equal(found?.origin, 'native', 'the plan is on the Plan canvas');
+  assert.equal(found.native.agent, 'claude');
+  assert.ok(found.steps.some((step) => step.file === 'agent/planner.py'), 'its step on agent/planner.py');
+  const shown = Date.now() + 5000;
+  while (!host.posted.some((message) => message.type === 'map/showPlan') && Date.now() < shown)
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.ok(host.posted.some((message) => message.type === 'map/showPlan'), 'and the map opens it');
+  // What you asked and what it said it assumed, read from the plan's session log.
+  const reviewed = Date.now() + 20_000;
+  while (!(await current())?.review && Date.now() < reviewed) await new Promise((resolve) => setTimeout(resolve, 200));
+  const { review } = await current();
+  assert.equal(review?.asked, 'Plans with no goal should do nothing.');
+  assert.deepEqual(review.said, ["I'll assume an empty goal means a goal of only spaces too."]);
+  assert.equal(review.model, false);
+});

@@ -7,12 +7,34 @@ honest: it marks what went stale, drafts cards for functions that have none, and
 those drafts and stale stage notes up to date. It never writes source, and code never
 leaves the machine. It starts in trusted workspaces once the project has a map.
 
+## Where it runs
+
+The local agent comes with every way you use Yamori:
+
+- **VS Code and Cursor:** the extension runs it for each open project.
+- **The browser map:** `yamori serve` runs it while the map is open.
+- **Claude Code, Codex and Cursor's agent:** `yamori mcp` (what `yamori mcp install` connects)
+  runs it while the agent's session is open, a moment after the agent connects.
+
+One local agent works on a project at a time, however many of these are open for it: the
+editor's first, then the browser map's, then an agent's. When the one at work stops, the
+next takes over within half a minute. They share the runtime and model in `~/.yamori`.
+The map's agent settings (the gear) say where it runs when it is not that window's own:
+another editor window, the browser map, or an agent's Yamori session.
+
 **For now it does two jobs only:** local cards (drafts) and small updates to stale cards
 and notes. The spec's other workflows (must-stay-true lines, test nudges through
 `get_nudges`, mutation testing, suggested edits to drafts) are built on the branch
 `ui/local-agent-full` and wait until the local model proves reliable on these two.
 
 ## Settings
+
+Outside VS Code, the local agent reads `~/.yamori/config.json`:
+`{"localAgent": {"enabled": false}}` turns it off for the browser map and agents, and
+`"model"` picks the model. The map's agent settings panel writes the same file, and so
+does VS Code: your user-level `yamori.watcher.enabled` and `yamori.watcher.model` are
+copied there, so turning the local agent off in VS Code turns it off for the browser map
+and agents too (a workspace's own value stays in that workspace).
 
 In VS Code settings:
 
@@ -33,6 +55,12 @@ it sets up its runtime and model by itself: a notification shows what it is down
 its size and progress, and **Cancel** stops it (Yamori then leaves it until you run
 **Yamori: Set Up On-Device Model**). A download that fails is tried again the next time
 Yamori starts. Turning off `yamori.watcher.enabled` means no local agent and no download.
+
+From a terminal, the first start is `yamori mcp install` or `yamori serve`: it prints what
+it is downloading, its size and progress, and Ctrl-C skips it. An agent's own `yamori mcp`
+session never downloads anything; until the model is set up, it runs in lite mode. Yamori
+remembers what each model's first start settled in `~/.yamori/config.json`, so this
+machine downloads or asks once, whether the editor or the terminal comes first.
 
 Setup checks for a running Ollama with the selected model or a compatible local server
 first, and downloads nothing then. If needed, Yamori installs its own `llama-server` on
