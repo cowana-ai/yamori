@@ -664,3 +664,33 @@ test('U1: every old entry point is at most two clicks from the main screen: the 
     }, () => ctx.posts.some(post => post.type === 'map/branch' && post.ref === 'feat/yearly'));
   } finally { ctx.done(); }
 });
+
+test('each file an agent reads sends a small gecko to its bin, read after read; history sends none; reduced motion glows the bin instead', async () => {
+  const live = (moves, t) => payload({ from: t - 10 * M, to: t, problems: [], sentences: [], changed: [],
+    sessions: [{ id: 'c1', agent: 'claude', title: 'Add a yearly plan', startedAt: t - 10 * M, lastEventAt: t, state: 'live' }], moves: { c1: moves } });
+  const read = (file, ts) => ({ ts, kind: 'read', file, label: 'Reading ' + file.split('/').pop() });
+  const ctx = await binsMap({ reduce: false });
+  try {
+    const t = Date.now(), darts = () => ctx.root.querySelectorAll('.bn-av-dart');
+    const before = [read('src/plans.ts', t - 5 * M)];
+    await ctx.show(live(before, t));
+    assert.equal(darts().length, 0, 'what it read before the map saw it is history');
+    const one = [...before, read('src/plans.ts', Date.now() - 500)];
+    await ctx.show(live(one, Date.now()));
+    assert.equal(darts().length, 1, 'a new read: a gecko on its way to plans.ts');
+    const two = [...one, read('src/plans.ts', Date.now() - 400), read('src/checkout.ts', Date.now() - 300), read('README.md', Date.now() - 200)];
+    await ctx.show(live(two, Date.now()));
+    assert.equal(darts().length, 2, 'one more for checkout.ts; none twice for plans.ts, none for a file off the map');
+    await ctx.show(live(two, Date.now()));
+    assert.equal(darts().length, 2, 'the same reads send nothing again');
+  } finally { ctx.done(); }
+
+  const calm = await binsMap({ reduce: true });
+  try {
+    const t = Date.now();
+    await calm.show(live([read('src/plans.ts', t - 5 * M)], t));
+    await calm.show(live([read('src/plans.ts', t - 5 * M), read('src/plans.ts', Date.now() - 200)], Date.now()));
+    assert.equal(calm.root.querySelectorAll('.bn-av-dart').length, 0, 'reduced motion: no gecko moves');
+    assert.ok(calm.bin('pricing').className.includes('bn-av-readping'), 'its bin glows a moment instead');
+  } finally { calm.done(); }
+});

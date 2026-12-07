@@ -278,6 +278,9 @@ function createAgentView({ h, s, el, world, nodes, partName, send, still, frames
     clear();
     closeVersions();
     if (vsEl) { drop(vsEl); vsEl = undefined; }
+    // The geckos sent to files go too; reads from before the agents show again are history.
+    for (const item of [...darts]) { darts.delete(item); drop(item.g.node); }
+    readSeen.clear();
     mounted = false;
     // Yamori's own gecko is not the agents': it stays at its job.
     placeLocal();
@@ -907,12 +910,67 @@ function createAgentView({ h, s, el, world, nodes, partName, send, still, frames
     placeLocal();
   }
 
+  // --- a gecko to each file your agents read (live) ----------------------------------------
+  // Each new read of a file on the map sends a small gecko, in its session's colour, from the
+  // session's gecko to that file's bin: it reads there a moment, then fades. Read after read,
+  // at most DART_MAX at once (the oldest goes first), none for a file one is already reading.
+  // Live only: not for history the session had when it first showed, nor on the river's past.
+  // Reduced motion: no gecko, the bin glows a moment instead.
+  const darts = new Set(), readSeen = new Map();
+  const DART_MAX = 3, DART_READ_MS = 1800, DART_FRESH_MS = 60_000, PING_MS = 1200;
+  function dartNode(file) { return keysOf(file).map(key => nodes()?.get?.(key)).find(Boolean); }
+  function dartGone(dart) {
+    darts.delete(dart);
+    dart.g.node.classList?.add('leaving');
+    setTimeout(() => drop(dart.g.node), 260);
+  }
+  function sendDarts() {
+    if (!data || !mounted || T !== undefined) return;
+    const t = now();
+    for (const session of data.sessions) {
+      const moves = data.moves[session.id] || [];
+      const latest = moves.length ? moves[moves.length - 1].ts : 0, seen = readSeen.get(session.id);
+      readSeen.set(session.id, Math.max(seen ?? 0, latest));
+      if (seen === undefined) continue;
+      const fresh = moves.filter(move => move.ts > seen && move.kind === 'read' && move.file && t - move.ts < DART_FRESH_MS);
+      for (const move of fresh.slice(-DART_MAX)) dart(session, move.file);
+    }
+  }
+  function dart(session, file) {
+    const node = dartNode(file);
+    if (!node || [...darts].some(item => item.file === file)) return;
+    if (still()) {
+      // No motion: the bin glows a moment.
+      node.classList?.add('bn-av-readping');
+      setTimeout(() => node.classList?.remove('bn-av-readping'), PING_MS);
+      return;
+    }
+    if (darts.size >= DART_MAX) dartGone([...darts][0]);
+    ensureLayer();
+    const r = rectOf(node), parent = geckos.get(session.id), t = clock();
+    const from = parent?.seg ? [parent.x, parent.y] : dock.home() || [r.x - 48, r.y + r.h / 2];
+    const g = gecko(tintOf(session), SMALL);
+    g.node.classList?.add('bn-av-dart');
+    g.x = from[0]; g.y = from[1]; g.seg = { s: 'rest', at: from }; g.since = t;
+    layer.append(g.node);
+    // On the bin's bottom edge, right of its words and left of the session gecko's corner.
+    const left = r.x + r.w * 0.55, right = Math.max(left, r.x + r.w - 72);
+    place(g, [left + Math.random() * (right - left), r.y + r.h - 2], { s: 'read', label: '' }, t);
+    darts.add({ g, file, until: t + (g.seg.s === 'crawl' ? g.seg.d : 0) + DART_READ_MS });
+    if (!ticking) frame();
+  }
   function frame() {
     ticking = false;
-    if (!geckos.size && !local.g) return;
+    if (!geckos.size && !local.g && !darts.size) return;
     const t = clock();
     for (const g of geckos.values()) render(g, t);
     if (local.g) render(local.g, t);
+    for (const item of [...darts]) {
+      // The map was drawn again without it, or its read is over.
+      if (!layer || item.g.node.parentNode !== layer) darts.delete(item);
+      else if (t >= item.until) dartGone(item);
+      else render(item.g, t);
+    }
     if (!still()) { ticking = true; raf(frame); }
   }
   // After each draw of the bins (they are rebuilt), and when T or the payload changes.
@@ -945,6 +1003,7 @@ function createAgentView({ h, s, el, world, nodes, partName, send, still, frames
       pb.kept.clear();
       mount();
       refresh();
+      sendDarts();
       tell();
       onChange();
     },
@@ -1076,6 +1135,11 @@ const AGENT_VIEW_STYLE = `
 .st-bins .bn-av-badge.sel { box-shadow: inset 0 0 0 1.5px var(--av-amber); }
 .st-bins .bn-av-layer { position: absolute; left: 0; top: 0; width: 0; height: 0; z-index: 3; pointer-events: none; }
 .st-bins .bn-av-gk { position: absolute; left: 0; top: 0; width: 0; height: 0; will-change: transform; }
+/* A gecko sent to a file an agent read: it fades out when the read is over. */
+.st-bins .bn-av-gk.bn-av-dart { transition: opacity .25s ease; }
+.st-bins .bn-av-gk.bn-av-dart.leaving { opacity: 0; }
+/* Reduced motion: the bin of the file read glows a moment instead. */
+.st-bins .bn-av-readping { box-shadow: 0 0 0 2px var(--bn-focus), 0 0 18px -4px var(--bn-focus); transition: box-shadow .3s ease; }
 .st-bins .bn-av-gk > span { position: absolute; }
 .st-bins .bn-av-glow { border-radius: 50%; opacity: 0; }
 .st-bins .bn-av-cone { left: 0; opacity: 0; transform-origin: 0 50%; background: radial-gradient(ellipse at 0% 50%, rgba(114, 228, 255, .22), transparent 70%); clip-path: polygon(0 50%, 100% 0, 100% 100%); }
