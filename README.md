@@ -151,8 +151,9 @@ Use `yamori changes` to review updates or `yamori doctor` to check your setup.
   Running project code, using **Steer**, applying a plan, or adding a rule to
   `AGENTS.md` requires a trusted workspace, and the rules file changes only
   when you click. To skip the local agent and its download, turn off
-  `yamori.watcher.enabled` in VS Code, or set `{"localAgent": {"enabled": false}}`
-  in `~/.yamori/config.json` for the CLI and agents. [Security policy](SECURITY.md)
+  `yamori.watcher.enabled` in VS Code's user settings (the CLI and agents follow
+  it), or set `{"localAgent": {"enabled": false}}` in `~/.yamori/config.json`.
+  [Security policy](SECURITY.md)
 
 ## Project resources
 

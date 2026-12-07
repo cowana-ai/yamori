@@ -519,6 +519,8 @@ await screen.show(entry).catch((error) => console.error('The map did not open:',
     onRunning: () => screen.repost(),
     log: (message) => note(message),
   }).start();
+  // The map tells its own local agent from one another host runs (watch/lease.ts).
+  map.localAgentLease = () => (runner.current() ? runner.lease.id : undefined);
   // The lease goes back however the map ends.
   process.on('exit', () => runner.stop());
 }

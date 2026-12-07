@@ -422,14 +422,24 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
     } else throw new Error('This agent setting is unavailable.');
   }
 
+  // Where the project's local agent runs: 'here' (this host's own), or the kind of host that
+  // holds it (another editor window, the browser map, an agent's MCP server).
+  function runsWhere(item: any, active: { holder?: string; id?: string }) {
+    if (active.id && map.localAgentLease?.(item.entry) === active.id) return 'here';
+    return active.holder || 'editor';
+  }
+
   async function connectionsStatus(item: any, db: any, graph: any) {
     if (!db || db.readOnly || !graph?.files) return undefined;
     const index: Connections = item.connections ||= new Connections(db.db, item.indexer ||= new project.Indexer());
     const active = watcherState(db);
     const defaults = watchSettings(readGlobalConfig(map.localAgentConfigFile).localAgent);
     const configured = map.nativeWatchSettings?.() || defaults;
-    const mode = !trusted() ? 'restricted' : !configured.enabled ? 'off' : active.on
-      ? (active.mode === 'lite' ? 'lite' : 'active') : map.editorWatcherOnly ? 'preview' : 'inactive';
+    const mode = active.on ? (active.mode === 'lite' ? 'lite' : 'active')
+      : !trusted() ? 'restricted' : !configured.enabled ? 'off' : map.editorWatcherOnly ? 'preview' : 'inactive';
+    // Who runs it: this host (here), or another one (another editor window, the browser map,
+    // an agent's MCP server). One works per project (watch/lease.ts).
+    const where = active.on ? runsWhere(item, active) : undefined;
     let activity;
     if (mode === 'active') {
       try {
@@ -440,7 +450,7 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
       } catch { /* A watcher may not have started a connection job yet. */ }
     }
     const onBattery = (await systemProbe.onAC().catch(() => undefined)) === false;
-    return { ...index.progress(graph), mode, activity, onBattery };
+    return { ...index.progress(graph), mode, activity, onBattery, ...(where ? { where } : {}) };
   }
 
   async function agentStatus(item: any, fresh: boolean) {
@@ -456,12 +466,15 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
       const configured = map.nativeWatchSettings?.() || defaults;
       const { runtime, gate } = await inspectLocalAgent({ ...configured, home: map.localAgentHome });
       const db = map.editorWatcherOnly ? undefined : dbFor(item, false);
-      const mode = !trusted() ? 'restricted' : !configured.enabled ? 'off'
-        : map.editorWatcherOnly ? 'editor' : db && watcherState(db).on ? 'on' : 'inactive';
+      const active = db ? watcherState(db) : { on: false };
+      // On elsewhere counts too: an agent's session may run it while this editor's setting is off.
+      const mode = map.editorWatcherOnly ? (!trusted() ? 'restricted' : !configured.enabled ? 'off' : 'editor')
+        : active.on ? 'on' : !trusted() ? 'restricted' : !configured.enabled ? 'off' : 'inactive';
+      const where = active.on ? runsWhere(item, active) : undefined;
       const models = Object.values(MODELS).map(model => ({
         id: model.id, label: model.label, size: formatBytes(model.bytes), installed: !!installedModel(model.id, map.localAgentHome),
       }));
-      return { mode, model: runtime.catalog?.label || runtime.model || catalogModel(configured.model)?.label || configured.model,
+      return { mode, ...(where ? { where } : {}), model: runtime.catalog?.label || runtime.model || catalogModel(configured.model)?.label || configured.model,
         runtime: runtime.kind, gate, models, defaults: { model: defaults.model, enabled: defaults.enabled },
         editorOverride: configured.model !== defaults.model || configured.enabled !== defaults.enabled };
     };

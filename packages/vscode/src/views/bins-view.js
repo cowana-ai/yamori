@@ -2795,6 +2795,11 @@ function createBinsView(env) {
     placeNote();
   }
 
+  // Where the project's local agent runs when it is not this window's own (one per project:
+  // core watch/lease.ts). Plain words, for the settings and the canvas note activity.
+  const AGENT_ELSEWHERE = { editor: 'Running in another editor window', serve: 'Running in the browser map', mcp: 'Running in an agent’s Yamori session' };
+  const elsewhere = where => where && where !== 'here' ? AGENT_ELSEWHERE[where] || AGENT_ELSEWHERE.editor : '';
+
   function connectionAgentStatus(progress) {
     const phases = { queued: 'Connection note queued', working: 'Explaining a connection', done: 'Finished checking a connection', skipped: 'Skipped a connection note' };
     const waiting = { battery: 'Waiting for AC power', memory: 'Waiting for free memory', cpu: 'Waiting for CPU to settle', load: 'Waiting for system load to drop' };
@@ -2803,8 +2808,10 @@ function createBinsView(env) {
     if (progress.mode === 'off') return 'Background watcher is off';
     if (progress.mode === 'restricted') return 'Workspace trust required';
     if (progress.mode === 'lite') return 'Local model unavailable';
-    if (progress.mode === 'inactive') return 'Editor watcher is inactive';
+    if (progress.mode === 'inactive') return 'Background watcher is not running';
+    const away = elsewhere(progress.where);
     const phase = progress.activity;
+    if (away && !phase) return away + (progress.onBattery ? ' · ' + waiting.battery : '');
     if (phase?.state === 'deferred') return waiting[phase.reason] || 'Waiting for system resources';
     if (phase?.state === 'working') return phases.working + (phase.file ? ' · ' + phase.file : '');
     if (progress.onBattery) return waiting.battery;
@@ -4522,7 +4529,7 @@ function createBinsView(env) {
     const runtime = local && { bundled: 'llama.cpp on demand', 'llama-server': 'llama-server', ollama: 'Ollama', lite: 'Lite mode' }[local.runtime];
     const availability = local && { off: 'Watcher off', restricted: 'Workspace trust required', editor: 'Watcher runs in the editor', inactive: 'Watcher inactive' }[local.mode];
     const gate = local?.gate;
-    const readinessNote = local?.runtime === 'lite' ? 'Local model unavailable. Use Yamori: Set Up On-Device Model in the editor.'
+    const readinessNote = local?.runtime === 'lite' ? 'Local model not set up. Run Yamori: Set Up On-Device Model, or yamori watch setup.'
       : gate?.reason === 'battery' ? 'Waiting for AC power' : gate?.ok === false ? 'Waiting · ' + gate.detail : gate?.ok ? 'Ready when needed' : undefined;
     const localOptions = (local?.models || []).map(item => [item.id, item.label + ' · ' + item.size + (item.installed ? '' : ' · Setup may be needed')]);
     if (localDraft && !localOptions.some(([id]) => id === localDraft.model)) localOptions.unshift([localDraft.model, localDraft.model]);
@@ -4552,6 +4559,7 @@ function createBinsView(env) {
         field('enabled', 'Background watcher', 'Check mapped code for changes and write canvas notes during idle time.', watcherToggle),
         field('local-model', 'Yamori’s model', 'Selecting a model saves the preference without downloading it.', select('local-model', localDraft.model, localOptions)),
         rows(row('Active model', local.model), runtime ? row(runtime, ['off', 'restricted'].includes(local.mode) ? availability : readinessNote || availability || '') : undefined,
+          elsewhere(local.where) ? row('Where it runs', elsewhere(local.where)) : undefined,
           local.editorOverride ? row('Editor override', 'Editor settings take precedence.') : undefined),
         save('local', localDraft)) : undefined,
       result?.connections ? section('Canvas note activity', connectionAgentStatus(result.connections),

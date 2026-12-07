@@ -19,6 +19,8 @@ The local agent comes with every way you use Yamori:
 One local agent works on a project at a time, however many of these are open for it: the
 editor's first, then the browser map's, then an agent's. When the one at work stops, the
 next takes over within half a minute. They share the runtime and model in `~/.yamori`.
+The map's agent settings (the gear) say where it runs when it is not that window's own:
+another editor window, the browser map, or an agent's Yamori session.
 
 **For now it does two jobs only:** local cards (drafts) and small updates to stale cards
 and notes. The spec's other workflows (must-stay-true lines, test nudges through
@@ -29,7 +31,10 @@ and notes. The spec's other workflows (must-stay-true lines, test nudges through
 
 Outside VS Code, the local agent reads `~/.yamori/config.json`:
 `{"localAgent": {"enabled": false}}` turns it off for the browser map and agents, and
-`"model"` picks the model. The map's agent settings panel writes the same file.
+`"model"` picks the model. The map's agent settings panel writes the same file, and so
+does VS Code: your user-level `yamori.watcher.enabled` and `yamori.watcher.model` are
+copied there, so turning the local agent off in VS Code turns it off for the browser map
+and agents too (a workspace's own value stays in that workspace).
 
 In VS Code settings:
 

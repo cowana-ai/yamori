@@ -205,7 +205,9 @@ function createWatcher(context, api, { stageSupport, stageScreen, Watcher = requ
   context.subscriptions.push({ dispose() { disposed = true; unwatchFile(preferences, defaultsChanged); for (const item of watchers.values()) item.runner.stop(); watchers.clear(); clearTimeout(statusTimer); } });
   syncWorkspace();
   const focusCanvasConnection = (entry, connection) => watchers.get(entry.root.toString())?.watcher?.focusConnection?.(connection);
-  return { settings: () => readSettings(api), sync, watchers, draftHere, offerSetup, enabled, focusCanvasConnection };
+  // This window's lease for the project while its local agent works (the map says "here" for it).
+  const leaseOf = entry => { const item = watchers.get(entry?.root?.toString()); return item?.watcher ? item.runner.lease.id : undefined; };
+  return { settings: () => readSettings(api), sync, watchers, draftHere, offerSetup, enabled, focusCanvasConnection, leaseOf };
 }
 
 module.exports = { createWatcher, readSettings, setup, fitsHere };

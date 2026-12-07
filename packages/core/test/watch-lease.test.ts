@@ -174,3 +174,62 @@ test('the runner does nothing in a folder with no map, or one it may not trust',
     ctx.cleanup();
   }
 });
+
+test("the map says where the project's local agent runs: this host's own, or an agent's session", {
+  skip,
+}, async () => {
+  const { createStages } = await import('../src/stages/controller.ts');
+  const ctx = await mapped();
+  const store = new WatchStore(ctx.root);
+  const lease = newLease('mcp');
+  assert.equal(claimLease(store.db, lease), 'held');
+  let mine: string | undefined;
+  const map = {
+    localAgentLease: () => mine,
+    localAgentHome: path.join(ctx.home, '.yamori'),
+    localAgentConfigFile: path.join(ctx.home, 'config.json'),
+  };
+  const entry = {
+    root: { fsPath: ctx.root, toString: () => `file://${ctx.root}` },
+    graph: ctx.graph,
+    notes: { files: {} },
+    explanations: {},
+  };
+  const posted: any[] = [];
+  const screen = createStages({
+    ui: {},
+    trust: { isTrusted: () => true },
+    map,
+    setting: (_name: string, fallback: unknown) => fallback,
+    gitOperationInProgress: async () => false,
+  });
+  const ask = async (req: number) => {
+    await screen.message(entry, { type: 'map/agents', req });
+    return posted.find((message) => message.type === 'map/agents' && message.req === req);
+  };
+  try {
+    screen.attach(entry, {
+      postMessage: (message: any) => {
+        posted.push(message);
+        return Promise.resolve(true);
+      },
+    });
+    const elsewhere = await ask(1);
+    assert.equal(elsewhere.local.mode, 'on');
+    assert.equal(elsewhere.local.where, 'mcp', "an agent's session runs it");
+    assert.equal(elsewhere.connections?.where, 'mcp');
+    mine = lease.id;
+    assert.equal((await ask(2)).local.where, 'here', "this host's own");
+    // Turned off here while an agent's session still runs it: the map says it runs, and where.
+    fs.mkdirSync(ctx.home, { recursive: true });
+    fs.writeFileSync(map.localAgentConfigFile, JSON.stringify({ localAgent: { enabled: false } }));
+    mine = undefined;
+    const off = await ask(3);
+    assert.deepEqual([off.local.mode, off.local.where], ['on', 'mcp']);
+  } finally {
+    screen.dispose();
+    releaseLease(store.db, lease);
+    store.db.close();
+    ctx.cleanup();
+  }
+});

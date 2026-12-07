@@ -148,6 +148,41 @@ const fromMenu = (root, action) => {
   return root.querySelector('.st-bins').querySelectorAll('button').find(node => node.dataset.bins === action);
 };
 
+test('Agent settings says where the local agent runs when another Yamori has the project', async () => {
+  // One local agent per project across the editor, the browser map and agents' Yamori sessions
+  // (core watch/lease.ts): the map names the one at work when it is not this window's own.
+  const ctx = await binsMap(2);
+  try {
+    const shell = ctx.root.querySelector('.st-bins');
+    const panel = ctx.root.querySelector('#bn-agents-panel');
+    const click = action => shell.dispatch('click', { target: shell.querySelectorAll('button').find(node => node.dataset.bins === action) });
+    click('agentsToggle');
+    // Each answer to its own request (Refresh asks again).
+    let first = true;
+    const answer = reply => {
+      if (!first) click('agentsRefresh');
+      first = false;
+      ctx.view.receive({ type: 'map/agents', req: ctx.posts.at(-1).req, providers: [], ...reply });
+    };
+    const local = where => ({ model: 'Qwen3.5-4B (Q4_K_M)', runtime: 'bundled', mode: 'on', ...(where ? { where } : {}), gate: { ok: true },
+      defaults: { enabled: false, model: 'qwen3.5-4b' }, models: [{ id: 'qwen3.5-4b', label: 'Qwen3.5-4B (Q4_K_M)', installed: true, size: '3.0 GB' }] });
+    const connections = where => ({ checkedFiles: 4, eligibleFiles: 4, mode: 'active', ...(where ? { where } : {}), onBattery: true, notesSaved: 0 });
+    answer({ local: local('mcp'), connections: connections('mcp') });
+    assert.match(text(panel), /Where it runs.*Running in an agent’s Yamori session/);
+    assert.match(text(panel), /Canvas note activity.*Running in an agent’s Yamori session · Waiting for AC power/);
+    answer({ local: local('serve'), connections: connections('serve') });
+    assert.match(text(panel), /Where it runs.*Running in the browser map/);
+    answer({ local: local('editor'), connections: connections('editor') });
+    assert.match(text(panel), /Where it runs.*Running in another editor window/);
+    // This window's own: nothing extra to say.
+    answer({ local: local('here'), connections: connections('here') });
+    assert.doesNotMatch(text(panel), /Where it runs|Running in/);
+    // No model yet: both ways to set it up.
+    answer({ local: { ...local('here'), runtime: 'lite' } });
+    assert.match(text(panel), /Local model not set up\. Run Yamori: Set Up On-Device Model, or yamori watch setup\./);
+  } finally { ctx.done(); }
+});
+
 test('Agent settings shows readiness and saves project and local preferences separately', async () => {
   const ctx = await binsMap(2);
   try {
