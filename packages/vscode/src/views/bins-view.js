@@ -839,14 +839,27 @@ body.vscode-high-contrast .st-bins .bn-bin.willchange { outline-width: 2px; }
 .st-bins .bn-pl-split.stacked { flex-direction: column; }
 .st-bins .bn-pl-split.stacked .bn-pl-canvas { flex: 0 0 42%; min-height: 220px; }
 .st-bins .bn-pl-split.stacked .bn-pl-side { flex: 1; border-left: 0; border-top: 1px solid var(--bn-hair); }
+/* Narrow maps stack too, also after a resize (the class is set when the plan view is drawn). */
+@container (max-width: 1099px) {
+  .st-bins .bn-pl-split { flex-direction: column; }
+  .st-bins .bn-pl-split .bn-pl-canvas { flex: 0 0 42%; min-height: 220px; }
+  .st-bins .bn-pl-split .bn-pl-side { flex: 1; border-left: 0; border-top: 1px solid var(--bn-hair); }
+}
+/* The map's small stroked icons (agent, timeline, rules and plan views), in place of text symbols. */
+.st-bins .bn-ico { width: 14px; height: 14px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .st-bins .bn-pl-summary > summary { cursor: pointer; color: var(--bn-link); font-size: 12.5px; }
-.st-bins .bn-pl-review { display: flex; flex-direction: column; gap: 12px; padding: 12px 14px; border: 1px solid var(--bn-hair); border-radius: var(--bn-r-lg); background: var(--bn-surface); }
-.st-bins .bn-pl-rpart { display: flex; flex-direction: column; gap: 6px; }
-.st-bins .bn-pl-rpart p { margin: 0; }
-.st-bins .bn-pl-rpart ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 10px; }
-.st-bins .bn-pl-rpart li { display: flex; flex-direction: column; gap: 3px; }
-.st-bins .bn-pl-quote { font-style: italic; }
-.st-bins .bn-pl-line code { font: 12px/1.45 var(--bn-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.st-bins .bn-pl-review { display: flex; flex-direction: column; gap: 16px; padding: 16px; border: 1px solid var(--bn-hair); border-radius: var(--bn-r-lg); background: var(--bn-surface); }
+.st-bins .bn-pl-rpart { display: flex; flex-direction: column; gap: 8px; }
+.st-bins .bn-pl-rhead { margin: 0; font: 600 12px/1.4 var(--bn-mono); letter-spacing: .06em; text-transform: uppercase; color: var(--bn-muted); }
+.st-bins .bn-pl-request { margin: 0; font-size: 14px; line-height: 1.5; color: var(--bn-ink); max-width: 70ch; }
+.st-bins .bn-pl-rlist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.st-bins .bn-pl-decision, .st-bins .bn-pl-reason { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid var(--bn-hair); border-radius: var(--bn-r); background: var(--bn-page); }
+.st-bins .bn-pl-decision { border-left: 3px solid var(--bn-plan); }
+.st-bins .bn-pl-behaviour { margin: 0; font-size: 14px; font-weight: 600; line-height: 1.45; color: var(--bn-ink); overflow-wrap: anywhere; }
+.st-bins .bn-pl-asked { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--bn-muted); }
+.st-bins .bn-pl-from { display: block; margin-bottom: 2px; font-size: 12px; font-style: normal; color: var(--bn-muted); }
+.st-bins .bn-pl-line code { display: block; padding: 6px 8px; border-radius: var(--bn-r); background: var(--bn-surface-2); font: 12px/1.5 var(--bn-mono); color: var(--bn-ink); white-space: pre-wrap; overflow-wrap: anywhere; }
+.st-bins .bn-pl-quote { margin: 0; padding: 2px 0 2px 12px; border-left: 2px solid var(--bn-border); font-size: 13px; line-height: 1.5; font-style: italic; color: var(--bn-ink); overflow-wrap: anywhere; }
 .st-bins .bn-pl-summary .bn-sum { margin: 8px 0 0; }
 .st-bins .bn-pl-card { border: 1px solid var(--bn-border); border-radius: 3px; background: var(--bn-surface); }
 .st-bins .bn-pl-card[open] { background: color-mix(in srgb, var(--bn-ink) 2%, var(--bn-surface)); }
@@ -878,7 +891,8 @@ body.vscode-high-contrast .st-bins .bn-bin.willchange { outline-width: 2px; }
 .st-bins .bn-pl-path { font: 11px/14px var(--bn-mono); opacity: .9; word-break: break-all; }
 .st-bins .bn-pl-caption { margin-top: auto; font-size: 11.5px; opacity: .85; }
 .st-bins .bn-pl-badge { position: absolute; left: -9px; top: -9px; min-width: 18px; height: 18px; padding: 0 5px; box-sizing: border-box; background: var(--bn-ink); color: var(--bn-page); font: 700 11px/18px var(--bn-mono); text-align: center; }
-.st-bins .bn-pl-idea { display: flex; align-items: center; justify-content: center; text-align: center; padding: 4px 10px; font-size: 16px; font-weight: 500; line-height: 1.3; color: var(--change-ink, var(--bn-muted)); background: var(--bn-page); }
+.st-bins .bn-pl-ideatext { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.st-bins .bn-pl-idea { display: flex; align-items: center; justify-content: center; text-align: center; padding: 4px 10px; font-size: 14px; font-weight: 500; line-height: 1.3; color: var(--change-ink, var(--bn-muted)); background: var(--bn-page); }
 .st-bins .bn-pl-idea:hover, .st-bins .bn-pl-idea.on { text-decoration: underline; text-underline-offset: 5px; color: var(--change-ink, var(--bn-ink)); }
 .st-bins .faded { opacity: .28; }
 .st-bins .change-add { --change-bg: light-dark(oklch(95% .035 150), oklch(25% .035 150)); --change-ink: light-dark(oklch(34% .08 150), oklch(86% .12 150)); --change-border: light-dark(oklch(65% .11 150), oklch(64% .12 150)); }
@@ -1282,7 +1296,7 @@ function createBinsView(env) {
   // Rules for agents (rules-view.js): the suggested rule, the sheet, the rules, the Undo.
   const copyText = text => { try { void navigator.clipboard?.writeText?.(text)?.catch?.(() => {}); } catch { /* The host copies too. */ } send('agentView/copy', { text }); };
   const rulesView = createRulesView({ h, s: env.s, send, partName: id => partOf(id)?.name || id, onChange: () => timelineView.redraw(), goTo: ts => { ui.rulesOpen = false; rulesPill.setAttribute('aria-pressed', 'false'); timelineView.at(ts); }, copy: copyText });
-  const agentView = createAgentView({ h, el, world, nodes: () => ui.nodes, partName: id => partOf(id)?.name || id, send, still: () => agentStill(), frames: GECKO_FRAMES, fit: () => canvas.onFit?.(), onChange: () => timelineView.redraw(),
+  const agentView = createAgentView({ h, s: env.s, el, world, nodes: () => ui.nodes, partName: id => partOf(id)?.name || id, send, still: () => agentStill(), frames: GECKO_FRAMES, fit: () => canvas.onFit?.(), onChange: () => timelineView.redraw(),
     suggestion: (suggestion, part) => rulesView.suggestionLine(suggestion, part),
     // The local agent's walk starts and ends at the gecko on Yamori's button; pointing at the
     // walking gecko opens what it is doing.
@@ -3918,6 +3932,8 @@ function createBinsView(env) {
   const planStepEl = step => planCard(step, { openPlan: true });
   // One plan step, calm by default: its number, title, file and a line of the change; open
   // it (click) for the whole change, the why, its pseudocode, your note and the actions.
+  // The same words, however spaced or cased (a plan-mode step's title is often its change).
+  const sameWords = (a, b) => String(a || '').replace(/\s+/g, ' ').trim().toLowerCase() === String(b || '').replace(/\s+/g, ' ').trim().toLowerCase();
   function planCard(step, { openPlan = false, show = false } = {}) {
     const steps = data.plan?.plan?.steps || [], number = steps.indexOf(step) + 1, kit = planKit(), kind = kit?.proposalKind ? kit.proposalKind(step) : 'change';
     const open = !!ui.planOpen?.has(step.id);
@@ -3927,7 +3943,7 @@ function createBinsView(env) {
         h('span', { class: 'bn-pl-sumtext' },
           h('b', { class: 'bn-pl-steptitle' }, step.title || 'A plan step'),
           h('span', { class: 'bn-pl-where' }, h('span', { class: 'bn-kind change-' + kind }, ({ add: '+ Add', remove: '− Remove' }[kind] || '~ Change')), ' ' + (step.file || '').split('/').pop() + (step.startLine && !step.newFile ? ' · ' + step.startLine + (step.endLine && step.endLine !== step.startLine ? '–' + step.endLine : '') : step.newFile ? ' · new file' : '') + (step.after ? ' · pseudocode' : '') + (step.note ? ' · note' : '')),
-          open ? undefined : h('span', { class: 'bn-pl-preview' }, step.change || '')),
+          open || sameWords(step.change, step.title) ? undefined : h('span', { class: 'bn-pl-preview' }, step.change || '')),
         h('span', { class: 'bn-badge ' + (step.status === 'done' ? 'changed' : 'planned') }, step.status === 'done' ? 'done' : step.status === 'skipped' ? 'skipped' : 'to do')),
       open ? h('div', { class: 'bn-pl-cardbody' }, planStepBody(step, { openPlan, show })) : undefined);
     return card;
@@ -3937,7 +3953,7 @@ function createBinsView(env) {
   function planStepBody(step, { openPlan = false, show = false } = {}) {
     const busy = data.plan?.busy, draft = ui.planDrafts?.[step.id];
     return [
-      step.change ? rich(h('div', { class: 'bn-sum' }), step.change) : undefined,
+      step.change && !sameWords(step.change, step.title) ? rich(h('div', { class: 'bn-sum' }), step.change) : undefined,
       step.why ? h('div', { class: 'bn-by' }, 'Why: ' + step.why) : undefined,
       step.after ? planPseudocodeEl(step) : undefined,
       step.note ? h('p', { class: 'bn-plan-note' }, h('span', { class: 'bn-kicker' }, shell().terminalChat ? 'Your comment' : 'Your note'), ' ', step.note) : undefined,
@@ -4034,7 +4050,9 @@ function createBinsView(env) {
     for (const idea of graph.ideas) {
       const rect = layout.ideas[idea.id];
       const tag = h('div', { class: ['bn-pl-idea', 'change-' + idea.kind, pick?.idea === idea.id ? 'on' : '', related && pick?.idea !== idea.id && !idea.files.some(file => related.has(file)) ? 'faded' : ''].filter(Boolean).join(' '), role: 'listitem', tabindex: '0',
-        data: { drag: 'idea:' + idea.id, planidea: idea.id }, title: idea.title + '\n' + idea.files.join(', '), 'aria-label': idea.title + ', changes ' + idea.files.join(', ') }, idea.title);
+        data: { drag: 'idea:' + idea.id, planidea: idea.id }, title: idea.title + '\n' + idea.files.join(', '), 'aria-label': idea.title + ', changes ' + idea.files.join(', ') },
+        // At most three lines in its box; the whole title is its tooltip and accessible name.
+        h('span', { class: 'bn-pl-ideatext' }, idea.title));
       place(tag, rect);
       nodes.push(tag);
     }
@@ -4044,14 +4062,15 @@ function createBinsView(env) {
     // Delete asks first, in place: the plan, its notes and its pseudocode go for good.
     const deleting = ui.planDeleting === plan.id;
     const head = h('div', { class: 'bn-pl-head' },
-      h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'planClose' }, title: 'Back to the map (Esc)' }, '← Back to the map'),
+      h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'planClose' }, title: 'Back to the map (Esc)' }, icon('M15 6l-6 6 6 6', 14), 'Back to the map'),
       h('div', { class: 'bn-pl-goal' }, h('span', { class: 'bn-kicker' }, plan.origin === 'native' ? 'Plan · from your agent\'s plan mode' : 'Plan'), h('b', {}, plan.goal || 'The plan')),
       h('span', { class: 'bn-spacer' }),
       ...(deleting
         ? [h('span', { class: 'bn-pl-confirm', role: 'alert' }, 'Delete this plan? Its steps, notes and pseudocode are removed; your code is not touched.'),
           h('button', { type: 'button', class: 'bn-btn sm danger', data: { bins: 'planDeleteYes', plan: plan.id } }, 'Delete'),
           h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'planDeleteNo' } }, 'Keep it')]
-        : [h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'openPlan' } }, 'Edit in the Plan tab'),
+        // VS Code's Plan tab, where there is one (the browser map has none).
+        : [shell().planTab === false ? undefined : h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'openPlan' } }, 'Edit in the Plan tab'),
           h('button', { type: 'button', class: 'bn-btn sm danger', data: { bins: 'planDelete' }, title: 'Delete this plan (asks first)' }, 'Delete plan')]));
     // Narrow: the canvas on top, the steps under it (each gets the full width).
     const wide = (planBox.clientWidth || el.clientWidth || 1200) >= 1100;
@@ -4066,7 +4085,10 @@ function createBinsView(env) {
     const x = Math.min(...all.map(r => r.x)) - 40, y = Math.min(...all.map(r => r.y)) - 40;
     // Readable first (never below 0.9), centred on the files the plan changes; pan for the rest.
     const bounds = { x, y, w: Math.max(...all.map(r => r.x + r.w)) - x + 40, h: Math.max(...all.map(r => r.y + r.h)) - y + 40 };
-    const { w, h: height } = scene.view.size(), k = Math.max(0.9, Math.min(1.1, (w - 32) / bounds.w, (height - 32) / bounds.h));
+    const { w, h: height } = scene.view.size(), whole = Math.min(1.1, (w - 32) / bounds.w, (height - 32) / bounds.h);
+    // The files and their labels together, when they fit readably (no label cut at the edge).
+    if (whole >= 0.75) { scene.view.centre(bounds, { k: whole }); return; }
+    const k = Math.max(0.9, whole);
     const files = Object.values(scene.layout.files), fx = Math.min(...files.map(r => r.x)), fy = Math.min(...files.map(r => r.y));
     const centre = files.length ? { x: fx, y: fy, w: Math.max(...files.map(r => r.x + r.w)) - fx, h: Math.max(...files.map(r => r.y + r.h)) - fy } : bounds;
     scene.view.centre(centre, { k });
@@ -4084,21 +4106,24 @@ function createBinsView(env) {
   // (core problems/plan-review.ts). Facts with their sources: the plan's own line, the agent's own words.
   function planReviewEl(review) {
     if (!review) return undefined;
-    const quote = text => h('q', { class: 'bn-pl-quote' }, text);
-    const line = text => h('div', { class: 'bn-pl-line' }, h('span', { class: 'bn-muted' }, 'In the plan: '), h('code', {}, text));
-    const decided = (review.decided || []).map(item => h('li', {}, h('b', {}, item.behaviour),
-      h('div', { class: 'bn-muted' }, item.asked || 'Your request didn’t mention this.'), line(item.line),
-      item.quote ? h('div', {}, 'It said: ', quote(item.quote)) : undefined));
-    const reasons = (review.reasons || []).map(item => h('li', {}, quote(item.quote), line(item.line)));
-    const said = review.model ? [] : (review.said || []).map(text => h('li', {}, quote(text)));
+    // The agent's own words as a quote; the plan's own line as code (each says where it is from).
+    const quote = (who, text) => h('blockquote', { class: 'bn-pl-quote' }, h('span', { class: 'bn-pl-from' }, who), text);
+    const line = text => h('div', { class: 'bn-pl-line' }, h('span', { class: 'bn-pl-from' }, 'In the plan'), h('code', {}, text));
+    const decided = (review.decided || []).map(item => h('li', { class: 'bn-pl-decision' },
+      h('p', { class: 'bn-pl-behaviour' }, item.behaviour),
+      h('p', { class: 'bn-pl-asked' }, item.asked || 'Your request didn’t mention this.'),
+      line(item.line),
+      item.quote ? quote('It said', item.quote) : undefined));
+    const reasons = (review.reasons || []).map(item => h('li', { class: 'bn-pl-reason' }, quote('It said', item.quote), line(item.line)));
+    const said = review.model ? [] : (review.said || []).map(text => h('li', { class: 'bn-pl-reason' }, quote('It said', text)));
     if (!review.asked && !decided.length && !reasons.length && !said.length) return undefined;
-    const part = (title, body) => h('div', { class: 'bn-pl-rpart' }, h('div', { class: 'bn-kicker' }, title), body);
+    const part = (title, body) => h('div', { class: 'bn-pl-rpart' }, h('h4', { class: 'bn-pl-rhead' }, title), body);
     return h('section', { class: 'bn-pl-review', 'aria-label': 'What the plan decided' },
-      review.asked ? part('You asked', h('p', {}, review.asked)) : undefined,
-      decided.length ? part('It decided on its own', h('ul', {}, decided))
-        : review.model ? part('It decided on its own', h('p', { class: 'bn-muted' }, 'Nothing beyond your request.')) : undefined,
-      reasons.length ? part('Why it says so', h('ul', {}, reasons)) : undefined,
-      said.length ? part('It said', h('ul', {}, said)) : undefined);
+      review.asked ? part('You asked', h('p', { class: 'bn-pl-request' }, review.asked)) : undefined,
+      decided.length ? part('It decided on its own', h('ul', { class: 'bn-pl-rlist' }, decided))
+        : review.model ? part('It decided on its own', h('p', { class: 'bn-pl-asked' }, 'Nothing beyond your request.')) : undefined,
+      reasons.length ? part('Why it says so', h('ul', { class: 'bn-pl-rlist' }, reasons)) : undefined,
+      said.length ? part('It said', h('ul', { class: 'bn-pl-rlist' }, said)) : undefined);
   }
   // Beside the canvas: the plan's summary and numbered steps, or the picked file's or idea's.
   function planSide(plan, graph, pick) {

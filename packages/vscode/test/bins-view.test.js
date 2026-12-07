@@ -1513,13 +1513,37 @@ test("the plan view says what you asked, what the plan decided on its own and wh
     ctx.shell().dispatch('click', { target: ctx.root.querySelector('.bn-plan-toggle') });
     const review = () => text(ctx.root.querySelector('.bn-pl-review'));
     assert.match(review(), /You asked.*Add a refund window to Ledgerly\./);
-    assert.match(review(), /It decided on its own.*Refunds asked for more than 30 days after payment are refused\..*Your request didn’t mention this\..*In the plan: Refuse refunds requested more than 30 days.*It said: I will assume 30 days/);
-    assert.match(review(), /Why it says so.*Customers should see why a refund was refused\..*In the plan: Show "Refund window closed"/);
+    assert.match(review(), /It decided on its own.*Refunds asked for more than 30 days after payment are refused\..*Your request didn’t mention this\..*In the planRefuse refunds requested more than 30 days.*It saidI will assume 30 days/);
+    assert.match(review(), /Why it says so.*Customers should see why a refund was refused\..*In the planShow "Refund window closed"/);
     // No model: its own words only.
     show({ asked: 'Add a refund window to Ledgerly.', model: false, decided: [], reasons: [], said: ['I will assume 30 days, the usual card dispute window.'] });
     await sleep(5);
     assert.match(review(), /It said.*I will assume 30 days/);
     assert.doesNotMatch(review(), /It decided on its own/);
+  } finally { ctx.done(); }
+});
+
+test('the plan view offers the Plan tab only where there is one, and says a step\'s words once', async () => {
+  const ctx = await deepMap();
+  try {
+    const step = { id: 's1', title: 'Refuse refunds after 30 days.', change: 'Refuse refunds after 30 days.', status: 'todo', file: 'model.py', startLine: 11, endLine: 18, places: [{ part: 'j0', stage: 'j0s0', position: 3, symbol: 'fn0_1' }] };
+    const show = shell => {
+      ctx.view.update({ layered: true, bins: true, mapped: true, repo: 'demo', rev: 1, planSig: 'p1:' + Math.random(), ...shell });
+      const asked = ctx.posts.filter(post => post.type === 'map/plan').at(-1);
+      ctx.view.receive({ type: 'map/plan', req: asked.req, rev: 1, plan: { id: 'p1', goal: 'Refund window', origin: 'native', steps: [step] } });
+    };
+    const buttons = () => ctx.root.querySelector('.bn-pl-head').querySelectorAll('.bn-btn').map(text);
+    show({ planTab: false });
+    await sleep(5);
+    ctx.shell().dispatch('click', { target: ctx.root.querySelector('.bn-plan-toggle') });
+    assert.ok(!buttons().includes('Edit in the Plan tab'), 'the browser map has no Plan tab');
+    assert.ok(buttons().includes('Back to the map'));
+    // A plan-mode step's title is its change: the card says it once.
+    const card = ctx.root.querySelector('.bn-pl-card');
+    assert.equal(card.querySelector('.bn-pl-preview'), null);
+    show({});
+    await sleep(5);
+    assert.ok(buttons().includes('Edit in the Plan tab'), 'VS Code has one');
   } finally { ctx.done(); }
 });
 

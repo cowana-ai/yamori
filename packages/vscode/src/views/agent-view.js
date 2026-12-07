@@ -40,7 +40,10 @@ const GECKO_FRAMES = {
 // the map's coordinates ([x, y, zoom], or nothing when the map is hidden), away(true) hides
 // it while the gecko is out at a job, and peek(node) / peek() open and close what it is doing
 // while you point at the walking gecko.
-function createAgentView({ h, el, world, nodes, partName, send, still, frames, now = () => Date.now(), fit = () => {}, onChange = () => {}, suggestion = () => undefined, dock = { home: () => undefined, away: () => {}, peek: () => {} } }) {
+function createAgentView({ h, s, el, world, nodes, partName, send, still, frames, now = () => Date.now(), fit = () => {}, onChange = () => {}, suggestion = () => undefined, dock = { home: () => undefined, away: () => {}, peek: () => {} } }) {
+  // The map's small stroked icons (24-unit), in place of text symbols such as ⋯ and ▸.
+  const GLYPHS = { right: 'M9 6l6 6-6 6', more: 'M5 12h.01M12 12h.01M19 12h.01' };
+  const glyph = (name, cls = '') => (s ? s('svg', { class: ('bn-ico ' + cls).trim(), viewBox: '0 0 24 24', 'aria-hidden': 'true' }, s('path', { d: GLYPHS[name] })) : h('span', { class: ('bn-ico ' + cls).trim(), 'aria-hidden': 'true' }));
   const raf = typeof requestAnimationFrame === 'function' ? requestAnimationFrame : fn => setTimeout(fn, 16);
   const clock = () => (typeof performance === 'object' ? performance.now() : Date.now());
   const NAMES = { claude: 'Claude Code', codex: 'Codex', cursor: 'Cursor' };
@@ -357,14 +360,15 @@ function createAgentView({ h, el, world, nodes, partName, send, still, frames, n
       onChange();
       raf(() => pb.boxes.get(item.id)?.area?.focus?.());
     });
-    const ev = h('button', { type: 'button', class: 'bn-pb-link', 'aria-expanded': String(evidence) }, evidence ? 'Evidence ▾' : 'Evidence ▸');
+    // Icons, not text symbols (ui-ux-pro-max): a chevron that turns when the evidence is open.
+    const ev = h('button', { type: 'button', class: 'bn-pb-link', 'aria-expanded': String(evidence) }, 'Evidence', glyph('right', 'bn-pb-chev'));
     ev.addEventListener('click', () => { if (evidence) pb.evidence.delete(item.id); else pb.evidence.add(item.id); onChange(); });
     const dismiss = h('button', { type: 'button', class: 'bn-pb-link quiet' }, 'Dismiss');
     dismiss.addEventListener('click', () => { pb.gone.add(item.id); pb.boxes.delete(item.id); send('agentView/problemDismiss', { id: item.id }); onChange(); apply(); });
     // Something it decided on its own that you agree with: Keep it (it stays, and is not raised again).
     const keep = item.kind === 'assumed' ? h('button', { type: 'button', class: 'bn-pb-link', title: 'You agree with this behaviour: it stays, and Yamori won’t raise it again.' }, 'Keep it') : undefined;
     keep?.addEventListener('click', () => { pb.kept.set(item.id, true); pb.boxes.delete(item.id); send('agentView/problemKeep', { id: item.id }); onChange(); apply(); });
-    const more = h('button', { type: 'button', class: 'bn-pb-more', 'aria-haspopup': 'menu', 'aria-expanded': String(pb.menu === item.id), 'aria-label': 'More for this problem' }, '⋯');
+    const more = h('button', { type: 'button', class: 'bn-pb-more', 'aria-haspopup': 'menu', 'aria-expanded': String(pb.menu === item.id), 'aria-label': 'More for this problem', title: 'More for this problem' }, glyph('more'));
     more.addEventListener('click', () => { pb.menu = pb.menu === item.id ? undefined : item.id; onChange(); });
     return h('li', { class: 'bn-av-item bn-pb' + (selected === item.id ? ' sel' : ''), data: { id: item.id } },
       h('span', { class: 'bn-av-num', 'aria-hidden': 'true' }, String(numberOf(item))),
@@ -1043,10 +1047,14 @@ const AGENT_VIEW_STYLE = `
 .st-bins .bn-pb-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-top: 10px; }
 .st-bins .bn-pb-send { display: inline-flex; align-items: center; gap: 6px; padding-inline: 9px 11px; }
 .st-bins .bn-pb-links { display: inline-flex; align-items: center; gap: 12px; white-space: nowrap; }
-.st-bins .bn-pb-link { all: unset; cursor: pointer; font-size: 12.5px; color: var(--bn-ink); }
+.st-bins .bn-pb-link { all: unset; box-sizing: border-box; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; min-height: 24px; padding: 0 6px; margin: 0 -6px; border-radius: 4px; font-size: 12.5px; color: var(--bn-ink); }
 .st-bins .bn-pb-link.quiet { color: var(--bn-muted); }
-.st-bins .bn-pb-link:hover { text-decoration: underline; }
-.st-bins .bn-pb-more { all: unset; cursor: pointer; align-self: start; padding: 2px 6px 6px; border-radius: 4px; font-size: 16px; line-height: 1; color: var(--bn-muted); }
+.st-bins .bn-pb-link:hover { background: var(--bn-surface-2); color: var(--bn-ink); }
+.st-bins .bn-pb-chev { transition: transform .15s ease; }
+.st-bins .bn-pb-link[aria-expanded="true"] .bn-pb-chev { transform: rotate(90deg); }
+.st-bins .bn-pb-more { all: unset; box-sizing: border-box; cursor: pointer; align-self: start; display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 6px; color: var(--bn-muted); }
+.st-bins .bn-pb-more .bn-ico { width: 18px; height: 18px; stroke-width: 3; }
+@media (prefers-reduced-motion: reduce) { .st-bins .bn-pb-chev { transition: none; } }
 .st-bins .bn-pb-more:hover, .st-bins .bn-pb-more[aria-expanded="true"] { color: var(--bn-ink); background: var(--bn-surface-2); }
 .st-bins :is(.bn-pb-link, .bn-pb-more, .bn-pb-menu button):focus-visible { outline: 2px solid var(--bn-focus); outline-offset: 2px; border-radius: 3px; }
 .st-bins .bn-pb-menu { display: flex; flex-direction: column; margin-top: 6px; padding: 4px; border: 1px solid var(--bn-border); border-radius: var(--bn-r); background: var(--bn-surface-2); }

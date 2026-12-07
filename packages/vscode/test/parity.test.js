@@ -30,8 +30,9 @@ const ONLY_VSCODE = new Set([]);
 const ONLY_BROWSER = new Set([]);
 // Fields that differ by host (message type → dotted paths):
 const HOST_FIELDS = {
-  // The browser map edits no files: a change's Apply is VS Code's, or your agent's.
-  'map/shell': ['state.canApplySteer'],
+  // The browser map edits no files: a change's Apply is VS Code's, or your agent's. Nor has it
+  // VS Code's Plan tab, so its plan view offers no "Edit in the Plan tab".
+  'map/shell': ['state.canApplySteer', 'state.planTab'],
 };
 const drop = (message, paths = []) => {
   const copy = structuredClone(message);

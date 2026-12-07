@@ -186,7 +186,7 @@ test('Hide folds the logs panel away and the map takes its room; a tab brings it
     assert.equal(side().hidden, false);
     assert.equal(tab().hidden, true, 'no tab while the panel shows');
     const hide = side().querySelector('.bn-tl-hide');
-    assert.equal(text(hide), 'Hide ›');
+    assert.equal(text(hide), 'Hide');
     assert.equal(hide.attributes['aria-controls'], 'bn-side');
     hide.dispatch('click');
     await sleep(10);
@@ -268,9 +268,9 @@ test('U3: a problem is one sentence, who and when, and one button (Send to its a
     const side = ctx.root.querySelector('#bn-side'), item = id => side.querySelectorAll('li.bn-av-item').find(node => node.dataset.id === id);
     const acts = node => { const row = node.querySelectorAll('.bn-pb-acts').at(-1); return [row.children[0], ...row.querySelector('.bn-pb-links').children]; };
     assert.match(text(item('p2').querySelector('.bn-av-meta')), /^Claude Code · (\w+ \d+ |Yesterday |Last night |)\d\d:\d\d · Pricing$/);
-    assert.deepEqual(acts(item('p2')).map(text), ['Send to Claude Code', 'Evidence ▸', 'Dismiss']);
-    assert.deepEqual(acts(item('p1')).map(text), ['Send to Codex', 'Evidence ▸', 'Dismiss']);
-    assert.equal(text(item('p2').querySelector('.bn-pb-more')), '⋯', 'and ⋯ in its corner');
+    assert.deepEqual(acts(item('p2')).map(text), ['Send to Claude Code', 'Evidence', 'Dismiss']);
+    assert.deepEqual(acts(item('p1')).map(text), ['Send to Codex', 'Evidence', 'Dismiss']);
+    assert.equal(item('p2').querySelector('.bn-pb-more').attributes['aria-label'], 'More for this problem', 'and a More icon in its corner');
     assert.ok(acts(item('p2'))[0].querySelector('.bn-av-icon'), 'the gecko on the button');
     assert.ok(acts(item('p2'))[0].className.includes('bn-av-primary'));
     // Evidence: the rule's words, the log line, the diff lines.
@@ -321,8 +321,8 @@ test('Keep it: on something it decided on its own (not on a failure), you agree 
     await ctx.show(data);
     const side = ctx.root.querySelector('#bn-side'), item = id => side.querySelectorAll('li.bn-av-item').find(node => node.dataset.id === id);
     const links = id => item(id).querySelector('.bn-pb-links').children.map(text);
-    assert.deepEqual(links('p2'), ['Evidence ▸', 'Keep it', 'Dismiss']);
-    assert.deepEqual(links('p1'), ['Evidence ▸', 'Dismiss'], 'a failure is not something to agree with');
+    assert.deepEqual(links('p2'), ['Evidence', 'Keep it', 'Dismiss']);
+    assert.deepEqual(links('p1'), ['Evidence', 'Dismiss'], 'a failure is not something to agree with');
     item('p2').querySelector('.bn-pb-links').children[1].dispatch('click');
     assert.deepEqual(ctx.posts.filter(post => post.type === 'agentView/problemKeep'), [{ type: 'agentView/problemKeep', id: 'p2' }]);
     assert.deepEqual(ctx.posts.filter(post => post.type === 'agentView/problemSend'), []);

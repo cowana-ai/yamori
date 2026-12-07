@@ -31,6 +31,9 @@
  */
 function createTimelineView({ h, s, el, nodes, send, sprite, frameKeys, reduced, openVersions, project, openedBefore = () => 0, fit = () => {}, now = () => Date.now(),
   problems = () => [], problemRows = () => [], override = () => undefined, stepCount = () => undefined, onTime = () => {}, unfocus = () => {}, rules = () => [], toast = () => undefined, logsFrom = () => [], sideHidden = false, onSideHidden = () => {} }) {
+  // The map's small stroked icons (24-unit), in place of text symbols such as › and ✕.
+  const GLYPHS = { right: 'M9 6l6 6-6 6', left: 'M15 6l-6 6 6 6', close: 'M6 6l12 12M18 6L6 18' };
+  const glyph = name => (s ? s('svg', { class: 'bn-ico', viewBox: '0 0 24 24', 'aria-hidden': 'true' }, s('path', { d: GLYPHS[name] })) : h('span', { class: 'bn-ico', 'aria-hidden': 'true' }));
   const raf = typeof requestAnimationFrame === 'function' ? requestAnimationFrame : fn => setTimeout(fn, 16);
   const DAY = 86_400_000;
   const COLOR = { people: '#dfe7f2', claude: '#f0a77c', codex: '#a8b8ff', cursor: '#c9a6ff', more: '#8a93a6' };
@@ -171,7 +174,7 @@ function createTimelineView({ h, s, el, nodes, send, sprite, frameKeys, reduced,
     river.addEventListener('wheel', wheel, { passive: false });
     sideDot = h('i', { class: 'bn-tl-sidedot', 'aria-hidden': 'true', hidden: true });
     sideTab = h('button', { type: 'button', class: 'bn-tl-sidetab', hidden: true, 'aria-controls': 'bn-side', 'aria-expanded': 'false' },
-      sideDot, h('span', { 'aria-hidden': 'true' }, '‹'), 'Agents’ logs');
+      sideDot, glyph('left'), 'Agents’ logs');
     sideTab.addEventListener('click', event => { event.stopPropagation?.(); setSide(false); });
     sideTab.addEventListener('pointerdown', event => event.stopPropagation?.());
     mapwrap.append(cap, banner, overlay, card, sideTab, river);
@@ -309,7 +312,7 @@ function createTimelineView({ h, s, el, nodes, send, sprite, frameKeys, reduced,
       const search = h('input', { type: 'search', class: 'bn-tl-find', placeholder: 'Find a person', 'aria-label': 'Find a person' });
       search.value = st.peopleQuery;
       search.addEventListener('input', () => { st.peopleQuery = search.value; drawPeopleList(); });
-      const done = h('button', { type: 'button', class: 'bn-tl-showall' }, 'Done ✕');
+      const done = h('button', { type: 'button', class: 'bn-tl-showall' }, 'Done');
       done.addEventListener('click', () => { st.peopleOpen = false; drawRiver(); drawPeople(); });
       picker = h('div', { class: 'bn-tl-people', role: 'region', 'aria-label': 'Show or hide people' },
         h('header', { class: 'bn-tl-fhead' }, h('h2', {}, 'People'), h('span', { class: 'bn-tl-count bn-tl-peoplecount' }), done),
@@ -580,7 +583,7 @@ function createTimelineView({ h, s, el, nodes, send, sprite, frameKeys, reduced,
   function drawNow() {
     const items = problems();
     card.classList?.add('list');
-    const hide = h('button', { type: 'button', class: 'bn-tl-showall bn-tl-hide', 'aria-controls': 'bn-side', 'aria-expanded': 'true', title: 'Hide this panel: the map takes its room' }, 'Hide ›');
+    const hide = h('button', { type: 'button', class: 'bn-tl-showall bn-tl-hide', 'aria-controls': 'bn-side', 'aria-expanded': 'true', title: 'Hide this panel: the map takes its room' }, 'Hide', glyph('right'));
     hide.addEventListener('click', () => setSide(true));
     // Where this comes from, said once: Yamori reads the agents' logs and checks them against the code.
     const names = logsFrom(), who = names.length ? 'your ' + (names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names.at(-1) : names[0]) : 'your agents’';
@@ -601,7 +604,7 @@ function createTimelineView({ h, s, el, nodes, send, sprite, frameKeys, reduced,
     const waiting = changes.filter(commit => !st.digests[commit.sha]?.digest && !st.digests[commit.sha]?.error).length;
     const copyButton = h('button', { type: 'button', class: 'bn-btn bn-av-primary', disabled: !list.length || waiting > 0 }, st.copied ? 'Copied' : waiting ? 'Reading ' + waiting + (waiting === 1 ? ' commit…' : ' commits…') : 'Copy PR description');
     copyButton.addEventListener('click', () => copyPr(copyButton));
-    const clear = h('button', { type: 'button', class: 'bn-tl-showall', 'aria-label': 'Clear the range' }, '✕');
+    const clear = h('button', { type: 'button', class: 'bn-tl-showall bn-tl-iconbtn', 'aria-label': 'Clear the range', title: 'Clear the range' }, glyph('close'));
     clear.addEventListener('click', () => api.clearRange());
     return h('div', { class: 'bn-tl-rangebar' },
       h('p', {}, h('b', {}, MONTH_DAY(st.range.from) + (MONTH_DAY(st.range.from) === MONTH_DAY(st.range.to) ? '' : ' – ' + MONTH_DAY(st.range.to))),
@@ -665,7 +668,7 @@ function createTimelineView({ h, s, el, nodes, send, sprite, frameKeys, reduced,
     const start = clamp(at - 3, 0, Math.max(0, list.length - MAX_ROWS));
     const rows = list.slice(start, start + MAX_ROWS);
     for (const commit of rows) if (!st.digests[commit.sha]) { st.digests[commit.sha] = { loading: true }; send('agentView/timelineDigest', { sha: commit.sha }); }
-    const showAll = h('button', { type: 'button', class: 'bn-tl-showall' }, 'Back to everything ✕');
+    const showAll = h('button', { type: 'button', class: 'bn-tl-showall' }, 'Back to everything');
     showAll.addEventListener('click', () => unfocus());
     const items = rows.map(commit => {
       const open = commit.sha === chosen?.sha, found = st.digests[commit.sha] || {};
@@ -887,7 +890,7 @@ const TIMELINE_STYLE = `
 .st-bins .bn-tl-branchbtn { cursor: pointer; background: transparent; }
 .st-bins .bn-tl-branchbtn.other { border-color: color-mix(in oklch, var(--av-amber) 55%, var(--bn-hair)); }
 .st-bins .bn-tl-branchx { all: unset; cursor: pointer; padding: 0 4px; font-size: 11px; color: var(--bn-muted); }
-.st-bins .bn-tl-sub { margin: 8px 0 0; font: 600 10.5px/1.4 var(--bn-mono); letter-spacing: .1em; text-transform: uppercase; color: var(--bn-muted); }
+.st-bins .bn-tl-sub { margin: 8px 0 0; font: 600 12px/1.4 var(--bn-mono); letter-spacing: .06em; text-transform: uppercase; color: var(--bn-muted); }
 .st-bins .bn-tl-cap b { color: var(--bn-ink); font-weight: 500; }
 .st-bins .bn-tl-branch { display: inline-flex; align-items: center; gap: 4px; max-width: 220px; padding: 1px 7px; border: 1px solid color-mix(in oklch, var(--av-cyan) 40%, var(--bn-hair)); border-radius: 999px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle; font: 500 10.5px/1.5 var(--bn-mono); letter-spacing: 0; text-transform: none; color: var(--bn-ink); }
 .st-bins .bn-tl-branch i { font-style: normal; color: var(--av-cyan); }
@@ -906,7 +909,7 @@ const TIMELINE_STYLE = `
 /* The plan on its own canvas: the agents' logs step aside while it is open (Back to the map
    brings them back); the river stays under it. */
 .st-bins .bn-mapwrap.bn-tl-on:has(> .bn-planview:not([hidden])) { --tl-card: 0px; --tl-band: 0px; }
-.st-bins .bn-mapwrap:has(> .bn-planview:not([hidden])) :is(.bn-tl-card, .bn-tl-sidetab) { display: none; }
+.st-bins .bn-mapwrap:has(> .bn-planview:not([hidden])) :is(.bn-tl-card, .bn-tl-sidetab, .bn-tl-cap) { display: none; }
 .st-bins .bn-tl-sidetab { all: unset; position: absolute; right: 14px; top: 12px; z-index: 6; display: inline-flex; align-items: center; gap: 7px; padding: 6px 12px; border: 1px solid var(--bn-border); border-radius: 999px; background: color-mix(in oklch, var(--bn-surface) 92%, transparent); box-shadow: var(--bn-shadow-2, 0 20px 50px -30px rgba(0,0,0,.6)); color: var(--bn-ink); font-size: 12px; line-height: 1.4; cursor: pointer; }
 .st-bins .bn-tl-sidetab[hidden], .st-bins .bn-mapwrap.bn-br-docked .bn-tl-sidetab { display: none; }
 .st-bins .bn-tl-sidetab:hover { background: var(--bn-surface); }
@@ -995,8 +998,12 @@ const TIMELINE_STYLE = `
 .st-bins .bn-tl-fhead { position: sticky; top: -16px; z-index: 1; display: flex; align-items: baseline; gap: 10px; margin: -16px -18px 4px; padding: 16px 18px 8px; background: color-mix(in oklch, var(--bn-surface) 96%, transparent); }
 .st-bins .bn-tl-fhead h2 { margin: 0; font-size: 15px; font-weight: 500; color: var(--bn-ink); }
 .st-bins .bn-tl-count { font-size: 12px; color: var(--bn-muted); }
-.st-bins .bn-tl-showall { all: unset; margin-left: auto; cursor: pointer; font-size: 12px; color: var(--bn-muted); }
-.st-bins .bn-tl-showall:hover { color: var(--bn-ink); }
+/* Text buttons in the panel headers: 24 px targets (ui-ux-pro-max web-target-size), an icon
+   beside the word, a hover background and a focus ring. */
+.st-bins .bn-tl-showall { all: unset; box-sizing: border-box; margin-left: auto; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; min-height: 24px; padding: 0 6px; border-radius: 4px; font-size: 12px; color: var(--bn-muted); }
+.st-bins .bn-tl-showall:hover { color: var(--bn-ink); background: var(--bn-surface-2); }
+.st-bins .bn-tl-showall:focus-visible { outline: 2px solid var(--bn-focus); outline-offset: 1px; }
+.st-bins .bn-tl-iconbtn { width: 24px; padding: 0; justify-content: center; }
 .st-bins .bn-tl-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
 .st-bins .bn-tl-row { border-top: 1px solid var(--bn-hair); }
 .st-bins .bn-tl-row.open { margin: 4px 0; border: 1px solid color-mix(in oklch, var(--av-cyan) 40%, var(--bn-hair)); border-radius: var(--bn-r-lg); background: color-mix(in oklch, var(--av-cyan) 5%, transparent); box-shadow: 0 0 36px -14px color-mix(in oklch, var(--av-cyan) 40%, transparent); }

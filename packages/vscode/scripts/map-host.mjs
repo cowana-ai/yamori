@@ -233,6 +233,8 @@ const map = {
   openDiff: async () => notice('Diffs open in VS Code.'),
   openProposed: async () => notice('Proposed code opens in VS Code.'),
   canApplySteer: false,
+  // No Plan tab here: the plan view offers no "Edit in the Plan tab".
+  planTab: false,
   writeSource: async () => {
     throw new Error('This browser map does not edit files. Apply the change in VS Code or with your agent.');
   },
