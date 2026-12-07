@@ -171,7 +171,13 @@ test('nothing is read before the user agrees: the real check and the real watch,
     Object.assign(fsp, { open: originals.open, readFile: originals.readFile });
     Object.assign(fs, { openSync: originals.openSync, readFileSync: originals.readFileSync, createReadStream: originals.createReadStream });
     if (saved === undefined) delete process.env.YAMORI_AGENT_LOG_DIR; else process.env.YAMORI_AGENT_LOG_DIR = saved;
-    fs.rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    // Windows can hold the closed database a moment longer than the retries wait: then the folder
+    // goes in the background (as core's test helper does); a leftover temp folder fails no test.
+    try { fs.rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
+    catch (error) {
+      if (!['EBUSY', 'EPERM', 'ENOTEMPTY'].includes(error?.code)) throw error;
+      fs.promises.rm(base, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }).catch(() => {});
+    }
   }
 });
 
