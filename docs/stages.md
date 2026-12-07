@@ -22,7 +22,7 @@ Open the Your System tab and click **Map my system**. The tab says up front abou
 
    What each function does is saved against a hash of its code, so mapping again or updating reuses every unchanged function without a call. At most 4 AI calls run at once (`yamori.parallelRequests`).
 
-   On a 49-file research agent (153 functions, 62 steps): 36 seconds and $0.017 to map, against 114 seconds and $0.016 for one big call; mapping it again reused 51 functions' descriptions and cost $0.014.
+   On a 49-file agent project (153 functions, 62 steps): 36 seconds and $0.017 to map, against 114 seconds and $0.016 for one big call; mapping it again reused 51 functions' descriptions and cost $0.014.
 
 Mapping again with the same files makes no AI call. When files are added or removed, the tab offers **Update the map**; parts whose code did not change are reused. **Map the system again** at the bottom redoes the parts.
 
@@ -30,7 +30,7 @@ Mapping again with the same files makes no AI call. When files are added or remo
 
 The map is a graph you can pan, zoom (scroll or + / −) and **Fit**. Drag any box to move it; its arrows follow, and it stays there (per graph) until **Reset layout**. **⤢ Enlarge** fills the panel with it (Esc or **Exit full view** to go back), **✕** closes it, and dragging its bottom edge makes it taller. In full view, whatever you click (a step, a file) opens beside the diagram, and the search bar comes along:
 
-- **Parts** are boxes with what they do and their steps in order. Arrows say how parts work together ("asks to research each topic"); dashed arrows are code one part uses from another.
+- **Parts** are boxes with what they do and their steps in order. Arrows say how parts work together ("asks to price each invoice"); dashed arrows are code one part uses from another.
 - **Shared code** (for example a contracts package several parts import) is its own dashed box, linked to every part that uses it. Click it for its files and how they use each other.
 - Parts with no links sit in a row underneath.
 
@@ -40,7 +40,7 @@ For Python, **Inside** draws how data moves through the main method, read from i
 
 Click a box and the diagram becomes that step's path, read left to right with arrows: the steps that lead to it (from any stage), the step itself, and what it calls, each box labeled with its stage. Its behaviors are listed below (beside it in full view). Clicking along the path only selects that box, so the layout stays where it is; **Show the path of …** re-centers on the selected box when you want its own path, and **← Whole part** goes back.
 
-The search bar above the diagram finds steps as you type, for example `angle selection`: it reads what each step does, its key behaviors, function and file names, forgives word endings and one typo, and knows a few verbs that mean the same thing (select, pick, choose). Matched words are marked on the boxes, matching steps are outlined, and the diagram centers on the best one and traces how the part gets there. **Enter** (or ↓) goes to the next match, **Shift+Enter** (or ↑) back, **Esc** or **Clear** ends the search. Which step calls which comes from the part's call tree, built without AI.
+The search bar above the diagram finds steps as you type, for example `refund rules`: it reads what each step does, its key behaviors, function and file names, forgives word endings and one typo, and knows a few verbs that mean the same thing (select, pick, choose). Matched words are marked on the boxes, matching steps are outlined, and the diagram centers on the best one and traces how the part gets there. **Enter** (or ↓) goes to the next match, **Shift+Enter** (or ↑) back, **Esc** or **Clear** ends the search. Which step calls which comes from the part's call tree, built without AI.
 
 **Files** is the second tab.
 
@@ -50,18 +50,28 @@ Inside a part:
 
 - **Files** (the part's second tab): one column per step of the part, in the order the work happens, then the code it uses from other folders. The columns are the part's own mapped steps, not a fixed list; each file sits under the step that runs most of its functions, and its color strip shows every step it serves. The helper files the steps use are folded into one box; click it to show them. Colors are steps. Click a file and its links light up.
 - **A file** shows what it is for, which steps of which parts use it, its pseudocode block by block when Yamori already wrote it (no AI call; each block's line range opens Read there), what it uses and what uses it, and its functions.
-- **Documents and data** sit on a part's diagram: files its steps only read on the left, files they write on the right, each with its format (MD, CSV, PDF, JSON…) and a path pattern such as `{research_root}/{month}/brief.md`, where `{name}` is filled in when the code runs. Yamori finds them in each step's code and the helpers it calls, with no AI. Click one for the steps that read and write it, the code lines, and real files in the project that fit the pattern; a step's details list the files it reads and writes.
+- **Documents and data** sit on a part's diagram: files its steps only read on the left, files they write on the right, each with its format (MD, CSV, PDF, JSON…) and a path pattern such as `{billing_root}/{month}/terms.md`, where `{name}` is filled in when the code runs. Yamori finds them in each step's code and the helpers it calls, with no AI. Click one for the steps that read and write it, the code lines, and real files in the project that fit the pattern; a step's details list the files it reads and writes.
 - **A step** shows **How it works** as a diagram: its steps left to right, what each calls stacked under it, every box with its behavior badges and up to three decisions or stop conditions written on it. Click a box for all of that step's behaviors, with links to the line, Read and your terminal agent. The same steps are also listed in full under **All steps and behaviors as a list**.
 - Part boxes on the map count their key behaviors, for example "14 AI calls · 49 decisions · 19 writes".
 - **A step card** also shows what the stage does, takes and gives, and how; **Show functions** lists the code behind it, with **Move to…** another step. **Rename**, **Merge with…** and **Keep as is** fix the grouping; updates keep your changes.
 
 ### Navigate the zoomable map
 
-When `yamori.map.bins` is enabled, the toolbar switches between **Map**, **List**, and **Map health**. Press `/` to search for a job, stage, or step. Use the breadcrumbs to move up a level and **Fit** at the bottom to frame the current level. **Map key** explains the status markers and keyboard controls. Choose **Compare** to see a branch or pull request against its base.
+The map is zoomable by default (`yamori.map.bins`; turn it off for the earlier layered map). Its toolbar switches between **Map**, **List**, and **Map health**. Press `/` to search for a job, stage, or step. Use the breadcrumbs to move up a level and **Fit** at the bottom to frame the current level. **Map key** explains the status markers and keyboard controls. Choose **Compare** to see a branch or pull request against its base.
+
+Open **Agents** in the toolbar to change this project’s provider, model ID, and speed preference for new step pseudocode. Yamori’s settings control the default on-device model and background watcher. Explicit editor settings take precedence over those defaults. Selecting a local model saves the preference. Use **Yamori: Set Up On-Device Model** in the editor to download it. **Refresh** checks provider sign-in and local readiness without making an AI request.
 
 **Map health** shows how much code is mapped, which stages are current, and where explanations or source links need attention. **Open on the map** takes you to that job. Expand **How scoring works** to see what each score measures.
 
 Open a class to see its methods and pseudocode above the diagram. Select a part to see where it is created and used. In a narrow panel, the details appear below the diagram.
+
+A step opens on **Rules**. See the decisions, checks, settings, and effects that shape the outcome. JavaScript and TypeScript steps can show simple source-backed fallbacks and validation rules as condition and outcome pairs. Open **Pseudocode** for the execution walkthrough, including inputs, returns, and steps. Click a pseudocode line to see its source in a side panel, with matching source lines highlighted when a line link exists. Choose **Expand block** for the entire block or **Open in editor** to jump to the source line. The browser map detects VS Code, Cursor, or VSCodium. Click a linked function name to see its purpose, mapped details, and any saved pseudocode in the same panel. Press **Esc** to close the details and return to the name you selected. **Describe** writes only the selected function and highlights the source lines behind each step. Yamori reuses the walkthrough when that function’s source still matches, even after edits elsewhere in the file. When Yamori finds a literal Python rule list, expand a check to see its reported outcomes, branch conditions, and numeric limits where available. **Settings used** shows the settings referenced by the step and any literal number or boolean found in a nearby `config.json`. A run can supply other values.
+
+Open **Value flow** on a mapped step. Pick a variable or field to see where it comes from, which conditions and fallbacks affect it, and where it is used. Select a card in **Comes from** or **Goes to** to highlight its source. Use **Follow** to trace a connected value, then use the breadcrumb to return. In a pseudocode line’s source preview, choose **Follow a value** to start with the values on those lines. **Show all values** returns to the full step. The browser map and VS Code use the same local analysis for Python, JavaScript, and TypeScript. Calls and expressions that cannot be traced reliably show where the analysis stops.
+
+Yamori is the gecko on the map. Open a step or select its note icon on the canvas to see one linked piece of logic at a time. Each pin starts with what happens in plain language. Drag it by the grip to move it, use the arrows to browse other notes, or choose **Tell me more** for extra detail when there’s more to explain. Click an underlined variable or a file chip to see its source. Yamori previews matched text files in the note and links to the code that supplies the value. Choose **Show code** for the cited source. From **Value flow**, choose **Ask Yamori about** a value to narrow the notes to that value. **Agents → Canvas note activity** shows what Yamori has checked. Yamori writes notes on this device during editor idle time when power, memory, and CPU allow. Notes attach to verified source relationships and persist separately from your code.
+
+Choose **Request a change** on the step or on an individual check. **Save for agent** adds a to-do to the stage notes. **Preview change** uses one model request and shows what it proposes. In the editor extension, you can apply the preview and undo it. **Pseudocode** keeps the linked explanation available in its own view.
 
 ## Chat, plan and change things in the terminal
 

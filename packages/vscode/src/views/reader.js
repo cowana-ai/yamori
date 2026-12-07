@@ -1,6 +1,7 @@
 'use strict';
 const { parseCard } = require('yamori/internal/engine/cards');
 const { randomBytes } = require('node:crypto');
+const { withBundleNames } = require('./bundle-names');
 const { LOGIC_STYLE, logicWorkspaceUI } = require('./logic-workspace');
 
 function mathParts(text) {
@@ -297,7 +298,7 @@ function panelHTML(initialPalette = 'auto') {
   const palette = ['paper', 'slate'].includes(initialPalette) ? initialPalette : 'auto';
   const editorLibrary = require('node:fs').readFileSync(require('../paths').vendor('editor.min.js'), 'utf8');
   const mathLibrary = require('node:fs').readFileSync(require('../paths').vendor('katex.min.js'), 'utf8');
-  return `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8">
+  return withBundleNames(`<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}';">
 <title>Yamori</title><style nonce="${nonce}">
@@ -1297,6 +1298,6 @@ window.addEventListener('message', e => {
 window.addEventListener('blur', () => { flushDrafts(); send('clearHover'); });
 window.addEventListener('beforeunload', flushDrafts);
 send('ready');
-</script></body></html>`;
+</script></body></html>`);
 }
 module.exports = { DESIGN_LAYER, READING_STYLES, glossaryMatcher, glossaryParts, BASE_STYLES, LOGO, cleanEmphasis, panelHTML, tokenize, pseudocodeLines, mathParts, emphasisParts };

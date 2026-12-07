@@ -6,220 +6,33 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const childProcess = require('node:child_process');
 const fs = require('node:fs/promises');
-const Module = require('node:module');
 const os = require('node:os');
 const path = require('node:path');
 const vm = require('node:vm');
+const { stagesHTML } = require('../src/views/stages');
+
+const { copyDir, activate } = require('./helpers/hosts');
 
 const PACKAGE_DIR = path.join(__dirname, '..');
 const FIXTURE = path.join(__dirname, '..', '..', 'core', 'test', 'fixtures', 'agent-repo');
 const realSpawn = childProcess.spawn;
-
-async function copyDir(from, to) {
-  await fs.cp(from, to, { recursive: true });
-}
-
-// A fake `vscode` with explicit parts for what activation and the project guide
-// use, and a permissive fallback for everything else.
-function fakeVscode(root, record) {
-  const noop = () => ({ dispose() {} });
-  const loose = (name) =>
-    new Proxy(function stub() {}, {
-      get: (_, key) => {
-        if (key === 'then') return undefined;
-        if (key === Symbol.toPrimitive || key === 'toString') return () => '';
-        if (key === Symbol.iterator) return function* empty() {};
-        if (key === 'dispose') return () => {};
-        return loose(`${name}.${String(key)}`);
-      },
-      apply: () => loose(`${name}()`),
-      construct: () => loose(`new ${name}`),
-    });
-  const withFallback = (name, object) =>
-    new Proxy(object, {
-      get: (target, key) =>
-        key in target || typeof key === 'symbol' || key === 'then' ? target[key] : loose(`${name}.${key}`),
-    });
-  class Uri {
-    constructor(fsPath, scheme = 'file') {
-      this.fsPath = fsPath;
-      this.path = fsPath;
-      this.scheme = scheme;
-    }
-    toString() {
-      return `${this.scheme}://${this.fsPath}`;
-    }
-    static file(p) {
-      return new Uri(p);
-    }
-    static parse(v) {
-      return new Uri(decodeURIComponent(String(v).replace(/^[a-z-]+:\/\//, '')), String(v).match(/^([a-z-]+):/)?.[1]);
-    }
-    static joinPath(base, ...parts) {
-      return new Uri(path.join(base.fsPath, ...parts));
-    }
-    static from(parts) {
-      return new Uri(parts.path, parts.scheme);
-    }
-    with() {
-      return this;
-    }
-  }
-  class Range {
-    constructor(a, b, c, d) {
-      this.start = { line: a, character: b };
-      this.end = { line: c, character: d };
-    }
-  }
-  const onEvent = () => noop();
-  const panel = (type) => {
-    const webview = {
-      html: '',
-      options: {},
-      cspSource: 'vscode-resource:',
-      asWebviewUri: (uri) => uri,
-      postMessage: async () => true,
-      onDidReceiveMessage: onEvent,
-    };
-    const created = {
-      type,
-      webview,
-      visible: true,
-      reveal() {},
-      dispose() {},
-      onDidDispose: onEvent,
-      onDidChangeViewState: onEvent,
-    };
-    record.panels.push(created);
-    return created;
-  };
-  const settings = { autoNotes: false, chatAutoStart: false, chatInTerminal: false, agentPlanMode: false };
-  const configuration = {
-    get: (key, fallback) => (key in settings ? settings[key] : fallback),
-    inspect: () => ({}),
-    update: async () => {},
-  };
-  return withFallback('vscode', {
-    Uri,
-    Range,
-    Position: class {
-      constructor(line, character) {
-        this.line = line;
-        this.character = character;
-      }
-    },
-    Selection: class extends Range {},
-    RelativePattern: class {
-      constructor(base, pattern) {
-        this.base = base;
-        this.pattern = pattern;
-      }
-    },
-    EventEmitter: class {
-      constructor() {
-        this.event = onEvent;
-      }
-      fire() {}
-      dispose() {}
-    },
-    Disposable: class {
-      static from() {
-        return { dispose() {} };
-      }
-      dispose() {}
-    },
-    MarkdownString: class {
-      appendMarkdown() {
-        return this;
-      }
-      appendText() {
-        return this;
-      }
-    },
-    ThemeColor: class {},
-    ThemeIcon: class {},
-    CodeLens: class {},
-    Hover: class {},
-    StatusBarAlignment: { Left: 1, Right: 2 },
-    ViewColumn: { Active: -1, Beside: -2, One: 1, Two: 2 },
-    commands: withFallback('commands', {
-      registerCommand(id, fn) {
-        record.commands.set(id, fn);
-        return noop();
-      },
-      executeCommand: async () => undefined,
-    }),
-    workspace: withFallback('workspace', {
-      isTrusted: true,
-      workspaceFolders: [{ uri: new Uri(root), name: path.basename(root), index: 0 }],
-      textDocuments: [],
-      getConfiguration: () => configuration,
-      getWorkspaceFolder: (uri) => (uri.fsPath.startsWith(root) ? { uri: new Uri(root) } : undefined),
-      asRelativePath: (uri) => path.relative(root, uri.fsPath || String(uri)),
-      findFiles: async () => [],
-      createFileSystemWatcher: () => ({
-        onDidCreate: onEvent,
-        onDidDelete: onEvent,
-        onDidChange: onEvent,
-        dispose() {},
-      }),
-    }),
-    window: withFallback('window', {
-      activeTextEditor: undefined,
-      visibleTextEditors: [],
-      createWebviewPanel: (type) => panel(type),
-      createOutputChannel: () => ({ appendLine() {}, append() {}, show() {}, dispose() {} }),
-      createStatusBarItem: () => ({ show() {}, hide() {}, dispose() {} }),
-      showErrorMessage: async (message) => {
-        record.errors.push(message);
-      },
-      showWarningMessage: async () => undefined,
-      showInformationMessage: async () => undefined,
-    }),
-  });
-}
-
-// Loads one extension entry with `vscode` resolved to the fake, then activates it.
-async function activate(entry, root, storage) {
-  const record = { commands: new Map(), panels: [], errors: [] };
-  const vscode = fakeVscode(root, record);
-  const load = Module._load;
-  Module._load = function patched(request, ...rest) {
-    return request === 'vscode' ? vscode : load.call(this, request, ...rest);
-  };
-  try {
-    const extension = require(entry);
-    const state = new Map([['launcherHintShown', true]]);
-    const memento = {
-      get: (k, f) => state.get(k) ?? f,
-      update: async (k, v) => state.set(k, v),
-      keys: () => [...state.keys()],
-    };
-    const context = {
-      subscriptions: [],
-      extensionUri: vscode.Uri.file(path.dirname(path.dirname(entry))),
-      extensionPath: path.dirname(path.dirname(entry)),
-      globalStorageUri: vscode.Uri.file(storage),
-      storageUri: vscode.Uri.file(path.join(storage, 'workspace')),
-      globalState: memento,
-      workspaceState: memento,
-      secrets: { get: async () => undefined, store: async () => {}, delete: async () => {} },
-      environmentVariableCollection: { replace() {}, clear() {} },
-    };
-    await extension.activate(context);
-    record.context = context;
-    record.vscode = vscode;
-    return record;
-  } finally {
-    Module._load = load;
-  }
-}
 
 // Every inline <script> in a webview must parse.
 function inlineScripts(html) {
   return [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/g)]
     .map((match) => match[1])
     .filter((code) => code.trim());
+}
+
+// Each step that waits gets a limit: a step that never ends fails with its name (a Windows
+// runner once sat on this file until the job's own time ran out, naming nothing).
+const STEP_MS = 120_000;
+function within(label, promise, ms = STEP_MS) {
+  let timer;
+  const late = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`${label}: not done after ${ms / 1000} s`)), ms);
+  });
+  return Promise.race([promise, late]).finally(() => clearTimeout(timer));
 }
 
 // Starts a knowledge server script and returns its replies to the given requests.
@@ -243,15 +56,31 @@ function talk(script, args, requests) {
   });
 }
 
-test('the bundle has no npm packages inside, activates like the source, and renders parseable webviews', async (t) => {
+test('the bundle has no npm packages inside, activates like the source, and renders parseable webviews', {
+  timeout: 10 * STEP_MS,
+}, async () => {
   const { build } = await import('../esbuild.mjs');
   const temp = await fs.mkdtemp(path.join(os.tmpdir(), 'yamori-bundle-'));
   const pkg = path.join(temp, 'pkg');
   const spawn = childProcess.spawn;
   const execFile = childProcess.execFile;
   const env = { HOME: process.env.HOME, PATH: process.env.PATH };
+  let pages = [];
+  const results = {};
+  // Both extensions stop before their folders go: the local agent works in them, and Windows
+  // never finished removing a folder it was still working in.
+  let stopped;
+  const stop = () => {
+    stopped ||= within(
+      'stopping the extensions',
+      Promise.all(
+        Object.values(results).flatMap((record) => record.context.subscriptions.map((item) => item?.dispose?.())),
+      ),
+    );
+    return stopped;
+  };
   try {
-    const metafile = await build({ outdir: path.join(pkg, 'dist') });
+    const metafile = await within('esbuild', build({ outdir: path.join(pkg, 'dist') }));
     await fs.copyFile(path.join(PACKAGE_DIR, 'package.json'), path.join(pkg, 'package.json'));
     await copyDir(path.join(PACKAGE_DIR, 'media'), path.join(pkg, 'media'));
     // The extension itself bundles no npm package; dist/yamori.mjs (the MCP server)
@@ -292,20 +121,51 @@ test('the bundle has no npm packages inside, activates like the source, and rend
     process.env.PATH = path.join(temp, 'empty-bin');
     await fs.mkdir(process.env.HOME, { recursive: true });
 
-    const results = {};
+    const river = {};
     for (const [name, entry] of [
       ['src', path.join(PACKAGE_DIR, 'src', 'extension.js')],
       ['dist', path.join(pkg, 'dist', 'extension.js')],
     ]) {
       const root = path.join(temp, `${name}-project`);
       await copyDir(FIXTURE, root);
-      const record = await activate(entry, root, path.join(temp, `${name}-storage`));
-      await record.commands.get('yamori.map')(record.vscode.Uri.file(root));
+      const record = await within(`${name}: activate`, activate(entry, root, path.join(temp, `${name}-storage`)));
+      await within(`${name}: the project panel`, record.commands.get('yamori.map')(record.vscode.Uri.file(root)));
       for (let i = 0; i < 200 && !record.panels.some((panel) => panel.webview.html); i++)
         await new Promise((resolve) => setTimeout(resolve, 10));
       results[name] = record;
-      t.after(() => Promise.all(record.context.subscriptions.map((item) => item?.dispose?.())));
+      // Your System opens in its own tab from the project panel's button, with the very page
+      // the browser map serves (map-host.mjs), so the two look and work the same. The project
+      // panel's page holds no map of its own any more.
+      const guide = record.panels.find((panel) => panel.type === 'yamoriMap');
+      assert.doesNotMatch(guide.webview.html, /id="stages-view"/, `${name}: the project panel holds no map`);
+      for (const handler of guide.handlers) await within(`${name}: open Your System`, handler({ type: 'openSystem' }));
+      for (
+        let i = 0;
+        i < 200 && !record.panels.some((panel) => panel.type === 'yamoriSystem' && panel.webview.html);
+        i++
+      )
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      const map = record.panels.find((panel) => panel.type === 'yamoriSystem');
+      assert.ok(map, `${name}: Your System opened in its own tab`);
+      const nonceFree = (html) => html.replace(/nonce-[^']+'/g, "nonce-'").replace(/nonce="[^"]*"/g, 'nonce=""');
+      if (name === 'src')
+        assert.equal(nonceFree(map.webview.html), nonceFree(stagesHTML()), "Your System is the browser map's page");
+      // The river's first request. Core's timeline once read import.meta.url, which is empty
+      // in this CommonJS bundle: the module threw, the error was swallowed, and in VS Code the
+      // river stayed on "reading…".
+      const from = map.posted.length;
+      for (const handler of map.handlers)
+        await within(`${name}: the river`, handler({ type: 'stages', message: { type: 'agentView/timeline' } }));
+      for (let i = 0; i < 300 && !map.posted.slice(from).some((message) => message.type === 'map/timeline'); i++)
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      // Only the river's answers: the map may post its shell meanwhile (the scan finishing).
+      river[name] = map.posted
+        .slice(from)
+        .map((message) => message.type)
+        .filter((type) => type.startsWith('map/timeline'));
     }
+    assert.ok(river.src.includes('map/timeline'), 'the river gets its first page');
+    assert.deepEqual(river.dist, river.src, 'the bundle answers the river like the source');
 
     const manifest = require('../package.json');
     const contributed = manifest.contributes.commands.map((item) => item.command).sort();
@@ -325,15 +185,66 @@ test('the bundle has no npm packages inside, activates like the source, and rend
           assert.doesNotThrow(() => new vm.Script(code), `${name}: ${panel.type} script parses`);
       }
     }
+    // The bundle-names prelude (src/views/bundle-names.js) depends on what the bundle renamed.
+    const pageScripts = (html) =>
+      inlineScripts(html.replace(/<script\b[^>]*\bdata-bundle-names\b[^>]*>[\s\S]*?<\/script>/g, ''));
     assert.deepEqual(
-      results.dist.panels.map((panel) => [panel.type, inlineScripts(panel.webview.html).length]),
-      results.src.panels.map((panel) => [panel.type, inlineScripts(panel.webview.html).length]),
+      results.dist.panels.map((panel) => [panel.type, pageScripts(panel.webview.html).length]),
+      results.src.panels.map((panel) => [panel.type, pageScripts(panel.webview.html).length]),
     );
+    pages = results.dist.panels.map((panel, index) => ({
+      type: panel.type,
+      dist: panel.webview.html,
+      src: results.src.panels[index].webview.html,
+    }));
   } finally {
+    await stop();
     childProcess.spawn = spawn;
     childProcess.execFile = execFile;
     process.env.HOME = env.HOME;
     process.env.PATH = env.PATH;
+  }
+
+  // Pages are written partly from functions' source, and in dist/ esbuild renames a helper
+  // another module also declares (stepSearch → stepSearch2): the map in VS Code once stopped
+  // at "Scanning project…" on "stepSearch2 is not defined". Biome lists each page's undeclared
+  // names; the bundle's page may only add ones its bundle-names prelude binds.
+  const biome = require.resolve('@biomejs/biome/bin/biome');
+  const lintDir = path.join(temp, 'lint');
+  await fs.mkdir(lintDir, { recursive: true });
+  await fs.writeFile(
+    path.join(lintDir, 'biome.json'),
+    JSON.stringify({
+      files: { maxSize: 16_000_000 },
+      formatter: { enabled: false },
+      assist: { enabled: false },
+      linter: { enabled: true, rules: { preset: 'none', correctness: { noUndeclaredVariables: 'error' } } },
+    }),
+  );
+  const undeclared = async (html, file) => {
+    await fs.writeFile(path.join(lintDir, file), inlineScripts(html).join('\n;\n'));
+    const run = childProcess.spawnSync(process.execPath, [biome, 'lint', '--max-diagnostics=10000', file], {
+      cwd: lintDir,
+      encoding: 'utf8',
+      timeout: STEP_MS,
+    });
+    const output = run.stdout + run.stderr;
+    assert.match(output, /Checked 1 file/, `Biome read ${file}`);
+    return new Set([...output.matchAll(/The (\S+) variable is undeclared/g)].map((match) => match[1]));
+  };
+  // The source page has its own few, behind `typeof` checks (`typeof flowText !== 'undefined' ?
+  // flowText : flowWords()`, `typeof require === 'function' ? require('./guide') : …`); in the
+  // bundle they read flowWords2 and require_guide.
+  const inSource = (name, fromSource) =>
+    fromSource.has(name) || fromSource.has(name.replace(/\d+$/, '')) || /^require_\w+$/.test(name);
+  assert.ok(pages.length > 0);
+  for (const page of pages) {
+    const bound = new Set([...page.dist.matchAll(/defineProperty\(globalThis, "([^"]+)"/g)].map((match) => match[1]));
+    const fromSource = await undeclared(page.src, 'src.js');
+    const unbound = [...(await undeclared(page.dist, 'dist.js'))].filter(
+      (name) => !inSource(name, fromSource) && !bound.has(name),
+    );
+    assert.deepEqual(unbound, [], `${page.type}: the bundled page calls names it never binds`);
   }
 
   // dist/yamori.mjs answers exactly like core's bin.ts, both as a script and through a
@@ -352,8 +263,8 @@ test('the bundle has no npm packages inside, activates like the source, and rend
     const project = path.join(temp, 'mcp-project');
     await copyDir(FIXTURE, project);
     const args = ['mcp', '--tools', 'editor', '--root', project, '--cache', path.join(temp, 'mcp-cache')];
-    const fromSource = await talk(require.resolve('yamori/internal/bin'), args, requests);
-    const fromBundle = await talk(path.join(pkg, 'dist', 'yamori.mjs'), args, requests);
+    const fromSource = await within('MCP from source', talk(require.resolve('yamori/internal/bin'), args, requests));
+    const fromBundle = await within('MCP from the bundle', talk(path.join(pkg, 'dist', 'yamori.mjs'), args, requests));
     assert.equal(fromSource.length, 2);
     assert.ok(
       fromSource[1].result.tools.some((tool) => tool.name === 'get_view'),
@@ -371,8 +282,11 @@ test('the bundle has no npm packages inside, activates like the source, and rend
         '',
       ].join('\n'),
     );
-    assert.deepEqual(await talk(launcher, ['--root', project], requests), fromSource);
+    assert.deepEqual(await within('MCP through a launcher', talk(launcher, ['--root', project], requests)), fromSource);
   } finally {
-    await fs.rm(temp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    await within(
+      'removing the temp folder',
+      fs.rm(temp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }),
+    );
   }
 });

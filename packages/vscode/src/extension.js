@@ -20,6 +20,7 @@ const { editorPath, mirrorChoices, userValue } = require('./adapters/settings');
 const { openYamori } = require('yamori/internal/api');
 const { createLiveMap } = require('./project/live-map');
 const { createWatcher } = require('./watcher');
+const { createAgentWatch } = require('./agentwatch');
 // Provider CLIs see the extension's own version, as before core existed.
 corePaths.configure({ clientVersion: require('./paths').packageVersion() });
 
@@ -361,7 +362,11 @@ async function activate(context) {
     }
   }));
   let activeReader, readingColumn, lastEditor = vscode.window.activeTextEditor;
-  const projectMap = createProjectMap(context, /** @type {any} */ ({ openFile: (uri, options) => open(uri, options), openSetup: options => setup.show(options) }));
+  const projectMap = createProjectMap(context, /** @type {any} */ ({
+    openFile: (uri, options) => open(uri, options), openSetup: options => setup.show(options),
+    decisionRuntime: entry => watcher.watchers.get(entry.root.toString())?.watcher.runtime,
+    focusCanvasConnection: (entry, connection) => watcher.focusCanvasConnection(entry, connection),
+  }));
   // A file open in a Read panel updates itself; the map's background updates leave it alone.
   projectMap.setReaderOpen(uri => !!readers.get(uri.toString())?.hasPanel?.());
   // Setup comes before the app: opening a file with no ready AI shows it first.
@@ -638,9 +643,13 @@ async function activate(context) {
     logger: host.logger
   });
   context.subscriptions.push(liveMap);
+  let agentWatch;
   const stageScreen = require('yamori/internal/stages/controller').createStages({
     onProject: entry => void liveMap.follow(entry),
     onShow: () => watcher.offerSetup(),
+    // The agent view's Copy and Accept on the bins map.
+    onAgents: (entry, value) => void agentWatch?.fromMap(entry, value).catch(() => {}),
+    history: { usage: entry => agentWatch?.historyUsage(entry), remove: entry => agentWatch?.historyDelete(entry) },
     ui: host.ui, trust: host.trust, watcher: host.watcher, map: projectMap.stageSupport,
     // The notes vault is a write location: user scope only (core spec §10, rule 1).
     setting: (name, fallback) => name === 'obsidian.vaultPath' ? userValue(vscode, name) ?? fallback : setting(vscode, name, fallback),
@@ -651,9 +660,24 @@ async function activate(context) {
   if (vscode.workspace.onDidChangeConfiguration) context.subscriptions.push(vscode.workspace.onDidChangeConfiguration(event => { if (event.affectsConfiguration?.('yamori.obsidian')) stageScreen.settingsChanged(); if (event.affectsConfiguration?.('yamori.map')) stageScreen.repost(); }));
   // The local agent keeps the map up to date in trusted workspaces.
   const watcher = createWatcher(context, vscode, { stageSupport: projectMap.stageSupport, stageScreen, log: message => host.logger?.info?.(message, undefined) });
+  // Agent logs: this repo's Claude Code and Codex sessions, read only after the user agrees.
+  const agentSessions = createAgentSessions(context);
+  // Send on a problem: Claude Code's live session in Yamori's terminal, typed in and sent.
+  const liveAgent = { id: entry => agentSessions.liveId(entry), type: async (entry, text) => !!(await agentSessions.open(entry, { prefill: text, submit: true, preserveFocus: true, quiet: true }).catch(() => undefined)) };
+  agentWatch = createAgentWatch(context, vscode, { stageScreen, stageSupport: projectMap.stageSupport, log: message => host.logger?.info?.(message, undefined),
+    findAgentCLI: agent => findCLI(agent, cliPathFor(vscode, agent)).catch(() => undefined), liveAgent,
+    // The local agent of that folder (when the background watcher runs) crosses off settled concerns.
+    localAgent: (() => {
+      const of = entry => [...watcher.watchers.values()].find(item => item.entry?.root?.fsPath === entry.root.fsPath)?.watcher;
+      return {
+        settle: (entry, concerns, done) => !!of(entry)?.settle(concerns, done),
+        // Behaviours you kept: its backlog, added to the map's descriptions.
+        running: entry => !!of(entry)?.local,
+        enrich: (entry, done) => { const local = of(entry); if (local?.local) void local.drainKept(done).catch(() => {}); },
+      };
+    })() });
   projectMap.setStages(stageScreen);
   context.subscriptions.push(projectMap.onChange(() => { void watcher.sync().catch(() => {}); }));
-  const agentSessions = createAgentSessions(context);
   projectMap.setAgentSessions(agentSessions);
   command('yamori.agentSession', async () => agentSessions.open(await stageEntry()));
   const stageEntry = async () => {
@@ -768,7 +792,7 @@ async function activate(context) {
       });
     }).catch(error => vscode.window.showErrorMessage(error.message));
   }
-  context.subscriptions.push({ async dispose() { const closing = [...readers.values()].map(reader => reader.dispose()); readers.clear(); try { await Promise.all(closing); } finally { await projectMap.dispose(); } } });
+  context.subscriptions.push({ async dispose() { const closing = [...readers.values()].map(reader => reader.dispose()); readers.clear(); try { await Promise.all(closing); } finally { await projectMap.dispose(); require('yamori/internal/stages/db').closeAllStageDbs(); } } });
 }
 
 const sharedIndexer = () => partIndexer ||= new project.Indexer();

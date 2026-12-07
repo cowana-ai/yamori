@@ -81,6 +81,8 @@ module.exports = function agentSessions({ vscode, os, engine, connectionOptions,
   }
   function createAgentSessions(context, api = vscode, { find = findCLI } = {}) {
     const open = new Map();
+    // The Claude Code session each terminal started in this window runs (by its id).
+    const sessionOf = new Map();
     const name = entry => AGENT_SESSION.terminalPrefix + path.basename(entry.root.fsPath);
     const alive = entry => {
       const known = open.get(entry.root.toString());
@@ -106,12 +108,13 @@ module.exports = function agentSessions({ vscode, os, engine, connectionOptions,
       if (provider !== chosen) api.window.showInformationMessage?.('Yamori: ' + PROVIDERS[chosen] + '’s terminal CLI (`' + BINARIES[chosen] + '`) is not installed, so your chat uses ' + PROVIDERS[provider] + '. Install it or pick another AI in Yamori: Set Up AI.');
       const launcher = await writeLauncher(context, api);
       const server = { command: launcher.runtime, args: [launcher.launcher], env: serverEnv(api) };
-      let args;
+      let args, sessionId;
       if (provider === 'claude') {
         const key = AGENT_SESSION.stateKey + entry.root.toString();
         let id = context.globalState.get(key);
         const resume = id && claudeTranscript(id);
         if (!resume) { id = require('node:crypto').randomUUID(); await context.globalState.update(key, id); }
+        sessionId = id;
         args = [...(resume ? ['--resume', id] : ['--session-id', id]), '--append-system-prompt', SESSION_RULES, '--mcp-config', JSON.stringify({ mcpServers: { yamori: { type: 'stdio', ...server } } }), ...(model ? ['--model', model] : [])];
       } else if (provider === 'cursor') {
         // Cursor's CLI takes no system prompt or per-run MCP config: the rules are its
@@ -123,10 +126,14 @@ module.exports = function agentSessions({ vscode, os, engine, connectionOptions,
       const launch = cliLaunch(binary, args);
       const terminal = api.window.createTerminal({ name: name(entry), cwd: entry.root.fsPath, shellPath: launch.command, shellArgs: launch.args, env: launch.env, isTransient: false });
       open.set(entry.root.toString(), terminal);
+      if (sessionId) sessionOf.set(terminal, sessionId); else sessionOf.delete(terminal);
       return terminal;
     }
     return {
       alive: entry => !!alive(entry),
+      // The Claude Code session running in Yamori's terminal for this folder (started in this
+      // window), or nothing: what Yamori can type into while the agent is still working.
+      liveId: entry => { const known = open.get(entry.root.toString()); return known && !known.exitStatus ? sessionOf.get(known) : undefined; },
       // Ready in the background (not shown, no focus taken) so Chat opens at once.
       async ensure(entry) {
         if (api.workspace.isTrusted === false || !api.window.createTerminal || alive(entry)) return;

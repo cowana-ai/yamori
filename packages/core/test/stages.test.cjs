@@ -454,7 +454,7 @@ test('sub-steps come from the call tree: what a step calls is nested under it, p
 
 test('thin wrappers give way to the function that does the work, keeping their name as a note', () => {
   const node = (symbol, calls = [], lines = 10, file = 'a.py') => ({ id: file + '#' + symbol + ':1', file, symbol, kind: 'function', line: 1, end: 1 + lines, calls: calls.map(name => 'a.py#' + name + ':1') });
-  const tree = { nodes: [node('init_month', ['update_thread_id', 'init_month_tool'], 12), node('update_thread_id'), node('init_month_tool', ['build_month_brief', 'load_all_series'], 30), node('build_month_brief'), node('load_all_series'),
+  const tree = { nodes: [node('init_month', ['update_thread_id', 'init_month_tool'], 12), node('update_thread_id'), node('init_month_tool', ['build_month_terms', 'load_all_ledger'], 30), node('build_month_terms'), node('load_all_ledger'),
     node('register', ['a_tool', 'b_tool'], 8), node('a_tool'), node('b_tool')] };
   const list = [{ id: 'start', steps: [{ file: 'a.py', symbol: 'init_month' }, { file: 'a.py', symbol: 'register' }] }];
   stages.unwrap(list, tree);
@@ -476,17 +476,17 @@ test('the How it works search is loose: word endings, one typo, same-meaning ver
   const { stepSearch } = require('../src/shared/text.ts');
   const { queryWords, find, matches } = stepSearch();
   const steps = [
-    { name: 'init', text: 'Sets up the research folder for a chosen month.' },
-    { name: '_eligible_angles', text: 'Picks up to three distinct angles per topic.' },
-    { name: 'rank_monthly_angles', text: 'Scores each angle and selects a winner.' },
+    { name: 'init', text: 'Sets up the billing folder for a chosen month.' },
+    { name: '_eligible_discounts', text: 'Picks up to three distinct discounts per invoice.' },
+    { name: 'rank_monthly_discounts', text: 'Scores each discount and selects a winner.' },
     { name: 'save_audit', text: 'Saves the audit record.' }
   ];
   const names = query => find(steps, queryWords(query), step => step.name + ' ' + step.text).map(step => step.name);
   // Both words (picks ~ selection), exact ones first; "chosen" alone is only half.
-  assert.deepEqual(names('angle selection'), ['rank_monthly_angles', '_eligible_angles']);
-  assert.deepEqual(names('angel'), ['_eligible_angles', 'rank_monthly_angles'], 'one typo is fine');
+  assert.deepEqual(names('discount selection'), ['rank_monthly_discounts', '_eligible_discounts']);
+  assert.deepEqual(names('discont'), ['_eligible_discounts', 'rank_monthly_discounts'], 'one typo is fine');
   assert.deepEqual(names('saving'), ['save_audit']);
-  assert.deepEqual(names('eligible'), ['_eligible_angles'], 'function names count');
+  assert.deepEqual(names('eligible'), ['_eligible_discounts'], 'function names count');
   assert.deepEqual(names('database migration'), []);
   assert.equal(matches('Picks', queryWords('selection')), true);
   assert.equal(matches('folder', queryWords('selection')), false);

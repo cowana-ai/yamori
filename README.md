@@ -43,6 +43,11 @@ Codex, or Cursor CLI sign-in. No API key is required.
 3. If prompted, follow **Set up Yamori** to choose, sign in to, or install a
    provider. Open **Overview** or **Logic** to read the file, or choose
    **Your System** to map the project.
+4. Yamori's local agent, the gecko, sets itself up the first time Yamori
+   starts in a trusted workspace. It downloads its runtime and model (about
+   3 GB), with progress you can cancel, unless the model already runs in Ollama
+   or another local server. On machines with less memory, it asks first.
+   [Local agent guide](docs/local-agent.md)
 
 Try the [logistic regression example](examples/demo.py), or see the
 [setup guide](docs/getting-started.md) for more installation options.
@@ -90,10 +95,23 @@ Use `yamori changes` to review updates or `yamori doctor` to check your setup.
 
 ## What you can do
 
-- **Explore the system map.** **Your System** discovers workflows and shows their
-  stages, inputs, outputs, and shared code. Open a stage to see its steps or a
-  class to see its structure. **File links** shows file dependencies and where
-  to start reading. [System map guide](docs/stages.md)
+- **Explore the system map.** **Your System** opens in its own tab as a
+  zoomable map. It discovers workflows and shows their stages, inputs, outputs,
+  and shared code. Zoom into a stage to see its steps or a class to see its
+  structure. The timeline under the map shows your commits and your agents'
+  sessions; drag it back to see the project as it was. **File links** shows
+  file dependencies and where to start reading. [System map guide](docs/stages.md)
+- **See what your agents did.** With your OK, Yamori reads this project's
+  Claude Code and Codex session logs on your computer and checks them against
+  your code. The panel beside the map lists what it found, such as a test an
+  agent said it would add but didn't, or a failed run it didn't mention, with
+  the log line and the diff as evidence. **Send** passes a message about it to
+  that agent, and **Rules for agents** keeps your rules in the project's
+  `AGENTS.md`. Hide the panel to give the map the whole tab.
+- **Keep the map current on your machine.** The local agent watches saves and
+  commits, marks what went stale, and drafts cards for functions that have
+  none. It uses a model on your computer, so code never leaves it, and works
+  only when the machine is idle and on power. [Local agent guide](docs/local-agent.md)
 - **Read code at two levels.** **Overview** explains the goal and main stages.
   **Logic** gives numbered steps with rendered formulas. Click a step to jump
   to its source, or use the block titles above the code to navigate the
@@ -120,10 +138,16 @@ Use `yamori changes` to review updates or `yamori doctor` to check your setup.
 - **Local storage.** The editor, CLI, and MCP server share cached explanations
   in `~/.yamori/cache`. The project map, layouts, and review history are kept in
   the project's `.yamori/` directory. Opening a saved map or cached explanation
-  uses no model call.
+  uses no model call. The local agent's runtime and model are kept in
+  `~/.yamori/runtime` and `~/.yamori/models`. Snapshots of your agents' turns
+  are kept in `~/.yamori/history` by default, outside your repository.
 - **AI requests and workspace trust.** Yamori sends source context for AI
-  requests to the provider you select. Running project code, using **Steer**, or
-  applying a plan requires a trusted workspace. [Security policy](SECURITY.md)
+  requests to the provider you select, and, while the agents panel is open,
+  what it read in your agents' logs so that provider can put it in plain words.
+  Running project code, using **Steer**, applying a plan, or adding a rule to
+  `AGENTS.md` requires a trusted workspace, and the rules file changes only
+  when you click. To skip the local agent and its download, turn off
+  `yamori.watcher.enabled`. [Security policy](SECURITY.md)
 
 ## Project resources
 

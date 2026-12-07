@@ -20,25 +20,30 @@ In VS Code settings:
 |---|---|---|
 | `yamori.watcher.enabled` | on | Turn the local agent off in VS Code settings. |
 | `yamori.watcher.showActivity` | on | Status word, activity strip and pulse while it works. Quiet when idle. |
-| `yamori.watcher.model` | `qwen3-4b` | `qwen3-4b` (2.5 GB), `qwen3-8b` (5.0 GB), or your own `.gguf` in `~/.yamori/models`. |
-| `yamori.watcher.endpoint` | `auto` | A running Ollama, then a running llama-server on 127.0.0.1:8080, then llama-server started by Yamori. Or a URL on this machine; remote URLs are refused. |
+| `yamori.watcher.model` | `qwen3.5-4b` | `qwen3.5-4b` (3.0 GB), `qwen3-4b` (2.5 GB), `qwen3-8b` (5.0 GB), or your own `.gguf` in `~/.yamori/models`. |
+| `yamori.watcher.endpoint` | `auto` | Ollama serving the selected model, then a compatible server serving that model on 127.0.0.1:8080, then llama-server started by Yamori. Or a URL on this machine; remote URLs are refused. |
 | `yamori.watcher.mutationN` | 5 | Mutation testing every this many commits. |
 | `yamori.watcher.mutantCap` | 40 | Mutants per run. |
 | `yamori.watcher.maxSteps` | 8 | Tool steps per attempt. |
 
 ## The model
 
-Yamori offers setup when you first open **Your System** or choose **Draft This Function
-Locally** on a machine that needs a runtime or model. You can open the map directly
-from **Set up Yamori**. Setup checks for a running Ollama with the selected model
-or a compatible local server first. If needed, Yamori can install its
-own `llama-server` on macOS, Linux, and Windows on x64 or ARM64. The Linux build
-uses glibc and OpenSSL 3. You can also run
-**Yamori: Set Up the Local Agent** or `yamori watch setup` at any time.
+The local agent comes with Yamori. The first time Yamori starts in a trusted workspace,
+it sets up its runtime and model by itself: a notification shows what it is downloading,
+its size and progress, and **Cancel** stops it (Yamori then leaves it until you run
+**Yamori: Set Up On-Device Model**). A download that fails is tried again the next time
+Yamori starts. Turning off `yamori.watcher.enabled` means no local agent and no download.
 
-Setup shows what's needed and its size before downloading. The llama.cpp runtime is
-verified and stored in `~/.yamori/runtime/`. The default model, Qwen3-4B Instruct, is
-about 2.5 GB and is verified and stored in `~/.yamori/models/`. The downloads are shared
+Setup checks for a running Ollama with the selected model or a compatible local server
+first, and downloads nothing then. If needed, Yamori installs its own `llama-server` on
+macOS, Linux, and Windows on x64 or ARM64. The Linux build uses glibc and OpenSSL 3.
+
+Yamori asks before downloading only where the model could not run: less than twice the
+model's memory in total (10 GB for the default) or too little free disk for the downloads.
+**Yamori: Set Up On-Device Model** and `yamori watch setup` always show what's needed and
+its size, and ask first. The llama.cpp runtime is
+verified and stored in `~/.yamori/runtime/`. The default model, Qwen3.5-4B (Q4_K_M), is
+about 3.0 GB and is verified and stored in `~/.yamori/models/`. The downloads are shared
 across editor workspaces. `yamori watch status` shows which runtime and model it would
 use and whether the machine is free right now.
 
@@ -46,17 +51,17 @@ Until a compatible runtime and model are available, the agent runs in **lite** m
 It can mark stale map items without starting a model process.
 
 It works only on AC power and when the machine is not busy: CPU under 60% over 5 s,
-1-minute load under 0.6 × cores, and enough free memory for the model (at least 4 GB).
+1-minute load under 0.6 × cores, and enough free memory for the model (5 GB for the managed default model).
 Otherwise the work waits; nothing is dropped. A server Yamori started stops after 10
 minutes with no calls.
 
 ## How well it works (1 Dec 2026)
 
-The same 9 nanoGPT functions and 3 stale-note cases, on this Mac (M-series, 16 GB):
+The same 9 nanoGPT functions and 3 stale-note cases, on this Mac (M-series, 16 GB). The table records results from before the switch to Qwen3.5-4B.
 
 | Model | Drafts | First try | Unlinked steps | Time for 9 | Stale notes (comment / warmup removed / decay changed) |
 |---|---|---|---|---|---|
-| Qwen3-4B Instruct Q4_K_M (default) | 9 / 9 | 9 | 0 | 111 s | unchanged / stale / stale |
+| Qwen3-4B Instruct Q4_K_M (previous default) | 9 / 9 | 9 | 0 | 111 s | unchanged / stale / stale |
 | qwen2.5-coder 3B Q4_K_M | 9 / 9 | 8 | 0 | 116 s | unchanged / stale / stale |
 
 Drafts are reliable. Note updates are safe but rarely useful yet: neither model produced
@@ -66,7 +71,7 @@ so a changed note is left stale for your main agent.
 ## What it shows while it works
 
 With `yamori.watcher.showActivity` on (the default) and the bins map open
-(`yamori.map.bins`): the Yamori gecko and a word in the status bar and the map's corner (*Thinking*,
+(`yamori.map.bins`, on by default): the Yamori gecko and a word in the status bar and the map's corner (*Thinking*,
 *Reading*, *Drafting*, *Checking*, *Giving up*), a slow pulse and a "working" word on
 the bins and the card it is on, and a slim strip along the bottom of the map with the
 gecko at work (it sways while reading, the dots pulse while thinking, the pencil moves

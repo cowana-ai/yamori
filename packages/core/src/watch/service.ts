@@ -38,10 +38,23 @@ export function watchSettings(raw: Partial<Record<keyof WatchSettings, unknown>>
   };
 }
 
+/** Read model availability and machine readiness without starting a model server. */
+export async function inspectLocalAgent(options: { model?: string; endpoint?: string; home?: string } = {}) {
+  const runtime = await detectRuntime(options);
+  const gate =
+    runtime.kind === 'lite'
+      ? undefined
+      : await checkGates(undefined, {
+          cpuSampleMs: 1000,
+          modelMemory: runtime.memory,
+        });
+  return { runtime, gate };
+}
+
 export type Acquired =
   | { kind: 'lite'; reason: string }
   | { kind: 'deferred'; gate: GateResult }
-  | { kind: 'model'; runtime: Runtime; url: string };
+  | { kind: 'model'; runtime: Runtime; url: string; compact?: boolean; release?: () => void };
 
 export interface RuntimeDeps {
   fetch?: typeof globalThis.fetch;
@@ -56,6 +69,7 @@ export interface RuntimeDeps {
 export class AgentRuntime {
   private detected?: Promise<Runtime>;
   private server?: LocalServer;
+  private summaryServer?: LocalServer;
   private settings: WatchSettings;
   private deps: RuntimeDeps;
   constructor(settings: WatchSettings, deps: RuntimeDeps = {}) {
@@ -76,29 +90,71 @@ export class AgentRuntime {
   refresh(settings: WatchSettings = this.settings): void {
     this.settings = settings;
     this.detected = undefined;
-    this.server?.stop();
+    this.stop();
     this.server = undefined;
   }
   // Lite before the gates: lite never measures the machine nor starts anything.
-  async acquire(): Promise<Acquired> {
+  async acquire(workload?: 'summary'): Promise<Acquired> {
     const runtime = await this.runtime();
     if (runtime.kind === 'lite') return { kind: 'lite', reason: runtime.reason ?? 'No local model.' };
-    const gate = await checkGates(this.deps.probe ?? systemProbe, {
-      ...(runtime.memory ? { modelMemory: runtime.memory } : {}),
-      ...this.deps.gateOptions,
-    });
+    const probe = this.deps.probe ?? systemProbe;
+    const options = { modelMemory: runtime.memory, ...this.deps.gateOptions };
+    let compact = false;
+    let gate = await checkGates(probe, options);
+    // A short summary can use pageable CPU weights and small compute buffers.
+    // Keep the full-model budget for normal background jobs and unprofiled models.
+    if (
+      gate.reason === 'memory' &&
+      workload === 'summary' &&
+      runtime.kind === 'bundled' &&
+      runtime.catalog &&
+      probe.platform === 'darwin'
+    ) {
+      const pressure = await probe.memoryPressure?.();
+      if (pressure === 1 || pressure === 2) {
+        compact = true;
+        // The mapped weights can be reclaimed. Still require room for most of
+        // the file and at least 1.5 GB for inference on modest models.
+        const loaded = this.server?.running && this.server.url;
+        const budget = loaded ? 0.75e9 : Math.max(1.5e9, runtime.catalog.bytes * 0.75);
+        gate = await checkGates(probe, {
+          ...options,
+          modelMemory: budget,
+          memoryCap: this.deps.gateOptions?.memoryCap ?? 0,
+        });
+      }
+    }
     if (!gate.ok) return { kind: 'deferred', gate };
     if (runtime.kind !== 'bundled') return { kind: 'model', runtime, url: runtime.url as string };
-    this.server ||= new LocalServer(runtime, {
+    if (this.summaryServer)
+      return { kind: 'deferred', gate: { ok: false, detail: 'a local summary is already running' } };
+    const serverOptions = {
       ...(this.deps.spawn ? { spawn: this.deps.spawn } : {}),
       ...(this.deps.fetch ? { fetch: this.deps.fetch } : {}),
-    });
+    };
+    if (workload === 'summary' && !this.server?.active) {
+      const server = new LocalServer(runtime, { ...serverOptions, compact });
+      this.summaryServer = server;
+      const release = () => {
+        server.stop();
+        if (this.summaryServer === server) this.summaryServer = undefined;
+      };
+      try {
+        return { kind: 'model', runtime, url: await server.ensure(), compact, release };
+      } catch (error) {
+        release();
+        throw error;
+      }
+    }
+    this.server ||= new LocalServer(runtime, serverOptions);
     return { kind: 'model', runtime, url: await this.server.ensure() };
   }
   touch(): void {
     this.server?.touch();
   }
   stop(): void {
+    this.summaryServer?.stop();
+    this.summaryServer = undefined;
     this.server?.stop();
   }
 }

@@ -1,5 +1,5 @@
 'use strict';
-// The bins map (yamori.map.bins, default off; docs/specs/bins-map-ui-spec.md): Your
+// The bins map (yamori.map.bins, default on; docs/specs/bins-map-ui-spec.md): Your
 // System as a nest of bins, system › job › stage › step › file, on one pan / zoom
 // canvas. It speaks the map/* messages of the layered map and nothing else, so it can
 // move to packages/web as it is. In the webview these functions come from the page
@@ -7,7 +7,11 @@
 const { createCanvas } = require('./canvas');
 const { BIN_CAPS, groupBins, binGrid, fitRect, pseudoTokens } = require('./bins-group');
 const { createInsideView } = require('./inside-view');
+const { sourceTokens } = require('./source-syntax');
 const { pathOf } = require('./map-view');
+const { createAgentView, GECKO_FRAMES, AGENT_VIEW_STYLE } = require('./agent-view');
+const { createTimelineView, TIMELINE_STYLE } = require('./timeline-view');
+const { createRulesView, RULES_STYLE } = require('./rules-view');
 
 // The styles, added to the panel page after STAGES_STYLE. Colours are roles mapped
 // onto VS Code tokens (spec §7); no raw hex in the map itself.
@@ -39,6 +43,9 @@ body.vscode-high-contrast .st-bins, body.vscode-high-contrast-light .st-bins { -
 .st-bins button, .st-bins input, .st-bins textarea { font: inherit; color: inherit; }
 .st-bins :focus-visible { outline: 2px solid var(--bn-focus); outline-offset: 2px; }
 .st-bins .bn-top { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 8px var(--bn-gutter) 7px; }
+.st-bins .bn-headbranch { flex: none; display: inline-flex; align-items: center; gap: 5px; max-width: 260px; padding: 2px 9px; border: 1px solid color-mix(in oklch, var(--av-cyan, #72e4ff) 45%, var(--bn-border)); border-radius: 999px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 12px/1.5 var(--bn-mono); color: var(--bn-ink); background: color-mix(in oklch, var(--av-cyan, #72e4ff) 7%, transparent); }
+.st-bins .bn-headbranch[hidden] { display: none; }
+.st-bins .bn-headbranch i { font-style: normal; color: var(--av-cyan, #72e4ff); }
 .st-bins .bn-crumbs { flex: 1; display: flex; align-items: center; flex-wrap: wrap; gap: 0 6px; color: var(--bn-muted); min-width: 0; overflow-wrap: anywhere; }
 .st-bins .bn-crumbs button { background: none; border: 0; padding: 4px 3px; color: inherit; cursor: pointer; border-radius: 4px; text-align: left; }
 .st-bins .bn-crumbs button:hover { background: var(--bn-surface-2); color: var(--bn-ink); }
@@ -81,12 +88,37 @@ body.vscode-high-contrast .st-bins, body.vscode-high-contrast-light .st-bins { -
 .st-bins .bn-lg.stale { border-style: dashed; border-color: var(--bn-stale); }
 .st-bins .bn-notice { margin: 8px 20px 0; padding: 7px 10px; border: 1px solid var(--bn-border); background: var(--bn-surface); font-size: 12px; border-radius: 3px; }
 .st-bins .bn-notice.error { border-color: var(--bn-danger); color: var(--bn-danger); }
+.st-bins .bn-status-context { display: grid; align-items: center; flex: 1 1 12ch; min-width: 0; min-height: 28px; }
+.st-bins .bn-prediction[hidden], .st-bins .bn-pred-clock[hidden], .st-bins .bn-pred-time[hidden] { display: none; }
+.st-bins .bn-suggestions { min-height: 38px; padding-inline: 14px; gap: 8px; color: var(--bn-ink); background: var(--bn-changed-bg); border-color: var(--bn-changed-ring); font-size: 14px; }
+.st-bins .bn-suggestions svg { color: var(--bn-ink); }
+.st-bins .bn-prediction { position: absolute; z-index: 4; inset-inline-start: 10px; bottom: 10px; box-sizing: border-box; width: fit-content; max-width: min(292px, calc(100% - 20px)); min-height: 46px; display: flex; align-items: center; gap: 4px; padding: 4px 4px 5px 10px; border-radius: 10px; border: 1px solid var(--bn-changed-ring); background: color-mix(in oklch, var(--bn-changed) 9%, var(--bn-page)); box-shadow: 0 3px 12px rgb(0 0 0 / .18); }
+.st-bins .bn-pred-time { margin-inline-start: 6px; font-variant-numeric: tabular-nums; }
+@media (prefers-reduced-motion: no-preference) { .st-bins .bn-prediction:not([hidden]) { animation: bn-guide-in .18s ease-out; } }
+@keyframes bn-guide-in { from { opacity: 0; transform: translateY(4px); } }
+.st-bins .bn-pred-follow { min-width: 0; flex: 1; display: flex; align-items: center; gap: 9px; text-align: start; padding: 0; border: 0; border-radius: 5px; background: transparent; cursor: pointer; }
+.st-bins .bn-pred-copy { display: grid; min-width: 0; flex: 1; }
+.st-bins .bn-pred-by { font-size: 11.5px; font-weight: 600; color: var(--bn-muted); }
+.st-bins .bn-pred-title { font-size: 14px; font-weight: 650; line-height: 1.3; color: var(--bn-ink); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.st-bins .bn-pred-action { flex: none; display: inline-flex; align-items: center; gap: 3px; padding: 6px 9px; border-radius: 6px; background: var(--bn-btn); color: var(--bn-on-btn); font-size: 12px; font-weight: 650; }
+.st-bins .bn-pred-follow:hover .bn-pred-action { background: color-mix(in oklch, var(--bn-btn) 85%, var(--bn-on-btn)); }
+.st-bins .bn-pred-message { flex: 1; line-height: 1.35; }
+.st-bins .bn-pred-close { flex: none; display: grid; place-items: center; width: 28px; min-height: 32px; background: transparent; color: var(--bn-muted); border: 0; border-radius: 6px; cursor: pointer; }
+.st-bins .bn-pred-close:hover { background: var(--bn-surface-2); color: var(--bn-ink); }
+.st-bins .bn-pred-clock { position: absolute; bottom: 0; left: 10px; right: 10px; height: 2px; background: var(--bn-changed); transform-origin: left; animation: bn-guide-clock 12s linear forwards; }
+@keyframes bn-guide-clock { to { transform: scaleX(0); } }
+.st-bins .bn-bin.bn-predicted { outline: 2px dashed var(--bn-changed); outline-offset: 2px; }
+.st-bins .bn-bin.bn-predicted:focus-visible { outline: 2px solid var(--bn-focus); }
+@container (max-width: 680px) {
+  .st-bins .bn-top { flex-wrap: wrap; }
+}
+@container (max-width: 480px) { .st-bins .bn-status-context { flex-basis: 100%; } .st-bins .bn-status-tools { margin-left: auto; } }
 .st-bins .bn-mapwrap { flex: 1; min-height: 0; position: relative; margin: 0 var(--bn-gutter); border: 1px solid var(--bn-border); border-radius: var(--bn-r-lg); background: var(--bn-page); overflow: hidden; }
 .st-bins .st-canvas2.st-canvas-html { position: absolute; inset: 0; overflow: hidden; cursor: grab; touch-action: none; background: var(--bn-grid) 0 0 / 18px 18px var(--bn-page); }
 .st-bins .st-canvas2.st-canvas-html.dragging { cursor: grabbing; }
 .st-bins .st-world-html { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
 .st-bins .bn-status { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; column-gap: 8px; padding: 4px var(--bn-gutter) 5px; font-size: 12px; color: var(--bn-muted); }
-.st-bins .bn-where { min-width: 0; flex: 1 1 12ch; overflow-wrap: anywhere; }
+.st-bins .bn-where { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .st-bins .bn-zoom .bn-btn { min-height: 28px; }
 .st-bins .bn-zoom .bn-icon-btn { width: 28px; }
 .st-bins .bn-zoom-value { min-width: 4ch; text-align: center; font-variant-numeric: tabular-nums; }
@@ -112,6 +144,252 @@ body.vscode-high-contrast .st-bins, body.vscode-high-contrast-light .st-bins { -
 .st-bins .bn-badge.soon { color: var(--bn-muted); display: inline-flex; align-items: center; gap: 5px; }
 .st-bins .bn-badge.soon::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--bn-stale); opacity: .7; animation: bn-soon 2.4s ease-in-out infinite; }
 @keyframes bn-soon { 50% { opacity: .2; } }
+.st-bins .bn-logic-sheet { padding: 16px 22px; gap: 12px; }
+.st-bins .bn-logic-sheet .bn-sheet-head { cursor: default; }
+.st-bins .bn-logic-sheet .bn-sheet-title { font-size: 24px; letter-spacing: -.035em; overflow-wrap: anywhere; }
+.st-bins .bn-logic-purpose { margin: 0; max-width: 72ch; font-size: 14px; }
+.st-bins .bn-logic-sheet .bn-meta { margin: 0; flex-wrap: wrap; white-space: normal; overflow-wrap: anywhere; }
+.st-bins .bn-logic-heading { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 6px 12px; }
+.st-bins .bn-logic-heading h3 { margin: 0; }
+.st-bins .bn-logic-tabs { display: flex; width: fit-content; flex-wrap: wrap; gap: 3px; border: 1px solid var(--bn-hair); border-radius: 9px; padding: 3px; background: var(--bn-page); }
+.st-bins .bn-logic-tabs .bn-btn { min-height: 28px; padding: 4px 10px; color: var(--bn-muted); }
+.st-bins .bn-logic-tabs .bn-btn[aria-pressed="true"] { color: var(--bn-ink); background: var(--bn-surface-2); border-color: var(--bn-border); box-shadow: var(--bn-shadow); }
+.st-bins .bn-logic-count { color: var(--bn-stale); font-variant-numeric: tabular-nums; }
+.st-bins .bn-logic-content { min-height: 0; flex: 1; overflow: auto; padding: 12px 3px 12px; border-top: 1px solid var(--bn-hair); overscroll-behavior: contain; touch-action: pan-y; }
+.st-bins .bn-logic-content[hidden] { display: none; }
+.st-bins .bn-pseudocode-split { display: grid; grid-template-columns: minmax(0, 1fr); flex: 1; min-height: 0; }
+.st-bins .bn-pseudocode-split[hidden], .st-bins .bn-function-pane[hidden] { display: none; }
+.st-bins .bn-pseudocode-split.has-reference { grid-template-columns: minmax(0, 1fr) minmax(220px, 32%); gap: 14px; }
+.st-bins .bn-pseudocode-split.has-source { grid-template-columns: minmax(0, 1fr) minmax(290px, 48%); }
+.st-bins .bn-source-meta { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 5px 12px; margin: 4px 0 8px; }
+.st-bins .bn-source-location { font: 11.5px/1.4 var(--bn-mono); color: var(--bn-muted); }
+.st-bins .bn-source-code { overflow-x: auto; max-width: 100%; padding: 5px 0; border-radius: var(--bn-r); border: 1px solid var(--bn-hair); background: var(--bn-chrome); font: 12px/1.6 var(--bn-mono); }
+.st-bins .bn-source-lines { width: max-content; min-width: 100%; }
+.st-bins .bn-source-row { display: grid; grid-template-columns: 5ch 1fr; gap: 10px; padding: 0 8px; }
+.st-bins .bn-source-row { transition: background-color .16s ease-out; }
+.st-bins .bn-source-row:hover { background: var(--bn-surface-2); }
+.st-bins .bn-source-row.is-match { background: var(--bn-here-bg); }
+.st-bins .bn-pseudocode-split.has-source.has-expanded-source { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+.st-bins .bn-pseudocode-split.has-expanded-source > .bn-doc { display: none; }
+
+.st-bins .bn-value-work { display: grid; grid-template-columns: minmax(145px, 21%) minmax(0, 1fr); gap: 16px; align-items: start; }
+.st-bins .bn-value-picker { display: grid; gap: 6px; min-width: 0; }
+.st-bins .bn-value-picker input { min-width: 0; width: 100%; padding: 6px 8px; border: 1px solid var(--bn-hair); border-radius: var(--bn-r); background: var(--bn-page); }
+.st-bins .bn-value-list { display: grid; gap: 3px; max-height: min(44vh, 440px); overflow: auto; overscroll-behavior: contain; }
+.st-bins .bn-value-list [hidden] { display: none; }
+.st-bins .bn-value-option { display: flex; align-items: baseline; justify-content: space-between; width: 100%; gap: 6px; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+.st-bins .bn-value-option code, .st-bins .bn-value-node code { font-family: var(--bn-mono); }
+.st-bins .bn-value-option small { flex: none; color: var(--bn-muted); }
+.st-bins .bn-value-inner { min-width: 0; display: grid; gap: 10px; }
+.st-bins .bn-value-trail { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: 11px; }
+.st-bins .bn-value-trail > * { overflow-wrap: anywhere; }
+.st-bins .bn-value-result { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; align-items: start; }
+.st-bins .bn-value-result.with-source { grid-template-columns: minmax(0, 1.65fr) minmax(175px, 1fr); }
+.st-bins .bn-value-graph { display: grid; grid-template-columns: minmax(0, 1fr) minmax(68px, .68fr) minmax(0, 1fr); gap: 8px; align-items: start; min-width: 0; }
+.st-bins .bn-value-lane { display: grid; gap: 6px; min-width: 0; }
+.st-bins .bn-value-lane h3, .st-bins .bn-value-source h3 { margin: 0 0 3px; font-size: 12px; }
+.st-bins .bn-value-node { position: relative; display: grid; gap: 4px; padding: 10px 8px; margin-top: 20px; border: 1px solid var(--bn-focus); border-radius: var(--bn-r); background: var(--bn-here-bg); font-weight: 650; text-align: center; overflow-wrap: anywhere; animation: bn-value-in .2s ease-out; }
+.st-bins .bn-value-node::before, .st-bins .bn-value-node::after { content: ''; position: absolute; width: 8px; top: 50%; border-top: 1px solid var(--bn-focus); }
+.st-bins .bn-value-node::before { right: 100%; }
+.st-bins .bn-value-node::after { left: 100%; }
+.st-bins .bn-value-node small { font-weight: 400; color: var(--bn-muted); }
+.st-bins .bn-value-edge { display: grid; border: 1px solid var(--bn-hair); border-radius: var(--bn-r); background: var(--bn-page); min-width: 0; transition: border-color .15s ease-out, background-color .15s ease-out; }
+.st-bins .bn-value-edge.indirect { border-style: dashed; }
+.st-bins .bn-value-edge.selected, .st-bins .bn-value-edge:has(.bn-value-edge-main:hover) { border-color: var(--bn-focus); background: var(--bn-here-bg); }
+.st-bins .bn-value-edge-main { display: grid; gap: 4px; width: 100%; min-width: 0; padding: 9px; border: 0; border-radius: inherit; background: transparent; color: var(--bn-ink); text-align: left; font: inherit; cursor: pointer; overflow-wrap: anywhere; }
+.st-bins .bn-value-edge strong { font-size: 11.5px; }
+.st-bins .bn-value-edge small { color: var(--bn-muted); }
+.st-bins .bn-value-edge-cite { color: var(--bn-link); font-size: 11px; }
+.st-bins .bn-value-edge .bn-value-edge-follow { padding: 7px 9px; border-top: 1px solid var(--bn-hair); font-size: 11px; overflow-wrap: anywhere; }
+.st-bins .bn-value-source { min-width: 0; display: grid; gap: 6px; padding: 8px; border: 1px solid var(--bn-hair); border-radius: var(--bn-r); background: var(--bn-page); }
+.st-bins .bn-value-source .bn-source-code { max-height: min(36vh, 360px); overflow: auto; }
+.st-bins .bn-value-source.expanded { grid-column: 1 / -1; }
+.st-bins .bn-value-result:has(.bn-value-source.expanded) { grid-template-columns: minmax(0, 1fr); }
+.st-bins .bn-value-source-meta { display: flex; gap: 8px; flex-wrap: wrap; justify-content: space-between; align-items: baseline; }
+.st-bins .bn-value-source-context { margin: 0; color: var(--bn-muted); overflow-wrap: anywhere; }
+/* Viewport-sized layer so a pin stays readable while the map zooms underneath it. */
+.st-bins .bn-yamori { position: absolute; inset: 0; z-index: 5; pointer-events: none; --yamori-accent: var(--bn-changed); }
+.st-bins .bn-yamori[hidden], .st-bins .bn-yamori-pin[hidden], .st-bins .bn-yamori-trail[hidden] { display: none; }
+.st-bins .bn-yamori-trail { position: absolute; inset: 0; width: 100%; height: 100%; overflow: hidden; fill: none; stroke: var(--yamori-accent); stroke-width: 1.2; opacity: .57; }
+.st-bins .bn-yamori-trail path { stroke-dasharray: 3 5; }
+.st-bins .bn-yamori-trail .bn-yamori-edge { stroke-dasharray: none; stroke-width: 1.8; }
+.st-bins .bn-yamori-edge[hidden] { display: none; }
+.st-bins .bn-yamori-trail circle { fill: var(--yamori-accent); stroke: var(--bn-page); }
+.st-bins .bn-yamori-dock { position: absolute; right: 14px; bottom: 14px; pointer-events: auto; }
+.st-bins .bn-yamori-dock .bn-btn { min-height: 37px; gap: 7px; padding: 3px 10px 3px 5px; border-radius: 12px; background: var(--bn-surface); color: var(--bn-ink); box-shadow: 0 3px 12px #0003; }
+.st-bins .bn-yamori-dock .bn-btn:hover { border-color: var(--yamori-accent); }
+/* Sprite strip: resting, six crawling poses, blinking. */
+.st-bins .bn-yamori-gecko { display: inline-block; flex: none; width: 32px; height: 24px; image-rendering: pixelated; transform-origin: 50% 50%; background: 0 0 / 800% 100% no-repeat url("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAANAAAAAUCAYAAAD83bPWAAACNElEQVR42u2aO04EMQyG9wj0iJYbcAA4DwU3oaGmoqPhFByAg0BFyyAjWYqCk9jxYza7thStlp3xN/ljk2TiwyEtLS0tLS0tLe3c7O37dcN2Skxvxin0IePa4ObL25vt/uNpg8+IBwTOLFPK8WRY+e/pGMGwSNKoRI+Ia9HN8Pvd88MUZOYBkcdlapJ0tl/R/ns6WnFGDG2SSnxoki0irkUOcDZotb05KBhXDG1/uIOr5XD0GzFa9+zBOZV4E4sGwQkNAgY+v37et3qJNQpwZHhx8DdvDidhrTijMZrhjMbbmxMRb7Oc0jfJGQVf2dBh3QB2cX3112poj9PKcg1H8l9lBU7k+PQSZUWOu269zlCZSH0vWwkq15tRnNHssBonUjeKtSrHWre6/ZuBSlidkZRjuL51DUytnE55clqircqJ0I1aVq/MsdatmUT12y38Tk1nnOykprwoDiXaypzI8aGCe2VOqG4lYAQs/9ZaQwLo8+Wxuc715NQDszoncnxaM8SqHGvdoPX6w3otWW++ehsyyUaO8/qQw6EEOzaOhW6UDw6Lu6eL5hxTvM1yRIdO9TUzZxkzB3XcM6DWHsWTI9ENlw9S3SQHjyUrgqM500ItPOMtLK4lp7YW5SLep90cP5xBtNRNUykh0WP2jEmqRZ2sHmU22lgIi2uJgBaBN/ITwbCoybJ6Tg8GBgXnXm2toqcGGv9hcS0R0KoY0LtoMaJw8dirrM+9kn2PuE5LS0tLS7O3X8PVUM+h3hD7AAAAAElFTkSuQmCC"); }
+.st-bins .bn-yamori-dock button:is(:hover, :focus-visible) .bn-yamori-gecko { animation: bn-yamori-peek 570ms steps(1, end); }
+.st-bins .bn-yamori[data-working="true"] .bn-yamori-dock .bn-yamori-gecko { animation: bn-yamori-thinking 2.6s steps(1, end) infinite; }
+.st-bins .bn-yamori:is(.is-visiting, .is-out) .bn-yamori-dock .bn-yamori-gecko { opacity: 0; animation: none; }
+.st-bins .bn-yamori-traveller { position: absolute; display: grid; inset: 0 auto auto 0; z-index: 2; pointer-events: none; transform-origin: 50% 50%; }
+.st-bins .bn-yamori-traveller[hidden] { display: none; }
+@keyframes bn-yamori-peek { 0%, 100% { background-position: 0 0; transform: none; } 19% { transform: translateY(-2px) rotate(-7deg); } 57% { transform: translateY(-1px); background-position: 100% 0; } 72% { background-position: 0 0; transform: translateY(-1px); } }
+@keyframes bn-yamori-thinking { 0%, 100% { background-position: 0 0; } 46% { background-position: 100% 0; } 50% { background-position: 0 0; } }
+.st-bins .bn-yamori-count:empty { display: none; }
+.st-bins .bn-yamori-step { margin-inline-start: auto; padding: 0 2px; width: 22px; height: 20px; flex: none; border: 0; border-radius: 4px; background: transparent; color: var(--bn-changed); cursor: pointer; opacity: 0; }
+.st-bins .bn-yamori-step svg { width: 15px; height: 15px; vertical-align: middle; }
+.st-bins .bn-bin:hover .bn-yamori-step, .st-bins .bn-bin:focus-within .bn-yamori-step, .st-bins .bn-yamori-step[aria-expanded="true"] { opacity: 1; }
+.st-bins .bn-yamori-step:hover { background: var(--bn-changed-bg); }
+@media (hover: none) { .st-bins .bn-yamori-step { opacity: 1; } }
+.st-bins .bn-yamori-count { min-width: 15px; text-align: center; font-size: 10px; color: var(--yamori-accent); font-variant-numeric: tabular-nums; }
+.st-bins .bn-yamori-pin { position: absolute; top: 0; left: 0; box-sizing: border-box; width: min(282px, calc(100% - 24px)); max-height: calc(100% - 62px); overflow: auto; overscroll-behavior: contain; pointer-events: auto; padding: 11px 13px 12px; border: 1px solid color-mix(in srgb, var(--yamori-accent) 30%, var(--bn-border)); border-radius: 13px; background: var(--bn-surface); box-shadow: 0 8px 27px #0004; color: var(--bn-ink); }
+.st-bins .bn-yamori-pin.show-evidence, .st-bins .bn-yamori-pin.show-reference { width: min(410px, calc(100% - 24px)); }
+.st-bins .bn-yamori-pin.show-guide { width: min(470px, calc(100% - 24px)); }
+.st-bins .bn-yamori-guide { display: grid; gap: 9px; margin-top: 12px; padding-top: 11px; border-top: 1px solid var(--bn-hair); }
+.st-bins .bn-yamori-pin .bn-yamori-intro,
+.st-bins .bn-yamori-pin .bn-yamori-guide p { margin: 0; font-size: 13px; line-height: 1.55; color: var(--bn-ink); overflow-wrap: anywhere; }
+.st-bins .bn-yamori-pin .bn-yamori-intro { margin-top: 6px; }
+.st-bins .bn-yamori-evidence h4 { margin: 0; font-size: 13px; font-weight: 650; }
+.st-bins .bn-yamori-inline { padding: 0; border: 0; color: var(--bn-link); background: none; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; overflow-wrap: anywhere; }
+.st-bins .bn-yamori-inline:hover, .st-bins .bn-yamori-inline[aria-pressed="true"] { text-decoration-style: solid; }
+.st-bins .bn-yamori-references { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 9px; }
+.st-bins .bn-yamori-ref-chip { min-height: 25px; max-width: 100%; padding: 2px 7px; font-size: 11px; white-space: normal; overflow-wrap: anywhere; }
+.st-bins .bn-yamori-ref-chip svg { width: 13px; height: 13px; flex: none; }
+.st-bins .bn-yamori-ref-chip[aria-pressed="true"] { border-color: var(--bn-focus); color: var(--bn-link); }
+.st-bins .bn-yamori-context { display: grid; gap: 6px; margin-top: 11px; padding: 10px 0 0; border-top: 1px solid var(--bn-hair); }
+.st-bins .bn-yamori-context h4 { margin: 0; font-size: 13px; overflow-wrap: anywhere; }
+.st-bins .bn-yamori-context .bn-yamori-note-actions { align-items: baseline; justify-content: space-between; flex-wrap: nowrap; }
+.st-bins .bn-yamori-context .bn-yamori-path { font: 11px/1.4 var(--bn-mono); overflow-wrap: anywhere; color: var(--bn-muted); }
+.st-bins .bn-yamori-context pre { max-height: 28vh; margin: 0; padding: 8px; background: var(--bn-page); border: 1px solid var(--bn-hair); border-radius: 6px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--bn-ink); font: 12px/1.55 var(--bn-mono); }
+.st-bins .bn-yamori-context-links { display: grid; gap: 4px; justify-items: start; }
+.st-bins .bn-yamori-context .bn-link { font-size: 11px; text-align: start; }
+.st-bins .bn-yamori-note-actions { display: flex; flex-wrap: wrap; gap: 4px 10px; }
+.st-bins .bn-yamori-note-actions .bn-link[aria-expanded="true"] { color: var(--bn-ink); }
+.st-bins .bn-yamori-pin:focus-visible { outline: 2px solid var(--bn-focus); outline-offset: -2px; }
+.st-bins .bn-yamori-paper { animation: bn-yamori-settle 270ms cubic-bezier(.2,.7,.2,1) both; }
+@keyframes bn-yamori-settle { from { opacity: .22; transform: translateY(7px) scale(.98); } to { opacity: 1; transform: none; } }
+.st-bins .bn-yamori-bar, .st-bins .bn-yamori-actions, .st-bins .bn-yamori-pages { display: flex; align-items: center; gap: 7px; }
+.st-bins .bn-yamori-bar { justify-content: space-between; margin-bottom: 5px; }
+.st-bins .bn-yamori-pin.show-guide .bn-yamori-bar { position: sticky; top: -11px; z-index: 1; padding-block: 5px; margin-block-start: -5px; background: var(--bn-surface); }
+.st-bins .bn-yamori-guide, .st-bins .bn-yamori-evidence h4 { scroll-margin-top: 39px; }
+.st-bins .bn-yamori-handle { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; min-height: 24px; padding: 0 1px; border: 0; color: var(--bn-muted); background: none; text-align: left; font-size: 11px; font-weight: 600; line-height: 1.3; cursor: grab; touch-action: none; user-select: none; }
+.st-bins .bn-yamori-handle:hover { color: var(--bn-ink); }
+.st-bins .bn-yamori-pin.dragging .bn-yamori-handle { cursor: grabbing; }
+.st-bins .bn-yamori-icon { display: inline-grid; place-items: center; flex: none; width: 26px; height: 26px; padding: 0; }
+.st-bins .bn-yamori-icon svg, .st-bins .bn-yamori-handle svg { width: 14px; height: 14px; }
+.st-bins .bn-yamori-pin h3 { margin: 0; font-size: 15px; line-height: 1.25; letter-spacing: -.012em; overflow-wrap: anywhere; }
+.st-bins .bn-yamori-pin p { margin: 6px 0 0; font-size: 12px; line-height: 1.5; color: var(--bn-muted); overflow-wrap: anywhere; }
+.st-bins .bn-yamori-actions { margin-top: 9px; justify-content: space-between; }
+.st-bins .bn-yamori-actions .bn-link { font-size: 11px; }
+.st-bins .bn-yamori-pages { color: var(--bn-muted); font-size: 10px; font-variant-numeric: tabular-nums; }
+.st-bins .bn-yamori-evidence { display: grid; gap: 8px; min-width: 0; margin-top: 10px; padding-top: 9px; border-top: 1px solid var(--bn-hair); }
+.st-bins .bn-yamori-evidence section { min-width: 0; }
+.st-bins .bn-yamori-cite { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 7px; padding-bottom: 4px; font-size: 11px; overflow-wrap: anywhere; }
+.st-bins .bn-yamori-evidence .bn-source-code { max-width: 100%; max-height: 17vh; }
+.st-bins.bn-still .bn-yamori .bn-yamori-gecko, .st-bins.bn-still .bn-yamori-paper { animation: none !important; }
+.st-bins.bn-still .bn-yamori:is(.is-visiting, .is-out) .bn-yamori-dock .bn-yamori-gecko { opacity: 1; }
+.st-bins.bn-still .bn-yamori-traveller { display: none; }
+@media (prefers-reduced-motion: reduce) {
+  .st-bins .bn-yamori-gecko, .st-bins .bn-yamori-paper { animation: none !important; }
+  .st-bins .bn-yamori:is(.is-visiting, .is-out) .bn-yamori-dock .bn-yamori-gecko { opacity: 1; }
+  .st-bins .bn-yamori-traveller { display: none; }
+}
+@keyframes bn-value-in { from { opacity: .45; transform: translateY(3px); } }
+@container (max-width: 1000px) {
+  .st-bins .bn-value-result.with-source { grid-template-columns: minmax(0, 1fr); }
+  .st-bins .bn-value-result.with-source .bn-value-source { grid-row: 1; }
+}
+@container (max-width: 650px) {
+  .st-bins .bn-value-work { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .st-bins .bn-value-list { max-height: 142px; }
+}
+@container (max-width: 460px) {
+  .st-bins .bn-value-graph { grid-template-columns: minmax(0, 1fr); }
+  .st-bins .bn-value-node { grid-row: 1; margin-top: 0; text-align: left; }
+  .st-bins .bn-value-node::before, .st-bins .bn-value-node::after { display: none; }
+}
+.st-bins .bn-source-tools { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 4px; }
+.st-bins .bn-source-tools .bn-btn { min-height: 28px; }
+.st-bins .bn-source-status { margin: 6px 0 0; color: var(--bn-muted); font-size: 12px; }
+.st-bins .bn-source-status:empty { margin: 0; }
+.st-bins .bn-source-gutter { text-align: right; color: var(--bn-muted); user-select: none; }
+.st-bins .bn-source-row.is-match .bn-source-gutter { color: var(--bn-link); font-weight: 650; }
+.st-bins .bn-source-row code { font: inherit; white-space: pre; tab-size: 4; }
+
+.st-bins .bn-function-pane { min-height: 0; min-width: 0; overflow: auto; overscroll-behavior: contain; touch-action: pan-y; overflow-wrap: anywhere; padding: 10px 14px 14px; border: 1px solid var(--bn-hair); border-radius: var(--bn-r); background: var(--bn-page); color: var(--bn-ink); cursor: auto; }
+.st-bins .bn-reference-head { display: flex; align-items: start; justify-content: space-between; gap: 8px; margin-bottom: 2px; }
+.st-bins .bn-reference-head h3 { margin: 4px 0; font: 650 14px/1.4 var(--bn-mono); }
+.st-bins .bn-reference-head .bn-icon-btn { min-height: 26px; width: 26px; }
+.st-bins .bn-function-pane > .bn-file { font-size: 11px; }
+.st-bins .bn-reference-summary { margin: 10px 0; font-size: 13px; line-height: 1.55; }
+.st-bins .bn-reference-details { margin: 10px 0; padding-inline-start: 16px; font-size: 12.5px; }
+.st-bins .bn-reference-details li + li { margin-top: 5px; }
+.st-bins .bn-reference-walk { margin-top: 12px; padding-top: 8px; border-top: 1px solid var(--bn-hair); }
+.st-bins .bn-reference-walk summary { cursor: pointer; color: var(--bn-ink); font-weight: 600; }
+.st-bins .bn-reference-line { margin-top: 5px; white-space: pre-wrap; font: 11.5px/1.55 var(--bn-mono); }
+@container (max-width: 670px) {
+  .st-bins .bn-pseudocode-split.has-reference, .st-bins .bn-pseudocode-split.has-source { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1.25fr) minmax(0, 1fr); gap: 8px; }
+}
+
+.st-bins .bn-behavior { display: grid; grid-template-columns: minmax(0, 1fr) minmax(150px, 25%); align-items: start; gap: 24px; }
+.st-bins .bn-behavior-main { min-width: 0; }
+.st-bins .bn-logic-aside { min-width: 0; padding-left: 14px; border-left: 1px solid var(--bn-hair); }
+.st-bins .bn-logic-aside:empty { display: none; }
+.st-bins .bn-behavior:has(.bn-logic-aside:empty) { grid-template-columns: minmax(0, 1fr); }
+.st-bins .bn-logic-section + .bn-logic-section { margin-top: 18px; }
+.st-bins .bn-logic-section h3 { font-size: 14px; margin: 0 0 7px; }
+.st-bins .bn-logic-heading h3 { margin-bottom: 0; }
+.st-bins .bn-logic-caption { max-width: 65ch; margin: 4px 0 8px; color: var(--bn-muted); font-size: 12px; }
+.st-bins .bn-decision-outcome { margin: 8px 0; border: 1px solid var(--bn-hair); background: var(--bn-chrome); border-radius: var(--bn-r); }
+.st-bins .bn-decision-outcome .bn-logic-heading { padding: 2px 10px; border-bottom: 1px solid var(--bn-hair); }
+.st-bins .bn-decision-outcome h4, .st-bins .bn-decision-outcome dl, .st-bins .bn-decision-outcome dd { margin: 0; }
+.st-bins .bn-decision-outcome dl > div { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 4px 16px; padding: 8px 10px; overflow-wrap: anywhere; }
+.st-bins .bn-decision-outcome dl > div + div { border-top: 1px solid var(--bn-hair); }
+.st-bins .bn-decision-outcome dt { color: var(--bn-muted); }
+.st-bins .bn-decision-outcome dd { font-weight: 600; }
+.st-bins .bn-walkthrough-title { margin: 0 0 8px; font-size: 14px; }
+.st-bins .bn-rule-limits > div { display: grid; align-items: baseline; gap: 8px; }
+.st-bins .bn-rule-limits dt { color: var(--bn-muted); font-weight: 600; }
+.st-bins .bn-rule-limits dd { margin: 0; overflow-wrap: anywhere; }
+.st-bins .bn-rule-list { display: grid; border: 1px solid var(--bn-hair); border-radius: var(--bn-r); background: var(--bn-chrome); }
+.st-bins .bn-rule:not([hidden]) ~ .bn-rule:not([hidden]) { border-top: 1px solid var(--bn-hair); }
+.st-bins .bn-rule-list:not(:has(.bn-rule:not([hidden]))) { display: none; }
+.st-bins .bn-logic-search { display: flex; align-items: center; gap: 4px; width: min(100%, 320px); margin-bottom: 8px; }
+.st-bins .bn-logic-filter { flex: 1; min-width: 0; box-sizing: border-box; padding: 5px 8px; background: var(--bn-page); border: 1px solid var(--bn-border); border-radius: var(--bn-r); }
+#stages-view .st-bins .bn-rule summary { min-height: 34px; color: var(--bn-ink); display: grid; align-items: center; grid-template-columns: 1em minmax(0, 1fr) auto; gap: 8px; padding: 5px 9px; cursor: pointer; }
+.st-bins .bn-rule summary::before { content: '›'; color: var(--bn-muted); font-size: 15px; text-align: center; }
+.st-bins .bn-rule[open] summary::before { transform: rotate(90deg); }
+.st-bins .bn-rule summary:hover, .st-bins .bn-related:hover { background: var(--bn-surface-2); }
+.st-bins .bn-rule-name { font-weight: 620; overflow-wrap: anywhere; }
+.st-bins .bn-rule-labels { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 3px; }
+.st-bins .bn-rule-level { display: inline-block; flex: none; white-space: nowrap; width: fit-content; color: var(--bn-link); border-radius: 999px; background: color-mix(in oklch, currentColor 10%, transparent); padding: 1px 6px; font-size: 11px; font-weight: 650; }
+.st-bins .bn-rule-level.failure { color: var(--bn-danger); }
+.st-bins .bn-rule-level.warning { color: var(--bn-stale); }
+.st-bins .bn-rule-body { padding: 0 12px 10px 28px; overflow-wrap: anywhere; }
+.st-bins .bn-rule-body p, .st-bins .bn-helper p { margin: 3px 0; color: var(--bn-muted); }
+.st-bins .bn-rule-body .bn-rule-when { color: var(--bn-ink); }
+.st-bins .bn-rule-limits { margin: 8px 0; }
+.st-bins .bn-rule-limits > div { grid-template-columns: minmax(0, 1fr) auto; padding: 3px 0; }
+.st-bins .bn-rule-limits dd { font-variant-numeric: tabular-nums; }
+.st-bins .bn-outcomes, .st-bins .bn-reports { list-style: none; padding: 0; margin: 0; }
+.st-bins .bn-outcomes li, .st-bins .bn-reports li { display: flex; align-items: baseline; gap: 8px; padding: 6px 0; overflow-wrap: anywhere; }
+.st-bins .bn-outcomes li > div { min-width: 0; }
+.st-bins .bn-outcomes li + li, .st-bins .bn-reports li + li { border-top: 1px solid var(--bn-hair); }
+.st-bins .bn-reports b { color: var(--bn-muted); flex: 0 0 8ch; }
+.st-bins .bn-related { position: relative; display: grid; gap: 2px; background: none; width: 100%; margin: 0; padding: 7px 18px 7px 7px; border: 0; border-bottom: 1px solid var(--bn-hair); border-radius: 4px; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
+.st-bins .bn-related code { color: var(--bn-link); font-size: 11px; }
+.st-bins .bn-related-arrow { position: absolute; right: 5px; top: 7px; color: var(--bn-muted); }
+.st-bins .bn-helper { padding: 5px 0; border-bottom: 1px solid var(--bn-hair); overflow-wrap: anywhere; }
+.st-bins .bn-source { color: var(--bn-link); }
+.st-bins .bn-open-logic { align-self: start; max-width: 100%; }
+.st-bins .bn-logic-request { display: grid; gap: 8px; max-width: 72ch; padding: 14px; border: 1px solid var(--bn-border); border-radius: var(--bn-r-lg); margin-bottom: 10px; background: var(--bn-chrome); }
+.st-bins .bn-logic-request label { font-size: 12.5px; font-weight: 650; }
+.st-bins .bn-logic-request textarea { width: 100%; box-sizing: border-box; min-height: 62px; resize: vertical; padding: 8px; border: 1px solid var(--bn-border); border-radius: var(--bn-r); background: var(--bn-page); }
+.st-bins .bn-proposal-source { overflow: auto; }
+.st-bins .bn-proposal, .st-bins .bn-logic-target { margin: 0; overflow-wrap: anywhere; }
+@container (max-width: 650px) {
+  .st-bins .bn-logic-sheet { padding: 12px; gap: 8px; }
+  .st-bins .bn-logic-sheet .bn-sheet-title { font-size: 20px; }
+  .st-bins .bn-behavior { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .st-bins .bn-logic-aside { border-left: 0; padding-left: 0; }
+}
+@container (max-width: 450px) {
+  .st-bins .bn-decision-outcome dl > div { grid-template-columns: minmax(0, 1fr); }
+  .st-bins .bn-rule summary { column-gap: 5px; }
+  .st-bins .bn-rule-body { padding-left: 10px; }
+}
 @media (prefers-reduced-motion: reduce) { .st-bins .bn-badge.soon::before { animation: none; } }
 .st-bins .bn-badge.changed { border-color: var(--bn-changed); color: var(--bn-changed); }
 .st-bins .bn-chips { display: flex; gap: 6px; align-items: flex-end; flex: 1; min-height: 0; }
@@ -139,7 +417,18 @@ body.vscode-high-contrast .st-bins, body.vscode-high-contrast-light .st-bins { -
 .st-bins .bn-bin.compact .bn-gist { -webkit-line-clamp: 1; font-size: 12px; }
 .st-bins .bn-bin.compact .bn-chips { display: none; }
 .st-bins .bn-bin.compact .bn-head { flex-wrap: nowrap; }
-.st-bins .bn-bin.compact .bn-head > .bn-title { flex-basis: 45%; min-width: 0; }
+/* A frame's header is one line: its cards are laid out under that line, so a badge that
+   wrapped would sit on them. The title shortens instead; the badges keep their size. */
+.st-bins .bn-bin.bn-container > .bn-head { flex-wrap: nowrap; align-items: center; }
+.st-bins .bn-bin.bn-container > .bn-head > .bn-title { -webkit-line-clamp: 1; }
+.st-bins .bn-bin.bn-container > .bn-head > .bn-badges { flex-wrap: nowrap; }
+/* In a one-line header the title wins: it keeps at least ten characters, the update badge
+   shortens with an ellipsis (its full words are its tooltip), the problem numbers stay. */
+.st-bins .bn-bin.tiny > .bn-head { flex-wrap: nowrap; align-items: center; }
+.st-bins :is(.bn-bin.compact, .bn-bin.tiny, .bn-bin.bn-container) > .bn-head > .bn-title { flex: 0 1 auto; min-width: min(10ch, 55%); }
+.st-bins :is(.bn-bin.compact, .bn-bin.tiny, .bn-bin.bn-container) > .bn-head > .bn-badges { flex: 0 1 auto; min-width: 22px; overflow: hidden; }
+.st-bins :is(.bn-bin.compact, .bn-bin.tiny, .bn-bin.bn-container) > .bn-head > .bn-badges > .bn-badge { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st-bins .bn-bin.compact .bn-head > .bn-title { flex: 0 1 auto; min-width: min(10ch, 55%); }
 .st-bins .bn-bin.compact .bn-badges { flex: 0 1 auto; min-width: 0; overflow: hidden; }
 .st-bins .bn-bin.compact .bn-br-long { display: none; }
 .st-bins .bn-data { position: absolute; box-sizing: border-box; display: flex; flex-direction: column; justify-content: center; gap: 2px; min-width: 0; overflow: hidden; padding: 6px 10px; border: 1px dashed var(--bn-border); border-radius: 10px; background: var(--bn-page); color: var(--bn-ink); font: inherit; text-align: left; z-index: 2; }
@@ -152,11 +441,44 @@ body.vscode-high-contrast .st-bins, body.vscode-high-contrast-light .st-bins { -
 .st-bins .bn-data.more { border-style: dotted; }
 .st-bins { --br-new-c: var(--vscode-gitDecoration-addedResourceForeground, var(--bn-add)); --br-changed-c: var(--vscode-gitDecoration-modifiedResourceForeground, var(--bn-stale)); }
 .st-bins .bn-toolbar { position: relative; }
-.st-bins .bn-branch-menu { position: absolute; right: 16px; top: calc(100% - 2px); z-index: 50; width: min(460px, calc(100cqi - 32px)); box-sizing: border-box; max-height: 60vh; overflow: auto; padding: 8px; background: var(--bn-surface); border: 1px solid var(--bn-border); border-radius: 6px; box-shadow: 0 8px 24px rgba(0, 0, 0, .3); }
+.st-bins .bn-branch-menu { position: absolute; left: 16px; bottom: calc(var(--tl-river, 0px) + 6px); z-index: 50; width: min(460px, calc(100cqi - 32px)); box-sizing: border-box; max-height: 60vh; overflow: auto; padding: 8px; background: var(--bn-surface); border: 1px solid var(--bn-border); border-radius: 6px; box-shadow: 0 8px 24px rgba(0, 0, 0, .3); }
+.st-bins .bn-agents-panel { position: absolute; inset: 0; z-index: 52; overflow: auto; overscroll-behavior: contain; background: var(--bn-page); }
+.st-bins .bn-agents-panel[hidden] { display: none; }
+.st-bins .bn-agents-header, .st-bins .bn-agents-body { max-width: 780px; margin-inline: auto; padding-inline: clamp(14px, 4cqi, 36px); }
+.st-bins .bn-agents-header { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding-block: 22px 16px; }
+.st-bins .bn-agents-header h2 { margin: 0; font-size: 24px; letter-spacing: -.035em; }
+.st-bins .bn-agents-body { display: grid; gap: 14px; padding-bottom: 22px; }
+.st-bins .bn-agents-section { margin: 0; border: 1px solid var(--bn-hair); border-radius: var(--bn-r-lg); background: var(--bn-surface); overflow-wrap: anywhere; }
+.st-bins .bn-agents-section-head { padding: 13px 16px 11px; }
+.st-bins .bn-agents-section h3 { margin: 0; font-size: 15px; }
+.st-bins .bn-agents-section p { margin: 4px 0 0; }
+.st-bins .bn-agents-rows { display: grid; gap: 6px; margin: 0; padding: 11px 16px; border-top: 1px solid var(--bn-hair); }
+.st-bins .bn-agents-row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 3px 12px; }
+.st-bins .bn-agents-row dd { margin: 0; color: var(--bn-muted); font-size: 12px; }
+.st-bins .bn-agents-row dd.ready { color: var(--bn-add); }
+.st-bins .bn-agents-field { display: grid; grid-template-columns: minmax(140px, 1fr) minmax(160px, 48%); align-items: center; gap: 8px 20px; padding: 11px 16px; border-top: 1px solid var(--bn-hair); }
+.st-bins .bn-agents-field label { display: block; font-weight: 600; }
+.st-bins .bn-agents-field select, .st-bins .bn-agents-field input[type="text"] { width: 100%; min-width: 0; min-height: 34px; box-sizing: border-box; padding: 5px 8px; border: 1px solid var(--bn-border); border-radius: var(--bn-r); background: var(--bn-page); color: var(--bn-ink); font: inherit; }
+.st-bins .bn-agents-field input[type="checkbox"] { margin: 0; justify-self: start; width: 16px; height: 16px; accent-color: var(--bn-focus); }
+.st-bins .bn-agents-actions { display: flex; justify-content: flex-end; align-items: center; flex-wrap: wrap; gap: 8px; padding: 10px 16px; border-top: 1px solid var(--bn-hair); }
+.st-bins .bn-agents-message { margin: 0; color: var(--bn-muted); }
+@container (max-width: 520px) {
+  .st-bins .bn-agents-field { grid-template-columns: minmax(0, 1fr); }
+  .st-bins .bn-agents-header { padding-block: 12px; }
+}
 .st-bins .bn-branch-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 2px 4px 8px; font-size: 12.5px; }
 .st-bins .bn-branch-head select { min-width: 0; max-width: 100%; font: inherit; color: var(--bn-ink); background: var(--bn-page); border: 1px solid var(--bn-border); border-radius: 4px; padding: 3px 6px; min-height: 26px; }
 .st-bins .bn-branch-group { padding: 8px 6px 2px; }
-.st-bins .bn-branch-row { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; width: 100%; padding: 6px 8px; border: 0; border-radius: 4px; background: transparent; text-align: left; cursor: pointer; }
+.st-bins .bn-branch-row { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; width: 100%; min-width: 0; padding: 6px 8px; border: 0; border-radius: 4px; background: transparent; text-align: left; cursor: pointer; }
+.st-bins .bn-branch-row:focus-visible { outline: 2px solid var(--bn-focus); outline-offset: -2px; }
+.st-bins .bn-branch-line { display: flex; align-items: baseline; gap: 10px; width: 100%; min-width: 0; }
+.st-bins .bn-branch-line .bn-branch-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; overflow-wrap: normal; }
+.st-bins .bn-branch-ahead { flex: none; font-size: 11.5px; font-variant-numeric: tabular-nums; color: var(--br-new-c); }
+.st-bins .bn-branch-row .bn-branch-sub { display: block; width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st-bins .bn-branch-find { display: block; width: 100%; box-sizing: border-box; min-height: 30px; margin: 4px 0 2px; padding: 4px 8px; font: inherit; font-size: 12.5px; color: var(--bn-ink); background: var(--bn-page); border: 1px solid var(--bn-border); border-radius: 4px; }
+.st-bins .bn-branch-find:focus-visible { outline: 2px solid var(--bn-focus); outline-offset: -1px; }
+.st-bins .bn-branch-merged > summary { cursor: pointer; list-style-position: inside; }
+.st-bins .bn-branch-merged > summary:focus-visible { outline: 2px solid var(--bn-focus); outline-offset: -2px; border-radius: 4px; }
 .st-bins .bn-branch-row:hover:not(:disabled) { background: var(--bn-surface-2); }
 .st-bins .bn-branch-row.on { box-shadow: inset 3px 0 0 var(--br-new-c); }
 .st-bins .bn-branch-row:disabled { opacity: .55; cursor: not-allowed; }
@@ -170,12 +492,41 @@ body.vscode-high-contrast .st-bins, body.vscode-high-contrast-light .st-bins { -
 .st-bins .bn-branch-arrow, .st-bins .bn-branch-summary { color: var(--bn-muted); }
 .st-bins .bn-branch-summary { font-size: 12px; font-variant-numeric: tabular-nums; }
 .st-bins .bn-branch-bar .bn-muted { margin: 0; overflow-wrap: anywhere; }
-.st-bins .bn-branch-bar .bn-close { font-size: 16px; }
+.st-bins .bn-branch-bar .bn-close { font-size: 16px; margin-left: auto; }
+.st-bins .bn-branch-bar .bn-branch-none { flex: 1 1 240px; min-width: 0; }
 .st-bins .bn-tag { display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; padding: 1px 6px; border: 1px solid var(--bn-border); border-radius: 10px; color: var(--bn-muted); }
 .st-bins .bn-tag.on { color: var(--bn-ink); border-color: var(--bn-focus); }
 .st-bins .bn-branch-error { color: var(--bn-danger); overflow-wrap: anywhere; }
-.st-bins .bn-branch-panel { position: absolute; top: 0; right: 0; bottom: 0; z-index: 30; width: min(380px, 44%); overflow: auto; box-sizing: border-box; padding: 12px 14px 16px; background: var(--bn-surface); border-left: 1px solid var(--bn-border); box-shadow: -8px 0 24px rgba(0, 0, 0, .18); font-size: 13px; }
+.st-bins { --br-panel: min(380px, 44%); }
+.st-bins .bn-mapwrap.bn-br-docked > :is(.st-canvas2, .bn-yamori) { right: var(--br-panel); width: auto !important; }
+.st-bins .bn-branch-panel { position: absolute; top: 0; right: 0; bottom: var(--tl-river, 0px); z-index: 30; width: var(--br-panel); overflow: auto; box-sizing: border-box; padding: 12px 14px 16px; background: var(--bn-surface); border-left: 1px solid var(--bn-border); box-shadow: -8px 0 24px rgba(0, 0, 0, .18); font-size: 13px; }
 .st-bins .bn-branch-panel[hidden] { display: none; }
+.st-bins .bn-mapwrap.bn-br-docked .bn-tl-card { display: none; }
+.st-bins .bn-branch-panel .bn-branch-bar { margin: 0 0 10px; padding: 0 0 10px; border: 0; border-bottom: 1px solid var(--bn-hair); border-radius: 0; background: transparent; }
+/* Compare's panel, like the map's panel, goes under the map in a narrow pane. */
+@container (max-width: 760px) {
+  .st-bins { --br-panel: 0px; }
+  .st-bins .bn-mapwrap.bn-br-docked > :is(.st-canvas2, .bn-yamori) { bottom: calc(var(--tl-river, 0px) + (100% - var(--tl-river, 0px)) * .45); }
+  .st-bins .bn-branch-panel { top: auto; left: 0; right: 0; width: auto; height: calc((100% - var(--tl-river, 0px)) * .45); border-left: 0; border-top: 1px solid var(--bn-border); box-shadow: 0 -8px 24px rgba(0, 0, 0, .18); }
+}
+.st-bins .bn-top .bn-toolbar { flex: 1 1 420px; min-width: 0; padding: 0; margin-left: auto; flex-wrap: nowrap; }
+.st-bins .bn-top .bn-searchwrap { flex: 1 1 280px; min-width: 150px; max-width: 560px; }
+.st-bins .bn-rules-pill { flex: none; border-radius: 999px; padding-inline: 12px; white-space: nowrap; }
+/* The top bar scales: the path stays on one line (the parts between shrink to an ellipsis,
+   with the full name on hover; System and where you are stay readable), and the search and
+   tools go under it when the pane is too narrow for both, instead of squeezing the path. */
+.st-bins .bn-top { flex-wrap: wrap; row-gap: 6px; }
+.st-bins .bn-top > :is(.bn-icon-btn, .bn-headbranch, .bn-top-actions) { flex: none; }
+.st-bins .bn-top-actions { white-space: nowrap; }
+.st-bins .bn-crumbs { flex: 1 1 auto; min-width: 0; max-width: calc(100% - 130px); flex-wrap: nowrap; overflow: hidden; white-space: nowrap; overflow-wrap: normal; }
+.st-bins .bn-top .bn-toolbar-actions { flex: none; flex-wrap: nowrap; }
+.st-bins .bn-crumbs > :is(button, .now) { flex: 0 1 auto; min-width: 3.5ch; max-width: 24ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st-bins .bn-crumbs > button:first-child { flex-shrink: 0; max-width: none; }
+.st-bins .bn-crumbs > .now { flex-shrink: .2; max-width: 36ch; }
+.st-bins .bn-crumbs > .bn-sep { flex: none; }
+@container (max-width: 760px) { .st-bins .bn-rules-pill .bn-pill-label { display: none; } .st-bins .bn-rules-pill { padding-inline: 9px; } .st-bins .bn-top .bn-toolbar { flex-basis: 300px; } }
+.st-bins .bn-toolbar .bn-btn[hidden] { display: none; }
+.st-bins .bn-menu-item .bn-kicker { color: var(--bn-muted); }
 .st-bins .bn-bp-job { margin: 4px 0 8px; }
 .st-bins .bn-bp-job > summary { display: flex; align-items: baseline; gap: 8px; cursor: pointer; padding: 4px 0; }
 .st-bins .bn-bp-stage { display: flex; flex-direction: column; margin: 2px 0 6px 10px; padding-left: 10px; border-left: 1px solid var(--bn-hair); }
@@ -188,6 +539,9 @@ body.vscode-high-contrast .st-bins, body.vscode-high-contrast-light .st-bins { -
 .st-bins .bn-bp-commit code { font: 11.5px var(--bn-mono); color: var(--bn-muted); }
 .st-bins .bn-bp-commit.on { box-shadow: inset 3px 0 0 var(--bn-focus); background: var(--bn-surface-2); }
 .st-bins .bn-bp-hint { margin: 0 0 4px; font-size: 12px; }
+.st-bins .bn-bp-facts { margin: -2px 0 8px; font-size: 12px; overflow-wrap: anywhere; }
+.st-bins .bn-bp-other { margin-top: 10px; }
+.st-bins .bn-bp-other > summary { cursor: pointer; }
 .st-bins .bn-section.br-sec { box-shadow: inset 3px 0 0 var(--br-changed-c); padding-left: 10px; }
 .st-bins .bn-br-note { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 2px 0 6px; font-size: 12px; color: var(--br-changed-c); }
 .st-bins .bn-br-note code { font: 11.5px var(--bn-mono); }
@@ -196,6 +550,10 @@ body.vscode-high-contrast .st-bins, body.vscode-high-contrast-light .st-bins { -
 .st-bins .bn-bin.br-mark::after { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 3px; background: var(--br-c); pointer-events: none; }
 .st-bins .bn-bin.br-new { --br-c: var(--br-new-c); } .st-bins .bn-bin.br-changed { --br-c: var(--br-changed-c); }
 .st-bins .bn-badge.br-new, .st-bins .bn-badge.br-changed { display: inline-flex; align-items: center; gap: 4px; }
+@container (max-width: 640px) {
+  .st-bins .bn-mapwrap { --br-panel: 100%; }
+  .st-bins .bn-mapwrap.bn-br-docked > :is(.st-canvas2, .bn-yamori) { right: 0; }
+}
 .st-bins .bn-br-icon { flex: none; }
 .st-bins .bn-bin.br-dim { opacity: .5; }
 .st-bins .bn-bin.br-dim:hover, .st-bins .bn-bin.br-dim:focus-visible { opacity: 1; }
@@ -257,6 +615,7 @@ body.vscode-high-contrast .st-bins, body.vscode-high-contrast-light .st-bins { -
 @keyframes bn-in { from { opacity: 0; transform: scale(.985); } to { opacity: 1; transform: none; } }
 .st-bins .bn-links { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; color: var(--bn-faint); }
 .st-bins .bn-links path.bn-flow { fill: none; stroke: var(--bn-faint); stroke-width: 1.6; opacity: .8; }
+.st-bins .bn-links path.bn-order { stroke-dasharray: 4 5; }
 .st-bins .bn-links path.bn-flow.pend { stroke: var(--bn-changed); opacity: 1; }
 .st-bins .bn-bin.dragging { cursor: grabbing; z-index: 9; box-shadow: 0 18px 40px rgba(0, 0, 0, .35); transition: none; }
 .st-bins .bn-bin.swap-target { box-shadow: 0 0 0 1px var(--bn-focus); }
@@ -273,10 +632,21 @@ body.vscode-high-contrast .st-bins, body.vscode-high-contrast-light .st-bins { -
 .st-bins .bn-section h3 { margin: 0 0 6px; font-size: 12.5px; font-weight: 650; }
 .st-bins .bn-link { background: none; border: 0; padding: 0; color: var(--bn-link); cursor: pointer; font-weight: inherit; font-size: inherit; text-align: left; }
 .st-bins .bn-pline { display: flex; gap: 10px; width: 100%; text-align: left; background: none; border: 0; border-radius: 2px; padding: 0 6px; font: 12.5px/19.5px var(--bn-mono); color: var(--bn-ink); cursor: pointer; white-space: pre-wrap; }
-.st-bins .bn-pline:hover { background: var(--bn-surface-2); }
+.st-bins .bn-pline[data-bins] { transition: background-color .16s ease-out, box-shadow .16s ease-out; }
+.st-bins .bn-pline[data-bins]:hover { background: var(--bn-surface-2); box-shadow: inset 2px 0 var(--bn-link); }
+.st-bins .bn-pline[data-bins]:hover .bn-source-line { color: var(--bn-link); transform: translateX(2px); }
+.st-bins .bn-pline:not([data-bins]) { cursor: default; }
 .st-bins .bn-pline.note { color: var(--bn-muted); }
 .st-bins .bn-pline.here { background: var(--bn-here-bg); box-shadow: inset 2px 0 0 var(--bn-focus); }
 .st-bins .bn-num { flex: none; width: 2.2em; text-align: right; color: var(--bn-faint); user-select: none; }
+.st-bins .bn-pline .bn-code { min-width: 0; overflow-wrap: anywhere; }
+.st-bins .bn-pline .bn-source-line { align-self: start; border: 0; border-radius: 3px; background: none; color: var(--bn-muted); padding: 0; cursor: pointer; transition: color .16s ease-out, transform .16s ease-out; }
+.st-bins .bn-pline .bn-source-line:hover { color: var(--bn-link); text-decoration: underline; }
+.st-bins .bn-pline.source-selected { background: var(--bn-here-bg); }
+.st-bins .bn-source-line[aria-pressed="true"] { font-weight: 650; color: var(--bn-link); }
+.st-bins .bn-reference-name { display: inline; width: auto; max-width: 100%; border: 0; border-radius: 3px; background: transparent; color: var(--bn-link); padding: 0 1px; cursor: pointer; overflow-wrap: anywhere; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: .2em; transition: background-color .16s ease-out; }
+.st-bins .bn-reference-name:hover, .st-bins .bn-reference-name[aria-pressed="true"] { background: var(--bn-here-bg); }
+
 .st-bins .bn-muted { color: var(--bn-muted); font-size: 12.5px; margin: 12px 0 10px; }
 .st-bins .bn-bin.bn-dim { opacity: .4; }
 body.vscode-high-contrast .st-bins .bn-bin.bn-dim { opacity: .5; background-image: repeating-linear-gradient(135deg, transparent 0 6px, color-mix(in srgb, var(--bn-ink) 18%, transparent) 6px 7px); }
@@ -320,6 +690,10 @@ body.vscode-high-contrast .st-bins .bn-bin.bn-dim { opacity: .5; background-imag
 .st-bins .bn-list ul { list-style: none; margin: 0; padding: 0 0 0 20px; }
 .st-bins .bn-list > ul { padding: 0; }
 .st-bins .bn-list li { margin: 2px 0; }
+.st-bins .bn-learning ol { list-style: none; margin: 0; padding: 0; }
+.st-bins .bn-learning li { padding: 6px 0; border-bottom: 1px solid var(--bn-hair); }
+.st-bins .bn-learning li small { display: block; color: var(--bn-muted); }
+.st-bins .bn-learning summary { cursor: pointer; margin-block: 8px; }
 .st-bins .bn-health { padding: 24px clamp(14px, 4cqi, 40px) 36px; }
 .st-bins .bn-health > * { max-width: 980px; margin-inline: auto; }
 .st-bins .bn-hintro { padding-bottom: 20px; }
@@ -333,12 +707,11 @@ body.vscode-high-contrast .st-bins .bn-bin.bn-dim { opacity: .5; background-imag
 .st-bins .bn-hopen { margin-left: auto; color: var(--bn-link); }
 .st-bins .bn-hscore { font-weight: 650; font-variant-numeric: tabular-nums; border-radius: 999px; background: color-mix(in oklch, currentColor 11%, transparent); padding: 3px 9px; font-size: 12px; white-space: nowrap; }
 .st-bins .h-good { color: var(--bn-add); } .st-bins .h-fair { color: var(--bn-stale); } .st-bins .h-poor { color: var(--bn-danger); }
-.st-bins .bn-hmetrics { background: var(--bn-chrome); border: 1px solid var(--bn-hair); border-radius: var(--bn-r-lg); padding: 0 12px; }
 .st-bins .bn-hrow { display: grid; grid-template-columns: minmax(120px, 155px) minmax(48px, 1fr) 5ch minmax(0, 2.8fr); align-items: center; column-gap: 10px; padding: 8px 0; font-size: 12.5px; }
 .st-bins .bn-hrow + .bn-hrow { border-top: 1px solid var(--bn-hair); }
 .st-bins .bn-hlabel { font-weight: 570; }
 .st-bins .bn-hbar { height: 5px; border-radius: 999px; background: var(--bn-border); overflow: hidden; }
-.st-bins .bn-hbar > span { display: block; height: 100%; background: currentColor; border-radius: inherit; }
+.st-bins .bn-hbar > span { display: block; width: 0; height: 100%; background: currentColor; border-radius: inherit; }
 .st-bins .bn-hval { font-variant-numeric: tabular-nums; font-weight: 650; text-align: right; }
 .st-bins .bn-hdetail { color: var(--bn-muted); overflow-wrap: anywhere; }
 .st-bins .bn-hgaps { display: grid; justify-items: start; gap: 8px; margin: 12px 0; }
@@ -565,12 +938,11 @@ body.vscode-high-contrast .st-bins .bn-bin.sibling { opacity: .5; }
 @keyframes bn-agent-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .72; } }
 .st-bins .bn-agent-mark { flex: none; margin-left: 8px; font-size: 10.5px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--bn-focus); }
 .st-bins .bn-agent-word { position: absolute; top: 12px; right: 16px; z-index: 6; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--bn-muted); pointer-events: none; }
-.st-bins .bn-agent-strip { position: absolute; left: 0; right: 0; bottom: 0; z-index: 6; display: grid; grid-template-columns: 1fr auto; gap: 4px 24px; padding: 10px 18px 12px; background: var(--bn-surface); border-top: 1px solid var(--bn-border); font-size: 12.5px; line-height: 1.45; transform: translateY(0); opacity: 1; transition: transform 280ms cubic-bezier(.25,.46,.45,.94), opacity 280ms cubic-bezier(.25,.46,.45,.94); }
+.st-bins .bn-agent-strip { position: absolute; z-index: 7; box-sizing: border-box; display: grid; grid-template-columns: 1fr auto; gap: 4px 18px; padding: 10px 14px 11px; background: var(--bn-surface); border: 1px solid var(--bn-border); border-radius: 8px; box-shadow: var(--bn-shadow); font-size: 12.5px; line-height: 1.45; }
 .st-bins .bn-agent-strip[hidden] { display: none; }
-.st-bins .bn-agent-strip.leaving, .st-bins .bn-agent-strip.entering { transform: translateY(100%); opacity: 0; }
 .st-bins .bn-ag-main { display: flex; gap: 12px; align-items: flex-start; min-width: 0; }
 .st-bins .bn-ag-scene { flex: none; display: flex; align-items: center; justify-content: center; gap: 1px; width: 48px; height: 34px; border: 1px solid var(--bn-border); border-radius: 6px; background: var(--bn-page); }
-.st-bins .bn-ag-gecko { width: 22px; height: 22px; image-rendering: pixelated; }
+.st-bins .bn-ag-gecko { width: 22px; height: 16px; image-rendering: pixelated; }
 .st-bins .bn-ag-prop { min-width: 12px; text-align: center; font: 600 13px/1 system-ui, sans-serif; color: var(--bn-focus); }
 .st-bins .bn-ag-scene[data-stage="read"] .bn-ag-gecko { animation: bn-gecko-read 1.3s steps(3, end) infinite; }
 .st-bins .bn-ag-scene[data-stage="think"] .bn-ag-prop { animation: bn-gecko-think 1.25s steps(3, end) infinite; }
@@ -598,10 +970,8 @@ body.vscode-high-contrast .st-bins .bn-bin.sibling { opacity: .5; }
 .st-bins .bn-ag-ticks i.on { background: var(--bn-muted); }
 .st-bins .bn-ag-skipped { font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--bn-muted); }
 .st-bins.bn-still .bn-bin.agent-working, .st-bins.bn-still .bn-ag-steps li.fresh { animation: none; opacity: 1; }
-.st-bins.bn-still .bn-agent-strip { transition: none; }
 /* Questions from the local agent (it watches changes, stale notes and the plan): a small
-   stack of at most three, newest on top, flowing in word by word; a light line flows
-   along each card in its job's colour. Click a question to fly to its place. Quiet when
+   stack of at most three, newest on top, flowing in word by word. Click a question to fly to its place. Quiet when
    there are none; still with reduced motion. */
 .st-bins .bn-asks { position: absolute; top: 8px; right: 14px; z-index: 7; width: min(360px, calc(100% - 28px)); display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
 .st-bins .bn-asks[hidden] { display: none; }
@@ -615,29 +985,22 @@ body.vscode-high-contrast .st-bins .bn-bin.sibling { opacity: .5; }
 .st-bins .bn-asks-pill[aria-expanded="true"] { border-color: var(--bn-link); }
 .st-bins .bn-asks-head { display: flex; align-items: center; gap: 6px; font-size: 10.5px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--bn-muted); }
 .st-bins .bn-asks-head img { width: 15px; height: 15px; image-rendering: pixelated; }
-.st-bins .bn-ask { --hue: 230; --accent: light-dark(oklch(50% .13 var(--hue)), oklch(78% .11 var(--hue))); position: relative; overflow: hidden; pointer-events: auto; display: grid; grid-template-columns: auto 1fr; gap: 4px 10px; align-items: start; padding: 11px 13px 10px; border-radius: 10px; border: 1px solid color-mix(in oklch, var(--accent) 28%, var(--bn-border)); background: color-mix(in oklch, var(--accent) 7%, var(--bn-surface)); box-shadow: 0 10px 28px rgba(0, 0, 0, .22); transition: transform .3s cubic-bezier(.2, .8, .2, 1), opacity .3s ease-out; }
-.st-bins .bn-ask::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 2px; background: linear-gradient(90deg, transparent 0%, var(--accent) 45%, color-mix(in oklch, var(--accent) 30%, white) 55%, transparent 100%); background-size: 220% 100%; opacity: .75; animation: bn-ask-flow 5.5s linear infinite; }
-.st-bins .bn-ask + .bn-ask { transform: scale(.975); opacity: .86; }
-.st-bins .bn-ask + .bn-ask + .bn-ask { transform: scale(.95); opacity: .72; }
-.st-bins .bn-ask:hover, .st-bins .bn-ask:focus-within { transform: none; opacity: 1; }
-.st-bins .bn-ask-mark { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font: 700 13px/1 system-ui, sans-serif; color: var(--bn-page); background: radial-gradient(circle at 35% 30%, color-mix(in oklch, var(--accent) 55%, white), var(--accent)); animation: bn-ask-bob 3.2s ease-in-out infinite; }
-.st-bins .bn-ask-text { grid-column: 2; background: none; border: 0; padding: 0; text-align: left; font: inherit; font-size: 13px; line-height: 1.45; color: var(--bn-ink); cursor: pointer; }
+.st-bins .bn-ask { --hue: 230; --accent: light-dark(oklch(50% .13 var(--hue)), oklch(78% .11 var(--hue))); position: relative; overflow: hidden; pointer-events: auto; display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; align-items: start; padding: 12px; border-radius: 10px; border: 1px solid color-mix(in oklch, var(--accent) 28%, var(--bn-border)); background: color-mix(in oklch, var(--accent) 7%, var(--bn-surface)); box-shadow: 0 4px 14px rgba(0, 0, 0, .16); }
+.st-bins .bn-ask-text { background: none; border: 0; padding: 0; text-align: left; font: inherit; font-size: 13px; line-height: 1.45; color: var(--bn-ink); cursor: pointer; }
 .st-bins .bn-ask-text:hover { color: var(--accent); }
 .st-bins .bn-ask .bn-w { display: inline-block; white-space: pre; }
 .st-bins .bn-ask.flowing .bn-w { animation: bn-ask-word 460ms cubic-bezier(.2, .8, .2, 1) both; animation-delay: calc(var(--i) * 42ms + 140ms); }
 .st-bins .bn-ask.new { animation: bn-ask-in 560ms cubic-bezier(.2, .8, .2, 1) both; }
 .st-bins .bn-ask.leaving { animation: bn-ask-out 340ms cubic-bezier(.4, 0, .6, 1) both; }
-.st-bins .bn-ask-where { grid-column: 2; font-size: 11px; color: var(--bn-muted); }
-.st-bins .bn-ask-acts { grid-column: 2; display: flex; gap: 6px; margin-top: 4px; max-height: 0; opacity: 0; overflow: hidden; transition: max-height .25s ease-out, opacity .2s ease-out; }
+.st-bins .bn-ask-where { font-size: 11px; color: var(--bn-muted); }
+.st-bins .bn-ask-acts { display: flex; gap: 6px; margin-top: 4px; max-height: 0; opacity: 0; overflow: hidden; transition: max-height .25s ease-out, opacity .2s ease-out; }
 .st-bins .bn-ask:hover .bn-ask-acts, .st-bins .bn-ask:focus-within .bn-ask-acts { max-height: 40px; opacity: 1; }
 .st-bins .bn-ask-acts button { background: none; border: 1px solid color-mix(in oklch, var(--accent) 35%, var(--bn-border)); border-radius: 999px; padding: 3px 10px; font: inherit; font-size: 11.5px; color: var(--bn-ink); cursor: pointer; }
 .st-bins .bn-ask-acts button:hover { background: color-mix(in oklch, var(--accent) 16%, transparent); }
 @keyframes bn-ask-in { from { opacity: 0; transform: translateY(18px) scale(.96); filter: blur(6px); } to { opacity: 1; transform: none; filter: none; } }
 @keyframes bn-ask-out { to { opacity: 0; transform: translateX(28px) scale(.97); filter: blur(4px); } }
 @keyframes bn-ask-word { from { opacity: 0; transform: translateY(7px); filter: blur(3px); } to { opacity: 1; transform: none; filter: none; } }
-@keyframes bn-ask-flow { from { background-position: 120% 0; } to { background-position: -120% 0; } }
-@keyframes bn-ask-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-2px); } }
-.st-bins.bn-still .bn-ask, .st-bins.bn-still .bn-ask::before, .st-bins.bn-still .bn-ask-mark, .st-bins.bn-still .bn-ask .bn-w { animation: none; filter: none; }
+.st-bins.bn-still .bn-ask, .st-bins.bn-still .bn-ask .bn-w { animation: none; filter: none; }
 /* Map surfaces and semantic states */
 .st-bins .bn-bin { border-radius: var(--bn-r-lg); padding: 10px 12px; gap: 4px; box-shadow: var(--bn-shadow); }
 .st-bins .bn-bin.hued, .st-bins .bn-sheet.hued { background: var(--bn-surface); border-color: var(--bn-border); }
@@ -695,9 +1058,8 @@ body.vscode-high-contrast .st-bins .bn-bin.sibling { opacity: .4; }
 @container (max-width: 470px) {
   .st-bins .bn-top, .st-bins .bn-toolbar { gap: 5px; }
   .st-bins .bn-toolbar-actions { margin-left: 0; }
-  .st-bins .bn-modes .bn-btn svg, .st-bins .bn-toolbar-actions .bn-btn svg { display: none; }
+  .st-bins .bn-modes .bn-btn svg { display: none; }
   .st-bins .bn-top { flex-wrap: wrap; }
-  .st-bins .bn-branch-panel { width: min(100%, 335px); }
   .st-bins .bn-legend-body { right: auto; left: 0; }
   .st-bins .bn-hopen { margin-left: 0; }
 }
@@ -725,11 +1087,11 @@ function createBinsView(env) {
   const ENTER_MS = 280;
   // What the view knows (map/* replies) and where it is. path: the bins entered, from
   // the system down: { key, kind, title, part?, stage?, position?, members? }.
-  const data = { rev: undefined, parts: undefined, sys: {}, steps: {}, step: {}, changes: {}, layers: {}, assets: {}, health: undefined, branches: undefined, branch: undefined, here: undefined, plan: undefined, planSig: undefined };
+  const data = { rev: undefined, parts: undefined, sys: {}, steps: {}, step: {}, changes: {}, layers: {}, assets: {}, inputPaths: {}, health: undefined, branches: undefined, branch: undefined, here: undefined, plan: undefined, planSig: undefined };
   const stepKey = value => value.part + '|' + value.stage + '|' + value.position;
   // Decisions taken here: id → { status, part, stage, rev } (counted out until the replies catch up),
   // what was asked, notes being written, and the bins an approval left "changed".
-  // Files whose pseudocode is being written (Describe): file → { since, phase, words, error }.
+  // Track progress by function. File-wide updates from Read still use the file alone.
   const describing = new Map();
   const decisions = { taken: new Map(), asked: new Set(), drafts: {}, recent: new Set(), said: [] };
   const ui = { showPlan: true, planned: new Map(), search: { q: '', hits: [], at: 0, counts: new Map() }, changedOnly: false, flash: new Set(), pendingSeen: undefined, path: [], frame: undefined, animating: false, semanticAt: 0, landed: false, focusKey: undefined, press: undefined, nodes: new Map(), drag: undefined, draws: 0, layout: {} };
@@ -741,7 +1103,7 @@ function createBinsView(env) {
   let seq = 1000000;
   const latest = {}, inflight = {};
   const keyOf = (kind, value = {}) => kind + '|' + [value.part, value.stage, value.position].filter(item => item !== undefined && item !== null).join('|');
-  const have = (kind, value) => { const hit = kind === 'parts' ? data.parts : kind === 'system' ? data.sys[value.part] : kind === 'steps' ? data.steps[value.part] : kind === 'step' ? data.step[stepKey(value)] : kind === 'changes' ? data.changes[value.part] : kind === 'layers' ? data.layers[value.part] : kind === 'assets' ? data.assets[value.part] : kind === 'health' ? data.health : kind === 'branches' ? data.branches : undefined; return hit && (data.rev === undefined || hit.rev === data.rev) ? hit : undefined; };
+  const have = (kind, value) => { const hit = kind === 'parts' ? data.parts : kind === 'system' ? data.sys[value.part] : kind === 'steps' ? data.steps[value.part] : kind === 'step' ? data.step[stepKey(value)] : kind === 'changes' ? data.changes[value.part] : kind === 'layers' ? data.layers[value.part] : kind === 'assets' ? data.assets[value.part] : kind === 'inputPaths' ? data.inputPaths[value.part] : kind === 'health' ? data.health : kind === 'branches' ? data.branches : undefined; return hit && (data.rev === undefined || hit.rev === data.rev) ? hit : undefined; };
   function want(kind, value = {}) {
     const key = keyOf(kind, value);
     if (have(kind, value) || (key in inflight && inflight[key] === data.rev)) return;
@@ -753,26 +1115,40 @@ function createBinsView(env) {
   const icon = (path, size = 16) => env.s('svg', { width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': 1.7, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true', focusable: 'false' }, env.s('path', { d: path }));
   const tool = (action, label, path, attrs = {}) => h('button', { type: 'button', class: 'bn-btn', data: { bins: action }, ...attrs }, path ? icon(path) : undefined, label);
   const crumbs = h('nav', { class: 'bn-crumbs', 'aria-label': 'Location' });
+  // The branch checked out: the map (and its history) is of this branch.
+  const headChip = h('span', { class: 'bn-headbranch', role: 'status', hidden: true });
   const notices = h('div', { class: 'bn-notices' });
   const back = tool('back', '', 'M14 6l-6 6 6 6', { class: 'bn-btn bn-icon-btn', 'aria-label': 'Back', title: 'Back one level (Esc)' });
-  const mapButton = tool('map', 'Map', 'M4 5h6v5H4z M14 14h6v5h-6z M7 10v6h7', { 'aria-pressed': 'true', 'aria-controls': 'bn-map-canvas' });
+  // One screen (v8 U1): no view tabs. The list and Map health open from the search box's
+  // menu; while one shows, Map brings the map back.
+  const mapButton = tool('map', 'Map', 'M14 6l-6 6 6 6', { 'aria-pressed': 'true', 'aria-controls': 'bn-map-canvas', title: 'Back to the map' });
+  mapButton.hidden = true;
   const listButton = tool('list', 'List', 'M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01', { 'aria-pressed': 'false', 'aria-controls': 'bn-map-list', title: 'Browse jobs, stages and steps (L)' });
   const healthButton = tool('health', 'Map health', 'M3 12h4l3-7 4 14 3-7h4', { 'aria-pressed': 'false', 'aria-controls': 'bn-map-health' });
-  const changed = tool('changed', 'What changed', 'M4 7h16M7 12h10M10 17h4', { 'aria-pressed': 'false', title: 'Highlight bins with pending changes' });
+  // The gear: settings (Yamori history, your agents, your learning trail).
+  const agentsButton = tool('agentsToggle', '', 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z', { class: 'bn-btn bn-icon-btn bn-gear', 'aria-label': 'Settings', title: 'Settings: Yamori history, your agents, your learning trail', 'aria-expanded': 'false', 'aria-haspopup': 'dialog', 'aria-controls': 'bn-agents-panel' });
+  // The rules your agents follow here, for the whole repo (the panel's rules view).
+  const rulesPill = tool('rules', h('span', { class: 'bn-pill-label' }, 'Rules for agents'), 'M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6z', { class: 'bn-btn bn-rules-pill', 'aria-label': 'Rules for agents', 'aria-pressed': 'false', 'aria-controls': 'bn-side', title: 'The rules your agents follow in this project' });
+  const agentsClose = tool('agentsClose', '', 'M6 6l12 12M18 6L6 18', { class: 'bn-btn bn-icon-btn', 'aria-label': 'Close agents' });
+  const agentsRefresh = tool('agentsRefresh', 'Refresh', undefined, { class: 'bn-btn sm' });
+  const agentsBody = h('div', { class: 'bn-agents-body' });
+  const agentsPanel = h('section', { id: 'bn-agents-panel', class: 'bn-agents-panel', role: 'dialog', 'aria-labelledby': 'bn-agents-heading' },
+    h('header', { class: 'bn-agents-header' }, h('h2', { id: 'bn-agents-heading' }, 'Settings'), h('div', { class: 'bn-actions' }, agentsRefresh, agentsClose)), agentsBody);
+  agentsPanel.hidden = true;
+  // Compare is the river of another branch: its chip in the river's label opens this list.
   const branchButton = tool('branchMenu', 'Compare', undefined, { 'aria-expanded': 'false', 'aria-haspopup': 'dialog', 'aria-controls': 'bn-branch-menu', title: 'Compare a branch or pull request' });
   const branchMenu = h('div', { id: 'bn-branch-menu', class: 'bn-branch-menu', role: 'dialog', 'aria-label': 'Compare a branch', hidden: true });
+  let branchList;
   const branchBar = h('div', { class: 'bn-branch-bar', 'aria-label': 'Branch comparison', hidden: true });
   const branchCard = h('div', { class: 'bn-file-card bn-branch-card', role: 'tooltip', hidden: true });
   const branchPanel = h('aside', { class: 'bn-branch-panel', 'aria-label': 'What the branch changes', hidden: true });
   const reset = tool('reset', '', 'M4 11a8 8 0 1 1 2 6M4 5v6h6', { class: 'bn-btn bn-icon-btn', 'aria-label': 'Reset layout', title: 'Reset saved bin positions' });
-  const search = h('input', { id: 'st-map-search', class: 'bn-search', type: 'search', role: 'combobox', placeholder: 'Find jobs, stages or steps', 'aria-label': 'Find a job, stage, or step', 'aria-autocomplete': 'list', 'aria-expanded': 'false', 'aria-controls': 'bn-map-results', autocomplete: 'off', spellcheck: 'false' });
+  const search = h('input', { id: 'st-map-search', class: 'bn-search', type: 'search', role: 'combobox', placeholder: 'Find a part or a change', 'aria-label': 'Find a part or a change; the list, Map health and suggestions are here too', 'aria-autocomplete': 'list', 'aria-expanded': 'false', 'aria-controls': 'bn-map-results', autocomplete: 'off', spellcheck: 'false' });
   const results = h('div', { id: 'bn-map-results', class: 'bn-results', role: 'listbox', 'aria-label': 'Matches', hidden: true });
   const counter = h('span', { class: 'bn-counter bn-live', 'aria-live': 'polite' });
   const searchKey = h('kbd', { class: 'bn-search-key', 'aria-hidden': 'true' }, '/');
   const searchWrap = h('div', { class: 'bn-searchwrap' }, icon('M21 21l-5-5M18 11a7 7 0 1 1-14 0 7 7 0 0 1 14 0z'), search, searchKey, counter, results);
-  const modes = h('div', { class: 'bn-modes', role: 'group', 'aria-label': 'View' }, mapButton, listButton, healthButton);
-  const actions = h('div', { class: 'bn-toolbar-actions' }, changed, branchButton, branchMenu);
-  const toolbar = h('div', { class: 'bn-toolbar', 'aria-label': 'Map tools' }, modes, searchWrap, actions);
+  const toolbar = h('div', { class: 'bn-toolbar', 'aria-label': 'Map tools' }, mapButton, searchWrap, h('div', { class: 'bn-toolbar-actions' }, rulesPill, agentsButton));
   const legendNew = h('span', { hidden: true }, h('i', { class: 'bn-lg br-new' }), 'New in branch');
   const legendEdited = h('span', { hidden: true }, h('i', { class: 'bn-lg br-changed' }), 'Edited in branch');
   const legend = h('details', { class: 'bn-legend' }, h('summary', { title: 'Symbols and keyboard shortcuts' }, 'Map key'),
@@ -782,6 +1158,7 @@ function createBinsView(env) {
       h('span', {}, h('i', { class: 'bn-lg stale' }), 'Needs update'),
       h('span', {}, h('i', { class: 'bn-lg plan' }), 'Will change (plan)'),
       legendNew, legendEdited,
+      h('span', {}, 'Dashed connectors follow the displayed order. A run can skip or revisit stages.'),
       h('p', {}, 'Drag bins to move them. Drag the canvas or use arrow keys to pan. Use + and − to zoom.')));
   const where = h('span', { class: 'bn-where' });
   const zoomLevel = h('span', { class: 'bn-zoom-value' }, '100%');
@@ -789,10 +1166,16 @@ function createBinsView(env) {
     tool('zoomOut', '', 'M5 12h14', { class: 'bn-btn bn-icon-btn', 'aria-label': 'Zoom out', title: 'Zoom out (−)' }), zoomLevel,
     tool('zoomIn', '', 'M5 12h14M12 5v14', { class: 'bn-btn bn-icon-btn', 'aria-label': 'Zoom in', title: 'Zoom in (+)' }),
     tool('fit', 'Fit', 'M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5', { title: 'Fit the current level (0)' }), reset);
-  const status = h('div', { class: 'bn-status' }, where, h('div', { class: 'bn-status-tools' }, legend, zoom));
+  const suggestions = tool('suggestions', 'Suggestions', 'M4 18c6 0 2-12 10-12h5m-4-4 4 4-4 4', {
+    class: 'bn-btn bn-suggestions', 'aria-controls': 'bn-guide', 'aria-expanded': 'false', title: 'Show a suggestion for this part of the map',
+  });
+  const prediction = h('aside', { id: 'bn-guide', tabindex: '-1', class: 'bn-prediction', 'aria-label': 'Yamori guide', hidden: true });
+  prediction.hidden = true;
+  const status = h('div', { class: 'bn-status' }, h('div', { class: 'bn-status-context' }, where), h('div', { class: 'bn-status-tools' }, legend, zoom));
   const live = h('div', { class: 'bn-live', role: 'status', 'aria-live': 'polite' });
   // The card of an open file box (files around a job or stage), over the canvas.
   const fileCard = h('div', { class: 'bn-file-card', role: 'dialog', 'aria-label': 'File details', hidden: true });
+  // A tap on the empty map: with the timeline filtered, it shows every change again.
   const canvas = createCanvas({ h, s: env.s, html: true, label: 'Map of the system', minZoom: 0.15, maxZoom: 8, reducedMotion, onView, onTap: () => { if (!closeFile()) goBack(); }, onDrag, onDrop });
   canvas.el.id = 'bn-map-canvas';
   canvas.onFit = () => {
@@ -818,15 +1201,114 @@ function createBinsView(env) {
   const planBox = h('div', { class: 'bn-planview', role: 'region', 'aria-label': 'The plan', hidden: true });
   // The local agent's corner word and strip: in the DOM only while it works (§6).
   const agentWord = h('div', { class: 'bn-agent-word', 'aria-hidden': 'true', hidden: true });
-  const agentStrip = h('div', { class: 'bn-agent-strip', role: 'status', 'aria-live': 'polite', 'aria-label': 'Local agent', hidden: true });
+  const agentStrip = h('div', { class: 'bn-agent-strip', role: 'status', 'aria-live': 'polite', 'aria-label': 'Yamori', hidden: true });
+  const noteCount = h('span', { class: 'bn-yamori-count', 'aria-hidden': 'true' });
+  const geckoSprite = h('span', { class: 'bn-yamori-gecko', 'aria-hidden': 'true' });
+  const gecko = h('button', { type: 'button', class: 'bn-btn', data: { bins: 'yamoriToggle' }, 'aria-label': 'Yamori’s canvas notes', 'aria-controls': 'bn-yamori-pin', 'aria-expanded': 'false' },
+    geckoSprite, 'Yamori', noteCount);
+  const travellingSprite = h('span', { class: 'bn-yamori-gecko' });
+  const traveller = h('span', { class: 'bn-yamori-traveller', 'aria-hidden': 'true', hidden: true }, travellingSprite);
+  traveller.hidden = true;
+  const noteEdge = env.s('path', { class: 'bn-yamori-edge', hidden: true });
+  const trailPath = env.s('path', {}), trailDot = env.s('circle', { r: 3.5 });
+  const noteTrail = env.s('svg', { class: 'bn-yamori-trail', 'aria-hidden': 'true', hidden: true }, noteEdge, trailPath, trailDot);
+  const notePin = h('aside', { id: 'bn-yamori-pin', class: 'bn-yamori-pin', 'aria-label': 'Yamori’s canvas note', tabindex: '-1', hidden: true });
+  const guide = { seen: new Set() };
+  let trail = { version: -1, visits: [] };
+  const familiarity = new Map();
+  const memoryKey = (part, stage, file, symbol) => JSON.stringify([part, stage, file, symbol]);
+  function acceptTrail(next) {
+    if (!next || !Array.isArray(next.visits) || next.version <= trail.version) return;
+    trail = next;
+    familiarity.clear();
+    for (const v of trail.visits) if (v.symbol) {
+      const key = memoryKey(v.part, v.stage, v.file, v.symbol);
+      familiarity.set(key, v.understood || familiarity.get(key) || false);
+    }
+  }
+  function trailPlace() {
+    const path = ui.path.filter(node => node.kind !== 'file'), node = path.at(-1);
+    if (!node || !['stage', 'step'].includes(node.kind)) return;
+    const step = node.kind === 'step';
+    return { part: node.part, stage: node.stage, path: path.map(n => n.key),
+      ...(step ? { symbol: node.symbol || node.title, file: node.file, position: node.position } : {}) };
+  }
+  const understoodHere = place => !!place?.symbol && trail.visits.some(v => v.understood &&
+    v.part === place.part && v.stage === place.stage && v.path.at(-1) === place.path.at(-1));
+  function trackLearning(action) {
+    const place = trailPlace();
+    if (!data.parts?.canRemember || !place) return;
+    send('map/learning', { ...place, action, req: ++seq, ...(action === 'mark' ? { understood: !understoodHere(place) } : {}) });
+  }
+  function learningSection() {
+    const rows = trail.visits.map((v, index) => h('li', {}, h('button', { type: 'button', class: 'bn-link', data: { bins: 'learningOpen', index } },
+      v.symbol ? spokenName(v.symbol) : v.title), h('small', {}, [partOf(v.part)?.name || v.part, v.symbol && v.stageName, v.understood && 'Marked understood'].filter(Boolean).join(' · '))));
+    return h('section', { class: 'bn-agents-section bn-learning' }, h('h3', {}, 'Your learning trail'),
+      h('p', { class: 'bn-muted' }, rows.length ? 'Most recent first. Only you mark a step understood.' : 'Open a stage or step to start your trail.'),
+      rows.length ? h('ol', {}, rows.slice(0, 5)) : undefined,
+      rows.length > 5 ? h('details', {}, h('summary', {}, 'Show ' + (rows.length - 5) + ' more'), h('ol', { start: 6 }, rows.slice(5))) : undefined,
+      rows.length && data.parts?.canRemember ? h('details', {}, h('summary', {}, 'Forget this trail…'),
+        h('p', {}, 'Remove all visits and understood marks for this project?'),
+        h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'learningClear' } }, 'Forget trail')) : undefined);
+  }
+  const noteLayer = h('div', { class: 'bn-yamori' }, noteTrail, notePin, h('div', { class: 'bn-yamori-dock' }, gecko), traveller);
   agentWord.hidden = true; agentStrip.hidden = true;
   // Questions from the local agent (shell().questions): the stack, quiet when empty.
   const askBox = h('div', { class: 'bn-asks', id: 'bn-asks', role: 'region', 'aria-label': 'Questions from Yamori', hidden: true });
   askBox.hidden = true;
   const askPill = h('button', { type: 'button', class: 'bn-btn sm bn-asks-pill', data: { bins: 'asksToggle' }, 'aria-expanded': 'false', 'aria-controls': 'bn-asks', title: 'Questions from Yamori: show or hide', hidden: true });
   askPill.hidden = true;
-  const el = h('div', { class: 'st-bins' }, notices, h('div', { class: 'bn-top' }, back, crumbs, topActions), toolbar, branchBar, h('div', { class: 'bn-mapwrap' }, canvas.el, fileCard, branchCard, branchPanel, listBox, healthBox, insideBox, planBox, agentWord, agentStrip, askBox), status, live);
+  let reviewSchedule, pathReviewTimer;
+  const pathReviews = new Map();
+  const reviewKey = (part, stage) => JSON.stringify([part, stage || '']);
+  function reviewPaths(node, payload) {
+    const key = reviewKey(node.part, node.stage);
+    const req = ++seq;
+    pathReviews.set(key, { req, rev: payload.rev, stamp: payload.stamp, busy: true });
+    syncPathReview();
+    send('map/pathHighlights', { req, rev: payload.rev, stamp: payload.stamp, part: node.part, stage: node.stage || '' });
+  }
+  // One row: back, the branch checked out, where you are, search, Rules for agents, the gear.
+  const el = h('div', { class: 'st-bins' }, notices, h('div', { class: 'bn-top' }, back, headChip, crumbs, topActions, toolbar), h('div', { class: 'bn-mapwrap' }, canvas.el, fileCard, branchCard, branchPanel, listBox, healthBox, insideBox, planBox, noteLayer, prediction, agentWord, agentStrip, askBox, agentsPanel, branchMenu), status, live);
   const announce = text => { live.textContent = text; };
+  // What coding agents did (agent-view.js): badges and geckos on the bins, an item's drill-in.
+  // Rules for agents (rules-view.js): the suggested rule, the sheet, the rules, the Undo.
+  const copyText = text => { try { void navigator.clipboard?.writeText?.(text)?.catch?.(() => {}); } catch { /* The host copies too. */ } send('agentView/copy', { text }); };
+  const rulesView = createRulesView({ h, s: env.s, send, partName: id => partOf(id)?.name || id, onChange: () => timelineView.redraw(), goTo: ts => { ui.rulesOpen = false; rulesPill.setAttribute('aria-pressed', 'false'); timelineView.at(ts); }, copy: copyText });
+  const agentView = createAgentView({ h, el, world, nodes: () => ui.nodes, partName: id => partOf(id)?.name || id, send, still: () => agentStill(), frames: GECKO_FRAMES, fit: () => canvas.onFit?.(), onChange: () => timelineView.redraw(),
+    suggestion: (suggestion, part) => rulesView.suggestionLine(suggestion, part),
+    // The local agent's walk starts and ends at the gecko on Yamori's button; pointing at the
+    // walking gecko opens what it is doing.
+    dock: { home: dockHome, away: out => noteLayer.classList.toggle('is-out', !!out), peek: node => (node ? agentPeek(node) : agentUnpeek()) } });
+  // Where the button's gecko sits, in the map's own coordinates, and the zoom.
+  function dockHome() {
+    if (noteLayer.hidden || !geckoSprite.getBoundingClientRect || !canvas.el.getBoundingClientRect) return undefined;
+    const box = canvas.el.getBoundingClientRect(), dot = geckoSprite.getBoundingClientRect(), view = canvas.view;
+    if (!dot.width || !view?.k) return undefined;
+    return [(dot.left + dot.width / 2 - box.left - view.x) / view.k, (dot.top + dot.height / 2 - box.top - view.y) / view.k, view.k];
+  }
+  // The river under the map and the one panel on its right (timeline-view.js), always there.
+  const stepTotal = (part, stage) => {
+    const stages = data.sys[part]?.stages || [];
+    const total = stage ? Number(stages.find(card => card.id === stage)?.steps) : stages.reduce((n, card) => n + (Number(card.steps) || 0), 0);
+    return Number.isFinite(total) && total > 0 ? total : undefined;
+  };
+  const timelineView = createTimelineView({ h, s: env.s, el, nodes: () => ui.nodes, send, sprite: agentView.sprite, frameKeys: agentView.frameKeys, reduced: reducedMotion,
+    openVersions: (id, session, redo) => agentView.openVersions(id, session, redo), project: () => shell().repo || '', openedBefore: () => shell().openedBefore,
+    // The river took (or gave back) room: fit the map again, unless you are moving through it.
+    fit: () => { if (!ui.animating) canvas.onFit?.(); },
+    problems: () => agentView.problems(), problemRows: items => agentView.rows(items), override: () => rulesView.sheet() || (ui.rulesOpen ? rulesView.all() : undefined),
+    rules: filter => rulesView.forPart(filter), toast: () => rulesView.toast(), logsFrom: () => agentView.readFrom(),
+    stepCount: stepTotal, onTime: T => agentView.setTime(T), unfocus: () => { if (ui.path.length) goUp(0); else timelineView.focus(undefined); },
+    // The logs panel hidden or shown: remembered with the map's other choices.
+    sideHidden: webState.get()?.bins?.logsHidden === true,
+    onSideHidden: hidden => { const state = webState.get() || {}; webState.set({ ...state, bins: { ...(state.bins || {}), logsHidden: hidden } }); } });
+  // The map's focus: the part, stage or step you are in (the panel and the river follow it).
+  function focusSpec() {
+    const node = [...ui.path].reverse().find(item => item.part && ['job', 'stage', 'step'].includes(item.kind));
+    if (!node) return undefined;
+    return { part: node.part, ...(node.kind !== 'job' && node.stage ? { stage: node.stage } : {}), ...(node.kind === 'step' && node.file ? { step: { file: node.file, symbol: node.symbol || node.title } } : {}), name: partOf(node.part)?.name && node.kind === 'job' ? partOf(node.part).name : node.title };
+  }
 
   // --- the nest: each level's bins from the replies (no AI, no file reads) ---
   // Changes decided here but not yet gone from a reply built before the decision.
@@ -940,6 +1422,7 @@ function createBinsView(env) {
     // Pending changes light their steps: the touched parts' changes, and their stages for the chips.
     for (const part of partsList()) if (Number(part.pending) > 0) { want('system', { part: part.id }); if (path.some(node => node.part === part.id)) want('changes', { part: part.id }); }
     const last = path.at(-1);
+    if (last && (last.kind === 'job' || last.kind === 'stage')) want('inputPaths', { part: last.part });
     // Classes: their parts come from map/layers (the call tree, read in the background).
     if (last && (isClass(last) || last.kind === 'stage' || (last.kind === 'step' && last.shape === 'class'))) want('layers', { part: last.part });
     if (last && isLeaf(last)) want('step', { part: last.part, stage: last.stage, position: last.position });
@@ -1154,8 +1637,9 @@ function createBinsView(env) {
       if (isLeaf(node)) {
         // The document: as wide as reads well (about 80 characters), as tall as the canvas;
         // the step's bin grows into it from its middle.
-        const R = { w: Math.min(w - 64, 920), h: height - 48 }, sc = R.w / r.w;
-        R.x = (w - R.w) / 2; R.y = 24;
+        const inset = w < 650 ? 12 : 24;
+        const R = { w: Math.min(w - inset * 2, 920), h: height - inset * 2 }, sc = R.w / r.w;
+        R.x = (w - R.w) / 2; R.y = inset;
         frame = { node, R, r, sheet: true, T: { s: sc, x: R.x - r.x * sc, y: R.y + R.h / 2 - (r.y + r.h / 2) * sc }, item: found?.item };
         frame.layout = { level: 'file', kids: [], inner: R, groups: [], container: node.key };
       } else if (isClass(node) || hasSheet(node)) {
@@ -1301,7 +1785,7 @@ function createBinsView(env) {
     if (item.kind === 'group') return [plural(item.members.length, item.level === 'system' ? 'job' : item.level === 'job' ? 'stage' : 'step'), item.why];
     if (item.kind === 'shared') return ['used by ' + plural(item.usedBy.length, 'job')];
     if (item.kind === 'flow') return [item.args?.length ? h('span', { class: 'bn-file' }, '(' + item.args.map(arg => (arg.name ? arg.name + '=' : '') + (arg.value !== undefined ? arg.value : arg.code)).join(', ') + ')') : undefined,
-      ...(item.when || []).map(when => h('span', { class: 'bn-when' }, '◇ ' + when)), item.own ? h('span', { class: 'bn-look' }, 'Look inside →') : undefined];
+      ...(item.when || []).map(when => h('span', { class: 'bn-when' }, '◇ ' + when)), item.own ? h('span', { class: 'bn-look' }, 'Look inside') : undefined];
     if (item.kind === 'step') return [item.parts ? plural(item.parts, 'part') : undefined, item.inner ? plural(item.inner, 'inner step') : undefined, item.symbol && item.symbol !== item.title ? h('span', { class: 'bn-file bn-symbol' }, item.symbol) : undefined,
       h('button', { type: 'button', class: 'bn-file bn-chipbtn', data: { bins: 'chip', key: item.key }, title: 'Open the file here and peek at the source' }, (item.file || '').split('/').pop() + (item.lines ? ' ' + item.lines[0] + (item.lines[1] !== item.lines[0] ? '–' + item.lines[1] : '') : ''))];
     return [];
@@ -1327,7 +1811,12 @@ function createBinsView(env) {
       h('div', { class: 'bn-head' }, h('div', { class: 'bn-title' }, item.title), badges(item)),
       item.gist ? h('div', { class: 'bn-gist' }, item.gist) : undefined,
       chips,
-      h('div', { class: 'bn-meta' }, meta(item).filter(Boolean).flatMap((part, index) => index ? [h('span', { 'aria-hidden': 'true' }, '·'), part] : [part])));
+      h('div', { class: 'bn-meta' }, meta(item).filter(Boolean).flatMap((part, index) => index ? [h('span', { 'aria-hidden': 'true' }, '·'), part] : [part]),
+        role === 'listitem' && item.kind === 'step' && item.position !== undefined ? h('button', {
+          type: 'button', class: 'bn-yamori-step', data: { bins: 'connectionsOpen', key: item.key },
+          'aria-label': 'Yamori’s notes for ' + item.title, 'aria-expanded': String(ui.connections?.open && ui.connections.anchor === item.key || false),
+          'aria-controls': 'bn-yamori-pin', title: 'Yamori’s notes for this step',
+        }, icon('M4 4h16v12h-9l-5 4v-4H4zM8 8h8m-8 4h5')) : undefined));
     place(node, rect, scale);
     if (item.kind !== 'group' && item.kind !== 'shared') tint(node, item.part);
     return node;
@@ -1370,11 +1859,15 @@ function createBinsView(env) {
   function containerEl(frame) {
     const node = frame.node, item = frame.item || { ...node, kind: node.kind };
     const box = h('div', { class: ['bn-bin', 'bn-container', node.kind, item.pending ? 'pending' : '', item.stale ? (updateLook(item.part ?? node.part).quiet ? 'soon' : 'stale') : ''].filter(Boolean).join(' '), role: 'group', 'aria-label': (kicker(item) || node.kind) + ', ' + (item.title || node.title) + (item.pending ? ', ' + item.pending + ' pending' : ''), data: { container: node.key } },
-      h('div', { class: 'bn-kicker' }, kicker(item) || node.kind),
+      node.kind !== 'job' ? h('div', { class: 'bn-kicker' }, kicker(item) || node.kind) : undefined,
       h('div', { class: 'bn-head' }, h('div', { class: 'bn-title' }, isClass(node) ? node.title : item.title || node.title), badges(item), scopeActions(item.pending, node.kind === 'job' ? { part: node.part } : undefined),
         isClass(node) ? h('span', { class: 'bn-scope' }, node.position !== undefined ? h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'classDoc' } }, 'Pseudocode') : undefined,
           h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'jump', file: node.ref.split('#')[0], line: anatomyOf(node)?.initLine || node.lines?.[0] || 1, end: '' } }, 'Code')) : undefined),
       isClass(node) && (item.what || item.gist || (node.kind === 'step' && node.what)) ? h('div', { class: 'bn-gist bn-class-gist' }, node.what || item.gist) : undefined,
+      node.kind === 'step' && !isClass(node) ? h('div', { class: 'bn-actions bn-open-logic' },
+        h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'logicOpen' } }, 'Rules'),
+        h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'logicOpen', tab: 'value' } }, 'Value flow'),
+        h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'connectionsOpen' } }, 'Yamori’s notes')) : undefined,
       describeTools(node, item));
     place(box, frame.R);
     tint(box, node.part);
@@ -1399,28 +1892,38 @@ function createBinsView(env) {
     return h('span', { class: 'bn-t-math' }, tex);
   }
   // Plain text: **emphasis**, `code`, and the pseudocode colours.
-  function plainInto(line, value) {
+  function plainInto(line, value, reference) {
     value.split(/\*\*([^*\n]{1,100})\*\*/).forEach((part, index) => {
       const into = index % 2 ? h('strong', {}) : line;
       part.split(/`([^`\n]{1,120})`/).forEach((bit, at) => {
-        if (at % 2) { into.append(h('code', { class: 'bn-ic' }, bit)); return; }
-        for (const token of pseudoTokens(bit)) into.append(token.kind ? h('span', { class: 'bn-t-' + token.kind }, token.text) : textNode(token.text));
+        if (at % 2) {
+          const code = h('code', { class: 'bn-ic' });
+          const named = /^([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*)(\([^()]*\))?$/.exec(bit);
+          const button = named && reference?.(named[1], !!named[2]);
+          if (button) code.append(button, textNode(named[2] || '')); else code.append(textNode(bit));
+          into.append(code);
+          return;
+        }
+        for (const token of pseudoTokens(bit)) {
+          const button = ['fn', 'var', 'type'].includes(token.kind) ? reference?.(token.text, token.kind === 'fn') : undefined;
+          into.append(button || (token.kind ? h('span', { class: 'bn-t-' + token.kind }, token.text) : textNode(token.text)));
+        }
       });
       if (into !== line) line.append(into);
     });
   }
-  function rich(parent, value) {
+  function rich(parent, value, reference) {
     const line = h('span', { class: 'bn-code' });
     let text = String(value ?? '');
     const bare = /^(\s*FORMULA:\s*)(.+)$/.exec(text), formula = !!bare;
     if (bare && !bare[2].includes('$') && /\\[A-Za-z]+/.test(bare[2])) text = bare[1] + '$' + bare[2] + '$';
     let offset = 0;
     for (const match of text.matchAll(MATH)) {
-      plainInto(line, text.slice(offset, match.index));
+      plainInto(line, text.slice(offset, match.index), reference);
       line.append(mathEl(match[1] || match[2] || match[3] || match[4], !!(match[1] || match[3]), formula));
       offset = match.index + match[0].length;
     }
-    plainInto(line, text.slice(offset));
+    plainInto(line, text.slice(offset), reference);
     parent.append(line);
     return parent;
   }
@@ -1429,7 +1932,7 @@ function createBinsView(env) {
   const jumpButton = (file, line, end, label, attrs = {}) => h('button', { type: 'button', ...attrs, data: { bins: 'jump', file, line: line || 1, end: end || '' } }, label);
   // A card the local agent drafted (docs/specs/local-agent §3.4): labelled, gist level,
   // its steps linked to their lines. Your main agent's card replaces it for good.
-  function draftEl(payload, node) {
+  function draftEl(payload, node, writing = false) {
     const draft = payload.draft, card = draft.card || {};
     return h('div', { class: 'bn-draft' + (draft.stale ? ' stale' : '') },
       h('div', { class: 'bn-draft-head' }, h('span', { class: 'bn-kicker' }, (payload.symbol || node.title) + '()'), h('span', { class: 'bn-draft-label' }, 'drafted locally'), draft.stale ? h('span', { class: 'bn-badge stale' }, 'Needs update') : undefined),
@@ -1438,45 +1941,1096 @@ function createBinsView(env) {
       card.inputs ? h('p', { class: 'bn-draft-io' }, h('b', {}, 'Inputs '), card.inputs) : undefined,
       card.returns ? h('p', { class: 'bn-draft-io' }, h('b', {}, 'Returns '), card.returns) : undefined,
       (card.context || []).map(text => h('p', { class: 'bn-draft-io' }, h('b', {}, 'Outside context '), text)),
-      h('div', { class: 'bn-draft-actions' },
-        h('button', { type: 'button', class: 'bn-btn', data: { bins: 'describe', file: node.file, line: draft.lines?.[0] || payload.range?.[0] || 1 }, title: 'Your main agent writes the full card (one AI request); the local label goes' }, 'Ask your agent to improve'),
-        h('span', { class: 'bn-hint' }, 'Gist only: why and edge cases are left for Claude.')));
+      !writing ? h('div', { class: 'bn-draft-actions' },
+        h('button', { type: 'button', class: 'bn-btn', data: { bins: 'describe' } }, 'Write full walkthrough'),
+        h('span', { class: 'bn-hint' }, 'Includes branch outcomes and source links.')) : undefined);
   }
+  const logicKey = node => node && stepKey(node) + '|' + node.key;
+  const logicLabel = value => {
+    const words = String(value || '').replace(/^_+/, '').replace(/([a-z\d])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' ');
+    return words ? words[0].toUpperCase() + words.slice(1) : '';
+  };
+  function logicTarget(node, payload, pick = {}) {
+    if (pick.rule !== undefined) {
+      const rule = payload?.logic?.rules?.[Number(pick.rule)];
+      if (rule) return { label: rule.title, symbol: rule.symbol, file: rule.file, line: rule.line, type: 'rule' };
+    }
+    const setting = payload?.logic?.settings?.find(item => item === pick.setting);
+    if (setting) return { label: setting, type: 'setting' };
+    return { label: logicLabel(payload?.symbol || node.symbol || node.title), type: 'step' };
+  }
+
+  const matchesRule = (keywords, query) => query.toLowerCase().split(/\s+/).filter(Boolean).every(word => keywords.includes(word));
+
+  function filterLogicRules(input) {
+    const owner = input.closest?.('.bn-rule-section');
+    if (!owner) return;
+    const query = input.value || '';
+    (ui.logicQueries ||= new Map()).set(logicKey(ui.path.at(-1)), query);
+    let found = 0;
+    for (const rule of owner.querySelectorAll('.bn-rule')) {
+      rule.hidden = !matchesRule(rule.dataset.keywords, query);
+      if (!rule.hidden) found++;
+    }
+    const empty = owner.querySelector('.bn-rule-no-results');
+    if (empty) empty.hidden = !!found;
+    const clear = owner.querySelector('.bn-logic-clear');
+    if (clear) clear.hidden = !query;
+  }
+
+  function ruleRows(rules, node) {
+    if (!rules.length) return undefined;
+    const query = ui.logicQueries?.get(logicKey(node)) || '';
+    const entries = rules.map(rule => ({ rule, keywords: [rule.title, rule.description, ...rule.findings.flatMap(item => [item.level, item.label, item.message, item.when]), ...rule.limits.map(item => item.name)].filter(Boolean).join(' ').toLowerCase() }));
+    return h('section', { class: 'bn-logic-section bn-rule-section' }, h('div', { class: 'bn-logic-heading' },
+      h('h3', {}, 'Checks in this step'), h('span', { class: 'bn-hint' }, plural(rules.length, 'check'))),
+      rules.length > 6 ? h('div', { class: 'bn-logic-search' },
+        h('input', { type: 'search', class: 'bn-logic-filter', 'aria-label': 'Filter checks', placeholder: 'Filter checks', value: query, data: { logicfilter: '1' } }),
+        h('button', { type: 'button', class: 'bn-btn sm bn-logic-clear', data: { bins: 'logicClearFilter' }, hidden: !query }, 'Clear')) : undefined,
+      h('p', { class: 'bn-rule-no-results bn-logic-caption', role: 'status', hidden: entries.some(item => matchesRule(item.keywords, query)) }, 'No checks match this search.'),
+      h('div', { class: 'bn-rule-list' }, entries.map(({ rule, keywords }, index) => {
+        const id = logicKey(node) + ':' + rule.file + '#' + rule.symbol;
+        const levels = [...new Set(rule.findings.map(item => item.level))];
+        return h('details', { class: 'bn-rule', hidden: !matchesRule(keywords, query), open: !!ui.logicExpanded?.has(id), data: { logicrule: id, keywords } },
+          h('summary', {}, h('span', { class: 'bn-rule-name' }, logicLabel(rule.title)),
+            h('span', { class: 'bn-rule-labels' }, levels.map(level => h('span', { class: 'bn-rule-level ' + level.toLowerCase() }, level)))),
+          h('div', { class: 'bn-rule-body' }, rule.description ? h('p', {}, rule.description) : undefined,
+            rule.findings.length ? h('ul', { class: 'bn-outcomes' }, rule.findings.map(item => h('li', {},
+              h('span', { class: 'bn-rule-level ' + item.level.toLowerCase() }, item.level), h('div', {}, h('strong', {}, logicLabel(item.label)), item.when ? h('p', { class: 'bn-rule-when' }, 'Branch condition: ', item.when) : undefined, h('p', {}, item.message))))) :
+              h('p', { class: 'bn-logic-caption' }, 'No outcomes available for this check yet.'),
+            rule.limits.length ? h('dl', { class: 'bn-rule-limits' }, rule.limits.map(item => h('div', {}, h('dt', {}, logicLabel(item.name)), h('dd', {}, item.value)))) : undefined,
+            h('div', { class: 'bn-actions' }, h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'logicRequest', rule: index } }, 'Change this check'),
+              jumpButton(rule.file, rule.line, undefined, 'Source', { class: 'bn-btn sm bn-source' }))));
+      })));
+  }
+
+  function decisionOutcomes(outcomes) {
+    if (!outcomes.length) return undefined;
+    return h('section', { class: 'bn-logic-section bn-outcome-section' }, h('h3', {}, 'Decision outcomes'),
+      outcomes.map(decision => h('div', { class: 'bn-decision-outcome' },
+        h('div', { class: 'bn-logic-heading' }, h('h4', {}, decision.kind),
+          jumpButton(decision.file, decision.line, undefined, 'Source', { class: 'bn-btn sm bn-source' })),
+        h('dl', {}, decision.cases.map(item => h('div', {},
+          h('dt', {}, logicLabel(item.when)), h('dd', {}, item.outcome)))))));
+  }
+
+  function behaviorEl(node, payload) {
+    if (!payload || payload.error) return h('p', { class: 'bn-muted', role: payload?.error ? 'alert' : 'status' }, payload?.error ? 'Could not load this step. ' + payload.error : 'Loading step details…');
+    if (payload.missing) return h('p', { class: 'bn-muted' }, 'This step is not in the map any more.');
+    const logic = payload.logic || {}, outcomes = logic.outcomes || [];
+    const groups = [
+      ['Decisions', ['decides', 'stops', 'limit', 'fallback']],
+      ['Effects', ['writes', 'reads', 'ai', 'asks']]
+    ].map(([title, kinds]) => [title, (payload.details || []).filter(item => item.text && kinds.includes(item.kind))]);
+    const refs = new Set((logic.helpers || []).map(item => item.file + '#' + item.symbol));
+    const used = (payload.calls || []).filter(item => item.position !== undefined && (!refs.size || refs.has(item.ref)));
+    const usedKeys = new Set(used.map(item => item.ref));
+    const helpers = (logic.helpers || []).filter(item => !usedKeys.has(item.file + '#' + item.symbol));
+    const callers = (payload.callers || []).filter(item => item.position !== undefined);
+    const linkedStep = ref => h('button', { type: 'button', class: 'bn-related', data: { bins: 'logicFollow', ref: ref.ref, position: ref.position, stage: ref.stage } },
+      h('span', {}, ref.what || logicLabel(ref.symbol)), h('code', {}, ref.symbol), h('span', { class: 'bn-related-arrow', 'aria-hidden': 'true' }, '›'));
+    const empty = !outcomes.length && !groups.some(([, rows]) => rows.length) && !logic.rules?.length;
+    return h('div', { class: 'bn-behavior' }, h('div', { class: 'bn-behavior-main' },
+      decisionOutcomes(outcomes),
+      ruleRows(logic.rules || [], node),
+      groups.map(([title, rows]) => {
+        return rows.length ? h('section', { class: 'bn-logic-section' }, h('h3', {}, title), h('ul', { class: 'bn-reports' }, rows.map(item => h('li', {}, item.kind && item.kind !== 'other' ? h('b', {}, env.KIND?.[item.kind] || logicLabel(item.kind)) : undefined, rich(h('span', {}), item.text))))) : undefined;
+      }),
+      empty ? h('p', { class: 'bn-muted' }, 'Yamori has not described the decisions in this step yet.') : undefined,
+      empty ? h('button', { type: 'button', class: 'bn-btn', data: { bins: 'logicTab', tab: 'pseudocode' } }, 'Open execution walkthrough') : undefined),
+      h('aside', { class: 'bn-logic-aside', 'aria-label': 'Settings and related steps' },
+        logic.settings?.length ? h('section', { class: 'bn-logic-section' }, h('h3', {}, 'Settings used'),
+          logic.settings.map(setting => {
+            const configured = logic.settingValues?.[setting];
+            const suffix = setting.split('.').at(-1);
+            return h('button', { type: 'button', class: 'bn-related', data: { bins: 'logicRequest', setting } },
+              h('span', {}, suffix === 'wpm' ? 'Words per minute' : logicLabel(suffix)),
+              configured ? h('span', { class: 'bn-hint', title: configured.file }, String(configured.value), ' in config.json') : undefined,
+              h('code', {}, setting), h('span', { class: 'bn-related-arrow', 'aria-hidden': 'true' }, '›'));
+          })) : undefined,
+        used.length || helpers.length ? h('section', { class: 'bn-logic-section' }, h('h3', {}, 'Uses'), used.map(linkedStep),
+          helpers.map(item => h('div', { class: 'bn-helper' }, h('strong', {}, logicLabel(item.symbol)), item.description ? h('p', {}, item.description) : undefined))) : undefined,
+        callers.length ? h('section', { class: 'bn-logic-section' }, h('h3', {}, 'Used by'), callers.map(linkedStep)) : undefined,
+        payload.data?.length ? h('section', { class: 'bn-logic-section' }, h('h3', {}, 'Files used'), payload.data.map(item => h('div', { class: 'bn-helper' }, item.label || item.pattern))) : undefined));
+  }
+
+  function logicRequestEl(node) {
+    const change = ui.logicDraft?.key === logicKey(node) ? ui.logicDraft : undefined;
+    if (!change) return undefined;
+    const remote = shell().steer;
+    const result = change.sent && remote?.intent === change.sent ? remote : undefined;
+    const waiting = !!change.sent && !shell().error && (!result || result.phase === 'previewing');
+    const canModel = shell().trusted !== false;
+    const canApply = canModel && shell().canApplySteer !== false;
+    return h('section', { class: 'bn-logic-request' },
+      h('div', { class: 'bn-logic-heading' }, h('h3', {}, 'Request a change'), h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'logicRequestClose' } }, 'Close')),
+      h('p', { class: 'bn-logic-target' }, 'Target ', h('strong', {}, change.target.type === 'setting' ? change.target.label : logicLabel(change.target.label))),
+      result?.phase === 'preview' ? [
+        h('p', { class: 'bn-proposal' }, result.summary || 'A change is ready to review.'),
+        h('ul', { class: 'bn-reports' }, result.files.flatMap(file => file.edits.map(edit => h('li', {}, h('b', {}, (file.file || '').split('/').pop()), h('span', {}, edit.why || 'Changes the selected behavior.'))))),
+        h('details', { class: 'bn-proposal-source' }, h('summary', {}, 'Inspect the proposed code'), result.files.map(file => h('section', {}, h('h4', {}, file.file), env.diffBlock?.(file.hunks || []) || h('pre', {}, (file.hunks || []).map(item => item.text).join('\n'))))),
+        h('div', { class: 'bn-actions' }, canApply ? h('button', { type: 'button', class: 'bn-btn primary', data: { bins: 'logicSteer', action: 'steerApply', id: result.id } }, 'Apply change') : h('p', { class: 'bn-logic-caption' }, 'Apply changes from the Yamori editor extension. You can save this request for your agent here.'),
+          h('button', { type: 'button', class: 'bn-btn', data: { bins: 'logicSubmit', action: 'save' } }, 'Save for agent'), h('button', { type: 'button', class: 'bn-btn', data: { bins: 'logicSteer', action: 'steerCancel' } }, 'Discard preview'))
+      ] : result?.phase === 'applied' ? [
+        h('p', { class: 'bn-proposal', role: 'status' }, 'Change applied. ', result.summary || ''),
+        canApply ? h('button', { type: 'button', class: 'bn-btn', data: { bins: 'logicSteer', action: 'steerUndo', id: result.id } }, 'Undo change') : undefined
+      ] : waiting ? [
+        h('p', { class: 'bn-proposal', role: 'status' }, change.saving ? 'Saving the request…' : 'Preparing a preview…'),
+        change.saving ? undefined : h('button', { type: 'button', class: 'bn-btn', data: { bins: 'logicSteer', action: 'steerCancel' } }, 'Stop')
+      ] : [
+        result?.message ? h('p', { class: 'bn-proposal', role: result.phase === 'error' ? 'alert' : 'status' }, result.message) : undefined,
+        h('label', { for: 'bn-logic-intent' }, 'What should happen differently?'),
+        h('textarea', { id: 'bn-logic-intent', rows: 3, maxlength: 1600, data: { logicintent: '1' }, value: change.text, placeholder: 'Describe the result you want.' }),
+        h('div', { class: 'bn-actions' },
+          h('button', { type: 'button', class: 'bn-btn primary', data: { bins: 'logicSubmit', action: 'preview' }, disabled: !canModel || !change.text.trim() || !!shell().busy, title: canModel ? 'One model request. Review the preview before applying.' : 'Trust this workspace to preview a change.' }, 'Preview change'),
+          h('button', { type: 'button', class: 'bn-btn', data: { bins: 'logicSubmit', action: 'save' }, disabled: !change.text.trim() }, 'Save for agent')),
+        h('p', { class: 'bn-logic-caption' }, 'Preview uses one model request. Saving adds a to-do to the stage notes.')
+      ]);
+  }
+
+  function showLogicTab(tab, focus) {
+    const node = ui.path.at(-1);
+    if (!isLeaf(node) || !['behavior', 'pseudocode', 'changes', 'value'].includes(tab)) return;
+    const scope = logicKey(node);
+    if (tab === 'value') {
+      const flow = scopedValueFlow() || loadValueList(node);
+      const prior = ui.logicTabs?.get(scope);
+      if (prior && prior !== 'value') flow.returnTab = prior;
+    }
+    (ui.logicTabs ||= new Map()).set(scope, tab);
+    draw();
+    if (focus) raf(() => {
+      const panel = el.querySelector?.('#bn-step-' + tab);
+      const picker = tab === 'value' && panel?.querySelector?.('.bn-value-search');
+      (picker || panel)?.focus?.({ preventScroll: true });
+    });
+  }
+
+  function openLogicSheet(tab = 'behavior') {
+    const node = ui.path.at(-1);
+    if (node?.position === undefined || !node.ref) return;
+    const sheet = { ...node, key: 'file:' + node.key, kind: 'file', file: node.file || node.ref.split('#')[0] };
+    ui.path = [...ui.path, sheet];
+    request(ui.path);
+    showLogicTab(tab, true);
+    remember();
+    trackLearning('visit');
+  }
+
+  async function followLogicStep({ stage, position, ref }) {
+    const node = ui.path.at(-1);
+    if (!node?.part || !stage || !ref) return;
+    const split = ref.lastIndexOf('#'), file = ref.slice(0, split), symbol = ref.slice(split + 1);
+    const keys = keysForStep({ part: node.part, stage, position: Number(position), file, symbol });
+    await goPath(keys);
+    const reached = ui.path.at(-1);
+    if (reached?.ref !== ref) { announce('This related step could not be opened.'); return; }
+    if (isLeaf(reached)) showLogicTab('behavior', true); else openLogicSheet();
+  }
+
+  function openLogicRequest(pick) {
+    const node = ui.path.at(-1);
+    if (!isLeaf(node)) return;
+    const payload = data.step[stepKey(node)];
+    if (!payload || payload.missing) return;
+    const target = logicTarget(node, payload, pick);
+    const current = ui.logicDraft;
+    if (!current || current.key !== logicKey(node) || current.target.label !== target.label && (pick.rule !== undefined || pick.setting)) {
+      ui.logicDraft = { key: logicKey(node), target, text: '' };
+    }
+    showLogicTab('changes', false);
+    raf(() => el.querySelector?.('#bn-logic-intent')?.focus?.({ preventScroll: true }));
+  }
+
+  function submitLogicRequest(action) {
+    const change = ui.logicDraft, node = ui.path.at(-1), text = change?.text.trim();
+    if (!change || logicKey(node) !== change.key || !text || !['save', 'preview'].includes(action)) return;
+    if (action === 'preview' && (shell().trusted === false || shell().busy)) return;
+    const symbol = node.symbol || node.title, target = change.target;
+    const context = target.type === 'rule' ? 'Check ' + target.symbol + ' in ' + target.file + ' (used by ' + symbol + ')'
+      : target.type === 'setting' ? 'Setting ' + target.label + ' used by ' + symbol : 'Step ' + symbol + ' in ' + node.file;
+    const stageName = stagesOf(node.part).find(stage => stage.stage === node.stage)?.title;
+    change.sent = context + (stageName ? ' (stage ' + stageName + ')' : '') + '\n\n' + text;
+    change.saving = action === 'save';
+    const selected = { part: node.part, stage: node.stage };
+    const targetStep = { ...selected, position: node.position, symbol };
+    send(change.saving ? 'handToAgent' : 'steerPreview', { intent: change.sent, targets: [
+      change.saving ? selected : target.type === 'rule' ? { file: target.file, symbol: target.symbol, line: target.line } : targetStep
+    ] });
+    draw();
+  }
+
+  function sendReferenceRequest(reference, node) {
+    reference.req = ++seq;
+    reference.result = undefined;
+    const step = { req: reference.req, part: node.part, stage: node.stage, position: node.position };
+    if (reference.kind === 'source') send('map/source', { ...step, ...reference.selection, ...(reference.expanded ? { full: true } : {}) });
+    else send('map/symbol', { ...step, name: reference.name });
+  }
+
+  function sourceExcerpt(result) {
+    const tokens = sourceTokens(result.lines.map(line => line.text), result.language);
+    return h('div', { class: 'bn-source-code', role: 'region', 'aria-label': result.exact ? 'Source excerpt with matching lines highlighted' : 'Source block', tabindex: '0' },
+        h('div', { class: 'bn-source-lines' }, result.lines.map((line, index) => h('div', { class: 'bn-source-row' + (line.matched ? ' is-match' : '') },
+          h('span', { class: 'bn-source-gutter', 'aria-hidden': 'true' }, line.number),
+          h('code', {}, tokens[index].map(token => token.kind ? h('span', { class: 'bn-t-' + token.kind }, token.text) : textNode(token.text)))))));
+  }
+
+  function sourceContents(reference) {
+    const result = reference.result;
+    if (result?.status !== 'found') {
+      const messages = { outdated: 'The walkthrough is out of date. Regenerate it to reconnect the source lines.',
+        changed: 'The source range changed. Refresh the walkthrough and select the line again.' };
+      return [h('p', { role: 'status', class: 'bn-logic-caption' }, result
+        ? messages[result.status] || 'Yamori couldn’t open the source for this line.' : 'Loading source…')];
+    }
+    const location = result.full ? range(result.file, result.blockStart, result.blockEnd) : range(result.file, result.line, result.end);
+    return [
+      h('div', { class: 'bn-source-meta' },
+        h('span', { class: 'bn-source-location', title: result.file }, location),
+        h('div', { class: 'bn-actions' },
+          h('button', { type: 'button', class: 'bn-link', data: { bins: 'valueStart', start: result.line, end: result.end } }, 'Follow a value'),
+          h('button', { type: 'button', class: 'bn-link', data: { bins: 'sourceEditor' } }, 'Open in editor'))),
+      h('p', { class: 'bn-source-status', role: 'status' }),
+      result.exact ? undefined : h('p', { class: 'bn-logic-caption' }, 'This pseudocode line links to the whole block.'),
+      sourceExcerpt(result),
+      result.truncated ? h('p', { class: 'bn-logic-caption' }, 'The preview shows part of the source. Open it in the editor for the full range.') : undefined,
+    ].filter(Boolean);
+  }
+
+  function renderReferencePane() {
+    const node = ui.path.at(-1), reference = ui.reference;
+    const pane = ui.sheet?.querySelector?.('#bn-function-reference');
+    if (!pane) return;
+    const active = reference?.scope === logicKey(node) && !!reference;
+    const source = active && reference.kind === 'source';
+    pane.hidden = !active;
+    pane.setAttribute('aria-label', source ? 'Source code' : 'Function details');
+    pane.parentNode?.classList?.toggle('has-reference', active);
+    pane.parentNode?.classList?.toggle('has-source', source);
+    pane.parentNode?.classList?.toggle('has-expanded-source', source && !!reference.expanded);
+    for (const button of ui.sheet.querySelectorAll?.('.bn-reference-name') || []) {
+      button.setAttribute('aria-pressed', String(active && !source && button.dataset.anchor === reference.anchor));
+    }
+    for (const button of ui.sheet.querySelectorAll?.('.bn-source-line') || []) {
+      const selected = source && button.dataset.anchor === reference.anchor;
+      button.setAttribute('aria-pressed', String(selected));
+      button.parentNode?.classList?.toggle('source-selected', selected);
+    }
+    if (!active) return;
+    const focused = doc().activeElement;
+    const hadFocus = pane.contains?.(focused);
+    const result = reference.result;
+    const close = h('button', { type: 'button', class: 'bn-btn bn-icon-btn', 'aria-label': source ? 'Close source preview' : 'Close function details', data: { bins: 'referenceClose' } },
+      icon('M6 6l12 12M18 6L6 18'));
+    const expand = source ? h('button', { type: 'button', class: 'bn-btn', 'aria-expanded': String(!!reference.expanded), data: { bins: 'sourceExpand' } },
+      reference.expanded ? 'Back to split view' : 'Expand block') : undefined;
+    const heading = h('div', { class: 'bn-reference-head' },
+      h('h3', { id: 'bn-reference-heading', tabindex: '-1' }, source ? (reference.expanded ? 'Source block' : 'Source code') : reference.name),
+      source ? h('div', { class: 'bn-source-tools' }, expand, close) : close);
+    if (source) {
+      pane.replaceChildren(heading, ...sourceContents(reference));
+      sourceEditorStatus(reference);
+      if (hadFocus) (focused?.dataset?.bins === 'sourceExpand' ? expand : heading.firstChild)?.focus?.({ preventScroll: true });
+      if (result?.full && reference.scrolled !== reference.req) {
+        reference.scrolled = reference.req;
+        pane.querySelector?.('.is-match')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+      }
+      return;
+    }
+    if (!result || result.status !== 'found') {
+      const message = !result ? 'Finding the project definition…' : result.status === 'ambiguous'
+        ? 'More than one project function matches this name. The call may depend on which value reaches it.'
+        : result.error ? 'The definition could not be loaded.' : 'Yamori couldn’t resolve this name in the project. It may come from a dependency or built-in library.';
+      pane.replaceChildren(heading, h('p', { role: 'status', class: 'bn-logic-caption' }, message));
+      if (hadFocus) heading.firstChild?.focus?.({ preventScroll: true });
+      return;
+    }
+    const cached = linesOf(result.pseudocode || '').filter(item => item.text.trim() && !/^\s*(?:##|PURPOSE:)/.test(item.text));
+    const purpose = /^\s*PURPOSE:\s*(.*)$/m.exec(result.pseudocode || '')?.[1];
+    const summary = result.summary || purpose;
+    pane.replaceChildren(...[heading,
+      jumpButton(result.file, result.line, result.end, range(result.file, result.line, undefined), { class: 'bn-link bn-file', title: result.file }),
+      summary ? rich(h('p', { class: 'bn-reference-summary' }), summary) : undefined,
+      result.details?.length ? h('ul', { class: 'bn-reference-details' }, result.details.map(item => rich(h('li', {}), item.text))) : undefined,
+      cached.length ? h('details', { class: 'bn-reference-walk' }, h('summary', {}, 'Function pseudocode'),
+        h('div', {}, cached.map(item => rich(h('div', { class: 'bn-reference-line' }), item.text)))) : undefined,
+      result.outdated ? h('p', { class: 'bn-logic-caption' }, 'The saved walkthrough is out of date.') : undefined,
+      !summary && !result.details?.length && !cached.length ? h('p', { class: 'bn-logic-caption' }, 'No saved explanation for this function yet.') : undefined].filter(Boolean));
+    if (hadFocus) heading.firstChild?.focus?.({ preventScroll: true });
+  }
+
+  function toggleSourceSize() {
+    const reference = ui.reference;
+    if (reference?.kind !== 'source') return;
+    reference.expanded = !reference.expanded;
+    sendReferenceRequest(reference, ui.path.at(-1));
+    renderReferencePane();
+  }
+
+  function sourceEditorStatus(reference) {
+    const pane = ui.sheet?.querySelector?.('#bn-function-reference');
+    const message = reference.editorPending ? 'Opening the editor…' : reference.editorMessage || '';
+    pane?.querySelector?.('.bn-source-status')?.replaceChildren(textNode(message));
+  }
+
+  function openSourceEditor() {
+    const reference = ui.reference, node = ui.path.at(-1);
+    if (reference?.kind !== 'source' || reference.scope !== logicKey(node) || reference.result?.status !== 'found' || reference.editorPending) return;
+    reference.editorPending = true;
+    reference.editorReq = ++seq;
+    sourceEditorStatus(reference);
+    send('map/sourceEditor', { req: reference.editorReq, part: node.part, stage: node.stage, position: node.position, ...reference.selection });
+  }
+
+  function openReference(button) {
+    const node = ui.path.at(-1);
+    if (!isLeaf(node)) return;
+    const { name, anchor, section, pseudocodeLine, sectionStart, sectionEnd } = button.dataset;
+    const kind = button.dataset.bins === 'sourceOpen' ? 'source' : 'symbol';
+    const selection = kind === 'source' ? { section: Number(section), pseudocodeLine: Number(pseudocodeLine),
+      sectionStart: Number(sectionStart), sectionEnd: Number(sectionEnd) } : undefined;
+    const reference = { scope: logicKey(node), kind, name, anchor, selection };
+    ui.reference = reference;
+    sendReferenceRequest(reference, node);
+    renderReferencePane();
+    // Bring the docked pane into the keyboard focus order without moving the walkthrough.
+    raf(() => { if (ui.reference === reference) ui.sheet?.querySelector?.('#bn-reference-heading')?.focus?.({ preventScroll: true }); });
+  }
+
+  function closeReference() {
+    const reference = ui.reference;
+    ui.reference = undefined;
+    renderReferencePane();
+    const selector = reference?.kind === 'source' ? '.bn-source-line' : '.bn-reference-name';
+    const trigger = [...(ui.sheet?.querySelectorAll?.(selector) || [])].find(button => button.dataset.anchor === reference?.anchor);
+    trigger?.focus?.({ preventScroll: true });
+  }
+
+  function scopedValueFlow() {
+    return ui.valueFlow?.scope === logicKey(ui.path.at(-1)) ? ui.valueFlow : undefined;
+  }
+
+  function askConnections(state, edge, prefer) {
+    const node = state.subject, req = ++seq;
+    state[edge ? 'sourceReq' : 'listReq'] = req;
+    send('map/connections', { req, part: node.part, stage: node.stage, position: node.position,
+      ...(state.name ? { name: state.name } : {}), ...(edge ? { edge } : {}), ...(prefer ? { prefer } : {}) });
+  }
+
+  const noteEdges = state => (state?.related || []).filter(edge => edge.kind !== 'import');
+  const noteScope = () => logicKey(ui.path.at(-1));
+  const noteState = () => ui.connections?.scope === noteScope() ? ui.connections : undefined;
+  let pinDrag, geckoTravel, lastNoteScope;
+
+  function startConnections(name = '', open = false, subject = ui.path.at(-1), anchor) {
+    ui.yamoriHint = false;
+    const state = ui.connections = { scope: noteScope(), name, open, subject, anchor, presented: open };
+    askConnections(state);
+    paintConnections();
+  }
+
+  function currentNote(state) {
+    const edges = noteEdges(state);
+    return edges.find(edge => edge.id === state?.pick) || edges[0];
+  }
+
+  const noteWidth = () => notePin.offsetWidth || (notePin.classList.contains('show-guide') ? 470 : (notePin.classList.contains('show-evidence') || notePin.classList.contains('show-reference')) ? 410 : 282);
+
+  function noteRoom() {
+    const { width, height } = noteLayer.getBoundingClientRect();
+    return { width, height, x: Math.max(0, width - noteWidth() - 24),
+      y: Math.max(0, height - (notePin.offsetHeight || 162) - 62) };
+  }
+
+  function notePosition(edge, room) {
+    const saved = webState.get()?.bins?.yamoriPins?.[edge?.id];
+    return saved || { x: 1, y: room.width < 540 ? 1 : Math.min(1, 105 / (room.y || 1)) };
+  }
+
+  function placeNote() {
+    if (notePin.hidden || noteLayer.hidden) return;
+    const state = noteState(), edge = currentNote(state), room = noteRoom();
+    const pos = state?.position || notePosition(edge, room);
+    const x = 12 + pos.x * room.x, y = 12 + pos.y * room.y;
+    notePin.style.left = x + 'px';
+    notePin.style.top = y + 'px';
+    const frame = ui.frame?.frame;
+    const anchor = state?.anchor && ui.nodes?.get(state.anchor);
+    const target = anchor?.getBoundingClientRect() ||
+      (frame?.sheet ? ui.sheet?.querySelector?.('.bn-sheet-title') : world.querySelector?.('.bn-container')?.querySelector?.('.bn-title'))?.getBoundingClientRect();
+    if (!edge || !target) { noteTrail.setAttribute('hidden', ''); return; }
+    const bounds = noteLayer.getBoundingClientRect();
+    const related = anchor && frame?.layout.kids.find(({ item }) =>
+      item.key !== state.anchor && (item.ref === edge.related + '#' + edge.title || item.file === edge.related && item.symbol === edge.title));
+    const other = related && ui.nodes.get(related.item.key)?.getBoundingClientRect();
+    let ax = target.right - bounds.left + 7, ay = target.top - bounds.top + Math.min(target.height / 2, 18);
+    if (other) {
+      const a = edge.kind === 'caller' ? other : target, b = a === target ? other : target;
+      const dx = b.left + b.width / 2 - a.left - a.width / 2, dy = b.top + b.height / 2 - a.top - a.height / 2;
+      const horizontal = Math.abs(dx) >= Math.abs(dy);
+      const fromX = (horizontal ? (dx >= 0 ? a.right : a.left) : a.left + a.width / 2) - bounds.left;
+      const fromY = (horizontal ? a.top + a.height / 2 : (dy >= 0 ? a.bottom : a.top)) - bounds.top;
+      const toX = (horizontal ? (dx >= 0 ? b.left : b.right) : b.left + b.width / 2) - bounds.left;
+      const toY = (horizontal ? b.top + b.height / 2 : (dy >= 0 ? b.top : b.bottom)) - bounds.top;
+      ax = (fromX + toX) / 2;
+      ay = (fromY + toY) / 2;
+      const control = horizontal ? `${ax},${fromY} ${ax},${toY}` : `${fromX},${ay} ${toX},${ay}`;
+      noteEdge.setAttribute('d', `M${fromX},${fromY} C${control} ${toX},${toY}`);
+      noteEdge.removeAttribute?.('hidden');
+    } else noteEdge.setAttribute('hidden', '');
+    ax = Math.max(5, Math.min(room.width - 5, ax));
+    ay = Math.max(5, Math.min(room.height - 5, ay));
+    const side = ax <= x + noteWidth() / 2 ? x : x + noteWidth();
+    const py = y + 24;
+    const mid = (ax + side) / 2;
+    trailPath.setAttribute('d', `M${ax},${ay} C${mid},${ay} ${mid},${py} ${side},${py}`);
+    trailDot.setAttribute('cx', ax);
+    trailDot.setAttribute('cy', ay);
+    noteTrail.removeAttribute?.('hidden');
+  }
+
+  function moveNote(state, x, y, room, commit = false) {
+    const fraction = (value, limit, previous) => limit ? Math.max(0, Math.min(1, value / limit)) : previous;
+    const before = state.position || notePosition(currentNote(state), room);
+    state.position = { x: fraction(x, room.x, before.x), y: fraction(y, room.y, before.y) };
+    placeNote();
+    if (!commit) return;
+    const edge = currentNote(state);
+    if (!edge) return;
+    const value = webState.get() || {}, bins = value.bins || {};
+    const pins = { ...bins.yamoriPins };
+    delete pins[edge.id];
+    pins[edge.id] = state.position;
+    webState.set({ ...value, bins: { ...bins, yamoriPins: Object.fromEntries(Object.entries(pins).slice(-150)) } });
+  }
+
+  function noteHandle(state, edge) {
+    const handle = h('button', { type: 'button', class: 'bn-yamori-handle', disabled: !edge,
+      'aria-label': 'Move Yamori’s note. Use the arrow keys.', title: 'Drag to move this note' },
+      icon('M9 5h.01M15 5h.01M9 12h.01M15 12h.01M9 19h.01M15 19h.01'), edge?.annotation?.story ? 'Pinned by Yamori' : 'Yamori’s canvas');
+    handle.addEventListener('pointerdown', event => {
+      if (!edge || (event.button ?? 0) !== 0) return;
+      const room = noteRoom(), position = state.position || notePosition(edge, room);
+      pinDrag = { id: event.pointerId, x: event.clientX, y: event.clientY, position };
+      handle.setPointerCapture?.(event.pointerId);
+      notePin.classList.add('dragging');
+    });
+    handle.addEventListener('pointermove', event => {
+      if (!pinDrag || pinDrag.id !== event.pointerId) return;
+      const room = noteRoom();
+      moveNote(state, pinDrag.position.x * room.x + event.clientX - pinDrag.x,
+        pinDrag.position.y * room.y + event.clientY - pinDrag.y, room);
+    });
+    const stop = event => {
+      if (!pinDrag || pinDrag.id !== event.pointerId) return;
+      const room = noteRoom(), position = state.position || pinDrag.position;
+      moveNote(state, position.x * room.x, position.y * room.y, room, true);
+      pinDrag = undefined;
+      notePin.classList.remove('dragging');
+    };
+    handle.addEventListener('pointerup', stop);
+    handle.addEventListener('pointercancel', stop);
+    handle.addEventListener('lostpointercapture', stop);
+    handle.addEventListener('keydown', event => {
+      const delta = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[event.key];
+      if (!edge || !delta) return;
+      event.preventDefault();
+      event.stopPropagation?.();
+      const room = noteRoom(), position = state.position || notePosition(edge, room);
+      moveNote(state, position.x * room.x + delta[0] * 20, position.y * room.y + delta[1] * 20, room, true);
+    });
+    return handle;
+  }
+
+  function stopGeckoVisit() {
+    const visit = geckoTravel;
+    geckoTravel = undefined;
+    visit?.move.cancel();
+    visit?.stride.cancel();
+    traveller.hidden = true;
+    noteLayer.classList.remove('is-visiting');
+  }
+
+  function geckoVisit(target) {
+    if (!target || noteLayer.hidden || agentStill() || !traveller.animate || geckoTravel?.target === target) return;
+    stopGeckoVisit();
+
+    const bounds = noteLayer.getBoundingClientRect(), dock = geckoSprite.getBoundingClientRect(), perch = target.getBoundingClientRect();
+    const x = dock.left - bounds.left, y = dock.top - bounds.top;
+    const px = Math.max(4, Math.min(bounds.width - dock.width - 4, perch.left - bounds.left + 15));
+    const py = Math.max(4, Math.min(bounds.height - dock.height - 4, perch.top - bounds.top - dock.height + 4));
+    const dx = px - x, dy = py - y, distance = Math.hypot(dx, dy);
+    if (distance < 30) return;
+
+    const heading = Math.atan2(dy, dx) * 180 / Math.PI;
+    const back = heading + 180;
+    const home = back > 180 ? 360 : 0;
+    const walk = Math.round(Math.max(780, Math.min(2700, distance * 5.4)));
+    const start = 145, arrive = start + walk, leave = arrive + 500;
+    const returnAt = leave + Math.round(walk * .86), duration = returnAt + 105;
+    const poses = [];
+    const pose = (time, left, top, angle, frame = 0) =>
+      poses.push({ offset: time / duration, transform: `translate3d(${left}px,${top}px,0) rotate(${angle}deg)`,
+        backgroundPosition: (frame / 7 * 100) + '% 0' });
+
+    // Turn before taking the first step. Keep the body low and let the feet and
+    // sideways weight shifts carry the gait along the surface.
+    pose(0, x, y, 0);
+    pose(start, x, y, heading, 1);
+    const crawl = (from, to, returning) => {
+      const count = Math.max(6, Math.round((to - from) / 92));
+      const angle = returning ? back : heading;
+      for (let step = 1; step < count; step++) {
+        const part = step / count, progress = returning ? 1 - part : part;
+        const phase = step % 6;
+        const sway = Math.sin(phase * Math.PI / 3) * Math.sin(part * Math.PI);
+        pose(from + (to - from) * part, x + dx * progress - dy / distance * sway * 1.3,
+          y + dy * progress + dx / distance * sway * 1.3, angle + sway * 4, phase + 1);
+      }
+    };
+    crawl(start, arrive, false);
+    pose(arrive, px, py, heading);
+    pose(arrive + 110, px, py, heading + 8, 7);
+    pose(arrive + 225, px, py, heading + 8);
+    pose(arrive + 355, px, py, heading + 8);
+    pose(leave, px, py, back, 1);
+    crawl(leave, returnAt, true);
+    pose(returnAt, x, y, back);
+    pose(duration, x, y, home);
+
+    traveller.hidden = false;
+    noteLayer.classList.add('is-visiting');
+    const move = traveller.animate(poses.map(({ offset, transform }) => ({ offset, transform })), { duration, fill: 'both' });
+    const feet = travellingSprite.animate(poses.map(({ offset, backgroundPosition }) => ({
+      offset, backgroundPosition, easing: 'steps(1, end)',
+    })), { duration, fill: 'both' });
+    geckoTravel = { move, stride: feet, target };
+    move.onfinish = () => { if (geckoTravel?.move === move) stopGeckoVisit(); };
+  }
+
+  const spokenName = name => logicLabel(name).replace(/\b(mcp|api|json|url)\b/gi, word => word.toUpperCase());
+  const spokenList = items => items.length > 1 ? items.slice(0, -1).join(', ') + ' and ' + items.at(-1) : items[0] || '';
+  const fileNameForNote = path => '“' + path + '”';
+
+  function describedCall(purpose) {
+    if (!purpose) return undefined;
+    const verb = /^(Returns?|Reads?|Writes?|Loads?|Builds?|Creates?|Renders?|Parses?|Checks?|Finds?|Chooses?|Picks?|Gets?|Sets?|Uses?|Converts?|Resolves?|Collects?|Calculates?|Computes?|Adds?|Removes?|Formats?|Saves?|Fetch(?:es)?|Opens?|Sends?|Turns?|Validates?|Normalizes?)\b/i;
+    const comment = purpose.replace(verb, word => {
+      const lower = word.toLowerCase(), ending = lower.endsWith('s') ? '' : lower === 'fetch' ? 'es' : 's';
+      return word[0].toUpperCase() + lower.slice(1) + ending;
+    });
+    const lead = comment.split(/[:.!?](?=\s|$)|,?\s+(?:otherwise|or|when|if)\b/i)[0].trim();
+    const title = verb.test(purpose) && lead.length <= 56 ? lead : 'What the helper does';
+    return { title, comment: /[.!?]$/.test(comment) ? comment : comment + '.' };
+  }
+
+  function describeReturnChoice(choice) {
+    const value = spokenName(choice.supplied.split('.').at(-1)).toLowerCase();
+    const subject = choice.scope && spokenName(choice.scope.subject).toLowerCase();
+    const scope = choice.scope && spokenName(choice.scope.field).toLowerCase();
+    const otherwise = subject && scope ? 'looks up the ' + value + ' using the ' + subject + '’s ' + scope : 'looks it up through ' + choice.otherwise + '()';
+    return {
+      title: 'Chooses the ' + value + (subject ? ' for the ' + subject : ''),
+      comment: 'Uses the ' + value + ' you pass in. Otherwise, it ' + otherwise + '.',
+    };
+  }
+
+  function sourceNote(state, edge) {
+    const here = spokenName(edge.sites?.[0]?.symbol || state.subject.symbol || state.subject.title);
+    const there = spokenName(edge.title);
+    if (edge.kind === 'fallback') {
+      const preferred = edge.rule?.preferred || 'the first value';
+      const otherwise = edge.rule?.otherwise || 'the backup value';
+      return {
+        title: 'Makes the same choice',
+        comment: 'Both places try ' + preferred + ' first. If it’s missing, they use ' + otherwise + ' instead.',
+        story: [here + ' and ' + there + ' each make that choice on their own. Changing the order in one place could give you different results for the same input.'],
+      };
+    }
+    if (edge.kind === 'data') {
+      const file = edge.sharedFile, path = file?.path ? fileNameForNote(file.path) : 'the same file';
+      const writes = file?.first === 'write' ? here : there, reads = writes === here ? there : here;
+      const shared = file && file.first !== file.second ? writes + ' writes to ' + path + ', and ' + reads + ' reads it.' :
+        here + ' and ' + there + (file?.first === 'read' ? ' both read ' : file?.first === 'write' ? ' both write to ' : ' both use ') + path + '.';
+      return { title: 'Shares ' + (file?.path.split('/').at(-1) || 'a file'), comment: shared, story: [] };
+    }
+
+    const callsHere = edge.kind === 'call', caller = callsHere ? here : there, callee = callsHere ? there : here;
+    const calleeFile = edge.sites?.[callsHere ? 1 : 0]?.file.split('/').at(-1);
+    const work = edge.work;
+    if (work?.prompts.length || work?.tools.length) {
+      const prompts = work.prompts.map(name => spokenName(name.replace(/_workflow$/, '')).toLowerCase());
+      const tools = work.tools.map(name => spokenName(name).toLowerCase());
+      const exposed = spokenList([prompts.length && 'the ' + spokenList(prompts) + (prompts.length === 1 ? ' prompt' : ' prompts'),
+        tools.length && 'the ' + spokenList(tools) + (tools.length === 1 ? ' tool' : ' tools')].filter(Boolean));
+      return {
+        title: prompts.length && !tools.length ? 'Adds prompts to the server' : tools.length && !prompts.length ? 'Adds tools to the server' : 'Adds prompts and tools',
+        comment: 'When it sets up the server, it adds ' + exposed + '.',
+        story: [caller + ' hands the server to the setup in ' + (calleeFile || callee) + '. That’s where it makes ' +
+          (prompts.length && tools.length ? 'the prompts and tools' : prompts.length ? 'the prompts' : 'the tools') + ' available to clients.'],
+      };
+    }
+    if (work?.files.length) {
+      const files = kind => spokenList([...new Set(work.files.filter(file => file.access === kind).map(file => fileNameForNote(file.path)))]);
+      const reads = files('read'), writes = files('write');
+      return {
+        title: reads ? 'Reads ' + work.files.find(file => file.access === 'read').path.split('/').at(-1) : 'Writes ' + work.files[0].path.split('/').at(-1),
+        comment: 'This is where it ' + [reads && 'reads ' + reads, writes && 'writes to ' + writes].filter(Boolean).join(' and ') + '.',
+        story: [caller + ' uses ' + callee + ' for that file work.'],
+      };
+    }
+    const inputs = spokenList((edge.handoff?.inputs || []).map(input => input === 'text' ? 'the text' : '“' + input + '”'));
+    const result = edge.handoff?.result;
+    const next = result?.kind === 'pass' ? ' and passes the result to ' + spokenName(result.name) :
+      result?.kind === 'store' ? ' and saves the result as “' + result.name + '”' :
+        result?.kind === 'return' ? ' and sends back the result' : '';
+    if (edge.choice) {
+      const note = describeReturnChoice(edge.choice);
+      const kept = result?.kind === 'store' ? ' ' + caller + ' saves the selected value as “' + result.name + '”.' : '';
+      return { ...note, story: ['In the code, “' + edge.choice.supplied + '” is the override.' + kept] };
+    }
+    const symbol = (callsHere ? edge.title : edge.sites?.[0]?.symbol) || callee;
+    const handoff = caller + (inputs ? ' gives ' + inputs + ' to ' : ' uses ') + symbol + '()' + next + '.';
+    const described = describedCall(edge.overview?.replaceAll('`', '').trim());
+    return described
+      ? { ...described, story: [handoff] }
+      : { title: result?.kind === 'store' ? 'Sets “' + result.name + '”' : 'Calls a helper', comment: handoff, story: [] };
+  }
+
+  const noteFilename = file => file.split('/').at(-1);
+  const noteFileLabel = (file, assets) => assets.filter(asset => noteFilename(asset.file) === noteFilename(file)).length > 1 ? file : noteFilename(file);
+
+  function requestNoteRefs(state, edge) {
+    if (!state.open || !edge || !(edge.callName || edge.sharedFile || edge.work?.files.length)) return;
+    const refs = state.refs ||= new Map();
+    if (refs.has(edge.id)) return;
+    const req = ++seq;
+    refs.set(edge.id, { req });
+    const { part, stage, position } = state.subject;
+    send('map/connectionReferences', { req, part, stage, position, edge: edge.id, ...(state.name ? { name: state.name } : {}) });
+  }
+
+  function noteContextData(state, edge) {
+    const refs = state?.refs?.get(edge?.id);
+    const values = refs?.values || [];
+    const files = [...new Map([...(refs?.files || []), ...values.flatMap(value => value.assets)].map(asset => [asset.file, asset])).values()];
+    return { values, files };
+  }
+
+  function noteRefButton({ name, file, label, chip }, selection) {
+    const title = file ? 'Show ' + file : 'Where ' + name + ' comes from';
+    return h('button', { type: 'button', class: chip ? 'bn-btn bn-yamori-ref-chip' : 'bn-yamori-inline', title,
+      'aria-pressed': String(file ? selection?.file === file : selection?.name === name), 'aria-controls': 'bn-yamori-context',
+      data: { bins: 'yamoriReference', refname: name, reffile: file } },
+      chip && file ? icon('M6 3h8l4 4v14H6zM14 3v5h4M9 12h6m-6 4h6') : undefined, label);
+  }
+
+  function noteProse(text, refs, selection, className) {
+    const words = new Map();
+    for (const asset of refs.files) {
+      words.set(asset.file, { file: asset.file });
+      const base = noteFilename(asset.file);
+      if (refs.files.filter(other => noteFilename(other.file) === base).length === 1) words.set(base, { file: asset.file });
+    }
+    for (const value of refs.values) words.set(value.name, { name: value.name });
+    const explicit = new Set([...text.matchAll(/[“"'`]([\w$.]+)[”"'`]/g)].map(match => match[1]));
+    const content = [];
+    let offset = 0;
+    for (const match of text.matchAll(/`([^`]+)`|[\p{L}\p{N}_$]+(?:[./-]+[\p{L}\p{N}_$]+)*/gu)) {
+      const label = match[1] || match[0], linked = words.get(label);
+      if (!linked) continue;
+      if (linked.name && explicit.has(label) && !match[1] && !/[“"']/.test(text[match.index - 1] || '')) continue;
+      content.push(text.slice(offset, match.index), noteRefButton({ ...linked, label }, selection));
+      offset = match.index + match[0].length;
+    }
+    content.push(text.slice(offset));
+    return h('p', { class: className }, content);
+  }
+
+  function requestNoteAsset(state, edge, open = false) {
+    const selection = state.context;
+    const { part } = state.subject, req = ++seq;
+    selection[open ? 'openReq' : 'req'] = req;
+    send('map/connectionAsset', { req, part, edge: edge.id, file: selection.file, ...(open ? { open: true } : {}) });
+  }
+
+  function closeNoteContext() {
+    const state = noteState(), trigger = state?.context?.trigger;
+    if (!trigger) return;
+    state.context = undefined;
+    paintConnections();
+    const button = [...notePin.querySelectorAll('button')].find(button =>
+      button.dataset.bins === 'yamoriReference' && button.dataset.refname === trigger.name && button.dataset.reffile === trigger.file);
+    button?.focus?.({ preventScroll: true });
+  }
+
+  function noteContextPanel(state, refs) {
+    const selection = state.context;
+    if (!selection) return undefined;
+    const value = refs.values.find(item => item.name === selection.name);
+    const file = selection.file;
+    const link = (label, bins, data = {}) => h('button', { type: 'button', class: 'bn-link', data: { bins, ...data } }, label);
+    return h('section', { id: 'bn-yamori-context', class: 'bn-yamori-context', 'aria-labelledby': 'bn-yamori-context-heading' },
+      h('div', { class: 'bn-yamori-note-actions' },
+        h('h4', { id: 'bn-yamori-context-heading', tabindex: '-1' }, file ? noteFilename(file) : value?.name),
+        h('button', { type: 'button', class: 'bn-btn bn-yamori-icon', 'aria-label': 'Close reference', title: 'Close reference',
+          data: { bins: 'yamoriReferenceClose' } }, icon('M7 7l10 10M17 7 7 17'))),
+      file ? h('div', { class: 'bn-yamori-path' }, file) : undefined,
+      file && value ? h('div', { class: 'bn-muted' }, (value.complete && value.assets.length === 1 ? 'Mapped source for ' : 'Possible source for ') + value.name) : undefined,
+      value && !file && value.assets.length ? h('div', { class: 'bn-yamori-context-links' },
+        h('span', { class: 'bn-muted' }, value.complete && value.assets.length === 1 ? 'Mapped source' : 'Possible source files'),
+        value.assets.map(asset => noteRefButton({ file: asset.file, name: value.name, label: noteFileLabel(asset.file, value.assets), chip: true }, selection))) : undefined,
+      file && selection.req ? h('p', { role: 'status' }, 'Loading file…') : undefined,
+      file && selection.error ? h('p', { role: 'status' }, selection.error) : undefined,
+      file && selection.text !== undefined ? h('pre', { tabindex: '0', 'aria-label': 'File preview' }, selection.text || 'This file is empty.') : undefined,
+      file && selection.truncated ? h('span', { class: 'bn-muted' }, 'Preview of the first lines') : undefined,
+      h('div', { class: 'bn-yamori-context-links' },
+        file && !selection.req ? link(selection.openReq ? 'Opening…' : 'Open file', 'yamoriAssetOpen') : undefined,
+        value?.binding ? jumpButton(value.binding.file, value.binding.line, value.binding.end, 'Variable in ' + range(value.binding.file, value.binding.line), { class: 'bn-link' }) : undefined,
+        value?.origins?.slice(0, 3).map(origin => jumpButton(origin.file, origin.line, undefined, spokenName(origin.symbol) + ' · ' + range(origin.file, origin.line), { class: 'bn-link' }))));
+  }
+
+  function noteStory(note, refs, selection) {
+    return h('section', { id: 'bn-yamori-walkthrough', class: 'bn-yamori-guide', tabindex: '-1', 'aria-label': 'More from Yamori' },
+      note.story.map(paragraph => noteProse(paragraph, refs, selection)));
+  }
+
+  function noteForEdge(state, edge) {
+    const annotation = edge.annotation;
+    const symbol = edge.kind === 'caller' ? edge.sites?.[0]?.symbol : edge.title;
+    const words = title => spokenName(title).replace(/[^a-z0-9]/gi, '').toLowerCase();
+    if (annotation?.story && (!symbol || words(annotation.title) !== words(symbol))) return annotation;
+    return sourceNote(state, edge);
+  }
+
+  function paintConnections({ focus = false, visit = false } = {}) {
+    const state = noteState(), edge = currentNote(state), edges = noteEdges(state), index = edges.indexOf(edge);
+    const open = !!state?.open || !!ui.yamoriHint;
+    const active = doc().activeElement;
+    const reading = active?.id && notePin.contains?.(active) ? active.id : undefined;
+    const scroll = notePin.scrollTop;
+    const refs = noteContextData(state, edge), selection = state?.context;
+    const note = edge && noteForEdge(state, edge);
+    const more = !!note?.story.length;
+    noteCount.textContent = edges.length ? String(edges.length) : '';
+    gecko.setAttribute('aria-expanded', String(open));
+    for (const button of world.querySelectorAll('.bn-yamori-step')) {
+      button.setAttribute('aria-expanded', String(open && button.dataset.key === state?.anchor));
+    }
+    notePin.hidden = !open;
+    notePin.classList.toggle('show-evidence', !!state?.sourceOpen);
+    notePin.classList.toggle('show-guide', more && !!state.guideOpen);
+    notePin.classList.toggle('show-reference', !!selection);
+    if (!open) { noteTrail.setAttribute('hidden', ''); if (noteLayer.dataset.working !== 'true') stopGeckoVisit(); return; }
+    const action = (label, bins, data = {}, extra = {}) => h('button', { type: 'button', class: 'bn-link', data: { bins, ...data }, ...extra }, label);
+    const glyph = (label, bins, path, data, disabled) => h('button', { type: 'button', class: 'bn-btn bn-yamori-icon', data: { bins, ...data }, disabled,
+      title: label, 'aria-label': label }, icon(path));
+    const close = glyph('Hide Yamori’s note', 'yamoriToggle', 'M7 7l10 10M17 7 7 17');
+    const nav = edges.length > 1 ? h('div', { class: 'bn-yamori-pages', 'aria-label': 'Notes for this step' },
+      glyph('Previous note', 'yamoriPage', 'M14 6l-6 6 6 6', { delta: '-1' }, index <= 0),
+      h('span', {}, (index + 1) + ' / ' + edges.length),
+      glyph('Next note', 'yamoriPage', 'M10 6l6 6-6 6', { delta: '1' }, index >= edges.length - 1)) : undefined;
+    const evidence = state?.sourceOpen ? h('section', { id: 'bn-yamori-evidence', class: 'bn-yamori-evidence', 'aria-labelledby': 'bn-yamori-evidence-heading' },
+      h('h4', { id: 'bn-yamori-evidence-heading', tabindex: '-1' }, 'Source evidence'),
+      state.source?.map(result => h('section', {}, h('div', { class: 'bn-yamori-cite' },
+        result.symbol ? h('strong', {}, result.symbol) : undefined,
+        jumpButton(result.file, result.line, result.end, range(result.file, result.line, result.end), { class: 'bn-link', title: 'Open cited lines in the editor' })),
+        sourceExcerpt({ ...result, exact: true })))
+      || h('p', { role: 'status' }, state.sourceError ? 'These lines have changed. Refresh this note for current evidence.' : 'Loading cited lines…'),
+      state.sourceError ? action('Refresh note', 'connectionsRefresh') : undefined) : undefined;
+    const empty = !state ? 'Open a step or select its note icon to see what it uses and what to check if it changes.'
+      : state.listReq ? 'Checking this step for related logic…'
+        : state.error ? 'Yamori couldn’t check this step.' : state.name ? 'No verified links for this value.' : 'No verified links for this step yet.';
+    notePin.replaceChildren(
+      h('div', { class: 'bn-yamori-bar' }, noteHandle(state, edge), close),
+      h('div', { class: visit ? 'bn-yamori-paper' : '' },
+        edge ? [
+          h('h3', {}, note.title),
+          noteProse(note.comment, refs, selection, 'bn-yamori-intro'),
+          refs.files.length ? h('div', { class: 'bn-yamori-references', 'aria-label': 'Referenced files' }, refs.files.slice(0, 4)
+            .map(asset => noteRefButton({ file: asset.file, label: noteFileLabel(asset.file, refs.files), chip: true }, selection))) : undefined,
+          h('div', { class: 'bn-yamori-actions' },
+            h('div', { class: 'bn-yamori-note-actions' },
+              more ? action(state.guideOpen ? 'Show less' : 'Tell me more', 'yamoriGuide', { guide: '1' },
+                { 'aria-expanded': String(!!state.guideOpen), 'aria-controls': 'bn-yamori-walkthrough' }) : undefined,
+              action(state.sourceOpen ? 'Hide code' : 'Show code', 'connectionEvidence', { edge: edge.id },
+                { 'aria-expanded': String(!!state.sourceOpen), 'aria-controls': 'bn-yamori-evidence' })), nav),
+          more && state.guideOpen ? noteStory(note, refs, selection) : undefined,
+          noteContextPanel(state, refs),
+          evidence,
+        ] : [h('h3', {}, state ? 'Step notes' : 'Meet Yamori'), h('p', { role: 'status' }, empty),
+          h('div', { class: 'bn-yamori-actions' },
+            state?.error ? action('Try again', 'connectionsRefresh') : !state ? action('Yamori settings', 'agentsToggle') : undefined)],
+        state?.name ? h('div', { class: 'bn-yamori-actions' }, action('All step notes', 'connectionsOpen', state.anchor ? { key: state.anchor } : {})) : undefined));
+    placeNote();
+    notePin.scrollTop = scroll || 0;
+    if (focus) notePin.focus?.({ preventScroll: true });
+    else if (reading === 'bn-yamori-walkthrough' || reading === 'bn-yamori-evidence-heading' || reading === 'bn-yamori-context-heading')
+      notePin.querySelector?.('#' + reading)?.focus?.({ preventScroll: true });
+    if (visit && edge) geckoVisit(notePin);
+    if (state) requestNoteRefs(state, edge);
+  }
+
+  function syncYamori() {
+    const node = ui.path.at(-1), scope = noteScope();
+    if (scope !== lastNoteScope) {
+      lastNoteScope = scope;
+      stopGeckoVisit();
+      if (ui.yamoriHint) { ui.yamoriHint = false; paintConnections(); }
+    }
+    const hidden = !!(ui.list || ui.health || ui.planView);
+    noteLayer.hidden = hidden;
+    if (hidden) { stopGeckoVisit(); return; }
+    if (node?.position !== undefined && isLeaf(node)) {
+      if (!noteState()) {
+        ui.yamoriHint = false;
+        startConnections();
+      }
+    } else if (ui.connections && ui.connections.scope !== noteScope()) {
+      ui.connections = undefined;
+      ui.yamoriHint = false;
+      paintConnections();
+    }
+    placeNote();
+  }
+
+  function connectionAgentStatus(progress) {
+    const phases = { queued: 'Connection note queued', working: 'Explaining a connection', done: 'Finished checking a connection', skipped: 'Skipped a connection note' };
+    const waiting = { battery: 'Waiting for AC power', memory: 'Waiting for free memory', cpu: 'Waiting for CPU to settle', load: 'Waiting for system load to drop' };
+    if (!progress) return 'Status unavailable';
+    if (progress.mode === 'preview') return 'Background notes run in the editor' + (progress.onBattery ? ' · Mac is on battery' : '');
+    if (progress.mode === 'off') return 'Background watcher is off';
+    if (progress.mode === 'restricted') return 'Workspace trust required';
+    if (progress.mode === 'lite') return 'Local model unavailable';
+    if (progress.mode === 'inactive') return 'Editor watcher is inactive';
+    const phase = progress.activity;
+    if (phase?.state === 'deferred') return waiting[phase.reason] || 'Waiting for system resources';
+    if (phase?.state === 'working') return phases.working + (phase.file ? ' · ' + phase.file : '');
+    if (progress.onBattery) return waiting.battery;
+    return phases[phase?.state] || 'Waiting for idle work';
+  }
+
+  function connectionNoteStatus(progress) {
+    if (!progress) return '';
+    if (!progress.notesSaved) return 'No connection notes saved yet';
+    const minutes = Math.max(0, Math.floor((Date.now() - progress.lastNoteAt) / 60000));
+    const since = minutes < 1 ? 'just now' : minutes < 60 ? `${plural(minutes, 'minute')} ago`
+      : minutes < 1440 ? `${plural(Math.floor(minutes / 60), 'hour')} ago` : `${plural(Math.floor(minutes / 1440), 'day')} ago`;
+    return plural(progress.notesSaved, 'saved note') + ' · Last saved ' + since;
+  }
+
+  function askValueFlow(flow, lane, fields = {}) {
+    const node = ui.path.at(-1), req = ++seq;
+    flow.pending[lane] = req;
+    send('map/valueFlow', { req, part: node.part, stage: node.stage, position: node.position, ...fields });
+  }
+
+  function paintValueFlow(focus) {
+    const pane = ui.sheet?.querySelector?.('#bn-step-value');
+    const flow = scopedValueFlow();
+    if (!pane || !flow) return;
+    const previous = pane.querySelector?.('.bn-value-list')?.scrollTop || 0;
+    pane.replaceChildren(valueFlowEl(flow));
+    filterValues(pane.querySelector?.('.bn-value-search'));
+    if (previous && pane.querySelector?.('.bn-value-list')) pane.querySelector('.bn-value-list').scrollTop = previous;
+    if (pane.hidden) return;
+    const target = focus === 'trace' ? '.bn-value-node' : focus === 'source' ? '.bn-value-source h3' : focus;
+    const element = target && pane.querySelector?.(target);
+    if (focus === 'source') {
+      element?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+      const excerpt = pane.querySelector?.('.bn-value-source')?.querySelector?.('.bn-source-code');
+      const match = excerpt?.querySelector?.('.is-match');
+      if (match) {
+        const row = match.getBoundingClientRect();
+        excerpt.scrollTop += Math.max(0, row.top - excerpt.getBoundingClientRect().top - 2 * row.height);
+      }
+    }
+    element?.focus?.({ preventScroll: true });
+  }
+
+  function loadValueList(node, start, end) {
+    const returnTab = scopedValueFlow()?.returnTab || 'behavior';
+    const flow = ui.valueFlow = { scope: logicKey(node), pending: {}, trail: [], search: '', start, end, returnTab };
+    askValueFlow(flow, 'list', { start, end });
+    return flow;
+  }
+
+  function startValueFlow(anchor) {
+    const node = ui.path.at(-1);
+    if (!isLeaf(node)) return;
+    loadValueList(node, Number(anchor.dataset.start) || undefined, Number(anchor.dataset.end) || undefined);
+    showLogicTab('value', true);
+  }
+
+  function pickValue(button) {
+    const flow = scopedValueFlow(), { target, name, crumb } = button.dataset;
+    if (!flow || !target) return;
+    if (crumb !== undefined) flow.trail = flow.trail.slice(0, Number(crumb) + 1);
+    else if (flow.trail.at(-1)?.target !== target) flow.trail.push({ target, name });
+    flow.trace = undefined;
+    flow.error = undefined;
+    flow.evidence = undefined;
+    delete flow.pending.source;
+    askValueFlow(flow, 'trace', { target });
+    paintValueFlow();
+  }
+
+  function showValueEvidence({ id, side, full: mode }) {
+    const flow = scopedValueFlow();
+    const edges = side === 'origin' ? flow?.trace?.origins : flow?.trace?.uses;
+    const edge = edges?.find(item => item.evidence === id);
+    if (!edge) return;
+    const full = mode === 'yes';
+    flow.evidence = { id, side, edge, full };
+    askValueFlow(flow, 'source', { evidence: id, ...(full ? { full: true } : {}) });
+    paintValueFlow('source');
+  }
+
+  function closeValueEvidence() {
+    const flow = scopedValueFlow(), detail = flow?.evidence;
+    if (!detail) return;
+    flow.evidence = undefined;
+    delete flow.pending.source;
+    paintValueFlow();
+    const card = [...(ui.sheet?.querySelectorAll?.('.bn-value-edge-main') || [])].find(button =>
+      button.dataset.id === detail.id && button.dataset.side === detail.side);
+    card?.focus?.();
+  }
+
+  function filterValues(input) {
+    const flow = scopedValueFlow();
+    if (!input || !flow) return;
+    flow.search = input.value || '';
+    const terms = flow.search.trim().toLowerCase().split(/\s+/);
+    let matches = 0;
+    for (const option of input.parentNode.querySelectorAll?.('.bn-value-option') || []) {
+      option.hidden = !terms.every(term => option.dataset.name.toLowerCase().includes(term));
+      if (!option.hidden) matches++;
+    }
+    const empty = input.parentNode.querySelector?.('.bn-value-empty');
+    if (empty) empty.hidden = matches > 0 || !flow.candidates?.length;
+  }
+
+  function valueFlowEl(flow) {
+    const choice = flow.trail.at(-1)?.target;
+    const act = (label, bins, data = {}, attrs = {}) => h('button', { type: 'button', class: 'bn-link', data: { bins, ...data }, ...attrs }, label);
+    const picker = h('div', { class: 'bn-value-picker' },
+      h('label', { for: 'bn-value-search' }, 'Find a value'),
+      h('input', { id: 'bn-value-search', class: 'bn-value-search', type: 'search', data: { valueSearch: '1' }, value: flow.search, placeholder: 'Find a field or variable' }),
+      flow.start ? h('div', { class: 'bn-value-trail' },
+        h('span', { class: 'bn-muted' }, flow.end && flow.end !== flow.start ? 'Lines ' + flow.start + '–' + flow.end : 'Line ' + flow.start),
+        act('Show all values', 'valueStart')) : undefined,
+      h('div', { class: 'bn-value-list', 'aria-label': 'Values in this step' }, (flow.candidates || []).map(item => h('button', {
+        type: 'button', class: 'bn-btn bn-value-option', 'aria-pressed': String(choice === item.target),
+        data: { bins: 'valuePick', target: item.target, name: item.name }, title: item.kind + ' · line ' + item.line,
+      }, h('code', {}, item.name), h('small', {}, item.line)))),
+      h('p', { class: 'bn-value-empty bn-muted', hidden: true }, 'No matching values.'));
+    const trail = flow.trail.length > 1 ? h('nav', { class: 'bn-value-trail', 'aria-label': 'Values followed' }, flow.trail.flatMap((value, index) => [
+      index ? h('span', { 'aria-hidden': 'true' }, '›') : undefined,
+      index === flow.trail.length - 1 ? h('span', { 'aria-current': 'location' }, value.name)
+        : act(value.name, 'valuePick', { ...value, crumb: index }),
+    ])) : undefined;
+    const detail = flow.evidence;
+    const lane = (label, side, edges) => h('section', { class: 'bn-value-lane', 'aria-label': label }, h('h3', {}, label),
+      edges.length ? edges.map(edge => {
+        const selected = detail?.id === edge.evidence && detail.side === side;
+        const location = range(edge.site.file, edge.site.line, edge.site.end);
+        return h('div', { class: 'bn-value-edge' + (edge.depth ? ' indirect' : '') + (selected ? ' selected' : '') },
+          h('button', { type: 'button', class: 'bn-value-edge-main', data: { bins: 'valueEvidence', id: edge.evidence, side },
+            'aria-label': 'Show source for ' + edge.title, 'aria-pressed': String(selected),
+            'aria-description': [edge.condition, edge.boundary, location].filter(Boolean).join('. ') },
+          h('strong', {}, edge.title), edge.condition ? h('small', {}, edge.condition) : undefined,
+          edge.depth ? h('small', {}, 'Through another value') : undefined,
+          edge.boundary ? h('small', {}, edge.boundary) : undefined,
+          h('span', { class: 'bn-value-edge-cite' }, location)),
+          edge.follow ? act('Follow ' + edge.follow.name, 'valuePick', edge.follow, { class: 'bn-link bn-value-edge-follow' }) : undefined);
+      }) : h('p', { class: 'bn-logic-caption' }, 'No link found in this function.'));
+    const trace = flow.trace;
+    const graph = trace ? h('div', { class: 'bn-value-graph' },
+      lane('Comes from', 'origin', trace.origins),
+      h('div', { class: 'bn-value-node', tabindex: '-1' }, h('code', {}, trace.name), h('small', {}, trace.kind)),
+      lane('Goes to', 'use', trace.uses)) : undefined;
+    const source = detail?.source;
+    const evidence = detail ? h('aside', { class: 'bn-value-source' + (detail.full ? ' expanded' : ''), 'aria-label': 'Evidence source' },
+      h('div', { class: 'bn-value-source-meta' },
+        h('h3', { tabindex: '-1' }, detail.edge.title),
+        h('div', { class: 'bn-actions' },
+          source ? act(detail.full ? 'Show excerpt' : 'Expand source', 'valueEvidence', { id: detail.id, side: detail.side, full: detail.full ? 'no' : 'yes' }) : undefined,
+          act('Close', 'valueEvidenceClose'))),
+      detail.edge.condition ? h('p', { class: 'bn-value-source-context' }, detail.edge.condition) : undefined,
+      h('span', { class: 'bn-source-location', title: detail.edge.site.file }, range(detail.edge.site.file, detail.edge.site.line, detail.edge.site.end)),
+      source ? sourceExcerpt({ ...source, exact: true }) : h('p', { role: 'status' }, detail.error || 'Loading source…'),
+      detail.changed ? act('Reload values', 'valueStart', { start: flow.start, end: flow.end }) : undefined) : undefined;
+    return h('div', { class: 'bn-value-work' }, picker,
+      h('div', { class: 'bn-value-inner' }, trail,
+        flow.error ? h('div', { role: 'status' }, h('p', { class: 'bn-logic-caption' }, flow.error),
+          act('Reload values', 'valueStart', { start: flow.start, end: flow.end })) : undefined,
+        graph ? [flow.trail.length === 1 ? act('Ask Yamori about ' + trace.name, 'connectionsOpen', { name: trace.name }) : undefined,
+          h('div', { class: 'bn-value-result' + (evidence ? ' with-source' : '') }, graph, evidence)]
+          : !flow.error ? h('p', { class: 'bn-logic-caption', role: 'status' }, flow.pending.list ? 'Finding values in this step…'
+            : flow.pending.trace ? 'Following the source links…' : flow.candidates?.length ? 'Pick a value to see where it comes from and where it goes.'
+              : 'Yamori found no traceable values in this step.') : undefined));
+  }
+
   function sheetEl(frame) {
     const node = frame.node, payload = data.step[stepKey(node)];
     const stageName = stagesOf(node.part).find(item => item.stage === node.stage)?.title || '';
+    const scope = logicKey(node), savedTab = ui.logicTabs?.get(scope);
+    const flow = ui.valueFlow?.scope === scope ? ui.valueFlow : undefined;
+    const activeTab = savedTab && (savedTab !== 'value' || flow) ? savedTab : 'behavior';
     const head = h('div', { class: 'bn-sheet-head', data: { drag: 'sheet' } },
-      h('div', { class: 'bn-kicker' }, 'File'),
-      h('h2', { class: 'bn-sheet-title' }, node.what || node.title, badges(frame.item || {})),
+      h('div', { class: 'bn-logic-heading' }, h('h2', { class: 'bn-sheet-title' }, logicLabel(payload?.symbol || node.symbol || node.title)),
+        h('button', { type: 'button', class: 'bn-btn primary', data: { bins: 'logicRequest' }, disabled: !payload || !!payload.missing || !!payload.error }, 'Request a change')),
+      node.what || payload?.what ? h('p', { class: 'bn-logic-purpose' }, node.what || payload.what) : undefined,
       h('div', { class: 'bn-meta' }, jumpButton(node.file, payload?.range?.[0] || node.lines?.[0], payload?.range?.[1] || node.lines?.[1], range(node.file, payload?.range?.[0] || node.lines?.[0], payload?.range?.[1] || node.lines?.[1]), { class: 'bn-file bn-chipbtn', title: 'Peek at the source (the editor keeps focus)' }),
         h('span', { 'aria-hidden': 'true' }, '·'), h('span', {}, stageName), payload?.kind && payload.kind !== 'function' ? [h('span', { 'aria-hidden': 'true' }, '·'), h('span', {}, payload.kind + (payload.owner ? ' of ' + payload.owner : ''))] : undefined,
         node.title !== node.what ? [h('span', { 'aria-hidden': 'true' }, '·'), h('span', { class: 'bn-file' }, node.title)] : undefined),
+      data.parts?.canRemember ? h('button', { type: 'button', class: 'bn-link bn-learning-mark', data: { bins: 'learningMark' },
+        'aria-pressed': String(understoodHere(trailPlace())), title: 'Save or remove your understanding of this step in Your learning trail' },
+        understoodHere(trailPlace()) ? 'Marked understood' : 'I understand this') : undefined,
       describeTools(node, frame.item || node));
-    const doc_ = h('div', { class: 'bn-doc', data: { wheel: 'own' }, tabindex: '0', 'aria-label': 'Pseudocode of ' + node.title });
+    const doc_ = h('div', { id: 'bn-step-pseudocode', class: 'bn-logic-content bn-doc', hidden: activeTab !== 'pseudocode', data: { wheel: 'own' }, tabindex: '0', 'aria-label': 'Pseudocode of ' + node.title });
+    const changes = h('div', { id: 'bn-step-changes', class: 'bn-logic-content', hidden: activeTab !== 'changes', data: { wheel: 'own' }, tabindex: '0', 'aria-label': 'Changes to ' + node.title });
+    const requestPanel = logicRequestEl(node);
+    changes.append(requestPanel || h('button', { type: 'button', class: 'bn-btn primary', data: { bins: 'logicRequest' }, disabled: !payload || !!payload.missing || !!payload.error }, 'Request a change'));
     // A pending change that touched this step is decided here, above its pseudocode (as in the stage).
     const touching = pendingItems(node.part, node.stage).filter(item => (item.steps || []).some(step => step.file === node.file && step.symbol === node.title));
-    if (touching.length) { head.querySelector?.('.bn-kicker') && (head.querySelector('.bn-kicker').textContent = 'File · pending change'); for (const item of touching) doc_.append(changeEl(item, node.part, { only: { file: node.file, symbol: node.title } })); }
-    for (const said of decisions.said.filter(entry => entry.step === node.key)) doc_.append(h('p', { class: 'bn-decided ' + said.status }, said.text));
+    for (const item of touching) changes.append(changeEl(item, node.part, { only: { file: node.file, symbol: node.title } }));
+    for (const said of decisions.said.filter(entry => entry.step === node.key)) changes.append(h('p', { class: 'bn-decided ' + said.status }, said.text));
     const planHere = ui.planned.get(node.key) || ui.planned.get('step:' + node.file + '#' + node.title) || [];
-    if (planHere.length) doc_.append(h('div', { class: 'bn-plan-in-file' }, h('div', { class: 'bn-kicker bn-plan-head' }, 'Planned here · ' + planHere.length), planHere.map(planStepEl)));
+    if (planHere.length) changes.append(h('div', { class: 'bn-plan-in-file' }, h('div', { class: 'bn-kicker bn-plan-head' }, 'Planned here · ' + planHere.length), planHere.map(planStepEl)));
+    if (!requestPanel && !touching.length && !planHere.length) changes.append(h('p', { class: 'bn-logic-caption' }, 'No mapped changes for this step.'));
+    const describeId = describeKey(node.file, payload?.symbol || node.title);
+    const writing = describing.has(describeId) ? describeId : (describing.has(node.file) ? node.file : undefined);
+    doc_.append(h('h3', { class: 'bn-walkthrough-title' }, 'Execution walkthrough'));
     if (!payload) doc_.append(h('p', { class: 'bn-muted' }, 'Loading…'));
     else if (payload.missing) doc_.append(h('p', { class: 'bn-muted' }, 'This step is not in the map any more.'));
-    else if (!payload.sections?.length && describing.has(node.file)) doc_.append(describingEl(node.file));
-    else if (!payload.sections?.length && payload.draft) doc_.append(draftEl(payload, node));
+    else if (!payload.sections?.length && writing) {
+      doc_.append(describingEl(writing));
+      if (payload.draft) doc_.append(draftEl(payload, node, true));
+    } else if (!payload.sections?.length && payload.draft) doc_.append(draftEl(payload, node));
     else if (!payload.sections?.length) {
       doc_.append(h('p', { class: 'bn-muted' }, payload.outdated ? 'The pseudocode for this file is older than the code, so it is not shown. ' : 'No pseudocode for this step yet.'),
-        h('button', { type: 'button', class: 'bn-btn primary', data: { bins: 'describe', file: node.file, line: payload.range?.[0] || node.lines?.[0] || 1 }, title: 'Opens Read beside the code, which writes it (one AI request)' }, payload.outdated ? 'Describe again' : 'Describe'));
+        h('button', { type: 'button', class: 'bn-btn primary', data: { bins: 'describe' }, title: 'Generate pseudocode for this function' }, payload.outdated ? 'Describe again' : 'Describe'));
     } else {
-      if (describing.has(node.file)) doc_.append(describingEl(node.file, { replacing: true }));
-      else if (!payload.current) doc_.append(h('p', { class: 'bn-notice' }, 'Out of date: the code changed since this pseudocode was written. ', h('button', { type: 'button', class: 'bn-link', data: { bins: 'describe', file: node.file, line: payload.range?.[0] || 1 } }, 'Describe again')));
+      if (writing) doc_.append(describingEl(writing, { replacing: true }));
+      else if (!payload.current) doc_.append(h('p', { class: 'bn-notice' }, 'Out of date: the code changed since this pseudocode was written. ', h('button', { type: 'button', class: 'bn-link', data: { bins: 'describe' } }, 'Describe again')));
       // Just written (Describe): the lines come in one after another.
       const reveal = ui.reveal === node.file && !reducedMotion();
-      let order = 0;
+      let order = 0, referenceOrder = 0;
+      const referenceNames = new Set(payload.references || []);
+      const mention = (name, called) => {
+        if (!/^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*$/.test(name)) return undefined;
+        if (!called && !referenceNames.has(name) && !(name.includes('.') && referenceNames.has(name.split('.').at(-1)))) return undefined;
+        return h('button', { type: 'button', class: 'bn-reference-name', title: 'Explain ' + name, 'aria-label': 'Explain ' + name, 'aria-controls': 'bn-function-reference', 'aria-pressed': 'false',
+          data: { bins: 'referenceOpen', name, anchor: ++referenceOrder } }, name);
+      };
       // The branch being compared: its edited blocks and lines (line numbers hold when it is
       // the branch checked out; another branch is matched by function name only).
       const onBranch = data.branch?.files ? branchFile(node.file) : undefined, sameLines = !!data.branch?.working;
       const editedLines = (from, to) => !!onBranch && sameLines && (onBranch.added || []).some(([a, b]) => a <= to && b >= from);
-      for (const section of payload.sections) {
+      for (const [sectionIndex, section] of payload.sections.entries()) {
         const defsHere = (onBranch?.defs || []).filter(def => (sameLines ? def.start <= section.endLine && def.end >= section.startLine : section.title.includes(def.name)) && (!ui.branchCommit || def.commits.includes(ui.branchCommit)));
         // Showing one commit: only lines inside what that commit touched.
         const linesHere = (from, to) => editedLines(from, to) && (!ui.branchCommit || defsHere.some(def => def.start <= to && def.end >= from));
@@ -1495,8 +3049,14 @@ function createBinsView(env) {
           const from = mapping ? mapping.startLine ?? mapping[1] : undefined, to = mapping ? mapping.endLine ?? mapping[2] : undefined;
           const lit = data.here?.file === node.file && from && data.here.line >= from && data.here.line <= to;
           const edited = from && linesHere(from, to || from);
-          const row = jumpButton(node.file, from || section.startLine, to || section.endLine, [h('span', { class: 'bn-num', 'aria-hidden': 'true' }, line.trim() && kind !== 'note' ? String(++number) : '')], { class: 'bn-pline' + (kind ? ' ' + kind : '') + (lit ? ' here' : '') + (edited ? ' br-line' : ''), title: (from ? 'Line ' + from + (to && to !== from ? '–' + to : '') : 'Lines ' + section.startLine + '–' + section.endLine) + (edited ? ' · changed in ' + data.branch.ref : '') });
-          rich(row, line);
+          const label = (from ? 'Line ' + from + (to && to !== from ? '–' + to : '') : 'Block lines ' + section.startLine + '–' + section.endLine) + (edited ? ' · changed in ' + data.branch.ref : '');
+          const source = line.trim() ? { bins: 'sourceOpen', anchor: sectionIndex + ':' + (index + 1),
+            section: sectionIndex, pseudocodeLine: index + 1, sectionStart: section.startLine, sectionEnd: section.endLine } : undefined;
+          const row = h('div', { class: 'bn-pline' + (kind ? ' ' + kind : '') + (lit ? ' here' : '') + (edited ? ' br-line' : ''), title: source ? label : undefined, data: source },
+            source ? h('button', { type: 'button', class: 'bn-num bn-source-line', data: source, title: 'Show source · ' + label,
+              'aria-label': 'Show source · ' + label, 'aria-controls': 'bn-function-reference', 'aria-pressed': 'false' }, kind === 'note' ? '·' : String(++number))
+              : h('span', { class: 'bn-num', 'aria-hidden': 'true' }));
+          rich(row, line, kind === 'note' ? undefined : mention);
           if (reveal) { row.classList.add('bn-reveal'); row.style.animationDelay = Math.min(1400, order++ * 35) + 'ms'; }
           block.append(row);
         });
@@ -1504,13 +3064,40 @@ function createBinsView(env) {
       }
     }
     // What is being written comes first, above a pending change.
-    const writing = doc_.querySelector?.('.bn-describing');
-    if (writing && doc_.firstChild !== writing) doc_.prepend?.(writing);
+    const status = doc_.querySelector?.('.bn-describing');
+    if (status && doc_.firstChild !== status) doc_.prepend?.(status);
     if (ui.reveal === node.file && payload?.sections?.length) ui.reveal = undefined;
-    const sheet = h('div', { class: ['bn-bin', 'bn-sheet', touching.length ? 'pending' : '', describing.has(node.file) ? 'describing' : ''].filter(Boolean).join(' '), role: 'region', 'aria-label': 'The file for ' + node.title, data: { container: node.key } }, head, doc_);
+    const value = h('div', { id: 'bn-step-value', class: 'bn-logic-content', data: { wheel: 'own' }, hidden: activeTab !== 'value', tabindex: '0', 'aria-label': 'Value flow for ' + node.title }, flow ? valueFlowEl(flow) : undefined);
+    const tabOptions = [['behavior', 'Rules'], ['pseudocode', 'Pseudocode'], ['value', 'Value flow'], ['changes', 'Changes']];
+    const tabs = h('div', { class: 'bn-logic-tabs', role: 'group', 'aria-label': 'Step view' }, tabOptions.map(([tab, label]) =>
+      h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'logicTab', tab }, 'aria-controls': 'bn-step-' + tab, 'aria-pressed': String(tab === activeTab) },
+        label, tab === 'changes' && touching.length + planHere.length ? h('span', { class: 'bn-logic-count' }, String(touching.length + planHere.length)) : undefined)));
+    const behavior = h('div', { id: 'bn-step-behavior', class: 'bn-logic-content', data: { wheel: 'own' }, hidden: activeTab !== 'behavior', tabindex: '0', 'aria-label': 'Rules for ' + node.title }, behaviorEl(node, payload));
+    const split = h('div', { class: 'bn-pseudocode-split', hidden: activeTab !== 'pseudocode' }, doc_,
+      h('aside', { id: 'bn-function-reference', class: 'bn-function-pane', 'aria-label': 'Function details', data: { wheel: 'own' }, hidden: true }));
+    const sheet = h('div', { class: ['bn-bin', 'bn-sheet', 'bn-logic-sheet', touching.length ? 'pending' : '', writing ? 'describing' : ''].filter(Boolean).join(' '), role: 'region', 'aria-label': 'Step details for ' + node.title, data: { container: node.key, logickey: scope } }, head, tabs, behavior, split, value, changes);
     place(sheet, frame.R);
     tint(sheet, node.part);
+    const previous = ui.sheet?.querySelector?.('#bn-step-' + activeTab);
+    if (ui.sheet?.dataset.logickey === logicKey(node) && previous && !previous.hidden) {
+      const next = sheet.querySelector?.('#bn-step-' + activeTab);
+      const scroll = previous.scrollTop || 0;
+      if (next && scroll) raf(() => { next.scrollTop = scroll; });
+    }
+    const previousPane = ui.sheet?.dataset.logickey === logicKey(node) && ui.sheet.querySelector?.('#bn-function-reference');
     ui.sheet = sheet;
+    filterValues(value.querySelector?.('.bn-value-search'));
+    renderReferencePane();
+    const pane = previousPane && sheet.querySelector?.('#bn-function-reference');
+    if (pane) {
+      const scroll = previousPane.scrollTop || 0;
+      const horizontal = previousPane.querySelector?.('.bn-source-code')?.scrollLeft || 0;
+      if (scroll || horizontal) raf(() => {
+        pane.scrollTop = scroll;
+        const code = pane.querySelector?.('.bn-source-code');
+        if (code) code.scrollLeft = horizontal;
+      });
+    }
     return sheet;
   }
   // --- decisions in the touched bin (spec §6): no review bar, no Changes page ---
@@ -1611,41 +3198,51 @@ function createBinsView(env) {
   }
   // --- Describe: the pseudocode being written, shown in the file's bin until it lands ---
   const elapsed = since => { const seconds = Math.max(0, Math.round((Date.now() - since) / 1000)); return seconds < 60 ? seconds + ' s' : Math.floor(seconds / 60) + ' min ' + (seconds % 60) + ' s'; };
-  function describeStatus(file) {
-    const state = describing.get(file);
+  const describeKey = (file, symbol) => symbol ? JSON.stringify([file, symbol]) : file;
+  function describeStatus(key) {
+    const state = describing.get(key);
     if (!state) return '';
-    if (state.error) return 'Not written: ' + state.error;
+    if (state.error) return state.error;
     const words = state.words ? ' · ' + state.words + ' words so far' : '';
-    const phase = state.phase === 'reading' && Date.now() - state.since > 4000 ? 'writing' : state.phase;
-    return (phase === 'writing' ? state.detail || 'Writing the pseudocode' : phase === 'checking' ? 'Checking it against the code' : 'Reading ' + file.split('/').pop()) + words + ' · ' + elapsed(state.since);
+    const label = state.detail || (state.phase === 'writing' ? 'Writing the pseudocode'
+      : state.phase === 'checking' ? 'Checking source links' : 'Reading the selected function');
+    return label + words + ' · ' + elapsed(state.since);
   }
-  // replacing: the file already has (out-of-date) pseudocode; it stays, dimmed, until the
-  // new one lands.
-  function describingEl(file, { replacing = false } = {}) {
-    const state = describing.get(file);
-    const widths = [62, 88, 74, 40, 81, 69, 92, 55, 77, 48];
+  function describingEl(key, { replacing = false } = {}) {
+    const state = describing.get(key);
+    const widths = [62, 88, 74, 40, 81];
+    const name = state.symbol || state.file?.split('/').pop() || 'this step';
     return h('div', { class: 'bn-describing', role: 'status', 'aria-live': 'polite' },
-      h('div', { class: 'bn-describe-head' }, h('span', { class: 'bn-pulse', 'aria-hidden': 'true' }), h('b', {}, state?.error ? 'The pseudocode was not written' : (replacing ? 'Writing new pseudocode for ' : 'Writing pseudocode for ') + file.split('/').pop())),
-      h('p', { class: 'bn-describe-status bn-muted', data: { describe: file } }, describeStatus(file)),
-      state?.error ? h('button', { type: 'button', class: 'bn-btn primary', data: { bins: 'describe', file, line: state.line || 1 } }, 'Try again')
-        : replacing ? h('p', { class: 'bn-hint' }, 'One AI request. The old version below stays until the new one is saved; you can keep moving around the map.')
-        : [h('div', { class: 'bn-skeleton', 'aria-hidden': 'true' }, widths.map((width, index) => { const row = h('div', { class: 'bn-skel' }); row.style.width = width + '%'; row.style.animationDelay = index * 90 + 'ms'; return row; })),
-          h('p', { class: 'bn-hint' }, 'One AI request, in Read beside the code. This bin fills in when it is saved; you can keep moving around the map.')]);
+      h('div', { class: 'bn-describe-head' },
+        state.error ? undefined : h('span', { class: 'bn-pulse', 'aria-hidden': 'true' }),
+        h('b', {}, state.error ? 'The walkthrough could not be saved' : 'Writing pseudocode for ' + name)),
+      h('p', { class: 'bn-describe-status bn-muted', data: { describe: key } }, describeStatus(key)),
+      state.error ? h('button', { type: 'button', class: 'bn-btn primary', data: { bins: 'describe' } }, 'Try again')
+        : replacing ? h('p', { class: 'bn-hint' }, 'The previous walkthrough stays visible while this one is written.')
+        : h('div', { class: 'bn-skeleton', 'aria-hidden': 'true' }, widths.map(width => {
+            const row = h('div', { class: 'bn-skel' });
+            row.style.width = width + '%';
+            return row;
+          })));
   }
   let ticker;
   function tick() {
     clearInterval(ticker);
-    if (!describing.size) return;
+    if (![...describing.values()].some(state => !state.error)) return;
     ticker = setInterval(() => {
-      if (!describing.size) { clearInterval(ticker); return; }
       for (const node of el.querySelectorAll?.('.bn-describe-status') || []) node.replaceChildren(textNode(describeStatus(node.dataset.describe)));
     }, 1000);
     ticker?.unref?.();
   }
-  function describe(file, line) {
-    send('flow', { file, line });
-    describing.set(file, { since: Date.now(), phase: 'reading', words: 0, line });
-    announce('Writing pseudocode for ' + file.split('/').pop() + '. One AI request, in Read beside the code.');
+  function describe() {
+    const node = ui.path.at(-1), payload = node && data.step[stepKey(node)];
+    if (!payload || payload.missing) return;
+    const { part, stage, position, file, symbol } = payload;
+    const key = describeKey(file, symbol), previous = describing.get(key);
+    if (previous && !previous.error) return;
+    describing.set(key, { since: Date.now(), phase: 'reading', words: 0, file, symbol });
+    send('map/describeStep', { part, stage, position });
+    announce('Writing pseudocode for ' + symbol + '.');
     draw(); tick();
   }
   // Peek at the source: the editor shows the lines, the map keeps focus.
@@ -1653,6 +3250,8 @@ function createBinsView(env) {
   // Rebuild the world for the current path (a level change or new data), camera untouched.
   function draw({ enter = false } = {}) {
     hideBranchCard();
+    const picker = doc().activeElement;
+    const focusedValueScope = picker?.dataset?.valueSearch && picker.closest?.('.bn-logic-sheet')?.dataset.logickey;
     ui.planned = plannedMap();
     const chain = frames(ui.path), frame = chain.at(-1);
     ui.frame = { chain, frame };
@@ -1689,11 +3288,16 @@ function createBinsView(env) {
       place(nodes.at(-1), { x: frame.R.x + 24, y: frame.R.y + (frame.node ? 84 : 24), w: 300, h: 24 });
     }
     world.replaceChildren(...nodes);
+    if (frame.sheet && focusedValueScope === logicKey(frame.node)) {
+      const panel = ui.sheet?.querySelector?.('#bn-step-value');
+      if (panel && !panel.hidden) panel.querySelector?.('.bn-value-search')?.focus?.({ preventScroll: true });
+    }
     drawFileCard();
     drawLinks();
     roving();
     chrome();
     drawInside();
+    syncYamori();
     agentMarks();
   }
   // Marks moved (here, pending, What changed): patch the bins in place when the level shows
@@ -1702,7 +3306,7 @@ function createBinsView(env) {
     if (!ui.frame || ui.drag) return;
     ui.planned = plannedMap();
     const frame = ui.frame.frame;
-    if (frame.sheet) { draw(); return; }
+    if (frame.sheet) { if (!editing()) draw(); return; }
     const next = layoutKids(frame.node, frame.R);
     const same = !!next.review === !!frame.layout.review && next.kids.length === frame.layout.kids.length && next.kids.every((kid, index) => kid.item.key === frame.layout.kids[index].item.key);
     if (!same) { draw(); return; }
@@ -1773,7 +3377,7 @@ function createBinsView(env) {
     }
     for (let index = 0; index + 1 < chain.length; index++) {
       const a = chain[index], b = chain[index + 1];
-      linkLayer.append(svgNode('path', { class: 'bn-flow' + (a.item.pending || b.item.pending ? ' pend' : ''), d: curve(a.rect, b.rect), 'marker-end': 'url(#bn-arrow)' }));
+      linkLayer.append(svgNode('path', { class: 'bn-flow bn-order' + (a.item.pending || b.item.pending ? ' pend' : ''), d: curve(a.rect, b.rect) }));
     }
   }
   // One bin of the level is in the tab order (the focused one, else the first).
@@ -1783,7 +3387,235 @@ function createBinsView(env) {
     for (const node of bins) node.setAttribute('tabindex', node === keep ? '0' : '-1');
   }
   const currentBins = () => binList.children ? [...binList.children].filter(node => node.dataset?.bin) : [];
+  const guideLocation = () => ui.path.map(node => node.key).join('|');
+  function endPrediction() {
+    clearTimeout(guide.expiry); guide.active = undefined; guide.request = undefined;
+    suggestions.setAttribute('aria-expanded', 'false');
+    ui.nodes.get(guide.mark)?.classList.remove('bn-predicted');
+    guide.mark = undefined; prediction.hidden = true;
+  }
+  function targetBin(key) {
+    return ui.frame?.frame.layout.kids.find(({item}) => item.key === key || item.members?.some(member => member.key === key));
+  }
+  function markPrediction(key, reveal) {
+    const target = targetBin(key);
+    ui.nodes.get(guide.mark)?.classList.remove('bn-predicted');
+    guide.mark = target?.item.key;
+    if (!target) return;
+    ui.nodes.get(guide.mark)?.classList.add('bn-predicted');
+    if (reveal) {
+      ui.semanticAt = Date.now();
+      canvas.reveal(target.rect, { margin: 18 });
+    }
+  }
+  function renderPrediction() {
+    const route = guide.active;
+    if (!route) return;
+    const stop = route.stops[route.index];
+    prediction.hidden = false;
+    suggestions.setAttribute('aria-expanded', 'true');
+    const action = route.following ? stop.action : 'Follow path';
+    const label = route.following ? stop.label : route.title;
+    const hint = route.following ? action + ' · ' + label : 'Follow ' + label + ' · ' + route.description;
+    const timed = !route.following && !route.held;
+    const time = timed ? h('span', { class: 'bn-pred-time', 'aria-hidden': 'true' }) : undefined;
+    const follow = h('button', { type: 'button', class: 'bn-pred-follow', data: { bins: 'predictionFollow' }, title: hint, 'aria-label': hint },
+      h('span', { class: 'bn-pred-copy' },
+        h('span', { class: 'bn-pred-by' }, route.following ? 'Next with Yamori' : 'Yamori suggests', time),
+        h('span', { class: 'bn-pred-title' }, label)),
+      h('span', { class: 'bn-pred-action' }, route.following ? stop.action : 'Follow'));
+    if (timed) follow.append(h('span', { class: 'bn-pred-clock', 'aria-hidden': 'true' }));
+    prediction.replaceChildren(follow, h('button', { type: 'button', class: 'bn-pred-close', data: { bins: 'predictionClose' },
+      title: 'Dismiss suggestion', 'aria-label': 'Dismiss suggestion' }, icon('m6 6 12 12M18 6 6 18', 12)));
+    if (timed) syncPredictionClock();
+  }
+  // Give the reader a full travel window each time they leave the trigger or
+  // popup. Crossing other bins may inform the next suggestion, never cancel this one.
+  function syncPredictionClock() {
+    const route = guide.active;
+    if (!route || route.held || route.following) return;
+    const reading = place => !!place && (place === prediction || place === route.trigger || place === guide.mark);
+    const paused = reading(guide.pointer) || reading(guide.focus);
+    if (route.paused === paused) return;
+    route.paused = paused;
+    clearTimeout(guide.expiry);
+    const time = prediction.querySelector('.bn-pred-time');
+    const clock = prediction.querySelector('.bn-pred-clock');
+    clock.hidden = paused;
+    if (paused) { time.textContent = 'Paused'; return; }
+    const deadline = Date.now() + 12000;
+    const tick = () => {
+      if (route !== guide.active || route.paused || route.held || route.following) return;
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) {
+        endPrediction();
+        if (guide.pointer || guide.focus) schedulePrediction();
+        return;
+      }
+      const seconds = Math.ceil(remaining / 1000);
+      time.textContent = seconds + 's';
+      guide.expiry = setTimeout(tick, remaining - (seconds - 1) * 1000);
+    };
+    tick();
+  }
+  function holdPrediction() {
+    const route = guide.active;
+    if (!route || route.held) return;
+    route.held = true; clearTimeout(guide.expiry);
+    const clock = prediction.querySelector('.bn-pred-clock');
+    if (clock) clock.hidden = true;
+    const time = prediction.querySelector('.bn-pred-time');
+    if (time) time.hidden = true;
+  }
+  prediction.addEventListener('keydown', event => {
+    if (event.key !== 'Escape') return;
+    event.preventDefault?.(); event.stopPropagation?.();
+    endPrediction(); canvas.el.focus?.({ preventScroll: true });
+  });
+  function guideMessage(message) {
+    if (!guide.request || guide.request.message === message) return;
+    guide.request.message = message;
+    prediction.hidden = false;
+    suggestions.setAttribute('aria-expanded', 'true');
+    prediction.replaceChildren(h('span', { class: 'bn-pred-message', title: message, role: 'status' }, message),
+      h('button', { type: 'button', class: 'bn-pred-close', data: { bins: 'predictionClose' }, 'aria-label': 'Dismiss suggestion' }, icon('m6 6 12 12M18 6 6 18', 12)));
+  }
+  function showSuggestions() {
+    if (!guide.active) {
+      guide.request = { scope: guideLocation(), query: ui.search.q.trim().toLowerCase() };
+      guideMessage('Checking this part of the map…');
+      predict();
+    }
+    holdPrediction();
+    (prediction.querySelector('.bn-pred-follow') || prediction).focus?.({ preventScroll: true });
+  }
+  function predict() {
+    if (guide.active || (!guide.request && doc().activeElement === suggestions)) return;
+    if (ui.drag || canvas.el.classList.contains('dragging') || ui.animating || editing() || el.isConnected === false || el.ownerDocument?.hidden || !ui.frame || ui.list || ui.health || ui.planView) return;
+    const node = ui.path.at(-1);
+    const hover = guide.hoverScope === guideLocation() && ui.frame.frame.layout.kids.find(k => k.item.key === guide.hover)?.item;
+    const query = ui.search.q.trim().toLowerCase();
+    const hit = query && ui.search.hits[ui.search.at];
+    const part = node?.part || hover?.part || hit?.part || (!node && (data.here?.part || partsList()[0]?.id));
+    if (!part) { guideMessage('Open a mapped job to explore its decisions.'); return; }
+    const payload = have('inputPaths', { part });
+    if (!payload) { want('inputPaths', { part }); if (!node) { want('steps', { part }); want('system', { part }); } return; }
+    const stage = node?.stage || hover?.stage;
+    const symbol = node?.symbol || hover?.symbol;
+    const terms = query.split(/[^\p{L}\p{N}_]+/u).filter(Boolean);
+    const review = pathReviews.get(reviewKey(part, stage));
+    const picks = review?.rev === payload.rev && review?.stamp === payload.stamp ? review.picks || [] : [];
+    const stageEntries = new Map(stagesOf(part).map(entry => [entry.stage, entry]));
+    let best, score = -1;
+    payload.paths.forEach((p, id) => {
+      if (!p.stage || (stage && p.stage !== stage)) return;
+      const evidence = p.evidence.find(e => e.kind === 'guard' && (!symbol || e.symbol === symbol)) ||
+        p.evidence.find(e => !symbol || e.symbol === symbol);
+      if (!evidence?.file || !evidence.line) return;
+      const pick = picks.find(row => row.id === id);
+      const description = pick?.explanation || p.evidence.find(e => e.description)?.description;
+      const name = spokenName(p.input);
+      const entry = stageEntries.get(p.stage);
+      if (!entry) return;
+      const words = [name, description, entry.title, evidence.symbol, evidence.file].join(' ').toLowerCase();
+      const matches = terms.filter(t => words.includes(t)).length;
+      if (terms.length && !matches) return;
+      const identity = JSON.stringify([guideLocation(), query, p.stage, evidence.file, evidence.line]);
+      if (!guide.request && guide.seen.has(identity)) return;
+      const known = familiarity.get(memoryKey(part, p.stage, evidence.file, evidence.symbol));
+      const novelty = known === true ? 0 : known === false ? 1 : 2;
+      const rank = novelty + matches * 10 + (query && name.toLowerCase().includes(query) ? 12 : 0) +
+        (pick ? 6 : 0) + (p.references.length ? 4 : 0) + (evidence.kind === 'guard' ? 2 : 0);
+      if (rank > score) { score = rank; best = { p, evidence, name, entry, description, pick, identity }; }
+    });
+    if (!best) {
+      guideMessage(query ? 'No matching decision here. Try clearing the map search.' : 'No mapped decision here. Try another stage.');
+      return;
+    }
+    const { p, evidence, name, entry, description, pick, identity } = best;
+    const stops = [];
+    if (!node) stops.push({ key: 'job:' + part, kind: 'Job', label: partOf(part)?.name || part, action: 'Open job' });
+    if (!node?.stage) stops.push({ key: entry.key, kind: 'Stage', label: entry.title, action: 'Open stage' });
+    const table = have('steps', { part });
+    if (!table) { want('steps', { part }); return; }
+    const row = table.stages?.[p.stage]?.find(r => r.symbol === evidence.symbol && table.files[r.f] === evidence.file &&
+      (!r.line_start || r.line_start <= evidence.line && (r.line_end || r.line_start) >= evidence.line));
+    if (row && node?.kind !== 'step' && node?.kind !== 'file') {
+      const chain = keysForStep({ part, stage: p.stage, position: row.position, file: evidence.file, symbol: evidence.symbol });
+      for (const key of chain.slice(2)) stops.push({ key, kind: 'Step', label: key === chain.at(-1) ? row.what || spokenName(row.symbol) : spokenName(key.split('#').pop()), action: 'Open step' });
+    }
+    stops.push({ kind: 'Source', label: range(evidence.file, evidence.line), action: 'Show source', evidence });
+    const first = stops[0];
+    if (first.key && !targetBin(first.key)) { guideMessage('Open the stage to explore this decision.'); return; }
+    guide.seen.add(identity);
+    if (guide.seen.size > 150) guide.seen.delete(guide.seen.values().next().value);
+    guide.active = { scope: guideLocation(), part, payload, query, stops, index: 0, title: pick?.title || name,
+      description: description || ('See how ' + name.toLowerCase() + ' affects ' + entry.title + '.'), following: false };
+    guide.active.held = !!guide.request; guide.request = undefined;
+    guide.active.trigger = hover?.key;
+    markPrediction(first.key, false); renderPrediction();
+    if (guide.active.held && doc().activeElement === prediction) prediction.querySelector('.bn-pred-follow')?.focus?.({ preventScroll: true });
+    announce('Yamori predicts you may be looking for ' + (pick?.title || name));
+  }
+  function schedulePrediction() {
+    suggestions.hidden = !!(ui.list || ui.health || ui.planView);
+    if (guide.request && (suggestions.hidden || guide.request.scope !== guideLocation() || guide.request.query !== ui.search.q.trim().toLowerCase())) endPrediction();
+    const active = guide.active;
+    const current = active && have('inputPaths', { part: active.part });
+    const samePaths = current && (current === active.payload || (current.stamp && current.stamp === active.payload.stamp && current.rev === active.payload.rev));
+    if (samePaths && !ui.list && !ui.health && !ui.planView && active.query === ui.search.q.trim().toLowerCase()) {
+      if (active.scope === guideLocation() || guide.advancing) { markPrediction(active.stops[active.index].key, false); return; }
+      // Entering the highlighted box directly also accepts the prediction.
+      if (ui.path.at(-1)?.key === active.stops[active.index].key && active.index + 1 < active.stops.length) {
+        clearTimeout(guide.expiry); active.following = true; active.index++; active.scope = guideLocation();
+        markPrediction(active.stops[active.index].key, true); renderPrediction(); return;
+      }
+    }
+    if (active) endPrediction();
+    if (suggestions.hidden) { clearTimeout(guide.intent); guide.intent = undefined; return; }
+    // Background map updates can arrive faster than the dwell delay. Keep the
+    // existing timer and read the latest location when it fires.
+    if (!guide.intent) guide.intent = setTimeout(() => { guide.intent = undefined; predict(); }, 1350);
+  }
+  async function followPrediction() {
+    const route = guide.active;
+    if (!route || guide.advancing) return;
+    holdPrediction(); route.following = true;
+    const stop = route.stops[route.index];
+    if (stop.evidence) { peek(stop.evidence.file, stop.evidence.line); endPrediction(); return; }
+    const target = targetBin(stop.key);
+    if (!target) { endPrediction(); return; }
+    guide.advancing = true;
+    try {
+      if (target.item.key !== stop.key) await enter(target.item.key, { animate: false });
+      await enter(stop.key, { animate: !reducedMotion() });
+      if (route !== guide.active) return;
+      if (ui.path.at(-1)?.key !== stop.key) { endPrediction(); return; }
+      route.scope = guideLocation(); route.index++;
+      markPrediction(route.stops[route.index].key, true); renderPrediction();
+      prediction.querySelector('[data-bins="predictionFollow"]')?.focus?.({ preventScroll: true });
+    } finally { guide.advancing = false; }
+  }
+  // Review decisions in the background while the user stays on a stage.
+  function syncPathReview() {
+    const node = ui.path.at(-1);
+    const payload = node?.kind === 'stage' && !ui.list && !ui.health && !ui.planView &&
+      shell().trusted !== false && have('inputPaths', node);
+    const key = payload && reviewKey(node.part, node.stage);
+    const saved = pathReviews.get(key);
+    const review = saved && saved.rev === payload.rev && saved.stamp === payload.stamp ? saved : undefined;
+    if (reviewSchedule && reviewSchedule.key === key && reviewSchedule.payload === payload && reviewSchedule.review === review) return;
+    clearTimeout(pathReviewTimer);
+    reviewSchedule = { key, payload, review };
+    if (!payload || !Number.isFinite(payload.rev) || (review && !review.retryAt) || !payload.paths.some(p => p.stage === node.stage)) return;
+    pathReviewTimer = setTimeout(() => {
+      if (el.isConnected !== false && !el.ownerDocument?.hidden) reviewPaths(node, payload);
+      else reviewSchedule = undefined;
+    }, Math.max(1200, (review?.retryAt || 0) - Date.now()));
+  }
   function chrome() {
+    schedulePrediction();
+    syncPathReview();
     const st = shell();
     const parts = [{ label: 'System', depth: 0 }, ...ui.path.map((node, index) => ({ label: node.kind === 'file' ? String(node.file || node.title).split('/').pop() : node.title, depth: index + 1 }))];
     const leaf = ui.path.at(-1);
@@ -1791,11 +3623,16 @@ function createBinsView(env) {
     crumbs.replaceChildren(...parts.flatMap((part, index) => {
       const last = index === parts.length - 1;
       const total = index === 0 ? partsList().reduce((n, item) => n + (Number(item.pending) || 0), 0) : 0;
-      const button = h(last ? 'span' : 'button', { type: last ? undefined : 'button', class: last ? 'now' : undefined, data: last ? undefined : { bins: 'crumb', depth: part.depth }, 'aria-current': last ? 'location' : undefined }, part.label,
+      const button = h(last ? 'span' : 'button', { type: last ? undefined : 'button', class: last ? 'now' : undefined, title: part.label, data: last ? undefined : { bins: 'crumb', depth: part.depth }, 'aria-current': last ? 'location' : undefined }, part.label,
         total ? h('span', { class: 'bn-badge pend bn-crumb-badge', 'aria-label': total + ' pending in the system' }, String(total)) : undefined);
       return index ? [h('span', { class: 'bn-sep', 'aria-hidden': 'true' }, '›'), button] : [button];
     }));
     back.disabled = !ui.path.length;
+    const head = st.head || {}, branchWords = head.name || (head.detached ? 'detached at ' + String(head.detached).slice(0, 7) : '');
+    headChip.hidden = !branchWords;
+    headChip.title = branchWords ? (head.name ? 'Branch ' + head.name + ' is checked out: the map and its history are of this branch.' : 'No branch is checked out (a detached checkout at ' + String(head.detached).slice(0, 7) + ').') : '';
+    headChip.setAttribute('aria-label', branchWords ? 'On branch ' + branchWords : '');
+    headChip.replaceChildren(...(branchWords ? [h('i', { 'aria-hidden': 'true' }, '⎇'), branchWords] : []));
     const waiting = partsList().reduce((n, item) => n + (Number(item.pending) || 0), 0);
     topActions.replaceChildren(...[askPill, planToggle(), ...(!ui.path.length && waiting ? [h('span', { class: 'bn-hint' }, plural(waiting, 'change') + ' pending'), scopeActions(waiting, {}) || ''] : [])].filter(Boolean));
     notices.replaceChildren(...[st.error ? h('p', { class: 'bn-notice error', role: 'alert' }, st.error) : undefined,
@@ -1810,7 +3647,7 @@ function createBinsView(env) {
       button.replaceChildren(textNode(look.label));
     }
     const jobs = partsList(), pending = jobs.reduce((n, part) => n + (Number(part.pending) || 0), 0), node = ui.path.at(-1);
-    where.textContent = [st.repo || 'This project', node ? levelWords(node) : 'System · ' + plural(jobs.length, 'job'), pending ? pending + ' pending' : ''].filter(Boolean).join('  ·  ');
+    where.textContent = [st.repo || 'This project', node ? '' : plural(jobs.length, 'job'), pending ? pending + ' pending' : ''].filter(Boolean).join('  ·  ');
     canvas.el.setAttribute('aria-label', 'Map of ' + (node ? node.title : st.repo || 'the system') + ', ' + (node ? levelOf(node) : 'system') + ' level');
   }
   const levelWords = node => node.kind === 'job' ? 'stages of ' + node.title : node.kind === 'group' ? node.title : node.title;
@@ -1843,6 +3680,7 @@ function createBinsView(env) {
     void canvas.setView({ k: 1, x: 0, y: 0 });
     draw({ enter: animate && !reducedMotion() });
     remember();
+    trackLearning('visit');
     announce('Showing ' + (entry.item.kind === 'job' ? 'the stages of ' + entry.item.title : entry.item.kind === 'stage' ? 'the steps of ' + entry.item.title : entry.item.kind === 'step' && !entry.item.inner ? 'the file for ' + entry.item.symbol : entry.item.title));
     focusFirst();
   }
@@ -1887,6 +3725,7 @@ function createBinsView(env) {
     zoomLevel.textContent = Math.round(k * 100) + '%';
     cull();
     placeFileCard();
+    placeNote();
     if (ui.animating || Date.now() - ui.semanticAt < 400 || !ui.frame) return;
     if (ui.path.length && k < 0.72 * levelFit()) { ui.semanticAt = Date.now(); goBack(); return; }
     const pointer = canvas.pointer, view = canvas.view;
@@ -2009,7 +3848,9 @@ function createBinsView(env) {
     const methods = methodsOf(node);
     return h('header', { class: 'bn-classrow' },
       h('div', { class: 'bn-classrow-head' }, h('div', {}, h('span', { class: 'bn-kicker' }, 'Class'), h('h2', { class: 'bn-classname' }, node.title)),
-        node.position !== undefined ? h('button', { type: 'button', class: 'bn-btn', data: { bins: 'classDoc' } }, 'Pseudocode') : undefined),
+        node.position !== undefined ? h('div', { class: 'bn-actions' },
+          h('button', { type: 'button', class: 'bn-btn', data: { bins: 'logicOpen' } }, 'Rules'),
+          h('button', { type: 'button', class: 'bn-btn', data: { bins: 'classDoc' } }, 'Pseudocode')) : undefined),
       node.what ? h('p', { class: 'bn-classwhat' }, node.what) : undefined,
       methods.length ? h('div', { class: 'bn-methods', role: 'group', 'aria-label': 'Methods of ' + node.title }, h('span', { class: 'bn-kicker' }, 'Methods'),
         methods.map(item => h('button', { type: 'button', class: 'bn-method', data: { bins: 'method', part: item.part, stage: item.stage, key: item.key }, title: item.gist || '' }, item.symbol + '()'))) : undefined);
@@ -2021,12 +3862,12 @@ function createBinsView(env) {
     insideBox.hidden = !on;
     mapButton.setAttribute('aria-controls', on ? 'bn-class-inspector' : 'bn-map-canvas');
     canvas.el.hidden = !mapVisible || on;
-    zoom.hidden = canvas.el.hidden;
-    legend.hidden = canvas.el.hidden;
+    noteLayer.hidden = !mapVisible;
+    zoom.hidden = canvas.el.hidden || isLeaf(node);
+    legend.hidden = zoom.hidden;
     if (legend.hidden) { legend.open = false; hideBranchCard(); }
-    changed.hidden = canvas.el.hidden;
-    branchBar.hidden = !mapVisible || !ui.branch;
-    branchPanel.hidden = !mapVisible || !ui.branchPanel || !data.branch?.files;
+    branchPanel.hidden = !mapVisible || !ui.branch;
+    dockBranch();
     if (!on) { if (insideUi.mapInside) { insideUi.mapInside = undefined; inside.reset(); } return; }
     if (insideUi.mapInside?.root !== key || insideUi.mapInside.part !== node.part) { insideUi.mapInside = { part: node.part, stage: node.stage, position: node.position, root: key, trail: [] }; inside.reset(); }
     const body = data.layers[node.part] ? inside.view(insideCtx(node)) : [h('p', { class: 'bn-muted bn-inside-wait', role: 'status' }, 'Reading the class from its code…')];
@@ -2095,7 +3936,7 @@ function createBinsView(env) {
         h('span', { class: 'bn-spacer' }),
         ui.planNoting === step.id ? undefined : h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'planNote', step: step.id } }, step.note ? 'Add to note' : 'Add a note'),
         h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'planDetail', step: step.id }, disabled: busy ? true : undefined, title: 'Preview this change as pseudocode (one small AI request, as in the Plan tab)' }, step.after ? 'Regenerate pseudocode' : 'Generate pseudocode'),
-        show && (step.places || []).length ? h('button', { type: 'button', class: 'bn-link', data: { bins: 'planShow', step: step.id } }, 'Show on the map →') : undefined,
+        show && (step.places || []).length ? h('button', { type: 'button', class: 'bn-link', data: { bins: 'planShow', step: step.id } }, 'Show on the map') : undefined,
         openPlan ? h('button', { type: 'button', class: 'bn-link', data: { bins: 'openPlan', step: step.id } }, 'Open in Plan') : undefined)];
   }
   // Proposed pseudocode, marked against today's: + added, ~ changed; L-numbers peek at the code.
@@ -2286,6 +4127,8 @@ function createBinsView(env) {
     }
     ui.search.local = local;
     ui.search.steps = [];
+    // Changes on the river, by their subject or sentence (a click moves the line there).
+    ui.search.changes = timelineView.search(q).map(change => ({ kind: 'change', title: change.text, where: change.when, sha: change.sha, keys: [] }));
     searchReq = ++seq;
     send('map/search', { req: searchReq, q: q.slice(0, 200) });
     showResults();
@@ -2299,7 +4142,8 @@ function createBinsView(env) {
     return ['job:' + hit.part, 'stage:' + hit.stage, ...(chain.length ? chain : ['step:' + hit.file + '#' + hit.symbol])];
   }
   function showResults() {
-    const hits = ui.search.q.trim() ? [...(ui.search.local || []), ...(ui.search.steps || [])] : [];
+    schedulePrediction();
+    const hits = ui.search.q.trim() ? [...(ui.search.local || []), ...(ui.search.steps || []), ...(ui.search.changes || [])] : [];
     ui.search.hits = hits;
     ui.search.at = Math.min(ui.search.at, Math.max(0, hits.length - 1));
     // Every bin on a hit's way down counts it.
@@ -2307,13 +4151,24 @@ function createBinsView(env) {
     for (const hit of hits) for (const key of hit.keys || []) counts.set(key, (counts.get(key) || 0) + 1);
     ui.search.counts = ui.search.q.trim() ? counts : new Map();
     counter.textContent = ui.search.q.trim() ? (hits.length ? (ui.search.at + 1) + ' of ' + hits.length : 'No match') : '';
+    // An empty search box opens a menu: the map as a list, Map health, suggestions here.
+    if (!ui.search.q.trim() && ui.search.menu) {
+      results.hidden = false;
+      search.setAttribute('aria-expanded', 'true');
+      search.removeAttribute?.('aria-activedescendant');
+      searchKey.hidden = !!search.value;
+      results.replaceChildren(...MENU.map(([action, title, where]) => h('button', { type: 'button', role: 'option', tabindex: '-1', class: 'bn-result bn-menu-item', data: { bins: action } },
+        h('span', { class: 'bn-kicker' }, 'Open'), h('span', { class: 'bn-result-title' }, title), h('span', { class: 'bn-result-where' }, where))));
+      patch(true);
+      return;
+    }
     results.hidden = !ui.search.q.trim() || !hits.length || ui.search.closed;
     search.setAttribute('aria-expanded', String(!results.hidden));
     if (results.hidden) search.removeAttribute?.('aria-activedescendant');
     else search.setAttribute('aria-activedescendant', 'bn-map-result-' + ui.search.at);
     searchKey.hidden = !!search.value;
     results.replaceChildren(...hits.map((hit, index) => h('button', { id: 'bn-map-result-' + index, type: 'button', role: 'option', tabindex: '-1', class: 'bn-result' + (index === ui.search.at ? ' on' : ''), 'aria-selected': String(index === ui.search.at), data: { bins: 'hit', index } },
-      h('span', { class: 'bn-kicker' }, hit.kind === 'job' ? 'Job' : hit.kind === 'stage' ? 'Stage' : 'Step'), h('span', { class: 'bn-result-title' }, hit.title), h('span', { class: 'bn-result-where' }, hit.where))));
+      h('span', { class: 'bn-kicker' }, hit.kind === 'job' ? 'Job' : hit.kind === 'stage' ? 'Stage' : hit.kind === 'change' ? 'Change' : 'Step'), h('span', { class: 'bn-result-title' }, hit.title), h('span', { class: 'bn-result-where' }, hit.where))));
     if (!results.hidden) results.children[ui.search.at]?.scrollIntoView?.({ block: 'nearest' });
     patch(true);
   }
@@ -2322,13 +4177,19 @@ function createBinsView(env) {
     if (!hit) return;
     ui.search.at = index; ui.search.closed = true;
     showResults();
+    if (hit.kind === 'change') { timelineView.go(hit.sha); announce('The map as it was after: ' + hit.title); return; }
     announce('Going to ' + hit.title);
     await goPath(hit.keys);
   }
+  // The search box's menu: what used to be tabs, two clicks away at most.
+  const MENU = [['list', 'The map as a list', 'Every job, stage and step (L)'], ['health', 'Map health', 'How reliable the map is'], ['suggestions', 'Suggestions', 'A path through this part']];
+  function closeMenu() { if (!ui.search.menu) return; ui.search.menu = false; showResults(); }
+  search.addEventListener('focus', () => { if (!search.value) { ui.search.menu = true; showResults(); } });
+  search.addEventListener('blur', () => setTimeout(() => { if (!results.contains?.(doc().activeElement)) closeMenu(); }, 150));
   search.addEventListener('input', () => { searchKey.hidden = !!search.value; ui.search.closed = false; ui.search.at = 0; clearTimeout(searchTimer); searchTimer = setTimeout(() => runSearch(search.value), 120); });
   search.addEventListener('keydown', event => {
     const hits = ui.search.hits;
-    if (event.key === 'Escape') { event.preventDefault?.(); event.stopPropagation?.(); if (search.value) { search.value = ''; runSearch(''); } else canvas.el.focus?.(); return; }
+    if (event.key === 'Escape') { event.preventDefault?.(); event.stopPropagation?.(); if (search.value) { search.value = ''; runSearch(''); } else { closeMenu(); canvas.el.focus?.(); } return; }
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { event.preventDefault?.(); if (hits.length) { ui.search.closed = false; ui.search.at = (ui.search.at + (event.key === 'ArrowDown' ? 1 : -1) + hits.length) % hits.length; showResults(); } return; }
     if (event.key === 'Enter') {
       event.preventDefault?.();
@@ -2358,7 +4219,7 @@ function createBinsView(env) {
   }
   // --- Map health: how reliable the map is, per part (map/health, no AI) ---
   const SCORE_PARTS = [
-    ['code', 'Code on the map', part => part.coverage ? part.coverage.covered + ' of ' + plural(part.coverage.functions, 'function') + ' its entry reaches · ' + part.coverage.coveredFiles + ' of ' + plural(part.coverage.files, 'file') : 'Not measured yet'],
+    ['code', 'Entry-point coverage', part => part.coverage ? part.coverage.covered + ' of ' + plural(part.coverage.functions, 'function') + ' its entry reaches · ' + part.coverage.coveredFiles + ' of ' + plural(part.coverage.files, 'file') : 'Not measured yet'],
     ['fresh', 'Up to date', part => (part.stages - part.stale) + ' of ' + plural(part.stages, 'stage') + ' match the code'],
     ['found', 'Code still there', part => part.missingCount ? plural(part.missingCount, 'step') + ' no longer found in the code' : 'Every step is in the code'],
     ['pseudocode', 'Pseudocode current', part => [part.pseudocode.current + ' current', part.pseudocode.outdated ? part.pseudocode.outdated + ' out of date' : '', part.pseudocode.none ? part.pseudocode.none + ' none yet' : ''].filter(Boolean).join(' · ')],
@@ -2374,16 +4235,22 @@ function createBinsView(env) {
       return h('div', { class: 'bn-hrow' }, h('span', { class: 'bn-hlabel' }, label), bar, h('span', { class: 'bn-hval ' + (value === undefined ? '' : grade(value)) }, value === undefined ? '—' : value + '%'), h('span', { class: 'bn-hdetail' }, detail(part)));
     });
     const gaps = part.coverage?.gaps || [];
+    const entries = part.entryPoints;
+    const entryCount = entries ? (entries.total - entries.missing.length) + ' of ' + entries.total + ' detected entry points appear as steps' : '';
     const gapLink = gap => jumpButton(gap.file, gap.line, '', gap.symbol + (gap.size > 1 ? ' · ' + gap.size + ' functions' : ''), { class: 'bn-file bn-chipbtn', title: gap.file + ':' + gap.line + ' · Open source' });
-    return h('section', { class: 'bn-hpart', 'aria-label': part.name + ', ' + part.score + '% reliable' },
+    return h('section', { class: 'bn-hpart', 'aria-label': part.name + ', ' + part.score + '% map health' },
       h('div', { class: 'bn-hhead' }, h('h3', {}, part.name), h('span', { class: 'bn-hscore ' + grade(part.score), title: 'Weighted: code on the map 40%, up to date 25%, code still there 15%, pseudocode 10%, steps described 10%' }, part.score + '% · ' + gradeWord(part.score)),
-        h('button', { type: 'button', class: 'bn-btn sm bn-hopen', data: { bins: 'healthOpen', part: part.id } }, 'Open on the map', icon('M6 18L18 6M8 6h10v10', 13))),
+        h('button', { type: 'button', class: 'bn-btn sm bn-hopen', data: { bins: 'healthOpen', part: part.id } }, 'Open on the map')),
       h('div', { class: 'bn-hmetrics' }, bars),
+      entries?.missing.length ? h('details', { class: 'bn-hgaps' }, h('summary', {}, entryCount),
+        h('div', { class: 'bn-hchips' }, entries.missing.map(entry =>
+          jumpButton(entry.file, entry.line, entry.line, entry.name, { class: 'bn-file bn-chipbtn', title: 'Unmapped entry point · ' + entry.file })))) :
+        entries ? h('p', { class: 'bn-muted' }, entryCount) : undefined,
       gaps.length ? h('div', { class: 'bn-hgaps' }, h('div', { class: 'bn-kicker' }, 'Not on the map'),
         h('div', { class: 'bn-hchips' }, gaps.slice(0, 4).map(gapLink)),
         gaps.length > 4 ? h('details', {}, h('summary', {}, 'Show ' + (gaps.length - 4) + ' more'), h('div', { class: 'bn-hchips' }, gaps.slice(4).map(gapLink))) : undefined,
         h('button', { type: 'button', class: 'bn-btn sm primary', data: { bins: 'healthRemap', part: part.id }, disabled: shell().busy ? true : undefined, title: shell().busy ? 'Wait for the current update to finish' : 'Maps this part again, so the planner places what is missing (a few cheap AI requests; steps already described are reused)' }, 'Map the rest')) : undefined,
-      ui.remapping?.has(part.id) && shell().busy ? h('div', { class: 'bn-plan-busy', role: 'status' }, h('span', { class: 'bn-pulse', 'aria-hidden': 'true' }), shell().busy, ' · the numbers above update when it is done') : undefined,
+      ui.remapping?.has(part.id) && shell().busy ? h('div', { class: 'bn-plan-busy', role: 'status' }, h('span', { class: 'bn-pulse', 'aria-hidden': 'true' }), shell().busy) : undefined,
       h('div', { class: 'bn-hfoot' },
         part.stale ? h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'update', part: part.id } }, 'Update ' + plural(part.stale, 'stage')) : undefined,
         part.missingCount ? h('span', { class: 'bn-muted' }, 'Gone from the code: ' + part.missing.map(step => step.symbol).join(', ')) : undefined,
@@ -2396,13 +4263,13 @@ function createBinsView(env) {
     const slow = !payload && ui.healthAsked && Date.now() - ui.healthAsked > 20000;
     const all = parts.length ? Math.round(parts.reduce((n, part) => n + part.score, 0) / parts.length) : undefined;
     healthBox.replaceChildren(
-      h('header', { class: 'bn-hintro' }, h('div', { class: 'bn-hintro-head' }, h('h2', {}, 'How reliable the map is'),
+      h('header', { class: 'bn-hintro' }, h('div', { class: 'bn-hintro-head' }, h('h2', {}, 'Map health'),
         all !== undefined ? h('span', { class: 'bn-hscore ' + grade(all) }, all + '% · ' + gradeWord(all) + ' overall') : undefined),
-        h('p', {}, 'Coverage, freshness and explanations measured directly from your code.'),
+        h('p', {}, 'Coverage counts functions reachable from the mapped entry. Other entry points and runtime choices can fall outside that count.'),
         all !== undefined ? h('details', {}, h('summary', {}, 'How scoring works'), h('p', {}, 'Code coverage 40%, stage freshness 25%, source links 15%, current pseudocode 10%, step descriptions 10%. The overall score averages the jobs.')) : undefined),
       ...(payload?.error ? [h('p', { class: 'bn-notice error', role: 'alert' }, payload.error), h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'healthRetry' } }, 'Try again')] : []),
       ...(payload ? (parts.length ? parts.map(healthPart) : payload.error ? [] : [h('p', { class: 'bn-muted' }, 'Nothing is mapped yet.')])
-        : [h('p', { class: 'bn-muted', role: 'status' }, slow ? 'Still measuring: a big project takes longer the first time. ' : 'Measuring…'), slow ? h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'healthRetry' } }, 'Ask again') : undefined]));
+        : [h('p', { class: 'bn-muted', role: 'status' }, slow ? 'Still measuring: a big project takes longer the first time. ' : 'Measuring…'), slow ? h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'healthRetry' } }, 'Retry measurement') : undefined]));
   }
   // A plan step's pseudocode was asked for: when Yamori has not said it started within
   // 15 seconds, the map stops showing "Writing…" and says so (the button works again).
@@ -2425,8 +4292,11 @@ function createBinsView(env) {
     healthTimer = setTimeout(() => { if (ui.health && !data.health) drawHealth(); }, 20500);
   }
   function syncMode() {
+    schedulePrediction();
+    syncPathReview();
     const map = !ui.health && !ui.list && !ui.planView;
     mapButton.setAttribute('aria-pressed', String(map));
+    mapButton.hidden = map;
     healthButton.setAttribute('aria-pressed', String(!!ui.health));
     listButton.setAttribute('aria-pressed', String(!!ui.list));
     healthBox.hidden = !ui.health;
@@ -2476,28 +4346,39 @@ function createBinsView(env) {
   }
 
   // --- events ---
-  el.addEventListener('pointerdown', event => { ui.press = { x: event.clientX, y: event.clientY }; });
-  canvas.el.addEventListener('pointerdown', () => { if (asks.open) setAsksOpen(false); });
+  el.addEventListener('pointerdown', event => {
+    ui.press = { x: event.clientX, y: event.clientY };
+    if (!agentsPanel.hidden && !agentsPanel.contains(event.target) && !agentsButton.contains(event.target)) toggleAgents(false, false);
+  });
+  notePin.addEventListener('pointerdown', event => { if (event.target?.closest?.('.bn-yamori-handle')) stopGeckoVisit(); });
+  canvas.el.addEventListener('pointerdown', () => { stopGeckoVisit(); if (asks.open) setAsksOpen(false); });
   // A file box under the pointer lights its links (with many files, only its links show).
   // --- the Branch menu, the comparison's summary line and the commits card ---
+  // One row per branch: a pull request takes its branch's own rows, and a local branch and
+  // its origin/ copy at the same commit are one row ("same as origin/…").
+  function branchChoices(list, base) {
+    const refs = (list.refs || []).filter(ref => ref.name !== base);
+    const prs = refs.filter(ref => ref.kind === 'pr');
+    const taken = new Set(prs.flatMap(ref => [ref.name, ref.pr?.branch, 'origin/' + ref.pr?.branch]));
+    const rows = prs.map(ref => ({ ...ref })), locals = new Map();
+    for (const ref of refs.filter(item => item.kind === 'local' && !taken.has(item.name))) { const row = { ...ref }; locals.set(ref.name, row); rows.push(row); }
+    for (const ref of refs.filter(item => item.kind === 'remote' && !taken.has(item.name))) {
+      const twin = locals.get(ref.name.replace(/^[^/]+\//, ''));
+      if (twin?.sha && twin.sha === ref.sha) twin.twin = ref.name; else rows.push({ ...ref });
+    }
+    // Newest first, as git listed them (pull requests as GitHub did).
+    const order = new Map(refs.filter(ref => ref.kind !== 'pr').map((ref, index) => [ref.name, index]));
+    return [...rows.filter(row => row.kind === 'pr'), ...rows.filter(row => row.kind !== 'pr').sort((a, b) => (order.get(a.name) ?? 0) - (order.get(b.name) ?? 0))];
+  }
   function drawBranchMenu() {
     if (!ui.branchMenu) return;
     const list = data.branches;
     if (!list) { branchMenu.replaceChildren(h('p', { class: 'bn-muted', role: 'status' }, 'Reading branches…')); return; }
     if (list.error) { branchMenu.replaceChildren(h('p', { class: 'bn-notice error', role: 'alert' }, list.error)); return; }
-    const base = ui.branchBase || list.base || 'main', others = (list.refs || []).filter(ref => ref.name !== base);
-    // A pull request that merges into another branch than the default one (stacked).
-    const stacked = pr => pr.baseName && pr.baseName !== String(list.base || '').replace(/^origin\//, '');
-    const row = ref => {
-      const blocked = ref.pr && !ref.pr.fetched;
-      return h('button', { type: 'button', class: 'bn-branch-row' + (ui.branch?.ref === ref.name ? ' on' : ''), data: { bins: 'branchPick', ref: ref.name }, disabled: blocked ? true : undefined,
-        title: blocked ? 'Fetch it first (git fetch), then pick it here' : 'Show what ' + ref.name + ' adds and changes since it left ' + baseFor(ref.name).base },
-        h('span', { class: 'bn-branch-name' }, ref.pr ? '#' + ref.pr.number + ' ' + ref.pr.title : ref.name),
-        h('span', { class: 'bn-muted' }, [ref.pr ? ref.pr.branch + (stacked(ref.pr) ? ' into ' + ref.pr.baseName : '') + (ref.pr.author ? ' by ' + ref.pr.author : '') : '', ref.name === list.current ? 'checked out: includes changes not committed yet' : '',
-          !ref.pr && ref.subject ? ref.subject : '', ref.date ? ago(ref.date) : '', blocked ? 'not fetched yet' : ''].filter(Boolean).join(' · ')));
-    };
-    const group = (title, refs) => (refs.length ? [h('div', { class: 'bn-kicker bn-branch-group' }, title), ...refs.map(row)] : []);
+    const base = ui.branchBase || list.base || 'main';
+    ui.branchRows = branchChoices(list, base);
     const bases = [...new Set([list.base || 'main', ...(ui.branchBase ? [ui.branchBase] : []), ...(list.refs || []).filter(ref => ref.kind !== 'pr').map(ref => ref.name)])];
+    branchList = h('div', { class: 'bn-branch-list' });
     branchMenu.replaceChildren(...[
       h('div', { class: 'bn-branch-head' }, h('label', { for: 'bn-branch-base' }, 'Compare with'),
         h('select', { id: 'bn-branch-base', data: { branchbase: '1' }, title: 'Automatic: a pull request is compared with the branch it merges into, like GitHub; anything else with ' + (list.base || 'main') },
@@ -2506,14 +4387,223 @@ function createBinsView(env) {
         h('span', { class: 'bn-spacer' }), ui.branch ? h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'branchClear' } }, 'Stop comparing') : undefined),
       list.current && list.current !== base ? h('button', { type: 'button', class: 'bn-branch-row bn-branch-follow' + (ui.branch?.follow ? ' on' : ''), data: { bins: 'branchFollow' }, title: 'Compare the branch you have checked out, and switch when you check out another' },
         h('span', { class: 'bn-branch-name' }, 'Follow your checked-out branch'), h('span', { class: 'bn-muted' }, 'Now ' + list.current + ' · switches when you check out another branch · includes changes not committed yet')) : undefined,
-      ...group('Pull requests', others.filter(ref => ref.kind === 'pr')),
-      ...group('Branches', others.filter(ref => ref.kind === 'local')),
-      ...group('Remote branches', others.filter(ref => ref.kind === 'remote')),
-      others.length ? undefined : h('p', { class: 'bn-muted' }, 'No other branch to compare yet.')].filter(Boolean));
+      // Many branches: find one by its name, its pull request, its last commit or who made it.
+      ui.branchRows.length > 8 ? h('input', { type: 'search', class: 'bn-branch-find', data: { branchfind: '1' }, value: ui.branchFind || '', placeholder: 'Find a branch or pull request', 'aria-label': 'Find a branch or pull request', autocomplete: 'off', spellcheck: 'false' }) : undefined,
+      branchList].filter(Boolean));
+    drawBranchList();
+  }
+  // The rows, in groups. Each says how many commits it has that its base lacks; those with
+  // none (everything on them is already in the base) fold away at the end.
+  function drawBranchList() {
+    const list = data.branches, rows = ui.branchRows || [];
+    if (!list || !branchList) return;
+    const versus = list.against || list.base || 'main';
+    // A pull request that merges into another branch than the default one (stacked).
+    const stacked = pr => pr.baseName && pr.baseName !== String(list.base || '').replace(/^origin\//, '');
+    const needle = String(ui.branchFind || '').trim().toLowerCase();
+    const hit = ref => !needle || [ref.name, ref.twin, ref.subject, ref.pr && '#' + ref.pr.number, ref.pr?.title, ref.pr?.branch, ref.pr?.author].some(value => value && String(value).toLowerCase().includes(needle));
+    const row = ref => {
+      const blocked = ref.pr && !ref.pr.fetched, against = baseFor(ref.name).base, ahead = typeof ref.ahead === 'number' && ref.ahead > 0;
+      const sub = [ref.pr ? ref.pr.branch + (stacked(ref.pr) ? ' into ' + ref.pr.baseName : '') + (ref.pr.author ? ' by ' + ref.pr.author : '') : '', ref.name === list.current ? 'checked out: includes changes not committed yet' : '',
+        !ref.pr && ref.subject ? ref.subject : '', ref.date ? ago(ref.date) : '', ref.twin ? 'same as ' + ref.twin : '', blocked ? 'not fetched yet' : ''].filter(Boolean).join(' · ');
+      const counts = typeof ref.ahead === 'number' ? plural(ref.ahead, 'commit') + ' that ' + against + ' does not have' + (ref.behind ? '; ' + against + ' has ' + plural(ref.behind, 'commit') + ' it does not' : '') : '';
+      return h('button', { type: 'button', class: 'bn-branch-row' + (ui.branch?.ref === ref.name ? ' on' : ''), data: { bins: 'branchPick', ref: ref.name }, disabled: blocked ? true : undefined,
+        title: blocked ? 'Fetch it first (git fetch), then pick it here' : ['Show what ' + ref.name + ' adds and changes since it left ' + against, counts, sub].filter(Boolean).join('\n') },
+        h('span', { class: 'bn-branch-line' }, h('span', { class: 'bn-branch-name' }, ref.pr ? '#' + ref.pr.number + ' ' + ref.pr.title : ref.name),
+          ahead ? h('span', { class: 'bn-branch-ahead' }, plural(ref.ahead, 'commit')) : undefined),
+        sub ? h('span', { class: 'bn-muted bn-branch-sub' }, sub) : undefined);
+    };
+    const group = (title, refs) => (refs.length ? [h('div', { class: 'bn-kicker bn-branch-group' }, title), ...refs.map(row)] : []);
+    const found = rows.filter(hit), merged = ref => ref.kind !== 'pr' && ref.ahead === 0 && ref.name !== list.current;
+    const done = found.filter(merged), open = found.filter(ref => !merged(ref));
+    branchList.replaceChildren(...[
+      ...group('Pull requests', open.filter(ref => ref.kind === 'pr')),
+      ...group('Branches', open.filter(ref => ref.kind === 'local')),
+      ...group('Remote branches', open.filter(ref => ref.kind === 'remote')),
+      done.length ? h('details', { class: 'bn-branch-merged', open: needle ? true : undefined },
+        h('summary', { class: 'bn-kicker bn-branch-group', title: 'Every commit on these is already in ' + versus + ': nothing to compare' }, 'Already in ' + versus + ' · ' + done.length), ...done.map(row)) : undefined,
+      !rows.length ? h('p', { class: 'bn-muted' }, 'No other branch to compare yet.')
+        : !found.length ? h('p', { class: 'bn-muted', role: 'status' }, 'No branch or pull request matches “' + ui.branchFind.trim() + '”.') : undefined].filter(Boolean));
   }
   function toggleBranchMenu(on = !ui.branchMenu) {
+    if (on) toggleAgents(false, false);
     ui.branchMenu = on; branchMenu.hidden = !on; branchButton.setAttribute('aria-expanded', String(on));
-    if (on) { want('branches'); drawBranchMenu(); branchMenu.querySelector?.('button, select')?.focus?.({ preventScroll: true }); }
+    if (!on) ui.branchFind = '';
+    if (on) { want('branches', ui.branchBase ? { against: ui.branchBase } : {}); drawBranchMenu(); (branchMenu.querySelector?.('.bn-branch-find') || branchMenu.querySelector?.('button, select'))?.focus?.({ preventScroll: true }); }
+  }
+  // The menu by keyboard: in the find field Enter picks the first match, Down goes to the
+  // rows and Escape clears it first; on the rows Up and Down move between them.
+  function branchKey(event) {
+    const target = event.target;
+    if (!branchMenu.contains?.(target)) return false;
+    const shut = row => { const box = row.closest?.('.bn-branch-merged'); return !!box && !box.open; };
+    const rows = () => [...(branchMenu.querySelectorAll?.('.bn-branch-row') || [])].filter(row => !row.disabled && !shut(row));
+    const listed = () => rows().filter(row => row.dataset?.ref);
+    if (target.dataset?.branchfind) {
+      if (event.key === 'Enter') { event.preventDefault?.(); const first = listed()[0]; if (first) pickBranch(first.dataset.ref); return true; }
+      if (event.key === 'ArrowDown') { event.preventDefault?.(); listed()[0]?.focus?.(); return true; }
+      if (event.key === 'Escape' && target.value) { event.preventDefault?.(); event.stopPropagation?.(); target.value = ''; ui.branchFind = ''; drawBranchList(); return true; }
+      return false;
+    }
+    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return false;
+    const all = rows(), at = all.indexOf(target);
+    if (at < 0) return false;
+    event.preventDefault?.();
+    const next = all[at + (event.key === 'ArrowDown' ? 1 : -1)];
+    if (next) next.focus?.(); else if (event.key === 'ArrowUp') branchMenu.querySelector?.('.bn-branch-find')?.focus?.();
+    return true;
+  }
+  // The counts again, against a base you chose (or the default one).
+  function askBranches() {
+    const key = keyOf('branches'), req = ++seq;
+    latest[key] = req; inflight[key] = data.rev;
+    send('map/branches', { req, ...(ui.branchBase ? { against: ui.branchBase } : {}) });
+  }
+
+  function agentPreferences(scope) {
+    return scope === 'pseudocode'
+      ? ui.agents?.profile || { provider: '', model: '', speed: 'default' }
+      : ui.agents?.local?.defaults;
+  }
+
+  function agentFormValue(form) {
+    const input = name => form.querySelector('#bn-agent-' + name);
+    return form.dataset.agentForm === 'pseudocode'
+      ? { provider: input('provider').value, model: input('provider').value ? input('model').value.trim() : '', speed: input('speed').value }
+      : { model: input('local-model').value, enabled: input('enabled').checked };
+  }
+
+  function agentChanged(scope, value) {
+    const saved = agentPreferences(scope);
+    return Object.keys(value).some(key => value[key] !== saved?.[key]);
+  }
+
+  function editAgentSetting(target) {
+    const form = target.closest?.('form');
+    if (!form?.dataset.agentForm) return;
+    const scope = form.dataset.agentForm;
+    if (target.id === 'bn-agent-provider') {
+      const model = form.querySelector('#bn-agent-model');
+      const prior = ui.agentDraft?.pseudocode || agentPreferences(scope);
+      if (prior.provider !== target.value) model.value = '';
+      model.disabled = !target.value;
+    }
+    const value = agentFormValue(form);
+    (ui.agentDraft ||= {})[scope] = value;
+    form.querySelector('.bn-agent-save').disabled = !agentChanged(scope, value);
+  }
+
+  function drawAgents() {
+    const result = ui.agents;
+    const locked = result?.editable === false || !!ui.agentsReq;
+    const heading = (title, scope) => h('header', { class: 'bn-agents-section-head' }, h('h3', {}, title), scope ? h('p', { class: 'bn-muted' }, scope) : undefined);
+    const section = (title, scope, ...content) => h('section', { class: 'bn-agents-section' }, heading(title, scope), content);
+    const row = (label, value, ready = false) => h('div', { class: 'bn-agents-row' }, h('dt', {}, label), h('dd', { class: ready ? 'ready' : undefined }, value));
+    const rows = (...content) => h('dl', { class: 'bn-agents-rows' }, content);
+    const field = (name, label, hint, control) => h('div', { class: 'bn-agents-field' },
+      h('div', {}, h('label', { for: 'bn-agent-' + name }, label), hint ? h('p', { class: 'bn-muted', id: 'bn-agent-' + name + '-hint' }, hint) : undefined), control);
+    const select = (name, value, options) => {
+      const control = h('select', { id: 'bn-agent-' + name, disabled: locked, data: { agentSetting: '1' }, 'aria-describedby': 'bn-agent-' + name + '-hint' },
+        options.map(([id, label]) => h('option', { value: id }, label)));
+      control.value = value;
+      return control;
+    };
+    const form = (scope, title, note, ...content) => h('form', { class: 'bn-agents-section', data: { agentForm: scope } }, heading(title, note), content);
+    const save = (scope, value) => h('div', { class: 'bn-agents-actions' }, h('button', {
+      type: 'submit', class: 'bn-btn primary bn-agent-save', disabled: locked || !agentChanged(scope, value),
+    }, ui.agentSaving === scope ? 'Saving…' : 'Save changes'));
+    const modelLabel = name => /^(haiku|sonnet|opus)$/.test(name || '') ? name[0].toUpperCase() + name.slice(1) : name;
+    const providers = result?.providers || [];
+    const pseudocode = result?.pseudocode, selected = pseudocode && providers.find(item => item.id === pseudocode.provider);
+    const walkthroughDraft = ui.agentDraft?.pseudocode || agentPreferences('pseudocode');
+    const local = result?.local;
+    const localDraft = ui.agentDraft?.local || agentPreferences('local');
+    const readiness = { ready: 'Signed in', missing: 'CLI unavailable', signedOut: 'Sign-in needed', unknown: 'Status unknown' };
+    const runtime = local && { bundled: 'llama.cpp on demand', 'llama-server': 'llama-server', ollama: 'Ollama', lite: 'Lite mode' }[local.runtime];
+    const availability = local && { off: 'Watcher off', restricted: 'Workspace trust required', editor: 'Watcher runs in the editor', inactive: 'Watcher inactive' }[local.mode];
+    const gate = local?.gate;
+    const readinessNote = local?.runtime === 'lite' ? 'Local model unavailable. Use Yamori: Set Up On-Device Model in the editor.'
+      : gate?.reason === 'battery' ? 'Waiting for AC power' : gate?.ok === false ? 'Waiting · ' + gate.detail : gate?.ok ? 'Ready when needed' : undefined;
+    const localOptions = (local?.models || []).map(item => [item.id, item.label + ' · ' + item.size + (item.installed ? '' : ' · Setup may be needed')]);
+    if (localDraft && !localOptions.some(([id]) => id === localDraft.model)) localOptions.unshift([localDraft.model, localDraft.model]);
+    const watcherToggle = h('input', { type: 'checkbox', id: 'bn-agent-enabled', disabled: locked, 'aria-describedby': 'bn-agent-enabled-hint', data: { agentSetting: '1' } });
+    watcherToggle.checked = !!localDraft?.enabled;
+    agentsRefresh.disabled = !!ui.agentsReq;
+    agentsBody.setAttribute('aria-busy', String(!!ui.agentsReq));
+    agentsBody.replaceChildren(...[
+      ui.agentsReq ? h('p', { class: 'bn-agents-message', role: 'status' }, ui.agentSaving ? 'Saving agent settings…' : 'Checking agent status…') : undefined,
+      ui.agentNotice ? h('p', { class: 'bn-agents-message', role: 'status', tabindex: '-1' }, ui.agentNotice) : undefined,
+      result?.editable === false ? h('p', { class: 'bn-agents-message' }, 'Trust this workspace to change agent settings.') : undefined,
+      data.parts?.trail ? learningSection() : undefined,
+      providers.length ? form('pseudocode', 'Pseudocode', 'This project · Applies to new step walkthroughs',
+        field('provider', 'Provider', 'Choose who writes new pseudocode.', select('provider', walkthroughDraft.provider, [
+          ['', 'Use configured provider'], ...providers.map(item => [item.id, item.label + ' · ' + readiness[item.state]]),
+        ])),
+        field('model', 'Model ID', 'Leave blank for the selected provider’s default.', h('input', { type: 'text', id: 'bn-agent-model', value: walkthroughDraft.model, placeholder: 'Provider default',
+          maxlength: 100, spellcheck: 'false', 'aria-describedby': 'bn-agent-model-hint', disabled: locked || !walkthroughDraft.provider, data: { agentSetting: '1' } })),
+        field('speed', 'Short walkthroughs', 'Use a faster model when available.', select('speed', walkthroughDraft.speed, [
+          ['default', 'Use configured preference'], ['fast', 'Prefer a fast model'], ['main', 'Always use the main model'],
+        ])),
+        selected ? rows(row('Active provider', selected.label + ' · ' + readiness[selected.state], selected.state === 'ready'),
+          pseudocode.quick ? row('Quick model', modelLabel(pseudocode.quick)) : undefined,
+          row('Main model', modelLabel(pseudocode.main) || 'CLI default')) : rows(row('Active provider', 'None selected')),
+        save('pseudocode', walkthroughDraft)) : undefined,
+      localDraft ? form('local', 'Yamori', 'On-device model and canvas notes',
+        field('enabled', 'Background watcher', 'Check mapped code for changes and write canvas notes during idle time.', watcherToggle),
+        field('local-model', 'Yamori’s model', 'Selecting a model saves the preference without downloading it.', select('local-model', localDraft.model, localOptions)),
+        rows(row('Active model', local.model), runtime ? row(runtime, ['off', 'restricted'].includes(local.mode) ? availability : readinessNote || availability || '') : undefined,
+          local.editorOverride ? row('Editor override', 'Editor settings take precedence.') : undefined),
+        save('local', localDraft)) : undefined,
+      result?.connections ? section('Canvas note activity', connectionAgentStatus(result.connections),
+        rows(row('Source files checked', `${result.connections.checkedFiles} of ${result.connections.eligibleFiles} supported files`),
+          row('Canvas notes', connectionNoteStatus(result.connections)))) : undefined,
+      result?.history ? historySection(result.history, section, rows, row, locked) : undefined,
+      // Rules for agents: which agents read the file.
+      section('Rules for agents', 'Kept in a marked block of AGENTS.md, at the root of this repo.', ...rulesView.settingsLine()),
+      section('Runs without AI', 'Rules and Value flow trace the source locally.'),
+    ].filter(Boolean));
+  }
+
+  // Yamori history: its disk use, and Delete (a second click confirms; the files stay as they are).
+  function historySection(info, section, rows, row, locked) {
+    const bytes = Number(info.bytes) || 0;
+    const size = bytes < 1024 * 1024 ? Math.max(1, Math.round(bytes / 1024)) + ' KB' : (bytes / 1024 / 1024).toFixed(1) + ' MB';
+    const confirm = ui.historyConfirm && bytes > 0;
+    const count = info.snapshots + (info.snapshots === 1 ? ' snapshot' : ' snapshots');
+    // Fast mode: the snapshots share the project's .git objects, so their size is not theirs alone.
+    const fast = info.mode === 'fast';
+    return section('Yamori history', 'Snapshots of this project after each agent turn, on this computer, outside your branches.',
+      rows(
+        row('Kept in', fast ? "This project's .git, under refs/yamori/ (fast mode)" : "Yamori's own repo in ~/.yamori/history"),
+        row('Disk use', fast ? (info.snapshots ? count + " · stored with this project's .git objects" : 'None yet') : bytes ? size + ' · ' + count : 'None yet'),
+      ),
+      fast ? h('p', { class: 'bn-agents-message' }, 'git push, --all and --tags leave refs/yamori/ out. git push --mirror and some backup tools copy it.') : undefined,
+      info.note ? h('p', { class: 'bn-agents-message' }, info.note) : undefined,
+      h('div', { class: 'bn-agents-actions' }, ...[
+        confirm ? h('p', { class: 'bn-agents-message' }, 'This deletes every snapshot of this project. Your files stay as they are.') : undefined,
+        confirm ? h('button', { type: 'button', class: 'bn-btn', data: { bins: 'historyKeep' } }, 'Keep it') : undefined,
+        h('button', { type: 'button', class: 'bn-btn', data: { bins: 'historyDelete' }, disabled: locked || !bytes }, confirm ? 'Delete for good' : 'Delete history for this project'),
+      ].filter(Boolean)));
+  }
+
+  function refreshAgents(fresh = false, save, extra = {}) {
+    if (ui.agentsReq) return;
+    ui.agentsReq = ++seq;
+    ui.agentNotice = undefined;
+    ui.agentSaving = save?.scope;
+    drawAgents();
+    send('map/agents', { req: ui.agentsReq, fresh, ...(save ? { save } : {}), ...extra });
+  }
+
+  function toggleAgents(on = agentsPanel.hidden, focus = true) {
+    agentsPanel.hidden = !on;
+    for (const element of agentsPanel.parentNode?.children || []) if (element !== agentsPanel) element.inert = on;
+    agentsButton.setAttribute('aria-expanded', String(on));
+    if (on) {
+      if (ui.branchMenu) toggleBranchMenu(false);
+      refreshAgents();
+      agentsClose.focus?.({ preventScroll: true });
+    } else if (focus) agentsButton.focus?.({ preventScroll: true });
   }
   function askBranch() {
     if (!ui.branch) return;
@@ -2540,6 +4630,8 @@ function createBinsView(env) {
     ui.branchCommit = undefined;
     data.branch = { loading: true, ref, base: ui.branch.base };
     rememberBranch({ ref, base: ui.branch.base, follow, chosen: !!choice.chosen });
+    ui.branchPanel = true;
+    timelineView.setRef(ref, data.branches?.current);
     toggleBranchMenu(false); askBranch(); drawBranchBar(); draw();
     announce('Comparing ' + ref + ' with ' + ui.branch.base + (follow ? ', following your checkout.' : '.'));
   }
@@ -2547,7 +4639,9 @@ function createBinsView(env) {
     const current = data.branches?.current;
     if (current) pickBranch(current, { follow: true });
   }
-  function clearBranch() { ui.branch = undefined; ui.branchCommit = undefined; ui.branchPanel = false; data.branch = undefined; rememberBranch(undefined); hideBranchCard(); toggleBranchMenu(false); drawBranchBar(); draw(); announce('Stopped comparing branches.'); }
+  function clearBranch() { ui.branch = undefined; ui.branchCommit = undefined; ui.branchPanel = false; data.branch = undefined; rememberBranch(undefined); hideBranchCard(); toggleBranchMenu(false); timelineView.setRef(undefined); drawBranchBar(); draw(); announce('Stopped comparing branches.'); }
+  // The map's right side holds one panel: Compare's changes take its place while you compare
+  // (the river shows that branch), and the panel comes back when you stop.
   // After a reload: the comparison you had, or following your checkout again.
   function restoreBranch() {
     const saved = webState.get()?.bins?.branch;
@@ -2579,42 +4673,65 @@ function createBinsView(env) {
     if (/\.(json|ya?ml|toml|ini|cfg|lock|env|csv|tsv|svg|png|jpe?g|gif)$/.test(name) || /(^|\/)(\.[^/]+|dockerfile|makefile)$/.test(name)) return 'config';
     return '';
   }
-  function drawBranchBar() {
+  // The jobs whose steps the branch changes, by name ("in Billing and Invoices"), or that it
+  // changes nothing on the map (once every job's steps are read).
+  function branchWhere() {
+    const parts = partsList(), touched = parts.filter(part => data.steps[part.id] && branchSteps({ kind: 'job', part: part.id }).length).map(part => part.name || part.id);
+    if (!touched.length) return parts.length && parts.every(part => data.steps[part.id]) ? 'nothing on the map' : '';
+    return 'in ' + (touched.length > 3 ? touched.slice(0, 2).join(', ') + ' +' + (touched.length - 2) : touched.length === 2 ? touched.join(' and ') : touched.join(', '));
+  }
+  // Compare's side panel docks like the agents' panel: the canvas ends where it starts and the
+  // map fits the space left, so no bin hides behind it.
+  function dockBranch() {
+    const wrap = branchPanel.parentNode, show = !branchPanel.hidden;
+    if (!wrap?.classList || wrap.classList.contains('bn-br-docked') === show) return;
+    wrap.classList.toggle('bn-br-docked', show);
+    setTimeout(() => canvas.onFit?.(), 160);
+  }
+  function drawBranchBar() { drawBranchBarOnly(); dockBranch(); }
+  // The comparison's summary heads Compare's panel (no bar over the map).
+  function drawBranchBarOnly() {
     const b = data.branch;
-    branchBar.hidden = !ui.branch || !!ui.health || !!ui.list || !!ui.planView;
+    branchBar.hidden = false;
     legendNew.hidden = legendEdited.hidden = !b?.files;
-    branchButton.classList.toggle('comparing', !!ui.branch);
-    branchButton.replaceChildren(branchIcon(), 'Compare');
-    if (!ui.branch) { branchPanel.hidden = true; return; }
+    branchPanel.hidden = !ui.branch || !!ui.health || !!ui.list || !!ui.planView;
+    branchPanel.id = 'bn-branch-panel';
+    if (!ui.branch) return;
     const close = h('button', { type: 'button', class: 'bn-btn sm bn-close', data: { bins: 'branchClear' }, 'aria-label': 'Stop comparing', title: 'Stop comparing' }, '×');
     const pair = h('span', { class: 'bn-branch-pair' }, branchIcon(), h('b', { class: 'bn-branch-ref' }, ui.branch.ref), h('span', { class: 'bn-branch-arrow' }, 'into'), h('b', { class: 'bn-branch-ref' }, ui.branch.base),
       ui.branch.pr ? h('span', { class: 'bn-muted', title: 'Pull request #' + ui.branch.pr + ' merges into ' + ui.branch.base + ', so it is compared with that branch, as on GitHub' }, '(PR #' + ui.branch.pr + '\'s base)') : undefined,
       ui.branch.unfetched ? h('span', { class: 'bn-branch-error', title: 'Run git fetch, then pick the branch again' }, '(PR #' + ui.branch.unfetched.number + ' merges into ' + ui.branch.unfetched.base + ', not fetched yet)') : undefined);
-    if (!b || b.loading) { branchBar.replaceChildren(pair, h('span', { class: 'bn-muted', role: 'status' }, 'Comparing…'), h('span', { class: 'bn-spacer' }), close); branchPanel.hidden = true; return; }
-    if (b.error) { branchBar.replaceChildren(pair, h('span', { class: 'bn-branch-error' }, b.error), h('span', { class: 'bn-spacer' }), close); branchPanel.hidden = true; return; }
-    const { added, changed, uncommitted } = branchCounts();
-    branchBar.replaceChildren(...[pair,
-      ui.branch.follow ? h('span', { class: 'bn-tag', title: 'Switches when you check out another branch' }, 'following checkout') : undefined,
-      h('span', { class: 'bn-branch-summary', title: [plural(b.commits?.length || 0, 'commit'), plural(changed, 'function') + ' edited', added + ' new', uncommitted ? 'includes changes not committed yet' : ''].filter(Boolean).join(' · ') }, [plural(b.commits?.length || 0, 'commit'), changed ? changed + ' edited' : '', added ? added + ' new' : '', uncommitted ? 'incl. uncommitted' : ''].filter(Boolean).join(' · ')),
+    if (!b || b.loading) { branchBar.replaceChildren(pair, h('span', { class: 'bn-muted', role: 'status' }, 'Comparing…'), h('span', { class: 'bn-spacer' }), close); branchPanel.replaceChildren(branchBar); return; }
+    if (b.error) { branchBar.replaceChildren(pair, h('span', { class: 'bn-branch-error' }, b.error), h('span', { class: 'bn-spacer' }), close); branchPanel.replaceChildren(branchBar); return; }
+    const follow = ui.branch.follow ? h('span', { class: 'bn-tag', title: 'Switches when you check out another branch' }, 'following checkout') : undefined;
+    // Every commit already in the base, nothing uncommitted: said plainly, no lists to open.
+    if (!b.commits?.length && !b.files?.length) {
+      branchBar.replaceChildren(...[pair, follow, h('span', { class: 'bn-branch-summary bn-branch-none', role: 'status' }, 'Nothing to compare: ' + b.base + ' already has everything on ' + b.ref + '.'), h('span', { class: 'bn-spacer' }), close].filter(Boolean));
+      branchPanel.replaceChildren(branchBar);
+      return;
+    }
+    const { added, changed, uncommitted } = branchCounts(), where = branchWhere();
+    branchBar.replaceChildren(...[pair, follow,
+      h('span', { class: 'bn-branch-summary', title: [plural(b.commits?.length || 0, 'commit'), plural(changed, 'function') + ' edited', added + ' new', uncommitted ? 'includes changes not committed yet' : '', where, b.behind ? b.base + ' is ' + plural(b.behind, 'commit') + ' ahead of it' : ''].filter(Boolean).join(' · ') },
+        [plural(b.commits?.length || 0, 'commit'), changed ? changed + ' edited' : '', added ? added + ' new' : '', uncommitted ? 'incl. uncommitted' : '', where].filter(Boolean).join(' · ')),
       ui.branchCommit ? h('span', { class: 'bn-tag on' }, 'Only ', h('code', {}, ui.branchCommit), h('button', { type: 'button', class: 'bn-link', data: { bins: 'branchCommit', short: '' } }, 'show all')) : undefined,
       h('span', { class: 'bn-spacer' }),
-      h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'branchPanel' }, 'aria-pressed': String(!!ui.branchPanel), 'aria-controls': 'bn-branch-panel' }, ui.branchPanel ? 'Hide changes' : 'Show changes'),
       close].filter(Boolean));
     drawBranchPanel();
   }
   // What the branch changes, as lists: on the map (by job and stage, a click goes there),
   // its commits (a click shows only what one touched), and what is not on the map.
   function drawBranchPanel() {
-    const b = data.branch, show = !!(ui.branch && ui.branchPanel && b?.files);
-    branchPanel.hidden = !show || !!ui.health || !!ui.list || !!ui.planView;
-    branchPanel.id = 'bn-branch-panel';
+    const b = data.branch, show = !!(ui.branch && b?.files);
     if (!show) return;
     const tag = state => h('span', { class: 'bn-badge br-' + state }, state === 'new' ? 'new' : 'edited');
     const go = (keys, label, extra) => h('button', { type: 'button', class: 'bn-bp-row', data: { bins: 'branchGo', path: JSON.stringify(keys) } }, label, extra);
     const jobs = partsList().map(part => {
       const payload = data.steps[part.id];
       if (!payload) return undefined;
-      const stages = (data.sys[part.id]?.stages || []).map(stage => {
+      // The job's stages as its own map has them, else as its card on the System map has them
+      // (a job not opened yet), so the list agrees with the marks.
+      const stages = (data.sys[part.id]?.stages || part.stages || Object.keys(payload.stages || {}).map(id => ({ id, name: id }))).map(stage => {
         const marked = (payload.stages?.[stage.id] || []).map(row => ({ row, mark: stepBranch({ file: payload.files[row.f], symbol: row.symbol, lines: row.line_start ? [row.line_start] : undefined }) })).filter(entry => entry.mark);
         return marked.length ? { stage, marked } : undefined;
       }).filter(Boolean);
@@ -2631,13 +4748,24 @@ function createBinsView(env) {
       h('span', {}, h('code', {}, commit.short), ' ', h('b', {}, commit.subject)), h('span', { class: 'bn-muted' }, [commit.author, commit.date ? ago(commit.date) : ''].filter(Boolean).join(' · '))));
     const off = [...offMap.map(file => h('button', { type: 'button', class: 'bn-bp-row', data: { bins: 'jump', file: file.path, line: 1, end: '' }, title: commitsLine(file.commits) }, h('span', { class: 'bn-bp-step mono' }, file.path), file.status === 'A' ? tag('new') : tag('changed'))),
       ...newOff.map(({ file, def }) => h('button', { type: 'button', class: 'bn-bp-row', data: { bins: 'jump', file: file.path, line: def.start, end: def.end }, title: commitsLine(def.commits) }, h('span', { class: 'bn-bp-step mono' }, def.name + '() · ' + file.path.split('/').pop()), tag('new')))];
+    // Who made it, since when, and how far its base has moved on since it left.
+    const authors = [...new Set((b.commits || []).map(commit => commit.author).filter(Boolean))], first = b.commits?.at(-1)?.date;
+    const facts = [b.commits?.length ? plural(b.commits.length, 'commit') + (authors.length ? ' by ' + (authors.length > 2 ? authors.slice(0, 2).join(', ') + ' +' + (authors.length - 2) : authors.join(' and ')) : '') : '',
+      first ? 'started ' + ago(first) : '', b.behind ? b.base + ' is ' + plural(b.behind, 'commit') + ' ahead of it' : ''].filter(Boolean).join(' · ');
+    // Docs, tests and config: never on the map, listed apart so each opens.
+    const kinds = ['docs', 'tests', 'config'].map(kind => [kind, offOther.filter(file => notMapKind(file.path) === kind).length]).filter(([, n]) => n);
     branchPanel.replaceChildren(...[
-      h('div', { class: 'bn-fc-head' }, h('b', {}, 'What ' + b.ref + ' changes'), h('button', { type: 'button', class: 'bn-fc-x', data: { bins: 'branchPanel' }, 'aria-label': 'Hide changes' }, '×')),
+      branchBar,
+      h('div', { class: 'bn-fc-head' }, h('b', {}, 'What ' + b.ref + ' changes')),
+      facts ? h('p', { class: 'bn-muted bn-bp-facts' }, facts) : undefined,
       h('div', { class: 'bn-fc-sec' }, 'On the map'), ...onMap,
       commits.length ? h('div', { class: 'bn-fc-sec' }, 'Commits · newest first') : undefined,
       commits.length ? h('p', { class: 'bn-muted bn-bp-hint' }, 'Pick one to see only what it touched.') : undefined, ...commits,
       off.length ? h('div', { class: 'bn-fc-sec' }, 'Not on the map yet · ' + off.length) : undefined, ...off.slice(0, 40),
-      offOther.length ? h('p', { class: 'bn-muted bn-bp-hint', title: offOther.map(file => file.path).join('\n') }, 'Also changed, not part of the map: ' + ['docs', 'tests', 'config'].map(kind => [kind, offOther.filter(file => notMapKind(file.path) === kind).length]).filter(([, n]) => n).map(([kind, n]) => n + ' ' + (n === 1 ? kind.replace(/s$/, '') : kind)).join(', ') + '.') : undefined].filter(Boolean));
+      offOther.length ? h('details', { class: 'bn-bp-other' },
+        h('summary', { class: 'bn-muted bn-bp-hint' }, 'Also changed, not part of the map: ' + kinds.map(([kind, n]) => n + ' ' + (n === 1 ? kind.replace(/s$/, '') : kind)).join(', ') + '.'),
+        ...offOther.slice(0, 60).map(file => h('button', { type: 'button', class: 'bn-bp-row', data: { bins: 'jump', file: file.path, line: 1, end: '' }, title: commitsLine(file.commits) }, h('span', { class: 'bn-bp-step mono' }, file.path), file.status === 'A' ? tag('new') : tag('changed'))),
+        offOther.length > 60 ? h('span', { class: 'bn-muted' }, '+' + (offOther.length - 60) + ' more') : undefined) : undefined].filter(Boolean));
   }
   // The commits behind a marked bin: on hover or keyboard focus, beside it.
   const itemOfBin = key => (ui.frame?.frame?.layout.kids || []).find(kid => kid.item.key === key)?.item || (ui.frame?.frame?.node?.key === key ? ui.frame.frame.item || ui.frame.frame.node : undefined);
@@ -2661,12 +4789,38 @@ function createBinsView(env) {
     branchCard.style.top = Math.round(Math.max(12, Math.min(rect.top - wrap.top, wrap.height - 200))) + 'px';
   }
   function hideBranchCard() { branchCard.hidden = true; }
+  function trackGuidePlace(channel, target) {
+    const place = target?.closest?.('.bn-prediction') || target?.closest?.('[data-bin]')?.dataset.bin;
+    guide[channel] = place;
+    syncPredictionClock();
+    if (!place || place === prediction || guide.active?.following) return;
+    if (place === guide.hover && guide.hoverScope === guideLocation()) return;
+    guide.hover = place; guide.hoverScope = guideLocation();
+    schedulePrediction();
+  }
+  el.addEventListener('pointerover', event => trackGuidePlace('pointer', event.target));
+  el.addEventListener('pointerout', event => trackGuidePlace('pointer', event.relatedTarget));
+  el.addEventListener('focusin', event => trackGuidePlace('focus', event.target));
+  el.addEventListener('focusout', event => trackGuidePlace('focus', event.relatedTarget));
   el.addEventListener('pointerover', event => { if (!data.branch?.files) return; const bin = event.target?.closest?.('[data-bin]'); if (!bin) { hideBranchCard(); return; } showBranchCard(bin, itemOfBin(bin.dataset.bin || bin.dataset.container)); });
   el.addEventListener('focusin', event => { if (!data.branch?.files) return; const bin = event.target?.closest?.('[data-bin]'); if (bin) showBranchCard(bin, itemOfBin(bin.dataset.bin)); });
   el.addEventListener('change', event => {
+    if (event.target?.dataset?.agentSetting) { editAgentSetting(event.target); return; }
     if (!event.target?.dataset?.branchbase) return;
     ui.branchBase = event.target.value || undefined;
+    askBranches();
     if (ui.branch) pickBranch(ui.branch.ref); else drawBranchMenu();
+  });
+  el.addEventListener('submit', event => {
+    const form = event.target, scope = form?.dataset?.agentForm;
+    if (!scope) return;
+    event.preventDefault?.();
+    if (ui.agentsReq || ui.agents?.editable === false) return;
+    const value = agentFormValue(form);
+    if (agentChanged(scope, value)) {
+      (ui.agentDraft ||= {})[scope] = value;
+      refreshAgents(false, { scope, value });
+    }
   });
   const fileUnder = event => event.target?.closest?.('.bn-data')?.dataset?.id;
   el.addEventListener('pointerover', event => { const id = fileUnder(event); if (id !== ui.fileHover && (id || ui.fileHover)) { ui.fileHover = id; drawLinks(); } });
@@ -2704,15 +4858,115 @@ function createBinsView(env) {
       else if (what === 'asksToggle') setAsksOpen(!asks.open);
       else if (what === 'question') settleAsk(Number(target.dataset.id), target.dataset.action, target.closest?.('.bn-ask'));
       else if (what === 'agentEarlier') { agent.earlierOpen = !agent.earlierOpen; if (agent.now) agentStrip.replaceChildren(...agentStripEl(agent.now)); }
-      else if (what === 'changed') { ui.changedOnly = !ui.changedOnly; changed.setAttribute('aria-pressed', String(ui.changedOnly)); patch(true); announce(ui.changedOnly ? 'Showing what changed; other bins are dimmed' : 'Showing every bin'); }
+      else if (what === 'suggestions') { closeMenu(); showSuggestions(); }
+      else if (what === 'predictionClose') { endPrediction(); search.focus?.({ preventScroll: true }); }
+      else if (what === 'rules') { ui.rulesOpen = !ui.rulesOpen; rulesPill.setAttribute('aria-pressed', String(!!ui.rulesOpen)); if (ui.rulesOpen) rulesView.request(); timelineView.redraw(); announce(ui.rulesOpen ? 'Showing the rules for agents' : 'Showing what needs your attention'); }
+      else if (what === 'predictionFollow') void followPrediction();
       else if (what === 'jump') peek(target.dataset.file, target.dataset.line, target.dataset.end);
       else if (what === 'file') { if (!canvas.justDropped()) toggleFileCard(target.dataset.id); }
       else if (what === 'fileClose') closeFile();
+      else if (what === 'referenceOpen' || what === 'sourceOpen') openReference(target);
+      else if (what === 'referenceClose') closeReference();
+      else if (what === 'sourceExpand') toggleSourceSize();
+      else if (what === 'sourceEditor') openSourceEditor();
+      else if (what === 'valueStart') startValueFlow(target);
+      else if (what === 'valuePick') pickValue(target);
+      else if (what === 'valueEvidence') showValueEvidence(target.dataset);
+      else if (what === 'valueEvidenceClose') closeValueEvidence();
+      else if (what === 'yamoriToggle') {
+        const state = noteState();
+        const wasOpen = !notePin.hidden;
+        if (state) { state.open = !state.open; state.presented = true; }
+        else if (!wasOpen && ui.path.at(-1)?.position !== undefined) startConnections('', true);
+        else ui.yamoriHint = !ui.yamoriHint;
+        paintConnections({ focus: !wasOpen, visit: !wasOpen });
+        if (wasOpen) gecko.focus?.({ preventScroll: true });
+      }
+      else if (what === 'connectionsOpen') {
+        const key = target.dataset.key;
+        const entry = key && ui.frame?.frame.layout.kids.find(kid => kid.item.key === key);
+        if (!key || entry) startConnections(target.dataset.name || '', true, entry ? nodeOf(entry.item) : undefined, key);
+        notePin.focus?.({ preventScroll: true });
+      }
+      else if (what === 'connectionsRefresh') {
+        const state = noteState();
+        if (state) { state.sourceOpen = false; askConnections(state); paintConnections({ focus: true }); }
+      }
+      else if (what === 'yamoriPage') {
+        const state = noteState(), edges = noteEdges(state);
+        const pick = edges[edges.indexOf(currentNote(state)) + Number(target.dataset.delta)];
+        if (state && pick) {
+          Object.assign(state, { pick: pick.id, position: undefined, sourceOpen: false, sourceReq: undefined, source: undefined, context: undefined });
+          notePin.scrollTop = 0;
+          if (state.guideOpen && !pick.annotation?.story) askConnections(state, undefined, pick.id);
+          paintConnections({ visit: true });
+          const next = [...notePin.querySelectorAll('button')].find(button =>
+            button.dataset.bins === 'yamoriPage' && button.dataset.delta === target.dataset.delta && !button.disabled);
+          (next || notePin).focus?.({ preventScroll: true });
+        }
+      }
+      else if (what === 'yamoriGuide') {
+        const state = noteState(), edge = currentNote(state);
+        if (edge) {
+          state.guideOpen = !state.guideOpen;
+          if (state.guideOpen && !edge.annotation?.story) askConnections(state, undefined, edge.id);
+          paintConnections();
+          notePin.querySelector?.(state.guideOpen ? '#bn-yamori-walkthrough' : '[data-guide]')?.focus?.();
+        }
+      }
+      else if (what === 'yamoriReference') {
+        const state = noteState(), edge = currentNote(state);
+        const refs = noteContextData(state, edge);
+        const explicit = refs.files.find(file => file.file === target.dataset.reffile);
+        const fromFile = explicit ? refs.values.filter(item => item.assets.some(asset => asset.file === explicit.file)) : [];
+        const value = refs.values.find(item => item.name === target.dataset.refname) || (fromFile.length === 1 ? fromFile[0] : undefined);
+        const file = explicit?.file || (value?.assets.length === 1 ? value.assets[0].file : undefined);
+        if (edge && (file || value)) {
+          state.context = { name: value?.name, file, trigger: { name: target.dataset.refname, file: target.dataset.reffile } };
+          if (file) requestNoteAsset(state, edge);
+          paintConnections();
+          notePin.querySelector?.('#bn-yamori-context-heading')?.focus?.();
+        }
+      }
+      else if (what === 'yamoriReferenceClose') closeNoteContext();
+      else if (what === 'yamoriAssetOpen') {
+        const state = noteState(), edge = currentNote(state);
+        if (edge && state.context?.file && !state.context.openReq) {
+          requestNoteAsset(state, edge, true);
+          paintConnections();
+        }
+      }
+      else if (what === 'connectionEvidence') {
+        const state = noteState(), edge = currentNote(state);
+        if (edge?.id === target.dataset.edge) {
+          state.sourceOpen = !state.sourceOpen;
+          state.source = state.sourceReq = state.sourceError = undefined;
+          if (state.sourceOpen) askConnections(state, edge.id);
+          paintConnections();
+          notePin.querySelector?.(state.sourceOpen ? '#bn-yamori-evidence-heading' : '[data-edge]')?.focus?.();
+        }
+      }
+      else if (what === 'logicTab') showLogicTab(target.dataset.tab, true);
+      else if (what === 'logicClearFilter') {
+        const input = target.closest?.('.bn-logic-search')?.querySelector?.('input');
+        if (input) { input.value = ''; filterLogicRules(input); input.focus?.({ preventScroll: true }); }
+      }
+      else if (what === 'logicRequest') openLogicRequest(target.dataset);
+      else if (what === 'logicRequestClose') showLogicTab('behavior', true);
+      else if (what === 'logicSubmit') submitLogicRequest(target.dataset.action);
+      else if (what === 'logicSteer') {
+        const action = target.dataset.action;
+        if (action === 'steerCancel' && ui.logicDraft) { ui.logicDraft.sent = undefined; ui.logicDraft.saving = false; }
+        send(action, target.dataset.id ? { id: target.dataset.id } : {});
+        if (action === 'steerCancel') draw();
+      }
+      else if (what === 'logicFollow') void followLogicStep(target.dataset);
+      else if (what === 'logicOpen') openLogicSheet(target.dataset.tab);
       else if (what === 'descEdit') { ui.describeEdit = target.dataset.key; ui.describeDraft = undefined; draw(); raf(() => el.querySelector?.('[data-desc]')?.focus?.()); }
       else if (what === 'descCancel') { ui.describeEdit = undefined; ui.describeDraft = undefined; draw(); }
       else if (what === 'descSave') saveDescription(target.dataset.key, (el.querySelectorAll?.('[data-desc]') || []).find?.(node => node.dataset.desc === target.dataset.key)?.value ?? ui.describeDraft);
       else if (what === 'descReset') saveDescription(target.dataset.key, '');
-      else if (what === 'describe') describe(target.dataset.file, Number(target.dataset.line) || 1);
+      else if (what === 'describe') describe();
       else if (what === 'chip') openFile(target.dataset.key);
       else if (what === 'decide') decide(Number(target.dataset.id), target.dataset.status, target.dataset.part, target.dataset.stage);
       else if (what === 'decideAll') decideAll(target.dataset.status, target.dataset.part || undefined, target.dataset.stage || undefined);
@@ -2725,12 +4979,28 @@ function createBinsView(env) {
         else send('refreshPart', { part: target.dataset.part });
         announce('Updating the map from the changed code');
       }
-      else if (what === 'list') toggleList();
-      else if (what === 'health') toggleHealth();
+      else if (what === 'list') { closeMenu(); toggleList(); }
+      else if (what === 'health') { closeMenu(); toggleHealth(); }
+      else if (what === 'learningMark') trackLearning('mark');
+      else if (what === 'learningClear') send('map/learning', { req: ++seq, action: 'clear' });
+      else if (what === 'learningOpen') {
+        const visit = trail.visits[Number(target.dataset.index)];
+        if (visit) {
+          toggleAgents(false, false);
+          void goPath(visit.path).then(() => {
+            if (ui.path.at(-1)?.key !== visit.path.at(-1)) announce('This place has moved on the map.');
+          });
+        }
+      }
+      else if (what === 'agentsToggle') toggleAgents();
+      else if (what === 'agentsClose') toggleAgents(false);
+      else if (what === 'agentsRefresh') refreshAgents(true);
+      else if (what === 'historyDelete') { if (ui.historyConfirm) { ui.historyConfirm = false; refreshAgents(false, undefined, { deleteHistory: true }); } else { ui.historyConfirm = true; drawAgents(); } }
+      else if (what === 'historyKeep') { ui.historyConfirm = false; drawAgents(); }
       else if (what === 'branchMenu') toggleBranchMenu();
       else if (what === 'branchPick') pickBranch(target.dataset.ref);
       else if (what === 'branchClear') clearBranch();
-      else if (what === 'branchPanel') { ui.branchPanel = !ui.branchPanel; drawBranchBar(); }
+      else if (what === 'branchPanel') { ui.branchPanel = true; drawBranchBar(); }
       else if (what === 'branchFollow') followCheckout();
       else if (what === 'branchCommit') { ui.branchCommit = target.dataset.short && ui.branchCommit !== target.dataset.short ? target.dataset.short : undefined; drawBranchBar(); draw(); }
       else if (what === 'branchGo') { try { void goPath(JSON.parse(target.dataset.path)); } catch { /* A path the map no longer has. */ } }
@@ -2761,7 +5031,7 @@ function createBinsView(env) {
       else if (what === 'openPlan') send('openPlan', { step: target.dataset.step });
       else if (what === 'hit') void goHit(Number(target.dataset.index) || 0);
       else if (what === 'method') void openMethod(target.dataset.part, target.dataset.stage, target.dataset.key);
-      else if (what === 'classDoc') { const node = ui.path.at(-1); if (node) { ui.path = [...ui.path, { key: 'file:' + node.ref, kind: 'file', title: node.title, part: node.part, stage: node.stage, position: node.position, file: node.ref.split('#')[0], lines: node.lines, what: node.what, stageIndex: node.stageIndex }]; request(ui.path); draw({ enter: true }); remember(); announce('Showing the pseudocode of ' + node.title); } }
+      else if (what === 'classDoc') openLogicSheet('pseudocode');
       else if (what === 'listGo') void goPath(JSON.parse(target.dataset.path || '[]'));
       return;
     }
@@ -2792,6 +5062,12 @@ function createBinsView(env) {
   }
   // Plan cards remember which are open (across redraws); a picked file opens its own.
   el.addEventListener('toggle', event => {
+    const rule = event.target?.dataset?.logicrule;
+    if (rule) {
+      ui.logicExpanded ||= new Set();
+      if (event.target.open) ui.logicExpanded.add(rule); else ui.logicExpanded.delete(rule);
+      return;
+    }
     const id = event.target?.dataset?.plancard;
     if (!id) return;
     ui.planOpen ||= new Set();
@@ -2800,6 +5076,16 @@ function createBinsView(env) {
     if (was !== event.target.open && !editing()) redrawPlan();
   }, true);
   el.addEventListener('input', event => {
+    if (event.target?.id === 'bn-agent-model') { editAgentSetting(event.target); return; }
+    if (event.target?.dataset?.branchfind) { ui.branchFind = event.target.value; drawBranchList(); return; }
+    if (event.target?.dataset?.valueSearch) { filterValues(event.target); return; }
+    if (event.target?.dataset?.logicfilter) filterLogicRules(event.target);
+    if (event.target?.dataset?.logicintent && ui.logicDraft) {
+      ui.logicDraft.text = event.target.value;
+      for (const button of el.querySelectorAll?.('[data-bins]') || []) if (button.dataset.bins === 'logicSubmit') {
+        button.disabled = !ui.logicDraft.text.trim() || (button.dataset.action === 'preview' && (shell().trusted === false || !!shell().busy));
+      }
+    }
     const id = event.target?.dataset?.why; if (id) decisions.drafts[Number(id)] = event.target.value;
     if (event.target?.dataset?.desc) ui.describeDraft = event.target.value;
     const step = event.target?.dataset?.plannote;
@@ -2834,7 +5120,30 @@ function createBinsView(env) {
       if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) { event.preventDefault?.(); saveDescription(event.target.dataset.desc, event.target.value); return; }
       if (event.key === 'Escape') { event.preventDefault?.(); ui.describeEdit = undefined; ui.describeDraft = undefined; draw(); return; }
     }
-    if (ui.branchMenu && event.key === 'Escape') { event.preventDefault?.(); toggleBranchMenu(false); branchButton.focus?.(); return; }
+    if (!agentsPanel.hidden && event.key === 'Escape') { event.preventDefault?.(); toggleAgents(false); return; }
+    if (ui.branchMenu && branchKey(event)) return;
+    if (ui.branchMenu && event.key === 'Escape') { event.preventDefault?.(); toggleBranchMenu(false); el.querySelector?.('.bn-tl-branchbtn')?.focus?.(); return; }
+    if (event.key === 'Escape' && !notePin.hidden && !noteLayer.hidden && event.target?.closest?.('.bn-yamori')) {
+      event.preventDefault?.();
+      const state = noteState();
+      if (state?.context) closeNoteContext();
+      else if (state?.sourceOpen) { state.sourceOpen = false; state.sourceReq = undefined; paintConnections(); notePin.querySelector?.('[data-edge]')?.focus?.(); }
+      else if (state?.guideOpen) { state.guideOpen = false; paintConnections(); notePin.querySelector?.('[data-guide]')?.focus?.(); }
+      else { if (state) state.open = false; ui.yamoriHint = false; paintConnections(); gecko.focus?.(); }
+      return;
+    }
+    if (event.key === 'Escape' && scopedValueFlow() && ui.logicTabs?.get(scopedValueFlow().scope) === 'value') {
+      event.preventDefault?.();
+      const flow = scopedValueFlow();
+      if (flow.evidence) closeValueEvidence();
+      else showLogicTab(flow.returnTab, true);
+      return;
+    }
+    if (event.target?.dataset?.valueSearch && event.key === 'Enter') {
+      const first = [...(event.target.parentNode.querySelectorAll?.('.bn-value-option') || [])].find(option => !option.hidden);
+      if (first) { event.preventDefault?.(); pickValue(first); }
+      return;
+    }
     if (event.target?.matches?.('input, textarea, select, [contenteditable="true"]')) return;
     if (event.key === '/' && !event.metaKey && !event.ctrlKey && !event.altKey) { event.preventDefault?.(); search.focus?.(); return; }
     const bin = event.target?.dataset?.bin ? event.target : undefined;
@@ -2845,6 +5154,9 @@ function createBinsView(env) {
     if (ui.health && event.key === 'Escape') { event.preventDefault?.(); toggleHealth(false); return; }
     if (ui.list && event.key === 'Escape') { event.preventDefault?.(); toggleList(false); return; }
     if (ui.planView && event.key === 'Escape') { event.preventDefault?.(); if (ui.planPick) { ui.planPick = undefined; drawPlanView(); } else openPlanView(false); return; }
+    if (event.key === 'Escape' && ui.reference && ui.reference.scope === logicKey(ui.path.at(-1)) && ui.logicTabs?.get(ui.reference.scope) === 'pseudocode') {
+      event.preventDefault?.(); if (ui.reference.expanded) toggleSourceSize(); else closeReference(); return;
+    }
     if (event.key === 'Escape' || (event.key === 'ArrowLeft' && event.altKey)) { event.preventDefault?.(); goBack(); return; }
     if ((event.key === 'Enter' || event.key === ' ') && bin) { event.preventDefault?.(); ui.focusKey = bin.dataset.bin; void enter(bin.dataset.bin); return; }
     if (!bin) return;
@@ -2860,7 +5172,7 @@ function createBinsView(env) {
   });
 
   // Someone is typing a note: keep the sheet (its draft is kept anyway).
-  const editing = () => { const active = doc().activeElement; return !!(active?.dataset?.why || active?.dataset?.plannote || active?.dataset?.desc) && el.contains?.(active); };
+  const editing = () => { const active = doc().activeElement; return !!(active?.dataset?.why || active?.dataset?.plannote || active?.dataset?.desc || active?.dataset?.logicintent || active?.dataset?.logicfilter) && el.contains?.(active); };
   // More pending changes than before: flash the jobs that got them and say so.
   function noticeChanges() {
     const now = new Map(partsList().map(part => [part.id, Number(part.pending) || 0]));
@@ -2890,8 +5202,8 @@ function createBinsView(env) {
   // map/activity snapshots: working (word, item, steps, progress, attempt), then done
   // (held 800 ms) or skipped (the ticks become "skipped", held 1500 ms), then quiet: the
   // strip and corner word leave the DOM and the marks go. Never stored, never focused.
-  const agent = { now: undefined, keys: new Set(), timer: undefined, shown: [], earlierOpen: false, still: false };
-  const AGENT_HOLD = { done: 800, skipped: 1500 }, AGENT_EASE = 280;
+  const agent = { now: undefined, keys: new Set(), timer: undefined, shown: [], earlierOpen: false, still: false, job: undefined };
+  const AGENT_HOLD = { done: 800, skipped: 1500 };
   const agentStill = () => agent.still || reducedMotion();
   function agentKeysFor(activity) {
     const keys = new Set();
@@ -2923,25 +5235,67 @@ function createBinsView(env) {
       }
     };
     walk(world);
+    agentView.apply();
+    // The river is always under the map (once the map is there), following your focus.
+    if (!timelineView.open && (data.parts || Object.keys(data.sys).length)) timelineView.toggle(true);
+    const spec = focusSpec();
+    // A part in focus: its rules read again (a hand edit in AGENTS.md shows).
+    if (spec?.part && spec.part !== ui.rulesPart) rulesView.request();
+    ui.rulesPart = spec?.part;
+    timelineView.focus(spec);
+    timelineView.redraw();
   }
   function agentQuiet() {
     clearTimeout(agent.timer);
-    agent.now = undefined; agent.keys = new Set(); agent.shown = [];
+    noteLayer.dataset.working = 'false';
+    gecko.title = '';
+    agent.now = undefined; agent.keys = new Set(); agent.shown = []; agent.job = undefined;
     agentMarks();
     agentWord.hidden = true; agentWord.replaceChildren();
-    if (agentStrip.hidden) return;
-    const gone = () => { agentStrip.hidden = true; agentStrip.classList.remove('leaving'); agentStrip.replaceChildren(); };
-    if (agentStill()) { gone(); return; }
-    agentStrip.classList.add('leaving');
-    agent.timer = setTimeout(gone, AGENT_EASE);
+    agentUnpeek(true);
+    agentStrip.replaceChildren();
   }
+  // What the local agent is doing is a card on the gecko, not a strip over the river: it opens
+  // while you point at the gecko at work (out on the map, or on Yamori's button, also on focus)
+  // or at the card itself, and closes a moment after you leave both.
+  const card = { anchor: undefined, timer: undefined };
+  function agentPeek(anchor) {
+    clearTimeout(card.timer);
+    if (!anchor || !agent.now || agent.now.kind === 'connection' || !agentStrip.children?.length) return;
+    card.anchor = anchor;
+    agentStrip.hidden = false;
+    placePeek();
+  }
+  function agentUnpeek(now) {
+    clearTimeout(card.timer);
+    const close = () => { card.anchor = undefined; agentStrip.hidden = true; };
+    if (now) close(); else card.timer = setTimeout(close, 300);
+  }
+  // Next to the gecko: above it when there is room, else below; inside the map and clear of
+  // the panel on its right.
+  function placePeek() {
+    const wrap = agentStrip.parentNode?.getBoundingClientRect?.(), at = card.anchor?.getBoundingClientRect?.();
+    if (!wrap || !at) return;
+    const panel = el.querySelector?.('.bn-tl-card')?.getBoundingClientRect?.();
+    const right = panel?.width && panel.left > wrap.left + wrap.width / 2 ? panel.left - wrap.left : wrap.width;
+    const width = Math.max(220, Math.min(380, right - 24));
+    const left = Math.max(12, Math.min(right - width - 12, at.left + at.width / 2 - wrap.left - width / 2));
+    const above = at.top - wrap.top > 150;
+    Object.assign(agentStrip.style, { left: left + 'px', width: width + 'px', top: above ? 'auto' : at.bottom - wrap.top + 8 + 'px', bottom: above ? wrap.bottom - at.top + 8 + 'px' : 'auto' });
+  }
+  gecko.addEventListener('pointerenter', () => agentPeek(gecko));
+  gecko.addEventListener('pointerleave', () => agentUnpeek());
+  gecko.addEventListener('focus', () => agentPeek(gecko));
+  gecko.addEventListener('blur', () => agentUnpeek());
+  agentStrip.addEventListener('pointerenter', () => clearTimeout(card.timer));
+  agentStrip.addEventListener('pointerleave', () => agentUnpeek());
   function agentStripEl(activity) {
     const steps = activity.steps || [], recent = steps.slice(-3), earlier = steps.slice(0, -3);
     const fresh = new Set(recent.filter(text => !agent.shown.includes(text)));
     agent.shown = steps.slice();
     const skipped = activity.state === 'skipped';
     const words = [activity.where, activity.target].filter(Boolean);
-    const who = h('div', { class: 'bn-ag-who' }, words.length > 1 ? [words[0] + ' · ', h('b', {}, words[1])] : h('b', {}, words[0] || 'Local agent'), ' · ' + (skipped ? 'skipped' : activity.state === 'done' ? 'done' : 'working'));
+    const who = h('div', { class: 'bn-ag-who' }, words.length > 1 ? [words[0] + ' · ', h('b', {}, words[1])] : h('b', {}, words[0] || 'Yamori'), ' · ' + (skipped ? 'skipped' : activity.state === 'done' ? 'done' : 'working'));
     const list = h('ol', { class: 'bn-ag-steps' }, (agent.earlierOpen ? earlier : []).map(text => h('li', {}, text)),
       recent.map((text, index) => h('li', { class: (index === recent.length - 1 ? 'now' : '') + (fresh.has(text) && !agentStill() ? ' fresh' : '') }, text)));
     const more = earlier.length ? h('button', { type: 'button', class: 'bn-ag-earlier', data: { bins: 'agentEarlier' }, 'aria-expanded': agent.earlierOpen ? 'true' : 'false' }, (agent.earlierOpen ? 'Hide earlier steps' : 'earlier steps · ' + earlier.length)) : undefined;
@@ -2953,25 +5307,49 @@ function createBinsView(env) {
     // pulse while thinking, the pencil moves while drafting, it nods while checking.
     const stage = skipped ? 'skipped' : activity.state === 'done' ? 'done' : ({ Reading: 'read', Thinking: 'think', Drafting: 'write', Checking: 'review' }[activity.word] || 'think');
     const scene = h('span', { class: 'bn-ag-scene', 'aria-hidden': 'true', data: { stage } },
-      env.logo ? h('img', { class: 'bn-ag-gecko', src: env.logo, alt: '' }) : undefined,
+      h('span', { class: 'bn-yamori-gecko bn-ag-gecko' }),
       h('span', { class: 'bn-ag-prop' }, { read: '≡', think: '···', write: '✎', review: '✓', done: '✓', skipped: '–' }[stage]));
     return [h('div', { class: 'bn-ag-main' }, scene, h('div', {}, who, more, list)), h('div', { class: 'bn-ag-side' }, progress, tries)];
   }
+  // The bins the gecko may walk to, the most specific first: the job's own step (from its
+  // function), then the steps around it, its stage, its part.
+  function localKeysFor(activity, keys) {
+    const symbol = /^([\w$.]+)\(\)$/.exec(activity?.target || '')?.[1];
+    const rank = key => (key.startsWith('step:') ? 0 : key.startsWith('stage:') ? 1 : 2);
+    return [...new Set([...(symbol && activity.file ? ['step:' + activity.file + '#' + symbol] : []), ...[...keys].sort((a, b) => rank(a) - rank(b))])];
+  }
   function onAgentActivity(activity) {
     clearTimeout(agent.timer);
-    if (!activity || activity.state === 'quiet') { agentQuiet(); return; }
+    if (!activity || activity.state === 'quiet') { agentView.local(activity); agentQuiet(); return; }
     agent.still = !!activity.reduceMotion;
     el.classList.toggle('bn-still', agent.still);
+    if (agentStill()) stopGeckoVisit();
+    const visiting = activity.kind === 'connection' && activity.state !== 'skipped' && activity.state !== 'done';
+    const arrived = visiting && noteLayer.dataset.working !== 'true';
+    noteLayer.dataset.working = String(visiting);
+    if (arrived && !noteLayer.hidden) geckoVisit(notePin.hidden ? world.querySelector?.('.bn-sheet-title') : notePin);
     agent.now = activity;
     agent.keys = agentKeysFor(activity);
     for (const part of new Set((activity.places || []).map(place => place.part))) want('steps', { part });
+    // Yamori's gecko walks to the job's bin (a canvas note has its own visit).
+    agentView.local(activity.kind === 'connection' ? undefined : activity, localKeysFor(activity, agent.keys));
     agentMarks();
+    gecko.title = visiting ? 'Yamori is writing a canvas note' : '';
+    if (activity.kind === 'connection' && !noteLayer.hidden) {
+      agentWord.hidden = true;
+      agentUnpeek(true);
+      agentStrip.replaceChildren();
+      if (arrived) announce('Yamori is writing a canvas note.');
+      if (activity.state === 'done' || activity.state === 'skipped') agent.timer = setTimeout(agentQuiet, AGENT_HOLD[activity.state]);
+      return;
+    }
     agentWord.hidden = false; agentWord.replaceChildren(textNode(activity.word || 'Thinking'));
-    const entering = agentStrip.hidden;
+    // A new job is said once to a screen reader (the card itself opens only on the gecko).
+    const job = [activity.kind, activity.where, activity.target].join('|');
+    if (activity.state === 'working' && job !== agent.job) announce('Yamori: ' + [activity.where, activity.target].filter(Boolean).join(' · ') + '.');
+    agent.job = activity.state === 'working' ? job : undefined;
     agentStrip.replaceChildren(...agentStripEl(activity));
-    agentStrip.hidden = false;
-    if (entering && !agentStill()) { agentStrip.classList.add('entering'); raf(() => raf(() => agentStrip.classList.remove('entering'))); }
-    agentStrip.classList.remove('leaving');
+    if (card.anchor) placePeek();
     if (activity.state === 'done' || activity.state === 'skipped') agent.timer = setTimeout(agentQuiet, AGENT_HOLD[activity.state]);
   }
 
@@ -2988,7 +5366,6 @@ function createBinsView(env) {
     const words = String(question.text).split(/(\s+)/).filter(Boolean);
     let i = 0;
     const card = h('div', { class: 'bn-ask' + (fresh ? ' new flowing' : ''), data: { ask: question.id }, role: 'group', 'aria-label': 'Question from Yamori' },
-      h('span', { class: 'bn-ask-mark', 'aria-hidden': 'true' }, '?'),
       h('button', { type: 'button', class: 'bn-ask-text', data: { bins: 'askGo', id: question.id }, title: 'Go to the place this question is about' },
         words.map(word => /^\s+$/.test(word) ? textNode(' ') : h('span', { class: 'bn-w', style: '--i:' + (i++) }, word))),
       askWhere(question.place) ? h('span', { class: 'bn-ask-where' }, askWhere(question.place)) : undefined,
@@ -3077,8 +5454,8 @@ function createBinsView(env) {
         raf(() => { draw(); void canvas.setView({ k: 1, x: 0, y: 0 }); });
       }
       this.update();
-    },
-    unmount(root) { root.classList?.remove('st-bins-on'); },
+      },
+    unmount(root) { stopGeckoVisit(); root.classList?.remove('st-bins-on'); },
     update() {
       const st = shell();
       if (st.rev !== undefined && data.rev === undefined) data.rev = st.rev;
@@ -3089,6 +5466,9 @@ function createBinsView(env) {
       chrome();
       if (mounted && !ui.branchRestored) { ui.branchRestored = true; restoreBranch(); }
       // A remap's progress (the shell's busy line) shows on its part in Map health.
+      const steerSignature = JSON.stringify([st.steer, st.error, !!st.busy]);
+      if (steerSignature !== ui.steerSignature && ui.logicDraft?.key === logicKey(ui.path.at(-1)) && ui.logicDraft?.sent && ui.frame?.frame.sheet) draw();
+      ui.steerSignature = steerSignature;
       const busy = st.busy || '';
       // Done mapping (busy went quiet): the part is no longer marked.
       if (ui.healthBusy && !busy) ui.remapping?.clear();
@@ -3096,13 +5476,134 @@ function createBinsView(env) {
     },
     receive(message) {
       const kind = String(message?.type || '').replace(/^map\//, '');
-      if (kind === 'invalidate') { data.rev = message.rev; request(ui.path); if (ui.health) askHealth(); if (ui.branch) askBranch(); return; }
+      if (kind === 'invalidate') {
+        data.rev = message.rev; request(ui.path);
+        const scope = logicKey(ui.path.at(-1)), connections = ui.connections;
+        if (ui.reference && ui.reference.scope === scope) { sendReferenceRequest(ui.reference, ui.path.at(-1)); renderReferencePane(); }
+        if (connections && !connections.listReq && connections.scope === scope) {
+          connections.refs = undefined;
+          connections.context = undefined;
+          askConnections(connections, undefined, connections.guideOpen ? currentNote(connections)?.id : undefined);
+        }
+        if (ui.health) askHealth(); if (ui.branch) askBranch(); return;
+      }
+      if (kind === 'learning') {
+        if (message.error) { announce('Could not save your learning trail.'); return; }
+        acceptTrail(message.trail);
+        const mark = el.querySelector('.bn-learning-mark');
+        if (mark) {
+          const known = understoodHere(trailPlace());
+          mark.setAttribute('aria-pressed', String(known));
+          mark.textContent = known ? 'Marked understood' : 'I understand this';
+        }
+        if (!agentsPanel.hidden) drawAgents();
+        return;
+      }
       if (kind === 'here') { data.here = message.part ? message : undefined; patch(); return; }
       // You checked out another branch: a comparison that follows it moves along.
       if (kind === 'head') {
         if (data.branches) data.branches = { ...data.branches, current: message.branch || null };
         if (ui.branch?.follow && message.branch && message.branch !== ui.branch.ref) pickBranch(message.branch, { follow: true });
         else if (ui.branch?.follow && !message.branch) { data.branch = { ref: ui.branch.ref, base: ui.branch.base, error: 'Not on a branch (a detached checkout): nothing to follow.' }; drawBranchBar(); draw(); }
+        return;
+      }
+      if (kind === 'agents') {
+        if (!ui.agentsReq || message.req !== ui.agentsReq) return;
+        ui.agentsReq = undefined;
+        ui.agentSaving = undefined;
+        if (!message.error) ui.agents = message;
+        if (message.saved && ui.agentDraft) delete ui.agentDraft[message.saved];
+        if (message.history && !message.history.bytes) ui.historyConfirm = false;
+        ui.agentNotice = message.error ? 'Couldn’t check agent status. Try Refresh.' : message.saveError
+          || (message.saved === 'local' ? 'Yamori’s defaults saved.' : message.saved === 'pseudocode' ? 'Pseudocode settings saved.' : undefined);
+        drawAgents();
+        if (ui.agentNotice && !agentsPanel.hidden) agentsBody.querySelector?.('[role="status"]')?.focus?.({ preventScroll: true });
+        return;
+      }
+      if (kind === 'connections') {
+        const state = noteState();
+        if (!state) return;
+        if (message.req === state.listReq) {
+          const before = currentNote(state);
+          state.listReq = undefined;
+          state.error = message.status !== 'found';
+          state.related = message.related;
+          const edge = currentNote(state);
+          if (before?.id !== edge?.id) Object.assign(state, { position: undefined, sourceOpen: false, source: undefined, sourceReq: undefined, context: undefined });
+          if (edge && !state.presented && !state.name && isLeaf(ui.path.at(-1))) state.open = true;
+          state.presented = true;
+          paintConnections({ visit: !!state.open && !!edge && (before?.id !== edge.id || !!edge.annotation?.story && !before?.annotation?.story) });
+        } else if (message.req === state.sourceReq) {
+          state.sourceReq = undefined;
+          state.sourceError = message.status !== 'found';
+          state.source = message.source;
+          paintConnections();
+        }
+        return;
+      }
+      if (kind === 'connectionReferences') {
+        const state = noteState();
+        const match = state?.refs && [...state.refs].find(([, entry]) => entry.req === message.req);
+        if (!match) return;
+        state.refs.set(match[0], { values: message.values, files: message.files });
+        if (currentNote(state)?.id === match[0]) paintConnections();
+        return;
+      }
+      if (kind === 'connectionAsset') {
+        const selection = noteState()?.context;
+        if (!selection) return;
+        if (selection.req === message.req) {
+          selection.req = undefined;
+          selection.text = message.text;
+          selection.truncated = message.truncated;
+          if (message.status !== 'found') selection.error = 'Yamori couldn’t read this file.';
+        } else if (selection.openReq === message.req) {
+          selection.openReq = undefined;
+          selection.error = message.status === 'opened' ? undefined : 'Yamori couldn’t open this file in the editor.';
+        } else return;
+        paintConnections();
+        return;
+      }
+      if (kind === 'valueFlow') {
+        const flow = ui.valueFlow;
+        const lane = flow && Object.keys(flow.pending).find(key => flow.pending[key] === message.req);
+        if (!flow || !lane) return;
+        delete flow.pending[lane];
+        const error = message.status === 'changed' ? 'The source changed. Reload the values to see the current links.'
+          : message.status === 'unsupported' ? 'Value flow is available for mapped Python, JavaScript, and TypeScript functions.'
+            : 'Yamori couldn’t read this value from the current source.';
+        if (lane === 'list') {
+          flow.candidates = message.candidates;
+          flow.error = message.status === 'found' ? undefined : error;
+        } else if (lane === 'trace') {
+          flow.trace = message.trace;
+          flow.error = message.status === 'found' ? undefined : error;
+        } else if (flow.evidence) {
+          flow.evidence.source = message.source;
+          flow.evidence.error = message.status === 'found' ? undefined : error;
+          flow.evidence.changed = message.status === 'changed';
+        }
+        const focus = lane === 'trace' ? 'trace' : lane === 'source' ? (doc().activeElement?.closest?.('.bn-value-source') && 'source')
+          : doc().activeElement?.dataset?.valueSearch ? '.bn-value-search' : undefined;
+        paintValueFlow(focus);
+        return;
+      }
+      if (kind === 'sourceEditor') {
+        const reference = ui.reference;
+        if (reference?.editorReq === message.req && reference.scope === logicKey(ui.path.at(-1))) {
+          reference.editorPending = false;
+          reference.editorMessage = message.status === 'opened' ? 'Opened in the editor.'
+            : message.error || 'The source link has changed. Select the line again before opening it.';
+          sourceEditorStatus(reference);
+        }
+        return;
+      }
+      if (kind === 'symbol' || kind === 'source') {
+        if (ui.reference?.kind === kind && ui.reference.req === message.req && ui.reference.scope === logicKey(ui.path.at(-1))) {
+          ui.reference.result = message;
+          renderReferencePane();
+          if (kind === 'source' && message.status === 'found') announce('Showing source for ' + range(message.file, message.line, message.end) + '.');
+        }
         return;
       }
       if (kind === 'search') {
@@ -3113,25 +5614,55 @@ function createBinsView(env) {
         return;
       }
       if (kind === 'describe' && message.file) {
-        const state = describing.get(message.file) || { since: Date.now() };
-        describing.set(message.file, { ...state, phase: message.phase || 'writing', words: message.words || state.words || 0, ...(message.detail ? { detail: message.detail } : {}), ...(message.error ? { error: message.error } : {}) });
-        if (message.error) draw(); else for (const node of el.querySelectorAll?.('.bn-describe-status') || []) node.replaceChildren(textNode(describeStatus(node.dataset.describe)));
+        const key = describeKey(message.file, message.symbol);
+        const state = describing.get(key);
+        describing.set(key, { since: state?.since || Date.now(), file: message.file, symbol: message.symbol,
+          phase: message.phase || 'writing', words: message.words || state?.words || 0, detail: message.detail, error: message.error });
+        if (!state || message.error) draw();
+        else for (const node of el.querySelectorAll?.('.bn-describe-status') || []) node.replaceChildren(textNode(describeStatus(node.dataset.describe)));
         tick(); return;
       }
       if (kind === 'explained' && message.file) {
         // Saved: forget the file's steps and ask again for the one shown.
-        for (const key of Object.keys(data.step)) if (data.step[key]?.file === message.file) delete data.step[key];
-        if (describing.has(message.file)) { describing.delete(message.file); ui.reveal = message.file; announce('The pseudocode for ' + message.file.split('/').pop() + ' is ready.'); }
+        const scope = describeKey(message.file, message.symbol);
+        const node = ui.path.at(-1);
+        const visible = node && data.step[stepKey(node)];
+        if (node?.file === message.file && (!message.symbol || (visible?.symbol || node.title) === message.symbol)) {
+          delete inflight[keyOf('step', node)];
+        }
+        for (const [key, payload] of Object.entries(data.step)) {
+          if (payload.file === message.file && (!message.symbol || payload.symbol === message.symbol)) delete data.step[key];
+        }
+        if (describing.delete(scope)) {
+          ui.reveal = message.file;
+          announce('The pseudocode for ' + (message.symbol || message.file.split('/').pop()) + ' is ready.');
+          tick();
+        }
         request(ui.path);
+        return;
+      }
+      if (kind === 'pathHighlights') {
+        const key = reviewKey(message.part, message.stage), pending = pathReviews.get(key);
+        if (!pending?.busy || pending.req !== message.req || (!message.error && pending.rev !== message.rev)) return;
+        pathReviews.set(key, { ...message, rev: pending.rev, stamp: pending.stamp, busy: false });
+        syncPathReview();
         return;
       }
       if (kind === 'layoutReset') { resetLayout({ quiet: true }); return; }
       if (kind === 'activity') { onAgentActivity(message.activity); return; }
+      if (kind === 'agentView') { agentView.update(message.agentView); return; }
+      if (kind === 'agentVersions') { agentView.versions(message.view); return; }
+      if (kind === 'agentDiff') { agentView.diff(message.diff); return; }
+      if (kind === 'problemAnswer') { agentView.answer(message.answer); return; }
+      if (kind === 'rules') { rulesView.update(message); return; }
+      if (kind === 'timeline') { timelineView.page(message); return; }
+      if (kind === 'timelineCards') { timelineView.cards(message); return; }
+      if (kind === 'timelineDigest') { timelineView.digest(message); return; }
       const key = keyOf(kind === 'open' ? 'system' : kind, message);
       if (message.req && latest[key] && message.req < latest[key]) return;
       delete inflight[key];
       if (message.rev !== undefined && (data.rev === undefined || message.rev > data.rev)) data.rev = message.rev;
-      if (kind === 'parts') data.parts = message;
+      if (kind === 'parts') { data.parts = message; acceptTrail(message.trail); }
       else if ((kind === 'system' || kind === 'open') && message.part) data.sys[message.part] = message;
       else if (kind === 'steps' && message.part) { data.steps[message.part] = message; if (data.branch?.files) drawBranchBar(); if (ui.search.steps?.some(item => item.part === message.part)) { for (const item of ui.search.steps) if (item.part === message.part) item.keys = keysForStep(item.hit); showResults(); } }
       else if (kind === 'step' && message.part) data.step[stepKey(message)] = message;
@@ -3142,6 +5673,10 @@ function createBinsView(env) {
         for (const part of new Set((message.plan?.steps || []).flatMap(step => (step.places || []).map(place => place.part)))) want('steps', { part });
         if (!editing()) { draw(); if (ui.planView) drawPlanView(); }
         return;
+      }
+      else if (kind === 'inputPaths' && message.part) {
+        if (message.rev !== undefined && message.rev < data.rev) return;
+        data.inputPaths[message.part] = message; syncPathReview(); schedulePrediction(); return;
       }
       else if (kind === 'layers' && message.part) { data.layers[message.part] = message; if (!editing()) { request(ui.path); draw(); } return; }
       else if (kind === 'health') { data.health = message; drawHealth(); return; }
@@ -3157,8 +5692,8 @@ function createBinsView(env) {
       if (!ui.landed) land(); else if (!ui.drag) { request(ui.path); if ((kind === 'changes' || kind === 'change') && ui.path.some(node => node.part === message.part) && !editing()) draw(); else patch(); }
     },
     // For tests: where the view is and what it shows.
-    probe: () => ({ asks: () => ({ shown: [...asks.shown.keys()], hidden: askBox.hidden, open: asks.open, pill: !askPill.hidden }), setAsksOpen, agent: () => ({ word: agentWord.hidden ? '' : agent.now?.word || 'Thinking', strip: !agentStrip.hidden, keys: [...agent.keys], still: agentStill() }), agentStrip, toggleList, openPlanView, planScene: () => planScene, live: () => live.textContent, draws: ui.draws, layout: ui.layout, rects: () => new Map((ui.frame?.frame.layout.kids || []).map(kid => [kid.item.key, { ...kid.rect }])), path: ui.path.map(node => node.key), level: ui.path.length ? levelOf(ui.path.at(-1)) : 'system', view: canvas.view, canvas, world, frame: ui.frame?.frame, bins: currentBins().map(node => node.dataset.bin), data, enter, goBack, goUp })
+    probe: () => ({ asks: () => ({ shown: [...asks.shown.keys()], hidden: askBox.hidden, open: asks.open, pill: !askPill.hidden }), setAsksOpen, agent: () => ({ word: agentWord.hidden ? '' : agent.now?.word || 'Thinking', strip: !!agentStrip.children?.length, card: !agentStrip.hidden, keys: [...agent.keys], still: agentStill() }), localGecko: () => agentView.localGecko, agentStrip, toggleList, openPlanView, planScene: () => planScene, live: () => live.textContent, draws: ui.draws, layout: ui.layout, rects: () => new Map((ui.frame?.frame.layout.kids || []).map(kid => [kid.item.key, { ...kid.rect }])), path: ui.path.map(node => node.key), level: ui.path.length ? levelOf(ui.path.at(-1)) : 'system', view: canvas.view, canvas, world, frame: ui.frame?.frame, bins: currentBins().map(node => node.dataset.bin), data, enter, goBack, goUp })
   };
 }
 
-module.exports = { createBinsView, BINS_STYLE };
+module.exports = { createBinsView, BINS_STYLE: BINS_STYLE + AGENT_VIEW_STYLE + TIMELINE_STYLE + RULES_STYLE };

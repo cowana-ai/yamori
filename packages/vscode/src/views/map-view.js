@@ -1185,7 +1185,7 @@ function createLayeredView(env) {
       return out;
     }) : undefined;
     return h('div', { class: 'st-map-search', role: 'search' },
-      h('input', { id: 'st-map-search', type: 'search', value: ui.mapQuery || '', placeholder: sys.parts.length > 1 ? 'Search every workflow: a step, a file, any word (e.g. angles)' : 'Search this workflow: a step, a file, any word (e.g. angles)', 'aria-label': 'Find steps (/)', autocomplete: 'off', spellcheck: 'false', role: 'combobox', 'aria-expanded': String(!!options), 'aria-controls': 'st-map-results', 'aria-activedescendant': options ? 'st-map-hit-' + (ui.mapDropActive || 0) : undefined }),
+      h('input', { id: 'st-map-search', type: 'search', value: ui.mapQuery || '', placeholder: sys.parts.length > 1 ? 'Search every workflow: a step, a file, any word (e.g. refunds)' : 'Search this workflow: a step, a file, any word (e.g. refunds)', 'aria-label': 'Find steps (/)', autocomplete: 'off', spellcheck: 'false', role: 'combobox', 'aria-expanded': String(!!options), 'aria-controls': 'st-map-results', 'aria-activedescendant': options ? 'st-map-hit-' + (ui.mapDropActive || 0) : undefined }),
       count ? h('span', { class: 'st-muted', role: 'status' }, count) : undefined,
       hits.length > 1 ? [act('mapHitGo', { by: -1 }, '↑', { title: 'Previous match (Shift+Enter)' }), act('mapHitGo', { by: 1 }, '↓', { title: 'Next match (Enter, F3)' })] : undefined,
       options || (ui.mapDrop && files.length) ? h('ul', { id: 'st-map-results', class: 'st-map-results', role: 'listbox', 'aria-label': 'Matches by stage' }, options,

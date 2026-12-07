@@ -7,7 +7,7 @@
 import engine from '../engine/engine.cjs';
 import { verifyPseudocode } from '../engine/verify.ts';
 import cacheModule from '../storage/cache.cjs';
-import { planBlockRefresh } from './block-refresh.ts';
+import { type BlockPlan, planBlockRefresh } from './block-refresh.ts';
 
 export const SMALL_BLOCK_LINES = 80;
 
@@ -24,6 +24,7 @@ export interface PatchOptions {
   language?: string;
   saved: any;
   defs: any[];
+  plan?: BlockPlan;
   main: Connection;
   // The quick model, for small blocks; omitted: the main model writes everything.
   quick?: Connection;
@@ -79,7 +80,7 @@ export function blocksPass(sections: any[], indices: number[], text: string, kno
 
 export async function patchBlocks(options: PatchOptions): Promise<PatchResult> {
   const { rel, root, text, saved, defs, main, quick, signal } = options;
-  const plan = saved ? planBlockRefresh(saved, text, defs) : ({ kind: 'full', reason: 'no saved pseudocode' } as const);
+  const plan = options.plan ?? planBlockRefresh(saved, text, defs);
   const counts = { calls: 0, quick: 0, retried: 0 };
   if (plan.kind === 'same') return { kind: 'same', value: { ...saved, ...plan.previous }, ...counts };
   if (plan.kind === 'full') return { kind: 'full', reason: plan.reason, ...counts };

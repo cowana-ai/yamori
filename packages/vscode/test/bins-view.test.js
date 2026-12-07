@@ -23,10 +23,11 @@ function mount(shell, { webState } = {}) {
   return { root, view, posts, done: () => { delete global.requestAnimationFrame; } };
 }
 
-test('B1: yamori.map.bins is contributed, boolean, default off, with the spec\'s description', () => {
+// On by default (2026-12-06), so VS Code shows the same map as the browser map.
+test('B1: yamori.map.bins is contributed, boolean, default on, with the spec\'s description', () => {
   const manifest = require('../package.json'), setting = manifest.contributes.configuration.properties['yamori.map.bins'];
-  assert.equal(setting.type, 'boolean'); assert.equal(setting.default, false);
-  assert.equal(setting.description, 'Your System as zoomable bins: system, job, stage, step, file. Off: the current layered map.');
+  assert.equal(setting.type, 'boolean'); assert.equal(setting.default, true);
+  assert.equal(setting.description, 'Your System as zoomable bins: system, job, stage, step, file. Off: the earlier layered map.');
   assert.ok(manifest.capabilities.untrustedWorkspaces.restrictedConfigurations.includes('yamori.map.bins'));
   assert.equal(manifest.version, '0.28.0', 'no version bump');
 });
@@ -81,11 +82,11 @@ test('B1: an unmapped project with the setting on still gets the map-this-projec
   finally { ctx.done(); }
 });
 
-test('B1: the page script defines the bins view (stagesClient), and the panel styles include it', () => {
+// VS Code's Your System tab and the browser map both serve stagesHTML (bundle.test.js).
+test('B1: the page script defines the bins view (stagesClient), and the map page styles include it', () => {
   const { stagesClient, stagesHTML } = require('../src/views/stages');
   assert.equal(new Function(stagesClient() + '\nreturn typeof createBinsView;')(), 'function');
   assert.match(stagesHTML(), /\.st-bins \{/);
-  assert.match(require('node:fs').readFileSync(path.join(__dirname, '../src/views/guide.js'), 'utf8'), /\$\{BINS_STYLE\}/);
 });
 
 // --- B2: grouping, the system and job levels ---
@@ -141,6 +142,68 @@ async function binsMap(jobs, { webState, stages = 5 } = {}) {
   return { ...ctx, parts, system, bins, probe };
 }
 
+// One screen (U1): the list, Map health and Suggestions open from the search box's menu.
+const fromMenu = (root, action) => {
+  root.querySelector('#st-map-search').dispatch('focus');
+  return root.querySelector('.st-bins').querySelectorAll('button').find(node => node.dataset.bins === action);
+};
+
+test('Agent settings shows readiness and saves project and local preferences separately', async () => {
+  const ctx = await binsMap(2);
+  try {
+    const shell = ctx.root.querySelector('.st-bins');
+    const panel = ctx.root.querySelector('#bn-agents-panel');
+    const button = action => shell.querySelectorAll('button').find(node => node.dataset.bins === action);
+    const click = action => shell.dispatch('click', { target: button(action) });
+    assert.equal(panel.hidden, true);
+    assert.ok(!ctx.posts.some(post => post.type === 'map/agents'));
+    click('agentsToggle');
+    assert.equal(panel.hidden, false);
+    const request = ctx.posts.at(-1);
+    assert.equal(request.type, 'map/agents');
+    assert.match(text(panel), /Checking agent status/);
+    const status = { pseudocode: { provider: 'claude', quick: 'haiku' }, providers: [
+      { id: 'claude', label: 'Claude Code', state: 'ready' }, { id: 'codex', label: 'Codex', state: 'ready' },
+      { id: 'cursor', label: 'Cursor', state: 'missing' },
+    ], connections: { checkedFiles: 14, eligibleFiles: 36, mode: 'preview', onBattery: true, notesSaved: 0 },
+    local: { model: 'Qwen3.5-4B (Q4_K_M)', runtime: 'bundled', mode: 'editor', gate: { ok: false, reason: 'battery' },
+      defaults: { enabled: true, model: 'qwen3.5-4b' }, models: [{ id: 'qwen3.5-4b', label: 'Qwen3.5-4B (Q4_K_M)', installed: true, size: '3.0 GB' }] } };
+    ctx.view.receive({ type: 'map/agents', req: request.req, ...status });
+    assert.match(text(panel), /Claude Code · Signed in.*Codex · Signed in.*Cursor · CLI unavailable.*Haiku.*CLI default/);
+    assert.match(text(panel), /Qwen3\.5-4B.*Waiting for AC power/);
+    assert.match(text(panel), /Canvas note activity.*Background notes run in the editor.*14 of 36 supported files.*No connection notes saved yet/);
+    assert.match(text(panel), /Runs without AI.*Rules and Value flow/);
+    const provider = panel.querySelector('#bn-agent-provider');
+    provider.value = 'codex';
+    panel.querySelector('#bn-agent-speed').value = 'main';
+    shell.dispatch('change', { target: provider });
+    panel.querySelector('#bn-agent-model').value = 'codex-test';
+    panel.querySelector('#bn-agent-local-model').value = 'qwen3.5-4b';
+    const enabled = panel.querySelector('#bn-agent-enabled');
+    enabled.checked = false;
+    shell.dispatch('change', { target: enabled });
+    shell.dispatch('submit', { target: provider.closest('form') });
+    const saved = ctx.posts.at(-1);
+    assert.deepEqual(saved.save, { scope: 'pseudocode', value: { provider: 'codex', model: 'codex-test', speed: 'main' } });
+    ctx.view.receive({ type: 'map/agents', req: saved.req, ...status, saved: 'pseudocode', profile: saved.save.value });
+    assert.match(text(panel), /Pseudocode settings saved/);
+    shell.dispatch('submit', { target: panel.querySelector('#bn-agent-enabled').closest('form') });
+    const localSave = ctx.posts.at(-1);
+    assert.deepEqual(localSave.save, { scope: 'local', value: { model: 'qwen3.5-4b', enabled: false } });
+    ctx.view.receive({ type: 'map/agents', req: localSave.req, ...status, profile: saved.save.value, saved: 'local',
+      local: { ...status.local, mode: 'off', defaults: localSave.save.value } });
+    assert.match(text(panel), /Yamori’s defaults saved.*Watcher off/);
+    click('agentsRefresh');
+    assert.equal(ctx.posts.at(-1).fresh, true);
+    ctx.view.receive({ type: 'map/agents', req: request.req, error: 'old error' });
+    assert.doesNotMatch(text(panel), /Couldn’t check agent status/);
+    shell.dispatch('keydown', { target: button('agentsClose'), key: 'Escape' });
+    assert.equal(panel.hidden, true);
+    assert.equal(button('agentsToggle').getAttribute('aria-expanded'), 'false');
+    assert.ok(ctx.posts.every(post => (/^map\//.test(post.type) || post.type === 'agentView/timeline') && post.type !== 'map/describeStep'));
+  } finally { ctx.done(); }
+});
+
 test('Map health: per part, how much code is on the map and whether it matches the code; gaps peek at the code; Map the rest remaps; job cards say when code is missing', async () => {
   const ctx = await binsMap(3);
   try {
@@ -148,29 +211,34 @@ test('Map health: per part, how much code is on the map and whether it matches t
     await sleep(10);
     assert.match(text(ctx.bins().find(node => node.dataset.bin === 'job:j0')), /77% mapped/, 'a job with code off the map says so');
     assert.doesNotMatch(text(ctx.bins().find(node => node.dataset.bin === 'job:j1')), /mapped/, 'a complete one does not');
-    const shell = ctx.root.querySelector('.st-bins'), button = shell.querySelectorAll('button').find(node => text(node) === 'Map health');
+    const shell = ctx.root.querySelector('.st-bins'), button = fromMenu(ctx.root, 'health');
     shell.dispatch('click', { target: button });
     assert.ok(ctx.posts.some(post => post.type === 'map/health'), 'asks map/health');
     const box = () => ctx.root.querySelector('.bn-health');
     assert.match(text(box()), /Measuring/);
-    const part = (id, name, score, extra = {}) => ({ id, name, score, scores: { code: 77, fresh: 88, pseudocode: 60, found: 100, described: 100 }, coverage: { percent: 77, functions: 111, covered: 85, files: 33, coveredFiles: 25, gaps: [{ file: 'tools/create_research_file_tool.py', symbol: 'create_research_file', line: 12, size: 5 }] },
+    const part = (id, name, score, extra = {}) => ({ id, name, score, scores: { code: 77, fresh: 88, pseudocode: 60, found: 100, described: 100 }, coverage: { percent: 77, functions: 111, covered: 85, files: 33, coveredFiles: 25, gaps: [{ file: 'tools/create_invoice_file_tool.py', symbol: 'create_invoice_file', line: 12, size: 5 }] },
       stages: 8, stale: 1, steps: 68, described: 68, handWritten: 2, pseudocode: { current: 40, outdated: 8, none: 20 }, missing: [], missingCount: 0, pending: 1, reviewedAt: null, mappedAt: new Date().toISOString(), outdated: false, ...extra });
-    ctx.view.receive({ type: 'map/health', req: 0, rev: 2, parts: [part('j0', 'Job 0', 83), part('j1', 'Job 1', 55, { coverage: undefined, scores: { code: undefined, fresh: 40, pseudocode: 0, found: 50, described: 90 }, missing: [{ file: 'a.py', symbol: 'gone', stage: 'S' }], missingCount: 1 })] });
+    ctx.view.receive({ type: 'map/health', req: 0, rev: 2, parts: [part('j0', 'Job 0', 83, { entryPoints: { total: 2, missing: [] } }), part('j1', 'Job 1', 55, { entryPoints: { total: 3, missing: [{ name: 'main', file: 'app.py', line: 3 }] }, coverage: undefined, scores: { code: undefined, fresh: 40, pseudocode: 0, found: 50, described: 90 }, missing: [{ file: 'a.py', symbol: 'gone', stage: 'S' }], missingCount: 1 })] });
     const shown = text(box());
-    assert.match(shown, /How reliable the map is/);
-    assert.match(shown, /Job 0.*83%/); assert.match(shown, /Code on the map.*77%.*85 of 111 functions its entry reaches · 25 of 33 files/);
+    assert.match(shown, /Map health/);
+    assert.ok(box().querySelectorAll('p').some(node => text(node).includes('2 of 2 detected entry points')));
+    assert.ok(box().querySelectorAll('summary').some(node => text(node).includes('2 of 3 detected entry points')));
+    assert.match(shown, /Job 0.*83%/); assert.match(shown, /Entry-point coverage.*77%.*85 of 111 functions its entry reaches · 25 of 33 files/);
     assert.match(shown, /Up to date.*88%.*7 of 8 stages match the code/);
     assert.match(shown, /Pseudocode current.*60%.*40 current · 8 out of date · 20 none yet/);
     assert.match(shown, /Steps described.*68 of 68 steps · 2 in your words/);
-    assert.match(shown, /Not on the map.*create_research_file · 5 functions/);
+    assert.match(shown, /Not on the map.*create_invoice_file · 5 functions/);
     assert.match(shown, /Gone from the code: gone/); assert.match(shown, /Not measured yet/);
-    const chip = box().querySelectorAll('button').find(node => /create_research_file/.test(text(node)));
+    const chip = box().querySelectorAll('button').find(node => /create_invoice_file/.test(text(node)));
     shell.dispatch('click', { target: chip });
-    assert.deepEqual(ctx.posts.filter(post => post.type === 'jump').at(-1)?.file, 'tools/create_research_file_tool.py', 'a gap peeks at its code');
+    assert.deepEqual(ctx.posts.filter(post => post.type === 'jump').at(-1)?.file, 'tools/create_invoice_file_tool.py', 'a gap peeks at its code');
     shell.dispatch('click', { target: box().querySelectorAll('button').find(node => text(node) === 'Map the rest') });
     assert.deepEqual(ctx.posts.filter(post => post.type === 'remapPart').at(-1), { type: 'remapPart', id: 'j0' });
-    shell.dispatch('click', { target: button });
-    assert.equal(box().hidden, true, 'the button closes it');
+    const map = shell.querySelectorAll('button').find(node => node.dataset.bins === 'map');
+    assert.equal(map.hidden, false, 'Map shows while Map health does');
+    shell.dispatch('click', { target: map });
+    assert.equal(box().hidden, true, 'Map closes it');
+    assert.equal(map.hidden, true);
   } finally { ctx.done(); }
 });
 
@@ -178,7 +246,7 @@ test('Map health while a part is mapped again: the numbers stay, its progress sh
   const ctx = await binsMap(2);
   try {
     const shell = ctx.root.querySelector('.st-bins'), click = node => shell.dispatch('click', { target: node });
-    click(shell.querySelectorAll('button').find(node => text(node) === 'Map health'));
+    click(fromMenu(ctx.root, 'health'));
     const box = () => ctx.root.querySelector('.bn-health'), remap = () => box().querySelectorAll('button').find(node => text(node) === 'Map the rest');
     const part = { id: 'j0', name: 'Job 0', score: 70, scores: { code: 60, fresh: 100, pseudocode: 50, found: 100, described: 100 }, coverage: { percent: 60, functions: 10, covered: 6, files: 3, coveredFiles: 2, gaps: [{ file: 'a.py', symbol: 'later', line: 3, size: 4 }] },
       stages: 3, stale: 0, steps: 6, described: 6, handWritten: 0, pseudocode: { current: 3, outdated: 0, none: 3 }, missing: [], missingCount: 0, pending: 0, reviewedAt: null, mappedAt: null, outdated: false };
@@ -217,7 +285,7 @@ test('B2: a 3-job project lands on the system grid; a 1-job project lands inside
     one.system('j0'); await sleep(10);
     assert.deepEqual(one.bins().map(node => node.dataset.bin), ['stage:j0s0', 'stage:j0s1', 'stage:j0s2', 'stage:j0s3', 'stage:j0s4']);
     assert.match(one.bins()[1].attributes['aria-label'], /^Stage 2 of 5, Stage 1, 3 steps/);
-    assert.ok(one.posts.every(post => /^map\//.test(post.type)), 'only map/* messages: no model calls');
+    assert.ok(one.posts.every(post => (/^map\//.test(post.type) || ['agentView/timeline', 'agentView/rules'].includes(post.type))), 'only map/* messages: no model calls');
   } finally { one.done(); }
 });
 
@@ -422,7 +490,36 @@ test('B3: a 155-step job enters a stage in under 80 ms with its steps cached', a
 });
 
 // --- B4: the file level ---
-test('B4: a step with no inner steps opens as its file: cached pseudocode in the bin; a line or the chip peeks at the source without taking focus; no model call', async () => {
+test('learning trail distinguishes opening a step from marking it understood and shows it in settings', async () => {
+  const ctx = await deepMap();
+  try {
+    ctx.view.receive({ type: 'map/parts', req: 0, rev: 1, parts: ctx.parts, links: [], shared: [], canRemember: true, trail: { version: 0, visits: [] } });
+    await ctx.probe().enter('stage:j0s0', { animate: false });
+    await ctx.probe().enter('step:model.py#fn0_1', { animate: false });
+    const last = () => ctx.posts.filter(p => p.type === 'map/learning').at(-1);
+    assert.equal(last().action, 'visit');
+    assert.equal(last().symbol, 'fn0_1');
+    const button = ctx.root.querySelector('.bn-learning-mark');
+    assert.equal(button.getAttribute('aria-pressed'), 'false');
+    ctx.shell().dispatch('click', { target: button });
+    assert.equal(last().action, 'mark');
+    const visit = { ...last(), title: 'fn0_1', stageName: 'Stage 0' };
+    ctx.view.receive({ type: 'map/learning', trail: { version: 2, visits: [visit] } });
+    ctx.view.receive({ type: 'map/learning', trail: { version: 1, visits: [] } });
+    assert.equal(button.getAttribute('aria-pressed'), 'true');
+    ctx.shell().dispatch('click', { target: ctx.root.querySelectorAll('button').find(b => b.dataset.bins === 'agentsToggle') });
+    const trailPanel = ctx.root.querySelector('.bn-learning');
+    assert.match(text(trailPanel), /Your learning trail.*Stage 0.*Marked understood/);
+    ctx.click(trailPanel.querySelectorAll('button').find(b => b.dataset.bins === 'learningOpen'));
+    await until(() => /fn0_1›model.py$/.test(ctx.crumbs()));
+    const reopened = ctx.root.querySelector('.bn-learning-mark');
+    assert.equal(reopened.getAttribute('aria-pressed'), 'true');
+    ctx.click(reopened);
+    assert.equal(last().understood, false);
+  } finally { ctx.done(); }
+});
+
+test('B4: a step with no inner steps opens as its file: cached pseudocode in the bin; line clicks show source in place without a model call', async () => {
   const ctx = await deepMap();
   try {
     await ctx.probe().enter('stage:j0s0', { animate: false });
@@ -439,11 +536,37 @@ test('B4: a step with no inner steps opens as its file: cached pseudocode in the
     const lines = sheet.querySelectorAll('.bn-pline');
     assert.equal(lines.length, 4);
     ctx.shell().dispatch('click', { target: lines[2] });
-    assert.deepEqual(ctx.posts.at(-1), { type: 'jump', file: 'model.py', line: 12, endLine: 12, preserveFocus: true }, 'the line, peeked: focus stays in the map');
+    const request = ctx.posts.at(-1);
+    assert.deepEqual(request, { type: 'map/source', req: request.req, part: 'j0', stage: 'j0s0', position: 3,
+      section: 0, pseudocodeLine: 3, sectionStart: 11, sectionEnd: 18 });
+    ctx.view.receive({ type: 'map/source', req: request.req, status: 'found', exact: true, file: 'model.py', line: 12, end: 12, lines: [
+      { number: 11, text: 'def count():' }, { number: 12, text: '    n += 1', matched: true }, { number: 13, text: '    return n' },
+    ] });
+    const pane = sheet.querySelector('#bn-function-reference');
+    assert.equal(pane.hidden, false);
+    assert.match(text(pane.querySelector('.is-match')), /12    n \+= 1/);
+    assert.equal(lines[2].querySelector('.bn-source-line').getAttribute('aria-pressed'), 'true');
+    assert.equal(lines[1].querySelector('.bn-source-line').getAttribute('aria-pressed'), 'false');
+    ctx.click(pane.querySelectorAll('button').find(button => text(button) === 'Expand block'));
+    const full = ctx.posts.at(-1);
+    assert.deepEqual(full, { ...request, req: full.req, full: true });
+    ctx.view.receive({ type: 'map/source', req: full.req, status: 'found', exact: true, full: true, file: 'model.py', line: 12, end: 12,
+      blockStart: 11, blockEnd: 18, language: 'python', lines: [
+        { number: 11, text: 'def count():' }, { number: 12, text: '    n += 1', matched: true }, { number: 18, text: '    return n' },
+      ] });
+    assert.ok(pane.parentNode.classList.contains('has-expanded-source'));
+    assert.match(text(pane.querySelector('.bn-source-code')), /return n/);
+    assert.equal(text(pane.querySelector('.bn-t-key')), 'def');
+    assert.equal(text(pane.querySelector('.bn-t-num')), '1');
+    ctx.click(pane.querySelectorAll('button').find(button => text(button) === 'Open in editor'));
+    const editor = ctx.posts.at(-1);
+    assert.deepEqual(editor, { ...request, type: 'map/sourceEditor', req: editor.req });
+    ctx.view.receive({ type: 'map/sourceEditor', req: editor.req, status: 'unavailable', error: 'No editor found.' });
+    assert.match(text(pane.querySelector('.bn-source-status')), /No editor found/);
     ctx.shell().dispatch('click', { target: sheet.querySelector('.bn-chipbtn') });
     assert.deepEqual(ctx.posts.at(-1), { type: 'jump', file: 'model.py', line: 11, endLine: 18, preserveFocus: true });
-    assert.ok(!ctx.posts.some(post => post.type === 'flow'), 'the cache exists: no request to write pseudocode');
-    assert.ok(ctx.posts.every(post => /^map\//.test(post.type) || post.type === 'jump'), 'no model calls');
+    assert.ok(!ctx.posts.some(post => post.type === 'map/describeStep'), 'the cache exists: no request to write pseudocode');
+    assert.ok(ctx.posts.every(post => (/^map\//.test(post.type) || ['agentView/timeline', 'agentView/rules'].includes(post.type)) || post.type === 'jump'), 'no model calls');
   } finally { ctx.done(); }
 });
 
@@ -461,13 +584,52 @@ test('a step\'s description can be edited on its page: Save sends describeStep a
     assert.ok(!ctx.posts.some(post => post.type === 'describeStep'), 'Cancel sends nothing');
     ctx.shell().dispatch('click', { target: button('Edit description') });
     const again = sheet().querySelector('textarea');
-    again.value = 'Also an entry point:  mla run starts here.';
+    again.value = 'Also an entry point:  ledgerly run starts here.';
     ctx.shell().dispatch('input', { target: again });
     ctx.shell().dispatch('click', { target: button('Save') });
-    assert.deepEqual(ctx.posts.filter(post => post.type === 'describeStep').at(-1), { type: 'describeStep', part: 'j0', stage: 'j0s0', file: 'model.py', symbol: 'fn0_1', what: 'Also an entry point: mla run starts here.' });
-    assert.match(text(sheet().querySelector('.bn-sheet-title')), /Also an entry point: mla run starts here\./, 'shown at once');
+    assert.deepEqual(ctx.posts.filter(post => post.type === 'describeStep').at(-1), { type: 'describeStep', part: 'j0', stage: 'j0s0', file: 'model.py', symbol: 'fn0_1', what: 'Also an entry point: ledgerly run starts here.' });
+    assert.match(text(sheet().querySelector('.bn-logic-purpose')), /Also an entry point: ledgerly run starts here\./, 'shown at once');
     assert.match(text(sheet()), /Written by you/);
     assert.match(ctx.view.binsProbe().live(), /Yamori keeps this description/);
+  } finally { ctx.done(); }
+});
+
+test('Behavior opens by default, scopes a check request and shows the preview without applying it', async () => {
+  const ctx = await deepMap();
+  try {
+    await ctx.probe().enter('stage:j0s0', { animate: false });
+    await ctx.probe().enter('step:model.py#fn0_1', { animate: false });
+    const asked = ctx.posts.filter(post => post.type === 'map/step').at(-1);
+    ctx.view.receive({ type: 'map/step', ...asked, rev: 1, file: 'model.py', symbol: 'fn0_1', current: true,
+      sections: [{ title: 'fn0_1', startLine: 12, endLine: 13, pseudocode: 'INPUTS: A script.\nRETURNS: Findings.' }],
+      details: [{ kind: 'decides', text: 'Checks whether the script fits.' }],
+      logic: { outcomes: [{ kind: 'Fallback', file: 'model.py', line: 12, cases: [{ when: 'pace is missing', outcome: 'Use the configured pace.' }] }],
+        settings: ['video.wpm'], settingValues: { 'video.wpm': { value: 140, file: 'config.json' } },
+        rules: [{ file: 'rules.py', line: 4, symbol: '_runtime', title: 'runtime', limits: [{ name: 'grace', value: '15' }],
+          findings: [{ level: 'Warning', label: 'nearly over', message: 'Leave room for pauses.' }] }] } });
+    const byId = id => ctx.root.querySelector('#bn-step-' + id);
+    const button = (action, match = () => true) => ctx.shell().querySelectorAll('button').find(node => node.dataset.bins === action && match(node.dataset));
+    const click = node => ctx.shell().dispatch('click', { target: node });
+    assert.equal(!!byId('behavior').hidden, false);
+    assert.equal(byId('pseudocode').getAttribute('hidden'), '');
+    assert.match(text(byId('behavior')), /Pace is missing.*Use the configured pace.*Runtime.*Leave room for pauses.*140 in config.json/);
+    assert.doesNotMatch(text(byId('behavior')), /A script|RETURNS/);
+    assert.match(text(byId('pseudocode')), /Execution walkthrough.*A script.*Findings/);
+    click(button('logicRequest', data => data.rule === '0'));
+    const field = ctx.root.querySelector('#bn-logic-intent');
+    field.value = 'Allow another five seconds.';
+    ctx.shell().dispatch('input', { target: field });
+    click(button('logicSubmit', data => data.action === 'preview'));
+    const sent = ctx.posts.find(post => post.type === 'steerPreview');
+    assert.deepEqual(sent.targets, [{ file: 'rules.py', symbol: '_runtime', line: 4 }]);
+    assert.match(sent.intent, /Allow another five seconds/);
+    ctx.view.update({ layered: true, bins: true, mapped: true, rev: 1, canApplySteer: false,
+      steer: { intent: sent.intent, phase: 'preview', summary: 'Adds five seconds of grace.', files: [] } });
+    assert.match(text(byId('changes')), /Adds five seconds of grace/);
+    assert.equal(button('logicSteer', data => data.action === 'steerApply'), undefined);
+    click(button('logicSubmit', data => data.action === 'save'));
+    assert.deepEqual(ctx.posts.find(post => post.type === 'handToAgent').targets, [{ part: 'j0', stage: 'j0s0' }]);
+    assert.ok(!ctx.posts.some(post => post.type === 'steerApply'));
   } finally { ctx.done(); }
 });
 
@@ -482,17 +644,18 @@ test('B4: a step with no cached pseudocode shows an explicit Describe button, an
     const sheet = ctx.root.querySelector('.bn-sheet'), describe = sheet.querySelectorAll('.bn-btn').find(node => node.dataset.bins === 'describe');
     assert.ok(describe, 'a Describe button');
     assert.match(text(sheet), /No pseudocode for this step yet\./);
-    assert.ok(!ctx.posts.some(post => post.type === 'flow'), 'nothing is written by itself');
+    assert.ok(!ctx.posts.some(post => post.type === 'map/describeStep'), 'nothing is written by itself');
     ctx.shell().dispatch('click', { target: describe });
-    assert.deepEqual(ctx.posts.at(-1), { type: 'flow', file: 'model.py', line: 31 });
+    assert.deepEqual(ctx.posts.at(-1), { type: 'map/describeStep', part: 'j0', stage: 'j0s0', position: asked.position });
   } finally { ctx.done(); }
 });
 
-test('Branch: pick a branch to compare; new and edited code is marked in words up the map, the rest fades; a one-line bar; hovering a card shows the commits; Stop comparing ends it', async () => {
+test('Branch: the river\'s branch chip lists branches; picking one makes the river that branch\'s and marks new and edited code up the map, the rest fades; the summary heads its panel; hovering a card shows the commits; Stop comparing ends it', async () => {
   const webState = { value: undefined, get() { return this.value; }, set(next) { this.value = next; } };
   const ctx = await deepMap({ webState });
   try {
     const shell = ctx.shell(), click = node => shell.dispatch('click', { target: node }), byBins = name => ctx.root.querySelectorAll('button').find(node => node.dataset?.bins === name);
+    assert.ok(ctx.root.querySelector('.bn-tl-river').contains?.(byBins('branchMenu')) ?? true, 'the chip is in the river\'s label');
     click(byBins('branchMenu'));
     assert.ok(ctx.posts.some(post => post.type === 'map/branches'), 'asks for branches');
     ctx.view.receive({ type: 'map/branches', req: 0, current: 'feature/x', base: 'main', refs: [{ name: 'feature/x', kind: 'local', subject: 'Speed up' }, { name: 'main', kind: 'local' }, { name: 'origin/pr-7', kind: 'pr', subject: 'Faster', pr: { number: 7, title: 'Faster loop', branch: 'pr-7', fetched: true } }] });
@@ -502,6 +665,7 @@ test('Branch: pick a branch to compare; new and edited code is marked in words u
     click(menu().querySelectorAll('button').find(node => node.dataset.ref === 'feature/x'));
     const asked = ctx.posts.filter(post => post.type === 'map/branch').at(-1);
     assert.deepEqual([asked.ref, asked.base], ['feature/x', 'main']);
+    assert.deepEqual(ctx.posts.filter(post => post.type === 'agentView/timeline').at(-1), { type: 'agentView/timeline', ref: 'feature/x' }, 'the river reads that branch');
     ctx.view.receive({ type: 'map/branch', req: asked.req, ref: 'feature/x', base: 'main', working: true,
       commits: [{ sha: 'a'.repeat(40), short: 'abc1234', subject: 'Speed up the first step', author: 'Dev One', date: new Date().toISOString(), body: 'Caches the reads.' }],
       files: [{ path: 'train.py', status: 'M', onMap: true, commits: ['abc1234'], added: [[1, 30]], defs: [
@@ -524,8 +688,10 @@ test('Branch: pick a branch to compare; new and edited code is marked in words u
     assert.match(text(card), /Edited in feature\/x, by this commit/); assert.match(text(card), /abc1234 Speed up the first step/); assert.match(text(card), /Caches the reads\./);
     // Remembered for the next time the map opens.
     assert.deepEqual(webState.value.bins.branch, { ref: 'feature/x', base: 'main', follow: false, chosen: false });
+    assert.ok(ctx.root.querySelector('.bn-branch-panel').contains?.(bar()) ?? true, 'no bar over the map: the summary heads the panel');
     click(byBins('branchClear'));
-    assert.equal(bar().hidden, true);
+    assert.equal(ctx.root.querySelector('.bn-branch-panel').hidden, true);
+    assert.deepEqual(ctx.posts.filter(post => post.type === 'agentView/timeline').at(-1), { type: 'agentView/timeline' }, 'the river is the checkout\'s again');
     assert.doesNotMatch(text(ctx.binOf('step:train.py#fn0_0')), /in branch/);
     assert.equal(webState.value.bins.branch, undefined);
   } finally { ctx.done(); }
@@ -564,6 +730,55 @@ test('Branch: a pull request stacked on another is compared with the branch it m
   } finally { ctx.done(); }
 });
 
+test('Branch menu: one row per branch (a PR takes its branch, a local branch and its origin/ copy at one commit are one row), commits ahead counted, those already in the base folded away, and a find field', async () => {
+  const ctx = await deepMap();
+  try {
+    const shell = ctx.shell(), click = node => shell.dispatch('click', { target: node }), byBins = name => ctx.root.querySelectorAll('button').find(node => node.dataset?.bins === name);
+    click(byBins('branchMenu'));
+    const refs = [
+      { name: 'feat/search', kind: 'pr', sha: 's1', ahead: 4, behind: 2, pr: { number: 21, title: 'Search by keyword', branch: 'feat/search', fetched: true, base: 'origin/main', baseName: 'main' } },
+      { name: 'main', kind: 'local', sha: 'm0', ahead: 0, behind: 6, subject: 'Merge #20' },
+      { name: 'feat/search', kind: 'local', sha: 's1', ahead: 4, behind: 2 },
+      { name: 'feat/export', kind: 'local', sha: 'e1', ahead: 3, behind: 0, subject: 'Export to CSV' },
+      { name: 'feat/old', kind: 'local', sha: 'o1', ahead: 0, behind: 40, subject: 'Old work' },
+      { name: 'origin/feat/search', kind: 'remote', sha: 's1', ahead: 4, behind: 2 },
+      { name: 'origin/feat/export', kind: 'remote', sha: 'e0', ahead: 2, behind: 0, subject: 'Export, pushed' },
+      { name: 'origin/feat/old', kind: 'remote', sha: 'o1', ahead: 0, behind: 40 },
+      { name: 'origin/feat/gone', kind: 'remote', sha: 'g1', ahead: 0, behind: 90, subject: 'Merged long ago' },
+      ...Array.from({ length: 6 }, (_, index) => ({ name: 'origin/old-' + index, kind: 'remote', sha: 'x' + index, ahead: 0, behind: 9, subject: 'Old ' + index })),
+      { name: 'origin/main', kind: 'remote', sha: 'm1', ahead: 0, behind: 0 },
+    ];
+    ctx.view.receive({ type: 'map/branches', req: 0, current: 'main', base: 'origin/main', refs });
+    const menu = () => ctx.root.querySelector('.bn-branch-menu'), rows = () => menu().querySelectorAll('.bn-branch-row').filter(node => node.dataset.ref);
+    assert.deepEqual(rows().map(node => node.dataset.ref), ['feat/search', 'main', 'feat/export', 'origin/feat/export', 'feat/old', 'origin/feat/gone', ...Array.from({ length: 6 }, (_, index) => 'origin/old-' + index)]);
+    assert.match(text(menu()), /Pull requests#21 Search by keyword4 commitsfeat\/search by|Pull requests#21 Search by keyword4 commitsfeat\/search/, 'the PR, with what it adds');
+    assert.match(text(menu()), /Branchesmainchecked out: includes changes not committed yet.*feat\/export3 commitsExport to CSV/, 'the checkout stays with the branches');
+    assert.match(text(menu()), /Remote branchesorigin\/feat\/export2 commits/, 'a copy at another commit is its own row');
+    const merged = menu().querySelector('.bn-branch-merged');
+    assert.match(text(merged), /^Already in origin\/main · 8feat\/oldOld work.*same as origin\/feat\/old/);
+    assert.ok(!merged.open, 'folded until asked');
+    // Find: by name, PR title or last commit; the folded group opens to show matches.
+    const find = menu().querySelector('.bn-branch-find');
+    assert.ok(find, 'many branches: a find field');
+    find.value = 'csv'; shell.dispatch('input', { target: find });
+    assert.deepEqual(rows().map(node => node.dataset.ref), ['feat/export']);
+    find.value = 'old work'; shell.dispatch('input', { target: find });
+    assert.deepEqual(rows().map(node => node.dataset.ref), ['feat/old']);
+    assert.equal(menu().querySelector('.bn-branch-merged').open, true, 'opened to show the match');
+    find.value = 'nothing like it'; shell.dispatch('input', { target: find });
+    assert.match(text(menu()), /No branch or pull request matches “nothing like it”\./);
+    find.value = 'keyword'; shell.dispatch('input', { target: find });
+    shell.dispatch('keydown', { key: 'Enter', target: find });
+    const asked = ctx.posts.filter(post => post.type === 'map/branch').at(-1);
+    assert.deepEqual([asked.ref, asked.base], ['feat/search', 'origin/main'], 'Enter picks the first match');
+    // Another base: the counts are asked for again, against it.
+    click(byBins('branchMenu'));
+    const select = menu().querySelector('select');
+    select.value = 'feat/export'; shell.dispatch('change', { target: select });
+    assert.deepEqual(ctx.posts.filter(post => post.type === 'map/branches').at(-1).against, 'feat/export');
+  } finally { ctx.done(); }
+});
+
 // A branch with two commits, compared while checked out.
 const TWO_COMMITS = {
   type: 'map/branch', ref: 'feature/x', base: 'main', working: true,
@@ -579,6 +794,31 @@ const TWO_COMMITS = {
   { path: 'docs/guide.md', status: 'A', onMap: false, commits: ['working'], added: [[1, 2]], defs: [] }],
 };
 
+test('Branch: a branch already in its base says there is nothing to compare; the bar names the jobs a branch touches', async () => {
+  const ctx = await deepMap();
+  try {
+    const shell = ctx.shell(), click = node => shell.dispatch('click', { target: node }), byBins = name => ctx.root.querySelectorAll('button').find(node => node.dataset?.bins === name);
+    click(byBins('branchMenu'));
+    ctx.view.receive({ type: 'map/branches', req: 0, current: 'main', base: 'main', refs: [{ name: 'feat/old', kind: 'local', ahead: 0 }, { name: 'feature/x', kind: 'local', ahead: 2 }, { name: 'main', kind: 'local' }] });
+    click(ctx.root.querySelector('.bn-branch-menu').querySelectorAll('button').find(node => node.dataset.ref === 'feat/old'));
+    ctx.view.receive({ type: 'map/branch', req: ctx.posts.filter(post => post.type === 'map/branch').at(-1).req, ref: 'feat/old', base: 'main', working: false, behind: 40, commits: [], files: [] });
+    const bar = () => ctx.root.querySelector('.bn-branch-bar');
+    assert.match(text(bar()), /feat\/old\s*into\s*main\s*Nothing to compare: main already has everything on feat\/old\./);
+    assert.match(text(ctx.root.querySelector('.bn-branch-panel')), /^feat\/old\s*into\s*main\s*Nothing to compare/, 'no lists: only the summary');
+    click(byBins('branchMenu'));
+    click(ctx.root.querySelector('.bn-branch-menu').querySelectorAll('button').find(node => node.dataset.ref === 'feature/x'));
+    ctx.view.receive({ ...TWO_COMMITS, ref: 'feature/x', behind: 12, req: ctx.posts.filter(post => post.type === 'map/branch').at(-1).req });
+    await sleep(10);
+    assert.match(text(bar()), /2 commits · 2 edited · 2 new · incl\. uncommitted · in Job 0/);
+    assert.match(bar().querySelector('.bn-branch-summary').getAttribute('title'), /main is 12 commits ahead of it/);
+    assert.match(text(ctx.root.querySelector('.bn-branch-panel')), /started just now · main is 12 commits ahead of it/);
+    const mapwrap = ctx.root.querySelector('.bn-mapwrap');
+    assert.ok(mapwrap.className.includes('bn-br-docked'), 'docked: the canvas ends where the panel starts (in place of the map\'s panel)');
+    click(byBins('branchClear'));
+    assert.ok(!mapwrap.className.includes('bn-br-docked'));
+  } finally { ctx.done(); }
+});
+
 test('Branch: the side panel lists what changed on the map by job and stage (a click goes there), the commits (a click shows only what one touched), and what is not on the map', async () => {
   const ctx = await deepMap();
   try {
@@ -589,14 +829,13 @@ test('Branch: the side panel lists what changed on the map by job and stage (a c
     ctx.view.receive({ ...TWO_COMMITS, req: ctx.posts.filter(post => post.type === 'map/branch').at(-1).req });
     await sleep(10);
     const panel = () => ctx.root.querySelector('.bn-branch-panel');
-    assert.equal(panel().hidden, true, 'closed until asked');
-    click(byBins('branchPanel'));
-    assert.equal(panel().hidden, false);
+    assert.equal(panel().hidden, false, 'open while comparing');
     assert.match(text(panel()), /On the map.*Job 0.*3 steps.*Stage 0.*Step 0 of stage 0.*edited.*Step 1 of stage 0.*edited.*Step 2 of stage 0.*new/);
     assert.match(text(panel()), /Commits · newest first.*bcd2345 Add the second step.*abc1234 Speed up the first step/);
     assert.match(text(panel()), /Not on the map yet · 2.*extra\/new\.py.*new.*helper\(\) · train\.py.*new/);
-    assert.doesNotMatch(text(panel()), /README\.md|test_train\.py/, 'docs and tests are not listed as missing from the map');
-    assert.match(text(panel()), /Also changed, not part of the map: 2 docs, 1 test\./);
+    assert.doesNotMatch(text(panel()).split('Also changed')[0], /README\.md|test_train\.py/, 'docs and tests are not listed as missing from the map');
+    assert.match(text(panel()), /Also changed, not part of the map: 2 docs, 1 test\.README\.md.*tests\/test_train\.py.*docs\/guide\.md/, 'they are listed apart, each opens');
+    assert.match(text(panel()), /What feature\/x changes2 commits by Dev One · started just now/, 'who made it and since when');
     // A commit: only what it touched, on the map and in the panel.
     click(panel().querySelectorAll('button').find(node => node.dataset.short === 'bcd2345'));
     assert.match(text(ctx.root.querySelector('.bn-branch-bar')), /Only bcd2345\s*show all/);
@@ -611,7 +850,7 @@ test('Branch: the side panel lists what changed on the map by job and stage (a c
     click(panel().querySelectorAll('button').find(node => /Step 1 of stage 0/.test(text(node))));
     await sleep(120);
     assert.match(ctx.crumbs(), /Stage 0›fn0_1/);
-    click(byBins('branchPanel'));
+    click(byBins('branchClear'));
     assert.equal(panel().hidden, true);
   } finally { ctx.done(); }
 });
@@ -724,16 +963,21 @@ test('B5: a change on two stages of one job lights those steps and stages, the j
   } finally { ctx.done(); }
 });
 
-test('B5: What changed dims the bins with no pending change (never below 50% in high contrast), keeping the nest', async () => {
+test('U1: one screen, no tabs or modes: the toolbar is back, the branch, where you are, search, Rules for agents and the gear; a pending change still shows on its bin', async () => {
   const ctx = await binsMap(3);
   try {
     ctx.view.receive({ type: 'map/parts', req: 0, rev: 1, parts: ctx.parts.map(part => ({ ...part, pending: part.id === 'j2' ? 1 : 0 })), links: [], codeLinks: [], shared: [] });
     await sleep(5);
-    const button = ctx.root.querySelector('.bn-toolbar').querySelectorAll('button').find(node => node.dataset.bins === 'changed');
-    ctx.root.querySelector('.st-bins').dispatch('click', { target: button });
-    assert.equal(button.attributes['aria-pressed'], 'true');
-    assert.deepEqual(ctx.bins().map(node => node.className.includes('bn-dim')), [true, true, false]);
-    assert.equal(text(ctx.root.querySelector('.bn-crumbs')).startsWith('System'), true, 'the same page, not a Changes mode');
+    const shell = ctx.root.querySelector('.st-bins');
+    const toolbar = shell.querySelector('.bn-top');
+    const shownButtons = toolbar.querySelectorAll('button').filter(node => !node.hidden && !node.closest?.('.bn-results'));
+    assert.deepEqual(shownButtons.map(node => node.dataset.bins || node.className), ['back', 'rules', 'agentsToggle'], 'back, Rules for agents, the gear (search is a box)');
+    assert.equal(text(toolbar.querySelectorAll('button').find(node => node.dataset.bins === 'rules')), 'Rules for agents');
+    for (const gone of ['changed', 'history', 'list', 'health', 'map', 'branchMenu']) assert.ok(!toolbar.querySelectorAll('button').some(node => node.dataset.bins === gone && !node.hidden), gone + ' is not a toolbar button');
+    assert.equal(shell.querySelector('.bn-modes'), null, 'no view tabs');
+    assert.equal(shell.querySelector('.bn-av-bar'), null, 'no agent strip');
+    assert.ok(ctx.bins().find(node => node.dataset.bin === 'job:j2').className.includes('pending'), 'a pending change still shows on its bin');
+    assert.ok(shell.querySelector('.bn-tl-river'), 'the river is there from the start');
     const { BINS_STYLE } = require('../src/views/bins-view');
     const hc = /body\.vscode-high-contrast \.st-bins \.bn-bin\.bn-dim \{ opacity: ([\d.]+);[^}]*repeating-linear-gradient/.exec(BINS_STYLE);
     assert.ok(hc && Number(hc[1]) >= 0.5, 'high contrast dims with a hatch at 50% or more');
@@ -845,12 +1089,12 @@ test('files a stage\'s steps read and write sit outside its box, drag and keep t
   try {
     await until(() => ctx.posts.some(post => post.type === 'map/assets' && post.part === 'j0'));
     ctx.view.receive({ type: 'map/assets', req: 0, part: 'j0', rev: 1, assets: [
-      { id: 'd0', pattern: 'assets/research/{month}/topics.json', label: 'topics JSON in a month folder in the research folder', reads: ['train.py#fn0_0'], writes: [], at: [{ file: 'train.py', line: 3 }], examples: ['assets/research/2026-11/topics.json'], matches: 4 },
-      { id: 'd1', pattern: 'out/brief.md', label: 'brief Markdown', reads: ['model.py#fn0_1'], writes: ['train.py#fn0_0'], at: [{ file: 'train.py', line: 7 }] },
+      { id: 'd0', pattern: 'assets/billing/{month}/invoices.json', label: 'invoices JSON in a month folder in the billing folder', reads: ['train.py#fn0_0'], writes: [], at: [{ file: 'train.py', line: 3 }], examples: ['assets/billing/2026-11/invoices.json'], matches: 4 },
+      { id: 'd1', pattern: 'out/terms.md', label: 'terms Markdown', reads: ['model.py#fn0_1'], writes: ['train.py#fn0_0'], at: [{ file: 'train.py', line: 7 }] },
       { id: 'd2', pattern: 'elsewhere.csv', label: 'not here', reads: ['other.py#x'], writes: [], at: [] }] });
     await until(() => ctx.root.querySelectorAll('.bn-data').length === 2);
     const box = name => ctx.root.querySelectorAll('.bn-data').find(node => text(node).includes(name));
-    const read = box('topics JSON'), written = box('brief Markdown');
+    const read = box('invoices JSON'), written = box('terms Markdown');
     assert.ok(read.className.includes(' in') && written.className.includes(' out'), 'read on one side, written on the other');
     assert.match(text(written), /Written · read/);
     assert.ok(!box('not here'), 'a file no step here touches is left out');
@@ -862,9 +1106,9 @@ test('files a stage\'s steps read and write sit outside its box, drag and keep t
     ctx.shell().dispatch('click', { target: read });
     const card = () => ctx.root.querySelector('.bn-file-card');
     assert.equal(card().hidden, false);
-    assert.match(text(card()), /topics JSON in a month folder in the research folder/);
-    assert.match(text(card()), /assets\/research\/\{month\}\/topics\.json/);
-    assert.match(text(card()), /assets\/research\/2026-11\/topics\.json/);
+    assert.match(text(card()), /invoices JSON in a month folder in the billing folder/);
+    assert.match(text(card()), /assets\/billing\/\{month\}\/invoices\.json/);
+    assert.match(text(card()), /assets\/billing\/2026-11\/invoices\.json/);
     assert.match(text(card()), /Read by.*Step 0 of stage 0/);
     assert.ok(ctx.binOf('step:train.py#fn0_0').className.includes('uses'), 'the steps using it are marked');
     ctx.shell().dispatch('click', { target: card().querySelectorAll('.bn-chipbtn')[0] });
@@ -1017,17 +1261,18 @@ test('Describe: the file bin shows the pseudocode being written, follows its pro
     await sleep(5);
     const sheet = () => ctx.root.querySelector('.bn-sheet');
     ctx.shell().dispatch('click', { target: sheet().querySelectorAll('.bn-btn').find(node => node.dataset.bins === 'describe') });
-    assert.deepEqual(ctx.posts.at(-1), { type: 'flow', file: 'model.py', line: 11 }, 'Read writes it (one request)');
+    assert.deepEqual(ctx.posts.at(-1), { type: 'map/describeStep', part: 'j0', stage: 'j0s0', position: 3 }, 'the current mapped function is sent');
     assert.ok(sheet().querySelector('.bn-describing'), 'the bin says it is being written');
-    assert.equal(sheet().querySelectorAll('.bn-skel').length, 10, 'with lines to come');
-    assert.match(text(sheet().querySelector('.bn-describe-status')), /^Reading model\.py · \d+ s$/);
-    ctx.view.receive({ type: 'map/describe', req: 0, file: 'model.py', phase: 'writing', words: 42 });
+    assert.equal(sheet().querySelectorAll('.bn-skel').length, 5, 'with lines to come');
+    assert.match(text(sheet().querySelector('.bn-describe-status')), /^Reading the selected function · \d+ s$/);
+    ctx.view.receive({ type: 'map/describe', req: 0, file: 'model.py', symbol: 'fn0_1', phase: 'writing', words: 42 });
     assert.match(text(sheet().querySelector('.bn-describe-status')), /^Writing the pseudocode · 42 words so far/);
-    // Parts written in parallel say how far they are, not "0 words" for a minute.
-    ctx.view.receive({ type: 'map/describe', req: 0, file: 'model.py', phase: 'writing', words: 60, detail: 'Writing 5 parts in parallel (2/5 done)' });
-    assert.match(text(sheet().querySelector('.bn-describe-status')), /^Writing 5 parts in parallel \(2\/5 done\) · 60 words so far/);
+    ctx.view.receive({ type: 'map/describe', req: 0, file: 'model.py', symbol: 'fn0_3', phase: 'writing', words: 70 });
+    assert.match(text(sheet().querySelector('.bn-describe-status')), /^Writing the pseudocode · 42 words so far/);
+    ctx.view.receive({ type: 'map/describe', req: 0, file: 'model.py', symbol: 'fn0_1', phase: 'checking', detail: 'Saving the walkthrough' });
+    assert.match(text(sheet().querySelector('.bn-describe-status')), /^Saving the walkthrough/);
     const before = ctx.posts.length;
-    ctx.view.receive({ type: 'map/explained', req: 0, file: 'model.py' });
+    ctx.view.receive({ type: 'map/explained', req: 0, file: 'model.py', symbol: 'fn0_1' });
     const again = ctx.posts.slice(before).find(post => post.type === 'map/step');
     assert.ok(again, 'asks again for the step');
     ctx.view.receive({ type: 'map/step', req: again.req, ...empty, current: true, sections: [{ title: 'fn0_1', startLine: 11, endLine: 18, pseudocode: 'PURPOSE: Count.\n- Return n' }] });
@@ -1037,7 +1282,7 @@ test('Describe: the file bin shows the pseudocode being written, follows its pro
     assert.equal(lines.length, 2);
     assert.ok(lines.every(line => line.className.includes('bn-reveal')), 'the new lines come in one after another');
     assert.ok(lines[0].querySelector('.bn-t-key'), 'in colour');
-    assert.match(ctx.view.binsProbe().live(), /pseudocode for model\.py is ready/);
+    assert.match(ctx.view.binsProbe().live(), /pseudocode for fn0_1 is ready/);
   } finally { ctx.done(); }
 });
 
@@ -1054,14 +1299,14 @@ test('Describe again over out-of-date pseudocode: the bin says the new one is be
     const again = sheet().querySelectorAll('button').find(node => node.dataset.bins === 'describe');
     assert.equal(text(again), 'Describe again');
     ctx.shell().dispatch('click', { target: again });
-    assert.deepEqual(ctx.posts.at(-1), { type: 'flow', file: 'model.py', line: 11 });
+    assert.deepEqual(ctx.posts.at(-1), { type: 'map/describeStep', part: 'j0', stage: 'j0s0', position: 3 });
     assert.ok(sheet().className.includes('describing'), 'the old lines dim');
-    assert.match(text(sheet().querySelector('.bn-describing')), /Writing new pseudocode for model\.py/);
-    assert.match(text(sheet().querySelector('.bn-describe-status')), /^Reading model\.py · \d+ s$/, 'with a running clock');
+    assert.match(text(sheet().querySelector('.bn-describing')), /Writing pseudocode for fn0_1/);
+    assert.match(text(sheet().querySelector('.bn-describe-status')), /^Reading the selected function · \d+ s$/, 'with a running clock');
     assert.ok(!sheet().querySelectorAll('button').some(node => node.dataset.bins === 'describe'), 'no second Describe again while it is written');
     assert.equal(sheet().querySelectorAll('.bn-pline').length, 2, 'the old version is still there to read');
-    ctx.view.receive({ type: 'map/describe', req: 0, file: 'model.py', error: 'Claude is not signed in' });
-    assert.match(text(sheet()), /Not written: Claude is not signed in/);
+    ctx.view.receive({ type: 'map/describe', req: 0, file: 'model.py', symbol: 'fn0_1', error: 'Claude is not signed in' });
+    assert.match(text(sheet()), /The walkthrough could not be savedClaude is not signed in/);
     assert.ok(sheet().querySelectorAll('button').some(node => text(node) === 'Try again'));
   } finally { ctx.done(); }
 });
@@ -1086,8 +1331,8 @@ test('a class opens as the extension\'s Inside diagram (step through, parts, loo
     await sleep(10);
     assert.equal(box().querySelectorAll('.st-inside-node').length, 4, 'the same boxes as the layered map\'s Inside view');
     assert.ok(box().querySelectorAll('button').some(node => node.dataset.act === 'inWalk'), 'Step through');
-    assert.match(text(box()), /Inside a class/);
-    const health = ctx.shell().querySelectorAll('button').find(node => node.dataset.bins === 'health');
+    assert.match(text(box()), /2 parts, run by forward/);
+    const health = fromMenu(ctx.root, 'health');
     ctx.shell().dispatch('click', { target: health });
     assert.ok(box().hidden && ctx.canvas().hidden, 'health replaces the class diagram');
     ctx.shell().dispatch('keydown', { target: health, key: 'Escape' });
@@ -1187,7 +1432,7 @@ test('the plan on the map: the bins a plan step will change are marked up to the
     await sleep(80);
     assert.ok(ctx.root.querySelector('.bn-planview').hidden, 'back on the map');
     assert.match(ctx.crumbs(), /Stage 0›fn0_1›model\.py$/, 'at the step the plan changes');
-    assert.ok(ctx.posts.every(post => /^map\//.test(post.type) || post.type === 'openPlan' || post.type === 'layout'), 'no model calls');
+    assert.ok(ctx.posts.every(post => (/^map\//.test(post.type) || ['agentView/timeline', 'agentView/rules'].includes(post.type)) || post.type === 'openPlan' || post.type === 'layout'), 'no model calls');
   } finally { ctx.done(); }
 });
 
@@ -1304,17 +1549,33 @@ function agentMap() {
 const working = (over = {}) => ({ type: 'map/activity', req: 0, activity: { state: 'working', word: 'Reading', kind: 'draft', where: 'Billing', target: 'retry()', file: 'billing.ts', line: 40, end: 84, steps: ['Reading billing.ts L40–80'], index: 3, total: 12, attempt: 1, places: [{ part: 'billing', stage: 'charge', position: 0, symbol: 'retry' }], ...over } });
 const agentBin = (ctx, key) => ctx.root.querySelectorAll('.bn-bin').find(node => node.dataset?.bin === key);
 
-test('W2: the activity strip shows the live line, progress and tries, marks the bin, then goes quiet after 800 ms', async () => {
+test('W2: the activity card shows the live line, progress and tries (on the gecko, not over the river), marks the bin, then goes quiet after 800 ms', async () => {
   const ctx = agentMap();
   try {
     await sleep(10);
     const probe = () => ctx.view.binsProbe().agent();
-    assert.deepEqual(probe(), { word: '', strip: false, keys: [], still: false }, 'completely quiet when idle');
+    assert.deepEqual(probe(), { word: '', strip: false, card: false, keys: [], still: false }, 'completely quiet when idle');
     assert.equal(ctx.root.querySelector('.bn-agent-strip').hidden, true);
     ctx.view.receive(working());
     assert.equal(probe().word, 'Reading');
     assert.equal(probe().strip, true);
     const strip = ctx.root.querySelector('.bn-agent-strip');
+    assert.equal(strip.hidden, true, 'nothing covers the river: the card opens on the gecko');
+    assert.match(ctx.view.binsProbe().live(), /^Yamori: Billing · retry\(\)\.$/, 'a new job is said once');
+    // Pointing at the gecko on Yamori's button (or focusing it) opens it; leaving closes it.
+    const button = ctx.root.querySelector('.bn-yamori-dock').querySelector('button');
+    button.dispatch('pointerenter');
+    assert.equal(probe().card, true);
+    assert.ok(strip.style.left && strip.style.width, 'placed next to the gecko');
+    button.dispatch('pointerleave');
+    strip.dispatch('pointerenter');
+    await sleep(350);
+    assert.equal(probe().card, true, 'still open while you are on the card');
+    strip.dispatch('pointerleave');
+    await sleep(350);
+    assert.equal(probe().card, false);
+    button.dispatch('focus');
+    assert.equal(probe().card, true);
     assert.match(text(strip), /Billing · retry\(\) · working/);
     assert.match(text(strip), /Reading billing\.ts L40–80/);
     assert.match(text(strip), /3 of 12/);
@@ -1427,9 +1688,9 @@ test('W4: a step with no card from your agent shows its local draft, labelled, w
     ctx.shell().dispatch('click', { target: links[0] });
     assert.deepEqual(ctx.posts.at(-1), { type: 'jump', file: 'model.py', line: 31, endLine: 33, preserveFocus: true });
     const improve = sheet.querySelectorAll('.bn-btn').find(node => node.dataset.bins === 'describe');
-    assert.equal(text(improve), 'Ask your agent to improve');
+    assert.equal(text(improve), 'Write full walkthrough');
     ctx.shell().dispatch('click', { target: improve });
-    assert.deepEqual(ctx.posts.at(-1), { type: 'flow', file: 'model.py', line: 31 });
+    assert.deepEqual(ctx.posts.at(-1), { type: 'map/describeStep', part: 'j0', stage: 'j0s0', position: asked.position });
   } finally { ctx.done(); }
 });
 
@@ -1507,6 +1768,439 @@ test('a suggested stage move: the reason under it, Move it / Keep it here, no As
   } finally { ctx.done(); }
 });
 
+test('Yamori walks to a note with a six-pose gait and stops when motion is reduced', async () => {
+  const ctx = await deepMap();
+  try {
+    await ctx.probe().enter('stage:j0s0', { animate: false });
+    const layer = ctx.root.querySelector('.bn-yamori');
+    const note = layer.querySelector('#bn-yamori-pin');
+    const dock = layer.querySelector('.bn-yamori-dock').querySelector('.bn-yamori-gecko');
+    const traveller = layer.querySelector('.bn-yamori-traveller');
+    const actions = [];
+    const animate = (frames, options) => {
+      const animation = { frames, options, cancelled: false, cancel() { this.cancelled = true; } };
+      actions.push(animation);
+      return animation;
+    };
+    dock.getBoundingClientRect = () => ({ left: 760, top: 540, width: 30, height: 23 });
+    note.getBoundingClientRect = () => ({ left: 420, top: 180, width: 282, height: 160 });
+    traveller.animate = animate;
+    traveller.querySelector('.bn-yamori-gecko').animate = animate;
+
+    await ctx.probe().enter('step:model.py#fn0_1', { animate: false });
+    const req = ctx.posts.findLast(post => post.type === 'map/connections');
+    ctx.view.receive({ type: 'map/connections', req: req.req, status: 'found', related: [
+      { id: 'a', kind: 'fallback', title: 'fn0_2', detail: 'Same fallback', related: 'train.py' },
+    ] });
+    assert.equal(traveller.hidden, false);
+    assert.ok(layer.classList.contains('is-visiting'));
+    const [motion, sprite] = actions;
+    assert.ok(motion.frames.some(frame => frame.transform.startsWith('translate3d(435px,161px,0)')));
+    assert.deepEqual(motion.frames[0].transform, motion.frames.at(-1).transform, 'it returns to the dock');
+    assert.ok(motion.options.duration >= 4500, 'the across-canvas walk has time for visible footfalls');
+    const walkingPoses = new Set(sprite.frames.map(frame => frame.backgroundPosition));
+    assert.equal(walkingPoses.size, 8, 'rest, six walking poses, and the blink are all shown');
+    assert.ok(walkingPoses.has('100% 0'), 'the arrival includes the blink pose');
+    assert.equal(sprite.options.duration, motion.options.duration);
+    motion.onfinish();
+    assert.equal(traveller.hidden, true);
+    assert.ok(!layer.classList.contains('is-visiting'));
+
+    const button = layer.querySelector('.bn-yamori-dock').querySelector('button');
+    ctx.click(button);
+    ctx.click(button);
+    assert.equal(traveller.hidden, false);
+    ctx.view.receive(working({ kind: 'connection', reduceMotion: true }));
+    assert.equal(traveller.hidden, true);
+    assert.ok(actions.slice(-2).every(animation => animation.cancelled));
+    assert.equal(actions.length, 4, 'reduced motion does not start another visit');
+    assert.equal(note.hidden, false, 'the note remains available');
+  } finally { ctx.done(); }
+});
+
+test('the local agent at a job: Yamori’s gecko walks from its button to the job’s step, reads, writes along its description, glows when done and walks back', async () => {
+  const ctx = await deepMap();
+  try {
+    await ctx.probe().enter('stage:j0s1', { animate: false });
+    const layer = ctx.root.querySelector('.bn-yamori');
+    const dock = layer.querySelector('.bn-yamori-dock').querySelector('.bn-yamori-gecko');
+    const gecko = () => ctx.probe().localGecko();
+    const rect = node => ({ x: parseFloat(node.style.left), y: parseFloat(node.style.top), w: parseFloat(node.style.width), h: parseFloat(node.style.height) });
+    const step = ctx.binOf('step:train.py#fn1_2'), r = rect(step), view = ctx.probe().view;
+    // The button's gecko sits a little below and right of the step, on screen.
+    const home = [r.x + 120, r.y + r.h + 60];
+    dock.getBoundingClientRect = () => ({ left: view.x + home[0] * view.k - 15, top: view.y + home[1] * view.k - 11.5, width: 30, height: 23 });
+    const job = over => working({ kind: 'step', where: 'Stage 1', target: 'fn1_2()', file: 'train.py', line: 21, end: 28, places: [{ part: 'j0', stage: 'j0s1', position: -1, symbol: '' }], ...over });
+    assert.equal(gecko(), undefined, 'no job, no walk');
+
+    ctx.view.receive(job({ word: 'Reading', steps: ['Reading train.py L21–28'] }));
+    let g = gecko();
+    assert.ok(layer.classList.contains('is-out'), 'the button’s own gecko is the one that left');
+    assert.equal(g.s, 'crawl');
+    assert.deepEqual(g.at.map(Math.round), home.map(Math.round), 'it starts on the button');
+    assert.deepEqual(g.to, [r.x + 26, r.y + r.h - 2], 'to the job’s own step (from its function), not just its stage');
+    assert.deepEqual([g.next, g.nextLabel], ['read', 'Reading'], 'it reads there (the strip says what)');
+    const walker = () => ctx.root.querySelectorAll('.bn-av-gk').find(node => node.classList.contains('local'));
+    assert.ok(walker(), 'drawn on the map, in its coordinates');
+    const body = walker().querySelector('.bn-av-body');
+    body.dispatch('pointerenter');
+    assert.equal(ctx.probe().agent().card, true, 'pointing at the walking gecko opens what it is doing');
+    body.dispatch('pointerleave');
+
+    // The job moves on while it is still walking: it keeps walking (no restart) and writes on arrival.
+    ctx.view.receive(job({ word: 'Drafting', steps: ['Reading train.py L21–28', 'Wording the step for fn1_2()'] }));
+    g = gecko();
+    assert.equal(g.s, 'crawl');
+    assert.deepEqual([g.next, g.nextLabel], ['edit', 'Writing'], 'along the step’s description');
+    // A check is a look around, not writing.
+    ctx.view.receive(job({ kind: 'place', word: 'Checking' }));
+    assert.deepEqual([gecko().next, gecko().nextLabel], ['scan', 'Checking']);
+
+    // Done: a mint glow at the step, then back to the button, where it was.
+    ctx.view.receive(job({ kind: 'place', state: 'done', word: 'Checking' }));
+    assert.equal(gecko().next, 'done');
+    await sleep(1500);
+    g = gecko();
+    assert.ok(g.homeward && g.s === 'crawl', 'on its way back');
+    assert.deepEqual(g.to.map(Math.round), home.map(Math.round));
+    await sleep(g.d + 120);
+    assert.equal(gecko(), undefined);
+    assert.ok(!layer.classList.contains('is-out'), 'the button has its gecko again');
+    assert.equal(walker(), undefined);
+
+    // A job whose bins are not on the map now stays on the button; a skipped one walks straight back.
+    ctx.view.receive(job({ target: 'elsewhere()', file: 'other.py', places: [{ part: 'zz', stage: 'zz-s', position: -1, symbol: '' }] }));
+    assert.equal(gecko(), undefined);
+    ctx.view.receive(job({}));
+    assert.ok(gecko());
+    ctx.view.receive(job({ state: 'skipped', word: 'Giving up' }));
+    assert.ok(gecko().homeward);
+    ctx.view.receive(job({}));
+    assert.equal(gecko().homeward, false, 'a new job turns it round');
+    // A canvas note has its own visit: the walking gecko goes home for it.
+    ctx.view.receive(job({ kind: 'connection' }));
+    assert.ok(gecko().homeward);
+  } finally { ctx.done(); }
+});
+
+test('the local agent’s gecko stays on its button when motion is reduced', async () => {
+  const ctx = await deepMap({ reduced: true });
+  try {
+    await ctx.probe().enter('stage:j0s1', { animate: false });
+    const layer = ctx.root.querySelector('.bn-yamori');
+    layer.querySelector('.bn-yamori-dock').querySelector('.bn-yamori-gecko').getBoundingClientRect = () => ({ left: 700, top: 500, width: 30, height: 23 });
+    ctx.view.receive(working({ kind: 'enrich', target: 'its note', file: 'train.py', places: [{ part: 'j0', stage: 'j0s1', position: -1, symbol: '' }] }));
+    assert.equal(ctx.probe().localGecko(), undefined);
+    assert.ok(!layer.classList.contains('is-out'));
+    assert.equal(ctx.probe().agent().strip, true, 'the card on Yamori’s button still says what it is doing');
+  } finally { ctx.done(); }
+});
+
+test('Yamori pins a verified link on the graph and keeps its own title, evidence and position', async () => {
+  let persisted = {};
+  const ctx = await deepMap({ webState: { get: () => persisted, set: value => { persisted = value; } } });
+  try {
+    await ctx.probe().enter('stage:j0s0', { animate: false });
+    const button = (what, field, value) => ctx.root.querySelectorAll('button').find(node =>
+      node.dataset.bins === what && (!field || node.dataset[field] === value));
+    const pinned = () => ctx.root.querySelector('#bn-yamori-pin');
+    const noteButton = () => button('connectionsOpen', 'key', 'step:model.py#fn0_1');
+    await until(noteButton);
+    ctx.click(noteButton());
+    const req = ctx.posts.at(-1);
+    assert.equal(req.type, 'map/connections');
+    assert.equal(req.position, 3);
+    assert.equal(ctx.probe().path.at(-1), 'stage:j0s0', 'opens on the graph without entering a step');
+    const related = [
+      { id: 'a', kind: 'fallback', title: 'fn0_2', detail: 'Same fallback', overview: 'Both choose the canvas theme.', related: 'train.py' },
+      { id: 'b', kind: 'import', title: 'Imports theme.mjs', detail: 'Import in export.mjs.', related: 'theme.mjs' },
+      { id: 'c', kind: 'caller', title: 'create_mcp_server', detail: 'This function calls register_mcp_prompts.', related: 'server.py',
+        sites: [{ file: 'prompts.py', symbol: 'register_mcp_prompts' }, { file: 'server.py', symbol: 'create_mcp_server' }],
+        handoff: { inputs: ['mcp'] }, work: { files: [], prompts: ['drafting_workflow'], tools: [] } },
+    ];
+    ctx.view.receive({ type: 'map/connections', req: req.req, status: 'found', related });
+    assert.match(text(pinned()), /Makes the same choice.*Both places try the first value first.*they use the backup value instead.*1 \/ 2/);
+    assert.doesNotMatch(text(pinned()), /Imports theme\.mjs|Pinned by Yamori|each make that choice on their own/);
+    assert.ok(ctx.root.querySelector('.bn-yamori-edge').getAttribute('d'), 'the verified relationship has a line to the other visible step');
+    const handle = pinned().querySelector('.bn-yamori-handle');
+    const x = parseFloat(pinned().style.left), initialPath = ctx.root.querySelector('.bn-yamori-trail').querySelectorAll('path')[1].getAttribute('d');
+    handle.dispatch('pointerdown', { clientX: 720, clientY: 150, pointerId: 7 });
+    handle.dispatch('pointermove', { clientX: 565, clientY: 190, pointerId: 7 });
+    handle.dispatch('pointerup', { clientX: 565, clientY: 190, pointerId: 7 });
+    const moved = parseFloat(pinned().style.left);
+    assert.equal(moved, x - 155);
+    assert.notEqual(ctx.root.querySelector('.bn-yamori-trail').querySelectorAll('path')[1].getAttribute('d'), initialPath);
+    assert.ok(persisted.bins.yamoriPins.a.x < 1, 'drag position is stored separately from the source');
+    ctx.click(button('yamoriGuide'));
+    assert.equal(ctx.posts.at(-1).prefer, 'a', 'the opened note is prioritized for a detailed guide');
+    assert.match(text(pinned()), /each make that choice on their own.*different results for the same input/);
+    assert.doesNotMatch(text(pinned()), /Loading cited lines/);
+    const update = ctx.posts.at(-1);
+    const annotation = { title: 'Picks a theme for the export', comment: 'Each export tries the canvas theme first.',
+      story: ['A dark canvas keeps its dark theme in either export. If there’s no canvas theme, both exports use the supplied backup.'],
+    };
+    ctx.view.receive({ type: 'map/connections', req: update.req, status: 'found', related: [
+      { ...related[0], annotation, note: annotation.comment }, ...related.slice(1),
+    ] });
+    assert.match(text(pinned()), /Pinned by Yamori.*Picks a theme for the export.*Each export tries the canvas theme first/);
+    assert.match(text(pinned()), /A dark canvas keeps its dark theme in either export/);
+    assert.doesNotMatch(text(pinned()), /Step by step|Words to know|Why it matters/);
+    ctx.click(button('yamoriGuide'));
+    assert.doesNotMatch(text(pinned()), /A dark canvas/);
+    assert.equal(parseFloat(pinned().style.left), moved, 'expanding the note preserves the saved pin location');
+    ctx.click(button('connectionEvidence', 'edge', 'a'));
+    const source = ctx.posts.at(-1);
+    assert.equal(source.edge, 'a');
+    assert.match(text(pinned()), /Loading cited lines/);
+    ctx.view.receive({ type: 'map/connections', req: source.req, status: 'found', source: [
+      { file: 'model.py', line: 12, end: 12, symbol: 'fn0_1', language: 'python',
+        lines: [{ number: 12, text: 'return theme', matched: true }] },
+    ] });
+    assert.match(text(pinned()), /model\.py 12.*return theme/);
+    ctx.click(button('yamoriPage', 'delta', '1'));
+    assert.match(text(pinned()), /Adds prompts to the server.*sets up the server.*drafting prompt.*2 \/ 2/);
+    assert.doesNotMatch(text(pinned()), /return theme|Calls this step|gives “mcp”/);
+    ctx.click(button('yamoriGuide'));
+    assert.match(text(pinned()), /Create MCP server hands the server to the setup in prompts\.py/);
+    ctx.click(button('yamoriGuide'));
+    ctx.click(button('yamoriPage', 'delta', '-1'));
+    assert.equal(parseFloat(pinned().style.left), moved);
+    await ctx.probe().enter('step:model.py#fn0_1', { animate: false });
+    assert.equal(button('logicTab', 'tab', 'connections'), undefined, 'there is no Connections tab');
+    const sheet = ctx.posts.findLast(post => post.type === 'map/connections');
+    ctx.view.receive({ type: 'map/connections', req: sheet.req, status: 'found', related });
+    assert.equal(pinned().hidden, false, 'pins also show automatically on step details');
+    assert.equal(parseFloat(pinned().style.left), moved);
+    assert.equal(button('logicTab', 'tab', 'behavior').getAttribute('aria-pressed'), 'true');
+    ctx.click(button('yamoriToggle'));
+    assert.equal(pinned().hidden, true);
+  } finally { ctx.done(); }
+});
+
+test('Yamori’s notes on connections: plain words first, one note at a time', async () => {
+  const ctx = await deepMap();
+  try {
+    await ctx.probe().enter('stage:j0s0', { animate: false });
+    const button = (action, key) => ctx.root.querySelectorAll('button').find(node => node.dataset.bins === action && (!key || node.dataset.key === key));
+    ctx.click(button('connectionsOpen', 'step:model.py#fn0_1'));
+    const list = ctx.posts.at(-1);
+    ctx.view.receive({ type: 'map/connections', req: list.req, status: 'found', related: [
+      { id: 'client', kind: 'call', title: 'clientOf', sites: [{ file: 'image.mjs', symbol: 'draw' }],
+        choice: { supplied: 'opts.client', otherwise: 'clientFor', scope: { subject: 'invoice', field: 'ledger' },
+          lookup: { overview: 'The client (billing account id) for a ledger.' } },
+        handoff: { inputs: ['invoice', 'opts'], result: { kind: 'store', name: 'client' } },
+        annotation: { title: 'Chooses the client', comment: 'It picks a client for Draw.', story: [] } },
+      { id: 'other', kind: 'call', title: 'clientOf', sites: [{ file: 'image.mjs', symbol: 'draw' }],
+        choice: { supplied: 'opts.client', otherwise: 'clientFor', scope: { subject: 'invoice', field: 'ledger' },
+          lookup: { overview: 'The client (network connection) for a ledger.' } },
+        handoff: { inputs: ['invoice', 'opts'], result: { kind: 'store', name: 'client' } },
+        annotation: { title: 'Client Of', comment: 'Draw gives invoice and opts to Client Of.', story: [] } },
+      { id: 'parse', kind: 'call', title: 'parserHelper', overview: 'Parse the script into sections.', handoff: { inputs: ['text'] } },
+    ] });
+    const note = ctx.root.querySelector('#bn-yamori-pin');
+    // Its own plain words first (no special case for any one project's terms).
+    assert.equal(text(note.querySelector('h3')), 'Chooses the client');
+    assert.match(text(note), /It picks a client for Draw\./);
+    ctx.click(button('yamoriPage'));
+    assert.equal(text(note.querySelector('h3')), 'Chooses the client', 'the disabled previous control does not move from note one');
+    const next = () => note.querySelectorAll('button').find(node => node.dataset.bins === 'yamoriPage' && node.dataset.delta === '1');
+    ctx.click(next());
+    assert.equal(text(note.querySelector('h3')), 'Chooses the client for the invoice', 'a title that only repeats the code name is written from the source');
+    ctx.click(next());
+    assert.equal(text(note.querySelector('h3')), 'Parses the script into sections');
+  } finally { ctx.done(); }
+});
+
+test('Yamori’s customers reference previews the mapped file and links back to the variable', async () => {
+  const ctx = await deepMap();
+  try {
+    await ctx.probe().enter('stage:j0s0', { animate: false });
+    const button = (action, field, value) => ctx.root.querySelectorAll('button').find(node =>
+      node.dataset.bins === action && (!field || node.dataset[field] === value));
+    const note = () => ctx.root.querySelector('#bn-yamori-pin');
+    ctx.click(button('connectionsOpen', 'key', 'step:model.py#fn0_1'));
+    const list = ctx.posts.at(-1);
+    ctx.view.receive({ type: 'map/connections', req: list.req, status: 'found', related: [
+      { id: 'aud', kind: 'call', title: 'customers_section', callName: 'customers_section',
+        handoff: { inputs: ['customers'] }, sites: [{ file: 'model.py', symbol: 'build_month_terms' }] },
+    ] });
+    const lookup = ctx.posts.at(-1);
+    assert.equal(lookup.type, 'map/connectionReferences');
+    assert.equal(lookup.edge, 'aud');
+    const file = 'assets/customers/pricing.md';
+    ctx.view.receive({ type: lookup.type, req: lookup.req, status: 'found', files: [], values: [
+      { name: 'customers', binding: { file: 'model.py', line: 11, end: 12 },
+        origins: [{ file: 'invoices.py', line: 5, symbol: 'read_customers' }], assets: [{ file, access: 'read' }], complete: true },
+    ] });
+    assert.equal(text(button('yamoriReference', 'refname', 'customers')), 'customers');
+    assert.equal(text(button('yamoriReference', 'reffile', file)), 'pricing.md');
+    ctx.click(button('yamoriReference', 'refname', 'customers'));
+    const preview = ctx.posts.at(-1);
+    assert.equal(preview.type, 'map/connectionAsset');
+    assert.equal(preview.file, file);
+    assert.match(text(note()), /Mapped source for customers.*Loading file/);
+    ctx.view.receive({ type: preview.type, req: preview.req, status: 'found', file, text: '# Customers\nTeams paying monthly.' });
+    assert.match(text(note()), /# Customers.*Teams paying monthly/s);
+    const binding = ctx.root.querySelector('#bn-yamori-context').querySelectorAll('button').find(node => node.dataset.bins === 'jump' && node.dataset.file === 'model.py');
+    ctx.click(binding);
+    assert.equal(ctx.posts.at(-1).line, 11);
+    ctx.click(button('yamoriAssetOpen'));
+    const open = ctx.posts.at(-1);
+    assert.equal(open.open, true);
+    assert.equal(open.file, file);
+    ctx.click(button('yamoriReferenceClose'));
+    assert.equal(ctx.root.querySelector('#bn-yamori-context'), null);
+  } finally { ctx.done(); }
+});
+
+test('Value flow is visible before it loads, filters the current step, and highlights cited source', async () => {
+  const ctx = await deepMap();
+  try {
+    await ctx.probe().enter('stage:j0s0', { animate: false });
+    await ctx.probe().enter('step:model.py#fn0_1', { animate: false });
+    const step = ctx.posts.findLast(post => post.type === 'map/step');
+    ctx.view.receive({ ...step, rev: 1, file: 'model.py', symbol: 'fn0_1', range: [11, 18], sections: [], details: [] });
+    const valueTab = () => ctx.root.querySelectorAll('button').find(node => node.dataset.bins === 'logicTab' && node.dataset.tab === 'value');
+    await until(valueTab);
+    assert.equal(text(valueTab()), 'Value flow');
+    assert.equal(valueTab().getAttribute('aria-pressed'), 'false');
+    assert.ok(!ctx.posts.some(post => post.type === 'map/valueFlow'), 'analysis starts on demand');
+    const all = () => ctx.root.querySelectorAll('button');
+    const act = (bins, value) => all().find(node => node.dataset.bins === bins && (value === undefined || node.dataset.target === value));
+    ctx.click(valueTab());
+    assert.equal(valueTab().getAttribute('aria-pressed'), 'true');
+    const request = ctx.posts.at(-1);
+    assert.equal(request.type, 'map/valueFlow');
+    assert.equal(request.position, 3);
+    assert.equal(request.start, undefined, 'the tab starts with the full step');
+    ctx.view.receive({ type: 'map/valueFlow', req: request.req, status: 'found', candidates: [
+      { target: 'theme', name: 'themeId', kind: 'Value', line: 12 },
+      { target: 'fallback', name: 'opts.theme', kind: 'Field', line: 11 },
+    ] });
+    const input = ctx.root.querySelector('.bn-value-search');
+    input.value = 'themeId';
+    ctx.shell().dispatch('input', { target: input });
+    assert.equal(act('valuePick', 'fallback').hidden, true);
+    ctx.shell().dispatch('keydown', { target: input, key: 'Enter' });
+    const trace = ctx.posts.at(-1);
+    assert.equal(trace.target, 'theme');
+    const sample = { name: 'themeId', kind: 'Value', origins: [
+      { title: 'Take opts.theme', condition: 'When the canvas theme is missing', site: { file: 'model.py', line: 12, end: 12 },
+        evidence: 'e12', follow: { target: 'fallback', name: 'opts.theme' } },
+    ], uses: [
+      { title: 'Pass into render()', site: { file: 'model.py', line: 17, end: 17 }, evidence: 'e17', depth: 1 },
+    ] };
+    ctx.view.receive({ type: 'map/valueFlow', req: trace.req, status: 'found', trace: sample });
+    const card = id => all().find(node => node.dataset.bins === 'valueEvidence' && node.dataset.id === id);
+    const preview = () => ctx.root.querySelector('.bn-value-source');
+    ctx.click(card('e12').querySelector('strong'));
+    const originEvidence = ctx.posts.at(-1);
+    assert.equal(originEvidence.evidence, 'e12');
+    assert.equal(card('e12').getAttribute('aria-pressed'), 'true');
+    assert.equal(text(preview().querySelector('h3')), 'Take opts.theme');
+    assert.match(text(preview()), /When the canvas theme is missing/);
+    assert.match(text(preview()), /Loading source/);
+    ctx.click(card('e17').querySelector('strong'));
+    const useEvidence = ctx.posts.at(-1);
+    assert.equal(useEvidence.evidence, 'e17');
+    assert.equal(card('e12').getAttribute('aria-pressed'), 'false');
+    assert.equal(card('e17').getAttribute('aria-pressed'), 'true');
+    assert.match(text(card('e17')), /Through another value/);
+    ctx.view.receive({ type: 'map/valueFlow', req: originEvidence.req, status: 'found',
+      source: { file: 'model.py', line: 12, end: 12, language: 'python', lines: [{ number: 12, text: 'themeId = opts.theme', matched: true }] } });
+    assert.equal(text(preview().querySelector('h3')), 'Pass into render()');
+    assert.equal(preview().querySelector('.is-match'), null, 'the older source response is ignored');
+    ctx.view.receive({ type: 'map/valueFlow', req: useEvidence.req, status: 'found',
+      source: { file: 'model.py', line: 17, end: 17, language: 'python', lines: [{ number: 17, text: 'render(themeId)', matched: true }] } });
+    assert.match(text(preview().querySelector('.is-match')), /render\(themeId\)/);
+    ctx.click(act('valueEvidenceClose'));
+    assert.equal(preview(), null);
+    assert.equal(card('e17').getAttribute('aria-pressed'), 'false');
+    ctx.click(all().find(node => node.dataset.bins === 'valuePick' && text(node) === 'Follow opts.theme'));
+    const follow = ctx.posts.at(-1);
+    assert.equal(follow.target, 'fallback');
+    ctx.view.receive({ type: 'map/valueFlow', req: follow.req, status: 'found', trace: { ...sample, name: 'opts.theme', origins: [] } });
+    assert.match(text(ctx.root.querySelector('.bn-value-trail')), /themeId›opts.theme/);
+    ctx.click(ctx.root.querySelector('.bn-value-trail').querySelector('button'));
+    assert.equal(ctx.posts.at(-1).target, 'theme');
+  } finally { ctx.done(); }
+});
+
+test('source syntax keeps code verbatim and colours strings, calls and comments', () => {
+  const { sourceTokens } = require('../src/views/source-syntax');
+  const lines = ['def read(name):', '    value = parse(name, "literal # text", 42)', '    return value  # done', '    """Multiple', '    lines"""'];
+  const tokens = sourceTokens(lines, 'python');
+  assert.deepEqual(tokens.map(line => line.map(token => token.text).join('')), lines);
+  assert.equal(tokens[0].find(token => token.text === 'def').kind, 'key');
+  assert.equal(tokens[1].find(token => token.text === 'parse').kind, 'fn');
+  assert.equal(tokens[1].find(token => token.text === '"literal # text"').kind, 'str');
+  assert.equal(tokens[1].find(token => token.text === '42').kind, 'num');
+  assert.equal(tokens[2].find(token => token.text === '# done').kind, 'note');
+  assert.equal(tokens[4][0].kind, 'str');
+});
+
+test('pseudocode lets you switch between function details and source without a jump', async () => {
+  const ctx = await deepMap();
+  try {
+    await ctx.probe().enter('stage:j0s0', { animate: false });
+    await ctx.probe().enter('step:model.py#fn0_1', { animate: false });
+    const { req } = ctx.posts.findLast(post => post.type === 'map/step');
+    ctx.view.receive({ type: 'map/step', req, part: 'j0', stage: 'j0s0', position: 3, rev: 1, file: 'model.py', symbol: 'fn0_1',
+      range: [11, 18], current: true, kind: 'function', details: [], references: ['readProfile', 'load', 'reply'],
+      sections: [{ title: 'fn0_1', startLine: 11, endLine: 18,
+        pseudocode: '- Run readProfile then reply(). Use `load` to load results and pass them to missingCall(value).\n# missingCall(comment)' }] });
+    await until(() => ctx.root.querySelectorAll('.bn-reference-name').length === 4);
+    ctx.click(ctx.root.querySelectorAll('button').find(node => node.dataset.bins === 'logicTab' && node.dataset.tab === 'pseudocode'));
+    const pane = () => ctx.root.querySelector('#bn-function-reference');
+    const crumbs = ctx.crumbs();
+    const [read, reply, load, missing] = ctx.root.querySelectorAll('.bn-reference-name');
+    assert.deepEqual([read, reply, load, missing].map(node => text(node)), ['readProfile', 'reply', 'load', 'missingCall']);
+    assert.ok(pane().hidden);
+    ctx.click(read);
+    const lookup = ctx.posts.at(-1);
+    assert.deepEqual(lookup, { type: 'map/symbol', req: lookup.req, part: 'j0', stage: 'j0s0', position: 3, name: 'readProfile' });
+    assert.match(text(pane()), /Finding the project definition/);
+    ctx.click(load);
+    const next = ctx.posts.at(-1);
+    ctx.view.receive({ type: 'map/symbol', req: lookup.req, status: 'found', summary: 'Ignored earlier selection' });
+    assert.doesNotMatch(text(pane()), /Ignored earlier selection/);
+    ctx.view.receive({ type: 'map/symbol', req: next.req, status: 'found', name: 'load', file: 'settings.py', line: 4, end: 7,
+      summary: 'Reads the active profile.', details: [{ text: 'Falls back to defaults.' }], pseudocode: 'PURPOSE: Read settings.\n- Return the profile' });
+    assert.equal(pane().hidden, false);
+    assert.match(text(pane()), /load.*Reads the active profile.*Falls back to defaults.*Return the profile/);
+    assert.equal(load.getAttribute('aria-pressed'), 'true');
+    assert.equal(ctx.crumbs(), crumbs);
+    const source = ctx.root.querySelector('.bn-source-line');
+    ctx.click(source);
+    const sourceRequest = ctx.posts.at(-1);
+    assert.equal(sourceRequest.type, 'map/source');
+    ctx.view.receive({ type: 'map/symbol', req: next.req, status: 'found', summary: 'Late function details' });
+    assert.doesNotMatch(text(pane()), /Late function details/);
+    ctx.view.receive({ type: 'map/source', req: sourceRequest.req, status: 'found', exact: false, file: 'model.py',
+      line: 11, end: 18, lines: [{ number: 11, text: 'def fn0_1():' }] });
+    assert.match(text(pane()), /links to the whole block/);
+    assert.equal(load.getAttribute('aria-pressed'), 'false');
+    assert.equal(source.getAttribute('aria-pressed'), 'true');
+    ctx.click(pane().querySelectorAll('button').find(node => node.dataset.bins === 'valueStart'));
+    assert.equal(ctx.posts.at(-1).type, 'map/valueFlow');
+    assert.deepEqual([ctx.posts.at(-1).start, ctx.posts.at(-1).end], [11, 18]);
+    const valuePanel = ctx.root.querySelector('#bn-step-value');
+    assert.match(text(valuePanel), /Lines 11–18/);
+    ctx.click(valuePanel.querySelectorAll('button').find(node => text(node) === 'Show all values'));
+    assert.equal(ctx.posts.at(-1).start, undefined);
+    assert.equal(ctx.posts.at(-1).end, undefined);
+    ctx.shell().dispatch('keydown', { key: 'Escape', target: valuePanel });
+    assert.equal(ctx.root.querySelector('#bn-step-value').getAttribute('hidden'), '');
+    ctx.shell().dispatch('keydown', { key: 'Escape', target: source });
+
+    assert.ok(pane().hidden);
+    assert.equal(ctx.crumbs(), crumbs);
+    ctx.click(missing);
+    ctx.view.receive({ type: 'map/symbol', req: ctx.posts.at(-1).req, status: 'unresolved' });
+    assert.match(text(pane()), /couldn’t resolve this name/);
+  } finally { ctx.done(); }
+});
+
 test('pseudocode math and inline code: $…$, a bare-LaTeX FORMULA and `code` are not shown raw', async () => {
   const ctx = await deepMap();
   try {
@@ -1551,5 +2245,131 @@ test('Needs update: quiet while a background update is coming, a button when it 
     await sleep(5);
     assert.equal(text(update()), 'Needs update · Update');
     assert.match(update().title, /paused: 20 quick AI requests in the last hour/);
+  } finally { ctx.done(); }
+});
+
+test('stage reviews still supply suggestions without a manual decision panel', async () => {
+  const ctx = await deepMap();
+  try {
+    await ctx.probe().enter('stage:j0s0', { animate: false });
+    const paths = ['format', 'template'].map(input => ({ stage: 'j0s0', input, references: [], evidence: [
+      { kind: 'doc', symbol: 'fn0_1', description: 'With a ' + input + ', use its layout.', file: 'model.py', line: 12 },
+    ] }));
+    ctx.view.receive({ type: 'map/inputPaths', part: 'j0', rev: 1, paths });
+    assert.equal(ctx.root.querySelector('.bn-input-paths'), null);
+    await sleep(1250);
+    const request = ctx.posts.find(p => p.type === 'map/pathHighlights');
+    assert.equal(request?.stage, 'j0s0');
+    ctx.view.receive({ ...request, picks: [{ id: 1, title: 'Choose your layout', explanation: 'Your template supplies the layout.', citations: [0] }], reviewed: 2 });
+    await sleep(250);
+    const dock = ctx.root.querySelector('.bn-mapwrap').querySelector('.bn-prediction');
+    assert.equal(dock.hidden, false);
+    assert.equal(text(dock.querySelector('.bn-pred-title')), 'Choose your layout');
+    assert.match(dock.querySelector('.bn-pred-follow').getAttribute('aria-label'), /Your template supplies the layout/);
+    ctx.click(dock.querySelector('.bn-pred-close'));
+    assert.equal(dock.hidden, true);
+  } finally { ctx.done(); }
+});
+
+test('in-canvas suggestions leave the camera in place until followed and lead to the cited source', async () => {
+  const ctx = await deepMap({ reduced: true });
+  try {
+    const camera = { ...ctx.probe().view };
+    ctx.view.receive({ type: 'map/inputPaths', part: 'j0', rev: 1, paths: [
+      { stage: 'j0s1', input: 'template', evidence: [
+        { kind: 'doc', symbol: 'fn1_1', description: 'With a template, use its layout.', file: 'model.py', line: 12 },
+      ], references: [] },
+    ] });
+    await sleep(1550);
+    const panel = ctx.root.querySelector('.bn-prediction');
+    assert.equal(panel.hidden, false);
+    assert.equal(ctx.root.querySelector('.bn-mapwrap').querySelector('.bn-prediction'), panel);
+    assert.equal(text(panel.querySelector('.bn-pred-title')), 'Template');
+    assert.equal(text(panel.querySelector('.bn-pred-action')), 'Follow');
+    assert.deepEqual({ ...ctx.probe().view }, camera);
+    assert.ok(ctx.binOf('stage:j0s1').classList.contains('bn-predicted'));
+    const follow = () => ctx.click(panel.querySelectorAll('button').find(b => b.dataset.bins === 'predictionFollow'));
+    follow(); await sleep(350);
+    assert.equal(ctx.probe().path.at(-1), 'stage:j0s1');
+    assert.match(panel.querySelector('.bn-pred-follow').getAttribute('aria-label'), /Open step.*Step 1 of stage 1/);
+    follow(); await sleep(350);
+    assert.match(ctx.probe().path.at(-1), /model.py#fn1_1/);
+    follow();
+    assert.equal(panel.hidden, true);
+    assert.ok(ctx.posts.some(p => p.type === 'jump' && p.file === 'model.py' && p.line === 12));
+  } finally { ctx.done(); }
+});
+
+test('a hover suggestion waits for its reader and survives crossing other bins to Follow', async () => {
+  const ctx = await deepMap();
+  try {
+    const stage = ctx.binOf('stage:j0s0'), other = ctx.binOf('stage:j0s1');
+    const shell = ctx.shell(), panel = ctx.root.querySelector('.bn-prediction');
+    shell.dispatch('pointerover', { target: stage });
+    const paths = { type: 'map/inputPaths', part: 'j0', rev: 1, stamp: 'layout', paths: [
+      { stage: 'j0s0', input: 'layout', evidence: [{ kind: 'doc', symbol: 'fn0_1', file: 'model.py', line: 12 }], references: [] },
+    ] };
+    ctx.view.receive(paths);
+    await sleep(1500);
+    const timer = panel.querySelector('.bn-pred-time');
+    assert.equal(timer.textContent, 'Paused');
+    await sleep(12100);
+    assert.equal(panel.hidden, false, 'the trigger stays readable past the usual deadline');
+    shell.dispatch('pointerout', { target: stage, relatedTarget: other });
+    shell.dispatch('pointerover', { target: other });
+    assert.equal(timer.textContent, '12s');
+    ctx.view.receive({ ...paths });
+    assert.equal(panel.hidden, false, 'an identical background reply keeps the route');
+    const follow = panel.querySelector('.bn-pred-follow');
+    shell.dispatch('pointerover', { target: follow });
+    shell.dispatch('focusin', { target: follow });
+    shell.dispatch('pointerout', { target: follow, relatedTarget: other });
+    assert.equal(timer.textContent, 'Paused', 'keyboard focus continues the hold');
+    shell.dispatch('focusout', { target: follow, relatedTarget: null });
+    assert.equal(timer.textContent, '12s');
+    ctx.click(follow);
+    await sleep(350);
+    assert.equal(ctx.probe().path.at(-1), 'stage:j0s0');
+  } finally { ctx.done(); }
+});
+
+test('unanswered canvas predictions expire and clear the automatic stage highlight', async () => {
+  const ctx = await deepMap();
+  try {
+    ctx.view.receive({ type: 'map/inputPaths', part: 'j0', rev: 1, paths: [
+      { stage: 'j0s0', input: 'choice', evidence: [{ kind: 'doc', description: 'Choose a layout.', symbol: 'fn0_1', file: 'model.py', line: 12 }], references: [] },
+    ] });
+    await sleep(1600);
+    const panel = ctx.root.querySelector('.bn-prediction');
+    assert.equal(panel.hidden, false);
+    assert.ok(panel.querySelector('.bn-pred-clock'));
+    const timer = panel.querySelector('.bn-pred-time');
+    const before = parseInt(timer.textContent);
+    assert.ok(before > 0 && before <= 12);
+    await sleep(1100);
+    assert.ok(parseInt(timer.textContent) < before);
+    await sleep(10900);
+    assert.equal(panel.hidden, true);
+    assert.ok(!ctx.binOf('stage:j0s0').classList.contains('bn-predicted'));
+    assert.equal(ctx.probe().path.at(-1), 'job:j0');
+    const launcher = fromMenu(ctx.root, 'suggestions');
+    ctx.click(launcher);
+    assert.equal(panel.hidden, false);
+    assert.match(text(panel), /Choice/);
+    assert.equal(panel.querySelector('.bn-pred-clock'), null, 'a requested suggestion stays available');
+  } finally { ctx.done(); }
+});
+
+test('Suggestions explains an empty map result and clears it on navigation', async () => {
+  const ctx = await deepMap();
+  try {
+    const button = fromMenu(ctx.root, 'suggestions'), panel = ctx.root.querySelector('.bn-prediction');
+    ctx.click(button);
+    assert.match(text(panel), /Checking/);
+    ctx.view.receive({ type: 'map/inputPaths', part: 'j0', rev: 1, paths: [] });
+    await sleep(1500);
+    assert.match(text(panel), /No mapped decision/);
+    await ctx.probe().enter('stage:j0s0', { animate: false });
+    assert.equal(panel.hidden, true);
   } finally { ctx.done(); }
 });

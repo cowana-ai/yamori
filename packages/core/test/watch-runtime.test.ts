@@ -9,6 +9,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { checkGates, type GateProbe } from '../src/watch/gates.ts';
 import { type CatalogModel, ChecksumError, downloadModel, installedModel, MODELS } from '../src/watch/models.ts';
+import { chatFor, fallbackFor } from '../src/watch/queue.ts';
 import { detectRuntime, isLoopback, LocalServer } from '../src/watch/runtime.ts';
 import { installLlamaServer, runtimeArchive } from '../src/watch/runtime-install.ts';
 import { AgentRuntime, watchSettings } from '../src/watch/service.ts';
@@ -137,13 +138,13 @@ test('a clean install offers the runtime and model, while ready servers need nei
   const archive = runtimeArchive('darwin', 'arm64');
   assert.ok(archive);
   const plan = await planLocalSetup({
-    model: 'qwen3-4b',
+    model: 'qwen3.5-4b',
     detect: async () => ({ kind: 'lite' }),
     installed: () => undefined,
     find: () => undefined,
     archive: () => archive,
   });
-  assert.deepEqual(localDownloads(plan), ['llama.cpp runtime (17 MB)', 'Qwen3-4B Instruct (Q4_K_M) (2.5 GB)']);
+  assert.deepEqual(localDownloads(plan), ['llama.cpp runtime (17 MB)', 'Qwen3.5-4B (Q4_K_M) (3.0 GB)']);
   const installed: string[] = [];
   await installLocalSetup(plan, {
     install: async (asset) => {
@@ -155,9 +156,9 @@ test('a clean install offers the runtime and model, while ready servers need nei
       return '/model.gguf';
     },
   });
-  assert.deepEqual(installed, ['llama.cpp runtime', 'qwen3-4b']);
+  assert.deepEqual(installed, ['llama.cpp runtime', 'qwen3.5-4b']);
   const installedModelOnly = await planLocalSetup({
-    model: 'qwen3-4b',
+    model: 'qwen3.5-4b',
     detect: async () => ({ kind: 'lite' }),
     installed: () => ({ path: '/model.gguf', memory: 4e9 }),
     find: () => undefined,
@@ -165,8 +166,8 @@ test('a clean install offers the runtime and model, while ready servers need nei
   });
   assert.deepEqual(localDownloads(installedModelOnly), ['llama.cpp runtime (17 MB)']);
   const ready = await planLocalSetup({
-    model: 'qwen3-4b',
-    detect: async () => ({ kind: 'ollama', model: 'qwen3:4b' }),
+    model: 'qwen3.5-4b',
+    detect: async () => ({ kind: 'ollama', model: 'qwen3.5:4b' }),
   });
   assert.deepEqual(localDownloads(ready), []);
 });
@@ -296,7 +297,7 @@ test('a running Ollama or OpenAI-compatible server is reused; a remote endpoint 
       });
     throw new TypeError('fetch failed');
   };
-  const found = await detectRuntime({ fetch: ollama, home: '/nonexistent' });
+  const found = await detectRuntime({ fetch: ollama, home: '/nonexistent', model: 'qwen3-4b' });
   assert.deepEqual(found, {
     kind: 'ollama',
     url: 'http://127.0.0.1:11434',
@@ -308,7 +309,8 @@ test('a running Ollama or OpenAI-compatible server is reused; a remote endpoint 
     String(url) === 'http://127.0.0.1:8080/v1/models'
       ? Response.json({ data: [{ id: 'hermes-local' }] })
       : nothingRunning(url);
-  assert.deepEqual(await detectRuntime({ fetch: llama, home: '/nonexistent' }), {
+  assert.equal((await detectRuntime({ fetch: llama, home: '/nonexistent', which: () => undefined })).kind, 'lite');
+  assert.deepEqual(await detectRuntime({ endpoint: 'http://127.0.0.1:8080', fetch: llama, home: '/nonexistent' }), {
     kind: 'llama-server',
     url: 'http://127.0.0.1:8080',
     model: 'hermes-local',
@@ -326,11 +328,66 @@ test('a running Ollama or OpenAI-compatible server is reused; a remote endpoint 
   assert.equal(asked, false, 'repo text never leaves the machine: a remote URL is not even asked');
 });
 
+test('automatic runtime selection finds Qwen3.5-4B without substituting Qwen3 or other sizes', async () => {
+  const tagList = ['qwen3:4b', 'qwen3.5:9b', 'qwen3.5:4b-cloud', 'qwen3.5:4b-q4_K_M'];
+  const fetcher: typeof fetch = async (url, request) => {
+    if (String(url).endsWith('/api/tags')) return Response.json({ models: tagList.map((name) => ({ name })) });
+    if (String(url).endsWith('/api/show')) {
+      assert.deepEqual(JSON.parse(String(request?.body)), { model: 'qwen3.5:4b-q4_K_M' });
+      return Response.json({ capabilities: ['completion', 'tools'] });
+    }
+    if (String(url).endsWith('/v1/models'))
+      return Response.json({ data: [{ id: 'Qwen3-4B-Q4_K_M.gguf' }, { id: '/models/Qwen3.5-4B-Q4_K_M.gguf' }] });
+    return nothingRunning(url);
+  };
+  const options = { fetch: fetcher, home: '/nonexistent', which: () => undefined };
+  const pulled = await detectRuntime(options);
+  assert.equal(pulled.model, 'qwen3.5:4b-q4_K_M');
+  assert.equal(pulled.tools, true);
+  assert.equal(pulled.catalog?.template?.enable_thinking, false);
+
+  tagList.pop();
+  const served = await detectRuntime(options);
+  assert.equal(served.kind, 'llama-server');
+  assert.equal(served.model, '/models/Qwen3.5-4B-Q4_K_M.gguf');
+  assert.equal(served.catalog?.id, 'qwen3.5-4b');
+});
+
+test('the local-agent chat and quick fallback request non-thinking Ollama responses', async () => {
+  const model = 'qwen3.5:4b',
+    originalFetch = globalThis.fetch;
+  const calls: unknown[] = [];
+  globalThis.fetch = async (url, init) => {
+    const location = String(url);
+    if (location.endsWith('/api/tags')) return Response.json({ models: [{ name: model }] });
+    if (location.endsWith('/api/show')) return Response.json({ capabilities: ['completion', 'tools'] });
+    assert.ok(location.endsWith('/api/chat'));
+    calls.push(JSON.parse(String(init?.body)).think);
+    return Response.json({ message: { content: 'A local answer' }, model });
+  };
+  try {
+    const url = 'http://127.0.0.1:11434';
+    const runtime = { kind: 'ollama' as const, model, catalog: MODELS['qwen3.5-4b'] };
+    const chat = chatFor(runtime, url);
+    const input = {
+      messages: [{ role: 'user' as const, content: 'Summarize this step' }],
+      temperature: 0,
+      signal: new AbortController().signal,
+      timeout: 1000,
+    };
+    assert.equal((await chat(input)).content, 'A local answer');
+    assert.equal((await fallbackFor(runtime, url, chat)(input)).content, 'A local answer');
+    assert.deepEqual(calls, [false, false]);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test('watcher settings default on, honor explicit opt-out, and are clamped', () => {
   assert.deepEqual(watchSettings(), {
     enabled: true,
     showActivity: true,
-    model: 'qwen3-4b',
+    model: 'qwen3.5-4b',
     endpoint: 'auto',
     mutationN: 5,
     mutantCap: 40,
@@ -339,4 +396,44 @@ test('watcher settings default on, honor explicit opt-out, and are clamped', () 
   assert.equal(watchSettings({ maxSteps: 99, mutationN: 0, enabled: 'yes' }).maxSteps, 8);
   assert.equal(watchSettings({ mutationN: 0 }).mutationN, 5);
   assert.equal(watchSettings({ enabled: false }).enabled, false);
+});
+
+test('short summaries can page weights on a low-memory Mac and release the server when finished', async () => {
+  const catalog = MODELS['qwen3.5-4b'];
+  const runtime = {
+    kind: 'bundled' as const,
+    catalog,
+    memory: catalog.memory,
+    binary: '/bin/llama',
+    modelPath: '/m.gguf',
+  };
+  const { calls, spawn } = spawnSpy();
+  let pressure = 4;
+  let free = 2.7e9;
+  const agent = new AgentRuntime(watchSettings(), {
+    detect: async () => runtime,
+    spawn,
+    fetch: async () => new Response('{}'),
+    probe: probe({ platform: 'darwin', memoryPressure: async () => pressure, freemem: () => free }),
+  });
+  try {
+    assert.equal((await agent.acquire('summary')).kind, 'deferred');
+    pressure = 2;
+    assert.equal((await agent.acquire()).kind, 'deferred');
+    free = 0.5e9;
+    assert.equal((await agent.acquire('summary')).kind, 'deferred');
+    assert.equal(calls.length, 0);
+    free = 2.7e9;
+    const job = await agent.acquire('summary');
+    assert.equal(job.kind, 'model');
+    assert.ok(calls[0]?.args.includes('--no-warmup'));
+    assert.equal((await agent.acquire('summary')).kind, 'deferred', 'one temporary model at a time');
+    if (job.kind === 'model') job.release?.();
+    free = 8e9;
+    assert.equal((await agent.acquire()).kind, 'model');
+    assert.equal(calls.length, 2);
+    assert.ok(!calls[1]?.args.includes('--no-warmup'));
+  } finally {
+    agent.stop();
+  }
 });

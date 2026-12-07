@@ -55,6 +55,22 @@ test('a branch against main: its commits, new and edited functions with the comm
     const refs = await listRefs(root);
     assert.equal(refs.current, 'feature/discount'); assert.equal(refs.base, 'main');
     assert.deepEqual(refs.refs.filter(ref => ref.kind === 'local').map(ref => ref.name).sort(), ['feature/discount', 'main']);
+    // Each with its tip and the commits it has that the base lacks (and the other way round).
+    const of = (list, name) => list.refs.find(ref => ref.name === name);
+    assert.match(of(refs, 'feature/discount').sha, /^[0-9a-f]{40}$/);
+    assert.deepEqual([of(refs, 'feature/discount').ahead, of(refs, 'feature/discount').behind], [2, 0]);
+    assert.deepEqual([of(refs, 'main').ahead, of(refs, 'main').behind], [0, 0]);
+    const against = await listRefs(root, { against: 'feature/discount' });
+    assert.equal(against.against, 'feature/discount');
+    assert.deepEqual([of(against, 'main').ahead, of(against, 'main').behind], [0, 2], 'counted against the base you chose');
+    assert.equal((await listRefs(root, { against: '--all' })).against, undefined, 'not a branch name: the default base');
+    // The base moves on: the comparison says by how much.
+    assert.equal(changes.behind, 0);
+    git('checkout', '-q', '--', 'coupons.py');
+    git('checkout', '-q', 'main');
+    fs.writeFileSync(path.join(root, 'notes.py'), 'def note():\n    return 1\n');
+    git('add', '.'); git('commit', '-qm', 'A note on main');
+    assert.equal((await branchChanges(root, { ref: 'feature/discount', base: 'main', indexer, current: await currentBranch(root) })).behind, 1);
     await assert.rejects(branchChanges(root, { ref: '--output=x', base: 'main', indexer }), /Pick a branch/);
   } finally { cleanup(); }
 });

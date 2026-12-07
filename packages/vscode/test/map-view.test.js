@@ -127,9 +127,9 @@ async function bigMap({ webState, mapView, rev = 1, parts = [{ id: 'p', name: 'P
   const foOf = id => root.querySelectorAll('.st-box').find(node => node.dataset.drag === id);
   // Expand all's extras for the part.
   const expand = () => view.receive({ type: 'map/expand', req: 99999, part: 'p', rev, on: true, partCalls: { 'f3.py#fn9': ['f3.py#fn10'], 'f3.py#fn10': ['f3.py#fn11'] }, partBuiltFrom: { 'f1.py#Model': ['Layer'] },
-    partData: [{ id: 'd1', label: 'Brief', pattern: 'brief.md', where: 'research/', reads: ['f0.py#fn1'], writes: [] }, { id: 'd2', label: 'Topics', pattern: 'topics.json', where: 'research/', reads: [], writes: ['f2.py#fn3'] }] });
+    partData: [{ id: 'd1', label: 'Terms', pattern: 'terms.md', where: 'billing/', reads: ['f0.py#fn1'], writes: [] }, { id: 'd2', label: 'Invoices', pattern: 'invoices.json', where: 'billing/', reads: [], writes: ['f2.py#fn3'] }] });
   // The part's input and output files (map/assets), shown at every level.
-  const assets = () => view.receive({ type: 'map/assets', req: 99999, part: 'p', rev, assets: [{ id: 'd1', label: 'Brief', pattern: 'brief.md', where: 'research/', reads: ['f0.py#fn1', 'f4.py#fn2'], writes: [] }, { id: 'd2', label: 'Topics', pattern: 'topics.json', where: 'research/', reads: [], writes: ['f2.py#fn3'] }] });
+  const assets = () => view.receive({ type: 'map/assets', req: 99999, part: 'p', rev, assets: [{ id: 'd1', label: 'Terms', pattern: 'terms.md', where: 'billing/', reads: ['f0.py#fn1', 'f4.py#fn2'], writes: [] }, { id: 'd2', label: 'Invoices', pattern: 'invoices.json', where: 'billing/', reads: [], writes: ['f2.py#fn3'] }] });
   return { root, view, canvas, world, times, tick, zoomTo, current: view_, frameAt, posts, expand, assets, rows, stages, stagePanel, boxOf, foOf, done: () => { delete global.requestAnimationFrame; } };
 }
 
@@ -451,7 +451,7 @@ test('input and output files show at every level: beside the stage cards, linked
     const input = map.root.querySelectorAll('.st-box').find(node => node.dataset.drag === 'data:d1'), output = map.root.querySelectorAll('.st-box').find(node => node.dataset.drag === 'data:d2');
     assert.ok(+input.getAttribute('x') < map.frameAt('s0').x, 'inputs on the left');
     assert.ok(+output.getAttribute('x') > map.frameAt('s2').x, 'outputs on the right');
-    // Click the brief: the stages that read it stay, the rest fade.
+    // Click the terms: the stages that read it stay, the rest fade.
     map.root.dispatch('click', { target: input.children[0] });
     await map.tick();
     const faded = map.root.querySelectorAll('.st-map-cell').filter(cell => cell.classList.contains('nohit')).map(cell => cell.children[0].dataset.id).sort();
@@ -499,14 +499,14 @@ test('Expand all: every stage open, fitted to the width from the top; Back to st
 });
 
 test('Workflows canvas above the stages: draggable cards, links and shared code, search counts; a click opens one', async () => {
-  const map = await bigMap({ parts: [{ id: 'p', name: 'Research' }, { id: 'q', name: 'Publish' }, { id: 'r', name: 'Report' }] });
+  const map = await bigMap({ parts: [{ id: 'p', name: 'Billing' }, { id: 'q', name: 'Publish' }, { id: 'r', name: 'Report' }] });
   try {
     assert.ok(map.posts.some(message => message.type === 'map/parts'), 'asks for the workflows');
     map.view.receive({ type: 'map/parts', req: 99999, rev: 1,
-      parts: [{ id: 'p', name: 'Research', summary: 'Finds topics.', files: 4, stages: [{ id: 's0', name: 'Set up' }, { id: 's1', name: 'Propose' }], behaviors: { ai: 3 } },
+      parts: [{ id: 'p', name: 'Billing', summary: 'Finds invoices.', files: 4, stages: [{ id: 's0', name: 'Set up' }, { id: 's1', name: 'Propose' }], behaviors: { ai: 3 } },
         { id: 'q', name: 'Publish', summary: 'Writes posts.', files: 2, pending: 2, stages: [{ id: 't0', name: 'Draft' }], behaviors: {} },
         { id: 'r', name: 'Report', summary: 'Sums up.', files: 1, stages: [{ id: 'u0', name: 'Count' }], behaviors: {} }],
-      links: [{ from: 'p', to: 'q', label: 'hands topics to' }], codeLinks: [{ from: 'r', to: 'p' }],
+      links: [{ from: 'p', to: 'q', label: 'hands invoices to' }], codeLinks: [{ from: 'r', to: 'p' }],
       shared: [{ id: 'code:lib', folder: 'lib', name: 'lib', files: 3, about: '', usedBy: ['p', 'q'] }] });
     await map.tick();
     assert.equal(map.root.querySelectorAll('.st-part-card').length, 3, 'every workflow');
@@ -543,13 +543,13 @@ test('a file\'s journey: what reads it, what that hands on, the files written an
     map.assets();
     map.view.receive({ type: 'map/calls', req: 99999, part: 'p', rev: 1, calls: { 'f0.py#fn1': ['f0.py#fn2'], 'f2.py#fn0': ['f2.py#fn3'] } });
     await map.tick();
-    const brief = map.root.querySelectorAll('.st-box').find(node => node.dataset.drag === 'data:d1');
-    map.root.dispatch('click', { target: brief.children[0] });
+    const terms = map.root.querySelectorAll('.st-box').find(node => node.dataset.drag === 'data:d1');
+    map.root.dispatch('click', { target: terms.children[0] });
     await map.tick();
     const panel = map.root.querySelector('.st-journey');
     assert.ok(panel, 'the journey panel');
     const stages = panel.querySelectorAll('.st-journey-stage').map(node => node.dataset.id);
-    assert.deepEqual(stages, ['s0', 's4'], 'the stages that read the brief, in order');
+    assert.deepEqual(stages, ['s0', 's4'], 'the stages that read the terms, in order');
     const listed = () => map.root.querySelector('.st-journey').querySelectorAll('.st-journey-step').map(node => node.dataset.stage + ':' + node.dataset.position);
     assert.ok(listed().includes('s0:1') && !listed().includes('s0:2'), 'the reader first; what it calls folded');
     map.root.dispatch('click', { target: map.root.querySelectorAll('button').find(node => node.dataset.act === 'mapJourneyMore' && node.dataset.id === 's0') });

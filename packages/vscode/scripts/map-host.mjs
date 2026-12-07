@@ -1,7 +1,13 @@
 #!/usr/bin/env node
 // Yamori's Your System map in a browser, for any project folder, run from this checkout's code.
 //
-//   node map-host.mjs [folder] [--port 4820] [--theme dark|light|hc] [--editor code|cursor] [--cache <dir>]
+//   node map-host.mjs [folder] [--port 4820] [--theme dark|light|hc] [--editor code|cursor] [--cache <dir>] [--agents] [--new]
+// One host per project folder: a second start for a folder already open prints that host's
+// address and exits (--new starts another anyway).
+//
+// --agents reads this machine's Claude Code and Codex session logs for the folder (as Turn
+// on does in VS Code; YAMORI_AGENT_LOG_DIR points it at other logs) and shows their work on
+// the map. While its agents panel is open, your Claude Code CLI puts each session in plain words.
 //
 // It uses the same data as Yamori in VS Code for that folder: the map in
 // <folder>/.yamori/yamori.db, and pseudocode, notes and plans in VS Code's Yamori cache
@@ -9,7 +15,7 @@
 // files. Model calls go through your Claude Code CLI, as in VS Code: only when you click
 // Describe, Update or ask for a plan step's pseudocode, and the background map updates
 // after a change. The page is served on this machine only (127.0.0.1).
-import { execFile, spawn } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -29,10 +35,12 @@ for (let index = 0; index < rest.length; index++) {
   const arg = rest[index];
   if (arg === '-h' || arg === '--help') {
     console.log(
-      'node map-host.mjs [folder] [--port 4820] [--theme dark|light|hc] [--editor code|cursor] [--cache <dir>]',
+      'node map-host.mjs [folder] [--port 4820] [--theme dark|light|hc] [--editor code|cursor] [--cache <dir>] [--agents] [--new]',
     );
     process.exit(0);
-  } else if (arg.startsWith('--')) args[arg.slice(2)] = rest[++index];
+  } else if (arg === '--agents') args.agents = true;
+  else if (arg === '--new') args.new = true;
+  else if (arg.startsWith('--')) args[arg.slice(2)] = rest[++index];
   else args.folder = arg;
 }
 let root;
@@ -43,6 +51,17 @@ try {
   console.error(`yamori map: ${args.folder || process.cwd()} is not a folder.`);
   process.exit(1);
 }
+// One Yamori per project: this folder may be open already.
+const single = coreReq('./src/host/single.ts');
+if (!args.new) {
+  const other = await single.runningHost(root);
+  if (other) {
+    console.log(
+      `Yamori is already open for ${path.basename(root)}: ${other.url} (pid ${other.pid}). Use that one, or pass --new for another.`,
+    );
+    process.exit(0);
+  }
+}
 
 // Started by `yamori serve`: stop when it stops (its channel closes, even when killed).
 if (process.send) process.on('disconnect', () => process.exit(0));
@@ -50,6 +69,9 @@ if (process.send) process.on('disconnect', () => process.exit(0));
 const project = coreReq('./src/project/graph.cjs');
 const engine = coreReq('./src/engine/engine.cjs');
 const { createStages } = coreReq('./src/stages/controller.ts');
+const { saveWalkthrough } = coreReq('./src/stages/walkthrough.ts');
+const { createRegistry } = coreReq('./src/provider/registry.ts');
+const { configuredPath } = coreReq('./src/provider/locate.ts');
 
 // --- where the folder's pseudocode, notes and plans are ---
 const vscodeCache = (() => {
@@ -120,6 +142,66 @@ async function changePlan(change) {
   if (next !== undefined) entry.plans = next;
   screen.planChanged(entry);
 }
+const walkthroughProviders = createRegistry({ root });
+// A browser does not have an editor API. Use a VS Code-compatible launcher
+// from PATH or its standard installation, unless the host named a command.
+function editorCommand() {
+  const choices = args.editor ? [args.editor] : ['code', 'cursor', 'codium'];
+  const pathDirs = (process.env.PATH || '').split(path.delimiter).filter(Boolean);
+  const apps = { code: 'Visual Studio Code', cursor: 'Cursor', codium: 'VSCodium' };
+  for (const command of choices) {
+    const withPath = path.isAbsolute(command) || command.includes('/') || command.includes(path.sep);
+    const executable = process.platform === 'win32' && !/\.exe$/i.test(command) ? command + '.exe' : command;
+    const standalone = withPath ? [path.resolve(command)] : pathDirs.map((dir) => path.join(dir, executable));
+    const name = apps[command];
+    if (name && process.platform === 'darwin') {
+      for (const dir of ['/Applications', path.join(os.homedir(), 'Applications')]) {
+        standalone.push(path.join(dir, name + '.app', 'Contents', 'Resources', 'app', 'bin', command));
+      }
+    }
+    if (name && process.platform === 'win32') {
+      for (const dir of [
+        process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, 'Programs'),
+        process.env.ProgramFiles,
+      ].filter(Boolean)) {
+        const exe = command === 'code' ? 'Code.exe' : name + '.exe';
+        standalone.push(path.join(dir, name === 'Visual Studio Code' ? 'Microsoft VS Code' : name, exe));
+      }
+    }
+    for (const binary of standalone) {
+      try {
+        fs.accessSync(binary, fs.constants.X_OK);
+        if (fs.statSync(binary).isFile()) return binary;
+      } catch {
+        /* Try the next standard installation. */
+      }
+    }
+  }
+  throw new Error(
+    args.editor
+      ? `Couldn’t find the editor command “${args.editor}”.`
+      : 'No code editor was found. Start the map with --editor and the path to your editor command.',
+  );
+}
+async function revealSource(file, line, isReferenceAsset = false) {
+  const absolute = await fs.promises.realpath(path.resolve(root, file));
+  const rel = path.relative(root, absolute);
+  if (
+    !rel ||
+    rel === '..' ||
+    rel.startsWith('..' + path.sep) ||
+    path.isAbsolute(rel) ||
+    (!isReferenceAsset && !entry.graph.files[file])
+  )
+    throw new Error('That source file is outside the current map.');
+  const binary = editorCommand();
+  await new Promise((resolve, reject) =>
+    execFile(binary, ['--goto', `${absolute}:${Number(line) || 1}`], { timeout: 12000, windowsHide: true }, (error) => {
+      if (error) reject(new Error('The editor couldn’t open this file. Check that the editor command can launch.'));
+      else resolve();
+    }),
+  );
+}
 const map = {
   entryFor: async () => entry,
   entryForFile: async () => entry,
@@ -131,6 +213,7 @@ const map = {
     return value;
   },
   readSource: async (_e, rel) => fs.readFileSync(path.join(root, rel), 'utf8'),
+  readConnectionsSource: async (_e, rel) => project.readInside(root, rel),
   fileUri: (_e, rel) => ({ scheme: 'file', fsPath: path.join(root, rel) }),
   isDirty: () => false,
   gitHead: async () => (await git('rev-parse', 'HEAD')) || undefined,
@@ -145,14 +228,11 @@ const map = {
     new Promise((resolve) =>
       execFile('git', ['-C', root, 'merge-base', '--is-ancestor', older, newer], (error) => resolve(!error)),
     ),
-  // Code links open in your editor when you pass --editor (code, cursor, …).
-  reveal: async (_e, file, line) => {
-    if (!args.editor)
-      return notice(`Open ${file}:${line} in your editor (start with --editor code to do it from here).`);
-    spawn(args.editor, ['-g', `${path.join(root, file)}:${line || 1}`], { stdio: 'ignore', detached: true }).unref();
-  },
+  reveal: (_e, file, line) => revealSource(file, line),
+  openReferenceAsset: (_e, file) => revealSource(file, 1, true),
   openDiff: async () => notice('Diffs open in VS Code.'),
   openProposed: async () => notice('Proposed code opens in VS Code.'),
+  canApplySteer: false,
   writeSource: async () => {
     throw new Error('This browser map does not edit files. Apply the change in VS Code or with your agent.');
   },
@@ -160,6 +240,24 @@ const map = {
   openPlan: async () => notice('The Plan tab is in VS Code.'),
   openFlow: async (_e, rel) => {
     void describe(rel);
+  },
+  agentProviderPath: (provider) => configuredPath(provider).path,
+  editorWatcherOnly: true,
+  // The browser may use an isolated map store. Report the editor's default model store.
+  localAgentHome: path.join(os.homedir(), '.yamori'),
+  localAgentConfigFile: path.join(os.homedir(), '.yamori', 'config.json'),
+  walkthroughConnection: async (tier, { inspect = false } = {}) => {
+    const { config, provider } = await walkthroughProviders.resolve();
+    const status = await provider.status();
+    if (!status.loggedIn && !inspect) throw new Error(`Sign in to ${provider.displayName}, then try again.`);
+    const main = { ...config, cliPath: status.path || '' };
+    const fast = tier === 'cheap' ? await engine.fastModel(config.provider, main.cliPath, 'auto') : undefined;
+    return { ...main, ...fast };
+  },
+  saveWalkthrough: async (_entry, rel, walkthrough, ms) => {
+    await remember();
+    entry.explanations = await saveWalkthrough(store.dir, rel, walkthrough);
+    note('described step', rel, walkthrough.title, `${ms} ms`);
   },
   connection: async (tier) => {
     const main = { provider: 'claude', cliPath: await claude(), model: '' };
@@ -386,12 +484,17 @@ const ui = {
   openFile: async () => {},
   openExternal: async () => false,
 };
+let agents;
 const screen = createStages({
   ui,
   trust: { isTrusted: () => true },
   map,
   setting: (name, fallback) => settings[name] ?? fallback,
   gitOperationInProgress: gitBusy,
+  // The map's agentView/* requests (the timeline, the rules, and with --agents the agent view).
+  onAgents: (_entry, value) => agents?.request(value),
+  // Yamori history's disk use and Delete, in the Agent settings panel.
+  history: { usage: () => agents?.historyUsage(), remove: () => agents?.historyDelete() },
 });
 screen.attach(entry, {
   postMessage: async (message) => {
@@ -400,6 +503,48 @@ screen.attach(entry, {
   },
 });
 await screen.show(entry).catch((error) => console.error('The map did not open:', error?.message || error));
+
+// --- the agents on the map: core's agentwatch/link.ts, as in VS Code ---
+// The timeline and the rules always; with --agents, this repo's agent sessions too (the agent
+// view). The browser opens no terminal and cannot type into a running agent: Send gives the
+// command to run (resume) or makes Redo's copy and gives its command; Copy happens in the page;
+// a full diff shows in place.
+{
+  const { agentLink } = coreReq('./src/agentwatch/link.ts');
+  let watch, store;
+  if (args.agents) {
+    const { AgentWatch } = coreReq('./src/agentwatch/service.ts');
+    const { History } = coreReq('./src/history/capture.ts');
+    const { HistoryObserver } = coreReq('./src/history/observer.ts');
+    // Yamori history: a snapshot of the folder per agent turn, in ~/.yamori/history (never the repo).
+    store = new History(root);
+    // YAMORI_AGENT_BACKFILL_DAYS: how far back the logs are read (VS Code's yamori.agentWatch.backfillDays).
+    const backfillDays = Number(process.env.YAMORI_AGENT_BACKFILL_DAYS) || undefined;
+    watch = new AgentWatch({
+      root,
+      history: new HistoryObserver(store, { log: (message) => console.error(message) }),
+      ...(backfillDays ? { backfillDays } : {}),
+      log: (message) => console.error(message),
+    });
+  }
+  agents = agentLink({
+    root,
+    entry: () => entry,
+    map: screen,
+    ...(watch ? { watch, history: store } : {}),
+    cli: (agent) => engine.findCLI(agent, configuredPath(agent).path).catch(() => undefined),
+    log: (message) => console.error(message),
+  });
+  if (watch) {
+    watch.onEvent((event) => {
+      if (event.type !== 'events' || !event.backfill) agents.post();
+    });
+    await watch.start().then(
+      () => agents.post(),
+      (error) => console.error('Agent logs could not be read:', error?.message || error),
+    );
+  }
+}
 
 // Saves and outside edits reach the map, as VS Code's file watcher does.
 const SKIP = new Set(['node_modules', 'venv', 'env', 'dist', 'build', 'out', 'vendor', 'coverage', '__pycache__']);
@@ -489,6 +634,9 @@ const server = http.createServer(async (req, res) => {
     req.on('close', () => clients.delete(res));
     return;
   }
+  // Who this host is (a second start for the same folder checks it before opening this one).
+  if (url.pathname === '/whoami')
+    return res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ root, pid: process.pid }));
   if (url.pathname !== '/') return res.writeHead(404).end();
   res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }).end(page(url));
 });
@@ -501,6 +649,12 @@ server.on('error', (error) => {
   }
 });
 server.on('listening', () => {
+  // This folder's host now (unless --new: then the first one stays the one recorded).
+  if (!args.new) {
+    single.claimHost({ pid: process.pid, port, url: `http://localhost:${port}/`, root, startedAt: Date.now() });
+    process.on('exit', () => single.releaseHost(root));
+    for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => process.exit(0));
+  }
   console.log(`Yamori map for ${path.basename(root)}: http://localhost:${port}/`);
   console.log(`Data: ${path.join(root, '.yamori')} and ${store.dir}`);
 });

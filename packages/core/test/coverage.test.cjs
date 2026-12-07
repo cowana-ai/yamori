@@ -52,7 +52,7 @@ test('mapping: branches the plan leaves out are placed by one more call, in an e
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'yamori-cover-')), root = path.join(temp, 'repo');
   try {
     fs.mkdirSync(path.join(root, 'tools'), { recursive: true });
-    const tools = ['plan_month', 'propose_topics', 'save_briefs', 'scrape_pages', 'write_research', 'outline_video'];
+    const tools = ['plan_month', 'propose_invoices', 'save_terms', 'scrape_pages', 'write_statement', 'outline_report'];
     fs.writeFileSync(path.join(root, 'server.py'), ['from tools.all import ' + tools.join(', '), '', 'def register(mcp):', ...tools.map(name => '    mcp.tool(' + name + ')'), '    return mcp', '', 'def main():', '    mcp = object()', '    register(mcp)', '    return mcp', ''].join('\n'));
     fs.writeFileSync(path.join(root, 'tools', 'all.py'), tools.map(name => ['def ' + name + '(x):', '    """Does ' + name.replace('_', ' ') + '."""', '    y = x + 1', '    return y', ''].join('\n')).join('\n'));
     const graph = await project.scanFolder(root, undefined, new project.Indexer());
@@ -61,14 +61,14 @@ test('mapping: branches the plan leaves out are placed by one more call, in an e
     const request = async ({ prompt, schema }) => {
       asked.push(schema.properties.placements ? 'gaps' : schema.properties.stages ? 'plan' : 'steps');
       if (schema.properties.placements) {
-        assert.match(prompt, /MISSING/); assert.match(prompt, /write_research/); assert.match(prompt, /outline_video/);
+        assert.match(prompt, /MISSING/); assert.match(prompt, /write_statement/); assert.match(prompt, /outline_report/);
         return { raw: JSON.stringify({ placements: [
           { stage: 'gather', name: 'Gather', gist: '', input: '', output: '', after: '', steps: [{ file: 'tools/all.py', symbol: 'scrape_pages' }] },
-          { stage: 'write-up', name: 'Write it up', gist: 'Turn the research into a file and an outline.', input: 'research', output: 'outline', after: 'gather', steps: [{ file: 'tools/all.py', symbol: 'write_research' }, { file: 'tools/all.py', symbol: 'outline_video' }] }] }) };
+          { stage: 'write-up', name: 'Write it up', gist: 'Turn the statement into a file and an outline.', input: 'billing', output: 'outline', after: 'gather', steps: [{ file: 'tools/all.py', symbol: 'write_statement' }, { file: 'tools/all.py', symbol: 'outline_report' }] }] }) };
       }
       if (schema.properties.stages) return { raw: JSON.stringify({ stages: [
-        { id: 'plan', name: 'Plan', gist: 'Plan the month.', input: 'series', output: 'topics', steps: [{ file: 'tools/all.py', symbol: 'plan_month' }, { file: 'tools/all.py', symbol: 'propose_topics' }] },
-        { id: 'gather', name: 'Gather', gist: 'Save briefs.', input: 'topics', output: 'briefs', steps: [{ file: 'tools/all.py', symbol: 'save_briefs' }] }] }) };
+        { id: 'plan', name: 'Plan', gist: 'Plan the month.', input: 'ledger', output: 'invoices', steps: [{ file: 'tools/all.py', symbol: 'plan_month' }, { file: 'tools/all.py', symbol: 'propose_invoices' }] },
+        { id: 'gather', name: 'Gather', gist: 'Save terms.', input: 'invoices', output: 'terms', steps: [{ file: 'tools/all.py', symbol: 'save_terms' }] }] }) };
       const names = [...prompt.matchAll(/"symbol":"(\w+)"/g)].map(match => match[1]);
       return { raw: JSON.stringify({ steps: names.map(symbol => ({ file: 'tools/all.py', symbol, what: 'Does ' + symbol, details: [] })) }) };
     };
@@ -77,14 +77,14 @@ test('mapping: branches the plan leaves out are placed by one more call, in an e
     assert.equal(asked.filter(kind => kind === 'gaps').length, 1, 'one gap call');
     const list = db.stages(result.workflowId);
     assert.deepEqual(list.map(stage => stage.id), ['plan', 'gather', 'write-up'], 'a new stage after the one it follows');
-    assert.deepEqual(db.steps(result.workflowId, 'gather').map(step => step.symbol), ['save_briefs', 'scrape_pages'], 'a missing tool joins an existing stage');
-    assert.deepEqual(db.steps(result.workflowId, 'write-up').map(step => step.symbol), ['write_research', 'outline_video']);
+    assert.deepEqual(db.steps(result.workflowId, 'gather').map(step => step.symbol), ['save_terms', 'scrape_pages'], 'a missing tool joins an existing stage');
+    assert.deepEqual(db.steps(result.workflowId, 'write-up').map(step => step.symbol), ['write_statement', 'outline_report']);
     const stored = JSON.parse(db.meta('coverage:' + result.workflowId));
     assert.equal(stored.percent, 100); assert.deepEqual(stored.gaps, []);
     // Map health reads it; a step removed by hand shows up as a gap there, measured again (no AI).
-    db.setSteps(result.workflowId, 'write-up', db.steps(result.workflowId, 'write-up').filter(step => step.symbol !== 'outline_video'));
+    db.setSteps(result.workflowId, 'write-up', db.steps(result.workflowId, 'write-up').filter(step => step.symbol !== 'outline_report'));
     const measured = await stages.measureCoverage({ db, graph, workflowId: result.workflowId, readText: async rel => fs.readFileSync(path.join(root, rel), 'utf8') });
-    assert.deepEqual(measured.gaps.map(gap => gap.symbol), ['outline_video']);
+    assert.deepEqual(measured.gaps.map(gap => gap.symbol), ['outline_report']);
     const health = mapApi.healthPayload(db, graph, {}, { [result.workflowId]: measured }, db.rev()).parts[0];
     assert.equal(health.coverage.percent, measured.percent); assert.ok(health.score < 100);
     assert.deepEqual(Object.keys(health.scores), ['code', 'fresh', 'pseudocode', 'found', 'described']);

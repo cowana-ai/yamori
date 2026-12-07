@@ -12,6 +12,7 @@ const agentPlanMode = require('../project/native-plans');
 const project = require('yamori/internal/project/graph.cjs');
 const { adoptPlan } = require('yamori/internal/project/session-tools');
 const { mapHTML } = require('../views/guide');
+const { stagesHTML } = require('../views/stages');
 const { text: promptText } = require('yamori/internal/prompts/index');
 const { unknownNames, sourceNames, hiddenEffects } = require('yamori/internal/engine/verify');
 const { LocalCache, CACHE_SCHEMA_VERSION } = require('yamori/internal/storage/cache.cjs');
@@ -20,7 +21,7 @@ const { NODE_RUNTIME_ENV } = require('../constants');
 
 module.exports = function projectMapPanel({ engine, vscode, setting, cliPathFor, connectionOptions, quickModel, openNotebookAt, connectAgents, planComments, APPROVED_PROMPT }) {
   const { CHAT_SCHEMA, implementPlan, disposePlanningSession, planPatchPrompt, parsePlanPatch, PLAN_PATCH_SCHEMA, planPrompt, parsePlan, stepDetailPrompt, parseStepDetail, PLAN_SCHEMA, STEP_DETAIL_SCHEMA, flowPrompt, parseFlow, FLOW_SCHEMA, FLOW_FORMAT_VERSION, providerStatus, clearProviderStatus, isSetupProblem, LEVELS, PROVIDERS, PROMPT_FORMAT_VERSION, hash, listModels, listEfforts, findCLI, cliLaunch, requestStructured, notesPrompt, parseNotes, mapSummaryPrompt, parseMapSummary, NOTES_SCHEMA, MAP_SUMMARY_SCHEMA } = engine;
-  function createProjectMap(context, { openFile, openSetup, api = vscode, indexer = new project.Indexer() } = {}) {
+  function createProjectMap(context, { openFile, openSetup, focusCanvasConnection, decisionRuntime, api = vscode, indexer = new project.Indexer() } = {}) {
     const cache = new LocalCache(require('yamori/internal/paths').cacheDir());
     const maps = new Map(), listeners = new Set();
     const visibleSourceEditors = (api.window.visibleTextEditors || []).filter(editor => editor.document?.uri?.scheme === 'file');
@@ -991,13 +992,37 @@ module.exports = function projectMapPanel({ engine, vscode, setting, cliPathFor,
       if (context.extensionUri && api.Uri.joinPath) panel.iconPath = api.Uri.joinPath(context.extensionUri, 'media', 'yamori.png');
       panel.webview.html = mapHTML(context.globalState.get('readingPalette', 'auto'));
       entry.panel = panel; watch(entry); void refreshGit(entry);
-      stagesHost?.attach(entry, panel.webview);
       // Your agent session starts by itself with the panel, out of the way, so Chat is instant.
       if (setting(api, 'chatInTerminal', true) !== false && setting(api, 'chatAutoStart', true) !== false) void agentSessions?.ensure(entry).then(() => post(entry)).catch(() => {});
-      panel.onDidDispose(() => { stagesHost?.detach(entry); entry.panel = undefined; unwatch(entry); entry.notesController?.abort(); entry.flowController?.abort(); entry.planController?.abort(); entry.search = undefined; entry.flow = undefined; });
+      panel.onDidDispose(() => { entry.panel = undefined; unwatch(entry); entry.notesController?.abort(); entry.flowController?.abort(); entry.planController?.abort(); entry.search = undefined; entry.flow = undefined; });
       panel.webview.onDidReceiveMessage(async message => {
         try { await receive(entry, message); } catch (e) { entry.error = e.message; post(entry); }
       });
+    }
+    // Your System: the map in its own tab, the very page the browser map serves
+    // (views/stages.js), so the two look and work the same. Core's stages controller runs it.
+    function ensureSystemPanel(entry) {
+      // Your agent's get_view says where you are.
+      noteView(entry, { tab: 'Your System' });
+      if (entry.systemPanel) { entry.systemPanel.reveal(entry.systemPanel.viewColumn); return entry.systemPanel; }
+      const panel = api.window.createWebviewPanel('yamoriSystem', 'Your System · ' + path.basename(entry.root.fsPath), { viewColumn: api.ViewColumn.Active ?? api.ViewColumn.One, preserveFocus: false }, { enableScripts: true, retainContextWhenHidden: true, localResourceRoots: [] });
+      if (context.extensionUri && api.Uri.joinPath) panel.iconPath = api.Uri.joinPath(context.extensionUri, 'media', 'yamori.png');
+      panel.webview.html = stagesHTML(context.globalState.get('readingPalette', 'auto'));
+      entry.systemPanel = panel;
+      stagesHost?.attach(entry, panel.webview);
+      panel.onDidDispose(() => { if (entry.systemPanel !== panel) return; entry.systemPanel = undefined; stagesHost?.detach(entry); });
+      panel.onDidChangeViewState?.(() => { if (panel.active) noteView(entry, { tab: 'Your System' }); });
+      panel.webview.onDidReceiveMessage(async message => {
+        // The controller shows its own errors in the map; what escapes it goes to the log.
+        try { if (message?.type === 'stages') await stagesHost?.message(entry, message.message); } catch (error) { console.error('Yamori map:', error?.message || error); }
+      });
+      return panel;
+    }
+    // Opened from the project panel or the reader: the map's own open (core's show) picks
+    // up what changed while it was closed, then shows this tab.
+    async function openSystem(entry) {
+      ensureSystemPanel(entry);
+      await stagesHost?.show(entry);
     }
     async function receive(entry, message) {
       if (['implement', 'handoff'].includes(entry.planBusy?.stage) && typeof message?.type === 'string' && message.type.startsWith('plan') && !['planStop', 'planCopy', 'planExport', 'planSource'].includes(message.type)) return;
@@ -1005,8 +1030,9 @@ module.exports = function projectMapPanel({ engine, vscode, setting, cliPathFor,
       const file = typeof message.id === 'string' && entry.graph?.files[message.id] ? message.id : undefined;
       switch (message.type) {
         case 'ready': post(entry); break;
-        case 'stages': await stagesHost?.message(entry, message.message); break;
-        case 'viewChanged': noteView(entry, { tab: { start: 'Files', map: 'File links', plan: 'Plan', stages: 'Your System' }[message.view] }); break;
+        // Your System opens in its own tab.
+        case 'openSystem': await openSystem(entry); break;
+        case 'viewChanged': noteView(entry, { tab: { start: 'Files', map: 'File links', plan: 'Plan' }[message.view] }); break;
         case 'agentSession': await agentSessions?.open(entry, { prefill: typeof message.prefill === 'string' ? message.prefill : '' }).catch(() => {}); post(entry); break;
         case 'readCurrent': await api.commands.executeCommand?.('yamori.read'); break;
         case 'openFile': if (file) await openFile(fileUri(entry, file)); break;
@@ -1170,6 +1196,10 @@ module.exports = function projectMapPanel({ engine, vscode, setting, cliPathFor,
     let stageBaseProvider, stageProposals, stagesHost, agentSessions, readerOpen;
     const stageSupport = {
       entryFor, entryForFile,
+      async saveWalkthrough(entry, rel, value) {
+        const { saveWalkthrough } = require('yamori/internal/stages/walkthrough');
+        entry.explanations = await saveWalkthrough(entry.store.dir, rel, value);
+      },
       // Background pseudocode updates (stages/controller.ts): the changed blocks of a file,
       // saved like a Read panel save, with block hashes; open views hear about it.
       async saveExplanation(entry, rel, view) {
@@ -1189,8 +1219,8 @@ module.exports = function projectMapPanel({ engine, vscode, setting, cliPathFor,
       openAgentSession: (entry, options) => agentSessions?.open(entry, options),
       agentSessionAlive: entry => !!agentSessions?.alive(entry),
       chatInTerminal: () => setting(api, 'chatInTerminal', true) !== false,
-      // The System tab of this panel.
-      async showStages(entry) { entry.viewRequest = { view: 'stages', token: Date.now() }; ensurePanel(entry); post(entry); },
+      // Your System's own tab (core's show ends here).
+      async showStages(entry) { ensureSystemPanel(entry); },
       rootFor: uri => api.workspace.getWorkspaceFolder?.(uri)?.uri?.fsPath,
       relative: (entry, uri) => relative(entry.root.fsPath, uri.fsPath),
       async ensureGraph(entry) { if (!entry.graph) await scan(entry); if (!entry.graph) throw new Error('This folder could not be mapped.'); return entry; },
@@ -1204,6 +1234,7 @@ module.exports = function projectMapPanel({ engine, vscode, setting, cliPathFor,
       // Notebooks as their code view, the text the indexer's lines refer to.
       async readSource(entry, rel) { return readSource(entry, await fs.realpath(entry.root.fsPath), fileUri(entry, rel), !/\.ipynb$/i.test(rel)); },
       reveal: (entry, rel, line, options) => entry.graph?.files[rel] ? reveal(entry, rel, line, undefined, options) : undefined,
+      openReferenceAsset: (_entry, _rel, real) => api.commands.executeCommand('vscode.open', api.Uri.file(real)),
       sourceColumn: (entry, uri) => sourceColumn(entry, uri),
       // The Plan tab, from the bins map (a planned bin's "Open in Plan").
       openPlan: entry => { entry.viewRequest = { view: 'plan', token: Date.now() }; post(entry); },
@@ -1221,6 +1252,9 @@ module.exports = function projectMapPanel({ engine, vscode, setting, cliPathFor,
         try { return (await fs.readFile(path.join(info.gitDir, ...ref.split('/')), 'utf8')).trim(); }
         catch { return ((await fs.readFile(path.join(info.gitDir, 'packed-refs'), 'utf8').catch(() => '')).split('\n').find(line => line.endsWith(' ' + ref)) || '').split(' ')[0] || undefined; }
       },
+      agentProviderPath: provider => cliPathFor(api, provider),
+      nativeWatchSettings: () => require('../watcher').readSettings(api),
+      focusCanvasConnection, decisionRuntime,
       async connection(tier) {
         const provider = context.globalState.get('provider');
         if (!PROVIDERS[provider]) throw new Error('Set up Claude Code, Codex or Cursor first (Yamori: Set Up AI).');
@@ -1271,12 +1305,13 @@ module.exports = function projectMapPanel({ engine, vscode, setting, cliPathFor,
     };
     return {
       stageSupport, setAgentSessions(value) { agentSessions = value; }, setReaderOpen(check) { readerOpen = check; }, noteRead(uri) { const entry = mappedEntry(uri); if (entry) noteView(entry, { read: { file: relative(entry.root.fsPath, uri.fsPath) } }); },
-      setStages(host) { stagesHost = host; for (const entry of maps.values()) if (entry.panel) host.attach(entry, entry.panel.webview); },
+      setStages(host) { stagesHost = host; for (const entry of maps.values()) if (entry.systemPanel) host.attach(entry, entry.systemPanel.webview); },
       askSelection: (selected, question) => runSelection(selected, question, 'chat'),
       async show(folderUri, focusUri, view = 'start') {
         const root = folderUri || (focusUri && api.workspace.getWorkspaceFolder?.(focusUri)?.uri) || api.workspace.workspaceFolders?.[0]?.uri;
         if (!root) throw new Error('Open a folder or workspace to map its project.');
         const entry = focusUri ? await entryForFile(focusUri) || await entryFor(root) : await entryFor(root);
+        if (view === 'stages') { await openSystem(entry); return entry; }
         // Opened from a file: start in that file's folder with the file highlighted.
         // The webview applies each token once, even if it loads after this post.
         const rel = focusUri && relative(entry.root.fsPath, focusUri.fsPath);
@@ -1285,7 +1320,7 @@ module.exports = function projectMapPanel({ engine, vscode, setting, cliPathFor,
           entry.guideFolder = parts.slice(0, 4).join('/');
           entry.focus = { id: rel, token: Date.now() };
         }
-        entry.viewRequest = { view: ['start', 'map', 'plan', 'stages'].includes(view) ? view : 'start', token: Date.now() };
+        entry.viewRequest = { view: ['start', 'map', 'plan'].includes(view) ? view : 'start', token: Date.now() };
         ensurePanel(entry); post(entry);
         await scan(entry);
         return entry;

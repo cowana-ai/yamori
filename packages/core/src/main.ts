@@ -41,6 +41,12 @@ export async function run(argv: string[]): Promise<void> {
     process.exitCode = hookInstallCommand(argv.slice(2));
     return;
   }
+  // `yamori hook history`: Yamori history's own hooks (installed only with --history).
+  if (command === 'hook' && next === 'history' && !help) {
+    const { historyHookCommand } = await import('./history/hook.ts');
+    process.exitCode = await historyHookCommand();
+    return;
+  }
   if (command === 'hook' && !help) {
     const { hookCommand } = await import('./cli/hook.ts');
     process.exitCode = await hookCommand(argv.slice(1));

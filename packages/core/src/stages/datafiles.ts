@@ -312,7 +312,7 @@ function moduleConstants(texts: any) {
     ...[...String(text || '').matchAll(/^[ \t]+([a-z_][a-z0-9_]*)\s*:\s*(?:Path|str|Optional\[(?:Path|str)\]|Path \| None)\s*=\s*([^\n#]+)/gm)].filter(match => !/^\s*Field\(/.test(match[2]!)).map(match => [match[1], match[2]])
   ];
   // A lowercase field or property only counts when it holds a path: a constant,
-  // a / join, or a file name (not description="The series the topics belong to").
+  // a / join, or a file name (not description="The customer the invoices belong to").
   const pathLike = (value: any) => value.some((token: any) => token.v === '/' || token.v === '__file__' || token.t === 'name' && /^[A-Z][A-Z0-9_]+$/.test(token.v) || token.t === 'str' && (/\//.test(token.v) || FORMATS.test(token.v)));
   for (const text of texts) {
     for (const match of lines(text).map(([name, value]) => [, name, value!.replace(/\s+(#|\/\/).*$/, '').trim()])) {
@@ -341,7 +341,7 @@ function patternRegExp(pattern: any) {
 const LANGS = [[/\.(py|ipynb)$/i, 'python'], [/\.(m?[jt]sx?|cjs)$/i, 'js'], [/\.java$/i, 'java'], [/\.go$/i, 'go'], [/\.rs$/i, 'rust']];
 const langOf = (file: any) => LANGS.find(([pattern]: any) => pattern!.test(String(file || '')))?.[1];
 // Functions that read or write a path they are given: read_file_safe(path) reads
-// {path}, so read_file_safe(root / "profile.md") reads root/profile.md.
+// {path}, so read_file_safe(root / "account.md") reads root/account.md.
 // Returns Map(name → [mode, argument index, format, rest]).
 function paramsOf(text: any) {
   const open = text.indexOf('('); if (open < 0) return [];
@@ -424,9 +424,9 @@ function partData({ steps, tree, texts, listFiles }: any) {
   const shown = ranked.filter(item => !vague(item.pattern) || ranked.filter(other => !vague(other.pattern)).length < 4);
   // Real files in the project that fit each pattern, as examples.
   const files = listFiles ? listFiles() : [];
-  // Only a pattern with a fixed name in it (series.json, brief.md) points at real files.
+  // Only a pattern with a fixed name in it (ledger.json, terms.md) points at real files.
   const fixed = (pattern: any) => pattern.split('/').some((part: any) => /[A-Za-z0-9]/.test(part.replace(/\{[^}]*\}|\*|…/g, '')));
-  // A bare name (profile.md) is only the file at the project root, not any profile.md.
+  // A bare name (account.md) is only the file at the project root, not any account.md.
   const matching = (pattern: any) => !fixed(pattern) ? [] : !pattern.includes('/') ? files.filter((file: any) => file === pattern) : files.filter((file: any) => patternRegExp(pattern.replace(/…/g, '**')).test(file));
   // Files that really exist in the project come first (an audience profile beats a
   // run log written by many steps); then the most used. At most MAX_ITEMS boxes.
@@ -442,7 +442,7 @@ function partData({ steps, tree, texts, listFiles }: any) {
     const all = better.length ? better : matching(item.pattern);
     return { ...item, ...(where ? { where } : {}), ...(better.length ? { examples: better.slice(0, 3), matches: better.length } : {}), label: describe(where || item.pattern, item.format), all };
   });
-  // Two patterns for the same real files (assets/research/profile.md and assets/*/profile.md)
+  // Two patterns for the same real files (assets/billing/account.md and assets/*/account.md)
   // are one box: the most specific name stays, and both lists of steps merge.
   const byFiles = new Map(), out: any = [];
   const specific = (item: any) => ((item.where || item.pattern).match(/[{*…]/g) || []).length;
@@ -462,13 +462,13 @@ function partData({ steps, tree, texts, listFiles }: any) {
 // --- plain words for a pattern ---
 const FORMAT_WORDS: any = { md: 'Markdown', csv: 'CSV', tsv: 'TSV', pdf: 'PDF', json: 'JSON', jsonl: 'JSON lines', yaml: 'YAML', txt: 'text', parquet: 'Parquet', xlsx: 'Excel', docx: 'Word', pkl: 'pickle', npy: 'NumPy', pt: 'model weights', image: 'image', html: 'HTML', sqlite: 'SQLite' };
 const words = (name: any) => name.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' ').trim().toLowerCase();
-// {research_root} → "the research folder"; {month} → "a month folder"; {folder} → "a folder".
+// {billing_root} → "the billing folder"; {month} → "a month folder"; {folder} → "a folder".
 function folderWords(name: any) {
   const base = words(name).replace(/\s*\b(path|dir|directory|root|folder)$/, '').trim();
   if (!base || base === 'folder' || base === 'dir') return 'a folder';
   return (base !== words(name) ? 'the ' : 'a ') + base + ' folder';
 }
-// "Every .md file in a month folder in assets/research" — what a pattern means, for people.
+// "Every .md file in a month folder in assets/billing" — what a pattern means, for people.
 function describe(pattern: any, format: any) {
   const parts = pattern.split('/').filter(Boolean), last = parts.pop() || pattern;
   const kind = FORMAT_WORDS[format] ? FORMAT_WORDS[format] + ' file' : 'file';
@@ -490,13 +490,13 @@ function describe(pattern: any, format: any) {
   return name + (places.length ? ' in ' + places.reverse().map(place => place.text).join(' in ') : '');
 }
 // What a leading {name} stands for, read from real files other patterns matched:
-// {work_path}/topics.json matched assets/research/2026-11/.research/topics.json, so
-// {work_path} is assets/research/*/.research. Several places merge into one (… for the middle).
+// {work_path}/invoices.json matched assets/billing/2026-11/.billing/invoices.json, so
+// {work_path} is assets/billing/*/.billing. Several places merge into one (… for the middle).
 function bindings(items: any) {
   const seen = new Map();
   for (const item of items) {
     const match = /^\{([^}]+)\}\/(.+)$/.exec(item.pattern);
-    // Only a fully named rest (topics.json, .research/x.md) pins the place down.
+    // Only a fully named rest (invoices.json, .billing/x.md) pins the place down.
     if (!match || !item.examples?.length || /[{*…]/.test(match[2]!)) continue;
     const rest = patternBody(match[2]);
     for (const file of item.examples) {
@@ -514,7 +514,7 @@ function bindings(items: any) {
     let head = 0, tail = 0;
     while (values.every((value: any) => value[head] !== undefined && value[head] === values[0][head])) head++;
     while (values.every((value: any) => value.length - tail - 1 > head && value[value.length - tail - 1] === values[0][values[0].length - tail - 1])) tail++;
-    // "assets/…" says less than "the topic folder".
+    // "assets/…" says less than "the invoice folder".
     if (!tail) continue;
     out.set(name, [...values[0].slice(0, head), '…', ...values[0].slice(values[0].length - tail)].join('/'));
   }

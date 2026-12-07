@@ -181,7 +181,7 @@
       },
       {
         "command": "yamori.watcher.setup",
-        "title": "Yamori: Set Up the Local Agent"
+        "title": "Yamori: Set Up On-Device Model"
       },
       {
         "command": "yamori.watcher.draftHere",
@@ -472,26 +472,26 @@
         },
         "yamori.map.bins": {
           "type": "boolean",
-          "default": false,
-          "description": "Your System as zoomable bins: system, job, stage, step, file. Off: the current layered map."
+          "default": true,
+          "description": "Your System as zoomable bins: system, job, stage, step, file. Off: the earlier layered map."
         },
         "yamori.watcher.enabled": {
           "type": "boolean",
           "default": true,
           "scope": "machine",
-          "description": "The local agent: watches saves and commits, keeps the bins map honest (stale marks), and when a local model is set up, drafts cards and queues nudges for your main agent. Code never leaves this machine. Without a model it runs in lite mode."
+          "description": "Yamori's local agent: it watches saves and commits, keeps the bins map honest (stale marks), and with its local model drafts cards and queues nudges for your main agent. It comes with Yamori: the first time Yamori starts in a trusted workspace, its runtime and model download by themselves (about 3 GB, with progress you can cancel). Code never leaves this machine. Off: no local agent and no download."
         },
         "yamori.watcher.showActivity": {
           "type": "boolean",
           "default": true,
           "scope": "machine",
-          "description": "While the local agent works: a status word, a slim activity strip on the map and a pulse on the bin it is reading. Quiet when idle. Has no effect while the watcher is off."
+          "description": "While Yamori works: a status word, a slim activity strip on the map and a pulse on the bin it is reading. Quiet when idle. Has no effect while the watcher is off."
         },
         "yamori.watcher.model": {
           "type": "string",
-          "default": "qwen3-4b",
+          "default": "qwen3.5-4b",
           "scope": "machine",
-          "description": "qwen3-4b (Qwen3-4B Instruct Q4_K_M, 2.5 GB), qwen3-8b (5.0 GB), or the name of your own .gguf in ~/.yamori/models. Downloads only after you agree (Yamori: Set Up the Local Agent)."
+          "description": "qwen3.5-4b (Qwen3.5-4B Q4_K_M, 3.0 GB), qwen3-4b (2.5 GB), qwen3-8b (5.0 GB), or the name of your own .gguf in ~/.yamori/models. Yamori downloads the chosen model by itself the first time (it asks first where the model could not run); Yamori: Set Up On-Device Model asks before downloading."
         },
         "yamori.watcher.endpoint": {
           "type": "string",
@@ -521,7 +521,40 @@
           "minimum": 1,
           "maximum": 16,
           "scope": "machine",
-          "description": "Tool steps per attempt for the local agent."
+          "description": "Tool steps per attempt for Yamori."
+        },
+        "yamori.agentWatch.enabled": {
+          "type": "boolean",
+          "default": false,
+          "scope": "machine",
+          "description": "Read this machine's Claude Code and Codex session logs for every trusted repo you open, to show on the map what your agents changed. Off by default: Yamori asks once per repo instead. Logs are read on this machine; while the agents panel on the map is open, your own AI CLI (the one the map uses) gets the requests and changes of each session to put them in plain words."
+        },
+        "yamori.agentWatch.agents": {
+          "type": "array",
+          "items": { "type": "string", "enum": ["claude", "codex"] },
+          "default": ["claude", "codex"],
+          "uniqueItems": true,
+          "scope": "machine",
+          "description": "Which agents' session logs Yamori reads."
+        },
+        "yamori.agentWatch.backfillDays": {
+          "type": "number",
+          "default": 7,
+          "minimum": 1,
+          "maximum": 30,
+          "scope": "machine",
+          "description": "When Yamori starts reading agent logs, it reads sessions changed in this many days (at most 50 sessions and 200 MB)."
+        },
+        "yamori.agentWatch.historyMode": {
+          "type": "string",
+          "enum": ["shadow", "fast"],
+          "enumDescriptions": [
+            "Snapshots in Yamori's own repo in ~/.yamori/history: nothing is written into your project or its .git.",
+            "Snapshots as refs under refs/yamori/ in your project's own .git, sharing its objects: faster on big repos. git push, --all and --tags leave them out, but git push --mirror and some backup tools copy them."
+          ],
+          "default": "shadow",
+          "scope": "machine",
+          "markdownDescription": "Where Yamori history keeps its snapshots of each agent turn. **Fast** puts them under `refs/yamori/` in the project's own `.git` (never `refs/heads`): `git push`, `--all` and `--tags` leave them out, but **`git push --mirror` and some backup tools would push or copy them**. Fast mode needs the top folder of a main checkout; other folders keep using Yamori's own repo."
         },
         "yamori.map.layered": {
           "type": "boolean",
@@ -571,7 +604,7 @@
     }
   },
   "scripts": {
-    "test": "node --test --test-force-exit \"test/**/*.test.js\"",
+    "test": "node --test --test-force-exit --test-timeout=300000 \"test/**/*.test.js\"",
     "build": "node esbuild.mjs",
     "watch": "node esbuild.mjs --watch",
     "check": "tsc -p jsconfig.json",

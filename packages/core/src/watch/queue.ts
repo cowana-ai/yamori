@@ -19,6 +19,7 @@ import {
 } from '../ai/local-agent.ts';
 import type { ChatMessage, ToolSpec } from '../ai/ollama.ts';
 import { chatOllama, chatOpenAI, requestOllama } from '../ai/ollama.ts';
+import type { GateResult } from './gates.ts';
 import type { Runtime } from './runtime.ts';
 import type { Acquired } from './service.ts';
 import type { WatchStore } from './store.ts';
@@ -27,7 +28,18 @@ import type { ToolHost } from './tools.ts';
 export const MAX_ATTEMPTS = 3;
 // step: a map step's drafted text, worded by the local model (step-text.ts); place: which
 // stage such a step belongs in (place-step.ts).
-export type ItemKind = 'patch' | 'draft' | 'step' | 'place' | 'improve' | 'mst' | 'check' | 'survivors';
+export type ItemKind =
+  | 'patch'
+  | 'draft'
+  | 'step'
+  | 'place'
+  | 'improve'
+  | 'mst'
+  | 'check'
+  | 'survivors'
+  | 'connection'
+  | 'settle'
+  | 'enrich';
 // The status words (§6): words only, hidden when quiet.
 export type ActivityWord = 'Thinking' | 'Reading' | 'Drafting' | 'Checking' | 'Giving up';
 
@@ -95,7 +107,7 @@ export function stepWords(name: string, args: Record<string, unknown>): string {
 }
 
 const answerWord = (kind: ItemKind): ActivityWord =>
-  kind === 'check' || kind === 'survivors' || kind === 'place' ? 'Checking' : 'Drafting';
+  kind === 'check' || kind === 'survivors' || kind === 'place' || kind === 'settle' ? 'Checking' : 'Drafting';
 
 // The chat function for a runtime: Ollama's /api/chat, or OpenAI-compatible /v1.
 export function chatFor(runtime: Runtime, url: string): Chat {
@@ -104,6 +116,7 @@ export function chatFor(runtime: Runtime, url: string): Chat {
       chatOllama({
         base: url,
         model: runtime.model as string,
+        ...(runtime.catalog?.template?.enable_thinking === false ? { think: false } : {}),
         messages: request.messages,
         ...(request.tools?.length ? { tools: request.tools } : {}),
         ...(request.schema ? { schema: request.schema } : {}),
@@ -135,6 +148,7 @@ export function fallbackFor(runtime: Runtime, url: string, chat: Chat): Chat {
       prompt,
       ...(request.schema ? { schema: request.schema } : {}),
       model: runtime.model as string,
+      ...(runtime.catalog?.template?.enable_thinking === false ? { think: false } : {}),
       signal: request.signal,
       temperature: request.temperature,
       timeout: request.timeout,
@@ -164,6 +178,7 @@ export interface QueueDeps {
   // When a closed gate defers the queue, how long until it looks again.
   retryMs?: number;
   onActivity?: (activity: Activity) => void;
+  onDeferred?: (item: WorkItem, gate: GateResult) => void;
   log?: (message: string) => void;
 }
 
@@ -219,6 +234,8 @@ export class AgentQueue {
           break;
         }
         if (acquired.kind === 'deferred') {
+          const waiting = this.items[0];
+          if (waiting) this.deps.onDeferred?.(waiting, acquired.gate);
           this.timer = undefined;
           this.deps.log?.(`local agent waits: ${acquired.gate.detail}`);
           clearTimeout(this.timer);

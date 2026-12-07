@@ -11,16 +11,26 @@ import { type DownloadAsset, type DownloadOptions, downloadChecked } from './dow
 export { ChecksumError } from './download.ts';
 
 export interface CatalogModel extends DownloadAsset {
-  id: 'qwen3-4b' | 'qwen3-8b';
+  id: 'qwen3.5-4b' | 'qwen3-4b' | 'qwen3-8b';
   file: string;
   // Memory the server needs with this model loaded (weights plus context), for the gate.
   memory: number;
-  // Chat template switches the server should pass (Qwen3-8B thinks unless told not to).
+  // Chat template switches for models that think by default.
   template?: Record<string, unknown>;
 }
 
 const GB = 1e9;
 export const MODELS: Record<CatalogModel['id'], CatalogModel> = {
+  'qwen3.5-4b': {
+    id: 'qwen3.5-4b',
+    label: 'Qwen3.5-4B (Q4_K_M)',
+    file: 'Qwen3.5-4B-Q4_K_M.gguf',
+    url: 'https://huggingface.co/ggml-org/Qwen3.5-4B-GGUF/resolve/8d43d974efc48399cb58957ad49c8b26bf5a109c/Qwen3.5-4B-Q4_K_M.gguf',
+    bytes: 3_032_091_584,
+    sha256: '217002fa8008ef4fc6d548353a3aebef055a96e6ff8e0e2c0953ef8254a89c14',
+    memory: 5 * GB,
+    template: { enable_thinking: false },
+  },
   'qwen3-4b': {
     id: 'qwen3-4b',
     label: 'Qwen3-4B Instruct (Q4_K_M)',
@@ -41,7 +51,7 @@ export const MODELS: Record<CatalogModel['id'], CatalogModel> = {
     template: { enable_thinking: false },
   },
 };
-export const DEFAULT_MODEL = 'qwen3-4b';
+export const DEFAULT_MODEL = 'qwen3.5-4b';
 
 export const modelsDir = (home = homeDir()): string => path.join(home, 'models');
 export const catalogModel = (name: string): CatalogModel | undefined =>

@@ -13,7 +13,8 @@ export const PROVIDER_IDS: readonly ProviderId[] = ['claude', 'codex', 'cursor']
 const EFFORTS = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
 const MAX_TEXT = 500;
 
-export type GlobalConfig = UserSettings & { [key: string]: unknown };
+export type LocalAgentDefaults = { model?: string; enabled?: boolean };
+export type GlobalConfig = UserSettings & { localAgent?: LocalAgentDefaults; [key: string]: unknown };
 
 const text = (value: unknown): string | undefined =>
   typeof value === 'string' && value.trim() && value.length <= MAX_TEXT ? value.trim() : undefined;
@@ -51,6 +52,17 @@ export function cleanGlobalConfig(value: unknown): GlobalConfig {
       if (item === 'fallback' || item === 'never') out.sendSource = item;
     } else if (key === 'autoUpdate') {
       if (typeof item === 'boolean') out.autoUpdate = item;
+    } else if (key === 'localAgent') {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+      const fields = item as Record<string, unknown>;
+      const candidate = text(fields.model);
+      const model = candidate && /^[a-z0-9][\w. -]{0,119}$/i.test(candidate) ? candidate : undefined;
+      const enabled = fields.enabled;
+      if (model || typeof enabled === 'boolean')
+        out.localAgent = {
+          ...(model ? { model } : {}),
+          ...(typeof enabled === 'boolean' ? { enabled } : {}),
+        };
     } else out[key] = item;
   }
   return out;

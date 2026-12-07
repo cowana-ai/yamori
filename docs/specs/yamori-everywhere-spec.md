@@ -31,7 +31,7 @@ The official [extension support matrix](https://modelcontextprotocol.io/extensio
 | [Claude Code](https://claude.com/claude-code) | **No** | Text only. Codex and [OpenCode](https://opencode.ai/) are the same. These need `yamori serve`. |
 | [MCP Inspector](https://github.com/modelcontextprotocol/inspector) | Partial | Useful for a first render, not a product claim. |
 
-Re-check the matrix on the day E0 starts. The E0 spike should run in one *real* chat host Chingis already uses: Cursor or Claude Desktop, not Claude Code.
+Re-check the matrix on the day E0 starts. The E0 spike should run in one *real* chat host you already use: Cursor or Claude Desktop, not Claude Code.
 
 ---
 
@@ -142,7 +142,7 @@ Sized for a solo founder. Stop if a milestone's acceptance check fails. E0 is a 
 
 ## 8. Open questions
 
-1. E0 host: Cursor or Claude Desktop? Pick the one Chingis can log into on day one.
+1. E0 host: Cursor or Claude Desktop? Pick the one you can log into on day one.
 2. Should the MCP process auto-bind `yamori serve` for text-only clients (preferred in E5), or only start it when the user runs the command?
 3. Attach `find` / `explain_file` to the map later, focused on the hit's stage, or leave them text-only?
 4. Is a compact inline "card" (part name, stage list, one "open map" control) needed for hosts that clip a full canvas?
