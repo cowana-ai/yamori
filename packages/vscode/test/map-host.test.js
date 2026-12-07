@@ -63,9 +63,11 @@ test("the browser map puts a plan from Claude Code's plan mode on the Plan canva
   host = await startMapHost(repo, {
     args: ['--cache', cache],
     // No AI CLI here: the review is the agent's own words only.
+    // HOME, and USERPROFILE for Windows (where Claude Code keeps its logs).
     env: {
       PATH: process.env.PATH,
       HOME: home,
+      USERPROFILE: home,
       YAMORI_HOME: path.join(home, '.yamori'),
       YAMORI_CLAUDE_PATH: path.join(temp, 'no-cli', 'claude'),
       YAMORI_CODEX_PATH: path.join(temp, 'no-cli', 'codex'),

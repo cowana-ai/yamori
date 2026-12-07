@@ -245,8 +245,10 @@ const map = {
   },
   agentProviderPath: (provider) => configuredPath(provider).path,
   // The browser may use an isolated map store. Report the editor's default model store.
-  localAgentHome: path.join(os.homedir(), '.yamori'),
-  localAgentConfigFile: path.join(os.homedir(), '.yamori', 'config.json'),
+  // Yamori's own home (YAMORI_HOME, else ~/.yamori), as the editor and the CLI read it. Not
+  // os.homedir(): on Windows it ignores HOME, and a test's (or a second) home would be missed.
+  localAgentHome: coreReq('./src/paths.ts').homeDir(),
+  localAgentConfigFile: coreReq('./src/paths.ts').configFile(),
   walkthroughConnection: async (tier, { inspect = false } = {}) => {
     const { config, provider } = await walkthroughProviders.resolve();
     const status = await provider.status();
