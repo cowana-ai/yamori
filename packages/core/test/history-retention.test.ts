@@ -402,37 +402,48 @@ test('history hooks: nothing without a history; then a true "before", one snapsh
 });
 
 test('history hooks install on their own: a plain install never adds them; --history adds PostToolUse and Stop', () => {
-  const home = temp();
-  const settings = path.join(home, '.claude', 'settings.json');
-  fs.mkdirSync(path.dirname(settings), { recursive: true });
-  const mine = { matcher: 'Bash', hooks: [{ type: 'command', command: 'say done' }] };
-  fs.writeFileSync(settings, JSON.stringify({ hooks: { Stop: [mine] } }));
-  hookInstall('claude', { home });
-  const plain = JSON.parse(fs.readFileSync(settings, 'utf8'));
-  assert.ok(!JSON.stringify(plain).includes('hook history'), 'off unless installed');
-  hookInstall('claude', { home, history: true });
-  const on = JSON.parse(fs.readFileSync(settings, 'utf8'));
-  const post = on.hooks.PostToolUse.find((entry: { hooks: { command: string }[] }) =>
-    entry.hooks[0]?.command.endsWith(' hook history'),
-  );
-  assert.equal(post.matcher, 'Edit|Write|MultiEdit|NotebookEdit|Bash');
-  assert.equal(on.hooks.Stop.length, 2);
-  assert.deepEqual(on.hooks.Stop[0], mine);
-  // The grep/read hooks are still there, and a plain install leaves the history ones alone.
-  assert.ok(
-    on.hooks.PostToolUse.some((entry: { hooks: { command: string }[] }) => entry.hooks[0]?.command.endsWith(' hook')),
-  );
-  hookInstall('claude', { home });
-  assert.equal(JSON.parse(fs.readFileSync(settings, 'utf8')).hooks.Stop.length, 2);
-  // --remove with --history takes out only those.
-  hookInstall('claude', { home, history: true, remove: true });
-  const off = JSON.parse(fs.readFileSync(settings, 'utf8'));
-  assert.deepEqual(off.hooks.Stop, [mine]);
-  assert.ok(!JSON.stringify(off).includes('hook history'));
-  assert.ok(off.hooks.PostToolUse.length === 1);
-  // Installing twice changes nothing.
-  assert.deepEqual(
-    withHistoryHooks(withHistoryHooks({}, 'yamori hook history'), 'yamori hook history'),
-    withHistoryHooks({}, 'yamori hook history'),
-  );
+  // The hooks run this copy of yamori (process.argv[1]), as an installed CLI or the extension's
+  // yamori.mjs would; a stand-in under a yamori folder, wherever the checkout is.
+  const was = process.argv[1];
+  const script = path.join(temp(), 'yamori', 'bin.mjs');
+  fs.mkdirSync(path.dirname(script), { recursive: true });
+  fs.writeFileSync(script, '');
+  process.argv[1] = script;
+  try {
+    const home = temp();
+    const settings = path.join(home, '.claude', 'settings.json');
+    fs.mkdirSync(path.dirname(settings), { recursive: true });
+    const mine = { matcher: 'Bash', hooks: [{ type: 'command', command: 'say done' }] };
+    fs.writeFileSync(settings, JSON.stringify({ hooks: { Stop: [mine] } }));
+    hookInstall('claude', { home });
+    const plain = JSON.parse(fs.readFileSync(settings, 'utf8'));
+    assert.ok(!JSON.stringify(plain).includes('hook history'), 'off unless installed');
+    hookInstall('claude', { home, history: true });
+    const on = JSON.parse(fs.readFileSync(settings, 'utf8'));
+    const post = on.hooks.PostToolUse.find((entry: { hooks: { command: string }[] }) =>
+      entry.hooks[0]?.command.endsWith(' hook history'),
+    );
+    assert.equal(post.matcher, 'Edit|Write|MultiEdit|NotebookEdit|Bash');
+    assert.equal(on.hooks.Stop.length, 2);
+    assert.deepEqual(on.hooks.Stop[0], mine);
+    // The grep/read hooks are still there, and a plain install leaves the history ones alone.
+    assert.ok(
+      on.hooks.PostToolUse.some((entry: { hooks: { command: string }[] }) => entry.hooks[0]?.command.endsWith(' hook')),
+    );
+    hookInstall('claude', { home });
+    assert.equal(JSON.parse(fs.readFileSync(settings, 'utf8')).hooks.Stop.length, 2);
+    // --remove with --history takes out only those.
+    hookInstall('claude', { home, history: true, remove: true });
+    const off = JSON.parse(fs.readFileSync(settings, 'utf8'));
+    assert.deepEqual(off.hooks.Stop, [mine]);
+    assert.ok(!JSON.stringify(off).includes('hook history'));
+    assert.ok(off.hooks.PostToolUse.length === 1);
+    // Installing twice changes nothing.
+    assert.deepEqual(
+      withHistoryHooks(withHistoryHooks({}, 'yamori hook history'), 'yamori hook history'),
+      withHistoryHooks({}, 'yamori hook history'),
+    );
+  } finally {
+    process.argv[1] = was ?? '';
+  }
 });
