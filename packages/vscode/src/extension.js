@@ -792,7 +792,7 @@ async function activate(context) {
       });
     }).catch(error => vscode.window.showErrorMessage(error.message));
   }
-  context.subscriptions.push({ async dispose() { const closing = [...readers.values()].map(reader => reader.dispose()); readers.clear(); try { await Promise.all(closing); } finally { await projectMap.dispose(); } } });
+  context.subscriptions.push({ async dispose() { const closing = [...readers.values()].map(reader => reader.dispose()); readers.clear(); try { await Promise.all(closing); } finally { await projectMap.dispose(); require('yamori/internal/stages/db').closeAllStageDbs(); } } });
 }
 
 const sharedIndexer = () => partIndexer ||= new project.Indexer();

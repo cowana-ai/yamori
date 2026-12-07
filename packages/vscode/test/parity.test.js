@@ -127,7 +127,11 @@ test('VS Code and the browser map answer the same requests with the same message
   const home = path.join(temp, 'home');
   await fs.mkdir(home);
   const saved = { ...process.env };
+  // One cleanup, in order: the hosts stop before their folders go (Windows removes no folder a
+  // running host or an open database holds).
+  const stops = [];
   t.after(async () => {
+    for (const stop of stops.reverse()) await stop().catch(() => {});
     for (const key of Object.keys(process.env)) if (!(key in saved)) delete process.env[key];
     Object.assign(process.env, saved);
     await fs.rm(temp, { recursive: true, force: true, maxRetries: 5 }).catch(() => {});
@@ -149,7 +153,7 @@ test('VS Code and the browser map answer the same requests with the same message
   const { closeStageDb, dbPath } = require('yamori/internal/stages/db');
   const proto = await mapped();
   closeStageDb(dbPath(proto.root));
-  t.after(() => proto.cleanup());
+  stops.push(async () => proto.cleanup());
   const roots = { vscode: path.join(temp, 'vscode', 'ledgerly'), browser: path.join(temp, 'browser', 'ledgerly') };
   // The session ended an hour ago.
   const times = (await fs.readFile(LOG, 'utf8')).match(/"timestamp":"[^"]+"/g).map((text) => Date.parse(text.slice(13, -1)));
@@ -162,7 +166,7 @@ test('VS Code and the browser map answer the same requests with the same message
     'agentWatch.enabled': true,
     'watcher.enabled': false,
   });
-  t.after(() => Promise.all(record.context.subscriptions.map((item) => item?.dispose?.())));
+  stops.push(() => Promise.all(record.context.subscriptions.map((item) => item?.dispose?.())));
   await record.commands.get('yamori.map')(record.vscode.Uri.file(roots.vscode));
   // As in use: VS Code reads the agent logs when it starts, before you open the map (the map
   // once dropped what it read then). A slower machine only makes this check weaker.
@@ -187,7 +191,7 @@ test('VS Code and the browser map answer the same requests with the same message
     args: ['--agents', '--cache', path.join(temp, 'cache')],
     env: { PATH: process.env.PATH, ...env },
   });
-  t.after(() => browser.stop());
+  stops.push(() => browser.stop());
   browser.name = 'the browser map';
 
   // The same page: the browser's is VS Code's, plus its bridge to the host (in place of

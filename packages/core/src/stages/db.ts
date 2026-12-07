@@ -617,6 +617,14 @@ function openStageDb(file: any, { source }: { source?: string } = {}) {
   return db;
 }
 function closeStageDb(file: any) { const key = handleKey(file); open.get(key)?.close(); open.delete(key); }
+// Every handle this process holds, for a host that is stopping (the editor's extension): the
+// local agent and the map share them, and Windows will not remove a folder whose file is open.
+function closeAllStageDbs() {
+  for (const db of open.values()) {
+    try { db.close(); } catch { /* Closing anyway. */ }
+  }
+  open.clear();
+}
 // Whether this process already holds the database open (its handle is shared).
 function isOpen(file: any) { return open.has(handleKey(file)); }
 
@@ -627,6 +635,7 @@ export {
   StageDbUnavailable,
   openStageDb,
   closeStageDb,
+  closeAllStageDbs,
   isOpen,
   dbPath,
   available,

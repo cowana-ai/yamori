@@ -292,9 +292,17 @@ async function startMapHost(folder, { args = [], env = {} } = {}) {
     // What the page sends: the map's messages are wrapped as { type: 'stages', message }.
     send: (message) =>
       fetch(`${url}/msg`, { method: 'POST', headers: { 'x-yamori': token }, body: JSON.stringify(message) }),
+    // Ends the host and waits for it to go (at most 5 s): on Windows its folder cannot be
+    // removed while it runs.
     stop() {
       stop.abort();
+      if (child.exitCode !== null || child.signalCode !== null) return Promise.resolve();
+      const gone = new Promise((resolve) => {
+        child.once('exit', resolve);
+        setTimeout(resolve, 5000).unref();
+      });
       child.kill();
+      return gone;
     },
   };
 }
