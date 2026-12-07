@@ -604,7 +604,7 @@
     }
   },
   "scripts": {
-    "test": "node --test --test-force-exit --test-timeout=300000 \"test/**/*.test.js\"",
+    "test": "node --require ./test/helpers/hang-report.js --test --test-force-exit --test-timeout=300000 \"test/**/*.test.js\"",
     "build": "node esbuild.mjs",
     "watch": "node esbuild.mjs --watch",
     "check": "tsc -p jsconfig.json",

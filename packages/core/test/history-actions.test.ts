@@ -187,9 +187,10 @@ test("Redo from here: a detached copy at the snapshot with .worktreeinclude file
   assert.equal(git(copy.path, 'rev-parse', 'HEAD').trim(), before.commit, 'detached at the snapshot');
   assert.throws(() => git(copy.path, 'symbolic-ref', '-q', 'HEAD'));
   assert.match(git(root, 'for-each-ref', '--format=%(refname)', 'refs/yamori/'), /^refs\/yamori\/tmp\/claude-before$/m);
-  // git lists Windows paths with forward slashes.
+  // git lists Windows paths with forward slashes, and may spell the temp folder out in full
+  // (RUNNER~1): the copy's place under Yamori's home is what is compared.
   const slashes = (text: string) => text.replaceAll('\\', '/');
-  assert.ok(slashes(git(root, 'worktree', 'list')).includes(slashes(copy.path)));
+  assert.ok(slashes(git(root, 'worktree', 'list')).includes(slashes(path.relative(home, copy.path))));
   await assert.rejects(history.redo({ commit: before.commit, slug: 'claude-before' }), /already/);
   // Outside git: the shadow repo holds the copy.
   const plain = world({ gitRepo: false });

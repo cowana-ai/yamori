@@ -77,7 +77,11 @@ async function project(proto, root, home, moved) {
   const lines = (await fs.readFile(LOG, 'utf8')).trim().split('\n');
   const log = lines
     .map((line) => {
-      const record = JSON.parse(line.split('"/repo').join(`"${root}`));
+      // The log's /repo paths become this copy's, in the platform's own form (as an agent on
+      // Windows writes them).
+      const record = JSON.parse(line, (_key, value) =>
+        typeof value === 'string' && /^\/repo(\/|$)/.test(value) ? path.join(root, ...value.slice(5).split('/')) : value,
+      );
       if (record.timestamp) record.timestamp = new Date(Date.parse(record.timestamp) + moved).toISOString();
       return JSON.stringify(record);
     })
