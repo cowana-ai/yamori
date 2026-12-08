@@ -959,9 +959,17 @@ function createAgentView({ h, s, el, world, nodes, partName, send, still, frames
     darts.add({ g, file, until: t + (g.seg.s === 'crawl' ? g.seg.d : 0) + DART_READ_MS });
     if (!ticking) frame();
   }
+  // Every gecko at rest (a breath and a blink now and then), none sent to a file and Yamori's
+  // own gecko not out at a job: 10 frames a second look the same as 60 and spare the CPU and
+  // the battery. Anything that moves brings it back to every frame within IDLE_FRAME_MS.
+  // A hidden page draws nothing (requestAnimationFrame waits while it is hidden).
+  const IDLE_FRAME_MS = 100;
+  let drawn = 0;
+  const idle = () => !darts.size && !local.g && [...geckos.values()].every(g => g.seg?.s === 'rest' && !g.next);
   function frame() {
     ticking = false;
     if (!geckos.size && !local.g && !darts.size) return;
+    drawn++;
     const t = clock();
     for (const g of geckos.values()) render(g, t);
     if (local.g) render(local.g, t);
@@ -971,7 +979,10 @@ function createAgentView({ h, s, el, world, nodes, partName, send, still, frames
       else if (t >= item.until) dartGone(item);
       else render(item.g, t);
     }
-    if (!still()) { ticking = true; raf(frame); }
+    if (still()) return;
+    ticking = true;
+    if (idle()) setTimeout(() => raf(frame), IDLE_FRAME_MS);
+    else raf(frame);
   }
   // After each draw of the bins (they are rebuilt), and when T or the payload changes.
   function apply() {
@@ -1010,6 +1021,10 @@ function createAgentView({ h, s, el, world, nodes, partName, send, still, frames
     apply,
     // The local agent's activity: Yamori's gecko walks to its bin and does the job there.
     local: localWork,
+    // How many frames the geckos have been drawn (tests: resting geckos draw 10 a second).
+    get drawn() {
+      return drawn;
+    },
     // Where Yamori's gecko is and what it is doing (tests).
     get localGecko() {
       const g = local.g;
