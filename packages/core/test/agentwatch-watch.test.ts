@@ -11,6 +11,7 @@ import { AgentWatch, type AgentWatchEvent, logId } from '../src/agentwatch/servi
 import { AgentStore, MIGRATIONS, migrate, SCHEMA_VERSION } from '../src/agentwatch/store.ts';
 import { readAppended } from '../src/agentwatch/tail.ts';
 import type { AgentEvent } from '../src/agentwatch/types.ts';
+import { fsWatcher } from '../src/host/watcher.ts';
 import { sqliteDriver } from '../src/stages/sqlite.ts';
 
 const temp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'yamori-aw-'));
@@ -334,13 +335,14 @@ test('live: appended lines become events once, half-written lines wait, backfill
   const file = path.join(w.project, 'live1.jsonl');
   fs.writeFileSync(file, lines(c.prompt(0, 'fix refund'), c.bash(1, 'b1', 'pytest -q')));
   const store = new AgentStore(w.root, w.db);
+  // The timer never fires here: each poll is run by hand and resolves once it has read.
   const watch = new AgentWatch({
     root: w.root,
     dirs: w.dirs,
     store,
     watcher: noWatch,
     worktrees: async () => [w.root],
-    pollMs: 20,
+    pollMs: 60_000,
   });
   const seen: AgentWatchEvent[] = [];
   watch.onEvent((event) => seen.push(event));
@@ -350,13 +352,17 @@ test('live: appended lines become events once, half-written lines wait, backfill
     events().map((event) => [event.backfill, event.added.map((e) => e.kind)]),
     [[true, ['prompt', 'run']]],
   );
+  // A poll before anything changed reads nothing, and never takes the backfill again.
+  await watch.poll();
+  assert.equal(events().length, 1, 'nothing new');
   // The result arrives in two writes: the first ends mid-line.
   const result = c.result(2, 'b1', 'Exit code 1\n1 failed', {}, true);
   fs.appendFileSync(file, result.slice(0, 30));
-  await new Promise((resolve) => setTimeout(resolve, 100));
+  await watch.poll();
   assert.equal(events().length, 1, 'nothing from half a line');
   fs.appendFileSync(file, `${result.slice(30)}\n${c.say(3, 'All tests pass.')}\n`);
-  await until(() => events().length >= 2, 'the rest arrives');
+  await watch.poll();
+  assert.equal(events().length, 2, 'the rest arrives, in one batch');
   const live = events().slice(1);
   assert.ok(live.every((event) => event.backfill === false));
   assert.deepEqual(
@@ -375,7 +381,45 @@ test('live: appended lines become events once, half-written lines wait, backfill
       ['live1:2', 'claim', undefined],
     ],
   );
-  await until(() => watch.sessions()[0]?.state === 'live', 'a log written just now is live');
+  assert.equal(watch.sessions()[0]?.state, 'live', 'a log written just now is live');
+  watch.stop();
+});
+
+test('start: a poll that runs during the backfill leaves its logs to it', async () => {
+  const w = world();
+  const c = claude(w.root, 'race1');
+  fs.writeFileSync(path.join(w.project, 'race1.jsonl'), lines(c.prompt(0, 'old work'), c.say(1, 'done')));
+  const watch = new AgentWatch({
+    root: w.root,
+    dirs: w.dirs,
+    store: new AgentStore(w.root, w.db),
+    watcher: noWatch,
+    worktrees: async () => [w.root],
+    pollMs: 60_000,
+  });
+  // A poll runs once the logs are listed for the backfill, before any is read: what a
+  // short poll interval on a loaded machine does.
+  let polled = false;
+  const listed = LogLocator.prototype.discover;
+  LogLocator.prototype.discover = async function (this: LogLocator) {
+    const found = await listed.call(this);
+    await watch.poll();
+    polled = true;
+    return found;
+  };
+  const seen: AgentWatchEvent[] = [];
+  watch.onEvent((event) => seen.push(event));
+  try {
+    await watch.start();
+  } finally {
+    LogLocator.prototype.discover = listed;
+  }
+  assert.ok(polled, 'the poll ran during the backfill');
+  // Read once, by the backfill, before start() resolved.
+  assert.deepEqual(
+    seen.filter((event) => event.type === 'events').map((event) => [event.backfill, event.added.length]),
+    [[true, 2]],
+  );
   watch.stop();
 });
 
@@ -483,10 +527,21 @@ test('subagent logs belong to their parent session: one row, their events under 
 test('a new log in the folder becomes a session through the folder watch, and redaction runs on store', async () => {
   const w = world();
   const store = new AgentStore(w.root, w.db);
+  // The real folder watch (node:fs.watch); what it reports is noted. The poll never runs
+  // here (60 s), so only the watch can find the new log.
+  const reported: string[] = [];
+  const watcher: typeof fsWatcher = {
+    watch: (dir, options, onChange) =>
+      fsWatcher.watch(dir, options, (paths) => {
+        reported.push(...paths);
+        onChange(paths);
+      }),
+  };
   const watch = new AgentWatch({
     root: w.root,
     dirs: w.dirs,
     store,
+    watcher,
     worktrees: async () => [w.root],
     pollMs: 60_000,
     home: w.base,
@@ -494,15 +549,30 @@ test('a new log in the folder becomes a session through the folder watch, and re
   await watch.start();
   assert.deepEqual(watch.sessions(), []);
   const c = claude(w.root, 'n1');
+  const log = path.join(w.project, 'n1.jsonl');
+  const named = (file: string) => path.basename(file) === 'n1.jsonl';
   fs.writeFileSync(
-    path.join(w.project, 'n1.jsonl'),
+    log,
     lines(
       c.prompt(0, 'deploy with STRIPE_SECRET=live_abc123 please'),
       c.bash(1, 'b', `cat ${path.join(w.root, 'src', 'a.py')}`),
     ),
   );
-  await until(() => watch.sessions().length === 1, 'the new log is found by the watch', 3000);
-  await until(() => watch.events('n1').length === 2, 'its events are read');
+  // A watch can start reporting a moment after it was set up (FSEvents on macOS), and a
+  // loaded machine delivers late: until the watch has reported the log, touch it again
+  // (its lines stay the same), with a generous bound.
+  const end = Date.now() + 30_000;
+  let touched = Date.now();
+  while (watch.sessions().length === 0 && Date.now() < end) {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    if (!reported.some(named) && Date.now() - touched >= 500) {
+      fs.utimesSync(log, new Date(), new Date());
+      touched = Date.now();
+    }
+  }
+  assert.ok(reported.some(named), 'the folder watch reported the new log');
+  await until(() => watch.sessions().length === 1, 'the new log is found by the watch', 30_000);
+  await until(() => watch.events('n1').length === 2, 'its events are read', 30_000);
   const [prompt, run] = watch.events('n1');
   assert.equal(prompt?.text, 'deploy with STRIPE_SECRET=[hidden] please');
   assert.equal(run?.cmd, `cat ${['.', 'src', 'a.py'].join(path.sep)}`);
