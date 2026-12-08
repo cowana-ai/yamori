@@ -694,3 +694,24 @@ test('each file an agent reads sends a small gecko to its bin, read after read; 
     assert.ok(calm.bin('pricing').className.includes('bn-av-readping'), 'its bin glows a moment instead');
   } finally { calm.done(); }
 });
+
+test('resting geckos draw 10 times a second, not every frame; a gecko at work draws every frame again', async () => {
+  const ctx = await binsMap({ reduce: false });
+  try {
+    const drawn = () => ctx.view.binsProbe().geckoFrames();
+    const count = async ms => { const from = drawn(); await sleep(ms); return drawn() - from; };
+    // Finished sessions with nothing to ask: their geckos rest on their bins.
+    await ctx.show(payload({ problems: [], sentences: [] }));
+    assert.ok(ctx.root.querySelectorAll('.bn-av-gk').length > 0);
+    await sleep(150);
+    const resting = await count(600);
+    assert.ok(resting >= 3 && resting <= 9, `about 10 a second at rest (drew ${resting} in 0.6 s)`);
+    // A session reading now: its gecko works, and every frame is drawn.
+    const t = Date.now();
+    await ctx.show(payload({ problems: [], sentences: [], changed: [], from: t - 10 * M, to: t,
+      sessions: [{ id: 'c1', agent: 'claude', title: 'Add a yearly plan', startedAt: t - 10 * M, lastEventAt: t, state: 'live' }],
+      moves: { c1: [{ ts: t - 1000, kind: 'read', file: 'src/plans.ts', label: 'Reading plans.ts' }] } }));
+    const working = await count(300);
+    assert.ok(working > 2 * resting, `every frame while it works (drew ${working} in 0.3 s)`);
+  } finally { ctx.done(); }
+});
