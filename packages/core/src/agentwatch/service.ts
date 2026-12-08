@@ -141,6 +141,14 @@ export class AgentWatch {
   private stopped = false;
   private started?: Promise<void>;
   private polling = false;
+  // Until the backfill has been read, logs it may read are left to it: the poll and the
+  // folder watches would otherwise claim them first, as live, and start() would resolve
+  // before their lines were read.
+  private backfilled = false;
+  private endBackfill = () => {};
+  private readonly backfillRead = new Promise<void>((resolve) => {
+    this.endBackfill = resolve;
+  });
   private readonly detecting = new Map<string, { timer: ReturnType<typeof setTimeout>; live: boolean }>();
   // The latest code results per session, kept while a session is still busy.
   private readonly results = new Map<string, Sentence[]>();
@@ -183,6 +191,16 @@ export class AgentWatch {
   }
 
   private async run(): Promise<void> {
+    try {
+      await this.backfill();
+    } finally {
+      this.backfilled = true;
+      this.endBackfill();
+    }
+    if (!this.stopped) this.announce(true);
+  }
+
+  private async backfill(): Promise<void> {
     this.store = this.options.store ?? new AgentStore(this.root);
     const roots = await (this.options.worktrees ?? worktreeRoots)(this.root);
     if (this.stopped) return;
@@ -210,7 +228,6 @@ export class AgentWatch {
       for (const session of this.store.sessions()) this.scheduleDetect(session.id, true);
       this.store.setMeta('detectors', DETECTORS);
     }
-    this.announce(true);
   }
 
   stop(): void {
@@ -336,6 +353,8 @@ export class AgentWatch {
   // A watched folder saw a change.
   private async changed(agent: WatchedAgent, file: string): Promise<void> {
     if (this.stopped || !file.endsWith('.jsonl')) return;
+    if (!this.backfilled && !this.tracked.has(file)) await this.backfillRead;
+    if (this.stopped) return;
     const known = this.tracked.get(file);
     if (known) return this.read(known);
     if (!(await this.locator?.matches(agent, file))) return;
@@ -354,26 +373,33 @@ export class AgentWatch {
     );
   }
 
-  // The fallback: stat every followed log, and look for logs that appeared.
-  private async poll(): Promise<void> {
+  /**
+   * The fallback, run every pollMs: stat every followed log, and look for logs that
+   * appeared. Resolves once what it found has been read (tests call it directly).
+   */
+  async poll(): Promise<void> {
     if (this.stopped || this.polling || !this.locator) return;
     this.polling = true;
     try {
+      const reads: Promise<void>[] = [];
       for (const entry of this.tracked.values()) {
         const stat = await fsp.stat(entry.file.path).catch(() => undefined);
         if (stat && (stat.size !== entry.row.size || stat.mtimeMs !== entry.mtimeMs)) {
           entry.mtimeMs = stat.mtimeMs;
-          void this.read(entry);
+          reads.push(this.read(entry));
         }
       }
-      const since = this.now() - DONE_MS;
-      const fresh = [
-        ...(this.wants('claude') ? await this.locator.claudeLogs() : []),
-        ...(this.wants('codex') ? await this.locator.codexLogs(1) : []),
-      ];
-      for (const file of fresh)
-        if (!this.tracked.has(file.path) && file.mtimeMs >= since && !this.stopped) await this.track(file, false);
+      if (this.backfilled) {
+        const since = this.now() - DONE_MS;
+        const fresh = [
+          ...(this.wants('claude') ? await this.locator.claudeLogs() : []),
+          ...(this.wants('codex') ? await this.locator.codexLogs(1) : []),
+        ];
+        for (const file of fresh)
+          if (!this.tracked.has(file.path) && file.mtimeMs >= since && !this.stopped) await this.track(file, false);
+      }
       await this.ensureWatches();
+      await Promise.all(reads);
       this.refreshStates();
     } catch (error) {
       this.log((error as Error).message);
@@ -419,7 +445,7 @@ export class AgentWatch {
     const normalizer = new Normalizer({
       agent: file.agent,
       logFile: file.path,
-      roots: this.locator ? await this.rootsOf() : [this.root],
+      roots: this.locator ? this.rootsOf() : [this.root],
       sessionId,
       ...(file.parent ? { idPrefix: id } : {}),
       keep: false,
@@ -430,6 +456,7 @@ export class AgentWatch {
       ctx = { ...row.cursor.ctx };
     }
     const entry: Tracked = { file, row, normalizer, ctx, mtimeMs: file.mtimeMs, reading: Promise.resolve(), backfill };
+    // Claimed with no await since the check above, so a log is never tracked twice.
     this.tracked.set(file.path, entry);
     // The session is saved by its first read, with its title: never listed empty.
     await this.read(entry);
@@ -437,7 +464,7 @@ export class AgentWatch {
   }
 
   private rootsCache?: string[];
-  private async rootsOf(): Promise<string[]> {
+  private rootsOf(): string[] {
     this.rootsCache ??= (this.redaction.paths ?? []).filter(([, to]) => to === '.').map(([from]) => from);
     return this.rootsCache;
   }
@@ -464,7 +491,7 @@ export class AgentWatch {
         entry.normalizer = new Normalizer({
           agent: entry.file.agent,
           logFile: entry.file.path,
-          roots: await this.rootsOf(),
+          roots: this.rootsOf(),
           sessionId,
           ...(entry.file.parent ? { idPrefix: entry.row.id } : {}),
           keep: false,
