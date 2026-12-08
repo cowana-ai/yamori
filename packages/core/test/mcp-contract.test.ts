@@ -180,6 +180,9 @@ test('every lean tool on both fixtures, brief and full: JSON that parses, matche
     const multi = make === mappedMulti;
     if (!multi) await seedExplanation(ctx, 'agent/actor.py');
     // Reads leave the store as it was: same file bytes, no event, no model call.
+    // The local agent is off here: it starts 1.5 s after connecting and its lease is a write.
+    fs.mkdirSync(ctx.home, { recursive: true });
+    fs.writeFileSync(path.join(ctx.home, 'config.json'), JSON.stringify({ localAgent: { enabled: false } }));
     closeStageDb(dbPath(ctx.root));
     const digest = () =>
       crypto
