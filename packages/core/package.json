@@ -1,6 +1,6 @@
 {
   "name": "yamori",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Yamori's engine and CLI: a plain-language map of your project for you and your agents, with an MCP server (`npx yamori mcp`).",
   "keywords": [
     "mcp",
