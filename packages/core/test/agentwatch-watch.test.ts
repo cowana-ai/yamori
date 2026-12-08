@@ -9,7 +9,7 @@ import test from 'node:test';
 import { claudeDirName, headCwd, LogLocator, logDirs, mayHaveLogs } from '../src/agentwatch/paths.ts';
 import { AgentWatch, type AgentWatchEvent, logId } from '../src/agentwatch/service.ts';
 import { AgentStore, MIGRATIONS, migrate, SCHEMA_VERSION } from '../src/agentwatch/store.ts';
-import { readAppended } from '../src/agentwatch/tail.ts';
+import { fileId, readAppended } from '../src/agentwatch/tail.ts';
 import type { AgentEvent } from '../src/agentwatch/types.ts';
 import { fsWatcher } from '../src/host/watcher.ts';
 import { sqliteDriver } from '../src/stages/sqlite.ts';
@@ -311,6 +311,36 @@ test('migrations: from an empty file to the latest, and from version 1 keeping i
   assert.equal(row?.title, 'kept');
   assert.equal(row?.inode, 0);
   assert.equal(row?.cursor, undefined);
+  upgraded.close();
+});
+
+test('a Windows file id past 2^53 is kept readable: new reads fold it, stored ones are repaired', () => {
+  // The id a Windows runner gave a log (CI, 2026-12-08); reading it back used to throw.
+  const big = 43910096367169744;
+  assert.ok(!Number.isSafeInteger(big));
+  assert.ok(Number.isSafeInteger(fileId(big)));
+  assert.equal(fileId(big), fileId(big));
+  assert.equal(fileId(12345), 12345);
+
+  const w = world();
+  const sqlite = sqliteDriver();
+  assert.ok(sqlite);
+  const v3file = path.join(w.base, 'v3.db');
+  const v3 = new sqlite.DatabaseSync(v3file);
+  assert.equal(migrate(v3, 3), 3);
+  // Bound as the store binds it (a number in SQL text would print rounded).
+  v3.prepare(
+    "INSERT INTO agent_sessions (id, agent, log_path, title, inode) VALUES ('win', 'claude', '/w.jsonl', 'kept', ?)",
+  ).run(big);
+  assert.throws(() => v3.prepare('SELECT inode FROM agent_sessions').get(), /too large|out of range/i);
+  v3.close();
+  const upgraded = new AgentStore(w.root, v3file);
+  assert.deepEqual(
+    upgraded.sessions().map((session) => session.id),
+    ['win'],
+  );
+  // The repaired id equals what the tailer computes now, so the log is not read again.
+  assert.equal(upgraded.log('win')?.inode, fileId(big));
   upgraded.close();
 });
 

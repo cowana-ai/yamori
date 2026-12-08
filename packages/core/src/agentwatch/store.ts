@@ -87,6 +87,12 @@ export const MIGRATIONS: string[] = [
   );
   CREATE INDEX IF NOT EXISTS agent_sentences_session ON agent_sentences (session_id);
   `,
+  // 4: Windows file ids past 2^53 were stored whole and could not be read back; they take
+  // the same remainder tail.ts fileId now keeps, so those logs are not read again.
+  `
+  UPDATE agent_sessions SET inode = inode % 9007199254740991
+    WHERE inode > 9007199254740991 OR inode < -9007199254740991;
+  `,
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;

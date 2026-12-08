@@ -19,6 +19,11 @@ export interface TailRead {
   more: boolean;
 }
 
+// A file's id, kept within the integers a number holds exactly. Windows file ids are
+// 64-bit and can pass 2^53; SQLite stores those, and node:sqlite then refuses to read
+// them back. The remainder is exact for any number, so the same file keeps the same id.
+export const fileId = (ino: number): number => ino % Number.MAX_SAFE_INTEGER;
+
 // One read takes at most this much; a single longer line is read whole regardless.
 export const READ_CHUNK = 1024 * 1024;
 const LINE_LIMIT = 64 * 1024 * 1024;
@@ -33,7 +38,7 @@ export async function readAppended(
   try {
     handle = await fsp.open(file, 'r');
     const stat = await handle.stat();
-    const inode = Number(stat.ino);
+    const inode = fileId(stat.ino);
     const reset = !!previous && (inode !== previous.inode || stat.size < previous.offset);
     const offset = previous && !reset ? previous.offset : 0;
     const state = (next: number): TailState => ({ offset: next, size: stat.size, inode });
