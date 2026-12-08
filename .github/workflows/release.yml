@@ -4,7 +4,9 @@
 #   Set it up once on npmjs.com (package settings → Trusted publisher: this repository,
 #   workflow release.yml).
 # - the extension to the VS Code Marketplace and Open VSX when its version is newer than
-#   what they list (scripts/release-extension.mjs; secrets VSCE_PAT and OVSX_PAT).
+#   what they list (scripts/release-extension.mjs). The Marketplace signs in through the
+#   cowana-ai publisher's Trusted Publishing policy (this repository, workflow release.yml;
+#   needs id-token: write, no secret); Open VSX uses the secret OVSX_PAT.
 # - when core was published, its single-file binaries and Homebrew formula
 #   (binaries.yml, core spec C11).
 name: Release
@@ -58,7 +60,6 @@ jobs:
         if: steps.changesets.outputs.has-changesets == 'false'
         run: node scripts/release-extension.mjs
         env:
-          VSCE_PAT: ${{ secrets.VSCE_PAT }}
           OVSX_PAT: ${{ secrets.OVSX_PAT }}
 
   binaries:
