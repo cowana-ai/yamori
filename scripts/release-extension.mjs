@@ -2,7 +2,9 @@
 // and Open VSX have (the release workflow runs it after "Version packages" is merged).
 // --pre-release publishes it as a Marketplace pre-release (the Marketplace suggests odd
 // minor versions for those; this repo hasn't used that convention, so it is opt-in).
-// node scripts/release-extension.mjs [--dry-run] [--pre-release]   (VSCE_PAT and OVSX_PAT in the environment)
+// node scripts/release-extension.mjs [--dry-run] [--pre-release]   (OVSX_PAT in the environment)
+// The Marketplace has no global tokens since 2026-12-01: in GitHub Actions vsce signs in
+// through the publisher's Trusted Publishing policy (--oidc); elsewhere it needs VSCE_PAT.
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -16,7 +18,11 @@ const bin = (specifier) => fileURLToPath(import.meta.resolve(specifier));
 const VSCE = bin('@vscode/vsce/vsce');
 const OVSX = path.join(path.dirname(bin('ovsx/package.json')), 'bin', 'ovsx');
 const run = (file, args, options = {}) =>
-  execFileSync(process.execPath, [file, ...args], { cwd: ROOT, encoding: 'utf8', ...options });
+  execFileSync(process.execPath, [file, ...args], {
+    cwd: ROOT,
+    encoding: 'utf8',
+    ...options,
+  });
 
 const newer = (a, b) => {
   const [x, y] = [a, b].map((v) =>
@@ -56,5 +62,9 @@ if (dry) {
   );
   process.exit(0);
 }
-if (toMarketplace) run(VSCE, ['publish', '--packagePath', vsix, ...flag], { stdio: 'inherit' });
+const marketplaceAuth = process.env.VSCE_PAT || !process.env.ACTIONS_ID_TOKEN_REQUEST_URL ? [] : ['--oidc'];
+if (toMarketplace)
+  run(VSCE, ['publish', '--packagePath', vsix, ...marketplaceAuth, ...flag], {
+    stdio: 'inherit',
+  });
 if (toOpenVsx) run(OVSX, ['publish', vsix, ...flag], { stdio: 'inherit' });

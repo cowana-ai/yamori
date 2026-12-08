@@ -178,8 +178,11 @@ Versions are managed with [changesets](https://github.com/changesets/changesets)
    from `.vsix-stage/` and runs the pinned `vsce publish` and `ovsx publish`.
 
 One-time setup: on npmjs.com, add this repository and `release.yml` as the `yamori`
-package's trusted publisher; add `VSCE_PAT` (Marketplace) and `OVSX_PAT` (Open VSX) as
-repository secrets. Pre-releases: `npx changeset pre enter next` publishes core under the
+package's trusted publisher; on marketplace.visualstudio.com/manage, add a Trusted
+Publishing policy to the `cowana-ai` publisher (owner `cowana-ai`, repository `yamori`,
+workflow `release.yml`, no environment): Azure DevOps retired global tokens on
+2026-12-01, so the workflow publishes with `vsce publish --oidc` and has no `VSCE_PAT`;
+add `OVSX_PAT` (an open-vsx.org access token) as a repository secret. Pre-releases: `npx changeset pre enter next` publishes core under the
 npm `next` tag until `npx changeset pre exit`; `node scripts/release-extension.mjs
 --pre-release` publishes the extension as a Marketplace pre-release (the Marketplace
 suggests odd minor versions for those). `--dry-run` shows what would be published.
