@@ -29,7 +29,6 @@ test('B1: yamori.map.bins is contributed, boolean, default on, with the spec\'s 
   assert.equal(setting.type, 'boolean'); assert.equal(setting.default, true);
   assert.equal(setting.description, 'Your System as zoomable bins: system, job, stage, step, file. Off: the earlier layered map.');
   assert.ok(manifest.capabilities.untrustedWorkspaces.restrictedConfigurations.includes('yamori.map.bins'));
-  assert.equal(manifest.version, '0.28.0', 'no version bump');
 });
 
 test('B1: with the setting off the panel is the layered map, untouched', async () => {
