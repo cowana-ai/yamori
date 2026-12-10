@@ -3,6 +3,7 @@
 // person at a terminal while agents and pipes keep its plain text. Plain output stays
 // within 80 columns and carries no escape codes.
 import assert from 'node:assert/strict';
+import path from 'node:path';
 import { PassThrough } from 'node:stream';
 import test from 'node:test';
 
@@ -176,9 +177,12 @@ test('rows line up labels and wrap values under themselves; paths under home rea
     '  In    batches\n  Out   a trained model that is long\n        enough to wrap here',
   );
   assert.equal(s.rows([['Node', '22.13', 'ok']], { labelWidth: 6, marked: true }), '  ✓ Node     22.13');
-  assert.equal(tilde('/home/me/.yamori/cache', '/home/me'), '~/.yamori/cache');
-  assert.equal(tilde('/home/me', '/home/me'), '~');
-  assert.equal(tilde('/home/meow/x', '/home/me'), '/home/meow/x');
+  // In this platform's separators (\\ on Windows).
+  const home = path.join(path.sep, 'home', 'me');
+  assert.equal(tilde(path.join(home, '.yamori', 'cache'), home), path.join('~', '.yamori', 'cache'));
+  assert.equal(tilde(home, home), '~');
+  const other = path.join(path.sep, 'home', 'meow', 'x');
+  assert.equal(tilde(other, home), other);
 });
 
 test('code in find is colored by language: keywords, strings, numbers, comments, names; plain stays plain', async () => {
