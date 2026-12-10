@@ -3,7 +3,16 @@
 import type { Effort, ProviderId } from '../host/types.ts';
 import { explainFile } from '../mcp/tools/explain-file.ts';
 import type { Explanation } from '../types.ts';
-import { CliError, confirmTokens, EXIT, type GlobalOptions, type Io, requireConsent, usage } from './io.ts';
+import {
+  CliError,
+  confirmTokens,
+  EXIT,
+  type GlobalOptions,
+  type Io,
+  type Progress,
+  requireConsent,
+  usage,
+} from './io.ts';
 import { withProject } from './project.ts';
 import { renderExplanation } from './render.ts';
 
@@ -53,14 +62,21 @@ export async function explainCommand(file: string, options: ExplainOptions, glob
         ...(options.effort ? { effort: options.effort } : {}),
       };
       const { provider } = await yamori.providers.resolve(override);
-      await yamori.explain.generate(file, {
-        provider: override,
-        confirm: async (estimate) => {
-          const yes = await confirmTokens(io, options.yes, provider.displayName)(estimate);
-          if (yes) io.note(`Explaining ${found.file} with ${provider.displayName}…`);
-          return yes;
-        },
-      });
+      let working: Progress | undefined;
+      try {
+        await yamori.explain.generate(file, {
+          provider: override,
+          confirm: async (estimate) => {
+            const yes = await confirmTokens(io, options.yes, provider.displayName)(estimate);
+            if (yes) working = io.progress(`Explaining ${found.file} with ${provider.displayName}`);
+            return yes;
+          },
+        });
+      } catch (error) {
+        working?.fail();
+        throw error;
+      }
+      working?.done(`Explained ${found.file}`);
       found = await yamori.explain.get(file, query);
     }
     if (io.json) {

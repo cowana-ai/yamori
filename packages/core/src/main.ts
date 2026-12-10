@@ -67,5 +67,16 @@ export async function run(argv: string[]): Promise<void> {
     env: process.env,
   });
   const line = await notice?.().catch(() => undefined);
-  if (line) process.stderr.write(`\n${line}\n`);
+  if (line) {
+    // The update command in the accent color, so it reads as something to run.
+    const { streamStyle } = await import('./cli/program.ts');
+    const s = streamStyle('stderr', argv, {
+      stdout: process.stdout,
+      stderr: process.stderr,
+      stdin: process.stdin,
+      env: process.env,
+    });
+    const [said = line, command] = line.split(' To update: ');
+    process.stderr.write(`\n${s.accent('↑')} ${said}${command ? ` Update with ${s.code(command)}` : ''}\n`);
+  }
 }

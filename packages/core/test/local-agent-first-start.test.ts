@@ -36,6 +36,19 @@ function terminal({ interactive = true, answer = '' } = {}) {
       value: () => {},
       bold: (text: string) => text,
       dim: (text: string) => text,
+      style: { mark: () => '✓', dim: (text: string) => text, code: (text: string) => text },
+      // Progress as plain lines: what it started, how far, how it ended.
+      progress: (text: string) => {
+        notes.push(`${text}…`);
+        return {
+          text: () => {},
+          bar: (received: number, total: number) => notes.push(`${Math.floor((received * 100) / total)}%`),
+          done: (said?: string) => notes.push(said ?? text),
+          fail: (said?: string) => {
+            if (said) notes.push(said);
+          },
+        };
+      },
       ask: async (question: string) => {
         asked.push(question);
         return answer;

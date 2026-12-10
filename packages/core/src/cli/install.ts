@@ -117,12 +117,18 @@ export async function installCommand(agent: string, options: InstallOptions, io:
     );
   const changed = /: (connected|disconnected)$/.test(result);
   if (io.json) io.value(InstallOutput, { agent: id, action, changed, result, results });
-  else for (const line of results) io.out(line);
+  else
+    for (const line of results) {
+      // "Claude Code: connected" → "✓ Claude Code connected"; anything else is a warning.
+      const [, name = line, state = ''] = /^(.*?): (.*)$/.exec(line) ?? [];
+      const ok = /^(connected|disconnected|hooks added|hooks removed)$/.test(state);
+      io.out(`${io.style.mark(ok ? 'ok' : 'warn')} ${io.style.bold(name)} ${state}`.trimEnd());
+    }
   if (!changed) return EXIT.error;
   if (!options.remove) {
-    io.note(`Start a new ${NAMES[id]} session to use Yamori's tools.`);
+    io.note(io.style.dim(`\nNext: start a new ${NAMES[id]} session to use Yamori's tools.`));
     if (id === 'codex' && results.some((line) => /hooks added/.test(line)))
-      io.note('Codex asks you to trust a new hook once: open /hooks in Codex.');
+      io.note(io.style.dim('Codex asks you to trust a new hook once: open /hooks in Codex.'));
     if (withHooks && /npx/.test(hookLaunch().command)) io.note(hookLaunch().note ?? '');
   }
   return EXIT.ok;

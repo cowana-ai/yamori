@@ -14,6 +14,7 @@ import {
   setupSettled,
 } from '../watch/setup.ts';
 import { CliError, EXIT, type Io } from './io.ts';
+import type { Row } from './style.ts';
 
 export const WatchStatusOutput = z.object({
   runtime: z.enum(['ollama', 'llama-server', 'bundled', 'lite']),
@@ -51,15 +52,31 @@ export async function watchStatus(options: { model?: string; endpoint?: string }
     io.value(WatchStatusOutput, value);
     return EXIT.ok;
   }
-  io.out(`${io.bold('Local agent:')} ${LABELS[runtime.kind]}${runtime.model ? ` · ${runtime.model}` : ''}`);
-  if (runtime.reason) io.out(io.dim(`  ${runtime.reason}`));
-  if (gate) io.out(gate.ok ? '  Free to work now.' : `  Waiting: ${gate.detail}.`);
-  for (const model of models)
-    io.out(
-      `  ${model.installed ? '✓' : '·'} ${model.id}  ${model.label}, ${model.size}${model.installed ? '' : ' (not downloaded)'}`,
-    );
+  const s = io.style;
+  const agent: Row[] = [['Runtime', LABELS[runtime.kind]]];
+  if (runtime.model) agent.push(['Model', runtime.model]);
+  if (runtime.url) agent.push(['Address', runtime.url]);
+  if (runtime.reason) agent.push(['Note', runtime.reason]);
+  if (gate) agent.push(['Now', gate.ok ? s.good('free to work') : s.warn(`waiting: ${gate.detail}`)]);
+  const idWidth = Math.max(...models.map((model) => model.id.length));
+  const labelWidth = Math.max(...models.map((model) => model.label.length));
+  const out = [
+    s.heading('Local agent'),
+    s.rows(agent, { dimLabels: true }),
+    '',
+    s.heading('Models'),
+    ...models.map(
+      (model) =>
+        `  ${s.mark(model.installed ? 'ok' : 'none')} ${model.id.padEnd(idWidth)}   ${model.label.padEnd(labelWidth)}   ${s.dim(model.size.padStart(7))}${model.installed ? '' : s.dim('  not downloaded')}`,
+    ),
+  ];
+  io.out(out.join('\n'));
   if (runtime.kind === 'lite')
-    io.note(io.dim('  Lite still marks stale bins. `yamori watch setup` offers to download the runtime and model.'));
+    io.note(
+      s.dim(
+        `\nLite mode still marks stale steps. Run ${s.code('yamori watch setup')} to download the runtime and model.`,
+      ),
+    );
   return EXIT.ok;
 }
 
@@ -91,19 +108,17 @@ export async function watchSetup(
     io.out('Lite mode will continue marking stale bins.');
     return EXIT.declined;
   }
-  let shown = -10;
   const model = options.model ?? DEFAULT_MODEL;
-  await installLocalSetup(plan, {
-    onProgress: (received, total) => {
-      const percent = Math.floor((received * 100) / total);
-      if (percent >= shown + 10) {
-        shown = percent;
-        io.note(io.dim(`  ${percent}% of ${formatBytes(total)}`));
-      }
-    },
-  });
+  const download = io.progress(`Downloading ${what}`);
+  try {
+    await installLocalSetup(plan, { onProgress: (received, total) => download.bar(received, total) });
+  } catch (error) {
+    download.fail();
+    throw error;
+  }
+  download.done('Downloaded and verified');
   settleSetup(model, 'done');
-  io.out('Local agent ready. The runtime and model downloads were verified.');
+  io.out(`${io.style.mark('ok')} Local agent ready.`);
   return EXIT.ok;
 }
 
@@ -147,22 +162,17 @@ export async function localAgentFirstStart(
   const abort = new AbortController();
   const skip = () => abort.abort();
   process.once('SIGINT', skip);
-  let shown = -10;
+  const download = io.progress(`Downloading ${what}`);
   try {
     await install(plan, {
       signal: abort.signal,
-      onProgress: (received, total) => {
-        const percent = Math.floor((received * 100) / total);
-        if (percent >= shown + 10) {
-          shown = percent;
-          io.note(io.dim(`  ${percent}% of ${formatBytes(total)}`));
-        }
-      },
+      onProgress: (received, total) => download.bar(received, total),
     });
+    download.done("Yamori's local agent is ready. The downloads were verified.");
     settleSetup(settings.model, 'done');
-    io.note("Yamori's local agent is ready. The downloads were verified.");
     return 'done';
   } catch (error) {
+    download.fail();
     if (abort.signal.aborted) {
       settleSetup(settings.model, 'cancelled');
       io.note(io.dim('Skipped. Lite mode still marks stale steps; `yamori watch setup` sets the model up later.'));
