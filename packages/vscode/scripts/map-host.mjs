@@ -43,12 +43,23 @@ for (let index = 0; index < rest.length; index++) {
   else if (arg.startsWith('--')) args[arg.slice(2)] = rest[++index];
   else args.folder = arg;
 }
+// How this terminal shows text: color only on a terminal, never with NO_COLOR (yamori serve
+// --no-color sets it), and FORCE_COLOR colors piped output, as in the yamori CLI.
+const forceColor = !!process.env.FORCE_COLOR && process.env.FORCE_COLOR !== '0';
+const colored = !process.env.NO_COLOR && (forceColor || (!!process.stdout.isTTY && process.env.TERM !== 'dumb'));
+const paint = (open, close) => (text) => (colored ? `\x1b[${open}m${text}\x1b[${close}m` : text);
+const ink = { bold: paint('1', '22'), dim: paint('2', '22'), cyan: paint('36', '39'), green: paint('32', '39') };
+const tilde = (file) => {
+  const home = os.homedir();
+  return home && file.startsWith(home + path.sep) ? `~${path.sep}${file.slice(home.length + 1)}` : file;
+};
+
 let root;
 try {
   root = fs.realpathSync(path.resolve(args.folder || process.cwd()));
   if (!fs.statSync(root).isDirectory()) throw new Error();
 } catch {
-  console.error(`yamori map: ${args.folder || process.cwd()} is not a folder.`);
+  console.error(`✗ ${args.folder || process.cwd()} is not a folder.`);
   process.exit(1);
 }
 // One Yamori per project: this folder may be open already.
@@ -57,8 +68,9 @@ if (!args.new) {
   const other = await single.runningHost(root);
   if (other) {
     console.log(
-      `Yamori is already open for ${path.basename(root)}: ${other.url} (pid ${other.pid}). Use that one, or pass --new for another.`,
+      `${ink.green('✓')} Yamori is already open for ${ink.bold(path.basename(root))}: ${ink.cyan(other.url)}`,
     );
+    console.log(ink.dim(`  Process ${other.pid}. Pass --new to open another.`));
     process.exit(0);
   }
 }
@@ -108,7 +120,7 @@ const readStore = (name) => {
   }
 };
 
-console.log(`Scanning ${root} …`);
+console.log(ink.dim(`Reading ${path.basename(root)}…`));
 const graph = await project.scanFolder(root, readStore('graph'), new project.Indexer());
 const entry = {
   root: { fsPath: root, toString: () => `file://${root}` },
@@ -333,8 +345,11 @@ async function saveLogic(rel, logic) {
 // ~/.yamori/logs/map-host.log (and this terminal).
 const logFile = path.join(process.env.YAMORI_HOME || path.join(os.homedir(), '.yamori'), 'logs', 'map-host.log');
 function note(...parts) {
-  const line = `${new Date().toISOString()} ${path.basename(root)} ${parts.filter((part) => part !== undefined && part !== '').join(' · ')}`;
-  console.log(line);
+  const at = new Date();
+  const said = parts.filter((part) => part !== undefined && part !== '').join(' · ');
+  const line = `${at.toISOString()} ${path.basename(root)} ${said}`;
+  // The terminal gets the time of day; the log file keeps the full line.
+  console.log(`${ink.dim(at.toTimeString().slice(0, 8))}  ${said}`);
   try {
     fs.mkdirSync(path.dirname(logFile), { recursive: true });
     fs.appendFileSync(logFile, `${line}\n`);
@@ -731,7 +746,21 @@ server.on('listening', () => {
     process.on('exit', () => single.releaseHost(root));
     for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => process.exit(0));
   }
-  console.log(`Yamori map for ${path.basename(root)}: http://localhost:${port}/`);
-  console.log(`Data: ${path.join(root, '.yamori')} and ${store.dir}`);
+  const url = `http://localhost:${port}/`;
+  const label = (text) => ink.dim(text.padEnd(9));
+  console.log(
+    [
+      '',
+      `  ${ink.bold('Yamori map for')} ${ink.bold(ink.cyan(path.basename(root)))}`,
+      '',
+      `  ${ink.green('➜')}  ${label('Open')}${ink.cyan(url)}`,
+      `  ${ink.dim('·')}  ${label('Project')}${tilde(root)}`,
+      `  ${ink.dim('·')}  ${label('Data')}${tilde(path.join(root, '.yamori'))}`,
+      `     ${' '.repeat(9)}${ink.dim(tilde(store.dir))}`,
+      '',
+      ink.dim('  Press Ctrl-C to stop.'),
+      '',
+    ].join('\n'),
+  );
 });
 server.listen(port, '127.0.0.1');

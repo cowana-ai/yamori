@@ -36,7 +36,7 @@ const TAIL = z.object({
   more: z.number(),
 });
 
-interface Answer {
+export interface Answer {
   hits: FindHit[];
   more: number;
   confidence: 'high' | 'low';
@@ -98,10 +98,15 @@ function cut(span: CodeSpan | FindHit, keep: number) {
   return true;
 }
 export function fitFind(answer: Answer, budget: number): string {
+  return renderFind(fitFindAnswer(answer, budget));
+}
+// The answer cut down until its text fits the budget (fitFind), for a reader that renders
+// it another way: `yamori find` at a terminal shows the same hits, styled.
+export function fitFindAnswer(answer: Answer, budget: number): Answer {
   const value: Answer = structuredClone(answer);
   for (;;) {
     const text = renderFind(value);
-    if (tokens(text) <= budget) return text;
+    if (tokens(text) <= budget) return value;
     const [top, ...rest] = value.hits;
     const withCode = [...rest].reverse().find((hit) => hit.code);
     if (withCode) {
@@ -125,7 +130,7 @@ export function fitFind(answer: Answer, budget: number): string {
       continue;
     }
     if (top?.code && cut(top, Math.max(5, Math.floor(String(top.code).split('\n').length * 0.75)))) continue;
-    return text;
+    return value;
   }
 }
 

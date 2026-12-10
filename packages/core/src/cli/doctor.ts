@@ -5,6 +5,7 @@
 // run Yamori.
 import fs from 'node:fs';
 import os from 'node:os';
+import path from 'node:path';
 import * as z from 'zod/v4';
 import { openYamori } from '../api.ts';
 import { PROVIDER_IDS } from '../config/global-config.ts';
@@ -15,6 +16,7 @@ import { available, dbPath } from '../stages/db.ts';
 import { walCheck } from '../stages/sqlite.ts';
 import { EXIT, type GlobalOptions, type Io } from './io.ts';
 import { findRoot } from './project.ts';
+import { type Row, tilde } from './style.ts';
 
 export const MIN_NODE = [22, 13] as const;
 
@@ -102,29 +104,91 @@ export async function doctorCommand(global: GlobalOptions, io: Io): Promise<numb
   return report.ok ? EXIT.ok : EXIT.error;
 }
 
+// Where a provider CLI was found, in words.
+const FOUND_BY: Record<string, string> = {
+  env: 'from YAMORI_*_PATH',
+  'user-config': 'from your config',
+  'editor-setting': 'from VS Code settings',
+};
+
 function print(io: Io, report: Doctor): void {
-  const mark = (ok: boolean, warn = false) => (ok ? '✓' : warn ? '!' : '✗');
-  io.out(io.bold(`Yamori ${report.version}`));
+  const s = io.style;
+  const sections: [string, Row[]][] = [];
+  const runtime: Row[] = [];
   if (report.runtime.binary)
-    io.out(`${mark(true)} Single-file binary (Bun ${report.runtime.version}) at ${report.runtime.binary}`);
-  else io.out(`${mark(report.node.ok)} Node ${report.node.version}${report.node.ok ? '' : ` (${report.node.detail})`}`);
-  const sqliteVersion = report.sqlite.version ? ` (SQLite ${report.sqlite.version})` : '';
-  io.out(`${mark(report.sqlite.ok)} node:sqlite${report.sqlite.ok ? sqliteVersion : ` (${report.sqlite.detail})`}`);
-  if (report.sqlite.ok && !report.sqlite.wal) io.out(`${mark(false, true)} SQLite WAL: ${report.sqlite.detail}`);
-  for (const item of report.providers) {
-    const where = item.path ? ` at ${item.path}${item.pathSource ? ` (${item.pathSource})` : ''}` : '';
-    const state = !item.found ? 'not found' : item.loggedIn ? 'signed in' : item.problem || 'not signed in';
-    io.out(`${mark(item.found && item.loggedIn, true)} ${item.name}: ${state}${where}`);
+    runtime.push([
+      'Yamori',
+      `single-file binary on Bun ${report.runtime.version} · ${tilde(report.runtime.binary)}`,
+      'ok',
+    ]);
+  else
+    runtime.push([
+      'Node',
+      report.node.ok ? report.node.version : `${report.node.version}, ${report.node.detail}`,
+      report.node.ok ? 'ok' : 'fail',
+    ]);
+  if (!report.sqlite.ok) runtime.push(['SQLite', report.sqlite.detail ?? 'missing', 'fail']);
+  else if (report.sqlite.wal) runtime.push(['SQLite', `${report.sqlite.version ?? ''}, WAL`.replace(/^, /, ''), 'ok']);
+  else runtime.push(['SQLite', `${report.sqlite.version ?? ''} · ${report.sqlite.detail ?? 'no WAL'}`, 'warn']);
+  sections.push(['Runtime', runtime]);
+
+  // An AI CLI you don't have is not a problem; one you have but are signed out of is.
+  const providers: Row[] = report.providers.map((item) => {
+    if (!item.found) return [item.name, 'not installed', 'none'];
+    const where = item.path
+      ? ` · ${tilde(item.path)}${item.pathSource && FOUND_BY[item.pathSource] ? ` (${FOUND_BY[item.pathSource]})` : ''}`
+      : '';
+    return item.loggedIn
+      ? [item.name, `signed in${where}`, 'ok']
+      : [
+          item.name,
+          `${(item.problem || 'not signed in').replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase())}${where}`,
+          'warn',
+        ];
+  });
+  sections.push(['AI CLIs', providers]);
+
+  if (report.project) {
+    const name = path.basename(report.project.root);
+    const parts = report.project.parts ?? 0;
+    sections.push([
+      'Project',
+      [
+        report.project.map
+          ? [name, `${parts} ${parts === 1 ? 'part' : 'parts'} mapped`, 'ok']
+          : [name, 'no map yet', 'warn'],
+      ],
+    ]);
   }
-  if (!report.providers.some((item) => item.found && item.loggedIn))
-    io.out('  Install and sign in to Claude Code, Codex or Cursor to generate pseudocode and maps.');
-  io.out(`  home ${report.paths.home}`);
-  io.out(`  config ${report.paths.config}`);
-  io.out(`  cache ${report.paths.cache}`);
-  if (report.project)
-    io.out(
-      `${mark(report.project.map, true)} ${report.project.root}: ${
-        report.project.map ? `${report.project.parts} mapped part(s)` : 'no stage map yet (yamori stages generate)'
-      }`,
+  sections.push([
+    'Paths',
+    [
+      ...(report.project ? [['Project', tilde(report.project.root)] as Row] : []),
+      ['Home', tilde(report.paths.home)],
+      ['Config', tilde(report.paths.config)],
+      ['Cache', tilde(report.paths.cache)],
+      ['Logs', tilde(report.paths.logs)],
+    ],
+  ]);
+
+  const labelWidth = Math.max(...sections.flatMap(([, rows]) => rows.map((row) => row[0].length)));
+  const out = [`${s.title('Yamori')} ${s.dim(`${report.version} · doctor`)}`];
+  for (const [heading, rows] of sections) out.push('', s.heading(heading), s.rows(rows, { labelWidth, marked: true }));
+
+  const all = sections.flatMap(([, rows]) => rows);
+  const fails = all.filter((row) => row[2] === 'fail').length;
+  const warns = all.filter((row) => row[2] === 'warn').length;
+  const signedIn = report.providers.some((item) => item.found && item.loggedIn);
+  out.push('');
+  if (fails) out.push(`${s.mark('fail')} ${s.bold('Yamori cannot run here.')} ${s.dim('Fix the ✗ lines above.')}`);
+  else if (warns)
+    out.push(
+      `${s.mark('warn')} ${s.bold('Ready')}${s.dim(`, with ${warns} ${warns === 1 ? 'warning' : 'warnings'}.`)}`,
     );
+  else out.push(`${s.mark('ok')} ${s.bold('All good.')}`);
+  if (!signedIn)
+    out.push(s.dim(s.wrap('Install and sign in to Claude Code, Codex or Cursor to write pseudocode and maps.', 2, 2)));
+  if (report.project && !report.project.map)
+    out.push(s.dim(`  Map a part with ${s.code('yamori stages generate --entry <file>')}.`));
+  io.out(out.join('\n'));
 }

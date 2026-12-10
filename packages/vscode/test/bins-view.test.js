@@ -166,11 +166,10 @@ test('Agent settings says where the local agent runs when another Yamori has the
     const local = where => ({ model: 'Qwen3.5-4B (Q4_K_M)', runtime: 'bundled', mode: 'on', ...(where ? { where } : {}), gate: { ok: true },
       defaults: { enabled: false, model: 'qwen3.5-4b' }, models: [{ id: 'qwen3.5-4b', label: 'Qwen3.5-4B (Q4_K_M)', installed: true, size: '3.0 GB' }] });
     const connections = where => ({ checkedFiles: 4, eligibleFiles: 4, mode: 'active', ...(where ? { where } : {}), onBattery: true, notesSaved: 0 });
-    answer({ local: local('mcp'), connections: connections('mcp') });
-    assert.match(text(panel), /Where it runs.*Running in an agent’s Yamori session/);
-    assert.match(text(panel), /Canvas note activity.*Running in an agent’s Yamori session · Waiting for AC power/);
     answer({ local: local('serve'), connections: connections('serve') });
     assert.match(text(panel), /Where it runs.*Running in the browser map/);
+    assert.match(text(panel), /Canvas note activity.*Running in the browser map · Waiting for AC power/);
+    assert.doesNotMatch(text(panel), /agent’s Yamori session/, 'agents’ sessions run no local agent');
     answer({ local: local('editor'), connections: connections('editor') });
     assert.match(text(panel), /Where it runs.*Running in another editor window/);
     // This window's own: nothing extra to say.

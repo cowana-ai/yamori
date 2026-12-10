@@ -251,6 +251,7 @@ test('config: path, set, get; bad values are refused; the file is 0600', () => {
   try {
     const file = ConfigPathOutput.parse(cli(home, ['config', 'path', '--json']).json()).path;
     assert.equal(file, path.join(home, 'config.json'));
+    assert.equal(cli(home, ['config', 'get']).stdout, 'No settings yet: Yamori uses its defaults.\n');
     assert.equal(cli(home, ['config', 'set', 'provider', 'codex']).code, 0);
     assert.equal(cli(home, ['config', 'set', 'model', 'gpt-5.5']).code, 0);
     assert.equal(cli(home, ['config', 'set', 'autoUpdate', 'false']).code, 0);
@@ -271,6 +272,14 @@ test('config: path, set, get; bad values are refused; the file is 0600', () => {
       providerPaths: { claude: absolute },
     });
     assert.equal(cli(home, ['config', 'get', 'providerPaths.claude']).stdout.trim(), absolute);
+    // Every setting on its own line, nested ones by their dotted key.
+    const listed = cli(home, ['config', 'get']).stdout;
+    assert.match(listed, /^provider {15}codex$/m);
+    assert.match(
+      listed,
+      new RegExp(`^providerPaths\\.claude {3}${absolute.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'm'),
+    );
+    assert.match(cli(home, ['config', 'set', 'provider', 'claude']).stderr, /^✓ Set provider to claude\.$/m);
     assert.equal(cli(home, ['config', 'set', 'model']).code, 0, 'no value removes it');
     assert.equal(cli(home, ['config', 'get', 'model']).code, 1);
     if (posix) assert.equal(fs.statSync(file).mode & 0o777, 0o600);
@@ -295,7 +304,12 @@ test('doctor: the report matches its schema and finds the map', { skip }, async 
     );
     assert.equal(value.providers[2]?.found, false);
     assert.deepEqual(value.project, { root: ctx.root, map: true, parts: 1 });
-    assert.match(cli(ctx.home, ['--root', ctx.root, 'doctor']).stdout, /✓ node:sqlite/);
+    const text = cli(ctx.home, ['--root', ctx.root, 'doctor']).stdout;
+    assert.match(text, /✓ SQLite\s+\S+, WAL/);
+    assert.match(text, /^ {2}✓ repo\s+1 part mapped$/m);
+    // An AI CLI you don't have is not a warning; signed out ones are.
+    assert.match(text, /· Cursor\s+not installed/);
+    assert.match(text, /! Ready, with 2 warnings\./);
   } finally {
     ctx.cleanup();
   }
@@ -331,7 +345,7 @@ test('mcp install: prints, registers and removes through the agent CLIs and Curs
 
     const claude = cli(home, ['mcp', 'install', 'claude', '--scope', 'project']);
     assert.equal(claude.code, 0, claude.stdout + claude.stderr);
-    assert.match(claude.stdout, /Claude Code: connected/);
+    assert.match(claude.stdout, /✓ Claude Code connected/);
     assert.deepEqual(claude.fakes.ranLog().trim().split('\n'), [
       'claude mcp remove --scope project yamori',
       'claude mcp add --scope project yamori -- npx -y yamori mcp',

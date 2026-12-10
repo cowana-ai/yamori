@@ -72,6 +72,9 @@ const IGNORED =
 const HEARTBEAT_MS = 20_000;
 // How long a concern's check may wait on the local agent before it counts as unsure.
 const SETTLE_WAIT_MS = 10 * 60_000;
+// At most this many missed commits are recorded and heard on a start (the newest ones);
+// their files are covered whatever the count, by comparing text with the baseline.
+const CATCH_UP_COMMITS = 100;
 
 // Running git children are kept in `children` so stop() can end them (on Windows a child's
 // working folder cannot be removed while it runs).
@@ -566,7 +569,6 @@ export class Watcher {
     this.heartbeat.unref?.();
     this.idleOn = options.drafts !== false;
     this.observeRuntime();
-    const baselined = this.baseline().catch(() => undefined);
     // A map made before step code gets its baseline from files that have not changed.
     try {
       const file = dbPath(this.root);
@@ -574,8 +576,13 @@ export class Watcher {
     } catch {
       /* Marks fall back to whole files. */
     }
-    // Where the history stands now: the next commit is the first one that counts.
-    void this.commitSeen().catch(() => undefined);
+    // What happened while no local agent ran here comes first; then files it never saw get
+    // their baseline, and where the history stands now is noted.
+    const caughtUp = this.catchUp()
+      .then(() => undefined)
+      .catch((error: Error) => this.log(`local agent: could not catch up (${error.message})`));
+    const baselined = caughtUp.then(() => (this.stopped ? undefined : this.baseline())).catch(() => undefined);
+    void caughtUp.then(() => (this.stopped ? undefined : this.commitSeen())).catch(() => undefined);
     if (options.watch === false) return baselined;
     const factory = options.watcher ?? fsWatcher;
     try {
@@ -683,12 +690,7 @@ export class Watcher {
   async commitSeen(): Promise<string | undefined> {
     const sha = (await git(this.root, ['rev-parse', 'HEAD'], this.children)).trim();
     if (!/^[0-9a-f]{40}$/.test(sha)) return undefined;
-    const files = (
-      await git(this.root, ['diff-tree', '--no-commit-id', '--name-only', '-r', '--root', sha], this.children)
-    )
-      .split('\n')
-      .map((line) => line.trim())
-      .filter((line) => line && !line.startsWith('.yamori/'));
+    const files = await this.commitFiles(sha);
     // The first commit the watcher sees is where it starts, not news.
     const first = this.db.commitCount() === 0;
     if (!this.db.recordCommit(sha, files) || first) return undefined;
@@ -698,6 +700,80 @@ export class Watcher {
   }
   // Workflows after W3 hook in here (MST, mutation).
   onCommit?: (sha: string, files: string[]) => void;
+  private async commitFiles(sha: string): Promise<string[]> {
+    return (await git(this.root, ['diff-tree', '--no-commit-id', '--name-only', '-r', '--root', sha], this.children))
+      .split('\n')
+      .map((line) => line.trim())
+      .filter((line) => line && !line.startsWith('.yamori/'));
+  }
+
+  // What happened while no local agent ran here: the editor and the browser map were closed,
+  // say, while an agent changed the code. The commits since the last one seen are recorded
+  // and heard, and each mapped (or drafted) file that differs from what the agent last saw
+  // (or that a missed commit changed) is handled as a save is, under the newest commit that
+  // touched it: stale marks, local drafts, note updates and questions. Nothing new: nothing
+  // happens.
+  async catchUp(): Promise<{ commits: string[]; files: string[] }> {
+    const commits: { sha: string; files: string[] }[] = [];
+    const last = this.db.lastCommit();
+    // Never started here: where the history stands now is the start (commitSeen).
+    if (last) {
+      const listed = (
+        await git(
+          this.root,
+          ['rev-list', '--reverse', `--max-count=${CATCH_UP_COMMITS}`, `${last}..HEAD`],
+          this.children,
+        )
+      )
+        .split('\n')
+        .map((line) => line.trim())
+        .filter((line) => /^[0-9a-f]{40}$/.test(line));
+      for (const sha of listed) {
+        if (this.stopped) return { commits: [], files: [] };
+        commits.push({ sha, files: await this.commitFiles(sha) });
+      }
+    }
+    const newest = new Map<string, string>();
+    for (const { sha, files } of commits) {
+      this.db.recordCommit(sha, files);
+      for (const rel of files) newest.set(rel, sha);
+    }
+    const files = this.changedWhileAway();
+    const groups = new Map<string, string[]>();
+    for (const rel of new Set([...files, ...newest.keys()])) {
+      const sha = newest.get(rel) ?? '';
+      groups.set(sha, [...(groups.get(sha) ?? []), rel]);
+    }
+    const handled: string[] = [];
+    for (const [sha, group] of groups) {
+      if (this.stopped) break;
+      const { touched } = await this.changed(group, sha ? { commit: sha } : {});
+      handled.push(...touched);
+    }
+    for (const { sha, files: changed } of commits) this.onCommit?.(sha, changed);
+    if (commits.length || handled.length)
+      this.log(
+        `local agent: caught up on ${commits.length} commit${commits.length === 1 ? '' : 's'} and ${handled.length} changed file${handled.length === 1 ? '' : 's'}`,
+      );
+    return { commits: commits.map((commit) => commit.sha), files: handled.sort() };
+  }
+  // Mapped or drafted files whose text is not what the local agent last saw (its baseline).
+  // A file it never saw has no baseline and is left out: the map marks its stale stages when
+  // it opens, and a first start on an old map is not a burst of news.
+  private changedWhileAway(): string[] {
+    const file = dbPath(this.root);
+    const known = new Set<string>();
+    if (fs.existsSync(file))
+      for (const row of openStageDb(file).all('SELECT DISTINCT path FROM files') as { path: string }[])
+        known.add(row.path);
+    for (const draft of this.db.drafts()) known.add(draft.file);
+    const changed: string[] = [];
+    for (const rel of [...known].slice(0, 3000)) {
+      const seen = this.db.source(rel)?.hash;
+      if (seen !== undefined && seen !== digestOf(this.root, rel)) changed.push(rel);
+    }
+    return changed;
+  }
 
   // A save or commit changed these files (relative paths). Deterministic: no model.
   async changed(files: string[], { commit, at = Date.now() }: { commit?: string; at?: number } = {}) {

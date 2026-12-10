@@ -1,5 +1,5 @@
 // biome-ignore-all lint/suspicious/noExplicitAny: a scripted terminal and setup plan.
-// The local agent's first start from the CLI (`yamori mcp install`, `yamori serve`), as the
+// The local agent's first start from the CLI (`yamori serve`), as the
 // extension's: where the model can run it sets itself up (Ctrl-C skips the download), elsewhere
 // it asks first; once per model on this machine, kept in ~/.yamori/config.json so the extension
 // and the CLI share it; nothing without a terminal; a failed download is tried again next time.
@@ -36,6 +36,19 @@ function terminal({ interactive = true, answer = '' } = {}) {
       value: () => {},
       bold: (text: string) => text,
       dim: (text: string) => text,
+      style: { mark: () => '✓', dim: (text: string) => text, code: (text: string) => text },
+      // Progress as plain lines: what it started, how far, how it ended.
+      progress: (text: string) => {
+        notes.push(`${text}…`);
+        return {
+          text: () => {},
+          bar: (received: number, total: number) => notes.push(`${Math.floor((received * 100) / total)}%`),
+          done: (said?: string) => notes.push(said ?? text),
+          fail: (said?: string) => {
+            if (said) notes.push(said);
+          },
+        };
+      },
       ask: async (question: string) => {
         asked.push(question);
         return answer;

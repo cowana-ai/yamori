@@ -299,6 +299,74 @@ test('a commit is seen once: its files are marked and later workflows hear it', 
   }
 });
 
+test('a start catches up on files changed while no local agent ran, once', { skip }, async () => {
+  const ctx = await mapped();
+  const first = await watcherFor(ctx, lite);
+  assert.deepEqual(await first.watcher.catchUp(), { commits: [], files: [] }, 'a fresh map: nothing to catch up on');
+  first.watcher.stop();
+  // An agent changes the code while the editor and the browser map are closed.
+  touch(ctx.root, 'agent/evaluator.py');
+  const { watcher } = await watcherFor(ctx, lite);
+  try {
+    const db = openStageDb(dbPath(ctx.root));
+    assert.equal(trustSummary(db).stages['run-agent|evaluate']?.trust, 'stale');
+    assert.notEqual(trustSummary(db).stages['run-agent|plan']?.trust, 'stale', 'an unchanged stage stays current');
+    assert.ok(watcher.db.touched('agent/evaluator.py'), 'the change shows as recent');
+    assert.deepEqual(await watcher.catchUp(), { commits: [], files: [] }, 'caught up once');
+  } finally {
+    watcher.stop();
+    ctx.cleanup();
+  }
+});
+
+test('a start records and hears the commits made while no local agent ran', { skip }, async () => {
+  const ctx = await mapped();
+  fs.rmSync(path.join(ctx.root, '.git'), { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  const run = (...args: string[]) =>
+    execFileSync('git', args, {
+      cwd: ctx.root,
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        GIT_AUTHOR_NAME: 't',
+        GIT_AUTHOR_EMAIL: 't@t',
+        GIT_COMMITTER_NAME: 't',
+        GIT_COMMITTER_EMAIL: 't@t',
+      },
+    }).trim();
+  const first = await watcherFor(ctx, lite);
+  run('init', '-q');
+  run('add', '-A');
+  run('commit', '-qm', 'base');
+  await first.watcher.commitSeen();
+  first.watcher.stop();
+  touch(ctx.root, 'agent/evaluator.py');
+  run('commit', '-qam', 'tweak');
+  const tweak = run('rev-parse', 'HEAD');
+  fs.writeFileSync(path.join(ctx.root, 'notes.txt'), 'later\n');
+  run('add', '-A');
+  run('commit', '-qm', 'notes');
+  const head = run('rev-parse', 'HEAD');
+  const store = await project.storeDirFor(path.join(ctx.home, 'cache'), ctx.root);
+  const watcher = new Watcher({ root: ctx.root, store, settings: watchSettings({ enabled: true }), runtime: lite });
+  const heard: [string, string[]][] = [];
+  watcher.onCommit = (sha, files) => heard.push([sha, files]);
+  try {
+    await watcher.start({ watch: false });
+    assert.deepEqual(heard, [
+      [tweak, ['agent/evaluator.py']],
+      [head, ['notes.txt']],
+    ]);
+    assert.equal(watcher.db.lastCommit(), head);
+    assert.equal(watcher.db.touched('agent/evaluator.py')?.commit_sha, tweak, 'under the commit that changed it');
+    assert.equal(trustSummary(openStageDb(dbPath(ctx.root))).stages['run-agent|evaluate']?.trust, 'stale');
+    assert.equal(await watcher.commitSeen(), undefined, 'the commits are not news twice');
+  } finally {
+    watcher.stop();
+    ctx.cleanup();
+  }
+});
+
 test('a save and its commit at once still know which function changed (no fallback to every note)', {
   skip,
 }, async () => {

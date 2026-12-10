@@ -1,8 +1,6 @@
 // biome-ignore-all lint/suspicious/noExplicitAny: the untyped stage store.
-// `yamori mcp` runs Yamori's local agent for its project, as the editor does (watch/runner.ts):
-// it takes the project's lease once the client is ready, gives it back when the client
-// closes, and leaves it alone when ~/.yamori/config.json turns the local agent off.
-// Temp folders and a temp Yamori home only; no model (lite).
+// `yamori mcp` runs no local agent: the editor and the browser map do (watch/runner.ts), and
+// catch up on an agent's changes when they open. Temp folders and a temp Yamori home only.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
@@ -33,11 +31,6 @@ function holder(root: string) {
     db.close();
   }
 }
-const until = async (check: () => boolean, what: string, ms = 20_000) => {
-  const end = Date.now() + ms;
-  while (!check() && Date.now() < end) await new Promise((resolve) => setTimeout(resolve, 50));
-  assert.ok(check(), what);
-};
 async function connect(root: string, home: string) {
   const transport = new StdioClientTransport({
     command: process.execPath,
@@ -50,7 +43,7 @@ async function connect(root: string, home: string) {
   return client;
 }
 
-test("yamori mcp runs the project's local agent once the agent is connected, and gives it back when it closes", {
+test("yamori mcp takes no local agent lease, however long the agent's session is open", {
   skip,
   timeout: 60_000,
 }, async () => {
@@ -59,25 +52,9 @@ test("yamori mcp runs the project's local agent once the agent is connected, and
   fs.mkdirSync(ctx.home, { recursive: true });
   try {
     const client = await connect(ctx.root, ctx.home);
-    await until(() => holder(ctx.root) === 'mcp', "the MCP server holds the project's local agent");
-    await client.close();
-    await until(() => holder(ctx.root) === undefined, 'closing the agent gives the project back');
-  } finally {
-    ctx.cleanup();
-  }
-});
-
-test('yamori mcp leaves the local agent off when ~/.yamori/config.json turns it off', {
-  skip,
-  timeout: 60_000,
-}, async () => {
-  const ctx = await mapped();
-  closeStageDb(dbPath(ctx.root));
-  fs.mkdirSync(ctx.home, { recursive: true });
-  fs.writeFileSync(path.join(ctx.home, 'config.json'), JSON.stringify({ localAgent: { enabled: false } }));
-  try {
-    const client = await connect(ctx.root, ctx.home);
-    // Longer than the server waits before it starts the agent.
+    const reply = (await client.callTool({ name: 'list_stages', arguments: {} })) as any;
+    assert.equal(JSON.parse(reply.content[0].text).workflow, 'run-agent', 'the tools work');
+    // Longer than an older Yamori waited before it started the local agent here.
     await new Promise((resolve) => setTimeout(resolve, 3000));
     assert.equal(holder(ctx.root), undefined);
     await client.close();

@@ -2818,7 +2818,7 @@ function createBinsView(env) {
 
   // Where the project's local agent runs when it is not this window's own (one per project:
   // core watch/lease.ts). Plain words, for the settings and the canvas note activity.
-  const AGENT_ELSEWHERE = { editor: 'Running in another editor window', serve: 'Running in the browser map', mcp: 'Running in an agent’s Yamori session' };
+  const AGENT_ELSEWHERE = { editor: 'Running in another editor window', serve: 'Running in the browser map' };
   const elsewhere = where => where && where !== 'here' ? AGENT_ELSEWHERE[where] || AGENT_ELSEWHERE.editor : '';
 
   function connectionAgentStatus(progress) {

@@ -1,7 +1,8 @@
-// The local agent for one project, in whichever host runs Yamori: the editor's extension,
-// the browser map (`yamori serve`) or an agent's MCP server (`yamori mcp`). It works while
-// it is enabled, the folder is trusted and mapped, and this host holds the project's lease
-// (lease.ts); otherwise it waits and looks again, so a host takes over when another stops.
+// The local agent for one project, in whichever host shows the map: the editor's extension
+// or the browser map (`yamori serve`). It works while it is enabled, the folder is trusted
+// and mapped, and this host holds the project's lease (lease.ts); otherwise it waits and
+// looks again, so a host takes over when another stops. On each start it catches up on
+// what changed while none ran (Watcher.catchUp).
 import fs from 'node:fs';
 import { dbPath } from '../stages/db.ts';
 import { sqliteDriver } from '../stages/sqlite.ts';
