@@ -182,13 +182,13 @@ async function buildSystem({ db, graph, notes, explanations, texts, request, run
     for (const workflow of db.workflows()) calls += (await stages.generateWorkflow({ db, graph, notes, explanations, entryFile: workflow.entry_file, entrySymbol: workflow.entry_symbol, id: workflow.id, request, run, provider, model, headSha, signal, ...(force ? { readText, scope: scopeOf(workflow.folder), part: { name: workflow.name, does: workflow.summary } } : {}) })).calls;
     return { parts: db.workflows(), calls, reused: true, failed: [] };
   }
-  onProgress('Finding the parts of your system…');
+  onProgress('Finding the parts of your system…', { phase: 'finding', done: 0, total: 0 });
   const found = candidates(graph, texts);
   if (!found.length) throw new Error('Yamori found no functions that could start a part of this project.');
   const prompt = systemPrompt({ graph, notes, found, project });
   const estimate = run.estimate(estimatePrompt(prompt, provider, model));
   if (signal?.aborted) throw new Error('Cancelled.');
-  const response = await request({ prompt, schema: SYSTEM_SCHEMA, tier: 'cheap', signal });
+  const response = await request({ prompt, schema: SYSTEM_SCHEMA, tier: 'cheap', signal, about: { kind: 'find', files: [...new Set(found.map((item: any) => item.file))].slice(0, 12) } });
   run.log({ model: response.model || model, usage: response.usage, estimate, note: 'system map · ' + found.length + ' candidates', trigger: 'system.map' });
   const system = parseSystem(response.raw, found);
   // Keep existing parts (and their notes) when they start in the same place.
@@ -199,6 +199,8 @@ async function buildSystem({ db, graph, notes, explanations, texts, request, run
   }
   let calls = 1; const failed: any = [];
   let done = 0;
+  // The parts are known: the page can show how many are left.
+  onProgress('Mapping steps 0/' + system.parts.length + '…', { phase: 'parts', done: 0, total: system.parts.length });
   await pool(system.parts, concurrency, async (part: any) => {
     if (signal?.aborted) return;
     try {
@@ -208,7 +210,7 @@ async function buildSystem({ db, graph, notes, explanations, texts, request, run
       calls += result.calls;
       if (result.failed?.length) failed.push({ part: part.name, reason: result.failed.length + ' stage' + (result.failed.length === 1 ? '' : 's') + ' not described (' + result.failed[0].replace(/^[^:]+: /, '').slice(0, 120) + ')' });
     } catch (error: any) { failed.push({ part: part.name, reason: error.message }); }
-    onProgress('Mapping steps ' + (++done) + '/' + system.parts.length + '…');
+    onProgress('Mapping steps ' + (++done) + '/' + system.parts.length + '…', { phase: 'parts', done, total: system.parts.length, part: part.name });
   });
   db.transaction(() => {
     system.parts.forEach((part: any, position: any) => { if (db.workflow(part.id)) db.setPart(part.id, { name: part.name, summary: part.summary, folder: part.folder, position }); });

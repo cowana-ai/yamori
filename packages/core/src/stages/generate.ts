@@ -325,7 +325,8 @@ async function generateWorkflow({ db, graph, notes, explanations, entryFile, ent
   const prompt = stagesPrompt({ items: input.items, entryFile, entrySymbol, previous });
   const estimate = run.estimate(estimatePrompt(prompt, provider, model));
   if (signal?.aborted) throw new Error('Cancelled.');
-  const response = await request({ prompt, schema: STAGES_SCHEMA, tier: 'cheap', signal });
+  // `about`: what this call works on, for whoever shows the work (the map's geckos).
+  const response = await request({ prompt, schema: STAGES_SCHEMA, tier: 'cheap', signal, about: { kind: 'plan', workflowId, files: chosen.slice(0, 8) } });
   run.log({ model: response.model || model, usage: response.usage, workflowId, estimate, note: `generate · ${chosen.length} files · ${input.escalated} via pseudocode outline`, trigger: 'stages.generate' });
   const parsed = parseStages(response.raw, graph, chosen, { previous, pinnedSteps });
   db.transaction(() => {
@@ -499,7 +500,7 @@ async function fillGaps({ tree, gaps, stagesList, graph, files, part, request, r
     missing: listed.map((gap: any) => branchText(tree, gap.id, 12)).join('\n') });
   const estimate = run.estimate(estimatePrompt(prompt, provider, model));
   if (signal?.aborted) throw new Error('Cancelled.');
-  const answer = await request({ prompt, schema: GAPS_SCHEMA, tier: 'cheap', signal });
+  const answer = await request({ prompt, schema: GAPS_SCHEMA, tier: 'cheap', signal, about: { kind: 'gaps', workflowId, part: part?.name, files: [...new Set(listed.map((gap: any) => tree.nodes.find((node: any) => node.id === gap.id)?.file).filter(Boolean))].slice(0, 8) } });
   run.log({ model: answer.model || model, usage: answer.usage, workflowId, estimate, note: `plan gaps · ${listed.length} branches`, trigger: 'stages.plan' });
   const value = parseJson(answer.raw, 'The gap planner');
   const taken = new Set(stepRefs(stagesList)), ids = new Set(stagesList.map((stage: any) => stage.id));
@@ -625,7 +626,7 @@ async function generateDeep({ db, graph, explanations, entryFile, entrySymbol, w
   const prompt = planPrompt({ tree: treeText(tree), docs: await partDocs(graph, entryFile, readText), entryFile, entrySymbol, previous, part, functions: tree.nodes.length });
   const estimate = run.estimate(estimatePrompt(prompt, provider, model));
   if (signal?.aborted) throw new Error('Cancelled.');
-  const planned = await request({ prompt, schema: planSchema(tree.nodes.length), tier: 'cheap', signal });
+  const planned = await request({ prompt, schema: planSchema(tree.nodes.length), tier: 'cheap', signal, about: { kind: 'plan', workflowId, part: part?.name, files: treeFiles.slice(0, 8) } });
   run.log({ model: planned.model || model, usage: planned.usage, workflowId, estimate, note: `plan · ${tree.nodes.length} functions`, trigger: 'stages.plan' });
   const parsed = parseStages(planned.raw, graph, treeFiles, { previous, pinnedSteps });
   // 1a. Coverage, without AI: branches of the code the plan left out are placed in one more call.
@@ -679,7 +680,8 @@ async function describeSteps({ db, graph, explanations, texts, stagesList, part,
     const prompt = stepsPrompt({ part, stage: job.stage, items: job.items });
     try {
       const estimate = run.estimate(estimatePrompt(prompt, provider, model));
-      const response = await request({ prompt, schema: STEPS_SCHEMA, tier: 'cheap', signal });
+      const response = await request({ prompt, schema: STEPS_SCHEMA, tier: 'cheap', signal,
+        about: { kind: 'steps', workflowId, part: part?.name, stageId: job.stage.id, stage: job.stage.name, files: [...new Set(job.items.map((item: any) => item.file))], symbols: job.items.map((item: any) => item.symbol).slice(0, 6) } });
       calls++;
       run.log({ model: response.model || model, usage: response.usage, workflowId, stageId: job.stage.id, estimate, note: `steps · ${job.items.length} functions`, trigger: 'stages.steps' });
       const value = parseJson(response.raw, 'The step writer');
