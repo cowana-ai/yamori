@@ -4609,7 +4609,7 @@ function createBinsView(env) {
           row('Main model', modelLabel(pseudocode.main) || 'CLI default')) : rows(row('Active provider', 'None selected')),
         save('pseudocode', walkthroughDraft)) : undefined,
       localDraft ? form('local', 'Yamori', 'On-device model and canvas notes',
-        field('enabled', 'Background watcher', 'Check mapped code for changes and write canvas notes during idle time.', watcherToggle),
+        field('enabled', 'Background watcher', 'Check mapped code for changes and write canvas notes during idle time, while a map of this project is on screen and for 5 minutes after. Opening the map again catches up on what changed.', watcherToggle),
         field('local-model', 'Yamori’s model', 'Selecting a model saves the preference without downloading it.', select('local-model', localDraft.model, localOptions)),
         rows(row('Active model', local.model), runtime ? row(runtime, ['off', 'restricted'].includes(local.mode) ? availability : readinessNote || availability || '') : undefined,
           elsewhere(local.where) ? row('Where it runs', elsewhere(local.where)) : undefined,

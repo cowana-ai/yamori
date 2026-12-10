@@ -9,22 +9,31 @@ leaves the machine. It starts in trusted workspaces once the project has a map.
 
 ## Where it runs
 
-The local agent runs wherever you see the map:
+The local agent works while someone looks at the project's map, and for 5 minutes after
+the last look:
 
-- **VS Code and Cursor:** the extension runs it for each open project.
-- **The browser map:** `yamori serve` runs it while the map is open.
+- **VS Code and Cursor:** while the Project map or Your System panel is on screen. Running
+  **Draft This Function Locally** counts as a look too.
+- **The browser map:** while a page of it is open, wherever it is served from.
 
-Your agents' own Yamori sessions (`yamori mcp`) do not run it: its work is for the map, so it
-runs where someone can see the map and its activity.
+**The browser map is always there while an agent works.** Each agent's Yamori session
+(`yamori mcp`, for a mapped project) keeps the project's map available at
+`http://localhost:4820/` (the next free port when that one is taken), served on this
+machine only. It reads the project only when someone first opens the page, and calls no
+model while nobody looks: saves and plans made meanwhile wait for the next look. Several
+sessions on one project share one map; when the session serving it ends, another takes it
+over within half a minute. Open it with `yamori open`, or the `map` address the agent gets
+from `list_stages`. Without an agent session, `yamori open` serves it itself (as
+`yamori serve` does). For now this runs from the Yamori source checkout only.
 
-**It catches up when it starts.** Changes made while neither was open, say while Claude Code
-or Codex edited the project, are handled as soon as the editor or the browser map opens:
+**It catches up when it starts.** Changes made while nobody looked, say while Claude Code
+or Codex edited the project, are handled as soon as someone opens the map again:
 each mapped file that differs from what the local agent last saw is marked as a save would
 be (stale stages, stale local drafts, note updates and questions), and the commits made
 meanwhile are recorded under the newest one that touched each file. The newest 100 commits
 are recorded; the files are covered however many there were.
 
-One local agent works on a project at a time, however many of these are open for it: the
+One local agent works on a project at a time, however many maps are open for it: the
 editor's first, then the browser map's. When the one at work stops, the next takes over
 within half a minute. They share the runtime and model in `~/.yamori`. The map's agent
 settings (the gear) say where it runs when it is not that window's own: another editor

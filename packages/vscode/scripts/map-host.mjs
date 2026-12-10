@@ -1,9 +1,17 @@
 #!/usr/bin/env node
 // Yamori's Your System map in a browser, for any project folder, run from this checkout's code.
 //
-//   node map-host.mjs [folder] [--port 4820] [--theme dark|light|hc] [--editor code|cursor] [--cache <dir>] [--agents] [--new]
+//   node map-host.mjs [folder] [--port 4820] [--theme dark|light|hc] [--editor code|cursor] [--cache <dir>] [--agents] [--new] [--lazy] [--open]
 // One host per project folder: a second start for a folder already open prints that host's
-// address and exits (--new starts another anyway).
+// address and exits (--new starts another anyway). --open opens the map in the browser.
+//
+// --lazy (an agent session's map host, core mcp/map-host.ts): the address is taken at once,
+// and the map itself (reading the project, watching it) starts with the first visit.
+//
+// Yamori's local agent works here only while someone looks at the map (a page connected to
+// /events), and for 5 minutes after the last one leaves (core watch/viewers.ts). Saves and
+// agents' plans that arrive while nobody looks wait for the next look, so an unwatched map
+// never calls a model.
 //
 // --agents reads this machine's Claude Code and Codex session logs for the folder (as Turn
 // on does in VS Code; YAMORI_AGENT_LOG_DIR points it at other logs) and shows their work on
@@ -40,6 +48,8 @@ for (let index = 0; index < rest.length; index++) {
     process.exit(0);
   } else if (arg === '--agents') args.agents = true;
   else if (arg === '--new') args.new = true;
+  else if (arg === '--lazy') args.lazy = true;
+  else if (arg === '--open') args.open = true;
   else if (arg.startsWith('--')) args[arg.slice(2)] = rest[++index];
   else args.folder = arg;
 }
@@ -52,6 +62,17 @@ const ink = { bold: paint('1', '22'), dim: paint('2', '22'), cyan: paint('36', '
 const tilde = (file) => {
   const home = os.homedir();
   return home && file.startsWith(home + path.sep) ? `~${path.sep}${file.slice(home.length + 1)}` : file;
+};
+// The person's browser, at the map.
+const openInBrowser = (url) => {
+  const [command, ...rest] = process.env.YAMORI_BROWSER
+    ? [process.env.YAMORI_BROWSER, url]
+    : process.platform === 'darwin'
+      ? ['open', url]
+      : process.platform === 'win32'
+        ? ['cmd', '/c', 'start', '', url]
+        : ['xdg-open', url];
+  execFile(command, rest, () => {});
 };
 
 let root;
@@ -71,12 +92,60 @@ if (!args.new) {
       `${ink.green('✓')} Yamori is already open for ${ink.bold(path.basename(root))}: ${ink.cyan(other.url)}`,
     );
     console.log(ink.dim(`  Process ${other.pid}. Pass --new to open another.`));
+    if (args.open) openInBrowser(other.url);
     process.exit(0);
   }
 }
 
-// Started by `yamori serve`: stop when it stops (its channel closes, even when killed).
+// Started by `yamori serve` or an agent session: stop when it stops (its channel closes,
+// even when killed).
 if (process.send) process.on('disconnect', () => process.exit(0));
+
+// --- the address, taken first ---
+// The page's requests go to `handle` once the map is ready; until then they wait (with
+// --lazy, the first visit is what starts it). Who this host is answers at once.
+let handle;
+const early = [];
+let visited;
+const firstVisit = new Promise((resolve) => {
+  visited = resolve;
+});
+const server = http.createServer((req, res) => {
+  const url = new URL(req.url, 'http://localhost');
+  if (url.pathname === '/whoami')
+    return res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ root, pid: process.pid }));
+  if (handle) return handle(req, res);
+  if (url.pathname !== '/') return res.writeHead(404).end();
+  early.push([req, res]);
+  visited();
+});
+let port = Number(args.port) || 4820;
+server.on('error', (error) => {
+  if (error.code === 'EADDRINUSE' && port < (Number(args.port) || 4820) + 20) server.listen(++port, '127.0.0.1');
+  else {
+    console.error(`✗ The map could not start: ${error.message}`);
+    process.exit(1);
+  }
+});
+const url = await new Promise((resolve) => {
+  server.on('listening', () => resolve(`http://localhost:${port}/`));
+  server.listen(port, '127.0.0.1');
+});
+// This folder's host now (unless --new: then the first one stays the one recorded).
+if (!args.new) {
+  single.claimHost({ pid: process.pid, port, url, root, startedAt: Date.now() });
+  process.on('exit', () => single.releaseHost(root));
+  for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => process.exit(0));
+  // Two agent sessions that started a host at the same moment: the later record wins.
+  if (args.lazy) {
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    if (single.recordedHost?.(root)?.pid !== process.pid) process.exit(0);
+  }
+}
+if (args.lazy) {
+  console.log(`Map for ${path.basename(root)} at ${url}; it starts on the first visit.`);
+  await firstVisit;
+}
 
 const project = coreReq('./src/project/graph.cjs');
 const engine = coreReq('./src/engine/engine.cjs');
@@ -137,6 +206,26 @@ const remember = async () => {
 
 // --- the page talks to the map through these, as the VS Code panel does ---
 const clients = new Set();
+// Who is looking: each connected page. When someone looks again after nobody did, what
+// waited for a viewer runs (the local agent, saves, agents' plans).
+const { Viewers, viewGrace } = coreReq('./src/watch/viewers.ts');
+const whenViewed = [];
+const whenLeft = [];
+const viewers = new Viewers({
+  onViewed: () => {
+    for (const run of whenViewed) run();
+  },
+});
+// The last viewer left: once the grace is over, what works only while someone looks stops.
+let leftTimer;
+const left = () => {
+  if (viewers.count) return;
+  clearTimeout(leftTimer);
+  leftTimer = setTimeout(() => {
+    for (const run of whenLeft) run();
+  }, viewGrace() + 100);
+  leftTimer.unref?.();
+};
 const broadcast = (message) => {
   for (const res of clients) res.write(`data: ${JSON.stringify(message)}\n\n`);
 };
@@ -531,7 +620,8 @@ await screen.show(entry).catch((error) => console.error('The map did not open:',
   const waiting = [];
   let looking = false;
   const look = async () => {
-    if (looking) return;
+    // Plans wait in the logs while nobody looks; the next look reads them.
+    if (looking || !viewers.viewed()) return;
     looking = true;
     try {
       waiting.push(...reader.read());
@@ -563,11 +653,12 @@ await screen.show(entry).catch((error) => console.error('The map did not open:',
     }
   };
   setInterval(() => void look(), 3000).unref();
+  whenViewed.push(() => void look());
   void look();
 }
 
-// --- the local agent, as in VS Code and agents' MCP servers (core watch/runner.ts): one per
-// project across them, the editor's first. Its defaults are ~/.yamori/config.json's localAgent.
+// --- the local agent, as in VS Code (core watch/runner.ts): one per project, the editor's
+// first, while someone looks at the map. Its defaults are ~/.yamori/config.json's localAgent.
 {
   const { LocalAgentRunner } = coreReq('./src/watch/runner.ts');
   const { watchSettings } = coreReq('./src/watch/service.ts');
@@ -577,6 +668,8 @@ await screen.show(entry).catch((error) => console.error('The map did not open:',
     store: store.dir,
     holder: 'serve',
     settings: () => watchSettings(readGlobalConfig(map.localAgentConfigFile).localAgent),
+    // Only while someone looks at this map.
+    viewed: () => viewers.viewed(),
     onActivity: (activity) => screen.activity(entry, activity),
     onChange: () => screen.external(entry, { type: 'watcher' }),
     onRunning: () => screen.repost(),
@@ -584,6 +677,10 @@ await screen.show(entry).catch((error) => console.error('The map did not open:',
   }).start();
   // The map tells its own local agent from one another host runs (watch/lease.ts).
   map.localAgentLease = () => (runner.current() ? runner.lease.id : undefined);
+  // Someone looks again: start now, not at the runner's next look; and stop as soon as the
+  // grace after the last viewer is over.
+  whenViewed.push(() => runner.look());
+  whenLeft.push(() => runner.look());
   // The lease goes back however the map ends.
   process.on('exit', () => runner.stop());
 }
@@ -635,10 +732,19 @@ const SKIP = new Set(['node_modules', 'venv', 'env', 'dist', 'build', 'out', 've
 const SOURCE =
   /\.(ipynb|py|js|jsx|ts|tsx|mjs|cjs|go|rs|java|kt|scala|cs|c|cpp|cc|h|hpp|rb|php|swift|dart|r|sh|bash|lua|pl|sql|vue|svelte)$/i;
 try {
+  // Saves while nobody looks wait, and reach the map with the next look: an unwatched map
+  // starts no background update (and calls no model).
+  const held = new Set();
+  const save = (name) => void screen.saved({ scheme: 'file', fsPath: path.join(root, name) }).catch(() => {});
+  whenViewed.push(() => {
+    for (const name of [...held]) save(name);
+    held.clear();
+  });
   fs.watch(root, { recursive: true }, (_event, name) => {
     if (!name || !SOURCE.test(name) || name.split(path.sep).some((part) => part.startsWith('.') || SKIP.has(part)))
       return;
-    void screen.saved({ scheme: 'file', fsPath: path.join(root, name) }).catch(() => {});
+    if (viewers.viewed()) save(name);
+    else held.add(name);
   });
 } catch (error) {
   console.error('Not watching files:', error?.message || error);
@@ -685,7 +791,7 @@ function page(url) {
   const bridge = `const __t = ${JSON.stringify(token)}, __queue = []; let __open = false, __hide;
 const __say = (text, stopped) => { let b = document.getElementById('yamori-host'); if (!b) { b = document.createElement('div'); b.id = 'yamori-host'; document.body.append(b); } b.setAttribute('role', stopped ? 'alert' : 'status'); b.className = stopped ? 'stopped' : ''; b.textContent = text; b.hidden = false; clearTimeout(__hide); if (!stopped) __hide = setTimeout(() => { b.hidden = true; }, 8000); };
 const __unsay = () => { const b = document.getElementById('yamori-host'); if (b && b.className === 'stopped') b.hidden = true; };
-const __stopped = () => { __open = false; __say('This map stopped: its yamori serve ended. Run yamori serve again, then reload this page.', true); };
+const __stopped = () => { __open = false; __say('This map stopped: the Yamori that served it ended. Reload this page, or run yamori open.', true); };
 const __post = (m) => fetch('/msg', { method: 'POST', headers: { 'x-yamori': __t }, body: JSON.stringify(m) }).then((r) => { if (!r.ok) __stopped(); }, __stopped);
 window.__fakeApi = () => ({ postMessage(m) { if (__open) __post(m); else __queue.push(m); }, getState() { try { return JSON.parse(localStorage.getItem('yamori-map-state') || 'null'); } catch { return null; } }, setState(v) { try { localStorage.setItem('yamori-map-state', JSON.stringify(v)); } catch {} } });
 const events = new EventSource('/events?t=' + __t); events.onopen = () => { __open = true; __unsay(); __queue.splice(0).forEach(__post); };
@@ -703,7 +809,7 @@ events.onmessage = (event) => { const data = JSON.parse(event.data); if (data.ty
       () => `<script nonce="${nonce}">${bridge}</script><section id="stages-view">`,
     );
 }
-const server = http.createServer(async (req, res) => {
+handle = async (req, res) => {
   const url = new URL(req.url, 'http://localhost');
   if (url.pathname === '/msg' && req.method === 'POST') {
     if (req.headers['x-yamori'] !== token) return res.writeHead(403).end();
@@ -722,45 +828,33 @@ const server = http.createServer(async (req, res) => {
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' });
     res.write(': hi\n\n');
     clients.add(res);
-    req.on('close', () => clients.delete(res));
+    viewers.add(res);
+    req.on('close', () => {
+      clients.delete(res);
+      viewers.remove(res);
+      left();
+    });
     return;
   }
-  // Who this host is (a second start for the same folder checks it before opening this one).
-  if (url.pathname === '/whoami')
-    return res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ root, pid: process.pid }));
   if (url.pathname !== '/') return res.writeHead(404).end();
   res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }).end(page(url));
-});
-let port = Number(args.port) || 4820;
-server.on('error', (error) => {
-  if (error.code === 'EADDRINUSE' && port < (Number(args.port) || 4820) + 20) server.listen(++port, '127.0.0.1');
-  else {
-    console.error(`yamori map: ${error.message}`);
-    process.exit(1);
-  }
-});
-server.on('listening', () => {
-  // This folder's host now (unless --new: then the first one stays the one recorded).
-  if (!args.new) {
-    single.claimHost({ pid: process.pid, port, url: `http://localhost:${port}/`, root, startedAt: Date.now() });
-    process.on('exit', () => single.releaseHost(root));
-    for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => process.exit(0));
-  }
-  const url = `http://localhost:${port}/`;
-  const label = (text) => ink.dim(text.padEnd(9));
-  console.log(
-    [
-      '',
-      `  ${ink.bold('Yamori map for')} ${ink.bold(ink.cyan(path.basename(root)))}`,
-      '',
-      `  ${ink.green('➜')}  ${label('Open')}${ink.cyan(url)}`,
-      `  ${ink.dim('·')}  ${label('Project')}${tilde(root)}`,
-      `  ${ink.dim('·')}  ${label('Data')}${tilde(path.join(root, '.yamori'))}`,
-      `     ${' '.repeat(9)}${ink.dim(tilde(store.dir))}`,
-      '',
-      ink.dim('  Press Ctrl-C to stop.'),
-      '',
-    ].join('\n'),
-  );
-});
-server.listen(port, '127.0.0.1');
+};
+// The visits that came while the map was starting.
+for (const [req, res] of early.splice(0)) void handle(req, res);
+// What a person at the terminal sees once the map is ready.
+const label = (text) => ink.dim(text.padEnd(9));
+console.log(
+  [
+    '',
+    `  ${ink.bold('Yamori map for')} ${ink.bold(ink.cyan(path.basename(root)))}`,
+    '',
+    `  ${ink.green('➜')}  ${label('Open')}${ink.cyan(url)}`,
+    `  ${ink.dim('·')}  ${label('Project')}${tilde(root)}`,
+    `  ${ink.dim('·')}  ${label('Data')}${tilde(path.join(root, '.yamori'))}`,
+    `     ${' '.repeat(9)}${ink.dim(tilde(store.dir))}`,
+    '',
+    ink.dim('  Press Ctrl-C to stop.'),
+    '',
+  ].join('\n'),
+);
+if (args.open) openInBrowser(url);
