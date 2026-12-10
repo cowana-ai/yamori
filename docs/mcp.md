@@ -69,7 +69,7 @@ The founder's map: all parts, or one part's stages in order with one-line gists.
 | `workflow` | string |  | at most 100 characters |
 | `detail` | `"brief"` \| `"full"` |  |  |
 
-Answer fields: `workflow`, `part`, `does`, `stages`, `more`, `notes`, `system`, `parts`, `links`.
+Answer fields: `workflow`, `part`, `does`, `stages`, `more`, `notes`, `map`, `system`, `parts`, `links`.
 
 ### `get_stage`
 

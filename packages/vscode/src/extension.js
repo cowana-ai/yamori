@@ -664,6 +664,8 @@ async function activate(context) {
   const watcher = createWatcher(context, vscode, { stageSupport: projectMap.stageSupport, stageScreen, log: message => host.logger?.info?.(message, undefined) });
   // The map tells this window's local agent from one another host runs (watch/lease.ts).
   projectMap.stageSupport.localAgentLease = entry => watcher.leaseOf(entry);
+  // A map panel on screen is someone looking: this window's local agent works while one is.
+  projectMap.stageSupport.mapViewed = (entry, id, visible) => watcher.viewing(entry, id, visible);
   // Agent logs: this repo's Claude Code and Codex sessions, read only after the user agrees.
   const agentSessions = createAgentSessions(context);
   // Send on a problem: Claude Code's live session in Yamori's terminal, typed in and sent.

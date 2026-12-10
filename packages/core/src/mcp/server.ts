@@ -31,7 +31,13 @@ export interface ServerOptions {
   // The editor profile's tools (editor-tools.cjs): required for the editor and "all"
   // profiles and for --store, loaded by the caller so the lean server never loads them.
   editorTools?: typeof EditorTools;
+  // Keep the project's map available in the browser while this session runs (map-host.ts).
+  // `yamori mcp` turns it on; tests leave it off.
+  mapHost?: boolean;
 }
+
+// How long after the client is ready the map host is looked for: the agent's first calls go first.
+const MAP_HOST_DELAY_MS = 1500;
 
 // How often the map is rescanned for tools that read it, without a watcher event.
 const RESCAN_MS = 15_000;
@@ -185,7 +191,25 @@ export function createServer(options: ServerOptions): StdioServer {
   }
   server.tools = shown as never;
 
+  // --- the map in the browser, for the person (map-host.ts) ---
+  let mapHost: { stop(): void } | undefined;
+  let closed = false;
+  if (options.mapHost && !internal) {
+    const start = async () => {
+      const at = await root();
+      const { keepMapAvailable } = await import('./map-host.ts');
+      if (!closed) mapHost = keepMapAvailable({ root: at, log: (message) => host.logger?.info?.(message) });
+    };
+    server.onInitialized(() => {
+      setTimeout(
+        () => void start().catch((error: Error) => host.logger?.warn?.(`map host: ${error.message}`)),
+        MAP_HOST_DELAY_MS,
+      ).unref?.();
+    });
+  }
   server.onClose(async () => {
+    closed = true;
+    mapHost?.stop();
     watching?.dispose();
     await (await opened?.catch(() => undefined))?.close();
   });
