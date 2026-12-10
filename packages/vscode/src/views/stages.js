@@ -5,6 +5,7 @@ const { lineDiff, stepSearch } = require('yamori/internal/shared/text');
 const { createInsideView } = require('./inside-view');
 const { createBinsView, BINS_STYLE } = require('./bins-view');
 const { createAgentView, GECKO_FRAMES } = require('./agent-view');
+const { createSearchParty, SEARCH_STYLE, PARTY_FRAMES, jobTitle } = require('./search-party');
 const { createTimelineView } = require('./timeline-view');
 const { createRulesView } = require('./rules-view');
 const { sourceTokens } = require('./source-syntax');
@@ -74,6 +75,47 @@ body.vscode-light:not([data-palette="slate"]) #stages-view, body[data-palette="p
 #stages-view .st-empty h1 { margin: 0 0 6px; font-size: 20px; }
 #stages-view .st-found { margin: 14px 0; padding: 14px 16px; border: 1px solid var(--read-ink); box-shadow: 3px 3px 0 var(--read-ink); background: var(--read-surface); }
 #stages-view .st-found .st-symbol { font-size: 15px; }
+#stages-view .st-start { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(300px, 1fr); gap: 28px; align-items: stretch; max-width: 1040px; margin: 18px 0 8px; padding: 26px 28px;
+  border: 1px solid var(--read-border); border-radius: 16px; background: radial-gradient(120% 90% at 100% 0%, color-mix(in srgb, #6cd294 9%, transparent), transparent 60%), var(--read-surface); }
+#stages-view .st-start-copy { display: grid; align-content: start; gap: 12px; min-width: 0; }
+#stages-view .st-kicker { margin: 0; font: 600 10.5px/1 var(--vscode-editor-font-family, ui-monospace, monospace); letter-spacing: .16em; text-transform: uppercase; color: color-mix(in srgb, #6cd294 75%, var(--read-ink)); }
+#stages-view .st-start h2 { margin: 0; font-size: 22px; line-height: 1.25; font-weight: 700; letter-spacing: -.01em; text-wrap: balance; }
+#stages-view .st-lead { margin: 0; color: var(--read-muted, inherit); opacity: .88; line-height: 1.55; max-width: 60ch; }
+#stages-view .st-start-steps { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 10px; }
+#stages-view .st-start-step { display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 10px; align-items: start; margin: 0; padding: 0; border: 0; background: none; }
+#stages-view .st-start-step > div { display: grid; gap: 3px; min-width: 0; }
+#stages-view .st-start-step b { font-size: 13px; }
+#stages-view .st-start-step .st-muted { font-size: 12px; line-height: 1.45; }
+#stages-view .st-start-dot { width: 24px; height: 24px; border-radius: 999px; display: grid; place-items: center; font: 600 11.5px/1 var(--vscode-editor-font-family, ui-monospace, monospace);
+  border: 1px solid color-mix(in srgb, var(--read-ink) 30%, transparent); color: var(--read-ink); background: color-mix(in srgb, var(--read-ink) 5%, transparent); }
+#stages-view .st-start-step.now .st-start-dot { border-color: #6cd294; color: #6cd294; box-shadow: 0 0 0 3px color-mix(in srgb, #6cd294 18%, transparent); }
+#stages-view .st-start-step.done .st-start-dot { border-color: #6cd294; background: #6cd294; color: #10261d; }
+#stages-view .st-start-step.todo b { opacity: .9; }
+#stages-view .st-start.mapping .st-start-step.todo { opacity: .55; }
+#stages-view .st-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 2px; }
+#stages-view .st-chip { padding: 3px 10px; border-radius: 999px; font-size: 12px; border: 1px solid color-mix(in srgb, #6cd294 40%, var(--read-border)); background: color-mix(in srgb, #6cd294 8%, transparent); }
+#stages-view .st-chip.quiet { border-color: var(--read-border); background: transparent; opacity: .8; }
+#stages-view .st-start-go { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 6px; }
+#stages-view .st-start-go button.st-go { padding: 9px 18px; min-height: 36px; border-radius: 10px; font-size: 13.5px; box-shadow: 0 6px 18px -8px color-mix(in srgb, var(--read-accent) 80%, transparent); }
+#stages-view .st-start-go button.st-go:not(:disabled):hover { filter: brightness(1.08); }
+#stages-view .st-search-field { position: relative; align-self: center; height: 300px; border-radius: 12px; border: 1px solid var(--read-border); overflow: hidden;
+  background: radial-gradient(circle at 1px 1px, color-mix(in srgb, var(--read-ink) 18%, transparent) 1px, transparent 1.4px) 0 0 / 18px 18px, color-mix(in srgb, var(--read-surface) 70%, #0b1712); }
+#stages-view .st-ghosts { position: absolute; inset: 0; transition: opacity .6s ease, filter .6s ease; }
+#stages-view .st-search-field.working .st-ghosts { opacity: 0; filter: blur(2px); }
+#stages-view .st-ghost { position: absolute; overflow: hidden; display: grid; align-content: start; gap: 7px; padding: 12px; box-sizing: border-box; border-radius: 10px; border: 1px dashed color-mix(in srgb, #6cd294 38%, var(--read-border)); background: color-mix(in srgb, #6cd294 4%, transparent); }
+#stages-view .st-ghost i { display: block; height: 6px; border-radius: 3px; background: color-mix(in srgb, var(--read-ink) 14%, transparent); }
+#stages-view .st-ghost i:first-child { width: 58%; height: 8px; background: color-mix(in srgb, var(--read-ink) 22%, transparent); }
+#stages-view .st-ghost i:nth-child(2) { width: 84%; } #stages-view .st-ghost i:nth-child(3) { width: 46%; }
+#stages-view .st-ghost-a { left: 7%; top: 9%; width: 38%; height: 30%; }
+#stages-view .st-ghost-b { left: 51%; top: 13%; width: 33%; height: 26%; }
+#stages-view .st-ghost-c { left: 14%; top: 50%; width: 33%; height: 24%; }
+#stages-view .st-ghost-d { left: 53%; top: 47%; width: 26%; height: 20%; opacity: .7; }
+#stages-view .st-search-bar { height: 4px; margin-top: 4px; border-radius: 999px; background: var(--read-border); overflow: hidden; }
+#stages-view .st-search-bar > span { display: block; height: 100%; width: 0; border-radius: inherit; background: #6cd294; transition: width .5s ease; }
+#stages-view .st-search-bar.unknown > span { width: 30%; animation: st-search-sweep 1.6s ease-in-out infinite; }
+@keyframes st-search-sweep { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
+@media (max-width: 760px) { #stages-view .st-start { grid-template-columns: minmax(0, 1fr); gap: 18px; padding: 20px; } #stages-view .st-search-field { height: 220px; } }
+@media (prefers-reduced-motion: reduce) { #stages-view .st-search-bar.unknown > span { animation: none; width: 100%; opacity: .45; } #stages-view .st-search-bar > span, #stages-view .st-ghosts { transition: none; } }
 #stages-view .st-others { list-style: none; margin: 8px 0 0; padding: 0; }
 #stages-view .st-others li { display: flex; align-items: center; gap: 10px; padding: 6px 0; border-top: 1px solid var(--read-border); }
 #stages-view table { border-collapse: collapse; width: 100%; font-size: 12px; }
@@ -1480,15 +1522,72 @@ function mountStages(root, post, webState) {
       calls.length ? [h('table', {}, h('tr', {}, ['When', 'What', 'Model', 'Input', 'Cached', 'Output', 'Cost', 'Note'].map(name => h('th', {}, name))),
         calls.map(call => h('tr', {}, [call.at.slice(11, 19), call.trigger, call.model || '', tokens(call.input_tokens) + (call.estimated ? '*' : ''), tokens(call.cached_tokens), tokens(call.output_tokens), money(call.cost_usd), call.note || ''].map(cell => h('td', {}, cell)))))] : h('p', { class: 'st-muted' }, 'No AI calls today.'));
   }
+  // The start of the map: what Yamori will do and what it costs on one side, and on the
+  // other the field where its geckos will work, already there (a gecko curled up beside the
+  // outline of a map). Pressing Map my system wakes it in place: the outline dissolves, a gecko
+  // per AI call goes to work (search-party.js), and the steps turn into a live checklist.
+  // One field, kept across renders, so its geckos keep running.
+  let searchParty, searchField, searchGhosts;
+  const reduceMotion = () => !!doc.defaultView?.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+  function field() {
+    if (searchParty) return searchField;
+    // The outline of a map to come: a few faint parts.
+    searchGhosts = h('div', { class: 'st-ghosts', 'aria-hidden': 'true' },
+      ['a', 'b', 'c', 'd'].map(name => h('div', { class: 'st-ghost st-ghost-' + name }, h('i', {}), h('i', {}), h('i', {}))));
+    const ghostRects = () => {
+      if (searchField?.classList?.contains('working')) return [];
+      const box = searchField?.getBoundingClientRect?.();
+      return box ? (searchGhosts.querySelectorAll?.('.st-ghost') || []).map(node => { const r = node.getBoundingClientRect(); return { x: r.left - box.left, y: r.top - box.top, w: r.width, h: r.height }; }) : [];
+    };
+    searchParty = createSearchParty({ h, frames: GECKO_FRAMES, still: reduceMotion, keepOff: ghostRects, home: size => ({ x: size.w - 58, y: size.h - 40 }) });
+    searchField = h('div', { class: 'st-search-field' }, searchGhosts, searchParty.el);
+    return searchField;
+  }
+  // The three steps, as a plan before mapping and as a checklist while it maps.
+  function startSteps(mapping, estimate) {
+    const phase = mapping ? (mapping.phase === 'parts' ? 2 : 1) : 0;
+    const known = mapping?.phase === 'parts' && mapping.total > 0;
+    const steps = [
+      ['Find the parts', mapping ? 'One AI call reads where your code starts.' : estimate.candidates ? 'One AI call reads the ' + plural(estimate.candidates, 'place') + ' your code could start.' : 'One AI call reads where your code starts.'],
+      ['Map each part', known ? plural(mapping.done, 'part') + ' of ' + mapping.total + ' done: its stages, and every step in plain words.' : estimate.areas ? 'About ' + plural(estimate.areas, 'part') + ': its stages, and every step in plain words.' : 'Its stages, and every step in plain words.'],
+      ['Open the map', 'Each part appears as soon as it is done.']];
+    return h('ol', { class: 'st-start-steps' }, steps.map(([title, text], index) => {
+      const n = index + 1, look = !mapping ? 'todo' : n < phase ? 'done' : n === phase ? 'now' : 'todo';
+      const fill = h('span', {});
+      if (known && n === 2) fill.style.width = Math.max(4, Math.round(mapping.done / mapping.total * 100)) + '%';
+      return h('li', { class: 'st-start-step ' + look, 'aria-current': look === 'now' ? 'step' : undefined },
+        h('span', { class: 'st-start-dot', 'aria-hidden': 'true' }, look === 'done' ? '✓' : String(n)),
+        h('div', {}, h('b', {}, title), h('span', { class: 'st-muted' }, text),
+          look === 'now' ? h('div', { class: 'st-search-bar' + (known ? '' : ' unknown'), role: 'progressbar', 'aria-label': 'Mapping progress', 'aria-valuemin': '0', 'aria-valuemax': known ? String(mapping.total) : undefined, 'aria-valuenow': known ? String(mapping.done) : undefined }, fill) : undefined));
+    }));
+  }
+  // After a render: the gecko waits beside the outline, or a gecko per AI call goes to work
+  // (nothing is on the map yet, so each works at a tile naming its part and files).
+  function syncSearch() {
+    if (!searchParty) return;
+    if (!searchField || searchField.isConnected === false || binsShown()) { searchParty.stop(); return; }
+    searchField.classList?.toggle('working', !!state.mapping);
+    searchParty.start();
+    searchParty.work(state.mapping ? (state.mapping.jobs || []).map(job => ({ id: job.id, title: jobTitle(job), files: job.files })) : []);
+  }
   function empty() {
-    const estimate = state.estimate || {};
-    return h('div', { class: 'st-empty' },
-      h('p', {}, 'Yamori draws your whole project as a map: each part (workflow, agent, server, tool), the shared code they use, how they connect, and inside each part its steps and files. Then you can change things from the map.'),
-      h('div', { class: 'st-found' },
-        estimate.pending ? muted('Looking at your project…') : estimate.error ? h('p', { class: 'st-error' }, estimate.error)
-          : h('p', {}, 'Drawing it takes about ' + plural(estimate.calls || 1, 'small AI call') + ' (about ' + tokens(estimate.tokens) + ' tokens). After that, only code you change is looked at again.'),
-        h('div', { class: 'st-tools' }, go('buildSystem', {}, 'Map my system', { disabled: !!state.busy })),
-        state.vault ? h('p', { class: 'st-muted' }, 'Notes: ' + state.vault.where + '.') : undefined));
+    const estimate = state.estimate || {}, mapping = state.mapping, repo = state.repo || 'this project';
+    const cost = estimate.pending ? [h('span', { class: 'st-chip quiet' }, 'Looking at your project…')]
+      : estimate.error ? [] : [h('span', { class: 'st-chip' }, 'About ' + plural(estimate.calls || 1, 'AI call')), h('span', { class: 'st-chip' }, 'About ' + tokens(estimate.tokens) + ' tokens'), h('span', { class: 'st-chip quiet' }, 'Later, only code you change')];
+    const copy = mapping
+      ? [h('p', { class: 'st-kicker' }, 'Mapping ' + repo),
+        h('h2', {}, mapping.phase === 'parts' && mapping.total ? 'Mapping ' + plural(mapping.total, 'part') : 'Finding the parts of ' + repo),
+        h('p', { class: 'st-lead', role: 'status' }, 'Each gecko is one AI call at work, beside what it reads.'),
+        startSteps(mapping, estimate)]
+      : [h('p', { class: 'st-kicker' }, 'Your system'),
+        h('h2', {}, 'See how ' + repo + ' fits together'),
+        h('p', { class: 'st-lead' }, 'Yamori reads your code and draws it as one map: each part (a workflow, an agent, a server, a tool), the code they share, how they connect, and inside each part its steps in plain words.'),
+        startSteps(undefined, estimate),
+        estimate.error ? h('p', { class: 'st-error' }, estimate.error) : h('div', { class: 'st-chips' }, cost),
+        h('div', { class: 'st-start-go' }, go('buildSystem', {}, 'Map my system', { disabled: !!state.busy || !!estimate.pending }),
+          state.vault ? muted('Notes go to ' + state.vault.where + '.') : undefined)];
+    return h('section', { class: 'st-start' + (mapping ? ' mapping' : ''), 'aria-label': mapping ? 'Mapping ' + repo : 'Map ' + repo },
+      h('div', { class: 'st-start-copy' }, copy), field());
   }
   function body() {
     if (state.unavailable) return [h('div', { class: 'st-empty' }, h('p', { class: 'st-error' }, state.unavailable))];
@@ -1540,12 +1639,13 @@ function mountStages(root, post, webState) {
     flowText: typeof flowText !== 'undefined' ? flowText : flowWords() }));
   const binsShown = () => !!(state.bins && state.mapped && !state.unavailable);
   function render() {
-    if (binsShown()) { bins().mount(root); return; }
+    if (binsShown()) { searchParty?.stop(); bins().mount(root); return; }
     binsView?.unmount(root);
     const active = doc.activeElement, keep = active && /^st-(note|why|intent|system-note|flowsearch|map-search)$/.test(active.id || '') ? { id: active.id, value: active.value, start: active.selectionStart, end: active.selectionEnd } : undefined;
     const scrollTop = root.scrollTop;
     root.replaceChildren(...(state.layered ? layered.body() : body()).flat(Infinity).filter(Boolean));
     root.scrollTop = scrollTop;
+    syncSearch();
     if (keep) { const field = root.querySelector('#' + keep.id); if (field) { field.value = keep.value; field.focus({ preventScroll: true }); field.setSelectionRange(keep.start, keep.end); } }
   }
   const value = id => root.querySelector('#' + id)?.value || '';
@@ -1691,7 +1791,7 @@ function mountStages(root, post, webState) {
 }
 
 // The client as a string for a webview script.
-const stagesClient = () => `const createCanvas = ${createCanvas.toString()};\nconst FRAME = ${JSON.stringify(FRAME)};\nconst frameColumns = ${frameColumns.toString()};\nconst frameLayout = ${frameLayout.toString()};\nconst framePath = ${framePath.toString()};\nconst routeRects = ${routeRects.toString()};\nconst nextLevel = ${nextLevel.toString()};\nconst sizeLevel = ${sizeLevel.toString()};\nconst inView = ${inView.toString()};\nconst gridLayout = ${gridLayout.toString()};\nconst pathOf = ${pathOf.toString()};\nconst createInsideView = ${createInsideView.toString()};\nconst createLayeredView = ${createLayeredView.toString()};\nconst BIN_CAPS = ${JSON.stringify(BIN_CAPS)};\nconst groupBins = ${groupBins.toString()};\nconst binGrid = ${binGrid.toString()};\nconst fitRect = ${fitRect.toString()};\nconst pseudoTokens = ${pseudoTokens.toString()};\nconst sourceTokens = ${sourceTokens.toString()};\nconst GECKO_FRAMES = ${JSON.stringify(GECKO_FRAMES)};\nconst createAgentView = ${createAgentView.toString()};\nconst createTimelineView = ${createTimelineView.toString()};\nconst createRulesView = ${createRulesView.toString()};\nconst createBinsView = ${createBinsView.toString()};\nconst createMapClient = ${createMapClient.toString()};\nconst lineDiff = ${lineDiff.toString()};\nconst flowText = (${flowWords.toString()})();\nconst stepSearch = ${stepSearch.toString()};\nconst layeredLayout = ${layeredLayout.toString()};\nconst mountStages = ${mountStages.toString()};`;
+const stagesClient = () => `const createCanvas = ${createCanvas.toString()};\nconst FRAME = ${JSON.stringify(FRAME)};\nconst frameColumns = ${frameColumns.toString()};\nconst frameLayout = ${frameLayout.toString()};\nconst framePath = ${framePath.toString()};\nconst routeRects = ${routeRects.toString()};\nconst nextLevel = ${nextLevel.toString()};\nconst sizeLevel = ${sizeLevel.toString()};\nconst inView = ${inView.toString()};\nconst gridLayout = ${gridLayout.toString()};\nconst pathOf = ${pathOf.toString()};\nconst createInsideView = ${createInsideView.toString()};\nconst createLayeredView = ${createLayeredView.toString()};\nconst BIN_CAPS = ${JSON.stringify(BIN_CAPS)};\nconst groupBins = ${groupBins.toString()};\nconst binGrid = ${binGrid.toString()};\nconst fitRect = ${fitRect.toString()};\nconst pseudoTokens = ${pseudoTokens.toString()};\nconst sourceTokens = ${sourceTokens.toString()};\nconst GECKO_FRAMES = ${JSON.stringify(GECKO_FRAMES)};\nconst PARTY_FRAMES = ${JSON.stringify(PARTY_FRAMES)};\nconst createSearchParty = ${createSearchParty.toString()};\nconst jobTitle = ${jobTitle.toString()};\nconst createAgentView = ${createAgentView.toString()};\nconst createTimelineView = ${createTimelineView.toString()};\nconst createRulesView = ${createRulesView.toString()};\nconst createBinsView = ${createBinsView.toString()};\nconst createMapClient = ${createMapClient.toString()};\nconst lineDiff = ${lineDiff.toString()};\nconst flowText = (${flowWords.toString()})();\nconst stepSearch = ${stepSearch.toString()};\nconst layeredLayout = ${layeredLayout.toString()};\nconst mountStages = ${mountStages.toString()};`;
 
 // The Plan tab's canvas functions (guide.js), for the bins map's Plan view on a standalone
 // page; the project panel's page defines them itself.
@@ -1708,7 +1808,7 @@ function stagesHTML(initialPalette = 'auto') {
   return withBundleNames(`<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}';">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Yamori stages</title><style nonce="${nonce}">${BASE_STYLES}html, body { height: 100%; } body { display: flex; flex-direction: column; } #stages-view { flex: 1; }${STAGES_STYLE}${BINS_STYLE}</style></head>
+<title>Yamori stages</title><style nonce="${nonce}">${BASE_STYLES}html, body { height: 100%; } body { display: flex; flex-direction: column; } #stages-view { flex: 1; }${STAGES_STYLE}${BINS_STYLE}${SEARCH_STYLE}</style></head>
 <body data-palette="${palette}"><section id="stages-view"></section>
 <script nonce="${nonce}">${require('node:fs').readFileSync(require('../paths').vendor('katex.min.js'), 'utf8')}</script>
 <script nonce="${nonce}">
