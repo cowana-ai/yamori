@@ -38,33 +38,35 @@ test('the lease: the editor goes first, equals keep it, a stale or dead holder l
   try {
     const db = store.db;
     const editor = newLease('editor'),
-      mcp = newLease('mcp'),
-      otherMcp = newLease('mcp'),
-      serve = newLease('serve');
-    assert.equal(claimLease(db, mcp), 'held', 'nobody holds it: an MCP server takes it');
-    assert.equal(claimLease(db, otherMcp), 'taken', "a second agent's MCP server waits");
-    assert.equal(claimLease(db, mcp), 'held', 'the holder renews it');
-    assert.equal(claimLease(db, serve), 'held', 'the browser map goes before an MCP server');
-    assert.equal(claimLease(db, mcp), 'taken');
+      serve = newLease('serve'),
+      otherServe = newLease('serve');
+    assert.equal(claimLease(db, serve), 'held', 'nobody holds it: the browser map takes it');
+    assert.equal(claimLease(db, otherServe), 'taken', 'a second browser map waits');
+    assert.equal(claimLease(db, serve), 'held', 'the holder renews it');
     assert.equal(claimLease(db, editor), 'held', 'the editor goes first');
     assert.equal(claimLease(db, serve), 'taken');
     assert.equal(leaseHolder(db), 'editor');
     // An editor that went away without stopping loses it after LEASE_MS.
-    assert.equal(claimLease(db, mcp, Date.now() + LEASE_MS + 1000), 'held');
+    assert.equal(claimLease(db, serve, Date.now() + LEASE_MS + 1000), 'held');
     // A holder whose process is gone loses it at once.
     db.prepare("UPDATE watch_state SET value = ? WHERE key = 'watcher'").run(
       JSON.stringify({ on: true, at: Date.now(), id: 'gone', holder: 'editor', pid: 2_147_483_646 }),
     );
-    assert.equal(claimLease(db, otherMcp), 'held');
+    assert.equal(claimLease(db, otherServe), 'held');
     // A Yamori from before leases (no id) counts as an editor.
     db.prepare("UPDATE watch_state SET value = ? WHERE key = 'watcher'").run(
       JSON.stringify({ on: true, at: Date.now() }),
     );
     assert.equal(claimLease(db, serve), 'taken');
     assert.equal(claimLease(db, newLease('editor')), 'taken', 'equals: the one at work keeps it');
+    // An agent's MCP server that still runs a local agent (an older Yamori) counts for nothing.
+    db.prepare("UPDATE watch_state SET value = ? WHERE key = 'watcher'").run(
+      JSON.stringify({ on: true, at: Date.now(), id: 'older', holder: 'mcp', pid: process.pid }),
+    );
+    assert.equal(claimLease(db, serve), 'held', "the browser map takes it from an agent's session");
     // Giving it back: only the holder's own.
     assert.equal(claimLease(db, editor, Date.now() + LEASE_MS + 1000), 'held');
-    releaseLease(db, mcp);
+    releaseLease(db, serve);
     assert.equal(leaseHolder(db), 'editor', "another host's stop leaves the lease alone");
     releaseLease(db, editor);
     assert.equal(leaseHolder(db), undefined);
@@ -79,7 +81,7 @@ test('two hosts on one project: one watcher works; a higher one takes over and t
   const store = await project.storeDirFor(path.join(ctx.home, 'cache'), ctx.root);
   await project.updateStoreFile(store, 'graph', () => ctx.graph);
   const lost: string[] = [];
-  const make = (holder: 'editor' | 'mcp') =>
+  const make = (holder: 'editor' | 'serve') =>
     new Watcher({
       root: ctx.root,
       store,
@@ -89,21 +91,21 @@ test('two hosts on one project: one watcher works; a higher one takes over and t
       heartbeatMs: 30,
       onLeaseLost: () => lost.push(holder),
     });
-  const mcp = make('mcp'),
-    secondMcp = make('mcp'),
+  const serve = make('serve'),
+    secondServe = make('serve'),
     editor = make('editor');
   try {
-    await mcp.start({ watch: false });
-    assert.equal(mcp.holdsLease, true);
-    await secondMcp.start({ watch: false });
-    assert.equal(secondMcp.holdsLease, false, "a second agent's server does not start");
+    await serve.start({ watch: false });
+    assert.equal(serve.holdsLease, true);
+    await secondServe.start({ watch: false });
+    assert.equal(secondServe.holdsLease, false, 'a second browser map does not start');
     await editor.start({ watch: false });
     assert.equal(editor.holdsLease, true, 'the editor takes the project');
-    await until(() => lost.includes('mcp'), 'the MCP server notices on its next heartbeat and stops');
-    assert.equal(mcp.holdsLease, false);
-    assert.equal(leaseHolder(editor.db.db), 'editor', "the stopped server leaves the editor's lease alone");
+    await until(() => lost.includes('serve'), 'the browser map notices on its next heartbeat and stops');
+    assert.equal(serve.holdsLease, false);
+    assert.equal(leaseHolder(editor.db.db), 'editor', "the stopped map leaves the editor's lease alone");
   } finally {
-    for (const watcher of [mcp, secondMcp, editor]) watcher.stop();
+    for (const watcher of [serve, secondServe, editor]) watcher.stop();
     ctx.cleanup();
   }
 });
@@ -115,7 +117,7 @@ test('the runner: works while enabled and mapped, waits while another host works
   const store = await project.storeDirFor(path.join(ctx.home, 'cache'), ctx.root);
   await project.updateStoreFile(store, 'graph', () => ctx.graph);
   let enabled = true;
-  const runner = (holder: 'serve' | 'mcp') =>
+  const runner = (holder: 'editor' | 'serve') =>
     new LocalAgentRunner({
       root: ctx.root,
       store,
@@ -126,23 +128,23 @@ test('the runner: works while enabled and mapped, waits while another host works
       lookMs: 20,
       heartbeatMs: 30,
     } as any);
-  const serve = runner('serve'),
-    mcp = runner('mcp');
+  const editor = runner('editor'),
+    serve = runner('serve');
   try {
-    mcp.start();
-    assert.ok(mcp.current(), 'the MCP server works on a mapped project');
     serve.start();
-    assert.ok(serve.current(), 'the browser map takes over');
-    await until(() => !mcp.current(), 'the MCP server waits');
-    serve.stop();
-    await until(() => !!mcp.current(), 'and takes the project back when the map stops');
+    assert.ok(serve.current(), 'the browser map works on a mapped project');
+    editor.start();
+    assert.ok(editor.current(), 'the editor takes over');
+    await until(() => !serve.current(), 'the browser map waits');
+    editor.stop();
+    await until(() => !!serve.current(), 'and takes the project back when the editor stops');
     enabled = false;
-    await until(() => !mcp.current(), 'turned off: it stops');
+    await until(() => !serve.current(), 'turned off: it stops');
     enabled = true;
-    await until(() => !!mcp.current(), 'turned on again: it starts');
+    await until(() => !!serve.current(), 'turned on again: it starts');
   } finally {
+    editor.stop();
     serve.stop();
-    mcp.stop();
     ctx.cleanup();
   }
 });
@@ -153,7 +155,7 @@ test('the runner does nothing in a folder with no map, or one it may not trust',
     const unmapped = new LocalAgentRunner({
       root: ctx.root,
       store: path.join(ctx.home, 'cache'),
-      holder: 'mcp',
+      holder: 'serve',
       settings: () => watchSettings({ enabled: true }),
       runtime: lite,
     }).start();
@@ -175,13 +177,13 @@ test('the runner does nothing in a folder with no map, or one it may not trust',
   }
 });
 
-test("the map says where the project's local agent runs: this host's own, or an agent's session", {
+test("the map says where the project's local agent runs: this host's own, or the browser map", {
   skip,
 }, async () => {
   const { createStages } = await import('../src/stages/controller.ts');
   const ctx = await mapped();
   const store = new WatchStore(ctx.root);
-  const lease = newLease('mcp');
+  const lease = newLease('serve');
   assert.equal(claimLease(store.db, lease), 'held');
   let mine: string | undefined;
   const map = {
@@ -216,16 +218,16 @@ test("the map says where the project's local agent runs: this host's own, or an 
     });
     const elsewhere = await ask(1);
     assert.equal(elsewhere.local.mode, 'on');
-    assert.equal(elsewhere.local.where, 'mcp', "an agent's session runs it");
-    assert.equal(elsewhere.connections?.where, 'mcp');
+    assert.equal(elsewhere.local.where, 'serve', 'the browser map runs it');
+    assert.equal(elsewhere.connections?.where, 'serve');
     mine = lease.id;
     assert.equal((await ask(2)).local.where, 'here', "this host's own");
-    // Turned off here while an agent's session still runs it: the map says it runs, and where.
+    // Turned off here while the browser map still runs it: the map says it runs, and where.
     fs.mkdirSync(ctx.home, { recursive: true });
     fs.writeFileSync(map.localAgentConfigFile, JSON.stringify({ localAgent: { enabled: false } }));
     mine = undefined;
     const off = await ask(3);
-    assert.deepEqual([off.local.mode, off.local.where], ['on', 'mcp']);
+    assert.deepEqual([off.local.mode, off.local.where], ['on', 'serve']);
   } finally {
     screen.dispose();
     releaseLease(store.db, lease);

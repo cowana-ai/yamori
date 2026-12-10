@@ -139,6 +139,13 @@ export class WatchStore {
       .run(sha, at, JSON.stringify(files));
     return Number(result.changes) > 0;
   }
+  // The newest commit seen: where the next start catches up from.
+  lastCommit(): string | undefined {
+    const row = this.db.prepare('SELECT sha FROM watch_commits ORDER BY at DESC, rowid DESC LIMIT 1').get() as
+      | { sha: string }
+      | undefined;
+    return row?.sha;
+  }
   commitCount(): number {
     return Number((this.db.prepare('SELECT COUNT(*) AS n FROM watch_commits').get() as { n: number }).n) || 0;
   }

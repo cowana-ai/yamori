@@ -1,5 +1,5 @@
 // biome-ignore-all lint/suspicious/noExplicitAny: a scripted terminal and setup plan.
-// The local agent's first start from the CLI (`yamori mcp install`, `yamori serve`), as the
+// The local agent's first start from the CLI (`yamori serve`), as the
 // extension's: where the model can run it sets itself up (Ctrl-C skips the download), elsewhere
 // it asks first; once per model on this machine, kept in ~/.yamori/config.json so the extension
 // and the CLI share it; nothing without a terminal; a failed download is tried again next time.

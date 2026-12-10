@@ -107,7 +107,7 @@ export async function watchSetup(
   return EXIT.ok;
 }
 
-// The local agent's first start at a terminal (`yamori mcp install`, `yamori serve`), as the
+// The local agent's first start at a terminal (`yamori serve`), as the
 // extension's (watch/setup.ts): where the model can run it sets itself up, with progress, and
 // Ctrl-C skips the download; elsewhere it asks first. Once per model on this machine, whichever
 // host comes first; nothing without a terminal; off with localAgent.enabled false in

@@ -27,18 +27,18 @@ export function digestOf(root: string, rel: string): string {
 
 // Whether a watcher is on for this project: its heartbeat in watch_state, at most 5
 // minutes old (an editor that quit without stopping it stops counting), and which kind of
-// host runs it (lease.ts: an editor, the browser map, or an agent's MCP server; a heartbeat
-// from before leases is an editor's).
+// host runs it (lease.ts: an editor or the browser map; a heartbeat from before leases, or
+// from an agent's MCP server that once ran it, is shown as an editor's).
 export function watcherState(
   db: StageDb,
   now = Date.now(),
-): { on: boolean; mode?: string; holder?: 'editor' | 'serve' | 'mcp'; id?: string } {
+): { on: boolean; mode?: string; holder?: 'editor' | 'serve'; id?: string } {
   try {
     const row = db.get?.("SELECT value FROM watch_state WHERE key = 'watcher'") as { value: string } | undefined;
     const value = row ? JSON.parse(row.value) : undefined;
     if (!value?.on || now - Number(value.at) > 5 * 60_000) return { on: false };
     const mode = (db.get?.("SELECT value FROM watch_state WHERE key = 'mode'") as { value: string } | undefined)?.value;
-    const holder = ['editor', 'serve', 'mcp'].includes(value.holder) ? value.holder : 'editor';
+    const holder = value.holder === 'serve' ? 'serve' : 'editor';
     return { on: true, ...(mode ? { mode } : {}), holder, ...(typeof value.id === 'string' ? { id: value.id } : {}) };
   } catch {
     return { on: false };

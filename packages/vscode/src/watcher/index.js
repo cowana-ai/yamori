@@ -5,7 +5,7 @@
 // not run (too little memory or disk) does Yamori ask first; the setup command always asks.
 const { watchSettings } = require('yamori/internal/watch/service');
 const { formatBytes } = require('yamori/internal/watch/models');
-// fitsHere and the per-model first-start memory are core's, as `yamori mcp install` and `yamori serve` use them.
+// fitsHere and the per-model first-start memory are core's, as `yamori serve` uses them.
 const { fitsHere, installLocalSetup, localDownloads, planLocalSetup, settleSetup, setupSettled } = require('yamori/internal/watch/setup');
 const { existsSync, watchFile, unwatchFile } = require('node:fs');
 const { readGlobalConfig } = require('yamori/internal/config/global-config');
@@ -86,7 +86,7 @@ async function setup(api, { planSetup = planLocalSetup, install = installLocalSe
 
 // One local agent per open project while yamori.watcher.enabled is on; none otherwise
 // (no status, no server). It runs through core's runner (watch/runner.ts), as in the browser
-// map and agents' MCP servers: one per project across them, the editor's first. Activity goes to the status bar (a word, hidden when quiet)
+// map (`yamori serve`): one per project across them, the editor's first. Activity goes to the status bar (a word, hidden when quiet)
 // and to the bins map (strip, corner word, pulse) when showActivity is on.
 /** @param {any} context @param {any} api @param {{ stageSupport?: any, stageScreen?: any, Watcher?: any, log?: (message: string) => void }} [options] */
 function createWatcher(context, api, { stageSupport, stageScreen, Watcher = require('yamori/internal/watch/watcher').Watcher, log = () => {}, setupOptions = {} } = {}) {

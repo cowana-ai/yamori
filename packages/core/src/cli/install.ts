@@ -124,11 +124,6 @@ export async function installCommand(agent: string, options: InstallOptions, io:
     if (id === 'codex' && results.some((line) => /hooks added/.test(line)))
       io.note('Codex asks you to trust a new hook once: open /hooks in Codex.');
     if (withHooks && /npx/.test(hookLaunch().command)) io.note(hookLaunch().note ?? '');
-    // Yamori's local agent comes with it, as with the extension: its first start is here.
-    if (!io.json) {
-      const { localAgentFirstStart } = await import('./watch.ts');
-      await localAgentFirstStart(io).catch((error: Error) => io.note(`Yamori's local agent: ${error.message}`));
-    }
   }
   return EXIT.ok;
 }
