@@ -24,7 +24,8 @@ model while nobody looks: saves and plans made meanwhile wait for the next look.
 sessions on one project share one map; when the session serving it ends, another takes it
 over within half a minute. Open it with `yamori open`, or the `map` address the agent gets
 from `list_stages`. Without an agent session, `yamori open` serves it itself (as
-`yamori serve` does). For now this runs from the Yamori source checkout only.
+`yamori serve` does). This works from the npm package (`npm install -g yamori`) and the
+source checkout, not yet from the single-file binary.
 
 **It catches up when it starts.** Changes made while nobody looked, say while Claude Code
 or Codex edited the project, are handled as soon as someone opens the map again:

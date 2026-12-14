@@ -1,5 +1,7 @@
 #!/usr/bin/env node
-// Yamori's Your System map in a browser, for any project folder, run from this checkout's code.
+// Yamori's Your System map in a browser, for any project folder, run from this checkout's code
+// (`yamori serve` in the checkout), or bundled with it into core's npm build as dist/map-host.mjs
+// (core scripts/build-map-host.mjs; `yamori serve` and `yamori open` from npm).
 //
 //   node map-host.mjs [folder] [--port 4820] [--theme dark|light|hc] [--editor code|cursor] [--cache <dir>] [--agents] [--new] [--lazy] [--open]
 // One host per project folder: a second start for a folder already open prints that host's

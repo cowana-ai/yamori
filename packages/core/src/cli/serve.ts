@@ -1,9 +1,10 @@
 // `yamori serve`: the Your System map in your browser, served on this machine until you
 // stop it (Ctrl-C). It is the VS Code panel's page on the same data (the folder's
-// .yamori/yamori.db and Yamori's cache), so for now it runs from the Yamori source
-// checkout; an installed copy of core says so and stops.
+// .yamori/yamori.db and Yamori's cache), run by the map's launcher (paths.ts mapHostScript):
+// the npm build's bundled copy, or the source checkout's. The copies of core inside the
+// extension and the single-file binary have none, and say so.
 import { spawn } from 'node:child_process';
-import { mapHostScript } from '../paths.ts';
+import { mapHostArgs, mapHostScript } from '../paths.ts';
 import { CliError, EXIT, type GlobalOptions, type Io } from './io.ts';
 
 export interface ServeOptions {
@@ -25,18 +26,14 @@ export async function serveCommand(
     throw new CliError(
       EXIT.error,
       'unavailable',
-      'yamori serve runs from the Yamori source checkout for now.',
-      'Open the map in VS Code (Yamori: Your System), or run yamori from a clone of the repository.',
+      'This copy of yamori cannot serve the map (it is the one inside the VS Code extension or the single-file binary).',
+      'Install the command from npm (npm install -g yamori), or open the map in VS Code (Yamori: Your System).',
     );
   // Yamori's local agent runs with the map (as in the editor); its first start is here.
   const { localAgentFirstStart } = await import('./watch.ts');
   await localAgentFirstStart(io).catch((error: Error) => io.note(`Yamori's local agent: ${error.message}`));
-  // The page's code is core's TypeScript source: Node strips the types (on by default
-  // from Node 23.6; asked for on older 22.x).
-  const strip = (process.features as { typescript?: unknown }).typescript ? [] : ['--experimental-strip-types'];
   const args = [
-    ...strip,
-    script,
+    ...mapHostArgs(script),
     folder ?? global.root ?? process.cwd(),
     ...(options.port ? ['--port', String(options.port)] : []),
     ...(options.theme ? ['--theme', options.theme] : []),

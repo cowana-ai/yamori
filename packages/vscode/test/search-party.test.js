@@ -194,3 +194,31 @@ test('the start screen: the plan and cost beside a resting gecko; pressed, the s
   assert.ok(!field.classList.contains('working'));
   assert.match(text(root), /Map my system/, 'the button is back');
 });
+
+test("the start screen's gecko keeps off the map outline, read from the page as browsers give it (a NodeList, not an array)", () => {
+  const { fakeDocument } = require('./helpers/fake-dom');
+  const { mountStages } = require('../src/views/stages');
+  const doc = fakeDocument();
+  // As in a browser: every element has a size, and querySelectorAll gives a NodeList
+  // (indexed, iterable, forEach; no array methods).
+  const asked = [];
+  const create = doc.createElement.bind(doc);
+  doc.createElement = (...args) => {
+    const node = create(...args);
+    const all = node.querySelectorAll.bind(node);
+    node.querySelectorAll = selector => {
+      const found = all(selector);
+      return Object.assign(Object.create({ item: i => found[i] ?? null, forEach: fn => found.forEach(fn), [Symbol.iterator]: () => found[Symbol.iterator]() }), found, { length: found.length });
+    };
+    node.querySelector = selector => all(selector)[0] || null;
+    node.getBoundingClientRect = () => {
+      if (node.classList?.contains('st-ghost')) asked.push(node.className);
+      return { left: 0, top: 0, width: 600, height: 300 };
+    };
+    return node;
+  };
+  const root = doc.createElement('section');
+  const view = mountStages(root, () => {});
+  assert.doesNotThrow(() => view.update({ layered: true, mapped: false, repo: 'nanoGPT', estimate: { calls: 5, tokens: 108000 } }));
+  assert.ok(asked.length > 0, 'the outline was measured');
+});

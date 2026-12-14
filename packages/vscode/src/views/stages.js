@@ -1537,7 +1537,7 @@ function mountStages(root, post, webState) {
     const ghostRects = () => {
       if (searchField?.classList?.contains('working')) return [];
       const box = searchField?.getBoundingClientRect?.();
-      return box ? (searchGhosts.querySelectorAll?.('.st-ghost') || []).map(node => { const r = node.getBoundingClientRect(); return { x: r.left - box.left, y: r.top - box.top, w: r.width, h: r.height }; }) : [];
+      return box ? Array.from(searchGhosts.querySelectorAll?.('.st-ghost') || [], node => { const r = node.getBoundingClientRect(); return { x: r.left - box.left, y: r.top - box.top, w: r.width, h: r.height }; }) : [];
     };
     searchParty = createSearchParty({ h, frames: GECKO_FRAMES, still: reduceMotion, keepOff: ghostRects, home: size => ({ x: size.w - 58, y: size.h - 40 }) });
     searchField = h('div', { class: 'st-search-field' }, searchGhosts, searchParty.el);

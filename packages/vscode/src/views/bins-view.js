@@ -5076,7 +5076,7 @@ function createBinsView(env) {
       else if (what === 'logicOpen') openLogicSheet(target.dataset.tab);
       else if (what === 'descEdit') { ui.describeEdit = target.dataset.key; ui.describeDraft = undefined; draw(); raf(() => el.querySelector?.('[data-desc]')?.focus?.()); }
       else if (what === 'descCancel') { ui.describeEdit = undefined; ui.describeDraft = undefined; draw(); }
-      else if (what === 'descSave') saveDescription(target.dataset.key, (el.querySelectorAll?.('[data-desc]') || []).find?.(node => node.dataset.desc === target.dataset.key)?.value ?? ui.describeDraft);
+      else if (what === 'descSave') saveDescription(target.dataset.key, Array.from(el.querySelectorAll?.('[data-desc]') || []).find(node => node.dataset.desc === target.dataset.key)?.value ?? ui.describeDraft);
       else if (what === 'descReset') saveDescription(target.dataset.key, '');
       else if (what === 'describe') describe();
       else if (what === 'chip') openFile(target.dataset.key);
