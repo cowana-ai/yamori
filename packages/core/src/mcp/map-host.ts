@@ -4,12 +4,12 @@
 // takes the address at once and reads the project only on the first visit; Yamori's local
 // agent works there only while someone looks (watch/viewers.ts). The host stops with this
 // session; another session, `yamori serve` or `yamori open` takes over the address after it.
-// Only for a mapped project (an agent may run in any folder), and for now only from Yamori's
-// source checkout, as `yamori serve`.
+// Only for a mapped project (an agent may run in any folder), and only where core has the
+// map's launcher (paths.ts mapHostScript: the npm build or the source checkout), as `yamori serve`.
 import { type ChildProcess, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { logDir, mapHostScript } from '../paths.ts';
+import { logDir, mapHostArgs, mapHostScript } from '../paths.ts';
 import { dbPath } from '../stages/db.ts';
 
 // How often a session looks whether the folder still has a map host.
@@ -41,9 +41,8 @@ export function keepMapAvailable(options: MapHostOptions): { stop(): void } {
     } catch {
       /* No log: the host still runs. */
     }
-    const strip = (process.features as { typescript?: unknown }).typescript ? [] : ['--experimental-strip-types'];
     // Its stdout never reaches this session's: that is the MCP channel.
-    const started = spawn(process.execPath, [...strip, script, options.root, '--lazy'], {
+    const started = spawn(process.execPath, [...mapHostArgs(script), options.root, '--lazy'], {
       stdio: ['ignore', out, out, 'ipc'],
       env: { ...process.env, NO_COLOR: '1' },
       windowsHide: true,

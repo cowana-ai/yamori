@@ -51,13 +51,27 @@ export function assetsDir(...parts: string[]): string {
   return path.join(assets ?? defaultAssets(), ...parts);
 }
 
-// `yamori serve` shows the VS Code panel's own map page, so it runs the launcher from the
-// Yamori source checkout (packages/vscode next to this package). Undefined when core is
-// installed on its own, bundled into the extension or built as the single-file binary.
+// `yamori serve`, `yamori open` and an agent session's map show the VS Code panel's own
+// map page through its launcher: in the npm build, dist/map-host.mjs (bundled by
+// scripts/build-map-host.mjs, next to this file's chunk); from the Yamori source checkout,
+// packages/vscode/scripts/map-host.mjs. Undefined when core is bundled into the extension
+// or built as the single-file binary.
 export function mapHostScript(): string | undefined {
   if (typeof YAMORI_BUNDLE_ASSETS === 'string' || binary) return undefined;
-  const file = fileURLToPath(new URL('../../vscode/scripts/map-host.mjs', import.meta.url));
-  return fs.existsSync(file) ? file : undefined;
+  for (const rel of ['./map-host.mjs', '../../vscode/scripts/map-host.mjs']) {
+    const file = fileURLToPath(new URL(rel, import.meta.url));
+    if (fs.existsSync(file)) return file;
+  }
+  return undefined;
+}
+
+// Node's arguments to start the launcher: the checkout's loads core's TypeScript source, so
+// Node strips the types (on by default from Node 23.6; asked for on older 22.x); the npm
+// build's is plain JavaScript.
+export function mapHostArgs(script: string): string[] {
+  const source = !script.endsWith(`${path.sep}dist${path.sep}map-host.mjs`);
+  const strips = (process.features as { typescript?: unknown }).typescript;
+  return source && !strips ? ['--experimental-strip-types', script] : [script];
 }
 
 // The binary's own path when core runs as the single-file binary, else undefined.

@@ -45,7 +45,7 @@
     "pretypecheck": "npm run gen",
     "typecheck": "tsc -p tsconfig.json",
     "prebuild": "npm run gen",
-    "build": "tsdown",
+    "build": "tsdown && node scripts/build-map-host.mjs",
     "build:binary": "node scripts/build-binary.mjs",
     "smoke:binary": "node scripts/binary-smoke.mjs",
     "build:parser": "node scripts/build-parser.mjs",
