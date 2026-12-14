@@ -123,13 +123,30 @@ test('one click maps the whole system: every part, its steps in plain words, and
     assert.ok(before.estimate.tokens > 0); assert.equal(before.estimate.calls, 5, 'one call for the parts, one per folder that may hold a part');
     assert.equal(ctx.calls.length, 0, 'the estimate needs no AI');
     assert.equal(fs.existsSync(path.join(ctx.root, '.yamori', 'notes')), false, 'nothing is written before mapping');
+    // What the page hears each AI call works on, at the moment the call runs.
+    const seen = [], ask = ctx.map.requestStructured;
+    ctx.map.requestStructured = async options => { seen.push([...(ctx.item.mapping?.jobs || [])]); return ask(options); };
     await ctx.send({ type: 'buildSystem' });
+    ctx.map.requestStructured = ask;
     assert.equal(ctx.calls.filter(prompt => /system mapper/.test(prompt)).length, 1, 'one call finds the parts');
+    const jobs = seen.flat();
+    const finding = jobs.find(job => job.kind === 'find');
+    assert.ok(finding && finding.files.includes('server/app.py'), 'finding the parts reads the files where parts may start');
+    const planning = jobs.find(job => job.kind === 'plan' && job.partName === 'Email helper');
+    assert.ok(planning?.part && planning.files.some(file => file.startsWith('agents/email/')), "a planner works on its part and that part's files");
+    const writing = jobs.find(job => job.kind === 'steps' && job.stageName === 'Answer');
+    assert.ok(writing?.stage && writing.files.includes('agents/email/run.py'), 'a step writer works on its stage and the files it describes');
+    assert.ok(seen.every(list => list.length <= 4), 'never more calls at work than the four slots');
     assert.equal(ctx.calls.filter(prompt => /Yamori's planner/.test(prompt)).length, 3, 'one planner per part, reading the call tree and docs only');
     assert.equal(ctx.calls.filter(prompt => /Yamori's step writer/.test(prompt)).length, 9, 'one step writer per stage, in parallel');
     const mapped = ctx.calls.length;
     assert.ok(ctx.live.most > 1 && ctx.live.most <= 4, 'parts and step writers run in parallel, at most 4 AI calls at once (saw ' + ctx.live.most + ')');
     const state = ctx.last();
+    // While it mapped, the page heard how far it was (and some files for its geckos to find).
+    const progress = ctx.posted.filter(message => message.type === 'stages' && message.state.mapping).map(message => message.state.mapping);
+    assert.equal(progress[0].phase, 'finding');
+    assert.deepEqual(progress.filter(item => item.phase === 'parts').map(item => item.done + '/' + item.total), ['0/3', '1/3', '2/3', '3/3']);
+    assert.equal(state.mapping, undefined, 'done: no progress left');
     assert.deepEqual(state.system.parts.map(part => part.name), ['Web server', 'Email helper', 'Lead scoring']);
     assert.match(state.system.summary, /web server starts them/);
     const email = state.system.parts.find(part => part.name === 'Email helper');

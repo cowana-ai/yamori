@@ -10,6 +10,7 @@ const { createInsideView } = require('./inside-view');
 const { sourceTokens } = require('./source-syntax');
 const { pathOf } = require('./map-view');
 const { createAgentView, GECKO_FRAMES, AGENT_VIEW_STYLE } = require('./agent-view');
+const { createSearchParty, jobTitle } = require('./search-party');
 const { createTimelineView, TIMELINE_STYLE } = require('./timeline-view');
 const { createRulesView, RULES_STYLE } = require('./rules-view');
 
@@ -1289,6 +1290,29 @@ function createBinsView(env) {
     syncPathReview();
     send('map/pathHighlights', { req, rev: payload.rev, stamp: payload.stamp, part: node.part, stage: node.stage || '' });
   }
+  // While the system is being mapped, a gecko per AI call at work (search-party.js): on the
+  // stage or part it works on when that is drawn here, else at a tile naming it in open space;
+  // a resting one runs to each part as it is drawn. Tiles and rests stay off the bins.
+  const partyRect = node => {
+    const box = party.el.getBoundingClientRect?.(), r = node?.getBoundingClientRect?.();
+    return box && r ? { x: r.left - box.left, y: r.top - box.top, w: r.width, h: r.height } : undefined;
+  };
+  // Kept clear of: every bin's words (a part's frame only for its title strip), the level's
+  // labels and the caption over the map.
+  const partyKeepOff = () => {
+    const boxes = [];
+    for (const node of world.querySelectorAll?.('.bn-bin, .bn-label, .bn-empty') || []) {
+      const r = partyRect(node);
+      if (!r) continue;
+      boxes.push(node.classList?.contains('bn-container') ? { ...r, h: Math.min(r.h, 52) } : r);
+    }
+    const cap = partyRect(el.querySelector?.('.bn-tl-cap'));
+    if (cap) boxes.push(cap);
+    return boxes;
+  };
+  const party = createSearchParty({ h, frames: GECKO_FRAMES, still: () => agentStill(), keepOff: partyKeepOff });
+  // Inside the canvas: the geckos stay on the map, never under the panel or on the timeline.
+  (canvas.el.append || canvas.el.appendChild)?.call(canvas.el, party.el);
   // One row: back, the branch checked out, where you are, search, Rules for agents, the gear.
   const el = h('div', { class: 'st-bins' }, notices, h('div', { class: 'bn-top' }, back, headChip, crumbs, topActions, toolbar), h('div', { class: 'bn-mapwrap' }, canvas.el, fileCard, branchCard, branchPanel, listBox, healthBox, insideBox, planBox, noteLayer, prediction, agentWord, agentStrip, askBox, agentsPanel, branchMenu), status, live);
   const announce = text => { live.textContent = text; };
@@ -3327,6 +3351,31 @@ function createBinsView(env) {
     drawInside();
     syncYamori();
     agentMarks();
+    partyFinds();
+  }
+  // The geckos work while the shell says the system is being mapped, on the map only: each
+  // call's gecko goes to its stage's bin, else its part's, else a tile.
+  function syncParty() {
+    const mapping = !!shell().mapping && !canvas.el.hidden && el.isConnected !== false;
+    if (mapping && !party.running) {
+      party.start();
+      // Parts already on the map were found before: only new ones get a visit.
+      ui.partySeen = new Set([...(ui.nodes || new Map()).entries()].filter(([, node]) => node.classList?.contains('job')).map(([key]) => key));
+    } else if (!mapping && party.running) party.stop();
+    if (!party.running) return;
+    const target = job => partyRect(job.stage && ui.nodes?.get('stage:' + job.stage)) || partyRect(job.part && ui.nodes?.get('job:' + job.part));
+    party.work((shell().mapping.jobs || []).map(job => ({ id: job.id, title: jobTitle(job), files: job.files, target: target(job) })));
+  }
+  // A part drawn for the first time while mapping: the nearest gecko runs to it.
+  function partyFinds() {
+    syncParty();
+    if (!party.running) return;
+    ui.partySeen ||= new Set();
+    for (const [key, node] of ui.nodes || []) {
+      if (!node.classList?.contains('job') || ui.partySeen.has(key)) continue;
+      ui.partySeen.add(key);
+      void party.found(partyRect(node));
+    }
   }
   // Marks moved (here, pending, What changed): patch the bins in place when the level shows
   // the same bins, else draw again. The camera never moves; a here bin in view is revealed.
@@ -3754,6 +3803,8 @@ function createBinsView(env) {
     cull();
     placeFileCard();
     placeNote();
+    // The bins moved under the geckos at work: they follow, once a frame at most.
+    if (party.running && !ui.partyFrame) ui.partyFrame = raf(() => { ui.partyFrame = undefined; syncParty(); });
     if (ui.animating || Date.now() - ui.semanticAt < 400 || !ui.frame) return;
     if (ui.path.length && k < 0.72 * levelFit()) { ui.semanticAt = Date.now(); goBack(); return; }
     const pointer = canvas.pointer, view = canvas.view;
@@ -5516,7 +5567,7 @@ function createBinsView(env) {
       }
       this.update();
       },
-    unmount(root) { stopGeckoVisit(); root.classList?.remove('st-bins-on'); },
+    unmount(root) { stopGeckoVisit(); party.stop(); root.classList?.remove('st-bins-on'); },
     update() {
       const st = shell();
       if (st.rev !== undefined && data.rev === undefined) data.rev = st.rev;
@@ -5530,6 +5581,7 @@ function createBinsView(env) {
       const steerSignature = JSON.stringify([st.steer, st.error, !!st.busy]);
       if (steerSignature !== ui.steerSignature && ui.logicDraft?.key === logicKey(ui.path.at(-1)) && ui.logicDraft?.sent && ui.frame?.frame.sheet) draw();
       ui.steerSignature = steerSignature;
+      syncParty();
       const busy = st.busy || '';
       // Done mapping (busy went quiet): the part is no longer marked.
       if (ui.healthBusy && !busy) ui.remapping?.clear();

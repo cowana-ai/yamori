@@ -201,7 +201,9 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
   const slots: any = { free: Math.max(1, Math.min(8, Number(setting('parallelRequests', 4)) || 4)), waiting: [] };
   const acquire = () => slots.free > 0 ? (slots.free--, Promise.resolve()) : new Promise((resolve: any) => slots.waiting.push(resolve));
   const release = () => { const next = slots.waiting.shift(); if (next) next(); else slots.free++; };
-  async function request(tier: any) {
+  // `onCall(about)`: an AI call starts work on `about` (what it works on, from the caller);
+  // what it returns runs when the call ends. Only calls that got a slot count.
+  async function request(tier: any, { onCall }: { onCall?: (about: any) => (() => void) | undefined } = {}) {
     // Stage work (mapping, step writing, updates) is simple and structured: low
     // reasoning effort cut output tokens in half and time by about 3x in testing.
     const connection = tier === 'cheap' ? { ...(await map.connection(tier)), effort: 'low' } : await map.connection(tier);
@@ -210,13 +212,15 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
     try { for (const item of projects.values()) if (item.db && tier === 'cheap') writeProjectConfig(item.root, { connection: { provider: connection.provider, model: connection.model || '', effort: connection.effort ?? null } }); } catch { /* Agents fall back to get_stage. */ }
     return {
       provider: connection.provider, model: connection.model,
-      request: async ({ prompt, schema, signal }: any) => {
+      request: async ({ prompt, schema, signal, about }: any) => {
         await acquire();
+        let ended: (() => void) | undefined;
         try {
           if (signal?.aborted) throw new Error('Cancelled.');
+          try { ended = onCall?.(about); } catch { /* Showing the work is best effort. */ }
           const response = await map.requestStructured({ ...connection, prompt, schema, signal, showPreview: false });
           return { raw: response.raw, usage: response.usage, model: response.actualModel || connection.model };
-        } finally { release(); }
+        } finally { try { ended?.(); } catch { /* Best effort. */ } release(); }
       }
     };
   }
@@ -233,6 +237,9 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
   const shellBase = (item: any, vault: any) => ({ terminalChat: map.chatInTerminal ? map.chatInTerminal() : false, agentSession: !!map.agentSessionAlive?.(item.entry), repo: path.basename(item.root), ...(item.openedBefore ? { openedBefore: item.openedBefore } : {}),
     // The branch checked out (read from HEAD as a file): the map always says which.
     head: headOf(item.root), busy: item.busy, error: item.error, notice: item.notice,
+    // While the whole system is being mapped: how far it is, and some of the project's files
+    // (the map's geckos "find" them while they search).
+    ...(item.mapping ? { mapping: item.mapping } : {}),
       changes: { pending: item.scheduler?.pending.length || 0, auto: autoUpdate(), background: backgroundState(item) },
       vaultMove: item.vaultMove, vaultSuggestion: item.vaultSuggestion, trusted: trusted(),
       vault: { obsidian: vault.obsidian, where: vault.obsidian ? path.basename(vault.vaultPath) + ' › Yamori › ' + vault.repo : '.yamori/notes in this project', dir: vault.dir, lastSync: item.lastSync } });
@@ -1616,14 +1623,33 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
       const pick = await ui.confirm(`Map how ${path.basename(item.root)} works? Yamori finds its parts and their steps: about ${estimate.calls} AI calls, ${estimate.tokens.toLocaleString()} tokens.`, 'Map it');
       if (pick !== 'Map it') return;
     }
-    const { provider, model, request: send } = await request('cheap');
+    // The AI calls at work, each on what it says it works on (a part, a stage, its files):
+    // the map's geckos go there. Changes reach the page at most every 120 ms.
+    const jobs = new Map<number, any>();
+    let jobCount = 0, pending: any;
+    const showJobs = () => {
+      if (!item.mapping) return;
+      item.mapping = { ...item.mapping, jobs: [...jobs.values()] };
+      if (!pending) pending = setTimeout(() => { pending = undefined; if (item.mapping) post(item); }, 120);
+    };
+    const onCall = (about: any) => {
+      if (!about || typeof about !== 'object') return undefined;
+      const id = ++jobCount;
+      jobs.set(id, { id, kind: String(about.kind || 'work'), ...(about.workflowId ? { part: String(about.workflowId) } : {}), ...(about.part ? { partName: String(about.part) } : {}),
+        ...(about.stageId ? { stage: String(about.stageId), stageName: String(about.stage || '') } : {}),
+        files: (Array.isArray(about.files) ? about.files : []).slice(0, 12).map(String), ...(Array.isArray(about.symbols) ? { symbols: about.symbols.slice(0, 6).map(String) } : {}) });
+      showJobs();
+      return () => { jobs.delete(id); showJobs(); };
+    };
+    const { provider, model, request: send } = await request('cheap', { onCall });
+    item.mapping = { phase: 'finding', done: 0, total: 0, jobs: [] };
     await busy(item, 'Finding the parts of your system…', async () => {
       const texts = await readTexts(item, system.readFiles(entry.graph));
       // You asked for the map after seeing its estimate: it is logged, not capped.
       const run = createRun(db, { trigger: 'system.map' });
       const result = await system.buildSystem({ db, graph: entry.graph, notes: entry.notes, explanations: entry.explanations, texts, request: send, run, provider, model, headSha: await head(item), project: path.basename(item.root), force,
         readText: (file: any) => map.readSource(entry, file),
-        onProgress: (text: any) => { item.busy = text; post(item); } });
+        onProgress: (text: any, progress: any) => { item.busy = text; if (progress && item.mapping) item.mapping = { ...item.mapping, ...progress }; post(item); } });
       item.notice = result.failed.length ? 'Some parts could not be mapped: ' + result.failed.map((entry: any) => entry.part + ' (' + entry.reason + ')').join('; ') : result.calls ? '' : 'Nothing changed since the map was made: no AI call.';
       notesOf(item); sync(item);
     });
@@ -1661,7 +1687,7 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
   }
   async function busy(item: any, label: any, work: any) {
     item.busy = label; post(item);
-    try { return await work(); } finally { item.busy = ''; post(item); }
+    try { return await work(); } finally { item.busy = ''; item.mapping = undefined; post(item); }
   }
 
   // --- saves: hash, mark stale, then (after the burst settles) update ---
