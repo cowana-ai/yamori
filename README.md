@@ -154,10 +154,6 @@ claude mcp add --scope user yamori -- npx -y yamori mcp
 codex mcp add yamori -- npx -y yamori mcp
 ```
 
-> **The `yamori` CLI is not on npm yet.** It arrives with the next release,
-> together with standalone binaries on [GitHub Releases](https://github.com/cowana-ai/yamori/releases).
-> Until then, connect agents from the editor.
-
 **The local agent**
 
 The first time Yamori starts in a trusted folder, it downloads its runtime and
