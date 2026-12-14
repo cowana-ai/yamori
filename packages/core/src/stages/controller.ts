@@ -423,7 +423,7 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
   }
 
   // Where the project's local agent runs: 'here' (this host's own), or the kind of host that
-  // holds it (another editor window, the browser map, an agent's MCP server).
+  // holds it (another editor window, the browser map).
   function runsWhere(item: any, active: { holder?: string; id?: string }) {
     if (active.id && map.localAgentLease?.(item.entry) === active.id) return 'here';
     return active.holder || 'editor';
@@ -437,8 +437,8 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
     const configured = map.nativeWatchSettings?.() || defaults;
     const mode = active.on ? (active.mode === 'lite' ? 'lite' : 'active')
       : !trusted() ? 'restricted' : !configured.enabled ? 'off' : map.editorWatcherOnly ? 'preview' : 'inactive';
-    // Who runs it: this host (here), or another one (another editor window, the browser map,
-    // an agent's MCP server). One works per project (watch/lease.ts).
+    // Who runs it: this host (here), or another one (another editor window, the browser map).
+    // One works per project (watch/lease.ts).
     const where = active.on ? runsWhere(item, active) : undefined;
     let activity;
     if (mode === 'active') {
@@ -467,7 +467,7 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
       const { runtime, gate } = await inspectLocalAgent({ ...configured, home: map.localAgentHome });
       const db = map.editorWatcherOnly ? undefined : dbFor(item, false);
       const active = db ? watcherState(db) : { on: false };
-      // On elsewhere counts too: an agent's session may run it while this editor's setting is off.
+      // On elsewhere counts too: the browser map may run it while this editor's setting is off.
       const mode = map.editorWatcherOnly ? (!trusted() ? 'restricted' : !configured.enabled ? 'off' : 'editor')
         : active.on ? 'on' : !trusted() ? 'restricted' : !configured.enabled ? 'off' : 'inactive';
       const where = active.on ? runsWhere(item, active) : undefined;

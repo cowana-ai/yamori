@@ -104,7 +104,18 @@ export function renderPart(view: WorkflowView, s: Style, full = false): string {
     if (stage.gist) out.push(s.wrap(stage.gist, body));
     if (full) {
       if (stage.in || stage.out)
-        out.push(dimLines(s, s.wrap(`in: ${stage.in || '–'} · out: ${stage.out || '–'}`, body)));
+        out.push(
+          dimLines(
+            s,
+            s.rows(
+              [
+                ['In', stage.in || '–'],
+                ['Out', stage.out || '–'],
+              ],
+              { indent: body, gap: 2, dimLabels: true },
+            ),
+          ),
+        );
       if (stage.files?.length) out.push(dimLines(s, s.wrap(stage.files.join(', '), body)));
     }
     out.push('');
@@ -116,7 +127,17 @@ export function renderPart(view: WorkflowView, s: Style, full = false): string {
 export function renderStage(view: StageView, s: Style, full = false): string {
   const out: string[] = [s.title(view.name), s.dim(`${view.id} · part ${view.workflowId}`)];
   if (view.gist) out.push(s.wrap(view.gist, 0));
-  if (view.in || view.out) out.push(dimLines(s, s.wrap(`in: ${view.in || '–'} · out: ${view.out || '–'}`, 0)));
+  if (view.in || view.out)
+    out.push(
+      '',
+      s.rows(
+        [
+          ['In', view.in || '–'],
+          ['Out', view.out || '–'],
+        ],
+        { indent: 0, dimLabels: true },
+      ),
+    );
   if (view.needsUpdate) out.push(s.warn('The code changed since this stage was mapped.'));
   out.push('', s.rule(`Steps (${view.steps.length})`), '');
   for (const step of view.steps) {

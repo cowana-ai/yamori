@@ -8,7 +8,7 @@ import { getStage } from '../mcp/tools/get-stage.ts';
 import { listStages } from '../mcp/tools/list-stages.ts';
 import { whatChanged } from '../mcp/tools/what-changed.ts';
 import type { SystemView, WorkflowView } from '../types.ts';
-import { confirmTokens, type GlobalOptions, type Io, requireConsent, usage } from './io.ts';
+import { confirmTokens, type GlobalOptions, type Io, type Progress, requireConsent, usage } from './io.ts';
 import { withProject } from './project.ts';
 import { renderChanges, renderPart, renderStage, renderSystem } from './render.ts';
 
@@ -87,14 +87,21 @@ export async function generateCommand(options: GenerateOptions, global: GlobalOp
   };
   await withProject(global.root, async (yamori, context) => {
     const { provider } = await yamori.providers.resolve(override);
-    const view = await yamori.stages.generate(entry, {
-      provider: override,
-      confirm: async (estimate) => {
-        const yes = await confirmTokens(io, options.yes, provider.displayName)(estimate);
-        if (yes) io.note(`Mapping ${entry.file} with ${provider.displayName}…`);
-        return yes;
-      },
-    });
+    let working: Progress | undefined;
+    const view = await yamori.stages
+      .generate(entry, {
+        provider: override,
+        confirm: async (estimate) => {
+          const yes = await confirmTokens(io, options.yes, provider.displayName)(estimate);
+          if (yes) working = io.progress(`Mapping ${entry.file} with ${provider.displayName}`);
+          return yes;
+        },
+      })
+      .catch((error: unknown) => {
+        working?.fail();
+        throw error;
+      });
+    working?.done(`Mapped ${view.workflow.name}`);
     if (io.json) {
       io.value(listStages.output, listStages.run(context, { workflow: view.workflow.id, detail: 'full' }));
       return;

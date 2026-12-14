@@ -1,7 +1,9 @@
 Train the model
 train-loop · part training-runner
 Picks a batch, measures the error and nudges the weights.
-in: batches · out: a trained model
+
+In    batches
+Out   a trained model
 
 ── Steps (2) ───────────────────────────────────────────────────────────────────
 

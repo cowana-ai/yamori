@@ -6,7 +6,9 @@
 //     [--json] [--root dir]
 
 import { BUDGETS } from '../mcp/budgets.ts';
-import { findTail, fitFind } from '../mcp/tools/find.ts';
+import { findTail, fitFind, fitFindAnswer } from '../mcp/tools/find.ts';
+import { humanTerminal, renderFindStyled } from './render-find.ts';
+import { createStyle } from './style.ts';
 
 export interface FindArgs {
   query: string;
@@ -15,6 +17,7 @@ export interface FindArgs {
   brief: boolean;
   json: boolean;
   root?: string;
+  color: boolean;
 }
 
 export function parseFindArgs(argv: string[]): FindArgs {
@@ -24,6 +27,7 @@ export function parseFindArgs(argv: string[]): FindArgs {
   let root: string | undefined;
   let brief = false;
   let json = false;
+  let color = true;
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i] as string;
     const next = () => {
@@ -39,6 +43,7 @@ export function parseFindArgs(argv: string[]): FindArgs {
     } else if (arg === '--root') root = next();
     else if (arg === '--brief') brief = true;
     else if (arg === '--json') json = true;
+    else if (arg === '--no-color') color = false;
     else if (arg === '--') {
       words.push(...argv.slice(i + 1));
       break;
@@ -54,6 +59,7 @@ export function parseFindArgs(argv: string[]): FindArgs {
     brief,
     json,
     ...(root ? { root } : {}),
+    color,
   };
 }
 
@@ -83,7 +89,15 @@ export async function findCommand(argv: string[]): Promise<number> {
       code: !args.brief,
       ...(args.also.length ? { also: args.also } : {}),
     });
-    const text = fitFind(answer, args.brief ? BUDGETS.find.brief : BUDGETS.find.code);
+    const budget = args.brief ? BUDGETS.find.brief : BUDGETS.find.code;
+    const stdout = process.stdout as { isTTY?: boolean; columns?: number };
+    if (!args.json && humanTerminal(stdout, process.env)) {
+      // The same hits, laid out for a person (color unless NO_COLOR or --no-color).
+      const style = createStyle({ color: args.color && !process.env.NO_COLOR, columns: stdout.columns });
+      process.stdout.write(`${renderFindStyled(fitFindAnswer(answer, budget), args.query, style, args.brief)}\n`);
+      return answer.hits.length ? 0 : 3;
+    }
+    const text = fitFind(answer, budget);
     process.stdout.write(`${args.json ? JSON.stringify(findTail(text)) : text}\n`);
     return answer.hits.length ? 0 : 3;
   } catch (error) {

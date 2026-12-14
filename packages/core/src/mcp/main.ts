@@ -64,8 +64,8 @@ export async function main(argv: string[]): Promise<void> {
     ...(args.store ? { store: args.store } : {}),
     ...(args.cache ? { cache: args.cache } : {}),
     ...(args.log ? { log: args.log } : {}),
-    // Yamori's local agent for the project, as in the editor (one per project across hosts).
-    localAgent: true,
+    // The project's map in the browser, for the person, while this session runs.
+    mapHost: true,
   });
   server.connect(process.stdin, process.stdout);
   // The client closed its end: leave promptly, even with a watcher still open.

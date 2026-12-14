@@ -66,6 +66,39 @@ function hostApi(values) {
   return { api, items, registered };
 }
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+// The project's map, as the panels report it (its folder's key).
+const MAP = { root: { toString: () => 'file:///p' } };
+
+test('the local agent follows the map panels: it starts when one is on screen and stops after the grace when none is', async () => {
+  const { createWatcher } = require('../src/watcher');
+  const grace = process.env.YAMORI_VIEW_GRACE_MS;
+  process.env.YAMORI_VIEW_GRACE_MS = '60';
+  let built = 0, stopped = 0;
+  class Watcher { constructor() { built++; } start() {} stop() { stopped++; } updateSettings() {} }
+  const { api } = hostApi({});
+  const context = { subscriptions: [] };
+  try {
+    const host = createWatcher(context, api, { stageSupport: { entryFor: async () => ({ root: { fsPath: '/p' }, graph: {}, store: { dir: '/s' } }) }, Watcher });
+    await host.sync();
+    assert.equal(built, 0);
+    host.viewing(MAP, 'system', true);
+    host.viewing(MAP, 'map', true);
+    assert.equal(built, 1, 'one local agent, however many panels');
+    host.viewing(MAP, 'system', false);
+    await sleep(250);
+    assert.equal(stopped, 0, 'another panel is still on screen');
+    host.viewing(MAP, 'map', false);
+    await sleep(40);
+    assert.equal(stopped, 0, 'within the grace it keeps working');
+    await sleep(250);
+    assert.equal(stopped, 1, 'after the grace it stops');
+    host.viewing(MAP, 'system', true);
+    assert.equal(built, 2, 'back on screen: it starts again (and catches up)');
+  } finally {
+    if (grace === undefined) delete process.env.YAMORI_VIEW_GRACE_MS; else process.env.YAMORI_VIEW_GRACE_MS = grace;
+    for (const item of context.subscriptions) item.dispose?.();
+  }
+});
 
 test('W2: with the watcher off there is no watcher, no status and no server', async () => {
   const { createWatcher } = require('../src/watcher');
@@ -84,12 +117,14 @@ test('W2: with the watcher on, activity shows a status word and reaches the map;
   const { createWatcher } = require('../src/watcher');
   for (const showActivity of [true, false]) {
     let options;
-    class Watcher { constructor(value) { options = value; } updateSettings() {} stop() {} }
+    class Watcher { constructor(value) { options = value; } start() {} updateSettings() {} stop() {} }
     const posted = [];
     const { api, items } = hostApi({ showActivity, reduceMotion: 'on' });
     const context = { subscriptions: [] };
     const host = createWatcher(context, api, { stageSupport: { entryFor: async () => ({ root: { fsPath: '/p' }, graph: {}, store: { dir: '/s' } }) }, stageScreen: { activity: (entry, activity) => posted.push(activity) }, Watcher });
     await host.sync();
+    assert.equal(options, undefined, 'no map on screen: no local agent');
+    host.viewing(MAP, 'system', true);
     assert.equal(options.root, '/p'); assert.equal(options.store, '/s');
     options.onActivity({ state: 'working', word: 'Reading', steps: ['Reading a.py L1–5'] });
     if (!showActivity) { assert.equal(items.length, 0); assert.equal(posted.length, 0); continue; }
@@ -123,7 +158,9 @@ test('default startup waits for a trusted mapped workspace', async () => {
   assert.equal(built, 0);
   entry.graph = {};
   await Promise.all([host.sync(), host.sync()]);
-  assert.equal(built, 1);
+  assert.equal(built, 0, 'mapped, but nobody looks at the map yet');
+  host.viewing(MAP, 'system', true);
+  assert.equal(built, 1, 'the map on screen starts it');
   api.workspace.workspaceFolders = [];
   await host.sync();
   assert.equal(stopped, 1);

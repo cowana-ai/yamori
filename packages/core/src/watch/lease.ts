@@ -1,16 +1,21 @@
-// One local agent per project. The editor's extension, the browser map (`yamori serve`) and
-// each agent's MCP server (`yamori mcp`) may all run for one folder at once; only the holder
-// of the project's lease works on it. The lease is the local agent's heartbeat row in
-// watch_state ('watcher'): its holder renews it while it works, gives it back when it stops,
-// and loses it LEASE_MS after a host that went away without stopping last renewed it.
-// The editor goes first (its activity shows in the status bar and on the map), then the
-// browser map, then an agent's MCP server; among equals, whoever holds it keeps it.
+// One local agent per project. The editor's extension and the browser map (`yamori serve`)
+// may both run for one folder at once; only the holder of the project's lease works on it.
+// The lease is the local agent's heartbeat row in watch_state ('watcher'): its holder renews
+// it while it works, gives it back when it stops, and loses it LEASE_MS after a host that
+// went away without stopping last renewed it. The editor goes first (its activity shows in
+// the status bar and on the map), then the browser map; among equals, whoever holds it
+// keeps it. Agents' MCP servers (`yamori mcp`) no longer run it: a row one of those left
+// ranks below both, so the editor or the browser map takes the project at its next look.
 import { randomUUID } from 'node:crypto';
 import type { Database } from '../stages/sqlite.ts';
 
-export type Holder = 'editor' | 'serve' | 'mcp';
-export const HOLDERS: readonly Holder[] = ['editor', 'serve', 'mcp'];
-const RANK: Record<Holder, number> = { editor: 3, serve: 2, mcp: 1 };
+export type Holder = 'editor' | 'serve';
+export const HOLDERS: readonly Holder[] = ['editor', 'serve'];
+const RANK: Record<Holder, number> = { editor: 3, serve: 2 };
+// A row's rank: one from a Yamori that predates leases (no holder) counts as an editor's;
+// a holder no host is any more (an agent's MCP server) counts for nothing.
+const rankOf = (holder: unknown): number =>
+  holder === undefined ? RANK.editor : HOLDERS.includes(holder as Holder) ? RANK[holder as Holder] : 0;
 // Two missed heartbeats (watcher.ts renews every HEARTBEAT_MS).
 export const LEASE_MS = 2 * 60_000;
 
@@ -23,7 +28,7 @@ interface Row {
   on?: boolean;
   at?: number;
   id?: string;
-  holder?: Holder;
+  holder?: string;
   pid?: number;
 }
 
@@ -57,7 +62,7 @@ export function mayHold(row: Row | undefined, lease: Lease, now = Date.now()): b
   if (!row?.on || row.id === lease.id) return true;
   if (!Number.isFinite(Number(row.at)) || now - Number(row.at) > LEASE_MS) return true;
   if (typeof row.pid === 'number' && row.pid !== process.pid && !alive(row.pid)) return true;
-  return RANK[lease.holder] > RANK[row.holder && HOLDERS.includes(row.holder) ? row.holder : 'editor'];
+  return RANK[lease.holder] > rankOf(row.holder);
 }
 
 // Takes or renews the lease: 'held' when this lease holds the project now, 'taken' when
@@ -103,5 +108,5 @@ export function releaseLease(db: Database, lease: Lease): void {
 export function leaseHolder(db: Database, now = Date.now()): Holder | undefined {
   const row = read(db);
   if (!row?.on || now - Number(row.at) > LEASE_MS) return undefined;
-  return row.holder && HOLDERS.includes(row.holder) ? row.holder : 'editor';
+  return row.holder && (HOLDERS as readonly string[]).includes(row.holder) ? (row.holder as Holder) : 'editor';
 }

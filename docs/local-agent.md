@@ -9,18 +9,35 @@ leaves the machine. It starts in trusted workspaces once the project has a map.
 
 ## Where it runs
 
-The local agent comes with every way you use Yamori:
+The local agent works while someone looks at the project's map, and for 5 minutes after
+the last look:
 
-- **VS Code and Cursor:** the extension runs it for each open project.
-- **The browser map:** `yamori serve` runs it while the map is open.
-- **Claude Code, Codex and Cursor's agent:** `yamori mcp` (what `yamori mcp install` connects)
-  runs it while the agent's session is open, a moment after the agent connects.
+- **VS Code and Cursor:** while the Project map or Your System panel is on screen. Running
+  **Draft This Function Locally** counts as a look too.
+- **The browser map:** while a page of it is open, wherever it is served from.
 
-One local agent works on a project at a time, however many of these are open for it: the
-editor's first, then the browser map's, then an agent's. When the one at work stops, the
-next takes over within half a minute. They share the runtime and model in `~/.yamori`.
-The map's agent settings (the gear) say where it runs when it is not that window's own:
-another editor window, the browser map, or an agent's Yamori session.
+**The browser map is always there while an agent works.** Each agent's Yamori session
+(`yamori mcp`, for a mapped project) keeps the project's map available at
+`http://localhost:4820/` (the next free port when that one is taken), served on this
+machine only. It reads the project only when someone first opens the page, and calls no
+model while nobody looks: saves and plans made meanwhile wait for the next look. Several
+sessions on one project share one map; when the session serving it ends, another takes it
+over within half a minute. Open it with `yamori open`, or the `map` address the agent gets
+from `list_stages`. Without an agent session, `yamori open` serves it itself (as
+`yamori serve` does). For now this runs from the Yamori source checkout only.
+
+**It catches up when it starts.** Changes made while nobody looked, say while Claude Code
+or Codex edited the project, are handled as soon as someone opens the map again:
+each mapped file that differs from what the local agent last saw is marked as a save would
+be (stale stages, stale local drafts, note updates and questions), and the commits made
+meanwhile are recorded under the newest one that touched each file. The newest 100 commits
+are recorded; the files are covered however many there were.
+
+One local agent works on a project at a time, however many maps are open for it: the
+editor's first, then the browser map's. When the one at work stops, the next takes over
+within half a minute. They share the runtime and model in `~/.yamori`. The map's agent
+settings (the gear) say where it runs when it is not that window's own: another editor
+window or the browser map.
 
 **For now it does two jobs only:** local cards (drafts) and small updates to stale cards
 and notes. The spec's other workflows (must-stay-true lines, test nudges through
@@ -56,9 +73,8 @@ its size and progress, and **Cancel** stops it (Yamori then leaves it until you 
 **Yamori: Set Up On-Device Model**). A download that fails is tried again the next time
 Yamori starts. Turning off `yamori.watcher.enabled` means no local agent and no download.
 
-From a terminal, the first start is `yamori mcp install` or `yamori serve`: it prints what
-it is downloading, its size and progress, and Ctrl-C skips it. An agent's own `yamori mcp`
-session never downloads anything; until the model is set up, it runs in lite mode. Yamori
+From a terminal, the first start is `yamori serve`: before the map opens, it prints what it
+is downloading, its size and progress, and Ctrl-C skips it. Yamori
 remembers what each model's first start settled in `~/.yamori/config.json`, so this
 machine downloads or asks once, whether the editor or the terminal comes first.
 

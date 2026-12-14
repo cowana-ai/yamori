@@ -10,6 +10,8 @@ export interface ServeOptions {
   port?: number;
   theme?: string;
   editor?: string;
+  // Open the map in the browser once it is ready (or the one already served).
+  open?: boolean;
 }
 
 export async function serveCommand(
@@ -39,10 +41,15 @@ export async function serveCommand(
     ...(options.port ? ['--port', String(options.port)] : []),
     ...(options.theme ? ['--theme', options.theme] : []),
     ...(options.editor ? ['--editor', options.editor] : []),
+    ...(options.open ? ['--open'] : []),
   ];
   return new Promise((resolve) => {
     // The channel closes when this process ends however it ends: the map stops with it.
-    const child = spawn(process.execPath, args, { stdio: ['inherit', 'inherit', 'inherit', 'ipc'] });
+    const child = spawn(process.execPath, args, {
+      stdio: ['inherit', 'inherit', 'inherit', 'ipc'],
+      // --no-color reaches the map's own lines.
+      env: io.color || !process.stdout.isTTY ? process.env : { ...process.env, NO_COLOR: '1' },
+    });
     child.on('error', () => resolve(EXIT.error));
     // Ctrl-C reaches both processes; stopping the map that way is a normal end.
     child.on('exit', (code, signal) => resolve(signal ? EXIT.ok : (code ?? EXIT.ok)));

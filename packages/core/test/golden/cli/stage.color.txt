@@ -1,7 +1,9 @@
 [1m[36mTrain the model[39m[22m
 [2mtrain-loop · part training-runner[22m
 Picks a batch, measures the error and nudges the weights.
-[2min: batches · out: a trained model[22m
+
+[2mIn [22m   batches
+[2mOut[22m   a trained model
 
 [2m── Steps (2) ───────────────────────────────────────────────────────────────────[22m
 

@@ -4,6 +4,7 @@ import * as z from 'zod/v4';
 import { cleanGlobalConfig, type GlobalConfig, readGlobalConfig, writeGlobalConfig } from '../config/global-config.ts';
 import { configFile } from '../paths.ts';
 import { CliError, EXIT, type Io, usage } from './io.ts';
+import { tilde } from './style.ts';
 
 export const KNOWN_KEYS = [
   'provider',
@@ -45,7 +46,25 @@ export function configGet(key: string | undefined, io: Io): void {
     io.value(ConfigGetOutput, { ...(key ? { key } : {}), value });
     return;
   }
-  io.out(typeof value === 'string' ? value : JSON.stringify(value, null, 2));
+  if (key !== undefined) {
+    io.out(typeof value === 'string' ? value : JSON.stringify(value, null, 2));
+    return;
+  }
+  // Every setting, one per line, nested ones by their dotted key.
+  const rows: [string, string][] = [];
+  const add = (prefix: string, item: unknown) => {
+    if (item && typeof item === 'object' && !Array.isArray(item))
+      for (const [name, inner] of Object.entries(item)) add(prefix ? `${prefix}.${name}` : name, inner);
+    else if (item !== undefined) rows.push([prefix, typeof item === 'string' ? item : JSON.stringify(item)]);
+  };
+  add('', value);
+  if (!rows.length) {
+    io.out(`No settings yet: Yamori uses its defaults.`);
+    io.note(io.style.dim(`Change one with ${io.style.code('yamori config set <key> <value>')}.`));
+    return;
+  }
+  io.out(io.style.rows(rows, { indent: 0, dimLabels: true }));
+  io.note(io.style.dim(`\n${tilde(configFile())}`));
 }
 
 // `set <key>` with no value removes the key.
@@ -69,7 +88,10 @@ export function configSet(key: string, raw: string | undefined, io: Io): void {
     throw usage(`Not a valid ${key}: ${raw}.`, hintFor(head));
   const saved = writeGlobalConfig(patch);
   if (io.json) io.value(ConfigGetOutput, { key, value: lookup(saved, key) });
-  else io.note(value === undefined ? `Removed ${key}.` : `Set ${key}.`);
+  else
+    io.note(
+      `${io.style.mark('ok')} ${value === undefined ? `Reset ${io.style.bold(key)} to its default.` : `Set ${io.style.bold(key)} to ${io.style.code(String(value))}.`}`,
+    );
 }
 
 function hintFor(key: string): string | undefined {

@@ -58,6 +58,73 @@ export interface Io {
   bold(text: string): string;
   dim(text: string): string;
   ask(question: string): Promise<string>;
+  // A step that takes a while, on stderr: a spinner (or a bar, once `bar` is called) at a
+  // terminal, plain lines elsewhere; nothing with --quiet or --json.
+  progress(text: string): Progress;
+}
+
+export interface Progress {
+  // New words for the same step.
+  text(text: string): void;
+  // How far a download is.
+  bar(received: number, total: number): void;
+  // The step ended: ✓ and these words (the step's own words by default).
+  done(text?: string): void;
+  // The step failed or stopped: the line is cleared, then ✗ and these words if any.
+  fail(text?: string): void;
+}
+
+const FRAMES = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
+const BAR = 24;
+// "1.2 GB": sizes in a progress line.
+const size = (bytes: number) =>
+  bytes >= 1e9
+    ? `${(bytes / 1e9).toFixed(1)} GB`
+    : bytes >= 1e6
+      ? `${Math.round(bytes / 1e6)} MB`
+      : `${Math.round(bytes / 1e3)} kB`;
+
+function createProgress(write: (text: string) => void, live: boolean, style: Style, first: string): Progress {
+  let words = first;
+  let frame = 0;
+  let line = '';
+  let shown = -10;
+  let ended = false;
+  const draw = () => {
+    if (ended) return;
+    const spin = style.accent(FRAMES[frame++ % FRAMES.length] ?? '');
+    write(`\r\x1b[2K${spin} ${words}${line ? `  ${line}` : ''}`);
+  };
+  const timer = live ? setInterval(draw, 80) : undefined;
+  timer?.unref?.();
+  if (live) draw();
+  else write(`${words}…\n`);
+  const end = (mark: string) => {
+    if (ended) return;
+    ended = true;
+    if (timer) clearInterval(timer);
+    if (live) write('\r\x1b[2K');
+    if (mark) write(`${mark}\n`);
+  };
+  return {
+    text: (text) => {
+      words = text;
+      if (!live) write(`${text}…\n`);
+    },
+    bar: (received, total) => {
+      const share = total > 0 ? Math.min(1, received / total) : 0;
+      const percent = Math.floor(share * 100);
+      if (live) {
+        const filled = Math.round(share * BAR);
+        line = `${style.accent('█'.repeat(filled))}${style.dim('░'.repeat(BAR - filled))} ${String(percent).padStart(3)}%  ${style.dim(`${size(received)} of ${size(total)}`)}`;
+      } else if (percent >= shown + 10) {
+        shown = percent - (percent % 10);
+        write(style.dim(`  ${percent}% of ${size(total)}\n`));
+      }
+    },
+    done: (text) => end(`${style.mark('ok')} ${text ?? words}`),
+    fail: (text) => end(text ? `${style.mark('fail')} ${text}` : ''),
+  };
 }
 
 export interface Streams {
@@ -81,6 +148,11 @@ export function createIo(options: GlobalOptions, streams: Streams): Io {
   const style = (open: string, close: string) => (text: string) =>
     color ? `\x1b[${open}m${text}\x1b[${close}m` : text;
   const look = createStyle({ color, ...(streams.stdout.isTTY ? { columns: streams.stdout.columns } : {}) });
+  // Progress is drawn in place only on a terminal stderr, and colored as stderr allows.
+  const liveProgress = !!streams.stderr.isTTY && streams.env.TERM !== 'dumb';
+  const progressStyle = createStyle({
+    color: options.color !== false && !streams.env.NO_COLOR && !json && (force || liveProgress),
+  });
   return {
     json,
     quiet,
@@ -96,6 +168,10 @@ export function createIo(options: GlobalOptions, streams: Streams): Io {
     },
     bold: style('1', '22'),
     dim: style('2', '22'),
+    progress: (text) =>
+      quiet || json
+        ? { text: () => {}, bar: () => {}, done: () => {}, fail: () => {} }
+        : createProgress((chunk) => streams.stderr.write(chunk), liveProgress, progressStyle, text),
     ask: (question) =>
       new Promise((resolve) => {
         const prompt = readline.createInterface({ input: streams.stdin, output: streams.stderr });

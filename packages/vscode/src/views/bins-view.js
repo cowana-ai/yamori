@@ -2818,7 +2818,7 @@ function createBinsView(env) {
 
   // Where the project's local agent runs when it is not this window's own (one per project:
   // core watch/lease.ts). Plain words, for the settings and the canvas note activity.
-  const AGENT_ELSEWHERE = { editor: 'Running in another editor window', serve: 'Running in the browser map', mcp: 'Running in an agent’s Yamori session' };
+  const AGENT_ELSEWHERE = { editor: 'Running in another editor window', serve: 'Running in the browser map' };
   const elsewhere = where => where && where !== 'here' ? AGENT_ELSEWHERE[where] || AGENT_ELSEWHERE.editor : '';
 
   function connectionAgentStatus(progress) {
@@ -4609,7 +4609,7 @@ function createBinsView(env) {
           row('Main model', modelLabel(pseudocode.main) || 'CLI default')) : rows(row('Active provider', 'None selected')),
         save('pseudocode', walkthroughDraft)) : undefined,
       localDraft ? form('local', 'Yamori', 'On-device model and canvas notes',
-        field('enabled', 'Background watcher', 'Check mapped code for changes and write canvas notes during idle time.', watcherToggle),
+        field('enabled', 'Background watcher', 'Check mapped code for changes and write canvas notes during idle time, while a map of this project is on screen and for 5 minutes after. Opening the map again catches up on what changed.', watcherToggle),
         field('local-model', 'Yamori’s model', 'Selecting a model saves the preference without downloading it.', select('local-model', localDraft.model, localOptions)),
         rows(row('Active model', local.model), runtime ? row(runtime, ['off', 'restricted'].includes(local.mode) ? availability : readinessNote || availability || '') : undefined,
           elsewhere(local.where) ? row('Where it runs', elsewhere(local.where)) : undefined,
