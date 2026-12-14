@@ -109,7 +109,8 @@ try {
   const serve = spawn(
     process.execPath,
     [path.join(install, 'node_modules', 'yamori', 'dist', 'bin.js'), 'serve', root, '--port', String(port)],
-    { cwd: temp, env: { ...process.env, YAMORI_HOME: home, NO_COLOR: '1' }, stdio: ['ignore', 'pipe', 'pipe'] },
+    // Not started inside temp: Windows can't remove a folder a process runs in.
+    { cwd: CORE, env: { ...process.env, YAMORI_HOME: home, NO_COLOR: '1' }, stdio: ['ignore', 'pipe', 'pipe'] },
   );
   let said = '';
   serve.stdout.on('data', (chunk) => (said += chunk));
@@ -129,12 +130,17 @@ try {
     for (const end = Date.now() + 60_000; !body && Date.now() < end && serve.exitCode === null; )
       body = (await page()) || (await new Promise((resolve) => setTimeout(() => resolve(''), 250)));
   } finally {
+    // Wait for it to end; its map host ends on its own once the channel to it closes.
+    const ended = new Promise((resolve) => (serve.exitCode !== null ? resolve() : serve.once('exit', resolve)));
     serve.kill();
+    await ended;
   }
   if (!body.includes('<title>Yamori stages')) fail(`yamori serve did not answer with the map page\n${said}`);
   if (!body.includes('katex')) fail('the map page has no KaTeX (dist/vendor/katex.min.js)');
   console.log(`yamori serve: the map page (${(body.length / 1e6).toFixed(2)} MB) from the installed package`);
   console.log('pack-check: ok');
 } finally {
-  fs.rmSync(temp, { recursive: true, force: true });
+  // On Windows a file stays locked for a moment after the process that held it (the map
+  // host and its database) ends: retry instead of failing a check that passed.
+  fs.rmSync(temp, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
 }
