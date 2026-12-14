@@ -11,7 +11,7 @@ export const DOCS_URL = 'https://github.com/cowana-ai/yamori#readme';
 // The root page's command groups, by command path. Commands not listed here (the hooks
 // agents run, `hook history`) still have their own --help but stay off the first page.
 const GROUPS: [heading: string, paths: string[]][] = [
-  ['Understand your project', ['stages', 'explain', 'find', 'changes', 'serve']],
+  ['Understand your project', ['open', 'stages', 'explain', 'find', 'changes', 'serve']],
   ['Connect your agents', ['mcp install', 'hook install', 'mcp']],
   ['Local agent', ['watch status', 'watch setup']],
   ['Setup', ['doctor', 'config get', 'config set', 'config path', 'stages generate']],
@@ -23,7 +23,7 @@ const EXAMPLES: Record<string, [string, string?][]> = {
     ['yamori stages', 'every part at a glance'],
     ['yamori find "where is the loss computed"', 'functions, with code'],
     ['yamori explain src/train.py --outline', "a file's pseudocode"],
-    ['yamori serve', 'the map in your browser'],
+    ['yamori open', 'the map in your browser'],
     ['yamori mcp install claude', 'connect Claude Code'],
   ],
   stages: [
@@ -42,6 +42,7 @@ const EXAMPLES: Record<string, [string, string?][]> = {
     ['yamori find get_lr --brief', 'locations only, no code'],
   ],
   changes: [['yamori changes --all', 'every change, reviewed or not']],
+  open: [['yamori open', "this project's map"], ['yamori open ~/code/app']],
   serve: [
     ['yamori serve', 'this project'],
     ['yamori serve ~/code/app --editor cursor', 'links open in Cursor'],

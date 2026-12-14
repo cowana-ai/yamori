@@ -101,10 +101,10 @@ directly through seven MCP tools (`find`, `explain_file`, `list_stages`,
 - **A code index for agents.** `find` searches every function in the project from
   a full-text index kept current by file size and time, and the MCP server starts
   in about a third of the time and memory.
-- **The local agent runs wherever you see the map.** It runs with the editor or
-  the browser map (`yamori serve`), one per project, and on each start it catches
-  up on what your agents changed while neither was open. It sets itself up once,
-  from the editor or a terminal.
+- **The local agent works while you look at the map.** In the editor or the
+  browser map, one per project, and for 5 minutes after; opening the map again
+  catches up on what your agents changed meanwhile. While an agent works, its
+  Yamori session keeps the browser map ready: `yamori open` shows it.
 - **Plan reviews.** What a plan decided on its own, as described above, in VS
   Code and in the browser map.
 - **The map stays true with no extra AI.** Steps follow their functions to new

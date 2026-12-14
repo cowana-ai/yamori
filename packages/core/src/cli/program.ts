@@ -10,6 +10,7 @@ import { explainCommand } from './explain.ts';
 import { formatHelp } from './help.ts';
 import { installCommand } from './install.ts';
 import { asCliError, createIo, ErrorOutput, EXIT, type GlobalOptions, type Io, type Streams } from './io.ts';
+import { openCommand } from './open.ts';
 import { serveCommand } from './serve.ts';
 import { changesCommand, generateCommand, stagesCommand } from './stages.ts';
 import { createStyle, type Style } from './style.ts';
@@ -221,15 +222,25 @@ export function buildProgram(streams: Streams, done: (code: number) => void, arg
 
   program
     .command('serve')
-    .description('open the map in your browser, on this machine (until Ctrl-C)')
-    .summary('Open the map in your browser')
+    .description('serve the map in your browser, on this machine (until Ctrl-C)')
+    .summary('Serve the map here (until Ctrl-C)')
     .argument('[folder]', 'the project folder (default: --root, or the current folder)')
     .option('--port <n>', 'the first port to try (default 4820)', positive)
     .addOption(new Option('--theme <theme>', 'the page colors').choices(['dark', 'light', 'hc']))
     .option('--editor <command>', 'open code links with this editor command, such as code or cursor')
+    .option('--open', 'open it in your browser too')
     .action(
       action((io, global, folder: string | undefined, options) => serveCommand(folder, options as never, global, io)),
     );
+
+  program
+    .command('open')
+    .description(
+      "open the project's map in your browser: the one an agent's session or yamori serve already serves, else serve it here",
+    )
+    .summary('Open the map in your browser')
+    .argument('[folder]', 'the project folder (default: --root, or the project you are in)')
+    .action(action((io, global, folder: string | undefined) => openCommand(folder, global, io)));
 
   const mcp = program
     .command('mcp')

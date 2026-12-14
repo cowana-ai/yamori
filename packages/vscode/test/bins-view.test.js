@@ -168,6 +168,7 @@ test('Agent settings says where the local agent runs when another Yamori has the
     const connections = where => ({ checkedFiles: 4, eligibleFiles: 4, mode: 'active', ...(where ? { where } : {}), onBattery: true, notesSaved: 0 });
     answer({ local: local('serve'), connections: connections('serve') });
     assert.match(text(panel), /Where it runs.*Running in the browser map/);
+    assert.match(text(panel), /while a map of this project is on screen and for 5 minutes after/, 'when it works');
     assert.match(text(panel), /Canvas note activity.*Running in the browser map · Waiting for AC power/);
     assert.doesNotMatch(text(panel), /agent’s Yamori session/, 'agents’ sessions run no local agent');
     answer({ local: local('editor'), connections: connections('editor') });

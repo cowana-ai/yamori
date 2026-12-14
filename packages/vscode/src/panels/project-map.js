@@ -985,9 +985,12 @@ module.exports = function projectMapPanel({ engine, vscode, setting, cliPathFor,
       if (context.extensionUri && api.Uri.joinPath) panel.iconPath = api.Uri.joinPath(context.extensionUri, 'media', 'yamori.png');
       panel.webview.html = mapHTML(context.globalState.get('readingPalette', 'auto'));
       entry.panel = panel; watch(entry); void refreshGit(entry);
+      // On screen or not: Yamori's local agent works while a map of the project is.
+      stageSupport.mapViewed?.(entry, 'map', panel.visible !== false);
+      panel.onDidChangeViewState?.(() => stageSupport.mapViewed?.(entry, 'map', panel.visible !== false));
       // Your agent session starts by itself with the panel, out of the way, so Chat is instant.
       if (setting(api, 'chatInTerminal', true) !== false && setting(api, 'chatAutoStart', true) !== false) void agentSessions?.ensure(entry).then(() => post(entry)).catch(() => {});
-      panel.onDidDispose(() => { entry.panel = undefined; unwatch(entry); entry.notesController?.abort(); entry.flowController?.abort(); entry.planController?.abort(); entry.search = undefined; entry.flow = undefined; });
+      panel.onDidDispose(() => { stageSupport.mapViewed?.(entry, 'map', false); entry.panel = undefined; unwatch(entry); entry.notesController?.abort(); entry.flowController?.abort(); entry.planController?.abort(); entry.search = undefined; entry.flow = undefined; });
       panel.webview.onDidReceiveMessage(async message => {
         try { await receive(entry, message); } catch (e) { entry.error = e.message; post(entry); }
       });
@@ -1003,8 +1006,9 @@ module.exports = function projectMapPanel({ engine, vscode, setting, cliPathFor,
       panel.webview.html = stagesHTML(context.globalState.get('readingPalette', 'auto'));
       entry.systemPanel = panel;
       stagesHost?.attach(entry, panel.webview);
-      panel.onDidDispose(() => { if (entry.systemPanel !== panel) return; entry.systemPanel = undefined; stagesHost?.detach(entry); });
-      panel.onDidChangeViewState?.(() => { if (panel.active) noteView(entry, { tab: 'Your System' }); });
+      stageSupport.mapViewed?.(entry, 'system', panel.visible !== false);
+      panel.onDidDispose(() => { stageSupport.mapViewed?.(entry, 'system', false); if (entry.systemPanel !== panel) return; entry.systemPanel = undefined; stagesHost?.detach(entry); });
+      panel.onDidChangeViewState?.(() => { stageSupport.mapViewed?.(entry, 'system', panel.visible !== false); if (panel.active) noteView(entry, { tab: 'Your System' }); });
       panel.webview.onDidReceiveMessage(async message => {
         // The controller shows its own errors in the map; what escapes it goes to the log.
         try { if (message?.type === 'stages') await stagesHost?.message(entry, message.message); } catch (error) { console.error('Yamori map:', error?.message || error); }

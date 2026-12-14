@@ -36,6 +36,23 @@ const alive = (pid: number) => {
   }
 };
 
+/** What is recorded for this folder, whether or not it still runs. */
+export function recordedHost(root: string, options: Options = {}): HostRecord | undefined {
+  try {
+    const record = JSON.parse(fs.readFileSync(hostFile(root, options), 'utf8')) as HostRecord;
+    return record?.root === root ? record : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The folder's map address when its recorded host is alive (no request: for answers that
+ * must stay quick, such as an agent's list_stages). */
+export function mapAddress(root: string, options: Options = {}): string | undefined {
+  const record = recordedHost(root, options);
+  return record && alive(record.pid) ? record.url : undefined;
+}
+
 /** The host already open for this folder, if one is running and answers for it. */
 export async function runningHost(root: string, options: Options = {}): Promise<HostRecord | undefined> {
   let record: HostRecord | undefined;

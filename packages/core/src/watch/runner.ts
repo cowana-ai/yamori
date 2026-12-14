@@ -1,8 +1,9 @@
-// The local agent for one project, in whichever host shows the map: the editor's extension
-// or the browser map (`yamori serve`). It works while it is enabled, the folder is trusted
-// and mapped, and this host holds the project's lease (lease.ts); otherwise it waits and
-// looks again, so a host takes over when another stops. On each start it catches up on
-// what changed while none ran (Watcher.catchUp).
+// The local agent for one project, in whichever host shows the map: the editor's extension,
+// or the browser map (`yamori serve`, or an agent session's map host). It works while it is
+// enabled, the folder is trusted and mapped, someone is looking at the map (viewers.ts), and
+// this host holds the project's lease (lease.ts); otherwise it waits and looks again, so a
+// host takes over when another stops. On each start it catches up on what changed while
+// none ran (Watcher.catchUp).
 import fs from 'node:fs';
 import { dbPath } from '../stages/db.ts';
 import { sqliteDriver } from '../stages/sqlite.ts';
@@ -21,6 +22,8 @@ export interface RunnerOptions extends Omit<WatcherOptions, 'settings' | 'lease'
   trusted?: () => boolean;
   // Whether the project has a map to keep current (default: its .yamori/yamori.db).
   mapped?: () => boolean;
+  // Whether someone is looking at the map here (Viewers.viewed); without it, always.
+  viewed?: () => boolean;
   // Started (true) or stopped (false) here.
   onRunning?: (running: boolean) => void;
   lookMs?: number;
@@ -82,7 +85,12 @@ export class LocalAgentRunner {
     if (this.stopped) return;
     const settings = this.options.settings();
     const mapped = this.options.mapped ?? (() => fs.existsSync(dbPath(this.root)));
-    const wanted = settings.enabled && this.options.trusted?.() !== false && sqliteDriver() !== undefined && mapped();
+    const wanted =
+      settings.enabled &&
+      this.options.trusted?.() !== false &&
+      this.options.viewed?.() !== false &&
+      sqliteDriver() !== undefined &&
+      mapped();
     if (!wanted) {
       this.end();
       return;
@@ -93,6 +101,7 @@ export class LocalAgentRunner {
       settings: _settings,
       trusted: _trusted,
       mapped: _mapped,
+      viewed: _viewed,
       onRunning: _onRunning,
       lookMs: _lookMs,
       Watcher: Made = Watcher,
