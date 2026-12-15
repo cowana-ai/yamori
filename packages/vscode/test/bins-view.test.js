@@ -1522,6 +1522,33 @@ test("the plan view says what you asked, what the plan decided on its own and wh
   } finally { ctx.done(); }
 });
 
+test("an agent's plan says whether AI listed its steps or file names matched them, and lists what it changes off the map", async () => {
+  // core project/plan-steps.ts: the model's steps, else the plan's Markdown; files the map lacks are listed, not drawn.
+  const ctx = await deepMap();
+  try {
+    const step = { id: 's1', title: 'Refuse late refunds', change: 'Refuse refunds after 30 days.', status: 'todo', file: 'model.py', startLine: 11, endLine: 18, places: [{ part: 'j0', stage: 'j0s0', position: 3, symbol: 'fn0_1' }] };
+    const show = extra => {
+      ctx.view.update({ layered: true, bins: true, mapped: true, repo: 'demo', rev: 1, planSig: 'p1:' + Math.random() });
+      const asked = ctx.posts.filter(post => post.type === 'map/plan').at(-1);
+      ctx.view.receive({ type: 'map/plan', req: asked.req, rev: 1, plan: { id: 'p1', goal: 'Add a refund window', origin: 'native', steps: [step], ...extra } });
+    };
+    show({ stepsBy: 'model', unmapped: ['prompts/refund.md: Mention the window', 'docs/refunds.md: Explain the window'] });
+    await sleep(5);
+    ctx.shell().dispatch('click', { target: ctx.root.querySelector('.bn-plan-toggle') });
+    const side = () => ctx.root.querySelector('.bn-pl-side');
+    assert.match(text(side().querySelector('.bn-kicker')), /^1 step · listed by AI$/);
+    const off = side().querySelector('.bn-pl-unmapped');
+    assert.match(text(off), /2 changes not on the map.*prompts\/refund\.md: Mention the window.*docs\/refunds\.md: Explain the window/);
+    show({ stepsBy: 'rules' });
+    await sleep(5);
+    assert.match(text(side().querySelector('.bn-kicker')), /^1 step · matched by file name$/);
+    assert.equal(side().querySelector('.bn-pl-unmapped'), null, 'nothing off the map: no list');
+    show({});
+    await sleep(5);
+    assert.match(text(side().querySelector('.bn-kicker')), /^1 step$/, 'a Plan tab plan says neither');
+  } finally { ctx.done(); }
+});
+
 test('the plan view offers the Plan tab only where there is one, and says a step\'s words once', async () => {
   const ctx = await deepMap();
   try {

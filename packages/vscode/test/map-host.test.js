@@ -98,6 +98,7 @@ test("the browser map puts a plan from Claude Code's plan mode on the Plan canva
   assert.equal(found?.origin, 'native', 'the plan is on the Plan canvas');
   assert.equal(found.native.agent, 'claude');
   assert.ok(found.steps.some((step) => step.file === 'agent/planner.py'), 'its step on agent/planner.py');
+  assert.equal(found.native.steps, 'rules', 'no AI CLI: its steps read from its Markdown (core project/plan-steps.ts needs one)');
   const shown = Date.now() + 5000;
   while (!host.posted.some((message) => message.type === 'map/showPlan') && Date.now() < shown)
     await new Promise((resolve) => setTimeout(resolve, 50));

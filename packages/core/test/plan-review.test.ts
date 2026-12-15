@@ -287,6 +287,19 @@ test('a plan keeps where it came from and its review when it is normalized again
   ]);
   const again = (normalizePlan(plan, graph) as { plan: any }).plan;
   assert.deepEqual([again.native.file, again.review.asked], [plan.native.file, 'Add a refund window.']);
+  // Who listed its steps and what it changes off the map (project/plan-steps.ts) stay too.
+  const listed = (
+    normalizePlan(
+      { ...raw, native: { ...raw.native, steps: 'model' }, unmapped: ['prompts/refund.md: Mention the window', ''] },
+      graph,
+    ) as { plan: any }
+  ).plan;
+  const kept = (normalizePlan(listed, graph) as { plan: any }).plan;
+  assert.deepEqual([kept.native.steps, kept.unmapped], ['model', ['prompts/refund.md: Mention the window']]);
+  assert.equal(
+    (normalizePlan({ ...raw, native: { ...raw.native, steps: 'guess' } }, graph) as { plan: any }).plan.native.steps,
+    undefined,
+  );
   const relative = (normalizePlan({ ...raw, native: { ...raw.native, file: 'c1.jsonl' } }, graph) as { plan: any })
     .plan;
   assert.equal(relative.native.file, undefined, 'only an absolute path');

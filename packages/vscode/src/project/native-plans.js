@@ -4,8 +4,9 @@
 // Claude Code finishes with an ExitPlanMode tool call that carries the plan,
 // Codex with a <proposed_plan> block in its reply. Both are in the session
 // transcripts the CLIs keep on disk, so Yamori reads new transcript lines for
-// this project and turns the plan's Markdown into steps over mapped files.
-// No model calls: files, symbols and lines come from the project map.
+// this project and turns the plan into steps over mapped files: a cheap model's
+// list (core project/plan-steps.ts) where the map's AI CLI answers, else the
+// plan's Markdown read here. Files, symbols and lines come from the project map.
 const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
@@ -107,7 +108,8 @@ function createNativePlanReader({ root, home = os.homedir(), since = Date.now() 
 const plain = text => String(text || '').replace(/\*\*([^*]+)\*\*/g, '$1').replace(/__([^_]+)__/g, '$1').replace(/`([^`]+)`/g, '$1').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/\s+/g, ' ').trim();
 const clip = (text, max) => { const value = plain(text); return value.length > max ? value.slice(0, max - 1).trimEnd() + '…' : value; };
 // Sections that describe the plan rather than change the code.
-const ABOUT = /^(?:context|summary|overview|background|goal|goals|why|motivation|assumptions?|defaults|risks?|notes?|open questions|questions|out of scope|non-goals|verification|how to verify|validation|rollout)\b/i;
+// Where the work goes (branches, pull requests) is not a change either.
+const ABOUT = /^(?:context|summary|overview|background|goal|goals|why|motivation|assumptions?|defaults|risks?|notes?|open questions|questions|out of scope|non-goals|verification|how to verify|validation|rollout|where it goes|branch(?:es|ing)?|git|pull requests?|delivery|shipping)\b/i;
 
 // File references in a piece of text: `path/to/file.ext`, path:12 or path:12-30.
 function fileMentions(text, graph) {
@@ -117,11 +119,16 @@ function fileMentions(text, graph) {
   for (const match of String(text).matchAll(/(?:^|[\s`'"(\[])((?:\.{0,2}\/)?[\w@.-]+(?:\/[\w@.-]+)*\.[A-Za-z][\w]{0,7})(?::(\d+)(?:\s*[-–]\s*(\d+))?)?/g)) {
     const raw = match[1].replace(/^\.\//, '').replace(/[.,;:]+$/, ''), rel = bySuffix(raw);
     const start = match[2] ? Number(match[2]) : undefined, end = match[3] ? Number(match[3]) : start;
-    if (rel) found.push({ file: rel, start, end });
-    else if (kinds.has(raw.split('.').pop()) && (/\//.test(raw) || /`/.test(match[0]))) found.push({ file: raw, unknown: true, start, end });
+    const at = match.index + match[0].indexOf(match[1]), after = at + match[1].length;
+    if (rel) found.push({ file: rel, start, end, at, after });
+    else if (kinds.has(raw.split('.').pop()) && (/\//.test(raw) || /`/.test(match[0]))) found.push({ file: raw, unknown: true, start, end, at, after });
   }
   return found;
 }
+// The words right beside a file say the plan creates it: "New `x`", "create x", "`x` (new)".
+const NEW_BEFORE = /\b(?:new|create[sd]?|creating|add(?:s|ed|ing)? (?:a |the )?new)\s+(?:file\s+)?(?:called\s+|named\s+)?[`'"(*]*$/i;
+const NEW_AFTER = /^[`'")*]*\s*(?:\((?:new|new file)\)|(?:is |as )?(?:a )?new file\b)/i;
+const isNew = (text, mention) => NEW_BEFORE.test(text.slice(Math.max(0, mention.at - 40), mention.at)) || NEW_AFTER.test(text.slice(mention.after, mention.after + 30));
 // Lines for a symbol the text names (`Class.method`, `name`, **name**).
 function symbolLines(text, entry) {
   const defs = entry?.defs || []; if (!defs.length) return undefined;
@@ -171,11 +178,11 @@ function planFromMarkdown(markdown, graph, { agent } = {}) {
     const section = unit.headings.map(item => item.title);
     if (unit.headings.some(item => ABOUT.test(plain(item.title)))) continue;
     // A file named in the item wins; otherwise the nearest heading that names one.
-    let mentions = fileMentions(unit.text, graph);
-    for (let index = unit.headings.length - 1; !mentions.length && index >= 0; index--) mentions = fileMentions(unit.headings[index].title, graph);
-    // The first file the item names, unless it is one the plan creates.
-    const creating = /\b(new|create|creates|add|adds)\b/i.test(unit.text + ' ' + section.join(' '));
-    const target = mentions.find(item => !item.unknown || creating);
+    let source = unit.text, mentions = fileMentions(source, graph);
+    for (let index = unit.headings.length - 1; !mentions.length && index >= 0; index--) mentions = fileMentions(source = unit.headings[index].title, graph);
+    // The first mapped file the item names, or a file the words beside it say the plan creates
+    // ("new branch" or "someone new" elsewhere in the item does not make a file new).
+    const target = mentions.find(item => !item.unknown || isNew(source, item));
     // The item's first sentence names the change; a bare paragraph takes its heading.
     const first = plain(unit.text.split('\n')[0]).split(/(?<=[.;])\s/)[0].replace(/:$/, '');
     const title = clip(unit.paragraph && section.length ? section[section.length - 1] : first, 90);
@@ -198,25 +205,43 @@ function planFromMarkdown(markdown, graph, { agent } = {}) {
   return { goal: clip(goal, 600), summary, steps: merged, unplaced };
 }
 
+// Plans not yet on the canvas: one already shown, deleted, or also saved with save_plan (that
+// richer copy stays) is left out.
+const isNewPlan = (plans, item) => !((plans?.agentPlans || []).includes(item.hash) || [plans?.current, ...(plans?.history || [])].some(plan => plan?.native?.hash === item.hash))
+  && !(plans?.current?.origin === 'agent' && Math.abs((plans.current.createdAt || 0) - item.at) < 10 * 60 * 1000);
+const newNativePlans = (plans, found) => found.filter(item => isNewPlan(plans, item));
+
+// Each new plan's steps from a cheap model (core project/plan-steps.ts), by the plan's hash:
+// asked before the plan goes on the canvas, so its steps never change under you. A plan the
+// model does not answer for (no model, untrusted folder, a failure, too slow) is read from its
+// Markdown by adoptNativePlans.
+async function placeNativePlans(found, graph, { root, ask, read = require('yamori/internal/project/plan-steps').readPlanSteps } = {}) {
+  const placed = new Map();
+  for (const item of found) {
+    const steps = await read({ root, hash: item.hash, plan: item.text, graph, ask }).catch(() => undefined);
+    if (steps) placed.set(item.hash, steps);
+  }
+  return placed;
+}
+
 // Puts plans found in the agents' logs on the project's Plan canvas (plans.current), as both
-// the VS Code panel and the browser map do: one already shown, deleted, or also saved with
-// save_plan is left out. Returns the last plan it put there (undefined: nothing new).
+// the VS Code panel and the browser map do: with the model's steps where `placed` has them,
+// else the plan's Markdown read here. Returns the last plan it put there (undefined: nothing new).
 function adoptNativePlans(plans, found, graph, {
   planner = require('yamori/internal/project/plan'),
   journal = require('yamori/internal/project/conversation'),
   adoptPlan = require('yamori/internal/project/session-tools').adoptPlan,
+  placed = new Map(),
 } = {}) {
   let shown;
   for (const item of found) {
-    const known = (plans.agentPlans || []).includes(item.hash) || [plans.current, ...(plans.history || [])].some(plan => plan?.native?.hash === item.hash);
-    // The agent also saved it with save_plan: that richer copy stays.
-    const saved = plans.current?.origin === 'agent' && Math.abs((plans.current.createdAt || 0) - item.at) < 10 * 60 * 1000;
-    if (known || saved) continue;
+    if (!isNewPlan(plans, item)) continue;
     plans.agentPlans = [...(plans.agentPlans || []), item.hash].slice(-20);
-    const raw = planFromMarkdown(item.text, graph, { agent: item.agent });
-    const { plan } = planner.normalizePlan({ ...raw, origin: 'native', native: { agent: item.agent, hash: item.hash, at: item.at, ...(item.file ? { file: item.file } : {}) }, createdAt: item.at }, graph);
+    const read = planFromMarkdown(item.text, graph, { agent: item.agent }), model = placed.get(item.hash);
+    const raw = model ? { ...read, steps: model.steps, unplaced: model.unplaced } : read;
+    const { plan } = planner.normalizePlan({ ...raw, unmapped: raw.unplaced, origin: 'native', native: { agent: item.agent, hash: item.hash, at: item.at, steps: model ? 'model' : 'rules', ...(item.file ? { file: item.file } : {}) }, createdAt: item.at }, graph);
     const who = item.agent === 'codex' ? 'Codex' : 'Claude Code';
-    const left = raw.unplaced.length ? '\n\nNot tied to a mapped file: ' + raw.unplaced.slice(0, 6).join(' · ') : '';
+    const left = raw.unplaced.length ? '\n\nNot on the map: ' + raw.unplaced.slice(0, 6).join(' · ') : '';
     adoptPlan(plans, plan, who + ' plan mode' + (plan.steps.length ? ' (' + plan.steps.length + ' step' + (plan.steps.length === 1 ? '' : 's') + ' on the canvas)' : ' (no step names a mapped file)') + ':\n\n' + item.text + left, journal);
     shown = plan;
   }
@@ -238,4 +263,4 @@ function attachPlanReview(plans, hash, found) {
   return true;
 }
 
-module.exports = { reviewNativePlan, attachPlanReview, adoptNativePlans, createNativePlanReader, planFromMarkdown, plansInLines, claudeFolder, codexFolders, hashOf, fileMentions };
+module.exports = { reviewNativePlan, attachPlanReview, newNativePlans, placeNativePlans, adoptNativePlans, createNativePlanReader, planFromMarkdown, plansInLines, claudeFolder, codexFolders, hashOf, fileMentions };
