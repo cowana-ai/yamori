@@ -101,8 +101,9 @@ On a Mac, free memory is what macOS says it could make available (the share `mem
 prints as free) while memory pressure is normal. Under higher pressure it counts only free,
 inactive, purgeable and speculative pages. Once Yamori's model server is loaded, the next
 job needs only 0.75 GB more, since the model's own memory is already in use.
-Otherwise the work waits; nothing is dropped. A server Yamori started stops after 10
-minutes with no calls.
+Otherwise the work waits; nothing is dropped. It looks again once a minute, and jobs that
+arrive meanwhile join the wait (the map's log says "local agent waits" once a minute). A
+server Yamori started stops after 10 minutes with no calls.
 
 ## How well it works (1 Dec 2026)
 
