@@ -629,20 +629,28 @@ await screen.show(entry).catch((error) => console.error('The map did not open:',
       waiting.push(...reader.read());
       if (!waiting.length || !entry.graph) return;
       const found = waiting.splice(0);
+      // New plans' steps from the map's cheap model first (outside the plan store's lock), so a
+      // plan goes on the canvas once, with its steps as they stay.
+      const ask = (prompt, schema) => screen.askModel(entry, prompt, schema);
+      const fresh = agentPlanMode.newNativePlans(readStore('plan') ?? entry.plans, found);
+      const placed = fresh.length ? await agentPlanMode.placeNativePlans(fresh, entry.graph, { root, ask }) : new Map();
       let shown;
       await changePlan((plans) => {
-        shown = agentPlanMode.adoptNativePlans(plans, found, entry.graph);
+        shown = agentPlanMode.adoptNativePlans(plans, found, entry.graph, { placed });
         return shown ? plans : undefined;
       });
       if (shown) {
-        note('plan from', shown.native?.agent === 'codex' ? 'Codex' : 'Claude Code', 'plan mode');
+        note(
+          'plan from',
+          shown.native?.agent === 'codex' ? 'Codex' : 'Claude Code',
+          'plan mode',
+          `${shown.steps.length} steps`,
+          shown.native?.steps === 'model' ? 'listed by the model' : 'read from its Markdown',
+        );
         screen.showPlan(entry);
         // What it decided on its own and why it says so (as in VS Code): the model first, then
         // the plan store under its lock.
-        const review = await agentPlanMode.reviewNativePlan(shown, {
-          root,
-          ask: (prompt, schema) => screen.askModel(entry, prompt, schema),
-        });
+        const review = await agentPlanMode.reviewNativePlan(shown, { root, ask });
         if (review)
           await changePlan((plans) =>
             agentPlanMode.attachPlanReview(plans, shown.native.hash, review) ? plans : undefined,

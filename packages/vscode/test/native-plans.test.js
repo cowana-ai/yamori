@@ -95,3 +95,50 @@ test('adopting a plan keeps the old one in history and notes it in the conversat
   assert.equal(plans.conversation.mode, 'plan');
   assert.ok(plans.conversation.messages.some(message => message.text === 'Codex plan mode'));
 });
+
+test('with no model, a file is new only when the words beside it say so, and where the work goes is not a step', () => {
+  const plan = `# Tidy the model
+
+## Changes
+- **Config** in \`app/model.py\`: a new default for cache_size.
+- \`docs/guide.md\`: the guide becomes "Someone new to caching".
+- Add \`app/cache_store.py\` (new) with a small LRU.
+
+## Where it goes
+A new branch \`feat/cache\`, built on \`notes.md\`.
+`;
+  const raw = planFromMarkdown(plan, graph, { agent: 'claude' });
+  assert.deepEqual(raw.steps.map(step => [step.file, !!step.newFile]), [['app/model.py', false], ['app/cache_store.py', true]]);
+  assert.ok(!raw.steps.some(step => step.file === 'notes.md'), '"a new branch" does not make notes.md a new file');
+  assert.ok(raw.unplaced.some(text => /Someone new to caching/.test(text)), 'a file that is not on the map is listed, not made new');
+});
+
+test("a plan's steps from the model go on the canvas as they are, with what is not on the map; else the Markdown's", async () => {
+  const { newNativePlans, placeNativePlans, adoptNativePlans } = require('../src/project/native-plans');
+  const item = { agent: 'claude', hash: 'h-model', at: Date.now(), text: CLAUDE_PLAN };
+  const other = { agent: 'codex', hash: 'h-rules', at: Date.now(), text: '# Faster training\n\n- Use `train.py:10` warmup.' };
+  const plans = {};
+  assert.deepEqual(newNativePlans(plans, [item, other]).map(plan => plan.hash), ['h-model', 'h-rules']);
+  const calls = [];
+  const read = async options => {
+    calls.push(options);
+    return options.hash === 'h-model'
+      ? { steps: [{ file: 'train.py', title: 'Pass the cache size', change: 'Pass cache_size into the model.', why: '', startLine: 40, endLine: 44 }], unplaced: ['docs/caching.md: Mention the cache'] }
+      : undefined;
+  };
+  const ask = async () => '{}';
+  const placed = await placeNativePlans([item, other], graph, { root: '/work/demo', ask, read });
+  assert.deepEqual(calls.map(call => [call.hash, call.ask === ask, call.root]), [['h-model', true, '/work/demo'], ['h-rules', true, '/work/demo']]);
+  assert.deepEqual([...placed.keys()], ['h-model']);
+  const shown = adoptNativePlans(plans, [item], graph, { placed });
+  assert.deepEqual(shown.steps.map(step => [step.file, step.title, step.startLine, step.endLine]), [['train.py', 'Pass the cache size', 40, 44]]);
+  assert.equal(shown.native.steps, 'model');
+  assert.deepEqual(shown.unmapped, ['docs/caching.md: Mention the cache']);
+  assert.equal(shown.goal, 'Add caching to the model', 'the goal is still the plan\'s own title');
+  assert.match(plans.conversation.messages.at(-1).text, /\(1 step on the canvas\)[\s\S]*Not on the map: docs\/caching\.md: Mention the cache/);
+  // The model had nothing for this one: its Markdown.
+  const rules = adoptNativePlans(plans, [other], graph, { placed });
+  assert.equal(rules.native.steps, 'rules');
+  assert.deepEqual(rules.steps.map(step => step.file), ['train.py']);
+  assert.deepEqual(newNativePlans(plans, [item, other]), [], 'both are on the canvas or in its history now');
+});
