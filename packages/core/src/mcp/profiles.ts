@@ -27,6 +27,8 @@ export const EDITOR_TOOLS = [
   'pseudocode_guide',
 ] as const;
 
-// At most 80 tokens; the lean profile's whole guide for the agent.
+// At most 100 tokens; the lean profile's whole guide for the agent. The last sentence keeps an
+// agent from looking for a tool to show its plan: the map reads plan mode from the agent's
+// own session log (vscode src/project/native-plans.js).
 export const LEAN_INSTRUCTIONS =
-  'For "where is X" or "how does Y work", call find {"query": "..."} first, not grep or file reads: matching functions with file:lines, current code, callers and callees; cite those lines. list_stages and get_stage map the parts; founder notes there are constraints for edits.';
+  'For "where is X" or "how does Y work", call find {"query": "..."} first, not grep or file reads: matching functions with file:lines, current code, callers and callees; cite those lines. list_stages and get_stage map the parts; founder notes there are constraints for edits. Plans from your plan mode show on Yamori\'s map by themselves; no tool call.';

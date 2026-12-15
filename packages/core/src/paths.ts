@@ -74,6 +74,22 @@ export function mapHostArgs(script: string): string[] {
   return source && !strips ? ['--experimental-strip-types', script] : [script];
 }
 
+// Core's own package folder (the npm build's, or packages/core in the checkout) and the
+// version its package.json says now. An update under a running server changes these files,
+// not VERSION. Undefined when core is bundled into the extension or the single-file binary.
+export function installedPackage(): { dir: string; version?: string } | undefined {
+  if (typeof YAMORI_BUNDLE_ASSETS === 'string' || binary) return undefined;
+  const dir = fileURLToPath(new URL('../', import.meta.url));
+  let version: string | undefined;
+  try {
+    const manifest = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8'));
+    if (manifest?.name === 'yamori' && typeof manifest.version === 'string') version = manifest.version;
+  } catch {
+    // Gone or half-written mid-update: no version to name.
+  }
+  return { dir: path.resolve(dir), version };
+}
+
 // The binary's own path when core runs as the single-file binary, else undefined.
 export function binaryPath(): string | undefined {
   return binary;

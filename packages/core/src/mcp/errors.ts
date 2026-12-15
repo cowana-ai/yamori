@@ -1,6 +1,8 @@
 // Tool errors (core spec §5.4): isError with {"error":code,"message":…,"hint":…},
 // at most 80 tokens, never a stack trace or a path outside the project.
-import { asYamoriError, type ErrorCode } from '../errors.ts';
+import path from 'node:path';
+import { asYamoriError, type ErrorCode, YamoriError } from '../errors.ts';
+import { installedPackage, VERSION } from '../paths.ts';
 import { BUDGETS, clip, compact, fit } from './budgets.ts';
 
 export interface ToolResult {
@@ -15,8 +17,26 @@ export function scrub(text: string, root?: string): string {
   );
 }
 
+// A file of core's own went missing under a running server: an update or reinstall replaced
+// them (the npm build's file names change with each version), and this process still asks
+// for the old ones. Retrying can't help; restarting the server can.
+export function updatedUnder(error: unknown, own = installedPackage()): YamoriError | undefined {
+  const code = (error as { code?: unknown })?.code;
+  if (code !== 'ERR_MODULE_NOT_FOUND' && code !== 'MODULE_NOT_FOUND') return undefined;
+  // The missing file is the quoted one; "imported from …" and the require stack name the asker.
+  const missing = /Cannot find module '([^']+)'/.exec(String((error as Error)?.message ?? ''))?.[1];
+  if (!own || !missing?.startsWith(own.dir + path.sep)) return undefined;
+  // The message itself says to restart: the error budget drops the hint first.
+  const versions = own.version && own.version !== VERSION ? ` (${VERSION}, now ${own.version})` : '';
+  return new YamoriError(
+    'restart_needed',
+    `Yamori was updated while this server ran${versions}. Restart Yamori's MCP server.`,
+    "Reconnect it in your agent's MCP list, or start a new session; retrying won't help.",
+  );
+}
+
 export function toolError(error: unknown, root?: string): ToolResult {
-  const known = asYamoriError(error);
+  const known = asYamoriError(error) ?? updatedUnder(error);
   const code: ErrorCode = known?.code ?? 'busy';
   const value = {
     error: code,

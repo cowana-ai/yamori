@@ -18,6 +18,17 @@ const hashOf = text => crypto.createHash('sha256').update(String(text).trim()).d
 const realOf = value => { try { return fs.realpathSync.native(value); } catch { return path.resolve(value); } };
 const spelled = value => process.platform === 'win32' ? realOf(value).toLowerCase() : realOf(value);
 const same = (a, b) => !!a && !!b && (path.resolve(a) === path.resolve(b) || spelled(a) === spelled(b));
+// The project folder or one under it, but not one inside another checkout within it (a git
+// worktree or nested repository there has a map of its own).
+function within(dir, root) {
+  if (!dir || !root) return false;
+  if (same(dir, root)) return true;
+  const top = spelled(root), rel = path.relative(top, spelled(dir));
+  if (!rel || path.isAbsolute(rel) || rel.split(path.sep)[0] === '..') return false;
+  for (let folder = path.join(top, rel); folder !== top && folder !== path.dirname(folder); folder = path.dirname(folder))
+    if (fs.existsSync(path.join(folder, '.git'))) return false;
+  return true;
+}
 
 // ---- Transcripts ----
 // Claude Code keeps one folder per working directory, named after its path.
@@ -43,13 +54,15 @@ const codexBlock = text => { const all = [...String(text || '').matchAll(/<propo
 // The plans in some transcript lines. `cwd` is the session's folder when the
 // lines themselves do not say (Codex says it once, in the first line).
 function plansInLines(lines, { agent, roots, cwd }) {
-  const found = [], ours = dir => roots.some(root => same(dir, root));
+  const found = [], ours = dir => roots.some(root => same(dir, root)), inside = dir => roots.some(root => within(dir, root));
   for (const line of lines) {
     if (agent === 'claude' ? !line.includes('ExitPlanMode') : !line.includes('proposed_plan>')) continue;
     let row; try { row = JSON.parse(line); } catch { continue; }
     const at = Date.parse(row.timestamp) || Date.now();
     if (agent === 'claude') {
-      if (row.type !== 'assistant' || !ours(row.cwd || cwd)) continue;
+      // A line's cwd is the agent's shell folder at the time, so after a `cd` into a
+      // subfolder it is that subfolder: still this project.
+      if (row.type !== 'assistant' || !inside(row.cwd || cwd)) continue;
       for (const part of Array.isArray(row.message?.content) ? row.message.content : [])
         if (part?.type === 'tool_use' && part.name === 'ExitPlanMode' && typeof part.input?.plan === 'string' && part.input.plan.trim()) found.push({ agent, text: part.input.plan.trim(), at, session: row.sessionId });
     } else {

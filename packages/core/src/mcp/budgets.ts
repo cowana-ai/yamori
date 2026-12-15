@@ -3,7 +3,7 @@
 import { estimateTokens } from '../shared/tokens.ts';
 
 export const BUDGETS = {
-  instructions: 80,
+  instructions: 100,
   toolsList: 900,
   error: 80,
   explainFile: { outline: 500, block: 1200, full: 4000, missing: 40 },

@@ -32,6 +32,8 @@ const ERRORS = {
   too_large: 'A file or an argument is over its size limit.',
   schema_too_new: 'The project map was written by a newer Yamori; this one reads it but does not write.',
   busy: 'Something else went wrong; try again, and run `yamori doctor` if it repeats.',
+  restart_needed:
+    "Yamori was updated while this server was running, so it can't load its own files. Restart its MCP server (reconnect it in the agent, or start a new session); retrying won't help.",
   secrets_unavailable: 'A secrets store was needed outside the editor. Yamori stores no keys.',
 };
 const BUDGET_OF = {

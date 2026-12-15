@@ -22,9 +22,9 @@ Register it with `yamori mcp install claude|codex|cursor` (`--print` shows the c
 | `editor` | The lean tools, plus `get_view`, `show_in_yamori`, `get_plan`, `save_plan`, `done`, `describe_step`, `get_pseudocode`, `read_source`, `save_pseudocode`, `pseudocode_guide` | The extension's terminal chat and **Connect agents** |
 | `all` | Every tool the server has, under its older names too | Comparisons in the benchmark |
 
-The lean `tools/list` is 900 tokens (budget 900); the server's instructions are 75 tokens (budget 80):
+The lean `tools/list` is 900 tokens (budget 900); the server's instructions are 95 tokens (budget 100):
 
-> For "where is X" or "how does Y work", call find {"query": "..."} first, not grep or file reads: matching functions with file:lines, current code, callers and callees; cite those lines. list_stages and get_stage map the parts; founder notes there are constraints for edits.
+> For "where is X" or "how does Y work", call find {"query": "..."} first, not grep or file reads: matching functions with file:lines, current code, callers and callees; cite those lines. list_stages and get_stage map the parts; founder notes there are constraints for edits. Plans from your plan mode show on Yamori's map by themselves; no tool call.
 
 ## Lean tools
 
@@ -150,6 +150,7 @@ A failed call answers `isError` with `{"error": code, "message": â€¦, "hint": â€
 | `too_large` | A file or an argument is over its size limit. |
 | `schema_too_new` | The project map was written by a newer Yamori; this one reads it but does not write. |
 | `busy` | Something else went wrong; try again, and run `yamori doctor` if it repeats. |
+| `restart_needed` | Yamori was updated while this server was running, so it can't load its own files. Restart its MCP server (reconnect it in the agent, or start a new session); retrying won't help. |
 | `secrets_unavailable` | A secrets store was needed outside the editor. Yamori stores no keys. |
 
 ## Editor profile tools

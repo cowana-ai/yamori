@@ -84,6 +84,22 @@ test('plan mode logs: Claude Code ExitPlanMode and Codex <proposed_plan>, only f
   fs.rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
+test('a Claude Code plan made after a cd into a subfolder is still this project\'s, but not one made in a checkout inside it', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'yamori-native-')), root = path.join(home, 'work', 'my project');
+  const sub = path.join(root, 'server', 'api'), nested = path.join(root, '.claude', 'worktrees', 'other'), sibling = path.join(home, 'work', 'my project-2');
+  for (const folder of [sub, nested, sibling]) fs.mkdirSync(folder, { recursive: true });
+  fs.writeFileSync(path.join(nested, '.git'), 'gitdir: elsewhere\n');
+  const claude = claudeFolder(root, home); fs.mkdirSync(claude, { recursive: true });
+  const log = path.join(claude, 's1.jsonl'), at = new Date().toISOString();
+  fs.writeFileSync(log, '');
+  const reader = createNativePlanReader({ root, home, since: Date.now() - 60000 });
+  assert.deepEqual(reader.read(), []);
+  const plan = (cwd, title) => JSON.stringify({ type: 'assistant', cwd, sessionId: 's1', timestamp: at, message: { content: [{ type: 'tool_use', name: 'ExitPlanMode', input: { plan: '# ' + title + '\n\n- `train.py`: change it' } }] } }) + '\n';
+  fs.appendFileSync(log, plan(sub, 'From a subfolder') + plan(nested, 'From a worktree inside') + plan(sibling, 'From a sibling folder') + plan(root, 'From the root'));
+  assert.deepEqual(reader.read().map(found => found.text.split('\n')[0]), ['# From a subfolder', '# From the root']);
+  fs.rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+});
+
 test('adopting a plan keeps the old one in history and notes it in the conversation', () => {
   const plans = {};
   const first = normalizePlan(planFromMarkdown(CLAUDE_PLAN, graph), graph).plan;
