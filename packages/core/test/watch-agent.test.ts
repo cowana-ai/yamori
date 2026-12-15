@@ -272,6 +272,52 @@ test('a bad call gets one retry inside the attempt; the step cap ends an attempt
   }
 });
 
+test('a closed gate keeps one retry: jobs queued while it waits join the wait', async (t) => {
+  // Before, each job queued during a wait looked at the gate again and started a retry that
+  // never stopped: a busy session left 18 retries, each logging "local agent waits" every minute.
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let checks = 0;
+  const logged: string[] = [];
+  const queue = new AgentQueue({
+    acquire: async () => {
+      checks++;
+      return { kind: 'deferred', gate: { ok: false, reason: 'memory', detail: '2.9 GB free, needs 5.0 GB' } };
+    },
+    store: { skip() {} },
+    tools: { tools: () => [] },
+    chat: () => async () => ({ content: '{}', toolCalls: [] }),
+    retryMs: 60_000,
+    log: (message) => logged.push(message),
+  });
+  const job = (n: number): WorkItem => ({
+    ...item({ context: { start: 1, end: 2 } }, []),
+    key: `draft:agent/actor.py#act${n}`,
+    task: () => ({ system: '', user: '', schema: {}, temperature: 0 }),
+  });
+  const settle = () => new Promise((resolve) => setImmediate(resolve));
+  queue.enqueue(job(0));
+  await settle();
+  assert.equal(checks, 1);
+  for (let n = 1; n <= 5; n++) queue.enqueue(job(n));
+  await settle();
+  assert.equal(checks, 1, 'jobs queued during the wait do not look at the gate again');
+  assert.equal(queue.size, 6, 'they wait with it');
+  // A pump while a retry waits replaces that retry.
+  await queue.pump();
+  assert.equal(checks, 2);
+  t.mock.timers.tick(60_000);
+  await settle();
+  assert.equal(checks, 3, 'one retry a minute');
+  t.mock.timers.tick(60_000);
+  await settle();
+  assert.equal(checks, 4);
+  assert.deepEqual(logged, Array(4).fill('local agent waits: 2.9 GB free, needs 5.0 GB'));
+  queue.stop();
+  t.mock.timers.tick(60_000);
+  await settle();
+  assert.equal(checks, 4, 'stopped: no retry');
+});
+
 test('lite and a closed gate run nothing; steps are in plain words', async () => {
   let called = 0;
   const chat: Chat = async () => {
