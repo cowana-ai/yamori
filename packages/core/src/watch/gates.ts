@@ -99,15 +99,40 @@ function cpuTimes() {
   return { idle, total };
 }
 
-// Memory the system could give a new process. On macOS os.freemem() counts only pages
-// nobody touched, so inactive, purgeable and speculative pages (vm_stat) count as free.
-export async function availableMemory(platform: NodeJS.Platform = process.platform): Promise<number> {
+// Memory macOS could give a new process. os.freemem() counts only pages nobody touched, so
+// inactive, purgeable and speculative pages (vm_stat) count as free too. macOS also makes room
+// by compressing memory and dropping cached files, which that count leaves out: on a 16 GB Mac
+// in normal use it rarely reaches 5 GB. The kernel's own share of available memory
+// (kern.memorystatus_level, what `memory_pressure` prints as free) counts them, and it is used
+// only while the kernel says pressure is normal; under warning or critical the page count stands.
+export function darwinAvailable(input: {
+  vmStat: string;
+  level?: number;
+  pressure?: number;
+  total: number;
+  freemem: number;
+}): number {
+  const { vmStat, level, pressure, total, freemem } = input;
+  const size = Number(/page size of (\d+) bytes/.exec(vmStat)?.[1]) || 16384;
+  const pages = (name: string) => Number(new RegExp(`Pages ${name}:\\s+(\\d+)`).exec(vmStat)?.[1]) || 0;
+  const counted = (pages('free') + pages('inactive') + pages('purgeable') + pages('speculative')) * size;
+  const strict = counted > 0 ? counted : freemem;
+  const kernel = pressure === 1 && level !== undefined && level > 0 && level <= 100 ? (level / 100) * total : 0;
+  return Math.max(strict, kernel);
+}
+
+export async function availableMemory(
+  platform: NodeJS.Platform = process.platform,
+  read: (file: string, args: string[]) => Promise<string> = run,
+): Promise<number> {
   if (platform !== 'darwin') return os.freemem();
-  const text = await run('/usr/bin/vm_stat', []);
-  const size = Number(/page size of (\d+) bytes/.exec(text)?.[1]) || 16384;
-  const pages = (name: string) => Number(new RegExp(`Pages ${name}:\\s+(\\d+)`).exec(text)?.[1]) || 0;
-  const free = (pages('free') + pages('inactive') + pages('purgeable') + pages('speculative')) * size;
-  return free > 0 ? free : os.freemem();
+  const [vmStat, kernel] = await Promise.all([
+    read('/usr/bin/vm_stat', []),
+    // One line each; a name the system lacks fails the call and leaves the page count.
+    read('/usr/sbin/sysctl', ['-n', 'kern.memorystatus_level', 'kern.memorystatus_vm_pressure_level']),
+  ]);
+  const [level, pressure] = kernel.trim().split(/\s+/).map(Number);
+  return darwinAvailable({ vmStat, level, pressure, total: os.totalmem(), freemem: os.freemem() });
 }
 
 export const systemProbe: GateProbe = {

@@ -51,6 +51,9 @@ export async function inspectLocalAgent(options: { model?: string; endpoint?: st
   return { runtime, gate };
 }
 
+// Free memory a job asks for while this host's model server is already loaded.
+const LOADED_HEADROOM = 0.75e9;
+
 export type Acquired =
   | { kind: 'lite'; reason: string }
   | { kind: 'deferred'; gate: GateResult }
@@ -98,7 +101,12 @@ export class AgentRuntime {
     const runtime = await this.runtime();
     if (runtime.kind === 'lite') return { kind: 'lite', reason: runtime.reason ?? 'No local model.' };
     const probe = this.deps.probe ?? systemProbe;
-    const options = { modelMemory: runtime.memory, ...this.deps.gateOptions };
+    // A model this host already loaded holds its memory, and those pages no longer count as
+    // free: the next job needs headroom, not the model's memory a second time.
+    const loaded = runtime.kind === 'bundled' && !!this.server?.running && !!this.server.url;
+    const options: GateOptions = loaded
+      ? { ...this.deps.gateOptions, modelMemory: LOADED_HEADROOM, memoryCap: this.deps.gateOptions?.memoryCap ?? 0 }
+      : { modelMemory: runtime.memory, ...this.deps.gateOptions };
     let compact = false;
     let gate = await checkGates(probe, options);
     // A short summary can use pageable CPU weights and small compute buffers.
@@ -115,8 +123,7 @@ export class AgentRuntime {
         compact = true;
         // The mapped weights can be reclaimed. Still require room for most of
         // the file and at least 1.5 GB for inference on modest models.
-        const loaded = this.server?.running && this.server.url;
-        const budget = loaded ? 0.75e9 : Math.max(1.5e9, runtime.catalog.bytes * 0.75);
+        const budget = loaded ? LOADED_HEADROOM : Math.max(1.5e9, runtime.catalog.bytes * 0.75);
         gate = await checkGates(probe, {
           ...options,
           modelMemory: budget,

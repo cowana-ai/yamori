@@ -97,6 +97,10 @@ It can mark stale map items without starting a model process.
 
 It works only on AC power and when the machine is not busy: CPU under 60% over 5 s,
 1-minute load under 0.6 × cores, and enough free memory for the model (5 GB for the managed default model).
+On a Mac, free memory is what macOS says it could make available (the share `memory_pressure`
+prints as free) while memory pressure is normal. Under higher pressure it counts only free,
+inactive, purgeable and speculative pages. Once Yamori's model server is loaded, the next
+job needs only 0.75 GB more, since the model's own memory is already in use.
 Otherwise the work waits; nothing is dropped. A server Yamori started stops after 10
 minutes with no calls.
 
