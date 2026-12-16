@@ -1,5 +1,13 @@
 # Changelog
 
+### 0.29.9 · 2026-12-16
+
+- **A plan from Claude Code's plan mode reaches the map after a `cd`.** The map reads plans from Claude Code's session log, but it only took a plan written while Claude's shell sat in the project's top folder. Once Claude had moved into a subfolder (`cd server/api`), its plan was skipped and never reached the Plan canvas. Plans from any folder inside the project now count, except a git worktree or nested repository inside it, which has a map of its own. This applies in VS Code and in the browser map.
+  
+  **A Yamori MCP server that an update replaced says to restart it.** After `npm install -g yamori` replaced the package under a running `yamori mcp`, every call failed with "busy … Cannot find module", and `yamori doctor`, which checks the new install, said all was well. Such a call now answers with the new error code `restart_needed`, both versions, and how to restart the server.
+  
+  **Agents learn that plan-mode plans show by themselves.** The MCP server's instructions, and the editor profile's rules, now say that a plan finished in the agent's own plan mode appears on Yamori's map with no tool call, so an agent no longer looks for a tool to show it. The instructions budget goes from 80 to 100 tokens (95 used).
+
 ### 0.29.8 · 2026-12-16
 
 - **The local agent's jobs fail far less often.** A small model does not always stop on its own: it asked for the same lines again and again until it ran out of steps ("No answer within 8 steps"), read until the request no longer fit the model's context (HTTP 400), or ended with text that was not the JSON asked for. Now the loop makes it answer in those cases. When it repeats a read, nears three quarters of the context, uses all its steps or its time, or gives an invalid answer, Yamori asks once more without tools. That message holds the task and what the tools already read, with the answer's format enforced by the server. A read asked for twice is not run again. When the server refuses a request, the log now keeps its reason, for example `HTTP 400: request (8505 tokens) exceeds the available context size (8192 tokens)`, not just `HTTP 400`.
