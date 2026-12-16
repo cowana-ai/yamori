@@ -605,7 +605,11 @@ export class History {
       if (input.skipSame && head && last?.commit === head && last.tree === tree) return last;
       const base = await this.userGit(['rev-parse', '-q', '--verify', 'HEAD']);
       const turns = this.entries.filter((entry) => entry.ref.startsWith(`${space}/`)).map((entry) => entry.turn);
-      let turn = input.turn ?? (turns.length ? Math.max(...turns) + 1 : 1);
+      const next = turns.length ? Math.max(...turns) + 1 : 1;
+      // A "before" (turn 0) for a session that has snapshots already, such as from a map that
+      // started again while the session went on: the next turn instead. Probing from 0 gave up
+      // after 50 turns that exist ("cannot lock ref … reference already exists").
+      let turn = input.turn === 0 && turns.length ? next : (input.turn ?? next);
       const ts = this.now();
       const date = `${Math.floor(ts / 1000)} +0000`;
       const log = input.log ? `${input.log.path}:${input.log.from}-${input.log.to}` : '';
