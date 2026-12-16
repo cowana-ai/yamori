@@ -3,11 +3,16 @@
 // each turn end, debounced to 2 s. A new user prompt ends the turn at once. Backfilled log
 // lines (read when watching began) are in the past and never trigger a snapshot; nor do
 // lines older than STALE_MS read live (an old log copied in): the tree now is not theirs.
+// What it saved is said in one line once snapshots stop for SUMMARY_MS ("history: saved 17
+// snapshots of agent turns (1 Claude Code session)"), not one line per snapshot; a failure is
+// said at once.
 import type { AgentEvent } from '../agentwatch/types.ts';
 import type { History, Snapshot, SnapshotInput } from './capture.ts';
 
 export const DEBOUNCE_MS = 2000;
 export const STALE_MS = 15 * 60_000;
+export const SUMMARY_MS = 10_000;
+const AGENT_NAMES: Record<string, string> = { claude: 'Claude Code', codex: 'Codex' };
 
 export interface ObservedBatch {
   sessionId: string;
@@ -36,15 +41,21 @@ export class HistoryObserver {
   private readonly prompts = new Map<string, string>();
   private queue: Promise<unknown> = Promise.resolve();
   private stopped = false;
+  // Saved since the last summary line: how many, and in which sessions of which agents.
+  private readonly summaryMs: number;
+  private saved = 0;
+  private readonly savedSessions = new Map<string, string>();
+  private summary?: ReturnType<typeof setTimeout>;
 
   private readonly now: () => number;
 
   constructor(
     history: Pick<History, 'snapshot'>,
-    options: { debounceMs?: number; log?: (message: string) => void; now?: () => number } = {},
+    options: { debounceMs?: number; summaryMs?: number; log?: (message: string) => void; now?: () => number } = {},
   ) {
     this.history = history;
     this.debounceMs = options.debounceMs ?? DEBOUNCE_MS;
+    this.summaryMs = options.summaryMs ?? SUMMARY_MS;
     this.log = options.log ?? (() => {});
     this.now = options.now ?? Date.now;
   }
@@ -102,20 +113,48 @@ export class HistoryObserver {
     this.queue = this.queue
       .then(() => this.history.snapshot(input))
       .then(
-        (snapshot: Snapshot) => this.log(`history: ${snapshot.ref} ${snapshot.tree.slice(0, 8)}`),
+        (_snapshot: Snapshot) => this.counted(input),
         (error: Error) => this.log(`history: ${error.message}`),
       );
   }
 
-  /** Takes every pending snapshot and waits for them. */
+  // One more saved: the summary line waits until snapshots stop for summaryMs.
+  private counted(input: SnapshotInput): void {
+    this.saved++;
+    this.savedSessions.set(input.session, input.agent);
+    clearTimeout(this.summary);
+    this.summary = setTimeout(() => this.report(), this.summaryMs);
+    this.summary.unref?.();
+  }
+
+  // "history: saved 17 snapshots of agent turns (1 Claude Code session)".
+  private report(): void {
+    clearTimeout(this.summary);
+    this.summary = undefined;
+    if (!this.saved) return;
+    const count = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+    const agents = [...new Set(this.savedSessions.values())].map((agent) => AGENT_NAMES[agent] ?? agent);
+    const sessions = this.savedSessions.size;
+    const from =
+      agents.length === 1
+        ? `${sessions} ${agents[0]} ${sessions === 1 ? 'session' : 'sessions'}`
+        : `${count(sessions, 'session')}: ${agents.join(', ')}`;
+    this.log(`history: saved ${count(this.saved, 'snapshot')} of agent turns (${from})`);
+    this.saved = 0;
+    this.savedSessions.clear();
+  }
+
+  /** Takes every pending snapshot and waits for them; what they saved is said now. */
   async settle(): Promise<void> {
     for (const session of [...this.pending.keys()]) this.flush(session);
     await this.queue;
+    this.report();
   }
 
   /** Takes the pending snapshots (the turn in progress is not lost), then stops. */
   stop(): void {
     for (const session of [...this.pending.keys()]) this.flush(session);
     this.stopped = true;
+    void this.queue.then(() => this.report());
   }
 }
