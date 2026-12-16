@@ -21,7 +21,7 @@ import {
   TOOLING_FILES,
 } from './wiring-rules.ts';
 
-export const WIRING_VERSION = 1;
+export const WIRING_VERSION = 2;
 const posix = path.posix;
 const grammarOf = (file: string): string | undefined => (project.GRAMMAR_FOR as Record<string, string>)[posix.extname(file).toLowerCase()];
 const MAX_TEXT = 400_000;
@@ -235,6 +235,13 @@ function offerOf(rule: OfferRule, callee: string, args: ReturnType<typeof argume
 
 // ---- One code file -------------------------------------------------------------------
 
+// Whether a node sits inside a function or method (a constant there is not module-level).
+const CALLABLE = /^(function_definition|function_declaration|method_definition|method_declaration|function_item|arrow_function|function_expression|lambda|func_literal|class_body|block)$/;
+function symbolAbove(node: Syntax): boolean {
+  for (let current = node.parent; current; current = current.parent) if (CALLABLE.test(current.type) && current.type !== 'block') return true;
+  return false;
+}
+
 type FileFacts = { offers: Found[]; mentions: Omit<Mention, 'site'>[] & { line?: number }[]; constants: Map<string, string>; prefixes: { start: number; end: number; prefix: string }[] };
 
 async function codeFacts(indexer: InstanceType<typeof project.Indexer>, grammar: string, text: string) {
@@ -243,6 +250,8 @@ async function codeFacts(indexer: InstanceType<typeof project.Indexer>, grammar:
   const offers: Found[] = [];
   const mentions: { value: string; line: number; group: string[]; names: string[]; place: Mention['place'] }[] = [];
   const constants = new Map<string, string>();
+  // Where each module-level constant is written (STYLE_FILES = [...] over lines 40–47).
+  const spans: { name: string; start: number; end: number }[] = [];
   const offered = new Set<string>();
   // Characters in long string literals (prompts written as code).
   let longText = 0;
@@ -277,6 +286,7 @@ async function codeFacts(indexer: InstanceType<typeof project.Indexer>, grammar:
         const name = node.childForFieldName('left') || node.childForFieldName('name');
         const value = node.childForFieldName('right') || node.childForFieldName('value');
         if (name && value && NAME_TYPES.has(name.type)) {
+          if (!symbolAbove(node)) spans.push({ name: name.text, start: node.startPosition.row + 1, end: node.endPosition.row + 1 });
           const strings: string[] = [];
           collect(value, strings, []);
           const joined = strings.filter(Boolean).join('/').replace(/\/+/g, '/');
@@ -386,7 +396,7 @@ async function codeFacts(indexer: InstanceType<typeof project.Indexer>, grammar:
     const prefix = prefixes.filter(item => offer.line > item.start && offer.line <= item.end).pop();
     if (prefix && !offer.name.startsWith(prefix.prefix)) offer.name = prefix.prefix + (offer.name.startsWith('/') ? offer.name : '/' + offer.name);
   }
-  return { offers, mentions, constants, longText };
+  return { offers, mentions, constants, longText, spans };
 }
 
 // Strings in a file Yamori does not parse: quoted text, plus whole command lines in scripts.
@@ -400,7 +410,7 @@ function regexFacts(text: string, script: boolean) {
     const group = [...new Set([...quoted, ...words])];
     for (const value of group) mentions.push({ value, line: index + 1, group, names: [], place: 'call' as const });
   });
-  return { offers: [] as Found[], mentions, constants: new Map<string, string>(), longText: 0 };
+  return { offers: [] as Found[], mentions, constants: new Map<string, string>(), longText: 0, spans: [] as { name: string; start: number; end: number }[] };
 }
 
 // ---- Config files (YAML, TOML, JSON): every scalar, with its block ------------------
@@ -731,6 +741,8 @@ export async function computeWiring(input: WiringInput): Promise<Wiring> {
   const mentions: Mention[] = [];
   const constants = new Map<string, Constant[]>();
   const fileConstants = new Map<string, Map<string, string>>();
+  const constantSpans = new Map<string, { name: string; start: number; end: number }[]>();
+  const texts = new Map<string, string>();
   const accesses = new Map<string, { mode: 'read' | 'write'; pattern: string; line: number }[]>();
   const literalSpans = new Map<string, number>();
   for (const file of codeFiles) {
@@ -749,6 +761,8 @@ export async function computeWiring(input: WiringInput): Promise<Wiring> {
     }
     for (const mention of facts.mentions) mentions.push({ value: mention.value, site: site(file, mention.line), group: mention.group, names: mention.names, source: 'code', place: mention.place });
     fileConstants.set(file, facts.constants);
+    if (facts.spans.length) constantSpans.set(file, facts.spans);
+    texts.set(file, text);
     for (const [name, value] of facts.constants) (constants.get(name) ?? constants.set(name, []).get(name))?.push({ file, value });
     // Read or write, from datafiles' scanner (skipped on huge files: their strings are
     // still matched above, only the mode is unknown).
@@ -1110,6 +1124,28 @@ export async function computeWiring(input: WiringInput): Promise<Wiring> {
     return undefined;
   };
   const modeAt = (file: string, line: number) => accesses.get(file)?.find(access => access.line === line)?.mode;
+  // A file named in a module-level constant (STYLE_FILES = ['a.md']) is read where that
+  // constant is used: the functions of this file and of the files importing it that name it.
+  const constantUsers = (named: Site): Site[] => {
+    if (named.symbol) return [];
+    const span = (constantSpans.get(named.file) || []).find(item => named.line >= item.start && named.line <= item.end);
+    if (!span) return [];
+    const files = [named.file, ...(graph.edges || []).filter(edge => edge.to === named.file).map(edge => edge.from)];
+    const found: Site[] = [];
+    const word = new RegExp(`\\b${span.name.replace(/[$]/g, '\\$')}\\b`);
+    for (const file of [...new Set(files)]) {
+      const lines = (texts.get(file) || '').split('\n');
+      lines.forEach((line, index) => {
+        const at = index + 1;
+        if (file === named.file && at >= span.start && at <= span.end) return;
+        if (found.length < 6 && word.test(line)) {
+          const user = site(file, at);
+          if (user.symbol && !found.some(item => item.file === user.file && item.symbol === user.symbol)) found.push(user);
+        }
+      });
+    }
+    return found;
+  };
   for (const mention of mentions) {
     if (mention.source === 'config' && !mention.value.includes('/')) continue;
     const value = mention.value.trim();
@@ -1120,6 +1156,7 @@ export async function computeWiring(input: WiringInput): Promise<Wiring> {
     const asset = rel ? assetFor(rel, { path: rel, kind: kindOf(rel), ...(ownerOf(rel) ? { owner: ownerOf(rel) as string } : {}) }) : value.includes('/') || /^[\w.-]+\.\w+$/.test(value) ? assetFor('runtime:' + posix.basename(value), { pattern: posix.basename(value), kind: 'runtime' }) : undefined;
     if (!asset || asset.path === mention.site.file) continue;
     (mode === 'write' ? asset.writers : mode === 'read' ? asset.readers : asset.users).push(mention.site);
+    for (const user of constantUsers(mention.site)) if (!asset.users.some(item => item.file === user.file && item.line === user.line)) asset.users.push(user);
   }
   // Data the code reads or writes by a path pattern ({topic}/structure.md), from datafiles.
   for (const [file, list] of accesses) {

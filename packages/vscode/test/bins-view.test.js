@@ -1164,6 +1164,63 @@ test('files a stage\'s steps read and write sit outside its box, drag and keep t
   } finally { ctx.done(); }
 });
 
+test('calls between parts found in code draw under the system bins; pointing at a part lights and names its lines', async () => {
+  const ctx = await binsMap(3);
+  try {
+    const wired = [
+      { from: 'j0', to: 'j1', kinds: ['tool', 'command'], names: ['summarize'], count: 2, exact: true, label: 'calls tool summarize' },
+      { from: 'j1', to: 'j2', kinds: ['route'], names: ['/api/x'], count: 1, exact: false, label: 'requests /api/x' },
+    ];
+    ctx.view.receive({ type: 'map/parts', req: 0, rev: 1, parts: ctx.parts, links: [], codeLinks: [], shared: [], wired });
+    await until(() => ctx.root.querySelectorAll('.bn-wire').length === 2);
+    const line = (from, to) => ctx.root.querySelectorAll('.bn-wire').find(node => node.dataset.from === from && node.dataset.to === to);
+    assert.ok(line('j0', 'j1').getAttribute('class').includes('k-tool'), 'a tool call is marked as one');
+    assert.ok(line('j1', 'j2').getAttribute('class').includes('maybe'), 'a match several parts could take is faded');
+    assert.equal(ctx.root.querySelectorAll('.bn-wire-tag').length, 0, 'no labels until a part is in focus');
+    const shell = ctx.root.querySelector('.st-bins'), bin = ctx.bins().find(node => node.dataset.bin === 'job:j0');
+    shell.dispatch('pointerover', { target: bin });
+    assert.ok(line('j0', 'j1').getAttribute('class').includes(' on'), 'its line lights');
+    assert.ok(line('j0', 'j1').parentNode.getAttribute('class').includes('bn-wire-top'), 'drawn over the bins, whole');
+    assert.ok(line('j1', 'j2').getAttribute('class').includes('dim'), 'the others step back');
+    assert.equal(text(ctx.root.querySelector('.bn-wire-tag')), 'calls tool summarize');
+    shell.dispatch('focusin', { target: ctx.bins().find(node => node.dataset.bin === 'job:j2') });
+    assert.equal(text(ctx.root.querySelector('.bn-wire-tag')), 'maybe requests /api/x', 'focus does the same; an uncertain one says so');
+    shell.dispatch('pointerleave', { target: shell });
+    assert.equal(ctx.root.querySelectorAll('.bn-wire-tag').length, 0);
+  } finally { ctx.done(); }
+});
+
+test('a file the code names opens in the docked reader: Markdown as Markdown, the editor on request, Escape closes it', async () => {
+  const ctx = await pendingMap();
+  try {
+    await until(() => ctx.posts.some(post => post.type === 'map/assets' && post.part === 'j0'));
+    ctx.view.receive({ type: 'map/assets', req: 0, part: 'j0', rev: 1, assets: [
+      { id: 'wire:g', pattern: 'assets/style/guide.md', label: 'guide.md', where: 'assets/style/guide.md', reads: ['train.py#fn0_0'], writes: [], at: [{ file: 'train.py', line: 9 }], examples: ['assets/style/guide.md'], matches: 1, path: 'assets/style/guide.md', kind: 'text', others: ['j1'] }] });
+    await until(() => ctx.root.querySelectorAll('.bn-data').length === 1);
+    ctx.shell().dispatch('click', { target: ctx.root.querySelector('.bn-data') });
+    const card = ctx.root.querySelector('.bn-file-card');
+    assert.match(text(card), /Also used by.*j1/, 'the other parts that name it');
+    const read = card.querySelectorAll('button').find(node => node.dataset.bins === 'assetOpen');
+    assert.equal(read?.dataset.file, 'assets/style/guide.md');
+    ctx.shell().dispatch('click', { target: read });
+    const asked = ctx.posts.filter(post => post.type === 'map/asset').at(-1);
+    assert.deepEqual([asked.file, asked.open], ['assets/style/guide.md', undefined]);
+    const panel = ctx.root.querySelector('#bn-asset-panel');
+    assert.equal(panel.hidden, false);
+    assert.match(text(panel), /Reading…/);
+    assert.ok(ctx.root.querySelector('.bn-mapwrap').className.includes('bn-br-docked'), 'docked: the map makes room');
+    ctx.view.receive({ type: 'map/asset', req: asked.req, status: 'found', file: 'assets/style/guide.md', size: 60, text: '# Guide\n\nDraw **one** idea.\n\n<script>x()</script>' });
+    assert.ok(panel.querySelector('.bn-md'), 'read as Markdown');
+    assert.match(text(panel), /Guide/);
+    assert.match(text(panel), /<script>x\(\)<\/script>/, 'HTML shows as text');
+    ctx.shell().dispatch('click', { target: panel.querySelectorAll('button').find(node => node.dataset.bins === 'assetEditor') });
+    assert.equal(ctx.posts.filter(post => post.type === 'map/asset').at(-1).open, true, 'Open in editor asks the host');
+    ctx.shell().dispatch('keydown', { key: 'Escape', target: panel });
+    assert.equal(panel.hidden, true, 'Esc closes it');
+    assert.ok(!ctx.root.querySelector('.bn-mapwrap').className.includes('bn-br-docked'), 'and the map takes the room back');
+  } finally { ctx.done(); }
+});
+
 test('B6: Approve all in a stage decides that stage\'s set only (decideAll with the stage); Ask why keeps it pending', async () => {
   const ctx = await pendingMap();
   try {

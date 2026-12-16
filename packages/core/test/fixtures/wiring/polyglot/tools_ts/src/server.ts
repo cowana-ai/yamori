@@ -18,3 +18,9 @@ export function route(key: string, dir: string) {
       return '';
   }
 }
+
+import { STYLE_FILES } from './constants.ts';
+
+export function rules(root: string) {
+  return STYLE_FILES.map(rel => fs.readFileSync(path.join(root, rel), 'utf8')).join('\n');
+}

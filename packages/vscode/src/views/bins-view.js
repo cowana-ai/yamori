@@ -8,6 +8,7 @@ const { createCanvas } = require('./canvas');
 const { BIN_CAPS, groupBins, binGrid, fitRect, pseudoTokens } = require('./bins-group');
 const { createInsideView } = require('./inside-view');
 const { sourceTokens } = require('./source-syntax');
+const { markdownNodes } = require('./markdown');
 const { pathOf } = require('./map-view');
 const { createAgentView, GECKO_FRAMES, AGENT_VIEW_STYLE } = require('./agent-view');
 const { createSearchParty, jobTitle } = require('./search-party');
@@ -502,13 +503,46 @@ body.vscode-high-contrast .st-bins, body.vscode-high-contrast-light .st-bins { -
 .st-bins .bn-mapwrap.bn-br-docked > :is(.st-canvas2, .bn-yamori) { right: var(--br-panel); width: auto !important; }
 .st-bins .bn-branch-panel { position: absolute; top: 0; right: 0; bottom: var(--tl-river, 0px); z-index: 30; width: var(--br-panel); overflow: auto; box-sizing: border-box; padding: 12px 14px 16px; background: var(--bn-surface); border-left: 1px solid var(--bn-border); box-shadow: -8px 0 24px rgba(0, 0, 0, .18); font-size: 13px; }
 .st-bins .bn-branch-panel[hidden] { display: none; }
+/* Calls between parts (found in code and config): faint lines under the bins, lit with a
+   label for the part in focus. The kind shows in the line: tools and commands solid, requests
+   dotted, files handed over dashed, shared code thin; a match several parts could take, faded. */
+.st-bins .bn-links path.bn-wire { fill: none; stroke: var(--bn-muted); stroke-width: 1.3; opacity: .45; color: var(--bn-muted); }
+.st-bins .bn-links path.bn-wire.k-route { stroke-dasharray: 2 4; }
+.st-bins .bn-links path.bn-wire.k-file { stroke-dasharray: 6 4; }
+.st-bins .bn-links path.bn-wire.k-import { stroke-width: 1; opacity: .3; }
+.st-bins .bn-links path.bn-wire.maybe { opacity: .25; }
+.st-bins .bn-links path.bn-wire.on { stroke: var(--bn-link); color: var(--bn-link); stroke-width: 2; opacity: 1; }
+.st-bins .bn-links path.bn-wire.dim { opacity: .12; }
+.st-bins .bn-links .bn-wire-tag rect { fill: var(--bn-surface); stroke: var(--bn-link); stroke-width: 1; }
+.st-bins .bn-links .bn-wire-tag text { font: 500 11px/1 var(--bn-mono); fill: var(--bn-ink); }
+/* The reader: one file in Compare's docked place, over Compare's list while it is open. */
+.st-bins .bn-asset-panel { position: absolute; top: 0; right: 0; bottom: var(--tl-river, 0px); z-index: 31; width: var(--br-panel); overflow: auto; box-sizing: border-box; padding: 12px 14px 16px; background: var(--bn-surface); border-left: 1px solid var(--bn-border); box-shadow: -8px 0 24px rgba(0, 0, 0, .18); font-size: 13px; }
+.st-bins .bn-asset-panel[hidden] { display: none; }
+.st-bins .bn-asset-head { display: flex; align-items: flex-start; gap: 8px; margin: 0 0 8px; padding: 0 0 10px; border-bottom: 1px solid var(--bn-hair); }
+.st-bins .bn-asset-title { flex: 1; min-width: 0; }
+.st-bins .bn-asset-title h3 { margin: 2px 0; font-size: 15px; overflow-wrap: anywhere; }
+.st-bins .bn-asset-text { max-height: none; }
+.st-bins .bn-md { line-height: 1.55; overflow-wrap: anywhere; }
+.st-bins .bn-md .bn-md-h { margin: 14px 0 6px; line-height: 1.3; }
+.st-bins .bn-md h2.bn-md-h { font-size: 16px; } .st-bins .bn-md h3.bn-md-h { font-size: 14.5px; } .st-bins .bn-md :is(h4, h5, h6).bn-md-h { font-size: 13px; }
+.st-bins .bn-md .bn-md-p { margin: 0 0 8px; }
+.st-bins .bn-md .bn-md-list { margin: 0 0 8px; padding-left: 20px; }
+.st-bins .bn-md code { font: 12px/1.4 var(--bn-mono); padding: 0 3px; border-radius: 3px; background: color-mix(in oklch, var(--bn-ink) 8%, transparent); }
+.st-bins .bn-md :is(.bn-md-code, .bn-md-front) { margin: 0 0 10px; padding: 8px 10px; overflow: auto; border-radius: 6px; background: color-mix(in oklch, var(--bn-ink) 6%, transparent); font: 12px/1.45 var(--bn-mono); white-space: pre; }
+.st-bins .bn-md .bn-md-code code { padding: 0; background: none; }
+.st-bins .bn-md .bn-md-quote { margin: 0 0 8px; padding: 2px 0 2px 10px; border-left: 3px solid var(--bn-hair); color: var(--bn-muted); }
+.st-bins .bn-md .bn-md-table { overflow: auto; margin: 0 0 10px; }
+.st-bins .bn-md table { border-collapse: collapse; font-size: 12.5px; }
+.st-bins .bn-md :is(th, td) { padding: 4px 8px; border: 1px solid var(--bn-hair); text-align: left; vertical-align: top; }
+.st-bins .bn-md .bn-md-link { color: var(--bn-link); text-decoration: underline dotted; }
+.st-bins .bn-md .bn-md-rule { border: 0; border-top: 1px solid var(--bn-hair); margin: 12px 0; }
 .st-bins .bn-mapwrap.bn-br-docked .bn-tl-card { display: none; }
 .st-bins .bn-branch-panel .bn-branch-bar { margin: 0 0 10px; padding: 0 0 10px; border: 0; border-bottom: 1px solid var(--bn-hair); border-radius: 0; background: transparent; }
 /* Compare's panel, like the map's panel, goes under the map in a narrow pane. */
 @container (max-width: 760px) {
   .st-bins { --br-panel: 0px; }
   .st-bins .bn-mapwrap.bn-br-docked > :is(.st-canvas2, .bn-yamori) { bottom: calc(var(--tl-river, 0px) + (100% - var(--tl-river, 0px)) * .45); }
-  .st-bins .bn-branch-panel { top: auto; left: 0; right: 0; width: auto; height: calc((100% - var(--tl-river, 0px)) * .45); border-left: 0; border-top: 1px solid var(--bn-border); box-shadow: 0 -8px 24px rgba(0, 0, 0, .18); }
+  .st-bins :is(.bn-branch-panel, .bn-asset-panel) { top: auto; left: 0; right: 0; width: auto; height: calc((100% - var(--tl-river, 0px)) * .45); border-left: 0; border-top: 1px solid var(--bn-border); box-shadow: 0 -8px 24px rgba(0, 0, 0, .18); }
 }
 .st-bins .bn-top .bn-toolbar { flex: 1 1 420px; min-width: 0; padding: 0; margin-left: auto; flex-wrap: nowrap; }
 .st-bins .bn-top .bn-searchwrap { flex: 1 1 280px; min-width: 150px; max-width: 560px; }
@@ -1167,6 +1201,9 @@ function createBinsView(env) {
   const branchBar = h('div', { class: 'bn-branch-bar', 'aria-label': 'Branch comparison', hidden: true });
   const branchCard = h('div', { class: 'bn-file-card bn-branch-card', role: 'tooltip', hidden: true });
   const branchPanel = h('aside', { class: 'bn-branch-panel', 'aria-label': 'What the branch changes', hidden: true });
+  // A file read in the map (an asset's Markdown, a prompt, a config file), docked like Compare.
+  const assetPanel = h('aside', { id: 'bn-asset-panel', class: 'bn-asset-panel', 'aria-labelledby': 'bn-asset-heading' });
+  assetPanel.hidden = true;
   const reset = tool('reset', '', 'M4 11a8 8 0 1 1 2 6M4 5v6h6', { class: 'bn-btn bn-icon-btn', 'aria-label': 'Reset layout', title: 'Reset saved bin positions' });
   const search = h('input', { id: 'st-map-search', class: 'bn-search', type: 'search', role: 'combobox', placeholder: 'Find a part or a change', 'aria-label': 'Find a part or a change; the list, Map health and suggestions are here too', 'aria-autocomplete': 'list', 'aria-expanded': 'false', 'aria-controls': 'bn-map-results', autocomplete: 'off', spellcheck: 'false' });
   const results = h('div', { id: 'bn-map-results', class: 'bn-results', role: 'listbox', 'aria-label': 'Matches', hidden: true });
@@ -1317,7 +1354,7 @@ function createBinsView(env) {
   // Inside the canvas: the geckos stay on the map, never under the panel or on the timeline.
   (canvas.el.append || canvas.el.appendChild)?.call(canvas.el, party.el);
   // One row: back, the branch checked out, where you are, search, Rules for agents, the gear.
-  const el = h('div', { class: 'st-bins' }, notices, h('div', { class: 'bn-top' }, back, headChip, crumbs, topActions, toolbar), h('div', { class: 'bn-mapwrap' }, canvas.el, fileCard, branchCard, branchPanel, listBox, healthBox, insideBox, planBox, noteLayer, prediction, agentWord, agentStrip, askBox, agentsPanel, branchMenu), status, live);
+  const el = h('div', { class: 'st-bins' }, notices, h('div', { class: 'bn-top' }, back, headChip, crumbs, topActions, toolbar), h('div', { class: 'bn-mapwrap' }, canvas.el, fileCard, branchCard, branchPanel, assetPanel, listBox, healthBox, insideBox, planBox, noteLayer, prediction, agentWord, agentStrip, askBox, agentsPanel, branchMenu), status, live);
   const announce = text => { live.textContent = text; };
   // What coding agents did (agent-view.js): badges and geckos on the bins, an item's drill-in.
   // Rules for agents (rules-view.js): the suggested rule, the sheet, the rules, the Undo.
@@ -1466,7 +1503,8 @@ function createBinsView(env) {
     // The plan: asked for again whenever its signature in the shell moves.
     const sig = shell().planSig || '';
     if (sig !== data.planSig) { data.planSig = sig; data.plan = undefined; if (sig) { const req = ++seq; latest['plan|'] = req; send('map/plan', { req }); } }
-    for (const node of path) if (node.part) { want('system', { part: node.part }); if (node.kind !== 'job' || path.length === 1) want('steps', { part: node.part }); }
+    // A job's steps when it is the level shown, also when it was opened from a group.
+    for (const node of path) if (node.part) { want('system', { part: node.part }); if (node.kind !== 'job' || node === path.at(-1)) want('steps', { part: node.part }); }
     // Pending changes light their steps: the touched parts' changes, and their stages for the chips.
     for (const part of partsList()) if (Number(part.pending) > 0) { want('system', { part: part.id }); if (path.some(node => node.part === part.id)) want('changes', { part: part.id }); }
     const last = path.at(-1);
@@ -1556,6 +1594,8 @@ function createBinsView(env) {
       h('span', { class: 'bn-data-name' }, title),
       where !== title ? h('span', { class: 'bn-data-where' }, where) : undefined);
   }
+  // A file box's file that the map can show: the one project file it stands for.
+  const readable = file => file?.path || (file?.examples?.length === 1 ? file.examples[0] : undefined);
   // The card of an open file box: its whole name and path, real files, who writes and reads
   // it, and where in the code.
   function fileRows(frame, entry) {
@@ -1565,9 +1605,53 @@ function createBinsView(env) {
       h('div', { class: 'bn-fc-name' }, file.label || file.pattern),
       h('div', { class: 'bn-fc-path' }, file.where || file.pattern),
       file.examples?.length ? [h('div', { class: 'bn-fc-sec' }, 'In this project'), h('ul', { class: 'bn-fc-list mono' }, file.examples.map(example => h('li', {}, example))), file.matches > file.examples.length ? h('div', { class: 'bn-muted' }, '+' + (file.matches - file.examples.length) + ' more like it') : undefined] : undefined,
+      readable(file) ? h('div', { class: 'bn-actions' }, h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'assetOpen', file: readable(file) }, 'aria-controls': 'bn-asset-panel' }, 'Read it')) : undefined,
       entry.writers.length ? [h('div', { class: 'bn-fc-sec' }, 'Written by'), names(entry.writers)] : undefined,
       entry.readers.length ? [h('div', { class: 'bn-fc-sec' }, 'Read by'), names(entry.readers)] : undefined,
+      file.others?.length ? [h('div', { class: 'bn-fc-sec' }, 'Also used by'), h('ul', { class: 'bn-fc-list' }, file.others.map(id => h('li', {}, partOf(id)?.name || id)))] : undefined,
       file.at?.length ? [h('div', { class: 'bn-fc-sec' }, 'In the code'), h('div', { class: 'bn-fc-code' }, file.at.map(at => jumpButton(at.file, at.line, '', at.file.split('/').pop() + ':' + at.line, { class: 'bn-file bn-chipbtn', title: 'Peek at the code' })))] : undefined].flat(2).filter(Boolean);
+  }
+  // --- the reader: one project file in the docked panel. Markdown reads as Markdown; other
+  // text shows with line numbers. Opening another file replaces it; Escape closes it.
+  function openAsset(file) {
+    if (!file) return;
+    ui.asset = { file, req: ++seq };
+    send('map/asset', { req: ui.asset.req, file });
+    drawAsset();
+    assetPanel.querySelector?.('#bn-asset-heading')?.focus?.({ preventScroll: true });
+  }
+  function closeAsset(focusBack) {
+    if (!ui.asset) return false;
+    const file = ui.asset.file;
+    ui.asset = undefined;
+    drawAsset();
+    if (focusBack) (fileCard.hidden ? canvas.el : fileCard.querySelector?.('[data-file="' + file + '"]') || canvas.el)?.focus?.({ preventScroll: true });
+    return true;
+  }
+  function drawAsset() {
+    const asset = ui.asset;
+    assetPanel.hidden = !asset;
+    dockBranch();
+    if (!asset) { assetPanel.replaceChildren(); return; }
+    const result = asset.result, name = asset.file.split('/').pop(), ext = (name.split('.').pop() || '').toLowerCase();
+    const close = h('button', { type: 'button', class: 'bn-btn sm bn-close', data: { bins: 'assetClose' }, 'aria-label': 'Close the file', title: 'Close (Esc)' }, '×');
+    const head = h('div', { class: 'bn-asset-head' },
+      h('div', { class: 'bn-asset-title' }, h('span', { class: 'bn-kicker' }, 'File'), h('h3', { id: 'bn-asset-heading', tabindex: '-1' }, name), h('div', { class: 'bn-fc-path' }, asset.file)),
+      h('div', { class: 'bn-actions' }, h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'assetEditor' } }, 'Open in editor'), close));
+    const status = h('p', { class: 'bn-muted', role: 'status' }, asset.message || '');
+    let body;
+    if (!result) body = [h('p', { class: 'bn-muted' }, 'Reading…')];
+    else if (result.status === 'binary') body = [h('p', { class: 'bn-muted' }, 'This file is not text. Open it in the editor.')];
+    else if (result.status !== 'found') body = [h('p', { class: 'bn-muted' }, 'Yamori couldn’t read this file.')];
+    else {
+      const text = result.text || '';
+      body = /^(md|mdx|markdown)$/.test(ext)
+        ? [h('div', { class: 'bn-md' }, markdownNodes(text, h))]
+        : [h('div', { class: 'bn-source-code bn-asset-text', tabindex: '0', role: 'region', 'aria-label': 'File text' },
+          h('div', { class: 'bn-source-lines' }, text.split('\n').slice(0, 4000).map((line, index) => h('div', { class: 'bn-source-row' }, h('span', { class: 'bn-source-gutter', 'aria-hidden': 'true' }, index + 1), h('code', {}, line)))))];
+      if (result.truncated) body.push(h('p', { class: 'bn-muted' }, 'Showing the first 256 KB. Open it in the editor for the rest.'));
+    }
+    assetPanel.replaceChildren(head, status, ...body);
   }
   function drawFileCard() {
     const frame = ui.frame?.frame, entry = (frame?.files || []).find(item => item.drag === ui.fileOpen);
@@ -3435,7 +3519,12 @@ function createBinsView(env) {
   const marker = svgNode('marker', { id: 'bn-arrow', viewBox: '0 0 8 8', refX: 7, refY: 4, markerWidth: 7, markerHeight: 7, orient: 'auto' });
   marker.append(svgNode('path', { d: 'M0 0 L8 4 L0 8 z', fill: 'currentColor' }));
   const defs = svgNode('defs'); defs.append(marker); linkLayer.append(defs);
-  const links = () => { const node = ui.path.at(-1); return !!node && (node.kind === 'job' || node.kind === 'stage' || node.kind === 'step' || node.kind === 'part' || (node.kind === 'group' && node.level !== 'system')); };
+  // Lit lines between parts, over the bins (system level).
+  const wireTop = svgNode('svg', { class: 'bn-links bn-wire-top', 'aria-hidden': 'true', width: 1, height: 1 });
+  const topMarker = svgNode('marker', { id: 'bn-arrow-top', viewBox: '0 0 8 8', refX: 7, refY: 4, markerWidth: 7, markerHeight: 7, orient: 'auto' });
+  topMarker.append(svgNode('path', { d: 'M0 0 L8 4 L0 8 z', fill: 'currentColor' }));
+  const topDefs = svgNode('defs'); topDefs.append(topMarker);
+  const links = () => { const node = ui.path.at(-1); return !node ? !!data.parts?.wired?.length : node.kind === 'job' || node.kind === 'stage' || node.kind === 'step' || node.kind === 'part' || (node.kind === 'group' && node.level !== 'system'); };
   function curve(a, b) {
     const right = b.x >= a.x + a.w * 0.4, below = b.y >= a.y + a.h * 0.45;
     if (right && !below) { const x1 = a.x + a.w, y1 = a.y + a.h / 2, x2 = b.x, y2 = b.y + b.h / 2, dx = Math.max(24, (x2 - x1) / 2); return 'M' + x1 + ',' + y1 + ' C' + (x1 + dx) + ',' + y1 + ' ' + (x2 - dx) + ',' + y2 + ' ' + x2 + ',' + y2; }
@@ -3446,6 +3535,7 @@ function createBinsView(env) {
   function drawLinks() {
     linkLayer.replaceChildren(defs);
     if (!links() || !ui.frame) return;
+    if (!ui.path.length) { drawWired(); return; }
     const layout = ui.frame.frame.layout;
     if (layout.edges) {
       const at = new Map(layout.kids.map(entry => [entry.item.key, entry]));
@@ -3465,6 +3555,55 @@ function createBinsView(env) {
       const a = chain[index], b = chain[index + 1];
       linkLayer.append(svgNode('path', { class: 'bn-flow bn-order' + (a.item.pending || b.item.pending ? ' pend' : ''), d: curve(a.rect, b.rect) }));
     }
+  }
+  // How parts call each other, found in code and config (map/parts wired): one line per pair
+  // under the bins, marked by what passes along it (a tool call, a command, a request, a
+  // file, shared code). Pointing at or focusing a part lights its lines and names them.
+  const WIRE_ORDER = ['tool', 'command', 'route', 'topic', 'file', 'import'];
+  const wireKind = link => WIRE_ORDER.find(kind => (link.kinds || []).includes(kind)) || 'import';
+  function drawWired() {
+    const wired = data.parts?.wired || [];
+    // The system level patches its bins in place: the line layer joins under them when needed,
+    // and the lit lines' layer over them, so a lit line shows whole, across the bins between.
+    if (wired.length && linkLayer.parentNode !== world && binList.parentNode === world) world.insertBefore(linkLayer, binList);
+    wireTop.replaceChildren(topDefs);
+    if (wired.length && wireTop.parentNode !== world && binList.parentNode === world) world.append(wireTop);
+    const lit = ui.wireHover ? targetBin(ui.wireHover) : undefined, tags = [];
+    for (const link of wired) {
+      const from = targetBin('job:' + link.from), to = targetBin('job:' + link.to);
+      if (!from || !to || from === to) continue;
+      const on = !!lit && (from === lit || to === lit);
+      const path = svgNode('path', { class: 'bn-wire k-' + wireKind(link) + (link.exact ? '' : ' maybe') + (on ? ' on' : lit ? ' dim' : ''), d: curve(from.rect, to.rect), 'marker-end': on ? 'url(#bn-arrow-top)' : 'url(#bn-arrow)', 'data-from': link.from, 'data-to': link.to });
+      (on ? wireTop : linkLayer).append(path);
+      if (on) tags.push({ link, a: from.rect, b: to.rect });
+    }
+    // The lit lines' labels, at each line's middle, drawn last so no line crosses them.
+    // Each label goes on its line, nearer the other part when needed: never over the part in
+    // focus, never over another label (a pair calling both ways, a part with many calls).
+    const placed = [], focus = lit?.rect;
+    const hits = (box, r) => !!r && box.x < r.x + r.w && r.x < box.x + box.w && box.y < r.y + r.h && r.y < box.y + box.h;
+    for (const { link, a, b } of tags) {
+      const text = (link.exact ? '' : 'maybe ') + link.label, width = Math.min(260, 14 + Math.min(40, text.length) * 6.4);
+      const far = focus && hits({ x: a.x, y: a.y, w: a.w, h: a.h }, focus) ? b : a, near = far === a ? b : a;
+      const at = t => ({ x: near.x + near.w / 2 + (far.x + far.w / 2 - near.x - near.w / 2) * t - width / 2, y: near.y + near.h / 2 + (far.y + far.h / 2 - near.y - near.h / 2) * t - 10, w: width, h: 20 });
+      const free = box => !hits(box, focus) && !placed.some(other => hits(box, { ...other, h: 22 }));
+      let box = [0.5, 0.65, 0.8, 0.9].map(at).find(free) || at(0.8);
+      for (let tries = 0; tries < 6 && !free(box); tries++) box = { ...box, y: box.y + 24 };
+      const { x, y } = box;
+      placed.push(box);
+      const tag = svgNode('g', { class: 'bn-wire-tag k-' + wireKind(link) });
+      tag.append(svgNode('rect', { x, y, width, height: 20, rx: 4 }));
+      const label = svgNode('text', { x: x + 7, y: y + 14 });
+      label.textContent = text.length > 40 ? text.slice(0, 39) + '…' : text;
+      tag.append(label);
+      wireTop.append(tag);
+    }
+  }
+  // The lines of the part under the pointer or in focus are lit (system level only).
+  function lightWires(key) {
+    if (ui.path.length || !data.parts?.wired?.length || key === ui.wireHover) return;
+    ui.wireHover = key;
+    drawLinks();
   }
   // One bin of the level is in the tab order (the focused one, else the first).
   function roving() {
@@ -4807,7 +4946,7 @@ function createBinsView(env) {
   // Compare's side panel docks like the agents' panel: the canvas ends where it starts and the
   // map fits the space left, so no bin hides behind it.
   function dockBranch() {
-    const wrap = branchPanel.parentNode, show = !branchPanel.hidden;
+    const wrap = branchPanel.parentNode, show = !branchPanel.hidden || !assetPanel.hidden;
     if (!wrap?.classList || wrap.classList.contains('bn-br-docked') === show) return;
     wrap.classList.toggle('bn-br-docked', show);
     setTimeout(() => canvas.onFit?.(), 160);
@@ -4946,6 +5085,9 @@ function createBinsView(env) {
       refreshAgents(false, { scope, value });
     }
   });
+  el.addEventListener('pointerover', event => lightWires(event.target?.closest?.('[data-bin]')?.dataset?.bin));
+  el.addEventListener('focusin', event => lightWires(event.target?.closest?.('[data-bin]')?.dataset?.bin));
+  el.addEventListener('pointerleave', () => lightWires(undefined));
   const fileUnder = event => event.target?.closest?.('.bn-data')?.dataset?.id;
   el.addEventListener('pointerover', event => { const id = fileUnder(event); if (id !== ui.fileHover && (id || ui.fileHover)) { ui.fileHover = id; drawLinks(); } });
   el.addEventListener('pointerout', event => { if (ui.fileHover && !event.relatedTarget?.closest?.('.bn-data')) { ui.fileHover = undefined; drawLinks(); } });
@@ -4989,6 +5131,9 @@ function createBinsView(env) {
       else if (what === 'jump') peek(target.dataset.file, target.dataset.line, target.dataset.end);
       else if (what === 'file') { if (!canvas.justDropped()) toggleFileCard(target.dataset.id); }
       else if (what === 'fileClose') closeFile();
+      else if (what === 'assetOpen') openAsset(target.dataset.file);
+      else if (what === 'assetClose') closeAsset(true);
+      else if (what === 'assetEditor') { if (ui.asset) { ui.asset.openReq = ++seq; ui.asset.message = 'Opening the editor…'; send('map/asset', { req: ui.asset.openReq, file: ui.asset.file, open: true }); drawAsset(); } }
       else if (what === 'referenceOpen' || what === 'sourceOpen') openReference(target);
       else if (what === 'referenceClose') closeReference();
       else if (what === 'sourceExpand') toggleSourceSize();
@@ -5273,6 +5418,7 @@ function createBinsView(env) {
     const bin = event.target?.dataset?.bin ? event.target : undefined;
     if ((event.key === 'l' || event.key === 'L') && !event.metaKey && !event.ctrlKey && !event.altKey) { event.preventDefault?.(); toggleList(); return; }
     if (asks.open && event.key === 'Escape') { event.preventDefault?.(); setAsksOpen(false); askPill.focus?.(); return; }
+    if (ui.asset && event.key === 'Escape' && !event.target?.closest?.('.bn-search')) { event.preventDefault?.(); closeAsset(true); return; }
     if (ui.fileOpen && event.key === 'Escape') { event.preventDefault?.(); const id = ui.fileOpen; closeFile(); (world.children ? [...world.children] : []).find(node => node.dataset?.id === id)?.focus?.({ preventScroll: true }); return; }
     if (legend.open && event.key === 'Escape') { event.preventDefault?.(); legend.open = false; legend.querySelector?.('summary')?.focus?.(); return; }
     if (ui.health && event.key === 'Escape') { event.preventDefault?.(); toggleHealth(false); return; }
@@ -5677,6 +5823,15 @@ function createBinsView(env) {
         if (!match) return;
         state.refs.set(match[0], { values: message.values, files: message.files });
         if (currentNote(state)?.id === match[0]) paintConnections();
+        return;
+      }
+      if (kind === 'asset') {
+        const asset = ui.asset;
+        if (!asset) return;
+        if (asset.req === message.req) { asset.req = undefined; asset.result = message; }
+        else if (asset.openReq === message.req) { asset.openReq = undefined; asset.message = message.status === 'opened' ? '' : 'Yamori couldn’t open this file in the editor.'; }
+        else return;
+        drawAsset();
         return;
       }
       if (kind === 'connectionAsset') {

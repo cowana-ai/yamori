@@ -97,6 +97,9 @@ const REQUESTS = [
   { message: { type: 'ready' }, answers: ['map/shell', 'map/system', 'map/agentView'] },
   { message: { type: 'agentView/timeline' }, answers: ['map/timeline'] },
   { message: { type: 'agentView/rules' }, answers: ['map/rules'] },
+  // The parts with the calls between them, and the reader's file (wiring, M2).
+  { message: { type: 'map/parts', req: 91 }, answers: ['map/parts'] },
+  { message: { type: 'map/asset', req: 92, file: 'main.py' }, answers: ['map/asset'] },
 ];
 // Until a host has posted nothing new for a moment (what it posts by itself has arrived).
 async function quiet(host, ms = 500) {

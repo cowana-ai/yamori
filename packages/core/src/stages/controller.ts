@@ -758,7 +758,35 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
         // The part's call links (for the path of a search hit or a selected step on the canvas).
         case 'calls': reply({ part, rev: db.rev(), calls: (await linksFor(part)).links || {} }); return;
         // The files and documents the part reads and writes (input and output assets).
-        case 'assets': reply({ part, rev: db.rev(), assets: (await linksFor(part)).data || [] }); return;
+        case 'assets': {
+          const own = (await linksFor(part)).data || [];
+          // Plus the files wiring found it naming: prompts, style files, config, data handed over.
+          const wired = mapApi.wiringAssets(await wiringFor(item, db, graph), db.steps(part), part, own, graph);
+          reply({ part, rev: db.rev(), assets: [...own, ...wired] });
+          return;
+        }
+        // One project file to read in the map (an asset's Markdown, a prompt, a config file),
+        // or to open in the editor. Text only, up to 256 KB.
+        case 'asset': {
+          const file = value.file;
+          let real: string;
+          try { real = await referenceAsset(item.root, file); } catch { reply({ status: 'missing', file }); return; }
+          if (value.open === true) {
+            if (!map.openReferenceAsset) { reply({ status: 'unavailable', file }); return; }
+            await map.openReferenceAsset(item.entry, file, real);
+            reply({ status: 'opened', file });
+            return;
+          }
+          const handle = await fs.promises.open(real, 'r');
+          try {
+            const size = (await handle.stat()).size, limit = 256 * 1024;
+            const bytes = Buffer.alloc(Math.min(size, limit));
+            const { bytesRead } = await handle.read(bytes, 0, bytes.length, 0);
+            if (bytes.subarray(0, Math.min(bytesRead, 4096)).includes(0)) { reply({ status: 'binary', file, size }); return; }
+            reply({ status: 'found', file, size, text: bytes.toString('utf8', 0, bytesRead), truncated: size > limit });
+          } finally { await handle.close(); }
+          return;
+        }
         // What each class is made of (layers.js: Python, JS/TS, Java, Go, Rust), for the Inside view.
         case 'layers': reply({ part, rev: db.rev(), layers: (await linksFor(part)).layers || {} }); return;
         // Every workflow on one map: parts, what flows between them, shared code.

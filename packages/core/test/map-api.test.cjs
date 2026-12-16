@@ -154,3 +154,35 @@ test('the parts payload carries calls between parts found in code, only between 
   assert.deepEqual(mapApi.partsPayload(system.systemView(db, { files: {} }), 1).wired, [], 'no wiring yet: no lines');
   db.close();
 });
+
+test('files wiring found reach the map\'s file boxes: on the step that names them, else on the steps importing the module', () => {
+  const steps = [
+    { file: 'gen/handler.mjs', symbol: 'rulebook', line_start: 10, line_end: 30 },
+    { file: 'gen/handler.mjs', symbol: 'draw', line_start: 40, line_end: 60 },
+    { file: 'gen/tools.ts', symbol: 'register', line_start: 1, line_end: 9 },
+  ];
+  const site = (file, line, symbol, part = 'gen') => ({ file, line, ...(symbol ? { symbol } : {}), part });
+  const wiring = { assets: [
+    // Named inside a step: that step reads it.
+    { id: 'a1', path: 'assets/style/visuals.md', kind: 'text', readers: [], writers: [], users: [site('gen/handler.mjs', 12, 'rulebook'), site('review/judge.py', 4, 'judge', 'review')] },
+    // Named in a constants module no step lives in: the steps of files importing it.
+    { id: 'a2', path: 'assets/style/visual.md', kind: 'text', readers: [], writers: [], users: [site('gen/constants.ts', 3)] },
+    // Written while it runs.
+    { id: 'a3', pattern: 'structure.md', kind: 'runtime', readers: [], writers: [site('gen/handler.mjs', 45, 'draw')], users: [] },
+    // Already shown by the part's own data scan.
+    { id: 'a4', path: 'out/scores.json', kind: 'config', readers: [site('gen/handler.mjs', 50, 'draw')], writers: [], users: [] },
+    // Another part's only.
+    { id: 'a5', path: 'review/rubric.yaml', kind: 'config', readers: [site('review/judge.py', 9, 'judge', 'review')], writers: [], users: [] },
+  ] };
+  const graph = { files: {}, edges: [{ from: 'gen/handler.mjs', to: 'gen/constants.ts' }, { from: 'other/x.ts', to: 'gen/constants.ts' }] };
+  const existing = [{ id: 'd0', pattern: 'out/scores.json', reads: ['gen/handler.mjs#draw'], writes: [] }];
+  const out = mapApi.wiringAssets(wiring, steps, 'gen', existing, graph);
+  const by = Object.fromEntries(out.map(item => [item.pattern, item]));
+  assert.deepEqual(Object.keys(by).sort(), ['assets/style/visual.md', 'assets/style/visuals.md', 'structure.md']);
+  assert.deepEqual(by['assets/style/visuals.md'].reads, ['gen/handler.mjs#rulebook']);
+  assert.deepEqual(by['assets/style/visuals.md'].others, ['review'], 'the other parts that name it');
+  assert.equal(by['assets/style/visuals.md'].path, 'assets/style/visuals.md');
+  assert.deepEqual(by['assets/style/visual.md'].reads, ['gen/handler.mjs#rulebook', 'gen/handler.mjs#draw'], 'the steps of the file importing it');
+  assert.deepEqual([by['structure.md'].writes, by['structure.md'].where, by['structure.md'].path], [['gen/handler.mjs#draw'], 'made while it runs', undefined]);
+  assert.deepEqual(mapApi.wiringAssets(undefined, steps, 'gen'), [], 'no wiring yet');
+});

@@ -1473,3 +1473,32 @@ test('local highlights rank existing decisions, reject invented citations and re
     ctx.cleanup();
   }
 });
+
+test('map/asset reads one project file for the reader, refuses others, and opens it on request; parts carry the wiring', { skip }, async () => {
+  const ctx = await setup();
+  try {
+    await ctx.send({ type: 'buildSystem' });
+    ctx.settings['map.bins'] = true;
+    fs.mkdirSync(path.join(ctx.root, 'docs'), { recursive: true });
+    fs.writeFileSync(path.join(ctx.root, 'docs', 'guide.md'), '# Guide\n\nRead me.\n');
+    fs.writeFileSync(path.join(ctx.root, 'docs', 'logo.bin'), Buffer.from([0x89, 0x50, 0x00, 0x01]));
+    const last = () => ctx.posted.findLast(message => message.type === 'map/asset');
+    await ctx.send({ type: 'map/asset', req: 61, file: 'docs/guide.md' });
+    assert.deepEqual([last().req, last().status, last().text, last().truncated], [61, 'found', '# Guide\n\nRead me.\n', false]);
+    await ctx.send({ type: 'map/asset', req: 62, file: 'docs/logo.bin' });
+    assert.equal(last().status, 'binary', 'not text: the editor opens it');
+    for (const [req, file] of [[63, '../outside.md'], [64, '.git/config'], [65, 'docs/missing.md'], [66, 'node_modules/x/README.md']]) {
+      await ctx.send({ type: 'map/asset', req, file });
+      assert.deepEqual([last().req, last().status, last().text], [req, 'missing', undefined], file);
+    }
+    let opened;
+    ctx.map.openReferenceAsset = async (_entry, file) => { opened = file; };
+    await ctx.send({ type: 'map/asset', req: 67, file: 'docs/guide.md', open: true });
+    assert.deepEqual([last().status, opened], ['opened', 'docs/guide.md']);
+    // The parts layer carries the static links, and the wiring is kept for the next request.
+    await ctx.send({ type: 'map/parts', req: 68 });
+    const parts = ctx.posted.findLast(message => message.type === 'map/parts');
+    assert.ok(Array.isArray(parts.wired));
+    assert.ok(JSON.parse(ctx.item.db.meta('wiring')).hash, 'kept in the map\'s meta');
+  } finally { ctx.cleanup(); }
+});

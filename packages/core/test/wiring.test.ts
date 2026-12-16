@@ -136,6 +136,12 @@ test('a Python and TypeScript monorepo: tools, commands, routes and shared files
       ['py', 'ts'],
     );
     assert.equal(wiring.assets.find((asset) => asset.path === 'tools_ts/src/prompts.ts')?.kind, 'prompt');
+    // Named in a module-level constant: read where that constant is used.
+    const tone = wiring.assets.find((asset) => asset.path === 'assets/style/tone.md');
+    assert.ok(
+      tone?.users.some((site) => site.file === 'tools_ts/src/server.ts' && site.symbol === 'rules'),
+      JSON.stringify(tone?.users),
+    );
     const outline = wiring.assets.find((asset) => asset.pattern === 'outline.md');
     assert.ok(
       outline?.writers.some((site) => site.part === 'py') && outline.readers.some((site) => site.part === 'ts'),
