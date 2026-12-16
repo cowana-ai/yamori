@@ -95,8 +95,11 @@ use and whether the machine is free right now.
 Until a compatible runtime and model are available, the agent runs in **lite** mode.
 It can mark stale map items without starting a model process.
 
-It works only on AC power and when the machine is not busy: CPU under 60% over 5 s,
-1-minute load under 0.6 × cores, and enough free memory for the model (5 GB for the managed default model).
+It works on AC power, or on battery while the battery is at 50% or more, never in Low Power
+Mode (macOS's Low Power Mode, or a low-power platform profile on Linux), and only when the
+machine is not busy: CPU under 60% over 5 s, 1-minute load under 0.6 × cores, and enough free
+memory for the model (5 GB for the managed default model). The map's agent settings say what
+holds it, for example "Waiting · on battery at 42% (runs from 50%)".
 On a Mac, free memory is what macOS says it could make available (the share `memory_pressure`
 prints as free) while memory pressure is normal. Under higher pressure it counts only free,
 inactive, purgeable and speculative pages. Once Yamori's model server is loaded, the next
@@ -144,7 +147,7 @@ and each job, stage and step says **fresh**, **mixed** or **stale** in words, wi
 its code last changed. Sibling jobs that do not use the file stay fresh. This is lite
 mode's main use.
 
-When idle (on power, machine free, a model set up), the local agent may update a stale
+When idle (power allows it, machine free, a model set up), the local agent may update a stale
 stage note, or leave it stale. It only looks at a note when a step's own function changed
 (an edit elsewhere in the file costs no model call), and it sees the function before and
 now. The model sends the whole note back; Yamori keeps it only if at most two sentences
@@ -153,7 +156,7 @@ for your main agent. A pinned stage is never touched.
 
 ## Local drafts
 
-When the machine is idle and on power, the local agent drafts cards for functions that
+When the machine is idle and power allows it, the local agent drafts cards for functions that
 have none, best first: no card at all, then thin or stale local drafts, favouring
 functions that are called a lot, changed today, or in the file you are in. A function
 with a Claude or Codex card (current or not) is never drafted.

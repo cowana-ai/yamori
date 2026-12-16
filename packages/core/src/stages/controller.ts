@@ -22,7 +22,7 @@ import { inspectJavaScriptStep, inspectPythonStep } from './step-logic.ts';
 import { trustSummary, watcherState } from '../watch/trust.ts';
 import { catalogModel, formatBytes, installedModel, MODELS } from '../watch/models.ts';
 import { AgentRuntime, inspectLocalAgent, watchSettings } from '../watch/service.ts';
-import { systemProbe } from '../watch/gates.ts';
+import { powerGate } from '../watch/gates.ts';
 import { WatchStore } from '../watch/store.ts';
 import { Questions } from '../watch/questions.ts';
 import { answerMove } from './drafted.ts';
@@ -456,8 +456,9 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
           && Date.now() - phase.at < 5 * 60_000) activity = { state: phase.state, reason: phase.reason, file: path.posix.basename(String(phase.file || '')) };
       } catch { /* A watcher may not have started a connection job yet. */ }
     }
-    const onBattery = (await systemProbe.onAC().catch(() => undefined)) === false;
-    return { ...index.progress(graph), mode, activity, onBattery, ...(where ? { where } : {}) };
+    // What power holds the local agent for (Low Power Mode, a low battery), in plain words.
+    const power = await powerGate().catch(() => undefined);
+    return { ...index.progress(graph), mode, activity, ...(power?.detail ? { powerWait: power.detail } : {}), ...(where ? { where } : {}) };
   }
 
   async function agentStatus(item: any, fresh: boolean) {

@@ -1,5 +1,5 @@
-// When the local agent may run (local agent spec §4): only on AC power and when the
-// machine is not busy. Busy is any of: CPU over 60% across a 5 s sample, the 1-minute
+// When the local agent may run (local agent spec §4): on AC power, or on battery at 50% or
+// more, never in Low Power Mode, and when the machine is not busy. Busy is any of: CPU over 60% across a 5 s sample, the 1-minute
 // load over 0.6 × cores, or less free memory than the model needs (at least the 4 GB
 // cap). A closed gate defers work; it never drops it. Values are deliberately
 // conservative: a wrong "busy" costs a delay, a wrong "free" costs the user's machine.
@@ -14,10 +14,19 @@ export interface GateResult {
   reason?: GateReason;
   detail?: string;
 }
+// The machine's power: on AC or battery, the battery's charge, and Low Power Mode (each
+// undefined when it cannot tell).
+export interface PowerState {
+  ac?: boolean;
+  percent?: number;
+  lowPower?: boolean;
+}
 export interface GateProbe {
   platform: NodeJS.Platform;
   // Whether the machine runs on AC power; undefined when it cannot tell (desktops).
   onAC(): Promise<boolean | undefined>;
+  // The whole power state; without it the gate goes by onAC alone.
+  power?(): Promise<PowerState>;
   // Share of CPU in use across all cores over sampleMs, 0..1.
   cpu(sampleMs: number): Promise<number>;
   loadavg(): number[];
@@ -33,6 +42,8 @@ export interface GateOptions {
   memoryCap?: number;
   // Memory the model needs loaded; the gate wants the larger of this and memoryCap free.
   modelMemory?: number;
+  // On battery, the charge (0..1) the battery needs for the agent to run.
+  batteryMin?: number;
 }
 
 const GB = 1e9;
@@ -88,6 +99,80 @@ export async function onACPower(platform: NodeJS.Platform = process.platform): P
   return undefined;
 }
 
+// Low Power Mode on macOS (pmset's lowpowermode, or powermode 1 on Macs with power modes); a
+// low-power platform profile on Linux. Windows' battery saver is not read.
+async function lowPowerMode(platform: NodeJS.Platform): Promise<boolean | undefined> {
+  if (platform === 'darwin') {
+    const text = await run('/usr/bin/pmset', ['-g']);
+    const mode = text.match(/^\s*(?:lowpowermode|powermode)\s+(\d+)/m);
+    return mode ? mode[1] === '1' : undefined;
+  }
+  if (platform === 'linux') {
+    try {
+      return fs.readFileSync('/sys/firmware/acpi/platform_profile', 'utf8').trim() === 'low-power';
+    } catch {
+      return undefined;
+    }
+  }
+  return undefined;
+}
+// The battery's charge in percent: pmset on macOS, capacity on Linux, Win32_Battery on Windows.
+async function batteryPercent(platform: NodeJS.Platform): Promise<number | undefined> {
+  const percent = (text: string) => {
+    const value = Number(text);
+    return text.trim() !== '' && Number.isFinite(value) && value >= 0 && value <= 100 ? value : undefined;
+  };
+  if (platform === 'darwin') {
+    const found = (await run('/usr/bin/pmset', ['-g', 'batt'])).match(/(\d{1,3})%/);
+    return found ? percent(found[1] ?? '') : undefined;
+  }
+  if (platform === 'linux') {
+    const base = '/sys/class/power_supply';
+    try {
+      for (const name of fs.readdirSync(base)) {
+        const type = fs.readFileSync(path.join(base, name, 'type'), 'utf8').trim();
+        if (type === 'Battery') return percent(fs.readFileSync(path.join(base, name, 'capacity'), 'utf8').trim());
+      }
+    } catch {
+      return undefined;
+    }
+    return undefined;
+  }
+  if (platform === 'win32') {
+    const text = await run('powershell.exe', [
+      '-NoProfile',
+      '-Command',
+      '(Get-CimInstance Win32_Battery | Select-Object -First 1).EstimatedChargeRemaining',
+    ]);
+    return percent(text.trim());
+  }
+  return undefined;
+}
+export async function powerState(platform: NodeJS.Platform = process.platform): Promise<PowerState> {
+  const [ac, lowPower] = await Promise.all([onACPower(platform), lowPowerMode(platform)]);
+  // The charge matters only on battery.
+  const percent = ac === false ? await batteryPercent(platform) : undefined;
+  return { ac, ...(percent !== undefined ? { percent } : {}), ...(lowPower !== undefined ? { lowPower } : {}) };
+}
+
+/**
+ * Whether power holds the local agent: Low Power Mode, or on battery below `batteryMin` (or
+ * at a charge it cannot read). Undefined when power lets it run.
+ */
+export function powerHold(power: PowerState, batteryMin = 0.5): GateResult | undefined {
+  if (power.lowPower) return { ok: false, reason: 'battery', detail: 'Low Power Mode is on' };
+  if (power.ac !== false) return undefined;
+  const needs = Math.round(batteryMin * 100);
+  if (power.percent === undefined) return { ok: false, reason: 'battery', detail: 'on battery' };
+  if (power.percent >= needs) return undefined;
+  return { ok: false, reason: 'battery', detail: `on battery at ${Math.round(power.percent)}% (runs from ${needs}%)` };
+}
+/** The power check alone (no CPU sample): for status words. */
+export async function powerGate(probe: GateProbe = systemProbe, options: GateOptions = {}) {
+  const power = probe.power ? await probe.power() : { ac: await probe.onAC() };
+  return powerHold(power, options.batteryMin);
+}
+
 function cpuTimes() {
   let idle = 0;
   let total = 0;
@@ -138,6 +223,7 @@ export async function availableMemory(
 export const systemProbe: GateProbe = {
   platform: process.platform,
   onAC: () => onACPower(process.platform),
+  power: () => powerState(process.platform),
   cpu: (sampleMs) =>
     new Promise((resolve) => {
       const start = cpuTimes();
@@ -156,7 +242,8 @@ export const systemProbe: GateProbe = {
 // One check, cheapest first. Unknown power counts as AC (desktops have no battery).
 export async function checkGates(probe: GateProbe = systemProbe, options: GateOptions = {}): Promise<GateResult> {
   const { cpuLimit = 0.6, cpuSampleMs = 5000, loadFactor = 0.6, memoryCap = 4 * GB, modelMemory = 0 } = options;
-  if ((await probe.onAC()) === false) return { ok: false, reason: 'battery', detail: 'on battery' };
+  const held = await powerGate(probe, options);
+  if (held) return held;
   const need = Math.max(memoryCap, modelMemory);
   const free = await probe.freemem();
   if (free < need)
