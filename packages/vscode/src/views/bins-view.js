@@ -862,6 +862,9 @@ body.vscode-high-contrast .st-bins .bn-bin.willchange { outline-width: 2px; }
 .st-bins .bn-pl-line code { display: block; padding: 6px 8px; border-radius: var(--bn-r); background: var(--bn-surface-2); font: 12px/1.5 var(--bn-mono); color: var(--bn-ink); white-space: pre-wrap; overflow-wrap: anywhere; }
 .st-bins .bn-pl-quote { margin: 0; padding: 2px 0 2px 12px; border-left: 2px solid var(--bn-border); font-size: 13px; line-height: 1.5; font-style: italic; color: var(--bn-ink); overflow-wrap: anywhere; }
 .st-bins .bn-pl-summary .bn-sum { margin: 8px 0 0; }
+/* What an agent's plan changes in files the map does not have: a plain list under the steps. */
+.st-bins .bn-pl-unmapped > summary { cursor: pointer; color: var(--bn-link); font-size: 12.5px; }
+.st-bins .bn-pl-unmapped ul { margin: 8px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; line-height: 1.5; color: var(--bn-muted); overflow-wrap: anywhere; }
 .st-bins .bn-pl-card { border: 1px solid var(--bn-border); border-radius: 3px; background: var(--bn-surface); }
 .st-bins .bn-pl-card[open] { background: color-mix(in srgb, var(--bn-ink) 2%, var(--bn-surface)); }
 .st-bins .bn-pl-card.done { opacity: .7; }
@@ -2847,20 +2850,26 @@ function createBinsView(env) {
 
   function connectionAgentStatus(progress) {
     const phases = { queued: 'Connection note queued', working: 'Explaining a connection', done: 'Finished checking a connection', skipped: 'Skipped a connection note' };
-    const waiting = { battery: 'Waiting for AC power', memory: 'Waiting for free memory', cpu: 'Waiting for CPU to settle', load: 'Waiting for system load to drop' };
+    // Power holds it (core watch/gates.ts powerHold): Low Power Mode, or a battery under 50%.
+    const power = progress?.powerWait ? powerWords(progress.powerWait) : '';
+    const waiting = { battery: power || 'Waiting for power', memory: 'Waiting for free memory', cpu: 'Waiting for CPU to settle', load: 'Waiting for system load to drop' };
     if (!progress) return 'Status unavailable';
-    if (progress.mode === 'preview') return 'Background notes run in the editor' + (progress.onBattery ? ' · Mac is on battery' : '');
+    if (progress.mode === 'preview') return 'Background notes run in the editor' + (power ? ' · ' + power : '');
     if (progress.mode === 'off') return 'Background watcher is off';
     if (progress.mode === 'restricted') return 'Workspace trust required';
     if (progress.mode === 'lite') return 'Local model unavailable';
     if (progress.mode === 'inactive') return 'Background watcher is not running';
     const away = elsewhere(progress.where);
     const phase = progress.activity;
-    if (away && !phase) return away + (progress.onBattery ? ' · ' + waiting.battery : '');
+    if (away && !phase) return away + (power ? ' · ' + power : '');
     if (phase?.state === 'deferred') return waiting[phase.reason] || 'Waiting for system resources';
     if (phase?.state === 'working') return phases.working + (phase.file ? ' · ' + phase.file : '');
-    if (progress.onBattery) return waiting.battery;
+    if (power) return power;
     return phases[phase?.state] || 'Waiting for idle work';
+  }
+  // The gate's power detail as a status: "Waiting · on battery at 42% (runs from 50%)".
+  function powerWords(detail) {
+    return detail === 'on battery' ? 'Waiting for AC power' : 'Waiting · ' + detail;
   }
 
   function connectionNoteStatus(progress) {
@@ -4181,12 +4190,15 @@ function createBinsView(env) {
     const steps = pick?.file ? plan.steps.filter(step => step.file === pick.file) : pick?.idea ? (graph.ideas.find(idea => idea.id === pick.idea)?.steps || []) : plan.steps;
     const title = pick?.file ? pick.file : pick?.idea ? graph.ideas.find(idea => idea.id === pick.idea)?.title : 'The plan, step by step';
     return h('aside', { class: 'bn-pl-side', data: { wheel: 'own' }, 'aria-label': title },
-      h('div', { class: 'bn-kicker' }, pick ? (pick.file ? 'File' : 'Idea') + ' · ' + plural(steps.length, 'step') : plural(plan.steps.length, 'step')),
+      // An agent's plan: whether a model listed its steps or they were matched by file name.
+      h('div', { class: 'bn-kicker' }, pick ? (pick.file ? 'File' : 'Idea') + ' · ' + plural(steps.length, 'step') : plural(plan.steps.length, 'step') + ({ model: ' · listed by AI', rules: ' · matched by file name' }[plan.stepsBy] || '')),
       h('h3', { class: 'bn-pl-title' }, title),
       planBusyEl(),
       !pick && plan.summary ? h('details', { class: 'bn-pl-summary' }, h('summary', {}, 'What the plan does'), rich(h('p', { class: 'bn-sum' }), plan.summary)) : undefined,
       !pick ? planReviewEl(plan.review) : undefined,
-      h('div', { class: 'bn-pl-steps', role: 'list' }, steps.map(step => h('div', { class: 'bn-pl-step', role: 'listitem' }, planCard(step, { show: true })))));
+      h('div', { class: 'bn-pl-steps', role: 'list' }, steps.map(step => h('div', { class: 'bn-pl-step', role: 'listitem' }, planCard(step, { show: true })))),
+      !pick && plan.unmapped?.length ? h('details', { class: 'bn-pl-unmapped' }, h('summary', {}, plural(plan.unmapped.length, 'change') + ' not on the map'),
+        h('ul', {}, plan.unmapped.map(text => h('li', {}, text)))) : undefined);
   }
   function planDrag(id, dx, dy) {
     const scene = planScene; if (!scene?.layout) return;
@@ -4634,7 +4646,7 @@ function createBinsView(env) {
     const availability = local && { off: 'Watcher off', restricted: 'Workspace trust required', editor: 'Watcher runs in the editor', inactive: 'Watcher inactive' }[local.mode];
     const gate = local?.gate;
     const readinessNote = local?.runtime === 'lite' ? 'Local model not set up. Run Yamori: Set Up On-Device Model, or yamori watch setup.'
-      : gate?.reason === 'battery' ? 'Waiting for AC power' : gate?.ok === false ? 'Waiting · ' + gate.detail : gate?.ok ? 'Ready when needed' : undefined;
+      : gate?.reason === 'battery' ? powerWords(gate.detail || 'on battery') : gate?.ok === false ? 'Waiting · ' + gate.detail : gate?.ok ? 'Ready when needed' : undefined;
     const localOptions = (local?.models || []).map(item => [item.id, item.label + ' · ' + item.size + (item.installed ? '' : ' · Setup may be needed')]);
     if (localDraft && !localOptions.some(([id]) => id === localDraft.model)) localOptions.unshift([localDraft.model, localDraft.model]);
     const watcherToggle = h('input', { type: 'checkbox', id: 'bn-agent-enabled', disabled: locked, 'aria-describedby': 'bn-agent-enabled-hint', data: { agentSetting: '1' } });

@@ -1,5 +1,41 @@
 # Changelog
 
+### 0.29.8 · 2026-12-16
+
+- **The local agent's jobs fail far less often.** A small model does not always stop on its own: it asked for the same lines again and again until it ran out of steps ("No answer within 8 steps"), read until the request no longer fit the model's context (HTTP 400), or ended with text that was not the JSON asked for. Now the loop makes it answer in those cases. When it repeats a read, nears three quarters of the context, uses all its steps or its time, or gives an invalid answer, Yamori asks once more without tools. That message holds the task and what the tools already read, with the answer's format enforced by the server. A read asked for twice is not run again. When the server refuses a request, the log now keeps its reason, for example `HTTP 400: request (8505 tokens) exceeds the available context size (8192 tokens)`, not just `HTTP 400`.
+
+### 0.29.7 · 2026-12-16
+
+- **Restarting the map no longer breaks Yamori history for a long agent session.** A map that starts while an agent session is under way saves a "before" snapshot of that session, numbered turn 0. When the session already had snapshots from an earlier map, turn 0 existed, so the save tried 1, 2, 3 and so on. It gave up after 50, and printed `history: Command failed: git … update-ref … cannot lock ref '…/49': reference already exists`. Now the first snapshot after a restart takes the session's next turn number. A session seen for the first time still gets its "before".
+
+### 0.29.6 · 2026-12-16
+
+- **The map no longer reports an agent's own files as edits outside the repo.** The agent panel said "Claude Code edited a file outside this repo" for every file an agent wrote outside the project. That included Claude Code's own plan files (`~/.claude/plans`) and memory (`~/.claude/projects/…/memory`). In one project, all 14 such findings were Claude Code's own files. Edits in the agents' own folders (`~/.claude` and `~/.codex`, or where `CLAUDE_CONFIG_DIR` and `CODEX_HOME` point) and in the system's temp folders are left out now. An edit to another project or to a file such as `~/.zshrc` is still reported.
+- **Yamori history says what it saved in one line.** While the map reads agent logs, Yamori saves a snapshot of the project after each agent turn. It used to print a line per snapshot, such as `history: refs/yamori/s/claude-…/7 b10d6149`, so a busy session filled the `yamori open` terminal and VS Code's Yamori output. Now one line comes once the snapshots stop for 10 seconds, such as `history: saved 17 snapshots of agent turns (1 Claude Code session)`. A snapshot that fails is still reported at once.
+
+### 0.29.5 · 2026-12-16
+
+- **The map shows what your agents did without asking first.** The browser map (`yamori open`, `yamori serve`) never read agents' session logs, and the command line had no way to turn that on. Now it reads this folder's Claude Code and Codex logs on this machine by default and says so once in the terminal. `--no-agents` leaves them unread. In VS Code, `yamori.agentWatch.enabled` is now on by default for trusted folders. The first time Yamori reads a repo's logs, it says so once, with **Never for this repo**. Turning the setting off stops it and goes back to asking per repo. Logs stay on this machine. Your AI CLI gets a session's requests and changes only while the map's agents panel is open, as before.
+
+### 0.29.4 · 2026-12-16
+
+- **The local agent works on battery while the battery is at 50% or more.** It used to wait for AC power at any charge, so a laptop at 94% logged "local agent waits: on battery" every minute. Now it waits on battery only below 50%, or when it can't read the charge. It waits in Low Power Mode on battery or on AC (macOS's Low Power Mode, or a low-power profile on Linux). The map's agent settings and canvas-note status say what holds it, such as "Waiting · on battery at 42% (runs from 50%)" or "Waiting · Low Power Mode is on", not always "Waiting for AC power".
+
+### 0.29.3 · 2026-12-16
+
+- **The local agent waits with one retry a minute, however much work piles up.** When memory, CPU or power kept the local agent waiting, each job that arrived during the wait checked the machine again and started a new once-a-minute retry, and the old retry was never cancelled. A busy agent session left many retries running side by side, until the map restarted. On one Mac, 18 of them each logged "local agent waits" every minute. Now jobs that arrive during a wait join it, and a single retry looks again once a minute.
+- **A plan from Claude Code's or Codex's plan mode lands on the map step by step, as the plan says.** The map placed these plans by matching file names in the plan's Markdown. Each bullet became one step on the first file it named, so a bullet that changed three files showed one. A file named only as an example ("like `trace.py` finds the folder") became a step, and the word "new" anywhere in a bullet ("a new branch", "someone new to the topic") made a file new. On a real plan that names about 20 files, the map drew 9 steps: 5 right, 4 wrong, and 8 mapped files missing.
+  
+  Now one request to your AI CLI's quick model lists the steps: one for each file the plan changes, creates or removes, with a short title of what changes there. The model picks from the map's files that match names in the plan, and Yamori checks each one and finds its lines on the map. Files that aren't on the map are listed under "N changes not on the map", not drawn as new files. The plan appears once its steps are listed (up to a minute), and the answer is kept in `~/.yamori/plans`. The plan view says whether AI listed the steps or file names matched them.
+  
+  With no AI CLI, the Markdown is still read, with two fixes: a file is new only when the words beside it say so, and sections about branches and pull requests are not steps.
+
+### 0.29.2 · 2026-12-15
+
+- **The local agent no longer waits for memory a Mac already has.** On macOS the local agent counted only free, inactive, purgeable and speculative memory pages. macOS makes room by compressing memory and dropping cached files, which that count leaves out. On a 16 GB Mac in normal use the count stayed between 2 and 4.5 GB, so the agent kept logging "waits: 3.4 GB free, needs 5.0 GB" while macOS reported normal memory pressure and close to half its memory available. While memory pressure is normal, the agent now uses macOS's own measure of available memory (the share `memory_pressure` prints as free). Under warning or critical pressure the page count still applies.
+  
+  **A loaded model is no longer counted against itself.** After a job, Yamori's model server stays loaded for 10 minutes, and its memory no longer counts as free. The next job still asked for the model's full 5 GB on top, so it waited until the server stopped. While the server is loaded, a job now asks for 0.75 GB of headroom.
+
 ### 0.29.1 · 2026-12-14
 
 - **The map in your browser works from npm.** `yamori serve`, `yamori open` and the map an agent's session keeps available now work from `npm install -g yamori`, not only from the Yamori source checkout: the package carries the map page (`dist/map-host.mjs`, built from the extension's own page, and its KaTeX). A plain install no longer answers `yamori open` with "runs from the Yamori source checkout", and `yamori serve` sets up the local agent on its first start as the extension does. The copies of core inside the extension and the single-file binary still don't serve the map, and now say so plainly.

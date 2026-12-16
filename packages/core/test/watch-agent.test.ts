@@ -121,11 +121,19 @@ test('a fixture function yields a valid card with real line links, reading throu
   }
 });
 
-test('three failures skip the item: never a fourth call, a skip log line, no error', { skip }, async () => {
+test('three failures skip the item: never a fourth attempt, a skip log line, no error', { skip }, async () => {
   const ctx = await setup();
   const watch = new WatchStore(ctx.root);
   try {
-    const { chat, requests } = script(['not json', '{"purpose": 3}', 'still not json', CARD(4, 5)]);
+    // Each loop attempt gets one forced answer without tools before it fails.
+    const { chat, requests } = script([
+      'not json',
+      'not json',
+      '{"purpose": 3}',
+      '{"purpose": 3}',
+      'still not json',
+      CARD(4, 5),
+    ]);
     const persisted: any[] = [];
     const seen: Activity[] = [];
     const queue = new AgentQueue({
@@ -137,11 +145,11 @@ test('three failures skip the item: never a fourth call, a skip log line, no err
     });
     queue.enqueue(item(ctx, persisted));
     await queue.pump();
-    assert.equal(requests.length, 3, 'three attempts, never a fourth call');
+    assert.equal(requests.length, 5, 'three attempts, never a fourth');
     assert.deepEqual(
       requests.map((r) => r.tools.length),
-      [5, 5, 0],
-      'two loop attempts, then the single-prompt fallback',
+      [5, 0, 5, 0, 0],
+      'two loop attempts, each with a forced answer, then the single-prompt fallback',
     );
     assert.equal(persisted.length, 0);
     const [entry] = watch.skips();
@@ -242,7 +250,7 @@ test('save_pseudocode cannot be invoked: never offered, refused if named, the ha
   }
 });
 
-test('a bad call gets one retry inside the attempt; the step cap ends an attempt', { skip }, async () => {
+test('a bad call gets one retry inside the attempt; the step cap forces an answer', { skip }, async () => {
   const ctx = await setup();
   try {
     const bad = { id: 'b', name: 'read_source', arguments: { path: 'agent/actor.py', start_line: 'four' } };
@@ -256,20 +264,108 @@ test('a bad call gets one retry inside the attempt; the step cap ends an attempt
     assert.equal(result.value.steps.length, 2);
     assert.equal(retried.requests.length, 3);
 
-    const looping = script(Array.from({ length: 9 }, () => [good]));
-    await assert.rejects(
-      runLocalAgent({
-        task: draftTask(ctx.context),
-        tools: ctx.tools.tools(['read_source']),
-        chat: looping.chat,
-        maxSteps: 8,
-      }),
-      (error: any) => error.kind === 'steps',
-    );
-    assert.equal(looping.requests.length, 8);
+    // Eight new reads and still no answer: the loop makes the model answer without tools.
+    const reads = Array.from({ length: 8 }, (_, i) => [
+      { id: `r${i}`, name: 'read_source', arguments: { path: 'agent/actor.py', start_line: 1 + i, end_line: 2 + i } },
+    ]);
+    const looping = script([...reads, CARD(4, 5)]);
+    const capped = await runLocalAgent({
+      task: draftTask(ctx.context),
+      tools: ctx.tools.tools(['read_source']),
+      chat: looping.chat,
+      maxSteps: 8,
+    });
+    assert.equal(capped.forced, 'steps');
+    assert.equal(looping.requests.length, 9);
+    assert.deepEqual(looping.requests.at(-1), { tools: [], messages: 1, schema: true });
   } finally {
     ctx.cleanup();
   }
+});
+
+test("Yamori's own server answers before its context fills; another server is not guessed", { skip }, async () => {
+  const ctx = await setup();
+  const watch = new WatchStore(ctx.root);
+  try {
+    const read = { id: 'g', name: 'read_source', arguments: { path: 'agent/actor.py', start_line: 4, end_line: 5 } };
+    const run = async (runtime: any) => {
+      const requests: any[] = [];
+      const chat: Chat = async (request) => {
+        requests.push({ tools: request.tools?.length ?? 0, messages: request.messages.length });
+        // A prompt of 7000 tokens: past 75% of the 8192 Yamori starts its server with.
+        if (requests.length === 1) return { content: '', toolCalls: [read], usage: { input: 7000, output: 10 } };
+        return { content: CARD(4, 5), toolCalls: [] };
+      };
+      const persisted: any[] = [];
+      const queue = new AgentQueue({
+        acquire: async () => ({ ...model, runtime }),
+        store: watch,
+        tools: ctx.tools,
+        chat: () => chat,
+      });
+      queue.enqueue(item(ctx, persisted));
+      await queue.pump();
+      assert.equal(persisted.length, 1);
+      return requests;
+    };
+    assert.deepEqual(await run({ kind: 'bundled' }), [
+      { tools: 5, messages: 2 },
+      { tools: 0, messages: 1 },
+    ]);
+    assert.deepEqual(await run({ kind: 'llama-server', tools: true }), [
+      { tools: 5, messages: 2 },
+      { tools: 5, messages: 4 },
+    ]);
+  } finally {
+    watch.close();
+    ctx.cleanup();
+  }
+});
+
+test('a closed gate keeps one retry: jobs queued while it waits join the wait', async (t) => {
+  // Before, each job queued during a wait looked at the gate again and started a retry that
+  // never stopped: a busy session left 18 retries, each logging "local agent waits" every minute.
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let checks = 0;
+  const logged: string[] = [];
+  const queue = new AgentQueue({
+    acquire: async () => {
+      checks++;
+      return { kind: 'deferred', gate: { ok: false, reason: 'memory', detail: '2.9 GB free, needs 5.0 GB' } };
+    },
+    store: { skip() {} },
+    tools: { tools: () => [] },
+    chat: () => async () => ({ content: '{}', toolCalls: [] }),
+    retryMs: 60_000,
+    log: (message) => logged.push(message),
+  });
+  const job = (n: number): WorkItem => ({
+    ...item({ context: { start: 1, end: 2 } }, []),
+    key: `draft:agent/actor.py#act${n}`,
+    task: () => ({ system: '', user: '', schema: {}, temperature: 0 }),
+  });
+  const settle = () => new Promise((resolve) => setImmediate(resolve));
+  queue.enqueue(job(0));
+  await settle();
+  assert.equal(checks, 1);
+  for (let n = 1; n <= 5; n++) queue.enqueue(job(n));
+  await settle();
+  assert.equal(checks, 1, 'jobs queued during the wait do not look at the gate again');
+  assert.equal(queue.size, 6, 'they wait with it');
+  // A pump while a retry waits replaces that retry.
+  await queue.pump();
+  assert.equal(checks, 2);
+  t.mock.timers.tick(60_000);
+  await settle();
+  assert.equal(checks, 3, 'one retry a minute');
+  t.mock.timers.tick(60_000);
+  await settle();
+  assert.equal(checks, 4);
+  assert.deepEqual(logged, Array(4).fill('local agent waits: 2.9 GB free, needs 5.0 GB'));
+  queue.stop();
+  t.mock.timers.tick(60_000);
+  await settle();
+  assert.equal(checks, 4, 'stopped: no retry');
 });
 
 test('lite and a closed gate run nothing; steps are in plain words', async () => {

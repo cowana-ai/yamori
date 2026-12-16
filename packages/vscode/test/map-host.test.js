@@ -27,8 +27,9 @@ test('the browser map answers the timeline from git alone, without --agents', { 
   run(repo, '-c', 'user.name=Ledgerly Dev', '-c', 'user.email=dev@ledgerly.example', 'commit', '-q', '-m', 'Add the refund planner');
   const home = path.join(temp, 'home');
   await fs.mkdir(home);
+  // --no-agents: the timeline from git alone, and no agent logs read.
   host = await startMapHost(repo, {
-    args: ['--cache', path.join(temp, 'cache')],
+    args: ['--cache', path.join(temp, 'cache'), '--no-agents'],
     env: { PATH: process.env.PATH, HOME: home, YAMORI_HOME: path.join(home, '.yamori') },
   });
   const sent = await host.send({ type: 'stages', message: { type: 'agentView/timeline' } });
@@ -40,6 +41,7 @@ test('the browser map answers the timeline from git alone, without --agents', { 
     host.posted.some((message) => message.type === 'map/timeline'),
     `the timeline answered (seen: ${[...new Set(host.posted.map((message) => message.type))].join(', ')})`,
   );
+  assert.doesNotMatch(host.output(), /Reading Claude Code and Codex logs/);
 });
 
 test("the browser map puts a plan from Claude Code's plan mode on the Plan canvas, as VS Code does", { timeout: 60_000 }, async (t) => {
@@ -98,10 +100,13 @@ test("the browser map puts a plan from Claude Code's plan mode on the Plan canva
   assert.equal(found?.origin, 'native', 'the plan is on the Plan canvas');
   assert.equal(found.native.agent, 'claude');
   assert.ok(found.steps.some((step) => step.file === 'agent/planner.py'), 'its step on agent/planner.py');
+  assert.equal(found.native.steps, 'rules', 'no AI CLI: its steps read from its Markdown (core project/plan-steps.ts needs one)');
   const shown = Date.now() + 5000;
   while (!host.posted.some((message) => message.type === 'map/showPlan') && Date.now() < shown)
     await new Promise((resolve) => setTimeout(resolve, 50));
   assert.ok(host.posted.some((message) => message.type === 'map/showPlan'), 'and the map opens it');
+  // By default (no flag) the map reads this folder's agent logs too, and says so once.
+  assert.equal(host.output().match(/Reading Claude Code and Codex logs for ledgerly on this machine \(--no-agents to stop\)\./g)?.length, 1);
   // What you asked and what it said it assumed, read from the plan's session log.
   const reviewed = Date.now() + 20_000;
   while (!(await current())?.review && Date.now() < reviewed) await new Promise((resolve) => setTimeout(resolve, 200));

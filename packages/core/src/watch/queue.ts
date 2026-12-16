@@ -20,7 +20,7 @@ import {
 import type { ChatMessage, ToolSpec } from '../ai/ollama.ts';
 import { chatOllama, chatOpenAI, requestOllama } from '../ai/ollama.ts';
 import type { GateResult } from './gates.ts';
-import type { Runtime } from './runtime.ts';
+import { BUNDLED_CONTEXT, type Runtime } from './runtime.ts';
 import type { Acquired } from './service.ts';
 import type { WatchStore } from './store.ts';
 import type { ToolHost } from './tools.ts';
@@ -208,7 +208,9 @@ export class AgentQueue {
   enqueue<T>(item: WorkItem<T>): boolean {
     if (this.stopped || this.items.some((queued) => queued.key === item.key)) return false;
     this.items.push(item as WorkItem);
-    queueMicrotask(() => void this.pump());
+    // Waiting on a closed gate: the new item joins the wait, and the gate is looked at again
+    // when the retry comes (not once per new item).
+    if (!this.timer) queueMicrotask(() => void this.pump());
     return true;
   }
   has(key: string): boolean {
@@ -236,8 +238,9 @@ export class AgentQueue {
         if (acquired.kind === 'deferred') {
           const waiting = this.items[0];
           if (waiting) this.deps.onDeferred?.(waiting, acquired.gate);
-          this.timer = undefined;
           this.deps.log?.(`local agent waits: ${acquired.gate.detail}`);
+          // One retry at a time: a pump while one waits replaces it (before, the old one kept
+          // running, and each item queued during a wait added a retry that never stopped).
           clearTimeout(this.timer);
           this.timer = setTimeout(() => {
             this.timer = undefined;
@@ -321,6 +324,8 @@ export class AgentQueue {
               tools: this.deps.tools.tools(item.tools),
               chat,
               maxSteps: this.deps.maxSteps ?? 8,
+              // Yamori's own server has a known context; another server says when it is full.
+              ...(runtime.kind === 'bundled' ? { contextTokens: BUNDLED_CONTEXT } : {}),
               signal: this.abort.signal,
               ...(this.deps.loopTimeoutMs ? { timeoutMs: this.deps.loopTimeoutMs } : {}),
               onStep,

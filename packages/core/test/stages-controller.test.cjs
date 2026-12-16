@@ -975,6 +975,13 @@ test('bins map: the current plan is placed on the map (map/plan), the shell sign
     assert.equal(reply.req, 5); assert.equal(reply.plan.goal, 'Retry replies');
     assert.ok(reply.plan.steps[0].places.some(place => place.part === 'email-helper' && place.stage === 'answer' && place.position === step.position), 'a step lands on the mapped step its lines overlap');
     assert.deepEqual(reply.plan.steps[1].places, [], 'a new file has no place yet');
+    assert.equal(reply.plan.stepsBy, undefined, 'a Plan tab plan says nothing about who listed it');
+    // An agent's plan: who listed its steps, and what it changes off the map (project/plan-steps.ts).
+    ctx.entry.plans.current = { ...ctx.entry.plans.current, origin: 'native', native: { agent: 'claude', hash: 'h1', at: 1, steps: 'model' }, unmapped: ['prompts/answer.md: Say why'] };
+    await ctx.send({ type: 'map/plan', req: 51 });
+    const native = ctx.posted.find(message => message.type === 'map/plan' && message.req === 51).plan;
+    assert.equal(native.stepsBy, 'model'); assert.deepEqual(native.unmapped, ['prompts/answer.md: Say why']);
+    delete ctx.entry.plans.current.origin; delete ctx.entry.plans.current.native; delete ctx.entry.plans.current.unmapped;
     // A note and Generate pseudocode go to the panel's own plan code; both move the signature.
     const calls = [];
     ctx.map.planNote = async (_entry, id, note) => { calls.push(['note', id, note]); ctx.entry.plans.current.steps[0].note = note; };

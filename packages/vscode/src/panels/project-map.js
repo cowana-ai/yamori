@@ -144,16 +144,25 @@ module.exports = function projectMapPanel({ engine, vscode, setting, cliPathFor,
         try { waiting.push(...reader.read()); } catch { return; }
         // Never while Yamori is planning or saving itself; the plan waits for the next look.
         if (!waiting.length || !entry.graph || entry.planController || entry.planBusy) return;
-        // The same as the browser map (map-host.mjs): native-plans.js adoptNativePlans.
-        const shown = agentPlanMode.adoptNativePlans(entry.plans ||= {}, waiting.splice(0), entry.graph, { planner, journal, adoptPlan });
+        // The same as the browser map (map-host.mjs): new plans' steps from the map's cheap model
+        // first (core project/plan-steps.ts; trusted folders only, else read from the plan's
+        // Markdown), then native-plans.js adoptNativePlans.
+        const found = waiting.splice(0);
+        const ask = stagesHost?.askModel ? (prompt, schema) => stagesHost.askModel(entry, prompt, schema) : undefined;
+        const fresh = agentPlanMode.newNativePlans(entry.plans, found);
+        const placed = fresh.length ? await agentPlanMode.placeNativePlans(fresh, entry.graph, { root: entry.root.fsPath, ask }) : new Map();
+        if (entry.closed) return;
+        // Yamori started planning while the model answered: the plans wait (their steps are kept).
+        if (entry.planController || entry.planBusy) { waiting.unshift(...found); return; }
+        const shown = agentPlanMode.adoptNativePlans(entry.plans ||= {}, found, entry.graph, { planner, journal, adoptPlan, placed });
         if (!shown) return;
         bump(entry); planSave(entry);
         // Your System opens it too (the browser map does the same).
         stagesHost?.showPlan?.(entry);
         // What it decided on its own and why it says so: one cheap request to the map's AI CLI
         // (trusted folders only; else the agent's own words), then the plan again.
-        void agentPlanMode.reviewNativePlan(shown, { root: entry.root.fsPath, ask: stagesHost?.askModel ? (prompt, schema) => stagesHost.askModel(entry, prompt, schema) : undefined })
-          .then(found => { if (!entry.closed && agentPlanMode.attachPlanReview(entry.plans, shown.native.hash, found)) { bump(entry); planSave(entry); post(entry); } }).catch(() => {});
+        void agentPlanMode.reviewNativePlan(shown, { root: entry.root.fsPath, ask })
+          .then(review => { if (!entry.closed && agentPlanMode.attachPlanReview(entry.plans, shown.native.hash, review)) { bump(entry); planSave(entry); post(entry); } }).catch(() => {});
         entry.viewRequest = { view: 'plan', token: Date.now() };
         ensurePanel(entry); post(entry);
       };

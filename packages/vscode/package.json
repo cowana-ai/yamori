@@ -2,7 +2,7 @@
   "name": "yamori-vscode",
   "displayName": "Yamori: Work in Pseudocode",
   "description": "A map of how a project works, and numbered pseudocode beside the editor. Your agent updates the code. Uses your Claude Code or Codex login. Python, JS/TS, Go, Rust, and Java.",
-  "version": "0.29.1",
+  "version": "0.29.8",
   "private": true,
   "publisher": "cowana-ai",
   "license": "MIT",
@@ -525,9 +525,9 @@
         },
         "yamori.agentWatch.enabled": {
           "type": "boolean",
-          "default": false,
+          "default": true,
           "scope": "machine",
-          "description": "Read this machine's Claude Code and Codex session logs for every trusted repo you open, to show on the map what your agents changed. Off by default: Yamori asks once per repo instead. Logs are read on this machine; while the agents panel on the map is open, your own AI CLI (the one the map uses) gets the requests and changes of each session to put them in plain words."
+          "description": "Read this machine's Claude Code and Codex session logs for every trusted repo you open, to show on the map what your agents changed. On by default: the first time it reads a repo, Yamori says so once, with Never for this repo. Turned off, Yamori asks once per repo instead. Logs are read on this machine; while the agents panel on the map is open, your own AI CLI (the one the map uses) gets the requests and changes of each session to put them in plain words."
         },
         "yamori.agentWatch.agents": {
           "type": "array",
@@ -682,6 +682,6 @@
     "@xterm/xterm": "^6.0.0",
     "esbuild": "0.28.2",
     "ovsx": "1.3.0",
-    "yamori": "0.3.0"
+    "yamori": "0.3.7"
   }
 }

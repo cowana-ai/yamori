@@ -64,7 +64,7 @@ In VS Code settings:
 | `yamori.watcher.endpoint` | `auto` | Ollama serving the selected model, then a compatible server serving that model on 127.0.0.1:8080, then llama-server started by Yamori. Or a URL on this machine; remote URLs are refused. |
 | `yamori.watcher.mutationN` | 5 | Mutation testing every this many commits. |
 | `yamori.watcher.mutantCap` | 40 | Mutants per run. |
-| `yamori.watcher.maxSteps` | 8 | Tool steps per attempt. |
+| `yamori.watcher.maxSteps` | 8 | Tool steps per attempt; after the last, the model answers with what it read. |
 
 ## The model
 
@@ -95,10 +95,18 @@ use and whether the machine is free right now.
 Until a compatible runtime and model are available, the agent runs in **lite** mode.
 It can mark stale map items without starting a model process.
 
-It works only on AC power and when the machine is not busy: CPU under 60% over 5 s,
-1-minute load under 0.6 × cores, and enough free memory for the model (5 GB for the managed default model).
-Otherwise the work waits; nothing is dropped. A server Yamori started stops after 10
-minutes with no calls.
+It works on AC power, or on battery while the battery is at 50% or more, never in Low Power
+Mode (macOS's Low Power Mode, or a low-power platform profile on Linux), and only when the
+machine is not busy: CPU under 60% over 5 s, 1-minute load under 0.6 × cores, and enough free
+memory for the model (5 GB for the managed default model). The map's agent settings say what
+holds it, for example "Waiting · on battery at 42% (runs from 50%)".
+On a Mac, free memory is what macOS says it could make available (the share `memory_pressure`
+prints as free) while memory pressure is normal. Under higher pressure it counts only free,
+inactive, purgeable and speculative pages. Once Yamori's model server is loaded, the next
+job needs only 0.75 GB more, since the model's own memory is already in use.
+Otherwise the work waits; nothing is dropped. It looks again once a minute, and jobs that
+arrive meanwhile join the wait (the map's log says "local agent waits" once a minute). A
+server Yamori started stops after 10 minutes with no calls.
 
 ## How well it works (1 Dec 2026)
 
@@ -129,6 +137,16 @@ Each item gets at most 3 attempts: the tool loop twice, then one single prompt (
 three single prompts for a model that cannot call tools). After that it is "skipped by
 local agent" in the log, with no error and no nudge, and the next item starts.
 
+A small model does not always stop on its own. Inside an attempt, the loop makes it
+answer when it asks to read the same lines again, when the conversation would fill
+three quarters of the context (8,192 tokens on the server Yamori starts; another server
+is trusted to say when it is full), when it uses all its tool steps or its time, or when
+its answer is not the JSON asked for. That forced answer is one more call without tools:
+the task and what the tools already read in one message, with the answer's format
+enforced by the server. A read asked for twice is not run again; the model is told it
+already has it. When the server refuses a request, the log keeps the server's own
+reason, such as `HTTP 400: request (8505 tokens) exceeds the available context size`.
+
 To try it now: open a function and run **Yamori: Draft This Function Locally**.
 
 ## Trust on the map
@@ -139,7 +157,7 @@ and each job, stage and step says **fresh**, **mixed** or **stale** in words, wi
 its code last changed. Sibling jobs that do not use the file stay fresh. This is lite
 mode's main use.
 
-When idle (on power, machine free, a model set up), the local agent may update a stale
+When idle (power allows it, machine free, a model set up), the local agent may update a stale
 stage note, or leave it stale. It only looks at a note when a step's own function changed
 (an edit elsewhere in the file costs no model call), and it sees the function before and
 now. The model sends the whole note back; Yamori keeps it only if at most two sentences
@@ -148,7 +166,7 @@ for your main agent. A pinned stage is never touched.
 
 ## Local drafts
 
-When the machine is idle and on power, the local agent drafts cards for functions that
+When the machine is idle and power allows it, the local agent drafts cards for functions that
 have none, best first: no card at all, then thin or stale local drafts, favouring
 functions that are called a lot, changed today, or in the file you are in. A function
 with a Claude or Codex card (current or not) is never drafted.

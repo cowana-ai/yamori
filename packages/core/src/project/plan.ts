@@ -165,9 +165,13 @@ function normalizePlan(raw: any, graph: any, { maxSteps = MAX_USER_STEPS }: any 
     ...(['agent', 'native'].includes(raw?.origin) ? { origin: raw.origin } : {}),
     ...(Number(raw?.approvedAt) > 0 ? { approvedAt: Number(raw.approvedAt) } : {}),
     // From an agent's plan mode: the session log it came from (an absolute path), and what it decided on its own (problems/plan-review.ts).
+    // Its steps: listed by a cheap model (project/plan-steps.ts) or read from its Markdown by rules.
     ...(raw?.native && typeof raw.native === 'object' ? { native: { agent: raw.native.agent === 'codex' ? 'codex' : 'claude', hash: clip(raw.native.hash, 32), at: Number(raw.native.at) || Date.now(),
+      ...(['model', 'rules'].includes(raw.native.steps) ? { steps: raw.native.steps } : {}),
       ...(typeof raw.native.file === 'string' && raw.native.file.length < 1024 && /^(?:\/|[A-Za-z]:[\\/])/.test(raw.native.file) ? { file: raw.native.file } : {}) } } : {}),
     ...(raw?.review && typeof raw.review === 'object' ? { review: cleanReview(raw.review) } : {}),
+    // What the plan changes in files that are not on the map (an agent's plan mode), as said.
+    ...(Array.isArray(raw?.unmapped) && raw.unmapped.length ? { unmapped: raw.unmapped.slice(0, 12).map((text: any) => clip(text, 200)).filter(Boolean) } : {}),
     ...(raw?.models && typeof raw.models === 'object' ? { models: { draft: clip(raw.models.draft, 80), escalated: !!raw.models.escalated, improved: !!raw.models.improved } } : {}),
     ...(raw?.tokens && typeof raw.tokens === 'object' ? { tokens: { sent: Number(raw.tokens.sent) || 0, whole: Number(raw.tokens.whole) || 0, used: Number(raw.tokens.used) || 0 } } : {}),
     ...(Array.isArray(raw?.calls) ? { calls: raw.calls.slice(0, 12).map((call: any) => ({ stage: clip(call?.stage, 24), model: clip(call?.model, 80), tokens: Number(call?.tokens) || 0, estimated: !!call?.estimated })) } : {}) };

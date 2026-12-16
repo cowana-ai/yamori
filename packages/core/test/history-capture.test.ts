@@ -257,6 +257,31 @@ test('(d) two sessions snapshotting at once never collide, and a ref is never mo
   assert.equal(refPart('7f3a~agent-a4e9:1'), '7f3a-agent-a4e9-1');
 });
 
+test('(d2) a map started again while a long session goes on: its first snapshot is the next turn, not turn 0 again', async () => {
+  // A restarted map sees the session for the first time and asks for its "before" (turn 0).
+  // That probed 0, 1, 2 … and gave up after 50 turns that exist: "cannot lock ref … /49".
+  const { root, home } = repo();
+  const first = new History(root, { home });
+  const zero = await first.snapshot({ agent: 'claude', session: 'c1', turn: 0 });
+  // Earlier maps saved this session's turns 1 to 60.
+  const earlier = Array.from({ length: 60 }, (_, n) =>
+    JSON.stringify({ ...zero, ref: `refs/yamori/s/claude-c1/${n + 1}`, turn: n + 1, ts: zero.ts + n + 1 }),
+  );
+  fs.appendFileSync(first.journalFile, `${earlier.join('\n')}\n`);
+  // Their refs exist too (a new History keeps only journal entries its refs back).
+  execFileSync('git', ['--git-dir', first.shadow, 'update-ref', '--stdin'], {
+    env: ENV,
+    input: Array.from({ length: 60 }, (_, n) => `create refs/yamori/s/claude-c1/${n + 1} ${zero.commit}\n`).join(''),
+  });
+  const again = new History(root, { home });
+  write(root, { 'notes.md': 'changed while no map ran\n' });
+  const shot = await again.snapshot({ agent: 'claude', session: 'c1', turn: 0 });
+  assert.deepEqual([shot.ref, shot.turn], ['refs/yamori/s/claude-c1/61', 61]);
+  // A session seen for the first time still gets its "before".
+  const fresh = await again.snapshot({ agent: 'claude', session: 'c2', turn: 0 });
+  assert.deepEqual([fresh.ref, fresh.turn], ['refs/yamori/s/claude-c2/0', 0]);
+});
+
 test('(e) a folder that is not a git repo works', async () => {
   const dir = temp(),
     root = path.join(dir, 'ledgerly');

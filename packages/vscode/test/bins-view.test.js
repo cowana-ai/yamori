@@ -165,11 +165,12 @@ test('Agent settings says where the local agent runs when another Yamori has the
     };
     const local = where => ({ model: 'Qwen3.5-4B (Q4_K_M)', runtime: 'bundled', mode: 'on', ...(where ? { where } : {}), gate: { ok: true },
       defaults: { enabled: false, model: 'qwen3.5-4b' }, models: [{ id: 'qwen3.5-4b', label: 'Qwen3.5-4B (Q4_K_M)', installed: true, size: '3.0 GB' }] });
-    const connections = where => ({ checkedFiles: 4, eligibleFiles: 4, mode: 'active', ...(where ? { where } : {}), onBattery: true, notesSaved: 0 });
+    // Power holds it (core watch/gates.ts powerHold): a battery under 50%.
+    const connections = where => ({ checkedFiles: 4, eligibleFiles: 4, mode: 'active', ...(where ? { where } : {}), powerWait: 'on battery at 42% (runs from 50%)', notesSaved: 0 });
     answer({ local: local('serve'), connections: connections('serve') });
     assert.match(text(panel), /Where it runs.*Running in the browser map/);
     assert.match(text(panel), /while a map of this project is on screen and for 5 minutes after/, 'when it works');
-    assert.match(text(panel), /Canvas note activity.*Running in the browser map · Waiting for AC power/);
+    assert.match(text(panel), /Canvas note activity.*Running in the browser map · Waiting · on battery at 42% \(runs from 50%\)/);
     assert.doesNotMatch(text(panel), /agent’s Yamori session/, 'agents’ sessions run no local agent');
     answer({ local: local('editor'), connections: connections('editor') });
     assert.match(text(panel), /Where it runs.*Running in another editor window/);
@@ -199,13 +200,13 @@ test('Agent settings shows readiness and saves project and local preferences sep
     const status = { pseudocode: { provider: 'claude', quick: 'haiku' }, providers: [
       { id: 'claude', label: 'Claude Code', state: 'ready' }, { id: 'codex', label: 'Codex', state: 'ready' },
       { id: 'cursor', label: 'Cursor', state: 'missing' },
-    ], connections: { checkedFiles: 14, eligibleFiles: 36, mode: 'preview', onBattery: true, notesSaved: 0 },
-    local: { model: 'Qwen3.5-4B (Q4_K_M)', runtime: 'bundled', mode: 'editor', gate: { ok: false, reason: 'battery' },
+    ], connections: { checkedFiles: 14, eligibleFiles: 36, mode: 'preview', powerWait: 'Low Power Mode is on', notesSaved: 0 },
+    local: { model: 'Qwen3.5-4B (Q4_K_M)', runtime: 'bundled', mode: 'editor', gate: { ok: false, reason: 'battery', detail: 'Low Power Mode is on' },
       defaults: { enabled: true, model: 'qwen3.5-4b' }, models: [{ id: 'qwen3.5-4b', label: 'Qwen3.5-4B (Q4_K_M)', installed: true, size: '3.0 GB' }] } };
     ctx.view.receive({ type: 'map/agents', req: request.req, ...status });
     assert.match(text(panel), /Claude Code · Signed in.*Codex · Signed in.*Cursor · CLI unavailable.*Haiku.*CLI default/);
-    assert.match(text(panel), /Qwen3\.5-4B.*Waiting for AC power/);
-    assert.match(text(panel), /Canvas note activity.*Background notes run in the editor.*14 of 36 supported files.*No connection notes saved yet/);
+    assert.match(text(panel), /Qwen3\.5-4B.*Waiting · Low Power Mode is on/);
+    assert.match(text(panel), /Canvas note activity.*Background notes run in the editor · Waiting · Low Power Mode is on.*14 of 36 supported files.*No connection notes saved yet/);
     assert.match(text(panel), /Runs without AI.*Rules and Value flow/);
     const provider = panel.querySelector('#bn-agent-provider');
     provider.value = 'codex';
@@ -1519,6 +1520,33 @@ test("the plan view says what you asked, what the plan decided on its own and wh
     await sleep(5);
     assert.match(review(), /It said.*I will assume 30 days/);
     assert.doesNotMatch(review(), /It decided on its own/);
+  } finally { ctx.done(); }
+});
+
+test("an agent's plan says whether AI listed its steps or file names matched them, and lists what it changes off the map", async () => {
+  // core project/plan-steps.ts: the model's steps, else the plan's Markdown; files the map lacks are listed, not drawn.
+  const ctx = await deepMap();
+  try {
+    const step = { id: 's1', title: 'Refuse late refunds', change: 'Refuse refunds after 30 days.', status: 'todo', file: 'model.py', startLine: 11, endLine: 18, places: [{ part: 'j0', stage: 'j0s0', position: 3, symbol: 'fn0_1' }] };
+    const show = extra => {
+      ctx.view.update({ layered: true, bins: true, mapped: true, repo: 'demo', rev: 1, planSig: 'p1:' + Math.random() });
+      const asked = ctx.posts.filter(post => post.type === 'map/plan').at(-1);
+      ctx.view.receive({ type: 'map/plan', req: asked.req, rev: 1, plan: { id: 'p1', goal: 'Add a refund window', origin: 'native', steps: [step], ...extra } });
+    };
+    show({ stepsBy: 'model', unmapped: ['prompts/refund.md: Mention the window', 'docs/refunds.md: Explain the window'] });
+    await sleep(5);
+    ctx.shell().dispatch('click', { target: ctx.root.querySelector('.bn-plan-toggle') });
+    const side = () => ctx.root.querySelector('.bn-pl-side');
+    assert.match(text(side().querySelector('.bn-kicker')), /^1 step · listed by AI$/);
+    const off = side().querySelector('.bn-pl-unmapped');
+    assert.match(text(off), /2 changes not on the map.*prompts\/refund\.md: Mention the window.*docs\/refunds\.md: Explain the window/);
+    show({ stepsBy: 'rules' });
+    await sleep(5);
+    assert.match(text(side().querySelector('.bn-kicker')), /^1 step · matched by file name$/);
+    assert.equal(side().querySelector('.bn-pl-unmapped'), null, 'nothing off the map: no list');
+    show({});
+    await sleep(5);
+    assert.match(text(side().querySelector('.bn-kicker')), /^1 step$/, 'a Plan tab plan says neither');
   } finally { ctx.done(); }
 });
 

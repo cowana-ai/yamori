@@ -402,7 +402,11 @@ function planPayload(db: any, plan: any, { busy, error }: any = {}) {
     reasons: (Array.isArray(plan.review.reasons) ? plan.review.reasons : []).slice(0, 3).map((item: any) => ({ line: clip(item?.line, 300), quote: clip(item?.quote, 300) })),
     said: (Array.isArray(plan.review.said) ? plan.review.said : []).slice(0, 3).map((text: any) => clip(text, 300)),
   } : undefined;
-  return { rev: db.rev(), plan: { id: String(plan.id || ''), goal: clip(plan.goal, 300), summary: clip(plan.summary, 700), origin: plan.origin || '', steps, ...(review ? { review } : {}) },
+  // From an agent's plan mode: whether a model or the rules listed its steps, and what it changes
+  // in files that are not on the map.
+  const native = plan.native && typeof plan.native === 'object' && ['model', 'rules'].includes(plan.native.steps) ? { stepsBy: plan.native.steps } : {};
+  const unmapped = Array.isArray(plan.unmapped) && plan.unmapped.length ? { unmapped: plan.unmapped.slice(0, 12).map((text: any) => clip(text, 200)) } : {};
+  return { rev: db.rev(), plan: { id: String(plan.id || ''), goal: clip(plan.goal, 300), summary: clip(plan.summary, 700), origin: plan.origin || '', steps, ...(review ? { review } : {}), ...native, ...unmapped },
     ...(busy?.stage === 'detail' ? { busy: { stage: busy.stage, text: clip(busy.text, 200) } } : {}), ...(error ? { error: clip(error, 400) } : {}) };
 }
 

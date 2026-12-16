@@ -7,7 +7,14 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { checkGates, type GateProbe } from '../src/watch/gates.ts';
+import {
+  availableMemory,
+  checkGates,
+  darwinAvailable,
+  type GateProbe,
+  powerGate,
+  powerHold,
+} from '../src/watch/gates.ts';
 import { type CatalogModel, ChecksumError, downloadModel, installedModel, MODELS } from '../src/watch/models.ts';
 import { chatFor, fallbackFor } from '../src/watch/queue.ts';
 import { detectRuntime, isLoopback, LocalServer } from '../src/watch/runtime.ts';
@@ -280,6 +287,96 @@ test('busy or on battery: the server is not started and the work is deferred', a
   // Unknown power (a desktop) counts as AC; Windows has no load average.
   assert.equal((await checkGates(probe({ onAC: async () => undefined }))).ok, true);
   assert.equal((await checkGates(probe({ platform: 'win32', loadavg: () => [99] }))).ok, true);
+});
+
+test('on battery the agent runs at 50% or more; Low Power Mode or a lower or unknown charge holds it', async () => {
+  // At 94% on battery it used to wait for AC power all the same.
+  assert.equal(powerHold({ ac: false, percent: 94, lowPower: false }), undefined);
+  assert.equal(powerHold({ ac: false, percent: 50 }), undefined);
+  assert.deepEqual(powerHold({ ac: false, percent: 42 }), {
+    ok: false,
+    reason: 'battery',
+    detail: 'on battery at 42% (runs from 50%)',
+  });
+  assert.deepEqual(powerHold({ ac: false }), { ok: false, reason: 'battery', detail: 'on battery' }, 'no charge read');
+  assert.equal(powerHold({ ac: false, percent: 94, lowPower: true })?.detail, 'Low Power Mode is on');
+  assert.equal(powerHold({ ac: true, lowPower: true })?.detail, 'Low Power Mode is on', 'on AC too');
+  assert.equal(powerHold({ ac: true }), undefined);
+  assert.equal(powerHold({}), undefined, 'a desktop that cannot tell');
+  assert.equal(powerHold({ ac: false, percent: 70 }, 0.8)?.detail, 'on battery at 70% (runs from 80%)');
+  // The whole gate: a probe with the power state, then the machine's other checks.
+  const battery = (power: { ac?: boolean; percent?: number; lowPower?: boolean }) =>
+    probe({ power: async () => power, onAC: async () => power.ac });
+  assert.equal((await checkGates(battery({ ac: false, percent: 94 }))).ok, true);
+  assert.equal((await checkGates(battery({ ac: false, percent: 20 }))).reason, 'battery');
+  assert.equal((await checkGates(battery({ ac: true, lowPower: true }))).detail, 'Low Power Mode is on');
+  const busy = { ...battery({ ac: false, percent: 94 }), cpu: async () => 0.9 };
+  assert.equal((await checkGates(busy)).reason, 'cpu', 'on battery at 94%, the other checks still apply');
+  // A probe with no power state: onAC alone, as before.
+  assert.equal((await powerGate(probe({ onAC: async () => false })))?.detail, 'on battery');
+});
+
+// vm_stat on a 16 GB Mac in normal use: about 4 GB in free, inactive, purgeable and
+// speculative pages, while the kernel says 46% of memory is available.
+const VM_STAT = `Mach Virtual Memory Statistics: (page size of 16384 bytes)
+Pages free:                                6000.
+Pages active:                            200000.
+Pages inactive:                          225000.
+Pages speculative:                         6000.
+Pages throttled:                              0.
+Pages wired down:                        190000.
+Pages purgeable:                           6000.
+`;
+const COUNTED = (6000 + 225000 + 6000 + 6000) * 16384;
+const TOTAL = 17.18e9;
+
+test("a Mac's free memory: the kernel's available share while pressure is normal, else the page count", async () => {
+  const mac = (over: { vmStat?: string; level?: number; pressure?: number }) =>
+    darwinAvailable({ vmStat: VM_STAT, level: 46, pressure: 1, total: TOTAL, freemem: 0.1e9, ...over });
+  assert.equal(mac({}), 0.46 * TOTAL, 'normal pressure: macOS can compress and drop cached files');
+  assert.ok(mac({}) > 5e9 && COUNTED < 5e9, 'the 5 GB model fits by the kernel, not by the page count');
+  assert.equal(mac({ pressure: 2 }), COUNTED, 'warning: the page count stands');
+  assert.equal(mac({ pressure: 4 }), COUNTED, 'critical: the page count stands');
+  assert.equal(mac({ level: Number.NaN }), COUNTED, 'no level: the page count');
+  assert.equal(mac({ level: 140 }), COUNTED, 'a level out of range is ignored');
+  assert.equal(mac({ level: 10 }), COUNTED, 'the larger of the two');
+  assert.equal(mac({ vmStat: '', pressure: 2 }), 0.1e9, 'no vm_stat: os.freemem()');
+  // As the gate reads them: vm_stat, then sysctl's two values on one line each.
+  const reads = (sysctl: string) => async (file: string) => (file.endsWith('vm_stat') ? VM_STAT : sysctl);
+  const total = os.totalmem();
+  assert.equal(await availableMemory('darwin', reads('46\n1\n')), Math.max(COUNTED, 0.46 * total));
+  assert.equal(await availableMemory('darwin', reads('46\n2\n')), COUNTED);
+  assert.equal(await availableMemory('darwin', reads('')), COUNTED, 'sysctl failed: the page count');
+});
+
+test("a model this host already loaded is not counted against the next job's free memory", async () => {
+  const { calls, spawn } = spawnSpy();
+  let free = 6e9;
+  const agent = new AgentRuntime(watchSettings(), {
+    detect: async () => ({ kind: 'bundled' as const, binary: '/bin/llama', modelPath: '/m.gguf', memory: 5e9 }),
+    spawn,
+    fetch: async () => new Response('{}'),
+    probe: probe({ freemem: () => free }),
+  });
+  try {
+    assert.equal((await agent.acquire()).kind, 'model');
+    assert.equal(calls.length, 1);
+    // The loaded model now holds about 4 GB: the next job only needs headroom.
+    free = 1.9e9;
+    assert.equal((await agent.acquire()).kind, 'model', 'the loaded model is reused');
+    assert.equal(calls.length, 1, 'no second server');
+    free = 0.5e9;
+    const starved = await agent.acquire();
+    assert.equal(starved.kind === 'deferred' && starved.gate.detail, '0.5 GB free, needs 0.8 GB');
+    // Once the server stops, a new start needs the model's memory again.
+    agent.stop();
+    free = 1.9e9;
+    const cold = await agent.acquire();
+    assert.equal(cold.kind === 'deferred' && cold.gate.detail, '1.9 GB free, needs 5.0 GB');
+    assert.equal(calls.length, 1);
+  } finally {
+    agent.stop();
+  }
 });
 
 test('a running Ollama or OpenAI-compatible server is reused; a remote endpoint is refused', async () => {

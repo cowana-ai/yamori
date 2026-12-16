@@ -1,7 +1,8 @@
 'use strict';
 // Agent logs in the editor: reads this repo's Claude Code and Codex session logs, on this
-// machine only, once the user agrees per workspace. Nothing is read before "Turn on", and
-// nothing runs in Restricted Mode. One AgentWatch per folder. The agreement lives in
+// machine only. On by default for trusted folders (yamori.agentWatch.enabled): the first time
+// it reads a repo it says so once, with "Never for this repo". With the setting off it asks
+// per repo instead, and nothing is read before "Turn on". Nothing runs in Restricted Mode. One AgentWatch per folder. The agreement lives in
 // workspaceState, never in the repo's settings file. What it read shows on the bins map
 // (views/agent-view.js), through the stages controller's agents channel.
 
@@ -10,7 +11,10 @@ const KEY = 'agentWatch.consent';
 const ASK_AGAIN_MS = 7 * 24 * 3600_000;
 const PROMPT =
   'Yamori can read your Claude Code and Codex session logs for this repo, on this machine, to show on the map what your agents changed. While the agents panel on the map is open, your own AI CLI puts the work in plain words, as it does for the rest of the map.';
-const TURN_ON = 'Turn on', NOT_NOW = 'Not now', NEVER = 'Never for this repo';
+const TURN_ON = 'Turn on', NOT_NOW = 'Not now', NEVER = 'Never for this repo', OK = 'OK';
+// On by default: said once per repo, when it starts reading.
+const NOTICE =
+  'Yamori reads your Claude Code and Codex session logs for this repo, on this machine, to show on the map what your agents changed. While the agents panel on the map is open, your own AI CLI puts the work in plain words, as it does for the rest of the map.';
 const AGENTS = ['claude', 'codex'];
 // What the person accepted on the map, per folder: routine changes up to a time, and items.
 const ACCEPTED = 'agentView.accepted';
@@ -24,7 +28,8 @@ function readSettings(api) {
   const agents = Array.isArray(config.get('agents')) ? config.get('agents').filter(agent => AGENTS.includes(agent)) : AGENTS;
   const days = Number(config.get('backfillDays'));
   return {
-    enabled: config.get('enabled') === true,
+    // On unless turned off (the setting's default is on).
+    enabled: config.get('enabled') !== false,
     historyMode: config.get('historyMode') === 'fast' ? 'fast' : 'shadow',
     agents: agents.length ? agents : AGENTS,
     backfillDays: Number.isFinite(days) ? Math.min(30, Math.max(1, Math.round(days))) : 7
@@ -168,6 +173,23 @@ function createAgentWatch(context, api, {
         void watch.start().then(() => link.post(), report);
       } catch (error) { report(error); }
     }
+    void notice().catch(report);
+  }
+
+  // On by default (no "Turn on"): said once per repo, with "Never for this repo". Only folder
+  // names are checked for logs before it.
+  async function notice() {
+    if (asking || !settings.enabled || consent().value || !watches.size) return;
+    if (!mayHaveLogs(folders().map(folder => folder.uri.fsPath))) return;
+    // Recorded first: a notice closed without an answer is not shown again. "noticed", not
+    // "on": turning the setting off still stops it (and asks per repo, as before).
+    await context.workspaceState?.update(KEY, { value: 'noticed', at: now() });
+    asking = (async () => {
+      const choice = await api.window?.showInformationMessage?.(NOTICE, OK, NEVER);
+      if (choice === NEVER) await context.workspaceState?.update(KEY, { value: 'never', at: now() });
+    })();
+    try { await asking; } finally { asking = undefined; }
+    if (consent().value === 'never') await sync();
   }
 
   // The one-time question. Only folder names are checked before it: no log is opened.
@@ -221,4 +243,4 @@ function createAgentWatch(context, api, {
   };
 }
 
-module.exports = { createAgentWatch, readSettings, PROMPT, KEY };
+module.exports = { createAgentWatch, readSettings, PROMPT, NOTICE, KEY };

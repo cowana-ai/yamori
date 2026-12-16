@@ -44,8 +44,10 @@ Looking at a saved map or explanation never calls a model.
   class for its structure. Under the map, a timeline shows your commits and your
   agents' sessions; drag it back to see the project as it was.
   [System map guide](docs/stages.md)
-- **What your agents did.** With your OK, Yamori reads this project's Claude Code
-  and Codex session logs on your computer and checks them against the code. The
+- **What your agents did.** Yamori reads this project's Claude Code and Codex
+  session logs on your computer and checks them against the code. It says so the
+  first time, and **Never for this repo** (or `--no-agents` in the browser) turns
+  it off. The
   panel beside the map shows what each agent decided and did, such as a test it
   said it would add but didn't, or a failed run it didn't mention, with the log
   line and the diff as evidence. **Send** passes a note to that agent, and
