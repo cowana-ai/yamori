@@ -36,6 +36,60 @@ function recorder() {
   return { taken, history: { snapshot } };
 }
 
+test('what it saved is one line once snapshots stop, not a line per snapshot; a failure is said at once', async () => {
+  // A busy session used to print "history: refs/yamori/s/… 6b30468b" for every turn.
+  const { history } = recorder();
+  const logged: string[] = [];
+  const observer = new HistoryObserver(history, { debounceMs: 5, summaryMs: 40, log: (line) => logged.push(line) });
+  const turn = (session: string, agent: string, line: number) => {
+    observer.observe({
+      sessionId: session,
+      agent,
+      logPath: `/logs/${session}.jsonl`,
+      events: [event('prompt', line, { sessionId: session, id: `${session}:${line}` })],
+      backfill: false,
+    });
+    observer.observe({
+      sessionId: session,
+      agent,
+      logPath: `/logs/${session}.jsonl`,
+      events: [event('edit', line + 1, { sessionId: session, file: 'a.ts' })],
+      backfill: false,
+    });
+  };
+  for (let line = 1; line < 12; line += 2) {
+    turn('c1', 'claude', line);
+    await sleep(10);
+  }
+  assert.equal(logged.length, 0, 'nothing while it is busy');
+  await sleep(80);
+  assert.deepEqual(logged, ['history: saved 7 snapshots of agent turns (1 Claude Code session)']);
+  // Two agents, then said at once when settled.
+  turn('c2', 'claude', 1);
+  turn('x1', 'codex', 1);
+  await observer.settle();
+  assert.equal(logged.at(-1), 'history: saved 4 snapshots of agent turns (2 sessions: Claude Code, Codex)');
+  // A failure: said at once, and not counted.
+  const failing = new HistoryObserver(
+    {
+      snapshot: async () => {
+        throw new Error('the folder is not a git checkout');
+      },
+    },
+    { debounceMs: 5, summaryMs: 40, log: (line) => logged.push(line) },
+  );
+  failing.observe({
+    sessionId: 'f1',
+    agent: 'claude',
+    logPath: '/logs/f1.jsonl',
+    events: [event('prompt', 1, { sessionId: 'f1' })],
+    backfill: false,
+  });
+  await failing.settle();
+  assert.equal(logged.at(-1), 'history: the folder is not a git checkout');
+  assert.equal(logged.filter((line) => line.startsWith('history: saved')).length, 2);
+});
+
 test('before when first seen live, one snapshot per quiet spell, a new prompt ends the turn, backfill never', async () => {
   const { taken, history } = recorder();
   const observer = new HistoryObserver(history, { debounceMs: 40 });
