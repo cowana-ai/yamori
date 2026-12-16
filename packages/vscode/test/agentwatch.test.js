@@ -1,12 +1,13 @@
 'use strict';
-// Agent logs in the editor: nothing is read before the user agrees, nothing runs in
-// Restricted Mode, one watch per folder after "Turn on", and nothing of its own on screen.
+// Agent logs in the editor: on by default for trusted folders, said once per repo with "Never
+// for this repo"; with the setting off nothing is read before the user agrees; nothing runs in
+// Restricted Mode, one watch per folder, and nothing of its own on screen.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { createAgentWatch, PROMPT, KEY } = require('../src/agentwatch');
+const { createAgentWatch, PROMPT, NOTICE, KEY } = require('../src/agentwatch');
 
 function fakeApi({ trusted = true, values = {}, answers = [], root = '/repo' } = {}) {
   const shown = [], commands = new Map(), executed = [], views = [];
@@ -72,7 +73,7 @@ test('Restricted Mode: no question, no folder check, no watch', async () => {
 });
 
 test('the question: asked once when this repo may have logs; Not now builds nothing and waits a week', async () => {
-  const { api, context, shown, state } = fakeApi({ answers: ['Not now'] });
+  const { api, context, shown, state } = fakeApi({ answers: ['Not now'], values: { enabled: false } });
   const { AgentWatch, built } = fakeWatch();
   let now = 1_000_000;
   const host = createAgentWatch(context, api, { AgentWatch, mayHaveLogs: () => true, available: () => true, now: () => now });
@@ -101,7 +102,7 @@ test('no question when nothing suggests this repo has agent logs', async () => {
 });
 
 test('Turn on: one watch per folder, started; Never for this repo: never asked again', async () => {
-  const on = fakeApi({ answers: ['Turn on'] });
+  const on = fakeApi({ answers: ['Turn on'], values: { enabled: false } });
   const watch = fakeWatch();
   const host = createAgentWatch(on.context, on.api, { AgentWatch: watch.AgentWatch, mayHaveLogs: () => true, available: () => true });
   await settle();
@@ -118,11 +119,11 @@ test('Turn on: one watch per folder, started; Never for this repo: never asked a
   assert.equal(watch.built[0].stopped, true, 'closing the window stops it');
 
   const never = fakeApi({ answers: ['Never for this repo'], values: { enabled: true } });
-  never.state.set(KEY, undefined);
+  never.state.set(KEY, { value: 'noticed', at: 0 });
   const other = fakeWatch();
   const second = createAgentWatch(never.context, never.api, { AgentWatch: other.AgentWatch, mayHaveLogs: () => true, available: () => true });
   await settle();
-  // The setting says on: no question, it runs.
+  // The setting says on and this repo was told already: no question, no notice, it runs.
   assert.equal(never.shown.length, 0);
   assert.equal(other.built.length, 1);
   // A repo marked never stays off even with the setting on.
@@ -131,6 +132,49 @@ test('Turn on: one watch per folder, started; Never for this repo: never asked a
   assert.equal(second.active(), false);
   assert.equal(other.built[0].stopped, true);
   close(never.context);
+});
+
+test('on by default: a trusted repo is read at once and told once, with Never for this repo; the setting off stops it', async () => {
+  // Before, nothing was read until "Turn on"; now the setting is on unless you turn it off.
+  const first = fakeApi({ answers: ['OK'] });
+  const watch = fakeWatch();
+  const host = createAgentWatch(first.context, first.api, { AgentWatch: watch.AgentWatch, mayHaveLogs: () => true, available: () => true });
+  await until(() => first.shown.length === 1, 'told once');
+  assert.equal(watch.built.length, 1);
+  assert.equal(watch.built[0].started, true, 'read at once, not after an answer');
+  assert.deepEqual(first.shown[0], { message: NOTICE, items: ['OK', 'Never for this repo'] });
+  assert.equal(first.state.get(KEY).value, 'noticed');
+  await host.sync();
+  await settle();
+  assert.equal(first.shown.length, 1, 'not told again');
+  assert.equal(host.active(), true);
+  // The setting turned off: it stops, even for a repo that was told (and asks per repo again).
+  first.api.workspace.getConfiguration = () => ({ get: key => ({ enabled: false })[key] });
+  await host.sync();
+  await settle();
+  assert.equal(host.active(), false);
+  assert.equal(watch.built[0].stopped, true);
+  close(first.context);
+
+  // Never for this repo, from the notice: stored, and the watch stops.
+  const never = fakeApi({ answers: ['Never for this repo'] });
+  const other = fakeWatch();
+  const second = createAgentWatch(never.context, never.api, { AgentWatch: other.AgentWatch, mayHaveLogs: () => true, available: () => true });
+  await until(() => never.state.get(KEY)?.value === 'never', 'never stored');
+  await until(() => other.built[0]?.stopped === true, 'stopped');
+  assert.equal(second.active(), false);
+  await second.sync();
+  await settle();
+  assert.equal(never.shown.length, 1, 'not asked or told again');
+  close(never.context);
+
+  // Nothing suggests logs for this repo: it runs, and says nothing.
+  const quiet = fakeApi({});
+  const third = fakeWatch();
+  createAgentWatch(quiet.context, quiet.api, { AgentWatch: third.AgentWatch, mayHaveLogs: () => false, available: () => true });
+  await settle();
+  assert.deepEqual([quiet.shown.length, third.built.length], [0, 1]);
+  close(quiet.context);
 });
 
 // Windows can hold a just-closed database a moment longer than the retries wait: then the folder
@@ -164,14 +208,14 @@ test('nothing is read before the user agrees: the real check and the real watch,
   fsp.open = spy('open', fsp); fsp.readFile = spy('readFile', fsp);
   fs.openSync = spy('openSync', fs); fs.readFileSync = spy('readFileSync', fs); fs.createReadStream = spy('createReadStream', fs);
   try {
-    const dismissed = fakeApi({ root, answers: [undefined] });
+    const dismissed = fakeApi({ root, answers: [undefined], values: { enabled: false } });
     createAgentWatch(dismissed.context, dismissed.api, {});
     await settle();
     assert.equal(dismissed.shown.length, 1, 'asked, because the folder for this repo exists');
     assert.deepEqual(opened, [], 'no log opened before an answer');
     close(dismissed.context);
 
-    const agreed = fakeApi({ root, answers: ['Turn on'] });
+    const agreed = fakeApi({ root, answers: ['Turn on'], values: { enabled: false } });
     const host = createAgentWatch(agreed.context, agreed.api, {});
     for (let i = 0; i < 200 && !host.sessions()[0]?.title; i++) await settle();
     assert.ok(opened.length > 0, 'logs are read after Turn on');
@@ -186,7 +230,7 @@ test('nothing is read before the user agrees: the real check and the real watch,
 });
 
 test('Never for this repo from the question: stored, nothing built, and the question not asked again', async () => {
-  const { api, context, shown, state } = fakeApi({ answers: ['Never for this repo'] });
+  const { api, context, shown, state } = fakeApi({ answers: ['Never for this repo'], values: { enabled: false } });
   const { AgentWatch, built } = fakeWatch();
   const host = createAgentWatch(context, api, { AgentWatch, mayHaveLogs: () => true, available: () => true });
   await settle();
