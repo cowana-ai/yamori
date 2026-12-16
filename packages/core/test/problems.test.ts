@@ -2,12 +2,13 @@
 // diff of its work, each with its evidence; no evidence, no problem; if unsure, nothing.
 // Example data: Ledgerly. One example that finds the problem and one that must not, per detector.
 import assert from 'node:assert/strict';
+import os from 'node:os';
 import test from 'node:test';
 import { parseLog } from '../src/agentwatch/normalize.ts';
 import type { AgentEvent } from '../src/agentwatch/types.ts';
 import type { FileChange } from '../src/history/capture.ts';
 import { claimsTask, parseClaims, readClaims } from '../src/problems/claims.ts';
-import { type Problem, problemsOf } from '../src/problems/detect.ts';
+import { agentOwnOrTemp, type Problem, problemsOf } from '../src/problems/detect.ts';
 import { readRules } from '../src/rules/block.ts';
 
 const T0 = Date.parse('2026-12-06T09:00:00Z'),
@@ -670,6 +671,46 @@ test('an edit outside the repo root: kept from the log as such, and a problem', 
   const found = problemsOf({ sessionId: 's9', events: log.events });
   assert.deepEqual(kinds(found), ['outside-repo']);
   assert.equal(found[0]?.sentence, 'Claude Code edited a file outside this repo: /work/shared-config/eslint.json.');
+});
+
+test("an agent's own folders and temp files are not edits outside the repo", () => {
+  // Claude Code writes its plan-mode plans and its memory under ~/.claude: those were most of
+  // these findings, and none was the user's file.
+  const home = os.homedir().replace(/\\/g, '/');
+  const outside = (file: string, ts: number): AgentEvent => ({
+    id: `s10:${ts}`,
+    sessionId: 's10',
+    seq: ts,
+    ts,
+    agent: 'claude',
+    kind: 'edit',
+    outside: file,
+    op: 'patch',
+    hunks: [],
+    logRef: { file: 's10.jsonl', line: ts },
+  });
+  const files = [
+    `${home}/.claude/plans/make-keep-audience-beginner.md`,
+    `${home}/.claude/projects/-work-ledgerly/memory/profile-owns-creator-constraints.md`,
+    `${home}/.codex/AGENTS.md`,
+    `${os.tmpdir().replace(/\\/g, '/')}/claude-501/scratch.txt`,
+    '/work/shared-config/eslint.json',
+  ];
+  const found = problemsOf({ sessionId: 's10', events: files.map((file, index) => outside(file, index + 1)) });
+  assert.deepEqual(
+    found.map((problem) => problem.sentence),
+    ['Claude Code edited a file outside this repo: /work/shared-config/eslint.json.'],
+  );
+  // Where the agents' folders are moved, and on Windows (no case, either slash).
+  const env = { CLAUDE_CONFIG_DIR: '/srv/claude-config', CODEX_HOME: 'D:\\Agents\\codex' };
+  const options = { home: '/home/dev', env, tmp: '/tmp' };
+  assert.equal(agentOwnOrTemp('/srv/claude-config/plans/p.md', options), true);
+  assert.equal(agentOwnOrTemp('d:/agents/CODEX/config.toml', options), true);
+  assert.equal(agentOwnOrTemp('/home/dev/.claude/todos/t.json', options), true);
+  assert.equal(agentOwnOrTemp('/tmp/build.log', options), true);
+  assert.equal(agentOwnOrTemp('/home/dev/.claude-notes/x.md', options), false, 'a folder that only starts the same');
+  assert.equal(agentOwnOrTemp('/home/dev/.zshrc', options), false);
+  assert.equal(agentOwnOrTemp('/home/dev/other-project/src/a.py', options), false);
 });
 
 test('no evidence, no problem: an empty or partial log, and a clean session, give nothing', () => {

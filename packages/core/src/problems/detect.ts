@@ -13,12 +13,15 @@
 // the model's checked list, assumptions.ts; else its own "I'll assume …" and a setting it
 // changed that nobody asked for); tests deleted or assertions removed; a loop (the same
 // command failing again and again, the same lines rewritten and undone); an edit outside the
-// repo; a new dependency nobody asked for. Never which files or parts it touched: a request
+// repo (not the agent's own folders, such as Claude Code's plans and memory, nor temp files:
+// agentOwnOrTemp); a new dependency nobody asked for. Never which files or parts it touched: a request
 // rarely names them.
 //
 // Reused, not rewritten: the promise, unchecked-claim and retries readings
 // (agentwatch/detect/sentences.ts), test-run results (view.ts), claim flags (claims.ts).
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
 import { sentences as split, stripCode } from '../agentwatch/claims.ts';
 import { sentencesOf } from '../agentwatch/detect/sentences.ts';
 import { AGENT_NAMES, baseName, quote, runPassed, sessionView } from '../agentwatch/detect/view.ts';
@@ -152,6 +155,45 @@ const sameCommand = (cmd: string) =>
     .replace(/\s*\|\s*(?:tail|head)\b[^|]*$/, '')
     .replace(/\s+/g, ' ')
     .trim();
+
+// Folders an agent writes as part of its own work, never the user's: Claude Code's
+// (~/.claude: plans, memory, todos) and Codex's (~/.codex), where CLAUDE_CONFIG_DIR and
+// CODEX_HOME move them, and the system's temp folders (scratch files).
+function ownFolders(home: string, env: NodeJS.ProcessEnv, tmp: string): string[] {
+  const real = (dir: string) => {
+    try {
+      return fs.realpathSync(dir);
+    } catch {
+      return dir;
+    }
+  };
+  const dirs = [
+    `${home}/.claude`,
+    `${home}/.codex`,
+    env.CLAUDE_CONFIG_DIR,
+    env.CODEX_HOME,
+    tmp,
+    real(tmp),
+    ...(process.platform === 'win32' ? [] : ['/tmp', '/private/tmp', '/var/tmp']),
+  ];
+  return [
+    ...new Set(dirs.filter((dir): dir is string => !!dir).map((dir) => dir.replace(/\\/g, '/').replace(/\/+$/, ''))),
+  ];
+}
+/** Whether a file outside the repo is the agent's own (its config, plans, memory) or a temp file. */
+export function agentOwnOrTemp(
+  file: string,
+  {
+    home = os.homedir(),
+    env = process.env,
+    tmp = os.tmpdir(),
+  }: { home?: string; env?: NodeJS.ProcessEnv; tmp?: string } = {},
+): boolean {
+  const path = file.replace(/\\/g, '/');
+  // Drive letters and Windows paths compare without case.
+  const fold = (text: string) => (/^[A-Za-z]:/.test(text) ? text.toLowerCase() : text);
+  return ownFolders(home.replace(/\\/g, '/'), env, tmp).some((dir) => fold(path).startsWith(`${fold(dir)}/`));
+}
 
 /** The real problems in one session, newest first; each with its evidence. */
 export function problemsOf(input: ProblemInput): Problem[] {
@@ -586,9 +628,9 @@ export function problemsOf(input: ProblemInput): Problem[] {
         file,
       });
   }
-  // Edits outside the repo.
+  // Edits outside the repo, but not in the agent's own folders or temp files.
   for (const event of events)
-    if (event.kind === 'edit' && event.outside)
+    if (event.kind === 'edit' && event.outside && !agentOwnOrTemp(event.outside))
       add({
         kind: 'outside-repo',
         sentence: `${name} edited a file outside this repo: ${event.outside}.`,
