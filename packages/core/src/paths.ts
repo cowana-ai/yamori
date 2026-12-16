@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 declare const YAMORI_BUNDLE_ASSETS: string | undefined;
 
 // Core's own version. A test keeps it equal to package.json.
-export const VERSION = '0.3.7';
+export const VERSION = '0.3.8';
 
 let assets: string | undefined;
 let client: string | undefined;
