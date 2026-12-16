@@ -15,6 +15,7 @@ export type ErrorCode =
   | 'too_large'
   | 'schema_too_new'
   | 'busy'
+  | 'restart_needed'
   | 'secrets_unavailable';
 
 const CODES: readonly ErrorCode[] = [
@@ -31,6 +32,7 @@ const CODES: readonly ErrorCode[] = [
   'too_large',
   'schema_too_new',
   'busy',
+  'restart_needed',
   'secrets_unavailable',
 ];
 
