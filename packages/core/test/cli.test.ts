@@ -125,6 +125,12 @@ test('usage: --version, --help, no command, unknown commands and bad flags', () 
     assert.equal(cli(home, ['stages', 'generate']).code, 2, '--entry is required');
     assert.equal(cli(home, ['serve', '--theme', 'pink']).code, 2);
     assert.equal(cli(home, ['serve', '--port', '0']).code, 2);
+    // The map reads this folder's agent logs unless told not to.
+    for (const command of ['serve', 'open'])
+      assert.match(
+        cli(home, [command, '--help']).stdout,
+        /--no-agents\s+don't read this folder's Claude Code and Codex logs/i,
+      );
     assert.deepEqual(parseEntry('src/main.py:run_agent'), { file: 'src/main.py', symbol: 'run_agent' });
     assert.deepEqual(parseEntry('main.py'), { file: 'main.py' });
     assert.deepEqual(parseEntry('C:\\repo\\main.py'), { file: 'C:\\repo\\main.py' });

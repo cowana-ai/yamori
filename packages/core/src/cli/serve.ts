@@ -13,6 +13,8 @@ export interface ServeOptions {
   editor?: string;
   // Open the map in the browser once it is ready (or the one already served).
   open?: boolean;
+  // false (--no-agents): leave this folder's Claude Code and Codex logs unread.
+  agents?: boolean;
 }
 
 export async function serveCommand(
@@ -39,6 +41,7 @@ export async function serveCommand(
     ...(options.theme ? ['--theme', options.theme] : []),
     ...(options.editor ? ['--editor', options.editor] : []),
     ...(options.open ? ['--open'] : []),
+    ...(options.agents === false ? ['--no-agents'] : []),
   ];
   return new Promise((resolve) => {
     // The channel closes when this process ends however it ends: the map stops with it.

@@ -20,7 +20,12 @@ export function openInBrowser(url: string, env: NodeJS.ProcessEnv = process.env)
   execFile(command as string, args, { windowsHide: true }, () => {});
 }
 
-export async function openCommand(folder: string | undefined, global: GlobalOptions, io: Io): Promise<number> {
+export async function openCommand(
+  folder: string | undefined,
+  global: GlobalOptions,
+  io: Io,
+  options: { agents?: boolean } = {},
+): Promise<number> {
   const root = await findRoot(folder ?? global.root);
   const host = await runningHost(root);
   if (host) {
@@ -30,5 +35,5 @@ export async function openCommand(folder: string | undefined, global: GlobalOpti
     );
     return EXIT.ok;
   }
-  return serveCommand(root, { open: true }, global, io);
+  return serveCommand(root, { open: true, ...(options.agents === false ? { agents: false } : {}) }, global, io);
 }

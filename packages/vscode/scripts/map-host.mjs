@@ -3,7 +3,7 @@
 // (`yamori serve` in the checkout), or bundled with it into core's npm build as dist/map-host.mjs
 // (core scripts/build-map-host.mjs; `yamori serve` and `yamori open` from npm).
 //
-//   node map-host.mjs [folder] [--port 4820] [--theme dark|light|hc] [--editor code|cursor] [--cache <dir>] [--agents] [--new] [--lazy] [--open]
+//   node map-host.mjs [folder] [--port 4820] [--theme dark|light|hc] [--editor code|cursor] [--cache <dir>] [--no-agents] [--new] [--lazy] [--open]
 // One host per project folder: a second start for a folder already open prints that host's
 // address and exits (--new starts another anyway). --open opens the map in the browser.
 //
@@ -15,9 +15,9 @@
 // agents' plans that arrive while nobody looks wait for the next look, so an unwatched map
 // never calls a model.
 //
-// --agents reads this machine's Claude Code and Codex session logs for the folder (as Turn
-// on does in VS Code; YAMORI_AGENT_LOG_DIR points it at other logs) and shows their work on
-// the map. While its agents panel is open, your Claude Code CLI puts each session in plain words.
+// It reads this machine's Claude Code and Codex session logs for the folder by default (as
+// VS Code does for a trusted folder; YAMORI_AGENT_LOG_DIR points it at other logs) and shows
+// their work on the map; --no-agents leaves them unread. While its agents panel is open, your Claude Code CLI puts each session in plain words.
 //
 // It uses the same data as Yamori in VS Code for that folder: the map in
 // <folder>/.yamori/yamori.db, and pseudocode, notes and plans in VS Code's Yamori cache
@@ -39,16 +39,18 @@ const coreReq = createRequire(path.join(checkout, 'packages/core/package.json'))
 const vsReq = createRequire(path.join(checkout, 'packages/vscode/package.json'));
 
 // --- arguments ---
-const args = { port: 4820, theme: 'dark' };
+// Agents' logs are read unless --no-agents (--agents, the old way to ask, still works).
+const args = { port: 4820, theme: 'dark', agents: true };
 const rest = process.argv.slice(2);
 for (let index = 0; index < rest.length; index++) {
   const arg = rest[index];
   if (arg === '-h' || arg === '--help') {
     console.log(
-      'node map-host.mjs [folder] [--port 4820] [--theme dark|light|hc] [--editor code|cursor] [--cache <dir>] [--agents] [--new]',
+      'node map-host.mjs [folder] [--port 4820] [--theme dark|light|hc] [--editor code|cursor] [--cache <dir>] [--no-agents] [--new]',
     );
     process.exit(0);
   } else if (arg === '--agents') args.agents = true;
+  else if (arg === '--no-agents') args.agents = false;
   else if (arg === '--new') args.new = true;
   else if (arg === '--lazy') args.lazy = true;
   else if (arg === '--open') args.open = true;
@@ -696,8 +698,8 @@ await screen.show(entry).catch((error) => console.error('The map did not open:',
 }
 
 // --- the agents on the map: core's agentwatch/link.ts, as in VS Code ---
-// The timeline and the rules always; with --agents, this repo's agent sessions too (the agent
-// view). The browser opens no terminal and cannot type into a running agent: Send gives the
+// The timeline and the rules always; this repo's agent sessions too (the agent view), unless
+// --no-agents. The browser opens no terminal and cannot type into a running agent: Send gives the
 // command to run (resume) or makes Redo's copy and gives its command; Copy happens in the page;
 // a full diff shows in place.
 {
@@ -727,6 +729,10 @@ await screen.show(entry).catch((error) => console.error('The map did not open:',
     log: (message) => console.error(message),
   });
   if (watch) {
+    // Said once, where the map's own lines go: what is read, and how to stop it.
+    console.log(
+      ink.dim(`Reading Claude Code and Codex logs for ${path.basename(root)} on this machine (--no-agents to stop).`),
+    );
     watch.onEvent((event) => {
       if (event.type !== 'events' || !event.backfill) agents.post();
     });

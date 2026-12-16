@@ -229,6 +229,7 @@ export function buildProgram(streams: Streams, done: (code: number) => void, arg
     .addOption(new Option('--theme <theme>', 'the page colors').choices(['dark', 'light', 'hc']))
     .option('--editor <command>', 'open code links with this editor command, such as code or cursor')
     .option('--open', 'open it in your browser too')
+    .option('--no-agents', "don't read this folder's Claude Code and Codex logs for the map")
     .action(
       action((io, global, folder: string | undefined, options) => serveCommand(folder, options as never, global, io)),
     );
@@ -240,7 +241,12 @@ export function buildProgram(streams: Streams, done: (code: number) => void, arg
     )
     .summary('Open the map in your browser')
     .argument('[folder]', 'the project folder (default: --root, or the project you are in)')
-    .action(action((io, global, folder: string | undefined) => openCommand(folder, global, io)));
+    .option('--no-agents', "don't read this folder's Claude Code and Codex logs for the map (when it starts here)")
+    .action(
+      action((io, global, folder: string | undefined, options) =>
+        openCommand(folder, global, io, options as { agents?: boolean }),
+      ),
+    );
 
   const mcp = program
     .command('mcp')
