@@ -165,11 +165,12 @@ test('Agent settings says where the local agent runs when another Yamori has the
     };
     const local = where => ({ model: 'Qwen3.5-4B (Q4_K_M)', runtime: 'bundled', mode: 'on', ...(where ? { where } : {}), gate: { ok: true },
       defaults: { enabled: false, model: 'qwen3.5-4b' }, models: [{ id: 'qwen3.5-4b', label: 'Qwen3.5-4B (Q4_K_M)', installed: true, size: '3.0 GB' }] });
-    const connections = where => ({ checkedFiles: 4, eligibleFiles: 4, mode: 'active', ...(where ? { where } : {}), onBattery: true, notesSaved: 0 });
+    // Power holds it (core watch/gates.ts powerHold): a battery under 50%.
+    const connections = where => ({ checkedFiles: 4, eligibleFiles: 4, mode: 'active', ...(where ? { where } : {}), powerWait: 'on battery at 42% (runs from 50%)', notesSaved: 0 });
     answer({ local: local('serve'), connections: connections('serve') });
     assert.match(text(panel), /Where it runs.*Running in the browser map/);
     assert.match(text(panel), /while a map of this project is on screen and for 5 minutes after/, 'when it works');
-    assert.match(text(panel), /Canvas note activity.*Running in the browser map · Waiting for AC power/);
+    assert.match(text(panel), /Canvas note activity.*Running in the browser map · Waiting · on battery at 42% \(runs from 50%\)/);
     assert.doesNotMatch(text(panel), /agent’s Yamori session/, 'agents’ sessions run no local agent');
     answer({ local: local('editor'), connections: connections('editor') });
     assert.match(text(panel), /Where it runs.*Running in another editor window/);
@@ -199,13 +200,13 @@ test('Agent settings shows readiness and saves project and local preferences sep
     const status = { pseudocode: { provider: 'claude', quick: 'haiku' }, providers: [
       { id: 'claude', label: 'Claude Code', state: 'ready' }, { id: 'codex', label: 'Codex', state: 'ready' },
       { id: 'cursor', label: 'Cursor', state: 'missing' },
-    ], connections: { checkedFiles: 14, eligibleFiles: 36, mode: 'preview', onBattery: true, notesSaved: 0 },
-    local: { model: 'Qwen3.5-4B (Q4_K_M)', runtime: 'bundled', mode: 'editor', gate: { ok: false, reason: 'battery' },
+    ], connections: { checkedFiles: 14, eligibleFiles: 36, mode: 'preview', powerWait: 'Low Power Mode is on', notesSaved: 0 },
+    local: { model: 'Qwen3.5-4B (Q4_K_M)', runtime: 'bundled', mode: 'editor', gate: { ok: false, reason: 'battery', detail: 'Low Power Mode is on' },
       defaults: { enabled: true, model: 'qwen3.5-4b' }, models: [{ id: 'qwen3.5-4b', label: 'Qwen3.5-4B (Q4_K_M)', installed: true, size: '3.0 GB' }] } };
     ctx.view.receive({ type: 'map/agents', req: request.req, ...status });
     assert.match(text(panel), /Claude Code · Signed in.*Codex · Signed in.*Cursor · CLI unavailable.*Haiku.*CLI default/);
-    assert.match(text(panel), /Qwen3\.5-4B.*Waiting for AC power/);
-    assert.match(text(panel), /Canvas note activity.*Background notes run in the editor.*14 of 36 supported files.*No connection notes saved yet/);
+    assert.match(text(panel), /Qwen3\.5-4B.*Waiting · Low Power Mode is on/);
+    assert.match(text(panel), /Canvas note activity.*Background notes run in the editor · Waiting · Low Power Mode is on.*14 of 36 supported files.*No connection notes saved yet/);
     assert.match(text(panel), /Runs without AI.*Rules and Value flow/);
     const provider = panel.querySelector('#bn-agent-provider');
     provider.value = 'codex';

@@ -2850,20 +2850,26 @@ function createBinsView(env) {
 
   function connectionAgentStatus(progress) {
     const phases = { queued: 'Connection note queued', working: 'Explaining a connection', done: 'Finished checking a connection', skipped: 'Skipped a connection note' };
-    const waiting = { battery: 'Waiting for AC power', memory: 'Waiting for free memory', cpu: 'Waiting for CPU to settle', load: 'Waiting for system load to drop' };
+    // Power holds it (core watch/gates.ts powerHold): Low Power Mode, or a battery under 50%.
+    const power = progress?.powerWait ? powerWords(progress.powerWait) : '';
+    const waiting = { battery: power || 'Waiting for power', memory: 'Waiting for free memory', cpu: 'Waiting for CPU to settle', load: 'Waiting for system load to drop' };
     if (!progress) return 'Status unavailable';
-    if (progress.mode === 'preview') return 'Background notes run in the editor' + (progress.onBattery ? ' · Mac is on battery' : '');
+    if (progress.mode === 'preview') return 'Background notes run in the editor' + (power ? ' · ' + power : '');
     if (progress.mode === 'off') return 'Background watcher is off';
     if (progress.mode === 'restricted') return 'Workspace trust required';
     if (progress.mode === 'lite') return 'Local model unavailable';
     if (progress.mode === 'inactive') return 'Background watcher is not running';
     const away = elsewhere(progress.where);
     const phase = progress.activity;
-    if (away && !phase) return away + (progress.onBattery ? ' · ' + waiting.battery : '');
+    if (away && !phase) return away + (power ? ' · ' + power : '');
     if (phase?.state === 'deferred') return waiting[phase.reason] || 'Waiting for system resources';
     if (phase?.state === 'working') return phases.working + (phase.file ? ' · ' + phase.file : '');
-    if (progress.onBattery) return waiting.battery;
+    if (power) return power;
     return phases[phase?.state] || 'Waiting for idle work';
+  }
+  // The gate's power detail as a status: "Waiting · on battery at 42% (runs from 50%)".
+  function powerWords(detail) {
+    return detail === 'on battery' ? 'Waiting for AC power' : 'Waiting · ' + detail;
   }
 
   function connectionNoteStatus(progress) {
@@ -4640,7 +4646,7 @@ function createBinsView(env) {
     const availability = local && { off: 'Watcher off', restricted: 'Workspace trust required', editor: 'Watcher runs in the editor', inactive: 'Watcher inactive' }[local.mode];
     const gate = local?.gate;
     const readinessNote = local?.runtime === 'lite' ? 'Local model not set up. Run Yamori: Set Up On-Device Model, or yamori watch setup.'
-      : gate?.reason === 'battery' ? 'Waiting for AC power' : gate?.ok === false ? 'Waiting · ' + gate.detail : gate?.ok ? 'Ready when needed' : undefined;
+      : gate?.reason === 'battery' ? powerWords(gate.detail || 'on battery') : gate?.ok === false ? 'Waiting · ' + gate.detail : gate?.ok ? 'Ready when needed' : undefined;
     const localOptions = (local?.models || []).map(item => [item.id, item.label + ' · ' + item.size + (item.installed ? '' : ' · Setup may be needed')]);
     if (localDraft && !localOptions.some(([id]) => id === localDraft.model)) localOptions.unshift([localDraft.model, localDraft.model]);
     const watcherToggle = h('input', { type: 'checkbox', id: 'bn-agent-enabled', disabled: locked, 'aria-describedby': 'bn-agent-enabled-hint', data: { agentSetting: '1' } });

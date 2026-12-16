@@ -7,7 +7,14 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { availableMemory, checkGates, darwinAvailable, type GateProbe } from '../src/watch/gates.ts';
+import {
+  availableMemory,
+  checkGates,
+  darwinAvailable,
+  type GateProbe,
+  powerGate,
+  powerHold,
+} from '../src/watch/gates.ts';
 import { type CatalogModel, ChecksumError, downloadModel, installedModel, MODELS } from '../src/watch/models.ts';
 import { chatFor, fallbackFor } from '../src/watch/queue.ts';
 import { detectRuntime, isLoopback, LocalServer } from '../src/watch/runtime.ts';
@@ -280,6 +287,33 @@ test('busy or on battery: the server is not started and the work is deferred', a
   // Unknown power (a desktop) counts as AC; Windows has no load average.
   assert.equal((await checkGates(probe({ onAC: async () => undefined }))).ok, true);
   assert.equal((await checkGates(probe({ platform: 'win32', loadavg: () => [99] }))).ok, true);
+});
+
+test('on battery the agent runs at 50% or more; Low Power Mode or a lower or unknown charge holds it', async () => {
+  // At 94% on battery it used to wait for AC power all the same.
+  assert.equal(powerHold({ ac: false, percent: 94, lowPower: false }), undefined);
+  assert.equal(powerHold({ ac: false, percent: 50 }), undefined);
+  assert.deepEqual(powerHold({ ac: false, percent: 42 }), {
+    ok: false,
+    reason: 'battery',
+    detail: 'on battery at 42% (runs from 50%)',
+  });
+  assert.deepEqual(powerHold({ ac: false }), { ok: false, reason: 'battery', detail: 'on battery' }, 'no charge read');
+  assert.equal(powerHold({ ac: false, percent: 94, lowPower: true })?.detail, 'Low Power Mode is on');
+  assert.equal(powerHold({ ac: true, lowPower: true })?.detail, 'Low Power Mode is on', 'on AC too');
+  assert.equal(powerHold({ ac: true }), undefined);
+  assert.equal(powerHold({}), undefined, 'a desktop that cannot tell');
+  assert.equal(powerHold({ ac: false, percent: 70 }, 0.8)?.detail, 'on battery at 70% (runs from 80%)');
+  // The whole gate: a probe with the power state, then the machine's other checks.
+  const battery = (power: { ac?: boolean; percent?: number; lowPower?: boolean }) =>
+    probe({ power: async () => power, onAC: async () => power.ac });
+  assert.equal((await checkGates(battery({ ac: false, percent: 94 }))).ok, true);
+  assert.equal((await checkGates(battery({ ac: false, percent: 20 }))).reason, 'battery');
+  assert.equal((await checkGates(battery({ ac: true, lowPower: true }))).detail, 'Low Power Mode is on');
+  const busy = { ...battery({ ac: false, percent: 94 }), cpu: async () => 0.9 };
+  assert.equal((await checkGates(busy)).reason, 'cpu', 'on battery at 94%, the other checks still apply');
+  // A probe with no power state: onAC alone, as before.
+  assert.equal((await powerGate(probe({ onAC: async () => false })))?.detail, 'on battery');
 });
 
 // vm_stat on a 16 GB Mac in normal use: about 4 GB in free, inactive, purgeable and
