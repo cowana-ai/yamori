@@ -58,15 +58,37 @@ function localClient(base: string, signal: AbortSignal | undefined, fetchLocal: 
       throw new ModelError('server', 'The local model server returned an unreadable response.');
     }
     const text = await response.text().catch(() => '');
+    const why = serverReason(text);
     throw new ModelError(
-      response.status === 400 && /tool/i.test(text) ? 'no-tools' : 'server',
-      `The local model server could not complete the request (HTTP ${response.status}).`,
+      response.status === 400 && CONTEXT_FULL.test(text)
+        ? 'context'
+        : response.status === 400 && /tool/i.test(text)
+          ? 'no-tools'
+          : 'server',
+      `The local model server could not complete the request (HTTP ${response.status}${why ? `: ${why}` : ''}).`,
     );
   };
 }
 
+// llama-server: "exceed_context_size_error … exceeds the available context size"; others say
+// "context length" or "too many tokens".
+const CONTEXT_FULL = /exceed_context_size|context size|context length|context window|too many tokens/i;
+
+// The server's own words for a failed request, short: {"error":{"message":…}}, {"error":…} or text.
+export function serverReason(text: string): string {
+  let reason = text;
+  try {
+    const body = JSON.parse(text);
+    const error = body?.error ?? body;
+    reason = typeof error === 'string' ? error : typeof error?.message === 'string' ? error.message : text;
+  } catch {}
+  reason = reason.replace(/\s+/g, ' ').trim();
+  return reason.length > 200 ? `${reason.slice(0, 199)}…` : reason;
+}
+
 export class ModelError extends Error {
-  readonly kind: 'timeout' | 'server' | 'no-tools' | 'empty';
+  // context: the request did not fit the server's context.
+  readonly kind: 'timeout' | 'server' | 'no-tools' | 'empty' | 'context';
   constructor(kind: ModelError['kind'], message: string) {
     super(message);
     this.kind = kind;

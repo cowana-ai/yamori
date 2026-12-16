@@ -240,12 +240,20 @@ test('on battery the item waits for the gate; nothing is written', { skip }, asy
 });
 
 test('answers that are not everyday words fail; after three the draft stays and waits a day', { skip }, async () => {
-  const bad = ['{"what": "record_attempt(step)"}', '{"what": "Logs"}', '{"what": "Calls recordAttempt on the step"}'];
+  // Each loop attempt also gets one forced answer: five answers in three attempts.
+  const bad = [
+    '{"what": "record_attempt(step)"}',
+    '{"what": "Logs"}',
+    '{"what": "Calls recordAttempt on the step"}',
+    '{"what": "write_line(attempt)"}',
+    '{"what": "Saves"}',
+  ];
   const { ctx, watcher, requests } = await setup(model(), () => bad.shift() ?? '{"what":"x"}');
   try {
     assert.equal((await watcher.idleWork())?.kind, 'step');
     await watcher.queue.idle();
-    assert.equal(requests.length, 3);
+    assert.equal(requests.length, 5);
+    assert.equal(bad.length, 0, 'every answer was asked for, never a sixth');
     assert.equal(stepText(ctx, 'record_attempt'), 'Record attempt');
     assert.equal(draftedSteps(ctx.db).length, 1, 'still a draft');
     assert.ok(watcher.db.skips().some((entry: any) => entry.kind === 'step'));

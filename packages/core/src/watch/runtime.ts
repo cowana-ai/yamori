@@ -14,6 +14,8 @@ import { managedLlamaServer } from './runtime-install.ts';
 export const OLLAMA_URL = 'http://127.0.0.1:11434';
 export const LLAMA_SERVER_URL = 'http://127.0.0.1:8080';
 export const IDLE_EXIT_MS = 10 * 60 * 1000;
+// The context Yamori starts its own llama-server with, in tokens.
+export const BUNDLED_CONTEXT = 8192;
 
 export type RuntimeKind = 'ollama' | 'llama-server' | 'bundled' | 'lite';
 export interface Runtime {
@@ -274,7 +276,7 @@ export class LocalServer {
       '--port',
       String(port),
       '-c',
-      '8192',
+      String(BUNDLED_CONTEXT),
       ...(this.deps.compact ? ['--parallel', '1', '-ngl', '8', '--mmap', '--no-warmup', '-b', '128', '-ub', '64'] : []),
       '--no-webui',
     ];
