@@ -100,6 +100,7 @@ const REQUESTS = [
   // The parts with the calls between them, and the reader's file (wiring, M2).
   { message: { type: 'map/parts', req: 91 }, answers: ['map/parts'] },
   { message: { type: 'map/asset', req: 92, file: 'main.py' }, answers: ['map/asset'] },
+  { message: { type: 'map/flow', req: 93, q: 'run each step' }, answers: ['map/flow'] },
 ];
 // Until a host has posted nothing new for a moment (what it posts by itself has arrived).
 async function quiet(host, ms = 500) {

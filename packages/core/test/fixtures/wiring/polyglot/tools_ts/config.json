@@ -1,0 +1,4 @@
+{
+  "planner": { "model": "openai/gpt-5.2" },
+  "art": { "model": "openai/gpt-image-1" }
+}

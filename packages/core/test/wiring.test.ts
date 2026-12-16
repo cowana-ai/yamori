@@ -242,3 +242,48 @@ test('the wiring key changes with a config file and stays put otherwise', async 
     fs.rmSync(temp, { recursive: true, force: true });
   }
 });
+
+test('where the code asks a model: the helper that sends it, the model setting it reads, its prompt', async () => {
+  const { wiring, cleanup } = await wire('polyglot', [
+    { id: 'runner', folder: 'runner' },
+    { id: 'py', folder: 'tools_py' },
+    { id: 'ts', folder: 'tools_ts' },
+    { id: 'web', folder: 'web' },
+  ]);
+  try {
+    const at = (symbol: string) => wiring.ai.find((item) => item.site.symbol === symbol);
+    // A config value is a model setting, with its keys.
+    assert.ok(
+      wiring.models.some(
+        (model) => model.key === 'planner.model' && model.value === 'openai/gpt-5.2' && model.source === 'config',
+      ),
+    );
+    // planPictures reads cfg.planner.model and the planner's prompt, and calls the helper.
+    assert.deepEqual(
+      [
+        at('planPictures')?.calls,
+        at('planPictures')?.models.map((model) => model.value),
+        at('planPictures')?.prompts,
+        at('planPictures')?.output,
+      ],
+      [['complete'], ['openai/gpt-5.2'], ['tools_ts/src/plan_prompt.ts'], 'text'],
+    );
+    assert.equal(at('planPictures')?.modelsBy, 'code');
+    // drawOne gets its model passed down: from its caller's helper (artModel → cfg.art.model).
+    assert.deepEqual(
+      [at('drawOne')?.output, at('drawOne')?.models.map((model) => model.value)],
+      ['image', ['openai/gpt-image-1']],
+    );
+    // Listing models is not asking one; the helpers themselves are not call sites.
+    assert.ok(
+      !wiring.ai.some((item) => ['listModels', 'send', 'complete', 'generateImage'].includes(item.site.symbol || '')),
+    );
+    // A Python method call to the client (client.chat): the model only by name, so likely.
+    assert.deepEqual(
+      [at('judge_image')?.models.map((model) => model.value), at('judge_image')?.modelsBy],
+      [['anthropic/claude-judge-1'], 'name'],
+    );
+  } finally {
+    cleanup();
+  }
+});

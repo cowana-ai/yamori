@@ -44,6 +44,7 @@ import { estimateTokens } from '../shared/tokens.ts';
 import { ValueFlow } from './value-flow.ts';
 import { Connections } from './connections.ts';
 import { computeWiring, wiringKey, type Wiring } from './wiring.ts';
+import { flowFor } from './flow.ts';
 import { cachedWalkthrough, parseWalkthrough, validateQuickWalkthrough, walkthroughSchema, walkthroughTask } from './walkthrough.ts';
 import * as branches from './branch.ts';
 import { currentBranch as headOf } from '../timeline/git.ts';
@@ -765,6 +766,14 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
           reply({ part, rev: db.rev(), assets: [...own, ...wired] });
           return;
         }
+        // What happens for a search, as a path across parts with its AI calls and files (flow.ts).
+        case 'flow': {
+          const q = String(value.q || '').slice(0, 200);
+          const focus = typeof value.focusPart === 'string' && typeof value.focusStage === 'string' ? { part: value.focusPart, stage: value.focusStage } : undefined;
+          const flow = q.trim() ? flowFor(q, { db, wiring: await wiringFor(item, db, graph), ...(focus ? { focus } : {}) }) : undefined;
+          reply({ q, rev: db.rev(), ...(flow ? { flow } : {}) });
+          return;
+        }
         // One project file to read in the map (an asset's Markdown, a prompt, a config file),
         // or to open in the editor. Text only, up to 256 KB.
         case 'asset': {
@@ -1073,7 +1082,8 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
   // AI). Made again only when code, config, assets or parts change; kept in the map's
   // meta so the editor, the browser map and agents' servers share one copy.
   async function wiringFor(item: any, db: any, graph: any): Promise<Wiring | undefined> {
-    if (!db || !graph?.files) return undefined;
+    // Not before the project's code is read: a wiring of no files would only be thrown away.
+    if (!db || !graph?.files || !Object.keys(graph.files).length) return undefined;
     const parts = db.workflows().map((workflow: any) => ({ id: workflow.id, folder: workflow.folder || '', files: db.files(workflow.id).map((file: any) => file.path) }));
     if (!parts.length) return undefined;
     // The project's file list, read again at most every few seconds.

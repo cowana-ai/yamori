@@ -24,9 +24,10 @@ function groupBins(items, { soft = 9, hard = 12, level = 'job', noun } = {}) {
   const runs = () => { const out = []; let run; for (const entry of list) { if (kept.has(entry.index)) { run = undefined; continue; } if (!run) out.push(run = []); run.push(entry); } return out; };
   // A run of one stays an item: a group of one says nothing.
   const count = () => kept.size + runs().length;
-  const rank = entry => entry.item.pending ? 0 : entry.item.here ? 1 : entry.item.pinned ? 2 : entry.item.stale ? 3 : 4;
+  // keep: a stop of the process on screen (map/flow), shown by name like the bin you are in.
+  const rank = entry => entry.item.pending ? 0 : entry.item.here || entry.item.keep ? 1 : entry.item.pinned ? 2 : entry.item.stale ? 3 : 4;
   const order = list.slice().sort((a, b) => rank(a) - rank(b) || a.index - b.index);
-  const must = entry => (entry.item.pending || entry.item.here) && kept.size < hard - 1;
+  const must = entry => (entry.item.pending || entry.item.here || entry.item.keep) && kept.size < hard - 1;
   for (const entry of order) {
     kept.add(entry.index);
     if (must(entry)) continue;
@@ -39,7 +40,7 @@ function groupBins(items, { soft = 9, hard = 12, level = 'job', noun } = {}) {
     let best = 0, gap = Infinity;
     for (let i = 0; i + 1 < groupsOf.length; i++) { const d = groupsOf[i + 1][0].index - groupsOf[i].at(-1).index; if (d < gap) { gap = d; best = i; } }
     const from = groupsOf[best][0].index, to = groupsOf[best + 1].at(-1).index;
-    for (const entry of list) if (entry.index > from && entry.index < to && !entry.item.pending && !entry.item.here) kept.delete(entry.index);
+    for (const entry of list) if (entry.index > from && entry.index < to && !entry.item.pending && !entry.item.here && !entry.item.keep) kept.delete(entry.index);
     groupsOf = runs();
   }
   const groups = groupsOf.filter(run => run.length > 1).map(run => {

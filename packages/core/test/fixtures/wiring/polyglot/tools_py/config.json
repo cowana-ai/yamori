@@ -1,0 +1,6 @@
+{
+  "judges": {
+    "image": { "model": "anthropic/claude-judge-1" },
+    "script": { "model": "anthropic/claude-judge-2" }
+  }
+}

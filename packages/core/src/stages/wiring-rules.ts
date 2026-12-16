@@ -116,3 +116,19 @@ export const CONFIG_EXTENSIONS = new Set(['.json', '.yaml', '.yml', '.toml']);
 // Tooling files: never assets, never a source of uses.
 export const TOOLING_FILES =
   /(^|\/)(package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lockb|uv\.lock|poetry\.lock|Cargo\.lock|go\.sum|composer\.lock|tsconfig[^/]*\.json|jsconfig[^/]*\.json|\.eslintrc[^/]*|eslint\.config\.[^/]*|biome\.jsonc?|\.prettierrc[^/]*|renovate\.json|\.?babelrc[^/]*|deno\.lock|turbo\.json|nx\.json|lerna\.json|\.markdownlint[^/]*|CHANGELOG\.md|LICENSE[^/]*|\.github\/.*)$/i;
+
+// ---- AI calls: where code asks a model, without naming any project ----------------------
+// Hosts of model APIs: a file that names one talks to a model.
+export const AI_HOSTS =
+  /(openrouter\.ai|api\.openai\.com|api\.anthropic\.com|api\.x\.ai|generativelanguage\.googleapis\.com|aiplatform\.googleapis\.com|api\.mistral\.ai|api\.groq\.com|api\.together\.(xyz|ai)|api\.deepseek\.com|api\.perplexity\.ai|api\.cohere\.(ai|com)|api\.fireworks\.ai|api\.replicate\.com|bedrock-runtime|openai\.azure\.com|(localhost|127\.0\.0\.1):11434)/i;
+// Model SDKs a file imports or builds a client with.
+export const AI_SDKS =
+  /\b(OpenAI|AsyncOpenAI|AzureOpenAI|Anthropic|AsyncAnthropic|AnthropicVertex|GoogleGenerativeAI|GoogleGenAI|genai\.Client|Groq|AsyncGroq|Mistral|MistralClient|CohereClient|ChatOpenAI|ChatAnthropic|ChatGoogleGenerativeAI|ChatOllama|litellm|ollama\.chat|ollama\.generate|Replicate|InferenceClient)\b|from ["']openai["']|from ["']@anthropic-ai\/sdk["']|^\s*(import|from)\s+(openai|anthropic|google\.genai|google\.generativeai|litellm|ollama|groq|mistralai|cohere)\b/im;
+// Calls that ask a model directly through an SDK.
+export const AI_METHODS =
+  /\.(chat\.completions|completions|responses|messages|images|embeddings|audio\.(speech|transcriptions))\.(create|generate|edit|stream|parse|variations)\s*\(|\.generate_?content(_async)?\s*\(|\.generateContent(Stream)?\s*\(|\bgenerate_?images?\s*\(|\blitellm\.a?completion\s*\(|\.(ainvoke|invoke)\s*\(\s*(\[|messages|prompt)/;
+// Model names: a family, optionally behind a provider ("x-ai/grok-4", "openai/gpt-image-1").
+export const MODEL_NAME =
+  /^(?:[\w.-]+\/)?(gpt-[\w.:-]+|o[1-9](?:-[\w.-]+)?|chatgpt-[\w.-]+|dall-e-[\w.-]+|gpt-image-[\w.-]+|claude-[\w.:-]+|grok-[\w.:-]+|gemini-[\w.:-]+|gemma[\w.:-]*|imagen-[\w.-]+|llama[\w.:-]*|codellama[\w.:-]*|mistral[\w.:-]*|mixtral[\w.:-]*|ministral[\w.:-]*|codestral[\w.:-]*|qwen[\w.:-]*|deepseek[\w.:-]*|command-[\w.:-]+|sonar[\w.:-]*|flux[\w.:-]*|stable-diffusion[\w.:-]*|sdxl[\w.:-]*|whisper[\w.:-]*|text-embedding-[\w.:-]+|embed-[\w.:-]+|phi-?[\d][\w.:-]*|kimi[\w.:-]*|glm-[\w.:-]+)$/i;
+// Model output that is a picture, not text.
+export const IMAGE_MODEL = /image|dall-e|imagen|flux|diffusion|sdxl/i;

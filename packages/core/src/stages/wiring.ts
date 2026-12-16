@@ -10,7 +10,12 @@ import path from 'node:path';
 import project from '../project/graph.cjs';
 import { fileAccess, patternRegExp } from './datafiles.ts';
 import {
+  AI_HOSTS,
+  AI_METHODS,
+  AI_SDKS,
   ASSET_EXTENSIONS,
+  IMAGE_MODEL,
+  MODEL_NAME,
   CASE_ROUTE,
   COMMON_WORDS,
   CONFIG_EXTENSIONS,
@@ -21,7 +26,7 @@ import {
   TOOLING_FILES,
 } from './wiring-rules.ts';
 
-export const WIRING_VERSION = 2;
+export const WIRING_VERSION = 6;
 const posix = path.posix;
 const grammarOf = (file: string): string | undefined => (project.GRAMMAR_FOR as Record<string, string>)[posix.extname(file).toLowerCase()];
 const MAX_TEXT = 400_000;
@@ -70,7 +75,22 @@ export type WireLink = {
 export type AssetKind = 'text' | 'config' | 'prompt' | 'data' | 'runtime';
 export type Asset = { id: string; path?: string; pattern?: string; kind: AssetKind; owner?: string; readers: Site[]; writers: Site[]; users: Site[] };
 export type PartLink = { from: string; to: string; kinds: WireKind[]; names: string[]; count: number; confidence: 'exact' | 'ambiguous'; label: string };
-export type Wiring = { version: number; hash: string; offers: Offer[]; links: WireLink[]; assets: Asset[]; partLinks: PartLink[] };
+// A model the project names, and where its name is set (a config key or a code default).
+export type ModelSetting = { key: string; keys: string[]; value: string; provider?: string; site: Site; source: 'config' | 'code' };
+// A function that asks a model: how (an SDK call, or a call to the project's own model
+// helper), with which settings and prompts, for text or a picture.
+export type AiSite = {
+  site: Site;
+  via: 'sdk' | 'helper';
+  calls: string[];
+  models: ModelSetting[];
+  prompts: string[];
+  output: 'text' | 'image';
+  // code: the function (or a helper it calls) reads these settings; name: matched by names
+  // (judge_image in visual_judge.py and judges.visual), so only likely.
+  modelsBy?: 'code' | 'name';
+};
+export type Wiring = { version: number; hash: string; offers: Offer[]; links: WireLink[]; assets: Asset[]; partLinks: PartLink[]; models: ModelSetting[]; ai: AiSite[] };
 
 // One string seen in a file, with the strings and names around it (the call's arguments,
 // the list it sits in, or the config block it belongs to).
@@ -214,7 +234,25 @@ function decoratedName(node: Syntax): string | undefined {
   }
   return parent?.childForFieldName?.('name')?.text;
 }
-type Found = { rule: OfferRule; name: string; method?: string; line: number; raw?: string };
+type Found = { rule: OfferRule; name: string; method?: string; line: number; raw?: string; handlers?: string[] };
+
+// The functions a registration hands the work to: a function passed by name, or the calls
+// inside a small function passed inline ((args) => run(extra, () => doWork(args))).
+function handlersOf(argsNode: Syntax | null | undefined): string[] {
+  const out: string[] = [];
+  for (const child of argsNode?.namedChildren || []) {
+    if (NAME_TYPES.has(child.type) || child.type === 'member_expression' || child.type === 'attribute') out.push(lastSegment(child.text));
+    else if (/^(arrow_function|function_expression|function|lambda|closure_expression|func_literal)$/.test(child.type) && child.text.length < 2000) {
+      const work = [child];
+      while (work.length) {
+        const item = work.pop() as Syntax;
+        if (/^(call|call_expression)$/.test(item.type)) { const callee = calleeOf(item); if (callee) out.push(callee); }
+        work.push(...item.namedChildren);
+      }
+    }
+  }
+  return [...new Set(out)].filter(name => name.length >= 3);
+}
 function offerOf(rule: OfferRule, callee: string, args: ReturnType<typeof argumentsOf>, decorated: string | undefined): Found | undefined {
   let name = '';
   if (rule.from === 'path') {
@@ -234,6 +272,23 @@ function offerOf(rule: OfferRule, callee: string, args: ReturnType<typeof argume
 }
 
 // ---- One code file -------------------------------------------------------------------
+
+// The keys a value sits under in code: static: { model: '…' } gives [static, model];
+// planner_model: str = "…" gives [planner_model]; Field(default="…") under a name too.
+function keyChain(node: Syntax): string[] {
+  const keys: string[] = [];
+  for (let current = node.parent; current && keys.length < 6; current = current.parent) {
+    if (/^(pair|keyword_argument|element_value_pair)$/.test(current.type)) {
+      const key = current.childForFieldName('key') || current.childForFieldName('name') || current.namedChildren[0];
+      if (key && key !== node) keys.unshift(key.text.replace(/['"]/g, ''));
+    } else if (/^(assignment|variable_declarator|typed_default_parameter|default_parameter|field_declaration|const_spec|property_signature|public_field_definition)$/.test(current.type)) {
+      const key = current.childForFieldName('left') || current.childForFieldName('name') || current.childForFieldName('property');
+      if (key && NAME_TYPES.has(key.type)) keys.unshift(key.text);
+      break;
+    } else if (CALLABLE.test(current.type) && current.type !== 'block') break;
+  }
+  return keys.filter(key => !/^(default|value|Field|z)$/.test(key));
+}
 
 // Whether a node sits inside a function or method (a constant there is not module-level).
 const CALLABLE = /^(function_definition|function_declaration|method_definition|method_declaration|function_item|arrow_function|function_expression|lambda|func_literal|class_body|block)$/;
@@ -255,6 +310,8 @@ async function codeFacts(indexer: InstanceType<typeof project.Indexer>, grammar:
   const offered = new Set<string>();
   // Characters in long string literals (prompts written as code).
   let longText = 0;
+  // Model names written in code, with the keys above them (static: { model: '…' }).
+  const models: { value: string; line: number; keys: string[] }[] = [];
   const prefixes: { start: number; end: number; prefix: string }[] = [];
   const routerPrefix = new Map<string, string>();
   try {
@@ -267,6 +324,7 @@ async function codeFacts(indexer: InstanceType<typeof project.Indexer>, grammar:
         if (node.text.length >= 200) longText += node.text.length;
         const value = node.text.length > MAX_LITERAL + 8 ? '' : literalValue(node.text);
         const bare = node.parent?.type === 'expression_statement' && grammar === 'python';
+        if (MODEL_NAME.test(value)) models.push({ value, line, keys: keyChain(node) });
         if (value && value.length <= MAX_LITERAL && !bare && !isInside(node, IMPORTS) && !isReexport(node) && !isImportCall(node)) {
           const group = groupOf(node);
           const strings: string[] = [], names: string[] = [];
@@ -370,6 +428,10 @@ async function codeFacts(indexer: InstanceType<typeof project.Indexer>, grammar:
               const prefix = routerPrefix.get(receiver);
               if (prefix) found.name = prefix + found.name;
             }
+            if (!isDecorator) {
+              const handlers = handlersOf(argsNode);
+              if (handlers.length) found.handlers = handlers;
+            }
             offers.push({ ...found, line });
           }
           // A class-level route prefix: @Controller('x'), @RequestMapping("/api") on a class.
@@ -396,7 +458,7 @@ async function codeFacts(indexer: InstanceType<typeof project.Indexer>, grammar:
     const prefix = prefixes.filter(item => offer.line > item.start && offer.line <= item.end).pop();
     if (prefix && !offer.name.startsWith(prefix.prefix)) offer.name = prefix.prefix + (offer.name.startsWith('/') ? offer.name : '/' + offer.name);
   }
-  return { offers, mentions, constants, longText, spans };
+  return { offers, mentions, constants, longText, spans, models };
 }
 
 // Strings in a file Yamori does not parse: quoted text, plus whole command lines in scripts.
@@ -410,7 +472,7 @@ function regexFacts(text: string, script: boolean) {
     const group = [...new Set([...quoted, ...words])];
     for (const value of group) mentions.push({ value, line: index + 1, group, names: [], place: 'call' as const });
   });
-  return { offers: [] as Found[], mentions, constants: new Map<string, string>(), longText: 0, spans: [] as { name: string; start: number; end: number }[] };
+  return { offers: [] as Found[], mentions, constants: new Map<string, string>(), longText: 0, spans: [] as { name: string; start: number; end: number }[], models: [] as { value: string; line: number; keys: string[] }[] };
 }
 
 // ---- Config files (YAML, TOML, JSON): every scalar, with its block ------------------
@@ -734,6 +796,26 @@ export async function computeWiring(input: WiringInput): Promise<Wiring> {
   };
   const partOfPath = (rel: string) => (isDir(rel) ? ownerOfDir(rel) : ownerOf(rel));
 
+  // Where a registration's work is done: the handler function it names, the one most like the
+  // offered name (generate_static_set → generateStaticSetTool), in this file or one it imports.
+  const nameWords = (text: string) => text.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+  const handlerSite = (file: string, found: Found): Site | undefined => {
+    if (!found.handlers?.length) return undefined;
+    const wanted = new Set(nameWords(found.name));
+    const ranked = found.handlers.map(name => ({ name, score: nameWords(name).filter(word => wanted.has(word)).length })).sort((a, b) => b.score - a.score);
+    const pick = ranked[0]?.score ? ranked[0] : found.handlers.length === 1 ? ranked[0] : undefined;
+    if (!pick) return undefined;
+    const files = [file, ...(graph.edges || []).filter(edge => edge.from === file).map(edge => edge.to)];
+    for (const candidate of files) {
+      const def = (graph.files[candidate]?.defs || []).find(item => item.name === pick.name && /function|method/.test(item.kind));
+      if (def) return site(candidate, def.start ?? def.line);
+    }
+    // Re-exported through an index: the one function of that name in the same part.
+    const owner = ownerOf(file);
+    const same = Object.entries(graph.files).flatMap(([candidate, record]) => (record.defs || []).filter(item => item.name === pick.name && /function|method/.test(item.kind)).map(def => ({ candidate, def }))).filter(({ candidate }) => ownerOf(candidate) === owner);
+    return same.length === 1 && same[0] ? site(same[0].candidate, same[0].def.start ?? same[0].def.line) : undefined;
+  };
+
   // 1. Facts per file.
   const codeFiles = Object.keys(graph.files).filter(file => !graph.files[file]?.test && !graph.files[file]?.contextFile && grammarOf(file));
   const { configFiles, scriptFiles, manifestFiles, assetFiles } = selectFiles(all);
@@ -742,6 +824,7 @@ export async function computeWiring(input: WiringInput): Promise<Wiring> {
   const constants = new Map<string, Constant[]>();
   const fileConstants = new Map<string, Map<string, string>>();
   const constantSpans = new Map<string, { name: string; start: number; end: number }[]>();
+  const codeModels: { file: string; value: string; line: number; keys: string[] }[] = [];
   const texts = new Map<string, string>();
   const accesses = new Map<string, { mode: 'read' | 'write'; pattern: string; line: number }[]>();
   const literalSpans = new Map<string, number>();
@@ -757,11 +840,12 @@ export async function computeWiring(input: WiringInput): Promise<Wiring> {
     }
     for (const found of facts.offers) {
       const kind = found.rule.kind;
-      offers.push({ kind, name: found.name, site: site(file, found.line), rule: found.rule.id, ...(found.method ? { method: found.method } : {}) });
+      offers.push({ kind, name: found.name, site: handlerSite(file, found) ?? site(file, found.line), rule: found.rule.id, ...(found.method ? { method: found.method } : {}) });
     }
     for (const mention of facts.mentions) mentions.push({ value: mention.value, site: site(file, mention.line), group: mention.group, names: mention.names, source: 'code', place: mention.place });
     fileConstants.set(file, facts.constants);
     if (facts.spans.length) constantSpans.set(file, facts.spans);
+    for (const model of facts.models || []) codeModels.push({ file, ...model });
     texts.set(file, text);
     for (const [name, value] of facts.constants) (constants.get(name) ?? constants.set(name, []).get(name))?.push({ file, value });
     // Read or write, from datafiles' scanner (skipped on huge files: their strings are
@@ -773,7 +857,7 @@ export async function computeWiring(input: WiringInput): Promise<Wiring> {
       /* Data files are extra evidence only. */
     }
     // How much of the file is long text in strings (prompts written as code).
-    if (facts.longText >= 400) literalSpans.set(file, facts.longText / text.length);
+    if (facts.longText >= 300) literalSpans.set(file, facts.longText / text.length);
   }
   for (const file of scriptFiles) {
     const text = await read(file);
@@ -1200,7 +1284,168 @@ export async function computeWiring(input: WiringInput): Promise<Wiring> {
       }
   }
   const assetList = [...assets.values()].filter(asset => asset.readers.length + asset.writers.length + asset.users.length > 0 || asset.kind === 'prompt');
-  // 5. Part to part: one line per pair, with what passes along it.
+  // 5. AI: where code asks a model, with which model settings and prompts.
+  const models: ModelSetting[] = [];
+  const providerOf = (value: string) => (value.includes('/') ? value.split('/')[0] : undefined);
+  for (const [file, scalars] of scalarsOf) {
+    for (const scalar of scalars) {
+      if (!MODEL_NAME.test(scalar.value) || !scalar.path.length) continue;
+      const parent = scalar.path.slice(0, -1).join('.');
+      const provider = scalars.find(other => other.path.join('.') === (parent ? parent + '.' : '') + 'provider')?.value || providerOf(scalar.value);
+      models.push({ key: scalar.path.join('.'), keys: scalar.path, value: scalar.value, ...(provider ? { provider } : {}), site: site(file, scalar.line), source: 'config' });
+    }
+  }
+  for (const model of codeModels) {
+    if (!model.keys.length) continue;
+    models.push({ key: model.keys.join('.'), keys: model.keys, value: model.value, ...(providerOf(model.value) ? { provider: providerOf(model.value) as string } : {}), site: site(model.file, model.line), source: 'code' });
+  }
+  // Files that talk to a model API (a host or an SDK), and their functions others call.
+  const gatewayFiles = new Set([...texts].filter(([, text]) => AI_HOSTS.test(text) || AI_SDKS.test(text)).map(([file]) => file));
+  const defsOf = (file: string) => (graph.files[file]?.defs || []).filter(def => /function|method/.test(def.kind) && def.end && def.start);
+  const bodyOf = (file: string, def: { start?: number; end?: number; line: number }) => (texts.get(file) || '').split('\n').slice((def.start ?? def.line) - 1, def.end ?? def.line).join('\n');
+  // Model helpers: functions of those files that send the request themselves (fetch, an HTTP
+  // client, an SDK call), or call one that does; listing models or prices is not asking one.
+  const NETWORK = /\bfetch\s*\(|\.(post|request|stream)\s*\(|urlopen|httpx\.|requests\.(get|post)|axios|undici|https?\.request\s*\(|aiohttp|\.send\s*\(\s*request/;
+  const NOT_ASKING = /^(list|get|fetch|load|refresh)?_?models?$|list_?models|default_?model|price|cost|usage|health|ping|key|header|token|url|retry|backoff|sleep|log/i;
+  const helpers = new Map<string, Set<string>>();
+  for (const file of gatewayFiles) {
+    // Every function of the file, arrow functions kept in constants included (const post = () => …).
+    const defs = (graph.files[file]?.defs || []).filter(def => def.end && def.start && (/function|method/.test(def.kind) || (def.kind === 'constant' && /=>|\bfunction\b|\blambda\b/.test(bodyOf(file, def).split('\n')[0] || ''))));
+    const sending = new Set(defs.filter(def => NETWORK.test(bodyOf(file, def)) || AI_METHODS.test(bodyOf(file, def))).map(def => def.name));
+    for (let grew = true; grew; ) {
+      grew = false;
+      for (const def of defs) if (!sending.has(def.name) && [...sending].some(name => new RegExp(`(^|[^\\w$])${name}\\s*\\(`).test(bodyOf(file, def)))) { sending.add(def.name); grew = true; }
+    }
+    const asking = [...sending].filter(name => name.length >= 4 && !COMMON_WORDS.has(name.toLowerCase()) && !NOT_ASKING.test(name) && !name.startsWith('_') && !/^(constructor|__init__|toString|toJSON|send|call|post|request)$/.test(name));
+    if (asking.length) helpers.set(file, new Set(asking));
+  }
+  const CORE_KEY = /^(model|models|id|name|provider|slug)$/;
+  // Keys that say nothing about which model on their own.
+  const GENERIC_KEY = /^(settings|setting|config|cfg|conf|options|opts|params|llm|ai|default|defaults|env|self|this)$/i;
+  const coreOf = (keys: string[]) => keys.filter(key => !CORE_KEY.test(key));
+  // The settings a body reads: cfg.staticSet.planner.model matches staticSet.planner.model.
+  const settingsIn = (body: string, part?: string): ModelSetting[] => {
+    const found: ModelSetting[] = [];
+    for (const match of body.matchAll(/[A-Za-z_$][\w$]*(?:\(\))?(?:\??\.[A-Za-z_$][\w$]*){1,6}/g)) {
+      const chain = coreOf(match[0].replace(/\(\)|\?/g, '').split('.').slice(1));
+      if (!chain.length) continue;
+      for (const setting of models) {
+        if (part && setting.site.part && setting.site.part !== part) continue;
+        const core = coreOf(setting.keys);
+        if (core.length && core.some(key => !GENERIC_KEY.test(key)) && core.length <= chain.length && core.every((key, index) => chain[chain.length - core.length + index] === key) && !found.includes(setting)) found.push(setting);
+      }
+    }
+    // A config value overrides the code default it shares keys with.
+    return found.filter(setting => setting.source === 'config' || !found.some(other => other.source === 'config' && other.key === setting.key));
+  };
+  // Prompts a body uses: names exported by a prompt kept as code, or files it was found reading.
+  const promptNames = new Map<string, string>();
+  const PROMPT_NAME = /prompt|system|instruction|template|persona|rubric|skill/i;
+  for (const asset of assetList) if (asset.kind === 'prompt' && asset.path && PROMPT_NAME.test(asset.path)) for (const def of graph.files[asset.path]?.defs || []) if (def.name.length >= 4) promptNames.set(def.name, asset.path);
+  const callsName = (body: string, name: string) => new RegExp(`(^|[^\\w$])${name.replace(/\$/g, '\\$')}\\s*\\(`).test(body);
+  const findSites = (): AiSite[] => {
+  const ai: AiSite[] = [];
+  for (const [file] of texts) {
+    // The model helpers this file can reach: its own file's, and the files it imports.
+    const reachable = [...(helpers.get(file) || []), ...(graph.edges || []).filter(edge => edge.from === file && helpers.has(edge.to)).flatMap(edge => [...(helpers.get(edge.to) || [])])];
+    const defs = defsOf(file);
+    for (const def of defs) {
+      if (helpers.get(file)?.has(def.name)) continue;
+      const body = bodyOf(file, def);
+      const sdk = AI_METHODS.test(body);
+      // A helper called by name, or as a method (llm.complete(…), self.client.generate_image(…)).
+      const calls = [...new Set(reachable.filter(name => name !== def.name && callsName(body, name)))];
+      if (!sdk && !calls.length) continue;
+      const output: 'text' | 'image' = calls.some(name => IMAGE_MODEL.test(name)) || /\.images\./.test(body) ? 'image' : 'text';
+      // Settings read here or in a helper of this file it calls (staticModelOpts()); when none,
+      // in the functions of this file that call this one (the model is passed down).
+      // The bodies of this file's functions a body calls, followed three calls deep
+      // (createStaticWork → staticModelOpts → readStaticDefault → static.model).
+      const helperBodies = (names: string[]) => {
+        const seen = new Set<string>(), out: string[] = [];
+        let next = names;
+        for (let depth = 0; depth < 3 && next.length && out.length < 16; depth++) {
+          const found: string[] = [];
+          for (const name of next) {
+            if (seen.has(name)) continue;
+            seen.add(name);
+            const other = defs.find(item => item.name === name);
+            if (!other) continue;
+            const text = bodyOf(file, other);
+            out.push(text);
+            found.push(...defs.map(item => item.name).filter(callee => callee !== name && !seen.has(callee) && callsName(text, callee)));
+          }
+          next = found;
+        }
+        return out;
+      };
+      const part = ownerOf(file);
+      // Settings this body reads itself, else the ones its helpers read.
+      let used = settingsIn(body, part);
+      if (!used.length) used = [...new Set(helperBodies(defs.map(item => item.name).filter(name => name !== def.name && callsName(body, name))).flatMap(text => settingsIn(text, part)))];
+      if (!used.length) {
+        // The model is passed down: look in the callers, then their callers (same file, not
+        // the functions this one is nested in).
+        const encloses = (item: { start?: number; end?: number }) => (item.start ?? 0) <= (def.start ?? 0) && (item.end ?? 0) >= (def.end ?? 0);
+        let level = [def.name];
+        const visited = new Set(level);
+        for (let depth = 0; depth < 2 && !used.length && level.length; depth++) {
+          const callers = defs.filter(item => !visited.has(item.name) && !encloses(item) && level.some(name => callsName(bodyOf(file, item), name)));
+          for (const caller of callers) visited.add(caller.name);
+          const around = callers.slice(0, 8).flatMap(caller => { const text = bodyOf(file, caller); return [text, ...helperBodies(defs.map(item => item.name).filter(name => name !== caller.name && callsName(text, name)))]; });
+          used = [...new Set(around.flatMap(text => settingsIn(text, part)))];
+          level = callers.map(caller => caller.name);
+        }
+      }
+      // Still none: the part's model settings whose names match this function's (a quoted key
+      // in the body, or the function's and file's words), marked as only likely.
+      let modelsBy: 'code' | 'name' | undefined = used.length ? 'code' : undefined;
+      if (!used.length) {
+        const words = (text: string) => text.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase().split(/[^a-z0-9]+/).filter(word => word.length >= 3);
+        const quoted = new Set([...body.matchAll(/["'`]([A-Za-z][\w-]{2,40})["'`]/g)].map(match => (match[1] || '').toLowerCase()));
+        const mine = new Set([...words(def.name), ...words(posix.basename(file).replace(/\.[^.]+$/, ''))]);
+        const near = (a: string, b: string) => a === b || (a.length >= 4 && b.length >= 4 && (a.startsWith(b.slice(0, Math.max(4, b.length - 3))) || b.startsWith(a.slice(0, Math.max(4, a.length - 3)))));
+        const candidates = models.filter(setting => setting.site.part === part && coreOf(setting.keys).length);
+        const byQuote = candidates.filter(setting => quoted.has((coreOf(setting.keys).at(-1) || '').toLowerCase()));
+        if (byQuote.length && byQuote.length <= 2) used = byQuote;
+        else {
+          const scored = candidates.map(setting => {
+            const last = words(coreOf(setting.keys).at(-1) || '');
+            const hits = last.filter(word => [...mine].some(own => near(own, word))).length;
+            return { setting, score: hits && hits === last.length ? hits : 0 };
+          }).filter(item => item.score > 0);
+          const best = Math.max(0, ...scored.map(item => item.score));
+          const top = scored.filter(item => item.score === best).map(item => item.setting);
+          if (top.length && top.length <= 2) used = top;
+        }
+        if (used.length) modelsBy = 'name';
+      }
+      // A picture call keeps the picture models; a text call the others, when both were found.
+      const fitting = used.filter(setting => (output === 'image') === IMAGE_MODEL.test(setting.value));
+      if (fitting.length) used = fitting;
+      const prompts = [...new Set([...promptNames].filter(([name]) => new RegExp(`\\b${name}\\b`).test(body)).map(([, path]) => path))];
+      for (const asset of assetList) if (asset.path && asset.kind !== 'runtime' && [...asset.users, ...asset.readers].some(user => user.file === file && user.symbol === def.name) && /prompt|\.md$|\.txt$|\.j2$|\.jinja$/i.test(asset.path) && !prompts.includes(asset.path)) prompts.push(asset.path);
+      ai.push({ site: site(file, def.start ?? def.line), via: sdk ? 'sdk' : 'helper', calls: sdk ? ['model API'] : calls, models: used, ...(modelsBy && used.length ? { modelsBy } : {}), prompts, output: output === 'text' && used.length > 0 && used.every(setting => IMAGE_MODEL.test(setting.value)) ? 'image' : output });
+    }
+  }
+  // A function that only wraps the calls of functions nested in it (a factory) is not one.
+  return ai.filter(outer => !ai.some(inner => inner !== outer && inner.site.file === outer.site.file && inner.site.line > outer.site.line && (defsOf(outer.site.file).find(def => def.name === outer.site.symbol)?.end ?? 0) >= inner.site.line));
+  };
+  let ai = findSites();
+  // A short wrapper other files call to ask a model (ask_json around client.chat) is a model
+  // helper too: the functions calling it are where the asking happens.
+  const wrappers = ai.filter(item => {
+    const def = defsOf(item.site.file).find(entry => entry.name === item.site.symbol);
+    if (!def || (def.end ?? 0) - (def.start ?? 0) > 80 || !item.site.symbol || item.site.symbol.length < 4) return false;
+    const users = (graph.edges || []).filter(edge => edge.to === item.site.file && callsName(texts.get(edge.from) || '', item.site.symbol as string));
+    return new Set(users.map(edge => edge.from)).size >= 2;
+  });
+  if (wrappers.length) {
+    for (const item of wrappers) (helpers.get(item.site.file) ?? helpers.set(item.site.file, new Set()).get(item.site.file))?.add(item.site.symbol as string);
+    ai = findSites();
+  }
+
+  // 6. Part to part: one line per pair, with what passes along it.
   const pairs = new Map<string, PartLink>();
   for (const link of links) {
     const targets = link.candidates ?? (link.to.part ? [link.to.part] : []);
@@ -1227,7 +1472,7 @@ export async function computeWiring(input: WiringInput): Promise<Wiring> {
   });
 
   const hash = wiringHash(input, [...configFiles, ...scriptFiles, ...manifestFiles, ...assetFiles]);
-  return { version: WIRING_VERSION, hash, offers, links, assets: assetList, partLinks };
+  return { version: WIRING_VERSION, hash, offers, links, assets: assetList, partLinks, models, ai };
 }
 
 // The files wiring reads besides code: config, scripts, manifests and assets.

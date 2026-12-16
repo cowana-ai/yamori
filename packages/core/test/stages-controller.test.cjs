@@ -1502,3 +1502,21 @@ test('map/asset reads one project file for the reader, refuses others, and opens
     assert.ok(JSON.parse(ctx.item.db.meta('wiring')).hash, 'kept in the map\'s meta');
   } finally { ctx.cleanup(); }
 });
+
+test('map/flow answers a search with a path across parts, or nothing when nothing matches', { skip }, async () => {
+  const ctx = await setup();
+  try {
+    await ctx.send({ type: 'buildSystem' });
+    ctx.settings['map.bins'] = true;
+    const part = ctx.item.db.workflows()[0].id;
+    const step = ctx.item.db.steps(part).find(row => row.what) || ctx.item.db.steps(part)[0];
+    const q = String(step.what || step.symbol).split(/\s+/).slice(0, 3).join(' ');
+    await ctx.send({ type: 'map/flow', req: 71, q });
+    const last = () => ctx.posted.findLast(message => message.type === 'map/flow');
+    assert.equal(last().req, 71);
+    assert.equal(last().q, q);
+    assert.ok(last().flow?.hops?.some(hop => hop.role === 'here' && hop.part === part), JSON.stringify(last().flow?.hops));
+    await ctx.send({ type: 'map/flow', req: 72, q: 'zebra quartz' });
+    assert.deepEqual([last().req, last().flow], [72, undefined]);
+  } finally { ctx.cleanup(); }
+});

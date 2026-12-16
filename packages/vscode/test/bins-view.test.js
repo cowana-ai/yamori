@@ -102,6 +102,13 @@ test('B2 groupBins: over the cap, the earliest stay and a run becomes one group,
   assert.equal(out.groups[0].title, 'Stages 9–15'); assert.equal(out.groups[0].members.length, 7);
   assert.deepEqual(out.visible.slice(0, 8).map(item => item.key), stagesN(8).map(item => item.key));
 });
+test('B2 groupBins: a stop of a process on screen (keep) stays out of the groups, without counting as "here"', () => {
+  const items = stagesN(15); items[11].keep = true; items[13].keep = true;
+  const out = groupBins(items, { soft: 9, hard: 12, level: 'job' });
+  const keys = out.visible.map(item => item.key);
+  assert.ok(keys.includes('stage:s11') && keys.includes('stage:s13'), 'both stops shown by name');
+  assert.ok(out.groups.every(group => !group.here), 'a group of the others is not "here"');
+});
 test('B2 groupBins: pending and here stay first-class, groups roll their marks up, ids are stable', () => {
   const items = stagesN(15); items[12].pending = 2; items[10].here = true; items[13].stale = true;
   const out = groupBins(items, { soft: 9, hard: 12, level: 'job' });
@@ -1218,6 +1225,57 @@ test('a file the code names opens in the docked reader: Markdown as Markdown, th
     ctx.shell().dispatch('keydown', { key: 'Escape', target: panel });
     assert.equal(panel.hidden, true, 'Esc closes it');
     assert.ok(!ctx.root.querySelector('.bn-mapwrap').className.includes('bn-br-docked'), 'and the map takes the room back');
+  } finally { ctx.done(); }
+});
+
+test('a search shows how it runs: a Process result first, then a docked panel with the stops, their AI calls and files, numbered on the map', async () => {
+  const ctx = await binsMap(3);
+  const shell = () => ctx.root.querySelector('.st-bins');
+  try {
+    const flow = { q: 'images', words: ['imag'], score: 160, ai: 2, alternatives: [{ part: 'j0', partName: 'Job 0', stage: 'j0s2', stageName: 'Stage 2', score: 90 }], hops: [
+      { part: 'j0', partName: 'Job 0', stage: 'j0s1', stageName: 'Stage 1', role: 'start', matched: [], ai: [], reads: [], writes: [] },
+      { part: 'j1', partName: 'Job 1', stage: 'j1s3', stageName: 'Stage 3', role: 'here', matched: ['Draws'], via: { kind: 'tool', label: 'calls tool make_set', names: ['make_set'], from: { file: 'a.py', line: 1 }, to: { file: 'b.ts', line: 2 } },
+        ai: [{ step: 'Sends a prompt to the image model', file: 'b.ts', line: 21, symbol: 'drawOne', output: 'image', models: [{ value: 'openai/gpt-image-1', key: 'art.model', file: 'b/config.json', line: 3, source: 'config' }], prompts: [] },
+          { step: 'Plans a prompt for each part', file: 'b.ts', line: 11, symbol: 'planSet', output: 'text', models: [{ value: 'openai/gpt-5.2', key: 'planner.model', file: 'b/config.json', line: 2, source: 'config' }], prompts: ['b/plan_prompt.ts'] }],
+        reads: ['style/visuals.md', 'structure.md'], writes: [] },
+      { part: 'j2', partName: 'Job 2', stage: 'j2s0', stageName: 'Stage 0', role: 'related', shares: ['style/visuals.md', 'style/rubric.yaml'], matched: [],
+        ai: [{ step: 'Judges one image', file: 'c.py', line: 5, symbol: 'judge_image', output: 'text', models: [{ value: 'm-judge', key: 'judges.image.model', file: 'c/config.json', line: 4, source: 'config' }], likely: true, prompts: ['c/judge-image.md'] }],
+        reads: [], writes: [] }] };
+    const search = ctx.root.querySelector('#st-map-search');
+    search.value = 'images';
+    search.dispatch('input');
+    await until(() => ctx.posts.some(post => post.type === 'map/flow' && post.q === 'images'));
+    const asked = ctx.posts.filter(post => post.type === 'map/flow').at(-1);
+    ctx.view.receive({ type: 'map/flow', req: asked.req, q: 'images', rev: 1, flow });
+    const first = ctx.root.querySelector('#bn-map-result-0');
+    assert.match(text(first), /^Process.*How “images” runs: Job 0 → Job 1 · Stage 3/, 'the Process result comes first');
+    assert.match(text(first), /3 stops · 2 AI calls/);
+    search.dispatch('keydown', { key: 'Enter' });
+    await until(() => ctx.root.querySelector('#bn-flow-panel')?.hidden === false);
+    const panel = ctx.root.querySelector('#bn-flow-panel');
+    assert.ok(ctx.root.querySelector('.bn-mapwrap').className.includes('bn-br-docked'), 'docked like Compare');
+    // AI on this path at a glance: each call with its model and where that is set, and the prompt.
+    const glance = text(panel.querySelector('.bn-flow-glance'));
+    assert.match(glance, /AI · picture.*Job 1: Sends a prompt to the image model.*openai\/gpt-image-1.*art\.model/);
+    assert.match(glance, /openai\/gpt-5\.2.*planner\.model.*Prompt.*plan_prompt\.ts/);
+    assert.match(glance, /m-judge.*judges\.image\.model.*likely/, 'matched by name: only likely');
+    const stops = panel.querySelectorAll('.bn-flow-stop');
+    assert.deepEqual(stops.map(stop => text(stop.querySelector('.bn-kicker'))), ['Starts here', 'Where it happens', 'Related: reads the same files']);
+    assert.match(text(stops[1]), /Reached by: Job 0 calls tool make_set/);
+    assert.match(text(stops[2]), /Reads the same: visuals\.md, rubric\.yaml/);
+    // On the map: the stops numbered, the rest stepping back.
+    await until(() => ctx.bins().some(node => node.className.includes('bn-on-path')));
+    const marks = ctx.bins().map(node => [node.dataset.bin, node.className.includes('bn-on-path'), text(node.querySelector('.bn-path-n'))]);
+    assert.deepEqual(marks, [['job:j0', true, '1'], ['job:j1', true, '2'], ['job:j2', true, '3']]);
+    // A stop opens its stage; a prompt opens in the reader; "not this?" asks for another stage.
+    shell().dispatch('click', { target: panel.querySelectorAll('button').find(node => node.dataset.bins === 'flowAlt') });
+    assert.deepEqual([ctx.posts.at(-1).type, ctx.posts.at(-1).focusPart, ctx.posts.at(-1).focusStage], ['map/flow', 'j0', 'j0s2']);
+    shell().dispatch('click', { target: panel.querySelectorAll('button').find(node => node.dataset.bins === 'assetOpen' && node.dataset.file === 'b/plan_prompt.ts') });
+    assert.equal(ctx.posts.filter(post => post.type === 'map/asset').at(-1).file, 'b/plan_prompt.ts');
+    shell().dispatch('keydown', { key: 'Escape', target: panel });
+    shell().dispatch('keydown', { key: 'Escape', target: panel });
+    assert.equal(panel.hidden, true, 'Esc closes the file, then the process');
+    assert.ok(!ctx.bins().some(node => node.className.includes('bn-off-path') || node.className.includes('bn-on-path')), 'the map is as it was');
   } finally { ctx.done(); }
 });
 
