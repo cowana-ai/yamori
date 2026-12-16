@@ -138,3 +138,19 @@ test('stage edges (calls, nesting, data) and a trace\'s hop list, from the call 
   assert.deepEqual(mapApi.tracePayload(db, 'w', 'a.py#nothing', {}).hops, [], 'nothing reached');
   db.close();
 });
+
+test('the parts payload carries calls between parts found in code, only between parts that exist', () => {
+  const system = require('../src/stages/system.ts');
+  const db = new StageDb(':memory:');
+  for (const [id, folder] of [['runner', 'runner'], ['tools', 'tools']]) db.run('INSERT INTO workflows (id, entry_file, entry_symbol, generated_at, folder) VALUES (?, ?, ?, ?, ?)', id, folder + '/main.py', 'main', 'now', folder);
+  const wiring = { partLinks: [
+    { from: 'runner', to: 'tools', kinds: ['tool', 'command'], names: ['summarize', 'approve'], count: 3, confidence: 'exact', label: 'calls tool summarize' },
+    { from: 'runner', to: 'gone', kinds: ['route'], names: ['/x'], count: 1, confidence: 'ambiguous', label: 'requests /x' },
+  ] };
+  const view = system.systemView(db, { files: {} }, undefined, wiring);
+  assert.deepEqual(view.wired.map(link => [link.from, link.to]), [['runner', 'tools']], 'a part that no longer exists drops out');
+  const payload = mapApi.partsPayload(view, 1);
+  assert.deepEqual(payload.wired, [{ from: 'runner', to: 'tools', kinds: ['tool', 'command'], names: ['summarize', 'approve'], count: 3, exact: true, label: 'calls tool summarize' }]);
+  assert.deepEqual(mapApi.partsPayload(system.systemView(db, { files: {} }), 1).wired, [], 'no wiring yet: no lines');
+  db.close();
+});

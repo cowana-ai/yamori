@@ -1,0 +1,1225 @@
+// How the project's programs call each other, found without a model: what each part
+// OFFERS (routes, tools, commands, topics, entry scripts, local packages) and where
+// another part USES one of those names in its code, config or scripts. The match is by
+// name, so it works in any language and project; what counts as offering a name in each
+// framework is data (wiring-rules.ts). Also which non-code files (assets) each part
+// reads and writes. Nothing here runs project code or asks a model.
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import project from '../project/graph.cjs';
+import { fileAccess, patternRegExp } from './datafiles.ts';
+import {
+  ASSET_EXTENSIONS,
+  CASE_ROUTE,
+  COMMON_WORDS,
+  CONFIG_EXTENSIONS,
+  HTTP_METHODS,
+  OFFER_RULES,
+  type OfferKind,
+  type OfferRule,
+  TOOLING_FILES,
+} from './wiring-rules.ts';
+
+export const WIRING_VERSION = 1;
+const posix = path.posix;
+const grammarOf = (file: string): string | undefined => (project.GRAMMAR_FOR as Record<string, string>)[posix.extname(file).toLowerCase()];
+const MAX_TEXT = 400_000;
+const MAX_CONFIG = 256_000;
+const MAX_LITERAL = 300;
+const MAX_ACCESS_SCAN = 200_000;
+const MAX_GROUP = 40;
+const CODE_EXT = /\.(py|js|jsx|mjs|cjs|ts|tsx|mts|cts|go|java|rs|rb|php|sh|bash|zsh|ps1|kt|swift|cs)$/i;
+const SCRIPT_FILE = /(^|\/)(Makefile|GNUmakefile|Procfile|Dockerfile|justfile|Justfile)$|\.(sh|bash|zsh|mk|ps1|dockerfile)$/;
+// Words that start a program: a path next to one of these is run, not imported.
+const RUNNERS = /^(node|nodejs|python[\d.]*|py|uv|uvx|pipx|poetry|npx|npm|pnpm|yarn|bun|bunx|deno|tsx|ts-node|go|cargo|java|ruby|php|sh|bash|zsh|pwsh|-m|exec\w*|spawn\w*|fork|popen|Popen|run|execFile\w*|ProcessBuilder|Command)$/;
+// Build manifests: read by tools, never data handed between parts.
+const MANIFEST = /(^|\/)(package\.json|pyproject\.toml|Cargo\.toml|go\.mod|setup\.cfg|setup\.py|composer\.json|Gemfile|requirements[^/]*\.txt)$/;
+const COMPOSE_FILE = /(^|\/)(docker-)?compose[^/]*\.ya?ml$/i;
+
+type Syntax = {
+  type: string;
+  text: string;
+  parent: Syntax | null;
+  startPosition: { row: number };
+  endPosition: { row: number };
+  namedChildren: Syntax[];
+  namedChildCount: number;
+  nextNamedSibling: Syntax | null;
+  childForFieldName(name: string): Syntax | null;
+};
+type Graph = {
+  files: Record<string, { hash?: string; test?: boolean; contextFile?: boolean; defs?: { name: string; kind: string; line: number; start?: number; end?: number }[] }>;
+  edges?: { from: string; to: string; names?: string[] }[];
+};
+export type Part = { id: string; folder: string; files?: string[] };
+export type Site = { file: string; line: number; symbol?: string; part?: string };
+export type OfferType = OfferKind | 'entry' | 'script' | 'package' | 'service';
+export type Offer = { kind: OfferType; name: string; site: Site; method?: string; rule: string; dir?: string };
+export type WireKind = 'route' | 'tool' | 'command' | 'topic' | 'import' | 'file';
+export type WireLink = {
+  id: string;
+  kind: WireKind;
+  name: string;
+  from: Site;
+  to: Site;
+  confidence: 'exact' | 'ambiguous';
+  candidates?: string[];
+  evidence: string;
+};
+export type AssetKind = 'text' | 'config' | 'prompt' | 'data' | 'runtime';
+export type Asset = { id: string; path?: string; pattern?: string; kind: AssetKind; owner?: string; readers: Site[]; writers: Site[]; users: Site[] };
+export type PartLink = { from: string; to: string; kinds: WireKind[]; names: string[]; count: number; confidence: 'exact' | 'ambiguous'; label: string };
+export type Wiring = { version: number; hash: string; offers: Offer[]; links: WireLink[]; assets: Asset[]; partLinks: PartLink[] };
+
+// One string seen in a file, with the strings and names around it (the call's arguments,
+// the list it sits in, or the config block it belongs to).
+// call: the string is (inside) a call's arguments; list: in a list, tuple or array; other:
+// a dict, an assignment or alone. Names of tools and topics count only in calls and config.
+type Mention = { value: string; site: Site; group: string[]; names: string[]; source: 'code' | 'config' | 'script'; place: 'call' | 'list' | 'other' };
+type Constant = { file: string; value: string };
+
+// ---- Reading literals ----------------------------------------------------------------
+
+const STRING_TYPES = new Set([
+  'string',
+  'template_string',
+  'interpreted_string_literal',
+  'raw_string_literal',
+  'string_literal',
+]);
+const GROUP_TYPES = new Set([
+  'argument_list',
+  'arguments',
+  'list',
+  'tuple',
+  'set',
+  'dictionary',
+  'array',
+  'object',
+  'literal_value',
+  'expression_list',
+  'array_initializer',
+  'annotation_argument_list',
+  'element_value_array_initializer',
+  'array_expression',
+  'tuple_expression',
+  'token_tree',
+]);
+const ARGS_TYPES = new Set(['argument_list', 'arguments', 'annotation_argument_list', 'token_tree']);
+const NAME_TYPES = new Set(['identifier', 'property_identifier', 'field_identifier', 'shorthand_property_identifier']);
+const IMPORTS = new Set(['import_statement', 'import_from_statement', 'import_declaration', 'use_declaration', 'import_spec']);
+// export … from 'x': the module name is an import; export const X = '…' is ordinary code.
+const isReexport = (node: Syntax) => node.parent?.type === 'export_statement' && node.parent.childForFieldName('source') === node;
+
+// The text a string literal holds, with interpolations as *.
+export function literalValue(text: string): string {
+  let body = text;
+  const prefix = /^[A-Za-z]*/.exec(body)?.[0] || '';
+  body = body.slice(prefix.length);
+  const hashes = /^#+/.exec(body)?.[0] || '';
+  body = body.slice(hashes.length);
+  for (const quote of ['"""', "'''", '`', '"', "'"]) {
+    if (body.startsWith(quote) && body.endsWith(quote + hashes) && body.length >= quote.length * 2) {
+      body = body.slice(quote.length, body.length - quote.length - hashes.length);
+      break;
+    }
+  }
+  if (text.trimStart().startsWith('`')) body = body.replace(/\$\{[^}]*\}/g, '*');
+  else if (/f/i.test(prefix)) body = body.replace(/\{\{|\}\}/g, '').replace(/\{[^{}]*\}/g, '*');
+  return body;
+}
+const isInside = (node: Syntax, types: Set<string>) => {
+  for (let current = node.parent; current; current = current.parent) if (types.has(current.type)) return true;
+  return false;
+};
+const isImportCall = (node: Syntax) => {
+  const call = node.parent?.parent;
+  if (!call || call.type !== 'call_expression') return false;
+  const fn = call.childForFieldName('function');
+  return fn?.type === 'import' || fn?.text === 'require';
+};
+// The call's arguments, list, dict or config block a string belongs to: a list or dict
+// passed to a call counts as the call's arguments, so keyword arguments (cwd=…) join it.
+function groupOf(node: Syntax): Syntax | undefined {
+  let current = node.parent;
+  for (let depth = 0; current && depth < 4; depth++, current = current.parent) {
+    if (!GROUP_TYPES.has(current.type)) continue;
+    let group = current;
+    for (let up = group.parent, hops = 0; up && hops < 3; up = up.parent, hops++) {
+      if (ARGS_TYPES.has(up.type)) {
+        group = up;
+        break;
+      }
+      if (!GROUP_TYPES.has(up.type) && !/^(pair|keyword_argument|element_value_pair|spread_element|list_splat|parenthesized_expression)$/.test(up.type)) break;
+    }
+    return group;
+  }
+  return undefined;
+}
+// The strings and names under a node, in source order.
+function collect(node: Syntax, strings: string[], names: string[]) {
+  const work = [node];
+  while (work.length && strings.length + names.length < MAX_GROUP * 2) {
+    const item = work.shift() as Syntax;
+    if (STRING_TYPES.has(item.type)) {
+      const value = literalValue(item.text);
+      if (value.length <= MAX_LITERAL) strings.push(value);
+      continue;
+    }
+    if (NAME_TYPES.has(item.type)) names.push(item.text);
+    work.unshift(...item.namedChildren);
+  }
+}
+
+// ---- Calls, decorators and their names -----------------------------------------------
+
+const lastSegment = (text: string) => text.split(/::|\.|->/).pop()?.replace(/[^\w]/g, '') || '';
+function calleeOf(node: Syntax): string {
+  const fn = node.childForFieldName('function') || node.childForFieldName('name') || node.childForFieldName('macro');
+  if (!fn) return '';
+  if (fn.type === 'attribute') return node.childForFieldName('function')?.childForFieldName('attribute')?.text || lastSegment(fn.text);
+  if (fn.type === 'member_expression') return fn.childForFieldName('property')?.text || lastSegment(fn.text);
+  if (fn.type === 'selector_expression') return fn.childForFieldName('field')?.text || lastSegment(fn.text);
+  if (fn.type === 'field_expression') return fn.childForFieldName('field')?.text || lastSegment(fn.text);
+  return lastSegment(fn.text);
+}
+// The positional strings and keyword strings of a call or decorator's arguments.
+function argumentsOf(args: Syntax | null | undefined) {
+  const positional: string[] = [];
+  const keywords = new Map<string, string>();
+  for (const child of args?.namedChildren || []) {
+    if (STRING_TYPES.has(child.type)) positional.push(literalValue(child.text));
+    else if (/^(keyword_argument|element_value_pair|pair)$/.test(child.type)) {
+      const key = child.childForFieldName('name') || child.childForFieldName('key') || child.namedChildren[0];
+      const value = child.childForFieldName('value') || child.namedChildren[child.namedChildren.length - 1];
+      if (key && value && STRING_TYPES.has(value.type)) keywords.set(key.text.replace(/['"]/g, ''), literalValue(value.text));
+    } else if (child.type === 'object') {
+      for (const pair of child.namedChildren) {
+        const key = pair.childForFieldName('key'), value = pair.childForFieldName('value');
+        if (key && value && STRING_TYPES.has(value.type)) keywords.set(key.text.replace(/['"]/g, ''), literalValue(value.text));
+      }
+    } else positional.push('');
+  }
+  return { positional, keywords };
+}
+// The function or method a decorator, annotation or attribute sits on.
+function decoratedName(node: Syntax): string | undefined {
+  const parent = node.parent;
+  if (parent?.type === 'decorated_definition') return parent.childForFieldName('definition')?.childForFieldName('name')?.text;
+  if (parent?.type === 'modifiers') return parent.parent?.childForFieldName('name')?.text;
+  for (let next = node.nextNamedSibling; next; next = next.nextNamedSibling) {
+    if (/decorator|attribute_item|annotation/.test(next.type)) continue;
+    return next.childForFieldName('name')?.text;
+  }
+  return parent?.childForFieldName?.('name')?.text;
+}
+type Found = { rule: OfferRule; name: string; method?: string; line: number; raw?: string };
+function offerOf(rule: OfferRule, callee: string, args: ReturnType<typeof argumentsOf>, decorated: string | undefined): Found | undefined {
+  let name = '';
+  if (rule.from === 'path') {
+    name = args.positional.find(value => value.startsWith('/')) || '';
+    if (!name) for (const key of rule.keywords || []) if (args.keywords.get(key)?.startsWith('/')) name = args.keywords.get(key) as string;
+    if (!name) return undefined;
+  } else {
+    for (const key of rule.keywords || []) if (!name && args.keywords.get(key)) name = args.keywords.get(key) as string;
+    if (!name) name = args.positional.find(Boolean) || '';
+    if (!name && args.positional.length === 0 && decorated) name = decorated;
+    if (rule.from === 'word') name = name.trim().split(/\s+/)[0] || '';
+    if (!name || (rule.shape && !rule.shape.test(name))) return undefined;
+  }
+  const lower = callee.toLowerCase();
+  const method = HTTP_METHODS.has(lower) ? lower : /^(get|post|put|patch|delete)mapping$/.test(lower) ? lower.replace('mapping', '') : undefined;
+  return { rule, name, raw: name, ...(rule.kind === 'route' && method ? { method } : {}), line: 0 };
+}
+
+// ---- One code file -------------------------------------------------------------------
+
+type FileFacts = { offers: Found[]; mentions: Omit<Mention, 'site'>[] & { line?: number }[]; constants: Map<string, string>; prefixes: { start: number; end: number; prefix: string }[] };
+
+async function codeFacts(indexer: InstanceType<typeof project.Indexer>, grammar: string, text: string) {
+  const { parser } = await indexer.language(grammar);
+  const tree = parser.parse(text);
+  const offers: Found[] = [];
+  const mentions: { value: string; line: number; group: string[]; names: string[]; place: Mention['place'] }[] = [];
+  const constants = new Map<string, string>();
+  const offered = new Set<string>();
+  // Characters in long string literals (prompts written as code).
+  let longText = 0;
+  const prefixes: { start: number; end: number; prefix: string }[] = [];
+  const routerPrefix = new Map<string, string>();
+  try {
+    const work: Syntax[] = [tree.rootNode as Syntax];
+    while (work.length) {
+      const node = work.pop() as Syntax;
+      const line = node.startPosition.row + 1;
+      // Strings: every literal is a possible use of another part's name.
+      if (STRING_TYPES.has(node.type)) {
+        if (node.text.length >= 200) longText += node.text.length;
+        const value = node.text.length > MAX_LITERAL + 8 ? '' : literalValue(node.text);
+        const bare = node.parent?.type === 'expression_statement' && grammar === 'python';
+        if (value && value.length <= MAX_LITERAL && !bare && !isInside(node, IMPORTS) && !isReexport(node) && !isImportCall(node)) {
+          const group = groupOf(node);
+          const strings: string[] = [], names: string[] = [];
+          if (group) collect(group, strings, names);
+          const place: Mention['place'] = !group ? 'other' : ARGS_TYPES.has(group.type) ? 'call' : /^(list|tuple|array|expression_list|array_expression|tuple_expression|array_initializer|literal_value)$/.test(group.type) ? 'list' : 'other';
+          mentions.push({ value, line, group: strings, names, place });
+          // A case label that is a route: case 'POST /api/build'.
+          if (/case|switch_label|match_arm|pattern/.test(node.parent?.type || '') || /case|switch_label/.test(node.parent?.parent?.type || '')) {
+            const route = CASE_ROUTE.exec(value.trim());
+            if (route && route[2]) offers.push({ rule: { id: 'case-route', kind: 'route', from: 'path' }, name: route[2], raw: value, ...(route[1] ? { method: route[1].toLowerCase() } : {}), line });
+          }
+        }
+        continue;
+      }
+      // Module-level constants: the strings they join (REPO / "a" / "b" is "a/b").
+      if (/^(assignment|variable_declarator|const_spec|var_spec|const_item|static_item)$/.test(node.type)) {
+        const name = node.childForFieldName('left') || node.childForFieldName('name');
+        const value = node.childForFieldName('right') || node.childForFieldName('value');
+        if (name && value && NAME_TYPES.has(name.type)) {
+          const strings: string[] = [];
+          collect(value, strings, []);
+          const joined = strings.filter(Boolean).join('/').replace(/\/+/g, '/');
+          if (joined && joined.length <= MAX_LITERAL) constants.set(name.text, joined);
+          // A router made with a prefix: APIRouter(prefix="/x"), Blueprint(url_prefix="/x").
+          if (value.type === 'call' || value.type === 'call_expression') {
+            const { keywords } = argumentsOf(value.childForFieldName('arguments'));
+            const prefix = keywords.get('prefix') || keywords.get('url_prefix');
+            if (prefix?.startsWith('/')) routerPrefix.set(name.text, prefix.replace(/\/$/, ''));
+          }
+        }
+      }
+      // A server that routes by comparing the request's path: url.pathname === '/msg',
+      // path == "/health", req.url.startsWith('/api/deck/'). Only small operands are read,
+      // so long string concatenations cost nothing.
+      if (/^(binary_expression|comparison_operator)$/.test(node.type) && node.namedChildCount === 2) {
+        const [left, right] = node.namedChildren as [Syntax, Syntax];
+        const literal = STRING_TYPES.has(right.type) ? right : STRING_TYPES.has(left.type) ? left : undefined;
+        const subject = literal === right ? left : right;
+        const operator = node.childForFieldName('operator')?.type ?? (literal ? node.text.slice(left.text.length, node.text.length - right.text.length).trim() : '');
+        if (literal && literal.text.length < 120 && subject.text.length < 80 && /^(===|==|!==|!=)$/.test(operator)) {
+          const value = literalValue(literal.text);
+          if (value.startsWith('/') && /[A-Za-z]/.test(value) && /(url|path|pathname|route|uri)\b/i.test(subject.text))
+            offers.push({ rule: { id: 'path-compare', kind: 'route', from: 'path' }, name: value, raw: value, line });
+        }
+      }
+      if (/^(call_expression|call|method_invocation)$/.test(node.type) && /^(startsWith|startswith|HasPrefix|starts_with)$/.test(calleeOf(node))) {
+        const fn = node.childForFieldName('function') || node.childForFieldName('object');
+        const args = node.childForFieldName('arguments')?.namedChildren || [];
+        const literal = args.find(arg => STRING_TYPES.has(arg.type) && arg.text.length < 120);
+        const subject = fn && fn.text.length < 80 ? fn.text : args.find(arg => !STRING_TYPES.has(arg.type) && arg.text.length < 80)?.text || '';
+        const value = literal ? literalValue(literal.text) : '';
+        // A prefix needs two fixed segments (/api/deck/), or it would claim a whole API.
+        if (value.startsWith('/') && segments(value).length >= 2 && /(url|path|pathname|route|uri)\b/i.test(subject))
+          offers.push({ rule: { id: 'path-prefix', kind: 'route', from: 'path' }, name: value.replace(/\/?$/, '/**'), raw: value, line });
+      }
+      // Go struct fields: cobra.Command{Use: "serve"}.
+      if (node.type === 'keyed_element') {
+        const [key, value] = node.namedChildren;
+        for (const rule of OFFER_RULES) {
+          if (!rule.field || (rule.grammars && !rule.grammars.includes(grammar)) || !key || !rule.field.test(key.text)) continue;
+          const strings: string[] = [];
+          if (value) collect(value, strings, []);
+          const name = (strings[0] || '').trim().split(/\s+/)[0] || '';
+          if (name && (!rule.shape || rule.shape.test(name))) offers.push({ rule, name, line });
+        }
+      }
+      // Calls, decorators, annotations and attributes that register a name.
+      // A call inside a decorator (@app.get("/x")) is read once, as the decorator.
+      const isCall = /^(call|call_expression|method_invocation|macro_invocation)$/.test(node.type) && !/^(decorator|annotation)$/.test(node.parent?.type || '');
+      const isDecorator = /^(decorator|annotation|marker_annotation|attribute_item)$/.test(node.type);
+      if (isCall || isDecorator) {
+        let target = node, callee = '';
+        if (isDecorator) {
+          target = node.namedChildren.find(child => /call|attribute$|^attribute|identifier|scoped/.test(child.type)) || node;
+          if (node.type === 'attribute_item') target = node.namedChildren[0] || node;
+          callee =
+            node.type === 'annotation' || node.type === 'marker_annotation'
+              ? lastSegment(node.childForFieldName('name')?.text || '')
+              : target.type === 'call' || target.type === 'call_expression'
+                ? calleeOf(target)
+                : lastSegment((target.namedChildren[0] && target.type === 'attribute' && node.type === 'attribute_item' ? target.namedChildren[0] : target).text);
+        } else callee = calleeOf(node);
+        if (callee) {
+          const argsNode =
+            node.type === 'annotation'
+              ? node.childForFieldName('arguments')
+              : node.type === 'attribute_item'
+                ? target.namedChildren.find(child => child.type === 'token_tree') || null
+                : (target.childForFieldName('arguments') ?? (target.type === 'call' ? target.namedChildren.find(child => child.type === 'argument_list') : null));
+          const args = argumentsOf(argsNode);
+          const decorated = isDecorator ? decoratedName(node) : undefined;
+          for (const rule of OFFER_RULES) {
+            if (!rule.callee || (rule.grammars && !rule.grammars.includes(grammar)) || !rule.callee.test(callee)) continue;
+            // A plain call never offers a name from its function (only decorators do).
+            const found = offerOf(rule, callee, args, isDecorator ? decorated : undefined);
+            if (!found) continue;
+            if (found.rule.kind === 'route') {
+              // @router.get("/x") with router = APIRouter(prefix="/api").
+              const receiver = (target.childForFieldName('function')?.childForFieldName('object')?.text || '').split('.').pop() || '';
+              const prefix = routerPrefix.get(receiver);
+              if (prefix) found.name = prefix + found.name;
+            }
+            offers.push({ ...found, line });
+          }
+          // A class-level route prefix: @Controller('x'), @RequestMapping("/api") on a class.
+          if (isDecorator && /^(controller|requestmapping|route)$/i.test(callee)) {
+            const owner = node.parent?.type === 'modifiers' ? node.parent.parent : node.parent;
+            const prefix = args.positional.find(Boolean) || args.keywords.get('value') || args.keywords.get('path') || '';
+            if (owner && /class/.test(owner.type) && prefix) prefixes.push({ start: owner.startPosition.row + 1, end: owner.endPosition.row + 1, prefix: '/' + prefix.replace(/^\/|\/$/g, '') });
+          }
+        }
+      }
+      for (let i = node.namedChildren.length - 1; i >= 0; i--) work.push(node.namedChildren[i] as Syntax);
+    }
+  } finally {
+    tree.delete?.();
+  }
+  // A string that IS an offer (the route in @app.get("/x")) is not also a use.
+  for (const offer of offers) offered.add(`${offer.line}|${offer.raw ?? offer.name}`);
+  const used = mentions.filter(mention => !offered.has(`${mention.line}|${mention.value}`) && !offered.has(`${mention.line}|${mention.value.trim()}`));
+  mentions.length = 0;
+  mentions.push(...used);
+  // Class prefixes apply to the routes declared inside the class.
+  for (const offer of offers) {
+    if (offer.rule.kind !== 'route') continue;
+    const prefix = prefixes.filter(item => offer.line > item.start && offer.line <= item.end).pop();
+    if (prefix && !offer.name.startsWith(prefix.prefix)) offer.name = prefix.prefix + (offer.name.startsWith('/') ? offer.name : '/' + offer.name);
+  }
+  return { offers, mentions, constants, longText };
+}
+
+// Strings in a file Yamori does not parse: quoted text, plus whole command lines in scripts.
+function regexFacts(text: string, script: boolean) {
+  const mentions: { value: string; line: number; group: string[]; names: string[]; place: Mention['place'] }[] = [];
+  const lines = text.split('\n');
+  lines.forEach((raw, index) => {
+    const line = raw.replace(/(^|\s)#.*$/, '');
+    const quoted = [...line.matchAll(/"([^"\n]{1,300})"|'([^'\n]{1,300})'/g)].map(match => match[1] ?? match[2] ?? '');
+    const words = script ? line.replace(/["']/g, ' ').split(/[\s;&|()=]+/).filter(word => word && word.length <= MAX_LITERAL) : [];
+    const group = [...new Set([...quoted, ...words])];
+    for (const value of group) mentions.push({ value, line: index + 1, group, names: [], place: 'call' as const });
+  });
+  return { offers: [] as Found[], mentions, constants: new Map<string, string>(), longText: 0 };
+}
+
+// ---- Config files (YAML, TOML, JSON): every scalar, with its block ------------------
+
+type Scalar = { value: string; line: number; path: string[] };
+export function configScalars(file: string, text: string): Scalar[] {
+  const ext = posix.extname(file).toLowerCase();
+  const out: Scalar[] = [];
+  if (ext === '.json') {
+    let data: unknown;
+    try {
+      data = JSON.parse(text);
+    } catch {
+      return out;
+    }
+    // Values appear in file order, so each search starts where the last one ended.
+    let cursor = 0, line = 1;
+    const lineOf = (needle: string) => {
+      const index = text.indexOf(JSON.stringify(needle), cursor);
+      if (index < 0) return line;
+      for (let i = cursor; i < index; i++) if (text.charCodeAt(i) === 10) line++;
+      cursor = index;
+      return line;
+    };
+    const walk = (value: unknown, trail: string[]) => {
+      if (out.length > 4000) return;
+      if (typeof value === 'string') out.push({ value, line: lineOf(value), path: trail });
+      else if (Array.isArray(value)) value.forEach(item => walk(item, trail));
+      else if (value && typeof value === 'object')
+        for (const [key, item] of Object.entries(value)) {
+          out.push({ value: key, line: lineOf(key), path: trail });
+          walk(item, [...trail, key]);
+        }
+    };
+    walk(data, []);
+    return out;
+  }
+  const lines = text.split('\n');
+  const strip = (value: string) => value.trim().replace(/^['"]|['"]$/g, '');
+  const listValues = (value: string) =>
+    value
+      .replace(/^\[|\]$/g, '')
+      .split(',')
+      .map(strip)
+      .filter(Boolean);
+  if (ext === '.toml') {
+    let table: string[] = [];
+    lines.forEach((raw, index) => {
+      const line = raw.replace(/\s+#.*$/, '').trim();
+      const header = /^\[\[?([^\]]+)\]\]?$/.exec(line);
+      if (header) {
+        table = (header[1] || '').split('.').map(strip);
+        return;
+      }
+      const pair = /^([\w."'-]+)\s*=\s*(.+)$/.exec(line);
+      if (!pair) return;
+      const key = strip(pair[1] || ''), value = (pair[2] || '').trim();
+      out.push({ value: key, line: index + 1, path: table });
+      if (value.startsWith('{')) {
+        for (const inner of value.replace(/^\{|\}$/g, '').split(',')) {
+          const [k, v] = inner.split('=').map(strip);
+          if (k) out.push({ value: k, line: index + 1, path: [...table, key] });
+          if (v) out.push({ value: v, line: index + 1, path: [...table, key, k || ''] });
+        }
+      } else for (const item of value.startsWith('[') ? listValues(value) : [strip(value)]) out.push({ value: item, line: index + 1, path: [...table, key] });
+    });
+    return out;
+  }
+  // YAML, read by indentation: enough to know which block each value belongs to.
+  const stack: { indent: number; key: string }[] = [];
+  lines.forEach((raw, index) => {
+    if (!raw.trim() || /^\s*#/.test(raw)) return;
+    const indent = raw.length - raw.trimStart().length;
+    while (stack.length && (stack[stack.length - 1] as { indent: number }).indent >= indent) stack.pop();
+    let line = raw.trim().replace(/\s+#.*$/, '');
+    const trail = stack.map(item => item.key);
+    if (line.startsWith('- ')) line = line.slice(2).trim();
+    const pair = /^([^:{}[\]]+?):(\s+(.*))?$/.exec(line);
+    if (pair) {
+      const key = strip(pair[1] || ''), value = (pair[3] || '').trim();
+      out.push({ value: key, line: index + 1, path: trail });
+      if (!value || value === '|' || value === '>') stack.push({ indent, key });
+      else for (const item of value.startsWith('[') ? listValues(value) : [strip(value)]) out.push({ value: item, line: index + 1, path: [...trail, key] });
+    } else for (const item of line.startsWith('[') ? listValues(line) : [strip(line)]) if (item) out.push({ value: item, line: index + 1, path: trail });
+  });
+  return out;
+}
+
+// ---- Manifests: entry scripts, package scripts, local packages, services -------------
+
+type Entry = { kind: 'entry' | 'script' | 'package' | 'service'; name: string; dir: string; file: string; line: number; target?: string; symbol?: string; command?: string };
+function manifestEntries(file: string, text: string, exists: (rel: string) => boolean, isDir: (rel: string) => boolean): Entry[] {
+  const dir = posix.dirname(file) === '.' ? '' : posix.dirname(file);
+  const base = posix.basename(file);
+  const at = (needle: string) => Math.max(1, text.slice(0, Math.max(0, text.indexOf(needle))).split('\n').length);
+  const inDir = (rel: string) => posix.normalize(dir ? `${dir}/${rel}` : rel).replace(/^\.\//, '');
+  const codeIn = (command: string) => {
+    for (const word of command.split(/\s+/)) {
+      const clean = word.replace(/^['"]|['"]$/g, '');
+      if (CODE_EXT.test(clean) && exists(inDir(clean))) return inDir(clean);
+    }
+    return undefined;
+  };
+  const out: Entry[] = [];
+  if (base === 'package.json') {
+    let pkg: Record<string, unknown>;
+    try {
+      pkg = JSON.parse(text);
+    } catch {
+      return out;
+    }
+    const name = typeof pkg.name === 'string' ? pkg.name : '';
+    if (name) out.push({ kind: 'package', name, dir, file, line: at('"name"') });
+    const bin = pkg.bin;
+    if (typeof bin === 'string' && name) out.push({ kind: 'entry', name: name.replace(/^@[^/]+\//, ''), dir, file, line: at('"bin"'), target: inDir(bin) });
+    else if (bin && typeof bin === 'object')
+      for (const [key, value] of Object.entries(bin as Record<string, string>)) out.push({ kind: 'entry', name: key, dir, file, line: at(`"${key}"`), target: inDir(String(value)) });
+    for (const [key, value] of Object.entries((pkg.scripts as Record<string, string>) || {})) {
+      const target = codeIn(String(value));
+      out.push({ kind: 'script', name: key, dir, file, line: at(`"${key}"`), command: String(value), ...(target ? { target } : {}) });
+    }
+  } else if (base === 'pyproject.toml' || base === 'Cargo.toml') {
+    const scalars = configScalars(file, text);
+    for (const scalar of scalars) {
+      const table = scalar.path.join('.');
+      if ((table === 'project' || table === 'package' || table === 'tool.poetry') && scalar.value === 'name') {
+        const value = scalars.find(other => other.line === scalar.line && other.value !== 'name');
+        if (value) out.push({ kind: 'package', name: value.value, dir, file, line: scalar.line });
+      }
+      // [project.scripts] mla = "src.cli:main"
+      if (/^(project\.scripts|tool\.poetry\.scripts|project\.gui-scripts)$/.test(table)) {
+        const value = scalars.find(other => other.line === scalar.line && other !== scalar);
+        if (!value || value === scalar) continue;
+        const [module, symbol] = value.value.split(':');
+        const stem = (module || '').replace(/\./g, '/');
+        const target = [`${stem}.py`, `src/${stem}.py`, `${stem}/__init__.py`, `${stem}/__main__.py`].map(inDir).find(exists);
+        out.push({ kind: 'entry', name: scalar.value, dir, file, line: scalar.line, ...(target ? { target } : {}), ...(symbol ? { symbol } : {}) });
+      }
+      // [[bin]] name = "x", path = "src/x.rs"
+      if (table === 'bin' && scalar.value === 'name') {
+        const value = scalars.find(other => other.line === scalar.line && other !== scalar);
+        if (value) out.push({ kind: 'entry', name: value.value, dir, file, line: scalar.line });
+      }
+    }
+    if (base === 'Cargo.toml' && exists(inDir('src/main.rs'))) {
+      const pkg = out.find(entry => entry.kind === 'package');
+      if (pkg) out.push({ kind: 'entry', name: pkg.name, dir, file, line: pkg.line, target: inDir('src/main.rs'), symbol: 'main' });
+    }
+  } else if (base === 'Procfile') {
+    text.split('\n').forEach((line, index) => {
+      const match = /^([\w-]+):\s*(.+)$/.exec(line.trim());
+      if (match?.[1] && match[2]) {
+        const target = codeIn(match[2]);
+        out.push({ kind: 'entry', name: match[1], dir, file, line: index + 1, command: match[2], ...(target ? { target } : {}) });
+      }
+    });
+  } else if (/^(Makefile|GNUmakefile|justfile|Justfile)$/.test(base) || file.endsWith('.mk')) {
+    text.split('\n').forEach((line, index) => {
+      const match = /^([A-Za-z][\w.-]*)\s*:(?!=)/.exec(line);
+      if (match?.[1] && !match[1].startsWith('.')) out.push({ kind: 'script', name: match[1], dir, file, line: index + 1 });
+    });
+  } else if (COMPOSE_FILE.test(file)) {
+    const scalars = configScalars(file, text);
+    for (const scalar of scalars) {
+      if (scalar.path.length !== 1 || scalar.path[0] !== 'services') continue;
+      const own = scalars.filter(other => other.path[1] === scalar.value && other.path[0] === 'services');
+      const context = own.find(other => other.path[2] === 'build' || other.path[2] === 'context' || (other.path.length === 2 && isDir(inDir(other.value))));
+      const target = context && isDir(inDir(context.value)) ? inDir(context.value) : undefined;
+      out.push({ kind: 'service', name: scalar.value, dir: target ?? dir, file, line: scalar.line });
+    }
+  }
+  // Go: a binary is a folder under cmd/ with a main.go.
+  if (/(^|\/)cmd\/[^/]+\/main\.go$/.test(file)) out.push({ kind: 'entry', name: posix.basename(posix.dirname(file)), dir: posix.dirname(file), file, line: 1, target: file, symbol: 'main' });
+  return out;
+}
+
+// ---- Putting it together -------------------------------------------------------------
+
+export type WiringInput = {
+  root: string;
+  graph: Graph;
+  parts: Part[];
+  readText?: (file: string) => string | undefined | Promise<string | undefined>;
+  listFiles?: () => string[];
+  indexer?: InstanceType<typeof project.Indexer>;
+  exclude?: string[];
+};
+
+const segments = (value: string) => value.split('/').filter(Boolean);
+// /api/topics/{id}, /api/topics/:id and /api/topics/* are the same route shape.
+const routeShape = (value: string) =>
+  segments(value.replace(/^[a-z]+:\/\/[^/]*/i, '').replace(/[?#].*$/, '')).map(part => (part === '**' ? '**' : /^(\{.*\}|:.+|<.*>|\*|\[.*\])$/.test(part) || part.includes('*') ? '*' : part));
+// A route made only of placeholders (a catch-all) matches everything, so it links nothing.
+const literalSegments = (shape: string[]) => shape.filter(part => part !== '*').length;
+// A client path (with * for interpolations, which may span several segments) against
+// a route's shape (where * is exactly one segment).
+// A leading * is the server's origin (${base}/api/x); any other * fills one or more of the
+// route's placeholders, never its literal segments. A route ending in ** (a path prefix)
+// takes any rest.
+function routeMatches(given: string[], route: string[]): boolean {
+  const client = given[0] === '*' ? given.slice(1) : given;
+  if (!literalSegments(route) || !client.some(part => part !== '*' && route.includes(part))) return false;
+  const memo = new Map<number, boolean>();
+  const go = (i: number, j: number): boolean => {
+    const key = i * 1000 + j;
+    if (memo.has(key)) return memo.get(key) as boolean;
+    const result = step(i, j);
+    memo.set(key, result);
+    return result;
+  };
+  const step = (i: number, j: number): boolean => {
+    if (route[j] === '**') return true;
+    if (i === client.length) return j === route.length;
+    if (client[i] === '*') {
+      for (let k = j + 1; k <= route.length && (route[k - 1] === '*' || route[k - 1] === '**'); k++) if (go(i + 1, k)) return true;
+      return false;
+    }
+    if (j === route.length) return false;
+    return (client[i] === route[j] || route[j] === '*') && go(i + 1, j + 1);
+  };
+  return client.length > 0 && go(0, 0);
+}
+// A URL path a client asks for: /x, ${base}/x or http://localhost/x, never a file name
+// and never another company's API (a host with a domain name).
+const LOCAL_HOST = /^[a-z]+:\/\/(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]|\*|[\w-]+)(:[\d*]+)?\//i;
+const looksLikePath = (value: string) =>
+  (/^\*?\//.test(value) || LOCAL_HOST.test(value)) && !/\s/.test(value) && !/^\*\/\*\//.test(value) && !/\.[a-z0-9]{1,5}$/i.test(value.replace(/[?#].*$/, '')) && segments(value).length > 0;
+
+export async function computeWiring(input: WiringInput): Promise<Wiring> {
+  const { root, graph, parts } = input;
+  const indexer = input.indexer ?? new project.Indexer();
+  const all = (input.listFiles ? input.listFiles() : []).filter(file => !TOOLING_FILES.test(file));
+  const known = new Set([...all, ...Object.keys(graph.files)]);
+  const dirs = new Set<string>();
+  for (const file of known) for (let dir = posix.dirname(file); dir && dir !== '.'; dir = posix.dirname(dir)) dirs.add(dir);
+  const exists = (rel: string) => known.has(rel);
+  const isDir = (rel: string) => dirs.has(rel.replace(/\/$/, ''));
+  const read = async (file: string) => {
+    try {
+      const text = input.readText ? await input.readText(file) : fs.readFileSync(path.join(root, file), 'utf8');
+      return typeof text === 'string' && text.length <= MAX_TEXT ? text : undefined;
+    } catch {
+      return undefined;
+    }
+  };
+
+  // Which part a file or folder belongs to. A file a part's own map reaches is that part's;
+  // otherwise the part whose folder holds it, or the only part below its folder.
+  const sortedParts = [...parts].filter(part => part.folder !== undefined).sort((a, b) => b.folder.length - a.folder.length);
+  const reached = new Map<string, Set<string>>();
+  for (const part of parts) for (const file of part.files || []) (reached.get(file) ?? reached.set(file, new Set()).get(file))?.add(part.id);
+  const inFolder = (file: string, folder: string) => (!folder || folder === '(root)' ? !file.includes('/') : file === folder || file.startsWith(folder + '/'));
+  const ownerOfDir = (dir: string): string | undefined => {
+    const holder = sortedParts.find(part => part.folder && part.folder !== '(root)' && inFolder(dir, part.folder));
+    if (holder) return holder.id;
+    const below = sortedParts.filter(part => part.folder && (dir === '' || part.folder.startsWith(dir + '/')));
+    return below.length === 1 ? below[0]?.id : undefined;
+  };
+  // A part's folder that two or more other parts import from is shared code (a common
+  // library); its files belong to no part unless the part's own map reaches them.
+  const sharedFolders = new Set<string>();
+  for (const part of sortedParts) {
+    if (!part.folder || part.folder === '(root)') continue;
+    const users = new Set<string>();
+    for (const edge of graph.edges || []) {
+      if (!inFolder(edge.to, part.folder) || inFolder(edge.from, part.folder)) continue;
+      const user = sortedParts.find(other => other.id !== part.id && inFolder(edge.from, other.folder));
+      if (user) users.add(user.id);
+    }
+    if (users.size >= 2) sharedFolders.add(part.folder);
+  }
+  const ownerOf = (file: string): string | undefined => {
+    const reach = reached.get(file);
+    if (reach?.size === 1) return [...reach][0];
+    const holder = sortedParts.find(part => inFolder(file, part.folder));
+    if (holder) return sharedFolders.has(holder.folder) ? undefined : holder.id;
+    return ownerOfDir(posix.dirname(file) === '.' ? '' : posix.dirname(file));
+  };
+  const symbolAt = (file: string, line: number) => {
+    let best: { name: string; size: number } | undefined;
+    for (const def of graph.files[file]?.defs || []) {
+      const start = def.start ?? def.line, end = def.end ?? def.line;
+      if (!/function|method|class/.test(def.kind) || line < start || line > end) continue;
+      if (!best || end - start < best.size) best = { name: def.name, size: end - start };
+    }
+    return best?.name;
+  };
+  const site = (file: string, line: number): Site => {
+    const symbol = symbolAt(file, line), part = ownerOf(file);
+    return { file, line, ...(symbol ? { symbol } : {}), ...(part ? { part } : {}) };
+  };
+  // Every path by each of its tails (a/b/c is found as b/c and c/…), for names like
+  // "youtube/visuals.md" that leave out the folders above.
+  const byTail = new Map<string, string[]>();
+  for (const item of [...dirs, ...known]) {
+    const parts = item.split('/');
+    for (let i = 1; i < parts.length; i++) {
+      const tail = parts.slice(i).join('/');
+      if (!tail.includes('/')) continue;
+      const list = byTail.get(tail) ?? byTail.set(tail, []).get(tail) ?? [];
+      if (list.length < 3) list.push(item);
+    }
+  }
+  // A string as a folder or file in this project, seen from the file it is in.
+  const resolved = new Map<string, string | undefined>();
+  const resolvePath = (value: string, from: string): string | undefined => {
+    const here = posix.dirname(from) === '.' ? '' : posix.dirname(from);
+    const memo = here + '\u0000' + value;
+    if (resolved.has(memo)) return resolved.get(memo);
+    const clean = value.trim().replace(/^\.\//, '').replace(/\/+$/, '').replace(/^\*\//, '');
+    let found: string | undefined;
+    if (clean && clean.length >= 3 && !clean.includes('*') && !/\s/.test(clean) && !/^[a-z]+:\/\//i.test(clean)) {
+      for (const candidate of [clean, here ? posix.normalize(`${here}/${clean}`) : clean]) if (!found && (exists(candidate) || isDir(candidate))) found = candidate;
+      if (!found && clean.includes('/')) {
+        const hits = byTail.get(clean) || [];
+        if (hits.length === 1) found = hits[0];
+      }
+    }
+    resolved.set(memo, found);
+    return found;
+  };
+  const partOfPath = (rel: string) => (isDir(rel) ? ownerOfDir(rel) : ownerOf(rel));
+
+  // 1. Facts per file.
+  const codeFiles = Object.keys(graph.files).filter(file => !graph.files[file]?.test && !graph.files[file]?.contextFile && grammarOf(file));
+  const { configFiles, scriptFiles, manifestFiles, assetFiles } = selectFiles(all);
+  const offers: Offer[] = [];
+  const mentions: Mention[] = [];
+  const constants = new Map<string, Constant[]>();
+  const fileConstants = new Map<string, Map<string, string>>();
+  const accesses = new Map<string, { mode: 'read' | 'write'; pattern: string; line: number }[]>();
+  const literalSpans = new Map<string, number>();
+  for (const file of codeFiles) {
+    const text = await read(file);
+    if (!text) continue;
+    const grammar = grammarOf(file) as string;
+    let facts: Awaited<ReturnType<typeof codeFacts>>;
+    try {
+      facts = await codeFacts(indexer, grammar, text);
+    } catch {
+      facts = regexFacts(text, false);
+    }
+    for (const found of facts.offers) {
+      const kind = found.rule.kind;
+      offers.push({ kind, name: found.name, site: site(file, found.line), rule: found.rule.id, ...(found.method ? { method: found.method } : {}) });
+    }
+    for (const mention of facts.mentions) mentions.push({ value: mention.value, site: site(file, mention.line), group: mention.group, names: mention.names, source: 'code', place: mention.place });
+    fileConstants.set(file, facts.constants);
+    for (const [name, value] of facts.constants) (constants.get(name) ?? constants.set(name, []).get(name))?.push({ file, value });
+    // Read or write, from datafiles' scanner (skipped on huge files: their strings are
+    // still matched above, only the mode is unknown).
+    if (text.length <= MAX_ACCESS_SCAN)
+    try {
+      accesses.set(file, fileAccess(text, { lang: grammar }) || []);
+    } catch {
+      /* Data files are extra evidence only. */
+    }
+    // How much of the file is long text in strings (prompts written as code).
+    if (facts.longText >= 400) literalSpans.set(file, facts.longText / text.length);
+  }
+  for (const file of scriptFiles) {
+    const text = await read(file);
+    if (!text) continue;
+    for (const mention of regexFacts(text, true).mentions) mentions.push({ value: mention.value, site: site(file, mention.line), group: mention.group, names: [], source: 'script', place: 'call' });
+  }
+  const scalarsOf = new Map<string, Scalar[]>();
+  for (const file of configFiles) {
+    const text = await read(file);
+    if (!text || text.length > MAX_CONFIG) continue;
+    const scalars = configScalars(file, text);
+    scalarsOf.set(file, scalars);
+    // Its block: the scalars under the same parent key (a server's command and args).
+    const parentOf = (scalar: Scalar) => scalar.path.slice(0, Math.max(1, scalar.path.length - 1)).join('\u0000');
+    const blocks = new Map<string, string[]>();
+    for (const scalar of scalars) {
+      const list = blocks.get(parentOf(scalar)) ?? blocks.set(parentOf(scalar), []).get(parentOf(scalar)) ?? [];
+      if (list.length < MAX_GROUP) list.push(scalar.value);
+    }
+    for (const scalar of scalars) {
+      if (scalar.value.length > MAX_LITERAL || scalar.value.length < 2) continue;
+      mentions.push({ value: scalar.value, site: site(file, scalar.line), group: blocks.get(parentOf(scalar)) || [], names: [], source: 'config', place: 'call' });
+    }
+  }
+  const entries: Entry[] = [];
+  for (const file of manifestFiles) {
+    const text = file.endsWith('main.go') ? '' : await read(file);
+    if (text === undefined) continue;
+    for (const entry of manifestEntries(file, text, exists, isDir)) {
+      entries.push(entry);
+      const target = entry.target ? site(entry.target, entry.symbol ? (graph.files[entry.target]?.defs || []).find(def => def.name === entry.symbol)?.line || 1 : 1) : undefined;
+      const at = target ?? site(entry.file, entry.line);
+      if (entry.symbol && target && !target.symbol) target.symbol = entry.symbol;
+      const part = entry.kind === 'service' ? ownerOfDir(entry.dir) : (target?.part ?? ownerOfDir(entry.dir) ?? ownerOf(entry.file));
+      offers.push({ kind: entry.kind, name: entry.name, site: { ...at, ...(part ? { part } : {}) }, rule: posix.basename(entry.file), dir: entry.dir });
+    }
+  }
+  // 2. Names that stand for a part: config blocks that point into its folder (a server
+  //    named "critic" whose args name the critic's folder), and constants holding a path.
+  const aliases = new Map<string, Set<string>>();
+  for (const [file, scalars] of scalarsOf) {
+    const owners = new Map<string, Set<string>>();
+    for (const scalar of scalars) {
+      const rel = /[/.]/.test(scalar.value) || isDir(scalar.value) ? resolvePath(scalar.value, file) : undefined;
+      const owner = rel && partOfPath(rel);
+      if (!owner) continue;
+      for (const key of new Set(scalar.path)) if (key.length >= 2) (owners.get(key) ?? owners.set(key, new Set()).get(key))?.add(owner);
+    }
+    for (const [key, ids] of owners) if (ids.size === 1) for (const id of ids) (aliases.get(key) ?? aliases.set(key, new Set()).get(key))?.add(id);
+  }
+  const constantParts = (name: string, file: string): string[] => {
+    const own = fileConstants.get(file)?.get(name);
+    const values = own ? [own] : (constants.get(name) || []).map(item => item.value);
+    return [...new Set(values.map(value => resolvePath(value, file)).filter((rel): rel is string => !!rel).map(partOfPath).filter((id): id is string => !!id))];
+  };
+  // The parts a mention's surroundings point to: folders, paths, server names, constants.
+  const contextParts = (mention: Mention): Set<string> => {
+    const found = new Set<string>();
+    for (const value of mention.group) {
+      if (value === mention.value) continue;
+      const rel = resolvePath(value, mention.site.file);
+      const owner = rel && partOfPath(rel);
+      if (owner) found.add(owner);
+      for (const id of aliases.get(value) || []) found.add(id);
+    }
+    for (const name of mention.names) for (const id of constantParts(name, mention.site.file)) found.add(id);
+    return found;
+  };
+  const fileContext = new Map<string, Set<string>>();
+  const contextOfFile = (file: string) => {
+    if (!fileContext.has(file)) {
+      const found = new Set<string>();
+      for (const [, value] of fileConstants.get(file) || []) {
+        const rel = resolvePath(value, file);
+        const owner = rel && partOfPath(rel);
+        if (owner) found.add(owner);
+        for (const id of aliases.get(value) || []) found.add(id);
+      }
+      fileContext.set(file, found);
+    }
+    return fileContext.get(file) as Set<string>;
+  };
+  // Files a manifest names as something to run.
+  const entryTargets = new Set(offers.filter(offer => offer.kind === 'entry' || offer.kind === 'script').map(offer => offer.site.file));
+
+  // 3. Uses: each mention against the offers of other parts.
+  const byName = new Map<string, Offer[]>();
+  for (const offer of offers) if (offer.kind !== 'route' && offer.kind !== 'package') (byName.get(offer.name) ?? byName.set(offer.name, []).get(offer.name))?.push(offer);
+  const routes = offers.filter(offer => offer.kind === 'route').map(offer => ({ offer, shape: routeShape(offer.name) }));
+  const links: WireLink[] = [];
+  const seen = new Set<string>();
+  const addLink = (kind: WireKind, name: string, from: Site, candidates: Offer[], evidence: string, context: Set<string>) => {
+    let pool = candidates.filter(offer => offer.site.part !== from.part || !from.part);
+    if (!pool.length) return;
+    const partsOf = (list: Offer[]) => new Set(list.map(offer => offer.site.part ?? '?'));
+    if (partsOf(pool).size > 1 && context.size) {
+      const narrowed = pool.filter(offer => offer.site.part && context.has(offer.site.part));
+      if (narrowed.length) pool = narrowed;
+    }
+    const owners = [...partsOf(pool)];
+    const target = pool[0] as Offer;
+    const key = `${kind}|${name}|${from.file}|${from.line}|${owners.join(',')}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    links.push({
+      id: crypto.createHash('sha1').update(key).digest('hex').slice(0, 12),
+      kind,
+      name,
+      from,
+      to: target.site,
+      confidence: owners.length === 1 ? 'exact' : 'ambiguous',
+      ...(owners.length > 1 ? { candidates: owners } : {}),
+      evidence,
+    });
+  };
+  for (const mention of mentions) {
+    const value = mention.value.trim();
+    if (!value || value.length < 2) continue;
+    const from = mention.site;
+    // Routes: a path a client asks for, against every route another part serves.
+    if (looksLikePath(value) && mention.source !== 'config') {
+      const shape = routeShape(value);
+      if (shape.length && shape.some(part => part !== '*')) {
+        let hits = routes.filter(route => routeMatches(shape, route.shape));
+        // A router mounted under a prefix the client includes: match the route as a suffix.
+        if (!hits.length && shape[0] !== '*') hits = routes.filter(route => literalSegments(route.shape) >= 2 && shape.length > route.shape.length && routeMatches(shape.slice(shape.length - route.shape.length), route.shape));
+        // A part asking for a path it serves itself talks to its own server.
+        if (from.part && hits.some(hit => hit.offer.site.part === from.part)) hits = [];
+        if (hits.length) {
+          const name = `${(hits[0]?.offer.method || '').toUpperCase()} ${hits[0]?.offer.name}`.trim();
+          addLink('route', hits.length === 1 ? name : value, from, hits.map(hit => hit.offer), `${mention.source} string "${value}"`, contextParts(mention));
+        }
+      }
+    }
+    // Names: tools, topics, commands, entry scripts, services.
+    const named = byName.get(value) || [];
+    if (named.length) {
+      const context = contextParts(mention);
+      const scripts = named.filter(offer => offer.kind === 'script');
+      const plain = named.filter(offer => offer.kind !== 'script' && offer.kind !== 'command');
+      // A package script counts only when run with its folder: npm --prefix <dir> run <name>.
+      const runScripts = scripts.filter(offer => mention.group.includes('run') && offer.dir !== undefined && mention.group.some(item => resolvePath(item, from.file) === offer.dir || (offer.dir && item.endsWith(offer.dir))) || (offer.site.part && context.has(offer.site.part) && mention.group.includes('run')));
+      // A subcommand counts only after its program's own entry name in the same command.
+      const position = mention.group.indexOf(value);
+      const subcommands = named.filter(offer => offer.kind === 'command' && offer.site.part && mention.group.slice(0, Math.max(0, position)).some(item => (byName.get(item) || []).some(other => (other.kind === 'entry' || other.kind === 'script') && other.site.part === offer.site.part)));
+      // A part naming something it offers itself talks about its own (apply_feedback in
+      // the server that registers apply_feedback), never another part's.
+      if (from.part && named.some(offer => offer.site.part === from.part && offer.kind !== 'command')) continue;
+      // Everyday or one-word names need more evidence: a folder, server name or constant
+      // pointing at the part in the same call or file.
+      const common = COMMON_WORDS.has(value.toLowerCase()) || value.length < 3 || /^[a-z]+$/.test(value);
+      // Tool and topic names count when passed to a call or set in config; command names
+      // also in a list (a command line built as a list). A dict key or label is not a use.
+      const placed = (offer: Offer) => mention.place === 'call' || (mention.place === 'list' && offer.kind !== 'tool' && offer.kind !== 'topic');
+      // A program's name where a command starts (first word, or after uv run, npx, exec)
+      // is evidence enough on its own.
+      const commandPosition = position === 0 || mention.group.slice(0, Math.max(0, position)).some(item => RUNNERS.test(item));
+      const evident = (offer: Offer) => !common || (offer.kind === 'entry' && commandPosition && mention.place !== 'other') || (offer.site.part && (context.has(offer.site.part) || contextOfFile(from.file).has(offer.site.part)));
+      const usable = [...plain.filter(evident), ...runScripts, ...subcommands].filter(placed);
+      if (usable.length) {
+        const first = usable[0] as Offer;
+        const kind: WireKind = first.kind === 'tool' ? 'tool' : first.kind === 'topic' ? 'topic' : first.kind === 'service' ? 'route' : 'command';
+        const ctx = context.size ? context : contextOfFile(from.file);
+        addLink(kind, value, from, usable, `${mention.source} string "${value}"`, ctx);
+      }
+    }
+    // A code file of another part named in a command or call: running it.
+    if (CODE_EXT.test(value) || /^-m$/.test(mention.group[mention.group.indexOf(value) - 1] || '')) {
+      const asModule = /^[\w.]+$/.test(value) && !CODE_EXT.test(value) ? value.replace(/\./g, '/') + '.py' : value;
+      let rel = resolvePath(asModule, from.file);
+      if (!rel)
+        for (const item of mention.group) {
+          const base = resolvePath(item, from.file);
+          if (base && isDir(base) && exists(posix.join(base, asModule))) rel = posix.join(base, asModule);
+        }
+      if (rel && exists(rel)) {
+        const target = site(rel, 1);
+        // Running it needs a runner beside it (node, python -m, uv run, spawn) or a file a
+        // manifest declares as an entry; otherwise the path loads it as a library.
+        const runs = mention.group.some(item => RUNNERS.test(item)) || mention.names.some(name => RUNNERS.test(name)) || entryTargets.has(rel) || mention.source === 'script';
+        if (target.part && target.part !== from.part && !(graph.edges || []).some(edge => edge.from === from.file && edge.to === rel))
+          addLink(runs ? 'command' : 'import', posix.basename(rel), from, [{ kind: 'entry', name: rel, site: target, rule: 'path' }], `${mention.source} path "${value}"`, new Set());
+      }
+    }
+  }
+  // A client that reaches one server exactly for most of its routes reaches it for the
+  // routes several servers share too (the same API behind a dev proxy, say).
+  for (const link of links) {
+    if (link.kind !== 'route' || link.confidence !== 'ambiguous' || !link.from.part) continue;
+    const known = new Set(links.filter(other => other.kind === 'route' && other.confidence === 'exact' && other.from.part === link.from.part).map(other => other.to.part));
+    const pick = (link.candidates || []).filter(id => known.has(id));
+    if (pick.length === 1) {
+      const target = routes.find(route => route.offer.site.part === pick[0] && routeMatches(routeShape(link.name), route.shape));
+      if (target) link.to = target.offer.site;
+      link.confidence = 'exact';
+      delete link.candidates;
+    }
+  }
+
+  // Imports of code that belongs to another part.
+  const importPairs = new Set<string>();
+  for (const edge of graph.edges || []) {
+    const from = ownerOf(edge.from), to = ownerOf(edge.to);
+    if (!from || !to || from === to || graph.files[edge.from]?.test) continue;
+    const key = `${edge.from}|${edge.to}`;
+    if (importPairs.has(key)) continue;
+    importPairs.add(key);
+    const names = (edge.names || []).slice(0, 3);
+    links.push({
+      id: crypto.createHash('sha1').update(`import|${key}`).digest('hex').slice(0, 12),
+      kind: 'import',
+      name: names.join(', ') || posix.basename(edge.to),
+      from: site(edge.from, 1),
+      to: site(edge.to, 1),
+      confidence: 'exact',
+      evidence: `imports ${edge.to}`,
+    });
+  }
+
+  // Imports of local packages a manifest points to by path ([tool.uv.sources] x = { path =
+  // "../y" }, npm "file:../y"), which the import graph alone cannot place.
+  const pathDeps = new Map<string, string[]>();
+  for (const file of manifestFiles) {
+    const base = posix.basename(file), dir = posix.dirname(file) === '.' ? '' : posix.dirname(file);
+    const text = base === 'pyproject.toml' || base === 'package.json' ? await read(file) : undefined;
+    if (!text) continue;
+    const deps: string[] = [];
+    if (base === 'pyproject.toml') for (const match of text.matchAll(/path\s*=\s*["']([^"']+)["']/g)) deps.push(posix.normalize(posix.join(dir, match[1] || '')));
+    else for (const match of text.matchAll(/"(?:file|link|portal):([^"]+)"/g)) deps.push(posix.normalize(posix.join(dir, match[1] || '')));
+    const usable = deps.filter(dep => !dep.startsWith('..') && isDir(dep));
+    if (usable.length) pathDeps.set(dir, usable);
+  }
+  const depsFor = (file: string) => {
+    for (let dir = posix.dirname(file); ; dir = posix.dirname(dir)) {
+      const key = dir === '.' ? '' : dir;
+      if (pathDeps.has(key)) return pathDeps.get(key) as string[];
+      if (!key) return [];
+    }
+  };
+  type ImportRecord = { spec: string; line: number };
+  for (const [file, record] of Object.entries(graph.files) as [string, { imports?: ImportRecord[]; test?: boolean }][]) {
+    if (record.test || !record.imports?.length || !file.endsWith('.py')) continue;
+    const deps = depsFor(file);
+    if (!deps.length) continue;
+    const from = ownerOf(file);
+    for (const item of record.imports) {
+      const stem = item.spec.replace(/\./g, '/');
+      if (!stem || item.spec.startsWith('.')) continue;
+      for (const dep of deps) {
+        const target = [`${dep}/${stem}.py`, `${dep}/${stem}/__init__.py`, `${dep}/src/${stem}.py`, `${dep}/src/${stem}/__init__.py`].find(exists);
+        const to = target && ownerOf(target);
+        if (!target || !to || to === from || (graph.edges || []).some(edge => edge.from === file && edge.to === target)) continue;
+        const key = `${file}|${target}`;
+        if (importPairs.has(key)) continue;
+        importPairs.add(key);
+        links.push({ id: crypto.createHash('sha1').update(`import|${key}`).digest('hex').slice(0, 12), kind: 'import', name: item.spec, from: site(file, item.line), to: site(target, 1), confidence: 'exact', evidence: `imports ${item.spec} from ${dep}` });
+      }
+    }
+  }
+  // Imports of a local package by its name (a workspace or file: dependency): "yamori/x"
+  // or "@org/lib" resolves through the package's exports or main to a file in the project.
+  const localPackages = new Map<string, { dir: string; exports: unknown; main?: string }>();
+  for (const file of manifestFiles) {
+    if (posix.basename(file) !== 'package.json') continue;
+    const text = await read(file);
+    try {
+      const pkg = JSON.parse(text || '{}');
+      if (typeof pkg.name === 'string' && pkg.name) localPackages.set(pkg.name, { dir: posix.dirname(file) === '.' ? '' : posix.dirname(file), exports: pkg.exports, main: pkg.main });
+    } catch {
+      /* Not a manifest Yamori can read. */
+    }
+  }
+  const JS_EXT = ['', '.ts', '.tsx', '.js', '.mjs', '.cjs', '.jsx', '/index.ts', '/index.js'];
+  const exportTarget = (value: unknown): string | undefined => {
+    if (typeof value === 'string') return value;
+    if (Array.isArray(value)) return value.map(exportTarget).find(Boolean);
+    if (value && typeof value === 'object') {
+      const conditions = value as Record<string, unknown>;
+      for (const key of ['source', 'development', 'import', 'require', 'node', 'default']) if (key in conditions) return exportTarget(conditions[key]);
+    }
+    return undefined;
+  };
+  const resolvePackage = (spec: string): string | undefined => {
+    const name = spec.startsWith('@') ? spec.split('/').slice(0, 2).join('/') : spec.split('/')[0] || '';
+    const pkg = localPackages.get(name);
+    if (!pkg) return undefined;
+    const sub = '.' + spec.slice(name.length);
+    const inPkg = (rel: string) => posix.normalize(pkg.dir ? `${pkg.dir}/${rel}` : rel).replace(/^\.\//, '');
+    const candidates: string[] = [];
+    const map = pkg.exports && typeof pkg.exports === 'object' && !Array.isArray(pkg.exports) && Object.keys(pkg.exports as object).some(key => key.startsWith('.')) ? (pkg.exports as Record<string, unknown>) : { '.': pkg.exports ?? pkg.main };
+    for (const [key, value] of Object.entries(map)) {
+      const target = exportTarget(value);
+      if (!target) continue;
+      if (key === sub) candidates.push(target);
+      else if (key.includes('*')) {
+        const [before, after] = key.split('*') as [string, string];
+        if (sub.startsWith(before) && sub.endsWith(after)) candidates.push(target.replace('*', sub.slice(before.length, sub.length - after.length)));
+      }
+    }
+    if (sub === '.' && pkg.main) candidates.push(pkg.main);
+    candidates.push(sub, `./src/${sub.slice(2)}`, `./lib/${sub.slice(2)}`);
+    for (const candidate of candidates) for (const ext of JS_EXT) if (exists(inPkg(candidate + ext))) return inPkg(candidate + ext);
+    return undefined;
+  };
+  if (localPackages.size)
+    for (const [file, record] of Object.entries(graph.files) as [string, { imports?: ImportRecord[]; test?: boolean }][]) {
+      if (record.test || !record.imports?.length || !/\.(m|c)?(j|t)sx?$/.test(file)) continue;
+      const from = ownerOf(file);
+      for (const item of record.imports) {
+        if (item.spec.startsWith('.') || item.spec.startsWith('/')) continue;
+        const target = resolvePackage(item.spec);
+        const to = target && ownerOf(target);
+        if (!target || !to || to === from) continue;
+        const key = `${file}|${target}`;
+        if (importPairs.has(key)) continue;
+        importPairs.add(key);
+        links.push({ id: crypto.createHash('sha1').update(`import|${key}`).digest('hex').slice(0, 12), kind: 'import', name: item.spec, from: site(file, item.line), to: site(target, 1), confidence: 'exact', evidence: `imports ${item.spec}` });
+      }
+    }
+
+  // 4. Assets: non-code files the code names, with who reads and writes them.
+  const assetSet = new Set(assetFiles);
+  const byBase = new Map<string, string[]>();
+  for (const file of assetFiles) (byBase.get(posix.basename(file)) ?? byBase.set(posix.basename(file), []).get(posix.basename(file)))?.push(file);
+  const assets = new Map<string, Asset>();
+  const assetFor = (key: string, init: Omit<Asset, 'readers' | 'writers' | 'users' | 'id'>) => {
+    if (!assets.has(key)) assets.set(key, { id: crypto.createHash('sha1').update(key).digest('hex').slice(0, 12), ...init, readers: [], writers: [], users: [] });
+    return assets.get(key) as Asset;
+  };
+  const kindOf = (file: string): AssetKind => {
+    const ext = posix.extname(file).toLowerCase();
+    if (/^\.(prompt|jinja|j2|tmpl|hbs|mustache)$/.test(ext)) return 'prompt';
+    if (CONFIG_EXTENSIONS.has(ext) || /^\.(ini|cfg|xml)$/.test(ext)) return 'config';
+    if (/^\.(csv|tsv|sql|graphql|svg|html)$/.test(ext)) return 'data';
+    return 'text';
+  };
+  const assetOf = (value: string, from: string, group: string[], names: string[]): string | undefined => {
+    if (!ASSET_EXTENSIONS.has(posix.extname(value).toLowerCase()) || value.includes('*')) return undefined;
+    const direct = resolvePath(value, from);
+    if (direct && assetSet.has(direct)) return direct;
+    // Next to a folder the same call names: path.join(STYLE_DIR, "visuals.md").
+    const bases = [...group.map(item => resolvePath(item, from)), ...names.flatMap(name => (fileConstants.get(from)?.get(name) ? [resolvePath(fileConstants.get(from)?.get(name) as string, from)] : []))];
+    for (const base of bases) if (base && isDir(base) && assetSet.has(posix.join(base, value))) return posix.join(base, value);
+    if (!value.includes('/')) {
+      const same = byBase.get(value) || [];
+      if (same.length === 1) return same[0];
+    }
+    return undefined;
+  };
+  const modeAt = (file: string, line: number) => accesses.get(file)?.find(access => access.line === line)?.mode;
+  for (const mention of mentions) {
+    if (mention.source === 'config' && !mention.value.includes('/')) continue;
+    const value = mention.value.trim();
+    const ext = posix.extname(value).toLowerCase();
+    if (!ASSET_EXTENSIONS.has(ext) || value.length < 4 || MANIFEST.test(value) || TOOLING_FILES.test(value)) continue;
+    const rel = assetOf(value, mention.site.file, mention.group, mention.names);
+    const mode = mention.source === 'code' ? modeAt(mention.site.file, mention.site.line) : undefined;
+    const asset = rel ? assetFor(rel, { path: rel, kind: kindOf(rel), ...(ownerOf(rel) ? { owner: ownerOf(rel) as string } : {}) }) : value.includes('/') || /^[\w.-]+\.\w+$/.test(value) ? assetFor('runtime:' + posix.basename(value), { pattern: posix.basename(value), kind: 'runtime' }) : undefined;
+    if (!asset || asset.path === mention.site.file) continue;
+    (mode === 'write' ? asset.writers : mode === 'read' ? asset.readers : asset.users).push(mention.site);
+  }
+  // Data the code reads or writes by a path pattern ({topic}/structure.md), from datafiles.
+  for (const [file, list] of accesses) {
+    for (const access of list) {
+      const ext = posix.extname(access.pattern).toLowerCase();
+      if (!ASSET_EXTENSIONS.has(ext)) continue;
+      let regex: RegExp | undefined;
+      try {
+        regex = patternRegExp(access.pattern);
+      } catch {
+        regex = undefined;
+      }
+      if (MANIFEST.test(access.pattern)) continue;
+      const hits = regex ? assetFiles.filter(asset => (regex as RegExp).test(asset) || (regex as RegExp).test('/' + asset)).slice(0, 2) : [];
+      const at = site(file, access.line);
+      // One file the pattern names, or a file made while running (kept by its name).
+      const targets = hits.length === 1 ? hits.map(rel => assetFor(rel, { path: rel, kind: kindOf(rel), ...(ownerOf(rel) ? { owner: ownerOf(rel) as string } : {}) })) : [assetFor('runtime:' + posix.basename(access.pattern).replace(/\{[^}]*\}/g, '*'), { pattern: posix.basename(access.pattern).replace(/\{[^}]*\}/g, '*'), kind: 'runtime' })];
+      for (const asset of targets) {
+        const list2 = access.mode === 'write' ? asset.writers : asset.readers;
+        if (!list2.some(item => item.file === at.file && item.line === at.line)) list2.push(at);
+      }
+    }
+  }
+  // Code files that are mostly long text: prompts written as code, used by who imports them.
+  for (const [file, share] of literalSpans) {
+    if (share < 0.5) continue;
+    const asset = assetFor(file, { path: file, kind: 'prompt', ...(ownerOf(file) ? { owner: ownerOf(file) as string } : {}) });
+    for (const edge of graph.edges || []) if (edge.to === file) asset.users.push(site(edge.from, 1));
+  }
+  for (const [key, asset] of assets) if (asset.kind === 'runtime' && (!asset.pattern || asset.pattern.includes('*') || !/[A-Za-z]/.test(asset.pattern.replace(/\.\w+$/, '')))) assets.delete(key);
+  // A file one part writes and another reads hands data over between them.
+  for (const asset of assets.values()) {
+    for (const writer of asset.writers)
+      for (const reader of asset.readers) {
+        if (!writer.part || !reader.part || writer.part === reader.part) continue;
+        const name = asset.path ?? asset.pattern ?? '';
+        const key = `file|${name}|${writer.part}|${reader.part}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        links.push({ id: crypto.createHash('sha1').update(key).digest('hex').slice(0, 12), kind: 'file', name, from: writer, to: reader, confidence: 'exact', evidence: `writes ${name}; read at ${reader.file}:${reader.line}` });
+      }
+  }
+  const assetList = [...assets.values()].filter(asset => asset.readers.length + asset.writers.length + asset.users.length > 0 || asset.kind === 'prompt');
+  // 5. Part to part: one line per pair, with what passes along it.
+  const pairs = new Map<string, PartLink>();
+  for (const link of links) {
+    const targets = link.candidates ?? (link.to.part ? [link.to.part] : []);
+    if (!link.from.part || !targets.length) continue;
+    for (const to of targets) {
+      if (to === link.from.part) continue;
+      const key = `${link.from.part}>${to}`;
+      const pair = pairs.get(key) ?? { from: link.from.part, to, kinds: [], names: [], count: 0, confidence: 'ambiguous' as const, label: '' };
+      pair.count++;
+      if (!pair.kinds.includes(link.kind)) pair.kinds.push(link.kind);
+      if (!pair.names.includes(link.name) && pair.names.length < 6) pair.names.push(link.name);
+      if (link.confidence === 'exact') pair.confidence = 'exact';
+      pairs.set(key, pair);
+    }
+  }
+  const verb: Record<WireKind, string> = { tool: 'calls tool', route: 'requests', command: 'runs', topic: 'sends to', import: 'uses code from', file: 'hands over' };
+  const partLinks = [...pairs.values()].map(pair => {
+    const order: WireKind[] = ['tool', 'command', 'route', 'topic', 'file', 'import'];
+    const kind = order.find(item => pair.kinds.includes(item)) as WireKind;
+    const names = links.filter(link => link.kind === kind && link.from.part === pair.from && (link.to.part === pair.to || link.candidates?.includes(pair.to))).map(link => link.name);
+    const unique = [...new Set(names)];
+    const label = kind === 'import' ? verb.import : `${verb[kind]} ${unique.slice(0, 2).join(', ')}${unique.length > 2 ? ` +${unique.length - 2}` : ''}`;
+    return { ...pair, label };
+  });
+
+  const hash = wiringHash(input, [...configFiles, ...scriptFiles, ...manifestFiles, ...assetFiles]);
+  return { version: WIRING_VERSION, hash, offers, links, assets: assetList, partLinks };
+}
+
+// The files wiring reads besides code: config, scripts, manifests and assets.
+function selectFiles(listed: string[]) {
+  const all = listed.filter(file => !TOOLING_FILES.test(file));
+  return {
+    configFiles: all.filter(file => CONFIG_EXTENSIONS.has(posix.extname(file).toLowerCase()) && !/(^|\/)\./.test(file)).slice(0, 400),
+    scriptFiles: all.filter(file => SCRIPT_FILE.test(file)).slice(0, 200),
+    manifestFiles: all.filter(file => /(^|\/)(package\.json|pyproject\.toml|Cargo\.toml|Procfile|Makefile|GNUmakefile|justfile|Justfile)$/.test(file) || COMPOSE_FILE.test(file) || /(^|\/)cmd\/[^/]+\/main\.go$/.test(file)),
+    assetFiles: all.filter(file => ASSET_EXTENSIONS.has(posix.extname(file).toLowerCase()) && !/(^|\/)\./.test(file) && !MANIFEST.test(file)),
+  };
+}
+// What wiring would be made from now, without making it: equal keys, equal wiring.
+export function wiringKey(input: Pick<WiringInput, 'root' | 'graph' | 'parts' | 'listFiles'>): string {
+  const { configFiles, scriptFiles, manifestFiles, assetFiles } = selectFiles(input.listFiles ? input.listFiles() : []);
+  return wiringHash(input, [...configFiles, ...scriptFiles, ...manifestFiles, ...assetFiles]);
+}
+// What the wiring was made from: code hashes, the config and asset files, and the parts.
+export function wiringHash(input: Pick<WiringInput, 'root' | 'graph' | 'parts'>, files: string[] = []): string {
+  const hash = crypto.createHash('sha256').update(String(WIRING_VERSION));
+  for (const [file, record] of Object.entries(input.graph.files).sort(([a], [b]) => (a < b ? -1 : 1))) hash.update(file + (record.hash || ''));
+  for (const file of [...new Set(files)].sort()) {
+    try {
+      const stat = fs.statSync(path.join(input.root, file));
+      hash.update(`${file}:${stat.size}:${stat.mtimeMs}`);
+    } catch {
+      hash.update(file);
+    }
+  }
+  for (const part of input.parts) hash.update(`${part.id}:${part.folder}:${(part.files || []).length}`);
+  return hash.digest('hex').slice(0, 16);
+}

@@ -234,7 +234,8 @@ function systemStatus(db: any, graph: any) {
 // as shared-code boxes (for example a contracts package several parts use), so
 // the map covers the whole project, not only the parts' entry points.
 const inFolder = (file: any, folder: any) => folder === '(root)' ? !file.includes('/') : file.startsWith(folder + '/');
-function systemView(db: any, graph: any, notes?: any) {
+// wiring: the static cross-program links (wiring.ts), when the caller has made them.
+function systemView(db: any, graph: any, notes?: any, wiring?: { partLinks?: any[] }) {
   const links = db.links(), workflows = db.workflows();
   const areas = areasOf(graph), areaOf = (file: any) => areas.find(area => inFolder(file, area.folder))?.folder;
   const partFolders = new Set(workflows.map((workflow: any) => workflow.folder).filter(Boolean));
@@ -275,7 +276,11 @@ function systemView(db: any, graph: any, notes?: any) {
   }
   // A part that lives inside shared code is drawn using it.
   for (const workflow of workflows) if (shared.has(workflow.folder) && !shared.get(workflow.folder).usedBy.includes(workflow.id)) shared.get(workflow.folder).usedBy.push(workflow.id);
-  return { ...systemStatus(db, graph), parts, links, codeLinks, shared: [...shared.values()].sort((a, b) => b.usedBy.length - a.usedBy.length || byPath(a.folder, b.folder)) };
+  // How parts call each other, found in code and config (no AI): one line per pair of parts
+  // that still exist, with what passes along it.
+  const ids = new Set(workflows.map((workflow: any) => workflow.id));
+  const wired = (wiring?.partLinks || []).filter((link: any) => ids.has(link.from) && ids.has(link.to));
+  return { ...systemStatus(db, graph), parts, links, codeLinks, wired, shared: [...shared.values()].sort((a, b) => b.usedBy.length - a.usedBy.length || byPath(a.folder, b.folder)) };
 }
 
 // One part as it works: every stage with its steps, sub-steps and behaviors. Pure reads.

@@ -43,6 +43,7 @@ import engine from '../engine/engine.cjs';
 import { estimateTokens } from '../shared/tokens.ts';
 import { ValueFlow } from './value-flow.ts';
 import { Connections } from './connections.ts';
+import { computeWiring, wiringKey, type Wiring } from './wiring.ts';
 import { cachedWalkthrough, parseWalkthrough, validateQuickWalkthrough, walkthroughSchema, walkthroughTask } from './walkthrough.ts';
 import * as branches from './branch.ts';
 import { currentBranch as headOf } from '../timeline/git.ts';
@@ -762,7 +763,11 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
         case 'layers': reply({ part, rev: db.rev(), layers: (await linksFor(part)).layers || {} }); return;
         // Every workflow on one map: parts, what flows between them, shared code.
         case 'learning': reply({ trail: db.readOnly ? learningTrail(db) : recordLearning(db, value) }); return;
-        case 'parts': reply({ ...mapApi.partsPayload(system.systemView(db, graph, item.entry.notes), db.rev()), ...(bins() ? { trail: learningTrail(db), canRemember: !db.readOnly } : {}) }); return;
+        case 'parts': {
+          const wiring = await wiringFor(item, db, graph);
+          reply({ ...mapApi.partsPayload(system.systemView(db, graph, item.entry.notes, wiring), db.rev()), ...(bins() ? { trail: learningTrail(db), canRemember: !db.readOnly } : {}) });
+          return;
+        }
         // How reliable each part's map is; coverage measured again only where code or steps changed.
         // Branches and open pull requests to compare (local git; PRs when the GitHub CLI can tell).
         case 'branches': {
@@ -1035,6 +1040,34 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
     const db = dbFor(item, false);
     if (!db) return {};
     try { return JSON.parse(db.meta('layouts') || '{}'); } catch { return {}; }
+  }
+  // How the project's programs call each other and which files they share (wiring.ts, no
+  // AI). Made again only when code, config, assets or parts change; kept in the map's
+  // meta so the editor, the browser map and agents' servers share one copy.
+  async function wiringFor(item: any, db: any, graph: any): Promise<Wiring | undefined> {
+    if (!db || !graph?.files) return undefined;
+    const parts = db.workflows().map((workflow: any) => ({ id: workflow.id, folder: workflow.folder || '', files: db.files(workflow.id).map((file: any) => file.path) }));
+    if (!parts.length) return undefined;
+    // The project's file list, read again at most every few seconds.
+    const listFiles = () => {
+      if (!item.wiringFiles || Date.now() - item.wiringFiles.at > 5000) item.wiringFiles = { at: Date.now(), files: listProjectFiles(item.root, { skip: [...EXCLUDED_DIRS, PROJECT_DIR] }) };
+      return item.wiringFiles.files;
+    };
+    const input = { root: item.root, graph, parts, listFiles };
+    const key = wiringKey(input);
+    if (item.wiring?.hash === key) return item.wiring;
+    try {
+      const saved = JSON.parse(db.meta('wiring') || 'null');
+      if (saved?.hash === key) return (item.wiring = saved);
+    } catch { /* Made again below. */ }
+    item.wiringRun ??= computeWiring({ ...input, readText: (file: string) => textOf(item, file), indexer: (stepIndexer ??= new project.Indexer()) })
+      .then((made: Wiring) => {
+        item.wiring = made;
+        if (!db.readOnly) { try { db.setMeta('wiring', JSON.stringify(made)); } catch { /* Kept in memory. */ } }
+        return made;
+      })
+      .finally(() => { item.wiringRun = undefined; });
+    return item.wiringRun.catch(() => undefined);
   }
   // Which steps of a part call which, from its call tree (local, no AI), so a click
   // or a search can trace the real path. Cached until the part's files change.

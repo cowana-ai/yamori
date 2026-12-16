@@ -193,3 +193,12 @@ test('a part\'s data in Java, Go and Rust: helpers that take a path, constants, 
   ]);
   assert.deepEqual([...constants.keys()].sort(), ['INVOICES', 'TERMS_FILE', 'ledgerFile']);
 });
+
+test('an unclosed quote before many backslashes scans in linear time', () => {
+  // The string pattern once matched a backslash two ways and backtracked exponentially.
+  const text = "const pattern = /['\"]/;\nconst x = '" + '\\\\'.repeat(400) + '\nfs.readFileSync("data/out.json");\n';
+  const started = Date.now();
+  const found = fileAccess(text, { lang: 'js' });
+  assert.ok(Date.now() - started < 1000, 'finishes at once');
+  assert.ok(Array.isArray(found));
+});
