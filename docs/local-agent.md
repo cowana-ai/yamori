@@ -64,7 +64,7 @@ In VS Code settings:
 | `yamori.watcher.endpoint` | `auto` | Ollama serving the selected model, then a compatible server serving that model on 127.0.0.1:8080, then llama-server started by Yamori. Or a URL on this machine; remote URLs are refused. |
 | `yamori.watcher.mutationN` | 5 | Mutation testing every this many commits. |
 | `yamori.watcher.mutantCap` | 40 | Mutants per run. |
-| `yamori.watcher.maxSteps` | 8 | Tool steps per attempt. |
+| `yamori.watcher.maxSteps` | 8 | Tool steps per attempt; after the last, the model answers with what it read. |
 
 ## The model
 
@@ -136,6 +136,16 @@ motion (the OS or `workbench.reduceMotion`) turns off the pulse, slide and fade.
 Each item gets at most 3 attempts: the tool loop twice, then one single prompt (all
 three single prompts for a model that cannot call tools). After that it is "skipped by
 local agent" in the log, with no error and no nudge, and the next item starts.
+
+A small model does not always stop on its own. Inside an attempt, the loop makes it
+answer when it asks to read the same lines again, when the conversation would fill
+three quarters of the context (8,192 tokens on the server Yamori starts; another server
+is trusted to say when it is full), when it uses all its tool steps or its time, or when
+its answer is not the JSON asked for. That forced answer is one more call without tools:
+the task and what the tools already read in one message, with the answer's format
+enforced by the server. A read asked for twice is not run again; the model is told it
+already has it. When the server refuses a request, the log keeps the server's own
+reason, such as `HTTP 400: request (8505 tokens) exceeds the available context size`.
 
 To try it now: open a function and run **Yamori: Draft This Function Locally**.
 

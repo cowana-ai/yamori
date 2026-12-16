@@ -20,7 +20,7 @@ import {
 import type { ChatMessage, ToolSpec } from '../ai/ollama.ts';
 import { chatOllama, chatOpenAI, requestOllama } from '../ai/ollama.ts';
 import type { GateResult } from './gates.ts';
-import type { Runtime } from './runtime.ts';
+import { BUNDLED_CONTEXT, type Runtime } from './runtime.ts';
 import type { Acquired } from './service.ts';
 import type { WatchStore } from './store.ts';
 import type { ToolHost } from './tools.ts';
@@ -324,6 +324,8 @@ export class AgentQueue {
               tools: this.deps.tools.tools(item.tools),
               chat,
               maxSteps: this.deps.maxSteps ?? 8,
+              // Yamori's own server has a known context; another server says when it is full.
+              ...(runtime.kind === 'bundled' ? { contextTokens: BUNDLED_CONTEXT } : {}),
               signal: this.abort.signal,
               ...(this.deps.loopTimeoutMs ? { timeoutMs: this.deps.loopTimeoutMs } : {}),
               onStep,
