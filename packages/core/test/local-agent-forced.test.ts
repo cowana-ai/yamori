@@ -139,10 +139,16 @@ test('when the time runs out the model answers from what it read', async () => {
   const chat: Chat = async (request) => {
     requests.push(request);
     if (requests.length === 1) return { content: '', toolCalls: [call('a', 1)] };
+    // A model that never answers. The deadline's timer does not keep Node 22 running, so the
+    // fake holds its own until the deadline aborts it, as a real request's socket would.
     if (request.tools?.length)
-      return new Promise((_, reject) =>
-        request.signal.addEventListener('abort', () => reject(new ModelError('timeout', 'timed out'))),
-      );
+      return new Promise((_, reject) => {
+        const hold = setTimeout(() => reject(new Error('the deadline never fired')), 5000);
+        request.signal.addEventListener('abort', () => {
+          clearTimeout(hold);
+          reject(new ModelError('timeout', 'timed out'));
+        });
+      });
     return { content: ANSWER, toolCalls: [] };
   };
   const result = await runLocalAgent({ task, tools: [tool], chat, timeoutMs: 100 });
