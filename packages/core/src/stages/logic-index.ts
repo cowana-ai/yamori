@@ -8,7 +8,9 @@ import { mapContext } from './flow.ts';
 import { LOGIC_LIMITS, type Decision, type FnLogic } from './logic.ts';
 import type { AiSite, Wiring } from './wiring.ts';
 
-export type LogicCounts = { ai: number; ml: number; rules: number; models?: string[] };
+// aiIds / mlIds (the map's marks only): which AI calls and models these are, so a mark lists
+// exactly the ones it counts.
+export type LogicCounts = { ai: number; ml: number; rules: number; models?: string[]; aiIds?: string[]; mlIds?: string[] };
 export type LogicIndex = {
   parts: Record<string, LogicCounts>;
   // `${part}/${stage}`
@@ -47,7 +49,7 @@ export function logicTools(wiring: Wiring | undefined) {
     }
     return seen;
   };
-  const countsOf = (keys: Iterable<string>): LogicCounts => {
+  const countsOf = (keys: Iterable<string>, ids = false): LogicCounts => {
     const ai = new Set<string>(), ml = new Set<string>();
     let rules = 0;
     for (const key of keys) {
@@ -58,7 +60,7 @@ export function logicTools(wiring: Wiring | undefined) {
       rules += fn.rules?.length || 0;
     }
     const names = modelsOf(ai);
-    return { ai: ai.size, ml: ml.size, rules, ...(names.length ? { models: names } : {}) };
+    return { ai: ai.size, ml: ml.size, rules, ...(names.length ? { models: names } : {}), ...(ids && ai.size ? { aiIds: [...ai] } : {}), ...(ids && ml.size ? { mlIds: [...ml] } : {}) };
   };
   // The function at a step: by its name, else the smallest one holding the line; and the ones
   // written inside it.
@@ -84,18 +86,18 @@ export function logicIndex(db: any, wiring: Wiring | undefined): LogicIndex {
       const { keys } = tools.inside(step.file, step.symbol, step.line_start || undefined);
       if (!keys.length) continue;
       const reached = tools.closure(keys);
-      const counts = tools.countsOf(reached);
+      const counts = tools.countsOf(reached, true);
       if (counts.ai || counts.ml || counts.rules) steps[`${step.file}#${step.symbol}`] = { ...counts, own: tools.countsOf(keys) };
       const set = byStage.get(step.stage_id) ?? byStage.set(step.stage_id, new Set()).get(step.stage_id);
       for (const key of reached) set?.add(key);
     }
     for (const [stage, keys] of byStage) {
-      const counts = tools.countsOf(keys);
+      const counts = tools.countsOf(keys, true);
       if (counts.ai || counts.ml || counts.rules) stages[`${part}/${stage}`] = counts;
     }
     // A part: every function of its own, and what they reach.
     const mine = [...tools.fns.values()].filter(fn => fn.part === part).map(fn => fn.key);
-    const counts = tools.countsOf(tools.closure(mine));
+    const counts = tools.countsOf(tools.closure(mine), true);
     if (counts.ai || counts.ml || counts.rules) parts[part] = counts;
   }
   return { parts, stages, steps, total: tools.countsOf(tools.fns.keys()) };

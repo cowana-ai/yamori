@@ -431,6 +431,7 @@ body.vscode-high-contrast .st-bins, body.vscode-high-contrast-light .st-bins { -
 .st-bins :is(.bn-bin.compact, .bn-bin.tiny, .bn-bin.bn-container) > .bn-head > .bn-title { flex: 0 1 auto; min-width: min(10ch, 55%); }
 .st-bins :is(.bn-bin.compact, .bn-bin.tiny, .bn-bin.bn-container) > .bn-head > .bn-badges { flex: 0 1 auto; min-width: 22px; overflow: hidden; }
 .st-bins :is(.bn-bin.compact, .bn-bin.tiny, .bn-bin.bn-container) > .bn-head > .bn-badges > .bn-badge { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st-bins :is(.bn-bin.compact, .bn-bin.tiny, .bn-bin.bn-container) > .bn-head > .bn-badges > .bn-badge.ai { flex: none; overflow: visible; }
 .st-bins .bn-bin.compact .bn-head > .bn-title { flex: 0 1 auto; min-width: min(10ch, 55%); }
 .st-bins .bn-bin.compact .bn-badges { flex: 0 1 auto; min-width: 0; overflow: hidden; }
 .st-bins .bn-bin.compact .bn-br-long { display: none; }
@@ -558,8 +559,40 @@ body.vscode-high-contrast .st-bins, body.vscode-high-contrast-light .st-bins { -
 .st-bins .bn-ai-scope { margin: 0 0 8px; font-size: 12.5px; }
 .st-bins .bn-badge.ai { border-color: color-mix(in oklch, var(--bn-link) 55%, var(--bn-border)); color: var(--bn-link); background: transparent; cursor: pointer; font: inherit; font-size: 11px; }
 .st-bins .bn-badge.ai:focus-visible { outline: 2px solid var(--bn-focus); outline-offset: 1px; }
+/* Logic marks: AI calls (link colour), ML models (green), rules (amber); each also says its kind in words. */
+.st-bins { --bn-lg-ai: var(--bn-link); --bn-lg-ml: light-dark(oklch(47% .11 165), oklch(80% .1 165)); --bn-lg-rule: light-dark(oklch(49% .11 65), oklch(82% .1 80)); }
+.st-bins .bn-badge.rules { color: var(--bn-lg-rule); border-color: color-mix(in oklch, var(--bn-lg-rule) 40%, var(--bn-border)); }
+.st-bins .bn-badge.rules.lit { background: color-mix(in oklch, var(--bn-lg-rule) 14%, transparent); }
+.st-bins .bn-lg-marks { margin-left: auto; display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; align-self: start; padding-left: 10px; }
+.st-bins .bn-lg-pill { display: inline-flex; align-items: center; gap: 4px; font: 600 10.5px/1.25 var(--vscode-font-family, system-ui, sans-serif); padding: 1px 5px; border-radius: 3px; border: 1px solid var(--bn-border); background: var(--bn-surface); color: var(--bn-muted); cursor: pointer; white-space: nowrap; }
+.st-bins span.bn-lg-pill { cursor: default; }
+.st-bins .bn-lg-pill.ai { color: var(--bn-lg-ai); border-color: color-mix(in oklch, var(--bn-lg-ai) 50%, var(--bn-border)); }
+.st-bins .bn-lg-pill.ml { color: var(--bn-lg-ml); border-color: color-mix(in oklch, var(--bn-lg-ml) 50%, var(--bn-border)); }
+.st-bins .bn-lg-pill.rule { color: var(--bn-lg-rule); border-color: color-mix(in oklch, var(--bn-lg-rule) 45%, var(--bn-border)); }
+.st-bins .bn-lg-pill.rule[aria-expanded="true"] { background: color-mix(in oklch, var(--bn-lg-rule) 14%, var(--bn-surface)); }
+.st-bins .bn-lg-pill.call { border-style: dashed; }
+.st-bins .bn-lg-pill.call.to-ai { color: var(--bn-lg-ai); }
+.st-bins .bn-lg-pill.call.to-ml { color: var(--bn-lg-ml); }
+.st-bins .bn-lg-pill .bn-lg-model { font-weight: 500; max-width: 16ch; overflow: hidden; text-overflow: ellipsis; }
+.st-bins button.bn-lg-pill:hover { background: var(--bn-surface-2); }
+.st-bins .bn-lg-pill:focus-visible { outline: 2px solid var(--bn-focus); outline-offset: 1px; }
+.st-bins .bn-lg-dots { display: inline-flex; gap: 2px; margin-left: 3px; vertical-align: 2px; }
+.st-bins .bn-lg-dots i { width: 5px; height: 5px; border-radius: 50%; display: inline-block; }
+.st-bins .bn-lg-dots i.ai { background: var(--bn-lg-ai); }
+.st-bins .bn-lg-dots i.ml { background: var(--bn-lg-ml); }
+.st-bins .bn-lg-dots i.rule { background: var(--bn-lg-rule); }
+.st-bins .bn-lg-rule-box { margin: 2px 6px 8px 3.6em; padding: 6px 9px; border-left: 2px solid var(--bn-lg-rule); border-radius: 0 3px 3px 0; background: color-mix(in oklch, var(--bn-lg-rule) 7%, transparent); font-size: 12px; line-height: 1.45; display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; }
+.st-bins .bn-lg-cases { list-style: none; margin: 2px 0 0; padding: 0; width: 100%; display: grid; gap: 2px; }
+.st-bins .bn-lg-when { font-family: var(--bn-mono); font-size: 11.5px; }
+.st-bins .bn-lg-found h3 .bn-lg-sum { font-weight: 400; color: var(--bn-muted); margin-left: 8px; font-size: .88em; }
+.st-bins .bn-lg-list { list-style: none; margin: 0 0 6px; padding: 0; display: grid; gap: 7px; }
+.st-bins .bn-lg-row { display: grid; grid-template-columns: 4.6em minmax(0, 1fr) auto; gap: 8px; align-items: baseline; font-size: 12.5px; line-height: 1.45; }
+.st-bins .bn-lg-row > .bn-lg-pill { justify-self: start; }
+.st-bins .bn-lg-row .bn-lg-line { font-family: var(--bn-mono); font-size: 11px; color: var(--bn-faint); }
+.st-bins .bn-lg-reading { margin: 0 0 8px; }
 .st-bins .bn-bin.bn-ai-off { opacity: .35; }
 .st-bins .bn-bin.bn-ai-has { box-shadow: 0 0 0 2px color-mix(in oklch, var(--bn-link) 70%, transparent); }
+.st-bins .bn-bin.bn-rules-has { box-shadow: 0 0 0 2px color-mix(in oklch, var(--bn-lg-rule) 70%, transparent); }
 @media (prefers-reduced-motion: no-preference) { .st-bins .bn-bin.bn-ai-off { transition: opacity .2s; } }
 /* A card: what an AI call is told, piece by piece, with its slots marked; how a model is made. */
 .st-bins .bn-ai-cardbar { display: flex; justify-content: space-between; align-items: center; margin: 0 0 6px; }
@@ -1215,7 +1248,7 @@ function createBinsView(env) {
   const ENTER_MS = 280;
   // What the view knows (map/* replies) and where it is. path: the bins entered, from
   // the system down: { key, kind, title, part?, stage?, position?, members? }.
-  const data = { rev: undefined, parts: undefined, sys: {}, steps: {}, step: {}, changes: {}, layers: {}, assets: {}, inputPaths: {}, health: undefined, branches: undefined, branch: undefined, here: undefined, plan: undefined, planSig: undefined };
+  const data = { rev: undefined, parts: undefined, sys: {}, steps: {}, step: {}, changes: {}, layers: {}, assets: {}, inputPaths: {}, health: undefined, branches: undefined, branch: undefined, here: undefined, plan: undefined, planSig: undefined, logic: undefined, logicFor: {} };
   const stepKey = value => value.part + '|' + value.stage + '|' + value.position;
   // Decisions taken here: id → { status, part, stage, rev } (counted out until the replies catch up),
   // what was asked, notes being written, and the bins an approval left "changed".
@@ -1813,6 +1846,53 @@ function createBinsView(env) {
     modelsReq = ++seq;
     send('map/models', { req: modelsReq });
   }
+  // --- logic on the map (map/logic, map/logicFor; read from the code, no AI): what each part,
+  // stage and step holds (AI calls, ML models, and rules: choices, tables, limits, checks, retries,
+  // runs at the same time), counting what its functions call; one function's marks line by line.
+  let logicReq = 0, logicRev;
+  function askLogic() {
+    if (logicRev !== undefined && logicRev === data.rev) return;
+    logicRev = data.rev;
+    logicReq = ++seq;
+    send('map/logic', { req: logicReq });
+  }
+  const logicForReqs = new Map();
+  // One function's marks: asked once per version of the map, then kept.
+  function wantLogicFor(file, symbol, line) {
+    if (!file || !symbol) return undefined;
+    const key = file + '#' + symbol + (line ? '@' + line : '');
+    const hit = data.logicFor[key];
+    if (hit && (hit.rev === data.rev || hit.asked === data.rev)) return hit.result;
+    const req = ++seq;
+    data.logicFor[key] = { ...hit, asked: data.rev };
+    logicForReqs.set(req, key);
+    send('map/logicFor', { req, file, symbol, ...(line ? { line } : {}) });
+    return hit?.result;
+  }
+  // What a bin holds (map/logic): its own code and what that calls. A group ("3 more steps")
+  // holds what its members do, each AI call and model once.
+  function logicOf(item) {
+    const index = data.logic;
+    if (!index || !item) return undefined;
+    if (item.kind === 'group' || item.group) {
+      const all = (item.members || []).map(logicOf).filter(Boolean);
+      if (!all.length) return undefined;
+      const aiIds = [...new Set(all.flatMap(one => one.aiIds || []))], mlIds = [...new Set(all.flatMap(one => one.mlIds || []))];
+      return { ai: aiIds.length, ml: mlIds.length, rules: all.reduce((sum, one) => sum + (one.rules || 0), 0), aiIds, mlIds, models: [...new Set(all.flatMap(one => one.models || []))].slice(0, 3) };
+    }
+    if (item.kind === 'job' && item.part) return index.parts?.[item.part];
+    if (item.kind === 'stage' && item.part) return index.stages?.[item.part + '/' + item.stage];
+    if (item.kind === 'step' && item.file) return index.steps?.[item.file + '#' + item.symbol];
+    return undefined;
+  }
+  // The AI calls and models a scope holds: by what its code reaches (map/logic), else by where
+  // they sit on the map.
+  function scopeIds(scope) {
+    if (!scope || !data.logic) return undefined;
+    const counts = scope.step ? data.logic.steps?.[scope.step] : scope.stage ? data.logic.stages?.[scope.part + '/' + scope.stage] : data.logic.parts?.[scope.part];
+    return new Set([...(counts?.aiIds || []), ...(counts?.mlIds || [])]);
+  }
+  const inScope = (entry, scope, ids = scopeIds(scope)) => !scope || (ids ? ids.has(entry.id) : !scope.step && entry.part === scope.part && (!scope.stage || entry.stage === scope.stage));
   // What the search narrows AI calls and models to: its words, or none for words that mean all
   // of them ("ai", "prompt", "models").
   function aiQuery() {
@@ -1823,11 +1903,12 @@ function createBinsView(env) {
   const aiWords = entry => [entry.partName, entry.stageName, entry.symbol, entry.does, entry.file, entry.name, entry.framework, entry.lib, entry.base, entry.args, ...(entry.parts || []), ...(entry.models || []).flatMap(model => [model.value, model.key]), ...(entry.prompts || [])].filter(Boolean).join(' ').toLowerCase();
   const aiFits = (entry, words) => words.every(word => aiWords(entry).includes(word));
   // How many AI calls and models a part or a stage holds; while a search shows them, the ones it matches.
-  function aiCounts(part, stage) {
+  function aiCounts(part, stage, step) {
     const index = data.models;
     if (!index) return { ai: 0, ml: 0 };
     const words = ui.ai.open ? aiQuery().words : [];
-    const here = entry => entry.part === part && (!stage || entry.stage === stage) && aiFits(entry, words);
+    const scope = { part, stage, step }, ids = scopeIds(scope);
+    const here = entry => inScope(entry, scope, ids) && aiFits(entry, words);
     return { ai: index.ai.filter(here).length, ml: index.ml.filter(here).length };
   }
   // The list opens by itself as a search matches AI calls or models, follows every keystroke and
@@ -1836,6 +1917,7 @@ function createBinsView(env) {
     ui.ai.open = true;
     ui.ai.fromSearch = fromSearch;
     ui.ai.scope = scope;
+    if (scope) ui.ai.card = undefined;
     askModels();
     if (ui.flow) closeFlow(false);
     drawAi();
@@ -1853,7 +1935,13 @@ function createBinsView(env) {
     if (focus) search.focus?.({ preventScroll: true });
     return true;
   }
+  // "rules", "decisions", "logic": the bins whose code makes decisions light up, with how many.
+  const RULE_SEARCH = /^(rules?|decisions?|logic|checks?|retry|retries|limits?|thresholds?|deterministic)$/;
   function syncAiSearch() {
+    const rulesLit = !!data.logic && RULE_SEARCH.test(String(ui.search.q || '').trim().toLowerCase());
+    if (rulesLit !== !!ui.rulesLit) { ui.rulesLit = rulesLit; draw(); }
+    // Those words are about rules, not about the AI calls whose prompts happen to say "rules".
+    if (rulesLit) { if (ui.ai.open && ui.ai.fromSearch && !ui.ai.card) closeAi(); return; }
     const index = data.models, { q, words, all } = aiQuery();
     if (!index) return;
     if (!q) {
@@ -1976,7 +2064,8 @@ function createBinsView(env) {
     if (!list || !index) return;
     const { words } = aiQuery();
     const scope = ui.ai.scope;
-    const keep = entry => (!scope || (entry.part === scope.part && (!scope.stage || entry.stage === scope.stage))) && aiFits(entry, words);
+    const ids = scopeIds(scope);
+    const keep = entry => inScope(entry, scope, ids) && aiFits(entry, words);
     const ai = index.ai.filter(keep), ml = index.ml.filter(keep);
     const goKeys = entry => JSON.stringify(entry.part ? ['job:' + entry.part, ...(entry.stage ? ['stage:' + entry.stage] : [])] : []);
     const modelLine = entry => entry.models.length
@@ -2008,7 +2097,7 @@ function createBinsView(env) {
         h('h4', { class: 'bn-ai-part' }, group.part ? h('button', { type: 'button', class: 'bn-flow-where', data: { bins: 'flowGo', path: JSON.stringify(['job:' + group.part]) }, title: 'Go to this part' }, h('b', {}, name)) : h('b', {}, name), h('span', { class: 'bn-muted' }, ' ' + group.list.length)),
         h('ul', { class: 'bn-flow-ais' }, group.list.map(row))));
     };
-    const scopeChip = scope ? h('div', { class: 'bn-ai-scope' }, h('span', { class: 'bn-muted' }, 'In '), h('b', {}, (partOf(scope.part)?.name || scope.part) + (scope.stage ? ' › ' + (stagesOf(scope.part).find(item => item.stage === scope.stage)?.title || scope.stage) : '')), ' ', h('button', { type: 'button', class: 'bn-link', data: { bins: 'aiScopeClear' } }, 'Show all')) : undefined;
+    const scopeChip = scope ? h('div', { class: 'bn-ai-scope' }, h('span', { class: 'bn-muted' }, 'In '), h('b', {}, (partOf(scope.part)?.name || scope.part) + (scope.stage ? ' › ' + (stagesOf(scope.part).find(item => item.stage === scope.stage)?.title || scope.stage) : '') + (scope.step ? ' › ' + (scope.title || scope.step.split('#').pop()) : '')), ' ', h('button', { type: 'button', class: 'bn-link', data: { bins: 'aiScopeClear' } }, 'Show all')) : undefined;
     const empty = !ai.length && !ml.length ? h('p', { class: 'bn-muted', role: 'status' }, words.length || scope ? 'Nothing here matches.' : 'No AI calls or models found in this project’s code.') : undefined;
     list.replaceChildren(...[scopeChip,
       ai.length ? h('div', { class: 'bn-kicker bn-ai-head' }, plural(ai.length, 'AI call')) : undefined, ...(ai.length ? byPart(ai, aiRow) : []),
@@ -2016,38 +2105,64 @@ function createBinsView(env) {
       empty].filter(Boolean));
     if (ui.ai.entry) list.querySelector?.('#bn-ai-' + ui.ai.entry)?.scrollIntoView?.({ block: 'nearest' });
   }
+  // A bin's mark: its AI calls and models listed; a step with one goes straight to its card.
+  function openAiFor(scope) {
+    openAi({ scope });
+    const index = data.models, ids = scopeIds(scope);
+    const here = index && scope.step && ids ? [...index.ai.map(entry => ['ai', entry]), ...index.ml.map(entry => ['ml', entry])].filter(([, entry]) => ids.has(entry.id)) : [];
+    if (here.length === 1) openAiCard(here[0][0], here[0][1].id);
+  }
   // While the panel is open, the jobs and stages holding AI calls or models stay out of the
   // groups ("3 more jobs"), as a process's stops do: a row can always take you there.
   function aiKeep(part, stage) { if (!ui.ai?.open || !data.models) return false; const counts = aiCounts(part, stage); return counts.ai + counts.ml > 0; }
   // How many a job, a stage or a group of them ("3 more jobs") holds.
   function countsOf(item) {
     if (!item || !data.models) return { ai: 0, ml: 0 };
-    if (item.kind === 'group' || item.group) return (item.members || []).map(countsOf).reduce((sum, one) => ({ ai: sum.ai + one.ai, ml: sum.ml + one.ml }), { ai: 0, ml: 0 });
-    if ((item.kind !== 'job' && item.kind !== 'stage') || !item.part) return { ai: 0, ml: 0 };
-    return aiCounts(item.part, item.kind === 'stage' ? item.stage : undefined);
+    if (item.kind === 'group' || item.group) {
+      // Each AI call and model once, when the map says which they are.
+      const ids = data.logic ? new Set((item.members || []).flatMap(member => [...(scopeIds(scopeOfItem(member)) || [])])) : undefined;
+      if (ids) { const words = ui.ai.open ? aiQuery().words : [], here = entry => ids.has(entry.id) && aiFits(entry, words); return { ai: data.models.ai.filter(here).length, ml: data.models.ml.filter(here).length }; }
+      return (item.members || []).map(countsOf).reduce((sum, one) => ({ ai: sum.ai + one.ai, ml: sum.ml + one.ml }), { ai: 0, ml: 0 });
+    }
+    const scope = scopeOfItem(item);
+    if (!scope || (scope.step && !data.logic)) return { ai: 0, ml: 0 };
+    return aiCounts(scope.part, scope.stage, scope.step);
   }
+  const scopeOfItem = item => !item?.part ? undefined : item.kind === 'job' ? { part: item.part } : item.kind === 'stage' ? { part: item.part, stage: item.stage }
+    : item.kind === 'step' && item.file ? { part: item.part, stage: item.stage, step: item.file + '#' + item.symbol } : undefined;
   function binItem(key) { return (ui.frame?.frame?.layout?.kids || []).find(kid => kid.item?.key === key)?.item; }
   // While the panel is open, the bins that hold AI calls or models stand out; the rest step back.
+  // A search for rules lights the bins whose code makes decisions instead.
   function markAi() {
-    for (const node of currentBins()) node.classList.remove('bn-ai-has', 'bn-ai-off');
-    if (!ui.ai.open || !data.models || ui.flow) return;
+    for (const node of currentBins()) node.classList.remove('bn-ai-has', 'bn-ai-off', 'bn-rules-has');
+    if (ui.flow) return;
+    const rules = !!ui.rulesLit && !ui.ai.open;
+    if (!rules && (!ui.ai.open || !data.models)) return;
     const level = ui.path.at(-1);
-    if (level && level.kind !== 'job') return;
+    if (!rules && !data.logic && level && level.kind !== 'job') return;
     for (const node of currentBins()) {
       const item = binItem(node.dataset.bin || '');
-      if (!item || !['job', 'stage', 'group'].includes(item.kind)) continue;
+      if (!item || !['job', 'stage', 'group', 'step'].includes(item.kind)) continue;
+      if (rules) { node.classList.add((logicOf(item)?.rules || 0) > 0 ? 'bn-rules-has' : 'bn-ai-off'); continue; }
       const counts = countsOf(item);
       node.classList.add(counts.ai + counts.ml ? 'bn-ai-has' : 'bn-ai-off');
     }
   }
   // A bin's mark: how many AI calls and models it holds; a click lists them.
+  // With the map's logic (map/logic) it counts what the bin's code calls too, names the models,
+  // and says how many rules (choices, tables, limits, checks, retries) its code holds.
   function aiBadge(item) {
-    const counts = countsOf(item);
-    if (!counts.ai && !counts.ml) return undefined;
-    const words = [counts.ai ? plural(counts.ai, 'AI call') : '', counts.ml ? plural(counts.ml, 'model') : ''].filter(Boolean).join(', ');
-    const scoped = (item.kind === 'job' || item.kind === 'stage') && item.part;
-    return h('button', { type: 'button', class: 'bn-badge ai', data: scoped ? { bins: 'aiFor', part: item.part, stage: item.kind === 'stage' ? item.stage : '' } : { bins: 'aiPanel' }, title: words + ': list them', 'aria-label': words + ' here: list them' },
-      [counts.ai ? 'AI ' + counts.ai : '', counts.ml ? 'ML ' + counts.ml : ''].filter(Boolean).join(' · '));
+    const counts = countsOf(item), logic = logicOf(item), marks = [];
+    if (counts.ai || counts.ml) {
+      const models = counts.ai && logic?.models?.length ? ' (' + logic.models.join(', ') + ')' : '';
+      const words = [counts.ai ? plural(counts.ai, 'AI call') + models : '', counts.ml ? plural(counts.ml, 'model') : ''].filter(Boolean).join(', ') + (logic ? ' in its code or what it calls' : '');
+      const scope = scopeOfItem(item);
+      marks.push(h('button', { type: 'button', class: 'bn-badge ai', data: scope ? { bins: 'aiFor', part: scope.part, stage: scope.stage || '', step: scope.step || '', name: item.kind === 'step' ? item.title : '' } : { bins: 'aiPanel' }, title: words + ': list them', 'aria-label': words + ': list them' },
+        [counts.ai ? 'AI ' + counts.ai : '', counts.ml ? 'ML ' + counts.ml : ''].filter(Boolean).join(' · ')));
+    }
+    const rules = logic?.rules || 0;
+    if (rules && (!ui.ai.open || ui.rulesLit)) marks.push(h('span', { class: 'bn-badge rules' + (ui.rulesLit ? ' lit' : ''), title: plural(rules, 'rule') + ' in its code and what it calls: choices, lookup tables, limits, checks, retries, runs at the same time. Found in the code, no AI.' }, plural(rules, 'rule')));
+    return marks.length ? marks : undefined;
   }
   // Search: every AI call and model whose words fit, by its plain words, model or prompt.
   const AI_WORDS = /^(ai|llm|llms|prompts?|models?|ml|ai calls?|machine learning|neural|networks?)$/;
@@ -2596,7 +2711,7 @@ function createBinsView(env) {
           h('dt', {}, logicLabel(item.when)), h('dd', {}, item.outcome)))))));
   }
 
-  function behaviorEl(node, payload) {
+  function behaviorEl(node, payload, logicHere) {
     if (!payload || payload.error) return h('p', { class: 'bn-muted', role: payload?.error ? 'alert' : 'status' }, payload?.error ? 'Could not load this step. ' + payload.error : 'Loading step details…');
     if (payload.missing) return h('p', { class: 'bn-muted' }, 'This step is not in the map any more.');
     const logic = payload.logic || {}, outcomes = logic.outcomes || [];
@@ -2611,15 +2726,17 @@ function createBinsView(env) {
     const callers = (payload.callers || []).filter(item => item.position !== undefined);
     const linkedStep = ref => h('button', { type: 'button', class: 'bn-related', data: { bins: 'logicFollow', ref: ref.ref, position: ref.position, stage: ref.stage } },
       h('span', {}, ref.what || logicLabel(ref.symbol)), h('code', {}, ref.symbol), h('span', { class: 'bn-related-arrow', 'aria-hidden': 'true' }, '›'));
+    const found = logicListEl(node.file, logicHere, logicKey(node));
     const empty = !outcomes.length && !groups.some(([, rows]) => rows.length) && !logic.rules?.length;
     return h('div', { class: 'bn-behavior' }, h('div', { class: 'bn-behavior-main' },
+      found,
       decisionOutcomes(outcomes),
       ruleRows(logic.rules || [], node),
       groups.map(([title, rows]) => {
         return rows.length ? h('section', { class: 'bn-logic-section' }, h('h3', {}, title), h('ul', { class: 'bn-reports' }, rows.map(item => h('li', {}, item.kind && item.kind !== 'other' ? h('b', {}, env.KIND?.[item.kind] || logicLabel(item.kind)) : undefined, rich(h('span', {}), item.text))))) : undefined;
       }),
-      empty ? h('p', { class: 'bn-muted' }, 'Yamori has not described the decisions in this step yet.') : undefined,
-      empty ? h('button', { type: 'button', class: 'bn-btn', data: { bins: 'logicTab', tab: 'pseudocode' } }, 'Open execution walkthrough') : undefined),
+      empty && !found ? h('p', { class: 'bn-muted' }, 'Yamori has not described the decisions in this step yet.') : undefined,
+      empty && !found ? h('button', { type: 'button', class: 'bn-btn', data: { bins: 'logicTab', tab: 'pseudocode' } }, 'Open execution walkthrough') : undefined),
       h('aside', { class: 'bn-logic-aside', 'aria-label': 'Settings and related steps' },
         logic.settings?.length ? h('section', { class: 'bn-logic-section' }, h('h3', {}, 'Settings used'),
           logic.settings.map(setting => {
@@ -2831,14 +2948,18 @@ function createBinsView(env) {
     const cached = linesOf(result.pseudocode || '').filter(item => item.text.trim() && !/^\s*(?:##|PURPOSE:)/.test(item.text));
     const purpose = /^\s*PURPOSE:\s*(.*)$/m.exec(result.pseudocode || '')?.[1];
     const summary = result.summary || purpose;
+    // What it holds and reaches (map/logicFor, from the code): its AI calls, models and rules, and
+    // the functions it calls that hold more, each opening here in turn.
+    const inside = logicListEl(result.file, wantLogicFor(result.file, String(reference.name || '').split('.').at(-1), result.line), logicKey(node) + '|' + reference.name, { heading: 'Logic inside' });
     pane.replaceChildren(...[heading,
       jumpButton(result.file, result.line, result.end, range(result.file, result.line, undefined), { class: 'bn-link bn-file', title: result.file }),
       summary ? rich(h('p', { class: 'bn-reference-summary' }), summary) : undefined,
+      inside,
       result.details?.length ? h('ul', { class: 'bn-reference-details' }, result.details.map(item => rich(h('li', {}), item.text))) : undefined,
       cached.length ? h('details', { class: 'bn-reference-walk' }, h('summary', {}, 'Function pseudocode'),
         h('div', {}, cached.map(item => rich(h('div', { class: 'bn-reference-line' }), item.text)))) : undefined,
       result.outdated ? h('p', { class: 'bn-logic-caption' }, 'The saved walkthrough is out of date.') : undefined,
-      !summary && !result.details?.length && !cached.length ? h('p', { class: 'bn-logic-caption' }, 'No saved explanation for this function yet.') : undefined].filter(Boolean));
+      !summary && !result.details?.length && !cached.length && !inside ? h('p', { class: 'bn-logic-caption' }, 'No saved explanation for this function yet.') : undefined].filter(Boolean));
     if (hadFocus) heading.firstChild?.focus?.({ preventScroll: true });
   }
 
@@ -2877,6 +2998,18 @@ function createBinsView(env) {
     sendReferenceRequest(reference, node);
     renderReferencePane();
     // Bring the docked pane into the keyboard focus order without moving the walkthrough.
+    raf(() => { if (ui.reference === reference) ui.sheet?.querySelector?.('#bn-reference-heading')?.focus?.({ preventScroll: true }); });
+  }
+
+  // A call into a function with logic behind it: that function in the Explain pane.
+  function openReferenceName(name) {
+    const node = ui.path.at(-1);
+    if (!isLeaf(node) || !name) return;
+    if ((ui.logicTabs?.get(logicKey(node)) || 'behavior') !== 'pseudocode') showLogicTab('pseudocode', false);
+    const reference = { scope: logicKey(node), kind: 'symbol', name, anchor: 'call:' + name };
+    ui.reference = reference;
+    sendReferenceRequest(reference, node);
+    renderReferencePane();
     raf(() => { if (ui.reference === reference) ui.sheet?.querySelector?.('#bn-reference-heading')?.focus?.({ preventScroll: true }); });
   }
 
@@ -3568,10 +3701,69 @@ function createBinsView(env) {
               : 'Yamori found no traceable values in this step.') : undefined));
   }
 
+  // --- logic at its lines (map/logicFor, read from the code, no AI): AI calls, ML models, rules
+  // and calls into functions that hold more, marked where they happen. Each mark goes on the
+  // pseudocode line whose source lines hold it most closely; it opens what it is.
+  const RULE_WORDS = { choice: 'decides', table: 'table', limit: 'limit', check: 'check', retry: 'retry', parallel: 'at once' };
+  const RULE_TITLES = { choice: 'A choice: which way it goes', table: 'A lookup table: which value it picks', limit: 'A limit or threshold', check: 'A check that stops or rejects', retry: 'Tries again', parallel: 'Runs several at the same time' };
+  function placeMarks(logic, sections) {
+    const spots = [];
+    for (const [sectionIndex, section] of (sections || []).entries()) for (const item of Array.isArray(section.lineMap) ? section.lineMap : []) {
+      const at = item.pseudocodeLine ?? item[0], from = item.startLine ?? item[1], to = item.endLine ?? item[2] ?? from;
+      if (from) spots.push({ key: sectionIndex + ':' + at, from, to: to || from });
+    }
+    const placed = new Map(), loose = [];
+    for (const mark of logic?.marks || []) {
+      const spot = spots.filter(one => one.from <= mark.line && one.to >= mark.line).sort((a, b) => a.to - a.from - (b.to - b.from))[0];
+      if (spot) (placed.get(spot.key) ?? placed.set(spot.key, []).get(spot.key)).push(mark);
+      else loose.push(mark);
+    }
+    return { placed, loose };
+  }
+  const callWords = counts => [counts.ai ? 'asks ' + (counts.models?.[0] || 'AI') + (counts.ai > 1 ? ' (+' + (counts.ai - 1) + ')' : '') : '', counts.ml ? plural(counts.ml, 'ML model') : '', counts.rules ? plural(counts.rules, 'rule') : ''].filter(Boolean).join(', ');
+  const ruleKey = (scope, mark) => scope + '|' + mark.line + '|' + mark.rule;
+  // In a list (compact) the words beside it say the model and the counts; on a line, the mark does.
+  function markPill(mark, scope, { fixed = false, compact = false } = {}) {
+    if (mark.kind === 'ai') return h('button', { type: 'button', class: 'bn-lg-pill ai', data: { bins: 'logicAi', id: mark.id }, title: mark.text + ': see what it is told' }, 'AI', mark.models?.[0] && !compact ? h('span', { class: 'bn-lg-model' }, mark.models[0]) : undefined);
+    if (mark.kind === 'ml') return h('button', { type: 'button', class: 'bn-lg-pill ml', data: { bins: 'logicMl', id: mark.id }, title: mark.text + ': see the model' }, 'ML');
+    if (mark.kind === 'rule') {
+      const word = RULE_WORDS[mark.rule] || 'rule', title = (RULE_TITLES[mark.rule] || 'A rule') + ': ' + mark.text;
+      if (fixed) return h('span', { class: 'bn-lg-pill rule', title }, word);
+      const open = !!ui.ruleOpen?.has(ruleKey(scope, mark));
+      return h('button', { type: 'button', class: 'bn-lg-pill rule', data: { bins: 'logicRule', at: ruleKey(scope, mark) }, 'aria-expanded': String(open), title }, word);
+    }
+    return h('button', { type: 'button', class: 'bn-lg-pill call' + (mark.counts?.ai ? ' to-ai' : mark.counts?.ml ? ' to-ml' : ''), data: { bins: 'logicCall', name: mark.symbol }, title: mark.symbol + ' ' + callWords(mark.counts || {}) + ': see what it does' },
+      '→ ' + (mark.counts?.ai ? 'AI' : mark.counts?.ml ? 'ML' : compact ? 'rules' : plural(mark.counts?.rules || 0, 'rule')));
+  }
+  // A rule in words: what it decides on, and each case.
+  function ruleWords(mark) {
+    const head = mark.cases?.length && mark.text.includes(': ') ? mark.text.slice(0, mark.text.indexOf(': ')) : mark.text;
+    return [h('span', { class: 'bn-lg-text' }, head), mark.cases?.length ? h('ul', { class: 'bn-lg-cases' }, mark.cases.map(one => h('li', {}, h('span', { class: 'bn-lg-when' }, one.when), h('span', { 'aria-hidden': 'true' }, ' → '), h('b', {}, one.outcome)))) : undefined];
+  }
+  function ruleBox(mark, file) {
+    return h('div', { class: 'bn-lg-rule-box', role: 'note' }, markPill(mark, '', { fixed: true }), ...ruleWords(mark),
+      jumpButton(file, mark.line, mark.end, 'Line ' + mark.line + (mark.end && mark.end !== mark.line ? '–' + mark.end : ''), { class: 'bn-link bn-file', title: 'Open in the editor' }));
+  }
+  // Everything a function holds, in the order of its lines: the Rules tab and the Explain pane.
+  function logicListEl(file, logic, scope, { heading = 'In the code', reading = !!data.logic } = {}) {
+    if (!logic) return reading ? h('p', { class: 'bn-muted bn-lg-reading', role: 'status' }, 'Reading its logic…') : undefined;
+    if (!logic.marks?.length) return undefined;
+    const counts = { ai: 0, ml: 0, rule: 0, call: 0 };
+    for (const mark of logic.marks) counts[mark.kind]++;
+    const sum = [counts.ai ? plural(counts.ai, 'AI call') : '', counts.ml ? plural(counts.ml, 'ML model') : '', counts.rule ? plural(counts.rule, 'rule') : '', counts.call ? plural(counts.call, 'call') + ' into more' : ''].filter(Boolean).join(' · ');
+    return h('section', { class: 'bn-logic-section bn-lg-found' },
+      h('h3', {}, heading, h('span', { class: 'bn-lg-sum' }, sum)),
+      h('ul', { class: 'bn-lg-list' }, logic.marks.map(mark => h('li', { class: 'bn-lg-row k-' + mark.kind },
+        markPill(mark, scope, { fixed: true, compact: true }),
+        h('div', { class: 'bn-lg-body' }, mark.kind === 'rule' ? ruleWords(mark) : h('span', { class: 'bn-lg-text' }, mark.kind === 'call' ? [h('code', {}, mark.symbol), ' ', callWords(mark.counts || {})] : mark.text)),
+        jumpButton(file, mark.line, mark.end, String(mark.line), { class: 'bn-link bn-lg-line', title: 'Open line ' + mark.line + ' in the editor' })))),
+      h('p', { class: 'bn-logic-caption' }, 'Read from the code, no AI. Choices, lookup tables, limits, checks, retries and runs at the same time count as rules.'));
+  }
   function sheetEl(frame) {
     const node = frame.node, payload = data.step[stepKey(node)];
     const stageName = stagesOf(node.part).find(item => item.stage === node.stage)?.title || '';
     const scope = logicKey(node), savedTab = ui.logicTabs?.get(scope);
+    const logicHere = wantLogicFor(node.file, payload?.symbol || node.symbol, node.lines?.[0]);
     const flow = ui.valueFlow?.scope === scope ? ui.valueFlow : undefined;
     const activeTab = savedTab && (savedTab !== 'value' || flow) ? savedTab : 'behavior';
     const head = h('div', { class: 'bn-sheet-head', data: { drag: 'sheet' } },
@@ -3618,9 +3810,14 @@ function createBinsView(env) {
       const mention = (name, called) => {
         if (!/^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*$/.test(name)) return undefined;
         if (!called && !referenceNames.has(name) && !(name.includes('.') && referenceNames.has(name.split('.').at(-1)))) return undefined;
-        return h('button', { type: 'button', class: 'bn-reference-name', title: 'Explain ' + name, 'aria-label': 'Explain ' + name, 'aria-controls': 'bn-function-reference', 'aria-pressed': 'false',
-          data: { bins: 'referenceOpen', name, anchor: ++referenceOrder } }, name);
+        // A function with logic behind it says so: a dot for each kind (AI, ML, rules).
+        const behind = logicHere?.names?.[name] || logicHere?.names?.[name.split('.').at(-1)];
+        const words = behind ? callWords(behind.counts) : '';
+        return h('button', { type: 'button', class: 'bn-reference-name' + (behind ? ' has-logic' : ''), title: 'Explain ' + name + (words ? ' · ' + words : ''), 'aria-label': 'Explain ' + name + (words ? ', ' + words : ''), 'aria-controls': 'bn-function-reference', 'aria-pressed': 'false',
+          data: { bins: 'referenceOpen', name, anchor: ++referenceOrder } }, name,
+          behind ? h('span', { class: 'bn-lg-dots', 'aria-hidden': 'true' }, behind.counts.ai ? h('i', { class: 'ai' }) : undefined, behind.counts.ml ? h('i', { class: 'ml' }) : undefined, behind.counts.rules ? h('i', { class: 'rule' }) : undefined) : undefined);
       };
+      const { placed } = placeMarks(logicHere, payload.sections);
       // The branch being compared: its edited blocks and lines (line numbers hold when it is
       // the branch checked out; another branch is matched by function name only).
       const onBranch = data.branch?.files ? branchFile(node.file) : undefined, sameLines = !!data.branch?.working;
@@ -3652,8 +3849,15 @@ function createBinsView(env) {
               'aria-label': 'Show source · ' + label, 'aria-controls': 'bn-function-reference', 'aria-pressed': 'false' }, kind === 'note' ? '·' : String(++number))
               : h('span', { class: 'bn-num', 'aria-hidden': 'true' }));
           rich(row, line, kind === 'note' ? undefined : mention);
+          const marksHere = placed.get(sectionIndex + ':' + (index + 1)) || [];
+          if (marksHere.length) {
+            const shown = marksHere.slice(0, 4), more = marksHere.slice(4);
+            row.append(h('span', { class: 'bn-lg-marks' }, shown.map(mark => markPill(mark, scope)),
+              more.length ? h('span', { class: 'bn-lg-pill more', title: more.map(mark => mark.text).join('\n') }, '+' + more.length) : undefined));
+          }
           if (reveal) { row.classList.add('bn-reveal'); row.style.animationDelay = Math.min(1400, order++ * 35) + 'ms'; }
           block.append(row);
+          for (const mark of marksHere) if (mark.kind === 'rule' && ui.ruleOpen?.has(ruleKey(scope, mark))) block.append(ruleBox(mark, node.file));
         });
         doc_.append(block);
       }
@@ -3667,7 +3871,7 @@ function createBinsView(env) {
     const tabs = h('div', { class: 'bn-logic-tabs', role: 'group', 'aria-label': 'Step view' }, tabOptions.map(([tab, label]) =>
       h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'logicTab', tab }, 'aria-controls': 'bn-step-' + tab, 'aria-pressed': String(tab === activeTab) },
         label, tab === 'changes' && touching.length + planHere.length ? h('span', { class: 'bn-logic-count' }, String(touching.length + planHere.length)) : undefined)));
-    const behavior = h('div', { id: 'bn-step-behavior', class: 'bn-logic-content', data: { wheel: 'own' }, hidden: activeTab !== 'behavior', tabindex: '0', 'aria-label': 'Rules for ' + node.title }, behaviorEl(node, payload));
+    const behavior = h('div', { id: 'bn-step-behavior', class: 'bn-logic-content', data: { wheel: 'own' }, hidden: activeTab !== 'behavior', tabindex: '0', 'aria-label': 'Rules for ' + node.title }, behaviorEl(node, payload, logicHere));
     const split = h('div', { class: 'bn-pseudocode-split', hidden: activeTab !== 'pseudocode' }, doc_,
       h('aside', { id: 'bn-function-reference', class: 'bn-function-pane', 'aria-label': 'Function details', data: { wheel: 'own' }, hidden: true }));
     const sheet = h('div', { class: ['bn-bin', 'bn-sheet', 'bn-logic-sheet', touching.length ? 'pending' : '', writing ? 'describing' : ''].filter(Boolean).join(' '), role: 'region', 'aria-label': 'Step details for ' + node.title, data: { container: node.key, logickey: scope } }, head, tabs, behavior, split, value, changes);
@@ -5612,10 +5816,13 @@ function createBinsView(env) {
       else if (what === 'assetClose') closeAsset(true);
       else if (what === 'aiPanel') openAi();
       else if (what === 'aiClose') closeAi({ focus: true });
-      else if (what === 'aiFor') openAi({ scope: { part: target.dataset.part, ...(target.dataset.stage ? { stage: target.dataset.stage } : {}) } });
+      else if (what === 'aiFor') openAiFor({ part: target.dataset.part, ...(target.dataset.stage ? { stage: target.dataset.stage } : {}), ...(target.dataset.step ? { step: target.dataset.step, title: target.dataset.name || '' } : {}) });
       else if (what === 'aiScopeClear') { ui.ai.scope = undefined; drawAiList(); }
       else if (what === 'aiGo') { openAiCard(target.dataset.kind || 'ai', target.dataset.id); void goPath(JSON.parse(target.dataset.path || '[]')); }
       else if (what === 'aiBack') closeAiCard();
+      else if (what === 'logicAi' || what === 'logicMl') { if (!ui.ai.open) openAi(); openAiCard(what === 'logicMl' ? 'ml' : 'ai', target.dataset.id); }
+      else if (what === 'logicRule') { const at = target.dataset.at; ui.ruleOpen ||= new Set(); if (ui.ruleOpen.has(at)) ui.ruleOpen.delete(at); else ui.ruleOpen.add(at); draw(); }
+      else if (what === 'logicCall') openReferenceName(target.dataset.name);
       else if (what === 'aiCite') { const piece = Number(target.dataset.piece); if (ui.ai.card) { ui.ai.card.more.add('p' + piece); drawAi(); const node = aiPanel.querySelector?.('#bn-ai-piece-' + piece); node?.scrollIntoView?.({ block: 'start' }); node?.classList?.add('flash'); setTimeout(() => node?.classList?.remove('flash'), 1600); } }
       else if (what === 'aiMore') { const key = target.dataset.key; if (ui.ai.card) { if (ui.ai.card.more.has(key)) ui.ai.card.more.delete(key); else ui.ai.card.more.add(key); drawAi(); } }
       else if (what === 'assetEditor') { if (ui.asset) { ui.asset.openReq = ++seq; ui.asset.message = 'Opening the editor…'; send('map/asset', { req: ui.asset.openReq, file: ui.asset.file, open: true }); drawAsset(); } }
@@ -6340,6 +6547,21 @@ function createBinsView(env) {
         drawAi();
         return;
       }
+      if (kind === 'logic') {
+        if (message.req !== logicReq) return;
+        data.logic = { parts: message.parts || {}, stages: message.stages || {}, steps: message.steps || {}, total: message.total };
+        drawAi();
+        draw();
+        return;
+      }
+      if (kind === 'logicFor') {
+        const key = logicForReqs.get(message.req);
+        if (!key) return;
+        logicForReqs.delete(message.req);
+        data.logicFor[key] = { rev: message.rev, asked: data.logicFor[key]?.asked, result: { key: message.key, marks: message.marks || [], names: message.names || {} } };
+        if (!editing()) draw();
+        return;
+      }
       if (kind === 'models') {
         if (message.req !== modelsReq) return;
         data.models = { ai: message.ai || [], ml: message.ml || [], saved: message.saved || [] };
@@ -6502,7 +6724,7 @@ function createBinsView(env) {
       else if (kind === 'assets' && message.part) { data.assets[message.part] = message; if (!editing() && ui.path.at(-1)?.part === message.part) draw(); return; }
       else if (kind === 'change' && message.item && data.changes[message.part]) data.changes[message.part] = { ...data.changes[message.part], items: data.changes[message.part].items.map(item => item.id === message.item.id ? message.item : item) };
       else return;
-      if (kind === 'parts') { noticeChanges(); askModels(); }
+      if (kind === 'parts') { noticeChanges(); askModels(); askLogic(); }
       drawList();
       if (kind === 'system' && message.part && ui.path.some(node => node.part === message.part)) want('steps', { part: message.part });
       if (kind === 'system' && ui.reviewNext === message.part && ui.path.at(-1)?.part === message.part) { ui.reviewNext = undefined; draw(); void review(ui.path.at(-1).key); return; }

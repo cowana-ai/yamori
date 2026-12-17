@@ -2802,3 +2802,95 @@ test('Suggestions explains an empty map result and clears it on navigation', asy
     assert.equal(panel.hidden, true);
   } finally { ctx.done(); }
 });
+
+test('Logic everywhere: stages and steps say AI, ML and rules; a step\'s lines mark each where it happens; marks open the rule, the function and its AI call', async () => {
+  const ctx = await deepMap();
+  const sheet = () => ctx.root.querySelector('.bn-sheet');
+  const pick = (action, where, extra = () => true) => where.querySelectorAll('button').find(node => node.dataset.bins === action && extra(node));
+  // The page's own classes: an element with every one of them.
+  const both = (where, ...names) => where.querySelectorAll('.' + names[0]).find(node => names.every(name => node.className.split(/\s+/).includes(name)));
+  try {
+    await until(() => ctx.posts.some(post => post.type === 'map/logic') && ctx.posts.some(post => post.type === 'map/models'));
+    ctx.view.receive({ type: 'map/models', req: ctx.posts.filter(post => post.type === 'map/models').at(-1).req, rev: 1, saved: [],
+      ai: [{ id: 'a1', part: 'j0', partName: 'Job 0', stage: 'j0s2', stageName: 'Stage 2', file: 'helpers.py', line: 44, symbol: 'plan_one', does: 'Plans one section', output: 'text',
+        models: [{ value: 'acme/claude-x', key: 'planner.model', file: 'config.json', line: 2 }], prompts: [], pieces: 1, saved: [] }], ml: [] });
+    // The call is written in a helper; the stage whose step calls it holds it (map/logic).
+    const counts = (ai, rules) => ({ ai, ml: 0, rules, ...(ai ? { models: ['claude-x'], aiIds: ['a1'] } : {}) });
+    ctx.view.receive({ type: 'map/logic', req: ctx.posts.filter(post => post.type === 'map/logic').at(-1).req, rev: 1,
+      parts: { j0: counts(1, 9) }, stages: { 'j0/j0s0': counts(1, 4), 'j0/j0s1': counts(0, 2) },
+      steps: { 'model.py#fn0_1': { ...counts(1, 4), own: { ai: 0, ml: 0, rules: 2 } } }, total: counts(1, 9) });
+    await until(() => ctx.binOf('stage:j0s0')?.querySelector('.bn-badge.rules'));
+    const marks = key => ctx.binOf(key).querySelectorAll('.bn-badge').filter(node => /\b(ai|rules)\b/.test(node.className)).map(text);
+    assert.deepEqual(marks('stage:j0s0'), ['AI 1', '4 rules'], 'it counts what its steps call');
+    assert.deepEqual(marks('stage:j0s1'), ['2 rules']);
+    assert.deepEqual(marks('stage:j0s2'), [], 'where a call is written is not where it is reached from');
+    assert.match(both(ctx.binOf('stage:j0s0'), 'bn-badge', 'ai').attributes.title, /1 AI call \(claude-x\) in its code or what it calls/);
+    // A search for rules lights the bins whose code decides; it is not about AI calls.
+    const search = ctx.root.querySelector('#st-map-search');
+    const type = value => { search.value = value; search.dispatch('input'); };
+    type('rules');
+    await until(() => ctx.binOf('stage:j0s0').className.includes('bn-rules-has'));
+    assert.deepEqual(['stage:j0s0', 'stage:j0s1', 'stage:j0s2'].map(key => [ctx.binOf(key).className.includes('bn-rules-has'), ctx.binOf(key).className.includes('bn-ai-off')]),
+      [[true, false], [true, false], [false, true]]);
+    assert.equal(ctx.root.querySelector('#bn-ai-panel').hidden, true, 'the AI list stays shut');
+    type('');
+    await until(() => !ctx.binOf('stage:j0s0').className.includes('bn-rules-has'));
+
+    await ctx.probe().enter('stage:j0s0', { animate: false });
+    await until(() => ctx.binOf('step:model.py#fn0_1'));
+    assert.deepEqual(marks('step:model.py#fn0_1'), ['AI 1', '4 rules'], 'a step says it too');
+    await ctx.probe().enter('step:model.py#fn0_1', { animate: false });
+    const asked = ctx.posts.filter(post => post.type === 'map/step').at(-1);
+    ctx.view.receive({ type: 'map/step', req: asked.req, part: 'j0', stage: 'j0s0', position: asked.position, rev: 1, file: 'model.py', symbol: 'fn0_1', range: [11, 30], current: true, kind: 'function', details: [], references: ['plan_one'],
+      sections: [{ title: 'fn0_1', startLine: 11, endLine: 30, pseudocode: 'PURPOSE: Plan every section.\nSTEPS:\n- Pick the idea file by section kind\n- Plan each section with plan_one()\n- Stop when the plan is empty',
+        lineMap: [[2, 11, 30], [3, 12, 14], [4, 16, 16], [5, 18, 19]] }] });
+    const forReq = ctx.posts.filter(post => post.type === 'map/logicFor').at(-1);
+    assert.deepEqual([forReq.file, forReq.symbol, forReq.line], ['model.py', 'fn0_1', 11]);
+    const calls = { ai: 1, ml: 0, rules: 2, models: ['claude-x'] };
+    ctx.view.receive({ type: 'map/logicFor', req: forReq.req, rev: 1, file: 'model.py', symbol: 'fn0_1', key: 'model.py#fn0_1@11',
+      marks: [
+        { kind: 'rule', line: 13, end: 14, rule: 'table', text: 'Picks by kind: HOOK → hook-ideas · otherwise body-ideas', cases: [{ when: 'HOOK', outcome: 'hook-ideas' }, { when: 'otherwise', outcome: 'body-ideas' }] },
+        { kind: 'call', line: 16, end: 16, key: 'helpers.py#plan_one@40', symbol: 'plan_one', text: 'plan_one: asks claude-x, 2 rules', counts: calls },
+        { kind: 'rule', line: 18, end: 18, rule: 'check', text: 'Rejects when plan is nothing: "No plan"' }],
+      names: { plan_one: { key: 'helpers.py#plan_one@40', counts: calls } } });
+    await until(() => sheet()?.querySelector('.bn-lg-found'));
+    // Rules (the tab it opens on): everything in its code, in the order of its lines, no AI.
+    const found = sheet().querySelector('.bn-lg-found');
+    assert.match(text(found), /In the code2 rules · 1 call into more/);
+    assert.deepEqual(found.querySelectorAll('.bn-lg-row').map(row => [text(row.querySelector('.bn-lg-pill')), text(row.querySelector('.bn-lg-line'))]), [['table', '13'], ['→ AI', '16'], ['check', '18']]);
+    // Pseudocode: each mark on the line that holds it most closely; the name says it holds more.
+    ctx.click(pick('logicTab', sheet(), node => node.dataset.tab === 'pseudocode'));
+    const lines = () => sheet().querySelectorAll('.bn-pline');
+    assert.deepEqual(lines().map(line => line.querySelectorAll('.bn-lg-pill').map(text)), [[], [], ['table'], ['→ AI'], ['check']]);
+    const name = lines()[3].querySelector('.bn-reference-name');
+    assert.ok(name.className.includes('has-logic'));
+    assert.deepEqual(name.querySelector('.bn-lg-dots').querySelectorAll('i').map(dot => dot.className), ['ai', 'rule']);
+    assert.match(name.attributes.title, /Explain plan_one · asks claude-x, 2 rules/);
+    // A rule opens under its line: what it decides on, and each case.
+    ctx.click(both(lines()[2], 'bn-lg-pill', 'rule'));
+    const box = () => sheet().querySelector('.bn-lg-rule-box');
+    assert.match(text(box()), /Picks by kind/);
+    assert.deepEqual(box().querySelector('.bn-lg-cases').querySelectorAll('li').map(text), ['HOOK → hook-ideas', 'otherwise → body-ideas']);
+    assert.equal(both(lines()[2], 'bn-lg-pill', 'rule').getAttribute('aria-expanded'), 'true');
+    ctx.click(both(lines()[2], 'bn-lg-pill', 'rule'));
+    assert.equal(box(), null, 'and closes again');
+    // A call into more opens that function beside the lines, with the logic inside it…
+    ctx.click(both(lines()[3], 'bn-lg-pill', 'call'));
+    const symbol = ctx.posts.filter(post => post.type === 'map/symbol').at(-1);
+    assert.equal(symbol.name, 'plan_one');
+    ctx.view.receive({ type: 'map/symbol', req: symbol.req, status: 'found', file: 'helpers.py', line: 40, end: 52, summary: 'Plans one section.' });
+    const inner = ctx.posts.filter(post => post.type === 'map/logicFor').at(-1);
+    assert.deepEqual([inner.file, inner.symbol, inner.line], ['helpers.py', 'plan_one', 40]);
+    ctx.view.receive({ type: 'map/logicFor', req: inner.req, rev: 1, file: 'helpers.py', symbol: 'plan_one', key: 'helpers.py#plan_one@40',
+      marks: [{ kind: 'ai', line: 44, end: 44, id: 'a1', models: ['claude-x'], text: 'Asks claude-x' }, { kind: 'rule', line: 46, end: 46, rule: 'retry', text: 'Asks again to fix an answer that fails its check, up to 3 rounds' }], names: {} });
+    const pane = () => sheet().querySelector('#bn-function-reference');
+    await until(() => pane()?.querySelector('.bn-lg-found'));
+    assert.match(text(pane()), /Logic inside1 AI call · 1 rule/);
+    // …and its AI call opens what it is told (the AI card), one more click.
+    ctx.click(both(pane(), 'bn-lg-pill', 'ai'));
+    const card = ctx.posts.filter(post => post.type === 'map/aiCall').at(-1);
+    assert.equal(card.id, 'a1');
+    assert.equal(ctx.root.querySelector('#bn-ai-panel').hidden, false, 'beside the map');
+    assert.ok(ctx.posts.every(post => post.type !== 'map/aiSummary'), 'nothing asks a model until the card says so');
+  } finally { ctx.done(); }
+});

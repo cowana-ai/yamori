@@ -104,6 +104,9 @@ const REQUESTS = [
   { message: { type: 'map/models', req: 94 }, answers: ['map/models'] },
   { message: { type: 'map/aiCall', req: 95, id: 'not-a-call' }, answers: ['map/aiCall'] },
   { message: { type: 'map/mlModel', req: 96, id: 'not-a-model' }, answers: ['map/mlModel'] },
+  // Logic on the map: what each part, stage and step holds, and one function's marks (E2).
+  { message: { type: 'map/logic', req: 97 }, answers: ['map/logic'] },
+  { message: { type: 'map/logicFor', req: 98, file: 'main.py', symbol: 'main' }, answers: ['map/logicFor'] },
 ];
 // Until a host has posted nothing new for a moment (what it posts by itself has arrived).
 async function quiet(host, ms = 500) {

@@ -68,7 +68,7 @@ function withLogic() {
 test('each part, stage and step counts its AI calls, ML models and decisions, with what its functions reach', {
   skip,
 }, () => {
-  const { db, wiring } = withLogic();
+  const { db, wiring, plan, draw } = withLogic();
   const index = logicIndex(db, wiring);
   // The tool reaches both AI calls and every decision on the way; its own: the parallel run.
   assert.deepEqual(index.steps['art/tools.ts#makeSetTool'], {
@@ -76,6 +76,7 @@ test('each part, stage and step counts its AI calls, ML models and decisions, wi
     ml: 0,
     rules: 4,
     models: ['gpt-5.2', 'gpt-image-1'],
+    aiIds: [plan, draw],
     own: { ai: 0, ml: 0, rules: 1 },
   });
   assert.deepEqual(index.steps['art/handler.ts#planSet'], {
@@ -83,10 +84,23 @@ test('each part, stage and step counts its AI calls, ML models and decisions, wi
     ml: 0,
     rules: 2,
     models: ['gpt-5.2'],
+    aiIds: [plan],
     own: { ai: 1, ml: 0, rules: 1, models: ['gpt-5.2'] },
   });
-  assert.deepEqual(index.stages['art/make'], { ai: 2, ml: 0, rules: 4, models: ['gpt-5.2', 'gpt-image-1'] });
-  assert.deepEqual(index.parts.art, { ai: 2, ml: 0, rules: 4, models: ['gpt-5.2', 'gpt-image-1'] });
+  assert.deepEqual(index.stages['art/make'], {
+    ai: 2,
+    ml: 0,
+    rules: 4,
+    models: ['gpt-5.2', 'gpt-image-1'],
+    aiIds: [plan, draw],
+  });
+  assert.deepEqual(index.parts.art, {
+    ai: 2,
+    ml: 0,
+    rules: 4,
+    models: ['gpt-5.2', 'gpt-image-1'],
+    aiIds: [plan, draw],
+  });
   // Nothing found in the other parts: no entry, so the map marks nothing there.
   assert.equal(index.parts.web, undefined);
   assert.deepEqual(index.total, { ai: 2, ml: 0, rules: 4, models: ['gpt-5.2', 'gpt-image-1'] });
