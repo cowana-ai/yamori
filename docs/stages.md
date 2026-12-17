@@ -131,12 +131,12 @@ Docstrings, SQL, HTML, dictionary keys and compared words are never taken for pr
 Every function's logic is read from the code with no AI: its AI calls, its ML models, and its **rules**, the decisions the code makes itself. Rules are choices (an if/else or early return that picks between outcomes), lookup tables, limits and thresholds, checks that reject or stop, retries and repairs, and work run at the same time. Plain guards (nothing there, wrong type, file missing) are not rules. Calls are followed into the functions they reach, four calls deep, so a step that calls a helper that asks a model holds that AI call too.
 
 - **On every box.** Parts, stages and steps show **AI 7** (hover for the models), **ML 1** and **186 rules**, counting what their code calls. A step's AI mark opens its call's card when it has one.
-- **On every pseudocode line.** A line shows where it asks a model (**AI** with the model), uses one (**ML**), decides (**decides**, **table**, **limit**, **check**, **retry**, **at once**), or calls a function that does more (**→ AI**, **→ 5 rules**). A rule opens its cases under the line. A name like `plan_ahead()` carries a dot for each kind.
+- **On every pseudocode line.** A line shows where it asks a model (**AI** with the model), uses one (**ML**), decides (**decides**, **table**, **limit**, **check**, **retry**, **at once**), or calls a function that does more (**→ AI**, **→ 5 rules**). A rule opens its cases under the line. A name like `make_report()` carries a dot for each kind.
 - **In the Rules tab.** **In the code** lists all of it in line order, each with its line.
 - **In the Explain pane.** A function opened from its name or a **→** mark shows **Logic inside**: its AI calls, rules and the calls that hold more, each opening in turn.
 - **Search.** "rules" or "decisions" lights the boxes whose code decides.
 
-**Whole process** lays one function out from start to end in the panel beside the map. Open it from a step (**Whole process**), from **In the code** or **Logic inside**, from an AI call's card, or by typing a function's name in the search ("plan ahead"):
+**Whole process** lays one function out from start to end in the panel beside the map. Open it from a step (**Whole process**), from **In the code** or **Logic inside**, from an AI call's card, or by typing a function's name in the search ("make report"):
 
 - **Starts from.** The other programs whose calls land there, and the functions that call it, three calls up. Any of them can become the start.
 - **Step by step.** Everything it does in the order of the code: the files it reads, its rules, each AI call with its model, the setting that names it, and the first lines of each prompt it is told (the whole card is a click away), each ML model, and the files it writes with the newest one a run left.

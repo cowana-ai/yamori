@@ -5293,7 +5293,7 @@ function createBinsView(env) {
     announce('Going to ' + hit.title);
     await goPath(hit.keys);
   }
-  // Steps whose function name fits the words (plan_ahead, "plan ahead"), with AI calls or models
+  // Steps whose function name fits the words (make_report, "make report"), with AI calls or models
   // first: each opens its whole process.
   function traceHits(q) {
     const words = String(q || '').toLowerCase().replace(/[_.-]+/g, ' ').split(/\s+/).filter(Boolean);

@@ -2849,7 +2849,7 @@ test('Logic everywhere: stages and steps say AI, ML and rules; a step\'s lines m
     const calls = { ai: 1, ml: 0, rules: 2, models: ['claude-x'] };
     ctx.view.receive({ type: 'map/logicFor', req: forReq.req, rev: 1, file: 'model.py', symbol: 'fn0_1', key: 'model.py#fn0_1@11',
       marks: [
-        { kind: 'rule', line: 13, end: 14, rule: 'table', text: 'Picks by kind: HOOK → hook-ideas · otherwise body-ideas', cases: [{ when: 'HOOK', outcome: 'hook-ideas' }, { when: 'otherwise', outcome: 'body-ideas' }] },
+        { kind: 'rule', line: 13, end: 14, rule: 'table', text: 'Picks by kind: INTRO → intro-notes · otherwise main-notes', cases: [{ when: 'INTRO', outcome: 'intro-notes' }, { when: 'otherwise', outcome: 'main-notes' }] },
         { kind: 'call', line: 16, end: 16, key: 'helpers.py#plan_one@40', symbol: 'plan_one', text: 'plan_one: asks claude-x, 2 rules', counts: calls },
         { kind: 'rule', line: 18, end: 18, rule: 'check', text: 'Rejects when plan is nothing: "No plan"' }],
       names: { plan_one: { key: 'helpers.py#plan_one@40', counts: calls } } });
@@ -2870,7 +2870,7 @@ test('Logic everywhere: stages and steps say AI, ML and rules; a step\'s lines m
     ctx.click(both(lines()[2], 'bn-lg-pill', 'rule'));
     const box = () => sheet().querySelector('.bn-lg-rule-box');
     assert.match(text(box()), /Picks by kind/);
-    assert.deepEqual(box().querySelector('.bn-lg-cases').querySelectorAll('li').map(text), ['HOOK → hook-ideas', 'otherwise → body-ideas']);
+    assert.deepEqual(box().querySelector('.bn-lg-cases').querySelectorAll('li').map(text), ['INTRO → intro-notes', 'otherwise → main-notes']);
     assert.equal(both(lines()[2], 'bn-lg-pill', 'rule').getAttribute('aria-expanded'), 'true');
     ctx.click(both(lines()[2], 'bn-lg-pill', 'rule'));
     assert.equal(box(), null, 'and closes again');

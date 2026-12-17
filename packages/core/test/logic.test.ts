@@ -36,21 +36,21 @@ const rules = (wiring: Wiring, symbol: string) =>
 test('decisions read as words: a table, a retry with its rounds, a check with its message, a choice, a limit, work in parallel', async () => {
   const { wiring, cleanup } = await wire('pipeline');
   try {
-    assert.deepEqual(rules(wiring, 'plan_section'), [
-      'table: Picks by section: HOOK → hook-ideas · ENDING → ending-ideas · otherwise body-ideas',
-      'retry: Asks again to fix an answer that fails its check, up to 3 rounds (generate_with_repair)',
+    assert.deepEqual(rules(wiring, 'draft_part'), [
+      'table: Picks by section: INTRO → intro-notes · OUTRO → outro-notes · otherwise main-notes',
+      'retry: Asks again to fix an answer that fails its check, up to 3 rounds (complete_with_repair)',
       'check: Rejects when result is nothing: "Planning failed; nothing was written"',
     ]);
     assert.deepEqual(rules(wiring, 'validate'), ['check: Requires strip of reply: "Return a nonblank plan"']);
     assert.deepEqual(rules(wiring, 'pick_checker'), [
-      'choice: Chooses by section: "HOOK" → returns check hook · "ENDING" → returns check ending · otherwise → returns check block',
+      'choice: Chooses by section: "INTRO" → returns check intro · "OUTRO" → returns check outro · otherwise → returns check block',
     ]);
     assert.deepEqual(rules(wiring, 'trim'), [
       'limit: When words is over max words: returns `text[:MAX_WORDS]` · otherwise returns text',
     ]);
-    assert.deepEqual(rules(wiring, 'plan_all'), ['parallel: Runs one for each of sections at the same time']);
-    assert.deepEqual(rules(wiring, 'generate_with_repair'), ['retry: Tries again up to rounds plus 1 times']);
-    assert.equal(fn(wiring, 'plan_section').doc, 'Plan one section with the planner model.');
+    assert.deepEqual(rules(wiring, 'draft_all'), ['parallel: Runs one for each of sections at the same time']);
+    assert.deepEqual(rules(wiring, 'complete_with_repair'), ['retry: Tries again up to rounds plus 1 times']);
+    assert.equal(fn(wiring, 'draft_part').doc, 'Plan one section with the planner model.');
     // TypeScript: a table, a choice of two values, work in parallel, a check that throws.
     assert.deepEqual(rules(wiring, 'verdictLabel'), ['table: Picks by verdict: pass → passed · fail → failed']);
     assert.deepEqual(rules(wiring, 'stageWriter'), ['choice: When stage is "visuals": "artist" · otherwise "writer"']);
@@ -78,22 +78,22 @@ test('calls join functions (inner functions and functions passed along included)
   try {
     // The AI call is where the program asks through its model helper (as in wiring.ts), at
     // the line that sends it.
-    const plan = fn(wiring, 'plan_section');
+    const plan = fn(wiring, 'draft_part');
     assert.equal(plan.ai.length, 1);
     assert.match(
       fs.readFileSync(path.join(FIXTURES, 'pipeline', 'planner.py'), 'utf8').split('\n')[plan.ai[0].line - 1] as string,
-      /generate_with_repair\(/,
+      /complete_with_repair\(/,
     );
     const names = (symbol: string) =>
       (fn(wiring, symbol).calls || []).map(
         (call: any) => call.key.split('#')[1].split('@')[0] + (call.inner ? ' (inner)' : ''),
       );
-    assert.deepEqual(names('plan_all'), ['one (inner)']);
-    assert.deepEqual(names('one'), ['plan_section']);
-    assert.deepEqual(names('plan_section'), ['validate (inner)', 'generate_with_repair']);
-    // Two calls deep: plan_all → one → plan_section; and the decisions on the way.
-    assert.deepEqual(fn(wiring, 'plan_all').reach.ai, [plan.ai[0].id]);
-    assert.ok(fn(wiring, 'plan_all').reach.rules >= 4);
+    assert.deepEqual(names('draft_all'), ['one (inner)']);
+    assert.deepEqual(names('one'), ['draft_part']);
+    assert.deepEqual(names('draft_part'), ['validate (inner)', 'complete_with_repair']);
+    // Two calls deep: draft_all → one → draft_part; and the decisions on the way.
+    assert.deepEqual(fn(wiring, 'draft_all').reach.ai, [plan.ai[0].id]);
+    assert.ok(fn(wiring, 'draft_all').reach.rules >= 4);
     assert.equal(plan.reach?.ai.length ?? 0, 0, 'its own AI call is not something it reaches');
     // ML: built, trained and saved in train; loaded and asked in flag.
     assert.deepEqual(
@@ -109,7 +109,7 @@ test('calls join functions (inner functions and functions passed along included)
       ['used', 'weights'],
     );
     // Kept: functions with logic or reaching some; the others are left out.
-    assert.equal(fn(wiring, 'check_hook'), undefined);
+    assert.equal(fn(wiring, 'check_intro'), undefined);
   } finally {
     cleanup();
   }

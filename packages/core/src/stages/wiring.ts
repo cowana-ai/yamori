@@ -1465,7 +1465,7 @@ export async function computeWiring(input: WiringInput): Promise<Wiring> {
       // A module constant holding the name counts as the name (AGENT = "pitch"; load_agent(AGENT)).
       const consts = fileConstants.get(file);
       // A quoted name as a call's first argument (load_agent("pitch")), or in the value of a
-      // name that is then passed first to a call (name = {"HOOK": "hook-ideas"}.get(…);
+      // name that is then passed first to a call (name = {"INTRO": "intro-notes"}.get(…);
       // load_agent(name)); never a dict key or a compared value.
       const quoted = (text: string) => [...text.matchAll(/["'`]([A-Za-z][\w/-]{2,60})["'`](?!\s*:)/g)].filter(match => !/(==|!=|\bcase|\bin)\s*$/.test(text.slice(Math.max(0, (match.index ?? 0) - 6), match.index))).map(match => match[1] || '');
       const passedFirst = new Set([...body.matchAll(/[\w$]\s*\(\s*([A-Za-z_$][\w$]*)\s*[,)]/g)].map(match => match[1] as string));

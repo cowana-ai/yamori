@@ -2,7 +2,7 @@
 // where it uses an ML model, and the decisions it takes by itself: a choice between outcomes,
 // a table it picks from, a limit, a check that rejects with a message, a retry, work run in
 // parallel. Functions are joined by the calls between them, so each one also knows the logic
-// it reaches (plan_ahead reaches the AI call in plan_section). Plain guards (x is None,
+// it reaches (draft_all reaches the AI call in draft_part). Plain guards (x is None,
 // isinstance, a missing value with no message) are not decisions: they would drown the rest.
 import crypto from 'node:crypto';
 import type { MlModel } from './ml-models.ts';
@@ -314,7 +314,7 @@ const insideHandler = (node: Node) => {
 };
 
 // Something that does it again: a name ending in retry, retries, repair or backoff
-// (generate_with_repair, _post_with_retries, withRetry), never one that only reads about it
+// (complete_with_repair, _post_with_retries, withRetry), never one that only reads about it
 // (parse_retry_after, repair_message, retry_if_exception_type).
 const RETRY_CALL = /(retry|retries|repair|backoff|retrying)$/i;
 const NOT_RETRY = /^(parse|get|read|is|has|should|log|format|on|handle)_?/i;

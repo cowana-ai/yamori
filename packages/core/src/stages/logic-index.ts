@@ -26,7 +26,7 @@ export type LineMark =
   | { kind: 'call'; line: number; end: number; key: string; symbol: string; text: string; counts: LogicCounts };
 export type LogicFor = { key?: string; marks: LineMark[]; names: Record<string, { key: string; counts: LogicCounts }> };
 
-// A short model name: anthropic/claude-opus-5.5 → claude-opus-5.5.
+// A short model name: vendor/model-x → model-x.
 const short = (value: string) => value.split('/').at(-1) || value;
 
 export function logicTools(wiring: Wiring | undefined) {
