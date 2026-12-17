@@ -26,8 +26,9 @@ import {
   TOOLING_FILES,
 } from './wiring-rules.ts';
 import { findModels, importsOf, type MlModel } from './ml-models.ts';
+import { computeLogic, type FnLogic } from './logic.ts';
 
-export const WIRING_VERSION = 8;
+export const WIRING_VERSION = 9;
 const posix = path.posix;
 const grammarOf = (file: string): string | undefined => (project.GRAMMAR_FOR as Record<string, string>)[posix.extname(file).toLowerCase()];
 const MAX_TEXT = 400_000;
@@ -104,7 +105,7 @@ export type PromptPiece = { file: string; line: number; end: number; symbol?: st
 // Files a program writes that keep what it sent a model (runs/…/03-plan.prompt.md, or a JSON
 // file with a prompt or messages key), found from the code that writes them.
 export type SavedPrompt = { pattern: string; part?: string; writers: Site[]; key?: string; example?: string };
-export type Wiring = { version: number; hash: string; offers: Offer[]; links: WireLink[]; assets: Asset[]; partLinks: PartLink[]; models: ModelSetting[]; ai: AiSite[]; saved?: SavedPrompt[]; ml?: MlModel[] };
+export type Wiring = { version: number; hash: string; offers: Offer[]; links: WireLink[]; assets: Asset[]; partLinks: PartLink[]; models: ModelSetting[]; ai: AiSite[]; saved?: SavedPrompt[]; ml?: MlModel[]; logic?: FnLogic[] };
 
 // One string seen in a file, with the strings and names around it (the call's arguments,
 // the list it sits in, or the config block it belongs to).
@@ -1767,6 +1768,19 @@ export async function computeWiring(input: WiringInput): Promise<Wiring> {
   }
   // 5c. ML models: model classes, library models, their weights, training and answers.
   const ml = findModels({ texts, defsOf: (file: string) => graph.files[file]?.defs || [], site, accesses });
+  // 5d. The logic in each function: AI calls, ML models, decisions, and what its calls reach.
+  const logicTexts = new Map([...texts].filter(([file]) => /^(python|javascript|tsx|typescript)$/.test(grammarOf(file) || '')));
+  const logic = await computeLogic({
+    texts: logicTexts,
+    // Functions, and the blocks of top-level code a script runs (train.py's loop).
+    defsOf: (file: string) => [...(graph.files[file]?.defs || []), ...((graph.files[file] as { blocks?: { name: string; kind: string; line: number; start?: number; end?: number }[] } | undefined)?.blocks || [])],
+    ownerOf,
+    importsFrom: (file: string) => (graph.edges || []).filter(edge => edge.from === file).map(edge => edge.to),
+    parse: async (file: string, text: string) => { const grammar = grammarOf(file); if (!grammar) return undefined; const { parser } = await indexer.language(grammar); return parser.parse(text); },
+    ai,
+    ml,
+    accesses,
+  });
 
   // 6. Part to part: one line per pair, with what passes along it.
   const pairs = new Map<string, PartLink>();
@@ -1795,7 +1809,7 @@ export async function computeWiring(input: WiringInput): Promise<Wiring> {
   });
 
   const hash = wiringHash(input, [...configFiles, ...scriptFiles, ...manifestFiles, ...assetFiles]);
-  return { version: WIRING_VERSION, hash, offers, links, assets: assetList, partLinks, models, ai, saved, ml };
+  return { version: WIRING_VERSION, hash, offers, links, assets: assetList, partLinks, models, ai, saved, ml, logic };
 }
 
 // The files wiring reads besides code: config, scripts, manifests and assets.

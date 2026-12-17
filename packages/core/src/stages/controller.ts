@@ -47,6 +47,7 @@ import { computeWiring, wiringKey, type Wiring } from './wiring.ts';
 import { aiCallCard, mlModelCard } from './ai-cards.ts';
 import { aiIndex } from './ai-index.ts';
 import { aiSummary, cachedSummary } from './ai-summaries.ts';
+import { logicFor, logicIndex } from './logic-index.ts';
 import { flowAlong, flowFor } from './flow.ts';
 import { cachedStory, matchProcesses, pathStory, type Process, projectProcesses, savedProcesses } from './processes.ts';
 import { cachedWalkthrough, parseWalkthrough, validateQuickWalkthrough, walkthroughSchema, walkthroughTask } from './walkthrough.ts';
@@ -810,6 +811,20 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
         case 'models': {
           const wiring = await wiringFor(item, db, graph);
           reply({ rev: db.rev(), ...aiIndex(db, wiring) });
+          return;
+        }
+        // Where logic sits (logic-index.ts, no model): AI calls, ML models and decisions for each
+        // part, stage and step, with what their functions reach.
+        case 'logic': {
+          const wiring = await wiringFor(item, db, graph);
+          reply({ rev: db.rev(), ...logicIndex(db, wiring) });
+          return;
+        }
+        // One step's marks line by line, and the logic behind each function it calls.
+        case 'logicFor': {
+          const wiring = await wiringFor(item, db, graph);
+          const line = Number(value.line);
+          reply({ rev: db.rev(), file: String(value.file || ''), symbol: String(value.symbol || ''), ...logicFor(wiring, String(value.file || ''), String(value.symbol || ''), Number.isFinite(line) && line > 0 ? line : undefined) });
           return;
         }
         // One AI call's card (ai-cards.ts, no model): what it is told as text, who calls it, the
