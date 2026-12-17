@@ -44,6 +44,7 @@ import { estimateTokens } from '../shared/tokens.ts';
 import { ValueFlow } from './value-flow.ts';
 import { Connections } from './connections.ts';
 import { computeWiring, wiringKey, type Wiring } from './wiring.ts';
+import { aiIndex } from './ai-index.ts';
 import { flowAlong, flowFor } from './flow.ts';
 import { cachedStory, matchProcesses, pathStory, type Process, projectProcesses, savedProcesses } from './processes.ts';
 import { cachedWalkthrough, parseWalkthrough, validateQuickWalkthrough, walkthroughSchema, walkthroughTask } from './walkthrough.ts';
@@ -800,6 +801,13 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
           if (!flow) { reply({ q, status: 'none' }); return; }
           const story = await pathStory({ root: item.root, flow, ...(trusted() ? { ask: cheapAsk } : {}) });
           reply({ q, ...(story ? { status: 'written', story } : { status: trusted() ? 'failed' : 'untrusted' }) });
+          return;
+        }
+        // Every AI call and ML model, by part and stage (ai-index.ts, no model): the "AI & models"
+        // panel, the marks on the bins and the search's AI group.
+        case 'models': {
+          const wiring = await wiringFor(item, db, graph);
+          reply({ rev: db.rev(), ...aiIndex(db, wiring) });
           return;
         }
         // One project file to read in the map (an asset's Markdown, a prompt, a config file),

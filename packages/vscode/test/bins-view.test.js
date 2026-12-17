@@ -1228,6 +1228,83 @@ test('a file the code names opens in the docked reader: Markdown as Markdown, th
   } finally { ctx.done(); }
 });
 
+test('AI & models: the toolbar counts every AI call and model; the docked list says where each is, its model and prompt; marks, a filter and search reach them', async () => {
+  const ctx = await binsMap(4);
+  const shell = () => ctx.root.querySelector('.st-bins');
+  const click = target => shell().dispatch('click', { target });
+  const button = (action, where = shell()) => where.querySelectorAll('button').find(node => node.dataset.bins === action);
+  try {
+    await until(() => ctx.posts.some(post => post.type === 'map/models'));
+    const asked = ctx.posts.filter(post => post.type === 'map/models').at(-1);
+    const model = (value, key) => ({ value, key, file: 'config.json', line: 2 });
+    ctx.view.receive({ type: 'map/models', req: asked.req, rev: 1, saved: [],
+      ai: [
+        { id: 'a1', part: 'j0', partName: 'Job 0', stage: 'j0s1', stageName: 'Stage 1', file: 'a.py', line: 3, symbol: 'plan', does: 'Plans each picture', output: 'text', json: true, models: [model('openai/gpt-5.2', 'planner.model')], prompts: ['prompts/plan.md'], pieces: 2, saved: [] },
+        { id: 'a2', part: 'j0', partName: 'Job 0', stage: 'j0s2', stageName: 'Stage 2', file: 'a.py', line: 30, symbol: 'paint', does: 'Draws one picture', output: 'image', models: [model('openai/gpt-image-1', 'image.model')], prompts: [], pieces: 1, saved: [] },
+        { id: 'a3', part: 'j1', partName: 'Job 1', file: 'b.py', line: 5, symbol: 'judge', output: 'text', models: [], prompts: [], pieces: 1, saved: [] }],
+      ml: [{ id: 'm1', part: 'j2', partName: 'Job 2', name: 'Net', kind: 'class', framework: 'PyTorch', file: 'model.py', line: 10, base: 'nn.Module', parts: ['Block'],
+        built: [{ file: 'train.py', line: 4 }], weights: [{ mode: 'write', file: 'ckpt.pt', at: { file: 'train.py', line: 20 } }], trained: [{ file: 'train.py', line: 12, data: ['train.bin'] }], used: [{ file: 'sample.py', line: 8 }] }] });
+    const pill = ctx.root.querySelector('.bn-ai-pill');
+    await until(() => pill.hidden === false);
+    assert.match(text(pill), /AI & models\s*4/);
+    // Each part says how many it holds; a part with none says nothing.
+    const marks = () => ctx.bins().map(node => [node.dataset.bin, text(node.querySelectorAll('button').find(item => item.dataset.bins === 'aiFor'))]);
+    await until(() => marks().some(([, mark]) => mark));
+    assert.deepEqual(marks(), [['job:j0', 'AI 2'], ['job:j1', 'AI 1'], ['job:j2', 'ML 1'], ['job:j3', '']]);
+    // The list, docked like Compare: where each call is, its model and setting, what it is told.
+    click(pill);
+    const panel = ctx.root.querySelector('#bn-ai-panel');
+    await until(() => panel.hidden === false);
+    assert.ok(ctx.root.querySelector('.bn-mapwrap').className.includes('bn-br-docked'));
+    assert.match(text(panel), /3 AI calls and 1 model in 3 parts/);
+    const rows = () => panel.querySelectorAll('.bn-ai-row');
+    assert.deepEqual(rows().map(row => row.id), ['bn-ai-a1', 'bn-ai-a2', 'bn-ai-a3', 'bn-ai-m1']);
+    assert.match(text(rows()[0]), /AI · JSON.*Plans each picture.*Stage 1 · plan.*openai\/gpt-5\.2 \(planner\.model\).*Told by plan\.md/);
+    assert.match(text(rows()[1]), /AI · picture.*Draws one picture/);
+    assert.match(text(rows()[2]), /judge.*Not on the map · judge.*Model chosen at run time/);
+    assert.match(text(rows()[3]), /PyTorch.*Net.*Model class \(nn\.Module\).*Made of Block.*Saved to ckpt\.pt.*Trained in train\.py:12 on train\.bin.*Asked in sample\.py:8/);
+    // The bins that hold them stand out; the rest step back.
+    await until(() => ctx.bins().some(node => node.className.includes('bn-ai-has')));
+    assert.deepEqual(ctx.bins().map(node => [node.dataset.bin, node.className.includes('bn-ai-has'), node.className.includes('bn-ai-off')]),
+      [['job:j0', true, false], ['job:j1', true, false], ['job:j2', true, false], ['job:j3', false, true]]);
+    // The filter narrows by model, setting, part or prompt.
+    const filter = panel.querySelector('.bn-ai-filter');
+    filter.value = 'gpt-image';
+    shell().dispatch('input', { target: filter });
+    assert.deepEqual(rows().map(row => row.id), ['bn-ai-a2']);
+    filter.value = '';
+    shell().dispatch('input', { target: filter });
+    // A part's mark lists that part's only; Show all brings the rest back.
+    click(button('aiFor', ctx.bins().find(node => node.dataset.bin === 'job:j1')));
+    assert.deepEqual(rows().map(row => row.id), ['bn-ai-a3']);
+    assert.match(text(panel.querySelector('.bn-ai-scope')), /In Job 1/);
+    click(button('aiScopeClear', panel));
+    assert.equal(rows().length, 4);
+    // A row takes the map to its stage.
+    click(button('aiGo', rows()[1]));
+    assert.ok(rows()[1].className.includes('on'), 'the row you picked stays marked');
+    await until(() => ctx.probe()?.path?.join(',') === 'job:j0,stage:j0s2');
+    // Search finds them by model and by the map's words; "ai" opens the whole list.
+    const search = ctx.root.querySelector('#st-map-search');
+    search.value = 'gpt-5.2';
+    search.dispatch('input');
+    await until(() => text(ctx.root.querySelector('#bn-map-results')).includes('Plans each picture'));
+    assert.match(text(ctx.root.querySelector('#bn-map-results')), /AI call\s*Plans each picture\s*Job 0 › Stage 1 · openai\/gpt-5\.2/);
+    search.value = 'ai';
+    search.dispatch('input');
+    await until(() => text(ctx.root.querySelector('#bn-map-results')).includes('Every AI call and model'));
+    assert.match(text(ctx.root.querySelector('#bn-map-result-0')), /AI & models\s*Every AI call and model\s*3 AI calls · 1 model/);
+    // Escape closes the list; the bins come back.
+    search.value = '';
+    search.dispatch('input');
+    shell().dispatch('keydown', { key: 'Escape', target: panel });
+    await until(() => panel.hidden === true);
+    assert.ok(!ctx.bins().some(node => node.className.includes('bn-ai-off')));
+  } finally {
+    ctx.cleanup?.();
+  }
+});
+
 test('a search shows how it runs: a Process result first, then a docked panel with the stops, their AI calls and files, numbered on the map', async () => {
   const ctx = await binsMap(3);
   const shell = () => ctx.root.querySelector('.st-bins');

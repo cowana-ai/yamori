@@ -1527,6 +1527,32 @@ test('map/flow answers a search with a path across parts, or nothing when nothin
   } finally { ctx.cleanup(); }
 });
 
+test('map/models lists every AI call by part from the saved wiring, with the model setting it reads; no model is asked', { skip }, async () => {
+  // The fixture's shared helper, pointed at a model API: the agents calling it ask a model.
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'yamori-models-'));
+  fs.cpSync(FIXTURE, root, { recursive: true });
+  fs.writeFileSync(path.join(root, 'shared', 'llm.py'), 'import httpx\n\n\ndef complete(prompt):\n    return httpx.post("https://api.openai.com/v1/chat/completions", json={"model": settings.llm.model, "messages": [prompt]}).json()\n');
+  fs.writeFileSync(path.join(root, 'config.json'), JSON.stringify({ llm: { model: 'openai/gpt-5.2' } }));
+  const ctx = await setup({ root });
+  try {
+    await ctx.send({ type: 'buildSystem' });
+    ctx.settings['map.bins'] = true;
+    const calls = ctx.calls.length;
+    await ctx.send({ type: 'map/models', req: 91 });
+    const reply = ctx.posted.findLast(message => message.type === 'map/models');
+    assert.equal(reply.req, 91);
+    assert.equal(ctx.calls.length, calls, 'no model asked');
+    assert.deepEqual(reply.ml, []);
+    const parts = new Set(ctx.item.db.workflows().map(workflow => workflow.name));
+    assert.ok(reply.ai.length >= 2, JSON.stringify(reply.ai.map(entry => entry.symbol)));
+    for (const entry of reply.ai) {
+      assert.ok(parts.has(entry.partName) || entry.partName === 'Shared code', entry.partName);
+      assert.equal(typeof entry.id, 'string');
+    }
+    assert.ok(reply.ai.some(entry => /agents\/(email|sales)\//.test(entry.file)), 'the agents that call the helper');
+  } finally { ctx.cleanup(); }
+});
+
 test('processes are named once in the background; a search lists them; an account is asked once, never when untrusted', { skip }, async () => {
   const ctx = await setup();
   try {

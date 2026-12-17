@@ -101,6 +101,7 @@ const REQUESTS = [
   { message: { type: 'map/parts', req: 91 }, answers: ['map/parts'] },
   { message: { type: 'map/asset', req: 92, file: 'main.py' }, answers: ['map/asset'] },
   { message: { type: 'map/flow', req: 93, q: 'run each step' }, answers: ['map/flow'] },
+  { message: { type: 'map/models', req: 94 }, answers: ['map/models'] },
 ];
 // Until a host has posted nothing new for a moment (what it posts by itself has arrived).
 async function quiet(host, ms = 500) {
