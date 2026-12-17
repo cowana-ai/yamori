@@ -1463,6 +1463,7 @@ function createBinsView(env) {
     // The logs panel hidden or shown: remembered with the map's other choices.
     sideHidden: webState.get()?.bins?.logsHidden === true,
     onSideHidden: hidden => { const state = webState.get() || {}; webState.set({ ...state, bins: { ...(state.bins || {}), logsHidden: hidden } }); } });
+  ui.beams = () => timelineView.follow();
   // The map's focus: the part, stage or step you are in (the panel and the river follow it).
   function focusSpec() {
     const node = [...ui.path].reverse().find(item => item.part && ['job', 'stage', 'step'].includes(item.kind));
@@ -3982,6 +3983,8 @@ function createBinsView(env) {
     return 'M' + x1 + ',' + y1 + ' C' + (x1 - dx) + ',' + y1 + ' ' + (x2 + dx) + ',' + y2 + ' ' + x2 + ',' + y2;
   }
   function drawLinks() {
+    // The timeline's beams point at bins on screen: they follow when the bins move.
+    ui.beams?.();
     linkLayer.replaceChildren(defs);
     markFlow();
     markAi();
@@ -4406,6 +4409,7 @@ function createBinsView(env) {
   }
   function onView(k) {
     zoomLevel.textContent = Math.round(k * 100) + '%';
+    ui.beams?.();
     cull();
     placeFileCard();
     placeNote();

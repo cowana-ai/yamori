@@ -569,3 +569,34 @@ test('U1: dragged back, a banner says it is the past and steps a later commit ad
     assert.equal(snap(), now);
   } finally { ctx.done(); }
 });
+
+test('the beams follow the map: panning (or zooming) moves the line from the selected change to the step it changed', async () => {
+  const ctx = await binsMap();
+  try {
+    ctx.view.receive({ type: 'map/timeline', req: 0, ...page() });
+    ctx.view.receive({ type: 'map/timelineCards', req: 0, ...cards() });
+    const head = ctx.root.querySelector('.bn-tl-head');
+    // The selected node and the lit chip have a place on screen; the chip moves with the map.
+    // (The fake DOM has no compound selectors: the plot answers the beams' one.)
+    let shift = 0;
+    const plot = ctx.root.querySelector('.bn-tl-plot'), own = plot.querySelector.bind(plot);
+    const node = { getBoundingClientRect: () => ({ left: 400, top: 600, width: 10, height: 10, right: 410, bottom: 610 }) };
+    plot.querySelector = selector => selector === '.bn-tl-commit.on .bn-tl-node' ? node : own(selector);
+    const lit = ctx.chip('billing', 'billing-plans');
+    const place = () => { lit.getBoundingClientRect = () => ({ left: 100 + shift, top: 200, width: 60, height: 20, right: 160 + shift, bottom: 220 }); };
+    head.dispatch('keydown', { key: 'ArrowLeft' });
+    head.dispatch('keydown', { key: 'ArrowLeft' });
+    assert.ok(lit.className.includes('bn-tl-lit'));
+    place();
+    ctx.view.receive({ type: 'map/timelineCards', req: 0, ...cards() });
+    await sleep(5);
+    const end = () => /([\d.]+) ([\d.]+)$/.exec(ctx.root.querySelector('.bn-tl-beam')?.getAttribute('d') || '')?.slice(1).map(Number);
+    assert.deepEqual(end(), [130, 222], 'the beam ends under the lit chip');
+    // A trackpad pan: the map moves, the chip with it, and the beam follows on the next frame.
+    shift = 240;
+    place();
+    ctx.root.querySelector('.st-canvas2').dispatch('wheel', { deltaX: -240, deltaY: 0 });
+    await sleep(5);
+    assert.deepEqual(end(), [370, 222], 'the beam follows the chip');
+  } finally { ctx.done(); }
+});
