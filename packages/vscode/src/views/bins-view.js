@@ -613,6 +613,10 @@ body.vscode-high-contrast .st-bins, body.vscode-high-contrast-light .st-bins { -
 .st-bins .bn-pr-prompts { display: grid; gap: 6px; }
 .st-bins .bn-pr-quote { margin: 3px 0 0; padding: 4px 8px; border-left: 2px solid color-mix(in oklch, var(--bn-lg-ai) 50%, var(--bn-border)); font-size: 12px; max-height: 9.5em; overflow: hidden; }
 .st-bins .bn-pr-model { font-size: 12px; }
+.st-bins .bn-pr-what.by-ai { font-style: italic; }
+.st-bins .bn-pr-ai-mark { font-style: normal; font-size: 9.5px; font-weight: 700; margin-left: 4px; padding: 0 3px; border-radius: 2px; border: 1px solid var(--bn-border); color: var(--bn-muted); vertical-align: 1px; }
+.st-bins .bn-pr-step.lit { outline: 2px solid var(--bn-focus); outline-offset: 2px; border-radius: 3px; }
+.st-bins .bn-pr-cite { margin-left: 2px; }
 .st-bins .bn-bin.bn-ai-off { opacity: .35; }
 .st-bins .bn-bin.bn-ai-has { box-shadow: 0 0 0 2px color-mix(in oklch, var(--bn-link) 70%, transparent); }
 .st-bins .bn-bin.bn-rules-has { box-shadow: 0 0 0 2px color-mix(in oklch, var(--bn-lg-rule) 70%, transparent); }
@@ -2019,6 +2023,19 @@ function createBinsView(env) {
     aiPanel.querySelector?.('#bn-ai-heading')?.focus?.({ preventScroll: true });
     announce('Showing the whole process');
   }
+  // A step the account points at: the calls holding it open, and it comes into view, lit.
+  function showProcessStep(id) {
+    const state = ui.ai.process;
+    if (!state?.result?.process || !id) return;
+    for (let at = id.indexOf('>', 1); at > 0; at = id.indexOf('>', at + 1)) state.open.add(id.slice(0, at));
+    const cut = Math.max(id.lastIndexOf('>'), id.lastIndexOf('|'));
+    if (id[cut] === '|' && cut > 0) state.open.add(id.slice(0, cut));
+    if (id[cut] === '>') state.open.add(id);
+    state.lit = id;
+    drawAi();
+    const row = [...(aiPanel.querySelectorAll?.('.bn-pr-step') || [])].find(node => node.dataset?.prid === id);
+    row?.scrollIntoView?.({ block: 'center' });
+  }
   function aiBack() {
     const last = ui.ai.trail?.pop();
     if (last) { ui.ai.card = last.card; ui.ai.process = last.process; drawAi(); aiPanel.querySelector?.('#bn-ai-heading')?.focus?.({ preventScroll: true }); return; }
@@ -2036,10 +2053,11 @@ function createBinsView(env) {
   }
   const PR_KIND = { read: 'reads', write: 'writes' };
   function processStepEl(step, id, state) {
+    const lit = state.lit === id ? ' lit' : '';
     const line = jumpButton(step.file, step.line, step.end || '', String(step.line), { class: 'bn-link bn-lg-line', title: step.file + ':' + step.line + ' · open in the editor' });
     if (step.kind === 'ai') {
       const models = step.models.slice(0, 2);
-      return h('li', { class: 'bn-pr-step k-ai' }, h('span', { class: 'bn-lg-pill ai' }, 'AI'),
+      return h('li', { class: 'bn-pr-step k-ai' + lit, data: { prid: id } }, h('span', { class: 'bn-lg-pill ai' }, 'AI'),
         h('div', { class: 'bn-pr-body bn-pr-ai' },
           h('div', {}, h('b', {}, step.text), step.json ? h('span', { class: 'bn-tag bn-flow-tag' }, 'JSON') : undefined, step.output === 'image' ? h('span', { class: 'bn-tag bn-flow-tag' }, 'picture') : undefined),
           step.does ? h('div', { class: 'bn-muted' }, step.does) : undefined,
@@ -2053,17 +2071,19 @@ function createBinsView(env) {
           step.inputs.length ? h('div', { class: 'bn-pr-model' }, 'Pasted in: ', ...step.inputs.flatMap((file, at) => [at ? ' ' : '', fileChip(file)])) : undefined,
           h('button', { type: 'button', class: 'bn-link', data: { bins: 'logicAi', id: step.id } }, 'Read all it is told →')), line);
     }
-    if (step.kind === 'ml') return h('li', { class: 'bn-pr-step k-ml' }, h('span', { class: 'bn-lg-pill ml' }, 'ML'), h('div', { class: 'bn-pr-body' }, h('button', { type: 'button', class: 'bn-link', data: { bins: 'logicMl', id: step.id } }, step.text)), line);
-    if (step.kind === 'rule') return h('li', { class: 'bn-pr-step k-rule' }, markPill({ ...step, kind: 'rule' }, '', { fixed: true }), h('div', { class: 'bn-pr-body' }, ruleWords(step)), line);
-    if (step.kind === 'read' || step.kind === 'write') return h('li', { class: 'bn-pr-step k-file' }, h('span', { class: 'bn-lg-pill file' }, PR_KIND[step.kind]),
+    if (step.kind === 'ml') return h('li', { class: 'bn-pr-step k-ml' + lit, data: { prid: id } }, h('span', { class: 'bn-lg-pill ml' }, 'ML'), h('div', { class: 'bn-pr-body' }, h('button', { type: 'button', class: 'bn-link', data: { bins: 'logicMl', id: step.id } }, step.text)), line);
+    if (step.kind === 'rule') return h('li', { class: 'bn-pr-step k-rule' + lit, data: { prid: id } }, markPill({ ...step, kind: 'rule' }, '', { fixed: true }), h('div', { class: 'bn-pr-body' }, ruleWords(step)), line);
+    if (step.kind === 'read' || step.kind === 'write') return h('li', { class: 'bn-pr-step k-file' + lit, data: { prid: id } }, h('span', { class: 'bn-lg-pill file' }, PR_KIND[step.kind]),
       h('div', { class: 'bn-pr-body' }, h('code', {}, step.pattern), step.latest ? h('div', { class: 'bn-muted' }, step.kind === 'write' ? 'Newest: ' : 'Now: ', fileChip(step.latest.file), ' · ' + ago(step.latest.at)) : undefined), line);
     // A call into more: open it in place, or start from it.
     const open = state.open.has(id) && !!step.steps;
-    return h('li', { class: 'bn-pr-step k-call' + (open ? ' open' : '') },
+    const named = !step.what && state.story?.names?.[step.key];
+    return h('li', { class: 'bn-pr-step k-call' + (open ? ' open' : '') + lit, data: { prid: id } },
       step.steps ? h('button', { type: 'button', class: 'bn-pr-toggle', data: { bins: 'processToggle', id }, 'aria-expanded': String(open), 'aria-label': (open ? 'Close ' : 'Open ') + step.symbol }, open ? '▾' : '▸')
         : h('span', { class: 'bn-pr-toggle', 'aria-hidden': 'true' }, '·'),
       h('div', { class: 'bn-pr-body' },
-        h('div', { class: 'bn-pr-call' }, h('code', {}, step.symbol), step.what ? h('span', { class: 'bn-pr-what' }, step.what) : undefined,
+        h('div', { class: 'bn-pr-call' }, h('code', {}, step.symbol), step.what ? h('span', { class: 'bn-pr-what' }, step.what)
+          : named ? h('span', { class: 'bn-pr-what by-ai', title: 'Plain words written by AI from what its code does' }, named, h('span', { class: 'bn-pr-ai-mark', 'aria-label': ', written by AI' }, 'AI')) : undefined,
           h('span', { class: 'bn-pr-counts' }, step.counts?.ai ? h('span', { class: 'bn-lg-pill ai' }, 'AI ' + step.counts.ai) : undefined, step.counts?.ml ? h('span', { class: 'bn-lg-pill ml' }, 'ML ' + step.counts.ml) : undefined, step.counts?.rules ? h('span', { class: 'bn-lg-pill rule' }, plural(step.counts.rules, 'rule')) : undefined),
           h('button', { type: 'button', class: 'bn-link bn-pr-root', data: { bins: 'processRoot', key: step.key }, title: 'Start the process from ' + step.symbol }, '⤢'),
           step.seen ? h('span', { class: 'bn-muted' }, ' shown above') : step.more ? h('span', { class: 'bn-muted' }, ' goes deeper: ⤢ to follow it') : undefined),
@@ -2078,7 +2098,7 @@ function createBinsView(env) {
         let end = index;
         while (end + 1 < steps.length && steps[end + 1].kind === 'rule') end++;
         const run = steps.slice(index, end + 1), runId = parent + '#' + step.line;
-        const shown = run.length > 3 && !state.runs.has(runId) ? run.slice(0, 2) : run;
+        const shown = run.length > 3 && !state.runs.has(runId) && !run.some(one => state.lit === parent + '|' + one.line) ? run.slice(0, 2) : run;
         for (const one of shown) items.push(processStepEl(one, parent + '|' + one.line, state));
         if (shown.length < run.length) items.push(h('li', { class: 'bn-pr-step k-more' }, h('span', {}), h('button', { type: 'button', class: 'bn-link', data: { bins: 'processRules', run: runId } }, plural(run.length - shown.length, 'more rule')), h('span', {})));
         index = end;
@@ -2102,6 +2122,15 @@ function createBinsView(env) {
     const sum = h('div', { class: 'bn-pr-sum' }, counts.ai ? h('span', { class: 'bn-lg-pill ai' }, plural(counts.ai, 'AI call') + (counts.models?.length ? ': ' + counts.models.join(', ') : '')) : undefined,
       counts.ml ? h('span', { class: 'bn-lg-pill ml' }, plural(counts.ml, 'ML model')) : undefined, counts.rules ? h('span', { class: 'bn-lg-pill rule' }, plural(counts.rules, 'rule')) : undefined,
       h('button', { type: 'button', class: 'bn-link', data: { bins: 'processAll', on: '1' } }, 'Open all'), h('button', { type: 'button', class: 'bn-link', data: { bins: 'processAll', on: '' } }, 'Close all'));
+    // In short: the AI CLI's account, each sentence with marks that show the steps it comes from.
+    const byId = new Map();
+    const index = (steps, parent) => { for (const step of steps || []) { const id = step.kind === 'call' ? parent + '>' + step.key + '@' + step.line : parent + '|' + step.line; byId.set(id, step); if (step.kind === 'call') index(step.steps, id); } };
+    index(it.steps, '');
+    const citeWord = step => step.kind === 'call' ? step.symbol : step.kind === 'ai' ? 'AI' : step.kind === 'ml' ? 'ML' : step.kind === 'rule' ? RULE_WORDS[step.rule] || 'rule' : (step.pattern || '').split('/').pop();
+    const storyWords = { asking: 'Writing a short account with your AI CLI…', failed: 'No account: your AI CLI did not answer.', untrusted: 'Accounts are written by your AI CLI only in a trusted folder.' };
+    const story = state.story?.story?.length ? h('section', { class: 'bn-ai-sec bn-flow-story bn-pr-story', 'aria-label': 'In short' }, h('div', { class: 'bn-kicker' }, 'In short ', h('span', { class: 'bn-tag bn-flow-tag' }, 'written by AI')),
+      h('ul', { class: 'bn-ai-points' }, state.story.story.map(sentence => h('li', {}, sentence.text, ' ', ...sentence.ids.filter(one => byId.has(one)).slice(0, 4).map(one => h('button', { type: 'button', class: 'bn-flow-cite bn-pr-cite', data: { bins: 'processCite', id: one }, title: 'Show this step' }, citeWord(byId.get(one))))))))
+      : storyWords[state.storyStatus] ? h('p', { class: 'bn-muted bn-flow-story-wait', role: 'status' }, storyWords[state.storyStatus]) : undefined;
     const callers = it.callers || [];
     const starts = callers.length || it.programs?.length ? h('section', { class: 'bn-ai-sec bn-pr-starts' }, h('div', { class: 'bn-kicker' }, 'Starts from'),
       it.programs?.length ? h('div', {}, ...it.programs.flatMap((item, at) => [at ? '; ' : '', h('b', {}, item.partName), ': ', jumpButton(item.file, item.line, '', item.label, { class: 'bn-link', title: item.file + ':' + item.line })])) : undefined,
@@ -2109,7 +2138,7 @@ function createBinsView(env) {
     const body = it.steps.length ? h('section', { class: 'bn-ai-sec' }, h('div', { class: 'bn-kicker' }, 'Step by step'), processListEl(it.steps, '', state),
       it.cut ? h('p', { class: 'bn-muted' }, 'Shortened: it goes on. Start from a call (⤢) to follow it further.') : undefined)
       : h('p', { class: 'bn-muted' }, 'Nothing to follow inside it.');
-    return [bar, head, sum, starts, body];
+    return [bar, head, sum, story, starts, body];
   }
   // --- a card: what one AI call is told, or how one model is made (map/aiCall, map/mlModel).
   function openAiCard(kind, id) {
@@ -5979,6 +6008,7 @@ function createBinsView(env) {
       else if (what === 'aiBack') aiBack();
       else if (what === 'processOpen') openProcess({ ...(target.dataset.id ? { id: target.dataset.id } : {}), ...(target.dataset.key ? { key: target.dataset.key } : {}), ...(target.dataset.file ? { file: target.dataset.file, symbol: target.dataset.symbol, ...(Number(target.dataset.line) ? { line: Number(target.dataset.line) } : {}) } : {}) });
       else if (what === 'processRoot') openProcess({ key: target.dataset.key });
+      else if (what === 'processCite') showProcessStep(target.dataset.id);
       else if (what === 'processToggle' || what === 'processRules') { const state = ui.ai.process, key = target.dataset.id || target.dataset.run, set = what === 'processToggle' ? state?.open : state?.runs; if (set) { if (set.has(key)) set.delete(key); else set.add(key); drawAi(); } }
       else if (what === 'processAll') { const state = ui.ai.process; if (state?.result?.process) { state.open = new Set(target.dataset.on ? processCalls(state.result.process.steps).filter(one => one.step.steps).map(one => one.id) : []); drawAi(); } }
       else if (what === 'logicAi' || what === 'logicMl') { if (!ui.ai.open) openAi(); openAiCard(what === 'logicMl' ? 'ml' : 'ai', target.dataset.id); }
@@ -6716,7 +6746,19 @@ function createBinsView(env) {
         const calls = processCalls(message.process?.steps);
         const small = (message.process?.size || 0) <= 40;
         state.open = new Set(calls.filter(one => one.step.steps && (small || ((one.step.counts?.ai || one.step.counts?.ml) && one.depth <= 3))).map(one => one.id));
+        // Its account and the words for its unnamed functions: saved ones come with it; otherwise the AI CLI is asked.
+        if (message.story) state.story = message.story;
+        else if ((message.process?.size || 0) >= 3) { state.storyReq = ++seq; state.storyStatus = 'asking'; send('map/processStory', { req: state.storyReq, ...state.root }); }
         drawAi();
+        return;
+      }
+      if (kind === 'processStory') {
+        const state = [...(ui.ai.trail || []).map(one => one.process), ui.ai.process].find(one => one?.storyReq === message.req);
+        if (!state) return;
+        state.storyReq = undefined;
+        if (message.story) state.story = message.story;
+        state.storyStatus = message.story || message.status === 'none' ? undefined : message.status;
+        if (state === ui.ai.process) drawAi();
         return;
       }
       if (kind === 'logic') {

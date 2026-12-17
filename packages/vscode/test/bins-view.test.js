@@ -2969,6 +2969,26 @@ test('Whole process: from a step, a search or an AI card, one panel walks it fro
     assert.match(text(panel()), /shown above/, 'a function opens once');
     ctx.click(toggle('pickStyle'));
     assert.match(text(panel()), /When brand is "dark"/);
+    // Its account: asked of the AI CLI when none is saved; plain words for the unnamed functions.
+    const storyAsk = ctx.posts.filter(post => post.type === 'map/processStory').at(-1);
+    assert.deepEqual([storyAsk.file, storyAsk.symbol, storyAsk.line], ['model.py', 'fn0_1', 11]);
+    assert.match(text(panel()), /Writing a short account with your AI CLI/);
+    const ruleId = '>model.py#planSet@130@13>model.py#pickStyle@150@15|16';
+    ctx.view.receive({ type: 'map/processStory', req: storyAsk.req, status: 'written', story: {
+      story: [{ text: 'It plans the set with a style picked by the brand, then draws each picture.', ids: ['>model.py#planSet@130@13', ruleId, 'gone'] }],
+      names: { 'model.py#pickStyle@150@15': 'never shown', 'model.py#pickStyle@150': 'Picks the colour style', 'model.py#planSet@130': 'Already described' } } });
+    await until(() => /In short written by AI|In shortwritten by AI/.test(text(panel())));
+    assert.match(text(panel()), /It plans the set with a style picked by the brand, then draws each picture\. planSetdecides/);
+    const pickRow = () => panel().querySelectorAll('.bn-pr-step').find(node => node.dataset.prid === '>model.py#planSet@130@13>model.py#pickStyle@150@15');
+    assert.match(text(pickRow()), /pickStylePicks the colour styleAI/);
+    assert.ok(!/Already described/.test(text(panel())), 'a function with words keeps its own');
+    // A mark opens the calls holding the step it points at, and lights it.
+    ctx.click(toggle('pickStyle'));
+    assert.ok(!/When brand is "dark"/.test(text(panel())));
+    ctx.click(pick('processCite', panel(), node => node.dataset.id === ruleId));
+    assert.match(text(panel()), /When brand is "dark"/);
+    const lit = panel().querySelectorAll('.bn-pr-step').filter(node => node.className.split(/\s+/).includes('lit'));
+    assert.deepEqual(lit.map(node => node.dataset.prid), [ruleId]);
     // Start from a call (⤢): a new process; Back returns to the one before, with nothing asked again.
     ctx.click(pick('processRoot', panel(), node => node.dataset.key === 'model.py#drawOne@170'));
     const second = ctx.posts.filter(post => post.type === 'map/process').at(-1);

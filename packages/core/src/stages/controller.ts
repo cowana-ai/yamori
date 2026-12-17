@@ -49,6 +49,7 @@ import { aiIndex } from './ai-index.ts';
 import { aiSummary, cachedSummary } from './ai-summaries.ts';
 import { logicFor, logicIndex } from './logic-index.ts';
 import { processFor } from './process.ts';
+import { cachedStory as cachedProcessStory, processStory } from './process-story.ts';
 import { flowAlong, flowFor } from './flow.ts';
 import { cachedStory, matchProcesses, pathStory, type Process, projectProcesses, savedProcesses } from './processes.ts';
 import { cachedWalkthrough, parseWalkthrough, validateQuickWalkthrough, walkthroughSchema, walkthroughTask } from './walkthrough.ts';
@@ -831,12 +832,18 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
         // A whole process (process.ts, no model): what starts it, then each read, rule, AI call
         // with what it is told, ML model, call into more and write, in the order of the code.
         case 'process': {
-          const wiring = await wiringFor(item, db, graph);
-          const line = Number(value.line);
-          const files = () => { if (!item.wiringFiles || Date.now() - item.wiringFiles.at > 5000) item.wiringFiles = { at: Date.now(), files: listProjectFiles(item.root, { skip: [...EXCLUDED_DIRS, PROJECT_DIR] }) }; return item.wiringFiles.files; };
-          const found = processFor({ db, wiring, root: item.root, readText: (file: string) => textOf(item, file), files, whatOf: (file: string, symbol: string) => db.functionWhat?.(file, symbol) },
-            { ...(value.key ? { key: String(value.key) } : {}), ...(value.id ? { id: String(value.id) } : {}), ...(value.file ? { file: String(value.file), symbol: String(value.symbol || '') } : {}), ...(Number.isFinite(line) && line > 0 ? { line } : {}) });
-          reply({ rev: db.rev(), ...(found ? { process: found } : { missing: true }) });
+          const found = await processOf(item, db, graph, value);
+          const story = found ? cachedProcessStory(item.root, found) : undefined;
+          reply({ rev: db.rev(), ...(found ? { process: found, ...(story ? { story } : {}) } : { missing: true }) });
+          return;
+        }
+        // A process told in a few sentences, and plain words for its unnamed functions, by the
+        // cheap model (process-story.ts): asked once per outline, only in a trusted folder.
+        case 'processStory': {
+          const found = await processOf(item, db, graph, value);
+          if (!found || found.size < 3) { reply({ status: 'none' }); return; }
+          const story = await processStory({ root: item.root, process: found, ...(trusted() ? { ask: cheapAsk } : {}) });
+          reply(story ? { status: 'written', story } : { status: trusted() ? 'failed' : 'untrusted' });
           return;
         }
         // One AI call's card (ai-cards.ts, no model): what it is told as text, who calls it, the
@@ -1179,6 +1186,15 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
   // How the project's programs call each other and which files they share (wiring.ts, no
   // AI). Made again only when code, config, assets or parts change; kept in the map's
   // meta so the editor, the browser map and agents' servers share one copy.
+
+  // The process a request names: a function's key, an AI call, or a step's file, name and line.
+  async function processOf(item: any, db: any, graph: any, value: any) {
+    const wiring = await wiringFor(item, db, graph);
+    const line = Number(value.line);
+    const files = () => { if (!item.wiringFiles || Date.now() - item.wiringFiles.at > 5000) item.wiringFiles = { at: Date.now(), files: listProjectFiles(item.root, { skip: [...EXCLUDED_DIRS, PROJECT_DIR] }) }; return item.wiringFiles.files; };
+    return processFor({ db, wiring, root: item.root, readText: (file: string) => textOf(item, file), files, whatOf: (file: string, symbol: string) => db.functionWhat?.(file, symbol) },
+      { ...(value.key ? { key: String(value.key) } : {}), ...(value.id ? { id: String(value.id) } : {}), ...(value.file ? { file: String(value.file), symbol: String(value.symbol || '') } : {}), ...(Number.isFinite(line) && line > 0 ? { line } : {}) });
+  }
   async function wiringFor(item: any, db: any, graph: any): Promise<Wiring | undefined> {
     // Not before the project's code is read: a wiring of no files would only be thrown away.
     if (!db || !graph?.files || !Object.keys(graph.files).length) return undefined;

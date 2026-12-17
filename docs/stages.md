@@ -126,6 +126,25 @@ How a prompt is found:
 
 Docstrings, SQL, HTML, dictionary keys and compared words are never taken for prompts. ML models are found by their base class (PyTorch, Lightning, Keras, Flax, Equinox, Hugging Face) or the library that builds them (scikit-learn, XGBoost, LightGBM, CatBoost, statsmodels, Hugging Face, ONNX Runtime, Transformers.js, TensorFlow.js), through the imports. A model saved by one script and loaded by another is one model.
 
+### Logic everywhere, and whole processes
+
+Every function's logic is read from the code with no AI: its AI calls, its ML models, and its **rules**, the decisions the code makes itself. Rules are choices (an if/else or early return that picks between outcomes), lookup tables, limits and thresholds, checks that reject or stop, retries and repairs, and work run at the same time. Plain guards (nothing there, wrong type, file missing) are not rules. Calls are followed into the functions they reach, four calls deep, so a step that calls a helper that asks a model holds that AI call too.
+
+- **On every box.** Parts, stages and steps show **AI 7** (hover for the models), **ML 1** and **186 rules**, counting what their code calls. A step's AI mark opens its call's card when it has one.
+- **On every pseudocode line.** A line shows where it asks a model (**AI** with the model), uses one (**ML**), decides (**decides**, **table**, **limit**, **check**, **retry**, **at once**), or calls a function that does more (**→ AI**, **→ 5 rules**). A rule opens its cases under the line. A name like `plan_ahead()` carries a dot for each kind.
+- **In the Rules tab.** **In the code** lists all of it in line order, each with its line.
+- **In the Explain pane.** A function opened from its name or a **→** mark shows **Logic inside**: its AI calls, rules and the calls that hold more, each opening in turn.
+- **Search.** "rules" or "decisions" lights the boxes whose code decides.
+
+**Whole process** lays one function out from start to end in the panel beside the map. Open it from a step (**Whole process**), from **In the code** or **Logic inside**, from an AI call's card, or by typing a function's name in the search ("plan ahead"):
+
+- **Starts from.** The other programs whose calls land there, and the functions that call it, three calls up. Any of them can become the start.
+- **Step by step.** Everything it does in the order of the code: the files it reads, its rules, each AI call with its model, the setting that names it, and the first lines of each prompt it is told (the whole card is a click away), each ML model, and the files it writes with the newest one a run left.
+- **Calls open in place.** The ones that lead to an AI call or a model open by themselves; any other opens with ▸, or becomes the start with ⤢. Each function opens once. Long runs of rules fold. **Back** returns the way you came.
+- **In short.** Your AI CLI's quick model tells the process in three to six sentences, each with marks that open and light the steps it comes from, and names in a few words each function nobody described (shown in italics, marked **AI**). The model gets the process's outline as found in the code, numbered; a sentence citing a line that isn't there is dropped. It is asked when a process is shown, in a trusted folder only, and kept in `~/.yamori/process-stories`, outside the repo, by the outline, so it is asked again only when the code changes.
+
+Decisions are found in Python, JavaScript and TypeScript. Other languages show their AI calls and models.
+
 Open **Agents** in the toolbar to change this project’s provider, model ID, and speed preference for new step pseudocode. Yamori’s settings control the default on-device model and background watcher. Explicit editor settings take precedence over those defaults. Selecting a local model saves the preference. Use **Yamori: Set Up On-Device Model** in the editor to download it. **Refresh** checks provider sign-in and local readiness without making an AI request.
 
 **Map health** shows how much code is mapped, which stages are current, and where explanations or source links need attention. **Open on the map** takes you to that job. Expand **How scoring works** to see what each score measures.
