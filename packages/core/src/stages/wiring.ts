@@ -1759,7 +1759,8 @@ export async function computeWiring(input: WiringInput): Promise<Wiring> {
     const def = defsOf(item.site.file).find(entry => entry.name === item.site.symbol);
     if (!def) continue;
     const own = bodyOf(item.site.file, def);
-    const callerDefs = defsOf(item.site.file).filter(other => other !== def && callsName(bodyOf(item.site.file, other), def.name)).slice(0, 8);
+    // Callers, never the function it sits inside (a factory holding every function of the file).
+    const callerDefs = defsOf(item.site.file).filter(other => other !== def && !((other.start ?? 0) <= (def.start ?? 0) && (other.end ?? 0) >= (def.end ?? 0)) && callsName(bodyOf(item.site.file, other), def.name)).slice(0, 8);
     const scope = [own, ...callerDefs.map(other => bodyOf(item.site.file, other))].join('\n');
     const mine = saved.filter(entry => entry.part === item.site.part && entry.writers.some(writer => (writer.file === item.site.file && (writer.symbol === item.site.symbol || callerDefs.some(other => other.name === writer.symbol))) || (writer.symbol && writer.symbol.length >= 4 && callsName(scope, writer.symbol))));
     if (mine.length) item.saved = mine.map(entry => entry.pattern);

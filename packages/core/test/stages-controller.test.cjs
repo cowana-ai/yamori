@@ -1550,6 +1550,16 @@ test('map/models lists every AI call by part from the saved wiring, with the mod
       assert.equal(typeof entry.id, 'string');
     }
     assert.ok(reply.ai.some(entry => /agents\/(email|sales)\//.test(entry.file)), 'the agents that call the helper');
+    // A call's card: what it sends as text, read from the file now; a model id not found says so.
+    const email = reply.ai.find(entry => entry.file.startsWith('agents/email/'));
+    await ctx.send({ type: 'map/aiCall', req: 92, id: email.id });
+    const card = ctx.posted.findLast(message => message.type === 'map/aiCall');
+    assert.equal(card.req, 92);
+    assert.equal(card.card.id, email.id);
+    assert.ok(Array.isArray(card.card.pieceList) && Array.isArray(card.card.lastPrompts));
+    await ctx.send({ type: 'map/mlModel', req: 93, id: 'nope' });
+    assert.deepEqual(ctx.posted.findLast(message => message.type === 'map/mlModel'), { type: 'map/mlModel', req: 93, id: 'nope', rev: ctx.item.db.rev(), missing: true });
+    assert.equal(ctx.calls.length, calls, 'still no model asked');
   } finally { ctx.cleanup(); }
 });
 

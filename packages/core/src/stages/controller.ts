@@ -44,6 +44,7 @@ import { estimateTokens } from '../shared/tokens.ts';
 import { ValueFlow } from './value-flow.ts';
 import { Connections } from './connections.ts';
 import { computeWiring, wiringKey, type Wiring } from './wiring.ts';
+import { aiCallCard, mlModelCard } from './ai-cards.ts';
 import { aiIndex } from './ai-index.ts';
 import { flowAlong, flowFor } from './flow.ts';
 import { cachedStory, matchProcesses, pathStory, type Process, projectProcesses, savedProcesses } from './processes.ts';
@@ -808,6 +809,25 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
         case 'models': {
           const wiring = await wiringFor(item, db, graph);
           reply({ rev: db.rev(), ...aiIndex(db, wiring) });
+          return;
+        }
+        // One AI call's card (ai-cards.ts, no model): what it is told as text, who calls it, the
+        // files pasted in, the newest prompt its program saved. Read from the files now.
+        case 'aiCall': {
+          const id = String(value.id || '');
+          const wiring = await wiringFor(item, db, graph);
+          const files = () => { if (!item.wiringFiles || Date.now() - item.wiringFiles.at > 5000) item.wiringFiles = { at: Date.now(), files: listProjectFiles(item.root, { skip: [...EXCLUDED_DIRS, PROJECT_DIR] }) }; return item.wiringFiles.files; };
+          const card = aiCallCard({ db, wiring, id, readText: (file: string) => textOf(item, file), defsOf: (file: string) => graph?.files?.[file]?.defs || [], root: item.root, files });
+          reply({ id, rev: db.rev(), ...(card ? { card } : { missing: true }) });
+          return;
+        }
+        // One ML model's card: what it is made of (the class reading Inside uses), its weights,
+        // where it is trained and asked, each with its line of code.
+        case 'mlModel': {
+          const id = String(value.id || '');
+          const wiring = await wiringFor(item, db, graph);
+          const card = await mlModelCard({ db, wiring, id, readText: (file: string) => textOf(item, file), layersOf: async (file: string, name: string) => (await classLayersFor(item, [file])).layers?.[file + '#' + name] });
+          reply({ id, rev: db.rev(), ...(card ? { card } : { missing: true }) });
           return;
         }
         // One project file to read in the map (an asset's Markdown, a prompt, a config file),

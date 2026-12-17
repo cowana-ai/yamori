@@ -1280,10 +1280,47 @@ test('AI & models: the toolbar counts every AI call and model; the docked list s
     assert.match(text(panel.querySelector('.bn-ai-scope')), /In Job 1/);
     click(button('aiScopeClear', panel));
     assert.equal(rows().length, 4);
-    // A row takes the map to its stage.
+    // A row opens its card (what it is told) and takes the map to its stage.
     click(button('aiGo', rows()[1]));
-    assert.ok(rows()[1].className.includes('on'), 'the row you picked stays marked');
     await until(() => ctx.probe()?.path?.join(',') === 'job:j0,stage:j0s2');
+    const cardAsk = ctx.posts.filter(post => post.type === 'map/aiCall').at(-1);
+    assert.equal(cardAsk.id, 'a2');
+    assert.match(text(panel), /Reading the code…/);
+    ctx.view.receive({ type: 'map/aiCall', req: cardAsk.req, id: 'a2', rev: 1, card: {
+      id: 'a2', part: 'j0', partName: 'Job 0', stage: 'j0s2', stageName: 'Stage 2', file: 'a.py', line: 30, symbol: 'paint', does: 'Draws one picture', output: 'image', models: [model('openai/gpt-image-1', 'image.model')], prompts: ['prompts/paint.ts'], pieces: 2, saved: [],
+      callers: [{ name: 'makePicture', file: 'a.py', line: 40, depth: 1 }, { name: 'run', file: 'a.py', line: 60, depth: 2 }],
+      from: [{ partName: 'Job 1', label: 'calls tool make_picture', file: 'b.py', line: 3 }],
+      pieceList: [
+        { role: 'system', kind: 'code', file: 'prompts/paint.ts', line: 1, end: 9, symbol: 'RULES', slots: [], text: 'You draw one flat picture.\nUse only the numbers given.' },
+        { role: 'template', kind: 'code', file: 'prompts/paint.ts', line: 11, end: 14, symbol: 'paintPrompt', slots: ['request'], via: 'makePicture', text: 'What the picture must show:\n⟨request⟩' }],
+      inputs: ['style/brand.md'], savedPatterns: ['visual.json'],
+      lastPrompts: [{ file: 'runs/first/visual.json', at: '2026-12-16T11:08:40.981Z', key: 'prompt', text: 'Eight experts, two used', copies: 3, linked: true, named: false }] } });
+    await until(() => text(panel).includes('What it is told'));
+    assert.match(text(panel), /← All AI & models.*AI call.*AI · picture.*Draws one picture.*Job 0 › Stage 2 · paint/);
+    assert.match(text(panel), /Model: openai\/gpt-image-1 \(set by image\.model\)/);
+    assert.match(text(panel), /Called by makePicture, which is called by run.*Reached from Job 1: calls tool make_picture/);
+    assert.match(text(panel), /System.*RULES.*You draw one flat picture\.\nUse only the numbers given\..*Template.*paintPrompt.*sent by makePicture.*What the picture must show:\nrequest/s);
+    assert.deepEqual(panel.querySelectorAll('.bn-ai-slot').map(text), ['request'], 'a slot is a mark, not text');
+    assert.match(text(panel), /Files pasted in.*brand\.md/);
+    assert.match(text(panel), /Latest saved copy.*visual\.json.*its prompt field.*saved by this call’s code.*newest of 3.*Eight experts, two used/);
+    // Escape goes back to the list first, then closes it.
+    shell().dispatch('keydown', { key: 'Escape', target: panel });
+    await until(() => !text(panel).includes('What it is told'));
+    assert.equal(panel.hidden, false);
+    assert.ok(rows()[1].className.includes('on'), 'the row you picked stays marked');
+    // A model's card: what it is made of, and its lines of code.
+    click(button('aiGo', rows()[3]));
+    const mlAsk = ctx.posts.filter(post => post.type === 'map/mlModel').at(-1);
+    assert.equal(mlAsk.id, 'm1');
+    ctx.view.receive({ type: 'map/mlModel', req: mlAsk.req, id: 'm1', rev: 1, card: {
+      id: 'm1', part: 'j2', partName: 'Job 2', name: 'Net', kind: 'class', framework: 'PyTorch', file: 'model.py', line: 10, base: 'nn.Module', parts: ['Block'], built: [], weights: [], trained: [], used: [],
+      runs: 'forward', defaults: ['NetConfig'], layers: [{ name: 'blocks', type: 'Block', args: 'config', times: 6 }, { name: 'head', type: 'Linear', args: '128, 2', plain: 'Mixes numbers.' }],
+      lines: { built: [{ file: 'train.py', line: 4, code: 'model = Net(cfg)' }], weights: [{ file: 'train.py', line: 20, code: 'torch.save(model.state_dict(), "ckpt.pt")', mode: 'write', file2: 'ckpt.pt' }], trained: [{ file: 'train.py', line: 12, code: 'loss.backward()', data: ['train.bin'] }], used: [{ file: 'sample.py', line: 8, code: 'y = model(x)', next: { file: 'sample.py', line: 9, code: 'if y.max() > 0.7:' } }] } } });
+    await until(() => text(panel).includes('Made of'));
+    assert.match(text(panel), /ML model · PyTorch.*Net.*A model class made from nn\.Module\..*Made of · run by forward.*blocks: Block\(config\) ×6.*head: Linear\(128, 2\)Mixes numbers\..*Sizes from the defaults of NetConfig/s);
+    assert.match(text(panel), /Built.*model = Net\(cfg\).*Weights.*saved.*ckpt\.pt.*Trained.*on train\.bin.*loss\.backward\(\).*Asked.*y = model\(x\).*Its answer is used: if y\.max\(\) > 0\.7:/s);
+    click(button('aiBack', panel));
+    await until(() => !text(panel).includes('Made of'));
     // Search finds them by model and by the map's words; "ai" opens the whole list.
     const search = ctx.root.querySelector('#st-map-search');
     search.value = 'gpt-5.2';
