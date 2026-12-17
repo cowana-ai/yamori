@@ -1,5 +1,19 @@
 # yamori
 
+## 0.3.9
+
+### Patch Changes
+
+- d177dfb: **The map shows how a project's programs call each other, read from the code with no AI.** One part offers a name and another uses it: an MCP tool another part calls (often named in config such as `pipeline.yaml`), a route a client asks for (template strings too), a command or script another part runs (even when built from a list), a file one part writes and another reads, or a package one part imports. What counts as offering a name is a table of rules per language and framework, for Python, JavaScript/TypeScript, Go, Java and Rust, plus the usual manifests (`package.json`, `pyproject.toml`, `Cargo.toml`, `cmd/`, `Procfile`, `docker-compose`, Makefile). When several parts offer the same name and the code doesn't say which, the line is marked as one of several, never guessed. At the system level, lines under the boxes show these calls, and hovering a part labels them ("calls tool make_set", "requests /api/topics +21"). The result is saved in the map's database and made again only when code, config or files change.
+  
+  **Files a part reads open on the map.** A part's and a stage's file boxes list the non-code files its code names (prompts, style guides, Markdown, YAML and JSON config, data handed between parts) with the other parts using each one. **Read it** opens one in a panel docked beside the map, with Markdown shown as Markdown.
+  
+  **Search draws a process across programs, with its AI calls.** Typing what you want to understand ("images") gives a process first: the path across parts that does it, in a docked panel like Compare. It numbers the stops on the map and says how each is reached and which files it reads and writes. It also lists every place the path asks a model, with the model, the setting that names it, the prompt file, and whether a picture comes back.
+  
+  **AI names the processes and tells a path in plain words.** Once per shape of the project, in the background and in a trusted folder only, your AI CLI's quick model names the processes people use it for ("Make the visuals"). They come first in search, and opening a path the code found asks for a short account of it whose numbers go to the stops. The model only names and picks: stops not on the map are dropped, and what calls into a process comes from the code. Answers are kept in `~/.yamori/processes`, outside the repo, and nothing is asked without an AI CLI or in an untrusted folder.
+  
+  **Agents get the same facts.** `list_stages` lists how parts call each other ("Server → Command-line tool: runs cli"), and for one part, the parts calling it and those it calls. `get_stage` adds who calls into the stage, what it calls, the files it reads and writes, and where it asks a model, with the model and its setting. Both servers have it: `yamori mcp` and the one in VS Code. So does `yamori stages`. It is read from the copy the map saved, so the tools stay read-only. The brief answer budgets go from 400 to 600 tokens for `list_stages` and from 600 to 800 for `get_stage`. A brief `list_stages` that has to shorten now keeps every part, with a count of each part's stages. Before, it cut the first part's stages over and over and went past its budget.
+
 ## 0.3.8
 
 ### Patch Changes
