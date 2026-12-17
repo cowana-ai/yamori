@@ -129,7 +129,7 @@ Costly, rate-limited model call: the files and steps to change for an intent on 
 
 Answer fields: `stage`, `summary`, `steps`, `constraints`, `note`.
 
-Caps inside the budgets: outlineBlocks 40, relations 3, stages 30, parts 12, steps 25, notesChars 1200, pseudocodeChars 1500, proposeSteps 12, proposeConstraints 8, wiringBrief 4, wiringFull 10.
+Caps inside the budgets: logicFull 4, outlineBlocks 40, relations 3, stages 30, parts 12, steps 25, notesChars 1200, pseudocodeChars 1500, proposeSteps 12, proposeConstraints 8, wiringBrief 4, wiringFull 10.
 
 ## Errors
 

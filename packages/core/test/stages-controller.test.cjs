@@ -41,6 +41,8 @@ function fakeModel() {
       return { processes: [{ name: 'Answer email', story: 'The web server starts the email helper, which asks AI for each reply.', words: ['email', 'reply', 'inbox'], stops: [id('Web server · Pick helper'), id('Email helper · Answer')], inputs: [], outputs: [] }] };
     }
     if (/Write a short account for that person/.test(prompt)) return { story: 'The email helper answers each unread email [1].' };
+    if (/You read what one AI call in a program is told/.test(prompt)) return { points: [{ text: 'It answers each email politely, in two sentences.', lines: [1] }, { text: 'A point about no line.', lines: [999] }] };
+    if (/You read the outline of one process in a program/.test(prompt)) return { story: [{ text: 'It answers each unread email and keeps the last reply.', steps: [1, 2] }, { text: 'About no line.', steps: [999] }], names: [{ step: 1, words: 'not a function to name' }] };
     throw new Error('Unexpected prompt: ' + prompt.slice(0, 80));
   };
   function stagesFor(kind) {
@@ -1525,6 +1527,108 @@ test('map/flow answers a search with a path across parts, or nothing when nothin
     await ctx.send({ type: 'map/flow', req: 72, q: 'zebra quartz' });
     assert.deepEqual([last().req, last().flow], [72, undefined]);
   } finally { ctx.cleanup(); }
+});
+
+test('map/models lists every AI call by part from the saved wiring, with the model setting it reads; no model is asked', { skip }, async () => {
+  // The fixture's shared helper, pointed at a model API: the agents calling it ask a model.
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'yamori-models-'));
+  fs.cpSync(FIXTURE, root, { recursive: true });
+  fs.writeFileSync(path.join(root, 'shared', 'prompts.py'), 'SYSTEM_PROMPT = """You answer one email for a small team. Be polite and brief: two sentences at most.\nNever promise a refund. Never share another customer details. Sign with the team name, never your own. When the email is angry, thank them first and say what happens next."""\n');
+  fs.writeFileSync(path.join(root, 'shared', 'llm.py'), 'import httpx\n\nfrom shared.prompts import SYSTEM_PROMPT\n\n\ndef complete(prompt):\n    return httpx.post("https://api.openai.com/v1/chat/completions", json={"model": settings.llm.model, "messages": [{"role": "system", "content": SYSTEM_PROMPT}, prompt]}).json()\n');
+  fs.writeFileSync(path.join(root, 'config.json'), JSON.stringify({ llm: { model: 'openai/gpt-5.2' } }));
+  const ctx = await setup({ root });
+  try {
+    await ctx.send({ type: 'buildSystem' });
+    ctx.settings['map.bins'] = true;
+    const calls = ctx.calls.length;
+    await ctx.send({ type: 'map/models', req: 91 });
+    const reply = ctx.posted.findLast(message => message.type === 'map/models');
+    assert.equal(reply.req, 91);
+    assert.equal(ctx.calls.length, calls, 'no model asked');
+    assert.deepEqual(reply.ml, []);
+    const parts = new Set(ctx.item.db.workflows().map(workflow => workflow.name));
+    assert.ok(reply.ai.length >= 2, JSON.stringify(reply.ai.map(entry => entry.symbol)));
+    for (const entry of reply.ai) {
+      assert.ok(parts.has(entry.partName) || entry.partName === 'Shared code', entry.partName);
+      assert.equal(typeof entry.id, 'string');
+    }
+    assert.ok(reply.ai.some(entry => /agents\/(email|sales)\//.test(entry.file)), 'the agents that call the helper');
+    // A call's card: what it sends as text, read from the file now; a model id not found says so.
+    const email = reply.ai.find(entry => entry.file.startsWith('agents/email/'));
+    await ctx.send({ type: 'map/aiCall', req: 92, id: email.id });
+    const card = ctx.posted.findLast(message => message.type === 'map/aiCall');
+    assert.equal(card.req, 92);
+    assert.equal(card.card.id, email.id);
+    assert.ok(Array.isArray(card.card.pieceList) && Array.isArray(card.card.lastPrompts));
+    assert.match(card.card.pieceList.map(piece => piece.text).join('\n'), /You answer one email for a small team\./, 'the helper\'s prompt, as text');
+    await ctx.send({ type: 'map/mlModel', req: 93, id: 'nope' });
+    assert.deepEqual(ctx.posted.findLast(message => message.type === 'map/mlModel'), { type: 'map/mlModel', req: 93, id: 'nope', rev: ctx.item.db.rev(), missing: true });
+    assert.equal(ctx.calls.length, calls, 'still no model asked');
+    // Its summary: asked once of the cheap model, only real lines kept; then sent with the card.
+    await ctx.send({ type: 'map/aiSummary', req: 94, id: email.id });
+    const summary = ctx.posted.findLast(message => message.type === 'map/aiSummary');
+    assert.deepEqual([summary.req, summary.status, summary.points.map(point => point.text)], [94, 'written', ['It answers each email politely, in two sentences.']]);
+    assert.equal(ctx.calls.filter(prompt => /You read what one AI call/.test(prompt)).length, 1);
+    await ctx.send({ type: 'map/aiSummary', req: 95, id: email.id });
+    assert.equal(ctx.calls.filter(prompt => /You read what one AI call/.test(prompt)).length, 1, 'the same instructions are not asked twice');
+    await ctx.send({ type: 'map/aiCall', req: 96, id: email.id });
+    assert.equal(ctx.posted.findLast(message => message.type === 'map/aiCall').card.summary[0].text, 'It answers each email politely, in two sentences.');
+    // Not in an untrusted folder; a call that is not there has nothing to sum up.
+    const sales = reply.ai.find(entry => entry.file.startsWith('agents/sales/'));
+    ctx.api.workspace.isTrusted = false;
+    await ctx.send({ type: 'map/aiSummary', req: 97, id: sales.id });
+    assert.equal(ctx.posted.findLast(message => message.type === 'map/aiSummary').status, 'untrusted');
+    await ctx.send({ type: 'map/aiSummary', req: 98, id: 'nope' });
+    assert.equal(ctx.posted.findLast(message => message.type === 'map/aiSummary').status, 'none');
+  } finally { ctx.cleanup(); }
+});
+
+test('map/process follows an AI call through the code with no model; its account is asked once, then comes with it, never when untrusted', { skip }, async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'yamori-process-'));
+  fs.cpSync(FIXTURE, root, { recursive: true });
+  fs.writeFileSync(path.join(root, 'shared', 'llm.py'), 'import httpx\n\n\ndef complete(prompt):\n    return httpx.post("https://api.openai.com/v1/chat/completions", json={"model": "openai/gpt-5.2", "messages": [prompt]}).json()\n');
+  const checks = word => `        if len(${word}) > 2000:\n            raise ValueError("Too long to answer")\n`;
+  fs.writeFileSync(path.join(root, 'agents', 'email', 'run.py'), 'from shared.llm import complete\nfrom agents.email.inbox import fetch_unread, reply\n\n\ndef triage_loop():\n    for message in fetch_unread():\n' + checks('message') + '        answer = complete("Reply to: " + message)\n        if not answer:\n            raise ValueError("No answer came back")\n        reply(message, answer)\n\n\nif __name__ == "__main__":\n    triage_loop()\n');
+  fs.writeFileSync(path.join(root, 'agents', 'sales', 'pipeline.py'), 'from shared.llm import complete\nfrom agents.sales.crm import load_leads, save_score\n\n\ndef score_leads():\n    for lead in load_leads():\n' + checks('lead') + '        score = complete("Score: " + lead)\n        if not score:\n            raise ValueError("No score came back")\n        save_score(lead, score)\n\n\nif __name__ == "__main__":\n    score_leads()\n');
+  const ctx = await setup({ root });
+  try {
+    await ctx.send({ type: 'buildSystem' });
+    ctx.settings['map.bins'] = true;
+    await ctx.send({ type: 'map/models', req: 81 });
+    const models = ctx.posted.findLast(message => message.type === 'map/models');
+    const email = models.ai.find(entry => entry.file === 'agents/email/run.py');
+    const sales = models.ai.find(entry => entry.file === 'agents/sales/pipeline.py');
+    assert.ok(email && sales, JSON.stringify(models.ai.map(entry => entry.file)));
+    const asked = () => ctx.calls.filter(prompt => /You read the outline of one process/.test(prompt)).length;
+    const calls = ctx.calls.length;
+    await ctx.send({ type: 'map/process', req: 82, id: email.id });
+    const found = ctx.posted.findLast(message => message.type === 'map/process');
+    assert.equal(found.req, 82);
+    assert.equal(found.process.symbol, 'triage_loop');
+    assert.deepEqual(found.process.steps.map(step => step.kind), ['rule', 'ai', 'rule'], 'its check, its AI call, the check on the answer, in order');
+    assert.match(found.process.steps[0].text, /Too long to answer/);
+    assert.equal(found.story, undefined);
+    assert.equal(ctx.calls.length, calls, 'no model asked to follow it');
+    // Its account: asked once of the cheap model, sentences about no line dropped; then it comes with the process.
+    await ctx.send({ type: 'map/processStory', req: 83, id: email.id });
+    const story = ctx.posted.findLast(message => message.type === 'map/processStory');
+    assert.equal(story.status, 'written');
+    assert.deepEqual(story.story.story.map(sentence => sentence.text), ['It answers each unread email and keeps the last reply.']);
+    assert.deepEqual(story.story.names, {}, 'words only for the functions it was asked to name');
+    await ctx.send({ type: 'map/processStory', req: 84, id: email.id });
+    assert.equal(asked(), 1, 'the same process is not asked twice');
+    await ctx.send({ type: 'map/process', req: 85, id: email.id });
+    assert.equal(ctx.posted.findLast(message => message.type === 'map/process').story.story[0].text, 'It answers each unread email and keeps the last reply.');
+    // Not in an untrusted folder; nothing to follow, nothing to tell.
+    ctx.api.workspace.isTrusted = false;
+    await ctx.send({ type: 'map/processStory', req: 86, id: sales.id });
+    assert.equal(ctx.posted.findLast(message => message.type === 'map/processStory').status, 'untrusted');
+    assert.equal(asked(), 1);
+    await ctx.send({ type: 'map/processStory', req: 87, id: 'nope' });
+    assert.equal(ctx.posted.findLast(message => message.type === 'map/processStory').status, 'none');
+    await ctx.send({ type: 'map/process', req: 88, id: 'nope' });
+    assert.equal(ctx.posted.findLast(message => message.type === 'map/process').missing, true);
+  } finally { ctx.cleanup(); fs.rmSync(root, { recursive: true, force: true }); }
 });
 
 test('processes are named once in the background; a search lists them; an account is asked once, never when untrusted', { skip }, async () => {

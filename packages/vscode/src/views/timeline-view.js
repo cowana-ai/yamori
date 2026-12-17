@@ -510,6 +510,7 @@ function createTimelineView({ h, s, el, nodes, send, sprite, frameKeys, reduced,
     for (const [part, info] of byPart) { const total = stepCount(part); if (total && info.n >= total) ghost(map?.get?.('job:' + part), info.ts); }
   }
   // Beams: from the selected node to each lit step's bottom edge (drawn after layout).
+  let following = false;
   function beams() {
     if (!overlay || !mapwrap?.getBoundingClientRect) return;
     const box = mapwrap.getBoundingClientRect();
@@ -854,6 +855,13 @@ function createTimelineView({ h, s, el, nodes, send, sprite, frameKeys, reduced,
     // Tests and the map's redraws: what the timeline holds now.
     state: () => st,
     redraw: () => { if (st.open) drawRiver(); },
+    // The map moved under the beams (pan, zoom, a part dragged or placed again): they follow,
+    // once a frame at most.
+    follow() {
+      if (!st.open || !shown || following) return;
+      following = true;
+      raf(() => { following = false; beams(); });
+    },
   };
   return api;
 }

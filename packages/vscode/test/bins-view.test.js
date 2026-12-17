@@ -1228,6 +1228,133 @@ test('a file the code names opens in the docked reader: Markdown as Markdown, th
   } finally { ctx.done(); }
 });
 
+test('AI & models: a search that matches lists them beside the map and lights up where they are; marks on the parts; cards say what each is told', async () => {
+  const ctx = await binsMap(4);
+  const shell = () => ctx.root.querySelector('.st-bins');
+  const click = target => shell().dispatch('click', { target });
+  const button = (action, where = shell()) => where.querySelectorAll('button').find(node => node.dataset.bins === action);
+  try {
+    await until(() => ctx.posts.some(post => post.type === 'map/models'));
+    const asked = ctx.posts.filter(post => post.type === 'map/models').at(-1);
+    const model = (value, key) => ({ value, key, file: 'config.json', line: 2 });
+    ctx.view.receive({ type: 'map/models', req: asked.req, rev: 1, saved: [],
+      ai: [
+        { id: 'a1', part: 'j0', partName: 'Job 0', stage: 'j0s1', stageName: 'Stage 1', file: 'a.py', line: 3, symbol: 'plan', does: 'Plans each picture', output: 'text', json: true, models: [model('openai/gpt-5.2', 'planner.model')], prompts: ['prompts/plan.md'], pieces: 2, saved: [] },
+        { id: 'a2', part: 'j0', partName: 'Job 0', stage: 'j0s2', stageName: 'Stage 2', file: 'a.py', line: 30, symbol: 'paint', does: 'Draws one picture', output: 'image', models: [model('openai/gpt-image-1', 'image.model')], prompts: [], pieces: 1, saved: [] },
+        { id: 'a3', part: 'j1', partName: 'Job 1', file: 'b.py', line: 5, symbol: 'judge', output: 'text', models: [], prompts: [], pieces: 1, saved: [] }],
+      ml: [{ id: 'm1', part: 'j2', partName: 'Job 2', name: 'Net', kind: 'class', framework: 'PyTorch', file: 'model.py', line: 10, base: 'nn.Module', parts: ['Block'],
+        built: [{ file: 'train.py', line: 4 }], weights: [{ mode: 'write', file: 'ckpt.pt', at: { file: 'train.py', line: 20 } }], trained: [{ file: 'train.py', line: 12, data: ['train.bin'] }], used: [{ file: 'sample.py', line: 8 }] }] });
+    assert.equal(ctx.root.querySelector('.bn-ai-pill'), null, 'no button of its own: the search and the marks reach it');
+    // Each part says how many it holds; a part with none says nothing.
+    const marks = () => ctx.bins().map(node => [node.dataset.bin, text(node.querySelectorAll('button').find(item => item.dataset.bins === 'aiFor'))]);
+    await until(() => marks().some(([, mark]) => mark));
+    assert.deepEqual(marks(), [['job:j0', 'AI 2'], ['job:j1', 'AI 1'], ['job:j2', 'ML 1'], ['job:j3', '']]);
+    // Typing a search that matches opens the list beside the map, with only the matches, and the
+    // bins that hold them light up, counting the matches; the rest step back.
+    const panel = ctx.root.querySelector('#bn-ai-panel');
+    const rows = () => panel.querySelectorAll('.bn-ai-row');
+    const search = ctx.root.querySelector('#st-map-search');
+    const type = value => { search.value = value; search.dispatch('input'); };
+    type('gpt-image');
+    await until(() => panel.hidden === false && rows().length === 1);
+    assert.ok(ctx.root.querySelector('.bn-mapwrap').className.includes('bn-br-docked'), 'docked like Compare');
+    assert.deepEqual(rows().map(row => row.id), ['bn-ai-a2']);
+    assert.match(text(panel), /1 AI call and 0 models match “gpt-image” in 1 part/);
+    await until(() => ctx.bins().some(node => node.className.includes('bn-ai-has')));
+    assert.deepEqual(ctx.bins().map(node => [node.dataset.bin, node.className.includes('bn-ai-has'), node.className.includes('bn-ai-off')]),
+      [['job:j0', true, false], ['job:j1', false, true], ['job:j2', false, true], ['job:j3', false, true]]);
+    assert.equal(marks()[0][1], 'AI 1', 'the mark counts what the search matches');
+    // Words that mean all of them list everything: where each call is, its model and what it is told.
+    type('ai');
+    await until(() => rows().length === 4);
+    assert.match(text(panel), /3 AI calls and 1 model in 3 parts/);
+    assert.match(text(rows()[0]), /AI · JSON.*Plans each picture.*Stage 1 · plan.*openai\/gpt-5\.2 \(planner\.model\).*Told by plan\.md/);
+    assert.match(text(rows()[1]), /AI · picture.*Draws one picture/);
+    assert.match(text(rows()[2]), /judge.*Not on the map · judge.*Model chosen at run time/);
+    assert.match(text(rows()[3]), /PyTorch.*Net.*Model class \(nn\.Module\).*Made of Block.*Saved to ckpt\.pt.*Trained in train\.py:12 on train\.bin.*Asked in sample\.py:8/);
+    // Clearing the search closes it; the bins come back.
+    type('');
+    await until(() => panel.hidden === true);
+    assert.ok(!ctx.bins().some(node => node.className.includes('bn-ai-off')));
+    // A part's mark lists that part's only; Show all brings the rest back.
+    click(button('aiFor', ctx.bins().find(node => node.dataset.bin === 'job:j1')));
+    await until(() => panel.hidden === false);
+    assert.deepEqual(rows().map(row => row.id), ['bn-ai-a3']);
+    assert.match(text(panel.querySelector('.bn-ai-scope')), /In Job 1/);
+    click(button('aiScopeClear', panel));
+    assert.equal(rows().length, 4);
+    // A row opens its card (what it is told) and takes the map to its stage.
+    click(button('aiGo', rows()[1]));
+    await until(() => ctx.probe()?.path?.join(',') === 'job:j0,stage:j0s2');
+    const cardAsk = ctx.posts.filter(post => post.type === 'map/aiCall').at(-1);
+    assert.equal(cardAsk.id, 'a2');
+    assert.match(text(panel), /Reading the code…/);
+    ctx.view.receive({ type: 'map/aiCall', req: cardAsk.req, id: 'a2', rev: 1, card: {
+      id: 'a2', part: 'j0', partName: 'Job 0', stage: 'j0s2', stageName: 'Stage 2', file: 'a.py', line: 30, symbol: 'paint', does: 'Draws one picture', output: 'image', models: [model('openai/gpt-image-1', 'image.model')], prompts: ['prompts/paint.ts'], pieces: 2, saved: [],
+      callers: [{ name: 'makePicture', file: 'a.py', line: 40, depth: 1 }, { name: 'run', file: 'a.py', line: 60, depth: 2 }],
+      from: [{ partName: 'Job 1', label: 'calls tool make_picture', file: 'b.py', line: 3 }],
+      pieceList: [
+        { role: 'system', kind: 'code', file: 'prompts/paint.ts', line: 1, end: 9, symbol: 'RULES', slots: [], text: 'You draw one flat picture.\nUse only the numbers given.' },
+        { role: 'template', kind: 'code', file: 'prompts/paint.ts', line: 11, end: 14, symbol: 'paintPrompt', slots: ['request'], via: 'makePicture', text: 'What the picture must show:\n⟨request⟩' }],
+      inputs: ['style/brand.md'], savedPatterns: ['visual.json'],
+      lastPrompts: [{ file: 'runs/first/visual.json', at: '2026-12-16T11:08:40.981Z', key: 'prompt', text: 'Eight experts, two used', copies: 3, linked: true, named: false }] } });
+    await until(() => text(panel).includes('What it is told'));
+    // Its summary: asked of the AI CLI when the card opens, shown with marks to its lines.
+    const summaryAsk = ctx.posts.filter(post => post.type === 'map/aiSummary').at(-1);
+    assert.equal(summaryAsk.id, 'a2');
+    assert.match(text(panel), /Writing a short summary with your AI CLI…/);
+    ctx.view.receive({ type: 'map/aiSummary', req: summaryAsk.req, id: 'a2', status: 'written', points: [
+      { text: 'It draws one flat picture.', lines: [{ piece: 0, from: 1, to: 1 }] },
+      { text: 'It shows what the request asks.', lines: [{ piece: 1, from: 1, to: 2 }] }] });
+    await until(() => text(panel).includes('In short'));
+    assert.match(text(panel), /In short.*written by AI.*It draws one flat picture\.\s*1:1.*It shows what the request asks\.\s*2:1–2/s);
+    click(panel.querySelectorAll('button').find(node => node.dataset.bins === 'aiCite' && node.dataset.piece === '1'));
+    assert.ok(panel.querySelector('#bn-ai-piece-1'), 'a mark goes to its piece');
+    assert.match(text(panel), /← All AI & models.*AI call.*AI · picture.*Draws one picture.*Job 0 › Stage 2 · paint/);
+    assert.match(text(panel), /Model: openai\/gpt-image-1 \(set by image\.model\)/);
+    assert.match(text(panel), /Called by makePicture, which is called by run.*Reached from Job 1: calls tool make_picture/);
+    assert.match(text(panel), /System.*RULES.*You draw one flat picture\.\nUse only the numbers given\..*Template.*paintPrompt.*sent by makePicture.*What the picture must show:\nrequest/s);
+    assert.deepEqual(panel.querySelectorAll('.bn-ai-slot').map(text), ['request'], 'a slot is a mark, not text');
+    assert.match(text(panel), /Files pasted in.*brand\.md/);
+    assert.match(text(panel), /Latest saved copy.*visual\.json.*its prompt field.*saved by this call’s code.*newest of 3.*Eight experts, two used/);
+    // Escape goes back to the list first, then closes it.
+    shell().dispatch('keydown', { key: 'Escape', target: panel });
+    await until(() => !text(panel).includes('What it is told'));
+    assert.equal(panel.hidden, false);
+    assert.ok(rows()[1].className.includes('on'), 'the row you picked stays marked');
+    // A model's card: what it is made of, and its lines of code.
+    click(button('aiGo', rows()[3]));
+    const mlAsk = ctx.posts.filter(post => post.type === 'map/mlModel').at(-1);
+    assert.equal(mlAsk.id, 'm1');
+    ctx.view.receive({ type: 'map/mlModel', req: mlAsk.req, id: 'm1', rev: 1, card: {
+      id: 'm1', part: 'j2', partName: 'Job 2', name: 'Net', kind: 'class', framework: 'PyTorch', file: 'model.py', line: 10, base: 'nn.Module', parts: ['Block'], built: [], weights: [], trained: [], used: [],
+      runs: 'forward', defaults: ['NetConfig'], layers: [{ name: 'blocks', type: 'Block', args: 'config', times: 6 }, { name: 'head', type: 'Linear', args: '128, 2', plain: 'Mixes numbers.' }],
+      lines: { built: [{ file: 'train.py', line: 4, code: 'model = Net(cfg)' }], weights: [{ file: 'train.py', line: 20, code: 'torch.save(model.state_dict(), "ckpt.pt")', mode: 'write', file2: 'ckpt.pt' }], trained: [{ file: 'train.py', line: 12, code: 'loss.backward()', data: ['train.bin'] }], used: [{ file: 'sample.py', line: 8, code: 'y = model(x)', next: { file: 'sample.py', line: 9, code: 'if y.max() > 0.7:' } }] } } });
+    await until(() => text(panel).includes('Made of'));
+    assert.match(text(panel), /ML model · PyTorch.*Net.*A model class made from nn\.Module\..*Made of · run by forward.*blocks: Block\(config\) ×6.*head: Linear\(128, 2\)Mixes numbers\..*Sizes from the defaults of NetConfig/s);
+    assert.match(text(panel), /Built.*model = Net\(cfg\).*Weights.*saved.*ckpt\.pt.*Trained.*on train\.bin.*loss\.backward\(\).*Asked.*y = model\(x\).*Its answer is used: if y\.max\(\) > 0\.7:/s);
+    click(button('aiBack', panel));
+    await until(() => !text(panel).includes('Made of'));
+    // Search finds them by model and by the map's words; "ai" offers the whole list.
+    search.value = 'gpt-5.2';
+    search.dispatch('input');
+    await until(() => text(ctx.root.querySelector('#bn-map-results')).includes('Plans each picture'));
+    assert.match(text(ctx.root.querySelector('#bn-map-results')), /AI call\s*Plans each picture\s*Job 0 › Stage 1 · openai\/gpt-5\.2/);
+    search.value = 'ai';
+    search.dispatch('input');
+    await until(() => text(ctx.root.querySelector('#bn-map-results')).includes('Every AI call and model'));
+    assert.match(text(ctx.root.querySelector('#bn-map-result-0')), /AI & models\s*Every AI call and model\s*3 AI calls · 1 model/);
+    // Escape closes the list; the bins come back.
+    search.value = '';
+    search.dispatch('input');
+    shell().dispatch('keydown', { key: 'Escape', target: panel });
+    await until(() => panel.hidden === true);
+    assert.ok(!ctx.bins().some(node => node.className.includes('bn-ai-off')));
+  } finally {
+    ctx.cleanup?.();
+  }
+});
+
 test('a search shows how it runs: a Process result first, then a docked panel with the stops, their AI calls and files, numbered on the map', async () => {
   const ctx = await binsMap(3);
   const shell = () => ctx.root.querySelector('.st-bins');
@@ -2673,5 +2800,219 @@ test('Suggestions explains an empty map result and clears it on navigation', asy
     assert.match(text(panel), /No mapped decision/);
     await ctx.probe().enter('stage:j0s0', { animate: false });
     assert.equal(panel.hidden, true);
+  } finally { ctx.done(); }
+});
+
+test('Logic everywhere: stages and steps say AI, ML and rules; a step\'s lines mark each where it happens; marks open the rule, the function and its AI call', async () => {
+  const ctx = await deepMap();
+  const sheet = () => ctx.root.querySelector('.bn-sheet');
+  const pick = (action, where, extra = () => true) => where.querySelectorAll('button').find(node => node.dataset.bins === action && extra(node));
+  // The page's own classes: an element with every one of them.
+  const both = (where, ...names) => where.querySelectorAll('.' + names[0]).find(node => names.every(name => node.className.split(/\s+/).includes(name)));
+  try {
+    await until(() => ctx.posts.some(post => post.type === 'map/logic') && ctx.posts.some(post => post.type === 'map/models'));
+    ctx.view.receive({ type: 'map/models', req: ctx.posts.filter(post => post.type === 'map/models').at(-1).req, rev: 1, saved: [],
+      ai: [{ id: 'a1', part: 'j0', partName: 'Job 0', stage: 'j0s2', stageName: 'Stage 2', file: 'helpers.py', line: 44, symbol: 'plan_one', does: 'Plans one section', output: 'text',
+        models: [{ value: 'acme/claude-x', key: 'planner.model', file: 'config.json', line: 2 }], prompts: [], pieces: 1, saved: [] }], ml: [] });
+    // The call is written in a helper; the stage whose step calls it holds it (map/logic).
+    const counts = (ai, rules) => ({ ai, ml: 0, rules, ...(ai ? { models: ['claude-x'], aiIds: ['a1'] } : {}) });
+    ctx.view.receive({ type: 'map/logic', req: ctx.posts.filter(post => post.type === 'map/logic').at(-1).req, rev: 1,
+      parts: { j0: counts(1, 9) }, stages: { 'j0/j0s0': counts(1, 4), 'j0/j0s1': counts(0, 2) },
+      steps: { 'model.py#fn0_1': { ...counts(1, 4), own: { ai: 0, ml: 0, rules: 2 } } }, total: counts(1, 9) });
+    await until(() => ctx.binOf('stage:j0s0')?.querySelector('.bn-badge.rules'));
+    const marks = key => ctx.binOf(key).querySelectorAll('.bn-badge').filter(node => /\b(ai|rules)\b/.test(node.className)).map(text);
+    assert.deepEqual(marks('stage:j0s0'), ['AI 1', '4 rules'], 'it counts what its steps call');
+    assert.deepEqual(marks('stage:j0s1'), ['2 rules']);
+    assert.deepEqual(marks('stage:j0s2'), [], 'where a call is written is not where it is reached from');
+    assert.match(both(ctx.binOf('stage:j0s0'), 'bn-badge', 'ai').attributes.title, /1 AI call \(claude-x\) in its code or what it calls/);
+    // A search for rules lights the bins whose code decides; it is not about AI calls.
+    const search = ctx.root.querySelector('#st-map-search');
+    const type = value => { search.value = value; search.dispatch('input'); };
+    type('rules');
+    await until(() => ctx.binOf('stage:j0s0').className.includes('bn-rules-has'));
+    assert.deepEqual(['stage:j0s0', 'stage:j0s1', 'stage:j0s2'].map(key => [ctx.binOf(key).className.includes('bn-rules-has'), ctx.binOf(key).className.includes('bn-ai-off')]),
+      [[true, false], [true, false], [false, true]]);
+    assert.equal(ctx.root.querySelector('#bn-ai-panel').hidden, true, 'the AI list stays shut');
+    type('');
+    await until(() => !ctx.binOf('stage:j0s0').className.includes('bn-rules-has'));
+
+    await ctx.probe().enter('stage:j0s0', { animate: false });
+    await until(() => ctx.binOf('step:model.py#fn0_1'));
+    assert.deepEqual(marks('step:model.py#fn0_1'), ['AI 1', '4 rules'], 'a step says it too');
+    await ctx.probe().enter('step:model.py#fn0_1', { animate: false });
+    const asked = ctx.posts.filter(post => post.type === 'map/step').at(-1);
+    ctx.view.receive({ type: 'map/step', req: asked.req, part: 'j0', stage: 'j0s0', position: asked.position, rev: 1, file: 'model.py', symbol: 'fn0_1', range: [11, 30], current: true, kind: 'function', details: [], references: ['plan_one'],
+      sections: [{ title: 'fn0_1', startLine: 11, endLine: 30, pseudocode: 'PURPOSE: Plan every section.\nSTEPS:\n- Pick the idea file by section kind\n- Plan each section with plan_one()\n- Stop when the plan is empty',
+        lineMap: [[2, 11, 30], [3, 12, 14], [4, 16, 16], [5, 18, 19]] }] });
+    const forReq = ctx.posts.filter(post => post.type === 'map/logicFor').at(-1);
+    assert.deepEqual([forReq.file, forReq.symbol, forReq.line], ['model.py', 'fn0_1', 11]);
+    const calls = { ai: 1, ml: 0, rules: 2, models: ['claude-x'] };
+    ctx.view.receive({ type: 'map/logicFor', req: forReq.req, rev: 1, file: 'model.py', symbol: 'fn0_1', key: 'model.py#fn0_1@11',
+      marks: [
+        { kind: 'rule', line: 13, end: 14, rule: 'table', text: 'Picks by kind: INTRO → intro-notes · otherwise main-notes', cases: [{ when: 'INTRO', outcome: 'intro-notes' }, { when: 'otherwise', outcome: 'main-notes' }] },
+        { kind: 'call', line: 16, end: 16, key: 'helpers.py#plan_one@40', symbol: 'plan_one', text: 'plan_one: asks claude-x, 2 rules', counts: calls },
+        { kind: 'rule', line: 18, end: 18, rule: 'check', text: 'Rejects when plan is nothing: "No plan"' }],
+      names: { plan_one: { key: 'helpers.py#plan_one@40', counts: calls } } });
+    await until(() => sheet()?.querySelector('.bn-lg-found'));
+    // Rules (the tab it opens on): everything in its code, in the order of its lines, no AI.
+    const found = sheet().querySelector('.bn-lg-found');
+    assert.match(text(found), /In the code2 rules · 1 call into more/);
+    assert.deepEqual(found.querySelectorAll('.bn-lg-row').map(row => [text(row.querySelector('.bn-lg-pill')), text(row.querySelector('.bn-lg-line'))]), [['table', '13'], ['→ AI', '16'], ['check', '18']]);
+    // Pseudocode: each mark on the line that holds it most closely; the name says it holds more.
+    ctx.click(pick('logicTab', sheet(), node => node.dataset.tab === 'pseudocode'));
+    const lines = () => sheet().querySelectorAll('.bn-pline');
+    assert.deepEqual(lines().map(line => line.querySelectorAll('.bn-lg-pill').map(text)), [[], [], ['table'], ['→ AI'], ['check']]);
+    const name = lines()[3].querySelector('.bn-reference-name');
+    assert.ok(name.className.includes('has-logic'));
+    assert.deepEqual(name.querySelector('.bn-lg-dots').querySelectorAll('i').map(dot => dot.className), ['ai', 'rule']);
+    assert.match(name.attributes.title, /Explain plan_one · asks claude-x, 2 rules/);
+    // A rule opens under its line: what it decides on, and each case.
+    ctx.click(both(lines()[2], 'bn-lg-pill', 'rule'));
+    const box = () => sheet().querySelector('.bn-lg-rule-box');
+    assert.match(text(box()), /Picks by kind/);
+    assert.deepEqual(box().querySelector('.bn-lg-cases').querySelectorAll('li').map(text), ['INTRO → intro-notes', 'otherwise → main-notes']);
+    assert.equal(both(lines()[2], 'bn-lg-pill', 'rule').getAttribute('aria-expanded'), 'true');
+    ctx.click(both(lines()[2], 'bn-lg-pill', 'rule'));
+    assert.equal(box(), null, 'and closes again');
+    // A call into more opens that function beside the lines, with the logic inside it…
+    ctx.click(both(lines()[3], 'bn-lg-pill', 'call'));
+    const symbol = ctx.posts.filter(post => post.type === 'map/symbol').at(-1);
+    assert.equal(symbol.name, 'plan_one');
+    ctx.view.receive({ type: 'map/symbol', req: symbol.req, status: 'found', file: 'helpers.py', line: 40, end: 52, summary: 'Plans one section.' });
+    const inner = ctx.posts.filter(post => post.type === 'map/logicFor').at(-1);
+    assert.deepEqual([inner.file, inner.symbol, inner.line], ['helpers.py', 'plan_one', 40]);
+    ctx.view.receive({ type: 'map/logicFor', req: inner.req, rev: 1, file: 'helpers.py', symbol: 'plan_one', key: 'helpers.py#plan_one@40',
+      marks: [{ kind: 'ai', line: 44, end: 44, id: 'a1', models: ['claude-x'], text: 'Asks claude-x' }, { kind: 'rule', line: 46, end: 46, rule: 'retry', text: 'Asks again to fix an answer that fails its check, up to 3 rounds' }], names: {} });
+    const pane = () => sheet().querySelector('#bn-function-reference');
+    await until(() => pane()?.querySelector('.bn-lg-found'));
+    assert.match(text(pane()), /Logic inside1 AI call · 1 rule/);
+    // …and its AI call opens what it is told (the AI card), one more click.
+    ctx.click(both(pane(), 'bn-lg-pill', 'ai'));
+    const card = ctx.posts.filter(post => post.type === 'map/aiCall').at(-1);
+    assert.equal(card.id, 'a1');
+    assert.equal(ctx.root.querySelector('#bn-ai-panel').hidden, false, 'beside the map');
+    assert.ok(ctx.posts.every(post => post.type !== 'map/aiSummary'), 'nothing asks a model until the card says so');
+  } finally { ctx.done(); }
+});
+
+test('Whole process: from a step, a search or an AI card, one panel walks it from start to end; calls open in place or start it; Back walks the way you came', async () => {
+  const ctx = await deepMap();
+  const sheet = () => ctx.root.querySelector('.bn-sheet');
+  const panel = () => ctx.root.querySelector('#bn-ai-panel');
+  const pick = (action, where, extra = () => true) => where.querySelectorAll('button').find(node => node.dataset.bins === action && extra(node));
+  try {
+    await until(() => ctx.posts.some(post => post.type === 'map/logic') && ctx.posts.some(post => post.type === 'map/models'));
+    ctx.view.receive({ type: 'map/models', req: ctx.posts.filter(post => post.type === 'map/models').at(-1).req, rev: 1, saved: [], ml: [],
+      ai: [{ id: 'a1', part: 'j0', partName: 'Job 0', stage: 'j0s0', stageName: 'Stage 0', file: 'model.py', line: 14, symbol: 'planSet', output: 'text', models: [], prompts: [], pieces: 1, saved: [] }] });
+    const counts = { ai: 2, ml: 0, rules: 7, models: ['gpt-5.2', 'gpt-image-1'], aiIds: ['a1', 'a2'] };
+    ctx.view.receive({ type: 'map/logic', req: ctx.posts.filter(post => post.type === 'map/logic').at(-1).req, rev: 1, parts: { j0: counts }, stages: { 'j0/j0s0': counts },
+      steps: { 'model.py#fn0_1': { ...counts, own: { ai: 0, ml: 0, rules: 1 } } }, total: counts });
+    await ctx.probe().enter('stage:j0s0', { animate: false });
+    await ctx.probe().enter('step:model.py#fn0_1', { animate: false });
+    const asked = ctx.posts.filter(post => post.type === 'map/step').at(-1);
+    ctx.view.receive({ type: 'map/step', req: asked.req, part: 'j0', stage: 'j0s0', position: asked.position, rev: 1, file: 'model.py', symbol: 'fn0_1', range: [11, 18], current: true, kind: 'function', details: [], sections: [] });
+    await until(() => pick('processOpen', sheet()));
+    // From the step: one click.
+    ctx.click(pick('processOpen', sheet()));
+    const first = ctx.posts.filter(post => post.type === 'map/process').at(-1);
+    assert.deepEqual([first.file, first.symbol, first.line], ['model.py', 'fn0_1', 11]);
+    await until(() => panel().hidden === false);
+    assert.match(text(panel()), /Following it through the code/);
+    const rule = (line, text, kind = 'check') => ({ kind: 'rule', file: 'model.py', line, end: line, rule: kind, text });
+    const ai = { kind: 'ai', file: 'model.py', line: 14, id: 'a1', text: 'Asks gpt-5.2 for JSON', json: true, output: 'text', does: 'An AI model writes one prompt per part.',
+      models: [{ value: 'openai/gpt-5.2', key: 'planner.model', file: 'config.json', line: 2 }], inputs: ['art/style.md'],
+      prompts: [{ file: 'prompts/plan.md', role: 'file', line: 1, end: 9, kind: 'file', first: 'Plan one picture about ⟨topic⟩.\nKeep it short.', lines: 7, slots: ['topic'] }] };
+    const call = (line, symbol, steps, extra = {}) => ({ kind: 'call', file: 'model.py', line, key: 'model.py#' + symbol + '@' + line * 10, symbol, at: line * 10, counts: extra.counts || { ai: 0, ml: 0, rules: 1 }, ...(steps ? { steps } : {}), ...extra });
+    const process = {
+      key: 'model.py#fn0_1@11', symbol: 'fn0_1', file: 'model.py', line: 11, end: 18, what: 'Starts drawing the set', part: 'j0', partName: 'Job 0', stage: 'j0s0', stageName: 'Stage 0',
+      counts: { ai: 2, ml: 0, rules: 7, models: ['gpt-5.2', 'gpt-image-1'] }, size: 120,
+      callers: [{ key: 'main.py#main@1', symbol: 'main', file: 'main.py', line: 1, depth: 1 }],
+      programs: [{ partName: 'Command-line tool', label: 'calls tool make_set', file: 'cli.py', line: 3 }],
+      steps: [
+        rule(12, 'Runs drawOne for each part at the same time', 'parallel'),
+        call(13, 'planSet', [
+          { kind: 'read', file: 'model.py', line: 14, pattern: 'art/style.md', latest: { file: 'art/style.md', at: new Date().toISOString() } },
+          call(15, 'pickStyle', [rule(16, 'When brand is "dark": "night" · otherwise "day"', 'choice')]),
+          ai,
+        ], { counts: { ai: 1, ml: 0, rules: 2, models: ['gpt-5.2'] }, what: 'Plans a prompt for each part' }),
+        call(17, 'drawOne', [
+          { ...ai, line: 25, id: 'a2', text: 'Asks gpt-image-1 for a picture', json: undefined, output: 'image', prompts: [] },
+          rule(26, 'Tries again when it fails, up to 3', 'retry'), rule(27, 'Rejects when the picture is empty'), rule(28, 'Rejects when the picture is too big'), rule(29, 'Rejects when the picture has text'),
+          { kind: 'write', file: 'model.py', line: 30, pattern: 'runs/*/picture.png', latest: { file: 'runs/b/picture.png', at: new Date().toISOString() } },
+        ], { counts: { ai: 1, ml: 0, rules: 4, models: ['gpt-image-1'] } }),
+        call(18, 'planSet', undefined, { seen: true, counts: { ai: 1, ml: 0, rules: 2 } }),
+      ],
+    };
+    ctx.view.receive({ type: 'map/process', req: first.req, rev: 1, process });
+    await until(() => panel().querySelector('.bn-pr-list'));
+    assert.match(text(panel()), /Whole process · from the code, no AIStarts drawing the set/);
+    assert.match(text(panel()), /Starts fromCommand-line tool: calls tool make_setCalled by main/);
+    // The calls that lead to an AI call open by themselves; the rest wait for a click.
+    const steps = () => panel().querySelectorAll('.bn-pr-step');
+    const toggle = symbol => pick('processToggle', panel(), node => node.dataset.id.endsWith('>model.py#' + symbol + '@' + ({ planSet: 130, pickStyle: 150, drawOne: 170 })[symbol] + '@' + ({ planSet: 13, pickStyle: 15, drawOne: 17 })[symbol]));
+    assert.equal(toggle('planSet').getAttribute('aria-expanded'), 'true');
+    assert.equal(toggle('drawOne').getAttribute('aria-expanded'), 'true');
+    assert.equal(toggle('pickStyle').getAttribute('aria-expanded'), 'false');
+    assert.ok(!/night/.test(text(panel())), 'a call with only rules waits');
+    // The AI call says its model and the first lines it is told, with its slots marked.
+    const aiStep = steps().find(node => node.className.includes('k-ai'));
+    assert.match(text(aiStep), /Asks gpt-5\.2 for JSONJSON/);
+    assert.match(text(aiStep), /Model: openai\/gpt-5\.2 \(planner\.model\)/);
+    assert.match(text(aiStep), /Plan one picture about topic\.\nKeep it short\.\+ 5 more lines/);
+    assert.ok(aiStep.querySelector('.bn-ai-slot'));
+    assert.match(text(aiStep), /Pasted in: style\.md/);
+    // Four rules in a row fold after two.
+    assert.match(text(panel()), /Tries again when it fails, up to 3.*Rejects when the picture is empty.*2 more rules/);
+    ctx.click(pick('processRules', panel()));
+    assert.match(text(panel()), /Rejects when the picture has text/);
+    assert.match(text(panel()), /Newest: picture\.png/);
+    assert.match(text(panel()), /shown above/, 'a function opens once');
+    ctx.click(toggle('pickStyle'));
+    assert.match(text(panel()), /When brand is "dark"/);
+    // Its account: asked of the AI CLI when none is saved; plain words for the unnamed functions.
+    const storyAsk = ctx.posts.filter(post => post.type === 'map/processStory').at(-1);
+    assert.deepEqual([storyAsk.file, storyAsk.symbol, storyAsk.line], ['model.py', 'fn0_1', 11]);
+    assert.match(text(panel()), /Writing a short account with your AI CLI/);
+    const ruleId = '>model.py#planSet@130@13>model.py#pickStyle@150@15|16';
+    ctx.view.receive({ type: 'map/processStory', req: storyAsk.req, status: 'written', story: {
+      story: [{ text: 'It plans the set with a style picked by the brand, then draws each picture.', ids: ['>model.py#planSet@130@13', ruleId, 'gone'] }],
+      names: { 'model.py#pickStyle@150@15': 'never shown', 'model.py#pickStyle@150': 'Picks the colour style', 'model.py#planSet@130': 'Already described' } } });
+    await until(() => /In short written by AI|In shortwritten by AI/.test(text(panel())));
+    assert.match(text(panel()), /It plans the set with a style picked by the brand, then draws each picture\. planSetdecides/);
+    const pickRow = () => panel().querySelectorAll('.bn-pr-step').find(node => node.dataset.prid === '>model.py#planSet@130@13>model.py#pickStyle@150@15');
+    assert.match(text(pickRow()), /pickStylePicks the colour styleAI/);
+    assert.ok(!/Already described/.test(text(panel())), 'a function with words keeps its own');
+    // A mark opens the calls holding the step it points at, and lights it.
+    ctx.click(toggle('pickStyle'));
+    assert.ok(!/When brand is "dark"/.test(text(panel())));
+    ctx.click(pick('processCite', panel(), node => node.dataset.id === ruleId));
+    assert.match(text(panel()), /When brand is "dark"/);
+    const lit = panel().querySelectorAll('.bn-pr-step').filter(node => node.className.split(/\s+/).includes('lit'));
+    assert.deepEqual(lit.map(node => node.dataset.prid), [ruleId]);
+    // Start from a call (⤢): a new process; Back returns to the one before, with nothing asked again.
+    ctx.click(pick('processRoot', panel(), node => node.dataset.key === 'model.py#drawOne@170'));
+    const second = ctx.posts.filter(post => post.type === 'map/process').at(-1);
+    assert.equal(second.key, 'model.py#drawOne@170');
+    ctx.view.receive({ type: 'map/process', req: second.req, rev: 1, process: { ...process, key: second.key, symbol: 'drawOne', what: undefined, callers: [], programs: [], steps: [rule(26, 'Tries again when it fails, up to 3', 'retry')], size: 1 } });
+    await until(() => /Back to fn0_1/.test(text(panel())));
+    const sent = ctx.posts.filter(post => post.type === 'map/process').length;
+    ctx.click(pick('aiBack', panel()));
+    await until(() => /Starts drawing the set/.test(text(panel())));
+    assert.equal(ctx.posts.filter(post => post.type === 'map/process').length, sent, 'Back asks nothing again');
+    // Read all it is told: the AI call's card; Back returns to the process.
+    ctx.click(pick('logicAi', panel()));
+    assert.equal(ctx.posts.filter(post => post.type === 'map/aiCall').at(-1).id, 'a1');
+    assert.match(text(pick('aiBack', panel())), /Back to fn0_1/);
+    ctx.click(pick('aiBack', panel()));
+    await until(() => /Starts drawing the set/.test(text(panel())));
+    // A search for a function's name offers its whole process first.
+    const search = ctx.root.querySelector('#st-map-search');
+    search.value = 'fn0_1';
+    search.dispatch('input');
+    await until(() => ctx.root.querySelector('#bn-map-result-0'));
+    assert.match(text(ctx.root.querySelector('#bn-map-result-0')), /ProcessHow fn0_1 works, step by step/);
+    ctx.click(ctx.root.querySelector('#bn-map-result-0'));
+    const third = ctx.posts.filter(post => post.type === 'map/process').at(-1);
+    assert.deepEqual([third.file, third.symbol], ['model.py', 'fn0_1']);
   } finally { ctx.done(); }
 });

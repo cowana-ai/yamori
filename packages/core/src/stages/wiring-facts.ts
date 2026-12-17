@@ -2,8 +2,9 @@
 // get_stage. Read from the copy the map saved in its database: never worked out here, so a
 // read changes nothing and asks no model. Without a saved copy (the map not opened since
 // this version), there are no facts and the tools answer as before.
-import type { AiCall, PartWiring, StageWiring } from '../types.ts';
+import type { AiCall, PartWiring, StageWiring, StepLogic } from '../types.ts';
 import { type FlowAi, mapContext } from './flow.ts';
+import { logicFor, logicIndex } from './logic-index.ts';
 import { type Site, WIRING_VERSION, type WireKind, type WireLink, type Wiring } from './wiring.ts';
 
 const VERB: Record<WireKind, string> = { tool: 'calls tool', route: 'requests', command: 'runs', topic: 'sends to', file: 'hands over', import: 'uses code from' };
@@ -92,8 +93,41 @@ export function stageWiring(db: any, wiring: Wiring | undefined, part: string, s
     writes: files.writes.map(file => file + others(file)),
     // Calls with a model named first: what an agent most often needs to find.
     ai: map.aiFor(part, stage).sort((a, b) => Number(b.models.length > 0) - Number(a.models.length > 0)).map(aiCall),
+    logic: stageLogic(map, wiring, part, stage),
   };
-  return Object.values(value).some(list => list.length) ? value : undefined;
+  if (!Object.values(value).some(list => list.length)) return undefined;
+  const counts = wiring.logic ? logicIndex(db, wiring).stages[`${part}/${stage}`] : undefined;
+  return counts ? { ...value, logicCounts: { ai: counts.ai, ml: counts.ml, rules: counts.rules, ...(counts.models ? { models: counts.models } : {}) } } : value;
+}
+
+// Each step of a stage with logic in its code, in the stage's order: its marks, line by line.
+function stageLogic(map: ReturnType<typeof mapContext>, wiring: Wiring, part: string, stage: string): StepLogic[] {
+  if (!wiring.logic) return [];
+  const steps = (map.stepsOf.get(part) || []).filter(step => step.stage_id === stage).sort((a: any, b: any) => (a.position ?? 0) - (b.position ?? 0));
+  const out: StepLogic[] = [];
+  for (const step of steps) {
+    const found = logicFor(wiring, step.file, step.symbol, step.line_start || undefined);
+    const marks = found.marks.map(mark => ({ kind: mark.kind, text: mark.kind === 'rule' ? `${mark.rule}: ${mark.text}` : mark.text, ...(mark.kind === 'ai' || (mark.kind === 'call' && (mark.counts.ai || mark.counts.ml)) ? { ai: true } : {}) }));
+    if (marks.length) out.push({ symbol: step.symbol, marks });
+  }
+  return out;
+}
+
+/** A stage's logic in one line, for a brief answer: "2 AI calls (claude-x, gpt-y), 1 ML model,
+ * 40 rules in its code and what it calls". */
+export function logicSum(counts: NonNullable<StageWiring['logicCounts']>): string {
+  const parts = [counts.ai ? `${counts.ai} AI call${counts.ai > 1 ? 's' : ''}${counts.models?.length ? ` (${counts.models.join(', ')})` : ''}` : '', counts.ml ? `${counts.ml} ML model${counts.ml > 1 ? 's' : ''}` : '', counts.rules ? `${counts.rules} rule${counts.rules > 1 ? 's' : ''}` : ''].filter(Boolean);
+  return `${parts.join(', ')} in its code and what it calls; detail full lists them by step`;
+}
+
+/** One step's logic in a line: "planSet: asks gpt-5.2; table: picks by kind …; check: …". The
+ * AI calls and the calls on the way to one come first; brief keeps three, each cut short. */
+export function logicLine(step: StepLogic, { brief = false }: { brief?: boolean } = {}): string {
+  const order = (mark: StepLogic['marks'][number]) => (mark.kind === 'ai' || mark.kind === 'ml' ? 0 : mark.ai ? 1 : mark.kind === 'rule' ? 2 : 3);
+  const marks = [...step.marks].sort((a, b) => order(a) - order(b)).filter(mark => !brief || mark.kind !== 'call' || mark.ai);
+  const size = brief ? 70 : 100;
+  const shown = marks.slice(0, brief ? 3 : 8).map(mark => (mark.text.length > size ? `${mark.text.slice(0, size - 1)}…` : mark.text));
+  return `${step.symbol}: ${shown.join('; ')}${marks.length > shown.length ? `; +${marks.length - shown.length} more` : ''}`;
 }
 
 const aiCall = (item: FlowAi): AiCall => ({

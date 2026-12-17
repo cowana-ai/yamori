@@ -431,6 +431,7 @@ body.vscode-high-contrast .st-bins, body.vscode-high-contrast-light .st-bins { -
 .st-bins :is(.bn-bin.compact, .bn-bin.tiny, .bn-bin.bn-container) > .bn-head > .bn-title { flex: 0 1 auto; min-width: min(10ch, 55%); }
 .st-bins :is(.bn-bin.compact, .bn-bin.tiny, .bn-bin.bn-container) > .bn-head > .bn-badges { flex: 0 1 auto; min-width: 22px; overflow: hidden; }
 .st-bins :is(.bn-bin.compact, .bn-bin.tiny, .bn-bin.bn-container) > .bn-head > .bn-badges > .bn-badge { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st-bins :is(.bn-bin.compact, .bn-bin.tiny, .bn-bin.bn-container) > .bn-head > .bn-badges > .bn-badge.ai { flex: none; overflow: visible; }
 .st-bins .bn-bin.compact .bn-head > .bn-title { flex: 0 1 auto; min-width: min(10ch, 55%); }
 .st-bins .bn-bin.compact .bn-badges { flex: 0 1 auto; min-width: 0; overflow: hidden; }
 .st-bins .bn-bin.compact .bn-br-long { display: none; }
@@ -501,6 +502,8 @@ body.vscode-high-contrast .st-bins, body.vscode-high-contrast-light .st-bins { -
 .st-bins .bn-tag.on { color: var(--bn-ink); border-color: var(--bn-focus); }
 .st-bins .bn-branch-error { color: var(--bn-danger); overflow-wrap: anywhere; }
 .st-bins { --br-panel: min(380px, 44%); }
+/* A whole process needs room: the panel grows while it shows one (wide panes only). */
+@container (min-width: 761px) { .st-bins .bn-mapwrap.bn-pr-wide { --br-panel: min(600px, 50%); } }
 .st-bins .bn-mapwrap.bn-br-docked > :is(.st-canvas2, .bn-yamori) { right: var(--br-panel); width: auto !important; }
 .st-bins .bn-branch-panel { position: absolute; top: 0; right: 0; bottom: var(--tl-river, 0px); z-index: 30; width: var(--br-panel); overflow: auto; box-sizing: border-box; padding: 12px 14px 16px; background: var(--bn-surface); border-left: 1px solid var(--bn-border); box-shadow: -8px 0 24px rgba(0, 0, 0, .18); font-size: 13px; }
 .st-bins .bn-branch-panel[hidden] { display: none; }
@@ -544,6 +547,101 @@ body.vscode-high-contrast .st-bins, body.vscode-high-contrast-light .st-bins { -
 .st-bins .bn-flow-glance { margin: 0 0 12px; padding: 10px 10px 12px; border-radius: 8px; border: 1px solid color-mix(in oklch, var(--bn-link) 45%, var(--bn-border)); }
 .st-bins .bn-flow-glance .bn-flow-ais { margin-top: 6px; }
 .st-bins .bn-flow-stops-head { margin: 4px 0 0; }
+/* AI & models: the toolbar's pill with its count, the docked list, the marks on the bins. */
+.st-bins .bn-ai-head { margin: 10px 0 4px; }
+.st-bins .bn-ai-group { margin: 0 0 10px; }
+.st-bins .bn-ai-part { margin: 6px 0 4px; font-size: 13px; font-weight: 400; }
+.st-bins .bn-ai-line { display: flex; align-items: baseline; gap: 6px; }
+.st-bins .bn-ai-line .bn-tag { flex: none; white-space: nowrap; }
+.st-bins .bn-ai-name { all: unset; cursor: pointer; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+.st-bins .bn-ai-name:hover, .st-bins .bn-ai-name:focus-visible { text-decoration: underline; }
+.st-bins .bn-ai-name:focus-visible { outline: 2px solid var(--bn-focus); outline-offset: 2px; border-radius: 3px; }
+.st-bins .bn-ai-where { font-size: 12px; overflow-wrap: anywhere; }
+.st-bins .bn-ai-row.on { box-shadow: inset 3px 0 0 var(--bn-link); background: color-mix(in oklch, var(--bn-link) 10%, transparent); }
+.st-bins .bn-ai-scope { margin: 0 0 8px; font-size: 12.5px; }
+.st-bins .bn-badge.ai { border-color: color-mix(in oklch, var(--bn-link) 55%, var(--bn-border)); color: var(--bn-link); background: transparent; cursor: pointer; font: inherit; font-size: 11px; }
+.st-bins .bn-badge.ai:focus-visible { outline: 2px solid var(--bn-focus); outline-offset: 1px; }
+/* Logic marks: AI calls (link colour), ML models (green), rules (amber); each also says its kind in words. */
+.st-bins { --bn-lg-ai: var(--bn-link); --bn-lg-ml: light-dark(oklch(47% .11 165), oklch(80% .1 165)); --bn-lg-rule: light-dark(oklch(49% .11 65), oklch(82% .1 80)); }
+.st-bins .bn-badge.rules { color: var(--bn-lg-rule); border-color: color-mix(in oklch, var(--bn-lg-rule) 40%, var(--bn-border)); }
+.st-bins .bn-badge.rules.lit { background: color-mix(in oklch, var(--bn-lg-rule) 14%, transparent); }
+.st-bins .bn-lg-marks { margin-left: auto; display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; align-self: start; padding-left: 10px; }
+.st-bins .bn-lg-pill { display: inline-flex; align-items: center; gap: 4px; font: 600 10.5px/1.25 var(--vscode-font-family, system-ui, sans-serif); padding: 1px 5px; border-radius: 3px; border: 1px solid var(--bn-border); background: var(--bn-surface); color: var(--bn-muted); cursor: pointer; white-space: nowrap; }
+.st-bins span.bn-lg-pill { cursor: default; }
+.st-bins .bn-lg-pill.ai { color: var(--bn-lg-ai); border-color: color-mix(in oklch, var(--bn-lg-ai) 50%, var(--bn-border)); }
+.st-bins .bn-lg-pill.ml { color: var(--bn-lg-ml); border-color: color-mix(in oklch, var(--bn-lg-ml) 50%, var(--bn-border)); }
+.st-bins .bn-lg-pill.rule { color: var(--bn-lg-rule); border-color: color-mix(in oklch, var(--bn-lg-rule) 45%, var(--bn-border)); }
+.st-bins .bn-lg-pill.rule[aria-expanded="true"] { background: color-mix(in oklch, var(--bn-lg-rule) 14%, var(--bn-surface)); }
+.st-bins .bn-lg-pill.call { border-style: dashed; }
+.st-bins .bn-lg-pill.call.to-ai { color: var(--bn-lg-ai); }
+.st-bins .bn-lg-pill.call.to-ml { color: var(--bn-lg-ml); }
+.st-bins .bn-lg-pill .bn-lg-model { font-weight: 500; max-width: 16ch; overflow: hidden; text-overflow: ellipsis; }
+.st-bins button.bn-lg-pill:hover { background: var(--bn-surface-2); }
+.st-bins .bn-lg-pill:focus-visible { outline: 2px solid var(--bn-focus); outline-offset: 1px; }
+.st-bins .bn-lg-dots { display: inline-flex; gap: 2px; margin-left: 3px; vertical-align: 2px; }
+.st-bins .bn-lg-dots i { width: 5px; height: 5px; border-radius: 50%; display: inline-block; }
+.st-bins .bn-lg-dots i.ai { background: var(--bn-lg-ai); }
+.st-bins .bn-lg-dots i.ml { background: var(--bn-lg-ml); }
+.st-bins .bn-lg-dots i.rule { background: var(--bn-lg-rule); }
+.st-bins .bn-lg-rule-box { margin: 2px 6px 8px 3.6em; padding: 6px 9px; border-left: 2px solid var(--bn-lg-rule); border-radius: 0 3px 3px 0; background: color-mix(in oklch, var(--bn-lg-rule) 7%, transparent); font-size: 12px; line-height: 1.45; display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; }
+.st-bins .bn-lg-cases { list-style: none; margin: 2px 0 0; padding: 0; width: 100%; display: grid; gap: 2px; }
+.st-bins .bn-lg-when { font-family: var(--bn-mono); font-size: 11.5px; }
+.st-bins .bn-lg-found h3 .bn-lg-sum { font-weight: 400; color: var(--bn-muted); margin-left: 8px; font-size: .88em; }
+.st-bins .bn-lg-list { list-style: none; margin: 0 0 6px; padding: 0; display: grid; gap: 7px; }
+.st-bins .bn-lg-row { display: grid; grid-template-columns: 4.6em minmax(0, 1fr) auto; gap: 8px; align-items: baseline; font-size: 12.5px; line-height: 1.45; }
+.st-bins .bn-lg-row > .bn-lg-pill { justify-self: start; }
+.st-bins .bn-lg-row .bn-lg-line { font-family: var(--bn-mono); font-size: 11px; color: var(--bn-faint); }
+.st-bins .bn-lg-reading { margin: 0 0 8px; }
+.st-bins .bn-lg-pill.file { color: var(--bn-muted); }
+.st-bins .bn-lg-found h3 .bn-pr-open { margin-left: 10px; font-size: .85em; font-weight: 500; }
+.st-bins .bn-pr-actions { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.st-bins .bn-pr-sheet { margin-top: 6px; }
+.st-bins .bn-pr-sum { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; margin: 6px 0 10px; }
+.st-bins .bn-pr-chain { margin-top: 4px; line-height: 1.6; }
+.st-bins .bn-pr-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.st-bins .bn-pr-list .bn-pr-list { margin: 6px 0 2px; padding-left: 6px; border-left: 1px solid var(--bn-border); }
+.st-bins .bn-pr-step { display: grid; grid-template-columns: 3.9em minmax(0, 1fr) auto; gap: 6px; align-items: baseline; font-size: 12.5px; line-height: 1.45; }
+.st-bins .bn-pr-step > .bn-lg-pill, .st-bins .bn-pr-step > .bn-pr-toggle { justify-self: start; }
+.st-bins .bn-pr-step.k-ai > .bn-pr-body { padding: 6px 8px; border: 1px solid color-mix(in oklch, var(--bn-lg-ai) 45%, var(--bn-border)); border-radius: 4px; background: color-mix(in oklch, var(--bn-lg-ai) 6%, transparent); display: grid; gap: 4px; }
+.st-bins .bn-pr-toggle { border: 0; background: none; color: var(--bn-muted); cursor: pointer; font: inherit; padding: 0 4px; min-width: 1.6em; text-align: left; }
+.st-bins button.bn-pr-toggle:hover { color: var(--bn-link); }
+.st-bins .bn-pr-toggle:focus-visible { outline: 2px solid var(--bn-focus); outline-offset: 1px; }
+.st-bins .bn-pr-call { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; }
+.st-bins .bn-pr-what { color: var(--bn-muted); }
+.st-bins .bn-pr-counts { display: inline-flex; gap: 4px; }
+.st-bins .bn-pr-root { font-size: 13px; padding: 0 2px; }
+.st-bins .bn-pr-prompts { display: grid; gap: 6px; }
+.st-bins .bn-pr-quote { margin: 3px 0 0; padding: 4px 8px; border-left: 2px solid color-mix(in oklch, var(--bn-lg-ai) 50%, var(--bn-border)); font-size: 12px; max-height: 9.5em; overflow: hidden; }
+.st-bins .bn-pr-model { font-size: 12px; }
+.st-bins .bn-pr-what.by-ai { font-style: italic; }
+.st-bins .bn-pr-ai-mark { font-style: normal; font-size: 9.5px; font-weight: 700; margin-left: 4px; padding: 0 3px; border-radius: 2px; border: 1px solid var(--bn-border); color: var(--bn-muted); vertical-align: 1px; }
+.st-bins .bn-pr-step.lit { outline: 2px solid var(--bn-focus); outline-offset: 2px; border-radius: 3px; }
+.st-bins .bn-pr-cite { margin-left: 2px; }
+.st-bins .bn-bin.bn-ai-off { opacity: .35; }
+.st-bins .bn-bin.bn-ai-has { box-shadow: 0 0 0 2px color-mix(in oklch, var(--bn-link) 70%, transparent); }
+.st-bins .bn-bin.bn-rules-has { box-shadow: 0 0 0 2px color-mix(in oklch, var(--bn-lg-rule) 70%, transparent); }
+@media (prefers-reduced-motion: no-preference) { .st-bins .bn-bin.bn-ai-off { transition: opacity .2s; } }
+/* A card: what an AI call is told, piece by piece, with its slots marked; how a model is made. */
+.st-bins .bn-ai-cardbar { display: flex; justify-content: space-between; align-items: center; margin: 0 0 6px; }
+.st-bins .bn-ai-back { font-size: 12.5px; }
+.st-bins .bn-ai-sec { margin: 12px 0 0; display: grid; gap: 6px; }
+.st-bins .bn-ai-what { margin: 6px 0 0; line-height: 1.5; overflow-wrap: anywhere; }
+.st-bins .bn-ai-piece, .st-bins .bn-ai-saved { padding: 8px 10px; border-radius: 6px; background: color-mix(in oklch, var(--bn-ink) 5%, transparent); display: grid; gap: 6px; }
+.st-bins .bn-ai-piece.role-system { box-shadow: inset 3px 0 0 var(--bn-link); }
+.st-bins .bn-ai-piece-head { font-size: 12px; overflow-wrap: anywhere; }
+.st-bins .bn-ai-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12.5px; line-height: 1.5; }
+.st-bins .bn-ai-slot { display: inline-block; padding: 0 5px; margin: 0 1px; border-radius: 4px; font: 600 11px/1.6 var(--bn-mono); color: var(--bn-link); background: color-mix(in oklch, var(--bn-link) 14%, transparent); }
+.st-bins .bn-ai-more { justify-self: start; font-size: 12px; }
+.st-bins .bn-ai-points { margin: 6px 0 0; padding-left: 18px; display: grid; gap: 6px; line-height: 1.5; }
+.st-bins .bn-ai-cite { margin-left: 2px; }
+.st-bins .bn-ai-piece.flash { outline: 2px solid var(--bn-link); outline-offset: 2px; }
+.st-bins .bn-ai-reply summary { cursor: pointer; font-size: 12px; color: var(--bn-muted); }
+.st-bins .bn-ai-layers, .st-bins .bn-ai-codes { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-size: 12.5px; }
+.st-bins .bn-ai-code code, .st-bins .bn-ai-layers code { font: 11.5px/1.5 var(--bn-mono); overflow-wrap: anywhere; }
+.st-bins .bn-ai-code > code { display: block; margin-top: 2px; white-space: pre-wrap; color: var(--bn-muted); }
+/* The reader wraps: a prompt's long lines stay inside the panel, each under its line number. */
+.st-bins .bn-asset-text .bn-source-lines { width: auto; }
+.st-bins .bn-asset-text .bn-source-row code { min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 /* The stops on the map: their number on the bin; the other bins step back. */
 .st-bins .bn-bin.bn-off-path { opacity: .35; }
 .st-bins .bn-bin.bn-on-path { box-shadow: 0 0 0 2px var(--bn-link); }
@@ -559,7 +657,7 @@ body.vscode-high-contrast .st-bins, body.vscode-high-contrast-light .st-bins { -
 .st-bins .bn-md .bn-md-p { margin: 0 0 8px; }
 .st-bins .bn-md .bn-md-list { margin: 0 0 8px; padding-left: 20px; }
 .st-bins .bn-md code { font: 12px/1.4 var(--bn-mono); padding: 0 3px; border-radius: 3px; background: color-mix(in oklch, var(--bn-ink) 8%, transparent); }
-.st-bins .bn-md :is(.bn-md-code, .bn-md-front) { margin: 0 0 10px; padding: 8px 10px; overflow: auto; border-radius: 6px; background: color-mix(in oklch, var(--bn-ink) 6%, transparent); font: 12px/1.45 var(--bn-mono); white-space: pre; }
+.st-bins .bn-md :is(.bn-md-code, .bn-md-front) { margin: 0 0 10px; padding: 8px 10px; overflow: auto; border-radius: 6px; background: color-mix(in oklch, var(--bn-ink) 6%, transparent); font: 12px/1.45 var(--bn-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 .st-bins .bn-md .bn-md-code code { padding: 0; background: none; }
 .st-bins .bn-md .bn-md-quote { margin: 0 0 8px; padding: 2px 0 2px 10px; border-left: 3px solid var(--bn-hair); color: var(--bn-muted); }
 .st-bins .bn-md .bn-md-table { overflow: auto; margin: 0 0 10px; }
@@ -1177,14 +1275,14 @@ function createBinsView(env) {
   const ENTER_MS = 280;
   // What the view knows (map/* replies) and where it is. path: the bins entered, from
   // the system down: { key, kind, title, part?, stage?, position?, members? }.
-  const data = { rev: undefined, parts: undefined, sys: {}, steps: {}, step: {}, changes: {}, layers: {}, assets: {}, inputPaths: {}, health: undefined, branches: undefined, branch: undefined, here: undefined, plan: undefined, planSig: undefined };
+  const data = { rev: undefined, parts: undefined, sys: {}, steps: {}, step: {}, changes: {}, layers: {}, assets: {}, inputPaths: {}, health: undefined, branches: undefined, branch: undefined, here: undefined, plan: undefined, planSig: undefined, logic: undefined, logicFor: {} };
   const stepKey = value => value.part + '|' + value.stage + '|' + value.position;
   // Decisions taken here: id → { status, part, stage, rev } (counted out until the replies catch up),
   // what was asked, notes being written, and the bins an approval left "changed".
   // Track progress by function. File-wide updates from Read still use the file alone.
   const describing = new Map();
   const decisions = { taken: new Map(), asked: new Set(), drafts: {}, recent: new Set(), said: [] };
-  const ui = { showPlan: true, planned: new Map(), search: { q: '', hits: [], at: 0, counts: new Map() }, changedOnly: false, flash: new Set(), pendingSeen: undefined, path: [], frame: undefined, animating: false, semanticAt: 0, landed: false, focusKey: undefined, press: undefined, nodes: new Map(), drag: undefined, draws: 0, layout: {} };
+  const ui = { showPlan: true, planned: new Map(), search: { q: '', hits: [], at: 0, counts: new Map() }, ai: { open: false, filter: '' }, changedOnly: false, flash: new Set(), pendingSeen: undefined, path: [], frame: undefined, animating: false, semanticAt: 0, landed: false, focusKey: undefined, press: undefined, nodes: new Map(), drag: undefined, draws: 0, layout: {} };
   // Bins you dragged: { 'container>bin': { x, y } } in ten-thousandths of the container's inner box,
   // so a place holds whatever the canvas size. From .yamori (the shell) and the webview state.
   const loadLayout = () => { ui.layout = { ...(shell().binsLayout || {}), ...(webState.get()?.bins?.layout || {}) }; };
@@ -1238,6 +1336,9 @@ function createBinsView(env) {
   // How something you searched for runs, stop by stop across the parts (map/flow).
   const flowPanel = h('aside', { id: 'bn-flow-panel', class: 'bn-asset-panel bn-flow-panel', 'aria-labelledby': 'bn-flow-heading' });
   flowPanel.hidden = true;
+  // Every AI call and ML model in one list, docked like Compare (map/models; nothing asks a model).
+  const aiPanel = h('aside', { id: 'bn-ai-panel', class: 'bn-asset-panel bn-flow-panel bn-ai-panel', 'aria-labelledby': 'bn-ai-heading' });
+  aiPanel.hidden = true;
   const reset = tool('reset', '', 'M4 11a8 8 0 1 1 2 6M4 5v6h6', { class: 'bn-btn bn-icon-btn', 'aria-label': 'Reset layout', title: 'Reset saved bin positions' });
   const search = h('input', { id: 'st-map-search', class: 'bn-search', type: 'search', role: 'combobox', placeholder: 'Find a part or a change', 'aria-label': 'Find a part or a change; the list, Map health and suggestions are here too', 'aria-autocomplete': 'list', 'aria-expanded': 'false', 'aria-controls': 'bn-map-results', autocomplete: 'off', spellcheck: 'false' });
   const results = h('div', { id: 'bn-map-results', class: 'bn-results', role: 'listbox', 'aria-label': 'Matches', hidden: true });
@@ -1388,7 +1489,7 @@ function createBinsView(env) {
   // Inside the canvas: the geckos stay on the map, never under the panel or on the timeline.
   (canvas.el.append || canvas.el.appendChild)?.call(canvas.el, party.el);
   // One row: back, the branch checked out, where you are, search, Rules for agents, the gear.
-  const el = h('div', { class: 'st-bins' }, notices, h('div', { class: 'bn-top' }, back, headChip, crumbs, topActions, toolbar), h('div', { class: 'bn-mapwrap' }, canvas.el, fileCard, branchCard, branchPanel, flowPanel, assetPanel, listBox, healthBox, insideBox, planBox, noteLayer, prediction, agentWord, agentStrip, askBox, agentsPanel, branchMenu), status, live);
+  const el = h('div', { class: 'st-bins' }, notices, h('div', { class: 'bn-top' }, back, headChip, crumbs, topActions, toolbar), h('div', { class: 'bn-mapwrap' }, canvas.el, fileCard, branchCard, branchPanel, flowPanel, aiPanel, assetPanel, listBox, healthBox, insideBox, planBox, noteLayer, prediction, agentWord, agentStrip, askBox, agentsPanel, branchMenu), status, live);
   const announce = text => { live.textContent = text; };
   // What coding agents did (agent-view.js): badges and geckos on the bins, an item's drill-in.
   // Rules for agents (rules-view.js): the suggested rule, the sheet, the rules, the Undo.
@@ -1422,6 +1523,7 @@ function createBinsView(env) {
     // The logs panel hidden or shown: remembered with the map's other choices.
     sideHidden: webState.get()?.bins?.logsHidden === true,
     onSideHidden: hidden => { const state = webState.get() || {}; webState.set({ ...state, bins: { ...(state.bins || {}), logsHidden: hidden } }); } });
+  ui.beams = () => timelineView.follow();
   // The map's focus: the part, stage or step you are in (the panel and the river follow it).
   function focusSpec() {
     const node = [...ui.path].reverse().find(item => item.part && ['job', 'stage', 'step'].includes(item.kind));
@@ -1438,14 +1540,14 @@ function createBinsView(env) {
   const hereIn = (part, stage) => shell().followEditor !== false && !!data.here && data.here.part === part && (stage === undefined || data.here.stage === stage);
   function jobsOf() {
     const stops = new Set((ui.flow?.flow?.hops || []).map(hop => hop.part));
-    return partsList().map((part, index) => ({ key: 'job:' + part.id, kind: 'job', part: part.id, index, title: part.name || part.id, gist: part.summary || '', pending: Number(part.pending) || 0, stale: Number(part.stale) || 0, ...(stops.has(part.id) ? { keep: true } : {}),
+    return partsList().map((part, index) => ({ key: 'job:' + part.id, kind: 'job', part: part.id, index, title: part.name || part.id, gist: part.summary || '', pending: Number(part.pending) || 0, stale: Number(part.stale) || 0, ...(stops.has(part.id) || aiKeep(part.id) ? { keep: true } : {}),
       here: hereIn(part.id), file: part.entry, coverage: part.coverage, changed: decisions.recent.has('job:' + part.id), stages: (data.sys[part.id]?.stages || part.stages || []).map(stage => ({ id: stage.id, name: stage.name, pending: pendingOf(data.sys[part.id], part.id, stage.id, stage.pending) })), count: (part.stages || []).length || data.sys[part.id]?.stages?.length || 0 }));
   }
   function stagesOf(part) {
     const sys = data.sys[part];
     const cards = sys?.stages || (partOf(part)?.stages || []).map((stage, position) => ({ id: stage.id, position, name: stage.name }));
     const stops = new Set((ui.flow?.flow?.hops || []).filter(hop => hop.part === part).map(hop => hop.stage));
-    return cards.map((card, index) => ({ key: 'stage:' + card.id, kind: 'stage', part, stage: card.id, index, title: card.name, gist: card.gist || '', pending: pendingOf(sys, part, card.id, card.pending), changed: decisions.recent.has('stage:' + card.id), stale: !!card.stale, pinned: !!card.pinned, ...(stops.has(card.id) ? { keep: true } : {}),
+    return cards.map((card, index) => ({ key: 'stage:' + card.id, kind: 'stage', part, stage: card.id, index, title: card.name, gist: card.gist || '', pending: pendingOf(sys, part, card.id, card.pending), changed: decisions.recent.has('stage:' + card.id), stale: !!card.stale, pinned: !!card.pinned, ...(stops.has(card.id) || aiKeep(part, card.id) ? { keep: true } : {}),
       here: hereIn(part, card.id), file: card.files?.[0], count: card.steps, fileCount: card.fileCount, loading: !sys }));
   }
   // A stage's steps (top level), or a step's inner steps, from map/steps.
@@ -1656,6 +1758,7 @@ function createBinsView(env) {
   const ROLE_WORDS = { start: 'Starts here', 'on the way': 'On the way', here: 'Where it happens', then: 'Then', related: 'Related: reads the same files' };
   async function openFlow(flow, focus) {
     if (!flow) return;
+    if (ui.ai.open) { Object.assign(ui.ai, { open: false, fromSearch: false, scope: undefined, entry: undefined, card: undefined }); drawAi(); }
     ui.flow = { flow, ...(focus ? { focus } : {}) };
     askStory();
     closeFile();
@@ -1758,6 +1861,483 @@ function createBinsView(env) {
       node.classList.add(list ? 'bn-on-path' : 'bn-off-path');
       if (list) node.append(h('span', { class: 'bn-path-n', 'aria-hidden': 'true' }, label(list)));
     }
+  }
+  // --- AI & models: every place the code asks a model, and every ML model, found as you search.
+  // From the code with no AI (map/models): a search that matches them lists them beside the map
+  // and lights up the bins that hold them; a part's mark lists that part's. A row opens its card
+  // and takes you to its stage; its model, setting and prompt files open.
+  let modelsReq = 0, modelsRev;
+  function askModels() {
+    if (modelsRev !== undefined && modelsRev === data.rev) return;
+    modelsRev = data.rev;
+    modelsReq = ++seq;
+    send('map/models', { req: modelsReq });
+  }
+  // --- logic on the map (map/logic, map/logicFor; read from the code, no AI): what each part,
+  // stage and step holds (AI calls, ML models, and rules: choices, tables, limits, checks, retries,
+  // runs at the same time), counting what its functions call; one function's marks line by line.
+  let logicReq = 0, logicRev;
+  function askLogic() {
+    if (logicRev !== undefined && logicRev === data.rev) return;
+    logicRev = data.rev;
+    logicReq = ++seq;
+    send('map/logic', { req: logicReq });
+  }
+  const logicForReqs = new Map();
+  // One function's marks: asked once per version of the map, then kept.
+  function wantLogicFor(file, symbol, line) {
+    if (!file || !symbol) return undefined;
+    const key = file + '#' + symbol + (line ? '@' + line : '');
+    const hit = data.logicFor[key];
+    if (hit && (hit.rev === data.rev || hit.asked === data.rev)) return hit.result;
+    const req = ++seq;
+    data.logicFor[key] = { ...hit, asked: data.rev };
+    logicForReqs.set(req, key);
+    send('map/logicFor', { req, file, symbol, ...(line ? { line } : {}) });
+    return hit?.result;
+  }
+  // What a bin holds (map/logic): its own code and what that calls. A group ("3 more steps")
+  // holds what its members do, each AI call and model once.
+  function logicOf(item) {
+    const index = data.logic;
+    if (!index || !item) return undefined;
+    if (item.kind === 'group' || item.group) {
+      const all = (item.members || []).map(logicOf).filter(Boolean);
+      if (!all.length) return undefined;
+      const aiIds = [...new Set(all.flatMap(one => one.aiIds || []))], mlIds = [...new Set(all.flatMap(one => one.mlIds || []))];
+      return { ai: aiIds.length, ml: mlIds.length, rules: all.reduce((sum, one) => sum + (one.rules || 0), 0), aiIds, mlIds, models: [...new Set(all.flatMap(one => one.models || []))].slice(0, 3) };
+    }
+    if (item.kind === 'job' && item.part) return index.parts?.[item.part];
+    if (item.kind === 'stage' && item.part) return index.stages?.[item.part + '/' + item.stage];
+    if (item.kind === 'step' && item.file) return index.steps?.[item.file + '#' + item.symbol];
+    return undefined;
+  }
+  // The AI calls and models a scope holds: by what its code reaches (map/logic), else by where
+  // they sit on the map.
+  function scopeIds(scope) {
+    if (!scope || !data.logic) return undefined;
+    const counts = scope.step ? data.logic.steps?.[scope.step] : scope.stage ? data.logic.stages?.[scope.part + '/' + scope.stage] : data.logic.parts?.[scope.part];
+    return new Set([...(counts?.aiIds || []), ...(counts?.mlIds || [])]);
+  }
+  const inScope = (entry, scope, ids = scopeIds(scope)) => !scope || (ids ? ids.has(entry.id) : !scope.step && entry.part === scope.part && (!scope.stage || entry.stage === scope.stage));
+  // What the search narrows AI calls and models to: its words, or none for words that mean all
+  // of them ("ai", "prompt", "models").
+  function aiQuery() {
+    const q = String(ui.search.q || '').trim();
+    const all = AI_WORDS.test(q.toLowerCase());
+    return { q, all, words: !q || all ? [] : q.toLowerCase().split(/\s+/).filter(Boolean) };
+  }
+  const aiWords = entry => [entry.partName, entry.stageName, entry.symbol, entry.does, entry.file, entry.name, entry.framework, entry.lib, entry.base, entry.args, ...(entry.parts || []), ...(entry.models || []).flatMap(model => [model.value, model.key]), ...(entry.prompts || [])].filter(Boolean).join(' ').toLowerCase();
+  const aiFits = (entry, words) => words.every(word => aiWords(entry).includes(word));
+  // How many AI calls and models a part or a stage holds; while a search shows them, the ones it matches.
+  function aiCounts(part, stage, step) {
+    const index = data.models;
+    if (!index) return { ai: 0, ml: 0 };
+    const words = ui.ai.open ? aiQuery().words : [];
+    const scope = { part, stage, step }, ids = scopeIds(scope);
+    const here = entry => inScope(entry, scope, ids) && aiFits(entry, words);
+    return { ai: index.ai.filter(here).length, ml: index.ml.filter(here).length };
+  }
+  // The list opens by itself as a search matches AI calls or models, follows every keystroke and
+  // closes with the search; a part's mark opens it for that part. No button, no mode of its own.
+  function openAi({ scope, fromSearch = false } = {}) {
+    ui.ai.open = true;
+    ui.ai.fromSearch = fromSearch;
+    ui.ai.scope = scope;
+    if (scope) Object.assign(ui.ai, { card: undefined, process: undefined, trail: [] });
+    askModels();
+    if (ui.flow) closeFlow(false);
+    drawAi();
+    draw();
+    if (!fromSearch) aiPanel.querySelector?.('#bn-ai-heading')?.focus?.({ preventScroll: true });
+    announce(fromSearch ? 'AI calls and models that match: listed beside the map' : 'Showing AI calls and models');
+  }
+  function closeAi({ focus = false } = {}) {
+    if (!ui.ai.open) return false;
+    // Closed by hand during a search: it stays closed until the search is cleared.
+    if (ui.ai.fromSearch && aiQuery().q) ui.ai.closedFor = true;
+    Object.assign(ui.ai, { open: false, fromSearch: false, scope: undefined, entry: undefined, card: undefined, process: undefined, trail: [] });
+    drawAi();
+    draw();
+    if (focus) search.focus?.({ preventScroll: true });
+    return true;
+  }
+  // "rules", "decisions", "logic": the bins whose code makes decisions light up, with how many.
+  const RULE_SEARCH = /^(rules?|decisions?|logic|checks?|retry|retries|limits?|thresholds?|deterministic)$/;
+  function syncAiSearch() {
+    const rulesLit = !!data.logic && RULE_SEARCH.test(String(ui.search.q || '').trim().toLowerCase());
+    if (rulesLit !== !!ui.rulesLit) { ui.rulesLit = rulesLit; draw(); }
+    // Those words are about rules, not about the AI calls whose prompts happen to say "rules".
+    if (rulesLit) { if (ui.ai.open && ui.ai.fromSearch && !ui.ai.card) closeAi(); return; }
+    const index = data.models, { q, words, all } = aiQuery();
+    if (!index) return;
+    if (!q) {
+      ui.ai.closedFor = undefined;
+      if (ui.ai.open && ui.ai.fromSearch && !ui.ai.card) closeAi();
+      else if (ui.ai.open) drawAi();
+      return;
+    }
+    const count = all ? index.ai.length + index.ml.length : index.ai.filter(entry => aiFits(entry, words)).length + index.ml.filter(entry => aiFits(entry, words)).length;
+    if (!ui.ai.open) {
+      if (count && !ui.flow && !ui.ai.closedFor) openAi({ fromSearch: true });
+      return;
+    }
+    if (ui.ai.fromSearch) ui.ai.scope = undefined;
+    if (!ui.ai.card) drawAi();
+    draw();
+  }
+  function drawAi() {
+    aiPanel.hidden = !ui.ai.open;
+    const wrap = aiPanel.parentNode;
+    if (wrap?.classList && wrap.classList.contains('bn-pr-wide') !== !!(ui.ai.open && ui.ai.process)) { wrap.classList.toggle('bn-pr-wide', !!(ui.ai.open && ui.ai.process)); setTimeout(() => canvas.onFit?.(), 160); }
+    dockBranch();
+    if (!ui.ai.open) { aiPanel.replaceChildren(); return; }
+    const index = data.models;
+    const close = h('button', { type: 'button', class: 'bn-btn sm bn-close', data: { bins: 'aiClose' }, 'aria-label': 'Close AI & models', title: 'Close (Esc)' }, '×');
+    const { q, words } = aiQuery();
+    const shown = index ? [...index.ai, ...index.ml].filter(entry => aiFits(entry, words)) : [];
+    const parts = new Set(shown.map(entry => entry.partName)).size;
+    const calls = shown.filter(entry => entry.output).length, models = shown.length - calls;
+    const head = h('div', { class: 'bn-asset-head' },
+      h('div', { class: 'bn-asset-title' }, h('span', { class: 'bn-kicker' }, 'Found in the code'), h('h3', { id: 'bn-ai-heading', tabindex: '-1' }, 'AI & models'),
+        h('div', { class: 'bn-muted', role: 'status' }, !index ? 'Reading the code…' : plural(calls, 'AI call') + ' and ' + plural(models, 'model') + (words.length ? ' match “' + q + '”' : '') + ' in ' + plural(parts, 'part') + '.')),
+      close);
+    if (ui.ai.process) { aiPanel.replaceChildren(...processNodes(close)); return; }
+    if (ui.ai.card) { aiPanel.replaceChildren(...aiCardNodes(close)); return; }
+    const list = h('div', { id: 'bn-ai-list', class: 'bn-ai-list' });
+    aiPanel.replaceChildren(head, list);
+    drawAiList();
+  }
+  // --- a whole process (map/process; read from the code, no AI): what starts it, then each read,
+  // rule, AI call with the first lines it is told, ML model, call into more and write, in the order
+  // of the code. Calls that lead to an AI call or a model open by themselves; any call opens in
+  // place or becomes the start (⤢); Back walks the way you came.
+  const backWords = () => { const last = ui.ai.trail?.at(-1); return last?.process ? '← Back to ' + (last.process.result?.process?.symbol || 'the process') : last?.card ? '← Back to the AI call' : '← All AI & models'; };
+  function openProcess(root) {
+    if (ui.ai.card || ui.ai.process) ui.ai.trail = [...(ui.ai.trail || []), { card: ui.ai.card, process: ui.ai.process }].slice(-12);
+    const req = ++seq;
+    ui.ai.card = undefined;
+    ui.ai.process = { root, req, open: new Set(), runs: new Set() };
+    send('map/process', { req, ...root });
+    if (!ui.ai.open) openAi(); else { drawAi(); draw(); }
+    aiPanel.querySelector?.('#bn-ai-heading')?.focus?.({ preventScroll: true });
+    announce('Showing the whole process');
+  }
+  // A step the account points at: the calls holding it open, and it comes into view, lit.
+  function showProcessStep(id) {
+    const state = ui.ai.process;
+    if (!state?.result?.process || !id) return;
+    for (let at = id.indexOf('>', 1); at > 0; at = id.indexOf('>', at + 1)) state.open.add(id.slice(0, at));
+    const cut = Math.max(id.lastIndexOf('>'), id.lastIndexOf('|'));
+    if (id[cut] === '|' && cut > 0) state.open.add(id.slice(0, cut));
+    if (id[cut] === '>') state.open.add(id);
+    state.lit = id;
+    drawAi();
+    const row = [...(aiPanel.querySelectorAll?.('.bn-pr-step') || [])].find(node => node.dataset?.prid === id);
+    row?.scrollIntoView?.({ block: 'center' });
+  }
+  function aiBack() {
+    const last = ui.ai.trail?.pop();
+    if (last) { ui.ai.card = last.card; ui.ai.process = last.process; drawAi(); aiPanel.querySelector?.('#bn-ai-heading')?.focus?.({ preventScroll: true }); return; }
+    if (ui.ai.process) { ui.ai.process = undefined; drawAi(); return; }
+    closeAiCard();
+  }
+  // Every call in a process, with its place: the ones that lead to AI calls or models open first.
+  function processCalls(steps, parent = '', depth = 1, out = []) {
+    for (const step of steps || []) if (step.kind === 'call') {
+      const id = parent + '>' + step.key + '@' + step.line;
+      out.push({ id, step, depth });
+      processCalls(step.steps, id, depth + 1, out);
+    }
+    return out;
+  }
+  const PR_KIND = { read: 'reads', write: 'writes' };
+  function processStepEl(step, id, state) {
+    const lit = state.lit === id ? ' lit' : '';
+    const line = jumpButton(step.file, step.line, step.end || '', String(step.line), { class: 'bn-link bn-lg-line', title: step.file + ':' + step.line + ' · open in the editor' });
+    if (step.kind === 'ai') {
+      const models = step.models.slice(0, 2);
+      return h('li', { class: 'bn-pr-step k-ai' + lit, data: { prid: id } }, h('span', { class: 'bn-lg-pill ai' }, 'AI'),
+        h('div', { class: 'bn-pr-body bn-pr-ai' },
+          h('div', {}, h('b', {}, step.text), step.json ? h('span', { class: 'bn-tag bn-flow-tag' }, 'JSON') : undefined, step.output === 'image' ? h('span', { class: 'bn-tag bn-flow-tag' }, 'picture') : undefined),
+          step.does ? h('div', { class: 'bn-muted' }, step.does) : undefined,
+          models.length ? h('div', { class: 'bn-pr-model' }, 'Model: ', ...models.flatMap((one, at) => [at ? ', ' : '', h('b', {}, one.value), one.key ? [' (', one.file ? jumpButton(one.file, one.line, '', one.key, { class: 'bn-link', title: one.file + ':' + one.line }) : one.key, ')'] : '']), step.likely ? h('span', { class: 'bn-muted' }, ' · likely') : undefined) : undefined,
+          step.prompts.length ? h('div', { class: 'bn-pr-prompts' }, step.prompts.map(piece => h('div', { class: 'bn-pr-prompt' },
+            h('div', { class: 'bn-ai-piece-head' }, h('span', { class: 'bn-tag bn-flow-tag' }, ROLE_LABEL[piece.role] || piece.role), ' ',
+              piece.kind === 'file' ? fileChip(piece.file) : jumpButton(piece.file, piece.line, piece.end, piece.file.split('/').pop() + ':' + piece.line + '–' + piece.end, { class: 'bn-link', title: piece.file })),
+            piece.first ? h('div', { class: 'bn-ai-text bn-pr-quote' }, slotted(piece.first)) : h('div', { class: 'bn-muted' }, 'Built while it runs.'),
+            piece.lines > piece.first.split('\n').length ? h('div', { class: 'bn-muted' }, '+ ' + plural(piece.lines - piece.first.split('\n').length, 'more line')) : undefined)))
+            : h('div', { class: 'bn-muted' }, 'No prompt text in the code: it is built while it runs.'),
+          step.inputs.length ? h('div', { class: 'bn-pr-model' }, 'Pasted in: ', ...step.inputs.flatMap((file, at) => [at ? ' ' : '', fileChip(file)])) : undefined,
+          h('button', { type: 'button', class: 'bn-link', data: { bins: 'logicAi', id: step.id } }, 'Read all it is told →')), line);
+    }
+    if (step.kind === 'ml') return h('li', { class: 'bn-pr-step k-ml' + lit, data: { prid: id } }, h('span', { class: 'bn-lg-pill ml' }, 'ML'), h('div', { class: 'bn-pr-body' }, h('button', { type: 'button', class: 'bn-link', data: { bins: 'logicMl', id: step.id } }, step.text)), line);
+    if (step.kind === 'rule') return h('li', { class: 'bn-pr-step k-rule' + lit, data: { prid: id } }, markPill({ ...step, kind: 'rule' }, '', { fixed: true }), h('div', { class: 'bn-pr-body' }, ruleWords(step)), line);
+    if (step.kind === 'read' || step.kind === 'write') return h('li', { class: 'bn-pr-step k-file' + lit, data: { prid: id } }, h('span', { class: 'bn-lg-pill file' }, PR_KIND[step.kind]),
+      h('div', { class: 'bn-pr-body' }, h('code', {}, step.pattern), step.latest ? h('div', { class: 'bn-muted' }, step.kind === 'write' ? 'Newest: ' : 'Now: ', fileChip(step.latest.file), ' · ' + ago(step.latest.at)) : undefined), line);
+    // A call into more: open it in place, or start from it.
+    const open = state.open.has(id) && !!step.steps;
+    const named = !step.what && state.story?.names?.[step.key];
+    return h('li', { class: 'bn-pr-step k-call' + (open ? ' open' : '') + lit, data: { prid: id } },
+      step.steps ? h('button', { type: 'button', class: 'bn-pr-toggle', data: { bins: 'processToggle', id }, 'aria-expanded': String(open), 'aria-label': (open ? 'Close ' : 'Open ') + step.symbol }, open ? '▾' : '▸')
+        : h('span', { class: 'bn-pr-toggle', 'aria-hidden': 'true' }, '·'),
+      h('div', { class: 'bn-pr-body' },
+        h('div', { class: 'bn-pr-call' }, h('code', {}, step.symbol), step.what ? h('span', { class: 'bn-pr-what' }, step.what)
+          : named ? h('span', { class: 'bn-pr-what by-ai', title: 'Plain words written by AI from what its code does' }, named, h('span', { class: 'bn-pr-ai-mark', 'aria-label': ', written by AI' }, 'AI')) : undefined,
+          h('span', { class: 'bn-pr-counts' }, step.counts?.ai ? h('span', { class: 'bn-lg-pill ai' }, 'AI ' + step.counts.ai) : undefined, step.counts?.ml ? h('span', { class: 'bn-lg-pill ml' }, 'ML ' + step.counts.ml) : undefined, step.counts?.rules ? h('span', { class: 'bn-lg-pill rule' }, plural(step.counts.rules, 'rule')) : undefined),
+          h('button', { type: 'button', class: 'bn-link bn-pr-root', data: { bins: 'processRoot', key: step.key }, title: 'Start the process from ' + step.symbol }, '⤢'),
+          step.seen ? h('span', { class: 'bn-muted' }, ' shown above') : step.more ? h('span', { class: 'bn-muted' }, ' goes deeper: ⤢ to follow it') : undefined),
+        open ? processListEl(step.steps, id, state) : undefined), line);
+  }
+  // A run of rules folds after two: the AI calls and the calls between them stay in sight.
+  function processListEl(steps, parent, state) {
+    const items = [];
+    for (let index = 0; index < steps.length; index++) {
+      const step = steps[index];
+      if (step.kind === 'rule') {
+        let end = index;
+        while (end + 1 < steps.length && steps[end + 1].kind === 'rule') end++;
+        const run = steps.slice(index, end + 1), runId = parent + '#' + step.line;
+        const shown = run.length > 3 && !state.runs.has(runId) && !run.some(one => state.lit === parent + '|' + one.line) ? run.slice(0, 2) : run;
+        for (const one of shown) items.push(processStepEl(one, parent + '|' + one.line, state));
+        if (shown.length < run.length) items.push(h('li', { class: 'bn-pr-step k-more' }, h('span', {}), h('button', { type: 'button', class: 'bn-link', data: { bins: 'processRules', run: runId } }, plural(run.length - shown.length, 'more rule')), h('span', {})));
+        index = end;
+        continue;
+      }
+      items.push(processStepEl(step, step.kind === 'call' ? parent + '>' + step.key + '@' + step.line : parent + '|' + step.line, state));
+    }
+    return h('ol', { class: 'bn-pr-list' }, items);
+  }
+  function processNodes(close) {
+    const state = ui.ai.process, result = state.result, it = result?.process;
+    const bar = h('div', { class: 'bn-ai-cardbar' }, h('button', { type: 'button', class: 'bn-link bn-ai-back', data: { bins: 'aiBack' } }, backWords()), close);
+    if (!result) return [bar, h('h3', { id: 'bn-ai-heading', tabindex: '-1', class: 'bn-pr-loading' }, 'Whole process'), h('p', { class: 'bn-muted', role: 'status' }, 'Following it through the code…')];
+    if (result.missing) return [bar, h('h3', { id: 'bn-ai-heading', tabindex: '-1' }, 'Whole process'), h('p', { class: 'bn-muted', role: 'status' }, 'Yamori found no AI calls, models or rules to follow from here.')];
+    const keys = it.part ? ['job:' + it.part, ...(it.stage ? ['stage:' + it.stage] : [])] : [];
+    const counts = it.counts || {};
+    const head = h('div', { class: 'bn-asset-head' },
+      h('div', { class: 'bn-asset-title' }, h('span', { class: 'bn-kicker' }, 'Whole process · from the code, no AI'), h('h3', { id: 'bn-ai-heading', tabindex: '-1' }, it.what || it.symbol),
+        h('div', { class: 'bn-muted bn-ai-where' }, (it.partName || '') + (it.stageName ? ' › ' + it.stageName : '') + (it.partName ? ' · ' : ''), jumpButton(it.file, it.line, it.end, it.symbol, { class: 'bn-link', title: it.file + ':' + it.line }))),
+      keys.length ? h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'flowGo', path: JSON.stringify(keys) } }, 'Show on the map') : undefined);
+    const sum = h('div', { class: 'bn-pr-sum' }, counts.ai ? h('span', { class: 'bn-lg-pill ai' }, plural(counts.ai, 'AI call') + (counts.models?.length ? ': ' + counts.models.join(', ') : '')) : undefined,
+      counts.ml ? h('span', { class: 'bn-lg-pill ml' }, plural(counts.ml, 'ML model')) : undefined, counts.rules ? h('span', { class: 'bn-lg-pill rule' }, plural(counts.rules, 'rule')) : undefined,
+      h('button', { type: 'button', class: 'bn-link', data: { bins: 'processAll', on: '1' } }, 'Open all'), h('button', { type: 'button', class: 'bn-link', data: { bins: 'processAll', on: '' } }, 'Close all'));
+    // In short: the AI CLI's account, each sentence with marks that show the steps it comes from.
+    const byId = new Map();
+    const index = (steps, parent) => { for (const step of steps || []) { const id = step.kind === 'call' ? parent + '>' + step.key + '@' + step.line : parent + '|' + step.line; byId.set(id, step); if (step.kind === 'call') index(step.steps, id); } };
+    index(it.steps, '');
+    const citeWord = step => step.kind === 'call' ? step.symbol : step.kind === 'ai' ? 'AI' : step.kind === 'ml' ? 'ML' : step.kind === 'rule' ? RULE_WORDS[step.rule] || 'rule' : (step.pattern || '').split('/').pop();
+    const storyWords = { asking: 'Writing a short account with your AI CLI…', failed: 'No account: your AI CLI did not answer.', untrusted: 'Accounts are written by your AI CLI only in a trusted folder.' };
+    const story = state.story?.story?.length ? h('section', { class: 'bn-ai-sec bn-flow-story bn-pr-story', 'aria-label': 'In short' }, h('div', { class: 'bn-kicker' }, 'In short ', h('span', { class: 'bn-tag bn-flow-tag' }, 'written by AI')),
+      h('ul', { class: 'bn-ai-points' }, state.story.story.map(sentence => h('li', {}, sentence.text, ' ', ...sentence.ids.filter(one => byId.has(one)).slice(0, 4).map(one => h('button', { type: 'button', class: 'bn-flow-cite bn-pr-cite', data: { bins: 'processCite', id: one }, title: 'Show this step' }, citeWord(byId.get(one))))))))
+      : storyWords[state.storyStatus] ? h('p', { class: 'bn-muted bn-flow-story-wait', role: 'status' }, storyWords[state.storyStatus]) : undefined;
+    const callers = it.callers || [];
+    const starts = callers.length || it.programs?.length ? h('section', { class: 'bn-ai-sec bn-pr-starts' }, h('div', { class: 'bn-kicker' }, 'Starts from'),
+      it.programs?.length ? h('div', {}, ...it.programs.flatMap((item, at) => [at ? '; ' : '', h('b', {}, item.partName), ': ', jumpButton(item.file, item.line, '', item.label, { class: 'bn-link', title: item.file + ':' + item.line })])) : undefined,
+      callers.length ? h('div', { class: 'bn-pr-chain' }, 'Called by ', ...callers.flatMap((item, at) => [at ? (item.depth > callers[at - 1].depth ? ' ← ' : ', ') : '', h('button', { type: 'button', class: 'bn-link', data: { bins: 'processRoot', key: item.key }, title: (item.what ? item.what + ' · ' : '') + 'start the process from ' + item.symbol }, item.symbol)])) : undefined) : undefined;
+    const body = it.steps.length ? h('section', { class: 'bn-ai-sec' }, h('div', { class: 'bn-kicker' }, 'Step by step'), processListEl(it.steps, '', state),
+      it.cut ? h('p', { class: 'bn-muted' }, 'Shortened: it goes on. Start from a call (⤢) to follow it further.') : undefined)
+      : h('p', { class: 'bn-muted' }, 'Nothing to follow inside it.');
+    return [bar, head, sum, story, starts, body];
+  }
+  // --- a card: what one AI call is told, or how one model is made (map/aiCall, map/mlModel).
+  function openAiCard(kind, id) {
+    const req = ++seq;
+    // From a process, Back returns to it.
+    if (ui.ai.process) { ui.ai.trail = [...(ui.ai.trail || []), { process: ui.ai.process }].slice(-12); ui.ai.process = undefined; }
+    ui.ai.card = { kind, id, req, more: new Set() };
+    ui.ai.entry = id;
+    send(kind === 'ml' ? 'map/mlModel' : 'map/aiCall', { req, id });
+    drawAi();
+    aiPanel.querySelector?.('#bn-ai-heading')?.focus?.({ preventScroll: true });
+  }
+  function closeAiCard() {
+    const id = ui.ai.card?.id;
+    ui.ai.card = undefined;
+    drawAi();
+    aiPanel.querySelector?.('#bn-ai-' + id + ' .bn-ai-name')?.focus?.({ preventScroll: true });
+  }
+  // Text with its slots (⟨name⟩, what is filled in when it is sent) as small marks.
+  const slotted = text => String(text).split(/⟨([^⟩]{1,40})⟩/).map((piece, index) => index % 2 ? h('span', { class: 'bn-ai-slot', title: 'Filled in when it is sent' }, piece) : piece).filter(piece => piece !== '');
+  // A long text folds after its first lines; "Show all" opens it.
+  function foldedText(key, text, lines = 40) {
+    const all = String(text).split('\n'), open = ui.ai.card.more.has(key) || all.length <= lines + 4;
+    return [h('div', { class: 'bn-ai-text' }, slotted(open ? text : all.slice(0, lines).join('\n'))),
+      all.length > lines + 4 ? h('button', { type: 'button', class: 'bn-link bn-ai-more', data: { bins: 'aiMore', key }, 'aria-expanded': String(open) }, open ? 'Show less' : 'Show all ' + all.length + ' lines') : undefined];
+  }
+  const ROLE_LABEL = { system: 'System', template: 'Template', text: 'Text', file: 'Prompt file' };
+  const when = at => { try { return new Date(at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }); } catch { return at; } };
+  const codeLine = item => h('li', { class: 'bn-ai-code' }, jumpButton(item.file, item.line, '', item.file.split('/').pop() + ':' + item.line, { class: 'bn-link', title: item.file + ':' + item.line }), h('code', {}, item.code || ''));
+  function aiCardNodes(close) {
+    const card = ui.ai.card, result = card.result;
+    const back = h('button', { type: 'button', class: 'bn-link bn-ai-back', data: { bins: 'aiBack' } }, backWords());
+    if (!result) return [h('div', { class: 'bn-ai-cardbar' }, back, close), h('p', { class: 'bn-muted', role: 'status' }, 'Reading the code…')];
+    if (result.missing) return [h('div', { class: 'bn-ai-cardbar' }, back, close), h('p', { class: 'bn-muted', role: 'status' }, 'This is no longer in the code. The list is up to date again.')];
+    const it = result.card, keys = it.part ? ['job:' + it.part, ...(it.stage ? ['stage:' + it.stage] : [])] : [];
+    const showOnMap = keys.length ? h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'flowGo', path: JSON.stringify(keys) } }, 'Show on the map') : undefined;
+    const where = h('div', { class: 'bn-muted bn-ai-where' }, it.partName + (it.stageName ? ' › ' + it.stageName : ' · not on the map') + ' · ', jumpButton(it.file, it.line, '', (it.symbol || it.name || it.file.split('/').pop()), { class: 'bn-link', title: it.file + ':' + it.line }));
+    if (card.kind === 'ml') {
+      const head = h('div', { class: 'bn-asset-head' }, h('div', { class: 'bn-asset-title' }, h('span', { class: 'bn-kicker' }, 'ML model · ' + it.framework), h('h3', { id: 'bn-ai-heading', tabindex: '-1' }, it.name), where), showOnMap);
+      const what = h('p', { class: 'bn-ai-what' }, it.kind === 'class' ? 'A model class' + (it.base ? ' made from ' + it.base : '') + '.' : it.kind === 'loaded' ? 'A model read from a file with ' + it.lib + ', then asked.' : 'Built by ' + (it.lib || it.framework) + (it.args ? ' with ' : '.'), it.kind === 'library' && it.args ? h('code', {}, it.args) : undefined, it.doc ? h('span', { class: 'bn-muted' }, ' ' + it.doc) : undefined);
+      const layers = it.layers?.length ? h('section', { class: 'bn-ai-sec' }, h('div', { class: 'bn-kicker' }, 'Made of' + (it.runs ? ' · run by ' + it.runs : '')),
+        h('ul', { class: 'bn-ai-layers' }, it.layers.map(layer => h('li', {}, h('b', {}, layer.name), ': ', h('code', {}, layer.type + (layer.args ? '(' + layer.args + ')' : '')), layer.times ? ' ×' + layer.times : '', layer.plain || layer.doc ? h('div', { class: 'bn-muted' }, layer.plain || layer.doc) : undefined))),
+        Array.isArray(it.defaults) && it.defaults.length ? h('div', { class: 'bn-muted' }, 'Sizes from the defaults of ' + it.defaults.join(', ') + '; a run can pass others.') : undefined) : it.parts?.length ? h('section', { class: 'bn-ai-sec' }, h('div', { class: 'bn-kicker' }, 'Made of'), h('p', {}, it.parts.join(', '))) : undefined;
+      const section = (title, list, extra) => list.length ? h('section', { class: 'bn-ai-sec' }, h('div', { class: 'bn-kicker' }, title), h('ul', { class: 'bn-ai-codes' }, list.map(extra || codeLine))) : undefined;
+      return [h('div', { class: 'bn-ai-cardbar' }, back, close), head, what, layers,
+        section('Built', it.lines.built),
+        section('Weights', it.lines.weights, item => h('li', { class: 'bn-ai-code' }, h('span', { class: 'bn-tag bn-flow-tag' }, item.mode === 'write' ? 'saved' : 'loaded'), ' ', jumpButton(item.file, item.line, '', item.file.split('/').pop() + ':' + item.line, { class: 'bn-link' }), item.file2 ? h('b', {}, ' ' + item.file2) : undefined, h('code', {}, item.code))),
+        section('Trained', it.lines.trained, item => h('li', { class: 'bn-ai-code' }, jumpButton(item.file, item.line, '', item.file.split('/').pop() + ':' + item.line, { class: 'bn-link' }), item.data.length ? ' on ' + item.data.join(', ') : '', h('code', {}, item.code))),
+        section('Asked', it.lines.used, item => h('li', { class: 'bn-ai-code' }, jumpButton(item.file, item.line, '', item.file.split('/').pop() + ':' + item.line, { class: 'bn-link' }), h('code', {}, item.code), item.next ? h('div', { class: 'bn-muted' }, 'Its answer is used: ', h('code', {}, item.next.code)) : undefined))].filter(Boolean);
+    }
+    const tag = h('span', { class: 'bn-tag bn-flow-tag' }, it.output === 'image' ? 'AI · picture' : it.json ? 'AI · JSON' : 'AI');
+    const whole = data.logic ? h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'processOpen', id: it.id }, title: 'Everything around this call in the order it runs: what starts it, its prompt, its rules, what it writes' }, 'Whole process') : undefined;
+    const head = h('div', { class: 'bn-asset-head' }, h('div', { class: 'bn-asset-title' }, h('span', { class: 'bn-kicker' }, 'AI call ', tag), h('h3', { id: 'bn-ai-heading', tabindex: '-1' }, it.does || it.symbol), where), h('div', { class: 'bn-pr-actions' }, whole, showOnMap));
+    const model = it.models.length ? h('div', { class: 'bn-flow-model' }, 'Model: ', ...it.models.slice(0, 2).flatMap((one, at) => [at ? ', ' : '', h('b', {}, one.value), ' (set by ', jumpButton(one.file, one.line, '', one.key, { class: 'bn-link', title: one.file + ':' + one.line }), ')']), it.likely ? h('span', { class: 'bn-muted', title: 'Matched by the names of the function and the setting, not read from the code' }, ' · likely') : undefined) : h('div', { class: 'bn-muted bn-flow-model' }, 'Model chosen at run time');
+    const direct = it.callers.filter(item => item.depth === 1), further = it.callers.filter(item => item.depth === 2);
+    const callers = direct.length || it.from.length ? h('section', { class: 'bn-ai-sec' }, h('div', { class: 'bn-kicker' }, 'Who calls it'),
+      direct.length ? h('div', {}, 'Called by ', ...direct.flatMap((item, at) => [at ? ', ' : '', jumpButton(item.file, item.line, '', item.name, { class: 'bn-link' })]), further.length ? h('span', { class: 'bn-muted' }, ', which ' + (direct.length > 1 ? 'are' : 'is') + ' called by ', ...further.flatMap((item, at) => [at ? ', ' : '', jumpButton(item.file, item.line, '', item.name, { class: 'bn-link' })])) : undefined) : undefined,
+      it.from.length ? h('div', {}, 'Reached from ', ...it.from.flatMap((item, at) => [at ? '; ' : '', h('b', {}, item.partName), ': ', jumpButton(item.file, item.line, '', item.label, { class: 'bn-link', title: item.file + ':' + item.line })])) : undefined) : undefined;
+    // What it is told, piece by piece, in the order sent (system first); by the caller that sends it.
+    // In short: the AI CLI's points, each with marks that open the lines it comes from.
+    const summaryWords = { asking: 'Writing a short summary with your AI CLI…', failed: 'No summary: your AI CLI did not answer.', untrusted: 'Summaries are written by your AI CLI only in a trusted folder.' };
+    const range = line => line.from === line.to ? String(line.from) : line.from + '–' + line.to;
+    const summary = it.summary?.length ? h('section', { class: 'bn-ai-sec bn-flow-story bn-ai-summary', 'aria-label': 'In short' }, h('div', { class: 'bn-kicker' }, 'In short ', h('span', { class: 'bn-tag bn-flow-tag' }, 'written by AI')),
+      h('ul', { class: 'bn-ai-points' }, it.summary.map(point => h('li', {}, point.text, ' ', ...point.lines.map(line => h('button', { type: 'button', class: 'bn-flow-cite bn-ai-cite', data: { bins: 'aiCite', piece: line.piece }, title: 'Piece ' + (line.piece + 1) + ', lines ' + range(line), 'aria-label': 'Show piece ' + (line.piece + 1) + ', lines ' + range(line) }, (it.pieceList.length > 1 ? (line.piece + 1) + ':' : '') + range(line)))))))
+      : summaryWords[card.summaryStatus] ? h('p', { class: 'bn-muted bn-flow-story-wait', role: 'status' }, summaryWords[card.summaryStatus]) : undefined;
+    const told = it.pieceList.length ? h('section', { class: 'bn-ai-sec' }, h('div', { class: 'bn-kicker' }, 'What it is told'),
+      ...it.pieceList.map((piece, index) => h('div', { id: 'bn-ai-piece-' + index, class: 'bn-ai-piece role-' + piece.role },
+        h('div', { class: 'bn-ai-piece-head' }, h('span', { class: 'bn-tag bn-flow-tag' }, ROLE_LABEL[piece.role] || piece.role), ' ', piece.symbol ? h('b', {}, piece.symbol) : undefined, ' ',
+          piece.kind === 'file' ? fileChip(piece.file) : jumpButton(piece.file, piece.line, piece.end, piece.file.split('/').pop() + ':' + piece.line + '–' + piece.end, { class: 'bn-link', title: piece.file }),
+          piece.via ? h('span', { class: 'bn-muted' }, ' · sent by ' + piece.via) : undefined),
+        piece.text ? foldedText('p' + index, piece.text) : h('p', { class: 'bn-muted' }, 'No text in this piece: it is built while it runs.'),
+        piece.truncated ? h('div', { class: 'bn-muted' }, 'Cut at 40,000 characters.') : undefined)))
+      : h('section', { class: 'bn-ai-sec' }, h('div', { class: 'bn-kicker' }, 'What it is told'), h('p', { class: 'bn-muted' }, 'Yamori found no text for this call in the code: its prompt is built while it runs, or comes from another program.'));
+    const pasted = it.inputs.length ? h('section', { class: 'bn-ai-sec' }, h('div', { class: 'bn-kicker' }, 'Files pasted in'), h('div', { class: 'bn-flow-files' }, ...it.inputs.flatMap((file, at) => [at ? ' ' : '', fileChip(file)]))) : undefined;
+    // The newest copies its program saved of what it sent (or wrote), each with its date.
+    const saved = it.lastPrompts.length ? h('section', { class: 'bn-ai-sec' }, h('div', { class: 'bn-kicker' }, 'Latest saved copy'),
+      ...it.lastPrompts.map((copy, index) => h('div', { class: 'bn-ai-saved' },
+        h('div', { class: 'bn-ai-piece-head' }, fileChip(copy.file), h('span', { class: 'bn-muted' }, ' · ' + when(copy.at) + (copy.key ? ' · its ' + copy.key + ' field' : '') + ' · ' + (copy.linked ? 'saved by this call’s code' : copy.named ? 'named for this call' : 'saved by ' + it.partName + '; it may come from another of its AI calls') + (copy.copies > 1 ? ' · newest of ' + copy.copies : ''))),
+        foldedText('s' + index, copy.text, 20),
+        copy.reply ? h('details', { class: 'bn-ai-reply' }, h('summary', {}, 'Its reply'), h('div', { class: 'bn-ai-text' }, copy.reply.text.slice(0, 20000))) : undefined)))
+      : it.savedPatterns.length ? h('section', { class: 'bn-ai-sec' }, h('div', { class: 'bn-kicker' }, 'Latest saved copy'), h('p', { class: 'bn-muted' }, 'Its program saves ' + it.savedPatterns.join(', ') + ', but none is in the project yet.')) : undefined;
+    return [h('div', { class: 'bn-ai-cardbar' }, back, close), head, model, summary, callers, told, pasted, saved].filter(Boolean);
+  }
+  // The rows, by part: AI calls first, then models; the filter and a part or stage narrow them.
+  function drawAiList() {
+    const list = aiPanel.querySelector?.('#bn-ai-list');
+    const index = data.models;
+    if (!list || !index) return;
+    const { words } = aiQuery();
+    const scope = ui.ai.scope;
+    const ids = scopeIds(scope);
+    const keep = entry => inScope(entry, scope, ids) && aiFits(entry, words);
+    const ai = index.ai.filter(keep), ml = index.ml.filter(keep);
+    const goKeys = entry => JSON.stringify(entry.part ? ['job:' + entry.part, ...(entry.stage ? ['stage:' + entry.stage] : [])] : []);
+    const modelLine = entry => entry.models.length
+      ? h('div', { class: 'bn-flow-model' }, ...entry.models.slice(0, 2).flatMap((model, at) => [at ? ', ' : '', h('b', {}, model.value), ' (', jumpButton(model.file, model.line, '', model.key, { class: 'bn-link', title: 'Set in ' + model.file + ':' + model.line }), ')']), entry.likely ? h('span', { class: 'bn-muted', title: 'Matched by the names of the function and the setting, not read from the code' }, ' · likely') : undefined)
+      : h('div', { class: 'bn-muted bn-flow-model' }, 'Model chosen at run time');
+    const aiRow = entry => h('li', { id: 'bn-ai-' + entry.id, class: 'bn-flow-ai bn-ai-row' + (ui.ai.entry === entry.id ? ' on' : '') },
+      h('div', { class: 'bn-ai-line' }, h('span', { class: 'bn-tag bn-flow-tag' }, entry.output === 'image' ? 'AI · picture' : entry.json ? 'AI · JSON' : 'AI'), ' ',
+        h('button', { type: 'button', class: 'bn-ai-name', data: { bins: 'aiGo', kind: 'ai', id: entry.id, path: goKeys(entry) }, title: 'What it is told, and where it is' }, entry.does || entry.symbol)),
+      h('div', { class: 'bn-muted bn-ai-where' }, entry.stageName ? entry.stageName + ' · ' : h('span', { title: 'No step on the map holds this function yet' }, 'Not on the map · '), jumpButton(entry.file, entry.line, '', entry.symbol || entry.file.split('/').pop(), { class: 'bn-link', title: entry.file + ':' + entry.line })),
+      modelLine(entry),
+      entry.prompts.length ? h('div', { class: 'bn-flow-model' }, 'Told by ', ...entry.prompts.slice(0, 3).flatMap((file, at) => [at ? ', ' : '', fileChip(file)]), entry.prompts.length > 3 ? ' +' + (entry.prompts.length - 3) : '') : entry.pieces ? h('div', { class: 'bn-muted bn-flow-model' }, 'Told by text written in the code') : undefined);
+    const where = (file, line, label) => jumpButton(file, line, '', label || file.split('/').pop() + ':' + line, { class: 'bn-link', title: file + ':' + line });
+    const mlRow = entry => {
+      const reads = entry.weights.filter(item => item.mode === 'read'), writes = entry.weights.filter(item => item.mode === 'write');
+      const files = list => [...new Set(list.map(item => item.file).filter(Boolean))];
+      return h('li', { id: 'bn-ai-' + entry.id, class: 'bn-flow-ai bn-ai-row' + (ui.ai.entry === entry.id ? ' on' : '') },
+        h('div', { class: 'bn-ai-line' }, h('span', { class: 'bn-tag bn-flow-tag' }, entry.framework), ' ',
+          h('button', { type: 'button', class: 'bn-ai-name', data: { bins: 'aiGo', kind: 'ml', id: entry.id, path: goKeys(entry) }, title: 'How it is made and used' }, entry.name)),
+        h('div', { class: 'bn-muted bn-ai-where' }, entry.kind === 'class' ? 'Model class' + (entry.base ? ' (' + entry.base + ')' : '') + ' · ' : entry.kind === 'loaded' ? 'Loaded with ' + entry.lib + ' · ' : (entry.args ? '(' + entry.args.slice(0, 80) + (entry.args.length > 80 ? '…' : '') + ') · ' : ''), where(entry.file, entry.line)),
+        entry.parts?.length ? h('div', { class: 'bn-flow-model' }, 'Made of ', entry.parts.join(', ')) : undefined,
+        writes.length || reads.length ? h('div', { class: 'bn-flow-model' }, ...(writes.length ? ['Saved to ', files(writes).join(', ') || where(writes[0].at.file, writes[0].at.line)] : []), writes.length && reads.length ? ' · ' : '', ...(reads.length ? ['loaded from ', files(reads).join(', ') || where(reads[0].at.file, reads[0].at.line)] : [])) : undefined,
+        entry.trained.length ? h('div', { class: 'bn-flow-model' }, 'Trained in ', ...entry.trained.slice(0, 2).flatMap((item, at) => [at ? ', ' : '', where(item.file, item.line)]), entry.trained[0].data.length ? ' on ' + entry.trained[0].data.slice(0, 3).join(', ') : '') : undefined,
+        entry.used.length ? h('div', { class: 'bn-flow-model' }, 'Asked in ', ...entry.used.slice(0, 3).flatMap((item, at) => [at ? ', ' : '', where(item.file, item.line)]), entry.used.length > 3 ? ' +' + (entry.used.length - 3) : '') : undefined);
+    };
+    const byPart = (entries, row) => {
+      const groups = new Map();
+      for (const entry of entries) (groups.get(entry.partName) ?? groups.set(entry.partName, { part: entry.part, list: [] }).get(entry.partName)).list.push(entry);
+      return [...groups].map(([name, group]) => h('section', { class: 'bn-ai-group' },
+        h('h4', { class: 'bn-ai-part' }, group.part ? h('button', { type: 'button', class: 'bn-flow-where', data: { bins: 'flowGo', path: JSON.stringify(['job:' + group.part]) }, title: 'Go to this part' }, h('b', {}, name)) : h('b', {}, name), h('span', { class: 'bn-muted' }, ' ' + group.list.length)),
+        h('ul', { class: 'bn-flow-ais' }, group.list.map(row))));
+    };
+    const scopeChip = scope ? h('div', { class: 'bn-ai-scope' }, h('span', { class: 'bn-muted' }, 'In '), h('b', {}, (partOf(scope.part)?.name || scope.part) + (scope.stage ? ' › ' + (stagesOf(scope.part).find(item => item.stage === scope.stage)?.title || scope.stage) : '') + (scope.step ? ' › ' + (scope.title || scope.step.split('#').pop()) : '')), ' ', h('button', { type: 'button', class: 'bn-link', data: { bins: 'aiScopeClear' } }, 'Show all')) : undefined;
+    const empty = !ai.length && !ml.length ? h('p', { class: 'bn-muted', role: 'status' }, words.length || scope ? 'Nothing here matches.' : 'No AI calls or models found in this project’s code.') : undefined;
+    list.replaceChildren(...[scopeChip,
+      ai.length ? h('div', { class: 'bn-kicker bn-ai-head' }, plural(ai.length, 'AI call')) : undefined, ...(ai.length ? byPart(ai, aiRow) : []),
+      ml.length ? h('div', { class: 'bn-kicker bn-ai-head' }, plural(ml.length, 'ML model')) : undefined, ...(ml.length ? byPart(ml, mlRow) : []),
+      empty].filter(Boolean));
+    if (ui.ai.entry) list.querySelector?.('#bn-ai-' + ui.ai.entry)?.scrollIntoView?.({ block: 'nearest' });
+  }
+  // A bin's mark: its AI calls and models listed; a step with one goes straight to its card.
+  function openAiFor(scope) {
+    openAi({ scope });
+    const index = data.models, ids = scopeIds(scope);
+    const here = index && scope.step && ids ? [...index.ai.map(entry => ['ai', entry]), ...index.ml.map(entry => ['ml', entry])].filter(([, entry]) => ids.has(entry.id)) : [];
+    if (here.length === 1) openAiCard(here[0][0], here[0][1].id);
+  }
+  // While the panel is open, the jobs and stages holding AI calls or models stay out of the
+  // groups ("3 more jobs"), as a process's stops do: a row can always take you there.
+  function aiKeep(part, stage) { if (!ui.ai?.open || !data.models) return false; const counts = aiCounts(part, stage); return counts.ai + counts.ml > 0; }
+  // How many a job, a stage or a group of them ("3 more jobs") holds.
+  function countsOf(item) {
+    if (!item || !data.models) return { ai: 0, ml: 0 };
+    if (item.kind === 'group' || item.group) {
+      // Each AI call and model once, when the map says which they are.
+      const ids = data.logic ? new Set((item.members || []).flatMap(member => [...(scopeIds(scopeOfItem(member)) || [])])) : undefined;
+      if (ids) { const words = ui.ai.open ? aiQuery().words : [], here = entry => ids.has(entry.id) && aiFits(entry, words); return { ai: data.models.ai.filter(here).length, ml: data.models.ml.filter(here).length }; }
+      return (item.members || []).map(countsOf).reduce((sum, one) => ({ ai: sum.ai + one.ai, ml: sum.ml + one.ml }), { ai: 0, ml: 0 });
+    }
+    const scope = scopeOfItem(item);
+    if (!scope || (scope.step && !data.logic)) return { ai: 0, ml: 0 };
+    return aiCounts(scope.part, scope.stage, scope.step);
+  }
+  const scopeOfItem = item => !item?.part ? undefined : item.kind === 'job' ? { part: item.part } : item.kind === 'stage' ? { part: item.part, stage: item.stage }
+    : item.kind === 'step' && item.file ? { part: item.part, stage: item.stage, step: item.file + '#' + item.symbol } : undefined;
+  function binItem(key) { return (ui.frame?.frame?.layout?.kids || []).find(kid => kid.item?.key === key)?.item; }
+  // While the panel is open, the bins that hold AI calls or models stand out; the rest step back.
+  // A search for rules lights the bins whose code makes decisions instead.
+  function markAi() {
+    for (const node of currentBins()) node.classList.remove('bn-ai-has', 'bn-ai-off', 'bn-rules-has');
+    if (ui.flow) return;
+    const rules = !!ui.rulesLit && !ui.ai.open;
+    if (!rules && (!ui.ai.open || !data.models)) return;
+    const level = ui.path.at(-1);
+    if (!rules && !data.logic && level && level.kind !== 'job') return;
+    for (const node of currentBins()) {
+      const item = binItem(node.dataset.bin || '');
+      if (!item || !['job', 'stage', 'group', 'step'].includes(item.kind)) continue;
+      if (rules) { node.classList.add((logicOf(item)?.rules || 0) > 0 ? 'bn-rules-has' : 'bn-ai-off'); continue; }
+      const counts = countsOf(item);
+      node.classList.add(counts.ai + counts.ml ? 'bn-ai-has' : 'bn-ai-off');
+    }
+  }
+  // A bin's mark: how many AI calls and models it holds; a click lists them.
+  // With the map's logic (map/logic) it counts what the bin's code calls too, names the models,
+  // and says how many rules (choices, tables, limits, checks, retries) its code holds.
+  function aiBadge(item) {
+    const counts = countsOf(item), logic = logicOf(item), marks = [];
+    if (counts.ai || counts.ml) {
+      const models = counts.ai && logic?.models?.length ? ' (' + logic.models.join(', ') + ')' : '';
+      const words = [counts.ai ? plural(counts.ai, 'AI call') + models : '', counts.ml ? plural(counts.ml, 'model') : ''].filter(Boolean).join(', ') + (logic ? ' in its code or what it calls' : '');
+      const scope = scopeOfItem(item);
+      marks.push(h('button', { type: 'button', class: 'bn-badge ai', data: scope ? { bins: 'aiFor', part: scope.part, stage: scope.stage || '', step: scope.step || '', name: item.kind === 'step' ? item.title : '' } : { bins: 'aiPanel' }, title: words + ': list them', 'aria-label': words + ': list them' },
+        [counts.ai ? 'AI ' + counts.ai : '', counts.ml ? 'ML ' + counts.ml : ''].filter(Boolean).join(' · ')));
+    }
+    const rules = logic?.rules || 0;
+    if (rules && (!ui.ai.open || ui.rulesLit)) marks.push(h('span', { class: 'bn-badge rules' + (ui.rulesLit ? ' lit' : ''), title: plural(rules, 'rule') + ' in its code and what it calls: choices, lookup tables, limits, checks, retries, runs at the same time. Found in the code, no AI.' }, plural(rules, 'rule')));
+    return marks.length ? marks : undefined;
+  }
+  // Search: every AI call and model whose words fit, by its plain words, model or prompt.
+  const AI_WORDS = /^(ai|llm|llms|prompts?|models?|ml|ai calls?|machine learning|neural|networks?)$/;
+  function aiHits(q) {
+    const index = data.models, words = q.toLowerCase().split(/\s+/).filter(Boolean);
+    if (!index || !words.length) return [];
+    if (AI_WORDS.test(q.trim().toLowerCase())) return [{ kind: 'aiPanel', title: 'Every AI call and model', where: plural(index.ai.length, 'AI call') + ' · ' + plural(index.ml.length, 'model'), keys: [] }];
+    const keysOf = entry => entry.part ? ['job:' + entry.part, ...(entry.stage ? ['stage:' + entry.stage] : [])] : [];
+    return [...index.ai.filter(entry => aiFits(entry, words)).map(entry => ({ kind: 'ai', title: entry.does || entry.symbol, where: entry.partName + (entry.stageName ? ' › ' + entry.stageName : '') + (entry.models[0] ? ' · ' + entry.models[0].value : ''), keys: keysOf(entry), id: entry.id })),
+      ...index.ml.filter(entry => aiFits(entry, words)).map(entry => ({ kind: 'ml', title: entry.name, where: entry.partName + ' · ' + entry.framework, keys: keysOf(entry), id: entry.id }))].slice(0, 8);
   }
   // --- the reader: one project file in the docked panel. Markdown reads as Markdown; other
   // text shows with line numbers. Opening another file replaces it; Escape closes it.
@@ -2037,7 +2617,8 @@ function createBinsView(env) {
       item.here ? h('span', { class: 'bn-badge here' }, 'here') : undefined,
       item.stale && (item.kind === 'job' || item.kind === 'stage') && item.part ? updateButton(item)
         : item.stale ? h('span', { class: 'bn-badge stale' }, 'Needs update') : undefined,
-      item.pinned && !item.pending && !item.here ? h('span', { class: 'bn-badge' }, 'pinned') : undefined);
+      item.pinned && !item.pending && !item.here ? h('span', { class: 'bn-badge' }, 'pinned') : undefined,
+      aiBadge(item));
   }
   const kicker = item => item.kind === 'flow' ? item.kicker : item.method ? 'Method' : item.kind === 'part' ? 'Class' : item.kind === 'job' ? 'Job' : item.kind === 'stage' ? 'Stage ' + (item.index + 1) : item.kind === 'step' ? (item.shape === 'class' ? 'Class' : item.shape === 'method' ? 'Method' : 'Step ' + (item.index + 1)) : item.kind === 'group' ? (item.level === 'system' ? 'Jobs' : item.level === 'job' ? 'Stages' : 'Steps') : item.kind === 'shared' ? 'Shared code' : '';
   // Trust on the map (docs/specs/local-agent §3.1), only while the local agent watches:
@@ -2295,7 +2876,7 @@ function createBinsView(env) {
           h('dt', {}, logicLabel(item.when)), h('dd', {}, item.outcome)))))));
   }
 
-  function behaviorEl(node, payload) {
+  function behaviorEl(node, payload, logicHere) {
     if (!payload || payload.error) return h('p', { class: 'bn-muted', role: payload?.error ? 'alert' : 'status' }, payload?.error ? 'Could not load this step. ' + payload.error : 'Loading step details…');
     if (payload.missing) return h('p', { class: 'bn-muted' }, 'This step is not in the map any more.');
     const logic = payload.logic || {}, outcomes = logic.outcomes || [];
@@ -2310,15 +2891,17 @@ function createBinsView(env) {
     const callers = (payload.callers || []).filter(item => item.position !== undefined);
     const linkedStep = ref => h('button', { type: 'button', class: 'bn-related', data: { bins: 'logicFollow', ref: ref.ref, position: ref.position, stage: ref.stage } },
       h('span', {}, ref.what || logicLabel(ref.symbol)), h('code', {}, ref.symbol), h('span', { class: 'bn-related-arrow', 'aria-hidden': 'true' }, '›'));
+    const found = logicListEl(node.file, logicHere, logicKey(node), { from: true });
     const empty = !outcomes.length && !groups.some(([, rows]) => rows.length) && !logic.rules?.length;
     return h('div', { class: 'bn-behavior' }, h('div', { class: 'bn-behavior-main' },
+      found,
       decisionOutcomes(outcomes),
       ruleRows(logic.rules || [], node),
       groups.map(([title, rows]) => {
         return rows.length ? h('section', { class: 'bn-logic-section' }, h('h3', {}, title), h('ul', { class: 'bn-reports' }, rows.map(item => h('li', {}, item.kind && item.kind !== 'other' ? h('b', {}, env.KIND?.[item.kind] || logicLabel(item.kind)) : undefined, rich(h('span', {}), item.text))))) : undefined;
       }),
-      empty ? h('p', { class: 'bn-muted' }, 'Yamori has not described the decisions in this step yet.') : undefined,
-      empty ? h('button', { type: 'button', class: 'bn-btn', data: { bins: 'logicTab', tab: 'pseudocode' } }, 'Open execution walkthrough') : undefined),
+      empty && !found ? h('p', { class: 'bn-muted' }, 'Yamori has not described the decisions in this step yet.') : undefined,
+      empty && !found ? h('button', { type: 'button', class: 'bn-btn', data: { bins: 'logicTab', tab: 'pseudocode' } }, 'Open execution walkthrough') : undefined),
       h('aside', { class: 'bn-logic-aside', 'aria-label': 'Settings and related steps' },
         logic.settings?.length ? h('section', { class: 'bn-logic-section' }, h('h3', {}, 'Settings used'),
           logic.settings.map(setting => {
@@ -2530,14 +3113,18 @@ function createBinsView(env) {
     const cached = linesOf(result.pseudocode || '').filter(item => item.text.trim() && !/^\s*(?:##|PURPOSE:)/.test(item.text));
     const purpose = /^\s*PURPOSE:\s*(.*)$/m.exec(result.pseudocode || '')?.[1];
     const summary = result.summary || purpose;
+    // What it holds and reaches (map/logicFor, from the code): its AI calls, models and rules, and
+    // the functions it calls that hold more, each opening here in turn.
+    const inside = logicListEl(result.file, wantLogicFor(result.file, String(reference.name || '').split('.').at(-1), result.line), logicKey(node) + '|' + reference.name, { heading: 'Logic inside', from: true });
     pane.replaceChildren(...[heading,
       jumpButton(result.file, result.line, result.end, range(result.file, result.line, undefined), { class: 'bn-link bn-file', title: result.file }),
       summary ? rich(h('p', { class: 'bn-reference-summary' }), summary) : undefined,
+      inside,
       result.details?.length ? h('ul', { class: 'bn-reference-details' }, result.details.map(item => rich(h('li', {}), item.text))) : undefined,
       cached.length ? h('details', { class: 'bn-reference-walk' }, h('summary', {}, 'Function pseudocode'),
         h('div', {}, cached.map(item => rich(h('div', { class: 'bn-reference-line' }), item.text)))) : undefined,
       result.outdated ? h('p', { class: 'bn-logic-caption' }, 'The saved walkthrough is out of date.') : undefined,
-      !summary && !result.details?.length && !cached.length ? h('p', { class: 'bn-logic-caption' }, 'No saved explanation for this function yet.') : undefined].filter(Boolean));
+      !summary && !result.details?.length && !cached.length && !inside ? h('p', { class: 'bn-logic-caption' }, 'No saved explanation for this function yet.') : undefined].filter(Boolean));
     if (hadFocus) heading.firstChild?.focus?.({ preventScroll: true });
   }
 
@@ -2576,6 +3163,18 @@ function createBinsView(env) {
     sendReferenceRequest(reference, node);
     renderReferencePane();
     // Bring the docked pane into the keyboard focus order without moving the walkthrough.
+    raf(() => { if (ui.reference === reference) ui.sheet?.querySelector?.('#bn-reference-heading')?.focus?.({ preventScroll: true }); });
+  }
+
+  // A call into a function with logic behind it: that function in the Explain pane.
+  function openReferenceName(name) {
+    const node = ui.path.at(-1);
+    if (!isLeaf(node) || !name) return;
+    if ((ui.logicTabs?.get(logicKey(node)) || 'behavior') !== 'pseudocode') showLogicTab('pseudocode', false);
+    const reference = { scope: logicKey(node), kind: 'symbol', name, anchor: 'call:' + name };
+    ui.reference = reference;
+    sendReferenceRequest(reference, node);
+    renderReferencePane();
     raf(() => { if (ui.reference === reference) ui.sheet?.querySelector?.('#bn-reference-heading')?.focus?.({ preventScroll: true }); });
   }
 
@@ -3267,10 +3866,70 @@ function createBinsView(env) {
               : 'Yamori found no traceable values in this step.') : undefined));
   }
 
+  // --- logic at its lines (map/logicFor, read from the code, no AI): AI calls, ML models, rules
+  // and calls into functions that hold more, marked where they happen. Each mark goes on the
+  // pseudocode line whose source lines hold it most closely; it opens what it is.
+  const RULE_WORDS = { choice: 'decides', table: 'table', limit: 'limit', check: 'check', retry: 'retry', parallel: 'at once' };
+  const RULE_TITLES = { choice: 'A choice: which way it goes', table: 'A lookup table: which value it picks', limit: 'A limit or threshold', check: 'A check that stops or rejects', retry: 'Tries again', parallel: 'Runs several at the same time' };
+  function placeMarks(logic, sections) {
+    const spots = [];
+    for (const [sectionIndex, section] of (sections || []).entries()) for (const item of Array.isArray(section.lineMap) ? section.lineMap : []) {
+      const at = item.pseudocodeLine ?? item[0], from = item.startLine ?? item[1], to = item.endLine ?? item[2] ?? from;
+      if (from) spots.push({ key: sectionIndex + ':' + at, from, to: to || from });
+    }
+    const placed = new Map(), loose = [];
+    for (const mark of logic?.marks || []) {
+      const spot = spots.filter(one => one.from <= mark.line && one.to >= mark.line).sort((a, b) => a.to - a.from - (b.to - b.from))[0];
+      if (spot) (placed.get(spot.key) ?? placed.set(spot.key, []).get(spot.key)).push(mark);
+      else loose.push(mark);
+    }
+    return { placed, loose };
+  }
+  const callWords = counts => [counts.ai ? 'asks ' + (counts.models?.[0] || 'AI') + (counts.ai > 1 ? ' (+' + (counts.ai - 1) + ')' : '') : '', counts.ml ? plural(counts.ml, 'ML model') : '', counts.rules ? plural(counts.rules, 'rule') : ''].filter(Boolean).join(', ');
+  const ruleKey = (scope, mark) => scope + '|' + mark.line + '|' + mark.rule;
+  // In a list (compact) the words beside it say the model and the counts; on a line, the mark does.
+  function markPill(mark, scope, { fixed = false, compact = false } = {}) {
+    if (mark.kind === 'ai') return h('button', { type: 'button', class: 'bn-lg-pill ai', data: { bins: 'logicAi', id: mark.id }, title: mark.text + ': see what it is told' }, 'AI', mark.models?.[0] && !compact ? h('span', { class: 'bn-lg-model' }, mark.models[0]) : undefined);
+    if (mark.kind === 'ml') return h('button', { type: 'button', class: 'bn-lg-pill ml', data: { bins: 'logicMl', id: mark.id }, title: mark.text + ': see the model' }, 'ML');
+    if (mark.kind === 'rule') {
+      const word = RULE_WORDS[mark.rule] || 'rule', title = (RULE_TITLES[mark.rule] || 'A rule') + ': ' + mark.text;
+      if (fixed) return h('span', { class: 'bn-lg-pill rule', title }, word);
+      const open = !!ui.ruleOpen?.has(ruleKey(scope, mark));
+      return h('button', { type: 'button', class: 'bn-lg-pill rule', data: { bins: 'logicRule', at: ruleKey(scope, mark) }, 'aria-expanded': String(open), title }, word);
+    }
+    return h('button', { type: 'button', class: 'bn-lg-pill call' + (mark.counts?.ai ? ' to-ai' : mark.counts?.ml ? ' to-ml' : ''), data: { bins: 'logicCall', name: mark.symbol }, title: mark.symbol + ' ' + callWords(mark.counts || {}) + ': see what it does' },
+      '→ ' + (mark.counts?.ai ? 'AI' : mark.counts?.ml ? 'ML' : compact ? 'rules' : plural(mark.counts?.rules || 0, 'rule')));
+  }
+  // A rule in words: what it decides on, and each case.
+  function ruleWords(mark) {
+    const head = mark.cases?.length && mark.text.includes(': ') ? mark.text.slice(0, mark.text.indexOf(': ')) : mark.text;
+    return [h('span', { class: 'bn-lg-text' }, head), mark.cases?.length ? h('ul', { class: 'bn-lg-cases' }, mark.cases.map(one => h('li', {}, h('span', { class: 'bn-lg-when' }, one.when), h('span', { 'aria-hidden': 'true' }, ' → '), h('b', {}, one.outcome)))) : undefined];
+  }
+  function ruleBox(mark, file) {
+    return h('div', { class: 'bn-lg-rule-box', role: 'note' }, markPill(mark, '', { fixed: true }), ...ruleWords(mark),
+      jumpButton(file, mark.line, mark.end, 'Line ' + mark.line + (mark.end && mark.end !== mark.line ? '–' + mark.end : ''), { class: 'bn-link bn-file', title: 'Open in the editor' }));
+  }
+  // Everything a function holds, in the order of its lines: the Rules tab and the Explain pane.
+  function logicListEl(file, logic, scope, { heading = 'In the code', reading = !!data.logic, from } = {}) {
+    if (!logic) return reading ? h('p', { class: 'bn-muted bn-lg-reading', role: 'status' }, 'Reading its logic…') : undefined;
+    if (!logic.marks?.length) return undefined;
+    const counts = { ai: 0, ml: 0, rule: 0, call: 0 };
+    for (const mark of logic.marks) counts[mark.kind]++;
+    const sum = [counts.ai ? plural(counts.ai, 'AI call') : '', counts.ml ? plural(counts.ml, 'ML model') : '', counts.rule ? plural(counts.rule, 'rule') : '', counts.call ? plural(counts.call, 'call') + ' into more' : ''].filter(Boolean).join(' · ');
+    return h('section', { class: 'bn-logic-section bn-lg-found' },
+      h('h3', {}, heading, h('span', { class: 'bn-lg-sum' }, sum),
+        from && logic.key ? h('button', { type: 'button', class: 'bn-link bn-pr-open', data: { bins: 'processOpen', key: logic.key }, title: 'Everything it does in the order it runs, as deep as it goes: prompts, AI calls, rules, files' }, 'Whole process →') : undefined),
+      h('ul', { class: 'bn-lg-list' }, logic.marks.map(mark => h('li', { class: 'bn-lg-row k-' + mark.kind },
+        markPill(mark, scope, { fixed: true, compact: true }),
+        h('div', { class: 'bn-lg-body' }, mark.kind === 'rule' ? ruleWords(mark) : h('span', { class: 'bn-lg-text' }, mark.kind === 'call' ? [h('code', {}, mark.symbol), ' ', callWords(mark.counts || {})] : mark.text)),
+        jumpButton(file, mark.line, mark.end, String(mark.line), { class: 'bn-link bn-lg-line', title: 'Open line ' + mark.line + ' in the editor' })))),
+      h('p', { class: 'bn-logic-caption' }, 'Read from the code, no AI. Choices, lookup tables, limits, checks, retries and runs at the same time count as rules.'));
+  }
   function sheetEl(frame) {
     const node = frame.node, payload = data.step[stepKey(node)];
     const stageName = stagesOf(node.part).find(item => item.stage === node.stage)?.title || '';
     const scope = logicKey(node), savedTab = ui.logicTabs?.get(scope);
+    const logicHere = wantLogicFor(node.file, payload?.symbol || node.symbol, node.lines?.[0]);
     const flow = ui.valueFlow?.scope === scope ? ui.valueFlow : undefined;
     const activeTab = savedTab && (savedTab !== 'value' || flow) ? savedTab : 'behavior';
     const head = h('div', { class: 'bn-sheet-head', data: { drag: 'sheet' } },
@@ -3283,7 +3942,9 @@ function createBinsView(env) {
       data.parts?.canRemember ? h('button', { type: 'button', class: 'bn-link bn-learning-mark', data: { bins: 'learningMark' },
         'aria-pressed': String(understoodHere(trailPlace())), title: 'Save or remove your understanding of this step in Your learning trail' },
         understoodHere(trailPlace()) ? 'Marked understood' : 'I understand this') : undefined,
-      describeTools(node, frame.item || node));
+      describeTools(node, frame.item || node),
+      data.logic?.steps?.[node.file + '#' + (payload?.symbol || node.symbol)] ? h('button', { type: 'button', class: 'bn-btn sm bn-pr-sheet', data: { bins: 'processOpen', file: node.file, symbol: payload?.symbol || node.symbol, line: node.lines?.[0] || '' },
+        title: 'Everything this step does in the order it runs, as deep as it goes: prompts, AI calls, rules, files' }, 'Whole process') : undefined);
     const doc_ = h('div', { id: 'bn-step-pseudocode', class: 'bn-logic-content bn-doc', hidden: activeTab !== 'pseudocode', data: { wheel: 'own' }, tabindex: '0', 'aria-label': 'Pseudocode of ' + node.title });
     const changes = h('div', { id: 'bn-step-changes', class: 'bn-logic-content', hidden: activeTab !== 'changes', data: { wheel: 'own' }, tabindex: '0', 'aria-label': 'Changes to ' + node.title });
     const requestPanel = logicRequestEl(node);
@@ -3317,9 +3978,14 @@ function createBinsView(env) {
       const mention = (name, called) => {
         if (!/^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*$/.test(name)) return undefined;
         if (!called && !referenceNames.has(name) && !(name.includes('.') && referenceNames.has(name.split('.').at(-1)))) return undefined;
-        return h('button', { type: 'button', class: 'bn-reference-name', title: 'Explain ' + name, 'aria-label': 'Explain ' + name, 'aria-controls': 'bn-function-reference', 'aria-pressed': 'false',
-          data: { bins: 'referenceOpen', name, anchor: ++referenceOrder } }, name);
+        // A function with logic behind it says so: a dot for each kind (AI, ML, rules).
+        const behind = logicHere?.names?.[name] || logicHere?.names?.[name.split('.').at(-1)];
+        const words = behind ? callWords(behind.counts) : '';
+        return h('button', { type: 'button', class: 'bn-reference-name' + (behind ? ' has-logic' : ''), title: 'Explain ' + name + (words ? ' · ' + words : ''), 'aria-label': 'Explain ' + name + (words ? ', ' + words : ''), 'aria-controls': 'bn-function-reference', 'aria-pressed': 'false',
+          data: { bins: 'referenceOpen', name, anchor: ++referenceOrder } }, name,
+          behind ? h('span', { class: 'bn-lg-dots', 'aria-hidden': 'true' }, behind.counts.ai ? h('i', { class: 'ai' }) : undefined, behind.counts.ml ? h('i', { class: 'ml' }) : undefined, behind.counts.rules ? h('i', { class: 'rule' }) : undefined) : undefined);
       };
+      const { placed } = placeMarks(logicHere, payload.sections);
       // The branch being compared: its edited blocks and lines (line numbers hold when it is
       // the branch checked out; another branch is matched by function name only).
       const onBranch = data.branch?.files ? branchFile(node.file) : undefined, sameLines = !!data.branch?.working;
@@ -3351,8 +4017,15 @@ function createBinsView(env) {
               'aria-label': 'Show source · ' + label, 'aria-controls': 'bn-function-reference', 'aria-pressed': 'false' }, kind === 'note' ? '·' : String(++number))
               : h('span', { class: 'bn-num', 'aria-hidden': 'true' }));
           rich(row, line, kind === 'note' ? undefined : mention);
+          const marksHere = placed.get(sectionIndex + ':' + (index + 1)) || [];
+          if (marksHere.length) {
+            const shown = marksHere.slice(0, 4), more = marksHere.slice(4);
+            row.append(h('span', { class: 'bn-lg-marks' }, shown.map(mark => markPill(mark, scope)),
+              more.length ? h('span', { class: 'bn-lg-pill more', title: more.map(mark => mark.text).join('\n') }, '+' + more.length) : undefined));
+          }
           if (reveal) { row.classList.add('bn-reveal'); row.style.animationDelay = Math.min(1400, order++ * 35) + 'ms'; }
           block.append(row);
+          for (const mark of marksHere) if (mark.kind === 'rule' && ui.ruleOpen?.has(ruleKey(scope, mark))) block.append(ruleBox(mark, node.file));
         });
         doc_.append(block);
       }
@@ -3366,7 +4039,7 @@ function createBinsView(env) {
     const tabs = h('div', { class: 'bn-logic-tabs', role: 'group', 'aria-label': 'Step view' }, tabOptions.map(([tab, label]) =>
       h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'logicTab', tab }, 'aria-controls': 'bn-step-' + tab, 'aria-pressed': String(tab === activeTab) },
         label, tab === 'changes' && touching.length + planHere.length ? h('span', { class: 'bn-logic-count' }, String(touching.length + planHere.length)) : undefined)));
-    const behavior = h('div', { id: 'bn-step-behavior', class: 'bn-logic-content', data: { wheel: 'own' }, hidden: activeTab !== 'behavior', tabindex: '0', 'aria-label': 'Rules for ' + node.title }, behaviorEl(node, payload));
+    const behavior = h('div', { id: 'bn-step-behavior', class: 'bn-logic-content', data: { wheel: 'own' }, hidden: activeTab !== 'behavior', tabindex: '0', 'aria-label': 'Rules for ' + node.title }, behaviorEl(node, payload, logicHere));
     const split = h('div', { class: 'bn-pseudocode-split', hidden: activeTab !== 'pseudocode' }, doc_,
       h('aside', { id: 'bn-function-reference', class: 'bn-function-pane', 'aria-label': 'Function details', data: { wheel: 'own' }, hidden: true }));
     const sheet = h('div', { class: ['bn-bin', 'bn-sheet', 'bn-logic-sheet', touching.length ? 'pending' : '', writing ? 'describing' : ''].filter(Boolean).join(' '), role: 'region', 'aria-label': 'Step details for ' + node.title, data: { container: node.key, logickey: scope } }, head, tabs, behavior, split, value, changes);
@@ -3682,8 +4355,11 @@ function createBinsView(env) {
     return 'M' + x1 + ',' + y1 + ' C' + (x1 - dx) + ',' + y1 + ' ' + (x2 + dx) + ',' + y2 + ' ' + x2 + ',' + y2;
   }
   function drawLinks() {
+    // The timeline's beams point at bins on screen: they follow when the bins move.
+    ui.beams?.();
     linkLayer.replaceChildren(defs);
     markFlow();
+    markAi();
     if (!links() || !ui.frame) return;
     if (!ui.path.length) { drawWired(); return; }
     const layout = ui.frame.frame.layout;
@@ -4105,6 +4781,7 @@ function createBinsView(env) {
   }
   function onView(k) {
     zoomLevel.textContent = Math.round(k * 100) + '%';
+    ui.beams?.();
     cull();
     placeFileCard();
     placeNote();
@@ -4537,7 +5214,7 @@ function createBinsView(env) {
   let searchTimer, searchReq = 0, flowReq = 0, processReq = 0;
   function runSearch(q) {
     ui.search.q = q;
-    if (!q.trim()) { ui.search.hits = []; ui.search.steps = []; ui.search.at = 0; showResults(); return; }
+    if (!q.trim()) { ui.search.hits = []; ui.search.steps = []; ui.search.at = 0; syncAiSearch(); showResults(); return; }
     const words = q.toLowerCase().split(/\s+/).filter(Boolean), matches = text => words.every(word => String(text || '').toLowerCase().includes(word));
     const local = [];
     for (const job of jobsOf()) {
@@ -4553,6 +5230,7 @@ function createBinsView(env) {
     // The path this runs along, across parts (a Process result at the top).
     ui.search.flow = undefined;
     if (q.trim().length >= 3) { flowReq = ++seq; send('map/flow', { req: flowReq, q: q.slice(0, 200) }); }
+    syncAiSearch();
     showResults();
   }
   // The path of bins down to a step hit: its job, stage, the steps it sits inside, itself.
@@ -4568,7 +5246,12 @@ function createBinsView(env) {
     const flow = ui.search.flow, q = ui.search.q.trim();
     const saved = q ? (ui.search.processes || []).map(item => ({ kind: 'process', title: item.name, where: 'Named by AI · ' + plural(item.stops, 'stop') + (item.ai ? ' · ' + plural(item.ai, 'AI call') : ''), keys: [], processId: item.id })) : [];
     const process = [...saved, ...(q && flow?.hops?.length ? [{ kind: 'process', title: 'How “' + q + '” runs: ' + flowChain(flow), where: plural(flow.hops.length, 'stop') + (flow.ai ? ' · ' + plural(flow.ai, 'AI call') : ''), keys: [], flow }] : [])];
-    const hits = ui.search.q.trim() ? [...process, ...(ui.search.local || []), ...(ui.search.steps || []), ...(ui.search.changes || [])] : [];
+    // AI calls and models the list beside the map already shows are not repeated here.
+    const aiRows = ui.ai.open && ui.ai.fromSearch ? [] : aiHits(ui.search.q.trim());
+    // A function's name: its whole process, from the code.
+    const traces = traceHits(q);
+    // A function named exactly leads; the rest follow the processes the AI named.
+    const hits = ui.search.q.trim() ? [...traces.filter(hit => hit.exact), ...process, ...traces.filter(hit => !hit.exact), ...aiRows, ...(ui.search.local || []), ...(ui.search.steps || []), ...(ui.search.changes || [])] : [];
     ui.search.hits = hits;
     ui.search.at = Math.min(ui.search.at, Math.max(0, hits.length - 1));
     // Every bin on a hit's way down counts it.
@@ -4593,7 +5276,7 @@ function createBinsView(env) {
     else search.setAttribute('aria-activedescendant', 'bn-map-result-' + ui.search.at);
     searchKey.hidden = !!search.value;
     results.replaceChildren(...hits.map((hit, index) => h('button', { id: 'bn-map-result-' + index, type: 'button', role: 'option', tabindex: '-1', class: 'bn-result' + (index === ui.search.at ? ' on' : ''), 'aria-selected': String(index === ui.search.at), data: { bins: 'hit', index } },
-      h('span', { class: 'bn-kicker' }, hit.kind === 'process' ? 'Process' : hit.kind === 'job' ? 'Job' : hit.kind === 'stage' ? 'Stage' : hit.kind === 'change' ? 'Change' : 'Step'), h('span', { class: 'bn-result-title' }, hit.title), h('span', { class: 'bn-result-where' }, hit.where))));
+      h('span', { class: 'bn-kicker' }, hit.kind === 'trace' || hit.kind === 'process' ? 'Process' : hit.kind === 'ai' ? 'AI call' : hit.kind === 'ml' ? 'Model' : hit.kind === 'aiPanel' ? 'AI & models' : hit.kind === 'job' ? 'Job' : hit.kind === 'stage' ? 'Stage' : hit.kind === 'change' ? 'Change' : 'Step'), h('span', { class: 'bn-result-title' }, hit.title), h('span', { class: 'bn-result-where' }, hit.where))));
     if (!results.hidden) results.children[ui.search.at]?.scrollIntoView?.({ block: 'nearest' });
     patch(true);
   }
@@ -4603,9 +5286,26 @@ function createBinsView(env) {
     ui.search.at = index; ui.search.closed = true;
     showResults();
     if (hit.kind === 'change') { timelineView.go(hit.sha); announce('The map as it was after: ' + hit.title); return; }
+    if (hit.kind === 'aiPanel') { if (!ui.ai.open) openAi({ fromSearch: true }); return; }
+    if (hit.kind === 'trace') { openProcess({ file: hit.file, symbol: hit.symbol }); return; }
+    if (hit.kind === 'ai' || hit.kind === 'ml') { if (!ui.ai.open) openAi({ fromSearch: true }); openAiCard(hit.kind, hit.id); announce('Going to ' + hit.title); await goPath(hit.keys); return; }
     if (hit.kind === 'process') { if (hit.processId) { processReq = ++seq; send('map/flow', { req: processReq, q: ui.search.q.trim(), process: hit.processId }); } else await openFlow(hit.flow); return; }
     announce('Going to ' + hit.title);
     await goPath(hit.keys);
+  }
+  // Steps whose function name fits the words (make_report, "make report"), with AI calls or models
+  // first: each opens its whole process.
+  function traceHits(q) {
+    const words = String(q || '').toLowerCase().replace(/[_.-]+/g, ' ').split(/\s+/).filter(Boolean);
+    if (!data.logic?.steps || !words.length || words.join('').length < 4 || RULE_SEARCH.test(words.join(' '))) return [];
+    const found = [];
+    for (const [ref, counts] of Object.entries(data.logic.steps)) {
+      const at = ref.lastIndexOf('#'), file = ref.slice(0, at), symbol = ref.slice(at + 1);
+      const name = symbol.toLowerCase().replace(/[_.-]+/g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2');
+      if (!words.every(word => name.includes(word))) continue;
+      found.push({ kind: 'trace', title: 'How ' + symbol + ' works, step by step', where: callWords(counts) + ' · ' + file.split('/').pop(), keys: [], file, symbol, exact: name === words.join(' '), rank: (name === words.join(' ') ? 0 : 2) - (counts.ai || counts.ml ? 1 : 0) });
+    }
+    return found.sort((a, b) => a.rank - b.rank).slice(0, 3);
   }
   // The search box's menu: what used to be tabs, two clicks away at most.
   const MENU = [['list', 'The map as a list', 'Every job, stage and step (L)'], ['health', 'Map health', 'How reliable the map is'], ['suggestions', 'Suggestions', 'A path through this part']];
@@ -5110,7 +5810,7 @@ function createBinsView(env) {
   // Compare's side panel docks like the agents' panel: the canvas ends where it starts and the
   // map fits the space left, so no bin hides behind it.
   function dockBranch() {
-    const wrap = branchPanel.parentNode, show = !branchPanel.hidden || !assetPanel.hidden || !flowPanel.hidden;
+    const wrap = branchPanel.parentNode, show = !branchPanel.hidden || !assetPanel.hidden || !flowPanel.hidden || !aiPanel.hidden;
     if (!wrap?.classList || wrap.classList.contains('bn-br-docked') === show) return;
     wrap.classList.toggle('bn-br-docked', show);
     setTimeout(() => canvas.onFit?.(), 160);
@@ -5300,6 +6000,22 @@ function createBinsView(env) {
       else if (what === 'flowGo') void goPath(JSON.parse(target.dataset.path || '[]'));
       else if (what === 'flowAlt') { if (ui.flow) { ui.flow.req = ++seq; ui.flow.focus = { part: target.dataset.part, stage: target.dataset.stage }; ui.flow.storyReq = undefined; ui.flow.storyStatus = undefined; send('map/flow', { req: ui.flow.req, q: ui.flow.flow.q, focusPart: target.dataset.part, focusStage: target.dataset.stage }); drawFlow(); } }
       else if (what === 'assetClose') closeAsset(true);
+      else if (what === 'aiPanel') openAi();
+      else if (what === 'aiClose') closeAi({ focus: true });
+      else if (what === 'aiFor') openAiFor({ part: target.dataset.part, ...(target.dataset.stage ? { stage: target.dataset.stage } : {}), ...(target.dataset.step ? { step: target.dataset.step, title: target.dataset.name || '' } : {}) });
+      else if (what === 'aiScopeClear') { ui.ai.scope = undefined; drawAiList(); }
+      else if (what === 'aiGo') { openAiCard(target.dataset.kind || 'ai', target.dataset.id); void goPath(JSON.parse(target.dataset.path || '[]')); }
+      else if (what === 'aiBack') aiBack();
+      else if (what === 'processOpen') openProcess({ ...(target.dataset.id ? { id: target.dataset.id } : {}), ...(target.dataset.key ? { key: target.dataset.key } : {}), ...(target.dataset.file ? { file: target.dataset.file, symbol: target.dataset.symbol, ...(Number(target.dataset.line) ? { line: Number(target.dataset.line) } : {}) } : {}) });
+      else if (what === 'processRoot') openProcess({ key: target.dataset.key });
+      else if (what === 'processCite') showProcessStep(target.dataset.id);
+      else if (what === 'processToggle' || what === 'processRules') { const state = ui.ai.process, key = target.dataset.id || target.dataset.run, set = what === 'processToggle' ? state?.open : state?.runs; if (set) { if (set.has(key)) set.delete(key); else set.add(key); drawAi(); } }
+      else if (what === 'processAll') { const state = ui.ai.process; if (state?.result?.process) { state.open = new Set(target.dataset.on ? processCalls(state.result.process.steps).filter(one => one.step.steps).map(one => one.id) : []); drawAi(); } }
+      else if (what === 'logicAi' || what === 'logicMl') { if (!ui.ai.open) openAi(); openAiCard(what === 'logicMl' ? 'ml' : 'ai', target.dataset.id); }
+      else if (what === 'logicRule') { const at = target.dataset.at; ui.ruleOpen ||= new Set(); if (ui.ruleOpen.has(at)) ui.ruleOpen.delete(at); else ui.ruleOpen.add(at); draw(); }
+      else if (what === 'logicCall') openReferenceName(target.dataset.name);
+      else if (what === 'aiCite') { const piece = Number(target.dataset.piece); if (ui.ai.card) { ui.ai.card.more.add('p' + piece); drawAi(); const node = aiPanel.querySelector?.('#bn-ai-piece-' + piece); node?.scrollIntoView?.({ block: 'start' }); node?.classList?.add('flash'); setTimeout(() => node?.classList?.remove('flash'), 1600); } }
+      else if (what === 'aiMore') { const key = target.dataset.key; if (ui.ai.card) { if (ui.ai.card.more.has(key)) ui.ai.card.more.delete(key); else ui.ai.card.more.add(key); drawAi(); } }
       else if (what === 'assetEditor') { if (ui.asset) { ui.asset.openReq = ++seq; ui.asset.message = 'Opening the editor…'; send('map/asset', { req: ui.asset.openReq, file: ui.asset.file, open: true }); drawAsset(); } }
       else if (what === 'referenceOpen' || what === 'sourceOpen') openReference(target);
       else if (what === 'referenceClose') closeReference();
@@ -5587,6 +6303,7 @@ function createBinsView(env) {
     if (asks.open && event.key === 'Escape') { event.preventDefault?.(); setAsksOpen(false); askPill.focus?.(); return; }
     if (ui.asset && event.key === 'Escape' && !event.target?.closest?.('.bn-search')) { event.preventDefault?.(); closeAsset(true); return; }
     if (ui.flow && event.key === 'Escape' && !event.target?.closest?.('.bn-search')) { event.preventDefault?.(); closeFlow(true); return; }
+    if (ui.ai.open && event.key === 'Escape' && !event.target?.closest?.('.bn-search')) { event.preventDefault?.(); if (ui.ai.card) closeAiCard(); else closeAi({ focus: true }); return; }
     if (ui.fileOpen && event.key === 'Escape') { event.preventDefault?.(); const id = ui.fileOpen; closeFile(); (world.children ? [...world.children] : []).find(node => node.dataset?.id === id)?.focus?.({ preventScroll: true }); return; }
     if (legend.open && event.key === 'Escape') { event.preventDefault?.(); legend.open = false; legend.querySelector?.('summary')?.focus?.(); return; }
     if (ui.health && event.key === 'Escape') { event.preventDefault?.(); toggleHealth(false); return; }
@@ -5999,6 +6716,74 @@ function createBinsView(env) {
         if (ui.flow && message.req === ui.flow.req) { ui.flow.req = undefined; if (message.flow) { ui.flow.flow = message.flow; askStory(); } drawFlow(); drawLinks(); }
         return;
       }
+      if (kind === 'aiCall' || kind === 'mlModel') {
+        if (!ui.ai.card || message.req !== ui.ai.card.req) return;
+        ui.ai.card.result = message;
+        if (message.missing) { modelsRev = undefined; askModels(); }
+        // A call's short summary: cached ones come with the card; otherwise the AI CLI is asked.
+        if (kind === 'aiCall' && message.card?.pieceList?.length && !message.card.summary) {
+          ui.ai.card.summaryReq = ++seq;
+          ui.ai.card.summaryStatus = 'asking';
+          send('map/aiSummary', { req: ui.ai.card.summaryReq, id: message.card.id });
+        }
+        drawAi();
+        return;
+      }
+      if (kind === 'aiSummary') {
+        const card = ui.ai.card;
+        if (!card || message.req !== card.summaryReq) return;
+        card.summaryReq = undefined;
+        if (message.points && card.result?.card) card.result.card.summary = message.points;
+        card.summaryStatus = message.points || message.status === 'none' ? undefined : message.status;
+        drawAi();
+        return;
+      }
+      if (kind === 'process') {
+        const state = ui.ai.process;
+        if (!state || message.req !== state.req) return;
+        state.result = message;
+        // The calls that lead to an AI call or a model open by themselves, three deep; a small process opens whole.
+        const calls = processCalls(message.process?.steps);
+        const small = (message.process?.size || 0) <= 40;
+        state.open = new Set(calls.filter(one => one.step.steps && (small || ((one.step.counts?.ai || one.step.counts?.ml) && one.depth <= 3))).map(one => one.id));
+        // Its account and the words for its unnamed functions: saved ones come with it; otherwise the AI CLI is asked.
+        if (message.story) state.story = message.story;
+        else if ((message.process?.size || 0) >= 3) { state.storyReq = ++seq; state.storyStatus = 'asking'; send('map/processStory', { req: state.storyReq, ...state.root }); }
+        drawAi();
+        return;
+      }
+      if (kind === 'processStory') {
+        const state = [...(ui.ai.trail || []).map(one => one.process), ui.ai.process].find(one => one?.storyReq === message.req);
+        if (!state) return;
+        state.storyReq = undefined;
+        if (message.story) state.story = message.story;
+        state.storyStatus = message.story || message.status === 'none' ? undefined : message.status;
+        if (state === ui.ai.process) drawAi();
+        return;
+      }
+      if (kind === 'logic') {
+        if (message.req !== logicReq) return;
+        data.logic = { parts: message.parts || {}, stages: message.stages || {}, steps: message.steps || {}, total: message.total };
+        drawAi();
+        draw();
+        return;
+      }
+      if (kind === 'logicFor') {
+        const key = logicForReqs.get(message.req);
+        if (!key) return;
+        logicForReqs.delete(message.req);
+        data.logicFor[key] = { rev: message.rev, asked: data.logicFor[key]?.asked, result: { key: message.key, marks: message.marks || [], names: message.names || {} } };
+        if (!editing()) draw();
+        return;
+      }
+      if (kind === 'models') {
+        if (message.req !== modelsReq) return;
+        data.models = { ai: message.ai || [], ml: message.ml || [], saved: message.saved || [] };
+        drawAi();
+        draw();
+        syncAiSearch();
+        return;
+      }
       if (kind === 'flowStory') {
         if (!ui.flow || message.req !== ui.flow.storyReq) return;
         ui.flow.storyReq = undefined;
@@ -6153,7 +6938,7 @@ function createBinsView(env) {
       else if (kind === 'assets' && message.part) { data.assets[message.part] = message; if (!editing() && ui.path.at(-1)?.part === message.part) draw(); return; }
       else if (kind === 'change' && message.item && data.changes[message.part]) data.changes[message.part] = { ...data.changes[message.part], items: data.changes[message.part].items.map(item => item.id === message.item.id ? message.item : item) };
       else return;
-      if (kind === 'parts') noticeChanges();
+      if (kind === 'parts') { noticeChanges(); askModels(); askLogic(); }
       drawList();
       if (kind === 'system' && message.part && ui.path.some(node => node.part === message.part)) want('steps', { part: message.part });
       if (kind === 'system' && ui.reviewNext === message.part && ui.path.at(-1)?.part === message.part) { ui.reviewNext = undefined; draw(); void review(ui.path.at(-1).key); return; }

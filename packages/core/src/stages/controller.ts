@@ -44,6 +44,12 @@ import { estimateTokens } from '../shared/tokens.ts';
 import { ValueFlow } from './value-flow.ts';
 import { Connections } from './connections.ts';
 import { computeWiring, wiringKey, type Wiring } from './wiring.ts';
+import { aiCallCard, mlModelCard } from './ai-cards.ts';
+import { aiIndex } from './ai-index.ts';
+import { aiSummary, cachedSummary } from './ai-summaries.ts';
+import { logicFor, logicIndex } from './logic-index.ts';
+import { processFor } from './process.ts';
+import { cachedStory as cachedProcessStory, processStory } from './process-story.ts';
 import { flowAlong, flowFor } from './flow.ts';
 import { cachedStory, matchProcesses, pathStory, type Process, projectProcesses, savedProcesses } from './processes.ts';
 import { cachedWalkthrough, parseWalkthrough, validateQuickWalkthrough, walkthroughSchema, walkthroughTask } from './walkthrough.ts';
@@ -802,6 +808,76 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
           reply({ q, ...(story ? { status: 'written', story } : { status: trusted() ? 'failed' : 'untrusted' }) });
           return;
         }
+        // Every AI call and ML model, by part and stage (ai-index.ts, no model): the "AI & models"
+        // panel, the marks on the bins and the search's AI group.
+        case 'models': {
+          const wiring = await wiringFor(item, db, graph);
+          reply({ rev: db.rev(), ...aiIndex(db, wiring) });
+          return;
+        }
+        // Where logic sits (logic-index.ts, no model): AI calls, ML models and decisions for each
+        // part, stage and step, with what their functions reach.
+        case 'logic': {
+          const wiring = await wiringFor(item, db, graph);
+          reply({ rev: db.rev(), ...logicIndex(db, wiring) });
+          return;
+        }
+        // One step's marks line by line, and the logic behind each function it calls.
+        case 'logicFor': {
+          const wiring = await wiringFor(item, db, graph);
+          const line = Number(value.line);
+          reply({ rev: db.rev(), file: String(value.file || ''), symbol: String(value.symbol || ''), ...logicFor(wiring, String(value.file || ''), String(value.symbol || ''), Number.isFinite(line) && line > 0 ? line : undefined) });
+          return;
+        }
+        // A whole process (process.ts, no model): what starts it, then each read, rule, AI call
+        // with what it is told, ML model, call into more and write, in the order of the code.
+        case 'process': {
+          const found = await processOf(item, db, graph, value);
+          const story = found ? cachedProcessStory(item.root, found) : undefined;
+          reply({ rev: db.rev(), ...(found ? { process: found, ...(story ? { story } : {}) } : { missing: true }) });
+          return;
+        }
+        // A process told in a few sentences, and plain words for its unnamed functions, by the
+        // cheap model (process-story.ts): asked once per outline, only in a trusted folder.
+        case 'processStory': {
+          const found = await processOf(item, db, graph, value);
+          if (!found || found.size < 3) { reply({ status: 'none' }); return; }
+          const story = await processStory({ root: item.root, process: found, ...(trusted() ? { ask: cheapAsk } : {}) });
+          reply(story ? { status: 'written', story } : { status: trusted() ? 'failed' : 'untrusted' });
+          return;
+        }
+        // One AI call's card (ai-cards.ts, no model): what it is told as text, who calls it, the
+        // files pasted in, the newest prompt its program saved. Read from the files now.
+        case 'aiCall': {
+          const id = String(value.id || '');
+          const wiring = await wiringFor(item, db, graph);
+          const files = () => { if (!item.wiringFiles || Date.now() - item.wiringFiles.at > 5000) item.wiringFiles = { at: Date.now(), files: listProjectFiles(item.root, { skip: [...EXCLUDED_DIRS, PROJECT_DIR] }) }; return item.wiringFiles.files; };
+          const card = aiCallCard({ db, wiring, id, readText: (file: string) => textOf(item, file), defsOf: (file: string) => graph?.files?.[file]?.defs || [], root: item.root, files });
+          const summary = card ? cachedSummary(item.root, card) : undefined;
+          reply({ id, rev: db.rev(), ...(card ? { card: { ...card, ...(summary ? { summary } : {}) } } : { missing: true }) });
+          return;
+        }
+        // A short summary of what a call is told, by the cheap model (ai-summaries.ts): asked
+        // when its card opens, only in a trusted folder; the same instructions never twice.
+        case 'aiSummary': {
+          const id = String(value.id || '');
+          const wiring = await wiringFor(item, db, graph);
+          const files = () => { if (!item.wiringFiles || Date.now() - item.wiringFiles.at > 5000) item.wiringFiles = { at: Date.now(), files: listProjectFiles(item.root, { skip: [...EXCLUDED_DIRS, PROJECT_DIR] }) }; return item.wiringFiles.files; };
+          const card = aiCallCard({ db, wiring, id, readText: (file: string) => textOf(item, file), defsOf: (file: string) => graph?.files?.[file]?.defs || [], root: item.root, files });
+          if (!card?.pieceList.length) { reply({ id, status: 'none' }); return; }
+          const points = await aiSummary({ root: item.root, card, ...(trusted() ? { ask: cheapAsk } : {}) });
+          reply({ id, ...(points ? { status: 'written', points } : { status: trusted() ? 'failed' : 'untrusted' }) });
+          return;
+        }
+        // One ML model's card: what it is made of (the class reading Inside uses), its weights,
+        // where it is trained and asked, each with its line of code.
+        case 'mlModel': {
+          const id = String(value.id || '');
+          const wiring = await wiringFor(item, db, graph);
+          const card = await mlModelCard({ db, wiring, id, readText: (file: string) => textOf(item, file), layersOf: async (file: string, name: string) => (await classLayersFor(item, [file])).layers?.[file + '#' + name] });
+          reply({ id, rev: db.rev(), ...(card ? { card } : { missing: true }) });
+          return;
+        }
         // One project file to read in the map (an asset's Markdown, a prompt, a config file),
         // or to open in the editor. Text only, up to 256 KB.
         case 'asset': {
@@ -1110,6 +1186,15 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
   // How the project's programs call each other and which files they share (wiring.ts, no
   // AI). Made again only when code, config, assets or parts change; kept in the map's
   // meta so the editor, the browser map and agents' servers share one copy.
+
+  // The process a request names: a function's key, an AI call, or a step's file, name and line.
+  async function processOf(item: any, db: any, graph: any, value: any) {
+    const wiring = await wiringFor(item, db, graph);
+    const line = Number(value.line);
+    const files = () => { if (!item.wiringFiles || Date.now() - item.wiringFiles.at > 5000) item.wiringFiles = { at: Date.now(), files: listProjectFiles(item.root, { skip: [...EXCLUDED_DIRS, PROJECT_DIR] }) }; return item.wiringFiles.files; };
+    return processFor({ db, wiring, root: item.root, readText: (file: string) => textOf(item, file), files, whatOf: (file: string, symbol: string) => db.functionWhat?.(file, symbol) },
+      { ...(value.key ? { key: String(value.key) } : {}), ...(value.id ? { id: String(value.id) } : {}), ...(value.file ? { file: String(value.file), symbol: String(value.symbol || '') } : {}), ...(Number.isFinite(line) && line > 0 ? { line } : {}) });
+  }
   async function wiringFor(item: any, db: any, graph: any): Promise<Wiring | undefined> {
     // Not before the project's code is read: a wiring of no files would only be thrown away.
     if (!db || !graph?.files || !Object.keys(graph.files).length) return undefined;

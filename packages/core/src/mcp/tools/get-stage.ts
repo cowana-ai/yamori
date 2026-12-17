@@ -1,5 +1,5 @@
 import * as z from 'zod/v4';
-import { aiLine, capped } from '../../stages/wiring-facts.ts';
+import { aiLine, capped, logicLine, logicSum } from '../../stages/wiring-facts.ts';
 import type { StageView } from '../../types.ts';
 import { BUDGETS, CAPS, clip, fit, less } from '../budgets.ts';
 import { defineTool, STAGE, WORKFLOW } from '../tool.ts';
@@ -50,6 +50,8 @@ export const getStage = defineTool({
         reads: z.array(z.string()).optional(),
         writes: z.array(z.string()).optional(),
         ai: z.array(z.string()).optional(),
+        // Each step's AI calls, rules and calls on the way to a model, from the code.
+        logic: z.array(z.string()).optional(),
       })
       .optional(),
     needsUpdate: z.boolean().optional(),
@@ -122,5 +124,16 @@ const wiringOf = (wiring: NonNullable<StageView['wiring']>, full: boolean) => {
       wiring.ai.map((call) => aiLine(call, { brief: !full })),
       limit,
     ),
+    // Brief: one line of counts (steps come first); full: each step's AI calls and rules.
+    ...(full && wiring.logic?.length
+      ? {
+          logic: capped(
+            wiring.logic.map((step) => logicLine(step)),
+            CAPS.logicFull,
+          ),
+        }
+      : !full && wiring.logicCounts && (wiring.logicCounts.ai || wiring.logicCounts.ml || wiring.logicCounts.rules)
+        ? { logic: [logicSum(wiring.logicCounts)] }
+        : {}),
   };
 };

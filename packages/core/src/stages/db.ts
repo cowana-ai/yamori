@@ -530,6 +530,10 @@ class StageDb { declare stepCodeReady: boolean; declare stepCodeText_: boolean; 
   }
 
   // --- what each function does, keyed by its code: reused until the code changes ---
+  // The newest plain words saved for a function, whatever version of its code they were written for.
+  functionWhat(file: string, symbol: string): string | undefined {
+    return this.get("SELECT what FROM function_notes WHERE file = ? AND symbol = ? AND what IS NOT NULL AND what <> '' ORDER BY at DESC LIMIT 1", file, symbol)?.what || undefined;
+  }
   functionNote(file: any, symbol: any, hash: any) {
     const row = this.get('SELECT what, details FROM function_notes WHERE file = ? AND symbol = ? AND hash = ?', file, symbol, hash);
     return row && { what: row.what, details: behaviors(safeJson(row.details, [])) };

@@ -101,6 +101,13 @@ const REQUESTS = [
   { message: { type: 'map/parts', req: 91 }, answers: ['map/parts'] },
   { message: { type: 'map/asset', req: 92, file: 'main.py' }, answers: ['map/asset'] },
   { message: { type: 'map/flow', req: 93, q: 'run each step' }, answers: ['map/flow'] },
+  { message: { type: 'map/models', req: 94 }, answers: ['map/models'] },
+  { message: { type: 'map/aiCall', req: 95, id: 'not-a-call' }, answers: ['map/aiCall'] },
+  { message: { type: 'map/mlModel', req: 96, id: 'not-a-model' }, answers: ['map/mlModel'] },
+  // Logic on the map: what each part, stage and step holds, and one function's marks (E2).
+  { message: { type: 'map/logic', req: 97 }, answers: ['map/logic'] },
+  { message: { type: 'map/logicFor', req: 98, file: 'main.py', symbol: 'main' }, answers: ['map/logicFor'] },
+  { message: { type: 'map/process', req: 99, file: 'main.py', symbol: 'main' }, answers: ['map/process'] },
 ];
 // Until a host has posted nothing new for a moment (what it posts by itself has arrived).
 async function quiet(host, ms = 500) {
