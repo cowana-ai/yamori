@@ -1,7 +1,8 @@
 import * as z from 'zod/v4';
 import { mapAddress } from '../../host/single.ts';
+import { capped } from '../../stages/wiring-facts.ts';
 import type { SystemView, WorkflowView } from '../../types.ts';
-import { BUDGETS, CAPS, fit } from '../budgets.ts';
+import { BUDGETS, CAPS, fit, less } from '../budgets.ts';
 import { defineTool, WORKFLOW } from '../tool.ts';
 
 const STAGE = z.object({
@@ -28,6 +29,8 @@ export const listStages = defineTool({
       stages: z.array(STAGE).optional(),
       more: z.number().optional(),
       notes: z.string().optional(),
+      // From the code, no model: the parts calling into this one and the parts it calls.
+      wiring: z.object({ calledBy: z.array(z.string()).optional(), calls: z.array(z.string()).optional() }).optional(),
       map: z.string().optional(),
     }),
     z.object({
@@ -70,9 +73,18 @@ export const listStages = defineTool({
         does: view.workflow.summary,
         stages,
         more: view.stages.length - stages.length,
+        ...(view.wiring
+          ? {
+              wiring: {
+                calledBy: capped(view.wiring.calledBy, full ? CAPS.wiringFull : CAPS.wiringBrief),
+                calls: capped(view.wiring.calls, full ? CAPS.wiringFull : CAPS.wiringBrief),
+              },
+            }
+          : {}),
         ...(map ? { map } : {}),
       };
       return fit(answer, full ? BUDGETS.listStages.full : BUDGETS.listStages.brief, (value) => {
+        if (value.wiring && (less(value.wiring.calledBy, 2) || less(value.wiring.calls, 2))) return true;
         if (value.stages.length <= 1) return false;
         value.stages.pop();
         value.more++;
@@ -91,18 +103,34 @@ export const listStages = defineTool({
       system: system.summary,
       ...(full ? { notes: system.notes } : {}),
       parts: shown,
-      links: system.links.map(
-        (link) => `${names.get(link.from) ?? link.from} ${link.label || 'uses'} ${names.get(link.to) ?? link.to}`,
+      // A call seen in the code reads "A → B: calls tool x"; a model's link "A hands leads to B".
+      links: system.links.map((link) =>
+        link.found
+          ? `${names.get(link.from) ?? link.from} → ${names.get(link.to) ?? link.to}: ${link.label}`
+          : `${names.get(link.from) ?? link.from} ${link.label || 'uses'} ${names.get(link.to) ?? link.to}`,
       ),
       more: system.parts.length - shown.length,
       ...(map ? { map } : {}),
     };
     return fit(answer, full ? BUDGETS.listStages.full : BUDGETS.listStages.brief, (value) => {
-      const long = value.parts.find((item) => item.stages.length > 3);
+      // A part already cut ends in "+N more": cut the next one, not the same one again.
+      const long = value.parts.find(
+        (item) => item.stages.length > 3 && !/^\+\d+ more$/.test(item.stages[item.stages.length - 1] ?? ''),
+      );
       if (long) {
         long.stages = [...long.stages.slice(0, 3), `+${long.stages.length - 3} more`];
         return true;
       }
+      // Then links down to six, each part's stages to a count, links to three; only then a
+      // part goes: an agent needs every part's id to ask for its stages.
+      if (less(value.links, 6)) return true;
+      const named = value.parts.findLast((item) => item.stages.length > 1);
+      if (named) {
+        const count = named.stages.reduce((sum, name) => sum + (Number(/^\+(\d+) more$/.exec(name)?.[1]) || 1), 0);
+        named.stages = [`${count} stages`];
+        return true;
+      }
+      if (less(value.links, 3)) return true;
       if (value.parts.length <= 1) return false;
       value.parts.pop();
       value.more++;

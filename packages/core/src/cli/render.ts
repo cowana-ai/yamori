@@ -1,5 +1,7 @@
 // Text output for `yamori stages`, `stages <part>`, `stages --stage`, `explain` and `changes`:
 // pure functions from a view to text, styled by a Style (plain when color is off).
+
+import { aiLine } from '../stages/wiring-facts.ts';
 import type { Change, Explanation, StageView, SystemView, WorkflowView } from '../types.ts';
 import { pad, type Style, visible } from './style.ts';
 
@@ -120,8 +122,28 @@ export function renderPart(view: WorkflowView, s: Style, full = false): string {
     }
     out.push('');
   });
+  // The stages end in a blank line already.
+  if (view.wiring)
+    out.push(
+      ...wiringLines(s, [
+        ['Called by', view.wiring.calledBy],
+        ['Calls', view.wiring.calls],
+      ]).slice(1),
+      '',
+    );
   out.push(s.dim(`${' '.repeat(INDENT)}yamori stages --stage <id> for a stage's steps and notes`));
   return out.join('\n');
+}
+
+// How a part or stage is wired, from the code: a ruled section per list that has lines.
+function wiringLines(s: Style, lists: [string, string[]][]): string[] {
+  const out: string[] = [];
+  for (const [title, list] of lists) {
+    if (!list.length) continue;
+    out.push('', s.rule(`${title} · from the code`), '');
+    for (const line of list) out.push(`${' '.repeat(INDENT)}${s.dim('•')} ${s.wrap(line, INDENT + 2, 0)}`);
+  }
+  return out;
 }
 
 export function renderStage(view: StageView, s: Style, full = false): string {
@@ -149,6 +171,17 @@ export function renderStage(view: StageView, s: Style, full = false): string {
       for (const line of step.pseudocode.split('\n'))
         if (line.trim()) out.push(s.dim(`${' '.repeat(INDENT + 4)}${line}`));
   }
+  if (view.wiring)
+    out.push(
+      ...wiringLines(s, [
+        ['Called by', view.wiring.calledBy],
+        ['Calls', view.wiring.calls],
+        ['Reads', view.wiring.reads],
+        ['Writes', view.wiring.writes],
+        // The steps above give each call's file; --full gives every path.
+        ['AI calls', view.wiring.ai.map((call) => aiLine(call, { brief: !full }))],
+      ]),
+    );
   if (view.notes.trim()) {
     out.push('', s.rule('Founder notes · rules for edits here'), '');
     for (const line of view.notes.trim().split('\n')) out.push(s.wrap(line, INDENT + 2, INDENT));

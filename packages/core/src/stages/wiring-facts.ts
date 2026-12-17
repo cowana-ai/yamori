@@ -1,0 +1,127 @@
+// How parts call each other (wiring.ts), told to agents as short facts for list_stages and
+// get_stage. Read from the copy the map saved in its database: never worked out here, so a
+// read changes nothing and asks no model. Without a saved copy (the map not opened since
+// this version), there are no facts and the tools answer as before.
+import type { AiCall, PartWiring, StageWiring } from '../types.ts';
+import { type FlowAi, mapContext } from './flow.ts';
+import { type Site, WIRING_VERSION, type WireKind, type WireLink, type Wiring } from './wiring.ts';
+
+const VERB: Record<WireKind, string> = { tool: 'calls tool', route: 'requests', command: 'runs', topic: 'sends to', file: 'hands over', import: 'uses code from' };
+const ORDER: WireKind[] = ['tool', 'command', 'route', 'topic', 'file', 'import'];
+
+/** The wiring the map saved, if it was made by this version. */
+export function savedWiring(db: any): Wiring | undefined {
+  try {
+    const value = JSON.parse(db.meta('wiring') || 'null');
+    return value?.version === WIRING_VERSION && Array.isArray(value.links) ? value : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+// "calls tool a, b +2": one kind of call and the names it uses.
+const said = (kind: WireKind, names: string[]) => {
+  const unique = [...new Set(names)];
+  if (kind === 'import') return VERB.import;
+  return `${VERB[kind]} ${unique.slice(0, 3).join(', ')}${unique.length > 3 ? ` +${unique.length - 3}` : ''}`;
+};
+
+// Links grouped by a key (a part, or a part and its stage), strongest kind first.
+function grouped(links: WireLink[], keyOf: (link: WireLink) => string | undefined) {
+  const groups = new Map<string, WireLink[]>();
+  for (const link of links) {
+    const key = keyOf(link);
+    if (key) (groups.get(key) ?? groups.set(key, []).get(key))?.push(link);
+  }
+  return [...groups]
+    .map(([key, list]) => {
+      const kind = ORDER.find(item => list.some(link => link.kind === item)) as WireKind;
+      const exact = list.some(link => link.confidence === 'exact');
+      return { key, kind, exact, count: list.length, text: `${key}: ${said(kind, list.filter(link => link.kind === kind).map(link => link.name))}${exact ? '' : ' (one of several parts offering it)'}` };
+    })
+    .sort((a, b) => Number(b.exact) - Number(a.exact) || ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind) || b.count - a.count)
+    .map(item => item.text);
+}
+
+/** Every pair of parts that call each other, as "A → B: calls tool x". */
+export function systemLinks(db: any, wiring: Wiring | undefined): { from: string; to: string; label: string }[] {
+  if (!wiring) return [];
+  const known = new Set(db.workflows().map((workflow: any) => workflow.id));
+  return (wiring.partLinks || [])
+    .filter(link => known.has(link.from) && known.has(link.to))
+    .sort((a, b) => Number(b.confidence === 'exact') - Number(a.confidence === 'exact') || ORDER.indexOf(a.kinds.find(kind => ORDER.includes(kind)) as WireKind) - ORDER.indexOf(b.kinds.find(kind => ORDER.includes(kind)) as WireKind) || b.count - a.count)
+    .map(link => ({ from: link.from, to: link.to, label: link.label + (link.confidence === 'exact' ? '' : ' (maybe)') }));
+}
+
+/** One part: who calls into it, and what it calls, by part. */
+export function partWiring(db: any, wiring: Wiring | undefined, part: string): PartWiring | undefined {
+  if (!wiring) return undefined;
+  const map = mapContext(db, wiring);
+  const name = (id: string | undefined) => (id ? map.names.get(id) : undefined);
+  const into = map.links.filter(link => link.to.part === part && link.from.part !== part);
+  const out = map.links.filter(link => link.from.part === part && link.to.part && link.to.part !== part);
+  const value = { calledBy: grouped(into, link => name(link.from.part)), calls: grouped(out, link => name(link.to.part)) };
+  return value.calledBy.length || value.calls.length ? value : undefined;
+}
+
+/** One stage: calls into its steps from other parts, calls out of them, the files they read
+ * and write (with the other parts using each file), and where they ask a model. */
+export function stageWiring(db: any, wiring: Wiring | undefined, part: string, stage: string): StageWiring | undefined {
+  if (!wiring) return undefined;
+  const map = mapContext(db, wiring);
+  const where = (id: string | undefined, site: Site) => {
+    if (!id) return undefined;
+    const stageId = map.stageOfSite(id, site);
+    const stageName = stageId ? (map.stagesOf.get(id) || []).find((row: any) => row.id === stageId)?.name : undefined;
+    return `${map.names.get(id) || id}${stageName ? ` › ${stageName}` : ''}`;
+  };
+  const here = (site: Site) => map.stageOfSite(part, site) === stage;
+  const into = map.links.filter(link => link.to.part === part && link.from.part !== part && here(link.to));
+  const out = map.links.filter(link => link.from.part === part && link.to.part && link.to.part !== part && here(link.from));
+  // Each file with the other parts that use it: what an edit here may change for them.
+  const others = (file: string) => {
+    const asset = (wiring.assets || []).find(item => (item.path || item.pattern) === file);
+    const parts = new Set([...(asset?.readers || []), ...(asset?.writers || []), ...(asset?.users || [])].map(site => site.part).filter(id => id && id !== part) as string[]);
+    return parts.size ? ` (also ${[...parts].map(id => map.names.get(id) || id).slice(0, 3).join(', ')})` : '';
+  };
+  const files = map.filesFor(part, stage);
+  const value = {
+    calledBy: grouped(into, link => where(link.from.part, link.from)),
+    calls: grouped(out, link => where(link.to.part, link.to)),
+    reads: files.reads.map(file => file + others(file)),
+    writes: files.writes.map(file => file + others(file)),
+    // Calls with a model named first: what an agent most often needs to find.
+    ai: map.aiFor(part, stage).sort((a, b) => Number(b.models.length > 0) - Number(a.models.length > 0)).map(aiCall),
+  };
+  return Object.values(value).some(list => list.length) ? value : undefined;
+}
+
+const aiCall = (item: FlowAi): AiCall => ({
+  symbol: item.symbol || item.step,
+  file: item.file,
+  line: item.line,
+  output: item.output,
+  models: item.models.map(({ value, key, file, line }) => ({ value, key, file, line })),
+  prompts: item.prompts,
+  ...(item.likely ? { likely: true } : {}),
+  ...(item.note ? { note: item.note } : {}),
+});
+
+/** One AI call in a line: "createSet (src/set.ts:40): text from google/gemini-4-neon (setting
+ * planner.model, conf/config.json:12); prompt prompts/plan.md". Brief leaves out the call's own
+ * file (its step lists it) and keeps only file names; with no model named in the code, the
+ * map's note on the step says what it asks. */
+export function aiLine(call: AiCall, { brief = false }: { brief?: boolean } = {}): string {
+  const file = (rel: string) => (brief ? rel.split('/').pop() : rel);
+  const where = brief ? call.symbol : `${call.symbol} (${call.file}:${call.line})`;
+  const prompts = call.prompts.length ? `; prompt ${call.prompts.slice(0, 2).map(file).join(', ')}` : '';
+  const output = call.output === 'image' ? 'a picture' : 'text';
+  if (!call.models.length) return `${where}: ${call.note ? `${call.note.replace(/\.$/, '')} (model chosen at run time)` : `${output} from a model chosen at run time`}${prompts}`;
+  const models = call.models.slice(0, 2).map(model => `${model.value} (setting ${model.key}, ${file(model.file)}:${model.line})`).join(', ');
+  return `${where}: ${output} from ${models}${call.likely ? ', likely (matched by setting name)' : ''}${prompts}`;
+}
+
+/** A list cut to `limit` entries, the rest counted in a last "+N more". */
+export function capped(list: string[], limit: number): string[] {
+  return list.length > limit ? [...list.slice(0, limit), `+${list.length - limit} more`] : list;
+}

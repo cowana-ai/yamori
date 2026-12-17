@@ -59,6 +59,30 @@ Inside a part:
 
 The map is zoomable by default (`yamori.map.bins`; turn it off for the earlier layered map). Its toolbar switches between **Map**, **List**, and **Map health**. Press `/` to search for a job, stage, or step. Use the breadcrumbs to move up a level and **Fit** at the bottom to frame the current level. **Map key** explains the status markers and keyboard controls. Choose **Compare** to see a branch or pull request against its base.
 
+### How parts call each other
+
+At the system level, lines under the boxes show which part calls which. Yamori reads them from the code, with no AI, in any language it parses (Python, JavaScript and TypeScript, Go, Java, Rust) and in config files:
+
+- **A tool call:** one part offers a tool (an MCP server's `@tool`, `registerTool`), and another names it in its code or config, such as a `pipeline.yaml` step.
+- **A request:** a server offers a route (`@app.get("/api/topics/{id}")`, `router.post`, `HandleFunc`), and another part asks for a path that fits it, template strings included.
+- **A command:** a part runs another's command, script or package entry (`package.json` bin, `pyproject.toml` scripts, `Cargo.toml`, `cmd/`, Makefile targets), even when the command is built from a list.
+- **A file handed over:** one part writes a file another reads.
+- **Shared code:** one part imports another's package.
+
+Hover or focus a part to see its lines whole, each labelled, for example "calls tool generate_set" or "requests /api/topics +21". Solid lines are tool calls and commands, dotted lines requests, dashed lines files handed over, and thin lines shared code. When several parts offer the same name and the code doesn't say which one is meant, the line is faded and listed as one of several, never guessed.
+
+**Files a part reads.** A part's and a stage's file boxes include the non-code files its code names: prompts, style guides, Markdown, YAML and JSON config, and data one part writes for another, with the other parts that use each one. **Read it** opens the file in a panel docked beside the map. Markdown shows as Markdown, and other files show with line numbers. **Open in editor** opens it in VS Code, Cursor or VSCodium.
+
+### Find a process with search
+
+Type what you want to understand in the search bar, such as `images` or `send invoices`. The first result is the process: the path across parts that does it, for example **Web app → Server → Command-line tool → Picture service**. Pick it and a panel docks beside the map, like Compare:
+
+- **The stops in order:** each says how it is reached, such as "runs cli" or "calls tool make_set", and the files it reads and writes. On the map, the stops get numbers and the rest of the map dims.
+- **AI on this path:** every place the path asks a model, with the model, the setting that names it (open it at its line in the config), the prompt file and whether it gets text or a picture back. "Likely" means the setting was matched by its name, not followed in the code.
+- **In plain words:** a short account of the path, written by your AI CLI's quick model. Each number in it goes to its stop.
+
+**Processes named by AI.** Once per shape of the project, your AI CLI's quick model names the processes people use it for, such as "Make the visuals". It works from the calls Yamori found, in the background, in a trusted folder only. They come first in search results, marked **Named by AI**. The model only names them and picks their stops. A stop that isn't on the map is dropped, and what calls into a process comes from the code. The answers are kept in `~/.yamori/processes`, outside the repo, so the same map or the same path is never asked twice. Without an AI CLI, or in an untrusted folder, no model is asked: search still draws the path, and the panel says why there is no account.
+
 Open **Agents** in the toolbar to change this project’s provider, model ID, and speed preference for new step pseudocode. Yamori’s settings control the default on-device model and background watcher. Explicit editor settings take precedence over those defaults. Selecting a local model saves the preference. Use **Yamori: Set Up On-Device Model** in the editor to download it. **Refresh** checks provider sign-in and local readiness without making an AI request.
 
 **Map health** shows how much code is mapped, which stages are current, and where explanations or source links need attention. **Open on the map** takes you to that job. Expand **How scoring works** to see what each score measures.
@@ -163,13 +187,15 @@ Changing the AI model or Yamori's prompts does not redo the map by itself.
 | Tool | What it returns | Cost |
 |---|---|---|
 | `find(query, limit?, code?)` | Where or how something happens, in one call: the best-matching functions, classes or script sections, each with file:lines, what it does, its part and step, and its source lines. A question in plain words or an exact name | no AI |
-| `list_stages(workflow?, detail?)` | Without arguments: what the system does, its parts, how they connect, and the system notes. With a part: its steps in order | no AI |
-| `get_stage(workflow?, stage, detail?)` | A step's functions (file:lines, what each does) and the system, part and step notes as constraints | no AI |
+| `list_stages(workflow?, detail?)` | Without arguments: what the system does, its parts, how they call each other (from the code, such as "Server → Command-line tool: runs cli"), and the system notes. With a part: its steps in order, the parts that call it and the parts it calls | no AI |
+| `get_stage(workflow?, stage, detail?)` | A step's functions (file:lines, what each does) and the system, part and step notes as constraints. From the code: who calls into the step, what it calls, the files it reads and writes with the other parts using them, and where it asks a model (the model, the setting that names it, the prompt) | no AI |
 | `read_source(path, start_line?, end_line?, symbol?)` | Numbered source lines; `symbol` reads one function or class | no AI |
 | `file_info`, `get_pseudocode`, `get_view`, `get_plan` | One file's definitions and links; its pseudocode; what you are looking at; the current plan | no AI |
 | `pseudocode_guide` | How to write pseudocode Yamori will accept | no AI |
 | `add_note(workflow?, stage, text)` | Appends to the step's notes | file IO |
 | `save_plan`, `show_in_yamori`, `done()`, `save_pseudocode` | Plans onto the canvas, bring something into view, end of an editing run (each changed step updates once), pseudocode for files with none | file IO |
+
+How parts call each other comes from the copy the map saved the last time it was open (`yamori open`, `yamori serve` or VS Code), so the tools stay read-only. A map not opened since this version gives no such lines.
 
 `list_stages` and `get_stage` answer in brief text by default. `detail: "full"` returns every field as JSON, including behaviors and cached pseudocode. Long answers are cut at a line with a hint on how to ask for less. Read tools are marked read-only (`readOnlyHint`), so clients can run them without asking.
 
@@ -183,6 +209,6 @@ node scripts/bench-mcp/report.js
 
 ## Storage
 
-`.yamori/yamori.db` (SQLite, git-ignored) holds the parts, their steps, how parts connect, file hashes, the review queue and the AI-use log. It is derived from code and can be deleted; your renames and merges are the only edits it keeps. The Your System tab needs the editor's built-in SQLite (VS Code 1.101 or newer).
+`.yamori/yamori.db` (SQLite, git-ignored) holds the parts, their steps, how parts connect (with the calls between them that Yamori found in the code), file hashes, the review queue and the AI-use log. It is derived from code and can be deleted; your renames and merges are the only edits it keeps. The Your System tab needs the editor's built-in SQLite (VS Code 1.101 or newer).
 
 Links from notes into the code use `vscode://cowana-ai.yamori/open?file=<path>&line=<n>`.

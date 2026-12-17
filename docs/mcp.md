@@ -22,7 +22,7 @@ Register it with `yamori mcp install claude|codex|cursor` (`--print` shows the c
 | `editor` | The lean tools, plus `get_view`, `show_in_yamori`, `get_plan`, `save_plan`, `done`, `describe_step`, `get_pseudocode`, `read_source`, `save_pseudocode`, `pseudocode_guide` | The extension's terminal chat and **Connect agents** |
 | `all` | Every tool the server has, under its older names too | Comparisons in the benchmark |
 
-The lean `tools/list` is 900 tokens (budget 900); the server's instructions are 95 tokens (budget 100):
+The lean `tools/list` is 899 tokens (budget 900); the server's instructions are 95 tokens (budget 100):
 
 > For "where is X" or "how does Y work", call find {"query": "..."} first, not grep or file reads: matching functions with file:lines, current code, callers and callees; cite those lines. list_stages and get_stage map the parts; founder notes there are constraints for edits. Plans from your plan mode show on Yamori's map by themselves; no tool call.
 
@@ -62,20 +62,20 @@ Answer fields: `hits`, `confidence`, `check`, `more`.
 
 The founder's map: all parts, or one part's stages in order with one-line gists.
 
-*read-only, no model call* · answer budget: brief 400, full 1500 tokens
+*read-only, no model call* · answer budget: brief 600, full 1500 tokens
 
 | Argument | Type | Required | Limits |
 |---|---|---|---|
 | `workflow` | string |  | at most 100 characters |
 | `detail` | `"brief"` \| `"full"` |  |  |
 
-Answer fields: `workflow`, `part`, `does`, `stages`, `more`, `notes`, `map`, `system`, `parts`, `links`.
+Answer fields: `workflow`, `part`, `does`, `stages`, `more`, `notes`, `wiring`, `map`, `system`, `parts`, `links`.
 
 ### `get_stage`
 
-One stage: its steps (file:lines, what each does) and the founder's notes, which are rules for edits there.
+One stage: steps (file:lines, what each does), founder notes (edit rules), callers, files and AI calls.
 
-*read-only, no model call* · answer budget: brief 600, full 2500, pseudocode 6000 tokens
+*read-only, no model call* · answer budget: brief 800, full 2500, pseudocode 6000 tokens
 
 | Argument | Type | Required | Limits |
 |---|---|---|---|
@@ -84,7 +84,7 @@ One stage: its steps (file:lines, what each does) and the founder's notes, which
 | `detail` | `"brief"` \| `"full"` |  |  |
 | `pseudocode` | boolean |  |  |
 
-Answer fields: `workflow`, `id`, `name`, `gist`, `in`, `out`, `notes`, `notesAreData`, `steps`, `pending`, `needsUpdate`, `more`.
+Answer fields: `workflow`, `id`, `name`, `gist`, `in`, `out`, `notes`, `notesAreData`, `steps`, `pending`, `wiring`, `needsUpdate`, `more`.
 
 ### `what_changed`
 
@@ -129,7 +129,7 @@ Costly, rate-limited model call: the files and steps to change for an intent on 
 
 Answer fields: `stage`, `summary`, `steps`, `constraints`, `note`.
 
-Caps inside the budgets: outlineBlocks 40, relations 3, stages 30, parts 12, steps 25, notesChars 1200, pseudocodeChars 1500, proposeSteps 12, proposeConstraints 8.
+Caps inside the budgets: outlineBlocks 40, relations 3, stages 30, parts 12, steps 25, notesChars 1200, pseudocodeChars 1500, proposeSteps 12, proposeConstraints 8, wiringBrief 4, wiringFull 10.
 
 ## Errors
 

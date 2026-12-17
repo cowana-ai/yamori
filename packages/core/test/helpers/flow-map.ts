@@ -8,8 +8,9 @@ export const noSqlite = !available() && 'node:sqlite is not available in this ru
 
 // Four parts: a screen that asks a server, which runs a command-line tool, which calls a
 // picture service's tool; and a reviewer reading the same style files.
-export function flowMap() {
-  const db = new StageDb(':memory:');
+// `file`: a database file instead of memory, for tools that open the map themselves.
+export function flowMap(file = ':memory:') {
+  const db = new StageDb(file);
   const part = (id: string, name: string, stages: [string, string, [string, string, string, any[]?][]][]) => {
     db.run(
       'INSERT INTO workflows (id, entry_file, entry_symbol, generated_at, name, folder) VALUES (?, ?, ?, ?, ?, ?)',
