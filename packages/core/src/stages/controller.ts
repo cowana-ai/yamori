@@ -48,6 +48,7 @@ import { aiCallCard, mlModelCard } from './ai-cards.ts';
 import { aiIndex } from './ai-index.ts';
 import { aiSummary, cachedSummary } from './ai-summaries.ts';
 import { logicFor, logicIndex } from './logic-index.ts';
+import { processFor } from './process.ts';
 import { flowAlong, flowFor } from './flow.ts';
 import { cachedStory, matchProcesses, pathStory, type Process, projectProcesses, savedProcesses } from './processes.ts';
 import { cachedWalkthrough, parseWalkthrough, validateQuickWalkthrough, walkthroughSchema, walkthroughTask } from './walkthrough.ts';
@@ -825,6 +826,17 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
           const wiring = await wiringFor(item, db, graph);
           const line = Number(value.line);
           reply({ rev: db.rev(), file: String(value.file || ''), symbol: String(value.symbol || ''), ...logicFor(wiring, String(value.file || ''), String(value.symbol || ''), Number.isFinite(line) && line > 0 ? line : undefined) });
+          return;
+        }
+        // A whole process (process.ts, no model): what starts it, then each read, rule, AI call
+        // with what it is told, ML model, call into more and write, in the order of the code.
+        case 'process': {
+          const wiring = await wiringFor(item, db, graph);
+          const line = Number(value.line);
+          const files = () => { if (!item.wiringFiles || Date.now() - item.wiringFiles.at > 5000) item.wiringFiles = { at: Date.now(), files: listProjectFiles(item.root, { skip: [...EXCLUDED_DIRS, PROJECT_DIR] }) }; return item.wiringFiles.files; };
+          const found = processFor({ db, wiring, root: item.root, readText: (file: string) => textOf(item, file), files, whatOf: (file: string, symbol: string) => db.functionWhat?.(file, symbol) },
+            { ...(value.key ? { key: String(value.key) } : {}), ...(value.id ? { id: String(value.id) } : {}), ...(value.file ? { file: String(value.file), symbol: String(value.symbol || '') } : {}), ...(Number.isFinite(line) && line > 0 ? { line } : {}) });
+          reply({ rev: db.rev(), ...(found ? { process: found } : { missing: true }) });
           return;
         }
         // One AI call's card (ai-cards.ts, no model): what it is told as text, who calls it, the

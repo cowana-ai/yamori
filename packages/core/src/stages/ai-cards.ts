@@ -198,6 +198,32 @@ type Input = { db: any; wiring: Wiring | undefined; id: string; readText: (file:
 const VERB: Record<string, string> = { tool: 'calls tool', route: 'requests', command: 'runs', topic: 'sends to', file: 'hands over', import: 'uses code from' };
 const callsName = (body: string, name: string) => new RegExp(`(^|[^\\w$.])${name.replace(/\$/g, '\\$')}\\s*\\(`).test(body);
 
+// The programs whose calls land in a part (on its stage, when some do), one line per program and
+// kind: "Command-line tool: calls tool make_report, send_report".
+export function programsInto(map: ReturnType<typeof mapContext>, part: string | undefined, stage?: string) {
+  const into = part ? map.links.filter(link => link.to.part === part && link.from.part && link.from.part !== part) : [];
+  const landing = into.filter(link => stage && map.stageOfSite(part as string, link.to) === stage);
+  const groups = new Map<string, { partName: string; kind: string; names: string[]; file: string; line: number }>();
+  for (const link of landing.length ? landing : into) {
+    const partName = map.names.get(link.from.part as string) || (link.from.part as string);
+    const key = `${partName}|${link.kind}`;
+    const group = groups.get(key) ?? groups.set(key, { partName, kind: link.kind, names: [], file: link.from.file, line: link.from.line }).get(key);
+    if (group && !group.names.includes(link.name)) group.names.push(link.name);
+  }
+  return [...groups.values()].slice(0, 6).map(group => ({ partName: group.partName, label: `${VERB[group.kind] || group.kind} ${group.names.slice(0, 3).join(', ')}${group.names.length > 3 ? ` +${group.names.length - 3}` : ''}`, file: group.file, line: group.line }));
+}
+
+// Each piece as text: a prompt file whole, a piece of code as the strings it sends.
+export function pieceTexts(site: AiSite, readText: (file: string) => string | undefined): CardPiece[] {
+  return (site.pieces || []).map(piece => {
+    const source = readText(piece.file) || '';
+    const lang = langOf(piece.file);
+    const kind: CardPiece['kind'] = piece.role === 'file' || !lang ? 'file' : 'code';
+    const raw = kind === 'file' ? fileText(source) : readableText(source.split('\n').slice(piece.line - 1, piece.end).join('\n'), lang as 'js' | 'py');
+    return { ...piece, kind, text: raw.slice(0, MAX_PIECE), ...(raw.length > MAX_PIECE ? { truncated: true as const } : {}) };
+  });
+}
+
 export function aiCallCard({ db, wiring, id, readText, defsOf, root, files }: Input): AiCard | undefined {
   if (!wiring) return undefined;
   const site = wiring.ai.find((item: AiSite) => aiId(item.site) === id);
@@ -218,27 +244,9 @@ export function aiCallCard({ db, wiring, id, readText, defsOf, root, files }: In
     level = next.map(def => def.name);
   }
   // Other programs that reach this call's stage (or its part): the calls the code shows.
-  const map = mapContext(db, wiring);
   const part = site.site.part;
-  const into = part ? map.links.filter(link => link.to.part === part && link.from.part && link.from.part !== part) : [];
-  const landing = into.filter(link => entry.stage && map.stageOfSite(part as string, link.to) === entry.stage);
-  // One line per program and kind: "Command-line tool: calls tool make_report, send_report".
-  const groups = new Map<string, { partName: string; kind: string; names: string[]; file: string; line: number }>();
-  for (const link of landing.length ? landing : into) {
-    const partName = map.names.get(link.from.part as string) || (link.from.part as string);
-    const key = `${partName}|${link.kind}`;
-    const group = groups.get(key) ?? groups.set(key, { partName, kind: link.kind, names: [], file: link.from.file, line: link.from.line }).get(key);
-    if (group && !group.names.includes(link.name)) group.names.push(link.name);
-  }
-  const from = [...groups.values()].slice(0, 6).map(group => ({ partName: group.partName, label: `${VERB[group.kind] || group.kind} ${group.names.slice(0, 3).join(', ')}${group.names.length > 3 ? ` +${group.names.length - 3}` : ''}`, file: group.file, line: group.line }));
-  // Each piece as text: a prompt file whole, a piece of code as the strings it sends.
-  const pieceList = (site.pieces || []).map(piece => {
-    const source = piece.file === site.site.file ? text : readText(piece.file) || '';
-    const lang = langOf(piece.file);
-    const kind: CardPiece['kind'] = piece.role === 'file' || !lang ? 'file' : 'code';
-    const raw = kind === 'file' ? fileText(source) : readableText(source.split('\n').slice(piece.line - 1, piece.end).join('\n'), lang as 'js' | 'py');
-    return { ...piece, kind, text: raw.slice(0, MAX_PIECE), ...(raw.length > MAX_PIECE ? { truncated: true as const } : {}) };
-  });
+  const from = programsInto(mapContext(db, wiring), part, entry.stage);
+  const pieceList = pieceTexts(site, readText);
   // The newest saved prompt: the call's own files, else its program's, preferring files named for it.
   const mine = site.saved || [];
   const partSaved = (wiring.saved || []).filter(item => item.part === part).map(item => item.pattern);
