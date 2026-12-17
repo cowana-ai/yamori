@@ -146,15 +146,41 @@ export interface StageSummary {
   pinned?: boolean;
   pending?: number;
 }
+// How a part or a stage calls and is called by others, from the code (no model): one line per
+// caller or callee, the files read and written, and where a model is asked.
+export interface PartWiring {
+  calledBy: string[];
+  calls: string[];
+}
+// A step that asks a model: the model and the setting that names it (when the code names
+// one), the prompt files, and whether it gets text or a picture back. likely: the setting was
+// matched by name, not followed in the code. note: the map's own line on what it asks.
+export interface AiCall {
+  symbol: string;
+  file: string;
+  line: number;
+  output: 'text' | 'image';
+  models: { value: string; key: string; file: string; line: number }[];
+  prompts: string[];
+  likely?: boolean;
+  note?: string;
+}
+export interface StageWiring extends PartWiring {
+  reads: string[];
+  writes: string[];
+  ai: AiCall[];
+}
 export interface WorkflowView {
   workflow: Workflow;
   stages: StageSummary[];
+  wiring?: PartWiring;
 }
 export interface SystemView {
   summary?: string;
   notes?: string;
   parts: { workflow: Workflow; stageNames: string[] }[];
-  links: { from: string; to: string; label?: string }[];
+  // found: seen in the code (a call, a request, a run, a file handed over), not told by a model.
+  links: { from: string; to: string; label?: string; found?: true }[];
 }
 export interface Step {
   file: string;
@@ -173,6 +199,7 @@ export interface StageView extends StageSummary {
   notes: string;
   steps: Step[];
   pendingSummaries: string[];
+  wiring?: StageWiring;
 }
 export interface Change {
   id: number;

@@ -89,7 +89,7 @@ export const LEAN_MANIFEST: ListedTool[] = [
   },
   {
     "name": "get_stage",
-    "description": "One stage: its steps (file:lines, what each does) and the founder's notes, which are rules for edits there.",
+    "description": "One stage: steps (file:lines, what each does), founder notes (edit rules), callers, files and AI calls.",
     "inputSchema": {
       "type": "object",
       "properties": {

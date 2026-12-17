@@ -31,6 +31,7 @@ import { estimateWorkflow, generateWorkflow, readJson, stageView, workflowView }
 import { PROPOSE_SCHEMA, RATE } from './stages/mcp-tools.ts';
 import { decide } from './stages/review.ts';
 import { allowedNotesDir, Vault } from './stages/vault.ts';
+import { partWiring, savedWiring, stageWiring, systemLinks } from './stages/wiring-facts.ts';
 import cacheModule from './storage/cache.cjs';
 import type {
   Block,
@@ -816,7 +817,12 @@ export async function openYamori(options: OpenOptions): Promise<Yamori> {
       if (workflow) {
         const id = workflowOf(workflow);
         const view = workflowView(db, graph, id);
-        return { workflow: toWorkflow(db.workflow(id)), stages: view.stages.map(toSummary) } as WorkflowView;
+        const wiring = partWiring(db, savedWiring(db), id);
+        return {
+          workflow: toWorkflow(db.workflow(id)),
+          stages: view.stages.map(toSummary),
+          ...(wiring ? { wiring } : {}),
+        } as WorkflowView;
       }
       const list = db.workflows();
       if (!list.length) throw new YamoriError('no_map', 'No stages yet.', NO_MAP_HINT);
@@ -827,7 +833,18 @@ export async function openYamori(options: OpenOptions): Promise<Yamori> {
           workflow: toWorkflow(row),
           stageNames: db.stages(row.id).map((stage: any) => stage.name),
         })),
-        links: db.links().map((link: any) => omitEmpty({ from: link.from, to: link.to, label: link.label })),
+        // Calls seen in the code first; a model's link only between parts the code shows none for.
+        links: (() => {
+          const found = systemLinks(db, savedWiring(db));
+          const pairs = new Set(found.map((link) => `${link.from}>${link.to}`));
+          return [
+            ...found.map((link) => ({ ...link, found: true as const })),
+            ...db
+              .links()
+              .filter((link: any) => !pairs.has(`${link.from}>${link.to}`))
+              .map((link: any) => omitEmpty({ from: link.from, to: link.to, label: link.label })),
+          ];
+        })(),
       }) as SystemView;
     },
     get(stage, opts = {}) {
@@ -858,6 +875,10 @@ export async function openYamori(options: OpenOptions): Promise<Yamori> {
         pendingSummaries: db
           .changes(workflowId, { status: 'pending', stageId: found.id })
           .map((change: any) => change.summary),
+        ...(() => {
+          const wiring = stageWiring(db, savedWiring(db), workflowId, found.id);
+          return wiring ? { wiring } : {};
+        })(),
       } as StageView;
     },
     async generate(entry, opts = {}) {

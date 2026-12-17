@@ -4,5 +4,7 @@
     "noEmit": true,
     "allowImportingTsExtensions": true
   },
-  "include": ["src/**/*.ts", "test/**/*.ts", "tsdown.config.ts"]
+  "include": ["src/**/*.ts", "test/**/*.ts", "tsdown.config.ts"],
+  // Fixture projects are data for the tests, not code of this package.
+  "exclude": ["test/fixtures/**"]
 }

@@ -43,6 +43,9 @@ import engine from '../engine/engine.cjs';
 import { estimateTokens } from '../shared/tokens.ts';
 import { ValueFlow } from './value-flow.ts';
 import { Connections } from './connections.ts';
+import { computeWiring, wiringKey, type Wiring } from './wiring.ts';
+import { flowAlong, flowFor } from './flow.ts';
+import { cachedStory, matchProcesses, pathStory, type Process, projectProcesses, savedProcesses } from './processes.ts';
 import { cachedWalkthrough, parseWalkthrough, validateQuickWalkthrough, walkthroughSchema, walkthroughTask } from './walkthrough.ts';
 import * as branches from './branch.ts';
 import { currentBranch as headOf } from '../timeline/git.ts';
@@ -757,12 +760,80 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
         // The part's call links (for the path of a search hit or a selected step on the canvas).
         case 'calls': reply({ part, rev: db.rev(), calls: (await linksFor(part)).links || {} }); return;
         // The files and documents the part reads and writes (input and output assets).
-        case 'assets': reply({ part, rev: db.rev(), assets: (await linksFor(part)).data || [] }); return;
+        case 'assets': {
+          const own = (await linksFor(part)).data || [];
+          // Plus the files wiring found it naming: prompts, style files, config, data handed over.
+          const wired = mapApi.wiringAssets(await wiringFor(item, db, graph), db.steps(part), part, own, graph);
+          reply({ part, rev: db.rev(), assets: [...own, ...wired] });
+          return;
+        }
+        // What happens for a search, as a path across parts with its AI calls and files (flow.ts).
+        // A search's path across parts (flow.ts, no model), with an account written before; the
+        // saved processes it matches; or one saved process drawn as a path (process: its id).
+        case 'flow': {
+          const q = String(value.q || '').trim().slice(0, 200);
+          const focus = typeof value.focusPart === 'string' && typeof value.focusStage === 'string' ? { part: value.focusPart, stage: value.focusStage } : undefined;
+          const wiring = await wiringFor(item, db, graph);
+          const processes = processesFor(item, db, wiring);
+          const along = (saved: Process) => flowAlong(saved.stops, { db, wiring, q, process: { id: saved.id, name: saved.name }, story: saved.story });
+          if (typeof value.process === 'string') {
+            const saved = processes.find(process => process.id === value.process);
+            const flow = saved ? along(saved) : undefined;
+            reply({ q, rev: db.rev(), ...(flow ? { flow } : {}) });
+            return;
+          }
+          const flow = q.trim() ? flowFor(q, { db, wiring, ...(focus ? { focus } : {}) }) : undefined;
+          if (flow) { const story = cachedStory(item.root, flow); if (story) flow.story = story; }
+          const matched = (q.trim() ? matchProcesses(q, processes) : []).flatMap(({ process }) => {
+            const drawn = along(process);
+            return drawn ? [{ id: process.id, name: process.name, story: process.story, stops: drawn.hops.length, ai: drawn.ai }] : [];
+          });
+          reply({ q, rev: db.rev(), ...(flow ? { flow } : {}), ...(matched.length ? { processes: matched } : {}) });
+          return;
+        }
+        // A path's short account in plain words, by the cheap model (processes.ts): asked when a
+        // person opens the path, only in a trusted folder; the same stops are never asked twice.
+        case 'flowStory': {
+          const q = String(value.q || '').trim().slice(0, 200);
+          const focus = typeof value.focusPart === 'string' && typeof value.focusStage === 'string' ? { part: value.focusPart, stage: value.focusStage } : undefined;
+          const flow = q.trim() ? flowFor(q, { db, wiring: await wiringFor(item, db, graph), ...(focus ? { focus } : {}) }) : undefined;
+          if (!flow) { reply({ q, status: 'none' }); return; }
+          const story = await pathStory({ root: item.root, flow, ...(trusted() ? { ask: cheapAsk } : {}) });
+          reply({ q, ...(story ? { status: 'written', story } : { status: trusted() ? 'failed' : 'untrusted' }) });
+          return;
+        }
+        // One project file to read in the map (an asset's Markdown, a prompt, a config file),
+        // or to open in the editor. Text only, up to 256 KB.
+        case 'asset': {
+          const file = value.file;
+          let real: string;
+          try { real = await referenceAsset(item.root, file); } catch { reply({ status: 'missing', file }); return; }
+          if (value.open === true) {
+            if (!map.openReferenceAsset) { reply({ status: 'unavailable', file }); return; }
+            await map.openReferenceAsset(item.entry, file, real);
+            reply({ status: 'opened', file });
+            return;
+          }
+          const handle = await fs.promises.open(real, 'r');
+          try {
+            const size = (await handle.stat()).size, limit = 256 * 1024;
+            const bytes = Buffer.alloc(Math.min(size, limit));
+            const { bytesRead } = await handle.read(bytes, 0, bytes.length, 0);
+            if (bytes.subarray(0, Math.min(bytesRead, 4096)).includes(0)) { reply({ status: 'binary', file, size }); return; }
+            reply({ status: 'found', file, size, text: bytes.toString('utf8', 0, bytesRead), truncated: size > limit });
+          } finally { await handle.close(); }
+          return;
+        }
         // What each class is made of (layers.js: Python, JS/TS, Java, Go, Rust), for the Inside view.
         case 'layers': reply({ part, rev: db.rev(), layers: (await linksFor(part)).layers || {} }); return;
         // Every workflow on one map: parts, what flows between them, shared code.
         case 'learning': reply({ trail: db.readOnly ? learningTrail(db) : recordLearning(db, value) }); return;
-        case 'parts': reply({ ...mapApi.partsPayload(system.systemView(db, graph, item.entry.notes), db.rev()), ...(bins() ? { trail: learningTrail(db), canRemember: !db.readOnly } : {}) }); return;
+        case 'parts': {
+          const wiring = await wiringFor(item, db, graph);
+          processesFor(item, db, wiring);
+          reply({ ...mapApi.partsPayload(system.systemView(db, graph, item.entry.notes, wiring), db.rev()), ...(bins() ? { trail: learningTrail(db), canRemember: !db.readOnly } : {}) });
+          return;
+        }
         // How reliable each part's map is; coverage measured again only where code or steps changed.
         // Branches and open pull requests to compare (local git; PRs when the GitHub CLI can tell).
         case 'branches': {
@@ -1035,6 +1106,55 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
     const db = dbFor(item, false);
     if (!db) return {};
     try { return JSON.parse(db.meta('layouts') || '{}'); } catch { return {}; }
+  }
+  // How the project's programs call each other and which files they share (wiring.ts, no
+  // AI). Made again only when code, config, assets or parts change; kept in the map's
+  // meta so the editor, the browser map and agents' servers share one copy.
+  async function wiringFor(item: any, db: any, graph: any): Promise<Wiring | undefined> {
+    // Not before the project's code is read: a wiring of no files would only be thrown away.
+    if (!db || !graph?.files || !Object.keys(graph.files).length) return undefined;
+    const parts = db.workflows().map((workflow: any) => ({ id: workflow.id, folder: workflow.folder || '', files: db.files(workflow.id).map((file: any) => file.path) }));
+    if (!parts.length) return undefined;
+    // The project's file list, read again at most every few seconds.
+    const listFiles = () => {
+      if (!item.wiringFiles || Date.now() - item.wiringFiles.at > 5000) item.wiringFiles = { at: Date.now(), files: listProjectFiles(item.root, { skip: [...EXCLUDED_DIRS, PROJECT_DIR] }) };
+      return item.wiringFiles.files;
+    };
+    const input = { root: item.root, graph, parts, listFiles };
+    const key = wiringKey(input);
+    if (item.wiring?.hash === key) return item.wiring;
+    try {
+      const saved = JSON.parse(db.meta('wiring') || 'null');
+      if (saved?.hash === key) return (item.wiring = saved);
+    } catch { /* Made again below. */ }
+    item.wiringRun ??= computeWiring({ ...input, readText: (file: string) => textOf(item, file), indexer: (stepIndexer ??= new project.Indexer()) })
+      .then((made: Wiring) => {
+        item.wiring = made;
+        if (!db.readOnly) { try { db.setMeta('wiring', JSON.stringify(made)); } catch { /* Kept in memory. */ } }
+        return made;
+      })
+      .finally(() => { item.wiringRun = undefined; });
+    return item.wiringRun.catch(() => undefined);
+  }
+  // The map's own AI CLI, the cheap model: the raw answer.
+  const cheapAsk = async (prompt: string, schema: any) => (await (await request('cheap')).request({ prompt, schema })).raw;
+  // The processes a person uses the project for (processes.ts): named by the cheap model once
+  // per shape of the project, in the background and only in a trusted folder; until then, and
+  // with no AI CLI, none. A failed try waits ten minutes before the next.
+  function processesFor(item: any, db: any, wiring: Wiring | undefined): Process[] {
+    if (!db || !wiring) return [];
+    const key = `${wiring.hash}:${db.rev()}`;
+    if (item.processes?.key !== key) item.processes = { key, ...savedProcesses(item.root, db, wiring) };
+    const state = item.processes;
+    const tried = item.processesTried;
+    if (!state.list && !item.processesRun && trusted() && (tried?.hash !== state.hash || Date.now() - tried.at > 600_000)) {
+      item.processesTried = { hash: state.hash, at: Date.now() };
+      item.processesRun = projectProcesses({ root: item.root, db, wiring, ask: cheapAsk })
+        .then((list) => { if (list && item.processes?.hash === state.hash) state.list = list; })
+        .catch(() => undefined)
+        .finally(() => { item.processesRun = undefined; });
+    }
+    return state.list || [];
   }
   // Which steps of a part call which, from its call tree (local, no AI), so a click
   // or a search can trace the real path. Cached until the part's files change.

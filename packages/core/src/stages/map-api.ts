@@ -70,7 +70,55 @@ function partsPayload(view: any, rev: any) {
       behaviors: Object.fromEntries(['ai', 'decides', 'asks', 'writes'].filter(kind => part.behaviors?.[kind]).map(kind => [kind, part.behaviors[kind]])) })),
     links: (view.links || []).map((link: any) => ({ from: link.from, to: link.to, label: cut(link.label, 60) })),
     codeLinks: (view.codeLinks || []).map((link: any) => ({ from: link.from, to: link.to })),
+    // Calls between parts found in code and config (wiring.ts): kinds, names, and a label.
+    wired: (view.wired || []).map((link: any) => ({ from: link.from, to: link.to, kinds: link.kinds, names: (link.names || []).slice(0, 6).map((name: any) => cut(name, 80)), count: link.count, exact: link.confidence === 'exact', label: cut(link.label, 80) })),
     shared: (view.shared || []).map((box: any) => ({ id: box.id, folder: box.folder, name: box.name, files: box.files, about: cut(box.about, 160), usedBy: box.usedBy })) };
+}
+
+// The files wiring found a part reading or writing (wiring.ts), as the map's file boxes
+// have them: each tied to the step that reads or writes it, or, when that line is outside
+// every step (a module of constants, say), to the steps whose files import that module.
+// Files the part's own data scan already shows are left out.
+function wiringAssets(wiring: any, steps: any[], part: string, existing: any[] = [], graph: any = { files: {} }) {
+  if (!wiring?.assets?.length || !steps.length) return [];
+  const refOf = (step: any) => step.file + '#' + step.symbol;
+  const importers = (file: string) => new Set((graph.edges || []).filter((edge: any) => edge.to === file).map((edge: any) => edge.from));
+  // The step a site is in (by name, then by lines, then its file's first step).
+  const direct = (site: any): string[] => {
+    const exact = steps.find(step => step.file === site.file && step.symbol === site.symbol);
+    if (exact) return [refOf(exact)];
+    const holding = steps.find(step => step.file === site.file && step.line_start && site.line >= step.line_start && site.line <= (step.line_end || step.line_start));
+    if (holding) return [refOf(holding)];
+    const sameFile = steps.find(step => step.file === site.file);
+    return sameFile ? [refOf(sameFile)] : [];
+  };
+  // Only when no site is in a step: the steps of the files importing the module named.
+  const refsFor = (sites: any[]): string[] => {
+    const found = [...new Set(sites.flatMap(direct))];
+    if (found.length) return found;
+    const from = new Set(sites.flatMap((site: any) => [...importers(site.file)]));
+    return [...new Set(steps.filter(step => from.has(step.file)).map(refOf))].slice(0, 3);
+  };
+  const shown = new Set(existing.flatMap((item: any) => [item.pattern, ...(item.examples || [])]));
+  const out: any[] = [];
+  for (const asset of wiring.assets) {
+    const name = asset.path || asset.pattern;
+    if (!name || shown.has(name)) continue;
+    const mine = (site: any) => site.part === part;
+    const readers = [...(asset.readers || []), ...(asset.users || [])].filter(mine), writers = (asset.writers || []).filter(mine);
+    if (!readers.length && !writers.length) continue;
+    const reads = refsFor(readers), writes = refsFor(writers);
+    if (!reads.length && !writes.length) continue;
+    const others = [...new Set([...(asset.readers || []), ...(asset.writers || []), ...(asset.users || [])].map((site: any) => site.part).filter((id: any) => id && id !== part))];
+    out.push({
+      id: 'wire:' + asset.id, pattern: name, format: (String(name).split('.').pop() || '').toLowerCase(), label: String(name).split('/').pop(),
+      where: asset.path || 'made while it runs', reads, writes,
+      at: [...readers, ...writers].slice(0, 8).map((site: any) => ({ file: site.file, line: site.line })),
+      examples: asset.path ? [asset.path] : [], matches: asset.path ? 1 : 0,
+      ...(asset.path ? { path: asset.path } : {}), kind: asset.kind, ...(others.length ? { others } : {}),
+    });
+  }
+  return out;
 }
 
 // How reliable each part's map is (no AI): how much of its code is on it, whether its
@@ -437,4 +485,5 @@ export {
   searchPayload,
   partsPayload,
   healthPayload,
+  wiringAssets,
 };

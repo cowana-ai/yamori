@@ -8,6 +8,8 @@ const { createCanvas } = require('./canvas');
 const { BIN_CAPS, groupBins, binGrid, fitRect, pseudoTokens } = require('./bins-group');
 const { createInsideView } = require('./inside-view');
 const { sourceTokens } = require('./source-syntax');
+const { markdownNodes } = require('./markdown');
+const { stepSearch } = require('yamori/internal/shared/text');
 const { pathOf } = require('./map-view');
 const { createAgentView, GECKO_FRAMES, AGENT_VIEW_STYLE } = require('./agent-view');
 const { createSearchParty, jobTitle } = require('./search-party');
@@ -502,13 +504,76 @@ body.vscode-high-contrast .st-bins, body.vscode-high-contrast-light .st-bins { -
 .st-bins .bn-mapwrap.bn-br-docked > :is(.st-canvas2, .bn-yamori) { right: var(--br-panel); width: auto !important; }
 .st-bins .bn-branch-panel { position: absolute; top: 0; right: 0; bottom: var(--tl-river, 0px); z-index: 30; width: var(--br-panel); overflow: auto; box-sizing: border-box; padding: 12px 14px 16px; background: var(--bn-surface); border-left: 1px solid var(--bn-border); box-shadow: -8px 0 24px rgba(0, 0, 0, .18); font-size: 13px; }
 .st-bins .bn-branch-panel[hidden] { display: none; }
+/* Calls between parts (found in code and config): faint lines under the bins, lit with a
+   label for the part in focus. The kind shows in the line: tools and commands solid, requests
+   dotted, files handed over dashed, shared code thin; a match several parts could take, faded. */
+.st-bins .bn-links path.bn-wire { fill: none; stroke: var(--bn-muted); stroke-width: 1.3; opacity: .45; color: var(--bn-muted); }
+.st-bins .bn-links path.bn-wire.k-route { stroke-dasharray: 2 4; }
+.st-bins .bn-links path.bn-wire.k-file { stroke-dasharray: 6 4; }
+.st-bins .bn-links path.bn-wire.k-import { stroke-width: 1; opacity: .3; }
+.st-bins .bn-links path.bn-wire.maybe { opacity: .25; }
+.st-bins .bn-links path.bn-wire.on { stroke: var(--bn-link); color: var(--bn-link); stroke-width: 2; opacity: 1; }
+.st-bins .bn-links path.bn-wire.dim { opacity: .12; }
+.st-bins .bn-links .bn-wire-tag rect { fill: var(--bn-surface); stroke: var(--bn-link); stroke-width: 1; }
+.st-bins .bn-links .bn-wire-tag text { font: 500 11px/1 var(--bn-mono); fill: var(--bn-ink); }
+/* The reader: one file in Compare's docked place, over Compare's list while it is open. */
+.st-bins .bn-asset-panel { position: absolute; top: 0; right: 0; bottom: var(--tl-river, 0px); z-index: 31; width: var(--br-panel); overflow: auto; box-sizing: border-box; padding: 12px 14px 16px; background: var(--bn-surface); border-left: 1px solid var(--bn-border); box-shadow: -8px 0 24px rgba(0, 0, 0, .18); font-size: 13px; }
+.st-bins .bn-asset-panel[hidden] { display: none; }
+/* A process (map/flow): the reader's docked place, under a file opened from it. */
+.st-bins .bn-flow-panel { z-index: 30; }
+.st-bins .bn-flow-stops { list-style: none; margin: 0; padding: 0; }
+.st-bins .bn-flow-stop { display: flex; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--bn-hair); }
+.st-bins .bn-flow-num { flex: none; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font: 600 11.5px/1 var(--bn-mono); color: var(--bn-ink); border: 1px solid var(--bn-border); }
+.st-bins .bn-flow-stop.role-here .bn-flow-num { background: var(--bn-link); color: var(--bn-surface); border-color: var(--bn-link); }
+.st-bins .bn-flow-stop.role-related .bn-flow-num { border-style: dashed; }
+.st-bins .bn-flow-body { flex: 1; min-width: 0; display: grid; gap: 4px; }
+.st-bins .bn-flow-where { all: unset; cursor: pointer; font-size: 13.5px; overflow-wrap: anywhere; }
+.st-bins .bn-flow-where:hover b, .st-bins .bn-flow-where:focus-visible b { text-decoration: underline; }
+.st-bins .bn-flow-where:focus-visible { outline: 2px solid var(--bn-focus); outline-offset: 2px; border-radius: 3px; }
+.st-bins .bn-flow-ais { list-style: none; margin: 2px 0 0; padding: 0; display: grid; gap: 6px; }
+.st-bins .bn-flow-ai { padding: 6px 8px; border-radius: 6px; background: color-mix(in oklch, var(--bn-ink) 5%, transparent); }
+.st-bins .bn-flow-tag { font: 600 10px/1.6 var(--bn-mono); letter-spacing: .04em; }
+.st-bins .bn-flow-model, .st-bins .bn-flow-files { font-size: 12px; overflow-wrap: anywhere; }
+.st-bins .bn-flow-file { font: 11.5px/1.5 var(--bn-mono); }
+.st-bins .bn-flow-alts { padding: 10px 0 0; font-size: 12px; }
+.st-bins .bn-flow-story { margin: 0 0 12px; padding: 10px 10px 12px; border-radius: 8px; background: color-mix(in oklch, var(--bn-link) 8%, transparent); }
+.st-bins .bn-flow-story p { margin: 6px 0 0; line-height: 1.5; }
+.st-bins .bn-flow-story-wait { margin: 0 0 12px; }
+.st-bins .bn-flow-cite { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 4px; margin: 0 1px; border: 0; border-radius: 9px; font: 600 11px/1 var(--bn-font, inherit); color: var(--bn-bg, #111); background: var(--bn-link); cursor: pointer; vertical-align: 1px; }
+.st-bins .bn-flow-cite:focus-visible { outline: 2px solid var(--bn-link); outline-offset: 2px; }
+.st-bins .bn-flow-glance { margin: 0 0 12px; padding: 10px 10px 12px; border-radius: 8px; border: 1px solid color-mix(in oklch, var(--bn-link) 45%, var(--bn-border)); }
+.st-bins .bn-flow-glance .bn-flow-ais { margin-top: 6px; }
+.st-bins .bn-flow-stops-head { margin: 4px 0 0; }
+/* The stops on the map: their number on the bin; the other bins step back. */
+.st-bins .bn-bin.bn-off-path { opacity: .35; }
+.st-bins .bn-bin.bn-on-path { box-shadow: 0 0 0 2px var(--bn-link); }
+.st-bins .bn-path-n { position: absolute; top: 6px; right: 6px; min-width: 20px; height: 20px; padding: 0 6px; box-sizing: border-box; border-radius: 10px; display: grid; place-items: center; background: var(--bn-link); color: var(--bn-surface); font: 600 11px/1 var(--bn-mono); pointer-events: none; }
+@media (prefers-reduced-motion: no-preference) { .st-bins .bn-bin.bn-off-path { transition: opacity .2s; } }
+.st-bins .bn-asset-head { display: flex; align-items: flex-start; gap: 8px; margin: 0 0 8px; padding: 0 0 10px; border-bottom: 1px solid var(--bn-hair); }
+.st-bins .bn-asset-title { flex: 1; min-width: 0; }
+.st-bins .bn-asset-title h3 { margin: 2px 0; font-size: 15px; overflow-wrap: anywhere; }
+.st-bins .bn-asset-text { max-height: none; }
+.st-bins .bn-md { line-height: 1.55; overflow-wrap: anywhere; }
+.st-bins .bn-md .bn-md-h { margin: 14px 0 6px; line-height: 1.3; }
+.st-bins .bn-md h2.bn-md-h { font-size: 16px; } .st-bins .bn-md h3.bn-md-h { font-size: 14.5px; } .st-bins .bn-md :is(h4, h5, h6).bn-md-h { font-size: 13px; }
+.st-bins .bn-md .bn-md-p { margin: 0 0 8px; }
+.st-bins .bn-md .bn-md-list { margin: 0 0 8px; padding-left: 20px; }
+.st-bins .bn-md code { font: 12px/1.4 var(--bn-mono); padding: 0 3px; border-radius: 3px; background: color-mix(in oklch, var(--bn-ink) 8%, transparent); }
+.st-bins .bn-md :is(.bn-md-code, .bn-md-front) { margin: 0 0 10px; padding: 8px 10px; overflow: auto; border-radius: 6px; background: color-mix(in oklch, var(--bn-ink) 6%, transparent); font: 12px/1.45 var(--bn-mono); white-space: pre; }
+.st-bins .bn-md .bn-md-code code { padding: 0; background: none; }
+.st-bins .bn-md .bn-md-quote { margin: 0 0 8px; padding: 2px 0 2px 10px; border-left: 3px solid var(--bn-hair); color: var(--bn-muted); }
+.st-bins .bn-md .bn-md-table { overflow: auto; margin: 0 0 10px; }
+.st-bins .bn-md table { border-collapse: collapse; font-size: 12.5px; }
+.st-bins .bn-md :is(th, td) { padding: 4px 8px; border: 1px solid var(--bn-hair); text-align: left; vertical-align: top; }
+.st-bins .bn-md .bn-md-link { color: var(--bn-link); text-decoration: underline dotted; }
+.st-bins .bn-md .bn-md-rule { border: 0; border-top: 1px solid var(--bn-hair); margin: 12px 0; }
 .st-bins .bn-mapwrap.bn-br-docked .bn-tl-card { display: none; }
 .st-bins .bn-branch-panel .bn-branch-bar { margin: 0 0 10px; padding: 0 0 10px; border: 0; border-bottom: 1px solid var(--bn-hair); border-radius: 0; background: transparent; }
 /* Compare's panel, like the map's panel, goes under the map in a narrow pane. */
 @container (max-width: 760px) {
   .st-bins { --br-panel: 0px; }
   .st-bins .bn-mapwrap.bn-br-docked > :is(.st-canvas2, .bn-yamori) { bottom: calc(var(--tl-river, 0px) + (100% - var(--tl-river, 0px)) * .45); }
-  .st-bins .bn-branch-panel { top: auto; left: 0; right: 0; width: auto; height: calc((100% - var(--tl-river, 0px)) * .45); border-left: 0; border-top: 1px solid var(--bn-border); box-shadow: 0 -8px 24px rgba(0, 0, 0, .18); }
+  .st-bins :is(.bn-branch-panel, .bn-asset-panel) { top: auto; left: 0; right: 0; width: auto; height: calc((100% - var(--tl-river, 0px)) * .45); border-left: 0; border-top: 1px solid var(--bn-border); box-shadow: 0 -8px 24px rgba(0, 0, 0, .18); }
 }
 .st-bins .bn-top .bn-toolbar { flex: 1 1 420px; min-width: 0; padding: 0; margin-left: auto; flex-wrap: nowrap; }
 .st-bins .bn-top .bn-searchwrap { flex: 1 1 280px; min-width: 150px; max-width: 560px; }
@@ -1167,6 +1232,12 @@ function createBinsView(env) {
   const branchBar = h('div', { class: 'bn-branch-bar', 'aria-label': 'Branch comparison', hidden: true });
   const branchCard = h('div', { class: 'bn-file-card bn-branch-card', role: 'tooltip', hidden: true });
   const branchPanel = h('aside', { class: 'bn-branch-panel', 'aria-label': 'What the branch changes', hidden: true });
+  // A file read in the map (an asset's Markdown, a prompt, a config file), docked like Compare.
+  const assetPanel = h('aside', { id: 'bn-asset-panel', class: 'bn-asset-panel', 'aria-labelledby': 'bn-asset-heading' });
+  assetPanel.hidden = true;
+  // How something you searched for runs, stop by stop across the parts (map/flow).
+  const flowPanel = h('aside', { id: 'bn-flow-panel', class: 'bn-asset-panel bn-flow-panel', 'aria-labelledby': 'bn-flow-heading' });
+  flowPanel.hidden = true;
   const reset = tool('reset', '', 'M4 11a8 8 0 1 1 2 6M4 5v6h6', { class: 'bn-btn bn-icon-btn', 'aria-label': 'Reset layout', title: 'Reset saved bin positions' });
   const search = h('input', { id: 'st-map-search', class: 'bn-search', type: 'search', role: 'combobox', placeholder: 'Find a part or a change', 'aria-label': 'Find a part or a change; the list, Map health and suggestions are here too', 'aria-autocomplete': 'list', 'aria-expanded': 'false', 'aria-controls': 'bn-map-results', autocomplete: 'off', spellcheck: 'false' });
   const results = h('div', { id: 'bn-map-results', class: 'bn-results', role: 'listbox', 'aria-label': 'Matches', hidden: true });
@@ -1317,7 +1388,7 @@ function createBinsView(env) {
   // Inside the canvas: the geckos stay on the map, never under the panel or on the timeline.
   (canvas.el.append || canvas.el.appendChild)?.call(canvas.el, party.el);
   // One row: back, the branch checked out, where you are, search, Rules for agents, the gear.
-  const el = h('div', { class: 'st-bins' }, notices, h('div', { class: 'bn-top' }, back, headChip, crumbs, topActions, toolbar), h('div', { class: 'bn-mapwrap' }, canvas.el, fileCard, branchCard, branchPanel, listBox, healthBox, insideBox, planBox, noteLayer, prediction, agentWord, agentStrip, askBox, agentsPanel, branchMenu), status, live);
+  const el = h('div', { class: 'st-bins' }, notices, h('div', { class: 'bn-top' }, back, headChip, crumbs, topActions, toolbar), h('div', { class: 'bn-mapwrap' }, canvas.el, fileCard, branchCard, branchPanel, flowPanel, assetPanel, listBox, healthBox, insideBox, planBox, noteLayer, prediction, agentWord, agentStrip, askBox, agentsPanel, branchMenu), status, live);
   const announce = text => { live.textContent = text; };
   // What coding agents did (agent-view.js): badges and geckos on the bins, an item's drill-in.
   // Rules for agents (rules-view.js): the suggested rule, the sheet, the rules, the Undo.
@@ -1366,13 +1437,15 @@ function createBinsView(env) {
   const partOf = id => partsList().find(part => part.id === id);
   const hereIn = (part, stage) => shell().followEditor !== false && !!data.here && data.here.part === part && (stage === undefined || data.here.stage === stage);
   function jobsOf() {
-    return partsList().map((part, index) => ({ key: 'job:' + part.id, kind: 'job', part: part.id, index, title: part.name || part.id, gist: part.summary || '', pending: Number(part.pending) || 0, stale: Number(part.stale) || 0,
+    const stops = new Set((ui.flow?.flow?.hops || []).map(hop => hop.part));
+    return partsList().map((part, index) => ({ key: 'job:' + part.id, kind: 'job', part: part.id, index, title: part.name || part.id, gist: part.summary || '', pending: Number(part.pending) || 0, stale: Number(part.stale) || 0, ...(stops.has(part.id) ? { keep: true } : {}),
       here: hereIn(part.id), file: part.entry, coverage: part.coverage, changed: decisions.recent.has('job:' + part.id), stages: (data.sys[part.id]?.stages || part.stages || []).map(stage => ({ id: stage.id, name: stage.name, pending: pendingOf(data.sys[part.id], part.id, stage.id, stage.pending) })), count: (part.stages || []).length || data.sys[part.id]?.stages?.length || 0 }));
   }
   function stagesOf(part) {
     const sys = data.sys[part];
     const cards = sys?.stages || (partOf(part)?.stages || []).map((stage, position) => ({ id: stage.id, position, name: stage.name }));
-    return cards.map((card, index) => ({ key: 'stage:' + card.id, kind: 'stage', part, stage: card.id, index, title: card.name, gist: card.gist || '', pending: pendingOf(sys, part, card.id, card.pending), changed: decisions.recent.has('stage:' + card.id), stale: !!card.stale, pinned: !!card.pinned,
+    const stops = new Set((ui.flow?.flow?.hops || []).filter(hop => hop.part === part).map(hop => hop.stage));
+    return cards.map((card, index) => ({ key: 'stage:' + card.id, kind: 'stage', part, stage: card.id, index, title: card.name, gist: card.gist || '', pending: pendingOf(sys, part, card.id, card.pending), changed: decisions.recent.has('stage:' + card.id), stale: !!card.stale, pinned: !!card.pinned, ...(stops.has(card.id) ? { keep: true } : {}),
       here: hereIn(part, card.id), file: card.files?.[0], count: card.steps, fileCount: card.fileCount, loading: !sys }));
   }
   // A stage's steps (top level), or a step's inner steps, from map/steps.
@@ -1466,7 +1539,8 @@ function createBinsView(env) {
     // The plan: asked for again whenever its signature in the shell moves.
     const sig = shell().planSig || '';
     if (sig !== data.planSig) { data.planSig = sig; data.plan = undefined; if (sig) { const req = ++seq; latest['plan|'] = req; send('map/plan', { req }); } }
-    for (const node of path) if (node.part) { want('system', { part: node.part }); if (node.kind !== 'job' || path.length === 1) want('steps', { part: node.part }); }
+    // A job's steps when it is the level shown, also when it was opened from a group.
+    for (const node of path) if (node.part) { want('system', { part: node.part }); if (node.kind !== 'job' || node === path.at(-1)) want('steps', { part: node.part }); }
     // Pending changes light their steps: the touched parts' changes, and their stages for the chips.
     for (const part of partsList()) if (Number(part.pending) > 0) { want('system', { part: part.id }); if (path.some(node => node.part === part.id)) want('changes', { part: part.id }); }
     const last = path.at(-1);
@@ -1556,6 +1630,8 @@ function createBinsView(env) {
       h('span', { class: 'bn-data-name' }, title),
       where !== title ? h('span', { class: 'bn-data-where' }, where) : undefined);
   }
+  // A file box's file that the map can show: the one project file it stands for.
+  const readable = file => file?.path || (file?.examples?.length === 1 ? file.examples[0] : undefined);
   // The card of an open file box: its whole name and path, real files, who writes and reads
   // it, and where in the code.
   function fileRows(frame, entry) {
@@ -1565,9 +1641,165 @@ function createBinsView(env) {
       h('div', { class: 'bn-fc-name' }, file.label || file.pattern),
       h('div', { class: 'bn-fc-path' }, file.where || file.pattern),
       file.examples?.length ? [h('div', { class: 'bn-fc-sec' }, 'In this project'), h('ul', { class: 'bn-fc-list mono' }, file.examples.map(example => h('li', {}, example))), file.matches > file.examples.length ? h('div', { class: 'bn-muted' }, '+' + (file.matches - file.examples.length) + ' more like it') : undefined] : undefined,
+      readable(file) ? h('div', { class: 'bn-actions' }, h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'assetOpen', file: readable(file) }, 'aria-controls': 'bn-asset-panel' }, 'Read it')) : undefined,
       entry.writers.length ? [h('div', { class: 'bn-fc-sec' }, 'Written by'), names(entry.writers)] : undefined,
       entry.readers.length ? [h('div', { class: 'bn-fc-sec' }, 'Read by'), names(entry.readers)] : undefined,
+      file.others?.length ? [h('div', { class: 'bn-fc-sec' }, 'Also used by'), h('ul', { class: 'bn-fc-list' }, file.others.map(id => h('li', {}, partOf(id)?.name || id)))] : undefined,
       file.at?.length ? [h('div', { class: 'bn-fc-sec' }, 'In the code'), h('div', { class: 'bn-fc-code' }, file.at.map(at => jumpButton(at.file, at.line, '', at.file.split('/').pop() + ':' + at.line, { class: 'bn-file bn-chipbtn', title: 'Peek at the code' })))] : undefined].flat(2).filter(Boolean);
+  }
+  // --- a process: what a search runs along, stop by stop across the parts (map/flow). The
+  // panel docks like Compare's; on the map the stops get their numbers, the rest steps back,
+  // and the lines between the stops light up. Nothing here is written by a model.
+  const searchWords = stepSearch();
+  const matchesWords = (text, words) => !!words?.length && searchWords.matches(text, words);
+  const flowChain = flow => flow.hops.filter(hop => hop.role !== 'related').map(hop => hop.role === 'here' && hop.stageName ? hop.partName + ' · ' + hop.stageName : hop.partName).join(' → ');
+  const ROLE_WORDS = { start: 'Starts here', 'on the way': 'On the way', here: 'Where it happens', then: 'Then', related: 'Related: reads the same files' };
+  async function openFlow(flow, focus) {
+    if (!flow) return;
+    ui.flow = { flow, ...(focus ? { focus } : {}) };
+    askStory();
+    closeFile();
+    await goPath([]);
+    draw();
+    drawFlow();
+    flowPanel.querySelector?.('#bn-flow-heading')?.focus?.({ preventScroll: true });
+    announce('Showing how ' + flow.q + ' runs: ' + flowChain(flow));
+  }
+  // A search's path gets a short account in plain words from the AI CLI, asked when it opens.
+  function askStory() {
+    const state = ui.flow;
+    if (!state || state.flow.story || state.flow.process) return;
+    state.storyReq = ++seq;
+    state.storyStatus = 'asking';
+    send('map/flowStory', { req: state.storyReq, q: state.flow.q, ...(state.focus ? { focusPart: state.focus.part, focusStage: state.focus.stage } : {}) });
+  }
+  function closeFlow(focusBack) {
+    if (!ui.flow) return false;
+    ui.flow = undefined;
+    drawFlow();
+    draw();
+    if (focusBack) search.focus?.({ preventScroll: true });
+    return true;
+  }
+  const fileChip = file => {
+    const name = String(file).split('/').pop();
+    return /\{|\*/.test(file) || !String(file).includes('/') ? h('span', { class: 'bn-flow-file', title: file + ' (made while it runs)' }, name)
+      : h('button', { type: 'button', class: 'bn-flow-file bn-link', data: { bins: 'assetOpen', file }, title: 'Read ' + file }, name);
+  };
+  function drawFlow() {
+    const state = ui.flow;
+    flowPanel.hidden = !state;
+    dockBranch();
+    if (!state) { flowPanel.replaceChildren(); return; }
+    const flow = state.flow;
+    const close = h('button', { type: 'button', class: 'bn-btn sm bn-close', data: { bins: 'flowClose' }, 'aria-label': 'Close the process', title: 'Close (Esc)' }, '×');
+    const aiCount = flow.ai ? plural(flow.ai, 'AI call') + ' on the way.' : 'no AI calls found on the way.';
+    const head = h('div', { class: 'bn-asset-head' },
+      h('div', { class: 'bn-asset-title' }, h('span', { class: 'bn-kicker' }, 'Process'), h('h3', { id: 'bn-flow-heading', tabindex: '-1' }, flow.process ? flow.process.name : '“' + flow.q + '”'),
+        h('div', { class: 'bn-muted' }, flow.process ? 'Named by AI from the calls the code shows; ' + aiCount : 'Found in the code and config, by the words you typed; ' + aiCount)),
+      close);
+    // The account: text with its stops' numbers as small marks that take you to the stop.
+    const cites = text => String(text).split(/(\[\d+\])/).filter(Boolean).map(piece => {
+      const n = /^\[(\d+)\]$/.exec(piece)?.[1], hop = n && flow.hops[Number(n) - 1];
+      return hop ? h('button', { type: 'button', class: 'bn-flow-cite', data: { bins: 'flowGo', path: JSON.stringify(['job:' + hop.part, ...(hop.stage ? ['stage:' + hop.stage] : [])]) }, title: hop.partName + (hop.stageName ? ' · ' + hop.stageName : ''), 'aria-label': 'Stop ' + n + ': ' + hop.partName }, n) : piece;
+    });
+    const storyWords = { asking: 'Writing a short account with your AI CLI…', failed: 'No account: your AI CLI did not answer.', untrusted: 'Accounts are written by your AI CLI only in a trusted folder.' };
+    const story = flow.story ? h('section', { class: 'bn-flow-story', 'aria-label': 'In plain words' }, h('div', { class: 'bn-kicker' }, 'In plain words ', h('span', { class: 'bn-tag bn-flow-tag' }, 'written by AI')), h('p', {}, ...cites(flow.story)))
+      : storyWords[state.storyStatus] ? h('div', { class: 'bn-muted bn-flow-story-wait', role: 'status' }, storyWords[state.storyStatus]) : undefined;
+    // Which AI calls belong to the question: every one where it happens and at related stops;
+    // elsewhere only those whose words fit (Desk's own edit assistant is not about pictures).
+    const fits = item => matchesWords([item.step, item.symbol, item.note, ...item.prompts, ...item.models.map(model => model.key + ' ' + model.value)].join(' '), flow.words);
+    const shown = hop => flow.process || hop.role === 'here' || hop.role === 'related' ? hop.ai : hop.ai.filter(fits);
+    const aiRow = (hop, item) => h('li', { class: 'bn-flow-ai' },
+      h('div', {}, h('span', { class: 'bn-tag bn-flow-tag' }, item.output === 'image' ? 'AI · picture' : 'AI'), ' ', h('span', { class: 'bn-muted' }, hop.partName + ': '), jumpButton(item.file, item.line, '', item.step, { class: 'bn-link', title: item.file + ':' + item.line })),
+      item.models.length ? h('div', { class: 'bn-flow-model' }, ...item.models.slice(0, 2).flatMap((model, at) => [at ? ', ' : '', h('b', {}, model.value), ' (', jumpButton(model.file, model.line, '', model.key, { class: 'bn-link', title: 'Set in ' + model.file + ':' + model.line }), ')']), item.likely ? h('span', { class: 'bn-muted', title: 'Matched by the names of the function and the setting, not read from the code' }, ' · likely') : undefined) : h('div', { class: 'bn-muted bn-flow-model' }, 'Model chosen at run time'),
+      item.prompts.length ? h('div', { class: 'bn-flow-model' }, 'Prompt ', ...item.prompts.slice(0, 2).flatMap((file, at) => [at ? ', ' : '', fileChip(file)])) : undefined);
+    // The AI on this path at a glance: the calls with a model or a prompt first.
+    const summary = flow.hops.flatMap(hop => shown(hop).filter(item => item.models.length || item.prompts.length).map(item => ({ hop, item })));
+    const glance = summary.length ? h('section', { class: 'bn-flow-glance', 'aria-label': 'AI on this path' }, h('div', { class: 'bn-kicker' }, 'AI on this path'),
+      h('ul', { class: 'bn-flow-ais' }, summary.slice(0, 6).map(({ hop, item }) => aiRow(hop, item)))) : undefined;
+    const stops = flow.hops.map((hop, index) => {
+      const keys = ['job:' + hop.part, ...(hop.stage ? ['stage:' + hop.stage] : [])];
+      const hidden = hop.ai.length - shown(hop).length;
+      const ai = shown(hop).map(item => h('li', { class: 'bn-flow-ai' },
+        h('div', {}, h('span', { class: 'bn-tag bn-flow-tag' }, item.output === 'image' ? 'AI · picture' : 'AI'), ' ', jumpButton(item.file, item.line, '', item.step, { class: 'bn-link', title: item.file + ':' + item.line })),
+        item.note ? h('div', { class: 'bn-muted' }, item.note) : undefined,
+        item.models.length ? h('div', { class: 'bn-flow-model' }, 'Model: ', ...item.models.slice(0, 2).flatMap((model, at) => [at ? ', ' : '', h('b', {}, model.value), ' (', jumpButton(model.file, model.line, '', model.key + ' in ' + model.file.split('/').pop(), { class: 'bn-link', title: 'Where this model is set' }), ')']), item.likely ? h('span', { class: 'bn-muted', title: 'Matched by the names of the function and the setting, not read from the code' }, ' · likely') : undefined) : undefined,
+        item.prompts.length ? h('div', { class: 'bn-flow-model' }, 'Prompt: ', ...item.prompts.slice(0, 3).flatMap((file, at) => [at ? ', ' : '', fileChip(file)])) : undefined));
+      return h('li', { class: 'bn-flow-stop role-' + hop.role.replace(/ /g, '-') },
+        h('div', { class: 'bn-flow-num', 'aria-hidden': 'true' }, String(index + 1)),
+        h('div', { class: 'bn-flow-body' },
+          h('div', { class: 'bn-kicker' }, ROLE_WORDS[hop.role] || hop.role),
+          h('button', { type: 'button', class: 'bn-flow-where', data: { bins: 'flowGo', path: JSON.stringify(keys) }, title: 'Go there on the map' }, h('b', {}, hop.partName), hop.stageName ? ' · ' + hop.stageName : ''),
+          hop.via ? h('div', { class: 'bn-muted' }, 'Reached by: ' + (flow.hops.find(item => item.part === hop.via.from?.part)?.partName || flow.hops[index - 1]?.partName || '') + ' ' + hop.via.label + ((alsoMatching => alsoMatching.length ? ' (also ' + alsoMatching.slice(0, 2).join(', ') + ')' : '')(hop.via.names.slice(1).filter(name => matchesWords(name.replace(/[_/-]/g, ' '), flow.words))))) : undefined,
+          hop.shares?.length ? h('div', { class: 'bn-muted' }, 'Reads the same: ', ...hop.shares.slice(0, 3).flatMap((file, at) => [at ? ', ' : '', fileChip(file)])) : undefined,
+          ai.length ? h('ul', { class: 'bn-flow-ais' }, ai.slice(0, 6), ai.length > 6 ? h('li', { class: 'bn-muted' }, '+' + (ai.length - 6) + ' more AI calls in this stage') : undefined) : undefined,
+          hidden > 0 ? h('div', { class: 'bn-muted' }, plural(hidden, 'other AI call') + ' in this stage, about other things') : undefined,
+          hop.reads.length ? h('div', { class: 'bn-flow-files' }, h('span', { class: 'bn-muted' }, 'Reads '), ...hop.reads.slice(0, 6).flatMap((file, at) => [at ? ' ' : '', fileChip(file)])) : undefined,
+          hop.writes.length ? h('div', { class: 'bn-flow-files' }, h('span', { class: 'bn-muted' }, 'Writes '), ...hop.writes.slice(0, 6).flatMap((file, at) => [at ? ' ' : '', fileChip(file)])) : undefined));
+    });
+    const others = flow.alternatives?.length ? h('div', { class: 'bn-flow-alts' }, h('span', { class: 'bn-muted' }, state.req ? 'Finding…' : 'Not this? Also matches: '),
+      ...flow.alternatives.flatMap((alt, at) => [at ? ', ' : '', h('button', { type: 'button', class: 'bn-link', data: { bins: 'flowAlt', part: alt.part, stage: alt.stage } }, alt.stageName + ' in ' + alt.partName)])) : undefined;
+    flowPanel.replaceChildren(...[head, story, glance, h('div', { class: 'bn-kicker bn-flow-stops-head' }, 'Stop by stop'), h('ol', { class: 'bn-flow-stops' }, stops), others].filter(Boolean));
+  }
+  // The stops on the map: their number on the bins, the other bins stepping back.
+  function markFlow() {
+    for (const node of currentBins()) { node.classList.remove('bn-on-path', 'bn-off-path'); node.querySelector?.('.bn-path-n')?.remove?.(); }
+    const flow = ui.flow?.flow;
+    if (!flow) return;
+    const level = ui.path.at(-1), keyOf = hop => !level ? 'job:' + hop.part : level.kind === 'job' && level.part === hop.part && hop.stage ? 'stage:' + hop.stage : undefined;
+    // A part with several stops says them all: 4–6, or 2, 5.
+    const numbers = new Map();
+    flow.hops.forEach((hop, index) => { const key = keyOf(hop), target = key && targetBin(key); if (target) numbers.set(target.item.key, [...(numbers.get(target.item.key) || []), index + 1]); });
+    if (!numbers.size) return;
+    const label = list => list.length > 1 && list.at(-1) - list[0] === list.length - 1 ? list[0] + '–' + list.at(-1) : list.join(', ');
+    for (const node of currentBins()) {
+      const list = numbers.get(node.dataset.bin);
+      node.classList.add(list ? 'bn-on-path' : 'bn-off-path');
+      if (list) node.append(h('span', { class: 'bn-path-n', 'aria-hidden': 'true' }, label(list)));
+    }
+  }
+  // --- the reader: one project file in the docked panel. Markdown reads as Markdown; other
+  // text shows with line numbers. Opening another file replaces it; Escape closes it.
+  function openAsset(file) {
+    if (!file) return;
+    ui.asset = { file, req: ++seq };
+    send('map/asset', { req: ui.asset.req, file });
+    drawAsset();
+    assetPanel.querySelector?.('#bn-asset-heading')?.focus?.({ preventScroll: true });
+  }
+  function closeAsset(focusBack) {
+    if (!ui.asset) return false;
+    const file = ui.asset.file;
+    ui.asset = undefined;
+    drawAsset();
+    if (focusBack) (fileCard.hidden ? canvas.el : fileCard.querySelector?.('[data-file="' + file + '"]') || canvas.el)?.focus?.({ preventScroll: true });
+    return true;
+  }
+  function drawAsset() {
+    const asset = ui.asset;
+    assetPanel.hidden = !asset;
+    dockBranch();
+    if (!asset) { assetPanel.replaceChildren(); return; }
+    const result = asset.result, name = asset.file.split('/').pop(), ext = (name.split('.').pop() || '').toLowerCase();
+    const close = h('button', { type: 'button', class: 'bn-btn sm bn-close', data: { bins: 'assetClose' }, 'aria-label': 'Close the file', title: 'Close (Esc)' }, '×');
+    const head = h('div', { class: 'bn-asset-head' },
+      h('div', { class: 'bn-asset-title' }, h('span', { class: 'bn-kicker' }, 'File'), h('h3', { id: 'bn-asset-heading', tabindex: '-1' }, name), h('div', { class: 'bn-fc-path' }, asset.file)),
+      h('div', { class: 'bn-actions' }, h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'assetEditor' } }, 'Open in editor'), close));
+    const status = h('p', { class: 'bn-muted', role: 'status' }, asset.message || '');
+    let body;
+    if (!result) body = [h('p', { class: 'bn-muted' }, 'Reading…')];
+    else if (result.status === 'binary') body = [h('p', { class: 'bn-muted' }, 'This file is not text. Open it in the editor.')];
+    else if (result.status !== 'found') body = [h('p', { class: 'bn-muted' }, 'Yamori couldn’t read this file.')];
+    else {
+      const text = result.text || '';
+      body = /^(md|mdx|markdown)$/.test(ext)
+        ? [h('div', { class: 'bn-md' }, markdownNodes(text, h))]
+        : [h('div', { class: 'bn-source-code bn-asset-text', tabindex: '0', role: 'region', 'aria-label': 'File text' },
+          h('div', { class: 'bn-source-lines' }, text.split('\n').slice(0, 4000).map((line, index) => h('div', { class: 'bn-source-row' }, h('span', { class: 'bn-source-gutter', 'aria-hidden': 'true' }, index + 1), h('code', {}, line)))))];
+      if (result.truncated) body.push(h('p', { class: 'bn-muted' }, 'Showing the first 256 KB. Open it in the editor for the rest.'));
+    }
+    assetPanel.replaceChildren(head, status, ...body);
   }
   function drawFileCard() {
     const frame = ui.frame?.frame, entry = (frame?.files || []).find(item => item.drag === ui.fileOpen);
@@ -1799,7 +2031,8 @@ function createBinsView(env) {
       onBranch ? h('span', { class: 'bn-badge br-' + onBranch.state, title: branchWords(onBranch).replace('branch', data.branch.ref) + '. Hover for the commits.' }, branchIcon(), ...shortWords(branchWords(onBranch))) : undefined,
       item.pending && item.kind === 'step' ? h('span', { class: 'bn-dot pend', title: item.pending > 1 ? item.pending + ' pending changes touch this step' : 'A pending change touches this step' })
         : item.pending ? h(item.key && item.kind !== 'step' ? 'button' : 'span', { class: 'bn-badge pend', type: item.key && item.kind !== 'step' ? 'button' : undefined, data: item.key && item.kind !== 'step' ? { bins: 'review', key: item.key } : undefined, title: item.kind !== 'step' ? 'Review the pending change' + (item.pending > 1 ? 's' : '') : undefined }, item.pending + ' pending') : item.changed ? h('span', { class: 'bn-badge changed' }, 'changed') : undefined,
-      ui.search.counts.has(item.key) ? h('span', { class: 'bn-badge found' }, ui.search.counts.get(item.key) + ' found') : undefined,
+      // While a process is shown its stop numbers say it; match counts would only crowd the names.
+      !ui.flow && ui.search.counts.has(item.key) ? h('span', { class: 'bn-badge found' }, ui.search.counts.get(item.key) + ' found') : undefined,
       plannedCount(item) && !data.branch?.files ? h('span', { class: 'bn-badge planned', title: 'Plan steps that will change it' }, plannedCount(item) + ' planned') : undefined,
       item.here ? h('span', { class: 'bn-badge here' }, 'here') : undefined,
       item.stale && (item.kind === 'job' || item.kind === 'stage') && item.part ? updateButton(item)
@@ -3435,7 +3668,12 @@ function createBinsView(env) {
   const marker = svgNode('marker', { id: 'bn-arrow', viewBox: '0 0 8 8', refX: 7, refY: 4, markerWidth: 7, markerHeight: 7, orient: 'auto' });
   marker.append(svgNode('path', { d: 'M0 0 L8 4 L0 8 z', fill: 'currentColor' }));
   const defs = svgNode('defs'); defs.append(marker); linkLayer.append(defs);
-  const links = () => { const node = ui.path.at(-1); return !!node && (node.kind === 'job' || node.kind === 'stage' || node.kind === 'step' || node.kind === 'part' || (node.kind === 'group' && node.level !== 'system')); };
+  // Lit lines between parts, over the bins (system level).
+  const wireTop = svgNode('svg', { class: 'bn-links bn-wire-top', 'aria-hidden': 'true', width: 1, height: 1 });
+  const topMarker = svgNode('marker', { id: 'bn-arrow-top', viewBox: '0 0 8 8', refX: 7, refY: 4, markerWidth: 7, markerHeight: 7, orient: 'auto' });
+  topMarker.append(svgNode('path', { d: 'M0 0 L8 4 L0 8 z', fill: 'currentColor' }));
+  const topDefs = svgNode('defs'); topDefs.append(topMarker);
+  const links = () => { const node = ui.path.at(-1); return !node ? !!data.parts?.wired?.length : node.kind === 'job' || node.kind === 'stage' || node.kind === 'step' || node.kind === 'part' || (node.kind === 'group' && node.level !== 'system'); };
   function curve(a, b) {
     const right = b.x >= a.x + a.w * 0.4, below = b.y >= a.y + a.h * 0.45;
     if (right && !below) { const x1 = a.x + a.w, y1 = a.y + a.h / 2, x2 = b.x, y2 = b.y + b.h / 2, dx = Math.max(24, (x2 - x1) / 2); return 'M' + x1 + ',' + y1 + ' C' + (x1 + dx) + ',' + y1 + ' ' + (x2 - dx) + ',' + y2 + ' ' + x2 + ',' + y2; }
@@ -3445,7 +3683,9 @@ function createBinsView(env) {
   }
   function drawLinks() {
     linkLayer.replaceChildren(defs);
+    markFlow();
     if (!links() || !ui.frame) return;
+    if (!ui.path.length) { drawWired(); return; }
     const layout = ui.frame.frame.layout;
     if (layout.edges) {
       const at = new Map(layout.kids.map(entry => [entry.item.key, entry]));
@@ -3465,6 +3705,62 @@ function createBinsView(env) {
       const a = chain[index], b = chain[index + 1];
       linkLayer.append(svgNode('path', { class: 'bn-flow bn-order' + (a.item.pending || b.item.pending ? ' pend' : ''), d: curve(a.rect, b.rect) }));
     }
+  }
+  // How parts call each other, found in code and config (map/parts wired): one line per pair
+  // under the bins, marked by what passes along it (a tool call, a command, a request, a
+  // file, shared code). Pointing at or focusing a part lights its lines and names them.
+  const WIRE_ORDER = ['tool', 'command', 'route', 'topic', 'file', 'import'];
+  const wireKind = link => WIRE_ORDER.find(kind => (link.kinds || []).includes(kind)) || 'import';
+  function drawWired() {
+    const wired = data.parts?.wired || [];
+    // The system level patches its bins in place: the line layer joins under them when needed,
+    // and the lit lines' layer over them, so a lit line shows whole, across the bins between.
+    if (wired.length && linkLayer.parentNode !== world && binList.parentNode === world) world.insertBefore(linkLayer, binList);
+    wireTop.replaceChildren(topDefs);
+    if (wired.length && wireTop.parentNode !== world && binList.parentNode === world) world.append(wireTop);
+    const lit = ui.wireHover ? targetBin(ui.wireHover) : undefined, tags = [];
+    // A process shown: the lines between its stops stay lit, each with what passes along it.
+    const hops = ui.flow?.flow?.hops || [];
+    const onPath = link => hops.some(hop => hop.via?.from?.part === link.from && hop.part === link.to);
+    for (const link of wired) {
+      const from = targetBin('job:' + link.from), to = targetBin('job:' + link.to);
+      if (!from || !to || from === to) continue;
+      const on = (!!lit && (from === lit || to === lit)) || (!lit && onPath(link));
+      const path = svgNode('path', { class: 'bn-wire k-' + wireKind(link) + (link.exact ? '' : ' maybe') + (on ? ' on' : lit ? ' dim' : ''), d: curve(from.rect, to.rect), 'marker-end': on ? 'url(#bn-arrow-top)' : 'url(#bn-arrow)', 'data-from': link.from, 'data-to': link.to });
+      (on ? wireTop : linkLayer).append(path);
+      if (on) {
+        // On a path, the label says the call that matters here (calls tool make_report).
+        const hop = hops.find(item => item.via?.from?.part === link.from && item.part === link.to);
+        tags.push({ link: hop?.via ? { ...link, label: hop.via.label, exact: true } : link, a: from.rect, b: to.rect });
+      }
+    }
+    // The lit lines' labels, at each line's middle, drawn last so no line crosses them.
+    // Each label goes on its line, nearer the other part when needed: never over the part in
+    // focus, never over another label (a pair calling both ways, a part with many calls).
+    const placed = [], focus = lit?.rect;
+    const hits = (box, r) => !!r && box.x < r.x + r.w && r.x < box.x + box.w && box.y < r.y + r.h && r.y < box.y + box.h;
+    for (const { link, a, b } of tags) {
+      const text = (link.exact ? '' : 'maybe ') + link.label, width = Math.min(260, 14 + Math.min(40, text.length) * 6.4);
+      const far = focus && hits({ x: a.x, y: a.y, w: a.w, h: a.h }, focus) ? b : a, near = far === a ? b : a;
+      const at = t => ({ x: near.x + near.w / 2 + (far.x + far.w / 2 - near.x - near.w / 2) * t - width / 2, y: near.y + near.h / 2 + (far.y + far.h / 2 - near.y - near.h / 2) * t - 10, w: width, h: 20 });
+      const free = box => !hits(box, focus) && !placed.some(other => hits(box, { ...other, h: 22 }));
+      let box = [0.5, 0.65, 0.8, 0.9].map(at).find(free) || at(0.8);
+      for (let tries = 0; tries < 6 && !free(box); tries++) box = { ...box, y: box.y + 24 };
+      const { x, y } = box;
+      placed.push(box);
+      const tag = svgNode('g', { class: 'bn-wire-tag k-' + wireKind(link) });
+      tag.append(svgNode('rect', { x, y, width, height: 20, rx: 4 }));
+      const label = svgNode('text', { x: x + 7, y: y + 14 });
+      label.textContent = text.length > 40 ? text.slice(0, 39) + '…' : text;
+      tag.append(label);
+      wireTop.append(tag);
+    }
+  }
+  // The lines of the part under the pointer or in focus are lit (system level only).
+  function lightWires(key) {
+    if (ui.path.length || !data.parts?.wired?.length || key === ui.wireHover) return;
+    ui.wireHover = key;
+    drawLinks();
   }
   // One bin of the level is in the tab order (the focused one, else the first).
   function roving() {
@@ -4238,7 +4534,7 @@ function createBinsView(env) {
   }
 
   // --- search: jobs and stages by name here, steps through map/search; hits badge their bins ---
-  let searchTimer, searchReq = 0;
+  let searchTimer, searchReq = 0, flowReq = 0, processReq = 0;
   function runSearch(q) {
     ui.search.q = q;
     if (!q.trim()) { ui.search.hits = []; ui.search.steps = []; ui.search.at = 0; showResults(); return; }
@@ -4254,6 +4550,9 @@ function createBinsView(env) {
     ui.search.changes = timelineView.search(q).map(change => ({ kind: 'change', title: change.text, where: change.when, sha: change.sha, keys: [] }));
     searchReq = ++seq;
     send('map/search', { req: searchReq, q: q.slice(0, 200) });
+    // The path this runs along, across parts (a Process result at the top).
+    ui.search.flow = undefined;
+    if (q.trim().length >= 3) { flowReq = ++seq; send('map/flow', { req: flowReq, q: q.slice(0, 200) }); }
     showResults();
   }
   // The path of bins down to a step hit: its job, stage, the steps it sits inside, itself.
@@ -4266,7 +4565,10 @@ function createBinsView(env) {
   }
   function showResults() {
     schedulePrediction();
-    const hits = ui.search.q.trim() ? [...(ui.search.local || []), ...(ui.search.steps || []), ...(ui.search.changes || [])] : [];
+    const flow = ui.search.flow, q = ui.search.q.trim();
+    const saved = q ? (ui.search.processes || []).map(item => ({ kind: 'process', title: item.name, where: 'Named by AI · ' + plural(item.stops, 'stop') + (item.ai ? ' · ' + plural(item.ai, 'AI call') : ''), keys: [], processId: item.id })) : [];
+    const process = [...saved, ...(q && flow?.hops?.length ? [{ kind: 'process', title: 'How “' + q + '” runs: ' + flowChain(flow), where: plural(flow.hops.length, 'stop') + (flow.ai ? ' · ' + plural(flow.ai, 'AI call') : ''), keys: [], flow }] : [])];
+    const hits = ui.search.q.trim() ? [...process, ...(ui.search.local || []), ...(ui.search.steps || []), ...(ui.search.changes || [])] : [];
     ui.search.hits = hits;
     ui.search.at = Math.min(ui.search.at, Math.max(0, hits.length - 1));
     // Every bin on a hit's way down counts it.
@@ -4291,7 +4593,7 @@ function createBinsView(env) {
     else search.setAttribute('aria-activedescendant', 'bn-map-result-' + ui.search.at);
     searchKey.hidden = !!search.value;
     results.replaceChildren(...hits.map((hit, index) => h('button', { id: 'bn-map-result-' + index, type: 'button', role: 'option', tabindex: '-1', class: 'bn-result' + (index === ui.search.at ? ' on' : ''), 'aria-selected': String(index === ui.search.at), data: { bins: 'hit', index } },
-      h('span', { class: 'bn-kicker' }, hit.kind === 'job' ? 'Job' : hit.kind === 'stage' ? 'Stage' : hit.kind === 'change' ? 'Change' : 'Step'), h('span', { class: 'bn-result-title' }, hit.title), h('span', { class: 'bn-result-where' }, hit.where))));
+      h('span', { class: 'bn-kicker' }, hit.kind === 'process' ? 'Process' : hit.kind === 'job' ? 'Job' : hit.kind === 'stage' ? 'Stage' : hit.kind === 'change' ? 'Change' : 'Step'), h('span', { class: 'bn-result-title' }, hit.title), h('span', { class: 'bn-result-where' }, hit.where))));
     if (!results.hidden) results.children[ui.search.at]?.scrollIntoView?.({ block: 'nearest' });
     patch(true);
   }
@@ -4301,6 +4603,7 @@ function createBinsView(env) {
     ui.search.at = index; ui.search.closed = true;
     showResults();
     if (hit.kind === 'change') { timelineView.go(hit.sha); announce('The map as it was after: ' + hit.title); return; }
+    if (hit.kind === 'process') { if (hit.processId) { processReq = ++seq; send('map/flow', { req: processReq, q: ui.search.q.trim(), process: hit.processId }); } else await openFlow(hit.flow); return; }
     announce('Going to ' + hit.title);
     await goPath(hit.keys);
   }
@@ -4807,7 +5110,7 @@ function createBinsView(env) {
   // Compare's side panel docks like the agents' panel: the canvas ends where it starts and the
   // map fits the space left, so no bin hides behind it.
   function dockBranch() {
-    const wrap = branchPanel.parentNode, show = !branchPanel.hidden;
+    const wrap = branchPanel.parentNode, show = !branchPanel.hidden || !assetPanel.hidden || !flowPanel.hidden;
     if (!wrap?.classList || wrap.classList.contains('bn-br-docked') === show) return;
     wrap.classList.toggle('bn-br-docked', show);
     setTimeout(() => canvas.onFit?.(), 160);
@@ -4946,6 +5249,9 @@ function createBinsView(env) {
       refreshAgents(false, { scope, value });
     }
   });
+  el.addEventListener('pointerover', event => lightWires(event.target?.closest?.('[data-bin]')?.dataset?.bin));
+  el.addEventListener('focusin', event => lightWires(event.target?.closest?.('[data-bin]')?.dataset?.bin));
+  el.addEventListener('pointerleave', () => lightWires(undefined));
   const fileUnder = event => event.target?.closest?.('.bn-data')?.dataset?.id;
   el.addEventListener('pointerover', event => { const id = fileUnder(event); if (id !== ui.fileHover && (id || ui.fileHover)) { ui.fileHover = id; drawLinks(); } });
   el.addEventListener('pointerout', event => { if (ui.fileHover && !event.relatedTarget?.closest?.('.bn-data')) { ui.fileHover = undefined; drawLinks(); } });
@@ -4989,6 +5295,12 @@ function createBinsView(env) {
       else if (what === 'jump') peek(target.dataset.file, target.dataset.line, target.dataset.end);
       else if (what === 'file') { if (!canvas.justDropped()) toggleFileCard(target.dataset.id); }
       else if (what === 'fileClose') closeFile();
+      else if (what === 'assetOpen') openAsset(target.dataset.file);
+      else if (what === 'flowClose') closeFlow(true);
+      else if (what === 'flowGo') void goPath(JSON.parse(target.dataset.path || '[]'));
+      else if (what === 'flowAlt') { if (ui.flow) { ui.flow.req = ++seq; ui.flow.focus = { part: target.dataset.part, stage: target.dataset.stage }; ui.flow.storyReq = undefined; ui.flow.storyStatus = undefined; send('map/flow', { req: ui.flow.req, q: ui.flow.flow.q, focusPart: target.dataset.part, focusStage: target.dataset.stage }); drawFlow(); } }
+      else if (what === 'assetClose') closeAsset(true);
+      else if (what === 'assetEditor') { if (ui.asset) { ui.asset.openReq = ++seq; ui.asset.message = 'Opening the editor…'; send('map/asset', { req: ui.asset.openReq, file: ui.asset.file, open: true }); drawAsset(); } }
       else if (what === 'referenceOpen' || what === 'sourceOpen') openReference(target);
       else if (what === 'referenceClose') closeReference();
       else if (what === 'sourceExpand') toggleSourceSize();
@@ -5273,6 +5585,8 @@ function createBinsView(env) {
     const bin = event.target?.dataset?.bin ? event.target : undefined;
     if ((event.key === 'l' || event.key === 'L') && !event.metaKey && !event.ctrlKey && !event.altKey) { event.preventDefault?.(); toggleList(); return; }
     if (asks.open && event.key === 'Escape') { event.preventDefault?.(); setAsksOpen(false); askPill.focus?.(); return; }
+    if (ui.asset && event.key === 'Escape' && !event.target?.closest?.('.bn-search')) { event.preventDefault?.(); closeAsset(true); return; }
+    if (ui.flow && event.key === 'Escape' && !event.target?.closest?.('.bn-search')) { event.preventDefault?.(); closeFlow(true); return; }
     if (ui.fileOpen && event.key === 'Escape') { event.preventDefault?.(); const id = ui.fileOpen; closeFile(); (world.children ? [...world.children] : []).find(node => node.dataset?.id === id)?.focus?.({ preventScroll: true }); return; }
     if (legend.open && event.key === 'Escape') { event.preventDefault?.(); legend.open = false; legend.querySelector?.('summary')?.focus?.(); return; }
     if (ui.health && event.key === 'Escape') { event.preventDefault?.(); toggleHealth(false); return; }
@@ -5677,6 +5991,29 @@ function createBinsView(env) {
         if (!match) return;
         state.refs.set(match[0], { values: message.values, files: message.files });
         if (currentNote(state)?.id === match[0]) paintConnections();
+        return;
+      }
+      if (kind === 'flow') {
+        if (message.req === flowReq) { ui.search.flow = message.flow; ui.search.processes = message.processes || []; showResults(); }
+        if (message.req === processReq && message.flow) { processReq = 0; void openFlow(message.flow); }
+        if (ui.flow && message.req === ui.flow.req) { ui.flow.req = undefined; if (message.flow) { ui.flow.flow = message.flow; askStory(); } drawFlow(); drawLinks(); }
+        return;
+      }
+      if (kind === 'flowStory') {
+        if (!ui.flow || message.req !== ui.flow.storyReq) return;
+        ui.flow.storyReq = undefined;
+        if (message.story) ui.flow.flow.story = message.story;
+        ui.flow.storyStatus = message.story ? undefined : message.status === 'none' ? undefined : message.status;
+        drawFlow();
+        return;
+      }
+      if (kind === 'asset') {
+        const asset = ui.asset;
+        if (!asset) return;
+        if (asset.req === message.req) { asset.req = undefined; asset.result = message; }
+        else if (asset.openReq === message.req) { asset.openReq = undefined; asset.message = message.status === 'opened' ? '' : 'Yamori couldn’t open this file in the editor.'; }
+        else return;
+        drawAsset();
         return;
       }
       if (kind === 'connectionAsset') {

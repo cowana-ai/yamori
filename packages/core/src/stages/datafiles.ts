@@ -9,7 +9,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 // --- a tiny scanner: strings, names, brackets ---
-const STRING = /([rRbBuUfF]{0,2})("""|'''|"|'|`)((?:\\[\s\S]|(?!\2)[\s\S])*?)\2/y;
+// The two branches never match the same character (a backslash only starts an escape),
+// so an unclosed quote before many backslashes cannot backtrack exponentially.
+const STRING = /([rRbBuUfF]{0,2})("""|'''|"|'|`)((?:\\[\s\S]|(?!\2)[^\\])*?)\2/y;
 const NAME = /[A-Za-z_$][\w$]*/y;
 // lang: 'python', 'js', 'java', 'go', 'rust' (undefined reads # as a comment, as Python does).
 // Python's // is division, so // comments only count elsewhere.

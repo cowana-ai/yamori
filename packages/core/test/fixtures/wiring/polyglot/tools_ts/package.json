@@ -1,0 +1,5 @@
+{
+  "name": "tools-ts",
+  "version": "0.1.0",
+  "scripts": { "cli": "tsx src/cli.ts" }
+}

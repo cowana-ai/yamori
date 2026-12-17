@@ -1,0 +1,14 @@
+servers:
+  pyserver:
+    command: uv
+    args: [--directory, tools_py, run, server]
+  tsserver:
+    command: node
+    args: [tools_ts/src/server.ts]
+stages:
+  draw:
+    server: tsserver
+    generate: render_image
+  fix:
+    server: pyserver
+    generate: apply_feedback
