@@ -1296,6 +1296,17 @@ test('AI & models: the toolbar counts every AI call and model; the docked list s
       inputs: ['style/brand.md'], savedPatterns: ['visual.json'],
       lastPrompts: [{ file: 'runs/first/visual.json', at: '2026-12-16T11:08:40.981Z', key: 'prompt', text: 'Eight experts, two used', copies: 3, linked: true, named: false }] } });
     await until(() => text(panel).includes('What it is told'));
+    // Its summary: asked of the AI CLI when the card opens, shown with marks to its lines.
+    const summaryAsk = ctx.posts.filter(post => post.type === 'map/aiSummary').at(-1);
+    assert.equal(summaryAsk.id, 'a2');
+    assert.match(text(panel), /Writing a short summary with your AI CLI…/);
+    ctx.view.receive({ type: 'map/aiSummary', req: summaryAsk.req, id: 'a2', status: 'written', points: [
+      { text: 'It draws one flat picture.', lines: [{ piece: 0, from: 1, to: 1 }] },
+      { text: 'It shows what the request asks.', lines: [{ piece: 1, from: 1, to: 2 }] }] });
+    await until(() => text(panel).includes('In short'));
+    assert.match(text(panel), /In short.*written by AI.*It draws one flat picture\.\s*1:1.*It shows what the request asks\.\s*2:1–2/s);
+    click(panel.querySelectorAll('button').find(node => node.dataset.bins === 'aiCite' && node.dataset.piece === '1'));
+    assert.ok(panel.querySelector('#bn-ai-piece-1'), 'a mark goes to its piece');
     assert.match(text(panel), /← All AI & models.*AI call.*AI · picture.*Draws one picture.*Job 0 › Stage 2 · paint/);
     assert.match(text(panel), /Model: openai\/gpt-image-1 \(set by image\.model\)/);
     assert.match(text(panel), /Called by makePicture, which is called by run.*Reached from Job 1: calls tool make_picture/);

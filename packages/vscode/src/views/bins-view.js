@@ -575,6 +575,9 @@ body.vscode-high-contrast .st-bins, body.vscode-high-contrast-light .st-bins { -
 .st-bins .bn-ai-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12.5px; line-height: 1.5; }
 .st-bins .bn-ai-slot { display: inline-block; padding: 0 5px; margin: 0 1px; border-radius: 4px; font: 600 11px/1.6 var(--bn-mono); color: var(--bn-link); background: color-mix(in oklch, var(--bn-link) 14%, transparent); }
 .st-bins .bn-ai-more { justify-self: start; font-size: 12px; }
+.st-bins .bn-ai-points { margin: 6px 0 0; padding-left: 18px; display: grid; gap: 6px; line-height: 1.5; }
+.st-bins .bn-ai-cite { margin-left: 2px; }
+.st-bins .bn-ai-piece.flash { outline: 2px solid var(--bn-link); outline-offset: 2px; }
 .st-bins .bn-ai-reply summary { cursor: pointer; font-size: 12px; color: var(--bn-muted); }
 .st-bins .bn-ai-layers, .st-bins .bn-ai-codes { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-size: 12.5px; }
 .st-bins .bn-ai-code code, .st-bins .bn-ai-layers code { font: 11.5px/1.5 var(--bn-mono); overflow-wrap: anywhere; }
@@ -1916,8 +1919,14 @@ function createBinsView(env) {
       direct.length ? h('div', {}, 'Called by ', ...direct.flatMap((item, at) => [at ? ', ' : '', jumpButton(item.file, item.line, '', item.name, { class: 'bn-link' })]), further.length ? h('span', { class: 'bn-muted' }, ', which ' + (direct.length > 1 ? 'are' : 'is') + ' called by ', ...further.flatMap((item, at) => [at ? ', ' : '', jumpButton(item.file, item.line, '', item.name, { class: 'bn-link' })])) : undefined) : undefined,
       it.from.length ? h('div', {}, 'Reached from ', ...it.from.flatMap((item, at) => [at ? '; ' : '', h('b', {}, item.partName), ': ', jumpButton(item.file, item.line, '', item.label, { class: 'bn-link', title: item.file + ':' + item.line })])) : undefined) : undefined;
     // What it is told, piece by piece, in the order sent (system first); by the caller that sends it.
+    // In short: the AI CLI's points, each with marks that open the lines it comes from.
+    const summaryWords = { asking: 'Writing a short summary with your AI CLI…', failed: 'No summary: your AI CLI did not answer.', untrusted: 'Summaries are written by your AI CLI only in a trusted folder.' };
+    const range = line => line.from === line.to ? String(line.from) : line.from + '–' + line.to;
+    const summary = it.summary?.length ? h('section', { class: 'bn-ai-sec bn-flow-story bn-ai-summary', 'aria-label': 'In short' }, h('div', { class: 'bn-kicker' }, 'In short ', h('span', { class: 'bn-tag bn-flow-tag' }, 'written by AI')),
+      h('ul', { class: 'bn-ai-points' }, it.summary.map(point => h('li', {}, point.text, ' ', ...point.lines.map(line => h('button', { type: 'button', class: 'bn-flow-cite bn-ai-cite', data: { bins: 'aiCite', piece: line.piece }, title: 'Piece ' + (line.piece + 1) + ', lines ' + range(line), 'aria-label': 'Show piece ' + (line.piece + 1) + ', lines ' + range(line) }, (it.pieceList.length > 1 ? (line.piece + 1) + ':' : '') + range(line)))))))
+      : summaryWords[card.summaryStatus] ? h('p', { class: 'bn-muted bn-flow-story-wait', role: 'status' }, summaryWords[card.summaryStatus]) : undefined;
     const told = it.pieceList.length ? h('section', { class: 'bn-ai-sec' }, h('div', { class: 'bn-kicker' }, 'What it is told'),
-      ...it.pieceList.map((piece, index) => h('div', { class: 'bn-ai-piece role-' + piece.role },
+      ...it.pieceList.map((piece, index) => h('div', { id: 'bn-ai-piece-' + index, class: 'bn-ai-piece role-' + piece.role },
         h('div', { class: 'bn-ai-piece-head' }, h('span', { class: 'bn-tag bn-flow-tag' }, ROLE_LABEL[piece.role] || piece.role), ' ', piece.symbol ? h('b', {}, piece.symbol) : undefined, ' ',
           piece.kind === 'file' ? fileChip(piece.file) : jumpButton(piece.file, piece.line, piece.end, piece.file.split('/').pop() + ':' + piece.line + '–' + piece.end, { class: 'bn-link', title: piece.file }),
           piece.via ? h('span', { class: 'bn-muted' }, ' · sent by ' + piece.via) : undefined),
@@ -1932,7 +1941,7 @@ function createBinsView(env) {
         foldedText('s' + index, copy.text, 20),
         copy.reply ? h('details', { class: 'bn-ai-reply' }, h('summary', {}, 'Its reply'), h('div', { class: 'bn-ai-text' }, copy.reply.text.slice(0, 20000))) : undefined)))
       : it.savedPatterns.length ? h('section', { class: 'bn-ai-sec' }, h('div', { class: 'bn-kicker' }, 'Latest saved copy'), h('p', { class: 'bn-muted' }, 'Its program saves ' + it.savedPatterns.join(', ') + ', but none is in the project yet.')) : undefined;
-    return [h('div', { class: 'bn-ai-cardbar' }, back, close), head, model, callers, told, pasted, saved].filter(Boolean);
+    return [h('div', { class: 'bn-ai-cardbar' }, back, close), head, model, summary, callers, told, pasted, saved].filter(Boolean);
   }
   // The rows, by part: AI calls first, then models; the filter and a part or stage narrow them.
   function drawAiList() {
@@ -5575,6 +5584,7 @@ function createBinsView(env) {
       else if (what === 'aiScopeClear') { ui.ai.scope = undefined; drawAiList(); }
       else if (what === 'aiGo') { openAiCard(target.dataset.kind || 'ai', target.dataset.id); void goPath(JSON.parse(target.dataset.path || '[]')); }
       else if (what === 'aiBack') closeAiCard();
+      else if (what === 'aiCite') { const piece = Number(target.dataset.piece); if (ui.ai.card) { ui.ai.card.more.add('p' + piece); drawAi(); const node = aiPanel.querySelector?.('#bn-ai-piece-' + piece); node?.scrollIntoView?.({ block: 'start' }); node?.classList?.add('flash'); setTimeout(() => node?.classList?.remove('flash'), 1600); } }
       else if (what === 'aiMore') { const key = target.dataset.key; if (ui.ai.card) { if (ui.ai.card.more.has(key)) ui.ai.card.more.delete(key); else ui.ai.card.more.add(key); drawAi(); } }
       else if (what === 'assetEditor') { if (ui.asset) { ui.asset.openReq = ++seq; ui.asset.message = 'Opening the editor…'; send('map/asset', { req: ui.asset.openReq, file: ui.asset.file, open: true }); drawAsset(); } }
       else if (what === 'referenceOpen' || what === 'sourceOpen') openReference(target);
@@ -6287,6 +6297,21 @@ function createBinsView(env) {
         if (!ui.ai.card || message.req !== ui.ai.card.req) return;
         ui.ai.card.result = message;
         if (message.missing) { modelsRev = undefined; askModels(); }
+        // A call's short summary: cached ones come with the card; otherwise the AI CLI is asked.
+        if (kind === 'aiCall' && message.card?.pieceList?.length && !message.card.summary) {
+          ui.ai.card.summaryReq = ++seq;
+          ui.ai.card.summaryStatus = 'asking';
+          send('map/aiSummary', { req: ui.ai.card.summaryReq, id: message.card.id });
+        }
+        drawAi();
+        return;
+      }
+      if (kind === 'aiSummary') {
+        const card = ui.ai.card;
+        if (!card || message.req !== card.summaryReq) return;
+        card.summaryReq = undefined;
+        if (message.points && card.result?.card) card.result.card.summary = message.points;
+        card.summaryStatus = message.points || message.status === 'none' ? undefined : message.status;
         drawAi();
         return;
       }

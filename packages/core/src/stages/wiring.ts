@@ -884,7 +884,7 @@ export async function computeWiring(input: WiringInput): Promise<Wiring> {
       /* Data files are extra evidence only. */
     }
     // How much of the file is long text in strings (prompts written as code).
-    if (facts.longText >= 300) literalSpans.set(file, facts.longText / text.length);
+    if (facts.longText >= (/prompt/i.test(file) ? 200 : 300)) literalSpans.set(file, facts.longText / text.length);
     if (facts.longs?.length) longsOf.set(file, facts.longs);
   }
   for (const file of scriptFiles) {

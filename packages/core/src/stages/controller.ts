@@ -46,6 +46,7 @@ import { Connections } from './connections.ts';
 import { computeWiring, wiringKey, type Wiring } from './wiring.ts';
 import { aiCallCard, mlModelCard } from './ai-cards.ts';
 import { aiIndex } from './ai-index.ts';
+import { aiSummary, cachedSummary } from './ai-summaries.ts';
 import { flowAlong, flowFor } from './flow.ts';
 import { cachedStory, matchProcesses, pathStory, type Process, projectProcesses, savedProcesses } from './processes.ts';
 import { cachedWalkthrough, parseWalkthrough, validateQuickWalkthrough, walkthroughSchema, walkthroughTask } from './walkthrough.ts';
@@ -818,7 +819,20 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
           const wiring = await wiringFor(item, db, graph);
           const files = () => { if (!item.wiringFiles || Date.now() - item.wiringFiles.at > 5000) item.wiringFiles = { at: Date.now(), files: listProjectFiles(item.root, { skip: [...EXCLUDED_DIRS, PROJECT_DIR] }) }; return item.wiringFiles.files; };
           const card = aiCallCard({ db, wiring, id, readText: (file: string) => textOf(item, file), defsOf: (file: string) => graph?.files?.[file]?.defs || [], root: item.root, files });
-          reply({ id, rev: db.rev(), ...(card ? { card } : { missing: true }) });
+          const summary = card ? cachedSummary(item.root, card) : undefined;
+          reply({ id, rev: db.rev(), ...(card ? { card: { ...card, ...(summary ? { summary } : {}) } } : { missing: true }) });
+          return;
+        }
+        // A short summary of what a call is told, by the cheap model (ai-summaries.ts): asked
+        // when its card opens, only in a trusted folder; the same instructions never twice.
+        case 'aiSummary': {
+          const id = String(value.id || '');
+          const wiring = await wiringFor(item, db, graph);
+          const files = () => { if (!item.wiringFiles || Date.now() - item.wiringFiles.at > 5000) item.wiringFiles = { at: Date.now(), files: listProjectFiles(item.root, { skip: [...EXCLUDED_DIRS, PROJECT_DIR] }) }; return item.wiringFiles.files; };
+          const card = aiCallCard({ db, wiring, id, readText: (file: string) => textOf(item, file), defsOf: (file: string) => graph?.files?.[file]?.defs || [], root: item.root, files });
+          if (!card?.pieceList.length) { reply({ id, status: 'none' }); return; }
+          const points = await aiSummary({ root: item.root, card, ...(trusted() ? { ask: cheapAsk } : {}) });
+          reply({ id, ...(points ? { status: 'written', points } : { status: trusted() ? 'failed' : 'untrusted' }) });
           return;
         }
         // One ML model's card: what it is made of (the class reading Inside uses), its weights,

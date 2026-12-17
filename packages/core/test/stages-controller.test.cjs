@@ -41,6 +41,7 @@ function fakeModel() {
       return { processes: [{ name: 'Answer email', story: 'The web server starts the email helper, which asks AI for each reply.', words: ['email', 'reply', 'inbox'], stops: [id('Web server · Pick helper'), id('Email helper · Answer')], inputs: [], outputs: [] }] };
     }
     if (/Write a short account for that person/.test(prompt)) return { story: 'The email helper answers each unread email [1].' };
+    if (/You read what one AI call in a program is told/.test(prompt)) return { points: [{ text: 'It answers each email politely, in two sentences.', lines: [1] }, { text: 'A point about no line.', lines: [999] }] };
     throw new Error('Unexpected prompt: ' + prompt.slice(0, 80));
   };
   function stagesFor(kind) {
@@ -1531,7 +1532,8 @@ test('map/models lists every AI call by part from the saved wiring, with the mod
   // The fixture's shared helper, pointed at a model API: the agents calling it ask a model.
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'yamori-models-'));
   fs.cpSync(FIXTURE, root, { recursive: true });
-  fs.writeFileSync(path.join(root, 'shared', 'llm.py'), 'import httpx\n\n\ndef complete(prompt):\n    return httpx.post("https://api.openai.com/v1/chat/completions", json={"model": settings.llm.model, "messages": [prompt]}).json()\n');
+  fs.writeFileSync(path.join(root, 'shared', 'prompts.py'), 'SYSTEM_PROMPT = """You answer one email for a small team. Be polite and brief: two sentences at most.\nNever promise a refund. Never share another customer details. Sign with the team name, never your own. When the email is angry, thank them first and say what happens next."""\n');
+  fs.writeFileSync(path.join(root, 'shared', 'llm.py'), 'import httpx\n\nfrom shared.prompts import SYSTEM_PROMPT\n\n\ndef complete(prompt):\n    return httpx.post("https://api.openai.com/v1/chat/completions", json={"model": settings.llm.model, "messages": [{"role": "system", "content": SYSTEM_PROMPT}, prompt]}).json()\n');
   fs.writeFileSync(path.join(root, 'config.json'), JSON.stringify({ llm: { model: 'openai/gpt-5.2' } }));
   const ctx = await setup({ root });
   try {
@@ -1557,9 +1559,26 @@ test('map/models lists every AI call by part from the saved wiring, with the mod
     assert.equal(card.req, 92);
     assert.equal(card.card.id, email.id);
     assert.ok(Array.isArray(card.card.pieceList) && Array.isArray(card.card.lastPrompts));
+    assert.match(card.card.pieceList.map(piece => piece.text).join('\n'), /You answer one email for a small team\./, 'the helper\'s prompt, as text');
     await ctx.send({ type: 'map/mlModel', req: 93, id: 'nope' });
     assert.deepEqual(ctx.posted.findLast(message => message.type === 'map/mlModel'), { type: 'map/mlModel', req: 93, id: 'nope', rev: ctx.item.db.rev(), missing: true });
     assert.equal(ctx.calls.length, calls, 'still no model asked');
+    // Its summary: asked once of the cheap model, only real lines kept; then sent with the card.
+    await ctx.send({ type: 'map/aiSummary', req: 94, id: email.id });
+    const summary = ctx.posted.findLast(message => message.type === 'map/aiSummary');
+    assert.deepEqual([summary.req, summary.status, summary.points.map(point => point.text)], [94, 'written', ['It answers each email politely, in two sentences.']]);
+    assert.equal(ctx.calls.filter(prompt => /You read what one AI call/.test(prompt)).length, 1);
+    await ctx.send({ type: 'map/aiSummary', req: 95, id: email.id });
+    assert.equal(ctx.calls.filter(prompt => /You read what one AI call/.test(prompt)).length, 1, 'the same instructions are not asked twice');
+    await ctx.send({ type: 'map/aiCall', req: 96, id: email.id });
+    assert.equal(ctx.posted.findLast(message => message.type === 'map/aiCall').card.summary[0].text, 'It answers each email politely, in two sentences.');
+    // Not in an untrusted folder; a call that is not there has nothing to sum up.
+    const sales = reply.ai.find(entry => entry.file.startsWith('agents/sales/'));
+    ctx.api.workspace.isTrusted = false;
+    await ctx.send({ type: 'map/aiSummary', req: 97, id: sales.id });
+    assert.equal(ctx.posted.findLast(message => message.type === 'map/aiSummary').status, 'untrusted');
+    await ctx.send({ type: 'map/aiSummary', req: 98, id: 'nope' });
+    assert.equal(ctx.posted.findLast(message => message.type === 'map/aiSummary').status, 'none');
   } finally { ctx.cleanup(); }
 });
 
