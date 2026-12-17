@@ -232,11 +232,19 @@ test('answers are kept outside the repo: asked once, reused; nothing kept when t
       await projectProcesses({ root, db, wiring, home, ask: async () => Promise.reject(new Error('no CLI')) }),
       undefined,
     );
+    // A model that answers too late. A real one keeps Node running (the CLI's process); this
+    // one keeps a timer, or Node 22 ends the test file while it waits.
+    let late: ReturnType<typeof setTimeout> | undefined;
+    const tooSlow = () =>
+      new Promise<string>((resolve) => {
+        late = setTimeout(() => resolve(answer), 5_000);
+      });
     assert.equal(
-      await projectProcesses({ root, db, wiring, home, ask: () => new Promise<string>(() => {}), timeoutMs: 20 }),
+      await projectProcesses({ root, db, wiring, home, ask: tooSlow, timeoutMs: 20 }),
       undefined,
       'too slow',
     );
+    clearTimeout(late);
     assert.equal(savedProcesses(root, db, wiring, home).list, undefined, 'nothing kept');
     const first = await projectProcesses({ root, db, wiring, home, ask });
     const again = await projectProcesses({ root, db, wiring, home, ask });
