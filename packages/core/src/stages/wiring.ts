@@ -25,8 +25,9 @@ import {
   type OfferRule,
   TOOLING_FILES,
 } from './wiring-rules.ts';
+import { findModels, importsOf, type MlModel } from './ml-models.ts';
 
-export const WIRING_VERSION = 7;
+export const WIRING_VERSION = 8;
 const posix = path.posix;
 const grammarOf = (file: string): string | undefined => (project.GRAMMAR_FOR as Record<string, string>)[posix.extname(file).toLowerCase()];
 const MAX_TEXT = 400_000;
@@ -89,8 +90,21 @@ export type AiSite = {
   // code: the function (or a helper it calls) reads these settings; name: matched by names
   // (judge_image in judge.py and judges.image.model), so only likely.
   modelsBy?: 'code' | 'name';
+  // What it is told, system first; the files pasted into it; an answer read as JSON; and the
+  // saved-prompt files its run writes (SavedPrompt patterns).
+  pieces?: PromptPiece[];
+  inputs?: string[];
+  json?: true;
+  saved?: string[];
 };
-export type Wiring = { version: number; hash: string; offers: Offer[]; links: WireLink[]; assets: Asset[]; partLinks: PartLink[]; models: ModelSetting[]; ai: AiSite[] };
+// A piece of what a model is told: the lines it is written on (end 0: the whole file), its
+// role, and the slots filled in when it is sent (${structure}, {topic}, <style>…</style>).
+// via: the caller it comes from, for a call many functions send their own prompt through.
+export type PromptPiece = { file: string; line: number; end: number; symbol?: string; role: 'system' | 'text' | 'template' | 'file'; slots: string[]; via?: string };
+// Files a program writes that keep what it sent a model (runs/…/03-plan.prompt.md, or a JSON
+// file with a prompt or messages key), found from the code that writes them.
+export type SavedPrompt = { pattern: string; part?: string; writers: Site[]; key?: string; example?: string };
+export type Wiring = { version: number; hash: string; offers: Offer[]; links: WireLink[]; assets: Asset[]; partLinks: PartLink[]; models: ModelSetting[]; ai: AiSite[]; saved?: SavedPrompt[]; ml?: MlModel[] };
 
 // One string seen in a file, with the strings and names around it (the call's arguments,
 // the list it sits in, or the config block it belongs to).
@@ -308,8 +322,10 @@ async function codeFacts(indexer: InstanceType<typeof project.Indexer>, grammar:
   // Where each module-level constant is written (STYLE_FILES = [...] over lines 40–47).
   const spans: { name: string; start: number; end: number }[] = [];
   const offered = new Set<string>();
-  // Characters in long string literals (prompts written as code).
+  // Characters in long string literals (prompts written as code), and where each one is with
+  // the key or name it is given (system: `…`, SET_SYSTEM = `…`).
   let longText = 0;
+  const longs: { start: number; end: number; keys: string[] }[] = [];
   // Model names written in code, with the keys above them (static: { model: '…' }).
   const models: { value: string; line: number; keys: string[] }[] = [];
   const prefixes: { start: number; end: number; prefix: string }[] = [];
@@ -319,9 +335,19 @@ async function codeFacts(indexer: InstanceType<typeof project.Indexer>, grammar:
     while (work.length) {
       const node = work.pop() as Syntax;
       const line = node.startPosition.row + 1;
+      // Strings written as several pieces joined ("a " "b " …): one long text when long enough.
+      if (node.type === 'concatenated_string' && node.text.length >= 200) {
+        longText += node.text.length;
+        longs.push({ start: line, end: node.endPosition.row + 1, keys: keyChain(node) });
+      }
       // Strings: every literal is a possible use of another part's name.
       if (STRING_TYPES.has(node.type)) {
-        if (node.text.length >= 200) longText += node.text.length;
+        if (node.text.length >= 200) {
+          longText += node.text.length;
+          // A docstring documents code; it is never sent to a model.
+          const docstring = node.parent?.type === 'expression_statement' && grammar === 'python';
+          if (!docstring) longs.push({ start: line, end: node.endPosition.row + 1, keys: keyChain(node) });
+        }
         const value = node.text.length > MAX_LITERAL + 8 ? '' : literalValue(node.text);
         const bare = node.parent?.type === 'expression_statement' && grammar === 'python';
         if (isModelName(value)) models.push({ value, line, keys: keyChain(node) });
@@ -458,7 +484,7 @@ async function codeFacts(indexer: InstanceType<typeof project.Indexer>, grammar:
     const prefix = prefixes.filter(item => offer.line > item.start && offer.line <= item.end).pop();
     if (prefix && !offer.name.startsWith(prefix.prefix)) offer.name = prefix.prefix + (offer.name.startsWith('/') ? offer.name : '/' + offer.name);
   }
-  return { offers, mentions, constants, longText, spans, models };
+  return { offers, mentions, constants, longText, longs, spans, models };
 }
 
 // Strings in a file Yamori does not parse: quoted text, plus whole command lines in scripts.
@@ -472,7 +498,7 @@ function regexFacts(text: string, script: boolean) {
     const group = [...new Set([...quoted, ...words])];
     for (const value of group) mentions.push({ value, line: index + 1, group, names: [], place: 'call' as const });
   });
-  return { offers: [] as Found[], mentions, constants: new Map<string, string>(), longText: 0, spans: [] as { name: string; start: number; end: number }[], models: [] as { value: string; line: number; keys: string[] }[] };
+  return { offers: [] as Found[], mentions, constants: new Map<string, string>(), longText: 0, longs: [] as { start: number; end: number; keys: string[] }[], spans: [] as { name: string; start: number; end: number }[], models: [] as { value: string; line: number; keys: string[] }[] };
 }
 
 // ---- Config files (YAML, TOML, JSON): every scalar, with its block ------------------
@@ -828,6 +854,7 @@ export async function computeWiring(input: WiringInput): Promise<Wiring> {
   const texts = new Map<string, string>();
   const accesses = new Map<string, { mode: 'read' | 'write'; pattern: string; line: number }[]>();
   const literalSpans = new Map<string, number>();
+  const longsOf = new Map<string, { start: number; end: number; keys: string[] }[]>();
   for (const file of codeFiles) {
     const text = await read(file);
     if (!text) continue;
@@ -858,6 +885,7 @@ export async function computeWiring(input: WiringInput): Promise<Wiring> {
     }
     // How much of the file is long text in strings (prompts written as code).
     if (facts.longText >= 300) literalSpans.set(file, facts.longText / text.length);
+    if (facts.longs?.length) longsOf.set(file, facts.longs);
   }
   for (const file of scriptFiles) {
     const text = await read(file);
@@ -1266,7 +1294,8 @@ export async function computeWiring(input: WiringInput): Promise<Wiring> {
   }
   // Code files that are mostly long text: prompts written as code, used by who imports them.
   for (const [file, share] of literalSpans) {
-    if (share < 0.5) continue;
+    // A file in a prompts folder or named for prompts needs less of its text in strings.
+    if (share < (/(^|\/)prompts?(\/|$)|prompt/i.test(file) ? 0.25 : 0.5)) continue;
     const asset = assetFor(file, { path: file, kind: 'prompt', ...(ownerOf(file) ? { owner: ownerOf(file) as string } : {}) });
     for (const edge of graph.edges || []) if (edge.to === file) asset.users.push(site(edge.from, 1));
   }
@@ -1343,6 +1372,161 @@ export async function computeWiring(input: WiringInput): Promise<Wiring> {
   const PROMPT_NAME = /prompt|system|instruction|template|persona|rubric|skill/i;
   for (const asset of assetList) if (asset.kind === 'prompt' && asset.path && PROMPT_NAME.test(asset.path)) for (const def of graph.files[asset.path]?.defs || []) if (def.name.length >= 4) promptNames.set(def.name, asset.path);
   const callsName = (body: string, name: string) => new RegExp(`(^|[^\\w$])${name.replace(/\$/g, '\\$')}\\s*\\(`).test(body);
+  // Where each prompt kept as code is written: the constant or template function by its name.
+  const promptDefs = new Map<string, { path: string; def: { name: string; kind: string; line: number; start?: number; end?: number } }>();
+  // Only text and templates: a constant holding long text or built by a small function
+  // (brandText = b => `Brand: …`), or a function; never a type or a class.
+  for (const [name, path] of promptNames) {
+    const def = (graph.files[path]?.defs || []).find(item => item.name === name);
+    if (!def || /type|interface|class|enum|struct/.test(def.kind)) continue;
+    const from = def.start ?? def.line, to = def.end ?? def.line;
+    const head = (texts.get(path) || '').split('\n')[from - 1] || '';
+    const text = /function|method/.test(def.kind) || /=>|\bfunction\b|\blambda\b/.test(head) || (longsOf.get(path) || []).some(long => long.start >= from && long.end <= to);
+    if (text) promptDefs.set(name, { path, def });
+  }
+  // Prompt files a program loads by name (load_agent("pitch") → prompts/agents/pitch.md): repo
+  // files in a prompts-like folder or with a prompt extension, by their name without extension.
+  const PROMPT_PATH = /(^|\/)(prompts?|system|instructions?|templates?|personas?|agents?|skills?)(\/|$)|\.(prompt|jinja|j2)$/i;
+  const promptFilesByName = new Map<string, string[]>();
+  for (const file of assetFiles) {
+    if (!PROMPT_PATH.test(file) || !/\.(md|txt|prompt|jinja|j2|tmpl|hbs|mustache)$/i.test(file)) continue;
+    const name = posix.basename(file).replace(/\.[^.]+$/, '').toLowerCase();
+    if (name.length >= 3 && !COMMON_WORDS.has(name)) (promptFilesByName.get(name) ?? promptFilesByName.set(name, []).get(name))?.push(file);
+  }
+  // Files each function reads or names, for what is pasted into a prompt.
+  const assetsBy = new Map<string, Asset[]>();
+  for (const asset of assetList) for (const user of [...asset.users, ...asset.readers]) if (user.symbol) {
+    const key = `${user.file}#${user.symbol}`;
+    const list = assetsBy.get(key) ?? assetsBy.set(key, []).get(key) ?? [];
+    if (!list.includes(asset)) list.push(asset);
+  }
+  const linesOf = (file: string, from: number, to: number) => (texts.get(file) || '').split('\n').slice(from - 1, to).join('\n');
+  const PROMPT_EXT = /\.(md|txt|prompt|jinja|j2|tmpl|hbs|mustache)$/i;
+  // The slots a prompt's text has, by the names a person reads: ${rules.style.trim()} → style,
+  // {topic}, {{ name }}, and <tag>…</tag> blocks that wrap what is pasted in.
+  const NOT_SLOT = /^(trim|join|map|filter|slice|toString|toUpperCase|toLowerCase|replace|split|length|format|strip|upper|lower|json|stringify|dumps|value|text|this|self|item|i|j|k|x|r)$/;
+  const slotsOf = (text: string): string[] => {
+    const out: string[] = [];
+    const add = (name: string | undefined) => { if (name && name.length >= 2 && !out.includes(name) && out.length < 12) out.push(name); };
+    for (const match of text.matchAll(/\$\{([^}]{1,120})\}/g)) add(((match[1] || '').split(/[(\s,?]/)[0] || '').split('.').filter(word => /^[A-Za-z_$][\w$]*$/.test(word) && !NOT_SLOT.test(word)).pop());
+    for (const match of text.matchAll(/\{\{\s*([A-Za-z_][\w.]*)\s*\}\}/g)) add((match[1] || '').split('.').pop());
+    for (const match of text.matchAll(/(^|[^{$\w])\{([A-Za-z_]\w*)(?:[!:][^{}\n]{0,20})?\}(?!\})/g)) if (!NOT_SLOT.test(match[2] || '')) add(match[2]);
+    for (const match of text.matchAll(/<([a-z][\w-]{1,30})(?:\s[^<>\n]{0,80})?>[\s\S]{0,4000}?<\/\1>/g)) add(match[1]);
+    return out;
+  };
+  const roleOf = (name: string, template: boolean): PromptPiece['role'] => (/system/i.test(name) ? 'system' : template ? 'template' : 'text');
+  // What a model is told from these functions of a file: prompts kept as code they name, prompt
+  // files they read or load by name, and long text written in them; and the files they read.
+  type Def = { name: string; kind?: string; start?: number; end?: number; line: number };
+  type Told = { pieces: PromptPiece[]; inputs: string[] };
+  // Long text that is not for a model: SQL, HTML or CSS.
+  const NOT_PROMPT = /^\s*[a-z]*["'`]{1,3}\s*(SELECT|INSERT|UPDATE|DELETE|CREATE|ALTER|WITH|PRAGMA)\b|^\s*[a-z]*["'`]{1,3}\s*<(!doctype|html|div|span|style|svg|table)\b|^\s*[a-z]*["'`]{1,3}\s*[.#]?[\w-]+\s*\{[^}]*:[^}]*;/i;
+  const toldIn = (file: string, pieceDefs: Def[], inputDefs: Def[], part: string | undefined, via?: string, inline = true): Told => {
+    const pieces: PromptPiece[] = [];
+    const inputs: string[] = [];
+    // A piece inside one already kept is part of it; a bigger one replaces those inside it.
+    const holds = (outer: PromptPiece, inner: PromptPiece) => outer.file === inner.file && outer.line <= inner.line && (outer.end === 0 || (inner.end !== 0 && outer.end >= inner.end));
+    const add = (piece: PromptPiece) => {
+      if (pieces.some(item => holds(item, piece))) return;
+      for (let i = pieces.length - 1; i >= 0; i--) if (holds(piece, pieces[i] as PromptPiece)) pieces.splice(i, 1);
+      pieces.push(via ? { ...piece, via } : piece);
+    };
+    // A prompt kept as code, and the long text of its file it names (a template's RULES).
+    const addPrompt = (name: string, path: string, where: Def) => {
+      const start = where.start ?? where.line, end = where.end ?? where.line;
+      const text = linesOf(path, start, end);
+      const template = /function|method/.test(where.kind || '') || /=>|\bfunction\b|\blambda\b|\bdef\b/.test(linesOf(path, start, start));
+      add({ file: path, line: start, end, symbol: name, role: roleOf(name, template), slots: slotsOf(text) });
+      if (!template) return;
+      for (const other of graph.files[path]?.defs || []) {
+        const from = other.start ?? other.line, to = other.end ?? other.line;
+        if (other.name === name || other.name.length < 3 || !new RegExp(`\\b${other.name.replace(/\$/g, '\\$')}\\b`).test(text) || !(longsOf.get(path) || []).some(long => long.start >= from && long.end <= to)) continue;
+        add({ file: path, line: from, end: to, symbol: other.name, role: roleOf(other.name, false), slots: slotsOf(linesOf(path, from, to)) });
+      }
+    };
+    // Long text kept in a constant of this same file (SYSTEM_PROMPT = """…""") that a text names.
+    const ownConstants = (text: string) => {
+      for (const other of graph.files[file]?.defs || []) {
+        if (other.kind !== 'constant' || other.name.length < 3 || promptDefs.has(other.name) || !new RegExp(`\\b${other.name.replace(/\$/g, '\\$')}\\b`).test(text)) continue;
+        const from = other.start ?? other.line, to = other.end ?? other.line;
+        // Long text, or text of any length in a constant its name calls a prompt.
+        const long = (longsOf.get(file) || []).some(item => item.start >= from && item.end <= to && !NOT_PROMPT.test(linesOf(file, item.start, item.start)));
+        const named = /prompt|system|instruction|template|persona/i.test(other.name) && /["'`][^"'`]{40,}/.test(linesOf(file, from, to));
+        if (long || named) add({ file, line: from, end: to, symbol: other.name, role: roleOf(other.name, false), slots: slotsOf(linesOf(file, from, to)) });
+      }
+    };
+    for (const def of pieceDefs) {
+      const body = bodyOf(file, def);
+      for (const [name, { path, def: where }] of promptDefs) if (new RegExp(`\\b${name.replace(/\$/g, '\\$')}\\b`).test(body)) addPrompt(name, path, where);
+      ownConstants(body);
+      // A prompt file loaded by its name, as the first argument of a call: load_agent("pitch"),
+      // or by a path under the prompts folder: render("stages/propose-change").
+      // A module constant holding the name counts as the name (AGENT = "pitch"; load_agent(AGENT)).
+      const consts = fileConstants.get(file);
+      // A quoted name as a call's first argument (load_agent("pitch")), or in the value of a
+      // name that is then passed first to a call (name = {"HOOK": "hook-ideas"}.get(…);
+      // load_agent(name)); never a dict key or a compared value.
+      const quoted = (text: string) => [...text.matchAll(/["'`]([A-Za-z][\w/-]{2,60})["'`](?!\s*:)/g)].filter(match => !/(==|!=|\bcase|\bin)\s*$/.test(text.slice(Math.max(0, (match.index ?? 0) - 6), match.index))).map(match => match[1] || '');
+      const passedFirst = new Set([...body.matchAll(/[\w$]\s*\(\s*([A-Za-z_$][\w$]*)\s*[,)]/g)].map(match => match[1] as string));
+      const viaName = body.split('\n').flatMap(line => {
+        const assigned = /^\s*(?:const|let|var)?\s*([A-Za-z_$][\w$]*)\s*(?::[^=]+)?=(?!=)(.+)$/.exec(line);
+        return assigned && passedFirst.has(assigned[1] as string) ? quoted(assigned[2] as string) : [];
+      });
+      const quotedNames = [...[...body.matchAll(/[\w$]\s*\(\s*["'`]([A-Za-z][\w/-]{2,60})["'`]/g)].map(match => match[1] || ''), ...viaName];
+      const firstArgs = [...quotedNames, ...[...body.matchAll(/[\w$]\s*\(\s*([A-Z_][A-Z0-9_]{2,40})\b/g)].map(match => consts?.get(match[1] || '') || '').filter(value => /^[A-Za-z][\w/-]{2,60}$/.test(value))];
+      for (const arg of firstArgs) {
+        const named = arg.toLowerCase();
+        const candidates = named.includes('/') ? [...promptFilesByName.values()].flat().filter(path => path.toLowerCase().replace(/\.[^.]+$/, '').endsWith('/' + named)) : promptFilesByName.get(named) || [];
+        const found = candidates.filter(path => !part || ownerOf(path) === part || !ownerOf(path));
+        if (found.length && found.length <= 2) for (const path of found) add({ file: path, line: 1, end: 0, role: /system/i.test(path) ? 'system' : 'file', slots: [] });
+      }
+      // What an attribute the body sends holds, where it is set (self._system = SystemMessage(…)).
+      const fileText = texts.get(file) || '';
+      for (const attr of new Set([...body.matchAll(/\b(?:self|this)\.(_?[A-Za-z]\w{2,40})\b/g)].map(match => match[1] as string))) {
+        if (!/prompt|system|message|instruction|template|persona|rules/i.test(attr)) continue;
+        fileText.split('\n').forEach((text, index) => {
+          if (!new RegExp(`\\b(?:self|this)\\.${attr}\\s*=`).test(text)) return;
+          for (const [name, { path, def: where }] of promptDefs) if (new RegExp(`\\b${name.replace(/\$/g, '\\$')}\\b`).test(text)) addPrompt(name, path, where);
+          ownConstants(text);
+          for (const long of longsOf.get(file) || []) if (long.start >= index + 1 && long.start <= index + 4 && !NOT_PROMPT.test(linesOf(file, long.start, long.start))) add({ file, line: long.start, end: long.end, symbol: attr, role: roleOf(attr, false), slots: slotsOf(linesOf(file, long.start, long.end)) });
+        });
+      }
+      if (!inline && !PROMPTISH.test(def.name)) continue;
+      const start = def.start ?? def.line, end = def.end ?? def.line;
+      for (const long of longsOf.get(file) || []) {
+        if (long.start < start || long.end > end || NOT_PROMPT.test(linesOf(file, long.start, long.start))) continue;
+        add({ file, line: long.start, end: long.end, symbol: def.name, role: roleOf(long.keys.join('.'), false), slots: slotsOf(linesOf(file, long.start, long.end)) });
+      }
+    }
+    // Files read or named: prompt files are pieces; the rest is what is pasted in.
+    for (const def of inputDefs) {
+      for (const asset of assetsBy.get(`${file}#${def.name}`) || []) {
+        const name = asset.path ?? asset.pattern ?? '';
+        if (asset.path && PROMPT_EXT.test(asset.path) && (asset.kind === 'prompt' || PROMPT_PATH.test(asset.path) || /prompt|system|instruction|judge|rubric|persona|skill/i.test(posix.basename(asset.path)))) {
+          if (pieceDefs.includes(def) || PROMPTISH.test(def.name)) add({ file: asset.path, line: 1, end: 0, role: /system/i.test(asset.path) ? 'system' : 'file', slots: [] });
+        } else if (name && !inputs.includes(name) && asset.kind !== 'prompt') inputs.push(name);
+      }
+    }
+    return { pieces, inputs };
+  };
+  // The names a file calls imported functions by: the original name → its local names.
+  const localCache = new Map<string, Map<string, string[]>>();
+  const localNames = (file: string) => {
+    if (!localCache.has(file)) {
+      const map = new Map<string, string[]>();
+      for (const [name, full] of importsOf(texts.get(file) || '')) {
+        const original = full.split('.').pop() || name;
+        if (original !== name) (map.get(original) ?? map.set(original, [original]).get(original))?.push(name);
+      }
+      localCache.set(file, map);
+    }
+    return localCache.get(file) as Map<string, string[]>;
+  };
+  const merge = (a: Told, b: Told): Told => ({ pieces: [...a.pieces, ...b.pieces.filter(piece => !a.pieces.some(item => item.file === piece.file && item.line === piece.line))], inputs: [...new Set([...a.inputs, ...b.inputs])] });
+  // Helpers whose names say they build what a model is told (systemPrompt, skillFor, rulebook).
+  const PROMPTISH = /prompt|system|message|instruction|template|rules|rulebook|skill|brief|persona|context|input/i;
+  // An answer read as JSON: a JSON mode or schema at the call, or the reply parsed right after.
+  const JSON_OUT = /\bjson\s*[:=]\s*(true|True)\b|response_format|json_object|json_schema|tool_choice|structured_output|JSON\.parse\(|json\.loads\(|model_validate_json|parse_raw\(|readJson\(|parseJson\(|parse_json\(/;
   const findSites = (): AiSite[] => {
   const ai: AiSite[] = [];
   for (const [file] of texts) {
@@ -1423,9 +1607,71 @@ export async function computeWiring(input: WiringInput): Promise<Wiring> {
       // A picture call keeps the picture models; a text call the others, when both were found.
       const fitting = used.filter(setting => (output === 'image') === IMAGE_MODEL.test(setting.value));
       if (fitting.length) used = fitting;
-      const prompts = [...new Set([...promptNames].filter(([name]) => new RegExp(`\\b${name}\\b`).test(body)).map(([, path]) => path))];
-      for (const asset of assetList) if (asset.path && asset.kind !== 'runtime' && [...asset.users, ...asset.readers].some(user => user.file === file && user.symbol === def.name) && /prompt|\.md$|\.txt$|\.j2$|\.jinja$/i.test(asset.path) && !prompts.includes(asset.path)) prompts.push(asset.path);
-      ai.push({ site: site(file, def.start ?? def.line), via: sdk ? 'sdk' : 'helper', calls: sdk ? ['model API'] : calls, models: used, ...(modelsBy && used.length ? { modelsBy } : {}), prompts, output: output === 'text' && used.length > 0 && used.every(setting => IMAGE_MODEL.test(setting.value)) ? 'image' : output });
+      // What it is told: in this function and the ones of this file it calls; when none there,
+      // in the functions that call it (a prompt built there and passed in, as an argument).
+      const helperDefs = (names: string[]) => {
+        const seen = new Set<string>(), out: typeof defs = [];
+        let next = names;
+        for (let depth = 0; depth < 3 && next.length && out.length < 16; depth++) {
+          const found: string[] = [];
+          for (const name of next) {
+            if (seen.has(name)) continue;
+            seen.add(name);
+            const other = defs.find(item => item.name === name);
+            if (!other) continue;
+            out.push(other);
+            found.push(...defs.map(item => item.name).filter(callee => callee !== name && !seen.has(callee) && callsName(bodyOf(file, other), callee)));
+          }
+          next = found;
+        }
+        return out;
+      };
+      // A function's own told: its body, the helpers of its file it calls (pieces only from
+      // prompt-building ones), and functions it calls from files it imports (a router module).
+      const toldFrom = (owner: Def, via?: string): Told => {
+        // The body without its own first line, so a function never calls itself by its name.
+        const text = bodyOf(file, owner).split('\n').slice(1).join('\n');
+        const helpersAll = helperDefs(defs.map(item => item.name).filter(name => name !== owner.name && callsName(text, name)));
+        let told = toldIn(file, [owner, ...helpersAll.filter(item => PROMPTISH.test(item.name))], [owner, ...helpersAll], part, via);
+        // Functions of imported files it calls, by the name this file gives them
+        // (import { route as routeFeedback } → routeFeedback(…) is router's route).
+        const local = localNames(file);
+        const imported = (graph.edges || []).filter(edge => edge.from === file && edge.to !== file).flatMap(edge => defsOf(edge.to).filter(other => other.name.length >= 4 && !COMMON_WORDS.has(other.name.toLowerCase()) && (local.get(other.name) || [other.name]).some(name => callsName(text, name))).map(other => ({ file: edge.to, def: other }))).slice(0, 6);
+        // From another file, long text counts only in a prompt-building function or prompts file;
+        // the functions of that file it calls are followed two deep (a helper that asks a model).
+        for (const item of imported) {
+          const theirs = defsOf(item.file);
+          const walk: Def[] = [item.def];
+          for (let depth = 0, next = [item.def]; depth < 2 && next.length; depth++) {
+            next = theirs.filter(other => !walk.includes(other) && next.some(from => callsName(bodyOf(item.file, from).split('\n').slice(1).join('\n'), other.name))).slice(0, 6);
+            walk.push(...next);
+          }
+          told = merge(told, toldIn(item.file, walk, [item.def], ownerOf(item.file) ?? part, via, PROMPT_NAME.test(item.file)));
+        }
+        return told;
+      };
+      let told = toldFrom(def);
+      if (!told.pieces.length) {
+        // What it is told comes from its callers (each sends its own prompt through it).
+        const encloses = (item: { start?: number; end?: number }) => (item.start ?? 0) <= (def.start ?? 0) && (item.end ?? 0) >= (def.end ?? 0);
+        let level = [def.name];
+        const visited = new Set(level);
+        for (let depth = 0; depth < 2 && !told.pieces.length && level.length; depth++) {
+          const callers = defs.filter(item => !visited.has(item.name) && !encloses(item) && level.some(name => callsName(bodyOf(file, item), name))).slice(0, 8);
+          for (const caller of callers) visited.add(caller.name);
+          for (const caller of callers) told = merge(told, toldFrom(caller, callers.length > 1 ? caller.name : undefined));
+          level = callers.map(caller => caller.name);
+        }
+      }
+      told.pieces.sort((a, b) => Number(b.role === 'system') - Number(a.role === 'system'));
+      told.inputs = told.inputs.slice(0, 12);
+      // Prompt files (not the code file the call is in): what the panel and agents name.
+      const prompts = [...new Set(told.pieces.filter(piece => piece.file !== file || piece.role === 'file').map(piece => piece.file))];
+      // An answer read as JSON, from the lines of the call on.
+      const lines = body.split('\n');
+      const callAt = lines.findIndex(line => AI_METHODS.test(line) || calls.some(name => callsName(line, name)));
+      const json = callAt >= 0 && JSON_OUT.test(lines.slice(Math.max(0, callAt - 2), callAt + 9).join('\n'));
+      ai.push({ site: site(file, def.start ?? def.line), via: sdk ? 'sdk' : 'helper', calls: sdk ? ['model API'] : calls, models: used, ...(modelsBy && used.length ? { modelsBy } : {}), prompts, output: output === 'text' && used.length > 0 && used.every(setting => IMAGE_MODEL.test(setting.value)) ? 'image' : output, ...(told.pieces.length ? { pieces: told.pieces } : {}), ...(told.inputs.length ? { inputs: told.inputs } : {}), ...(json ? { json: true as const } : {}) });
     }
   }
   // A function that only wraps the calls of functions nested in it (a factory) is not one.
@@ -1444,6 +1690,82 @@ export async function computeWiring(input: WiringInput): Promise<Wiring> {
     for (const item of wrappers) (helpers.get(item.site.file) ?? helpers.set(item.site.file, new Set()).get(item.site.file))?.add(item.site.symbol as string);
     ai = findSites();
   }
+  // Prompt files: their length and slots, read once.
+  const promptText = new Map<string, string | undefined>();
+  for (const item of ai) for (const piece of item.pieces || []) {
+    if (piece.end !== 0) continue;
+    if (!promptText.has(piece.file)) promptText.set(piece.file, texts.get(piece.file) ?? (await read(piece.file)));
+    const text = promptText.get(piece.file);
+    if (text) {
+      piece.end = text.split('\n').length;
+      piece.slots = slotsOf(text);
+    }
+  }
+  // Saved prompts: files a program writes that keep what it sent a model, by their name
+  // (…prompt.md, messages.json) or, for JSON, by a real copy holding a prompt or messages key.
+  const PROMPT_LOG = /(^|[^a-z])(prompts?|messages|requests?|reply|replies|completions?|conversations?|transcripts?)([^a-z]|$)/i;
+  const savedBy = new Map<string, SavedPrompt>();
+  const globOf = (base: string) => new RegExp(`(^|/)${base.replace(/[.+?^$()[\]\\|]/g, '\\$&').replace(/\*/g, '[^/]*')}$`);
+  const keyOf = new Map<string, { key?: string; example?: string }>();
+  // Files written: by datafiles' scanner, and file names in code beside a write (a path built
+  // with / or a constant written through a helper the scanner does not know).
+  const WRITE_MARK = /write|dump|save|persist|store|open\([^)]*['"][wa]/i;
+  const written: { file: string; line: number; pattern: string; near: boolean }[] = [];
+  for (const [file, list] of accesses) for (const access of list) if (access.mode === 'write') written.push({ file, line: access.line, pattern: access.pattern, near: true });
+  for (const mention of mentions) {
+    if (mention.source !== 'code' || !/\.\w{2,8}$/.test(mention.value) || mention.value.length > 160) continue;
+    const lines = (texts.get(mention.site.file) || '').split('\n');
+    const near = lines.slice(Math.max(0, mention.site.line - 3), mention.site.line + 2).some(line => WRITE_MARK.test(line));
+    written.push({ file: mention.site.file, line: mention.site.line, pattern: mention.value, near });
+  }
+  const writesFiles = new Set([...texts].filter(([, text]) => /writeFile|write_text|writeJson|write_json|json\.dump|\.write\(|fs\.promises\.writeFile|outputFile/.test(text)).map(([file]) => file));
+  for (const access of written) {
+    const { file } = access;
+    const base = posix.basename(access.pattern).replace(/\{[^}]*\}/g, '*').replace(/\*+/g, '*');
+    if (!/\.\w+$/.test(base) || /^\*\.\w+$/.test(base) || /\.(png|jpe?g|webp|gif|svg|mp4|wav|mp3|pdf|lock|log|py|ts|js|mjs|tsx)$/i.test(base)) continue;
+    let found = keyOf.get(base);
+    if (!found) {
+      found = {};
+      const regex = globOf(base);
+      const copies = all.filter(other => regex.test(other)).slice(0, 3);
+      if (copies[0]) found.example = copies[0];
+      if (!PROMPT_LOG.test(base) && /\.json$/i.test(base)) {
+        for (const copy of copies) {
+          try {
+            const value = JSON.parse((await read(copy)) || 'null');
+            const key = value && typeof value === 'object' && !Array.isArray(value) ? ['prompt', 'messages', 'system_prompt', 'request'].find(name => name in value) : undefined;
+            if (key) { found.key = key; break; }
+          } catch { /* Not JSON: not a saved prompt. */ }
+        }
+      }
+      keyOf.set(base, found);
+    }
+    // By name only beside a write. By a real copy holding a prompt: beside a write, or named in
+    // a module constant that a file of the same program writes through (STATIC_FILE = '…').
+    // A writer kept in a constant (const writeAgentFile = (dir, data) => …) goes by that name.
+    const place = site(file, access.line);
+    const lambda = place.symbol ? undefined : (graph.files[file]?.defs || []).find(def => def.kind === 'constant' && (def.start ?? def.line) <= access.line && (def.end ?? def.line) >= access.line && /=>|\bfunction\b|\blambda\b/.test((texts.get(file) || '').split('\n')[(def.start ?? def.line) - 1] || ''));
+    const at = lambda ? { ...place, symbol: lambda.name } : place;
+    const constantWritten = !at.symbol && [file, ...(graph.edges || []).filter(edge => edge.to === file).map(edge => edge.from)].some(other => writesFiles.has(other) && ownerOf(other) === at.part);
+    if (PROMPT_LOG.test(base) ? !access.near : !(found.key && (access.near || constantWritten))) continue;
+    const key = `${at.part ?? ''}|${base}`;
+    const entry = savedBy.get(key) ?? savedBy.set(key, { pattern: base, ...(at.part ? { part: at.part } : {}), writers: [], ...(found.key ? { key: found.key } : {}), ...(found.example ? { example: found.example } : {}) }).get(key);
+    if (entry && !entry.writers.some(item => item.file === at.file && item.line === at.line)) entry.writers.push(at);
+  }
+  const saved = [...savedBy.values()];
+  // Each AI call keeps the saved prompts its own code writes: a writer is the call's function,
+  // or one that function or its callers (same file) call.
+  for (const item of ai) {
+    const def = defsOf(item.site.file).find(entry => entry.name === item.site.symbol);
+    if (!def) continue;
+    const own = bodyOf(item.site.file, def);
+    const callerDefs = defsOf(item.site.file).filter(other => other !== def && callsName(bodyOf(item.site.file, other), def.name)).slice(0, 8);
+    const scope = [own, ...callerDefs.map(other => bodyOf(item.site.file, other))].join('\n');
+    const mine = saved.filter(entry => entry.part === item.site.part && entry.writers.some(writer => (writer.file === item.site.file && (writer.symbol === item.site.symbol || callerDefs.some(other => other.name === writer.symbol))) || (writer.symbol && writer.symbol.length >= 4 && callsName(scope, writer.symbol))));
+    if (mine.length) item.saved = mine.map(entry => entry.pattern);
+  }
+  // 5c. ML models: model classes, library models, their weights, training and answers.
+  const ml = findModels({ texts, defsOf: (file: string) => graph.files[file]?.defs || [], site, accesses });
 
   // 6. Part to part: one line per pair, with what passes along it.
   const pairs = new Map<string, PartLink>();
@@ -1472,7 +1794,7 @@ export async function computeWiring(input: WiringInput): Promise<Wiring> {
   });
 
   const hash = wiringHash(input, [...configFiles, ...scriptFiles, ...manifestFiles, ...assetFiles]);
-  return { version: WIRING_VERSION, hash, offers, links, assets: assetList, partLinks, models, ai };
+  return { version: WIRING_VERSION, hash, offers, links, assets: assetList, partLinks, models, ai, saved, ml };
 }
 
 // The files wiring reads besides code: config, scripts, manifests and assets.
