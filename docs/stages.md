@@ -83,6 +83,49 @@ Type what you want to understand in the search bar, such as `images` or `send in
 
 **Processes named by AI.** Once per shape of the project, your AI CLI's quick model names the processes people use it for, such as "Make the visuals". It works from the calls Yamori found, in the background, in a trusted folder only. They come first in search results, marked **Named by AI**. The model only names them and picks their stops. A stop that isn't on the map is dropped, and what calls into a process comes from the code. The answers are kept in `~/.yamori/processes`, outside the repo, so the same map or the same path is never asked twice. Without an AI CLI, or in an untrusted folder, no model is asked: search still draws the path, and the panel says why there is no account.
 
+### AI calls and models
+
+Yamori finds every place the code asks an AI model and every machine-learning model it builds or loads, from the code and config, with no AI. There's no button for it: it comes up as you search.
+
+- **As you type.** When the search matches an AI call or a model, a list docks beside the map with only the matches and follows each keystroke. A match can be a model name (`gemini`), a setting (`planner.model`), a prompt file, a stage, or what the map says a step does ("image", "judge"). The parts and stages that hold them light up with their count, and the rest step back. Clearing the search closes it. "ai", "prompt" or "model" lists everything.
+- **On the map.** A part or stage that holds AI calls or models shows a mark such as **AI 14** or **ML 1**. Clicking it lists that part's.
+- **Each AI call** in the list shows:
+  - its stage and function, or **Not on the map** when no step holds it;
+  - the model and the setting that names it, which opens the config at that line;
+  - whether it answers with text, a picture or JSON;
+  - the prompt files it is told by.
+- **Each model** shows its framework, what it is made of, the files its weights are saved to and loaded from, where it is trained and on what data, and where it is asked.
+
+Click a row for its card. The map moves to its stage.
+
+**An AI call's card**:
+- **In short.** Three to six points, written by your AI CLI's quick model, on what the call is told to do and the rules it is given. Each point has marks that open the lines it comes from.
+  - The model gets the instructions with numbered lines, and a point that cites a line not in them is dropped.
+  - The summary is asked when the card opens, in a trusted folder only. It is kept in `~/.yamori/ai-calls`, outside the repo, by the text of the instructions, so it is asked again only when they change.
+- **What it is told.** Every piece of the instructions in the order sent, system text first, as plain text. Each piece says which function sends it, and the slots filled in when it is sent show as marks.
+  - Instructions written as code (template strings, joined strings, Python triple quotes or f-strings) read as the text they send.
+  - A prompt file shows whole.
+  - Long pieces fold after 40 lines.
+- **Who calls it.** The functions in its file that call it, and the parts that reach it ("Command-line tool: calls tool make_report").
+- **Files pasted in.** The files its code reads into the instructions. Each opens in the reader.
+- **Latest saved copy.** If the program saves what it sends, the newest saved copy, with its date:
+  - a run's `NN-step.prompt.md` and the reply saved beside it;
+  - or a JSON file's `prompt` or `messages` field.
+
+  The card says whether the call's own code saved it, the file is named for the call, or it may come from another AI call of the same program.
+
+**A model's card**:
+- its parts, with sizes and a plain line for common layers (`wte: Embedding(50304, 768)`, `h: Block ×12`), and which config's defaults the sizes come from;
+- where it is built, its weights loaded and saved, where it is trained, and where it is asked, each with its line of code and the line that uses the answer.
+
+How a prompt is found:
+- **A prompt built by the caller and passed in.** Found through the callers.
+- **A prompt file loaded by name.** `load_agent("review")`, through a constant (`AGENT = "review"`), by a path (`render("stages/plan")`), or by a name chosen into a variable.
+- **Text set on `self` or `this` and sent later.**
+- **A helper in another file.** Followed two calls deep.
+
+Docstrings, SQL, HTML, dictionary keys and compared words are never taken for prompts. ML models are found by their base class (PyTorch, Lightning, Keras, Flax, Equinox, Hugging Face) or the library that builds them (scikit-learn, XGBoost, LightGBM, CatBoost, statsmodels, Hugging Face, ONNX Runtime, Transformers.js, TensorFlow.js), through the imports. A model saved by one script and loaded by another is one model.
+
 Open **Agents** in the toolbar to change this project’s provider, model ID, and speed preference for new step pseudocode. Yamori’s settings control the default on-device model and background watcher. Explicit editor settings take precedence over those defaults. Selecting a local model saves the preference. Use **Yamori: Set Up On-Device Model** in the editor to download it. **Refresh** checks provider sign-in and local readiness without making an AI request.
 
 **Map health** shows how much code is mapped, which stages are current, and where explanations or source links need attention. **Open on the map** takes you to that job. Expand **How scoring works** to see what each score measures.
@@ -188,7 +231,7 @@ Changing the AI model or Yamori's prompts does not redo the map by itself.
 |---|---|---|
 | `find(query, limit?, code?)` | Where or how something happens, in one call: the best-matching functions, classes or script sections, each with file:lines, what it does, its part and step, and its source lines. A question in plain words or an exact name | no AI |
 | `list_stages(workflow?, detail?)` | Without arguments: what the system does, its parts, how they call each other (from the code, such as "Server → Command-line tool: runs cli"), and the system notes. With a part: its steps in order, the parts that call it and the parts it calls | no AI |
-| `get_stage(workflow?, stage, detail?)` | A step's functions (file:lines, what each does) and the system, part and step notes as constraints. From the code: who calls into the step, what it calls, the files it reads and writes with the other parts using them, and where it asks a model (the model, the setting that names it, the prompt) | no AI |
+| `get_stage(workflow?, stage, detail?)` | A step's functions (file:lines, what each does) and the system, part and step notes as constraints. From the code: who calls into the step, what it calls, the files it reads and writes with the other parts using them, and where it asks a model (the model, the setting that names it, the prompt files it is told by) | no AI |
 | `read_source(path, start_line?, end_line?, symbol?)` | Numbered source lines; `symbol` reads one function or class | no AI |
 | `file_info`, `get_pseudocode`, `get_view`, `get_plan` | One file's definitions and links; its pseudocode; what you are looking at; the current plan | no AI |
 | `pseudocode_guide` | How to write pseudocode Yamori will accept | no AI |
@@ -209,6 +252,6 @@ node scripts/bench-mcp/report.js
 
 ## Storage
 
-`.yamori/yamori.db` (SQLite, git-ignored) holds the parts, their steps, how parts connect (with the calls between them that Yamori found in the code), file hashes, the review queue and the AI-use log. It is derived from code and can be deleted; your renames and merges are the only edits it keeps. The Your System tab needs the editor's built-in SQLite (VS Code 1.101 or newer).
+`.yamori/yamori.db` (SQLite, git-ignored) holds the parts, their steps, how parts connect (with the calls between them, the AI calls with their prompts and the ML models that Yamori found in the code), file hashes, the review queue and the AI-use log. It is derived from code and can be deleted; your renames and merges are the only edits it keeps. The Your System tab needs the editor's built-in SQLite (VS Code 1.101 or newer).
 
 Links from notes into the code use `vscode://cowana-ai.yamori/open?file=<path>&line=<n>`.

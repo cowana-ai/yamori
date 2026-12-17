@@ -207,7 +207,7 @@ export function aiCallCard({ db, wiring, id, readText, defsOf, root, files }: In
   const lines = text.split('\n');
   const defs = defsOf(site.site.file).filter(def => /function|method|constant/.test(def.kind) && def.start && def.end);
   const bodyOf = (def: Def) => lines.slice((def.start as number), def.end).join('\n');
-  // Who calls it in its file, two calls up (createStaticWork → makeImage; createStaticSet → it).
+  // Who calls it in its file, two calls up (makePicture → paint; makeSet → makePicture).
   const callers: AiCard['callers'] = [];
   const own = defs.find(def => def.name === site.site.symbol);
   const encloses = (def: Def) => !!own && (def.start ?? 0) <= (own.start ?? 0) && (def.end ?? 0) >= (own.end ?? 0);
@@ -222,7 +222,7 @@ export function aiCallCard({ db, wiring, id, readText, defsOf, root, files }: In
   const part = site.site.part;
   const into = part ? map.links.filter(link => link.to.part === part && link.from.part && link.from.part !== part) : [];
   const landing = into.filter(link => entry.stage && map.stageOfSite(part as string, link.to) === entry.stage);
-  // One line per program and kind: "Command-line tool: calls tool generate_static_set, convert_static".
+  // One line per program and kind: "Command-line tool: calls tool make_report, send_report".
   const groups = new Map<string, { partName: string; kind: string; names: string[]; file: string; line: number }>();
   for (const link of landing.length ? landing : into) {
     const partName = map.names.get(link.from.part as string) || (link.from.part as string);
