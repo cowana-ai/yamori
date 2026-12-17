@@ -19,6 +19,8 @@ export const BUDGETS = {
 } as const;
 
 export const CAPS = {
+  // get_stage detail full: the steps with logic listed, then a count.
+  logicFull: 4,
   outlineBlocks: 40,
   relations: 3,
   stages: 30,

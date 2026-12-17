@@ -165,10 +165,20 @@ export interface AiCall {
   likely?: boolean;
   note?: string;
 }
+// A step's logic, read from the code (logic.ts): where it asks a model, the rules it decides by
+// (choices, tables, limits, checks, retries, runs at the same time), and the calls into functions
+// that do more, in the order of its lines.
+export interface StepLogic {
+  symbol: string;
+  marks: { kind: 'ai' | 'ml' | 'rule' | 'call'; text: string; ai?: boolean }[];
+}
 export interface StageWiring extends PartWiring {
   reads: string[];
   writes: string[];
   ai: AiCall[];
+  logic?: StepLogic[];
+  // How many AI calls, ML models and rules its steps' code holds, with what it calls.
+  logicCounts?: { ai: number; ml: number; rules: number; models?: string[] };
 }
 export interface WorkflowView {
   workflow: Workflow;

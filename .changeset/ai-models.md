@@ -15,4 +15,4 @@
 
 **Whole process.** One panel beside the map lays a function out from start to end: the programs and functions that start it, then each file read, rule, AI call (with its model and the first lines of its prompts), ML model, call into more (opened in place) and file written, with the newest one a run left. Open it from a step, a function's logic, an AI call's card, or by typing the function's name. At the top, your AI CLI's quick model tells the process in a few sentences that point at its steps and names the functions nobody described; asked once per version of the code, in a trusted folder only, and kept in `~/.yamori/process-stories`.
 
-**Smaller things.** The map's reader wraps long lines, so a prompt written in code stays inside the panel. Agents' `get_stage` names the prompt files the new linking finds.
+**Smaller things.** The map's reader wraps long lines, so a prompt written in code stays inside the panel. Agents' `get_stage` names the prompt files the new linking finds and counts the stage's AI calls and rules; with `detail: "full"` it lists each step's AI calls, rules and calls on the way to a model.
