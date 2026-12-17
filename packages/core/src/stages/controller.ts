@@ -44,7 +44,8 @@ import { estimateTokens } from '../shared/tokens.ts';
 import { ValueFlow } from './value-flow.ts';
 import { Connections } from './connections.ts';
 import { computeWiring, wiringKey, type Wiring } from './wiring.ts';
-import { flowFor } from './flow.ts';
+import { flowAlong, flowFor } from './flow.ts';
+import { cachedStory, matchProcesses, pathStory, type Process, projectProcesses, savedProcesses } from './processes.ts';
 import { cachedWalkthrough, parseWalkthrough, validateQuickWalkthrough, walkthroughSchema, walkthroughTask } from './walkthrough.ts';
 import * as branches from './branch.ts';
 import { currentBranch as headOf } from '../timeline/git.ts';
@@ -767,11 +768,38 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
           return;
         }
         // What happens for a search, as a path across parts with its AI calls and files (flow.ts).
+        // A search's path across parts (flow.ts, no model), with an account written before; the
+        // saved processes it matches; or one saved process drawn as a path (process: its id).
         case 'flow': {
-          const q = String(value.q || '').slice(0, 200);
+          const q = String(value.q || '').trim().slice(0, 200);
+          const focus = typeof value.focusPart === 'string' && typeof value.focusStage === 'string' ? { part: value.focusPart, stage: value.focusStage } : undefined;
+          const wiring = await wiringFor(item, db, graph);
+          const processes = processesFor(item, db, wiring);
+          const along = (saved: Process) => flowAlong(saved.stops, { db, wiring, q, process: { id: saved.id, name: saved.name }, story: saved.story });
+          if (typeof value.process === 'string') {
+            const saved = processes.find(process => process.id === value.process);
+            const flow = saved ? along(saved) : undefined;
+            reply({ q, rev: db.rev(), ...(flow ? { flow } : {}) });
+            return;
+          }
+          const flow = q.trim() ? flowFor(q, { db, wiring, ...(focus ? { focus } : {}) }) : undefined;
+          if (flow) { const story = cachedStory(item.root, flow); if (story) flow.story = story; }
+          const matched = (q.trim() ? matchProcesses(q, processes) : []).flatMap(({ process }) => {
+            const drawn = along(process);
+            return drawn ? [{ id: process.id, name: process.name, story: process.story, stops: drawn.hops.length, ai: drawn.ai }] : [];
+          });
+          reply({ q, rev: db.rev(), ...(flow ? { flow } : {}), ...(matched.length ? { processes: matched } : {}) });
+          return;
+        }
+        // A path's short account in plain words, by the cheap model (processes.ts): asked when a
+        // person opens the path, only in a trusted folder; the same stops are never asked twice.
+        case 'flowStory': {
+          const q = String(value.q || '').trim().slice(0, 200);
           const focus = typeof value.focusPart === 'string' && typeof value.focusStage === 'string' ? { part: value.focusPart, stage: value.focusStage } : undefined;
           const flow = q.trim() ? flowFor(q, { db, wiring: await wiringFor(item, db, graph), ...(focus ? { focus } : {}) }) : undefined;
-          reply({ q, rev: db.rev(), ...(flow ? { flow } : {}) });
+          if (!flow) { reply({ q, status: 'none' }); return; }
+          const story = await pathStory({ root: item.root, flow, ...(trusted() ? { ask: cheapAsk } : {}) });
+          reply({ q, ...(story ? { status: 'written', story } : { status: trusted() ? 'failed' : 'untrusted' }) });
           return;
         }
         // One project file to read in the map (an asset's Markdown, a prompt, a config file),
@@ -802,6 +830,7 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
         case 'learning': reply({ trail: db.readOnly ? learningTrail(db) : recordLearning(db, value) }); return;
         case 'parts': {
           const wiring = await wiringFor(item, db, graph);
+          processesFor(item, db, wiring);
           reply({ ...mapApi.partsPayload(system.systemView(db, graph, item.entry.notes, wiring), db.rev()), ...(bins() ? { trail: learningTrail(db), canRemember: !db.readOnly } : {}) });
           return;
         }
@@ -1106,6 +1135,26 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
       })
       .finally(() => { item.wiringRun = undefined; });
     return item.wiringRun.catch(() => undefined);
+  }
+  // The map's own AI CLI, the cheap model: the raw answer.
+  const cheapAsk = async (prompt: string, schema: any) => (await (await request('cheap')).request({ prompt, schema })).raw;
+  // The processes a person uses the project for (processes.ts): named by the cheap model once
+  // per shape of the project, in the background and only in a trusted folder; until then, and
+  // with no AI CLI, none. A failed try waits ten minutes before the next.
+  function processesFor(item: any, db: any, wiring: Wiring | undefined): Process[] {
+    if (!db || !wiring) return [];
+    const key = `${wiring.hash}:${db.rev()}`;
+    if (item.processes?.key !== key) item.processes = { key, ...savedProcesses(item.root, db, wiring) };
+    const state = item.processes;
+    const tried = item.processesTried;
+    if (!state.list && !item.processesRun && trusted() && (tried?.hash !== state.hash || Date.now() - tried.at > 600_000)) {
+      item.processesTried = { hash: state.hash, at: Date.now() };
+      item.processesRun = projectProcesses({ root: item.root, db, wiring, ask: cheapAsk })
+        .then((list) => { if (list && item.processes?.hash === state.hash) state.list = list; })
+        .catch(() => undefined)
+        .finally(() => { item.processesRun = undefined; });
+    }
+    return state.list || [];
   }
   // Which steps of a part call which, from its call tree (local, no AI), so a click
   // or a search can trace the real path. Cached until the part's files change.

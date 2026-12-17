@@ -35,6 +35,12 @@ function fakeModel() {
       const entry = (/WORKFLOW ENTRY: (\{.*\})/.exec(prompt) || /CALL TREE \(from (.*)\):/.exec(prompt))[1];
       return { stages: stagesFor(/email/.test(entry) ? 'email' : /sales/.test(entry) ? 'sales' : 'server') };
     }
+    // Processes (stages/processes.ts): the stages by their S ids in the digest.
+    if (/Name the processes a person uses this project for/.test(prompt)) {
+      const id = name => new RegExp('^(S\\d+) ' + name, 'm').exec(prompt)?.[1];
+      return { processes: [{ name: 'Answer email', story: 'The web server starts the email helper, which asks AI for each reply.', words: ['email', 'reply', 'inbox'], stops: [id('Web server · Pick helper'), id('Email helper · Answer')], inputs: [], outputs: [] }] };
+    }
+    if (/Write a short account for that person/.test(prompt)) return { story: 'The email helper answers each unread email [1].' };
     throw new Error('Unexpected prompt: ' + prompt.slice(0, 80));
   };
   function stagesFor(kind) {
@@ -1518,5 +1524,38 @@ test('map/flow answers a search with a path across parts, or nothing when nothin
     assert.ok(last().flow?.hops?.some(hop => hop.role === 'here' && hop.part === part), JSON.stringify(last().flow?.hops));
     await ctx.send({ type: 'map/flow', req: 72, q: 'zebra quartz' });
     assert.deepEqual([last().req, last().flow], [72, undefined]);
+  } finally { ctx.cleanup(); }
+});
+
+test('processes are named once in the background; a search lists them; an account is asked once, never when untrusted', { skip }, async () => {
+  const ctx = await setup();
+  try {
+    await ctx.send({ type: 'buildSystem' });
+    ctx.settings['map.bins'] = true;
+    const last = type => ctx.posted.findLast(message => message.type === type);
+    await ctx.send({ type: 'map/parts', req: 80 });
+    for (let wait = 0; wait < 200 && !ctx.item.processes?.list; wait++) await new Promise(resolve => setTimeout(resolve, 10));
+    const named = ctx.calls.filter(prompt => /Name the processes/.test(prompt)).length;
+    assert.equal(named, 1, 'one call names the processes');
+    await ctx.send({ type: 'map/flow', req: 81, q: 'email replies' });
+    const found = last('map/flow').processes;
+    assert.deepEqual(found?.map(item => [item.name, item.stops]), [['Answer email', 2]]);
+    await ctx.send({ type: 'map/flow', req: 82, q: 'email replies', process: found[0].id });
+    const drawn = last('map/flow').flow;
+    assert.deepEqual([drawn.process.name, drawn.story, drawn.hops.map(hop => hop.stageName)], ['Answer email', 'The web server starts the email helper, which asks AI for each reply.', ['Pick helper', 'Answer']]);
+    await ctx.send({ type: 'map/parts', req: 83 });
+    assert.equal(ctx.calls.filter(prompt => /Name the processes/.test(prompt)).length, 1, 'the same map is not named again');
+    // A path's account: asked when opened, kept, and given with the path next time.
+    await ctx.send({ type: 'map/flowStory', req: 84, q: 'answer unread email' });
+    assert.deepEqual([last('map/flowStory').req, last('map/flowStory').status, last('map/flowStory').story], [84, 'written', 'The email helper answers each unread email [1].']);
+    await ctx.send({ type: 'map/flowStory', req: 85, q: 'answer unread email' });
+    assert.equal(ctx.calls.filter(prompt => /Write a short account/.test(prompt)).length, 1, 'asked once');
+    await ctx.send({ type: 'map/flow', req: 86, q: 'answer unread email' });
+    assert.equal(last('map/flow').flow.story, 'The email helper answers each unread email [1].');
+    // Not trusted: no model call, said so.
+    ctx.api.workspace.isTrusted = false;
+    await ctx.send({ type: 'map/flowStory', req: 87, q: 'read inbox' });
+    assert.deepEqual([last('map/flowStory').status, last('map/flowStory').story], ['untrusted', undefined]);
+    assert.equal(ctx.calls.filter(prompt => /Write a short account/.test(prompt)).length, 1);
   } finally { ctx.cleanup(); }
 });

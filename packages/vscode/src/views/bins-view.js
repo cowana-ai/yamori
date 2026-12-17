@@ -536,13 +536,18 @@ body.vscode-high-contrast .st-bins, body.vscode-high-contrast-light .st-bins { -
 .st-bins .bn-flow-model, .st-bins .bn-flow-files { font-size: 12px; overflow-wrap: anywhere; }
 .st-bins .bn-flow-file { font: 11.5px/1.5 var(--bn-mono); }
 .st-bins .bn-flow-alts { padding: 10px 0 0; font-size: 12px; }
+.st-bins .bn-flow-story { margin: 0 0 12px; padding: 10px 10px 12px; border-radius: 8px; background: color-mix(in oklch, var(--bn-link) 8%, transparent); }
+.st-bins .bn-flow-story p { margin: 6px 0 0; line-height: 1.5; }
+.st-bins .bn-flow-story-wait { margin: 0 0 12px; }
+.st-bins .bn-flow-cite { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 4px; margin: 0 1px; border: 0; border-radius: 9px; font: 600 11px/1 var(--bn-font, inherit); color: var(--bn-bg, #111); background: var(--bn-link); cursor: pointer; vertical-align: 1px; }
+.st-bins .bn-flow-cite:focus-visible { outline: 2px solid var(--bn-link); outline-offset: 2px; }
 .st-bins .bn-flow-glance { margin: 0 0 12px; padding: 10px 10px 12px; border-radius: 8px; border: 1px solid color-mix(in oklch, var(--bn-link) 45%, var(--bn-border)); }
 .st-bins .bn-flow-glance .bn-flow-ais { margin-top: 6px; }
 .st-bins .bn-flow-stops-head { margin: 4px 0 0; }
 /* The stops on the map: their number on the bin; the other bins step back. */
 .st-bins .bn-bin.bn-off-path { opacity: .35; }
 .st-bins .bn-bin.bn-on-path { box-shadow: 0 0 0 2px var(--bn-link); }
-.st-bins .bn-path-n { position: absolute; top: 6px; right: 6px; width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; background: var(--bn-link); color: var(--bn-surface); font: 600 11px/1 var(--bn-mono); pointer-events: none; }
+.st-bins .bn-path-n { position: absolute; top: 6px; right: 6px; min-width: 20px; height: 20px; padding: 0 6px; box-sizing: border-box; border-radius: 10px; display: grid; place-items: center; background: var(--bn-link); color: var(--bn-surface); font: 600 11px/1 var(--bn-mono); pointer-events: none; }
 @media (prefers-reduced-motion: no-preference) { .st-bins .bn-bin.bn-off-path { transition: opacity .2s; } }
 .st-bins .bn-asset-head { display: flex; align-items: flex-start; gap: 8px; margin: 0 0 8px; padding: 0 0 10px; border-bottom: 1px solid var(--bn-hair); }
 .st-bins .bn-asset-title { flex: 1; min-width: 0; }
@@ -1649,15 +1654,24 @@ function createBinsView(env) {
   const matchesWords = (text, words) => !!words?.length && searchWords.matches(text, words);
   const flowChain = flow => flow.hops.filter(hop => hop.role !== 'related').map(hop => hop.role === 'here' && hop.stageName ? hop.partName + ' · ' + hop.stageName : hop.partName).join(' → ');
   const ROLE_WORDS = { start: 'Starts here', 'on the way': 'On the way', here: 'Where it happens', then: 'Then', related: 'Related: reads the same files' };
-  async function openFlow(flow) {
+  async function openFlow(flow, focus) {
     if (!flow) return;
-    ui.flow = { flow };
+    ui.flow = { flow, ...(focus ? { focus } : {}) };
+    askStory();
     closeFile();
     await goPath([]);
     draw();
     drawFlow();
     flowPanel.querySelector?.('#bn-flow-heading')?.focus?.({ preventScroll: true });
     announce('Showing how ' + flow.q + ' runs: ' + flowChain(flow));
+  }
+  // A search's path gets a short account in plain words from the AI CLI, asked when it opens.
+  function askStory() {
+    const state = ui.flow;
+    if (!state || state.flow.story || state.flow.process) return;
+    state.storyReq = ++seq;
+    state.storyStatus = 'asking';
+    send('map/flowStory', { req: state.storyReq, q: state.flow.q, ...(state.focus ? { focusPart: state.focus.part, focusStage: state.focus.stage } : {}) });
   }
   function closeFlow(focusBack) {
     if (!ui.flow) return false;
@@ -1679,14 +1693,23 @@ function createBinsView(env) {
     if (!state) { flowPanel.replaceChildren(); return; }
     const flow = state.flow;
     const close = h('button', { type: 'button', class: 'bn-btn sm bn-close', data: { bins: 'flowClose' }, 'aria-label': 'Close the process', title: 'Close (Esc)' }, '×');
+    const aiCount = flow.ai ? plural(flow.ai, 'AI call') + ' on the way.' : 'no AI calls found on the way.';
     const head = h('div', { class: 'bn-asset-head' },
-      h('div', { class: 'bn-asset-title' }, h('span', { class: 'bn-kicker' }, 'Process'), h('h3', { id: 'bn-flow-heading', tabindex: '-1' }, '“' + flow.q + '”'),
-        h('div', { class: 'bn-muted' }, 'Found in the code and config, by the words you typed; ' + (flow.ai ? plural(flow.ai, 'AI call') + ' on the way.' : 'no AI calls found on the way.'))),
+      h('div', { class: 'bn-asset-title' }, h('span', { class: 'bn-kicker' }, 'Process'), h('h3', { id: 'bn-flow-heading', tabindex: '-1' }, flow.process ? flow.process.name : '“' + flow.q + '”'),
+        h('div', { class: 'bn-muted' }, flow.process ? 'Named by AI from the calls the code shows; ' + aiCount : 'Found in the code and config, by the words you typed; ' + aiCount)),
       close);
+    // The account: text with its stops' numbers as small marks that take you to the stop.
+    const cites = text => String(text).split(/(\[\d+\])/).filter(Boolean).map(piece => {
+      const n = /^\[(\d+)\]$/.exec(piece)?.[1], hop = n && flow.hops[Number(n) - 1];
+      return hop ? h('button', { type: 'button', class: 'bn-flow-cite', data: { bins: 'flowGo', path: JSON.stringify(['job:' + hop.part, ...(hop.stage ? ['stage:' + hop.stage] : [])]) }, title: hop.partName + (hop.stageName ? ' · ' + hop.stageName : ''), 'aria-label': 'Stop ' + n + ': ' + hop.partName }, n) : piece;
+    });
+    const storyWords = { asking: 'Writing a short account with your AI CLI…', failed: 'No account: your AI CLI did not answer.', untrusted: 'Accounts are written by your AI CLI only in a trusted folder.' };
+    const story = flow.story ? h('section', { class: 'bn-flow-story', 'aria-label': 'In plain words' }, h('div', { class: 'bn-kicker' }, 'In plain words ', h('span', { class: 'bn-tag bn-flow-tag' }, 'written by AI')), h('p', {}, ...cites(flow.story)))
+      : storyWords[state.storyStatus] ? h('div', { class: 'bn-muted bn-flow-story-wait', role: 'status' }, storyWords[state.storyStatus]) : undefined;
     // Which AI calls belong to the question: every one where it happens and at related stops;
     // elsewhere only those whose words fit (Desk's own edit assistant is not about pictures).
     const fits = item => matchesWords([item.step, item.symbol, item.note, ...item.prompts, ...item.models.map(model => model.key + ' ' + model.value)].join(' '), flow.words);
-    const shown = hop => hop.role === 'here' || hop.role === 'related' ? hop.ai : hop.ai.filter(fits);
+    const shown = hop => flow.process || hop.role === 'here' || hop.role === 'related' ? hop.ai : hop.ai.filter(fits);
     const aiRow = (hop, item) => h('li', { class: 'bn-flow-ai' },
       h('div', {}, h('span', { class: 'bn-tag bn-flow-tag' }, item.output === 'image' ? 'AI · picture' : 'AI'), ' ', h('span', { class: 'bn-muted' }, hop.partName + ': '), jumpButton(item.file, item.line, '', item.step, { class: 'bn-link', title: item.file + ':' + item.line })),
       item.models.length ? h('div', { class: 'bn-flow-model' }, ...item.models.slice(0, 2).flatMap((model, at) => [at ? ', ' : '', h('b', {}, model.value), ' (', jumpButton(model.file, model.line, '', model.key, { class: 'bn-link', title: 'Set in ' + model.file + ':' + model.line }), ')']), item.likely ? h('span', { class: 'bn-muted', title: 'Matched by the names of the function and the setting, not read from the code' }, ' · likely') : undefined) : h('div', { class: 'bn-muted bn-flow-model' }, 'Model chosen at run time'),
@@ -1708,7 +1731,7 @@ function createBinsView(env) {
         h('div', { class: 'bn-flow-body' },
           h('div', { class: 'bn-kicker' }, ROLE_WORDS[hop.role] || hop.role),
           h('button', { type: 'button', class: 'bn-flow-where', data: { bins: 'flowGo', path: JSON.stringify(keys) }, title: 'Go there on the map' }, h('b', {}, hop.partName), hop.stageName ? ' · ' + hop.stageName : ''),
-          hop.via ? h('div', { class: 'bn-muted' }, 'Reached by: ' + (flow.hops[index - 1]?.partName || '') + ' ' + hop.via.label + ((alsoMatching => alsoMatching.length ? ' (also ' + alsoMatching.slice(0, 2).join(', ') + ')' : '')(hop.via.names.slice(1).filter(name => matchesWords(name.replace(/[_/-]/g, ' '), flow.words))))) : undefined,
+          hop.via ? h('div', { class: 'bn-muted' }, 'Reached by: ' + (flow.hops.find(item => item.part === hop.via.from?.part)?.partName || flow.hops[index - 1]?.partName || '') + ' ' + hop.via.label + ((alsoMatching => alsoMatching.length ? ' (also ' + alsoMatching.slice(0, 2).join(', ') + ')' : '')(hop.via.names.slice(1).filter(name => matchesWords(name.replace(/[_/-]/g, ' '), flow.words))))) : undefined,
           hop.shares?.length ? h('div', { class: 'bn-muted' }, 'Reads the same: ', ...hop.shares.slice(0, 3).flatMap((file, at) => [at ? ', ' : '', fileChip(file)])) : undefined,
           ai.length ? h('ul', { class: 'bn-flow-ais' }, ai.slice(0, 6), ai.length > 6 ? h('li', { class: 'bn-muted' }, '+' + (ai.length - 6) + ' more AI calls in this stage') : undefined) : undefined,
           hidden > 0 ? h('div', { class: 'bn-muted' }, plural(hidden, 'other AI call') + ' in this stage, about other things') : undefined,
@@ -1717,7 +1740,7 @@ function createBinsView(env) {
     });
     const others = flow.alternatives?.length ? h('div', { class: 'bn-flow-alts' }, h('span', { class: 'bn-muted' }, state.req ? 'Finding…' : 'Not this? Also matches: '),
       ...flow.alternatives.flatMap((alt, at) => [at ? ', ' : '', h('button', { type: 'button', class: 'bn-link', data: { bins: 'flowAlt', part: alt.part, stage: alt.stage } }, alt.stageName + ' in ' + alt.partName)])) : undefined;
-    flowPanel.replaceChildren(...[head, glance, h('div', { class: 'bn-kicker bn-flow-stops-head' }, 'Stop by stop'), h('ol', { class: 'bn-flow-stops' }, stops), others].filter(Boolean));
+    flowPanel.replaceChildren(...[head, story, glance, h('div', { class: 'bn-kicker bn-flow-stops-head' }, 'Stop by stop'), h('ol', { class: 'bn-flow-stops' }, stops), others].filter(Boolean));
   }
   // The stops on the map: their number on the bins, the other bins stepping back.
   function markFlow() {
@@ -1725,13 +1748,15 @@ function createBinsView(env) {
     const flow = ui.flow?.flow;
     if (!flow) return;
     const level = ui.path.at(-1), keyOf = hop => !level ? 'job:' + hop.part : level.kind === 'job' && level.part === hop.part && hop.stage ? 'stage:' + hop.stage : undefined;
+    // A part with several stops says them all: 4–6, or 2, 5.
     const numbers = new Map();
-    flow.hops.forEach((hop, index) => { const key = keyOf(hop), target = key && targetBin(key); if (target && !numbers.has(target.item.key)) numbers.set(target.item.key, index + 1); });
+    flow.hops.forEach((hop, index) => { const key = keyOf(hop), target = key && targetBin(key); if (target) numbers.set(target.item.key, [...(numbers.get(target.item.key) || []), index + 1]); });
     if (!numbers.size) return;
+    const label = list => list.length > 1 && list.at(-1) - list[0] === list.length - 1 ? list[0] + '–' + list.at(-1) : list.join(', ');
     for (const node of currentBins()) {
-      const n = numbers.get(node.dataset.bin);
-      node.classList.add(n ? 'bn-on-path' : 'bn-off-path');
-      if (n) node.append(h('span', { class: 'bn-path-n', 'aria-hidden': 'true' }, String(n)));
+      const list = numbers.get(node.dataset.bin);
+      node.classList.add(list ? 'bn-on-path' : 'bn-off-path');
+      if (list) node.append(h('span', { class: 'bn-path-n', 'aria-hidden': 'true' }, label(list)));
     }
   }
   // --- the reader: one project file in the docked panel. Markdown reads as Markdown; other
@@ -3696,7 +3721,7 @@ function createBinsView(env) {
     const lit = ui.wireHover ? targetBin(ui.wireHover) : undefined, tags = [];
     // A process shown: the lines between its stops stay lit, each with what passes along it.
     const hops = ui.flow?.flow?.hops || [];
-    const onPath = link => hops.some((hop, index) => index > 0 && hop.via && hop.part === link.to && hops[index - 1].part === link.from);
+    const onPath = link => hops.some(hop => hop.via?.from?.part === link.from && hop.part === link.to);
     for (const link of wired) {
       const from = targetBin('job:' + link.from), to = targetBin('job:' + link.to);
       if (!from || !to || from === to) continue;
@@ -3705,7 +3730,7 @@ function createBinsView(env) {
       (on ? wireTop : linkLayer).append(path);
       if (on) {
         // On a path, the label says the call that matters here (calls tool generate_static_set).
-        const hop = hops.find((item, index) => index > 0 && item.part === link.to && hops[index - 1].part === link.from);
+        const hop = hops.find(item => item.via?.from?.part === link.from && item.part === link.to);
         tags.push({ link: hop?.via ? { ...link, label: hop.via.label, exact: true } : link, a: from.rect, b: to.rect });
       }
     }
@@ -4509,7 +4534,7 @@ function createBinsView(env) {
   }
 
   // --- search: jobs and stages by name here, steps through map/search; hits badge their bins ---
-  let searchTimer, searchReq = 0, flowReq = 0;
+  let searchTimer, searchReq = 0, flowReq = 0, processReq = 0;
   function runSearch(q) {
     ui.search.q = q;
     if (!q.trim()) { ui.search.hits = []; ui.search.steps = []; ui.search.at = 0; showResults(); return; }
@@ -4540,7 +4565,9 @@ function createBinsView(env) {
   }
   function showResults() {
     schedulePrediction();
-    const flow = ui.search.flow, process = ui.search.q.trim() && flow?.hops?.length ? [{ kind: 'process', title: 'How “' + ui.search.q.trim() + '” runs: ' + flowChain(flow), where: plural(flow.hops.length, 'stop') + (flow.ai ? ' · ' + plural(flow.ai, 'AI call') : ''), keys: [], flow }] : [];
+    const flow = ui.search.flow, q = ui.search.q.trim();
+    const saved = q ? (ui.search.processes || []).map(item => ({ kind: 'process', title: item.name, where: 'Named by AI · ' + plural(item.stops, 'stop') + (item.ai ? ' · ' + plural(item.ai, 'AI call') : ''), keys: [], processId: item.id })) : [];
+    const process = [...saved, ...(q && flow?.hops?.length ? [{ kind: 'process', title: 'How “' + q + '” runs: ' + flowChain(flow), where: plural(flow.hops.length, 'stop') + (flow.ai ? ' · ' + plural(flow.ai, 'AI call') : ''), keys: [], flow }] : [])];
     const hits = ui.search.q.trim() ? [...process, ...(ui.search.local || []), ...(ui.search.steps || []), ...(ui.search.changes || [])] : [];
     ui.search.hits = hits;
     ui.search.at = Math.min(ui.search.at, Math.max(0, hits.length - 1));
@@ -4576,7 +4603,7 @@ function createBinsView(env) {
     ui.search.at = index; ui.search.closed = true;
     showResults();
     if (hit.kind === 'change') { timelineView.go(hit.sha); announce('The map as it was after: ' + hit.title); return; }
-    if (hit.kind === 'process') { await openFlow(hit.flow); return; }
+    if (hit.kind === 'process') { if (hit.processId) { processReq = ++seq; send('map/flow', { req: processReq, q: ui.search.q.trim(), process: hit.processId }); } else await openFlow(hit.flow); return; }
     announce('Going to ' + hit.title);
     await goPath(hit.keys);
   }
@@ -5271,7 +5298,7 @@ function createBinsView(env) {
       else if (what === 'assetOpen') openAsset(target.dataset.file);
       else if (what === 'flowClose') closeFlow(true);
       else if (what === 'flowGo') void goPath(JSON.parse(target.dataset.path || '[]'));
-      else if (what === 'flowAlt') { if (ui.flow) { ui.flow.req = ++seq; send('map/flow', { req: ui.flow.req, q: ui.flow.flow.q, focusPart: target.dataset.part, focusStage: target.dataset.stage }); drawFlow(); } }
+      else if (what === 'flowAlt') { if (ui.flow) { ui.flow.req = ++seq; ui.flow.focus = { part: target.dataset.part, stage: target.dataset.stage }; ui.flow.storyReq = undefined; ui.flow.storyStatus = undefined; send('map/flow', { req: ui.flow.req, q: ui.flow.flow.q, focusPart: target.dataset.part, focusStage: target.dataset.stage }); drawFlow(); } }
       else if (what === 'assetClose') closeAsset(true);
       else if (what === 'assetEditor') { if (ui.asset) { ui.asset.openReq = ++seq; ui.asset.message = 'Opening the editor…'; send('map/asset', { req: ui.asset.openReq, file: ui.asset.file, open: true }); drawAsset(); } }
       else if (what === 'referenceOpen' || what === 'sourceOpen') openReference(target);
@@ -5967,8 +5994,17 @@ function createBinsView(env) {
         return;
       }
       if (kind === 'flow') {
-        if (message.req === flowReq) { ui.search.flow = message.flow; showResults(); }
-        if (ui.flow && message.req === ui.flow.req) { ui.flow.req = undefined; if (message.flow) ui.flow.flow = message.flow; drawFlow(); drawLinks(); }
+        if (message.req === flowReq) { ui.search.flow = message.flow; ui.search.processes = message.processes || []; showResults(); }
+        if (message.req === processReq && message.flow) { processReq = 0; void openFlow(message.flow); }
+        if (ui.flow && message.req === ui.flow.req) { ui.flow.req = undefined; if (message.flow) { ui.flow.flow = message.flow; askStory(); } drawFlow(); drawLinks(); }
+        return;
+      }
+      if (kind === 'flowStory') {
+        if (!ui.flow || message.req !== ui.flow.storyReq) return;
+        ui.flow.storyReq = undefined;
+        if (message.story) ui.flow.flow.story = message.story;
+        ui.flow.storyStatus = message.story ? undefined : message.status === 'none' ? undefined : message.status;
+        drawFlow();
         return;
       }
       if (kind === 'asset') {

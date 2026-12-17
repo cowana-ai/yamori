@@ -1279,6 +1279,55 @@ test('a search shows how it runs: a Process result first, then a docked panel wi
   } finally { ctx.done(); }
 });
 
+test('saved processes come first; a search path gets its account from the AI CLI, with marks that go to the stops', async () => {
+  const ctx = await binsMap(3);
+  const shell = () => ctx.root.querySelector('.st-bins');
+  try {
+    const hop = (part, stage, role, extra = {}) => ({ part, partName: 'Job ' + part.slice(1), stage, stageName: 'Stage ' + stage.slice(-1), role, matched: [], ai: [], reads: [], writes: [], ...extra });
+    const path = { q: 'images', words: ['imag'], score: 90, ai: 0, alternatives: [], hops: [hop('j0', 'j0s1', 'start'), hop('j1', 'j1s2', 'here', { via: { kind: 'tool', label: 'calls tool draw', names: ['draw'], from: { part: 'j0', file: 'a', line: 1 }, to: { part: 'j1', file: 'b', line: 2 } } })] };
+    const search = ctx.root.querySelector('#st-map-search');
+    search.value = 'images';
+    search.dispatch('input');
+    await until(() => ctx.posts.some(post => post.type === 'map/flow' && post.q === 'images'));
+    const asked = ctx.posts.filter(post => post.type === 'map/flow').at(-1);
+    ctx.view.receive({ type: 'map/flow', req: asked.req, q: 'images', rev: 1, flow: path, processes: [{ id: 'make-pictures', name: 'Make the pictures', story: 'Draws them.', stops: 3, ai: 2 }] });
+    assert.match(text(ctx.root.querySelector('#bn-map-result-0')), /^Process.*Make the pictures.*Named by AI · 3 stops · 2 AI calls/);
+    assert.match(text(ctx.root.querySelector('#bn-map-result-1')), /^Process.*How “images” runs/);
+    // A saved process: asked by its id, shown with its name and its own story; no account asked.
+    search.dispatch('keydown', { key: 'Enter' });
+    const byId = ctx.posts.filter(post => post.type === 'map/flow').at(-1);
+    assert.deepEqual([byId.process, byId.q], ['make-pictures', 'images']);
+    ctx.view.receive({ type: 'map/flow', req: byId.req, q: 'images', rev: 1, flow: { ...path, q: 'images', process: { id: 'make-pictures', name: 'Make the pictures' }, story: 'It starts [1] and draws [2].', hops: path.hops.map(item => ({ ...item, role: item.role === 'here' ? 'then' : item.role })) } });
+    await until(() => ctx.root.querySelector('#bn-flow-panel')?.hidden === false);
+    const panel = ctx.root.querySelector('#bn-flow-panel');
+    assert.equal(text(panel.querySelector('#bn-flow-heading')), 'Make the pictures');
+    assert.match(text(panel), /Named by AI from the calls the code shows/);
+    assert.match(text(panel.querySelector('.bn-flow-story')), /In plain words.*written by AI.*It starts 1 and draws 2\./);
+    assert.ok(!ctx.posts.some(post => post.type === 'map/flowStory'), 'a saved process has its story');
+    // The path the code shows: its account is asked when it opens, and arrives later.
+    shell().dispatch('keydown', { key: 'Escape', target: panel });
+    search.value = 'images';
+    search.dispatch('input');
+    await until(() => ctx.posts.filter(post => post.type === 'map/flow' && !post.process).length >= 2);
+    const again = ctx.posts.filter(post => post.type === 'map/flow' && !post.process).at(-1);
+    ctx.view.receive({ type: 'map/flow', req: again.req, q: 'images', rev: 1, flow: path });
+    search.dispatch('keydown', { key: 'Enter' });
+    await until(() => ctx.posts.some(post => post.type === 'map/flowStory'));
+    const story = ctx.posts.find(post => post.type === 'map/flowStory');
+    assert.equal(story.q, 'images');
+    assert.match(text(panel), /Writing a short account with your AI CLI…/);
+    ctx.view.receive({ type: 'map/flowStory', req: story.req, q: 'images', status: 'written', story: 'It starts in Job 0 [1], then Job 1 draws [2].' });
+    const marks = panel.querySelectorAll('.bn-flow-cite');
+    assert.deepEqual(marks.map(mark => [text(mark), mark.getAttribute('aria-label')]), [['1', 'Stop 1: Job 0'], ['2', 'Stop 2: Job 1']]);
+    assert.equal(marks[1].dataset.bins, 'flowGo');
+    assert.deepEqual(JSON.parse(marks[1].dataset.path), ['job:j1', 'stage:j1s2']);
+    // Not trusted, or no answer: said in one line, the path still there.
+    ctx.view.receive({ type: 'map/flow', req: 0, q: 'x' });
+    shell().dispatch('click', { target: panel.querySelectorAll('button').find(node => node.dataset.bins === 'flowClose') });
+    assert.equal(panel.hidden, true);
+  } finally { ctx.done(); }
+});
+
 test('B6: Approve all in a stage decides that stage\'s set only (decideAll with the stage); Ask why keeps it pending', async () => {
   const ctx = await pendingMap();
   try {

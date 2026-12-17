@@ -15,7 +15,7 @@ import {
   AI_SDKS,
   ASSET_EXTENSIONS,
   IMAGE_MODEL,
-  MODEL_NAME,
+  isModelName,
   CASE_ROUTE,
   COMMON_WORDS,
   CONFIG_EXTENSIONS,
@@ -26,7 +26,7 @@ import {
   TOOLING_FILES,
 } from './wiring-rules.ts';
 
-export const WIRING_VERSION = 6;
+export const WIRING_VERSION = 7;
 const posix = path.posix;
 const grammarOf = (file: string): string | undefined => (project.GRAMMAR_FOR as Record<string, string>)[posix.extname(file).toLowerCase()];
 const MAX_TEXT = 400_000;
@@ -324,7 +324,7 @@ async function codeFacts(indexer: InstanceType<typeof project.Indexer>, grammar:
         if (node.text.length >= 200) longText += node.text.length;
         const value = node.text.length > MAX_LITERAL + 8 ? '' : literalValue(node.text);
         const bare = node.parent?.type === 'expression_statement' && grammar === 'python';
-        if (MODEL_NAME.test(value)) models.push({ value, line, keys: keyChain(node) });
+        if (isModelName(value)) models.push({ value, line, keys: keyChain(node) });
         if (value && value.length <= MAX_LITERAL && !bare && !isInside(node, IMPORTS) && !isReexport(node) && !isImportCall(node)) {
           const group = groupOf(node);
           const strings: string[] = [], names: string[] = [];
@@ -1289,7 +1289,7 @@ export async function computeWiring(input: WiringInput): Promise<Wiring> {
   const providerOf = (value: string) => (value.includes('/') ? value.split('/')[0] : undefined);
   for (const [file, scalars] of scalarsOf) {
     for (const scalar of scalars) {
-      if (!MODEL_NAME.test(scalar.value) || !scalar.path.length) continue;
+      if (!isModelName(scalar.value) || !scalar.path.length) continue;
       const parent = scalar.path.slice(0, -1).join('.');
       const provider = scalars.find(other => other.path.join('.') === (parent ? parent + '.' : '') + 'provider')?.value || providerOf(scalar.value);
       models.push({ key: scalar.path.join('.'), keys: scalar.path, value: scalar.value, ...(provider ? { provider } : {}), site: site(file, scalar.line), source: 'config' });

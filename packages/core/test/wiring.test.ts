@@ -252,6 +252,11 @@ test('where the code asks a model: the helper that sends it, the model setting i
   ]);
   try {
     const at = (symbol: string) => wiring.ai.find((item) => item.site.symbol === symbol);
+    // Programs named after a model family are not models.
+    assert.ok(
+      !wiring.models.some((model) => ['llama-server', 'claude-code'].includes(model.value)),
+      JSON.stringify(wiring.models.map((model) => model.value)),
+    );
     // A config value is a model setting, with its keys.
     assert.ok(
       wiring.models.some(

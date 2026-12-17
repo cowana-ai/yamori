@@ -130,5 +130,9 @@ export const AI_METHODS =
 // Model names: a family, optionally behind a provider ("x-ai/grok-4", "openai/gpt-image-1").
 export const MODEL_NAME =
   /^(?:[\w.-]+\/)?(gpt-[\w.:-]+|o[1-9](?:-[\w.-]+)?|chatgpt-[\w.-]+|dall-e-[\w.-]+|gpt-image-[\w.-]+|claude-[\w.:-]+|grok-[\w.:-]+|gemini-[\w.:-]+|gemma[\w.:-]*|imagen-[\w.-]+|llama[\w.:-]*|codellama[\w.:-]*|mistral[\w.:-]*|mixtral[\w.:-]*|ministral[\w.:-]*|codestral[\w.:-]*|qwen[\w.:-]*|deepseek[\w.:-]*|command-[\w.:-]+|sonar[\w.:-]*|flux[\w.:-]*|stable-diffusion[\w.:-]*|sdxl[\w.:-]*|whisper[\w.:-]*|text-embedding-[\w.:-]+|embed-[\w.:-]+|phi-?[\d][\w.:-]*|kimi[\w.:-]*|glm-[\w.:-]+)$/i;
+// A program or package named after a model family (llama-server, claude-code, gemini-cli) is
+// not a model.
+const PROGRAM_END = /[-_.](?:server|code|cli|sdk|api|client|proxy|cpp|py|js|ts|agent|agents|desktop|app|web|ui|bot|hub|router|gateway|runner|tool|tools|plugin|extension|config|settings)$/i;
+export const isModelName = (value: string) => MODEL_NAME.test(value) && !PROGRAM_END.test(value);
 // Model output that is a picture, not text.
 export const IMAGE_MODEL = /image|dall-e|imagen|flux|diffusion|sdxl/i;
