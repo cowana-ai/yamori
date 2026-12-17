@@ -107,7 +107,7 @@ const aiCall = (item: FlowAi): AiCall => ({
   ...(item.note ? { note: item.note } : {}),
 });
 
-/** One AI call in a line: "createSet (src/set.ts:40): text from google/gemini-4-neon (setting
+/** One AI call in a line: "createSet (src/set.ts:40): text from vendor/model-a (setting
  * planner.model, conf/config.json:12); prompt prompts/plan.md". Brief leaves out the call's own
  * file (its step lists it) and keeps only file names; with no model named in the code, the
  * map's note on the step says what it asks. */

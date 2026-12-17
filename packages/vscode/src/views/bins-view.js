@@ -3729,7 +3729,7 @@ function createBinsView(env) {
       const path = svgNode('path', { class: 'bn-wire k-' + wireKind(link) + (link.exact ? '' : ' maybe') + (on ? ' on' : lit ? ' dim' : ''), d: curve(from.rect, to.rect), 'marker-end': on ? 'url(#bn-arrow-top)' : 'url(#bn-arrow)', 'data-from': link.from, 'data-to': link.to });
       (on ? wireTop : linkLayer).append(path);
       if (on) {
-        // On a path, the label says the call that matters here (calls tool generate_static_set).
+        // On a path, the label says the call that matters here (calls tool make_report).
         const hop = hops.find(item => item.via?.from?.part === link.from && item.part === link.to);
         tags.push({ link: hop?.via ? { ...link, label: hop.via.label, exact: true } : link, a: from.rect, b: to.rect });
       }

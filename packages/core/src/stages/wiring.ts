@@ -87,7 +87,7 @@ export type AiSite = {
   prompts: string[];
   output: 'text' | 'image';
   // code: the function (or a helper it calls) reads these settings; name: matched by names
-  // (judge_image in visual_judge.py and judges.visual), so only likely.
+  // (judge_image in judge.py and judges.image.model), so only likely.
   modelsBy?: 'code' | 'name';
 };
 export type Wiring = { version: number; hash: string; offers: Offer[]; links: WireLink[]; assets: Asset[]; partLinks: PartLink[]; models: ModelSetting[]; ai: AiSite[] };
@@ -602,7 +602,7 @@ function manifestEntries(file: string, text: string, exists: (rel: string) => bo
         const value = scalars.find(other => other.line === scalar.line && other.value !== 'name');
         if (value) out.push({ kind: 'package', name: value.value, dir, file, line: scalar.line });
       }
-      // [project.scripts] mla = "src.cli:main"
+      // [project.scripts] tool = "src.cli:main"
       if (/^(project\.scripts|tool\.poetry\.scripts|project\.gui-scripts)$/.test(table)) {
         const value = scalars.find(other => other.line === scalar.line && other !== scalar);
         if (!value || value === scalar) continue;
@@ -765,7 +765,7 @@ export async function computeWiring(input: WiringInput): Promise<Wiring> {
     return { file, line, ...(symbol ? { symbol } : {}), ...(part ? { part } : {}) };
   };
   // Every path by each of its tails (a/b/c is found as b/c and c/…), for names like
-  // "youtube/visuals.md" that leave out the folders above.
+  // "brand/style.md" that leave out the folders above.
   const byTail = new Map<string, string[]>();
   for (const item of [...dirs, ...known]) {
     const parts = item.split('/');
@@ -797,7 +797,7 @@ export async function computeWiring(input: WiringInput): Promise<Wiring> {
   const partOfPath = (rel: string) => (isDir(rel) ? ownerOfDir(rel) : ownerOf(rel));
 
   // Where a registration's work is done: the handler function it names, the one most like the
-  // offered name (generate_static_set → generateStaticSetTool), in this file or one it imports.
+  // offered name (make_report → makeReportTool), in this file or one it imports.
   const nameWords = (text: string) => text.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
   const handlerSite = (file: string, found: Found): Site | undefined => {
     if (!found.handlers?.length) return undefined;

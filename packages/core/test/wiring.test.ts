@@ -48,12 +48,12 @@ test('config files give every value with the block it sits in', () => {
     yaml.filter((item) => item.value === 'tools_py').map((item) => item.path),
     [['servers', 'py', 'args']],
   );
-  const toml = configScalars('pyproject.toml', '[project.scripts]\nmla = "src.cli:main"\n');
+  const toml = configScalars('pyproject.toml', '[project.scripts]\ntool = "src.cli:main"\n');
   assert.deepEqual(
     toml.map((item) => [item.value, item.path.join('.')]),
     [
-      ['mla', 'project.scripts'],
-      ['src.cli:main', 'project.scripts.mla'],
+      ['tool', 'project.scripts'],
+      ['src.cli:main', 'project.scripts.tool'],
     ],
   );
   const json = configScalars('a.json', '{"stages": {"draw": {"tool": "render_image"}}}');
