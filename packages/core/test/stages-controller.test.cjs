@@ -645,6 +645,51 @@ test('Obsidian renames survive every sync: while the editor was closed, and righ
   } finally { again.cleanup(); }
 });
 
+test('two Yamoris on one project that work out different notes settle: one writes, the other only reads, and a rename typed in a note still applies', { skip, timeout: 60000 }, async () => {
+  const a = await setup();
+  let b;
+  const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+  const until = async (check, ms = 5000) => { const start = Date.now(); while (!check() && Date.now() - start < ms) await wait(20); return check(); };
+  // Until both are done reading classes for the notes (a sync follows), then a little longer.
+  const quiet = async () => { await until(() => !a.item.notesLayersBusy && !b?.item.notesLayersBusy, 20000); await wait(800); };
+  const dir = path.join(a.root, '.yamori', 'notes'), read = file => fs.readFileSync(file, 'utf8');
+  const notes = () => Object.fromEntries(fs.readdirSync(dir, { recursive: true }).map(String).filter(name => name.endsWith('.md') && !name.startsWith('_archive')).map(name => [name, read(path.join(dir, name))]));
+  // Every note written in a window, seen from outside both Yamoris.
+  const writes = async ms => { const seen = [], watch = fs.watch(dir, { recursive: true }, (_event, name) => { if (String(name).endsWith('.md')) seen.push(String(name)); }); await wait(ms); watch.close(); return seen; };
+  try {
+    await a.send({ type: 'buildSystem' });
+    // A second Yamori on the project (another map, the editor) reads one file differently.
+    b = await setup({ root: a.root });
+    b.entry.notes.files['agents/email/run.py'].purpose = 'Another reading of agents/email/run.py';
+    await quiet();
+    const code = path.join(dir, 'Code', 'agents', 'email', 'run.py.md');
+    b.screen.sync(b.item);
+    assert.equal(a.item.notesWriter, true); assert.equal(b.item.notesWriter, false, 'the second one only reads');
+    assert.match(read(code), /Purpose of agents\/email\/run\.py/);
+    // Update notes there makes it the writer; the first does not write its version back.
+    await b.send({ type: 'syncNotes' });
+    assert.equal(b.item.notesWriter, true);
+    assert.match(read(code), /Another reading of agents\/email\/run\.py/);
+    a.screen.sync(a.item);
+    assert.equal(a.item.notesWriter, false);
+    await quiet();
+    let before = notes();
+    assert.deepEqual(await writes(2500), [], 'nothing rewrites the notes while nobody edits them');
+    assert.deepEqual(notes(), before);
+    assert.match(read(code), /Another reading of agents\/email\/run\.py/);
+    // A rename typed in a note applies, and the writer puts the new name in the other notes.
+    const note = path.join(dir, 'Email helper', 'Answer.md'), part = path.join(dir, 'Email helper', 'Email helper.md');
+    fs.writeFileSync(note, read(note).replace('name: Answer\n', 'name: Reply fast\n'));
+    // Recursive folder watching can be slow to report on some systems: wait for it.
+    assert.ok(await until(() => a.item.db.stage('email-helper', 'answer').name === 'Reply fast' && /\|Reply fast\]\]/.test(read(part)), 20000), 'the rename reached the map and the part note');
+    assert.ok(a.item.db.stage('email-helper', 'answer').pinned, 'a rename is a pinned override');
+    await quiet();
+    before = notes();
+    assert.deepEqual(await writes(2500), [], 'and settles again');
+    assert.deepEqual(notes(), before);
+  } finally { b?.screen.dispose(); a.cleanup(); }
+});
+
 test('a stage is marked stale even when its batch is aborted mid-rescan', { skip }, async () => {
   const saved = { ...timing };
   Object.assign(timing, { delay: 10, idle: 30, autoQuiet: 20 });
