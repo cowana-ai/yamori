@@ -1114,7 +1114,9 @@ function createAgentView({ h, s, el, world, nodes, partName, send, still, frames
 // with the editor's own tokens, so light and high-contrast themes still read. Items sit in
 // the map's one panel (the timeline's card); their bins carry an amber edge and a number.
 const AGENT_VIEW_STYLE = `
-.st-bins { --av-cyan: light-dark(oklch(50% .11 215), #72e4ff); --av-amber: light-dark(oklch(55% .14 70), #ffbd5a); --av-mint: light-dark(oklch(50% .12 160), #62e6ac); }
+.st-bins { --av-cyan: #58b6f5; --av-amber: #e5a93c; --av-mint: #6cd294; }
+body[data-palette="paper"] .st-bins { --av-cyan: var(--read-ink); --av-amber: #8a6100; --av-mint: #21633e; }
+body.vscode-high-contrast .st-bins, body.vscode-high-contrast-light .st-bins { --av-cyan: var(--vscode-focusBorder, var(--bn-ink)); --av-amber: var(--vscode-editorWarning-foreground, var(--bn-ink)); --av-mint: var(--vscode-testing-iconPassed, var(--bn-ink)); }
 .st-bins .bn-av-icon { flex: none; display: inline-block; width: 21px; height: 16px; background-repeat: no-repeat; image-rendering: pixelated; }
 .st-bins .bn-av-items { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
 .st-bins .bn-av-item { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 10px; padding: 9px 10px; border: 1px solid transparent; border-radius: var(--bn-r); }

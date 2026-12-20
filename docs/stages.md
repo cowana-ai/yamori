@@ -99,7 +99,7 @@ Yamori keeps what your agents' logs on this computer already say (Claude Code an
 
 Yamori finds every place the code asks an AI model and every machine-learning model it builds or loads, from the code and config, with no AI. There's no button for it: it comes up as you search.
 
-- **As you type.** When the search matches an AI call or a model, a list docks beside the map with only the matches and follows each keystroke. A match can be a model name (`gemini`), a setting (`planner.model`), a prompt file, a stage, or what the map says a step does ("image", "judge"). The parts and stages that hold them light up with their count, and the rest step back. Clearing the search closes it. "ai", "prompt" or "model" lists everything.
+- **As you type.** When the search matches an AI call or a model, the hit stays in the search popover. The list beside the map stays shut until you pick a result, so it does not sit behind the popover. A match can be a model name (`gemini`), a setting (`planner.model`), a prompt file, a stage, or what the map says a step does ("image", "judge"). The parts and stages that hold them light up with their count, and the rest step back. Clearing the search turns the lights off. "ai", "prompt" or "model" lists everything in the popover; picking that row opens the list.
 - **On the map.** A part or stage that holds AI calls or models shows a mark such as **AI 14** or **ML 1**. Clicking it lists that part's.
 - **Each AI call** in the list shows:
   - its stage and function, or **Not on the map** when no step holds it;

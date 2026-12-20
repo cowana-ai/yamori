@@ -94,7 +94,7 @@ function createBinsSearch({
       search.removeAttribute?.('aria-activedescendant');
       searchKey.hidden = !!search.value;
       results.replaceChildren(...MENU.map(([action, title, where]) => h('button', { type: 'button', role: 'option', tabindex: '-1', class: 'bn-result bn-menu-item', data: { bins: action } },
-        h('span', { class: 'bn-kicker' }, 'Open'), h('span', { class: 'bn-result-title' }, title), h('span', { class: 'bn-result-where' }, where))));
+        h('span', { class: 'bn-result-ic', 'aria-hidden': 'true' }), h('span', { class: 'bn-kicker' }, 'Open'), h('span', { class: 'bn-result-title' }, title), h('span', { class: 'bn-result-where' }, where))));
       patch(true);
       return;
     }
@@ -108,10 +108,12 @@ function createBinsSearch({
     let group = '';
     const rows = hits.flatMap((hit, index) => {
       const name = groupOf(hit);
-      const head = name === group ? [] : [h('div', { class: 'bn-result-group', role: 'presentation' }, name, h('span', {}, String(hits.filter(item => groupOf(item) === name).length)))];
+      const count = String(hits.filter(item => groupOf(item) === name).length);
+      const note = name === 'Sessions' ? h('span', { class: 'bn-result-note' }, 'from past agent sessions') : undefined;
+      const head = name === group ? [] : [h('div', { class: 'bn-result-group', role: 'presentation' }, name, h('span', {}, count), note)];
       group = name;
-      return [...head, h('button', { id: 'bn-map-result-' + index, type: 'button', role: 'option', tabindex: '-1', class: 'bn-result' + (index === ui.search.at ? ' on' : ''), 'aria-selected': String(index === ui.search.at), data: { bins: 'hit', index } },
-        h('span', { class: 'bn-kicker' }, kindOf(hit)), h('span', { class: 'bn-result-title' }, ...(hit.kind === 'session' ? marked(hit) : [hit.title])), h('span', { class: 'bn-result-where' }, hit.where))];
+      return [...head, h('button', { id: 'bn-map-result-' + index, type: 'button', role: 'option', tabindex: '-1', class: 'bn-result kind-' + (hit.kind || 'step') + (index === ui.search.at ? ' on' : ''), 'aria-selected': String(index === ui.search.at), data: { bins: 'hit', index } },
+        h('span', { class: 'bn-result-ic', 'aria-hidden': 'true' }), h('span', { class: 'bn-kicker' }, kindOf(hit)), h('span', { class: 'bn-result-title' }, ...(hit.kind === 'session' ? marked(hit) : [hit.title])), h('span', { class: 'bn-result-where' }, hit.where))];
     });
     const foot = h('div', { class: 'bn-result-foot' }, h('span', {}, h('kbd', {}, '↑'), h('kbd', {}, '↓'), ' Move'), h('span', {}, h('kbd', {}, '↵'), ' Open'), h('span', {}, h('kbd', {}, 'esc'), ' Close'), h('span', { class: 'bn-result-note' }, 'Searches parts, changes and past sessions'));
     results.replaceChildren(...rows, foot);

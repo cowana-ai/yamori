@@ -1045,10 +1045,14 @@ const TIMELINE_STYLE = `
 .st-bins .bn-tl-showall:focus-visible { outline: 2px solid var(--bn-focus); outline-offset: 1px; }
 .st-bins .bn-tl-iconbtn { width: 24px; padding: 0; justify-content: center; }
 .st-bins .bn-tl-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
-.st-bins .bn-tl-row { border-top: 1px solid var(--bn-hair); }
-.st-bins .bn-tl-row.open { margin: 4px 0; border: 1px solid color-mix(in oklch, var(--av-cyan) 40%, var(--bn-hair)); border-radius: var(--bn-r-lg); background: color-mix(in oklch, var(--av-cyan) 5%, transparent); box-shadow: 0 0 36px -14px color-mix(in oklch, var(--av-cyan) 40%, transparent); }
-.st-bins .bn-tl-row.open + .bn-tl-row { border-top-color: transparent; }
-.st-bins .bn-tl-rowbtn { all: unset; box-sizing: border-box; width: 100%; display: grid; grid-template-columns: 50px 22px minmax(0, 1fr); gap: 8px; align-items: start; padding: 8px 6px; cursor: pointer; font-size: 12.5px; line-height: 1.42; color: var(--bn-muted); }
+.st-bins .bn-tl-list { gap: 8px; }
+.st-bins .bn-tl-row { margin: 0; padding: 0; border: 1px solid var(--bn-hair); border-radius: 8px; background: var(--bn-surface-2); }
+.st-bins .bn-tl-row.open { border-color: color-mix(in oklch, var(--av-cyan) 40%, var(--bn-hair)); background: var(--bn-surface); box-shadow: none; }
+.st-bins .bn-tl-row.open + .bn-tl-row { border-top-color: var(--bn-hair); }
+.st-bins .bn-tl-rowbtn { all: unset; box-sizing: border-box; width: 100%; display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: 8px; align-items: start; padding: 10px 10px 8px; cursor: pointer; font-size: 12.5px; line-height: 1.45; color: var(--bn-ink); }
+.st-bins .bn-tl-row .bn-tl-date { grid-column: 2; grid-row: 1; font: 500 11px/18px var(--vscode-font-family, system-ui, sans-serif); letter-spacing: 0; color: var(--bn-muted); }
+.st-bins .bn-tl-row .bn-tl-avatar, .st-bins .bn-tl-row .bn-tl-gecko { grid-column: 1; grid-row: 1; }
+.st-bins .bn-tl-row .bn-tl-rowtext { grid-column: 1 / -1; color: var(--bn-ink); font-size: 12.5px; line-height: 1.45; }
 .st-bins .bn-tl-row.open .bn-tl-rowbtn { color: var(--bn-ink); font-size: 13px; padding: 10px 10px 4px; }
 .st-bins .bn-tl-rowbtn:focus-visible { outline: 2px solid var(--bn-focus); outline-offset: -2px; border-radius: var(--bn-r); }
 .st-bins .bn-tl-date { font: 500 10.5px/18px var(--bn-mono); color: var(--bn-muted); }

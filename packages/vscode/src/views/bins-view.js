@@ -24,32 +24,36 @@ const { createBinsAsks } = require('./bins-asks');
 // onto VS Code tokens (spec §7); no raw hex in the map itself.
 const BINS_STYLE = `
 #stages-view.st-bins-on:not([hidden]) { padding: 0; overflow: hidden; display: flex; flex-direction: column; min-height: 0; }
-.st-bins { flex: 1; min-height: 0; height: 100%; display: flex; flex-direction: column; color: var(--bn-ink); background: var(--bn-chrome); font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif; font-size: 13px;
-  --bn-page: var(--vscode-editor-background, var(--read-page));
-  --bn-ink: color-mix(in oklch, var(--vscode-editor-foreground, var(--read-ink)) 84%, light-dark(oklch(18% .012 255), oklch(98% .006 255)));
-  --bn-muted: color-mix(in oklch, var(--bn-ink) 74%, var(--bn-page));
-  --bn-faint: var(--bn-muted);
-  --bn-chrome: color-mix(in oklch, var(--bn-ink) 3%, var(--bn-page));
-  --bn-surface: color-mix(in oklch, var(--bn-ink) 6%, var(--bn-page));
-  --bn-surface-2: color-mix(in oklch, var(--bn-ink) 10%, var(--bn-page));
-  --bn-border: var(--vscode-contrastBorder, color-mix(in oklch, var(--bn-ink) 18%, var(--bn-page)));
-  --bn-hair: color-mix(in oklch, var(--bn-ink) 10%, var(--bn-page));
-  --bn-grid: radial-gradient(circle, color-mix(in oklch, var(--bn-ink) 15%, transparent) .65px, transparent 1px);
-  --bn-shadow: 0 1px 2px oklch(12% .012 255 / .13);
-  --bn-popover: 0 8px 32px oklch(12% .012 255 / .22);
-  --bn-focus: var(--vscode-focusBorder, var(--read-link, #4daafc)); --bn-link: var(--vscode-textLink-foreground, var(--read-link, var(--bn-ink)));
-  --bn-out: var(--vscode-editorWarning-foreground, var(--st-warn));
-  --bn-changed: var(--st-add); --bn-stale: var(--st-warn); --bn-danger: var(--st-del, var(--vscode-errorForeground)); --bn-add: var(--st-add); --bn-del: var(--st-del);
+.st-bins { flex: 1; min-height: 0; height: 100%; display: flex; flex-direction: column; color: var(--bn-ink); background: var(--bn-chrome); font-family: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif; font-size: 12px; letter-spacing: -.003em; color-scheme: dark;
+  /* Cool obsidian, pinned so VS Code's warm editor gray and the reader's charcoal cannot wash the map. Paper and high contrast override below. */
+  --bn-page: #0d0f13;
+  --bn-ink: #e6ebf5;
+  --bn-muted: #8b94a8;
+  --bn-faint: #5c6578;
+  --bn-chrome: #13161d;
+  --bn-surface: #13161d;
+  --bn-surface-2: #191d26;
+  --bn-border: #2c3344;
+  --bn-hair: #232836;
+  --bn-grid: radial-gradient(circle, #2a3142 1px, transparent 1.15px);
+  --bn-shadow: 0 1px 2px rgba(0, 0, 0, .28);
+  --bn-popover: 0 16px 40px rgba(0, 0, 0, .5), 0 0 0 1px rgba(0, 0, 0, .3);
+  --bn-focus: #58b6f5; --bn-link: #58b6f5;
+  --bn-out: #e5a93c;
+  --bn-changed: #e5a93c; --bn-stale: #e5a93c; --bn-danger: var(--st-del, #e0706a); --bn-add: var(--st-add, #6cd294); --bn-del: var(--st-del, #e0706a);
   --bn-changed-bg: color-mix(in srgb, var(--bn-changed) 14%, transparent); --bn-changed-ring: color-mix(in srgb, var(--bn-changed) 45%, transparent);
-  --bn-here-bg: color-mix(in srgb, var(--bn-focus) 13%, transparent);
-  --bn-btn: var(--vscode-button-background, var(--bn-focus)); --bn-on-btn: var(--vscode-button-foreground, var(--read-on-accent, #fff));
-  --bn-mono: var(--vscode-editor-font-family, ui-monospace, Menlo, monospace);
-  --bn-glow: 0 0 0 1px var(--bn-changed-ring), 0 0 26px color-mix(in srgb, var(--bn-changed) 20%, transparent); }
-body.vscode-high-contrast .st-bins, body.vscode-high-contrast-light .st-bins { --bn-ink: var(--vscode-editor-foreground); --bn-muted: var(--bn-ink); --bn-grid: none; --bn-hair: var(--bn-border); }
+  --bn-here-bg: color-mix(in srgb, var(--bn-focus) 14%, #191d26);
+  --bn-btn: #58b6f5; --bn-on-btn: #0d2230;
+  --bn-mono: 'JetBrains Mono', 'Geist Mono', var(--vscode-editor-font-family, ui-monospace), Menlo, monospace;
+  --bn-glow: 0 0 0 1px var(--bn-changed-ring), 0 0 26px color-mix(in srgb, var(--bn-changed) 20%, transparent);
+  --av-cyan: #58b6f5; --av-amber: #e5a93c; --av-mint: #6cd294; }
+body:has(#stages-view.st-bins-on) { background: #0d0f13; }
+body.vscode-high-contrast .st-bins, body.vscode-high-contrast-light .st-bins { color-scheme: light dark; --bn-page: var(--vscode-editor-background); --bn-chrome: var(--vscode-sideBar-background, var(--bn-page)); --bn-surface: var(--vscode-editorWidget-background, var(--bn-page)); --bn-surface-2: var(--vscode-editorWidget-background, var(--bn-page)); --bn-ink: var(--vscode-editor-foreground); --bn-muted: var(--vscode-descriptionForeground, var(--bn-ink)); --bn-faint: var(--bn-muted); --bn-focus: var(--vscode-focusBorder, var(--bn-ink)); --bn-link: var(--vscode-textLink-foreground, var(--bn-focus)); --bn-grid: none; --bn-hair: var(--bn-border); --bn-border: var(--vscode-contrastBorder, var(--bn-ink)); }
+body.vscode-high-contrast:has(#stages-view.st-bins-on), body.vscode-high-contrast-light:has(#stages-view.st-bins-on) { background: var(--vscode-editor-background); }
 .st-bins { --bn-r: 8px; --bn-r-lg: 12px; --bn-gutter: 16px; container-type: inline-size; line-height: 1.45; }
 .st-bins button, .st-bins input, .st-bins textarea { font: inherit; color: inherit; }
 .st-bins :focus-visible { outline: 2px solid var(--bn-focus); outline-offset: 2px; }
-.st-bins .bn-top { display: flex; align-items: center; gap: 10px; min-width: 0; min-height: 40px; padding: 0 10px 0 8px; border-bottom: 1px solid var(--bn-hair); background: var(--bn-chrome); }
+.st-bins .bn-top { position: relative; z-index: 40; overflow: visible; display: flex; align-items: center; gap: 10px; min-width: 0; min-height: 40px; padding: 0 10px 0 8px; border-bottom: 1px solid var(--bn-hair); background: var(--bn-chrome); }
 .st-bins .bn-headbranch { flex: none; display: inline-flex; align-items: center; gap: 6px; max-width: 260px; height: 24px; padding: 0 8px; border: 1px solid var(--bn-hair); border-radius: 5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 11.5px/1 var(--bn-mono); color: var(--bn-ink); background: var(--bn-page); }
 .st-bins .bn-headbranch[hidden] { display: none; }
 .st-bins .bn-headbranch i { font-style: normal; color: var(--av-cyan, #72e4ff); }
@@ -70,7 +74,7 @@ body.vscode-high-contrast .st-bins, body.vscode-high-contrast-light .st-bins { -
 .st-bins .bn-btn[aria-pressed="true"], .st-bins .bn-btn.comparing { background: var(--bn-here-bg); color: var(--bn-link); }
 .st-bins .bn-modes .bn-btn { min-height: 28px; color: var(--bn-muted); padding: 3px 9px; border-radius: 7px; }
 .st-bins .bn-modes .bn-btn[aria-pressed="true"] { color: var(--bn-ink); background: var(--bn-surface-2); border-color: var(--bn-border); box-shadow: var(--bn-shadow); }
-.st-bins .bn-btn.ok { background: var(--bn-changed); border-color: var(--bn-changed); color: var(--bn-page); }
+.st-bins .bn-btn.ok { background: var(--bn-add); border-color: var(--bn-add); color: #0d0f13; }
 .st-bins .bn-btn.danger { border-color: var(--bn-danger); color: var(--bn-danger); }
 .st-bins .bn-btn.primary { background: var(--bn-btn); border-color: var(--bn-btn); color: var(--bn-on-btn); }
 .st-bins .bn-btn.primary:hover:not(:disabled) { background: color-mix(in oklch, var(--bn-btn) 84%, var(--bn-on-btn)); }
@@ -95,7 +99,7 @@ body.vscode-high-contrast .st-bins, body.vscode-high-contrast-light .st-bins { -
 .st-bins .bn-lg.stale { border-style: dashed; border-color: var(--bn-stale); }
 .st-bins .bn-notice { margin: 8px 20px 0; padding: 7px 10px; border: 1px solid var(--bn-border); background: var(--bn-surface); font-size: 12px; border-radius: 3px; }
 .st-bins .bn-notice.error { border-color: var(--bn-danger); color: var(--bn-danger); }
-.st-bins .bn-status-context { display: grid; align-items: center; flex: 1 1 12ch; min-width: 0; min-height: 28px; }
+.st-bins .bn-status-context { display: flex; align-items: center; gap: 12px; flex: 1 1 12ch; min-width: 0; min-height: 0; }
 .st-bins .bn-prediction[hidden], .st-bins .bn-pred-clock[hidden], .st-bins .bn-pred-time[hidden] { display: none; }
 .st-bins .bn-suggestions { min-height: 38px; padding-inline: 14px; gap: 8px; color: var(--bn-ink); background: var(--bn-changed-bg); border-color: var(--bn-changed-ring); font-size: 14px; }
 .st-bins .bn-suggestions svg { color: var(--bn-ink); }
@@ -124,7 +128,12 @@ body.vscode-high-contrast .st-bins, body.vscode-high-contrast-light .st-bins { -
 .st-bins .st-canvas2.st-canvas-html { position: absolute; inset: 0; overflow: hidden; cursor: grab; touch-action: none; background: var(--bn-grid) 0 0 / 22px 22px var(--bn-page); }
 .st-bins .st-canvas2.st-canvas-html.dragging { cursor: grabbing; }
 .st-bins .st-world-html { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
-.st-bins .bn-status { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; column-gap: 8px; min-height: 22px; padding: 0 8px 0 10px; border-top: 1px solid var(--bn-hair); background: var(--bn-chrome); font-size: 11px; color: var(--bn-muted); }
+.st-bins .bn-status { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; column-gap: 12px; min-height: 22px; padding: 0 8px 0 10px; border-top: 1px solid var(--bn-hair); background: var(--bn-chrome); font-size: 11px; color: var(--bn-muted); }
+.st-bins .bn-status-repo { font-family: var(--bn-mono); color: var(--bn-ink); }
+.st-bins .bn-status-ok, .st-bins .bn-status-idx { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.st-bins .bn-status-ok::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--av-mint, #6cd294); opacity: .85; }
+.st-bins .bn-status-tools .bn-btn, .st-bins .bn-zoom .bn-btn { min-height: 18px; height: 18px; padding: 0 6px; border-radius: 3px; font-size: 11px; font-weight: 450; color: var(--bn-muted); }
+.st-bins .bn-zoom .bn-icon-btn { width: 18px; min-height: 18px; }
 .st-bins .bn-where { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .st-bins .bn-zoom .bn-btn { min-height: 28px; }
 .st-bins .bn-zoom .bn-icon-btn { width: 28px; }
@@ -214,7 +223,7 @@ body.vscode-high-contrast .st-bins, body.vscode-high-contrast-light .st-bins { -
 .st-bins .bn-value-source-meta { display: flex; gap: 8px; flex-wrap: wrap; justify-content: space-between; align-items: baseline; }
 .st-bins .bn-value-source-context { margin: 0; color: var(--bn-muted); overflow-wrap: anywhere; }
 /* Viewport-sized layer so a pin stays readable while the map zooms underneath it. */
-.st-bins .bn-yamori { position: absolute; inset: 0; z-index: 5; pointer-events: none; --yamori-accent: var(--bn-changed); }
+.st-bins .bn-yamori { position: absolute; inset: 0; z-index: 5; pointer-events: none; --yamori-accent: var(--av-mint, #6cd294); }
 .st-bins .bn-yamori[hidden], .st-bins .bn-yamori-pin[hidden], .st-bins .bn-yamori-trail[hidden] { display: none; }
 .st-bins .bn-yamori-trail { position: absolute; inset: 0; width: 100%; height: 100%; overflow: hidden; fill: none; stroke: var(--yamori-accent); stroke-width: 1.2; opacity: .57; }
 .st-bins .bn-yamori-trail path { stroke-dasharray: 3 5; }
@@ -447,7 +456,7 @@ body.vscode-high-contrast .st-bins, body.vscode-high-contrast-light .st-bins { -
 .st-bins .bn-data-name { font-size: 12.5px; font-weight: 600; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .st-bins .bn-data-where { font: 11px/1.3 var(--bn-mono); color: var(--bn-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .st-bins .bn-data.more { border-style: dotted; }
-.st-bins { --br-new-c: var(--vscode-gitDecoration-addedResourceForeground, var(--bn-add)); --br-changed-c: var(--vscode-gitDecoration-modifiedResourceForeground, var(--bn-stale)); }
+.st-bins { --br-new-c: var(--bn-add, #6cd294); --br-changed-c: #e5a93c; }
 .st-bins .bn-toolbar { position: relative; }
 .st-bins .bn-branch-menu { position: absolute; left: 16px; bottom: calc(var(--tl-river, 0px) + 6px); z-index: 50; width: min(460px, calc(100cqi - 32px)); box-sizing: border-box; max-height: 60vh; overflow: auto; padding: 8px; background: var(--bn-surface); border: 1px solid var(--bn-border); border-radius: 6px; box-shadow: 0 8px 24px rgba(0, 0, 0, .3); }
 .st-bins .bn-agents-panel { position: absolute; inset: 0; z-index: 52; overflow: auto; overscroll-behavior: contain; background: var(--bn-page); }
@@ -577,7 +586,7 @@ body.vscode-high-contrast .st-bins, body.vscode-high-contrast-light .st-bins { -
 .st-bins .bn-badge.ai { border-color: color-mix(in oklch, var(--bn-link) 55%, var(--bn-border)); color: var(--bn-link); background: transparent; cursor: pointer; font: inherit; font-size: 11px; }
 .st-bins .bn-badge.ai:focus-visible { outline: 2px solid var(--bn-focus); outline-offset: 1px; }
 /* Logic marks: AI calls (link colour), ML models (green), rules (amber); each also says its kind in words. */
-.st-bins { --bn-lg-ai: var(--bn-link); --bn-lg-ml: light-dark(oklch(47% .11 165), oklch(80% .1 165)); --bn-lg-rule: light-dark(oklch(49% .11 65), oklch(82% .1 80)); }
+.st-bins { --bn-lg-ai: var(--bn-link); --bn-lg-ml: #6cd294; --bn-lg-rule: #e5a93c; }
 .st-bins .bn-badge.rules { display: inline-flex; align-items: center; gap: 3px; }
 .st-bins :is(.bn-bin.compact, .bn-bin.tiny) .bn-badge-word { display: none; }
 .st-bins .bn-badge.rules { color: var(--bn-lg-rule); border-color: color-mix(in oklch, var(--bn-lg-rule) 40%, var(--bn-border)); }
@@ -1406,7 +1415,8 @@ body[data-palette="paper"] .st-bins .bn-bin.hued, body.vscode-high-contrast .st-
 body[data-palette="paper"] .st-bins .bn-bin.hued .bn-chip, body.vscode-high-contrast .st-bins .bn-bin.hued .bn-chip { --bar: var(--bn-border); }
 .st-bins .bn-empty { position: absolute; color: var(--bn-faint); font-size: 12.5px; }
 .st-bins .st-canvas-html.moving { cursor: grabbing; }
-body[data-palette="paper"] .st-bins { --bn-page: var(--read-page); --bn-ink: var(--read-ink); --bn-muted: var(--read-muted); --bn-surface: var(--read-surface); --bn-surface-2: var(--read-hover); --bn-chrome: var(--read-header); --bn-border: color-mix(in srgb, var(--read-border) 55%, var(--read-page)); --bn-focus: var(--read-ink); --bn-link: var(--read-ink); --bn-btn: var(--read-accent); --bn-on-btn: var(--read-on-accent); }
+body[data-palette="paper"] .st-bins { color-scheme: light; --bn-page: var(--read-page); --bn-ink: var(--read-ink); --bn-muted: var(--read-muted); --bn-faint: var(--read-muted); --bn-surface: var(--read-surface); --bn-surface-2: var(--read-hover); --bn-chrome: var(--read-header); --bn-border: color-mix(in srgb, var(--read-border) 55%, var(--read-page)); --bn-hair: var(--bn-border); --bn-grid: radial-gradient(circle, color-mix(in srgb, var(--read-ink) 18%, transparent) 1px, transparent 1.15px); --bn-focus: var(--read-ink); --bn-link: var(--read-ink); --bn-btn: var(--read-accent); --bn-on-btn: var(--read-on-accent); --av-cyan: var(--read-ink); --av-amber: #8a6100; }
+body[data-palette="paper"]:has(#stages-view.st-bins-on) { background: var(--read-page); }
 body.vscode-high-contrast .st-bins { --bn-border: var(--vscode-contrastBorder, var(--bn-ink)); --bn-glow: none; }
 body.vscode-high-contrast .st-bins .bn-bin { border-width: 2px; }
 body.vscode-high-contrast .st-bins .bn-bin.sibling { opacity: .5; }
@@ -1637,10 +1647,67 @@ body.vscode-high-contrast .st-bins .bn-bin.sibling { opacity: .4; }
 .st-bins .bn-result-foot span { display: inline-flex; align-items: center; gap: 5px; }
 .st-bins .bn-result-foot kbd { font: 500 10px/14px var(--bn-mono); padding: 0 4px; border: 1px solid var(--bn-border); border-radius: 3px; background: var(--bn-surface); }
 .st-bins .bn-result-foot .bn-result-note { margin-left: auto; }
-/* Behaviour cards: the same hairline and type scale as the right-hand panel. */
-.st-bins .bn-asks { top: 0; right: 0; width: min(372px, 100%); max-height: calc(100% - var(--tl-river, 0px)); padding: 12px 14px; gap: 8px; border-radius: 0; border: 0; border-left: 1px solid var(--bn-hair); background: var(--bn-chrome); box-shadow: none; }
-.st-bins .bn-ask { padding: 8px 2px 10px; gap: 6px; border-radius: 0; border: 0; border-top: 1px solid var(--bn-hair); background: transparent; box-shadow: none; }
-.st-bins .bn-asks > .bn-ask:first-of-type { border-top: 0; }
+/* Behaviour cards in the asks stack: a bordered card, not a hairline row. */
+.st-bins .bn-asks { top: 8px; right: 14px; width: min(372px, calc(100% - 28px)); max-height: calc(100% - var(--tl-river, 0px) - 16px); padding: 12px; gap: 10px; border-radius: 12px; border: 1px solid var(--bn-hair); background: var(--bn-chrome); box-shadow: var(--bn-popover); }
+.st-bins .bn-ask { padding: 10px 12px; gap: 6px; border-radius: 8px; border: 1px solid var(--bn-hair); background: var(--bn-surface-2); box-shadow: none; }
+/* Search floats from the top bar, above the side panel, with no sideways scroll. */
+.st-bins .bn-searchwrap { overflow: visible; }
+.st-bins .bn-results { top: calc(100% + 6px); right: 0; left: auto; width: min(520px, calc(100cqi - 24px)); max-width: calc(100cqi - 24px); max-height: min(440px, 70vh); padding: 0; overflow-x: hidden; overflow-y: auto; border: 1px solid var(--bn-border); border-radius: 8px; background: #181b22; box-shadow: 0 16px 40px rgba(0, 0, 0, .5), 0 0 0 1px rgba(0, 0, 0, .35); z-index: 80; }
+.st-bins .bn-result-group { display: flex; align-items: center; gap: 6px; padding: 8px 14px 4px; font-size: 10.5px; font-weight: 500; letter-spacing: .07em; text-transform: uppercase; color: var(--bn-muted); }
+.st-bins .bn-result-group span { letter-spacing: 0; color: var(--bn-faint); font-variant-numeric: tabular-nums; }
+.st-bins .bn-result-group .bn-result-note { margin-left: auto; text-transform: none; letter-spacing: 0; font-weight: 400; font-size: 11px; color: var(--bn-faint); }
+.st-bins .bn-result + .bn-result-group { margin-top: 2px; padding-top: 8px; border-top: 1px solid var(--bn-hair); }
+.st-bins .bn-result { display: grid; grid-template-columns: 18px minmax(0, 1fr); grid-template-areas: 'ic title' 'ic where'; column-gap: 9px; row-gap: 1px; align-items: center; width: auto; margin: 0 6px; padding: 6px 8px; min-height: 32px; border-radius: 5px; }
+.st-bins .bn-result-ic { grid-area: ic; width: 18px; height: 18px; display: grid; place-items: center; color: var(--bn-muted); }
+.st-bins .bn-result-ic::before { content: ''; width: 13px; height: 10px; box-sizing: border-box; border: 1.3px solid currentColor; border-radius: 2px; box-shadow: inset 0 3px 0 currentColor; }
+.st-bins .bn-result.kind-change .bn-result-ic::before, .st-bins .bn-result.kind-session .bn-result-ic::before { width: 11px; height: 11px; border-radius: 50%; box-shadow: none; }
+.st-bins .bn-result.kind-process .bn-result-ic::before, .st-bins .bn-result.kind-trace .bn-result-ic::before { height: 11px; border: 0; border-radius: 0; box-shadow: none; background: linear-gradient(currentColor, currentColor) 0 1px / 100% 1.3px, linear-gradient(currentColor, currentColor) 0 5px / 100% 1.3px, linear-gradient(currentColor, currentColor) 0 9px / 72% 1.3px no-repeat; }
+.st-bins .bn-result .bn-kicker { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.st-bins .bn-result-title { grid-area: title; font-size: 12.5px; font-weight: 600; color: var(--bn-ink); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st-bins .bn-result-where { grid-area: where; font-size: 11px; color: var(--bn-muted); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st-bins .bn-result.kind-change { grid-template-columns: 18px minmax(0, 1fr) auto; grid-template-areas: 'ic title when'; }
+.st-bins .bn-result.kind-change .bn-result-where { grid-area: when; font-variant-numeric: tabular-nums; }
+.st-bins .bn-result.on, .st-bins .bn-result:hover { background: #22262e; }
+.st-bins .bn-result mark, .st-bins .bn-result-mark { background: rgba(88, 182, 245, .18); color: #bfe6fb; border-radius: 2px; padding: 0 1px; }
+.st-bins .bn-result-foot { display: flex; align-items: center; gap: 14px; padding: 6px 14px; border-top: 1px solid var(--bn-hair); background: #15171c; font-size: 11px; color: var(--bn-muted); }
+.st-bins .bn-result-foot span { display: inline-flex; align-items: center; gap: 5px; }
+.st-bins .bn-result-foot kbd { font: 500 10px/14px var(--bn-mono); padding: 0 4px; border: 1px solid var(--bn-border); border-radius: 3px; background: var(--bn-surface-2); color: var(--bn-muted); }
+.st-bins .bn-result-foot .bn-result-note { margin-left: auto; }
+.st-bins .bn-menu-item { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'title' 'where'; }
+.st-bins .bn-menu-item .bn-result-ic { display: none; }
+/* Step cards: title full width, quiet dots on the second row, no Step N eyebrow or note icon until hover. */
+.st-bins .bn-bin.hued > .bn-kicker::before, .st-bins .bn-sheet.hued .bn-sheet-head > .bn-kicker::before { display: none; }
+.st-bins .bn-bin.step:not(.bn-container) { padding: 9px 11px 8px; gap: 5px; border-radius: 7px; background: var(--bn-surface-2); box-shadow: none; justify-content: center; }
+.st-bins .bn-bin.step:not(.bn-container):hover { border-color: #3a4254; background: var(--bn-surface-2); }
+.st-bins .bn-bin.step:not(.bn-container).here, .st-bins .bn-bin.step:not(.bn-container):focus-visible { border-color: color-mix(in srgb, var(--bn-focus) 55%, var(--bn-hair)); background: #1b2128; box-shadow: 0 0 0 1px color-mix(in srgb, var(--bn-focus) 28%, transparent); }
+.st-bins .bn-bin.step:not(.bn-container) > .bn-kicker,
+.st-bins .bn-bin.step:not(.bn-container) > .bn-gist,
+.st-bins .bn-bin.step:not(.bn-container) > .bn-entries { display: none; }
+.st-bins .bn-bin.step:not(.bn-container) > .bn-meta { position: static; height: 0; min-height: 0; margin: 0; overflow: visible; gap: 0; }
+.st-bins .bn-bin.step:not(.bn-container) > .bn-meta > :not(.bn-yamori-step) { display: none; }
+.st-bins .bn-bin.step:not(.bn-container) .bn-yamori-step { position: absolute; top: 6px; right: 6px; opacity: 0; }
+.st-bins .bn-bin.step:not(.bn-container):hover .bn-yamori-step,
+.st-bins .bn-bin.step:not(.bn-container):focus-within .bn-yamori-step,
+.st-bins .bn-bin.step:not(.bn-container) .bn-yamori-step[aria-expanded="true"] { opacity: 1; }
+.st-bins .bn-bin.step:not(.bn-container) .bn-br-long { display: none; }
+.st-bins .bn-bin.bn-container { padding: 0 0 8px; gap: 0; border-radius: 10px; border-color: #3a4654; background: color-mix(in srgb, var(--bn-chrome) 92%, transparent); box-shadow: 0 0 0 1px rgba(0, 0, 0, .35), 0 12px 32px rgba(0, 0, 0, .28); }
+.st-bins .bn-bin.bn-container:hover, .st-bins .bn-bin.hued.bn-container { background: color-mix(in srgb, var(--bn-chrome) 92%, transparent); border-color: #3a4654; }
+.st-bins .bn-bin.bn-container > .bn-kicker { display: none; }
+.st-bins .bn-bin.bn-container > .bn-head { padding: 11px 14px 8px; margin: 0; border-bottom: 1px solid var(--bn-hair); align-items: center; }
+.st-bins .bn-bin.bn-container > .bn-head .bn-title { font-size: 13px; font-weight: 600; }
+.st-bins .bn-bin.bn-container > .bn-trigger { display: flex; align-items: baseline; gap: 8px; padding: 8px 14px 0; min-width: 0; font-size: 11.5px; color: var(--bn-muted); }
+.st-bins .bn-bin.bn-container > .bn-trigger b { font-weight: 500; color: var(--bn-ink); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st-bins .bn-bin.bn-container > .bn-trigger .bn-trigger-lbl { flex: none; font-size: 10px; letter-spacing: .07em; text-transform: uppercase; color: var(--bn-faint); }
+.st-bins .bn-bin.bn-container > .bn-trigger .bn-trigger-when { margin-left: auto; flex: none; font-size: 11px; color: var(--bn-faint); }
+.st-bins .bn-canvas-key { position: absolute; right: calc(var(--tl-card, 0px) + 130px); bottom: calc(var(--tl-river, 0px) + 14px); z-index: 4; display: flex; gap: 14px; align-items: center; font-size: 11px; color: var(--bn-muted); pointer-events: none; white-space: nowrap; }
+.st-bins .bn-canvas-key span { display: inline-flex; align-items: center; gap: 5px; }
+.st-bins .bn-canvas-key i { width: 5px; height: 5px; border-radius: 50%; display: inline-block; }
+.st-bins .bn-canvas-key i.ai { background: var(--bn-focus); opacity: .8; }
+.st-bins .bn-canvas-key i.rule { border-radius: 1.5px; background: var(--av-amber); opacity: .85; }
+.st-bins .bn-canvas-key i.chg { background: var(--av-amber); }
+.st-bins .bn-rules-pill::after { content: ''; width: 0; height: 0; border-left: 3.5px solid transparent; border-right: 3.5px solid transparent; border-top: 4px solid currentColor; opacity: .7; margin-left: 2px; }
+.st-bins .bn-data { border-radius: 6px; background: var(--bn-chrome); padding: 7px 10px 8px; }
+.st-bins .bn-tl-past > summary, .st-bins .bn-tl-pastsum { font: 500 10.5px/1.4 var(--vscode-font-family, system-ui, sans-serif); letter-spacing: .07em; text-transform: uppercase; color: var(--bn-muted); }
 `;
 
 function createBinsView(env) {
@@ -1875,7 +1942,11 @@ function createBinsView(env) {
   // What the part under the pointer does with the others (drawWireCard).
   const wireCard = h('div', { class: 'bn-wire-card', role: 'note', hidden: true });
   // One row: back, the branch checked out, where you are, search, Rules for agents, the gear.
-  const el = h('div', { class: 'st-bins' }, notices, h('div', { class: 'bn-top' }, back, headChip, crumbs, topActions, toolbar), h('div', { class: 'bn-mapwrap' }, canvas.el, wireCard, fileCard, branchCard, branchPanel, flowPanel, aiPanel, assetPanel, listBox, healthBox, insideBox, planBox, noteLayer, prediction, agentWord, agentStrip, askBox, agentsPanel, branchMenu), status, live);
+  const canvasKey = h('div', { class: 'bn-canvas-key', 'aria-hidden': 'true' },
+    h('span', {}, h('i', { class: 'ai' }), 'AI call inside'),
+    h('span', {}, h('i', { class: 'rule' }), 'Rule'),
+    h('span', {}, h('i', { class: 'chg' }), 'Changed on this branch'));
+  const el = h('div', { class: 'st-bins' }, notices, h('div', { class: 'bn-top' }, back, headChip, crumbs, topActions, toolbar), h('div', { class: 'bn-mapwrap' }, canvas.el, canvasKey, wireCard, fileCard, branchCard, branchPanel, flowPanel, aiPanel, assetPanel, listBox, healthBox, insideBox, planBox, noteLayer, prediction, agentWord, agentStrip, askBox, agentsPanel, branchMenu), status, live);
   const announce = text => { live.textContent = text; };
   // What coding agents did (agent-view.js): badges and geckos on the bins, an item's drill-in.
   // Rules for agents (rules-view.js): the suggested rule, the sheet, the rules, the Undo.
@@ -2276,7 +2347,7 @@ function createBinsView(env) {
   function badges(item) {
     const onBranch = branchOf(item);
     return h('span', { class: 'bn-badges' },
-      onBranch ? h('span', { class: 'bn-badge br-' + onBranch.state, title: branchWords(onBranch).replace('branch', data.branch.ref) + '. Hover for the commits.' }, branchIcon(), ...shortWords(branchWords(onBranch))) : undefined,
+      onBranch ? h('span', { class: 'bn-badge br-' + onBranch.state, title: branchWords(onBranch).replace('branch', data.branch.ref) + '. Hover for the commits.' }, branchIcon(), ...(onBranch.single && onBranch.state === 'changed' ? [h('span', {}, 'Changed'), h('span', { class: 'bn-br-long' }, branchWords(onBranch))] : shortWords(branchWords(onBranch)))) : undefined,
       // While a process is shown its stop numbers say it; match counts would only crowd the names.
       !ui.flow && ui.search.counts.has(item.key) ? h('span', { class: 'bn-badge found' }, ui.search.counts.get(item.key) + ' found') : undefined,
       plannedCount(item) && !data.branch?.files ? h('span', { class: 'bn-badge planned', title: 'Plan steps that will change it' }, plannedCount(item) + ' planned') : undefined,
@@ -2412,6 +2483,7 @@ function createBinsView(env) {
         isClass(node) ? h('span', { class: 'bn-scope' }, node.position !== undefined ? h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'classDoc' } }, 'Pseudocode') : undefined,
           h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'jump', file: node.ref.split('#')[0], line: anatomyOf(node)?.initLine || node.lines?.[0] || 1, end: '' } }, 'Code')) : undefined),
       isClass(node) && (item.what || item.gist || (node.kind === 'step' && node.what)) ? h('div', { class: 'bn-gist bn-class-gist' }, node.what || item.gist) : undefined,
+      node.kind === 'stage' && item.gist ? h('div', { class: 'bn-trigger' }, h('span', { class: 'bn-trigger-lbl' }, 'Does'), h('b', {}, item.gist), trustOf(item)?.changedAt ? h('span', { class: 'bn-trigger-when' }, changedWhen(trustOf(item).changedAt)) : undefined) : undefined,
       node.kind === 'step' && !isClass(node) ? h('div', { class: 'bn-actions bn-open-logic' },
         h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'logicOpen' } }, 'Rules'),
         h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'logicOpen', tab: 'value' } }, 'Value flow'),
@@ -4524,7 +4596,12 @@ function createBinsView(env) {
       button.replaceChildren(textNode(look.label));
     }
     const jobs = partsList(), node = ui.path.at(-1);
-    where.textContent = [st.repo || 'This project', node ? '' : plural(jobs.length, 'job')].filter(Boolean).join('  ·  ');
+    const index = ui.sessionIndex, watching = agentView.readFrom?.() || [];
+    where.replaceChildren(...[
+      h('span', { class: 'bn-status-repo' }, st.repo || 'This project'),
+      watching.length ? h('span', { class: 'bn-status-ok' }, 'Watching ' + watching.join(' and ')) : undefined,
+      index?.enabled && index.total ? h('span', { class: 'bn-status-idx' }, 'Past sessions indexed · ' + index.total) : (!node && jobs.length ? h('span', {}, plural(jobs.length, 'job')) : undefined),
+    ].filter(Boolean));
     canvas.el.setAttribute('aria-label', 'Map of ' + (node ? node.title : st.repo || 'the system') + ', ' + (node ? levelOf(node) : 'system') + ' level');
   }
   const levelWords = node => node.kind === 'job' ? 'stages of ' + node.title : node.kind === 'group' ? node.title : node.title;
@@ -6601,6 +6678,7 @@ function createBinsView(env) {
         ui.sessionIndex = { done: Number(message.done) || 0, total: Number(message.total) || 0, enabled: !!message.enabled, cursor: !!message.cursor };
         if (!agentsPanel?.hidden) drawAgents();
         indexGecko(ui.sessionIndex, typeof message.part === 'string' ? message.part : '', typeof message.stage === 'string' ? message.stage : '');
+        chrome();
         return;
       }
       if (kind === 'commitSession') { takeCommitSession(message); return; }

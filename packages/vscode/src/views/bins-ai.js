@@ -26,9 +26,9 @@ function createBinsAi({
   const lanesFor = (...args) => processPart().lanesFor(...args);
   const laneLayout = (...args) => processPart().laneLayout(...args);
   // --- AI & models: every place the code asks a model, and every ML model, found as you search.
-  // From the code with no AI (map/models): a search that matches them lists them beside the map
-  // and lights up the bins that hold them; a part's mark lists that part's. A row opens its card
-  // and takes you to its stage; its model, setting and prompt files open.
+  // From the code with no AI (map/models): a search that matches them lists them in the popover
+  // and lights up the bins that hold them; picking a result, or a part's mark, opens the list.
+  // A row opens its card and takes you to its stage; its model, setting and prompt files open.
   let modelsReq = 0, modelsRev;
   function askModels() {
     if (modelsRev !== undefined && modelsRev === data.rev) return;
@@ -96,13 +96,12 @@ function createBinsAi({
   function aiCounts(part, stage, step) {
     const index = data.models;
     if (!index) return { ai: 0, ml: 0 };
-    const words = ui.ai.open ? aiQuery().words : [];
+    const words = (ui.ai.open || aiSearchActive()) ? aiQuery().words : [];
     const scope = { part, stage, step }, ids = scopeIds(scope);
     const here = entry => inScope(entry, scope, ids) && aiFits(entry, words);
     return { ai: index.ai.filter(here).length, ml: index.ml.filter(here).length };
   }
-  // The list opens by itself as a search matches AI calls or models, follows every keystroke and
-  // closes with the search; a part's mark opens it for that part. No button, no mode of its own.
+  // A part's mark, or picking a search result, opens the list. Typing stays in the popover.
   function openAi({ scope, fromSearch = false } = {}) {
     ui.ai.open = true;
     ui.ai.fromSearch = fromSearch;
@@ -132,19 +131,16 @@ function createBinsAi({
     if (rulesLit !== !!ui.rulesLit) { ui.rulesLit = rulesLit; draw(); }
     // Those words are about rules, not about the AI calls whose prompts happen to say "rules".
     if (rulesLit) { if (ui.ai.open && ui.ai.fromSearch && !ui.ai.card) closeAi(); return; }
-    const index = data.models, { q, words, all } = aiQuery();
+    const index = data.models, { q } = aiQuery();
     if (!index) return;
     if (!q) {
       ui.ai.closedFor = undefined;
       if (ui.ai.open && ui.ai.fromSearch && !ui.ai.card) closeAi();
-      else if (ui.ai.open) drawAi();
+      else { if (ui.ai.open) drawAi(); draw(); }
       return;
     }
-    const count = all ? index.ai.length + index.ml.length : index.ai.filter(entry => aiFits(entry, words)).length + index.ml.filter(entry => aiFits(entry, words)).length;
-    if (!ui.ai.open) {
-      if (count && !ui.flow && !ui.ai.closedFor) openAi({ fromSearch: true });
-      return;
-    }
+    // Matches stay in the search popover. The list beside the map opens when a result is picked.
+    if (!ui.ai.open) { draw(); return; }
     if (ui.ai.fromSearch) ui.ai.scope = undefined;
     if (!ui.ai.card) drawAi();
     draw();
@@ -332,7 +328,7 @@ function createBinsAi({
     if (item.kind === 'group' || item.group) {
       // Each AI call and model once, when the map says which they are.
       const ids = data.logic ? new Set((item.members || []).flatMap(member => [...(scopeIds(scopeOfItem(member)) || [])])) : undefined;
-      if (ids) { const words = ui.ai.open ? aiQuery().words : [], here = entry => ids.has(entry.id) && aiFits(entry, words); return { ai: data.models.ai.filter(here).length, ml: data.models.ml.filter(here).length }; }
+      if (ids) { const words = (ui.ai.open || aiSearchActive()) ? aiQuery().words : [], here = entry => ids.has(entry.id) && aiFits(entry, words); return { ai: data.models.ai.filter(here).length, ml: data.models.ml.filter(here).length }; }
       return (item.members || []).map(countsOf).reduce((sum, one) => ({ ai: sum.ai + one.ai, ml: sum.ml + one.ml }), { ai: 0, ml: 0 });
     }
     const scope = scopeOfItem(item);
@@ -342,13 +338,22 @@ function createBinsAi({
   const scopeOfItem = item => !item?.part ? undefined : item.kind === 'job' ? { part: item.part } : item.kind === 'stage' ? { part: item.part, stage: item.stage }
     : item.kind === 'step' && item.file ? { part: item.part, stage: item.stage, step: item.file + '#' + item.symbol } : undefined;
   function binItem(key) { return (ui.frame?.frame?.layout?.kids || []).find(kid => kid.item?.key === key)?.item; }
-  // While the panel is open, the bins that hold AI calls or models stand out; the rest step back.
+  // A search that matches AI calls or models (the popover holds the rows; the side list stays shut).
+  function aiSearchActive() {
+    if (ui.ai.card || ui.rulesLit || !data.models) return false;
+    const { q, words, all } = aiQuery();
+    if (!q) return false;
+    if (all) return true;
+    return data.models.ai.some(entry => aiFits(entry, words)) || data.models.ml.some(entry => aiFits(entry, words));
+  }
+  // While a search matches, or the panel is open, the bins that hold AI calls or models stand out.
   // A search for rules lights the bins whose code makes decisions instead.
   function markAi() {
     for (const node of currentBins()) node.classList.remove('bn-ai-has', 'bn-ai-off', 'bn-rules-has');
     if (ui.flow) return;
     const rules = !!ui.rulesLit && !ui.ai.open;
-    if (!rules && (!ui.ai.open || !data.models)) return;
+    if (!rules && !ui.ai.open && !aiSearchActive()) return;
+    if (!rules && !data.models) return;
     const level = ui.path.at(-1);
     if (!rules && !data.logic && level && level.kind !== 'job') return;
     for (const node of currentBins()) {

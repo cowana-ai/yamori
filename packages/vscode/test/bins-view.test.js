@@ -1358,33 +1358,27 @@ test('AI & models: a search that matches lists them beside the map and lights up
     const marks = () => ctx.bins().map(node => [node.dataset.bin, text(node.querySelectorAll('button').find(item => item.dataset.bins === 'aiFor'))]);
     await until(() => marks().some(([, mark]) => mark));
     assert.deepEqual(marks(), [['job:j0', 'AI 2'], ['job:j1', 'AI 1'], ['job:j2', 'ML 1'], ['job:j3', '']]);
-    // Typing a search that matches opens the list beside the map, with only the matches, and the
+    // Typing a search that matches keeps the side list shut. The popover holds the hits, and the
     // bins that hold them light up, counting the matches; the rest step back.
     const panel = ctx.root.querySelector('#bn-ai-panel');
     const rows = () => panel.querySelectorAll('.bn-ai-row');
     const search = ctx.root.querySelector('#st-map-search');
     const type = value => { search.value = value; search.dispatch('input'); };
     type('gpt-image');
-    await until(() => panel.hidden === false && rows().length === 1);
-    assert.ok(ctx.root.querySelector('.bn-mapwrap').className.includes('bn-br-docked'), 'docked like Compare');
-    assert.deepEqual(rows().map(row => row.id), ['bn-ai-a2']);
-    assert.match(text(panel), /1 AI call and 0 models match “gpt-image” in 1 part/);
     await until(() => ctx.bins().some(node => node.className.includes('bn-ai-has')));
+    assert.equal(panel.hidden, true, 'the AI list stays shut while the search is typed');
+    assert.match(text(ctx.root.querySelector('#bn-map-results')), /AI call\s*Draws one picture/);
     assert.deepEqual(ctx.bins().map(node => [node.dataset.bin, node.className.includes('bn-ai-has'), node.className.includes('bn-ai-off')]),
       [['job:j0', true, false], ['job:j1', false, true], ['job:j2', false, true], ['job:j3', false, true]]);
     assert.equal(marks()[0][1], 'AI 1', 'the mark counts what the search matches');
-    // Words that mean all of them list everything: where each call is, its model and what it is told.
+    // Words that mean all of them list everything in the popover, still without the side list.
     type('ai');
-    await until(() => rows().length === 4);
-    assert.match(text(panel), /3 AI calls and 1 model in 3 parts/);
-    assert.match(text(rows()[0]), /AI · JSON.*Plans each picture.*Stage 1 · plan.*openai\/gpt-5\.2 \(planner\.model\).*Told by plan\.md/);
-    assert.match(text(rows()[1]), /AI · picture.*Draws one picture/);
-    assert.match(text(rows()[2]), /judge.*Not on the map · judge.*Model chosen at run time/);
-    assert.match(text(rows()[3]), /PyTorch.*Net.*Model class \(nn\.Module\).*Made of Block.*Saved to ckpt\.pt.*Trained in train\.py:12 on train\.bin.*Asked in sample\.py:8/);
-    // Clearing the search closes it; the bins come back.
+    await until(() => text(ctx.root.querySelector('#bn-map-results')).includes('Every AI call and model'));
+    assert.equal(panel.hidden, true, '“ai” stays in the popover until a result is picked');
+    // Clearing the search turns the lights off; the list was never opened.
     type('');
-    await until(() => panel.hidden === true);
-    assert.ok(!ctx.bins().some(node => node.className.includes('bn-ai-off')));
+    await until(() => !ctx.bins().some(node => node.className.includes('bn-ai-off')));
+    assert.equal(panel.hidden, true);
     // A part's mark lists that part's only; Show all brings the rest back.
     click(button('aiFor', ctx.bins().find(node => node.dataset.bin === 'job:j1')));
     await until(() => panel.hidden === false);
@@ -1392,6 +1386,11 @@ test('AI & models: a search that matches lists them beside the map and lights up
     assert.match(text(panel.querySelector('.bn-ai-scope')), /In Job 1/);
     click(button('aiScopeClear', panel));
     assert.equal(rows().length, 4);
+    assert.match(text(panel), /3 AI calls and 1 model in 3 parts/);
+    assert.match(text(rows()[0]), /AI · JSON.*Plans each picture.*Stage 1 · plan.*openai\/gpt-5\.2 \(planner\.model\).*Told by plan\.md/);
+    assert.match(text(rows()[1]), /AI · picture.*Draws one picture/);
+    assert.match(text(rows()[2]), /judge.*Not on the map · judge.*Model chosen at run time/);
+    assert.match(text(rows()[3]), /PyTorch.*Net.*Model class \(nn\.Module\).*Made of Block.*Saved to ckpt\.pt.*Trained in train\.py:12 on train\.bin.*Asked in sample\.py:8/);
     // A row opens its card (what it is told) and takes the map to its stage.
     click(button('aiGo', rows()[1]));
     await until(() => ctx.probe()?.path?.join(',') === 'job:j0,stage:j0s2');
@@ -1463,7 +1462,7 @@ test('AI & models: a search that matches lists them beside the map and lights up
     search.value = '';
     search.dispatch('input');
     shell().dispatch('keydown', { key: 'Escape', target: panel });
-    await until(() => panel.hidden === true);
+    await until(() => panel.hidden === true && !ctx.bins().some(node => node.className.includes('bn-ai-off')));
     assert.ok(!ctx.bins().some(node => node.className.includes('bn-ai-off')));
   } finally {
     ctx.cleanup?.();
