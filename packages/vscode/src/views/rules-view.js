@@ -180,6 +180,16 @@ function createRulesView({ h, s, send, partName, onChange, goTo, copy, now = () 
     const own = view.rules.filter(rule => rule.scope !== 'repo' && !!info && (info.dirs.some(dir => dir.startsWith(rule.scope.folder)) || (!!info.folder && rule.scope.folder.startsWith(info.folder))));
     const repo = view.rules.filter(rule => rule.scope === 'repo');
     const scope = partScope(part) || 'repo';
+    // Nothing here and nothing for the repo: one quiet row, instead of two empty boxes.
+    // The fuller sentences stay in the panel for anyone reading it out, off the layout.
+    if (!own.length && !repo.length) return [readOnly(), h('div', { class: 'bn-rl-quiet' },
+      h('span', { class: 'bn-rl-cap' }, 'Rules'),
+      h('span', { class: 'bn-rl-sep', 'aria-hidden': 'true' }, '·'),
+      h('span', { class: 'bn-tl-muted' }, 'None yet'),
+      addRow(scope, 'Add rule', part),
+      h('h3', { class: 'bn-tl-sub bn-rl-quiet-more', 'aria-hidden': 'true' }, 'Whole repo, applies here too'),
+      h('p', { class: 'bn-tl-muted bn-rl-quiet-more', 'aria-hidden': 'true' }, 'No rules for ' + name + ' yet.'),
+      h('p', { class: 'bn-tl-muted bn-rl-quiet-more', 'aria-hidden': 'true' }, 'No rules for the whole repo yet.'))].filter(Boolean);
     return [readOnly(), list(own, part, 'No rules for ' + name + ' yet.'), addRow(scope, 'Add a rule for ' + name + ', in your own words', part),
       h('h3', { class: 'bn-tl-sub' }, 'Whole repo, applies here too'), list(repo, part, 'No rules for the whole repo yet.')].filter(Boolean);
   }
@@ -282,8 +292,15 @@ const RULES_STYLE = `
 .st-bins .bn-rl-pinbtn.on .bn-rl-pin { fill: var(--av-amber, #ffbd5a); stroke: var(--av-amber, #ffbd5a); }
 .st-bins .bn-rl-pinbtn:hover { background: var(--bn-surface-2); }
 .st-bins .bn-rl-edit { box-sizing: border-box; width: 100%; padding: 6px 8px; border: 1px solid var(--bn-focus); border-radius: var(--bn-r); background: var(--bn-page); color: var(--bn-ink); font: 13.5px/1.45 var(--vscode-font-family, system-ui, sans-serif); }
-.st-bins .bn-rl-add { all: unset; box-sizing: border-box; cursor: pointer; display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 9px 12px; border: 1px dashed var(--bn-border); border-radius: var(--bn-r-lg); font-size: 12.5px; color: var(--bn-muted); }
-.st-bins .bn-rl-add:hover { color: var(--bn-ink); border-color: var(--bn-hair); }
+.st-bins .bn-rl-add { all: unset; box-sizing: border-box; cursor: pointer; display: flex; align-items: center; gap: 6px; min-height: 24px; padding: 0 7px; border: 1px solid transparent; border-radius: 4px; font-size: 11.5px; color: var(--bn-muted); }
+.st-bins .bn-rl-add:hover { color: var(--bn-ink); background: var(--bn-surface-2); border-color: var(--bn-hair); }
+.st-bins .bn-rl-quiet { display: flex; align-items: center; gap: 8px; min-height: 24px; }
+.st-bins .bn-rl-quiet .bn-rl-cap { font-size: 10.5px; font-weight: 500; letter-spacing: .07em; text-transform: uppercase; color: var(--bn-muted); }
+.st-bins .bn-rl-quiet .bn-rl-sep { color: var(--bn-faint); }
+.st-bins .bn-rl-quiet .bn-tl-muted { margin: 0; font-size: 12px; }
+.st-bins .bn-rl-quiet .bn-rl-add { margin-left: auto; }
+.st-bins .bn-rl-quiet-more { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.st-bins .bn-tl-sub:has(+ .bn-rl-quiet) { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 .st-bins .bn-rl-toast { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; padding: 8px 12px; border: 1px solid var(--bn-border); border-radius: var(--bn-r); background: var(--bn-surface-2); font-size: 12.5px; color: var(--bn-ink); }
 `;
 

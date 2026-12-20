@@ -45,8 +45,8 @@ body.vscode-high-contrast .st-bins, body.vscode-high-contrast-light .st-bins { -
 .st-bins { --bn-r: 8px; --bn-r-lg: 12px; --bn-gutter: 16px; container-type: inline-size; line-height: 1.45; }
 .st-bins button, .st-bins input, .st-bins textarea { font: inherit; color: inherit; }
 .st-bins :focus-visible { outline: 2px solid var(--bn-focus); outline-offset: 2px; }
-.st-bins .bn-top { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 8px var(--bn-gutter) 7px; }
-.st-bins .bn-headbranch { flex: none; display: inline-flex; align-items: center; gap: 5px; max-width: 260px; padding: 2px 9px; border: 1px solid color-mix(in oklch, var(--av-cyan, #72e4ff) 45%, var(--bn-border)); border-radius: 999px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 12px/1.5 var(--bn-mono); color: var(--bn-ink); background: color-mix(in oklch, var(--av-cyan, #72e4ff) 7%, transparent); }
+.st-bins .bn-top { display: flex; align-items: center; gap: 10px; min-width: 0; min-height: 40px; padding: 0 10px 0 8px; border-bottom: 1px solid var(--bn-hair); background: var(--bn-chrome); }
+.st-bins .bn-headbranch { flex: none; display: inline-flex; align-items: center; gap: 6px; max-width: 260px; height: 24px; padding: 0 8px; border: 1px solid var(--bn-hair); border-radius: 5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 11.5px/1 var(--bn-mono); color: var(--bn-ink); background: var(--bn-page); }
 .st-bins .bn-headbranch[hidden] { display: none; }
 .st-bins .bn-headbranch i { font-style: normal; color: var(--av-cyan, #72e4ff); }
 .st-bins .bn-crumbs { flex: 1; display: flex; align-items: center; flex-wrap: wrap; gap: 0 6px; color: var(--bn-muted); min-width: 0; overflow-wrap: anywhere; }
@@ -70,16 +70,17 @@ body.vscode-high-contrast .st-bins, body.vscode-high-contrast-light .st-bins { -
 .st-bins .bn-btn.danger { border-color: var(--bn-danger); color: var(--bn-danger); }
 .st-bins .bn-btn.primary { background: var(--bn-btn); border-color: var(--bn-btn); color: var(--bn-on-btn); }
 .st-bins .bn-btn.primary:hover:not(:disabled) { background: color-mix(in oklch, var(--bn-btn) 84%, var(--bn-on-btn)); }
-.st-bins .bn-icon-btn { padding: 0; width: 32px; flex: none; }
+.st-bins .bn-icon-btn { padding: 0; width: 26px; height: 26px; min-height: 26px; flex: none; border-radius: 5px; }
 .st-bins .bn-btn svg { flex: none; }
 .st-bins .bn-pl-confirm { font-size: 12.5px; color: var(--bn-ink); max-width: 46ch; }
 .st-bins .bn-spacer { flex: 1; }
 .st-bins .bn-hint { font-size: 12px; color: var(--bn-muted); }
 .st-bins .bn-searchwrap { position: relative; display: flex; align-items: center; flex: 1 1 180px; min-width: 0; max-width: 34rem; }
 .st-bins .bn-searchwrap > svg { position: absolute; left: 10px; pointer-events: none; color: var(--bn-muted); }
-.st-bins .bn-search { width: 100%; height: 36px; box-sizing: border-box; border: 1px solid var(--bn-border); background: var(--bn-page); color: var(--bn-ink); padding: 0 32px; font-size: 13px; border-radius: var(--bn-r); }
+.st-bins .bn-search { width: 100%; height: 26px; box-sizing: border-box; border: 1px solid var(--bn-hair); background: var(--bn-page); color: var(--bn-ink); padding: 0 28px 0 28px; font-size: 12px; border-radius: 5px; }
 .st-bins .bn-search::placeholder { color: var(--bn-muted); }
-.st-bins .bn-search-key { position: absolute; right: 8px; padding: 0 5px; color: var(--bn-muted); background: var(--bn-surface); border: 1px solid var(--bn-hair); border-radius: 4px; pointer-events: none; }
+.st-bins .bn-search-key { position: absolute; right: 6px; padding: 0 5px; line-height: 15px; font: 500 10.5px/15px var(--bn-mono); color: var(--bn-muted); background: var(--bn-surface); border: 1px solid var(--bn-border); border-radius: 3px; pointer-events: none; }
+.st-bins .bn-searchwrap:focus-within .bn-search { border-color: color-mix(in oklch, var(--av-cyan, #5cc8ff) 55%, var(--bn-hair)); box-shadow: 0 0 0 2px color-mix(in oklch, var(--av-cyan, #5cc8ff) 16%, transparent); }
 .st-bins .bn-searchwrap:focus-within .bn-search-key { display: none; }
 .st-bins .bn-legend { position: relative; }
 .st-bins .bn-legend summary { padding: 6px; cursor: pointer; white-space: nowrap; border-radius: 4px; }
@@ -115,11 +116,11 @@ body.vscode-high-contrast .st-bins, body.vscode-high-contrast-light .st-bins { -
   .st-bins .bn-top { flex-wrap: wrap; }
 }
 @container (max-width: 480px) { .st-bins .bn-status-context { flex-basis: 100%; } .st-bins .bn-status-tools { margin-left: auto; } }
-.st-bins .bn-mapwrap { flex: 1; min-height: 0; position: relative; margin: 0 var(--bn-gutter); border: 1px solid var(--bn-border); border-radius: var(--bn-r-lg); background: var(--bn-page); overflow: hidden; }
-.st-bins .st-canvas2.st-canvas-html { position: absolute; inset: 0; overflow: hidden; cursor: grab; touch-action: none; background: var(--bn-grid) 0 0 / 18px 18px var(--bn-page); }
+.st-bins .bn-mapwrap { flex: 1; min-height: 0; position: relative; margin: 0; border: 0; border-radius: 0; background: var(--bn-page); overflow: hidden; }
+.st-bins .st-canvas2.st-canvas-html { position: absolute; inset: 0; overflow: hidden; cursor: grab; touch-action: none; background: var(--bn-grid) 0 0 / 22px 22px var(--bn-page); }
 .st-bins .st-canvas2.st-canvas-html.dragging { cursor: grabbing; }
 .st-bins .st-world-html { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
-.st-bins .bn-status { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; column-gap: 8px; padding: 4px var(--bn-gutter) 5px; font-size: 12px; color: var(--bn-muted); }
+.st-bins .bn-status { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; column-gap: 8px; min-height: 22px; padding: 0 8px 0 10px; border-top: 1px solid var(--bn-hair); background: var(--bn-chrome); font-size: 11px; color: var(--bn-muted); }
 .st-bins .bn-where { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .st-bins .bn-zoom .bn-btn { min-height: 28px; }
 .st-bins .bn-zoom .bn-icon-btn { width: 28px; }
@@ -932,7 +933,8 @@ body.vscode-high-contrast .st-bins, body.vscode-high-contrast-light .st-bins { -
 }
 .st-bins .bn-top .bn-toolbar { flex: 1 1 420px; min-width: 0; padding: 0; margin-left: auto; flex-wrap: nowrap; }
 .st-bins .bn-top .bn-searchwrap { flex: 1 1 280px; min-width: 150px; max-width: 560px; }
-.st-bins .bn-rules-pill { flex: none; border-radius: 999px; padding-inline: 12px; white-space: nowrap; }
+.st-bins .bn-rules-pill { flex: none; height: 26px; min-height: 26px; border-radius: 5px; padding-inline: 9px; font-size: 12px; font-weight: 450; white-space: nowrap; }
+.st-bins .bn-top .bn-btn { min-height: 26px; }
 /* The top bar scales: the path stays on one line (the parts between shrink to an ellipsis,
    with the full name on hover; System and where you are stay readable), and the search and
    tools go under it when the pane is too narrow for both, instead of squeezing the path. */
@@ -1598,6 +1600,46 @@ body.vscode-high-contrast .st-bins .bn-bin.sibling { opacity: .4; }
   .st-bins .bn-toolbar .bn-btn, .st-bins .bn-top .bn-icon-btn, .st-bins .bn-search, .st-bins .bn-classrow .bn-btn { min-height: 44px; }
 }
 @media (prefers-reduced-motion: reduce) { .st-bins * { transition: none !important; animation: none !important; } }
+/* Step cards: the title keeps the width. AI and rules sit on a quiet second row, as small
+   marks, so a name is not cut off to make room for a pill. */
+.st-bins .bn-bin.step:not(.bn-container) > .bn-head { flex-direction: column; align-items: stretch; flex-wrap: nowrap; gap: 5px; }
+.st-bins .bn-bin.step:not(.bn-container) > .bn-head > .bn-title { flex: 1 1 auto; width: 100%; min-width: 0; max-width: none; font-size: 12.5px; font-weight: 450; line-height: 1.36; -webkit-line-clamp: 2; }
+.st-bins .bn-bin.step:not(.bn-container).compact > .bn-head > .bn-title,
+.st-bins .bn-bin.step:not(.bn-container).tiny > .bn-head > .bn-title { flex: 1 1 auto; min-width: 0; width: 100%; -webkit-line-clamp: 2; }
+.st-bins .bn-bin.step:not(.bn-container) > .bn-head > .bn-badges { margin-left: 0; width: 100%; min-height: 13px; justify-content: flex-start; gap: 10px; overflow: visible; flex-wrap: wrap; }
+.st-bins .bn-bin.step:not(.bn-container) .bn-badge-word { display: inline; }
+.st-bins .bn-bin .bn-badge.ai,
+.st-bins .bn-bin .bn-badge.rules { display: inline-flex; align-items: center; gap: 4px; border: 0; background: transparent; padding: 0; border-radius: 0; box-shadow: none; font-size: 10.5px; font-weight: 450; line-height: 13px; }
+.st-bins .bn-bin .bn-badge.ai { color: var(--bn-link); }
+.st-bins .bn-bin .bn-badge.rules { color: var(--bn-lg-rule); }
+.st-bins .bn-bin .bn-badge.ai:not(.passed)::before,
+.st-bins .bn-bin .bn-badge.rules::before { content: ''; width: 5px; height: 5px; border-radius: 50%; background: currentColor; opacity: .8; flex: none; }
+.st-bins .bn-bin .bn-badge.rules::before { border-radius: 1.5px; }
+.st-bins .bn-bin .bn-badge.rules svg { display: none; }
+.st-bins .bn-bin.step:not(.bn-container) .bn-badge.br-new,
+.st-bins .bn-bin.step:not(.bn-container) .bn-badge.br-changed { margin-left: auto; border: 0; background: transparent; padding: 0; font-size: 10.5px; font-weight: 450; }
+.st-bins .bn-bin.step:not(.bn-container) .bn-badge.br-changed svg,
+.st-bins .bn-bin.step:not(.bn-container) .bn-badge.br-new svg { display: none; }
+.st-bins .bn-bin.step:not(.bn-container) .bn-badge.br-changed::before,
+.st-bins .bn-bin.step:not(.bn-container) .bn-badge.br-new::before { content: ''; width: 5px; height: 5px; border-radius: 50%; background: currentColor; opacity: .9; }
+/* Search: grouped list, hairline, the same type scale as the bar. */
+.st-bins .bn-results { top: calc(100% + 6px); width: min(520px, calc(100vw - 24px)); max-height: min(440px, 70vh); padding: 0; border: 1px solid var(--bn-border); border-radius: 8px; background: color-mix(in oklch, var(--bn-chrome) 88%, var(--bn-page)); box-shadow: 0 16px 40px rgba(0, 0, 0, .45); }
+.st-bins .bn-result-group { display: flex; align-items: center; gap: 6px; padding: 8px 14px 4px; font-size: 10.5px; font-weight: 500; letter-spacing: .07em; text-transform: uppercase; color: var(--bn-muted); }
+.st-bins .bn-result-group span { letter-spacing: 0; color: var(--bn-faint); font-variant-numeric: tabular-nums; }
+.st-bins .bn-result + .bn-result-group { margin-top: 4px; padding-top: 8px; border-top: 1px solid var(--bn-hair); }
+.st-bins .bn-result { grid-template-columns: 72px minmax(0, 1fr); column-gap: 8px; align-items: center; margin: 0 6px; padding: 6px 8px; min-height: 32px; border-radius: 5px; }
+.st-bins .bn-result .bn-kicker { grid-row: span 2; font-size: 10px; letter-spacing: .04em; text-transform: uppercase; }
+.st-bins .bn-result-title { font-size: 12.5px; }
+.st-bins .bn-result-where { font-size: 11px; }
+.st-bins .bn-result mark { background: color-mix(in oklch, var(--av-cyan, #5cc8ff) 22%, transparent); color: var(--bn-ink); border-radius: 2px; padding: 0 1px; }
+.st-bins .bn-result-foot { display: flex; align-items: center; gap: 14px; padding: 6px 14px; border-top: 1px solid var(--bn-hair); background: color-mix(in oklch, var(--bn-page) 70%, var(--bn-chrome)); font-size: 11px; color: var(--bn-muted); }
+.st-bins .bn-result-foot span { display: inline-flex; align-items: center; gap: 5px; }
+.st-bins .bn-result-foot kbd { font: 500 10px/14px var(--bn-mono); padding: 0 4px; border: 1px solid var(--bn-border); border-radius: 3px; background: var(--bn-surface); }
+.st-bins .bn-result-foot .bn-result-note { margin-left: auto; }
+/* Behaviour cards: the same hairline and type scale as the right-hand panel. */
+.st-bins .bn-asks { top: 0; right: 0; width: min(372px, 100%); max-height: calc(100% - var(--tl-river, 0px)); padding: 12px 14px; gap: 8px; border-radius: 0; border: 0; border-left: 1px solid var(--bn-hair); background: var(--bn-chrome); box-shadow: none; }
+.st-bins .bn-ask { padding: 8px 2px 10px; gap: 6px; border-radius: 0; border: 0; border-top: 1px solid var(--bn-hair); background: transparent; box-shadow: none; }
+.st-bins .bn-asks > .bn-ask:first-of-type { border-top: 0; }
 `;
 
 function createBinsView(env) {
@@ -1682,7 +1724,7 @@ function createBinsView(env) {
   const aiPanel = h('aside', { id: 'bn-ai-panel', class: 'bn-asset-panel bn-flow-panel bn-ai-panel', 'aria-labelledby': 'bn-ai-heading' });
   aiPanel.hidden = true;
   const reset = tool('reset', '', 'M4 11a8 8 0 1 1 2 6M4 5v6h6', { class: 'bn-btn bn-icon-btn', 'aria-label': 'Reset layout', title: 'Reset saved bin positions' });
-  const search = h('input', { id: 'st-map-search', class: 'bn-search', type: 'search', role: 'combobox', placeholder: 'Find a part or a change', 'aria-label': 'Find a part or a change; the list, Map health and suggestions are here too', 'aria-autocomplete': 'list', 'aria-expanded': 'false', 'aria-controls': 'bn-map-results', autocomplete: 'off', spellcheck: 'false' });
+  const search = h('input', { id: 'st-map-search', class: 'bn-search', type: 'search', role: 'combobox', placeholder: 'Find a part, change, or session', 'aria-label': 'Find a part, change, or session; the list, Map health and suggestions are here too', 'aria-autocomplete': 'list', 'aria-expanded': 'false', 'aria-controls': 'bn-map-results', autocomplete: 'off', spellcheck: 'false' });
   const results = h('div', { id: 'bn-map-results', class: 'bn-results', role: 'listbox', 'aria-label': 'Matches', hidden: true });
   const counter = h('span', { class: 'bn-counter bn-live', 'aria-live': 'polite' });
   const searchKey = h('kbd', { class: 'bn-search-key', 'aria-hidden': 'true' }, '/');
@@ -6611,9 +6653,24 @@ function createBinsView(env) {
     if (results.hidden) search.removeAttribute?.('aria-activedescendant');
     else search.setAttribute('aria-activedescendant', 'bn-map-result-' + ui.search.at);
     searchKey.hidden = !!search.value;
-    results.replaceChildren(...hits.map((hit, index) => h('button', { id: 'bn-map-result-' + index, type: 'button', role: 'option', tabindex: '-1', class: 'bn-result' + (index === ui.search.at ? ' on' : ''), 'aria-selected': String(index === ui.search.at), data: { bins: 'hit', index } },
-      h('span', { class: 'bn-kicker' }, hit.kind === 'trace' || hit.kind === 'process' ? 'Process' : hit.kind === 'ai' ? 'AI call' : hit.kind === 'ml' ? 'Model' : hit.kind === 'aiPanel' ? 'AI & models' : hit.kind === 'job' ? 'Job' : hit.kind === 'stage' ? 'Stage' : hit.kind === 'change' ? 'Change' : 'Step'), h('span', { class: 'bn-result-title' }, hit.title), h('span', { class: 'bn-result-where' }, hit.where))));
-    if (!results.hidden) results.children[ui.search.at]?.scrollIntoView?.({ block: 'nearest' });
+    const groupOf = hit => hit.kind === 'change' ? 'Changes' : hit.kind === 'session' ? 'Sessions' : 'Parts';
+    const marked = value => {
+      const q = ui.search.q.trim();
+      if (!q || value === undefined || value === null) return value;
+      const parts = String(value).split(new RegExp('(' + q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ')', 'ig'));
+      return parts.length < 2 ? value : parts.map((part, at) => at % 2 ? h('mark', {}, part) : part);
+    };
+    let group = '';
+    const rows = hits.flatMap((hit, index) => {
+      const name = groupOf(hit), head = name === group ? [] : [h('div', { class: 'bn-result-group', role: 'presentation' }, name, h('span', {}, String(hits.filter(item => groupOf(item) === name).length)))];
+      group = name;
+      const kind = hit.kind === 'trace' || hit.kind === 'process' ? 'Process' : hit.kind === 'ai' ? 'AI call' : hit.kind === 'ml' ? 'Model' : hit.kind === 'aiPanel' ? 'AI & models' : hit.kind === 'job' ? 'Job' : hit.kind === 'stage' ? 'Stage' : hit.kind === 'change' ? 'Change' : hit.kind === 'session' ? 'Session' : 'Step';
+      return [...head, h('button', { id: 'bn-map-result-' + index, type: 'button', role: 'option', tabindex: '-1', class: 'bn-result' + (index === ui.search.at ? ' on' : ''), 'aria-selected': String(index === ui.search.at), data: { bins: 'hit', index } },
+        h('span', { class: 'bn-kicker' }, kind), h('span', { class: 'bn-result-title' }, marked(hit.title)), h('span', { class: 'bn-result-where' }, marked(hit.where)))];
+    });
+    const foot = h('div', { class: 'bn-result-foot' }, h('span', {}, h('kbd', {}, '↑'), h('kbd', {}, '↓'), ' Move'), h('span', {}, h('kbd', {}, '↵'), ' Open'), h('span', {}, h('kbd', {}, 'esc'), ' Close'), h('span', { class: 'bn-result-note' }, 'Searches parts, changes and past sessions'));
+    results.replaceChildren(...rows, foot);
+    if (!results.hidden) results.querySelector?.('#bn-map-result-' + ui.search.at)?.scrollIntoView?.({ block: 'nearest' });
     patch(true);
   }
   async function goHit(index) {

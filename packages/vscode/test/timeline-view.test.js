@@ -238,7 +238,7 @@ test('in a part on the map (its focus): the panel is its rules, then every chang
     assert.ok(ctx.posts.some(post => post.type === 'agentView/rules'));
     ctx.view.receive({ type: 'map/rules', req: 0, view: { ok: true, trusted: true, confirmed: false, claude: 'add', rules: [], parts: { billing: { name: 'Billing', folder: 'src/billing/', dirs: ['src/billing/'] } } } });
     assert.deepEqual(card.querySelectorAll('.bn-tl-sub').map(text), ['Rules for agents here', 'Whole repo, applies here too', 'Changes to Billing']);
-    assert.match(text(card), /No rules for Billing yet\.Add a rule for Billing, in your own wordsWhole repo, applies here tooNo rules for the whole repo yet\./);
+    assert.match(text(card), /Rules·None yetAdd ruleWhole repo, applies here tooNo rules for Billing yet\.No rules for the whole repo yet\./);
     assert.match(text(ctx.root.querySelector('.bn-tl-cap')), /^LEDGERLY › BILLING · NOW$/);
     assert.deepEqual(all(river, 'bn-tl-commit').map(node => node.className.includes(' out')), [true, false, false, true, false], 'the emails commit and the README tick dim');
     assert.ok(all(river, 'bn-tl-trail').find(node => node.dataset.session === 'x6').className.includes('out'), 'its session dims');

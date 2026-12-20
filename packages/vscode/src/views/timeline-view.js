@@ -54,7 +54,9 @@ function createTimelineView({ h, s, el, nodes, send, sprite, frameKeys, reduced,
   const MAX_LANES = 5, MAX_BEAMS = 3, MAX_AFTER = 6, AFTER_DAYS = 5, VIEW_DAYS = 14, MAX_ROWS = 8;
   const MONTH_DAY = ms => { const d = new Date(ms); return d.getDate() + ' ' + ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.getMonth()]; };
   // River geometry (px): the label column, the axis, the spine and the lanes.
-  const LEFT = 150, RIGHT = 28, AXIS = 14, SPINE = 52, LANE0 = 94, LANE = 30;
+  // The label column is its own strip: date lines start at LEFT, so a branch name never
+  // sits under a grid line. RIGHT keeps the Now pill and the "now" label inside the river.
+  const LEFT = 200, RIGHT = 40, AXIS = 14, SPINE = 52, LANE0 = 94, LANE = 30;
   const PW = 30, PH = 20;
   const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   const WEEK = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -204,6 +206,7 @@ function createTimelineView({ h, s, el, nodes, send, sprite, frameKeys, reduced,
     fold?.setAttribute('aria-label', st.collapsed ? 'Show the history: lanes and sessions' : 'Fold the history to a thin strip');
     fold?.replaceChildren(st.collapsed ? '▴' : '▾');
     river.style.height = H + 24 + 'px';
+    river.style.setProperty?.('--tl-left', LEFT + 'px');
     mapwrap?.style.setProperty?.('--tl-river', H + 24 + 'px');
     const svg = s('svg', { class: 'bn-tl-svg', width: W, height: H, viewBox: '0 0 ' + W + ' ' + H });
     const days = [];
@@ -223,7 +226,7 @@ function createTimelineView({ h, s, el, nodes, send, sprite, frameKeys, reduced,
       label.style.left = mid + 'px';
       labels.push(label);
     }
-    svg.append(s('line', { class: 'bn-tl-spine', x1: LEFT - 16, x2: W - RIGHT + 10, y1: SPINE, y2: SPINE }));
+    svg.append(s('line', { class: 'bn-tl-spine', x1: LEFT, x2: W - RIGHT, y1: SPINE, y2: SPINE }));
     for (const lane of list) svg.append(s('line', { class: 'bn-tl-lane', x1: LEFT, x2: W - RIGHT, y1: laneY(lane), y2: laneY(lane) }));
     // Where the line started: the last time the map was opened.
     const awayX = st.away ? xOf(st.away) : -1;
@@ -234,7 +237,12 @@ function createTimelineView({ h, s, el, nodes, send, sprite, frameKeys, reduced,
       svg.append(s('rect', { class: 'bn-tl-range', x: a - 8, y: SPINE - 14, width: Math.max(16, b - a + 16), height: 28, rx: 14 }));
     }
     const nowX = xOf(st.now);
-    if (nowX > LEFT && nowX < W) svg.append(s('line', { class: 'bn-tl-now', x1: nowX, x2: nowX, y1: AXIS + 12, y2: H - 4 }), s('text', { class: 'bn-tl-nowtext', x: nowX + 5, y: AXIS + 22 }, 'now'));
+    if (nowX > LEFT && nowX < W) {
+      // The word sits on the side that still has room, so the river's edge never cuts it off.
+      const labelLeft = nowX + 36 > W - 4;
+      svg.append(s('line', { class: 'bn-tl-now', x1: nowX, x2: nowX, y1: AXIS + 12, y2: H - 4 }),
+        s('text', { class: 'bn-tl-nowtext', x: labelLeft ? nowX - 6 : nowX + 6, y: AXIS + 11, 'text-anchor': labelLeft ? 'end' : 'start' }, 'now'));
+    }
     // Sessions: a glowing trail of footprints in their lane for each stretch it was active
     // (a session resumed days later is two trails); a worktree forks below it.
     for (const session of st.collapsed ? [] : st.sessions) {
@@ -254,14 +262,29 @@ function createTimelineView({ h, s, el, nodes, send, sprite, frameKeys, reduced,
       svg.append(g);
     }
     // Commits: a node on the spine (a tick if it changed no card), a thread to its session.
+    // People who committed close together get their own circle, a step apart, so initials never stack.
+    const peopleAt = [];
+    const placePerson = x => {
+      let px = x;
+      const clear = at => peopleAt.every(other => Math.abs(other - at) >= 24);
+      if (!clear(px)) {
+        for (let step = 24; step < 160 && !clear(px); step += 24) if (clear(x + step) && x + step < W - 12) px = x + step;
+      }
+      if (!clear(px)) {
+        for (let step = 24; step < 160 && !clear(px); step += 24) if (clear(x - step) && x - step > LEFT + 12) px = x - step;
+      }
+      peopleAt.push(px);
+      return px;
+    };
     for (const commit of commitsByTime()) {
       const x = xOf(commit.ts);
       if (x < LEFT - 8 || x > W) continue;
       const row = rowOf(commit), color = COLOR[laneOf(row)] || COLOR.more, cards = st.cards[commit.sha];
+      const personX = !st.collapsed && row === 'people' ? placePerson(x) : x;
       const g = s('g', { class: 'bn-tl-commit' + (cards ? cards.small ? ' small' : '' : ' reading'), data: { sha: commit.sha } });
-      if (!st.collapsed && (commit.session || row === 'people')) g.append(s('line', { class: 'bn-tl-thread', x1: x, x2: x, y1: SPINE + 7, y2: laneY(row) - (row === 'people' ? 9 : 4), stroke: color }));
+      if (!st.collapsed && (commit.session || row === 'people')) g.append(s('line', { class: 'bn-tl-thread', x1: x, x2: personX, y1: SPINE + 7, y2: laneY(row) - (row === 'people' ? 9 : 4), stroke: color }));
       // A person's commit: their circle in the People row.
-      if (!st.collapsed && row === 'people') g.append(s('circle', { class: 'bn-tl-person' + (commit.lane === 'you' ? ' you' : ''), cx: x, cy: laneY(row), r: 8 }), s('text', { class: 'bn-tl-initials', x, y: laneY(row) + 3 }, commit.author.initials));
+      if (!st.collapsed && row === 'people') g.append(s('circle', { class: 'bn-tl-person' + (commit.lane === 'you' ? ' you' : ''), cx: personX, cy: laneY(row), r: 8 }), s('text', { class: 'bn-tl-initials', x: personX, y: laneY(row) + 3 }, commit.author.initials));
       if (!cards || cards.small) g.append(s('rect', { class: 'bn-tl-tick', x: x - 1, y: SPINE - 5, width: 2, height: 10, rx: 1 }));
       else g.append(s('circle', { class: 'bn-tl-halo', cx: x, cy: SPINE, r: 15, fill: color }), s('circle', { class: 'bn-tl-ring', cx: x, cy: SPINE, r: 10, stroke: color }),
         s('circle', { class: 'bn-tl-node', cx: x, cy: SPINE, r: 5.5, stroke: color }), s('circle', { cx: x, cy: SPINE, r: 2.6, fill: color }));
@@ -282,7 +305,7 @@ function createTimelineView({ h, s, el, nodes, send, sprite, frameKeys, reduced,
     const rows = new Set([...st.commits.map(rowOf), ...st.sessions.map(session => session.agent)]);
     const laneLabels = [h('span', { class: 'bn-tl-lanelabel spine', title: 'Changes on ' + (branchName() || 'this folder') }, 'Changes on ', branchChip()), ...list.map(lane => lane === 'people' ? peopleLabel()
       : h('span', { class: 'bn-tl-lanelabel', data: { lane } }, lane === 'more' ? undefined : who(lane, .8), lane === 'more' ? '+' + (rows.size - MAX_LANES + 1) + ' more' : NAMES[lane] || lane))];
-    laneLabels[0].style.top = SPINE - 10 + 'px';
+    laneLabels[0].style.top = '28px';
     list.forEach((lane, index) => { laneLabels[index + 1].style.top = laneY(lane) - 10 + 'px'; });
     geckos = {};
     for (const lane of list) if (lane !== 'people' && lane !== 'more') geckos[lane] = gecko(lane, 1.1);
@@ -349,7 +372,10 @@ function createTimelineView({ h, s, el, nodes, send, sprite, frameKeys, reduced,
     const T = st.T ?? st.now, x = xOf(T);
     head.style.left = x + 'px';
     head.classList?.toggle('live', live());
-    head.classList?.toggle('end', x > width() - 110);
+    // The pill is as wide as "Now · Sun 20 Dec · 13:06". Park it on the side that stays on screen.
+    const end = x > width() - 176;
+    head.classList?.toggle('end', end);
+    head.classList?.toggle('start', !end && x < 150);
     headTag.replaceChildren((live() ? 'Now · ' : '') + dayName(T) + ' · ' + hm(T));
     head.setAttribute('aria-valuetext', (live() ? 'Now, ' : '') + dayName(T) + ', ' + hm(T));
     // Now: the map as it is, no commit picked; dragged back: the latest change at or before the line.
@@ -417,7 +443,7 @@ function createTimelineView({ h, s, el, nodes, send, sprite, frameKeys, reduced,
       const running = !!inside;
       const at = running ? T : last.end, y = laneY(lane) + (running && last.worktree ? 14 : 0);
       node.style.opacity = '1';
-      node.style.left = xOf(at) - (running ? 16 : 4) + 'px';
+      node.style.left = Math.max(LEFT, xOf(at) - (running ? 16 : 4)) + 'px';
       node.style.top = y - 14 + 'px';
       node.classList.toggle('crawl', running);
       paint(node, lane, 1.1, running && !reduced() ? 'f' + (1 + Math.floor((typeof performance === 'object' ? performance.now() : Date.now()) / 92) % 6) : 'f0');
@@ -900,10 +926,11 @@ const TIMELINE_STYLE = `
 .st-bins .bn-tl-branchx { all: unset; cursor: pointer; padding: 0 4px; font-size: 11px; color: var(--bn-muted); }
 .st-bins .bn-tl-sub { margin: 8px 0 0; font: 600 12px/1.4 var(--bn-mono); letter-spacing: .06em; text-transform: uppercase; color: var(--bn-muted); }
 .st-bins .bn-tl-cap b { color: var(--bn-ink); font-weight: 500; }
-.st-bins .bn-tl-branch { display: inline-flex; align-items: center; gap: 4px; max-width: 220px; padding: 1px 7px; border: 1px solid color-mix(in oklch, var(--av-cyan) 40%, var(--bn-hair)); border-radius: 999px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle; font: 500 10.5px/1.5 var(--bn-mono); letter-spacing: 0; text-transform: none; color: var(--bn-ink); }
+.st-bins .bn-tl-branch { display: inline-flex; align-items: center; gap: 4px; max-width: 220px; height: 20px; padding: 0 7px; border: 1px solid var(--bn-hair); border-radius: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle; font: 500 11px/1 var(--bn-mono); letter-spacing: 0; text-transform: none; color: var(--bn-ink); background: var(--bn-page); }
 .st-bins .bn-tl-branch i { font-style: normal; color: var(--av-cyan); }
-.st-bins .bn-tl-lanelabel.spine .bn-tl-branch { max-width: 116px; padding: 0 6px; font-size: 10px; }
-.st-bins .bn-tl-lanelabel.spine { left: 30px; }
+.st-bins .bn-tl-lanelabel.spine { left: 28px; height: auto; flex-direction: column; align-items: flex-start; justify-content: center; gap: 3px; max-width: calc(var(--tl-left, 200px) - 40px); overflow: hidden; }
+.st-bins .bn-tl-lanelabel.spine .bn-tl-chipwrap { max-width: 100%; min-width: 0; }
+.st-bins .bn-tl-lanelabel.spine .bn-tl-branch { max-width: 100%; }
 .st-bins .bn-tl-beams { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 4; pointer-events: none; overflow: visible; }
 .st-bins .bn-tl-beam { fill: none; stroke: color-mix(in oklch, var(--av-cyan) 70%, transparent); stroke-width: 1.2; }
 .st-bins .bn-tl-beamglow { fill: none; stroke: color-mix(in oklch, var(--av-cyan) 20%, transparent); stroke-width: 7; filter: blur(4px); }
@@ -911,7 +938,7 @@ const TIMELINE_STYLE = `
 .st-bins :is(.bn-bin, .bn-chip).bn-tl-lit { border-color: var(--av-cyan) !important; box-shadow: 0 0 0 4px color-mix(in oklch, var(--av-cyan) 10%, transparent), 0 0 26px color-mix(in oklch, var(--av-cyan) 50%, transparent); }
 .st-bins .bn-chip.bn-tl-lit { background: var(--av-cyan) !important; }
 .st-bins :is(.bn-bin, .bn-chip).bn-tl-after { box-shadow: 0 0 0 1px color-mix(in oklch, var(--av-cyan) calc(var(--tl-after, .5) * 45%), transparent), 0 0 14px color-mix(in oklch, var(--av-cyan) calc(var(--tl-after, .5) * 25%), transparent); }
-.st-bins .bn-tl-card { position: absolute; right: 14px; top: 12px; z-index: 6; box-sizing: border-box; width: calc(var(--tl-card) - 28px); max-height: calc(100% - var(--tl-river, 240px) - 24px); overflow: auto; padding: 16px 18px; display: flex; flex-direction: column; gap: 10px; border: 1px solid var(--bn-border); border-radius: var(--bn-r-lg); background: color-mix(in oklch, var(--bn-surface) 92%, transparent); box-shadow: var(--bn-shadow-2, 0 20px 50px -30px rgba(0,0,0,.6)); color: var(--bn-ink); font-size: 13px; line-height: 1.45; }
+.st-bins .bn-tl-card { position: absolute; right: 0; top: 0; z-index: 6; box-sizing: border-box; width: var(--tl-card); max-height: calc(100% - var(--tl-river, 240px)); overflow: auto; padding: 0 0 12px; display: flex; flex-direction: column; gap: 10px; border: 0; border-left: 1px solid var(--bn-hair); border-radius: 0; background: var(--bn-chrome); box-shadow: none; color: var(--bn-ink); font-size: 12.5px; line-height: 1.45; }
 .st-bins .bn-tl-card[hidden] { display: none; }
 .st-bins .bn-mapwrap.bn-tl-on.bn-tl-sidehid { --tl-card: 0px; --tl-band: 0px; }
 /* The plan on its own canvas: the agents' logs step aside while it is open (Back to the map
@@ -927,7 +954,7 @@ const TIMELINE_STYLE = `
 .st-bins .bn-tl-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; font: 500 10.5px var(--bn-mono); letter-spacing: .06em; color: var(--bn-muted); }
 .st-bins .bn-tl-sha { padding: 1px 6px; border: 1px solid var(--bn-hair); border-radius: 5px; font: 11px var(--bn-mono); color: var(--bn-muted); }
 .st-bins .bn-tl-who { display: flex; align-items: center; gap: 8px; color: var(--bn-muted); }
-.st-bins .bn-tl-sentence { margin: 0; font-size: 17px; line-height: 1.42; letter-spacing: -.01em; color: var(--bn-ink); text-wrap: pretty; }
+.st-bins .bn-tl-sentence { margin: 0; font-size: 13px; line-height: 1.45; letter-spacing: -.01em; color: var(--bn-ink); text-wrap: pretty; }
 .st-bins .bn-tl-muted { margin: 0; font-size: 12px; color: var(--bn-muted); }
 .st-bins .bn-tl-rows { margin: 2px 0 0; padding-top: 10px; border-top: 1px solid var(--bn-hair); display: grid; grid-template-columns: 82px minmax(0, 1fr); gap: 7px 10px; font-size: 12.5px; }
 .st-bins .bn-tl-rows dt { color: var(--bn-muted); }
@@ -936,6 +963,7 @@ const TIMELINE_STYLE = `
 .st-bins .bn-tl-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
 .st-bins .bn-tl-river { position: absolute; left: 0; right: 0; bottom: 0; z-index: 5; border-top: 1px solid var(--bn-hair); background: color-mix(in oklch, var(--bn-page) 94%, transparent); user-select: none; touch-action: none; }
 .st-bins .bn-tl-plot { position: absolute; inset: 0; overflow: hidden; }
+.st-bins .bn-tl-plot::before { content: ''; position: absolute; z-index: 2; left: 0; top: 0; bottom: 0; width: var(--tl-left, 200px); background: color-mix(in oklch, var(--bn-page) 96%, var(--bn-ink)); border-right: 1px solid var(--bn-hair); pointer-events: none; }
 .st-bins .bn-tl-svg { position: absolute; left: 0; top: 0; overflow: visible; }
 .st-bins .bn-tl-grid { stroke: color-mix(in oklch, var(--bn-muted) 14%, transparent); }
 .st-bins .bn-tl-grid.week { stroke: color-mix(in oklch, var(--bn-muted) 26%, transparent); }
@@ -945,13 +973,13 @@ const TIMELINE_STYLE = `
 .st-bins .bn-tl-nowtext, .st-bins .bn-tl-forktext { fill: var(--bn-muted); font: 10px var(--bn-mono); }
 .st-bins .bn-tl-day { position: absolute; top: 8px; transform: translateX(-50%); font: 500 10px var(--bn-mono); letter-spacing: .04em; color: var(--bn-muted); white-space: nowrap; }
 .st-bins .bn-tl-day.month { color: var(--bn-ink); }
-.st-bins .bn-tl-lanelabel { position: absolute; left: 18px; height: 20px; display: flex; align-items: center; gap: 8px; font-size: 11.5px; color: var(--bn-muted); white-space: nowrap; }
+.st-bins .bn-tl-lanelabel { position: absolute; z-index: 3; left: 18px; height: 20px; display: flex; align-items: center; gap: 8px; max-width: calc(var(--tl-left, 200px) - 28px); font-size: 12px; color: var(--bn-muted); white-space: nowrap; }
 .st-bins .bn-tl-lanelabel.spine { color: var(--bn-ink); }
 .st-bins .bn-tl-avatar.you { box-shadow: 0 0 0 2px color-mix(in oklch, var(--av-cyan) 70%, transparent); }
 .st-bins .bn-tl-person { fill: #dfe7f2; stroke: var(--bn-page); stroke-width: 1.5; }
 .st-bins .bn-tl-person.you { stroke: var(--av-cyan); stroke-width: 1.6; }
 .st-bins .bn-tl-initials { fill: #061018; font: 600 7px var(--bn-sans, sans-serif); text-anchor: middle; pointer-events: none; }
-.st-bins .bn-tl-peoplebtn { all: unset; position: absolute; left: 18px; height: 20px; display: flex; align-items: center; gap: 8px; font-size: 11.5px; color: var(--bn-muted); white-space: nowrap; cursor: pointer; }
+.st-bins .bn-tl-peoplebtn { all: unset; position: absolute; z-index: 3; left: 18px; height: 20px; display: flex; align-items: center; gap: 8px; max-width: calc(var(--tl-left, 200px) - 28px); overflow: hidden; font-size: 12px; color: var(--bn-muted); white-space: nowrap; cursor: pointer; }
 .st-bins .bn-tl-peoplebtn:hover, .st-bins .bn-tl-peoplebtn[aria-expanded="true"] { color: var(--bn-ink); }
 .st-bins .bn-tl-peoplebtn:focus-visible { outline: 2px solid var(--bn-focus); outline-offset: 2px; border-radius: 4px; }
 .st-bins .bn-tl-stack { display: inline-flex; }
@@ -966,7 +994,7 @@ const TIMELINE_STYLE = `
 .st-bins .bn-tl-personname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .st-bins .bn-tl-avatar { width: 20px; height: 20px; flex: none; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font: 600 8.5px var(--bn-sans, inherit); color: #061018; background: #dfe7f2; }
 .st-bins .bn-tl-gecko { display: inline-block; flex: none; background-repeat: no-repeat; image-rendering: pixelated; }
-.st-bins .bn-tl-plot > .bn-tl-gecko { position: absolute; z-index: 2; pointer-events: none; transition: left .12s linear; }
+.st-bins .bn-tl-plot > .bn-tl-gecko { position: absolute; z-index: 1; pointer-events: none; transition: left .12s linear; }
 .st-bins .bn-tl-trail { opacity: 1; }
 .st-bins .bn-tl-trail.later { opacity: .35; }
 .st-bins .bn-tl-glow { opacity: .45; filter: blur(3px); }
@@ -985,8 +1013,9 @@ const TIMELINE_STYLE = `
 .st-bins .bn-tl-commit.on .bn-tl-ring { opacity: .9; }
 .st-bins .bn-tl-head { position: absolute; top: 0; bottom: 0; width: 0; z-index: 4; outline: none; }
 .st-bins .bn-tl-head > i { position: absolute; left: -1px; top: 24px; bottom: 6px; width: 2px; background: linear-gradient(180deg, transparent, var(--av-cyan) 18%, color-mix(in oklch, var(--av-cyan) 50%, transparent) 70%, transparent); box-shadow: 0 0 14px color-mix(in oklch, var(--av-cyan) 60%, transparent); }
-.st-bins .bn-tl-tag { position: absolute; top: 3px; transform: translateX(-50%); padding: 3px 8px; border-radius: 6px; font: 500 10.5px var(--bn-mono); white-space: nowrap; color: #061018; background: var(--av-cyan); box-shadow: 0 0 18px color-mix(in oklch, var(--av-cyan) 50%, transparent); }
-.st-bins .bn-tl-head.end .bn-tl-tag { transform: translateX(calc(-100% + 8px)); }
+.st-bins .bn-tl-tag { position: absolute; top: 4px; transform: translateX(calc(-100% - 10px)); padding: 0 9px; height: 22px; display: inline-flex; align-items: center; border-radius: 5px; font: 500 11.5px/1 var(--bn-sans, sans-serif); white-space: nowrap; color: #0d2230; background: #bfe6fb; box-shadow: none; }
+.st-bins .bn-tl-head.end .bn-tl-tag { transform: translateX(calc(-100% - 10px)); }
+.st-bins .bn-tl-head.start .bn-tl-tag { transform: translateX(10px); }
 .st-bins .bn-tl-head:focus-visible .bn-tl-tag { outline: 2px solid var(--bn-focus); outline-offset: 2px; }
 .st-bins .bn-tl-hint { position: absolute; right: 20px; bottom: 4px; max-width: calc(100% - 170px); margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--bn-muted); pointer-events: none; }
 .st-bins .bn-tl-lanelabel.out, .st-bins .bn-tl-plot > .bn-tl-gecko.out { opacity: .3; }
@@ -1003,8 +1032,9 @@ const TIMELINE_STYLE = `
 .st-bins .bn-tl-card.list { gap: 6px; }
 .st-bins .bn-tl-source { margin: -2px 0 4px; font-size: 12px; line-height: 1.45; }
 .st-bins .bn-tl-calm { margin: 0 0 4px; font-size: 13px; color: var(--bn-ink); }
-.st-bins .bn-tl-fhead { position: sticky; top: -16px; z-index: 1; display: flex; align-items: baseline; gap: 10px; margin: -16px -18px 4px; padding: 16px 18px 8px; background: color-mix(in oklch, var(--bn-surface) 96%, transparent); }
-.st-bins .bn-tl-fhead h2 { margin: 0; font-size: 15px; font-weight: 500; color: var(--bn-ink); }
+.st-bins .bn-tl-fhead { position: sticky; top: 0; z-index: 1; display: flex; align-items: baseline; gap: 10px; margin: 0; padding: 14px 16px 10px; border-bottom: 1px solid var(--bn-hair); background: var(--bn-chrome); }
+.st-bins .bn-tl-fhead h2 { margin: 0; font-size: 13px; font-weight: 600; color: var(--bn-ink); }
+.st-bins .bn-tl-card > :not(.bn-tl-fhead) { margin-left: 16px; margin-right: 16px; }
 .st-bins .bn-tl-count { font-size: 12px; color: var(--bn-muted); }
 /* Text buttons in the panel headers: 24 px targets (ui-ux-pro-max web-target-size), an icon
    beside the word, a hover background and a focus ring. */
@@ -1025,7 +1055,7 @@ const TIMELINE_STYLE = `
 .st-bins .bn-tl-rowmore .bn-tl-sha { margin-left: auto; }
 @container (max-width: 760px) {
   .st-bins .bn-mapwrap.bn-tl-on { --tl-card: 0px; --tl-band: calc((100% - var(--tl-river, 240px)) * .45); }
-  .st-bins .bn-tl-card { left: 14px; right: 14px; width: auto; top: auto; bottom: calc(var(--tl-river, 240px) + 8px); height: calc(var(--tl-band) - 16px); max-height: none; }
+  .st-bins .bn-tl-card { left: 0; right: 0; width: auto; top: auto; bottom: var(--tl-river, 240px); height: var(--tl-band); max-height: none; border-left: 0; border-top: 1px solid var(--bn-hair); }
   .st-bins .bn-tl-banner { right: 14px; }
 }
 @container (max-width: 560px) { .st-bins .bn-tl-hint { display: none; } }
