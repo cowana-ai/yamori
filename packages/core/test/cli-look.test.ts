@@ -47,13 +47,12 @@ test('help: commands grouped by what you want to do, with examples, within 80 co
   assert.equal(hasColor(stdout), false, 'piped: plain');
   assert.ok(widest(stdout) <= 80, `a line is ${widest(stdout)} columns`);
   const headings = stdout.split('\n').filter((line) => /^[A-Z]/.test(line));
-  assert.deepEqual(headings.slice(0, 8), [
+  assert.deepEqual(headings.slice(0, 7), [
     `Yamori ${VERSION}`,
     'A plain-language map of your project, for you and your agents.',
     'Usage',
     'Understand your project',
     'Connect your agents',
-    'Local agent',
     'Setup',
     'Global options',
   ]);

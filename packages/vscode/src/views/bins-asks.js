@@ -1,5 +1,5 @@
 'use strict';
-// Yamori asks: the questions from the local agent and a commit's behaviour change, folded into a
+// Yamori asks: a commit's behaviour change, read from the code and put in plain words, folded into a
 // pill in the top bar and dropped over the map's corner.
 //
 // Moved out of bins-view.js as it was: createBinsAsks gets what it uses from the map, and the
@@ -9,10 +9,10 @@ function createBinsAsks({
   agentStill, announce, askBox, askPill, data, el, env, flash, goPath, h, hueOf, nextSeq,
   openPlanView, partOf, plural, send, shell, textNode
 }) {
-  // --- questions from the local agent ---
-  // The local agent asks only after checking a change and finding a likely problem. Each
-  // question flows in word by word when it is new; the oldest drifts back. Click to fly to its place; Yes / Ask my agent /
-  // Dismiss on hover or focus.
+  // --- Yamori asks ---
+  // A commit's change in how the program behaves, when it reaches enough of it. Each question
+  // flows in word by word when it is new; the oldest drifts back. Click to fly to its place; Yes /
+  // Ask my agent / Dismiss on hover or focus.
   const asks = { shown: new Map(), leaving: new Set(), open: false, timer: undefined, primed: false, code: new Set() };
   const askWhere = place => {
     const part = partOf(place?.part), stage = place?.stage ? (data.sys[place.part]?.stages || []).find(item => item.id === place.stage)?.name : undefined;
@@ -119,16 +119,10 @@ function createBinsAsks({
       h('button', { type: 'button', class: 'bn-ask-text', data: { bins: 'askGo', id: question.id }, title: 'Go to the place this question is about' },
         words.map(word => /^\s+$/.test(word) ? textNode(' ') : h('span', { class: 'bn-w', style: '--i:' + (i++) }, word))),
       askWhere(question.place) ? h('span', { class: 'bn-ask-where' }, askWhere(question.place)) : undefined,
-      // A suggested stage move (a new step, placed by the local model): only you move it.
-      question.kind === 'stage-move' && question.facts ? h('span', { class: 'bn-ask-where' }, question.facts) : undefined,
-      question.kind === 'stage-move'
-        ? h('div', { class: 'bn-ask-acts' },
-          h('button', { type: 'button', data: { bins: 'question', id: question.id, action: 'yes' }, title: 'Move the step to that stage' }, 'Move it'),
-          h('button', { type: 'button', data: { bins: 'question', id: question.id, action: 'dismiss' }, title: 'Leave it where it is' }, 'Keep it here'))
-        : h('div', { class: 'bn-ask-acts' },
-          h('button', { type: 'button', data: { bins: 'question', id: question.id, action: 'yes' }, title: 'It is intended' }, 'Yes, intended'),
-          h('button', { type: 'button', data: { bins: 'question', id: question.id, action: 'ask' }, title: 'Type this question into your agent’s prompt' }, 'Ask my agent'),
-          h('button', { type: 'button', data: { bins: 'question', id: question.id, action: 'dismiss' } }, 'Dismiss')));
+      h('div', { class: 'bn-ask-acts' },
+        h('button', { type: 'button', data: { bins: 'question', id: question.id, action: 'yes' }, title: 'It is intended' }, 'Yes, intended'),
+        h('button', { type: 'button', data: { bins: 'question', id: question.id, action: 'ask' }, title: 'Type this question into your agent’s prompt' }, 'Ask my agent'),
+        h('button', { type: 'button', data: { bins: 'question', id: question.id, action: 'dismiss' } }, 'Dismiss')));
     const hue = question.place?.part !== undefined ? hueOf(question.place.part) : undefined;
     if (hue !== undefined) card.style.setProperty?.('--hue', String(hue));
     return card;
@@ -183,8 +177,7 @@ function createBinsAsks({
   function settleAsk(id, action, card) {
     asks.leaving.add(id);
     send('watchQuestion', { id, action });
-    const move = (shell().questions || []).find(item => item.id === id)?.kind === 'stage-move';
-    announce(action === 'ask' ? 'Sent to your agent' : move ? (action === 'yes' ? 'Moved' : 'Kept where it is') : action === 'yes' ? 'Noted' : 'Dismissed');
+    announce(action === 'ask' ? 'Sent to your agent' : action === 'yes' ? 'Noted' : 'Dismissed');
     if (card && !agentStill()) { card.classList.add('leaving'); setTimeout(drawAsks, 340); } else drawAsks();
   }
   async function goAsk(id) {

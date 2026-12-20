@@ -14,24 +14,15 @@ import * as system from './system.ts';
 import { createStageScheduler, timing } from './scheduler.ts';
 import { learningTrail, recordLearning } from './learning.ts';
 import { highlightBrief, highlightTask } from './path-highlights.ts';
-import { runSinglePrompt } from '../ai/local-agent.ts';
-import { chatFor } from '../watch/queue.ts';
 import { inputPaths } from './input-paths.ts';
 import * as mapApi from './map-api.ts';
 import { inspectJavaScriptStep, inspectPythonStep } from './step-logic.ts';
-import { trustSummary, watcherState } from '../watch/trust.ts';
-import { catalogModel, formatBytes, installedModel, MODELS } from '../watch/models.ts';
-import { AgentRuntime, inspectLocalAgent, watchSettings } from '../watch/service.ts';
-import { powerGate } from '../watch/gates.ts';
-import { WatchStore } from '../watch/store.ts';
-import { changeWords, Questions } from '../watch/questions.ts';
+import { digestOf, TouchedStore, trustSummary } from './staleness.ts';
+import { Questions } from './questions.ts';
 import { BEHAVIOUR_LIMITS } from './behaviour.ts';
 import { askAboutCommits, codeFile, MIN_KEY } from './behaviour-commits.ts';
 import { behaviourWords, WordsStore, wordsKey } from './behaviour-words.ts';
-import { answerMove } from './drafted.ts';
-import { syncUpgrades } from '../watch/drafts.ts';
 import { cleanPseudocodeSettings, writeProjectConfig, readProjectConfig } from '../config/user-config.ts';
-import { readGlobalConfig, writeGlobalConfig } from '../config/global-config.ts';
 import * as review from './review.ts';
 import { Vault, vaultRoot, allowedNotesDir } from './vault.ts';
 import * as steer from './steer.ts';
@@ -280,28 +271,13 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
       ...(mapped ? {} : { estimate: estimateFor(item) }), ...(db ? { activity: { total: activity(db, { limit: 0 }).total } } : {}) };
   }
   // The bins you dragged (yamori.map.bins): layouts.bins, 'container>bin' → place.
-  // The local agent's records (yamori.watcher), read through a connection of the
-  // controller's own; only while a watcher is on.
-  const watchStoreFor = (item: any, db: any) => { if (!db || !watcherState(db).on) return undefined; try { return item.watchStore ||= new WatchStore(item.root); } catch { return undefined; } };
-  // A step with no current card from the main agent shows its local draft, labelled.
-  const draftFor = (item: any, db: any, payload: any) => {
-    const store = watchStoreFor(item, db);
-    if (!store || payload.current && payload.sections?.length) return {};
-    const draft = store.draft(payload.file, payload.symbol);
-    if (!draft || draft.origin !== 'local-draft') return {};
-    return { draft: { card: draft.card, stale: draft.stale, origin: draft.origin, at: draft.at, lines: [draft.start_line, draft.end_line] } };
-  };
-  // The local agent's trust marks (yamori.watcher): only while a watcher is on.
-  const questionsFor = (item: any, db: any) => { const store = watchStoreFor(item, db); return store ? (item.questions ||= new Questions(store.db)) : undefined; };
-  // The watcher's state and trust while the local agent watches; Yamori asks always (a commit's behaviour
-  // questions need no local agent).
+  // The map's trust marks (staleness.ts): which mapped files changed since the map read them,
+  // and when. Yamori asks: a commit's behaviour change (behaviour-commits.ts).
   const watchShell = (item: any, db: any) => {
     try {
       if (!db) return {};
-      const state = watcherState(db);
-      const questions = state.on ? questionsFor(item, db) : item.questions;
-      const open = questions ? questions.open().map((row: any) => ({ id: row.id, kind: row.kind, text: row.text, place: row.place, phrased: row.phrased, ...(row.kind === 'stage-move' && row.facts ? { facts: row.facts } : {}), ...(row.detail ? { detail: questionDetail(db, row, item) } : {}) })) : undefined;
-      return { ...(state.on ? { watcher: { mode: state.mode || 'lite' }, trust: trustSummary(db) } : {}), ...(open && (state.on || open.length) ? { questions: open } : {}) };
+      const open = asksStore(item)?.open().map((row: any) => ({ id: row.id, kind: row.kind, text: row.text, place: row.place, phrased: row.phrased, ...(row.detail ? { detail: questionDetail(db, row, item) } : {}) }));
+      return { trust: trustSummary(db), ...(open?.length ? { questions: open } : {}) };
     } catch { return {}; }
   };
   // A question's facts in the map's words: the part and stage of the changed function, of
@@ -314,7 +290,7 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
       if (!at) return undefined;
       return [db.workflow(at.part)?.name || at.part, db.stage(at.part, at.stage)?.name || at.stage].join(' › ');
     };
-    const { change, origin, concern, behaviour } = row.detail || {};
+    const { change, origin, behaviour } = row.detail || {};
     // A commit's behaviour changes, with the casual words once written (behaviour-words.ts).
     let words: any;
     if (behaviour && item) try { words = new WordsStore(item.root).get(wordsKey(behaviour, origin)); } catch { words = undefined; }
@@ -322,7 +298,6 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
       ...(origin ? { origin } : {}),
       ...(behaviour ? { behaviour, ...(words ? { words } : {}) } : {}),
       ...(change ? { change: { ...change, where: named(change.file, 0, String(change.fn || '').replace(/\(\)$/, '')), callers: (change.callers || []).slice(0, 4).map((caller: string) => { const [file, name = ''] = String(caller).split('#'); return { file, name, where: named(file, 0, name) }; }) } } : {}),
-      ...(concern ? { concern: { ...concern, where: named(concern.evidence?.path, concern.evidence?.line) } } : {}),
     };
   }
   const binsLayout = (item: any) => { try { return layoutsFor(item).bins || {}; } catch { return {}; } };
@@ -471,46 +446,7 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
       const pseudocode = cleanPseudocodeSettings(save.value);
       if (!pseudocode) throw new Error('Choose a provider and enter a valid model ID.');
       writeProjectConfig(item.root, { pseudocode });
-    } else if (save?.scope === 'local') {
-      const old = readGlobalConfig(map.localAgentConfigFile).localAgent;
-      const { model, enabled } = save.value || {};
-      if (typeof enabled !== 'boolean' || typeof model !== 'string' || (!catalogModel(model) && old?.model !== model))
-        throw new Error('Choose an available local model setting.');
-      if (old?.model !== model || old.enabled !== enabled)
-        writeGlobalConfig({ localAgent: { ...old, model, enabled } }, map.localAgentConfigFile);
     } else throw new Error('This agent setting is unavailable.');
-  }
-
-  // Where the project's local agent runs: 'here' (this host's own), or the kind of host that
-  // holds it (another editor window, the browser map).
-  function runsWhere(item: any, active: { holder?: string; id?: string }) {
-    if (active.id && map.localAgentLease?.(item.entry) === active.id) return 'here';
-    return active.holder || 'editor';
-  }
-
-  async function connectionsStatus(item: any, db: any, graph: any) {
-    if (!db || db.readOnly || !graph?.files) return undefined;
-    const index: Connections = item.connections ||= new Connections(db.db, item.indexer ||= new project.Indexer());
-    const active = watcherState(db);
-    const defaults = watchSettings(readGlobalConfig(map.localAgentConfigFile).localAgent);
-    const configured = map.nativeWatchSettings?.() || defaults;
-    const mode = active.on ? (active.mode === 'lite' ? 'lite' : 'active')
-      : !trusted() ? 'restricted' : !configured.enabled ? 'off' : map.editorWatcherOnly ? 'preview' : 'inactive';
-    // Who runs it: this host (here), or another one (another editor window, the browser map).
-    // One works per project (watch/lease.ts).
-    const where = active.on ? runsWhere(item, active) : undefined;
-    let activity;
-    if (mode === 'active') {
-      try {
-        const row = db.get("SELECT value FROM watch_state WHERE key = 'connection_activity'");
-        const phase = row && JSON.parse(row.value);
-        if (phase && ['queued', 'working', 'deferred', 'done', 'skipped'].includes(phase.state) && Number.isFinite(phase.at)
-          && Date.now() - phase.at < 5 * 60_000) activity = { state: phase.state, reason: phase.reason, file: path.posix.basename(String(phase.file || '')) };
-      } catch { /* A watcher may not have started a connection job yet. */ }
-    }
-    // What power holds the local agent for (Low Power Mode, a low battery), in plain words.
-    const power = await powerGate().catch(() => undefined);
-    return { ...index.progress(graph), mode, activity, ...(power?.detail ? { powerWait: power.detail } : {}), ...(where ? { where } : {}) };
   }
 
   async function agentStatus(item: any, fresh: boolean) {
@@ -521,37 +457,18 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
       const quick = useQuickWalkthrough(profile) ? await walkthroughConnection('cheap', profile, true).catch(() => undefined) : undefined;
       return { provider: main.provider, main: main.model || undefined, quick: quick?.model || undefined, fast: !!quick };
     };
-    const localStatus = async () => {
-      const defaults = watchSettings(readGlobalConfig(map.localAgentConfigFile).localAgent);
-      const configured = map.nativeWatchSettings?.() || defaults;
-      const { runtime, gate } = await inspectLocalAgent({ ...configured, home: map.localAgentHome });
-      const db = map.editorWatcherOnly ? undefined : dbFor(item, false);
-      const active = db ? watcherState(db) : { on: false };
-      // On elsewhere counts too: the browser map may run it while this editor's setting is off.
-      const mode = map.editorWatcherOnly ? (!trusted() ? 'restricted' : !configured.enabled ? 'off' : 'editor')
-        : active.on ? 'on' : !trusted() ? 'restricted' : !configured.enabled ? 'off' : 'inactive';
-      const where = active.on ? runsWhere(item, active) : undefined;
-      const models = Object.values(MODELS).map(model => ({
-        id: model.id, label: model.label, size: formatBytes(model.bytes), installed: !!installedModel(model.id, map.localAgentHome),
-      }));
-      return { mode, ...(where ? { where } : {}), model: runtime.catalog?.label || runtime.model || catalogModel(configured.model)?.label || configured.model,
-        runtime: runtime.kind, gate, models, defaults: { model: defaults.model, enabled: defaults.enabled },
-        editorOverride: configured.model !== defaults.model || configured.enabled !== defaults.enabled };
-    };
-    const [pseudocode, local, providers, connections] = await Promise.all([
+    const [pseudocode, providers] = await Promise.all([
       describeConnection(),
-      localStatus().catch(() => undefined),
       Promise.all(Object.entries(engine.PROVIDERS).map(async ([id, label]) => {
         const status = await engine.providerStatus(id, map.agentProviderPath?.(id) || '', { fresh }).catch(() => undefined);
         const state = !status ? 'unknown' : !status.installed ? 'missing' : status.signedIn === true ? 'ready'
           : status.signedIn === false ? 'signedOut' : 'unknown';
         return { id, label, state };
       })),
-      connectionsStatus(item, dbFor(item, false), item.entry.graph).catch(() => undefined),
     ]);
     // Yamori asks: how many functions must run a change before it is asked about (behaviour.ts).
     const asksMin = Number(dbFor(item, false)?.meta(MIN_KEY)) || BEHAVIOUR_LIMITS.functions;
-    return { pseudocode, profile, providers, local, connections, asks: { min: asksMin }, editable: trusted() };
+    return { pseudocode, profile, providers, asks: { min: asksMin }, editable: trusted() };
   }
   // The notes only preview files that were matched to a verified relationship in this map.
   const assetPath = (file: unknown): file is string => typeof file === 'string' && file.length <= 520 &&
@@ -586,7 +503,6 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
         return;
       }
       const db = dbFor(item, false), graph = item.entry.graph || { files: {} };
-      if (kind === 'connectionsStatus') { reply({ progress: await connectionsStatus(item, db, graph) }); return; }
       if (!db) { reply({ part: undefined, parts: [], stages: [], rev: 0 }); return; }
       const part = typeof value.part === 'string' && db.workflow(value.part) ? value.part : item.workflowId;
       const linksFor = async (id: any) => { await callLinks(item, id).catch(() => {}); return item.callLinks?.[id] || {}; };
@@ -611,7 +527,7 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
           const payload = part && mapApi.stepPayload(db, graph, item.entry.explanations, part, stage, position, links, textOf);
           const logic = bins() && payload ? await stepLogic(item, payload, links, textOf) : undefined;
           const references = bins() && payload ? [...new Set(mapApi.functionReferences(graph, payload, links).map(ref => ref.name))] : undefined;
-          reply(payload ? { ...payload, ...draftFor(item, db, payload), ...(logic ? { logic } : {}), ...(references ? { references } : {}) } : { part, stage, position, missing: true, rev: db.rev() }); return;
+          reply(payload ? { ...payload, ...(logic ? { logic } : {}), ...(references ? { references } : {}) } : { part, stage, position, missing: true, rev: db.rev() }); return;
         }
         case 'describeStep':
           if (bins()) await describeWalkthrough(item, value);
@@ -698,9 +614,6 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
           } else {
             await connections.describeCalls(graph, related, textOf);
             reply({ status: 'found', related });
-            const links = related.filter(link => link.kind !== 'import');
-            const preferred = links.find(link => link.id === value.prefer) || links[0];
-            if (preferred && !preferred.annotation?.story && trusted()) map.focusCanvasConnection?.(item.entry, preferred);
           }
           return;
         }
@@ -756,7 +669,7 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
           if (cached) { reply({ status: 'written', id: row.id, words: cached }); return; }
           if (!trusted()) { reply({ status: 'untrusted', id: row.id }); return; }
           item.wordsRuns ||= new Map();
-          const run = item.wordsRuns.get(row.id) || behaviourWords({ root: item.root, behaviour, ...(row.detail?.origin ? { origin: row.detail.origin } : {}), ask: cheapAsk }).finally(() => item.wordsRuns.delete(row.id));
+          const run = item.wordsRuns.get(row.id) || behaviourWords({ root: item.root, behaviour, ...(row.detail?.origin ? { origin: row.detail.origin } : {}), ask: cheapAskFor(item, { word: 'Drafting', label: 'Words for Yamori asks', places: placeOf(row.place?.part, row.place?.stage) }) }).finally(() => item.wordsRuns.delete(row.id));
           item.wordsRuns.set(row.id, run);
           const words = await run;
           reply(words ? { status: 'written', id: row.id, words } : { status: 'failed', id: row.id });
@@ -843,15 +756,14 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
           try {
             requireTrust('summarize decisions');
             if (!part || (stage && !db.stage(part, stage)) || value.rev !== rev) throw new Error('The map changed. Open this stage again.');
-            const settings = map.nativeWatchSettings?.() || watchSettings(readGlobalConfig(map.localAgentConfigFile).localAgent);
-            if (!settings.enabled) throw new Error('Yamori is turned off in Agent settings.');
             const paths = inputPaths(graph, db.steps(part), db.workflow(part)?.folder);
             if (value.stamp && value.stamp !== engine.hash(JSON.stringify(paths))) throw new Error('The indexed paths changed. Reopen the map to load them.');
             const understood = new Set(learningTrail(db).visits.filter(v => v.part === part && v.understood)
               .map(v => JSON.stringify([v.stage, v.file, v.symbol])));
             const { choices, signature } = highlightBrief(paths, stage, understood);
             const cacheKey = 'pathHighlights:' + JSON.stringify([part, stage]);
-            const profile = JSON.stringify([settings.model, settings.endpoint]);
+            // Written by the map's AI CLI (its quick model): one answer per version of these paths.
+            const profile = 'cli';
             let cached;
             try { cached = JSON.parse(db.meta(cacheKey) || 'null'); } catch { /* Recreate an unreadable cache. */ }
             if (cached?.signature === signature && cached.profile === profile) { respond(cached.result); return; }
@@ -859,20 +771,13 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
             if (item.highlightWork) throw new Error('Yamori is summarizing another view. Try again in a moment.');
             const work = item.highlightWork = new AbortController();
             try {
-              const shared = map.decisionRuntime?.(item.entry);
-              if (!shared && (!item.highlightRuntime || item.highlightProfile !== profile)) {
-                item.highlightRuntime?.stop();
-                item.highlightProfile = profile;
-                item.highlightRuntime = new AgentRuntime(settings, { home: map.localAgentHome });
-              }
-              const acquired = await (shared || item.highlightRuntime).acquire('summary');
-              if (acquired.kind === 'lite') throw new Error(acquired.reason);
-              if (acquired.kind === 'deferred') { respond({ error: 'Summary paused · ' + acquired.gate.detail, retryAt: Date.now() + 120000 }); return; }
-              const reviewed = acquired.compact ? choices.slice(0, 6) : choices;
-              const { value: picks } = await runSinglePrompt({ task: highlightTask(reviewed),
-                chat: chatFor(acquired.runtime, acquired.url), signal: work.signal, timeoutMs: acquired.compact ? 150000 : 90000 }).finally(() => acquired.release?.());
+              const reviewed = choices.slice(0, 12);
+              const task = highlightTask(reviewed);
+              // One wording call at a time with the others (serial.ts); Yamori's gecko works on the stage.
+              const raw = await cheapAskFor(item, { word: 'Reading', label: 'Picking out the decisions here', places: stage ? [{ part, stage, position: -1, symbol: '' }] : [] })(`${task.system}\n\n${task.user}`, task.schema);
+              const picks = task.accept(JSON.parse(raw));
               if (work.signal.aborted || db.rev() !== rev || item.entry.graph !== graph) throw new Error('The map changed during the summary. Try again.');
-              const result = { picks, reviewed: reviewed.length, model: acquired.runtime.catalog?.label || acquired.runtime.model };
+              const result = { picks, reviewed: reviewed.length };
               if (!db.readOnly) db.setMeta(cacheKey, JSON.stringify({ signature, profile, result }));
               respond(result);
             } finally { item.highlightWork = undefined; }
@@ -926,7 +831,7 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
           const focus = typeof value.focusPart === 'string' && typeof value.focusStage === 'string' ? { part: value.focusPart, stage: value.focusStage } : undefined;
           const flow = q.trim() ? flowFor(q, { db, wiring: await wiringFor(item, db, graph), ...(focus ? { focus } : {}) }) : undefined;
           if (!flow) { reply({ q, status: 'none' }); return; }
-          const story = await pathStory({ root: item.root, flow, ...(trusted() ? { ask: cheapAsk } : {}) });
+          const story = await pathStory({ root: item.root, flow, ...(trusted() ? { ask: cheapAskFor(item, { word: 'Drafting', label: 'The path in plain words', places: placeOf(flow.hops[0]?.part, flow.hops[0]?.stage) }) } : {}) });
           reply({ q, ...(story ? { status: 'written', story } : { status: trusted() ? 'failed' : 'untrusted' }) });
           return;
         }
@@ -964,7 +869,7 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
         case 'processStory': {
           const found = await processOf(item, db, graph, value);
           if (!found || found.size < 3) { reply({ status: 'none' }); return; }
-          const story = await processStory({ root: item.root, process: found, ...(trusted() ? { ask: cheapAsk } : {}) });
+          const story = await processStory({ root: item.root, process: found, ...(trusted() ? { ask: cheapAskFor(item, { word: 'Drafting', label: 'How it works, in plain words', places: placeOf(found.part, found.stage) }) } : {}) });
           reply(story ? { status: 'written', story } : { status: trusted() ? 'failed' : 'untrusted' });
           return;
         }
@@ -999,7 +904,7 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
             instructions: card.pieceList.map(piece => piece.text).join('\n\n'),
           };
           if (!input.instructions.trim()) { reply({ id, status: 'none' }); return; }
-          const meaning = await answerMeaning({ root: item.root, input, ...(trusted() ? { ask: cheapAsk } : {}) });
+          const meaning = await answerMeaning({ root: item.root, input, ...(trusted() ? { ask: cheapAskFor(item, { word: 'Reading', label: 'What this AI call sends back', places: placeOf(card.part, card.stage) }) } : {}) });
           reply({ id, ...(meaning ? { status: 'written', ...meaning } : { status: trusted() ? 'failed' : 'untrusted' }) });
           return;
         }
@@ -1009,7 +914,7 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
           const files = () => { if (!item.wiringFiles || Date.now() - item.wiringFiles.at > 5000) item.wiringFiles = { at: Date.now(), files: listProjectFiles(item.root, { skip: [...EXCLUDED_DIRS, PROJECT_DIR] }) }; return item.wiringFiles.files; };
           const card = aiCallCard({ db, wiring, id, readText: (file: string) => textOf(item, file), defsOf: (file: string) => graph?.files?.[file]?.defs || [], root: item.root, files });
           if (!card?.pieceList.length) { reply({ id, status: 'none' }); return; }
-          const points = await aiSummary({ root: item.root, card, ...(trusted() ? { ask: cheapAsk } : {}) });
+          const points = await aiSummary({ root: item.root, card, ...(trusted() ? { ask: cheapAskFor(item, { word: 'Reading', label: 'What this AI call is told', places: placeOf(card.part, card.stage) }) } : {}) });
           reply({ id, ...(points ? { status: 'written', points } : { status: trusted() ? 'failed' : 'untrusted' }) });
           return;
         }
@@ -1184,6 +1089,10 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
       if (text === undefined || stages.contentHash(text) !== record.hash) continue;
       stages.fileChanged(db, file, record.hash, stages.codeOf(record, text));
     }
+    // Trust marks: files changed while Yamori was closed are stamped; stamps the map has caught
+    // up with since (it read that version, or the file went back) settle.
+    const stamped = touchedFor(item)?.db.prepare('SELECT file FROM watch_touched LIMIT 3000').all().map((row: any) => String(row.file)) || [];
+    if (stampFiles(item, db, new Set([...files, ...stamped]))) db.bumpRev();
   }
   // The map made true to the code with no model call (stages/reconcile.ts): steps follow
   // their functions within and across files, gone files leave, and functions a mapped step
@@ -1254,10 +1163,25 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
       } catch { /* No watch: the menu still shows the branch checked out when it opens. */ }
     }).catch(() => {});
   }
-  // The questions of Yamori asks, with or without the local agent on (behaviour asks need no model of
-  // the local agent's).
+  // The questions of Yamori asks (behaviour asks need no model to be found), and the map's trust
+  // stamps, in .yamori/yamori.db through one connection of the controller's own.
+  function touchedFor(item: any): TouchedStore | undefined {
+    try { return item.touched ||= new TouchedStore(item.root); } catch { return undefined; }
+  }
   function asksStore(item: any): Questions | undefined {
-    try { return item.questions ||= new Questions((item.watchStore ||= new WatchStore(item.root)).db); } catch { return undefined; }
+    try { const store = touchedFor(item); return store ? (item.questions ||= new Questions(store.db)) : undefined; } catch { return undefined; }
+  }
+  // A mapped file seen now (a save, or the map opening): its trust stamp follows (staleness.ts).
+  function stampFiles(item: any, db: any, files: Iterable<string>) {
+    if (!db || db.readOnly) return false;
+    const store = touchedFor(item);
+    if (!store) return false;
+    let moved = false;
+    for (const file of files) {
+      const mapped = (db.all('SELECT hash FROM files WHERE path = ?', file) as { hash: string }[]).map(row => row.hash);
+      if (store.see(file, digestOf(item.root, file), mapped)) moved = true;
+    }
+    return moved;
   }
   // Commits with an important change in how the program behaves (many functions run it, or more than
   // one part) become questions in Yamori asks (behaviour.ts, behaviour-commits.ts): read from the code
@@ -1463,8 +1387,23 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
     return [...found];
   }
   // The map's own AI CLI, the cheap model: the raw answer. Its wording calls (process names and
-  // stories, AI summaries, what an answer means, Yamori asks words) go one at a time (serial.ts).
-  const cheapAsk = (prompt: string, schema: any) => wording(async () => (await (await request('cheap')).request({ prompt, schema })).raw);
+  // stories, AI summaries, what an answer means, Yamori asks words, the decisions on a stage) go
+  // one at a time (serial.ts). While one runs, Yamori's own gecko works on its bin (map/activity):
+  // it walks there, then glows when the words are in.
+  const placeOf = (part?: string, stage?: string) => part ? [{ part, stage: stage || '', position: -1, symbol: '' }] : [];
+  function yamoriWorking(item: any, activity: any) {
+    if (!bins() || !item?.host || item.closed) return;
+    void item.host.postMessage({ type: 'map/activity', req: 0, activity: { kind: 'wording', attempt: 1, steps: [], ...activity } });
+  }
+  function cheapAskFor(item: any, about: { word?: string; label: string; places?: any[] }) {
+    const where = (about.places || []).map((place: any) => [dbFor(item, false)?.workflow(place.part)?.name || place.part, place.stage ? dbFor(item, false)?.stage(place.part, place.stage)?.name : ''].filter(Boolean).join(' › ')).find(Boolean) || '';
+    return (prompt: string, schema: any) => wording(async () => {
+      const job = { where, target: about.label, places: about.places || [] };
+      yamoriWorking(item, { ...job, state: 'working', word: about.word || 'Thinking' });
+      try { return (await (await request('cheap')).request({ prompt, schema })).raw; }
+      finally { yamoriWorking(item, { ...job, state: 'done', word: 'Done' }); }
+    });
+  }
   // The processes a person uses the project for (processes.ts): named by the cheap model once
   // per shape of the project, in the background and only in a trusted folder; until then, and
   // with no AI CLI, none. A failed try waits ten minutes before the next.
@@ -1476,7 +1415,7 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
     const tried = item.processesTried;
     if (!state.list && !item.processesRun && trusted() && (tried?.hash !== state.hash || Date.now() - tried.at > 600_000)) {
       item.processesTried = { hash: state.hash, at: Date.now() };
-      item.processesRun = projectProcesses({ root: item.root, db, wiring, ask: cheapAsk })
+      item.processesRun = projectProcesses({ root: item.root, db, wiring, ask: cheapAskFor(item, { word: 'Thinking', label: 'Naming the processes' }) })
         .then((list) => { if (list && item.processes?.hash === state.hash) state.list = list; })
         .catch(() => undefined)
         .finally(() => { item.processesRun = undefined; });
@@ -1960,9 +1899,6 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
       case 'steerCancel': if (!item.steerWriting) { item.steerController?.abort(); item.steer = undefined; } break;
       case 'steerDiff': { const file = item.steer?.preview?.files.find((entry: any) => entry.file === message.file); if (file) await map.openProposed(item.entry, file.file, file.after, item.steer.preview.summary); break; }
       case 'handToAgent': handToAgent(item, message.intent, message.targets); break;
-      // A question from the local agent: yes (intended), ask (typed into your agent's
-      // prompt with what Yamori noticed), or dismiss. A suggested stage move: yes moves the
-      // step (if it is still as it was), dismiss keeps it where it is.
       // Yamori asks: ask about a change when at least this many functions run it (new commits).
       case 'asksMin': {
         const value = Math.round(Number(message.value));
@@ -1973,25 +1909,18 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
       case 'watchQuestion': {
         const questions = asksStore(item);
         const action = message.action;
+        // A question in Yamori asks: yes (intended), ask (typed into your agent's prompt with
+        // the commit and its words), or dismiss.
         if (!questions || !['yes', 'ask', 'dismiss'].includes(action)) break;
-        const move = questions.get(Number(message.id))?.kind === 'stage-move';
-        if (move && action === 'ask') break;
         const row = questions.settle(Number(message.id), action);
         if (!row) break;
-        if (move) answerMove(db(), row.place, action);
         db().bumpRev();
-        if (action === 'ask' && row.kind === 'behaviour') {
+        if (action === 'ask') {
           // A commit's behaviour change: its words (else the plain sentence), and the commit.
           const { origin, behaviour } = row.detail || {};
           const said = behaviour ? new WordsStore(item.root).get(wordsKey(behaviour, origin)) : undefined;
           const from = origin?.commit ? `Commit ${String(origin.commit).slice(0, 7)}${origin.subject ? ` ("${origin.subject}")` : ''}${origin.author && !origin.mine ? ` by ${origin.author}` : ''}: ` : '';
           await map.openAgentSession?.(item.entry, { prefill: (from + [said?.message || row.text, said?.question].filter(Boolean).join(' ')).slice(0, 600) })?.catch(() => {});
-        } else if (action === 'ask') {
-          // What you ask your agent: the question, the change's facts and where it came from.
-          const { change, origin } = row.detail || {};
-          const from = origin?.commit ? ` in commit ${String(origin.commit).slice(0, 7)}${origin.subject ? ` ("${origin.subject}")` : ''}` : '';
-          const noticed = change ? `${change.fn} changed${from}: ${changeWords(change) || 'its code changed'}.` : '';
-          await map.openAgentSession?.(item.entry, { prefill: [row.text, noticed, `The local model's reason: ${row.facts}`].filter(Boolean).join(' ').slice(0, 600) })?.catch(() => {});
         }
         break;
       }
@@ -2182,6 +2111,8 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
     const affected = new Set();
     // Only stages whose own steps' code changed (the rest of the file can change freely).
     for (const file of files) for (const stage of stages.fileChanged(db, file, entry.graph.files[file]?.hash || 'removed', stages.codeOf(entry.graph.files[file], textOf(item, file)))) affected.add(stage.workflow_id);
+    // The trust marks: when each mapped file changed since the map read it (staleness.ts).
+    try { if (stampFiles(item, db, files)) db.bumpRev(); } catch { /* Marks follow on the next save. */ }
     if (signal.aborted) return;
     sync(item);
     post(item);
@@ -2401,18 +2332,6 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
       item.planSig = sig;
       try { postShell(item); } catch { /* Shown on the next post. */ }
     },
-    // The local agent's activity (docs/specs/local-agent §6): what it is doing, placed on
-    // the bins it touches; ephemeral, never stored. Quiet ends it.
-    activity(entry: any, activity: any) {
-      const item = projects.get(entry.root.toString());
-      if (!bins() || !item?.host || item.closed || !activity || typeof activity !== 'object') return;
-      let places: any[] = [];
-      try {
-        if (activity.place?.part && activity.place?.stage) places = [{ part: String(activity.place.part), stage: String(activity.place.stage), position: -1, symbol: '' }];
-        else { const db = activity.file ? dbFor(item, false) : undefined; if (db) places = mapApi.placesFor(db, String(activity.file), Number(activity.line) || 0, Number(activity.end) || Number(activity.line) || 0); }
-      } catch { /* Marks are a nicety. */ }
-      void item.host.postMessage({ type: 'map/activity', req: 0, activity: { ...activity, steps: Array.isArray(activity.steps) ? activity.steps.slice(-8).map((step: any) => String(step).slice(0, 160)) : [], places } });
-    },
     // Past sessions (agentwatch/link.ts): a search's hits, reading progress, the sessions at a
     // place, a commit's session.
     sessionsPost(entry: any, type: string, payload: any) {
@@ -2480,8 +2399,6 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
     },
     explained(entry: any, file: any) {
       const item = projects.get(entry.root.toString());
-      // A main-agent card landed: local drafts it covers lose the label for good.
-      try { const store = item && watchStoreFor(item, item.db); if (store && typeof file === 'string' && syncUpgrades(store, item.entry.graph, item.entry.explanations, file).length) item.db.bumpRev(); } catch { /* Labels follow on the next look. */ }
       if (bins() && item?.host && typeof file === 'string') void item.host.postMessage({ type: 'map/explained', req: 0, file });
     },
     // A yamori.map setting changed (bins, layered): post every open panel again.
@@ -2490,7 +2407,7 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
     settingsChanged() { for (const item of projects.values()) { try { if (item.vault) { vaultFor(item); post(item); } } catch { /* Shown on the next post. */ } } },
     // An agent finished a run (MCP `done`): summarize once, now.
     agentDone(entry: any) { agentFinished(projectFor(entry)); },
-    dispose() { for (const item of projects.values()) { item.closed = true; item.highlightWork?.abort(); item.highlightRuntime?.stop(); try { item.headWatch?.close(); } catch { /* Closing anyway. */ } try { item.watchStore?.close(); } catch { /* Closing anyway. */ } item.scheduler.dispose(); item.steerController?.abort(); for (const writing of item.walkthroughs?.values() || []) writing.abort(); item.doneWatch?.dispose(); item.vaultWatch?.dispose(); clearTimeout(item.vaultTimer); if (item.db) closeStageDb(item.db.file); } projects.clear(); }
+    dispose() { for (const item of projects.values()) { item.closed = true; item.highlightWork?.abort(); try { item.headWatch?.close(); } catch { /* Closing anyway. */ } try { item.touched?.close(); } catch { /* Closing anyway. */ } item.scheduler.dispose(); item.steerController?.abort(); for (const writing of item.walkthroughs?.values() || []) writing.abort(); item.doneWatch?.dispose(); item.vaultWatch?.dispose(); clearTimeout(item.vaultTimer); if (item.db) closeStageDb(item.db.file); } projects.clear(); }
   };
 }
 

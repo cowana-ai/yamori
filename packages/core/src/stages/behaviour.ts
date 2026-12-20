@@ -5,9 +5,9 @@
 // functions in two other parts run. Yamori asks words them for a person who does not read code (behaviour-words.ts).
 // Nothing here names a project.
 import crypto from 'node:crypto';
-import { describeChange } from '../watch/diff.ts';
-import { type ChangeFacts, changeFacts } from '../watch/questions.ts';
-import { symbolChanges } from '../watch/trust.ts';
+import { describeChange } from './diff.ts';
+import { type ChangeFacts, changeFacts } from './questions.ts';
+import { symbolChanges } from './staleness.ts';
 import type { Source } from './lineage.ts';
 import { type DecisionKind, decisionsIn, type FnLogic } from './logic.ts';
 import type { Wiring } from './wiring.ts';

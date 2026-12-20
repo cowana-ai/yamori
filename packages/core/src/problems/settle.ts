@@ -15,8 +15,6 @@ import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { AgentTask } from '../ai/local-agent.ts';
-import { SYSTEM_RULES } from '../ai/local-agent.ts';
 import { repoId } from '../history/capture.ts';
 import type { Problem } from './detect.ts';
 
@@ -208,11 +206,24 @@ export const SETTLE_SCHEMA = {
   },
 } as const;
 
+// The rules the model gets before the question.
+const SETTLE_RULES = [
+  'You are a read-only helper inside Yamori.',
+  'You never write source, tests or files. You only answer with JSON.',
+  'If you are not sure, answer "unsure" rather than guessing.',
+  'End with exactly one JSON object that matches the schema, and nothing else.',
+].join(' ');
+interface SettleTask {
+  system: string;
+  user: string;
+  schema: object;
+  accept: (value: unknown) => SettleAnswer;
+}
 /**
- * The local agent's task: did the commits since settle this concern? It may read the current
- * code; it must cite the commit and one changed line of its diff. Yamori checks both.
+ * The question for the map's AI CLI: did the commits since settle this concern? It must cite
+ * the commit and one changed line of its diff. Yamori checks both.
  */
-export function settleTask(concern: Concern, commits: Commit[]): AgentTask<SettleAnswer> {
+export function settleTask(concern: Concern, commits: Commit[]): SettleTask {
   const change = concern.changes
     .map((item) =>
       [
@@ -227,17 +238,16 @@ export function settleTask(concern: Concern, commits: Commit[]): AgentTask<Settl
     .map((commit) => `COMMIT ${commit.sha.slice(0, 12)} ${commit.subject}\n${commit.diff}`)
     .join('\n\n');
   return {
-    system: SYSTEM_RULES,
+    system: SETTLE_RULES,
     user: `A developer was shown this concern about their project:
 CONCERN: ${concern.sentence}${concern.quote ? `\nTHE AGENT SAID: “${concern.quote}”` : ''}
 ${change ? `THE CHANGE IT CAME FROM:\n${change}\n` : ''}
 These commits landed since (newest first):
 ${list}
 
-Did any of them settle the concern: undo it, change it so it no longer holds, or make it what the developer wanted? You may read the current code to check.
+Did any of them settle the concern: undo it, change it so it no longer holds, or make it what the developer wanted?
 Answer: verdict "settled" (then cite the commit id and one changed line from that commit's diff, copied exactly, without + or -), "open" (it still holds), or "unsure". why: one plain sentence for the developer, no code.`,
-    schema: SETTLE_SCHEMA as unknown as AgentTask['schema'],
-    temperature: 0,
+    schema: SETTLE_SCHEMA,
     // Settled only with a real citation: the commit is one of these, its line in that diff.
     accept: (value) => {
       const answer = value as { verdict?: string; commit?: string | null; why?: string; line?: string | null };
@@ -261,7 +271,7 @@ Answer: verdict "settled" (then cite the commit id and one changed line from tha
   };
 }
 
-/** The same task with the map's AI CLI (no local agent here): one structured answer. */
+/** The question asked of the map's AI CLI: one structured answer. */
 export async function settleWithModel(
   model: (prompt: string, schema: object) => Promise<string>,
   concern: Concern,
@@ -270,7 +280,7 @@ export async function settleWithModel(
   const task = settleTask(concern, commits);
   try {
     const raw = await model(`${task.system}\n\n${task.user}`, task.schema);
-    return task.accept ? task.accept(JSON.parse(raw)) : { verdict: 'unsure', why: '' };
+    return task.accept(JSON.parse(raw));
   } catch {
     return { verdict: 'unsure', why: '' };
   }
@@ -278,7 +288,7 @@ export async function settleWithModel(
 
 /**
  * Asks about the open concerns the latest commits may have settled, one at a time: each one
- * once per HEAD, at most five per round. `ask` is the local agent or the map's AI CLI.
+ * once per HEAD, at most five per round. `ask` is the map's AI CLI.
  */
 const asking = new Set<string>();
 export async function settleWith(

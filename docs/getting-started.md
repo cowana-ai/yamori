@@ -90,14 +90,11 @@ authentication and network settings while excluding customizations; older versio
 retain the isolated fallback. Update Claude Code if your older installation needs
 user settings to authenticate.
 
-## Local agent
+## Staying up to date
 
-The local agent keeps mapped projects up to date in trusted workspaces. It can mark
-stale items immediately. Open **Your System** directly from **Set up Yamori** to
-start without a cloud sign-in. The local agent comes with Yamori: the first time Yamori
-starts in a trusted workspace, it downloads its runtime and model (about 3 GB) by itself,
-with progress you can cancel, unless a compatible local server already serves the model.
-[Local agent guide](local-agent.md)
+Yamori keeps mapped projects up to date with no model: every save and commit marks the
+stages whose code changed, at once, and **Yamori asks** says in plain words what a commit
+changed in how the program behaves. [Yamori asks and trust marks](yamori-asks.md)
 
 ## Connect your agents
 

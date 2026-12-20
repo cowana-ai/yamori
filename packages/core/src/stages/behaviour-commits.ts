@@ -5,7 +5,7 @@
 import { execFile } from 'node:child_process';
 import path from 'node:path';
 import { catFile, git } from '../timeline/git.ts';
-import type { Origin, Questions } from '../watch/questions.ts';
+import type { Origin, Questions } from './questions.ts';
 import { BEHAVIOUR_LIMITS, type BehaviourInput, behaviourOf, behaviourSentence } from './behaviour.ts';
 
 // biome-ignore lint/suspicious/noExplicitAny: the stage store is untyped (stages/db.ts).

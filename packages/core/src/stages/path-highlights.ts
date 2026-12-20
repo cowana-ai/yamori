@@ -1,7 +1,17 @@
-// The map owns every path and citation. The model is an editor of those records.
+// The map owns every path and citation. The model (the map's AI CLI, its quick model) is an
+// editor of those records.
 import { createHash } from 'node:crypto';
-import type { AgentTask } from '../ai/local-agent.ts';
 import type { inputPaths } from './input-paths.ts';
+
+// One structured question for the model: its instructions, the data, the answer's schema, and
+// Yamori's own check of the answer (it returns the value to keep, or throws).
+export interface HighlightTask<T> {
+  system: string;
+  user: string;
+  schema: object;
+  accept: (value: unknown) => T;
+  temperature: number;
+}
 
 export type Highlight = { id: number; title: string; explanation: string; citations: number[] };
 type Paths = ReturnType<typeof inputPaths>;
@@ -28,7 +38,7 @@ export function highlightBrief(paths: Paths, stage?: string, understood = new Se
   const signature = createHash('sha256').update('highlights-v1' + JSON.stringify(choices)).digest('hex');
   return { choices, signature };
 }
-export function highlightTask(choices: Candidate[]): AgentTask<Highlight[]> {
+export function highlightTask(choices: Candidate[]): HighlightTask<Highlight[]> {
   const sources = new Map<string, { id: number; index: number }>();
   const brief = choices.map((choice, n) => ({
     input: choice.input, stage: choice.stage, ...(choice.familiar ? { readerMarkedStepsUnderstood: true } : {}),

@@ -36,7 +36,7 @@ const GECKO_FRAMES = {
  * @param {{ h: Function, el: any, world: any, nodes: () => Map<string, any>, partName: (part: string) => string, send: (type: string, payload?: any) => void, still: () => boolean, frames: Record<string, string>, now?: () => number, fit?: () => void }} env
  */
 // onChange: the problems or the open item changed, so the map's panel draws them again.
-// dock: the Yamori button's gecko, for the local agent's own walk: home() is where it sits in
+// dock: the Yamori button's gecko, for Yamori's own walk: home() is where it sits in
 // the map's coordinates ([x, y, zoom], or nothing when the map is hidden), away(true) hides
 // it while the gecko is out at a job, and peek(node) / peek() open and close what it is doing
 // while you point at the walking gecko.
@@ -332,8 +332,8 @@ function createAgentView({ h, s, el, world, nodes, partName, send, still, frames
     return list.length ? [h('ol', { class: 'bn-av-items bn-pb-list' }, list.map(problemItem))] : [];
   }
   function problemItem(item) {
-    // Crossed off: the work since settled it (the code no longer has it, or the local agent
-    // found the commit). Struck through, with the commit that did it.
+    // Crossed off: the work since settled it (the code no longer has it, or your AI CLI found
+    // the commit). Struck through, with the commit that did it.
     if (item.settled) {
       const done = item.settled, sha = done.commit ? done.commit.slice(0, 7) : '';
       const where = sha ? 'Settled in ' + sha + (done.subject ? ' “' + done.subject + '”' : '') + '.' : done.why;
@@ -347,9 +347,7 @@ function createAgentView({ h, s, el, world, nodes, partName, send, still, frames
       undo.addEventListener('click', () => { pb.kept.set(item.id, false); send('agentView/problemUnkeep', { id: item.id }); onChange(); apply(); });
       const what = (item.facts?.behaviour || item.sentence || '').replace(/[.!]+$/, '');
       return h('li', { class: 'bn-av-item bn-pb sent kept', data: { id: item.id } }, h('span', { class: 'bn-pb-check', 'aria-hidden': 'true' }, '✓'),
-        h('div', { class: 'bn-pb-keptline' }, h('div', { class: 'bn-pb-keptwords' }, h('p', { class: 'bn-pb-sent', role: 'status' }, 'Kept. You agree with this: ' + what.charAt(0).toLowerCase() + what.slice(1) + '.'),
-          // Where it stands with Yamori's local agent (it adds kept behaviours to the map's descriptions).
-          item.keptLine ? h('p', { class: 'bn-pb-keptnote' }, item.keptLine) : undefined), undo));
+        h('div', { class: 'bn-pb-keptline' }, h('div', { class: 'bn-pb-keptwords' }, h('p', { class: 'bn-pb-sent', role: 'status' }, 'Kept. You agree with this: ' + what.charAt(0).toLowerCase() + what.slice(1) + '.')), undo));
     }
     const done = sentOf(item);
     // Sent: one line, and the suggested rule under it when it has one (rules-view.js).
@@ -822,13 +820,12 @@ function createAgentView({ h, s, el, world, nodes, partName, send, still, frames
     }
     for (const [id, g] of geckos) if (!on.has(id)) { drop(g.node); geckos.delete(id); }
   }
-  // --- Yamori's own gecko: the local agent at a job (docs/specs/local-agent §6) ------------
-  // When the local agent takes a job, the gecko on Yamori's button walks out to the bin the
-  // job is about (the step, else its stage, else its part) and does the job there the way it
-  // goes: it reads (sways, tongue out) while the agent reads code or thinks; it looks around
-  // while it checks something (what depends on a change, the latest commits, where a step
-  // belongs, whether a note still holds); it crawls to and fro along the bin's description
-  // while it writes one (a behaviour you kept, a card, a step's words). Done: a mint glow,
+  // --- Yamori's own gecko at a job ----------------------------------------------------------
+  // When Yamori works (your AI CLI writing words for the map one call at a time, or past agent
+  // sessions being read), the gecko on Yamori's button walks out to the bin the job is about
+  // (the step, else its stage, else its part) and does the job there the way it goes: it reads
+  // (sways, tongue out) while it reads or thinks; it crawls to and fro along the bin's
+  // description while it writes one (a story, a summary, Yamori asks' words). Done: a mint glow,
   // then on to the next job's bin, or back to its button. Skipped: straight back. Its label is
   // one word for what it is doing (the strip under the map has the rest), so it stays on its
   // own bin. Reduced motion: it stays on its button (the bin's "working" mark and the strip
@@ -919,7 +916,7 @@ function createAgentView({ h, s, el, world, nodes, partName, send, still, frames
     }
     if (!ticking) frame();
   }
-  // Each activity the local agent posts (bins-view: keys, most specific bin first).
+  // Each of Yamori's jobs (bins-view: keys, most specific bin first).
   function localWork(act, keys = []) {
     if (!act || act.state === 'quiet' || act.state === 'skipped') {
       // A done job keeps its glow until its own time is up.
@@ -1041,7 +1038,7 @@ function createAgentView({ h, s, el, world, nodes, partName, send, still, frames
       onChange();
     },
     apply,
-    // The local agent's activity: Yamori's gecko walks to its bin and does the job there.
+    // Yamori's own jobs: its gecko walks to the job's bin and does the job there.
     local: localWork,
     // How many frames the geckos have been drawn (tests: resting geckos draw 10 a second).
     get drawn() {

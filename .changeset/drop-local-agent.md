@@ -1,0 +1,6 @@
+---
+"yamori": minor
+"yamori-vscode": minor
+---
+
+**No more local model.** Yamori no longer downloads or runs a model on your machine: the local agent, its llama.cpp and Ollama runtime management, `yamori watch setup` and `yamori watch status`, the `yamori.watcher.*` settings, **Yamori: Set Up On-Device Model**, **Draft This Function Locally**, "drafted locally" cards, canvas notes written in the background, and the setup page's "Open Your System with Yamori" are gone. Everything the map does without a model stays: stale marks and **code changed** on every save and when the map opens (now kept by the map itself), **Yamori asks** about a commit's behaviour, your agents' sessions and their past sessions, and Yamori's own gecko, which now walks to the bin it works on while your AI CLI writes words for the map (one call at a time) and while past sessions are read. The decisions picked out on a stage come from your AI CLI's quick model, cached per stage, in trusted folders only. Concerns the latest commits may have settled are checked by your AI CLI. Keep it on something an agent decided keeps it, with no description added later. An older `~/.yamori/config.json` `localAgent` entry and older questions in `.yamori/yamori.db` are left as they are.

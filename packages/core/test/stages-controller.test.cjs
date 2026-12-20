@@ -1034,14 +1034,16 @@ test('learning survives reopening a project without invalidating any map layers'
     await ctx.send({ ...place, action: 'mark', understood: true });
     await ctx.send({ ...place, action: 'visit' });
     await ctx.send({ type: 'map/parts' });
-    assert.equal(ctx.posted.at(-1).trail.visits.length, 1);
-    assert.equal(ctx.posted.at(-1).trail.visits[0].understood, true);
+    // (Yamori's gecko may post its work on the processes after the parts.)
+    const parts = ctx.posted.findLast(message => message.type === 'map/parts');
+    assert.equal(parts.trail.visits.length, 1);
+    assert.equal(parts.trail.visits[0].understood, true);
     assert.equal(db.rev(), rev);
     const second = await setup({ root: ctx.entry.root.fsPath });
     try {
       second.settings['map.bins'] = true;
       await second.send({ type: 'map/parts' });
-      assert.equal(second.posted.at(-1).trail.visits[0].symbol, symbol);
+      assert.equal(second.posted.findLast(message => message.type === 'map/parts').trail.visits[0].symbol, symbol);
       await second.send({ type: 'map/learning', action: 'clear' });
       assert.deepEqual(second.posted.at(-1).trail.visits, []);
     } finally { second.cleanup(); }
@@ -1422,26 +1424,21 @@ test('background pseudocode: one failing file does not stop the others and gets 
   } finally { engine.generate = realGenerate; Object.assign(timing, saved); if (!closed) ctx.close(); again?.close(); fs.rmSync(ctx.root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
 });
 
-test('local highlights rank existing decisions, reject invented citations and reuse the same evidence', { skip }, async () => {
+test('decision highlights come from the map\'s AI CLI, one call at a time: invented citations are rejected and the same evidence is reused', { skip }, async () => {
   const ctx = await setup();
   let hits = 0;
-  const server = require('node:http').createServer(async (req, res) => {
-    let body = '';
-    for await (const chunk of req) body += chunk;
-    const prompt = JSON.parse(body).messages[0].content;
-    const candidates = JSON.parse(prompt.split('\n\n').at(-1));
+  const ask = ctx.map.requestStructured;
+  ctx.map.requestStructured = async options => {
+    if (!/Edit the existing decisions/.test(options.prompt)) return ask(options);
+    const candidates = JSON.parse(options.prompt.split('\n\n').at(-1));
     const row = candidates.find(c => c.facts.some(([, fact]) => fact.includes('Replies even when')));
     hits++;
     const pick = { title: 'An empty answer', explanation: 'The app still sends a reply if the answer is empty.', citations: hits === 1 ? ['unknown source'] : [row.facts[0][0]] };
-    res.writeHead(200, { 'content-type': 'application/json' });
-    res.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ picks: [pick, pick] }) } }] }));
-  });
-  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    return { raw: JSON.stringify({ picks: [pick, pick] }), usage: { input: 10, output: 10 } };
+  };
   try {
     await ctx.send({ type: 'buildSystem' });
     ctx.settings['map.layered'] = true;
-    ctx.map.nativeWatchSettings = () => ({ enabled: true, model: 'test', endpoint: 'auto' });
-    ctx.map.decisionRuntime = () => ({ acquire: async () => ({ kind: 'model', runtime: { kind: 'llama-server', model: 'test' }, url: 'http://127.0.0.1:' + server.address().port }) });
     const request = { type: 'map/pathHighlights', part: 'email-helper', stage: 'answer', rev: ctx.item.db.rev() };
     await ctx.send(request);
     assert.ok(ctx.posted.at(-1).error, 'rejects invented evidence keys');
@@ -1450,15 +1447,15 @@ test('local highlights rank existing decisions, reject invented citations and re
     assert.equal(result.error, undefined);
     assert.deepEqual(result.picks.map(p => p.title), ['An empty answer']);
     await ctx.send(request);
-    assert.deepEqual(ctx.posted.at(-1).picks, result.picks);
+    assert.deepEqual(ctx.posted.at(-1).picks, result.picks, 'the same evidence: from the cache');
     assert.equal(hits, 2);
-    ctx.map.nativeWatchSettings = () => ({ enabled: false });
+    // Not in an untrusted folder.
+    ctx.api.workspace.isTrusted = false;
+    ctx.item.db.setMeta('pathHighlights:' + JSON.stringify(['email-helper', 'answer']), null);
     await ctx.send(request);
-    assert.match(ctx.posted.at(-1).error, /turned off/);
+    assert.match(ctx.posted.at(-1).error, /trust/i);
     assert.equal(hits, 2);
   } finally {
-    server.closeAllConnections();
-    await new Promise(resolve => server.close(resolve));
     ctx.cleanup();
   }
 });
@@ -1699,4 +1696,25 @@ test('processes are named once in the background; a search lists them; an accoun
     assert.deepEqual([last('map/flowStory').status, last('map/flowStory').story], ['untrusted', undefined]);
     assert.equal(ctx.calls.filter(prompt => /Write a short account/.test(prompt)).length, 1);
   } finally { ctx.cleanup(); }
+});
+
+test('trust marks with no model: a save stamps the changed mapped file; once the map reads that version the mark settles', { skip }, async () => {
+  const saved = { ...timing };
+  Object.assign(timing, { delay: 10, idle: 30, autoQuiet: 60_000 });
+  const ctx = await setup();
+  try {
+    await ctx.send({ type: 'buildSystem' });
+    ctx.settings['map.bins'] = true;
+    const shell = () => ctx.posted.filter(message => message.type === 'map/shell').at(-1)?.state;
+    const file = 'agents/email/run.py', full = path.join(ctx.root, ...file.split('/'));
+    const original = fs.readFileSync(full, 'utf8');
+    fs.writeFileSync(full, original.replace('        reply(message, answer)\n', '        reply(message, answer)\n        reply(message, answer)\n'));
+    await ctx.screen.saved({ scheme: 'file', fsPath: full });
+    await until(() => shell()?.trust?.files?.[file], 'the changed file is stamped');
+    assert.ok(Object.values(shell().trust.stages).some(stage => stage.trust !== 'fresh' && stage.changedAt), 'its stage says when it changed');
+    // The file back as the map read it: the mark settles on the next save.
+    fs.writeFileSync(full, original);
+    await ctx.screen.saved({ scheme: 'file', fsPath: full });
+    await until(() => shell()?.trust && !shell().trust.files[file], 'settled once the file is as mapped again');
+  } finally { Object.assign(timing, saved); ctx.cleanup(); }
 });

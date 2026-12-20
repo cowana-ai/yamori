@@ -31,9 +31,6 @@ export async function serveCommand(
       'This copy of yamori cannot serve the map (it is the one inside the VS Code extension or the single-file binary).',
       'Install the command from npm (npm install -g yamori), or open the map in VS Code (Yamori: Your System).',
     );
-  // Yamori's local agent runs with the map (as in the editor); its first start is here.
-  const { localAgentFirstStart } = await import('./watch.ts');
-  await localAgentFirstStart(io).catch((error: Error) => io.note(`Yamori's local agent: ${error.message}`));
   const args = [
     ...mapHostArgs(script),
     folder ?? global.root ?? process.cwd(),

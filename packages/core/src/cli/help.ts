@@ -13,7 +13,6 @@ export const DOCS_URL = 'https://github.com/cowana-ai/yamori#readme';
 const GROUPS: [heading: string, paths: string[]][] = [
   ['Understand your project', ['open', 'stages', 'explain', 'find', 'changes', 'serve']],
   ['Connect your agents', ['mcp install', 'hook install', 'mcp']],
-  ['Local agent', ['watch status', 'watch setup']],
   ['Setup', ['doctor', 'config get', 'config set', 'config path', 'stages generate']],
 ];
 
@@ -56,7 +55,6 @@ const EXAMPLES: Record<string, [string, string?][]> = {
   'hook install': [['yamori hook install claude --print', 'change nothing']],
   'config get': [['yamori config get provider']],
   'config set': [['yamori config set provider codex'], ['yamori config set provider', 'no value: back to the default']],
-  'watch setup': [['yamori watch setup --model qwen3-4b']],
 };
 
 // "stages generate" for a subcommand, "" for the program itself.

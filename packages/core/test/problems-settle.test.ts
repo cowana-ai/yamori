@@ -82,7 +82,7 @@ function repo() {
   return { dir, root, home, ctx, git, write, cleanup: () => fs.rmSync(dir, { recursive: true, force: true }) };
 }
 
-test('a decision a later commit took out of the code is crossed off, naming that commit; one still there goes to the local agent', async () => {
+test('a decision a later commit took out of the code is crossed off, naming that commit; one still there goes to the AI CLI', async () => {
   const r = repo();
   try {
     const handed: Concern[][] = [];
@@ -143,7 +143,7 @@ test('taken out but not committed yet, or never committed here: crossed off, say
   }
 });
 
-test('the local agent must cite a commit since the concern and a line of its diff; each concern is asked once per HEAD', async () => {
+test('the AI CLI must cite a commit since the concern and a line of its diff; each concern is asked once per HEAD', async () => {
   const r = repo();
   try {
     r.write(`${NEW}\nexport const STARTER_YEARLY_NOTE = 'Starter is yearly only for legacy accounts';`);

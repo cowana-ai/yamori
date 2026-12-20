@@ -60,7 +60,7 @@ export type AgentWatchEvent =
   | { type: 'sentences'; sessionId: string; added: Sentence[]; removed: string[]; backfill: boolean }
   // Past sessions read in the background so they can be searched (indexHistory): how many of
   // the logs left are read so far.
-  | { type: 'index'; done: number; total: number };
+  | { type: 'index'; done: number; total: number; sessionId?: string };
 
 export interface AgentWatchOptions {
   root: string;
@@ -226,10 +226,10 @@ export class AgentWatch {
     });
     const total = left.length;
     let done = 0;
-    const progress = () => {
+    const progress = (sessionId?: string) => {
       store.setMeta('index_done', String(done));
       store.setMeta('index_total', String(total));
-      this.emit({ type: 'index', done, total });
+      this.emit({ type: 'index', done, total, ...(sessionId ? { sessionId } : {}) });
     };
     progress();
     for (const file of left) {
@@ -238,7 +238,7 @@ export class AgentWatch {
       // Finished long ago: not followed (the poll would stat it for nothing).
       if (this.now() - file.mtimeMs >= DONE_MS) this.tracked.delete(file.path);
       done++;
-      progress();
+      progress(file.parent ?? logId(file));
       await tick();
     }
     if (total) this.announce();

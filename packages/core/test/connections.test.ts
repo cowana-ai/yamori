@@ -8,8 +8,6 @@ import project from '../src/project/graph.cjs';
 import { Connections } from '../src/stages/connections.ts';
 import { closeStageDb, dbPath } from '../src/stages/db.ts';
 import { sqliteDriver } from '../src/stages/sqlite.ts';
-import { watchSettings } from '../src/watch/service.ts';
-import { Watcher } from '../src/watch/watcher.ts';
 
 test('connections cite both fallback sites, reuse local notes, and drop stale edges', {
   skip: !sqliteDriver(),
@@ -236,105 +234,5 @@ test('connections cite both fallback sites, reuse local notes, and drop stale ed
     );
   } finally {
     db.close();
-  }
-});
-
-test('the idle watcher rewrites a structured guide as plain prose through the gated queue', {
-  skip: !sqliteDriver(),
-}, async () => {
-  const temp = await fs.mkdtemp(path.join(os.tmpdir(), 'yamori-connections-test-'));
-  const root = path.join(temp, 'source'),
-    store = path.join(temp, 'cache');
-  await fs.mkdir(root);
-  await fs.writeFile(
-    path.join(root, 'exports.mjs'),
-    'export function image(doc, theme) { return doc.canvas.theme ?? theme; }\n' +
-      'export function design(doc, theme) { return doc.canvas.theme ?? theme; }\n',
-  );
-  const graph = await project.scanFolder(root, undefined, new project.Indexer());
-  await project.updateStoreFile(store, 'graph', () => graph);
-  let acquired = false,
-    onAC = false,
-    prompts = 0;
-  const note = 'When updating theme precedence, review the two export paths together.';
-  const annotation = {
-    title: 'Picks a theme for the export',
-    comment: note,
-    story: [
-      'Each export looks for a theme on the canvas first. If it finds one, that’s what it uses.',
-      'Say the canvas uses a dark theme and the backup is light. Both exports use dark. Take the canvas theme away and both use light.',
-    ],
-  };
-  const watcher = new Watcher({
-    root,
-    store,
-    settings: watchSettings(),
-    runtime: {
-      detect: async () => ({ kind: 'ollama', model: 'scripted', url: 'http://127.0.0.1:1', tools: false }),
-      probe: {
-        platform: 'linux',
-        onAC: async () => {
-          acquired = true;
-          return onAC;
-        },
-        cpu: async () => 0.1,
-        loadavg: () => [0],
-        cores: () => 8,
-        freemem: () => 16e9,
-      },
-    },
-    queue: {
-      chat: () => async (request) => {
-        assert.equal(acquired, true);
-        assert.match(JSON.stringify(request.messages), /doc\.canvas\.theme \?\? theme/);
-        assert.match(JSON.stringify(request.messages), /like a friend.*reads brief\.md/);
-        prompts++;
-        return { content: JSON.stringify(annotation), toolCalls: [] };
-      },
-    },
-  });
-  try {
-    await watcher.start({ watch: false, drafts: false });
-    await watcher.runtime.runtime();
-    const index = new Connections(watcher.db.db);
-    const anchor = { file: 'exports.mjs', symbol: 'image', line: 1, end: 1 };
-    const [focused] = await index.forStep(graph, anchor, (file) => fs.readFile(path.join(root, file), 'utf8'));
-    assert.ok(focused);
-    const legacy = {
-      title: 'Theme precedence',
-      comment: 'Both exports use the same theme rule.',
-      label: 'Shared fallback',
-      guide: { steps: ['Check the theme.', 'Apply the theme.'], why: 'Keep exports in sync.' },
-    };
-    index.saveNote(focused.id, legacy);
-    assert.equal(index.hasStory(focused.id), false);
-    assert.equal(index.matched(graph, anchor)[0]?.note, legacy.comment);
-    watcher.focusConnection(focused);
-    Object.defineProperty(watcher, 'nextConnectionScan', { value: 0 });
-    await watcher.idleWork();
-    await watcher.queue.idle();
-    assert.equal(prompts, 0);
-    assert.match(watcher.db.state('connection_activity') || '', /"state":"deferred".*"reason":"battery"/);
-    onAC = true;
-    await watcher.queue.pump();
-    assert.equal(prompts, 1);
-    assert.match(watcher.db.state('connection_activity') || '', /"state":"done"/);
-    const checked = index.matched(graph, anchor);
-    assert.equal(checked[0]?.note, note);
-    assert.deepEqual(checked[0]?.annotation, annotation);
-    assert.equal(index.hasStory(focused.id), true);
-    assert.equal(index.saveNote(focused.id, 'An older style note.'), false);
-    assert.equal(index.saveNote(focused.id, { ...annotation, title: 'A duplicate guide' }), false);
-    assert.deepEqual(index.matched(graph, anchor)[0]?.annotation, annotation);
-    const progress = index.progress(graph);
-    assert.equal(progress.checkedFiles, 1);
-    assert.equal(progress.eligibleFiles, 1);
-    assert.equal(progress.notesSaved, 1);
-    assert.ok(progress.lastNoteAt);
-  } finally {
-    watcher.stop();
-    // The watcher reads the map through the shared stage database; Windows deletes no open file.
-    closeStageDb(dbPath(root));
-    await fs.rm(temp, { recursive: true, force: true, maxRetries: 5 });
   }
 });

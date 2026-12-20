@@ -167,43 +167,7 @@ const fromMenu = (root, action) => {
   return root.querySelector('.st-bins').querySelectorAll('button').find(node => node.dataset.bins === action);
 };
 
-test('Agent settings says where the local agent runs when another Yamori has the project', async () => {
-  // One local agent per project across the editor, the browser map and agents' Yamori sessions
-  // (core watch/lease.ts): the map names the one at work when it is not this window's own.
-  const ctx = await binsMap(2);
-  try {
-    const shell = ctx.root.querySelector('.st-bins');
-    const panel = ctx.root.querySelector('#bn-agents-panel');
-    const click = action => shell.dispatch('click', { target: shell.querySelectorAll('button').find(node => node.dataset.bins === action) });
-    click('agentsToggle');
-    // Each answer to its own request (Refresh asks again).
-    let first = true;
-    const answer = reply => {
-      if (!first) click('agentsRefresh');
-      first = false;
-      ctx.view.receive({ type: 'map/agents', req: ctx.posts.at(-1).req, providers: [], ...reply });
-    };
-    const local = where => ({ model: 'Qwen3.5-4B (Q4_K_M)', runtime: 'bundled', mode: 'on', ...(where ? { where } : {}), gate: { ok: true },
-      defaults: { enabled: false, model: 'qwen3.5-4b' }, models: [{ id: 'qwen3.5-4b', label: 'Qwen3.5-4B (Q4_K_M)', installed: true, size: '3.0 GB' }] });
-    // Power holds it (core watch/gates.ts powerHold): a battery under 50%.
-    const connections = where => ({ checkedFiles: 4, eligibleFiles: 4, mode: 'active', ...(where ? { where } : {}), powerWait: 'on battery at 42% (runs from 50%)', notesSaved: 0 });
-    answer({ local: local('serve'), connections: connections('serve') });
-    assert.match(text(panel), /Where it runs.*Running in the browser map/);
-    assert.match(text(panel), /while a map of this project is on screen and for 5 minutes after/, 'when it works');
-    assert.match(text(panel), /Canvas note activity.*Running in the browser map · Waiting · on battery at 42% \(runs from 50%\)/);
-    assert.doesNotMatch(text(panel), /agent’s Yamori session/, 'agents’ sessions run no local agent');
-    answer({ local: local('editor'), connections: connections('editor') });
-    assert.match(text(panel), /Where it runs.*Running in another editor window/);
-    // This window's own: nothing extra to say.
-    answer({ local: local('here'), connections: connections('here') });
-    assert.doesNotMatch(text(panel), /Where it runs|Running in/);
-    // No model yet: both ways to set it up.
-    answer({ local: { ...local('here'), runtime: 'lite' } });
-    assert.match(text(panel), /Local model not set up\. Run Yamori: Set Up On-Device Model, or yamori watch setup\./);
-  } finally { ctx.done(); }
-});
-
-test('Agent settings shows readiness and saves project and local preferences separately', async () => {
+test('Agent settings shows readiness and saves the pseudocode preferences; no local model in it', async () => {
   const ctx = await binsMap(2);
   try {
     const shell = ctx.root.querySelector('.st-bins');
@@ -220,34 +184,23 @@ test('Agent settings shows readiness and saves project and local preferences sep
     const status = { pseudocode: { provider: 'claude', quick: 'haiku' }, providers: [
       { id: 'claude', label: 'Claude Code', state: 'ready' }, { id: 'codex', label: 'Codex', state: 'ready' },
       { id: 'cursor', label: 'Cursor', state: 'missing' },
-    ], connections: { checkedFiles: 14, eligibleFiles: 36, mode: 'preview', powerWait: 'Low Power Mode is on', notesSaved: 0 },
-    local: { model: 'Qwen3.5-4B (Q4_K_M)', runtime: 'bundled', mode: 'editor', gate: { ok: false, reason: 'battery', detail: 'Low Power Mode is on' },
-      defaults: { enabled: true, model: 'qwen3.5-4b' }, models: [{ id: 'qwen3.5-4b', label: 'Qwen3.5-4B (Q4_K_M)', installed: true, size: '3.0 GB' }] } };
+    ] };
     ctx.view.receive({ type: 'map/agents', req: request.req, ...status });
     assert.match(text(panel), /Claude Code · Signed in.*Codex · Signed in.*Cursor · CLI unavailable.*Haiku.*CLI default/);
-    assert.match(text(panel), /Qwen3\.5-4B.*Waiting · Low Power Mode is on/);
-    assert.match(text(panel), /Canvas note activity.*Background notes run in the editor · Waiting · Low Power Mode is on.*14 of 36 supported files.*No connection notes saved yet/);
+    assert.doesNotMatch(text(panel), /Yamori’s model|Background watcher|Canvas note activity|On-device/);
+    assert.equal(panel.querySelector('#bn-agent-local-model'), null);
     assert.match(text(panel), /Runs without AI.*Rules and Value flow/);
     const provider = panel.querySelector('#bn-agent-provider');
     provider.value = 'codex';
     panel.querySelector('#bn-agent-speed').value = 'main';
     shell.dispatch('change', { target: provider });
     panel.querySelector('#bn-agent-model').value = 'codex-test';
-    panel.querySelector('#bn-agent-local-model').value = 'qwen3.5-4b';
-    const enabled = panel.querySelector('#bn-agent-enabled');
-    enabled.checked = false;
-    shell.dispatch('change', { target: enabled });
+    shell.dispatch('change', { target: panel.querySelector('#bn-agent-model') });
     shell.dispatch('submit', { target: provider.closest('form') });
     const saved = ctx.posts.at(-1);
     assert.deepEqual(saved.save, { scope: 'pseudocode', value: { provider: 'codex', model: 'codex-test', speed: 'main' } });
     ctx.view.receive({ type: 'map/agents', req: saved.req, ...status, saved: 'pseudocode', profile: saved.save.value });
     assert.match(text(panel), /Pseudocode settings saved/);
-    shell.dispatch('submit', { target: panel.querySelector('#bn-agent-enabled').closest('form') });
-    const localSave = ctx.posts.at(-1);
-    assert.deepEqual(localSave.save, { scope: 'local', value: { model: 'qwen3.5-4b', enabled: false } });
-    ctx.view.receive({ type: 'map/agents', req: localSave.req, ...status, profile: saved.save.value, saved: 'local',
-      local: { ...status.local, mode: 'off', defaults: localSave.save.value } });
-    assert.match(text(panel), /Yamori’s defaults saved.*Watcher off/);
     click('agentsRefresh');
     assert.equal(ctx.posts.at(-1).fresh, true);
     ctx.view.receive({ type: 'map/agents', req: request.req, error: 'old error' });
@@ -2176,7 +2129,7 @@ test('W2: with reduced motion there is no pulse, slide or fade: the static marks
 test('W3: trust on the map: "code changed" and when, only where the map is behind the code, only while the watcher is on', async () => {
   const today = new Date(); today.setHours(14, 5, 0, 0);
   const at = today.getTime(), old = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 9, 9, 41).getTime();
-  const ctx = mount({ layered: true, bins: true, mapped: true, repo: 'nanoGPT', watcher: { mode: 'lite' }, trust: { files: { 'crm.py': at }, stages: { 'sales|load': { trust: 'stale', changedAt: at }, 'mail|send': { trust: 'fresh' }, 'mail|draft': { trust: 'mixed', changedAt: old } }, parts: { sales: { trust: 'stale', changedAt: at }, mail: { trust: 'mixed', changedAt: old }, shop: { trust: 'fresh' } }, system: 'mixed' } });
+  const ctx = mount({ layered: true, bins: true, mapped: true, repo: 'nanoGPT', trust: { files: { 'crm.py': at }, stages: { 'sales|load': { trust: 'stale', changedAt: at }, 'mail|send': { trust: 'fresh' }, 'mail|draft': { trust: 'mixed', changedAt: old } }, parts: { sales: { trust: 'stale', changedAt: at }, mail: { trust: 'mixed', changedAt: old }, shop: { trust: 'fresh' } }, system: 'mixed' } });
   try {
     ctx.view.receive({ type: 'map/parts', req: 0, rev: 1, parts: [{ id: 'sales', name: 'Sales', stages: [{ id: 'load', name: 'Load' }] }, { id: 'mail', name: 'Mail', stages: [{ id: 'send', name: 'Send' }, { id: 'draft', name: 'Draft' }] }, { id: 'shop', name: 'Shop', stages: [] }], links: [], codeLinks: [], shared: [] });
     await sleep(10);
@@ -2199,33 +2152,10 @@ test('W3: trust on the map: "code changed" and when, only where the map is behin
   } finally { off.done(); }
 });
 
-test('W4: a step with no card from your agent shows its local draft, labelled, with real links', async () => {
-  const ctx = await deepMap({ webState: stepByStep() });
-  try {
-    await ctx.probe().enter('stage:j0s0', { animate: false });
-    await ctx.probe().enter('step:model.py#fn0_3', { animate: false });
-    const asked = ctx.posts.filter(post => post.type === 'map/step').at(-1);
-    ctx.view.receive({ type: 'map/step', req: asked.req, part: 'j0', stage: 'j0s0', position: asked.position, rev: 1, file: 'model.py', symbol: 'fn0_3', range: [31, 38], current: false, outdated: false, kind: 'function', details: [], sections: [],
-      draft: { card: { purpose: 'Used by checkout to decide whether to retry a failed payment.', steps: [{ text: 'Count the attempts so far', lines: [31, 33] }, { text: 'likely stops after 3 retries', lines: null }] }, stale: false, origin: 'local-draft', lines: [31, 38] }});
-    await sleep(5);
-    const sheet = ctx.root.querySelector('.bn-sheet');
-    assert.match(text(sheet), /fn0_3\(\)drafted locally/);
-    assert.match(text(sheet), /Used by checkout to decide whether to retry a failed payment\./);
-    const links = sheet.querySelectorAll('.bn-draft-src');
-    assert.deepEqual(links.map(text), ['L31–33'], 'only real links; an unlinked step has none');
-    ctx.shell().dispatch('click', { target: links[0] });
-    assert.deepEqual(ctx.posts.at(-1), { type: 'jump', file: 'model.py', line: 31, endLine: 33, preserveFocus: true });
-    const improve = sheet.querySelectorAll('.bn-btn').find(node => node.dataset.bins === 'describe');
-    assert.equal(text(improve), 'Write full walkthrough');
-    ctx.shell().dispatch('click', { target: improve });
-    assert.deepEqual(ctx.posts.at(-1), { type: 'map/describeStep', part: 'j0', stage: 'j0s0', position: asked.position });
-  } finally { ctx.done(); }
-});
-
 test('questions already there when the map opens wait in the pill; they do not cover the map', async () => {
   const ctx = await deepMap();
   try {
-    const base = { layered: true, bins: true, mapped: true, repo: 'demo', rev: 1, watcher: { mode: 'ollama' } };
+    const base = { layered: true, bins: true, mapped: true, repo: 'demo', rev: 1 };
     ctx.view.update({ ...base, questions: [{ id: 1, kind: 'shared-change', text: 'Does fn1() still work?', place: { part: 'j0' }, phrased: false }] });
     assert.equal(ctx.root.querySelector('.bn-asks').hidden, true);
     const pill = ctx.root.querySelector('.bn-asks-pill');
@@ -2234,10 +2164,10 @@ test('questions already there when the map opens wait in the pill; they do not c
   } finally { ctx.done(); }
 });
 
-test('questions from the local agent: a stack of at most 3 that flows in word by word, goes to its place, and settles', async () => {
+test('Yamori asks: a stack of at most 3 that flows in word by word, goes to its place, and settles', async () => {
   const ctx = await deepMap();
   try {
-    const base = { layered: true, bins: true, mapped: true, repo: 'demo', rev: 1, watcher: { mode: 'ollama' } };
+    const base = { layered: true, bins: true, mapped: true, repo: 'demo', rev: 1 };
     ctx.view.update({ ...base, questions: [] });
     assert.equal(ctx.root.querySelector('.bn-asks').hidden, true, 'quiet with no questions');
     const q = (id, text, extra = {}) => ({ id, kind: 'shared-change', text, place: { part: 'j0', stage: 'j0s1', file: 'model.py', line: 12 }, phrased: false, ...extra });
@@ -2284,7 +2214,7 @@ test('questions from the local agent: a stack of at most 3 that flows in word by
 test('a commit\'s behaviour change: the plain sentence until the casual words are written, asked for once', async () => {
   const ctx = await deepMap();
   try {
-    const base = { layered: true, bins: true, mapped: true, repo: 'demo', rev: 1, watcher: { mode: 'lite' } };
+    const base = { layered: true, bins: true, mapped: true, repo: 'demo', rev: 1 };
     ctx.view.update({ ...base, questions: [] });
     const origin = { commit: 'abc1234def567', subject: 'Stop on a blank price list', author: 'Sam Lee', mine: false, at: Date.UTC(2026, 11, 19, 11, 30) };
     const behaviour = { commit: 'abc1234def567', changes: [{ key: 'model.py#load', file: 'model.py', symbol: 'load', line: 1, part: 'j0', affects: 13, parts: [{ id: 'j0', name: 'Job 0' }], stages: [], ai: [], decisions: [], code: { fn: 'load()', file: 'model.py', diff: [], callers: [] } }] };
@@ -2306,7 +2236,7 @@ test('a commit\'s behaviour change: the plain sentence until the casual words ar
 test('a commit\'s behaviour change folded in the pill asks no AI: the words are asked for when the Yamori asks box opens', async () => {
   const ctx = await deepMap();
   try {
-    const base = { layered: true, bins: true, mapped: true, repo: 'demo', rev: 1, watcher: { mode: 'lite' } };
+    const base = { layered: true, bins: true, mapped: true, repo: 'demo', rev: 1 };
     const origin = { commit: 'abc1234def567', subject: 'Stop on a blank price list', author: 'Sam Lee', mine: false, at: Date.UTC(2026, 11, 19, 11, 30) };
     const behaviour = { commit: 'abc1234def567', changes: [{ key: 'model.py#load', file: 'model.py', symbol: 'load', line: 1, part: 'j0', affects: 13, parts: [{ id: 'j0', name: 'Job 0' }], stages: [], ai: [], decisions: [] }] };
     // Already there when the map opens: it waits in the pill, folded.
@@ -2382,21 +2312,6 @@ test('settings: how big a change must be before Yamori asks about it', async () 
     assert.match(text(ctx.root.querySelector('#bn-agents-panel')), /Yamori asks about changes at least 25 functions run, from the next commit\./);
   } finally { ctx.done(); }
 });
-test('a suggested stage move: the reason under it, Move it / Keep it here, no Ask my agent', async () => {
-  const ctx = await deepMap();
-  try {
-    const base = { layered: true, bins: true, mapped: true, repo: 'demo', rev: 1, watcher: { mode: 'ollama' } };
-    const move = { id: 7, kind: 'stage-move', text: 'Move “Write each attempt to the log” from Stage 1 to Stage 2?', facts: 'It keeps a record of results.', place: { part: 'j0', stage: 'j0s1', file: 'model.py', line: 12, symbol: 'record', to: 'j0s2', after: 1 }, phrased: false };
-    ctx.view.update({ ...base, questions: [move] });
-    const card = ctx.root.querySelector('.bn-asks').querySelectorAll('.bn-ask')[0];
-    assert.match(text(card), /It keeps a record of results\./);
-    const acts = card.querySelectorAll('button').filter(node => node.dataset.bins === 'question');
-    assert.deepEqual(acts.map(node => [node.dataset.action, text(node)]), [['yes', 'Move it'], ['dismiss', 'Keep it here']]);
-    ctx.shell().dispatch('click', { target: acts[0] });
-    assert.deepEqual(ctx.posts.at(-1), { type: 'watchQuestion', id: 7, action: 'yes' });
-  } finally { ctx.done(); }
-});
-
 test('Yamori walks to a note with a six-pose gait and stops when motion is reduced', async () => {
   const ctx = await deepMap();
   try {
@@ -2447,7 +2362,7 @@ test('Yamori walks to a note with a six-pose gait and stops when motion is reduc
   } finally { ctx.done(); }
 });
 
-test('the local agent at a job: Yamori’s gecko walks from its button to the job’s step, reads, writes along its description, glows when done and walks back', async () => {
+test('Yamori at a job: its gecko walks from its button to the job’s step, reads, writes along its description, glows when done and walks back', async () => {
   const ctx = await deepMap();
   try {
     await ctx.probe().enter('stage:j0s1', { animate: false });
@@ -2512,7 +2427,7 @@ test('the local agent at a job: Yamori’s gecko walks from its button to the jo
   } finally { ctx.done(); }
 });
 
-test('the local agent’s gecko stays on its button when motion is reduced', async () => {
+test('Yamori’s own gecko stays on its button when motion is reduced', async () => {
   const ctx = await deepMap({ reduced: true });
   try {
     await ctx.probe().enter('stage:j0s1', { animate: false });
@@ -3573,7 +3488,7 @@ test('search: from 3 characters, a Sessions group after the changes: the day, th
 test('a commit\'s behaviour card says which agent session it came from, in one line that opens it; nothing when none matches', async () => {
   const ctx = await deepMap();
   try {
-    const base = { layered: true, bins: true, mapped: true, repo: 'demo', rev: 1, watcher: { mode: 'lite' } };
+    const base = { layered: true, bins: true, mapped: true, repo: 'demo', rev: 1 };
     ctx.view.update({ ...base, questions: [] });
     const origin = (commit, subject) => ({ commit, subject, author: 'Sam Lee', mine: false, at: Date.UTC(2026, 11, 19, 11, 30) });
     const behaviour = commit => ({ commit, changes: [{ key: 'model.py#load', file: 'model.py', symbol: 'load', line: 1, part: 'j0', affects: 13, parts: [{ id: 'j0', name: 'Job 0' }], stages: [], ai: [], decisions: [] }] });
@@ -3647,5 +3562,39 @@ test('a session Yamori history has no snapshots of opens on what its log says: t
     // Back to the map closes it.
     panel.querySelector('.bn-av-vback').dispatch('click');
     assert.equal(panel.hidden, true);
+  } finally { ctx.done(); }
+});
+
+test('Yamori’s gecko while past agent sessions are read: it walks to the stage the session worked in, reads there, and glows when the last one is in', async () => {
+  const ctx = await deepMap();
+  try {
+    const layer = ctx.root.querySelector('.bn-yamori');
+    const gecko = () => ctx.probe().localGecko();
+    assert.equal(gecko(), undefined);
+    ctx.view.receive({ type: 'map/sessionIndex', req: 0, done: 2, total: 5, enabled: true, cursor: false, part: 'j0', stage: 'j0s1' });
+    const g = gecko();
+    assert.ok(g, 'it leaves its button');
+    assert.ok(layer.classList.contains('is-out'));
+    assert.deepEqual([g.next, g.nextLabel], ['read', 'Reading'], 'it reads on that part');
+    assert.match(text(ctx.root.querySelector('.bn-agent-strip')), /Job 0 · Reading past agent sessions · 2 of 5 · working/);
+    // The last one in: done.
+    ctx.view.receive({ type: 'map/sessionIndex', req: 0, done: 5, total: 5, enabled: true, cursor: false });
+    assert.match(text(ctx.root.querySelector('.bn-agent-strip')), /Reading past agent sessions · 5 of 5 · done/);
+    // Nothing read (off, or nothing left): no walk.
+    ctx.view.receive({ type: 'map/sessionIndex', req: 0, done: 0, total: 0, enabled: true, cursor: false });
+    assert.match(text(ctx.root.querySelector('.bn-agent-strip')), /5 of 5 · done/, 'no new job');
+  } finally { ctx.done(); }
+});
+
+test('Yamori’s gecko at an AI CLI wording job (map/activity from core cheapAskFor): it walks to the job’s stage while the words are written', async () => {
+  const ctx = await deepMap();
+  try {
+    await ctx.probe().enter('job:j0', { animate: false });
+    const gecko = () => ctx.probe().localGecko();
+    ctx.view.receive({ type: 'map/activity', req: 0, activity: { kind: 'wording', state: 'working', word: 'Drafting', where: 'Job 0 › Stage 1', target: 'How it works, in plain words', attempt: 1, steps: [], places: [{ part: 'j0', stage: 'j0s1', position: -1, symbol: '' }] } });
+    assert.ok(gecko(), 'out at the job');
+    assert.match(text(ctx.root.querySelector('.bn-agent-strip')), /Job 0 › Stage 1 · How it works, in plain words · working/);
+    ctx.view.receive({ type: 'map/activity', req: 0, activity: { kind: 'wording', state: 'done', word: 'Done', where: 'Job 0 › Stage 1', target: 'How it works, in plain words', attempt: 1, steps: [], places: [{ part: 'j0', stage: 'j0s1', position: -1, symbol: '' }] } });
+    assert.match(text(ctx.root.querySelector('.bn-agent-strip')), /· done/);
   } finally { ctx.done(); }
 });
