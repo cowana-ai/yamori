@@ -1,8 +1,7 @@
-// Who is looking at a project's map. The local agent works while someone is: a browser tab
-// on the map (its live connection to `yamori serve` or an agent session's map host), or the
-// map's panel visible in VS Code. When the last one leaves it keeps working for a grace
-// period (a reload, a glance at another tab, a short break), then stops; the next look
-// catches up on what changed meanwhile (Watcher.catchUp).
+// Who is looking at a project's map: a browser tab on the map (its live connection to `yamori
+// serve` or an agent session's map host). Saves and agents' plans wait while nobody is, and for a
+// grace period after the last one leaves (a reload, a glance at another tab, a short break); the
+// next look catches up on what changed meanwhile.
 export const VIEW_GRACE_MS = 5 * 60_000;
 
 // YAMORI_VIEW_GRACE_MS sets another grace (tests use a short one).
@@ -17,7 +16,7 @@ export class Viewers {
   private readonly grace: number;
   private readonly onViewed: (() => void) | undefined;
 
-  // `onViewed`: someone looks after nobody did (the agent can start now).
+  // `onViewed`: someone looks after nobody did (what waited can run now).
   constructor(options: { grace?: number; onViewed?: () => void } = {}) {
     this.grace = options.grace ?? viewGrace();
     this.onViewed = options.onViewed;

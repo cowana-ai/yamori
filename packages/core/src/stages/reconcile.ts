@@ -18,7 +18,7 @@
 import { execFile } from 'node:child_process';
 import crypto from 'node:crypto';
 import graphModule from '../project/graph.cjs';
-import { describeChange } from '../watch/diff.ts';
+import { describeChange } from './diff.ts';
 import { type DraftSource, recordDrafts } from './drafted.ts';
 import { codeOf, DEFS, pseudocodeFor, symbolsOf } from './generate.ts';
 

@@ -19,7 +19,7 @@ import { estimatePrompt } from './budget.ts';
 import { branchText, callTree, coverage, treeText } from './callgraph.ts';
 import { render } from '../prompts/index.ts';
 import project from '../project/graph.cjs';
-import { lineDiff } from '../watch/diff.ts';
+import { lineDiff } from './diff.ts';
 
 const STAGE_PROMPT_VERSION = 5;
 const LIMITS = { what: 110, detail: 170, details: 4, deepCode: 42000, deepFunctionLines: 70, deepStages: 8, gapStages: 6, treeNodes: 600, minStages: 3, maxStages: 7, name: 40, gist: 240, io: 90, summary: 160, stepsPerStage: 14, files: 30, symbolsPerFile: 40, excerptLines: 60 };

@@ -7,7 +7,28 @@
 // what was recorded (a cloud refresh or the founder changed it since) or that has founder
 // text (db.stepTexts) leaves the record and is never touched again. Another stage is only
 // ever suggested: the step moves when the founder approves (answerMove).
-import { copiesInstructions } from '../watch/step-text.ts';
+
+// Words a small model once copied from its instructions instead of saying what the step does
+// (an example sentence they used to give), or three or more words lifted from those rules:
+// such a step is worded again.
+const COPIED = ['check the payment went through'];
+const STEP_TEXT_RULES = [
+  'Write for someone who does not read code: no function, variable or file names, no jargon.',
+  'One short phrase with no commas, starting with a verb such as check, build, save or send.',
+  'If unsure, say what it most likely does.',
+];
+const plain = (text: string) =>
+  text
+    .toLowerCase()
+    .replace(/[^a-z0-9 ]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+export function copiesInstructions(text: string): boolean {
+  const said = plain(text);
+  if (!said) return false;
+  if (COPIED.includes(said)) return true;
+  return said.split(' ').length >= 3 && STEP_TEXT_RULES.some((rule) => ` ${plain(rule)} `.includes(` ${said} `));
+}
 
 export type DraftSource = 'pseudocode' | 'docstring' | 'name';
 export interface DraftEntry {

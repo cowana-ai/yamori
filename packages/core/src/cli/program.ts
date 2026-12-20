@@ -3,7 +3,6 @@
 // logged out, 5 rate limited or declined.
 import { Command, CommanderError, InvalidArgumentError, Option } from 'commander';
 import { VERSION } from '../paths.ts';
-import { DEFAULT_MODEL, MODELS } from '../watch/models.ts';
 import { configGet, configPath, configSet } from './config.ts';
 import { doctorCommand } from './doctor.ts';
 import { explainCommand } from './explain.ts';
@@ -14,13 +13,9 @@ import { openCommand } from './open.ts';
 import { serveCommand } from './serve.ts';
 import { changesCommand, generateCommand, stagesCommand } from './stages.ts';
 import { createStyle, type Style } from './style.ts';
-import { watchSetup, watchStatus } from './watch.ts';
 
 const PROVIDERS = ['claude', 'codex', 'cursor'];
 const EFFORTS = ['low', 'medium', 'high'];
-const WATCH_MODELS =
-  [DEFAULT_MODEL + ' (default)', ...Object.keys(MODELS).filter((model) => model !== DEFAULT_MODEL)].join(', ') +
-  ', or your own .gguf in ~/.yamori/models';
 
 const positive = (value: string): number => {
   const number = Number(value);
@@ -297,23 +292,6 @@ export function buildProgram(streams: Streams, done: (code: number) => void, arg
     .description("print the config file's path")
     .summary("Print the config file's path")
     .action(action(async (io) => configPath(io)));
-
-  const watch = program.command('watch').description("the local agent's runtime and model");
-  watch
-    .command('status')
-    .description("the local agent's runtime and model, and whether it can work now")
-    .summary("Show the local agent's runtime and model")
-    .option('--model <name>', WATCH_MODELS)
-    .option('--endpoint <url>', 'auto (default) or a server on this machine')
-    .action(action((io, _global, options) => watchStatus(options as never, io)));
-  watch
-    .command('setup')
-    .description('download and set up the local runtime and model')
-    .summary('Download the local runtime and model')
-    .option('--model <name>', WATCH_MODELS)
-    .option('--endpoint <url>', 'auto (default) or a server on this machine')
-    .option('--yes', 'agree to the download without asking')
-    .action(action((io, _global, options) => watchSetup(options as never, io)));
 
   program
     .command('doctor')

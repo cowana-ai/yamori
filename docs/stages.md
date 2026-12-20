@@ -211,7 +211,7 @@ Decisions are found in Python, JavaScript and TypeScript. Other languages show t
 
 **Keeping up with changing code.** Saves, outside edits, commits and checkouts reach these marks and pictures by themselves, with no AI. The map never waits: it shows what it worked out last while a new copy is made in the background, one run at a time, with the edits made meanwhile folded into the next. Each file's own results are kept by its text, so a run after an edit reads only the files that changed: about half a second after one edit and about a second after a 50-file commit on a 500-file project. Then the marks, the AI list and an open **How it works** catch up, keeping what you opened; its account isn't asked again for every edit and says so when it was written before the last change.
 
-Open **Agents** in the toolbar to change this project’s provider, model ID, and speed preference for new step pseudocode. Yamori’s settings control the default on-device model and background watcher. Explicit editor settings take precedence over those defaults. Selecting a local model saves the preference. Use **Yamori: Set Up On-Device Model** in the editor to download it. **Refresh** checks provider sign-in and local readiness without making an AI request.
+Open **Agents** in the toolbar to change this project’s provider, model ID, and speed preference for new step pseudocode. **Refresh** checks provider sign-in without making an AI request.
 
 **Map health** shows how much code is mapped, which stages are current, and where explanations or source links need attention. **Open on the map** takes you to that job. Expand **How scoring works** to see what each score measures.
 
@@ -256,7 +256,7 @@ When an update finds that what a step does changed, it writes one plain sentence
 notes, under `Changes/`. There is nothing to approve or reject: the map moves on to the code as
 it is, and the next change is compared with this version. Commits show in the timeline under the
 map, and **Yamori asks** tells you about the ones that change how much of the program behaves
-(see [the local agent](local-agent.md#yamori-asks)). Renames, formatting and refactors that keep
+(see [Yamori asks](yamori-asks.md#yamori-asks)). Renames, formatting and refactors that keep
 behavior are not written down.
 
 ## Notes and Obsidian
@@ -302,7 +302,7 @@ Before any of that, Yamori fixes what it can by itself, each time the map opens 
   - A function a mapped step newly calls joins that step's stage, right after it.
   - A new command or route beside mapped ones joins its nearest neighbour's stage. That covers a decorated function such as `@app.command`, or a public function in a workflow's entry file.
 
-  The step's words come from the function's saved pseudocode, else its docstring, else its name. With the local agent on (`yamori.watcher.enabled`) and a model set up, a step whose words came from a docstring or a name is reworded on your machine, when it is idle and on power, at no cloud cost. Then it compares the step with the part's stages, once. If another stage fits better, **Yamori asks** on the map ("Move … from Act to Report?", with its reason): **Move it** moves the step there with the steps under it, **Keep it here** leaves it. Nothing moves without your yes; dismiss these often and they stop. Words you wrote, or a refresh wrote since, and pinned stages are never touched. A function that already existed when the map was made was left out on purpose and is never added. Private helpers, one- or two-liners and nested closures stay inside their caller's step.
+  The step's words come from the function's saved pseudocode, else its docstring, else its name. It keeps those words until an update of its stage rewrites them. Words you wrote, or a refresh wrote since, and pinned stages are never touched. A function that already existed when the map was made was left out on purpose and is never added. Private helpers, one- or two-liners and nested closures stay inside their caller's step.
 - **Comment-only changes.** A stage whose steps changed only in comments, docstrings or a renamed local name or parameter is current again, with no AI call.
 - **Edits made while the map was closed.** An agent or git changing files with the editor shut marks the right stages when the map opens.
 

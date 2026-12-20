@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { repoId } from '../history/capture.ts';
 import { homeDir } from '../paths.ts';
-import type { Origin } from '../watch/questions.ts';
+import type { Origin } from './questions.ts';
 import type { BehaviourChange, CommitBehaviour } from './behaviour.ts';
 
 export type BehaviourWords = { message: string; question?: string };

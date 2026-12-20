@@ -1,31 +1,21 @@
-// Questions the local agent asks while it watches the system: after saves and commits,
-// when a note goes stale, when the plan changes. Yamori's own code finds what is worth a
-// look (a changed function other stages or files depend on, a plan step whose callers are
-// not in the plan); the local agent then checks it with read-only tools and asks only when
-// it found a likely problem and can point at the line. Fine or unsure: nothing is shown,
-// and the same change is not checked twice. Stale notes are not asked about (the map
-// marks them). Lite (no model) asks nothing. At most 3 are open; a kind you dismiss twice
-// without using goes quiet.
+// Yamori asks: the questions the map keeps for you, and what a commit changed in a function,
+// read from its code before and after (no model). Each question is about one commit's change
+// in how the program behaves (stages/behaviour.ts); at most 3 are open. Older Yamoris kept
+// other kinds here (a changed shared function, a plan gap, a step's stage): they are kept in
+// the file but no longer shown or asked.
 
-import type { Schema } from '../ai/json-check.ts';
-import { type AgentTask, AttemptFailure } from '../ai/local-agent.ts';
-import type { CommitBehaviour } from '../stages/behaviour.ts';
-import type { Database } from '../stages/sqlite.ts';
+import type { CommitBehaviour } from './behaviour.ts';
+import type { Database } from './sqlite.ts';
 import { describeChange, lineDiff, paramNames } from './diff.ts';
 
-// stage-move: the local agent suggests a new step belongs in another stage; yes moves it.
-// behaviour: what a commit changed in how the program behaves (stages/behaviour.ts).
-export type QuestionKind = 'shared-change' | 'plan-gap' | 'stage-move' | 'behaviour';
+// behaviour: what a commit changed in how the program behaves (stages/behaviour.ts). Rows of
+// older kinds may still be in the file; they are not shown.
+export type QuestionKind = 'behaviour';
 export interface Place {
   part?: string;
   stage?: string;
   file?: string;
   line?: number;
-  planStep?: string;
-  // stage-move: the step, the stage it would move to and the step it would follow there.
-  symbol?: string;
-  to?: string;
-  after?: number | null;
 }
 // What changed in one function, read from its code before and after (no model): what it
 // takes, returns and raises, the names it now uses or no longer uses, and the changed lines.
@@ -48,17 +38,9 @@ export interface Origin {
   mine?: boolean;
   at?: number;
 }
-// What the local model found when it checked, kept apart from the facts: its question, its
-// reason, and the line it points at.
-export interface Concern {
-  question: string;
-  reason: string;
-  evidence: { path: string; line: number };
-}
 export interface QuestionDetail {
   change?: ChangeFacts;
   origin?: Origin;
-  concern?: Concern;
   behaviour?: CommitBehaviour;
 }
 export interface Finding {
@@ -70,12 +52,7 @@ export interface Finding {
   facts: string;
   template: string;
   place: Place;
-  // What the local agent reads first when it checks (the code before and after, the
-  // callers' lines, the plan step); it may open more with its read-only tools.
-  context?: string;
-  // What Yamori itself read from the change, for a short question when the model's is long.
-  hint?: { gone: string[]; returns: boolean };
-  // Shown with the question: the change's facts, where it came from, the model's concern.
+  // Shown with the question: the change's facts and where it came from.
   detail?: QuestionDetail;
 }
 export interface QuestionRow {
@@ -102,11 +79,6 @@ CREATE TABLE IF NOT EXISTS watch_questions (
   status TEXT NOT NULL,
   phrased INTEGER NOT NULL DEFAULT 0,
   at INTEGER NOT NULL
-);
-CREATE TABLE IF NOT EXISTS watch_question_feedback (
-  kind TEXT PRIMARY KEY,
-  dismissed INTEGER NOT NULL DEFAULT 0,
-  used INTEGER NOT NULL DEFAULT 0
 );
 `;
 export const OPEN_CAP = 3;
@@ -137,20 +109,10 @@ export class Questions {
     if (!columns.some((column) => column.name === 'detail'))
       db.exec('ALTER TABLE watch_questions ADD COLUMN detail TEXT');
   }
-  // A kind you dismissed twice or more, more than you used: not asked again.
-  // A commit's behaviour change is about one commit each time: it never goes quiet (the map's settings set
-  // how big a change must be).
-  quiet(kind: QuestionKind): boolean {
-    if (kind === 'behaviour') return false;
-    const fb = this.db.prepare('SELECT dismissed, used FROM watch_question_feedback WHERE kind = ?').get(kind) as
-      | { dismissed: number; used: number }
-      | undefined;
-    return !!fb && fb.dismissed >= 2 && fb.dismissed > fb.used;
-  }
-  // Adds the question unless it is already open, was dismissed in the last week, or its
-  // kind went quiet. Returns its id when added.
+  // Adds the question unless it is already open or was dismissed in the last week (a commit's
+  // behaviour change never goes quiet: the map's settings set how big a change must be).
+  // Returns its id when added.
   add(finding: Finding, now = Date.now()): number | undefined {
-    if (this.quiet(finding.kind)) return undefined;
     const known = this.db
       .prepare(
         "SELECT id FROM watch_questions WHERE key = ? AND (status = 'open' OR (status = 'dismissed' AND at > ?))",
@@ -183,20 +145,13 @@ export class Questions {
       .prepare("SELECT id FROM watch_questions WHERE key = ? AND (status != 'dismissed' OR at > ?)")
       .get(key, now - 7 * 24 * 3600_000);
   }
-  // Checked and nothing to ask: remembered so the same change is not checked again.
-  checked(finding: Finding, now = Date.now()): void {
-    if (this.seen(finding.key, now)) return;
-    this.db
-      .prepare(
-        "INSERT INTO watch_questions (kind, key, text, facts, place, status, phrased, at) VALUES (?, ?, '', ?, ?, 'checked', 0, ?)",
-      )
-      .run(finding.kind, finding.key, finding.facts, JSON.stringify(finding.place), now);
-  }
-  // The open questions, newest first.
+  // The open questions, newest first (a commit's behaviour change; older kinds are not shown).
   open(limit = OPEN_CAP): QuestionRow[] {
     return (
       this.db
-        .prepare("SELECT * FROM watch_questions WHERE status = 'open' ORDER BY at DESC, id DESC LIMIT ?")
+        .prepare(
+          "SELECT * FROM watch_questions WHERE status = 'open' AND kind = 'behaviour' ORDER BY at DESC, id DESC LIMIT ?",
+        )
         .all(limit) as Record<string, unknown>[]
     ).map(row);
   }
@@ -213,7 +168,7 @@ export class Questions {
       Number(this.db.prepare("DELETE FROM watch_questions WHERE key = ? AND status = 'open'").run(key).changes) > 0
     );
   }
-  // What a question asked before facts were kept is about, found later (watcher.ts).
+  // What a question is about, found after it was kept.
   setDetail(id: number, detail: QuestionDetail): void {
     this.db.prepare('UPDATE watch_questions SET detail = ? WHERE id = ?').run(JSON.stringify(detail), id);
   }
@@ -223,102 +178,12 @@ export class Questions {
     if (current?.status !== 'open') return undefined;
     const status = action === 'dismiss' ? 'dismissed' : action === 'ask' ? 'asked' : 'answered';
     this.db.prepare('UPDATE watch_questions SET status = ?, at = ? WHERE id = ?').run(status, now, id);
-    this.db
-      .prepare(
-        `INSERT INTO watch_question_feedback (kind, dismissed, used) VALUES (?, ?, ?)
-         ON CONFLICT(kind) DO UPDATE SET dismissed = dismissed + excluded.dismissed, used = used + excluded.used`,
-      )
-      .run(current.kind, action === 'dismiss' ? 1 : 0, action === 'dismiss' ? 0 : 1);
     return this.get(id);
   }
 }
 
-export const QUESTION_LIMITS = { chars: 220, words: 36, reason: 300, facts: 4, fact: 140, diff: 14, line: 160 };
-// The question the check writes: it must name what it is about and stay one short question.
-export function acceptQuestion(value: unknown, finding: Pick<Finding, 'names'>): string {
-  const text = String((value as { question: string }).question)
-    .replace(/\s+/g, ' ')
-    .trim();
-  if (!text.endsWith('?')) throw new AttemptFailure('schema', 'A question ends with a question mark.');
-  if (text.length > QUESTION_LIMITS.chars || text.split(' ').length > QUESTION_LIMITS.words)
-    throw new AttemptFailure('schema', 'Too long for one question.');
-  const lower = text.toLowerCase();
-  if (!finding.names.every((name) => lower.includes(name.toLowerCase().replace(/\(\)$/, ''))))
-    throw new AttemptFailure('schema', `Keep the names: ${finding.names.join(', ')}.`);
-  return text;
-}
-// --- checking before asking ---
-// The local agent checks a finding itself with read-only tools and answers fine, problem
-// or unsure. Only a problem becomes a question, and only when the question names what it
-// is about and cites a real line (path, line) that shares words with it; anything else is
-// treated as unsure and nothing is shown.
-export interface Verdict {
-  verdict: 'fine' | 'problem' | 'unsure';
-  question: string | null;
-  reason: string | null;
-  evidence: { path: string; line: number } | null;
-}
-export const VERDICT_SCHEMA: Schema = {
-  type: 'object',
-  additionalProperties: false,
-  // Only the verdict: small models leave the rest out when it is fine.
-  required: ['verdict'],
-  properties: {
-    verdict: { type: 'string', enum: ['fine', 'problem', 'unsure'] },
-    question: { type: ['string', 'null'], maxLength: 1000 },
-    reason: { type: ['string', 'null'], maxLength: 2000 },
-    evidence: {
-      type: ['object', 'null'],
-      additionalProperties: false,
-      required: ['path', 'line'],
-      properties: { path: { type: 'string' }, line: { type: 'integer' } },
-    },
-  },
-};
-const words = (text: string) =>
-  new Set(
-    (
-      text
-        .replace(/([a-z])([A-Z])/g, '$1 $2')
-        .toLowerCase()
-        .match(/[a-z0-9]+/g) ?? []
-    )
-      .filter((word) => word.length >= 4)
-      .map((word) => word.replace(/s$/, '')),
-  );
-export function acceptVerdict(
-  value: unknown,
-  finding: Pick<Finding, 'names' | 'hint'>,
-  readLine: (path: string, line: number) => string | undefined,
-): { verdict: Verdict['verdict']; question?: string; reason?: string; evidence?: { path: string; line: number } } {
-  const answer = value as Verdict;
-  if (answer.verdict !== 'problem') return { verdict: answer.verdict };
-  const evidence = answer.evidence;
-  const line = evidence ? readLine(evidence.path.replace(/^\.\//, ''), evidence.line) : undefined;
-  if (!evidence || !line?.trim()) return { verdict: 'unsure' };
-  const raw = String(answer.question ?? '');
-  if (!finding.names.every((name) => raw.toLowerCase().includes(name.toLowerCase().replace(/\(\)$/, ''))))
-    return { verdict: 'unsure' };
-  // Its own question or none: a template in its place ("changed in a way … may not expect")
-  // says nothing about what could go wrong. Too long, or no reason for it: not asked.
-  let question: string;
-  try {
-    question = acceptQuestion({ question: raw }, finding);
-  } catch {
-    return { verdict: 'unsure' };
-  }
-  const reason = String(answer.reason ?? '').trim();
-  if (reason.split(/\s+/).length < 4) return { verdict: 'unsure' };
-  const said = words(`${raw} ${reason}`);
-  if (![...words(line)].some((word) => said.has(word))) return { verdict: 'unsure' };
-  return {
-    verdict: 'problem',
-    question,
-    reason:
-      reason.length > QUESTION_LIMITS.reason ? `${reason.slice(0, QUESTION_LIMITS.reason - 1).trimEnd()}…` : reason,
-    evidence: { path: evidence.path.replace(/^\.\//, ''), line: evidence.line },
-  };
-}
+// How much of a change's facts are kept: names used, one fact's length, diff lines and their length.
+export const QUESTION_LIMITS = { facts: 4, fact: 140, diff: 14, line: 160 };
 // --- what changed, as facts (no model) ---
 const KEYWORDS = new Set(
   (
@@ -424,67 +289,4 @@ export function changeWords(facts: ChangeFacts | undefined): string {
   ]
     .filter(Boolean)
     .join('; ');
-}
-// What a check reads: only the lines that changed (- before, + after), the first line
-// before and after when it changed (how it is called), and each place that calls it.
-export function investigateTask(
-  finding: Finding,
-  readLine: (path: string, line: number) => string | undefined,
-): AgentTask<ReturnType<typeof acceptVerdict>> {
-  return {
-    system: [
-      'You check one code change for the founder before bothering them. You get the lines that changed',
-      'and every place that calls the changed function; read more with the tools if you need to.',
-      'Go through each call: does it still match the new code? A problem is: a call passes an argument',
-      'name or count the function no longer takes; a call uses what it returns, and what it returns',
-      'changed (shape, type, meaning); or a default the caller relies on changed. Comments, wording and',
-      'internal renames that callers never see are fine. Answer "fine", "problem" or "unsure".',
-      `For a problem: one plain question for the founder, at most 20 words, that names ${finding.names.join(', ')}`,
-      'and the concrete issue, the reason in one sentence, and the path and line of the call it breaks.',
-      'Do not invent problems.',
-    ].join(' '),
-    user: `${finding.facts}\n\n${finding.context ?? ''}\n\nReturn {"verdict": "fine"|"problem"|"unsure", "question": … | null, "reason": … | null, "evidence": {"path": …, "line": n} | null}.`,
-    schema: VERDICT_SCHEMA,
-    accept: (value) => acceptVerdict(value, finding, readLine),
-    temperature: 0,
-  };
-}
-
-// A caller as said in words: a function as name(), a script section in quotes.
-const said = (caller: string) => {
-  const [file, name = ''] = caller.split('#');
-  return /^[A-Za-z_][\w.]*$/.test(name) ? `${name}()` : `"${name}" in ${file}`;
-};
-const saidAt = (caller: string) =>
-  said(caller).endsWith('()') ? `${said(caller)} in ${caller.split('#')[0]}` : said(caller);
-const list = (items: string[]) =>
-  items.length <= 1 ? (items[0] ?? '') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`;
-
-// --- the findings (deterministic) ---
-// A plan step that changes a function called from files the plan does not touch.
-export function planGap({
-  planId,
-  step,
-  symbol,
-  file,
-  callers,
-  place,
-}: {
-  planId: string;
-  step: { id: string; title: string };
-  symbol: string;
-  file: string;
-  callers: string[];
-  place: Place;
-}): Finding | undefined {
-  if (!callers.length) return undefined;
-  const names = callers.slice(0, 3).map(said);
-  return {
-    kind: 'plan-gap',
-    key: `plan:${planId}:${step.id}:${symbol}`,
-    names: [`${symbol}()`],
-    facts: `The plan step "${step.title}" changes ${symbol}() in ${file}. Also called from ${list(callers.slice(0, 4).map(saidAt))}, which the plan does not change.`,
-    template: `The plan changes ${symbol}(), but ${list(names)} also use${names.length === 1 ? 's' : ''} it. Should the plan cover ${names.length === 1 ? 'it' : 'them'} too?`,
-    place: { ...place, planStep: step.id },
-  };
 }

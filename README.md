@@ -62,10 +62,10 @@ Looking at a saved map or explanation never calls a model.
   its source. Each step is checked against the source, and a name the code
   doesn't have is flagged. **Run with a test** steps through a function's inputs,
   output and executed lines. [Reading guide](docs/reading.md)
-- **A local agent that keeps the map true.** A small model on your computer
-  watches saves and commits, marks what went stale, and words new steps. Code
-  never leaves your machine, and it works only when the machine is idle and on
-  power. [Local agent guide](docs/local-agent.md)
+- **A map that stays true with no model.** Every save and commit marks what
+  went stale and when, at once, and **Yamori asks** puts a commit's change in how
+  the program behaves in a few plain sentences.
+  [Yamori asks and trust marks](docs/yamori-asks.md)
 - **Steer changes, and hear what changed.** Say what should change: **Steer**
   finds the stages it touches and previews the edit before anything is written.
   When a commit changes how much of the program behaves, **Yamori asks** says so
@@ -105,10 +105,10 @@ directly through seven MCP tools (`find`, `explain_file`, `list_stages`,
 - **A code index for agents.** `find` searches every function in the project from
   a full-text index kept current by file size and time, and the MCP server starts
   in about a third of the time and memory.
-- **The local agent works while you look at the map.** In the editor or the
-  browser map, one per project, and for 5 minutes after; opening the map again
-  catches up on what your agents changed meanwhile. While an agent works, its
-  Yamori session keeps the browser map ready: `yamori open` shows it.
+- **The browser map works while you look at it.** Saves and agents' plans wait
+  while nobody does, and for 5 minutes after; opening the map again catches up
+  on what your agents changed meanwhile. While an agent works, its Yamori
+  session keeps the browser map ready: `yamori open` shows it.
 - **Plan reviews.** What a plan decided on its own, as described above, in VS
   Code and in the browser map.
 - **The map stays true with no extra AI.** Steps follow their functions to new
@@ -158,14 +158,6 @@ claude mcp add --scope user yamori -- npx -y yamori mcp
 codex mcp add yamori -- npx -y yamori mcp
 ```
 
-**The local agent**
-
-The first time Yamori starts in a trusted folder, it downloads its runtime and
-model (about 3 GB), with progress you can cancel, unless the model already runs
-in Ollama or another local server. Where the model may not fit, it asks first.
-To skip it, turn off `yamori.watcher.enabled` in VS Code's user settings, or set
-`{"localAgent": {"enabled": false}}` in `~/.yamori/config.json`.
-
 ## Use it
 
 In the editor: **Your System** for the map, **Overview** or **Logic** to read a
@@ -189,7 +181,7 @@ yamori doctor                              # check your setup
 One engine runs the extension, the CLI and the MCP server, so they share one map
 and one cache. The project map lives in the project's `.yamori/` folder;
 explanations are cached in `~/.yamori/cache` and reused until the code changes.
-New explanations use your AI CLI; the local agent uses a model on your machine.
+New explanations use your AI CLI; nothing else calls a model.
 [Architecture](docs/architecture.md)
 
 ## Requirements

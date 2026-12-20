@@ -40,7 +40,7 @@ function readSettings(api) {
 
 /**
  * @param {any} context @param {any} api
- * @param {{ AgentWatch?: any, history?: (root: string, mode?: string) => any, agentLink?: (host: any) => any, mayHaveLogs?: (roots: string[]) => boolean, available?: () => boolean, log?: (message: string) => void, now?: () => number, stageScreen?: any, stageSupport?: any, findAgentCLI?: (agent: string) => Promise<any>, liveAgent?: { id(entry: any): string | undefined, type(entry: any, text: string): Promise<boolean> }, localAgent?: { settle(entry: any, concerns: any[], done: () => void): boolean, running?(entry: any): boolean, enrich?(entry: any, done: () => void): void }, screen?: Function, problems?: Function, problemRequest?: Function, rulesRequest?: Function, rulesFor?: Function, historyRequest?: Function, timelineRequest?: Function, makeTimeline?: Function, boundaries?: Function, openHistory?: Function, settle?: any }} [options]
+ * @param {{ AgentWatch?: any, history?: (root: string, mode?: string) => any, agentLink?: (host: any) => any, mayHaveLogs?: (roots: string[]) => boolean, available?: () => boolean, log?: (message: string) => void, now?: () => number, stageScreen?: any, stageSupport?: any, findAgentCLI?: (agent: string) => Promise<any>, liveAgent?: { id(entry: any): string | undefined, type(entry: any, text: string): Promise<boolean> }, screen?: Function, problems?: Function, problemRequest?: Function, rulesRequest?: Function, rulesFor?: Function, historyRequest?: Function, timelineRequest?: Function, makeTimeline?: Function, boundaries?: Function, openHistory?: Function, settle?: any }} [options]
  */
 function createAgentWatch(context, api, {
   AgentWatch = require('yamori/internal/agentwatch/service').AgentWatch,
@@ -65,8 +65,6 @@ function createAgentWatch(context, api, {
   findAgentCLI = async () => undefined,
   // Yamori's own agent terminal: the Claude Code session it runs, and typing into it.
   liveAgent,
-  // The local agent (the background watcher): checks the latest commits against open concerns.
-  localAgent,
   // Core's own unless a test swaps them (agentwatch/link.ts LinkDeps).
   screen, problems, problemRequest, rulesRequest, rulesFor, historyRequest, timelineRequest, makeTimeline, boundaries, openHistory, settle
 } = {}) {
@@ -123,7 +121,6 @@ function createAgentWatch(context, api, {
       } } : {}),
       ...(liveAgent ? { live: liveAgent } : {}),
       cli: agent => findAgentCLI(agent),
-      ...(localAgent ? { localAgent } : {}),
       log,
       now,
       deps

@@ -3,7 +3,7 @@
 // (what the folder's agent logs say, the problems in them, Yamori history's versions), answers
 // the map's agentView/* requests, and runs the timeline (from git alone when no logs are read).
 // A host says only what it does its own way (copy, open a diff, open a terminal, type into a
-// live agent, a local agent) and where it keeps what you accepted. Everything else is here, so
+// live agent) and where it keeps what you accepted. Everything else is here, so
 // the two hosts cannot drift apart.
 import { History } from '../history/capture.ts';
 import type { StepMap } from '../history/evidence.ts';
@@ -101,13 +101,6 @@ export interface LinkHost {
   live?: { id(entry: any): string | undefined; type(entry: any, text: string): Promise<boolean> };
   // The agent's CLI: a path, { path }, or undefined when it is not installed.
   cli?(agent: string): Promise<string | { path?: string } | undefined>;
-  // The local agent (VS Code's background watcher): checks the latest commits against open
-  // concerns and adds kept behaviours to the map's descriptions.
-  localAgent?: {
-    running?(entry: any): boolean;
-    settle?(entry: any, concerns: Concern[], done: () => void): boolean;
-    enrich?(entry: any, done: () => void): void;
-  };
   log?(message: string): void;
   now?(): number;
   deps?: Partial<LinkDeps>;
@@ -162,12 +155,41 @@ export function agentLink(host: LinkHost) {
     enabled: !!watch && host.indexHistory !== false,
     cursor: hasCursorLogs(),
   });
+  // The stage the session just read worked in most (its edited files' steps on the map), so
+  // Yamori's gecko reads there.
+  const placeOfSession = (entry: any, sessionId?: string) => {
+    const db = sessionId ? watch?.database?.() : undefined;
+    const stepMap = db ? map?.stepMap?.(entry) : undefined;
+    if (!db || !stepMap || !sessionId) return undefined;
+    const count = new Map<string, { part: string; stage: string; edits: number }>();
+    try {
+      for (const row of db
+        .prepare('SELECT file, edits FROM agent_touches WHERE session_id = ? ORDER BY edits DESC LIMIT 20')
+        .all(sessionId) as { file: string; edits: number }[])
+        for (const step of stepMap.steps(row.file)) {
+          const key = `${step.part}/${step.stage}`;
+          const was = count.get(key) ?? { part: step.part, stage: step.stage, edits: 0 };
+          count.set(key, { ...was, edits: was.edits + Number(row.edits) });
+        }
+    } catch {
+      return undefined;
+    }
+    const best = [...count.values()].sort((a, b) => b.edits - a.edits)[0];
+    return best ? { part: best.part, stage: best.stage } : undefined;
+  };
   const indexing = watch?.onEvent?.((event) => {
     if (event.type !== 'index' || stopped || !map?.sessionsPost) return;
     void (async () => {
       const entry = await host.entry();
-      if (entry)
-        map.sessionsPost?.(entry, 'sessionIndex', { req: 0, ...indexState(), done: event.done, total: event.total });
+      if (!entry) return;
+      const place = placeOfSession(entry, event.sessionId);
+      map.sessionsPost?.(entry, 'sessionIndex', {
+        req: 0,
+        ...indexState(),
+        done: event.done,
+        total: event.total,
+        ...(place ?? {}),
+      });
     })().catch(report);
   });
 
@@ -257,13 +279,9 @@ export function agentLink(host: LinkHost) {
       // The suggested rule's words: the map's own AI CLI (cheap model), then the panel again.
       ...model(entry),
       changed: () => post(),
-      // Behaviours you kept: the local agent's backlog (it adds them to the map's descriptions).
-      localAgent: !!host.localAgent?.running?.(entry),
-      enrich: () => host.localAgent?.enrich?.(entry, () => post()),
-      // Concerns the latest commits may have settled: the local agent checks them; with none
-      // running, the map's AI CLI does. Either way Yamori checks the cited commit and line.
+      // Concerns the latest commits may have settled: the map's AI CLI checks them, and Yamori
+      // checks the cited commit and line.
       settle: (concerns: Concern[]) => {
-        if (host.localAgent?.settle?.(entry, concerns, () => post())) return;
         if (!map?.askModel || !trusted()) return;
         const ask = (concern: Concern, commits: any) =>
           deps.settle.settleWithModel((prompt, schema) => map.askModel!(entry, prompt, schema), concern, commits);

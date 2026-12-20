@@ -10,10 +10,9 @@
 // --lazy (an agent session's map host, core mcp/map-host.ts): the address is taken at once,
 // and the map itself (reading the project, watching it) starts with the first visit.
 //
-// Yamori's local agent works here only while someone looks at the map (a page connected to
-// /events), and for 5 minutes after the last one leaves (core watch/viewers.ts). Saves and
-// agents' plans that arrive while nobody looks wait for the next look, so an unwatched map
-// never calls a model.
+// Saves and agents' plans that arrive while nobody looks at the map (a page connected to
+// /events, and for 5 minutes after the last one leaves: core host/viewers.ts) wait for the next
+// look, so an unwatched map never calls a model.
 //
 // It reads this machine's Claude Code and Codex session logs for the folder by default (as
 // VS Code does for a trusted folder; YAMORI_AGENT_LOG_DIR points it at other logs) and shows
@@ -211,25 +210,14 @@ const remember = async () => {
 // --- the page talks to the map through these, as the VS Code panel does ---
 const clients = new Set();
 // Who is looking: each connected page. When someone looks again after nobody did, what
-// waited for a viewer runs (the local agent, saves, agents' plans).
-const { Viewers, viewGrace } = coreReq('./src/watch/viewers.ts');
+// waited for a viewer runs (saves, agents' plans).
+const { Viewers } = coreReq('./src/host/viewers.ts');
 const whenViewed = [];
-const whenLeft = [];
 const viewers = new Viewers({
   onViewed: () => {
     for (const run of whenViewed) run();
   },
 });
-// The last viewer left: once the grace is over, what works only while someone looks stops.
-let leftTimer;
-const left = () => {
-  if (viewers.count) return;
-  clearTimeout(leftTimer);
-  leftTimer = setTimeout(() => {
-    for (const run of whenLeft) run();
-  }, viewGrace() + 100);
-  leftTimer.unref?.();
-};
 const broadcast = (message) => {
   for (const res of clients) res.write(`data: ${JSON.stringify(message)}\n\n`);
 };
@@ -349,11 +337,6 @@ const map = {
     void describe(rel);
   },
   agentProviderPath: (provider) => configuredPath(provider).path,
-  // The browser may use an isolated map store. Report the editor's default model store.
-  // Yamori's own home (YAMORI_HOME, else ~/.yamori), as the editor and the CLI read it. Not
-  // os.homedir(): on Windows it ignores HOME, and a test's (or a second) home would be missed.
-  localAgentHome: coreReq('./src/paths.ts').homeDir(),
-  localAgentConfigFile: coreReq('./src/paths.ts').configFile(),
   walkthroughConnection: async (tier, { inspect = false } = {}) => {
     const { config, provider } = await walkthroughProviders.resolve();
     const status = await provider.status();
@@ -669,34 +652,6 @@ await screen.show(entry).catch((error) => console.error('The map did not open:',
   void look();
 }
 
-// --- the local agent, as in VS Code (core watch/runner.ts): one per project, the editor's
-// first, while someone looks at the map. Its defaults are ~/.yamori/config.json's localAgent.
-{
-  const { LocalAgentRunner } = coreReq('./src/watch/runner.ts');
-  const { watchSettings } = coreReq('./src/watch/service.ts');
-  const { readGlobalConfig } = coreReq('./src/config/global-config.ts');
-  const runner = new LocalAgentRunner({
-    root,
-    store: store.dir,
-    holder: 'serve',
-    settings: () => watchSettings(readGlobalConfig(map.localAgentConfigFile).localAgent),
-    // Only while someone looks at this map.
-    viewed: () => viewers.viewed(),
-    onActivity: (activity) => screen.activity(entry, activity),
-    onChange: () => screen.external(entry, { type: 'watcher' }),
-    onRunning: () => screen.repost(),
-    log: (message) => note(message),
-  }).start();
-  // The map tells its own local agent from one another host runs (watch/lease.ts).
-  map.localAgentLease = () => (runner.current() ? runner.lease.id : undefined);
-  // Someone looks again: start now, not at the runner's next look; and stop as soon as the
-  // grace after the last viewer is over.
-  whenViewed.push(() => runner.look());
-  whenLeft.push(() => runner.look());
-  // The lease goes back however the map ends.
-  process.on('exit', () => runner.stop());
-}
-
 // --- the agents on the map: core's agentwatch/link.ts, as in VS Code ---
 // The timeline and the rules always; this repo's agent sessions too (the agent view), unless
 // --no-agents. The browser opens no terminal and cannot type into a running agent: Send gives the
@@ -851,7 +806,6 @@ handle = async (req, res) => {
     req.on('close', () => {
       clients.delete(res);
       viewers.remove(res);
-      left();
     });
     return;
   }

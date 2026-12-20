@@ -248,6 +248,12 @@ test('indexHistory: old logs are read after the live backfill, quietly, with pro
     ],
   );
   assert.ok(!seen.some((one) => one.type === 'events'), 'an old log is not announced as new events');
+  const last = seen.filter((one) => one.type === 'index').at(-1);
+  assert.equal(
+    last?.type === 'index' ? last.sessionId : undefined,
+    'past',
+    'each read log says its session (the gecko reads where it worked)',
+  );
   assert.deepEqual(ids(watch.searchSessions('nightly report')), ['past']);
   assert.deepEqual(watch.indexProgress(), { done: 1, total: 1 });
   watch.stop();

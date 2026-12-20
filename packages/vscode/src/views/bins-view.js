@@ -1410,22 +1410,10 @@ body[data-palette="paper"] .st-bins { --bn-page: var(--read-page); --bn-ink: var
 body.vscode-high-contrast .st-bins { --bn-border: var(--vscode-contrastBorder, var(--bn-ink)); --bn-glow: none; }
 body.vscode-high-contrast .st-bins .bn-bin { border-width: 2px; }
 body.vscode-high-contrast .st-bins .bn-bin.sibling { opacity: .5; }
-/* The local agent's activity (docs/specs/local-agent §6): quiet unless it works. A slow
+/* Yamori's own work (AI CLI wording jobs, reading past sessions): quiet unless it works. A slow
    pulse and a "working" word on the bin and card; one strip along the bottom of the map
    with the live line, the last steps, queue progress and three attempt ticks; a status
    word in the corner. Words carry the state, never colour alone; no error red. */
-.st-bins .bn-draft { display: flex; flex-direction: column; gap: 8px; padding: 4px 2px 8px; }
-.st-bins .bn-draft-head { display: flex; align-items: center; gap: 8px; }
-.st-bins .bn-draft-label { font-size: 10.5px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--bn-muted); border: 1px solid var(--bn-border); border-radius: 3px; padding: 1px 6px; }
-.st-bins .bn-draft-purpose { margin: 2px 0 0; font-size: 13px; color: var(--bn-ink); }
-.st-bins .bn-draft-steps { margin: 0; padding-left: 1.3em; display: flex; flex-direction: column; gap: 4px; }
-.st-bins .bn-draft-steps li { color: var(--bn-ink); }
-.st-bins .bn-draft-src { background: none; border: 0; padding: 0; font: 11px var(--bn-mono); color: var(--bn-muted); cursor: pointer; }
-.st-bins .bn-draft-src:hover { color: var(--bn-link); }
-.st-bins .bn-draft-why { display: block; font-size: 12px; color: var(--bn-muted); }
-.st-bins .bn-draft-io { margin: 0; font-size: 12px; color: var(--bn-muted); }
-.st-bins .bn-draft-io b { color: var(--bn-ink); font-weight: 600; margin-right: 4px; }
-.st-bins .bn-draft-actions { display: flex; align-items: center; gap: 12px; margin-top: 4px; }
 .st-bins .bn-trust { font-size: 10.5px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--bn-faint); }
 .st-bins .bn-trust.t-stale { color: var(--bn-stale); }
 .st-bins .bn-bin.agent-working { box-shadow: 0 0 0 1px var(--bn-focus); animation: bn-agent-pulse 1600ms ease-in-out infinite; }
@@ -1464,7 +1452,7 @@ body.vscode-high-contrast .st-bins .bn-bin.sibling { opacity: .5; }
 .st-bins .bn-ag-ticks i.on { background: var(--bn-muted); }
 .st-bins .bn-ag-skipped { font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--bn-muted); }
 .st-bins.bn-still .bn-bin.agent-working, .st-bins.bn-still .bn-ag-steps li.fresh { animation: none; opacity: 1; }
-/* Questions from the local agent (it watches changes, stale notes and the plan): a small
+/* Yamori asks (a commit's behaviour change, in plain words): a small
    stack of at most three, newest on top, flowing in word by word. Click a question to fly to its place. Quiet when
    there are none; still with reduced motion. */
 .st-bins .bn-asks { position: absolute; top: 8px; right: 14px; z-index: 7; width: min(420px, calc(100% - 28px)); max-height: calc(100% - 16px); overflow: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 10px; padding: 12px; border-radius: 12px; border: 1px solid var(--bn-border); background: var(--bn-surface); box-shadow: 0 10px 30px rgba(0, 0, 0, .28); }
@@ -1792,7 +1780,7 @@ function createBinsView(env) {
   const insideBox = h('div', { id: 'bn-class-inspector', class: 'bn-inside', role: 'region', 'aria-label': 'Class inspector', hidden: true });
   // The plan as its own canvas (the Plan tab's: ideas tied to the files they change).
   const planBox = h('div', { class: 'bn-planview', role: 'region', 'aria-label': 'The plan', hidden: true });
-  // The local agent's corner word and strip: in the DOM only while it works (§6).
+  // Yamori's corner word and strip: in the DOM only while it works.
   const agentWord = h('div', { class: 'bn-agent-word', 'aria-hidden': 'true', hidden: true });
   const agentStrip = h('div', { class: 'bn-agent-strip', role: 'status', 'aria-live': 'polite', 'aria-label': 'Yamori', hidden: true });
   const noteCount = h('span', { class: 'bn-yamori-count', 'aria-hidden': 'true' });
@@ -1846,7 +1834,7 @@ function createBinsView(env) {
   }
   const noteLayer = h('div', { class: 'bn-yamori' }, noteTrail, notePin, h('div', { class: 'bn-yamori-dock' }, gecko), traveller);
   agentWord.hidden = true; agentStrip.hidden = true;
-  // Questions from the local agent (shell().questions): the stack, quiet when empty.
+  // Yamori asks (shell().questions): the stack, quiet when empty.
   const askBox = h('div', { class: 'bn-asks', id: 'bn-asks', role: 'region', 'aria-label': 'Questions from Yamori', hidden: true });
   askBox.hidden = true;
   const askPill = h('button', { type: 'button', class: 'bn-btn sm bn-asks-pill', data: { bins: 'asksToggle' }, 'aria-expanded': 'false', 'aria-controls': 'bn-asks', title: 'Questions from Yamori: show or hide', hidden: true });
@@ -1895,7 +1883,7 @@ function createBinsView(env) {
   const rulesView = createRulesView({ h, s: env.s, send, partName: id => partOf(id)?.name || id, onChange: () => timelineView.redraw(), goTo: ts => { ui.rulesOpen = false; rulesPill.setAttribute('aria-pressed', 'false'); timelineView.at(ts); }, copy: copyText });
   const agentView = createAgentView({ h, s: env.s, el, world, nodes: () => ui.nodes, partName: id => partOf(id)?.name || id, send, still: () => agentStill(), frames: GECKO_FRAMES, fit: () => canvas.onFit?.(), onChange: () => timelineView.redraw(),
     suggestion: (suggestion, part) => rulesView.suggestionLine(suggestion, part),
-    // The local agent's walk starts and ends at the gecko on Yamori's button; pointing at the
+    // Yamori's own walk starts and ends at the gecko on its button; pointing at the
     // walking gecko opens what it is doing.
     dock: { home: dockHome, away: out => noteLayer.classList.toggle('is-out', !!out), peek: node => (node ? agentPeek(node) : agentUnpeek()) } });
   // Where the button's gecko sits, in the map's own coordinates, and the zoom.
@@ -2299,8 +2287,8 @@ function createBinsView(env) {
       aiBadge(item));
   }
   const kicker = item => item.kind === 'flow' ? item.kicker : item.method ? 'Method' : item.kind === 'part' ? 'Class' : item.kind === 'job' ? 'Job' : item.kind === 'stage' ? 'Stage ' + (item.index + 1) : item.kind === 'step' ? (item.shape === 'class' ? 'Class' : item.shape === 'method' ? 'Method' : 'Step ' + (item.index + 1)) : item.kind === 'group' ? (item.level === 'system' ? 'Jobs' : item.level === 'job' ? 'Stages' : 'Steps') : item.kind === 'shared' ? 'Shared code' : '';
-  // Trust on the map (docs/specs/local-agent §3.1), only while the local agent watches:
-  // fresh, mixed or stale per job, stage and step, with when its code last changed.
+  // Trust on the map (core stages/staleness.ts, no model): fresh, mixed or stale per job, stage
+  // and step, with when its code last changed.
   function trustOf(item) {
     const trust = shell().trust;
     if (!trust || !item) return undefined;
@@ -2490,21 +2478,6 @@ function createBinsView(env) {
   const linesOf = value => typeof pseudocodeLines === 'function' ? pseudocodeLines(value) : String(value || '').split('\n').map(line => ({ text: line, kind: /^\s*#/.test(line) ? 'note' : '' }));
   const range = (file, from, to) => (file || '').split('/').pop() + (from ? ' ' + from + (to && to !== from ? '–' + to : '') : '');
   const jumpButton = (file, line, end, label, attrs = {}) => h('button', { type: 'button', ...attrs, data: { bins: 'jump', file, line: line || 1, end: end || '' } }, label);
-  // A card the local agent drafted (docs/specs/local-agent §3.4): labelled, gist level,
-  // its steps linked to their lines. Your main agent's card replaces it for good.
-  function draftEl(payload, node, writing = false) {
-    const draft = payload.draft, card = draft.card || {};
-    return h('div', { class: 'bn-draft' + (draft.stale ? ' stale' : '') },
-      h('div', { class: 'bn-draft-head' }, h('span', { class: 'bn-kicker' }, (payload.symbol || node.title) + '()'), h('span', { class: 'bn-draft-label' }, 'drafted locally'), draft.stale ? h('span', { class: 'bn-badge stale' }, 'Needs update') : undefined),
-      h('p', { class: 'bn-draft-purpose' }, card.purpose || ''),
-      h('ol', { class: 'bn-draft-steps' }, (card.steps || []).map(step => h('li', {}, rich(h('span', {}), step.text), step.lines ? [' ', jumpButton(node.file, step.lines[0], step.lines[1], 'L' + step.lines[0] + (step.lines[1] !== step.lines[0] ? '–' + step.lines[1] : ''), { class: 'bn-draft-src', title: 'Peek at these lines' })] : undefined, step.why ? h('span', { class: 'bn-draft-why' }, 'Why: ' + step.why) : undefined))),
-      card.inputs ? h('p', { class: 'bn-draft-io' }, h('b', {}, 'Inputs '), card.inputs) : undefined,
-      card.returns ? h('p', { class: 'bn-draft-io' }, h('b', {}, 'Returns '), card.returns) : undefined,
-      (card.context || []).map(text => h('p', { class: 'bn-draft-io' }, h('b', {}, 'Outside context '), text)),
-      !writing ? h('div', { class: 'bn-draft-actions' },
-        h('button', { type: 'button', class: 'bn-btn', data: { bins: 'describe' } }, 'Write full walkthrough'),
-        h('span', { class: 'bn-hint' }, 'Includes branch outcomes and source links.')) : undefined);
-  }
   const logicKey = node => node && stepKey(node) + '|' + node.key;
   const logicLabel = value => {
     const words = String(value || '').replace(/^_+/, '').replace(/([a-z\d])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' ');
@@ -3373,43 +3346,6 @@ function createBinsView(env) {
     placeNote();
   }
 
-  // Where the project's local agent runs when it is not this window's own (one per project:
-  // core watch/lease.ts). Plain words, for the settings and the canvas note activity.
-  const AGENT_ELSEWHERE = { editor: 'Running in another editor window', serve: 'Running in the browser map' };
-  const elsewhere = where => where && where !== 'here' ? AGENT_ELSEWHERE[where] || AGENT_ELSEWHERE.editor : '';
-
-  function connectionAgentStatus(progress) {
-    const phases = { queued: 'Connection note queued', working: 'Explaining a connection', done: 'Finished checking a connection', skipped: 'Skipped a connection note' };
-    // Power holds it (core watch/gates.ts powerHold): Low Power Mode, or a battery under 50%.
-    const power = progress?.powerWait ? powerWords(progress.powerWait) : '';
-    const waiting = { battery: power || 'Waiting for power', memory: 'Waiting for free memory', cpu: 'Waiting for CPU to settle', load: 'Waiting for system load to drop' };
-    if (!progress) return 'Status unavailable';
-    if (progress.mode === 'preview') return 'Background notes run in the editor' + (power ? ' · ' + power : '');
-    if (progress.mode === 'off') return 'Background watcher is off';
-    if (progress.mode === 'restricted') return 'Workspace trust required';
-    if (progress.mode === 'lite') return 'Local model unavailable';
-    if (progress.mode === 'inactive') return 'Background watcher is not running';
-    const away = elsewhere(progress.where);
-    const phase = progress.activity;
-    if (away && !phase) return away + (power ? ' · ' + power : '');
-    if (phase?.state === 'deferred') return waiting[phase.reason] || 'Waiting for system resources';
-    if (phase?.state === 'working') return phases.working + (phase.file ? ' · ' + phase.file : '');
-    if (power) return power;
-    return phases[phase?.state] || 'Waiting for idle work';
-  }
-  // The gate's power detail as a status: "Waiting · on battery at 42% (runs from 50%)".
-  function powerWords(detail) {
-    return detail === 'on battery' ? 'Waiting for AC power' : 'Waiting · ' + detail;
-  }
-
-  function connectionNoteStatus(progress) {
-    if (!progress) return '';
-    if (!progress.notesSaved) return 'No connection notes saved yet';
-    const minutes = Math.max(0, Math.floor((Date.now() - progress.lastNoteAt) / 60000));
-    const since = minutes < 1 ? 'just now' : minutes < 60 ? `${plural(minutes, 'minute')} ago`
-      : minutes < 1440 ? `${plural(Math.floor(minutes / 60), 'hour')} ago` : `${plural(Math.floor(minutes / 1440), 'day')} ago`;
-    return plural(progress.notesSaved, 'saved note') + ' · Last saved ' + since;
-  }
 
   function askValueFlow(flow, lane, fields = {}) {
     const node = ui.path.at(-1), req = ++seq;
@@ -3851,10 +3787,7 @@ function createBinsView(env) {
     if (!detailed) { /* in short, above */ }
     else if (!payload) doc_.append(h('p', { class: 'bn-muted' }, 'Loading…'));
     else if (payload.missing) doc_.append(h('p', { class: 'bn-muted' }, 'This step is not in the map any more.'));
-    else if (!payload.sections?.length && writing) {
-      doc_.append(describingEl(writing));
-      if (payload.draft) doc_.append(draftEl(payload, node, true));
-    } else if (!payload.sections?.length && payload.draft) doc_.append(draftEl(payload, node));
+    else if (!payload.sections?.length && writing) doc_.append(describingEl(writing));
     else if (!payload.sections?.length) {
       doc_.append(h('p', { class: 'bn-muted' }, payload.outdated ? 'The pseudocode for this file is older than the code, so it is not shown. ' : 'No pseudocode for this step yet.'),
         h('button', { type: 'button', class: 'bn-btn primary', data: { bins: 'describe' }, title: 'Generate pseudocode for this function' }, payload.outdated ? 'Describe again' : 'Describe'));
@@ -5371,17 +5304,13 @@ function createBinsView(env) {
     send('map/branches', { req, ...(ui.branchBase ? { against: ui.branchBase } : {}) });
   }
 
-  function agentPreferences(scope) {
-    return scope === 'pseudocode'
-      ? ui.agents?.profile || { provider: '', model: '', speed: 'default' }
-      : ui.agents?.local?.defaults;
+  function agentPreferences() {
+    return ui.agents?.profile || { provider: '', model: '', speed: 'default' };
   }
 
   function agentFormValue(form) {
     const input = name => form.querySelector('#bn-agent-' + name);
-    return form.dataset.agentForm === 'pseudocode'
-      ? { provider: input('provider').value, model: input('provider').value ? input('model').value.trim() : '', speed: input('speed').value }
-      : { model: input('local-model').value, enabled: input('enabled').checked };
+    return { provider: input('provider').value, model: input('provider').value ? input('model').value.trim() : '', speed: input('speed').value };
   }
 
   function agentChanged(scope, value) {
@@ -5427,18 +5356,7 @@ function createBinsView(env) {
     const providers = result?.providers || [];
     const pseudocode = result?.pseudocode, selected = pseudocode && providers.find(item => item.id === pseudocode.provider);
     const walkthroughDraft = ui.agentDraft?.pseudocode || agentPreferences('pseudocode');
-    const local = result?.local;
-    const localDraft = ui.agentDraft?.local || agentPreferences('local');
     const readiness = { ready: 'Signed in', missing: 'CLI unavailable', signedOut: 'Sign-in needed', unknown: 'Status unknown' };
-    const runtime = local && { bundled: 'llama.cpp on demand', 'llama-server': 'llama-server', ollama: 'Ollama', lite: 'Lite mode' }[local.runtime];
-    const availability = local && { off: 'Watcher off', restricted: 'Workspace trust required', editor: 'Watcher runs in the editor', inactive: 'Watcher inactive' }[local.mode];
-    const gate = local?.gate;
-    const readinessNote = local?.runtime === 'lite' ? 'Local model not set up. Run Yamori: Set Up On-Device Model, or yamori watch setup.'
-      : gate?.reason === 'battery' ? powerWords(gate.detail || 'on battery') : gate?.ok === false ? 'Waiting · ' + gate.detail : gate?.ok ? 'Ready when needed' : undefined;
-    const localOptions = (local?.models || []).map(item => [item.id, item.label + ' · ' + item.size + (item.installed ? '' : ' · Setup may be needed')]);
-    if (localDraft && !localOptions.some(([id]) => id === localDraft.model)) localOptions.unshift([localDraft.model, localDraft.model]);
-    const watcherToggle = h('input', { type: 'checkbox', id: 'bn-agent-enabled', disabled: locked, 'aria-describedby': 'bn-agent-enabled-hint', data: { agentSetting: '1' } });
-    watcherToggle.checked = !!localDraft?.enabled;
     agentsRefresh.disabled = !!ui.agentsReq;
     agentsBody.setAttribute('aria-busy', String(!!ui.agentsReq));
     agentsBody.replaceChildren(...[
@@ -5459,21 +5377,11 @@ function createBinsView(env) {
           pseudocode.quick ? row('Quick model', modelLabel(pseudocode.quick)) : undefined,
           row('Main model', modelLabel(pseudocode.main) || 'CLI default')) : rows(row('Active provider', 'None selected')),
         save('pseudocode', walkthroughDraft)) : undefined,
-      localDraft ? form('local', 'Yamori', 'On-device model and canvas notes',
-        field('enabled', 'Background watcher', 'Check mapped code for changes and write canvas notes during idle time, while a map of this project is on screen and for 5 minutes after. Opening the map again catches up on what changed.', watcherToggle),
-        field('local-model', 'Yamori’s model', 'Selecting a model saves the preference without downloading it.', select('local-model', localDraft.model, localOptions)),
-        rows(row('Active model', local.model), runtime ? row(runtime, ['off', 'restricted'].includes(local.mode) ? availability : readinessNote || availability || '') : undefined,
-          elsewhere(local.where) ? row('Where it runs', elsewhere(local.where)) : undefined,
-          local.editorOverride ? row('Editor override', 'Editor settings take precedence.') : undefined),
-        save('local', localDraft)) : undefined,
       // Yamori asks: how big a commit's change must be before it is asked about.
       result?.asks ? section('Yamori asks', 'This project · Applies to new commits',
         field('asks-min', 'Ask about a change when at least this many functions run it', 'Or when functions in two other parts run it.',
           h('input', { type: 'number', id: 'bn-agent-asks-min', min: '1', max: '500', step: '1', value: String(result.asks.min), disabled: locked, 'aria-describedby': 'bn-agent-asks-min-hint' })),
         h('div', { class: 'bn-agents-actions' }, h('button', { type: 'button', class: 'bn-btn', data: { bins: 'asksMinSave' }, disabled: locked }, 'Save'))) : undefined,
-      result?.connections ? section('Canvas note activity', connectionAgentStatus(result.connections),
-        rows(row('Source files checked', `${result.connections.checkedFiles} of ${result.connections.eligibleFiles} supported files`),
-          row('Canvas notes', connectionNoteStatus(result.connections)))) : undefined,
       result?.history ? historySection(result.history, section, rows, row, locked) : undefined,
       pastSessionsLine(),
       // Rules for agents: which agents read the file.
@@ -6160,7 +6068,7 @@ function createBinsView(env) {
     draw();
   }
 
-  // --- the local agent's activity (docs/specs/local-agent §6) ---
+  // --- Yamori's own work: AI CLI wording jobs and reading past sessions ---
   // map/activity snapshots: working (word, item, steps, progress, attempt), then done
   // (held 800 ms) or skipped (the ticks become "skipped", held 1500 ms), then quiet: the
   // strip and corner word leave the DOM and the marks go. Never stored, never focused.
@@ -6217,7 +6125,7 @@ function createBinsView(env) {
     agentUnpeek(true);
     agentStrip.replaceChildren();
   }
-  // What the local agent is doing is a card on the gecko, not a strip over the river: it opens
+  // What Yamori is doing is a card on the gecko, not a strip over the river: it opens
   // while you point at the gecko at work (out on the map, or on Yamori's button, also on focus)
   // or at the card itself, and closes a moment after you leave both.
   const card = { anchor: undefined, timer: undefined };
@@ -6279,6 +6187,18 @@ function createBinsView(env) {
     const symbol = /^([\w$.]+)\(\)$/.exec(activity?.target || '')?.[1];
     const rank = key => (key.startsWith('step:') ? 0 : key.startsWith('stage:') ? 1 : 2);
     return [...new Set([...(symbol && activity.file ? ['step:' + activity.file + '#' + symbol] : []), ...[...keys].sort((a, b) => rank(a) - rank(b))])];
+  }
+  // Reading past agent sessions in the background: Yamori's own gecko reads on the stage the
+  // session just read worked in most (its part when the stage is not drawn), and glows when the
+  // last one is in.
+  function indexGecko(index, part, stage) {
+    if (!index.enabled || !index.total) return;
+    const reading = index.done < index.total;
+    if (!reading && !ui.indexing) return;
+    ui.indexing = reading;
+    onAgentActivity({ kind: 'index', state: reading ? 'working' : 'done', word: reading ? 'Reading' : 'Done', where: part ? partOf(part)?.name || '' : '',
+      target: 'Reading past agent sessions · ' + index.done + ' of ' + index.total, attempt: 1, steps: [],
+      places: part ? [{ part, stage, position: -1, symbol: '' }] : [] });
   }
   function onAgentActivity(activity) {
     clearTimeout(agent.timer);
@@ -6437,7 +6357,7 @@ function createBinsView(env) {
         if (message.saved && ui.agentDraft) delete ui.agentDraft[message.saved];
         if (message.history && !message.history.bytes) ui.historyConfirm = false;
         ui.agentNotice = message.error ? 'Couldn’t check agent status. Try Refresh.' : message.saveError
-          || (message.saved === 'local' ? 'Yamori’s defaults saved.' : message.saved === 'pseudocode' ? 'Pseudocode settings saved.' : undefined);
+          || (message.saved === 'pseudocode' ? 'Pseudocode settings saved.' : undefined);
         drawAgents();
         if (ui.agentNotice && !agentsPanel.hidden) agentsBody.querySelector?.('[role="status"]')?.focus?.({ preventScroll: true });
         return;
@@ -6677,7 +6597,12 @@ function createBinsView(env) {
       }
       if (kind === 'sessions') { takeSessions(message); return; }
       if (kind === 'pastSessions') { takePastSessions(message); return; }
-      if (kind === 'sessionIndex') { ui.sessionIndex = { done: Number(message.done) || 0, total: Number(message.total) || 0, enabled: !!message.enabled, cursor: !!message.cursor }; if (!agentsPanel?.hidden) drawAgents(); return; }
+      if (kind === 'sessionIndex') {
+        ui.sessionIndex = { done: Number(message.done) || 0, total: Number(message.total) || 0, enabled: !!message.enabled, cursor: !!message.cursor };
+        if (!agentsPanel?.hidden) drawAgents();
+        indexGecko(ui.sessionIndex, typeof message.part === 'string' ? message.part : '', typeof message.stage === 'string' ? message.stage : '');
+        return;
+      }
       if (kind === 'commitSession') { takeCommitSession(message); return; }
       if (kind === 'search') {
         if (message.req !== binsSearch.searchReq) return;

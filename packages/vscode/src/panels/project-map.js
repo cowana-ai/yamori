@@ -21,7 +21,7 @@ const { NODE_RUNTIME_ENV } = require('../constants');
 
 module.exports = function projectMapPanel({ engine, vscode, setting, cliPathFor, connectionOptions, quickModel, openNotebookAt, connectAgents, planComments, APPROVED_PROMPT }) {
   const { CHAT_SCHEMA, implementPlan, disposePlanningSession, planPatchPrompt, parsePlanPatch, PLAN_PATCH_SCHEMA, planPrompt, parsePlan, stepDetailPrompt, parseStepDetail, PLAN_SCHEMA, STEP_DETAIL_SCHEMA, flowPrompt, parseFlow, FLOW_SCHEMA, FLOW_FORMAT_VERSION, providerStatus, clearProviderStatus, isSetupProblem, LEVELS, PROVIDERS, PROMPT_FORMAT_VERSION, hash, listModels, listEfforts, findCLI, cliLaunch, requestStructured, notesPrompt, parseNotes, mapSummaryPrompt, parseMapSummary, NOTES_SCHEMA, MAP_SUMMARY_SCHEMA } = engine;
-  function createProjectMap(context, { openFile, openSetup, focusCanvasConnection, decisionRuntime, api = vscode, indexer = new project.Indexer() } = {}) {
+  function createProjectMap(context, { openFile, openSetup, api = vscode, indexer = new project.Indexer() } = {}) {
     const cache = new LocalCache(require('yamori/internal/paths').cacheDir());
     const maps = new Map(), listeners = new Set();
     const visibleSourceEditors = (api.window.visibleTextEditors || []).filter(editor => editor.document?.uri?.scheme === 'file');
@@ -994,12 +994,9 @@ module.exports = function projectMapPanel({ engine, vscode, setting, cliPathFor,
       if (context.extensionUri && api.Uri.joinPath) panel.iconPath = api.Uri.joinPath(context.extensionUri, 'media', 'yamori.png');
       panel.webview.html = mapHTML(context.globalState.get('readingPalette', 'auto'));
       entry.panel = panel; watch(entry); void refreshGit(entry);
-      // On screen or not: Yamori's local agent works while a map of the project is.
-      stageSupport.mapViewed?.(entry, 'map', panel.visible !== false);
-      panel.onDidChangeViewState?.(() => stageSupport.mapViewed?.(entry, 'map', panel.visible !== false));
       // Your agent session starts by itself with the panel, out of the way, so Chat is instant.
       if (setting(api, 'chatInTerminal', true) !== false && setting(api, 'chatAutoStart', true) !== false) void agentSessions?.ensure(entry).then(() => post(entry)).catch(() => {});
-      panel.onDidDispose(() => { stageSupport.mapViewed?.(entry, 'map', false); entry.panel = undefined; unwatch(entry); entry.notesController?.abort(); entry.flowController?.abort(); entry.planController?.abort(); entry.search = undefined; entry.flow = undefined; });
+      panel.onDidDispose(() => { entry.panel = undefined; unwatch(entry); entry.notesController?.abort(); entry.flowController?.abort(); entry.planController?.abort(); entry.search = undefined; entry.flow = undefined; });
       panel.webview.onDidReceiveMessage(async message => {
         try { await receive(entry, message); } catch (e) { entry.error = e.message; post(entry); }
       });
@@ -1015,9 +1012,8 @@ module.exports = function projectMapPanel({ engine, vscode, setting, cliPathFor,
       panel.webview.html = stagesHTML(context.globalState.get('readingPalette', 'auto'));
       entry.systemPanel = panel;
       stagesHost?.attach(entry, panel.webview);
-      stageSupport.mapViewed?.(entry, 'system', panel.visible !== false);
-      panel.onDidDispose(() => { stageSupport.mapViewed?.(entry, 'system', false); if (entry.systemPanel !== panel) return; entry.systemPanel = undefined; stagesHost?.detach(entry); });
-      panel.onDidChangeViewState?.(() => { stageSupport.mapViewed?.(entry, 'system', panel.visible !== false); if (panel.active) noteView(entry, { tab: 'Your System' }); });
+      panel.onDidDispose(() => { if (entry.systemPanel !== panel) return; entry.systemPanel = undefined; stagesHost?.detach(entry); });
+      panel.onDidChangeViewState?.(() => { if (panel.active) noteView(entry, { tab: 'Your System' }); });
       panel.webview.onDidReceiveMessage(async message => {
         // The controller shows its own errors in the map; what escapes it goes to the log.
         try { if (message?.type === 'stages') await stagesHost?.message(entry, message.message); } catch (error) { console.error('Yamori map:', error?.message || error); }
@@ -1259,8 +1255,6 @@ module.exports = function projectMapPanel({ engine, vscode, setting, cliPathFor,
         catch { return ((await fs.readFile(path.join(info.gitDir, 'packed-refs'), 'utf8').catch(() => '')).split('\n').find(line => line.endsWith(' ' + ref)) || '').split(' ')[0] || undefined; }
       },
       agentProviderPath: provider => cliPathFor(api, provider),
-      nativeWatchSettings: () => require('../watcher').readSettings(api),
-      focusCanvasConnection, decisionRuntime,
       async connection(tier) {
         const provider = context.globalState.get('provider');
         if (!PROVIDERS[provider]) throw new Error('Set up Claude Code, Codex or Cursor first (Yamori: Set Up AI).');
