@@ -7884,7 +7884,6 @@ function createBinsView(env) {
     const parts = [...new Map(changes.flatMap(change => change.parts || []).map(part => [part.id, part])).values()];
     const ai = [...new Map(changes.flatMap(change => change.ai || []).map(one => [one.id, one])).values()];
     const most = Math.max(0, ...changes.map(change => change.affects || 0));
-    if (!words) askText(question);
     let i = 0;
     const flow = text => String(text).split(/(\s+)/).filter(Boolean).map(word => /^\s+$/.test(word) ? textNode(' ') : h('span', { class: 'bn-w', style: '--i:' + (i++) }, word));
     const short = text => text.length > 34 ? text.slice(0, 33).trimEnd() + '…' : text;
@@ -7915,13 +7914,20 @@ function createBinsView(env) {
     if (hue !== undefined) card.style.setProperty?.('--hue', String(hue));
     return card;
   }
-  // A commit's behaviour change: the casual words once the map's quick model has written them (asked
-  // once per question while the panel shows it, map/asksWords), the plain sentence until then.
+  // A commit's behaviour change: the casual words once the map's quick model has written them, the
+  // plain sentence until then.
   function askText(question) {
     const said = question.detail?.words;
-    if (question.kind !== 'behaviour' || said) return said ? [said.message, said.question].filter(Boolean).join(' ') : String(question.text);
-    if (!(asks.words ||= new Set()).has(question.id)) { asks.words.add(question.id); send('map/asksWords', { req: ++seq, id: question.id }); }
-    return String(question.text);
+    return said ? [said.message, said.question].filter(Boolean).join(' ') : String(question.text);
+  }
+  // The words are asked for (map/asksWords, once per question) only while the Yamori asks box is
+  // open: a question folded into the pill costs no AI call until you look.
+  function askForWords() {
+    if (!asks.open) return;
+    for (const question of (shell().questions || []).filter(one => !asks.leaving.has(one.id)).slice(0, 3)) {
+      if (question.kind !== 'behaviour' || question.detail?.words || !question.detail?.behaviour) continue;
+      if (!(asks.words ||= new Set()).has(question.id)) { asks.words.add(question.id); send('map/asksWords', { req: ++seq, id: question.id }); }
+    }
   }
   function askCard(question, fresh) {
     const words = askText(question).split(/(\s+)/).filter(Boolean);
@@ -7952,6 +7958,7 @@ function createBinsView(env) {
     askBox.hidden = !asks.open;
     askPill.setAttribute('aria-expanded', String(asks.open));
     if (asks.open) askPill.classList.remove('new');
+    askForWords();
     if (asks.open && auto) {
       const fold = () => { if (askBox.matches?.(':hover, :focus-within')) asks.timer = setTimeout(fold, 3000); else setAsksOpen(false); };
       asks.timer = setTimeout(fold, 8000);
@@ -7982,7 +7989,7 @@ function createBinsView(env) {
     askPill.hidden = false;
     if (arrived) askPill.classList.add('new');
     if (drop) setAsksOpen(true, { auto: true });
-    else askBox.hidden = !asks.open;
+    else { askBox.hidden = !asks.open; askForWords(); }
   }
   // Looks right / Dismiss on a commit's card: every question on it.
   function settleAsks(ids, action, card) {

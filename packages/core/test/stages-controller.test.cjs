@@ -1561,6 +1561,13 @@ test('map/models lists every AI call by part from the saved wiring, with the mod
     assert.equal(ctx.posted.findLast(message => message.type === 'map/aiSummary').status, 'untrusted');
     await ctx.send({ type: 'map/aiSummary', req: 98, id: 'nope' });
     assert.equal(ctx.posted.findLast(message => message.type === 'map/aiSummary').status, 'none');
+    // Wording calls go one at a time: two summaries asked at once start one AI CLI, then the other.
+    ctx.api.workspace.isTrusted = true;
+    ctx.live.most = 0;
+    const asking = ctx.calls.length;
+    await Promise.all([ctx.send({ type: 'map/aiSummary', req: 198, id: sales.id }), ctx.send({ type: 'map/aiSummary', req: 199, id: sales.id })]);
+    assert.equal(ctx.calls.length - asking, 2, 'both asked (neither was cached yet)');
+    assert.equal(ctx.live.most, 1, 'never two wording calls at once');
     // A step's pseudocode in short: asked once of the cheap model from its own lines, only points on
     // them kept; not asked in an untrusted folder.
     ctx.api.workspace.isTrusted = true;

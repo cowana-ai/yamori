@@ -2285,6 +2285,27 @@ test('a commit\'s behaviour change: the plain sentence until the casual words ar
   } finally { ctx.done(); }
 });
 
+test('a commit\'s behaviour change folded in the pill asks no AI: the words are asked for when the Yamori asks box opens', async () => {
+  const ctx = await deepMap();
+  try {
+    const base = { layered: true, bins: true, mapped: true, repo: 'demo', rev: 1, watcher: { mode: 'lite' } };
+    const origin = { commit: 'abc1234def567', subject: 'Stop on a blank price list', author: 'Sam Lee', mine: false, at: Date.UTC(2026, 11, 19, 11, 30) };
+    const behaviour = { commit: 'abc1234def567', changes: [{ key: 'model.py#load', file: 'model.py', symbol: 'load', line: 1, part: 'j0', affects: 13, parts: [{ id: 'j0', name: 'Job 0' }], stages: [], ai: [], decisions: [] }] };
+    // Already there when the map opens: it waits in the pill, folded.
+    ctx.view.update({ ...base, questions: [{ id: 8, kind: 'behaviour', text: 'This changes how Job 0 works.', place: { part: 'j0' }, phrased: false, detail: { origin, behaviour } }] });
+    const asked = () => ctx.posts.filter(post => post.type === 'map/asksWords');
+    const pill = ctx.root.querySelector('.bn-asks-pill');
+    assert.equal(pill.hidden, false);
+    assert.equal(pill.getAttribute('aria-expanded'), 'false');
+    assert.equal(asked().length, 0, 'no AI call while it is folded');
+    ctx.shell().dispatch('click', { target: pill });
+    assert.equal(pill.getAttribute('aria-expanded'), 'true');
+    assert.deepEqual(asked().map(post => post.id), [8], 'asked for when the box opens');
+    ctx.shell().dispatch('click', { target: pill }); ctx.shell().dispatch('click', { target: pill });
+    assert.equal(asked().length, 1, 'once');
+  } finally { ctx.done(); }
+});
+
 test('a commit\'s behaviour card: whose commit, the words, chips that open each place, See the code closed, no code names up front', async () => {
   const ctx = await deepMap();
   try {

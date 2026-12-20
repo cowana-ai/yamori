@@ -59,6 +59,7 @@ import { flowAlong, flowFor } from './flow.ts';
 import { cachedStory, matchProcesses, pathStory, type Process, projectProcesses, savedProcesses } from './processes.ts';
 import { cachedWalkthrough, parseWalkthrough, validateQuickWalkthrough, walkthroughSchema, walkthroughTask } from './walkthrough.ts';
 import { partialPlain, plainPseudocode } from './plain-pseudocode.ts';
+import { serial } from './serial.ts';
 import { whereItSits, whereWords } from './where.ts';
 import * as branches from './branch.ts';
 import { currentBranch as headOf } from '../timeline/git.ts';
@@ -219,6 +220,8 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
   const release = () => { const next = slots.waiting.shift(); if (next) next(); else slots.free++; };
   // `onCall(about)`: an AI call starts work on `about` (what it works on, from the caller);
   // what it returns runs when the call ends. Only calls that got a slot count.
+  // The wording calls' one-at-a-time queue (see cheapAsk).
+  const wording = serial();
   async function request(tier: any, { onCall }: { onCall?: (about: any) => (() => void) | undefined } = {}) {
     // Stage work (mapping, step writing, updates) is simple and structured: low
     // reasoning effort cut output tokens in half and time by about 3x in testing.
@@ -748,7 +751,7 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
           if (cached) { reply({ status: 'written', id: row.id, words: cached }); return; }
           if (!trusted()) { reply({ status: 'untrusted', id: row.id }); return; }
           item.wordsRuns ||= new Map();
-          const run = item.wordsRuns.get(row.id) || behaviourWords({ root: item.root, behaviour, ...(row.detail?.origin ? { origin: row.detail.origin } : {}), ask: async (prompt: string, schema: any) => (await (await request('cheap')).request({ prompt, schema })).raw }).finally(() => item.wordsRuns.delete(row.id));
+          const run = item.wordsRuns.get(row.id) || behaviourWords({ root: item.root, behaviour, ...(row.detail?.origin ? { origin: row.detail.origin } : {}), ask: cheapAsk }).finally(() => item.wordsRuns.delete(row.id));
           item.wordsRuns.set(row.id, run);
           const words = await run;
           reply(words ? { status: 'written', id: row.id, words } : { status: 'failed', id: row.id });
@@ -1439,8 +1442,9 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
         if (item.wiringAgain) { item.wiringAgain = false; const latest = item.wiringLatest; if (latest) void wiringFor(item, latest.db, item.entry?.graph || latest.graph).catch(() => undefined); }
       });
   }
-  // The map's own AI CLI, the cheap model: the raw answer.
-  const cheapAsk = async (prompt: string, schema: any) => (await (await request('cheap')).request({ prompt, schema })).raw;
+  // The map's own AI CLI, the cheap model: the raw answer. Its wording calls (process names and
+  // stories, AI summaries, what an answer means, Yamori asks words) go one at a time (serial.ts).
+  const cheapAsk = (prompt: string, schema: any) => wording(async () => (await (await request('cheap')).request({ prompt, schema })).raw);
   // The processes a person uses the project for (processes.ts): named by the cheap model once
   // per shape of the project, in the background and only in a trusted folder; until then, and
   // with no AI CLI, none. A failed try waits ten minutes before the next.
