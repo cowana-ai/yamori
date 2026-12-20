@@ -4618,7 +4618,7 @@ function createBinsView(env) {
     return h('div', { class: 'bn-notice bn-notes-move', role: 'status' },
       h('p', {}, h('b', {}, 'Your notes folder changed.'), ' Yamori writes no notes until you choose.'),
       h('p', {}, h('span', { title: move.from }, 'Notes are still in ' + place(move.from) + '.'), ' ', h('span', { title: move.to }, 'Move them to ' + place(move.to) + '?'),
-        ' A note that differs is kept side by side, and the old folder is renamed, not deleted. Keep leaves them where they are; new notes go to the new folder.'),
+        ' Moving copies the notes you wrote in; where both folders have your text, both copies are kept, and Yamori’s own notes are rewritten there. The old folder is renamed, not deleted. Keep leaves them where they are; new notes go to the new folder.'),
       h('div', { class: 'bn-notes-move-row' },
         h('button', { type: 'button', class: 'bn-btn sm primary', data: { bins: 'notesMove' } }, 'Move notes'),
         h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'notesKeep' } }, 'Keep where they are')));

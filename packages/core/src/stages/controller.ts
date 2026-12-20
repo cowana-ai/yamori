@@ -24,7 +24,7 @@ import { askAboutCommits, codeFile, MIN_KEY } from './behaviour-commits.ts';
 import { behaviourWords, WordsStore, wordsKey } from './behaviour-words.ts';
 import { cleanPseudocodeSettings, writeProjectConfig, readProjectConfig } from '../config/user-config.ts';
 import * as review from './review.ts';
-import { Vault, vaultRoot, allowedNotesDir } from './vault.ts';
+import { Vault, vaultRoot, allowedNotesDir, freeText, parseNote } from './vault.ts';
 import { claimNotes, newNotesLease, NOTES_BEAT_MS, releaseNotes, writtenElsewhere } from './notes-writer.ts';
 import * as steer from './steer.ts';
 import { lineDiff } from '../shared/text.ts';
@@ -152,24 +152,34 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
   function moveNotes(item: any) {
     const move = item.vaultMove;
     if (!move || !fs.existsSync(move.from)) { item.vaultMove = undefined; return { copied: 0, kept: 0 }; }
-    let copied = 0, kept = 0;
+    let copied = 0, kept = 0, updated = 0;
     const label = path.basename(move.from) === PROJECT_FILES.notes ? 'project notes' : path.basename(move.from);
+    // Text a person wrote: everything outside Yamori's section (a note with no section is all theirs).
+    const ownText = (bytes: Buffer) => !!freeText(parseNote(bytes.toString('utf8')));
     for (const rel of fs.readdirSync(move.from, { recursive: true }).map(String).filter(name => name.endsWith('.md'))) {
       const source = path.join(move.from, rel), bytes = fs.readFileSync(source);
-      let target = path.join(move.to, rel);
+      let target = path.join(move.to, rel), replace = false;
       if (fs.existsSync(target)) {
-        if (fs.readFileSync(target).equals(bytes)) continue;
-        target = path.join(move.to, rel.replace(/\.md$/, ' (from ' + label + ').md')); kept++;
-        if (fs.existsSync(target) && fs.readFileSync(target).equals(bytes)) continue;
+        const there = fs.readFileSync(target);
+        if (there.equals(bytes)) continue;
+        // Only Yamori's own text: the new folder's copy is rewritten by the next write, in place.
+        if (!ownText(bytes)) { updated++; continue; }
+        // Your text, over a copy that holds only Yamori's: it takes that copy's place.
+        if (!ownText(there)) replace = true;
+        else {
+          // Your text in both: both kept.
+          target = path.join(move.to, rel.replace(/\.md$/, ' (from ' + label + ').md')); kept++;
+          if (fs.existsSync(target) && fs.readFileSync(target).equals(bytes)) continue;
+        }
       }
       fs.mkdirSync(path.dirname(target), { recursive: true });
-      fs.copyFileSync(source, target, fs.constants.COPYFILE_EXCL);
+      fs.copyFileSync(source, target, replace ? 0 : fs.constants.COPYFILE_EXCL);
       if (!fs.readFileSync(target).equals(bytes)) throw new Error('A copied note did not match its original: ' + rel + '. Nothing was removed.');
       copied++;
     }
     fs.renameSync(move.from, move.from + '.moved-' + new Date().toISOString().slice(0, 10));
     item.vaultMove = undefined;
-    return { copied, kept };
+    return { copied, kept, updated };
   }
   // Notes are written and watched only once there is a map to write. Only what a person
   // can edit wakes the map (a name in front matter, the free text): Yamori's own writes,
@@ -1905,7 +1915,7 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
         await ui.openFile(file, { preview: true, column: map.sourceColumn?.(item.entry) });
         break;
       }
-      case 'moveNotes': { const moved = moveNotes(item); item.notice = 'Moved ' + moved.copied + ' notes to ' + item.vault.dir + (moved.kept ? '; ' + moved.kept + ' that differed were kept side by side' : '') + '. The old folder was renamed, not deleted.'; sync(item); break; }
+      case 'moveNotes': { const moved = moveNotes(item); item.notice = 'Moved ' + moved.copied + ' notes to ' + item.vault.dir + (moved.updated ? '; ' + moved.updated + ' that held only Yamori’s own text are updated there in place' : '') + (moved.kept ? '; ' + moved.kept + ' with your text in both folders were kept side by side' : '') + '. The old folder was renamed, not deleted.'; sync(item); break; }
       case 'keepNotes': { const from = item.vaultMove?.from; item.keptNotes = from; item.vaultMove = undefined; sync(item); if (from) item.notice = 'Notes go to ' + item.vault.dir + ' from now on; ' + from + ' is left as it was.'; break; }
       case 'useVault': {
         const vaultPath = item.vaultSuggestion; if (!vaultPath) break;

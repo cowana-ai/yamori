@@ -374,6 +374,34 @@ test('changing the vault path does not move or delete notes until the founder co
   } finally { ctx.cleanup(); fs.rmSync(vault, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
 });
 
+test("moveNotes copies only what a person wrote: Yamori's own notes are rewritten in place, not kept twice", { skip }, async () => {
+  const ctx = await setup();
+  const vault = fs.mkdtempSync(path.join(os.tmpdir(), 'yamori-vault-'));
+  try {
+    await ctx.send({ type: 'buildSystem' });
+    await ctx.send({ type: 'addNote', part: 'email-helper', stage: 'answer', text: 'Project copy.' });
+    const local = path.join(ctx.root, '.yamori', 'notes'), target = path.join(vault, 'Yamori', path.basename(ctx.root));
+    const generated = '---\nname: Old\n---\n<!-- yamori:start -->\nan older map\n<!-- yamori:end -->\n\n## Your notes\n\n';
+    // The new folder already has older notes Yamori wrote, with nothing of the person's in them.
+    fs.mkdirSync(path.join(target, 'Email helper'), { recursive: true });
+    fs.writeFileSync(path.join(target, 'Email helper', 'Answer.md'), generated);
+    fs.writeFileSync(path.join(target, 'System.md'), generated);
+    ctx.settings['obsidian.vaultPath'] = vault;
+    ctx.screen.settingsChanged();
+    assert.deepEqual(ctx.item.vaultMove, { from: local, to: target });
+    await ctx.send({ type: 'moveNotes' });
+    assert.equal(ctx.last().error, '', 'moveNotes: ' + ctx.last().error);
+    const all = fs.readdirSync(target, { recursive: true }).map(String);
+    assert.deepEqual(all.filter((name) => name.includes('(from ')), [], 'no note kept twice');
+    assert.match(fs.readFileSync(path.join(target, 'Email helper', 'Answer.md'), 'utf8'), /Project copy\./, "the person's text takes the place of a copy with only Yamori's");
+    const system = fs.readFileSync(path.join(target, 'System.md'), 'utf8');
+    assert.doesNotMatch(system, /an older map/, "Yamori's own note is rewritten in place");
+    assert.match(system, /<!-- yamori:start -->/);
+    assert.match(ctx.last().notice, /updated there in place/);
+    assert.ok(fs.readdirSync(path.join(ctx.root, '.yamori')).some((name) => name.startsWith('notes.moved-')), 'renamed, not deleted');
+  } finally { ctx.cleanup(); fs.rmSync(vault, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
+});
+
 test('opening another vault in Obsidian (obsidian.json changes) does not change the notes folder, and state() never copies or deletes', { skip }, async () => {
   const vault = fs.mkdtempSync(path.join(os.tmpdir(), 'yamori-obsidian-'));
   fs.mkdirSync(path.join(vault, '.obsidian'));
