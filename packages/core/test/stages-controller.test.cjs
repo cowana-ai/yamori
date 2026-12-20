@@ -218,7 +218,7 @@ test('a save updates only the parts it touches; their changes are history, with 
     const refreshes = ctx.calls.filter(prompt => /Code behind one stage changed/.test(prompt));
     assert.equal(refreshes.length, 2, 'the email step and the server step that runs it, nothing else');
     const state = ctx.screen.state(ctx.item);
-    assert.deepEqual(state.queue, [], 'nothing waits for review');
+    assert.equal(state.queue, undefined, 'no review queue: nothing waits');
     assert.ok(state.system.parts.every(part => !part.pending), 'no pending counts');
     const recorded = ['email-helper', 'web-server'].flatMap(id => ctx.item.db.changes(id));
     assert.ok(recorded.length >= 2 && recorded.every(change => change.status === 'approved'), 'both parts\' changes are history');
