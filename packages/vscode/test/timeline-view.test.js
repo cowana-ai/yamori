@@ -589,14 +589,17 @@ test('the beams follow the map: panning (or zooming) moves the line from the sel
     assert.ok(lit.className.includes('bn-tl-lit'));
     place();
     ctx.view.receive({ type: 'map/timelineCards', req: 0, ...cards() });
-    await sleep(5);
     const end = () => /([\d.]+) ([\d.]+)$/.exec(ctx.root.querySelector('.bn-tl-beam')?.getAttribute('d') || '')?.slice(1).map(Number);
+    // The beams are drawn a frame or two later (rAF stubbed with a timer, ~15.6 ms a tick on
+    // Windows): wait for them, a bounded while.
+    const settle = async want => { for (let tries = 0; tries < 50 && String(end()) !== want; tries++) await sleep(10); };
+    await settle('130,222');
     assert.deepEqual(end(), [130, 222], 'the beam ends under the lit chip');
     // A trackpad pan: the map moves, the chip with it, and the beam follows on the next frame.
     shift = 240;
     place();
     ctx.root.querySelector('.st-canvas2').dispatch('wheel', { deltaX: -240, deltaY: 0 });
-    await sleep(5);
+    await settle('370,222');
     assert.deepEqual(end(), [370, 222], 'the beam follows the chip');
   } finally { ctx.done(); }
 });
