@@ -49,7 +49,7 @@ function withLogic() {
       line: 1,
       end: 8,
       part: 'art',
-      rules: [rule('choice', 2, 'When brand is "dark": "night" · otherwise "day"')],
+      rules: [rule('choice', 2, 'When tone is "dark": "night" · otherwise "day"')],
     },
     {
       key: 'art/handler.ts#drawOne@21',

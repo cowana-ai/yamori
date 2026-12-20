@@ -67,5 +67,5 @@ def guarded(path, data):
     return data
 
 
-def parse_retry_after(value):
+def parse_retry_header(value):
     return int(value or 0)

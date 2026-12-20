@@ -10,7 +10,7 @@ import path from 'node:path';
 import test from 'node:test';
 import project from '../src/project/graph.cjs';
 import { listProjectFiles } from '../src/stages/datafiles.ts';
-import { computeWiring, type Wiring } from '../src/stages/wiring.ts';
+import { computeWiring, newWiringMemo, type Wiring } from '../src/stages/wiring.ts';
 
 const FIXTURES = path.join(import.meta.dirname, 'fixtures', 'logic');
 const indexer = new project.Indexer();
@@ -66,7 +66,7 @@ test('decisions read as words: a table, a retry with its rounds, a check with it
 test('not decisions: None, emptiness, type and file guards, a length against 0, markup, a helper that reads a retry header', async () => {
   const { wiring, cleanup } = await wire('pipeline');
   try {
-    for (const symbol of ['guarded', 'size', 'Badge', 'parse_retry_after', 'ask_model', 'fetchOne'])
+    for (const symbol of ['guarded', 'size', 'Badge', 'parse_retry_header', 'ask_model', 'fetchOne'])
       assert.deepEqual(rules(wiring, symbol), [], symbol);
   } finally {
     cleanup();
@@ -91,6 +91,8 @@ test('calls join functions (inner functions and functions passed along included)
     assert.deepEqual(names('draft_all'), ['one (inner)']);
     assert.deepEqual(names('one'), ['draft_part']);
     assert.deepEqual(names('draft_part'), ['validate (inner)', 'complete_with_repair']);
+    // A function handed to another as an argument, imported from another file, is called too.
+    assert.ok(names('check_tool').includes('pick_checker'));
     // Two calls deep: draft_all → one → draft_part; and the decisions on the way.
     assert.deepEqual(fn(wiring, 'draft_all').reach.ai, [plan.ai[0].id]);
     assert.ok(fn(wiring, 'draft_all').reach.rules >= 4);
@@ -112,5 +114,49 @@ test('calls join functions (inner functions and functions passed along included)
     assert.equal(fn(wiring, 'check_intro'), undefined);
   } finally {
     cleanup();
+  }
+});
+
+test('a run after an edit reuses each unchanged file and gives exactly what a fresh run gives; a deleted file leaves the memo', async () => {
+  const temp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'yamori-memo-')));
+  const root = path.join(temp, 'pipeline');
+  fs.cpSync(path.join(FIXTURES, 'pipeline'), root, { recursive: true });
+  try {
+    const listFiles = () => listProjectFiles(root, { skip: ['node_modules', '.git'] });
+    const run = async (memo?: ReturnType<typeof newWiringMemo>) => {
+      const graph = await project.scanFolder(root, undefined, indexer);
+      const wiring = await computeWiring({
+        root,
+        graph,
+        parts: [{ id: 'app', folder: '(root)', files: Object.keys(graph.files) }],
+        indexer,
+        listFiles,
+        ...(memo ? { memo } : {}),
+      });
+      return JSON.stringify({ ...wiring, hash: undefined });
+    };
+    const memo = newWiringMemo();
+    assert.equal(await run(memo), await run(), 'the first run with a memo is a plain run');
+    const kept = memo.files.get('planner.py');
+    assert.ok(kept?.facts && kept.logic, 'each file keeps its own results');
+    // An edit to one file: that file is read again, the others are reused, and nothing differs from a fresh run.
+    fs.appendFileSync(
+      path.join(root, 'score.py'),
+      '\n\ndef too_long(text):\n    if len(text) > 4000:\n        raise ValueError("Text too long to score")\n    return text\n',
+    );
+    const after = await run(memo);
+    assert.equal(memo.files.get('planner.py'), kept, 'an unchanged file is reused as it was');
+    assert.equal(after, await run(), 'the same as a fresh run');
+    assert.ok(
+      JSON.parse(after).logic.some(
+        (fn: any) =>
+          fn.symbol === 'too_long' && fn.rules?.some((rule: any) => /Text too long to score/.test(rule.text)),
+      ),
+    );
+    fs.rmSync(path.join(root, 'score.py'));
+    await run(memo);
+    assert.equal(memo.files.has('score.py'), false, 'a deleted file leaves the memo');
+  } finally {
+    fs.rmSync(temp, { recursive: true, force: true });
   }
 });

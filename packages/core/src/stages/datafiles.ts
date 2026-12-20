@@ -540,7 +540,29 @@ function listProjectFiles(root: any, { skip = [], limit = 20000 }: any = {}) {
   return out;
 }
 
+const globOf = (pattern: string) => new RegExp(`(^|/)${pattern.replace(/^\.?\//, '').replace(/[.+?^$()[\]\\|]/g, '\\$&').replace(/\{[^}]*\}/g, '[^/]*').replace(/\*/g, '[^/]*')}$`);
+
+// The newest file a pattern names, and when it was written.
+function newestMatching(root: string, files: string[], pattern: string) {
+  if (!pattern || pattern.length < 3) return undefined;
+  const match = globOf(pattern);
+  let best: { file: string; at: number } | undefined;
+  let looked = 0;
+  for (const file of files) {
+    if (!match.test(file)) continue;
+    if (++looked > 400) break;
+    try {
+      const at = fs.statSync(path.join(root, file)).mtimeMs;
+      if (!best || at > best.at) best = { file, at };
+    } catch {
+      // gone since the list was made
+    }
+  }
+  return best ? { file: best.file, at: new Date(best.at).toISOString() } : undefined;
+}
+
 export {
+  newestMatching,
   fileHelpers,
   paramsOf,
   describe,

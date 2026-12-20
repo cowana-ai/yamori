@@ -14,8 +14,8 @@ import { cachedStory, parseStory, processStory, storyTask } from '../src/stages/
 const temp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'yamori-story-'));
 const counts = (ai = 0, rules = 0) => ({ ai, ml: 0, rules });
 const process: Process = {
-  key: 'art/tools.ts#makeSet@1',
-  symbol: 'makeSet',
+  key: 'art/tools.ts#makePoster@1',
+  symbol: 'makePoster',
   file: 'art/tools.ts',
   line: 1,
   end: 30,
@@ -59,7 +59,7 @@ const process: Process = {
               line: 41,
               end: 41,
               rule: 'choice',
-              text: 'When brand is "dark": "night" · otherwise "day"',
+              text: 'When tone is "dark": "night" · otherwise "day"',
             },
           ],
         },
@@ -107,7 +107,7 @@ test('the model reads the outline: each line numbered, inner lines indented, the
   const task = storyTask(process);
   assert.match(
     task.prompt,
-    /The process: makeSet \(Makes the set of pictures\), in Picture service › Make the pictures\. It starts from other programs: Command-line tool \(calls tool make_set\); called by main\./,
+    /The process: makePoster \(Makes the set of pictures\), in Picture service › Make the pictures\. It starts from other programs: Command-line tool \(calls tool make_set\); called by main\./,
   );
   const outline = task.prompt.slice(task.prompt.indexOf('[1]'));
   assert.equal(
@@ -116,7 +116,7 @@ test('the model reads the outline: each line numbered, inner lines indented, the
       '[1] rule (check): Rejects when parts is empty: "Nothing to draw"',
       '[2] calls planSet (no words)',
       '[3]   calls pickStyle (no words)',
-      '[4]     rule (choice): When brand is "dark": "night" · otherwise "day"',
+      '[4]     rule (choice): When tone is "dark": "night" · otherwise "day"',
       '[5]   AI: asks gpt-5.2 for JSON; told by plan.md: "Plan one picture about ⟨topic⟩."; pasted in style.md',
       '[6] writes runs/*/set.json',
       '[7] calls planSet: Plans the set (again, shown above)',

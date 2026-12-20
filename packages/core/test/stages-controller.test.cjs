@@ -42,6 +42,11 @@ function fakeModel() {
     }
     if (/Write a short account for that person/.test(prompt)) return { story: 'The email helper answers each unread email [1].' };
     if (/You read what one AI call in a program is told/.test(prompt)) return { points: [{ text: 'It answers each email politely, in two sentences.', lines: [1] }, { text: 'A point about no line.', lines: [999] }] };
+    // A step's pseudocode in short: a point on the function's first line, one on no line of it.
+    if (/Write pseudocode in plain words for one function of a program/.test(prompt)) {
+      const first = Number(/^(\d+): /m.exec(prompt.split('The function: ')[1] || '')?.[1]);
+      return { lines: [{ text: 'RETURN what it made', depth: 0, start: first, end: first }, { text: 'About no line of it', depth: 0, start: 99999, end: 99999 }] };
+    }
     if (/You read the outline of one process in a program/.test(prompt)) return { story: [{ text: 'It answers each unread email and keeps the last reply.', steps: [1, 2] }, { text: 'About no line.', steps: [999] }], names: [{ step: 1, words: 'not a function to name' }] };
     throw new Error('Unexpected prompt: ' + prompt.slice(0, 80));
   };
@@ -1580,7 +1585,56 @@ test('map/models lists every AI call by part from the saved wiring, with the mod
     assert.equal(ctx.posted.findLast(message => message.type === 'map/aiSummary').status, 'untrusted');
     await ctx.send({ type: 'map/aiSummary', req: 98, id: 'nope' });
     assert.equal(ctx.posted.findLast(message => message.type === 'map/aiSummary').status, 'none');
+    // A step's pseudocode in short: asked once of the cheap model from its own lines, only points on
+    // them kept; not asked in an untrusted folder.
+    ctx.api.workspace.isTrusted = true;
+    const part = ctx.item.db.workflows()[0].id, stage = ctx.item.db.stages(part)[0].id, step = ctx.item.db.steps(part, stage)[0];
+    await ctx.send({ type: 'map/plain', req: 99, part, stage, position: step.position });
+    const plain = ctx.posted.findLast(message => message.type === 'map/plain');
+    assert.deepEqual([plain.req, plain.status, plain.lines.map(line => [line.depth, line.text])], [99, 'written', [[0, 'RETURN what it made']]]);
+    assert.ok(plain.code.lines.length && plain.code.start === plain.lines[0].from, 'the function\'s code comes with it');
+    await ctx.send({ type: 'map/plain', req: 100, part, stage, position: step.position });
+    assert.equal(ctx.calls.filter(prompt => /Write pseudocode in plain words/.test(prompt)).length, 1, 'the same code is not asked about twice');
+    await ctx.send({ type: 'map/plain', req: 101, part, stage, position: 9999 });
+    assert.equal(ctx.posted.findLast(message => message.type === 'map/plain').status, 'missing');
+    // Where it sits, from the calls alone: no model asked.
+    const asked = ctx.calls.length;
+    await ctx.send({ type: 'map/where', req: 102, part, stage, position: step.position });
+    const sits = ctx.posted.findLast(message => message.type === 'map/where');
+    assert.equal(sits.status, 'found');
+    assert.ok(Array.isArray(sits.where.entries) && Array.isArray(sits.where.paths) && Array.isArray(sits.where.callers));
+    assert.equal(ctx.calls.length, asked, 'no model asked');
+    await ctx.send({ type: 'map/where', req: 103, part, stage, position: 9999 });
+    assert.equal(ctx.posted.findLast(message => message.type === 'map/where').status, 'missing');
   } finally { ctx.cleanup(); }
+});
+
+test('the wiring keeps up with changing code: the last copy answers at once, a new one is made in the background, and the page is told when it lands', { skip }, async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'yamori-keepup-'));
+  fs.cpSync(FIXTURE, root, { recursive: true });
+  fs.writeFileSync(path.join(root, 'shared', 'llm.py'), 'import httpx\n\n\ndef complete(prompt):\n    return httpx.post("https://api.openai.com/v1/chat/completions", json={"model": "openai/gpt-5.2", "messages": [prompt]}).json()\n');
+  const ctx = await setup({ root });
+  try {
+    await ctx.send({ type: 'buildSystem' });
+    ctx.settings['map.bins'] = true;
+    const models = () => ctx.posted.findLast(message => message.type === 'map/models');
+    const files = () => models().ai.map(entry => entry.file).sort();
+    const calls = ctx.calls.length;
+    await ctx.send({ type: 'map/models', req: 61 });
+    assert.deepEqual(files(), ['agents/email/run.py', 'agents/sales/pipeline.py'], 'the first copy is waited for');
+    // The lead scorer stops asking AI (as a save's rescan would tell the map).
+    fs.writeFileSync(path.join(root, 'agents', 'sales', 'pipeline.py'), 'from agents.sales.crm import load_leads, save_score\n\n\ndef score_leads():\n    for lead in load_leads():\n        save_score(lead, len(lead))\n');
+    ctx.entry.graph.files['agents/sales/pipeline.py'].hash = 'edited';
+    const told = () => ctx.posted.filter(message => message.type === 'map/wiring').length;
+    const before = told();
+    await ctx.send({ type: 'map/models', req: 62 });
+    assert.equal(models().req, 62);
+    assert.deepEqual(files(), ['agents/email/run.py', 'agents/sales/pipeline.py'], 'the last copy answers at once while the new one is made');
+    await until(() => told() > before, 'the page is told when the new copy lands');
+    await ctx.send({ type: 'map/models', req: 63 });
+    assert.deepEqual(files(), ['agents/email/run.py'], 'then the new copy answers');
+    assert.equal(ctx.calls.length, calls, 'no model asked');
+  } finally { ctx.cleanup(); fs.rmSync(root, { recursive: true, force: true }); }
 });
 
 test('map/process follows an AI call through the code with no model; its account is asked once, then comes with it, never when untrusted', { skip }, async () => {

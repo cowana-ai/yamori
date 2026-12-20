@@ -56,7 +56,7 @@ export function queryWords(q: string): string[] {
     .filter((word: string) => !FILLER.has(word));
 }
 
-type Step = { workflow_id: string; stage_id: string; file: string; symbol: string; what?: string; line_start?: number; line_end?: number; details?: { kind: string; text: string }[] };
+type Step = { workflow_id: string; stage_id: string; file: string; symbol: string; what?: string; line_start?: number; line_end?: number; parent?: string; details?: { kind: string; text: string }[] };
 
 // focus: a stage chosen instead of the best match (from "Not this? Also matches…").
 export function flowFor(q: string, { db, wiring, focus: chosen }: { db: any; wiring?: Wiring; focus?: { part: string; stage: string } }): Flow | undefined {

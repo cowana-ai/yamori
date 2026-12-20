@@ -1190,13 +1190,14 @@ declare function parseFlow(raw: any, files: any): {
     caveats: any;
 };
 declare function disposePlanningSession(session: any): void;
-declare function requestStructured({ prompt, schema, provider, cliPath, model, effort, signal, onProgress: listener, onUsage, showPreview, tools, readRoot, planning, session, onQuestion, recoveryContext }: {
+declare function requestStructured({ prompt, schema, provider, cliPath, model, effort, signal, onProgress: listener, onUsage, showPreview, partial, tools, readRoot, planning, session, onQuestion, recoveryContext }: {
     cliPath: any;
     effort?: string | null | undefined;
     model?: string | undefined;
     onProgress: any;
     onQuestion: any;
     onUsage: any;
+    partial?: boolean | undefined;
     planning?: boolean | undefined;
     prompt: any;
     provider: any;

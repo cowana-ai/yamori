@@ -5,6 +5,7 @@
 // it reaches (draft_all reaches the AI call in draft_part). Plain guards (x is None,
 // isinstance, a missing value with no message) are not decisions: they would drown the rest.
 import crypto from 'node:crypto';
+import { type Assign, constsIn, type FnFlow, flowsIn } from './flows.ts';
 import type { MlModel } from './ml-models.ts';
 import type { AiSite } from './wiring.ts';
 
@@ -42,6 +43,8 @@ export type FnLogic = {
   reads?: { pattern: string; line: number }[];
   // What it reaches through its calls, four calls deep: AI calls, ML models, decisions.
   reach?: { ai: string[]; ml: string[]; rules: number };
+  // The functions whose results it hands back (return f(…), or out = f(…) … return out / g(out)).
+  returns?: string[];
 };
 export type LogicInput = {
   texts: Map<string, string>;
@@ -52,6 +55,11 @@ export type LogicInput = {
   ai: AiSite[];
   ml: MlModel[];
   accesses?: Map<string, { mode: 'read' | 'write'; pattern: string; line: number }[]>;
+  // A file's entry kept between runs by its text: its decisions and calls, found once.
+  memoOf?: (file: string, text: string) => { logic?: unknown } | undefined;
+  // Filled for lineage (lineage.ts): every function (kept or not), its calls before they are
+  // narrowed to kept functions, and how it builds its values (flows.ts).
+  collect?: { fns: Map<string, FnLogic>; calls: Map<string, FnCall[]>; flows: Map<string, FnFlow>; consts?: Map<string, Assign[]>; imports?: Map<string, string[]> };
 };
 
 export const LOGIC_LIMITS = { rulesPerFn: 14, depth: 4, reachFns: 80, text: 160 };
@@ -63,7 +71,7 @@ const field = (node: Node | null | undefined, name: string) => node?.childForFie
 const lineOf = (node: Node) => node.startPosition.row + 1;
 const endOf = (node: Node) => node.endPosition.row + 1;
 const clip = (text: string, max = LOGIC_LIMITS.text) => (text.length > max ? text.slice(0, max - 1).trimEnd() + '…' : text);
-// max_words → max words; wordBudget → word budget; _AHEAD_NOTE → ahead note.
+// max_words → max words; wordBudget → word budget; _LEAD_NOTE → lead note.
 export const nameWords = (name: string) =>
   name
     .replace(/^_+|_+$/g, '')
@@ -314,8 +322,8 @@ const insideHandler = (node: Node) => {
 };
 
 // Something that does it again: a name ending in retry, retries, repair or backoff
-// (complete_with_repair, _post_with_retries, withRetry), never one that only reads about it
-// (parse_retry_after, repair_message, retry_if_exception_type).
+// (complete_with_repair, _send_with_retries, withRetry), never one that only reads about it
+// (parse_retry_header, fix_message, retry_if_exception_type).
 const RETRY_CALL = /(retry|retries|repair|backoff|retrying)$/i;
 const NOT_RETRY = /^(parse|get|read|is|has|should|log|format|on|handle)_?/i;
 const RETRY_ARG = /round|retr|attempt|tries|times/i;
@@ -605,9 +613,10 @@ export async function computeLogic(input: LogicInput): Promise<FnLogic[]> {
   const byFile = new Map<string, FnLogic[]>();
   const calls = new Map<string, { callee: string; line: number; refs: string[] }[]>();
   for (const [file, text] of input.texts) {
-    const defs = input.defsOf(file).filter(def => /function|method|block/.test(def.kind) && (def.start ?? def.line) && (def.end ?? 0) >= (def.start ?? def.line));
-    if (!defs.length) continue;
     const lines = text.split('\n');
+    // Functions, methods, blocks of top-level code, and functions kept in a constant (const f = (…) => …).
+    const defs = input.defsOf(file).filter(def => (/function|method|block/.test(def.kind) || (def.kind === 'constant' && /=>|\bfunction\b/.test(lines[(def.start ?? def.line) - 1] || ''))) && (def.start ?? def.line) && (def.end ?? 0) >= (def.start ?? def.line));
+    if (!defs.length) continue;
     const part = input.ownerOf(file);
     const list = defs.map(def => {
       const start = def.start ?? def.line, end = def.end ?? def.line;
@@ -623,21 +632,38 @@ export async function computeLogic(input: LogicInput): Promise<FnLogic[]> {
     const owner: (FnLogic | undefined)[] = new Array(lines.length + 2);
     for (const fn of [...list].sort((a, b) => b.end - b.line - (a.end - a.line))) for (let line = fn.line; line <= fn.end; line++) owner[line] = fn;
     const at = (line: number) => owner[line];
-    let tree: Tree | undefined;
-    try { tree = await input.parse(file, text); } catch { tree = undefined; }
-    if (!tree) continue;
-    try {
-      for (const decision of decisionsIn(tree.rootNode)) {
-        const fn = at(decision.at);
-        if (!fn) continue;
-        const { at: _at, ...rest } = decision;
-        (fn.rules ??= []).push(rest);
-      }
-      for (const call of callsIn(tree.rootNode)) {
-        const fn = at(call.line);
-        if (fn) (calls.get(fn.key) ?? calls.set(fn.key, []).get(fn.key))?.push(call);
-      }
-    } finally { tree.delete?.(); }
+    // The file's decisions and calls: from the run before when its text is the same.
+    const memo = input.memoOf?.(file, text);
+    let found = memo?.logic as { decisions: Found[]; calls: ReturnType<typeof callsIn>; flows?: FnFlow[]; consts?: Assign[] } | undefined;
+    if (!found || (input.collect && (!found.flows || !found.consts))) {
+      let tree: Tree | undefined;
+      try { tree = await input.parse(file, text); } catch { tree = undefined; }
+      if (!tree) continue;
+      const lang = /\.(py|ipynb)$/i.test(file) ? 'py' : 'js';
+      try { found = { decisions: decisionsIn(tree.rootNode), calls: callsIn(tree.rootNode), ...(input.collect ? { flows: flowsIn(tree.rootNode as never, lang), consts: constsIn(tree.rootNode as never, lang) } : {}) }; } finally { tree.delete?.(); }
+      if (memo) memo.logic = found;
+    }
+    // A function's own flow; an unnamed one written inside it (a callback, an arrow) joins it: its
+    // values and calls are the named function's, its parameters are names given by whoever calls it.
+    if (input.collect && found.consts?.length) (input.collect.consts ??= new Map()).set(file, found.consts);
+    if (input.collect) (input.collect.imports ??= new Map()).set(file, input.importsFrom(file));
+    if (input.collect) for (const flow of found.flows || []) {
+      const fn = at(flow.line);
+      if (!fn || fn.line > flow.line) continue;
+      const known = input.collect.flows.get(fn.key);
+      if (!known) input.collect.flows.set(fn.key, flow);
+      else if (flow.line > fn.line) input.collect.flows.set(fn.key, { ...known, assigns: [...known.assigns, ...flow.assigns], calls: [...known.calls, ...flow.calls], locals: [...(known.locals || []), ...flow.params] });
+    }
+    for (const decision of found.decisions) {
+      const fn = at(decision.at);
+      if (!fn) continue;
+      const { at: _at, ...rest } = decision;
+      (fn.rules ??= []).push({ ...rest, ...(rest.cases ? { cases: rest.cases.map(one => ({ ...one })) } : {}) });
+    }
+    for (const call of found.calls) {
+      const fn = at(call.line);
+      if (fn) (calls.get(fn.key) ?? calls.set(fn.key, []).get(fn.key))?.push(call);
+    }
     for (const fn of list) if (fn.rules) {
       // One decision per line and kind; nested chains already said by the chain they sit in.
       const seen = new Set<string>();
@@ -710,12 +736,18 @@ export async function computeLogic(input: LogicInput): Promise<FnLogic[]> {
         };
         if (!head || /^(self|this|cls)$/.test(head)) { if (!COMMON.has(name) || byName.get(name)?.some(item => item.file === file)) add(pick(byName.get(name)), call.line); }
         else if (!COMMON.has(name)) add(pick(byName.get(name)), call.line);
-        // Functions passed along (pool.map(one, …), generate(…, validate)).
-        for (const ref of call.refs) { const target = (byName.get(ref) || []).find(item => item.file === file); if (target) add(target, call.line); }
+        // Functions passed along (pool.map(one, …), generate(…, validate), run_job(write_tool, …)):
+        // one of this file, or the one function of that name an import brings in.
+        for (const ref of call.refs) {
+          const candidates = byName.get(ref) || [];
+          const imports = candidates.filter(item => imported.includes(item.file));
+          add(candidates.find(item => item.file === file) || (imports.length === 1 ? imports[0] : undefined), call.line);
+        }
       }
       if (out.length) fn.calls = out.sort((a, b) => a.line - b.line);
     }
   }
+  if (input.collect) { for (const [key, fn] of fns) { input.collect.fns.set(key, fn); if (fn.calls) input.collect.calls.set(key, [...fn.calls]); } }
   // What each function reaches, four calls deep.
   const own = (fn: FnLogic) => !!(fn.ai?.length || fn.ml?.length || fn.rules?.length);
   for (const fn of fns.values()) {

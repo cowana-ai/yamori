@@ -68,7 +68,7 @@ function pictures() {
       line: 1,
       end: 8,
       part: 'art',
-      rules: [rule('choice', 2, 'When brand is "dark": "night" · otherwise "day"')],
+      rules: [rule('choice', 2, 'When tone is "dark": "night" · otherwise "day"')],
     },
     {
       key: 'art/handler.ts#drawOne@21',
@@ -138,7 +138,7 @@ test('a process from start to end: each read, rule, AI call, call into more and 
           [
             [12, 'read', 'art/style.md'],
             [12, 'rule', 'Picks by kind: chart → chart-prompt · otherwise photo-prompt'],
-            [13, 'call', 'pickStyle', [[2, 'rule', 'When brand is "dark": "night" · otherwise "day"']]],
+            [13, 'call', 'pickStyle', [[2, 'rule', 'When tone is "dark": "night" · otherwise "day"']]],
             [14, 'ai', 'Asks gpt-5.2 for JSON'],
           ],
         ],

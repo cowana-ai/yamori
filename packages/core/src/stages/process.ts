@@ -2,13 +2,15 @@
 // does in the order of its lines: the files it reads, its rules, each AI call with what it is told,
 // each ML model, the calls into functions that do more (opened in place, as deep as the logic goes)
 // and the files it writes, with the newest one a run left. One panel, from start to end.
-import fs from 'node:fs';
-import path from 'node:path';
 import { aiId } from './ai-index.ts';
-import { pieceTexts, programsInto } from './ai-cards.ts';
+import { codeText, pieceTexts, programsInto, sentLastTime } from './ai-cards.ts';
+import { type Answer, aboutOf, answerName, answerOf } from './answer.ts';
+import { newestMatching } from './datafiles.ts';
 import { mapContext } from './flow.ts';
 import { type LogicCounts, logicTools } from './logic-index.ts';
 import type { Decision, FnLogic } from './logic.ts';
+import { type LineageView, lineageView, usedBy } from './lineage-view.ts';
+import { type HelperTemplate, makesOf, type PromptAnatomy, type TracedPrompt, traceFromCode } from './prompt-anatomy.ts';
 import type { AiSite, Wiring } from './wiring.ts';
 
 // How much one process holds: calls opened this deep, this many steps in all, so a panel stays readable.
@@ -16,11 +18,11 @@ export const PROCESS_LIMITS = { depth: 5, steps: 400, callers: 8, preview: 4, pi
 
 export type PromptPreview = { file: string; role: string; line: number; end: number; kind: 'code' | 'file'; first: string; lines: number; slots: string[] };
 export type ProcessStep = { file: string; line: number } & (
-  | { kind: 'ai'; id: string; text: string; does?: string; models: { value: string; key?: string; file?: string; line?: number }[]; output: string; json?: boolean; likely?: true; prompts: PromptPreview[]; inputs: string[] }
+  | { kind: 'ai'; id: string; text: string; does?: string; models: { value: string; key?: string; file?: string; line?: number }[]; output: string; json?: boolean; likely?: true; prompts: PromptPreview[]; inputs: string[]; got?: PromptAnatomy; traced?: TracedPrompt; lineage?: LineageView; usedBy?: { id: string; part: string; symbol?: string; file?: string }[]; answer?: Answer }
   | { kind: 'ml'; id: string; text: string }
   | { kind: 'rule'; end: number; rule: Decision['kind']; text: string; cases?: Decision['cases'] }
   | { kind: 'read' | 'write'; pattern: string; latest?: { file: string; at: string } }
-  | { kind: 'call'; key: string; symbol: string; at: number; what?: string; counts: LogicCounts; inner?: true; steps?: ProcessStep[]; seen?: true; more?: true }
+  | { kind: 'call'; key: string; symbol: string; at: number; what?: string; counts: LogicCounts; inner?: true; steps?: ProcessStep[]; seen?: true; more?: true; makes?: string }
 );
 export type ProcessCaller = { key: string; symbol: string; file: string; line: number; what?: string; depth: number };
 export type Process = {
@@ -53,27 +55,6 @@ export type ProcessInput = {
 export type ProcessFrom = { key?: string; id?: string; file?: string; symbol?: string; line?: number };
 
 const short = (value: string) => value.split('/').at(-1) || value;
-const globOf = (pattern: string) => new RegExp(`(^|/)${pattern.replace(/^\.?\//, '').replace(/[.+?^$()[\]\\|]/g, '\\$&').replace(/\{[^}]*\}/g, '[^/]*').replace(/\*/g, '[^/]*')}$`);
-
-// The newest file a pattern names, and when it was written.
-function newest(root: string, files: string[], pattern: string) {
-  if (!pattern || pattern.length < 3) return undefined;
-  const match = globOf(pattern);
-  let best: { file: string; at: number } | undefined;
-  let looked = 0;
-  for (const file of files) {
-    if (!match.test(file)) continue;
-    if (++looked > 400) break;
-    try {
-      const at = fs.statSync(path.join(root, file)).mtimeMs;
-      if (!best || at > best.at) best = { file, at };
-    } catch {
-      // gone since the list was made
-    }
-  }
-  return best ? { file: best.file, at: new Date(best.at).toISOString() } : undefined;
-}
-
 export function processFor(input: ProcessInput, from: ProcessFrom): Process | undefined {
   const { db, wiring } = input;
   if (!wiring?.logic) return undefined;
@@ -110,7 +91,7 @@ export function processFor(input: ProcessInput, from: ProcessFrom): Process | un
     };
     type Event = { line: number; order: number; make: () => ProcessStep | undefined };
     const events: Event[] = [];
-    for (const item of fn.reads || []) events.push({ line: item.line, order: 0, make: () => ({ kind: 'read', file: fn.file, line: item.line, pattern: item.pattern, ...(() => { const latest = newest(input.root, files(), item.pattern); return latest ? { latest } : {}; })() }) });
+    for (const item of fn.reads || []) events.push({ line: item.line, order: 0, make: () => ({ kind: 'read', file: fn.file, line: item.line, pattern: item.pattern, ...(() => { const latest = newestMatching(input.root, files(), item.pattern); return latest ? { latest } : {}; })() }) });
     for (const rule of fn.rules || []) events.push({ line: rule.line, order: 2, make: () => ({ kind: 'rule', file: fn.file, line: rule.line, end: rule.end, rule: rule.kind, text: rule.text, ...(rule.cases ? { cases: rule.cases } : {}) }) });
     for (const item of fn.ai || []) events.push({ line: item.line, order: 1, make: () => {
       const site = sites.get(item.id);
@@ -133,15 +114,17 @@ export function processFor(input: ProcessInput, from: ProcessFrom): Process | un
       const target = fns.get(call.key);
       if (!target || chain.has(call.key)) return undefined;
       const counts = tools.countsOf(tools.closure([call.key]));
-      if (!counts.ai && !counts.ml && !counts.rules) return undefined;
-      const base = { kind: 'call' as const, file: fn.file, line: call.line, key: call.key, symbol: target.symbol, at: target.line, ...(whatOf(target) ? { what: whatOf(target) } : {}), counts, ...(call.inner ? { inner: true as const } : {}) };
+      // A helper that makes a piece of text (a prompt part) is shown with what it makes, rules or not.
+      const makes = makesOf(target.file, input.readText(target.file), target.line, target.end);
+      if (!counts.ai && !counts.ml && !counts.rules && !makes) return undefined;
+      const base = { kind: 'call' as const, file: fn.file, line: call.line, key: call.key, symbol: target.symbol, at: target.line, ...(whatOf(target) ? { what: whatOf(target) } : {}), counts, ...(call.inner ? { inner: true as const } : {}), ...(makes ? { makes } : {}) };
       // Each function opens once; a second call to it says so. Deeper than the limit, it opens on its own.
       if (opened.has(call.key)) return { ...base, seen: true };
       if (depth >= PROCESS_LIMITS.depth) return { ...base, more: true };
       opened.add(call.key);
       return { ...base, steps: [] };
     } });
-    for (const item of fn.writes || []) events.push({ line: item.line, order: 4, make: () => ({ kind: 'write', file: fn.file, line: item.line, pattern: item.pattern, ...(() => { const latest = newest(input.root, files(), item.pattern); return latest ? { latest } : {}; })() }) });
+    for (const item of fn.writes || []) events.push({ line: item.line, order: 4, make: () => ({ kind: 'write', file: fn.file, line: item.line, pattern: item.pattern, ...(() => { const latest = newestMatching(input.root, files(), item.pattern); return latest ? { latest } : {}; })() }) });
     events.sort((a, b) => a.line - b.line || a.order - b.order);
     for (const event of events) {
       const step = event.make();
@@ -156,6 +139,35 @@ export function processFor(input: ProcessInput, from: ProcessFrom): Process | un
   };
   opened.add(home.key);
   const body = stepsOf(home, 1, new Set([home.key]));
+
+  // What each AI call was sent last time, as blocks, each block with the helper whose template makes it.
+  const walk = (list: ProcessStep[], visit: (step: ProcessStep) => void) => { for (const step of list) { visit(step); if (step.kind === 'call' && step.steps) walk(step.steps, visit); } };
+  const helpers: HelperTemplate[] = [];
+  walk(body, step => { if (step.kind === 'call' && step.makes && !helpers.some(one => one.key === step.key)) helpers.push({ key: step.key, symbol: step.symbol, text: step.makes }); });
+  walk(body, step => {
+    if (step.kind !== 'ai') return;
+    const site = sites.get(step.id);
+    const got = site && sentLastTime({ wiring, site, root: input.root, files: files(), readText: input.readText, helpers });
+    // Where each part of its prompt comes from, traced through the code (lineage.ts).
+    const lineage = wiring.lineage?.[step.id];
+    if (lineage) step.lineage = lineageView(lineage, pattern => newestMatching(input.root, files(), pattern), codeText(input.readText));
+    // The AI calls that take its answer: what comes out goes on there.
+    const used = usedBy(wiring.lineage, step.id).map(one => { const other = sites.get(one.id); return { ...one, ...(other ? { symbol: other.site.symbol, file: other.site.file } : {}) }; });
+    if (used.length) step.usedBy = used;
+    // What it sends back: what its prompt asks for, and the last answer a run saved beside it.
+    const promptText = got ? input.readText(got.file) || '' : site ? pieceTexts(site, input.readText).map(piece => piece.text).join('\n\n') : '';
+    const asked = answerOf({ root: input.root, promptText, ...(got ? { promptFile: got.file } : {}) });
+    // What it is, from the code: the name other calls take it by, else the function's; its docstring or the prompt's lead.
+    const home = (wiring.logic || []).find(fn => fn.ai?.some(one => one.id === step.id));
+    const name = answerName(home?.symbol || site?.site.symbol || '', (step.usedBy || []).map(one => one.part));
+    const about = aboutOf(home?.doc, promptText);
+    const answer = { ...(asked || {}), ...(name ? { name } : {}), ...(about ? { about } : {}) };
+    if (Object.keys(answer).length) step.answer = answer;
+    if (got) { step.got = got; return; }
+    // No run saved a copy: what the code puts in, traced from it.
+    const traced = site && traceFromCode({ pieces: pieceTexts(site, input.readText), inputs: site.inputs || [], readText: input.readText, files: files(), helpers });
+    if (traced) step.traced = traced;
+  });
 
   // Who calls it, up to three calls up: the functions whose calls reach it.
   const callersOf = new Map<string, FnLogic[]>();

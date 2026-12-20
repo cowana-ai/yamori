@@ -43,16 +43,20 @@ import engine from '../engine/engine.cjs';
 import { estimateTokens } from '../shared/tokens.ts';
 import { ValueFlow } from './value-flow.ts';
 import { Connections } from './connections.ts';
-import { computeWiring, wiringKey, type Wiring } from './wiring.ts';
+import { computeWiring, newWiringMemo, wiringKey, type Wiring } from './wiring.ts';
+import { savedWiring } from './wiring-facts.ts';
 import { aiCallCard, mlModelCard } from './ai-cards.ts';
-import { aiIndex } from './ai-index.ts';
+import { aiId, aiIndex } from './ai-index.ts';
 import { aiSummary, cachedSummary } from './ai-summaries.ts';
-import { logicFor, logicIndex } from './logic-index.ts';
+import { answerMeaning } from './answer.ts';
+import { logicFor, logicIndex, logicTools } from './logic-index.ts';
 import { processFor } from './process.ts';
 import { cachedStory as cachedProcessStory, processStory } from './process-story.ts';
 import { flowAlong, flowFor } from './flow.ts';
 import { cachedStory, matchProcesses, pathStory, type Process, projectProcesses, savedProcesses } from './processes.ts';
 import { cachedWalkthrough, parseWalkthrough, validateQuickWalkthrough, walkthroughSchema, walkthroughTask } from './walkthrough.ts';
+import { partialPlain, plainPseudocode } from './plain-pseudocode.ts';
+import { whereItSits, whereWords } from './where.ts';
 import * as branches from './branch.ts';
 import { currentBranch as headOf } from '../timeline/git.ts';
 import { gitRenames, reconcileMap, triageStale } from './reconcile.ts';
@@ -221,13 +225,13 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
     try { for (const item of projects.values()) if (item.db && tier === 'cheap') writeProjectConfig(item.root, { connection: { provider: connection.provider, model: connection.model || '', effort: connection.effort ?? null } }); } catch { /* Agents fall back to get_stage. */ }
     return {
       provider: connection.provider, model: connection.model,
-      request: async ({ prompt, schema, signal, about }: any) => {
+      request: async ({ prompt, schema, signal, about, onProgress, partial }: any) => {
         await acquire();
         let ended: (() => void) | undefined;
         try {
           if (signal?.aborted) throw new Error('Cancelled.');
           try { ended = onCall?.(about); } catch { /* Showing the work is best effort. */ }
-          const response = await map.requestStructured({ ...connection, prompt, schema, signal, showPreview: false });
+          const response = await map.requestStructured({ ...connection, prompt, schema, signal, showPreview: false, ...(onProgress ? { onProgress, partial: !!partial } : {}) });
           return { raw: response.raw, usage: response.usage, model: response.actualModel || connection.model };
         } finally { try { ended?.(); } catch { /* Best effort. */ } release(); }
       }
@@ -701,6 +705,66 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
           }
           return;
         }
+        // Where a step sits in the program, read from the calls (where.ts, no model): what starts it, the
+        // ways down to it, who calls it and where its result goes.
+        case 'where': {
+          const step = bins() && part && db.steps(part, String(value.stage || '')).find((row: any) => row.position === Number(value.position));
+          if (!step || !graph.files[step.file]) { reply({ status: 'missing' }); return; }
+          const def = stages.defFor(graph, step.file, step.symbol);
+          const { where } = await surroundings(item, db, graph, step, Number(def?.start || def?.line || step.line_start));
+          reply(where ? { status: 'found', file: step.file, symbol: step.symbol, where } : { status: 'missing' });
+          return;
+        }
+        // A step's pseudocode in short, for a person who does not read code: what it decides, asks,
+        // stops on, repeats, gives back or saves (plain-pseudocode.ts), from its own lines.
+        case 'plain': {
+          const step = bins() && part && db.steps(part, String(value.stage || '')).find((row: any) => row.position === Number(value.position));
+          if (!step || !graph.files[step.file]) { reply({ status: 'missing' }); return; }
+          const def = stages.defFor(graph, step.file, step.symbol);
+          const start = Number(def?.start || def?.line || step.line_start), end = Number(def?.end || step.line_end);
+          // How far along it is, for the page while it waits: reading around it, asking, thinking, and
+          // each line as soon as the model has written it.
+          let shown = -1, phase = '';
+          const progress = (next: string, lines?: any[]) => {
+            if (next === phase && (lines?.length ?? -1) === shown) return;
+            phase = next; shown = lines?.length ?? shown;
+            void item.host?.postMessage({ type: 'map/plainProgress', req, phase: next, ...(lines ? { lines } : {}) });
+          };
+          progress('context');
+          let text: string;
+          try { text = project.sourceView(step.file, await map.readSource(item.entry, step.file)).text; } catch { reply({ status: 'missing' }); return; }
+          // What the map knows around it, so the lines can say what things are and why it is there: where
+          // it sits (what starts it, the ways down to it, where its result goes), who calls it and the lines
+          // where they do, what it calls, each with what it does (the map's words, else its docstring).
+          const around = await surroundings(item, db, graph, step, start);
+          const { home, all, callsOf, does, linesOf, where } = around;
+          const callers = await Promise.all((where?.callers || []).map(async (caller, index) => {
+            const code = index < 3 ? (await linesOf(caller.file)).slice(Math.max(caller.line - 1, caller.at - 3), caller.at).join('\n') : '';
+            return { name: caller.symbol, does: caller.does, ...(code.trim() ? { code } : {}) };
+          }));
+          // The project's own types it is given (in its signature), as defined.
+          const signature = text.split('\n').slice(start - 1, Math.min(end, start + 3)).join(' ');
+          const typeDefs = Object.entries(graph.files || {}).flatMap(([file, record]: [string, any]) => (record?.defs || []).filter((def: any) => def.kind === 'class' && def.name && new RegExp(`[:(,\\[|]\\s*${def.name.replace(/[$]/g, '\\$&')}\\b`).test(signature)).map((def: any) => ({ file, def })));
+          // A name defined in several places: the definition nearest the step's file (most folders shared).
+          const near = (file: string) => file.split('/').findIndex((part, index) => part !== step.file.split('/')[index]);
+          const nearest = [...new Map(typeDefs.sort((a, b) => (near(b.file) < 0 ? 99 : near(b.file)) - (near(a.file) < 0 ? 99 : near(a.file))).map(one => [one.def.name, one])).values()];
+          const types = (await Promise.all(nearest.slice(0, 3).map(async ({ file, def }) => (await linesOf(file)).slice((def.start ?? def.line) - 1, Math.min(def.end ?? def.line, (def.start ?? def.line) + 13)).join('\n')))).filter(Boolean);
+          const calls = home ? callsOf(home.key).filter((call: any) => !call.inner).map((call: any) => all.get(call.key)).filter(Boolean).map((fn: any) => ({ name: fn.symbol, does: does(fn) })) : [];
+          const sits = where ? whereWords(where, step.symbol) : { paths: [], feeds: [] };
+          const workflowName = db.workflows().find((one: any) => one.id === part)?.name, stageName = db.stages(part).find((one: any) => one.id === step.stage_id)?.name;
+          const context = { where: [workflowName, stageName].filter(Boolean).join(' › '), callers, calls, types, paths: sits.paths, feeds: sits.feeds };
+          const input = { symbol: step.symbol, ...(step.what ? { what: step.what } : {}), text, start, end, context };
+          const ask = async (prompt: string, schema: any) => (await (await request('cheap')).request({ prompt, schema, partial: true, onProgress: (update: any) => {
+            if (update.stage === 'think') progress('think');
+            else if (update.stage === 'write') progress('write', update.text ? partialPlain(update.text, start, end) : undefined);
+            else if (update.stage === 'start') progress('ask');
+          } })).raw;
+          const lines = await plainPseudocode({ root: item.root, input, ...(trusted() ? { ask } : {}) });
+          // The function's code with it: a line's code opens under it with no second request.
+          const code = { start, language: graph.files[step.file]?.language, lines: text.split('\n').slice(start - 1, Math.min(end, start + 259)) };
+          reply({ file: step.file, symbol: step.symbol, code, ...(lines ? { status: 'written', lines } : { status: trusted() ? 'failed' : 'untrusted' }) });
+          return;
+        }
         case 'symbol': {
           const name = typeof value.name === 'string' ? value.name.slice(0, 161) : '';
           const stage = String(value.stage || ''), position = Number(value.position);
@@ -859,6 +923,25 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
         }
         // A short summary of what a call is told, by the cheap model (ai-summaries.ts): asked
         // when its card opens, only in a trusted folder; the same instructions never twice.
+        // What one AI call sends back and what that thing is, in plain words, from its code and
+        // instructions only: the cheap model, once per call text, in a trusted folder.
+        case 'answerMeaning': {
+          const id = String(value.id || '');
+          const wiring = await wiringFor(item, db, graph);
+          const files = () => { if (!item.wiringFiles || Date.now() - item.wiringFiles.at > 5000) item.wiringFiles = { at: Date.now(), files: listProjectFiles(item.root, { skip: [...EXCLUDED_DIRS, PROJECT_DIR] }) }; return item.wiringFiles.files; };
+          const card = aiCallCard({ db, wiring, id, readText: (file: string) => textOf(item, file), defsOf: (file: string) => graph?.files?.[file]?.defs || [], root: item.root, files });
+          if (!card) { reply({ id, status: 'none' }); return; }
+          const home = (wiring?.logic || []).find(fn => fn.ai?.some(one => one.id === id));
+          const input = {
+            symbol: card.symbol, ...(home?.doc ? { doc: home.doc } : {}), ...(card.does ? { does: card.does } : {}), output: card.output, ...(card.json ? { json: true } : {}),
+            ...(card.answer?.asked ? { asked: card.answer.asked } : {}), ...(card.usedBy?.length ? { usedAs: card.usedBy.map(one => one.part) } : {}),
+            instructions: card.pieceList.map(piece => piece.text).join('\n\n'),
+          };
+          if (!input.instructions.trim()) { reply({ id, status: 'none' }); return; }
+          const meaning = await answerMeaning({ root: item.root, input, ...(trusted() ? { ask: cheapAsk } : {}) });
+          reply({ id, ...(meaning ? { status: 'written', ...meaning } : { status: trusted() ? 'failed' : 'untrusted' }) });
+          return;
+        }
         case 'aiSummary': {
           const id = String(value.id || '');
           const wiring = await wiringFor(item, db, graph);
@@ -1195,7 +1278,43 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
     return processFor({ db, wiring, root: item.root, readText: (file: string) => textOf(item, file), files, whatOf: (file: string, symbol: string) => db.functionWhat?.(file, symbol) },
       { ...(value.key ? { key: String(value.key) } : {}), ...(value.id ? { id: String(value.id) } : {}), ...(value.file ? { file: String(value.file), symbol: String(value.symbol || '') } : {}), ...(Number.isFinite(line) && line > 0 ? { line } : {}) });
   }
-  async function wiringFor(item: any, db: any, graph: any): Promise<Wiring | undefined> {
+  // While code changes, the last copy answers at once and a new one is made in the background:
+  // one run at a time, with the edits made meanwhile folded into the next, each file's own results
+  // reused by its text (wiring memo) so a run after an edit costs a fraction of a full one. When
+  // a new copy lands the page is told (map/wiring) and asks again for what it shows. Only the very
+  // first copy is waited for.
+  // A step's surroundings in the program: its function among every function and its calls (kept by the
+  // wiring computed in this run, else the ones with logic), the map's words for each, and where it sits.
+  async function surroundings(item: any, db: any, graph: any, step: any, start: number) {
+    const wiring = await wiringFor(item, db, graph, { facts: true });
+    const facts = wiring?.facts, all: Map<string, any> = facts?.fns || logicTools(wiring).fns;
+    const callsOf = (key: string): any[] => facts?.calls.get(key) || all.get(key)?.calls || [];
+    const home = [...all.values()].filter(fn => fn.file === step.file && fn.symbol === step.symbol && fn.line <= start && fn.end >= start).sort((a, b) => a.end - a.line - (b.end - b.line))[0]
+      || [...all.values()].find(fn => fn.file === step.file && fn.symbol === step.symbol);
+    const said = new Map<string, string>();
+    for (const workflow of db.workflows()) for (const stageRow of db.stages(workflow.id)) for (const row of db.steps(workflow.id, stageRow.id)) if (row.what) said.set(`${row.file}#${row.symbol}`, row.what);
+    const does = (fn: any) => said.get(`${fn.file}#${fn.symbol}`) || fn.doc;
+    const texts = new Map<string, string[]>();
+    const linesOf = async (file: string) => {
+      if (!texts.has(file)) { try { texts.set(file, project.sourceView(file, await map.readSource(item.entry, file)).text.split('\n')); } catch { texts.set(file, []); } }
+      return texts.get(file) as string[];
+    };
+    // What starts the work: each tool, command or route at the function that handles it.
+    const entries = new Map<string, { kind: string; name: string }[]>();
+    for (const offer of wiring?.offers || []) {
+      const fn = [...all.values()].filter(one => one.file === offer.site.file && one.line <= offer.site.line && one.end >= offer.site.line).sort((a, b) => a.end - a.line - (b.end - b.line))[0];
+      if (fn && offer.kind !== 'entry') (entries.get(fn.key) ?? entries.set(fn.key, []).get(fn.key))?.push({ kind: offer.kind, name: offer.name });
+    }
+    const sites = new Map((wiring?.ai || []).map((site: any) => [aiId(site.site), site]));
+    if (home) for (const fn of all.values()) if ((facts?.calls.get(fn.key) || fn.calls || []).some((call: any) => call.key === home.key)) await linesOf(fn.file);
+    const where = home ? whereItSits({ home, fns: all, callsOf, entries, does,
+      lineOf: (file: string, line: number) => texts.get(file)?.[line - 1],
+      modelsOf: (id: string) => ((sites.get(id) as any)?.models || []).map((model: any) => String(model.value).split('/').pop()) }) : undefined;
+    return { home, all, callsOf, does, linesOf, where };
+  }
+  // facts: every function and its calls, which only a wiring computed in this run keeps (not the saved
+  // copy): one is computed when it is not there yet.
+  async function wiringFor(item: any, db: any, graph: any, { facts = false } = {}): Promise<Wiring | undefined> {
     // Not before the project's code is read: a wiring of no files would only be thrown away.
     if (!db || !graph?.files || !Object.keys(graph.files).length) return undefined;
     const parts = db.workflows().map((workflow: any) => ({ id: workflow.id, folder: workflow.folder || '', files: db.files(workflow.id).map((file: any) => file.path) }));
@@ -1207,19 +1326,31 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
     };
     const input = { root: item.root, graph, parts, listFiles };
     const key = wiringKey(input);
+    if (facts && item.wiring?.hash === key && !item.wiring.facts) { refreshWiring(item, db, input); return item.wiringRun?.catch(() => item.wiring) ?? item.wiring; }
     if (item.wiring?.hash === key) return item.wiring;
-    try {
-      const saved = JSON.parse(db.meta('wiring') || 'null');
-      if (saved?.hash === key) return (item.wiring = saved);
-    } catch { /* Made again below. */ }
-    item.wiringRun ??= computeWiring({ ...input, readText: (file: string) => textOf(item, file), indexer: (stepIndexer ??= new project.Indexer()) })
+    // The copy the map saved: this version's, even when the code has moved on since.
+    item.wiring ??= savedWiring(db);
+    if (item.wiring?.hash === key) return item.wiring;
+    item.wiringLatest = { db, graph };
+    refreshWiring(item, db, input);
+    if (facts && !item.wiring?.facts) return item.wiringRun?.catch(() => item.wiring) ?? item.wiring;
+    return item.wiring ?? item.wiringRun?.catch(() => undefined);
+  }
+  function refreshWiring(item: any, db: any, input: any) {
+    if (item.wiringRun) { item.wiringAgain = true; return; }
+    const shown = item.wiring?.hash;
+    item.wiringRun = computeWiring({ ...input, readText: (file: string) => textOf(item, file), indexer: (stepIndexer ??= new project.Indexer()), memo: (item.wiringMemo ??= newWiringMemo()) })
       .then((made: Wiring) => {
         item.wiring = made;
         if (!db.readOnly) { try { db.setMeta('wiring', JSON.stringify(made)); } catch { /* Kept in memory. */ } }
+        if (shown && shown !== made.hash) void item.host?.postMessage({ type: 'map/wiring', req: 0, hash: made.hash });
         return made;
       })
-      .finally(() => { item.wiringRun = undefined; });
-    return item.wiringRun.catch(() => undefined);
+      .finally(() => {
+        item.wiringRun = undefined;
+        // Code that changed during the run: one more, from the latest code.
+        if (item.wiringAgain) { item.wiringAgain = false; const latest = item.wiringLatest; if (latest) void wiringFor(item, latest.db, item.entry?.graph || latest.graph).catch(() => undefined); }
+      });
   }
   // The map's own AI CLI, the cheap model: the raw answer.
   const cheapAsk = async (prompt: string, schema: any) => (await (await request('cheap')).request({ prompt, schema })).raw;
@@ -1907,16 +2038,37 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
     const item = projectFor(entry), db = dbFor(item, false);
     const rel = map.relative(entry, uri);
     if (!db || !rel || rel.startsWith('.yamori/')) return;
-    if (!db.all('SELECT 1 FROM files WHERE path = ? LIMIT 1', rel).length) return;
+    // Code off the map still feeds how parts call each other and the logic marks: it is read
+    // again once edits pause, then the wiring catches up in the background.
+    if (!db.all('SELECT 1 FROM files WHERE path = ? LIMIT 1', rel).length) { codeChanged(item, rel); return; }
     item.scheduler.saved(rel);
     // Still being edited: a waiting background update waits for quiet again.
     if (item.auto?.timer) armAuto(item, timing.autoQuiet);
     post(item);
   }
+  // Edits to code the map does not hold: gathered, then read again in one go after a pause
+  // (a commit or a checkout touching many files is one rescan), and the wiring refreshed.
+  function codeChanged(item: any, rel: string) {
+    if (!item.wiring && !item.wiringRun) return;
+    (item.codeDirty ??= new Set()).add(rel);
+    clearTimeout(item.codeTimer);
+    item.codeTimer = setTimeout(async () => {
+      const files = [...item.codeDirty];
+      item.codeDirty.clear();
+      try {
+        if (!item.entry.graph) await map.ensureGraph(item.entry);
+        item.entry = await map.rescanFiles(item.entry, files);
+        void wiringFor(item, dbFor(item, false), item.entry.graph).catch(() => undefined);
+      } catch { /* The next save tries again. */ }
+    }, timing.codeQuiet);
+    item.codeTimer.unref?.();
+  }
   async function settled(item: any, files: any, signal: any) {
     const db = dbFor(item);
     if (!item.entry.graph) await map.ensureGraph(item.entry);
     const entry = item.entry = await map.rescanFiles(item.entry, files);
+    // How parts call each other and the logic marks catch up in the background (no AI).
+    void wiringFor(item, db, entry.graph).catch(() => undefined);
     // Hashing and marking stale cost no AI: done even when a newer save interrupts,
     // so no changed file is ever left unmarked. Only the model work below waits.
     const affected = new Set();

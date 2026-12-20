@@ -5,7 +5,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { type AiEntry, aiId, aiIndex, type MlEntry } from './ai-index.ts';
+import { anatomyOf, type CallText, type HelperTemplate, helpersAround, type PromptAnatomy, savedPromptFor, snippetsOf, type TracedPrompt, traceFromCode } from './prompt-anatomy.ts';
 import { mapContext } from './flow.ts';
+import { type Answer, aboutOf, answerName, answerOf } from './answer.ts';
+import { newestMatching } from './datafiles.ts';
+import { type LineageView, lineageView, usedBy } from './lineage-view.ts';
 import type { AiSite, PromptPiece, Wiring } from './wiring.ts';
 
 const MAX_PIECE = 40_000;
@@ -15,6 +19,16 @@ export type CardPiece = PromptPiece & { kind: 'code' | 'file'; text: string; tru
 // linked: the call's own code writes it; named: its name fits this call better than any other.
 export type SavedCopy = { file: string; at: string; text: string; key?: string; reply?: { file: string; text: string }; truncated?: true; copies: number; linked: boolean; named: boolean };
 export type AiCard = AiEntry & {
+  // What it was sent last time, as blocks: the copy that holds its own text (prompt-anatomy.ts).
+  got?: PromptAnatomy;
+  // No run saved a copy: what the code puts in, traced from it.
+  traced?: TracedPrompt;
+  // Where each part of its prompt comes from, traced through the code.
+  lineage?: LineageView;
+  // The AI calls that take its answer into their prompt, and as which part.
+  usedBy?: { id: string; part: string; symbol?: string; file?: string }[];
+  // What it sends back: what its prompt asks for, and the last answer a run saved.
+  answer?: Answer;
   // depth 1: calls it; 2: calls one of those.
   callers: { name: string; file: string; line: number; depth: 1 | 2 }[];
   from: { partName: string; label: string; file: string; line: number }[];
@@ -38,6 +52,7 @@ export type MlCard = MlEntry & {
 const NOT_SLOT = /^(trim|join|map|filter|slice|toString|toUpperCase|toLowerCase|replace|split|length|format|strip|upper|lower|json|stringify|dumps|value|this|self|i|j|k|x|r)$/;
 // A slot's name as a person reads it: ${rules.style.trim()} → style, {topic} → topic.
 export function slotName(expr: string): string {
+  if (/\b(read_text|read_bytes|readFileSync|readFile|read)\s*\(/.test(expr)) return 'file text';
   const head = expr.trim().split(/[(\s,?:!|]/)[0] || '';
   return head.split('.').filter(word => /^[A-Za-z_$][\w$]*$/.test(word) && !NOT_SLOT.test(word)).pop() || 'value';
 }
@@ -140,7 +155,7 @@ function messagesText(value: unknown): string {
 }
 
 /** The newest saved copy of what a call sent: by these patterns, preferring files named for the
- * call (judge_image → …judge-image.prompt.md); its reply beside it when one was saved. */
+ * call (rate_chart → …rate-chart.prompt.md); its reply beside it when one was saved. */
 export function latestSaved({ root, files, patterns, words, rivals = [], linked }: { root: string; files: string[]; patterns: string[]; words: string[]; rivals?: string[][]; linked: boolean }): SavedCopy | undefined {
   const regexes = patterns.map(globOf);
   const candidates = files.filter(file => regexes.some(regex => regex.test(file))).slice(0, 4000);
@@ -150,10 +165,10 @@ export function latestSaved({ root, files, patterns, words, rivals = [], linked 
     try {
       const at = fs.statSync(path.join(root, file)).mtimeMs;
       const name = wordsOf(path.posix.basename(file));
-      // A copy another call of the program fits better is that call's (judge-script is the
-      // script judge's, not the picture judge's).
+      // A copy another call of the program fits better is that call's (rate-draft is the
+      // draft rater's, not the chart rater's).
       // Only names made per step (NN-step.prompt.md) say which call saved them; a fixed name
-      // (static.json) names what is stored.
+      // (state.json) names what is stored.
       const best = patterns.some(pattern => pattern.includes('*')) ? Math.max(0, ...rivals.map(other => fit(other, name))) : 0;
       const score = fit(words, name);
       return best > score ? [] : [{ file, at, score, named: score > 0 && best < score }];
@@ -190,6 +205,41 @@ export function latestSaved({ root, files, patterns, words, rivals = [], linked 
   return { file: pick.file, at: new Date(pick.at).toISOString(), text, ...(key ? { key } : {}), ...(reply ? { reply } : {}), ...(truncated ? { truncated: true as const } : {}), copies: candidates.length, linked, named: pick.named };
 }
 
+/** What one call was sent last time, as blocks: the newest saved copy holding its own prompt text
+ * and no more of another call's (and not named for another call). */
+export function sentLastTime({ wiring, site, root, files, readText, helpers = [] }: { wiring: Wiring; site: AiSite; root: string; files: string[]; readText: (file: string) => string | undefined; helpers?: HelperTemplate[] }): PromptAnatomy | undefined {
+  const part = site.site.part;
+  const others = wiring.ai.filter(item => item !== site && item.site.part === part);
+  // Calls of every program: runs of two programs may share a file name (*.prompt.md).
+  const mine = site.saved || [];
+  const partSaved = (wiring.saved || []).filter(item => item.part === part).map(item => item.pattern);
+  const patterns = mine.length ? mine : partSaved;
+  if (!patterns.length) return undefined;
+  const read = new Map<string, string | undefined>();
+  const textOf = (file: string) => (read.has(file) ? read.get(file) : read.set(file, readText(file)).get(file));
+  // Each piece by its place: one another call sends too (a shared helper's text) is shared.
+  const placeOf = (piece: { file: string; line: number; role: string }) => `${piece.file}:${piece.role === 'file' ? 0 : piece.line}`;
+  const textsOf = (item: AiSite) => pieceTexts(item, textOf).map(piece => ({ place: placeOf(piece), runs: snippetsOf(piece.text) }));
+  const everyone = wiring.ai.filter(item => item !== site);
+  const counted = new Map<string, number>();
+  for (const item of wiring.ai) for (const place of new Set(textsOf(item).map(piece => piece.place))) counted.set(place, (counted.get(place) || 0) + 1);
+  const callText = (item: AiSite): CallText => textsOf(item).map(piece => ({ runs: piece.runs, shared: (counted.get(piece.place) || 0) > 1 }));
+  const own = callText(site);
+  const rivals = everyone.map(callText);
+  const wordsFor = (item: AiSite) => [...new Set(wordsOf(`${item.site.symbol || ''} ${(item.pieces || []).filter(piece => piece.role === 'file').map(piece => path.posix.basename(piece.file).replace(/\.[^.]+$/, '')).join(' ')}`))];
+  // Its name fits another call better (03-review.prompt.md, a review call's): not this call's.
+  const mineWords = wordsFor(site), theirs = wiring.ai.filter(item => item !== site).map(wordsFor);
+  const fit = (list: string[], name: string[]) => list.filter(word => name.some(other => other === word || (word.length >= 4 && other.startsWith(word.slice(0, 4))))).length;
+  const named = (file: string) => { const name = wordsOf(path.posix.basename(file)); const score = fit(mineWords, name); return theirs.some(other => fit(other, name) > score); };
+  // Only a copy that holds its own words: a name or the code that saved it can point at another call's.
+  const copy = savedPromptFor({ root, files, patterns, own, rivals, others: named });
+  if (!copy) return undefined;
+  // Where its blocks' text may come from: the prompt files its program is known to read.
+  const known = [...new Set([...[site, ...others].flatMap(item => (item.pieces || []).filter(piece => piece.role === 'file').map(piece => piece.file)),
+    ...(wiring.assets || []).filter(asset => asset.path && asset.owner === part).map(asset => asset.path as string)])].slice(0, 120);
+  return anatomyOf(copy, 'text', { root, files, readText: textOf, near: [copy.file, site.site.file], known, skip: (wiring.saved || []).map(item => item.pattern), helpers });
+}
+
 // ---- the cards ----------------------------------------------------------------------------
 
 type Def = { name: string; kind: string; line: number; start?: number; end?: number };
@@ -214,6 +264,15 @@ export function programsInto(map: ReturnType<typeof mapContext>, part: string | 
 }
 
 // Each piece as text: a prompt file whole, a piece of code as the strings it sends.
+/** Text a prompt keeps in code, read as the text it makes (not the code), for the reader. */
+export function codeText(readText: (file: string) => string | undefined) {
+  return (file: string, line: number, end: number): string | undefined => {
+    const lang = langOf(file), source = readText(file);
+    if (!lang || !source) return undefined;
+    return readableText(source.split('\n').slice(line - 1, Math.max(line, end)).join('\n'), lang as 'js' | 'py') || undefined;
+  };
+}
+
 export function pieceTexts(site: AiSite, readText: (file: string) => string | undefined): CardPiece[] {
   return (site.pieces || []).map(piece => {
     const source = readText(piece.file) || '';
@@ -233,7 +292,7 @@ export function aiCallCard({ db, wiring, id, readText, defsOf, root, files }: In
   const lines = text.split('\n');
   const defs = defsOf(site.site.file).filter(def => /function|method|constant/.test(def.kind) && def.start && def.end);
   const bodyOf = (def: Def) => lines.slice((def.start as number), def.end).join('\n');
-  // Who calls it in its file, two calls up (makePicture → paint; makeSet → makePicture).
+  // Who calls it in its file, two calls up (makePicture → paint; makePoster → makePicture).
   const callers: AiCard['callers'] = [];
   const own = defs.find(def => def.name === site.site.symbol);
   const encloses = (def: Def) => !!own && (def.start ?? 0) <= (own.start ?? 0) && (def.end ?? 0) >= (own.end ?? 0);
@@ -254,7 +313,7 @@ export function aiCallCard({ db, wiring, id, readText, defsOf, root, files }: In
   const REPLY = /(^|[^a-z])(reply|replies|responses?|completions?)([^a-z]|$)/i;
   const all = mine.length ? mine : partSaved;
   const patterns = all.some(pattern => !REPLY.test(pattern)) ? all.filter(pattern => !REPLY.test(pattern)) : all;
-  // A copy named for this call: by its function's words and its prompt files' (judge-visual.md).
+  // A copy named for this call: by its function's words and its prompt files' (rate-chart.md).
   const words = [...new Set(wordsOf(`${site.site.symbol || ''} ${(site.pieces || []).filter(piece => piece.role === 'file').map(piece => path.posix.basename(piece.file).replace(/\.[^.]+$/, '')).join(' ')}`))];
   const listed = files();
   const rivals = wiring.ai.filter(item => item !== site && item.site.part === part).map(item => [...new Set(wordsOf(`${item.site.symbol || ''} ${(item.pieces || []).filter(piece => piece.role === 'file').map(piece => path.posix.basename(piece.file).replace(/\.[^.]+$/, '')).join(' ')}`))]);
@@ -262,7 +321,18 @@ export function aiCallCard({ db, wiring, id, readText, defsOf, root, files }: In
     const copy = latestSaved({ root, files: listed, patterns: [pattern], words, rivals, linked: mine.length > 0 });
     return copy ? [copy] : [];
   }).sort((a, b) => Number(b.linked) - Number(a.linked) || Number(b.named) - Number(a.named) || (a.at < b.at ? 1 : -1));
-  return { ...entry, callers, from, pieceList, inputs: site.inputs || [], savedPatterns: patterns, lastPrompts };
+  const helpers = helpersAround(wiring.logic, id, readText);
+  const got = sentLastTime({ wiring, site, root, files: listed, readText, helpers });
+  const traced = got ? undefined : traceFromCode({ pieces: pieceList, inputs: site.inputs || [], readText, files: listed, helpers });
+  const raw = wiring.lineage?.[id];
+  const lineage = raw && lineageView(raw, pattern => newestMatching(root, listed, pattern), codeText(readText));
+  const promptText = got ? readText(got.file) || '' : pieceList.map(piece => piece.text).join('\n\n');
+  const used = usedBy(wiring.lineage, id).map(one => { const other = wiring.ai.find(item => aiId(item.site) === one.id); return { ...one, ...(other ? { symbol: other.site.symbol, file: other.site.file } : {}) }; });
+  const home = (wiring.logic || []).find(fn => fn.ai?.some(one => one.id === id));
+  const name = answerName(home?.symbol || site.site.symbol || '', used.map(one => one.part));
+  const about = aboutOf(home?.doc, promptText);
+  const answer = { ...(answerOf({ root, promptText, ...(got ? { promptFile: got.file } : {}) }) || {}), ...(name ? { name } : {}), ...(about ? { about } : {}) };
+  return { ...entry, callers, from, pieceList, inputs: site.inputs || [], savedPatterns: patterns, lastPrompts, ...(got ? { got } : traced ? { traced } : {}), ...(lineage ? { lineage } : {}), ...(used.length ? { usedBy: used } : {}), ...(Object.keys(answer).length ? { answer } : {}) };
 }
 
 export async function mlModelCard({ db, wiring, id, readText, layersOf }: Omit<Input, 'defsOf' | 'root' | 'files'> & { layersOf: (file: string, name: string) => Promise<any> }): Promise<MlCard | undefined> {

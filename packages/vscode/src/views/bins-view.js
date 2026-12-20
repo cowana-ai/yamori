@@ -431,7 +431,9 @@ body.vscode-high-contrast .st-bins, body.vscode-high-contrast-light .st-bins { -
 .st-bins :is(.bn-bin.compact, .bn-bin.tiny, .bn-bin.bn-container) > .bn-head > .bn-title { flex: 0 1 auto; min-width: min(10ch, 55%); }
 .st-bins :is(.bn-bin.compact, .bn-bin.tiny, .bn-bin.bn-container) > .bn-head > .bn-badges { flex: 0 1 auto; min-width: 22px; overflow: hidden; }
 .st-bins :is(.bn-bin.compact, .bn-bin.tiny, .bn-bin.bn-container) > .bn-head > .bn-badges > .bn-badge { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.st-bins :is(.bn-bin.compact, .bn-bin.tiny, .bn-bin.bn-container) > .bn-head > .bn-badges > .bn-badge.ai { flex: none; overflow: visible; }
+.st-bins :is(.bn-bin.compact, .bn-bin.tiny, .bn-bin.bn-container) > .bn-head > .bn-badges > :is(.bn-badge.ai, .bn-badge.rules) { flex: none; overflow: visible; }
+/* The AI and rules marks are a few characters: they keep their room and the title shortens. */
+.st-bins :is(.bn-bin.compact, .bn-bin.tiny) > .bn-head > .bn-badges:has(> .bn-badge.ai, > .bn-badge.rules) { flex-shrink: 0; overflow: visible; }
 .st-bins .bn-bin.compact .bn-head > .bn-title { flex: 0 1 auto; min-width: min(10ch, 55%); }
 .st-bins .bn-bin.compact .bn-badges { flex: 0 1 auto; min-width: 0; overflow: hidden; }
 .st-bins .bn-bin.compact .bn-br-long { display: none; }
@@ -503,7 +505,7 @@ body.vscode-high-contrast .st-bins, body.vscode-high-contrast-light .st-bins { -
 .st-bins .bn-branch-error { color: var(--bn-danger); overflow-wrap: anywhere; }
 .st-bins { --br-panel: min(380px, 44%); }
 /* A whole process needs room: the panel grows while it shows one (wide panes only). */
-@container (min-width: 761px) { .st-bins .bn-mapwrap.bn-pr-wide { --br-panel: min(600px, 50%); } }
+@container (min-width: 761px) { .st-bins .bn-mapwrap.bn-pr-wide { --br-panel: min(900px, 62%); } }
 .st-bins .bn-mapwrap.bn-br-docked > :is(.st-canvas2, .bn-yamori) { right: var(--br-panel); width: auto !important; }
 .st-bins .bn-branch-panel { position: absolute; top: 0; right: 0; bottom: var(--tl-river, 0px); z-index: 30; width: var(--br-panel); overflow: auto; box-sizing: border-box; padding: 12px 14px 16px; background: var(--bn-surface); border-left: 1px solid var(--bn-border); box-shadow: -8px 0 24px rgba(0, 0, 0, .18); font-size: 13px; }
 .st-bins .bn-branch-panel[hidden] { display: none; }
@@ -563,6 +565,8 @@ body.vscode-high-contrast .st-bins, body.vscode-high-contrast-light .st-bins { -
 .st-bins .bn-badge.ai:focus-visible { outline: 2px solid var(--bn-focus); outline-offset: 1px; }
 /* Logic marks: AI calls (link colour), ML models (green), rules (amber); each also says its kind in words. */
 .st-bins { --bn-lg-ai: var(--bn-link); --bn-lg-ml: light-dark(oklch(47% .11 165), oklch(80% .1 165)); --bn-lg-rule: light-dark(oklch(49% .11 65), oklch(82% .1 80)); }
+.st-bins .bn-badge.rules { display: inline-flex; align-items: center; gap: 3px; }
+.st-bins :is(.bn-bin.compact, .bn-bin.tiny) .bn-badge-word { display: none; }
 .st-bins .bn-badge.rules { color: var(--bn-lg-rule); border-color: color-mix(in oklch, var(--bn-lg-rule) 40%, var(--bn-border)); }
 .st-bins .bn-badge.rules.lit { background: color-mix(in oklch, var(--bn-lg-rule) 14%, transparent); }
 .st-bins .bn-lg-marks { margin-left: auto; display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; align-self: start; padding-left: 10px; }
@@ -594,29 +598,257 @@ body.vscode-high-contrast .st-bins, body.vscode-high-contrast-light .st-bins { -
 .st-bins .bn-lg-reading { margin: 0 0 8px; }
 .st-bins .bn-lg-pill.file { color: var(--bn-muted); }
 .st-bins .bn-lg-found h3 .bn-pr-open { margin-left: 10px; font-size: .85em; font-weight: 500; }
-.st-bins .bn-pr-actions { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
-.st-bins .bn-pr-sheet { margin-top: 6px; }
+.st-bins .bn-pr-actions { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-start; }
+.st-bins .bn-pr-sheet { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; color: var(--bn-lg-ai); border-color: color-mix(in oklch, var(--bn-lg-ai) 55%, var(--bn-border)); }
+.st-bins .bn-pr-sheet + .bn-btn.primary { margin-left: 8px; }
+.st-bins .bn-fl-how, .st-bins .bn-pr-open { display: inline-flex; align-items: center; gap: 5px; }
+.st-bins .bn-fl-how { justify-self: start; margin-top: 4px; }
 .st-bins .bn-pr-sum { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; margin: 6px 0 10px; }
-.st-bins .bn-pr-chain { margin-top: 4px; line-height: 1.6; }
-.st-bins .bn-pr-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
-.st-bins .bn-pr-list .bn-pr-list { margin: 6px 0 2px; padding-left: 6px; border-left: 1px solid var(--bn-border); }
-.st-bins .bn-pr-step { display: grid; grid-template-columns: 3.9em minmax(0, 1fr) auto; gap: 6px; align-items: baseline; font-size: 12.5px; line-height: 1.45; }
-.st-bins .bn-pr-step > .bn-lg-pill, .st-bins .bn-pr-step > .bn-pr-toggle { justify-self: start; }
-.st-bins .bn-pr-step.k-ai > .bn-pr-body { padding: 6px 8px; border: 1px solid color-mix(in oklch, var(--bn-lg-ai) 45%, var(--bn-border)); border-radius: 4px; background: color-mix(in oklch, var(--bn-lg-ai) 6%, transparent); display: grid; gap: 4px; }
-.st-bins .bn-pr-toggle { border: 0; background: none; color: var(--bn-muted); cursor: pointer; font: inherit; padding: 0 4px; min-width: 1.6em; text-align: left; }
-.st-bins button.bn-pr-toggle:hover { color: var(--bn-link); }
-.st-bins .bn-pr-toggle:focus-visible { outline: 2px solid var(--bn-focus); outline-offset: 1px; }
-.st-bins .bn-pr-call { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; }
-.st-bins .bn-pr-what { color: var(--bn-muted); }
-.st-bins .bn-pr-counts { display: inline-flex; gap: 4px; }
-.st-bins .bn-pr-root { font-size: 13px; padding: 0 2px; }
-.st-bins .bn-pr-prompts { display: grid; gap: 6px; }
-.st-bins .bn-pr-quote { margin: 3px 0 0; padding: 4px 8px; border-left: 2px solid color-mix(in oklch, var(--bn-lg-ai) 50%, var(--bn-border)); font-size: 12px; max-height: 9.5em; overflow: hidden; }
-.st-bins .bn-pr-model { font-size: 12px; }
-.st-bins .bn-pr-what.by-ai { font-style: italic; }
 .st-bins .bn-pr-ai-mark { font-style: normal; font-size: 9.5px; font-weight: 700; margin-left: 4px; padding: 0 3px; border-radius: 2px; border: 1px solid var(--bn-border); color: var(--bn-muted); vertical-align: 1px; }
-.st-bins .bn-pr-step.lit { outline: 2px solid var(--bn-focus); outline-offset: 2px; border-radius: 3px; }
 .st-bins .bn-pr-cite { margin-left: 2px; }
+/* How it works: a vertical flow. A spine with a dot per step; AI calls as cards with their prompts as pages. */
+.st-bins .bn-fl-head h3 { font-size: 17px; line-height: 1.3; }
+.st-bins .bn-fl-story { margin: 4px 0 10px; padding: 10px 12px; border-left: 3px solid var(--bn-lg-ai); border-radius: 4px; background: color-mix(in oklch, var(--bn-lg-ai) 6%, transparent); }
+.st-bins .bn-fl-lead { margin: 0; font-size: 14px; line-height: 1.5; color: var(--bn-ink); }
+.st-bins .bn-fl-lead .bn-tag { margin-left: 6px; }
+.st-bins .bn-fl-more { margin-top: 6px; font-size: 12px; }
+.st-bins .bn-fl-story-rest { margin: 6px 0 0; padding-left: 18px; font-size: 13px; line-height: 1.5; display: grid; gap: 4px; }
+.st-bins .bn-fl-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 8px 0; }
+.st-bins .bn-fl-row-icon { display: inline-flex; color: var(--bn-muted); }
+.st-bins .bn-fl-label { font-size: 11px; font-weight: 650; letter-spacing: .03em; text-transform: uppercase; color: var(--bn-muted); }
+.st-bins .bn-fl-docs { display: flex; flex-wrap: wrap; gap: 8px; }
+.st-bins .bn-fl-doc { display: grid; grid-template-columns: 18px minmax(0, 1fr); grid-template-rows: auto auto; column-gap: 8px; align-items: center; min-height: 40px; max-width: 260px; padding: 6px 12px 6px 8px; border: 1px solid var(--bn-border); border-radius: 6px; background: var(--bn-surface); color: var(--bn-ink); font: inherit; text-align: left; }
+.st-bins button.bn-fl-doc { cursor: pointer; }
+.st-bins button.bn-fl-doc:hover { border-color: var(--bn-link); }
+.st-bins .bn-fl-doc.faint { opacity: .75; }
+.st-bins .bn-fl-doc > svg { grid-row: 1 / span 2; color: var(--bn-link); }
+.st-bins .bn-fl-doc-name { font-size: 12.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st-bins .bn-fl-doc-when { font-size: 11px; color: var(--bn-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st-bins .bn-fl-chip { display: inline-flex; align-items: center; gap: 5px; min-height: 24px; padding: 2px 9px; border: 1px solid var(--bn-border); border-radius: 999px; background: var(--bn-surface); color: var(--bn-ink); font: inherit; font-size: 12px; white-space: nowrap; }
+.st-bins button.bn-fl-chip { cursor: pointer; }
+.st-bins button.bn-fl-chip:hover { border-color: var(--bn-link); }
+.st-bins .bn-fl-chip.doc { color: var(--bn-link); }
+.st-bins .bn-fl-chip.app { font-weight: 600; }
+.st-bins .bn-fl-chip code { font-family: var(--bn-mono); font-size: 11.5px; }
+.st-bins .bn-fl-chip.on { background: var(--bn-surface-2); border-color: var(--bn-link); }
+.st-bins .bn-fl-chip.lit, .st-bins .bn-fl-node.lit > .bn-fl-body, .st-bins .bn-fl-node.lit > .bn-fl-lane-head { outline: 2px solid var(--bn-focus); outline-offset: 2px; border-radius: 6px; }
+.st-bins .bn-fl-mini { font-size: 10px; font-weight: 700; padding: 0 5px; border-radius: 999px; border: 1px solid; line-height: 15px; }
+.st-bins .bn-fl-mini.rule { color: var(--bn-lg-rule); border-color: color-mix(in oklch, var(--bn-lg-rule) 50%, transparent); }
+.st-bins .bn-fl-mini.ai { color: var(--bn-lg-ai); border-color: color-mix(in oklch, var(--bn-lg-ai) 50%, transparent); }
+.st-bins .bn-fl { margin-top: 12px; }
+.st-bins .bn-fl-list { position: relative; list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.st-bins .bn-fl-list::before { content: ''; position: absolute; left: 13px; top: 6px; bottom: 6px; width: 2px; background: var(--bn-border); }
+.st-bins .bn-fl-node { position: relative; display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; gap: 10px; align-items: start; }
+.st-bins .bn-fl-dot { position: relative; z-index: 1; width: 28px; height: 28px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; border: 1.5px solid var(--bn-border); background: var(--bn-surface); color: var(--bn-muted); }
+.st-bins .k-ai > .bn-fl-dot, .st-bins .k-retry > .bn-fl-dot { color: var(--bn-lg-ai); border-color: var(--bn-lg-ai); }
+.st-bins .k-decide > .bn-fl-dot, .st-bins .k-check > .bn-fl-dot, .st-bins .k-limit > .bn-fl-dot { color: var(--bn-lg-rule); border-color: var(--bn-lg-rule); }
+.st-bins .k-ml > .bn-fl-dot { color: var(--bn-lg-ml); border-color: var(--bn-lg-ml); }
+.st-bins .bn-fl-body { min-width: 0; padding-top: 4px; font-size: 13px; line-height: 1.45; }
+.st-bins .bn-fl-title { color: var(--bn-ink); }
+.st-bins .bn-fl-title q, .st-bins .bn-fl-quote { display: block; margin-top: 2px; color: var(--bn-muted); font-style: italic; }
+.st-bins .bn-fl-line { padding-top: 6px; font-family: var(--bn-mono); font-size: 11px; color: var(--bn-faint); }
+.st-bins .bn-fl-fork { display: grid; gap: 5px; margin-top: 6px; padding-left: 12px; border-left: 2px dashed color-mix(in oklch, var(--bn-lg-rule) 55%, transparent); }
+.st-bins .bn-fl-branch { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.st-bins .bn-fl-when { font-family: var(--bn-mono); font-size: 11.5px; color: var(--bn-ink); }
+.st-bins .bn-fl-arrow { color: var(--bn-muted); }
+.st-bins .bn-fl-ai { padding: 10px 12px 12px; border: 1px solid color-mix(in oklch, var(--bn-lg-ai) 45%, var(--bn-border)); border-radius: 8px; background: color-mix(in oklch, var(--bn-lg-ai) 6%, var(--bn-surface)); display: grid; gap: 9px; }
+.st-bins .bn-fl-ai-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 8px; }
+.st-bins .bn-fl-kicker { font-size: 10.5px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--bn-muted); }
+.st-bins .bn-fl-model { font-size: 15px; color: var(--bn-lg-ai); }
+.st-bins .bn-fl-setting { margin-left: auto; font-family: var(--bn-mono); font-size: 11px; }
+.st-bins .bn-fl-sub { font-size: 12.5px; color: var(--bn-muted); }
+.st-bins .bn-fl-pages { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.st-bins .bn-fl-page { position: relative; display: flex; flex-direction: column; gap: 6px; height: 156px; padding: 9px 10px 8px; overflow: hidden; border: 1px solid var(--bn-border); border-radius: 3px 12px 3px 3px; background: color-mix(in oklch, var(--bn-ink) 5%, var(--bn-surface)); color: var(--bn-ink); font: inherit; text-align: left; cursor: pointer; box-shadow: 0 1px 0 color-mix(in oklch, var(--bn-ink) 8%, transparent); }
+.st-bins .bn-fl-page:hover { border-color: var(--bn-lg-ai); }
+.st-bins .bn-fl-page:focus-visible, .st-bins .bn-fl-doc:focus-visible, .st-bins .bn-fl-chip:focus-visible, .st-bins .bn-fl-fold:focus-visible { outline: 2px solid var(--bn-focus); outline-offset: 2px; }
+.st-bins .bn-fl-page-role { font-size: 9.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--bn-muted); }
+.st-bins .bn-fl-page-text { flex: 1; min-height: 0; overflow: hidden; font-size: 11.5px; line-height: 1.4; white-space: pre-wrap; overflow-wrap: anywhere; color: color-mix(in oklch, var(--bn-ink) 85%, transparent); -webkit-mask-image: linear-gradient(#000 70%, transparent); mask-image: linear-gradient(#000 70%, transparent); }
+.st-bins .bn-fl-page-name { display: flex; align-items: center; gap: 4px; font-size: 11.5px; font-weight: 600; color: var(--bn-link); min-width: 0; }
+.st-bins .bn-fl-page-name > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st-bins .bn-fl-pasted { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+/* What a call got last run: a bar of where the words go, then one row per part, by kind. */
+.st-bins { --bn-got-text: var(--bn-lg-ai); --bn-got-ref: light-dark(oklch(50% .1 200), oklch(78% .09 200)); --bn-got-input: var(--bn-lg-rule); --bn-got-task: var(--bn-lg-ml); --bn-got-image: light-dark(oklch(52% .14 340), oklch(78% .12 340)); }
+.st-bins .k-text { --bn-got: var(--bn-got-text); } .st-bins .k-ref { --bn-got: var(--bn-got-ref); } .st-bins .k-input { --bn-got: var(--bn-got-input); } .st-bins .k-task { --bn-got: var(--bn-got-task); } .st-bins .k-image { --bn-got: var(--bn-got-image); }
+.st-bins .bn-got { display: grid; gap: 8px; }
+.st-bins .bn-got-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
+.st-bins .bn-got-whole { margin-left: auto; font-size: 12px; }
+.st-bins .bn-got-bar { display: flex; gap: 2px; height: 12px; border-radius: 4px; overflow: hidden; }
+.st-bins .bn-got-bar > span { min-width: 3px; background: var(--bn-got); opacity: .85; }
+.st-bins .bn-got-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 11px; color: var(--bn-muted); }
+.st-bins .bn-got-legend > span::before { content: ''; display: inline-block; width: 8px; height: 8px; margin-right: 5px; border-radius: 2px; background: var(--bn-got); }
+.st-bins .bn-got-role { display: grid; gap: 4px; }
+.st-bins .bn-got-role-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; font-size: 12px; margin-top: 2px; }
+.st-bins .bn-got-rows { list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; }
+.st-bins .bn-got-row { display: flex; align-items: stretch; gap: 4px; min-width: 0; }
+.st-bins .bn-got-open { flex: 1 1 auto; min-width: 0; display: flex; align-items: baseline; gap: 8px; padding: 4px 8px; border: 0; border-left: 3px solid var(--bn-got); border-radius: 2px 5px 5px 2px; background: linear-gradient(to right, color-mix(in oklch, var(--bn-got) 24%, transparent) var(--bn-got-w), color-mix(in oklch, var(--bn-got) 5%, transparent) var(--bn-got-w)); color: var(--bn-ink); font: inherit; font-size: 12.5px; text-align: left; cursor: pointer; }
+.st-bins .bn-got-open:hover { box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--bn-got) 60%, transparent); }
+.st-bins .bn-got-open:focus-visible, .st-bins .bn-got-src:focus-visible { outline: 2px solid var(--bn-focus); outline-offset: 1px; }
+.st-bins .bn-got-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.st-bins .bn-got-words { flex: none; font-size: 11px; color: var(--bn-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.st-bins .bn-got-src { flex: 0 1 auto; max-width: 42%; display: inline-flex; align-items: center; gap: 4px; padding: 2px 6px; border: 0; border-radius: 4px; background: none; color: var(--bn-link); font: inherit; font-size: 11.5px; cursor: pointer; }
+.st-bins .bn-got-src > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st-bins .bn-got-src:hover { background: var(--bn-surface-2); }
+.st-bins .bn-got-by { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-left: auto; }
+.st-bins .bn-got-more { justify-self: start; font-size: 12px; }
+/* Where a picture of a prompt comes from, said first: recorded (solid) or traced from code (dashed). */
+.st-bins .bn-got-badge { display: inline-flex; align-items: center; gap: 6px; padding: 2px 9px; border-radius: 999px; font-size: 11px; font-weight: 700; letter-spacing: .03em; text-transform: uppercase; white-space: nowrap; }
+.st-bins .bn-got-badge::before { content: ''; width: 7px; height: 7px; border-radius: 50%; }
+.st-bins .bn-got-badge.recorded { color: var(--bn-lg-ml); background: color-mix(in oklch, var(--bn-lg-ml) 14%, transparent); border: 1px solid color-mix(in oklch, var(--bn-lg-ml) 50%, transparent); }
+.st-bins .bn-got-badge.recorded::before { background: var(--bn-lg-ml); }
+.st-bins .bn-got-badge.traced { color: var(--bn-muted); border: 1px dashed var(--bn-muted); }
+.st-bins .bn-got-badge.traced::before { border: 1.5px dashed var(--bn-muted); width: 5px; height: 5px; }
+.st-bins .bn-got.traced .bn-got-open { border-left-style: dashed; }
+.st-bins .bn-got-row.gap .bn-got-open { background: repeating-linear-gradient(135deg, color-mix(in oklch, var(--bn-got) 12%, transparent) 0 6px, transparent 6px 12px); }
+.st-bins span.bn-got-open { cursor: default; }
+.st-bins .bn-got-alt { flex: none; padding: 0 6px; border-radius: 3px; border: 1px solid var(--bn-border); font-size: 10.5px; color: var(--bn-muted); }
+.st-bins .bn-got-slots { flex: 1 0 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 3px; padding: 0 0 2px 11px; font-size: 11px; }
+.st-bins .bn-got.traced .bn-got-row { flex-wrap: wrap; }
+.st-bins { --bn-lin-ai: var(--bn-lg-ai); --bn-lin-prompt: light-dark(oklch(50% .14 280), oklch(76% .11 280)); --bn-lin-file: var(--bn-got-ref); --bn-lin-caller: var(--bn-lg-rule); --bn-lin-config: light-dark(oklch(55% .12 75), oklch(80% .11 75)); --bn-lin-built: var(--bn-muted); --bn-lin-text: var(--bn-muted); --bn-lin-image: var(--bn-got-image); --bn-lin-computed: color-mix(in oklch, var(--bn-muted) 60%, transparent); }
+.st-bins .bn-lin { display: grid; gap: 8px; }
+.st-bins .bn-lin .k-ai { --bn-got: var(--bn-lin-ai); } .st-bins .bn-lin .k-prompt { --bn-got: var(--bn-lin-prompt); } .st-bins .bn-lin .k-file { --bn-got: var(--bn-lin-file); } .st-bins .bn-lin .k-caller { --bn-got: var(--bn-lin-caller); } .st-bins .bn-lin .k-config { --bn-got: var(--bn-lin-config); } .st-bins .bn-lin .k-built { --bn-got: var(--bn-lin-built); } .st-bins .bn-lin .k-text { --bn-got: var(--bn-lin-text); } .st-bins .bn-lin .k-image { --bn-got: var(--bn-lin-image); } .st-bins .bn-lin .k-computed { --bn-got: var(--bn-lin-computed); }
+.st-bins .bn-lin-role { display: grid; gap: 4px; }
+.st-bins .bn-lin-rows { list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; }
+.st-bins .bn-lin-row { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(84px, 34%); align-items: center; gap: 6px; padding: 3px 0; border-bottom: 1px solid color-mix(in oklch, var(--bn-border) 50%, transparent); }
+.st-bins .bn-lin-row.got { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1.25fr); border-bottom: 0; padding: 1px 0; }
+.st-bins .bn-lin-row.got .bn-got-open { min-height: 28px; }
+.st-bins .bn-lin-srcs { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
+.st-bins .bn-lin-chip { max-width: 100%; border-radius: 5px; border-left: 3px solid var(--bn-got); font-size: 11.5px; min-height: 22px; padding: 1px 7px; }
+.st-bins .bn-lin-chip .bn-lin-name, .st-bins .bn-lin-chip code { overflow: hidden; text-overflow: ellipsis; }
+.st-bins .bn-lin-chip.k-ai { color: var(--bn-lin-ai); background: color-mix(in oklch, var(--bn-lin-ai) 10%, var(--bn-surface)); font-weight: 600; }
+.st-bins .bn-lin-chip.k-text, .st-bins .bn-lin-chip.k-computed { border-left-style: dashed; color: var(--bn-muted); }
+.st-bins .bn-lin-quote { overflow: hidden; text-overflow: ellipsis; font-style: italic; }
+.st-bins .bn-lin-arrow { color: var(--bn-muted); font-size: 13px; }
+.st-bins .bn-lin-part { min-width: 0; padding: 2px 8px; border-radius: 5px; background: var(--bn-surface-2); font-size: 12px; font-weight: 600; overflow-wrap: anywhere; }
+.st-bins .bn-lin-part code { margin-left: 5px; font-weight: 400; font-size: 11px; }
+.st-bins .bn-lin-legend > span::before { background: var(--bn-got); }
+.st-bins .bn-lin-stage { display: grid; gap: 6px; padding: 10px 12px; border: 1px solid var(--bn-border); border-radius: 10px; }
+.st-bins .bn-lin-stage.in { background: color-mix(in oklch, var(--bn-lin-file) 4%, transparent); }
+.st-bins .bn-lin-stage.out { border-color: color-mix(in oklch, var(--bn-lg-ml) 45%, var(--bn-border)); background: color-mix(in oklch, var(--bn-lg-ml) 6%, transparent); }
+.st-bins .bn-lin-stage-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: 13px; font-weight: 600; }
+.st-bins .bn-lin-step { padding: 1px 8px; border-radius: 999px; background: var(--bn-surface-2); color: var(--bn-muted); font-size: 10.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+.st-bins .bn-lin-stage.out .bn-lin-step { color: var(--bn-lg-ml); background: color-mix(in oklch, var(--bn-lg-ml) 16%, transparent); }
+.st-bins .bn-lin-funnel { display: block; width: 100%; height: 26px; margin: -2px 0 -4px; overflow: visible; }
+.st-bins .bn-lin-funnel path { stroke: color-mix(in oklch, var(--bn-lg-ai) 55%, transparent); stroke-width: 1.6; stroke-dasharray: 3 3; }
+@media (prefers-reduced-motion: no-preference) { .st-bins .bn-lin-funnel path { animation: bn-lin-flow 1.4s linear infinite; } @keyframes bn-lin-flow { to { stroke-dashoffset: -12; } } }
+.st-bins .bn-lin-model { display: flex; align-items: center; gap: 12px; justify-self: center; min-width: min(100%, 320px); padding: 10px 16px; border: 2px solid var(--bn-lg-ai); border-radius: 14px; background: color-mix(in oklch, var(--bn-lg-ai) 12%, var(--bn-surface)); box-shadow: 0 0 0 4px color-mix(in oklch, var(--bn-lg-ai) 10%, transparent); }
+.st-bins .bn-lin-model-icon { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; background: color-mix(in oklch, var(--bn-lg-ai) 22%, transparent); color: var(--bn-lg-ai); }
+.st-bins .bn-lin-model-text { display: grid; gap: 1px; }
+.st-bins .bn-lin-model-text b { color: var(--bn-lg-ai); font-size: 15px; }
+.st-bins .bn-lin-model-text .bn-lin-step { justify-self: start; }
+.st-bins .bn-lin-down { justify-self: center; color: var(--bn-lg-ml); font-size: 18px; line-height: 1; }
+.st-bins .bn-lin-product { display: grid; gap: 8px; justify-self: center; min-width: min(100%, 260px); padding: 8px 16px; border: 2px solid var(--bn-lg-ml); border-radius: 14px; background: color-mix(in oklch, var(--bn-lg-ml) 12%, var(--bn-surface)); }
+.st-bins .bn-lin-product.told { justify-self: stretch; }
+.st-bins .bn-lin-product-top { display: flex; align-items: center; gap: 12px; }
+.st-bins .bn-lin-meaning { margin: 0; font-size: 13px; line-height: 1.5; }
+.st-bins .bn-lin-meaning .bn-pr-ai-mark { margin-left: 6px; }
+.st-bins .bn-lin-from { font-size: 11.5px; }
+.st-bins .bn-lin-asked { display: grid; gap: 3px; font-size: 12.5px; }
+.st-bins .bn-lin-asked q { font-style: italic; }
+.st-bins .bn-lin-last { display: grid; gap: 4px; padding: 8px 10px; border: 1px solid color-mix(in oklch, var(--bn-lg-ml) 35%, var(--bn-border)); border-radius: 8px; background: var(--bn-surface); color: var(--bn-ink); font: inherit; text-align: left; cursor: pointer; }
+.st-bins .bn-lin-last:hover { border-color: var(--bn-lg-ml); }
+.st-bins .bn-lin-last-text { max-height: 150px; overflow: hidden; font-size: 12px; -webkit-mask-image: linear-gradient(to bottom, #000 70%, transparent); mask-image: linear-gradient(to bottom, #000 70%, transparent); }
+.st-bins .bn-lin-last-text .bn-md-h { margin: 4px 0 2px; }
+.st-bins .bn-lin-product-icon { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 10px; background: color-mix(in oklch, var(--bn-lg-ml) 22%, transparent); color: var(--bn-lg-ml); }
+.st-bins .bn-lin-product .bn-lin-model-text b { color: var(--bn-lg-ml); }
+.st-bins .bn-lin-product .bn-lin-step { color: var(--bn-lg-ml); background: color-mix(in oklch, var(--bn-lg-ml) 16%, transparent); }
+.st-bins .bn-lin-down.out { color: var(--bn-lg-ml); }
+.st-bins .bn-lin-goes-list, .st-bins .bn-lin-wrong ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.st-bins .bn-lin-goes { font-size: 12.5px; }
+.st-bins .bn-lin-row.bn-lin-goes { grid-template-columns: minmax(84px, 38%) auto minmax(0, 1fr); }
+.st-bins .bn-lin-row.bn-lin-goes > .bn-lin-part { justify-self: start; }
+.st-bins .bn-lin-goes-to { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.st-bins .bn-lin-head-note { font-weight: 400; font-size: 12px; }
+.st-bins .bn-lin-wrong { display: grid; gap: 4px; margin-top: 4px; padding-top: 8px; border-top: 1px dashed var(--bn-border); }
+.st-bins .bn-lin-wrong li { display: flex; align-items: baseline; gap: 6px; color: var(--bn-muted); font-size: 12px; }
+.st-bins .bn-lin-wrong li svg { flex: none; align-self: center; }
+.st-bins .bn-bin.entered { overflow: visible; }
+.st-bins .bn-entries { position: absolute; top: -11px; left: 12px; right: 12px; z-index: 1; display: flex; flex-wrap: nowrap; align-items: center; gap: 4px; overflow: hidden; pointer-events: none; }
+.st-bins .bn-entries > * { pointer-events: auto; }
+.st-bins .bn-entries-label { padding: 0 4px; border-radius: 4px; background: var(--bn-bg, var(--bn-surface)); color: var(--bn-muted); font-size: 10px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; }
+.st-bins .bn-entry { display: inline-flex; align-items: center; gap: 4px; flex: 0 1 auto; min-width: 34px; max-width: 100%; overflow: hidden; padding: 0 7px; height: 20px; border: 1px dashed color-mix(in oklch, var(--bn-link) 55%, var(--bn-border)); border-radius: 6px; background: var(--bn-surface); color: var(--bn-ink); font: 11px/1 var(--bn-mono); cursor: pointer; }
+.st-bins .bn-entry:hover { border-style: solid; border-color: var(--bn-link); }
+.st-bins .bn-entry > code { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st-bins .bn-entry > svg { flex: none; }
+.st-bins .bn-entries-more { flex: none; padding: 0 5px; border-radius: 6px; background: var(--bn-surface); color: var(--bn-muted); font: 10.5px/18px var(--bn-mono); }
+.st-bins .bn-handsto { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 2px; margin: 2px 0; padding: 0; border: 0; background: none; color: var(--bn-link); font: inherit; font-size: 11.5px; text-align: left; cursor: pointer; }
+.st-bins .bn-handsto code { font-size: 11px; }
+.st-bins .bn-ch-views { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--bn-border); border-radius: 8px; justify-self: start; margin: 4px 0; }
+.st-bins .bn-ch-view { padding: 3px 12px; border: 0; border-radius: 6px; background: none; color: var(--bn-muted); font: inherit; font-size: 12px; cursor: pointer; }
+.st-bins .bn-ch-view.on { background: var(--bn-surface-2); color: var(--bn-ink); font-weight: 600; }
+.st-bins .bn-ch { display: grid; gap: 4px; }
+.st-bins .bn-ch-list { list-style: none; margin: 0; padding: 0 0 0 12px; display: grid; gap: 4px; border-left: 2px solid color-mix(in oklch, var(--bn-border) 80%, transparent); }
+.st-bins .bn-ch > .bn-ch-list { border-left-color: color-mix(in oklch, var(--bn-lg-ai) 35%, var(--bn-border)); }
+.st-bins .bn-ch-item { position: relative; min-width: 0; }
+.st-bins .bn-ch-item::before { content: ''; position: absolute; left: -13px; top: 15px; width: 10px; border-top: 2px solid color-mix(in oklch, var(--bn-border) 80%, transparent); }
+.st-bins .bn-ch-node { width: 100%; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 8px; min-height: 30px; padding: 4px 10px; border: 1px solid var(--bn-border); border-radius: 8px; background: var(--bn-surface); color: var(--bn-ink); font: inherit; font-size: 12.5px; text-align: left; cursor: pointer; }
+.st-bins .bn-ch-node:hover, .st-bins .bn-ch-item.open > .bn-ch-node { border-color: var(--bn-link); }
+.st-bins .bn-ch-node.lit { box-shadow: 0 0 0 2px var(--bn-focus); }
+.st-bins .bn-ch-node.k-ai { border-color: color-mix(in oklch, var(--bn-lg-ai) 55%, var(--bn-border)); background: color-mix(in oklch, var(--bn-lg-ai) 8%, var(--bn-surface)); }
+.st-bins .bn-ch-node.k-decide { border-color: color-mix(in oklch, var(--bn-lg-rule) 55%, var(--bn-border)); }
+.st-bins .bn-ch-node.k-check, .st-bins .bn-ch-node.k-parallel, .st-bins .bn-ch-node.k-write, .st-bins .bn-ch-node.k-seen { min-height: 26px; padding: 2px 10px; border-style: dashed; color: var(--bn-muted); font-size: 12px; }
+.st-bins .bn-ch-icon { display: inline-grid; place-items: center; color: var(--bn-muted); }
+.st-bins .k-ai > .bn-ch-icon { color: var(--bn-lg-ai); } .st-bins .k-decide > .bn-ch-icon { color: var(--bn-lg-rule); } .st-bins .k-write > .bn-ch-icon { color: var(--bn-got-ref); }
+.st-bins .bn-ch-label { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 4px; min-width: 0; }
+.st-bins .bn-ch-model { color: var(--bn-lg-ai); }
+.st-bins .bn-ch-makes b { font-weight: 600; }
+.st-bins .bn-ch-badge { display: inline-flex; align-items: center; gap: 3px; margin-left: 6px; padding: 0 6px; border-radius: 999px; background: var(--bn-surface-2); color: var(--bn-muted); font-size: 11px; }
+.st-bins .bn-ch-fork { display: flex; flex-wrap: wrap; gap: 4px; width: 100%; margin-top: 2px; }
+.st-bins .bn-ch-branch { padding: 0 6px; border: 1px solid color-mix(in oklch, var(--bn-lg-rule) 40%, var(--bn-border)); border-radius: 5px; font-size: 11px; color: var(--bn-muted); }
+.st-bins .bn-ch-line { color: var(--bn-muted); font: 11px var(--bn-mono); }
+.st-bins .bn-ch-detail { margin: 4px 0 8px; padding: 6px 0 0; }
+.st-bins .bn-ch-group { border: 1px solid color-mix(in oklch, var(--bn-border) 80%, transparent); border-radius: 10px; padding: 4px 8px 8px; background: color-mix(in oklch, var(--bn-surface-2) 40%, transparent); }
+.st-bins .bn-ch-group.shut { padding-bottom: 4px; }
+.st-bins .bn-ch-group-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; width: 100%; padding: 2px 0 4px; border: 0; background: none; color: var(--bn-ink); font: inherit; font-size: 12.5px; text-align: left; cursor: pointer; }
+.st-bins .bn-ch-group.shut .bn-ch-fold { transform: rotate(-90deg); }
+.st-bins .bn-ch-fold { display: inline-grid; color: var(--bn-muted); transition: transform .15s; }
+.st-bins .bn-ch-what { color: var(--bn-muted); font-size: 12px; }
+.st-bins .bn-ch-item.k-quiet { font-size: 12px; }
+.st-bins .bn-ch-badge.loop { color: var(--bn-lg-rule); background: color-mix(in oklch, var(--bn-lg-rule) 12%, transparent); }
+.st-bins .bn-ch-small { font-size: 11px; }
+.st-bins .bn-lin-part.gap { background: none; padding: 0; }
+.st-bins .bn-lin-part.unused { background: none; color: var(--bn-muted); font-weight: 400; }
+.st-bins .bn-lin-part.gap .bn-ai-slot { font-size: 12px; }
+.st-bins .bn-lin-why { font-style: italic; }
+.st-bins .bn-lin-chip.k-constant b { color: var(--bn-lin-config); }
+.st-bins .bn-lin .k-constant { --bn-got: var(--bn-lin-config); }
+.st-bins .bn-ai-slot.filled { outline: 1px solid color-mix(in oklch, var(--bn-lg-rule) 55%, transparent); }
+.st-bins .bn-lin-fills { display: grid; gap: 6px; margin: 0 0 10px; padding: 8px 12px; border-radius: 8px; background: color-mix(in oklch, var(--bn-lg-rule) 7%, transparent); }
+.st-bins .bn-lin-fills ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.st-bins .bn-lin-fills li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12.5px; }
+.st-bins .bn-ai-panel { container: bn-ai / inline-size; }
+@container bn-ai (max-width: 440px) { .st-bins .bn-lin-row { grid-template-columns: 1fr; } .st-bins .bn-lin-row > .bn-lin-arrow { display: none; } .st-bins .bn-lin-part { justify-self: start; order: -1; } }
+.st-bins .bn-got-name code { font-family: var(--bn-mono); font-size: 11.5px; font-weight: 500; }
+.st-bins .bn-fl-mini.made { color: var(--bn-got-ref); }
+/* What a helper makes: its template beside one it made in the last run. */
+.st-bins .bn-makes { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px; margin-bottom: 8px; }
+.st-bins .bn-makes-col { display: grid; gap: 4px; align-content: start; min-width: 0; }
+.st-bins .bn-makes-page { margin: 0; padding: 8px 10px; border: 1px solid var(--bn-border); border-radius: 3px 10px 3px 3px; background: color-mix(in oklch, var(--bn-ink) 5%, var(--bn-surface)); color: var(--bn-ink); font: 11.5px/1.45 var(--bn-mono); white-space: pre-wrap; overflow-wrap: anywhere; text-align: left; max-height: 160px; overflow: hidden; }
+.st-bins button.bn-makes-page { cursor: pointer; border-color: color-mix(in oklch, var(--bn-got-ref) 45%, var(--bn-border)); }
+.st-bins button.bn-makes-page:hover { border-color: var(--bn-got-ref); }
+.st-bins button.bn-makes-page:focus-visible { outline: 2px solid var(--bn-focus); outline-offset: 2px; }
+.st-bins .bn-fl-badges { display: flex; flex-wrap: wrap; gap: 6px; }
+.st-bins .bn-fl-badge { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; max-width: 100%; padding: 4px 9px; border-radius: 6px; border: 1px solid var(--bn-border); font-size: 12px; background: var(--bn-surface); }
+.st-bins .bn-fl-badge.retry { color: var(--bn-lg-ai); border-color: color-mix(in oklch, var(--bn-lg-ai) 40%, var(--bn-border)); }
+.st-bins .bn-fl-badge.check { color: var(--bn-ink); border-color: color-mix(in oklch, var(--bn-lg-rule) 45%, var(--bn-border)); }
+.st-bins .bn-fl-badge.check > svg { color: var(--bn-lg-rule); }
+.st-bins .bn-fl-badge .bn-fl-quote { display: inline; margin: 0; }
+.st-bins .bn-fl-open { justify-self: start; font-size: 12.5px; }
+.st-bins .bn-fl-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.st-bins .bn-fl-helper { margin-top: 8px; padding: 8px 10px 10px; border: 1px dashed var(--bn-border); border-radius: 6px; }
+.st-bins .bn-fl-helper-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 8px; margin-bottom: 8px; }
+.st-bins .bn-fl-helper-head code { font-family: var(--bn-mono); font-size: 12px; font-weight: 600; }
+.st-bins .bn-fl-node.k-lane { display: block; }
+.st-bins .bn-fl-lane-head { position: relative; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 6px 10px 6px 4px; border: 1px solid var(--bn-border); border-radius: 8px; background: var(--bn-surface-2); }
+.st-bins .bn-fl-lane-head > code { font-family: var(--bn-mono); font-size: 12.5px; font-weight: 650; }
+.st-bins .bn-fl-lane-what { font-size: 12.5px; color: var(--bn-muted); }
+.st-bins .bn-fl-lane-what.by-ai, .st-bins .bn-fl-sub.by-ai { font-style: italic; }
+.st-bins .bn-fl-follow { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; font-size: 12px; }
+.st-bins .bn-fl-lane-head .bn-fl-line { padding-top: 0; }
+.st-bins .bn-fl-fold { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border: 0; border-radius: 4px; background: none; color: var(--bn-muted); cursor: pointer; }
+.st-bins .bn-fl-fold:hover { color: var(--bn-link); background: var(--bn-surface); }
+.st-bins .k-lane.shut .bn-fl-fold svg { transform: rotate(-90deg); }
+.st-bins .k-lane > .bn-fl-list { margin: 12px 0 2px 14px; }
+@media (prefers-reduced-motion: no-preference) { .st-bins .bn-fl-page, .st-bins .bn-fl-doc, .st-bins .bn-fl-chip { transition: border-color .15s; } }
 .st-bins .bn-bin.bn-ai-off { opacity: .35; }
 .st-bins .bn-bin.bn-ai-has { box-shadow: 0 0 0 2px color-mix(in oklch, var(--bn-link) 70%, transparent); }
 .st-bins .bn-bin.bn-rules-has { box-shadow: 0 0 0 2px color-mix(in oklch, var(--bn-lg-rule) 70%, transparent); }
@@ -647,8 +879,10 @@ body.vscode-high-contrast .st-bins, body.vscode-high-contrast-light .st-bins { -
 .st-bins .bn-bin.bn-on-path { box-shadow: 0 0 0 2px var(--bn-link); }
 .st-bins .bn-path-n { position: absolute; top: 6px; right: 6px; min-width: 20px; height: 20px; padding: 0 6px; box-sizing: border-box; border-radius: 10px; display: grid; place-items: center; background: var(--bn-link); color: var(--bn-surface); font: 600 11px/1 var(--bn-mono); pointer-events: none; }
 @media (prefers-reduced-motion: no-preference) { .st-bins .bn-bin.bn-off-path { transition: opacity .2s; } }
-.st-bins .bn-asset-head { display: flex; align-items: flex-start; gap: 8px; margin: 0 0 8px; padding: 0 0 10px; border-bottom: 1px solid var(--bn-hair); }
-.st-bins .bn-asset-title { flex: 1; min-width: 0; }
+.st-bins .bn-asset-head { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px; margin: 0 0 8px; padding: 0 0 10px; border-bottom: 1px solid var(--bn-hair); }
+/* The title keeps room to read; the buttons go under it when the panel is narrow. */
+.st-bins .bn-asset-title { flex: 1 1 240px; min-width: min(240px, 100%); }
+.st-bins .bn-asset-head > :not(.bn-asset-title) { flex: 0 1 auto; }
 .st-bins .bn-asset-title h3 { margin: 2px 0; font-size: 15px; overflow-wrap: anywhere; }
 .st-bins .bn-asset-text { max-height: none; }
 .st-bins .bn-md { line-height: 1.55; overflow-wrap: anywhere; }
@@ -665,6 +899,21 @@ body.vscode-high-contrast .st-bins, body.vscode-high-contrast-light .st-bins { -
 .st-bins .bn-md :is(th, td) { padding: 4px 8px; border: 1px solid var(--bn-hair); text-align: left; vertical-align: top; }
 .st-bins .bn-md .bn-md-link { color: var(--bn-link); text-decoration: underline dotted; }
 .st-bins .bn-md .bn-md-rule { border: 0; border-top: 1px solid var(--bn-hair); margin: 12px 0; }
+.st-bins .bn-md { --bn-md-1: light-dark(oklch(48% .15 280), oklch(80% .12 280)); --bn-md-2: light-dark(oklch(48% .11 200), oklch(80% .1 200)); --bn-md-3: light-dark(oklch(52% .13 75), oklch(82% .12 75)); --bn-md-4: light-dark(oklch(50% .13 340), oklch(80% .11 340)); }
+.st-bins .bn-md h2.bn-md-h { color: var(--bn-md-1); padding-bottom: 3px; border-bottom: 1px solid color-mix(in oklch, var(--bn-md-1) 30%, transparent); }
+.st-bins .bn-md h3.bn-md-h { color: var(--bn-md-2); } .st-bins .bn-md :is(h4, h5, h6).bn-md-h { color: var(--bn-md-3); }
+.st-bins .bn-md li::marker { color: var(--bn-md-1); }
+.st-bins .bn-md strong { color: var(--bn-md-1); }
+.st-bins .bn-md em { color: var(--bn-md-2); }
+.st-bins .bn-md code { color: var(--bn-md-2); background: color-mix(in oklch, var(--bn-md-2) 12%, transparent); }
+.st-bins .bn-md .bn-md-code { border-left: 3px solid var(--bn-md-2); }
+.st-bins .bn-md .bn-md-front { border-left: 3px solid var(--bn-md-3); background: color-mix(in oklch, var(--bn-md-3) 8%, transparent); }
+.st-bins .bn-md .bn-md-quote { border-left-color: var(--bn-md-4); background: color-mix(in oklch, var(--bn-md-4) 6%, transparent); }
+.st-bins .bn-md th { background: color-mix(in oklch, var(--bn-md-1) 10%, transparent); }
+.st-bins .bn-md .bn-md-tag { padding: 0 5px; border-radius: 4px; background: color-mix(in oklch, var(--bn-md-4) 14%, transparent); color: var(--bn-md-4); font: 11.5px/1.5 var(--bn-mono); }
+.st-bins .bn-md .bn-md-label { margin: 12px 0 4px; color: var(--bn-md-1); font-weight: 650; }
+.st-bins .bn-md li::marker { font-size: 1.15em; }
+.st-bins .bn-md.prompt { padding: 10px 12px; border-radius: 8px; border: 1px dashed color-mix(in oklch, var(--bn-md-1) 40%, var(--bn-border)); }
 .st-bins .bn-mapwrap.bn-br-docked .bn-tl-card { display: none; }
 .st-bins .bn-branch-panel .bn-branch-bar { margin: 0 0 10px; padding: 0 0 10px; border: 0; border-bottom: 1px solid var(--bn-hair); border-radius: 0; background: transparent; }
 /* Compare's panel, like the map's panel, goes under the map in a narrow pane. */
@@ -780,6 +1029,16 @@ body.vscode-high-contrast .st-bins, body.vscode-high-contrast-light .st-bins { -
 .st-bins .bn-links { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; color: var(--bn-faint); }
 .st-bins .bn-links path.bn-flow { fill: none; stroke: var(--bn-faint); stroke-width: 1.6; opacity: .8; }
 .st-bins .bn-links path.bn-order { stroke-dasharray: 4 5; }
+.st-bins .bn-badge.ai.passed { border-style: dashed; background: transparent; opacity: .75; }
+.st-bins .bn-links path.bn-lane-step { stroke: color-mix(in oklch, var(--bn-link) 70%, var(--bn-faint)); stroke-width: 1.8; opacity: .9; }
+.st-bins .bn-lane { position: absolute; border: 1px solid color-mix(in oklch, var(--bn-link) 22%, transparent); background: color-mix(in oklch, var(--bn-link) 4%, transparent); border-radius: 12px; pointer-events: none; }
+.st-bins .bn-lane-label { position: absolute; display: flex; align-items: center; gap: 6px; min-width: 0; white-space: nowrap; overflow: hidden; font-size: 12px; line-height: 20px; color: var(--bn-muted); pointer-events: auto; }
+.st-bins .bn-lane-label .bn-lane-title { font-weight: 600; color: var(--bn-ink); }
+.st-bins .bn-lane-label.others .bn-lane-title { font: 600 10.5px/20px var(--bn-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--bn-muted); }
+.st-bins .bn-lane-label.one .bn-lane-title { font-weight: 500; color: var(--bn-muted); }
+.st-bins .bn-lane-from { font: 11px/18px var(--bn-mono); padding: 0 6px; border-radius: 5px; background: color-mix(in oklch, var(--bn-link) 12%, transparent); color: var(--bn-ink); overflow: hidden; text-overflow: ellipsis; }
+.st-bins .bn-lane-count { font-size: 11px; color: var(--bn-faint); }
+.st-bins .bn-lane-uses { font-size: 11px; color: var(--bn-faint); overflow: hidden; text-overflow: ellipsis; }
 .st-bins .bn-links path.bn-flow.pend { stroke: var(--bn-changed); opacity: 1; }
 .st-bins .bn-bin.dragging { cursor: grabbing; z-index: 9; box-shadow: 0 18px 40px rgba(0, 0, 0, .35); transition: none; }
 .st-bins .bn-bin.swap-target { box-shadow: 0 0 0 1px var(--bn-focus); }
@@ -796,6 +1055,58 @@ body.vscode-high-contrast .st-bins, body.vscode-high-contrast-light .st-bins { -
 .st-bins .bn-section h3 { margin: 0 0 6px; font-size: 12.5px; font-weight: 650; }
 .st-bins .bn-link { background: none; border: 0; padding: 0; color: var(--bn-link); cursor: pointer; font-weight: inherit; font-size: inherit; text-align: left; }
 .st-bins .bn-pline { display: flex; gap: 10px; width: 100%; text-align: left; background: none; border: 0; border-radius: 2px; padding: 0 6px; font: 12.5px/19.5px var(--bn-mono); color: var(--bn-ink); cursor: pointer; white-space: pre-wrap; }
+.st-bins .bn-pv-switch { display: inline-flex; gap: 4px; margin: 2px 0 12px; padding: 3px; border-radius: 9px; background: var(--bn-surface-2); }
+.st-bins .bn-pv-switch .bn-btn[aria-pressed="true"] { background: var(--bn-surface); color: var(--bn-ink); box-shadow: 0 0 0 1px var(--bn-border); }
+.st-bins .bn-where { margin: 0 0 12px; padding: 10px 12px; border: 1px solid var(--bn-border); border-radius: 10px; background: var(--bn-surface); }
+.st-bins .bn-where-head { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+.st-bins .bn-where-title { font: 600 10.5px/1 var(--bn-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--bn-muted); }
+.st-bins .bn-where-toggle { margin-left: auto; font-size: 11.5px; }
+.st-bins .bn-where-flow, .st-bins .bn-where-ways li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.st-bins .bn-where-ways { list-style: none; margin: 8px 0 0; padding: 8px 0 0; border-top: 1px dashed var(--bn-border); display: grid; gap: 6px; }
+.st-bins .bn-where-node { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 1px; min-width: 0; max-width: 220px; overflow: hidden; padding: 5px 9px; border: 1px solid var(--bn-border); border-radius: 8px; background: var(--bn-surface-2); color: var(--bn-ink); text-align: left; font: inherit; cursor: pointer; }
+.st-bins button.bn-where-node:hover { border-color: var(--bn-link); }
+.st-bins .bn-where-node code { font: 600 11.5px/1.3 var(--bn-mono); }
+.st-bins .bn-where-does { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; line-height: 1.3; color: var(--bn-muted); }
+.st-bins .bn-where-node > code { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st-bins .bn-where-node.here { cursor: default; border-color: var(--bn-link); box-shadow: 0 0 0 1px var(--bn-link) inset; background: color-mix(in oklch, var(--bn-link) 10%, var(--bn-surface-2)); }
+.st-bins .bn-where-node.feeds { border-color: color-mix(in oklch, var(--bn-lg-ai) 45%, var(--bn-border)); }
+.st-bins .bn-where-node.back { cursor: default; border-style: dashed; background: transparent; }
+.st-bins .bn-where-ai { display: inline-flex; align-items: center; gap: 4px; font: 600 11.5px/1.3 var(--bn-mono); color: var(--bn-lg-ai); }
+.st-bins .bn-where-arrow { color: var(--bn-faint); }
+.st-bins .bn-where-gap { padding: 4px 8px; border: 1px dashed var(--bn-border); border-radius: 999px; background: transparent; color: var(--bn-muted); font-size: 11.5px; cursor: pointer; }
+.st-bins .bn-where-starts { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.st-bins .bn-return { flex: none; margin-left: 10px; padding: 3px 10px; border: 1px solid var(--bn-link); border-radius: 999px; background: color-mix(in oklch, var(--bn-link) 12%, transparent); color: var(--bn-ink); font-size: 12px; cursor: pointer; }
+.st-bins .bn-return code { font: 600 11.5px/1 var(--bn-mono); }
+.st-bins .bn-where-also { margin: 8px 0 0; font-size: 11.5px; color: var(--bn-muted); }
+.st-bins .bn-plainpc { display: grid; gap: 1px; }
+.st-bins .bn-plainpc-line { cursor: pointer; font-size: 13.5px; line-height: 22px; }
+.st-bins .bn-plainpc.writing .bn-plainpc-line { cursor: default; }
+.st-bins .bn-plainpc-line.in, .st-bins .bn-plainpc .bn-logic-caption.in { animation: bn-pc-in .36s cubic-bezier(.2, .7, .2, 1) both; }
+.st-bins .bn-plainpc-line.last .bn-code::after { content: ''; display: inline-block; width: 7px; height: 14px; margin-left: 3px; vertical-align: -2px; border-radius: 1px; background: var(--bn-link); animation: bn-pc-caret 1s steps(1) infinite; }
+.st-bins .bn-plainpc-status { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; font-size: 12.5px; color: var(--bn-muted); }
+.st-bins .bn-plainpc-pulse { width: 8px; height: 8px; border-radius: 50%; background: var(--bn-link); box-shadow: 0 0 0 0 color-mix(in oklch, var(--bn-link) 45%, transparent); animation: bn-pc-pulse 1.3s ease-out infinite; }
+.st-bins .bn-plainpc-elapsed { margin-left: auto; font: 11px/1 var(--bn-mono); color: var(--bn-faint); }
+.st-bins .bn-plainpc-skel { height: 11px; margin-top: 7px; margin-bottom: 9px; border-radius: 6px; background: linear-gradient(90deg, var(--bn-surface-2) 0%, color-mix(in oklch, var(--bn-ink) 9%, var(--bn-surface-2)) 45%, var(--bn-surface-2) 90%); background-size: 220% 100%; animation: bn-pc-shimmer 1.6s ease-in-out infinite; }
+@keyframes bn-pc-in { from { opacity: 0; transform: translateY(5px); filter: blur(1.5px); } to { opacity: 1; transform: none; filter: none; } }
+@keyframes bn-pc-shimmer { from { background-position: 120% 0; } to { background-position: -120% 0; } }
+@keyframes bn-pc-pulse { 0% { box-shadow: 0 0 0 0 color-mix(in oklch, var(--bn-link) 45%, transparent); } 70% { box-shadow: 0 0 0 7px transparent; } 100% { box-shadow: 0 0 0 0 transparent; } }
+@keyframes bn-pc-caret { 50% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .st-bins :is(.bn-plainpc-line.in, .bn-plainpc .bn-logic-caption.in, .bn-plainpc-skel, .bn-plainpc-pulse, .bn-plainpc-line.last .bn-code::after) { animation: none; } }
+.st-bins .bn-plainpc-line.open { background: var(--bn-surface-2); box-shadow: inset 2px 0 var(--bn-link); }
+.st-bins .bn-plainpc .bn-logic-caption { margin-top: 10px; }
+.st-bins .bn-peek { margin: 2px 0 8px; padding: 6px 8px; border-radius: 6px; border: 1px solid var(--bn-border); background: var(--bn-surface-2); font: 11.5px/18px var(--bn-mono); overflow-x: auto; }
+.st-bins .bn-peek .bn-source-row, .st-bins .bn-walk-line { white-space: pre; }
+.st-bins .bn-peek .bn-source-row { display: flex; gap: 10px; }
+.st-bins .bn-peek .bn-source-gutter { flex: none; min-width: 3ch; text-align: right; color: var(--bn-faint); }
+.st-bins .bn-peek-open { display: inline-block; margin-top: 4px; font: 11px/1.4 var(--bn-sans, inherit); }
+.st-bins .bn-walk { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; align-items: start; }
+.st-bins .bn-walk-steps .bn-pline.lit { background: var(--bn-surface-2); box-shadow: inset 2px 0 var(--bn-link); }
+.st-bins .bn-walk-code { position: sticky; top: 6px; max-height: min(62vh, 640px); overflow: auto; padding: 6px 0; border: 1px solid var(--bn-border); border-radius: 8px; background: var(--bn-surface-2); font: 11.5px/18px var(--bn-mono); }
+.st-bins .bn-walk-line { display: grid; grid-template-columns: 2ch 3.5ch max-content; gap: 6px; padding: 0 10px 0 4px; transition: background-color .12s ease-out; }
+.st-bins .bn-walk-line.lit { background: color-mix(in oklch, var(--bn-link) 16%, transparent); box-shadow: inset 2px 0 var(--bn-link); }
+.st-bins .bn-walk-step { color: var(--bn-link); font-weight: 700; text-align: right; }
+.st-bins .bn-walk-line .bn-source-gutter { color: var(--bn-faint); text-align: right; }
+@container (max-width: 980px) { .st-bins .bn-walk { grid-template-columns: minmax(0, 1fr); } .st-bins .bn-walk-code { display: none; } }
 .st-bins .bn-pline[data-bins] { transition: background-color .16s ease-out, box-shadow .16s ease-out; }
 .st-bins .bn-pline[data-bins]:hover { background: var(--bn-surface-2); box-shadow: inset 2px 0 var(--bn-link); }
 .st-bins .bn-pline[data-bins]:hover .bn-source-line { color: var(--bn-link); transform: translateX(2px); }
@@ -1285,7 +1596,7 @@ function createBinsView(env) {
   const ui = { showPlan: true, planned: new Map(), search: { q: '', hits: [], at: 0, counts: new Map() }, ai: { open: false, filter: '' }, changedOnly: false, flash: new Set(), pendingSeen: undefined, path: [], frame: undefined, animating: false, semanticAt: 0, landed: false, focusKey: undefined, press: undefined, nodes: new Map(), drag: undefined, draws: 0, layout: {} };
   // Bins you dragged: { 'container>bin': { x, y } } in ten-thousandths of the container's inner box,
   // so a place holds whatever the canvas size. From .yamori (the shell) and the webview state.
-  const loadLayout = () => { ui.layout = { ...(shell().binsLayout || {}), ...(webState.get()?.bins?.layout || {}) }; };
+  const loadLayout = () => { ui.layout = { ...(shell().binsLayout || {}), ...(webState.get()?.bins?.layout || {}) }; ui.pseudoView = webState.get()?.bins?.pseudoView || ui.pseudoView; };
 
   // --- map/* requests: one in flight per layer, a reply older than the latest is dropped ---
   let seq = 1000000;
@@ -1559,7 +1870,43 @@ function createBinsView(env) {
     for (const row of rows) { seen.set(refOf(row), (seen.get(refOf(row)) || 0) + 1); if (row.parent && refs.has(row.parent)) inner.set(row.parent, (inner.get(row.parent) || 0) + 1); }
     const stageIndex = Math.max(0, stagesOf(part).findIndex(item => item.stage === stage));
     const level = rows.filter(row => parent ? row.parent === parent : !row.parent || !refs.has(row.parent));
-    return level.map((row, index) => stepItem(part, stage, row, index, { stageIndex, inner: inner.get(refOf(row)) || 0, twin: seen.get(refOf(row)) > 1 }));
+    const items = level.map((row, index) => stepItem(part, stage, row, index, { stageIndex, inner: inner.get(refOf(row)) || 0, twin: seen.get(refOf(row)) > 1 }));
+    return foldWrappers(part, stage, items);
+  }
+  // A step that only hands the work to another step of the same stage (a tool or a command around
+  // the function that does it; data.logic.wraps, read from the code) is not a box of its own: it is
+  // an entry on that step's box. One around a step of another stage says where the work goes.
+  function foldWrappers(part, stage, items) {
+    const wraps = data.logic?.wraps;
+    if (!wraps || items.length < 2) return items;
+    const byRef = new Map(items.map(item => [item.ref, item]));
+    const folded = new Map();
+    for (const item of items) {
+      const chain = wraps[item.ref] || [];
+      // The innermost step of this stage it hands the work to, and how far.
+      for (let at = chain.length - 1; at >= 0; at--) { const host = byRef.get(chain[at]); if (host && host !== item) { folded.set(item, { host, far: at }); break; } }
+    }
+    // A host that is itself folded (a wrapper of a wrapper): its entries go to the innermost one.
+    const final = item => { let at = item; for (let guard = 0; folded.has(at) && guard < 6; guard++) at = folded.get(at).host; return at; };
+    const kept = items.filter(item => !folded.has(item) || final(item) === item);
+    for (const [item, { far }] of folded) {
+      const host = final(item);
+      if (host === item) continue;
+      (host.entries ||= []).push({ key: item.key, title: item.title, symbol: item.symbol, file: item.file, lines: item.lines, far });
+      host.aliases = [...(host.aliases || []), item.key];
+      host.pending = (host.pending || 0) + (item.pending || 0);
+    }
+    for (const item of kept) if (item.entries) item.entries.sort((a, b) => a.far - b.far);
+    // Around a step of another stage: where the work goes.
+    const payload = data.steps[part];
+    for (const item of kept) {
+      if (item.entries || !wraps[item.ref]) continue;
+      for (const ref of wraps[item.ref]) {
+        const other = Object.entries(payload?.stages || {}).find(([id, rows]) => id !== stage && rows.some(row => payload.files[row.f] + '#' + row.symbol === ref));
+        if (other) { item.handsTo = { part, stage: other[0], ref, symbol: ref.split('#').pop(), stageName: stagesOf(part).find(one => one.stage === other[0])?.title || other[0] }; break; }
+      }
+    }
+    return kept.filter(item => !folded.has(item) || final(item) === item).map((item, index) => ({ ...item, index }));
   }
   // A step's ref and the refs of the steps nested in it (a class's methods).
   function refsUnder(part, stage, ref) {
@@ -1986,7 +2333,10 @@ function createBinsView(env) {
     if (!ui.ai.card) drawAi();
     draw();
   }
+  // Texts a chip in the AI panel opens in the reader (a prompt kept in code, a file not made yet).
+  const linReads = [];
   function drawAi() {
+    linReads.length = 0;
     aiPanel.hidden = !ui.ai.open;
     const wrap = aiPanel.parentNode;
     if (wrap?.classList && wrap.classList.contains('bn-pr-wide') !== !!(ui.ai.open && ui.ai.process)) { wrap.classList.toggle('bn-pr-wide', !!(ui.ai.open && ui.ai.process)); setTimeout(() => canvas.onFit?.(), 160); }
@@ -2002,8 +2352,9 @@ function createBinsView(env) {
       h('div', { class: 'bn-asset-title' }, h('span', { class: 'bn-kicker' }, 'Found in the code'), h('h3', { id: 'bn-ai-heading', tabindex: '-1' }, 'AI & models'),
         h('div', { class: 'bn-muted', role: 'status' }, !index ? 'Reading the code…' : plural(calls, 'AI call') + ' and ' + plural(models, 'model') + (words.length ? ' match “' + q + '”' : '') + ' in ' + plural(parts, 'part') + '.')),
       close);
-    if (ui.ai.process) { aiPanel.replaceChildren(...processNodes(close)); return; }
-    if (ui.ai.card) { aiPanel.replaceChildren(...aiCardNodes(close)); return; }
+    // Empty sections are left out (replaceChildren would print them as "undefined").
+    if (ui.ai.process) { aiPanel.replaceChildren(...processNodes(close).filter(Boolean)); return; }
+    if (ui.ai.card) { aiPanel.replaceChildren(...aiCardNodes(close).filter(Boolean)); return; }
     const list = h('div', { id: 'bn-ai-list', class: 'bn-ai-list' });
     aiPanel.replaceChildren(head, list);
     drawAiList();
@@ -2027,14 +2378,27 @@ function createBinsView(env) {
   function showProcessStep(id) {
     const state = ui.ai.process;
     if (!state?.result?.process || !id) return;
-    for (let at = id.indexOf('>', 1); at > 0; at = id.indexOf('>', at + 1)) state.open.add(id.slice(0, at));
+    // Every call holding it opens: a lane un-shut, a helper's chip opened.
+    const holders = [];
+    for (let at = id.indexOf('>', 1); at > 0; at = id.indexOf('>', at + 1)) holders.push(id.slice(0, at));
     const cut = Math.max(id.lastIndexOf('>'), id.lastIndexOf('|'));
-    if (id[cut] === '|' && cut > 0) state.open.add(id.slice(0, cut));
-    if (id[cut] === '>') state.open.add(id);
+    if (id[cut] === '|' && cut > 0) holders.push(id.slice(0, cut));
+    for (const holder of holders) { state.shut.delete(holder); state.open.add(holder); }
     state.lit = id;
     drawAi();
-    const row = [...(aiPanel.querySelectorAll?.('.bn-pr-step') || [])].find(node => node.dataset?.prid === id);
+    const row = [...(aiPanel.querySelectorAll?.('[data-prid]') || [])].find(node => node.dataset?.prid === id);
     row?.scrollIntoView?.({ block: 'center' });
+  }
+  // Where a function first appears in the process, by its key.
+  function idOfKey(steps, parent, key) {
+    for (const step of steps || []) {
+      if (step.kind !== 'call') continue;
+      const id = stepIdOf(parent, step);
+      if (step.key === key) return id;
+      const inner = idOfKey(step.steps, id, key);
+      if (inner) return inner;
+    }
+    return undefined;
   }
   function aiBack() {
     const last = ui.ai.trail?.pop();
@@ -2042,103 +2406,633 @@ function createBinsView(env) {
     if (ui.ai.process) { ui.ai.process = undefined; drawAi(); return; }
     closeAiCard();
   }
-  // Every call in a process, with its place: the ones that lead to AI calls or models open first.
-  function processCalls(steps, parent = '', depth = 1, out = []) {
-    for (const step of steps || []) if (step.kind === 'call') {
-      const id = parent + '>' + step.key + '@' + step.line;
-      out.push({ id, step, depth });
-      processCalls(step.steps, id, depth + 1, out);
+  // --- How it works, as a picture: what starts it and the files it uses on top; then each part
+  // that asks AI as a lane with its decisions as forks (an outcome that names a prompt file opens
+  // it), its AI call as a card with the prompts as pages and the checks and retries on the answer
+  // as badges; helpers that only prepare things fold into one row of chips; the files it leaves at
+  // the end. A short account by AI heads it. Everything opens what it shows.
+  const FLOW_ICON = {
+    ai: 'M12 3l1.8 4.7 4.7 1.8-4.7 1.8L12 16l-1.8-4.7-4.7-1.8 4.7-1.8zM19 15l.7 1.8 1.8.7-1.8.7L19 20l-.7-1.8-1.8-.7 1.8-.7z',
+    decide: 'M12 3l9 9-9 9-9-9z',
+    check: 'M12 3l7 3v6c0 4.4-3 7.6-7 9-4-1.4-7-4.6-7-9V6zM9 12l2 2 4-4',
+    retry: 'M20 11a8 8 0 1 0-2.3 5.7M20 4v6h-6',
+    file: 'M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5',
+    start: 'M7 4l12 8-12 8z',
+    parallel: 'M7 5v14M12 5v14M17 5v14',
+    limit: 'M4 15a8 8 0 0 1 16 0M12 15l4-5',
+    ml: 'M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4',
+    helper: 'M4 7h16M4 12h10M4 17h7',
+    follow: 'M7 17L17 7M9 7h8v8',
+    more: 'M6 9l6 6 6-6',
+  };
+  const flowIcon = (name, size = 16) => icon(FLOW_ICON[name], size);
+  const fileBase = file => String(file || '').split('/').pop().replace(/\.[^.]+$/, '').toLowerCase();
+  const modelName = value => String(value || '').split('/').pop();
+  const stepIdOf = (parent, step) => (step.kind === 'call' ? parent + '>' + step.key + '@' + step.line : parent + '|' + step.line);
+  const clipText = (text, size) => (String(text).length > size ? String(text).slice(0, size - 1) + '…' : String(text));
+  // Every prompt file in the process by its name, so a decision's outcome ("intro-notes") opens it.
+  function flowPrompts(steps, out = new Map()) {
+    for (const step of steps || []) {
+      if (step.kind === 'ai') for (const piece of step.prompts) if (piece.kind === 'file') out.set(fileBase(piece.file), piece.file);
+      if (step.kind === 'call') flowPrompts(step.steps, out);
     }
     return out;
   }
-  const PR_KIND = { read: 'reads', write: 'writes' };
-  function processStepEl(step, id, state) {
-    const lit = state.lit === id ? ' lit' : '';
-    const line = jumpButton(step.file, step.line, step.end || '', String(step.line), { class: 'bn-link bn-lg-line', title: step.file + ':' + step.line + ' · open in the editor' });
-    if (step.kind === 'ai') {
-      const models = step.models.slice(0, 2);
-      return h('li', { class: 'bn-pr-step k-ai' + lit, data: { prid: id } }, h('span', { class: 'bn-lg-pill ai' }, 'AI'),
-        h('div', { class: 'bn-pr-body bn-pr-ai' },
-          h('div', {}, h('b', {}, step.text), step.json ? h('span', { class: 'bn-tag bn-flow-tag' }, 'JSON') : undefined, step.output === 'image' ? h('span', { class: 'bn-tag bn-flow-tag' }, 'picture') : undefined),
-          step.does ? h('div', { class: 'bn-muted' }, step.does) : undefined,
-          models.length ? h('div', { class: 'bn-pr-model' }, 'Model: ', ...models.flatMap((one, at) => [at ? ', ' : '', h('b', {}, one.value), one.key ? [' (', one.file ? jumpButton(one.file, one.line, '', one.key, { class: 'bn-link', title: one.file + ':' + one.line }) : one.key, ')'] : '']), step.likely ? h('span', { class: 'bn-muted' }, ' · likely') : undefined) : undefined,
-          step.prompts.length ? h('div', { class: 'bn-pr-prompts' }, step.prompts.map(piece => h('div', { class: 'bn-pr-prompt' },
-            h('div', { class: 'bn-ai-piece-head' }, h('span', { class: 'bn-tag bn-flow-tag' }, ROLE_LABEL[piece.role] || piece.role), ' ',
-              piece.kind === 'file' ? fileChip(piece.file) : jumpButton(piece.file, piece.line, piece.end, piece.file.split('/').pop() + ':' + piece.line + '–' + piece.end, { class: 'bn-link', title: piece.file })),
-            piece.first ? h('div', { class: 'bn-ai-text bn-pr-quote' }, slotted(piece.first)) : h('div', { class: 'bn-muted' }, 'Built while it runs.'),
-            piece.lines > piece.first.split('\n').length ? h('div', { class: 'bn-muted' }, '+ ' + plural(piece.lines - piece.first.split('\n').length, 'more line')) : undefined)))
-            : h('div', { class: 'bn-muted' }, 'No prompt text in the code: it is built while it runs.'),
-          step.inputs.length ? h('div', { class: 'bn-pr-model' }, 'Pasted in: ', ...step.inputs.flatMap((file, at) => [at ? ' ' : '', fileChip(file)])) : undefined,
-          h('button', { type: 'button', class: 'bn-link', data: { bins: 'logicAi', id: step.id } }, 'Read all it is told →')), line);
+  // The files it reads and writes anywhere in it, each once, the real ones first.
+  function flowFiles(steps, kind, out = new Map()) {
+    for (const step of steps || []) {
+      if (step.kind === kind) { const key = step.latest?.file || step.pattern; if (!out.has(key)) out.set(key, step); }
+      if (step.kind === 'call') flowFiles(step.steps, kind, out);
     }
-    if (step.kind === 'ml') return h('li', { class: 'bn-pr-step k-ml' + lit, data: { prid: id } }, h('span', { class: 'bn-lg-pill ml' }, 'ML'), h('div', { class: 'bn-pr-body' }, h('button', { type: 'button', class: 'bn-link', data: { bins: 'logicMl', id: step.id } }, step.text)), line);
-    if (step.kind === 'rule') return h('li', { class: 'bn-pr-step k-rule' + lit, data: { prid: id } }, markPill({ ...step, kind: 'rule' }, '', { fixed: true }), h('div', { class: 'bn-pr-body' }, ruleWords(step)), line);
-    if (step.kind === 'read' || step.kind === 'write') return h('li', { class: 'bn-pr-step k-file' + lit, data: { prid: id } }, h('span', { class: 'bn-lg-pill file' }, PR_KIND[step.kind]),
-      h('div', { class: 'bn-pr-body' }, h('code', {}, step.pattern), step.latest ? h('div', { class: 'bn-muted' }, step.kind === 'write' ? 'Newest: ' : 'Now: ', fileChip(step.latest.file), ' · ' + ago(step.latest.at)) : undefined), line);
-    // A call into more: open it in place, or start from it.
-    const open = state.open.has(id) && !!step.steps;
-    const named = !step.what && state.story?.names?.[step.key];
-    return h('li', { class: 'bn-pr-step k-call' + (open ? ' open' : '') + lit, data: { prid: id } },
-      step.steps ? h('button', { type: 'button', class: 'bn-pr-toggle', data: { bins: 'processToggle', id }, 'aria-expanded': String(open), 'aria-label': (open ? 'Close ' : 'Open ') + step.symbol }, open ? '▾' : '▸')
-        : h('span', { class: 'bn-pr-toggle', 'aria-hidden': 'true' }, '·'),
-      h('div', { class: 'bn-pr-body' },
-        h('div', { class: 'bn-pr-call' }, h('code', {}, step.symbol), step.what ? h('span', { class: 'bn-pr-what' }, step.what)
-          : named ? h('span', { class: 'bn-pr-what by-ai', title: 'Plain words written by AI from what its code does' }, named, h('span', { class: 'bn-pr-ai-mark', 'aria-label': ', written by AI' }, 'AI')) : undefined,
-          h('span', { class: 'bn-pr-counts' }, step.counts?.ai ? h('span', { class: 'bn-lg-pill ai' }, 'AI ' + step.counts.ai) : undefined, step.counts?.ml ? h('span', { class: 'bn-lg-pill ml' }, 'ML ' + step.counts.ml) : undefined, step.counts?.rules ? h('span', { class: 'bn-lg-pill rule' }, plural(step.counts.rules, 'rule')) : undefined),
-          h('button', { type: 'button', class: 'bn-link bn-pr-root', data: { bins: 'processRoot', key: step.key }, title: 'Start the process from ' + step.symbol }, '⤢'),
-          step.seen ? h('span', { class: 'bn-muted' }, ' shown above') : step.more ? h('span', { class: 'bn-muted' }, ' goes deeper: ⤢ to follow it') : undefined),
-        open ? processListEl(step.steps, id, state) : undefined), line);
+    return [...out.values()].sort((a, b) => Number(!!b.latest) - Number(!!a.latest));
   }
-  // A run of rules folds after two: the AI calls and the calls between them stay in sight.
-  function processListEl(steps, parent, state) {
+  function pageEl(piece, aiId) {
+    const name = piece.file.split('/').pop(), open = piece.kind === 'file' && !/[{*]/.test(piece.file);
+    return h('button', { type: 'button', class: 'bn-fl-page', data: open ? { bins: 'assetOpen', file: piece.file } : { bins: 'logicAi', id: aiId }, title: (open ? 'Read ' : 'See ') + name + ' · ' + plural(piece.lines, 'line') },
+      h('span', { class: 'bn-fl-page-role' }, ROLE_LABEL[piece.role] || piece.role),
+      h('span', { class: 'bn-fl-page-text' }, piece.first ? slotted(piece.first) : 'Built while it runs'),
+      h('span', { class: 'bn-fl-page-name' }, flowIcon('file', 12), h('span', {}, name)));
+  }
+  function docEl(item) {
+    const file = item.latest?.file, name = (file || item.pattern).split('/').pop();
+    return h(file ? 'button' : 'span', { ...(file ? { type: 'button', data: { bins: 'assetOpen', file } } : {}), class: 'bn-fl-doc' + (file ? '' : ' faint'), title: file ? 'Read ' + file : item.pattern + ' (named while it runs)' },
+      flowIcon('file', 18), h('span', { class: 'bn-fl-doc-name' }, name), h('span', { class: 'bn-fl-doc-when' }, file ? ago(item.latest.at) : 'made while it runs'));
+  }
+  const lineEl = step => jumpButton(step.file, step.line, step.end || '', String(step.line), { class: 'bn-link bn-fl-line', title: step.file.split('/').pop() + ':' + step.line + ' · open in the editor' });
+  const nodeAttrs = (kind, id, state, extra = '') => ({ class: 'bn-fl-node k-' + kind + extra + (state.lit === id ? ' lit' : ''), data: { prid: id } });
+  // A rule in a few words: what it decides on, and a check's message as a quote.
+  function guardWords(rule) {
+    const quoted = /^(.*?):\s*"(.*)"\s*$/.exec(rule.text);
+    return quoted ? [h('span', {}, quoted[1]), h('q', { class: 'bn-fl-quote' }, clipText(quoted[2], 90))] : [h('span', {}, clipText(rule.text, 140))];
+  }
+  function decisionEl(rule, id, state, prompts) {
+    const head = rule.cases?.length && rule.text.includes(': ') ? rule.text.slice(0, rule.text.indexOf(': ')) : rule.text;
+    const outcome = value => {
+      const file = prompts.get(String(value).replace(/["'`]/g, '').toLowerCase().replace(/\.[^.]+$/, ''));
+      return file ? h('button', { type: 'button', class: 'bn-fl-chip doc', data: { bins: 'assetOpen', file }, title: 'Read ' + file }, flowIcon('file', 12), file.split('/').pop()) : h('span', { class: 'bn-fl-chip' }, clipText(value, 60));
+    };
+    return h('li', nodeAttrs('decide', id, state), h('span', { class: 'bn-fl-dot' }, flowIcon('decide')),
+      h('div', { class: 'bn-fl-body' }, h('div', { class: 'bn-fl-title' }, clipText(head, 120)),
+        rule.cases?.length ? h('div', { class: 'bn-fl-fork' }, rule.cases.map(one => h('div', { class: 'bn-fl-branch' }, h('span', { class: 'bn-fl-when' }, clipText(one.when, 40)), h('span', { class: 'bn-fl-arrow', 'aria-hidden': 'true' }, '→'), outcome(one.outcome)))) : undefined),
+      lineEl(rule));
+  }
+  // A retry in a few words: "Retries to fix an answer that fails a check · up to repair_rounds".
+  function retryWords(rule) {
+    const found = /up to (.+?) (rounds|times)\b/i.exec(rule.text);
+    const raw = found ? found[1].replace(/`/g, '').trim() : '';
+    const count = raw && /[^\w\s]/.test(raw) ? raw.split(/[.(]/).filter(Boolean).pop().replace(/[^\w]/g, '') : raw;
+    return (/fix|fails? (its|a) check/i.test(rule.text) ? 'Retries to fix an answer that fails a check' : 'Tries again when it fails') + (count ? ' · up to ' + count : '');
+  }
+  function aiNodeEl(step, id, state, extras) {
+    const outOf = one => ({ id: one.id, output: one.output, json: one.json, usedBy: one.usedBy, answer: one.answer, writes: writesAfter(state.result?.process?.steps, one), retries: extras?.retry, guards: extras?.checks });
+    const model = step.models[0];
+    // With the picture, retries and checks are drawn in its "Out"; the helper it asks through stays here.
+    const inPicture = step.got || step.lineage?.rows.length;
+    const badges = [...(inPicture ? [] : extras?.retry || []).map(rule => h('span', { class: 'bn-fl-badge retry', title: rule.text }, flowIcon('retry', 13), retryWords(rule))),
+      ...(extras?.via || []).map(call => h('button', { type: 'button', class: 'bn-fl-chip fn', data: { bins: 'processRoot', key: call.key }, title: (call.what || state.story?.names?.[call.key] || call.symbol) + ' · ' + callWords(call.counts || {}) + ' · start here' }, 'through ', h('code', {}, call.symbol), call.counts?.rules ? h('span', { class: 'bn-fl-mini rule' }, String(call.counts.rules)) : undefined)),
+      ...(inPicture ? [] : extras?.checks || []).map(rule => h('span', { class: 'bn-fl-badge check', title: rule.text }, flowIcon('check', 13), ...guardPlain(rule)))];
+    return h('li', nodeAttrs('ai', id, state), h('span', { class: 'bn-fl-dot' }, flowIcon('ai')),
+      h('div', { class: 'bn-fl-body bn-fl-ai' },
+        h('div', { class: 'bn-fl-ai-head' }, h('span', { class: 'bn-fl-kicker' }, 'Asks AI'), h('b', { class: 'bn-fl-model', title: model ? model.value : '' }, model ? modelName(model.value) : 'a model chosen at run time'),
+          step.json ? h('span', { class: 'bn-tag bn-flow-tag' }, 'JSON') : undefined, step.output === 'image' ? h('span', { class: 'bn-tag bn-flow-tag' }, 'picture') : undefined,
+          model?.key ? (model.file ? jumpButton(model.file, model.line, '', model.key, { class: 'bn-link bn-fl-setting', title: 'The setting that names the model' + (step.likely ? ' (matched by name)' : '') }) : h('span', { class: 'bn-fl-setting' }, model.key)) : undefined),
+        step.does ? h('div', { class: 'bn-fl-sub' }, step.does) : undefined,
+        step.got || step.lineage?.rows.length ? lineageEl(step.lineage, step.models, true, outOf(step), step.got, step.id)
+          : step.traced ? tracedEl(step.traced)
+          : step.prompts.length ? h('div', { class: 'bn-fl-pages', 'aria-label': 'What it is told' }, step.prompts.map(piece => pageEl(piece, step.id)))
+          : h('div', { class: 'bn-muted' }, 'Its prompt is built while it runs, and no run saved a copy.'),
+        step.inputs.length && !step.got && !step.traced && !step.lineage?.rows.length ? h('div', { class: 'bn-fl-pasted' }, h('span', { class: 'bn-fl-label' }, 'Pasted in'), ...step.inputs.map(file => h('button', { type: 'button', class: 'bn-fl-chip doc', data: { bins: 'assetOpen', file }, title: 'Read ' + file }, flowIcon('file', 12), file.split('/').pop()))) : undefined,
+        badges.length ? h('div', { class: 'bn-fl-badges', 'aria-label': 'On its answer' }, badges) : undefined,
+        h('button', { type: 'button', class: 'bn-link bn-fl-open', data: { bins: 'logicAi', id: step.id } }, 'Open everything it is told')),
+      lineEl(step));
+  }
+  // --- What a call got last run, as a picture (prompt-anatomy.ts): the message it was really sent,
+  // read from the copy a run saved, one row per part in the order sent (system, then user). Each row
+  // has its size as a bar, the file its text came from and the helper that made it; a row opens that
+  // part of the copy. A bar across the top shows where the words go.
+  const gotKind = block => (block.kind === 'image' ? 'image' : block.kind === 'tag' ? (block.name ? 'ref' : 'input') : /^[A-Z][A-Z0-9 &/_-]{2,}$/.test(block.heading || '') ? 'task' : 'text');
+  const GOT_WORDS = { text: 'Instructions', ref: 'Reference file', input: 'Input', task: 'Task', image: 'Image' };
+  const tagWords = tag => String(tag || '').replace(/[_-]+/g, ' ');
+  const wordsOf = n => (n >= 10000 ? Math.round(n / 1000) + 'k' : n >= 1000 ? (n / 1000).toFixed(1).replace(/\.0$/, '') + 'k' : String(n)) + ' words';
+  const gotName = block => {
+    const kind = gotKind(block);
+    if (kind === 'image') return 'Image';
+    if (block.kind === 'tag') return block.name ? tagWords(block.tag) + ' · ' + block.name : tagWords(block.tag);
+    if (kind === 'task') return block.heading.charAt(0) + block.heading.slice(1).toLowerCase();
+    return block.role === 'system' ? 'Instructions' : block.heading || 'Text';
+  };
+  // A part as it was sent: its open tag, its first lines, its close tag.
+  const gotSample = (block, lines = 5) => [...(block.kind === 'tag' ? ['<' + block.tag + (block.name ? ' name="' + block.name + '"' : '') + '>'] : []), ...block.sample.slice(0, lines), ...(block.sample.length > lines || block.words > 80 ? ['…'] : []), ...(block.kind === 'tag' ? ['</' + block.tag + '>'] : [])].join('\n');
+  const GOT_ROLES = { system: 'System · how to act', user: 'User · this job', assistant: 'Assistant', prompt: 'Prompt' };
+  // --- What a call is sent, traced from the code, for a call no run saved a copy of: the same rows,
+  // dashed; the gaps filled while it runs hatched; prompt files a rule picks between marked "one of".
+  function tracedEl(traced, inProcess = true) {
+    const most = Math.max(1, ...traced.parts.map(part => part.words || 0));
+    const row = part => {
+      const kind = part.kind === 'gap' ? 'input' : part.kind, open = part.file ? { bins: 'assetOpen', file: part.file, ...(part.line ? { line: part.line, end: part.end || part.line, label: part.label } : {}) } : undefined;
+      const name = part.kind === 'gap' ? ['Each input it is given, in ', h('code', {}, slotted(part.label)), '…'] : [part.label];
+      return h('li', { class: 'bn-got-row k-' + kind + (part.words ? '' : ' gap') },
+        h(open ? 'button' : 'span', { ...(open ? { type: 'button', data: open } : {}), class: 'bn-got-open', style: '--bn-got-w:' + (part.words ? Math.max(2, Math.round(100 * part.words / most)) : 0) + '%',
+          title: (part.kind === 'gap' ? 'Filled while it runs' : part.label) + (part.file ? '\n' + part.file + (part.line ? ':' + part.line : '') : '') + (part.sample?.length ? '\n\n' + part.sample.slice(0, 4).join('\n') : '') },
+          h('span', { class: 'bn-got-name' }, ...name), part.alt ? h('span', { class: 'bn-got-alt', title: 'A rule picks one of ' + part.alt + ' prompt files while it runs' }, 'one of ' + part.alt) : undefined,
+          h('span', { class: 'bn-got-words' }, part.words ? wordsOf(part.words) : 'filled while it runs')),
+        part.slots?.length ? h('span', { class: 'bn-got-slots', title: 'Gaps filled while it runs' }, part.slots.slice(0, 5).map(slot => h('span', { class: 'bn-ai-slot' }, slot)), part.slots.length > 5 ? h('span', { class: 'bn-muted' }, '+' + (part.slots.length - 5)) : undefined) : undefined,
+        part.by ? h(inProcess ? 'button' : 'span', { ...(inProcess ? { type: 'button', data: { bins: 'processKey', key: part.by.key }, title: 'Show ' + part.by.symbol + ' and what it makes' } : { title: 'Made by ' + part.by.symbol }), class: 'bn-fl-chip fn' }, h('code', {}, part.by.symbol)) : undefined);
+    };
+    const shown = new Set(traced.parts.map(part => (part.kind === 'gap' ? 'input' : part.kind)));
+    return h('section', { class: 'bn-got traced', 'aria-label': 'Traced from code: what it is sent' },
+      h('div', { class: 'bn-got-head' }, h('span', { class: 'bn-got-badge traced', title: 'No run saved what this call sent: Yamori traced it from the code. The order and the values are only known when it runs.' }, 'Traced from code'),
+        h('span', { class: 'bn-muted' }, 'what the code puts in · no run saved a copy')),
+      h('div', { class: 'bn-got-legend', 'aria-hidden': 'true' }, Object.keys(GOT_WORDS).filter(kind => shown.has(kind)).map(kind => h('span', { class: 'k-' + kind }, GOT_WORDS[kind]))),
+      h('ol', { class: 'bn-got-rows' }, traced.parts.map(row)));
+  }
+  // --- Where its prompt comes from (lineage-view.ts; traced through the code, no AI): each part
+  // of the prompt, in the order sent, with what its text comes from on the left: a prompt file, a
+  // file it reads (with the newest real one), another AI call's answer (opens that call's process),
+  // a value its caller hands in, a setting, a helper that builds it, text written in the code.
+  // Every chip opens what it names. All of it goes to the model at the bottom.
+  const LIN_WORDS = { ai: "Another AI call's answer", prompt: 'Prompt file', file: 'File it reads', caller: 'Handed in by a caller', config: 'Setting', built: 'Built by a helper', constant: 'Fixed value', text: 'Written in the code', image: 'Image', computed: 'Worked out in code' };
+  // With nothing to show, why.
+  const WHY_WORDS = { default: 'Left empty: no caller hands it in', budget: 'Too many steps to follow', loop: 'Comes back to itself' };
+  const LIN_ICON = { ai: 'ai', prompt: 'file', file: 'file', caller: 'follow', config: 'limit', built: 'helper', text: 'helper', image: 'file', computed: 'helper' };
+  const linAt = chip => ({ bins: 'jump', file: chip.file, line: chip.line || 1, end: '' });
+  // A chip in a few words, for the gaps of a template ("research ← read_notes").
+  function chipWords(chip) {
+    switch (chip.kind) {
+      case 'ai': return 'the answer of ' + chip.symbol;
+      case 'prompt': return (chip.files[0] || '').split('/').pop() + (chip.files.length > 1 ? ' (1 of ' + chip.files.length + ')' : '');
+      case 'file': return (chip.example?.file || chip.pattern).split('/').pop();
+      case 'caller': return 'handed in by ' + chip.symbol + (chip.value ? ' (' + chip.value + ')' : '');
+      case 'config': return 'the setting ' + chip.key;
+      case 'built': return 'built by ' + chip.symbol;
+      case 'constant': return (chip.name ? chip.name + ' = ' : '') + chip.value;
+      case 'text': return 'text written in the code';
+      case 'image': return 'an image';
+      default: return chip.code || '';
+    }
+  }
+  function linChip(chip, inProcess, fills) {
+    const base = name => name.split('/').pop();
+    const attrs = (data, title) => ({ type: 'button', class: 'bn-fl-chip bn-lin-chip k-' + chip.kind, data, title });
+    switch (chip.kind) {
+      case 'ai': return h('button', attrs({ bins: 'processRoot', key: chip.key }, "The answer of the AI call in " + chip.symbol + ' · open how it works'), flowIcon('ai', 12), 'answer of ', h('code', {}, chip.symbol));
+      case 'prompt': {
+        const first = chip.files[0] || '', alt = chip.files.length;
+        return h('button', attrs({ bins: 'assetOpen', file: first }, (alt > 1 ? 'A rule picks one of:\n' + chip.files.join('\n') : first) + (chip.field ? '\nIts ' + chip.field + ' part' : '') + (chip.via ? '\nloaded by ' + chip.via : '')),
+          flowIcon('file', 12), h('span', { class: 'bn-lin-name' }, base(first)), alt > 1 ? h('span', { class: 'bn-fl-mini' }, '1 of ' + alt) : undefined);
+      }
+      case 'file': {
+        const real = chip.example?.file;
+        if (real) return h('button', attrs({ bins: 'assetOpen', file: real }, chip.pattern + (chip.via ? ' · read by ' + chip.via : '') + '\nNewest: ' + real + ' · ' + ago(chip.example.at)),
+          flowIcon('file', 12), h('span', { class: 'bn-lin-name' }, base(real)));
+        // No such file in the project yet: say so in the reader, not jump to code.
+        const at = linReads.push({ kind: 'missing', title: base(chip.pattern).replace(/[{}]/g, ''), pattern: chip.pattern, via: chip.via, file: chip.file, line: chip.line }) - 1;
+        return h('button', attrs({ bins: 'linRead', at }, chip.pattern + ' · no such file in the project yet'), flowIcon('file', 12), h('span', { class: 'bn-lin-name' }, base(chip.pattern).replace(/[{}]/g, '')), h('span', { class: 'bn-fl-mini' }, 'none yet'));
+      }
+      case 'caller': return h('button', attrs({ bins: inProcess ? 'processRoot' : 'jump', key: chip.key, file: chip.file, line: chip.line, end: '' }, chip.symbol + ' hands in ' + chip.param + (chip.value ? ' = ' + chip.value : '') + ' · ' + (inProcess ? 'start from it' : 'open where')), flowIcon('follow', 12), 'from ', h('code', {}, chip.symbol), chip.value ? [h('span', { class: 'bn-muted' }, ': '), h('b', {}, clipText(chip.value, 30))] : undefined);
+      case 'config': return h('button', attrs(linAt(chip), 'The setting ' + chip.key + ' · open where it is read'), flowIcon('limit', 12), h('code', {}, chip.key.split('.').slice(-2).join('.')));
+      case 'built': return h('button', attrs(chip.key && inProcess ? { bins: 'processRoot', key: chip.key } : chip.file ? linAt(chip) : { bins: 'processRoot', key: chip.key }, chip.symbol + ' builds it · see how'), flowIcon('helper', 12), h('code', {}, chip.symbol));
+      case 'text': {
+        // Opens as the text it makes, to read; the code is a link from there.
+        const at = linReads.push({ kind: 'text', title: clipText((chip.read || chip.text).replace(/\\n|\n/g, ' ').replace(/⟨([^⟩]*)⟩/g, '$1').trim(), 60), text: chip.read || chip.text.replace(/\\n/g, '\n'), file: chip.file, line: chip.line, end: chip.end || chip.line, ...(fills ? { fills } : {}) }) - 1;
+        return h('button', attrs({ bins: 'linRead', at }, 'Written in the code · read it'), h('span', { class: 'bn-lin-quote' }, slotted(clipText(chip.text.replace(/\\n|\n/g, ' ⏎ '), 46))));
+      }
+      case 'image': return h('button', attrs(linAt(chip), 'A picture in the message'), flowIcon('file', 12), 'image');
+      case 'computed': return h('button', attrs(linAt(chip), 'Worked out in the code: ' + chip.code + ' · open the line'), h('code', {}, clipText(chip.code, 36)));
+      case 'constant': return h('button', attrs(linAt(chip), 'A fixed value written in the code · open the line'), h('code', {}, chip.name ? [h('span', {}, chip.name), h('span', { class: 'bn-muted' }, ' = '), h('b', {}, chip.value)] : h('b', {}, chip.value)));
+    }
+    return undefined;
+  }
+  // The model, the part that turns all of it into its answer.
+  const OUTPUT_WORDS = { image: 'A picture', text: 'Text' };
+  function lineageEl(view, models, inProcess = true, after = {}, got, key) {
+    view = view || { rows: [], unresolved: 0 };
+    const shown = new Set(view.rows.flatMap(row => row.chips.map(chip => chip.kind)));
+    const roles = [];
+    for (const row of view.rows) { const last = roles.at(-1); if (last?.role === row.role) last.rows.push(row); else roles.push({ role: row.role, rows: [row] }); }
+    const fnChip = (by, words) => [h('span', { class: 'bn-muted' }, words), h(inProcess ? 'button' : 'span', { ...(inProcess ? { type: 'button', data: { bins: 'processRoot', key: by.key }, title: 'See how ' + by.symbol + ' builds it' } : { title: words + ' ' + by.symbol }), class: 'bn-fl-chip fn' }, h('code', {}, by.symbol))];
+    const model = models?.[0];
+    let unused = 0;
+    // A run saved what it sent: the parts as they were sent, with their real sizes; else as traced.
+    const recorded = got ? recordedIn(got, key, inProcess, view) : undefined;
+    const parts = recorded ? got.blocks.length : view.rows.length;
+    return h('section', { class: 'bn-lin' + (got ? ' bn-got' : ''), 'aria-label': (got ? 'Recorded in a run' : 'Traced from code') + ': what goes in, the model, what comes out' },
+      got
+        ? h('div', { class: 'bn-got-head' }, h('span', { class: 'bn-got-badge recorded', title: 'The exact message, from a copy your program saved: ' + got.file }, 'Recorded in a run'),
+          h('span', { class: 'bn-muted' }, 'what it was sent · ' + ago(got.at) + ' · ' + wordsOf(got.words)),
+          h('button', { type: 'button', class: 'bn-link bn-got-whole', data: { bins: 'assetOpen', file: got.file }, title: got.file }, 'The whole prompt'))
+        : h('div', { class: 'bn-got-head' }, h('span', { class: 'bn-got-badge traced', title: 'Yamori followed each part of what this call is sent back through the code, with no AI. The values are only known when it runs.' }, 'Traced from code'),
+          h('span', { class: 'bn-muted' }, 'what goes in, and what comes out')),
+      h('div', { class: 'bn-lin-stage in' },
+        h('div', { class: 'bn-lin-stage-head' }, h('span', { class: 'bn-lin-step' }, 'In'), h('span', {}, 'What it is sent'), h('span', { class: 'bn-muted' }, plural(parts, 'part') + (got ? ' · ' + wordsOf(got.words) : ''))),
+        ...(recorded || [h('div', { class: 'bn-got-legend bn-lin-legend', 'aria-hidden': 'true' }, Object.keys(LIN_WORDS).filter(kind => shown.has(kind)).map(kind => h('span', { class: 'k-' + kind }, LIN_WORDS[kind]))),
+        ...roles.map(group => {
+          const makers = [...new Map(group.rows.filter(row => row.from).map(row => [row.from.key, row.from])).values()];
+          const wrappers = [...new Map(group.rows.filter(row => row.wrap && row.each).map(row => [row.wrap.key, row.wrap])).values()];
+          // The gaps in this role's templates ({brief}, ⟨research⟩), each filled by the row of that name.
+          const gaps = new Set(group.rows.flatMap(row => row.chips.filter(chip => chip.kind === 'text').flatMap(chip => [...String(chip.read || chip.text).matchAll(/⟨([^⟩]{1,40})⟩|\{([A-Za-z_]\w{0,30})\}/g)].map(found => found[1] || found[2]))));
+          const fills = Object.fromEntries(group.rows.filter(row => gaps.has(row.name)).map(row => [row.name, row.chips.length ? row.chips.slice(0, 2).map(chipWords).join(', ') : row.why ? WHY_WORDS[row.why] : 'not followed']));
+          // A template filled by name (.format(brief=…, k=…)): a value it is handed that has no gap
+          // in the text is never sent.
+          const named = group.rows.filter(row => !row.chips.every(chip => chip.kind === 'text') || !row.chips.length);
+          const byName = Object.keys(fills).length >= 2 && Object.keys(fills).length * 2 >= named.length;
+          if (byName) unused += named.filter(row => !gaps.has(row.name)).length;
+          return h('div', { class: 'bn-lin-role' },
+            h('div', { class: 'bn-got-role-head' }, h('b', {}, GOT_ROLES[group.role] || group.role),
+              makers.length || wrappers.length ? h('span', { class: 'bn-got-by' }, ...makers.flatMap(by => fnChip(by, 'made by')), ...wrappers.flatMap(by => fnChip(by, 'each wrapped by'))) : undefined),
+            h('ol', { class: 'bn-lin-rows' }, group.rows.map(row => h('li', { class: 'bn-lin-row' },
+              h('div', { class: 'bn-lin-srcs' }, row.chips.length ? row.chips.map(chip => linChip(chip, inProcess, Object.keys(fills).length ? fills : undefined)) : h('span', { class: 'bn-muted bn-lin-why' }, row.why ? WHY_WORDS[row.why] : 'Not followed'), row.more ? h('span', { class: 'bn-muted' }, '+' + row.more) : undefined),
+              h('span', { class: 'bn-lin-arrow', 'aria-hidden': 'true' }, '→'),
+              // A row that fills a gap of the template shows as that gap.
+              gaps.has(row.name)
+                ? h('span', { class: 'bn-lin-part gap', title: 'Fills the gap {' + row.name + '} in the text above' }, h('span', { class: 'bn-ai-slot filled' }, row.name))
+                : byName && named.includes(row)
+                ? h('span', { class: 'bn-lin-part unused', title: 'Handed to the text, but the text has no {' + row.name + '} gap: it is never sent' }, h('s', {}, row.name), h('span', { class: 'bn-muted' }, ' not in the text'))
+                : h('span', { class: 'bn-lin-part', title: (row.each ? 'One of several made the same way' : 'A part of what it is sent') + (row.wrap && !row.each ? ' · wrapped by ' + row.wrap.symbol : '') }, tagWords(row.name), row.wrap && !row.each ? h('code', { class: 'bn-muted' }, row.wrap.symbol) : undefined)))));
+        })])),
+      // Every part flows into the model.
+      after.only === 'in' ? undefined : env.s('svg', { class: 'bn-lin-funnel', viewBox: '0 0 100 24', preserveAspectRatio: 'none', 'aria-hidden': 'true', focusable: 'false' },
+        ...[8, 29, 50, 71, 92].map(x => env.s('path', { d: 'M' + x + ' 0 C ' + x + ' 12, 50 10, 50 22', fill: 'none', 'vector-effect': 'non-scaling-stroke' }))),
+      after.only === 'in' ? undefined : h('div', { class: 'bn-lin-model' },
+        h('span', { class: 'bn-lin-model-icon' }, flowIcon('ai', 20)),
+        h('div', { class: 'bn-lin-model-text' }, h('span', { class: 'bn-lin-step' }, 'Model'),
+          h('b', { title: model?.value || '' }, model ? modelName(model.value) : 'a model chosen while it runs'),
+          h('span', { class: 'bn-muted' }, (unused ? 'reads the ' + plural(parts - unused, 'part') + ' in its text' : 'reads all ' + plural(parts, 'part') + ' above') + (!got && view.unresolved ? ' · ' + plural(view.unresolved, 'value') + ' not followed' : '')))),
+      ...(after.only === 'in' ? [] : [h('div', { class: 'bn-lin-down', 'aria-hidden': 'true' }, '↓'), ...outStage(after)]));
+  }
+  // The parts a run really sent, as In rows: on the right each part as it was sent, its size a bar
+  // (opens its real text); on the left where its text comes from: the file it was taken from and,
+  // traced through the code, the part of that name (its builder, files, settings, other calls' answers).
+  function recordedIn(got, key, inProcess, view) {
+    const shown = new Set(got.blocks.map(gotKind));
+    const bar = h('div', { class: 'bn-got-bar', role: 'img', 'aria-label': 'Where its ' + wordsOf(got.words) + ' go' },
+      got.blocks.map(block => h('span', { class: 'k-' + gotKind(block), style: 'flex-grow:' + Math.max(block.words, got.words / 300), title: gotName(block) + ' · ' + wordsOf(block.words) })));
+    const legend = h('div', { class: 'bn-got-legend', 'aria-hidden': 'true' }, Object.keys(GOT_WORDS).filter(kind => shown.has(kind)).map(kind => h('span', { class: 'k-' + kind }, GOT_WORDS[kind])));
+    // The traced part of the same name: <structure> ↔ structure, <skill> ↔ skills, TASK ↔ task.
+    const norm = name => String(name || '').toLowerCase().replace(/[\s-]+/g, '_').replace(/s$/, '');
+    const traced = view?.rows || [];
+    const fromOf = block => {
+      const names = block.kind === 'tag' ? [block.tag] : gotKind(block) === 'task' ? ['task'] : block.role === 'system' ? ['system', 'instructions'] : [block.heading, 'instructions'];
+      for (const name of names) {
+        const found = traced.find(row => row.role === block.role && norm(row.name) === norm(name)) || traced.find(row => norm(row.name) === norm(name));
+        if (found) return found;
+      }
+      return undefined;
+    };
+    const most = Math.max(1, ...got.blocks.map(block => block.words));
+    const row = block => {
+      const kind = gotKind(block), name = gotName(block), from = fromOf(block);
+      const chips = [
+        ...(block.source ? [h('button', { type: 'button', class: 'bn-fl-chip bn-lin-chip k-file bn-got-src', data: { bins: 'assetOpen', file: block.source.file }, title: (block.source.likely ? 'Likely from ' : 'Its text comes from ') + block.source.file }, flowIcon('file', 12), h('span', { class: 'bn-lin-name' }, block.source.file.split('/').pop()))] : []),
+        ...(() => {
+          // Its real sources; else the code that works it out (topic.viewer), not just its wrapper.
+          const all = (from?.chips || []).filter(chip => !(block.source && (chip.kind === 'prompt' || chip.kind === 'file')));
+          const real = all.filter(chip => chip.kind !== 'text' && chip.kind !== 'computed');
+          return (real.length ? real : block.source ? [] : all).slice(0, 3).map(chip => linChip(chip, inProcess));
+        })(),
+      ];
+      return h('li', { class: 'bn-lin-row got k-' + kind },
+        h('div', { class: 'bn-lin-srcs' }, chips.length ? chips : h('span', { class: 'bn-muted' }, block.by ? 'made by ' + block.by.symbol : 'written in the code')),
+        h('span', { class: 'bn-lin-arrow', 'aria-hidden': 'true' }, '→'),
+        h('button', { type: 'button', class: 'bn-got-open', style: '--bn-got-w:' + Math.max(2, Math.round(100 * block.words / most)) + '%', data: { bins: 'assetOpen', file: got.file, line: block.line, end: block.end, label: name }, title: name + ' · ' + wordsOf(block.words) + (block.by ? ' · made by ' + block.by.symbol : '') + '\nRead it as it was sent (lines ' + block.line + '–' + block.end + ')\n\n' + gotSample(block, 4) },
+          h('span', { class: 'bn-got-name' }, name), h('span', { class: 'bn-got-words' }, wordsOf(block.words))));
+    };
+    const makers = blocks => [...blocks.reduce((all, block) => (block.by ? all.set(block.by.key, { ...block.by, n: (all.get(block.by.key)?.n || 0) + 1 }) : all), new Map()).values()];
+    const more = ui.gotMore || (ui.gotMore = new Set());
+    const roles = got.roles.map(role => {
+      const blocks = got.blocks.filter(block => block.role === role.role), id = key + ':' + role.role, open = more.has(id) || blocks.length <= 9;
+      const by = makers(blocks);
+      return h('div', { class: 'bn-lin-role' }, h('div', { class: 'bn-got-role-head' }, h('b', {}, GOT_ROLES[role.role] || role.role), h('span', { class: 'bn-muted' }, plural(blocks.length, 'part') + ' · ' + wordsOf(role.words)),
+          by.length ? h('span', { class: 'bn-got-by' }, h('span', { class: 'bn-muted' }, 'made by'), ...by.map(one => h(inProcess ? 'button' : 'span', { ...(inProcess ? { type: 'button', data: { bins: 'processKey', key: one.key }, title: 'Show ' + one.symbol + ' and what it makes' } : { title: 'Made by ' + one.symbol }), class: 'bn-fl-chip fn' }, h('code', {}, one.symbol), h('span', { class: 'bn-fl-mini made' }, '×' + one.n)))) : undefined),
+        h('ol', { class: 'bn-lin-rows bn-got-rows' }, (open ? blocks : blocks.slice(0, 7)).map(row)),
+        blocks.length > 9 ? h('button', { type: 'button', class: 'bn-link bn-got-more', data: { bins: 'gotMore', key: id }, 'aria-expanded': String(open) }, open ? 'Fewer' : 'All ' + blocks.length + ' parts') : undefined);
+    });
+    return [bar, legend, ...roles, got.more ? h('p', { class: 'bn-muted' }, plural(got.more, 'more part') + ' in the file.') : undefined];
+  }
+  // What comes back: its kind, the checks and retries on it, where it is saved, the AI calls it goes on to.
+  // What comes back, in plain words: the answer itself as a card under the model, then where it goes
+  // (the AI calls that take it, the files it is saved to), then what happens if it goes wrong.
+  const OUT_ICON = { image: 'M4 5h16v14H4zM4 15l4-4 4 4 3-3 5 5M15 9.5a1.5 1.5 0 1 0 0-.01', json: 'M8 4c-2 0-3 1-3 3v2c0 1.5-1 2.5-2 3 1 .5 2 1.5 2 3v2c0 2 1 3 3 3M16 4c2 0 3 1 3 3v2c0 1.5 1 2.5 2 3-1 .5-2 1.5-2 3v2c0 2-1 3-3 3', text: FLOW_ICON.helper };
+  // "Rejects when round is 1: "The plan stayed broken: [value]"" → Stops with "The plan stayed broken: …".
+  function guardPlain(rule) {
+    const quoted = /:\s*"(.*)"\s*$/.exec(rule.text);
+    if (quoted) return ['Stops with an error: ', h('q', { class: 'bn-fl-quote' }, clipText(quoted[1].replace(/\[[^\]]*\]/g, '…'), 80))];
+    return ['Stops when ' + clipText(rule.text.replace(/^(Rejects|Stops) when\s*/i, ''), 90)];
+  }
+  function retryPlain(rule) {
+    const count = (/· up to (.+)$/.exec(retryWords(rule)) || [])[1];
+    return (/fix|fails? (its|a) check/i.test(rule.text) ? 'If the answer fails its check, it asks the model again' : 'If the call fails, it tries again') + (count ? ' (up to ' + count + ')' : '');
+  }
+  // What an answer is, in plain words (map/answerMeaning), asked once per call by the AI CLI.
+  const meaningsAsked = new Map();
+  function meaningFor(id) {
+    if (!id) return undefined;
+    const known = meaningsAsked.get(id);
+    if (known) return known.status === 'written' ? known : undefined;
+    meaningsAsked.set(id, { status: 'asking' });
+    send('map/answerMeaning', { req: ++seq, id });
+    return undefined;
+  }
+  function outStage(after) {
+    const used = after.usedBy || [];
+    const kind = after.output === 'image' ? 'image' : after.json ? 'json' : 'text';
+    const what = { image: 'A picture', json: 'JSON', text: 'Text' }[kind];
+    // Each destination as a row like In's, read left to right: this answer → where it lands.
+    const goes = [
+      ...used.map(one => h('li', { class: 'bn-lin-row bn-lin-goes' },
+        h('span', { class: 'bn-lin-part gap', title: 'This answer becomes the input “' + tagWords(one.part) + '” of that call' }, h('span', { class: 'bn-ai-slot filled' }, tagWords(one.part))),
+        h('span', { class: 'bn-lin-arrow', 'aria-hidden': 'true' }, '→'),
+        h('span', { class: 'bn-lin-goes-to' }, h('span', { class: 'bn-muted' }, 'an input of'),
+          h('button', { type: 'button', class: 'bn-fl-chip bn-lin-chip k-ai', data: { bins: 'processAi', id: one.id }, title: 'Open how ' + (one.symbol || 'that call') + ' works' }, flowIcon('ai', 12), h('code', {}, one.symbol || 'another AI call'))))),
+      ...(after.writes || []).map(item => {
+        const file = item.latest?.file, name = (file || item.pattern).split('/').pop();
+        return h('li', { class: 'bn-lin-row bn-lin-goes' },
+          h('span', { class: 'bn-lin-part' }, 'saved as a file'),
+          h('span', { class: 'bn-lin-arrow', 'aria-hidden': 'true' }, '→'),
+          h('span', { class: 'bn-lin-goes-to' }, h(file ? 'button' : 'span', { ...(file ? { type: 'button', data: { bins: 'assetOpen', file }, title: 'Read ' + file } : { title: item.pattern + ' (named while it runs)' }), class: 'bn-fl-chip bn-lin-chip k-file' }, flowIcon('file', 12), h('span', { class: 'bn-lin-name' }, name)),
+            file ? h('span', { class: 'bn-muted' }, ago(item.latest.at)) : undefined));
+      })];
+    const wrong = [...(after.retries || []).map(rule => h('li', {}, flowIcon('retry', 13), h('span', {}, retryPlain(rule)))), ...(after.guards || []).map(rule => h('li', {}, flowIcon('check', 13), h('span', {}, ...guardPlain(rule))))];
+    const answer = after.answer, last = answer?.last;
+    // "Text" says little: Markdown when its prompt asks for it.
+    const shaped = kind === 'text' && answer?.asked?.some(one => /markdown/i.test(one)) ? 'Markdown text' : what;
+    // What it is, in plain words: written by the AI CLI from the code and instructions (asked once),
+    // else the name the code gives it and the function's or the prompt's own words.
+    const meant = meaningFor(after.id);
+    const title = meant?.what || (answer?.name ? 'A ' + answer.name : undefined);
+    const cap = text => text.charAt(0).toUpperCase() + text.slice(1);
+    return [
+      h('div', { class: 'bn-lin-product k-' + kind + (answer || meant ? ' told' : '') },
+        h('div', { class: 'bn-lin-product-top' }, h('span', { class: 'bn-lin-product-icon' }, icon(OUT_ICON[kind], 20)),
+          h('div', { class: 'bn-lin-model-text' }, h('span', { class: 'bn-lin-step' }, 'Out'), h('b', {}, title ? cap(title) : shaped),
+            h('span', { class: 'bn-muted' }, (title ? shaped + (last?.keys?.length ? ' with ' + last.keys.slice(0, 4).join(', ') : '') + ' · ' : '') + 'what the model sends back'))),
+        meant ? h('p', { class: 'bn-lin-meaning' }, meant.meaning, h('span', { class: 'bn-pr-ai-mark', title: 'Written by your AI CLI from this call\'s code and instructions, not from an answer it gave', 'aria-label': ', written by AI' }, 'AI'))
+          : answer?.about ? h('p', { class: 'bn-lin-meaning' }, answer.about.text, h('span', { class: 'bn-muted bn-lin-from' }, answer.about.from === 'doc' ? ' · its docstring' : ' · its prompt'))
+          : undefined,
+        meaningsAsked.get(after.id)?.status === 'asking' && !meant ? h('p', { class: 'bn-muted bn-lin-meaning' }, 'Explaining it with your AI CLI…') : undefined,
+        // What its prompt asks it to send back, in the prompt's own words.
+        answer?.asked?.length ? h('div', { class: 'bn-lin-asked' }, h('span', { class: 'bn-fl-label' }, 'Its prompt asks for'), ...answer.asked.map(one => h('q', { class: 'bn-fl-quote' }, slotted(one)))) : undefined,
+        // The last real answer a run saved: its first lines; the whole of it a click away.
+        last ? h('button', { type: 'button', class: 'bn-lin-last', data: { bins: 'assetOpen', file: last.file }, title: 'Read the whole answer: ' + last.file },
+          h('span', { class: 'bn-fl-label' }, 'Its last answer · ' + ago(last.at) + ' · ' + wordsOf(last.words)),
+          h('div', { class: 'bn-md bn-lin-last-text' }, markdownNodes(last.sample.join('\n'), richH)),
+          h('span', { class: 'bn-link' }, 'Read the whole answer')) : undefined),
+      h('div', { class: 'bn-lin-down out', 'aria-hidden': 'true' }, '↓'),
+      h('div', { class: 'bn-lin-stage out' },
+        h('div', { class: 'bn-lin-stage-head' }, h('span', {}, 'Where it goes'),
+          h('span', { class: 'bn-muted bn-lin-head-note' }, used.length ? 'it becomes part of what ' + plural(used.length, 'other AI call') + ' ' + (used.length > 1 ? 'are' : 'is') + ' sent' : writesWord(after))),
+        h('ul', { class: 'bn-lin-rows bn-lin-goes-list' }, goes.length ? goes : h('li', { class: 'bn-lin-goes' }, h('span', { class: 'bn-muted' }, 'Back to the code that asked for it; no other AI call is sent it'))),
+        wrong.length ? h('div', { class: 'bn-lin-wrong' }, h('span', { class: 'bn-fl-label' }, 'If it goes wrong'), h('ul', {}, wrong)) : undefined)];
+  }
+  const writesWord = after => (after.writes?.length ? 'it is saved to a file' : '');
+  // The files written after an AI call and before the next one, anywhere later in the process
+  // (an image saved by the function that asked for it, one step up).
+  function writesAfter(steps, target) {
+    const flat = [];
+    const walk = list => { for (const step of list || []) { flat.push(step); if (step.kind === 'call') walk(step.steps); } };
+    walk(steps);
+    const from = flat.indexOf(target);
+    if (from < 0) return [];
+    const out = new Map();
+    for (const step of flat.slice(from + 1)) {
+      if (step.kind === 'ai') break;
+      if (step.kind === 'write') { const key = step.latest?.file || step.pattern; if (!out.has(key)) out.set(key, step); }
+    }
+    return [...out.values()].slice(0, 4);
+  }
+  // The parts a helper made in the last runs of this process's AI calls.
+  function madeBy(key, steps, out = []) {
+    for (const step of steps || []) {
+      if (step.kind === 'ai' && step.got) for (const block of step.got.blocks) if (block.by?.key === key && !out.some(one => gotName(one.block) === gotName(block))) out.push({ file: step.got.file, block });
+      if (step.kind === 'call') madeBy(key, step.steps, out);
+    }
+    return out;
+  }
+  // What a helper makes: its template, the gaps it fills marked; beside it, one it made last run.
+  function makesEl(step, made) {
+    const example = made[0];
+    return h('div', { class: 'bn-makes' },
+      h('div', { class: 'bn-makes-col' }, h('span', { class: 'bn-fl-kicker' }, 'Makes'), h('div', { class: 'bn-makes-page' }, slotted(step.makes))),
+      example ? h('div', { class: 'bn-makes-col' }, h('span', { class: 'bn-fl-kicker' }, made.length > 1 ? 'Last run · 1 of ' + made.length + ' it made' : 'Last run'),
+        h('button', { type: 'button', class: 'bn-makes-page real', data: { bins: 'assetOpen', file: example.file, line: example.block.line, end: example.block.end, label: gotName(example.block) }, title: 'Read it as it was sent' }, gotSample(example.block, 4)),
+        made.length > 1 ? h('div', { class: 'bn-fl-chips' }, made.slice(1, 12).map(one => h('button', { type: 'button', class: 'bn-fl-chip', data: { bins: 'assetOpen', file: one.file, line: one.block.line, end: one.block.end, label: gotName(one.block) }, title: wordsOf(one.block.words) }, one.block.name || tagWords(one.block.tag) || gotName(one.block))), made.length > 12 ? h('span', { class: 'bn-muted' }, '+' + (made.length - 12)) : undefined) : undefined) : undefined);
+  }
+  // Calls that only prepare things: one row of chips; a chip opens what it does in place.
+  function helpersEl(list, state, depth) {
+    const open = list.filter(one => state.open.has(one.id));
+    return h('li', { class: 'bn-fl-node k-helpers' }, h('span', { class: 'bn-fl-dot' }, flowIcon('helper')),
+      h('div', { class: 'bn-fl-body' },
+        h('div', { class: 'bn-fl-chips' }, h('span', { class: 'bn-fl-label' }, list.length > 1 ? 'Prepares with' : 'Then'), ...list.map(({ step, id }) => {
+          const words = step.what || state.story?.names?.[step.key];
+          const made = step.makes ? madeBy(step.key, state.result?.process?.steps).length : 0;
+          return h('button', { type: 'button', class: 'bn-fl-chip fn' + (state.open.has(id) ? ' on' : '') + (state.lit === id ? ' lit' : ''), data: { bins: 'processToggle', id, prid: id }, 'aria-expanded': String(state.open.has(id)), title: (words ? words + ' · ' : '') + (step.makes ? 'makes a piece of text' + (made ? ', ' + plural(made, 'part') + ' of the last prompts' : '') + ' · ' : '') + callWords(step.counts || {}) + (step.seen ? ' · shown above' : '') },
+            step.makes ? flowIcon('file', 12) : undefined, h('code', {}, step.symbol), made ? h('span', { class: 'bn-fl-mini made' }, '×' + made) : undefined, step.counts?.rules ? h('span', { class: 'bn-fl-mini rule' }, String(step.counts.rules)) : undefined);
+        })),
+        open.map(({ step, id }) => h('div', { class: 'bn-fl-helper' },
+          h('div', { class: 'bn-fl-helper-head' }, h('code', {}, step.symbol), step.what || state.story?.names?.[step.key] ? h('span', { class: 'bn-fl-sub' + (step.what ? '' : ' by-ai') }, step.what || state.story.names[step.key], step.what ? undefined : h('span', { class: 'bn-pr-ai-mark', 'aria-label': ', written by AI' }, 'AI')) : undefined,
+            h('button', { type: 'button', class: 'bn-link bn-fl-follow', data: { bins: 'processRoot', key: step.key }, title: 'Start from ' + step.symbol }, flowIcon('follow', 13), 'Start here')),
+          step.makes ? makesEl(step, madeBy(step.key, state.result?.process?.steps)) : undefined,
+          step.steps?.length ? flowList(step.steps, id, state, depth + 1) : step.makes ? undefined : h('div', { class: 'bn-muted' }, step.seen ? 'Shown above.' : 'Goes deeper: start here to follow it.')))));
+  }
+  // --- the flow at a glance (Flow): what happens, in the order of the code, one small node each:
+  // an AI call (its model, what it makes, from how many parts; ↻ when it retries), a decision with
+  // its branches, a check that stops it, a file it saves, a model; the calls they happen in as
+  // groups that fold. A node opens its full detail in place; helpers that only prepare are left out.
+  function aiExtras(steps) {
+    const ais = steps.filter(step => step.kind === 'ai'), owned = new Set(), extras = new Map();
+    ais.forEach((ai, at) => {
+      const next = ais[at + 1]?.line ?? Infinity, mine = { retry: [], checks: [], via: [] };
+      for (const step of steps) {
+        if (owned.has(step)) continue;
+        if (step.kind === 'call' && step.line === ai.line && !(step.counts?.ai || step.counts?.ml)) { mine.via.push(step); owned.add(step); }
+        else if (step.kind === 'rule' && step.rule === 'retry' && Math.abs(step.line - ai.line) <= 2) { mine.retry.push(step); owned.add(step); }
+        else if (step.kind === 'rule' && (step.rule === 'check' || step.rule === 'limit') && step.line > ai.line && step.line < next) { mine.checks.push(step); owned.add(step); }
+      }
+      extras.set(ai, mine);
+    });
+    return { extras, owned };
+  }
+  // A choice that only moves values around (sets x, returns y, calls z) is plumbing, not a turn in
+  // the flow: Flow counts it on its call; All details shows it.
+  const plumbing = step => step.kind === 'rule' && step.rule === 'choice' && (step.cases || []).every(one => /^(sets|returns|calls|appends?|adds?|keeps?|empty|nothing|none|null)\b/i.test(String(one.outcome).trim()) || /`|\(/.test(String(one.when)));
+  // "Runs one for each of parts at the same time": a mark on the call it runs, not a row of its own.
+  const eachOf = step => (step.kind === 'rule' && step.rule === 'parallel' ? /^Runs\s+(\S+)\s+for each of\s+(.+?)(\s+at the same time)?$/i.exec(step.text) : null);
+  function chartList(steps, parent, state) {
+    const { extras, owned } = aiExtras(steps);
     const items = [];
-    for (let index = 0; index < steps.length; index++) {
-      const step = steps[index];
-      if (step.kind === 'rule') {
-        let end = index;
-        while (end + 1 < steps.length && steps[end + 1].kind === 'rule') end++;
-        const run = steps.slice(index, end + 1), runId = parent + '#' + step.line;
-        const shown = run.length > 3 && !state.runs.has(runId) && !run.some(one => state.lit === parent + '|' + one.line) ? run.slice(0, 2) : run;
-        for (const one of shown) items.push(processStepEl(one, parent + '|' + one.line, state));
-        if (shown.length < run.length) items.push(h('li', { class: 'bn-pr-step k-more' }, h('span', {}), h('button', { type: 'button', class: 'bn-link', data: { bins: 'processRules', run: runId } }, plural(run.length - shown.length, 'more rule')), h('span', {})));
-        index = end;
+    let helpers = 0, small = 0;
+    const loops = new Map();
+    for (const step of steps) { const found = eachOf(step); if (found && steps.some(one => one.kind === 'call' && one.symbol === found[1])) { loops.set(found[1], { over: found[2], together: !!found[3] }); owned.add(step); } }
+    for (const step of steps) {
+      if (owned.has(step) || step.kind === 'read') continue;
+      const id = stepIdOf(parent, step);
+      if (step.kind === 'call') {
+        if (!(step.counts?.ai || step.counts?.ml)) { helpers++; continue; }
+        const loop = loops.get(step.symbol);
+        items.push(step.seen || !step.steps?.length ? chartNode('seen', step, id, state, undefined, loop) : chartGroup(step, id, state, loop));
         continue;
       }
-      items.push(processStepEl(step, step.kind === 'call' ? parent + '>' + step.key + '@' + step.line : parent + '|' + step.line, state));
+      if (step.kind === 'rule' && step.rule === 'retry') continue;
+      if (plumbing(step)) { small++; continue; }
+      const kind = step.kind !== 'rule' ? step.kind : step.rule === 'table' || step.rule === 'choice' ? 'decide' : step.rule === 'parallel' ? 'parallel' : 'check';
+      items.push(chartNode(kind, step, id, state, extras.get(step)));
     }
-    return h('ol', { class: 'bn-pr-list' }, items);
+    if (helpers && !items.length) items.push(h('li', { class: 'bn-ch-item k-quiet' }, h('span', { class: 'bn-muted' }, plural(helpers, 'helper') + ' that only prepare things')));
+    const list = h('ol', { class: 'bn-ch-list' }, items);
+    list.small = small;
+    return list;
+  }
+  const loopMark = loop => (loop ? h('span', { class: 'bn-ch-badge loop', title: 'It runs once for each of ' + loop.over + (loop.together ? ', all at the same time' : '') }, flowIcon('parallel', 11), 'for each of ' + clipText(loop.over, 24) + (loop.together ? ', at once' : '')) : undefined);
+  function chartGroup(step, id, state, loop) {
+    // A call that only holds another call (a runner around the one that works) shares its header.
+    const chain = [step];
+    let at = step, inner = id;
+    for (let guard = 0; guard < 4; guard++) {
+      const kids = (at.steps || []).filter(one => one.kind !== 'read' && !(one.kind === 'call' && !(one.counts?.ai || one.counts?.ml)) && !plumbing(one) && !eachOf(one));
+      const only = kids.length === 1 && kids[0].kind === 'call' && !kids[0].seen && kids[0].steps?.length ? kids[0] : undefined;
+      if (!only) break;
+      // Run once for each of something: the merged header says so.
+      const each = (at.steps || []).map(eachOf).find(found => found && found[1] === only.symbol);
+      if (each && !loop) loop = { over: each[2], together: !!each[3] };
+      inner = stepIdOf(inner, only);
+      chain.push(only);
+      at = only;
+    }
+    const last = chain.at(-1), shut = !!state.chartShut?.has(id), words = last.what || state.story?.names?.[last.key] || step.what;
+    const body = shut ? undefined : chartList(last.steps, inner, state);
+    return h('li', { class: 'bn-ch-item k-group', data: { prid: id } },
+      h('div', { class: 'bn-ch-group' + (shut ? ' shut' : '') },
+        h('button', { type: 'button', class: 'bn-ch-group-head', data: { bins: 'chartShut', id }, 'aria-expanded': String(!shut), title: (shut ? 'Open ' : 'Fold ') + chain.map(one => one.symbol).join(' › ') },
+          h('span', { class: 'bn-ch-fold', 'aria-hidden': 'true' }, flowIcon('more', 12)),
+          ...chain.flatMap((one, index) => [index ? h('span', { class: 'bn-muted', 'aria-hidden': 'true' }, '›') : undefined, h('code', { class: index < chain.length - 1 ? 'bn-muted' : '' }, one.symbol)]),
+          words ? h('span', { class: 'bn-ch-what' }, clipText(words, 80)) : undefined, loopMark(loop),
+          step.counts?.ai ? h('span', { class: 'bn-fl-mini ai' }, 'AI ' + step.counts.ai) : undefined,
+          body?.small ? h('span', { class: 'bn-muted bn-ch-small', title: 'Choices that only move values around: see All details' }, '+' + plural(body.small, 'small choice')) : undefined),
+        body));
+  }
+  function chartNode(kind, step, id, state, extras, loop) {
+    const open = state.flowOpen === id;
+    const label = [];
+    let icon_ = kind;
+    if (kind === 'ai') {
+      const model = step.models?.[0], name = step.answer?.name, parts = step.got?.blocks?.length || step.lineage?.rows?.length;
+      label.push(h('b', { class: 'bn-ch-model' }, model ? modelName(model.value) : 'a model'),
+        h('span', { class: 'bn-ch-makes' }, ' makes ', h('b', {}, name ? (/s$/.test(name) && !/ss$/.test(name) ? name : (/^[aeiou]/i.test(name) ? 'an ' : 'a ') + name) : step.output === 'image' ? 'a picture' : step.json ? 'JSON' : 'text')),
+        parts ? h('span', { class: 'bn-muted' }, ' · from ' + plural(parts, 'part')) : undefined,
+        extras?.retry?.length ? h('span', { class: 'bn-ch-badge', title: extras.retry.map(rule => rule.text).join('\n') }, flowIcon('retry', 11), 'retries') : undefined,
+        extras?.checks?.length ? h('span', { class: 'bn-ch-badge', title: extras.checks.map(rule => rule.text).join('\n') }, flowIcon('check', 11), plural(extras.checks.length, 'check')) : undefined);
+    } else if (kind === 'decide') {
+      const head = step.cases?.length && step.text.includes(': ') ? step.text.slice(0, step.text.indexOf(': ')) : step.text;
+      label.push(h('span', {}, clipText(head, 70)));
+      if (step.cases?.length) label.push(h('span', { class: 'bn-ch-fork' }, step.cases.slice(0, 3).map(one => h('span', { class: 'bn-ch-branch' }, clipText(one.when, 18), ' → ', clipText(String(one.outcome).replace(/["'`]/g, ''), 22))), step.cases.length > 3 ? h('span', { class: 'bn-muted' }, '+' + (step.cases.length - 3)) : undefined));
+    } else if (kind === 'check') label.push(h('span', {}, ...guardPlain(step)));
+    else if (kind === 'parallel') { icon_ = 'parallel'; label.push(h('span', {}, clipText(step.text, 90))); }
+    else if (kind === 'write') { icon_ = 'file'; label.push(h('span', {}, 'saves ', h('b', {}, (step.latest?.file || step.pattern).split('/').pop()))); }
+    else if (kind === 'ml') label.push(h('span', {}, clipText(step.text, 90)));
+    else if (kind === 'seen') { icon_ = 'follow'; label.push(h('code', {}, step.symbol), loopMark(loop), h('span', { class: 'bn-muted' }, ' · shown above')); }
+    const iconName = { ai: 'ai', decide: 'decide', check: 'check', parallel: 'parallel', file: 'file', ml: 'ml', follow: 'follow' }[icon_] || 'helper';
+    return h('li', { class: 'bn-ch-item k-' + kind + (open ? ' open' : ''), data: { prid: id } },
+      h('button', { type: 'button', class: 'bn-ch-node k-' + kind + (state.lit === id ? ' lit' : ''), data: { bins: kind === 'seen' ? 'processKey' : 'flowPick', id, key: step.key || '' }, 'aria-expanded': kind === 'seen' ? undefined : String(open), title: (step.does || step.what || step.text || '') + (kind === 'seen' ? '' : ' · ' + (open ? 'fold' : 'open') + ' its detail') },
+        h('span', { class: 'bn-ch-icon' }, flowIcon(iconName, 14)), h('span', { class: 'bn-ch-label' }, ...label),
+        h('span', { class: 'bn-ch-line' }, String(step.line || ''))),
+      open ? h('div', { class: 'bn-ch-detail' }, kind === 'decide' ? h('ol', { class: 'bn-fl-list' }, decisionEl(step, id, state, state.prompts))
+        : kind === 'ai' || kind === 'ml' || kind === 'check' || kind === 'parallel' ? h('ol', { class: 'bn-fl-list' }, flowNodeEl(step, id, state, 1, extras))
+        : h('p', { class: 'bn-muted' }, jumpButton(step.file, step.line, '', 'Open its line in the code', { class: 'bn-link' }))) : undefined);
+  }
+  function flowList(steps, parent, state, depth) {
+    const items = [], helpers = [];
+    // Rules that belong to an AI call: retries on its line, checks after it and before the next.
+    const ais = steps.filter(step => step.kind === 'ai'), owned = new Set(), extras = new Map();
+    ais.forEach((ai, at) => {
+      const next = ais[at + 1]?.line ?? Infinity, mine = { retry: [], checks: [], via: [] };
+      for (const step of steps) {
+        if (owned.has(step)) continue;
+        // The helper it asks through (on its line) and the retries there join the card.
+        if (step.kind === 'call' && step.line === ai.line && !(step.counts?.ai || step.counts?.ml)) { mine.via.push(step); owned.add(step); }
+        else if (step.kind === 'rule' && step.rule === 'retry' && Math.abs(step.line - ai.line) <= 2) { mine.retry.push(step); owned.add(step); }
+        else if (step.kind === 'rule' && (step.rule === 'check' || step.rule === 'limit') && step.line > ai.line && step.line < next) { mine.checks.push(step); owned.add(step); }
+      }
+      extras.set(ai, mine);
+    });
+    const flush = () => { if (helpers.length) items.push(helpersEl(helpers.splice(0), state, depth)); };
+    // Work run at the same time says so first: it is how the rest runs.
+    const ordered = [...steps.filter(step => step.kind === 'rule' && step.rule === 'parallel'), ...steps.filter(step => !(step.kind === 'rule' && step.rule === 'parallel'))];
+    for (const step of ordered) {
+      if (step.kind === 'read' || step.kind === 'write' || owned.has(step)) continue;
+      const id = stepIdOf(parent, step);
+      if (step.kind === 'call' && !(step.counts?.ai || step.counts?.ml)) { helpers.push({ step, id }); continue; }
+      flush();
+      items.push(flowNodeEl(step, id, state, depth, extras.get(step)));
+    }
+    flush();
+    return h('ol', { class: 'bn-fl-list' }, items);
+  }
+  function flowNodeEl(step, id, state, depth, extras) {
+    const prompts = state.prompts;
+    if (step.kind === 'ai') return aiNodeEl(step, id, state, extras);
+    if (step.kind === 'ml') return h('li', nodeAttrs('ml', id, state), h('span', { class: 'bn-fl-dot' }, flowIcon('ml')), h('div', { class: 'bn-fl-body' }, h('button', { type: 'button', class: 'bn-link bn-fl-title', data: { bins: 'logicMl', id: step.id } }, step.text)), lineEl(step));
+    if (step.kind === 'rule') {
+      if (step.rule === 'table' || step.rule === 'choice') return decisionEl(step, id, state, prompts);
+      const kind = step.rule === 'parallel' ? 'parallel' : step.rule === 'retry' ? 'retry' : step.rule === 'limit' ? 'limit' : 'check';
+      return h('li', nodeAttrs(kind, id, state), h('span', { class: 'bn-fl-dot' }, flowIcon(kind)), h('div', { class: 'bn-fl-body' }, h('div', { class: 'bn-fl-title' }, ...guardWords(step))), lineEl(step));
+    }
+    // A call on the way to an AI call or a model: a lane with what happens inside it.
+    const words = step.what || state.story?.names?.[step.key];
+    const shut = state.shut.has(id) || !step.steps;
+    return h('li', nodeAttrs('lane', id, state, shut ? ' shut' : ''),
+      h('div', { class: 'bn-fl-lane-head' },
+        step.steps ? h('button', { type: 'button', class: 'bn-fl-fold', data: { bins: 'processShut', id }, 'aria-expanded': String(!shut), 'aria-label': (shut ? 'Open ' : 'Close ') + step.symbol }, flowIcon('more', 14)) : undefined,
+        h('code', {}, step.symbol), words ? h('span', { class: 'bn-fl-lane-what' + (step.what ? '' : ' by-ai') }, words, step.what ? undefined : h('span', { class: 'bn-pr-ai-mark', 'aria-label': ', written by AI' }, 'AI')) : undefined,
+        step.counts?.ai ? h('span', { class: 'bn-fl-mini ai' }, 'AI ' + step.counts.ai) : undefined,
+        step.seen ? h('span', { class: 'bn-muted' }, 'shown above') : undefined,
+        h('button', { type: 'button', class: 'bn-link bn-fl-follow', data: { bins: 'processRoot', key: step.key }, title: 'Start from ' + step.symbol }, flowIcon('follow', 13), step.more ? 'Goes deeper: start here' : 'Start here'),
+        lineEl(step)),
+      shut ? undefined : flowList(step.steps, id, state, depth + 1));
   }
   function processNodes(close) {
     const state = ui.ai.process, result = state.result, it = result?.process;
     const bar = h('div', { class: 'bn-ai-cardbar' }, h('button', { type: 'button', class: 'bn-link bn-ai-back', data: { bins: 'aiBack' } }, backWords()), close);
-    if (!result) return [bar, h('h3', { id: 'bn-ai-heading', tabindex: '-1', class: 'bn-pr-loading' }, 'Whole process'), h('p', { class: 'bn-muted', role: 'status' }, 'Following it through the code…')];
-    if (result.missing) return [bar, h('h3', { id: 'bn-ai-heading', tabindex: '-1' }, 'Whole process'), h('p', { class: 'bn-muted', role: 'status' }, 'Yamori found no AI calls, models or rules to follow from here.')];
+    if (!result) return [bar, h('h3', { id: 'bn-ai-heading', tabindex: '-1', class: 'bn-pr-loading' }, 'How it works'), h('p', { class: 'bn-muted', role: 'status' }, 'Following it through the code…')];
+    if (result.missing) return [bar, h('h3', { id: 'bn-ai-heading', tabindex: '-1' }, 'How it works'), h('p', { class: 'bn-muted', role: 'status' }, 'Yamori found no AI calls, models or rules to follow from here.')];
+    state.prompts = flowPrompts(it.steps);
     const keys = it.part ? ['job:' + it.part, ...(it.stage ? ['stage:' + it.stage] : [])] : [];
     const counts = it.counts || {};
-    const head = h('div', { class: 'bn-asset-head' },
-      h('div', { class: 'bn-asset-title' }, h('span', { class: 'bn-kicker' }, 'Whole process · from the code, no AI'), h('h3', { id: 'bn-ai-heading', tabindex: '-1' }, it.what || it.symbol),
+    const head = h('div', { class: 'bn-asset-head bn-fl-head' },
+      h('div', { class: 'bn-asset-title' }, h('span', { class: 'bn-kicker' }, 'How it works'), h('h3', { id: 'bn-ai-heading', tabindex: '-1' }, it.what || it.symbol),
         h('div', { class: 'bn-muted bn-ai-where' }, (it.partName || '') + (it.stageName ? ' › ' + it.stageName : '') + (it.partName ? ' · ' : ''), jumpButton(it.file, it.line, it.end, it.symbol, { class: 'bn-link', title: it.file + ':' + it.line }))),
       keys.length ? h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'flowGo', path: JSON.stringify(keys) } }, 'Show on the map') : undefined);
-    const sum = h('div', { class: 'bn-pr-sum' }, counts.ai ? h('span', { class: 'bn-lg-pill ai' }, plural(counts.ai, 'AI call') + (counts.models?.length ? ': ' + counts.models.join(', ') : '')) : undefined,
-      counts.ml ? h('span', { class: 'bn-lg-pill ml' }, plural(counts.ml, 'ML model')) : undefined, counts.rules ? h('span', { class: 'bn-lg-pill rule' }, plural(counts.rules, 'rule')) : undefined,
-      h('button', { type: 'button', class: 'bn-link', data: { bins: 'processAll', on: '1' } }, 'Open all'), h('button', { type: 'button', class: 'bn-link', data: { bins: 'processAll', on: '' } }, 'Close all'));
-    // In short: the AI CLI's account, each sentence with marks that show the steps it comes from.
-    const byId = new Map();
-    const index = (steps, parent) => { for (const step of steps || []) { const id = step.kind === 'call' ? parent + '>' + step.key + '@' + step.line : parent + '|' + step.line; byId.set(id, step); if (step.kind === 'call') index(step.steps, id); } };
-    index(it.steps, '');
-    const citeWord = step => step.kind === 'call' ? step.symbol : step.kind === 'ai' ? 'AI' : step.kind === 'ml' ? 'ML' : step.kind === 'rule' ? RULE_WORDS[step.rule] || 'rule' : (step.pattern || '').split('/').pop();
+    // The account: its first sentence leads; the rest, each pointing at its steps, on request.
+    const sentences = state.story?.story || [];
     const storyWords = { asking: 'Writing a short account with your AI CLI…', failed: 'No account: your AI CLI did not answer.', untrusted: 'Accounts are written by your AI CLI only in a trusted folder.' };
-    const story = state.story?.story?.length ? h('section', { class: 'bn-ai-sec bn-flow-story bn-pr-story', 'aria-label': 'In short' }, h('div', { class: 'bn-kicker' }, 'In short ', h('span', { class: 'bn-tag bn-flow-tag' }, 'written by AI')),
-      h('ul', { class: 'bn-ai-points' }, state.story.story.map(sentence => h('li', {}, sentence.text, ' ', ...sentence.ids.filter(one => byId.has(one)).slice(0, 4).map(one => h('button', { type: 'button', class: 'bn-flow-cite bn-pr-cite', data: { bins: 'processCite', id: one }, title: 'Show this step' }, citeWord(byId.get(one))))))))
+    const cite = one => h('button', { type: 'button', class: 'bn-flow-cite bn-pr-cite', data: { bins: 'processCite', id: one }, title: 'Show this step' }, 'show');
+    const story = sentences.length ? h('section', { class: 'bn-fl-story', 'aria-label': 'In short' },
+      h('p', { class: 'bn-fl-lead' }, sentences[0].text, ' ', sentences[0].ids[0] ? cite(sentences[0].ids[0]) : undefined, h('span', { class: 'bn-tag bn-flow-tag' }, 'written by AI'),
+        state.storyStale ? h('span', { class: 'bn-muted bn-fl-stale' }, ' · written before the last change') : undefined),
+      sentences.length > 1 ? h('button', { type: 'button', class: 'bn-link bn-fl-more', data: { bins: 'processStoryMore' }, 'aria-expanded': String(!!state.storyOpen) }, state.storyOpen ? 'Less' : 'The rest in ' + plural(sentences.length - 1, 'sentence')) : undefined,
+      state.storyOpen ? h('ol', { class: 'bn-fl-story-rest' }, sentences.slice(1).map(one => h('li', {}, one.text, ' ', one.ids[0] ? cite(one.ids[0]) : undefined))) : undefined)
       : storyWords[state.storyStatus] ? h('p', { class: 'bn-muted bn-flow-story-wait', role: 'status' }, storyWords[state.storyStatus]) : undefined;
+    const stats = h('div', { class: 'bn-pr-sum' }, counts.ai ? h('span', { class: 'bn-lg-pill ai' }, flowIcon('ai', 12), plural(counts.ai, 'AI call')) : undefined,
+      counts.ml ? h('span', { class: 'bn-lg-pill ml' }, plural(counts.ml, 'ML model')) : undefined, counts.rules ? h('span', { class: 'bn-lg-pill rule' }, flowIcon('decide', 12), plural(counts.rules, 'rule')) : undefined);
     const callers = it.callers || [];
-    const starts = callers.length || it.programs?.length ? h('section', { class: 'bn-ai-sec bn-pr-starts' }, h('div', { class: 'bn-kicker' }, 'Starts from'),
-      it.programs?.length ? h('div', {}, ...it.programs.flatMap((item, at) => [at ? '; ' : '', h('b', {}, item.partName), ': ', jumpButton(item.file, item.line, '', item.label, { class: 'bn-link', title: item.file + ':' + item.line })])) : undefined,
-      callers.length ? h('div', { class: 'bn-pr-chain' }, 'Called by ', ...callers.flatMap((item, at) => [at ? (item.depth > callers[at - 1].depth ? ' ← ' : ', ') : '', h('button', { type: 'button', class: 'bn-link', data: { bins: 'processRoot', key: item.key }, title: (item.what ? item.what + ' · ' : '') + 'start the process from ' + item.symbol }, item.symbol)])) : undefined) : undefined;
-    const body = it.steps.length ? h('section', { class: 'bn-ai-sec' }, h('div', { class: 'bn-kicker' }, 'Step by step'), processListEl(it.steps, '', state),
-      it.cut ? h('p', { class: 'bn-muted' }, 'Shortened: it goes on. Start from a call (⤢) to follow it further.') : undefined)
-      : h('p', { class: 'bn-muted' }, 'Nothing to follow inside it.');
-    return [bar, head, sum, story, starts, body];
+    const starts = callers.length || it.programs?.length ? h('div', { class: 'bn-fl-row bn-fl-starts' }, h('span', { class: 'bn-fl-row-icon' }, flowIcon('start')), h('span', { class: 'bn-fl-label' }, 'Starts from'),
+      // One chip per program, with everything it does to start this in its title.
+      ...[...(it.programs || []).reduce((all, item) => all.set(item.partName, [...(all.get(item.partName) || []), item]), new Map()).values()].map(group => jumpButton(group[0].file, group[0].line, '', group[0].partName, { class: 'bn-fl-chip app', title: group.map(item => item.partName + ': ' + item.label).join('\n') })),
+      ...callers.filter(item => item.depth === 1).map(item => h('button', { type: 'button', class: 'bn-fl-chip fn', data: { bins: 'processRoot', key: item.key }, title: (item.what ? item.what + ' · ' : '') + 'start from ' + item.symbol }, h('code', {}, item.symbol)))) : undefined;
+    const reads = flowFiles(it.steps, 'read'), writes = flowFiles(it.steps, 'write');
+    const uses = reads.length ? h('div', { class: 'bn-fl-row' }, h('span', { class: 'bn-fl-row-icon' }, flowIcon('file')), h('span', { class: 'bn-fl-label' }, 'Uses'), h('div', { class: 'bn-fl-docs' }, reads.slice(0, 8).map(docEl))) : undefined;
+    const leaves = writes.length ? h('div', { class: 'bn-fl-row bn-fl-leaves' }, h('span', { class: 'bn-fl-row-icon' }, flowIcon('file')), h('span', { class: 'bn-fl-label' }, 'Leaves'), h('div', { class: 'bn-fl-docs' }, writes.slice(0, 8).map(docEl))) : undefined;
+    // The flow at a glance first; every detail of every step a switch away.
+    // The view picked last time stays (someone who reads every detail keeps reading them).
+    const detailed = ui.ai.view === 'all';
+    const views = it.steps.length ? h('div', { class: 'bn-ch-views', role: 'group', 'aria-label': 'How to show it' },
+      h('button', { type: 'button', class: 'bn-ch-view' + (detailed ? '' : ' on'), data: { bins: 'flowView', view: 'flow' }, 'aria-pressed': String(!detailed) }, 'Flow'),
+      h('button', { type: 'button', class: 'bn-ch-view' + (detailed ? ' on' : ''), data: { bins: 'flowView', view: 'all' }, 'aria-pressed': String(detailed) }, 'All details')) : undefined;
+    const body = !it.steps.length ? h('p', { class: 'bn-muted' }, 'Nothing to follow inside it.')
+      : detailed ? h('section', { class: 'bn-fl', 'aria-label': 'Step by step' }, flowList(it.steps, '', state, 1),
+        it.cut ? h('p', { class: 'bn-muted' }, 'Shortened here: it goes on. Start from a step to follow it further.') : undefined)
+      : h('section', { class: 'bn-ch', 'aria-label': 'The flow, in order' }, chartList(it.steps, '', state),
+        it.cut ? h('p', { class: 'bn-muted' }, 'Shortened here: it goes on. Start from a step to follow it further.') : undefined);
+    return [bar, head, story, stats, starts, uses, views, body, leaves];
   }
   // --- a card: what one AI call is told, or how one model is made (map/aiCall, map/mlModel).
   function openAiCard(kind, id) {
@@ -2190,7 +3084,7 @@ function createBinsView(env) {
         section('Asked', it.lines.used, item => h('li', { class: 'bn-ai-code' }, jumpButton(item.file, item.line, '', item.file.split('/').pop() + ':' + item.line, { class: 'bn-link' }), h('code', {}, item.code), item.next ? h('div', { class: 'bn-muted' }, 'Its answer is used: ', h('code', {}, item.next.code)) : undefined))].filter(Boolean);
     }
     const tag = h('span', { class: 'bn-tag bn-flow-tag' }, it.output === 'image' ? 'AI · picture' : it.json ? 'AI · JSON' : 'AI');
-    const whole = data.logic ? h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'processOpen', id: it.id }, title: 'Everything around this call in the order it runs: what starts it, its prompt, its rules, what it writes' }, 'Whole process') : undefined;
+    const whole = data.logic ? h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'processOpen', id: it.id }, title: 'Everything around this call in the order it runs, as a picture: what starts it, its prompt, its rules, what it writes' }, flowIcon('start', 12), 'See how it works') : undefined;
     const head = h('div', { class: 'bn-asset-head' }, h('div', { class: 'bn-asset-title' }, h('span', { class: 'bn-kicker' }, 'AI call ', tag), h('h3', { id: 'bn-ai-heading', tabindex: '-1' }, it.does || it.symbol), where), h('div', { class: 'bn-pr-actions' }, whole, showOnMap));
     const model = it.models.length ? h('div', { class: 'bn-flow-model' }, 'Model: ', ...it.models.slice(0, 2).flatMap((one, at) => [at ? ', ' : '', h('b', {}, one.value), ' (set by ', jumpButton(one.file, one.line, '', one.key, { class: 'bn-link', title: one.file + ':' + one.line }), ')']), it.likely ? h('span', { class: 'bn-muted', title: 'Matched by the names of the function and the setting, not read from the code' }, ' · likely') : undefined) : h('div', { class: 'bn-muted bn-flow-model' }, 'Model chosen at run time');
     const direct = it.callers.filter(item => item.depth === 1), further = it.callers.filter(item => item.depth === 2);
@@ -2220,7 +3114,8 @@ function createBinsView(env) {
         foldedText('s' + index, copy.text, 20),
         copy.reply ? h('details', { class: 'bn-ai-reply' }, h('summary', {}, 'Its reply'), h('div', { class: 'bn-ai-text' }, copy.reply.text.slice(0, 20000))) : undefined)))
       : it.savedPatterns.length ? h('section', { class: 'bn-ai-sec' }, h('div', { class: 'bn-kicker' }, 'Latest saved copy'), h('p', { class: 'bn-muted' }, 'Its program saves ' + it.savedPatterns.join(', ') + ', but none is in the project yet.')) : undefined;
-    return [h('div', { class: 'bn-ai-cardbar' }, back, close), head, model, summary, callers, told, pasted, saved].filter(Boolean);
+    const got = it.got || it.lineage?.rows.length ? h('section', { class: 'bn-ai-sec' }, lineageEl(it.lineage, it.models, false, { id: it.id, output: it.output, json: it.json, usedBy: it.usedBy, answer: it.answer }, it.got, 'card:' + it.id)) : it.traced ? h('section', { class: 'bn-ai-sec' }, tracedEl(it.traced, false)) : undefined;
+    return [h('div', { class: 'bn-ai-cardbar' }, back, close), head, model, summary, callers, got, told, pasted, saved].filter(Boolean);
   }
   // The rows, by part: AI calls first, then models; the filter and a part or stage narrow them.
   function drawAiList() {
@@ -2241,7 +3136,8 @@ function createBinsView(env) {
         h('button', { type: 'button', class: 'bn-ai-name', data: { bins: 'aiGo', kind: 'ai', id: entry.id, path: goKeys(entry) }, title: 'What it is told, and where it is' }, entry.does || entry.symbol)),
       h('div', { class: 'bn-muted bn-ai-where' }, entry.stageName ? entry.stageName + ' · ' : h('span', { title: 'No step on the map holds this function yet' }, 'Not on the map · '), jumpButton(entry.file, entry.line, '', entry.symbol || entry.file.split('/').pop(), { class: 'bn-link', title: entry.file + ':' + entry.line })),
       modelLine(entry),
-      entry.prompts.length ? h('div', { class: 'bn-flow-model' }, 'Told by ', ...entry.prompts.slice(0, 3).flatMap((file, at) => [at ? ', ' : '', fileChip(file)]), entry.prompts.length > 3 ? ' +' + (entry.prompts.length - 3) : '') : entry.pieces ? h('div', { class: 'bn-muted bn-flow-model' }, 'Told by text written in the code') : undefined);
+      entry.prompts.length ? h('div', { class: 'bn-flow-model' }, 'Told by ', ...entry.prompts.slice(0, 3).flatMap((file, at) => [at ? ', ' : '', fileChip(file)]), entry.prompts.length > 3 ? ' +' + (entry.prompts.length - 3) : '') : entry.pieces ? h('div', { class: 'bn-muted bn-flow-model' }, 'Told by text written in the code') : undefined,
+      data.logic ? h('button', { type: 'button', class: 'bn-btn sm bn-fl-how', data: { bins: 'processOpen', id: entry.id }, title: 'The whole process around this call, as a picture' }, flowIcon('start', 12), 'See how it works') : undefined);
     const where = (file, line, label) => jumpButton(file, line, '', label || file.split('/').pop() + ':' + line, { class: 'bn-link', title: file + ':' + line });
     const mlRow = entry => {
       const reads = entry.weights.filter(item => item.mode === 'read'), writes = entry.weights.filter(item => item.mode === 'write');
@@ -2318,15 +3214,25 @@ function createBinsView(env) {
   // and says how many rules (choices, tables, limits, checks, retries) its code holds.
   function aiBadge(item) {
     const counts = countsOf(item), logic = logicOf(item), marks = [];
+    // A step that only hands the work on (a tool or a command around a step of another stage) has no
+    // AI or rules of its own: one quiet mark says where they are, not counts it seems to hold.
+    const passed = item.kind === 'step' && item.handsTo && logic?.own && !logic.own.ai && !logic.own.ml;
+    if (passed && (logic.ai || logic.ml || logic.rules)) {
+      const words = 'No AI of its own: it hands the work to ' + item.handsTo.symbol + (logic.ai ? ', which reaches ' + plural(logic.ai, 'AI call') : '');
+      return [h('button', { type: 'button', class: 'bn-badge ai passed', data: { bins: 'handsTo', part: item.handsTo.part, stage: item.handsTo.stage, ref: item.handsTo.ref }, title: words, 'aria-label': words }, '→ ' + (logic.ai ? 'AI ' + logic.ai : logic.ml ? 'ML ' + logic.ml : plural(logic.rules, 'rule')))];
+    }
     if (counts.ai || counts.ml) {
       const models = counts.ai && logic?.models?.length ? ' (' + logic.models.join(', ') + ')' : '';
       const words = [counts.ai ? plural(counts.ai, 'AI call') + models : '', counts.ml ? plural(counts.ml, 'model') : ''].filter(Boolean).join(', ') + (logic ? ' in its code or what it calls' : '');
       const scope = scopeOfItem(item);
-      marks.push(h('button', { type: 'button', class: 'bn-badge ai', data: scope ? { bins: 'aiFor', part: scope.part, stage: scope.stage || '', step: scope.step || '', name: item.kind === 'step' ? item.title : '' } : { bins: 'aiPanel' }, title: words + ': list them', 'aria-label': words + ': list them' },
+      // A step's mark shows how it works; a part's or a stage's lists what it holds.
+      const how = item.kind === 'step' && item.file && data.logic;
+      marks.push(h('button', { type: 'button', class: 'bn-badge ai', data: how ? { bins: 'processOpen', file: item.file, symbol: item.symbol, line: item.lines?.[0] || '' } : scope ? { bins: 'aiFor', part: scope.part, stage: scope.stage || '', step: scope.step || '', name: item.kind === 'step' ? item.title : '' } : { bins: 'aiPanel' },
+        title: words + (how ? ': see how it works' : ': list them'), 'aria-label': words + (how ? ': see how it works' : ': list them') },
         [counts.ai ? 'AI ' + counts.ai : '', counts.ml ? 'ML ' + counts.ml : ''].filter(Boolean).join(' · ')));
     }
     const rules = logic?.rules || 0;
-    if (rules && (!ui.ai.open || ui.rulesLit)) marks.push(h('span', { class: 'bn-badge rules' + (ui.rulesLit ? ' lit' : ''), title: plural(rules, 'rule') + ' in its code and what it calls: choices, lookup tables, limits, checks, retries, runs at the same time. Found in the code, no AI.' }, plural(rules, 'rule')));
+    if (rules && (!ui.ai.open || ui.rulesLit)) marks.push(h('span', { class: 'bn-badge rules' + (ui.rulesLit ? ' lit' : ''), title: plural(rules, 'rule') + ' in its code and what it calls: choices, lookup tables, limits, checks, retries, runs at the same time. Found in the code, no AI.' }, icon(FLOW_ICON.decide, 9), String(rules), h('span', { class: 'bn-badge-word' }, rules === 1 ? ' rule' : ' rules')));
     return marks.length ? marks : undefined;
   }
   // Search: every AI call and model whose words fit, by its plain words, model or prompt.
@@ -2339,12 +3245,41 @@ function createBinsView(env) {
     return [...index.ai.filter(entry => aiFits(entry, words)).map(entry => ({ kind: 'ai', title: entry.does || entry.symbol, where: entry.partName + (entry.stageName ? ' › ' + entry.stageName : '') + (entry.models[0] ? ' · ' + entry.models[0].value : ''), keys: keysOf(entry), id: entry.id })),
       ...index.ml.filter(entry => aiFits(entry, words)).map(entry => ({ kind: 'ml', title: entry.name, where: entry.partName + ' · ' + entry.framework, keys: keysOf(entry), id: entry.id }))].slice(0, 8);
   }
+  // Markdown with a prompt's own marks: ⟨gaps⟩ filled when it is sent, and <tags> around its parts.
+  const PROSE_MARK = /(⟨[^⟩]{1,40}⟩|<\/?[A-Za-z_][\w.-]*(?:\s[^<>\n]{0,60})?>|\{[A-Za-z_]\w{0,30}\})/;
+  // A short line ending in a colon ("Layout:", "What it explains:") is a prompt's own heading.
+  // While a prompt is drawn: what fills each of its gaps, by the gap's name.
+  let proseFills;
+  const gapEl = piece => { const name = piece.replace(/^[⟨{]|[⟩}]$/g, ''), fill = proseFills?.[name]; return h('span', { class: 'bn-ai-slot' + (fill ? ' filled' : ''), title: fill ? name + ' ← ' + fill : 'Filled in when it is sent' }, name); };
+  const marked = text => text.split(PROSE_MARK).map((piece, index) => (index % 2 ? (piece.startsWith('<') ? h('span', { class: 'bn-md-tag' }, piece) : gapEl(piece)) : piece)).filter(piece => piece !== '');
+  // Above a template: each gap it has, and what fills it.
+  function fillsEl(prose) {
+    const named = [...new Set([...String(prose.text).matchAll(/⟨([^⟩]{1,40})⟩|\{([A-Za-z_]\w{0,30})\}/g)].map(found => found[1] || found[2]))].filter(name => prose.fills[name]);
+    if (!named.length) return undefined;
+    return h('div', { class: 'bn-lin-fills' }, h('span', { class: 'bn-fl-label' }, 'What fills its gaps'),
+      h('ul', {}, named.map(name => h('li', {}, h('span', { class: 'bn-ai-slot filled' }, name), h('span', { class: 'bn-lin-arrow', 'aria-hidden': 'true' }, '←'), h('span', {}, prose.fills[name])))));
+  }
+  function richH(tag, attrs, ...kids) {
+    if (tag === 'p' && kids.length === 1 && typeof kids[0] === 'string' && /^[^.!?\n]{2,60}:$/.test(kids[0].trim())) return h('p', { ...attrs, class: (attrs?.class || '') + ' bn-md-label' }, kids[0]);
+    if (tag === 'code' || tag === 'pre') return h(tag, attrs, ...kids);
+    return h(tag, attrs, ...kids.flatMap(kid => (typeof kid === 'string' ? marked(kid) : [kid])));
+  }
   // --- the reader: one project file in the docked panel. Markdown reads as Markdown; other
   // text shows with line numbers. Opening another file replaces it; Escape closes it.
-  function openAsset(file) {
+  function openAsset(file, range) {
     if (!file) return;
-    ui.asset = { file, req: ++seq };
+    ui.asset = { file, req: ++seq, ...(range?.line > 0 ? { range } : {}) };
     send('map/asset', { req: ui.asset.req, file });
+    drawAsset();
+    assetPanel.querySelector?.('#bn-asset-heading')?.focus?.({ preventScroll: true });
+  }
+  // A text to read that is not a file of its own: a prompt kept in code (read as the text it makes,
+  // its gaps marked), or a file the code reads that the project doesn't have yet.
+  function openProse(item) {
+    const text = item.kind === 'missing'
+      ? '**There is no such file in the project yet.**\n\nThe code reads `' + item.pattern + '`' + (item.via ? ' (through `' + item.via + '`)' : '') + ', so this part of the prompt is empty until someone writes that file.'
+      : item.text;
+    ui.asset = { file: item.file, req: ++seq, prose: { ...item, text }, result: { status: 'found', text } };
     drawAsset();
     assetPanel.querySelector?.('#bn-asset-heading')?.focus?.({ preventScroll: true });
   }
@@ -2363,8 +3298,25 @@ function createBinsView(env) {
     if (!asset) { assetPanel.replaceChildren(); return; }
     const result = asset.result, name = asset.file.split('/').pop(), ext = (name.split('.').pop() || '').toLowerCase();
     const close = h('button', { type: 'button', class: 'bn-btn sm bn-close', data: { bins: 'assetClose' }, 'aria-label': 'Close the file', title: 'Close (Esc)' }, '×');
+    const prose = asset.prose;
+    if (prose) {
+      proseFills = prose.fills;
+      const where = prose.file.split('/').pop() + ':' + prose.line;
+      assetPanel.replaceChildren(
+        h('div', { class: 'bn-asset-head' },
+          h('div', { class: 'bn-asset-title' }, h('span', { class: 'bn-kicker' }, prose.kind === 'missing' ? 'A file it reads' : 'Prompt written in the code'), h('h3', { id: 'bn-asset-heading', tabindex: '-1' }, prose.title),
+            h('div', { class: 'bn-fc-path' }, prose.kind === 'missing' ? prose.pattern : 'In ' + prose.file + (prose.end > prose.line ? ', lines ' + prose.line + '–' + prose.end : ', line ' + prose.line)),
+            jumpButton(prose.file, prose.line, prose.end || '', prose.kind === 'missing' ? 'Where it is read · ' + where : 'The code · ' + where, { class: 'bn-link' })),
+          h('div', { class: 'bn-actions' }, close)),
+        prose.fills ? fillsEl(prose) : undefined,
+        h('div', { class: 'bn-md prompt' }, markdownNodes(prose.text, richH)));
+      proseFills = undefined;
+      return;
+    }
     const head = h('div', { class: 'bn-asset-head' },
-      h('div', { class: 'bn-asset-title' }, h('span', { class: 'bn-kicker' }, 'File'), h('h3', { id: 'bn-asset-heading', tabindex: '-1' }, name), h('div', { class: 'bn-fc-path' }, asset.file)),
+      h('div', { class: 'bn-asset-title' }, h('span', { class: 'bn-kicker' }, asset.range ? 'Part of a file' : 'File'), h('h3', { id: 'bn-asset-heading', tabindex: '-1' }, asset.range?.label || name),
+        h('div', { class: 'bn-fc-path' }, asset.range ? 'Lines ' + asset.range.line + '–' + asset.range.end + ' of ' + asset.file : asset.file),
+        asset.range ? h('button', { type: 'button', class: 'bn-link', data: { bins: 'assetWhole' } }, 'The whole file') : undefined),
       h('div', { class: 'bn-actions' }, h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'assetEditor' } }, 'Open in editor'), close));
     const status = h('p', { class: 'bn-muted', role: 'status' }, asset.message || '');
     let body;
@@ -2372,11 +3324,12 @@ function createBinsView(env) {
     else if (result.status === 'binary') body = [h('p', { class: 'bn-muted' }, 'This file is not text. Open it in the editor.')];
     else if (result.status !== 'found') body = [h('p', { class: 'bn-muted' }, 'Yamori couldn’t read this file.')];
     else {
-      const text = result.text || '';
+      const all = result.text || '', range = asset.range;
+      const text = range ? all.split('\n').slice(range.line - 1, range.end).join('\n') : all;
       body = /^(md|mdx|markdown)$/.test(ext)
-        ? [h('div', { class: 'bn-md' }, markdownNodes(text, h))]
+        ? [h('div', { class: 'bn-md' }, markdownNodes(text, richH))]
         : [h('div', { class: 'bn-source-code bn-asset-text', tabindex: '0', role: 'region', 'aria-label': 'File text' },
-          h('div', { class: 'bn-source-lines' }, text.split('\n').slice(0, 4000).map((line, index) => h('div', { class: 'bn-source-row' }, h('span', { class: 'bn-source-gutter', 'aria-hidden': 'true' }, index + 1), h('code', {}, line)))))];
+          h('div', { class: 'bn-source-lines' }, text.split('\n').slice(0, 4000).map((line, index) => h('div', { class: 'bn-source-row' }, h('span', { class: 'bn-source-gutter', 'aria-hidden': 'true' }, index + (range?.line || 1)), h('code', {}, line)))))];
       if (result.truncated) body.push(h('p', { class: 'bn-muted' }, 'Showing the first 256 KB. Open it in the editor for the rest.'));
     }
     assetPanel.replaceChildren(head, status, ...body);
@@ -2446,6 +3399,14 @@ function createBinsView(env) {
     const extra = node ? [] : sharedOf();
     const all = [...grouped.visible.map(item => item.group ? { ...item, kind: 'group' } : item), ...extra];
     const options = GRID[level] || GRID.job;
+    const lanes = lanesFor(node, all);
+    if (lanes) {
+      // Places dragged in lanes are kept apart from the grid's: a box moved in one does not land
+      // somewhere odd in the other.
+      const container = node.key + '|lanes';
+      const laid = laneLayout(all, lanes, inner, { ...options, maxCols: level === 'job' ? 3 : options.maxCols || 4 }, container);
+      return { level, kids: laid.kids, inner, groups: grouped.groups, container, review, labels: laid.labels, lanes: laid.lanes, edges: laid.edges };
+    }
     const grid = binGrid(all.length, inner.w, inner.h, { maxCols: all.length <= 9 && level !== 'stage' && level !== 'step' ? 3 : 4, ...options });
     const container = node ? node.key : 'system';
     const placed = all.map((item, index) => {
@@ -2454,6 +3415,130 @@ function createBinsView(env) {
       return { item, rect: { x: at.x, y: at.y, w: cell.w, h: cell.h }, home, saved: !!saved };
     });
     return { level, kids: placed, inner, groups: grouped.groups, container, review };
+  }
+  // --- lanes: the order the code runs a part's stages, or a stage's steps (map/logic order) ------
+  // Each lane starts where the work starts (a tool, a command, a route, or a box nothing here
+  // calls) and lists what it runs, in the order of the code. The boxes on screen stand for the
+  // ids in the lanes: a stage by its id; a step by its ref, or the step it was folded into; a group
+  // for its members. Lanes of one box sit side by side in one row.
+  function lanesFor(node, all) {
+    if (!node || (node.kind !== 'job' && node.kind !== 'stage')) return undefined;
+    const order = data.logic?.order;
+    const lanes = node.kind === 'job' ? order?.parts?.[node.part] : order?.stages?.[node.part + '/' + node.stage];
+    if (!lanes?.length) return undefined;
+    const idsOf = item => item.kind === 'group' || item.group ? (item.members || []).flatMap(idsOf) : node.kind === 'job' ? [item.stage] : [item.ref, ...(item.entries || []).map(entry => entry.file + '#' + entry.symbol)];
+    const byId = new Map();
+    for (const item of all) for (const id of idsOf(item)) if (id && !byId.has(id)) byId.set(id, item);
+    const placed = new Map(), out = [];
+    for (const lane of lanes) {
+      // A lane that starts at a box already in another lane (a command folded into the step its tool
+      // also runs) is that lane: what starts it, and what else it runs, join it.
+      const host = placed.get(byId.get(lane.items[0]));
+      const items = host ? host.items : [];
+      for (const id of lane.items) { const item = byId.get(id); if (item && !placed.has(item)) { items.push(item); placed.set(item, host || undefined); } }
+      if (host) {
+        for (const one of lane.from || []) if (!host.from.some(two => two.kind === one.kind && two.name === one.name)) host.from.push(one);
+        continue;
+      }
+      if (!items.length) continue;
+      const uses = [...new Set((lane.uses || []).map(id => byId.get(id)).filter(item => item && !items.includes(item)))];
+      const entry = { items, from: [...(lane.from || [])], uses, alone: !!lane.alone };
+      for (const item of items) placed.set(item, entry);
+      out.push(entry);
+    }
+    // Anything the lanes do not name (a box read since) goes with the ones on their own.
+    for (const item of all) if (!placed.has(item)) out.push({ items: [item], from: [], uses: [], alone: true });
+    for (const lane of out) lane.alone = lane.alone && lane.items.length === 1;
+    // Lanes only say something when one runs two boxes or more.
+    return out.some(lane => lane.items.length > 1) ? out : undefined;
+  }
+  const LANE_HEAD = 22, LANE_PAD = 8, LANE_GAP = 12, LANE_SAID = 20, LANE_TABS = 12;
+  function laneLayout(all, lanes, inner, options, container) {
+    const { gap = 14, aspect = 2, maxW = 560, maxH = 300, minH = 84, minW = 190 } = options;
+    const long = lanes.filter(lane => lane.items.length > 1), single = lanes.filter(lane => lane.items.length === 1);
+    // Rows a choice of columns needs: each long lane wraps on its own; the single ones share rows.
+    const rowsFor = cols => long.reduce((n, lane) => n + Math.ceil(lane.items.length / cols), 0) + Math.ceil(single.length / cols);
+    // The single boxes carry a line each saying what starts them; ones nothing starts share a heading.
+    const told = single.some(lane => lane.from.length || lane.uses.length);
+    let best, score = Infinity;
+    for (let cols = 1; cols <= Math.max(1, options.maxCols || 4); cols++) {
+      const rows = rowsFor(cols), cw = Math.min(maxW, (inner.w - LANE_PAD * 2 - gap * (cols - 1)) / cols);
+      // A little narrower than the grid's cards, so a lane keeps its boxes on few rows.
+      if (cols > 1 && cw < minW * 0.8) continue;
+      const over = long.reduce((n, lane) => n + LANE_HEAD + LANE_PAD + LANE_GAP + (lane.items.slice(0, cols).some(item => item.entries?.length) ? LANE_TABS : 0), 0) + (single.length ? (told ? Math.ceil(single.length / cols) : 1) * LANE_SAID : 0);
+      const room = (inner.h - over - (gap + LANE_TABS) * Math.max(0, rows - 1)) / Math.max(1, rows);
+      const ch = Math.max(56, Math.min(maxH, room, cw / aspect * 1.35));
+      const value = Math.abs(Math.log(cw / ch / aspect)) + (room < minH ? 3 + (minH - room) / minH : 0) + 0.05 * cols;
+      if (value < score) { score = value; best = { cols, cw, ch }; }
+    }
+    const { cols, cw, ch } = best || { cols: 1, cw: Math.min(maxW, inner.w), ch: minH };
+    const gridW = cols * cw + (cols - 1) * gap, x0 = inner.x + Math.max(0, (inner.w - gridW) / 2);
+    const kids = [], labels = [], frames = [], edges = [];
+    const put = (item, x, y) => {
+      const saved = ui.layout[container + '>' + item.key];
+      const at = saved && Number.isFinite(saved.x) && Number.isFinite(saved.y) ? { x: inner.x + saved.x / 10000 * inner.w, y: inner.y + saved.y / 10000 * inner.h } : { x, y };
+      kids.push({ item, rect: { x: at.x, y: at.y, w: cw, h: ch }, home: { x, y }, saved: !!saved });
+    };
+    let y = inner.y + 2;
+    for (const lane of long) {
+      const rows = Math.ceil(lane.items.length / cols), top = y;
+      const keys = lane.items.map(item => item.key);
+      // The lane's title inside its frame, over its first row (and over the via tabs a box of that
+      // row carries on its top edge).
+      const head = LANE_HEAD + (lane.items.slice(0, cols).some(item => item.entries?.length) ? LANE_TABS : 0);
+      labels.push({ lane, keys, head });
+      y += head;
+      // A lane that wraps turns back on its next row, so the arrow at the turn is a short one down
+      // and no line crosses the boxes.
+      const rowGap = gap + (lane.items.some(item => item.entries?.length) ? LANE_TABS : 0);
+      lane.items.forEach((item, index) => { const row = Math.floor(index / cols), col = row % 2 ? cols - 1 - (index % cols) : index % cols; put(item, x0 + col * (cw + gap), y + row * (ch + rowGap)); });
+      for (let index = 0; index + 1 < lane.items.length; index++) edges.push([lane.items[index].key, lane.items[index + 1].key]);
+      y += rows * ch + (rows - 1) * rowGap + LANE_PAD;
+      frames.push({ lane, keys, head });
+      y = Math.max(y, top) + LANE_GAP;
+    }
+    if (single.length) {
+      // Boxes started on their own (another tool or command), side by side, each saying what
+      // starts it; boxes nothing here starts, under one heading.
+      if (!told) { labels.push({ others: single, keys: single.map(lane => lane.items[0].key) }); y += LANE_SAID; }
+      const said = told ? LANE_SAID : 0;
+      single.forEach((lane, index) => {
+        const x = x0 + (index % cols) * (cw + gap), row = Math.floor(index / cols), top = y + row * (ch + gap + said);
+        put(lane.items[0], x, top + said);
+        if (told) labels.push({ one: lane, keys: [lane.items[0].key] });
+      });
+    }
+    return { kids, labels, lanes: frames, edges };
+  }
+  // Where a lane's frame and titles go: around and over its boxes as they are now, so they follow a
+  // box that is dragged.
+  function laneRect(layout, item) {
+    const rects = (item.keys || []).map(key => layout.kids.find(kid => kid.item.key === key)?.rect).filter(Boolean);
+    if (!rects.length) return undefined;
+    const x = Math.min(...rects.map(r => r.x)), y = Math.min(...rects.map(r => r.y));
+    const box = { x, y, w: Math.max(...rects.map(r => r.x + r.w)) - x, h: Math.max(...rects.map(r => r.y + r.h)) - y };
+    if (item.one) return { x: rects[0].x, y: rects[0].y - LANE_SAID, w: rects[0].w, h: 20 };
+    if (item.others) return { x: box.x, y: box.y - LANE_SAID, w: box.w, h: 20 };
+    const head = item.head || LANE_HEAD;
+    if (item.label) return { x: box.x, y: box.y - head + 1, w: box.w, h: 20 };
+    return { x: box.x - LANE_PAD, y: box.y - head - 2, w: box.w + LANE_PAD * 2, h: box.h + head + LANE_PAD + 2 };
+  }
+  function placeLanes() {
+    const layout = ui.frame?.frame?.layout;
+    if (!layout?.lanes) return;
+    for (const { node, item } of ui.laneEls || []) { const rect = laneRect(layout, item); if (rect) place(node, rect); }
+  }
+  // What starts a lane, as words: "tool write_report", "command run".
+  const fromWords = from => from.map(one => (one.kind === 'route' ? '' : one.kind + ' ') + one.name);
+  function laneLabelEl(label) {
+    const chips = list => list.slice(0, 3).map(text => h('code', { class: 'bn-lane-from' }, text));
+    const usesEl = uses => (uses.length ? h('span', { class: 'bn-lane-uses', title: 'It also calls into ' + uses.map(item => item.title).join(', ') }, 'also uses ' + uses.slice(0, 3).map(item => item.title).join(', ') + (uses.length > 3 ? ' +' + (uses.length - 3) : '')) : undefined);
+    if (label.others) return h('div', { class: 'bn-lane-label others' }, h('span', { class: 'bn-lane-title' }, label.others.some(lane => lane.from.length) ? 'Started on their own' : 'On their own'));
+    if (label.one) return h('div', { class: 'bn-lane-label one', title: [...fromWords(label.one.from), ...label.one.uses.map(item => 'uses ' + item.title)].join(' · ') }, label.one.from.length ? [h('span', { class: 'bn-lane-title' }, 'Starts from'), ...chips(fromWords(label.one.from))] : label.one.uses.length ? usesEl(label.one.uses) : h('span', { class: 'bn-lane-title' }, 'On its own'));
+    const lane = label.lane, first = lane.items[0];
+    const head = lane.from.length ? [h('span', { class: 'bn-lane-title' }, 'Starts from'), ...chips(fromWords(lane.from)), lane.from.length > 3 ? h('span', { class: 'bn-muted' }, '+' + (lane.from.length - 3)) : undefined]
+      : [h('span', { class: 'bn-lane-title' }, first.kind === 'step' ? h('code', {}, first.symbol || first.title) : first.title), h('span', { class: 'bn-muted' }, first.kind === 'step' ? ' runs these, in order' : ' runs first, then the rest')];
+    return h('div', { class: 'bn-lane-label' }, ...head, h('span', { class: 'bn-lane-count' }, lane.items.length + ' in order'), usesEl(lane.uses));
   }
   // A class: "How it runs" (its parts, wired as its main method uses them) over its methods.
   function classLayout(node, R) {
@@ -2659,7 +3744,7 @@ function createBinsView(env) {
       item.here ? 'you are here' : '', branchOf(item) ? branchWords(branchOf(item)) + ' on ' + data.branch.ref : '', item.pending ? item.pending + ' pending' : '', plannedCount(item) ? plannedCount(item) + ' planned' : '', item.stale ? 'needs update' : '', trustOf(item) ? trustOf(item).trust : ''].filter(Boolean).join(', ');
   }
   function binEl(item, rect, { role = 'listitem', siblings = 0, scale } = {}) {
-    const classes = ['bn-bin', item.kind, item.method ? 'method' : '', item.flowKind ? 'f-' + item.flowKind : '', item.own ? 'own' : '', faceClass(rect), item.pending ? 'pending' : '', item.here ? 'here' : '', item.stale || trustOf(item)?.trust === 'stale' ? (updateLook(item.part).quiet ? 'soon' : 'stale') : '', ui.changedOnly && !item.pending && !item.changed ? 'bn-dim' : '', ui.flash.has(item.key) ? 'flash' : '', ui.search.counts.has(item.key) ? 'bn-hit' : '', plannedCount(item) ? 'willchange' : '', branchOf(item) ? 'br-mark br-' + branchOf(item).state : data.branch?.files && ['job', 'stage', 'step'].includes(item.kind) ? 'br-dim' : ''].filter(Boolean).join(' ');
+    const classes = ['bn-bin', item.kind, item.method ? 'method' : '', item.flowKind ? 'f-' + item.flowKind : '', item.own ? 'own' : '', faceClass(rect), item.pending ? 'pending' : '', item.here ? 'here' : '', item.stale || trustOf(item)?.trust === 'stale' ? (updateLook(item.part).quiet ? 'soon' : 'stale') : '', ui.changedOnly && !item.pending && !item.changed ? 'bn-dim' : '', ui.flash.has(item.key) ? 'flash' : '', ui.search.counts.has(item.key) || item.aliases?.some(key => ui.search.counts.has(key)) ? 'bn-hit' : '', item.entries?.length ? 'entered' : '', plannedCount(item) ? 'willchange' : '', branchOf(item) ? 'br-mark br-' + branchOf(item).state : data.branch?.files && ['job', 'stage', 'step'].includes(item.kind) ? 'br-dim' : ''].filter(Boolean).join(' ');
     // The job's stages, one bar each: hover grows it and names the stage; a click opens it.
     // One node per chip (its bar is drawn by CSS) and one hint per row, filled on hover.
     const chips = item.kind === 'job' && item.stages?.length ? h('div', { class: 'bn-chips', 'aria-hidden': 'true' }, item.stages.slice(0, 14).map((stage, index) => {
@@ -2670,8 +3755,15 @@ function createBinsView(env) {
     }), h('span', { class: 'bn-chip-tip' })) : undefined;
     const node = h('div', { class: classes, role, title: item.kind === 'flow' || item.method ? [item.kicker, item.gist || (item.method ? item.title : '')].filter(Boolean).join(': ') : [item.title, item.gist].filter(Boolean).join('\n') || undefined, tabindex: role === 'listitem' ? '-1' : undefined, 'aria-label': role === 'listitem' ? label(item, siblings) : undefined, 'aria-hidden': role === 'listitem' ? undefined : 'true', data: { bin: item.key, drag: role === 'listitem' ? item.key : undefined } },
       kicker(item) ? h('div', { class: 'bn-kicker' }, kicker(item)) : undefined,
+      // The functions that only hand the work to this one (a tool, a command): how it is called.
+      item.entries?.length ? h('div', { class: 'bn-entries', title: 'These only hand the work to this step: ' + item.entries.map(entry => entry.symbol).join(', ') },
+        h('span', { class: 'bn-entries-label' }, 'via'),
+        item.entries.slice(0, 2).map(entry => h('button', { type: 'button', class: 'bn-entry', data: { bins: 'jump', file: entry.file, line: entry.lines?.[0] || 1, end: entry.lines?.[1] || '' }, title: entry.title + '\n' + entry.file + ' · it only hands the work to this step · open its code' }, icon(FLOW_ICON.start, 10), h('code', {}, entry.symbol))),
+        item.entries.length > 2 ? h('span', { class: 'bn-entries-more', title: item.entries.slice(2).map(entry => entry.symbol).join(', ') }, '+' + (item.entries.length - 2)) : undefined) : undefined,
       h('div', { class: 'bn-head' }, h('div', { class: 'bn-title' }, item.title), badges(item)),
       item.gist ? h('div', { class: 'bn-gist' }, item.gist) : undefined,
+      item.handsTo ? h('button', { type: 'button', class: 'bn-handsto', data: { bins: 'handsTo', part: item.handsTo.part, stage: item.handsTo.stage, ref: item.handsTo.ref }, title: 'It only hands the work to ' + item.handsTo.symbol + ' in ' + item.handsTo.stageName + ' · show it' },
+        h('span', { 'aria-hidden': 'true' }, '↳ '), 'hands the work to ', h('code', {}, item.handsTo.symbol), h('span', { class: 'bn-muted' }, ' · ' + item.handsTo.stageName)) : undefined,
       chips,
       h('div', { class: 'bn-meta' }, meta(item).filter(Boolean).flatMap((part, index) => index ? [h('span', { 'aria-hidden': 'true' }, '·'), part] : [part]),
         role === 'listitem' && item.kind === 'step' && item.position !== undefined ? h('button', {
@@ -3897,7 +4989,7 @@ function createBinsView(env) {
       const open = !!ui.ruleOpen?.has(ruleKey(scope, mark));
       return h('button', { type: 'button', class: 'bn-lg-pill rule', data: { bins: 'logicRule', at: ruleKey(scope, mark) }, 'aria-expanded': String(open), title }, word);
     }
-    return h('button', { type: 'button', class: 'bn-lg-pill call' + (mark.counts?.ai ? ' to-ai' : mark.counts?.ml ? ' to-ml' : ''), data: { bins: 'logicCall', name: mark.symbol }, title: mark.symbol + ' ' + callWords(mark.counts || {}) + ': see what it does' },
+    return h('button', { type: 'button', class: 'bn-lg-pill call' + (mark.counts?.ai ? ' to-ai' : mark.counts?.ml ? ' to-ml' : ''), data: { bins: 'logicCall', name: mark.symbol, key: mark.key || '' }, title: mark.symbol + ' ' + callWords(mark.counts || {}) + ': see how it works' },
       '→ ' + (mark.counts?.ai ? 'AI' : mark.counts?.ml ? 'ML' : compact ? 'rules' : plural(mark.counts?.rules || 0, 'rule')));
   }
   // A rule in words: what it decides on, and each case.
@@ -3918,12 +5010,199 @@ function createBinsView(env) {
     const sum = [counts.ai ? plural(counts.ai, 'AI call') : '', counts.ml ? plural(counts.ml, 'ML model') : '', counts.rule ? plural(counts.rule, 'rule') : '', counts.call ? plural(counts.call, 'call') + ' into more' : ''].filter(Boolean).join(' · ');
     return h('section', { class: 'bn-logic-section bn-lg-found' },
       h('h3', {}, heading, h('span', { class: 'bn-lg-sum' }, sum),
-        from && logic.key ? h('button', { type: 'button', class: 'bn-link bn-pr-open', data: { bins: 'processOpen', key: logic.key }, title: 'Everything it does in the order it runs, as deep as it goes: prompts, AI calls, rules, files' }, 'Whole process →') : undefined),
+        from && logic.key ? h('button', { type: 'button', class: 'bn-btn sm bn-pr-open', data: { bins: 'processOpen', key: logic.key }, title: 'Everything it does in the order it runs, as a picture: prompts, AI calls, rules, files' }, flowIcon('start', 12), 'See how it works') : undefined),
       h('ul', { class: 'bn-lg-list' }, logic.marks.map(mark => h('li', { class: 'bn-lg-row k-' + mark.kind },
         markPill(mark, scope, { fixed: true, compact: true }),
         h('div', { class: 'bn-lg-body' }, mark.kind === 'rule' ? ruleWords(mark) : h('span', { class: 'bn-lg-text' }, mark.kind === 'call' ? [h('code', {}, mark.symbol), ' ', callWords(mark.counts || {})] : mark.text)),
         jumpButton(file, mark.line, mark.end, String(mark.line), { class: 'bn-link bn-lg-line', title: 'Open line ' + mark.line + ' in the editor' })))),
       h('p', { class: 'bn-logic-caption' }, 'Read from the code, no AI. Choices, lookup tables, limits, checks, retries and runs at the same time count as rules.'));
+  }
+  // --- where it sits: what starts it → the steps down to it → its caller → it → where its result goes ---
+  // Read from the calls (map/where, no model), shown at once above the pseudocode; every box opens
+  // that function: its box on the map when it is a step, else how it works.
+  function whereEl(node) {
+    const key = logicKey(node), got = (ui.where ||= new Map()).get(key);
+    if (!got) {
+      const req = ++seq;
+      ui.where.set(key, { req });
+      (ui.whereReqs ||= new Map()).set(req, key);
+      send('map/where', { req, part: node.part, stage: node.stage, position: node.position });
+    }
+    const where = got?.where;
+    if (!where || (!where.paths.length && !where.callers.length)) return undefined;
+    const open = ui.whereOpen === key, way = where.paths[0] || [], caller = where.callers[0];
+    const box = (item, extra = '') => h('button', { type: 'button', class: 'bn-where-node' + extra, data: { bins: 'whereGo', file: item.file, symbol: item.symbol, line: item.line }, title: [item.symbol, item.does].filter(Boolean).join(' · ') + ' · open it' },
+      h('code', {}, item.symbol), item.does ? h('span', { class: 'bn-where-does' }, clipText(item.does, 54)) : undefined);
+    const arrow = () => h('span', { class: 'bn-where-arrow', 'aria-hidden': 'true' }, '→');
+    const starts = where.entries.filter(entry => entry.key === way[0]?.key), others = where.entries.length - starts.length;
+    const between = way.slice(1, caller && way.at(-1)?.key === caller.key ? -1 : undefined);
+    const flow = [];
+    if (starts.length) flow.push(h('span', { class: 'bn-where-starts' }, starts.map(entry => h('span', { class: 'bn-lane-from', title: 'It starts here: the ' + entry.kind + ' ' + entry.name }, (entry.kind === 'route' ? '' : entry.kind + ' ') + entry.name)),
+      others > 0 ? h('button', { type: 'button', class: 'bn-link bn-where-more', data: { bins: 'whereMore' }, 'aria-expanded': String(open), title: 'Other ways to it' }, '+' + others) : undefined), arrow());
+    if (between.length) {
+      if (open) for (const item of between) flow.push(box(item), arrow());
+      else flow.push(h('button', { type: 'button', class: 'bn-where-gap', data: { bins: 'whereMore' }, 'aria-expanded': 'false', title: between.map(item => item.symbol).join(' → ') }, '⋯ ' + plural(between.length, 'step')), arrow());
+    }
+    if (caller) flow.push(box(caller), arrow());
+    flow.push(h('span', { class: 'bn-where-node here', 'aria-current': 'true' }, h('code', {}, node.symbol || node.title), node.what ? h('span', { class: 'bn-where-does' }, clipText(node.what, 54)) : undefined));
+    const fed = where.callers.find(one => one.feeds);
+    flow.push(arrow(), fed
+      ? h('button', { type: 'button', class: 'bn-where-node feeds', data: { bins: 'whereGo', file: fed.file, symbol: fed.symbol, line: fed.line }, title: 'Its result becomes part of what ' + fed.symbol + ' sends to an AI model (line ' + fed.at + ')' },
+        h('span', { class: 'bn-where-ai' }, flowIcon('ai', 12), fed.feeds.models[0] || 'AI model'), h('span', { class: 'bn-where-does' }, 'gets it in what ' + fed.symbol + ' sends'))
+      : h('span', { class: 'bn-where-node back' }, h('span', { class: 'bn-where-does' }, caller ? 'back to ' + caller.symbol + ', line ' + caller.at : 'back to its caller')));
+    const strip = h('section', { class: 'bn-where', 'aria-label': 'Where ' + (node.symbol || node.title) + ' sits in the program' },
+      h('div', { class: 'bn-where-head' }, h('span', { class: 'bn-where-title' }, 'Where it sits'),
+        where.paths.length > 1 || between.length ? h('button', { type: 'button', class: 'bn-link bn-where-toggle', data: { bins: 'whereMore' }, 'aria-expanded': String(open) }, open ? 'Fewer' : 'Every way to it') : undefined),
+      h('div', { class: 'bn-where-flow' }, flow));
+    if (open && where.paths.length > 1) strip.append(h('ul', { class: 'bn-where-ways' }, where.paths.slice(1).map(path => h('li', {},
+      ...where.entries.filter(entry => entry.key === path[0]?.key).map(entry => h('span', { class: 'bn-lane-from' }, (entry.kind === 'route' ? '' : entry.kind + ' ') + entry.name)),
+      ...path.slice(1).flatMap(item => [arrow(), box(item)]), arrow(), h('span', { class: 'bn-where-node here' }, h('code', {}, node.symbol || node.title))))));
+    if (where.callers.length > 1) strip.append(h('p', { class: 'bn-where-also' }, 'Also called by ', where.callers.slice(1).flatMap((one, index) => [index ? ', ' : '', h('button', { type: 'button', class: 'bn-link', data: { bins: 'whereGo', file: one.file, symbol: one.symbol, line: one.line } }, one.symbol)])));
+    return strip;
+  }
+  // The map's step for a function, when it is one.
+  function stepOfFunction(file, symbol) {
+    for (const [part, payload] of Object.entries(data.steps || {})) for (const [stage, rows] of Object.entries(payload?.stages || {})) {
+      if (rows.some(one => payload.files[one.f] === file && one.symbol === symbol && !one.parent)) return { part, stage };
+    }
+    return undefined;
+  }
+  // A function opened from where something sits: its box on the map (remembering the way back), else how
+  // it works beside the map, which keeps the place.
+  function goToFunction(file, symbol, line) {
+    const step = stepOfFunction(file, symbol), here = ui.path.at(-1);
+    if (!step) { openProcess({ file, symbol, line: Number(line) || undefined }); return; }
+    (ui.backStack ||= []).push({ keys: ui.path.map(node => node.key), label: here?.symbol || here?.title || 'where you were' });
+    if (ui.backStack.length > 12) ui.backStack.shift();
+    void goPath(['job:' + step.part, 'stage:' + step.stage, 'step:' + file + '#' + symbol]);
+  }
+
+  // --- plain pseudocode: a few lines in plain words (IF / OTHERWISE / RETURN …), only what changes
+  // the outcome; a line opens its code under it. Asked of the map's quick model once per version of
+  // the code (map/plain); the step-by-step walkthrough is beside its code in the other view.
+  function plainEl(node, payload) {
+    const key = logicKey(node), got = (ui.plain ||= new Map()).get(key);
+    if (!got && payload && !payload.missing) {
+      const req = ++seq;
+      ui.plain.set(key, { status: 'asking', req, phase: 'context', lines: [], since: Date.now() });
+      (ui.plainReqs ||= new Map()).set(req, key);
+      send('map/plain', { req, part: node.part, stage: node.stage, position: node.position });
+    }
+    const state = ui.plain.get(key) || { status: 'asking', phase: 'context', lines: [], since: Date.now() };
+    const wrap = h('section', { class: 'bn-plainpc' + (state.status === 'asking' ? ' writing' : ''), 'aria-label': 'What ' + (node.symbol || node.title) + ' does, in plain words', 'aria-busy': String(state.status === 'asking') });
+    if (payload?.missing) return wrap.append(h('p', { class: 'bn-muted' }, 'This step is not in the map any more.')), wrap;
+    if (state.status === 'asking') {
+      // While it is written: where it is, how long it has taken, the lines written so far coming in,
+      // and the shape of the rest still to come.
+      const words = PLAIN_PHASE[state.phase] || PLAIN_PHASE.context;
+      wrap.append(h('div', { class: 'bn-plainpc-status', role: 'status' }, h('span', { class: 'bn-plainpc-pulse', 'aria-hidden': 'true' }),
+        h('span', {}, words + (state.phase === 'write' && state.lines.length ? ' · ' + plural(state.lines.length, 'line') : '') + '…'),
+        h('span', { class: 'bn-plainpc-elapsed', data: { since: state.since } }, elapsedWords(state.since))));
+      plainLines(wrap, key, state.lines, undefined, node, true);
+      PLAIN_SKELETON.slice(0, Math.max(2, PLAIN_SKELETON.length - state.lines.length)).forEach(([width, depth], index) => {
+        const bar = h('div', { class: 'bn-plainpc-skel', 'aria-hidden': 'true' });
+        bar.style.width = width + '%';
+        bar.style.marginLeft = (36 + depth * 22) + 'px';
+        bar.style.animationDelay = (index * 120) + 'ms';
+        wrap.append(bar);
+      });
+      tickElapsed();
+      return wrap;
+    }
+    if (state.status !== 'written') {
+      wrap.append(h('p', { class: 'bn-muted' }, state.status === 'untrusted' ? 'Trust this folder to have it written in plain words.' : 'No plain version: your AI CLI did not answer.'),
+        h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'pseudoView', view: 'detailed' } }, 'Read the detailed one'));
+      return wrap;
+    }
+    plainLines(wrap, key, state.lines, state.code, node, false);
+    wrap.append(h('p', { class: 'bn-logic-caption' + (ui.plainSeen?.get(key + ':done') || reducedMotion() ? '' : ' in') }, h('span', { class: 'bn-tag bn-flow-tag' }, 'written by AI'), ' Only what changes the outcome. Click a line for its code.'));
+    ui.plainSeen.set(key + ':done', true);
+    return wrap;
+  }
+  const PLAIN_PHASE = { context: 'Reading who calls it and with what', ask: 'Asking your AI CLI', think: 'Thinking it through', write: 'Writing it in plain words' };
+  // The shape of pseudocode still to come: widths (%) and indents.
+  const PLAIN_SKELETON = [[58, 0], [44, 1], [66, 1], [38, 0], [52, 1], [70, 0]];
+  const elapsedWords = since => Math.max(0, Math.round((Date.now() - since) / 1000)) + ' s';
+  // One clock for every "… 12 s" on screen, stopped when none is left.
+  function tickElapsed() {
+    if (ui.plainTick) return;
+    ui.plainTick = setInterval(() => {
+      const shown = el.querySelectorAll?.('.bn-plainpc-elapsed') || [];
+      if (!shown.length) { clearInterval(ui.plainTick); ui.plainTick = undefined; return; }
+      for (const node of shown) node.textContent = elapsedWords(Number(node.dataset.since));
+    }, 1000);
+    ui.plainTick.unref?.();
+  }
+  // The lines: numbers in one column, words stepping in under their IF; the ones not shown before come
+  // in one after another (the last one written carries the caret while more are coming).
+  function plainLines(wrap, key, lines, code, node, writing) {
+    const seen = (ui.plainSeen ||= new Map()).get(key) || 0, motion = !reducedMotion();
+    lines.forEach((line, index) => {
+      const open = !writing && ui.plainOpen === key + ':' + index;
+      const row = h('div', { class: 'bn-pline bn-plainpc-line' + (open ? ' open' : '') + (index >= seen && motion ? ' in' : '') + (writing && index === lines.length - 1 ? ' last' : ''),
+        ...(writing ? {} : { data: { bins: 'plainLine', at: index }, role: 'button', tabindex: '0', 'aria-expanded': String(open), title: (open ? 'Hide' : 'Show') + ' its code · line' + (line.from === line.to ? ' ' + line.from : 's ' + line.from + '–' + line.to) }) },
+        h('span', { class: 'bn-num', 'aria-hidden': 'true' }, String(index + 1)));
+      rich(row, line.text);
+      const words = row.querySelector?.('.bn-code');
+      if (words) words.style.paddingLeft = (line.depth * 22) + 'px';
+      if (index >= seen && motion) row.style.animationDelay = ((index - seen) * 70) + 'ms';
+      wrap.append(row);
+      if (open) wrap.append(codePeek(node, code, line.from, line.to, line.depth));
+    });
+    ui.plainSeen.set(key, Math.max(seen, lines.length));
+  }
+  // Code lines without the indentation they share, so a few lines read on their own.
+  const dedent = rows => {
+    const indent = Math.min(...rows.filter(row => row.text.trim()).map(row => /^\s*/.exec(row.text)[0].length), 80);
+    return rows.map(row => ({ ...row, text: row.text.slice(Number.isFinite(indent) ? indent : 0) }));
+  };
+  function codePeek(node, code, from, to, depth = 0) {
+    if (!code?.lines) return undefined;
+    const rows = dedent(code.lines.map((text, at) => ({ number: code.start + at, text })).filter(row => row.number >= from && row.number <= to).slice(0, 14));
+    const tokens = sourceTokens(rows.map(row => row.text), code.language);
+    const peek = h('div', { class: 'bn-peek', role: 'region', 'aria-label': 'Code of lines ' + from + '–' + to },
+      rows.map((row, index) => h('div', { class: 'bn-source-row' }, h('span', { class: 'bn-source-gutter', 'aria-hidden': 'true' }, row.number),
+        h('code', {}, tokens[index].map(token => token.kind ? h('span', { class: 'bn-t-' + token.kind }, token.text) : textNode(token.text))))),
+      jumpButton(node.file, from, to, 'Open in editor', { class: 'bn-link bn-peek-open', title: 'Open lines ' + from + '–' + to + ' in the editor' }));
+    peek.style.marginLeft = (36 + depth * 22) + 'px';
+    return peek;
+  }
+  // The detailed walkthrough's code column: the block's code, asked for once (map/source full), with
+  // each step's first line numbered; pointing at or choosing a step lights its lines.
+  function walkCode(node, sectionIndex, section, steps) {
+    const key = logicKey(node) + '|' + sectionIndex + '|' + section.startLine + '-' + section.endLine, got = (ui.code ||= new Map()).get(key);
+    if (!got) {
+      const req = ++seq;
+      ui.code.set(key, { req });
+      (ui.codeReqs ||= new Map()).set(req, key);
+      send('map/source', { req, part: node.part, stage: node.stage, position: node.position, section: sectionIndex, pseudocodeLine: 1, sectionStart: section.startLine, sectionEnd: section.endLine, full: true });
+    }
+    if (!got?.lines?.length) return undefined;
+    const rows = dedent(got.lines), tokens = sourceTokens(rows.map(row => row.text), got.language);
+    const first = new Map();
+    for (const step of steps) if (!first.has(step.from)) first.set(step.from, step.n);
+    return h('div', { class: 'bn-walk-code', role: 'region', 'aria-label': 'Code of ' + section.title, data: { wheel: 'own' } },
+      rows.map((row, index) => h('div', { class: 'bn-walk-line', data: { line: row.number } },
+        h('span', { class: 'bn-walk-step', 'aria-hidden': 'true' }, first.has(row.number) ? String(first.get(row.number)) : ''),
+        h('span', { class: 'bn-source-gutter', 'aria-hidden': 'true' }, row.number),
+        h('code', {}, tokens[index].map(token => token.kind ? h('span', { class: 'bn-t-' + token.kind }, token.text) : textNode(token.text))))));
+  }
+  // A step pointed at or chosen: its lines light up in the code column beside it, in view.
+  function lightWalk(row, pin) {
+    const code = row?.closest?.('.bn-walk')?.querySelector?.('.bn-walk-code');
+    // Hidden on a narrow panel: a click shows the source in the side pane instead.
+    if (!code || code.offsetParent === null) return false;
+    const from = Number(row.dataset.pcfrom), to = Number(row.dataset.pcto || from);
+    let top;
+    for (const line of code.querySelectorAll('.bn-walk-line')) {
+      const n = Number(line.dataset.line), on = n >= from && n <= to;
+      line.classList.toggle('lit', on);
+      if (pin) line.classList.toggle('pinned', on);
+      if (on && top === undefined) top = line.offsetTop;
+    }
+    if (top !== undefined && code.scrollTo) code.scrollTo({ top: Math.max(0, top - 24), behavior: reducedMotion() ? 'auto' : 'smooth' });
+    for (const other of row.closest('.bn-walk').querySelectorAll('[data-pcfrom]')) other.classList.toggle('lit', other === row);
+    return true;
   }
   function sheetEl(frame) {
     const node = frame.node, payload = data.step[stepKey(node)];
@@ -3934,6 +5213,8 @@ function createBinsView(env) {
     const activeTab = savedTab && (savedTab !== 'value' || flow) ? savedTab : 'behavior';
     const head = h('div', { class: 'bn-sheet-head', data: { drag: 'sheet' } },
       h('div', { class: 'bn-logic-heading' }, h('h2', { class: 'bn-sheet-title' }, logicLabel(payload?.symbol || node.symbol || node.title)),
+        data.logic?.steps?.[node.file + '#' + (payload?.symbol || node.symbol)] ? h('button', { type: 'button', class: 'bn-btn bn-pr-sheet', data: { bins: 'processOpen', file: node.file, symbol: payload?.symbol || node.symbol, line: node.lines?.[0] || '' },
+          title: 'Everything this step does in the order it runs, as a picture: prompts, AI calls, rules, files' }, flowIcon('start', 14), 'See how it works') : undefined,
         h('button', { type: 'button', class: 'bn-btn primary', data: { bins: 'logicRequest' }, disabled: !payload || !!payload.missing || !!payload.error }, 'Request a change')),
       node.what || payload?.what ? h('p', { class: 'bn-logic-purpose' }, node.what || payload.what) : undefined,
       h('div', { class: 'bn-meta' }, jumpButton(node.file, payload?.range?.[0] || node.lines?.[0], payload?.range?.[1] || node.lines?.[1], range(node.file, payload?.range?.[0] || node.lines?.[0], payload?.range?.[1] || node.lines?.[1]), { class: 'bn-file bn-chipbtn', title: 'Peek at the source (the editor keeps focus)' }),
@@ -3942,9 +5223,7 @@ function createBinsView(env) {
       data.parts?.canRemember ? h('button', { type: 'button', class: 'bn-link bn-learning-mark', data: { bins: 'learningMark' },
         'aria-pressed': String(understoodHere(trailPlace())), title: 'Save or remove your understanding of this step in Your learning trail' },
         understoodHere(trailPlace()) ? 'Marked understood' : 'I understand this') : undefined,
-      describeTools(node, frame.item || node),
-      data.logic?.steps?.[node.file + '#' + (payload?.symbol || node.symbol)] ? h('button', { type: 'button', class: 'bn-btn sm bn-pr-sheet', data: { bins: 'processOpen', file: node.file, symbol: payload?.symbol || node.symbol, line: node.lines?.[0] || '' },
-        title: 'Everything this step does in the order it runs, as deep as it goes: prompts, AI calls, rules, files' }, 'Whole process') : undefined);
+      describeTools(node, frame.item || node));
     const doc_ = h('div', { id: 'bn-step-pseudocode', class: 'bn-logic-content bn-doc', hidden: activeTab !== 'pseudocode', data: { wheel: 'own' }, tabindex: '0', 'aria-label': 'Pseudocode of ' + node.title });
     const changes = h('div', { id: 'bn-step-changes', class: 'bn-logic-content', hidden: activeTab !== 'changes', data: { wheel: 'own' }, tabindex: '0', 'aria-label': 'Changes to ' + node.title });
     const requestPanel = logicRequestEl(node);
@@ -3958,8 +5237,17 @@ function createBinsView(env) {
     if (!requestPanel && !touching.length && !planHere.length) changes.append(h('p', { class: 'bn-logic-caption' }, 'No mapped changes for this step.'));
     const describeId = describeKey(node.file, payload?.symbol || node.title);
     const writing = describing.has(describeId) ? describeId : (describing.has(node.file) ? node.file : undefined);
-    doc_.append(h('h3', { class: 'bn-walkthrough-title' }, 'Execution walkthrough'));
-    if (!payload) doc_.append(h('p', { class: 'bn-muted' }, 'Loading…'));
+    // Two ways to read it: in short (only what it decides and does, for anyone), or step by step
+    // with each step beside the code it comes from.
+    const detailed = ui.pseudoView === 'detailed';
+    const sits = whereEl(node);
+    if (sits) doc_.append(sits);
+    doc_.append(h('div', { class: 'bn-pv-switch', role: 'group', 'aria-label': 'How to read it' },
+      [['plain', 'Plain'], ['detailed', 'Detailed, with code']].map(([view, label]) => h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'pseudoView', view }, 'aria-pressed': String(view === (detailed ? 'detailed' : 'plain')) }, label))));
+    if (!detailed) doc_.append(plainEl(node, payload));
+    else doc_.append(h('h3', { class: 'bn-walkthrough-title' }, 'Execution walkthrough'));
+    if (!detailed) { /* in short, above */ }
+    else if (!payload) doc_.append(h('p', { class: 'bn-muted' }, 'Loading…'));
     else if (payload.missing) doc_.append(h('p', { class: 'bn-muted' }, 'This step is not in the map any more.'));
     else if (!payload.sections?.length && writing) {
       doc_.append(describingEl(writing));
@@ -4004,6 +5292,7 @@ function createBinsView(env) {
             named.length > 2 ? h('span', { class: 'bn-muted' }, '+' + (named.length - 2) + ' more') : undefined));
         }
         let number = 0;
+        const stepsBox = h('div', { class: 'bn-walk-steps' }), steps = [];
         linesOf(section.pseudocode).forEach(({ text: line, kind }, index) => {
           const mapping = Array.isArray(section.lineMap) ? section.lineMap.find(item => (item.pseudocodeLine ?? item[0]) === index + 1) : undefined;
           const from = mapping ? mapping.startLine ?? mapping[1] : undefined, to = mapping ? mapping.endLine ?? mapping[2] : undefined;
@@ -4024,9 +5313,13 @@ function createBinsView(env) {
               more.length ? h('span', { class: 'bn-lg-pill more', title: more.map(mark => mark.text).join('\n') }, '+' + more.length) : undefined));
           }
           if (reveal) { row.classList.add('bn-reveal'); row.style.animationDelay = Math.min(1400, order++ * 35) + 'ms'; }
-          block.append(row);
-          for (const mark of marksHere) if (mark.kind === 'rule' && ui.ruleOpen?.has(ruleKey(scope, mark))) block.append(ruleBox(mark, node.file));
+          if (from && line.trim() && kind !== 'note') { row.dataset.pcfrom = String(from); row.dataset.pcto = String(to || from); steps.push({ from, n: number }); }
+          stepsBox.append(row);
+          for (const mark of marksHere) if (mark.kind === 'rule' && ui.ruleOpen?.has(ruleKey(scope, mark))) stepsBox.append(ruleBox(mark, node.file));
         });
+        // The steps, and beside them the block's code (once it has come).
+        const codeColumn = walkCode(node, sectionIndex, section, steps);
+        block.append(codeColumn ? h('div', { class: 'bn-walk' }, stepsBox, codeColumn) : stepsBox);
         doc_.append(block);
       }
     }
@@ -4237,6 +5530,8 @@ function createBinsView(env) {
     const kids = frame.layout.kids, total = kids.filter(entry => entry.item.kind !== 'shared').length;
     ui.nodes = new Map();
     ui.draws++;
+    ui.laneEls = [];
+    for (const lane of frame.layout.lanes || []) { const box = h('div', { class: 'bn-lane', 'aria-hidden': 'true' }); ui.laneEls.push({ node: box, item: lane }); nodes.push(box); }
     if (links()) nodes.push(linkLayer);
     const items = [];
     for (const entry of kids) {
@@ -4249,12 +5544,16 @@ function createBinsView(env) {
     binList.setAttribute('aria-label', ui.path.length ? levelWords(ui.path.at(-1)) : 'Jobs');
     nodes.push(binList);
     for (const entry of frame.files || []) { const box = fileEl(entry); place(box, entry.rect); nodes.push(box); }
-    for (const text of frame.layout.labels || []) { const tag = h('div', { class: 'bn-label', 'aria-hidden': 'true' }, text.text); place(tag, { x: text.x, y: text.y, w: frame.layout.inner.w, h: 20 }); nodes.push(tag); }
+    for (const text of frame.layout.labels || []) {
+      if (text.lane || text.others || text.one) { const tag = laneLabelEl(text); ui.laneEls.push({ node: tag, item: { ...text, label: !!text.lane } }); nodes.push(tag); continue; }
+      const tag = h('div', { class: 'bn-label', 'aria-hidden': 'true' }, text.text); place(tag, { x: text.x, y: text.y, w: frame.layout.inner.w, h: 20 }); nodes.push(tag);
+    }
     if (!kids.length && !frame.sheet) {
       nodes.push(h('div', { class: 'bn-empty' }, frame.layout.loading ? 'Reading the class…' : data.parts || data.sys[frame.node?.part] ? 'Nothing here yet.' : 'Loading…'));
       place(nodes.at(-1), { x: frame.R.x + 24, y: frame.R.y + (frame.node ? 84 : 24), w: 300, h: 24 });
     }
     world.replaceChildren(...nodes);
+    placeLanes();
     if (frame.sheet && focusedValueScope === logicKey(frame.node)) {
       const panel = ui.sheet?.querySelector?.('#bn-step-value');
       if (panel && !panel.hidden) panel.querySelector?.('.bn-value-search')?.focus?.({ preventScroll: true });
@@ -4357,13 +5656,14 @@ function createBinsView(env) {
   function drawLinks() {
     // The timeline's beams point at bins on screen: they follow when the bins move.
     ui.beams?.();
+    placeLanes();
     linkLayer.replaceChildren(defs);
     markFlow();
     markAi();
     if (!links() || !ui.frame) return;
     if (!ui.path.length) { drawWired(); return; }
     const layout = ui.frame.frame.layout;
-    if (layout.edges) {
+    if (layout.edges && !layout.lanes) {
       const at = new Map(layout.kids.map(entry => [entry.item.key, entry]));
       for (const [from, to] of layout.edges) { const a = at.get(from), b = at.get(to); if (a && b) linkLayer.append(svgNode('path', { class: 'bn-flow', d: curve(a.rect, b.rect), 'marker-end': 'url(#bn-arrow)' })); }
       return;
@@ -4376,6 +5676,11 @@ function createBinsView(env) {
       const on = lit.has(file.drag) ? ' on' : '';
       for (const key of file.writers) { const kid = byKey.get(key); if (kid) linkLayer.append(svgNode('path', { class: 'bn-data-link out' + on, 'data-file': file.drag, d: curve(kid.rect, file.rect), 'marker-end': 'url(#bn-arrow)' })); }
       for (const key of file.readers) { const kid = byKey.get(key); if (kid) linkLayer.append(svgNode('path', { class: 'bn-data-link in' + on, 'data-file': file.drag, d: curve(file.rect, kid.rect), 'marker-end': 'url(#bn-arrow)' })); }
+    }
+    if (layout.lanes) {
+      // In a lane, each box runs before the next: an arrow, not a dotted line.
+      for (const [from, to] of layout.edges || []) { const a = byKey.get(from), b = byKey.get(to); if (a && b) linkLayer.append(svgNode('path', { class: 'bn-flow bn-lane-step' + (a.item.pending || b.item.pending ? ' pend' : ''), d: curve(a.rect, b.rect), 'marker-end': 'url(#bn-arrow)' })); }
+      return;
     }
     for (let index = 0; index + 1 < chain.length; index++) {
       const a = chain[index], b = chain[index + 1];
@@ -4686,6 +5991,14 @@ function createBinsView(env) {
       return index ? [h('span', { class: 'bn-sep', 'aria-hidden': 'true' }, '›'), button] : [button];
     }));
     back.disabled = !ui.path.length;
+    // Opened from where a step sits: the way back to it (the arrow, Esc or this button), hop by hop.
+    const stack = ui.backStack || [], here = ui.path.map(node => node.key).join('|');
+    while (stack.length && stack.at(-1).keys.join('|') === here) stack.pop();
+    const behind = stack.at(-1);
+    if (behind) crumbs.append(h('button', { type: 'button', class: 'bn-return', data: { bins: 'returnBack' }, title: 'Back to ' + behind.label + ', where you opened this from (Esc)' }, '← Back to ', h('code', {}, behind.label)));
+    back.setAttribute?.('title', behind ? 'Back to ' + behind.label + ' (Esc)' : 'Back one level (Esc)');
+    back.setAttribute?.('aria-label', behind ? 'Back to ' + behind.label : 'Back');
+    if (behind) back.disabled = false;
     const head = st.head || {}, branchWords = head.name || (head.detached ? 'detached at ' + String(head.detached).slice(0, 7) : '');
     headChip.hidden = !branchWords;
     headChip.title = branchWords ? (head.name ? 'Branch ' + head.name + ' is checked out: the map and its history are of this branch.' : 'No branch is checked out (a detached checkout at ' + String(head.detached).slice(0, 7) + ').') : '';
@@ -4764,6 +6077,13 @@ function createBinsView(env) {
     if (bin) { roving(); bin.focus?.({ preventScroll: true }); }
   }
   const goBack = () => { if (ui.path.length) goUp(ui.path.length - 1); };
+  // Back (the arrow, Esc, Alt+←): to the place a function was opened from, one hop at a time, then up a
+  // level as before.
+  function stepBack() {
+    const back = (ui.backStack ||= []).pop();
+    if (back) { void goPath(back.keys); return; }
+    goBack();
+  }
   function focusFirst() { const first = currentBins()[0]; if (first && el.contains?.(doc().activeElement)) first.focus?.({ preventScroll: true }); }
   const doc = () => el.ownerDocument || { activeElement: undefined };
   function showUsers(box) {
@@ -4936,6 +6256,16 @@ function createBinsView(env) {
 
   }
   // A method from the class row: its step's file, wherever its stage is.
+  // Another stage of this part, with one of its steps lit.
+  async function showStepIn(part, stage, key) {
+    const job = ui.path.find(node => node.kind === 'job'), stageItem = stagesOf(part).find(item => item.stage === stage);
+    if (!job || !stageItem) return;
+    goUp(ui.path.indexOf(job) + 1);
+    ui.animating = false;
+    await enter(stageItem.key, { animate: false });
+    flash([key], 'Here');
+    ui.nodes.get(key)?.classList.add('flash');
+  }
   async function openMethod(part, stage, key) {
     const job = ui.path.find(node => node.kind === 'job'), stageItem = stagesOf(part).find(item => item.stage === stage);
     if (!job || !stageItem) return;
@@ -5950,6 +7280,7 @@ function createBinsView(env) {
     }
   });
   el.addEventListener('pointerover', event => lightWires(event.target?.closest?.('[data-bin]')?.dataset?.bin));
+  el.addEventListener('pointerover', event => { const row = event.target?.closest?.('[data-pcfrom]'); if (row) lightWalk(row); });
   el.addEventListener('focusin', event => lightWires(event.target?.closest?.('[data-bin]')?.dataset?.bin));
   el.addEventListener('pointerleave', () => lightWires(undefined));
   const fileUnder = event => event.target?.closest?.('.bn-data')?.dataset?.id;
@@ -5975,7 +7306,7 @@ function createBinsView(env) {
     const target = event.target.closest?.('[data-bins]');
     if (target) {
       const what = target.dataset.bins;
-      if (what === 'back') goBack();
+      if (what === 'back') stepBack();
       else if (what === 'map') { if (ui.planView) openPlanView(false); if (ui.health) toggleHealth(false); if (ui.list) toggleList(false); }
       else if (what === 'fit') canvas.onFit();
       else if (what === 'zoomIn' || what === 'zoomOut') {
@@ -5995,7 +7326,17 @@ function createBinsView(env) {
       else if (what === 'jump') peek(target.dataset.file, target.dataset.line, target.dataset.end);
       else if (what === 'file') { if (!canvas.justDropped()) toggleFileCard(target.dataset.id); }
       else if (what === 'fileClose') closeFile();
-      else if (what === 'assetOpen') openAsset(target.dataset.file);
+      else if (what === 'assetOpen') openAsset(target.dataset.file, target.dataset.line ? { line: Number(target.dataset.line), end: Number(target.dataset.end) || Number(target.dataset.line), label: target.dataset.label || '' } : undefined);
+      else if (what === 'assetWhole') { if (ui.asset) { ui.asset.range = undefined; drawAsset(); } }
+      else if (what === 'linRead') { const item = linReads[Number(target.dataset.at)]; if (item) openProse(item); }
+      else if (what === 'processAi') openProcess({ id: target.dataset.id });
+      else if (what === 'flowView') { ui.ai.view = target.dataset.view; drawAi(); }
+      else if (what === 'pseudoView') { ui.pseudoView = target.dataset.view; const value = webState.get() || {}; webState.set({ ...value, bins: { ...(value.bins || {}), pseudoView: ui.pseudoView } }); draw(); }
+      else if (what === 'flowPick') { const state = ui.ai.process; if (state) { state.flowOpen = state.flowOpen === target.dataset.id ? undefined : target.dataset.id; drawAi(); [...(aiPanel.querySelectorAll?.('[data-prid]') || [])].find(node => node.dataset?.prid === target.dataset.id)?.scrollIntoView?.({ block: 'nearest' }); } }
+      else if (what === 'chartShut') { const state = ui.ai.process; if (state) { state.chartShut ||= new Set(); const id = target.dataset.id; if (state.chartShut.has(id)) state.chartShut.delete(id); else state.chartShut.add(id); drawAi(); } }
+      else if (what === 'handsTo') void showStepIn(target.dataset.part, target.dataset.stage, 'step:' + target.dataset.ref);
+      else if (what === 'gotMore') { const more = ui.gotMore || (ui.gotMore = new Set()), key = target.dataset.key; if (more.has(key)) more.delete(key); else more.add(key); drawAi(); }
+      else if (what === 'processKey') { const state = ui.ai.process, id = state?.result?.process && idOfKey(state.result.process.steps, '', target.dataset.key); if (id) { state.open.add(id); showProcessStep(id); } }
       else if (what === 'flowClose') closeFlow(true);
       else if (what === 'flowGo') void goPath(JSON.parse(target.dataset.path || '[]'));
       else if (what === 'flowAlt') { if (ui.flow) { ui.flow.req = ++seq; ui.flow.focus = { part: target.dataset.part, stage: target.dataset.stage }; ui.flow.storyReq = undefined; ui.flow.storyStatus = undefined; send('map/flow', { req: ui.flow.req, q: ui.flow.flow.q, focusPart: target.dataset.part, focusStage: target.dataset.stage }); drawFlow(); } }
@@ -6009,15 +7350,21 @@ function createBinsView(env) {
       else if (what === 'processOpen') openProcess({ ...(target.dataset.id ? { id: target.dataset.id } : {}), ...(target.dataset.key ? { key: target.dataset.key } : {}), ...(target.dataset.file ? { file: target.dataset.file, symbol: target.dataset.symbol, ...(Number(target.dataset.line) ? { line: Number(target.dataset.line) } : {}) } : {}) });
       else if (what === 'processRoot') openProcess({ key: target.dataset.key });
       else if (what === 'processCite') showProcessStep(target.dataset.id);
-      else if (what === 'processToggle' || what === 'processRules') { const state = ui.ai.process, key = target.dataset.id || target.dataset.run, set = what === 'processToggle' ? state?.open : state?.runs; if (set) { if (set.has(key)) set.delete(key); else set.add(key); drawAi(); } }
-      else if (what === 'processAll') { const state = ui.ai.process; if (state?.result?.process) { state.open = new Set(target.dataset.on ? processCalls(state.result.process.steps).filter(one => one.step.steps).map(one => one.id) : []); drawAi(); } }
+      else if (what === 'processShut') { const state = ui.ai.process, id = target.dataset.id; if (state) { if (state.shut.has(id)) state.shut.delete(id); else state.shut.add(id); drawAi(); } }
+      else if (what === 'processStoryMore') { if (ui.ai.process) { ui.ai.process.storyOpen = !ui.ai.process.storyOpen; drawAi(); } }
+      else if (what === 'processToggle') { const state = ui.ai.process, key = target.dataset.id; if (state) { if (state.open.has(key)) state.open.delete(key); else state.open.add(key); drawAi(); } }
       else if (what === 'logicAi' || what === 'logicMl') { if (!ui.ai.open) openAi(); openAiCard(what === 'logicMl' ? 'ml' : 'ai', target.dataset.id); }
       else if (what === 'logicRule') { const at = target.dataset.at; ui.ruleOpen ||= new Set(); if (ui.ruleOpen.has(at)) ui.ruleOpen.delete(at); else ui.ruleOpen.add(at); draw(); }
-      else if (what === 'logicCall') openReferenceName(target.dataset.name);
+      else if (what === 'logicCall') { if (target.dataset.key) openProcess({ key: target.dataset.key }); else openReferenceName(target.dataset.name); }
       else if (what === 'aiCite') { const piece = Number(target.dataset.piece); if (ui.ai.card) { ui.ai.card.more.add('p' + piece); drawAi(); const node = aiPanel.querySelector?.('#bn-ai-piece-' + piece); node?.scrollIntoView?.({ block: 'start' }); node?.classList?.add('flash'); setTimeout(() => node?.classList?.remove('flash'), 1600); } }
       else if (what === 'aiMore') { const key = target.dataset.key; if (ui.ai.card) { if (ui.ai.card.more.has(key)) ui.ai.card.more.delete(key); else ui.ai.card.more.add(key); drawAi(); } }
       else if (what === 'assetEditor') { if (ui.asset) { ui.asset.openReq = ++seq; ui.asset.message = 'Opening the editor…'; send('map/asset', { req: ui.asset.openReq, file: ui.asset.file, open: true }); drawAsset(); } }
+      else if (what === 'sourceOpen' && lightWalk(target.closest?.('[data-pcfrom]') || target, true)) { /* lit beside it */ }
       else if (what === 'referenceOpen' || what === 'sourceOpen') openReference(target);
+      else if (what === 'whereGo') goToFunction(target.dataset.file, target.dataset.symbol, target.dataset.line);
+      else if (what === 'returnBack') stepBack();
+      else if (what === 'whereMore') { const key = logicKey(ui.path.at(-1)); ui.whereOpen = ui.whereOpen === key ? undefined : key; draw(); }
+      else if (what === 'plainLine') { const node = ui.path.at(-1), key = logicKey(node) + ':' + target.dataset.at; ui.plainOpen = ui.plainOpen === key ? undefined : key; draw(); }
       else if (what === 'referenceClose') closeReference();
       else if (what === 'sourceExpand') toggleSourceSize();
       else if (what === 'sourceEditor') openSourceEditor();
@@ -6312,7 +7659,7 @@ function createBinsView(env) {
     if (event.key === 'Escape' && ui.reference && ui.reference.scope === logicKey(ui.path.at(-1)) && ui.logicTabs?.get(ui.reference.scope) === 'pseudocode') {
       event.preventDefault?.(); if (ui.reference.expanded) toggleSourceSize(); else closeReference(); return;
     }
-    if (event.key === 'Escape' || (event.key === 'ArrowLeft' && event.altKey)) { event.preventDefault?.(); goBack(); return; }
+    if (event.key === 'Escape' || (event.key === 'ArrowLeft' && event.altKey)) { event.preventDefault?.(); stepBack(); return; }
     if ((event.key === 'Enter' || event.key === ' ') && bin) { event.preventDefault?.(); ui.focusKey = bin.dataset.bin; void enter(bin.dataset.bin); return; }
     if (!bin) return;
     const bins = currentBins(), index = bins.indexOf(bin);
@@ -6729,6 +8076,11 @@ function createBinsView(env) {
         drawAi();
         return;
       }
+      if (kind === 'answerMeaning') {
+        if (message.id) meaningsAsked.set(message.id, message.status === 'written' ? { status: 'written', what: message.what, meaning: message.meaning } : { status: message.status || 'none' });
+        drawAi();
+        return;
+      }
       if (kind === 'aiSummary') {
         const card = ui.ai.card;
         if (!card || message.req !== card.summaryReq) return;
@@ -6742,14 +8094,34 @@ function createBinsView(env) {
         const state = ui.ai.process;
         if (!state || message.req !== state.req) return;
         state.result = message;
-        // The calls that lead to an AI call or a model open by themselves, three deep; a small process opens whole.
-        const calls = processCalls(message.process?.steps);
-        const small = (message.process?.size || 0) <= 40;
-        state.open = new Set(calls.filter(one => one.step.steps && (small || ((one.step.counts?.ai || one.step.counts?.ml) && one.depth <= 3))).map(one => one.id));
+        if (state.refreshing) {
+          // The code changed under an open picture: it is drawn again as it is now, with what was
+          // opened kept open; its account is not asked again for every edit.
+          state.refreshing = false;
+          if (message.story) { state.story = message.story; state.storyStale = false; } else if (state.story) state.storyStale = true;
+          drawAi();
+          return;
+        }
+        // Lanes on the way to an AI call start open; helpers' chips start shut.
+        state.open = new Set();
+        state.shut = new Set();
         // Its account and the words for its unnamed functions: saved ones come with it; otherwise the AI CLI is asked.
         if (message.story) state.story = message.story;
         else if ((message.process?.size || 0) >= 3) { state.storyReq = ++seq; state.storyStatus = 'asking'; send('map/processStory', { req: state.storyReq, ...state.root }); }
         drawAi();
+        return;
+      }
+      // A new copy of how the code fits together (made in the background after code changed):
+      // the marks, the AI list and an open picture ask again and catch up.
+      if (kind === 'wiring') {
+        modelsRev = undefined;
+        logicRev = undefined;
+        askModels();
+        askLogic();
+        for (const entry of Object.values(data.logicFor)) { entry.rev = undefined; entry.asked = undefined; }
+        const state = ui.ai.process;
+        if (state?.result && !state.refreshing) { state.refreshing = true; state.req = ++seq; send('map/process', { req: state.req, ...state.root }); }
+        if (!editing()) draw();
         return;
       }
       if (kind === 'processStory') {
@@ -6763,7 +8135,7 @@ function createBinsView(env) {
       }
       if (kind === 'logic') {
         if (message.req !== logicReq) return;
-        data.logic = { parts: message.parts || {}, stages: message.stages || {}, steps: message.steps || {}, total: message.total };
+        data.logic = { parts: message.parts || {}, stages: message.stages || {}, steps: message.steps || {}, total: message.total, ...(message.wraps ? { wraps: message.wraps } : {}), ...(message.order ? { order: message.order } : {}) };
         drawAi();
         draw();
         return;
@@ -6848,6 +8220,37 @@ function createBinsView(env) {
             : message.error || 'The source link has changed. Select the line again before opening it.';
           sourceEditorStatus(reference);
         }
+        return;
+      }
+      if (kind === 'source' && ui.codeReqs?.has(message.req)) {
+        const key = ui.codeReqs.get(message.req);
+        ui.codeReqs.delete(message.req);
+        ui.code?.set(key, message.status === 'found' ? { lines: message.lines || [], language: message.language } : { failed: true });
+        if (!editing()) draw();
+        return;
+      }
+      if (kind === 'where') {
+        const key = ui.whereReqs?.get(message.req);
+        if (!key) return;
+        ui.whereReqs.delete(message.req);
+        ui.where?.set(key, { where: message.status === 'found' ? message.where : undefined, done: true });
+        if (!editing()) draw();
+        return;
+      }
+      if (kind === 'plainProgress') {
+        const key = ui.plainReqs?.get(message.req), state = key && ui.plain?.get(key);
+        if (!state || state.status !== 'asking') return;
+        state.phase = message.phase || state.phase;
+        if (Array.isArray(message.lines) && message.lines.length >= state.lines.length) state.lines = message.lines;
+        if (!editing()) draw();
+        return;
+      }
+      if (kind === 'plain') {
+        const key = ui.plainReqs?.get(message.req);
+        if (!key) return;
+        ui.plainReqs.delete(message.req);
+        ui.plain?.set(key, message.status === 'written' ? { status: 'written', lines: message.lines || [], code: message.code } : { status: message.status || 'failed' });
+        if (!editing()) draw();
         return;
       }
       if (kind === 'symbol' || kind === 'source') {

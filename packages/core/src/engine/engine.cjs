@@ -1207,7 +1207,8 @@ function disposePlanningSession(session) {
   session.ready = false; const codex = session.codex; session.codex = undefined; codex?.dispose(); session.claudeId = undefined;
   const dir = session.dir; session.dir = undefined; if (dir) void fs.rm(dir, { recursive: true, force: true }).catch(() => {});
 }
-async function requestStructured({ prompt, schema, provider, cliPath, model = '', effort = provider === 'codex' ? 'low' : null, signal, onProgress: listener, onUsage, showPreview = true, tools, readRoot, planning = false, session, onQuestion, recoveryContext = '' }) {
+// partial: progress also carries the raw text written so far, for a caller that reads its own shape.
+async function requestStructured({ prompt, schema, provider, cliPath, model = '', effort = provider === 'codex' ? 'low' : null, signal, onProgress: listener, onUsage, showPreview = true, partial = false, tools, readRoot, planning = false, session, onQuestion, recoveryContext = '' }) {
   const envelopeKind = planning && session && (schema === PLAN_SCHEMA || schema === PLAN_PATCH_SCHEMA) ? schema === PLAN_SCHEMA ? 'draft' : 'patch' : undefined;
   if (envelopeKind) {
     schema = PLAN_SESSION_SCHEMA;
@@ -1221,7 +1222,7 @@ async function requestStructured({ prompt, schema, provider, cliPath, model = ''
   const progress = text => {
     if (!onProgress || signal?.aborted || !text || Date.now() - lastPreview < 100) return;
     lastPreview = Date.now();
-    onProgress({ phase: 'Writing the explanation', stage: 'write', characters: text.length, ...(showPreview ? { preview: partialView(text) } : { reply: partialReply(text) }) });
+    onProgress({ phase: 'Writing the explanation', stage: 'write', characters: text.length, ...(showPreview ? { preview: partialView(text) } : { reply: partialReply(text) }), ...(partial ? { text } : {}) });
   };
   onProgress?.({ phase: planning && session?.ready ? 'Continuing ' + PROVIDERS[provider] + ' planning session' : 'Starting ' + PROVIDERS[provider], stage: 'start' });
   // Claude reports a running estimate of thinking tokens; show it, not the thinking.

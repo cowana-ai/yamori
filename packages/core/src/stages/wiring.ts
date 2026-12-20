@@ -26,9 +26,13 @@ import {
   TOOLING_FILES,
 } from './wiring-rules.ts';
 import { findModels, importsOf, type MlModel } from './ml-models.ts';
-import { computeLogic, type FnLogic } from './logic.ts';
+import type { Assign, Expr, FnFlow } from './flows.ts';
+import { type Lineage, lineages } from './lineage.ts';
+import { computeLogic, type FnCall, type FnLogic } from './logic.ts';
 
-export const WIRING_VERSION = 9;
+export const WIRING_VERSION = 17;
+// An AI call's id, as the AI index names it (ai-index.ts aiId).
+const aiId = (site: Site) => crypto.createHash('sha1').update(`${site.file}:${site.line}:${site.symbol ?? ''}`).digest('hex').slice(0, 12);
 const posix = path.posix;
 const grammarOf = (file: string): string | undefined => (project.GRAMMAR_FOR as Record<string, string>)[posix.extname(file).toLowerCase()];
 const MAX_TEXT = 400_000;
@@ -105,7 +109,11 @@ export type PromptPiece = { file: string; line: number; end: number; symbol?: st
 // Files a program writes that keep what it sent a model (runs/…/03-plan.prompt.md, or a JSON
 // file with a prompt or messages key), found from the code that writes them.
 export type SavedPrompt = { pattern: string; part?: string; writers: Site[]; key?: string; example?: string };
-export type Wiring = { version: number; hash: string; offers: Offer[]; links: WireLink[]; assets: Asset[]; partLinks: PartLink[]; models: ModelSetting[]; ai: AiSite[]; saved?: SavedPrompt[]; ml?: MlModel[]; logic?: FnLogic[] };
+export type Wiring = { version: number; hash: string; offers: Offer[]; links: WireLink[]; assets: Asset[]; partLinks: PartLink[]; models: ModelSetting[]; ai: AiSite[]; saved?: SavedPrompt[]; ml?: MlModel[]; logic?: FnLogic[];
+  // Where each AI call's prompt comes from, by AI id (lineage.ts).
+  lineage?: Record<string, Lineage>;
+  // Not saved: every function, its calls and how it builds its values, for lineage (flows.ts).
+  facts?: { fns: Map<string, FnLogic>; calls: Map<string, FnCall[]>; flows: Map<string, FnFlow>; consts?: Map<string, Assign[]>; imports?: Map<string, string[]> } };
 
 // One string seen in a file, with the strings and names around it (the call's arguments,
 // the list it sits in, or the config block it belongs to).
@@ -324,7 +332,7 @@ async function codeFacts(indexer: InstanceType<typeof project.Indexer>, grammar:
   const spans: { name: string; start: number; end: number }[] = [];
   const offered = new Set<string>();
   // Characters in long string literals (prompts written as code), and where each one is with
-  // the key or name it is given (system: `…`, SET_SYSTEM = `…`).
+  // the key or name it is given (system: `…`, DECK_SYSTEM = `…`).
   let longText = 0;
   const longs: { start: number; end: number; keys: string[] }[] = [];
   // Model names written in code, with the keys above them (static: { model: '…' }).
@@ -686,7 +694,15 @@ export type WiringInput = {
   listFiles?: () => string[];
   indexer?: InstanceType<typeof project.Indexer>;
   exclude?: string[];
+  // Filled with how long each step took, in ms, when given.
+  timings?: Record<string, number>;
+  // Each file's own results from the run before, by its text: an edit redoes only what it changed.
+  memo?: WiringMemo;
 };
+// What one file gave, kept by a hash of its text between runs (the caller keeps one per project).
+export type WiringMemo = { files: Map<string, { hash: string; facts?: unknown; access?: unknown; logic?: unknown }> };
+export const newWiringMemo = (): WiringMemo => ({ files: new Map() });
+const textHash = (text: string) => crypto.createHash('sha1').update(text).digest('base64');
 
 const segments = (value: string) => value.split('/').filter(Boolean);
 // /api/topics/{id}, /api/topics/:id and /api/topics/* are the same route shape.
@@ -843,6 +859,8 @@ export async function computeWiring(input: WiringInput): Promise<Wiring> {
     return same.length === 1 && same[0] ? site(same[0].candidate, same[0].def.start ?? same[0].def.line) : undefined;
   };
 
+  // How long each step took, when asked (scripts that measure; nothing else reads it).
+  const clock = input.timings ? (() => { let at = performance.now(); return (name: string) => { const now = performance.now(); (input.timings as Record<string, number>)[name] = Math.round(now - at); at = now; }; })() : () => {};
   // 1. Facts per file.
   const codeFiles = Object.keys(graph.files).filter(file => !graph.files[file]?.test && !graph.files[file]?.contextFile && grammarOf(file));
   const { configFiles, scriptFiles, manifestFiles, assetFiles } = selectFiles(all);
@@ -853,18 +871,35 @@ export async function computeWiring(input: WiringInput): Promise<Wiring> {
   const constantSpans = new Map<string, { name: string; start: number; end: number }[]>();
   const codeModels: { file: string; value: string; line: number; keys: string[] }[] = [];
   const texts = new Map<string, string>();
+  // Each file's lines, split once: functions' bodies are cut from them many times.
+  const lineCache = new Map<string, string[]>();
+  const linesIn = (file: string) => lineCache.get(file) ?? lineCache.set(file, (texts.get(file) || '').split('\n')).get(file) as string[];
   const accesses = new Map<string, { mode: 'read' | 'write'; pattern: string; line: number }[]>();
   const literalSpans = new Map<string, number>();
   const longsOf = new Map<string, { start: number; end: number; keys: string[] }[]>();
+  // The memo's entry for a file as it is now: the one before when its text is the same.
+  type MemoEntry = WiringMemo['files'] extends Map<string, infer Entry> ? Entry : never;
+  const memoFor = (file: string, text: string): MemoEntry | undefined => {
+    if (!input.memo) return undefined;
+    const hash = textHash(text), kept = input.memo.files.get(file);
+    if (kept?.hash === hash) return kept;
+    const fresh: MemoEntry = { hash };
+    input.memo.files.set(file, fresh);
+    return fresh;
+  };
   for (const file of codeFiles) {
     const text = await read(file);
     if (!text) continue;
     const grammar = grammarOf(file) as string;
-    let facts: Awaited<ReturnType<typeof codeFacts>>;
-    try {
-      facts = await codeFacts(indexer, grammar, text);
-    } catch {
-      facts = regexFacts(text, false);
+    const memo = memoFor(file, text);
+    let facts = memo?.facts as Awaited<ReturnType<typeof codeFacts>> | undefined;
+    if (!facts) {
+      try {
+        facts = await codeFacts(indexer, grammar, text);
+      } catch {
+        facts = regexFacts(text, false);
+      }
+      if (memo) memo.facts = facts;
     }
     for (const found of facts.offers) {
       const kind = found.rule.kind;
@@ -880,7 +915,9 @@ export async function computeWiring(input: WiringInput): Promise<Wiring> {
     // still matched above, only the mode is unknown).
     if (text.length <= MAX_ACCESS_SCAN)
     try {
-      accesses.set(file, fileAccess(text, { lang: grammar }) || []);
+      const found = (memo?.access as ReturnType<typeof fileAccess> | undefined) ?? (fileAccess(text, { lang: grammar }) || []);
+      if (memo) memo.access = found;
+      accesses.set(file, found);
     } catch {
       /* Data files are extra evidence only. */
     }
@@ -924,6 +961,9 @@ export async function computeWiring(input: WiringInput): Promise<Wiring> {
       offers.push({ kind: entry.kind, name: entry.name, site: { ...at, ...(part ? { part } : {}) }, rule: posix.basename(entry.file), dir: entry.dir });
     }
   }
+  // Files gone since: their entries go too.
+  if (input.memo) { const now = new Set(codeFiles); for (const file of input.memo.files.keys()) if (!now.has(file)) input.memo.files.delete(file); }
+  clock('facts');
   // 2. Names that stand for a part: config blocks that point into its folder (a server
   //    named "critic" whose args name the critic's folder), and constants holding a path.
   const aliases = new Map<string, Set<string>>();
@@ -1207,6 +1247,7 @@ export async function computeWiring(input: WiringInput): Promise<Wiring> {
       }
     }
 
+  clock('uses');
   // 4. Assets: non-code files the code names, with who reads and writes them.
   const assetSet = new Set(assetFiles);
   const byBase = new Map<string, string[]>();
@@ -1247,7 +1288,7 @@ export async function computeWiring(input: WiringInput): Promise<Wiring> {
     const found: Site[] = [];
     const word = new RegExp(`\\b${span.name.replace(/[$]/g, '\\$')}\\b`);
     for (const file of [...new Set(files)]) {
-      const lines = (texts.get(file) || '').split('\n');
+      const lines = linesIn(file);
       lines.forEach((line, index) => {
         const at = index + 1;
         if (file === named.file && at >= span.start && at <= span.end) return;
@@ -1314,6 +1355,7 @@ export async function computeWiring(input: WiringInput): Promise<Wiring> {
       }
   }
   const assetList = [...assets.values()].filter(asset => asset.readers.length + asset.writers.length + asset.users.length > 0 || asset.kind === 'prompt');
+  clock('assets');
   // 5. AI: where code asks a model, with which model settings and prompts.
   const models: ModelSetting[] = [];
   const providerOf = (value: string) => (value.includes('/') ? value.split('/')[0] : undefined);
@@ -1332,7 +1374,7 @@ export async function computeWiring(input: WiringInput): Promise<Wiring> {
   // Files that talk to a model API (a host or an SDK), and their functions others call.
   const gatewayFiles = new Set([...texts].filter(([, text]) => AI_HOSTS.test(text) || AI_SDKS.test(text)).map(([file]) => file));
   const defsOf = (file: string) => (graph.files[file]?.defs || []).filter(def => /function|method/.test(def.kind) && def.end && def.start);
-  const bodyOf = (file: string, def: { start?: number; end?: number; line: number }) => (texts.get(file) || '').split('\n').slice((def.start ?? def.line) - 1, def.end ?? def.line).join('\n');
+  const bodyOf = (file: string, def: { start?: number; end?: number; line: number }) => linesIn(file).slice((def.start ?? def.line) - 1, def.end ?? def.line).join('\n');
   // Model helpers: functions of those files that send the request themselves (fetch, an HTTP
   // client, an SDK call), or call one that does; listing models or prices is not asking one.
   const NETWORK = /\bfetch\s*\(|\.(post|request|stream)\s*\(|urlopen|httpx\.|requests\.(get|post)|axios|undici|https?\.request\s*\(|aiohttp|\.send\s*\(\s*request/;
@@ -1376,16 +1418,16 @@ export async function computeWiring(input: WiringInput): Promise<Wiring> {
   // Where each prompt kept as code is written: the constant or template function by its name.
   const promptDefs = new Map<string, { path: string; def: { name: string; kind: string; line: number; start?: number; end?: number } }>();
   // Only text and templates: a constant holding long text or built by a small function
-  // (brandText = b => `Brand: …`), or a function; never a type or a class.
+  // (toneText = t => `Tone: …`), or a function; never a type or a class.
   for (const [name, path] of promptNames) {
     const def = (graph.files[path]?.defs || []).find(item => item.name === name);
     if (!def || /type|interface|class|enum|struct/.test(def.kind)) continue;
     const from = def.start ?? def.line, to = def.end ?? def.line;
-    const head = (texts.get(path) || '').split('\n')[from - 1] || '';
+    const head = linesIn(path)[from - 1] || '';
     const text = /function|method/.test(def.kind) || /=>|\bfunction\b|\blambda\b/.test(head) || (longsOf.get(path) || []).some(long => long.start >= from && long.end <= to);
     if (text) promptDefs.set(name, { path, def });
   }
-  // Prompt files a program loads by name (load_agent("pitch") → prompts/agents/pitch.md): repo
+  // Prompt files a program loads by name (load_prompt("blurb") → prompts/agents/blurb.md): repo
   // files in a prompts-like folder or with a prompt extension, by their name without extension.
   const PROMPT_PATH = /(^|\/)(prompts?|system|instructions?|templates?|personas?|agents?|skills?)(\/|$)|\.(prompt|jinja|j2)$/i;
   const promptFilesByName = new Map<string, string[]>();
@@ -1401,7 +1443,7 @@ export async function computeWiring(input: WiringInput): Promise<Wiring> {
     const list = assetsBy.get(key) ?? assetsBy.set(key, []).get(key) ?? [];
     if (!list.includes(asset)) list.push(asset);
   }
-  const linesOf = (file: string, from: number, to: number) => (texts.get(file) || '').split('\n').slice(from - 1, to).join('\n');
+  const linesOf = (file: string, from: number, to: number) => linesIn(file).slice(from - 1, to).join('\n');
   const PROMPT_EXT = /\.(md|txt|prompt|jinja|j2|tmpl|hbs|mustache)$/i;
   // The slots a prompt's text has, by the names a person reads: ${rules.style.trim()} → style,
   // {topic}, {{ name }}, and <tag>…</tag> blocks that wrap what is pasted in.
@@ -1460,20 +1502,27 @@ export async function computeWiring(input: WiringInput): Promise<Wiring> {
       const body = bodyOf(file, def);
       for (const [name, { path, def: where }] of promptDefs) if (new RegExp(`\\b${name.replace(/\$/g, '\\$')}\\b`).test(body)) addPrompt(name, path, where);
       ownConstants(body);
-      // A prompt file loaded by its name, as the first argument of a call: load_agent("pitch"),
+      // A prompt file loaded by its name, as the first argument of a call: load_prompt("blurb"),
       // or by a path under the prompts folder: render("stages/propose-change").
-      // A module constant holding the name counts as the name (AGENT = "pitch"; load_agent(AGENT)).
+      // A module constant holding the name counts as the name (AGENT = "blurb"; load_prompt(AGENT)).
       const consts = fileConstants.get(file);
-      // A quoted name as a call's first argument (load_agent("pitch")), or in the value of a
+      // A quoted name as a call's first argument (load_prompt("blurb")), or in the value of a
       // name that is then passed first to a call (name = {"INTRO": "intro-notes"}.get(…);
-      // load_agent(name)); never a dict key or a compared value.
+      // load_prompt(name)); never a dict key or a compared value.
       const quoted = (text: string) => [...text.matchAll(/["'`]([A-Za-z][\w/-]{2,60})["'`](?!\s*:)/g)].filter(match => !/(==|!=|\bcase|\bin)\s*$/.test(text.slice(Math.max(0, (match.index ?? 0) - 6), match.index))).map(match => match[1] || '');
       const passedFirst = new Set([...body.matchAll(/[\w$]\s*\(\s*([A-Za-z_$][\w$]*)\s*[,)]/g)].map(match => match[1] as string));
       const viaName = body.split('\n').flatMap(line => {
         const assigned = /^\s*(?:const|let|var)?\s*([A-Za-z_$][\w$]*)\s*(?::[^=]+)?=(?!=)(.+)$/.exec(line);
         return assigned && passedFirst.has(assigned[1] as string) ? quoted(assigned[2] as string) : [];
       });
-      const quotedNames = [...[...body.matchAll(/[\w$]\s*\(\s*["'`]([A-Za-z][\w/-]{2,60})["'`]/g)].map(match => match[1] || ''), ...viaName];
+      // A name a helper of this file returns, passed first: load_prompt(writer_for(kind)), where
+      // writer_for returns "body-writer", or "intro-writer" for the intro (each one it may load).
+      const viaHelper = [...body.matchAll(/[\w$]\s*\(\s*([A-Za-z_$][\w$]*)\s*\(/g)].flatMap(match => {
+        const helper = defsOf(file).find(def => def.name === match[1]);
+        if (!helper || ((helper.end ?? 0) - (helper.start ?? 0)) > 30) return [];
+        return quoted(bodyOf(file, helper).split('\n').slice(1).join('\n'));
+      });
+      const quotedNames = [...[...body.matchAll(/[\w$]\s*\(\s*["'`]([A-Za-z][\w/-]{2,60})["'`]/g)].map(match => match[1] || ''), ...viaName, ...viaHelper];
       const firstArgs = [...quotedNames, ...[...body.matchAll(/[\w$]\s*\(\s*([A-Z_][A-Z0-9_]{2,40})\b/g)].map(match => consts?.get(match[1] || '') || '').filter(value => /^[A-Za-z][\w/-]{2,60}$/.test(value))];
       for (const arg of firstArgs) {
         const named = arg.toLowerCase();
@@ -1524,7 +1573,7 @@ export async function computeWiring(input: WiringInput): Promise<Wiring> {
     return localCache.get(file) as Map<string, string[]>;
   };
   const merge = (a: Told, b: Told): Told => ({ pieces: [...a.pieces, ...b.pieces.filter(piece => !a.pieces.some(item => item.file === piece.file && item.line === piece.line))], inputs: [...new Set([...a.inputs, ...b.inputs])] });
-  // Helpers whose names say they build what a model is told (systemPrompt, skillFor, rulebook).
+  // Helpers whose names say they build what a model is told (systemPrompt, guideFor, rulebook).
   const PROMPTISH = /prompt|system|message|instruction|template|rules|rulebook|skill|brief|persona|context|input/i;
   // An answer read as JSON: a JSON mode or schema at the call, or the reply parsed right after.
   const JSON_OUT = /\bjson\s*[:=]\s*(true|True)\b|response_format|json_object|json_schema|tool_choice|structured_output|JSON\.parse\(|json\.loads\(|model_validate_json|parse_raw\(|readJson\(|parseJson\(|parse_json\(/;
@@ -1715,7 +1764,7 @@ export async function computeWiring(input: WiringInput): Promise<Wiring> {
   for (const [file, list] of accesses) for (const access of list) if (access.mode === 'write') written.push({ file, line: access.line, pattern: access.pattern, near: true });
   for (const mention of mentions) {
     if (mention.source !== 'code' || !/\.\w{2,8}$/.test(mention.value) || mention.value.length > 160) continue;
-    const lines = (texts.get(mention.site.file) || '').split('\n');
+    const lines = linesIn(mention.site.file);
     const near = lines.slice(Math.max(0, mention.site.line - 3), mention.site.line + 2).some(line => WRITE_MARK.test(line));
     written.push({ file: mention.site.file, line: mention.site.line, pattern: mention.value, near });
   }
@@ -1742,10 +1791,10 @@ export async function computeWiring(input: WiringInput): Promise<Wiring> {
       keyOf.set(base, found);
     }
     // By name only beside a write. By a real copy holding a prompt: beside a write, or named in
-    // a module constant that a file of the same program writes through (STATIC_FILE = '…').
-    // A writer kept in a constant (const writeAgentFile = (dir, data) => …) goes by that name.
+    // a module constant that a file of the same program writes through (OUT_FILE = '…').
+    // A writer kept in a constant (const writeRecord = (dir, data) => …) goes by that name.
     const place = site(file, access.line);
-    const lambda = place.symbol ? undefined : (graph.files[file]?.defs || []).find(def => def.kind === 'constant' && (def.start ?? def.line) <= access.line && (def.end ?? def.line) >= access.line && /=>|\bfunction\b|\blambda\b/.test((texts.get(file) || '').split('\n')[(def.start ?? def.line) - 1] || ''));
+    const lambda = place.symbol ? undefined : (graph.files[file]?.defs || []).find(def => def.kind === 'constant' && (def.start ?? def.line) <= access.line && (def.end ?? def.line) >= access.line && /=>|\bfunction\b|\blambda\b/.test(linesIn(file)[(def.start ?? def.line) - 1] || ''));
     const at = lambda ? { ...place, symbol: lambda.name } : place;
     const constantWritten = !at.symbol && [file, ...(graph.edges || []).filter(edge => edge.to === file).map(edge => edge.from)].some(other => writesFiles.has(other) && ownerOf(other) === at.part);
     if (PROMPT_LOG.test(base) ? !access.near : !(found.key && (access.near || constantWritten))) continue;
@@ -1766,22 +1815,29 @@ export async function computeWiring(input: WiringInput): Promise<Wiring> {
     const mine = saved.filter(entry => entry.part === item.site.part && entry.writers.some(writer => (writer.file === item.site.file && (writer.symbol === item.site.symbol || callerDefs.some(other => other.name === writer.symbol))) || (writer.symbol && writer.symbol.length >= 4 && callsName(scope, writer.symbol))));
     if (mine.length) item.saved = mine.map(entry => entry.pattern);
   }
+  clock('ai');
   // 5c. ML models: model classes, library models, their weights, training and answers.
   const ml = findModels({ texts, defsOf: (file: string) => graph.files[file]?.defs || [], site, accesses });
+  clock('ml');
   // 5d. The logic in each function: AI calls, ML models, decisions, and what its calls reach.
   const logicTexts = new Map([...texts].filter(([file]) => /^(python|javascript|tsx|typescript)$/.test(grammarOf(file) || '')));
+  // How every function builds its values (flows.ts), for lineage: kept beside the wiring, not saved.
+  const collect = { fns: new Map(), calls: new Map(), flows: new Map() };
   const logic = await computeLogic({
+    collect,
     texts: logicTexts,
     // Functions, and the blocks of top-level code a script runs (train.py's loop).
     defsOf: (file: string) => [...(graph.files[file]?.defs || []), ...((graph.files[file] as { blocks?: { name: string; kind: string; line: number; start?: number; end?: number }[] } | undefined)?.blocks || [])],
     ownerOf,
     importsFrom: (file: string) => (graph.edges || []).filter(edge => edge.from === file).map(edge => edge.to),
     parse: async (file: string, text: string) => { const grammar = grammarOf(file); if (!grammar) return undefined; const { parser } = await indexer.language(grammar); return parser.parse(text); },
+    ...(input.memo ? { memoOf: (file: string, text: string) => memoFor(file, text) } : {}),
     ai,
     ml,
     accesses,
   });
 
+  clock('logic');
   // 6. Part to part: one line per pair, with what passes along it.
   const pairs = new Map<string, PartLink>();
   for (const link of links) {
@@ -1809,7 +1865,28 @@ export async function computeWiring(input: WiringInput): Promise<Wiring> {
   });
 
   const hash = wiringHash(input, [...configFiles, ...scriptFiles, ...manifestFiles, ...assetFiles]);
-  return { version: WIRING_VERSION, hash, offers, links, assets: assetList, partLinks, models, ai, saved, ml, logic };
+  const wiring: Wiring = { version: WIRING_VERSION, hash, offers, links, assets: assetList, partLinks, models, ai, saved, ml, logic };
+  Object.defineProperty(wiring, 'facts', { value: collect, enumerable: false });
+  // 7. Where each AI call's prompt comes from, traced back through the code.
+  // What each function hands back: the calls in its return values, one assignment deep.
+  for (const fn of wiring.logic || []) {
+    const flow = collect.flows.get(fn.key);
+    if (!flow) continue;
+    // Hands back nothing (a command that runs one thing and prints it): an empty list.
+    if (!flow.returns.length) { fn.returns = []; continue; }
+    const names = new Set<string>();
+    const visit = (expr: Expr, deep: number) => {
+      if (expr.k === 'call') { names.add(expr.callee.split('.').pop() || expr.callee); for (const arg of [...expr.args, ...Object.values(expr.kw)]) visit(arg, deep); if (expr.object) visit(expr.object, deep); }
+      else if (expr.k === 'ref' && deep > 0) { const set = flow.assigns.filter((one: Assign) => one.name === expr.name && !one.add).at(-1); if (set) visit(set.expr, deep - 1); }
+      else if (expr.k === 'pick' || expr.k === 'merge') for (const part of expr.parts) visit(part, deep);
+      else if (expr.k === 'attr') visit(expr.object, deep);
+    };
+    for (const expr of flow.returns) visit(expr, 1);
+    if (names.size) fn.returns = [...names].slice(0, 12);
+  }
+  wiring.lineage = lineages(wiring, aiId);
+  clock('lineage');
+  return wiring;
 }
 
 // The files wiring reads besides code: config, scripts, manifests and assets.

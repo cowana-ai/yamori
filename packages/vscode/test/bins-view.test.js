@@ -375,6 +375,9 @@ test('B2: keyboard: arrows move focus between bins in reading order, Enter enter
 
 // --- B3: stage and step levels, zoom, breadcrumbs, drag, saved layout ---
 // One job, `stages` stages of `per` steps each (every 4th with two inner steps), mounted at the job.
+// A reader who chose to read pseudocode step by step, beside its code (the map opens on In short).
+const stepByStep = () => ({ value: { bins: { pseudoView: 'detailed' } }, get() { return this.value; }, set(next) { this.value = next; } });
+
 async function deepMap({ stages = 3, per = 5, webState, reduced = false } = {}) {
   if (reduced) global.matchMedia = query => ({ matches: /reduce/.test(query) });
   const ctx = await binsMap(1, { webState, stages });
@@ -396,6 +399,100 @@ async function deepMap({ stages = 3, per = 5, webState, reduced = false } = {}) 
   const binOf = key => ctx.bins().find(node => node.dataset.bin === key);
   return { ...ctx, rows, shell, canvas, probe, crumbs, click, binOf, done: () => { delete global.matchMedia; ctx.done(); } };
 }
+
+test('Lanes: a part\'s stages and a stage\'s steps in the order the code runs them, each lane from what starts it, with arrows; boxes started on their own sit apart; no lanes, the grid', async () => {
+  const ctx = await deepMap({ stages: 4 });
+  try {
+    await until(() => ctx.posts.some(post => post.type === 'map/logic'));
+    const at = node => ({ x: parseFloat(node.style.left), y: parseFloat(node.style.top) });
+    const labels = () => ctx.root.querySelectorAll('div').filter(node => String(node.className).includes('bn-lane-label')).map(text);
+    const arrows = kind => ctx.root.querySelectorAll('path').filter(node => String(node.getAttribute('class')).includes(kind)).length;
+    const before = ctx.bins().map(node => node.dataset.bin);
+    assert.ok(arrows('bn-order') > 0 && !labels().length, 'without an order: the grid and its dotted line');
+    ctx.view.receive({ type: 'map/logic', req: ctx.posts.filter(post => post.type === 'map/logic').at(-1).req, rev: 1, parts: {}, stages: {}, steps: {}, total: { ai: 0, ml: 0, rules: 0 },
+      order: {
+        parts: { j0: [{ items: ['j0s2', 'j0s0', 'j0s1'], from: [{ kind: 'tool', name: 'write' }, { kind: 'command', name: 'run' }], uses: ['j0s3'] }, { items: ['j0s3'], from: [{ kind: 'command', name: 'fix' }] }] },
+        // fn1_3 is a command around fn1_1, folded into its box: its lane is fn1_1's.
+        stages: { 'j0/j0s1': [{ items: ['model.py#fn1_1', 'train.py#fn1_0', 'train.py#fn1_2'], from: [{ kind: 'tool', name: 'draft' }] }, { items: ['model.py#fn1_3'], from: [{ kind: 'command', name: 'draft' }] }, { items: ['train.py#fn1_4'], alone: true }] },
+      }, wraps: { 'model.py#fn1_3': ['model.py#fn1_1'] } });
+    await sleep(50);
+    assert.deepEqual(ctx.bins().map(node => node.dataset.bin).sort(), before.sort(), 'the same boxes');
+    // The lane, in the order it runs, with what starts it and what else it uses.
+    assert.deepEqual(labels(), ['Starts fromtool writecommand run3 in orderalso uses Stage 3', 'Starts fromcommand fix']);
+    const [first, second, third, apart] = ['stage:j0s2', 'stage:j0s0', 'stage:j0s1', 'stage:j0s3'].map(key => at(ctx.binOf(key)));
+    assert.ok(first.y === second.y && first.x < second.x && (third.y > second.y || third.x > second.x), 'run order, left to right');
+    assert.ok(apart.y > Math.max(first.y, third.y), 'a box another command starts sits under the lane');
+    assert.equal(arrows('bn-lane-step'), 2, 'an arrow from each box to the next');
+    assert.equal(arrows('bn-order'), 0, 'no dotted grid order');
+    const frameOf = () => ctx.root.querySelectorAll('div').filter(node => String(node.className).split(' ').includes('bn-lane'));
+    assert.equal(frameOf().length, 1, 'the lane is framed');
+    // A box in a lane can be dragged: its frame and title follow, the arrows too, and the place is
+    // kept apart from the grid's.
+    const wide = parseFloat(frameOf()[0].style.width), moving = ctx.binOf('stage:j0s1');
+    ctx.canvas().dispatch('pointerdown', { clientX: 100, clientY: 100, pointerId: 1, target: moving });
+    ctx.canvas().dispatch('pointermove', { clientX: 400, clientY: 100, pointerId: 1, target: moving });
+    ctx.canvas().dispatch('pointerup', { clientX: 400, clientY: 100, pointerId: 1, type: 'pointerup', target: moving });
+    assert.ok(Math.abs(at(ctx.binOf('stage:j0s1')).x - third.x - 300) < 1, 'it moved');
+    assert.ok(parseFloat(frameOf()[0].style.width) > wide + 100, 'the frame stretched to keep it');
+    assert.equal(ctx.posts.filter(post => post.type === 'layout' && post.key === 'bins').at(-1).id, 'job:j0|lanes>stage:j0s1');
+    assert.equal(arrows('bn-lane-step'), 2);
+    // A stage: the step that runs the others leads them; steps nothing here runs, on their own.
+    // (Right after a drop a click is the drop's own, and does not open the box.)
+    await sleep(320);
+    ctx.click(ctx.binOf('stage:j0s1'), { clientX: 400, clientY: 100 });
+    await sleep(350);
+    assert.deepEqual(labels(), ['Starts fromtool draftcommand draft3 in order', 'On their own'], 'the folded command joins the lane of the step it runs');
+    assert.ok(!ctx.binOf('step:model.py#fn1_3'), 'no box of its own');
+    const [runner, next] = ['step:model.py#fn1_1', 'step:train.py#fn1_0'].map(key => at(ctx.binOf(key)));
+    assert.ok(runner.y === next.y && runner.x < next.x);
+    // The lane's title stays clear of the via tab on its first box.
+    const title = ctx.root.querySelectorAll('div').find(node => String(node.className).includes('bn-lane-label'));
+    assert.ok(parseFloat(title.style.top) + 20 <= runner.y - 12, 'room for the via tab under the title');
+  } finally { ctx.done(); }
+});
+
+test('Lanes that wrap turn back on the next row: the arrow at the turn is a short one down, and no line crosses the boxes', async () => {
+  const ctx = await deepMap({ stages: 6 });
+  try {
+    await until(() => ctx.posts.some(post => post.type === 'map/logic'));
+    const at = node => ({ x: parseFloat(node.style.left), y: parseFloat(node.style.top) });
+    ctx.view.receive({ type: 'map/logic', req: ctx.posts.filter(post => post.type === 'map/logic').at(-1).req, rev: 1, parts: {}, stages: {}, steps: {}, total: { ai: 0, ml: 0, rules: 0 },
+      order: { parts: { j0: [{ items: ['j0s0', 'j0s1', 'j0s2', 'j0s3', 'j0s4'], from: [{ kind: 'tool', name: 'write' }] }, { items: ['j0s5'], alone: true }] }, stages: {} } });
+    await sleep(50);
+    const [a, b, c, d, e] = ['j0s0', 'j0s1', 'j0s2', 'j0s3', 'j0s4'].map(id => at(ctx.binOf('stage:' + id)));
+    assert.ok(a.y === b.y && b.y === c.y && a.x < b.x && b.x < c.x, 'the first row runs left to right');
+    assert.ok(Math.abs(d.x - c.x) < 1 && d.y > c.y, 'the turn: straight down');
+    assert.ok(e.y === d.y && e.x < d.x, 'the next row runs back');
+  } finally { ctx.done(); }
+});
+
+test('Wrappers: a step that only hands the work to another step of its stage is a tab on that step\'s box, not a box; one around a step of another stage says where the work goes', async () => {
+  const ctx = await deepMap();
+  try {
+    await until(() => ctx.posts.some(post => post.type === 'map/logic'));
+    // fn1_3 is a command around fn1_1 (itself a tool around fn1_2... not here): fn1_3 → fn1_1;
+    // fn1_4 wraps fn0_2 in stage 0.
+    ctx.view.receive({ type: 'map/logic', req: ctx.posts.filter(post => post.type === 'map/logic').at(-1).req, rev: 1, parts: {}, stages: {},
+      // fn1_4 has no AI of its own: the two it reaches are fn0_2's.
+      steps: { 'train.py#fn1_4': { ai: 2, ml: 0, rules: 5, models: ['model-x'], own: { ai: 0, ml: 0, rules: 0 } } }, total: { ai: 0, ml: 0, rules: 0 },
+      wraps: { 'model.py#fn1_3': ['model.py#fn1_1'], 'train.py#fn1_4': ['train.py#fn0_2'] } });
+    ctx.click(ctx.binOf('stage:j0s1'));
+    await sleep(350);
+    assert.deepEqual(ctx.bins().map(node => node.dataset.bin), ['step:train.py#fn1_0', 'step:model.py#fn1_1', 'step:train.py#fn1_2', 'step:train.py#fn1_4'], 'the wrapper is not a box of its own');
+    const host = ctx.binOf('step:model.py#fn1_1');
+    assert.match(text(host.querySelector('.bn-entries')), /^viafn1_3$/);
+    const entry = host.querySelectorAll('button').find(button => button.className.includes('bn-entry'));
+    assert.equal(entry.dataset.bins, 'jump', 'the tab opens the wrapper\'s code');
+    assert.equal(entry.dataset.file, 'model.py');
+    // Around a step of another stage: where the work goes, and it shows that step.
+    // It shows no AI of its own: one quiet mark says where the AI it reaches is.
+    const marks = ctx.binOf('step:train.py#fn1_4').querySelectorAll('button').filter(button => button.className.includes('bn-badge'));
+    assert.deepEqual(marks.map(button => [text(button), button.className.includes('passed')]), [['→ AI 2', true]]);
+    assert.match(marks[0].getAttribute('title'), /No AI of its own: it hands the work to fn0_2, which reaches 2 AI calls/);
+    const away = ctx.binOf('step:train.py#fn1_4').querySelectorAll('button').find(button => button.className.includes('bn-handsto'));
+    assert.match(text(away), /hands the work to fn0_2 · Stage 0/);
+  } finally { ctx.done(); }
+});
 
 test('B3: a click and Enter each enter one level: job › stage › step, the step\'s inner steps inside it; breadcrumbs jump back', async () => {
   const ctx = await deepMap();
@@ -561,8 +658,150 @@ test('learning trail distinguishes opening a step from marking it understood and
   } finally { ctx.done(); }
 });
 
-test('B4: a step with no inner steps opens as its file: cached pseudocode in the bin; line clicks show source in place without a model call', async () => {
+test('Pseudocode two ways: plain pseudocode in the program\'s words (a line opens its code under it), or the detailed walkthrough beside one code column that lights the step\'s lines; the choice stays', async () => {
+  const webState = { value: undefined, get() { return this.value; }, set(next) { this.value = next; } };
+  const ctx = await deepMap({ webState });
+  try {
+    await ctx.probe().enter('stage:j0s0', { animate: false });
+    await ctx.probe().enter('step:model.py#fn0_1', { animate: false });
+    const asked = ctx.posts.filter(post => post.type === 'map/step');
+    ctx.view.receive({ type: 'map/step', req: asked[0].req, part: 'j0', stage: 'j0s0', position: 3, rev: 1, file: 'model.py', symbol: 'fn0_1', range: [11, 18], current: true, kind: 'function',
+      sections: [{ title: 'fn0_1', startLine: 11, endLine: 18, pseudocode: 'PURPOSE: Sum up an order.\nSTEPS:\n- Takes the items from the order\n- The order is paid when nothing is owed', lineMap: [[3, 12, 12], [4, 14, 16]] }] });
+    await sleep(5);
+    const sheet = () => ctx.root.querySelector('.bn-sheet');
+    const code = { start: 11, language: 'python', lines: ['def settle(order):', '    items = order.items or []', '    total = sum(items)', '    if not order.owed:', '        state = "paid"', '    else: state = "waiting"', '    return state, total', ''] };
+    ctx.click(sheet().querySelectorAll('button').find(node => node.dataset.bins === 'logicTab' && node.dataset.tab === 'pseudocode'));
+    // Plain, first: asked once of the host.
+    const plain = ctx.posts.filter(post => post.type === 'map/plain');
+    assert.equal(plain.length, 1);
+    assert.deepEqual([plain[0].part, plain[0].stage, plain[0].position], ['j0', 'j0s0', 3]);
+    // While it is written: where it is, how long it has taken, and the shape of what is to come.
+    assert.match(text(sheet().querySelector('.bn-plainpc-status')), /Reading who calls it and with what…\d+ s/);
+    assert.ok(sheet().querySelectorAll('div').filter(node => String(node.className).includes('bn-plainpc-skel')).length >= 2, 'lines still to come, as shapes');
+    assert.equal(sheet().querySelector('.bn-plainpc').getAttribute('aria-busy'), 'true');
+    ctx.view.receive({ type: 'map/plainProgress', req: plain[0].req, phase: 'think' });
+    await sleep(5);
+    assert.match(text(sheet().querySelector('.bn-plainpc-status')), /Thinking it through/);
+    // Lines come in as they are written; the last one carries the caret.
+    ctx.view.receive({ type: 'map/plainProgress', req: plain[0].req, phase: 'write', lines: [{ text: 'IF nothing is left to pay', depth: 0, from: 14, to: 14 }] });
+    await sleep(5);
+    assert.match(text(sheet().querySelector('.bn-plainpc-status')), /Writing it in plain words · 1 line/);
+    const streamed = sheet().querySelectorAll('div').filter(node => String(node.className).includes('bn-plainpc-line'));
+    assert.deepEqual(streamed.map(text), ['1IF nothing is left to pay']);
+    assert.ok(streamed[0].className.includes(' last'), 'the caret on the line just written');
+    ctx.view.receive({ type: 'map/plain', req: plain[0].req, status: 'written', file: 'model.py', symbol: 'fn0_1', code, lines: [
+      { text: 'IF nothing is left to pay', depth: 0, from: 14, to: 14 },
+      { text: 'the order is paid', depth: 1, from: 15, to: 15 },
+      { text: 'RETURN its state and total to whoever asked', depth: 0, from: 17, to: 17 },
+    ] });
+    await sleep(5);
+    const lines = () => sheet().querySelectorAll('div').filter(node => String(node.className).includes('bn-plainpc-line'));
+    assert.deepEqual(lines().map(text), ['1IF nothing is left to pay', '2the order is paid', '3RETURN its state and total to whoever asked']);
+    assert.ok(parseFloat(lines()[1].querySelector('.bn-code').style.paddingLeft) > parseFloat(lines()[0].querySelector('.bn-code').style.paddingLeft || '0'), 'the words step in under their IF; the numbers stay in one column');
+    assert.doesNotMatch(text(sheet()), /Takes the items|Decides|Gives back/, 'no walkthrough plumbing, no labels');
+    assert.ok(!sheet().querySelector('.bn-plainpc-status') && !sheet().querySelectorAll('div').some(node => String(node.className).includes('bn-plainpc-skel')), 'done: no status, no shapes');
+    assert.ok(!lines()[0].className.includes(' in') && lines()[1].className.includes(' in'), 'only the lines not shown while it was written come in');
+    // A line opens its code under it, with no second request.
+    const posts = ctx.posts.length;
+    ctx.click(lines()[0]);
+    const peek = () => sheet().querySelector('.bn-peek');
+    assert.match(text(peek()), /14\s*if not order\.owed:/);
+    assert.doesNotMatch(text(peek()), /total = sum/, 'only that line');
+    assert.equal(ctx.posts.filter(post => post.type === 'map/source').length, ctx.posts.slice(0, posts).filter(post => post.type === 'map/source').length);
+    ctx.click(lines()[0]);
+    assert.ok(!peek(), 'a second click closes it');
+    // Detailed: the walkthrough steps beside one column of the block's code.
+    ctx.click(sheet().querySelectorAll('button').find(node => node.dataset.bins === 'pseudoView' && node.dataset.view === 'detailed'));
+    assert.equal(webState.value.bins.pseudoView, 'detailed', 'the choice stays');
+    const full = ctx.posts.filter(post => post.type === 'map/source' && post.full);
+    assert.equal(full.length, 1, 'the block\'s code, asked once');
+    ctx.view.receive({ type: 'map/source', req: full[0].req, status: 'found', full: true, file: 'model.py', language: 'python', line: 11, end: 18, blockStart: 11, blockEnd: 18,
+      lines: code.lines.map((line, at) => ({ number: 11 + at, text: line })) });
+    await sleep(5);
+    const column = sheet().querySelector('.bn-walk-code');
+    assert.ok(column, 'one code column');
+    const codeLines = column.querySelectorAll('div').filter(node => String(node.className).includes('bn-walk-line'));
+    assert.equal(codeLines.length, 8, 'the whole block, once');
+    assert.match(text(codeLines[0]), /^11def settle\(order\):$/, 'its shared indentation gone');
+    const firstStep = sheet().querySelectorAll('div').find(node => node.dataset?.pcfrom === '12');
+    assert.equal(text(codeLines[1].querySelector('.bn-walk-step')), text(firstStep.querySelector('.bn-num')), 'each step numbered where its code starts, as on its left');
+    // Choosing a step lights its lines there.
+    const step = sheet().querySelectorAll('div').find(node => node.dataset?.pcfrom === '14');
+    ctx.click(step);
+    assert.deepEqual(codeLines.filter(line => line.classList.contains('lit')).map(line => line.dataset.line), ['14', '15', '16']);
+    assert.ok(!sheet().querySelector('#bn-function-reference') || sheet().querySelector('#bn-function-reference').hidden, 'the side pane stays closed: the code is already beside it');
+    // Back to Plain: kept, not asked again.
+    ctx.click(sheet().querySelectorAll('button').find(node => node.dataset.bins === 'pseudoView' && node.dataset.view === 'plain'));
+    assert.match(text(sheet()), /RETURN its state and total/);
+    assert.equal(ctx.posts.filter(post => post.type === 'map/plain').length, 1);
+  } finally { ctx.done(); }
+});
+
+test('the page\'s styles are whole: every brace opened is closed, so no rule is swallowed by an unfinished @media', () => {
+  const { BINS_STYLE } = require('../src/views/bins-view.js');
+  let depth = 0, line = 1, opened = [];
+  const text = BINS_STYLE.replace(/\/\*[\s\S]*?\*\//g, comment => comment.replace(/[^\n]/g, ' ')).replace(/(["'])(?:\\.|(?!\1).)*\1/g, quoted => quoted.replace(/[{}]/g, ' '));
+  for (const ch of text) {
+    if (ch === '\n') line++;
+    else if (ch === '{') { depth++; opened.push(line); }
+    else if (ch === '}') { depth--; opened.pop(); assert.ok(depth >= 0, 'a brace closed that was never opened, line ' + line); }
+  }
+  assert.equal(depth, 0, 'braces left open, from style lines ' + opened.join(', '));
+});
+
+test('Where it sits: above the pseudocode, what starts it → the steps down to it → its caller → it → the AI its result feeds; boxes open what they name', async () => {
   const ctx = await deepMap();
+  try {
+    await ctx.probe().enter('stage:j0s0', { animate: false });
+    await ctx.probe().enter('step:model.py#fn0_1', { animate: false });
+    const asked = ctx.posts.filter(post => post.type === 'map/step');
+    ctx.view.receive({ type: 'map/step', req: asked[0].req, part: 'j0', stage: 'j0s0', position: 3, rev: 1, file: 'model.py', symbol: 'fn0_1', range: [11, 18], current: true, kind: 'function',
+      sections: [{ title: 'fn0_1', startLine: 11, endLine: 18, pseudocode: 'PURPOSE: Brief one part.\nSTEPS:\n- Build it', lineMap: [[3, 12, 12]] }] });
+    await sleep(5);
+    const sheet = () => ctx.root.querySelector('.bn-sheet');
+    ctx.click(sheet().querySelectorAll('button').find(node => node.dataset.bins === 'logicTab' && node.dataset.tab === 'pseudocode'));
+    const where = ctx.posts.filter(post => post.type === 'map/where');
+    assert.equal(where.length, 1, 'asked once, with no model');
+    const node = (key, symbol, does) => ({ key, symbol, file: key.split('#')[0], line: 1, ...(does ? { does } : {}) });
+    ctx.view.receive({ type: 'map/where', req: where[0].req, status: 'found', file: 'model.py', symbol: 'fn0_1', where: {
+      entries: [{ kind: 'tool', name: 'write', key: 'tools.py#write_tool' }, { kind: 'command', name: 'fix', key: 'cli.py#fix_cmd' }],
+      // fn0_0 is a step of the map; run_all is not.
+      paths: [[node('tools.py#write_tool', 'write_tool'), node('train.py#fn0_0', 'fn0_0', 'Writes every part'), node('draft.py#draft_part', 'draft_part', 'Drafts one part')], [node('cli.py#fix_cmd', 'fix_cmd'), node('draft.py#draft_part', 'draft_part', 'Drafts one part')]],
+      callers: [{ ...node('draft.py#draft_part', 'draft_part', 'Drafts one part'), at: 20, code: 'messages = build(part, fn0_1(part))', feeds: { symbol: 'draft_part', models: ['model-x'] } }, { ...node('other.py#other', 'other'), at: 4 }],
+    } });
+    await sleep(5);
+    const strip = () => sheet().querySelector('.bn-where');
+    const flow = () => strip().querySelector('.bn-where-flow').children.map(text).filter(words => words !== '→');
+    assert.deepEqual(flow(), ['tool write+1', '⋯ 1 step', 'draft_partDrafts one part', 'fn0_1Step 1 of stage 0', 'model-xgets it in what draft_part sends']);
+    assert.match(text(strip()), /Also called by other/);
+    // Every way to it, and the steps between, on demand.
+    ctx.click(strip().querySelectorAll('button').find(button => button.dataset.bins === 'whereMore'));
+    assert.deepEqual(flow(), ['tool write+1', 'fn0_0Writes every part', 'draft_partDrafts one part', 'fn0_1Step 1 of stage 0', 'model-xgets it in what draft_part sends']);
+    assert.match(text(strip().querySelector('.bn-where-ways')), /command fix→draft_part.*→fn0_1/);
+    // A box that is not a step of the map opens how it works beside the map: the place stays.
+    ctx.click(strip().querySelectorAll('button').find(button => button.dataset.bins === 'whereGo' && button.dataset.symbol === 'draft_part'));
+    const process = ctx.posts.filter(post => post.type === 'map/process').at(-1);
+    assert.deepEqual([process.file, process.symbol], ['draft.py', 'draft_part']);
+    assert.match(ctx.crumbs(), /fn0_1/);
+    // A step of the map: one click goes to its box; the back arrow (or the button beside the
+    // breadcrumbs) comes back to where it was opened from.
+    ctx.click(strip().querySelectorAll('button').find(button => button.dataset.bins === 'whereGo' && button.dataset.symbol === 'fn0_0'));
+    await sleep(400);
+    assert.match(ctx.crumbs(), /Stage 0›fn0_0/);
+    const returning = () => ctx.root.querySelectorAll('button').find(button => button.dataset.bins === 'returnBack');
+    assert.match(text(returning()), /← Back to fn0_1/);
+    const arrow = ctx.root.querySelectorAll('button').find(button => button.dataset.bins === 'back');
+    assert.match(arrow.getAttribute('title'), /Back to fn0_1/);
+    ctx.click(arrow);
+    await sleep(400);
+    assert.match(ctx.crumbs(), /fn0_1›model\.py$/, 'back where it was opened from');
+    assert.ok(!returning(), 'nothing more to go back to');
+    assert.match(ctx.root.querySelectorAll('button').find(button => button.dataset.bins === 'back').getAttribute('title'), /Back one level/);
+  } finally { ctx.done(); }
+});
+
+test('B4: a step with no inner steps opens as its file: cached pseudocode in the bin; line clicks show source in place without a model call', async () => {
+  const ctx = await deepMap({ webState: stepByStep() });
   try {
     await ctx.probe().enter('stage:j0s0', { animate: false });
     await ctx.probe().enter('step:model.py#fn0_1', { animate: false });
@@ -637,7 +876,7 @@ test('a step\'s description can be edited on its page: Save sends describeStep a
 });
 
 test('Behavior opens by default, scopes a check request and shows the preview without applying it', async () => {
-  const ctx = await deepMap();
+  const ctx = await deepMap({ webState: stepByStep() });
   try {
     await ctx.probe().enter('stage:j0s0', { animate: false });
     await ctx.probe().enter('step:model.py#fn0_1', { animate: false });
@@ -676,7 +915,7 @@ test('Behavior opens by default, scopes a check request and shows the preview wi
 });
 
 test('B4: a step with no cached pseudocode shows an explicit Describe button, and only a click asks for it', async () => {
-  const ctx = await deepMap();
+  const ctx = await deepMap({ webState: stepByStep() });
   try {
     await ctx.probe().enter('stage:j0s0', { animate: false });
     await ctx.probe().enter('step:model.py#fn0_3', { animate: false });
@@ -898,7 +1137,7 @@ test('Branch: the side panel lists what changed on the map by job and stage (a c
 });
 
 test('Branch: a pseudocode page marks the changed blocks and lines and names their commits; hovering it shows no commit card over the text', async () => {
-  const ctx = await deepMap();
+  const ctx = await deepMap({ webState: stepByStep() });
   try {
     const shell = ctx.shell(), click = node => shell.dispatch('click', { target: node }), byBins = name => ctx.root.querySelectorAll('button').find(node => node.dataset?.bins === name);
     click(byBins('branchMenu'));
@@ -1296,7 +1535,7 @@ test('AI & models: a search that matches lists them beside the map and lights up
       pieceList: [
         { role: 'system', kind: 'code', file: 'prompts/paint.ts', line: 1, end: 9, symbol: 'RULES', slots: [], text: 'You draw one flat picture.\nUse only the numbers given.' },
         { role: 'template', kind: 'code', file: 'prompts/paint.ts', line: 11, end: 14, symbol: 'paintPrompt', slots: ['request'], via: 'makePicture', text: 'What the picture must show:\n⟨request⟩' }],
-      inputs: ['style/brand.md'], savedPatterns: ['visual.json'],
+      inputs: ['style/tone.md'], savedPatterns: ['visual.json'],
       lastPrompts: [{ file: 'runs/first/visual.json', at: '2026-12-16T11:08:40.981Z', key: 'prompt', text: 'Eight experts, two used', copies: 3, linked: true, named: false }] } });
     await until(() => text(panel).includes('What it is told'));
     // Its summary: asked of the AI CLI when the card opens, shown with marks to its lines.
@@ -1315,7 +1554,7 @@ test('AI & models: a search that matches lists them beside the map and lights up
     assert.match(text(panel), /Called by makePicture, which is called by run.*Reached from Job 1: calls tool make_picture/);
     assert.match(text(panel), /System.*RULES.*You draw one flat picture\.\nUse only the numbers given\..*Template.*paintPrompt.*sent by makePicture.*What the picture must show:\nrequest/s);
     assert.deepEqual(panel.querySelectorAll('.bn-ai-slot').map(text), ['request'], 'a slot is a mark, not text');
-    assert.match(text(panel), /Files pasted in.*brand\.md/);
+    assert.match(text(panel), /Files pasted in.*tone\.md/);
     assert.match(text(panel), /Latest saved copy.*visual\.json.*its prompt field.*saved by this call’s code.*newest of 3.*Eight experts, two used/);
     // Escape goes back to the list first, then closes it.
     shell().dispatch('keydown', { key: 'Escape', target: panel });
@@ -1577,7 +1816,7 @@ test('pseudocode in colour: section keys, flow words, calls, names, types, strin
 });
 
 test('Describe: the file bin shows the pseudocode being written, follows its progress, and fills in when it is saved', async () => {
-  const ctx = await deepMap();
+  const ctx = await deepMap({ webState: stepByStep() });
   try {
     await ctx.probe().enter('stage:j0s0', { animate: false });
     await ctx.probe().enter('step:model.py#fn0_1', { animate: false });
@@ -1613,7 +1852,7 @@ test('Describe: the file bin shows the pseudocode being written, follows its pro
 });
 
 test('Describe again over out-of-date pseudocode: the bin says the new one is being written, the old one stays dimmed', async () => {
-  const ctx = await deepMap();
+  const ctx = await deepMap({ webState: stepByStep() });
   try {
     await ctx.probe().enter('stage:j0s0', { animate: false });
     await ctx.probe().enter('step:model.py#fn0_1', { animate: false });
@@ -2101,7 +2340,7 @@ test('W3: trust on the map: fresh, mixed and stale in words, only while the watc
 });
 
 test('W4: a step with no card from your agent shows its local draft, labelled, with real links', async () => {
-  const ctx = await deepMap();
+  const ctx = await deepMap({ webState: stepByStep() });
   try {
     await ctx.probe().enter('stage:j0s0', { animate: false });
     await ctx.probe().enter('step:model.py#fn0_3', { animate: false });
@@ -2569,7 +2808,7 @@ test('source syntax keeps code verbatim and colours strings, calls and comments'
 });
 
 test('pseudocode lets you switch between function details and source without a jump', async () => {
-  const ctx = await deepMap();
+  const ctx = await deepMap({ webState: stepByStep() });
   try {
     await ctx.probe().enter('stage:j0s0', { animate: false });
     await ctx.probe().enter('step:model.py#fn0_1', { animate: false });
@@ -2631,7 +2870,7 @@ test('pseudocode lets you switch between function details and source without a j
 });
 
 test('pseudocode math and inline code: $…$, a bare-LaTeX FORMULA and `code` are not shown raw', async () => {
-  const ctx = await deepMap();
+  const ctx = await deepMap({ webState: stepByStep() });
   try {
     await ctx.probe().enter('stage:j0s0', { animate: false });
     await ctx.probe().enter('step:model.py#fn0_1', { animate: false });
@@ -2804,7 +3043,7 @@ test('Suggestions explains an empty map result and clears it on navigation', asy
 });
 
 test('Logic everywhere: stages and steps say AI, ML and rules; a step\'s lines mark each where it happens; marks open the rule, the function and its AI call', async () => {
-  const ctx = await deepMap();
+  const ctx = await deepMap({ webState: stepByStep() });
   const sheet = () => ctx.root.querySelector('.bn-sheet');
   const pick = (action, where, extra = () => true) => where.querySelectorAll('button').find(node => node.dataset.bins === action && extra(node));
   // The page's own classes: an element with every one of them.
@@ -2874,8 +3113,12 @@ test('Logic everywhere: stages and steps say AI, ML and rules; a step\'s lines m
     assert.equal(both(lines()[2], 'bn-lg-pill', 'rule').getAttribute('aria-expanded'), 'true');
     ctx.click(both(lines()[2], 'bn-lg-pill', 'rule'));
     assert.equal(box(), null, 'and closes again');
-    // A call into more opens that function beside the lines, with the logic inside it…
+    // A call into more shows how it works, in one click…
     ctx.click(both(lines()[3], 'bn-lg-pill', 'call'));
+    assert.equal(ctx.posts.filter(post => post.type === 'map/process').at(-1).key, 'helpers.py#plan_one@40');
+    ctx.click(pick('aiClose', ctx.root.querySelector('#bn-ai-panel')));
+    // …and its name opens that function beside the lines, with the logic inside it…
+    ctx.click(lines()[3].querySelector('.bn-reference-name'));
     const symbol = ctx.posts.filter(post => post.type === 'map/symbol').at(-1);
     assert.equal(symbol.name, 'plan_one');
     ctx.view.receive({ type: 'map/symbol', req: symbol.req, status: 'found', file: 'helpers.py', line: 40, end: 52, summary: 'Plans one section.' });
@@ -2895,11 +3138,13 @@ test('Logic everywhere: stages and steps say AI, ML and rules; a step\'s lines m
   } finally { ctx.done(); }
 });
 
-test('Whole process: from a step, a search or an AI card, one panel walks it from start to end; calls open in place or start it; Back walks the way you came', async () => {
+test('How it works: from a step, a step\'s AI mark, a search or an AI card, one picture of the process: what starts it, the files it uses, decisions as forks, each AI call with its prompts as pages, and what it leaves; Back walks the way you came', async () => {
   const ctx = await deepMap();
   const sheet = () => ctx.root.querySelector('.bn-sheet');
   const panel = () => ctx.root.querySelector('#bn-ai-panel');
   const pick = (action, where, extra = () => true) => where.querySelectorAll('button').find(node => node.dataset.bins === action && extra(node));
+  const nodes = () => panel().querySelectorAll('.bn-fl-node');
+  const node = kind => nodes().find(one => one.className.split(/\s+/).includes('k-' + kind));
   try {
     await until(() => ctx.posts.some(post => post.type === 'map/logic') && ctx.posts.some(post => post.type === 'map/models'));
     ctx.view.receive({ type: 'map/models', req: ctx.posts.filter(post => post.type === 'map/models').at(-1).req, rev: 1, saved: [], ml: [],
@@ -2908,20 +3153,28 @@ test('Whole process: from a step, a search or an AI card, one panel walks it fro
     ctx.view.receive({ type: 'map/logic', req: ctx.posts.filter(post => post.type === 'map/logic').at(-1).req, rev: 1, parts: { j0: counts }, stages: { 'j0/j0s0': counts },
       steps: { 'model.py#fn0_1': { ...counts, own: { ai: 0, ml: 0, rules: 1 } } }, total: counts });
     await ctx.probe().enter('stage:j0s0', { animate: false });
+    // A step's AI mark on the map: one click.
+    await until(() => ctx.binOf('step:model.py#fn0_1')?.querySelectorAll('button').some(button => button.dataset.bins === 'processOpen'));
+    ctx.click(pick('processOpen', ctx.binOf('step:model.py#fn0_1')));
+    const fromMark = ctx.posts.filter(post => post.type === 'map/process').at(-1);
+    assert.deepEqual([fromMark.file, fromMark.symbol, fromMark.line], ['model.py', 'fn0_1', 11]);
+    ctx.click(pick('aiClose', panel()));
+    // From the step's page: See how it works, next to its name.
     await ctx.probe().enter('step:model.py#fn0_1', { animate: false });
     const asked = ctx.posts.filter(post => post.type === 'map/step').at(-1);
     ctx.view.receive({ type: 'map/step', req: asked.req, part: 'j0', stage: 'j0s0', position: asked.position, rev: 1, file: 'model.py', symbol: 'fn0_1', range: [11, 18], current: true, kind: 'function', details: [], sections: [] });
     await until(() => pick('processOpen', sheet()));
-    // From the step: one click.
+    assert.match(text(pick('processOpen', sheet())), /See how it works/);
     ctx.click(pick('processOpen', sheet()));
     const first = ctx.posts.filter(post => post.type === 'map/process').at(-1);
     assert.deepEqual([first.file, first.symbol, first.line], ['model.py', 'fn0_1', 11]);
     await until(() => panel().hidden === false);
     assert.match(text(panel()), /Following it through the code/);
-    const rule = (line, text, kind = 'check') => ({ kind: 'rule', file: 'model.py', line, end: line, rule: kind, text });
+    const rule = (line, text, kind = 'check', extra = {}) => ({ kind: 'rule', file: 'model.py', line, end: line, rule: kind, text, ...extra });
     const ai = { kind: 'ai', file: 'model.py', line: 14, id: 'a1', text: 'Asks gpt-5.2 for JSON', json: true, output: 'text', does: 'An AI model writes one prompt per part.',
       models: [{ value: 'openai/gpt-5.2', key: 'planner.model', file: 'config.json', line: 2 }], inputs: ['art/style.md'],
-      prompts: [{ file: 'prompts/plan.md', role: 'file', line: 1, end: 9, kind: 'file', first: 'Plan one picture about ⟨topic⟩.\nKeep it short.', lines: 7, slots: ['topic'] }] };
+      prompts: [{ file: 'prompts/chart-prompt.md', role: 'file', line: 1, end: 9, kind: 'file', first: 'Plan one chart about ⟨topic⟩.\nKeep it short.', lines: 7, slots: ['topic'] },
+        { file: 'model.py', role: 'system', line: 3, end: 5, kind: 'code', first: 'You plan pictures.', lines: 1, slots: [] }] };
     const call = (line, symbol, steps, extra = {}) => ({ kind: 'call', file: 'model.py', line, key: 'model.py#' + symbol + '@' + line * 10, symbol, at: line * 10, counts: extra.counts || { ai: 0, ml: 0, rules: 1 }, ...(steps ? { steps } : {}), ...extra });
     const process = {
       key: 'model.py#fn0_1@11', symbol: 'fn0_1', file: 'model.py', line: 11, end: 18, what: 'Starts drawing the set', part: 'j0', partName: 'Job 0', stage: 'j0s0', stageName: 'Stage 0',
@@ -2929,68 +3182,82 @@ test('Whole process: from a step, a search or an AI card, one panel walks it fro
       callers: [{ key: 'main.py#main@1', symbol: 'main', file: 'main.py', line: 1, depth: 1 }],
       programs: [{ partName: 'Command-line tool', label: 'calls tool make_set', file: 'cli.py', line: 3 }],
       steps: [
-        rule(12, 'Runs drawOne for each part at the same time', 'parallel'),
         call(13, 'planSet', [
           { kind: 'read', file: 'model.py', line: 14, pattern: 'art/style.md', latest: { file: 'art/style.md', at: new Date().toISOString() } },
-          call(15, 'pickStyle', [rule(16, 'When brand is "dark": "night" · otherwise "day"', 'choice')]),
+          rule(14, 'Picks by kind: chart → chart-prompt · otherwise photo-prompt', 'table', { cases: [{ when: 'chart', outcome: 'chart-prompt' }, { when: 'otherwise', outcome: 'photo-prompt' }] }),
+          call(15, 'pickStyle', [rule(16, 'When tone is "dark": "night" · otherwise "day"', 'choice')]),
           ai,
         ], { counts: { ai: 1, ml: 0, rules: 2, models: ['gpt-5.2'] }, what: 'Plans a prompt for each part' }),
+        rule(12, 'Runs drawOne for each part at the same time', 'parallel'),
         call(17, 'drawOne', [
-          { ...ai, line: 25, id: 'a2', text: 'Asks gpt-image-1 for a picture', json: undefined, output: 'image', prompts: [] },
-          rule(26, 'Tries again when it fails, up to 3', 'retry'), rule(27, 'Rejects when the picture is empty'), rule(28, 'Rejects when the picture is too big'), rule(29, 'Rejects when the picture has text'),
+          { ...ai, line: 25, id: 'a2', text: 'Asks gpt-image-1 for a picture', json: undefined, output: 'image', prompts: [], inputs: [] },
+          rule(26, 'Asks again to fix an answer that fails its check, up to `ctx.settings.agent("art").repair_rounds` rounds (withRepair)', 'retry'), rule(27, 'Rejects when the picture is empty: "Nothing was drawn"'),
+          call(25, 'withRepair', [rule(30, 'Tries again up to 3 times', 'retry')], { counts: { ai: 0, ml: 0, rules: 1 } }),
           { kind: 'write', file: 'model.py', line: 30, pattern: 'runs/*/picture.png', latest: { file: 'runs/b/picture.png', at: new Date().toISOString() } },
         ], { counts: { ai: 1, ml: 0, rules: 4, models: ['gpt-image-1'] } }),
         call(18, 'planSet', undefined, { seen: true, counts: { ai: 1, ml: 0, rules: 2 } }),
       ],
     };
     ctx.view.receive({ type: 'map/process', req: first.req, rev: 1, process });
-    await until(() => panel().querySelector('.bn-pr-list'));
-    assert.match(text(panel()), /Whole process · from the code, no AIStarts drawing the set/);
-    assert.match(text(panel()), /Starts fromCommand-line tool: calls tool make_setCalled by main/);
-    // The calls that lead to an AI call open by themselves; the rest wait for a click.
-    const steps = () => panel().querySelectorAll('.bn-pr-step');
-    const toggle = symbol => pick('processToggle', panel(), node => node.dataset.id.endsWith('>model.py#' + symbol + '@' + ({ planSet: 130, pickStyle: 150, drawOne: 170 })[symbol] + '@' + ({ planSet: 13, pickStyle: 15, drawOne: 17 })[symbol]));
-    assert.equal(toggle('planSet').getAttribute('aria-expanded'), 'true');
-    assert.equal(toggle('drawOne').getAttribute('aria-expanded'), 'true');
-    assert.equal(toggle('pickStyle').getAttribute('aria-expanded'), 'false');
-    assert.ok(!/night/.test(text(panel())), 'a call with only rules waits');
-    // The AI call says its model and the first lines it is told, with its slots marked.
-    const aiStep = steps().find(node => node.className.includes('k-ai'));
-    assert.match(text(aiStep), /Asks gpt-5\.2 for JSONJSON/);
-    assert.match(text(aiStep), /Model: openai\/gpt-5\.2 \(planner\.model\)/);
-    assert.match(text(aiStep), /Plan one picture about topic\.\nKeep it short\.\+ 5 more lines/);
-    assert.ok(aiStep.querySelector('.bn-ai-slot'));
-    assert.match(text(aiStep), /Pasted in: style\.md/);
-    // Four rules in a row fold after two.
-    assert.match(text(panel()), /Tries again when it fails, up to 3.*Rejects when the picture is empty.*2 more rules/);
-    ctx.click(pick('processRules', panel()));
-    assert.match(text(panel()), /Rejects when the picture has text/);
-    assert.match(text(panel()), /Newest: picture\.png/);
+    // Every detail of every step (the flow at a glance is its own test).
+    await until(() => pick('flowView', panel(), button => button.dataset.view === 'all'));
+    ctx.click(pick('flowView', panel(), button => button.dataset.view === 'all'));
+    await until(() => panel().querySelector('.bn-fl'));
+    assert.match(text(panel()), /How it worksStarts drawing the set/);
+    // What starts it, and the files it uses and leaves, as tiles that open.
+    assert.match(text(panel().querySelector('.bn-fl-starts')), /Starts fromCommand-line toolmain/);
+    const tiles = panel().querySelectorAll('.bn-fl-doc').map(tile => [text(tile.querySelector('.bn-fl-doc-name')), tile.dataset.file]);
+    assert.deepEqual(tiles, [['style.md', 'art/style.md'], ['picture.png', 'runs/b/picture.png']]);
+    // Work run at the same time comes first: it is how the rest runs.
+    assert.match(text(nodes()[0]), /Runs drawOne for each part at the same time/);
+    // A decision is a fork; an outcome that names a prompt file opens it.
+    const fork = node('decide');
+    assert.match(text(fork), /Picks by kind/);
+    const branches = fork.querySelectorAll('.bn-fl-branch').map(text);
+    assert.deepEqual(branches, ['chart→chart-prompt.md', 'otherwise→photo-prompt']);
+    assert.equal(fork.querySelector('.bn-fl-chip').dataset.file, 'prompts/chart-prompt.md');
+    // An AI call: its model, the setting naming it, its prompts as pages that open, what is pasted in.
+    const card = node('ai');
+    assert.match(text(card), /Asks AIgpt-5\.2JSONplanner\.model/);
+    const pages = card.querySelectorAll('.bn-fl-page');
+    assert.deepEqual(pages.map(page => text(page.querySelector('.bn-fl-page-name'))), ['chart-prompt.md', 'model.py']);
+    assert.equal(pages[0].dataset.bins, 'assetOpen', 'a prompt file opens in the reader');
+    assert.deepEqual([pages[1].dataset.bins, pages[1].dataset.id], ['logicAi', 'a1'], 'text in the code opens the call\'s card');
+    assert.ok(pages[0].querySelector('.bn-ai-slot'), 'slots marked');
+    assert.match(text(card), /Pasted instyle\.md/);
+    // The other call: its retries, the helper it asks through and the checks on its answer, on the card.
+    const drawCard = nodes().filter(one => one.className.split(/\s+/).includes('k-ai'))[1];
+    assert.deepEqual(drawCard.querySelectorAll('.bn-fl-badge').map(text), ['Retries to fix an answer that fails a check · up to repair_rounds', 'Stops with an error: Nothing was drawn']);
+    assert.ok(drawCard.querySelectorAll('button').some(button => button.dataset.bins === 'processRoot' && button.dataset.key === 'model.py#withRepair@250'), 'the helper it asks through');
+    // Helpers that only prepare things fold into chips; a chip opens what it does in place.
+    assert.ok(!/When tone is "dark"/.test(text(panel())));
+    const chip = pick('processToggle', panel(), button => /pickStyle/.test(text(button)));
+    ctx.click(chip);
+    assert.match(text(panel()), /When tone is "dark"/);
     assert.match(text(panel()), /shown above/, 'a function opens once');
-    ctx.click(toggle('pickStyle'));
-    assert.match(text(panel()), /When brand is "dark"/);
-    // Its account: asked of the AI CLI when none is saved; plain words for the unnamed functions.
+    // Its account: asked of the AI CLI when none is saved; the first sentence leads; names for the unnamed.
     const storyAsk = ctx.posts.filter(post => post.type === 'map/processStory').at(-1);
     assert.deepEqual([storyAsk.file, storyAsk.symbol, storyAsk.line], ['model.py', 'fn0_1', 11]);
     assert.match(text(panel()), /Writing a short account with your AI CLI/);
     const ruleId = '>model.py#planSet@130@13>model.py#pickStyle@150@15|16';
     ctx.view.receive({ type: 'map/processStory', req: storyAsk.req, status: 'written', story: {
-      story: [{ text: 'It plans the set with a style picked by the brand, then draws each picture.', ids: ['>model.py#planSet@130@13', ruleId, 'gone'] }],
-      names: { 'model.py#pickStyle@150@15': 'never shown', 'model.py#pickStyle@150': 'Picks the colour style', 'model.py#planSet@130': 'Already described' } } });
-    await until(() => /In short written by AI|In shortwritten by AI/.test(text(panel())));
-    assert.match(text(panel()), /It plans the set with a style picked by the brand, then draws each picture\. planSetdecides/);
-    const pickRow = () => panel().querySelectorAll('.bn-pr-step').find(node => node.dataset.prid === '>model.py#planSet@130@13>model.py#pickStyle@150@15');
-    assert.match(text(pickRow()), /pickStylePicks the colour styleAI/);
+      story: [{ text: 'It plans the set with a style picked by the tone.', ids: [ruleId] }, { text: 'Then it draws each picture and keeps it.', ids: ['>model.py#drawOne@170@17|30'] }],
+      names: { 'model.py#pickStyle@150': 'Picks the colour style', 'model.py#planSet@130': 'Already described' } } });
+    await until(() => panel().querySelector('.bn-fl-lead'));
+    assert.match(text(panel().querySelector('.bn-fl-lead')), /^It plans the set with a style picked by the tone\. showwritten by AI$/);
+    assert.match(text(panel()), /pickStylePicks the colour styleAI/);
     assert.ok(!/Already described/.test(text(panel())), 'a function with words keeps its own');
-    // A mark opens the calls holding the step it points at, and lights it.
-    ctx.click(toggle('pickStyle'));
-    assert.ok(!/When brand is "dark"/.test(text(panel())));
-    ctx.click(pick('processCite', panel(), node => node.dataset.id === ruleId));
-    assert.match(text(panel()), /When brand is "dark"/);
-    const lit = panel().querySelectorAll('.bn-pr-step').filter(node => node.className.split(/\s+/).includes('lit'));
-    assert.deepEqual(lit.map(node => node.dataset.prid), [ruleId]);
-    // Start from a call (⤢): a new process; Back returns to the one before, with nothing asked again.
-    ctx.click(pick('processRoot', panel(), node => node.dataset.key === 'model.py#drawOne@170'));
+    ctx.click(pick('processStoryMore', panel()));
+    assert.match(text(panel()), /Then it draws each picture and keeps it\./);
+    // "show" opens the calls holding the step it points at, and lights it.
+    ctx.click(pick('processToggle', panel(), button => /pickStyle/.test(text(button))));
+    assert.ok(!/When tone is "dark"/.test(text(panel())));
+    ctx.click(pick('processCite', panel(), button => button.dataset.id === ruleId));
+    assert.match(text(panel()), /When tone is "dark"/);
+    const lit = panel().querySelectorAll('.bn-fl-node').filter(one => one.className.split(/\s+/).includes('lit'));
+    assert.deepEqual(lit.map(one => one.dataset.prid), [ruleId]);
+    // Start from a call: a new picture; Back returns to the one before, with nothing asked again.
+    ctx.click(pick('processRoot', panel(), button => button.dataset.key === 'model.py#drawOne@170'));
     const second = ctx.posts.filter(post => post.type === 'map/process').at(-1);
     assert.equal(second.key, 'model.py#drawOne@170');
     ctx.view.receive({ type: 'map/process', req: second.req, rev: 1, process: { ...process, key: second.key, symbol: 'drawOne', what: undefined, callers: [], programs: [], steps: [rule(26, 'Tries again when it fails, up to 3', 'retry')], size: 1 } });
@@ -2999,13 +3266,28 @@ test('Whole process: from a step, a search or an AI card, one panel walks it fro
     ctx.click(pick('aiBack', panel()));
     await until(() => /Starts drawing the set/.test(text(panel())));
     assert.equal(ctx.posts.filter(post => post.type === 'map/process').length, sent, 'Back asks nothing again');
-    // Read all it is told: the AI call's card; Back returns to the process.
-    ctx.click(pick('logicAi', panel()));
+    // Everything it is told: the AI call's card; Back returns to the picture.
+    ctx.click(pick('logicAi', panel(), button => /Open everything it is told/.test(text(button))));
     assert.equal(ctx.posts.filter(post => post.type === 'map/aiCall').at(-1).id, 'a1');
     assert.match(text(pick('aiBack', panel())), /Back to fn0_1/);
     ctx.click(pick('aiBack', panel()));
     await until(() => /Starts drawing the set/.test(text(panel())));
-    // A search for a function's name offers its whole process first.
+    // The code changed and a new copy of the wiring landed: the marks, the list and the open
+    // picture catch up, with what was opened kept open and no new account asked for.
+    const count = type => ctx.posts.filter(post => post.type === type).length;
+    const [models, logics, stories] = [count('map/models'), count('map/logic'), count('map/processStory')];
+    const styleChip = () => pick('processToggle', panel(), button => /pickStyle/.test(text(button)));
+    if (styleChip().getAttribute('aria-expanded') !== 'true') ctx.click(styleChip());
+    assert.match(text(panel()), /When tone is "dark"/);
+    ctx.view.receive({ type: 'map/wiring', req: 0, hash: 'after-an-edit' });
+    assert.ok(count('map/models') > models && count('map/logic') > logics, 'the marks and the AI list ask again');
+    const again = ctx.posts.filter(post => post.type === 'map/process').at(-1);
+    assert.deepEqual([again.file, again.symbol], ['model.py', 'fn0_1'], 'the open picture asks again');
+    ctx.view.receive({ type: 'map/process', req: again.req, rev: 2, process });
+    await until(() => /written before the last change/.test(text(panel())));
+    assert.match(text(panel()), /When tone is "dark"/, 'what was opened stays open');
+    assert.equal(count('map/processStory'), stories, 'no account asked for every edit');
+    // A search for a function's name offers how it works first.
     const search = ctx.root.querySelector('#st-map-search');
     search.value = 'fn0_1';
     search.dispatch('input');
@@ -3014,5 +3296,283 @@ test('Whole process: from a step, a search or an AI card, one panel walks it fro
     ctx.click(ctx.root.querySelector('#bn-map-result-0'));
     const third = ctx.posts.filter(post => post.type === 'map/process').at(-1);
     assert.deepEqual([third.file, third.symbol], ['model.py', 'fn0_1']);
+  } finally { ctx.done(); }
+});
+
+test('What it got last run: the message a call was really sent, part by part with its size, its file and the helper that made it; a part opens as it was sent; a helper shows what it makes beside one it made', async () => {
+  const ctx = await deepMap();
+  const panel = () => ctx.root.querySelector('#bn-ai-panel');
+  const reader = () => ctx.root.querySelector('#bn-asset-panel');
+  const pick = (action, where, extra = () => true) => where.querySelectorAll('button').find(node => node.dataset.bins === action && extra(node));
+  try {
+    await until(() => ctx.posts.some(post => post.type === 'map/logic') && ctx.posts.some(post => post.type === 'map/models'));
+    ctx.view.receive({ type: 'map/models', req: ctx.posts.filter(post => post.type === 'map/models').at(-1).req, rev: 1, saved: [], ml: [],
+      ai: [{ id: 'a1', part: 'j0', partName: 'Job 0', stage: 'j0s0', stageName: 'Stage 0', file: 'model.py', line: 22, symbol: 'fn0_1', output: 'text', models: [], prompts: [], pieces: 1, saved: [] }] });
+    const counts = { ai: 1, ml: 0, rules: 0, models: ['gpt-5.2'], aiIds: ['a1'] };
+    ctx.view.receive({ type: 'map/logic', req: ctx.posts.filter(post => post.type === 'map/logic').at(-1).req, rev: 1, parts: { j0: counts }, stages: { 'j0/j0s0': counts },
+      steps: { 'model.py#fn0_1': { ...counts, own: { ai: 1, ml: 0, rules: 0 } } }, total: counts });
+    await ctx.probe().enter('stage:j0s0', { animate: false });
+    await until(() => ctx.binOf('step:model.py#fn0_1')?.querySelectorAll('button').some(button => button.dataset.bins === 'processOpen'));
+    ctx.click(pick('processOpen', ctx.binOf('step:model.py#fn0_1')));
+    const asked = ctx.posts.filter(post => post.type === 'map/process').at(-1);
+    const got = { file: 'runs/r1/02-write.prompt.md', at: new Date().toISOString(), lines: 40, words: 1200, match: 'text',
+      roles: [{ role: 'system', line: 1, end: 12, words: 700 }, { role: 'user', line: 13, end: 40, words: 500 }],
+      blocks: [
+        { role: 'system', kind: 'text', line: 3, end: 6, words: 300, sample: ['Write one part.'], source: { file: 'prompts/writer.md', line: 1 } },
+        { role: 'system', kind: 'tag', tag: 'skill', name: 'tone', line: 8, end: 11, words: 400, sample: ['# Tone', 'Warm and plain.'], source: { file: 'skills/tone/SKILL.md', line: 1 }, by: { key: 'model.py#skillBlock@200', symbol: 'skillBlock' } },
+        { role: 'user', kind: 'tag', tag: 'structure', line: 15, end: 30, words: 450, sample: ['### Part one'], by: { key: 'model.py#inputBlock@210', symbol: 'inputBlock' } },
+        { role: 'user', kind: 'text', heading: 'TASK', line: 32, end: 40, words: 50, sample: ['## TASK', 'Return it.'] },
+      ] };
+    const helper = (line, symbol, makes) => ({ kind: 'call', file: 'model.py', line, key: 'model.py#' + symbol + '@' + line * 10, symbol, at: line * 10, counts: { ai: 0, ml: 0, rules: 0 }, makes, steps: [] });
+    const process = { key: 'model.py#fn0_1@11', symbol: 'fn0_1', file: 'model.py', line: 11, end: 18, what: 'Writes one part', part: 'j0', partName: 'Job 0', stage: 'j0s0', stageName: 'Stage 0',
+      counts: { ai: 1, ml: 0, rules: 0, models: ['gpt-5.2'] }, size: 3, callers: [], programs: [],
+      steps: [helper(20, 'skillBlock', '<skill name="⟨name⟩">\n⟨body⟩\n</skill>'), helper(21, 'inputBlock', '<⟨tag⟩>\n⟨text⟩\n</⟨tag⟩>'),
+        { kind: 'ai', file: 'model.py', line: 22, id: 'a1', text: 'Asks gpt-5.2', output: 'text', models: [{ value: 'openai/gpt-5.2' }], inputs: [], prompts: [{ file: 'model.py', role: 'system', line: 3, end: 5, kind: 'code', first: 'You write.', lines: 1, slots: [] }], got },
+        // A call no run saved: traced from its code.
+        { kind: 'ai', file: 'model.py', line: 30, id: 'a2', text: 'Asks gpt-5.2', output: 'text', models: [{ value: 'openai/gpt-5.2' }], inputs: ['style.md'], prompts: [{ file: 'prompts/intro.md', role: 'file', line: 1, end: 9, kind: 'file', first: 'You write the intro.', lines: 4, slots: [] }],
+          traced: { parts: [
+            { kind: 'text', label: 'intro.md', file: 'prompts/intro.md', line: 4, end: 6, words: 40, sample: ['You write the intro.'], alt: 2 },
+            { kind: 'ref', label: 'skill · tone', file: 'skills/tone/SKILL.md', words: 120, by: { key: 'model.py#skillBlock@200', symbol: 'skillBlock' } },
+            { kind: 'input', label: 'style.md', file: 'style.md', words: 3 },
+            { kind: 'gap', label: '<⟨tag⟩>', by: { key: 'model.py#inputBlock@210', symbol: 'inputBlock' } },
+            { kind: 'task', label: 'Task · intro.md', file: 'prompts/intro.md', line: 8, end: 9, words: 12, slots: ['topic', 'words'], alt: 2 },
+          ] } }] };
+    ctx.view.receive({ type: 'map/process', req: asked.req, rev: 1, process });
+    await until(() => pick('flowView', panel(), button => button.dataset.view === 'all'));
+    ctx.click(pick('flowView', panel(), button => button.dataset.view === 'all'));
+    await until(() => panel().querySelector('.bn-got'));
+    const got1 = panel().querySelectorAll('.bn-got').find(section => !section.className.includes('traced'));
+    // What it got, not the pieces of text the code holds: the run's copy is the truth.
+    assert.ok(!panel().querySelector('.bn-fl-page'));
+    assert.match(text(got1.querySelector('.bn-got-head')), /^Recorded in a runwhat it was sent/, 'said first: recorded, not traced');
+    assert.equal(got1.querySelector('.bn-got-bar').children.length, 4, 'a bar of where the words go');
+    assert.deepEqual(got1.querySelectorAll('.bn-got-name').map(text), ['Instructions', 'skill · tone', 'structure', 'Task']);
+    assert.deepEqual(got1.querySelectorAll('.bn-got-role-head').map(head => text(head.querySelector('b'))), ['System · how to act', 'User · this job']);
+    assert.match(text(got1.querySelectorAll('.bn-got-role-head')[0]), /made byskillBlock×1/);
+    assert.deepEqual(got1.querySelectorAll('.bn-got-src').map(button => button.dataset.file), ['prompts/writer.md', 'skills/tone/SKILL.md']);
+    // A call no run saved: traced from its code, said first and drawn dashed; the gaps filled while it runs hatched.
+    const traced = panel().querySelectorAll('.bn-got').find(section => section.className.includes('traced'));
+    assert.match(text(traced.querySelector('.bn-got-head')), /^Traced from codewhat the code puts in · no run saved a copy$/);
+    assert.deepEqual(traced.querySelectorAll('.bn-got-name').map(text), ['intro.md', 'skill · tone', 'style.md', 'Each input it is given, in <tag>…', 'Task · intro.md']);
+    assert.deepEqual(traced.querySelectorAll('.bn-got-row').filter(row => row.className.includes(' gap')).length, 1);
+    assert.deepEqual(traced.querySelectorAll('.bn-got-alt').map(text), ['one of 2', 'one of 2'], 'a rule picks one of the prompt files');
+    assert.deepEqual(traced.querySelectorAll('.bn-ai-slot').map(text), ['tag', 'topic', 'words'], 'the gap of the wrapper, then those of the task');
+    assert.deepEqual(pick('assetOpen', traced, button => /Task/.test(text(button))).dataset.line, '8', 'a part of a file opens at its lines');
+    assert.ok(!/Pasted in/.test(text(panel())), 'the files pasted in are in the picture');
+    // A part opens as it was sent: just its lines, the whole file a click away.
+    ctx.click(pick('assetOpen', got1, button => button.className.includes('bn-got-open') && /tone/.test(text(button))));
+    const read = ctx.posts.filter(post => post.type === 'map/asset').at(-1);
+    assert.equal(read.file, 'runs/r1/02-write.prompt.md');
+    const saved = Array.from({ length: 40 }, (_, at) => (at === 7 ? '<skill name="tone">' : at === 8 ? '# Tone' : at === 10 ? '</skill>' : 'line ' + (at + 1))).join('\n');
+    ctx.view.receive({ type: 'map/asset', req: read.req, status: 'found', file: read.file, size: saved.length, text: saved });
+    assert.match(text(reader()), /Part of a fileskill · toneLines 8–11 of runs\/r1\/02-write\.prompt\.md/);
+    assert.match(text(reader()), /Tone/);
+    assert.ok(!/line 20/.test(text(reader())), 'only its lines');
+    ctx.click(pick('assetWhole', reader()));
+    assert.match(text(reader()), /line 20/, 'the whole file');
+    ctx.click(pick('assetClose', reader()));
+    // A helper that makes text: a page mark and how many parts it made; opened, its template beside one it made.
+    const chip = pick('processToggle', panel(), button => /skillBlock/.test(text(button)));
+    assert.match(text(chip), /skillBlock×1/);
+    ctx.click(chip);
+    const makes = panel().querySelector('.bn-makes');
+    assert.ok(makes.querySelector('.bn-ai-slot'), 'its gaps marked');
+    assert.match(text(makes), /^Makes<skill name="name">\s*body\s*<\/skill>Last run<skill name="tone">\s*# Tone\s*Warm and plain\.\s*…\s*<\/skill>$/, 'cut short: there is more');
+    // "made by" opens that helper where it is in the process, and lights it.
+    ctx.click(pick('processKey', panel(), button => button.dataset.key === 'model.py#inputBlock@210'));
+    assert.equal(panel().querySelectorAll('.bn-makes').length, 2);
+    assert.ok(pick('processToggle', panel(), button => /inputBlock/.test(text(button))).className.includes('lit'));
+  } finally { ctx.done(); }
+});
+
+test('Flow: a process at a glance, in the order of the code: AI calls, decisions with their branches, checks, files, loops; calls as groups, a runner around one call sharing its header; a node opens its detail in place', async () => {
+  const ctx = await deepMap();
+  const panel = () => ctx.root.querySelector('#bn-ai-panel');
+  const pick = (action, where, extra = () => true) => where.querySelectorAll('button').find(node => node.dataset.bins === action && extra(node));
+  try {
+    await until(() => ctx.posts.some(post => post.type === 'map/logic') && ctx.posts.some(post => post.type === 'map/models'));
+    ctx.view.receive({ type: 'map/models', req: ctx.posts.filter(post => post.type === 'map/models').at(-1).req, rev: 1, saved: [], ml: [],
+      ai: [{ id: 'a1', part: 'j0', partName: 'Job 0', stage: 'j0s0', stageName: 'Stage 0', file: 'model.py', line: 22, symbol: 'fn0_1', output: 'text', models: [], prompts: [], pieces: 1, saved: [] }] });
+    const counts = { ai: 1, ml: 0, rules: 0, models: ['model-x'], aiIds: ['a1'] };
+    ctx.view.receive({ type: 'map/logic', req: ctx.posts.filter(post => post.type === 'map/logic').at(-1).req, rev: 1, parts: { j0: counts }, stages: { 'j0/j0s0': counts },
+      steps: { 'model.py#fn0_1': { ...counts, own: { ai: 1, ml: 0, rules: 0 } } }, total: counts });
+    await ctx.probe().enter('stage:j0s0', { animate: false });
+    await until(() => ctx.binOf('step:model.py#fn0_1')?.querySelectorAll('button').some(button => button.dataset.bins === 'processOpen'));
+    ctx.click(pick('processOpen', ctx.binOf('step:model.py#fn0_1')));
+    const asked = ctx.posts.filter(post => post.type === 'map/process').at(-1);
+    const ai = (line, id, name) => ({ kind: 'ai', file: 'model.py', line, id, text: 'Asks model-x', output: 'text', models: [{ value: 'vendor/model-x' }], inputs: [], prompts: [], answer: { name } });
+    const call = (line, symbol, steps, extra = {}) => ({ kind: 'call', file: 'model.py', line, key: 'model.py#' + symbol + '@' + line, symbol, at: line, counts: { ai: 1, ml: 0, rules: 0 }, steps, ...extra });
+    const rule = (line, kind, text, cases) => ({ kind: 'rule', rule: kind, file: 'model.py', line, end: line, text, ...(cases ? { cases } : {}) });
+    const process = { key: 'model.py#fn0_1@11', symbol: 'fn0_1', file: 'model.py', line: 11, end: 90, what: 'Writes the talk', part: 'j0', partName: 'Job 0', stage: 'j0s0', stageName: 'Stage 0',
+      counts: { ai: 2, ml: 0, rules: 4, models: ['model-x'] }, size: 9, callers: [], programs: [],
+      steps: [
+        call(20, 'planAll', [
+          call(21, 'one', [rule(30, 'table', 'Picks by part: INTRO → intro-notes, otherwise → body-notes', [{ when: 'INTRO', outcome: 'intro-notes' }, { when: 'otherwise', outcome: 'body-notes' }]), ai(34, 'a0', 'outline')], { what: 'Plans one part' }),
+          rule(25, 'parallel', 'Runs one for each of parts at the same time'),
+        ], { what: 'Plans every part at once' }),
+        call(40, 'writeAll', [
+          rule(41, 'choice', 'Chooses between 2 ways', [{ when: 'kept is new', outcome: 'sets kept part to text' }, { when: 'otherwise', outcome: 'returns kept' }]),
+          ai(44, 'a1', 'section'),
+          rule(46, 'check', 'Rejects when budget is at most 0: "No time left [value]"'),
+          { kind: 'write', file: 'model.py', line: 48, pattern: 'out/{part}.md', latest: { file: 'out/one.md', at: new Date().toISOString() } },
+          { ...call(49, 'shape', []), counts: { ai: 0, ml: 0, rules: 0 } },
+        ], { what: 'Writes every part' }),
+      ] };
+    ctx.view.receive({ type: 'map/process', req: asked.req, rev: 1, process });
+    await until(() => panel().querySelector('.bn-ch'));
+    const chart = panel().querySelector('.bn-ch');
+    assert.ok(!panel().querySelector('.bn-fl-node'), 'no detail until a node is opened');
+    // The runner around one call shares its header, with the loop it runs.
+    assert.deepEqual(chart.querySelectorAll('.bn-ch-group-head').map(text), ['planAll›onePlans one partfor each of parts, at onceAI 1', 'writeAllWrites every partAI 1+1 small choice']);
+    assert.deepEqual(chart.querySelectorAll('.bn-ch-node').map(node => text(node.querySelector('.bn-ch-label'))), [
+      'Picks by partINTRO → intro-notesotherwise → body-notes',
+      'x makes an outline',
+      'x makes a section1 check',
+      'saves one.md',
+    ].map(one => one.replace(/^x/, 'model-x')));
+    assert.ok(!/shape/.test(text(chart)), 'a helper that only prepares things is left out');
+    // A node opens its detail in place: the AI call as in All details.
+    ctx.click(pick('flowPick', chart, button => /makes a section/.test(text(button))));
+    const open = panel().querySelectorAll('.bn-ch-item').find(item => item.className.includes(' open'));
+    assert.ok(open.querySelectorAll('li').some(item => item.className.includes('k-ai')), 'its full card');
+    assert.match(text(open), /Stops with an error: No time left …/, 'its check, in plain words');
+    // Every detail of every step is a switch away, and the choice stays.
+    ctx.click(pick('flowView', panel(), button => button.dataset.view === 'all'));
+    assert.ok(panel().querySelector('.bn-fl') && !panel().querySelector('.bn-ch'));
+    ctx.click(pick('flowView', panel(), button => button.dataset.view === 'flow'));
+    assert.ok(panel().querySelector('.bn-ch'));
+  } finally { ctx.done(); }
+});
+
+test('Where its prompt comes from: each part with what its text comes from, beside the recorded copy and as its own picture; another call\'s answer opens that call\'s process', async () => {
+  const ctx = await deepMap();
+  const panel = () => ctx.root.querySelector('#bn-ai-panel');
+  const pick = (action, where, extra = () => true) => where.querySelectorAll('button').find(node => node.dataset.bins === action && extra(node));
+  try {
+    await until(() => ctx.posts.some(post => post.type === 'map/logic') && ctx.posts.some(post => post.type === 'map/models'));
+    ctx.view.receive({ type: 'map/models', req: ctx.posts.filter(post => post.type === 'map/models').at(-1).req, rev: 1, saved: [], ml: [],
+      ai: [{ id: 'a1', part: 'j0', partName: 'Job 0', stage: 'j0s0', stageName: 'Stage 0', file: 'model.py', line: 22, symbol: 'fn0_1', output: 'text', models: [], prompts: [], pieces: 1, saved: [] }] });
+    const counts = { ai: 1, ml: 0, rules: 0, models: ['gpt-5.2'], aiIds: ['a1'] };
+    ctx.view.receive({ type: 'map/logic', req: ctx.posts.filter(post => post.type === 'map/logic').at(-1).req, rev: 1, parts: { j0: counts }, stages: { 'j0/j0s0': counts },
+      steps: { 'model.py#fn0_1': { ...counts, own: { ai: 1, ml: 0, rules: 0 } } }, total: counts });
+    await ctx.probe().enter('stage:j0s0', { animate: false });
+    await until(() => ctx.binOf('step:model.py#fn0_1')?.querySelectorAll('button').some(button => button.dataset.bins === 'processOpen'));
+    ctx.click(pick('processOpen', ctx.binOf('step:model.py#fn0_1')));
+    const asked = ctx.posts.filter(post => post.type === 'map/process').at(-1);
+    const at = { file: 'model.py', line: 40 };
+    const lineage = {
+      unresolved: 1, nodes: 30,
+      rows: [
+        { role: 'system', name: 'system', chips: [{ kind: 'prompt', files: ['prompts/intro.md', 'prompts/body.md'], field: 'system', via: 'loadAgent', ...at }], more: 0 },
+        { role: 'user', name: 'structure', each: true, from: { symbol: 'gatherInputs', key: 'model.py#gatherInputs@50' }, wrap: { symbol: 'inputBlock', key: 'model.py#inputBlock@210' },
+          chips: [{ kind: 'file', pattern: '{dir}/structure.md', via: 'read', example: { file: 'talks/one/structure.md', at: new Date().toISOString() }, ...at }, { kind: 'file', pattern: '{dir}/notes.md', via: 'read', ...at }], more: 0 },
+        { role: 'user', name: 'lesson_plan', each: true, from: { symbol: 'gatherInputs', key: 'model.py#gatherInputs@50' }, wrap: { symbol: 'inputBlock', key: 'model.py#inputBlock@210' },
+          chips: [{ kind: 'ai', id: 'a0', symbol: 'outlinePart', key: 'model.py#outlinePart@60', ...at }, { kind: 'caller', param: 'plan', symbol: 'reviseOne', key: 'model.py#reviseOne@70', ...at }], more: 0 },
+        { role: 'user', name: 'delivery', chips: [{ kind: 'config', key: 'settings.video.wpm', ...at }, { kind: 'text', text: 'Use ⟨wpm⟩ words a minute.', ...at }], more: 0 },
+      ] };
+    const got = { file: 'runs/r1/02-write.prompt.md', at: new Date().toISOString(), lines: 40, words: 900, match: 'text',
+      roles: [{ role: 'system', line: 1, end: 12, words: 400 }, { role: 'user', line: 13, end: 40, words: 500 }],
+      blocks: [
+        { role: 'system', kind: 'text', line: 3, end: 6, words: 400, sample: ['Write one part.'], source: { file: 'prompts/intro.md', line: 1 } },
+        { role: 'user', kind: 'tag', tag: 'structure', line: 15, end: 30, words: 450, sample: ['### Part one'] },
+        { role: 'user', kind: 'tag', tag: 'lesson_plan', line: 31, end: 40, words: 50, sample: ['Teach it in order.'] },
+      ] };
+    const ai = (line, id, extra) => ({ kind: 'ai', file: 'model.py', line, id, text: 'Asks gpt-5.2', output: 'text', models: [{ value: 'openai/gpt-5.2' }], inputs: [], prompts: [], ...extra });
+    const process = { key: 'model.py#fn0_1@11', symbol: 'fn0_1', file: 'model.py', line: 11, end: 18, what: 'Writes one part', part: 'j0', partName: 'Job 0', stage: 'j0s0', stageName: 'Stage 0',
+      counts: { ai: 2, ml: 0, rules: 0, models: ['gpt-5.2'] }, size: 2, callers: [], programs: [],
+      steps: [ai(22, 'a1', { got, lineage }), ai(30, 'a2', { lineage, usedBy: [{ id: 'a9', part: 'lesson_plan', symbol: 'reviewPart', file: 'model.py' }],
+          answer: { name: 'lesson plan', about: { text: 'Plans why each part is needed.', from: 'doc' }, asked: ['Return a readable Markdown document, not a field schema.'], last: { file: 'runs/r1/02-plan.reply.md', at: new Date().toISOString(), words: 1200, sample: ['# The plan', '', 'First we look.'] } } }),
+        { kind: 'rule', rule: 'check', file: 'model.py', line: 31, text: 'Rejects when round is 1: "The plan stayed broken: [value]"' },
+        { kind: 'write', file: 'model.py', line: 33, pattern: 'out/{id}.png', latest: { file: 'out/one.png', at: new Date().toISOString() } },
+        // A template filled by name: a fixed value, one no caller hands in, one it has no gap for.
+        ai(50, 'a3', { lineage: { unresolved: 1, nodes: 9, rows: [
+          { role: 'prompt', name: 'instructions', chips: [{ kind: 'text', text: 'Plan {n} talks. Avoid: {skip}', read: 'Plan {n} talks.\nAvoid: {skip}', ...at }], more: 0 },
+          { role: 'prompt', name: 'n', chips: [{ kind: 'constant', name: 'TALKS', value: '3', ...at }], more: 0 },
+          { role: 'prompt', name: 'skip', chips: [], why: 'default', more: 0 },
+          { role: 'prompt', name: 'depth', chips: [{ kind: 'constant', name: 'DEPTH', value: '2', ...at }], more: 0 },
+        ] } })] };
+    ctx.view.receive({ type: 'map/process', req: asked.req, rev: 1, process });
+    await until(() => pick('flowView', panel(), button => button.dataset.view === 'all'));
+    ctx.click(pick('flowView', panel(), button => button.dataset.view === 'all'));
+    await until(() => panel().querySelector('.bn-got'));
+    const [recorded, traced] = panel().querySelectorAll('.bn-fl-node').filter(node => node.className.includes('k-ai'));
+    // A recorded copy is the same picture: In (each part as sent, with where its text comes from on
+    // the left), the model, Out; only the badge and the sizes say it was recorded.
+    const rec = recorded.querySelector('section.bn-lin');
+    assert.match(text(rec.querySelector('.bn-got-head')), /^Recorded in a runwhat it was sent/);
+    assert.match(text(rec.querySelector('.bn-lin-stage')), /^InWhat it is sent3 parts · 900 words/);
+    assert.deepEqual(rec.querySelectorAll('.bn-got-name').map(text), ['Instructions', 'structure', 'lesson plan']);
+    assert.deepEqual(rec.querySelectorAll('.bn-lin-row').map(row => row.querySelector('.bn-lin-srcs').querySelectorAll('button').map(button => button.className.match(/k-(\w+)/)[1]).join(',')), ['file', 'file,file', 'ai,caller']);
+    assert.ok(rec.querySelector('.bn-lin-model') && rec.querySelector('.bn-lin-product'), 'the model and what comes out, as for a traced call');
+    const aiNodes = () => panel().querySelectorAll('.bn-fl-node').filter(node => node.className.includes('k-ai'));
+    assert.ok(traced);
+    // No copy: the picture is what it shows, under the same "Traced from code" badge.
+    const lin = aiNodes()[1].querySelector('section.bn-lin');
+    assert.match(text(lin.querySelector('.bn-got-head')), /^Traced from codewhat goes in, and what comes out$/);
+    assert.deepEqual(lin.querySelectorAll('.bn-lin-stage')[0].querySelectorAll('.bn-lin-part').map(text), ['system', 'structure', 'lesson plan', 'delivery']);
+    assert.deepEqual(lin.querySelectorAll('.bn-got-role-head').map(head => text(head.querySelector('b'))), ['System · how to act', 'User · this job']);
+    assert.match(text(lin.querySelectorAll('.bn-got-role-head')[1]), /made bygatherInputseach wrapped byinputBlock/);
+    // In, the model, out: every part flows into the model; what comes back, and where it goes on to.
+    assert.match(text(lin.querySelectorAll('.bn-lin-stage')[0]), /^InWhat it is sent4 parts/);
+    assert.ok(lin.querySelector('.bn-lin-funnel'));
+    assert.match(text(lin.querySelector('.bn-lin-model')), /^Modelgpt-5\.2reads all 4 parts above · 1 value not followed$/);
+    // What comes back as a card under the model: what its prompt asks for, and its last real answer
+    // (its first lines; the whole of it opens in the reader); then where it goes, in plain words.
+    // What it is: the name the code gives it and the function's own words, until the AI CLI says it plainly.
+    const product = lin.querySelector('.bn-lin-product');
+    assert.match(text(product), /^OutA lesson planMarkdown text · what the model sends backPlans why each part is needed\. · its docstring/);
+    assert.match(text(product), /Its prompt asks forReturn a readable Markdown document, not a field schema\.Its last answer · .* · 1\.2k wordsThe planFirst we look\.Read the whole answer$/);
+    assert.equal(pick('assetOpen', product).dataset.file, 'runs/r1/02-plan.reply.md');
+    const meaningAsks = ctx.posts.filter(post => post.type === 'map/answerMeaning');
+    assert.deepEqual(meaningAsks.map(post => post.id).sort(), ['a1', 'a2', 'a3'], 'asked once for each call shown');
+    ctx.view.receive({ type: 'map/answerMeaning', req: 0, id: 'a2', status: 'written', what: 'a lesson plan', meaning: 'A plan of why each part is needed and what comes before it.' });
+    const told = panel().querySelectorAll('.bn-fl-node').filter(node => node.className.includes('k-ai'))[1].querySelector('.bn-lin-product');
+    assert.match(text(told), /^OutA lesson planMarkdown text · what the model sends backA plan of why each part is needed and what comes before it\.AI/);
+    assert.equal(ctx.posts.filter(post => post.type === 'map/answerMeaning').length, meaningAsks.length, 'not asked again on redraw');
+    const out = lin.querySelectorAll('.bn-lin-stage')[1];
+    // Where it goes, in rows like In's: the input it becomes → the call it goes into; a file it is saved as.
+    assert.match(text(out), /^Where it goesit becomes part of what 1 other AI call is sentlesson plan→an input ofreviewPartsaved as a file→one\.png/);
+    // If it goes wrong, in plain words: the check's message, not its code.
+    assert.match(text(out.querySelector('.bn-lin-wrong')), /^If it goes wrongStops with an error: The plan stayed broken: …$/);
+    // A template filled by name: each gap's row shows as the gap; a value with no gap is never sent.
+    const named = aiNodes()[2].querySelector('section.bn-lin');
+    assert.deepEqual(named.querySelectorAll('.bn-lin-part').map(text), ['instructions', 'n', 'skip', 'depth not in the text']);
+    assert.ok(named.querySelectorAll('.bn-lin-part').filter(part => part.className.includes('gap')).length === 2);
+    assert.match(text(named), /TALKS = 3/);
+    assert.match(text(named), /Left empty: no caller hands it in/);
+    assert.match(text(named.querySelector('.bn-lin-model')), /reads the 3 parts in its text/);
+    ctx.click(named.querySelectorAll('button').find(button => button.className.includes('k-text')));
+    assert.match(text(ctx.root.querySelector('#bn-asset-panel').querySelector('.bn-lin-fills')), /^What fills its gapsn←TALKS = 3skip←Left empty: no caller hands it in$/);
+    ctx.click(pick('assetClose', ctx.root.querySelector('#bn-asset-panel')));
+    ctx.click(pick('processAi', out));
+    assert.equal(ctx.posts.filter(post => post.type === 'map/process').at(-1).id, 'a9');
+    ctx.click(pick('aiBack', panel()));
+    // Every chip opens what it names: a prompt file (one of two), the newest real file, a setting's line.
+    const prompt = pick('assetOpen', lin, button => button.className.includes('k-prompt'));
+    assert.equal(prompt.dataset.file, 'prompts/intro.md');
+    assert.match(text(prompt), /intro\.md1 of 2/);
+    assert.equal(pick('assetOpen', lin, button => button.className.includes('k-file')).dataset.file, 'talks/one/structure.md');
+    // A file the project doesn't have yet: the reader says so (where it is read is a link).
+    const none = pick('linRead', lin, button => /notes\.md/.test(text(button)));
+    assert.match(text(none), /notes\.mdnone yet/);
+    ctx.click(none);
+    assert.match(text(ctx.root.querySelector('#bn-asset-panel')), /There is no such file in the project yet/);
+    ctx.click(pick('assetClose', ctx.root.querySelector('#bn-asset-panel')));
+    assert.equal(pick('jump', lin, button => button.className.includes('k-config')).dataset.line, '40');
+    const words = lin.querySelectorAll('button').find(button => button.className.includes('k-text'));
+    assert.ok(words.querySelector('.bn-ai-slot'), 'text written in the code, its gaps marked');
+    // It opens as the text it makes, to read, with the code a link away; not the code itself.
+    ctx.click(words);
+    const reader = ctx.root.querySelector('#bn-asset-panel');
+    assert.match(text(reader), /^Prompt written in the code/);
+    assert.ok(reader.querySelector('.bn-md'), 'read as Markdown');
+    assert.equal(pick('jump', reader).dataset.line, '40');
+    assert.ok(!ctx.posts.some(post => post.type === 'map/asset' && post.file === 'model.py'), 'no code file asked for');
+    ctx.click(pick('assetClose', reader));
+    // Another call's answer: that call's process, with Back.
+    ctx.click(pick('processRoot', lin, button => button.className.includes('k-ai')));
+    const next = ctx.posts.filter(post => post.type === 'map/process').at(-1);
+    assert.equal(next.key, 'model.py#outlinePart@60');
+    assert.match(text(panel()), /Back to fn0_1/);
   } finally { ctx.done(); }
 });

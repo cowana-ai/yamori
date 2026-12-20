@@ -93,17 +93,19 @@ test('a prompt built by the caller and passed in is found, with the rules its te
 test('a prompt file loaded by a name in a constant, and system text written in the call; docstrings and quoted words are not prompts', async () => {
   const { wiring, cleanup } = await wire('llm-app');
   try {
-    const pitch = call(wiring, 'write_pitch');
-    assert.deepEqual(pieces(pitch), ['file:pitch.md']);
-    assert.deepEqual(pitch.pieces[0].slots, ['slug', 'title_max_chars']);
-    assert.equal(pitch.pieces[0].end, 4, 'a prompt file is read for its length');
-    assert.equal(pitch.models[0].value, 'anthropic/claude-sonnet-5.5');
+    const blurb = call(wiring, 'write_blurb');
+    assert.deepEqual(pieces(blurb), ['file:blurb.md']);
+    assert.deepEqual(blurb.pieces[0].slots, ['slug', 'title_max_chars']);
+    assert.equal(blurb.pieces[0].end, 4, 'a prompt file is read for its length');
+    assert.equal(blurb.models[0].value, 'anthropic/claude-sonnet-5.5');
     const classify = call(wiring, 'classify');
     assert.deepEqual(pieces(classify), ['system:classify']);
     assert.equal(classify.pieces[0].file, 'ts/agent.ts');
     assert.deepEqual(classify.prompts, [], 'text in the call itself names no prompt file');
     const summarize = call(wiring, 'summarize');
-    assert.equal(summarize.pieces, undefined, 'a docstring and an `if mode == "pitch"` are not what it is told');
+    assert.equal(summarize.pieces, undefined, 'a docstring and an `if mode == "blurb"` are not what it is told');
+    // A name a small helper returns (load_prompt(_writer_for(kind))): each file it may load.
+    assert.deepEqual(pieces(call(wiring, 'write_part')).sort(), ['file:body-writer.md', 'file:intro-writer.md']);
   } finally {
     cleanup();
   }

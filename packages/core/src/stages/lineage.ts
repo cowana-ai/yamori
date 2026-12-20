@@ -1,0 +1,590 @@
+// Where each AI call's prompt comes from, traced back through the code with no AI (flows.ts facts).
+// From the call's prompt arguments (messages, system, prompt, contents, input, …), each value is
+// followed to its sources: text written in the code with what is filled into it, named parts
+// (a dict of inputs, the messages by role), a file it reads, a prompt file it loads, the answer of
+// another AI call, a value its caller hands in (followed into the callers), a setting, or code it
+// computes. Bounded: a few calls deep, a few dozen sources per call; what it can't follow it says.
+import path from 'node:path';
+import type { Expr, FnFlow } from './flows.ts';
+import type { FnCall, FnLogic } from './logic.ts';
+import type { AiSite, PromptPiece, Wiring } from './wiring.ts';
+import { AI_METHODS } from './wiring-rules.ts';
+
+type By = { symbol: string; key: string };
+type Where = { file: string; line: number };
+export type Source =
+  | ({ kind: 'text'; text: string; fill: Source[]; by?: By; end?: number } & Where)
+  | ({ kind: 'parts'; entries: { name: string; from: Source }[]; by?: By } & Where)
+  | ({ kind: 'messages'; items: { role: string; from: Source }[]; by?: By } & Where)
+  | ({ kind: 'many'; of: Source; each?: Source; by?: By } & Where)
+  // Pieces joined in this order: [a] + [b for …], a list built up.
+  | { kind: 'seq'; items: Source[]; by?: By }
+  | { kind: 'either'; options: Source[] }
+  | ({ kind: 'file'; pattern: string; via?: string } & Where)
+  | ({ kind: 'prompt'; files: string[]; field?: string; via?: string } & Where)
+  | ({ kind: 'ai'; id: string; symbol: string; key: string } & Where)
+  | { kind: 'caller'; param: string; symbol: string; callers: ({ symbol: string; key: string; from: Source } & Where)[] }
+  | ({ kind: 'config'; key: string } & Where)
+  | ({ kind: 'computed'; code: string; uses?: Source[] } & Where)
+  // Made by a function of the program, not unrolled here: open it to see how.
+  | ({ kind: 'built'; symbol: string; key: string } & Where)
+  // A picture in the message (a content part of type image), made from what it names.
+  | ({ kind: 'image'; from?: Source } & Where)
+  // A fixed value written in the code: a number, a flag, a short word, by its name when it has one.
+  | ({ kind: 'constant'; name?: string; value: string } & Where)
+  // Not followed: no caller hands it in (its default is used), too many steps, or it comes back to itself.
+  | { kind: 'cut'; why?: 'default' | 'budget' | 'loop' };
+export type LineagePart = { name: string; from: Source };
+export type Lineage = { id: string; file: string; line: number; callee: string; parts: LineagePart[]; nodes: number; computed: number };
+
+export const LINEAGE_LIMITS = { nodes: 1500, perInput: 16, depth: 5, callers: 3, uses: 3 };
+
+// Arguments that carry what a model is told, by their names in SDKs and helpers.
+const PROMPT_KEY = /^(messages|system|system_?prompt|systemInstruction|system_instruction|instructions|prompt|prompts|contents|input|inputs|user|user_?prompt|query|question|text|content|history|convo|conversation|chat)$/i;
+const PROMPT_WORD = /prompt|message|instruction|system|convo|conversation|content/i;
+// Calls that hand their value through: str(x), json.dumps(x), x.strip(), x.items(), dedent(x).
+const PASS = /^(str|String|repr|dumps|stringify|dedent|strip|lstrip|rstrip|trim|trimStart|trimEnd|lower|upper|toLowerCase|toUpperCase|items|keys|values|copy|deepcopy|list|tuple|dict|Object\.entries|entries|from|join|format|encode|decode|splitlines|cast|freeze|clone|structuredClone|slice|concat|filter|split|rsplit|partition|rpartition|replace|replaceAll|removeprefix|removesuffix|substring|substr)$/;
+// A content part of a message: {"type": "text", "text": …}, {"type": "image_url", …}.
+const PART_TYPE = /^(text|input_text|output_text|image|image_url|input_image|document|file)$/;
+// Names whose attributes are settings: settings.model, config.agents.x, process.env.KEY, cfg.limit.
+const SETTING = /(^|\.)(settings|config|cfg|conf|configuration|options|opts|env|environ|process\.env|os\.environ)(\.|$)/i;
+const MESSAGE_CONTENT = ['content', 'parts', 'text'];
+
+type Facts = NonNullable<Wiring['facts']>;
+// shallow: inside a named input, how many functions may still be stepped into (undefined: no limit).
+// left: what one named input may still spend, so one input can't use up the others' share.
+type Ctx = { fn: FnLogic; flow: FnFlow; line?: number; binds?: Map<string, { expr: Expr; ctx: Ctx }>; depth: number; shallow?: number; left?: { n: number } };
+
+const last = (callee: string) => callee.split('.').pop() || callee;
+// A value written as it is (3, True, "<none>", "gpt-5"): not text a model is told in words.
+const literalOf = (expr: Expr): string | undefined => {
+  if (expr.k === 'other' && /^(-?\d[\d_.]*|True|False|None|true|false|null|undefined)$/.test(expr.code.trim())) return expr.code.trim();
+  if (expr.k === 'text' && !expr.parts.length && expr.text.length <= 40 && !/\n/.test(expr.text) && !/[A-Za-z]+[ \t]+[A-Za-z]+/.test(expr.text)) return JSON.stringify(expr.text);
+  return undefined;
+};
+const chainOf = (expr: Expr): string => (expr.k === 'ref' ? expr.name : expr.k === 'attr' ? `${chainOf(expr.object)}.${expr.field}` : expr.k === 'call' ? `${expr.callee}()` : '…');
+const codeOf = (expr: Expr): string => {
+  switch (expr.k) {
+    case 'text': return JSON.stringify(expr.text.slice(0, 60));
+    case 'call': return `${expr.callee}(…)`;
+    case 'ref': return expr.name;
+    case 'attr': return chainOf(expr);
+    case 'other': return expr.code;
+    case 'dict': return '{…}';
+    case 'list': return '[…]';
+    case 'each': return `each of ${codeOf(expr.of)}`;
+    default: return '…';
+  }
+};
+
+// A path as written, as a pattern: dir / "a.md", f"{dir}/a.md", path.join(dir, "a.md") → {dir}/a.md.
+// Only a path that names a file of its own (a part with an extension) says anything.
+// follow: what a name was set to (file = path.join(dir, "a.md") a line before), a few steps.
+function pathOf(expr: Expr, follow?: (name: string, line: number) => Expr | undefined): string | undefined {
+  let hops = 0;
+  const piece = (one: Expr): string | undefined => {
+    if (one.k === 'text') return one.text.replace(/⟨([^⟩]*)⟩/g, '{$1}');
+    if (one.k === 'ref') {
+      const set = follow && hops < 4 ? (hops++, follow(one.name, one.line)) : undefined;
+      return (set && piece(set)) || `{${one.name}}`;
+    }
+    if (one.k === 'pick') return one.parts.map(piece).find(found => found && /\.[A-Za-z0-9]{1,6}$/.test(found));
+    if (one.k === 'attr') return `{${one.field}}`;
+    if (one.k === 'call' && /^(join|joinpath|resolve|Path|PurePath|URL)$/.test(last(one.callee))) {
+      const items = [...(one.object && last(one.callee) === 'joinpath' ? [one.object] : []), ...one.args].map(piece);
+      return items.every(Boolean) ? items.join('/') : undefined;
+    }
+    if (one.k === 'other' && /\s\/\s/.test(one.code)) {
+      const items = one.code.split(/\s+\/\s+/).map(bit => (/^(['"])(.*)\1$/.exec(bit.trim())?.[2] ?? (/^[\w.]+$/.test(bit.trim()) ? `{${bit.trim().split('.').pop()}}` : undefined)));
+      return items.every(item => item !== undefined) ? items.join('/') : undefined;
+    }
+    return undefined;
+  };
+  const found = piece(expr);
+  return found && /\.[A-Za-z0-9]{1,6}$/.test(found.replace(/\{[^}]*\}/g, 'x')) && /[^{}/]\.[A-Za-z0-9]{1,6}$/.test(found) ? found.replace(/\/{2,}/g, '/') : undefined;
+}
+
+/** The lineage of every AI call the wiring knows, by AI id. */
+export function lineages(wiring: Wiring, aiIdOf: (site: AiSite['site']) => string): Record<string, Lineage> {
+  const out: Record<string, Lineage> = {};
+  if (!wiring.facts) return out;
+  for (const site of wiring.ai) {
+    const id = aiIdOf(site.site);
+    const found = lineageOf(wiring.facts, wiring, site, id);
+    if (found) out[id] = found;
+  }
+  return out;
+}
+
+export function lineageOf(facts: Facts, wiring: Pick<Wiring, 'ai'>, site: AiSite, id: string): Lineage | undefined {
+  const home = [...facts.fns.values()].find(fn => (fn.ai || []).some(item => item.id === id));
+  const flow = home && facts.flows.get(home.key);
+  if (!home || !flow) return undefined;
+  const line = (home.ai || []).find(item => item.id === id)?.line ?? site.site.line;
+  const names = new Set(site.calls);
+  const all = flow.calls.filter(call => call.k === 'call') as Extract<Expr, { k: 'call' }>[];
+  // A call through a model SDK is placed at its function: the SDK call in it (…chat.completions.create),
+  // else the call there that is handed what a model is told (messages=…, prompt=…).
+  let calls = all.filter(call => call.line === line);
+  // The call as written, enough for the SDK rules: llm.ainvoke(prompt), client.messages.create(…).
+  const written = (call: Extract<Expr, { k: 'call' }>) => { const first = call.args[0]; return `${call.callee}(${first?.k === 'ref' ? first.name : first?.k === 'list' ? '[' : Object.keys(call.kw)[0] || ''})`; };
+  if (!calls.length) calls = all.filter(call => AI_METHODS.test(written(call)));
+  if (!calls.length) calls = all.filter(call => Object.keys(call.kw).some(key => PROMPT_KEY.test(key)));
+  const call = calls.find(one => names.has(last(one.callee))) || calls.sort((a, b) => b.args.length + Object.keys(b.kw).length - (a.args.length + Object.keys(a.kw).length))[0];
+  if (!call) return undefined;
+
+  // Lookups: callers of each function, its calls by line, every prompt piece by its name.
+  const callersOf = new Map<string, { fn: FnLogic; call: FnCall }[]>();
+  for (const [key, list] of facts.calls) for (const one of list) (callersOf.get(one.key) ?? callersOf.set(one.key, []).get(one.key))?.push({ fn: facts.fns.get(key) as FnLogic, call: one });
+  const pieces = new Map<string, PromptPiece>();
+  const promptFiles = new Map<string, string>();
+  for (const one of wiring.ai) for (const piece of one.pieces || []) {
+    if (piece.symbol && !pieces.has(piece.symbol)) pieces.set(piece.symbol, piece);
+    if (piece.role === 'file') promptFiles.set(path.posix.basename(piece.file).replace(/\.[^.]+$/, '').toLowerCase(), piece.file);
+  }
+  const byName = new Map<string, FnLogic[]>();
+  for (const fn of facts.fns.values()) (byName.get(fn.symbol) ?? byName.set(fn.symbol, []).get(fn.symbol))?.push(fn);
+
+  let nodes = 0, computed = 0;
+  const seen = new Set<string>();
+  const where = (ctx: Ctx, line: number): Where => ({ file: ctx.fn.file, line });
+  const tag = <T extends Source>(source: T, by?: By): T => (by && !('by' in source && source.by) && ['text', 'parts', 'messages', 'many', 'seq'].includes(source.kind) ? { ...source, by } : source);
+  const comp = (ctx: Ctx, expr: Expr, uses?: Source[]): Source => { computed++; return { kind: 'computed', code: codeOf(expr), ...where(ctx, expr.line), ...(uses?.length ? { uses } : {}) }; };
+
+  // The function a call at this line goes to: the call graph's edge, else the only one of that name in its part.
+  const targetOf = (ctx: Ctx, expr: Extract<Expr, { k: 'call' }>): FnLogic | undefined => {
+    const name = last(expr.callee);
+    const edge = (facts.calls.get(ctx.fn.key) || []).find(one => one.line === expr.line && facts.fns.get(one.key)?.symbol === name);
+    if (edge) return facts.fns.get(edge.key);
+    // x.get(k), items.append(v): a method of some object, not a function of the program found by its name.
+    const head = expr.callee.includes('.') ? expr.callee.split('.')[0] : undefined;
+    if (head !== undefined && !/^(self|this|cls)$/.test(head)) return undefined;
+    const same = (byName.get(name) || []).filter(fn => fn.file === ctx.fn.file);
+    if (same.length === 1) return same[0];
+    const imported = facts.imports?.get(ctx.fn.file) || [];
+    const fromImport = (byName.get(name) || []).filter(fn => imported.includes(fn.file));
+    if (fromImport.length === 1) return fromImport[0];
+    const part = (byName.get(name) || []).filter(fn => fn.part && fn.part === ctx.fn.part);
+    return part.length === 1 && name.length >= 5 ? part[0] : undefined;
+  };
+  // Plain words a call's arguments name: the literal names a prompt loader is given ("body-writer").
+  const literals = (source: Source, out: string[] = []): string[] => {
+    if (source.kind === 'text' && !source.fill.length && source.text.length <= 80) out.push(source.text);
+    if (source.kind === 'either') for (const one of source.options) literals(one, out);
+    return out;
+  };
+  // Two values joined: dicts merge (later keys win), messages and lists add up in order.
+  const asParts = (one: Source): Extract<Source, { kind: 'parts' }> | undefined => {
+    if (one.kind === 'parts') return one;
+    // if c: x["a"] = …, else nothing: each named part it may hold.
+    const options = one.kind === 'either' ? one.options : one.kind === 'seq' ? one.items : undefined;
+    if (!options?.length || !options.every(option => option.kind === 'parts')) return undefined;
+    const entries = (options as Extract<Source, { kind: 'parts' }>[]).flatMap(option => option.entries);
+    return { kind: 'parts', entries: entries.filter((entry, at) => entries.findIndex(other => other.name === entry.name) === at), file: (options[0] as Extract<Source, { kind: 'parts' }>).file, line: (options[0] as Extract<Source, { kind: 'parts' }>).line };
+  };
+  const combine = (a: Source, b: Source): Source => {
+    if (a.kind === 'cut') return b;
+    if (b.kind === 'cut') return a;
+    const left = asParts(a), right = asParts(b);
+    if (left && right) {
+      const entries = [...left.entries.filter(entry => !right.entries.some(other => other.name === entry.name)), ...right.entries];
+      return { ...left, entries, ...(a.kind === 'parts' && a.by ? { by: a.by } : {}) };
+    }
+    // A dict joined with something it can't open (a caller's extra inputs): its parts, and more.
+    if (left && !right) return { ...left, entries: [...left.entries, { name: '…', from: b }] };
+    if (right && !left) return { ...right, entries: [{ name: '…', from: a }, ...right.entries] };
+    if (a.kind === 'messages' && b.kind === 'messages') return { ...a, items: [...a.items, ...b.items] };
+    const items = (one: Source) => (one.kind === 'seq' && !one.by ? one.items : [one]);
+    return { kind: 'seq', items: [...items(a), ...items(b)] };
+  };
+  // One value or another: nested choices flattened, the same one once, messages by role.
+  const either = (options: Source[]): Source => {
+    const same = (a: Source, b: Source) => JSON.stringify(a) === JSON.stringify(b);
+    // [x[:n], x[n:]] joined back is x.
+    const squeeze = (one: Source): Source => (one.kind === 'seq' && one.items.length > 1 && one.items.every(item => same(item, one.items[0] as Source)) ? (one.items[0] as Source) : one);
+    const flat = options.flatMap(one => (one.kind === 'either' ? one.options : [one])).filter(one => one.kind !== 'cut').map(squeeze);
+    const unique = flat.filter((one, at) => flat.findIndex(other => same(other, one)) === at);
+    if (unique.length > 1 && unique.every(one => one.kind === 'messages')) {
+      const roles = new Map<string, Source[]>();
+      for (const one of unique as Extract<Source, { kind: 'messages' }>[]) for (const item of one.items) (roles.get(item.role) ?? roles.set(item.role, []).get(item.role))?.push(item.from);
+      const first = unique[0] as Extract<Source, { kind: 'messages' }>;
+      return { ...first, items: [...roles].map(([role, from]) => ({ role, from: from.length === 1 ? (from[0] as Source) : either(from) })) };
+    }
+    return unique.length === 1 ? (unique[0] as Source) : unique.length ? { kind: 'either', options: unique } : { kind: 'cut' };
+  };
+
+  // A name's value is worked out once per place it is read from (a value used twice is one source).
+  const known = new Map<string, Source>();
+  // Each set of values a call hands in is its own: the same name means another value for another call.
+  const bindIds = new WeakMap<object, number>();
+  const bindId = (binds?: Ctx['binds']) => (binds ? (bindIds.get(binds) ?? (bindIds.set(binds, bindIds.has(binds) ? 0 : nodes + 1), bindIds.get(binds) as number)) : 0);
+  function resolveRef(name: string, ctx: Ctx, line: number): Source {
+    const bound = ctx.binds?.get(name);
+    if (bound) return resolve(bound.expr, bound.ctx);
+    const key = `${ctx.fn.key}|${name}|${ctx.line ?? ''}|${bindId(ctx.binds)}|${ctx.depth}|${ctx.shallow ?? ''}`;
+    const done = known.get(key);
+    if (done) return done;
+    if (seen.has(key)) return { kind: 'cut', why: 'loop' };
+    seen.add(key);
+    try {
+      const value = refValue(name, ctx, line);
+      known.set(key, value);
+      return value;
+    } finally {
+      seen.delete(key);
+    }
+  }
+  function refValue(name: string, ctx: Ctx, line: number): Source {
+    {
+      const before = ctx.flow.assigns.filter(one => one.name === name && (ctx.line === undefined || one.line < ctx.line));
+      const base = [...before].reverse().find(one => !one.add);
+      if (base) {
+        // k = 3: the value, by the name it is given (unless it is added to later).
+        const literal = literalOf(base.expr);
+        if (literal !== undefined && !before.some(one => one.add && one.line > base.line)) return { kind: 'constant', name, value: literal, ...where(ctx, base.line) };
+        let value = resolve(base.expr, { ...ctx, line: base.line });
+        for (const add of before.filter(one => one.add && one.line > base.line)) value = combine(value, resolve(add.expr, { ...ctx, line: add.line }));
+        return value;
+      }
+      // A parameter: what each caller hands in. A name an unnamed callback is given: its caller's.
+      const index = ctx.flow.params.indexOf(name);
+      if (index >= 0) return fromCallers(name, index, ctx);
+      // A constant of its file, or of a file it imports (SYSTEM = "…", RULES = load(…)).
+      for (const file of [ctx.fn.file, ...(facts.imports?.get(ctx.fn.file) || [])]) {
+        const set = facts.consts?.get(file)?.find(one => one.name === name);
+        const literal = set && literalOf(set.expr);
+        if (set && literal !== undefined) return { kind: 'constant', name, value: literal, file, line: set.line };
+        if (set) return resolve(set.expr, { fn: { key: `${file}#(module)`, file, symbol: '(module)', line: set.line, end: set.line, ...(ctx.fn.part ? { part: ctx.fn.part } : {}) }, flow: { line: 1, end: 1, params: [], assigns: facts.consts?.get(file) || [], returns: [], calls: [] }, line: set.line + 1, depth: ctx.depth + 1, ...(ctx.shallow !== undefined ? { shallow: ctx.shallow } : {}), ...(ctx.left ? { left: ctx.left } : {}) });
+      }
+      // A prompt kept in a constant or a template function (SYSTEM = "…").
+      const piece = pieces.get(name);
+      if (piece) return { kind: 'text', text: name, fill: [], file: piece.file, line: piece.line };
+      return comp(ctx, { k: 'ref', name, line });
+    }
+  }
+
+  function fromCallers(param: string, index: number, ctx: Ctx): Source {
+    if (ctx.depth >= LINEAGE_LIMITS.depth) return comp(ctx, { k: 'ref', name: param, line: ctx.fn.line });
+    const offset = /^(self|cls|this)$/.test(ctx.flow.params[0] || '') ? 1 : 0;
+    const callers = (callersOf.get(ctx.fn.key) || []).slice(0, LINEAGE_LIMITS.callers).flatMap(({ fn, call }) => {
+      const flow = fn && facts.flows.get(fn.key);
+      const at = flow?.calls.find(one => one.k === 'call' && one.line === call.line && last(one.callee) === ctx.fn.symbol) as Extract<Expr, { k: 'call' }> | undefined;
+      if (!fn || !flow || !at) return [];
+      // f({ prompt, aspect }) into function f({ prompt, aspect }): the key of that name in the object handed in.
+      const unpacked = at.args.flatMap(arg => (arg.k === 'dict' ? arg.entries : [])).find(entry => entry.key === param)?.value;
+      const expr = at.kw[param] || (at.args.length === 1 && at.args[0]?.k === 'dict' ? unpacked : at.args[index - offset]) || unpacked;
+      if (!expr) return [];
+      return [{ symbol: fn.symbol, key: fn.key, file: fn.file, line: call.line, from: resolve(expr, { fn, flow, line: call.line, depth: ctx.depth + 1 }) }];
+    });
+    // Callers that leave it out use its default: nothing to follow.
+    if (!callers.length && (callersOf.get(ctx.fn.key) || []).length) return { kind: 'cut', why: 'default' };
+    return { kind: 'caller', param, symbol: ctx.fn.symbol, callers };
+  }
+
+  // Another call's answer, or a file, that a value is (or is one of the ways it is).
+  const answerIn = (one: Source): Source | undefined => (one.kind === 'ai' || one.kind === 'file' ? one : one.kind === 'either' ? one.options.find(option => option.kind === 'ai' || option.kind === 'file') : undefined);
+  function resolveCall(expr: Extract<Expr, { k: 'call' }>, ctx: Ctx): Source {
+    const name = last(expr.callee);
+    // A model asked right here (reply = await complete(…) where this function asks AI): that call's answer.
+    const here = (ctx.fn.ai || []).find(one => one.line === expr.line) || (AI_METHODS.test(written(expr)) ? ctx.fn.ai?.[0] : undefined);
+    if (here) return { kind: 'ai', id: here.id, symbol: ctx.fn.symbol, key: ctx.fn.key, file: ctx.fn.file, line: expr.line };
+    const target = targetOf(ctx, expr);
+    // TEMPLATE.format(brief=…, research=…): the template, each gap filled by what is handed in.
+    if (!target && /^(format|format_map)$/.test(name) && expr.object && expr.object.k !== 'text') {
+      const base = resolve(expr.object, ctx);
+      if (base.kind === 'text') {
+        const text = base.text.replace(/\{([A-Za-z_]\w*|\d*)\}/g, '⟨$1⟩');
+        let at = 0;
+        const named = name === 'format_map' && expr.args[0] ? asParts(resolve(expr.args[0], ctx)) : undefined;
+        // Named values are named inputs (brief, research), whether or not their gaps are in the text kept.
+        const names = Object.keys(expr.kw);
+        if (names.length) {
+          const entries = names.slice(0, 16).map(key => ({ name: key, from: resolve(expr.kw[key] as Expr, { ...ctx, shallow: Math.min(ctx.shallow ?? 1, 1), left: { n: LINEAGE_LIMITS.perInput } }) }));
+          return { kind: 'seq', items: [{ ...base, text, fill: [] }, { kind: 'parts', entries, ...where(ctx, expr.line) }] };
+        }
+        const fill = [...text.matchAll(/⟨([^⟩]*)⟩/g)].slice(0, 12).map(([, slot = '']): Source => {
+          const given = /^\d*$/.test(slot) ? expr.args[slot ? Number(slot) : at++] : undefined;
+          return given ? resolve(given, ctx) : named?.entries.find(entry => entry.name === slot)?.from || { kind: 'cut' };
+        });
+        return { ...base, text, fill };
+      }
+    }
+    // A value handed through: str(x), x.strip(), inputs.items(), json.dumps(x).
+    if (!target && PASS.test(name)) {
+      const method = expr.callee.includes('.') ? expr.callee.slice(0, expr.callee.lastIndexOf('.')) : '';
+      if (expr.object && !/^(json|JSON|textwrap|copy|Object|str|String)$/.test(method)) return resolve(expr.object, ctx);
+      if (expr.args[0]) return resolve(expr.args[0], ctx);
+    }
+    // x.get(key, default) / x.pop(key, default): one of x's values, or the default.
+    if (!target && expr.object && /^(get|pop|setdefault)$/.test(name)) {
+      const whole = resolve(expr.object, ctx);
+      // A piece of another call's answer, or of a file, is still that (plan = answer ?? new Map()).
+      const answer = answerIn(whole);
+      if (answer) return answer;
+      const object = asParts(whole);
+      const fallback = expr.args[1] ? [resolve(expr.args[1], ctx)] : [];
+      if (object) {
+        const key = expr.args[0]?.k === 'text' && !expr.args[0].parts.length ? expr.args[0].text : undefined;
+        const hit = key !== undefined ? object.entries.find(entry => entry.name === key) : undefined;
+        return either(hit ? [hit.from] : [...object.entries.map(entry => entry.from), ...fallback]);
+      }
+    }
+    if (target) {
+      // The answer of another AI call.
+      const ai = target.ai?.[0]?.id || target.reach?.ai[0];
+      if (ai && target.key !== ctx.fn.key) return { kind: 'ai', id: ai, symbol: target.symbol, key: target.key, file: target.file, line: target.line };
+      const flow = facts.flows.get(target.key);
+      // A function reading the file it is handed (read(path)): that file, named by what is handed in.
+      const offset0 = /^(self|cls|this)$/.test(flow?.params[0] || '') ? 1 : 0;
+      const given = (flow?.params || []).slice(offset0);
+      // It reads the path named by a parameter, or, with one parameter and only a bare name as its path, that one.
+      const bare = (target.reads || []).length > 0 && (target.reads || []).every(one => /^\{[^}/]*\}$/.test(one.pattern));
+      const named = given.findIndex(param => (target.reads || []).some(one => one.pattern === `{${param}}`));
+      const handed = named >= 0 ? named : bare && given.length === 1 ? 0 : -1;
+      if (flow && handed >= 0) {
+        const arg = expr.kw[flow.params[handed + offset0] as string] || expr.args[handed];
+        // A name is followed to what it was set to: here, in the caller that hands it in, or the module.
+        const follow = (name: string, line: number): Expr | undefined => {
+          const bound = ctx.binds?.get(name);
+          if (bound) return bound.expr;
+          const set = ctx.flow.assigns.filter(one => one.name === name && one.line <= line && !one.add).at(-1);
+          if (set) return set.expr;
+          for (const file of [ctx.fn.file, ...(facts.imports?.get(ctx.fn.file) || [])]) { const found = facts.consts?.get(file)?.find(one => one.name === name); if (found) return found.expr; }
+          return undefined;
+        };
+        const pattern = arg ? pathOf(arg, follow) : undefined;
+        if (pattern) return { kind: 'file', pattern, via: target.symbol, ...where(ctx, expr.line) };
+      }
+      // A prompt file loaded by the names it is given (load_prompt("intro-writer")), or a file it reads.
+      if (target.reads?.length) {
+        const args = expr.args.slice(0, 2).map(arg => resolve(arg, ctx));
+        const files = [...new Set(args.flatMap(arg => literals(arg)).map(word => promptFiles.get(word.toLowerCase())).filter(Boolean) as string[])];
+        if (files.length) return { kind: 'prompt', files, via: target.symbol, ...where(ctx, expr.line) };
+        if (!flow?.returns.length) return { kind: 'file', pattern: target.reads[0]?.pattern || '', via: target.symbol, ...where(ctx, expr.line) };
+      }
+      // Inside a named input: the function that builds it, not how; made from another call's answer
+      // it is handed (parsePlan(reply)), that answer.
+      if (ctx.shallow !== undefined && ctx.shallow <= 0) {
+        const handed = expr.args.slice(0, 2).filter(arg => arg.k === 'ref').map(arg => resolve(arg, { ...ctx, shallow: 0 })).map(answerIn).find(Boolean);
+        return handed || { kind: 'built', symbol: target.symbol, key: target.key, file: target.file, line: target.line };
+      }
+      if (flow?.returns.length && ctx.depth < LINEAGE_LIMITS.depth) {
+        // Its parameters are what this call hands in.
+        const binds = new Map<string, { expr: Expr; ctx: Ctx }>();
+        const offset = /^(self|cls|this)$/.test(flow.params[0] || '') ? 1 : 0;
+        flow.params.slice(offset).forEach((param, at) => { const arg = expr.kw[param] || expr.args[at]; if (arg) binds.set(param, { expr: arg, ctx }); });
+        const inner: Ctx = { fn: target, flow, depth: ctx.depth + 1, binds, ...(ctx.shallow !== undefined ? { shallow: ctx.shallow - 1 } : {}) };
+        // A function handing back what it was given (return messages) keeps that value; its other
+        // returns are what it adds to it.
+        const branches = (one: Expr): Expr[] => (one.k === 'pick' ? one.parts.flatMap(branches) : [one]);
+        const returned = flow.returns.flatMap(branches);
+        const through = returned.find(one => one.k === 'ref' && binds.has(one.name));
+        if (through) {
+          const main = resolve(through, inner);
+          // What it adds to it (images after the last message): the new pieces, into the last message.
+          const added = returned.filter(one => one !== through).map(one => resolve(one, inner));
+          const extra = added.flatMap(one => (one.kind === 'seq' ? one.items : [one])).flatMap(one => (one.kind === 'messages' ? one.items.map(item => item.from) : []))
+            .flatMap(one => (one.kind === 'seq' ? one.items : [one])).filter(one => !['computed', 'cut', 'either', 'caller'].includes(one.kind) && !JSON.stringify(main).includes(JSON.stringify(one)));
+          if (main.kind === 'messages' && extra.length && main.items.length) {
+            const items = [...main.items];
+            const lastItem = items[items.length - 1] as { role: string; from: Source };
+            items[items.length - 1] = { role: lastItem.role, from: combine(lastItem.from, { kind: 'seq', items: extra, by: { symbol: target.symbol, key: target.key } }) };
+            return { ...main, items };
+          }
+          return main;
+        }
+        const options = flow.returns.slice(0, 3).map(one => tag(resolve(one, inner), { symbol: target.symbol, key: target.key }));
+        // Returns it builds out of sight (a new object around what it was given, parsePlan(reply) →
+        // { plan, errors }): what it was given that came from a prompt file, a file or another AI call.
+        const given = expr.args.slice(0, 3).map(arg => resolve(arg, { ...ctx, ...(ctx.shallow !== undefined ? { shallow: 0 } : {}) })).find(one => one.kind === 'prompt' || one.kind === 'file' || one.kind === 'ai');
+        const weak = (one: Source) => one.kind === 'computed' || one.kind === 'cut' || one.kind === 'built';
+        if (options.every(weak)) return given || { kind: 'built', symbol: target.symbol, key: target.key, file: target.file, line: target.line };
+        // Its fields worked out in code are made from that too.
+        const fill = (one: Source): Source => (weak(one) && given ? given : one.kind === 'parts' ? { ...one, entries: one.entries.map(entry => ({ ...entry, from: fill(entry.from) })) } : one.kind === 'either' ? { ...one, options: one.options.map(fill) } : one);
+        return either(given ? options.map(fill) : options);
+      }
+    }
+    // A prompt file named by a call's words (render("stages/propose"), load("writer")).
+    if (!target) {
+      const words = expr.args.slice(0, 2).filter(arg => arg.k === 'text' && !arg.parts.length).map(arg => (arg as Extract<Expr, { k: 'text' }>).text.toLowerCase());
+      const files = [...new Set(words.flatMap(word => [...promptFiles].filter(([base, file]) => base === word || file.toLowerCase().replace(/\.[^.]+$/, '').endsWith(`/${word}`)).map(([, file]) => file)))];
+      if (files.length) return { kind: 'prompt', files, via: name, ...where(ctx, expr.line) };
+    }
+    // A prompt template kept in code (const planInput = (…) => `…`), filled with these values.
+    const template = pieces.get(name);
+    if (template) return { kind: 'text', text: name, fill: [...expr.args, ...Object.values(expr.kw)].slice(0, 6).map(arg => resolve(arg, ctx)), file: template.file, line: template.line };
+    // A file read here (path.read_text(), fs.readFileSync(p)).
+    const read = (ctx.fn.reads || []).find(one => one.line === expr.line);
+    if (read) return { kind: 'file', pattern: read.pattern, ...where(ctx, expr.line) };
+    // What computed code is made from, only near the call: deeper it would drown the rest.
+    const uses = ctx.depth ? [] : [...expr.args, ...Object.values(expr.kw)].filter(arg => arg.k === 'ref' || arg.k === 'attr').slice(0, LINEAGE_LIMITS.uses).map(arg => resolve(arg, ctx));
+    return comp(ctx, expr, uses);
+  }
+  // Where an object's field gets its value: self.field = … in its file, or Name(field=…) in its part.
+  function setFrom(field: string, ctx: Ctx): Source | undefined {
+    if (ctx.depth >= LINEAGE_LIMITS.depth) return undefined;
+    const found: Source[] = [];
+    for (const [key, flow] of facts.flows) {
+      if (found.length >= 2) break;
+      const fn = facts.fns.get(key);
+      if (!fn || fn.part !== ctx.fn.part) continue;
+      const own = fn.file === ctx.fn.file ? flow.assigns.find(one => one.name === `self.${field}` || one.name === `this.${field}`) : undefined;
+      if (own) { found.push(resolve(own.expr, { fn, flow, line: own.line + 1, depth: ctx.depth + 1, shallow: 0, left: { n: LINEAGE_LIMITS.perInput } })); continue; }
+      // obj.x = … anywhere in the part (kept as an addition to obj), when the name is telling enough.
+      const added = field.length >= 6 ? flow.assigns.find(one => one.add && one.expr.k === 'dict' && one.expr.entries.length === 1 && one.expr.entries[0]?.key === field) : undefined;
+      if (added && added.expr.k === 'dict') found.push(resolve((added.expr.entries[0] as { value: Expr }).value, { fn, flow, line: added.line + 1, depth: ctx.depth + 1, shallow: 0, left: { n: LINEAGE_LIMITS.perInput } }));
+      const built = flow.calls.find(one => one.k === 'call' && /^[A-Z]/.test(last(one.callee)) && one.kw[field]) as Extract<Expr, { k: 'call' }> | undefined;
+      if (built) found.push(resolve(built.kw[field] as Expr, { fn, flow, line: built.line, depth: ctx.depth + 1, shallow: 0, left: { n: LINEAGE_LIMITS.perInput } }));
+    }
+    const useful = found.filter(one => !['computed', 'cut'].includes(one.kind));
+    return useful.length ? either(useful) : undefined;
+  }
+  const refOf = (chain: string, line: number): Expr => {
+    const parts = chain.split('.');
+    let expr: Expr = { k: 'ref', name: parts[0] as string, line };
+    for (const field of parts.slice(1)) expr = { k: 'attr', object: expr, field, line };
+    return expr;
+  };
+
+  function resolve(expr: Expr, ctx: Ctx): Source {
+    if (++nodes > LINEAGE_LIMITS.nodes || (ctx.left && --ctx.left.n < 0)) return { kind: 'cut', why: 'budget' };
+    switch (expr.k) {
+      case 'text': {
+        const fill = expr.parts.slice(0, 12).map(part => resolve(part, ctx));
+        // "\n\n".join(parts): the text is its parts.
+        if (/^[\s.,;:|+\-–—]*$/.test(expr.text.replace(/⟨[^⟩]*⟩/g, '')) && fill.length) return fill.length === 1 ? (fill[0] as Source) : { kind: 'seq', items: fill };
+        return { kind: 'text', text: expr.text, fill, ...where(ctx, expr.line), ...(expr.end ? { end: expr.end } : {}) };
+      }
+      case 'ref':
+        return resolveRef(expr.name, ctx, expr.line);
+      case 'attr': {
+        const chain = chainOf(expr);
+        if (SETTING.test(chain)) return { kind: 'config', key: chain, ...where(ctx, expr.line) };
+        // self.x / this.x set elsewhere in the function.
+        const own = expr.object.k === 'ref' && /^(self|this)$/.test(expr.object.name);
+        if (own && ctx.flow.assigns.some(one => one.name === chain)) return resolveRef(chain, ctx, expr.line);
+        // self itself is not followed into the callers: its fields are found where they are set.
+        const object = own ? undefined : resolve(expr.object, ctx);
+        // A field of the object, or of each object it may be (r = parsePlan(…) returns one of two).
+        const fields = object && asParts(object);
+        if (fields) { const entry = fields.entries.find(one => one.name === expr.field); if (entry) return entry.from; }
+        if (object?.kind === 'prompt') return { ...object, field: expr.field };
+        if (object && (object.kind === 'file' || object.kind === 'ai' || object.kind === 'cut')) return object;
+        // The only property or method of that name in the program, with nothing to be given.
+        const owners = (byName.get(expr.field) || []).filter(fn => fn.part === ctx.fn.part && (facts.flows.get(fn.key)?.params.filter(param => !/^(self|cls|this)$/.test(param)).length || 0) === 0);
+        const owner = owners.length === 1 ? owners[0] : undefined;
+        const flow = owner && facts.flows.get(owner.key);
+        if (owner && flow?.returns.length && ctx.depth < LINEAGE_LIMITS.depth) {
+          if (ctx.shallow !== undefined && ctx.shallow <= 0) return { kind: 'built', symbol: owner.symbol, key: owner.key, file: owner.file, line: owner.line };
+          return either(flow.returns.slice(0, 3).map(one => tag(resolve(one, { fn: owner, flow, depth: ctx.depth + 1, ...(ctx.shallow !== undefined ? { shallow: ctx.shallow - 1 } : {}) }), { symbol: owner.symbol, key: owner.key })));
+        }
+        // self.x set in another method of the class, or x=… given where the object is built (Ctx(x=…)).
+        const set = own || object?.kind === 'caller' || object?.kind === 'computed' ? setFrom(expr.field, ctx) : undefined;
+        if (set) return set;
+        return comp(ctx, expr, object?.kind === 'config' ? [object] : undefined);
+      }
+      case 'call':
+        return resolveCall(expr, ctx);
+      case 'dict': {
+        // A content part: its text, or a picture.
+        const partType = expr.entries.find(entry => entry.key === 'type' && entry.value.k === 'text' && PART_TYPE.test(entry.value.text));
+        if (partType && partType.value.k === 'text') {
+          const text = expr.entries.find(entry => entry.key === 'text');
+          if (/text/.test(partType.value.text) && text) return resolve(text.value, ctx);
+          const data = expr.entries.find(entry => entry.key !== 'type' && entry.key !== 'cache_control');
+          return { kind: 'image', ...(data ? { from: resolve(data.value, { ...ctx, shallow: 0 }) } : {}), ...where(ctx, expr.line) };
+        }
+        // A Gemini-style part: {text: …}.
+        if (expr.entries.length === 1 && expr.entries[0]?.key === 'text') return resolve((expr.entries[0] as { value: Expr }).value, ctx);
+        // A message: {role, content}.
+        const role = expr.entries.find(entry => entry.key === 'role');
+        const content = expr.entries.find(entry => MESSAGE_CONTENT.includes(entry.key));
+        if (role && content) {
+          const name = role.value.k === 'text' ? role.value.text : codeOf(role.value);
+          return { kind: 'messages', items: [{ role: name, from: resolve(content.value, ctx) }], ...where(ctx, expr.line) };
+        }
+        // A named input: one step to where it comes from, not all of how it is made.
+        const named = (): Ctx => ({ ...ctx, shallow: Math.min(ctx.shallow ?? 1, 1), left: { n: Math.min(ctx.left?.n ?? LINEAGE_LIMITS.perInput, LINEAGE_LIMITS.perInput) } });
+        let value: Source = { kind: 'parts', entries: expr.entries.map(entry => ({ name: entry.key, from: resolve(entry.value, named()) })), ...where(ctx, expr.line) };
+        for (const spread of expr.spread) value = combine(resolve(spread, ctx), value);
+        return value;
+      }
+      case 'list': {
+        // [p for p in parts] and [*parts] are parts.
+        if (expr.items.length && expr.items.every(item => item.k === 'each')) {
+          const inner = expr.items.map(item => resolve((item as Extract<Expr, { k: 'each' }>).of, ctx));
+          return inner.length === 1 ? (inner[0] as Source) : { kind: 'seq', items: inner };
+        }
+        const items = expr.items.map(item => resolve(item, ctx));
+        const messages = items.filter(item => item.kind === 'messages') as Extract<Source, { kind: 'messages' }>[];
+        if (messages.length && messages.length === items.filter(item => item.kind !== 'cut' && item.kind !== 'many').length) return { kind: 'messages', items: messages.flatMap(one => one.items), ...where(ctx, expr.line) };
+        // [f(x) for x in xs]: what it makes for each of xs.
+        if (items[0]?.kind === 'many' && items.length === 2 && expr.items[0]?.k === 'each') return { ...items[0], each: items[1] as Source };
+        if (items.length === 1) return items[0] as Source;
+        return { kind: 'seq', items };
+      }
+      case 'merge':
+        return expr.parts.map(part => resolve(part, ctx)).reduce((all, one) => combine(all, one));
+      case 'pick': {
+        const options = expr.parts.map(part => resolve(part, ctx)).filter(one => !(one.kind === 'computed' && /^(None|null|undefined|''|""|\{\}|\[\]|0|False|false)$/.test(one.code)) && !(one.kind === 'constant' && /^(None|null|undefined|""|0|False|false)$/.test(one.value)) && !(one.kind === 'parts' && !one.entries.length) && !(one.kind === 'seq' && !one.items.length) && !(one.kind === 'text' && !one.text.trim() && !one.fill.length));
+        return either(options);
+      }
+      case 'each':
+        return { kind: 'many', of: resolve(expr.of, ctx), ...where(ctx, expr.line) };
+      case 'omit': {
+        // The dict it copies, without the keys it leaves out.
+        const whole = resolve(expr.of, ctx);
+        const fields = asParts(whole);
+        return fields ? { ...fields, entries: fields.entries.filter(entry => !expr.keys.includes(entry.name)) } : whole;
+      }
+      default: {
+        const literal = literalOf(expr);
+        if (literal !== undefined) return { kind: 'constant', value: literal, ...where(ctx, expr.line) };
+        return comp(ctx, expr, ctx.depth ? [] : expr.parts.filter(part => part.k === 'ref' || part.k === 'attr').slice(0, LINEAGE_LIMITS.uses).map(part => resolve(part, ctx)));
+      }
+    }
+  }
+
+  // The call's prompt arguments, by name; a helper's by its parameters' names; an object argument's keys.
+  const choose = (one: Extract<Expr, { k: 'call' }>, params: string[] | undefined) => {
+    const out: { name: string; expr: Expr }[] = [];
+    for (const [key, value] of Object.entries(one.kw)) if (PROMPT_KEY.test(key) || PROMPT_WORD.test(key)) out.push({ name: key, expr: value });
+    one.args.forEach((arg, at) => {
+      if (arg.k === 'dict') { for (const entry of arg.entries) if (PROMPT_KEY.test(entry.key) || PROMPT_WORD.test(entry.key)) out.push({ name: entry.key, expr: entry.value }); return; }
+      const param = params?.[at];
+      if (param ? PROMPT_KEY.test(param) || PROMPT_WORD.test(param) : !params && (arg.k === 'ref' || arg.k === 'text' || arg.k === 'list')) out.push({ name: param || `argument ${at + 1}`, expr: arg });
+    });
+    return out;
+  };
+  // What is set before the call itself (an SDK call is placed at its function's first line).
+  let ctx: Ctx = { fn: home, flow, line: Math.max(line, call.line) + 1, depth: 0 };
+  const target = targetOf(ctx, call);
+  const params = target ? facts.flows.get(target.key)?.params.filter(param => !/^(self|cls|this)$/.test(param)) : undefined;
+  let chosen = choose(call, params);
+  // A helper handed no prompt (outline(brief, path)) builds it: its own model call, with what this call hands in.
+  const inner = !chosen.length && target ? facts.flows.get(target.key) : undefined;
+  if (inner && target) {
+    const theirs = inner.calls.filter(one => one.k === 'call') as Extract<Expr, { k: 'call' }>[];
+    const asks = theirs.find(one => AI_METHODS.test(written(one))) || theirs.find(one => Object.keys(one.kw).some(key => PROMPT_KEY.test(key)));
+    if (asks) {
+      const binds = new Map<string, { expr: Expr; ctx: Ctx }>();
+      const offset = /^(self|cls|this)$/.test(inner.params[0] || '') ? 1 : 0;
+      inner.params.slice(offset).forEach((param, at) => { const arg = call.kw[param] || call.args[at]; if (arg) binds.set(param, { expr: arg, ctx }); });
+      ctx = { fn: target, flow: inner, line: asks.line + 1, depth: 1, binds };
+      chosen = choose(asks, undefined);
+    }
+  }
+  // A wrapper whose parameters say nothing (invoke(input)): the first value it is handed.
+  if (!chosen.length) {
+    const at = call.args.findIndex(arg => arg.k === 'ref' || arg.k === 'text' || arg.k === 'list' || arg.k === 'call');
+    if (at >= 0) chosen.push({ name: 'prompt', expr: call.args[at] as Expr });
+  }
+  const parts: LineagePart[] = [];
+  for (const one of chosen) {
+    const from = resolve(one.expr, ctx);
+    // Messages are told by role: the system part, the user part, each with what it is made of.
+    if (from.kind === 'messages') for (const item of from.items) { const same = parts.find(part => part.name === item.role); if (same) same.from = combine(same.from, item.from); else parts.push({ name: item.role, from: item.from }); }
+    else parts.push({ name: one.name, from });
+  }
+  return { id, file: home.file, line, callee: call.callee, parts, nodes, computed };
+}

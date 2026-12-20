@@ -70,6 +70,11 @@ function normal(value, root) {
 async function project(proto, root, home, moved) {
   await fs.cp(proto, root, { recursive: true });
   await fs.rm(path.join(root, '.git'), { recursive: true, force: true });
+  // One AI call, so where its prompt comes from is answered by both (lineage, L3).
+  await fs.appendFile(
+    path.join(root, 'agent', 'planner.py'),
+    '\nimport openai\n\n\ndef ask(goal):\n    client = openai.OpenAI()\n    return client.chat.completions.create(model="gpt-5.2", messages=[{"role": "system", "content": PLAN_PROMPT}, {"role": "user", "content": f"Plan the steps for: {goal}"}])\n',
+  );
   await fs.writeFile(path.join(root, '.gitignore'), '.yamori/\n');
   const git = (...args) => childProcess.execFileSync('git', args, { cwd: root, env: { ...process.env, ...GIT_ENV }, stdio: 'ignore' });
   git('init', '-q', '-b', 'main');
@@ -108,6 +113,10 @@ const REQUESTS = [
   { message: { type: 'map/logic', req: 97 }, answers: ['map/logic'] },
   { message: { type: 'map/logicFor', req: 98, file: 'main.py', symbol: 'main' }, answers: ['map/logicFor'] },
   { message: { type: 'map/process', req: 99, file: 'main.py', symbol: 'main' }, answers: ['map/process'] },
+  { message: { type: 'map/process', req: 100, file: 'agent/planner.py', symbol: 'ask' }, answers: ['map/process'] },
+  // A step's pseudocode in short: a step the map does not have says so, with no model asked.
+  { message: { type: 'map/plain', req: 101, part: 'none', stage: 'none', position: 0 }, answers: ['map/plain'] },
+  { message: { type: 'map/where', req: 102, part: 'none', stage: 'none', position: 0 }, answers: ['map/where'] },
 ];
 // Until a host has posted nothing new for a moment (what it posts by itself has arrived).
 async function quiet(host, ms = 500) {

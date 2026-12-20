@@ -341,7 +341,7 @@ test("a stage's logic for agents: each step's AI calls, rules and calls into mor
       calls: [{ key: 'art/prompts.ts#pickStyle@1', line: 13 }],
     }),
     fn('art/prompts.ts', 'pickStyle', 1, 8, {
-      rules: [rule('choice', 2, 'When brand is "dark": "night" · otherwise "day"')],
+      rules: [rule('choice', 2, 'When tone is "dark": "night" · otherwise "day"')],
     }),
     fn('art/handler.ts', 'drawOne', 21, 29, {
       ai: [{ id: draw, line: 25 }],

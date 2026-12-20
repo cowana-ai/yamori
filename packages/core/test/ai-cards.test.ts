@@ -131,11 +131,11 @@ test("an AI call's card: its prompts as text in the order sent, who calls it, th
       ['runs/first/visual.json', 'prompt', 'You draw one flat explainer picture.', true],
     );
     // A prompt file whole, its slots marked.
-    const pitch = card('write_pitch');
-    assert.equal(pitch.pieceList[0].kind, 'file');
+    const blurb = card('write_blurb');
+    assert.equal(blurb.pieceList[0].kind, 'file');
     assert.equal(
-      pitch.pieceList[0].text,
-      'You write the pitch for ⟨slug⟩.\n\nKeep the title under ⟨title_max_chars⟩ characters.\n',
+      blurb.pieceList[0].text,
+      'You write the blurb for ⟨slug⟩.\n\nKeep the title under ⟨title_max_chars⟩ characters.\n',
     );
     assert.equal(
       aiCallCard({
@@ -163,41 +163,41 @@ test('the newest saved copy: named for the call over another call’s, its reply
       const at = new Date(Date.now() - age * 1000);
       fs.utimesSync(path.join(root, file), at, at);
     };
-    write('runs/a/01-judge-image.prompt.md', 'judge the image', 300);
-    write('runs/a/01-judge-image.reply.md', '{"verdict": "pass"}', 300);
-    write('runs/b/01-judge-script.prompt.md', 'judge the script', 10);
-    write('runs/b/02-judge-v3.prompt.md', 'judge V3', 100);
+    write('runs/a/01-rate-chart.prompt.md', 'rate the chart', 300);
+    write('runs/a/01-rate-chart.reply.md', '{"verdict": "pass"}', 300);
+    write('runs/b/01-rate-draft.prompt.md', 'rate the draft', 10);
+    write('runs/b/02-rate-v3.prompt.md', 'rate V3', 100);
     const files = [
-      'runs/a/01-judge-image.prompt.md',
-      'runs/a/01-judge-image.reply.md',
-      'runs/b/01-judge-script.prompt.md',
-      'runs/b/02-judge-v3.prompt.md',
+      'runs/a/01-rate-chart.prompt.md',
+      'runs/a/01-rate-chart.reply.md',
+      'runs/b/01-rate-draft.prompt.md',
+      'runs/b/02-rate-v3.prompt.md',
     ];
     const image = latestSaved({
       root,
       files,
       patterns: ['*.prompt.md'],
-      words: ['judge', 'image'],
-      rivals: [['judge', 'script']],
+      words: ['rate', 'chart'],
+      rivals: [['rate', 'draft']],
       linked: false,
     }) as any;
     assert.deepEqual(
       [image.file, image.named, image.reply?.text, image.copies],
-      ['runs/a/01-judge-image.prompt.md', true, '{"verdict": "pass"}', 3],
+      ['runs/a/01-rate-chart.prompt.md', true, '{"verdict": "pass"}', 3],
       'named for this call, though older',
     );
     const other = latestSaved({
       root,
-      files: files.filter((file) => !file.includes('judge-image')),
+      files: files.filter((file) => !file.includes('rate-chart')),
       patterns: ['*.prompt.md'],
-      words: ['judge', 'picture'],
-      rivals: [['judge', 'script']],
+      words: ['rate', 'picture'],
+      rivals: [['rate', 'draft']],
       linked: false,
     }) as any;
     assert.deepEqual(
       [other.file, other.named],
-      ['runs/b/02-judge-v3.prompt.md', false],
-      'the script judge’s copy is left to it; the rest may be anyone’s',
+      ['runs/b/02-rate-v3.prompt.md', false],
+      'the draft rater’s copy is left to it; the rest may be anyone’s',
     );
     write(
       'saved/request.json',
