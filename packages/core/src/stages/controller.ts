@@ -60,6 +60,7 @@ import { cachedStory, matchProcesses, pathStory, type Process, projectProcesses,
 import { cachedWalkthrough, parseWalkthrough, validateQuickWalkthrough, walkthroughSchema, walkthroughTask } from './walkthrough.ts';
 import { partialPlain, plainPseudocode } from './plain-pseudocode.ts';
 import { serial } from './serial.ts';
+import { sessionsForFiles } from '../agentwatch/past.ts';
 import { whereItSits, whereWords } from './where.ts';
 import * as branches from './branch.ts';
 import { currentBranch as headOf } from '../timeline/git.ts';
@@ -68,10 +69,14 @@ import { needsYou } from '../agentwatch/needs.ts';
 import { applyWords, NEED_AI_CLI, parseWords, WORDS_SCHEMA, wordsTask } from '../agentwatch/words.ts';
 import { dbStepMap } from '../history/stepmap.ts';
 
+// Past sessions' requests: answered by the agent link (onAgents), like agentView/*.
+const SESSION_REQUESTS = new Set(['map/sessions', 'map/sessionIndex', 'map/pastSessions', 'map/commitSession']);
+
 // ui: the editor's questions and navigation (host Ui); trust: workspace trust;
 // watcher: file watching (host WatcherFactory). The VS Code adapters supply all three.
 // onProject follows project events. onShow runs when the System tab becomes visible.
-// onAgents gets the agent view's requests (agentView/copy, agentView/accept).
+// onAgents gets the agent view's requests (agentView/copy, agentView/accept) and past sessions'
+// (map/sessions, map/sessionIndex, map/pastSessions, map/commitSession).
 // history (optional): Yamori history's disk use and delete, for the Agent settings panel.
 function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperationInProgress, extensions = {}, obsidianConfig = defaultObsidianConfig(), onProject, onShow, onAgents, history }: any) {
   const projects = new Map();
@@ -971,7 +976,10 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
           const files = () => { if (!item.wiringFiles || Date.now() - item.wiringFiles.at > 5000) item.wiringFiles = { at: Date.now(), files: listProjectFiles(item.root, { skip: [...EXCLUDED_DIRS, PROJECT_DIR] }) }; return item.wiringFiles.files; };
           const card = aiCallCard({ db, wiring, id, readText: (file: string) => textOf(item, file), defsOf: (file: string) => graph?.files?.[file]?.defs || [], root: item.root, files });
           const summary = card ? cachedSummary(item.root, card) : undefined;
-          reply({ id, rev: db.rev(), ...(card ? { card: { ...card, ...(summary ? { summary } : {}) } } : { missing: true }) });
+          // Past agent sessions that changed its prompt files (agentwatch/past.ts; the agent tables
+          // in the same database), newest first.
+          const past = card ? (() => { try { return sessionsForFiles(db.db, promptFilesOf(wiring?.lineage?.[id]), { limit: 3 }); } catch { return []; } })() : [];
+          reply({ id, rev: db.rev(), ...(card ? { card: { ...card, ...(summary ? { summary } : {}), ...(past.length ? { pastSessions: past } : {}) } } : { missing: true }) });
           return;
         }
         // A short summary of what a call is told, by the cheap model (ai-summaries.ts): asked
@@ -1442,6 +1450,18 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
         if (item.wiringAgain) { item.wiringAgain = false; const latest = item.wiringLatest; if (latest) void wiringFor(item, latest.db, item.entry?.graph || latest.graph).catch(() => undefined); }
       });
   }
+  // The prompt files an AI call's lineage reads (stages/lineage.ts kind 'prompt'), anywhere in it.
+  function promptFilesOf(lineage: any): string[] {
+    const found = new Set<string>();
+    const walk = (node: any, depth: number) => {
+      if (!node || typeof node !== 'object' || depth > 40) return;
+      if (Array.isArray(node)) { for (const one of node) walk(one, depth + 1); return; }
+      if (node.kind === 'prompt' && Array.isArray(node.files)) for (const file of node.files) if (typeof file === 'string') found.add(file);
+      for (const value of Object.values(node)) walk(value, depth + 1);
+    };
+    walk(lineage, 0);
+    return [...found];
+  }
   // The map's own AI CLI, the cheap model: the raw answer. Its wording calls (process names and
   // stories, AI summaries, what an answer means, Yamori asks words) go one at a time (serial.ts).
   const cheapAsk = (prompt: string, schema: any) => wording(async () => (await (await request('cheap')).request({ prompt, schema })).raw);
@@ -1707,7 +1727,7 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
   async function message(entry: any, value: any) {
     const item = projectFor(entry);
     if (value?.type === 'ready') { noteOpened(item); watchHead(item); onShow?.(); }
-    if (typeof value?.type === 'string' && value.type.startsWith('agentView/')) {
+    if (typeof value?.type === 'string' && (value.type.startsWith('agentView/') || SESSION_REQUESTS.has(value.type))) {
       // The agent view opened or closed: words are written only while it is open.
       if (value.type === 'agentView/mode') { item.agentMode = value.open === true; if (item.agentMode && item.agents) postAgents(item); }
       onAgents?.(entry, value);
@@ -2392,6 +2412,18 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
         else { const db = activity.file ? dbFor(item, false) : undefined; if (db) places = mapApi.placesFor(db, String(activity.file), Number(activity.line) || 0, Number(activity.end) || Number(activity.line) || 0); }
       } catch { /* Marks are a nicety. */ }
       void item.host.postMessage({ type: 'map/activity', req: 0, activity: { ...activity, steps: Array.isArray(activity.steps) ? activity.steps.slice(-8).map((step: any) => String(step).slice(0, 160)) : [], places } });
+    },
+    // Past sessions (agentwatch/link.ts): a search's hits, reading progress, the sessions at a
+    // place, a commit's session.
+    sessionsPost(entry: any, type: string, payload: any) {
+      const item = projects.get(entry.root.toString());
+      if (!['sessions', 'sessionIndex', 'pastSessions', 'commitSession'].includes(type)) return;
+      if (item?.host && !item.closed) void item.host.postMessage({ type: 'map/' + type, req: 0, ...payload });
+    },
+    // The map's version (the stage db's rev), or 0 before a map.
+    mapRev(entry: any) {
+      const item = projects.get(entry.root.toString());
+      try { return (item && dbFor(item, false)?.rev()) || 0; } catch { return 0; }
     },
     // Yamori history's versions view of one session, and a full diff, for the bins map.
     agentVersions(entry: any, view: any) {

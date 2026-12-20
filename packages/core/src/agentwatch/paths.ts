@@ -31,6 +31,15 @@ export function logDirs(env: NodeJS.ProcessEnv = process.env, home = os.homedir(
   };
 }
 
+/**
+ * Whether Cursor keeps agent logs on this machine (its own folder of projects or chats). Its
+ * sessions are not read yet: the map's settings say so when this is true.
+ */
+export function hasCursorLogs(env: NodeJS.ProcessEnv = process.env, home = os.homedir()): boolean {
+  const base = env.YAMORI_AGENT_LOG_DIR ? path.join(env.YAMORI_AGENT_LOG_DIR, 'cursor') : path.join(home, '.cursor');
+  return ['projects', 'chats'].some((dir) => fs.existsSync(path.join(base, dir)));
+}
+
 /** Claude Code's folder name for a working folder. */
 export const claudeDirName = (folder: string): string => path.resolve(folder).replace(/[^A-Za-z0-9]/g, '-');
 
@@ -297,6 +306,42 @@ export class LogLocator {
         bytes += log.size;
       }
     return kept;
+  }
+
+  /**
+   * Every log of this repo, with no window and no caps (discover() is the live view's):
+   * sessions newest first, then subagent logs newest first. Read in the background to make
+   * past sessions searchable (yamori.agentWatch.indexHistory).
+   */
+  async discoverAll(): Promise<LogFile[]> {
+    const all: LogFile[] = [];
+    if (this.agents().includes('claude')) all.push(...(await this.claudeLogs()));
+    if (this.agents().includes('codex')) {
+      for (const dir of this.codexAllDayDirs())
+        for (const log of await this.listJsonl(dir)) {
+          if (!path.basename(log.path).startsWith('rollout-')) continue;
+          if (await this.belongs(await this.cwdOf('codex', log.path, log.mtimeMs)))
+            all.push({ agent: 'codex', ...log });
+        }
+    }
+    const newest = (a: LogFile, b: LogFile) => b.mtimeMs - a.mtimeMs;
+    return [...all.filter((log) => !log.parent).sort(newest), ...all.filter((log) => log.parent).sort(newest)];
+  }
+
+  // Every day folder Codex wrote sessions into (sessions/YYYY/MM/DD).
+  private codexAllDayDirs(): string[] {
+    const base = path.join(this.dirs.codexHome, 'sessions');
+    const list = (dir: string) => {
+      try {
+        return fs
+          .readdirSync(dir, { withFileTypes: true })
+          .filter((entry) => entry.isDirectory() && /^\d+$/.test(entry.name))
+          .map((entry) => path.join(dir, entry.name));
+      } catch {
+        return [];
+      }
+    };
+    return list(base).flatMap(list).flatMap(list);
   }
 
   /** Folders to watch for new and growing logs. */

@@ -18,11 +18,11 @@ Register it with `yamori mcp install claude|codex|cursor` (`--print` shows the c
 
 | Profile | Tools | For |
 |---|---|---|
-| `lean` (default) | `explain_file`, `find`, `list_stages`, `get_stage`, `what_changed`, `add_note`, `propose_change` | Any agent through `npx yamori mcp` |
+| `lean` (default) | `explain_file`, `find`, `list_stages`, `get_stage`, `what_changed`, `add_note`, `propose_change`, `past_sessions` | Any agent through `npx yamori mcp` |
 | `editor` | The lean tools, plus `get_view`, `show_in_yamori`, `get_plan`, `save_plan`, `done`, `describe_step`, `get_pseudocode`, `read_source`, `save_pseudocode`, `pseudocode_guide` | The extension's terminal chat and **Connect agents** |
 | `all` | Every tool the server has, under its older names too | Comparisons in the benchmark |
 
-The lean `tools/list` is 899 tokens (budget 900); the server's instructions are 95 tokens (budget 100):
+The lean `tools/list` is 1025 tokens (budget 1050); the server's instructions are 95 tokens (budget 100):
 
 > For "where is X" or "how does Y work", call find {"query": "..."} first, not grep or file reads: matching functions with file:lines, current code, callers and callees; cite those lines. list_stages and get_stage map the parts; founder notes there are constraints for edits. Plans from your plan mode show on Yamori's map by themselves; no tool call.
 
@@ -128,6 +128,21 @@ Costly, rate-limited model call: the files and steps to change for an intent on 
 | `workflow` | string |  | at most 100 characters |
 
 Answer fields: `stage`, `summary`, `steps`, `constraints`, `note`.
+
+### `past_sessions`
+
+Earlier agent sessions on a step, file or words: when, agent, request, edits, failed commands, problems.
+
+*read-only, no model call* · answer budget: brief 600 tokens · At most 5 sessions. Reads .yamori/yamori.db read-only: it never reads an agent log or makes a table; with none indexed it says so. Give at least one of step, file or query.
+
+| Argument | Type | Required | Limits |
+|---|---|---|---|
+| `step` | string |  | at most 300 characters |
+| `file` | string |  | at most 300 characters |
+| `query` | string |  | at most 200 characters |
+| `limit` | integer |  | ≥ 1, ≤ 5 |
+
+Answer fields: `sessions`, `more`.
 
 Caps inside the budgets: logicFull 4, outlineBlocks 40, relations 3, stages 30, parts 12, steps 25, notesChars 1200, pseudocodeChars 1500, proposeSteps 12, proposeConstraints 8, wiringBrief 4, wiringFull 10.
 

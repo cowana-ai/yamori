@@ -1475,6 +1475,15 @@ body.vscode-high-contrast .st-bins .bn-bin.sibling { opacity: .5; }
 .st-bins .bn-asks-count { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; display: inline-grid; place-items: center; font-size: 11px; font-weight: 700; color: var(--bn-page); background: var(--bn-link); }
 .st-bins .bn-asks-pill.new .bn-asks-count { animation: bn-pulse 1.4s ease-out 3; }
 .st-bins .bn-asks-pill[aria-expanded="true"] { border-color: var(--bn-link); }
+/* Past agent sessions: a search hit's matched words, the line on a commit's card, the settings line. */
+.st-bins .bn-result-mark { background: color-mix(in srgb, var(--bn-link) 22%, transparent); color: inherit; border-radius: 2px; padding: 0 1px; }
+.st-bins .bn-ask-session { display: block; margin: 2px 0 0 18px; font-size: 12px; text-align: left; }
+.st-bins .bn-agents-past { margin: 8px 0 0; }
+.st-bins .bn-tl-past { margin-top: 10px; }
+.st-bins .bn-tl-past > summary { cursor: pointer; list-style: revert; margin: 8px 0 0; font: 600 12px/1.4 var(--bn-mono); letter-spacing: .06em; text-transform: uppercase; color: var(--bn-muted); }
+.st-bins .bn-tl-pastrow { all: unset; box-sizing: border-box; width: 100%; display: grid; grid-template-columns: 50px minmax(0, 1fr); gap: 8px; align-items: start; padding: 6px 4px; cursor: pointer; border-radius: var(--bn-r); }
+.st-bins .bn-tl-pastrow:hover { background: var(--bn-surface); }
+.st-bins .bn-tl-pastrow:focus-visible { outline: 2px solid var(--bn-focus); outline-offset: -2px; }
 .st-bins .bn-asks-head { display: flex; align-items: center; gap: 6px; font-size: 10.5px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--bn-muted); }
 .st-bins .bn-asks-head img { width: 15px; height: 15px; image-rendering: pixelated; }
 .st-bins .bn-ask { --hue: 230; --accent: light-dark(oklch(50% .13 var(--hue)), oklch(78% .11 var(--hue))); position: relative; overflow: hidden; pointer-events: auto; display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; align-items: start; padding: 12px; border-radius: 10px; border: 1px solid color-mix(in oklch, var(--accent) 28%, var(--bn-border)); background: color-mix(in oklch, var(--accent) 7%, var(--bn-surface)); box-shadow: 0 4px 14px rgba(0, 0, 0, .16); }
@@ -1867,10 +1876,53 @@ function createBinsView(env) {
     problems: () => agentView.problems(), problemRows: items => agentView.rows(items), override: () => rulesView.sheet() || (ui.rulesOpen ? rulesView.all() : undefined),
     rules: filter => rulesView.forPart(filter), toast: () => rulesView.toast(), logsFrom: () => agentView.readFrom(),
     stepCount: stepTotal, onTime: T => agentView.setTime(T), unfocus: () => { if (ui.path.length) goUp(0); else timelineView.focus(undefined); },
+    pastSessions: filter => pastSection(filter),
     // The logs panel hidden or shown: remembered with the map's other choices.
     sideHidden: webState.get()?.bins?.logsHidden === true,
     onSideHidden: hidden => { const state = webState.get() || {}; webState.set({ ...state, bins: { ...(state.bins || {}), logsHidden: hidden } }); } });
   ui.beams = () => timelineView.follow();
+  // One agent session in the panel beside the map (as the timeline opens it).
+  const openSession = (id, session) => agentView.openVersions(id, session);
+  // Past sessions at the panel's place (map/pastSessions, from the agent logs read so far):
+  // asked when the panel shows a part, stage or step; folded under its other sections, newest
+  // first; a row opens that session.
+  const past = { key: '', req: 0, sessions: undefined, open: false };
+  const AGENT_NAMES = { claude: 'Claude Code', codex: 'Codex', cursor: 'Cursor' };
+  function pastPlace(filter) {
+    if (!filter?.part) return undefined;
+    let step;
+    if (filter.stage && filter.step) {
+      const payload = data.steps[filter.part], rows = payload?.stages?.[filter.stage] || [];
+      const row = rows.find(item => payload.files[item.f] === filter.step.file && item.symbol === filter.step.symbol);
+      if (row) step = row.position;
+    }
+    return { part: filter.part, ...(filter.stage ? { stage: filter.stage } : {}), ...(step !== undefined ? { step } : {}) };
+  }
+  function pastSection(filter) {
+    const place = pastPlace(filter);
+    if (!place) return undefined;
+    const key = [place.part, place.stage ?? '', place.step ?? ''].join('/');
+    if (key !== past.key) { past.key = key; past.sessions = undefined; past.req = ++seq; send('map/pastSessions', { req: past.req, ...place }); }
+    const list = past.sessions;
+    // As the panel's other rows say a day (3 Dec).
+    const day = ts => { const d = new Date(ts); return d.getDate() + ' ' + ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.getMonth()]; };
+    const clip = (text, max) => { const flat = String(text || '').replace(/\s+/g, ' ').trim(); return flat.length > max ? flat.slice(0, max - 1).trimEnd() + '…' : flat; };
+    const rows = (list || []).map(one => h('li', {}, h('button', { type: 'button', class: 'bn-tl-pastrow', data: { bins: 'sessionOpen', id: one.sessionId, agent: one.agent, title: one.request || one.title }, title: 'Open this session' },
+      h('span', { class: 'bn-tl-date' }, day(one.ts)),
+      h('span', { class: 'bn-tl-rowtext' }, h('b', {}, AGENT_NAMES[one.agent] || one.agent), one.request || one.title ? ': “' + clip(one.request || one.title, 110) + '”' : '',
+        h('span', { class: 'bn-tl-muted' }, ' · ' + [one.files.length ? plural(one.files.length, 'file') + ' edited' : 'only read here',
+          one.failed.length ? plural(one.failed.length, 'command') + ' failed' : '', one.problems.length ? plural(one.problems.length, 'problem') : ''].filter(Boolean).join(' · '))))));
+    const box = h('details', { class: 'bn-tl-past' }, h('summary', { class: 'bn-tl-pastsum' }, 'Past sessions here (' + (list ? list.length : '…') + ')'),
+      list ? (rows.length ? h('ol', { class: 'bn-tl-list' }, rows) : h('p', { class: 'bn-tl-muted' }, 'No agent session read so far edited or read it.')) : h('p', { class: 'bn-tl-muted' }, 'Reading…'));
+    box.open = past.open;
+    box.addEventListener('toggle', () => { past.open = box.open; });
+    return box;
+  }
+  function takePastSessions(message) {
+    if (message.req !== past.req) return;
+    past.sessions = Array.isArray(message.sessions) ? message.sessions : [];
+    timelineView.redraw();
+  }
   // The map's focus: the part, stage or step you are in (the panel and the river follow it).
   function focusSpec() {
     const node = [...ui.path].reverse().find(item => item.part && ['job', 'stage', 'step'].includes(item.kind));
@@ -5381,6 +5433,7 @@ function createBinsView(env) {
         rows(row('Source files checked', `${result.connections.checkedFiles} of ${result.connections.eligibleFiles} supported files`),
           row('Canvas notes', connectionNoteStatus(result.connections)))) : undefined,
       result?.history ? historySection(result.history, section, rows, row, locked) : undefined,
+      pastSessionsLine(),
       // Rules for agents: which agents read the file.
       section('Rules for agents', 'Kept in a marked block of AGENTS.md, at the root of this repo.', ...rulesView.settingsLine()),
       section('Runs without AI', 'Rules and Value flow trace the source locally.'),
@@ -5409,8 +5462,21 @@ function createBinsView(env) {
       ].filter(Boolean)));
   }
 
+  // Reading past agent sessions (for search and Past sessions here): one quiet line while it
+  // reads, none once done; Cursor's logs are said to be not read yet when they are on disk.
+  function pastSessionsLine() {
+    const index = ui.sessionIndex;
+    if (!index?.enabled) return undefined;
+    const reading = index.total > 0 && index.done < index.total;
+    if (!reading && !index.cursor) return undefined;
+    return h('div', { class: 'bn-agents-past' }, ...[
+      reading ? h('p', { class: 'bn-agents-message', role: 'status' }, 'Reading past agent sessions · ' + index.done + ' of ' + index.total) : undefined,
+      index.cursor ? h('p', { class: 'bn-muted' }, 'Cursor sessions are not read yet.') : undefined].filter(Boolean));
+  }
+
   function refreshAgents(fresh = false, save, extra = {}) {
     if (ui.agentsReq) return;
+    send('map/sessionIndex', { req: ++seq });
     ui.agentsReq = ++seq;
     ui.agentNotice = undefined;
     ui.agentSaving = save?.scope;
@@ -5695,6 +5761,7 @@ function createBinsView(env) {
       }
       else if (what === 'askPart' && target.dataset.part) { setAsksOpen(false); const keys = ['job:' + target.dataset.part, ...(target.dataset.stage ? ['stage:' + target.dataset.stage] : [])]; void goPath(keys).then(() => flash([keys.at(-1)], 'What the change touches')); }
       else if (what === 'asksToggle') setAsksOpen(!asks.open);
+      else if (what === 'sessionOpen' && target.dataset.id) openSession(target.dataset.id, { id: target.dataset.id, agent: target.dataset.agent || '', title: target.dataset.title || '' });
       else if (what === 'question') settleAsk(Number(target.dataset.id), target.dataset.action, target.closest?.('.bn-ask'));
       else if (what === 'questions') settleAsks(String(target.dataset.ids || '').split(',').map(Number).filter(Boolean), target.dataset.action, target.closest?.('.bn-ask'));
       else if (what === 'agentEarlier') { agent.earlierOpen = !agent.earlierOpen; if (agent.now) agentStrip.replaceChildren(...agentStripEl(agent.now)); }
@@ -6234,18 +6301,18 @@ function createBinsView(env) {
   } = binsProcess;
   const binsSearch = createBinsSearch({
     aiHits, announce, callWords, canvas, counter, data, doc, flowChain, goPath, h, jobsOf, nextSeq,
-    openAi, openAiCard, openFlow, openProcess, patch, plural, results, RULE_SEARCH,
+    openAi, openAiCard, openFlow, openProcess, openSession, patch, plural, results, RULE_SEARCH,
     schedulePrediction, search, searchKey, send, stagesOf, syncAiSearch, timelineView, ui
   });
   const {
-    closeMenu, goHit, keysForStep, showResults
+    closeMenu, goHit, keysForStep, showResults, takeSessions
   } = binsSearch;
   const binsAsks = createBinsAsks({
     agentStill, announce, askBox, askPill, data, el, env, flash, goPath, h, hueOf, nextSeq,
     openPlanView, partOf, plural, send, shell, textNode
   });
   const {
-    asks, drawAsks, goAsk, setAsksOpen, settleAsk, settleAsks
+    asks, drawAsks, goAsk, setAsksOpen, settleAsk, settleAsks, takeCommitSession
   } = binsAsks;
   return {
     el,
@@ -6566,6 +6633,10 @@ function createBinsView(env) {
         }
         return;
       }
+      if (kind === 'sessions') { takeSessions(message); return; }
+      if (kind === 'pastSessions') { takePastSessions(message); return; }
+      if (kind === 'sessionIndex') { ui.sessionIndex = { done: Number(message.done) || 0, total: Number(message.total) || 0, enabled: !!message.enabled, cursor: !!message.cursor }; if (!agentsPanel?.hidden) drawAgents(); return; }
+      if (kind === 'commitSession') { takeCommitSession(message); return; }
       if (kind === 'search') {
         if (message.req !== binsSearch.searchReq) return;
         ui.search.steps = (message.hits || []).map(hit => ({ kind: 'step', title: hit.what || hit.symbol, where: [hit.partName, hit.stageName].filter(Boolean).join(' › ') + (hit.file ? ' · ' + hit.file.split('/').pop() + (hit.line ? ':' + hit.line : '') : ''), hit, keys: keysForStep(hit), part: hit.part }));

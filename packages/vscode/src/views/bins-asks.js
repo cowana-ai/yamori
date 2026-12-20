@@ -35,6 +35,22 @@ function createBinsAsks({
   // A commit's change in how the program behaves (behaviour.ts): whose commit, then the casual words (the
   // plain sentence while they are written), the parts it touches, how many functions run it and the AI
   // calls it reaches, each opening that place. The code is one click away, under See the code.
+  // The agent session the commit came from (map/commitSession: timeline/match.ts), one line that
+  // opens it; nothing when no session matches or two do.
+  const AGENT_NAMES = { claude: 'Claude Code', codex: 'Codex', cursor: 'Cursor' };
+  function askSession(origin) {
+    const found = origin?.commit ? asks.commits?.get(origin.commit) : undefined;
+    if (!found) return undefined;
+    const said = String(found.prompt || '').replace(/\s+/g, ' ').trim();
+    const short = said.length > 80 ? said.slice(0, 79).trimEnd() + '…' : said;
+    return h('button', { type: 'button', class: 'bn-ask-session bn-link', data: { bins: 'sessionOpen', id: found.sessionId, agent: found.agent, title: said }, title: 'Open this session' },
+      (AGENT_NAMES[found.agent] || found.agent) + (short ? ', asked to “' + short + '”' : ''));
+  }
+  function takeCommitSession(message) {
+    if (!message?.sha || !(asks.commits ||= new Map()).has(message.sha)) return;
+    asks.commits.set(message.sha, message.session || null);
+    drawAsks();
+  }
   const askWho = origin => [origin?.mine ? 'You' : origin?.author || 'A teammate', askWhen(origin?.at)].filter(Boolean).join(' · ');
   const ASK_RULE = { added: 'New rule: ', removed: 'Rule gone: ', changed: 'Rule changed: ' };
   function askBehaviour(question, fresh) {
@@ -48,6 +64,7 @@ function createBinsAsks({
     const short = text => text.length > 34 ? text.slice(0, 33).trimEnd() + '…' : text;
     const card = h('div', { class: 'bn-ask bn-ask-b' + (fresh ? ' new flowing' : ''), data: { ask: question.id }, role: 'group', 'aria-label': 'What changed with ' + (origin?.subject || 'a commit') },
       h('div', { class: 'bn-ask-from' }, h('i', { 'aria-hidden': 'true' }, '⎇'), askWho(origin)),
+      askSession(origin),
       origin?.subject ? h('div', { class: 'bn-ask-title' }, origin.subject) : undefined,
       h('p', { class: 'bn-ask-say' + (words ? '' : ' writing'), 'aria-busy': String(!words) },
         ...(words ? [...flow(words.message), ...(words.question ? [textNode(' '), h('strong', {}, ...flow(words.question))] : [])] : flow(question.text))),
@@ -86,6 +103,13 @@ function createBinsAsks({
     for (const question of (shell().questions || []).filter(one => !asks.leaving.has(one.id)).slice(0, 3)) {
       if (question.kind !== 'behaviour' || question.detail?.words || !question.detail?.behaviour) continue;
       if (!(asks.words ||= new Set()).has(question.id)) { asks.words.add(question.id); send('map/asksWords', { req: nextSeq(), id: question.id }); }
+    }
+    // The session each shown commit came from: asked once per commit.
+    for (const question of (shell().questions || []).slice(0, 3)) {
+      const sha = question.kind === 'behaviour' ? question.detail?.origin?.commit : undefined;
+      if (!sha || (asks.commits ||= new Map()).has(sha)) continue;
+      asks.commits.set(sha, undefined);
+      send('map/commitSession', { req: nextSeq(), sha });
     }
   }
   function askCard(question, fresh) {
@@ -174,7 +198,7 @@ function createBinsAsks({
     flash([keys.at(-1)], 'Here is what the question is about');
   }
   return {
-    asks, drawAsks, goAsk, setAsksOpen, settleAsk, settleAsks
+    asks, drawAsks, goAsk, setAsksOpen, settleAsk, settleAsks, takeCommitSession
   };
 }
 

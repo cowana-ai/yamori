@@ -32,7 +32,9 @@ function readSettings(api) {
     enabled: config.get('enabled') !== false,
     historyMode: config.get('historyMode') === 'fast' ? 'fast' : 'shadow',
     agents: agents.length ? agents : AGENTS,
-    backfillDays: Number.isFinite(days) ? Math.min(30, Math.max(1, Math.round(days))) : 7
+    backfillDays: Number.isFinite(days) ? Math.min(30, Math.max(1, Math.round(days))) : 7,
+    // Past sessions read in the background so they can be searched (on unless turned off).
+    indexHistory: config.get('indexHistory') !== false
   };
 }
 
@@ -104,6 +106,7 @@ function createAgentWatch(context, api, {
       map: stageScreen,
       ...(watch ? { watch } : {}),
       ...(store ? { history: store } : {}),
+      indexHistory: settings.indexHistory,
       trusted,
       accepted: acceptedIn(folder),
       // Copied, and said so.
@@ -156,20 +159,21 @@ function createAgentWatch(context, api, {
     }
     const keys = new Set(folders().map(folder => folder.uri.toString()));
     // A folder gone, or Yamori history's mode changed (the folder's watch starts again with it).
-    for (const [key, item] of watches) if (!keys.has(key) || item.mode !== settings.historyMode) { item.subscription.dispose(); item.watch.stop(); item.link.stop(!keys.has(key)); watches.delete(key); }
+    for (const [key, item] of watches) if (!keys.has(key) || item.mode !== settings.historyMode || item.indexHistory !== settings.indexHistory) { item.subscription.dispose(); item.watch.stop(); item.link.stop(!keys.has(key)); watches.delete(key); }
     for (const folder of folders()) {
       const key = folder.uri.toString();
       if (watches.has(key)) continue;
       try {
         let made;
         try { made = history?.(folder.uri.fsPath, settings.historyMode); } catch (error) { report(error); }
-        const watch = new AgentWatch({ root: folder.uri.fsPath, agents: settings.agents, backfillDays: settings.backfillDays, log, ...(made?.observer ? { history: made.observer } : {}) });
+        const watch = new AgentWatch({ root: folder.uri.fsPath, agents: settings.agents, backfillDays: settings.backfillDays, indexHistory: settings.indexHistory, log, ...(made?.observer ? { history: made.observer } : {}) });
         const link = linkFor(folder, watch, made?.history);
         const subscription = watch.onEvent(event => {
-          if (event.type !== 'events' || !event.backfill) link.post();
+          // Reading past sessions: the link sends its progress itself; the agent view is unchanged.
+          if (event.type !== 'index' && (event.type !== 'events' || !event.backfill)) link.post();
           for (const listener of listeners) listener(event, folder);
         });
-        watches.set(key, { watch, subscription, folder, history: made?.history, mode: settings.historyMode, link });
+        watches.set(key, { watch, subscription, folder, history: made?.history, mode: settings.historyMode, indexHistory: settings.indexHistory, link });
         void watch.start().then(() => link.post(), report);
       } catch (error) { report(error); }
     }

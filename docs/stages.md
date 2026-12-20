@@ -83,6 +83,17 @@ Type what you want to understand in the search bar, such as `images` or `send in
 
 **Processes named by AI.** Once per shape of the project, your AI CLI's quick model names the processes people use it for, such as "Make the visuals". It works from the calls Yamori found, in the background, in a trusted folder only. They come first in search results, marked **Named by AI**. The model only names them and picks their stops. A stop that isn't on the map is dropped, and what calls into a process comes from the code. The answers are kept in `~/.yamori/processes`, outside the repo, so the same map or the same path is never asked twice. Without an AI CLI, or in an untrusted folder, no model is asked: search still draws the path, and the panel says why there is no account.
 
+### Past agent sessions
+
+Yamori keeps what your agents' logs on this computer already say (Claude Code and Codex): what each session was asked, what it said, the commands it ran with the end of their output, and the files it edited with the lines it changed. It is redacted and capped as it is read; no AI is used and nothing leaves the machine.
+
+- **In search.** From three characters, a **Sessions** group comes after the changes: the day, the agent and the matched words marked. Pick one and the session opens in the panel beside the map.
+- **Where you are.** In a part, a stage or a step, the panel beside the map has **Past sessions here (N)**, folded: the sessions that edited or read it, newest first, with what each was asked, how many files it edited, the commands that failed and the problems found in it. An edit counts for a step when its lines fall in the step; an edit whose lines the log does not give, and a read, count for every step of the file.
+- **On a commit's card.** When Yamori asks about a commit, the card says which agent session it came from (`Claude Code, asked to “…”`), matched the way the timeline matches them. No line when no session matches, or two do.
+- **On an AI call's card.** **Changed in past sessions** lists up to three sessions that edited its prompt files.
+- **Older sessions.** The live view reads the last 7 days (`yamori.agentWatch.backfillDays`). With `yamori.agentWatch.indexHistory` (on by default), every older session of the repo is read too, in the background, a slice at a time; a live session still shows within a moment. Agent settings shows one line while it reads (`Reading past agent sessions · 67 of 223`). Cursor's sessions are not read yet. In the browser map, `YAMORI_AGENT_INDEX_HISTORY=0` turns it off.
+- **For agents.** The `past_sessions` MCP tool answers the same from the stored sessions, read-only (see [MCP](mcp.md)).
+
 ### AI calls and models
 
 Yamori finds every place the code asks an AI model and every machine-learning model it builds or loads, from the code and config, with no AI. There's no button for it: it comes up as you search.

@@ -259,7 +259,13 @@ function createBinsAi({
         copy.reply ? h('details', { class: 'bn-ai-reply' }, h('summary', {}, 'Its reply'), h('div', { class: 'bn-ai-text' }, copy.reply.text.slice(0, 20000))) : undefined)))
       : it.savedPatterns.length ? h('section', { class: 'bn-ai-sec' }, h('div', { class: 'bn-kicker' }, 'Latest saved copy'), h('p', { class: 'bn-muted' }, 'Its program saves ' + it.savedPatterns.join(', ') + ', but none is in the project yet.')) : undefined;
     const got = it.got || it.lineage?.rows.length ? h('section', { class: 'bn-ai-sec' }, lineageEl(it.lineage, it.models, false, { id: it.id, output: it.output, json: it.json, usedBy: it.usedBy, answer: it.answer }, it.got, 'card:' + it.id)) : it.traced ? h('section', { class: 'bn-ai-sec' }, tracedEl(it.traced, false)) : undefined;
-    return [h('div', { class: 'bn-ai-cardbar' }, back, close), head, model, summary, callers, got, told, pasted, saved].filter(Boolean);
+    // Past agent sessions that changed its prompt files (newest first), each opening that session.
+    const agentNames = { claude: 'Claude Code', codex: 'Codex', cursor: 'Cursor' };
+    const past = it.pastSessions?.length ? h('section', { class: 'bn-ai-sec bn-ai-past' }, h('div', { class: 'bn-kicker' }, 'Changed in past sessions'),
+      h('ul', { class: 'bn-ai-points' }, it.pastSessions.map(one => h('li', {}, h('button', { type: 'button', class: 'bn-link', data: { bins: 'sessionOpen', id: one.sessionId, agent: one.agent, title: one.title }, title: 'Open this session' },
+        when(one.ts) + ' · ' + (agentNames[one.agent] || one.agent) + (one.title ? ': ' + (one.title.length > 70 ? one.title.slice(0, 69).trimEnd() + '…' : one.title) : '')),
+        h('span', { class: 'bn-muted' }, ' · ' + one.files.map(file => file.split('/').pop()).join(', ')))))) : undefined;
+    return [h('div', { class: 'bn-ai-cardbar' }, back, close), head, model, summary, callers, got, told, pasted, saved, past].filter(Boolean);
   }
   // The rows, by part: AI calls first, then models; the filter and a part or stage narrow them.
   function drawAiList() {

@@ -545,6 +545,12 @@
           "scope": "machine",
           "description": "When Yamori starts reading agent logs, it reads sessions changed in this many days (at most 50 sessions and 200 MB)."
         },
+        "yamori.agentWatch.indexHistory": {
+          "type": "boolean",
+          "default": true,
+          "scope": "machine",
+          "markdownDescription": "While `#yamori.agentWatch.enabled#` is on, also read this repo's older agent sessions in the background, so the map's search finds them and a part, stage or step lists the sessions that changed it. Only what the logs already say is kept, redacted, on this machine; no AI is used."
+        },
         "yamori.agentWatch.historyMode": {
           "type": "string",
           "enum": ["shadow", "fast"],

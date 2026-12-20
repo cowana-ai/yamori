@@ -62,6 +62,11 @@ test('agents read stages, founder notes and the review log with no model call, a
     assert.equal(ctx.db.usage({}).calls, before, 'read tools never call a model');
     assert.match(text(await server.call('add_note', { stage: 'plan', text: 'Plans are capped at 10 steps.' })), /Added a note to Plan/);
     assert.match(new Vault({ root: ctx.root }).stageNotes('run-agent', 'plan').text, /Claude Code: Plans are capped at 10 steps\./);
+    // Earlier agent sessions: read-only; no agent tables in this map yet, so it says so.
+    assert.equal(text(await server.call('past_sessions', { file: 'agent/actor.py' })), 'No past sessions indexed yet.');
+    const unasked = await server.call('past_sessions', {});
+    assert.equal(unasked.isError, true);
+    assert.match(text(unasked), /step, file or query/);
     await server.call('done', {});
     assert.ok(fs.existsSync(path.join(ctx.root, '.yamori', 'agent-done')));
     const missing = await server.call('get_stage', { stage: 'nope' });

@@ -143,5 +143,24 @@
       "stage",
       "intent"
     ]
+  },
+  "past_sessions": {
+    "type": "object",
+    "properties": {
+      "step": {
+        "type": "string"
+      },
+      "file": {
+        "type": "string"
+      },
+      "query": {
+        "type": "string"
+      },
+      "limit": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 5
+      }
+    }
   }
 }
