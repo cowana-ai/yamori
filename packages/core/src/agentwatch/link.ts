@@ -16,8 +16,12 @@ import { AgentRules } from '../rules/files.ts';
 import { rulesRequest } from '../rules/requests.ts';
 import { Timeline, timelineRequest } from '../timeline/index.ts';
 import type { TimelinePost } from '../timeline/requests.ts';
+import { commitSession, hasSessions, pastSession } from './past.ts';
+import { hasCursorLogs } from './paths.ts';
 import { type Accepted, agentScreen } from './screen.ts';
-import type { AgentWatch } from './service.ts';
+import type { AgentWatch, AgentWatchEvent } from './service.ts';
+import { sessionsAt, syncStepTouches } from './step-touches.ts';
+import { MARK_END, MARK_START } from './text-index.ts';
 
 // The stages controller's agent side (stages/controller.ts): where the answers go.
 export interface MapChannel {
@@ -30,9 +34,20 @@ export interface MapChannel {
   timelinePost?(entry: any, type: TimelinePost, payload: Record<string, unknown>): void;
   rulesPost?(entry: any, payload: any): void;
   problemAnswer?(entry: any, payload: any): void;
+  // Past sessions: a search's hits (map/sessions), reading progress (map/sessionIndex), the
+  // sessions at a place (map/pastSessions) and a commit's session (map/commitSession).
+  sessionsPost?(entry: any, type: SessionPost, payload: Record<string, unknown>): void;
+  // The map's version (the stage db's rev): the steps sessions touched follow it.
+  mapRev?(entry: any): number;
 }
+export type SessionPost = 'sessions' | 'sessionIndex' | 'pastSessions' | 'commitSession';
+const SESSION_TYPES = ['map/sessions', 'map/sessionIndex', 'map/pastSessions', 'map/commitSession'];
+const NO_RECORD = 'No record of this session on this computer.';
 
-type Watch = Pick<AgentWatch, 'sessions' | 'events' | 'sentences'> & Partial<Pick<AgentWatch, 'recheck'>>;
+type Watch = Pick<AgentWatch, 'sessions' | 'events' | 'sentences'> &
+  Partial<Pick<AgentWatch, 'recheck' | 'searchSessions' | 'indexProgress' | 'database'>> & {
+    onEvent?(listener: (event: AgentWatchEvent) => void): { dispose(): void };
+  };
 
 // Core's own by default; a host's tests swap them.
 export interface LinkDeps {
@@ -96,6 +111,8 @@ export interface LinkHost {
   log?(message: string): void;
   now?(): number;
   deps?: Partial<LinkDeps>;
+  // Past sessions are read in the background (yamori.agentWatch.indexHistory); default on.
+  indexHistory?: boolean;
 }
 
 const COMMIT = /^[0-9a-f]{40}$/;
@@ -139,6 +156,20 @@ export function agentLink(host: LinkHost) {
     swept = false,
     stopped = false,
     timeline: any;
+  // Reading past sessions: its progress goes to the map's settings as it moves.
+  const indexState = () => ({
+    ...(watch?.indexProgress?.() ?? { done: 0, total: 0 }),
+    enabled: !!watch && host.indexHistory !== false,
+    cursor: hasCursorLogs(),
+  });
+  const indexing = watch?.onEvent?.((event) => {
+    if (event.type !== 'index' || stopped || !map?.sessionsPost) return;
+    void (async () => {
+      const entry = await host.entry();
+      if (entry)
+        map.sessionsPost?.(entry, 'sessionIndex', { req: 0, ...indexState(), done: event.done, total: event.total });
+    })().catch(report);
+  });
 
   // The agent view now: what the logs say, the problems, how many snapshots each session has.
   async function show() {
@@ -252,9 +283,82 @@ export function agentLink(host: LinkHost) {
     return timeline;
   };
 
+  // Past sessions (agentwatch/text-index.ts, step-touches.ts, past.ts): read from the agent
+  // tables, nothing sent anywhere.
+  async function sessionsRequest(type: string, value: any, entry: any) {
+    const reply = (kind: SessionPost, payload: Record<string, unknown>) =>
+      map?.sessionsPost?.(entry, kind, { req: Number(value.req) || 0, ...payload });
+    if (type === 'map/sessionIndex') return reply('sessionIndex', indexState());
+    if (type === 'map/sessions') {
+      const q = String(value.q ?? '').slice(0, 200);
+      const hits = q.trim().length >= 3 ? (watch?.searchSessions?.(q, { limit: 20 }) ?? []) : [];
+      return reply('sessions', { q, hits, marks: [MARK_START, MARK_END] });
+    }
+    const db = watch?.database?.();
+    if (type === 'map/pastSessions') {
+      const part = String(value.part ?? '');
+      const place = {
+        part,
+        ...(value.stage ? { stage: String(value.stage) } : {}),
+        ...(value.step !== undefined && value.step !== null && value.step !== '' ? { step: String(value.step) } : {}),
+      };
+      if (!db || !part || !hasSessions(db)) return reply('pastSessions', { ...place, sessions: [] });
+      const stepMap = map?.stepMap?.(entry);
+      if (stepMap) syncStepTouches(db, stepMap, Number(map?.mapRev?.(entry)) || 0);
+      const sessions = sessionsAt(db, place, { limit: 20 }).flatMap((touch) => {
+        const one = pastSession(db, touch.sessionId, { events: events(touch.sessionId) });
+        return one ? [{ ...one, edits: touch.edits, reads: touch.reads, ts: touch.lastTs || one.ts }] : [];
+      });
+      return reply('pastSessions', { ...place, sessions });
+    }
+    if (type === 'map/commitSession') {
+      const sha = String(value.sha ?? '');
+      const found = await commitSession(root, sha, timelineOf(entry).sessions(), { snapshots: store() }).catch(
+        () => undefined,
+      );
+      return reply('commitSession', { sha, session: found ?? null });
+    }
+  }
+
+  // One session from what its log said (agentwatch/past.ts): what it was asked, the files and
+  // map steps it edited, the commands that failed, the problems in it. No diffs: those need
+  // Yamori history's snapshots.
+  function pastView(entry: any, sessionId: string) {
+    const db = watch?.database?.();
+    if (!db || !hasSessions(db)) return undefined;
+    const stepMap = map?.stepMap?.(entry);
+    try {
+      if (stepMap) syncStepTouches(db, stepMap, Number(map?.mapRev?.(entry)) || 0);
+    } catch (error) {
+      report(error);
+    }
+    const one = pastSession(db, sessionId, { events: events(sessionId) });
+    if (!one) return undefined;
+    // A step by its place on the map and what it does (its function when it says nothing).
+    const steps = new Map<string, string>();
+    for (const file of stepMap?.files?.() ?? [])
+      for (const step of stepMap?.steps(file) ?? [])
+        steps.set(
+          step.id,
+          `${stepMap?.partName(step.part)} › ${stepMap?.stageName(step.part, step.stage)} · ${step.what || step.symbol}`,
+        );
+    return {
+      ...one,
+      steps: one.steps.slice(0, 12).map((id) => ({ id, label: steps.get(id) ?? id })),
+      failed: one.failed.slice(-8),
+      edits: one.edits.slice(0, 20),
+      more: { files: Math.max(0, one.edits.length - 20), failed: Math.max(0, one.failed.length - 8) },
+    };
+  }
+
   // The map's requests, each answered once.
   async function request(value: any, given?: unknown) {
     const type = typeof value?.type === 'string' ? value.type : '';
+    if (SESSION_TYPES.includes(type)) {
+      const entry: any = given ?? (await host.entry());
+      if (entry) await sessionsRequest(type, value, entry).catch(report);
+      return;
+    }
     if (!type.startsWith('agentView/')) return;
     const entry: any = given ?? (await host.entry());
     if (!entry) return;
@@ -337,6 +441,25 @@ export function agentLink(host: LinkHost) {
       post();
       return;
     }
+    // A session's versions: Yamori history's snapshots; a session it has none of (an older one,
+    // or history not kept) is shown from what its log said instead (pastView).
+    if (type === 'agentView/versions' && watch && typeof value.sessionId === 'string') {
+      const answer: any = history
+        ? await deps
+            .historyRequest(value, historyHost(entry))
+            .catch((error) => ({ sessionId: value.sessionId, error: error.message }))
+        : undefined;
+      if (answer && !answer.error) {
+        map?.agentVersions?.(entry, answer);
+        return;
+      }
+      const past = pastView(entry, value.sessionId);
+      map?.agentVersions?.(
+        entry,
+        past ? { sessionId: value.sessionId, past } : (answer ?? { sessionId: value.sessionId, error: NO_RECORD }),
+      );
+      return;
+    }
     if (!watch || !history) return;
     const answer = await deps
       .historyRequest(value, historyHost(entry))
@@ -363,6 +486,7 @@ export function agentLink(host: LinkHost) {
     stop(clear = true) {
       clearTimeout(timer);
       stopped = true;
+      indexing?.dispose();
       if (clear)
         void (async () => {
           const entry = await host.entry();

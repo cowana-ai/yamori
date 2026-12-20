@@ -589,14 +589,53 @@ test('the beams follow the map: panning (or zooming) moves the line from the sel
     assert.ok(lit.className.includes('bn-tl-lit'));
     place();
     ctx.view.receive({ type: 'map/timelineCards', req: 0, ...cards() });
-    await sleep(5);
     const end = () => /([\d.]+) ([\d.]+)$/.exec(ctx.root.querySelector('.bn-tl-beam')?.getAttribute('d') || '')?.slice(1).map(Number);
+    // The beams are drawn a frame or two later (rAF stubbed with a timer, ~15.6 ms a tick on
+    // Windows): wait for them, a bounded while.
+    const settle = async want => { for (let tries = 0; tries < 50 && String(end()) !== want; tries++) await sleep(10); };
+    await settle('130,222');
     assert.deepEqual(end(), [130, 222], 'the beam ends under the lit chip');
     // A trackpad pan: the map moves, the chip with it, and the beam follows on the next frame.
     shift = 240;
     place();
     ctx.root.querySelector('.st-canvas2').dispatch('wheel', { deltaX: -240, deltaY: 0 });
-    await sleep(5);
+    await settle('370,222');
     assert.deepEqual(end(), [370, 222], 'the beam follows the chip');
+  } finally { ctx.done(); }
+});
+
+test('in a part, stage or step: Past sessions here (N), folded; it lists the agent sessions that edited or read it, newest first, and a row opens that session', async () => {
+  const ctx = await binsMap();
+  try {
+    ctx.view.receive({ type: 'map/timeline', req: 0, ...page() });
+    ctx.view.receive({ type: 'map/timelineCards', req: 0, ...cards() });
+    await ctx.enter(ctx.job('billing'));
+    const card = ctx.root.querySelector('.bn-tl-card');
+    const asked = () => ctx.posts.filter(post => post.type === 'map/pastSessions');
+    assert.deepEqual(asked().map(post => [post.part, post.stage]), [['billing', undefined]], 'asked once for the part');
+    const past = () => card.querySelector('.bn-tl-past');
+    assert.equal(text(past().querySelector('summary')), 'Past sessions here (…)');
+    assert.equal(past().open, false, 'folded');
+    const req = asked()[0].req;
+    ctx.view.receive({ type: 'map/pastSessions', req, part: 'billing', sessions: [
+      { sessionId: 'c3', agent: 'claude', title: 'Add a yearly plan', ts: at(2, 2, 50), request: 'Add a yearly plan for Pro and Team, 20% off monthly.', files: ['src/plans.ts'], steps: [], failed: [{ cmd: 'npm test', exit: 1 }], problems: [], edits: 2, reads: 1 },
+      { sessionId: 'x5', agent: 'codex', title: 'Prorate refunds', ts: at(3, 15, 36), request: '', files: [], steps: [], failed: [], problems: ['It said tests pass; the last run failed.'], edits: 0, reads: 3 },
+    ] });
+    assert.equal(text(past().querySelector('summary')), 'Past sessions here (2)');
+    // A reply to an older ask changes nothing.
+    ctx.view.receive({ type: 'map/pastSessions', req: req - 1, part: 'billing', sessions: [] });
+    assert.equal(text(past().querySelector('summary')), 'Past sessions here (2)');
+    past().open = true;
+    past().dispatch('toggle');
+    const rows = past().querySelectorAll('.bn-tl-pastrow');
+    assert.equal(rows.length, 2);
+    assert.match(text(rows[0]), /^\d+ Dec(Claude Code): “Add a yearly plan for Pro and Team, 20% off monthly\.” · 1 file edited · 1 command failed$/);
+    assert.match(text(rows[1]), /Codex: “Prorate refunds” · only read here · 1 problem$/);
+    // The same place again asks nothing; the row opens the session beside the map.
+    ctx.view.receive({ type: 'map/timelineCards', req: 0, ...cards() });
+    assert.equal(asked().length, 1);
+    ctx.root.querySelector('.st-bins').dispatch('click', { target: past().querySelectorAll('.bn-tl-pastrow')[0] });
+    assert.deepEqual(ctx.posts.filter(post => post.type === 'agentView/versions').map(post => post.sessionId), ['c3']);
+    assert.ok(ctx.root.querySelector('.bn-av-versions'), 'the session panel');
   } finally { ctx.done(); }
 });

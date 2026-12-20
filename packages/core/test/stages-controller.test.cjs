@@ -218,7 +218,7 @@ test('a save updates only the parts it touches; their changes are history, with 
     const refreshes = ctx.calls.filter(prompt => /Code behind one stage changed/.test(prompt));
     assert.equal(refreshes.length, 2, 'the email step and the server step that runs it, nothing else');
     const state = ctx.screen.state(ctx.item);
-    assert.deepEqual(state.queue, [], 'nothing waits for review');
+    assert.equal(state.queue, undefined, 'no review queue: nothing waits');
     assert.ok(state.system.parts.every(part => !part.pending), 'no pending counts');
     const recorded = ['email-helper', 'web-server'].flatMap(id => ctx.item.db.changes(id));
     assert.ok(recorded.length >= 2 && recorded.every(change => change.status === 'approved'), 'both parts\' changes are history');
@@ -876,27 +876,21 @@ test('pseudocode function details resolve from the current mapped step without a
   } finally { ctx.cleanup(); }
 });
 
-test('bins map: decideAll scoped to a stage never decides another stage\'s change; the last decision sets status, why and decided_at', { skip }, async () => {
+test('no change review in any map mode: decide, decideAll and markReviewed are not handled, so nothing is rejected or given a reason', { skip }, async () => {
   const ctx = await setup();
   try {
     await ctx.send({ type: 'buildSystem' });
-    ctx.settings['map.bins'] = true;
     const db = ctx.item.db, part = 'email-helper';
     const a1 = db.addChange({ workflow_id: part, stage_id: 'answer', summary: 'Retry once', by: 'agent' });
-    const a2 = db.addChange({ workflow_id: part, stage_id: 'answer', summary: 'Log replies', by: 'agent' });
-    const other = db.addChange({ workflow_id: part, stage_id: 'read', summary: 'Read faster', by: 'agent' });
-    // One of two in a stage: the other stays.
-    await ctx.send({ type: 'decide', id: a1, status: 'approved', why: 'Fine' });
-    assert.equal(db.change(a1).status, 'approved'); assert.equal(db.change(a2).status, 'pending');
-    // Approve all in the stage: only that stage's pending set.
-    await ctx.send({ type: 'decideAll', part, stage: 'answer', status: 'approved', why: '' });
-    assert.equal(db.change(a2).status, 'approved');
-    assert.equal(db.change(other).status, 'pending', 'another stage\'s change is not decided');
-    // The last decision: status, why and decided_at.
-    await ctx.send({ type: 'decide', id: other, status: 'rejected', why: 'Too risky' });
-    const last = db.change(other);
-    assert.equal(last.status, 'rejected'); assert.equal(last.why, 'Too risky'); assert.ok(last.decided_at);
-    assert.equal(db.changes(part, { status: 'pending' }).length, 0);
+    const before = db.workflow(part).reviewed_at;
+    await ctx.send({ type: 'decide', id: a1, status: 'rejected', why: 'Too risky' });
+    await ctx.send({ type: 'decideAll', part, status: 'rejected', why: 'No' });
+    await ctx.send({ type: 'markReviewed' });
+    const row = db.change(a1);
+    assert.notEqual(row.status, 'rejected', 'nothing is ever rejected');
+    assert.ok(!row.why, 'no reason is kept');
+    assert.equal(db.workflow(part).reviewed_at, before, 'nothing marks the part reviewed');
+    assert.equal(ctx.screen.state(ctx.item).queue, undefined, 'the state has no review queue');
   } finally { ctx.cleanup(); }
 });
 
@@ -1140,7 +1134,7 @@ test('map search and calls: every part is searched with the webview ranking; cal
   } finally { ctx.cleanup(); }
 });
 
-test('What changed: changes on 3 stages light only those; approve and reject are recorded; the last decision marks the part reviewed and logs the Changes note', { skip }, async () => {
+test('What changed (layered map): changes on 3 stages light only those, to read, with nothing to approve', { skip }, async () => {
   const ctx = await setup();
   try {
     await ctx.send({ type: 'buildSystem' });
@@ -1154,24 +1148,9 @@ test('What changed: changes on 3 stages light only those; approve and reject are
     assert.deepEqual([...new Set(changes.items.map(item => item.stage_id))].sort(), stagesOfPart.slice(0, 3).map(stage => stage.id).sort(), 'only the changed stages');
     assert.ok(changes.items.every(item => !item.partial && item.steps[0].after === 'send twice'), 'diffs for the first three');
     assert.equal(ctx.screen.state(ctx.item).pending, undefined, 'the full state has no shell counter');
-    // One rejected with a reason, then the rest approved at once.
+    // Read only: no decision controls reach the controller.
     await ctx.send({ type: 'decide', part, id: ids[0], status: 'rejected', why: 'Retries hide real errors.' });
-    let row = db.change(ids[0]);
-    assert.equal(row.status, 'rejected'); assert.equal(row.why, 'Retries hide real errors.'); assert.ok(row.decided_at);
-    const before = db.workflow(part).reviewed_at;
-    await ctx.send({ type: 'decideAll', part, status: 'approved' });
-    assert.deepEqual(ids.slice(1).map(id => db.change(id).status), ['approved', 'approved']);
-    assert.equal(db.pendingCount(part), 0);
-    assert.ok(db.workflow(part).reviewed_at && db.workflow(part).reviewed_at !== before, 'the last decision marks the part reviewed');
-    const log = fs.readdirSync(path.join(ctx.root, '.yamori', 'notes', 'Changes'));
-    const text = fs.readFileSync(path.join(ctx.root, '.yamori', 'notes', 'Changes', log[0]), 'utf8');
-    assert.match(text, new RegExp(stagesOfPart[1].name + ' now retries\\. \\*\\*Approved\\.\\*\\*'));
-    assert.match(text, /Retries hide real errors\./);
-    // The shell counts what waits, so the panel can open What changed by itself.
-    db.addChange({ workflow_id: part, stage_id: stagesOfPart[0].id, summary: 'x', detail: {} });
-    ctx.item.workflowId = part;
-    ctx.posted.length = 0; ctx.screen.post(ctx.item);
-    assert.equal(ctx.posted.find(message => message.type === 'map/shell').state.pending, 1);
+    assert.notEqual(db.change(ids[0]).status, 'rejected');
   } finally { ctx.cleanup(); }
 });
 
@@ -1582,6 +1561,13 @@ test('map/models lists every AI call by part from the saved wiring, with the mod
     assert.equal(ctx.posted.findLast(message => message.type === 'map/aiSummary').status, 'untrusted');
     await ctx.send({ type: 'map/aiSummary', req: 98, id: 'nope' });
     assert.equal(ctx.posted.findLast(message => message.type === 'map/aiSummary').status, 'none');
+    // Wording calls go one at a time: two summaries asked at once start one AI CLI, then the other.
+    ctx.api.workspace.isTrusted = true;
+    ctx.live.most = 0;
+    const asking = ctx.calls.length;
+    await Promise.all([ctx.send({ type: 'map/aiSummary', req: 198, id: sales.id }), ctx.send({ type: 'map/aiSummary', req: 199, id: sales.id })]);
+    assert.equal(ctx.calls.length - asking, 2, 'both asked (neither was cached yet)');
+    assert.equal(ctx.live.most, 1, 'never two wording calls at once');
     // A step's pseudocode in short: asked once of the cheap model from its own lines, only points on
     // them kept; not asked in an untrusted folder.
     ctx.api.workspace.isTrusted = true;

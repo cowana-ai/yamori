@@ -11,6 +11,7 @@ import path from 'node:path';
 import type { WatcherFactory } from '../host/types.ts';
 import { fsWatcher } from '../host/watcher.ts';
 import { worktreeRoots } from '../stages/branch.ts';
+import type { Database } from '../stages/sqlite.ts';
 import { type Git, resultsOf } from './detect/results.ts';
 import { sentencesOf } from './detect/sentences.ts';
 import { sessionView } from './detect/view.ts';
@@ -19,6 +20,7 @@ import { BACKFILL, type LogDirs, type LogFile, LogLocator, type WatchedAgent } f
 import { type RedactOptions, redact, redactEvent } from './redact.ts';
 import { AgentStore, type LogRow } from './store.ts';
 import { readAppended } from './tail.ts';
+import { type SessionHit, searchSessions } from './text-index.ts';
 import { type AgentEvent, type ParseContext, parseContext, type Sentence, type Session } from './types.ts';
 
 // Session states (spec 4.3): live while the log changed in the last minute, done after
@@ -55,7 +57,10 @@ export type AgentWatchEvent =
   // What Yamori says about a session changed: new sentences, and ids of ones the log no
   // longer shows (a later test run, a later change). `backfill`: from lines read when
   // watching began.
-  | { type: 'sentences'; sessionId: string; added: Sentence[]; removed: string[]; backfill: boolean };
+  | { type: 'sentences'; sessionId: string; added: Sentence[]; removed: string[]; backfill: boolean }
+  // Past sessions read in the background so they can be searched (indexHistory): how many of
+  // the logs left are read so far.
+  | { type: 'index'; done: number; total: number };
 
 export interface AgentWatchOptions {
   root: string;
@@ -73,6 +78,9 @@ export interface AgentWatchOptions {
   log?: (message: string) => void;
   // Runs git in the repo (tests pass their own).
   git?: Git;
+  // After the live view's backfill, read every older log of this repo too (no window, no
+  // caps), quietly and a slice at a time, so past sessions can be searched and found by place.
+  indexHistory?: boolean;
   // Yamori history: told of each new batch of a session's events (history/observer.ts).
   history?: {
     observe(batch: {
@@ -114,6 +122,8 @@ interface Tracked {
   reading: Promise<void>;
   // The first read of a log that existed when watching began.
   backfill: boolean;
+  // Read for the search index only (an old log): stored, never announced as new events.
+  quiet?: boolean;
 }
 
 const tick = () => new Promise<void>((resolve) => setImmediate(resolve));
@@ -198,6 +208,40 @@ export class AgentWatch {
       this.endBackfill();
     }
     if (!this.stopped) this.announce(true);
+    if (this.options.indexHistory && !this.stopped) await this.indexHistory().catch((error) => this.log(error.message));
+  }
+
+  // Past sessions: every older log of this repo, read quietly after the live view's backfill.
+  // Logs read before and not grown since are skipped; one log at a time, a slice at a time
+  // (SLICE lines, then a yield), so a live session still shows within a moment. An old log is
+  // not followed afterwards (a later change to it is picked up like any log's).
+  private async indexHistory(): Promise<void> {
+    const store = this.store;
+    if (!store || !this.locator) return;
+    const all = await this.locator.discoverAll();
+    const left = all.filter((file) => {
+      if (this.tracked.has(file.path)) return false;
+      const row = store.logByPath(file.path);
+      return !row || row.size !== file.size || row.parserVersion !== PARSER_VERSIONS[file.agent];
+    });
+    const total = left.length;
+    let done = 0;
+    const progress = () => {
+      store.setMeta('index_done', String(done));
+      store.setMeta('index_total', String(total));
+      this.emit({ type: 'index', done, total });
+    };
+    progress();
+    for (const file of left) {
+      if (this.stopped) return;
+      await this.track(file, true, true);
+      // Finished long ago: not followed (the poll would stat it for nothing).
+      if (this.now() - file.mtimeMs >= DONE_MS) this.tracked.delete(file.path);
+      done++;
+      progress();
+      await tick();
+    }
+    if (total) this.announce();
   }
 
   private async backfill(): Promise<void> {
@@ -329,6 +373,24 @@ export class AgentWatch {
     return this.store?.events(sessionId, page) ?? [];
   }
 
+  /** Past sessions whose words match a search (text-index.ts), newest match first. */
+  searchSessions(q: string, options: { limit?: number } = {}): SessionHit[] {
+    return this.store ? searchSessions(this.store, q, options) : [];
+  }
+
+  /** How far reading past sessions has got (indexHistory); total 0 until it starts. */
+  indexProgress(): { done: number; total: number } {
+    return {
+      done: Number(this.store?.meta('index_done')) || 0,
+      total: Number(this.store?.meta('index_total')) || 0,
+    };
+  }
+
+  /** The agent tables' database, for reading past sessions by place; undefined before start. */
+  database(): Database | undefined {
+    return this.store?.db;
+  }
+
   // Watches each log folder once; a folder that appears later (a repo's first Claude
   // session, a new day's Codex folder) is picked up by the next poll.
   private readonly watched = new Set<string>();
@@ -412,7 +474,7 @@ export class AgentWatch {
     return (this.options.agents ?? ['claude', 'codex']).includes(agent);
   }
 
-  private async track(file: LogFile, backfill: boolean): Promise<void> {
+  private async track(file: LogFile, backfill: boolean, quiet = false): Promise<void> {
     if (!this.store || this.tracked.has(file.path)) return;
     const id = logId(file);
     const store = this.store;
@@ -455,12 +517,22 @@ export class AgentWatch {
       normalizer.restore(row.cursor.normalizer, (ids) => store.eventsByIds(ids));
       ctx = { ...row.cursor.ctx };
     }
-    const entry: Tracked = { file, row, normalizer, ctx, mtimeMs: file.mtimeMs, reading: Promise.resolve(), backfill };
+    const entry: Tracked = {
+      file,
+      row,
+      normalizer,
+      ctx,
+      mtimeMs: file.mtimeMs,
+      reading: Promise.resolve(),
+      backfill,
+      ...(quiet ? { quiet } : {}),
+    };
     // Claimed with no await since the check above, so a log is never tracked twice.
     this.tracked.set(file.path, entry);
     // The session is saved by its first read, with its title: never listed empty.
     await this.read(entry);
     entry.backfill = false;
+    delete entry.quiet;
   }
 
   private rootsCache?: string[];
@@ -510,7 +582,7 @@ export class AgentWatch {
         }
         const last = start + SLICE >= got.lines.length;
         this.save(entry, added, updated, last ? got.state : undefined);
-        if (added.length || updated.length) {
+        if ((added.length || updated.length) && !entry.quiet) {
           this.emit({ type: 'events', sessionId, added, updated, backfill: entry.backfill });
           try {
             this.options.history?.observe({
@@ -577,7 +649,7 @@ export class AgentWatch {
           store.saveLog({ ...parent, lastEventAt: info.lastEventAt });
       }
     });
-    if (added.some((event) => event.kind === 'edit' || event.kind === 'prompt')) this.announce();
+    if (!entry.quiet && added.some((event) => event.kind === 'edit' || event.kind === 'prompt')) this.announce();
   }
 
   /** Live, idle or done, from when each session's logs last changed. */

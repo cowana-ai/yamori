@@ -85,7 +85,20 @@ test('B1: an unmapped project with the setting on still gets the map-this-projec
 test('B1: the page script defines the bins view (stagesClient), and the map page styles include it', () => {
   const { stagesClient, stagesHTML } = require('../src/views/stages');
   assert.equal(new Function(stagesClient() + '\nreturn typeof createBinsView;')(), 'function');
+  // Its parts in their own files, defined beside it.
+  assert.deepEqual(new Function(stagesClient() + '\nreturn [typeof createBinsAi, typeof createBinsProcess, typeof createBinsSearch, typeof createBinsAsks];')(), ['function', 'function', 'function', 'function']);
   assert.match(stagesHTML(), /\.st-bins \{/);
+});
+
+test('the map\'s parts in their own files use only what they are given and the page script\'s names', () => {
+  // Each factory is put into the page as its source: a name it would take from its module
+  // (not given, not a page script name) would be undefined there.
+  const { stagesClient } = require('../src/views/stages');
+  for (const name of ['createBinsAi', 'createBinsProcess', 'createBinsSearch', 'createBinsAsks']) {
+    const source = new Function(stagesClient() + '\nreturn ' + name + '.toString();')();
+    assert.match(source, new RegExp('^function ' + name + '\\('), name);
+    assert.doesNotMatch(source, /\brequire\(/, name + ' requires nothing');
+  }
 });
 
 // --- B2: grouping, the system and job levels ---
@@ -1440,8 +1453,13 @@ test('AI & models: a search that matches lists them beside the map and lights up
         { role: 'system', kind: 'code', file: 'prompts/paint.ts', line: 1, end: 9, symbol: 'RULES', slots: [], text: 'You draw one flat picture.\nUse only the numbers given.' },
         { role: 'template', kind: 'code', file: 'prompts/paint.ts', line: 11, end: 14, symbol: 'paintPrompt', slots: ['request'], via: 'makePicture', text: 'What the picture must show:\n⟨request⟩' }],
       inputs: ['style/tone.md'], savedPatterns: ['visual.json'],
-      lastPrompts: [{ file: 'runs/first/visual.json', at: '2026-12-16T11:08:40.981Z', key: 'prompt', text: 'Eight experts, two used', copies: 3, linked: true, named: false }] } });
+      lastPrompts: [{ file: 'runs/first/visual.json', at: '2026-12-16T11:08:40.981Z', key: 'prompt', text: 'Eight experts, two used', copies: 3, linked: true, named: false }],
+      pastSessions: [{ sessionId: 'c3', agent: 'claude', title: 'Make the pictures flatter', ts: Date.UTC(2026, 11, 3, 10, 0), files: ['prompts/paint.ts'] }] } });
     await until(() => text(panel).includes('What it is told'));
+    // The agent sessions that changed its prompt files, newest first, each opening that session.
+    assert.match(text(panel), /Changed in past sessions.*Claude Code: Make the pictures flatter · paint\.ts/s);
+    click(panel.querySelectorAll('button').find(node => node.dataset.bins === 'sessionOpen'));
+    assert.deepEqual(ctx.posts.filter(post => post.type === 'agentView/versions').map(post => post.sessionId), ['c3']);
     // Its summary: asked of the AI CLI when the card opens, shown with marks to its lines.
     const summaryAsk = ctx.posts.filter(post => post.type === 'map/aiSummary').at(-1);
     assert.equal(summaryAsk.id, 'a2');
@@ -2282,6 +2300,27 @@ test('a commit\'s behaviour change: the plain sentence until the casual words ar
     const words = { message: 'Heads up: the price list reader now stops on a blank list, and 13 parts of Job 0 lean on it.', question: 'Should a blank list stop everything?' };
     ctx.view.update({ ...base, questions: [{ ...question, detail: { ...question.detail, words } }] });
     assert.equal(text(card().querySelector('.bn-ask-say')), words.message + ' ' + words.question);
+  } finally { ctx.done(); }
+});
+
+test('a commit\'s behaviour change folded in the pill asks no AI: the words are asked for when the Yamori asks box opens', async () => {
+  const ctx = await deepMap();
+  try {
+    const base = { layered: true, bins: true, mapped: true, repo: 'demo', rev: 1, watcher: { mode: 'lite' } };
+    const origin = { commit: 'abc1234def567', subject: 'Stop on a blank price list', author: 'Sam Lee', mine: false, at: Date.UTC(2026, 11, 19, 11, 30) };
+    const behaviour = { commit: 'abc1234def567', changes: [{ key: 'model.py#load', file: 'model.py', symbol: 'load', line: 1, part: 'j0', affects: 13, parts: [{ id: 'j0', name: 'Job 0' }], stages: [], ai: [], decisions: [] }] };
+    // Already there when the map opens: it waits in the pill, folded.
+    ctx.view.update({ ...base, questions: [{ id: 8, kind: 'behaviour', text: 'This changes how Job 0 works.', place: { part: 'j0' }, phrased: false, detail: { origin, behaviour } }] });
+    const asked = () => ctx.posts.filter(post => post.type === 'map/asksWords');
+    const pill = ctx.root.querySelector('.bn-asks-pill');
+    assert.equal(pill.hidden, false);
+    assert.equal(pill.getAttribute('aria-expanded'), 'false');
+    assert.equal(asked().length, 0, 'no AI call while it is folded');
+    ctx.shell().dispatch('click', { target: pill });
+    assert.equal(pill.getAttribute('aria-expanded'), 'true');
+    assert.deepEqual(asked().map(post => post.id), [8], 'asked for when the box opens');
+    ctx.shell().dispatch('click', { target: pill }); ctx.shell().dispatch('click', { target: pill });
+    assert.equal(asked().length, 1, 'once');
   } finally { ctx.done(); }
 });
 
@@ -3496,5 +3535,117 @@ test('Where its prompt comes from: each part with what its text comes from, besi
     const next = ctx.posts.filter(post => post.type === 'map/process').at(-1);
     assert.equal(next.key, 'model.py#outlinePart@60');
     assert.match(text(panel()), /Back to fn0_1/);
+  } finally { ctx.done(); }
+});
+
+// --- past agent sessions (core agentwatch/text-index.ts, past.ts) ---
+test('search: from 3 characters, a Sessions group after the changes: the day, the agent and the matched words marked; a hit opens the session', async () => {
+  const ctx = await binsMap(3, { stages: 3 });
+  try {
+    const input = ctx.root.querySelector('.bn-search');
+    const type = async value => { input.value = value; input.dispatch('input', { target: input }); await sleep(140); };
+    await type('in');
+    assert.equal(ctx.posts.filter(post => post.type === 'map/sessions').length, 0, 'not under 3 characters');
+    await type('invoice');
+    const asked = ctx.posts.filter(post => post.type === 'map/sessions').at(-1);
+    assert.equal(asked.q, 'invoice');
+    const search = ctx.posts.filter(post => post.type === 'map/search').at(-1);
+    ctx.view.receive({ type: 'map/search', req: search.req, q: 'invoice', scope: 'all', rev: 1, hits: [] });
+    const at = new Date(new Date().getFullYear(), 11, 3, 10, 0).getTime();
+    const marks = ['\uE000', '\uE001'];
+    ctx.view.receive({ type: 'map/sessions', req: asked.req - 1, q: 'invoice', marks, hits: [{ sessionId: 'old', agent: 'claude', title: 'x', ts: at, kind: 'prompt', snippet: 'stale', files: [], steps: [] }] });
+    assert.equal(ctx.root.querySelectorAll('.bn-result').length, 0, 'an older reply is dropped');
+    ctx.view.receive({ type: 'map/sessions', req: asked.req, q: 'invoice', marks, hits: [
+      { sessionId: 's1', agent: 'codex', title: 'Fix the invoice rounding', ts: at, kind: 'prompt', snippet: 'Fix the \uE000invoice\uE001 rounding in billing', files: ['billing.py'], steps: [] },
+      { sessionId: 's2', agent: 'claude', title: 'Logs', ts: at - 1, kind: 'run', snippet: '…2026-12-17T10:47:148 severity INFO event sent for the \uE000invoice\uE001 job', files: [], steps: [] }] });
+    const options = ctx.root.querySelectorAll('.bn-result');
+    assert.equal(options.length, 2);
+    // A long run of words before the match is cut, so the match shows in one line.
+    assert.equal(text(options[1].querySelector('.bn-result-title')), '…event sent for the invoice job');
+    assert.equal(text(options[0]), 'SessionFix the invoice rounding in billing3 Dec · Codex');
+    assert.deepEqual(options[0].querySelectorAll('.bn-result-mark').map(text), ['invoice'], 'the matched words marked');
+    input.dispatch('keydown', { key: 'Enter', target: input });
+    await sleep(20);
+    assert.deepEqual(ctx.posts.filter(post => post.type === 'agentView/versions').map(post => post.sessionId), ['s1'], 'the session opens beside the map');
+  } finally { ctx.done(); }
+});
+
+test('a commit\'s behaviour card says which agent session it came from, in one line that opens it; nothing when none matches', async () => {
+  const ctx = await deepMap();
+  try {
+    const base = { layered: true, bins: true, mapped: true, repo: 'demo', rev: 1, watcher: { mode: 'lite' } };
+    ctx.view.update({ ...base, questions: [] });
+    const origin = (commit, subject) => ({ commit, subject, author: 'Sam Lee', mine: false, at: Date.UTC(2026, 11, 19, 11, 30) });
+    const behaviour = commit => ({ commit, changes: [{ key: 'model.py#load', file: 'model.py', symbol: 'load', line: 1, part: 'j0', affects: 13, parts: [{ id: 'j0', name: 'Job 0' }], stages: [], ai: [], decisions: [] }] });
+    const words = { message: 'Heads up: the price list reader now stops on a blank list.', question: null };
+    ctx.view.update({ ...base, questions: [
+      { id: 1, kind: 'behaviour', text: 'One.', place: { part: 'j0' }, detail: { origin: origin('a'.repeat(40), 'Stop on blank prices'), behaviour: behaviour('a'.repeat(40)), words } },
+      { id: 2, kind: 'behaviour', text: 'Two.', place: { part: 'j0' }, detail: { origin: origin('b'.repeat(40), 'Tidy'), behaviour: behaviour('b'.repeat(40)), words } }] });
+    const asked = () => ctx.posts.filter(post => post.type === 'map/commitSession');
+    assert.deepEqual(asked().map(post => post.sha), ['a'.repeat(40), 'b'.repeat(40)], 'asked once per commit while the box shows them');
+    ctx.view.receive({ type: 'map/commitSession', req: asked()[0].req, sha: 'a'.repeat(40), session: { sessionId: 'c3', agent: 'claude', rule: 'trailer', prompt: 'Stop the price list reader when the list is blank, please' } });
+    ctx.view.receive({ type: 'map/commitSession', req: asked()[1].req, sha: 'b'.repeat(40), session: null });
+    const cards = ctx.root.querySelector('.bn-asks').querySelectorAll('.bn-ask');
+    assert.equal(text(cards[0].querySelector('.bn-ask-session')), 'Claude Code, asked to “Stop the price list reader when the list is blank, please”');
+    assert.equal(cards[1].querySelector('.bn-ask-session'), null, 'no line when no session matches');
+    ctx.root.querySelector('.st-bins').dispatch('click', { target: cards[0].querySelector('.bn-ask-session') });
+    assert.deepEqual(ctx.posts.filter(post => post.type === 'agentView/versions').map(post => post.sessionId), ['c3']);
+    ctx.view.update({ ...base, questions: [] });
+    assert.equal(asked().length, 2, 'not asked again');
+  } finally { ctx.done(); }
+});
+
+test('Agent settings: one quiet line while past sessions are read, none once done; Cursor said to be not read yet', async () => {
+  const ctx = await binsMap(2);
+  try {
+    const shell = ctx.root.querySelector('.st-bins');
+    const panel = ctx.root.querySelector('#bn-agents-panel');
+    shell.dispatch('click', { target: shell.querySelectorAll('button').find(node => node.dataset.bins === 'agentsToggle') });
+    assert.ok(ctx.posts.some(post => post.type === 'map/sessionIndex'), 'its progress asked for when the panel opens');
+    ctx.view.receive({ type: 'map/agents', req: ctx.posts.at(-1).req, providers: [] });
+    ctx.view.receive({ type: 'map/sessionIndex', req: 0, done: 67, total: 223, enabled: true, cursor: false });
+    assert.match(text(panel), /Reading past agent sessions · 67 of 223/);
+    ctx.view.receive({ type: 'map/sessionIndex', req: 0, done: 223, total: 223, enabled: true, cursor: true });
+    assert.doesNotMatch(text(panel), /Reading past agent sessions/);
+    assert.match(text(panel), /Cursor sessions are not read yet\./);
+    ctx.view.receive({ type: 'map/sessionIndex', req: 0, done: 0, total: 0, enabled: false, cursor: true });
+    assert.doesNotMatch(text(panel), /Cursor sessions/, 'nothing when reading past sessions is off');
+  } finally { ctx.done(); }
+});
+
+test('a session Yamori history has no snapshots of opens on what its log says: the request and prompts, files and steps, failed commands, problems; a quiet note that diffs need snapshots', async () => {
+  const ctx = await binsMap(3, { stages: 3 });
+  try {
+    const input = ctx.root.querySelector('.bn-search');
+    input.value = 'retries';
+    input.dispatch('input', { target: input });
+    await sleep(140);
+    const asked = ctx.posts.filter(post => post.type === 'map/sessions').at(-1);
+    const at = new Date(new Date().getFullYear(), 9, 21, 15, 13).getTime();
+    ctx.view.receive({ type: 'map/sessions', req: asked.req, q: 'retries', marks: ['\uE000', '\uE001'], hits: [
+      { sessionId: 'old1', agent: 'claude', title: 'Speed up the stage loop retries', ts: at, kind: 'prompt', snippet: 'Speed up the stage loop \uE000retries\uE001', files: [], steps: [] }] });
+    input.dispatch('keydown', { key: 'Enter', target: input });
+    await sleep(20);
+    assert.deepEqual(ctx.posts.filter(post => post.type === 'agentView/versions').map(post => post.sessionId), ['old1']);
+    const panel = ctx.root.querySelector('.bn-av-versions');
+    assert.match(text(panel), /Reading Yamori history…/, 'waiting for the answer');
+    ctx.view.receive({ type: 'map/agentVersions', req: 0, view: { sessionId: 'old1', past: {
+      sessionId: 'old1', agent: 'claude', title: 'Speed up the stage loop retries', startedAt: at - 50_000, ts: at,
+      request: 'Speed up the stage loop retries', prompts: ['Speed up the stage loop retries', 'Keep the old retry count for paid runs'],
+      files: ['orchestrator/runner.py'], edits: [{ file: 'orchestrator/runner.py', edits: 2, added: 12, removed: 3 }],
+      steps: [{ id: 'j0/j0s1/0', label: 'Job 0 › Stage 1 · Runs the stage loop' }],
+      failed: [{ cmd: 'pytest orchestrator -q', exit: 1 }], problems: ['It said the tests pass; its last test run failed.'], more: { files: 0, failed: 0 } } } });
+    const said = text(panel);
+    assert.doesNotMatch(said, /has no snapshots of this session\./, 'no dead end');
+    assert.match(said, /From its log on this computer/);
+    assert.match(said, /File diffs aren’t available for this session: Yamori history has no snapshots of it\./);
+    assert.match(said, /What you asked“Speed up the stage loop retries”“Keep the old retry count for paid runs”/);
+    assert.match(said, /Files it editedorchestrator\/runner\.py · 2 edits · \+12 −3/);
+    assert.match(said, /Steps it changed on the mapJob 0 › Stage 1 · Runs the stage loop/);
+    assert.match(said, /Commands that failedpytest orchestrator -q · exit 1/);
+    assert.match(said, /Problems found in itIt said the tests pass; its last test run failed\./);
+    // Back to the map closes it.
+    panel.querySelector('.bn-av-vback').dispatch('click');
+    assert.equal(panel.hidden, true);
   } finally { ctx.done(); }
 });

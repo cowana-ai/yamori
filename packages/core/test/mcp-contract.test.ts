@@ -120,7 +120,7 @@ function seedExplanation(ctx: { root: string; home: string }, rel: string) {
   );
 }
 
-test('tools/list: exactly the 7 lean tools, under 900 tokens, short descriptions, schemas as in the golden file', {
+test('tools/list: exactly the 8 lean tools, within its token budget, short descriptions, schemas as in the golden file', {
   skip,
 }, async () => {
   const ctx = await mapped();
@@ -131,7 +131,16 @@ test('tools/list: exactly the 7 lean tools, under 900 tokens, short descriptions
     const list = await server.client.listTools();
     assert.deepEqual(
       list.tools.map((tool) => tool.name),
-      ['explain_file', 'find', 'list_stages', 'get_stage', 'what_changed', 'add_note', 'propose_change'],
+      [
+        'explain_file',
+        'find',
+        'list_stages',
+        'get_stage',
+        'what_changed',
+        'add_note',
+        'propose_change',
+        'past_sessions',
+      ],
     );
     const size = tokens(JSON.stringify(list));
     assert.ok(size <= BUDGETS.toolsList, `tools/list is ${size} tokens`);
@@ -140,7 +149,7 @@ test('tools/list: exactly the 7 lean tools, under 900 tokens, short descriptions
       for (const [key, property] of Object.entries((tool.inputSchema as any).properties ?? {}))
         if ((property as any).description) assert.ok(words((property as any).description) <= 12, `${tool.name}.${key}`);
     }
-    const reads = ['explain_file', 'find', 'list_stages', 'get_stage', 'what_changed'];
+    const reads = ['explain_file', 'find', 'list_stages', 'get_stage', 'what_changed', 'past_sessions'];
     for (const tool of list.tools) {
       if (reads.includes(tool.name)) assert.deepEqual(tool.annotations, { readOnlyHint: true });
     }

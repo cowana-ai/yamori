@@ -21,7 +21,7 @@ export function dbStepMap(db: StageDb, extract: Extract): StepMap {
     for (const stage of db.stages(part)) stages.set(`${part}/${stage.id}`, String(stage.name || stage.id));
   const byFile = new Map<string, StepInfo[]>();
   for (const row of db.all(
-    'SELECT workflow_id AS part, stage_id AS stage, position, file, symbol, line_start AS line, what FROM steps ORDER BY workflow_id, stage_id, position',
+    'SELECT workflow_id AS part, stage_id AS stage, position, file, symbol, line_start AS line, line_end AS end, what FROM steps ORDER BY workflow_id, stage_id, position',
   )) {
     if (!row.symbol || !row.file) continue;
     const step: StepInfo = {
@@ -32,6 +32,7 @@ export function dbStepMap(db: StageDb, extract: Extract): StepMap {
       file: String(row.file),
       symbol: String(row.symbol),
       line: Number(row.line) || 0,
+      ...(Number(row.end) ? { end: Number(row.end) } : {}),
       what: String(row.what ?? ''),
     };
     byFile.set(step.file, [...(byFile.get(step.file) ?? []), step]);

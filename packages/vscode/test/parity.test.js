@@ -119,6 +119,11 @@ const REQUESTS = [
   { message: { type: 'map/where', req: 102, part: 'none', stage: 'none', position: 0 }, answers: ['map/where'] },
   // A commit's behaviour words: a question the map does not have says so, with no model asked.
   { message: { type: 'map/asksWords', req: 103, id: 999999 }, answers: ['map/asksWords'] },
+  // Past agent sessions: a search, reading progress, sessions at a place, a commit's session.
+  { message: { type: 'map/sessions', req: 104, q: 'refund' }, answers: ['map/sessions'] },
+  { message: { type: 'map/sessionIndex', req: 105 }, answers: ['map/sessionIndex'] },
+  { message: { type: 'map/pastSessions', req: 106, part: 'none' }, answers: ['map/pastSessions'] },
+  { message: { type: 'map/commitSession', req: 107, sha: 'f'.repeat(40) }, answers: ['map/commitSession'] },
 ];
 // Until a host has posted nothing new for a moment (what it posts by itself has arrived).
 async function quiet(host, ms = 500) {

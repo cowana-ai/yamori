@@ -713,10 +713,12 @@ await screen.show(entry).catch((error) => console.error('The map did not open:',
     store = new History(root);
     // YAMORI_AGENT_BACKFILL_DAYS: how far back the logs are read (VS Code's yamori.agentWatch.backfillDays).
     const backfillDays = Number(process.env.YAMORI_AGENT_BACKFILL_DAYS) || undefined;
+    // Past sessions are read in the background for search (YAMORI_AGENT_INDEX_HISTORY=0: not).
     watch = new AgentWatch({
       root,
       history: new HistoryObserver(store, { log: (message) => console.error(message) }),
       ...(backfillDays ? { backfillDays } : {}),
+      indexHistory: process.env.YAMORI_AGENT_INDEX_HISTORY !== '0',
       log: (message) => console.error(message),
     });
   }
@@ -725,6 +727,7 @@ await screen.show(entry).catch((error) => console.error('The map did not open:',
     entry: () => entry,
     map: screen,
     ...(watch ? { watch, history: store } : {}),
+    indexHistory: process.env.YAMORI_AGENT_INDEX_HISTORY !== '0',
     cli: (agent) => engine.findCLI(agent, configuredPath(agent).path).catch(() => undefined),
     log: (message) => console.error(message),
   });
@@ -734,7 +737,7 @@ await screen.show(entry).catch((error) => console.error('The map did not open:',
       ink.dim(`Reading Claude Code and Codex logs for ${path.basename(root)} on this machine (--no-agents to stop).`),
     );
     watch.onEvent((event) => {
-      if (event.type !== 'events' || !event.backfill) agents.post();
+      if (event.type !== 'index' && (event.type !== 'events' || !event.backfill)) agents.post();
     });
     await watch.start().then(
       () => agents.post(),

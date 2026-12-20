@@ -31,6 +31,8 @@ export interface StepInfo {
   symbol: string;
   // Where the map found it (picks between symbols with the same name).
   line: number;
+  // Its last line, when the map knows it (agentwatch/step-touches.ts places edits by line).
+  end?: number;
   what: string;
 }
 export interface CodeSymbol {

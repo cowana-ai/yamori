@@ -59,6 +59,8 @@ import { flowAlong, flowFor } from './flow.ts';
 import { cachedStory, matchProcesses, pathStory, type Process, projectProcesses, savedProcesses } from './processes.ts';
 import { cachedWalkthrough, parseWalkthrough, validateQuickWalkthrough, walkthroughSchema, walkthroughTask } from './walkthrough.ts';
 import { partialPlain, plainPseudocode } from './plain-pseudocode.ts';
+import { serial } from './serial.ts';
+import { sessionsForFiles } from '../agentwatch/past.ts';
 import { whereItSits, whereWords } from './where.ts';
 import * as branches from './branch.ts';
 import { currentBranch as headOf } from '../timeline/git.ts';
@@ -67,10 +69,14 @@ import { needsYou } from '../agentwatch/needs.ts';
 import { applyWords, NEED_AI_CLI, parseWords, WORDS_SCHEMA, wordsTask } from '../agentwatch/words.ts';
 import { dbStepMap } from '../history/stepmap.ts';
 
+// Past sessions' requests: answered by the agent link (onAgents), like agentView/*.
+const SESSION_REQUESTS = new Set(['map/sessions', 'map/sessionIndex', 'map/pastSessions', 'map/commitSession']);
+
 // ui: the editor's questions and navigation (host Ui); trust: workspace trust;
 // watcher: file watching (host WatcherFactory). The VS Code adapters supply all three.
 // onProject follows project events. onShow runs when the System tab becomes visible.
-// onAgents gets the agent view's requests (agentView/copy, agentView/accept).
+// onAgents gets the agent view's requests (agentView/copy, agentView/accept) and past sessions'
+// (map/sessions, map/sessionIndex, map/pastSessions, map/commitSession).
 // history (optional): Yamori history's disk use and delete, for the Agent settings panel.
 function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperationInProgress, extensions = {}, obsidianConfig = defaultObsidianConfig(), onProject, onShow, onAgents, history }: any) {
   const projects = new Map();
@@ -219,6 +225,8 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
   const release = () => { const next = slots.waiting.shift(); if (next) next(); else slots.free++; };
   // `onCall(about)`: an AI call starts work on `about` (what it works on, from the caller);
   // what it returns runs when the call ends. Only calls that got a slot count.
+  // The wording calls' one-at-a-time queue (see cheapAsk).
+  const wording = serial();
   async function request(tier: any, { onCall }: { onCall?: (about: any) => (() => void) | undefined } = {}) {
     // Stage work (mapping, step writing, updates) is simple and structured: low
     // reasoning effort cut output tokens in half and time by about 3x in testing.
@@ -335,11 +343,8 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
     if (item.file && !graph.files[item.file]) item.file = undefined;
     const card = item.workflowId && item.open ? stages.stageView(db, graph, item.entry.explanations, item.workflowId, item.open) : undefined;
     if (card) { card.notes = vault.stageNotes(item.workflowId, card.id).text; card.part = item.workflowId; }
-    const lineOf = (file: any, symbol: any) => { const def = stages.symbolsOf(graph.files[file]).find(entry => entry.name === symbol); return def ? def.start || def.line : 1; };
-    const names = new Map(view.parts.map((part: any) => [part.id, part.name]));
-    const queue = view.parts.flatMap((part: any) => review.reviewQueue(db, part.id).map((change: any) => ({ ...change, part_name: names.get(change.workflow_id),
-      detail: change.detail && { ...change.detail, steps: (change.detail.steps || []).map((step: any) => ({ ...step, line: lineOf(step.file, step.symbol) })) } }))).sort((a: any, b: any) => a.at < b.at ? -1 : 1);
-    return { ...base, system: view, part: item.workflowId, card, queue, systemNotes: vault.systemNotes(),
+    // No review queue: a change the map records is history (settlePending), never a decision.
+    return { ...base, system: view, part: item.workflowId, card, systemNotes: vault.systemNotes(),
       partDetail: item.workflowId ? system.partDetail(db, graph, item.entry.notes, item.workflowId) : undefined,
       partFlow: item.workflowId ? system.partFlow(db, graph, item.workflowId) : undefined,
       partCalls: item.workflowId ? item.callLinks?.[item.workflowId]?.links : undefined,
@@ -751,7 +756,7 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
           if (cached) { reply({ status: 'written', id: row.id, words: cached }); return; }
           if (!trusted()) { reply({ status: 'untrusted', id: row.id }); return; }
           item.wordsRuns ||= new Map();
-          const run = item.wordsRuns.get(row.id) || behaviourWords({ root: item.root, behaviour, ...(row.detail?.origin ? { origin: row.detail.origin } : {}), ask: async (prompt: string, schema: any) => (await (await request('cheap')).request({ prompt, schema })).raw }).finally(() => item.wordsRuns.delete(row.id));
+          const run = item.wordsRuns.get(row.id) || behaviourWords({ root: item.root, behaviour, ...(row.detail?.origin ? { origin: row.detail.origin } : {}), ask: cheapAsk }).finally(() => item.wordsRuns.delete(row.id));
           item.wordsRuns.set(row.id, run);
           const words = await run;
           reply(words ? { status: 'written', id: row.id, words } : { status: 'failed', id: row.id });
@@ -971,7 +976,10 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
           const files = () => { if (!item.wiringFiles || Date.now() - item.wiringFiles.at > 5000) item.wiringFiles = { at: Date.now(), files: listProjectFiles(item.root, { skip: [...EXCLUDED_DIRS, PROJECT_DIR] }) }; return item.wiringFiles.files; };
           const card = aiCallCard({ db, wiring, id, readText: (file: string) => textOf(item, file), defsOf: (file: string) => graph?.files?.[file]?.defs || [], root: item.root, files });
           const summary = card ? cachedSummary(item.root, card) : undefined;
-          reply({ id, rev: db.rev(), ...(card ? { card: { ...card, ...(summary ? { summary } : {}) } } : { missing: true }) });
+          // Past agent sessions that changed its prompt files (agentwatch/past.ts; the agent tables
+          // in the same database), newest first.
+          const past = card ? (() => { try { return sessionsForFiles(db.db, promptFilesOf(wiring?.lineage?.[id]), { limit: 3 }); } catch { return []; } })() : [];
+          reply({ id, rev: db.rev(), ...(card ? { card: { ...card, ...(summary ? { summary } : {}), ...(past.length ? { pastSessions: past } : {}) } } : { missing: true }) });
           return;
         }
         // A short summary of what a call is told, by the cheap model (ai-summaries.ts): asked
@@ -1442,8 +1450,21 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
         if (item.wiringAgain) { item.wiringAgain = false; const latest = item.wiringLatest; if (latest) void wiringFor(item, latest.db, item.entry?.graph || latest.graph).catch(() => undefined); }
       });
   }
-  // The map's own AI CLI, the cheap model: the raw answer.
-  const cheapAsk = async (prompt: string, schema: any) => (await (await request('cheap')).request({ prompt, schema })).raw;
+  // The prompt files an AI call's lineage reads (stages/lineage.ts kind 'prompt'), anywhere in it.
+  function promptFilesOf(lineage: any): string[] {
+    const found = new Set<string>();
+    const walk = (node: any, depth: number) => {
+      if (!node || typeof node !== 'object' || depth > 40) return;
+      if (Array.isArray(node)) { for (const one of node) walk(one, depth + 1); return; }
+      if (node.kind === 'prompt' && Array.isArray(node.files)) for (const file of node.files) if (typeof file === 'string') found.add(file);
+      for (const value of Object.values(node)) walk(value, depth + 1);
+    };
+    walk(lineage, 0);
+    return [...found];
+  }
+  // The map's own AI CLI, the cheap model: the raw answer. Its wording calls (process names and
+  // stories, AI summaries, what an answer means, Yamori asks words) go one at a time (serial.ts).
+  const cheapAsk = (prompt: string, schema: any) => wording(async () => (await (await request('cheap')).request({ prompt, schema })).raw);
   // The processes a person uses the project for (processes.ts): named by the cheap model once
   // per shape of the project, in the background and only in a trusted folder; until then, and
   // with no AI CLI, none. A failed try waits ten minutes before the next.
@@ -1706,7 +1727,7 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
   async function message(entry: any, value: any) {
     const item = projectFor(entry);
     if (value?.type === 'ready') { noteOpened(item); watchHead(item); onShow?.(); }
-    if (typeof value?.type === 'string' && value.type.startsWith('agentView/')) {
+    if (typeof value?.type === 'string' && (value.type.startsWith('agentView/') || SESSION_REQUESTS.has(value.type))) {
       // The agent view opened or closed: words are written only while it is open.
       if (value.type === 'agentView/mode') { item.agentMode = value.open === true; if (item.agentMode && item.agents) postAgents(item); }
       onAgents?.(entry, value);
@@ -1828,7 +1849,7 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
     item.steer = { intent: text, targets: valid, phase: 'saved', message: 'Saved as a to-do in ' + (valid.length ? 'the notes of ' + valid.map((target: any) => db.stage(target.part, target.stage).name).join(', ') : 'the system notes') + '. Your agents read it before they work on that code.' };
   }
 
-  const MUTATIONS = new Set(['rename', 'describeStep', 'pin', 'merge', 'move', 'decide', 'refresh', 'refreshPart', 'refreshStage', 'handToAgent', 'steerApply', 'steerUndo', 'markReviewed']);
+  const MUTATIONS = new Set(['rename', 'describeStep', 'pin', 'merge', 'move', 'refresh', 'refreshPart', 'refreshStage', 'handToAgent', 'steerApply', 'steerUndo']);
   async function receive(item: any, value: any) {
     if (!value || typeof value.type !== 'string') return;
     await handle(item, value);
@@ -1887,23 +1908,6 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
         item.open = db().stage(part, message.stage) ? message.stage : target;
         break;
       }
-      case 'decide': {
-        if (!['approved', 'rejected'].includes(message.status)) break;
-        const decided = review.decide(db(), Number(message.id), message.status, typeof message.why === 'string' ? message.why : '', { headSha: await head(item) });
-        try { notesOf(item).appendChange(db(), decided); } catch (error: any) { item.notice = 'The change log was not written: ' + error.message; }
-        break;
-      }
-      // Approve (or reject) every pending change of a part at once: one transaction. With a
-      // stage (the bins map's stage bin), only that stage's changes: never another stage's.
-      case 'decideAll': {
-        if (!['approved', 'rejected'].includes(message.status)) break;
-        const sha = await head(item), why = typeof message.why === 'string' ? message.why : '';
-        const scope = typeof message.stage === 'string' && message.stage ? { stageId: message.stage } : {};
-        const decided = db().transaction(() => db().changes(part, { status: 'pending', ...scope }).map((change: any) => review.decide(db(), change.id, message.status, why, { headSha: sha })));
-        for (const change of decided) { try { notesOf(item).appendChange(db(), change); } catch (error: any) { item.notice = 'The change log was not written: ' + error.message; } }
-        item.notice = (message.status === 'approved' ? 'Approved ' : 'Rejected ') + decided.length + ' changes.';
-        break;
-      }
       // Expand all, one row, the zoom and the open frames of one part (small, numbers and ids only).
       case 'mapView': {
         const part = String(message.part || ''), value = message.value;
@@ -1915,12 +1919,6 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
       }
       // The one-time "Layout reset for the new map" notice was seen: the old boxes go.
       case 'mapLayoutNotice': { const layouts = layoutsFor(item); for (const key of Object.keys(layouts)) if (key.startsWith('pflow:')) delete layouts[key]; db().setMeta('layouts', JSON.stringify(layouts)); db().setMeta('map_layout_notice', '1'); break; }
-      case 'markReviewed': { const sha = await head(item); for (const workflow of db().workflows()) review.markReviewed(db(), workflow.id, sha); break; }
-      case 'diff': {
-        const change = db().change(Number(message.id));
-        if (change) await map.openDiff(item.entry, change.base_sha || db().workflow(change.workflow_id)?.base_sha, message.file, message.line);
-        break;
-      }
       case 'addNote': notesOf(item).addNote(db(), part, message.stage, message.text, { author: 'You' }); break;
       case 'addSystemNote': notesOf(item).addSystemNote(db(), message.text, { author: 'You' }); break;
       case 'openNote': {
@@ -2414,6 +2412,18 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
         else { const db = activity.file ? dbFor(item, false) : undefined; if (db) places = mapApi.placesFor(db, String(activity.file), Number(activity.line) || 0, Number(activity.end) || Number(activity.line) || 0); }
       } catch { /* Marks are a nicety. */ }
       void item.host.postMessage({ type: 'map/activity', req: 0, activity: { ...activity, steps: Array.isArray(activity.steps) ? activity.steps.slice(-8).map((step: any) => String(step).slice(0, 160)) : [], places } });
+    },
+    // Past sessions (agentwatch/link.ts): a search's hits, reading progress, the sessions at a
+    // place, a commit's session.
+    sessionsPost(entry: any, type: string, payload: any) {
+      const item = projects.get(entry.root.toString());
+      if (!['sessions', 'sessionIndex', 'pastSessions', 'commitSession'].includes(type)) return;
+      if (item?.host && !item.closed) void item.host.postMessage({ type: 'map/' + type, req: 0, ...payload });
+    },
+    // The map's version (the stage db's rev), or 0 before a map.
+    mapRev(entry: any) {
+      const item = projects.get(entry.root.toString());
+      try { return (item && dbFor(item, false)?.rev()) || 0; } catch { return 0; }
     },
     // Yamori history's versions view of one session, and a full diff, for the bins map.
     agentVersions(entry: any, view: any) {

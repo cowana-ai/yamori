@@ -14,6 +14,7 @@ import * as review from './review.ts';
 import { Vault, allowedNotesDir } from './vault.ts';
 import { readProjectConfig, cleanConnection } from '../config/user-config.ts';
 import { aiLine, capped, logicLine, logicSum, partWiring, savedWiring, stageWiring, systemLinks } from './wiring-facts.ts';
+import { pastSessionsAnswer } from '../mcp/past-sessions.ts';
 
 const object = (properties: any, required: any[] = []) => ({ type: 'object', properties, additionalProperties: false, ...(required.length ? { required } : {}) });
 const WORKFLOW = { type: 'string', description: 'Workflow id from list_stages (optional when the project has one workflow).' };
@@ -23,7 +24,8 @@ const DETAIL = { type: 'string', enum: ['brief', 'full'], description: 'brief (d
 const STAGE_READ_TOOLS = [
   { name: 'list_stages', description: describe('list_stages'), inputSchema: object({ workflow: WORKFLOW, detail: DETAIL }) },
   { name: 'get_stage', description: describe('get_stage'), inputSchema: object({ workflow: WORKFLOW, stage: STAGE, detail: DETAIL, include_pseudocode: { type: 'boolean', description: 'With detail full: include cached pseudocode (default true).' } }, ['stage']) },
-  { name: 'what_changed', description: describe('what_changed'), inputSchema: object({ workflow: WORKFLOW, since_review: { type: 'boolean', description: 'Only changes since the last review (default true).' } }) }
+  { name: 'what_changed', description: describe('what_changed'), inputSchema: object({ workflow: WORKFLOW, since_review: { type: 'boolean', description: 'Only changes since the last review (default true).' } }) },
+  { name: 'past_sessions', description: describe('past_sessions'), inputSchema: object({ step: { type: 'string', description: 'A step: its symbol, or file:symbol, as get_stage lists it.' }, file: { type: 'string', description: 'A project file path.' }, query: { type: 'string', description: 'Words to find in what sessions were asked, said, ran or edited.' }, limit: { type: 'number', description: 'At most this many sessions (1–5, default 5).' } }) }
 ];
 const STAGE_WRITE_TOOLS = [
   { name: 'add_note', description: describe('add_note'), inputSchema: object({ workflow: WORKFLOW, stage: STAGE, text: { type: 'string', description: 'The note, at most 4000 characters.' }, agent: { type: 'string', description: 'Your name, such as Claude Code (optional).' } }, ['stage', 'text']) },
@@ -143,6 +145,12 @@ function createStageTools({ root, requestStructured, now = () => Date.now() }: a
         pendingReview: pending, ...(wiring ? { wiring: wired(true) } : {}) };
     },
     what_changed(_data: any, { workflow, since_review = true }: any) { return review.whatChanged(database(), workflowOf(workflow), { sinceReview: since_review !== false }); },
+    // Read-only, from the agent tables (mcp/tools/past-sessions.ts): the same answer as the lean tool.
+    past_sessions(_data: any, { step, file, query, limit }: any) {
+      const text = (value: any) => typeof value === 'string' && value.trim() ? value.trim().slice(0, 300) : undefined;
+      if (!text(step) && !text(file) && !text(query)) throw new Error('Give step, file or query.');
+      return pastSessionsAnswer(root(), { step: text(step), file: text(file), query: text(query), limit: Number.isFinite(limit) ? Number(limit) : undefined });
+    },
     add_note(_data: any, { workflow, stage, text, agent }: any, client: any) {
       const workflowId = workflowOf(workflow), found = stageOf(workflowId, stage);
       vault().addNote(database(), workflowId, found.id, text, { author: (typeof agent === 'string' && agent.trim() ? agent.trim() : client) || 'an agent' });

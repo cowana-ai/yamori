@@ -30,7 +30,7 @@
  * @param {{ h: Function, s: Function, el: any, nodes: () => Map<string, any>, send: (type: string, payload?: any) => void, sprite: (tint: string) => string, frameKeys: string[], reduced: () => boolean, openVersions: (id: string, session: any, redo?: string) => void, project: () => string, fit?: () => void, now?: () => number }} env
  */
 function createTimelineView({ h, s, el, nodes, send, sprite, frameKeys, reduced, openVersions, project, openedBefore = () => 0, fit = () => {}, now = () => Date.now(),
-  problems = () => [], problemRows = () => [], override = () => undefined, stepCount = () => undefined, onTime = () => {}, unfocus = () => {}, rules = () => [], toast = () => undefined, logsFrom = () => [], sideHidden = false, onSideHidden = () => {} }) {
+  problems = () => [], problemRows = () => [], override = () => undefined, stepCount = () => undefined, onTime = () => {}, unfocus = () => {}, rules = () => [], pastSessions = () => undefined, toast = () => undefined, logsFrom = () => [], sideHidden = false, onSideHidden = () => {} }) {
   // The map's small stroked icons (24-unit), in place of text symbols such as › and ✕.
   const GLYPHS = { right: 'M9 6l6 6-6 6', left: 'M15 6l-6 6 6 6', close: 'M6 6l12 12M18 6L6 18' };
   const glyph = name => (s ? s('svg', { class: 'bn-ico', viewBox: '0 0 24 24', 'aria-hidden': 'true' }, s('path', { d: GLYPHS[name] })) : h('span', { class: 'bn-ico', 'aria-hidden': 'true' }));
@@ -718,7 +718,9 @@ function createTimelineView({ h, s, el, nodes, send, sprite, frameKeys, reduced,
       found.length ? h('h3', { class: 'bn-tl-sub' }, 'Problems in ' + st.filter.name) : undefined,
       ...(found.length ? problemRows(found) : []),
       h('h3', { class: 'bn-tl-sub' }, 'Changes to ' + st.filter.name + (branchName() && st.branch?.name ? ' on ' + branchName() : '')),
-      list.length ? h('ol', { class: 'bn-tl-list' }, items) : h('p', { class: 'bn-tl-muted' }, 'No commit read so far changed it.')].filter(Boolean));
+      list.length ? h('ol', { class: 'bn-tl-list' }, items) : h('p', { class: 'bn-tl-muted' }, 'No commit read so far changed it.'),
+      // The agent sessions that edited or read it (the map's own section, folded).
+      pastSessions(st.filter)].filter(Boolean));
   }
 
   // --- input -------------------------------------------------------------------------
