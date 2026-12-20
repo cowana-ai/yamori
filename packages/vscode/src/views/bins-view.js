@@ -98,6 +98,9 @@ body.vscode-high-contrast:has(#stages-view.st-bins-on), body.vscode-high-contras
 .st-bins .bn-lg.here { border-color: var(--bn-focus); background: var(--bn-here-bg); }
 .st-bins .bn-lg.stale { border-style: dashed; border-color: var(--bn-stale); }
 .st-bins .bn-notice { margin: 8px 20px 0; padding: 7px 10px; border: 1px solid var(--bn-border); background: var(--bn-surface); font-size: 12px; border-radius: 3px; }
+.st-bins .bn-notes-move { display: grid; gap: 6px; }
+.st-bins .bn-notes-move p { margin: 0; }
+.st-bins .bn-notes-move-row { display: flex; flex-wrap: wrap; gap: 6px; }
 .st-bins .bn-notice.error { border-color: var(--bn-danger); color: var(--bn-danger); }
 .st-bins .bn-status-context { display: flex; align-items: center; gap: 12px; flex: 1 1 12ch; min-width: 0; min-height: 0; }
 .st-bins .bn-prediction[hidden], .st-bins .bn-pred-clock[hidden], .st-bins .bn-pred-time[hidden] { display: none; }
@@ -4588,7 +4591,8 @@ function createBinsView(env) {
     topActions.replaceChildren(...[askPill, planToggle()].filter(Boolean));
     notices.replaceChildren(...[st.error ? h('p', { class: 'bn-notice error', role: 'alert' }, st.error) : undefined,
       st.notice ? h('p', { class: 'bn-notice' }, st.notice) : undefined,
-      st.busy ? h('p', { class: 'bn-notice', role: 'status' }, st.busy) : undefined].filter(Boolean));
+      st.busy ? h('p', { class: 'bn-notice', role: 'status' }, st.busy) : undefined,
+      st.vaultMove ? notesMoveNotice(st) : undefined].filter(Boolean));
     // Update buttons follow the work in progress without a redraw.
     for (const button of el.querySelectorAll?.('.bn-update') || []) {
       const look = updateLook(button.dataset.part);
@@ -4605,6 +4609,19 @@ function createBinsView(env) {
       index?.enabled && index.total ? h('span', { class: 'bn-status-idx' }, 'Past sessions indexed · ' + index.total) : (!node && jobs.length ? h('span', {}, plural(jobs.length, 'job')) : undefined),
     ].filter(Boolean));
     canvas.el.setAttribute('aria-label', 'Map of ' + (node ? node.title : st.repo || 'the system') + ', ' + (node ? levelOf(node) : 'system') + ' level');
+  }
+  // The notes folder changed (an Obsidian vault set, or found): Yamori writes no notes until
+  // the person says whether the old folder's notes move (stages.js asked this too).
+  function notesMoveNotice(st) {
+    const move = st.vaultMove;
+    const place = dir => /[\\/]\.yamori[\\/]notes$/.test(dir) ? '.yamori/notes in this project' : st.vault?.dir === dir && st.vault.where ? st.vault.where : dir;
+    return h('div', { class: 'bn-notice bn-notes-move', role: 'status' },
+      h('p', {}, h('b', {}, 'Your notes folder changed.'), ' Yamori writes no notes until you choose.'),
+      h('p', {}, h('span', { title: move.from }, 'Notes are still in ' + place(move.from) + '.'), ' ', h('span', { title: move.to }, 'Move them to ' + place(move.to) + '?'),
+        ' A note that differs is kept side by side, and the old folder is renamed, not deleted. Keep leaves them where they are; new notes go to the new folder.'),
+      h('div', { class: 'bn-notes-move-row' },
+        h('button', { type: 'button', class: 'bn-btn sm primary', data: { bins: 'notesMove' } }, 'Move notes'),
+        h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'notesKeep' } }, 'Keep where they are')));
   }
   const levelWords = node => node.kind === 'job' ? 'stages of ' + node.title : node.kind === 'group' ? node.title : node.title;
 
@@ -5942,6 +5959,8 @@ function createBinsView(env) {
       else if (what === 'descReset') saveDescription(target.dataset.key, '');
       else if (what === 'describe') describe();
       else if (what === 'chip') openFile(target.dataset.key);
+      else if (what === 'notesMove') { send('moveNotes', {}); announce('Moving the notes'); }
+      else if (what === 'notesKeep') { send('keepNotes', {}); announce('Notes stay where they are'); }
       else if (what === 'update') {
         if (target.dataset.stage) send('refreshStage', { part: target.dataset.part, stage: target.dataset.stage });
         else send('refreshPart', { part: target.dataset.part });

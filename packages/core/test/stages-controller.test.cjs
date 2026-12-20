@@ -326,6 +326,30 @@ test('an open Obsidian vault is suggested, notes move only when the founder conf
   } finally { again.cleanup(); fs.rmSync(vault, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
 });
 
+test('keepNotes leaves the old notes where they are and writes the new folder at once', { skip }, async () => {
+  const vault = fs.mkdtempSync(path.join(os.tmpdir(), 'yamori-obsidian-'));
+  fs.mkdirSync(path.join(vault, '.obsidian'));
+  const config = path.join(vault, 'obsidian.json');
+  fs.writeFileSync(config, JSON.stringify({ vaults: { mine: { path: vault, ts: 5, open: true } } }));
+  const first = await setup({ obsidianConfig: path.join(vault, 'missing.json') });
+  await first.send({ type: 'buildSystem' });
+  const local = path.join(first.root, '.yamori', 'notes'), note = path.join('Email helper', 'Answer.md');
+  const before = fs.readFileSync(path.join(local, note), 'utf8');
+  first.close();
+  const again = await setup({ obsidianConfig: config, root: first.root });
+  try {
+    await again.send({ type: 'useVault' });
+    const target = path.join(vault, 'Yamori', path.basename(again.root));
+    assert.deepEqual(again.last().vaultMove, { from: local, to: target });
+    assert.equal(fs.existsSync(path.join(target, note)), false, 'nothing written while the founder decides');
+    await again.send({ type: 'keepNotes' });
+    assert.equal(again.last().vaultMove, undefined);
+    assert.ok(fs.existsSync(path.join(target, note)), 'the new folder is written right away, not at the next save');
+    assert.equal(fs.readFileSync(path.join(local, note), 'utf8'), before, 'the old notes are left as they were');
+    assert.match(again.last().notice, /^Notes go to .* from now on; .* is left as it was\.$/);
+  } finally { again.cleanup(); fs.rmSync(vault, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
+});
+
 test('changing the vault path does not move or delete notes until the founder confirms; moveNotes keeps both versions', { skip }, async () => {
   const ctx = await setup();
   const vault = fs.mkdtempSync(path.join(os.tmpdir(), 'yamori-vault-'));

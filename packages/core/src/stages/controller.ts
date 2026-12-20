@@ -1906,7 +1906,7 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
         break;
       }
       case 'moveNotes': { const moved = moveNotes(item); item.notice = 'Moved ' + moved.copied + ' notes to ' + item.vault.dir + (moved.kept ? '; ' + moved.kept + ' that differed were kept side by side' : '') + '. The old folder was renamed, not deleted.'; sync(item); break; }
-      case 'keepNotes': item.keptNotes = item.vaultMove?.from; item.vaultMove = undefined; break;
+      case 'keepNotes': { const from = item.vaultMove?.from; item.keptNotes = from; item.vaultMove = undefined; sync(item); if (from) item.notice = 'Notes go to ' + item.vault.dir + ' from now on; ' + from + ' is left as it was.'; break; }
       case 'useVault': {
         const vaultPath = item.vaultSuggestion; if (!vaultPath) break;
         const dir = vaultRoot({ vaultPath, root: item.root });

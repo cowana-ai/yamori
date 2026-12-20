@@ -3527,6 +3527,28 @@ test('Agent settings: one quiet line while past sessions are read, none once don
   } finally { ctx.done(); }
 });
 
+test('a changed notes folder asks in the map whether to move the notes, and the answer goes to Yamori', async () => {
+  const ctx = await binsMap(2);
+  try {
+    const from = '/home/me/ledgerly/.yamori/notes', to = '/home/me/Vault/Yamori/ledgerly';
+    ctx.view.update({ layered: true, bins: true, mapped: true, repo: 'ledgerly', vaultMove: { from, to }, vault: { obsidian: true, where: 'Vault › Yamori › ledgerly', dir: to } });
+    const notice = ctx.root.querySelector('.bn-notes-move');
+    assert.ok(notice, 'the question shows in the bins map');
+    assert.match(text(notice), /Your notes folder changed\. Yamori writes no notes until you choose\./);
+    assert.match(text(notice), /Notes are still in \.yamori\/notes in this project\. Move them to Vault › Yamori › ledgerly\?/);
+    const button = (what) => notice.querySelectorAll('button').find((node) => node.dataset.bins === what);
+    assert.equal(text(button('notesMove')), 'Move notes');
+    assert.equal(text(button('notesKeep')), 'Keep where they are');
+    const shell = ctx.root.querySelector('.st-bins');
+    shell.dispatch('click', { target: button('notesKeep') });
+    assert.equal(ctx.posts.at(-1).type, 'keepNotes');
+    shell.dispatch('click', { target: button('notesMove') });
+    assert.equal(ctx.posts.at(-1).type, 'moveNotes');
+    ctx.view.update({ layered: true, bins: true, mapped: true, repo: 'ledgerly', vault: { obsidian: true, where: 'Vault › Yamori › ledgerly', dir: to } });
+    assert.equal(ctx.root.querySelector('.bn-notes-move'), null, 'gone once answered');
+  } finally { ctx.done(); }
+});
+
 test('the footer: the project name, then each fact after a hairline, the name brighter than the facts', async () => {
   const ctx = await binsMap(2);
   try {
