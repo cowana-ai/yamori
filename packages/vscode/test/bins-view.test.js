@@ -3552,13 +3552,16 @@ test('search: from 3 characters, a Sessions group after the changes: the day, th
     const search = ctx.posts.filter(post => post.type === 'map/search').at(-1);
     ctx.view.receive({ type: 'map/search', req: search.req, q: 'invoice', scope: 'all', rev: 1, hits: [] });
     const at = new Date(new Date().getFullYear(), 11, 3, 10, 0).getTime();
-    const marks = ['', ''];
+    const marks = ['\uE000', '\uE001'];
     ctx.view.receive({ type: 'map/sessions', req: asked.req - 1, q: 'invoice', marks, hits: [{ sessionId: 'old', agent: 'claude', title: 'x', ts: at, kind: 'prompt', snippet: 'stale', files: [], steps: [] }] });
     assert.equal(ctx.root.querySelectorAll('.bn-result').length, 0, 'an older reply is dropped');
     ctx.view.receive({ type: 'map/sessions', req: asked.req, q: 'invoice', marks, hits: [
-      { sessionId: 's1', agent: 'codex', title: 'Fix the invoice rounding', ts: at, kind: 'prompt', snippet: 'Fix the invoice rounding in billing', files: ['billing.py'], steps: [] }] });
+      { sessionId: 's1', agent: 'codex', title: 'Fix the invoice rounding', ts: at, kind: 'prompt', snippet: 'Fix the \uE000invoice\uE001 rounding in billing', files: ['billing.py'], steps: [] },
+      { sessionId: 's2', agent: 'claude', title: 'Logs', ts: at - 1, kind: 'run', snippet: '…2026-12-17T10:47:148 severity INFO event sent for the \uE000invoice\uE001 job', files: [], steps: [] }] });
     const options = ctx.root.querySelectorAll('.bn-result');
-    assert.equal(options.length, 1);
+    assert.equal(options.length, 2);
+    // A long run of words before the match is cut, so the match shows in one line.
+    assert.equal(text(options[1].querySelector('.bn-result-title')), '…event sent for the invoice job');
     assert.equal(text(options[0]), 'SessionFix the invoice rounding in billing3 Dec · Codex');
     assert.deepEqual(options[0].querySelectorAll('.bn-result-mark').map(text), ['invoice'], 'the matched words marked');
     input.dispatch('keydown', { key: 'Enter', target: input });

@@ -16,11 +16,16 @@ function createBinsSearch({
   const AGENT_NAMES = { claude: 'Claude Code', codex: 'Codex', cursor: 'Cursor' };
   // A day as the map's panel says it (3 Dec), with the year when it is not this one.
   const sessionDay = ts => { const d = new Date(ts); return d.getDate() + ' ' + ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.getMonth()] + (d.getFullYear() === new Date().getFullYear() ? '' : ' ' + d.getFullYear()); };
+  // A hit's words begin a little before the first match, so the match shows in one line.
+  const lead = (snippet, start) => {
+    const at = snippet.indexOf(start);
+    return at > 28 ? '…' + snippet.slice(at - 24).replace(/^\S*\s/, '') : snippet;
+  };
   function takeSessions(message) {
     if (message.req !== sessionsReq) return;
     const [start, end] = Array.isArray(message.marks) ? message.marks : ['\uE000', '\uE001'];
-    ui.search.sessions = (message.hits || []).map(hit => ({ kind: 'session', title: String(hit.snippet || hit.title || '').split(start).join('').split(end).join(''),
-      snippet: String(hit.snippet || hit.title || ''), marks: [start, end], where: [sessionDay(hit.ts), AGENT_NAMES[hit.agent] || hit.agent].filter(Boolean).join(' · '),
+    ui.search.sessions = (message.hits || []).map(hit => ({ kind: 'session', title: lead(String(hit.snippet || hit.title || ''), start).split(start).join('').split(end).join(''),
+      snippet: lead(String(hit.snippet || hit.title || ''), start), marks: [start, end], where: [sessionDay(hit.ts), AGENT_NAMES[hit.agent] || hit.agent].filter(Boolean).join(' · '),
       keys: [], sessionId: hit.sessionId, agent: hit.agent, sessionTitle: hit.title }));
     showResults();
   }
