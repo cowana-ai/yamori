@@ -28,6 +28,9 @@ const GIT_ENV = {
 // host posts:
 const ONLY_VSCODE = new Set([]);
 const ONLY_BROWSER = new Set([]);
+// Posted by background work whenever it runs (Yamori's gecko at an AI CLI wording job, such as
+// naming the processes after map/parts): in either host, at no fixed point between requests.
+const BACKGROUND = new Set(['map/activity']);
 // Fields that differ by host (message type → dotted paths):
 const HOST_FIELDS = {
   // The browser map edits no files: a change's Apply is VS Code's, or your agent's. Nor has it
@@ -236,7 +239,7 @@ test('VS Code and the browser map answer the same requests with the same message
   assert.equal(nonceFree(bridged), nonceFree(panel.webview.html), "the browser map's page is VS Code's");
 
   const replies = { vscode: await converse(vscode), browser: await converse(browser) };
-  const types = (name) => replies[name].map((reply) => [reply.request, [...new Set(reply.posted.map((posted) => posted.type))].sort()]);
+  const types = (name) => replies[name].map((reply) => [reply.request, [...new Set(reply.posted.map((posted) => posted.type).filter((type) => !BACKGROUND.has(type)))].sort()]);
   if (process.env.YAMORI_PARITY_DUMP)
     await fs.writeFile(
       process.env.YAMORI_PARITY_DUMP,
@@ -247,7 +250,7 @@ test('VS Code and the browser map answer the same requests with the same message
   // Each kind's last message, the same once paths and times are out.
   for (const [index, { message }] of REQUESTS.entries())
     for (const type of new Set(replies.vscode[index].posted.map((posted) => posted.type))) {
-      if (ONLY_VSCODE.has(type)) continue;
+      if (ONLY_VSCODE.has(type) || BACKGROUND.has(type)) continue;
       const last = (name, root) =>
         drop(normal(replies[name][index].posted.filter((posted) => posted.type === type).at(-1), root), HOST_FIELDS[type]);
       assert.deepEqual(last('vscode', roots.vscode), last('browser', roots.browser), `${message.type}: ${type} differs`);
