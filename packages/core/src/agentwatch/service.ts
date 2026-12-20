@@ -10,6 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { WatcherFactory } from '../host/types.ts';
 import { fsWatcher } from '../host/watcher.ts';
+import { isTransportPrompt } from '../project/transport.ts';
 import { worktreeRoots } from '../stages/branch.ts';
 import type { Database } from '../stages/sqlite.ts';
 import { type Git, resultsOf } from './detect/results.ts';
@@ -501,7 +502,8 @@ export class AgentWatch {
     // A newer parser reads the log again from the start.
     if (row && row.parserVersion !== version) {
       store.transaction(() => store.clearLog(row?.id as string, sessionId));
-      row = { ...row, ...fresh(), title: row.title };
+      // Its title too when it was Yamori's chat-panel instructions (transport.ts).
+      row = { ...row, ...fresh(), title: isTransportPrompt(row.title) ? '' : row.title };
     }
     row ??= fresh();
     const normalizer = new Normalizer({

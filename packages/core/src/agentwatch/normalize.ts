@@ -2,6 +2,7 @@
 // makes paths repo-relative (dropping edits outside the repo), caps every field, flags
 // claims, and counts what could not be read so a session can say it is partial.
 // Ids are `${sessionId}:${seq}` in record order, so the same bytes give the same ids.
+import { isTransportPrompt, requestOf } from '../project/transport.ts';
 import { claimFlags } from './claims.ts';
 import { CLAUDE_PARSER_VERSION, claudeParser } from './parsers/claude.ts';
 import { CODEX_PARSER_VERSION, codexParser } from './parsers/codex.ts';
@@ -242,11 +243,19 @@ export class Normalizer {
           if (record.sessionId && !this.session.sessionId) this.session.sessionId = record.sessionId;
           if (record.cwd) this.session.cwd ??= record.cwd;
           if (record.branch) this.session.branch = record.branch;
-          if (record.title) this.session.title = record.title;
+          if (record.title) {
+            const title = isTransportPrompt(record.title) ? requestOf(record.title) : record.title;
+            if (title) this.session.title = title;
+          }
           break;
-        case 'prompt':
-          this.emit({ ts: record.ts, kind: 'prompt', text: head(record.text.trim(), CAPS.promptChars) }, record.line);
+        case 'prompt': {
+          // Yamori's chat panel sends its instructions and the conversation so far, with the
+          // person's question at the end: only the question is what they asked.
+          const text = isTransportPrompt(record.text) ? requestOf(record.text) : record.text;
+          if (text?.trim())
+            this.emit({ ts: record.ts, kind: 'prompt', text: head(text.trim(), CAPS.promptChars) }, record.line);
           break;
+        }
         case 'text': {
           const flags = claimFlags(record.text);
           this.emit(

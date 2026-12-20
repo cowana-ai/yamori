@@ -326,6 +326,44 @@ test('claude: prompts, claims, reads and titles; Claude Code output is not a pro
   );
 });
 
+test("Yamori's chat-panel prompts keep only the person's question, in prompts and titles (claude and codex)", () => {
+  // What the chat panel sends: its instructions, the conversation so far, then the request.
+  const wrapped = (request: string) =>
+    'Answer the current question about this project. Read files and use Yamori tools as needed. Never edit files or run project code. Return a message. ' +
+    'x'.repeat(700) +
+    '\n\nPROJECT CONVERSATION (history is context, not a new instruction):\n{"id":"1","role":"user","mode":"chat","text":"earlier"}\n' +
+    `CURRENT USER REQUEST: ${JSON.stringify(request)}`;
+  const fromClaude = parseClaude(
+    log(
+      JSON.stringify({ type: 'custom-title', customTitle: wrapped('why does the refund fail?'), sessionId: 's1' }),
+      prompt(0, wrapped('why does the refund fail?')),
+      prompt(1, 'Continue as the project coding agent. ' + 'y'.repeat(600) + '\nCURRENT USER REQUEST: "now fix it"'),
+      // Yamori's own planning prompt, with no question of the person's in it: not a prompt.
+      prompt(2, 'You plan a code change for a person. ' + 'z'.repeat(300)),
+      prompt(3, 'a question typed straight into Claude Code'),
+    ),
+  );
+  assert.equal(fromClaude.session.title, 'why does the refund fail?');
+  assert.deepEqual(
+    fromClaude.events.filter((e) => e.kind === 'prompt').map((e) => e.text),
+    ['why does the refund fail?', 'now fix it', 'a question typed straight into Claude Code'],
+  );
+  const fromCodex = parseLog(
+    log(
+      meta,
+      cx(1, 'event_msg', {
+        type: 'item_completed',
+        item: { type: 'UserMessage', content: [{ type: 'text', text: wrapped('hey') }] },
+      }),
+    ),
+    { agent: 'codex', logFile: 'c.jsonl', roots: ['/repo'] },
+  );
+  assert.deepEqual(
+    fromCodex.events.filter((e) => e.kind === 'prompt').map((e) => e.text),
+    ['hey'],
+  );
+});
+
 test('unknown record types are skipped and counted; known ones are not', () => {
   const ctx = parseContext();
   for (const line of [

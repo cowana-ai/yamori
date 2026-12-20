@@ -5,21 +5,15 @@ import path from 'node:path';
 import os from 'node:os';
 import { spawn } from 'node:child_process';
 import engineModule from '../engine/engine.cjs';
+import { isTransportPrompt, requestOf } from './transport.ts';
 const validId = (id: any) => typeof id === 'string' && /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(id);
 const sameRoot = async (a: any, b: any) => { if (!a || !b) return false; const real = async (value: any) => fs.realpath(value).catch(() => path.resolve(value)); const [x, y] = await Promise.all([real(a), real(b)]); return process.platform === 'win32' ? x.toLowerCase() === y.toLowerCase() : x === y; };
 const milliseconds = (value: any) => Number(value) < 100000000000 ? Number(value) * 1000 : Number(value);
 // Providers may derive a thread's title/preview from Yamori's full request.
-// Those prompts are transport, not something to print into the conversation.
-function isTransportPrompt(text: any) {
-  return typeof text === 'string' && (text.includes('PROJECT CONVERSATION (history is context') || /^(?:The user approved this Yamori plan\.|Answer the current question about this project\.|Continue as the project coding agent\.|Discuss this project using read-only Yamori tools\.|You plan a code change for a person)/.test(text.trimStart()));
-}
+// Those prompts are transport, not something to print into the conversation (transport.ts).
 function cleanTitle(value: any, fallback = 'Yamori conversation') {
   let text = typeof value === 'string' ? value : '';
-  if (isTransportPrompt(text)) {
-    const request = text.match(/\nCURRENT (?:USER REQUEST|QUESTION):\s*([\s\S]+)$/);
-    try { text = request ? JSON.parse(request[1]!) : fallback; } catch { text = fallback; }
-    if (typeof text !== 'string' || isTransportPrompt(text)) text = fallback;
-  }
+  if (isTransportPrompt(text)) text = requestOf(text) ?? fallback;
   return text.replace(/[\x00-\x1f\x7f\s]+/g, ' ').trim().slice(0, 160) || fallback;
 }
 function decodeText(text: any) {
