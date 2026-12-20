@@ -918,7 +918,7 @@ const TIMELINE_STYLE = `
 .st-bins .bn-tl-legend { position: absolute; left: 18px; bottom: 4px; margin: 0; display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--bn-muted); pointer-events: none; }
 .st-bins .bn-tl-legend i { width: 7px; height: 7px; border-radius: 50%; background: var(--bn-danger, #f26d6d); }
 .st-bins .bn-tl-fold { position: absolute; left: 4px; top: 4px; z-index: 5; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--bn-muted); cursor: pointer; font-size: 12px; }
-.st-bins .bn-tl-fold:hover { color: var(--bn-ink); background: color-mix(in oklch, var(--bn-ink) 6%, transparent); }
+.st-bins .bn-tl-fold:hover { color: var(--bn-ink); background: var(--tl-hover, color-mix(in oklch, var(--bn-ink) 6%, transparent)); }
 .st-bins .bn-tl-fold:focus-visible, .st-bins .bn-tl-nowbtn:focus-visible, .st-bins .bn-tl-branchbtn:focus-visible, .st-bins .bn-tl-branchx:focus-visible { outline: 2px solid var(--bn-focus); outline-offset: 2px; }
 .st-bins .bn-tl-river.folded :is(.bn-tl-legend, .bn-tl-hint) { display: none; }
 .st-bins .bn-tl-nowbtn { position: absolute; top: 3px; z-index: 5; transform: translateX(-50%); padding: 2px 8px; border: 1px solid var(--bn-border); border-radius: 6px; background: var(--bn-surface); color: var(--bn-ink); font: 500 10.5px var(--bn-mono); cursor: pointer; }
@@ -963,15 +963,20 @@ const TIMELINE_STYLE = `
 .st-bins .bn-tl-rows dd { margin: 0; color: var(--bn-ink); }
 .st-bins .bn-tl-rows dd.decided { color: color-mix(in oklch, var(--av-amber) 70%, var(--bn-ink)); }
 .st-bins .bn-tl-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
-.st-bins .bn-tl-river { position: absolute; left: 0; right: 0; bottom: 0; z-index: 5; border-top: 1px solid var(--bn-hair); background: color-mix(in oklch, var(--bn-page) 94%, transparent); user-select: none; touch-action: none; }
+/* The strip in the map's own cool obsidian tones. Mixed in oklch, these near-greys lose their hue
+   (the browser keeps it as "none", drawn as red), so the river and its label column drifted warm.
+   Paper and high contrast keep their own mixes below. */
+.st-bins { --tl-bg: var(--bn-page); --tl-side: var(--bn-chrome); --tl-grid: var(--bn-hair); --tl-grid-week: var(--bn-border); --tl-now: color-mix(in srgb, var(--bn-ink) 30%, transparent); --tl-hover: color-mix(in srgb, var(--bn-ink) 6%, transparent); }
+body[data-palette="paper"] .st-bins, body.vscode-high-contrast .st-bins, body.vscode-high-contrast-light .st-bins { --tl-bg: initial; --tl-side: initial; --tl-grid: initial; --tl-grid-week: initial; --tl-now: initial; --tl-hover: initial; }
+.st-bins .bn-tl-river { position: absolute; left: 0; right: 0; bottom: 0; z-index: 5; border-top: 1px solid var(--bn-hair); background: var(--tl-bg, color-mix(in oklch, var(--bn-page) 94%, transparent)); user-select: none; touch-action: none; }
 .st-bins .bn-tl-plot { position: absolute; inset: 0; overflow: hidden; }
-.st-bins .bn-tl-plot::before { content: ''; position: absolute; z-index: 2; left: 0; top: 0; bottom: 0; width: var(--tl-left, 200px); background: color-mix(in oklch, var(--bn-page) 96%, var(--bn-ink)); border-right: 1px solid var(--bn-hair); pointer-events: none; }
+.st-bins .bn-tl-plot::before { content: ''; position: absolute; z-index: 2; left: 0; top: 0; bottom: 0; width: var(--tl-left, 200px); background: var(--tl-side, color-mix(in oklch, var(--bn-page) 96%, var(--bn-ink))); border-right: 1px solid var(--bn-hair); pointer-events: none; }
 .st-bins .bn-tl-svg { position: absolute; left: 0; top: 0; overflow: visible; }
-.st-bins .bn-tl-grid { stroke: color-mix(in oklch, var(--bn-muted) 14%, transparent); }
-.st-bins .bn-tl-grid.week { stroke: color-mix(in oklch, var(--bn-muted) 26%, transparent); }
+.st-bins .bn-tl-grid { stroke: var(--tl-grid, color-mix(in oklch, var(--bn-muted) 14%, transparent)); }
+.st-bins .bn-tl-grid.week { stroke: var(--tl-grid-week, color-mix(in oklch, var(--bn-muted) 26%, transparent)); }
 .st-bins .bn-tl-spine { stroke: color-mix(in oklch, var(--av-cyan) 55%, transparent); stroke-width: 1.6; }
 .st-bins .bn-tl-lane { stroke: color-mix(in oklch, var(--bn-muted) 18%, transparent); stroke-dasharray: 2 6; }
-.st-bins .bn-tl-now { stroke: color-mix(in oklch, var(--bn-ink) 30%, transparent); stroke-dasharray: 2 3; }
+.st-bins .bn-tl-now { stroke: var(--tl-now, color-mix(in oklch, var(--bn-ink) 30%, transparent)); stroke-dasharray: 2 3; }
 .st-bins .bn-tl-nowtext, .st-bins .bn-tl-forktext { fill: var(--bn-muted); font: 10px var(--bn-mono); }
 .st-bins .bn-tl-day { position: absolute; top: 8px; transform: translateX(-50%); font: 500 10px var(--bn-mono); letter-spacing: .04em; color: var(--bn-muted); white-space: nowrap; }
 .st-bins .bn-tl-day.month { color: var(--bn-ink); }

@@ -129,12 +129,14 @@ body.vscode-high-contrast:has(#stages-view.st-bins-on), body.vscode-high-contras
 .st-bins .st-canvas2.st-canvas-html.dragging { cursor: grabbing; }
 .st-bins .st-world-html { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
 .st-bins .bn-status { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; column-gap: 12px; min-height: 22px; padding: 0 8px 0 10px; border-top: 1px solid var(--bn-hair); background: var(--bn-chrome); font-size: 11px; color: var(--bn-muted); }
+/* The footer: the project name, then each fact after a hairline ("ledgerly │ Past sessions indexed · 223"). */
+.st-bins .bn-status-where { display: inline-flex; align-items: center; min-width: 0; overflow: hidden; line-height: 14px; white-space: nowrap; }
+.st-bins .bn-status-where > * + * { margin-left: 9px; padding-left: 9px; border-left: 1px solid var(--bn-hair); }
 .st-bins .bn-status-repo { font-family: var(--bn-mono); color: var(--bn-ink); }
 .st-bins .bn-status-ok, .st-bins .bn-status-idx { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
 .st-bins .bn-status-ok::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--av-mint, #6cd294); opacity: .85; }
 .st-bins .bn-status-tools .bn-btn, .st-bins .bn-zoom .bn-btn { min-height: 18px; height: 18px; padding: 0 6px; border-radius: 3px; font-size: 11px; font-weight: 450; color: var(--bn-muted); }
 .st-bins .bn-zoom .bn-icon-btn { width: 18px; min-height: 18px; }
-.st-bins .bn-where { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .st-bins .bn-zoom .bn-btn { min-height: 28px; }
 .st-bins .bn-zoom .bn-icon-btn { width: 28px; }
 .st-bins .bn-zoom-value { min-width: 4ch; text-align: center; font-variant-numeric: tabular-nums; }
@@ -1808,7 +1810,7 @@ function createBinsView(env) {
       legendNew, legendEdited,
       h('span', {}, 'Dashed connectors follow the displayed order. A run can skip or revisit stages.'),
       h('p', {}, 'Drag bins to move them. Drag the canvas or use arrow keys to pan. Use + and − to zoom.')));
-  const where = h('span', { class: 'bn-where' });
+  const where = h('span', { class: 'bn-status-where' });
   const zoomLevel = h('span', { class: 'bn-zoom-value' }, '100%');
   const zoom = h('div', { class: 'bn-zoom', role: 'group', 'aria-label': 'Canvas controls' },
     tool('zoomOut', '', 'M5 12h14', { class: 'bn-btn bn-icon-btn', 'aria-label': 'Zoom out', title: 'Zoom out (−)' }), zoomLevel,

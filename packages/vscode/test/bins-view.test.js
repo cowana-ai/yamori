@@ -3527,6 +3527,25 @@ test('Agent settings: one quiet line while past sessions are read, none once don
   } finally { ctx.done(); }
 });
 
+test('the footer: the project name, then each fact after a hairline, the name brighter than the facts', async () => {
+  const ctx = await binsMap(2);
+  try {
+    ctx.view.receive({ type: 'map/sessionIndex', req: 0, done: 223, total: 223, enabled: true, cursor: false });
+    const where = ctx.root.querySelector('.bn-status-where');
+    assert.ok(where, 'the footer has its own holder');
+    assert.ok(!where.classList.contains('bn-where'), "not the 'Where it sits' card's class, whose box would wrap it");
+    const items = where.querySelectorAll('span').filter(node => node.parentNode === where);
+    assert.deepEqual(items.map(node => node.className), ['bn-status-repo', 'bn-status-idx']);
+    assert.deepEqual(items.map(node => text(node)), [text(items[0]), 'Past sessions indexed · 223']);
+    const { BINS_STYLE } = require('../src/views/bins-view');
+    assert.match(BINS_STYLE, /\.st-bins \.bn-status-where > \* \+ \* \{ margin-left: 9px; padding-left: 9px; border-left: 1px solid var\(--bn-hair\); \}/, 'a hairline and space before each fact');
+    assert.match(BINS_STYLE, /\.st-bins \.bn-status-repo \{[^}]*color: var\(--bn-ink\)/, 'the name in ink');
+    assert.match(BINS_STYLE, /\.st-bins \.bn-status \{[^}]*color: var\(--bn-muted\)/, 'the facts muted');
+    for (const [token, value] of [['--bn-ink', '#e6ebf5'], ['--bn-muted', '#8b94a8'], ['--bn-hair', '#232836']])
+      assert.ok(BINS_STYLE.includes(`  ${token}: ${value};`), `${token} is ${value} in obsidian`);
+  } finally { ctx.done(); }
+});
+
 test('a session Yamori history has no snapshots of opens on what its log says: the request and prompts, files and steps, failed commands, problems; a quiet note that diffs need snapshots', async () => {
   const ctx = await binsMap(3, { stages: 3 });
   try {

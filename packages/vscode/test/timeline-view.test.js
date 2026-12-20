@@ -639,3 +639,24 @@ test('in a part, stage or step: Past sessions here (N), folded; it lists the age
     assert.ok(ctx.root.querySelector('.bn-av-versions'), 'the session panel');
   } finally { ctx.done(); }
 });
+
+test('the timeline strip uses the cool obsidian tones (no hue-less oklch mixes); Paper and high contrast keep their own', () => {
+  const { TIMELINE_STYLE } = require('../src/views/timeline-view');
+  const rule = selector => {
+    const at = TIMELINE_STYLE.indexOf(selector + ' {');
+    assert.ok(at >= 0, selector + ' has a rule');
+    return TIMELINE_STYLE.slice(at, TIMELINE_STYLE.indexOf('}', at) + 1);
+  };
+  const tones = rule('.st-bins');
+  for (const [name, value] of [['--tl-bg', 'var(--bn-page)'], ['--tl-side', 'var(--bn-chrome)'], ['--tl-grid', 'var(--bn-hair)'], ['--tl-grid-week', 'var(--bn-border)']])
+    assert.ok(tones.includes(`${name}: ${value};`), `${name} is ${value}`);
+  assert.doesNotMatch(tones, /in oklch/, 'its own mixes in sRGB, which keeps the hue');
+  assert.match(rule('.st-bins .bn-tl-river'), /background: var\(--tl-bg, /, 'the river');
+  assert.match(rule('.st-bins .bn-tl-river'), /border-top: 1px solid var\(--bn-hair\)/);
+  assert.match(rule('.st-bins .bn-tl-plot::before'), /background: var\(--tl-side, [^;]*\); border-right: 1px solid var\(--bn-hair\)/, 'the label column');
+  assert.match(rule('.st-bins .bn-tl-grid'), /stroke: var\(--tl-grid, /, 'day lines');
+  assert.match(rule('.st-bins .bn-tl-grid.week'), /stroke: var\(--tl-grid-week, /, 'week lines');
+  const reset = rule('body[data-palette="paper"] .st-bins, body.vscode-high-contrast .st-bins, body.vscode-high-contrast-light .st-bins');
+  for (const name of ['--tl-bg', '--tl-side', '--tl-grid', '--tl-grid-week', '--tl-now', '--tl-hover'])
+    assert.ok(reset.includes(`${name}: initial;`), `Paper and high contrast fall back from ${name}`);
+});
