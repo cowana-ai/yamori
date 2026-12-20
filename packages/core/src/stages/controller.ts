@@ -335,11 +335,8 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
     if (item.file && !graph.files[item.file]) item.file = undefined;
     const card = item.workflowId && item.open ? stages.stageView(db, graph, item.entry.explanations, item.workflowId, item.open) : undefined;
     if (card) { card.notes = vault.stageNotes(item.workflowId, card.id).text; card.part = item.workflowId; }
-    const lineOf = (file: any, symbol: any) => { const def = stages.symbolsOf(graph.files[file]).find(entry => entry.name === symbol); return def ? def.start || def.line : 1; };
-    const names = new Map(view.parts.map((part: any) => [part.id, part.name]));
-    const queue = view.parts.flatMap((part: any) => review.reviewQueue(db, part.id).map((change: any) => ({ ...change, part_name: names.get(change.workflow_id),
-      detail: change.detail && { ...change.detail, steps: (change.detail.steps || []).map((step: any) => ({ ...step, line: lineOf(step.file, step.symbol) })) } }))).sort((a: any, b: any) => a.at < b.at ? -1 : 1);
-    return { ...base, system: view, part: item.workflowId, card, queue, systemNotes: vault.systemNotes(),
+    // No review queue: a change the map records is history (settlePending), never a decision.
+    return { ...base, system: view, part: item.workflowId, card, systemNotes: vault.systemNotes(),
       partDetail: item.workflowId ? system.partDetail(db, graph, item.entry.notes, item.workflowId) : undefined,
       partFlow: item.workflowId ? system.partFlow(db, graph, item.workflowId) : undefined,
       partCalls: item.workflowId ? item.callLinks?.[item.workflowId]?.links : undefined,
@@ -1828,7 +1825,7 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
     item.steer = { intent: text, targets: valid, phase: 'saved', message: 'Saved as a to-do in ' + (valid.length ? 'the notes of ' + valid.map((target: any) => db.stage(target.part, target.stage).name).join(', ') : 'the system notes') + '. Your agents read it before they work on that code.' };
   }
 
-  const MUTATIONS = new Set(['rename', 'describeStep', 'pin', 'merge', 'move', 'decide', 'refresh', 'refreshPart', 'refreshStage', 'handToAgent', 'steerApply', 'steerUndo', 'markReviewed']);
+  const MUTATIONS = new Set(['rename', 'describeStep', 'pin', 'merge', 'move', 'refresh', 'refreshPart', 'refreshStage', 'handToAgent', 'steerApply', 'steerUndo']);
   async function receive(item: any, value: any) {
     if (!value || typeof value.type !== 'string') return;
     await handle(item, value);
@@ -1887,23 +1884,6 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
         item.open = db().stage(part, message.stage) ? message.stage : target;
         break;
       }
-      case 'decide': {
-        if (!['approved', 'rejected'].includes(message.status)) break;
-        const decided = review.decide(db(), Number(message.id), message.status, typeof message.why === 'string' ? message.why : '', { headSha: await head(item) });
-        try { notesOf(item).appendChange(db(), decided); } catch (error: any) { item.notice = 'The change log was not written: ' + error.message; }
-        break;
-      }
-      // Approve (or reject) every pending change of a part at once: one transaction. With a
-      // stage (the bins map's stage bin), only that stage's changes: never another stage's.
-      case 'decideAll': {
-        if (!['approved', 'rejected'].includes(message.status)) break;
-        const sha = await head(item), why = typeof message.why === 'string' ? message.why : '';
-        const scope = typeof message.stage === 'string' && message.stage ? { stageId: message.stage } : {};
-        const decided = db().transaction(() => db().changes(part, { status: 'pending', ...scope }).map((change: any) => review.decide(db(), change.id, message.status, why, { headSha: sha })));
-        for (const change of decided) { try { notesOf(item).appendChange(db(), change); } catch (error: any) { item.notice = 'The change log was not written: ' + error.message; } }
-        item.notice = (message.status === 'approved' ? 'Approved ' : 'Rejected ') + decided.length + ' changes.';
-        break;
-      }
       // Expand all, one row, the zoom and the open frames of one part (small, numbers and ids only).
       case 'mapView': {
         const part = String(message.part || ''), value = message.value;
@@ -1915,12 +1895,6 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
       }
       // The one-time "Layout reset for the new map" notice was seen: the old boxes go.
       case 'mapLayoutNotice': { const layouts = layoutsFor(item); for (const key of Object.keys(layouts)) if (key.startsWith('pflow:')) delete layouts[key]; db().setMeta('layouts', JSON.stringify(layouts)); db().setMeta('map_layout_notice', '1'); break; }
-      case 'markReviewed': { const sha = await head(item); for (const workflow of db().workflows()) review.markReviewed(db(), workflow.id, sha); break; }
-      case 'diff': {
-        const change = db().change(Number(message.id));
-        if (change) await map.openDiff(item.entry, change.base_sha || db().workflow(change.workflow_id)?.base_sha, message.file, message.line);
-        break;
-      }
       case 'addNote': notesOf(item).addNote(db(), part, message.stage, message.text, { author: 'You' }); break;
       case 'addSystemNote': notesOf(item).addSystemNote(db(), message.text, { author: 'You' }); break;
       case 'openNote': {

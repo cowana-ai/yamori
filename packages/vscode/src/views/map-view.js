@@ -816,7 +816,7 @@ function createLayeredView(env) {
           same.length ? h('p', { class: 'st-muted st-pdiff-same' }, 'Unchanged: ', ...same.map((step, index) => [index ? ', ' : '', h('code', {}, step.symbol)])) : undefined];
       })()];
   }
-  // --- What changed: pending changes lit on the map, reviewed in the panel ---
+  // --- What changed: the changes the map recorded, lit on the map, read in the panel (no decision) ---
   function changesLayer(sys) {
     const payload = data.changes && data.changes.part === sys.part ? data.changes : undefined;
     if (!payload) return [muted('Loading the changes…')];
@@ -826,17 +826,14 @@ function createLayeredView(env) {
     const shas = newest?.base_sha || newest?.head_sha ? (newest.base_sha || '?').slice(0, 7) + ' → ' + (newest.head_sha || 'now').slice(0, 7) : '';
     const banner = h('div', { class: 'st-upgrade st-map-changes-banner', role: 'status' },
       h('div', {}, h('b', {}, byStage.size + ' of ' + payload.stages + ' stages changed'), ' ', muted((newest?.source ? newest.source + ' · ' : 'Found ') + when + (shas ? ' · ' + shas : ''))),
-      h('div', { class: 'st-row' }, payload.items.length > 1 ? go('decideAll', { part: sys.part, status: 'approved' }, 'Approve all') : undefined, link('mapChangesExit', {}, 'Show all stages')));
+      h('div', { class: 'st-row' }, link('mapChangesExit', {}, 'Show all stages')));
     const extraOf = item => byStage.has(item.id) ? { changed: true, summary: byStage.get(item.id)[0].summary + (byStage.get(item.id).length > 1 ? ' (+' + (byStage.get(item.id).length - 1) + ' more)' : '') } : {};
     const dimOf = item => byStage.has(item.id) ? undefined : 'far changes';
-    const decide = item => h('div', { class: 'st-row st-map-decide' },
-      h('textarea', { id: 'st-map-why-' + item.id, rows: 1, placeholder: 'Why (optional, kept in the change log)' }),
-      go('mapDecide', { id: item.id, status: 'approved' }, 'Approve'), act('mapDecide', { id: item.id, status: 'rejected' }, 'Reject'), act('diff', { id: item.id }, 'Open diff', { title: 'The code diff in the editor' }));
     const cardFor = item => h('article', { class: 'st-card st-map-change', 'aria-label': 'Change to ' + item.stage_name },
       h('h3', {}, item.stage_name, spacer(), act('mapEnlarge', { id: item.id }, 'Enlarge ⤢', { class: 'st-link', title: 'Read this change full width' })),
       h('p', { class: 'st-map-change-summary' }, item.summary),
       muted(new Date(item.at).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) + (item.files.length ? ' · ' + item.files.map(fileName).join(' · ') : '')),
-      changeBody(item, false), decide(item));
+      changeBody(item, false));
     // One change, full width: everything readable, the map out of the way.
     const enlarged = ui.mapChangeFull !== undefined && payload.items.find(item => item.id === ui.mapChangeFull);
     if (enlarged) {
@@ -845,7 +842,7 @@ function createLayeredView(env) {
         h('div', { class: 'st-row' }, link('mapEnlarge', { id: '' }, '← All changes'), spacer(), muted(new Date(enlarged.at).toLocaleString())),
         h('h2', {}, enlarged.stage_name), h('p', { class: 'st-map-change-summary' }, enlarged.summary),
         enlarged.files.length ? muted(enlarged.files.join(' · ')) : undefined,
-        changeBody(enlarged, true), decide(enlarged))];
+        changeBody(enlarged, true))];
     }
     return [banner, h('div', { class: 'st-map-split' },
       h('div', { class: 'st-map-left' }, mapCanvas(sys, { dimOf, extraOf })),
@@ -1346,7 +1343,6 @@ function createLayeredView(env) {
       case 'mapEnlarge': ui.mapChangeFull = d.id ? Number(d.id) : undefined; render(); if (!d.id) root.scrollTop = 0; return true;
       case 'mapDiffAll': ui.mapDiffAll = { ...(ui.mapDiffAll || {}), [d.id]: !(ui.mapDiffAll || {})[d.id] }; render(); return true;
       case 'mapLoadChange': mapClient.ask('change', { part: partNow(), id: Number(d.id) }, state().rev); return true;
-      case 'mapDecide': { const why = root.querySelector('#st-map-why-' + d.id)?.value || ''; send('decide', { id: Number(d.id), status: d.status, why }); return true; }
       case 'jump': send('jump', { file: d.file, line: Number(d.line), endLine: Number(d.end) || undefined }); return true;
       case 'mapAddNote': { const field = root.querySelector('#st-map-note'), text = field?.value.trim(); if (!text) return true; send('addNote', { part: d.part, stage: d.stage, text }); field.value = ''; return true; }
       default: return false;
