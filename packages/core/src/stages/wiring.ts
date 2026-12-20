@@ -8,7 +8,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import project from '../project/graph.cjs';
-import { fileAccess, patternRegExp } from './datafiles.ts';
+import { fileAccess, newestMatching, patternRegExp } from './datafiles.ts';
 import {
   AI_HOSTS,
   AI_METHODS,
@@ -27,10 +27,10 @@ import {
 } from './wiring-rules.ts';
 import { findModels, importsOf, type MlModel } from './ml-models.ts';
 import type { Assign, Expr, FnFlow } from './flows.ts';
-import { type Lineage, lineages } from './lineage.ts';
+import { type Lineage, lineages, systemFiles } from './lineage.ts';
 import { computeLogic, type FnCall, type FnLogic } from './logic.ts';
 
-export const WIRING_VERSION = 17;
+export const WIRING_VERSION = 18;
 // An AI call's id, as the AI index names it (ai-index.ts aiId).
 const aiId = (site: Site) => crypto.createHash('sha1').update(`${site.file}:${site.line}:${site.symbol ?? ''}`).digest('hex').slice(0, 12);
 const posix = path.posix;
@@ -101,6 +101,10 @@ export type AiSite = {
   inputs?: string[];
   json?: true;
   saved?: string[];
+  // Sent through a function several AI calls share (ask_judge, which every judge calls with its own
+  // name): where it is, and how many AI calls go through it.
+  // calls: the model helpers it calls in turn (chat), for tracing what it is told.
+  shared?: { symbol: string; file: string; line: number; count: number; calls: string[] };
 };
 // A piece of what a model is told: the lines it is written on (end 0: the whole file), its
 // role, and the slots filled in when it is sent (${structure}, {topic}, <style>…</style>).
@@ -915,7 +919,7 @@ export async function computeWiring(input: WiringInput): Promise<Wiring> {
     // still matched above, only the mode is unknown).
     if (text.length <= MAX_ACCESS_SCAN)
     try {
-      const found = (memo?.access as ReturnType<typeof fileAccess> | undefined) ?? (fileAccess(text, { lang: grammar }) || []);
+      const found = (memo?.access as ReturnType<typeof fileAccess> | undefined) ?? (fileAccess(text, { lang: grammar, every: true }) || []);
       if (memo) memo.access = found;
       accesses.set(file, found);
     } catch {
@@ -1313,7 +1317,9 @@ export async function computeWiring(input: WiringInput): Promise<Wiring> {
     for (const user of constantUsers(mention.site)) if (!asset.users.some(item => item.file === user.file && item.line === user.line)) asset.users.push(user);
   }
   // Data the code reads or writes by a path pattern ({topic}/structure.md), from datafiles.
-  for (const [file, list] of accesses) {
+  for (const [file, all] of accesses) {
+    // One asset per pattern, whichever lines of the file read it.
+    const list = all.filter((access, at) => all.findIndex(other => other.mode === access.mode && other.pattern === access.pattern) === at);
     for (const access of list) {
       const ext = posix.extname(access.pattern).toLowerCase();
       if (!ASSET_EXTENSIONS.has(ext)) continue;
@@ -1728,17 +1734,38 @@ export async function computeWiring(input: WiringInput): Promise<Wiring> {
   return ai.filter(outer => !ai.some(inner => inner !== outer && inner.site.file === outer.site.file && inner.site.line > outer.site.line && (defsOf(outer.site.file).find(def => def.name === outer.site.symbol)?.end ?? 0) >= inner.site.line));
   };
   let ai = findSites();
-  // A short wrapper other files call to ask a model (ask_json around client.chat) is a model
-  // helper too: the functions calling it are where the asking happens.
-  const wrappers = ai.filter(item => {
-    const def = defsOf(item.site.file).find(entry => entry.name === item.site.symbol);
-    if (!def || (def.end ?? 0) - (def.start ?? 0) > 80 || !item.site.symbol || item.site.symbol.length < 4) return false;
-    const users = (graph.edges || []).filter(edge => edge.to === item.site.file && callsName(texts.get(edge.from) || '', item.site.symbol as string));
-    return new Set(users.map(edge => edge.from)).size >= 2;
-  });
-  if (wrappers.length) {
-    for (const item of wrappers) (helpers.get(item.site.file) ?? helpers.set(item.site.file, new Set()).get(item.site.file))?.add(item.site.symbol as string);
+  // A short wrapper that asks a model for its callers is a model helper too: the functions calling
+  // it are where the asking happens, each an AI call of its own. Either other files call it
+  // (ask_json around client.chat), or two or more functions call it and choose what it is told:
+  // it has no prompt of its own, or it reads a prompt file named by what it is handed
+  // (ask_judge(kind) reading judges/<kind>/judge.md). Followed up a few wrappers
+  // (judge_tone → ask_judge → chat).
+  const wrapperSites = new Map<string, AiSite>();
+  for (let round = 0; round < 3; round++) {
+    const wrappers = ai.filter(item => {
+      const symbol = item.site.symbol;
+      const def = defsOf(item.site.file).find(entry => entry.name === symbol);
+      if (!def || !symbol || (def.end ?? 0) - (def.start ?? 0) > 80 || symbol.length < 4) return false;
+      const users = new Set((graph.edges || []).filter(edge => edge.to === item.site.file && edge.from !== item.site.file && callsName(texts.get(edge.from) || '', symbol)).map(edge => edge.from));
+      if (users.size >= 2 && round === 0) return true;
+      // Past that, only a wrapper whose callers each hand it their own prompt, or name its prompt
+      // file, so a call with a prompt of its own (write_summary) stays one AI call however many call it.
+      const callers = [item.site.file, ...users].flatMap(file => defsOf(file).filter(other => other.name !== symbol && !((other.start ?? 0) <= (def.start ?? 0) && (other.end ?? 0) >= (def.end ?? 0))).map(other => bodyOf(file, other).split('\n').slice(1).join('\n')).filter(text => callsName(text, symbol)));
+      return callers.length >= 2 && promptByCallers(bodyOf(item.site.file, def), callers, symbol, (item.pieces || []).some(piece => !piece.via));
+    });
+    if (!wrappers.length) break;
+    for (const item of wrappers) {
+      (helpers.get(item.site.file) ?? helpers.set(item.site.file, new Set()).get(item.site.file))?.add(item.site.symbol as string);
+      wrapperSites.set(`${item.site.file}#${item.site.symbol}`, item);
+    }
     ai = findSites();
+  }
+  // Each AI call sent through such a wrapper says which, and how many share it.
+  for (const wrapper of wrapperSites.values()) {
+    const symbol = wrapper.site.symbol as string;
+    const users = ai.filter(item => item.via === 'helper' && item.calls.includes(symbol) && (item.site.file === wrapper.site.file || (graph.edges || []).some(edge => edge.from === item.site.file && edge.to === wrapper.site.file)));
+    if (users.length < 2) continue;
+    for (const item of users) if (!item.shared) item.shared = { symbol, file: wrapper.site.file, line: wrapper.site.line, count: users.length, calls: wrapper.calls };
   }
   // Prompt files: their length and slots, read once.
   const promptText = new Map<string, string | undefined>();
@@ -1885,8 +1912,106 @@ export async function computeWiring(input: WiringInput): Promise<Wiring> {
     if (names.size) fn.returns = [...names].slice(0, 12);
   }
   wiring.lineage = lineages(wiring, aiId);
+  // A call whose prompt files only tracing finds (each judge through ask_judge reads
+  // judges/<its name>/judge.md): those files, as what it is told.
+  for (const item of ai) {
+    if (item.prompts.length) continue;
+    const lineage = wiring.lineage[aiId(item.site)];
+    const found = lineage ? [...new Set(systemFiles(lineage).flatMap((pattern): string[] => { if (!pattern.includes('{')) return all.includes(pattern) ? [pattern] : []; const hit = newestMatching(input.root, all, pattern); return hit ? [hit.file] : []; }))] : [];
+    if (!found.length) continue;
+    item.prompts = found.slice(0, 8);
+    // Its card shows their text, as it shows a prompt file read in the call's own code.
+    for (const file of item.prompts) {
+      const text = texts.get(file) ?? (await read(file));
+      if (text === undefined || (item.pieces || []).some(piece => piece.file === file)) continue;
+      (item.pieces ??= []).push({ file, line: 1, end: text.split('\n').length, role: 'file', slots: slotsOf(text), ...(item.shared ? { via: item.shared.symbol } : {}) });
+    }
+  }
   clock('lineage');
   return wiring;
+}
+
+// Its parameters, by name, from the signature at the top of a function's text.
+const NOT_PROMPT_PARAM = /^(self|cls|this|settings|config|cfg|client|run|runner|model|options|opts|kwargs|args|ctx|context|log|logger|signal|usage)$/i;
+function splitTop(text: string): string[] {
+  const out: string[] = [];
+  let depth = 0, piece = '', quote = '';
+  for (const char of `${text},`) {
+    if (quote) { piece += char; if (char === quote) quote = ''; continue; }
+    if (char === '"' || char === "'" || char === '`') { quote = char; piece += char; continue; }
+    if ('([{'.includes(char)) depth++;
+    else if (')]}'.includes(char)) depth--;
+    if (char === ',' && depth === 0) { out.push(piece.trim()); piece = ''; } else piece += char;
+  }
+  return out.filter(Boolean);
+}
+export function paramsOf(body: string): string[] {
+  const signature = /^[^(]*\(([\s\S]*?)\)\s*(?:->[^:\n]*)?(?::|\{|=>)/.exec(body.slice(0, 1200));
+  if (!signature) return [];
+  return splitTop(signature[1] || '').map(piece => /^\*{0,2}([A-Za-z_$][\w$]*)/.exec(piece)?.[1] || '').filter(name => name && name !== '*');
+}
+// The arguments of each call to `symbol` in a text: positional values, and named ones (key=value).
+function callArgs(text: string, symbol: string): { positional: string[]; named: Record<string, string> }[] {
+  const out: { positional: string[]; named: Record<string, string> }[] = [];
+  const head = new RegExp(`(^|[^\\w$])${symbol.replace(/\$/g, '\\$')}\\s*\\(`, 'g');
+  for (const match of text.matchAll(head)) {
+    let depth = 1, at = (match.index ?? 0) + match[0].length, quote = '';
+    const from = at;
+    for (; at < text.length && depth > 0; at++) {
+      const char = text[at] as string;
+      if (quote) { if (char === quote && text[at - 1] !== '\\') quote = ''; continue; }
+      if (char === '"' || char === "'" || char === '`') quote = char;
+      else if ('([{'.includes(char)) depth++;
+      else if (')]}'.includes(char)) depth--;
+    }
+    const positional: string[] = [], named: Record<string, string> = {};
+    for (const arg of splitTop(text.slice(from, at - 1))) {
+      const kw = /^([A-Za-z_$][\w$]*)\s*=(?!=)\s*([\s\S]+)$/.exec(arg);
+      if (kw) named[kw[1] as string] = (kw[2] as string).trim();
+      else positional.push(arg.replace(/\s+/g, ' '));
+    }
+    out.push({ positional, named });
+  }
+  return out;
+}
+// Parameters that carry instructions by their names (not data such as input or text).
+const INSTRUCTION_PARAM = /^(system|system_?prompt|systemInstruction|system_instruction|instructions?|prompt|prompts|template|persona|messages|skill|rubric)$/i;
+// A parameter naming a prompt: a path built from it with a prompt file's name
+// (dir / name / "judge.md", f"{dir}/{name}.md"), a prompt picked by it (PROMPTS[name]) or loaded
+// by it (load_prompt(name)).
+const PROMPT_EXT = /\.(md|txt|ya?ml|j2|jinja2?|prompt|tmpl|hbs|mustache)["'`]/i;
+const PROMPT_WORDS = 'prompt|template|instruction|system|rubric|skill|persona|guide';
+// Reading it, not writing it (a run's own plan.md is written, not told).
+const READS = /read|load|open\s*\(|import|render|from_?file|\.get\(|\[/i;
+const WRITES = /write|dump|save|mkdir|unlink|append|["']w["']/i;
+function namesPrompt(lines: string[], param: string): boolean {
+  const name = param.replace(/\$/g, '\\$');
+  const word = new RegExp(`(^|[^\\w$])${name}([^\\w$]|$)`);
+  const inPath = new RegExp(`/\\s*${name}\\b|\\b${name}\\s*/|\\{${name}\\}|\\$\\{${name}\\}|join\\([^)]*\\b${name}\\b`);
+  const picked = new RegExp(`(${PROMPT_WORDS})s?\\w*\\s*(\\[|\\.get\\()\\s*${name}\\b|(${PROMPT_WORDS})\\w*\\s*\\(\\s*${name}\\b`, 'i');
+  return lines.some(line => {
+    if (!word.test(line) || WRITES.test(line)) return false;
+    if (picked.test(line)) return true;
+    if (!PROMPT_EXT.test(line) || !inPath.test(line)) return false;
+    if (READS.test(line)) return true;
+    // path = dir / f"{name}.md", read a line or more later.
+    const held = /^\s*(?:const |let |var )?([A-Za-z_$][\w$]*)\s*=(?!=)/.exec(line)?.[1];
+    return !!held && lines.some(other => other !== line && new RegExp(`\\b${held}\\b`).test(other) && READS.test(other) && !WRITES.test(other));
+  });
+}
+/** A wrapper whose callers choose what the model is told: a parameter that carries instructions by
+ * its name, or names the prompt file, is handed two or more different values by its callers
+ * (ask_judge("tone", …) and ask_judge("facts", …); conversation(m, DRAW_SYSTEM) and conversation(m, EDIT_SYSTEM)). */
+// ownPrompt: it has instructions of its own, so what a parameter called prompt carries is the
+// request (route(m, prompt) with its own system text), not what it is told to do.
+export function promptByCallers(body: string, callers: string[], symbol: string, ownPrompt = false): boolean {
+  const params = paramsOf(body);
+  const offset = /^(self|cls|this)$/.test(params[0] || '') ? 1 : 0;
+  const lines = body.split('\n').slice(1);
+  const prompted = params.map((name, at) => ({ name, at: at - offset })).filter(({ name, at }) => at >= 0 && !NOT_PROMPT_PARAM.test(name) && ((!ownPrompt && INSTRUCTION_PARAM.test(name)) || namesPrompt(lines, name)));
+  if (!prompted.length) return false;
+  const calls = callers.flatMap(text => callArgs(text, symbol));
+  return prompted.some(({ name, at }) => new Set(calls.map(call => call.named[name] ?? call.positional[at]).filter((value): value is string => value !== undefined && !/^\*/.test(value))).size >= 2);
 }
 
 // The files wiring reads besides code: config, scripts, manifests and assets.

@@ -37,7 +37,7 @@ export type Source =
 export type LineagePart = { name: string; from: Source };
 export type Lineage = { id: string; file: string; line: number; callee: string; parts: LineagePart[]; nodes: number; computed: number };
 
-export const LINEAGE_LIMITS = { nodes: 1500, perInput: 16, depth: 5, callers: 3, uses: 3 };
+export const LINEAGE_LIMITS = { nodes: 4000, perInput: 16, depth: 5, callers: 3, uses: 3 };
 
 // Arguments that carry what a model is told, by their names in SDKs and helpers.
 const PROMPT_KEY = /^(messages|system|system_?prompt|systemInstruction|system_instruction|instructions|prompt|prompts|contents|input|inputs|user|user_?prompt|query|question|text|content|history|convo|conversation|chat)$/i;
@@ -102,6 +102,25 @@ function pathOf(expr: Expr, follow?: (name: string, line: number) => Expr | unde
   };
   const found = piece(expr);
   return found && /\.[A-Za-z0-9]{1,6}$/.test(found.replace(/\{[^}]*\}/g, 'x')) && /[^{}/]\.[A-Za-z0-9]{1,6}$/.test(found) ? found.replace(/\/{2,}/g, '/') : undefined;
+}
+
+/** The files an AI call's instructions are made of: prompt files and files read into its system
+ * part (or its instructions), as patterns. */
+export function systemFiles(lineage: Lineage): string[] {
+  const out: string[] = [];
+  const visit = (one: Source, depth = 0) => {
+    if (depth > 6 || out.length >= 12) return;
+    if (one.kind === 'file') out.push(one.pattern);
+    else if (one.kind === 'prompt') out.push(...one.files);
+    else if (one.kind === 'parts') for (const entry of one.entries) visit(entry.from, depth + 1);
+    else if (one.kind === 'messages') for (const item of one.items) visit(item.from, depth + 1);
+    else if (one.kind === 'seq') for (const item of one.items) visit(item, depth + 1);
+    else if (one.kind === 'either') for (const option of one.options) visit(option, depth + 1);
+    else if (one.kind === 'text') for (const fill of one.fill) visit(fill, depth + 1);
+    else if (one.kind === 'many') visit(one.of, depth + 1);
+  };
+  for (const part of lineage.parts) if (/^(system|system_?prompt|systemInstruction|system_instruction|instructions?)$/i.test(part.name)) visit(part.from);
+  return [...new Set(out)];
 }
 
 /** The lineage of every AI call the wiring knows, by AI id. */
@@ -268,7 +287,20 @@ export function lineageOf(facts: Facts, wiring: Pick<Wiring, 'ai'>, site: AiSite
     const offset = /^(self|cls|this)$/.test(ctx.flow.params[0] || '') ? 1 : 0;
     const callers = (callersOf.get(ctx.fn.key) || []).slice(0, LINEAGE_LIMITS.callers).flatMap(({ fn, call }) => {
       const flow = fn && facts.flows.get(fn.key);
-      const at = flow?.calls.find(one => one.k === 'call' && one.line === call.line && last(one.callee) === ctx.fn.symbol) as Extract<Expr, { k: 'call' }> | undefined;
+      let at = flow?.calls.find(one => one.k === 'call' && one.line === call.line && last(one.callee) === ctx.fn.symbol) as Extract<Expr, { k: 'call' }> | undefined;
+      // Handed along to be run (pool.submit(fn, a, b), partial(fn, a), Thread(target=fn, args=(a, b)),
+      // pool.map(fn, items)): the values handed with it are its arguments.
+      if (!at && flow) {
+        const handing = flow.calls.find(one => one.k === 'call' && one.line === call.line && (one.args.some(arg => arg.k === 'ref' && arg.name === ctx.fn.symbol) || (one.kw.target?.k === 'ref' && one.kw.target.name === ctx.fn.symbol))) as Extract<Expr, { k: 'call' }> | undefined;
+        if (handing) {
+          const k = handing.args.findIndex(arg => arg.k === 'ref' && arg.name === ctx.fn.symbol);
+          const listed = handing.kw.args?.k === 'list' ? handing.kw.args.items : undefined;
+          const rest = k >= 0 ? handing.args.slice(k + 1) : listed || [];
+          const each = /^(map|imap|imap_unordered|starmap)$/.test(last(handing.callee)) && rest[0] ? [{ k: 'each', of: rest[0], line: handing.line } as Expr] : rest;
+          const kw = Object.fromEntries(Object.entries(handing.kw).filter(([key]) => key !== 'target' && key !== 'args'));
+          at = { ...handing, callee: ctx.fn.symbol, args: offset ? [handing.args[0] as Expr, ...each] : each, kw };
+        }
+      }
       if (!fn || !flow || !at) return [];
       // f({ prompt, aspect }) into function f({ prompt, aspect }): the key of that name in the object handed in.
       const unpacked = at.args.flatMap(arg => (arg.k === 'dict' ? arg.entries : [])).find(entry => entry.key === param)?.value;
@@ -281,6 +313,15 @@ export function lineageOf(facts: Facts, wiring: Pick<Wiring, 'ai'>, site: AiSite
     return { kind: 'caller', param, symbol: ctx.fn.symbol, callers };
   }
 
+  // The file a value holds, or is made from (an object loaded from rules.yaml): only one it
+  // names ({dir}/tone/rules.yaml), not "some file" ({path}).
+  const fileIn = (one: Source, depth = 0): Source | undefined => {
+    if (one.kind === 'file') return (one.pattern.split('/').at(-1) || '').includes('{') ? undefined : one;
+    if (depth > 3) return undefined;
+    const inner = one.kind === 'parts' ? one.entries.map(entry => entry.from) : one.kind === 'seq' ? one.items : one.kind === 'either' ? one.options : one.kind === 'messages' ? one.items.map(item => item.from) : one.kind === 'many' ? [one.of] : [];
+    for (const item of inner) { const found = fileIn(item, depth + 1); if (found) return found; }
+    return undefined;
+  };
   // Another call's answer, or a file, that a value is (or is one of the ways it is).
   const answerIn = (one: Source): Source | undefined => (one.kind === 'ai' || one.kind === 'file' ? one : one.kind === 'either' ? one.options.find(option => option.kind === 'ai' || option.kind === 'file') : undefined);
   function resolveCall(expr: Extract<Expr, { k: 'call' }>, ctx: Ctx): Source {
@@ -356,11 +397,31 @@ export function lineageOf(facts: Facts, wiring: Pick<Wiring, 'ai'>, site: AiSite
         if (pattern) return { kind: 'file', pattern, via: target.symbol, ...where(ctx, expr.line) };
       }
       // A prompt file loaded by the names it is given (load_prompt("intro-writer")), or a file it reads.
+      // The file it reads, its gaps filled with what this call hands in (load_rules(dir, "tone")
+      // reading {dir}/{name}/rules.yaml: {dir}/tone/rules.yaml).
+      const readFile = (): Source | undefined => {
+        const pattern = target.reads?.[0]?.pattern;
+        if (!pattern || !flow) return undefined;
+        const binds = new Map<string, { expr: Expr; ctx: Ctx }>();
+        const offset = /^(self|cls|this)$/.test(flow.params[0] || '') ? 1 : 0;
+        flow.params.slice(offset).forEach((param, at) => { const arg = expr.kw[param] || expr.args[at]; if (arg) binds.set(param, { expr: arg, ctx }); });
+        const named = filled(pattern, { fn: target, flow, depth: ctx.depth + 1, binds });
+        // Only a file this call names ({dir}/tone/rules.yaml), not "some file" ({path}).
+        if ((named.split('/').at(-1) || '').includes('{')) return undefined;
+        return { kind: 'file', pattern: named, via: target.symbol, ...where(ctx, expr.line) };
+      };
       if (target.reads?.length) {
         const args = expr.args.slice(0, 2).map(arg => resolve(arg, ctx));
-        const files = [...new Set(args.flatMap(arg => literals(arg)).map(word => promptFiles.get(word.toLowerCase())).filter(Boolean) as string[])];
+        // Only a prompt file the read could be of: in such a folder, with its kind of name ({name}.md
+        // reads prompts/intro.md; notes/{topic} does not).
+        const fits = (file: string) => (target.reads || []).some(read => {
+          const segments = read.pattern.split('/');
+          const ext = /\.[A-Za-z0-9]+$/.exec(segments.at(-1) || '')?.[0];
+          return !!ext && file.endsWith(ext) && segments.slice(0, -1).filter(seg => !seg.includes('{') && seg !== '..' && seg !== '.').every(seg => file.split('/').includes(seg));
+        });
+        const files = [...new Set(args.flatMap(arg => literals(arg)).map(word => promptFiles.get(word.toLowerCase())).filter((file): file is string => !!file && fits(file)))];
         if (files.length) return { kind: 'prompt', files, via: target.symbol, ...where(ctx, expr.line) };
-        if (!flow?.returns.length) return { kind: 'file', pattern: target.reads[0]?.pattern || '', via: target.symbol, ...where(ctx, expr.line) };
+        if (!flow?.returns.length) return readFile() || { kind: 'file', pattern: target.reads[0]?.pattern || '', via: target.symbol, ...where(ctx, expr.line) };
       }
       // Inside a named input: the function that builds it, not how; made from another call's answer
       // it is handed (parsePlan(reply)), that answer.
@@ -398,7 +459,9 @@ export function lineageOf(facts: Facts, wiring: Pick<Wiring, 'ai'>, site: AiSite
         // { plan, errors }): what it was given that came from a prompt file, a file or another AI call.
         const given = expr.args.slice(0, 3).map(arg => resolve(arg, { ...ctx, ...(ctx.shallow !== undefined ? { shallow: 0 } : {}) })).find(one => one.kind === 'prompt' || one.kind === 'file' || one.kind === 'ai');
         const weak = (one: Source) => one.kind === 'computed' || one.kind === 'cut' || one.kind === 'built';
-        if (options.every(weak)) return given || { kind: 'built', symbol: target.symbol, key: target.key, file: target.file, line: target.line };
+        // A method of something loaded from a file (rules.only(kinds) of rules.yaml): that file.
+        const held = () => (expr.object && (expr.object.k === 'ref' || expr.object.k === 'call') ? fileIn(resolve(expr.object, ctx)) : undefined);
+        if (options.every(weak)) return given || readFile() || held() || { kind: 'built', symbol: target.symbol, key: target.key, file: target.file, line: target.line };
         // Its fields worked out in code are made from that too.
         const fill = (one: Source): Source => (weak(one) && given ? given : one.kind === 'parts' ? { ...one, entries: one.entries.map(entry => ({ ...entry, from: fill(entry.from) })) } : one.kind === 'either' ? { ...one, options: one.options.map(fill) } : one);
         return either(given ? options.map(fill) : options);
@@ -415,10 +478,29 @@ export function lineageOf(facts: Facts, wiring: Pick<Wiring, 'ai'>, site: AiSite
     if (template) return { kind: 'text', text: name, fill: [...expr.args, ...Object.values(expr.kw)].slice(0, 6).map(arg => resolve(arg, ctx)), file: template.file, line: template.line };
     // A file read here (path.read_text(), fs.readFileSync(p)).
     const read = (ctx.fn.reads || []).find(one => one.line === expr.line);
-    if (read) return { kind: 'file', pattern: read.pattern, ...where(ctx, expr.line) };
+    if (read) return { kind: 'file', pattern: filled(read.pattern, ctx), ...where(ctx, expr.line) };
+    // A method of something read from a file (rules.text() of rules loaded from rules.yaml):
+    // still that file.
+    if (!target && expr.object && (expr.object.k === 'ref' || expr.object.k === 'call')) {
+      const base = fileIn(resolve(expr.object, ctx));
+      if (base) return base;
+    }
     // What computed code is made from, only near the call: deeper it would drown the rest.
     const uses = ctx.depth ? [] : [...expr.args, ...Object.values(expr.kw)].filter(arg => arg.k === 'ref' || arg.k === 'attr').slice(0, LINEAGE_LIMITS.uses).map(arg => resolve(arg, ctx));
     return comp(ctx, expr, uses);
+  }
+  // A path's gaps a caller fills with a short word (judges/{kind}/judge.md, handed "tone").
+  function filled(pattern: string, ctx: Ctx): string {
+    // Path(__file__).parent / "judges": beside the file that reads it.
+    const here = pattern.replace(/^\{__file__\}((?:\/\.\.)+)/, (_whole, ups: string) => path.posix.normalize(`${path.posix.dirname(ctx.fn.file)}${ups.slice(3)}`));
+    return here.replace(/\{([A-Za-z_$][\w$]*)\}/g, (whole, name: string) => {
+      const bound = ctx.binds?.get(name);
+      if (!bound) return whole;
+      const value = resolve(bound.expr, bound.ctx);
+      let word: unknown = value.kind === 'text' && !value.fill.length ? value.text : undefined;
+      if (value.kind === 'constant') { try { word = JSON.parse(value.value); } catch { word = undefined; } }
+      return typeof word === 'string' && /^[\w.-]{1,60}$/.test(word) ? word : whole;
+    });
   }
   // Where an object's field gets its value: self.field = … in its file, or Name(field=…) in its part.
   function setFrom(field: string, ctx: Ctx): Source | undefined {
@@ -540,6 +622,13 @@ export function lineageOf(facts: Facts, wiring: Pick<Wiring, 'ai'>, site: AiSite
       default: {
         const literal = literalOf(expr);
         if (literal !== undefined) return { kind: 'constant', value: literal, ...where(ctx, expr.line) };
+        // Unpacked or cut from a file's text (head, *rest = text.split(…)): still that file.
+        if (expr.k === 'other') {
+          for (const part of expr.parts.filter(one => one.k === 'ref' || one.k === 'call').slice(0, 2)) {
+            const found = fileIn(resolve(part, ctx), 3);
+            if (found) return found;
+          }
+        }
         return comp(ctx, expr, ctx.depth ? [] : expr.parts.filter(part => part.k === 'ref' || part.k === 'attr').slice(0, LINEAGE_LIMITS.uses).map(part => resolve(part, ctx)));
       }
     }
@@ -561,8 +650,37 @@ export function lineageOf(facts: Facts, wiring: Pick<Wiring, 'ai'>, site: AiSite
   const target = targetOf(ctx, call);
   const params = target ? facts.flows.get(target.key)?.params.filter(param => !/^(self|cls|this)$/.test(param)) : undefined;
   let chosen = choose(call, params);
+  // Sent through a wrapper other AI calls share (ask_judge(kind, …)): what the model is told is
+  // built inside it from what this call hands in, so the trace steps in with those values, a
+  // wrapper or two deep (ask_judge → chat), to the call it hands the messages to.
+  let stepped = false;
+  if (site.shared && target && target.symbol === site.shared.symbol) {
+    const helpers = new Set(site.shared.calls);
+    let wrapper: FnLogic | undefined = target, outer = call, here = ctx;
+    for (let depth = 1; depth <= 3 && wrapper; depth++) {
+      const inner = facts.flows.get(wrapper.key);
+      if (!inner) break;
+      const theirs = inner.calls.filter(one => one.k === 'call') as Extract<Expr, { k: 'call' }>[];
+      const asks = theirs.find(one => helpers.has(last(one.callee))) || theirs.find(one => AI_METHODS.test(written(one))) || theirs.find(one => Object.keys(one.kw).some(key => PROMPT_KEY.test(key)));
+      if (!asks) break;
+      const binds = new Map<string, { expr: Expr; ctx: Ctx }>();
+      const offset = /^(self|cls|this)$/.test(inner.params[0] || '') ? 1 : 0;
+      const handing = here;
+      inner.params.slice(offset).forEach((param, at) => { const arg = outer.kw[param] || outer.args[at]; if (arg) binds.set(param, { expr: arg, ctx: handing }); });
+      // Still the call's own place: what computed code there is made from stays shown.
+      here = { fn: wrapper, flow: inner, line: asks.line + 1, depth: 0, binds };
+      const next = targetOf(here, asks);
+      const theirParams = next ? facts.flows.get(next.key)?.params.filter(param => !/^(self|cls|this)$/.test(param)) : undefined;
+      const found = choose(asks, theirParams);
+      // Only what it hands the model counts; with nothing found the call is traced as written.
+      if (found.length) { chosen = found; ctx = here; stepped = true; break; }
+      if (!next) break;
+      wrapper = next;
+      outer = asks;
+    }
+  }
   // A helper handed no prompt (outline(brief, path)) builds it: its own model call, with what this call hands in.
-  const inner = !chosen.length && target ? facts.flows.get(target.key) : undefined;
+  const inner = !stepped && !chosen.length && target ? facts.flows.get(target.key) : undefined;
   if (inner && target) {
     const theirs = inner.calls.filter(one => one.k === 'call') as Extract<Expr, { k: 'call' }>[];
     const asks = theirs.find(one => AI_METHODS.test(written(one))) || theirs.find(one => Object.keys(one.kw).some(key => PROMPT_KEY.test(key)));

@@ -140,7 +140,8 @@ function patternOf(list: any, assigned: any, depth = 0): any {
   return /^[a-z]+:\/\//i.test(joined) ? undefined : joined.slice(0, 160);
 }
 // name = expr (Python), const/let/var name = expr (JS), within the code given.
-function assignments(list: any) {
+// positions: every value each name is set to, by where it is set, so a read uses the one before it.
+function assignments(list: any, positions?: Map<string, { at: number; value: any }[]>) {
   const found = new Map();
   for (let i = 0; i + 2 < list.length; i++) {
     // Go: name := value.
@@ -160,7 +161,10 @@ function assignments(list: any) {
     // x: Path = ... names x, not the type.
     const target = list[i - 1]?.v === ':' && list[i - 2]?.t === 'name' && !SOURCE.slice(list[i - 2].s, list[i].s).includes('\n') ? list[i - 2].v : list[i].v;
     // x = x / "sub" refines x: keep the earlier value, never a loop.
-    if (value.length && !value.some(token => token.t === 'name' && token.v === target)) found.set(target, value);
+    if (value.length && !value.some(token => token.t === 'name' && token.v === target)) {
+      found.set(target, value);
+      (positions?.get(target) ?? positions?.set(target, []).get(target))?.push({ at: list[i].s, value });
+    }
   }
   return found;
 }
@@ -237,12 +241,25 @@ function receiver(list: any, dot: any) {
 // constants: Map(NAME → tokens) from moduleConstants, for names set outside the code given.
 // calls: Map(name → [mode, argument index, format, rest]) from fileHelpers: the
 // project's own functions that read or write the path they are given.
-function fileAccess(text: any, { constants, calls, lang }: any = {}) {
+// every: one entry per line it is read or written on, not per pattern (which function reads what).
+function fileAccess(text: any, { constants, calls, lang, every }: any = {}) {
   SOURCE = String(text || '');
-  const list = tokens(SOURCE, lang), assigned = new Map([...(constants || []), ...assignments(list)]), out: any = [];
+  const positions = new Map<string, { at: number; value: any }[]>();
+  const list = tokens(SOURCE, lang), assigned = new Map([...(constants || []), ...assignments(list, positions)]), out: any = [];
+  // A name set more than once (path = … in two functions of a file): the value set last before
+  // the read, so each function's read names its own file.
+  const assignedBefore = (at: number) => {
+    let view: Map<any, any> | undefined;
+    for (const [name, sets] of positions) {
+      if (sets.length < 2) continue;
+      const before = sets.filter(one => one.at < at).at(-1);
+      if (before && before.value !== assigned.get(name)) (view ??= new Map(assigned)).set(name, before.value);
+    }
+    return view ?? assigned;
+  };
   const lineAt = (index: any) => SOURCE.slice(0, index).split('\n').length;
   const add = (mode: any, tokensOfPath: any, fallback: any, at: any) => {
-    const pattern = patternOf(tokensOfPath, assigned);
+    const pattern = patternOf(tokensOfPath, at >= 0 ? assignedBefore(at) : assigned);
     if (!pattern || pattern === '{value}') return;
     out.push({ mode, pattern, format: formatOf(pattern, fallback), line: lineAt(at) });
   };
@@ -289,9 +306,9 @@ function fileAccess(text: any, { constants, calls, lang }: any = {}) {
       if (arg) add(mode, arg.tokens, fallback, token!.s);
     }
   }
-  // One entry per (mode, pattern).
+  // One entry per (mode, pattern), or per line too.
   const seen = new Set();
-  return out.filter((item: any) => { const key = item.mode + '\0' + item.pattern; return !seen.has(key) && seen.add(key); });
+  return out.filter((item: any) => { const key = item.mode + '\0' + item.pattern + (every ? '\0' + item.line : ''); return !seen.has(key) && seen.add(key); });
 }
 
 // UPPER_CASE = "..." at the top level of each file: names like SERIES_JSON_FILE

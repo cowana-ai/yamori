@@ -241,7 +241,8 @@ function assignsOf(target: Node, value: Node, lang: 'py' | 'js', add: boolean): 
     if (object && key && /^(self|this)$/.test(object.text)) return [{ name: `${object.text}.${key.text}`, line, expr: exprOf(value, lang), ...(add ? { add: true as const } : {}) }];
   }
   if (target.type === 'pattern_list' || target.type === 'tuple_pattern' || target.type === 'array_pattern' || target.type === 'object_pattern') {
-    const names = target.namedChildren.filter(one => one.type === 'identifier' || one.type === 'shorthand_property_identifier_pattern').map(one => one.text);
+    // head, *rest = …  /  [first, ...rest] = …: the starred name too.
+    const names = target.namedChildren.flatMap(one => (one.type === 'identifier' || one.type === 'shorthand_property_identifier_pattern' ? [one.text] : ['list_splat_pattern', 'rest_pattern'].includes(one.type) ? one.namedChildren.filter(inner => inner.type === 'identifier').map(inner => inner.text) : []));
     return names.map(name => ({ name, line, expr: { k: 'other', code: clip(flat(value.text), FLOW_LIMITS.code), parts: [exprOf(value, lang)], line } }));
   }
   return [];

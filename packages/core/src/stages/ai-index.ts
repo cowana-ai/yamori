@@ -25,6 +25,8 @@ export type AiEntry = {
   prompts: string[];
   pieces: number;
   saved: string[];
+  // Sent through a function other AI calls share (ask_judge): where, and how many share it.
+  shared?: { symbol: string; file: string; line: number; count: number };
 };
 export type MlEntry = {
   id: string;
@@ -86,6 +88,7 @@ export function aiIndex(db: any, wiring: Wiring | undefined): AiIndex {
       prompts: item.prompts,
       pieces: item.pieces?.length || 0,
       saved: item.saved || [],
+      ...(item.shared ? { shared: { symbol: item.shared.symbol, file: item.shared.file, line: item.shared.line, count: item.shared.count } } : {}),
     };
     return { entry, sort: [order.get(item.site.part || '') ?? 999, place.position, item.site.file, item.site.line] as const };
   });

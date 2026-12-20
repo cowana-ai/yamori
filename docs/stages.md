@@ -107,6 +107,7 @@ Yamori finds every place the code asks an AI model and every machine-learning mo
   - whether it answers with text, a picture or JSON;
   - the prompt files it is told by.
 - **Each model** shows its framework, what it is made of, the files its weights are saved to and loaded from, where it is trained and on what data, and where it is asked.
+- **Calls that share one function.** When several functions send their prompts through one shared function and each hands it its own names or prompt (`ask_judge("tone", "article", …)` and `ask_judge("facts", "article", …)`, where `ask_judge` reads `judges/<name>/judge.md`), each caller is an AI call of its own, with its own prompt files and model setting. Its card says **Sent through ask_judge, which 3 AI calls share** and shows the files that call is told, found by following its values into the shared function. A function with a prompt of its own stays one AI call, however many functions call it. A function handed to a pool or a thread (`pool.submit(judge_tone, text)`) is followed too, so the values it is given are traced to where they come from.
 
 Click a row for its card. The map moves to its stage.
 

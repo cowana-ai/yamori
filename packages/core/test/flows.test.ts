@@ -137,3 +137,14 @@ test('JS/TS: patterns in parameters, templates, objects with shorthand and sprea
   assert.deepEqual(block?.params, ['tag', 'text']);
   assert.deepEqual(block?.returns.map(say), ['"<⟨tag⟩>\n⟨text⟩\n</⟨tag⟩>"(tag, text.trim(), tag)']);
 });
+
+test('Python: a starred name in an unpacking is set too (head, *rest = …)', async () => {
+  const [fn] = await flows(
+    'python',
+    'def tests_for(tests):\n    head, *sections = tests.split("###")\n    return head\n',
+  );
+  assert.deepEqual(
+    fn?.assigns.map((one) => one.name),
+    ['head', 'sections'],
+  );
+});

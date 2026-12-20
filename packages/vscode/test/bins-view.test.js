@@ -1406,7 +1406,8 @@ test('AI & models: a search that matches lists them beside the map and lights up
         { role: 'template', kind: 'code', file: 'prompts/paint.ts', line: 11, end: 14, symbol: 'paintPrompt', slots: ['request'], via: 'makePicture', text: 'What the picture must show:\n⟨request⟩' }],
       inputs: ['style/tone.md'], savedPatterns: ['visual.json'],
       lastPrompts: [{ file: 'runs/first/visual.json', at: '2026-12-16T11:08:40.981Z', key: 'prompt', text: 'Eight experts, two used', copies: 3, linked: true, named: false }],
-      pastSessions: [{ sessionId: 'c3', agent: 'claude', title: 'Make the pictures flatter', ts: Date.UTC(2026, 11, 3, 10, 0), files: ['prompts/paint.ts'] }] } });
+      pastSessions: [{ sessionId: 'c3', agent: 'claude', title: 'Make the pictures flatter', ts: Date.UTC(2026, 11, 3, 10, 0), files: ['prompts/paint.ts'] }],
+      shared: { symbol: 'askModel', file: 'llm.py', line: 4, count: 3 } } });
     await until(() => text(panel).includes('What it is told'));
     // The agent sessions that changed its prompt files, newest first, each opening that session.
     assert.match(text(panel), /Changed in past sessions.*Claude Code: Make the pictures flatter · paint\.ts/s);
@@ -1425,6 +1426,9 @@ test('AI & models: a search that matches lists them beside the map and lights up
     assert.ok(panel.querySelector('#bn-ai-piece-1'), 'a mark goes to its piece');
     assert.match(text(panel), /← All AI & models.*AI call.*AI · picture.*Draws one picture.*Job 0 › Stage 2 · paint/);
     assert.match(text(panel), /Model: openai\/gpt-image-1 \(set by image\.model\)/);
+    // Sent through a function other AI calls share: which one (it opens its code), and how many.
+    assert.match(text(panel), /Model: openai\/gpt-image-1.*Sent through askModel, which 3 AI calls share; each hands it its own prompt\./s);
+    assert.ok(panel.querySelectorAll('button').some(node => text(node) === 'askModel'), 'the shared function opens its code');
     assert.match(text(panel), /Called by Draws the picture for one slide, which is called by run.*Reached from Job 1, which asks it to draw a picture/, 'by what they do; no words: the name');
     assert.doesNotMatch(text(panel).split('Who calls it')[1].split('What it is told')[0], /calls tool make_picture|makePicture/, 'the names only on hover');
     assert.match(text(panel), /System.*RULES.*You draw one flat picture\.\nUse only the numbers given\..*Template.*paintPrompt.*sent by makePicture.*What the picture must show:\nrequest/s);
