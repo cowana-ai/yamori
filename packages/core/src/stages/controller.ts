@@ -34,6 +34,7 @@ import { cleanPseudocodeSettings, writeProjectConfig, readProjectConfig } from '
 import { readGlobalConfig, writeGlobalConfig } from '../config/global-config.ts';
 import * as review from './review.ts';
 import { Vault, vaultRoot, allowedNotesDir } from './vault.ts';
+import { claimNotes, newNotesLease, NOTES_BEAT_MS, releaseNotes, writtenElsewhere } from './notes-writer.ts';
 import * as steer from './steer.ts';
 import { lineDiff } from '../shared/text.ts';
 import { callTree, definitions, codeOnly } from './callgraph.ts';
@@ -90,7 +91,7 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
     let item = projects.get(key);
     if (item) { item.entry = entry; return item; }
     item = { key, entry, root: entry.root.fsPath, workflowId: undefined, open: undefined, busy: '', error: '', notice: '', auto: { workflows: new Set(), files: new Set(), failures: new Map(), calls: [], day: [] },
-      agents: agentsBeforeOpen.get(key) };
+      agents: agentsBeforeOpen.get(key), notesLease: newNotesLease() };
     agentsBeforeOpen.delete(key);
     try { onProject?.(entry); } catch { /* Following other processes is optional. */ }
     item.scheduler = createStageScheduler((files: any, signal: any) => settled(item, files, signal), { paused: () => gitOperationInProgress(path.join(item.root, '.')) });
@@ -139,6 +140,8 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
     const vaultPath = vaultPathFor(item);
     if (item.vault && item.vault.vaultPath === vaultPath) return item.vault;
     const before = item.vault?.dir;
+    // This process writes the old folder no more.
+    if (item.vault && item.db) { releaseNotes(item.db, item.vault.dir, item.notesLease); item.notesWriter = false; item.notesRev = undefined; }
     item.vault = new Vault({ vaultPath, root: item.root });
     const local = path.join(item.root, PROJECT_DIR, PROJECT_FILES.notes);
     const from = [before, local].find(dir => dir && dir !== item.vault.dir && hasNotes(dir) && dir !== item.keptNotes);
@@ -177,16 +180,42 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
     item.vaultMove = undefined;
     return { copied, kept };
   }
-  // Notes are written and watched only once there is a map to write.
+  // Notes are written and watched only once there is a map to write. Only what a person
+  // can edit wakes the map (a name in front matter, the free text): Yamori's own writes,
+  // from this process or another Yamori open on the project, do not (vault.ts edited).
   function watchVault(item: any) {
     if (item.vaultWatch || !fs.existsSync(item.vault.dir)) return;
     try {
-      item.vaultWatch = watcher.watch(item.vault.dir, { ignore: NOTHING, recursive: true }, (paths: any) => {
-        if (!paths.some((changed: any) => changed.endsWith('.md'))) return;
+      const vault = item.vault, changed = new Set<string>();
+      vault.remember();
+      item.vaultWatch = watcher.watch(vault.dir, { ignore: NOTHING, recursive: true }, (paths: any) => {
+        for (const file of paths) if (file.endsWith('.md')) changed.add(file);
+        if (!changed.size) return;
         clearTimeout(item.vaultTimer);
-        item.vaultTimer = setTimeout(() => vaultChanged(item), 300);
+        item.vaultTimer = setTimeout(() => {
+          const files = [...changed];
+          changed.clear();
+          if (!item.closed && item.vault === vault && vault.edited(files).length) vaultChanged(item);
+        }, 300);
       });
     } catch { /* Watching is best effort; notes are re-read when shown. */ }
+  }
+  // While the project's notes are in use, every NOTES_BEAT_MS: the notes writer renews its
+  // lease and writes what changed in the map since (another Yamori's rename, a decision in
+  // the CLI); another Yamori takes over once the writer is gone. A quiet project costs one
+  // small read or write of the database each time.
+  function beatNotes(item: any) {
+    if (item.notesBeat) return;
+    item.notesBeat = setInterval(() => {
+      try {
+        const db = item.db;
+        if (item.closed || !db || !item.vault || item.vaultMove) return;
+        if (item.notesWriter && db.rev() === item.notesRev) { if (claimNotes(db, item.vault.dir, item.notesLease) === 'taken') item.notesWriter = false; return; }
+        if (!item.notesWriter && writtenElsewhere(db, item.vault.dir, item.notesLease)) { watchVault(item); return; }
+        sync(item);
+      } catch { /* The next beat tries again. */ }
+    }, NOTES_BEAT_MS);
+    item.notesBeat.unref?.();
   }
   // Note edits never call AI. A rename in front matter becomes a pinned override.
   function vaultChanged(item: any) {
@@ -203,15 +232,22 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
     for (const workflow of db.workflows()) for (const change of item.vault.renames(db, workflow.id)) { stages.renameStage(db, workflow.id, change.stageId, change.name); renamed = true; }
     return renamed;
   }
-  // Rewrite the managed sections of every note. Pure file IO.
-  function sync(item: any) {
+  // Rewrite the managed sections of every note. Pure file IO. Only the folder's notes writer
+  // writes (notes-writer.ts): in any other Yamori open on the project, a sync applies names
+  // typed in the notes and watches them, and leaves the writing to that one. `take` (an
+  // explicit "Update notes") makes this process the writer.
+  function sync(item: any, { take = false }: { take?: boolean } = {}) {
     const db = dbFor(item, false);
     // While the founder decides whether to move notes, nothing is written to either folder.
     if (!db || !db.workflows().length || !item.vault || item.vaultMove) return;
     try { applyRenames(item, db); } catch { /* The rename is picked up on the next sync. */ }
+    beatNotes(item);
+    item.notesWriter = claimNotes(db, item.vault.dir, item.notesLease, { force: take }) === 'held';
+    if (!item.notesWriter) { watchVault(item); return; }
     try {
       const files = item.vault.syncSystem(db, item.entry.graph || { files: {} }, { notes: item.entry.notes, anatomy: item.notesLayers?.layers });
       item.lastSync = { at: new Date().toISOString(), notes: files.length, error: '' };
+      item.notesRev = db.rev();
       watchVault(item);
       refreshNotesLayers(item, db);
     } catch (error: any) { item.lastSync = { at: new Date().toISOString(), notes: 0, error: error.message }; item.notice = 'Notes were not written: ' + error.message; }
@@ -1940,7 +1976,7 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
         vaultFor(item); break;
       }
       case 'dismissVault': item.vaultSuggestion = undefined; break;
-      case 'syncNotes': sync(item); if (!item.lastSync?.error) item.notice = 'Notes updated' + (notesOf(item).obsidian ? ' in Obsidian' : '') + ': ' + item.lastSync.notes + ' notes in ' + notesOf(item).dir + '.'; break;
+      case 'syncNotes': sync(item, { take: true }); if (item.lastSync && !item.lastSync.error) item.notice = 'Notes updated' + (notesOf(item).obsidian ? ' in Obsidian' : '') + ': ' + item.lastSync.notes + ' notes in ' + notesOf(item).dir + '.'; break;
       case 'revealNotes': if (fs.existsSync(notesOf(item).dir)) await ui.revealInOS?.(notesOf(item).dir); break;
       case 'notesSettings': await ui.openSettings?.('yamori.obsidian'); break;
       case 'route': await route(item, typeof message.intent === 'string' ? message.intent.trim() : '', message.scope); break;
@@ -2490,7 +2526,7 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
     settingsChanged() { for (const item of projects.values()) { try { if (item.vault) { vaultFor(item); post(item); } } catch { /* Shown on the next post. */ } } },
     // An agent finished a run (MCP `done`): summarize once, now.
     agentDone(entry: any) { agentFinished(projectFor(entry)); },
-    dispose() { for (const item of projects.values()) { item.closed = true; item.highlightWork?.abort(); item.highlightRuntime?.stop(); try { item.headWatch?.close(); } catch { /* Closing anyway. */ } try { item.watchStore?.close(); } catch { /* Closing anyway. */ } item.scheduler.dispose(); item.steerController?.abort(); for (const writing of item.walkthroughs?.values() || []) writing.abort(); item.doneWatch?.dispose(); item.vaultWatch?.dispose(); clearTimeout(item.vaultTimer); if (item.db) closeStageDb(item.db.file); } projects.clear(); }
+    dispose() { for (const item of projects.values()) { item.closed = true; item.highlightWork?.abort(); item.highlightRuntime?.stop(); try { item.headWatch?.close(); } catch { /* Closing anyway. */ } try { item.watchStore?.close(); } catch { /* Closing anyway. */ } item.scheduler.dispose(); item.steerController?.abort(); for (const writing of item.walkthroughs?.values() || []) writing.abort(); item.doneWatch?.dispose(); item.vaultWatch?.dispose(); clearTimeout(item.vaultTimer); clearInterval(item.notesBeat); if (item.db) { if (item.vault) releaseNotes(item.db, item.vault.dir, item.notesLease); closeStageDb(item.db.file); } } projects.clear(); }
   };
 }
 

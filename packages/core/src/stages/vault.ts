@@ -74,6 +74,13 @@ function writeFront(previousRaw: any, owned: any) {
 function freeText(parsed: any) {
   return (parsed.before + '\n' + parsed.after).replace(new RegExp('^\\s*' + NOTES_HEADING + '\\s*$', 'm'), '').trim();
 }
+// What a person can change in a note: the name in its front matter and its free text.
+// Yamori's own writes (the managed section, `updated:`, other keys it owns) leave it as it was.
+function editable(text: any) {
+  if (text === undefined) return undefined;
+  const parsed = parseNote(text);
+  return JSON.stringify([typeof parsed.front.name === 'string' ? parsed.front.name.trim() : '', freeText(parsed)]);
+}
 // Replace only the managed section; keep the free section byte for byte.
 function mergeNote(existing: any, { front, managed, defaultFree = '\n\n' + NOTES_HEADING + '\n\n' }: any) {
   const parsed = existing === undefined ? undefined : parseNote(existing);
@@ -163,9 +170,10 @@ function insideDiagram(anatomy: any) {
 //   <Part>/<Part>.md          what one part does, its steps in order
 //   <Part>/<Step>.md          what one step does; code references folded away
 //   Changes/YYYY-MM-DD.md     what changed, what you decided and why
-class Vault { declare root: any; declare vaultPath: any; declare dir: any; declare obsidian: any; declare repo: any; declare scan: any;
+class Vault { declare root: any; declare vaultPath: any; declare dir: any; declare obsidian: any; declare repo: any; declare scan: any; declare seen: Map<string, string>;
   constructor({ vaultPath, root }: any) {
     this.root = root; this.vaultPath = vaultPath || '';
+    this.seen = new Map();
     this.dir = vaultRoot({ vaultPath, root });
     this.obsidian = !!vaultPath;
     this.repo = path.basename(root);
@@ -193,8 +201,35 @@ class Vault { declare root: any; declare vaultPath: any; declare dir: any; decla
     const keep = before ? parseNote(before).front.updated || updated : updated;
     let text = mergeNote(before, { front: { ...front, updated: keep }, managed, ...(defaultFree ? { defaultFree } : {}) });
     if (before !== undefined && text !== before) text = mergeNote(before, { front: { ...front, updated }, managed, ...(defaultFree ? { defaultFree } : {}) });
-    writeIfChanged(file, text);
+    this.put(file, text);
     return file;
+  }
+  // Every note Yamori writes goes through here, so the notes watcher can tell Yamori's
+  // writes from a person's edit (edited).
+  put(file: any, text: any) {
+    const written = writeIfChanged(file, text);
+    this.seen.set(file, editable(text)!);
+    return written;
+  }
+  // What a person can edit in every note, as it is now: the watcher's starting point.
+  remember() {
+    this.seen.clear();
+    for (const file of listMarkdown(this.dir)) { const now = editable(readFile(file)); if (now !== undefined) this.seen.set(file, now); }
+  }
+  // Of these changed files, the notes whose name or free text a person changed since this
+  // Vault last read or wrote them. Yamori's own writes, from this process or another one
+  // (the managed section, `updated:`), are not edits; nor is a note that went away or a new
+  // note with no text of a person's in it. Archived notes are not read.
+  edited(files: any[]) {
+    const out = [];
+    for (const file of new Set(files)) {
+      if (!String(file).endsWith('.md') || path.relative(this.dir, file).split(path.sep).some(part => part === '_archive' || part === '..')) continue;
+      const now = editable(readFile(file)), before = this.seen.get(file);
+      if (now === undefined) { this.seen.delete(file); continue; }
+      this.seen.set(file, now);
+      if (before === undefined ? JSON.parse(now)[1] !== '' : now !== before) out.push(file);
+    }
+    return out;
   }
 
   // Rewrite every managed section. Pure file IO; returns the files it owns.
@@ -254,7 +289,10 @@ class Vault { declare root: any; declare vaultPath: any; declare dir: any; decla
         const typed = fs.existsSync(file) ? parseNote(readFile(file)).front.name : undefined;
         const pending = typeof typed === 'string' && typed.trim() && written !== undefined && typed.trim() !== written && typed.trim() !== stage.name ? typed.trim() : undefined;
         this.write(file, { type: 'step', part: name(workflow.id), workflow: workflow.id, stage_id: stage.id, name: pending || stage.name }, managed);
-        if (!pending) db.setMeta(metaKey, stage.name);
+        // A name still to apply stays an edit to the watcher, whose event may come after this write.
+        if (pending) this.seen.set(file, '');
+        // Only when it moved: every write is a commit the other Yamoris notice.
+        else if (written !== stage.name) db.setMeta(metaKey, stage.name);
         owned.add(file);
       });
       const uses = links.filter((link: any) => link.from === workflow.id).map((link: any) => '- It ' + link.label + ' ' + linkTo(this.dir, this.partNotePath(db, link.to), name(link.to)));
@@ -345,6 +383,7 @@ class Vault { declare root: any; declare vaultPath: any; declare dir: any; decla
       const target = path.join(this.dir, '_archive', path.relative(this.dir, file));
       fs.mkdirSync(path.dirname(target), { recursive: true });
       fs.renameSync(file, fs.existsSync(target) ? target.replace(/\.md$/, ' ' + Date.now() + '.md') : target);
+      this.seen.delete(file);
       moved.push(file);
     }
     // Folders left empty by a move go too.
@@ -381,7 +420,7 @@ class Vault { declare root: any; declare vaultPath: any; declare dir: any; decla
     if (!new RegExp('^' + NOTES_HEADING + '\\s*$', 'm').test(parseNote(current).after)) current = current!.replace(/\s*$/, '\n\n' + NOTES_HEADING + '\n');
     const lines = clean.split('\n');
     const entry = '- ' + at.toISOString().slice(0, 10) + ' · ' + String(author).replace(/[\n\r]/g, ' ').slice(0, 60) + ': ' + lines[0] + (lines.length > 1 ? '\n' + lines.slice(1).map(line => '  ' + line).join('\n') : '');
-    writeIfChanged(file, current!.replace(/\s*$/, '\n') + entry + '\n');
+    this.put(file, current!.replace(/\s*$/, '\n') + entry + '\n');
     return file;
   }
   // Append to a step's notes (the card's note box, or MCP add_note).
@@ -406,7 +445,7 @@ class Vault { declare root: any; declare vaultPath: any; declare dir: any; decla
     let text = readFile(file) ?? '---\ntype: changes\ndate: ' + day + '\n---\n# What changed on ' + day + '\n\n';
     const where = (request.targets || []).map((target: any) => target.file ? target.file : this.partName(db, target.part) + (target.stage ? ' › ' + (db.stage(target.part, target.stage)?.name || target.stage) : '')).join(', ');
     text = (text.endsWith('\n\n') ? text : text.replace(/\s*$/, '\n')) + '- ' + at.toISOString().slice(11, 16) + ' · You asked: “' + String(request.intent).replace(/\n+/g, ' ') + '”' + (where ? ' in ' + where : '') + '. **' + request.outcome[0].toUpperCase() + request.outcome.slice(1) + '.**' + (request.files?.length ? '\n  - Files: ' + request.files.join(', ') : '') + '\n';
-    writeIfChanged(file, text);
+    this.put(file, text);
     return file;
   }
   // The change log in plain words: what changed, where, the decision and why.
@@ -418,7 +457,7 @@ class Vault { declare root: any; declare vaultPath: any; declare dir: any; decla
     const where = this.partName(db, change.workflow_id) + ' › ' + linkTo(this.dir, this.stageNotePath(db, change.workflow_id, stage), stage.name);
     text = (text.endsWith('\n\n') ? text : text.replace(/\s*$/, '\n')) + '- ' + at.toISOString().slice(11, 16) + ' · ' + where + ': ' + change.summary + (recorded ? '' : ' **' + (change.status === 'approved' ? 'Approved' : change.status === 'rejected' ? 'Rejected' : change.status) + '.**') +
       (change.why ? '\n  - Why: ' + change.why.replace(/\n+/g, ' ') : '') + '\n';
-    writeIfChanged(file, text);
+    this.put(file, text);
     return file;
   }
 }
