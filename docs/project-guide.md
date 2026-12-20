@@ -137,6 +137,10 @@ Drag steps to reorder them, or use the up/down buttons. Edit the title, file, so
 
 **Show before → after** explains one step on demand. **Copy as agent prompt** hands the plan to your coding agent; **Export Markdown** saves a readable copy. Planning does not execute code changes. Plans are saved locally, and starting over retains recent plans in history.
 
+**Steer a change from the map.** Type what should change in **What should change** (Your System), or choose **Request a change** on a step. Yamori finds the stages it touches and previews the edit before anything is written; you can apply it, undo it, or hand it to your agent instead.
+
+**After a change lands, there is nothing to approve.** The map reads the changed stages again and writes one sentence about each behaviour change to the change log in your notes. Commits show on the timeline under the map, and [Yamori asks](local-agent.md#yamori-asks) tells you about the ones that change how much of the program behaves, in plain words.
+
 Draft context uses bounded outlines and relevant current pseudocode, falling back to definitions when explanations are stale. Drafting uses your selected model once by default. Explicit fast mode uses the quick model once. Validation failures preserve the previous plan and require an explicit retry; legacy auto settings now behave like main. Editing during an AI request stops that request so a late response cannot overwrite your changes.
 
 ### Canvas planning

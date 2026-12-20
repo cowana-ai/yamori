@@ -66,9 +66,11 @@ Looking at a saved map or explanation never calls a model.
   watches saves and commits, marks what went stale, and words new steps. Code
   never leaves your machine, and it works only when the machine is idle and on
   power. [Local agent guide](docs/local-agent.md)
-- **Steer and review changes.** Say what should change: **Steer** previews which
-  stages it touches, and **What changed** sums up each behavior change in one
-  sentence to approve or reject. [Planning guide](docs/project-guide.md#plan-a-change)
+- **Steer changes, and hear what changed.** Say what should change: **Steer**
+  finds the stages it touches and previews the edit before anything is written.
+  When a commit changes how much of the program behaves, **Yamori asks** says so
+  in a few plain sentences; every other change is history on the timeline, with
+  nothing to approve. [Planning guide](docs/project-guide.md#plan-a-change)
 
 ## Hooks for agents
 
