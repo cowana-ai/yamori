@@ -11,17 +11,23 @@ import type { MatchRule, TimelineSession } from '../timeline/types.ts';
 import type { AgentEvent } from './types.ts';
 
 type Row = Record<string, any>;
+// Prompts listed for one session.
+const PROMPTS = 10;
 
 export interface PastSession {
   sessionId: string;
   agent: string;
   title: string;
-  // Its last activity (ms).
+  // Its last activity (ms), and when it began.
   ts: number;
+  startedAt: number;
   // The first thing it was asked (redacted, at most 500 characters as stored).
   request: string;
-  // Files it edited, most edited first.
+  // Everything it was asked, in order (the first is the request), at most PROMPTS.
+  prompts: string[];
+  // Files it edited, most edited first; with how many edits and lines added and removed.
   files: string[];
+  edits: { file: string; edits: number; added: number; removed: number }[];
   // Map steps it edited (step ids part/stage/position), most edited first.
   steps: string[];
   // Commands that ran and failed (exit not 0), newest last.
@@ -64,24 +70,36 @@ export function pastSession(
   sessionId: string,
   { events, problems = true }: { events?: AgentEvent[]; problems?: boolean } = {},
 ): PastSession | undefined {
-  const info = db.prepare('SELECT agent, title, last_event_at FROM agent_sessions WHERE id = ?').get(sessionId) as
-    | Row
-    | undefined;
-  if (!info) return undefined;
-  const first = db
-    .prepare("SELECT payload FROM agent_events WHERE session_id = ? AND kind = 'prompt' ORDER BY ts, id LIMIT 1")
+  const info = db
+    .prepare('SELECT agent, title, started_at, last_event_at FROM agent_sessions WHERE id = ?')
     .get(sessionId) as Row | undefined;
-  let request = '';
-  try {
-    request = first ? String(JSON.parse(first.payload).text ?? '') : '';
-  } catch {
-    /* Unreadable: no request shown. */
-  }
-  const files = (
+  if (!info) return undefined;
+  const prompts = (
     db
-      .prepare('SELECT file FROM agent_touches WHERE session_id = ? ORDER BY edits DESC, last_ts DESC')
+      .prepare("SELECT payload FROM agent_events WHERE session_id = ? AND kind = 'prompt' ORDER BY ts, id LIMIT ?")
+      .all(sessionId, PROMPTS) as Row[]
+  ).flatMap((row) => {
+    try {
+      const text = String(JSON.parse(row.payload).text ?? '').trim();
+      return text ? [text] : [];
+    } catch {
+      return [];
+    }
+  });
+  const request = prompts[0] ?? '';
+  const edits = (
+    db
+      .prepare(
+        'SELECT file, edits, added, removed FROM agent_touches WHERE session_id = ? ORDER BY edits DESC, last_ts DESC',
+      )
       .all(sessionId) as Row[]
-  ).map((row) => String(row.file));
+  ).map((row) => ({
+    file: String(row.file),
+    edits: Number(row.edits) || 0,
+    added: Number(row.added) || 0,
+    removed: Number(row.removed) || 0,
+  }));
+  const files = edits.map((one) => one.file);
   const steps = hasTable(db, 'agent_step_touches')
     ? (
         db
@@ -111,8 +129,11 @@ export function pastSession(
     agent: String(info.agent ?? ''),
     title: String(info.title ?? ''),
     ts: Number(info.last_event_at) || 0,
+    startedAt: Number(info.started_at) || 0,
     request,
+    prompts,
     files,
+    edits,
     steps,
     failed,
     problems: found,

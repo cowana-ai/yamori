@@ -42,6 +42,7 @@ export interface MapChannel {
 }
 export type SessionPost = 'sessions' | 'sessionIndex' | 'pastSessions' | 'commitSession';
 const SESSION_TYPES = ['map/sessions', 'map/sessionIndex', 'map/pastSessions', 'map/commitSession'];
+const NO_RECORD = 'No record of this session on this computer.';
 
 type Watch = Pick<AgentWatch, 'sessions' | 'events' | 'sentences'> &
   Partial<Pick<AgentWatch, 'recheck' | 'searchSessions' | 'indexProgress' | 'database'>> & {
@@ -319,6 +320,37 @@ export function agentLink(host: LinkHost) {
     }
   }
 
+  // One session from what its log said (agentwatch/past.ts): what it was asked, the files and
+  // map steps it edited, the commands that failed, the problems in it. No diffs: those need
+  // Yamori history's snapshots.
+  function pastView(entry: any, sessionId: string) {
+    const db = watch?.database?.();
+    if (!db || !hasSessions(db)) return undefined;
+    const stepMap = map?.stepMap?.(entry);
+    try {
+      if (stepMap) syncStepTouches(db, stepMap, Number(map?.mapRev?.(entry)) || 0);
+    } catch (error) {
+      report(error);
+    }
+    const one = pastSession(db, sessionId, { events: events(sessionId) });
+    if (!one) return undefined;
+    // A step by its place on the map and what it does (its function when it says nothing).
+    const steps = new Map<string, string>();
+    for (const file of stepMap?.files?.() ?? [])
+      for (const step of stepMap?.steps(file) ?? [])
+        steps.set(
+          step.id,
+          `${stepMap?.partName(step.part)} › ${stepMap?.stageName(step.part, step.stage)} · ${step.what || step.symbol}`,
+        );
+    return {
+      ...one,
+      steps: one.steps.slice(0, 12).map((id) => ({ id, label: steps.get(id) ?? id })),
+      failed: one.failed.slice(-8),
+      edits: one.edits.slice(0, 20),
+      more: { files: Math.max(0, one.edits.length - 20), failed: Math.max(0, one.failed.length - 8) },
+    };
+  }
+
   // The map's requests, each answered once.
   async function request(value: any, given?: unknown) {
     const type = typeof value?.type === 'string' ? value.type : '';
@@ -407,6 +439,25 @@ export function agentLink(host: LinkHost) {
       if (!watch) return;
       await accept(Array.isArray(value.sessions) ? value.sessions : [], Number(value.at) || now(), value.sentence);
       post();
+      return;
+    }
+    // A session's versions: Yamori history's snapshots; a session it has none of (an older one,
+    // or history not kept) is shown from what its log said instead (pastView).
+    if (type === 'agentView/versions' && watch && typeof value.sessionId === 'string') {
+      const answer: any = history
+        ? await deps
+            .historyRequest(value, historyHost(entry))
+            .catch((error) => ({ sessionId: value.sessionId, error: error.message }))
+        : undefined;
+      if (answer && !answer.error) {
+        map?.agentVersions?.(entry, answer);
+        return;
+      }
+      const past = pastView(entry, value.sessionId);
+      map?.agentVersions?.(
+        entry,
+        past ? { sessionId: value.sessionId, past } : (answer ?? { sessionId: value.sessionId, error: NO_RECORD }),
+      );
       return;
     }
     if (!watch || !history) return;

@@ -292,6 +292,7 @@ test('the link answers map/pastSessions and map/commitSession through the map ch
   const sha = commit(T0 + 3 * 60 * M, 'Cheaper\n\nYamori-Session: s7', { 'src/plans.ts': 'export const PRICE = 9;\n' });
   const posted: { type: string; payload: Record<string, unknown> }[] = [];
   const last = (): any => posted[posted.length - 1]?.payload ?? {};
+  const versions: any[] = [];
   const watch = {
     sessions: () => [],
     events: (id: string) => store.events(id, { limit: 1000 }),
@@ -309,6 +310,7 @@ test('the link answers map/pastSessions and map/commitSession through the map ch
       stepMap: () => stepMap(BILLING),
       mapRev: () => 3,
       sessionsPost: (_entry, type, payload) => posted.push({ type, payload }),
+      agentVersions: (_entry, answer) => versions.push(answer),
     },
     deps: {
       makeTimeline: () => ({
@@ -339,6 +341,43 @@ test('the link answers map/pastSessions and map/commitSession through the map ch
   assert.deepEqual(last().session, null, 'unmatched: null');
   await link.request({ type: 'map/sessionIndex', req: 11 });
   assert.deepEqual(last(), { req: 11, done: 2, total: 5, enabled: true, cursor: last().cursor });
+  // A session Yamori history has no snapshots of (here: no history kept): what its log said.
+  await link.request({ type: 'agentView/versions', sessionId: 'a' });
+  const fromLog = versions.at(-1);
+  assert.equal(fromLog.sessionId, 'a');
+  assert.equal(fromLog.error, undefined);
+  assert.deepEqual(fromLog.past.prompts, ['Make yearly plans cheaper']);
+  assert.deepEqual(fromLog.past.edits, [{ file: 'src/plans.ts', edits: 1, added: 1, removed: 0 }]);
+  assert.deepEqual(fromLog.past.steps, [{ id: 'billing/plans/0', label: 'billing › plans · fn0' }]);
+  await link.request({ type: 'agentView/versions', sessionId: 'nope' });
+  assert.deepEqual(versions.at(-1), { sessionId: 'nope', error: 'No record of this session on this computer.' });
   link.stop(false);
+  // With history kept: its versions when it has snapshots; the log's facts when it has none.
+  const answers: any[] = [];
+  const kept = agentLink({
+    root,
+    entry: () => ({ root: { fsPath: root } }),
+    watch: watch as any,
+    history: { wording: () => ({ get: () => undefined }) } as any,
+    map: {
+      agents: () => {},
+      stepMap: () => stepMap(BILLING),
+      mapRev: () => 3,
+      agentVersions: (_entry, answer) => answers.push(answer),
+    },
+    deps: {
+      historyRequest: async (value: any) =>
+        value.sessionId === 'snap'
+          ? { sessionId: 'snap', versions: [{ id: 'v1' }] }
+          : { sessionId: value.sessionId, error: 'Yamori history has no snapshots of this session.' },
+    },
+  });
+  await kept.request({ type: 'agentView/versions', sessionId: 'snap' });
+  assert.deepEqual(answers.at(-1), { sessionId: 'snap', versions: [{ id: 'v1' }] });
+  await kept.request({ type: 'agentView/versions', sessionId: 'a' });
+  assert.deepEqual(answers.at(-1).past.prompts, ['Make yearly plans cheaper']);
+  await kept.request({ type: 'agentView/versions', sessionId: 'nope' });
+  assert.deepEqual(answers.at(-1), { sessionId: 'nope', error: 'Yamori history has no snapshots of this session.' });
+  kept.stop(false);
   store.close();
 });

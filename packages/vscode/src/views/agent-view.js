@@ -550,15 +550,37 @@ function createAgentView({ h, s, el, world, nodes, partName, send, still, frames
       toggle,
       ...(on ? [h('ol', { class: 'bn-av-lines' }, lines), ...(edit < 0 ? diff() : [])] : []));
   }
+  // A session Yamori history has no snapshots of (an older one): what its log says, read from
+  // the agent tables (core agentwatch/past.ts). No diffs: those need snapshots.
+  const day = ms => { const d = new Date(ms); return d.getDate() + ' ' + ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.getMonth()]; };
+  function pastSession(past) {
+    const section = (title, ...body) => h('section', { class: 'bn-av-psec' }, h('h3', { class: 'bn-av-phead' }, title), ...body);
+    const more = (n, what) => n ? h('p', { class: 'bn-av-vmore' }, '+' + n + ' more ' + what) : undefined;
+    const prompts = past.prompts?.length ? past.prompts : past.request ? [past.request] : [];
+    return h('div', { class: 'bn-av-past' }, ...[
+      h('p', { class: 'bn-av-pnote' }, 'File diffs aren’t available for this session: Yamori history has no snapshots of it. This is what its log says.'),
+      section(prompts.length > 1 ? 'What you asked' : 'What you asked for',
+        prompts.length ? h('ol', { class: 'bn-av-plist' }, prompts.map((text, k) => h('li', { class: k ? '' : 'first' }, '“' + text + '”'))) : h('p', { class: 'bn-av-vmore' }, 'Its log has no request.')),
+      section('Files it edited', past.edits?.length
+        ? h('ul', { class: 'bn-av-plist' }, past.edits.map(one => h('li', {}, h('code', {}, one.file), h('span', { class: 'bn-av-vmore' }, ' · ' + (one.edits === 1 ? '1 edit' : one.edits + ' edits') + (one.added || one.removed ? ' · +' + one.added + ' −' + one.removed : '')))))
+        : h('p', { class: 'bn-av-vmore' }, 'It edited no files.'), more(past.more?.files, 'files')),
+      past.steps?.length ? section('Steps it changed on the map', h('ul', { class: 'bn-av-plist' }, past.steps.map(step => h('li', {}, step.label)))) : undefined,
+      past.failed?.length ? section('Commands that failed', h('ul', { class: 'bn-av-plist' }, past.failed.map(run => h('li', {}, h('code', {}, run.cmd), h('span', { class: 'bn-av-vmore' }, ' · exit ' + run.exit)))), more(past.more?.failed, 'failed commands')) : undefined,
+      past.problems?.length ? section('Problems found in it', h('ul', { class: 'bn-av-plist' }, past.problems.map(text => h('li', {}, text)))) : undefined,
+    ].filter(Boolean));
+  }
   function drawVersions() {
     if (!vs || !vsEl) return;
     const { session, view } = vs, name = NAMES[session.agent] || session.agent;
     const back = h('button', { type: 'button', class: 'bn-btn sm bn-av-vback' }, '← Back to the map');
     back.addEventListener('click', () => closeVersions());
-    const span = view && !view.error ? hm(view.session.from) + ' – ' + hm(view.session.to) : '';
+    const past = view?.past;
+    const span = view?.session ? hm(view.session.from) + ' – ' + hm(view.session.to)
+      : past?.ts ? (past.startedAt ? day(past.startedAt) + ' ' + hm(past.startedAt) + ' – ' + hm(past.ts) : day(past.ts) + ' ' + hm(past.ts)) : '';
     const top = h('header', { class: 'bn-av-vtop' }, back,
-      h('span', { class: 'bn-av-vwho' }, icon(session.agent), [name, brief(session.title).slice(1, -1), span].filter(Boolean).join(' · ')),
-      h('span', { class: 'bn-av-vsaved' }, 'Saved in Yamori history on this computer, outside your branches'));
+      h('span', { class: 'bn-av-vwho' }, icon(session.agent), [name, brief(session.title || past?.request || '').slice(1, -1), span].filter(Boolean).join(' · ')),
+      h('span', { class: 'bn-av-vsaved' }, past ? 'From its log on this computer' : 'Saved in Yamori history on this computer, outside your branches'));
+    if (past) { vsEl.replaceChildren(top, pastSession(past)); return; }
     if (!view || view.error) {
       vsEl.replaceChildren(top, h('p', { class: 'bn-av-vwait', role: 'status' }, view?.error || 'Reading Yamori history…'));
       return;
@@ -1244,6 +1266,14 @@ const AGENT_VIEW_STYLE = `
 .st-bins .bn-av-vredo:disabled { opacity: .5; cursor: default; }
 .st-bins .bn-av-vnotice { margin: 0; padding: 10px 12px; border: 1px solid color-mix(in oklch, var(--av-mint) 35%, var(--bn-hair)); border-radius: var(--bn-r-lg); background: color-mix(in oklch, var(--av-mint) 6%, var(--bn-surface)); color: var(--bn-ink); }
 .st-bins .bn-av-vwait { margin: 0; padding: 18px 22px; color: var(--bn-muted); }
+/* A session with no snapshots: what its log says. */
+.st-bins .bn-av-past { padding: 14px 22px 22px; display: grid; gap: 14px; max-width: 760px; }
+.st-bins .bn-av-pnote { margin: 0; font-size: 12px; color: var(--bn-muted); }
+.st-bins .bn-av-psec { display: grid; gap: 6px; }
+.st-bins .bn-av-phead { margin: 0; font: 600 12px/1.4 var(--bn-mono); letter-spacing: .06em; text-transform: uppercase; color: var(--bn-muted); }
+.st-bins .bn-av-plist { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
+.st-bins .bn-av-plist li.first { color: var(--bn-ink); }
+.st-bins .bn-av-plist code { font-size: 12px; overflow-wrap: anywhere; }
 @container (max-width: 640px) { .st-bins .bn-av-facts { grid-template-columns: minmax(0, 1fr); } }
 @media (prefers-reduced-motion: reduce) { .st-bins .bn-av-gk { will-change: auto; } }
 `;

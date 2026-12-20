@@ -17,8 +17,8 @@ export interface TextStore {
 }
 
 // A hit's words: the match between these marks (private-use characters, never in a log).
-export const MARK_START = '';
-export const MARK_END = '';
+export const MARK_START = '\uE000';
+export const MARK_END = '\uE001';
 // One search reads at most this many matching events (newest first) before grouping them.
 const SCAN = 2000;
 // Characters of a LIKE hit's snippet on each side of the match.

@@ -3612,3 +3612,40 @@ test('Agent settings: one quiet line while past sessions are read, none once don
     assert.doesNotMatch(text(panel), /Cursor sessions/, 'nothing when reading past sessions is off');
   } finally { ctx.done(); }
 });
+
+test('a session Yamori history has no snapshots of opens on what its log says: the request and prompts, files and steps, failed commands, problems; a quiet note that diffs need snapshots', async () => {
+  const ctx = await binsMap(3, { stages: 3 });
+  try {
+    const input = ctx.root.querySelector('.bn-search');
+    input.value = 'retries';
+    input.dispatch('input', { target: input });
+    await sleep(140);
+    const asked = ctx.posts.filter(post => post.type === 'map/sessions').at(-1);
+    const at = new Date(new Date().getFullYear(), 9, 21, 15, 13).getTime();
+    ctx.view.receive({ type: 'map/sessions', req: asked.req, q: 'retries', marks: ['\uE000', '\uE001'], hits: [
+      { sessionId: 'old1', agent: 'claude', title: 'Speed up the stage loop retries', ts: at, kind: 'prompt', snippet: 'Speed up the stage loop \uE000retries\uE001', files: [], steps: [] }] });
+    input.dispatch('keydown', { key: 'Enter', target: input });
+    await sleep(20);
+    assert.deepEqual(ctx.posts.filter(post => post.type === 'agentView/versions').map(post => post.sessionId), ['old1']);
+    const panel = ctx.root.querySelector('.bn-av-versions');
+    assert.match(text(panel), /Reading Yamori history…/, 'waiting for the answer');
+    ctx.view.receive({ type: 'map/agentVersions', req: 0, view: { sessionId: 'old1', past: {
+      sessionId: 'old1', agent: 'claude', title: 'Speed up the stage loop retries', startedAt: at - 50_000, ts: at,
+      request: 'Speed up the stage loop retries', prompts: ['Speed up the stage loop retries', 'Keep the old retry count for paid runs'],
+      files: ['orchestrator/runner.py'], edits: [{ file: 'orchestrator/runner.py', edits: 2, added: 12, removed: 3 }],
+      steps: [{ id: 'j0/j0s1/0', label: 'Job 0 › Stage 1 · Runs the stage loop' }],
+      failed: [{ cmd: 'pytest orchestrator -q', exit: 1 }], problems: ['It said the tests pass; its last test run failed.'], more: { files: 0, failed: 0 } } } });
+    const said = text(panel);
+    assert.doesNotMatch(said, /has no snapshots of this session\./, 'no dead end');
+    assert.match(said, /From its log on this computer/);
+    assert.match(said, /File diffs aren’t available for this session: Yamori history has no snapshots of it\./);
+    assert.match(said, /What you asked“Speed up the stage loop retries”“Keep the old retry count for paid runs”/);
+    assert.match(said, /Files it editedorchestrator\/runner\.py · 2 edits · \+12 −3/);
+    assert.match(said, /Steps it changed on the mapJob 0 › Stage 1 · Runs the stage loop/);
+    assert.match(said, /Commands that failedpytest orchestrator -q · exit 1/);
+    assert.match(said, /Problems found in itIt said the tests pass; its last test run failed\./);
+    // Back to the map closes it.
+    panel.querySelector('.bn-av-vback').dispatch('click');
+    assert.equal(panel.hidden, true);
+  } finally { ctx.done(); }
+});
