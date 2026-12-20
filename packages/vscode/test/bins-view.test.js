@@ -1067,6 +1067,56 @@ async function pendingMap() {
   return { ...ctx, items, answer, sheet, button };
 }
 
+test('What came in with commits: a quiet "came in" mark, a sheet to read with who made it (no Approve or Reject), and Mark seen', async () => {
+  const ctx = await deepMap({ stages: 3, per: 3 });
+  try {
+    const parts = ctx.parts.map(part => ({ ...part, pending: 0, landed: 2 }));
+    const cards = landed => Array.from({ length: 3 }, (_, s) => ({ id: 'j0s' + s, position: s, name: 'Stage ' + s, gist: 'g', steps: 3, files: ['train.py'], fileCount: 1, pending: 0, landed: landed[s] }));
+    const commits = { count: 13, authors: [{ name: 'Dana Reyes', count: 12 }, { name: 'Sam Ortiz', count: 1 }], merges: ['#39', '#40'], from: 'aaa', to: 'bbb' };
+    const landed = [
+      { id: 7, stage_id: 'j0s0', stage_name: 'Stage 0', summary: 'Plans in two passes', at: new Date().toISOString(), why: 'Came in with 13 commits by Dana Reyes 12, Sam Ortiz 1 · #39, #40.', commits, landed: true, files: ['train.py'], steps: [{ file: 'train.py', symbol: 'fn0_0', line: 1 }] },
+      { id: 8, stage_id: 'j0s0', stage_name: 'Stage 0', summary: 'Saves a shorter plan', why: 'Came in with 1 commit by Sam Ortiz.', commits: { ...commits, count: 1, authors: [{ name: 'Sam Ortiz', count: 1 }], merges: [] }, landed: true, files: ['model.py'], steps: [] }];
+    ctx.view.receive({ type: 'map/parts', req: 0, rev: 1, parts, links: [], codeLinks: [], shared: [] });
+    ctx.view.receive({ type: 'map/system', req: 0, part: 'j0', rev: 1, parts, stages: cards([2, 0, 0]) });
+    ctx.view.receive({ type: 'map/changes', req: 0, part: 'j0', rev: 1, stages: 3, items: [], landed });
+    // Inside the job: the stage says what came in, as a mark you can open; nothing pending.
+    await sleep(10);
+    const stage = ctx.binOf('stage:j0s0');
+    const mark = stage.querySelectorAll('.bn-badge').find(node => node.className.includes('landed'));
+    assert.ok(mark, 'a "came in" mark on the stage');
+    assert.equal(text(mark), '⎇2 came in');
+    assert.match(mark.attributes.title, /^2 changes came in with commits since you last looked\. They are already committed: nothing to decide\.$/);
+    assert.doesNotMatch(text(stage), /pending/);
+    assert.match(stage.attributes['aria-label'], /2 came in with commits/);
+    // Its sheet: what came in, who made it, where; no decision to make.
+    await ctx.probe().enter('stage:j0s0', { animate: false });
+    await sleep(10);
+    const sheet = ctx.root.querySelector('.bn-review');
+    assert.ok(sheet && sheet.className.includes('came'), 'a sheet to read');
+    assert.match(text(sheet), /^Changed since you last lookedWhat came in to Stage 0/);
+    assert.match(text(sheet), /⎇ Came in with commits · 2Already committed \(a pull, a merge or a branch switch\): nothing to approve or reject\./);
+    assert.match(text(sheet), /Plans in two passesCame in with 13 commits by Dana Reyes 12, Sam Ortiz 1 · #39, #40\./);
+    assert.deepEqual(sheet.querySelectorAll('.bn-person').map(node => text(node)), ['DRDana Reyes', 'SOSam Ortiz', 'SOSam Ortiz']);
+    assert.ok(!sheet.querySelectorAll('.bn-btn').some(node => /^(Approve|Reject)/.test(text(node))), 'no Approve or Reject');
+    assert.ok(!sheet.querySelector('textarea'), 'no note to write');
+    ctx.shell().dispatch('click', { target: sheet.querySelectorAll('.bn-btn').find(node => text(node) === 'Mark seen') });
+    assert.deepEqual(ctx.posts.at(-1), { type: 'markSeen', part: 'j0', stage: 'j0s0' });
+    assert.match(ctx.view.binsProbe().live(), /^Marked 2 changes that came in with commits as seen\.$/);
+    assert.ok(!ctx.root.querySelector('.bn-landed-list'), 'gone from the sheet at once');
+    // The system: one line for what came in, and one way to clear it all.
+    ctx.view.receive({ type: 'map/parts', req: 0, rev: 2, parts: ctx.parts.map(part => ({ ...part, pending: 0, landed: 3 })), links: [], codeLinks: [], shared: [] });
+    await ctx.probe().goUp(0); await sleep(350);
+    assert.equal(ctx.crumbs(), 'System');
+    const top = ctx.root.querySelector('.bn-top-actions');
+    assert.match(text(top), /⎇ 1 part changed since you last looked/);
+    assert.doesNotMatch(text(top), /pending|Approve all|Reject all/);
+    ctx.shell().dispatch('click', { target: ctx.root.querySelectorAll('.bn-btn').find(node => text(node) === 'Mark all seen') });
+    assert.deepEqual(ctx.posts.at(-1), { type: 'markSeen' });
+    await sleep(10);
+    assert.doesNotMatch(text(ctx.root.querySelector('.st-bins')), /changed since you last looked/);
+  } finally { ctx.done(); }
+});
+
 test('B6: a stage with pending changes decides them inside itself; approving one of two leaves the other', async () => {
   const ctx = await pendingMap();
   try {

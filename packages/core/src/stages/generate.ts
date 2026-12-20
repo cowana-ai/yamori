@@ -1019,7 +1019,7 @@ function stageView(db: any, graph: any, explanations: any, workflowId: any, stag
     return { ...step, line_start: def ? def.start || def.line : step.line_start, line_end: def ? def.end || def.line : step.line_end, missing: !def, pseudocode: pseudo?.text, pseudocodeCurrent: !!pseudo?.current };
   });
   const pending = db.changes(workflowId, { status: 'pending', stageId });
-  return { ...stage, steps, files: [...new Set(steps.map((step: any) => step.file))], pending: pending.length };
+  return { ...stage, steps, files: [...new Set(steps.map((step: any) => step.file))], pending: pending.length, landed: db.landedCount(workflowId, stageId) };
 }
 function workflowView(db: any, graph: any, workflowId: any) {
   const workflow = db.workflow(workflowId);
@@ -1027,9 +1027,9 @@ function workflowView(db: any, graph: any, workflowId: any) {
   const since = workflow.reviewed_at;
   const stages = db.stages(workflowId).map((stage: any) => {
     const steps = db.steps(workflowId, stage.id), changes = db.changes(workflowId, { stageId: stage.id, ...(since ? { since } : {}) });
-    return { ...stage, steps: steps.length, files: [...new Set(steps.map((step: any) => step.file))], plus: changes.filter((change: any) => change.status !== 'rejected').length, pending: changes.filter((change: any) => change.status === 'pending').length };
+    return { ...stage, steps: steps.length, files: [...new Set(steps.map((step: any) => step.file))], plus: changes.filter((change: any) => change.status !== 'rejected').length, pending: changes.filter((change: any) => change.status === 'pending').length, landed: db.landedCount(workflowId, stage.id) };
   });
-  return { ...workflow, stages, pending: db.pendingCount(workflowId) };
+  return { ...workflow, stages, pending: db.pendingCount(workflowId), landed: db.landedCount(workflowId) };
 }
 
 export {

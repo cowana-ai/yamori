@@ -13,16 +13,18 @@ import { cachedWalkthrough } from './walkthrough.ts';
 
 const clip = (text: any, max: any) => { const value = String(text ?? ''); return value.length > max ? value.slice(0, max - 1) + '…' : value; };
 const pendingOf = (db: any, workflowId: any, stageId?: any) => db.changes(workflowId, { status: 'pending', ...(stageId ? { stageId } : {}) }).length;
+// Came in with commits, not marked seen yet (landed.ts): shown, nothing to decide.
+const landedOf = (db: any, workflowId: any, stageId?: any) => db.landedCount(workflowId, stageId);
 const KIND_ORDER = ['ai', 'decides', 'asks', 'writes', 'stops'];
 
 // The parts, and the stage cards of one part.
 function systemPayload(db: any, part: any) {
-  const parts = db.workflows().map((workflow: any) => ({ id: workflow.id, name: workflow.name || workflow.entry_symbol || workflow.id, stale: db.staleStages(workflow.id).length, pending: pendingOf(db, workflow.id) }));
+  const parts = db.workflows().map((workflow: any) => ({ id: workflow.id, name: workflow.name || workflow.entry_symbol || workflow.id, stale: db.staleStages(workflow.id).length, pending: pendingOf(db, workflow.id), landed: landedOf(db, workflow.id) }));
   const id = parts.some((item: any) => item.id === part) ? part : parts[0]?.id;
   const cards = id ? db.stages(id).map((stage: any) => {
     const steps = db.steps(id, stage.id), files = [...new Set(steps.map((step: any) => step.file))];
     return { id: stage.id, position: stage.position, name: stage.name, gist: clip(stage.gist, 300), input: clip(stage.input, 200), output: clip(stage.output, 200),
-      steps: steps.length, files: files.slice(0, 1), fileCount: files.length, stale: !!stage.stale, pinned: !!stage.pinned, pending: pendingOf(db, id, stage.id) };
+      steps: steps.length, files: files.slice(0, 1), fileCount: files.length, stale: !!stage.stale, pinned: !!stage.pinned, pending: pendingOf(db, id, stage.id), landed: landedOf(db, id, stage.id) };
   }) : [];
   return { part: id, parts, stages: cards, rev: db.rev() };
 }
@@ -65,8 +67,8 @@ function stepsPayload(db: any, graph: any, explanations: any, part: any) {
 function partsPayload(view: any, rev: any) {
   const cut = (text: any, n: any) => { text = String(text || ''); return text.length > n ? text.slice(0, n - 1) + '…' : text; };
   return { rev,
-    parts: view.parts.map((part: any) => ({ id: part.id, name: part.name, summary: cut(part.summary, 220), folder: part.folder, files: part.files, ...(part.coverage !== undefined ? { coverage: part.coverage } : {}), ...(part.entry?.file ? { entry: part.entry.file } : {}), pending: part.pending || 0, stale: part.stale || 0, outdated: !!part.outdated,
-      stages: part.stages.map((stage: any) => ({ id: stage.id, name: cut(stage.name, 40) })),
+    parts: view.parts.map((part: any) => ({ id: part.id, name: part.name, summary: cut(part.summary, 220), folder: part.folder, files: part.files, ...(part.coverage !== undefined ? { coverage: part.coverage } : {}), ...(part.entry?.file ? { entry: part.entry.file } : {}), pending: part.pending || 0, landed: part.landed || 0, stale: part.stale || 0, outdated: !!part.outdated,
+      stages: part.stages.map((stage: any) => ({ id: stage.id, name: cut(stage.name, 40), ...(stage.landed ? { landed: stage.landed } : {}) })),
       behaviors: Object.fromEntries(['ai', 'decides', 'asks', 'writes'].filter(kind => part.behaviors?.[kind]).map(kind => [kind, part.behaviors[kind]])) })),
     links: (view.links || []).map((link: any) => ({ from: link.from, to: link.to, label: cut(link.label, 60) })),
     codeLinks: (view.codeLinks || []).map((link: any) => ({ from: link.from, to: link.to })),
@@ -405,7 +407,10 @@ function changeItem(db: any, graph: any, change: any, names: any, withDiff: any)
 function changesPayload(db: any, graph: any, part: any, { full = 3 }: any = {}) {
   const names = new Map(db.stages(part).map((stage: any) => [stage.id, stage.name]));
   const pending = db.changes(part, { status: 'pending' }).sort((a: any, b: any) => a.at < b.at ? 1 : -1);
-  return { part, rev: db.rev(), stages: db.stages(part).length, items: pending.map((change: any, index: any) => changeItem(db, graph, change, names, index < full)) };
+  // What came in with commits and is not marked seen yet: listed apart, nothing to decide.
+  const landed = db.changes(part, { status: 'landed' }).sort((a: any, b: any) => a.at < b.at ? 1 : -1);
+  return { part, rev: db.rev(), stages: db.stages(part).length, items: pending.map((change: any, index: any) => changeItem(db, graph, change, names, index < full)),
+    landed: landed.map((change: any) => ({ ...changeItem(db, graph, change, names, false), landed: true, why: change.why || '', commits: change.detail?.commits || null })) };
 }
 function changePayload(db: any, graph: any, part: any, id: any) {
   const change = db.change(id);

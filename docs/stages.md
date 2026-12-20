@@ -127,6 +127,8 @@ When an update finds that what a step does changed, it adds one plain sentence t
 
 **Review** lists each change: the sentence first, then **Show what changed in detail** (the pseudocode in red and green) and **code diff**, which opens the file at the map's base commit beside the working copy. **Keep it** or **Reject it** asks for an optional why, saved with the decision and in the change log. Either way the next change is compared with this version. **Mark all seen** counts everything so far as seen without deciding. Renames, formatting and refactors that keep behavior do not enter the review.
 
+**Only edits not committed yet wait for a decision.** A change whose code was already committed when the map read it (you pulled, merged or switched branches) has nothing to decide, so it never enters the review. It shows as **came in** instead: a quiet ⎇ mark on its part and stage, a **What came in** sheet in the stage with the sentence, who made the commits and the pull requests merged with them (for example "Came in with 13 commits by Dana Reyes 12, Sam Ortiz 1 · #39, #40"), and one line on top, "2 parts changed since you last looked", with **Mark all seen**. Edits you commit after they were recorded are kept for you ("Committed in abc1234"). Yamori tells them apart with git only, no AI: every file of the change reads the same on disk as at the commit checked out, and the commits since the part's last baseline touched those files. A change that also has uncommitted edits stays in the review.
+
 ## Notes and Obsidian
 
 Notes connect to Obsidian with nothing to set up:

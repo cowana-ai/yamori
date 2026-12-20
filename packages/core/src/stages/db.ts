@@ -524,6 +524,39 @@ class StageDb { declare stepCodeReady: boolean; declare stepCodeText_: boolean; 
     });
     return this.change(id);
   }
+  // A change whose code was already committed when it was recorded (a pull, a merge, a
+  // branch switch): nothing to decide. It stays "landed" until you have seen it.
+  landChange(id: any, { why = '', commits }: any = {}) {
+    this.transaction(() => {
+      const row = this.get('SELECT detail FROM changes WHERE id = ?', id);
+      const detail = { ...(row?.detail ? JSON.parse(row.detail) : {}), ...(commits ? { commits } : {}) };
+      this.run("UPDATE changes SET status = 'landed', why = ?, detail = ?, decided_at = NULL WHERE id = ? AND status = 'pending'", why || null, JSON.stringify(detail), id);
+      const landed = this.change(id);
+      // It left the review queue: listeners hear it as decided.
+      this.event('change-decided', { workflow_id: landed?.workflow_id ?? null, stage_id: landed?.stage_id ?? null, ref: id });
+    });
+    return this.change(id);
+  }
+  // Mark the landed changes seen: every part's, one part's, or one stage's.
+  markSeen(workflowId?: any, stageId?: any) {
+    const where = ["status = 'landed'"], args: any[] = [];
+    if (workflowId) { where.push('workflow_id = ?'); args.push(workflowId); }
+    if (stageId) { where.push('stage_id = ?'); args.push(stageId); }
+    return this.transaction(() => {
+      const rows = this.all(`SELECT id, workflow_id, stage_id FROM changes WHERE ${where.join(' AND ')}`, ...args), at = now();
+      for (const row of rows) {
+        this.run("UPDATE changes SET status = 'seen', decided_at = ? WHERE id = ?", at, row.id);
+        this.event('change-decided', { workflow_id: row.workflow_id, stage_id: row.stage_id, ref: row.id });
+      }
+      return rows.length;
+    });
+  }
+  landedCount(workflowId?: any, stageId?: any) {
+    const where = ["status = 'landed'"], args: any[] = [];
+    if (workflowId) { where.push('workflow_id = ?'); args.push(workflowId); }
+    if (stageId) { where.push('stage_id = ?'); args.push(stageId); }
+    return Number(this.get(`SELECT COUNT(*) AS n FROM changes WHERE ${where.join(' AND ')}`, ...args).n);
+  }
   pendingCount(workflowId: any) {
     return workflowId === undefined ? Number(this.get("SELECT COUNT(*) AS n FROM changes WHERE status = 'pending'").n)
       : Number(this.get("SELECT COUNT(*) AS n FROM changes WHERE workflow_id = ? AND status = 'pending'", workflowId).n);

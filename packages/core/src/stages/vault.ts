@@ -207,7 +207,7 @@ class Vault { declare root: any; declare vaultPath: any; declare dir: any; decla
     const owned = new Set(), workflows = db.workflows(), links = db.links();
     const name = (id: any) => this.partName(db, id);
     const day = (at: any) => String(at || '').slice(0, 10);
-    const status = (change: any) => change.status === 'approved' ? 'kept' : change.status === 'rejected' ? 'rejected' : 'waiting for review';
+    const status = (change: any) => change.status === 'approved' ? 'kept' : change.status === 'rejected' ? 'rejected' : ['landed', 'seen'].includes(change.status) ? 'came in with commits' : 'waiting for review';
     const requests = db.requests(200);
     // Code notes: one per file the map uses, so Obsidian's graph shows the real structure.
     const codeFiles: Set<any> = new Set();
@@ -415,7 +415,7 @@ class Vault { declare root: any; declare vaultPath: any; declare dir: any; decla
     const day = at.toISOString().slice(0, 10), file = path.join(this.dir, 'Changes', day + '.md');
     let text = readFile(file) ?? '---\ntype: changes\ndate: ' + day + '\n---\n# What changed on ' + day + '\n\n';
     const where = this.partName(db, change.workflow_id) + ' › ' + linkTo(this.dir, this.stageNotePath(db, change.workflow_id, stage), stage.name);
-    text = (text.endsWith('\n\n') ? text : text.replace(/\s*$/, '\n')) + '- ' + at.toISOString().slice(11, 16) + ' · ' + where + ': ' + change.summary + ' **' + (change.status === 'approved' ? 'Approved' : change.status === 'rejected' ? 'Rejected' : change.status) + '.**' +
+    text = (text.endsWith('\n\n') ? text : text.replace(/\s*$/, '\n')) + '- ' + at.toISOString().slice(11, 16) + ' · ' + where + ': ' + change.summary + ' **' + (change.status === 'approved' ? 'Approved' : change.status === 'rejected' ? 'Rejected' : ['landed', 'seen'].includes(change.status) ? 'Came in with commits' : change.status) + '.**' +
       (change.why ? '\n  - Why: ' + change.why.replace(/\n+/g, ' ') : '') + '\n';
     writeIfChanged(file, text);
     return file;

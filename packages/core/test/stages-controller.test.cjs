@@ -10,6 +10,7 @@ const { execFileSync } = require('node:child_process');
 const { budget } = require('./helpers/timing.cjs');
 
 const skip = !available() && 'node:sqlite is not available in this runtime';
+const gitOk = () => { try { execFileSync('git', ['--version'], { stdio: 'ignore' }); return true; } catch { return false; } };
 const gitMissing = (() => { try { execFileSync('git', ['--version'], { stdio: 'ignore' }); return false; } catch { return 'git is not installed'; } })();
 const FIXTURE = path.join(__dirname, 'fixtures', 'multi-repo');
 
@@ -954,6 +955,49 @@ test('a pending change you committed since it was recorded is approved for you; 
     const again = add('Another'); ctx.map.readAtCommit = undefined;
     await ctx.send({ type: 'ready' });
     assert.equal(db.change(again).status, 'pending');
+  } finally { ctx.cleanup(); }
+});
+
+test('a change whose code came in with commits (a pull, a merge) leaves the queue as landed, with who made it; Mark seen clears it', { skip: skip || (!gitOk() && 'git is not installed') }, async () => {
+  const ctx = await setup();
+  try {
+    await ctx.send({ type: 'buildSystem' });
+    const db = ctx.item.db, part = 'email-helper', file = Object.keys(ctx.entry.graph.files).find(rel => rel.endsWith('.py'));
+    const git = (name, ...args) => execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=' + name, '-c', 'commit.gpgsign=false', ...args], { cwd: ctx.root, encoding: 'utf8' }).trim();
+    git('Dev One', 'init', '-q', '-b', 'main'); git('Dev One', 'add', '.'); git('Dev One', 'commit', '-q', '-m', 'start');
+    const base = git('Dev One', 'rev-parse', 'HEAD');
+    fs.appendFileSync(path.join(ctx.root, file), '\n# pulled in\n'); git('Dana Reyes', 'commit', '-q', '-am', 'Answer in two passes (#21)');
+    const head = git('Dev One', 'rev-parse', 'HEAD');
+    // The real hosts' git reads.
+    ctx.map.gitHead = async () => git('Dev One', 'rev-parse', 'HEAD');
+    ctx.map.readAtCommit = async (_entry, sha, rel) => { try { return git('Dev One', 'show', sha + ':' + rel) + '\n'; } catch { return undefined; } };
+    ctx.map.isAncestor = async (_entry, older, newer) => { try { git('Dev One', 'merge-base', '--is-ancestor', older, newer); return true; } catch { return false; } };
+    const stage = db.stages(part)[0].id;
+    const pulled = db.addChange({ workflow_id: part, stage_id: stage, summary: 'Answers in two passes', base_sha: base, head_sha: head, detail: { files: [file], steps: [] } });
+    const mine = db.addChange({ workflow_id: part, stage_id: stage, summary: 'Logs replies', base_sha: base, head_sha: head, detail: { files: ['agent/other.py'], steps: [] } });
+    fs.mkdirSync(path.join(ctx.root, 'agent'), { recursive: true }); fs.writeFileSync(path.join(ctx.root, 'agent/other.py'), 'edited, not committed\n');
+    await ctx.send({ type: 'ready' });
+    const landed = db.change(pulled);
+    assert.equal(landed.status, 'landed', 'already committed when recorded: nothing to decide');
+    assert.equal(landed.why, 'Came in with 1 commit by Dana Reyes · #21.');
+    assert.deepEqual(landed.detail.commits.authors, [{ name: 'Dana Reyes', count: 1 }]);
+    assert.equal(db.change(mine).status, 'pending', 'uncommitted edits still wait for a decision');
+    // The page hears it apart from the pending changes.
+    ctx.settings['map.bins'] = true;
+    ctx.posted.length = 0;
+    await ctx.send({ type: 'map/changes', req: 3, part });
+    const reply = ctx.posted.find(message => message.type === 'map/changes');
+    assert.deepEqual(reply.items.map(item => item.id), [mine]);
+    assert.deepEqual(reply.landed.map(item => item.id), [pulled]);
+    ctx.posted.length = 0;
+    await ctx.send({ type: 'map/system', req: 4, part });
+    const sys = ctx.posted.find(message => message.type === 'map/system');
+    assert.equal(sys.parts.find(item => item.id === part).landed, 1);
+    // Mark seen: out of the list; still a pending change, so not reviewed yet.
+    await ctx.send({ type: 'markSeen', part });
+    assert.equal(db.change(pulled).status, 'seen');
+    assert.equal(db.landedCount(part), 0);
+    assert.match(fs.readFileSync(path.join(ctx.item.vault?.dir || path.join(ctx.root, '.yamori', 'notes'), 'Changes', new Date().toISOString().slice(0, 10) + '.md'), 'utf8'), /Answers in two passes \*\*Came in with commits\.\*\*/);
   } finally { ctx.cleanup(); }
 });
 

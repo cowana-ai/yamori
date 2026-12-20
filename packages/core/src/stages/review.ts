@@ -20,6 +20,8 @@ function whatChanged(db: any, workflowId: any, { sinceReview = true }: any = {})
   return {
     workflow: workflowId, reviewedAt: workflow.reviewed_at || null, baseSha: workflow.base_sha || null,
     pending: changes.filter((change: any) => change.status === 'pending').length,
+    // Came in with commits and not marked seen yet: nothing to decide.
+    landed: changes.filter((change: any) => change.status === 'landed').length,
     staleStages: db.staleStages(workflowId).map((row: any) => names.get(row.id) || row.id),
     changes: changes.map((change: any) => ({ id: change.id, stage: change.stage_id, stageName: names.get(change.stage_id) || change.stage_id, at: change.at, summary: change.summary, status: change.status, ...(change.why ? { why: change.why } : {}), files: change.detail?.files || [], range: [change.base_sha, change.head_sha] }))
   };
@@ -39,9 +41,37 @@ function decide(db: any, changeId: any, status: any, why = '', { headSha }: any 
   });
 }
 
+// A change that came in with commits (landed.ts): it leaves the queue with who made it.
+// The code is what it is: the next comparison starts here, as after a decision. With
+// nothing left pending, the part's baseline moves to the commit checked out.
+function land(db: any, changeId: any, commits: any, { headSha, why = '' }: any = {}) {
+  return db.transaction(() => {
+    const change = db.change(changeId);
+    if (!change || change.status !== 'pending') return undefined;
+    const landed = db.landChange(changeId, { why, commits });
+    for (const step of change.detail?.steps || []) db.setSnapshot(change.workflow_id, step.file, step.symbol, step.after || null);
+    if (!db.pendingCount(change.workflow_id) && headSha) db.run('UPDATE workflows SET base_sha = ? WHERE id = ?', headSha, change.workflow_id);
+    return landed;
+  });
+}
+
+// You have seen what came in: with nothing pending either, the part counts as reviewed.
+function markSeen(db: any, workflowId?: any, stageId?: any) {
+  return db.transaction(() => {
+    const parts = workflowId ? [workflowId] : db.workflows().map((workflow: any) => workflow.id);
+    let count = 0;
+    for (const part of parts) {
+      const seen = db.markSeen(part, stageId);
+      count += seen;
+      if (seen && !db.pendingCount(part) && !db.landedCount(part)) db.markReviewed(part);
+    }
+    return count;
+  });
+}
+
 function markReviewed(db: any, workflowId: any, headSha: any) {
   db.markReviewed(workflowId);
   if (headSha) db.run('UPDATE workflows SET base_sha = ? WHERE id = ?', headSha, workflowId);
 }
 
-export { reviewQueue, whatChanged, decide, markReviewed, MAX_WHY };
+export { reviewQueue, whatChanged, decide, land, markSeen, markReviewed, MAX_WHY };

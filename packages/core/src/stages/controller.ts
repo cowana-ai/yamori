@@ -30,6 +30,7 @@ import { syncUpgrades } from '../watch/drafts.ts';
 import { cleanPseudocodeSettings, writeProjectConfig, readProjectConfig } from '../config/user-config.ts';
 import { readGlobalConfig, writeGlobalConfig } from '../config/global-config.ts';
 import * as review from './review.ts';
+import { commitsTouching, commitsWords, settleChanges } from './landed.ts';
 import { Vault, vaultRoot, allowedNotesDir } from './vault.ts';
 import * as steer from './steer.ts';
 import { lineDiff } from '../shared/text.ts';
@@ -1031,34 +1032,44 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
       } catch { /* No watch: the menu still shows the branch checked out when it opens. */ }
     }).catch(() => {});
   }
+  // Pending changes whose code is committed now leave the queue (landed.ts): the ones whose
+  // code was already committed when they were recorded (a pull, a merge, a branch switch)
+  // as "came in with commits", with who made them; edits committed afterwards as approved,
+  // "Committed in abc1234". Only uncommitted edits wait for a decision. Git reads only.
   function settleCommitted(item: any) {
-    if (item.settling || !map.readAtCommit) return item.settling;
+    if (!map.readAtCommit) return undefined;
+    // One at a time; a call while one runs asks for one more pass (an update may have recorded more).
+    if (item.settling) { item.settleAgain = true; return item.settling; }
     item.settling = (async () => {
       const db = dbFor(item, false), sha = db ? await head(item) : null;
       if (!db || !sha) return 0;
-      const text = (value: any) => (typeof value === 'string' ? value.replace(/\r\n/g, '\n') : undefined);
-      const done: any[] = [];
-      for (const workflow of db.workflows())
-        for (const change of db.changes(workflow.id, { status: 'pending' })) {
-          const files = change.detail?.files || [];
-          if (!change.head_sha || change.head_sha === sha || !files.length) continue;
-          if (map.isAncestor && !(await map.isAncestor(item.entry, change.head_sha, sha).catch(() => false))) continue;
-          let committed = true;
-          for (const file of files) {
-            const [atHead, now] = await Promise.all([map.readAtCommit(item.entry, sha, file).catch(() => undefined), map.readSource(item.entry, file).catch(() => undefined)]);
-            if (text(atHead) !== text(now)) { committed = false; break; }
-          }
-          if (committed) done.push(change);
-        }
-      for (const change of done) {
+      const { landed: came, committed } = await settleChanges({ db, head: sha,
+        readNow: file => map.readSource(item.entry, file).catch(() => undefined),
+        readAt: (commit, file) => map.readAtCommit(item.entry, commit, file),
+        isAncestor: (older, newer) => (map.isAncestor ? map.isAncestor(item.entry, older, newer) : Promise.resolve(false)),
+        commitsOf: (from, to, files) => commitsTouching(item.root, from, to, files) });
+      let count = 0;
+      for (const { change, commits } of came) {
+        try {
+          const done = review.land(db, change.id, commits, { headSha: sha, why: commitsWords(commits) });
+          if (!done) continue;
+          count++;
+          try { notesOf(item).appendChange(db, done); } catch { /* The change log is best effort here. */ }
+        } catch { /* Decided elsewhere meanwhile. */ }
+      }
+      for (const change of committed) {
         try {
           const decided = review.decide(db, change.id, 'approved', 'Committed in ' + sha.slice(0, 7), { headSha: sha });
+          count++;
           try { notesOf(item).appendChange(db, decided); } catch { /* The change log is best effort here. */ }
         } catch { /* Decided elsewhere meanwhile. */ }
       }
-      if (done.length) { sync(item); post(item); }
-      return done.length;
-    })().catch(() => 0).finally(() => { item.settling = undefined; });
+      if (count) { sync(item); post(item); }
+      return count;
+    })().catch(() => 0).finally(() => {
+      item.settling = undefined;
+      if (item.settleAgain) { item.settleAgain = false; void settleCommitted(item); }
+    });
     return item.settling;
   }
   async function show(entry: any, { workflowId, stageId }: any = {}) {
@@ -1522,7 +1533,7 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
     item.steer = { intent: text, targets: valid, phase: 'saved', message: 'Saved as a to-do in ' + (valid.length ? 'the notes of ' + valid.map((target: any) => db.stage(target.part, target.stage).name).join(', ') : 'the system notes') + '. Your agents read it before they work on that code.' };
   }
 
-  const MUTATIONS = new Set(['rename', 'describeStep', 'pin', 'merge', 'move', 'decide', 'refresh', 'refreshPart', 'refreshStage', 'handToAgent', 'steerApply', 'steerUndo', 'markReviewed']);
+  const MUTATIONS = new Set(['rename', 'describeStep', 'pin', 'merge', 'move', 'decide', 'refresh', 'refreshPart', 'refreshStage', 'handToAgent', 'steerApply', 'steerUndo', 'markReviewed', 'markSeen']);
   async function receive(item: any, value: any) {
     if (!value || typeof value.type !== 'string') return;
     await handle(item, value);
@@ -1596,6 +1607,13 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
         const decided = db().transaction(() => db().changes(part, { status: 'pending', ...scope }).map((change: any) => review.decide(db(), change.id, message.status, why, { headSha: sha })));
         for (const change of decided) { try { notesOf(item).appendChange(db(), change); } catch (error: any) { item.notice = 'The change log was not written: ' + error.message; } }
         item.notice = (message.status === 'approved' ? 'Approved ' : 'Rejected ') + decided.length + ' changes.';
+        break;
+      }
+      // What came in with commits, seen: every part's (no part given), one part's, or one stage's.
+      case 'markSeen': {
+        const one = typeof message.part === 'string' && message.part ? message.part : undefined;
+        const seen = review.markSeen(db(), one, one && typeof message.stage === 'string' && message.stage ? message.stage : undefined);
+        if (seen) item.notice = 'Marked ' + seen + ' change' + (seen === 1 ? '' : 's') + ' that came in with commits as seen.';
         break;
       }
       // Expand all, one row, the zoom and the open frames of one part (small, numbers and ids only).
@@ -1800,6 +1818,8 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
         const result = await stages.refreshStale(common);
         calls += result.calls; skipped.push(...result.skipped);
       }
+      // What this update recorded from committed code (a pull, a merge) is history, not a decision.
+      await settleCommitted(item);
       sync(item);
     });
     // A background run says nothing unless something went wrong; the map shows its result.

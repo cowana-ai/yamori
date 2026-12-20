@@ -395,6 +395,9 @@ body.vscode-high-contrast .st-bins, body.vscode-high-contrast-light .st-bins { -
 }
 @media (prefers-reduced-motion: reduce) { .st-bins .bn-badge.soon::before { animation: none; } }
 .st-bins .bn-badge.changed { border-color: var(--bn-changed); color: var(--bn-changed); }
+.st-bins .bn-badge.landed { border-color: color-mix(in oklch, var(--bn-link) 55%, transparent); color: var(--bn-link); cursor: pointer; font: inherit; font-weight: 600; font-size: 10.5px; display: inline-flex; gap: 4px; align-items: center; }
+.st-bins .bn-badge.landed i { font-style: normal; opacity: .8; }
+.st-bins .bn-badge.landed:hover { background: color-mix(in oklch, var(--bn-link) 12%, transparent); }
 .st-bins .bn-chips { display: flex; gap: 6px; align-items: flex-end; flex: 1; min-height: 0; }
 /* A chip is a tall, quiet hit area; its bar sits at the bottom and grows (transform only) on hover. */
 .st-bins .bn-chips { position: relative; }
@@ -407,6 +410,7 @@ body.vscode-high-contrast .st-bins, body.vscode-high-contrast-light .st-bins { -
 .st-bins .bn-chip-tip.on { opacity: 1; transform: none; }
 .st-bins .bn-chip-tip b { font-weight: 650; color: var(--accent, var(--bn-ink)); margin-right: 4px; }
 .st-bins .bn-chip.pend { --bar: var(--bn-changed); }
+.st-bins .bn-chip.landed { --bar: color-mix(in oklch, var(--bn-link) 70%, transparent); }
 .st-bins .bn-chip.here { --bar: var(--bn-focus); }
 .st-bins .bn-bin.roomy { padding: 20px 22px 18px; gap: 8px; }
 .st-bins .bn-bin.roomy .bn-kicker { font-size: 11px; }
@@ -749,6 +753,17 @@ body.vscode-high-contrast .st-bins .bn-bin.bn-dim { opacity: .5; background-imag
 .st-bins .bn-decided { font-size: 12.5px; font-weight: 600; color: var(--bn-changed); margin: 0; }
 .st-bins .bn-decided.rejected { color: var(--bn-danger); }
 .st-bins .bn-decided.asked { color: var(--bn-link); font-weight: 500; }
+.st-bins .bn-came i { font-style: normal; color: var(--bn-link); }
+.st-bins .bn-btn.seen { border-color: color-mix(in oklch, var(--bn-link) 45%, var(--bn-border)); color: var(--bn-link); }
+.st-bins .bn-landed-list { display: flex; flex-direction: column; gap: 10px; margin: 6px 0 4px; }
+.st-bins .bn-review.pending .bn-landed-list { margin-top: 18px; padding-top: 14px; border-top: 1px dashed var(--bn-hair); }
+.st-bins .bn-landed-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.st-bins .bn-landed-head .bn-kicker { color: var(--bn-link); }
+.st-bins .bn-landed-head p { margin: 3px 0 0; font-size: 11.5px; }
+.st-bins .bn-change.bn-landed { gap: 6px; padding-bottom: 10px; }
+.st-bins .bn-landed-who { display: flex; flex-wrap: wrap; gap: 6px; }
+.st-bins .bn-person { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; color: var(--bn-muted); }
+.st-bins .bn-person b { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; font-size: 9px; font-weight: 700; color: var(--bn-ink); background: var(--bn-surface-2); border: 1px solid var(--bn-border); }
 .st-bins .bn-sheet .bn-change { margin: 12px 0 4px; padding: 12px 0 14px; border-bottom: 1px solid var(--bn-hair); }
 .st-bins .bn-bin.culled { visibility: hidden; }
 .st-bins .bn-list { position: absolute; inset: 0; overflow: auto; padding: 16px 24px; background: var(--bn-page); }
@@ -1183,7 +1198,7 @@ function createBinsView(env) {
   // what was asked, notes being written, and the bins an approval left "changed".
   // Track progress by function. File-wide updates from Read still use the file alone.
   const describing = new Map();
-  const decisions = { taken: new Map(), asked: new Set(), drafts: {}, recent: new Set(), said: [] };
+  const decisions = { taken: new Map(), asked: new Set(), drafts: {}, recent: new Set(), said: [], seen: new Map() };
   const ui = { showPlan: true, planned: new Map(), search: { q: '', hits: [], at: 0, counts: new Map() }, changedOnly: false, flash: new Set(), pendingSeen: undefined, path: [], frame: undefined, animating: false, semanticAt: 0, landed: false, focusKey: undefined, press: undefined, nodes: new Map(), drag: undefined, draws: 0, layout: {} };
   // Bins you dragged: { 'container>bin': { x, y } } in ten-thousandths of the container's inner box,
   // so a place holds whatever the canvas size. From .yamori (the shell) and the webview state.
@@ -1433,19 +1448,23 @@ function createBinsView(env) {
   // Changes decided here but not yet gone from a reply built before the decision.
   const decidedIn = (payload, part, stage) => { let n = 0; for (const taken of decisions.taken.values()) if (taken.part === part && (stage === undefined || taken.stage === stage) && (payload?.rev ?? 0) <= taken.rev) n++; return n; };
   const pendingOf = (payload, part, stage, count) => Math.max(0, (Number(count) || 0) - decidedIn(payload, part, stage));
-  const partsList = () => (data.parts?.parts || Object.values(data.sys).find(item => item?.parts)?.parts || []).map(part => ({ ...part, pending: pendingOf(data.parts || data.sys[part.id], part.id, undefined, part.pending) }));
+  // Came in with commits (a pull, a merge): not pending, nothing to decide; shown until marked seen.
+  // Marked seen here: every part ('|'), one part ('part|') or one stage ('part|stage'), until the payload moves on.
+  const seenIn = (payload, part, stage) => [...decisions.seen].some(([key, rev]) => (payload?.rev ?? 0) <= rev && (key === '|' || key === part + '|' || (stage !== undefined && key === part + '|' + stage)));
+  const landedOf = (payload, part, stage, count) => seenIn(payload, part, stage) ? 0 : Number(count) || 0;
+  const partsList = () => (data.parts?.parts || Object.values(data.sys).find(item => item?.parts)?.parts || []).map(part => ({ ...part, pending: pendingOf(data.parts || data.sys[part.id], part.id, undefined, part.pending), landed: landedOf(data.parts || data.sys[part.id], part.id, undefined, part.landed) }));
   const partOf = id => partsList().find(part => part.id === id);
   const hereIn = (part, stage) => shell().followEditor !== false && !!data.here && data.here.part === part && (stage === undefined || data.here.stage === stage);
   function jobsOf() {
     const stops = new Set((ui.flow?.flow?.hops || []).map(hop => hop.part));
-    return partsList().map((part, index) => ({ key: 'job:' + part.id, kind: 'job', part: part.id, index, title: part.name || part.id, gist: part.summary || '', pending: Number(part.pending) || 0, stale: Number(part.stale) || 0, ...(stops.has(part.id) ? { keep: true } : {}),
-      here: hereIn(part.id), file: part.entry, coverage: part.coverage, changed: decisions.recent.has('job:' + part.id), stages: (data.sys[part.id]?.stages || part.stages || []).map(stage => ({ id: stage.id, name: stage.name, pending: pendingOf(data.sys[part.id], part.id, stage.id, stage.pending) })), count: (part.stages || []).length || data.sys[part.id]?.stages?.length || 0 }));
+    return partsList().map((part, index) => ({ key: 'job:' + part.id, kind: 'job', part: part.id, index, title: part.name || part.id, gist: part.summary || '', pending: Number(part.pending) || 0, landed: Number(part.landed) || 0, stale: Number(part.stale) || 0, ...(stops.has(part.id) ? { keep: true } : {}),
+      here: hereIn(part.id), file: part.entry, coverage: part.coverage, changed: decisions.recent.has('job:' + part.id), stages: (data.sys[part.id]?.stages || part.stages || []).map(stage => ({ id: stage.id, name: stage.name, pending: pendingOf(data.sys[part.id], part.id, stage.id, stage.pending), landed: landedOf(data.sys[part.id], part.id, stage.id, stage.landed) })), count: (part.stages || []).length || data.sys[part.id]?.stages?.length || 0 }));
   }
   function stagesOf(part) {
     const sys = data.sys[part];
     const cards = sys?.stages || (partOf(part)?.stages || []).map((stage, position) => ({ id: stage.id, position, name: stage.name }));
     const stops = new Set((ui.flow?.flow?.hops || []).filter(hop => hop.part === part).map(hop => hop.stage));
-    return cards.map((card, index) => ({ key: 'stage:' + card.id, kind: 'stage', part, stage: card.id, index, title: card.name, gist: card.gist || '', pending: pendingOf(sys, part, card.id, card.pending), changed: decisions.recent.has('stage:' + card.id), stale: !!card.stale, pinned: !!card.pinned, ...(stops.has(card.id) ? { keep: true } : {}),
+    return cards.map((card, index) => ({ key: 'stage:' + card.id, kind: 'stage', part, stage: card.id, index, title: card.name, gist: card.gist || '', pending: pendingOf(sys, part, card.id, card.pending), landed: landedOf(sys, part, card.id, card.landed), changed: decisions.recent.has('stage:' + card.id), stale: !!card.stale, pinned: !!card.pinned, ...(stops.has(card.id) ? { keep: true } : {}),
       here: hereIn(part, card.id), file: card.files?.[0], count: card.steps, fileCount: card.fileCount, loading: !sys }));
   }
   // A stage's steps (top level), or a step's inner steps, from map/steps.
@@ -1518,6 +1537,9 @@ function createBinsView(env) {
   }
   // A part's pending changes (map/changes), less the ones decided here; one stage's when given.
   const pendingItems = (part, stage) => (data.changes[part]?.items || []).filter(item => !decisions.taken.has(item.id) && (stage === undefined || item.stage_id === stage));
+  const landedTip = count => plural(count, 'change') + ' came in with commits since you last looked. ' + (count === 1 ? 'It is' : 'They are') + ' already committed: nothing to decide.';
+  // What came in with commits there, not marked seen (map/changes' landed list).
+  const landedItems = (part, stage) => seenIn(data.changes[part], part, stage) ? [] : (data.changes[part]?.landed || []).filter(item => stage === undefined || item.stage_id === stage);
   const sharedOf = () => (data.parts?.shared || []).map(box => ({ key: 'shared:' + box.id, kind: 'shared', id: box.id, title: box.name, gist: box.about || box.folder, usedBy: box.usedBy || [], files: box.files }));
   // The children of a path node (undefined: the system), before grouping.
   function kidsOf(node) {
@@ -1542,7 +1564,7 @@ function createBinsView(env) {
     // A job's steps when it is the level shown, also when it was opened from a group.
     for (const node of path) if (node.part) { want('system', { part: node.part }); if (node.kind !== 'job' || node === path.at(-1)) want('steps', { part: node.part }); }
     // Pending changes light their steps: the touched parts' changes, and their stages for the chips.
-    for (const part of partsList()) if (Number(part.pending) > 0) { want('system', { part: part.id }); if (path.some(node => node.part === part.id)) want('changes', { part: part.id }); }
+    for (const part of partsList()) if (Number(part.pending) > 0 || Number(part.landed) > 0) { want('system', { part: part.id }); if (path.some(node => node.part === part.id)) want('changes', { part: part.id }); }
     const last = path.at(-1);
     if (last && (last.kind === 'job' || last.kind === 'stage')) want('inputPaths', { part: last.part });
     // Classes: their parts come from map/layers (the call tree, read in the background).
@@ -1556,7 +1578,7 @@ function createBinsView(env) {
 
   // --- frames: the entered bin fills the canvas; its children are laid out inside ---
   // A stage with something to decide (or a plan for it) shows the decision sheet inside it.
-  const hasSheet = node => node?.kind === 'stage' && !!(pendingItems(node.part, node.stage).length || decisions.said.some(said => said.stage === node.stage) || plannedIn(node.part, node.stage).length);
+  const hasSheet = node => node?.kind === 'stage' && !!(pendingItems(node.part, node.stage).length || landedItems(node.part, node.stage).length || decisions.said.some(said => said.stage === node.stage) || plannedIn(node.part, node.stage).length);
   const HEAD = { system: 0, job: 74, stage: 74, step: 74, group: 74 };
   const GRID = {
     system: { aspect: 1.65, gap: 20, maxW: 720, maxH: 440 },
@@ -2030,7 +2052,9 @@ function createBinsView(env) {
     return h('span', { class: 'bn-badges' },
       onBranch ? h('span', { class: 'bn-badge br-' + onBranch.state, title: branchWords(onBranch).replace('branch', data.branch.ref) + '. Hover for the commits.' }, branchIcon(), ...shortWords(branchWords(onBranch))) : undefined,
       item.pending && item.kind === 'step' ? h('span', { class: 'bn-dot pend', title: item.pending > 1 ? item.pending + ' pending changes touch this step' : 'A pending change touches this step' })
-        : item.pending ? h(item.key && item.kind !== 'step' ? 'button' : 'span', { class: 'bn-badge pend', type: item.key && item.kind !== 'step' ? 'button' : undefined, data: item.key && item.kind !== 'step' ? { bins: 'review', key: item.key } : undefined, title: item.kind !== 'step' ? 'Review the pending change' + (item.pending > 1 ? 's' : '') : undefined }, item.pending + ' pending') : item.changed ? h('span', { class: 'bn-badge changed' }, 'changed') : undefined,
+        : item.pending ? h(item.key && item.kind !== 'step' ? 'button' : 'span', { class: 'bn-badge pend', type: item.key && item.kind !== 'step' ? 'button' : undefined, data: item.key && item.kind !== 'step' ? { bins: 'review', key: item.key } : undefined, title: item.kind !== 'step' ? 'Review the pending change' + (item.pending > 1 ? 's' : '') : undefined }, item.pending + ' pending')
+        : item.landed && item.key && item.kind !== 'step' ? h('button', { type: 'button', class: 'bn-badge landed', data: { bins: 'review', key: item.key }, title: landedTip(item.landed) }, h('i', { 'aria-hidden': 'true' }, '⎇'), item.landed + ' came in')
+        : item.changed ? h('span', { class: 'bn-badge changed' }, 'changed') : undefined,
       // While a process is shown its stop numbers say it; match counts would only crowd the names.
       !ui.flow && ui.search.counts.has(item.key) ? h('span', { class: 'bn-badge found' }, ui.search.counts.get(item.key) + ' found') : undefined,
       plannedCount(item) && !data.branch?.files ? h('span', { class: 'bn-badge planned', title: 'Plan steps that will change it' }, plannedCount(item) + ' planned') : undefined,
@@ -2075,7 +2099,7 @@ function createBinsView(env) {
     const level = item.kind === 'flow' ? item.kicker : item.method ? 'Method' : item.kind === 'stage' ? 'Stage ' + (item.index + 1) + ' of ' + siblings : item.kind === 'step' ? 'Step ' + (item.index + 1) + ' of ' + siblings : item.kind === 'job' ? 'Job' : item.kind === 'group' ? 'Group' : 'Shared code';
     return [level, item.title, item.kind === 'job' ? plural(item.count, 'stage') : item.kind === 'stage' && item.count !== undefined ? plural(item.count, 'step') : item.kind === 'group' ? plural(item.members.length, 'item') + ', grouped as ' + item.why : '',
       item.kind === 'step' ? [item.inner ? plural(item.inner, 'inner step') : '', (item.file || '') + (item.lines ? ' line ' + item.lines[0] : '')].filter(Boolean).join(', ') : '',
-      item.here ? 'you are here' : '', branchOf(item) ? branchWords(branchOf(item)) + ' on ' + data.branch.ref : '', item.pending ? item.pending + ' pending' : '', plannedCount(item) ? plannedCount(item) + ' planned' : '', item.stale ? 'needs update' : '', trustOf(item) ? trustOf(item).trust : ''].filter(Boolean).join(', ');
+      item.here ? 'you are here' : '', branchOf(item) ? branchWords(branchOf(item)) + ' on ' + data.branch.ref : '', item.pending ? item.pending + ' pending' : '', item.landed ? item.landed + ' came in with commits' : '', plannedCount(item) ? plannedCount(item) + ' planned' : '', item.stale ? 'needs update' : '', trustOf(item) ? trustOf(item).trust : ''].filter(Boolean).join(', ');
   }
   function binEl(item, rect, { role = 'listitem', siblings = 0, scale } = {}) {
     const classes = ['bn-bin', item.kind, item.method ? 'method' : '', item.flowKind ? 'f-' + item.flowKind : '', item.own ? 'own' : '', faceClass(rect), item.pending ? 'pending' : '', item.here ? 'here' : '', item.stale || trustOf(item)?.trust === 'stale' ? (updateLook(item.part).quiet ? 'soon' : 'stale') : '', ui.changedOnly && !item.pending && !item.changed ? 'bn-dim' : '', ui.flash.has(item.key) ? 'flash' : '', ui.search.counts.has(item.key) ? 'bn-hit' : '', plannedCount(item) ? 'willchange' : '', branchOf(item) ? 'br-mark br-' + branchOf(item).state : data.branch?.files && ['job', 'stage', 'step'].includes(item.kind) ? 'br-dim' : ''].filter(Boolean).join(' ');
@@ -2083,7 +2107,7 @@ function createBinsView(env) {
     // One node per chip (its bar is drawn by CSS) and one hint per row, filled on hover.
     const chips = item.kind === 'job' && item.stages?.length ? h('div', { class: 'bn-chips', 'aria-hidden': 'true' }, item.stages.slice(0, 14).map((stage, index) => {
       const here = hereIn(item.part, stage.id);
-      const chip = h('span', { class: 'bn-chip' + (stage.pending ? ' pend' : '') + (here ? ' here' : ''), data: { bins: 'stageChip', part: item.part, stage: stage.id, n: index + 1, tip: stage.name + (stage.pending ? ' · ' + stage.pending + ' pending' : '') + (here ? ' · here' : '') } });
+      const chip = h('span', { class: 'bn-chip' + (stage.pending ? ' pend' : stage.landed ? ' landed' : '') + (here ? ' here' : ''), data: { bins: 'stageChip', part: item.part, stage: stage.id, n: index + 1, tip: stage.name + (stage.pending ? ' · ' + stage.pending + ' pending' : '') + (stage.landed ? ' · ' + stage.landed + ' came in with commits' : '') + (here ? ' · here' : '') } });
       chip.style.setProperty?.('--step', String(index));
       return chip;
     }), h('span', { class: 'bn-chip-tip' })) : undefined;
@@ -3439,10 +3463,30 @@ function createBinsView(env) {
       h('button', { type: 'button', class: 'bn-btn ok sm', data: { bins: 'decideAll', status: 'approved', ...scope } }, 'Approve all ' + count),
       h('button', { type: 'button', class: 'bn-btn danger sm', data: { bins: 'decideAll', status: 'rejected', ...scope } }, 'Reject all'));
   }
+  const initials = name => String(name || '?').split(/\s+/).filter(Boolean).slice(0, 2).map(word => word[0].toUpperCase()).join('') || '?';
+  // One change that came in with commits: what it does, who made it, where. Nothing to decide.
+  function landedEl(item) {
+    const commits = item.commits;
+    return h('div', { class: 'bn-change bn-landed', data: { change: item.id } },
+      h('div', { class: 'bn-sum' }, item.summary || 'A change'),
+      h('div', { class: 'bn-by' }, [item.why || 'Came in with commits.', item.at ? ago(item.at) : ''].filter(Boolean).join(' · ')),
+      commits?.authors?.length ? h('div', { class: 'bn-landed-who', 'aria-label': 'Who made the commits' }, commits.authors.slice(0, 3).map(author => h('span', { class: 'bn-person', title: author.name + ': ' + plural(author.count, 'commit') }, h('b', { 'aria-hidden': 'true' }, initials(author.name)), author.name))) : undefined,
+      (item.steps || []).length ? h('div', { class: 'bn-meta' }, item.steps.slice(0, 4).map(step => jumpButton(step.file, step.line || 1, '', step.symbol, { class: 'bn-file bn-chipbtn', title: 'Peek at the code' })))
+        : (item.files || []).length ? h('div', { class: 'bn-meta' }, item.files.slice(0, 4).map(file => jumpButton(file, 1, '', file.split('/').pop(), { class: 'bn-file bn-chipbtn' }))) : undefined);
+  }
+  function landedSection(node, items) {
+    if (!items.length) return undefined;
+    return h('section', { class: 'bn-landed-list', 'aria-label': plural(items.length, 'change') + ' that came in with commits' },
+      h('div', { class: 'bn-landed-head' },
+        h('div', {}, h('div', { class: 'bn-kicker' }, h('i', { 'aria-hidden': 'true' }, '⎇ '), 'Came in with commits · ' + items.length),
+          h('p', { class: 'bn-muted' }, 'Already committed (a pull, a merge or a branch switch): nothing to approve or reject.')),
+        h('button', { type: 'button', class: 'bn-btn sm seen', data: { bins: 'markSeen', part: node.part, stage: node.stage } }, 'Mark seen')),
+      items.map(landedEl));
+  }
   function reviewEl(frame) {
-    const node = frame.node, items = pendingItems(node.part, node.stage), rect = frame.layout.review;
-    const loading = !data.changes[node.part] && (Number(partOf(node.part)?.pending) || 0) > 0, planned = plannedIn(node.part, node.stage);
-    if (!items.length && !decisions.said.some(said => said.stage === node.stage) && planned.length) {
+    const node = frame.node, items = pendingItems(node.part, node.stage), came = landedItems(node.part, node.stage), rect = frame.layout.review;
+    const loading = !data.changes[node.part] && ((Number(partOf(node.part)?.pending) || 0) > 0 || (Number(partOf(node.part)?.landed) || 0) > 0), planned = plannedIn(node.part, node.stage);
+    if (!items.length && !came.length && !decisions.said.some(said => said.stage === node.stage) && planned.length) {
       // Only the plan lands here: the sheet is the plan's.
       const box = h('div', { class: 'bn-bin bn-review bn-planned willchange', role: 'region', 'aria-label': plural(planned.length, 'plan step') + ' in ' + node.title },
         h('div', { class: 'bn-kicker' }, 'Planned here · ' + planned.length), h('div', { class: 'bn-head' }, h('div', { class: 'bn-title' }, 'What the plan will change in ' + node.title)),
@@ -3451,12 +3495,15 @@ function createBinsView(env) {
       place(box, rect);
       return box;
     }
-    const box = h('div', { class: 'bn-bin bn-review' + (items.length ? ' pending' : ''), role: 'region', 'aria-label': (items.length ? plural(items.length, 'pending change') : 'Decisions') + ' in ' + node.title },
-      h('div', { class: 'bn-kicker' }, items.length ? 'Pending change' + (items.length > 1 ? 's · ' + items.length : '') : 'Decided'),
-      h('div', { class: 'bn-head' }, h('div', { class: 'bn-title' }, items.length ? 'Decide in ' + node.title : 'Nothing waits in ' + node.title), scopeActions(items.length, { part: node.part, stage: node.stage })),
+    // Only what came in with commits: a sheet to read, not to decide.
+    const onlyCame = !items.length && came.length > 0;
+    const box = h('div', { class: 'bn-bin bn-review' + (items.length ? ' pending' : onlyCame ? ' came' : ''), role: 'region', 'aria-label': (items.length ? plural(items.length, 'pending change') : onlyCame ? plural(came.length, 'change') + ' that came in with commits' : 'Decisions') + ' in ' + node.title },
+      h('div', { class: 'bn-kicker' }, items.length ? 'Pending change' + (items.length > 1 ? 's · ' + items.length : '') : onlyCame ? 'Changed since you last looked' : 'Decided'),
+      h('div', { class: 'bn-head' }, h('div', { class: 'bn-title' }, items.length ? 'Decide in ' + node.title : onlyCame ? 'What came in to ' + node.title : 'Nothing waits in ' + node.title), scopeActions(items.length, { part: node.part, stage: node.stage })),
       h('div', { class: 'bn-review-list', data: { wheel: 'own' } },
         decisions.said.filter(said => said.stage === node.stage).map(said => h('p', { class: 'bn-decided ' + said.status }, said.text)),
         loading ? h('p', { class: 'bn-muted' }, 'Loading the changes…') : items.map(item => changeEl(item, node.part)),
+        loading ? undefined : landedSection(node, came),
         planned.length ? [h('div', { class: 'bn-kicker bn-plan-head' }, 'Planned here · ' + planned.length), planned.map(planStepEl)] : undefined));
     place(box, rect);
     return box;
@@ -3473,6 +3520,14 @@ function createBinsView(env) {
     decisions.said.push({ stage, step: item?.steps?.length === 1 ? 'step:' + item.steps[0].file + '#' + item.steps[0].symbol : undefined, status, text });
     const left = pendingItems(part, stage).length;
     announce((status === 'approved' ? 'Approved' : 'Rejected') + ' the change' + (item?.stage_name ? ' in ' + item.stage_name : '') + '.' + (left ? ' ' + plural(left, 'change') + ' still pending here.' : '') + (why.trim() ? ' Note saved.' : ''));
+    draw();
+  }
+  // What came in with commits, seen: every part's, one part's or one stage's. The counts go at once.
+  function markSeen(part, stage) {
+    const count = part ? (stage ? landedItems(part, stage).length : Number(partOf(part)?.landed) || 0) : partsList().reduce((n, item) => n + (Number(item.landed) || 0), 0);
+    send('markSeen', { ...(part ? { part } : {}), ...(part && stage ? { stage } : {}) });
+    decisions.seen.set((part || '') + '|' + (part && stage ? stage : ''), data.rev ?? 0);
+    announce('Marked ' + plural(count, 'change') + ' that came in with commits as seen.');
     draw();
   }
   function decideAll(status, part, stage) {
@@ -4016,7 +4071,11 @@ function createBinsView(env) {
     headChip.setAttribute('aria-label', branchWords ? 'On branch ' + branchWords : '');
     headChip.replaceChildren(...(branchWords ? [h('i', { 'aria-hidden': 'true' }, '⎇'), branchWords] : []));
     const waiting = partsList().reduce((n, item) => n + (Number(item.pending) || 0), 0);
-    topActions.replaceChildren(...[askPill, planToggle(), ...(!ui.path.length && waiting ? [h('span', { class: 'bn-hint' }, plural(waiting, 'change') + ' pending'), scopeActions(waiting, {}) || ''] : [])].filter(Boolean));
+    // What came in with commits since you last looked: by part, read-only, one way to clear it.
+    const cameParts = partsList().filter(item => Number(item.landed) > 0).length;
+    const came = !ui.path.length && cameParts ? [h('span', { class: 'bn-hint bn-came', title: 'Already committed (a pull, a merge or a branch switch): nothing to approve or reject. Each part shows what came in.' }, h('i', { 'aria-hidden': 'true' }, '⎇ '), plural(cameParts, 'part') + ' changed since you last looked'),
+      h('button', { type: 'button', class: 'bn-btn sm seen', data: { bins: 'markSeen' } }, 'Mark all seen')] : [];
+    topActions.replaceChildren(...[askPill, planToggle(), ...(!ui.path.length && waiting ? [h('span', { class: 'bn-hint' }, plural(waiting, 'change') + ' pending'), scopeActions(waiting, {}) || ''] : []), ...came].filter(Boolean));
     notices.replaceChildren(...[st.error ? h('p', { class: 'bn-notice error', role: 'alert' }, st.error) : undefined,
       st.notice ? h('p', { class: 'bn-notice' }, st.notice) : undefined,
       st.busy ? h('p', { class: 'bn-notice', role: 'status' }, st.busy) : undefined].filter(Boolean));
@@ -5406,6 +5465,7 @@ function createBinsView(env) {
       else if (what === 'chip') openFile(target.dataset.key);
       else if (what === 'decide') decide(Number(target.dataset.id), target.dataset.status, target.dataset.part, target.dataset.stage);
       else if (what === 'decideAll') decideAll(target.dataset.status, target.dataset.part || undefined, target.dataset.stage || undefined);
+      else if (what === 'markSeen') markSeen(target.dataset.part || undefined, target.dataset.stage || undefined);
       else if (what === 'ask') { const id = Number(target.dataset.id), item = (data.changes[target.dataset.part]?.items || []).find(entry => entry.id === id); decisions.asked.add(id); send('handToAgent', { intent: 'Explain why you made this change' + (item?.summary ? ': "' + item.summary + '"' : '') + '. Do not change the code.', targets: [{ part: target.dataset.part, stage: target.dataset.stage }] }); announce('Asked your agent why. The change stays pending.'); draw(); }
       else if (what === 'codeDiff') send('diff', { id: Number(target.dataset.id), file: target.dataset.file, line: Number(target.dataset.line) || 1 });
       else if (what === 'loadDiff') { const part = ui.path.find(node => node.part)?.part; if (part) send('map/change', { req: ++seq, part, id: Number(target.dataset.id) }); }
@@ -5490,7 +5550,7 @@ function createBinsView(env) {
     if (node?.kind === 'job') {
       // Its stages may still be on their way: go on when they come.
       if (!data.sys[node.part]) { ui.reviewNext = node.part; return; }
-      const first = stagesOf(node.part).find(stage => stage.pending);
+      const first = stagesOf(node.part).find(stage => stage.pending) || stagesOf(node.part).find(stage => stage.landed);
       if (first) await enter(first.key, { animate: !reducedMotion() });
     }
     const field = world.querySelector?.('textarea[data-why]');

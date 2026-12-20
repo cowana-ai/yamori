@@ -244,8 +244,8 @@ function systemView(db: any, graph: any, notes?: any, wiring?: { partLinks?: any
     const view = stages.workflowView(db, graph, workflow.id);
     const own = workflow.folder ? (areas.find(area => area.folder === workflow.folder)?.files || []) : [];
     return { id: workflow.id, name: workflow.name || workflow.entry_symbol || workflow.id, summary: workflow.summary || '', folder: workflow.folder || '', entry: { file: workflow.entry_file, symbol: workflow.entry_symbol },
-      files: own.length, reviewed_at: workflow.reviewed_at, pending: view.pending, stale: view.stages.filter((stage: any) => stage.stale).length,
-      stages: view.stages.map((stage: any) => ({ id: stage.id, name: stage.name, gist: stage.gist, stale: stage.stale, pending: stage.pending, plus: stage.plus, pinned: stage.pinned, files: stage.files.length })),
+      files: own.length, reviewed_at: workflow.reviewed_at, pending: view.pending, landed: view.landed || 0, stale: view.stages.filter((stage: any) => stage.stale).length,
+      stages: view.stages.map((stage: any) => ({ id: stage.id, name: stage.name, gist: stage.gist, stale: stage.stale, pending: stage.pending, landed: stage.landed || 0, plus: stage.plus, pinned: stage.pinned, files: stage.files.length })),
       // Made before inner steps and key behaviors were mapped: offer to map it again.
       outdated: !String(db.meta(stages.versionKey(workflow.id)) || '').startsWith(stages.STAGE_PROMPT_VERSION + '|'),
       // Steps a step writer never described (refused or failed): offered to finish.
