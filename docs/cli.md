@@ -16,7 +16,7 @@ npx yamori explain src/train.py
 | Command | What it does |
 |---|---|
 | `yamori explain <file>` | Prints the file's pseudocode: numbered blocks with their source lines (`L120–124`). `--outline` for block titles, `--line <n>` or `--symbol <name>` for one block. With no cached pseudocode it offers to generate it (costly); `--no-generate` exits 3 instead. `--provider`, `--model` and `--effort` choose the AI. |
-| `yamori stages [part]` | Lists the parts, or one part's stages in order. `--stage <id>` shows one stage: its steps, your notes (the rules for edits there) and pending changes. `--full` adds inputs, outputs and files; `--pseudocode` adds each step's pseudocode. |
+| `yamori stages [part]` | Lists the parts, or one part's stages in order. `--stage <id>` shows one stage: its steps, and your notes (the rules for edits there). `--full` adds inputs, outputs and files; `--pseudocode` adds each step's pseudocode. |
 | `yamori stages generate --entry <file[:symbol]>` | Maps a part from its entry point (costly), as in `--entry main.py:run_agent`. |
 | `yamori changes` | Stage changes since your last review, newest first. `--all` for every change, `--workflow <id>`, `--limit <n>` (1–50). |
 | `yamori open [folder]` | Opens the project's map in your browser: the one an agent's Yamori session or `yamori serve` already serves, else it serves it here (as `yamori serve --open`, until Ctrl-C). `YAMORI_BROWSER` names another command to open the address with. |

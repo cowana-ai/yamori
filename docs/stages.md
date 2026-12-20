@@ -69,7 +69,7 @@ At the system level, lines under the boxes show which part calls which. Yamori r
 - **A file handed over:** one part writes a file another reads.
 - **Shared code:** one part imports another's package.
 
-Hover or focus a part to see its lines whole, each labelled, for example "calls tool generate_set" or "requests /api/topics +21". Solid lines are tool calls and commands, dotted lines requests, dashed lines files handed over, and thin lines shared code. When several parts offer the same name and the code doesn't say which one is meant, the line is faded and listed as one of several, never guessed.
+Hover or focus a part to see its lines whole, and a card that says, line by line, what it does with each other part and what each does with it, the other part named in the sentence ("asks **Report writer** to write the weekly report (and 2 more)", "**Web app** starts **Command-line tool** with its “cli” command"). The words are the map's own for the function the call reaches, else its docstring, else its name in words; the calls behind a row show when you hover it, and pointing at a row lights only its line. The card sits in the right-hand column, or on the side of the map the part is not on. Solid lines are tool calls and commands, dotted lines requests, dashed lines files handed over, and thin lines shared code. When several parts offer the same name and the code doesn't say which one is meant, the line is faded and listed as one of several, never guessed.
 
 **Files a part reads.** A part's and a stage's file boxes include the non-code files its code names: prompts, style guides, Markdown, YAML and JSON config, and data one part writes for another, with the other parts that use each one. **Read it** opens the file in a panel docked beside the map. Markdown shows as Markdown, and other files show with line numbers. **Open in editor** opens it in VS Code, Cursor or VSCodium.
 
@@ -77,7 +77,7 @@ Hover or focus a part to see its lines whole, each labelled, for example "calls 
 
 Type what you want to understand in the search bar, such as `images` or `send invoices`. The first result is the process: the path across parts that does it, for example **Web app → Server → Command-line tool → Picture service**. Pick it and a panel docks beside the map, like Compare:
 
-- **The stops in order:** each says how it is reached, such as "runs cli" or "calls tool make_set", and the files it reads and writes. On the map, the stops get numbers and the rest of the map dims.
+- **The stops in order:** each says how it is reached, in the same plain words as its line on the map (the call itself on hover), and the files it reads and writes. On the map, the stops get numbers and the rest of the map dims.
 - **AI on this path:** every place the path asks a model, with the model, the setting that names it (open it at its line in the config), the prompt file and whether it gets text or a picture back. "Likely" means the setting was matched by its name, not followed in the code.
 - **In plain words:** a short account of the path, written by your AI CLI's quick model. Each number in it goes to its stop.
 
@@ -106,7 +106,7 @@ Click a row for its card. The map moves to its stage.
   - Instructions written as code (template strings, joined strings, Python triple quotes or f-strings) read as the text they send.
   - A prompt file shows whole.
   - Long pieces fold after 40 lines.
-- **Who calls it.** The functions in its file that call it, and the parts that reach it ("Command-line tool: calls tool make_report").
+- **Who calls it.** The functions in its file that call it, by what they do, and the parts that reach it, in plain words ("Reached from Command-line tool, which asks it to write the weekly report"); the names are on hover.
 - **Files pasted in.** The files its code reads into the instructions. Each opens in the reader.
 - **Latest saved copy.** If the program saves what it sends, the newest saved copy, with its date:
   - a run's `NN-step.prompt.md` and the reply saved beside it;
@@ -137,7 +137,7 @@ A step's pseudocode reads two ways, switched at its top, and the map keeps your 
 
 ### Stages and steps in the order they run
 
-Inside a part, the stages are laid out in **lanes**, in the order the code runs them; inside a stage, its steps are too. A lane starts where the work starts: a box holding a tool, a command or a route ("Starts from tool write_report · command run"), or, with none, a box no other box calls ("run_all runs these, in order"). From there Yamori follows the calls in line order, and a call into another box puts that box next, with an arrow, then walks on from what was called. A lane too long for one row turns back on the next, so the arrow at the turn is a short one down. A box another tool or command starts is its own lane, under the first, and names the boxes of other lanes it uses rather than repeating them; a box nothing starts or runs sits on its own. A helper three or more boxes share (parse a file, load the settings), reached from inside a flow, does not make its box the next one. Boxes in lanes can be dragged like any box; the lane's frame, title and arrows follow them, and those places are kept apart from the grid's. A part or stage whose boxes do not call each other keeps the grid. It is read from the code, with no AI; a function handed to another as an argument (`run_job(write_tool, …)`) counts as called.
+Inside a part, the stages are laid out in **lanes**, in the order the code runs them; inside a stage, its steps are too. A lane starts where the work starts: a box holding a tool, a command or a route ("Starts when asked to write report · the “run” command"), or, with none, a box no other box calls ("run_all runs these, in order"). From there Yamori follows the calls in line order, and a call into another box puts that box next, with an arrow, then walks on from what was called. A lane too long for one row turns back on the next, so the arrow at the turn is a short one down. A box another tool or command starts is its own lane, under the first, and names the boxes of other lanes it uses rather than repeating them; a box nothing starts or runs sits on its own. A helper three or more boxes share (parse a file, load the settings), reached from inside a flow, does not make its box the next one. Boxes in lanes can be dragged like any box; the lane's frame, title and arrows follow them, and those places are kept apart from the grid's. A part or stage whose boxes do not call each other keeps the grid. It is read from the code, with no AI; a function handed to another as an argument (`run_job(write_tool, …)`) counts as called.
 
 ### Wrappers fold into what they wrap
 
@@ -237,11 +237,15 @@ The full plan text is in the conversation, with what it changes off the map. A p
 
 `yamori.chatInTerminal` (default on): turn it off to use the chat inside the Plan tab and the **What should change** box in Your System instead.
 
-## Review
+## What changed
 
-When an update finds that what a step does changed, it adds one plain sentence to the review (for example "Replies are now sent twice when the first try fails"). The part and step show a **±** badge, and the bar on top says how many changes wait and in which parts.
-
-**Review** lists each change: the sentence first, then **Show what changed in detail** (the pseudocode in red and green) and **code diff**, which opens the file at the map's base commit beside the working copy. **Keep it** or **Reject it** asks for an optional why, saved with the decision and in the change log. Either way the next change is compared with this version. **Mark all seen** counts everything so far as seen without deciding. Renames, formatting and refactors that keep behavior do not enter the review.
+When an update finds that what a step does changed, it writes one plain sentence about it
+(for example "Replies are now sent twice when the first try fails") to the change log in your
+notes, under `Changes/`. There is nothing to approve or reject: the map moves on to the code as
+it is, and the next change is compared with this version. Commits show in the timeline under the
+map, and **Yamori asks** tells you about the ones that change how much of the program behaves
+(see [the local agent](local-agent.md#yamori-asks)). Renames, formatting and refactors that keep
+behavior are not written down.
 
 ## Notes and Obsidian
 
@@ -251,7 +255,7 @@ Notes connect to Obsidian with nothing to set up:
 - Otherwise, if Obsidian is installed, they go to the vault Obsidian has open (or opened last), found in Obsidian's own list of vaults.
 - Otherwise they go to `.yamori/notes/` in the project. Notes written there move into the vault once Yamori finds one; nothing in the vault is overwritten.
 
-Notes update by themselves: when you open Yamori, save code, map, review, or ask your agent. The top of the Your System tab says where they are and when they last synced; click it for the folder, **Open in Obsidian** and **Show the folder**. **Update** also says what it did, including when nothing changed. `yamori.obsidian.vaultPath` picks a vault by hand; `yamori.obsidian.auto` turns the search off.
+Notes update by themselves: when you open Yamori, save code, map, or ask your agent. The top of the Your System tab says where they are and when they last synced; click it for the folder, **Open in Obsidian** and **Show the folder**. **Update** also says what it did, including when nothing changed. `yamori.obsidian.vaultPath` picks a vault by hand; `yamori.obsidian.auto` turns the search off.
 
 In the vault, under `Yamori/<repo>/`:
 

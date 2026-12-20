@@ -117,6 +117,8 @@ const REQUESTS = [
   // A step's pseudocode in short: a step the map does not have says so, with no model asked.
   { message: { type: 'map/plain', req: 101, part: 'none', stage: 'none', position: 0 }, answers: ['map/plain'] },
   { message: { type: 'map/where', req: 102, part: 'none', stage: 'none', position: 0 }, answers: ['map/where'] },
+  // A commit's behaviour words: a question the map does not have says so, with no model asked.
+  { message: { type: 'map/asksWords', req: 103, id: 999999 }, answers: ['map/asksWords'] },
 ];
 // Until a host has posted nothing new for a moment (what it posts by itself has arrived).
 async function quiet(host, ms = 500) {

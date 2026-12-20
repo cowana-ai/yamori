@@ -34,18 +34,10 @@ import { enrichTask } from './enrich.ts';
 import { claimLease, type Lease, newLease, releaseLease } from './lease.ts';
 import { placeTask } from './place-step.ts';
 import { callersOf, callSites, definitionsOf, endOf, functionContext, readLines, startOf } from './prefill.ts';
-import {
-  changeContext,
-  changeHint,
-  type Finding,
-  investigateTask,
-  planGap,
-  Questions,
-  sharedChange,
-} from './questions.ts';
+import { type Finding, investigateTask, planGap, Questions } from './questions.ts';
 import { type Activity, AgentQueue, type QueueDeps } from './queue.ts';
 import { AgentRuntime, type RuntimeDeps, type WatchSettings } from './service.ts';
-import { stepTextTask } from './step-text.ts';
+import { copiesInstructions, stepTextTask } from './step-text.ts';
 import { WatchStore } from './store.ts';
 import { inProcessTools, type ToolHost } from './tools.ts';
 import { changeText, digestOf, patchTask, pinnedSentences, symbolChanges } from './trust.ts';
@@ -174,6 +166,11 @@ export class Watcher {
           template: result.question,
           facts: `${result.reason ?? ''} (${result.evidence.path}:${result.evidence.line})`.trim(),
           place: { ...finding.place, file: result.evidence.path, line: result.evidence.line },
+          // The local model's concern, apart from the change's facts.
+          detail: {
+            ...finding.detail,
+            concern: { question: result.question, reason: result.reason ?? '', evidence: result.evidence },
+          },
         });
         if (id) this.mapChanged();
         return `Found: ${result.question}`;
@@ -483,6 +480,8 @@ export class Watcher {
       },
       persist: (what) => {
         if (!settleDraft(openStageDb(file), part, step.file, symbol, what)) return undefined;
+        // A move question that quoted the old words goes; the place is checked again.
+        this.questions.withdraw(`move:${part}|${step.file}#${symbol}`);
         this.onChange();
         return `Worded the step for ${symbol}()`;
       },
@@ -583,6 +582,9 @@ export class Watcher {
       .catch((error: Error) => this.log(`local agent: could not catch up (${error.message})`));
     const baselined = caughtUp.then(() => (this.stopped ? undefined : this.baseline())).catch(() => undefined);
     void caughtUp.then(() => (this.stopped ? undefined : this.commitSeen())).catch(() => undefined);
+    void caughtUp
+      .then(() => (this.stopped ? undefined : this.retireChangeQuestions()))
+      .catch((error: Error) => this.log(`local agent: could not withdraw older questions (${error.message})`));
     if (options.watch === false) return baselined;
     const factory = options.watcher ?? fsWatcher;
     try {
@@ -751,11 +753,54 @@ export class Watcher {
       handled.push(...touched);
     }
     for (const { sha, files: changed } of commits) this.onCommit?.(sha, changed);
+    this.settleAllTouched();
+    this.withdrawCopied();
     if (commits.length || handled.length)
       this.log(
         `local agent: caught up on ${commits.length} commit${commits.length === 1 ? '' : 's'} and ${handled.length} changed file${handled.length === 1 ? '' : 's'}`,
       );
     return { commits: commits.map((commit) => commit.sha), files: handled.sort() };
+  }
+  // A record of a change says the map is behind that file until the map reads it. When the
+  // map read a newer version than the record's (the file changed again while no local agent
+  // watched, then the map caught up), the record keeps when it changed but takes the digest
+  // the map has. Returns whether it moved.
+  private settleTouched(rel: string, digest: string): boolean {
+    const before = this.db.touched(rel);
+    if (!before || before.hash === digest) return false;
+    this.db.settleTouched(rel, digest);
+    return true;
+  }
+  // Every record the map has caught up with, once per start (after the catch-up): the map
+  // shows "code changed" only where its digest differs from the file's.
+  private settleAllTouched(): void {
+    const file = dbPath(this.root);
+    if (!fs.existsSync(file)) return;
+    const stageDb = openStageDb(file);
+    let moved = 0;
+    for (const { file: rel, hash } of this.db.touchedFiles().slice(0, 3000)) {
+      const mapped = stageDb.all('SELECT hash FROM files WHERE path = ?', rel) as { hash: string }[];
+      if (!mapped.some((row) => row.hash !== hash)) continue;
+      const digest = digestOf(this.root, rel);
+      if (mapped.every((row) => row.hash === digest) && this.settleTouched(rel, digest)) moved++;
+    }
+    if (moved) {
+      stageDb.bumpRev();
+      this.onChange();
+    }
+  }
+  // Move questions that quote a step's words copied from the model's instructions: gone
+  // until the step is worded again (drafted.ts), then its place is checked again.
+  private withdrawCopied(): void {
+    let gone = 0;
+    for (const row of this.questions.open(100))
+      if (
+        row.kind === 'stage-move' &&
+        copiesInstructions(/“([^”]+)”/.exec(row.text)?.[1] ?? '') &&
+        this.questions.withdraw(row.key)
+      )
+        gone++;
+    if (gone) this.mapChanged();
   }
   // Mapped or drafted files whose text is not what the local agent last saw (its baseline).
   // A file it never saw has no baseline and is left out: the map marks its stale stages when
@@ -779,6 +824,7 @@ export class Watcher {
   async changed(files: string[], { commit, at = Date.now() }: { commit?: string; at?: number } = {}) {
     const stale = new Map<string, { part: string; stage: string }>();
     const touched: string[] = [];
+    const settled: string[] = [];
     const file = dbPath(this.root);
     const stageDb = fs.existsSync(file) ? openStageDb(file) : undefined;
     for (const rel of files) {
@@ -794,7 +840,7 @@ export class Watcher {
           this.db.touch(rel, digest, at, commit);
           touched.push(rel);
         }
-      }
+      } else if (mapped.length && this.settleTouched(rel, digest)) settled.push(rel);
       if (stageDb && mapped.length)
         for (const row of stages.fileChanged(stageDb, rel, digest, await this.codeOf(rel)) as {
           workflow_id: string;
@@ -808,56 +854,22 @@ export class Watcher {
         if (!draft.stale && sourceHash(text) !== draft.hash) this.db.markDraftStale(rel, draft.symbol);
       }
     }
-    if (touched.length && stageDb) stageDb.bumpRev();
-    if (touched.length || stale.size) this.onChange();
+    if ((touched.length || settled.length) && stageDb) stageDb.bumpRev();
+    if (touched.length || settled.length || stale.size) this.onChange();
     // A save may grow the map (reconcile adds drafted steps): look again once things settle.
     if (touched.length) this.wake();
     for (const target of stale.values()) await this.patchStage(target.part, target.stage, files);
-    if (stageDb) for (const rel of files) await this.askAboutChanges(stageDb, rel);
     return { touched, stale: [...stale.values()] };
   }
 
-  // A changed function that other stages or files depend on: one question each.
-  private async askAboutChanges(db: ReturnType<typeof openStageDb>, rel: string): Promise<void> {
-    const changes = await this.recentFor(rel);
-    if (!changes?.size) return;
-    const graph = this.graph();
-    const digest = digestOf(this.root, rel);
-    // Functions only: a class "changes" whenever one of its methods does.
-    const kinds = new Map(definitionsOf(graph, rel).map((def) => [def.name, def.kind]));
-    // Comment-only edits and renames callers cannot see need no check.
-    const worth = [...changes.entries()].filter(
-      ([name, change]) =>
-        kinds.get(name) !== 'class' &&
-        !['comments', 'internal-rename'].includes(describeChange(change.before, change.after).kind),
-    );
-    for (const symbol of worth.map(([name]) => name).slice(0, 3)) {
-      const rows = db.all(
-        'SELECT DISTINCT s.workflow_id AS part, s.id AS stage, s.name AS name FROM steps st JOIN stages s ON s.workflow_id = st.workflow_id AND s.id = st.stage_id WHERE st.file = ? AND st.symbol = ?',
-        rel,
-        symbol,
-      ) as { part: string; stage: string; name: string }[];
-      const def = definitionsOf(graph, rel).find((item) => item.name === symbol);
-      const line = def ? startOf(def) : undefined;
-      const first =
-        rows[0] ??
-        (line ? (mapApi.placesFor(db, rel, line, line)[0] as { part: string; stage: string } | undefined) : undefined);
-      const finding = sharedChange({
-        file: rel,
-        symbol,
-        hash: digest.slice(0, 12),
-        stages: rows.map((row) => row.name),
-        callers: graph ? callersOf(this.root, graph, rel, symbol, 6) : [],
-        place: { ...(first ? { part: first.part, stage: first.stage } : {}), file: rel, ...(line ? { line } : {}) },
-      });
-      if (finding) {
-        const change = changes.get(symbol);
-        const sites = graph ? callSites(this.root, graph, rel, symbol, 6, 2) : [];
-        finding.context = changeContext(`${symbol}()`, change?.before ?? '', change?.after ?? '', sites);
-        finding.hint = changeHint(change?.before ?? '', change?.after ?? '');
-      }
-      this.ask(finding);
-    }
+  // A changed function is no longer asked about in code terms here: a commit's change in how the program
+  // behaves is (stages/behaviour.ts, asked by the map). Those an older Yamori asked are withdrawn.
+  async retireChangeQuestions(): Promise<number> {
+    let gone = 0;
+    for (const row of this.questions.open(100))
+      if (row.kind === 'shared-change' && this.questions.withdraw(row.key)) gone++;
+    if (gone) this.mapChanged();
+    return gone;
   }
   // The plan changed: plan steps that change a function called from files the plan does
   // not touch.

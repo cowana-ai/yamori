@@ -410,12 +410,13 @@ class Vault { declare root: any; declare vaultPath: any; declare dir: any; decla
     return file;
   }
   // The change log in plain words: what changed, where, the decision and why.
-  appendChange(db: any, change: any, { at = new Date() }: any = {}) {
+  // recorded: a change the map settled as it read it (there is no review queue): no decision word.
+  appendChange(db: any, change: any, { at = new Date(), recorded = false }: any = {}) {
     const stage = db.stage(change.workflow_id, change.stage_id) || { id: change.stage_id, name: change.stage_id };
     const day = at.toISOString().slice(0, 10), file = path.join(this.dir, 'Changes', day + '.md');
     let text = readFile(file) ?? '---\ntype: changes\ndate: ' + day + '\n---\n# What changed on ' + day + '\n\n';
     const where = this.partName(db, change.workflow_id) + ' › ' + linkTo(this.dir, this.stageNotePath(db, change.workflow_id, stage), stage.name);
-    text = (text.endsWith('\n\n') ? text : text.replace(/\s*$/, '\n')) + '- ' + at.toISOString().slice(11, 16) + ' · ' + where + ': ' + change.summary + ' **' + (change.status === 'approved' ? 'Approved' : change.status === 'rejected' ? 'Rejected' : change.status) + '.**' +
+    text = (text.endsWith('\n\n') ? text : text.replace(/\s*$/, '\n')) + '- ' + at.toISOString().slice(11, 16) + ' · ' + where + ': ' + change.summary + (recorded ? '' : ' **' + (change.status === 'approved' ? 'Approved' : change.status === 'rejected' ? 'Rejected' : change.status) + '.**') +
       (change.why ? '\n  - Why: ' + change.why.replace(/\n+/g, ' ') : '') + '\n';
     writeIfChanged(file, text);
     return file;

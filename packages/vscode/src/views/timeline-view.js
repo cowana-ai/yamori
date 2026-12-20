@@ -876,7 +876,7 @@ const TIMELINE_STYLE = `
 .st-bins .bn-mapwrap.bn-tl-on .bn-prediction { bottom: calc(var(--tl-river, 240px) + var(--tl-band) + 10px); max-width: min(292px, calc(100% - var(--tl-card) - 170px)); }
 /* Clear of the Yamori button at the map's other bottom corner; in a very narrow pane, above it. */
 @container (max-width: 520px) { .st-bins .bn-mapwrap.bn-tl-on .bn-prediction { bottom: calc(var(--tl-river, 240px) + var(--tl-band) + 62px); max-width: calc(100% - 20px); } }
-.st-bins .bn-tl-cap { position: absolute; left: 16px; top: 8px; z-index: 3; margin: 0; padding: 5px 6px; border-radius: 6px; background: color-mix(in oklch, var(--bn-page) 86%, transparent); font: 500 10.5px/1 var(--bn-mono); letter-spacing: .14em; color: var(--bn-muted); pointer-events: none; }
+.st-bins .bn-tl-cap { position: absolute; left: 16px; top: 8px; z-index: 3; margin: 0; padding: 5px 6px; border-radius: 6px; background: var(--bn-page); font: 500 10.5px/1 var(--bn-mono); letter-spacing: .14em; color: var(--bn-muted); pointer-events: none; }
 .st-bins .bn-tl-cap[hidden], .st-bins .bn-tl-banner[hidden], .st-bins .bn-tl-nowbtn[hidden] { display: none; }
 .st-bins .bn-tl-banner { position: absolute; left: 14px; right: calc(var(--tl-card) + 6px); top: 10px; z-index: 6; display: flex; align-items: center; gap: 10px; padding: 7px 8px 7px 14px; border: 1px solid color-mix(in oklch, var(--av-cyan) 45%, var(--bn-hair)); border-radius: var(--bn-r-lg); background: color-mix(in oklch, var(--av-cyan) 8%, var(--bn-surface)); font-size: 13px; color: var(--bn-ink); }
 .st-bins .bn-tl-banner > span:nth-child(2) { flex: 1; min-width: 0; }

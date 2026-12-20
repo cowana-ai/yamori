@@ -8,6 +8,7 @@
 // new or removed files makes no call; changed code updates only its steps.
 import crypto from 'node:crypto';
 import * as stages from './generate.ts';
+import { linkWords } from './link-words.ts';
 import { estimatePrompt } from './budget.ts';
 import { render } from '../prompts/index.ts';
 
@@ -235,7 +236,7 @@ function systemStatus(db: any, graph: any) {
 // the map covers the whole project, not only the parts' entry points.
 const inFolder = (file: any, folder: any) => folder === '(root)' ? !file.includes('/') : file.startsWith(folder + '/');
 // wiring: the static cross-program links (wiring.ts), when the caller has made them.
-function systemView(db: any, graph: any, notes?: any, wiring?: { partLinks?: any[] }) {
+function systemView(db: any, graph: any, notes?: any, wiring?: { partLinks?: any[]; links?: any[]; logic?: any[]; offers?: any[] }) {
   const links = db.links(), workflows = db.workflows();
   const areas = areasOf(graph), areaOf = (file: any) => areas.find(area => inFolder(file, area.folder))?.folder;
   const partFolders = new Set(workflows.map((workflow: any) => workflow.folder).filter(Boolean));
@@ -279,7 +280,17 @@ function systemView(db: any, graph: any, notes?: any, wiring?: { partLinks?: any
   // How parts call each other, found in code and config (no AI): one line per pair of parts
   // that still exist, with what passes along it.
   const ids = new Set(workflows.map((workflow: any) => workflow.id));
-  const wired = (wiring?.partLinks || []).filter((link: any) => ids.has(link.from) && ids.has(link.to));
+  let wired = (wiring?.partLinks || []).filter((link: any) => ids.has(link.from) && ids.has(link.to));
+  // Each line also in plain words, from the map's words for what the call reaches (link-words.ts).
+  if (wired.length && wiring?.links) {
+    const words = new Map<string, string>();
+    for (const workflow of workflows) for (const step of db.steps(workflow.id)) if (step.what && !words.has(step.file + '#' + step.symbol)) words.set(step.file + '#' + step.symbol, step.what);
+    wired = wired.map((link: any) => {
+      const others = new Set(wired.filter((other: any) => other.from === link.from && other.to !== link.to).flatMap((other: any) => other.names || []));
+      const said = linkWords(link, wiring.links || [], { stepWords: (file, symbol) => words.get(file + '#' + symbol), logic: wiring.logic, offers: wiring.offers, others });
+      return said ? { ...link, say: said.say } : link;
+    });
+  }
   return { ...systemStatus(db, graph), parts, links, codeLinks, wired, shared: [...shared.values()].sort((a, b) => b.usedBy.length - a.usedBy.length || byPath(a.folder, b.folder)) };
 }
 

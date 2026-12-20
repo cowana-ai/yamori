@@ -7,12 +7,12 @@
 // Soft and hard caps by the level whose children are counted (§3).
 const BIN_CAPS = { system: { soft: 9, hard: 12 }, job: { soft: 9, hard: 12 }, stage: { soft: 12, hard: 16 }, step: { soft: 8, hard: 12 } };
 
-// items: [{ key, title, pending?, here?, pinned?, stale?, file? }] in flow order.
+// items: [{ key, title, here?, pinned?, stale?, file? }] in flow order.
 // Returns { visible: (item | group)[], groups }. Under the soft cap: the items as they
-// are. Over it: pending, here, pinned and stale items (in that order), then the earliest,
+// are. Over it: here, pinned and stale items (in that order), then the earliest,
 // stay first-class while they fit; every run of the others between them becomes one
 // group bin ("Stages 8–11", "4 steps in model.py", "3 more jobs"), so that visible ≤ hard
-// (and ≤ soft when it can be). The only pending or here item is never inside a group.
+// (and ≤ soft when it can be). The only here item is never inside a group.
 // Group keys depend on membership only, so a mark does not jump while rev holds.
 function groupBins(items, { soft = 9, hard = 12, level = 'job', noun } = {}) {
   const list = (items || []).map((item, index) => ({ item, index }));
@@ -25,22 +25,22 @@ function groupBins(items, { soft = 9, hard = 12, level = 'job', noun } = {}) {
   // A run of one stays an item: a group of one says nothing.
   const count = () => kept.size + runs().length;
   // keep: a stop of the process on screen (map/flow), shown by name like the bin you are in.
-  const rank = entry => entry.item.pending ? 0 : entry.item.here || entry.item.keep ? 1 : entry.item.pinned ? 2 : entry.item.stale ? 3 : 4;
+  const rank = entry => entry.item.here || entry.item.keep ? 1 : entry.item.pinned ? 2 : entry.item.stale ? 3 : 4;
   const order = list.slice().sort((a, b) => rank(a) - rank(b) || a.index - b.index);
-  const must = entry => (entry.item.pending || entry.item.here || entry.item.keep) && kept.size < hard - 1;
+  const must = entry => (entry.item.here || entry.item.keep) && kept.size < hard - 1;
   for (const entry of order) {
     kept.add(entry.index);
     if (must(entry)) continue;
     if (count() > soft) { kept.delete(entry.index); if (rank(entry) === 4) break; }
   }
   // Too many runs between kept items: merge neighbouring runs (and the kept items
-  // between them that are not pending or here) until it fits the hard cap.
+  // between them that are not here) until it fits the hard cap.
   let groupsOf = runs();
   while (kept.size + groupsOf.length > hard && groupsOf.length > 1) {
     let best = 0, gap = Infinity;
     for (let i = 0; i + 1 < groupsOf.length; i++) { const d = groupsOf[i + 1][0].index - groupsOf[i].at(-1).index; if (d < gap) { gap = d; best = i; } }
     const from = groupsOf[best][0].index, to = groupsOf[best + 1].at(-1).index;
-    for (const entry of list) if (entry.index > from && entry.index < to && !entry.item.pending && !entry.item.here && !entry.item.keep) kept.delete(entry.index);
+    for (const entry of list) if (entry.index > from && entry.index < to && !entry.item.here && !entry.item.keep) kept.delete(entry.index);
     groupsOf = runs();
   }
   const groups = groupsOf.filter(run => run.length > 1).map(run => {
@@ -51,7 +51,7 @@ function groupBins(items, { soft = 9, hard = 12, level = 'job', noun } = {}) {
         : members.length + ' more ' + (members.length === 1 ? one : many);
     return { key: 'group:' + level + ':' + members[0].key + '+' + members.length, group: true, level, title: label, members, first, last,
       why: files.length === 1 && level !== 'system' && level !== 'job' ? 'same file' : 'next to each other in the flow',
-      pending: members.reduce((n, item) => n + (Number(item.pending) || 0), 0), stale: members.filter(item => item.stale).length, here: members.some(item => item.here) };
+      stale: members.filter(item => item.stale).length, here: members.some(item => item.here) };
   });
   const groupAt = new Map(groups.map(group => [group.members[0].key, group])), inGroup = new Set(groups.flatMap(group => group.members.map(item => item.key)));
   const visible = [];

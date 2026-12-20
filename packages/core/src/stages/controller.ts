@@ -24,7 +24,10 @@ import { catalogModel, formatBytes, installedModel, MODELS } from '../watch/mode
 import { AgentRuntime, inspectLocalAgent, watchSettings } from '../watch/service.ts';
 import { powerGate } from '../watch/gates.ts';
 import { WatchStore } from '../watch/store.ts';
-import { Questions } from '../watch/questions.ts';
+import { changeWords, Questions } from '../watch/questions.ts';
+import { BEHAVIOUR_LIMITS } from './behaviour.ts';
+import { askAboutCommits, codeFile, MIN_KEY } from './behaviour-commits.ts';
+import { behaviourWords, WordsStore, wordsKey } from './behaviour-words.ts';
 import { answerMove } from './drafted.ts';
 import { syncUpgrades } from '../watch/drafts.ts';
 import { cleanPseudocodeSettings, writeProjectConfig, readProjectConfig } from '../config/user-config.ts';
@@ -282,7 +285,38 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
   };
   // The local agent's trust marks (yamori.watcher): only while a watcher is on.
   const questionsFor = (item: any, db: any) => { const store = watchStoreFor(item, db); return store ? (item.questions ||= new Questions(store.db)) : undefined; };
-  const watchShell = (item: any, db: any) => { try { if (!db || !watcherState(db).on) return {}; const state = watcherState(db), questions = questionsFor(item, db); return { watcher: { mode: state.mode || 'lite' }, trust: trustSummary(db), ...(questions ? { questions: questions.open().map((row: any) => ({ id: row.id, kind: row.kind, text: row.text, place: row.place, phrased: row.phrased, ...(row.kind === 'stage-move' && row.facts ? { facts: row.facts } : {}) })) } : {}) }; } catch { return {}; } };
+  // The watcher's state and trust while the local agent watches; Yamori asks always (a commit's behaviour
+  // questions need no local agent).
+  const watchShell = (item: any, db: any) => {
+    try {
+      if (!db) return {};
+      const state = watcherState(db);
+      const questions = state.on ? questionsFor(item, db) : item.questions;
+      const open = questions ? questions.open().map((row: any) => ({ id: row.id, kind: row.kind, text: row.text, place: row.place, phrased: row.phrased, ...(row.kind === 'stage-move' && row.facts ? { facts: row.facts } : {}), ...(row.detail ? { detail: questionDetail(db, row, item) } : {}) })) : undefined;
+      return { ...(state.on ? { watcher: { mode: state.mode || 'lite' }, trust: trustSummary(db) } : {}), ...(open && (state.on || open.length) ? { questions: open } : {}) };
+    } catch { return {}; }
+  };
+  // A question's facts in the map's words: the part and stage of the changed function, of
+  // each place that calls it, and of the line the local model points at.
+  function questionDetail(db: any, row: any, item?: any) {
+    const named = (file: any, line?: any, symbol?: string) => {
+      if (typeof file !== 'string' || !file) return undefined;
+      const places = mapApi.placesFor(db, file, Number(line) || 0, Number(line) || 0);
+      const at = places.find(place => symbol && place.symbol === symbol) || places[0];
+      if (!at) return undefined;
+      return [db.workflow(at.part)?.name || at.part, db.stage(at.part, at.stage)?.name || at.stage].join(' › ');
+    };
+    const { change, origin, concern, behaviour } = row.detail || {};
+    // A commit's behaviour changes, with the casual words once written (behaviour-words.ts).
+    let words: any;
+    if (behaviour && item) try { words = new WordsStore(item.root).get(wordsKey(behaviour, origin)); } catch { words = undefined; }
+    return {
+      ...(origin ? { origin } : {}),
+      ...(behaviour ? { behaviour, ...(words ? { words } : {}) } : {}),
+      ...(change ? { change: { ...change, where: named(change.file, 0, String(change.fn || '').replace(/\(\)$/, '')), callers: (change.callers || []).slice(0, 4).map((caller: string) => { const [file, name = ''] = String(caller).split('#'); return { file, name, where: named(file, 0, name) }; }) } } : {}),
+      ...(concern ? { concern: { ...concern, where: named(concern.evidence?.path, concern.evidence?.line) } } : {}),
+    };
+  }
   const binsLayout = (item: any) => { try { return layoutsFor(item).bins || {}; } catch { return {}; } };
   // The panel's current plan (Plan tab, or the agent's plan mode), and a short signature of
   // it: the bins map asks for map/plan again when it moves.
@@ -510,7 +544,9 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
       })),
       connectionsStatus(item, dbFor(item, false), item.entry.graph).catch(() => undefined),
     ]);
-    return { pseudocode, profile, providers, local, connections, editable: trusted() };
+    // Yamori asks: how many functions must run a change before it is asked about (behaviour.ts).
+    const asksMin = Number(dbFor(item, false)?.meta(MIN_KEY)) || BEHAVIOUR_LIMITS.functions;
+    return { pseudocode, profile, providers, local, connections, asks: { min: asksMin }, editable: trusted() };
   }
   // The notes only preview files that were matched to a verified relationship in this map.
   const assetPath = (file: unknown): file is string => typeof file === 'string' && file.length <= 520 &&
@@ -703,6 +739,23 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
           } catch (error: any) {
             reply({ status: 'unavailable', ...(kind === 'sourceEditor' ? { error: String(error?.message || error).slice(0, 260) } : {}) });
           }
+          return;
+        }
+        // A commit's behaviour changes in a few casual sentences (behaviour-words.ts): the map's quick
+        // model, only in a trusted folder, once per commit (cached), one at a time per question.
+        case 'asksWords': {
+          const row = asksStore(item)?.get(Number(value.id));
+          const behaviour = row?.detail?.behaviour;
+          if (!row || !behaviour) { reply({ status: 'missing', id: Number(value.id) }); return; }
+          const cached = new WordsStore(item.root).get(wordsKey(behaviour, row.detail?.origin));
+          if (cached) { reply({ status: 'written', id: row.id, words: cached }); return; }
+          if (!trusted()) { reply({ status: 'untrusted', id: row.id }); return; }
+          item.wordsRuns ||= new Map();
+          const run = item.wordsRuns.get(row.id) || behaviourWords({ root: item.root, behaviour, ...(row.detail?.origin ? { origin: row.detail.origin } : {}), ask: async (prompt: string, schema: any) => (await (await request('cheap')).request({ prompt, schema })).raw }).finally(() => item.wordsRuns.delete(row.id));
+          item.wordsRuns.set(row.id, run);
+          const words = await run;
+          reply(words ? { status: 'written', id: row.id, words } : { status: 'failed', id: row.id });
+          if (words) post(item);
           return;
         }
         // Where a step sits in the program, read from the calls (where.ts, no model): what starts it, the
@@ -1173,15 +1226,18 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
     item.headWatch = null;
     void project.gitInfo(item.root).then((info: any) => {
       if (!info?.gitDir || item.closed) return;
-      let last = info.detached ? null : info.name, timer: any;
+      let last = info.detached ? null : info.name, timer: any, commits: any;
       try {
         item.headWatch = fs.watch(info.gitDir, (_event: any, name: any) => {
+          // A commit, a merge or a pull: what it changed in how the program behaves, once it settles.
+          if (/^(COMMIT_EDITMSG|ORIG_HEAD|FETCH_HEAD)$/.test(String(name || ''))) { clearTimeout(commits); commits = setTimeout(() => void askAboutBehaviour(item), 1500); return; }
           if (name && String(name) !== 'HEAD') return;
           clearTimeout(timer);
           timer = setTimeout(async () => {
             const now = await branches.currentBranch(item.root).catch(() => null);
             if (now === last) return;
             last = now;
+            void askAboutBehaviour(item);
             void item.host?.postMessage({ type: 'map/head', req: 0, branch: now });
             // The header's branch chip follows the checkout.
             try { postShell(item); } catch { /* Shown on the next post. */ }
@@ -1190,35 +1246,68 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
       } catch { /* No watch: the menu still shows the branch checked out when it opens. */ }
     }).catch(() => {});
   }
-  function settleCommitted(item: any) {
-    if (item.settling || !map.readAtCommit) return item.settling;
-    item.settling = (async () => {
-      const db = dbFor(item, false), sha = db ? await head(item) : null;
-      if (!db || !sha) return 0;
-      const text = (value: any) => (typeof value === 'string' ? value.replace(/\r\n/g, '\n') : undefined);
-      const done: any[] = [];
+  // The questions of Yamori asks, with or without the local agent on (behaviour asks need no model of
+  // the local agent's).
+  function asksStore(item: any): Questions | undefined {
+    try { return item.questions ||= new Questions((item.watchStore ||= new WatchStore(item.root)).db); } catch { return undefined; }
+  }
+  // Commits with an important change in how the program behaves (many functions run it, or more than
+  // one part) become questions in Yamori asks (behaviour.ts, behaviour-commits.ts): read from the code
+  // with read-only git and no model, once at a time per project.
+  function askAboutBehaviour(item: any) {
+    if (item.behaviourRun) return item.behaviourRun;
+    item.behaviourRun = (async () => {
+      const db = dbFor(item, false), graph = item.entry?.graph;
+      const questions = db && !db.readOnly ? asksStore(item) : undefined;
+      if (!questions || !graph?.files) return 0;
+      const wiring = await wiringFor(item, db, graph);
+      if (!wiring) return 0;
+      const indexer = item.indexer ||= new project.Indexer();
+      const steps = new Map<string, { part: string; stage: string; what?: string }>();
       for (const workflow of db.workflows())
-        for (const change of db.changes(workflow.id, { status: 'pending' })) {
-          const files = change.detail?.files || [];
-          if (!change.head_sha || change.head_sha === sha || !files.length) continue;
-          if (map.isAncestor && !(await map.isAncestor(item.entry, change.head_sha, sha).catch(() => false))) continue;
-          let committed = true;
-          for (const file of files) {
-            const [atHead, now] = await Promise.all([map.readAtCommit(item.entry, sha, file).catch(() => undefined), map.readSource(item.entry, file).catch(() => undefined)]);
-            if (text(atHead) !== text(now)) { committed = false; break; }
-          }
-          if (committed) done.push(change);
+        for (const step of db.steps(workflow.id)) {
+          const key = step.file + '#' + step.symbol;
+          if (!steps.has(key)) steps.set(key, { part: workflow.id, stage: step.stage_id, ...(step.what ? { what: step.what } : {}) });
         }
-      for (const change of done) {
+      const grammars = project.GRAMMAR_FOR as Record<string, string>;
+      const added = await askAboutCommits({
+        root: item.root,
+        db,
+        questions,
+        wiring,
+        indexer,
+        parse: async (file: string, text: string) => { const grammar = grammars[path.extname(file).toLowerCase()]; if (!grammar) return undefined; const { parser } = await indexer.language(grammar); return parser.parse(text); },
+        stepOf: (file: string, symbol: string) => steps.get(file + '#' + symbol),
+        partName: (id: string) => db.workflow(id)?.name,
+        stageName: (part: string, stage: string) => db.stage(part, stage)?.name,
+        isCode: codeFile(grammars),
+        view: (file: string, text: string) => project.sourceView(file, text).text,
+        ...(Number(db.meta(MIN_KEY)) > 0 ? { minFunctions: Number(db.meta(MIN_KEY)) } : {}),
+      });
+      if (added) post(item);
+      return added;
+    })().catch(() => 0).finally(() => { item.behaviourRun = undefined; });
+    return item.behaviourRun;
+  }
+  // Yamori keeps no review queue: a change the map records is history (the timeline, and Yamori asks for
+  // the ones that matter), settled as soon as it is written; so is any an older Yamori left waiting.
+  // Settling moves each step's baseline on, so the next change is read against the code as it is now.
+  async function settlePending(item: any) {
+    const db = dbFor(item, false);
+    if (!db || db.readOnly) return 0;
+    const sha = await head(item);
+    let settled = 0;
+    for (const workflow of db.workflows())
+      for (const change of db.changes(workflow.id, { status: 'pending' })) {
         try {
-          const decided = review.decide(db, change.id, 'approved', 'Committed in ' + sha.slice(0, 7), { headSha: sha });
-          try { notesOf(item).appendChange(db, decided); } catch { /* The change log is best effort here. */ }
-        } catch { /* Decided elsewhere meanwhile. */ }
+          const decided = review.settle(db, change.id, { headSha: sha });
+          if (!decided) continue;
+          settled++;
+          // The change log keeps what changed, with no decision on it.
+          try { notesOf(item).appendChange(db, decided, { recorded: true }); } catch { /* The log is best effort. */ }
+        } catch { /* Settled meanwhile. */ }
       }
-      if (done.length) { sync(item); post(item); }
-      return done.length;
-    })().catch(() => 0).finally(() => { item.settling = undefined; });
-    return item.settling;
+    return settled;
   }
   async function show(entry: any, { workflowId, stageId }: any = {}) {
     const item = projectFor(entry);
@@ -1235,7 +1324,8 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
       const db = dbFor(item, false), stale = db ? db.workflows().map((part: any) => part.id).filter((id: any) => db.staleStages(id).length) : [];
       if (stale.length && !item.auto.timer && !item.auto.running) queueAuto(item, stale);
     } catch { /* The Update buttons stay. */ }
-    await settleCommitted(item);
+    await settlePending(item);
+    void askAboutBehaviour(item);
     watchHead(item);
     await map.showStages(entry);
     post(item);
@@ -1749,7 +1839,7 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
     const part = typeof message.part === 'string' ? message.part : item.workflowId;
     switch (message.type) {
       // The page (re)loaded: changes committed since are settled first.
-      case 'ready': await settleCommitted(item); break;
+      case 'ready': if (await settlePending(item)) post(item); void askAboutBehaviour(item); break;
       case 'buildSystem': await buildSystem(item, { force: !!message.force }); break;
       case 'describeParts': await describeParts(item, message.id ? [message.id] : system.systemView(dbFor(item), item.entry.graph || { files: {} }).parts.filter((part: any) => part.undescribed).map((part: any) => part.id)); break;
       case 'remapPart': await remapParts(item, [message.id || item.workflowId].filter(Boolean)); break;
@@ -1875,8 +1965,15 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
       // A question from the local agent: yes (intended), ask (typed into your agent's
       // prompt with what Yamori noticed), or dismiss. A suggested stage move: yes moves the
       // step (if it is still as it was), dismiss keeps it where it is.
+      // Yamori asks: ask about a change when at least this many functions run it (new commits).
+      case 'asksMin': {
+        const value = Math.round(Number(message.value));
+        if (!trusted() || !Number.isFinite(value) || value < 1 || value > 500) break;
+        dbFor(item).setMeta(MIN_KEY, String(value));
+        break;
+      }
       case 'watchQuestion': {
-        const questions = questionsFor(item, db());
+        const questions = asksStore(item);
         const action = message.action;
         if (!questions || !['yes', 'ask', 'dismiss'].includes(action)) break;
         const move = questions.get(Number(message.id))?.kind === 'stage-move';
@@ -1885,7 +1982,19 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
         if (!row) break;
         if (move) answerMove(db(), row.place, action);
         db().bumpRev();
-        if (action === 'ask') await map.openAgentSession?.(item.entry, { prefill: `${row.text} (Yamori noticed: ${row.facts})`.slice(0, 300) })?.catch(() => {});
+        if (action === 'ask' && row.kind === 'behaviour') {
+          // A commit's behaviour change: its words (else the plain sentence), and the commit.
+          const { origin, behaviour } = row.detail || {};
+          const said = behaviour ? new WordsStore(item.root).get(wordsKey(behaviour, origin)) : undefined;
+          const from = origin?.commit ? `Commit ${String(origin.commit).slice(0, 7)}${origin.subject ? ` ("${origin.subject}")` : ''}${origin.author && !origin.mine ? ` by ${origin.author}` : ''}: ` : '';
+          await map.openAgentSession?.(item.entry, { prefill: (from + [said?.message || row.text, said?.question].filter(Boolean).join(' ')).slice(0, 600) })?.catch(() => {});
+        } else if (action === 'ask') {
+          // What you ask your agent: the question, the change's facts and where it came from.
+          const { change, origin } = row.detail || {};
+          const from = origin?.commit ? ` in commit ${String(origin.commit).slice(0, 7)}${origin.subject ? ` ("${origin.subject}")` : ''}` : '';
+          const noticed = change ? `${change.fn} changed${from}: ${changeWords(change) || 'its code changed'}.` : '';
+          await map.openAgentSession?.(item.entry, { prefill: [row.text, noticed, `The local model's reason: ${row.facts}`].filter(Boolean).join(' ').slice(0, 600) })?.catch(() => {});
+        }
         break;
       }
       case 'agentSession': await map.openAgentSession?.(item.entry, { prefill: typeof message.prefill === 'string' ? message.prefill.slice(0, 300) : '' })?.catch(() => {}); break;
@@ -2016,6 +2125,7 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
         const result = await stages.refreshStale(common);
         calls += result.calls; skipped.push(...result.skipped);
       }
+      await settlePending(item);
       sync(item);
     });
     // A background run says nothing unless something went wrong; the map shows its result.

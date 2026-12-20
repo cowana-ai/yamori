@@ -50,9 +50,14 @@ test('the digest: stages with where they ask AI, calls between stages, files mor
         `${make} Picture service · Make the pictures: g \\[asks AI, makes pictures: openai/gpt-5\\.2, openai/gpt-image-1\\]`,
       ),
     );
-    assert.match(digest.text, new RegExp(`${loop} → ${make}: calls tool make_set`));
+    assert.match(digest.text, new RegExp(`${loop} → ${make}: asks it to make set \\(tool: make_set\\)`));
     // A call whose end is in no stage names the part (the command lands in cli/main.py).
-    assert.match(digest.text, new RegExp(`${idOf(digest, 'server', 'run')} → Command-line tool: runs cli`));
+    assert.match(
+      digest.text,
+      new RegExp(
+        `${idOf(digest, 'server', 'run')} → Command-line tool: starts it with its “cli” command \\(command: cli\\)`,
+      ),
+    );
     assert.match(digest.text, /F\d+ style\/visuals\.md \(text\): read by S\d+, S\d+/);
     assert.ok(!digest.text.includes('runs/2026'), 'run files are left out');
     assert.ok(!digest.text.includes('structure.md'), 'a pattern is not a project file');
@@ -177,7 +182,7 @@ test("a path's account: the stops as the model reads them, and only stops that e
     assert.match(prompt, /\[1\] Web app · Ask for visuals \(starts it\)/);
     assert.match(
       prompt,
-      /\[4\] Picture service · Make the pictures \(where it happens\)\n {4}reached by: Command-line tool calls tool make_set/,
+      /\[4\] Picture service · Make the pictures \(where it happens\)\n {4}reached by: Command-line tool asks it to make set/,
     );
     assert.match(
       prompt,

@@ -100,6 +100,14 @@ export class WatchStore {
       )
       .run(file, hash, at, commit ?? null);
   }
+  // The file's digest now, keeping when it changed: the map has read this version, so the
+  // record no longer says the map is behind (trust.ts compares it with the mapped digest).
+  settleTouched(file: string, hash: string): void {
+    this.db.prepare('UPDATE watch_touched SET hash = ? WHERE file = ?').run(hash, file);
+  }
+  touchedFiles(): { file: string; hash: string }[] {
+    return this.db.prepare('SELECT file, hash FROM watch_touched').all() as { file: string; hash: string }[];
+  }
   touched(file: string): { hash: string; at: number; commit_sha: string | null } | undefined {
     return this.db.prepare('SELECT hash, at, commit_sha FROM watch_touched WHERE file = ?').get(file) as
       | { hash: string; at: number; commit_sha: string | null }

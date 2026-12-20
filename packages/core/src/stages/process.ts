@@ -38,7 +38,7 @@ export type Process = {
   stageName?: string;
   counts: LogicCounts;
   callers: ProcessCaller[];
-  programs: { partName: string; label: string; file: string; line: number }[];
+  programs: { partName: string; label: string; say?: string; file: string; line: number }[];
   steps: ProcessStep[];
   size: number;
   cut?: true;

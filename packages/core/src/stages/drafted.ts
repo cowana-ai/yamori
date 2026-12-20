@@ -7,6 +7,8 @@
 // what was recorded (a cloud refresh or the founder changed it since) or that has founder
 // text (db.stepTexts) leaves the record and is never touched again. Another stage is only
 // ever suggested: the step moves when the founder approves (answerMove).
+import { copiesInstructions } from '../watch/step-text.ts';
+
 export type DraftSource = 'pseudocode' | 'docstring' | 'name';
 export interface DraftEntry {
   what: string;
@@ -49,6 +51,10 @@ const KEY = (workflowId: string) => `map:drafted:${workflowId}`;
 // Drafts worth a model's words: a name in words is weak and a docstring is the author's
 // shorthand; a pseudocode title was already written by a model.
 const REWRITE: DraftSource[] = ['name', 'docstring'];
+// Words still to write: a weak draft, or words the model copied from its instructions
+// (worded again; where it belongs is checked after).
+const needsWords = (entry: DraftEntry) =>
+  (!entry.worded && REWRITE.includes(entry.from)) || (!!entry.worded && copiesInstructions(entry.what));
 // A stage shows at most this many steps (as in reconcile.ts and generate.ts).
 const MAX_STAGE_STEPS = 40;
 
@@ -140,7 +146,7 @@ function described(db: any, workflowId: string, entry: DraftEntry, step: any, st
 // Drafted steps the local agent may reword, the weakest first (a name, then a docstring).
 export function draftedSteps(db: any): DraftedStep[] {
   return recorded(db)
-    .filter(({ entry }) => !entry.worded && REWRITE.includes(entry.from))
+    .filter(({ entry }) => needsWords(entry))
     .map(({ workflow, entry, step, steps }) => described(db, workflow.id, entry, step, steps))
     .sort((a, b) => REWRITE.indexOf(a.from) - REWRITE.indexOf(b.from));
 }
@@ -163,7 +169,7 @@ export function unplacedSteps(db: any): UnplacedStep[] {
   const all = recorded(db);
   const pending = new Set(all.map((item) => `${item.workflow.id}|${item.key}`));
   for (const { workflow, key, entry, step, steps } of all) {
-    if (entry.placed || entry.asked || (!entry.worded && REWRITE.includes(entry.from))) continue;
+    if (entry.placed || entry.asked || needsWords(entry)) continue;
     // A step that called it is placed first: it may take this one along.
     if (entry.caller && pending.has(`${workflow.id}|${entry.caller}`)) continue;
     const stages = db.stages(workflow.id).filter((stage: any) => !stage.pinned);
@@ -201,9 +207,14 @@ export function settleDraft(db: any, workflowId: string, file: string, symbol: s
       write(db, workflowId, all);
       return;
     }
-    // Placed already (with the step it is nested under): nothing left to do for it.
+    // Placed already (with the step it is nested under): nothing left to do for it. New words
+    // for a step already asked about: its place is checked again under them (the watcher
+    // withdraws the question that quoted the old words).
     if (entry.placed) delete all[key];
-    else all[key] = { ...entry, what, worded: true, stage: step.stage_id };
+    else {
+      const { asked: _asked, ...rest } = entry;
+      all[key] = { ...rest, what, worded: true, stage: step.stage_id };
+    }
     write(db, workflowId, all);
     // A write to steps moves the map's revision and says which stage changed.
     db.touch(workflowId, step.stage_id);

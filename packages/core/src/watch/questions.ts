@@ -6,13 +6,16 @@
 // and the same change is not checked twice. Stale notes are not asked about (the map
 // marks them). Lite (no model) asks nothing. At most 3 are open; a kind you dismiss twice
 // without using goes quiet.
+
 import type { Schema } from '../ai/json-check.ts';
 import { type AgentTask, AttemptFailure } from '../ai/local-agent.ts';
+import type { CommitBehaviour } from '../stages/behaviour.ts';
 import type { Database } from '../stages/sqlite.ts';
 import { describeChange, lineDiff, paramNames } from './diff.ts';
 
 // stage-move: the local agent suggests a new step belongs in another stage; yes moves it.
-export type QuestionKind = 'shared-change' | 'plan-gap' | 'stage-move';
+// behaviour: what a commit changed in how the program behaves (stages/behaviour.ts).
+export type QuestionKind = 'shared-change' | 'plan-gap' | 'stage-move' | 'behaviour';
 export interface Place {
   part?: string;
   stage?: string;
@@ -23,6 +26,40 @@ export interface Place {
   symbol?: string;
   to?: string;
   after?: number | null;
+}
+// What changed in one function, read from its code before and after (no model): what it
+// takes, returns and raises, the names it now uses or no longer uses, and the changed lines.
+export interface ChangeFacts {
+  fn: string;
+  file: string;
+  takes?: { gone: string[]; came: string[] };
+  returns?: { before: string[]; after: string[] };
+  raises?: { before: string[]; after: string[] };
+  uses?: { gone: string[]; came: string[] };
+  diff: string[];
+  // Where it is called from (file#name).
+  callers: string[];
+}
+// Where the change came from: a commit (with who made it), or edits not committed yet.
+export interface Origin {
+  commit?: string;
+  subject?: string;
+  author?: string;
+  mine?: boolean;
+  at?: number;
+}
+// What the local model found when it checked, kept apart from the facts: its question, its
+// reason, and the line it points at.
+export interface Concern {
+  question: string;
+  reason: string;
+  evidence: { path: string; line: number };
+}
+export interface QuestionDetail {
+  change?: ChangeFacts;
+  origin?: Origin;
+  concern?: Concern;
+  behaviour?: CommitBehaviour;
 }
 export interface Finding {
   kind: QuestionKind;
@@ -38,6 +75,8 @@ export interface Finding {
   context?: string;
   // What Yamori itself read from the change, for a short question when the model's is long.
   hint?: { gone: string[]; returns: boolean };
+  // Shown with the question: the change's facts, where it came from, the model's concern.
+  detail?: QuestionDetail;
 }
 export interface QuestionRow {
   id: number;
@@ -49,6 +88,7 @@ export interface QuestionRow {
   status: 'open' | 'answered' | 'asked' | 'dismissed';
   phrased: boolean;
   at: number;
+  detail?: QuestionDetail;
 }
 
 export const QUESTIONS_SCHEMA = `
@@ -71,20 +111,37 @@ CREATE TABLE IF NOT EXISTS watch_question_feedback (
 `;
 export const OPEN_CAP = 3;
 
-const row = (value: Record<string, unknown>): QuestionRow => ({
-  ...(value as unknown as QuestionRow),
-  place: JSON.parse(String(value.place)),
-  phrased: !!value.phrased,
-});
+const row = (value: Record<string, unknown>): QuestionRow => {
+  let detail: QuestionDetail | undefined;
+  try {
+    detail = value.detail ? (JSON.parse(String(value.detail)) as QuestionDetail) : undefined;
+  } catch {
+    detail = undefined;
+  }
+  const { detail: _raw, ...rest } = value;
+  return {
+    ...(rest as unknown as QuestionRow),
+    place: JSON.parse(String(value.place)),
+    phrased: !!value.phrased,
+    ...(detail ? { detail } : {}),
+  };
+};
 
 export class Questions {
   private db: Database;
   constructor(db: Database) {
     this.db = db;
     db.exec(QUESTIONS_SCHEMA);
+    // Older stores: the question's facts, origin and concern are kept in one more column.
+    const columns = db.prepare('PRAGMA table_info(watch_questions)').all() as { name: string }[];
+    if (!columns.some((column) => column.name === 'detail'))
+      db.exec('ALTER TABLE watch_questions ADD COLUMN detail TEXT');
   }
   // A kind you dismissed twice or more, more than you used: not asked again.
+  // A commit's behaviour change is about one commit each time: it never goes quiet (the map's settings set
+  // how big a change must be).
   quiet(kind: QuestionKind): boolean {
+    if (kind === 'behaviour') return false;
     const fb = this.db.prepare('SELECT dismissed, used FROM watch_question_feedback WHERE kind = ?').get(kind) as
       | { dismissed: number; used: number }
       | undefined;
@@ -102,9 +159,17 @@ export class Questions {
     if (known) return undefined;
     const result = this.db
       .prepare(
-        "INSERT INTO watch_questions (kind, key, text, facts, place, status, phrased, at) VALUES (?, ?, ?, ?, ?, 'open', 0, ?)",
+        "INSERT INTO watch_questions (kind, key, text, facts, place, status, phrased, at, detail) VALUES (?, ?, ?, ?, ?, 'open', 0, ?, ?)",
       )
-      .run(finding.kind, finding.key, finding.template, finding.facts, JSON.stringify(finding.place), now);
+      .run(
+        finding.kind,
+        finding.key,
+        finding.template,
+        finding.facts,
+        JSON.stringify(finding.place),
+        now,
+        finding.detail ? JSON.stringify(finding.detail) : null,
+      );
     // More than the cap open: the oldest steps back (answered by time, not by you).
     const open = this.open(100);
     for (const old of open.slice(OPEN_CAP))
@@ -141,6 +206,17 @@ export class Questions {
       | undefined;
     return value ? row(value) : undefined;
   }
+  // An open question that no longer stands (it quoted words since replaced): gone, as if
+  // never asked, so it may be asked again in the new words.
+  withdraw(key: string): boolean {
+    return (
+      Number(this.db.prepare("DELETE FROM watch_questions WHERE key = ? AND status = 'open'").run(key).changes) > 0
+    );
+  }
+  // What a question asked before facts were kept is about, found later (watcher.ts).
+  setDetail(id: number, detail: QuestionDetail): void {
+    this.db.prepare('UPDATE watch_questions SET detail = ? WHERE id = ?').run(JSON.stringify(detail), id);
+  }
   // yes (it is intended), ask (sent to your agent), dismiss.
   settle(id: number, action: 'yes' | 'ask' | 'dismiss', now = Date.now()): QuestionRow | undefined {
     const current = this.get(id);
@@ -157,13 +233,14 @@ export class Questions {
   }
 }
 
+export const QUESTION_LIMITS = { chars: 220, words: 36, reason: 300, facts: 4, fact: 140, diff: 14, line: 160 };
 // The question the check writes: it must name what it is about and stay one short question.
 export function acceptQuestion(value: unknown, finding: Pick<Finding, 'names'>): string {
   const text = String((value as { question: string }).question)
     .replace(/\s+/g, ' ')
     .trim();
   if (!text.endsWith('?')) throw new AttemptFailure('schema', 'A question ends with a question mark.');
-  if (text.length > 180 || text.split(' ').length > 28)
+  if (text.length > QUESTION_LIMITS.chars || text.split(' ').length > QUESTION_LIMITS.words)
     throw new AttemptFailure('schema', 'Too long for one question.');
   const lower = text.toLowerCase();
   if (!finding.names.every((name) => lower.includes(name.toLowerCase().replace(/\(\)$/, ''))))
@@ -222,69 +299,134 @@ export function acceptVerdict(
   const raw = String(answer.question ?? '');
   if (!finding.names.every((name) => raw.toLowerCase().includes(name.toLowerCase().replace(/\(\)$/, ''))))
     return { verdict: 'unsure' };
+  // Its own question or none: a template in its place ("changed in a way … may not expect")
+  // says nothing about what could go wrong. Too long, or no reason for it: not asked.
   let question: string;
   try {
     question = acceptQuestion({ question: raw }, finding);
   } catch {
-    // Small models write long questions: a short one from what Yamori read, at the line.
-    const name = finding.names[0];
-    const where = `${evidence.path.replace(/^\.\//, '')} line ${evidence.line}`;
-    const gone = finding.hint?.gone.find((param) => new RegExp(`\\b${param}\\s*=`).test(line));
-    question = gone
-      ? `${name} no longer takes ${gone}, but ${where} still passes it. Should that call change too?`
-      : finding.hint?.returns
-        ? `${name} now returns something different, and ${where} uses it. Is that intended?`
-        : `${name} changed in a way ${where} may not expect. Is that intended?`;
+    return { verdict: 'unsure' };
   }
-  const said = words(`${raw} ${answer.reason ?? ''}`);
+  const reason = String(answer.reason ?? '').trim();
+  if (reason.split(/\s+/).length < 4) return { verdict: 'unsure' };
+  const said = words(`${raw} ${reason}`);
   if (![...words(line)].some((word) => said.has(word))) return { verdict: 'unsure' };
   return {
     verdict: 'problem',
     question,
-    reason: String(answer.reason ?? '')
-      .trim()
-      .slice(0, 300),
+    reason:
+      reason.length > QUESTION_LIMITS.reason ? `${reason.slice(0, QUESTION_LIMITS.reason - 1).trimEnd()}…` : reason,
     evidence: { path: evidence.path.replace(/^\.\//, ''), line: evidence.line },
   };
 }
-// What a check reads: only the lines that changed (- before, + after), the first line
-// before and after when it changed (how it is called), and each place that calls it.
-export function changeHint(before: string, after: string): { gone: string[]; returns: boolean } {
-  const head = (text: string) => text.split('\n')[0]?.trim() ?? '';
-  const now = paramNames(head(after));
-  const change = describeChange(before, after);
-  return {
-    gone: paramNames(head(before)).filter((param) => !now.includes(param)),
-    returns: change.returns[0].join() !== change.returns[1].join(),
-  };
+// --- what changed, as facts (no model) ---
+const KEYWORDS = new Set(
+  (
+    'and as assert async await break case catch class const continue def default del delete do elif else except export ' +
+    'extends false finally for from function global if import in instanceof is lambda let new nonlocal none not null of ' +
+    'or pass raise return self cls static super switch this throw true try typeof undefined var void while with yield ' +
+    'None True False print len str int float bool list dict set tuple range isinstance enumerate zip sorted min max sum ' +
+    'any all open type object Exception ValueError TypeError KeyError Error JSON Math Object Array String Number Promise console'
+  ).split(' '),
+);
+// The names a function body reaches outside itself: functions, constants, settings and
+// classes it uses, not its own parameters and locals, nor words inside strings or comments.
+function namesUsed(text: string): Set<string> {
+  const head = text.split('\n')[0] ?? '';
+  // Docstrings and template strings first (they span lines), then strings and comments per line.
+  const body = text
+    .split('\n')
+    .slice(1)
+    .join('\n')
+    .replace(/(?:\b[rbfuRBFU]{1,2})?("""|'''|`)[\s\S]*?\1/g, '""')
+    .split('\n')
+    .map((line) => line.replace(/(?:\b[rbfuRBFU]{1,2})?(["'])(?:\\.|(?!\1).)*\1/g, '""').replace(/(?:#|\/\/).*$/, ''))
+    .join('\n');
+  const params = new Set(paramNames(head));
+  const local = new Set<string>([
+    ...[...body.matchAll(/(?:^|[\s,(])([A-Za-z_]\w*)\s*(?::[^=\n]+)?=(?!=)/gm)].map((match) => match[1] as string),
+    ...[...body.matchAll(/\b(?:for|as|let|const|var)\s+([A-Za-z_]\w*)/g)].map((match) => match[1] as string),
+    ...[...body.matchAll(/\bfor\s+([A-Za-z_][\w\s,]*?)\s+in\b/g)].flatMap((match) =>
+      (match[1] ?? '').split(',').map((name) => name.trim()),
+    ),
+  ]);
+  const found = new Set<string>();
+  for (const match of body.matchAll(/(?<![\w.])([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)(\s*\()?/g)) {
+    const chain = (match[1] ?? '').split('.');
+    const root = chain[0] ?? '';
+    if (!root || (local.has(root) && !params.has(root))) continue;
+    // What it reads from an input or itself (settings.prices_path, self.client): the
+    // attribute, not the input; a method called on one (name.lower()) is left out.
+    const input = params.has(root) || root === 'self' || root === 'this';
+    if (input && (chain.length < 2 || (match[2] && chain.length < 3))) continue;
+    if (!input && KEYWORDS.has(root)) continue;
+    // A method called on a setting (settings.file.read()) is the setting.
+    const parts = match[2] && chain.length >= 3 ? chain.slice(0, -1) : chain;
+    found.add(parts.slice(0, 3).join('.'));
+  }
+  return found;
 }
-export function changeContext(name: string, before: string, after: string, sites: string[]): string {
-  const diff = lineDiff(before, after);
+const clipped = (line: string) =>
+  line.length > QUESTION_LIMITS.fact ? `${line.slice(0, QUESTION_LIMITS.fact - 1).trimEnd()}…` : line;
+const difference = (a: string[], b: string[]) => a.filter((item) => !b.includes(item));
+/** What changed in one function, from its code before and after: no model. */
+export function changeFacts(
+  name: string,
+  file: string,
+  before: string,
+  after: string,
+  callers: string[] = [],
+): ChangeFacts {
   const head = (text: string) => text.split('\n')[0]?.trim() ?? '';
-  const change = describeChange(before, after);
+  const diff = lineDiff(before, after).filter((line) => line.startsWith('- ') || line.startsWith('+ '));
+  const removed = diff.filter((line) => line.startsWith('- ')).map((line) => line.slice(2));
+  const added = diff.filter((line) => line.startsWith('+ ')).map((line) => line.slice(2));
   const [was, now] = [paramNames(head(before)), paramNames(head(after))];
-  const gone = was.filter((param) => !now.includes(param));
-  const came = now.filter((param) => !was.includes(param));
-  const facts = [
-    gone.length
-      ? `Fact: ${name} no longer takes ${gone.join(', ')}${came.length ? ` (it takes ${came.join(', ')} instead)` : ''}. A call that passes ${gone[0]}=… by name now fails.`
-      : came.length
-        ? `Fact: ${name} now also takes ${came.join(', ')}.`
-        : '',
-    change.returns[0].join() !== change.returns[1].join() && change.returns[0].length + change.returns[1].length
-      ? `Fact: what it returns changed: ${change.returns[0].join('; ') || '(nothing)'} → ${change.returns[1].join('; ') || '(nothing)'}. A caller that uses the result now gets something different; that is a problem unless the caller was changed to match.`
-      : '',
-  ].filter(Boolean);
+  const change = describeChange(before, after);
+  const raising = (lines: string[]) =>
+    lines.filter((line) => /^\s*(?:raise|throw)\b/.test(line)).map((line) => clipped(line.trim()));
+  const [usedBefore, usedNow] = [[...namesUsed(before)], [...namesUsed(after)]];
+  const facts: ChangeFacts = {
+    fn: name,
+    file,
+    diff: diff
+      .slice(0, QUESTION_LIMITS.diff)
+      .map((line) => (line.length > QUESTION_LIMITS.line ? `${line.slice(0, QUESTION_LIMITS.line - 1)}…` : line)),
+    callers: callers.slice(0, 4),
+  };
+  if (difference(was, now).length || difference(now, was).length)
+    facts.takes = { gone: difference(was, now), came: difference(now, was) };
+  if (change.returns[0].join() !== change.returns[1].join())
+    facts.returns = {
+      before: change.returns[0].slice(0, 2).map(clipped),
+      after: change.returns[1].slice(0, 2).map(clipped),
+    };
+  const raises = [raising(removed), raising(added)] as const;
+  if (raises[0].join() !== raises[1].join())
+    facts.raises = { before: raises[0].slice(0, 2), after: raises[1].slice(0, 2) };
+  const uses = {
+    gone: difference(usedBefore, usedNow).slice(0, QUESTION_LIMITS.facts),
+    came: difference(usedNow, usedBefore).slice(0, QUESTION_LIMITS.facts),
+  };
+  if (uses.gone.length || uses.came.length) facts.uses = uses;
+  return facts;
+}
+/** The facts in one line: "no longer takes x; now uses load_profile; no longer uses settings.path". */
+export function changeWords(facts: ChangeFacts | undefined): string {
+  if (!facts) return '';
   return [
-    head(before) !== head(after) ? `How ${name} is declared:\nBefore: ${head(before)}\nNow:    ${head(after)}` : '',
-    facts.join('\n'),
-    `The lines of ${name} that changed (- removed, + added):\n${diff.slice(0, 40).join('\n') || '(none)'}`,
-    sites.length ? `Where ${name} is called:\n${sites.join('\n\n')}` : `Nothing else calls ${name}.`,
+    facts.takes?.gone.length ? `no longer takes ${facts.takes.gone.join(', ')}` : '',
+    facts.takes?.came.length ? `now takes ${facts.takes.came.join(', ')}` : '',
+    facts.returns ? 'what it returns changed' : '',
+    facts.raises ? 'the errors it raises changed' : '',
+    facts.uses?.came.length ? `now uses ${facts.uses.came.join(', ')}` : '',
+    facts.uses?.gone.length ? `no longer uses ${facts.uses.gone.join(', ')}` : '',
   ]
     .filter(Boolean)
-    .join('\n\n')
-    .slice(0, 5000);
+    .join('; ');
 }
+// What a check reads: only the lines that changed (- before, + after), the first line
+// before and after when it changed (how it is called), and each place that calls it.
 export function investigateTask(
   finding: Finding,
   readLine: (path: string, line: number) => string | undefined,
@@ -319,38 +461,6 @@ const list = (items: string[]) =>
   items.length <= 1 ? (items[0] ?? '') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`;
 
 // --- the findings (deterministic) ---
-// A function whose code changed and that more than one stage depends on, or that code
-// in other files calls.
-export function sharedChange({
-  file,
-  symbol,
-  hash,
-  stages,
-  callers,
-  place,
-}: {
-  file: string;
-  symbol: string;
-  hash: string;
-  stages: string[];
-  callers: string[];
-  place: Place;
-}): Finding | undefined {
-  const others = callers.filter((caller) => !caller.startsWith(`${file}#`));
-  const named = [...new Set(stages)];
-  if (named.length < 2 && !others.length) return undefined;
-  const users = named.length >= 2 ? named : [...named, ...others.map(said)];
-  const shown = users.slice(0, 3);
-  return {
-    kind: 'shared-change',
-    key: `change:${file}#${symbol}:${hash}`,
-    names: [`${symbol}()`],
-    facts:
-      `${symbol}() in ${file} changed. ${named.length ? `Stages that use it: ${list(named)}.` : ''} ${others.length ? `Called from: ${list(others.slice(0, 4).map(saidAt))}.` : ''}`.trim(),
-    template: `${symbol}() just changed. ${shown.length === 1 ? 'Does' : 'Do'} ${list(shown)} still work the way you expect?`,
-    place,
-  };
-}
 // A plan step that changes a function called from files the plan does not touch.
 export function planGap({
   planId,

@@ -149,13 +149,70 @@ reason, such as `HTTP 400: request (8505 tokens) exceeds the available context s
 
 To try it now: open a function and run **Yamori: Draft This Function Locally**.
 
+## Yamori asks
+
+**Yamori asks**, in the top bar, tells you what a commit changed in how your program
+behaves, in a few plain sentences, without naming code. Each commit gets one card: yours,
+a teammate's, or a merged pull request. At most 3 cards wait at a time.
+
+A commit gets a card only when its change matters to the rest of the program. Yamori reads
+the commit with no model and keeps a change in a function when both of these hold:
+
+- **It changes what the function does.** Changes to comments only, or renames only, don't
+  count.
+- **It reaches far enough.** At least 10 functions run it, or functions in two other parts
+  do.
+
+For each change that counts, Yamori reads:
+
+- **Where it reaches:** the parts and stages whose functions run it, and the AI calls it
+  makes or whose prompt it feeds.
+- **Its decisions before and after:** new rules, rules that are gone, and limits that
+  changed.
+
+To change the 10, open the map's settings (the gear) and edit **Yamori asks**. The new
+number applies from the next commit.
+
+The card says whose commit it is, when, and its subject. Then your AI CLI's quick model
+writes 2 to 4 casual sentences, like a teammate's quick note, about what the program now
+does, decides, stops on or sends to an AI differently. It may end with one short question
+about what you meant, but only when something looks worth checking: parts that now behave
+differently from each other, a decision that now stops or skips work, or an AI call that now
+gets different input. Words with function, file or variable names, headers or lists are
+refused, and the model is asked once more. Until the words are written, or in a folder you
+haven't trusted, the card shows a plain sentence built from what Yamori read. The words are
+written once per commit and kept outside your repo.
+
+Under the words, chips name the parts the change touches (each opens that part on the map),
+how many functions run it, and the AI calls it reaches (each opens how that call works).
+**See the code**, closed by default, lists each changed function with its rules before and
+after, what changed in its code, and the changed lines.
+
+**Looks right** or **Dismiss** clears the card. **Ask my agent** types the card's words and
+the commit into your agent's prompt.
+
+Commits are read when the map opens and whenever git records a commit, a merge or a pull. On
+the first look Yamori reads the last week's commits, up to 5, and after that the ones since it
+last looked. This needs no local agent: the cards show with the local agent off too.
+
+Older versions of Yamori had the local agent ask about each changed function in code terms
+("… may not expect. Is that intended?"). It no longer does, and any such question still open
+is withdrawn when the local agent starts. Questions about plans and about which stage a step
+belongs in stay as before.
+
 ## Trust on the map
 
 With the watcher on, every save and commit marks the bins whose code changed, at once
-and with no model: the stages using a changed file are stale (a pinned stage never is),
-and each job, stage and step says **fresh**, **mixed** or **stale** in words, with when
-its code last changed. Sibling jobs that do not use the file stay fresh. This is lite
-mode's main use.
+and with no model: the stages using a changed file are stale (a pinned stage never is).
+A job, stage or step whose code changed after the map last read it says **code changed**
+and when: the time today, "yesterday" and the time, or the day before that. Hover a job's
+line to see how many of its stages changed. Boxes whose code the map has read show
+nothing, and sibling jobs that don't use the file stay unmarked. This is lite mode's
+main use.
+
+The mark goes as soon as the map has read that version of the file, even when the file
+changed again while no local agent was watching (after a pull, say). Each time the local
+agent starts, it clears marks for files the map has already caught up with.
 
 When idle (power allows it, machine free, a model set up), the local agent may update a stale
 stage note, or leave it stale. It only looks at a note when a step's own function changed
@@ -174,6 +231,12 @@ with a Claude or Codex card (current or not) is never drafted.
 A local draft is gist level, a one-line purpose and a few steps linked to their lines,
 and it is labelled **drafted locally** on the map where Claude's card would be. Step
 links outside the function are dropped, never invented.
+
+Steps that join the map without a model call (when a stage grows) first show their
+docstring or their name in words. The local agent then words each one in 3 to 10 everyday
+words and checks which stage it belongs in, which you answer in **Yamori asks**. Words that
+repeat the agent's own instructions are refused. A step that an older Yamori named that way
+is worded again, and a move question quoting those words is withdrawn until it is.
 
 When a drafted function's code changes, its draft is marked stale and drafted again;
 **Ask your agent to improve** has your main agent (Claude Code, Codex or Cursor, the

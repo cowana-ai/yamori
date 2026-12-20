@@ -14,7 +14,7 @@ import { repoId } from '../history/capture.ts';
 import { homeDir } from '../paths.ts';
 import { stepSearch } from '../shared/text.ts';
 import { type Flow, type FlowHop, mapContext, queryWords } from './flow.ts';
-import type { Site, Wiring } from './wiring.ts';
+import type { Site, WireLink, Wiring } from './wiring.ts';
 
 export type Stop = { part: string; stage: string };
 export type Process = { id: string; name: string; story: string; words: string[]; stops: Stop[]; inputs: string[]; outputs: string[] };
@@ -58,16 +58,22 @@ export function systemDigest(db: any, wiring?: Wiring): Digest {
     const stage = map.stageOfSite(part, site);
     return (stage && label.get(`${part}|${stage}`)) || map.names.get(part) || part;
   };
-  const verb: Record<string, string> = { tool: 'calls tool', route: 'requests', command: 'runs', topic: 'sends to', file: 'hands over' };
-  const calls = new Map<string, Set<string>>();
+  // Each call in plain words (what it asks the other part for, link-words.ts), the call's name after it.
+  const verb: Record<string, string> = { tool: 'tool', route: 'request', command: 'command', topic: 'topic', file: 'file' };
+  const calls = new Map<string, { from: string; to: string; kind: string; links: WireLink[] }>();
   for (const link of map.links) {
     const from = link.from.part as string;
     const to = link.to.part;
     if (!to || to === from) continue;
-    const key = `${where(from, link.from)} → ${where(to, link.to)}: ${verb[link.kind] || link.kind}`;
-    calls.set(key, (calls.get(key) ?? new Set()).add(link.name));
+    const key = `${where(from, link.from)} → ${where(to, link.to)}`;
+    const group = calls.get(`${key}|${link.kind}`) ?? calls.set(`${key}|${link.kind}`, { from, to, kind: link.kind, links: [] }).get(`${key}|${link.kind}`);
+    group?.links.push(link);
   }
-  const callLines = [...calls].slice(0, MAX_CALLS).map(([key, names]) => `${key} ${[...names].slice(0, 4).join(', ')}${names.size > 4 ? ', …' : ''}`);
+  const callLines = [...calls].slice(0, MAX_CALLS).map(([key, group]) => {
+    const names = [...new Set(group.links.map(link => link.name))];
+    const say = map.sayOf(group.links, group.from, group.to) || `${verb[group.kind] || group.kind} call`;
+    return `${key.split('|')[0]}: ${say} (${verb[group.kind] || group.kind}: ${names.slice(0, 4).join(', ')}${names.length > 4 ? ', …' : ''})`;
+  });
   // Files: the ones most stages use first.
   const files = new Map<string, string>();
   const fileLines = (wiring?.assets || [])
@@ -203,7 +209,7 @@ export const STORY_SCHEMA = {
 export function storyTask(flow: Flow): { prompt: string; schema: typeof STORY_SCHEMA } {
   const stops = flow.hops.map((hop, index) => {
     const lines = [`[${index + 1}] ${hop.partName}${hop.stageName ? ` · ${hop.stageName}` : ''} (${ROLE[hop.role]})`];
-    if (hop.via) lines.push(`    reached by: ${flow.hops.find(item => item.part === hop.via?.from.part)?.partName || flow.hops[index - 1]?.partName || 'the stop before'} ${hop.via.label}`);
+    if (hop.via) lines.push(`    reached by: ${flow.hops.find(item => item.part === hop.via?.from.part)?.partName || flow.hops[index - 1]?.partName || 'the stop before'} ${hop.via.say || hop.via.label}`);
     for (const item of aiShown(flow, hop).slice(0, 6)) {
       const models = item.models.map(model => `${model.value} (chosen by the setting ${model.key})`).join(', ');
       lines.push(`    asks AI: ${item.step}${item.note ? ` (${item.note})` : ''}; ${models ? `model ${models}${item.likely ? ', likely' : ''}` : 'model chosen at run time'}${item.output === 'image' ? '; gets a picture back' : ''}${item.prompts.length ? `; prompt in ${item.prompts.map(file => path.posix.basename(file)).join(', ')}` : ''}`);

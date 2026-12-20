@@ -10,7 +10,7 @@ import { mapContext } from './flow.ts';
 import { type Answer, aboutOf, answerName, answerOf } from './answer.ts';
 import { newestMatching } from './datafiles.ts';
 import { type LineageView, lineageView, usedBy } from './lineage-view.ts';
-import type { AiSite, PromptPiece, Wiring } from './wiring.ts';
+import type { AiSite, PromptPiece, WireLink, Wiring } from './wiring.ts';
 
 const MAX_PIECE = 40_000;
 const MAX_SAVED = 64 * 1024;
@@ -30,8 +30,8 @@ export type AiCard = AiEntry & {
   // What it sends back: what its prompt asks for, and the last answer a run saved.
   answer?: Answer;
   // depth 1: calls it; 2: calls one of those.
-  callers: { name: string; file: string; line: number; depth: 1 | 2 }[];
-  from: { partName: string; label: string; file: string; line: number }[];
+  callers: { name: string; what?: string; file: string; line: number; depth: 1 | 2 }[];
+  from: { partName: string; label: string; say?: string; file: string; line: number }[];
   pieceList: CardPiece[];
   inputs: string[];
   savedPatterns: string[];
@@ -253,14 +253,19 @@ const callsName = (body: string, name: string) => new RegExp(`(^|[^\\w$.])${name
 export function programsInto(map: ReturnType<typeof mapContext>, part: string | undefined, stage?: string) {
   const into = part ? map.links.filter(link => link.to.part === part && link.from.part && link.from.part !== part) : [];
   const landing = into.filter(link => stage && map.stageOfSite(part as string, link.to) === stage);
-  const groups = new Map<string, { partName: string; kind: string; names: string[]; file: string; line: number }>();
+  const groups = new Map<string, { from: string; partName: string; kind: string; names: string[]; links: WireLink[]; file: string; line: number }>();
   for (const link of landing.length ? landing : into) {
     const partName = map.names.get(link.from.part as string) || (link.from.part as string);
     const key = `${partName}|${link.kind}`;
-    const group = groups.get(key) ?? groups.set(key, { partName, kind: link.kind, names: [], file: link.from.file, line: link.from.line }).get(key);
+    const group = groups.get(key) ?? groups.set(key, { from: link.from.part as string, partName, kind: link.kind, names: [], links: [], file: link.from.file, line: link.from.line }).get(key);
     if (group && !group.names.includes(link.name)) group.names.push(link.name);
+    group?.links.push(link);
   }
-  return [...groups.values()].slice(0, 6).map(group => ({ partName: group.partName, label: `${VERB[group.kind] || group.kind} ${group.names.slice(0, 3).join(', ')}${group.names.length > 3 ? ` +${group.names.length - 3}` : ''}`, file: group.file, line: group.line }));
+  // The call, and the same in plain words (what it asks the part for, link-words.ts).
+  return [...groups.values()].slice(0, 6).map(group => {
+    const say = part ? map.sayOf(group.links, group.from, part) : undefined;
+    return { partName: group.partName, label: `${VERB[group.kind] || group.kind} ${group.names.slice(0, 3).join(', ')}${group.names.length > 3 ? ` +${group.names.length - 3}` : ''}`, ...(say ? { say } : {}), file: group.file, line: group.line };
+  });
 }
 
 // Each piece as text: a prompt file whole, a piece of code as the strings it sends.
@@ -299,7 +304,10 @@ export function aiCallCard({ db, wiring, id, readText, defsOf, root, files }: In
   let level = [site.site.symbol || ''];
   for (let depth = 1; depth <= 2 && level.length; depth++) {
     const next = defs.filter(def => !encloses(def) && !callers.some(item => item.name === def.name) && def.name !== site.site.symbol && level.some(name => name && callsName(bodyOf(def), name))).slice(0, 6);
-    callers.push(...next.map(def => ({ name: def.name, file: site.site.file, line: def.start as number, depth: depth as 1 | 2 })));
+    callers.push(...next.map(def => {
+      const what = (db.steps(site.site.part || '') as any[]).find(step => step.file === site.site.file && step.symbol === def.name)?.what || (wiring.logic || []).find(fn => fn.file === site.site.file && fn.symbol === def.name)?.doc?.split(/(?<=[.!?])\s|\n/)[0];
+      return { name: def.name, ...(what ? { what } : {}), file: site.site.file, line: def.start as number, depth: depth as 1 | 2 };
+    }));
     level = next.map(def => def.name);
   }
   // Other programs that reach this call's stage (or its part): the calls the code shows.

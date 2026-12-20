@@ -39,9 +39,23 @@ function decide(db: any, changeId: any, status: any, why = '', { headSha }: any 
   });
 }
 
+// A change taken in as it is (the map keeps no review queue): the next comparison of its steps
+// starts from this version and, once nothing else waits, from this commit. When the founder
+// last looked (reviewed_at, what agents' what_changed counts from) stays where it is.
+function settle(db: any, changeId: any, { headSha }: any = {}) {
+  return db.transaction(() => {
+    const change = db.change(changeId);
+    if (!change || change.status !== 'pending') return undefined;
+    const settled = db.decideChange(changeId, 'approved', '');
+    for (const step of change.detail?.steps || []) db.setSnapshot(change.workflow_id, step.file, step.symbol, step.after || null);
+    if (headSha && !db.pendingCount(change.workflow_id)) db.run('UPDATE workflows SET base_sha = ? WHERE id = ?', headSha, change.workflow_id);
+    return settled;
+  });
+}
+
 function markReviewed(db: any, workflowId: any, headSha: any) {
   db.markReviewed(workflowId);
   if (headSha) db.run('UPDATE workflows SET base_sha = ? WHERE id = ?', headSha, workflowId);
 }
 
-export { reviewQueue, whatChanged, decide, markReviewed, MAX_WHY };
+export { reviewQueue, whatChanged, decide, settle, markReviewed, MAX_WHY };
