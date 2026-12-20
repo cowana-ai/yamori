@@ -1022,7 +1022,6 @@ body.vscode-high-contrast .st-bins .bn-bin.sibling { opacity: .5; }
 .st-bins .bn-draft-io b { color: var(--bn-ink); font-weight: 600; margin-right: 4px; }
 .st-bins .bn-draft-actions { display: flex; align-items: center; gap: 12px; margin-top: 4px; }
 .st-bins .bn-trust { font-size: 10.5px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--bn-faint); }
-.st-bins .bn-trust.t-mixed { color: var(--bn-muted); }
 .st-bins .bn-trust.t-stale { color: var(--bn-stale); }
 .st-bins .bn-bin.agent-working { box-shadow: 0 0 0 1px var(--bn-focus); animation: bn-agent-pulse 1600ms ease-in-out infinite; }
 @keyframes bn-agent-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .72; } }
@@ -2051,10 +2050,23 @@ function createBinsView(env) {
     return undefined;
   }
   const clock = at => { const date = new Date(at); return String(date.getHours()).padStart(2, '0') + ':' + String(date.getMinutes()).padStart(2, '0'); };
+  // When, as people say it: the time today, "yesterday" and the time, else the day.
+  const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  function changedWhen(at) {
+    const date = new Date(at), today = new Date(), day = value => new Date(value).toDateString();
+    if (day(date) === day(today)) return clock(at);
+    if (day(date) === day(today.getTime() - 24 * 3600_000)) return 'yesterday ' + clock(at);
+    return date.getDate() + ' ' + MONTHS[date.getMonth()] + (date.getFullYear() !== today.getFullYear() ? ' ' + date.getFullYear() : '');
+  }
+  // Only when the code under a box changed after the map last read it: when, and for a
+  // job how many of its stages. Nothing while the map matches the code.
   function trustEl(item) {
     const value = trustOf(item);
-    if (!value) return undefined;
-    return h('span', { class: 'bn-trust t-' + value.trust, title: value.changedAt ? 'Code changed at ' + clock(value.changedAt) : value.trust === 'fresh' ? 'Matches the code' : '' }, value.trust + (value.changedAt ? ' · changed ' + clock(value.changedAt) : ''));
+    if (!value || value.trust === 'fresh') return undefined;
+    const stages = item.kind === 'job' ? Object.entries(shell().trust?.stages || {}).filter(([key, stage]) => key.startsWith(item.part + '|') && stage.trust !== 'fresh').length : 0;
+    const where = item.kind === 'job' ? (stages === 1 ? 'The code of 1 of its stages' : 'The code of ' + stages + ' of its stages') : item.kind === 'stage' ? 'Some of its code' : 'Its code';
+    const at = value.changedAt ? ', last on ' + new Date(value.changedAt).toDateString().slice(4, 10) + ' at ' + clock(value.changedAt) : '';
+    return h('span', { class: 'bn-trust t-stale', title: where + ' changed after the map last read it' + at + '.' }, value.changedAt ? 'code changed ' + changedWhen(value.changedAt) : 'code changed');
   }
   function meta(item) {
     const trust = trustEl(item);
@@ -2075,7 +2087,7 @@ function createBinsView(env) {
     const level = item.kind === 'flow' ? item.kicker : item.method ? 'Method' : item.kind === 'stage' ? 'Stage ' + (item.index + 1) + ' of ' + siblings : item.kind === 'step' ? 'Step ' + (item.index + 1) + ' of ' + siblings : item.kind === 'job' ? 'Job' : item.kind === 'group' ? 'Group' : 'Shared code';
     return [level, item.title, item.kind === 'job' ? plural(item.count, 'stage') : item.kind === 'stage' && item.count !== undefined ? plural(item.count, 'step') : item.kind === 'group' ? plural(item.members.length, 'item') + ', grouped as ' + item.why : '',
       item.kind === 'step' ? [item.inner ? plural(item.inner, 'inner step') : '', (item.file || '') + (item.lines ? ' line ' + item.lines[0] : '')].filter(Boolean).join(', ') : '',
-      item.here ? 'you are here' : '', branchOf(item) ? branchWords(branchOf(item)) + ' on ' + data.branch.ref : '', item.pending ? item.pending + ' pending' : '', plannedCount(item) ? plannedCount(item) + ' planned' : '', item.stale ? 'needs update' : '', trustOf(item) ? trustOf(item).trust : ''].filter(Boolean).join(', ');
+      item.here ? 'you are here' : '', branchOf(item) ? branchWords(branchOf(item)) + ' on ' + data.branch.ref : '', item.pending ? item.pending + ' pending' : '', plannedCount(item) ? plannedCount(item) + ' planned' : '', item.stale ? 'needs update' : '', trustOf(item) && trustOf(item).trust !== 'fresh' ? 'code changed since the map read it' : ''].filter(Boolean).join(', ');
   }
   function binEl(item, rect, { role = 'listitem', siblings = 0, scale } = {}) {
     const classes = ['bn-bin', item.kind, item.method ? 'method' : '', item.flowKind ? 'f-' + item.flowKind : '', item.own ? 'own' : '', faceClass(rect), item.pending ? 'pending' : '', item.here ? 'here' : '', item.stale || trustOf(item)?.trust === 'stale' ? (updateLook(item.part).quiet ? 'soon' : 'stale') : '', ui.changedOnly && !item.pending && !item.changed ? 'bn-dim' : '', ui.flash.has(item.key) ? 'flash' : '', ui.search.counts.has(item.key) ? 'bn-hit' : '', plannedCount(item) ? 'willchange' : '', branchOf(item) ? 'br-mark br-' + branchOf(item).state : data.branch?.files && ['job', 'stage', 'step'].includes(item.kind) ? 'br-dim' : ''].filter(Boolean).join(' ');

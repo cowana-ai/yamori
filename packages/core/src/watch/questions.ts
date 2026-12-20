@@ -141,6 +141,13 @@ export class Questions {
       | undefined;
     return value ? row(value) : undefined;
   }
+  // An open question that no longer stands (it quoted words since replaced): gone, as if
+  // never asked, so it may be asked again in the new words.
+  withdraw(key: string): boolean {
+    return (
+      Number(this.db.prepare("DELETE FROM watch_questions WHERE key = ? AND status = 'open'").run(key).changes) > 0
+    );
+  }
   // yes (it is intended), ask (sent to your agent), dismiss.
   settle(id: number, action: 'yes' | 'ask' | 'dismiss', now = Date.now()): QuestionRow | undefined {
     const current = this.get(id);

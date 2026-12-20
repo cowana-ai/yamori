@@ -45,7 +45,7 @@ import {
 } from './questions.ts';
 import { type Activity, AgentQueue, type QueueDeps } from './queue.ts';
 import { AgentRuntime, type RuntimeDeps, type WatchSettings } from './service.ts';
-import { stepTextTask } from './step-text.ts';
+import { copiesInstructions, stepTextTask } from './step-text.ts';
 import { WatchStore } from './store.ts';
 import { inProcessTools, type ToolHost } from './tools.ts';
 import { changeText, digestOf, patchTask, pinnedSentences, symbolChanges } from './trust.ts';
@@ -483,6 +483,8 @@ export class Watcher {
       },
       persist: (what) => {
         if (!settleDraft(openStageDb(file), part, step.file, symbol, what)) return undefined;
+        // A move question that quoted the old words goes; the place is checked again.
+        this.questions.withdraw(`move:${part}|${step.file}#${symbol}`);
         this.onChange();
         return `Worded the step for ${symbol}()`;
       },
@@ -751,11 +753,54 @@ export class Watcher {
       handled.push(...touched);
     }
     for (const { sha, files: changed } of commits) this.onCommit?.(sha, changed);
+    this.settleAllTouched();
+    this.withdrawCopied();
     if (commits.length || handled.length)
       this.log(
         `local agent: caught up on ${commits.length} commit${commits.length === 1 ? '' : 's'} and ${handled.length} changed file${handled.length === 1 ? '' : 's'}`,
       );
     return { commits: commits.map((commit) => commit.sha), files: handled.sort() };
+  }
+  // A record of a change says the map is behind that file until the map reads it. When the
+  // map read a newer version than the record's (the file changed again while no local agent
+  // watched, then the map caught up), the record keeps when it changed but takes the digest
+  // the map has. Returns whether it moved.
+  private settleTouched(rel: string, digest: string): boolean {
+    const before = this.db.touched(rel);
+    if (!before || before.hash === digest) return false;
+    this.db.settleTouched(rel, digest);
+    return true;
+  }
+  // Every record the map has caught up with, once per start (after the catch-up): the map
+  // shows "code changed" only where its digest differs from the file's.
+  private settleAllTouched(): void {
+    const file = dbPath(this.root);
+    if (!fs.existsSync(file)) return;
+    const stageDb = openStageDb(file);
+    let moved = 0;
+    for (const { file: rel, hash } of this.db.touchedFiles().slice(0, 3000)) {
+      const mapped = stageDb.all('SELECT hash FROM files WHERE path = ?', rel) as { hash: string }[];
+      if (!mapped.some((row) => row.hash !== hash)) continue;
+      const digest = digestOf(this.root, rel);
+      if (mapped.every((row) => row.hash === digest) && this.settleTouched(rel, digest)) moved++;
+    }
+    if (moved) {
+      stageDb.bumpRev();
+      this.onChange();
+    }
+  }
+  // Move questions that quote a step's words copied from the model's instructions: gone
+  // until the step is worded again (drafted.ts), then its place is checked again.
+  private withdrawCopied(): void {
+    let gone = 0;
+    for (const row of this.questions.open(100))
+      if (
+        row.kind === 'stage-move' &&
+        copiesInstructions(/“([^”]+)”/.exec(row.text)?.[1] ?? '') &&
+        this.questions.withdraw(row.key)
+      )
+        gone++;
+    if (gone) this.mapChanged();
   }
   // Mapped or drafted files whose text is not what the local agent last saw (its baseline).
   // A file it never saw has no baseline and is left out: the map marks its stale stages when
@@ -779,6 +824,7 @@ export class Watcher {
   async changed(files: string[], { commit, at = Date.now() }: { commit?: string; at?: number } = {}) {
     const stale = new Map<string, { part: string; stage: string }>();
     const touched: string[] = [];
+    const settled: string[] = [];
     const file = dbPath(this.root);
     const stageDb = fs.existsSync(file) ? openStageDb(file) : undefined;
     for (const rel of files) {
@@ -794,7 +840,7 @@ export class Watcher {
           this.db.touch(rel, digest, at, commit);
           touched.push(rel);
         }
-      }
+      } else if (mapped.length && this.settleTouched(rel, digest)) settled.push(rel);
       if (stageDb && mapped.length)
         for (const row of stages.fileChanged(stageDb, rel, digest, await this.codeOf(rel)) as {
           workflow_id: string;
@@ -808,8 +854,8 @@ export class Watcher {
         if (!draft.stale && sourceHash(text) !== draft.hash) this.db.markDraftStale(rel, draft.symbol);
       }
     }
-    if (touched.length && stageDb) stageDb.bumpRev();
-    if (touched.length || stale.size) this.onChange();
+    if ((touched.length || settled.length) && stageDb) stageDb.bumpRev();
+    if (touched.length || settled.length || stale.size) this.onChange();
     // A save may grow the map (reconcile adds drafted steps): look again once things settle.
     if (touched.length) this.wake();
     for (const target of stale.values()) await this.patchStage(target.part, target.stage, files);

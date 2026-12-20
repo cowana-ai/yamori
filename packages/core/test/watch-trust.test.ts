@@ -8,7 +8,14 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import test from 'node:test';
 import { watchSettings } from '../src/watch/service.ts';
-import { applyUpdate, changeText, pinnedSentences, sentencesChanged, trustSummary } from '../src/watch/trust.ts';
+import {
+  applyUpdate,
+  changeText,
+  digestOf,
+  pinnedSentences,
+  sentencesChanged,
+  trustSummary,
+} from '../src/watch/trust.ts';
 import { Watcher } from '../src/watch/watcher.ts';
 
 const require = createRequire(import.meta.url);
@@ -99,6 +106,51 @@ test('changing one file marks its bin and ancestors stale, not a sibling job; st
       'no change, no new stamp',
     );
     assert.deepEqual((await watcher.changed(['README.md'])).touched, [], 'unmapped files are ignored');
+  } finally {
+    watcher.stop();
+    ctx.cleanup();
+  }
+});
+
+test('a change record stops saying the map is behind once the map reads that version, even one no watcher saw', {
+  skip,
+}, async () => {
+  const ctx = await mappedMulti();
+  const { watcher, changes } = await watcherFor(ctx, lite);
+  const rel = 'agents/sales/crm.py';
+  // The map reads the file as it is now (as a refresh does).
+  const mapReads = (db: any) => {
+    for (const row of db.all('SELECT workflow_id FROM files WHERE path = ?', rel) as { workflow_id: string }[])
+      db.setFileHash(row.workflow_id, rel, digestOf(ctx.root, rel));
+  };
+  try {
+    const db = openStageDb(dbPath(ctx.root));
+    touch(ctx.root, rel);
+    await watcher.changed([rel], { at: 1000 });
+    assert.equal(trustSummary(db).files[rel], 1000, 'the map is behind');
+    // Changed again while no local agent watched; then the map caught up.
+    touch(ctx.root, rel);
+    mapReads(db);
+    assert.equal(trustSummary(db).files[rel], 1000, 'the old record still says behind (the bug)');
+    const rev = db.rev();
+    const heard = changes.length;
+    await watcher.catchUp();
+    assert.equal(trustSummary(db).files[rel], undefined, 'caught up: not behind any more');
+    assert.equal(watcher.db.touched(rel)?.at, 1000, 'when it changed is kept (drafts use it)');
+    assert.ok(db.rev() > rev && changes.length > heard, 'open maps hear about it');
+    // The same through a save the watcher hears after the map has read it.
+    touch(ctx.root, rel);
+    await watcher.changed([rel], { at: 2000 });
+    assert.equal(trustSummary(db).files[rel], 2000);
+    touch(ctx.root, rel);
+    mapReads(db);
+    const heard2 = await watcher.changed([rel], { at: 3000 });
+    assert.deepEqual(heard2.touched, [], 'nothing new to stamp: the map has it');
+    assert.equal(trustSummary(db).files[rel], undefined);
+    // A file the map has not read yet stays behind.
+    touch(ctx.root, rel);
+    await watcher.catchUp();
+    assert.ok(trustSummary(db).files[rel], 'not read by the map: still behind (stamped by the catch-up)');
   } finally {
     watcher.stop();
     ctx.cleanup();

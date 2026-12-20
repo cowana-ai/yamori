@@ -1952,24 +1952,29 @@ test('W2: with reduced motion there is no pulse, slide or fade: the static marks
   } finally { ctx.done(); }
 });
 
-test('W3: trust on the map: fresh, mixed and stale in words, only while the watcher is on', async () => {
-  const at = new Date(2026, 10, 30, 14, 5).getTime();
-  const ctx = mount({ layered: true, bins: true, mapped: true, repo: 'nanoGPT', watcher: { mode: 'lite' }, trust: { files: { 'crm.py': at }, stages: { 'sales|load': { trust: 'stale', changedAt: at } }, parts: { sales: { trust: 'stale', changedAt: at }, mail: { trust: 'fresh' } }, system: 'mixed' } });
+test('W3: trust on the map: "code changed" and when, only where the map is behind the code, only while the watcher is on', async () => {
+  const today = new Date(); today.setHours(14, 5, 0, 0);
+  const at = today.getTime(), old = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 9, 9, 41).getTime();
+  const ctx = mount({ layered: true, bins: true, mapped: true, repo: 'nanoGPT', watcher: { mode: 'lite' }, trust: { files: { 'crm.py': at }, stages: { 'sales|load': { trust: 'stale', changedAt: at }, 'mail|send': { trust: 'fresh' }, 'mail|draft': { trust: 'mixed', changedAt: old } }, parts: { sales: { trust: 'stale', changedAt: at }, mail: { trust: 'mixed', changedAt: old }, shop: { trust: 'fresh' } }, system: 'mixed' } });
   try {
-    ctx.view.receive({ type: 'map/parts', req: 0, rev: 1, parts: [{ id: 'sales', name: 'Sales', stages: [{ id: 'load', name: 'Load' }] }, { id: 'mail', name: 'Mail', stages: [] }], links: [], codeLinks: [], shared: [] });
+    ctx.view.receive({ type: 'map/parts', req: 0, rev: 1, parts: [{ id: 'sales', name: 'Sales', stages: [{ id: 'load', name: 'Load' }] }, { id: 'mail', name: 'Mail', stages: [{ id: 'send', name: 'Send' }, { id: 'draft', name: 'Draft' }] }, { id: 'shop', name: 'Shop', stages: [] }], links: [], codeLinks: [], shared: [] });
     await sleep(10);
-    const sales = agentBin(ctx, 'job:sales'), mail = agentBin(ctx, 'job:mail');
-    assert.match(text(sales), /stale · changed 14:05/);
+    const sales = agentBin(ctx, 'job:sales'), mail = agentBin(ctx, 'job:mail'), shop = agentBin(ctx, 'job:shop');
+    assert.match(text(sales), /code changed 14:05/, 'today: the time');
     assert.ok(sales.className.includes('stale'), 'dashed, not colour alone');
-    assert.match(text(mail), /fresh/);
-    assert.ok(!mail.className.includes('stale'));
-    assert.match(sales.attributes['aria-label'], /stale/);
+    const day = new Date(old);
+    assert.match(text(mail), new RegExp('code changed ' + day.getDate() + ' ' + ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][day.getMonth()]), 'an older change: its day, never a bare time');
+    assert.match(mail.querySelector('.bn-trust').attributes.title, /The code of 1 of its stages changed after the map last read it, last on .* at 09:41\./);
+    assert.doesNotMatch(text(mail) + text(sales) + text(shop), /fresh|mixed|stale/i, 'no internal words');
+    assert.doesNotMatch(text(shop), /code changed/, 'nothing while the map matches the code');
+    assert.match(sales.attributes['aria-label'], /code changed since the map read it/);
+    assert.doesNotMatch(shop.attributes['aria-label'], /code changed/);
   } finally { ctx.done(); }
   const off = mount({ layered: true, bins: true, mapped: true, repo: 'nanoGPT' });
   try {
     off.view.receive({ type: 'map/parts', req: 0, rev: 1, parts: [{ id: 'sales', name: 'Sales', stages: [] }], links: [], codeLinks: [], shared: [] });
     await sleep(10);
-    assert.doesNotMatch(text(agentBin(off, 'job:sales')), /fresh|stale|mixed/, 'nothing new with the watcher off');
+    assert.doesNotMatch(text(agentBin(off, 'job:sales')), /fresh|stale|mixed|code changed/, 'nothing new with the watcher off');
   } finally { off.done(); }
 });
 

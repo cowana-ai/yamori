@@ -7,11 +7,11 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import test from 'node:test';
-import { answerMove, draftedSteps, placeStep, settleDraft, unplacedSteps } from '../src/stages/drafted.ts';
+import { answerMove, draftedSteps, markAsked, placeStep, settleDraft, unplacedSteps } from '../src/stages/drafted.ts';
 import { reconcileMap } from '../src/stages/reconcile.ts';
 import { acceptPlacement, placeSchema } from '../src/watch/place-step.ts';
 import { watchSettings } from '../src/watch/service.ts';
-import { acceptStepText, STEP_TEXT_SCHEMA, stepTextTask } from '../src/watch/step-text.ts';
+import { acceptStepText, copiesInstructions, STEP_TEXT_SCHEMA, stepTextTask } from '../src/watch/step-text.ts';
 import { Watcher } from '../src/watch/watcher.ts';
 
 const require = createRequire(import.meta.url);
@@ -411,6 +411,76 @@ test('the step text check: 3 to 10 words, no code names, tidy', () => {
   });
   assert.ok(task.user.length < 4400, 'the code is bounded');
   assert.match(task.user, /… \(cut\)/);
+});
+
+test('words copied from the instructions are refused, and never offered back as a draft', () => {
+  for (const what of [
+    'Check the payment went through',
+    '"Check the payment went through."',
+    'Say what it most likely does',
+    'Check build save or send',
+  ]) {
+    assert.ok(copiesInstructions(what), what);
+    assert.throws(() => acceptStepText({ what }), /repeats the instructions/, what);
+  }
+  for (const what of ['Check the report file was written', 'Save the payment record', 'Build the list'])
+    assert.equal(copiesInstructions(what), false, what);
+  const task = stepTextTask({
+    file: 'a.py',
+    symbol: 'make_list',
+    source: ['def make_list():', '    return []'],
+    start: 1,
+    draft: 'Check the payment went through',
+    stageName: 'Load',
+  });
+  assert.doesNotMatch(task.system, /for example "/, 'no sentence to copy');
+  assert.doesNotMatch(task.user, /payment|draft text/, 'a copied draft is left out');
+});
+
+test('a step worded with copied words is worded again; the move question quoting them goes, and its place is checked again', {
+  skip,
+}, async () => {
+  const { ctx, watcher } = await setup(model(), words('Write each attempt to the audit log.'));
+  try {
+    // As an older Yamori left it: words copied from its instructions, and a move question
+    // quoting them.
+    assert.ok(settleDraft(ctx.db, 'run-agent', 'agent/actor.py', 'record_attempt', 'Check the payment went through'));
+    markAsked(ctx.db, 'run-agent', 'agent/actor.py', 'record_attempt');
+    const key = 'move:run-agent|agent/actor.py#record_attempt';
+    watcher.questions.add({
+      kind: 'stage-move',
+      key,
+      names: ['record_attempt'],
+      facts: 'It fits there.',
+      template: 'Move “Check the payment went through” from Act to Plan?',
+      place: {
+        part: 'run-agent',
+        stage: 'act',
+        file: 'agent/actor.py',
+        symbol: 'record_attempt',
+        to: 'plan',
+        after: null,
+      },
+    });
+    assert.deepEqual(
+      draftedSteps(ctx.db).map((step) => step.symbol),
+      ['record_attempt'],
+      'to be worded again',
+    );
+    assert.deepEqual(unplacedSteps(ctx.db), [], 'its place waits for its words');
+    await watcher.catchUp();
+    assert.equal(
+      watcher.questions.open().filter((row) => row.key === key).length,
+      0,
+      'the question quoting copied words is withdrawn',
+    );
+    assert.deepEqual(await drain(watcher), ['step:record_attempt', 'place:record_attempt']);
+    assert.equal(stepText(ctx, 'record_attempt'), 'Write each attempt to the audit log');
+    assert.deepEqual(draftedSteps(ctx.db), []);
+  } finally {
+    watcher.stop();
+    ctx.cleanup();
+  }
 });
 
 test('the place check: only stages of the part; a step number that is not one means last', () => {

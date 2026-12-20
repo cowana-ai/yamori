@@ -152,10 +152,16 @@ To try it now: open a function and run **Yamori: Draft This Function Locally**.
 ## Trust on the map
 
 With the watcher on, every save and commit marks the bins whose code changed, at once
-and with no model: the stages using a changed file are stale (a pinned stage never is),
-and each job, stage and step says **fresh**, **mixed** or **stale** in words, with when
-its code last changed. Sibling jobs that do not use the file stay fresh. This is lite
-mode's main use.
+and with no model: the stages using a changed file are stale (a pinned stage never is).
+A job, stage or step whose code changed after the map last read it says **code changed**
+and when: the time today, "yesterday" and the time, or the day before that. Hover a job's
+line to see how many of its stages changed. Boxes whose code the map has read show
+nothing, and sibling jobs that don't use the file stay unmarked. This is lite mode's
+main use.
+
+The mark goes as soon as the map has read that version of the file, even when the file
+changed again while no local agent was watching (after a pull, say). Each time the local
+agent starts, it clears marks for files the map has already caught up with.
 
 When idle (power allows it, machine free, a model set up), the local agent may update a stale
 stage note, or leave it stale. It only looks at a note when a step's own function changed
@@ -174,6 +180,12 @@ with a Claude or Codex card (current or not) is never drafted.
 A local draft is gist level, a one-line purpose and a few steps linked to their lines,
 and it is labelled **drafted locally** on the map where Claude's card would be. Step
 links outside the function are dropped, never invented.
+
+Steps that join the map without a model call (when a stage grows) first show their
+docstring or their name in words. The local agent then words each one in 3 to 10 everyday
+words and checks which stage it belongs in, which you answer in **Yamori asks**. Words that
+repeat the agent's own instructions are refused. A step that an older Yamori named that way
+is worded again, and a move question quoting those words is withdrawn until it is.
 
 When a drafted function's code changes, its draft is marked stale and drafted again;
 **Ask your agent to improve** has your main agent (Claude Code, Codex or Cursor, the

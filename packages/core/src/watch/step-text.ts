@@ -38,6 +38,31 @@ const tidy = (text: string) =>
     .replace(/[.;:,]+$/, '')
     .trim();
 const count = (text: string) => text.split(' ').filter(Boolean).length;
+
+// The rules the model gets, word for word (the parts with no names in them).
+export const STEP_TEXT_RULES = [
+  'Write for someone who does not read code: no function, variable or file names, no jargon.',
+  'One short phrase with no commas, starting with a verb such as check, build, save or send.',
+  'If unsure, say what it most likely does.',
+];
+// Words a small model copied from these instructions, once, instead of saying what the step
+// does: an example sentence they used to give. Steps that still carry it are worded again.
+const COPIED = ['check the payment went through'];
+const plain = (text: string) =>
+  text
+    .toLowerCase()
+    .replace(/[^a-z0-9 ]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+// Whether words are lifted from the instructions rather than about the step: an old
+// example, or an answer of three or more words found as they are in the rules.
+export function copiesInstructions(text: string): boolean {
+  const said = plain(text);
+  if (!said) return false;
+  if (COPIED.includes(said)) return true;
+  return count(said) >= 3 && STEP_TEXT_RULES.some((rule) => ` ${plain(rule)} `.includes(` ${said} `));
+}
+
 export function acceptStepText(value: unknown): string {
   let text = tidy(String((value as { what?: unknown })?.what ?? ''));
   if (count(text) > 10) {
@@ -48,6 +73,8 @@ export function acceptStepText(value: unknown): string {
   if (words < 3 || words > 10) throw new AttemptFailure('schema', `what should be 3 to 10 words, not ${words}`);
   if (/[`(){}[\]<>=]|\w_\w|\b[a-z][a-z0-9]*[A-Z]/.test(text))
     throw new AttemptFailure('schema', 'what should be everyday words, with no code names');
+  if (copiesInstructions(text))
+    throw new AttemptFailure('schema', 'what repeats the instructions: say what this function does');
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
@@ -59,13 +86,12 @@ export function stepTextTask(context: StepTextContext): AgentTask<string> {
   return {
     system: [
       `Say in 3 to 10 everyday words what ${context.symbol}() does, as one step of "${context.stageName}" on a map of the project.`,
-      'Write for someone who does not read code: no function, variable or file names, no jargon.',
-      'One short phrase, no commas. Start with a verb, for example "Check the payment went through".',
-      'If unsure, say what it most likely does.',
+      ...STEP_TEXT_RULES,
     ].join(' '),
     user: [
       context.callerWhat ? `The step it belongs to: ${context.callerWhat}` : '',
-      `Its draft text (weak, replace it): ${context.draft}`,
+      // A draft that only repeats the instructions would be copied again.
+      copiesInstructions(context.draft) ? '' : `Its draft text (weak, replace it): ${context.draft}`,
       `${context.symbol}() in ${context.file}:\n${code}`,
       'Return JSON: {"what": "…"}',
     ]
