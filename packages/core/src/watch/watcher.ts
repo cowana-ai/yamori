@@ -36,9 +36,12 @@ import { placeTask } from './place-step.ts';
 import { callersOf, callSites, definitionsOf, endOf, functionContext, readLines, startOf } from './prefill.ts';
 import {
   changeContext,
+  changeFacts,
   changeHint,
   type Finding,
   investigateTask,
+  isOldFillIn,
+  type Origin,
   planGap,
   Questions,
   sharedChange,
@@ -174,6 +177,11 @@ export class Watcher {
           template: result.question,
           facts: `${result.reason ?? ''} (${result.evidence.path}:${result.evidence.line})`.trim(),
           place: { ...finding.place, file: result.evidence.path, line: result.evidence.line },
+          // The local model's concern, apart from the change's facts.
+          detail: {
+            ...finding.detail,
+            concern: { question: result.question, reason: result.reason ?? '', evidence: result.evidence },
+          },
         });
         if (id) this.mapChanged();
         return `Found: ${result.question}`;
@@ -583,6 +591,9 @@ export class Watcher {
       .catch((error: Error) => this.log(`local agent: could not catch up (${error.message})`));
     const baselined = caughtUp.then(() => (this.stopped ? undefined : this.baseline())).catch(() => undefined);
     void caughtUp.then(() => (this.stopped ? undefined : this.commitSeen())).catch(() => undefined);
+    void caughtUp
+      .then(() => (this.stopped ? undefined : this.explainOldQuestions()))
+      .catch((error: Error) => this.log(`local agent: could not update older questions (${error.message})`));
     if (options.watch === false) return baselined;
     const factory = options.watcher ?? fsWatcher;
     try {
@@ -813,12 +824,93 @@ export class Watcher {
     // A save may grow the map (reconcile adds drafted steps): look again once things settle.
     if (touched.length) this.wake();
     for (const target of stale.values()) await this.patchStage(target.part, target.stage, files);
-    if (stageDb) for (const rel of files) await this.askAboutChanges(stageDb, rel);
+    if (stageDb) {
+      const origin = await this.originOf(commit);
+      for (const rel of files) await this.askAboutChanges(stageDb, rel, origin);
+    }
     return { touched, stale: [...stale.values()] };
   }
 
+  // Questions an older Yamori asked, before it kept what changed and where it came from.
+  // Its fill-in sentence ("… may not expect. Is that intended?") is no longer asked: gone.
+  // A question in the model's own words gets its facts now, from the newest commit before
+  // it that changed its function's file (git reads only); with none found it stays as is.
+  async explainOldQuestions(): Promise<number> {
+    let changed = 0;
+    for (const row of this.questions.open(100)) {
+      if (row.kind !== 'shared-change' || row.detail) continue;
+      if (isOldFillIn(row.text)) {
+        if (this.questions.withdraw(row.key)) changed++;
+        continue;
+      }
+      const match = /^change:(.+)#([^#:]+):[0-9a-f]+$/.exec(row.key);
+      if (!match) continue;
+      const [, rel = '', symbol = ''] = match;
+      const place = row.place as { file?: string; line?: number };
+      if (!place?.file || !place.line) continue;
+      const sha = (
+        this.db.db
+          .prepare('SELECT sha, files FROM watch_commits WHERE at <= ? ORDER BY at DESC, rowid DESC LIMIT 200')
+          .all(Number(row.at) || Date.now()) as { sha: string; files: string }[]
+      ).find((commit) => {
+        try {
+          return (JSON.parse(commit.files) as string[]).includes(rel);
+        } catch {
+          return false;
+        }
+      })?.sha;
+      if (!sha) continue;
+      const [before, after] = await Promise.all(
+        [`${sha}^:${rel}`, `${sha}:${rel}`].map(async (spec) => {
+          const shown = await git(this.root, ['show', spec], this.children);
+          return shown ? project.sourceView(rel, shown).text : '';
+        }),
+      );
+      this.indexer ||= new project.Indexer();
+      const change = (await symbolChanges(rel, before ?? '', after ?? '', this.indexer)).get(symbol);
+      if (!change) continue;
+      const graph = this.graph();
+      // The model's reason, without the place it was saved with ("… (path:line)").
+      const reason = row.facts.replace(/\s*\([^()]*:\d+\)\s*$/, '').trim();
+      this.questions.setDetail(row.id, {
+        change: changeFacts(
+          `${symbol}()`,
+          rel,
+          change.before,
+          change.after,
+          graph ? callersOf(this.root, graph, rel, symbol, 6) : [],
+        ),
+        origin: await this.originOf(sha),
+        concern: {
+          question: row.text,
+          reason,
+          evidence: { path: place.file, line: place.line },
+        },
+      });
+      changed++;
+    }
+    if (changed) this.mapChanged();
+    return changed;
+  }
+  // Where a change came from: the commit (who made it, its subject, whether it is yours), or
+  // edits not committed yet. Git reads only.
+  private async originOf(commit?: string): Promise<Origin> {
+    if (!commit) return { at: Date.now() };
+    const [log, me] = await Promise.all([
+      git(this.root, ['log', '-1', '--format=%an%x1f%ae%x1f%ct%x1f%s', commit], this.children),
+      git(this.root, ['config', 'user.email'], this.children),
+    ]);
+    const [author = '', email = '', seconds = '', subject = ''] = log.trim().split('\x1f');
+    return {
+      commit,
+      ...(subject ? { subject: subject.slice(0, 140) } : {}),
+      ...(author ? { author } : {}),
+      mine: !!me.trim() && me.trim().toLowerCase() === email.toLowerCase(),
+      at: Number(seconds) * 1000 || Date.now(),
+    };
+  }
   // A changed function that other stages or files depend on: one question each.
-  private async askAboutChanges(db: ReturnType<typeof openStageDb>, rel: string): Promise<void> {
+  private async askAboutChanges(db: ReturnType<typeof openStageDb>, rel: string, origin: Origin = {}): Promise<void> {
     const changes = await this.recentFor(rel);
     if (!changes?.size) return;
     const graph = this.graph();
@@ -855,6 +947,17 @@ export class Watcher {
         const sites = graph ? callSites(this.root, graph, rel, symbol, 6, 2) : [];
         finding.context = changeContext(`${symbol}()`, change?.before ?? '', change?.after ?? '', sites);
         finding.hint = changeHint(change?.before ?? '', change?.after ?? '');
+        // Shown with the question: what changed (read from the code) and where it came from.
+        finding.detail = {
+          change: changeFacts(
+            `${symbol}()`,
+            rel,
+            change?.before ?? '',
+            change?.after ?? '',
+            graph ? callersOf(this.root, graph, rel, symbol, 6) : [],
+          ),
+          origin,
+        };
       }
       this.ask(finding);
     }

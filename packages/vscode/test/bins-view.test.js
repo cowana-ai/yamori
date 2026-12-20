@@ -2055,6 +2055,53 @@ test('questions from the local agent: a stack of at most 3 that flows in word by
   } finally { ctx.done(); }
 });
 
+test('questions about one commit: one card that says whose commit it was, what changed in each function (read from the code), where it is called from, and the local model\'s concern, labelled', async () => {
+  const ctx = await deepMap();
+  try {
+    const base = { layered: true, bins: true, mapped: true, repo: 'demo', rev: 1, watcher: { mode: 'ollama' } };
+    ctx.view.update({ ...base, questions: [] });
+    const origin = { commit: 'abc1234def567', subject: 'Read one shared profile in every stage', author: 'Dana Reyes', mine: true, at: Date.UTC(2026, 11, 19, 11, 30) };
+    const change = (fn, extra = {}) => ({ fn, file: 'model.py', where: 'Job 0 › Stage 1', diff: ['-     profile = read(settings.profile_path)', '+     profile = load_profile()'], callers: [{ file: 'train.py', name: 'fit', where: 'Job 0 › Stage 2' }], ...extra });
+    const q = (id, fn, extra) => ({ id, kind: 'shared-change', text: 'Does fit() still get a profile when ' + fn + ' cannot find one?', place: { part: 'j0', stage: 'j0s1', file: 'train.py', line: 12 }, phrased: false,
+      detail: { origin, change: change(fn, extra), concern: { question: 'Does fit() still get a profile when ' + fn + ' cannot find one?', reason: fn + ' now stops with an error when the profile is missing; fit() used to go on without one.', evidence: { path: 'train.py', line: 12 }, where: 'Job 0 › Stage 2' } } });
+    const other = { id: 9, kind: 'shared-change', text: 'Does evaluate() still accept the score?', place: { part: 'j0' }, phrased: false,
+      detail: { origin: { at: Date.UTC(2026, 11, 19, 12, 0) }, change: change('score()', { returns: { before: ['return s'], after: ['return s, n'] } }), concern: { question: 'Does evaluate() still accept the score?', reason: 'score() now returns two values; evaluate() reads one.', evidence: { path: 'eval.py', line: 4 } } } };
+    ctx.view.update({ ...base, questions: [q(3, 'context()', { uses: { came: ['load_profile', 'ProfileError'], gone: ['settings.profile_path'] }, raises: { before: ['raise A'], after: ['raise B'] } }), q(2, 'brief()', { takes: { gone: ['path'], came: [] } }), other] });
+    const box = ctx.root.querySelector('.bn-asks');
+    const cards = box.querySelectorAll('.bn-ask');
+    assert.equal(cards.length, 2, 'one card for the commit, one for your edits');
+    const [commit, edits] = cards;
+    assert.ok(commit.className.includes('bn-ask-group'));
+    assert.match(text(commit.querySelector('.bn-ask-from')), /^⎇Your commit abc1234 · /);
+    assert.equal(text(commit.querySelector('.bn-ask-title')), 'Read one shared profile in every stage');
+    const items = commit.querySelectorAll('.bn-ask-item');
+    assert.equal(items.length, 2);
+    assert.equal(text(items[0].querySelector('.bn-ask-fn')), 'context()Job 0 › Stage 1');
+    assert.deepEqual(items[0].querySelectorAll('li').map(text), ['The errors it raises changed', 'Now uses load_profile, ProfileError', 'No longer uses settings.profile_path']);
+    assert.deepEqual(items[1].querySelectorAll('li').map(text), ['No longer takes path']);
+    assert.equal(text(items[0].querySelector('.bn-ask-callers')), 'Called from fit() Job 0 › Stage 2');
+    const concern = items[0].querySelector('.bn-ask-concern');
+    assert.match(text(concern), /^The local model checked it and asksDoes fit\(\) still get a profile when context\(\) cannot find one\?Its reason: context\(\) now stops with an error when the profile is missing; fit\(\) used to go on without one\.train\.py:12 · Job 0 › Stage 2$/);
+    assert.ok(commit.className.includes('flowing') && concern.querySelectorAll('.bn-w').length > 5, 'the question flows in');
+    assert.match(text(items[0].querySelector('.bn-ask-diff').querySelector('pre')), /- {5}profile = read\(settings\.profile_path\)\n\+ {5}profile = load_profile\(\)/);
+    assert.match(text(edits.querySelector('.bn-ask-from')), /^✎Your edits, not committed yet/);
+    assert.deepEqual(edits.querySelectorAll('li').map(text), ['What it returns changed']);
+    assert.ok(!text(box).includes('may not expect') && !text(box).includes('Is that intended'), 'no template sentence');
+    // The commit's card answers for all of its questions; Ask my agent is per function.
+    const acts = commit.querySelector('.bn-ask-acts').querySelectorAll('button');
+    assert.deepEqual(acts.map(text), ['Looks right', 'Dismiss']);
+    ctx.shell().dispatch('click', { target: items[1].querySelector('.bn-ask-agent') });
+    assert.deepEqual(ctx.posts.at(-1), { type: 'watchQuestion', id: 2, action: 'ask' });
+    ctx.view.update({ ...base, questions: [q(3, 'context()', {}), other] });
+    ctx.shell().dispatch('click', { target: ctx.root.querySelector('.bn-asks').querySelectorAll('.bn-ask')[0].querySelector('.bn-ask-acts').querySelectorAll('button')[0] });
+    assert.deepEqual(ctx.posts.at(-1), { type: 'watchQuestion', id: 3, action: 'yes' });
+    // A function's name takes you to it on the map.
+    ctx.shell().dispatch('click', { target: ctx.root.querySelector('.bn-asks').querySelectorAll('.bn-ask-fn').at(-1) });
+    await sleep(80);
+    assert.deepEqual(ctx.probe().path, ['job:j0'], 'to its place');
+  } finally { ctx.done(); }
+});
+
 test('a suggested stage move: the reason under it, Move it / Keep it here, no Ask my agent', async () => {
   const ctx = await deepMap();
   try {

@@ -4,13 +4,22 @@
 // likely problem that cites a real line is asked. Lite asks nothing. At most 3 open,
 // deduped, dismissed kinds go quiet.
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { describeChange } from '../src/watch/diff.ts';
-import { acceptQuestion, acceptVerdict, changeContext, Questions, sharedChange } from '../src/watch/questions.ts';
+import {
+  acceptQuestion,
+  acceptVerdict,
+  changeContext,
+  changeFacts,
+  changeWords,
+  Questions,
+  sharedChange,
+} from '../src/watch/questions.ts';
 import { watchSettings } from '../src/watch/service.ts';
 import { WatchStore } from '../src/watch/store.ts';
 import { Watcher } from '../src/watch/watcher.ts';
@@ -107,6 +116,21 @@ test('a change the check finds a problem with is asked, citing the line; the che
     assert.equal(question?.text, 'act() now skips empty steps. Does run_agent() pass empty steps to act()?');
     assert.deepEqual(question?.place, { part: 'run-agent', stage: 'act', file: 'main.py', line: 8 });
     assert.match(question?.facts ?? '', /skips empty steps\. \(main\.py:8\)/);
+    // Shown with it: what changed (read from the code), where it came from, the model's concern apart.
+    const detail = question?.detail;
+    assert.equal(detail?.change?.fn, 'act()');
+    assert.equal(detail?.change?.file, 'agent/actor.py');
+    assert.ok(detail?.change?.returns, 'what it returns changed');
+    assert.ok(detail?.change?.diff.some((line) => line.startsWith('+ ')));
+    assert.ok(detail?.change?.callers.some((caller) => caller.startsWith('main.py#')));
+    assert.equal(detail?.origin?.commit, undefined, 'a save: edits not committed yet');
+    assert.ok(detail?.origin?.at);
+    assert.deepEqual(detail?.concern, {
+      question: question?.text,
+      reason: detail?.concern?.reason,
+      evidence: { path: 'main.py', line: 8 },
+    });
+    assert.match(detail?.concern?.reason ?? '', /skips empty steps/);
     await watcher.changed(['agent/actor.py']);
     await watcher.queue.idle();
     assert.equal(checks.length, 1, 'the same change is checked once');
@@ -273,39 +297,196 @@ test('a comment-only change is not checked at all', { skip }, async () => {
   }
 });
 
-test('a real problem with a long question is asked with a short one from what Yamori read, at the line', () => {
+test("a problem is asked in the model's own words only: too long or with no reason, it is not asked (no template in its place)", () => {
   const read = (file: string, line: number) =>
     file === 'sample.py' && line === 87 ? 'y = model.generate(x, top_k=top_k)' : undefined;
   const long = `In the new version of generate(), the parameter top_k is replaced with k. ${'Does the caller still pass it the old way and should it be updated? '.repeat(2)}`;
-  const result = acceptVerdict(
-    {
-      verdict: 'problem',
-      question: long,
-      reason: 'sample.py passes top_k, which generate() no longer takes.',
-      evidence: { path: 'sample.py', line: 87 },
-    },
-    { names: ['generate()'], hint: { gone: ['top_k'], returns: false } },
-    read,
+  const finding = { names: ['generate()'], hint: { gone: ['top_k'], returns: false } };
+  const answer = (question: string, reason: string) =>
+    acceptVerdict({ verdict: 'problem', question, reason, evidence: { path: 'sample.py', line: 87 } }, finding, read);
+  assert.deepEqual(answer(long, 'sample.py passes top_k, which generate() no longer takes.'), { verdict: 'unsure' });
+  assert.deepEqual(
+    answer('Should sample.py stop passing top_k to generate()?', 'top_k'),
+    { verdict: 'unsure' },
+    'no reason',
   );
-  assert.equal(result.verdict, 'problem');
+  const asked = answer(
+    'Should sample.py stop passing top_k to generate()?',
+    'sample.py passes top_k, which generate() no longer takes.',
+  );
+  assert.equal(asked.verdict, 'problem');
+  assert.equal(asked.question, 'Should sample.py stop passing top_k to generate()?');
+  assert.equal(asked.reason, 'sample.py passes top_k, which generate() no longer takes.');
+  // A little more room than before for one plain question (up to 36 words).
+  const plain =
+    'Does sample.py still pass top_k to generate() the old way, when generate() now takes k instead and would fail on top_k?';
+  assert.equal(answer(plain, 'sample.py passes top_k, which generate() no longer takes.').question, plain);
+});
+
+test('what changed, as facts from the code: what it takes, returns and raises, and the names it now uses or no longer uses', () => {
+  const before = [
+    'def inputs(topic, settings, label):',
+    '    """Read the inputs: the price list (settings.prices_path) and the plan."""',
+    '    settings = settings.copy()',
+    '    prices = read(settings.prices_path, "price list").strip()',
+    '    if not prices:',
+    '        raise StepError(f"price list is blank: {settings.prices_path}")',
+    '    plan = read(topic / "plan.md", "plan")',
+    '    return Inputs(prices, plan)',
+  ].join('\n');
+  const after = [
+    'def inputs(topic, settings, label, strict=False):',
+    '    """Read the inputs: the shared price list and the plan."""',
+    '    try:',
+    '        prices = load_prices()',
+    '    except PriceError as e:',
+    '        raise StepError(str(e)) from e',
+    '    plan = read(topic / "plan.md", "plan")',
+    '    return Inputs(prices, plan, strict)',
+  ].join('\n');
+  const facts = changeFacts('inputs()', 'steps.py', before, after, [
+    'a.py#run',
+    'b.py#revise',
+    'c.py#x',
+    'd.py#y',
+    'e.py#z',
+  ]);
+  assert.deepEqual(facts.takes, { gone: [], came: ['strict'] });
+  assert.deepEqual(facts.returns, {
+    before: ['return Inputs(prices, plan)'],
+    after: ['return Inputs(prices, plan, strict)'],
+  });
+  assert.deepEqual(facts.raises, {
+    before: ['raise StepError(f"price list is blank: {settings.prices_path}")'],
+    after: ['raise StepError(str(e)) from e'],
+  });
+  assert.deepEqual(
+    facts.uses,
+    { gone: ['settings.prices_path'], came: ['load_prices', 'PriceError'] },
+    "an input's setting counts; words in strings, locals and builtins do not",
+  );
+  assert.equal(facts.callers.length, 4);
+  assert.ok(facts.diff.every((line) => /^[-+] /.test(line)) && facts.diff.length <= 14);
   assert.equal(
-    result.question,
-    'generate() no longer takes top_k, but sample.py line 87 still passes it. Should that call change too?',
+    changeWords(facts),
+    'now takes strict; what it returns changed; the errors it raises changed; now uses load_prices, PriceError; no longer uses settings.prices_path',
   );
-  const returns = acceptVerdict(
-    {
-      verdict: 'problem',
-      question: long,
-      reason: 'sample.py prints all of y.',
-      evidence: { path: 'sample.py', line: 87 },
-    },
-    { names: ['generate()'], hint: { gone: [], returns: true } },
-    read,
-  );
+  // A method called on an input is not a fact; an attribute read from it is.
   assert.equal(
-    returns.question,
-    'generate() now returns something different, and sample.py line 87 uses it. Is that intended?',
+    changeFacts('f()', 'x.py', 'def f(name):\n    return name.lower()', 'def f(name):\n    return name.upper()').uses,
+    undefined,
   );
+  assert.equal(changeWords(undefined), '');
+});
+
+test('a question keeps its facts, origin and concern; an older store gets the column', { skip }, () => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'yamori-ask-detail-')));
+  const store = new WatchStore(root);
+  try {
+    // An older store: the table without the detail column.
+    store.db.exec('DROP TABLE IF EXISTS watch_questions');
+    store.db.exec(
+      'CREATE TABLE watch_questions (id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, key TEXT NOT NULL, text TEXT NOT NULL, facts TEXT NOT NULL, place TEXT NOT NULL, status TEXT NOT NULL, phrased INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL)',
+    );
+    store.db
+      .prepare(
+        "INSERT INTO watch_questions (kind, key, text, facts, place, status, phrased, at) VALUES ('shared-change', 'old', 'An old question?', '', '{}', 'open', 0, 1)",
+      )
+      .run();
+    const questions = new Questions(store.db);
+    assert.equal(questions.open()[0]?.detail, undefined, 'an old question has no detail');
+    const detail = {
+      change: changeFacts('plan()', 'plan.py', 'def plan(a):\n    return a', 'def plan(a, b):\n    return a + b', [
+        'run.py#go',
+      ]),
+      origin: { commit: 'abc1234def', subject: 'Plan in two passes', author: 'Dana Reyes', mine: false, at: 5 },
+      concern: {
+        question: 'Does go() pass b to plan()?',
+        reason: 'go() calls plan(a) without b, which plan() now needs.',
+        evidence: { path: 'run.py', line: 3 },
+      },
+    };
+    const id = questions.add({
+      kind: 'shared-change',
+      key: 'k1',
+      names: ['plan()'],
+      facts: 'f',
+      template: 'Does go() pass b to plan()?',
+      place: { file: 'run.py', line: 3 },
+      detail,
+    }) as number;
+    assert.deepEqual(questions.get(id)?.detail, detail);
+  } finally {
+    store.close();
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("questions an older Yamori asked: its fill-in sentence is withdrawn; one in the model's words gets its facts from the commit", {
+  skip,
+}, async () => {
+  const { ctx, watcher } = await setup(lite);
+  const run = (...args: string[]) => execFileSync('git', args, { cwd: ctx.root, encoding: 'utf8' }).trim();
+  try {
+    fs.rmSync(path.join(ctx.root, '.git'), { recursive: true, force: true });
+    run('init', '-q');
+    run('config', 'user.email', 'me@example.com');
+    run('config', 'user.name', 'Me');
+    run('add', '-A');
+    run('commit', '-q', '-m', 'Start');
+    editAct(ctx.root);
+    run('commit', '-q', '-am', 'Skip empty steps');
+    const sha = run('rev-parse', 'HEAD');
+    watcher.db.recordCommit(sha, ['agent/actor.py'], 1000);
+    const place = { part: 'run-agent', stage: 'act', file: 'main.py', line: 8 };
+    // As an older Yamori kept them: no facts, no origin.
+    watcher.questions.add(
+      {
+        kind: 'shared-change',
+        key: 'change:agent/actor.py#act:aaaaaaaaaaaa',
+        names: ['act()'],
+        facts: 'act() now skips empty steps. (main.py:8)',
+        template: 'Does run_agent() pass empty steps to act()?',
+        place,
+      },
+      2000,
+    );
+    watcher.questions.add(
+      {
+        kind: 'shared-change',
+        key: 'change:agent/actor.py#act:bbbbbbbbbbbb',
+        names: ['act()'],
+        facts: 'It may break. (main.py:8)',
+        template: 'act() changed in a way main.py line 8 may not expect. Is that intended?',
+        place,
+      },
+      2000,
+    );
+    assert.equal(await watcher.explainOldQuestions(), 2);
+    const open = watcher.questions.open();
+    assert.deepEqual(
+      open.map((row) => row.text),
+      ['Does run_agent() pass empty steps to act()?'],
+      'the fill-in sentence is gone',
+    );
+    const detail = open[0]?.detail;
+    assert.equal(detail?.change?.fn, 'act()');
+    assert.ok(detail?.change?.returns, 'what it returns changed');
+    assert.ok(detail?.change?.diff.some((line) => line.startsWith('+ ') && line.includes('if step')));
+    assert.ok(detail?.change?.callers.some((caller) => caller.startsWith('main.py#')));
+    assert.equal(detail?.origin?.commit, sha);
+    assert.equal(detail?.origin?.subject, 'Skip empty steps');
+    assert.equal(detail?.origin?.mine, true);
+    assert.deepEqual(detail?.concern, {
+      question: 'Does run_agent() pass empty steps to act()?',
+      reason: 'act() now skips empty steps.',
+      evidence: { path: 'main.py', line: 8 },
+    });
+    assert.equal(await watcher.explainOldQuestions(), 0, 'once');
+  } finally {
+    watcher.stop();
+    ctx.cleanup();
+  }
 });
 
 test('at most 3 open; dismissed questions stay away a week; a kind dismissed twice goes quiet', { skip }, () => {

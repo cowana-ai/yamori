@@ -1,0 +1,6 @@
+---
+"yamori": patch
+"yamori-vscode": patch
+---
+
+**Yamori asks says what changed and where it came from.** A question about a changed function used to show one sentence and a file path ("load() changed in a way run.py line 52 may not expect. Is that intended?"), with the change, its commit and the model's reason left out. Each card is now about one commit, or your edits not committed yet, and says whose it is, when and its subject. Under it, each changed function shows what changed in its code, read with no model: what it takes, whether its returns or the errors it raises changed, and the names it now uses or no longer uses ("No longer uses `settings.cache_path`"), with the changed lines one click away. It also shows where the function is called from by part and stage, then the local model's question, labelled as the model's, with its reason and the line it points at. A question too long for one sentence or with no reason is no longer replaced by a fill-in sentence: it isn't asked. **Looks right** and **Dismiss** clear a card's questions; **Ask my agent** sends one question with what changed. The questions sit in one solid panel instead of overlapping cards. Questions already open from an older Yamori are brought up to date when the local agent starts: the fill-in ones are withdrawn, and the others get what changed and their commit from git.

@@ -1063,7 +1063,7 @@ body.vscode-high-contrast .st-bins .bn-bin.sibling { opacity: .5; }
 /* Questions from the local agent (it watches changes, stale notes and the plan): a small
    stack of at most three, newest on top, flowing in word by word. Click a question to fly to its place. Quiet when
    there are none; still with reduced motion. */
-.st-bins .bn-asks { position: absolute; top: 8px; right: 14px; z-index: 7; width: min(360px, calc(100% - 28px)); display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
+.st-bins .bn-asks { position: absolute; top: 8px; right: 14px; z-index: 7; width: min(420px, calc(100% - 28px)); max-height: calc(100% - 16px); overflow: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 10px; padding: 12px; border-radius: 12px; border: 1px solid var(--bn-border); background: var(--bn-surface); box-shadow: 0 10px 30px rgba(0, 0, 0, .28); }
 .st-bins .bn-asks[hidden] { display: none; }
 /* Folded, the questions live in a pill in the top bar, off the map; a new one drops down
    for a few seconds, then folds back. Click the pill (or the map, or Escape) to fold. */
@@ -1083,6 +1083,34 @@ body.vscode-high-contrast .st-bins .bn-bin.sibling { opacity: .5; }
 .st-bins .bn-ask.new { animation: bn-ask-in 560ms cubic-bezier(.2, .8, .2, 1) both; }
 .st-bins .bn-ask.leaving { animation: bn-ask-out 340ms cubic-bezier(.4, 0, .6, 1) both; }
 .st-bins .bn-ask-where { font-size: 11px; color: var(--bn-muted); }
+.st-bins .bn-asks .bn-ask { box-shadow: none; }
+.st-bins .bn-ask-group { gap: 10px; }
+.st-bins .bn-ask-from { display: flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 600; color: var(--accent); }
+.st-bins .bn-ask-from i { font-style: normal; }
+.st-bins .bn-ask-title { font-size: 13.5px; font-weight: 600; line-height: 1.35; color: var(--bn-ink); margin-top: -4px; }
+.st-bins .bn-ask-item { display: flex; flex-direction: column; gap: 6px; padding-top: 10px; border-top: 1px solid var(--bn-hair); }
+.st-bins .bn-ask-fn { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; background: none; border: 0; padding: 0; font: inherit; text-align: left; cursor: pointer; color: var(--bn-ink); }
+.st-bins .bn-ask-fn code { font-size: 12.5px; font-weight: 600; }
+.st-bins .bn-ask-fn:hover code { color: var(--accent); }
+.st-bins .bn-ask-in { font-size: 11px; color: var(--bn-muted); }
+.st-bins .bn-ask-facts { margin: 0; padding-left: 16px; display: flex; flex-direction: column; gap: 2px; font-size: 12px; line-height: 1.45; color: var(--bn-ink); }
+.st-bins .bn-ask-facts code, .st-bins .bn-ask-callers code { font-size: 11.5px; padding: 0 3px; border-radius: 3px; background: var(--bn-surface-2); }
+.st-bins .bn-ask-facts-none, .st-bins .bn-ask-callers { margin: 0; font-size: 11.5px; line-height: 1.5; color: var(--bn-muted); }
+.st-bins .bn-ask-concern { display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; border-radius: 8px; border-left: 2px solid color-mix(in oklch, var(--accent) 60%, transparent); background: color-mix(in oklch, var(--accent) 6%, transparent); }
+.st-bins .bn-ask-label { font-size: 10.5px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--bn-muted); }
+.st-bins .bn-ask-q { margin: 0; font-size: 13px; line-height: 1.45; color: var(--bn-ink); }
+.st-bins .bn-ask-why { margin: 0; font-size: 11.5px; line-height: 1.45; color: var(--bn-muted); }
+.st-bins .bn-ask-at { align-self: flex-start; max-width: 100%; text-align: left; justify-content: flex-start; white-space: normal; }
+.st-bins .bn-ask-tail { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.st-bins .bn-ask-diff[open] { flex-basis: 100%; order: 2; }
+.st-bins .bn-ask-diff { min-width: 0; flex: 1; font-size: 11.5px; }
+.st-bins .bn-ask-diff summary { cursor: pointer; color: var(--bn-link); }
+.st-bins .bn-ask-diff pre { margin: 6px 0 0; padding: 8px; border-radius: 6px; background: var(--bn-surface-2); font-size: 11px; line-height: 1.45; white-space: pre-wrap; word-break: break-word; max-height: 220px; overflow: auto; }
+.st-bins .bn-ask-diff .add { color: var(--bn-changed); }
+.st-bins .bn-ask-diff .del { color: var(--bn-danger); }
+.st-bins .bn-ask-agent { flex: none; margin-left: auto; background: none; border: 1px solid color-mix(in oklch, var(--accent) 35%, var(--bn-border)); border-radius: 999px; padding: 3px 10px; font: inherit; font-size: 11.5px; color: var(--bn-ink); cursor: pointer; }
+.st-bins .bn-ask-agent:hover { background: color-mix(in oklch, var(--accent) 16%, transparent); }
+.st-bins .bn-ask-group .bn-ask-acts { max-height: none; opacity: 1; margin-top: 2px; }
 .st-bins .bn-ask-acts { display: flex; gap: 6px; margin-top: 4px; max-height: 0; opacity: 0; overflow: hidden; transition: max-height .25s ease-out, opacity .2s ease-out; }
 .st-bins .bn-ask:hover .bn-ask-acts, .st-bins .bn-ask:focus-within .bn-ask-acts { max-height: 40px; opacity: 1; }
 .st-bins .bn-ask-acts button { background: none; border: 1px solid color-mix(in oklch, var(--accent) 35%, var(--bn-border)); border-radius: 999px; padding: 3px 10px; font: inherit; font-size: 11.5px; color: var(--bn-ink); cursor: pointer; }
@@ -5287,6 +5315,7 @@ function createBinsView(env) {
       else if (what === 'askGo') void goAsk(Number(target.dataset.id));
       else if (what === 'asksToggle') setAsksOpen(!asks.open);
       else if (what === 'question') settleAsk(Number(target.dataset.id), target.dataset.action, target.closest?.('.bn-ask'));
+      else if (what === 'questions') settleAsks(String(target.dataset.ids || '').split(',').map(Number).filter(Boolean), target.dataset.action, target.closest?.('.bn-ask'));
       else if (what === 'agentEarlier') { agent.earlierOpen = !agent.earlierOpen; if (agent.now) agentStrip.replaceChildren(...agentStripEl(agent.now)); }
       else if (what === 'suggestions') { closeMenu(); showSuggestions(); }
       else if (what === 'predictionClose') { endPrediction(); search.focus?.({ preventScroll: true }); }
@@ -5498,6 +5527,9 @@ function createBinsView(env) {
   }
   // Plan cards remember which are open (across redraws); a picked file opens its own.
   el.addEventListener('toggle', event => {
+    // A question's "Show the change" stays open across redraws.
+    const diff = event.target?.dataset?.askdiff;
+    if (diff) { if (event.target.open) asks.diffs.add(Number(diff)); else asks.diffs.delete(Number(diff)); return; }
     const rule = event.target?.dataset?.logicrule;
     if (rule) {
       ui.logicExpanded ||= new Set();
@@ -5795,11 +5827,64 @@ function createBinsView(env) {
   // The local agent asks only after checking a change and finding a likely problem. Each
   // question flows in word by word when it is new; the oldest drifts back. Click to fly to its place; Yes / Ask my agent /
   // Dismiss on hover or focus.
-  const asks = { shown: new Map(), leaving: new Set(), open: false, timer: undefined, primed: false };
+  const asks = { shown: new Map(), leaving: new Set(), open: false, timer: undefined, primed: false, diffs: new Set() };
   const askWhere = place => {
     const part = partOf(place?.part), stage = place?.stage ? (data.sys[place.part]?.stages || []).find(item => item.id === place.stage)?.name : undefined;
     return [part?.name, stage, place?.file ? place.file.split('/').pop() + (place.line ? ':' + place.line : '') : undefined].filter(Boolean).join(' · ');
   };
+  // A question about a change, as facts first: one card per commit (or for edits not
+  // committed yet), each changed function with what changed in its code (read without AI),
+  // where it is called from, and then the local model's concern, labelled as the model's.
+  const askOrigin = question => question.detail?.origin?.commit || (question.detail?.change ? 'edits' : 'q' + question.id);
+  const askWhen = at => { const date = new Date(Number(at)); return Number.isFinite(date.getTime()) && at ? date.toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : ''; };
+  function askFrom(origin) {
+    if (!origin?.commit) return ['Your edits, not committed yet', askWhen(origin?.at)].filter(Boolean).join(' · ');
+    const sha = String(origin.commit).slice(0, 7);
+    return [(origin.mine ? 'Your commit ' : 'Commit ') + sha + (!origin.mine && origin.author ? ' by ' + origin.author : ''), askWhen(origin.at)].filter(Boolean).join(' · ');
+  }
+  const names = list => list.flatMap((name, index) => [index ? ', ' : '', h('code', {}, name)]);
+  function askFacts(change) {
+    if (!change) return [];
+    return [
+      change.takes?.gone?.length ? ['No longer takes ', ...names(change.takes.gone)] : undefined,
+      change.takes?.came?.length ? ['Now takes ', ...names(change.takes.came)] : undefined,
+      change.returns ? ['What it returns changed'] : undefined,
+      change.raises ? ['The errors it raises changed'] : undefined,
+      change.uses?.came?.length ? ['Now uses ', ...names(change.uses.came)] : undefined,
+      change.uses?.gone?.length ? ['No longer uses ', ...names(change.uses.gone)] : undefined,
+    ].filter(Boolean);
+  }
+  function askItem(question) {
+    const { change, concern } = question.detail || {};
+    const facts = askFacts(change), callers = change?.callers || [];
+    const words = String(concern?.question || question.text).split(/(\s+)/).filter(Boolean);
+    let i = 0;
+    return h('div', { class: 'bn-ask-item', data: { ask: question.id } },
+      h('button', { type: 'button', class: 'bn-ask-fn', data: { bins: 'askGo', id: question.id }, title: 'Show it on the map' },
+        h('code', {}, change?.fn || 'A function'), change?.where ? h('span', { class: 'bn-ask-in' }, change.where) : undefined),
+      facts.length ? h('ul', { class: 'bn-ask-facts', 'aria-label': 'What changed in its code' }, facts.map(fact => h('li', {}, ...fact))) : h('p', { class: 'bn-ask-facts-none' }, 'Its code changed.'),
+      callers.length ? h('p', { class: 'bn-ask-callers' }, 'Called from ', ...callers.flatMap((caller, index) => [index ? ', ' : '', h('code', {}, caller.name ? caller.name + '()' : String(caller.file).split('/').pop()), caller.where ? h('span', { class: 'bn-ask-in' }, ' ' + caller.where) : ''])) : undefined,
+      h('div', { class: 'bn-ask-concern' },
+        h('span', { class: 'bn-ask-label' }, concern ? 'The local model checked it and asks' : 'Yamori asks'),
+        h('p', { class: 'bn-ask-q' }, words.map(word => /^\s+$/.test(word) ? textNode(' ') : h('span', { class: 'bn-w', style: '--i:' + (i++) }, word))),
+        concern?.reason ? h('p', { class: 'bn-ask-why' }, 'Its reason: ' + concern.reason) : undefined,
+        concern?.evidence ? jumpButton(concern.evidence.path, concern.evidence.line, '', String(concern.evidence.path).split('/').pop() + ':' + concern.evidence.line + (concern.where ? ' · ' + concern.where : ''), { class: 'bn-ask-at bn-chipbtn', title: 'The line it points at' }) : undefined),
+      h('div', { class: 'bn-ask-tail' },
+        change?.diff?.length ? h('details', { class: 'bn-ask-diff', data: { askdiff: question.id }, open: asks.diffs.has(question.id) || undefined }, h('summary', {}, 'Show the change'),
+          h('pre', {}, change.diff.map(line => h('span', { class: line.startsWith('+') ? 'add' : 'del' }, line + '\n')))) : undefined,
+        h('button', { type: 'button', class: 'bn-ask-agent', data: { bins: 'question', id: question.id, action: 'ask' }, title: 'Type this question, with what changed, into your agent’s prompt' }, 'Ask my agent')));
+  }
+  function askGroup(group, fresh) {
+    const origin = group[0].detail?.origin, ids = group.map(question => question.id).join(',');
+    const card = h('div', { class: 'bn-ask bn-ask-group' + (fresh ? ' new flowing' : ''), data: { askgroup: ids }, role: 'group', 'aria-label': 'Questions about ' + askFrom(origin) },
+      h('div', { class: 'bn-ask-from' }, h('i', { 'aria-hidden': 'true' }, origin?.commit ? '⎇' : '✎'), askFrom(origin)),
+      origin?.subject ? h('div', { class: 'bn-ask-title' }, origin.subject) : undefined,
+      group.map(askItem),
+      h('div', { class: 'bn-ask-acts' },
+        h('button', { type: 'button', data: { bins: 'questions', ids, action: 'yes' }, title: 'The change is what you meant: clear ' + (group.length > 1 ? 'these questions' : 'this question') }, 'Looks right'),
+        h('button', { type: 'button', data: { bins: 'questions', ids, action: 'dismiss' }, title: 'Clear ' + (group.length > 1 ? 'these questions' : 'this question') + ' without an answer' }, 'Dismiss')));
+    return card;
+  }
   function askCard(question, fresh) {
     const words = String(question.text).split(/(\s+)/).filter(Boolean);
     let i = 0;
@@ -5845,11 +5930,16 @@ function createBinsView(env) {
     const arrived = list.some(question => !asks.shown.has(question.id));
     const drop = arrived && asks.primed;
     asks.primed = true;
-    const cards = list.map(question => {
-      const before = asks.shown.get(question.id);
-      const fresh = !still && before !== question.text;
-      asks.shown.set(question.id, question.text);
-      return askCard(question, fresh);
+    // Questions about a change with its facts: one card per commit (or for your edits); others as before.
+    const groups = new Map();
+    for (const question of list) {
+      const key = question.kind === 'shared-change' && question.detail?.change ? 'g:' + askOrigin(question) : 'q:' + question.id;
+      groups.set(key, [...(groups.get(key) || []), question]);
+    }
+    const cards = [...groups.values()].map(group => {
+      const fresh = group.some(question => !still && asks.shown.get(question.id) !== question.text);
+      for (const question of group) asks.shown.set(question.id, question.text);
+      return group[0].detail?.change && group[0].kind === 'shared-change' ? askGroup(group, fresh) : askCard(group[0], fresh);
     });
     for (const id of [...asks.shown.keys()]) if (!list.some(question => question.id === id)) asks.shown.delete(id);
     askBox.replaceChildren(h('div', { class: 'bn-asks-head' }, env.logo ? h('img', { src: env.logo, alt: '' }) : undefined, 'Yamori asks'), ...cards);
@@ -5859,6 +5949,12 @@ function createBinsView(env) {
     if (arrived) askPill.classList.add('new');
     if (drop) setAsksOpen(true, { auto: true });
     else askBox.hidden = !asks.open;
+  }
+  // Looks right / Dismiss on a commit's card: every question on it.
+  function settleAsks(ids, action, card) {
+    for (const id of ids) { asks.leaving.add(id); send('watchQuestion', { id, action }); }
+    announce((action === 'yes' ? 'Noted' : 'Dismissed') + (ids.length > 1 ? ': ' + plural(ids.length, 'question') : ''));
+    if (card && !agentStill()) { card.classList.add('leaving'); setTimeout(drawAsks, 340); } else drawAsks();
   }
   function settleAsk(id, action, card) {
     asks.leaving.add(id);

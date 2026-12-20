@@ -149,6 +149,34 @@ reason, such as `HTTP 400: request (8505 tokens) exceeds the available context s
 
 To try it now: open a function and run **Yamori: Draft This Function Locally**.
 
+## Yamori asks
+
+When a save or a commit changes a function that other stages or files call, the local
+agent reads the change and every place that calls it, with read-only tools. It asks you
+only when it finds a likely problem and can point at the line; fine or unsure, nothing is
+shown. Questions wait in **Yamori asks** in the top bar, at most 3 at a time.
+
+Each card is about one commit (or about your edits not committed yet) and says whose it
+is, when, and its subject. Under it, each changed function, with:
+
+- **What changed in its code**, read from the code before and after with no model: what
+  it no longer takes or now takes, whether what it returns or the errors it raises
+  changed, and the names it now uses or no longer uses (functions, constants, settings,
+  for example "No longer uses `settings.cache_path`"). **Show the change** lists the
+  changed lines.
+- **Where it is called from**, by function and by part and stage.
+- **What the local model asks**, labelled as the model's, with its reason and the line it
+  points at. A question too long for one sentence, or with no reason, is not asked: there
+  is no fill-in sentence in its place.
+
+**Looks right** or **Dismiss** clears the card's questions. **Ask my agent** types one
+question into your agent's prompt, with what changed and the commit.
+
+Questions an older Yamori asked are brought up to date when the local agent starts: its
+fill-in sentence ("… may not expect. Is that intended?") is withdrawn, and a question in
+the model's own words gets what changed and its commit, read from git (the newest commit
+before the question that changed that function's file).
+
 ## Trust on the map
 
 With the watcher on, every save and commit marks the bins whose code changed, at once

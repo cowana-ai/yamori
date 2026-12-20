@@ -24,7 +24,7 @@ import { catalogModel, formatBytes, installedModel, MODELS } from '../watch/mode
 import { AgentRuntime, inspectLocalAgent, watchSettings } from '../watch/service.ts';
 import { powerGate } from '../watch/gates.ts';
 import { WatchStore } from '../watch/store.ts';
-import { Questions } from '../watch/questions.ts';
+import { changeWords, Questions } from '../watch/questions.ts';
 import { answerMove } from './drafted.ts';
 import { syncUpgrades } from '../watch/drafts.ts';
 import { cleanPseudocodeSettings, writeProjectConfig, readProjectConfig } from '../config/user-config.ts';
@@ -272,7 +272,24 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
   };
   // The local agent's trust marks (yamori.watcher): only while a watcher is on.
   const questionsFor = (item: any, db: any) => { const store = watchStoreFor(item, db); return store ? (item.questions ||= new Questions(store.db)) : undefined; };
-  const watchShell = (item: any, db: any) => { try { if (!db || !watcherState(db).on) return {}; const state = watcherState(db), questions = questionsFor(item, db); return { watcher: { mode: state.mode || 'lite' }, trust: trustSummary(db), ...(questions ? { questions: questions.open().map((row: any) => ({ id: row.id, kind: row.kind, text: row.text, place: row.place, phrased: row.phrased, ...(row.kind === 'stage-move' && row.facts ? { facts: row.facts } : {}) })) } : {}) }; } catch { return {}; } };
+  const watchShell = (item: any, db: any) => { try { if (!db || !watcherState(db).on) return {}; const state = watcherState(db), questions = questionsFor(item, db); return { watcher: { mode: state.mode || 'lite' }, trust: trustSummary(db), ...(questions ? { questions: questions.open().map((row: any) => ({ id: row.id, kind: row.kind, text: row.text, place: row.place, phrased: row.phrased, ...(row.kind === 'stage-move' && row.facts ? { facts: row.facts } : {}), ...(row.detail ? { detail: questionDetail(db, row) } : {}) })) } : {}) }; } catch { return {}; } };
+  // A question's facts in the map's words: the part and stage of the changed function, of
+  // each place that calls it, and of the line the local model points at.
+  function questionDetail(db: any, row: any) {
+    const named = (file: any, line?: any, symbol?: string) => {
+      if (typeof file !== 'string' || !file) return undefined;
+      const places = mapApi.placesFor(db, file, Number(line) || 0, Number(line) || 0);
+      const at = places.find(place => symbol && place.symbol === symbol) || places[0];
+      if (!at) return undefined;
+      return [db.workflow(at.part)?.name || at.part, db.stage(at.part, at.stage)?.name || at.stage].join(' › ');
+    };
+    const { change, origin, concern } = row.detail || {};
+    return {
+      ...(origin ? { origin } : {}),
+      ...(change ? { change: { ...change, where: named(change.file, 0, String(change.fn || '').replace(/\(\)$/, '')), callers: (change.callers || []).slice(0, 4).map((caller: string) => { const [file, name = ''] = String(caller).split('#'); return { file, name, where: named(file, 0, name) }; }) } } : {}),
+      ...(concern ? { concern: { ...concern, where: named(concern.evidence?.path, concern.evidence?.line) } } : {}),
+    };
+  }
   const binsLayout = (item: any) => { try { return layoutsFor(item).bins || {}; } catch { return {}; } };
   // The panel's current plan (Plan tab, or the agent's plan mode), and a short signature of
   // it: the bins map asks for map/plan again when it moves.
@@ -1669,7 +1686,13 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
         if (!row) break;
         if (move) answerMove(db(), row.place, action);
         db().bumpRev();
-        if (action === 'ask') await map.openAgentSession?.(item.entry, { prefill: `${row.text} (Yamori noticed: ${row.facts})`.slice(0, 300) })?.catch(() => {});
+        if (action === 'ask') {
+          // What you ask your agent: the question, the change's facts and where it came from.
+          const { change, origin } = row.detail || {};
+          const from = origin?.commit ? ` in commit ${String(origin.commit).slice(0, 7)}${origin.subject ? ` ("${origin.subject}")` : ''}` : '';
+          const noticed = change ? `${change.fn} changed${from}: ${changeWords(change) || 'its code changed'}.` : '';
+          await map.openAgentSession?.(item.entry, { prefill: [row.text, noticed, `The local model's reason: ${row.facts}`].filter(Boolean).join(' ').slice(0, 600) })?.catch(() => {});
+        }
         break;
       }
       case 'agentSession': await map.openAgentSession?.(item.entry, { prefill: typeof message.prefill === 'string' ? message.prefill.slice(0, 300) : '' })?.catch(() => {}); break;
