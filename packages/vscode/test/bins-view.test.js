@@ -85,7 +85,20 @@ test('B1: an unmapped project with the setting on still gets the map-this-projec
 test('B1: the page script defines the bins view (stagesClient), and the map page styles include it', () => {
   const { stagesClient, stagesHTML } = require('../src/views/stages');
   assert.equal(new Function(stagesClient() + '\nreturn typeof createBinsView;')(), 'function');
+  // Its parts in their own files, defined beside it.
+  assert.deepEqual(new Function(stagesClient() + '\nreturn [typeof createBinsAi, typeof createBinsProcess, typeof createBinsSearch, typeof createBinsAsks];')(), ['function', 'function', 'function', 'function']);
   assert.match(stagesHTML(), /\.st-bins \{/);
+});
+
+test('the map\'s parts in their own files use only what they are given and the page script\'s names', () => {
+  // Each factory is put into the page as its source: a name it would take from its module
+  // (not given, not a page script name) would be undefined there.
+  const { stagesClient } = require('../src/views/stages');
+  for (const name of ['createBinsAi', 'createBinsProcess', 'createBinsSearch', 'createBinsAsks']) {
+    const source = new Function(stagesClient() + '\nreturn ' + name + '.toString();')();
+    assert.match(source, new RegExp('^function ' + name + '\\('), name);
+    assert.doesNotMatch(source, /\brequire\(/, name + ' requires nothing');
+  }
 });
 
 // --- B2: grouping, the system and job levels ---
