@@ -10,7 +10,7 @@ const { createSettings, editorPath, mirrorChoices, userValue } = require('../src
 const { createUi } = require('../src/adapters/ui');
 const { createVscodeHost } = require('../src/adapters/host');
 const { configuredPath } = require('yamori/internal/provider/locate');
-const { readGlobalConfig } = require('yamori/internal/config/global-config');
+const { readGlobalConfig, writeGlobalConfig } = require('yamori/internal/config/global-config');
 
 // inspect() as VS Code returns it: user (global) and workspace values kept apart.
 function fakeApi(scopes) {
@@ -82,6 +82,47 @@ test("the user's provider, model, effort and program paths are written through t
     delete scopes.claudePath;
     for (const fn of api.listeners) fn({ affectsConfiguration: (key) => key === 'yamori.claudePath' });
     assert.equal(readGlobalConfig().providerPaths, undefined, 'clearing the setting clears the mirror');
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  }
+});
+
+test("the user's Obsidian vault is shared through ~/.yamori/config.json, so the browser map and agents write the same notes", () => {
+  const home = storageHome(fs.mkdtempSync(path.join(os.tmpdir(), 'yamori-adapter-')));
+  const context = () => ({ subscriptions: [], globalState: { get: (_k, f) => f, update: async () => {} } });
+  const changed = (api, key) => {
+    for (const fn of api.listeners) fn({ affectsConfiguration: (name) => name === key });
+  };
+  try {
+    const vault = path.join(home, 'Obsidian Vault'),
+      other = path.join(home, 'Other Vault');
+    // Set with `yamori config set` and not in VS Code: left alone at start.
+    writeGlobalConfig({ obsidianVault: other });
+    const none = fakeApi({});
+    mirrorChoices(none, context());
+    assert.equal(readGlobalConfig().obsidianVault, other, 'a vault VS Code does not set stays');
+    // Set in VS Code (the user's own value): shared at start.
+    const scopes = { 'obsidian.vaultPath': { globalValue: vault } };
+    const api = fakeApi(scopes);
+    mirrorChoices(api, context());
+    assert.equal(readGlobalConfig().obsidianVault, vault, 'shared when the extension starts');
+    // Changed, then cleared, in VS Code: each change shared.
+    scopes['obsidian.vaultPath'] = { globalValue: other };
+    changed(api, 'yamori.obsidian.vaultPath');
+    assert.equal(readGlobalConfig().obsidianVault, other);
+    delete scopes['obsidian.vaultPath'];
+    changed(api, 'yamori.obsidian.vaultPath');
+    assert.equal(readGlobalConfig().obsidianVault, undefined, 'clearing it clears the shared one');
+    // Never a workspace value or a relative path.
+    scopes['obsidian.vaultPath'] = { workspaceValue: path.join(home, 'evil') };
+    changed(api, 'yamori.obsidian.vaultPath');
+    scopes['obsidian.vaultPath'] = { globalValue: 'Notes/Vault' };
+    changed(api, 'yamori.obsidian.vaultPath');
+    assert.equal(readGlobalConfig().obsidianVault, undefined);
+    // Other settings changing write no vault.
+    writeGlobalConfig({ obsidianVault: other });
+    changed(api, 'yamori.claudePath');
+    assert.equal(readGlobalConfig().obsidianVault, other);
   } finally {
     fs.rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }

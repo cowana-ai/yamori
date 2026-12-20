@@ -571,6 +571,11 @@ const gitBusy = async () => {
   );
 };
 const settings = { 'map.bins': true };
+// Settings shared with the yamori CLI and VS Code through ~/.yamori/config.json, read when
+// asked: the Obsidian vault the notes go to (`yamori config set obsidianVault <dir>`, or
+// VS Code's yamori.obsidian.vaultPath, which the extension shares there).
+const { readGlobalConfig } = coreReq('./src/config/global-config.ts');
+const shared = { 'obsidian.vaultPath': () => readGlobalConfig().obsidianVault };
 const ui = {
   input: async () => undefined,
   pick: async () => undefined,
@@ -583,7 +588,7 @@ const screen = createStages({
   ui,
   trust: { isTrusted: () => true },
   map,
-  setting: (name, fallback) => settings[name] ?? fallback,
+  setting: (name, fallback) => settings[name] ?? shared[name]?.() ?? fallback,
   gitOperationInProgress: gitBusy,
   // The map's agentView/* requests (the timeline, the rules, and with --agents the agent view).
   onAgents: (_entry, value) => agents?.request(value),

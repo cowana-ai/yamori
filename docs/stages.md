@@ -267,7 +267,7 @@ Notes connect to Obsidian with nothing to set up:
 - Otherwise, if Obsidian is installed, they go to the vault Obsidian has open (or opened last), found in Obsidian's own list of vaults.
 - Otherwise they go to `.yamori/notes/` in the project. Notes written there move into the vault once Yamori finds one; nothing in the vault is overwritten.
 
-Notes update by themselves: when you open Yamori, save code, map, or ask your agent. The top of the Your System tab says where they are and when they last synced; click it for the folder, **Open in Obsidian** and **Show the folder**. **Update** also says what it did, including when nothing changed. `yamori.obsidian.vaultPath` picks a vault by hand; `yamori.obsidian.auto` turns the search off.
+Notes update by themselves: when you open Yamori, save code, map, or ask your agent. The top of the Your System tab says where they are and when they last synced; click it for the folder, **Open in Obsidian** and **Show the folder**. **Update** also says what it did, including when nothing changed. `yamori.obsidian.vaultPath` picks a vault by hand; `yamori.obsidian.auto` turns the search off. VS Code shares the vault you pick with the browser map (`yamori open`, `yamori serve`) and your agents through `~/.yamori/config.json`, so they all write the same notes; without VS Code, set it with `yamori config set obsidianVault <folder>`.
 
 In the vault, under `Yamori/<repo>/`:
 

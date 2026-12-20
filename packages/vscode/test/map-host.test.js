@@ -44,6 +44,33 @@ test('the browser map answers the timeline from git alone, without --agents', { 
   assert.doesNotMatch(host.output(), /Reading Claude Code and Codex logs/);
 });
 
+test('the browser map writes notes to the Obsidian vault set in ~/.yamori/config.json (yamori config, or shared by VS Code)', { timeout: 60_000 }, async (t) => {
+  const temp = await fs.mkdtemp(path.join(os.tmpdir(), 'yamori-map-host-'));
+  let host;
+  t.after(async () => {
+    await host?.stop();
+    await fs.rm(temp, { recursive: true, force: true, maxRetries: 5 });
+  });
+  const repo = path.join(temp, 'ledgerly');
+  await fs.cp(FIXTURE, repo, { recursive: true });
+  run(repo, 'init', '-q');
+  const home = path.join(temp, 'home'), vault = path.join(temp, 'Vault');
+  await fs.mkdir(path.join(home, '.yamori'), { recursive: true });
+  await fs.mkdir(path.join(vault, '.obsidian'), { recursive: true });
+  await fs.writeFile(path.join(home, '.yamori', 'config.json'), JSON.stringify({ obsidianVault: vault }));
+  host = await startMapHost(repo, {
+    args: ['--cache', path.join(temp, 'cache'), '--no-agents'],
+    env: { PATH: process.env.PATH, HOME: home, YAMORI_HOME: path.join(home, '.yamori') },
+  });
+  assert.equal((await host.send({ type: 'stages', message: { type: 'ready' } })).status, 204);
+  const end = Date.now() + 20_000;
+  const shell = () => host.posted.findLast((message) => message.type === 'map/shell');
+  while (!shell() && Date.now() < end) await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.ok(shell(), `the map answered (seen: ${[...new Set(host.posted.map((message) => message.type))].join(', ')})`);
+  assert.equal(shell().state.vault.obsidian, true, 'notes in Obsidian, not .yamori/notes');
+  assert.equal(shell().state.vault.dir, path.join(vault, 'Yamori', 'ledgerly'));
+});
+
 test("the browser map puts a plan from Claude Code's plan mode on the Plan canvas, as VS Code does", { timeout: 60_000 }, async (t) => {
   const temp = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'yamori-map-host-')));
   const repo = path.join(temp, 'ledgerly');

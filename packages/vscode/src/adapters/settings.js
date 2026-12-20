@@ -4,7 +4,9 @@
 // the notes vault come from inspect(key).globalValue, never a workspace or folder
 // value, so a project cannot name a program to run or a folder to write to.
 // Provider, model and effort are the extension's own choices (globalState); they are
-// written through to ~/.yamori/config.json so the CLI and MCP server see the same.
+// written through to ~/.yamori/config.json so the CLI and MCP server see the same, as
+// are the program paths and the notes vault.
+const path = require('node:path');
 const { readGlobalConfig, writeGlobalConfig } = require('yamori/internal/config/global-config');
 
 const PATH_SETTINGS = { claude: 'claudePath', codex: 'codexPath', cursor: 'cursorPath' };
@@ -83,6 +85,25 @@ function mirrorChoices(api, context) {
     if (key === 'provider' || key === 'effortChoices' || /Model$/.test(key)) write(choices(state));
     return result;
   };
+  // The Obsidian vault the notes go to, so the browser map (yamori open/serve) and agents'
+  // MCP write the same notes folder as VS Code. Only the user's own (global) value, and
+  // only an absolute path, as ~/.yamori/config.json keeps. Shared at start when set, and
+  // on every change, clearing included; one set with `yamori config set` stays otherwise.
+  const vault = () => {
+    const value = userValue(api, 'obsidian.vaultPath');
+    return typeof value === 'string' && path.isAbsolute(value) ? value : undefined;
+  };
+  const shareVault = () => {
+    const value = vault();
+    let current;
+    try {
+      current = readGlobalConfig().obsidianVault;
+    } catch {
+      /* Written below. */
+    }
+    if (current !== value) write({ obsidianVault: value });
+  };
+  if (vault()) shareVault();
   if (api.workspace.onDidChangeConfiguration) {
     context.subscriptions.push(
       api.workspace.onDidChangeConfiguration((/** @type {any} */ event) => {
@@ -90,6 +111,7 @@ function mirrorChoices(api, context) {
           const paths = providerPaths(api);
           write({ providerPaths: Object.keys(paths).length ? paths : undefined });
         }
+        if (event.affectsConfiguration?.('yamori.obsidian.vaultPath')) shareVault();
       }),
     );
   }
