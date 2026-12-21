@@ -35,7 +35,10 @@ export type Expr =
   | { k: 'other'; code: string; parts: Expr[]; line: number };
 export type Assign = { name: string; line: number; expr: Expr; add?: true };
 // locals: the parameters of unnamed functions written inside it (their values come from whoever calls them).
-export type FnFlow = { line: number; end: number; params: string[]; assigns: Assign[]; returns: Expr[]; calls: Expr[]; locals?: string[] };
+// guards: blocks run only when a name holds one word (if kind == "review": …, elif, else if),
+// with the lines they span.
+export type Guard = { name: string; value: string; line: number; end: number };
+export type FnFlow = { line: number; end: number; params: string[]; assigns: Assign[]; returns: Expr[]; calls: Expr[]; locals?: string[]; guards?: Guard[] };
 
 // How much one function's summary holds, so a huge file stays small.
 export const FLOW_LIMITS = { depth: 5, text: 300, code: 80, entries: 30, items: 20, args: 12, assigns: 80, calls: 60, returns: 8 };
@@ -264,6 +267,16 @@ function addsOf(call: Node, lang: 'py' | 'js'): Assign[] {
 }
 
 /** Every function's flow in a file, by the line its definition starts on. */
+// name == "word", "word" == name, name === 'word', name is "word": the name and its word.
+const GUARD = /^\(?\s*(?:([A-Za-z_$][\w$]*)\s*(?:===?|\bis\b)\s*(['"])([^'"\n\\]{1,60})\2|(['"])([^'"\n\\]{1,60})\4\s*===?\s*([A-Za-z_$][\w$]*))\s*\)?$/;
+function guardOf(condition: Node, block: Node): Guard | undefined {
+  const match = GUARD.exec(condition.text.trim());
+  if (!match) return undefined;
+  const name = match[1] ?? match[6];
+  const value = match[3] ?? match[5];
+  return name && value !== undefined ? { name, value, line: lineOf(block), end: block.endPosition.row + 1 } : undefined;
+}
+
 export function flowsIn(root: Node, lang: 'py' | 'js'): FnFlow[] {
   const out: FnFlow[] = [];
   const visitFn = (fn: Node) => {
@@ -290,6 +303,11 @@ export function flowsIn(root: Node, lang: 'py' | 'js'): FnFlow[] {
           const value = child.namedChildren[0], alias = field(child, 'alias') || child.namedChildren[1];
           const name = alias?.type === 'identifier' ? alias.text : alias?.namedChildren.find(one => one.type === 'identifier')?.text;
           if (value && name) flow.assigns.push({ name, line: lineOf(child), expr: exprOf(value, lang) });
+        }
+        // if name == "word": the block below it runs only with that word.
+        if ((type === 'if_statement' || type === 'elif_clause') && field(child, 'condition') && field(child, 'consequence')) {
+          const guard = guardOf(field(child, 'condition') as Node, field(child, 'consequence') as Node);
+          if (guard && (flow.guards ??= []).length < 40) flow.guards.push(guard);
         }
         if (type === 'call' || type === 'call_expression') {
           flow.assigns.push(...addsOf(child, lang));

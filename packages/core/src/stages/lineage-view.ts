@@ -105,7 +105,7 @@ export function lineageView(lineage: Lineage, newest?: (pattern: string) => { fi
       case 'many': next(source.of); if (source.each) next(source.each); break;
       case 'seq': for (const one of source.items) next(one); break;
       case 'either': for (const one of source.options) next(one); break;
-      case 'file': { const found = example(source.pattern); out.push({ kind: 'file', pattern: source.pattern, ...(source.via ? { via: source.via } : {}), ...(found ? { example: found } : {}), file: source.file, line: source.line }); break; }
+      case 'file': { const found = example(source.found || source.pattern); out.push({ kind: 'file', pattern: source.pattern, ...(source.via ? { via: source.via } : {}), ...(found ? { example: found } : {}), file: source.file, line: source.line }); break; }
       case 'prompt': out.push({ kind: 'prompt', files: source.files, ...(source.field ? { field: source.field } : {}), ...(source.via ? { via: source.via } : {}), file: source.file, line: source.line }); break;
       // Its own answer from an earlier run (a field it set last time) is not where this one comes from.
       case 'ai': if (source.id !== lineage.id) out.push({ kind: 'ai', id: source.id, symbol: source.symbol, key: source.key, file: source.file, line: source.line }); break;

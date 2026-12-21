@@ -8,7 +8,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import project from '../project/graph.cjs';
-import { fileAccess, newestMatching, patternRegExp } from './datafiles.ts';
+import { fileAccess, patternRegExp } from './datafiles.ts';
 import { splitSignature } from './signature.ts';
 import {
   AI_HOSTS,
@@ -28,10 +28,11 @@ import {
 } from './wiring-rules.ts';
 import { findModels, importsOf, type MlModel } from './ml-models.ts';
 import type { Assign, Expr, FnFlow } from './flows.ts';
-import { type Lineage, lineages, systemFiles } from './lineage.ts';
+import { folderResolver } from './folders.ts';
+import { type Lineage, lineages, toldFiles } from './lineage.ts';
 import { computeLogic, type FnCall, type FnLogic } from './logic.ts';
 
-export const WIRING_VERSION = 19;
+export const WIRING_VERSION = 20;
 // An AI call's id, as the AI index names it (ai-index.ts aiId).
 const aiId = (site: Site) => crypto.createHash('sha1').update(`${site.file}:${site.line}:${site.symbol ?? ''}`).digest('hex').slice(0, 12);
 const posix = path.posix;
@@ -1941,19 +1942,43 @@ export async function computeWiring(input: WiringInput): Promise<Wiring> {
     if (names.size) fn.returns = [...names].slice(0, 12);
   }
   wiring.lineage = lineages(wiring, aiId);
-  // A call whose prompt files only tracing finds (each judge through ask_judge reads
-  // judges/<its name>/judge.md): those files, as what it is told.
+  // The files each call is told, worked out from the code (folders.ts): {templates_dir}/outline.md is
+  // in the folder its setting names. Each traced file keeps the one file it names; a call lists every
+  // one that is the same file on every run: its instructions' as prompt files, its message's
+  // (questions.yaml, a checklist) as files pasted in. A path that fits many files (one per topic)
+  // names none.
+  const folders = folderResolver({ graph, files: all, readText: file => texts.get(file) });
+  const PROMPT_FILE = /\.(md|markdown|txt|ya?ml|j2|jinja2?|prompt|tmpl|tpl|hbs|mustache)$/i;
   for (const item of ai) {
-    if (item.prompts.length) continue;
     const lineage = wiring.lineage[aiId(item.site)];
-    const found = lineage ? [...new Set(systemFiles(lineage).flatMap((pattern): string[] => { if (!pattern.includes('{')) return all.includes(pattern) ? [pattern] : []; const hit = newestMatching(input.root, all, pattern); return hit ? [hit.file] : []; }))] : [];
-    if (!found.length) continue;
-    item.prompts = found.slice(0, 8);
-    // Its card shows their text, as it shows a prompt file read in the call's own code.
-    for (const file of item.prompts) {
+    if (!lineage) continue;
+    const told = toldFiles(lineage).map(one => ({ ...one, hit: folders.resolve(one.pattern, one.near) }));
+    for (const one of told) if (one.source && one.hit.file) one.source.found = one.hit.file;
+    const fixed = told.filter(one => one.hit.file && one.hit.pinned && PROMPT_FILE.test(one.hit.file as string)).sort((a, b) => Number(b.system) - Number(a.system));
+    for (const one of fixed) {
+      const file = one.hit.file as string;
+      if (item.prompts.includes(file)) continue;
+      if (!one.system) {
+        if (!(item.inputs ??= []).includes(file) && item.inputs.length < 12) item.inputs.push(file);
+        continue;
+      }
+      if (item.prompts.length >= 8) break;
       const text = texts.get(file) ?? (await read(file));
-      if (text === undefined || (item.pieces || []).some(piece => piece.file === file)) continue;
+      if (text === undefined) continue;
+      item.prompts.push(file);
+      if ((item.pieces || []).some(piece => piece.file === file)) continue;
       (item.pieces ??= []).push({ file, line: 1, end: text.split('\n').length, role: 'file', slots: slotsOf(text), ...(item.shared ? { via: item.shared.symbol } : {}) });
+    }
+    // A file pasted in by its bare name (judge.md) that is a file already listed: only when every
+    // traced read of that name is that file (a topic's own shorts.md beside agents/shorts.md stays).
+    if (item.inputs?.length) {
+      const listed = new Set([...item.prompts, ...item.inputs.filter(input => input.includes('/'))]);
+      item.inputs = item.inputs.filter(input => {
+        if (input.includes('/')) return true;
+        // The same read: a path traced to that name (a prompt loaded by its name is another file).
+        const named = told.filter(one => one.pattern.split('/').pop() === input);
+        return !(named.length && named.every(one => one.source && one.hit.file && listed.has(one.hit.file)));
+      });
     }
   }
   clock('lineage');

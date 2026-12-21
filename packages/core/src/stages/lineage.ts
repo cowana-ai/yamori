@@ -20,7 +20,8 @@ export type Source =
   // Pieces joined in this order: [a] + [b for …], a list built up.
   | { kind: 'seq'; items: Source[]; by?: By }
   | { kind: 'either'; options: Source[] }
-  | ({ kind: 'file'; pattern: string; via?: string } & Where)
+  // found: the one project file it names, worked out after tracing (stages/folders.ts).
+  | ({ kind: 'file'; pattern: string; via?: string; found?: string } & Where)
   | ({ kind: 'prompt'; files: string[]; field?: string; via?: string } & Where)
   | ({ kind: 'ai'; id: string; symbol: string; key: string } & Where)
   | { kind: 'caller'; param: string; symbol: string; callers: ({ symbol: string; key: string; from: Source } & Where)[] }
@@ -53,7 +54,16 @@ const MESSAGE_CONTENT = ['content', 'parts', 'text'];
 type Facts = NonNullable<Wiring['facts']>;
 // shallow: inside a named input, how many functions may still be stepped into (undefined: no limit).
 // left: what one named input may still spend, so one input can't use up the others' share.
-type Ctx = { fn: FnLogic; flow: FnFlow; line?: number; binds?: Map<string, { expr: Expr; ctx: Ctx }>; depth: number; shallow?: number; left?: { n: number } };
+// narrow: names that hold one word where this function is being followed (inside
+// `elif kind == "review":`, kind is "review").
+type Ctx = { fn: FnLogic; flow: FnFlow; line?: number; binds?: Map<string, { expr: Expr; ctx: Ctx }>; depth: number; shallow?: number; left?: { n: number }; narrow?: Map<string, string> };
+
+// Inside a block run only when a name holds one word, that name is the word: where the function
+// never sets it itself (a parameter tested to pick what to do).
+function narrowAt(flow: FnFlow, line: number): Map<string, string> | undefined {
+  const found = (flow.guards || []).filter(guard => guard.line <= line && line <= guard.end && !flow.assigns.some(one => one.name === guard.name));
+  return found.length ? new Map(found.map(guard => [guard.name, guard.value])) : undefined;
+}
 
 const last = (callee: string) => callee.split('.').pop() || callee;
 // A value written as it is (3, True, "<none>", "gpt-5"): not text a model is told in words.
@@ -104,23 +114,25 @@ function pathOf(expr: Expr, follow?: (name: string, line: number) => Expr | unde
   return found && /\.[A-Za-z0-9]{1,6}$/.test(found.replace(/\{[^}]*\}/g, 'x')) && /[^{}/]\.[A-Za-z0-9]{1,6}$/.test(found) ? found.replace(/\/{2,}/g, '/') : undefined;
 }
 
-/** The files an AI call's instructions are made of: prompt files and files read into its system
- * part (or its instructions), as patterns. */
-export function systemFiles(lineage: Lineage): string[] {
-  const out: string[] = [];
-  const visit = (one: Source, depth = 0) => {
-    if (depth > 6 || out.length >= 12) return;
-    if (one.kind === 'file') out.push(one.pattern);
-    else if (one.kind === 'prompt') out.push(...one.files);
-    else if (one.kind === 'parts') for (const entry of one.entries) visit(entry.from, depth + 1);
-    else if (one.kind === 'messages') for (const item of one.items) visit(item.from, depth + 1);
-    else if (one.kind === 'seq') for (const item of one.items) visit(item, depth + 1);
-    else if (one.kind === 'either') for (const option of one.options) visit(option, depth + 1);
-    else if (one.kind === 'text') for (const fill of one.fill) visit(fill, depth + 1);
-    else if (one.kind === 'many') visit(one.of, depth + 1);
+const SYSTEM_PART = /^(system|system_?prompt|systemInstruction|system_instruction|instructions?)$/i;
+/** Every file an AI call is told, as patterns: from its instructions (system) or its message, with
+ * where each is read (the folders in its path are worked out from there). */
+export function toldFiles(lineage: Lineage): { pattern: string; near: string; system: boolean; source?: Extract<Source, { kind: 'file' }> }[] {
+  const out: { pattern: string; near: string; system: boolean; source?: Extract<Source, { kind: 'file' }> }[] = [];
+  const visit = (one: Source, system: boolean, depth = 0) => {
+    if (depth > 8 || out.length >= 24) return;
+    if (one.kind === 'file') out.push({ pattern: one.pattern, near: one.file, system, source: one });
+    else if (one.kind === 'prompt') for (const file of one.files) out.push({ pattern: file, near: one.file, system });
+    else if (one.kind === 'parts') for (const entry of one.entries) visit(entry.from, system || SYSTEM_PART.test(entry.name), depth + 1);
+    else if (one.kind === 'messages') for (const item of one.items) visit(item.from, system || /^(system|developer)$/i.test(item.role), depth + 1);
+    else if (one.kind === 'seq') for (const item of one.items) visit(item, system, depth + 1);
+    else if (one.kind === 'either') for (const option of one.options) visit(option, system, depth + 1);
+    else if (one.kind === 'text') for (const fill of one.fill) visit(fill, system, depth + 1);
+    else if (one.kind === 'many') visit(one.of, system, depth + 1);
+    else if (one.kind === 'caller') for (const caller of one.callers) visit(caller.from, system, depth + 1);
   };
-  for (const part of lineage.parts) if (/^(system|system_?prompt|systemInstruction|system_instruction|instructions?)$/i.test(part.name)) visit(part.from);
-  return [...new Set(out)];
+  for (const part of lineage.parts) visit(part.from, SYSTEM_PART.test(part.name));
+  return out.filter((one, at) => out.findIndex(other => other.pattern === one.pattern && other.near === one.near) === at);
 }
 
 /** The lineage of every AI call the wiring knows, by AI id. */
@@ -240,7 +252,7 @@ export function lineageOf(facts: Facts, wiring: Pick<Wiring, 'ai'>, site: AiSite
   function resolveRef(name: string, ctx: Ctx, line: number): Source {
     const bound = ctx.binds?.get(name);
     if (bound) return resolve(bound.expr, bound.ctx);
-    const key = `${ctx.fn.key}|${name}|${ctx.line ?? ''}|${bindId(ctx.binds)}|${ctx.depth}|${ctx.shallow ?? ''}`;
+    const key = `${ctx.fn.key}|${name}|${ctx.line ?? ''}|${bindId(ctx.binds)}|${ctx.depth}|${ctx.shallow ?? ''}|${ctx.narrow ? [...ctx.narrow].join(',') : ''}`;
     const done = known.get(key);
     if (done) return done;
     if (seen.has(key)) return { kind: 'cut', why: 'loop' };
@@ -255,6 +267,9 @@ export function lineageOf(facts: Facts, wiring: Pick<Wiring, 'ai'>, site: AiSite
   }
   function refValue(name: string, ctx: Ctx, line: number): Source {
     {
+      // Tested for one word around where it is followed (elif kind == "review": …): that word.
+      const fixed = ctx.narrow?.get(name);
+      if (fixed !== undefined) return { kind: 'constant', name, value: JSON.stringify(fixed), ...where(ctx, line) };
       const before = ctx.flow.assigns.filter(one => one.name === name && (ctx.line === undefined || one.line < ctx.line));
       const base = [...before].reverse().find(one => !one.add);
       if (base) {
@@ -306,7 +321,8 @@ export function lineageOf(facts: Facts, wiring: Pick<Wiring, 'ai'>, site: AiSite
       const unpacked = at.args.flatMap(arg => (arg.k === 'dict' ? arg.entries : [])).find(entry => entry.key === param)?.value;
       const expr = at.kw[param] || (at.args.length === 1 && at.args[0]?.k === 'dict' ? unpacked : at.args[index - offset]) || unpacked;
       if (!expr) return [];
-      return [{ symbol: fn.symbol, key: fn.key, file: fn.file, line: call.line, from: resolve(expr, { fn, flow, line: call.line, depth: ctx.depth + 1 }) }];
+      const narrow = narrowAt(flow, call.line);
+      return [{ symbol: fn.symbol, key: fn.key, file: fn.file, line: call.line, from: resolve(expr, { fn, flow, line: call.line, depth: ctx.depth + 1, ...(narrow ? { narrow } : {}) }) }];
     });
     // Callers that leave it out use its default: nothing to follow.
     if (!callers.length && (callersOf.get(ctx.fn.key) || []).length) return { kind: 'cut', why: 'default' };
@@ -318,7 +334,8 @@ export function lineageOf(facts: Facts, wiring: Pick<Wiring, 'ai'>, site: AiSite
   const fileIn = (one: Source, depth = 0): Source | undefined => {
     if (one.kind === 'file') return (one.pattern.split('/').at(-1) || '').includes('{') ? undefined : one;
     if (depth > 3) return undefined;
-    const inner = one.kind === 'parts' ? one.entries.map(entry => entry.from) : one.kind === 'seq' ? one.items : one.kind === 'either' ? one.options : one.kind === 'messages' ? one.items.map(item => item.from) : one.kind === 'many' ? [one.of] : [];
+    // A value a caller hands in (checklist, loaded from checklists/review.yaml by the caller): what it was loaded from.
+    const inner = one.kind === 'parts' ? one.entries.map(entry => entry.from) : one.kind === 'seq' ? one.items : one.kind === 'either' ? one.options : one.kind === 'messages' ? one.items.map(item => item.from) : one.kind === 'many' ? [one.of] : one.kind === 'caller' ? one.callers.map(caller => caller.from) : [];
     for (const item of inner) { const found = fileIn(item, depth + 1); if (found) return found; }
     return undefined;
   };
@@ -499,7 +516,12 @@ export function lineageOf(facts: Facts, wiring: Pick<Wiring, 'ai'>, site: AiSite
       const value = resolve(bound.expr, bound.ctx);
       let word: unknown = value.kind === 'text' && !value.fill.length ? value.text : undefined;
       if (value.kind === 'constant') { try { word = JSON.parse(value.value); } catch { word = undefined; } }
-      return typeof word === 'string' && /^[\w.-]{1,60}$/.test(word) ? word : whole;
+      if (typeof word === 'string' && /^[\w.-]{1,60}$/.test(word)) return word;
+      // Not a word: the name the caller gives it (settings.checklists_dir → {checklists_dir}), so the
+      // folder it stands for can be worked out from that name.
+      if (bound.expr.k === 'attr') return `{${bound.expr.field}}`;
+      if (bound.expr.k === 'ref' && bound.expr.name !== name) return `{${bound.expr.name}}`;
+      return whole;
     });
   }
   // Where an object's field gets its value: self.field = … in its file, or Name(field=…) in its part.
@@ -646,7 +668,8 @@ export function lineageOf(facts: Facts, wiring: Pick<Wiring, 'ai'>, site: AiSite
     return out;
   };
   // What is set before the call itself (an SDK call is placed at its function's first line).
-  let ctx: Ctx = { fn: home, flow, line: Math.max(line, call.line) + 1, depth: 0 };
+  const narrowHere = narrowAt(flow, call.line);
+  let ctx: Ctx = { fn: home, flow, line: Math.max(line, call.line) + 1, depth: 0, ...(narrowHere ? { narrow: narrowHere } : {}) };
   const target = targetOf(ctx, call);
   const params = target ? facts.flows.get(target.key)?.params.filter(param => !/^(self|cls|this)$/.test(param)) : undefined;
   let chosen = choose(call, params);

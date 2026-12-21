@@ -414,3 +414,104 @@ test('replay: an AI call renamed, and one deleted', { skip }, async () => {
     ctx.cleanup();
   }
 });
+
+test('replay: a prompt behind a setting, questions put into the message, a checklist the caller loads', {
+  skip,
+}, async () => {
+  const ctx = await newsletter();
+  try {
+    await change(ctx, {});
+    const { calls, wiring } = await change(ctx, {
+      'app/settings.py': [
+        'from pathlib import Path',
+        '',
+        'PACKAGE_DIR = Path(__file__).resolve().parent',
+        'PROMPTS = PACKAGE_DIR.parent / "prompts"',
+        '',
+        '',
+        'class Settings:',
+        '    checklist_root: Path',
+        '',
+        '    @property',
+        '    def templates_dir(self) -> Path:',
+        '        return PACKAGE_DIR / "templates"',
+        '',
+        '    @property',
+        '    def checklists_dir(self) -> Path:',
+        '        return self.checklist_root / "checklists"',
+        '',
+      ].join('\n'),
+      'app/checklists.py': [
+        'import yaml',
+        '',
+        '',
+        'class Checklist:',
+        '    def __init__(self, items):',
+        '        self.items = items',
+        '',
+        '    def text(self):',
+        '        return "\\n".join(self.items)',
+        '',
+        '',
+        'def load_checklist(folder, kind):',
+        '    """Load the checks for one kind of work."""',
+        '    path = folder / f"{kind}.yaml"',
+        '    data = yaml.safe_load(path.read_text())',
+        '    checklist = Checklist(data["checks"])',
+        '    return checklist',
+        '',
+      ].join('\n'),
+      'app/review.py': [
+        'from app.llm import client',
+        'from app.settings import PROMPTS, Settings',
+        '',
+        '',
+        'def review_issue(draft, checklist, settings: Settings):',
+        '    """Review the draft before it goes out."""',
+        '    system = (settings.templates_dir / "review.md").read_text()',
+        '    questions = (PROMPTS / "questions.yaml").read_text()',
+        '    user = f"<draft>{draft}</draft><checks>{checklist.text()}</checks><questions>{questions}</questions>"',
+        '    reply = client.chat.completions.create(model="google/gemini-4-pro", messages=[{"role": "system", "content": system}, {"role": "user", "content": user}])',
+        '    return reply.choices[0].message.content',
+        '',
+      ].join('\n'),
+      'app/main.py': [
+        'from app.checklists import load_checklist',
+        'from app.plan import plan_issue',
+        'from app.review import review_issue',
+        'from app.settings import Settings',
+        'from app.write import write_issue',
+        '',
+        '',
+        'def run_issue(topic, kind, settings: Settings):',
+        '    """Make one newsletter issue from a topic."""',
+        '    checklist = load_checklist(settings.checklists_dir, kind)',
+        '    draft = write_issue(plan_issue(topic))',
+        '    if kind == "review":',
+        '        return review_issue(draft, checklist, settings)',
+        '    return draft',
+        '',
+      ].join('\n'),
+      'prompts/review.md': null,
+      'app/templates/review.md': 'You review a newsletter draft before it goes out.\n',
+      'prompts/questions.yaml': 'questions:\n  - Is every fact sourced?\n',
+      'assets/checklists/review.yaml': 'checks:\n  - No claim without a source\n',
+      'assets/checklists/plan.yaml': 'checks:\n  - Five sections\n',
+      // A topic's own review.md, written later: never taken for the stage's.
+      'topics/tides/review.md': 'Notes on reviewing the tides issue.\n',
+    });
+    const site = wiring.ai.find((one: any) => one.site.symbol === 'review_issue');
+    assert.deepEqual(
+      calls.review_issue.prompts,
+      ['app/templates/review.md'],
+      'its instructions: the template from its setting, not the newer topic file',
+    );
+    assert.deepEqual(
+      [...(site?.inputs || [])].sort(),
+      ['assets/checklists/review.yaml', 'prompts/questions.yaml'],
+      'pasted into its message: the questions and the checklist for "review"',
+    );
+  } finally {
+    ctx.cleanup();
+  }
+});
