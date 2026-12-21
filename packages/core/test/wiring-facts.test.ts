@@ -119,6 +119,14 @@ test('a stage: who calls into it, what it calls, its files with the other parts 
     ),
     'drawOne: a picture from openai/gpt-image-1-mini (written in the code, draw.ts:9)',
   );
+  // The files pasted into its message, as its card says.
+  assert.equal(
+    aiLine(
+      { ...(plan as any), inputs: ['checks/questions.yaml', 'readers/profile.md', 'notes/tone.md'] },
+      { brief: true },
+    ),
+    'planSet: text from openai/gpt-5.2 (setting planner.model, config.json:2); prompt plan_prompt.ts; pasted in questions.yaml, profile.md +1',
+  );
   // A model matched only by its setting's name says so.
   const judge = stageWiring(db, facts, 'review', 'judge');
   assert.match(

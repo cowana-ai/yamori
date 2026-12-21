@@ -209,7 +209,6 @@ export function latestSaved({ root, files, patterns, words, rivals = [], linked 
  * and no more of another call's (and not named for another call). */
 export function sentLastTime({ wiring, site, root, files, readText, helpers = [] }: { wiring: Wiring; site: AiSite; root: string; files: string[]; readText: (file: string) => string | undefined; helpers?: HelperTemplate[] }): PromptAnatomy | undefined {
   const part = site.site.part;
-  const others = wiring.ai.filter(item => item !== site && item.site.part === part);
   // Calls of every program: runs of two programs may share a file name (*.prompt.md).
   const mine = site.saved || [];
   const partSaved = (wiring.saved || []).filter(item => item.part === part).map(item => item.pattern);
@@ -234,10 +233,11 @@ export function sentLastTime({ wiring, site, root, files, readText, helpers = []
   // Only a copy that holds its own words: a name or the code that saved it can point at another call's.
   const copy = savedPromptFor({ root, files, patterns, own, rivals, others: named });
   if (!copy) return undefined;
-  // Where its blocks' text may come from: the prompt files its program is known to read.
-  const known = [...new Set([...[site, ...others].flatMap(item => (item.pieces || []).filter(piece => piece.role === 'file').map(piece => piece.file)),
-    ...(wiring.assets || []).filter(asset => asset.path && asset.owner === part).map(asset => asset.path as string)])].slice(0, 120);
-  return anatomyOf(copy, 'text', { root, files, readText: textOf, near: [copy.file, site.site.file], known, skip: (wiring.saved || []).map(item => item.pattern), helpers });
+  // Where its blocks' text comes from: the files this call is told (its card's own), every one a
+  // block holds; else a file a block's tag names (<skill name="x">). Another program's files are not
+  // this call's, however alike their words.
+  const toldFiles = [...new Set([...site.prompts, ...(site.inputs || []).filter(file => file.includes('/')), ...(site.pieces || []).filter(piece => piece.role === 'file').map(piece => piece.file)])];
+  return anatomyOf(copy, 'text', { root, files, readText: textOf, near: [copy.file, site.site.file], own: toldFiles, known: toldFiles, skip: (wiring.saved || []).map(item => item.pattern), helpers });
 }
 
 // ---- the cards ----------------------------------------------------------------------------
@@ -288,6 +288,25 @@ export function pieceTexts(site: AiSite, readText: (file: string) => string | un
   });
 }
 
+// The file a traced path stands for in a view: one of the call's own files (what its card lists) that
+// fits it, else the newest file of the project that does. So every view of a call shows the same files.
+// A file that changes per run (a topic's structure.md) is never a call's own fixed file (a prompt file, a
+// style guide pasted in) nor a test's fixture: its example is the newest of the rest.
+const TEST_DATA = /(^|\/)(tests?|__tests__|spec|fixtures?|golden|testdata)\//i;
+export function toldOrNewest(site: AiSite, root: string, files: string[], wiring?: Pick<Wiring, 'ai'>) {
+  const own = [...new Set([...site.prompts, ...(site.inputs || []).filter(file => file.includes('/'))])];
+  // Every call's own fixed files: prompt files and files pasted in.
+  const prompts = new Set((wiring?.ai || []).flatMap(item => [...item.prompts, ...(item.inputs || []).filter(file => file.includes('/'))]));
+  let rest: string[] | undefined;
+  return (pattern: string) => {
+    const fits = new RegExp(`(^|/)${pattern.replace(/^\.?\//, '').replace(/[.+?^$()[\]\\|]/g, '\\$&').replace(/\{[^}]*\}/g, '[^/]*').replace(/\*/g, '[^/]*')}$`);
+    const mine = own.filter(file => fits.test(file));
+    if (mine.length === 1) return newestMatching(root, mine, mine[0] as string);
+    rest ??= files.filter(file => !prompts.has(file) && !TEST_DATA.test(file));
+    return newestMatching(root, rest, pattern);
+  };
+}
+
 export function aiCallCard({ db, wiring, id, readText, defsOf, root, files }: Input): AiCard | undefined {
   if (!wiring) return undefined;
   const site = wiring.ai.find((item: AiSite) => aiId(item.site) === id);
@@ -333,7 +352,7 @@ export function aiCallCard({ db, wiring, id, readText, defsOf, root, files }: In
   const got = sentLastTime({ wiring, site, root, files: listed, readText, helpers });
   const traced = got ? undefined : traceFromCode({ pieces: pieceList, inputs: site.inputs || [], readText, files: listed, helpers });
   const raw = wiring.lineage?.[id];
-  const lineage = raw && lineageView(raw, pattern => newestMatching(root, listed, pattern), codeText(readText));
+  const lineage = raw && lineageView(raw, toldOrNewest(site, root, listed, wiring), codeText(readText));
   const promptText = got ? readText(got.file) || '' : pieceList.map(piece => piece.text).join('\n\n');
   const used = usedBy(wiring.lineage, id).map(one => { const other = wiring.ai.find(item => aiId(item.site) === one.id); return { ...one, ...(other ? { symbol: other.site.symbol, file: other.site.file } : {}) }; });
   const home = (wiring.logic || []).find(fn => fn.ai?.some(one => one.id === id));

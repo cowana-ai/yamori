@@ -18,6 +18,7 @@ export type FlowAi = {
   models: { value: string; key: string; file: string; line: number; source: 'config' | 'code' }[];
   likely?: boolean;
   prompts: string[];
+  inputs?: string[];
 };
 export type FlowHop = {
   part: string;
@@ -273,6 +274,7 @@ export function mapContext(db: any, wiring: Wiring | undefined, words: string[] 
         models: sites.flatMap(item => item.models).map(model => ({ value: model.value, key: model.key, file: model.site.file, line: model.site.line, source: model.source })).filter((model, index, all) => all.findIndex(other => other.value === model.value && other.key === model.key) === index),
         ...(sites.length && sites.every(item => item.modelsBy === 'name') ? { likely: true } : {}),
         prompts: [...new Set(sites.flatMap(item => item.prompts))],
+        ...(() => { const inputs = [...new Set(sites.flatMap(item => (item.inputs || []).filter(file => file.includes('/'))))]; return inputs.length ? { inputs } : {}; })(),
       });
     }
     return out;

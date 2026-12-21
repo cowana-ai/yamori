@@ -710,10 +710,10 @@ body.vscode-high-contrast:has(#stages-view.st-bins-on), body.vscode-high-contras
 .st-bins .bn-got-open { flex: 1 1 auto; min-width: 0; display: flex; align-items: baseline; gap: 8px; padding: 4px 8px; border: 0; border-left: 3px solid var(--bn-got); border-radius: 2px 5px 5px 2px; background: linear-gradient(to right, color-mix(in oklch, var(--bn-got) 24%, transparent) var(--bn-got-w), color-mix(in oklch, var(--bn-got) 5%, transparent) var(--bn-got-w)); color: var(--bn-ink); font: inherit; font-size: 12.5px; text-align: left; cursor: pointer; }
 .st-bins .bn-got-open:hover { box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--bn-got) 60%, transparent); }
 .st-bins .bn-got-open:focus-visible, .st-bins .bn-got-src:focus-visible { outline: 2px solid var(--bn-focus); outline-offset: 1px; }
-.st-bins .bn-got-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.st-bins .bn-got-name { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; white-space: normal; text-align: left; font-weight: 600; }
 .st-bins .bn-got-words { flex: none; font-size: 11px; color: var(--bn-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.st-bins .bn-got-src { flex: 0 1 auto; max-width: 42%; display: inline-flex; align-items: center; gap: 4px; padding: 2px 6px; border: 0; border-radius: 4px; background: none; color: var(--bn-link); font: inherit; font-size: 11.5px; cursor: pointer; }
-.st-bins .bn-got-src > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st-bins .bn-got-src { flex: 0 1 auto; max-width: 100%; display: inline-flex; align-items: center; gap: 4px; padding: 2px 6px; border: 0; border-radius: 4px; background: none; color: var(--bn-link); font: inherit; font-size: 11.5px; cursor: pointer; }
+.st-bins .bn-got-src > span { white-space: normal; overflow-wrap: anywhere; }
 .st-bins .bn-got-src:hover { background: var(--bn-surface-2); }
 .st-bins .bn-got-by { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-left: auto; }
 .st-bins .bn-got-more { justify-self: start; font-size: 12px; }
@@ -736,11 +736,13 @@ body.vscode-high-contrast:has(#stages-view.st-bins-on), body.vscode-high-contras
 .st-bins .bn-lin-role { display: grid; gap: 4px; }
 .st-bins .bn-lin-rows { list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; }
 .st-bins .bn-lin-row { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(84px, 34%); align-items: center; gap: 6px; padding: 3px 0; border-bottom: 1px solid color-mix(in oklch, var(--bn-border) 50%, transparent); }
-.st-bins .bn-lin-row.got { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1.25fr); border-bottom: 0; padding: 1px 0; }
+.st-bins .bn-lin-row.got { grid-template-columns: minmax(150px, 1fr) auto minmax(0, 1.1fr); border-bottom: 0; padding: 2px 0; }
 .st-bins .bn-lin-row.got .bn-got-open { min-height: 28px; }
 .st-bins .bn-lin-srcs { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
 .st-bins .bn-lin-chip { max-width: 100%; border-radius: 5px; border-left: 3px solid var(--bn-got); font-size: 11.5px; min-height: 22px; padding: 1px 7px; }
-.st-bins .bn-lin-chip .bn-lin-name, .st-bins .bn-lin-chip code { overflow: hidden; text-overflow: ellipsis; }
+/* Names in full, wrapping when space is short: a source cut to "judg…" says nothing. */
+.st-bins .bn-lin-chip .bn-lin-name, .st-bins .bn-lin-chip code { white-space: normal; overflow-wrap: anywhere; text-align: left; }
+.st-bins .bn-lin-chip { height: auto; }
 .st-bins .bn-lin-chip.k-ai { color: var(--bn-lin-ai); background: color-mix(in oklch, var(--bn-lin-ai) 10%, var(--bn-surface)); font-weight: 600; }
 .st-bins .bn-lin-chip.k-text, .st-bins .bn-lin-chip.k-computed { border-left-style: dashed; color: var(--bn-muted); }
 .st-bins .bn-lin-quote { overflow: hidden; text-overflow: ellipsis; font-style: italic; }

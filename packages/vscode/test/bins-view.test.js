@@ -3229,7 +3229,7 @@ test('What it got last run: the message a call was really sent, part by part wit
     const got = { file: 'runs/r1/02-write.prompt.md', at: new Date().toISOString(), lines: 40, words: 1200, match: 'text',
       roles: [{ role: 'system', line: 1, end: 12, words: 700 }, { role: 'user', line: 13, end: 40, words: 500 }],
       blocks: [
-        { role: 'system', kind: 'text', line: 3, end: 6, words: 300, sample: ['Write one part.'], source: { file: 'prompts/writer.md', line: 1 } },
+        { role: 'system', kind: 'text', line: 3, end: 6, words: 300, sample: ['Write one part.'], source: { file: 'prompts/writer.md', line: 1 }, sources: [{ file: 'prompts/writer.md', line: 1 }, { file: 'prompts/writer-tests.md', line: 1 }] },
         { role: 'system', kind: 'tag', tag: 'skill', name: 'tone', line: 8, end: 11, words: 400, sample: ['# Tone', 'Warm and plain.'], source: { file: 'skills/tone/SKILL.md', line: 1 }, by: { key: 'model.py#skillBlock@200', symbol: 'skillBlock' } },
         { role: 'user', kind: 'tag', tag: 'structure', line: 15, end: 30, words: 450, sample: ['### Part one'], by: { key: 'model.py#inputBlock@210', symbol: 'inputBlock' } },
         { role: 'user', kind: 'text', heading: 'TASK', line: 32, end: 40, words: 50, sample: ['## TASK', 'Return it.'] },
@@ -3260,7 +3260,8 @@ test('What it got last run: the message a call was really sent, part by part wit
     assert.deepEqual(got1.querySelectorAll('.bn-got-name').map(text), ['Instructions', 'skill · tone', 'structure', 'Task']);
     assert.deepEqual(got1.querySelectorAll('.bn-got-role-head').map(head => text(head.querySelector('b'))), ['System · how to act', 'User · this job']);
     assert.match(text(got1.querySelectorAll('.bn-got-role-head')[0]), /made byskillBlock×1/);
-    assert.deepEqual(got1.querySelectorAll('.bn-got-src').map(button => button.dataset.file), ['prompts/writer.md', 'skills/tone/SKILL.md']);
+    assert.deepEqual(got1.querySelectorAll('.bn-got-src').map(button => button.dataset.file), ['prompts/writer.md', 'prompts/writer-tests.md', 'skills/tone/SKILL.md'], 'a part made of two files names both');
+    assert.deepEqual(got1.querySelectorAll('.bn-got-src').map(text), ['writer.md', 'writer-tests.md', 'SKILL.md'], 'whole names');
     // A call no run saved: traced from its code, said first and drawn dashed; the gaps filled while it runs hatched.
     const traced = panel().querySelectorAll('.bn-got').find(section => section.className.includes('traced'));
     assert.match(text(traced.querySelector('.bn-got-head')), /^Traced from codewhat the code puts in · no run saved a copy$/);

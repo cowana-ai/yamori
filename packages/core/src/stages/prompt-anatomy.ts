@@ -21,6 +21,9 @@ export type PromptBlock = {
   // Its first lines, as they were sent.
   sample: string[];
   source?: { file: string; line?: number; likely?: true };
+  // Every one of the call's own files its text holds, in the order they appear (a system part made of
+  // judge.md, then tests.md, then the stage's file).
+  sources?: { file: string; line: number }[];
   by?: { key: string; symbol: string };
 };
 export type PromptRole = { role: string; line: number; end: number; words: number };
@@ -237,8 +240,43 @@ function sourceOf(block: PromptBlock, all: string[], sources: Sources): PromptBl
   return named.length === 1 && block.name ? { file: named[0] as string, likely: true } : undefined;
 }
 
+// A file's distinctive lines, as they would read once sent: a YAML value without its key and quotes
+// (question: "Does it…" → Does it…), a Markdown line without its marks. Long enough to tell files apart.
+function telling(text: string, file: string): string[] {
+  const out: string[] = [];
+  // A comment in YAML, TOML or the like is not sent; in Markdown "# …" is a heading that is.
+  const comments = /\.(ya?ml|toml)$/i.test(file);
+  for (const raw of text.split('\n')) {
+    if (comments && /^\s*#/.test(raw)) continue;
+    const line = keyLine(raw.replace(/^\s*-?\s*[\w.-]+:\s+(?=\S)/, '').replace(/^["']|["'],?$/g, ''));
+    if (line.length >= 24 && /[A-Za-z]{3,}.*\s.*[A-Za-z]{3,}/.test(line)) out.push(line.slice(0, 48));
+    // Enough to find a file only part of which is sent (the questions for one kind of part).
+    if (out.length >= 16) break;
+  }
+  return out;
+}
+/** The call's own files whose text a block holds, in the order they appear in it. */
+function sourcesIn(body: string[], own: string[], readText: (file: string) => string | undefined): { file: string; line: number }[] {
+  const sent = body.map(keyLine).join('\n');
+  const out: { file: string; line: number; at: number }[] = [];
+  for (const file of own) {
+    if (!TEXT_FILE.test(file)) continue;
+    const text = readText(file);
+    if (!text) continue;
+    const own = text.split('\n').map(keyLine);
+    for (const probe of telling(text, file)) {
+      const at = sent.indexOf(probe);
+      if (at < 0) continue;
+      const line = own.findIndex(one => one.includes(probe.slice(0, 24)));
+      out.push({ file, line: line >= 0 ? line + 1 : 1, at });
+      break;
+    }
+  }
+  return out.sort((a, b) => a.at - b.at).map(({ file, line }) => ({ file, line }));
+}
+
 /** A saved prompt as blocks, each with where its text came from and the helper that makes it. */
-export function anatomyOf(copy: { file: string; at: string; text: string; truncated?: true }, match: PromptAnatomy['match'], context: { root: string; files: string[]; readText: (file: string) => string | undefined; near: string[]; known: string[]; skip: string[]; helpers: HelperTemplate[] }): PromptAnatomy {
+export function anatomyOf(copy: { file: string; at: string; text: string; truncated?: true }, match: PromptAnatomy['match'], context: { root: string; files: string[]; readText: (file: string) => string | undefined; near: string[]; own?: string[]; known: string[]; skip: string[]; helpers: HelperTemplate[] }): PromptAnatomy {
   const cut = promptBlocks(copy.text);
   const lines = copy.text.split('\n');
   const templates = context.helpers.flatMap(helper => { const line = templateLine(helper.text); return line ? [{ helper, ...line }] : []; });
@@ -249,9 +287,11 @@ export function anatomyOf(copy: { file: string; at: string; text: string; trunca
     const opening = (lines[block.line - 1] as string).trim();
     const made = templates.filter(item => item.regex.test(opening)).sort((a, b) => b.weight - a.weight)[0];
     const body = block.kind === 'tag' ? lines.slice(block.line, block.end - 1) : lines.slice(block.line - 1, block.end);
-    const source = block.kind === 'image' ? undefined : sourceOf(block, body, { ...sources, known: [...found, ...sources.known] });
+    // The call's own files first, every one the block holds; else the one file it names or holds.
+    const many = block.kind === 'image' ? [] : sourcesIn(body, context.own || [], context.readText);
+    const source: PromptBlock['source'] = block.kind === 'image' ? undefined : many[0] || sourceOf(block, body, { ...sources, known: [...found, ...sources.known] });
     if (source && !source.likely && !found.includes(source.file)) found.unshift(source.file);
-    return { ...block, ...(source ? { source } : {}), ...(made ? { by: { key: made.helper.key, symbol: made.helper.symbol } } : {}) };
+    return { ...block, ...(source ? { source } : {}), ...(many.length > 1 ? { sources: many } : {}), ...(made ? { by: { key: made.helper.key, symbol: made.helper.symbol } } : {}) };
   });
   return { file: copy.file, at: copy.at, lines: cut.lines, words: cut.words, roles: cut.roles, blocks, ...(cut.blocks.length > blocks.length ? { more: cut.blocks.length - blocks.length } : {}), ...(copy.truncated ? { truncated: true as const } : {}), match };
 }

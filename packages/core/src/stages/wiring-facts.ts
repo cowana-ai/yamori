@@ -137,6 +137,7 @@ const aiCall = (item: FlowAi): AiCall => ({
   output: item.output,
   models: item.models.map(({ value, key, file, line }) => ({ value, key, file, line })),
   prompts: item.prompts,
+  ...(item.inputs?.length ? { inputs: item.inputs } : {}),
   ...(item.likely ? { likely: true } : {}),
   ...(item.note ? { note: item.note } : {}),
 });
@@ -148,7 +149,8 @@ const aiCall = (item: FlowAi): AiCall => ({
 export function aiLine(call: AiCall, { brief = false }: { brief?: boolean } = {}): string {
   const file = (rel: string) => (brief ? rel.split('/').pop() : rel);
   const where = brief ? call.symbol : `${call.symbol} (${call.file}:${call.line})`;
-  const prompts = call.prompts.length ? `; prompt ${call.prompts.slice(0, 2).map(file).join(', ')}` : '';
+  const prompts = (call.prompts.length ? `; prompt ${call.prompts.slice(0, 2).map(file).join(', ')}${call.prompts.length > 2 ? ` +${call.prompts.length - 2}` : ''}` : '') +
+    (call.inputs?.length ? `; pasted in ${call.inputs.slice(0, 2).map(file).join(', ')}${call.inputs.length > 2 ? ` +${call.inputs.length - 2}` : ''}` : '');
   const output = call.output === 'image' ? 'a picture' : 'text';
   if (!call.models.length) return `${where}: ${call.note ? `${call.note.replace(/\.$/, '')} (model chosen at run time)` : `${output} from a model chosen at run time`}${prompts}`;
   const models = call.models.slice(0, 2).map(model => `${model.value} (${model.key ? `setting ${model.key}` : 'written in the code'}, ${file(model.file)}:${model.line})`).join(', ');

@@ -241,6 +241,59 @@ test('each part says where its text came from (a filled-in template too) and whi
   }
 });
 
+test("a part made of several of the call's files lists each, in order; another program's file is not its source", () => {
+  const files: Record<string, string> = {
+    'judges/tone/judge.md':
+      '# The tone judge\n\nYou read a draft as a busy reader would and say where it loses them.\n',
+    'judges/tone/tests.md': '## How to test a section\n\nQuote the sentence that loses the reader before you answer.\n',
+    'pages/article.md': 'An article is read top to bottom, once, on a phone.\n',
+    // Only the questions for this kind of part are sent, as "- id: question".
+    'judges/tone/questions.yaml':
+      '# Asked of every section; titles get their own.\nquestions:\n  - id: title_clear\n    question: "Does the title name the one thing the article is about?"\n  - id: warm\n    question: "Does every paragraph sound like a person talking to one reader?"\n',
+    // Another program's prompt that happens to share a sentence.
+    'other/reply-rules.md': 'Answer with JSON only: a list of issues, each with a quote.\n',
+  };
+  const text = [
+    '### system',
+    '# The tone judge',
+    '',
+    'You read a draft as a busy reader would and say where it loses them.',
+    '',
+    '## How to test a section',
+    '',
+    'Quote the sentence that loses the reader before you answer.',
+    '',
+    'An article is read top to bottom, once, on a phone.',
+    '### user',
+    '<questions>',
+    '- warm: Does every paragraph sound like a person talking to one reader?',
+    '</questions>',
+    '',
+    'Answer with JSON only: a list of issues, each with a quote.',
+  ].join('\n');
+  const own = ['judges/tone/judge.md', 'judges/tone/tests.md', 'pages/article.md', 'judges/tone/questions.yaml'];
+  const got = anatomyOf({ file: 'runs/r1/01-tone.prompt.md', at: '2027-01-15T08:00:00.000Z', text }, 'text', {
+    root: '/nowhere',
+    files: [...Object.keys(files), 'runs/r1/01-tone.prompt.md'],
+    readText: (file) => files[file],
+    near: ['judging.py'],
+    own,
+    known: own,
+    skip: ['*.prompt.md'],
+    helpers: [],
+  });
+  const sources = (block: any) => (block.sources || (block.source ? [block.source] : [])).map((one: any) => one.file);
+  assert.deepEqual(
+    got.blocks.map((block) => [block.role, block.tag || block.kind, sources(block)]),
+    [
+      ['system', 'text', ['judges/tone/judge.md', 'judges/tone/tests.md', 'pages/article.md']],
+      ['user', 'questions', ['judges/tone/questions.yaml']],
+      ['user', 'text', []],
+    ],
+    "three files in one part, each named; a YAML file by its values, not its comments; no other program's file",
+  );
+});
+
 test('a process shows what each helper makes and what each AI call got last run, with the helper that made each part', {
   skip: noSqlite,
 }, () => {

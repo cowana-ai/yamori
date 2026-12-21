@@ -3,7 +3,7 @@
 // each ML model, the calls into functions that do more (opened in place, as deep as the logic goes)
 // and the files it writes, with the newest one a run left. One panel, from start to end.
 import { aiId } from './ai-index.ts';
-import { codeText, pieceTexts, programsInto, sentLastTime } from './ai-cards.ts';
+import { codeText, pieceTexts, programsInto, sentLastTime, toldOrNewest } from './ai-cards.ts';
 import { type Answer, aboutOf, answerName, answerOf } from './answer.ts';
 import { newestMatching } from './datafiles.ts';
 import { mapContext } from './flow.ts';
@@ -182,7 +182,7 @@ export function processFor(input: ProcessInput, from: ProcessFrom): Process | un
     const got = site && sentLastTime({ wiring, site, root: input.root, files: files(), readText: input.readText, helpers });
     // Where each part of its prompt comes from, traced through the code (lineage.ts).
     const lineage = wiring.lineage?.[step.id];
-    if (lineage) step.lineage = lineageView(lineage, pattern => newestMatching(input.root, files(), pattern), codeText(input.readText));
+    if (lineage) step.lineage = lineageView(lineage, site ? toldOrNewest(site, input.root, files(), wiring) : pattern => newestMatching(input.root, files(), pattern), codeText(input.readText));
     // The AI calls that take its answer: what comes out goes on there.
     const used = usedBy(wiring.lineage, step.id).map(one => { const other = sites.get(one.id); return { ...one, ...(other ? { symbol: other.site.symbol, file: other.site.file } : {}) }; });
     if (used.length) step.usedBy = used;

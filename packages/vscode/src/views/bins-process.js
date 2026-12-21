@@ -455,7 +455,8 @@ function createBinsProcess({
     const row = block => {
       const kind = gotKind(block), name = gotName(block), from = fromOf(block);
       const chips = [
-        ...(block.source ? [h('button', { type: 'button', class: 'bn-fl-chip bn-lin-chip k-file bn-got-src', data: { bins: 'assetOpen', file: block.source.file }, title: (block.source.likely ? 'Likely from ' : 'Its text comes from ') + block.source.file }, flowIcon('file', 12), h('span', { class: 'bn-lin-name' }, block.source.file.split('/').pop()))] : []),
+        // Every file its text comes from, in the order they appear in it (judge.md, tests.md, the stage's file).
+        ...(block.sources || (block.source ? [block.source] : [])).map(one => h('button', { type: 'button', class: 'bn-fl-chip bn-lin-chip k-file bn-got-src', data: { bins: 'assetOpen', file: one.file }, title: (one.likely ? 'Likely from ' : 'Its text comes from ') + one.file }, flowIcon('file', 12), h('span', { class: 'bn-lin-name' }, one.file.split('/').pop()))),
         ...(() => {
           // Its real sources; else the code that works it out (topic.viewer), not just its wrapper.
           const all = (from?.chips || []).filter(chip => !(block.source && (chip.kind === 'prompt' || chip.kind === 'file')));

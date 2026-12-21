@@ -162,6 +162,8 @@ export interface AiCall {
   output: 'text' | 'image';
   models: { value: string; key: string; file: string; line: number }[];
   prompts: string[];
+  // Files pasted into its message (a list of questions, a profile), as the card's Pasted in.
+  inputs?: string[];
   likely?: boolean;
   note?: string;
 }
