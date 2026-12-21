@@ -1365,6 +1365,31 @@ test('a YAML file opens as a readable page: its comment as an introduction, its 
   } finally { ctx.done(); }
 });
 
+test('after a change the AI list and logic marks the page holds are asked for with their tag, and an unchanged one comes back as the tag alone', async () => {
+  const ctx = await binsMap(4);
+  try {
+    await until(() => ctx.posts.some(post => post.type === 'map/models') && ctx.posts.some(post => post.type === 'map/logic'));
+    const last = type => ctx.posts.filter(post => post.type === type).at(-1);
+    ctx.view.receive({ type: 'map/models', req: last('map/models').req, rev: 1, tag: 'models-1', saved: [], ml: [],
+      ai: [{ id: 'a1', part: 'j0', partName: 'Job 0', stage: 'j0s1', stageName: 'Stage 1', file: 'a.py', line: 3, symbol: 'plan', output: 'text', models: [], prompts: [], pieces: 1, saved: [] }] });
+    const counts = { ai: 1, ml: 0, rules: 0, models: ['gpt-5.2'], aiIds: ['a1'] };
+    ctx.view.receive({ type: 'map/logic', req: last('map/logic').req, rev: 1, tag: 'logic-1', parts: { j0: counts }, stages: { 'j0/j0s1': counts }, steps: {}, total: { ai: 1, ml: 0, rules: 0 } });
+    const mark = () => text(ctx.bins().find(node => node.dataset.bin === 'job:j0').querySelectorAll('button').find(item => item.dataset.bins === 'aiFor'));
+    await until(() => mark() === 'AI 1');
+    const [models, logics] = [ctx.posts.filter(post => post.type === 'map/models').length, ctx.posts.filter(post => post.type === 'map/logic').length];
+    // The code changed: both are asked for again, saying which copy the page holds.
+    ctx.view.receive({ type: 'map/wiring', req: 0, hash: 'after-an-edit' });
+    await until(() => ctx.posts.filter(post => post.type === 'map/models').length > models && ctx.posts.filter(post => post.type === 'map/logic').length > logics);
+    assert.equal(last('map/models').have, 'models-1');
+    assert.equal(last('map/logic').have, 'logic-1');
+    // Nothing in them changed: the tag alone comes back and the page keeps what it shows.
+    ctx.view.receive({ type: 'map/models', req: last('map/models').req, rev: 1, tag: 'models-1', same: true });
+    ctx.view.receive({ type: 'map/logic', req: last('map/logic').req, rev: 1, tag: 'logic-1', same: true });
+    await new Promise(resolve => setTimeout(resolve, 30));
+    assert.equal(mark(), 'AI 1', 'the AI list is kept');
+  } finally { ctx.done(); }
+});
+
 test('AI & models: a search that matches lists them beside the map and lights up where they are; marks on the parts; cards say what each is told', async () => {
   const ctx = await binsMap(4);
   const shell = () => ctx.root.querySelector('.st-bins');

@@ -1628,6 +1628,12 @@ test('map/models lists every AI call by part from the saved wiring, with the mod
       assert.equal(typeof entry.id, 'string');
     }
     assert.ok(reply.ai.some(entry => /agents\/(email|sales)\//.test(entry.file)), 'the agents that call the helper');
+    // Asked again with the copy the page holds: unchanged, only its tag comes back.
+    assert.equal(typeof reply.tag, 'string');
+    await ctx.send({ type: 'map/models', req: 94, have: reply.tag });
+    assert.deepEqual(ctx.posted.findLast(message => message.type === 'map/models'), { type: 'map/models', req: 94, rev: reply.rev, tag: reply.tag, same: true });
+    await ctx.send({ type: 'map/models', req: 95, have: 'an older copy' });
+    assert.deepEqual(ctx.posted.findLast(message => message.type === 'map/models').ai, reply.ai, 'another copy held: the whole list');
     // A call's card: what it sends as text, read from the file now; a model id not found says so.
     const email = reply.ai.find(entry => entry.file.startsWith('agents/email/'));
     await ctx.send({ type: 'map/aiCall', req: 92, id: email.id });

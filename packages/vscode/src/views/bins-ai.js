@@ -35,7 +35,8 @@ function createBinsAi({
     if (modelsRev !== undefined && modelsRev === data.rev) return;
     modelsRev = data.rev;
     modelsReq = nextSeq();
-    send('map/models', { req: modelsReq });
+    // The list held already: only its tag comes back when nothing in it changed.
+    send('map/models', { req: modelsReq, ...(data.models?.tag ? { have: data.models.tag } : {}) });
   }
   // --- logic on the map (map/logic, map/logicFor; read from the code, no AI): what each part,
   // stage and step holds (AI calls, ML models, and rules: choices, tables, limits, checks, retries,
@@ -45,7 +46,7 @@ function createBinsAi({
     if (logicRev !== undefined && logicRev === data.rev) return;
     logicRev = data.rev;
     logicReq = nextSeq();
-    send('map/logic', { req: logicReq });
+    send('map/logic', { req: logicReq, ...(data.logic?.tag ? { have: data.logic.tag } : {}) });
   }
   const logicForReqs = new Map();
   // One function's marks: asked once per version of the map, then kept.

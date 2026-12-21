@@ -142,3 +142,54 @@ test("the browser map puts a plan from Claude Code's plan mode on the Plan canva
   assert.deepEqual(review.said, ["I'll assume an empty goal means a goal of only spaces too."]);
   assert.equal(review.model, false);
 });
+
+test('a save reaches the browser map in about a second: a mapped step that starts asking a model is in its AI list', { timeout: 60_000 }, async (t) => {
+  const { mapped } = require(path.join(__dirname, '..', '..', 'core', 'test', 'helpers', 'mapped.cjs'));
+  const ctx = await mapped();
+  let host;
+  t.after(async () => {
+    await host?.stop();
+    ctx.cleanup();
+  });
+  host = await startMapHost(ctx.root, {
+    args: ['--cache', path.join(ctx.temp, 'cache'), '--no-agents'],
+    env: { PATH: process.env.PATH, HOME: ctx.home, USERPROFILE: ctx.home, YAMORI_HOME: path.join(ctx.home, '.yamori') },
+  });
+  assert.equal((await host.send({ type: 'stages', message: { type: 'ready' } })).status, 204);
+  let req = 100;
+  const models = async () => {
+    const mine = ++req;
+    await host.send({ type: 'stages', message: { type: 'map/models', req: mine } });
+    const end = Date.now() + 20_000;
+    for (;;) {
+      const got = host.posted.find((message) => message.type === 'map/models' && message.req === mine);
+      if (got || Date.now() > end) return got;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+  };
+  const asks = (list) => (list?.ai || []).some((one) => one.symbol === 'run_step');
+  assert.equal(asks(await models()), false, 'no AI call before the save');
+  // The act stage's run_step starts asking a model.
+  const actor = path.join(ctx.root, 'agent', 'actor.py');
+  const text = await fs.readFile(actor, 'utf8');
+  const started = Date.now();
+  await fs.writeFile(
+    actor,
+    text.replace(
+      'def run_step(step):\n',
+      'def run_step(step):\n    client.chat.completions.create(model="gpt-5-mini", messages=[{"role": "user", "content": str(step)}])\n',
+    ),
+  );
+  let seen;
+  while (!seen && Date.now() - started < 20_000) {
+    const list = await models();
+    if (asks(list)) seen = list.ai.find((one) => one.symbol === 'run_step');
+    else await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  const took = Date.now() - started;
+  t.diagnostic(`in the AI list ${took} ms after the save`);
+  assert.ok(seen, 'the new AI call is listed');
+  assert.equal(seen.stageName, 'Act', 'in the stage of the step that makes it');
+  // A second after the save, with room for a slow machine.
+  assert.ok(took < 5000, `in the AI list ${took} ms after the save`);
+});

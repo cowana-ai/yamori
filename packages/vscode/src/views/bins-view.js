@@ -6597,7 +6597,9 @@ function createBinsView(env) {
       }
       if (kind === 'logic') {
         if (message.req !== binsAi.logicReq) return;
-        data.logic = { parts: message.parts || {}, stages: message.stages || {}, steps: message.steps || {}, total: message.total, ...(message.wraps ? { wraps: message.wraps } : {}), ...(message.order ? { order: message.order } : {}) };
+        // Unchanged since the list it holds (the host sent only its tag): nothing to draw again.
+        if (message.same) return;
+        data.logic = { parts: message.parts || {}, stages: message.stages || {}, steps: message.steps || {}, total: message.total, ...(message.wraps ? { wraps: message.wraps } : {}), ...(message.order ? { order: message.order } : {}), ...(message.tag ? { tag: message.tag } : {}) };
         drawAi();
         draw();
         return;
@@ -6612,7 +6614,8 @@ function createBinsView(env) {
       }
       if (kind === 'models') {
         if (message.req !== binsAi.modelsReq) return;
-        data.models = { ai: message.ai || [], ml: message.ml || [], saved: message.saved || [] };
+        if (message.same) return;
+        data.models = { ai: message.ai || [], ml: message.ml || [], saved: message.saved || [], ...(message.tag ? { tag: message.tag } : {}) };
         drawAi();
         draw();
         syncAiSearch();

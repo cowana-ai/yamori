@@ -892,14 +892,14 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
         // panel, the marks on the bins and the search's AI group.
         case 'models': {
           const wiring = await wiringFor(item, db, graph);
-          reply({ rev: db.rev(), ...aiIndex(db, wiring) });
+          reply(unlessHeld(value, { rev: db.rev(), ...aiIndex(db, wiring) }));
           return;
         }
         // Where logic sits (logic-index.ts, no model): AI calls, ML models and decisions for each
         // part, stage and step, with what their functions reach.
         case 'logic': {
           const wiring = await wiringFor(item, db, graph);
-          reply({ rev: db.rev(), ...logicIndex(db, wiring) });
+          reply(unlessHeld(value, { rev: db.rev(), ...logicIndex(db, wiring) }));
           return;
         }
         // One step's marks line by line, and the logic behind each function it calls.
@@ -1427,6 +1427,14 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
     refreshWiring(item, db, input);
     if (facts && !item.wiring?.facts) return item.wiringRun?.catch(() => item.wiring) ?? item.wiring;
     return item.wiring ?? item.wiringRun?.catch(() => undefined);
+  }
+  // A list the page asks for again after every change (the AI list, the logic marks): tagged by
+  // its contents, and only the tag sent back when the page already holds that list (have), so an
+  // edit that changes neither costs the page nothing to receive or draw.
+  function unlessHeld(value: any, payload: any) {
+    const { rev, ...rest } = payload;
+    const tag = stages.contentHash(JSON.stringify(rest));
+    return value?.have === tag ? { rev, tag, same: true } : { ...payload, tag };
   }
   // The wiring's memo for a project: with what it worked out from each file kept on disk, in the
   // host's folder for the project (outside it), so the map opened again parses only what changed.
