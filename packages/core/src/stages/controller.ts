@@ -38,7 +38,7 @@ import engine from '../engine/engine.cjs';
 import { estimateTokens } from '../shared/tokens.ts';
 import { ValueFlow } from './value-flow.ts';
 import { Connections } from './connections.ts';
-import { computeWiring, newWiringMemo, wiringKey, type Wiring } from './wiring.ts';
+import { computeWiring, newWiringMemo, WIRING_VERSION, wiringKey, type Wiring } from './wiring.ts';
 import { savedWiring } from './wiring-facts.ts';
 import { aiCallCard, mlModelCard } from './ai-cards.ts';
 import { aiId, aiIndex } from './ai-index.ts';
@@ -61,6 +61,9 @@ import { needsYou } from '../agentwatch/needs.ts';
 import { applyWords, NEED_AI_CLI, parseWords, WORDS_SCHEMA, wordsTask } from '../agentwatch/words.ts';
 import { dbStepMap } from '../history/stepmap.ts';
 import { createTextCache } from './text-cache.ts';
+import { codeStamp, fileShards } from './file-shards.ts';
+import { factsPool } from './facts-pool.ts';
+import { VERSION } from '../paths.ts';
 
 // The most file text a project keeps in memory between reads (characters), about 64 MB.
 const TEXT_CACHE_BYTES = 64 * 1024 * 1024;
@@ -1425,10 +1428,23 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
     if (facts && !item.wiring?.facts) return item.wiringRun?.catch(() => item.wiring) ?? item.wiring;
     return item.wiring ?? item.wiringRun?.catch(() => undefined);
   }
+  // The wiring's memo for a project: with what it worked out from each file kept on disk, in the
+  // host's folder for the project (outside it), so the map opened again parses only what changed.
+  function wiringMemoFor(item: any) {
+    if (item.wiringMemo) return item.wiringMemo;
+    const dir = item.entry?.cacheDir ?? item.entry?.store?.dir;
+    item.wiringMemo = newWiringMemo();
+    if (typeof dir === 'string' && dir) {
+      item.wiringMemo.shards = fileShards(dir, `${WIRING_VERSION}-${VERSION}-${codeStamp()}`);
+      // Kept files no text has used in a while (or older versions') go, once per run.
+      setTimeout(() => void item.wiringMemo?.shards?.prune().catch(() => 0), 60_000).unref?.();
+    }
+    return item.wiringMemo;
+  }
   function refreshWiring(item: any, db: any, input: any) {
     if (item.wiringRun) { item.wiringAgain = true; return; }
     const shown = item.wiring?.hash;
-    item.wiringRun = computeWiring({ ...input, readText: (file: string) => textOf(item, file), indexer: (stepIndexer ??= new project.Indexer()), memo: (item.wiringMemo ??= newWiringMemo()) })
+    item.wiringRun = computeWiring({ ...input, readText: (file: string) => textOf(item, file), indexer: (stepIndexer ??= new project.Indexer()), memo: wiringMemoFor(item), pool: factsPool() })
       .then((made: Wiring) => {
         item.wiring = made;
         if (!db.readOnly) { try { db.setMeta('wiring', JSON.stringify(made)); } catch { /* Kept in memory. */ } }

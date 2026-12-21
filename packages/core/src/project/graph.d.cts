@@ -1,6 +1,8 @@
 // Declarations for graph.cjs, generated once from the JavaScript with tsc and kept by
 // hand until the file is converted to TypeScript (core spec C12).
 declare const _exports: {
+    scanSelection: typeof scanSelection;
+    MAX_CODE_FILES: number;
     stampSections: typeof stampSections;
     gapCode: typeof gapCode;
     blockFreshness: typeof blockFreshness;
@@ -368,7 +370,9 @@ declare function gitInfo(root: any): Promise<{
     root: string;
     gitDir: string;
 } | undefined>;
-declare function scanFiles(files: any, previous: any, indexer: any, { signal, onProgress }?: {}): Promise<{
+declare function scanSelection(rels: string[]): { files: string[]; limited: boolean };
+type ScanOptions = { signal?: AbortSignal; onProgress?: (progress: { done: number; total: number }) => void; extractMany?: (items: { rel: string; text: string }[]) => Promise<unknown[] | undefined> };
+declare function scanFiles(files: any, previous: any, indexer: any, options?: ScanOptions): Promise<{
     records: {};
     parsed: number;
     reused: number;
@@ -406,7 +410,7 @@ declare function locateProject(cwd: any, cacheRoot: any): Promise<{
 declare function listSourceFiles(root: any): Promise<any[]>;
 declare function readInside(root: any, rel: any): Promise<string>;
 declare function includeSourceFiles(root: any, graph: any, paths: any, indexer: any, read?: any): Promise<any>;
-declare function scanFolder(root: any, previous: any, indexer: any, key?: any): Promise<{
+declare function scanFolder(root: any, previous: any, indexer: any, key?: any, options?: ScanOptions): Promise<{
     version: number;
     files: {};
     edges: {

@@ -292,13 +292,15 @@ module.exports = function projectMapPanel({ engine, vscode, setting, cliPathFor,
           const rootReal = await fs.realpath(entry.root.fsPath);
           const order = new Map(project.prioritizeFiles(found.map(uri => relative(entry.root.fsPath, uri.fsPath)).filter(Boolean)).map((rel, index) => [rel, index]));
           const files = found.map(uri => ({ uri, rel: relative(entry.root.fsPath, uri.fsPath) })).filter(item => item.rel).sort((a, b) => order.get(a.rel) - order.get(b.rel));
-          const limited = files.length > project.MAX_FILES;
+          // Every code file up to the map's cap, then docs and data files up to the old total.
+          const selection = project.scanSelection(files.map(item => item.rel));
+          const picked = new Set(selection.files), limited = selection.limited;
           const manifests = {};
           for (const uri of await api.workspace.findFiles(new api.RelativePattern(entry.root, '**/{package.json,go.mod,Cargo.toml}'), EXCLUDED_GLOB, 50)) {
             const rel = relative(entry.root.fsPath, uri.fsPath);
             if (rel) try { manifests[rel] = await readSource(entry, rootReal, uri); } catch { /* Unreadable manifests add nothing. */ }
           }
-          const scanned = await project.scanFiles(files.slice(0, project.MAX_FILES).map(item => ({ rel: item.rel, read: () => readSource(entry, rootReal, item.uri, true) })), entry.graph, indexer,
+          const scanned = await project.scanFiles(files.filter(item => picked.has(item.rel)).map(item => ({ rel: item.rel, read: () => readSource(entry, rootReal, item.uri, true) })), entry.graph, indexer,
             { onProgress: ({ done, total }) => { entry.progress = `Scanning files ${done}/${total}…`; post(entry); } });
           entry.graph = { ...project.buildGraph(scanned.records, manifests), scannedAt: Date.now(), limited, root: entry.key };
           const referenced = (entry.plans?.current?.steps || []).filter(step => !step.newFile).map(step => step.file);
@@ -1230,7 +1232,11 @@ module.exports = function projectMapPanel({ engine, vscode, setting, cliPathFor,
       async rescanFiles(entry, files) {
         const rootReal = await fs.realpath(entry.root.fsPath);
         entry.graph = await project.includeSourceFiles(entry.root.fsPath, entry.graph, files, indexer, rel => readSource(entry, rootReal, fileUri(entry, rel), true));
-        await entry.store.save('graph', entry.graph).catch(() => {});
+        // Saved once edits pause, not on every save: a large project's graph is megabytes, and an
+        // older copy only means the next opening hashes a few more files.
+        clearTimeout(entry.graphSaveTimer);
+        entry.graphSaveTimer = setTimeout(() => { void entry.store.save('graph', entry.graph).catch(() => {}); }, 3000);
+        entry.graphSaveTimer.unref?.();
         return entry;
       },
       // Notebooks as their code view, the text the indexer's lines refer to.

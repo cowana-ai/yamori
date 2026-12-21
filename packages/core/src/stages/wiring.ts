@@ -28,6 +28,8 @@ import {
 } from './wiring-rules.ts';
 import { findModels, importsOf, type MlModel } from './ml-models.ts';
 import type { Assign, Expr, FnFlow } from './flows.ts';
+import type { FileShards } from './file-shards.ts';
+import { POOL_FROM } from './facts-pool.ts';
 import { folderResolver, type Resolved } from './folders.ts';
 import { type Lineage, type LineageMemo, lineages, toldFiles } from './lineage.ts';
 import { computeLogic, type FnCall, type FnLogic, fileLogic } from './logic.ts';
@@ -713,6 +715,9 @@ export type WiringInput = {
   timings?: Record<string, number>;
   // Each file's own results from the run before, by its text: an edit redoes only what it changed.
   memo?: WiringMemo;
+  // Works out many files' entries on other threads (facts-pool.ts), for a first read or a large
+  // checkout; undefined back means it could not, and the read does them itself.
+  pool?: { compute(items: { file: string; text: string }[]): Promise<Map<string, FileEntry> | undefined> };
 };
 // What one file gave, kept by a hash of its text between runs (the caller keeps one per project).
 // text: the file's text the entry was made from, so the same text is known without hashing it.
@@ -723,6 +728,9 @@ export type WiringMemo = {
   lists?: { key: string; matched: Map<string, string[]>; globbed: Map<string, string[]>; paths: Map<string, string | undefined> };
   // Paths traced into prompts, worked out to files (folders.ts), with the files and names it took.
   told?: { key: string; read: [string, string][]; names: [string, string][]; results: [string, Resolved][] };
+  // Per-file results kept on disk by text (file-shards.ts): read when a file's text is new to the
+  // memo (a map opened again), written when worked out fresh.
+  shards?: FileShards;
   // Config files' values by file, with the text they were read from.
   configs?: Map<string, { text: string; scalars: Scalar[] }>;
   // Each AI call's trace with what it looked up (lineage.ts lineages).
@@ -773,6 +781,32 @@ function routeMatches(given: string[], route: string[]): boolean {
 const LOCAL_HOST = /^[a-z]+:\/\/(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]|\*|[\w-]+)(:[\d*]+)?\//i;
 const looksLikePath = (value: string) =>
   (/^\*?\//.test(value) || LOCAL_HOST.test(value)) && !/\s/.test(value) && !/^\*\/\*\//.test(value) && !/\.[a-z0-9]{1,5}$/i.test(value.replace(/[?#].*$/, '')) && segments(value).length > 0;
+
+const FILE_LOGIC = /^(python|javascript|tsx|typescript)$/;
+// What the wiring works out from one file's text alone, as the read below does it: its code facts
+// (with its logic from the same parse, for the languages the logic reads), and the files it reads
+// and writes. The same function runs on a worker thread (facts-worker.ts), so either gives the same.
+export type FileEntry = { facts: Awaited<ReturnType<typeof codeFacts>>; access?: ReturnType<typeof fileAccess>; logic?: ReturnType<typeof fileLogic> };
+export async function fileEntry(indexer: InstanceType<typeof project.Indexer>, file: string, text: string, want: { logic: boolean; access: boolean } = { logic: true, access: true }): Promise<FileEntry> {
+  const grammar = grammarOf(file) as string;
+  let logic: ReturnType<typeof fileLogic> | undefined;
+  const also = want.logic && FILE_LOGIC.test(grammar) ? (root: Syntax) => { logic = fileLogic(root as never, file, true); } : undefined;
+  let facts: FileEntry['facts'];
+  try {
+    facts = await codeFacts(indexer, grammar, text, also);
+  } catch {
+    facts = regexFacts(text, false);
+  }
+  let access: FileEntry['access'] | undefined;
+  if (want.access && text.length <= MAX_ACCESS_SCAN) {
+    try {
+      access = fileAccess(text, { lang: grammar, every: true }) || [];
+    } catch {
+      // Data files are extra evidence only.
+    }
+  }
+  return { facts, ...(access ? { access } : {}), ...(logic ? { logic } : {}) };
+}
 
 export async function computeWiring(input: WiringInput): Promise<Wiring> {
   const { root, graph, parts } = input;
@@ -955,6 +989,8 @@ export async function computeWiring(input: WiringInput): Promise<Wiring> {
   // text, or failing that the same hash). With the run's own memo, what one step works out from a
   // file's text the next one finds (a file parsed once for its facts and its logic).
   type MemoEntry = WiringMemo['files'] extends Map<string, infer Entry> ? Entry : never;
+  // Entries made in this read and not found on disk: written there once the read is done.
+  const madeNow = new Map<string, MemoEntry>();
   const memoFor = (file: string, text: string): MemoEntry => {
     const kept = runMemo.files.get(file);
     if (kept && kept.text === text) return kept;
@@ -964,6 +1000,9 @@ export async function computeWiring(input: WiringInput): Promise<Wiring> {
       return kept;
     }
     const fresh: MemoEntry = { hash, text };
+    const stored = runMemo.shards?.get(hash, file);
+    if (stored && 'facts' in stored) Object.assign(fresh, { facts: stored.facts, access: stored.access, logic: stored.logic });
+    else madeNow.set(file, fresh);
     runMemo.files.set(file, fresh);
     return fresh;
   };
@@ -976,6 +1015,26 @@ export async function computeWiring(input: WiringInput): Promise<Wiring> {
     tests[name] ??= test();
     return tests[name];
   };
+  // Many files with nothing kept for their text (a first read, a checkout): worked out on other
+  // threads at once, when there are threads to do it.
+  if (input.pool) {
+    const missing: { file: string; text: string }[] = [];
+    for (const file of codeFiles) {
+      const text = await read(file);
+      if (text && !memoFor(file, text).facts) missing.push({ file, text });
+    }
+    if (missing.length >= POOL_FROM) {
+      const made = await input.pool.compute(missing);
+      for (const { file, text } of missing) {
+        const entry = made?.get(file);
+        if (!entry) continue;
+        const memo = memoFor(file, text);
+        memo.facts = entry.facts;
+        if (entry.logic) memo.logic = entry.logic;
+        if (entry.access) memo.access = entry.access;
+      }
+    }
+  }
   for (const file of codeFiles) {
     const text = await read(file);
     if (!text) continue;
@@ -984,13 +1043,11 @@ export async function computeWiring(input: WiringInput): Promise<Wiring> {
     let facts = memo?.facts as Awaited<ReturnType<typeof codeFacts>> | undefined;
     if (!facts) {
       // The file's logic from the same parse, when the logic will want it.
-      const also = LOGIC_GRAMMARS.test(grammar) && !memo?.logic ? (root: Syntax) => { if (memo) memo.logic = fileLogic(root as never, file, true); } : undefined;
-      try {
-        facts = await codeFacts(indexer, grammar, text, also);
-      } catch {
-        facts = regexFacts(text, false);
-      }
-      if (memo) memo.facts = facts;
+      const made = await fileEntry(indexer, file, text, { logic: !memo.logic, access: memo.access === undefined });
+      facts = made.facts;
+      memo.facts = facts;
+      if (made.logic) memo.logic = made.logic;
+      if (made.access) memo.access = made.access;
     }
     for (const found of facts.offers) {
       const kind = found.rule.kind;
@@ -2249,6 +2306,8 @@ export async function computeWiring(input: WiringInput): Promise<Wiring> {
       results: [...toldResults],
     };
   clock('lineage');
+  // What was worked out fresh, kept on disk for the next time the map opens.
+  if (runMemo.shards) for (const [file, entry] of madeNow) if (entry.facts) runMemo.shards.put(entry.hash, file, { facts: entry.facts, access: entry.access, logic: entry.logic });
   return wiring;
 }
 

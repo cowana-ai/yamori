@@ -194,14 +194,19 @@ const readStore = (name) => {
 
 console.log(ink.dim(`Reading ${path.basename(root)}…`));
 // One parser for the whole run: loading a grammar again on every save costs more than the save.
+// Many files to parse (a first read, a checkout) are parsed on other threads at once.
 const indexer = new project.Indexer();
-const graph = await project.scanFolder(root, readStore('graph'), indexer);
+const { factsPool } = coreReq('./src/stages/facts-pool.ts');
+const scanOptions = { extractMany: (items) => factsPool().extract(items) };
+const graph = await project.scanFolder(root, readStore('graph'), indexer, undefined, scanOptions);
 const entry = {
   root: { fsPath: root, toString: () => `file://${root}` },
   graph,
   notes: readStore('notes') || { files: {} },
   explanations: readStore('explanations') || {},
   plans: readStore('plan'),
+  // Where what the map works out from each file is kept between runs (outside the project).
+  cacheDir: store.dir,
 };
 const remember = async () => {
   if (store.known) return;
@@ -312,7 +317,7 @@ const map = {
     value.graph =
       named.length && named.length <= 200 && value.graph && named.every(held)
         ? await project.includeSourceFiles(root, value.graph, named, indexer)
-        : await project.scanFolder(root, value.graph, indexer);
+        : await project.scanFolder(root, value.graph, indexer, undefined, scanOptions);
     return value;
   },
   readSource: async (_e, rel) => fs.readFileSync(path.join(root, rel), 'utf8'),
