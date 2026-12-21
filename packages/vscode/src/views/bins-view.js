@@ -921,6 +921,33 @@ body.vscode-high-contrast:has(#stages-view.st-bins-on), body.vscode-high-contras
 .st-bins .bn-md :is(.bn-md-code, .bn-md-front) { margin: 0 0 10px; padding: 8px 10px; overflow: auto; border-radius: 6px; background: color-mix(in oklch, var(--bn-ink) 6%, transparent); font: 12px/1.45 var(--bn-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 .st-bins .bn-md .bn-md-code code { padding: 0; background: none; }
 .st-bins .bn-md .bn-md-quote { margin: 0 0 8px; padding: 2px 0 2px 10px; border-left: 3px solid var(--bn-hair); color: var(--bn-muted); }
+.st-bins .bn-yaml { line-height: 1.5; overflow-wrap: anywhere; }
+.st-bins .bn-yaml .bn-md-p { margin: 0 0 6px; }
+.st-bins .bn-yaml .bn-md-p:last-child { margin-bottom: 0; }
+.st-bins .bn-yaml-intro { margin: 0 0 14px; padding: 8px 10px; border-radius: 6px; background: color-mix(in oklch, var(--bn-ink) 4%, transparent); color: var(--bn-muted); font-size: 12.5px; }
+.st-bins .bn-yaml-intro p { margin: 0 0 6px; } .st-bins .bn-yaml-intro p:last-child { margin: 0; }
+.st-bins .bn-yaml-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 14px; margin: 0 0 12px; }
+.st-bins .bn-yaml-facts dt { color: var(--bn-muted); font-size: 12px; padding-top: 1px; }
+.st-bins .bn-yaml-facts dd { margin: 0; }
+.st-bins .bn-yaml-value { font-weight: 550; }
+.st-bins .bn-yaml-empty { color: var(--bn-faint); font-style: italic; }
+.st-bins .bn-yaml-section { margin: 14px 0 0; }
+.st-bins .bn-yaml-section.depth-1, .st-bins .bn-yaml-section.depth-2, .st-bins .bn-yaml-section.depth-3 { margin: 8px 0 0 2px; padding-left: 10px; border-left: 2px solid var(--bn-hair); }
+.st-bins .bn-yaml-head { display: flex; align-items: baseline; gap: 6px; margin: 0 0 6px; }
+.st-bins .bn-yaml-title { font-weight: 650; font-size: 13.5px; text-transform: capitalize; }
+.st-bins .bn-yaml-count { font-size: 11px; padding: 0 6px; border-radius: 999px; background: color-mix(in oklch, var(--bn-ink) 8%, transparent); color: var(--bn-muted); }
+.st-bins .bn-yaml-cards { display: grid; gap: 8px; }
+.st-bins .bn-yaml-card { padding: 9px 11px; border: 1px solid var(--bn-hair); border-radius: 8px; background: var(--bn-surface); }
+.st-bins .bn-yaml-name { font: 600 11.5px/1.3 var(--bn-mono); color: var(--bn-t-key); margin: 0 0 4px; }
+.st-bins .bn-yaml-text { font-size: 13px; }
+.st-bins .bn-yaml-note { color: var(--bn-muted); font-size: 12px; margin: 2px 0 4px; }
+.st-bins .bn-yaml-tags { display: flex; flex-wrap: wrap; gap: 4px; margin: 7px 0 0; }
+.st-bins .bn-yaml-tag { font-size: 11px; line-height: 1.6; padding: 0 7px; border-radius: 999px; border: 1px solid var(--bn-hair); }
+.st-bins .bn-yaml-tag-key { color: var(--bn-muted); }
+.st-bins .bn-yaml-list { margin: 0; padding-left: 18px; }
+.st-bins .bn-yaml-list li { margin: 0 0 4px; }
+.st-bins .bn-yaml-raw .y-key { color: var(--bn-t-key); } .st-bins .bn-yaml-raw .y-str { color: var(--bn-t-str); } .st-bins .bn-yaml-raw .y-num { color: var(--bn-t-num); }
+.st-bins .bn-yaml-raw .y-com { color: var(--bn-faint); font-style: italic; } .st-bins .bn-yaml-raw :is(.y-dash, .y-punct) { color: var(--bn-muted); }
 .st-bins .bn-md .bn-md-table { overflow: auto; margin: 0 0 10px; }
 .st-bins .bn-md table { border-collapse: collapse; font-size: 12.5px; }
 .st-bins .bn-md :is(th, td) { padding: 4px 8px; border: 1px solid var(--bn-hair); text-align: left; vertical-align: top; }
@@ -5820,6 +5847,7 @@ function createBinsView(env) {
       else if (what === 'fileClose') closeFile();
       else if (what === 'assetOpen') openAsset(target.dataset.file, target.dataset.line ? { line: Number(target.dataset.line), end: Number(target.dataset.end) || Number(target.dataset.line), label: target.dataset.label || '' } : undefined);
       else if (what === 'assetWhole') { if (ui.asset) { ui.asset.range = undefined; drawAsset(); } }
+      else if (what === 'assetRaw') { if (ui.asset) { ui.asset.raw = !ui.asset.raw; drawAsset(); } }
       else if (what === 'linRead') { const item = linReads[Number(target.dataset.at)]; if (item) openProse(item); }
       else if (what === 'processAi') openProcess({ id: target.dataset.id });
       else if (what === 'flowView') { ui.ai.view = target.dataset.view; drawAi(); }

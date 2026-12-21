@@ -212,6 +212,8 @@ function createBinsProcess({
   function flowFiles(steps, kind, out = new Map()) {
     for (const step of steps || []) {
       if (step.kind === kind) { const key = step.latest?.file || step.pattern; if (!out.has(key)) out.set(key, step); }
+      // Every file an AI call is told is used, wherever it is read (a checklist its caller loads).
+      if (kind === 'read' && step.kind === 'ai') for (const latest of step.told || []) if (!out.has(latest.file)) out.set(latest.file, { kind: 'read', pattern: latest.file, latest });
       if (step.kind === 'call') flowFiles(step.steps, kind, out);
     }
     return [...out.values()].sort((a, b) => Number(!!b.latest) - Number(!!a.latest));

@@ -6,6 +6,7 @@
 // Moved out of bins-view.js as it was: createBinsAi gets what it uses from the map, and the
 // page script defines it beside createBinsView (stagesClient), so it uses no other names.
 const { markdownNodes } = require('./markdown');
+const { yamlNodes, yamlSource } = require('./yaml');
 const { BIN_CAPS, binGrid, groupBins } = require('./bins-group');
 
 function createBinsAi({
@@ -470,11 +471,15 @@ function createBinsAi({
       proseFills = undefined;
       return;
     }
+    // YAML as a readable page (its comment as an introduction, its entries as cards), or as written.
+    const yaml = /^ya?ml$/.test(ext) && result?.status === 'found' && !asset.range;
+    const readable = yaml ? yamlNodes(result.text || '', richH, value => markdownNodes(value, richH)) : null;
     const head = h('div', { class: 'bn-asset-head' },
       h('div', { class: 'bn-asset-title' }, h('span', { class: 'bn-kicker' }, asset.range ? 'Part of a file' : 'File'), h('h3', { id: 'bn-asset-heading', tabindex: '-1' }, asset.range?.label || name),
         h('div', { class: 'bn-fc-path' }, asset.range ? 'Lines ' + asset.range.line + '–' + asset.range.end + ' of ' + asset.file : asset.file),
         asset.range ? h('button', { type: 'button', class: 'bn-link', data: { bins: 'assetWhole' } }, 'The whole file') : undefined),
-      h('div', { class: 'bn-actions' }, h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'assetEditor' } }, 'Open in editor'), close));
+      h('div', { class: 'bn-actions' }, readable ? h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'assetRaw' }, title: asset.raw ? 'Show it as a readable page' : 'Show the file as it is written' }, asset.raw ? 'Readable' : 'As written') : undefined,
+        h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'assetEditor' } }, 'Open in editor'), close));
     const status = h('p', { class: 'bn-muted', role: 'status' }, asset.message || '');
     let body;
     if (!result) body = [h('p', { class: 'bn-muted' }, 'Reading…')];
@@ -483,7 +488,9 @@ function createBinsAi({
     else {
       const all = result.text || '', range = asset.range;
       const text = range ? all.split('\n').slice(range.line - 1, range.end).join('\n') : all;
-      body = /^(md|mdx|markdown)$/.test(ext)
+      body = readable && !asset.raw ? [h('div', { class: 'bn-yaml' }, ...readable)]
+        : yaml ? [yamlSource(text, richH)]
+        : /^(md|mdx|markdown)$/.test(ext)
         ? [h('div', { class: 'bn-md' }, markdownNodes(text, richH))]
         : [h('div', { class: 'bn-source-code bn-asset-text', tabindex: '0', role: 'region', 'aria-label': 'File text' },
           h('div', { class: 'bn-source-lines' }, text.split('\n').slice(0, 4000).map((line, index) => h('div', { class: 'bn-source-row' }, h('span', { class: 'bn-source-gutter', 'aria-hidden': 'true' }, index + (range?.line || 1)), h('code', {}, line)))))];

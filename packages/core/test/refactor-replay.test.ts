@@ -19,6 +19,7 @@ const stages = require('../src/stages/generate.ts');
 const { reconcileMap } = await import('../src/stages/reconcile.ts');
 const { computeWiring } = await import('../src/stages/wiring.ts');
 const { aiIndex } = await import('../src/stages/ai-index.ts');
+const { processFor } = await import('../src/stages/process.ts');
 const { listProjectFiles } = await import('../src/stages/datafiles.ts');
 const skip = !available() && 'node:sqlite is not available in this runtime';
 const indexer = new project.Indexer();
@@ -511,6 +512,34 @@ test('replay: a prompt behind a setting, questions put into the message, a check
       ['assets/checklists/review.yaml', 'prompts/questions.yaml'],
       'pasted into its message: the questions and the checklist for "review"',
     );
+    // How it works uses the same files: the template its setting names, not the newer topic file of that
+    // name, and the checklist its caller loads.
+    const id = aiIndex(ctx.db, wiring).ai.find((entry: any) => entry.symbol === 'review_issue')?.id as string;
+    const steps =
+      processFor(
+        {
+          db: ctx.db,
+          wiring,
+          root: ctx.root,
+          readText: (file: string) => fs.readFileSync(path.join(ctx.root, file), 'utf8'),
+          files: () => listProjectFiles(ctx.root, { skip: ['.git', '.yamori'] }),
+        },
+        { id },
+      )?.steps || [];
+    const used = new Set<string>();
+    const walk = (list: any[]) => {
+      for (const step of list) {
+        if (step.kind === 'read' && step.latest) used.add(step.latest.file);
+        if (step.kind === 'ai') for (const one of step.told || []) used.add(one.file);
+        if (step.steps) walk(step.steps);
+      }
+    };
+    walk(steps);
+    assert.deepEqual([...used].sort(), [
+      'app/templates/review.md',
+      'assets/checklists/review.yaml',
+      'prompts/questions.yaml',
+    ]);
   } finally {
     ctx.cleanup();
   }

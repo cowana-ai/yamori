@@ -114,6 +114,27 @@ function pathOf(expr: Expr, follow?: (name: string, line: number) => Expr | unde
   return found && /\.[A-Za-z0-9]{1,6}$/.test(found.replace(/\{[^}]*\}/g, 'x')) && /[^{}/]\.[A-Za-z0-9]{1,6}$/.test(found) ? found.replace(/\/{2,}/g, '/') : undefined;
 }
 
+/** Each file a lineage's trace names, where it is read and through which function: a read in a
+ * shared helper (judges_dir / kind / "judge.md") is the file it names for this call. */
+export function tracedReads(lineage: Lineage): { file: string; line: number; via?: string; pattern: string; found: string }[] {
+  const out: { file: string; line: number; via?: string; pattern: string; found: string }[] = [];
+  const visit = (one: Source, depth = 0) => {
+    if (depth > 10 || out.length >= 40) return;
+    if (one.kind === 'file') { if (one.found) out.push({ file: one.file, line: one.line, ...(one.via ? { via: one.via } : {}), pattern: one.pattern, found: one.found }); }
+    else if (one.kind === 'parts') for (const entry of one.entries) visit(entry.from, depth + 1);
+    else if (one.kind === 'messages') for (const item of one.items) visit(item.from, depth + 1);
+    else if (one.kind === 'seq') for (const item of one.items) visit(item, depth + 1);
+    else if (one.kind === 'either') for (const option of one.options) visit(option, depth + 1);
+    else if (one.kind === 'text') for (const fill of one.fill) visit(fill, depth + 1);
+    else if (one.kind === 'many') { visit(one.of, depth + 1); if (one.each) visit(one.each, depth + 1); }
+    else if (one.kind === 'caller') for (const caller of one.callers) visit(caller.from, depth + 1);
+    else if (one.kind === 'computed') for (const use of one.uses || []) visit(use, depth + 1);
+    else if (one.kind === 'image' && one.from) visit(one.from, depth + 1);
+  };
+  for (const part of lineage.parts) visit(part.from);
+  return out;
+}
+
 const SYSTEM_PART = /^(system|system_?prompt|systemInstruction|system_instruction|instructions?)$/i;
 /** Every file an AI call is told, as patterns: from its instructions (system) or its message, with
  * where each is read (the folders in its path are worked out from there). */

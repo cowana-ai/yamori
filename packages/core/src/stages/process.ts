@@ -9,6 +9,7 @@ import { newestMatching } from './datafiles.ts';
 import { mapContext } from './flow.ts';
 import { type LogicCounts, logicTools } from './logic-index.ts';
 import type { Decision, FnLogic } from './logic.ts';
+import { tracedReads } from './lineage.ts';
 import { type LineageView, lineageView, usedBy } from './lineage-view.ts';
 import { type HelperTemplate, makesOf, type PromptAnatomy, type TracedPrompt, traceFromCode } from './prompt-anatomy.ts';
 import type { AiSite, Wiring } from './wiring.ts';
@@ -18,7 +19,7 @@ export const PROCESS_LIMITS = { depth: 5, steps: 400, callers: 8, preview: 4, pi
 
 export type PromptPreview = { file: string; role: string; line: number; end: number; kind: 'code' | 'file'; first: string; lines: number; slots: string[] };
 export type ProcessStep = { file: string; line: number } & (
-  | { kind: 'ai'; id: string; text: string; does?: string; models: { value: string; key?: string; file?: string; line?: number }[]; output: string; json?: boolean; likely?: true; prompts: PromptPreview[]; inputs: string[]; got?: PromptAnatomy; traced?: TracedPrompt; lineage?: LineageView; usedBy?: { id: string; part: string; symbol?: string; file?: string }[]; answer?: Answer }
+  | { kind: 'ai'; id: string; text: string; does?: string; models: { value: string; key?: string; file?: string; line?: number }[]; output: string; json?: boolean; likely?: true; prompts: PromptPreview[]; inputs: string[]; told?: { file: string; at: string }[]; got?: PromptAnatomy; traced?: TracedPrompt; lineage?: LineageView; usedBy?: { id: string; part: string; symbol?: string; file?: string }[]; answer?: Answer }
   | { kind: 'ml'; id: string; text: string }
   | { kind: 'rule'; end: number; rule: Decision['kind']; text: string; cases?: Decision['cases'] }
   | { kind: 'read' | 'write'; pattern: string; latest?: { file: string; at: string } }
@@ -77,6 +78,29 @@ export function processFor(input: ProcessInput, from: ProcessFrom): Process | un
   };
   let listed: string[] | undefined;
   const files = () => (listed ??= input.files());
+  // The files the trace names for this process's AI calls, by where each is read: a read in a shared
+  // helper (judges_dir / kind / "judge.md") is the file it names for these calls, never the newest
+  // file of that name anywhere (another judge's).
+  const tracedAt = new Map<string, Set<string>>();
+  const tracedVia = new Map<string, { pattern: string; found: string }[]>();
+  for (const key of tools.closure([home.key])) {
+    for (const item of fns.get(key)?.ai || []) {
+      const lineage = wiring.lineage?.[item.id];
+      if (!lineage) continue;
+      for (const read of tracedReads(lineage)) {
+        const at = `${read.file}:${read.line}`;
+        (tracedAt.get(at) ?? tracedAt.set(at, new Set()).get(at))?.add(read.found);
+        if (read.via) (tracedVia.get(read.via) ?? tracedVia.set(read.via, []).get(read.via))?.push(read);
+      }
+    }
+  }
+  // A read's pattern as a test on a file: {judges_dir}/{kind}/questions.yaml fits judges/tone/questions.yaml.
+  const fits = (pattern: string, file: string) => new RegExp(`(^|/)${pattern.replace(/[.+?^$()[\]\\|*]/g, '\\$&').replace(/\\\{[^}]*\\\}|\{[^}]*\}/g, '[^/]*')}$`).test(file);
+  const tracedFor = (fn: FnLogic, read: { pattern: string; line: number }): string[] => {
+    const named = new Set(tracedAt.get(`${fn.file}:${read.line}`) || []);
+    for (const one of tracedVia.get(fn.symbol) || []) if (fits(read.pattern, one.found)) named.add(one.found);
+    return [...named];
+  };
 
   let size = 0;
   let cut = false;
@@ -91,7 +115,13 @@ export function processFor(input: ProcessInput, from: ProcessFrom): Process | un
     };
     type Event = { line: number; order: number; make: () => ProcessStep | undefined };
     const events: Event[] = [];
-    for (const item of fn.reads || []) events.push({ line: item.line, order: 0, make: () => ({ kind: 'read', file: fn.file, line: item.line, pattern: item.pattern, ...(() => { const latest = newestMatching(input.root, files(), item.pattern); return latest ? { latest } : {}; })() }) });
+    for (const item of fn.reads || []) {
+      // The files the trace names for this read, each its own step.
+      const named = tracedFor(fn, item);
+      for (const file of named) events.push({ line: item.line, order: 0, make: () => { const latest = newestMatching(input.root, [file], file); return { kind: 'read', file: fn.file, line: item.line, pattern: item.pattern, ...(latest ? { latest } : {}) }; } });
+      if (named.length) continue;
+      events.push({ line: item.line, order: 0, make: () => ({ kind: 'read', file: fn.file, line: item.line, pattern: item.pattern, ...(() => { const latest = newestMatching(input.root, files(), item.pattern); return latest ? { latest } : {}; })() }) });
+    }
     for (const rule of fn.rules || []) events.push({ line: rule.line, order: 2, make: () => ({ kind: 'rule', file: fn.file, line: rule.line, end: rule.end, rule: rule.kind, text: rule.text, ...(rule.cases ? { cases: rule.cases } : {}) }) });
     for (const item of fn.ai || []) events.push({ line: item.line, order: 1, make: () => {
       const site = sites.get(item.id);
@@ -103,7 +133,9 @@ export function processFor(input: ProcessInput, from: ProcessFrom): Process | un
       }) : [];
       const first = models[0] ? short(models[0].value) : undefined;
       return { kind: 'ai', file: fn.file, line: item.line, id: item.id, text: `Asks ${first || 'an AI model'}${site?.output === 'image' ? ' for a picture' : ''}${site?.json ? ' for JSON' : ''}`,
-        ...(site && doesOf(site) ? { does: doesOf(site) } : {}), models, output: site?.output || 'text', ...(site?.json ? { json: true } : {}), ...(site?.modelsBy === 'name' ? { likely: true as const } : {}), prompts, inputs: site?.inputs || [] };
+        ...(site && doesOf(site) ? { does: doesOf(site) } : {}), models, output: site?.output || 'text', ...(site?.json ? { json: true } : {}), ...(site?.modelsBy === 'name' ? { likely: true as const } : {}), prompts, inputs: site?.inputs || [],
+        // Every file it is told, wherever the process reads it (a checklist its caller loads): for Uses.
+        told: [...new Set([...(site?.prompts || []), ...(site?.inputs || [])])].filter(file => file.includes('/')).flatMap(file => { const latest = newestMatching(input.root, [file], file); return latest ? [latest] : []; }) };
     } });
     for (const item of fn.ml || []) events.push({ line: item.line, order: 1, make: () => {
       const model = tools.models.get(item.id);

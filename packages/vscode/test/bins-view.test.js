@@ -1337,6 +1337,34 @@ test('a file the code names opens in the docked reader: Markdown as Markdown, th
   } finally { ctx.done(); }
 });
 
+test('a YAML file opens as a readable page: its comment as an introduction, its entries as cards; As written shows the file itself', async () => {
+  const ctx = await stageMap();
+  try {
+    await until(() => ctx.posts.some(post => post.type === 'map/assets' && post.part === 'j0'));
+    ctx.view.receive({ type: 'map/assets', req: 0, part: 'j0', rev: 1, assets: [
+      { id: 'wire:q', pattern: 'checks/questions.yaml', label: 'questions.yaml', where: 'checks/questions.yaml', reads: ['train.py#fn0_0'], writes: [], at: [{ file: 'train.py', line: 9 }], examples: ['checks/questions.yaml'], matches: 1, path: 'checks/questions.yaml' }] });
+    await until(() => ctx.root.querySelectorAll('.bn-data').length === 1);
+    ctx.shell().dispatch('click', { target: ctx.root.querySelector('.bn-data') });
+    const read = ctx.root.querySelector('.bn-file-card').querySelectorAll('button').find(node => node.dataset.bins === 'assetOpen');
+    ctx.shell().dispatch('click', { target: read });
+    const asked = ctx.posts.filter(post => post.type === 'map/asset').at(-1);
+    const panel = ctx.root.querySelector('#bn-asset-panel');
+    ctx.view.receive({ type: 'map/asset', req: asked.req, status: 'found', file: 'checks/questions.yaml', size: 200,
+      text: '# The questions a reviewer asks.\nquestions:\n  - id: clear\n    asked_of: [chapter]\n    question: "Does the first paragraph say what the chapter is about, before any detail?"\n' });
+    assert.ok(panel.querySelector('.bn-yaml'), 'read as a page');
+    assert.match(text(panel.querySelector('.bn-yaml-intro')), /The questions a reviewer asks\./);
+    assert.match(text(panel.querySelector('.bn-yaml-card')), /clearDoes the first paragraph say.*asked of chapter/);
+    const raw = () => panel.querySelectorAll('button').find(node => node.dataset.bins === 'assetRaw');
+    assert.equal(text(raw()), 'As written');
+    ctx.shell().dispatch('click', { target: raw() });
+    assert.ok(panel.querySelector('.bn-yaml-raw'), 'the file as it is written');
+    assert.deepEqual(panel.querySelectorAll('.y-key').map(text), ['questions', 'id', 'asked_of', 'question']);
+    assert.equal(text(raw()), 'Readable');
+    ctx.shell().dispatch('click', { target: raw() });
+    assert.ok(panel.querySelector('.bn-yaml-card'), 'and back');
+  } finally { ctx.done(); }
+});
+
 test('AI & models: a search that matches lists them beside the map and lights up where they are; marks on the parts; cards say what each is told', async () => {
   const ctx = await binsMap(4);
   const shell = () => ctx.root.querySelector('.st-bins');
@@ -3052,6 +3080,8 @@ test('How it works: from a step, a step\'s AI mark, a search or an AI card, one 
     const rule = (line, text, kind = 'check', extra = {}) => ({ kind: 'rule', file: 'model.py', line, end: line, rule: kind, text, ...extra });
     const ai = { kind: 'ai', file: 'model.py', line: 14, id: 'a1', text: 'Asks gpt-5.2 for JSON', json: true, output: 'text', does: 'An AI model writes one prompt per part.',
       models: [{ value: 'openai/gpt-5.2', key: 'planner.model', file: 'config.json', line: 2 }], inputs: ['art/style.md'],
+      // What it is told, wherever it is read: a checklist its caller loads, and a file read here too.
+      told: [{ file: 'art/style.md', at: new Date().toISOString() }, { file: 'rules/checklist.yaml', at: new Date().toISOString() }],
       prompts: [{ file: 'prompts/chart-prompt.md', role: 'file', line: 1, end: 9, kind: 'file', first: 'Plan one chart about ⟨topic⟩.\nKeep it short.', lines: 7, slots: ['topic'] },
         { file: 'model.py', role: 'system', line: 3, end: 5, kind: 'code', first: 'You plan pictures.', lines: 1, slots: [] }] };
     const call = (line, symbol, steps, extra = {}) => ({ kind: 'call', file: 'model.py', line, key: 'model.py#' + symbol + '@' + line * 10, symbol, at: line * 10, counts: extra.counts || { ai: 0, ml: 0, rules: 1 }, ...(steps ? { steps } : {}), ...extra });
@@ -3086,7 +3116,7 @@ test('How it works: from a step, a step\'s AI mark, a search or an AI card, one 
     // What starts it, and the files it uses and leaves, as tiles that open.
     assert.match(text(panel().querySelector('.bn-fl-starts')), /Starts fromCommand-line toolmain/);
     const tiles = panel().querySelectorAll('.bn-fl-doc').map(tile => [text(tile.querySelector('.bn-fl-doc-name')), tile.dataset.file]);
-    assert.deepEqual(tiles, [['style.md', 'art/style.md'], ['picture.png', 'runs/b/picture.png']]);
+    assert.deepEqual(tiles, [['style.md', 'art/style.md'], ['checklist.yaml', 'rules/checklist.yaml'], ['picture.png', 'runs/b/picture.png']], 'what an AI call is told is used, each file once');
     // Work run at the same time comes first: it is how the rest runs.
     assert.match(text(nodes()[0]), /Runs drawOne for each part at the same time/);
     // A decision is a fork; an outcome that names a prompt file opens it.
