@@ -264,7 +264,7 @@ test('rows: a piece of a prompt is named by its own label, else by its first wor
 test('rows: fixed values by name; inside a helper only where its text comes from; a fallback beside a real source; why a part has none', () => {
   const brief: Source = {
     kind: 'text',
-    text: '# Month ⟨month⟩\n⟨audience⟩',
+    text: '# Week ⟨week⟩\n⟨readers⟩',
     by: { symbol: 'build_brief', key: 'b' },
     fill: [
       { kind: 'config', key: 'settings.name', ...at },

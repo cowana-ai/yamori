@@ -95,14 +95,14 @@ test("a name several parts offer: this part's own handler speaks for it", () => 
 
 test('commands, shared code and files', () => {
   const command = linkWords(
-    { from: 'desk', to: 'cli', kinds: ['command'] },
-    [link('command', 'cli', 'desk', site('cli.py', undefined, 'cli'))] as any,
+    { from: 'board', to: 'cli', kinds: ['command'] },
+    [link('command', 'cli', 'board', site('cli.py', undefined, 'cli'))] as any,
     { stepWords },
   );
   assert.equal(command?.say, 'starts it with its “cli” command');
   const script = linkWords(
-    { from: 'desk', to: 'show', kinds: ['command'] },
-    [link('command', 'server.mjs', 'desk', site('server.mjs', undefined, 'show'))] as any,
+    { from: 'board', to: 'show', kinds: ['command'] },
+    [link('command', 'server.mjs', 'board', site('server.mjs', undefined, 'show'))] as any,
     { stepWords },
   );
   assert.equal(script?.say, 'starts it');

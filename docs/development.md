@@ -161,6 +161,12 @@ scripts/bench-mcp/    MCP token benchmark
   `dist/extension.js`), the staged VSIX manifest and the agent sessions.
 - `npm run docs:tools -- --check` fails when `docs/mcp.md` doesn't match the tools.
 - `npm run pack:check --workspace yamori` packs the npm package and runs it through `npx`.
+- `npm run bench --workspace yamori` times how the map keeps up as a project grows: it makes
+  projects of 500 and 4000 code files (`-- --files 500,8000` for others) and reads each cold,
+  again with nothing changed, and after one edit. `-- --check` fails when a step grows much
+  faster than the project (over 1.5× the growth in files): work that compares everything with
+  everything shows there long before it is slow on a real project. The time on a machine is
+  not checked, only how it grows.
 
 ## Releases
 

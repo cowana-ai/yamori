@@ -160,16 +160,73 @@ export function toldFiles(lineage: Lineage): { pattern: string; near: string; sy
 export function lineages(wiring: Wiring, aiIdOf: (site: AiSite['site']) => string): Record<string, Lineage> {
   const out: Record<string, Lineage> = {};
   if (!wiring.facts) return out;
+  const shared = piecesOf(wiring);
   for (const site of wiring.ai) {
     const id = aiIdOf(site.site);
-    const found = lineageOf(wiring.facts, wiring, site, id);
+    const found = lineageOf(wiring.facts, wiring, site, id, shared);
     if (found) out[id] = found;
   }
   return out;
 }
 
-export function lineageOf(facts: Facts, wiring: Pick<Wiring, 'ai'>, site: AiSite, id: string): Lineage | undefined {
-  const home = [...facts.fns.values()].find(fn => (fn.ai || []).some(item => item.id === id));
+// Lookups over every function, made once per set of facts and shared by every AI call traced
+// from it: callers of each function, functions by name, the home of each AI call, and where
+// each object field gets its value (self.field = …, obj.field = {…}, Name(field=…)), by part.
+type FieldSet = { fn: FnLogic; flow: FnFlow; own?: FnFlow['assigns'][number]; added?: FnFlow['assigns'][number]; built?: Extract<Expr, { k: 'call' }> };
+type Lookups = { callersOf: Map<string, { fn: FnLogic; call: FnCall }[]>; byName: Map<string, FnLogic[]>; homeOf: Map<string, FnLogic>; fields: Map<string, FieldSet[]> };
+const lookupsOf = new WeakMap<Facts, Lookups>();
+function lookups(facts: Facts): Lookups {
+  const known = lookupsOf.get(facts);
+  if (known) return known;
+  const callersOf = new Map<string, { fn: FnLogic; call: FnCall }[]>();
+  for (const [key, list] of facts.calls) for (const one of list) (callersOf.get(one.key) ?? callersOf.set(one.key, []).get(one.key))?.push({ fn: facts.fns.get(key) as FnLogic, call: one });
+  const byName = new Map<string, FnLogic[]>();
+  const homeOf = new Map<string, FnLogic>();
+  for (const fn of facts.fns.values()) {
+    (byName.get(fn.symbol) ?? byName.set(fn.symbol, []).get(fn.symbol))?.push(fn);
+    for (const item of fn.ai || []) if (!homeOf.has(item.id)) homeOf.set(item.id, fn);
+  }
+  // In the order of the flows, each function once per field, with the first of each kind of set.
+  const fields = new Map<string, FieldSet[]>();
+  for (const [key, flow] of facts.flows) {
+    const fn = facts.fns.get(key);
+    if (!fn) continue;
+    const mine = new Map<string, FieldSet>();
+    const entry = (field: string) => mine.get(field) ?? mine.set(field, { fn, flow }).get(field) as FieldSet;
+    for (const one of flow.assigns) {
+      const self = /^(self|this)\.(.+)$/.exec(one.name);
+      if (self) { const set = entry(self[2] as string); set.own ??= one; }
+      if (one.add && one.expr.k === 'dict' && one.expr.entries.length === 1) { const field = one.expr.entries[0]?.key; if (typeof field === 'string') { const set = entry(field); set.added ??= one; } }
+    }
+    for (const one of flow.calls) {
+      if (one.k !== 'call' || !/^[A-Z]/.test(last(one.callee))) continue;
+      for (const [field, value] of Object.entries(one.kw)) if (value) { const set = entry(field); set.built ??= one; }
+    }
+    for (const [field, set] of mine) {
+      const at = `${fn.part || ''}\u0000${field}`;
+      (fields.get(at) ?? fields.set(at, []).get(at))?.push(set);
+    }
+  }
+  const made = { callersOf, byName, homeOf, fields };
+  lookupsOf.set(facts, made);
+  return made;
+}
+
+// Every prompt piece of the wiring by its name, and prompt files by their names.
+function piecesOf(wiring: Pick<Wiring, 'ai'>): { pieces: Map<string, PromptPiece>; promptFiles: Map<string, string> } {
+  const pieces = new Map<string, PromptPiece>();
+  const promptFiles = new Map<string, string>();
+  for (const one of wiring.ai) for (const piece of one.pieces || []) {
+    if (piece.symbol && !pieces.has(piece.symbol)) pieces.set(piece.symbol, piece);
+    if (piece.role === 'file') promptFiles.set(path.posix.basename(piece.file).replace(/\.[^.]+$/, '').toLowerCase(), piece.file);
+  }
+  return { pieces, promptFiles };
+}
+
+// shared: the wiring's pieces, when tracing many calls of one wiring (lineages).
+export function lineageOf(facts: Facts, wiring: Pick<Wiring, 'ai'>, site: AiSite, id: string, shared?: ReturnType<typeof piecesOf>): Lineage | undefined {
+  const { callersOf, byName, homeOf, fields } = lookups(facts);
+  const home = homeOf.get(id);
   const flow = home && facts.flows.get(home.key);
   if (!home || !flow) return undefined;
   const line = (home.ai || []).find(item => item.id === id)?.line ?? site.site.line;
@@ -185,17 +242,8 @@ export function lineageOf(facts: Facts, wiring: Pick<Wiring, 'ai'>, site: AiSite
   const call = calls.find(one => names.has(last(one.callee))) || calls.sort((a, b) => b.args.length + Object.keys(b.kw).length - (a.args.length + Object.keys(a.kw).length))[0];
   if (!call) return undefined;
 
-  // Lookups: callers of each function, its calls by line, every prompt piece by its name.
-  const callersOf = new Map<string, { fn: FnLogic; call: FnCall }[]>();
-  for (const [key, list] of facts.calls) for (const one of list) (callersOf.get(one.key) ?? callersOf.set(one.key, []).get(one.key))?.push({ fn: facts.fns.get(key) as FnLogic, call: one });
-  const pieces = new Map<string, PromptPiece>();
-  const promptFiles = new Map<string, string>();
-  for (const one of wiring.ai) for (const piece of one.pieces || []) {
-    if (piece.symbol && !pieces.has(piece.symbol)) pieces.set(piece.symbol, piece);
-    if (piece.role === 'file') promptFiles.set(path.posix.basename(piece.file).replace(/\.[^.]+$/, '').toLowerCase(), piece.file);
-  }
-  const byName = new Map<string, FnLogic[]>();
-  for (const fn of facts.fns.values()) (byName.get(fn.symbol) ?? byName.set(fn.symbol, []).get(fn.symbol))?.push(fn);
+  // Every prompt piece by its name.
+  const { pieces, promptFiles } = shared ?? piecesOf(wiring);
 
   let nodes = 0, computed = 0;
   const seen = new Set<string>();
@@ -565,16 +613,15 @@ export function lineageOf(facts: Facts, wiring: Pick<Wiring, 'ai'>, site: AiSite
   function setFrom(field: string, ctx: Ctx): Source | undefined {
     if (ctx.depth >= LINEAGE_LIMITS.depth) return undefined;
     const found: Source[] = [];
-    for (const [key, flow] of facts.flows) {
+    // Only the functions of the part that set this field, in the order of every function.
+    for (const { fn, flow, own: ownSet, added: addedSet, built } of fields.get(`${ctx.fn.part || ''}\u0000${field}`) || []) {
       if (found.length >= 2) break;
-      const fn = facts.fns.get(key);
-      if (!fn || fn.part !== ctx.fn.part) continue;
-      const own = fn.file === ctx.fn.file ? flow.assigns.find(one => one.name === `self.${field}` || one.name === `this.${field}`) : undefined;
+      if (fn.part !== ctx.fn.part) continue;
+      const own = fn.file === ctx.fn.file ? ownSet : undefined;
       if (own) { found.push(resolve(own.expr, { fn, flow, line: own.line + 1, depth: ctx.depth + 1, shallow: 0, left: { n: LINEAGE_LIMITS.perInput } })); continue; }
       // obj.x = … anywhere in the part (kept as an addition to obj), when the name is telling enough.
-      const added = field.length >= 6 ? flow.assigns.find(one => one.add && one.expr.k === 'dict' && one.expr.entries.length === 1 && one.expr.entries[0]?.key === field) : undefined;
+      const added = field.length >= 6 ? addedSet : undefined;
       if (added && added.expr.k === 'dict') found.push(resolve((added.expr.entries[0] as { value: Expr }).value, { fn, flow, line: added.line + 1, depth: ctx.depth + 1, shallow: 0, left: { n: LINEAGE_LIMITS.perInput } }));
-      const built = flow.calls.find(one => one.k === 'call' && /^[A-Z]/.test(last(one.callee)) && one.kw[field]) as Extract<Expr, { k: 'call' }> | undefined;
       if (built) found.push(resolve(built.kw[field] as Expr, { fn, flow, line: built.line, depth: ctx.depth + 1, shallow: 0, left: { n: LINEAGE_LIMITS.perInput } }));
     }
     const useful = found.filter(one => !['computed', 'cut'].includes(one.kind));

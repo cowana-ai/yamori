@@ -85,6 +85,21 @@ export function folderResolver(input: FolderInput) {
   for (const file of files) for (let dir = path.posix.dirname(file); dir && dir !== '.'; dir = path.posix.dirname(dir)) folders.add(dir);
   const known = new Set(files);
   const exists = (rel: string) => known.has(rel) || folders.has(rel);
+  // Files by their name and by their extension, in the list's order: a path whose last part is
+  // written out can only be a file of that name, one with a written extension one of that kind.
+  const byName = new Map<string, string[]>();
+  const byExt = new Map<string, string[]>();
+  for (const file of files) {
+    const name = path.posix.basename(file), ext = path.posix.extname(file);
+    (byName.get(name) ?? byName.set(name, []).get(name))?.push(file);
+    (byExt.get(ext) ?? byExt.set(ext, []).get(ext))?.push(file);
+  }
+  const mayMatch = (pattern: string): string[] => {
+    const tail = pattern.split('/').pop() || '';
+    if (!tail.includes('{')) return byName.get(tail) || [];
+    const ext = /(\.[A-Za-z0-9]+)$/.exec(tail)?.[1];
+    return ext && !/\{[^}]*$/.test(tail.slice(0, -ext.length)) ? byExt.get(ext) || [] : files;
+  };
   // How close two files are: the folders they share.
   const shared = (a: string, b: string) => {
     const x = a.split('/');
@@ -96,13 +111,13 @@ export function folderResolver(input: FolderInput) {
 
   // What a name is set to: a function or property that returns one value, or a module constant.
   // Nearest the reading file first.
+  const defsNamed = new Map<string, { file: string; def: Def }[]>();
+  for (const [file, record] of Object.entries(graph.files || {})) for (const def of record?.defs || []) (defsNamed.get(def.name) ?? defsNamed.set(def.name, []).get(def.name))?.push({ file, def });
   const valuesOf = (name: string, near: string): { file: string; expr: string }[] => {
     const out: { file: string; expr: string; near: number }[] = [];
-    for (const [file, record] of Object.entries(graph.files || {})) {
-      const defs = (record?.defs || []).filter((def) => def.name === name);
-      if (!defs.length) continue;
+    for (const { file, def } of defsNamed.get(name) || []) {
       const lines = linesOf(file);
-      for (const def of defs) {
+      {
         const start = (def.start ?? def.line) - 1;
         const end = def.end ?? def.line;
         const body = lines.slice(start, end);
@@ -244,7 +259,14 @@ export function folderResolver(input: FolderInput) {
 
   /** The one project file a traced path names, read from `near`: gaps worked out from the code,
    * else narrowed by their names and by being nearest; candidates when it stays more than one. */
+  const resolved = new Map<string, Resolved>();
   function resolve(pattern: string, near: string): Resolved {
+    const key = `${pattern}\n${near}`;
+    let found = resolved.get(key);
+    if (!found) resolved.set(key, (found = resolveOnce(pattern, near)));
+    return { ...found, candidates: [...found.candidates] };
+  }
+  function resolveOnce(pattern: string, near: string): Resolved {
     const known = path.posix.normalize(pattern.replace(/\{([A-Za-z_$][\w$]*)\}/g, (whole, name: string) => folder(name, near) ?? whole)).replace(/^\.\//, '');
     if (!known.includes('{')) return { pattern: known, ...(exists(known) && !folders.has(known) ? { file: known } : {}), candidates: exists(known) ? [known] : [], pinned: true };
     // What is left: each gap one folder or name, the rest as written; anchored when it starts
@@ -263,7 +285,7 @@ export function folderResolver(input: FolderInput) {
       .join('');
     const anchored = !known.startsWith('{');
     const re = new RegExp(`${anchored ? '^' : '(?:^|/)'}${body}$`);
-    let candidates = files.filter((file) => re.test(file)).slice(0, 400);
+    let candidates = mayMatch(known).filter((file) => re.test(file)).slice(0, 400);
     // A gap's name narrows it: {templates_dir} is a folder called stages.
     let pinned = true;
     for (const [index, name] of gaps.entries()) {

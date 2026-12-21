@@ -48,7 +48,7 @@ const ASK: Record<WireKind, string> = {
   file: 'hands over',
   import: 'uses its code to',
 };
-// …and when the words name a thing rather than a task ("The audience profile's text").
+// …and when the words name a thing rather than a task ("The price list's text").
 const FOR: Record<WireKind, string> = {
   tool: 'asks it for',
   route: 'asks it for',
@@ -58,7 +58,7 @@ const FOR: Record<WireKind, string> = {
   import: 'uses its code for',
 };
 const ORDER: WireKind[] = ['tool', 'command', 'route', 'topic', 'file', 'import'];
-/** "The audience profile's text, stripped." → "the audience profile's text". */
+/** "The price list's text, stripped." → "the price list's text". */
 const asThing = (words: string) => {
   if (!/^(the|a|an)\s/i.test(words.trim())) return undefined;
   const text = words.trim().split(/[,.;:]/)[0]?.trim() || '';

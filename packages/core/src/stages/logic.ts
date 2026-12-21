@@ -197,14 +197,28 @@ function guardOnly(node: Node | null | undefined): boolean {
   return false;
 }
 const GUARD_METHODS = /^(strip|lstrip|rstrip|trim|startswith|endswith|startsWith|endsWith|isdigit|isalpha|isalnum|isspace|isupper|islower|isnumeric|match|search|fullmatch|test|includes|has|hasOwnProperty|get|exists|is_file|is_dir|is_absolute|any|all|some|every|find|findall|count|keys|values|items|lower|upper)$/;
-// Inside markup (JSX): what to show, not what the program decides.
+// Inside markup (JSX): what to show, not what the program decides. Up from a node, markup comes
+// before the function or module that holds it.
+const MARKUP = /^jsx_/;
+const MARKUP_ENDS = /function_definition|function_declaration|method_definition|program|module/;
 const inMarkup = (node: Node) => {
   for (let parent = node.parent; parent; parent = parent.parent) {
-    if (/^jsx_/.test(parent.type)) return true;
-    if (/function_definition|function_declaration|method_definition|program|module/.test(parent.type)) return false;
+    if (MARKUP.test(parent.type)) return true;
+    if (MARKUP_ENDS.test(parent.type)) return false;
   }
   return false;
 };
+// Every node under root with whether it is inside markup, worked out on the way down (one look
+// up from root only), not by climbing from each node.
+function* walkMarked(root: Node): Generator<[Node, boolean]> {
+  const stack: [Node, boolean][] = [[root, inMarkup(root)]];
+  while (stack.length) {
+    const [next, marked] = stack.pop() as [Node, boolean];
+    yield [next, marked];
+    const below = MARKUP.test(next.type) ? true : MARKUP_ENDS.test(next.type) ? false : marked;
+    for (let i = next.namedChildren.length - 1; i >= 0; i--) stack.push([next.namedChildren[i] as Node, below]);
+  }
+}
 // A condition that decides on a value: a comparison with something other than nothing, a type or
 // emptiness (stage == "visuals", score >= 0.8, kind in KINDS), or a predicate the code names.
 function decisive(node: Node | null | undefined): boolean {
@@ -437,10 +451,10 @@ export function decisionsIn(root: Node): Found[] {
     return true;
   };
 
-  for (const node of walk(root)) {
+  for (const [node, marked] of walkMarked(root)) {
     const t = node.type;
     // if / elif / else, and a run of early returns ending in a default return.
-    if (inMarkup(node)) continue;
+    if (marked) continue;
     if (t === 'if_statement' && !consumed.has(idOf(node))) {
       const cases = chainOf(node);
       if (cases.length >= 2) { emitChain(node, cases); continue; }
@@ -606,6 +620,13 @@ function docOf(lines: string[], def: Def): string | undefined {
   return text ? clip(text, 200) : undefined;
 }
 
+// One file's decisions and calls from its parsed tree, with how each function builds its values
+// when flows are wanted: all a file's logic that depends on its text alone.
+export function fileLogic(root: Node, file: string, flows: boolean): { decisions: Found[]; calls: ReturnType<typeof callsIn>; flows?: FnFlow[]; consts?: Assign[] } {
+  const lang = /\.(py|ipynb)$/i.test(file) ? 'py' : 'js';
+  return { decisions: decisionsIn(root), calls: callsIn(root), ...(flows ? { flows: flowsIn(root as never, lang), consts: constsIn(root as never, lang) } : {}) };
+}
+
 // --- everything -----------------------------------------------------------------------------
 export async function computeLogic(input: LogicInput): Promise<FnLogic[]> {
   const fns = new Map<string, FnLogic>();
@@ -640,7 +661,7 @@ export async function computeLogic(input: LogicInput): Promise<FnLogic[]> {
       try { tree = await input.parse(file, text); } catch { tree = undefined; }
       if (!tree) continue;
       const lang = /\.(py|ipynb)$/i.test(file) ? 'py' : 'js';
-      try { found = { decisions: decisionsIn(tree.rootNode), calls: callsIn(tree.rootNode), ...(input.collect ? { flows: flowsIn(tree.rootNode as never, lang), consts: constsIn(tree.rootNode as never, lang) } : {}) }; } finally { tree.delete?.(); }
+      try { found = fileLogic(tree.rootNode, file, !!input.collect); } finally { tree.delete?.(); }
       if (memo) memo.logic = found;
     }
     // A function's own flow; an unnamed one written inside it (a callback, an arrow) joins it: its
