@@ -1815,3 +1815,30 @@ test('trust marks with no model: a save stamps the changed mapped file; once the
     await until(() => shell()?.trust && !shell().trust.files[file], 'settled once the file is as mapped again');
   } finally { Object.assign(timing, saved); ctx.cleanup(); }
 });
+
+test('an AI call a box hands to a pool gets a box of its own once the map has found it, with no model', { skip }, async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'yamori-boxai-'));
+  fs.cpSync(FIXTURE, root, { recursive: true });
+  fs.writeFileSync(path.join(root, 'shared', 'llm.py'), 'import httpx\n\n\ndef complete(prompt):\n    return httpx.post("https://api.openai.com/v1/chat/completions", json={"model": "openai/gpt-5.2", "messages": [prompt]}).json()\n');
+  const ctx = await setup({ root });
+  try {
+    await ctx.send({ type: 'buildSystem' });
+    ctx.settings['map.bins'] = true;
+    const db = ctx.item.db;
+    const boxes = symbol => db.workflows().flatMap(part => db.steps(part.id).filter(step => step.symbol === symbol).map(step => ({ part: part.id, ...step })));
+    // After the map was made: the email loop hands each message to a new AI call, in a pool.
+    fs.writeFileSync(path.join(root, 'agents', 'email', 'drafts.py'), 'from shared.llm import complete\n\n\ndef draft_answer(message):\n    """Ask the model for a polite reply."""\n    prompt = "Reply politely to: " + message\n    return complete(prompt)\n');
+    fs.writeFileSync(path.join(root, 'agents', 'email', 'run.py'), 'from concurrent.futures import ThreadPoolExecutor\nfrom agents.email.drafts import draft_answer\nfrom agents.email.inbox import fetch_unread, reply\n\n\ndef triage_loop():\n    with ThreadPoolExecutor() as pool:\n        for message in fetch_unread():\n            reply(message, pool.submit(draft_answer, message).result())\n');
+    ctx.entry.graph = await project.scanFolder(root, undefined, new project.Indexer());
+    assert.equal(boxes('draft_answer').length, 0);
+    const calls = ctx.calls.length;
+    await ctx.send({ type: 'map/models', req: 71 });
+    await until(() => boxes('draft_answer').length, 'the new AI call gets a box');
+    const [box] = boxes('draft_answer');
+    assert.equal(boxes('draft_answer').length, 1, 'one box');
+    assert.ok(db.steps(box.part, box.stage_id).some(step => step.symbol === 'triage_loop'), 'in the stage of the box that hands it over');
+    assert.equal(box.parent, 'agents/email/run.py#triage_loop');
+    assert.equal(box.what, 'Ask the model for a polite reply');
+    assert.equal(ctx.calls.length, calls, 'no model asked');
+  } finally { ctx.cleanup(); fs.rmSync(root, { recursive: true, force: true }); }
+});

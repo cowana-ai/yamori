@@ -121,3 +121,29 @@ test('a wrapper is split only when its callers hand it different prompts, or nam
     'async function route(model, prompt) {\n  const system = `You route requests.`;\n  return complete(model, { system, prompt });\n}\n';
   assert.equal(promptByCallers(route, ['route(m, a.prompt)', 'route(m, b.text)'], 'route', true), false);
 });
+
+test('a function that hands a model helper to a pool is an AI call; one with a parameter of that name is not', async () => {
+  const temp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'yamori-handed-ai-')));
+  try {
+    fs.writeFileSync(
+      path.join(temp, 'llm.py'),
+      'import httpx\n\n\ndef complete(prompt):\n    return httpx.post("https://api.openai.com/v1/chat/completions", json={"model": "openai/gpt-5.2", "messages": [prompt]}).json()\n',
+    );
+    fs.writeFileSync(
+      path.join(temp, 'batch.py'),
+      'from concurrent.futures import ThreadPoolExecutor\nfrom llm import complete\n\n\ndef answer_all(questions):\n    with ThreadPoolExecutor() as pool:\n        return list(pool.map(complete, questions))\n\n\ndef relay(complete, text):\n    return send(complete, text)\n\n\ndef send(value, text):\n    return [value, text]\n',
+    );
+    const graph = await project.scanFolder(temp, undefined, indexer);
+    const wiring = await computeWiring({
+      root: temp,
+      graph,
+      parts: [{ id: 'app', folder: '(root)', files: Object.keys(graph.files) }],
+      indexer,
+      listFiles: () => listProjectFiles(temp, { skip: ['node_modules', '.git'] }),
+    });
+    assert.deepEqual(site(wiring, 'answer_all')?.calls, ['complete']);
+    assert.equal(site(wiring, 'relay'), undefined, 'its own parameter, not the helper');
+  } finally {
+    fs.rmSync(temp, { recursive: true, force: true });
+  }
+});

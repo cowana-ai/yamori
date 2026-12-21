@@ -1140,6 +1140,20 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
     const stamped = touchedFor(item)?.db.prepare('SELECT file FROM watch_touched LIMIT 3000').all().map((row: any) => String(row.file)) || [];
     if (stampFiles(item, db, new Set([...files, ...stamped]))) db.bumpRev();
   }
+  // The functions that call an AI model, as file#symbol: reached from a box, they get one too.
+  const aiCallsOf = (wiring?: Wiring) => new Set<string>((wiring?.ai || []).flatMap(site => site.site.symbol ? [site.site.file + '#' + site.site.symbol] : []));
+  // A wiring that found AI calls with no box: catch-up runs again, so each joins the box that
+  // calls or hands it over (once per set of such calls).
+  function boxNewAi(item: any, db: any, wiring: Wiring) {
+    if (db.readOnly) return;
+    const steps = db.workflows().flatMap((workflow: any) => db.steps(workflow.id));
+    // On the map: a box of its own, or inside a box's lines (as the AI card places it).
+    const boxed = (site: any) => steps.some((step: any) => step.file === site.file && (step.symbol === site.symbol || (step.line_start && site.line >= step.line_start && site.line <= (step.line_end || step.line_start))));
+    const missing = (wiring.ai || []).filter(item => item.site.symbol && !boxed(item.site)).map(item => item.site.file + '#' + item.site.symbol).sort().join('\n');
+    if (!missing || item.aiMissing === missing) return;
+    item.aiMissing = missing;
+    void reconcile(item).then(result => { if (result?.added.length) post(item); }).catch(() => undefined);
+  }
   // The map made true to the code with no model call (stages/reconcile.ts): steps follow
   // their functions within and across files, gone files leave, and functions a mapped step
   // newly calls are queued for the next update. `files`: after a save, only growth from
@@ -1170,6 +1184,7 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
       const result = await reconcileMap({
         db, graph, explanations: item.entry.explanations, readText, exists: (file: string) => fs.existsSync(path.join(item.root, file)),
         renames: item.renames || new Map(), existedAtBase, ...(files ? { files: new Set(files) } : {}),
+        aiCalls: aiCallsOf(item.wiring ?? savedWiring(db)),
       });
       // Stages whose code changed only in comments or names: current again, no model.
       const triaged = triageStale({ db, graph, readText });
@@ -1411,6 +1426,7 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
       .then((made: Wiring) => {
         item.wiring = made;
         if (!db.readOnly) { try { db.setMeta('wiring', JSON.stringify(made)); } catch { /* Kept in memory. */ } }
+        try { boxNewAi(item, db, made); } catch { /* The next catch-up adds them. */ }
         if (shown && shown !== made.hash) void item.host?.postMessage({ type: 'map/wiring', req: 0, hash: made.hash });
         return made;
       })

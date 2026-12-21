@@ -24,6 +24,16 @@ const STALE_LOCK_MS = 60_000;
 
 const dirOf = (root: string) => path.join(root, PROJECT_DIR);
 
+// The AI calls in the wiring the map saved (file#symbol); none without one.
+function savedAiCalls(db: any): Set<string> {
+  try {
+    const ai = JSON.parse(db.meta('wiring') || 'null')?.ai;
+    return new Set(Array.isArray(ai) ? ai.flatMap((site: any) => (site?.site?.symbol ? [`${site.site.file}#${site.site.symbol}`] : [])) : []);
+  } catch {
+    return new Set();
+  }
+}
+
 // Queue files for the map (relative to root). Returns whether a worker was started.
 export function queueMarks(root: string, files: string[]): boolean {
   const dir = dirOf(root);
@@ -121,6 +131,8 @@ export async function markFiles(root: string, files: string[]): Promise<{ marked
       readText,
       exists: (file) => fs.existsSync(path.join(root, ...file.split('/'))),
       files: new Set(files),
+      // The AI calls the map last worked out: one a box newly reaches gets a box too.
+      aiCalls: savedAiCalls(db),
       existedAtBase: async (workflowId, file, symbol) => {
         const base = db.workflow(workflowId)?.base_sha;
         if (!base) return true;

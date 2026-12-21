@@ -102,7 +102,7 @@ Yamori finds every place the code asks an AI model and every machine-learning mo
 - **As you type.** When the search matches an AI call or a model, the hit stays in the search popover. The list beside the map stays shut until you pick a result, so it does not sit behind the popover. A match can be a model name (`gemini`), a setting (`planner.model`), a prompt file, a stage, or what the map says a step does ("image", "judge"). The parts and stages that hold them light up with their count, and the rest step back. Clearing the search turns the lights off. "ai", "prompt" or "model" lists everything in the popover; picking that row opens the list.
 - **On the map.** A part or stage that holds AI calls or models shows a mark such as **AI 14** or **ML 1**. Clicking it lists that part's.
 - **Each AI call** in the list shows:
-  - its stage and function, or **Not on the map** when no step holds it;
+  - its stage and function, or **Not on the map** when no step holds it. That's only when no box reaches it, such as a call made from a tool or a server route the map doesn't show: an AI call a box reaches gets its own box (see [Keeping the map true to the code](#keeping-the-map-true-to-the-code-with-no-ai));
   - the model and the setting that names it, which opens the config at that line;
   - whether it answers with text, a picture or JSON;
   - the prompt files it is told by.
@@ -302,10 +302,11 @@ Before any of that, Yamori fixes what it can by itself, each time the map opens 
 - **Moves and renames.** A step whose function left its file (a renamed module, a split) follows it, found by git's rename detection or by its unchanged code. Its stage is marked only if the code itself changed.
 - **Gone files.** A deleted file no step uses leaves the map's file list.
 - **New code joins.** Some new functions join a stage with no AI call:
-  - A function a mapped step newly calls joins that step's stage, right after it.
+  - A function a mapped step newly calls joins that step's stage, right after it. So does one the step hands to another call to run: `pool.submit(work, …)`, `Thread(target=work)`, `map(work, items)`, `partial(work)`, `.then(work)`. A handed-over name counts when the function is defined in that file or imported into it, and not when it's a parameter or a variable of the same name.
   - A new command or route beside mapped ones joins its nearest neighbour's stage. That covers a decorated function such as `@app.command`, or a public function in a workflow's entry file.
+  - **Every AI call gets a box.** An AI call a mapped step reaches joins its stage under that step: when the step calls it or hands it over, and through private helpers that have no box of their own. That holds even if it existed when the map was made, and past the usual limits on how many functions join at once. One defined inside a box's lines is already shown in that box. When the map works out its AI calls again (after a change) and finds one without a box, it runs this catch-up once more, so a call split in two gets two boxes.
 
-  The step's words come from the function's saved pseudocode, else its docstring, else its name. It keeps those words until an update of its stage rewrites them. Words you wrote, or a refresh wrote since, and pinned stages are never touched. A function that already existed when the map was made was left out on purpose and is never added. Private helpers, one- or two-liners and nested closures stay inside their caller's step.
+  The step's words come from the function's saved pseudocode, else its docstring, else its name. It keeps those words until an update of its stage rewrites them. Words you wrote, or a refresh wrote since, and pinned stages are never touched. Any other function that already existed when the map was made was left out on purpose and is never added. Private helpers, one- or two-liners and nested closures stay inside their caller's step.
 - **Comment-only changes.** A stage whose steps changed only in comments, docstrings or a renamed local name or parameter is current again, with no AI call.
 - **Edits made while the map was closed.** An agent or git changing files with the editor shut marks the right stages when the map opens.
 

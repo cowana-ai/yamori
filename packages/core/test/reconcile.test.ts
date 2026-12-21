@@ -248,3 +248,165 @@ test("a new command beside mapped ones (decorated, registered rather than called
     ctx.cleanup();
   }
 });
+
+test('a function a step hands to another call (a pool, a thread, map) joins its stage; a value of the same name does not', {
+  skip,
+}, async () => {
+  const ctx = await mapped();
+  try {
+    await reconcileMap(options(ctx, await scan(ctx), { existedAtBase: async () => true }));
+    write(
+      ctx,
+      'agent/actor.py',
+      [
+        'from concurrent.futures import ThreadPoolExecutor',
+        'from threading import Thread',
+        'from agent.tools import call_tool',
+        'from agent.scoring import grade_result',
+        '',
+        '',
+        'def act(steps, retries=2):',
+        '    summary = len(steps)',
+        '    with ThreadPoolExecutor() as pool:',
+        '        futures = [pool.submit(run_step, step) for step in steps]',
+        '    Thread(target=save_trace, args=(steps,)).start()',
+        '    print_all(summary, retries)',
+        '    return [future.result() for future in futures], list(map(grade_result, steps))',
+        '',
+        '',
+        'def run_step(step):',
+        '    return call_tool("search", step)',
+        '',
+        '',
+        'def save_trace(steps):',
+        '    """Write the steps to the trace file."""',
+        '    text = str(steps)',
+        '    return text',
+        '',
+        '',
+        'def summary(steps):',
+        '    total = len(steps)',
+        '    return total',
+        '',
+        '',
+        'def print_all(*values):',
+        '    for value in values:',
+        '        print(value)',
+        '',
+      ].join('\n'),
+    );
+    // Two functions of one name: the import says which one is handed over.
+    write(
+      ctx,
+      'agent/scoring.py',
+      'def grade_result(step):\n    """Give each result a grade from one to five."""\n    grade = 5\n    return grade\n',
+    );
+    write(ctx, 'agent/old_scoring.py', 'def grade_result(step):\n    grade = 1\n    return grade\n');
+    const result = await reconcileMap(options(ctx, await scan(ctx), { existedAtBase: async () => false }));
+    const added = result.added.map((item) => [item.symbol, item.file, item.calledBy, item.stage]).sort();
+    assert.deepEqual(added, [
+      ['grade_result', 'agent/scoring.py', 'act', 'act'],
+      ['print_all', 'agent/actor.py', 'act', 'act'],
+      ['save_trace', 'agent/actor.py', 'act', 'act'],
+    ]);
+    assert.ok(
+      !ctx.db.steps('run-agent').some((step: any) => step.symbol === 'summary'),
+      'summary is a number here, not the function',
+    );
+  } finally {
+    ctx.cleanup();
+  }
+});
+
+test('an AI call a step reaches always gets a box: one that existed when the map was made, through private helpers, past the limits', {
+  skip,
+}, async () => {
+  const ctx = await mapped();
+  try {
+    await reconcileMap(options(ctx, await scan(ctx), { existedAtBase: async () => true }));
+    const judges = Array.from({ length: 7 }, (_, index) => `judge_${'abcdefg'[index]}`);
+    write(
+      ctx,
+      'agent/judges.py',
+      [
+        ...judges.flatMap((name) => [
+          `def ${name}(steps):`,
+          `    verdict = ask_model("${name}", steps)`,
+          '    return verdict',
+          '',
+          '',
+        ]),
+        'def ask_model(kind, steps):',
+        '    answer = {"kind": kind, "steps": steps}',
+        '    return answer',
+        '',
+        '',
+        'def tally(verdicts):',
+        '    count = len(verdicts)',
+        '    return count',
+        '',
+      ].join('\n'),
+    );
+    write(
+      ctx,
+      'agent/actor.py',
+      [
+        'from concurrent.futures import ThreadPoolExecutor',
+        'from agent.tools import call_tool',
+        `from agent.judges import ${judges.join(', ')}, tally`,
+        '',
+        '',
+        'def act(steps):',
+        '    def judge_inline(step):',
+        '        return call_tool("judge", step)',
+        '    verdicts = _review(steps)',
+        '    return [run_step(step) for step in steps], verdicts, judge_inline(steps[0])',
+        '',
+        '',
+        'def _review(steps):',
+        '    with ThreadPoolExecutor() as pool:',
+        `        first = pool.submit(${judges[0]}, steps)`,
+        `    rest = [${judges
+          .slice(1, 3)
+          .map((name) => `${name}(steps)`)
+          .join(', ')}]`,
+        '    return _more(steps) + rest + [first.result(), tally(rest)]',
+        '',
+        '',
+        'def _more(steps):',
+        `    return [${judges
+          .slice(3)
+          .map((name) => `${name}(steps)`)
+          .join(', ')}]`,
+        '',
+        '',
+        'def run_step(step):',
+        '    return call_tool("search", step)',
+        '',
+      ].join('\n'),
+    );
+    const graph = await scan(ctx);
+    const aiCalls = new Set([...judges.map((name) => `agent/judges.py#${name}`), 'agent/actor.py#judge_inline']);
+    // Every function existed when the map was made: only AI calls join.
+    const result = await reconcileMap(options(ctx, graph, { existedAtBase: async () => true, aiCalls }));
+    assert.deepEqual(
+      result.added.map((item) => item.symbol).sort(),
+      judges,
+      'all seven, past the limit of six per stage',
+    );
+    assert.ok(
+      result.added.every((item) => item.calledBy === 'act' && item.stage === 'act'),
+      JSON.stringify(result.added),
+    );
+    const steps = ctx.db.steps('run-agent', 'act');
+    assert.ok(
+      !steps.some((step: any) => ['tally', 'ask_model', '_review', '_more', 'judge_inline'].includes(step.symbol)),
+      'helpers stay inside; the closure stays in its box',
+    );
+    assert.equal(steps.find((step: any) => step.symbol === judges[0]).depth, 1, 'under the box that reaches it');
+    const again = await reconcileMap(options(ctx, graph, { existedAtBase: async () => true, aiCalls }));
+    assert.equal(again.added.length, 0, 'each once');
+  } finally {
+    ctx.cleanup();
+  }
+});

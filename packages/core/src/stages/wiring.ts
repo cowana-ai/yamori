@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import project from '../project/graph.cjs';
 import { fileAccess, newestMatching, patternRegExp } from './datafiles.ts';
+import { splitSignature } from './signature.ts';
 import {
   AI_HOSTS,
   AI_METHODS,
@@ -30,7 +31,7 @@ import type { Assign, Expr, FnFlow } from './flows.ts';
 import { type Lineage, lineages, systemFiles } from './lineage.ts';
 import { computeLogic, type FnCall, type FnLogic } from './logic.ts';
 
-export const WIRING_VERSION = 18;
+export const WIRING_VERSION = 19;
 // An AI call's id, as the AI index names it (ai-index.ts aiId).
 const aiId = (site: Site) => crypto.createHash('sha1').update(`${site.file}:${site.line}:${site.symbol ?? ''}`).digest('hex').slice(0, 12);
 const posix = path.posix;
@@ -1421,6 +1422,13 @@ export async function computeWiring(input: WiringInput): Promise<Wiring> {
   const PROMPT_NAME = /prompt|system|instruction|template|persona|rubric|skill/i;
   for (const asset of assetList) if (asset.kind === 'prompt' && asset.path && PROMPT_NAME.test(asset.path)) for (const def of graph.files[asset.path]?.defs || []) if (def.name.length >= 4) promptNames.set(def.name, asset.path);
   const callsName = (body: string, name: string) => new RegExp(`(^|[^\\w$])${name.replace(/\$/g, '\\$')}\\s*\\(`).test(body);
+  // A function handed to another call to run (pool.submit(ask, …), Thread(target=ask),
+  // executor.map(ask, items)): in the body past its own parameters.
+  const handsName = (body: string, name: string) => {
+    const { params, rest } = splitSignature(body);
+    return !params.includes(name) && new RegExp(`[(,]\\s*(?:[A-Za-z_$][\\w$]*\\s*=\\s*)?${name.replace(/\$/g, '\\$')}\\s*[,)]`).test(rest);
+  };
+  const usesName = (body: string, name: string) => callsName(body, name) || handsName(body, name);
   // Where each prompt kept as code is written: the constant or template function by its name.
   const promptDefs = new Map<string, { path: string; def: { name: string; kind: string; line: number; start?: number; end?: number } }>();
   // Only text and templates: a constant holding long text or built by a small function
@@ -1593,8 +1601,9 @@ export async function computeWiring(input: WiringInput): Promise<Wiring> {
       if (helpers.get(file)?.has(def.name)) continue;
       const body = bodyOf(file, def);
       const sdk = AI_METHODS.test(body);
-      // A helper called by name, or as a method (llm.complete(…), self.client.generate_image(…)).
-      const calls = [...new Set(reachable.filter(name => name !== def.name && callsName(body, name)))];
+      // A helper called by name, or as a method (llm.complete(…), self.client.generate_image(…)),
+      // or handed to another call to run (pool.submit(complete, …)).
+      const calls = [...new Set(reachable.filter(name => name !== def.name && usesName(body, name)))];
       if (!sdk && !calls.length) continue;
       const output: 'text' | 'image' = calls.some(name => IMAGE_MODEL.test(name)) || /\.images\./.test(body) ? 'image' : 'text';
       // Settings read here or in a helper of this file it calls (staticModelOpts()); when none,
@@ -1725,7 +1734,8 @@ export async function computeWiring(input: WiringInput): Promise<Wiring> {
       const prompts = [...new Set(told.pieces.filter(piece => piece.file !== file || piece.role === 'file').map(piece => piece.file))];
       // An answer read as JSON, from the lines of the call on.
       const lines = body.split('\n');
-      const callAt = lines.findIndex(line => AI_METHODS.test(line) || calls.some(name => callsName(line, name)));
+      const handed = (line: string, name: string) => new RegExp(`[(,]\\s*(?:[A-Za-z_$][\\w$]*\\s*=\\s*)?${name.replace(/\$/g, '\\$')}\\s*[,)]`).test(line);
+      const callAt = lines.findIndex((line, index) => AI_METHODS.test(line) || calls.some(name => callsName(line, name) || (index > 0 && handed(line, name))));
       const json = callAt >= 0 && JSON_OUT.test(lines.slice(Math.max(0, callAt - 2), callAt + 9).join('\n'));
       ai.push({ site: site(file, def.start ?? def.line), via: sdk ? 'sdk' : 'helper', calls: sdk ? ['model API'] : calls, models: used, ...(modelsBy && used.length ? { modelsBy } : {}), prompts, output: output === 'text' && used.length > 0 && used.every(setting => IMAGE_MODEL.test(setting.value)) ? 'image' : output, ...(told.pieces.length ? { pieces: told.pieces } : {}), ...(told.inputs.length ? { inputs: told.inputs } : {}), ...(json ? { json: true as const } : {}) });
     }
