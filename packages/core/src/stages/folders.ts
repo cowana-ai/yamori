@@ -224,8 +224,8 @@ export function folderResolver(input: FolderInput) {
     return undefined;
   }
 
-  // The folder a gap's name stands for, from the file that reads it: worked out from the code,
-  // and only one the project has.
+  // The folder (or file: PROFILE_FILE) a gap's name stands for, from the file that reads it: worked
+  // out from the code, and only one the project has.
   const folderMemo = new Map<string, string | undefined>();
   function folder(name: string, near: string): string | undefined {
     const key = `${name}\n${near}`;
@@ -233,7 +233,7 @@ export function folderResolver(input: FolderInput) {
     let found: string | undefined;
     for (const value of valuesOf(name, near).slice(0, 4)) {
       const one = evaluate(value.expr, value.file, 0);
-      if (one !== undefined && folders.has(one)) {
+      if (one !== undefined && (folders.has(one) || known.has(one))) {
         found = one;
         break;
       }
@@ -245,7 +245,7 @@ export function folderResolver(input: FolderInput) {
   /** The one project file a traced path names, read from `near`: gaps worked out from the code,
    * else narrowed by their names and by being nearest; candidates when it stays more than one. */
   function resolve(pattern: string, near: string): Resolved {
-    const known = pattern.replace(/\{([A-Za-z_$][\w$]*)\}/g, (whole, name: string) => folder(name, near) ?? whole);
+    const known = path.posix.normalize(pattern.replace(/\{([A-Za-z_$][\w$]*)\}/g, (whole, name: string) => folder(name, near) ?? whole)).replace(/^\.\//, '');
     if (!known.includes('{')) return { pattern: known, ...(exists(known) && !folders.has(known) ? { file: known } : {}), candidates: exists(known) ? [known] : [], pinned: true };
     // What is left: each gap one folder or name, the rest as written; anchored when it starts
     // with a folder worked out, else any path that ends this way.

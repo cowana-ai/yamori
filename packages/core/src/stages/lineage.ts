@@ -527,13 +527,29 @@ export function lineageOf(facts: Facts, wiring: Pick<Wiring, 'ai'>, site: AiSite
     const uses = ctx.depth ? [] : [...expr.args, ...Object.values(expr.kw)].filter(arg => arg.k === 'ref' || arg.k === 'attr').slice(0, LINEAGE_LIMITS.uses).map(arg => resolve(arg, ctx));
     return comp(ctx, expr, uses);
   }
+  // What a parameter falls back to when no caller hands it in: its default in the signature
+  // (path=PROFILE_FILE), or `path = path or PROFILE_FILE` in the function.
+  const fallbackOf = (name: string, ctx: Ctx): Expr | undefined => {
+    if (!ctx.flow.params.includes(name)) return undefined;
+    const set = ctx.flow.assigns.find(one => one.name === name && one.expr.k === 'pick' && one.expr.parts.some(part => part.k === 'ref' && part.name === name));
+    const other = set && set.expr.k === 'pick' ? set.expr.parts.find(part => !(part.k === 'ref' && part.name === name)) : undefined;
+    return other || ctx.flow.defaults?.[name];
+  };
   // A path's gaps a caller fills with a short word (judges/{kind}/judge.md, handed "tone").
   function filled(pattern: string, ctx: Ctx): string {
     // Path(__file__).parent / "judges": beside the file that reads it.
     const here = pattern.replace(/^\{__file__\}((?:\/\.\.)+)/, (_whole, ups: string) => path.posix.normalize(`${path.posix.dirname(ctx.fn.file)}${ups.slice(3)}`));
     return here.replace(/\{([A-Za-z_$][\w$]*)\}/g, (whole, name: string) => {
       const bound = ctx.binds?.get(name);
-      if (!bound) return whole;
+      if (!bound) {
+        // Left out by its caller: what it falls back to, by the name the code gives it ({PROFILE_FILE}),
+        // so the file it stands for can be worked out from that name.
+        const fallback = fallbackOf(name, ctx);
+        if (fallback?.k === 'text' && !fallback.parts.length && /^[\w./-]{1,120}$/.test(fallback.text)) return fallback.text;
+        if (fallback?.k === 'ref') return `{${fallback.name}}`;
+        if (fallback?.k === 'attr') return `{${fallback.field}}`;
+        return whole;
+      }
       const value = resolve(bound.expr, bound.ctx);
       let word: unknown = value.kind === 'text' && !value.fill.length ? value.text : undefined;
       if (value.kind === 'constant') { try { word = JSON.parse(value.value); } catch { word = undefined; } }

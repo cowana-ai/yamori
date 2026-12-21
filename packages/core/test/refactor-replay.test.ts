@@ -544,3 +544,53 @@ test('replay: a prompt behind a setting, questions put into the message, a check
     ctx.cleanup();
   }
 });
+
+test('replay: files read through a default path, when the caller gives none', { skip }, async () => {
+  const ctx = await newsletter();
+  try {
+    await change(ctx, {});
+    const { wiring } = await change(ctx, {
+      'app/profiles.py': [
+        'from pathlib import Path',
+        '',
+        'PROFILE_FILE = Path(__file__).resolve().parent.parent / "assets" / "reader" / "profile.md"',
+        'STYLE_FILE = Path(__file__).resolve().parent.parent / "assets" / "house" / "style.md"',
+        '',
+        '',
+        'def read_profile(path=None):',
+        '    """The reader profile, from the default file unless given another."""',
+        '    path = path or PROFILE_FILE',
+        '    return path.read_text()',
+        '',
+        '',
+        'def read_style(path=STYLE_FILE):',
+        '    return path.read_text()',
+        '',
+      ].join('\n'),
+      'app/review.py': [
+        'from app.llm import client',
+        'from app.profiles import read_profile, read_style',
+        'from app.settings import PROMPTS',
+        '',
+        '',
+        'def review_issue(draft):',
+        '    """Review the draft before it goes out."""',
+        '    system = (PROMPTS / "review.md").read_text()',
+        '    user = f"<reader>{read_profile()}</reader><style>{read_style()}</style><draft>{draft}</draft>"',
+        '    reply = client.chat.completions.create(model="google/gemini-4-pro", messages=[{"role": "system", "content": system}, {"role": "user", "content": user}])',
+        '    return reply.choices[0].message.content',
+        '',
+      ].join('\n'),
+      'assets/reader/profile.md': 'Readers are busy engineers.\n',
+      'assets/house/style.md': 'Short sentences.\n',
+    });
+    const site = wiring.ai.find((one: any) => one.site.symbol === 'review_issue');
+    assert.deepEqual(
+      [...(site?.inputs || [])].sort(),
+      ['assets/house/style.md', 'assets/reader/profile.md'],
+      'path = path or PROFILE_FILE, and path=STYLE_FILE',
+    );
+  } finally {
+    ctx.cleanup();
+  }
+});

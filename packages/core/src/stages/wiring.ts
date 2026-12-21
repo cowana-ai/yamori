@@ -32,7 +32,7 @@ import { folderResolver } from './folders.ts';
 import { type Lineage, lineages, toldFiles } from './lineage.ts';
 import { computeLogic, type FnCall, type FnLogic } from './logic.ts';
 
-export const WIRING_VERSION = 20;
+export const WIRING_VERSION = 21;
 // An AI call's id, as the AI index names it (ai-index.ts aiId).
 const aiId = (site: Site) => crypto.createHash('sha1').update(`${site.file}:${site.line}:${site.symbol ?? ''}`).digest('hex').slice(0, 12);
 const posix = path.posix;
@@ -1976,7 +1976,7 @@ export async function computeWiring(input: WiringInput): Promise<Wiring> {
       item.inputs = item.inputs.filter(input => {
         if (input.includes('/')) return true;
         // The same read: a path traced to that name (a prompt loaded by its name is another file).
-        const named = told.filter(one => one.pattern.split('/').pop() === input);
+        const named = told.filter(one => one.pattern.split('/').pop() === input || (one.hit.file || '').split('/').pop() === input);
         return !(named.length && named.every(one => one.source && one.hit.file && listed.has(one.hit.file)));
       });
     }

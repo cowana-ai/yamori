@@ -38,7 +38,8 @@ export type Assign = { name: string; line: number; expr: Expr; add?: true };
 // guards: blocks run only when a name holds one word (if kind == "review": …, elif, else if),
 // with the lines they span.
 export type Guard = { name: string; value: string; line: number; end: number };
-export type FnFlow = { line: number; end: number; params: string[]; assigns: Assign[]; returns: Expr[]; calls: Expr[]; locals?: string[]; guards?: Guard[] };
+// defaults: what a parameter is when a caller leaves it out (def read(path=PROFILE_FILE)).
+export type FnFlow = { line: number; end: number; params: string[]; assigns: Assign[]; returns: Expr[]; calls: Expr[]; locals?: string[]; guards?: Guard[]; defaults?: Record<string, Expr> };
 
 // How much one function's summary holds, so a huge file stays small.
 export const FLOW_LIMITS = { depth: 5, text: 300, code: 80, entries: 30, items: 20, args: 12, assigns: 80, calls: 60, returns: 8 };
@@ -211,6 +212,21 @@ export function exprOf(node: Node, lang: 'py' | 'js', depth = 0): Expr {
   return { k: 'other', code: clip(flat(node.text), FLOW_LIMITS.code), parts, line };
 }
 
+// What each parameter with a default is set to when a caller leaves it out (path=PROFILE_FILE,
+// { path = PROFILE_FILE }).
+function paramDefaults(node: Node | null, lang: 'py' | 'js'): Record<string, Expr> | undefined {
+  if (!node) return undefined;
+  const out: Record<string, Expr> = {};
+  for (const child of node.namedChildren) {
+    const pair = ['default_parameter', 'typed_default_parameter'].includes(child.type) ? [field(child, 'name'), field(child, 'value')]
+      : child.type === 'assignment_pattern' ? [field(child, 'left'), field(child, 'right')]
+      : child.type === 'optional_parameter' ? [field(child, 'pattern'), field(child, 'value')] : [];
+    const [name, value] = pair;
+    if (name?.type === 'identifier' && value) out[name.text] = exprOf(value, lang);
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
 // A parameter's name, for every shape of parameter.
 function paramNames(node: Node | null): string[] {
   if (!node) return [];
@@ -283,6 +299,8 @@ export function flowsIn(root: Node, lang: 'py' | 'js'): FnFlow[] {
     const body = field(fn, 'body');
     const flow: FnFlow = { line: lineOf(fn), end: fn.endPosition.row + 1, params: paramNames(field(fn, 'parameters') || field(fn, 'parameter')), assigns: [], returns: [], calls: [] };
     if (field(fn, 'parameter')?.type === 'identifier' && !flow.params.length) flow.params.push((field(fn, 'parameter') as Node).text);
+    const defaults = paramDefaults(field(fn, 'parameters'), lang);
+    if (defaults) flow.defaults = defaults;
     // An arrow function that is one expression returns it.
     if (body && fn.type === 'arrow_function' && body.type !== 'statement_block') flow.returns.push(exprOf(body, lang));
     if (body && fn.type === 'lambda') flow.returns.push(exprOf(body, lang));

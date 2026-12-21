@@ -226,6 +226,9 @@ function createBinsAi({
     const whole = data.logic ? h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'processOpen', id: it.id }, title: 'Everything around this call in the order it runs, as a picture: what starts it, its prompt, its rules, what it writes' }, flowIcon('start', 12), 'See how it works') : undefined;
     const head = h('div', { class: 'bn-asset-head' }, h('div', { class: 'bn-asset-title' }, h('span', { class: 'bn-kicker' }, 'AI call ', tag), h('h3', { id: 'bn-ai-heading', tabindex: '-1' }, it.does || it.symbol), where), h('div', { class: 'bn-pr-actions' }, whole, showOnMap));
     const model = it.models.length ? h('div', { class: 'bn-flow-model' }, 'Model: ', ...it.models.slice(0, 2).flatMap((one, at) => [at ? ', ' : '', h('b', {}, one.value), ...(one.key ? [' (set by ', jumpButton(one.file, one.line, '', one.key, { class: 'bn-link', title: one.file + ':' + one.line }), ')'] : [' (', jumpButton(one.file, one.line, '', 'written in the code', { class: 'bn-link', title: one.file + ':' + one.line }), ')'])]), it.likely ? h('span', { class: 'bn-muted', title: 'Matched by the names of the function and the setting, not read from the code' }, ' · likely') : undefined) : h('div', { class: 'bn-muted bn-flow-model' }, 'Model chosen at run time');
+    // Every file it is told, at a glance: its instructions', then the ones pasted into its message.
+    const fileList = (label, list) => list.length ? [h('span', { class: 'bn-muted' }, label), ...list.flatMap((file, at) => [at ? ' ' : '', fileChip(file)])] : [];
+    const filesAtGlance = it.prompts.length || it.inputs.length ? h('div', { class: 'bn-flow-model bn-ai-files' }, ...fileList('Told by ', it.prompts), it.prompts.length && it.inputs.length ? h('span', { class: 'bn-muted' }, ' · ') : undefined, ...fileList('Pasted in ', it.inputs)) : undefined;
     // Sent through a function other AI calls share (each judge through ask_judge): which, and how many.
     const shared = it.shared ? h('div', { class: 'bn-flow-model bn-muted bn-flow-shared' }, 'Sent through ', jumpButton(it.shared.file, it.shared.line, '', it.shared.symbol, { class: 'bn-link', title: it.shared.file + ':' + it.shared.line }), ', which ' + it.shared.count + ' AI calls share; each hands it its own prompt.') : undefined;
     const direct = it.callers.filter(item => item.depth === 1), further = it.callers.filter(item => item.depth === 2);
@@ -264,7 +267,7 @@ function createBinsAi({
       h('ul', { class: 'bn-ai-points' }, it.pastSessions.map(one => h('li', {}, h('button', { type: 'button', class: 'bn-link', data: { bins: 'sessionOpen', id: one.sessionId, agent: one.agent, title: one.title }, title: 'Open this session' },
         when(one.ts) + ' · ' + (agentNames[one.agent] || one.agent) + (one.title ? ': ' + (one.title.length > 70 ? one.title.slice(0, 69).trimEnd() + '…' : one.title) : '')),
         h('span', { class: 'bn-muted' }, ' · ' + one.files.map(file => file.split('/').pop()).join(', ')))))) : undefined;
-    return [h('div', { class: 'bn-ai-cardbar' }, back, close), head, model, shared, summary, callers, got, told, pasted, saved, past].filter(Boolean);
+    return [h('div', { class: 'bn-ai-cardbar' }, back, close), head, model, filesAtGlance, shared, summary, callers, got, told, pasted, saved, past].filter(Boolean);
   }
   // The rows, by part: AI calls first, then models; the filter and a part or stage narrow them.
   function drawAiList() {

@@ -1454,6 +1454,8 @@ test('AI & models: a search that matches lists them beside the map and lights up
     assert.ok(panel.querySelector('#bn-ai-piece-1'), 'a mark goes to its piece');
     assert.match(text(panel), /← All AI & models.*AI call.*AI · picture.*Draws one picture.*Job 0 › Stage 2 · paint/);
     assert.match(text(panel), /Model: openai\/gpt-image-1 \(set by image\.model\), openai\/gpt-image-1-mini \(written in the code\)/);
+    // Every file it is told, at a glance under the model.
+    assert.match(text(panel.querySelector('.bn-ai-files')), /^Told by paint\.ts · Pasted in tone\.md$/);
     // Sent through a function other AI calls share: which one (it opens its code), and how many.
     assert.match(text(panel), /Model: openai\/gpt-image-1.*Sent through askModel, which 3 AI calls share; each hands it its own prompt\./s);
     assert.ok(panel.querySelectorAll('button').some(node => text(node) === 'askModel'), 'the shared function opens its code');
