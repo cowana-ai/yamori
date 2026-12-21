@@ -111,6 +111,14 @@ test('a stage: who calls into it, what it calls, its files with the other parts 
     aiLine(draw as any, { brief: true }),
     'drawOne: a picture from openai/gpt-image-1 (setting art.model, config.json:2)',
   );
+  // A model written at the call has no setting.
+  assert.equal(
+    aiLine(
+      { ...(draw as any), models: [{ value: 'openai/gpt-image-1-mini', key: '', file: 'art/draw.ts', line: 9 }] },
+      { brief: true },
+    ),
+    'drawOne: a picture from openai/gpt-image-1-mini (written in the code, draw.ts:9)',
+  );
   // A model matched only by its setting's name says so.
   const judge = stageWiring(db, facts, 'review', 'judge');
   assert.match(

@@ -1374,8 +1374,14 @@ export async function computeWiring(input: WiringInput): Promise<Wiring> {
       models.push({ key: scalar.path.join('.'), keys: scalar.path, value: scalar.value, ...(provider ? { provider } : {}), site: site(file, scalar.line), source: 'config' });
     }
   }
+  // Model names in code that no setting holds (ask(text, "openai/gpt-5.2")): only the call
+  // around them uses them.
+  const bareModels: ModelSetting[] = [];
   for (const model of codeModels) {
-    if (!model.keys.length) continue;
+    if (!model.keys.length) {
+      bareModels.push({ key: '', keys: [], value: model.value, ...(providerOf(model.value) ? { provider: providerOf(model.value) as string } : {}), site: site(model.file, model.line), source: 'code' });
+      continue;
+    }
     models.push({ key: model.keys.join('.'), keys: model.keys, value: model.value, ...(providerOf(model.value) ? { provider: providerOf(model.value) as string } : {}), site: site(model.file, model.line), source: 'code' });
   }
   // Files that talk to a model API (a host or an SDK), and their functions others call.
@@ -1386,6 +1392,16 @@ export async function computeWiring(input: WiringInput): Promise<Wiring> {
   // client, an SDK call), or call one that does; listing models or prices is not asking one.
   const NETWORK = /\bfetch\s*\(|\.(post|request|stream)\s*\(|urlopen|httpx\.|requests\.(get|post)|axios|undici|https?\.request\s*\(|aiohttp|\.send\s*\(\s*request/;
   const NOT_ASKING = /^(list|get|fetch|load|refresh)?_?models?$|list_?models|default_?model|price|cost|usage|health|ping|key|header|token|url|retry|backoff|sleep|log/i;
+  // A function that reads its own prompt (a text file it opens, a long text in it or in a
+  // constant it uses) is an AI call of its own, not a helper others send through.
+  const PROMPT_READ = /\.(md|txt|j2|jinja2?|prompt|tmpl|tpl|mustache|hbs|ya?ml)\b|prompt/i;
+  const ownsPrompt = (file: string, def: { start?: number; end?: number; line: number } | undefined) => {
+    if (!def) return false;
+    const start = def.start ?? def.line, end = def.end ?? start;
+    if ((accesses.get(file) || []).some(access => access.mode === 'read' && access.line >= start && access.line <= end && PROMPT_READ.test(access.pattern))) return true;
+    const body = bodyOf(file, def);
+    return (longsOf.get(file) || []).some(long => (long.start >= start && long.end <= end) || (long.start < start || long.start > end ? long.keys.some(key => /^[A-Za-z_$][\w$]*$/.test(key) && new RegExp(`(^|[^\\w$.])${key.replace(/\$/g, '\\$')}\\b`).test(body)) : false));
+  };
   const helpers = new Map<string, Set<string>>();
   for (const file of gatewayFiles) {
     // Every function of the file, arrow functions kept in constants included (const post = () => …).
@@ -1395,7 +1411,7 @@ export async function computeWiring(input: WiringInput): Promise<Wiring> {
       grew = false;
       for (const def of defs) if (!sending.has(def.name) && [...sending].some(name => new RegExp(`(^|[^\\w$])${name}\\s*\\(`).test(bodyOf(file, def)))) { sending.add(def.name); grew = true; }
     }
-    const asking = [...sending].filter(name => name.length >= 4 && !COMMON_WORDS.has(name.toLowerCase()) && !NOT_ASKING.test(name) && !name.startsWith('_') && !/^(constructor|__init__|toString|toJSON|send|call|post|request)$/.test(name));
+    const asking = [...sending].filter(name => !ownsPrompt(file, defs.find(def => def.name === name)) && name.length >= 3 && !COMMON_WORDS.has(name.toLowerCase()) && !NOT_ASKING.test(name) && !name.startsWith('_') && !/^(constructor|__init__|toString|toJSON|send|call|post|request|run|get|put|new|use|add|set|map|log)$/.test(name));
     if (asking.length) helpers.set(file, new Set(asking));
   }
   const CORE_KEY = /^(model|models|id|name|provider|slug)$/;
@@ -1629,8 +1645,11 @@ export async function computeWiring(input: WiringInput): Promise<Wiring> {
         return out;
       };
       const part = ownerOf(file);
-      // Settings this body reads itself, else the ones its helpers read.
+      // Settings this body reads itself, else a model named in it (model="…" at the call),
+      // else the ones its helpers read.
       let used = settingsIn(body, part);
+      // A model written at the call has no setting: its key is empty ("written in the code").
+      if (!used.length) used = [...models, ...bareModels].filter(setting => setting.source === 'code' && setting.site.file === file && setting.site.line >= (def.start ?? def.line) && setting.site.line <= (def.end ?? def.line)).map(setting => ({ ...setting, key: '', keys: [] }));
       if (!used.length) used = [...new Set(helperBodies(defs.map(item => item.name).filter(name => name !== def.name && callsName(body, name))).flatMap(text => settingsIn(text, part)))];
       if (!used.length) {
         // The model is passed down: look in the callers, then their callers (same file, not

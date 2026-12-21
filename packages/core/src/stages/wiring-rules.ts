@@ -121,9 +121,10 @@ export const TOOLING_FILES =
 // Hosts of model APIs: a file that names one talks to a model.
 export const AI_HOSTS =
   /(openrouter\.ai|api\.openai\.com|api\.anthropic\.com|api\.x\.ai|generativelanguage\.googleapis\.com|aiplatform\.googleapis\.com|api\.mistral\.ai|api\.groq\.com|api\.together\.(xyz|ai)|api\.deepseek\.com|api\.perplexity\.ai|api\.cohere\.(ai|com)|api\.fireworks\.ai|api\.replicate\.com|bedrock-runtime|openai\.azure\.com|(localhost|127\.0\.0\.1):11434)/i;
-// Model SDKs a file imports or builds a client with.
+// Model SDKs a file imports or builds a client with. Case matters: a model name such as
+// "openai/gpt-5.2" or "anthropic/claude" in a string is not the SDK.
 export const AI_SDKS =
-  /\b(OpenAI|AsyncOpenAI|AzureOpenAI|Anthropic|AsyncAnthropic|AnthropicVertex|GoogleGenerativeAI|GoogleGenAI|genai\.Client|Groq|AsyncGroq|Mistral|MistralClient|CohereClient|ChatOpenAI|ChatAnthropic|ChatGoogleGenerativeAI|ChatOllama|litellm|ollama\.chat|ollama\.generate|Replicate|InferenceClient)\b|from ["']openai["']|from ["']@anthropic-ai\/sdk["']|^\s*(import|from)\s+(openai|anthropic|google\.genai|google\.generativeai|litellm|ollama|groq|mistralai|cohere)\b/im;
+  /\b(OpenAI|AsyncOpenAI|AzureOpenAI|Anthropic|AsyncAnthropic|AnthropicVertex|GoogleGenerativeAI|GoogleGenAI|genai\.Client|Groq|AsyncGroq|Mistral|MistralClient|CohereClient|ChatOpenAI|ChatAnthropic|ChatGoogleGenerativeAI|ChatOllama|litellm|ollama\.chat|ollama\.generate|Replicate|InferenceClient)\b|from ["']openai["']|from ["']@anthropic-ai\/sdk["']|^\s*(import|from)\s+(openai|anthropic|google\.genai|google\.generativeai|litellm|ollama|groq|mistralai|cohere)\b/m;
 // Calls that ask a model directly through an SDK.
 export const AI_METHODS =
   /\.(chat\.completions|completions|responses|messages|images|embeddings|audio\.(speech|transcriptions))\.(create|generate|edit|stream|parse|variations)\s*\(|\.generate_?content(_async)?\s*\(|\.generateContent(Stream)?\s*\(|\bgenerate_?images?\s*\(|\blitellm\.a?completion\s*\(|\.(ainvoke|invoke)\s*\(\s*(\[|messages|prompt)/;

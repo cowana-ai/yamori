@@ -151,7 +151,7 @@ export function aiLine(call: AiCall, { brief = false }: { brief?: boolean } = {}
   const prompts = call.prompts.length ? `; prompt ${call.prompts.slice(0, 2).map(file).join(', ')}` : '';
   const output = call.output === 'image' ? 'a picture' : 'text';
   if (!call.models.length) return `${where}: ${call.note ? `${call.note.replace(/\.$/, '')} (model chosen at run time)` : `${output} from a model chosen at run time`}${prompts}`;
-  const models = call.models.slice(0, 2).map(model => `${model.value} (setting ${model.key}, ${file(model.file)}:${model.line})`).join(', ');
+  const models = call.models.slice(0, 2).map(model => `${model.value} (${model.key ? `setting ${model.key}` : 'written in the code'}, ${file(model.file)}:${model.line})`).join(', ');
   return `${where}: ${output} from ${models}${call.likely ? ', likely (matched by setting name)' : ''}${prompts}`;
 }
 

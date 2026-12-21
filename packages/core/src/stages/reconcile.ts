@@ -89,6 +89,9 @@ export interface ReconcileResult {
   dropped: number;
   // Functions that joined the map: workflow, stage, file#symbol.
   added: { workflow: string; stage: string; file: string; symbol: string; calledBy: string }[];
+  // Boxes whose function is gone from the code (deleted, renamed, split): new functions of its
+  // file that a box reaches take its place; with none, the box leaves.
+  removed: { workflow: string; stage: string; file: string; symbol: string; by: string[] }[];
   // Workflows with stages now marked stale (to update).
   stale: string[];
 }
@@ -267,7 +270,7 @@ function draftText(def: Def, lines: string[] | undefined, graph: any, explanatio
 
 export async function reconcileMap(options: ReconcileOptions): Promise<ReconcileResult> {
   const { db, graph, explanations, readText, exists, renames = new Map(), existedAtBase, files, aiCalls } = options;
-  const result: ReconcileResult = { lines: 0, moved: [], dropped: 0, added: [], stale: [] };
+  const result: ReconcileResult = { lines: 0, moved: [], dropped: 0, added: [], removed: [], stale: [] };
   if (!db || !graph?.files || db.readOnly) return result;
   const byName = definitions(graph);
   const texts = new Map<string, string[] | undefined>();
@@ -291,6 +294,7 @@ export async function reconcileMap(options: ReconcileOptions): Promise<Reconcile
   for (const workflow of db.workflows()) {
     const id = workflow.id;
     const steps = db.steps(id);
+    const gone: any[] = [];
     db.transaction(() => {
       // --- lines and moves ---
       for (const step of steps) {
@@ -315,7 +319,14 @@ export async function reconcileMap(options: ReconcileOptions): Promise<Reconcile
         // A file still on disk but outside the graph (a capped scan): unknown, left alone.
         if (!record && exists(step.file)) continue;
         const candidates = (byName.get(step.symbol) || []).filter((item) => item.file !== step.file);
-        if (!candidates.length) continue;
+        // Gone from the code: deleted, renamed or split. Only a function the map saw (its code
+        // recorded), in a file that still reads (or is deleted), never on a file that parsed to nothing.
+        if (!candidates.length) {
+          const seen = db.stepCode(id, step.file, step.symbol) !== undefined;
+          const reads = !record || symbolsOf(record).length > 0 || !(linesOf(step.file) || []).some((line) => line.trim());
+          if (seen && reads) gone.push(step);
+          continue;
+        }
         const baseline = db.stepCode(id, step.file, step.symbol);
         const codeOf = (item: Def) => {
           const lines = linesOf(item.file);
@@ -370,8 +381,13 @@ export async function reconcileMap(options: ReconcileOptions): Promise<Reconcile
     const known = new Set<string>(readJson(db, knownKey, []));
     const found: { step: any; callee: Def; ai?: boolean }[] = [];
     const isAi = (def: Def) => !!aiCalls?.has(`${def.file}#${def.name}`);
-    // A function inside a box's lines is shown in that box already.
-    const inBox = (def: Def) => allSteps.some((step: any) => step.file === def.file && step.line_start && step.line_start <= def.start && def.end <= (step.line_end || step.line_start));
+    // A function inside a box's lines (as the code reads now) is shown in that box already.
+    const inBox = (def: Def) =>
+      allSteps.some((step: any) => {
+        if (step.file !== def.file) return false;
+        const own = symbolsOf(graph.files[step.file] || {}).find((item: any) => item.name === step.symbol);
+        return !!own && (own.start || own.line) <= def.start && def.end <= (own.end || own.line) && !(own.name === def.name && (own.start || own.line) === def.start);
+      });
     const within = (inner: Def, outer: Def) => inner.file === outer.file && outer.start <= inner.start && inner.end <= outer.end;
     const listed = (key: string) => found.some((item) => `${item.callee.file}#${item.callee.name}` === key);
     // What a function calls or hands over, from its current code (once per run).
@@ -449,8 +465,11 @@ export async function reconcileMap(options: ReconcileOptions): Promise<Reconcile
     }
     let changedMeta = firstRun;
     const perStage = new Map<string, number>();
-    const inserts = new Map<string, { after: any; callee: Def; what: string; from: DraftSource }[]>();
-    for (const { step, callee, ai } of found) {
+    const inserts = new Map<string, { after: any; callee: Def; what: string; from: DraftSource; replace?: boolean }[]>();
+    for (const { step: caller, callee, ai } of found) {
+      // A function of a file whose box is gone (renamed, split) takes that box's place.
+      const replaced = gone.find((row) => row.file === callee.file);
+      const step = replaced || caller;
       const key = `${callee.file}#${callee.name}`;
       // What existed when the map was made was left out on purpose: never added. (Without
       // git to ask, only the first run's findings are taken as such.) Not an AI call: the
@@ -478,16 +497,20 @@ export async function reconcileMap(options: ReconcileOptions): Promise<Reconcile
       changedMeta = true;
       const list = inserts.get(step.stage_id) || [];
       const draft = draftText(callee, linesOf(callee.file), graph, explanations);
-      list.push({ after: step, callee, what: draft.text, from: draft.from });
+      list.push({ after: step, callee, what: draft.text, from: draft.from, ...(replaced ? { replace: true } : {}) });
       inserts.set(step.stage_id, list);
     }
-    if (inserts.size)
+    const goneKey = (row: any) => `${row.file}#${row.symbol}`;
+    const changedStages = new Set<string>([...inserts.keys(), ...gone.map((row) => row.stage_id)]);
+    if (changedStages.size)
       db.transaction(() => {
-        for (const [stageId, list] of inserts) {
+        for (const stageId of changedStages) {
+          const list = inserts.get(stageId) || [];
+          const leaving = new Map<string, any>(gone.filter((row) => row.stage_id === stageId).map((row) => [goneKey(row), row]));
           const steps = db.steps(id, stageId);
           const next: any[] = [];
           for (const old of steps) {
-            next.push(old);
+            if (!leaving.has(goneKey(old))) next.push(old);
             for (const item of list.filter((entry) => entry.after.position === old.position))
               next.push({
                 file: item.callee.file,
@@ -496,10 +519,29 @@ export async function reconcileMap(options: ReconcileOptions): Promise<Reconcile
                 line_end: item.callee.end,
                 what: item.what,
                 details: [],
-                // A callee nests under its caller; a sibling sits beside its neighbour.
-                depth: item.after.sibling ? old.depth || 0 : Math.min(2, (old.depth || 0) + 1),
-                parent: item.after.sibling ? old.parent || null : `${old.file}#${old.symbol}`,
+                // A callee nests under its caller; a sibling sits beside its neighbour; one
+                // that takes a gone box's place sits where it sat.
+                depth: item.replace || item.after.sibling ? old.depth || 0 : Math.min(2, (old.depth || 0) + 1),
+                parent: item.replace || item.after.sibling ? old.parent || null : `${old.file}#${old.symbol}`,
               });
+          }
+          // Boxes that hung under a gone one: under the first that took its place, else where it hung.
+          for (const row of next) {
+            const was = row.parent ? leaving.get(row.parent) : undefined;
+            if (!was) continue;
+            const takes = list.find((item) => item.replace && goneKey(item.after) === row.parent);
+            row.parent = takes ? `${takes.callee.file}#${takes.callee.name}` : was.parent || null;
+            if (!takes) row.depth = Math.max(0, (row.depth || 0) - 1);
+          }
+          for (const row of leaving.values()) {
+            try {
+              db.run('DELETE FROM step_code WHERE workflow_id = ? AND file = ? AND symbol = ?', id, row.file, row.symbol);
+            } catch {
+              /* an older map */
+            }
+            onMap.delete(goneKey(row));
+            result.removed.push({ workflow: id, stage: stageId, file: row.file, symbol: row.symbol, by: list.filter((item) => item.replace && goneKey(item.after) === goneKey(row)).map((item) => item.callee.name) });
+            markStale(id, stageId);
           }
           // Keep what a hand-written step says (setSteps reads it back by file#symbol).
           db.setSteps(id, stageId, next.map((row) => ({ ...row, details: Array.isArray(row.details) ? row.details : [] })));
@@ -528,9 +570,10 @@ export async function reconcileMap(options: ReconcileOptions): Promise<Reconcile
   if (result.added.length && round < 2) {
     const next = await reconcileMap({ ...options, files: new Set(result.added.map((item) => item.file)), round: round + 1 });
     result.added.push(...next.added);
+    result.removed.push(...next.removed);
     result.stale = [...new Set([...result.stale, ...next.stale])];
   }
-  if (round === 0 && (result.lines || result.moved.length || result.dropped || result.added.length)) db.bumpRev();
+  if (round === 0 && (result.lines || result.moved.length || result.dropped || result.added.length || result.removed.length)) db.bumpRev();
   return result;
 }
 

@@ -1350,7 +1350,7 @@ test('AI & models: a search that matches lists them beside the map and lights up
       ai: [
         { id: 'a1', part: 'j0', partName: 'Job 0', stage: 'j0s1', stageName: 'Stage 1', file: 'a.py', line: 3, symbol: 'plan', does: 'Plans each picture', output: 'text', json: true, models: [model('openai/gpt-5.2', 'planner.model')], prompts: ['prompts/plan.md'], pieces: 2, saved: [] },
         { id: 'a2', part: 'j0', partName: 'Job 0', stage: 'j0s2', stageName: 'Stage 2', file: 'a.py', line: 30, symbol: 'paint', does: 'Draws one picture', output: 'image', models: [model('openai/gpt-image-1', 'image.model')], prompts: [], pieces: 1, saved: [] },
-        { id: 'a3', part: 'j1', partName: 'Job 1', file: 'b.py', line: 5, symbol: 'judge', output: 'text', models: [], prompts: [], pieces: 1, saved: [] }],
+        { id: 'a3', part: 'j1', partName: 'Job 1', file: 'b.py', line: 5, symbol: 'judge', output: 'text', models: [{ value: 'google/gemini-4-pro', key: '', file: 'b.py', line: 7 }], prompts: [], pieces: 1, saved: [] }],
       ml: [{ id: 'm1', part: 'j2', partName: 'Job 2', name: 'Net', kind: 'class', framework: 'PyTorch', file: 'model.py', line: 10, base: 'nn.Module', parts: ['Block'],
         built: [{ file: 'train.py', line: 4 }], weights: [{ mode: 'write', file: 'ckpt.pt', at: { file: 'train.py', line: 20 } }], trained: [{ file: 'train.py', line: 12, data: ['train.bin'] }], used: [{ file: 'sample.py', line: 8 }] }] });
     assert.equal(ctx.root.querySelector('.bn-ai-pill'), null, 'no button of its own: the search and the marks reach it');
@@ -1389,7 +1389,7 @@ test('AI & models: a search that matches lists them beside the map and lights up
     assert.match(text(panel), /3 AI calls and 1 model in 3 parts/);
     assert.match(text(rows()[0]), /AI · JSON.*Plans each picture.*Stage 1 · plan.*openai\/gpt-5\.2 \(planner\.model\).*Told by plan\.md/);
     assert.match(text(rows()[1]), /AI · picture.*Draws one picture/);
-    assert.match(text(rows()[2]), /judge.*Not on the map · judge.*Model chosen at run time/);
+    assert.match(text(rows()[2]), /judge.*Not on the map · judge.*google\/gemini-4-pro \(in the code\)/, 'a model written at the call has no setting');
     assert.match(text(rows()[3]), /PyTorch.*Net.*Model class \(nn\.Module\).*Made of Block.*Saved to ckpt\.pt.*Trained in train\.py:12 on train\.bin.*Asked in sample\.py:8/);
     // A row opens its card (what it is told) and takes the map to its stage.
     click(button('aiGo', rows()[1]));
@@ -1398,7 +1398,7 @@ test('AI & models: a search that matches lists them beside the map and lights up
     assert.equal(cardAsk.id, 'a2');
     assert.match(text(panel), /Reading the code…/);
     ctx.view.receive({ type: 'map/aiCall', req: cardAsk.req, id: 'a2', rev: 1, card: {
-      id: 'a2', part: 'j0', partName: 'Job 0', stage: 'j0s2', stageName: 'Stage 2', file: 'a.py', line: 30, symbol: 'paint', does: 'Draws one picture', output: 'image', models: [model('openai/gpt-image-1', 'image.model')], prompts: ['prompts/paint.ts'], pieces: 2, saved: [],
+      id: 'a2', part: 'j0', partName: 'Job 0', stage: 'j0s2', stageName: 'Stage 2', file: 'a.py', line: 30, symbol: 'paint', does: 'Draws one picture', output: 'image', models: [model('openai/gpt-image-1', 'image.model'), { value: 'openai/gpt-image-1-mini', key: '', file: 'a.py', line: 33 }], prompts: ['prompts/paint.ts'], pieces: 2, saved: [],
       callers: [{ name: 'makePicture', what: 'Draws the picture for one slide.', file: 'a.py', line: 40, depth: 1 }, { name: 'run', file: 'a.py', line: 60, depth: 2 }],
       from: [{ partName: 'Job 1', label: 'calls tool make_picture', say: 'asks it to draw a picture', file: 'b.py', line: 3 }],
       pieceList: [
@@ -1425,7 +1425,7 @@ test('AI & models: a search that matches lists them beside the map and lights up
     click(panel.querySelectorAll('button').find(node => node.dataset.bins === 'aiCite' && node.dataset.piece === '1'));
     assert.ok(panel.querySelector('#bn-ai-piece-1'), 'a mark goes to its piece');
     assert.match(text(panel), /← All AI & models.*AI call.*AI · picture.*Draws one picture.*Job 0 › Stage 2 · paint/);
-    assert.match(text(panel), /Model: openai\/gpt-image-1 \(set by image\.model\)/);
+    assert.match(text(panel), /Model: openai\/gpt-image-1 \(set by image\.model\), openai\/gpt-image-1-mini \(written in the code\)/);
     // Sent through a function other AI calls share: which one (it opens its code), and how many.
     assert.match(text(panel), /Model: openai\/gpt-image-1.*Sent through askModel, which 3 AI calls share; each hands it its own prompt\./s);
     assert.ok(panel.querySelectorAll('button').some(node => text(node) === 'askModel'), 'the shared function opens its code');

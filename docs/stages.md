@@ -103,7 +103,7 @@ Yamori finds every place the code asks an AI model and every machine-learning mo
 - **On the map.** A part or stage that holds AI calls or models shows a mark such as **AI 14** or **ML 1**. Clicking it lists that part's.
 - **Each AI call** in the list shows:
   - its stage and function, or **Not on the map** when no step holds it. That's only when no box reaches it, such as a call made from a tool or a server route the map doesn't show: an AI call a box reaches gets its own box (see [Keeping the map true to the code](#keeping-the-map-true-to-the-code-with-no-ai));
-  - the model and the setting that names it, which opens the config at that line;
+  - the model and the setting that names it, which opens the config at that line. A model written at the call itself (`model="openai/gpt-5.2"`, or handed to a helper as `ask(text, "openai/gpt-5.2")`) says **written in the code**;
   - whether it answers with text, a picture or JSON;
   - the prompt files it is told by.
 - **Each model** shows its framework, what it is made of, the files its weights are saved to and loaded from, where it is trained and on what data, and where it is asked.
@@ -301,6 +301,7 @@ Before any of that, Yamori fixes what it can by itself, each time the map opens 
 - **Lines.** A step whose function moved within its file points at its new lines.
 - **Moves and renames.** A step whose function left its file (a renamed module, a split) follows it, found by git's rename detection or by its unchanged code. Its stage is marked only if the code itself changed.
 - **Gone files.** A deleted file no step uses leaves the map's file list.
+- **Gone functions.** A box whose function is gone from the code (deleted, renamed or split in two) is replaced by the new functions of its file that a box now calls or hands over, in its place. With none, the box leaves the map. Only a function the map has read is ever taken off, and never because of a file that reads as empty.
 - **New code joins.** Some new functions join a stage with no AI call:
   - A function a mapped step newly calls joins that step's stage, right after it. So does one the step hands to another call to run: `pool.submit(work, …)`, `Thread(target=work)`, `map(work, items)`, `partial(work)`, `.then(work)`. A handed-over name counts when the function is defined in that file or imported into it, and not when it's a parameter or a variable of the same name.
   - A new command or route beside mapped ones joins its nearest neighbour's stage. That covers a decorated function such as `@app.command`, or a public function in a workflow's entry file.
