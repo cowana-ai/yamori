@@ -70,7 +70,7 @@ const BASE: Record<string, string> = {
     'draft',
   ),
   'prompts/plan.md': 'You plan a newsletter issue: five sections, one idea each.\n',
-  'prompts/write.md': 'You write a newsletter issue from its plan, in a warm voice.\n',
+  'prompts/write.md': 'You write a newsletter issue from its plan, in a warm style.\n',
   'prompts/review.md': 'You review a newsletter draft for facts and tone.\n',
 };
 const STAGES = {
@@ -336,7 +336,7 @@ test('replay: prompts moved into folders, one rewritten with a gap, one written 
         'openai/gpt-5.2',
         'topic',
       ),
-      'prompts/write.md': 'You write a newsletter issue from its plan. Write in a {tone} voice.\n',
+      'prompts/write.md': 'You write a newsletter issue from its plan. Write in a {tone} style.\n',
       'app/write.py': call(
         'write_issue',
         'Write the issue from its plan.',

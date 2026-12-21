@@ -341,7 +341,7 @@ test('an AI call a step reaches always gets a box: one that existed when the map
         '    return answer',
         '',
         '',
-        'def tally(verdicts):',
+        'def count_votes(verdicts):',
         '    count = len(verdicts)',
         '    return count',
         '',
@@ -353,24 +353,24 @@ test('an AI call a step reaches always gets a box: one that existed when the map
       [
         'from concurrent.futures import ThreadPoolExecutor',
         'from agent.tools import call_tool',
-        `from agent.judges import ${judges.join(', ')}, tally`,
+        `from agent.judges import ${judges.join(', ')}, count_votes`,
         '',
         '',
         'def act(steps):',
         '    def judge_inline(step):',
         '        return call_tool("judge", step)',
-        '    verdicts = _review(steps)',
+        '    verdicts = _gather(steps)',
         '    return [run_step(step) for step in steps], verdicts, judge_inline(steps[0])',
         '',
         '',
-        'def _review(steps):',
+        'def _gather(steps):',
         '    with ThreadPoolExecutor() as pool:',
         `        first = pool.submit(${judges[0]}, steps)`,
         `    rest = [${judges
           .slice(1, 3)
           .map((name) => `${name}(steps)`)
           .join(', ')}]`,
-        '    return _more(steps) + rest + [first.result(), tally(rest)]',
+        '    return _more(steps) + rest + [first.result(), count_votes(rest)]',
         '',
         '',
         'def _more(steps):',
@@ -400,7 +400,9 @@ test('an AI call a step reaches always gets a box: one that existed when the map
     );
     const steps = ctx.db.steps('run-agent', 'act');
     assert.ok(
-      !steps.some((step: any) => ['tally', 'ask_model', '_review', '_more', 'judge_inline'].includes(step.symbol)),
+      !steps.some((step: any) =>
+        ['count_votes', 'ask_model', '_gather', '_more', 'judge_inline'].includes(step.symbol),
+      ),
       'helpers stay inside; the closure stays in its box',
     );
     assert.equal(steps.find((step: any) => step.symbol === judges[0]).depth, 1, 'under the box that reaches it');
