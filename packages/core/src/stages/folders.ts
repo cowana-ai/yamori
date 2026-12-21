@@ -9,7 +9,9 @@ import path from 'node:path';
 
 type Def = { name: string; kind: string; line: number; start?: number; end?: number };
 type Graph = { files: Record<string, { defs?: Def[] } | undefined> };
-export type FolderInput = { graph: Graph; files: string[]; readText: (file: string) => string | undefined };
+// onName: told each name whose definitions are looked up, so a caller keeping results can tell
+// when a definition of that name comes or goes (the files read come through readText).
+export type FolderInput = { graph: Graph; files: string[]; readText: (file: string) => string | undefined; onName?: (name: string) => void };
 // pinned: every folder in it is worked out from the code or named by its gap, so it is the same
 // file on every run (a gap such as {topic_dir} that only a wildcard fills is not).
 export type Resolved = { pattern: string; file?: string; candidates: string[]; pinned: boolean };
@@ -114,6 +116,7 @@ export function folderResolver(input: FolderInput) {
   const defsNamed = new Map<string, { file: string; def: Def }[]>();
   for (const [file, record] of Object.entries(graph.files || {})) for (const def of record?.defs || []) (defsNamed.get(def.name) ?? defsNamed.set(def.name, []).get(def.name))?.push({ file, def });
   const valuesOf = (name: string, near: string): { file: string; expr: string }[] => {
+    input.onName?.(name);
     const out: { file: string; expr: string; near: number }[] = [];
     for (const { file, def } of defsNamed.get(name) || []) {
       const lines = linesOf(file);

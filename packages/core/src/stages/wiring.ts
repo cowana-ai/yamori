@@ -28,8 +28,8 @@ import {
 } from './wiring-rules.ts';
 import { findModels, importsOf, type MlModel } from './ml-models.ts';
 import type { Assign, Expr, FnFlow } from './flows.ts';
-import { folderResolver } from './folders.ts';
-import { type Lineage, lineages, toldFiles } from './lineage.ts';
+import { folderResolver, type Resolved } from './folders.ts';
+import { type Lineage, type LineageMemo, lineages, toldFiles } from './lineage.ts';
 import { computeLogic, type FnCall, type FnLogic, fileLogic } from './logic.ts';
 
 export const WIRING_VERSION = 21;
@@ -715,7 +715,22 @@ export type WiringInput = {
   memo?: WiringMemo;
 };
 // What one file gave, kept by a hash of its text between runs (the caller keeps one per project).
-export type WiringMemo = { files: Map<string, { hash: string; facts?: unknown; access?: unknown; logic?: unknown }> };
+// text: the file's text the entry was made from, so the same text is known without hashing it.
+// lists: what depends on the project's file list alone (files a path pattern names), kept while
+// the list is the same.
+export type WiringMemo = {
+  files: Map<string, { hash: string; text?: string; facts?: unknown; access?: unknown; logic?: unknown; tests?: Record<string, boolean> }>;
+  lists?: { key: string; matched: Map<string, string[]>; globbed: Map<string, string[]>; paths: Map<string, string | undefined> };
+  // Paths traced into prompts, worked out to files (folders.ts), with the files and names it took.
+  told?: { key: string; read: [string, string][]; names: [string, string][]; results: [string, Resolved][] };
+  // Config files' values by file, with the text they were read from.
+  configs?: Map<string, { text: string; scalars: Scalar[] }>;
+  // Each AI call's trace with what it looked up (lineage.ts lineages).
+  lineage?: LineageMemo;
+  // Each file's AI calls by round of the wrapper search, with the files and lookups they read
+  // (findSites): kept while what is shared (model settings, prompts kept as code, helpers) is the same.
+  sites?: Map<number, { env: string; files: Map<string, { read: [string, string][]; asked: [string, string][]; sites: AiSite[] }> }>;
+};
 export const newWiringMemo = (): WiringMemo => ({ files: new Map() });
 const textHash = (text: string) => crypto.createHash('sha1').update(text).digest('base64');
 
@@ -768,6 +783,12 @@ export async function computeWiring(input: WiringInput): Promise<Wiring> {
   for (const file of known) for (let dir = posix.dirname(file); dir && dir !== '.'; dir = posix.dirname(dir)) dirs.add(dir);
   const exists = (rel: string) => known.has(rel);
   const isDir = (rel: string) => dirs.has(rel.replace(/\/$/, ''));
+  // Without a memo from the caller, one for this read alone. What depends on the project's file
+  // list alone is kept while the list is the same.
+  const runMemo = input.memo ?? newWiringMemo();
+  const listKey = textHash(`${all.join('\n')}\u0000${Object.keys(graph.files).join('\n')}`);
+  if (runMemo.lists?.key !== listKey) runMemo.lists = { key: listKey, matched: new Map(), globbed: new Map(), paths: new Map() };
+  const lists = runMemo.lists;
   // Imports by the file that imports and by the file imported, in the graph's order.
   type Edge = NonNullable<typeof graph.edges>[number];
   const edgesFrom = new Map<string, Edge[]>(), edgesTo = new Map<string, Edge[]>(), linkedPairs = new Set<string>();
@@ -776,7 +797,10 @@ export async function computeWiring(input: WiringInput): Promise<Wiring> {
     (edgesTo.get(edge.to) ?? edgesTo.set(edge.to, []).get(edge.to))?.push(edge);
     linkedPairs.add(`${edge.from}\u0000${edge.to}`);
   }
-  const importEdges = (file: string): Edge[] => edgesFrom.get(file) || [];
+  const importEdges = (file: string): Edge[] => {
+    asking('edges', file);
+    return edgesFrom.get(file) || [];
+  };
   const importerEdges = (file: string): Edge[] => edgesTo.get(file) || [];
   const importsFile = (from: string, to: string) => linkedPairs.has(`${from}\u0000${to}`);
   const read = async (file: string) => {
@@ -813,19 +837,34 @@ export async function computeWiring(input: WiringInput): Promise<Wiring> {
     }
     if (users.size >= 2) sharedFolders.add(part.folder);
   }
+  // Once per file: the parts are fixed for the whole read.
+  const owners = new Map<string, string | undefined>();
   const ownerOf = (file: string): string | undefined => {
-    const reach = reached.get(file);
-    if (reach?.size === 1) return [...reach][0];
-    const holder = sortedParts.find(part => inFolder(file, part.folder));
-    if (holder) return sharedFolders.has(holder.folder) ? undefined : holder.id;
-    return ownerOfDir(posix.dirname(file) === '.' ? '' : posix.dirname(file));
+    asking('owner', file);
+    if (owners.has(file)) return owners.get(file);
+    const owner = ((): string | undefined => {
+      const reach = reached.get(file);
+      if (reach?.size === 1) return [...reach][0];
+      const holder = sortedParts.find(part => inFolder(file, part.folder));
+      if (holder) return sharedFolders.has(holder.folder) ? undefined : holder.id;
+      return ownerOfDir(posix.dirname(file) === '.' ? '' : posix.dirname(file));
+    })();
+    owners.set(file, owner);
+    return owner;
   };
+  // A file's functions, methods and classes with their lines, listed once per file.
+  const spansOf = new Map<string, { name: string; start: number; end: number }[]>();
   const symbolAt = (file: string, line: number) => {
+    touch(file);
+    let spans = spansOf.get(file);
+    if (!spans) {
+      spans = (graph.files[file]?.defs || []).filter(def => /function|method|class/.test(def.kind)).map(def => ({ name: def.name, start: def.start ?? def.line, end: def.end ?? def.line }));
+      spansOf.set(file, spans);
+    }
     let best: { name: string; size: number } | undefined;
-    for (const def of graph.files[file]?.defs || []) {
-      const start = def.start ?? def.line, end = def.end ?? def.line;
-      if (!/function|method|class/.test(def.kind) || line < start || line > end) continue;
-      if (!best || end - start < best.size) best = { name: def.name, size: end - start };
+    for (const span of spans) {
+      if (line < span.start || line > span.end) continue;
+      if (!best || span.end - span.start < best.size) best = { name: span.name, size: span.end - span.start };
     }
     return best?.name;
   };
@@ -845,8 +884,9 @@ export async function computeWiring(input: WiringInput): Promise<Wiring> {
       if (list.length < 3) list.push(item);
     }
   }
-  // A string as a folder or file in this project, seen from the file it is in.
-  const resolved = new Map<string, string | undefined>();
+  // A string as a folder or file in this project, seen from the file it is in: kept while the
+  // project's files are the same (it depends on nothing else).
+  const resolved = lists.paths;
   const resolvePath = (value: string, from: string): string | undefined => {
     const here = posix.dirname(from) === '.' ? '' : posix.dirname(from);
     const memo = here + '\u0000' + value;
@@ -899,27 +939,43 @@ export async function computeWiring(input: WiringInput): Promise<Wiring> {
   const texts = new Map<string, string>();
   // Each file's lines, split once: functions' bodies are cut from them many times.
   const lineCache = new Map<string, string[]>();
-  const linesIn = (file: string) => lineCache.get(file) ?? lineCache.set(file, (texts.get(file) || '').split('\n')).get(file) as string[];
+  // While one file's AI calls are worked out (findSites): the files whose text it reads, and the
+  // lookups it makes into what is shared, so the result can be kept for the next read.
+  let reading: { files: Set<string>; asked: Set<string> } | undefined;
+  const touch = (file: string) => reading?.files.add(file);
+  const asking = (kind: string, key: string) => reading?.asked.add(`${kind}\u0000${key}`);
+  const linesIn = (file: string) => {
+    touch(file);
+    return lineCache.get(file) ?? (lineCache.set(file, (texts.get(file) || '').split('\n')).get(file) as string[]);
+  };
   const accesses = new Map<string, { mode: 'read' | 'write'; pattern: string; line: number }[]>();
   const literalSpans = new Map<string, number>();
   const longsOf = new Map<string, { start: number; end: number; keys: string[] }[]>();
-  // The memo's entry for a file as it is now: the one before when its text is the same.
+  // The memo's entry for a file as it is now: the one before when its text is the same (the very
+  // text, or failing that the same hash). With the run's own memo, what one step works out from a
+  // file's text the next one finds (a file parsed once for its facts and its logic).
   type MemoEntry = WiringMemo['files'] extends Map<string, infer Entry> ? Entry : never;
-  // Without one from the caller, a memo of this run alone: what one step works out from a file's
-  // text, the next one finds (a file parsed once for its facts and its logic).
-  const runMemo = input.memo ?? newWiringMemo();
-  const hashed = new Map<string, { text: string; hash: string }>();
   const memoFor = (file: string, text: string): MemoEntry => {
-    const seen = hashed.get(file);
-    const hash = seen && seen.text === text ? seen.hash : textHash(text);
-    hashed.set(file, { text, hash });
     const kept = runMemo.files.get(file);
-    if (kept?.hash === hash) return kept;
-    const fresh: MemoEntry = { hash };
+    if (kept && kept.text === text) return kept;
+    const hash = textHash(text);
+    if (kept?.hash === hash) {
+      kept.text = text;
+      return kept;
+    }
+    const fresh: MemoEntry = { hash, text };
     runMemo.files.set(file, fresh);
     return fresh;
   };
   const LOGIC_GRAMMARS = /^(python|javascript|tsx|typescript)$/;
+  // A test on a file's whole text, kept with the file's entry while its text is the same.
+  const tested = (file: string, text: string, name: string, test: () => boolean): boolean => {
+    const entry = runMemo.files.get(file);
+    if (!entry || entry.text !== text) return test();
+    const tests = (entry.tests ??= {});
+    tests[name] ??= test();
+    return tests[name];
+  };
   for (const file of codeFiles) {
     const text = await read(file);
     if (!text) continue;
@@ -969,7 +1025,10 @@ export async function computeWiring(input: WiringInput): Promise<Wiring> {
   for (const file of configFiles) {
     const text = await read(file);
     if (!text || text.length > MAX_CONFIG) continue;
-    const scalars = configScalars(file, text);
+    const configs = (runMemo.configs ??= new Map());
+    const keptConfig = configs.get(file);
+    const scalars = keptConfig && keptConfig.text === text ? keptConfig.scalars : configScalars(file, text);
+    configs.set(file, { text, scalars });
     scalarsOf.set(file, scalars);
     // Its block: the scalars under the same parent key (a server's command and args).
     const parentOf = (scalar: Scalar) => scalar.path.slice(0, Math.max(1, scalar.path.length - 1)).join('\u0000');
@@ -998,6 +1057,7 @@ export async function computeWiring(input: WiringInput): Promise<Wiring> {
   }
   // Files gone since: their entries go too.
   if (input.memo) { const now = new Set(codeFiles); for (const file of input.memo.files.keys()) if (!now.has(file)) input.memo.files.delete(file); }
+  if (runMemo.configs) { const now = new Set(configFiles); for (const file of runMemo.configs.keys()) if (!now.has(file)) runMemo.configs.delete(file); }
   clock('facts');
   // 2. Names that stand for a part: config blocks that point into its folder (a server
   //    named "critic" whose args name the critic's folder), and constants holding a path.
@@ -1291,9 +1351,10 @@ export async function computeWiring(input: WiringInput): Promise<Wiring> {
     (byBase.get(posix.basename(file)) ?? byBase.set(posix.basename(file), []).get(posix.basename(file)))?.push(file);
     (byExt.get(posix.extname(file).toLowerCase()) ?? byExt.set(posix.extname(file).toLowerCase(), []).get(posix.extname(file).toLowerCase()))?.push(file);
   }
-  // The first files a path pattern names, once per pattern. Only files that can match are tested:
-  // those of its name when its last part is written out, else those of its extension.
-  const matched = new Map<string, string[]>();
+  // The first files a path pattern names, once per pattern while the file list is the same. Only
+  // files that can match are tested: those of its name when its last part is written out, else
+  // those of its extension.
+  const matched = lists.matched;
   const matching = (pattern: string): string[] => {
     const known = matched.get(pattern);
     if (known) return known;
@@ -1431,9 +1492,19 @@ export async function computeWiring(input: WiringInput): Promise<Wiring> {
     models.push({ key: model.keys.join('.'), keys: model.keys, value: model.value, ...(providerOf(model.value) ? { provider: providerOf(model.value) as string } : {}), site: site(model.file, model.line), source: 'code' });
   }
   // Files that talk to a model API (a host or an SDK), and their functions others call.
-  const gatewayFiles = new Set([...texts].filter(([, text]) => AI_HOSTS.test(text) || AI_SDKS.test(text)).map(([file]) => file));
-  const defsOf = (file: string) => (graph.files[file]?.defs || []).filter(def => /function|method/.test(def.kind) && def.end && def.start);
-  const bodyOf = (file: string, def: { start?: number; end?: number; line: number }) => linesIn(file).slice((def.start ?? def.line) - 1, def.end ?? def.line).join('\n');
+  const gatewayFiles = new Set([...texts].filter(([file, text]) => tested(file, text, 'gateway', () => AI_HOSTS.test(text) || AI_SDKS.test(text))).map(([file]) => file));
+  const defsOf = (file: string) => {
+    touch(file);
+    return (graph.files[file]?.defs || []).filter(def => /function|method/.test(def.kind) && def.end && def.start);
+  };
+  const bodies = new Map<string, string>();
+  const bodyOf = (file: string, def: { start?: number; end?: number; line: number }) => {
+    touch(file);
+    const key = `${file}\u0000${def.start ?? def.line}\u0000${def.end ?? def.line}`;
+    let body = bodies.get(key);
+    if (body === undefined) bodies.set(key, (body = linesIn(file).slice((def.start ?? def.line) - 1, def.end ?? def.line).join('\n')));
+    return body;
+  };
   // Model helpers: functions of those files that send the request themselves (fetch, an HTTP
   // client, an SDK call), or call one that does; listing models or prices is not asking one.
   const NETWORK = /\bfetch\s*\(|\.(post|request|stream)\s*\(|urlopen|httpx\.|requests\.(get|post)|axios|undici|https?\.request\s*\(|aiohttp|\.send\s*\(\s*request/;
@@ -1578,6 +1649,15 @@ export async function computeWiring(input: WiringInput): Promise<Wiring> {
   type Told = { pieces: PromptPiece[]; inputs: string[] };
   // Long text that is not for a model: SQL, HTML or CSS.
   const NOT_PROMPT = /^\s*[a-z]*["'`]{1,3}\s*(SELECT|INSERT|UPDATE|DELETE|CREATE|ALTER|WITH|PRAGMA)\b|^\s*[a-z]*["'`]{1,3}\s*<(!doctype|html|div|span|style|svg|table)\b|^\s*[a-z]*["'`]{1,3}\s*[.#]?[\w-]+\s*\{[^}]*:[^}]*;/i;
+  // Whether a text names a word on its own (\bname\b): one of the text's runs of letters, digits
+  // and _ is the name. The runs are listed once per text.
+  const wordRuns = new Map<string, Set<string>>();
+  const namesWord = (text: string, name: string) => {
+    if (!/^\w+$/.test(name)) return new RegExp(`\\b${name.replace(/\$/g, '\\$')}\\b`).test(text);
+    let runs = wordRuns.get(text);
+    if (!runs) wordRuns.set(text, (runs = new Set(text.match(/\w+/g) || [])));
+    return runs.has(name);
+  };
   const toldIn = (file: string, pieceDefs: Def[], inputDefs: Def[], part: string | undefined, via?: string, inline = true): Told => {
     const pieces: PromptPiece[] = [];
     const inputs: string[] = [];
@@ -1595,16 +1675,18 @@ export async function computeWiring(input: WiringInput): Promise<Wiring> {
       const template = /function|method/.test(where.kind || '') || /=>|\bfunction\b|\blambda\b|\bdef\b/.test(linesOf(path, start, start));
       add({ file: path, line: start, end, symbol: name, role: roleOf(name, template), slots: slotsOf(text) });
       if (!template) return;
+      touch(path);
       for (const other of graph.files[path]?.defs || []) {
         const from = other.start ?? other.line, to = other.end ?? other.line;
-        if (other.name === name || other.name.length < 3 || !new RegExp(`\\b${other.name.replace(/\$/g, '\\$')}\\b`).test(text) || !(longsOf.get(path) || []).some(long => long.start >= from && long.end <= to)) continue;
+        if (other.name === name || other.name.length < 3 || !namesWord(text, other.name) || !(longsOf.get(path) || []).some(long => long.start >= from && long.end <= to)) continue;
         add({ file: path, line: from, end: to, symbol: other.name, role: roleOf(other.name, false), slots: slotsOf(linesOf(path, from, to)) });
       }
     };
     // Long text kept in a constant of this same file (SYSTEM_PROMPT = """…""") that a text names.
     const ownConstants = (text: string) => {
+      touch(file);
       for (const other of graph.files[file]?.defs || []) {
-        if (other.kind !== 'constant' || other.name.length < 3 || promptDefs.has(other.name) || !new RegExp(`\\b${other.name.replace(/\$/g, '\\$')}\\b`).test(text)) continue;
+        if (other.kind !== 'constant' || other.name.length < 3 || promptDefs.has(other.name) || !namesWord(text, other.name)) continue;
         const from = other.start ?? other.line, to = other.end ?? other.line;
         // Long text, or text of any length in a constant its name calls a prompt.
         const long = (longsOf.get(file) || []).some(item => item.start >= from && item.end <= to && !NOT_PROMPT.test(linesOf(file, item.start, item.start)));
@@ -1614,11 +1696,12 @@ export async function computeWiring(input: WiringInput): Promise<Wiring> {
     };
     for (const def of pieceDefs) {
       const body = bodyOf(file, def);
-      for (const [name, { path, def: where }] of promptDefs) if (new RegExp(`\\b${name.replace(/\$/g, '\\$')}\\b`).test(body)) addPrompt(name, path, where);
+      for (const [name, { path, def: where }] of promptDefs) if (namesWord(body, name)) addPrompt(name, path, where);
       ownConstants(body);
       // A prompt file loaded by its name, as the first argument of a call: load_prompt("blurb"),
       // or by a path under the prompts folder: render("stages/propose-change").
       // A module constant holding the name counts as the name (AGENT = "blurb"; load_prompt(AGENT)).
+      touch(file);
       const consts = fileConstants.get(file);
       // A quoted name as a call's first argument (load_prompt("blurb")), or in the value of a
       // name that is then passed first to a call (name = {"INTRO": "intro-notes"}.get(…);
@@ -1645,12 +1728,13 @@ export async function computeWiring(input: WiringInput): Promise<Wiring> {
         if (found.length && found.length <= 2) for (const path of found) add({ file: path, line: 1, end: 0, role: /system/i.test(path) ? 'system' : 'file', slots: [] });
       }
       // What an attribute the body sends holds, where it is set (self._system = SystemMessage(…)).
+      touch(file);
       const fileText = texts.get(file) || '';
       for (const attr of new Set([...body.matchAll(/\b(?:self|this)\.(_?[A-Za-z]\w{2,40})\b/g)].map(match => match[1] as string))) {
         if (!/prompt|system|message|instruction|template|persona|rules/i.test(attr)) continue;
         fileText.split('\n').forEach((text, index) => {
           if (!new RegExp(`\\b(?:self|this)\\.${attr}\\s*=`).test(text)) return;
-          for (const [name, { path, def: where }] of promptDefs) if (new RegExp(`\\b${name.replace(/\$/g, '\\$')}\\b`).test(text)) addPrompt(name, path, where);
+          for (const [name, { path, def: where }] of promptDefs) if (namesWord(text, name)) addPrompt(name, path, where);
           ownConstants(text);
           for (const long of longsOf.get(file) || []) if (long.start >= index + 1 && long.start <= index + 4 && !NOT_PROMPT.test(linesOf(file, long.start, long.start))) add({ file, line: long.start, end: long.end, symbol: attr, role: roleOf(attr, false), slots: slotsOf(linesOf(file, long.start, long.end)) });
         });
@@ -1664,6 +1748,7 @@ export async function computeWiring(input: WiringInput): Promise<Wiring> {
     }
     // Files read or named: prompt files are pieces; the rest is what is pasted in.
     for (const def of inputDefs) {
+      asking('assets', `${file}#${def.name}`);
       for (const asset of assetsBy.get(`${file}#${def.name}`) || []) {
         const name = asset.path ?? asset.pattern ?? '';
         if (asset.path && PROMPT_EXT.test(asset.path) && (asset.kind === 'prompt' || PROMPT_PATH.test(asset.path) || /prompt|system|instruction|judge|rubric|persona|skill/i.test(posix.basename(asset.path)))) {
@@ -1676,6 +1761,7 @@ export async function computeWiring(input: WiringInput): Promise<Wiring> {
   // The names a file calls imported functions by: the original name → its local names.
   const localCache = new Map<string, Map<string, string[]>>();
   const localNames = (file: string) => {
+    touch(file);
     if (!localCache.has(file)) {
       const map = new Map<string, string[]>();
       for (const [name, full] of importsOf(texts.get(file) || '')) {
@@ -1691,11 +1777,61 @@ export async function computeWiring(input: WiringInput): Promise<Wiring> {
   const PROMPTISH = /prompt|system|message|instruction|template|rules|rulebook|skill|brief|persona|context|input/i;
   // An answer read as JSON: a JSON mode or schema at the call, or the reply parsed right after.
   const JSON_OUT = /\bjson\s*[:=]\s*(true|True)\b|response_format|json_object|json_schema|tool_choice|structured_output|JSON\.parse\(|json\.loads\(|model_validate_json|parse_raw\(|readJson\(|parseJson\(|parse_json\(/;
-  const findSites = (): AiSite[] => {
+  // A file's AI calls depend, between rounds, only on the model helpers it can reach: a round that
+  // adds helpers it cannot reach keeps what the round before found in it.
+  const roundKept = new Map<string, { key: string; sites: AiSite[] }>();
+  // Across reads: what a file's AI calls were worked out from. What everything shares (model
+  // settings, prompts kept as code, prompt files by name, the helpers of the round) must be the
+  // same; then each file it read must have the same text and parse, and each lookup it made
+  // (imports, the part of a file, the files a function reads) must give the same.
+  const sharedNow = JSON.stringify([[...promptDefs], [...promptFilesByName], [...promptNames], models, bareModels, [...gatewayFiles]]);
+  const fileSig = (file: string) => `${runMemo.files.get(file)?.hash ?? ''}|${graph.files[file]?.hash ?? ''}`;
+  const givesNow = (query: string): string => {
+    const at = query.indexOf('\u0000');
+    const kind = query.slice(0, at), key = query.slice(at + 1);
+    if (kind === 'owner') return ownerOf(key) ?? '';
+    if (kind === 'edges') return JSON.stringify(edgesFrom.get(key) || []);
+    if (kind === 'assets') return JSON.stringify((assetsBy.get(key) || []).map(asset => [asset.path, asset.pattern, asset.kind]));
+    return `?${query}`;
+  };
+  const findSites = (round: number): AiSite[] => {
   const ai: AiSite[] = [];
+  const env = `${sharedNow}\u0000${JSON.stringify([...helpers].map(([file, names]) => [file, [...names]]))}`;
+  const memoSites = (runMemo.sites ??= new Map());
+  if (memoSites.get(round)?.env !== env) memoSites.set(round, { env, files: new Map() });
+  const keptSites = memoSites.get(round)?.files as Map<string, { read: [string, string][]; asked: [string, string][]; sites: AiSite[] }>;
+  const keepFile = (file: string, sites: AiSite[]) => {
+    const made = reading;
+    reading = undefined;
+    if (made) keptSites.set(file, { read: [...made.files].map(one => [one, fileSig(one)]), asked: [...made.asked].map(one => [one, givesNow(one)]), sites: structuredClone(sites) });
+  };
   for (const [file] of texts) {
     // The model helpers this file can reach: its own file's, and the files it imports.
-    const reachable = [...(helpers.get(file) || []), ...importEdges(file).filter(edge => helpers.has(edge.to)).flatMap(edge => [...(helpers.get(edge.to) || [])])];
+    const reachable = [...(helpers.get(file) || []), ...(edgesFrom.get(file) || []).filter(edge => helpers.has(edge.to)).flatMap(edge => [...(helpers.get(edge.to) || [])])];
+    const roundKey = JSON.stringify([[...(helpers.get(file) || [])], reachable]);
+    const roundBefore = roundKept.get(file);
+    if (roundBefore?.key === roundKey) {
+      ai.push(...roundBefore.sites);
+      continue;
+    }
+    // Kept from the read before, when nothing it was worked out from has changed.
+    const kept = keptSites.get(file);
+    if (kept && kept.read.every(([one, sig]) => fileSig(one) === sig) && kept.asked.every(([one, sig]) => givesNow(one) === sig)) {
+      const sites = structuredClone(kept.sites);
+      ai.push(...sites);
+      roundKept.set(file, { key: roundKey, sites });
+      continue;
+    }
+    reading = { files: new Set([file]), asked: new Set([`edges\u0000${file}`]) };
+    const before = ai.length;
+    // A file with no model SDK call and none of those helpers' names anywhere in it has no AI
+    // call: every body below is a piece of its text.
+    const whole = texts.get(file) || '';
+    if (!AI_METHODS.test(whole) && !reachable.some(name => whole.includes(name))) {
+      roundKept.set(file, { key: roundKey, sites: [] });
+      keepFile(file, []);
+      continue;
+    }
     const defs = defsOf(file);
     for (const def of defs) {
       if (helpers.get(file)?.has(def.name)) continue;
@@ -1842,11 +1978,14 @@ export async function computeWiring(input: WiringInput): Promise<Wiring> {
       const json = callAt >= 0 && JSON_OUT.test(lines.slice(Math.max(0, callAt - 2), callAt + 9).join('\n'));
       ai.push({ site: site(file, def.start ?? def.line), via: sdk ? 'sdk' : 'helper', calls: sdk ? ['model API'] : calls, models: used, ...(modelsBy && used.length ? { modelsBy } : {}), prompts, output: output === 'text' && used.length > 0 && used.every(setting => IMAGE_MODEL.test(setting.value)) ? 'image' : output, ...(told.pieces.length ? { pieces: told.pieces } : {}), ...(told.inputs.length ? { inputs: told.inputs } : {}), ...(json ? { json: true as const } : {}) });
     }
+    roundKept.set(file, { key: roundKey, sites: ai.slice(before) });
+    keepFile(file, ai.slice(before));
   }
+  for (const file of keptSites.keys()) if (!texts.has(file)) keptSites.delete(file);
   // A function that only wraps the calls of functions nested in it (a factory) is not one.
   return ai.filter(outer => !ai.some(inner => inner !== outer && inner.site.file === outer.site.file && inner.site.line > outer.site.line && (defsOf(outer.site.file).find(def => def.name === outer.site.symbol)?.end ?? 0) >= inner.site.line));
   };
-  let ai = findSites();
+  let ai = findSites(0);
   // A short wrapper that asks a model for its callers is a model helper too: the functions calling
   // it are where the asking happens, each an AI call of its own. Either other files call it
   // (ask_json around client.chat), or two or more functions call it and choose what it is told:
@@ -1871,7 +2010,7 @@ export async function computeWiring(input: WiringInput): Promise<Wiring> {
       (helpers.get(item.site.file) ?? helpers.set(item.site.file, new Set()).get(item.site.file))?.add(item.site.symbol as string);
       wrapperSites.set(`${item.site.file}#${item.site.symbol}`, item);
     }
-    ai = findSites();
+    ai = findSites(round + 1);
   }
   // Each AI call sent through such a wrapper says which, and how many share it.
   for (const wrapper of wrapperSites.values()) {
@@ -1908,7 +2047,7 @@ export async function computeWiring(input: WiringInput): Promise<Wiring> {
     const near = lines.slice(Math.max(0, mention.site.line - 3), mention.site.line + 2).some(line => WRITE_MARK.test(line));
     written.push({ file: mention.site.file, line: mention.site.line, pattern: mention.value, near });
   }
-  const writesFiles = new Set([...texts].filter(([, text]) => /writeFile|write_text|writeJson|write_json|json\.dump|\.write\(|fs\.promises\.writeFile|outputFile/.test(text)).map(([file]) => file));
+  const writesFiles = new Set([...texts].filter(([file, text]) => tested(file, text, 'writes', () => /writeFile|write_text|writeJson|write_json|json\.dump|\.write\(|fs\.promises\.writeFile|outputFile/.test(text))).map(([file]) => file));
   for (const access of written) {
     const { file } = access;
     const base = posix.basename(access.pattern).replace(/\{[^}]*\}/g, '*').replace(/\*+/g, '*');
@@ -1916,8 +2055,13 @@ export async function computeWiring(input: WiringInput): Promise<Wiring> {
     let found = keyOf.get(base);
     if (!found) {
       found = {};
-      const regex = globOf(base);
-      const copies = all.filter(other => regex.test(other)).slice(0, 3);
+      let every = lists.globbed.get(base);
+      if (!every) {
+        const regex = globOf(base);
+        every = all.filter(other => regex.test(other)).slice(0, 3);
+        lists.globbed.set(base, every);
+      }
+      const copies = every;
       if (copies[0]) found.example = copies[0];
       if (!PROMPT_LOG.test(base) && /\.json$/i.test(base)) {
         for (const copy of copies) {
@@ -2024,13 +2168,46 @@ export async function computeWiring(input: WiringInput): Promise<Wiring> {
     for (const expr of flow.returns) visit(expr, 1);
     if (names.size) fn.returns = [...names].slice(0, 12);
   }
-  wiring.lineage = lineages(wiring, aiId);
+  // Traces kept from the read before: an edit retraces only the AI calls it reaches.
+  wiring.lineage = lineages(wiring, aiId, { kept: (runMemo.lineage ??= new Map()), fileSig: (file: string) => `${runMemo.files.get(file)?.hash ?? ''}|${graph.files[file]?.hash ?? ''}` });
   // The files each call is told, worked out from the code (folders.ts): {templates_dir}/outline.md is
   // in the folder its setting names. Each traced file keeps the one file it names; a call lists every
   // one that is the same file on every run: its instructions' as prompt files, its message's
   // (questions.yaml, a checklist) as files pasted in. A path that fits many files (one per topic)
   // names none.
-  const folders = folderResolver({ graph, files: all, readText: file => texts.get(file) });
+  // Kept from the read before while the files it read and the definitions of the names it looked
+  // up are the same (and the project's files): only a new path or a changed one works them out again.
+  let defsByName: Map<string, unknown[]> | undefined;
+  const definedAs = (name: string) => {
+    if (!defsByName) {
+      defsByName = new Map();
+      for (const [file, record] of Object.entries(graph.files)) for (const def of record?.defs || []) (defsByName.get(def.name) ?? defsByName.set(def.name, []).get(def.name))?.push([file, def]);
+    }
+    return JSON.stringify(defsByName.get(name) || []);
+  };
+  const toldBefore = runMemo.told;
+  const toldStill =
+    !!toldBefore &&
+    toldBefore.key === listKey &&
+    toldBefore.read.every(([file, sig]) => `${runMemo.files.get(file)?.hash ?? ''}|${graph.files[file]?.hash ?? ''}` === sig) &&
+    toldBefore.names.every(([name, sig]) => definedAs(name) === sig);
+  const toldRead = new Set<string>(toldStill ? toldBefore.read.map(([file]) => file) : []);
+  const toldNames = new Set<string>(toldStill ? toldBefore.names.map(([name]) => name) : []);
+  const toldResults = new Map<string, Resolved>(toldStill ? toldBefore.results : []);
+  let toldWorked = false;
+  let resolver: ReturnType<typeof folderResolver> | undefined;
+  const folders = {
+    resolve: (pattern: string, near: string): Resolved => {
+      const key = `${pattern}\n${near}`;
+      const kept = toldResults.get(key);
+      if (kept) return { ...kept, candidates: [...kept.candidates] };
+      resolver ??= folderResolver({ graph, files: all, readText: file => (toldRead.add(file), texts.get(file)), onName: name => toldNames.add(name) });
+      const made = resolver.resolve(pattern, near);
+      toldResults.set(key, { ...made, candidates: [...made.candidates] });
+      toldWorked = true;
+      return made;
+    },
+  };
   const PROMPT_FILE = /\.(md|markdown|txt|ya?ml|j2|jinja2?|prompt|tmpl|tpl|hbs|mustache)$/i;
   for (const item of ai) {
     const lineage = wiring.lineage[aiId(item.site)];
@@ -2064,6 +2241,13 @@ export async function computeWiring(input: WiringInput): Promise<Wiring> {
       });
     }
   }
+  if (toldWorked || !toldStill)
+    runMemo.told = {
+      key: listKey,
+      read: [...toldRead].map(file => [file, `${runMemo.files.get(file)?.hash ?? ''}|${graph.files[file]?.hash ?? ''}`]),
+      names: [...toldNames].map(name => [name, definedAs(name)]),
+      results: [...toldResults],
+    };
   clock('lineage');
   return wiring;
 }

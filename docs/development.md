@@ -167,6 +167,11 @@ scripts/bench-mcp/    MCP token benchmark
   faster than the project (over 1.5× the growth in files): work that compares everything with
   everything shows there long before it is slow on a real project. The time on a machine is
   not checked, only how it grows.
+- `packages/core/test/keep-up.test.ts` edits a made-up project step by step (functions added,
+  renamed and deleted, lines shifted, prompts and settings changed, files added and deleted) and
+  checks after each edit that the wiring kept up from the read before is the same as a fresh
+  read. Anything kept between reads must be checked against what it came from; this test fails
+  when a kept result is used without that check.
 
 ## Releases
 

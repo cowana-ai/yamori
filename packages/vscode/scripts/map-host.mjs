@@ -193,7 +193,9 @@ const readStore = (name) => {
 };
 
 console.log(ink.dim(`Reading ${path.basename(root)}…`));
-const graph = await project.scanFolder(root, readStore('graph'), new project.Indexer());
+// One parser for the whole run: loading a grammar again on every save costs more than the save.
+const indexer = new project.Indexer();
+const graph = await project.scanFolder(root, readStore('graph'), indexer);
 const entry = {
   root: { fsPath: root, toString: () => `file://${root}` },
   graph,
@@ -301,8 +303,16 @@ const map = {
   rootFor: () => root,
   relative: (_e, uri) => path.relative(root, uri.fsPath).split(path.sep).join('/'),
   ensureGraph: async (value) => value,
-  rescanFiles: async (value) => {
-    value.graph = await project.scanFolder(root, value.graph, new project.Indexer());
+  // Only the files that changed are read again, when the map already holds each of them (or it
+  // is gone). A new file, or more than a full read is worth, reads the whole folder: which files
+  // the map holds, under its file cap, is the folder read's to decide.
+  rescanFiles: async (value, files) => {
+    const named = Array.isArray(files) ? files.filter((file) => typeof file === 'string') : [];
+    const held = (file) => value.graph?.files?.[file] || !fs.existsSync(path.join(root, file));
+    value.graph =
+      named.length && named.length <= 200 && value.graph && named.every(held)
+        ? await project.includeSourceFiles(root, value.graph, named, indexer)
+        : await project.scanFolder(root, value.graph, indexer);
     return value;
   },
   readSource: async (_e, rel) => fs.readFileSync(path.join(root, rel), 'utf8'),

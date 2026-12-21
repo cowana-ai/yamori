@@ -60,6 +60,10 @@ import { gitRenames, reconcileMap, triageStale } from './reconcile.ts';
 import { needsYou } from '../agentwatch/needs.ts';
 import { applyWords, NEED_AI_CLI, parseWords, WORDS_SCHEMA, wordsTask } from '../agentwatch/words.ts';
 import { dbStepMap } from '../history/stepmap.ts';
+import { createTextCache } from './text-cache.ts';
+
+// The most file text a project keeps in memory between reads (characters), about 64 MB.
+const TEXT_CACHE_BYTES = 64 * 1024 * 1024;
 
 // Past sessions' requests: answered by the agent link (onAgents), like agentView/*.
 const SESSION_REQUESTS = new Set(['map/sessions', 'map/sessionIndex', 'map/pastSessions', 'map/commitSession']);
@@ -1119,7 +1123,9 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
   function detach(entry: any) { const item = projects.get(entry.root.toString()); if (item) item.host = undefined; }
   // Code that changed while Yamori was closed: hash comparison only.
   // A file's text, for step code.
-  const textOf = (item: any, file: any) => { try { return fs.readFileSync(path.join(item.root, ...String(file).split('/')), 'utf8'); } catch { return undefined; } };
+  // Kept between reads while the file is unchanged on disk (text-cache.ts), so the wiring after an
+  // edit reads only what changed.
+  const textOf = (item: any, file: any) => (item.texts ??= createTextCache(TEXT_CACHE_BYTES)).read(item.root, String(file));
   // Files whose hash moved since the map last saw them: only stages whose own steps'
   // code changed are marked (as on a save). A file whose text no longer matches the graph
   // is left for the save that will rescan it.

@@ -156,17 +156,98 @@ export function toldFiles(lineage: Lineage): { pattern: string; near: string; sy
   return out.filter((one, at) => out.findIndex(other => other.pattern === one.pattern && other.near === one.near) === at);
 }
 
-/** The lineage of every AI call the wiring knows, by AI id. */
-export function lineages(wiring: Wiring, aiIdOf: (site: AiSite['site']) => string): Record<string, Lineage> {
+// Traces kept between reads, by AI id: the call they were made for, every lookup they made into
+// what is shared with what it gave then, and the trace. One is used again only when the call is the
+// same and every lookup gives the same now, so an edit retraces only the calls it reaches.
+export type LineageMemo = Map<string, { input: string; asked: string[]; gave: string[]; out?: Lineage }>;
+
+/** The lineage of every AI call the wiring knows, by AI id. memo: traces kept from the read
+ * before, with fileSig, what a file's text and parse are now (its flows and module values follow). */
+export function lineages(wiring: Wiring, aiIdOf: (site: AiSite['site']) => string, memo?: { kept: LineageMemo; fileSig: (file: string) => string }): Record<string, Lineage> {
   const out: Record<string, Lineage> = {};
   if (!wiring.facts) return out;
+  const facts = wiring.facts;
   const shared = piecesOf(wiring);
+  const gives = memo ? lookupGives(facts, shared, memo.fileSig) : undefined;
+  const seen = new Set<string>();
   for (const site of wiring.ai) {
     const id = aiIdOf(site.site);
-    const found = lineageOf(wiring.facts, wiring, site, id, shared);
+    seen.add(id);
+    if (!memo || !gives) {
+      const found = lineageOf(facts, wiring, site, id, shared);
+      if (found) out[id] = found;
+      continue;
+    }
+    const input = JSON.stringify(site);
+    const kept = memo.kept.get(id);
+    if (kept && kept.input === input && kept.asked.every((query, at) => gives(query) === kept.gave[at])) {
+      if (kept.out) out[id] = structuredClone(kept.out);
+      continue;
+    }
+    const asked = new Set<string>();
+    const found = lineageOf(facts, wiring, site, id, shared, asked);
+    const list = [...asked];
+    memo.kept.set(id, { input, asked: list, gave: list.map(gives), ...(found ? { out: structuredClone(found) } : {}) });
     if (found) out[id] = found;
   }
+  if (memo) for (const id of memo.kept.keys()) if (!seen.has(id)) memo.kept.delete(id);
   return out;
+}
+
+// What one lookup a trace made gives now, as text to compare: the functions, calls and pieces it
+// returns written out, and for what comes from a file's text (flows, module values), the file's
+// text and parse.
+function lookupGives(facts: Facts, shared: ReturnType<typeof piecesOf>, fileSig: (file: string) => string): (query: string) => string {
+  const { callersOf, byName, homeOf, fields } = lookups(facts);
+  // Many traces make the same lookups and meet the same functions: each written out once.
+  const written = new Map<FnLogic, string>();
+  const fnText = (fn: FnLogic | undefined) => {
+    if (!fn) return 'null';
+    let text = written.get(fn);
+    if (text === undefined) written.set(fn, (text = JSON.stringify(fn)));
+    return text;
+  };
+  const fnsText = (list: FnLogic[] | undefined) => (list ? `[${list.map(fnText).join(',')}]` : 'null');
+  const given = new Map<string, string>();
+  return (query: string) => {
+    const known = given.get(query);
+    if (known !== undefined) return known;
+    const text = give(query);
+    given.set(query, text);
+    return text;
+  };
+  function give(query: string): string {
+    const at = query.indexOf('\u0000');
+    const kind = query.slice(0, at), key = query.slice(at + 1);
+    switch (kind) {
+      case 'fn':
+        return fnText(facts.fns.get(key));
+      case 'home':
+        return fnText(homeOf.get(key));
+      case 'flow': {
+        const fn = facts.fns.get(key);
+        return facts.flows.has(key) && fn ? fileSig(fn.file) : 'none';
+      }
+      case 'calls':
+        return JSON.stringify(facts.calls.get(key) ?? null);
+      case 'callers':
+        return (callersOf.get(key) || []).map(({ fn, call }) => `${fnText(fn)}${JSON.stringify(call)}`).join('\n');
+      case 'byName':
+        return fnsText(byName.get(key));
+      case 'fields':
+        return (fields.get(key) || []).map(set => `${fnText(set.fn)}${fileSig(set.fn.file)}`).join('\n');
+      case 'piece':
+        return JSON.stringify(shared.pieces.get(key) ?? null);
+      case 'promptFile':
+        return shared.promptFiles.get(key) ?? '';
+      case 'imports':
+        return JSON.stringify(facts.imports?.get(key) ?? null);
+      case 'consts':
+        return facts.consts?.has(key) ? fileSig(key) : 'none';
+      default:
+        return `?${query}`;
+    }
+  }
 }
 
 // Lookups over every function, made once per set of facts and shared by every AI call traced
@@ -224,10 +305,24 @@ function piecesOf(wiring: Pick<Wiring, 'ai'>): { pieces: Map<string, PromptPiece
 }
 
 // shared: the wiring's pieces, when tracing many calls of one wiring (lineages).
-export function lineageOf(facts: Facts, wiring: Pick<Wiring, 'ai'>, site: AiSite, id: string, shared?: ReturnType<typeof piecesOf>): Lineage | undefined {
+// asked: filled with every lookup the trace makes into what is shared (kind and key), so a trace
+// kept from an earlier read can be checked against the facts now (lineageQueries).
+export function lineageOf(facts: Facts, wiring: Pick<Wiring, 'ai'>, site: AiSite, id: string, shared?: ReturnType<typeof piecesOf>, asked?: Set<string>): Lineage | undefined {
   const { callersOf, byName, homeOf, fields } = lookups(facts);
+  const ask = (kind: string, key: string) => asked?.add(`${kind}\u0000${key}`);
+  const fnOf = (key: string) => (ask('fn', key), facts.fns.get(key));
+  const flowOf = (key: string) => (ask('flow', key), facts.flows.get(key));
+  const callsOf = (key: string) => (ask('calls', key), facts.calls.get(key));
+  const callersTo = (key: string) => (ask('callers', key), callersOf.get(key));
+  const byNameOf = (name: string) => (ask('byName', name), byName.get(name));
+  const fieldSets = (key: string) => (ask('fields', key), fields.get(key));
+  const pieceOf = (name: string) => (ask('piece', name), pieces.get(name));
+  const promptFileOf = (word: string) => (ask('promptFile', word), promptFiles.get(word));
+  const importsOf = (file: string) => (ask('imports', file), facts.imports?.get(file));
+  const constsOf = (file: string) => (ask('consts', file), facts.consts?.get(file));
+  ask('home', id);
   const home = homeOf.get(id);
-  const flow = home && facts.flows.get(home.key);
+  const flow = home && flowOf(home.key);
   if (!home || !flow) return undefined;
   const line = (home.ai || []).find(item => item.id === id)?.line ?? site.site.line;
   const names = new Set(site.calls);
@@ -254,17 +349,17 @@ export function lineageOf(facts: Facts, wiring: Pick<Wiring, 'ai'>, site: AiSite
   // The function a call at this line goes to: the call graph's edge, else the only one of that name in its part.
   const targetOf = (ctx: Ctx, expr: Extract<Expr, { k: 'call' }>): FnLogic | undefined => {
     const name = last(expr.callee);
-    const edge = (facts.calls.get(ctx.fn.key) || []).find(one => one.line === expr.line && facts.fns.get(one.key)?.symbol === name);
-    if (edge) return facts.fns.get(edge.key);
+    const edge = (callsOf(ctx.fn.key) || []).find(one => one.line === expr.line && fnOf(one.key)?.symbol === name);
+    if (edge) return fnOf(edge.key);
     // x.get(k), items.append(v): a method of some object, not a function of the program found by its name.
     const head = expr.callee.includes('.') ? expr.callee.split('.')[0] : undefined;
     if (head !== undefined && !/^(self|this|cls)$/.test(head)) return undefined;
-    const same = (byName.get(name) || []).filter(fn => fn.file === ctx.fn.file);
+    const same = (byNameOf(name) || []).filter(fn => fn.file === ctx.fn.file);
     if (same.length === 1) return same[0];
-    const imported = facts.imports?.get(ctx.fn.file) || [];
-    const fromImport = (byName.get(name) || []).filter(fn => imported.includes(fn.file));
+    const imported = importsOf(ctx.fn.file) || [];
+    const fromImport = (byNameOf(name) || []).filter(fn => imported.includes(fn.file));
     if (fromImport.length === 1) return fromImport[0];
-    const part = (byName.get(name) || []).filter(fn => fn.part && fn.part === ctx.fn.part);
+    const part = (byNameOf(name) || []).filter(fn => fn.part && fn.part === ctx.fn.part);
     return part.length === 1 && name.length >= 5 ? part[0] : undefined;
   };
   // Plain words a call's arguments name: the literal names a prompt loader is given ("body-writer").
@@ -353,14 +448,14 @@ export function lineageOf(facts: Facts, wiring: Pick<Wiring, 'ai'>, site: AiSite
       const index = ctx.flow.params.indexOf(name);
       if (index >= 0) return fromCallers(name, index, ctx);
       // A constant of its file, or of a file it imports (SYSTEM = "…", RULES = load(…)).
-      for (const file of [ctx.fn.file, ...(facts.imports?.get(ctx.fn.file) || [])]) {
-        const set = facts.consts?.get(file)?.find(one => one.name === name);
+      for (const file of [ctx.fn.file, ...(importsOf(ctx.fn.file) || [])]) {
+        const set = constsOf(file)?.find(one => one.name === name);
         const literal = set && literalOf(set.expr);
         if (set && literal !== undefined) return { kind: 'constant', name, value: literal, file, line: set.line };
-        if (set) return resolve(set.expr, { fn: { key: `${file}#(module)`, file, symbol: '(module)', line: set.line, end: set.line, ...(ctx.fn.part ? { part: ctx.fn.part } : {}) }, flow: { line: 1, end: 1, params: [], assigns: facts.consts?.get(file) || [], returns: [], calls: [] }, line: set.line + 1, depth: ctx.depth + 1, ...(ctx.shallow !== undefined ? { shallow: ctx.shallow } : {}), ...(ctx.left ? { left: ctx.left } : {}) });
+        if (set) return resolve(set.expr, { fn: { key: `${file}#(module)`, file, symbol: '(module)', line: set.line, end: set.line, ...(ctx.fn.part ? { part: ctx.fn.part } : {}) }, flow: { line: 1, end: 1, params: [], assigns: constsOf(file) || [], returns: [], calls: [] }, line: set.line + 1, depth: ctx.depth + 1, ...(ctx.shallow !== undefined ? { shallow: ctx.shallow } : {}), ...(ctx.left ? { left: ctx.left } : {}) });
       }
       // A prompt kept in a constant or a template function (SYSTEM = "…").
-      const piece = pieces.get(name);
+      const piece = pieceOf(name);
       if (piece) return { kind: 'text', text: name, fill: [], file: piece.file, line: piece.line };
       return comp(ctx, { k: 'ref', name, line });
     }
@@ -369,8 +464,8 @@ export function lineageOf(facts: Facts, wiring: Pick<Wiring, 'ai'>, site: AiSite
   function fromCallers(param: string, index: number, ctx: Ctx): Source {
     if (ctx.depth >= LINEAGE_LIMITS.depth) return comp(ctx, { k: 'ref', name: param, line: ctx.fn.line });
     const offset = /^(self|cls|this)$/.test(ctx.flow.params[0] || '') ? 1 : 0;
-    const callers = (callersOf.get(ctx.fn.key) || []).slice(0, LINEAGE_LIMITS.callers).flatMap(({ fn, call }) => {
-      const flow = fn && facts.flows.get(fn.key);
+    const callers = (callersTo(ctx.fn.key) || []).slice(0, LINEAGE_LIMITS.callers).flatMap(({ fn, call }) => {
+      const flow = fn && flowOf(fn.key);
       let at = flow?.calls.find(one => one.k === 'call' && one.line === call.line && last(one.callee) === ctx.fn.symbol) as Extract<Expr, { k: 'call' }> | undefined;
       // Handed along to be run (pool.submit(fn, a, b), partial(fn, a), Thread(target=fn, args=(a, b)),
       // pool.map(fn, items)): the values handed with it are its arguments.
@@ -394,7 +489,7 @@ export function lineageOf(facts: Facts, wiring: Pick<Wiring, 'ai'>, site: AiSite
       return [{ symbol: fn.symbol, key: fn.key, file: fn.file, line: call.line, from: resolve(expr, { fn, flow, line: call.line, depth: ctx.depth + 1, ...(narrow ? { narrow } : {}) }) }];
     });
     // Callers that leave it out use its default: nothing to follow.
-    if (!callers.length && (callersOf.get(ctx.fn.key) || []).length) return { kind: 'cut', why: 'default' };
+    if (!callers.length && (callersTo(ctx.fn.key) || []).length) return { kind: 'cut', why: 'default' };
     return { kind: 'caller', param, symbol: ctx.fn.symbol, callers };
   }
 
@@ -460,7 +555,7 @@ export function lineageOf(facts: Facts, wiring: Pick<Wiring, 'ai'>, site: AiSite
       // The answer of another AI call.
       const ai = target.ai?.[0]?.id || target.reach?.ai[0];
       if (ai && target.key !== ctx.fn.key) return { kind: 'ai', id: ai, symbol: target.symbol, key: target.key, file: target.file, line: target.line };
-      const flow = facts.flows.get(target.key);
+      const flow = flowOf(target.key);
       // A function reading the file it is handed (read(path)): that file, named by what is handed in.
       const offset0 = /^(self|cls|this)$/.test(flow?.params[0] || '') ? 1 : 0;
       const given = (flow?.params || []).slice(offset0);
@@ -476,7 +571,7 @@ export function lineageOf(facts: Facts, wiring: Pick<Wiring, 'ai'>, site: AiSite
           if (bound) return bound.expr;
           const set = ctx.flow.assigns.filter(one => one.name === name && one.line <= line && !one.add).at(-1);
           if (set) return set.expr;
-          for (const file of [ctx.fn.file, ...(facts.imports?.get(ctx.fn.file) || [])]) { const found = facts.consts?.get(file)?.find(one => one.name === name); if (found) return found.expr; }
+          for (const file of [ctx.fn.file, ...(importsOf(ctx.fn.file) || [])]) { const found = constsOf(file)?.find(one => one.name === name); if (found) return found.expr; }
           return undefined;
         };
         const pattern = arg ? pathOf(arg, follow) : undefined;
@@ -505,7 +600,7 @@ export function lineageOf(facts: Facts, wiring: Pick<Wiring, 'ai'>, site: AiSite
           const ext = /\.[A-Za-z0-9]+$/.exec(segments.at(-1) || '')?.[0];
           return !!ext && file.endsWith(ext) && segments.slice(0, -1).filter(seg => !seg.includes('{') && seg !== '..' && seg !== '.').every(seg => file.split('/').includes(seg));
         });
-        const files = [...new Set(args.flatMap(arg => literals(arg)).map(word => promptFiles.get(word.toLowerCase())).filter((file): file is string => !!file && fits(file)))];
+        const files = [...new Set(args.flatMap(arg => literals(arg)).map(word => promptFileOf(word.toLowerCase())).filter((file): file is string => !!file && fits(file)))];
         if (files.length) return { kind: 'prompt', files, via: target.symbol, ...where(ctx, expr.line) };
         if (!flow?.returns.length) return readFile() || { kind: 'file', pattern: target.reads[0]?.pattern || '', via: target.symbol, ...where(ctx, expr.line) };
       }
@@ -560,7 +655,7 @@ export function lineageOf(facts: Facts, wiring: Pick<Wiring, 'ai'>, site: AiSite
       if (files.length) return { kind: 'prompt', files, via: name, ...where(ctx, expr.line) };
     }
     // A prompt template kept in code (const planInput = (…) => `…`), filled with these values.
-    const template = pieces.get(name);
+    const template = pieceOf(name);
     if (template) return { kind: 'text', text: name, fill: [...expr.args, ...Object.values(expr.kw)].slice(0, 6).map(arg => resolve(arg, ctx)), file: template.file, line: template.line };
     // A file read here (path.read_text(), fs.readFileSync(p)).
     const read = (ctx.fn.reads || []).find(one => one.line === expr.line);
@@ -614,7 +709,7 @@ export function lineageOf(facts: Facts, wiring: Pick<Wiring, 'ai'>, site: AiSite
     if (ctx.depth >= LINEAGE_LIMITS.depth) return undefined;
     const found: Source[] = [];
     // Only the functions of the part that set this field, in the order of every function.
-    for (const { fn, flow, own: ownSet, added: addedSet, built } of fields.get(`${ctx.fn.part || ''}\u0000${field}`) || []) {
+    for (const { fn, flow, own: ownSet, added: addedSet, built } of fieldSets(`${ctx.fn.part || ''}\u0000${field}`) || []) {
       if (found.length >= 2) break;
       if (fn.part !== ctx.fn.part) continue;
       const own = fn.file === ctx.fn.file ? ownSet : undefined;
@@ -659,9 +754,9 @@ export function lineageOf(facts: Facts, wiring: Pick<Wiring, 'ai'>, site: AiSite
         if (object?.kind === 'prompt') return { ...object, field: expr.field };
         if (object && (object.kind === 'file' || object.kind === 'ai' || object.kind === 'cut')) return object;
         // The only property or method of that name in the program, with nothing to be given.
-        const owners = (byName.get(expr.field) || []).filter(fn => fn.part === ctx.fn.part && (facts.flows.get(fn.key)?.params.filter(param => !/^(self|cls|this)$/.test(param)).length || 0) === 0);
+        const owners = (byNameOf(expr.field) || []).filter(fn => fn.part === ctx.fn.part && (flowOf(fn.key)?.params.filter(param => !/^(self|cls|this)$/.test(param)).length || 0) === 0);
         const owner = owners.length === 1 ? owners[0] : undefined;
-        const flow = owner && facts.flows.get(owner.key);
+        const flow = owner && flowOf(owner.key);
         if (owner && flow?.returns.length && ctx.depth < LINEAGE_LIMITS.depth) {
           if (ctx.shallow !== undefined && ctx.shallow <= 0) return { kind: 'built', symbol: owner.symbol, key: owner.key, file: owner.file, line: owner.line };
           return either(flow.returns.slice(0, 3).map(one => tag(resolve(one, { fn: owner, flow, depth: ctx.depth + 1, ...(ctx.shallow !== undefined ? { shallow: ctx.shallow - 1 } : {}) }), { symbol: owner.symbol, key: owner.key })));
@@ -755,7 +850,7 @@ export function lineageOf(facts: Facts, wiring: Pick<Wiring, 'ai'>, site: AiSite
   const narrowHere = narrowAt(flow, call.line);
   let ctx: Ctx = { fn: home, flow, line: Math.max(line, call.line) + 1, depth: 0, ...(narrowHere ? { narrow: narrowHere } : {}) };
   const target = targetOf(ctx, call);
-  const params = target ? facts.flows.get(target.key)?.params.filter(param => !/^(self|cls|this)$/.test(param)) : undefined;
+  const params = target ? flowOf(target.key)?.params.filter(param => !/^(self|cls|this)$/.test(param)) : undefined;
   let chosen = choose(call, params);
   // Sent through a wrapper other AI calls share (ask_judge(kind, …)): what the model is told is
   // built inside it from what this call hands in, so the trace steps in with those values, a
@@ -765,7 +860,7 @@ export function lineageOf(facts: Facts, wiring: Pick<Wiring, 'ai'>, site: AiSite
     const helpers = new Set(site.shared.calls);
     let wrapper: FnLogic | undefined = target, outer = call, here = ctx;
     for (let depth = 1; depth <= 3 && wrapper; depth++) {
-      const inner = facts.flows.get(wrapper.key);
+      const inner = flowOf(wrapper.key);
       if (!inner) break;
       const theirs = inner.calls.filter(one => one.k === 'call') as Extract<Expr, { k: 'call' }>[];
       const asks = theirs.find(one => helpers.has(last(one.callee))) || theirs.find(one => AI_METHODS.test(written(one))) || theirs.find(one => Object.keys(one.kw).some(key => PROMPT_KEY.test(key)));
@@ -777,7 +872,7 @@ export function lineageOf(facts: Facts, wiring: Pick<Wiring, 'ai'>, site: AiSite
       // Still the call's own place: what computed code there is made from stays shown.
       here = { fn: wrapper, flow: inner, line: asks.line + 1, depth: 0, binds };
       const next = targetOf(here, asks);
-      const theirParams = next ? facts.flows.get(next.key)?.params.filter(param => !/^(self|cls|this)$/.test(param)) : undefined;
+      const theirParams = next ? flowOf(next.key)?.params.filter(param => !/^(self|cls|this)$/.test(param)) : undefined;
       const found = choose(asks, theirParams);
       // Only what it hands the model counts; with nothing found the call is traced as written.
       if (found.length) { chosen = found; ctx = here; stepped = true; break; }
@@ -787,7 +882,7 @@ export function lineageOf(facts: Facts, wiring: Pick<Wiring, 'ai'>, site: AiSite
     }
   }
   // A helper handed no prompt (outline(brief, path)) builds it: its own model call, with what this call hands in.
-  const inner = !stepped && !chosen.length && target ? facts.flows.get(target.key) : undefined;
+  const inner = !stepped && !chosen.length && target ? flowOf(target.key) : undefined;
   if (inner && target) {
     const theirs = inner.calls.filter(one => one.k === 'call') as Extract<Expr, { k: 'call' }>[];
     const asks = theirs.find(one => AI_METHODS.test(written(one))) || theirs.find(one => Object.keys(one.kw).some(key => PROMPT_KEY.test(key)));
