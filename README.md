@@ -34,7 +34,7 @@ pseudocode, and checks your agents' sessions against the code they changed.
 Your agents get the same map, through an MCP server and hooks inside their own
 loop.
 
-It uses the Claude Code, Codex or Cursor sign-in you already have. No API key.
+It uses the Claude Code, Codex, Cursor, Grok or Antigravity sign-in you already have. No API key.
 Looking at a saved map or explanation never calls a model.
 
 ## What it does
@@ -191,7 +191,8 @@ New explanations use your AI CLI; nothing else calls a model.
 
 - VS Code 1.90 or later (the system map needs 1.101), or Cursor.
 - Node.js 22.13 or later for the CLI.
-- Claude Code, Codex or Cursor's CLI, signed in, for new explanations and plans.
+- Claude Code, Codex, Cursor's, Grok's or Antigravity's CLI, signed in, for new explanations
+  (and Claude Code, Codex or Cursor for plans and chat).
 - Python, JavaScript, TypeScript, Go, Rust or Java.
 
 ## Your data

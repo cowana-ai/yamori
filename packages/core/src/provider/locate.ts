@@ -1,5 +1,5 @@
 // Where a provider's program is, from trusted places only, in order:
-// 1. YAMORI_CLAUDE_PATH / YAMORI_CODEX_PATH / YAMORI_CURSOR_PATH in the environment
+// 1. YAMORI_CLAUDE_PATH / YAMORI_CODEX_PATH / YAMORI_CURSOR_PATH (… _GROK_, _ANTIGRAVITY_) in the environment
 //    (set by the user's own agent MCP config);
 // 2. providerPaths in ~/.yamori/config.json;
 // 3. the editor's user setting (the VS Code extension's yamori.claudePath, user scope only);
@@ -14,6 +14,8 @@ export const PATH_ENV: Record<ProviderId, string> = {
   claude: 'YAMORI_CLAUDE_PATH',
   codex: 'YAMORI_CODEX_PATH',
   cursor: 'YAMORI_CURSOR_PATH',
+  grok: 'YAMORI_GROK_PATH',
+  antigravity: 'YAMORI_ANTIGRAVITY_PATH',
 };
 
 export interface LocateOptions {

@@ -158,7 +158,7 @@ A failed call answers `isError` with `{"error": code, "message": â€¦, "hint": â€
 | `ambiguous_workflow` | The project has several parts; pass `workflow`. |
 | `not_found` | A file, symbol or argument was not found or is not valid. |
 | `outside_root` | The path is outside the project, or a symlink leads out of it. |
-| `no_provider` | No signed-in Claude Code, Codex or Cursor was found (costly tools only). |
+| `no_provider` | No signed-in Claude Code, Codex, Cursor, Grok or Antigravity was found (costly tools only). |
 | `provider_logged_out` | The provider CLI is installed but not signed in. |
 | `rate_limited` | `add_note` or `propose_change` was called too often. |
 | `declined` | A costly step was not confirmed. |

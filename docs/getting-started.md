@@ -52,26 +52,35 @@ workspace trust setting stays unchanged; Yamori does not run project code there
 
 ### Set up an AI
 
-Yamori uses an AI you already have: **Claude** (through Claude Code) or **ChatGPT**
-(through Codex), with that tool's own sign-in and your plan's limits. It never asks
+Yamori uses an AI you already have: **Claude** (through Claude Code), **ChatGPT**
+(through Codex), **Cursor**, **Grok** (through the Grok CLI) or **Antigravity** (through its
+CLI, `agy`), with that tool's own sign-in and your plan's limits. It never asks
 for an API key and never copies your tokens.
 
 **Set up Yamori** opens by itself the first time you click the gecko without a ready
 AI (or run **Yamori: Set Up AI**, or **AI ▾ → Set up AI…** in a reading tab). For each
 AI it checks, without any model request, whether it is installed and signed in
-(`claude auth status`, `codex login status`), then offers one button:
+(`claude auth status`, `codex login status`, `grok models`, `agy login --status`), then
+offers one button:
 
 | What it finds | Button | What happens |
 | --- | --- | --- |
 | Installed and signed in | **Use Claude** / **Use ChatGPT** | Saved as your AI; the file you clicked opens. |
 | Installed, signed out | **Sign in to Claude** / **Sign in with ChatGPT** | A terminal opens the tool's browser sign-in. When it finishes, or when you come back to VS Code, Yamori checks again and continues by itself. |
-| Not installed | **Install Claude Code** / **Install Codex** | A visible terminal runs Anthropic's official installer, or `npm install -g @openai/codex` (Homebrew if npm is missing), then the sign-in. If a step fails, the terminal stays open with its messages. |
+| Not installed | **Install Claude Code** / **Install Codex** / **Install Grok CLI** / **Install Antigravity CLI** | A visible terminal runs Anthropic's official installer, `npm install -g @openai/codex` (Homebrew if npm is missing), xAI's installer (`x.ai/cli`), or Homebrew's `antigravity-cli` cask, then the sign-in. If a step fails, the terminal stays open with its messages. On Windows, **Get Antigravity CLI** opens its page instead. |
+
+**Grok and Antigravity** write explanations, maps and Yamori's other plain words, one
+request at a time. Yamori runs them in an empty folder with their tools turned off
+(Grok with no built-in tools and every MCP tool denied, Antigravity in its read-only
+Plan mode), so they only read the prompt and answer; they never open or change your
+files. Quick jobs use Grok at low reasoning, or Antigravity's `…-low` model. Chat and
+carrying out plans in Yamori's panel still need Claude Code, Codex or Cursor.
 
 It finds the CLIs where people already have them:
 - **Claude Desktop** downloads its own copy of Claude Code; Yamori uses it and its
   sign-in, so a separate install isn't needed.
 - **The ChatGPT desktop app** and the Codex app include Codex.
-- Command-line installs on `PATH`, `~/.local/bin`, Homebrew and npm.
+- Command-line installs on `PATH`, `~/.local/bin`, `~/.grok/bin`, Homebrew and npm.
 
 If both are ready, the one you chose is marked **In use**. If your chosen AI stops
 working (signed out, uninstalled), opening a file shows the setup screen again, and it
@@ -98,11 +107,12 @@ changed in how the program behaves. [Yamori asks and trust marks](yamori-asks.md
 
 ## Connect your agents
 
-To let your own Claude Code, Codex and Cursor sessions use Yamori, run **Yamori: Connect
-Claude Code, Codex & Cursor**. It registers Yamori's MCP server with each agent and, for
-Claude Code and Codex, adds Yamori's hooks: after each search or file read, the agent also
-gets the functions involved, who calls them and what they call. Codex asks you to trust a
-new hook once, in `/hooks`. Start a new agent session afterwards.
+To let your own Claude Code, Codex, Grok, Cursor and Antigravity sessions use Yamori, run
+**Yamori: Connect Claude Code, Codex, Grok, Cursor & Antigravity**. It registers Yamori's
+MCP server with each agent and, for all but Cursor, adds Yamori's hooks: after each search
+or file read, the agent also gets the functions involved, who calls them and what they
+call. Codex asks you to trust a new hook once, in `/hooks`, and Grok runs hooks only in
+folders you trust with `/hooks-trust`. Start a new agent session afterwards.
 
 Without the extension, the same from a terminal (Node 22.13 or newer):
 

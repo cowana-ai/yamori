@@ -14,7 +14,7 @@ import { serveCommand } from './serve.ts';
 import { changesCommand, generateCommand, stagesCommand } from './stages.ts';
 import { createStyle, type Style } from './style.ts';
 
-const PROVIDERS = ['claude', 'codex', 'cursor'];
+const PROVIDERS = ['claude', 'codex', 'cursor', 'grok', 'antigravity'];
 const EFFORTS = ['low', 'medium', 'high'];
 
 const positive = (value: string): number => {
@@ -264,8 +264,8 @@ export function buildProgram(streams: Streams, done: (code: number) => void, arg
     });
   mcp
     .command('install')
-    .description('connect Claude Code, Codex or Cursor to Yamori')
-    .summary('Connect Claude Code, Codex or Cursor')
+    .description('connect Claude Code, Codex, Grok, Cursor or Antigravity to Yamori')
+    .summary('Connect your agent to Yamori')
     .argument('<agent>', 'claude, codex, grok, cursor or antigravity')
     .option('--print', 'show the command or config; change nothing')
     .addOption(new Option('--scope <scope>', 'Claude Code: for you, or for this project').choices(['user', 'project']))

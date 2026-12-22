@@ -16,7 +16,7 @@ const corePaths = require('yamori/internal/paths');
 const { configuredPath } = require('yamori/internal/provider/locate');
 const { migrateCache, clearCache } = require('yamori/internal/storage/migrate');
 const { createVscodeHost } = require('./adapters/host');
-const { editorPath, mirrorChoices, userValue } = require('./adapters/settings');
+const { editorPath, mirrorChoices, userValue, PATH_SETTINGS } = require('./adapters/settings');
 const { openYamori } = require('yamori/internal/api');
 const { createLiveMap } = require('./project/live-map');
 const { createAgentWatch } = require('./agentwatch');
@@ -253,7 +253,8 @@ function connectionOptions(globalState, provider, api = vscode) {
   // Without a choice, both providers think at low effort. On a dense 162-line
   // file Opus started writing after 2 s at low, against 77 s at medium.
   const effort = override === 'auto' ? null : typeof override === 'string' ? override : model ? choice.effort ?? null : 'low';
-  return { provider, model, effort: provider === 'cursor' ? null : effort, cliPath: cliPathFor(api, provider) };
+  // Cursor's and Antigravity's models carry their own effort (Antigravity's ids end in -low, -high…).
+  return { provider, model, effort: provider === 'cursor' || provider === 'antigravity' ? null : effort, cliPath: cliPathFor(api, provider) };
 }
 
 // Project map: one local graph (plus optional AI notes and moved node
@@ -335,7 +336,6 @@ async function migratePreferences(context) {
 }
 
 // ---- Setup and the founder's own agents (src/agents) ----
-const PATH_SETTINGS = { claude: 'claudePath', codex: 'codexPath', cursor: 'cursorPath' };
 // A provider's program from trusted places only: YAMORI_*_PATH, ~/.yamori/config.json,
 // then the user-scope VS Code setting; '' lets the engine search PATH and known folders.
 function cliPathFor(api, owner) { const id = PATH_SETTINGS[owner] ? owner : 'codex'; return configuredPath(id, { editorPath: provider => editorPath(api, provider) }).path || ''; }

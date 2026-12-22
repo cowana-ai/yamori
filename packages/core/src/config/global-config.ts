@@ -8,7 +8,7 @@ import path from 'node:path';
 import type { Effort, ProviderId, UserSettings } from '../host/types.ts';
 import { configFile } from '../paths.ts';
 
-export const PROVIDER_IDS: readonly ProviderId[] = ['claude', 'codex', 'cursor'];
+export const PROVIDER_IDS: readonly ProviderId[] = ['claude', 'codex', 'cursor', 'grok', 'antigravity'];
 // The efforts the extension offers (Claude adds xhigh and max).
 const EFFORTS = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
 const MAX_TEXT = 500;

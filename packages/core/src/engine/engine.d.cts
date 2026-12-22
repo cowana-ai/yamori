@@ -8,6 +8,11 @@ declare const _exports: {
     cursorPrompt: typeof cursorPrompt;
     runCursor: typeof runCursor;
     cursorModels: typeof cursorModels;
+    runOneShot: typeof runOneShot;
+    oneShotArgs: typeof oneShotArgs;
+    oneShotModels: typeof oneShotModels;
+    grokReply: typeof grokReply;
+    antigravityReply: typeof antigravityReply;
     requestSchema: typeof requestSchema;
     hardReviewBlocks: typeof hardReviewBlocks;
     gistPrompt: typeof gistPrompt;
@@ -722,11 +727,15 @@ declare const _exports: {
         codex: string;
         claude: string;
         cursor: string;
+        grok: string;
+        antigravity: string;
     };
     BINARIES: {
         codex: string;
         claude: string;
         cursor: string;
+        grok: string;
+        antigravity: string;
     };
     SCHEMA: {
         type: string;
@@ -1020,6 +1029,31 @@ declare function cursorModels(binary: any, signal: any, run?: typeof runProcess)
     isDefault: boolean;
     efforts: never[];
     effort: null;
+}[]>;
+interface OneShotReply {
+    text: string;
+    model?: string | undefined;
+    usage?: { input: number; output: number; cacheRead: number } | undefined;
+}
+declare function oneShotArgs(provider: string, schema: unknown, options?: { model?: string; effort?: string | null }): string[];
+declare function grokReply(out: string): OneShotReply;
+declare function antigravityReply(out: string): OneShotReply;
+declare function runOneShot(binary: string, provider: string, prompt: string, schema: unknown, options?: {
+    cwd?: string;
+    model?: string;
+    effort?: string | null;
+    signal?: AbortSignal;
+    timeout?: number;
+    onActivity?: (phase: string) => void;
+    run?: (binary: string, args: string[], input: string, options: object) => Promise<string>;
+}): Promise<OneShotReply>;
+declare function oneShotModels(provider: string, binary: string, signal?: AbortSignal, run?: (binary: string, args: string[], input: string, options: object) => Promise<string>): Promise<{
+    id: string;
+    label: string;
+    description: string;
+    isDefault: boolean;
+    efforts: { reasoningEffort: string }[];
+    effort: string | null;
 }[]>;
 declare function streamCodex(binary: any, prompt: any, schema: any, { cwd, signal, onText, onPhase, model, effort, listModels, tools, planning, onUsage, onQuestion, execution, resumeId, onSession, onActivity, heartbeatMs, idleNoticeMs }: {
     cwd: any;

@@ -1,5 +1,5 @@
-// Yamori never holds an API key: a provider is the user's own Claude Code, Codex
-// or Cursor CLI, run the way the engine always has (core spec section 8).
+// Yamori never holds an API key: a provider is the user's own Claude Code, Codex,
+// Cursor, Grok or Antigravity CLI, run the way the engine always has (core spec section 8).
 import type { Effort, ProviderId } from '../host/types.ts';
 
 export type { Effort, ProviderId };

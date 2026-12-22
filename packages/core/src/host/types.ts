@@ -1,7 +1,7 @@
 // What core needs from whoever runs it: the VS Code extension, the CLI, the MCP
 // server. Each host implements these; core never imports an editor API.
 
-export type ProviderId = 'claude' | 'codex' | 'cursor';
+export type ProviderId = 'claude' | 'codex' | 'cursor' | 'grok' | 'antigravity';
 export type Effort = 'low' | 'medium' | 'high';
 
 export interface UserSettings {

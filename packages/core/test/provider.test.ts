@@ -32,6 +32,8 @@ const stubs = (signedIn: string[] = []) => ({
   claude: createStubProvider(undefined, { id: 'claude', loggedIn: signedIn.includes('claude') }),
   codex: createStubProvider(undefined, { id: 'codex', loggedIn: signedIn.includes('codex') }),
   cursor: createStubProvider(undefined, { id: 'cursor', loggedIn: signedIn.includes('cursor') }),
+  grok: createStubProvider(undefined, { id: 'grok', loggedIn: signedIn.includes('grok') }),
+  antigravity: createStubProvider(undefined, { id: 'antigravity', loggedIn: signedIn.includes('antigravity') }),
 });
 
 test('a program path comes from YAMORI_*_PATH, then ~/.yamori/config.json, then the editor user setting, never the repo', () => {
@@ -91,8 +93,9 @@ test('the provider follows the spec order: flag, project config, config.json, ed
         editor: editor(settings),
         providers: stubs(signedIn),
       });
-    // Nothing configured: the first signed-in provider, in the order claude, codex, cursor.
+    // Nothing configured: the first signed-in provider, in the order claude, codex, cursor, grok, antigravity.
     assert.equal((await registry({}, ['codex', 'cursor']).resolve()).config.provider, 'codex');
+    assert.equal((await registry({}, ['antigravity', 'grok']).resolve()).config.provider, 'grok');
     await assert.rejects(registry().resolve(), NoProviderError);
     // The editor setting beats auto-detect.
     assert.deepEqual((await registry({ provider: 'cursor', model: 'm-editor' }, ['claude']).resolve()).config, {
@@ -119,7 +122,7 @@ test('the provider follows the spec order: flag, project config, config.json, ed
       provider: 'cursor',
       model: 'flag-model',
     });
-    // Only claude, codex and cursor.
+    // Only claude, codex, cursor, grok and antigravity.
     await assert.rejects(
       registry().resolve({ provider: 'gemini' as never }),
       (error: Error & { code?: string }) => error.code === 'no_provider',

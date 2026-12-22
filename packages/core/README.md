@@ -7,7 +7,7 @@ Yamori's engine, the `yamori` command and its MCP server. The
 is built on it and shows the same map.
 
 Runs locally on Node 22.13 or newer, or as a single file with no Node at all (see
-[Without Node](#without-node)). It uses your own Claude Code, Codex or Cursor login
+[Without Node](#without-node)). It uses your own Claude Code, Codex, Cursor, Grok or Antigravity login
 (no API key, nothing stored), and it never runs your code.
 
 ## Add it to your agent
@@ -105,7 +105,7 @@ and ask first; without a terminal they stop unless you pass `--yes`. See
 ## Privacy
 
 Everything stays on your computer: explanations in `~/.yamori/cache`, the stage map in
-your project's `.yamori/` folder. Code goes only to the Claude Code, Codex or Cursor CLI
+your project's `.yamori/` folder. Code goes only to the Claude Code, Codex, Cursor, Grok or Antigravity CLI
 you are signed in to, when you ask for pseudocode or a map, under that tool's terms. Yamori
 never runs your project's code, its tests, or its scripts.
 

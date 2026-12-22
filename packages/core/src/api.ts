@@ -13,7 +13,7 @@ import { readProjectConfig } from './config/user-config.ts';
 import engine from './engine/engine.cjs';
 import { asYamoriError, NO_MAP_HINT, YamoriError } from './errors.ts';
 import { createNodeHost } from './host/node-host.ts';
-import type { Host } from './host/types.ts';
+import type { Host, ProviderId } from './host/types.ts';
 import { cacheDir, configure } from './paths.ts';
 import { planBlockRefresh } from './project/block-refresh.ts';
 import { rank, relationsOf, relevance, span, unitsOf } from './project/find.ts';
@@ -112,9 +112,7 @@ export async function openYamori(options: OpenOptions): Promise<Yamori> {
   const registry: ProviderRegistry = createRegistry({
     root,
     editor: host.settings,
-    ...(options.providers
-      ? { providers: options.providers as Partial<Record<'claude' | 'codex' | 'cursor', Provider>> }
-      : {}),
+    ...(options.providers ? { providers: options.providers as Partial<Record<ProviderId, Provider>> } : {}),
   });
   const indexer = new Indexer(...(options.assetsDir ? [path.join(options.assetsDir, 'tree-sitter')] : []));
   const subscriptions = new Set<{ dispose(): void }>();

@@ -9,7 +9,13 @@
 const path = require('node:path');
 const { readGlobalConfig, writeGlobalConfig } = require('yamori/internal/config/global-config');
 
-const PATH_SETTINGS = { claude: 'claudePath', codex: 'codexPath', cursor: 'cursorPath' };
+const PATH_SETTINGS = {
+  claude: 'claudePath',
+  codex: 'codexPath',
+  cursor: 'cursorPath',
+  grok: 'grokPath',
+  antigravity: 'antigravityPath',
+};
 const EFFORTS = new Set(['minimal', 'low', 'medium', 'high', 'xhigh', 'max']);
 
 /** @param {any} api @param {string} key */

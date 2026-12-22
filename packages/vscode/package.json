@@ -27,6 +27,8 @@
         "yamori.codexPath",
         "yamori.claudePath",
         "yamori.cursorPath",
+        "yamori.grokPath",
+        "yamori.antigravityPath",
         "yamori.refinementSteps",
         "yamori.reviewModel",
         "yamori.parallelRequests",
@@ -321,6 +323,18 @@
           "default": "",
           "scope": "machine",
           "description": "Optional absolute path to the Cursor CLI (cursor-agent). Otherwise detected automatically."
+        },
+        "yamori.grokPath": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "description": "Optional absolute path to the Grok CLI (grok). Otherwise detected automatically, including ~/.grok/bin."
+        },
+        "yamori.antigravityPath": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "description": "Optional absolute path to Antigravity's CLI (agy). Otherwise detected automatically."
         },
         "yamori.tokenBudgetPerFilePerDay": {
           "type": "integer",

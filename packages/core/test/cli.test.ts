@@ -60,6 +60,8 @@ function cli(home: string, args: string[], extraEnv: Record<string, string | und
     YAMORI_CLAUDE_PATH: fakes.claude,
     YAMORI_CODEX_PATH: fakes.codex,
     YAMORI_CURSOR_PATH: path.join(home, 'no-cursor'),
+    YAMORI_GROK_PATH: path.join(home, 'no-grok'),
+    YAMORI_ANTIGRAVITY_PATH: path.join(home, 'no-antigravity'),
     NO_COLOR: undefined,
     ...extraEnv,
   };
@@ -182,6 +184,8 @@ test('explain: cached pseudocode as text and as explain_file JSON; no generation
       YAMORI_CLAUDE_PATH: missing,
       YAMORI_CODEX_PATH: missing,
       YAMORI_CURSOR_PATH: missing,
+      YAMORI_GROK_PATH: missing,
+      YAMORI_ANTIGRAVITY_PATH: missing,
     });
     assert.equal(noProvider.code, 4, noProvider.stdout + noProvider.stderr);
     assert.equal(ErrorOutput.parse(noProvider.json()).error, 'no_provider');
@@ -306,7 +310,7 @@ test('doctor: the report matches its schema and finds the map', { skip }, async 
     assert.deepEqual(value.runtime, { name: 'node', version: process.versions.node });
     assert.deepEqual(
       value.providers.map((item) => item.id),
-      ['claude', 'codex', 'cursor'],
+      ['claude', 'codex', 'cursor', 'grok', 'antigravity'],
     );
     assert.equal(value.providers[2]?.found, false);
     assert.deepEqual(value.project, { root: ctx.root, map: true, parts: 1 });
