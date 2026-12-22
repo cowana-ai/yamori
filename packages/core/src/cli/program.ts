@@ -266,7 +266,7 @@ export function buildProgram(streams: Streams, done: (code: number) => void, arg
     .command('install')
     .description('connect Claude Code, Codex or Cursor to Yamori')
     .summary('Connect Claude Code, Codex or Cursor')
-    .argument('<agent>', 'claude, codex or cursor')
+    .argument('<agent>', 'claude, codex, grok, cursor or antigravity')
     .option('--print', 'show the command or config; change nothing')
     .addOption(new Option('--scope <scope>', 'Claude Code: for you, or for this project').choices(['user', 'project']))
     .option('--remove', 'unregister it instead')

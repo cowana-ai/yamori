@@ -1,8 +1,9 @@
-// `yamori mcp install <claude|codex|cursor>`: registers `npx -y yamori mcp` with that
-// agent, through the same code as the extension's "Connect agents" (mcp/install.ts), and
-// for Claude Code and Codex adds Yamori's grep and read hooks (`yamori hook`) unless
-// --no-hooks. --print shows the command or config and changes nothing.
+// `yamori mcp install <claude|codex|grok|cursor|antigravity>`: registers `npx -y yamori mcp`
+// with that agent, through the same code as the extension's "Connect agents" (mcp/install.ts),
+// and for Claude Code, Codex, Grok and Antigravity adds Yamori's grep and read hooks
+// (`yamori hook`) unless --no-hooks. --print shows the command or config and changes nothing.
 import * as z from 'zod/v4';
+import { findAgentCli } from '../agentwatch/agent-clis.ts';
 import engine from '../engine/engine.cjs';
 import { type Agent, applyInstall, installPlan, type Launch } from '../mcp/install.ts';
 import { binaryPath } from '../paths.ts';
@@ -11,11 +12,19 @@ import { MCP_SERVER_NAME } from '../shared/constants.ts';
 import { hookLaunch } from './hook-install.ts';
 import { CliError, EXIT, type Io, usage } from './io.ts';
 
-export const AGENTS: readonly Agent[] = ['claude', 'codex', 'cursor'];
-const NAMES: Record<Agent, string> = { claude: 'Claude Code', codex: 'Codex', cursor: 'Cursor' };
+export const AGENTS: readonly Agent[] = ['claude', 'codex', 'grok', 'cursor', 'antigravity'];
+const NAMES: Record<Agent, string> = {
+  claude: 'Claude Code',
+  codex: 'Codex',
+  grok: 'Grok',
+  cursor: 'Cursor',
+  antigravity: 'Antigravity',
+};
+// Agents whose MCP config Yamori edits as a file (no CLI is run).
+const FILE_AGENTS = new Set<Agent>(['cursor', 'antigravity']);
 
 export const InstallOutput = z.object({
-  agent: z.enum(['claude', 'codex', 'cursor']),
+  agent: z.enum(['claude', 'codex', 'grok', 'cursor', 'antigravity']),
   action: z.enum(['install', 'remove']),
   changed: z.boolean(),
   command: z.array(z.string()).optional(),
@@ -49,7 +58,8 @@ export function launch(binary: string | undefined = binaryPath()): Launch {
 const quote = (value: string) => (/^[\w@%+=:,./-]+$/.test(value) ? value : `'${value.replace(/'/g, `'\\''`)}'`);
 
 export async function installCommand(agent: string, options: InstallOptions, io: Io): Promise<number> {
-  if (!AGENTS.includes(agent as Agent)) throw usage(`Unknown agent: ${agent}.`, 'Use claude, codex or cursor.');
+  if (!AGENTS.includes(agent as Agent))
+    throw usage(`Unknown agent: ${agent}.`, 'Use claude, codex, grok, cursor or antigravity.');
   const id = agent as Agent;
   if (options.scope && id !== 'claude') throw usage('--scope is for Claude Code only.');
   if (options.scope && options.scope !== 'user' && options.scope !== 'project')
@@ -57,30 +67,43 @@ export async function installCommand(agent: string, options: InstallOptions, io:
   const action = options.remove ? 'remove' : 'install';
   const withHooks = id !== 'cursor' && options.hooks !== false;
   const cli =
-    id === 'cursor'
-      ? undefined
-      : await engine.findCLI(id, configuredPath(id).path).catch(() => undefined as string | undefined);
+    id === 'grok'
+      ? findAgentCli('grok')
+      : id === 'claude' || id === 'codex'
+        ? await engine.findCLI(id, configuredPath(id).path).catch(() => undefined as string | undefined)
+        : undefined;
   const plan = installPlan(launch(), {
     ...(id === 'claude' && cli ? { claude: cli } : {}),
     ...(id === 'codex' && cli ? { codex: cli } : {}),
+    ...(id === 'grok' && cli ? { grok: cli } : {}),
     scope: options.scope ?? 'user',
   });
-  const step = id === 'claude' ? plan.claude : id === 'codex' ? plan.codex : undefined;
+  const step = id === 'claude' ? plan.claude : id === 'codex' ? plan.codex : id === 'grok' ? plan.grok : undefined;
 
   if (options.print) {
-    if (id === 'cursor') {
-      const entry = options.remove ? undefined : plan.cursor.entry;
-      if (io.json) io.value(InstallOutput, { agent: id, action, changed: false, file: plan.cursor.file, entry });
-      else if (options.remove) io.out(`Remove "${MCP_SERVER_NAME}" from mcpServers in ${plan.cursor.file}`);
+    if (FILE_AGENTS.has(id)) {
+      const file = id === 'cursor' ? plan.cursor.file : plan.antigravity.file;
+      const entry = options.remove ? undefined : id === 'cursor' ? plan.cursor.entry : plan.antigravity.entry;
+      const hooks =
+        withHooks && id === 'antigravity' ? { file: plan.antigravity.hooks, command: hookLaunch().command } : undefined;
+      if (io.json)
+        io.value(InstallOutput, { agent: id, action, changed: false, file, entry, ...(hooks ? { hooks } : {}) });
+      else if (options.remove) io.out(`Remove "${MCP_SERVER_NAME}" from mcpServers in ${file}`);
       else {
-        io.out(`In ${plan.cursor.file}, under "mcpServers":`);
+        io.out(`In ${file}, under "mcpServers":`);
         io.out(JSON.stringify({ [MCP_SERVER_NAME]: entry }, null, 2));
       }
+      if (hooks && !io.json)
+        io.out(
+          `${options.remove ? "and take Yamori's hooks out of" : "and add Yamori's grep and read hooks to"} ${hooks.file}: ${hooks.command}`,
+        );
       return EXIT.ok;
     }
     // Shown even when the CLI is not installed, so the command can be copied.
-    const shown = installPlan(launch(), { [id]: cli ?? id, scope: options.scope ?? 'user' });
-    const printed = (id === 'claude' ? shown.claude : shown.codex) as NonNullable<typeof step>;
+    const shown = installPlan(launch(), { [id]: cli ?? (id === 'grok' ? 'grok' : id), scope: options.scope ?? 'user' });
+    const printed = (id === 'claude' ? shown.claude : id === 'codex' ? shown.codex : shown.grok) as NonNullable<
+      typeof step
+    >;
     const command = [printed.cli, ...(options.remove ? printed.remove : printed.add)];
     const hooks = withHooks ? { file: printed.hooks, command: hookLaunch().command } : undefined;
     if (io.json) io.value(InstallOutput, { agent: id, action, changed: false, command, ...(hooks ? { hooks } : {}) });
@@ -94,7 +117,7 @@ export async function installCommand(agent: string, options: InstallOptions, io:
     return EXIT.ok;
   }
 
-  if (id !== 'cursor' && !step)
+  if (!FILE_AGENTS.has(id) && !step)
     throw new CliError(
       EXIT.provider,
       'no_provider',
@@ -112,8 +135,10 @@ export async function installCommand(agent: string, options: InstallOptions, io:
     throw new CliError(
       EXIT.provider,
       'no_provider',
-      'Cursor was not found (no ~/.cursor folder).',
-      'Install Cursor first.',
+      id === 'antigravity'
+        ? 'Antigravity was not found (no ~/.gemini/antigravity or antigravity-cli folder).'
+        : 'Cursor was not found (no ~/.cursor folder).',
+      `Install ${NAMES[id]} first.`,
     );
   const changed = /: (connected|disconnected)$/.test(result);
   if (io.json) io.value(InstallOutput, { agent: id, action, changed, result, results });
@@ -129,6 +154,8 @@ export async function installCommand(agent: string, options: InstallOptions, io:
     io.note(io.style.dim(`\nNext: start a new ${NAMES[id]} session to use Yamori's tools.`));
     if (id === 'codex' && results.some((line) => /hooks added/.test(line)))
       io.note(io.style.dim('Codex asks you to trust a new hook once: open /hooks in Codex.'));
+    if (id === 'grok' && results.some((line) => /hooks added/.test(line)))
+      io.note(io.style.dim('Grok runs these hooks in folders you trust: run /hooks-trust in Grok once per project.'));
     if (withHooks && /npx/.test(hookLaunch().command)) io.note(hookLaunch().note ?? '');
   }
   return EXIT.ok;

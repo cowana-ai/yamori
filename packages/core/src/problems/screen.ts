@@ -89,6 +89,8 @@ export interface ScreenContext {
       eventCount: number;
       lastEventAt: number;
       partial?: boolean;
+      // Its log: which of an agent's homes it is in (Antigravity's editor or its CLI).
+      logPath?: string;
     }[];
     events(id: string, options?: { limit?: number }): AgentEvent[];
   };
@@ -119,9 +121,20 @@ export const MAX_SHOWN = 5;
 const DAYS = 14,
   SESSIONS = 20,
   SENT_SHOWN_MS = 24 * 3600_000;
+// How each agent's CLI resumes a session; the message goes after it as the next prompt.
+// Antigravity's agy reaches the conversations of its own CLI (not the editor's), and takes the
+// message with -i so the session stays open.
 const RESUME: Record<string, (cli: string, id: string) => string> = {
   claude: (cli, id) => `${shellQuote(cli)} --resume ${id}`,
   codex: (cli, id) => `${shellQuote(cli)} resume ${id}`,
+  grok: (cli, id) => `${shellQuote(cli)} --resume ${id}`,
+  antigravity: (cli, id) => `${shellQuote(cli)} --conversation ${id} -i`,
+};
+const RESUME_SHOWN: Record<string, string> = {
+  claude: 'claude --resume',
+  codex: 'codex resume',
+  grok: 'grok --resume',
+  antigravity: 'agy --conversation',
 };
 const nameOf = (agent: string) => AGENT_NAMES[agent as keyof typeof AGENT_NAMES] ?? 'the agent';
 const hm = (ms: number) => {
@@ -145,6 +158,8 @@ export function routeFor(input: {
   terminal?: boolean;
   snapshot?: string;
   snapshotTs?: number;
+  // false: the agent's CLI cannot reach this session (an Antigravity editor conversation).
+  resumable?: boolean;
 }): Route {
   const { agentName: name } = input;
   if (input.state === 'live') {
@@ -155,10 +170,10 @@ export function routeFor(input: {
       subtitle: `${name} is still working in another window. Copy this and paste it there (starting the session again would split it).`,
     };
   }
-  const resume = RESUME[input.agent];
+  const resume = input.resumable === false ? undefined : RESUME[input.agent];
   if (input.cli && resume) {
     const command = resume(input.cli, input.sessionId);
-    const shown = `${input.agent === 'codex' ? 'codex resume' : 'claude --resume'} ${input.sessionId.slice(0, 8)}…`;
+    const shown = `${RESUME_SHOWN[input.agent] ?? 'resume'} ${input.sessionId.slice(0, 8)}…`;
     return input.terminal
       ? {
           how: 'resume',
@@ -349,6 +364,9 @@ export async function screenProblems(ctx: ScreenContext): Promise<ScreenProblem[
         terminal: !!ctx.reach.terminal,
         ...(last && chain.length > 1 ? { snapshot: last.commit, snapshotTs: last.ts } : {}),
         ...(await cli(session.agent).then((path) => (path ? { cli: path } : {}))),
+        ...(session.agent === 'antigravity' && !/antigravity-cli/.test(session.logPath || '')
+          ? { resumable: false }
+          : {}),
       });
       // The live session gets the rules that apply where the problem is (at most four).
       const apply =

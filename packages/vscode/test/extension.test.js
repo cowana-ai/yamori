@@ -3501,7 +3501,7 @@ test('Connect also registers Yamori in Cursor\'s mcp.json when Cursor is install
     const stub = { exports: {} };
     vm.runInNewContext(await fs.readFile(path.join(__dirname, '..', 'src', 'extension.js'), 'utf8'), { module: stub, require: id => id === 'vscode' ? api : srcRequire(id), Buffer, AbortController, setTimeout, clearTimeout, process, __dirname: path.join(__dirname, '..', 'src'), console, URL, URLSearchParams });
     const values = new Map(), context = { globalStorageUri: { fsPath: storageHome(storage) }, extensionUri: { fsPath: path.join(__dirname, '..') }, globalState: { get: k => values.get(k), update: async (k, v) => values.set(k, v) } };
-    const options = { run: async () => '', discover: async owner => '/usr/local/bin/' + owner, home, platform: 'darwin' };
+    const options = { run: async () => '', discover: async owner => '/usr/local/bin/' + owner, discoverAgent: () => undefined, home, platform: 'darwin' };
     assert.deepEqual(JSON.parse(JSON.stringify(await stub.exports.connectAgents(context, api, options))), ['Claude Code: connected', 'Claude Code: hooks added', 'Codex: connected', 'Codex: hooks added', 'Cursor: connected']);
     let config = JSON.parse(await fs.readFile(path.join(home, '.cursor', 'mcp.json'), 'utf8'));
     assert.deepEqual(config.mcpServers.mine, { command: 'mine' });
@@ -3509,6 +3509,26 @@ test('Connect also registers Yamori in Cursor\'s mcp.json when Cursor is install
     await stub.exports.connectAgents(context, api, { ...options, disconnect: true });
     config = JSON.parse(await fs.readFile(path.join(home, '.cursor', 'mcp.json'), 'utf8'));
     assert.deepEqual(config, { mcpServers: { mine: { command: 'mine' } } });
+  } finally { await fs.rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
+});
+test('Connect also registers Yamori with Grok (grok mcp add, its hook file) and Antigravity (its MCP config and hooks.json) when they are installed', async () => {
+  const fs = require('node:fs/promises'), path = require('node:path'), os = require('node:os');
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), 'yamori-home-')), storage = path.join(home, 'storage'), runs = [];
+  try {
+    await fs.mkdir(path.join(home, '.gemini', 'antigravity-cli'), { recursive: true });
+    const api = { workspace: { isTrusted: true, getConfiguration: () => ({ get: (_, fallback) => fallback }) }, window: { showWarningMessage: async (_message, _options, action) => action, showInformationMessage: async () => undefined } };
+    const stub = { exports: {} };
+    vm.runInNewContext(await fs.readFile(path.join(__dirname, '..', 'src', 'extension.js'), 'utf8'), { module: stub, require: id => id === 'vscode' ? api : srcRequire(id), Buffer, AbortController, setTimeout, clearTimeout, process, __dirname: path.join(__dirname, '..', 'src'), console, URL, URLSearchParams });
+    const values = new Map(), context = { globalStorageUri: { fsPath: storageHome(storage) }, extensionUri: { fsPath: path.join(__dirname, '..') }, globalState: { get: k => values.get(k), update: async (k, v) => values.set(k, v) } };
+    const run = async (cli, args) => { runs.push([path.basename(cli), ...args]); return ''; };
+    const options = { run, discover: async () => undefined, discoverAgent: agent => agent === 'grok' ? '/x/.grok/bin/grok' : undefined, home, platform: 'darwin' };
+    assert.deepEqual(JSON.parse(JSON.stringify(await stub.exports.connectAgents(context, api, options))), ['Claude Code: not installed', 'Codex: not installed', 'Grok: connected', 'Grok: hooks added', 'Antigravity: connected', 'Antigravity: hooks added']);
+    assert.deepEqual(runs.map(row => row.slice(0, 3)), [['grok', 'mcp', 'remove'], ['grok', 'mcp', 'add']]);
+    assert.match((await fs.readFile(path.join(home, '.grok', 'hooks', 'yamori.json'), 'utf8')), /"matcher": "grep\|read_file\|run_terminal_command/);
+    const config = JSON.parse(await fs.readFile(path.join(home, '.gemini', 'config', 'mcp_config.json'), 'utf8'));
+    assert.deepEqual(config.mcpServers.yamori.args, [path.join(storage, 'bin', 'yamori-mcp.js')]);
+    const hooks = JSON.parse(await fs.readFile(path.join(home, '.gemini', 'config', 'hooks.json'), 'utf8'));
+    assert.ok(hooks.yamori.PostToolUse && hooks.yamori.PreInvocation, 'after a tool, and before the next model call');
   } finally { await fs.rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
 });
 test('Connect registers the server with both CLIs, adds Yamori\'s hooks next to the user\'s own, and removes what earlier versions added', async () => {
@@ -3527,9 +3547,9 @@ test('Connect registers the server with both CLIs, adds Yamori\'s hooks next to 
     const values = new Map(), context = { globalStorageUri: { fsPath: storageHome(storage) }, extensionUri: { fsPath: path.join(__dirname, '..') }, globalState: { get: k => values.get(k), update: async (k, v) => values.set(k, v) } };
     const run = async (cli, args) => { runs.push([path.basename(cli), ...args]); return ''; };
     const discover = async owner => '/usr/local/bin/' + owner;
-    const results = await stub.exports.connectAgents(context, api, { run, discover, home, platform: 'darwin' });
+    const results = await stub.exports.connectAgents(context, api, { run, discover, discoverAgent: () => undefined, home, platform: 'darwin' });
     assert.deepEqual(JSON.parse(JSON.stringify(results)), ['Claude Code: connected', 'Claude Code: hooks added', 'Codex: connected', 'Codex: hooks added']);
-    assert.match(runs.find(row => row[0] === 'ask')[1], /This registers the server .* It also adds Yamori's hooks to ~\/\.claude\/settings\.json and ~\/\.codex\/hooks\.json, next to your own.* Your instruction files are not changed\./);
+    assert.match(runs.find(row => row[0] === 'ask')[1], /This registers the server .* It also adds Yamori's hooks to ~\/\.claude\/settings\.json, ~\/\.codex\/hooks\.json, ~\/\.grok\/hooks\/yamori\.json and ~\/\.gemini\/config\/hooks\.json \(Antigravity\), next to your own.* Your instruction files are not changed\./);
     const launcher = path.join(storage, 'bin', 'yamori-mcp.js');
     // The registration stays the stable launcher; it starts `yamori mcp` with the editor tools.
     assert.match(await fs.readFile(launcher, 'utf8'), /'mcp', '--tools', 'editor', '--cache', current\.cache/);
@@ -3553,7 +3573,7 @@ test('Connect registers the server with both CLIs, adds Yamori\'s hooks next to 
     assert.equal(await fs.readFile(path.join(home, '.claude', 'CLAUDE.md'), 'utf8'), '# My rules\n\nBe brief.\n');
     assert.equal(await fs.stat(path.join(home, '.codex', 'AGENTS.md')).then(() => true, () => false), false, 'no instruction file is created');
     assert.equal(values.get('agentsConnected'), true);
-    await stub.exports.connectAgents(context, api, { run, discover, home, platform: 'darwin', disconnect: true });
+    await stub.exports.connectAgents(context, api, { run, discover, discoverAgent: () => undefined, home, platform: 'darwin', disconnect: true });
     assert.ok(runs.some(row => row[0] === 'claude' && row[2] === 'remove') && values.get('agentsConnected') === false);
     assert.deepEqual(JSON.parse(JSON.stringify(JSON.parse(await fs.readFile(path.join(home, '.claude', 'settings.json'), 'utf8')))), mine, 'Disconnect takes the hooks out');
     // The launcher really starts the server from the installed extension.
@@ -5527,7 +5547,7 @@ test('a CLI path set in VS Code reaches Yamori\'s MCP server through the agent\'
     vm.runInNewContext(await fs.readFile(path.join(__dirname, '..', 'src', 'extension.js'), 'utf8'), { module: stub, require: id => id === 'vscode' ? api : srcRequire(id), Buffer, AbortController, setTimeout, clearTimeout, process, __dirname: path.join(__dirname, '..', 'src'), console, URL, URLSearchParams });
     const values = new Map(), context = { globalStorageUri: { fsPath: storageHome(storage) }, extensionUri: { fsPath: path.join(__dirname, '..') }, globalState: { get: k => values.get(k), update: async (k, v) => values.set(k, v) } };
     const run = async (cli, args) => { runs.push([path.basename(cli), ...args]); return ''; };
-    await stub.exports.connectAgents(context, api, { run, discover: async owner => '/usr/local/bin/' + owner, home, platform: 'darwin' });
+    await stub.exports.connectAgents(context, api, { run, discover: async owner => '/usr/local/bin/' + owner, discoverAgent: () => undefined, home, platform: 'darwin' });
     const claudeAdd = runs.find(row => row[0] === 'claude' && row[2] === 'add'), codexAdd = runs.find(row => row[0] === 'codex' && row[2] === 'add');
     assert.ok(claudeAdd.join(' ').includes('-e YAMORI_CLAUDE_PATH=/opt/me/claude'));
     assert.ok(codexAdd.join(' ').includes('--env YAMORI_CLAUDE_PATH=/opt/me/claude'));

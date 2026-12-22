@@ -332,7 +332,7 @@ Changing the AI model or Yamori's prompts does not redo the map by itself.
 
 ## Agents (MCP)
 
-**Yamori: Connect Claude Code, Codex & Cursor** registers Yamori's MCP server with Claude Code, Codex, and with Cursor (`~/.cursor/mcp.json`) when Cursor is installed. Agents are shown fourteen tools, built to replace a search-then-read loop rather than add to it:
+**Yamori: Connect Claude Code, Codex, Grok, Cursor & Antigravity** registers Yamori's MCP server with Claude Code, Codex and Grok, with Cursor (`~/.cursor/mcp.json`) when Cursor is installed, and with Antigravity (`~/.gemini/config/mcp_config.json`, read by its editor and its CLI) when it is installed. Agents are shown fourteen tools, built to replace a search-then-read loop rather than add to it:
 
 | Tool | What it returns | Cost |
 |---|---|---|

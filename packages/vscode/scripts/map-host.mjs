@@ -156,6 +156,7 @@ const { createStages } = coreReq('./src/stages/controller.ts');
 const { saveWalkthrough } = coreReq('./src/stages/walkthrough.ts');
 const { createRegistry } = coreReq('./src/provider/registry.ts');
 const { configuredPath } = coreReq('./src/provider/locate.ts');
+const { findAgentCli } = coreReq('./src/agentwatch/agent-clis.ts');
 
 // --- where the folder's pseudocode, notes and plans are ---
 const vscodeCache = (() => {
@@ -703,7 +704,11 @@ await screen.show(entry).catch((error) => console.error('The map did not open:',
     map: screen,
     ...(watch ? { watch, history: store } : {}),
     indexHistory: process.env.YAMORI_AGENT_INDEX_HISTORY !== '0',
-    cli: (agent) => engine.findCLI(agent, configuredPath(agent).path).catch(() => undefined),
+    // Grok's grok and Antigravity's agy are found where their installers put them.
+    cli: (agent) =>
+      agent === 'grok' || agent === 'antigravity'
+        ? Promise.resolve(findAgentCli(agent))
+        : engine.findCLI(agent, configuredPath(agent).path).catch(() => undefined),
     log: (message) => console.error(message),
   });
   if (watch) {

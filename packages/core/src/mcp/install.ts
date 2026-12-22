@@ -1,5 +1,6 @@
 // biome-ignore-all lint/suspicious/noExplicitAny: the agents' own settings files, whose shape Yamori does not own.
-// Registering Yamori's MCP server with the user's own Claude Code, Codex and Cursor.
+// Registering Yamori's MCP server with the user's own Claude Code, Codex, Grok, Cursor and
+// Antigravity (its editor and CLI share ~/.gemini/config/mcp_config.json).
 // Shared by the extension's "Connect agents" (its launcher in global storage) and
 // `yamori mcp install` (`npx -y yamori mcp`). An existing `yamori` entry is replaced in
 // place, never added twice; what earlier versions wrote is cleaned up, never created.
@@ -7,14 +8,14 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { MCP_SERVER_NAME } from '../shared/constants.ts';
-import { DEFAULT_EVENTS, type HookEvent, withHooks } from './hooks-config.ts';
+import { DEFAULT_EVENTS, type HookAgent, type HookEvent, hookSettings } from './hooks-config.ts';
 
 export interface Launch {
   command: string;
   args: string[];
   env?: Record<string, string>;
 }
-export type Agent = 'claude' | 'codex' | 'cursor';
+export type Agent = 'claude' | 'codex' | 'grok' | 'cursor' | 'antigravity';
 export interface CliStep {
   cli: string;
   add: string[];
@@ -26,7 +27,15 @@ export interface CliStep {
 export interface InstallPlan {
   claude?: CliStep;
   codex?: CliStep;
+  grok?: CliStep;
   cursor: { dir: string; file: string; entry: { command: string; args: string[]; env?: Record<string, string> } };
+  // Antigravity is installed when one of its homes is there; its MCP config and hooks are files.
+  antigravity: {
+    homes: string[];
+    file: string;
+    hooks: string;
+    entry: { command: string; args: string[]; env?: Record<string, string> };
+  };
 }
 
 // What each agent's own CLI is asked to do, or which file is changed: shown (--print)
@@ -36,9 +45,10 @@ export function installPlan(
   {
     claude,
     codex,
+    grok,
     home = os.homedir(),
     scope = 'user',
-  }: { claude?: string; codex?: string; home?: string; scope?: 'user' | 'project' } = {},
+  }: { claude?: string; codex?: string; grok?: string; home?: string; scope?: 'user' | 'project' } = {},
 ): InstallPlan {
   const pairs = Object.entries(launch.env ?? {}).map(([key, value]) => `${key}=${value}`);
   return {
@@ -86,9 +96,39 @@ export function installPlan(
           },
         }
       : {}),
+    ...(grok
+      ? {
+          grok: {
+            cli: grok,
+            // Its options go before the server's name; the command after --.
+            add: [
+              'mcp',
+              'add',
+              ...pairs.flatMap((pair) => ['-e', pair]),
+              MCP_SERVER_NAME,
+              '--',
+              launch.command,
+              ...launch.args,
+            ],
+            remove: ['mcp', 'remove', MCP_SERVER_NAME],
+            hooks: path.join(home, '.grok', 'hooks', 'yamori.json'),
+            legacy: { instructions: path.join(home, '.grok', 'AGENTS.md') },
+          },
+        }
+      : {}),
     cursor: {
       dir: path.join(home, '.cursor'),
       file: path.join(home, '.cursor', 'mcp.json'),
+      entry: {
+        command: launch.command,
+        args: launch.args,
+        ...(launch.env && Object.keys(launch.env).length ? { env: launch.env } : {}),
+      },
+    },
+    antigravity: {
+      homes: [path.join(home, '.gemini', 'antigravity'), path.join(home, '.gemini', 'antigravity-cli')],
+      file: path.join(home, '.gemini', 'config', 'mcp_config.json'),
+      hooks: path.join(home, '.gemini', 'config', 'hooks.json'),
       entry: {
         command: launch.command,
         args: launch.args,
@@ -137,7 +177,7 @@ export interface HookSpec {
 
 // Writes (or takes out) Yamori's hook entries in an agent's hook file, keeping the
 // user's own. Returns whether the file changed.
-export async function applyHooks(file: string, agent: 'claude' | 'codex', hooks: HookSpec | false): Promise<boolean> {
+export async function applyHooks(file: string, agent: HookAgent, hooks: HookSpec | false): Promise<boolean> {
   const before = await fs.readFile(file, 'utf8').catch(() => undefined);
   let current: any = {};
   if (before !== undefined)
@@ -147,8 +187,8 @@ export async function applyHooks(file: string, agent: 'claude' | 'codex', hooks:
       throw new Error(`${file} is not valid JSON; hooks not changed`);
     }
   const next = hooks
-    ? withHooks(current, agent, hooks.events ?? [...DEFAULT_EVENTS], hooks.command)
-    : withHooks(current, agent, [], '', true);
+    ? hookSettings(agent, current, hooks.events ?? [...DEFAULT_EVENTS], hooks.command)
+    : hookSettings(agent, current, [], '', true);
   const after = `${JSON.stringify(next, null, 2)}\n`;
   if (before === undefined ? !hooks : after === before) return false;
   await fs.mkdir(path.dirname(file), { recursive: true });
@@ -187,10 +227,12 @@ export async function applyInstall(
   for (const [agent, name, step] of [
     ['claude', 'Claude Code', plan.claude],
     ['codex', 'Codex', plan.codex],
+    ['grok', 'Grok', plan.grok],
   ] as const) {
     if (!wanted(agent)) continue;
     if (!step) {
-      results.push(`${name}: not installed`);
+      // Grok is said only when asked for by name: most people connecting have no Grok.
+      if (agent !== 'grok' || only?.includes('grok')) results.push(`${name}: not installed`);
       continue;
     }
     try {
@@ -239,6 +281,51 @@ export async function applyInstall(
     } catch (error) {
       results.push(
         `Cursor: ${String((error as Error)?.message || error)
+          .split('\n')[0]
+          ?.slice(0, 200)}`,
+      );
+    }
+  }
+  if (
+    wanted('antigravity') &&
+    (
+      await Promise.all(
+        plan.antigravity.homes.map((dir) =>
+          fs.stat(dir).then(
+            (stat) => stat.isDirectory(),
+            () => false,
+          ),
+        ),
+      )
+    ).some(Boolean)
+  ) {
+    try {
+      // An empty file (Antigravity makes one) is an empty config.
+      const before = await fs.readFile(plan.antigravity.file, 'utf8').catch(() => undefined);
+      const config = before?.trim() ? JSON.parse(before) : {};
+      const servers = { ...(config.mcpServers || {}) };
+      if (remove) delete servers[MCP_SERVER_NAME];
+      else servers[MCP_SERVER_NAME] = plan.antigravity.entry;
+      const after = `${JSON.stringify({ ...config, mcpServers: servers }, null, 2)}\n`;
+      if (after !== before && !(before === undefined && remove)) {
+        await fs.mkdir(path.dirname(plan.antigravity.file), { recursive: true });
+        await fs.writeFile(plan.antigravity.file, after);
+      }
+      results.push(`Antigravity${remove ? ': disconnected' : ': connected'}`);
+      if (hooks !== undefined || remove)
+        try {
+          const changed = await applyHooks(
+            plan.antigravity.hooks,
+            'antigravity',
+            remove ? false : (hooks as HookSpec | false),
+          );
+          if (changed) results.push(`Antigravity: ${!remove && hooks ? 'hooks added' : 'hooks removed'}`);
+        } catch (error) {
+          results.push(`Antigravity: hooks not changed (${String((error as Error)?.message || error).slice(0, 160)})`);
+        }
+    } catch (error) {
+      results.push(
+        `Antigravity: ${String((error as Error)?.message || error)
           .split('\n')[0]
           ?.slice(0, 200)}`,
       );

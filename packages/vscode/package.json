@@ -88,11 +88,11 @@
       },
       {
         "command": "yamori.connectAgents",
-        "title": "Yamori: Connect Claude Code, Codex & Cursor"
+        "title": "Yamori: Connect Claude Code, Codex, Grok, Cursor & Antigravity"
       },
       {
         "command": "yamori.disconnectAgents",
-        "title": "Yamori: Disconnect Claude Code, Codex & Cursor"
+        "title": "Yamori: Disconnect Claude Code, Codex, Grok, Cursor & Antigravity"
       },
       {
         "command": "yamori.connectClaude",

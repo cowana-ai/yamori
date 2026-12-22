@@ -13,8 +13,70 @@ require('./helpers/user-dir.cjs');
 const { mapped } = require('./helpers/mapped.cjs');
 const { available } = require('../src/stages/db.ts');
 const { matchesIn } = await import('../src/codeindex/annotate.ts');
+const { claudeShaped } = await import('../src/cli/hook.ts');
 const BIN = path.join(import.meta.dirname, '..', 'src', 'bin.ts');
 const skip = !available() && 'node:sqlite is not available in this runtime';
+
+test("Grok's and Antigravity's hook input reads as Claude Code's: tool names and input fields", () => {
+  assert.deepEqual(
+    claudeShaped({
+      hook_event_name: 'PostToolUse',
+      tool_name: 'grep',
+      tool_input: { pattern: 'x', path: 'src', '-i': true },
+    }),
+    {
+      from: 'grok',
+      input: {
+        hook_event_name: 'PostToolUse',
+        tool_name: 'Grep',
+        tool_input: { pattern: 'x', path: 'src', '-i': true },
+      },
+    },
+  );
+  assert.deepEqual(
+    claudeShaped({ tool_name: 'search_replace', tool_input: { file_path: 'a.py' } }).input.tool_name,
+    'Edit',
+  );
+  const ag = claudeShaped({
+    hookEventName: 'PostToolUse',
+    conversationId: 'c',
+    cwd: '/r',
+    toolCall: { id: 'i', name: 'view_file', args: { AbsolutePath: '/r/a.py', StartLine: 3, EndLine: 7 } },
+  });
+  assert.deepEqual(ag, {
+    from: 'antigravity',
+    input: {
+      hook_event_name: 'PostToolUse',
+      session_id: 'c',
+      tool_use_id: 'i',
+      cwd: '/r',
+      tool_name: 'Read',
+      tool_input: { file_path: '/r/a.py', offset: 3, limit: 5 },
+    },
+  });
+  // A literal query is searched as written.
+  assert.equal(
+    claudeShaped({
+      hookEventName: 'PostToolUse',
+      conversationId: 'c',
+      toolCall: { id: 'i', name: 'grep_search', args: { Query: 'a.b(', IsRegex: false } },
+    }).input.tool_input.pattern,
+    'a\\.b\\(',
+  );
+  assert.equal(
+    claudeShaped({
+      hookEventName: 'PostToolUse',
+      conversationId: 'c',
+      toolCall: { id: 'i', name: 'run_command', args: { CommandLine: 'rg x' } },
+    }).input.tool_input.command,
+    'rg x',
+  );
+  // Claude Code's own input stays as it is.
+  assert.deepEqual(claudeShaped({ tool_name: 'Read', tool_input: { file_path: 'a' } }), {
+    from: 'claude',
+    input: { tool_name: 'Read', tool_input: { file_path: 'a' } },
+  });
+});
 
 test('grep output becomes file and line matches, relative to the project', () => {
   const root = '/repo';
@@ -104,6 +166,92 @@ test('yamori hook says, after a grep, the functions it hit, and after a read, th
     const broken = spawnSync(process.execPath, [BIN, 'hook'], { input: 'not json', encoding: 'utf8' });
     assert.equal(broken.status, 0);
     assert.equal(broken.stdout, '');
+  } finally {
+    ctx.cleanup();
+  }
+});
+
+test("Grok and Antigravity: their tool calls answered as Claude Code's; Grok's once per call, Antigravity's before its next model call", {
+  skip,
+}, async () => {
+  const ctx = await mapped();
+  const run = (input: Record<string, unknown>) => {
+    const out = spawnSync(process.execPath, [BIN, 'hook'], {
+      input: JSON.stringify(input),
+      encoding: 'utf8',
+      env: { ...process.env, YAMORI_HOME: ctx.home, HOME: ctx.home },
+      cwd: ctx.root,
+    });
+    assert.equal(out.status, 0, out.stderr);
+    return out.stdout.trim() ? JSON.parse(out.stdout) : undefined;
+  };
+  try {
+    // Grok: Claude's fields with its own tool names (read_file, target_file).
+    const read = run({
+      hook_event_name: 'PostToolUse',
+      session_id: 'g1',
+      tool_use_id: 'call-1',
+      cwd: ctx.root,
+      tool_name: 'read_file',
+      tool_input: { target_file: path.join(ctx.root, 'agent', 'actor.py'), offset: 4, limit: 2 },
+      tool_response: { type: 'FileContent' },
+    });
+    assert.match(
+      read.hookSpecificOutput.additionalContext,
+      /agent\/actor\.py:4-5 act · called from main\.py:\d+ \(run_agent\)/,
+    );
+    // The same call again (Grok also reads Claude Code's hooks): answered once.
+    const twice = run({
+      hook_event_name: 'PostToolUse',
+      session_id: 'g1',
+      tool_use_id: 'call-1',
+      cwd: ctx.root,
+      tool_name: 'read_file',
+      tool_input: { target_file: path.join(ctx.root, 'agent', 'actor.py'), offset: 4, limit: 2 },
+    });
+    assert.equal(twice, undefined);
+    // Its shell, with the command's output.
+    const grep = run({
+      hook_event_name: 'PostToolUse',
+      session_id: 'g2',
+      tool_use_id: 'call-2',
+      cwd: ctx.root,
+      tool_name: 'run_terminal_command',
+      tool_input: { command: "rg -n 'def act' agent/actor.py" },
+      tool_response: { type: 'Terminal', output: '4:def act(steps):', exit_code: 0 },
+    });
+    assert.match(grep.hookSpecificOutput.additionalContext, /agent\/actor\.py:\d+-\d+ act \(function\)/);
+
+    // Antigravity: its own payload, no tool output. After the tool: {} and the answer is kept…
+    const after = run({
+      hookEventName: 'PostToolUse',
+      conversationId: 'ag1',
+      cwd: ctx.root,
+      workspacePaths: [ctx.root],
+      toolCall: { id: 't1', name: 'grep_search', args: { Query: 'def act', SearchPath: ctx.root, IsRegex: false } },
+      stepIdx: 3,
+    });
+    assert.deepEqual(after, {});
+    // …and handed over before the next model call, once.
+    const before = run({ hookEventName: 'PreInvocation', conversationId: 'ag1', cwd: ctx.root, invocationNum: 1 });
+    const message = before.injectSteps[0].systemMessage.systemMessage;
+    assert.match(message, /^Yamori \(the project map\), on the code your last tool calls searched or read:/);
+    assert.match(message, /agent\/actor\.py:\d+-\d+ act \(function\)/);
+    assert.deepEqual(
+      run({ hookEventName: 'PreInvocation', conversationId: 'ag1', cwd: ctx.root, invocationNum: 2 }),
+      {},
+    );
+    // A tool Yamori does not answer, and another event: {} too.
+    assert.deepEqual(
+      run({
+        hookEventName: 'PostToolUse',
+        conversationId: 'ag2',
+        cwd: ctx.root,
+        toolCall: { id: 't2', name: 'search_web', args: { query: 'x' } },
+      }),
+      {},
+    );
+    assert.deepEqual(run({ hookEventName: 'Stop', conversationId: 'ag2', cwd: ctx.root }), {});
   } finally {
     ctx.cleanup();
   }

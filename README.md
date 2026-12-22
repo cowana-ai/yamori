@@ -99,7 +99,7 @@ directly through seven MCP tools (`find`, `explain_file`, `list_stages`,
 
 ## What's new since 0.28
 
-- **Hooks come with connecting.** **Connect Claude Code, Codex & Cursor** and
+- **Hooks come with connecting.** **Connect Claude Code, Codex, Grok, Cursor & Antigravity** and
   `yamori mcp install` add the search and read hooks above. `--no-hooks` or the
   `yamori.agentHooks` setting registers the server only.
 - **A code index for agents.** `find` searches every function in the project from
@@ -134,16 +134,18 @@ Or search for **Yamori** (`cowana-ai.yamori`) in Extensions. Open a source file
 and click the gecko in the editor toolbar, or **Yamori** in the status bar. If
 asked, **Set up Yamori** helps you choose and sign in to a provider.
 
-**Claude Code, Codex and Cursor agents**
+**Claude Code, Codex, Grok, Cursor and Antigravity agents**
 
-From the editor, run **Yamori: Connect Claude Code, Codex & Cursor**. From a
+From the editor, run **Yamori: Connect Claude Code, Codex, Grok, Cursor & Antigravity**. From a
 terminal, with Node.js 22.13 or later:
 
 ```sh
 npm install -g yamori
 yamori mcp install claude    # Claude Code
 yamori mcp install codex     # Codex
+yamori mcp install grok      # Grok
 yamori mcp install cursor    # Cursor (server only, no hooks)
+yamori mcp install antigravity  # Antigravity, its editor and CLI
 ```
 
 Start a new agent session after connecting. `--print` shows what would change,

@@ -659,7 +659,10 @@ async function activate(context) {
   // Send on a problem: Claude Code's live session in Yamori's terminal, typed in and sent.
   const liveAgent = { id: entry => agentSessions.liveId(entry), type: async (entry, text) => !!(await agentSessions.open(entry, { prefill: text, submit: true, preserveFocus: true, quiet: true }).catch(() => undefined)) };
   agentWatch = createAgentWatch(context, vscode, { stageScreen, stageSupport: projectMap.stageSupport, log: message => host.logger?.info?.(message, undefined),
-    findAgentCLI: agent => findCLI(agent, cliPathFor(vscode, agent)).catch(() => undefined), liveAgent });
+    // Grok's grok and Antigravity's agy are found where their installers put them (core agentwatch/agent-clis.ts).
+    findAgentCLI: agent => agent === 'grok' || agent === 'antigravity'
+      ? Promise.resolve(require('yamori/internal/agentwatch/agent-clis').findAgentCli(agent))
+      : findCLI(agent, cliPathFor(vscode, agent)).catch(() => undefined), liveAgent });
   projectMap.setStages(stageScreen);
   projectMap.setAgentSessions(agentSessions);
   command('yamori.agentSession', async () => agentSessions.open(await stageEntry()));
