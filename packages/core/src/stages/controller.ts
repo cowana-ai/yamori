@@ -41,13 +41,14 @@ import { Connections } from './connections.ts';
 import { computeWiring, newWiringMemo, WIRING_VERSION, wiringKey, type Wiring } from './wiring.ts';
 import { savedWiring } from './wiring-facts.ts';
 import { aiCallCard, mlModelCard } from './ai-cards.ts';
+import { runOf } from './ai-run.ts';
 import { aiId, aiIndex } from './ai-index.ts';
 import { aiSummary, cachedSummary } from './ai-summaries.ts';
 import { answerMeaning } from './answer.ts';
 import { logicFor, logicIndex, logicTools } from './logic-index.ts';
 import { processFor } from './process.ts';
 import { cachedStory as cachedProcessStory, processStory } from './process-story.ts';
-import { flowAlong, flowFor } from './flow.ts';
+import { flowAlong, flowFor, mapContext } from './flow.ts';
 import { cachedStory, matchProcesses, pathStory, type Process, projectProcesses, savedProcesses } from './processes.ts';
 import { cachedWalkthrough, parseWalkthrough, validateQuickWalkthrough, walkthroughSchema, walkthroughTask } from './walkthrough.ts';
 import { partialPlain, plainPseudocode } from './plain-pseudocode.ts';
@@ -938,6 +939,16 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
           // in the same database), newest first.
           const past = card ? (() => { try { return sessionsForFiles(db.db, promptFilesOf(wiring?.lineage?.[id]), { limit: 3 }); } catch { return []; } })() : [];
           reply({ id, rev: db.rev(), ...(card ? { card: { ...card, ...(summary ? { summary } : {}), ...(past.length ? { pastSessions: past } : {}) } } : { missing: true }) });
+          return;
+        }
+        // The run around one AI call (ai-run.ts, no model): what starts it, the steps down to it, what
+        // its caller runs before it, it, and what runs after, each a box of the map in run order. Its own
+        // request so the card opens at once: the run needs every call, which a fresh read of the code keeps.
+        case 'aiRun': {
+          const id = String(value.id || '');
+          const wiring = await wiringFor(item, db, graph, { facts: true });
+          const run = wiring ? runOf({ wiring, map: mapContext(db, wiring), id }) : undefined;
+          reply({ id, rev: db.rev(), ...(run ? { run } : {}) });
           return;
         }
         // A short summary of what a call is told, by the cheap model (ai-summaries.ts): asked

@@ -112,6 +112,12 @@ Yamori finds every place the code asks an AI model and every machine-learning mo
 Click a row for its card. The map moves to its stage.
 
 **An AI call's card**:
+- **How it runs.** The steps around the call, in the order they run, read from the calls with no AI:
+  - what starts it (a command, a tool or a route), and the steps from there down to the call;
+  - what the step that runs it does just before it, marked **makes part of its input** when its result goes into what the call is told;
+  - the call itself, then what runs after it on the way back up, and the AI calls that take its answer.
+
+  Only the call's own part counts: a helper borrowed from another part, or a function with no box, is left out. Each step opens its box on the map. While the card is open, the map numbers the same steps on their boxes in run order, wherever you are: on the parts, on a part's stages, or on a stage's steps. A step folded into another box is numbered on the box that holds it. The call's box is ringed, a line joins each box to the next (dashed where steps of other boxes run in between), and the other boxes step back. **Show the run on the map** opens the level that holds every step and fits them beside the card.
 - **In short.** Three to six points, written by your AI CLI's quick model, on what the call is told to do and the rules it is given. Each point has marks that open the lines it comes from.
   - The model gets the instructions with numbered lines, and a point that cites a line not in them is dropped.
   - The summary is asked when the card opens, in a trusted folder only. It is kept in `~/.yamori/ai-calls`, outside the repo, by the text of the instructions, so it is asked again only when they change.

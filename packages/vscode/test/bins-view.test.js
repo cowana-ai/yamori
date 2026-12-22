@@ -3072,6 +3072,71 @@ test('Logic everywhere: stages and steps say AI, ML and rules; a step\'s lines m
   } finally { ctx.done(); }
 });
 
+test('an AI call\'s run on the map: its boxes numbered in the order they run, the call ringed, the way drawn, the rest stepped back; the card lists each step and takes you to it; Show the run opens the level that holds it all', async () => {
+  const ctx = await deepMap();
+  const panel = () => ctx.root.querySelector('#bn-ai-panel');
+  const last = type => ctx.posts.filter(post => post.type === type).at(-1);
+  const pick = (action, where, extra = () => true) => where.querySelectorAll('button').find(node => node.dataset.bins === action && extra(node));
+  const svgs = cls => ['g', 'path'].flatMap(tag => ctx.root.querySelectorAll(tag)).filter(node => String(node.getAttribute?.('class') || '').split(/\s+/).includes(cls));
+  const tags = () => svgs('bn-run-n').map(text);
+  try {
+    await until(() => ctx.posts.some(post => post.type === 'map/logic') && ctx.posts.some(post => post.type === 'map/models'));
+    ctx.view.receive({ type: 'map/models', req: last('map/models').req, rev: 1, saved: [], ml: [],
+      ai: [{ id: 'a1', part: 'j0', partName: 'Job 0', stage: 'j0s1', stageName: 'Stage 1', file: 'model.py', line: 14, symbol: 'fn1_1', output: 'text', models: [], prompts: [], pieces: 0, saved: [] }] });
+    const counts = { ai: 1, ml: 0, rules: 0, models: [], aiIds: ['a1'] };
+    ctx.view.receive({ type: 'map/logic', req: last('map/logic').req, rev: 1, parts: { j0: counts }, stages: { 'j0/j0s1': counts }, steps: { 'model.py#fn1_1': { ...counts, own: { ai: 1, ml: 0, rules: 0 } } }, total: counts });
+    // A stage's AI mark lists its calls; a call opens its card and its stage, and asks for the run beside it.
+    await until(() => pick('aiFor', ctx.binOf('stage:j0s1')));
+    ctx.click(pick('aiFor', ctx.binOf('stage:j0s1')));
+    await until(() => pick('aiGo', panel()));
+    ctx.click(pick('aiGo', panel()));
+    await until(() => ctx.probe().path.join() === 'job:j0,stage:j0s1');
+    const card = last('map/aiCall'), asked = last('map/aiRun');
+    assert.deepEqual([card.id, asked.id], ['a1', 'a1']);
+    ctx.view.receive({ type: 'map/aiCall', req: card.req, id: 'a1', rev: 1, card: { id: 'a1', part: 'j0', partName: 'Job 0', stage: 'j0s1', stageName: 'Stage 1', file: 'model.py', line: 14, symbol: 'fn1_1',
+      does: 'Asks a model for the plan', output: 'text', models: [], prompts: [], pieces: 0, saved: [], callers: [], from: [], pieceList: [], inputs: [], savedPatterns: [], lastPrompts: [] } });
+    assert.match(text(panel()), /Finding how it runs…/);
+    // What starts it (stage 0), the step that runs it and an inner step folded into it (stage 1), the call,
+    // then a step of stage 2 and one more of stage 1.
+    const stop = (role, stage, file, symbol, extra = {}) => ({ role, part: 'j0', partName: 'Job 0', stage, stageName: 'Stage ' + stage.slice(-1), file, symbol, line: 1, ref: file + '#' + symbol, what: 'Does ' + symbol, ...extra });
+    ctx.view.receive({ type: 'map/aiRun', req: asked.req, id: 'a1', rev: 1, run: { stops: [
+      stop('way', 'j0s0', 'model.py', 'fn0_1', { entry: { kind: 'command', name: 'make' } }), stop('way', 'j0s1', 'train.py', 'fn1_0'),
+      stop('before', 'j0s1', 'train.py', 'inner1_0_0', { feeds: true }), stop('call', 'j0s1', 'model.py', 'fn1_1'),
+      stop('after', 'j0s2', 'model.py', 'fn2_1'), stop('after', 'j0s1', 'train.py', 'fn1_2', { ai: true })], also: [{ kind: 'tool', name: 'make' }] } });
+    await until(() => tags().length);
+    // On the stage: each box with its numbers (an inner step on the box that holds it), the call's box ringed.
+    assert.deepEqual(tags(), ['2, 3', '4', '6']);
+    assert.ok(ctx.binOf('step:model.py#fn1_1').className.includes('bn-run-call'));
+    assert.ok(ctx.binOf('step:train.py#fn1_0').className.includes('bn-on-run'));
+    assert.ok(ctx.binOf('step:model.py#fn1_3').className.includes('bn-off-run'), 'the rest step back');
+    // The way from box to box: dashed where a step of another stage runs between (5 is in stage 2).
+    assert.deepEqual(svgs('bn-run-line').map(line => line.getAttribute('class').includes('gap')), [false, true]);
+    // The card lists every step in run order, what starts it first, the call marked.
+    const rows = panel().querySelectorAll('.bn-run-stop');
+    assert.equal(rows.length, 6);
+    assert.match(text(panel()), /How it runs · 6 steps/);
+    assert.match(text(rows[0]), /^1Starts it · command makeDoes fn0_1Stage 0$/);
+    assert.match(text(rows[2]), /Just before.*Stage 1 · makes part of its input/);
+    assert.ok(rows[3].className.includes('role-call'));
+    assert.match(text(rows[3]), /The AI callAsks a model for the plan/);
+    assert.match(text(rows[5]), /asks AI too/);
+    assert.match(text(panel()), /Also started by tool make/);
+    // Show the run: its steps sit in three stages, so the part, each stage numbered.
+    ctx.click(pick('runShow', panel()));
+    await until(() => ctx.probe().path.join() === 'job:j0' && tags().length === 3);
+    assert.deepEqual(tags(), ['1', '2–4, 6', '5']);
+    assert.ok(ctx.binOf('stage:j0s1').className.includes('bn-run-call'));
+    // A step of the list takes you to its box.
+    ctx.click(pick('runStop', panel(), button => button.dataset.ref === 'model.py#fn2_1'));
+    await until(() => ctx.probe().path.join() === 'job:j0,stage:j0s2');
+    assert.deepEqual(tags(), ['5']);
+    // Closing the card takes the run off the map.
+    ctx.click(pick('aiClose', panel()));
+    await until(() => !tags().length);
+    assert.ok(!ctx.bins().some(node => /bn-(on|off)-run/.test(node.className)));
+  } finally { ctx.done(); }
+});
+
 test('How it works: from a step, a step\'s AI mark, a search or an AI card, one picture of the process: what starts it, the files it uses, decisions as forks, each AI call with its prompts as pages, and what it leaves; Back walks the way you came', async () => {
   const ctx = await deepMap();
   const sheet = () => ctx.root.querySelector('.bn-sheet');

@@ -908,6 +908,42 @@ body.vscode-high-contrast:has(#stages-view.st-bins-on), body.vscode-high-contras
 .st-bins .bn-bin.bn-on-path { box-shadow: 0 0 0 2px var(--bn-link); }
 .st-bins .bn-path-n { position: absolute; top: 6px; right: 6px; min-width: 20px; height: 20px; padding: 0 6px; box-sizing: border-box; border-radius: 10px; display: grid; place-items: center; background: var(--bn-link); color: var(--bn-surface); font: 600 11px/1 var(--bn-mono); pointer-events: none; }
 @media (prefers-reduced-motion: no-preference) { .st-bins .bn-bin.bn-off-path { transition: opacity .2s; } }
+/* The run around an open AI call: its boxes numbered in the order they run, the call's box ringed,
+   the way drawn from box to box; the other boxes step back. */
+.st-bins .bn-bin.bn-off-run { opacity: .28; }
+/* An outline, not a shadow: boxes of every kind set their own shadows. */
+.st-bins .bn-bin.bn-on-run { outline: 1.5px solid color-mix(in oklch, var(--bn-link) 70%, transparent); outline-offset: 2px; }
+.st-bins .bn-bin.bn-run-call { outline: 2.5px solid var(--bn-link); outline-offset: 3px; filter: drop-shadow(0 0 12px color-mix(in oklch, var(--bn-link) 45%, transparent)); }
+.st-bins .bn-links.bn-run-layer { color: var(--bn-link); }
+.st-bins .bn-run-line { fill: none; stroke: currentColor; stroke-width: 2; }
+.st-bins .bn-run-line.gap { stroke-dasharray: 5 5; opacity: .65; }
+.st-bins .bn-run-n rect { fill: var(--bn-surface); stroke: currentColor; stroke-width: 1.5; }
+.st-bins .bn-run-n text { fill: currentColor; font: 600 11px var(--bn-mono); }
+.st-bins .bn-run-n.call rect { fill: currentColor; }
+.st-bins .bn-run-n.call text { fill: var(--bn-surface); }
+@media (prefers-reduced-motion: no-preference) {
+  .st-bins .bn-bin.bn-off-run { transition: opacity .2s; }
+  .st-bins .bn-run-line.fresh:not(.gap) { stroke-dasharray: 1; stroke-dashoffset: 1; animation: bn-run-draw .7s ease-out forwards; }
+  .st-bins :is(.bn-run-line.gap, .bn-run-n).fresh { animation: bn-run-fade .4s ease-out both; }
+}
+@keyframes bn-run-draw { to { stroke-dashoffset: 0; } }
+@keyframes bn-run-fade { from { opacity: 0; } }
+/* The card's list of the run: a line of numbered steps, the AI call marked. */
+.st-bins .bn-run-list { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 2px; position: relative; }
+.st-bins .bn-run-list::before { content: ''; position: absolute; left: 10px; top: 10px; bottom: 10px; width: 2px; background: color-mix(in oklch, var(--bn-link) 35%, transparent); }
+.st-bins .bn-run-stop { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 8px; align-items: start; position: relative; }
+.st-bins .bn-run-dot { width: 22px; height: 22px; border-radius: 11px; display: grid; place-items: center; box-sizing: border-box; background: var(--bn-surface); border: 1.5px solid var(--bn-link); color: var(--bn-link); font: 600 11px/1 var(--bn-mono); margin-top: 3px; }
+.st-bins .bn-run-stop.role-call .bn-run-dot { background: var(--bn-link); color: var(--bn-surface); }
+.st-bins .bn-run-go { display: grid; gap: 1px; padding: 3px 6px 5px; margin: 0; border: 0; border-radius: 6px; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; min-width: 0; }
+.st-bins .bn-run-go:hover { background: var(--bn-hover, color-mix(in oklch, var(--bn-link) 10%, transparent)); }
+.st-bins .bn-run-go:focus-visible { outline: 2px solid var(--bn-focus); outline-offset: 1px; }
+.st-bins .bn-run-role { font-size: 11px; color: var(--bn-muted); letter-spacing: .02em; }
+.st-bins .bn-run-what { font-size: 13px; line-height: 1.35; color: var(--bn-ink); overflow-wrap: anywhere; }
+.st-bins .bn-run-where { font-size: 11.5px; color: var(--bn-muted); }
+.st-bins .bn-run-stop.role-call .bn-run-go { background: color-mix(in oklch, var(--bn-link) 12%, transparent); }
+.st-bins .bn-run-stop.role-call .bn-run-role { color: var(--bn-link); font-weight: 600; }
+.st-bins .bn-run-hint { color: var(--bn-muted); font-weight: 400; letter-spacing: 0; text-transform: none; }
+.st-bins .bn-run-also { margin-top: 6px; font-size: 12px; }
 .st-bins .bn-asset-head { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px; margin: 0 0 8px; padding: 0 0 10px; border-bottom: 1px solid var(--bn-hair); }
 /* The title keeps room to read; the buttons go under it when the panel is narrow. */
 .st-bins .bn-asset-title { flex: 1 1 240px; min-width: min(240px, 100%); }
@@ -4209,6 +4245,51 @@ function createBinsView(env) {
   const topMarker = svgNode('marker', { id: 'bn-arrow-top', viewBox: '0 0 8 8', refX: 7, refY: 4, markerWidth: 7, markerHeight: 7, orient: 'auto' });
   topMarker.append(svgNode('path', { d: 'M0 0 L8 4 L0 8 z', fill: 'currentColor' }));
   const topDefs = svgNode('defs'); topDefs.append(topMarker);
+  // The run around an open AI call: its way from box to box, over the bins (every level).
+  // Lines under the boxes (never over a box's words), numbers over them.
+  const runLayer = svgNode('svg', { class: 'bn-links bn-run-layer', 'aria-hidden': 'true', width: 1, height: 1 });
+  const runTags = svgNode('svg', { class: 'bn-links bn-run-layer bn-run-tags', 'aria-hidden': 'true', width: 1, height: 1 });
+  const runMarker = svgNode('marker', { id: 'bn-arrow-run', viewBox: '0 0 8 8', refX: 7, refY: 4, markerWidth: 6, markerHeight: 6, orient: 'auto' });
+  runMarker.append(svgNode('path', { d: 'M0 0 L8 4 L0 8 z', fill: 'currentColor' }));
+  const runDefs = svgNode('defs'); runDefs.append(runMarker);
+  // A box straight above the one before: up from its top edge to the other's bottom, not round the side.
+  function runCurve(a, b) {
+    const over = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x) > Math.min(a.w, b.w) * 0.3;
+    if (!over || b.y + b.h > a.y) return curve(a, b);
+    const x1 = a.x + a.w / 2, y1 = a.y, x2 = b.x + b.w / 2, y2 = b.y + b.h, mid = (y1 + y2) / 2;
+    return 'M' + x1 + ',' + y1 + ' C' + x1 + ',' + mid + ' ' + x2 + ',' + mid + ' ' + x2 + ',' + y2;
+  }
+  // One line per step to the next box (each pair once), dashed where steps of other boxes run between;
+  // each box's numbers on its top-left corner. Drawn in once per run and level, then only moved.
+  let runDrawn = '';
+  function drawRun({ way, boxes, key }) {
+    runLayer.replaceChildren(runDefs);
+    runTags.replaceChildren();
+    if (!boxes.length) { runLayer.remove?.(); runTags.remove?.(); runDrawn = ''; return; }
+    if (binList.parentNode === world) { if (runLayer.nextSibling !== binList) world.insertBefore(runLayer, binList); }
+    else if (runLayer.parentNode !== world) world.append(runLayer);
+    if (runTags.parentNode !== world || world.lastChild !== runTags) world.append(runTags);
+    const fresh = key !== runDrawn ? ' fresh' : '';
+    runDrawn = key;
+    const drawn = new Set();
+    for (let index = 0; index + 1 < way.length; index++) {
+      const a = way[index], b = way[index + 1], pair = a.bin + '>' + b.bin;
+      if (drawn.has(pair)) continue;
+      drawn.add(pair);
+      const gap = b.first - a.last > 1;
+      runLayer.append(svgNode('path', { class: 'bn-run-line' + (gap ? ' gap' : '') + fresh, d: runCurve(a.rect, b.rect), 'marker-end': 'url(#bn-arrow-run)', ...(gap ? {} : { pathLength: 1 }) }));
+    }
+    for (const box of boxes) {
+      // Just above the box's corner, clear of its title.
+      const width = 12 + box.label.length * 6.6, x = box.rect.x - 6, y = box.rect.y - 17;
+      const tag = svgNode('g', { class: 'bn-run-n' + (box.call ? ' call' : '') + fresh });
+      tag.append(svgNode('rect', { x, y, width, height: 20, rx: 10 }));
+      const text = svgNode('text', { x: x + width / 2, y: y + 14, 'text-anchor': 'middle' });
+      text.textContent = box.label;
+      tag.append(text);
+      runTags.append(tag);
+    }
+  }
   const links = () => { const node = ui.path.at(-1); return !node ? !!data.parts?.wired?.length : node.kind === 'job' || node.kind === 'stage' || node.kind === 'step' || node.kind === 'part' || (node.kind === 'group' && node.level !== 'system'); };
   function curve(a, b) {
     const right = b.x >= a.x + a.w * 0.4, below = b.y >= a.y + a.h * 0.45;
@@ -4224,6 +4305,7 @@ function createBinsView(env) {
     linkLayer.replaceChildren(defs);
     markFlow();
     markAi();
+    drawRun(markRun());
     if (ui.path.length && !wireCard.hidden) wireCard.hidden = true;
     if (!links() || !ui.frame) return;
     if (!ui.path.length) { drawWired(); return; }
@@ -4889,6 +4971,40 @@ function createBinsView(env) {
   }
   // A method from the class row: its step's file, wherever its stage is.
   // Another stage of this part, with one of its steps lit.
+  // The open AI call's run: its stage, with every box of the run in view.
+  async function showRun() {
+    const run = ui.ai.card?.run, call = run?.stops?.find(stop => stop.role === 'call');
+    if (!call) return;
+    // The deepest level that shows every step: the call's stage, its part's stages, or all the parts.
+    const parts = new Set(run.stops.map(stop => stop.part)), stages = new Set(run.stops.map(stop => stop.part + '|' + stop.stage));
+    await goPath(parts.size > 1 ? [] : stages.size > 1 ? ['job:' + call.part] : ['job:' + call.part, 'stage:' + call.stage]);
+    drawLinks();
+    fitRun(run);
+    announce('The run of ' + call.symbol + ': ' + run.stops.length + ' steps, numbered on the map');
+  }
+  // The part of the canvas the AI panel covers (it may lie over the map's right edge), kept free.
+  function panelCover() {
+    const edge = canvas.el.getBoundingClientRect?.(), side = !aiPanel.hidden ? aiPanel.getBoundingClientRect?.() : undefined;
+    return edge && side?.width ? Math.max(0, edge.right - side.left) : 0;
+  }
+  function fitRun(run) {
+    const rects = run.stops.map(stop => binsAi.runTarget(stop)?.rect).filter(Boolean);
+    if (!rects.length) return;
+    const x = Math.min(...rects.map(r => r.x)), y = Math.min(...rects.map(r => r.y));
+    const box = { x, y, w: Math.max(...rects.map(r => r.x + r.w)) - x, h: Math.max(...rects.map(r => r.y + r.h)) - y };
+    canvas.fit(box, { animate: !reducedMotion(), maxK: Math.max(0.6, canvas.view.k), minK: 0.4, padding: 40, right: panelCover() });
+  }
+  // One step of the run: its stage, the step lit; the run stays numbered.
+  async function showRunStop(part, stage, ref) {
+    if (!part || !stage) return;
+    const level = ui.path.at(-1);
+    if (!(level?.kind === 'stage' && level.part === part && level.stage === stage)) await goPath(['job:' + part, 'stage:' + stage]);
+    const target = ref && binsAi.runTarget({ part, stage, ref });
+    if (!target) return;
+    canvas.reveal(target.rect, { margin: 24, right: panelCover() });
+    flash([target.item.key], 'Here');
+    ui.nodes.get(target.item.key)?.classList.add('flash');
+  }
   async function showStepIn(part, stage, key) {
     const job = ui.path.find(node => node.kind === 'job'), stageItem = stagesOf(part).find(item => item.stage === stage);
     if (!job || !stageItem) return;
@@ -5861,6 +5977,8 @@ function createBinsView(env) {
       else if (what === 'processKey') { const state = ui.ai.process, id = state?.result?.process && idOfKey(state.result.process.steps, '', target.dataset.key); if (id) { state.open.add(id); showProcessStep(id); } }
       else if (what === 'flowClose') closeFlow(true);
       else if (what === 'flowGo') void goPath(JSON.parse(target.dataset.path || '[]'));
+      else if (what === 'runShow') void showRun();
+      else if (what === 'runStop') void showRunStop(target.dataset.part, target.dataset.stage, target.dataset.ref);
       else if (what === 'flowAlt') { if (ui.flow) { ui.flow.req = ++seq; ui.flow.focus = { part: target.dataset.part, stage: target.dataset.stage }; ui.flow.storyReq = undefined; ui.flow.storyStatus = undefined; send('map/flow', { req: ui.flow.req, q: ui.flow.flow.q, focusPart: target.dataset.part, focusStage: target.dataset.stage }); drawFlow(); } }
       else if (what === 'assetClose') closeAsset(true);
       else if (what === 'aiPanel') openAi();
@@ -6369,11 +6487,11 @@ function createBinsView(env) {
   const binsAi = createBinsAi({
     aiPanel, announce, assetPanel, canvas, currentBins, data, dockBranch, draw, drawLinks, fileCard,
     fileRows, GRID, h, hasSheet, HEAD, icon, isClass, jumpButton, kidsOf, levelOf, nextSeq, partOf,
-    plural, search, send, sharedOf, stagesOf, ui, world, processPart: () => binsProcess
+    plural, search, send, sharedOf, stagesOf, targetBin, ui, world, processPart: () => binsProcess
   });
   const {
     aiBadge, aiHits, aiKeep, askLogic, askModels, closeAi, closeAiCard, closeAsset, closeFile,
-    drawAi, drawAiList, drawAsset, drawFileCard, layoutKids, linReads, logicForReqs, markAi, openAi,
+    drawAi, drawAiList, drawAsset, drawFileCard, layoutKids, linReads, logicForReqs, markAi, markRun, openAi,
     openAiCard, openAiFor, openAsset, openProse, placeFileCard, readableHeight, richH, ROLE_LABEL,
     RULE_SEARCH, slotted, syncAiSearch, toggleFileCard, wantLogicFor
   } = binsAi;
@@ -6535,6 +6653,12 @@ function createBinsView(env) {
           ui.ai.card.summaryStatus = 'asking';
           send('map/aiSummary', { req: ui.ai.card.summaryReq, id: message.card.id });
         }
+        drawAi();
+        return;
+      }
+      if (kind === 'aiRun') {
+        if (!ui.ai.card || message.req !== ui.ai.card.runReq) return;
+        ui.ai.card.run = message.run || null;
         drawAi();
         return;
       }
