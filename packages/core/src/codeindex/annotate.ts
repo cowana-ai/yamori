@@ -47,17 +47,24 @@ export function matchesIn(
     const rel = path.relative(root, absolute);
     return rel && !rel.startsWith('..') && !path.isAbsolute(rel) ? rel.split(path.sep).join('/') : undefined;
   };
-  for (const line of String(text || '').split('\n')) {
+  // rg's grouped output (its default when not printing to a terminal): a file's name on its own
+  // line, then its matches as N:text. Windows line ends are read as plain ones.
+  let heading: string | undefined;
+  for (const raw of String(text || '').split('\n')) {
+    const line = raw.replace(/\r$/, '');
     let file: string | undefined;
     let number: number | undefined;
     const full = /^((?:[A-Za-z]:)?[^:\s][^:]*?\.[A-Za-z0-9]{1,8}):(\d+)[:-]/.exec(line);
     if (full) {
       file = relative(full[1] as string);
       number = Number(full[2]);
-    } else if (defaultFile) {
+    } else if (/^(?:[A-Za-z]:)?[^:\s][^:]*\.[A-Za-z0-9]{1,8}$/.test(line.trim())) {
+      heading = line.trim();
+      continue;
+    } else if (heading ?? defaultFile) {
       const bare = /^(\d+)[:-]/.exec(line);
       if (bare) {
-        file = relative(defaultFile);
+        file = relative((heading ?? defaultFile) as string);
         number = Number(bare[1]);
       }
     }

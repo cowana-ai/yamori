@@ -2,9 +2,10 @@
 // `yamori hook`: Yamori inside the agent's own loop, for Claude Code, Codex, Grok and
 // Antigravity hooks. Claude Code and Codex send the same JSON on stdin and read
 // `additionalContext` back; Grok sends that JSON with its own tool names (read in Claude's
-// shape below) and reads it back the same way. Antigravity sends its own JSON with no tool output
-// and cannot be answered after a tool: its answer is kept, and its PreInvocation hook (before the
-// next model call) hands it over as a system message.
+// shape below) and reads it back the same way. Antigravity sends its own JSON (the tool's result as
+// text) and cannot be answered after a tool: its answer is kept, and its PreInvocation hook (before
+// the next model call) hands it over as a system message. Checked against real Grok and Antigravity
+// sessions.
 //   PostToolUse       after a grep (Claude's Grep tool, or rg/grep/git grep in a shell):
 //                     the functions the matches are in, the likeliest ones whole; after a
 //                     read (Claude's Read, or sed -n/cat/head/tail/nl in a shell): who
@@ -120,6 +121,15 @@ export function claudeShaped(raw: any): { input: any; from: HookFrom } {
         tool_use_id: call.id,
         cwd: raw.cwd ?? raw.workspacePaths?.[0],
         ...(mapped ? { tool_name: mapped.tool, tool_input: mapped.input } : { tool_name: String(call.name || '') }),
+        // The tool's result as text, when Antigravity sends it: a command's without its header.
+        ...(typeof raw.result === 'string'
+          ? {
+              tool_response: raw.result.replace(
+                /^Command exited with code -?\d+\.\s*\n(?:\s*Command output:\s*\n)?/,
+                '',
+              ),
+            }
+          : {}),
         ...(raw.error ? { error: raw.error } : {}),
       },
     };
@@ -142,8 +152,25 @@ async function readStdin(): Promise<string> {
 function responseText(response: any): string {
   if (typeof response === 'string') return response;
   if (!response || typeof response !== 'object') return '';
-  for (const key of ['content', 'stdout', 'output', 'aggregated_output', 'formatted_output', 'text'])
+  for (const key of [
+    'content',
+    'stdout',
+    'output',
+    'output_for_prompt',
+    'aggregated_output',
+    'formatted_output',
+    'text',
+  ])
     if (typeof response[key] === 'string') return response[key];
+  // Grok's search: its matches by file, each with its line and text.
+  if (Array.isArray(response.file_matches))
+    return response.file_matches
+      .flatMap((file: any) =>
+        (Array.isArray(file?.matches) ? file.matches : []).map(
+          (match: any) => `${file.path}:${match.line_number}:${match.content ?? ''}`,
+        ),
+      )
+      .join('\n');
   if (Array.isArray(response.content))
     return response.content.map((item: any) => (typeof item?.text === 'string' ? item.text : '')).join('\n');
   return '';

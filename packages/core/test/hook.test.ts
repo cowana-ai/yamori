@@ -78,6 +78,18 @@ test("Grok's and Antigravity's hook input reads as Claude Code's: tool names and
   });
 });
 
+test("rg's grouped output (a file's name, then its N:text lines) and Windows line ends read as matches", () => {
+  const root = path.join(path.sep, 'repo');
+  assert.deepEqual(
+    matchesIn('src/a.py\r\n4:def a():\r\n9-    pass\r\n\r\nsrc/b.ts\r\n2:export const b = 1;\r\n', { root, cwd: root }),
+    [
+      { file: 'src/a.py', line: 4 },
+      { file: 'src/a.py', line: 9 },
+      { file: 'src/b.ts', line: 2 },
+    ],
+  );
+});
+
 test('grep output becomes file and line matches, relative to the project', () => {
   const root = '/repo';
   assert.deepEqual(
@@ -218,9 +230,33 @@ test("Grok and Antigravity: their tool calls answered as Claude Code's; Grok's o
       cwd: ctx.root,
       tool_name: 'run_terminal_command',
       tool_input: { command: "rg -n 'def act' agent/actor.py" },
-      tool_response: { type: 'Terminal', output: '4:def act(steps):', exit_code: 0 },
+      tool_response: { type: 'Bash', output: [52, 58], output_for_prompt: '4:def act(steps):', exit_code: 0 },
     });
-    assert.match(grep.hookSpecificOutput.additionalContext, /agent\/actor\.py:\d+-\d+ act \(function\)/);
+    assert.match(grep.hookSpecificOutput.additionalContext, /agent\/actor\.py:\d+-\d+ act \(function\) · matches at 4/);
+    // Its grep tool: the matches by file, as Grok reports them (stdout is bytes).
+    const found = run({
+      hook_event_name: 'PostToolUse',
+      session_id: 'g3',
+      tool_use_id: 'call-3',
+      cwd: ctx.root,
+      tool_name: 'grep',
+      tool_input: { pattern: 'def run_step', glob: '**/*.py' },
+      tool_response: {
+        type: 'GrepSearch',
+        stdout: [100, 101],
+        match_count: 1,
+        file_matches: [
+          {
+            path: path.join(ctx.root, 'agent', 'actor.py'),
+            matches: [{ line_number: 8, content: 'def run_step(step):' }],
+          },
+        ],
+      },
+    });
+    assert.match(
+      found.hookSpecificOutput.additionalContext,
+      /agent\/actor\.py:8-9 run_step \(function\) · matches at 8/,
+    );
 
     // Antigravity: its own payload, no tool output. After the tool: {} and the answer is kept…
     const after = run({
@@ -240,6 +276,22 @@ test("Grok and Antigravity: their tool calls answered as Claude Code's; Grok's o
     assert.deepEqual(
       run({ hookEventName: 'PreInvocation', conversationId: 'ag1', cwd: ctx.root, invocationNum: 2 }),
       {},
+    );
+    // With the command's result (rg's grouped output, Windows line ends): its own matches.
+    assert.deepEqual(
+      run({
+        hookEventName: 'PostToolUse',
+        conversationId: 'ag3',
+        cwd: ctx.root,
+        toolCall: { id: 't3', name: 'run_command', args: { CommandLine: "rg -n 'def run_step' agent" } },
+        result: 'Command exited with code 0.\n\nCommand output:\nagent/actor.py\r\n8:def run_step(step):\r\n',
+      }),
+      {},
+    );
+    const handed = run({ hookEventName: 'PreInvocation', conversationId: 'ag3', cwd: ctx.root, invocationNum: 1 });
+    assert.match(
+      handed.injectSteps[0].systemMessage.systemMessage,
+      /agent\/actor\.py:8-9 run_step \(function\) · matches at 8/,
     );
     // A tool Yamori does not answer, and another event: {} too.
     assert.deepEqual(

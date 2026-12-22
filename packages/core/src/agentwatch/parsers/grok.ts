@@ -15,6 +15,7 @@ export const GROK_PARSER_VERSION = 1;
 const SKIPPED = new Set([
   'agent_thought_chunk',
   'hook_execution',
+  'hook_annotation',
   'retry_state',
   'available_commands_update',
   'current_mode_update',
