@@ -130,6 +130,60 @@ export async function headCwd(agent: WatchedAgent, file: string): Promise<string
   }
 }
 
+export interface AntigravityConversation {
+  // The home it is in (the editor's or the CLI's), its first workspace folder, its parent conversation.
+  home: string;
+  cwd: string;
+  parent?: string;
+}
+/**
+ * Antigravity's conversations, by id, from each home's conversation_summaries.db (read-only): the
+ * workspace folders it lists (workspace_uris) and its parent conversation. Empty without node:sqlite.
+ */
+export function antigravityConversations(homes: string[]): Map<string, AntigravityConversation> {
+  const list = new Map<string, AntigravityConversation>();
+  const sqlite = sqliteDriver();
+  for (const home of homes) {
+    const file = path.join(home, 'conversation_summaries.db');
+    if (!sqlite || !fs.existsSync(file)) continue;
+    let db: InstanceType<typeof sqlite.DatabaseSync> | undefined;
+    try {
+      db = new sqlite.DatabaseSync(file, { readOnly: true });
+      const rows = db
+        .prepare(
+          'SELECT conversation_id AS id, workspace_uris AS uris, parent_conversation_id AS parent FROM conversation_summaries',
+        )
+        .all() as { id: string; uris: string; parent?: string }[];
+      for (const row of rows) {
+        let uris: unknown = [];
+        try {
+          uris = JSON.parse(row.uris || '[]');
+        } catch {
+          uris = [];
+        }
+        const folders = (Array.isArray(uris) ? uris : []).flatMap((uri) => {
+          try {
+            return typeof uri === 'string' && uri.startsWith('file:') ? [fileURLToPath(uri)] : [];
+          } catch {
+            return [];
+          }
+        });
+        const cwd = folders[0];
+        if (cwd && !list.has(row.id)) list.set(row.id, { home, cwd, ...(row.parent ? { parent: row.parent } : {}) });
+      }
+    } catch {
+      /* A database being written, or another shape: its conversations wait for the next read. */
+    } finally {
+      try {
+        db?.close();
+      } catch {
+        /* Closed. */
+      }
+    }
+  }
+  return list;
+}
+
 export interface LocatorOptions {
   // The repo's checkout and its worktrees.
   roots: string[];
@@ -333,52 +387,12 @@ export class LogLocator {
     return out;
   }
 
-  // Antigravity's conversations, by id: their workspace folder here, and their parent conversation.
-  // Read from each home's conversation_summaries.db, at most once a few seconds.
-  private conversations?: { at: number; list: Map<string, { home: string; cwd: string; parent?: string }> };
-  private antigravityConversations(): Map<string, { home: string; cwd: string; parent?: string }> {
+  // Antigravity's conversations, by id, at most once a few seconds (antigravityConversations).
+  private conversations?: { at: number; list: Map<string, AntigravityConversation> };
+  private antigravityConversations(): Map<string, AntigravityConversation> {
     const now = this.options.now?.() ?? Date.now();
     if (this.conversations && now - this.conversations.at < 5000) return this.conversations.list;
-    const list = new Map<string, { home: string; cwd: string; parent?: string }>();
-    const sqlite = sqliteDriver();
-    for (const home of this.dirs.antigravityHomes ?? []) {
-      const file = path.join(home, 'conversation_summaries.db');
-      if (!sqlite || !fs.existsSync(file)) continue;
-      let db: InstanceType<typeof sqlite.DatabaseSync> | undefined;
-      try {
-        db = new sqlite.DatabaseSync(file, { readOnly: true });
-        const rows = db
-          .prepare(
-            'SELECT conversation_id AS id, workspace_uris AS uris, parent_conversation_id AS parent FROM conversation_summaries',
-          )
-          .all() as { id: string; uris: string; parent?: string }[];
-        for (const row of rows) {
-          let uris: unknown = [];
-          try {
-            uris = JSON.parse(row.uris || '[]');
-          } catch {
-            uris = [];
-          }
-          const folders = (Array.isArray(uris) ? uris : []).flatMap((uri) => {
-            try {
-              return typeof uri === 'string' && uri.startsWith('file:') ? [fileURLToPath(uri)] : [];
-            } catch {
-              return [];
-            }
-          });
-          for (const cwd of folders)
-            if (!list.has(row.id)) list.set(row.id, { home, cwd, ...(row.parent ? { parent: row.parent } : {}) });
-        }
-      } catch {
-        /* A database being written, or another shape: its conversations wait for the next read. */
-      } finally {
-        try {
-          db?.close();
-        } catch {
-          /* Closed. */
-        }
-      }
-    }
+    const list = antigravityConversations(this.dirs.antigravityHomes ?? []);
     this.conversations = { at: now, list };
     return list;
   }

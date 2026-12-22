@@ -53,7 +53,8 @@ Looking at a saved map or explanation never calls a model.
   line and the diff as evidence. **Send** passes a note to that agent, and
   **Rules for agents** keeps your rules in the project's `AGENTS.md`.
 - **Plans, reviewed like commits.** A plan from an agent's own plan mode (`/plan`
-  in Claude Code, Plan mode in Codex) opens on the map by itself. Yamori shows
+  in Claude Code, Plan mode in Codex, Grok's plan mode, Antigravity's
+  implementation plan) opens on the map by itself. Yamori shows
   what you asked, what the plan decided that you didn't ask for, and why the
   agent says it chose it, quoted from its own words.
   [Plan mode](docs/stages.md#chat-plan-and-change-things-in-the-terminal)

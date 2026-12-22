@@ -47,6 +47,9 @@ export const PARSER_VERSIONS: Record<Exclude<Agent, 'cursor'>, number> = {
   antigravity: ANTIGRAVITY_PARSER_VERSION,
 };
 
+// Agents whose shell commands' results come after them, and who report heredoc writes nowhere else.
+const HEREDOC_LATER = new Set<string>(['grok', 'antigravity']);
+
 export interface SessionInfo {
   sessionId?: string;
   cwd?: string;
@@ -137,6 +140,8 @@ export class Normalizer {
   private seq = 0;
   private batch: AgentEvent[] = [];
 
+  // Grok's and Antigravity's heredoc commands, by call, until their result (not kept across a restart).
+  private readonly heredocs = new Map<string, { cmd: string; cwd?: string | undefined }>();
   constructor(options: NormalizeOptions) {
     this.options = options;
     if (options.sessionId) this.session.sessionId = options.sessionId;
@@ -307,7 +312,13 @@ export class Normalizer {
             if (this.options.agent === 'codex' && record.exit === 0)
               for (const patch of heredocWrites(record.cmd))
                 this.editEvent(patch, record.ts, record.line, record.cwd, event.id);
-          } else if (record.callId) this.runs.set(record.callId, event);
+          } else if (record.callId) {
+            this.runs.set(record.callId, event);
+            // Grok and Antigravity write files with shell heredocs too, and report them nowhere
+            // else: the command's whole text waits for its result.
+            if (HEREDOC_LATER.has(this.options.agent) && record.cmd.includes('<<'))
+              this.heredocs.set(record.callId, { cmd: record.cmd, cwd: record.cwd });
+          }
           break;
         }
         case 'edit':
@@ -340,6 +351,19 @@ export class Normalizer {
           // Files a shell command changed happened during that command, before it ended.
           for (const patch of record.alsoChanged ?? [])
             this.editEvent(patch, run?.ts ?? record.ts, run?.logRef.line ?? record.line, record.cwd, run?.id);
+          const heredoc = this.heredocs.get(record.callId);
+          if (heredoc) {
+            this.heredocs.delete(record.callId);
+            if (record.ok && (record.exit === undefined || record.exit === 0))
+              for (const patch of heredocWrites(heredoc.cmd))
+                this.editEvent(
+                  patch,
+                  run?.ts ?? record.ts,
+                  run?.logRef.line ?? record.line,
+                  heredoc.cwd ?? record.cwd,
+                  run?.id,
+                );
+          }
           break;
         }
         case 'end':

@@ -9,7 +9,16 @@ import type { FilePatch, LogParser, ParseContext, ParsedRecord } from '../types.
 import { hunkFromContent, hunkFromStrings } from './diff.ts';
 import { type Header, headerOf, type Json, readRecord, str, textOf, timeOf } from './record.ts';
 
-export const GROK_PARSER_VERSION = 1;
+// 2: timestamps are seconds (timestamp) and microseconds (timestamp_us), not milliseconds.
+export const GROK_PARSER_VERSION = 2;
+
+/** A record's time in ms: Grok writes seconds (timestamp) and microseconds (timestamp_us). */
+export function grokTime(record: Json): number | undefined {
+  if (typeof record?.timestamp_us === 'number') return Math.floor(record.timestamp_us / 1000);
+  if (typeof record?.timestamp === 'number')
+    return record.timestamp < 1e12 ? record.timestamp * 1000 : record.timestamp;
+  return typeof record?.params?._meta?.agentTimestampMs === 'number' ? record.params._meta.agentTimestampMs : undefined;
+}
 
 // Updates that carry nothing Agent Watch uses: read, not unknown.
 const SKIPPED = new Set([
@@ -60,7 +69,7 @@ export function parseLine(raw: string, ctx: ParseContext): ParsedRecord[] {
     return [];
   }
   if (SKIPPED.has(kind)) return [];
-  const ts = timeOf(record.timestamp ?? params?._meta?.agentTimestampMs, ctx);
+  const ts = timeOf(grokTime(record), ctx);
   const out: ParsedRecord[] = [];
   if (str(params?.sessionId)) out.push({ t: 'meta', line, ts, sessionId: params.sessionId });
   if (kind === 'user_message_chunk') {

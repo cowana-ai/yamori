@@ -116,8 +116,51 @@ function codexRows(record: any): Row[] {
   return [];
 }
 
+// A Grok log's rows (updates.jsonl): your messages, its thoughts and replies, and its plan when it
+// presents one (exit_plan_mode), whose text is the session's plan.md beside the log.
+// biome-ignore lint/suspicious/noExplicitAny: a log record is untyped JSON, read field by field.
+function grokRows(record: any, planText: () => string | undefined): Row[] {
+  const update = record?.params?.update ?? {};
+  // biome-ignore lint/suspicious/noExplicitAny: a log record is untyped JSON, read field by field.
+  const text = (value: any) => (typeof value?.text === 'string' ? value.text : '');
+  if (update.sessionUpdate === 'user_message_chunk')
+    return text(update.content).trim() ? [{ kind: 'request', text: text(update.content) }] : [];
+  if (update.sessionUpdate === 'agent_message_chunk' || update.sessionUpdate === 'agent_thought_chunk')
+    return text(update.content).trim() ? [{ kind: 'reasoning', text: text(update.content) }] : [];
+  if (update.sessionUpdate === 'tool_call_update' && update.rawInput?.variant === 'ExitPlanMode') {
+    const plan = planText();
+    return plan?.trim() ? [{ kind: 'plan', text: plan.trim() }] : [];
+  }
+  return [];
+}
+// An Antigravity transcript's rows: your request (inside <USER_REQUEST>), its thinking and replies,
+// and the implementation plan it wrote for your review.
+// biome-ignore lint/suspicious/noExplicitAny: a log record is untyped JSON, read field by field.
+function antigravityRows(record: any): Row[] {
+  if (record?.type === 'USER_INPUT' && typeof record.content === 'string') {
+    const text = /<USER_REQUEST>\s*([\s\S]*?)\s*<\/USER_REQUEST>/.exec(record.content)?.[1] ?? record.content;
+    return text.trim() ? [{ kind: 'request', text }] : [];
+  }
+  if (record?.type !== 'PLANNER_RESPONSE') return [];
+  const rows: Row[] = [];
+  for (const value of [record.thinking, record.content])
+    if (typeof value === 'string' && value.trim()) rows.push({ kind: 'reasoning', text: value });
+  for (const call of Array.isArray(record.tool_calls) ? record.tool_calls : []) {
+    const args = call?.args ?? {};
+    if (
+      /write/.test(String(call?.name)) &&
+      /implementation_plan\.md$/.test(String(args.Path ?? args.TargetFile ?? '')) &&
+      typeof args.Content === 'string'
+    )
+      rows.push({ kind: 'plan', text: args.Content.trim() });
+  }
+  return rows;
+}
+
+export type PlanAgent = 'claude' | 'codex' | 'grok' | 'antigravity';
+
 /** The plan's session as read from its log: the requests before it and the reasoning on the way. */
-export function planSession(file: string, agent: 'claude' | 'codex', hash: string): PlanSession | undefined {
+export function planSession(file: string, agent: PlanAgent, hash: string): PlanSession | undefined {
   let raw: string;
   try {
     const size = fs.statSync(file).size;
@@ -134,6 +177,18 @@ export function planSession(file: string, agent: 'claude' | 'codex', hash: strin
     return undefined;
   }
   const rows: Row[] = [];
+  // Grok keeps the plan's text in plan.md beside its log, read once.
+  let plan: string | undefined | null = null;
+  const planFile = () => {
+    if (plan === null) {
+      try {
+        plan = fs.readFileSync(path.join(path.dirname(file), 'plan.md'), 'utf8');
+      } catch {
+        plan = undefined;
+      }
+    }
+    return plan;
+  };
   for (const line of raw.split('\n')) {
     let record: unknown;
     try {
@@ -141,7 +196,15 @@ export function planSession(file: string, agent: 'claude' | 'codex', hash: strin
     } catch {
       continue;
     }
-    rows.push(...(agent === 'codex' ? codexRows(record) : claudeRows(record)));
+    rows.push(
+      ...(agent === 'codex'
+        ? codexRows(record)
+        : agent === 'grok'
+          ? grokRows(record, planFile)
+          : agent === 'antigravity'
+            ? antigravityRows(record)
+            : claudeRows(record)),
+    );
   }
   const at = rows.findIndex((row) => row.kind === 'plan' && planHash(row.text) === hash);
   if (at < 0) return undefined;
@@ -330,7 +393,7 @@ export async function reviewPlan({
   home,
 }: {
   root: string;
-  native: { agent: 'claude' | 'codex'; hash: string; file?: string };
+  native: { agent: PlanAgent; hash: string; file?: string };
   ask?: (prompt: string, schema: object) => Promise<string>;
   home?: string;
 }): Promise<PlanReview | undefined> {

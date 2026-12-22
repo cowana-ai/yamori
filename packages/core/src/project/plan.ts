@@ -166,7 +166,7 @@ function normalizePlan(raw: any, graph: any, { maxSteps = MAX_USER_STEPS }: any 
     ...(Number(raw?.approvedAt) > 0 ? { approvedAt: Number(raw.approvedAt) } : {}),
     // From an agent's plan mode: the session log it came from (an absolute path), and what it decided on its own (problems/plan-review.ts).
     // Its steps: listed by a cheap model (project/plan-steps.ts) or read from its Markdown by rules.
-    ...(raw?.native && typeof raw.native === 'object' ? { native: { agent: raw.native.agent === 'codex' ? 'codex' : 'claude', hash: clip(raw.native.hash, 32), at: Number(raw.native.at) || Date.now(),
+    ...(raw?.native && typeof raw.native === 'object' ? { native: { agent: ['codex', 'grok', 'antigravity'].includes(raw.native.agent) ? raw.native.agent : 'claude', hash: clip(raw.native.hash, 32), at: Number(raw.native.at) || Date.now(),
       ...(['model', 'rules'].includes(raw.native.steps) ? { steps: raw.native.steps } : {}),
       ...(typeof raw.native.file === 'string' && raw.native.file.length < 1024 && /^(?:\/|[A-Za-z]:[\\/])/.test(raw.native.file) ? { file: raw.native.file } : {}) } } : {}),
     ...(raw?.review && typeof raw.review === 'object' ? { review: cleanReview(raw.review) } : {}),

@@ -681,8 +681,9 @@ test("grok: the person's message, replies, tool calls read by name, results with
   const tool = (name: string) => ({ 'x.ai/tool': { name, kind: 'other' } });
   const g = (s: number, update: object) =>
     JSON.stringify({
-      timestamp: T + s * 1000,
-      timestamp_us: 0,
+      // As Grok writes them: seconds, and microseconds.
+      timestamp: T / 1000 + s,
+      timestamp_us: (T + s * 1000) * 1000,
       method: 'session/update',
       params: { sessionId: 'g1', update },
       _meta: { eventId: `e${s}` },
@@ -731,12 +732,12 @@ test("grok: the person's message, replies, tool calls read by name, results with
       }),
       g(10, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Renamed it; one test fails.' } }),
       JSON.stringify({
-        timestamp: T + 11_000,
+        timestamp: T / 1000 + 11,
         method: '_x.ai/session/update',
         params: { sessionId: 'g1', update: { sessionUpdate: 'turn_completed', stop_reason: 'end_turn' } },
       }),
       JSON.stringify({
-        timestamp: T + 12_000,
+        timestamp: T / 1000 + 12,
         method: '_x.ai/session/update',
         params: { sessionId: 'g1', update: { sessionUpdate: 'hook_execution', event_name: 'session_end', runs: [] } },
       }),
@@ -745,6 +746,8 @@ test("grok: the person's message, replies, tool calls read by name, results with
   );
   assert.equal(out.session.cwd, '/repo');
   assert.equal(out.ctx.unknown, 0);
+  // Its times in ms: from microseconds, else seconds.
+  assert.deepEqual([out.events[0]?.ts, out.events.at(-1)?.ts], [T, T + 11_000]);
   assert.equal(out.partial, false);
   assert.deepEqual(
     out.events.map((event) => [event.kind, event.file ?? event.cmd ?? event.text, event.exit]),
@@ -819,6 +822,66 @@ test('antigravity: the words inside USER_REQUEST, tool calls paired with their r
     ],
   );
   assert.deepEqual(out.events.find((event) => event.kind === 'edit')?.hunks?.[0]?.added, ['assert p >= 0']);
+});
+
+test('grok and antigravity: a file written by a shell heredoc is an edit once its command succeeds', () => {
+  const T = Date.parse('2026-12-01T10:00:00.000Z');
+  const g = (s: number, update: object) =>
+    JSON.stringify({
+      timestamp: T / 1000 + s,
+      timestamp_us: (T + s * 1000) * 1000,
+      method: 'session/update',
+      params: { sessionId: 'g1', update },
+    });
+  const command = (id: string, cmd: string) =>
+    g(1, {
+      sessionUpdate: 'tool_call',
+      toolCallId: id,
+      title: 'run_terminal_command',
+      rawInput: { command: cmd },
+      _meta: { 'x.ai/tool': { name: 'run_terminal_command' } },
+    });
+  const done = (id: string, exit: number) =>
+    g(2, {
+      sessionUpdate: 'tool_call_update',
+      toolCallId: id,
+      status: 'completed',
+      rawOutput: { exit_code: exit, output_for_prompt: '' },
+    });
+  const grok = parseLog(
+    log(
+      command('ok', "cat > src/made.py <<'EOF'\nx = 1\nEOF"),
+      done('ok', 0),
+      command('bad', "cat > src/failed.py <<'EOF'\ny = 2\nEOF"),
+      done('bad', 1),
+    ),
+    { agent: 'grok', logFile: 'updates.jsonl', roots: ROOTS, sessionId: 'g1', cwd: '/repo', keep: true },
+  );
+  assert.deepEqual(
+    grok.events.filter((event) => event.kind === 'edit').map((event) => [event.file, event.hunks?.[0]?.added]),
+    [['src/made.py', ['x = 1']]],
+  );
+  const a = (step: number, type: string, extra: object) =>
+    JSON.stringify({
+      step_index: step,
+      type,
+      status: 'DONE',
+      created_at: new Date(T + step * 1000).toISOString(),
+      ...extra,
+    });
+  const ag = parseLog(
+    log(
+      a(0, 'PLANNER_RESPONSE', {
+        tool_calls: [{ name: 'run_command', args: { CommandLine: "cat > src/made.py <<'EOF'\nx = 1\nEOF" } }],
+      }),
+      a(1, 'GENERIC', { exit_code: 0, content: '' }),
+    ),
+    { agent: 'antigravity', logFile: 'transcript_full.jsonl', roots: ROOTS, sessionId: 'c1', cwd: '/repo', keep: true },
+  );
+  assert.deepEqual(
+    ag.events.filter((event) => event.kind === 'edit').map((event) => event.file),
+    ['src/made.py'],
+  );
 });
 
 test('cursor: not supported yet', () => {

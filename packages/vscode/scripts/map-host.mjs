@@ -619,7 +619,7 @@ screen.attach(entry, {
 });
 await screen.show(entry).catch((error) => console.error('The map did not open:', error?.message || error));
 
-// --- plans from the agents' own plan mode (/plan in Claude Code, Plan mode in Codex), as in
+// --- plans from the agents' own plan mode (/plan in Claude Code, Plan mode in Codex, Grok, Antigravity), as in
 // VS Code (src/panels/project-map.js): read from their session logs on this computer every few
 // seconds and put on the Plan canvas, with the same code (src/project/native-plans.js).
 {
@@ -648,7 +648,7 @@ await screen.show(entry).catch((error) => console.error('The map did not open:',
       if (shown) {
         note(
           'plan from',
-          shown.native?.agent === 'codex' ? 'Codex' : 'Claude Code',
+          { codex: 'Codex', grok: 'Grok', antigravity: 'Antigravity' }[shown.native?.agent] ?? 'Claude Code',
           'plan mode',
           `${shown.steps.length} steps`,
           shown.native?.steps === 'model' ? 'listed by the model' : 'read from its Markdown',

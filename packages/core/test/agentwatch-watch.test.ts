@@ -308,7 +308,12 @@ test('grok and antigravity: found by the folder Grok names and the workspace Ant
   const grokSession = path.join(grokHome, 'sessions', encodeURIComponent(w.root), 'gs1');
   fs.mkdirSync(grokSession, { recursive: true });
   const g = (s: number, update: object) =>
-    JSON.stringify({ timestamp: T + s * 1000, method: 'session/update', params: { sessionId: 'gs1', update } });
+    JSON.stringify({
+      timestamp: T / 1000 + s,
+      timestamp_us: (T + s * 1000) * 1000,
+      method: 'session/update',
+      params: { sessionId: 'gs1', update },
+    });
   fs.writeFileSync(
     path.join(grokSession, 'updates.jsonl'),
     lines(

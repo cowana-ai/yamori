@@ -84,6 +84,50 @@ test('plan mode logs: Claude Code ExitPlanMode and Codex <proposed_plan>, only f
   fs.rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
+test('plan mode on disk: Grok\'s plan.md when it calls exit_plan_mode, Antigravity\'s implementation plan when it asks for review; only this project\'s', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'yamori-native-')), root = path.join(home, 'work', 'my project');
+  fs.mkdirSync(root, { recursive: true });
+  const seconds = Math.floor(Date.now() / 1000);
+  // Grok: sessions/<the folder, URL-encoded>/<session>/updates.jsonl and plan.md beside it.
+  const grok = path.join(home, '.grok', 'sessions', encodeURIComponent(root), 'g1');
+  fs.mkdirSync(grok, { recursive: true });
+  const update = (s, value) => JSON.stringify({ timestamp: seconds + s, timestamp_us: (seconds + s) * 1e6, method: 'session/update', params: { sessionId: 'g1', update: value } }) + '\n';
+  fs.writeFileSync(path.join(grok, 'updates.jsonl'), update(0, { sessionUpdate: 'user_message_chunk', content: { type: 'text', text: 'plan it' } }));
+  // Antigravity: its conversation list names each conversation's workspace.
+  const ag = path.join(home, '.gemini', 'antigravity');
+  for (const id of ['a1', 'a2']) fs.mkdirSync(path.join(ag, 'brain', id), { recursive: true });
+  const { DatabaseSync } = require('node:sqlite');
+  const db = new DatabaseSync(path.join(ag, 'conversation_summaries.db'));
+  db.exec('CREATE TABLE conversation_summaries (conversation_id TEXT, workspace_uris TEXT, parent_conversation_id TEXT)');
+  db.prepare('INSERT INTO conversation_summaries VALUES (?, ?, ?)').run('a1', JSON.stringify([require('node:url').pathToFileURL(root).href]), null);
+  db.prepare('INSERT INTO conversation_summaries VALUES (?, ?, ?)').run('a2', JSON.stringify([require('node:url').pathToFileURL(path.join(home, 'elsewhere')).href]), null);
+  db.close();
+  const reader = createNativePlanReader({ root, home, since: Date.now() - 60000 });
+  assert.deepEqual(reader.read(), []);
+  // Grok writes its plan, then presents it.
+  fs.writeFileSync(path.join(grok, 'plan.md'), '# Retry the tool call\n\n- In `train.py:10`, try three times.\n');
+  fs.appendFileSync(path.join(grok, 'updates.jsonl'), update(5, { sessionUpdate: 'tool_call_update', toolCallId: 'c1', rawInput: { variant: 'ExitPlanMode' } }));
+  // Antigravity writes a plan for review here, and one in another project.
+  const linked = `# Add a cache\n\n- Change [\`app/model.py\`](${require('node:url').pathToFileURL(path.join(root, 'app', 'model.py')).href}#L5-L12) to keep features.\n`;
+  for (const [id, text] of [['a1', linked], ['a2', '# Elsewhere\n']]) {
+    fs.writeFileSync(path.join(ag, 'brain', id, 'implementation_plan.md'), text);
+    fs.writeFileSync(path.join(ag, 'brain', id, 'implementation_plan.md.metadata.json'), JSON.stringify({ summary: 's', updatedAt: new Date().toISOString(), requestFeedback: true, userFacing: true }));
+  }
+  const found = reader.read();
+  assert.deepEqual(found.map(plan => plan.agent).sort(), ['antigravity', 'grok']);
+  const grokPlan = found.find(plan => plan.agent === 'grok');
+  assert.equal(grokPlan.text.split('\n')[0], '# Retry the tool call');
+  assert.equal(Math.round(grokPlan.at / 1000), seconds + 5, 'its seconds, read as such');
+  assert.equal(path.basename(grokPlan.file), 'updates.jsonl');
+  const agPlan = found.find(plan => plan.agent === 'antigravity');
+  assert.match(agPlan.text, /\[`app\/model\.py`\]\(app\/model\.py:5-12\)/, 'a link into the project reads as its path and lines');
+  assert.equal(path.basename(agPlan.file), 'transcript_full.jsonl');
+  assert.equal(agPlan.hash, require('../src/project/native-plans').hashOf(linked), 'known by the text it wrote, as its transcript holds it');
+  assert.deepEqual(planFromMarkdown(agPlan.text, graph, { agent: 'antigravity' }).steps.map(step => [step.file, step.startLine, step.endLine]), [['app/model.py', 5, 12]]);
+  assert.deepEqual(reader.read(), [], 'read once');
+  fs.rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+});
+
 test('a Claude Code plan made after a cd into a subfolder is still this project\'s, but not one made in a checkout inside it', () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'yamori-native-')), root = path.join(home, 'work', 'my project');
   const sub = path.join(root, 'server', 'api'), nested = path.join(root, '.claude', 'worktrees', 'other'), sibling = path.join(home, 'work', 'my project-2');
