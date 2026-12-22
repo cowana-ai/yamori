@@ -4,10 +4,12 @@
 // Ids are `${sessionId}:${seq}` in record order, so the same bytes give the same ids.
 import { isTransportPrompt, requestOf } from '../project/transport.ts';
 import { claimFlags } from './claims.ts';
+import { ANTIGRAVITY_PARSER_VERSION, antigravityParser } from './parsers/antigravity.ts';
 import { CLAUDE_PARSER_VERSION, claudeParser } from './parsers/claude.ts';
 import { CODEX_PARSER_VERSION, codexParser } from './parsers/codex.ts';
 import { isTestCommand } from './parsers/commands.ts';
 import { heredocWrites } from './parsers/diff.ts';
+import { GROK_PARSER_VERSION, grokParser } from './parsers/grok.ts';
 import { headerOf } from './parsers/record.ts';
 import {
   type Agent,
@@ -32,10 +34,17 @@ export const CAPS = {
 // More unknown or unreadable records than this share marks a session partial.
 export const PARTIAL_SHARE = 0.2;
 
-export const PARSERS: Record<Exclude<Agent, 'cursor'>, LogParser> = { claude: claudeParser, codex: codexParser };
+export const PARSERS: Record<Exclude<Agent, 'cursor'>, LogParser> = {
+  claude: claudeParser,
+  codex: codexParser,
+  grok: grokParser,
+  antigravity: antigravityParser,
+};
 export const PARSER_VERSIONS: Record<Exclude<Agent, 'cursor'>, number> = {
   claude: CLAUDE_PARSER_VERSION,
   codex: CODEX_PARSER_VERSION,
+  grok: GROK_PARSER_VERSION,
+  antigravity: ANTIGRAVITY_PARSER_VERSION,
 };
 
 export interface SessionInfo {
@@ -58,6 +67,9 @@ export interface NormalizeOptions {
   roots?: string[];
   // Used when the log does not name its session (Claude names it in every record).
   sessionId?: string;
+  // The session's folder when the log does not name it (Grok's folder name, Antigravity's
+  // conversation list say it instead).
+  cwd?: string;
   // Event ids start with this instead of the session id (a subagent log: its events
   // belong to the parent session but need ids of their own).
   idPrefix?: string;
@@ -128,6 +140,7 @@ export class Normalizer {
   constructor(options: NormalizeOptions) {
     this.options = options;
     if (options.sessionId) this.session.sessionId = options.sessionId;
+    if (options.cwd) this.session.cwd = options.cwd;
   }
 
   /** The state to save with the log's offset. */

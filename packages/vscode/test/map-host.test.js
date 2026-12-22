@@ -133,7 +133,7 @@ test("the browser map puts a plan from Claude Code's plan mode on the Plan canva
     await new Promise((resolve) => setTimeout(resolve, 50));
   assert.ok(host.posted.some((message) => message.type === 'map/showPlan'), 'and the map opens it');
   // By default (no flag) the map reads this folder's agent logs too, and says so once.
-  assert.equal(host.output().match(/Reading Claude Code and Codex logs for ledgerly on this machine \(--no-agents to stop\)\./g)?.length, 1);
+  assert.equal(host.output().match(/Reading Claude Code, Codex, Grok and Antigravity logs for ledgerly on this machine \(--no-agents to stop\)\./g)?.length, 1);
   // What you asked and what it said it assumed, read from the plan's session log.
   const reviewed = Date.now() + 20_000;
   while (!(await current())?.review && Date.now() < reviewed) await new Promise((resolve) => setTimeout(resolve, 200));

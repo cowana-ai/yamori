@@ -109,7 +109,7 @@ test('Turn on: one watch per folder, started; Never for this repo: never asked a
   assert.equal(on.state.get(KEY).value, 'on');
   assert.equal(watch.built.length, 1);
   assert.equal(watch.built[0].options.root, '/repo');
-  assert.deepEqual(watch.built[0].options.agents, ['claude', 'codex']);
+  assert.deepEqual(watch.built[0].options.agents, ['claude', 'codex', 'grok', 'antigravity']);
   assert.equal(watch.built[0].options.backfillDays, 7);
   assert.equal(watch.built[0].started, true);
   assert.equal(host.active(), true);

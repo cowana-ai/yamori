@@ -1,4 +1,4 @@
-// AgentWatch: one per repo. Finds this repo's Claude Code and Codex session logs, reads
+// AgentWatch: one per repo. Finds this repo's Claude Code, Codex, Grok and Antigravity session logs, reads
 // the recent ones in the background (backfill), then follows them live: folder watches
 // for quick news, a 2 s poll for platforms that miss events. Every event is redacted
 // before it is stored. Reads logs, and the repo through git (read-only, detect/results.ts);
@@ -17,7 +17,7 @@ import { type Git, resultsOf } from './detect/results.ts';
 import { sentencesOf } from './detect/sentences.ts';
 import { sessionView } from './detect/view.ts';
 import { isPartial, Normalizer, PARSER_VERSIONS, PARSERS } from './normalize.ts';
-import { BACKFILL, type LogDirs, type LogFile, LogLocator, type WatchedAgent } from './paths.ts';
+import { BACKFILL, type LogDirs, type LogFile, LogLocator, WATCHED, type WatchedAgent } from './paths.ts';
 import { type RedactOptions, redact, redactEvent } from './redact.ts';
 import { AgentStore, type LogRow } from './store.ts';
 import { readAppended } from './tail.ts';
@@ -129,9 +129,10 @@ interface Tracked {
 
 const tick = () => new Promise<void>((resolve) => setImmediate(resolve));
 
-/** The id of the log's own session (Claude: the file name; Codex: the uuid ending it). */
+/** The id of the log's own session (Claude: the file name; Codex: the uuid ending it; Grok and
+ * Antigravity: the session folder or conversation its place names). */
 export function logId(file: LogFile): string {
-  const stem = path.basename(file.path, '.jsonl');
+  const stem = file.sessionId ?? path.basename(file.path, '.jsonl');
   if (file.parent) return `${file.parent}~${file.child ?? stem}`;
   if (file.agent === 'codex')
     return /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i.exec(stem)?.[1] ?? stem;
@@ -420,6 +421,12 @@ export class AgentWatch {
     if (this.stopped) return;
     const known = this.tracked.get(file);
     if (known) return this.read(known);
+    // Grok and Antigravity: the log's place says its session and folder.
+    if (agent === 'grok' || agent === 'antigravity') {
+      const log = await this.locator?.logFor(agent, file);
+      if (log) await this.track(log, false);
+      return;
+    }
     if (!(await this.locator?.matches(agent, file))) return;
     const stat = await fsp.stat(file).catch(() => undefined);
     if (!stat?.isFile()) return;
@@ -457,6 +464,8 @@ export class AgentWatch {
         const fresh = [
           ...(this.wants('claude') ? await this.locator.claudeLogs() : []),
           ...(this.wants('codex') ? await this.locator.codexLogs(1) : []),
+          ...(this.wants('grok') ? await this.locator.grokLogs() : []),
+          ...(this.wants('antigravity') ? await this.locator.antigravityLogs() : []),
         ];
         for (const file of fresh)
           if (!this.tracked.has(file.path) && file.mtimeMs >= since && !this.stopped) await this.track(file, false);
@@ -472,7 +481,7 @@ export class AgentWatch {
   }
 
   private wants(agent: WatchedAgent): boolean {
-    return (this.options.agents ?? ['claude', 'codex']).includes(agent);
+    return (this.options.agents ?? WATCHED).includes(agent);
   }
 
   private async track(file: LogFile, backfill: boolean, quiet = false): Promise<void> {
@@ -511,6 +520,7 @@ export class AgentWatch {
       logFile: file.path,
       roots: this.locator ? this.rootsOf() : [this.root],
       sessionId,
+      ...(file.cwd ? { cwd: file.cwd } : {}),
       ...(file.parent ? { idPrefix: id } : {}),
       keep: false,
     });
@@ -567,6 +577,7 @@ export class AgentWatch {
           logFile: entry.file.path,
           roots: this.rootsOf(),
           sessionId,
+          ...(entry.file.cwd ? { cwd: entry.file.cwd } : {}),
           ...(entry.file.parent ? { idPrefix: entry.row.id } : {}),
           keep: false,
         });

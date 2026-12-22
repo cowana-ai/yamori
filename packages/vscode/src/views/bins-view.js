@@ -2064,7 +2064,7 @@ function createBinsView(env) {
   // asked when the panel shows a part, stage or step; folded under its other sections, newest
   // first; a row opens that session.
   const past = { key: '', req: 0, sessions: undefined, open: false };
-  const AGENT_NAMES = { claude: 'Claude Code', codex: 'Codex', cursor: 'Cursor' };
+  const AGENT_NAMES = { claude: 'Claude Code', codex: 'Codex', grok: 'Grok', antigravity: 'Antigravity', cursor: 'Cursor' };
   function pastPlace(filter) {
     if (!filter?.part) return undefined;
     let step;

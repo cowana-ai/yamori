@@ -84,7 +84,13 @@ export interface VersionsView {
 }
 
 const base = (file: string) => file.split('/').pop() ?? file;
-const AGENT: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', cursor: 'Cursor' };
+const AGENT: Record<string, string> = {
+  claude: 'Claude Code',
+  codex: 'Codex',
+  grok: 'Grok',
+  antigravity: 'Antigravity',
+  cursor: 'Cursor',
+};
 const oneLine = (text: string | undefined, max = 240) => {
   const line = (text ?? '').replace(/\s+/g, ' ').trim();
   return line.length > max ? `${line.slice(0, max - 1)}…` : line;

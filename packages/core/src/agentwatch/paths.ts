@@ -6,28 +6,49 @@
 //     logs (<dir>/<session>/subagents/*.jsonl) belong to their parent session.
 //   Codex: $CODEX_HOME or ~/.codex, sessions/YYYY/MM/DD/rollout-*.jsonl, matched by the
 //     session_meta record's cwd (the file's first line).
-// YAMORI_AGENT_LOG_DIR points both at <dir>/claude and <dir>/codex (demos and tests).
+//   Grok: $GROK_HOME or ~/.grok, sessions/<folder, URL-encoded>/<session>/updates.jsonl: the folder
+//     name is the session's cwd, so nothing is read to match.
+//   Antigravity: ~/.gemini/antigravity (the editor) and ~/.gemini/antigravity-cli (its CLI),
+//     brain/<conversation>/.system_generated/logs/transcript_full.jsonl; conversation_summaries.db
+//     names each conversation's workspace folders (workspace_uris) and its parent conversation.
+// YAMORI_AGENT_LOG_DIR points them at <dir>/claude, <dir>/codex, <dir>/grok and <dir>/antigravity
+// (demos and tests).
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { sqliteDriver } from '../stages/sqlite.ts';
 import { parseLine as claudeLine } from './parsers/claude.ts';
 import { parseLine as codexLine } from './parsers/codex.ts';
 import { type Agent, type ParsedRecord, parseContext } from './types.ts';
 
 export type WatchedAgent = Exclude<Agent, 'cursor'>;
+/** Every agent whose logs are read. */
+export const WATCHED: WatchedAgent[] = ['claude', 'codex', 'grok', 'antigravity'];
 
 export interface LogDirs {
   claudeHome: string;
   codexHome: string;
+  grokHome?: string;
+  // The editor's folder and the CLI's: each holds brain/ and conversation_summaries.db.
+  antigravityHomes?: string[];
 }
 
 export function logDirs(env: NodeJS.ProcessEnv = process.env, home = os.homedir()): LogDirs {
   const override = env.YAMORI_AGENT_LOG_DIR;
-  if (override) return { claudeHome: path.join(override, 'claude'), codexHome: path.join(override, 'codex') };
+  if (override)
+    return {
+      claudeHome: path.join(override, 'claude'),
+      codexHome: path.join(override, 'codex'),
+      grokHome: path.join(override, 'grok'),
+      antigravityHomes: [path.join(override, 'antigravity')],
+    };
   return {
     claudeHome: env.CLAUDE_CONFIG_DIR || path.join(home, '.claude'),
     codexHome: env.CODEX_HOME || path.join(home, '.codex'),
+    grokHome: env.GROK_HOME || path.join(home, '.grok'),
+    antigravityHomes: [path.join(home, '.gemini', 'antigravity'), path.join(home, '.gemini', 'antigravity-cli')],
   };
 }
 
@@ -51,6 +72,10 @@ export interface LogFile {
   // A Claude Code subagent log: its parent session's id and the subagent's own name.
   parent?: string;
   child?: string;
+  // The session's folder, when its place says it and the log does not (Grok, Antigravity).
+  cwd?: string;
+  // The session's id, when its place says it (Grok's session folder, Antigravity's conversation).
+  sessionId?: string;
 }
 
 // Backfill limits (spec 4.3).
@@ -130,7 +155,7 @@ export class LogLocator {
   }
 
   private agents(): WatchedAgent[] {
-    return this.options.agents ?? ['claude', 'codex'];
+    return this.options.agents ?? WATCHED;
   }
 
   private async roots(): Promise<string[]> {
@@ -263,8 +288,156 @@ export class LogLocator {
     return out;
   }
 
+  /** Grok's session folders for this repo: sessions/<folder, URL-encoded>, decoded and matched. */
+  async grokDirs(): Promise<{ dir: string; cwd: string }[]> {
+    const base = this.dirs.grokHome && path.join(this.dirs.grokHome, 'sessions');
+    if (!base) return [];
+    let entries: fs.Dirent[] = [];
+    try {
+      entries = await fsp.readdir(base, { withFileTypes: true });
+    } catch {
+      return [];
+    }
+    const out: { dir: string; cwd: string }[] = [];
+    for (const entry of entries) {
+      if (!entry.isDirectory()) continue;
+      let cwd: string;
+      try {
+        cwd = decodeURIComponent(entry.name);
+      } catch {
+        continue;
+      }
+      if (await this.belongs(cwd)) out.push({ dir: path.join(base, entry.name), cwd });
+    }
+    return out;
+  }
+
+  /** Grok logs for this repo: each session's updates.jsonl. */
+  async grokLogs(): Promise<LogFile[]> {
+    const out: LogFile[] = [];
+    for (const { dir, cwd } of await this.grokDirs()) {
+      let entries: fs.Dirent[] = [];
+      try {
+        entries = await fsp.readdir(dir, { withFileTypes: true });
+      } catch {
+        continue;
+      }
+      for (const entry of entries) {
+        if (!entry.isDirectory()) continue;
+        const file = path.join(dir, entry.name, 'updates.jsonl');
+        const stat = await fsp.stat(file).catch(() => undefined);
+        if (stat?.isFile())
+          out.push({ agent: 'grok', path: file, mtimeMs: stat.mtimeMs, size: stat.size, cwd, sessionId: entry.name });
+      }
+    }
+    return out;
+  }
+
+  // Antigravity's conversations, by id: their workspace folder here, and their parent conversation.
+  // Read from each home's conversation_summaries.db, at most once a few seconds.
+  private conversations?: { at: number; list: Map<string, { home: string; cwd: string; parent?: string }> };
+  private antigravityConversations(): Map<string, { home: string; cwd: string; parent?: string }> {
+    const now = this.options.now?.() ?? Date.now();
+    if (this.conversations && now - this.conversations.at < 5000) return this.conversations.list;
+    const list = new Map<string, { home: string; cwd: string; parent?: string }>();
+    const sqlite = sqliteDriver();
+    for (const home of this.dirs.antigravityHomes ?? []) {
+      const file = path.join(home, 'conversation_summaries.db');
+      if (!sqlite || !fs.existsSync(file)) continue;
+      let db: InstanceType<typeof sqlite.DatabaseSync> | undefined;
+      try {
+        db = new sqlite.DatabaseSync(file, { readOnly: true });
+        const rows = db
+          .prepare(
+            'SELECT conversation_id AS id, workspace_uris AS uris, parent_conversation_id AS parent FROM conversation_summaries',
+          )
+          .all() as { id: string; uris: string; parent?: string }[];
+        for (const row of rows) {
+          let uris: unknown = [];
+          try {
+            uris = JSON.parse(row.uris || '[]');
+          } catch {
+            uris = [];
+          }
+          const folders = (Array.isArray(uris) ? uris : []).flatMap((uri) => {
+            try {
+              return typeof uri === 'string' && uri.startsWith('file:') ? [fileURLToPath(uri)] : [];
+            } catch {
+              return [];
+            }
+          });
+          for (const cwd of folders)
+            if (!list.has(row.id)) list.set(row.id, { home, cwd, ...(row.parent ? { parent: row.parent } : {}) });
+        }
+      } catch {
+        /* A database being written, or another shape: its conversations wait for the next read. */
+      } finally {
+        try {
+          db?.close();
+        } catch {
+          /* Closed. */
+        }
+      }
+    }
+    this.conversations = { at: now, list };
+    return list;
+  }
+
+  /** One Antigravity transcript as a log of this repo, or undefined (another project, another file). */
+  async antigravityLog(file: string): Promise<LogFile | undefined> {
+    const match = /[\\/]brain[\\/]([^\\/]+)[\\/]\.system_generated[\\/]logs[\\/]transcript_full\.jsonl$/.exec(file);
+    const id = match?.[1];
+    const conversation = id ? this.antigravityConversations().get(id) : undefined;
+    if (!id || !conversation || !(await this.belongs(conversation.cwd))) return undefined;
+    const stat = await fsp.stat(file).catch(() => undefined);
+    if (!stat?.isFile()) return undefined;
+    const parent =
+      conversation.parent && this.antigravityConversations().has(conversation.parent) ? conversation.parent : undefined;
+    return {
+      agent: 'antigravity',
+      path: file,
+      mtimeMs: stat.mtimeMs,
+      size: stat.size,
+      cwd: conversation.cwd,
+      sessionId: id,
+      ...(parent ? { parent, child: id } : {}),
+    };
+  }
+
+  /** Antigravity transcripts of this repo's conversations, from the editor and the CLI. */
+  async antigravityLogs(): Promise<LogFile[]> {
+    const out: LogFile[] = [];
+    for (const [id, conversation] of this.antigravityConversations()) {
+      const log = await this.antigravityLog(
+        path.join(conversation.home, 'brain', id, '.system_generated', 'logs', 'transcript_full.jsonl'),
+      );
+      if (log) out.push(log);
+    }
+    return out;
+  }
+
+  /** A log that appeared in a watched folder, as a log of this repo (Grok, Antigravity), or undefined. */
+  async logFor(agent: WatchedAgent, file: string): Promise<LogFile | undefined> {
+    if (agent === 'antigravity') return this.antigravityLog(file);
+    if (agent !== 'grok' || path.basename(file) !== 'updates.jsonl') return undefined;
+    const session = path.dirname(file);
+    const found = (await this.grokDirs()).find((one) => path.dirname(session) === one.dir);
+    const stat = found && (await fsp.stat(file).catch(() => undefined));
+    return found && stat?.isFile()
+      ? {
+          agent: 'grok',
+          path: file,
+          mtimeMs: stat.mtimeMs,
+          size: stat.size,
+          cwd: found.cwd,
+          sessionId: path.basename(session),
+        }
+      : undefined;
+  }
+
   /** Whether one log (seen appearing in a watched folder) belongs to this repo. */
   async matches(agent: WatchedAgent, file: string): Promise<boolean> {
+    if (agent === 'grok' || agent === 'antigravity') return !!(await this.logFor(agent, file));
     if (agent === 'claude') {
       const dirs = await this.claudeDirs();
       return dirs.some((dir) => file.startsWith(dir + path.sep));
@@ -288,6 +461,8 @@ export class LogLocator {
     const all: LogFile[] = [];
     if (this.agents().includes('claude')) all.push(...(await this.claudeLogs()));
     if (this.agents().includes('codex')) all.push(...(await this.codexLogs()));
+    if (this.agents().includes('grok')) all.push(...(await this.grokLogs()));
+    if (this.agents().includes('antigravity')) all.push(...(await this.antigravityLogs()));
     const recent = all.filter((log) => log.mtimeMs >= since).sort((a, b) => b.mtimeMs - a.mtimeMs);
     const maxSessions = this.options.maxSessions ?? BACKFILL.sessions;
     const maxBytes = this.options.maxBytes ?? BACKFILL.bytes;
@@ -298,7 +473,7 @@ export class LogLocator {
       if (kept.length >= maxSessions || bytes + log.size > maxBytes) continue;
       kept.push(log);
       bytes += log.size;
-      parents.add(path.basename(log.path, '.jsonl'));
+      parents.add(log.sessionId ?? path.basename(log.path, '.jsonl'));
     }
     for (const log of recent.filter((item) => item.parent))
       if (parents.has(log.parent as string) && bytes + log.size <= maxBytes) {
@@ -324,6 +499,8 @@ export class LogLocator {
             all.push({ agent: 'codex', ...log });
         }
     }
+    if (this.agents().includes('grok')) all.push(...(await this.grokLogs()));
+    if (this.agents().includes('antigravity')) all.push(...(await this.antigravityLogs()));
     const newest = (a: LogFile, b: LogFile) => b.mtimeMs - a.mtimeMs;
     return [...all.filter((log) => !log.parent).sort(newest), ...all.filter((log) => log.parent).sort(newest)];
   }
@@ -352,6 +529,14 @@ export class LogLocator {
     if (this.agents().includes('codex'))
       for (const dir of this.codexDayDirs(1))
         if (fs.existsSync(dir)) out.push({ agent: 'codex', dir, recursive: false });
+    if (this.agents().includes('grok'))
+      for (const { dir } of await this.grokDirs()) out.push({ agent: 'grok', dir, recursive: true });
+    // Antigravity's brain holds every project's conversations: a new file is matched by its id.
+    if (this.agents().includes('antigravity'))
+      for (const home of this.dirs.antigravityHomes ?? []) {
+        const dir = path.join(home, 'brain');
+        if (fs.existsSync(dir)) out.push({ agent: 'antigravity', dir, recursive: true });
+      }
     return out;
   }
 }

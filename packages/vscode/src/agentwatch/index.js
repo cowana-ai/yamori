@@ -1,5 +1,5 @@
 'use strict';
-// Agent logs in the editor: reads this repo's Claude Code and Codex session logs, on this
+// Agent logs in the editor: reads this repo's Claude Code, Codex, Grok and Antigravity session logs, on this
 // machine only. On by default for trusted folders (yamori.agentWatch.enabled): the first time
 // it reads a repo it says so once, with "Never for this repo". With the setting off it asks
 // per repo instead, and nothing is read before "Turn on". Nothing runs in Restricted Mode. One AgentWatch per folder. The agreement lives in
@@ -10,12 +10,12 @@ const KEY = 'agentWatch.consent';
 // "Not now" asks again after a week.
 const ASK_AGAIN_MS = 7 * 24 * 3600_000;
 const PROMPT =
-  'Yamori can read your Claude Code and Codex session logs for this repo, on this machine, to show on the map what your agents changed. While the agents panel on the map is open, your own AI CLI puts the work in plain words, as it does for the rest of the map.';
+  'Yamori can read your Claude Code, Codex, Grok and Antigravity session logs for this repo, on this machine, to show on the map what your agents changed. While the agents panel on the map is open, your own AI CLI puts the work in plain words, as it does for the rest of the map.';
 const TURN_ON = 'Turn on', NOT_NOW = 'Not now', NEVER = 'Never for this repo', OK = 'OK';
 // On by default: said once per repo, when it starts reading.
 const NOTICE =
-  'Yamori reads your Claude Code and Codex session logs for this repo, on this machine, to show on the map what your agents changed. While the agents panel on the map is open, your own AI CLI puts the work in plain words, as it does for the rest of the map.';
-const AGENTS = ['claude', 'codex'];
+  'Yamori reads your Claude Code, Codex, Grok and Antigravity session logs for this repo, on this machine, to show on the map what your agents changed. While the agents panel on the map is open, your own AI CLI puts the work in plain words, as it does for the rest of the map.';
+const AGENTS = ['claude', 'codex', 'grok', 'antigravity'];
 // What the person accepted on the map, per folder: routine changes up to a time, and items.
 const ACCEPTED = 'agentView.accepted';
 // Snapshot files, read-only, for the full diff of two versions in VS Code.

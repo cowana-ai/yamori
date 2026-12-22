@@ -18,7 +18,13 @@ type Row = Record<string, any>;
 export const NO_SESSIONS = 'No past sessions indexed yet.';
 const NO_MATCH = 'No past session matches.';
 const MAX = 5;
-const NAMES: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', cursor: 'Cursor' };
+const NAMES: Record<string, string> = {
+  claude: 'Claude Code',
+  codex: 'Codex',
+  grok: 'Grok',
+  antigravity: 'Antigravity',
+  cursor: 'Cursor',
+};
 // Words of a session's request shown (its first prompt is stored up to 500 characters).
 const ASKED = 240;
 

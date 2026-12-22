@@ -36,11 +36,11 @@ function createTimelineView({ h, s, el, nodes, send, sprite, frameKeys, reduced,
   const glyph = name => (s ? s('svg', { class: 'bn-ico', viewBox: '0 0 24 24', 'aria-hidden': 'true' }, s('path', { d: GLYPHS[name] })) : h('span', { class: 'bn-ico', 'aria-hidden': 'true' }));
   const raf = typeof requestAnimationFrame === 'function' ? requestAnimationFrame : fn => setTimeout(fn, 16);
   const DAY = 86_400_000;
-  const COLOR = { people: '#dfe7f2', claude: '#f0a77c', codex: '#a8b8ff', cursor: '#c9a6ff', more: '#8a93a6' };
-  const NAMES = { people: 'People', claude: 'Claude Code', codex: 'Codex', cursor: 'Cursor' };
+  const COLOR = { people: '#dfe7f2', claude: '#f0a77c', codex: '#a8b8ff', grok: '#f08fb0', antigravity: '#7ad7f0', cursor: '#c9a6ff', more: '#8a93a6' };
+  const NAMES = { people: 'People', claude: 'Claude Code', codex: 'Codex', grok: 'Grok', antigravity: 'Antigravity', cursor: 'Cursor' };
   // People share one row (there may be hundreds): each of their commits is a circle with
   // their initials; the row's label opens a list to show or hide each person.
-  const ORDER = ['people', 'claude', 'codex', 'cursor'];
+  const ORDER = ['people', 'claude', 'codex', 'grok', 'antigravity', 'cursor'];
   const STACK = 4, PICKER_ROWS = 200;
   // The branch the timeline reads (HEAD's first-parent line): its name, or the detached commit.
   const branchName = () => st.branch?.name || (st.branch?.detached ? 'detached at ' + st.branch.detached.slice(0, 7) : '');

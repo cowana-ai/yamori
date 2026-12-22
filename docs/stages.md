@@ -85,7 +85,7 @@ Type what you want to understand in the search bar, such as `images` or `send in
 
 ### Past agent sessions
 
-Yamori keeps what your agents' logs on this computer already say (Claude Code and Codex): what each session was asked, what it said, the commands it ran with the end of their output, and the files it edited with the lines it changed. It is redacted and capped as it is read; no AI is used and nothing leaves the machine.
+Yamori keeps what your agents' logs on this computer already say (Claude Code, Codex, Grok, and Antigravity's editor and CLI): what each session was asked, what it said, the commands it ran with the end of their output, and the files it edited with the lines it changed. It is redacted and capped as it is read; no AI is used and nothing leaves the machine.
 
 - **In search.** From three characters, a **Sessions** group comes after the changes: the day, the agent and the matched words marked. Pick one and the session opens in the panel beside the map.
 - **Opening a session.** With Yamori history's snapshots, it opens as versions. An older session with none opens on what its log says: what you asked, the files it edited (with lines added and removed) and the map steps they hold, the commands that failed and the problems found in it. File diffs need snapshots, and the panel says so.

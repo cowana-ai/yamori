@@ -13,7 +13,7 @@ function createBinsSearch({
   // --- search: jobs and stages by name here, steps through map/search; hits badge their bins ---
   let searchTimer, searchReq = 0, flowReq = 0, processReq = 0, sessionsReq = 0;
   // Past agent sessions whose words match (map/sessions, from 3 characters): after the changes.
-  const AGENT_NAMES = { claude: 'Claude Code', codex: 'Codex', cursor: 'Cursor' };
+  const AGENT_NAMES = { claude: 'Claude Code', codex: 'Codex', grok: 'Grok', antigravity: 'Antigravity', cursor: 'Cursor' };
   // A day as the map's panel says it (3 Dec), with the year when it is not this one.
   const sessionDay = ts => { const d = new Date(ts); return d.getDate() + ' ' + ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.getMonth()] + (d.getFullYear() === new Date().getFullYear() ? '' : ' ' + d.getFullYear()); };
   // A hit's words begin a little before the first match, so the match shows in one line.

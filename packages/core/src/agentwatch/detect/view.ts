@@ -38,7 +38,13 @@ export function sessionView(
   return { sessionId, agent: ordered[0]?.agent ?? 'claude', events: ordered, partial, isTest };
 }
 
-export const AGENT_NAMES: Record<Agent, string> = { claude: 'Claude Code', codex: 'Codex', cursor: 'Cursor' };
+export const AGENT_NAMES: Record<Agent, string> = {
+  claude: 'Claude Code',
+  codex: 'Codex',
+  grok: 'Grok',
+  antigravity: 'Antigravity',
+  cursor: 'Cursor',
+};
 
 // Code and settings (not docs): a claim of "done" after a README edit is not about code.
 const CODE =

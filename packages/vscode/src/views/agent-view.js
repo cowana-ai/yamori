@@ -46,7 +46,7 @@ function createAgentView({ h, s, el, world, nodes, partName, send, still, frames
   const glyph = (name, cls = '') => (s ? s('svg', { class: ('bn-ico ' + cls).trim(), viewBox: '0 0 24 24', 'aria-hidden': 'true' }, s('path', { d: GLYPHS[name] })) : h('span', { class: ('bn-ico ' + cls).trim(), 'aria-hidden': 'true' }));
   const raf = typeof requestAnimationFrame === 'function' ? requestAnimationFrame : fn => setTimeout(fn, 16);
   const clock = () => (typeof performance === 'object' ? performance.now() : Date.now());
-  const NAMES = { claude: 'Claude Code', codex: 'Codex', cursor: 'Cursor' };
+  const NAMES = { claude: 'Claude Code', codex: 'Codex', grok: 'Grok', antigravity: 'Antigravity', cursor: 'Cursor' };
   // Items with a number in the note and on the map; retries is a plain line under them.
   // Gecko sizes (sprite pixels per frame pixel): an agent (about the map's own Yamori
   // gecko), and its helper.
@@ -58,9 +58,9 @@ function createAgentView({ h, s, el, world, nodes, partName, send, still, frames
   const KEYS = Object.keys(frames);
   const PW = 30, PH = 20;
   const BASE = { 0: '#10261d', 1: '#1b4135', 2: '#429e70', 3: '#6cd294', 4: '#b0f5ab', 5: '#effec6', p: '#eea48f' };
-  const SHIFT = { yamori: 0, claude: -123, codex: 83, cursor: 123 };
+  const SHIFT = { yamori: 0, claude: -123, codex: 83, grok: -162, antigravity: 51, cursor: 123 };
   const GLOW = { cyan: '114,228,255', amber: '255,189,90', mint: '98,230,172' };
-  const TRAIL = { yamori: '#6cd294', claude: '#f0a77c', codex: '#a8b8ff', cursor: '#c9a6ff' };
+  const TRAIL = { yamori: '#6cd294', claude: '#f0a77c', codex: '#a8b8ff', grok: '#f08fb0', antigravity: '#7ad7f0', cursor: '#c9a6ff' };
   const sheets = {};
   function shade(hex, shift) {
     const r = parseInt(hex.slice(1, 3), 16) / 255, g = parseInt(hex.slice(3, 5), 16) / 255, b = parseInt(hex.slice(5, 7), 16) / 255;

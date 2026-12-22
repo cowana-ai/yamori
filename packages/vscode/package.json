@@ -468,8 +468,8 @@
         },
         "yamori.agentWatch.agents": {
           "type": "array",
-          "items": { "type": "string", "enum": ["claude", "codex"] },
-          "default": ["claude", "codex"],
+          "items": { "type": "string", "enum": ["claude", "codex", "grok", "antigravity"], "enumDescriptions": ["Claude Code", "Codex", "Grok", "Antigravity (the editor and its CLI)"] },
+          "default": ["claude", "codex", "grok", "antigravity"],
           "uniqueItems": true,
           "scope": "machine",
           "description": "Which agents' session logs Yamori reads."

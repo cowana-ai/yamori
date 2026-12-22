@@ -14,7 +14,7 @@
 // /events, and for 5 minutes after the last one leaves: core host/viewers.ts) wait for the next
 // look, so an unwatched map never calls a model.
 //
-// It reads this machine's Claude Code and Codex session logs for the folder by default (as
+// It reads this machine's Claude Code, Codex, Grok and Antigravity session logs for the folder by default (as
 // VS Code does for a trusted folder; YAMORI_AGENT_LOG_DIR points it at other logs) and shows
 // their work on the map; --no-agents leaves them unread. While its agents panel is open, your Claude Code CLI puts each session in plain words.
 //
@@ -709,7 +709,9 @@ await screen.show(entry).catch((error) => console.error('The map did not open:',
   if (watch) {
     // Said once, where the map's own lines go: what is read, and how to stop it.
     console.log(
-      ink.dim(`Reading Claude Code and Codex logs for ${path.basename(root)} on this machine (--no-agents to stop).`),
+      ink.dim(
+        `Reading Claude Code, Codex, Grok and Antigravity logs for ${path.basename(root)} on this machine (--no-agents to stop).`,
+      ),
     );
     watch.onEvent((event) => {
       if (event.type !== 'index' && (event.type !== 'events' || !event.backfill)) agents.post();

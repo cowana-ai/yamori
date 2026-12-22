@@ -37,7 +37,7 @@ function createBinsAsks({
   // calls it reaches, each opening that place. The code is one click away, under See the code.
   // The agent session the commit came from (map/commitSession: timeline/match.ts), one line that
   // opens it; nothing when no session matches or two do.
-  const AGENT_NAMES = { claude: 'Claude Code', codex: 'Codex', cursor: 'Cursor' };
+  const AGENT_NAMES = { claude: 'Claude Code', codex: 'Codex', grok: 'Grok', antigravity: 'Antigravity', cursor: 'Cursor' };
   function askSession(origin) {
     const found = origin?.commit ? asks.commits?.get(origin.commit) : undefined;
     if (!found) return undefined;

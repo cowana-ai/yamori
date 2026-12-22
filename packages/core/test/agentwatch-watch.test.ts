@@ -6,6 +6,7 @@ import fsp from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { pathToFileURL } from 'node:url';
 import { claudeDirName, headCwd, LogLocator, logDirs, mayHaveLogs } from '../src/agentwatch/paths.ts';
 import { AgentWatch, type AgentWatchEvent, logId } from '../src/agentwatch/service.ts';
 import { AgentStore, MIGRATIONS, migrate, SCHEMA_VERSION } from '../src/agentwatch/store.ts';
@@ -132,12 +133,25 @@ test('paths: Claude Code folder names, env overrides, and the name-only check', 
   if (process.platform === 'win32')
     assert.equal(claudeDirName('C:\\Users\\a\\My Repo\\.claude\\x'), 'C--Users-a-My-Repo--claude-x');
   else assert.equal(claudeDirName('/Users/a/My Repo/.claude/x'), '-Users-a-My-Repo--claude-x');
-  assert.deepEqual(logDirs({ CLAUDE_CONFIG_DIR: '/c', CODEX_HOME: '/x' }, '/h'), { claudeHome: '/c', codexHome: '/x' });
+  const antigravityHomes = [path.join('/h', '.gemini', 'antigravity'), path.join('/h', '.gemini', 'antigravity-cli')];
+  assert.deepEqual(logDirs({ CLAUDE_CONFIG_DIR: '/c', CODEX_HOME: '/x', GROK_HOME: '/g' }, '/h'), {
+    claudeHome: '/c',
+    codexHome: '/x',
+    grokHome: '/g',
+    antigravityHomes,
+  });
   assert.deepEqual(logDirs({ YAMORI_AGENT_LOG_DIR: '/d' }, '/h'), {
     claudeHome: path.join('/d', 'claude'),
     codexHome: path.join('/d', 'codex'),
+    grokHome: path.join('/d', 'grok'),
+    antigravityHomes: [path.join('/d', 'antigravity')],
   });
-  assert.deepEqual(logDirs({}, '/h'), { claudeHome: path.join('/h', '.claude'), codexHome: path.join('/h', '.codex') });
+  assert.deepEqual(logDirs({}, '/h'), {
+    claudeHome: path.join('/h', '.claude'),
+    codexHome: path.join('/h', '.codex'),
+    grokHome: path.join('/h', '.grok'),
+    antigravityHomes,
+  });
   const w = world();
   assert.equal(mayHaveLogs([w.root], w.dirs), true);
   assert.equal(mayHaveLogs([path.join(w.base, 'other')], w.dirs), false);
@@ -280,6 +294,128 @@ test('worktrees: a session in a worktree of the repo belongs to it, with repo-re
   assert.deepEqual(
     store.touches('wt1').map((touch) => [touch.file, touch.edits, touch.added]),
     [['src/helper.py', 1, 2]],
+  );
+  watch.stop();
+});
+
+test('grok and antigravity: found by the folder Grok names and the workspace Antigravity lists, read with that folder', {
+  skip: !sqliteDriver() && 'node:sqlite is not available',
+}, async () => {
+  const w = world();
+  const T = Date.parse('2026-12-01T10:00:00.000Z');
+  // Grok: sessions/<the repo's folder, URL-encoded>/<session>/updates.jsonl.
+  const grokHome = path.join(w.base, 'grok');
+  const grokSession = path.join(grokHome, 'sessions', encodeURIComponent(w.root), 'gs1');
+  fs.mkdirSync(grokSession, { recursive: true });
+  const g = (s: number, update: object) =>
+    JSON.stringify({ timestamp: T + s * 1000, method: 'session/update', params: { sessionId: 'gs1', update } });
+  fs.writeFileSync(
+    path.join(grokSession, 'updates.jsonl'),
+    lines(
+      g(0, { sessionUpdate: 'user_message_chunk', content: { type: 'text', text: 'add a helper' } }),
+      g(1, {
+        sessionUpdate: 'tool_call',
+        toolCallId: 'w',
+        title: 'write',
+        rawInput: { file_path: path.join(w.root, 'src', 'helper.py'), content: 'def h():\n    return 1\n' },
+        _meta: { 'x.ai/tool': { name: 'write' } },
+      }),
+      g(2, { sessionUpdate: 'tool_call_update', toolCallId: 'w', status: 'completed' }),
+    ),
+  );
+  // Another file of the session, and another folder's sessions: not this repo's log.
+  fs.writeFileSync(path.join(grokSession, 'chat_history.jsonl'), '{}\n');
+  fs.mkdirSync(path.join(grokHome, 'sessions', encodeURIComponent(path.join(w.base, 'other')), 'gs2'), {
+    recursive: true,
+  });
+  fs.writeFileSync(
+    path.join(grokHome, 'sessions', encodeURIComponent(path.join(w.base, 'other')), 'gs2', 'updates.jsonl'),
+    lines(g(0, { sessionUpdate: 'user_message_chunk', content: { type: 'text', text: 'elsewhere' } })),
+  );
+  // Antigravity: its conversation list names each conversation's workspace.
+  const agHome = path.join(w.base, 'antigravity');
+  const transcript = (id: string) =>
+    path.join(agHome, 'brain', id, '.system_generated', 'logs', 'transcript_full.jsonl');
+  const a = (step: number, type: string, extra: object) =>
+    JSON.stringify({
+      step_index: step,
+      type,
+      status: 'DONE',
+      created_at: new Date(T + 60_000 + step * 1000).toISOString(),
+      ...extra,
+    });
+  for (const id of ['ag1', 'ag2']) fs.mkdirSync(path.dirname(transcript(id)), { recursive: true });
+  fs.writeFileSync(
+    transcript('ag1'),
+    lines(
+      a(0, 'USER_INPUT', { content: '<USER_REQUEST>\ncheck the prices\n</USER_REQUEST>' }),
+      a(1, 'PLANNER_RESPONSE', { tool_calls: [{ name: 'run_command', args: { CommandLine: 'pytest -q' } }] }),
+      a(2, 'GENERIC', { exit_code: 0, content: 'ok' }),
+    ),
+  );
+  fs.writeFileSync(
+    transcript('ag2'),
+    lines(a(0, 'USER_INPUT', { content: '<USER_REQUEST>\nanother project\n</USER_REQUEST>' })),
+  );
+  const sqlite = sqliteDriver() as NonNullable<ReturnType<typeof sqliteDriver>>;
+  const list = new sqlite.DatabaseSync(path.join(agHome, 'conversation_summaries.db'));
+  list.exec(
+    'CREATE TABLE conversation_summaries (conversation_id TEXT, title TEXT, workspace_uris TEXT, parent_conversation_id TEXT, last_modified_time DATETIME)',
+  );
+  const add = list.prepare('INSERT INTO conversation_summaries VALUES (?, ?, ?, ?, ?)');
+  add.run('ag1', 'Check prices', JSON.stringify([pathToFileURL(w.root).href]), null, '2026-12-01');
+  add.run('ag2', 'Elsewhere', JSON.stringify([pathToFileURL(path.join(w.base, 'other')).href]), null, '2026-12-01');
+  list.close();
+  const dirs = { ...w.dirs, grokHome, antigravityHomes: [agHome] };
+  const locator = new LogLocator({ roots: [w.root], dirs, backfillDays: 7, now: () => T + 3600_000 });
+  const found = await locator.discover();
+  assert.deepEqual(
+    found.map((log) => [log.agent, log.sessionId, log.cwd]).sort(),
+    [
+      ['antigravity', 'ag1', w.root],
+      ['grok', 'gs1', w.root],
+    ].sort(),
+  );
+  assert.deepEqual(found.map((log) => logId(log)).sort(), ['ag1', 'gs1']);
+  assert.equal(
+    await locator.matches('grok', path.join(grokSession, 'chat_history.jsonl')),
+    false,
+    'only updates.jsonl is the log',
+  );
+  assert.equal(await locator.matches('antigravity', transcript('ag2')), false, 'another project');
+  // The service reads both with that folder: repo-relative files, the prompts as titles.
+  const store = new AgentStore(w.root, w.db);
+  const watch = new AgentWatch({
+    root: w.root,
+    dirs,
+    store,
+    watcher: noWatch,
+    pollMs: 60_000,
+    now: () => T + 3600_000,
+    backfillDays: 7,
+  });
+  await watch.start();
+  const sessions = watch.sessions();
+  assert.deepEqual(
+    sessions.map((one) => [one.agent, one.id, one.title]).sort(),
+    [
+      ['antigravity', 'ag1', 'check the prices'],
+      ['grok', 'gs1', 'add a helper'],
+    ].sort(),
+  );
+  assert.deepEqual(
+    watch.events('gs1').map((event) => [event.kind, event.file]),
+    [
+      ['prompt', undefined],
+      ['edit', 'src/helper.py'],
+    ],
+  );
+  assert.deepEqual(
+    watch.events('ag1').map((event) => [event.kind, event.cmd, event.exit]),
+    [
+      ['prompt', undefined, undefined],
+      ['run', 'pytest -q', 0],
+    ],
   );
   watch.stop();
 });
