@@ -191,8 +191,8 @@ New explanations use your AI CLI; nothing else calls a model.
 
 - VS Code 1.90 or later (the system map needs 1.101), or Cursor.
 - Node.js 22.13 or later for the CLI.
-- Claude Code, Codex, Cursor's, Grok's or Antigravity's CLI, signed in, for new explanations
-  (and Claude Code, Codex or Cursor for plans and chat).
+- Claude Code, Codex, Cursor's, Grok's or Antigravity's CLI, signed in, for new explanations,
+  plans and chat.
 - Python, JavaScript, TypeScript, Go, Rust or Java.
 
 ## Your data

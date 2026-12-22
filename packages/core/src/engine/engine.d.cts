@@ -9,6 +9,8 @@ declare const _exports: {
     runCursor: typeof runCursor;
     cursorModels: typeof cursorModels;
     runOneShot: typeof runOneShot;
+    runAgentTurn: typeof runAgentTurn;
+    agentTurnArgs: typeof agentTurnArgs;
     oneShotArgs: typeof oneShotArgs;
     oneShotModels: typeof oneShotModels;
     grokReply: typeof grokReply;
@@ -1033,8 +1035,24 @@ declare function cursorModels(binary: any, signal: any, run?: typeof runProcess)
 interface OneShotReply {
     text: string;
     model?: string | undefined;
+    sessionId?: string | undefined;
     usage?: { input: number; output: number; cacheRead: number } | undefined;
 }
+type AgentTurnMode = 'answer' | 'chat' | 'work';
+interface AgentTurnOptions {
+    cwd?: string;
+    model?: string;
+    effort?: string | null;
+    mode?: AgentTurnMode;
+    resumeId?: string;
+    signal?: AbortSignal;
+    timeout?: number;
+    onActivity?: (phase: string) => void;
+    run?: (binary: string, args: string[], input: string, options: object) => Promise<string>;
+    home?: string;
+}
+declare function agentTurnArgs(provider: string, schema: unknown, options?: { model?: string; effort?: string | null; mode?: AgentTurnMode; resumeId?: string; home?: string }): string[];
+declare function runAgentTurn(binary: string, provider: string, prompt: string, schema: unknown, options?: AgentTurnOptions): Promise<OneShotReply>;
 declare function oneShotArgs(provider: string, schema: unknown, options?: { model?: string; effort?: string | null }): string[];
 declare function grokReply(out: string): OneShotReply;
 declare function antigravityReply(out: string): OneShotReply;

@@ -2311,6 +2311,17 @@ test('the reading composer reuses a native terminal until it exits, even if the 
     const developer = codexArgs.find(arg => arg.startsWith('developer_instructions='));
     assert.match(JSON.parse(developer.slice('developer_instructions='.length)), /"file":"pipeline\/write\.py"/);
     assert.deepEqual(codexArgs.slice(-2), ['--', 'How does this work?']);
+    // Grok takes the reading context as extra rules; agy has no such flag, so its first message carries it.
+    await ask('grok', 'Why the retry?', 4);
+    const grokArgs = [...terminals.at(-1).options.shellArgs];
+    assert.equal(terminals.at(-1).options.shellPath, '/fixture/grok');
+    assert.equal(grokArgs[grokArgs.indexOf('--rules') + 1].includes('"file":"pipeline/write.py"'), true);
+    assert.deepEqual(grokArgs.slice(-2), ['--', 'Why the retry?']);
+    await ask('antigravity', 'Why the retry?', 5);
+    const agyArgs = [...terminals.at(-1).options.shellArgs];
+    assert.equal(terminals.at(-1).options.shellPath, '/fixture/antigravity');
+    assert.equal(agyArgs.at(-2), '-i'); assert.match(agyArgs.at(-1), /"file":"pipeline\/write\.py"[\s\S]*\n\nWhy the retry\?$/);
+    assert.ok(!agyArgs.includes('--') && !agyArgs.includes('--rules'));
   } finally { await h.close(); }
 });
 

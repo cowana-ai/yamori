@@ -473,12 +473,14 @@ async function activate(context) {
     const cwd = folder?.scheme === 'file' ? folder.fsPath : path.dirname(uri.fsPath);
     const { model, effort, cliPath } = connectionOptions(context.globalState, owner);
     const binary = await findCLI(owner, cliPath);
-    const reasoning = !effort ? [] : owner === 'claude' ? ['--effort', effort] : ['-c', 'model_reasoning_effort=' + JSON.stringify(effort)];
-    // Cursor's CLI has no system-prompt option, so its first message carries the reading context.
-    const sessionContext = owner === 'claude' ? ['--append-system-prompt', firstTurn.readingContext] : owner === 'cursor' ? [] :
+    const reasoning = !effort || owner === 'cursor' || owner === 'antigravity' ? [] : owner === 'claude' ? ['--effort', effort] : owner === 'grok' ? ['--reasoning-effort', effort] : ['-c', 'model_reasoning_effort=' + JSON.stringify(effort)];
+    // Cursor's and Antigravity's CLIs have no system-prompt option, so their first message carries
+    // the reading context; Grok takes it as extra rules.
+    const sessionContext = owner === 'claude' ? ['--append-system-prompt', firstTurn.readingContext] : owner === 'grok' ? ['--rules', firstTurn.readingContext] : owner === 'cursor' || owner === 'antigravity' ? [] :
       ['-c', 'developer_instructions=' + JSON.stringify(firstTurn.readingContext).replace(/\x7f/g, '\\u007f')];
-    const question = owner === 'cursor' ? firstTurn.readingContext + '\n\n' + firstTurn.question : firstTurn.question;
-    const launch = cliLaunch(binary, [...(model ? ['--model', model] : []), ...(owner === 'cursor' ? [] : reasoning), ...sessionContext, '--', question]);
+    const question = owner === 'cursor' || owner === 'antigravity' ? firstTurn.readingContext + '\n\n' + firstTurn.question : firstTurn.question;
+    // agy's first interactive message goes with -i; the others take it after --.
+    const launch = cliLaunch(binary, [...(model ? ['--model', model] : []), ...reasoning, ...sessionContext, ...(owner === 'antigravity' ? ['-i', question] : ['--', question])]);
     current = readerTerminals.get(key)?.terminal;
     if (current && !current.exitStatus) { current.show(); return; }
     // The Python extension skips auto-activation for terminals created with this

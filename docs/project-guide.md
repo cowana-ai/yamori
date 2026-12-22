@@ -210,7 +210,7 @@ After an approved plan completes, its changes leave the canvas and the conversat
 
 ### Move between Yamori and native agents
 
-Press **Continue from…** and select a local Codex or Claude Code conversation for the current project. Yamori imports its visible messages and retains the original session ID, so subsequent agent work can resume the provider's own context. Finish the current external turn before continuing here. External updates sync when you return to the Yamori view; **Sync linked conversation** requests a local refresh. **Open current conversation in agent terminal** resumes the same session outside Yamori.
+Press **Continue from…** and select a local Codex, Claude Code, Grok or Antigravity conversation for the current project (for Antigravity, its CLI's conversations: `agy` resumes those, not the editor's). Grok and Antigravity are read from their own session logs, without starting them. Yamori imports its visible messages and retains the original session ID, so subsequent agent work can resume the provider's own context. Finish the current external turn before continuing here. External updates sync when you return to the Yamori view; **Sync linked conversation** requests a local refresh. **Open current conversation in agent terminal** resumes the same session outside Yamori.
 
 Planning stays in a separate read-only native session and shares its reviewed proposals and conversation through Yamori history. Coding/chat session references are kept separately so importing a plan cannot accidentally grant write access. If a native session was deleted, coding resumes from saved project context in a fresh session.
 

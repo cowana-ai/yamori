@@ -1,0 +1,6 @@
+---
+"yamori": minor
+"yamori-vscode": minor
+---
+
+Grok and Antigravity chat and carry out plans in Yamori's panel, like Claude Code, Codex and Cursor. Chat runs in the project folder and only reads (Grok in its `default` mode with edits, web access and subagents denied; Antigravity in Plan mode with writes, commands and web access denied, next to the user's own Antigravity deny rules). Work may edit files in the project folder (Grok `acceptEdits`, Antigravity `accept-edits`), with commands refused and said so in the prompt; Antigravity's default mode is never used, since it may edit files in other git repositories without asking. Each turn continues the last one's session (`grok --resume`, `agy --conversation`), and an Antigravity run that stops at a step it may not take says so, keeping its edits. The panel's agent terminal starts Grok with Yamori's rules (`--rules`) and a session id of Yamori's own, resumed next time and typed into from Agent watch, and Antigravity with the rules as its first message; before, choosing either started it with Codex's flags. **Continue from…** imports Grok sessions and Antigravity CLI conversations from their own logs, and **Open in agent terminal** resumes them. The reading tab's terminal chat and agent choice offer both.

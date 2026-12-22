@@ -571,7 +571,6 @@ const CHAT_SCHEMA = { type: 'object', additionalProperties: false, properties: {
 const IMPLEMENTATION_SCHEMA = { type: 'object', additionalProperties: false, properties: { status: { type: 'string', enum: ['completed', 'blocked'] }, summary: { type: 'string' } }, required: ['status', 'summary'] };
 async function implementPlan({ provider, cliPath, model, effort, cwd, prompt, signal, onProgress, onSession, mode = 'work', session, tools, fallbackPrompt }) {
   if (!PROVIDERS[provider]) throw new Error('Choose Codex, Claude Code or Cursor first.');
-  if (ONE_SHOT.has(provider)) throw new Error(PROVIDERS[provider] + ' writes Yamori\'s explanations, but chatting and carrying out plans in Yamori\'s panel need Claude Code, Codex or Cursor for now. Choose one in Set up AI.');
   const binary = await findCLI(provider, cliPath), dir = await fs.mkdtemp(path.join(os.tmpdir(), 'yamori-implement-'));
   const output = path.join(dir, 'result.json'), schema = path.join(dir, 'schema.json');
   let pending = '', envelope, failed, usage, nativeSession, streamed = '';
@@ -618,6 +617,12 @@ async function implementPlan({ provider, cliPath, model, effort, cwd, prompt, si
     if (provider === 'codex') {
       const raw = await streamCodex(binary, prompt, outputSchema, { cwd, model, effort, tools, signal, execution: mode, resumeId: prior, onSession: remember, onText: writing, onUsage: value => { usage = value; emit({ usage }); }, onPhase: phase => emit({ phase }), onActivity: phase => emit({ kind: 'tool', phase }) });
       await fs.writeFile(output, raw);
+    } else if (ONE_SHOT.has(provider)) {
+      // Chat reads the project only; an approved plan may edit files in it. Commands stay off (see agentTurnArgs).
+      const reply = await runAgentTurn(binary, provider, prompt, outputSchema, { cwd, model, effort, mode: readOnly ? 'chat' : 'work', resumeId: prior, signal, timeout: 30 * 60 * 1000, onActivity: phase => emit({ kind: 'tool', phase }) });
+      remember(reply.sessionId);
+      if (reply.usage) { usage = reply.usage; emit({ usage }); }
+      await fs.writeFile(output, reply.text);
     } else if (provider === 'cursor') {
       // Chat stays in Cursor's read-only Ask mode; an approved plan may edit, with commands sandboxed.
       const reply = await runCursor(binary, cursorPrompt(prompt, outputSchema), { cwd, model, mode: readOnly ? 'ask' : 'work', resumeId: prior, signal, timeout: 30 * 60 * 1000, onText: writing, onSession: remember, onPhase: phase => emit({ phase }), onActivity: phase => emit({ kind: 'tool', phase }) });
@@ -639,7 +644,7 @@ async function implementPlan({ provider, cliPath, model, effort, cwd, prompt, si
     if (result.status !== 'completed') throw new Error(redact(result.summary));
     return { summary: redact(result.summary).slice(0, 6000), usage, ...(nativeSession ? { session: nativeSession } : {}) };
   } catch (error) {
-    if (prior && !nativeSession && /no (?:saved )?session|session.*(?:not found|does not exist)|no rollout|failed to load.*session/i.test(error.message) && !signal?.aborted) { onProgress?.({ phase: 'Continuing from saved project history' }); return implementPlan({ provider, cliPath, model, effort, cwd, prompt: fallbackPrompt || prompt, signal, onProgress, onSession, mode, tools }); }
+    if (prior && !nativeSession && /no (?:saved )?session|session.*(?:not found|does not exist)|no rollout|failed to load.*session|unknown conversation|conversation.*(?:not found|does not exist)/i.test(error.message) && !signal?.aborted) { onProgress?.({ phase: 'Continuing from saved project history' }); return implementPlan({ provider, cliPath, model, effort, cwd, prompt: fallbackPrompt || prompt, signal, onProgress, onSession, mode, tools }); }
     throw error;
   } finally { await fs.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }).catch(() => {}); }
 }
@@ -805,18 +810,49 @@ async function cursorModels(binary, signal, run = runProcess) {
 }
 
 // ---- Grok and Antigravity ---------------------------------------------------
-// Both answer one prompt in print mode, with the JSON schema enforced by the CLI.
-// Yamori's own requests run in an empty folder with tools off: Grok with no
-// built-in tools and every MCP tool denied, Antigravity in its read-only Plan
-// mode (its headless runs refuse commands; its default mode may edit files in
-// any git repository, so it is never used). The prompt goes in on stdin, never
-// on the command line, so long prompts fit on every system.
+// Both answer in print mode, with the JSON schema enforced by the CLI, and the
+// prompt on stdin (never the command line), so long prompts fit everywhere.
+// Three kinds of turn, each with its tools set by the CLI's own permission rules:
+//   answer: Yamori's own requests, in an empty folder, every tool off.
+//   chat:   reads and searches the project; edits, commands and web access refused.
+//   work:   an approved plan: file edits in the project folder only; commands refused.
+// Grok: `default` mode (only reads run unasked; a headless run refuses the rest), plus deny
+// rules, or `acceptEdits` for work. Antigravity: Plan mode with deny rules (deny beats any allow
+// rule), or `accept-edits` for work; its default mode may edit files in other git
+// repositories, so it is never used. Headless runs of both refuse what would need approval.
 const ANSWER_DIRECTLY = '\n\nEverything you need is in this message. Do not call any tools, read files or run commands: answer directly with the JSON the schema asks for.';
+const TURN_NOTES = {
+  chat: "\n\nIn this session you can read and search the project's files. Changing files and running commands are turned off: don't try them. Answer with the JSON the schema asks for.",
+  work: "\n\nIn this session you can read and edit the project's files. Running commands is turned off: don't run tests, git or any other command. When the edits are done, answer with the JSON the schema asks for."
+};
+// Yamori's own read-only lookups, when the user has connected Yamori to the agent (Connect agents).
+const READ_TOOLS = ['find', 'get_stage', 'list_stages', 'explain_file', 'what_changed'];
 function oneShotPrompt(prompt) { return prompt.replace(TOOLS_SECTION, '') + ANSWER_DIRECTLY; }
-function oneShotArgs(provider, schema, { model, effort } = {}) {
-  if (provider === 'grok') return ['-p', '--output-format', 'json', '--json-schema', JSON.stringify(schema), '--no-memory', '--tools', '', '--deny', 'MCPTool(*)', ...(model ? ['--model', model] : []), ...(effort ? ['--reasoning-effort', effort] : [])];
-  return ['--input-format', 'stream-json', '--output-format', 'stream-json', '--json-schema', JSON.stringify(schema), '--mode', 'plan', ...(model ? ['--model', model] : []), '-p='];
+// The user's own Antigravity deny and ask rules stay in force next to Yamori's.
+function antigravityRules(extra, home = os.homedir()) {
+  let own = {};
+  try { own = JSON.parse(require('node:fs').readFileSync(path.join(home, '.gemini', 'antigravity-cli', 'settings.json'), 'utf8')).permissions || {}; } catch { /* No settings yet. */ }
+  const list = value => Array.isArray(value) ? value.filter(item => typeof item === 'string') : [];
+  return { ...(extra.allow ? { allow: extra.allow } : {}), ask: list(own.ask), deny: [...new Set([...list(own.deny), ...extra.deny])] };
 }
+function agentTurnArgs(provider, schema, { model, effort, mode = 'answer', resumeId, home } = {}) {
+  const shape = JSON.stringify(schema);
+  if (provider === 'grok') {
+    const resume = resumeId ? ['--resume', resumeId] : [];
+    const tools = READ_TOOLS.flatMap(tool => ['--allow', 'MCPTool(' + MCP_NAME + '__' + tool + ')']);
+    const tail = [...(model ? ['--model', model] : []), ...(effort ? ['--reasoning-effort', effort] : [])];
+    if (mode === 'chat') return ['-p', '--output-format', 'json', '--json-schema', shape, '--permission-mode', 'default', ...['Edit', 'Write', 'WebFetch', 'WebSearch', 'Task'].flatMap(rule => ['--deny', rule]), ...tools, ...resume, ...tail];
+    if (mode === 'work') return ['-p', '--output-format', 'json', '--json-schema', shape, '--permission-mode', 'acceptEdits', ...tools, ...resume, ...tail];
+    return ['-p', '--output-format', 'json', '--json-schema', shape, '--no-memory', '--tools', '', '--deny', 'MCPTool(*)', ...tail];
+  }
+  const resume = resumeId ? ['--conversation', resumeId] : [];
+  const stream = ['--input-format', 'stream-json', '--output-format', 'stream-json', '--json-schema', shape];
+  const named = model ? ['--model', model] : [];
+  if (mode === 'chat') return [...stream, '--mode', 'plan', '--settings', JSON.stringify({ permissions: antigravityRules({ allow: READ_TOOLS.map(tool => 'mcp(' + MCP_NAME + '/' + tool + ')'), deny: ['write_file(*)', 'command(*)', 'execute_url(*)'] }, home) }), ...named, ...resume, '-p='];
+  if (mode === 'work') return [...stream, '--mode', 'accept-edits', ...named, ...resume, '-p='];
+  return [...stream, '--mode', 'plan', '--settings', JSON.stringify({ permissions: { deny: ['write_file(*)', 'command(*)', 'execute_url(*)', 'read_url(*)', 'mcp(*)'] } }), ...named, '-p='];
+}
+const oneShotArgs = (provider, schema, options = {}) => agentTurnArgs(provider, schema, { ...options, mode: 'answer' });
 // The answer as JSON text. A reply may wrap it in a fenced block, repeat it, or
 // add a line around it: the whole reply, the last line, each fenced block and the
 // outermost braces are tried in turn.
@@ -832,15 +868,16 @@ function jsonIn(text, who) {
   }
   throw new Error(who + ' returned incomplete JSON. Retry, or choose another model.');
 }
-// Grok's json output: one object with structured_output, modelUsage and usage.
+// Grok's json output: one object with structured_output, modelUsage, usage and the session's id.
 function grokReply(out) {
   const text = String(out).trim();
   let envelope; try { envelope = JSON.parse(text.slice(text.indexOf('{'))); } catch { throw new Error('Grok returned an unexpected response. Use Set up AI to check its sign-in.'); }
-  if (envelope.is_error) throw new Error(redact(String(envelope.result || envelope.text || 'Grok could not complete the request.')).slice(0, 1800));
+  if (envelope.is_error || envelope.type === 'error') throw new Error(redact(String(envelope.message || envelope.result || envelope.text || 'Grok could not complete the request.')).slice(0, 1800));
   const u = envelope.usage;
   return {
     text: envelope.structured_output && typeof envelope.structured_output === 'object' ? JSON.stringify(envelope.structured_output) : jsonIn(envelope.result || envelope.text, 'Grok'),
     model: Object.keys(envelope.modelUsage || {}).join(', ') || undefined,
+    sessionId: envelope.session_id || envelope.sessionId || undefined,
     usage: u ? { input: u.input_tokens || 0, output: u.output_tokens || 0, cacheRead: u.cache_read_input_tokens || 0 } : undefined
   };
 }
@@ -850,11 +887,22 @@ function antigravityReply(out) {
   for (const line of String(out).split('\n')) { if (!line.trim()) continue; try { const event = JSON.parse(line); if (event.event === 'result') result = event.result; } catch { /* A partial line is not the result. */ } }
   if (!result) throw new Error('Antigravity ended without an answer. Use Set up AI to check its sign-in, then retry.');
   if (result.status !== 'SUCCESS') throw new Error(redact(String(result.error || 'Antigravity could not complete the request.')).slice(0, 1800));
+  // A headless run ends with no reply when a step needed approval it could not get.
+  if (!String(result.response || '').trim()) throw new Error('Antigravity stopped without an answer: one of its steps needed a permission Yamori\'s runs don\'t give (such as running a command). Any file edits it made are kept. Retry, or ask it to only read and edit files.');
   const u = result.usage;
-  return { text: jsonIn(result.response, 'Antigravity'), usage: u ? { input: u.input_tokens || 0, output: (u.output_tokens || 0) + (u.thinking_tokens || 0), cacheRead: u.cache_read_tokens || 0 } : undefined };
+  return { text: jsonIn(result.response, 'Antigravity'), sessionId: result.conversation_id || undefined, usage: u ? { input: u.input_tokens || 0, output: (u.output_tokens || 0) + (u.thinking_tokens || 0), cacheRead: u.cache_read_tokens || 0 } : undefined };
 }
-async function runOneShot(binary, provider, prompt, schema, { cwd, model, effort, signal, timeout, onActivity, run = runProcess } = {}) {
-  const text = oneShotPrompt(prompt);
+// What Antigravity is doing, from its step updates: "Reading tools.py", "Updating tools.py".
+function antigravityStep(step, cwd) {
+  if (step.step_type === 'agent_response' && step.state === 'ACTIVE') return 'Thinking';
+  if (step.step_type !== 'tool' || step.state !== 'ACTIVE') return undefined;
+  const params = step.tool_info?.parameters || {}, target = Object.values(params).find(value => typeof value === 'string' && /[\\/]/.test(value));
+  const where = target ? ' ' + (cwd && path.isAbsolute(target) && !path.relative(cwd, target).startsWith('..') ? path.relative(cwd, target) : path.basename(target)) : '';
+  const name = String(step.tool_name || '');
+  return /write|edit|replace/.test(name) ? 'Updating' + where : /read|view|grep|search|list|find/.test(name) ? 'Reading' + where : 'Using ' + name.replace(/_/g, ' ');
+}
+async function runAgentTurn(binary, provider, prompt, schema, { cwd, model, effort, mode = 'answer', resumeId, signal, timeout, onActivity, run = runProcess, home } = {}) {
+  const text = mode === 'answer' ? oneShotPrompt(prompt) : prompt + TURN_NOTES[mode];
   const input = provider === 'grok' ? text : JSON.stringify({ event: 'user', message: { content: text } }) + '\n';
   let pending = '';
   const onStdout = provider !== 'antigravity' || !onActivity ? undefined : chunk => {
@@ -862,14 +910,15 @@ async function runOneShot(binary, provider, prompt, schema, { cwd, model, effort
     while ((newline = pending.indexOf('\n')) >= 0) {
       const line = pending.slice(0, newline); pending = pending.slice(newline + 1);
       try {
-        const event = JSON.parse(line), step = event.step_update || event;
-        if (event.event === 'step_update' && step.step_type === 'agent_response' && step.state === 'ACTIVE') onActivity('Thinking');
+        const event = JSON.parse(line), phase = event.event === 'step_update' ? antigravityStep(event.step_update || event, cwd) : undefined;
+        if (phase) onActivity(phase);
       } catch { /* Not an event line. */ }
     }
   };
-  const out = await run(binary, oneShotArgs(provider, schema, { model, effort }), input, { cwd, provider, signal, timeout, ...(onStdout ? { onStdout } : {}) });
+  const out = await run(binary, agentTurnArgs(provider, schema, { model, effort, mode, resumeId, home }), input, { cwd, provider, signal, timeout, ...(onStdout ? { onStdout } : {}) });
   return provider === 'grok' ? grokReply(out) : antigravityReply(out);
 }
+const runOneShot = (binary, provider, prompt, schema, options = {}) => runAgentTurn(binary, provider, prompt, schema, { ...options, mode: 'answer' });
 // `grok models`: "Default model: …" then "  * grok-x (default)" rows; `agy models`: "id<TAB>Label" rows.
 async function oneShotModels(provider, binary, signal, run = runProcess) {
   let out = '';
@@ -1772,4 +1821,4 @@ async function reviewDraft({ initial, source, level, provider, cliPath, model = 
   }
 
 }
-module.exports = { retryFailedBlocks, onCardWarning, redact, cursorJson, cursorPrompt, runCursor, cursorModels, runOneShot, oneShotArgs, oneShotModels, grokReply, antigravityReply, requestSchema, hardReviewBlocks, gistPrompt, GIST_SCHEMA, GIST_VERSION, GIST_LIMIT, compactSource, partialReply, CHAT_SCHEMA, implementPlan, IMPLEMENTATION_SCHEMA, disposePlanningSession, planPatchPrompt, parsePlanPatch, PLAN_PATCH_SCHEMA, planPrompt, parsePlan, stepDetailPrompt, parseStepDetail, rankPrompt, parseRank, PLAN_SCHEMA, STEP_DETAIL_SCHEMA, RANK_SCHEMA, WRITING_RULES, LABEL_RULE, flowPrompt, parseFlow, FLOW_SCHEMA, FLOW_FORMAT_VERSION, reviewModel, reviewDraft, writeParts, partPrompt, clampToPart, providerStatus, clearProviderStatus, readStatus, cliSource, isSetupProblem, simulationPrompt, parseSimulation, SIMULATION_SCHEMA, fastModel, TOOLS_SECTION, MCP_NAME, describeToolCall, requestStructured, notesPrompt, parseNotes, mapSummaryPrompt, parseMapSummary, NOTES_SCHEMA, MAP_SUMMARY_SCHEMA, projectContextData, reviewSchema, refinementContext, selectionPrompt, parseSelection, SELECTION_SCHEMA, refineExplanation, reviewPrompt, refinementPrompt, parseReview, refinementSteps, REFINEMENT_VERSION, READ_COST_WEIGHT, REVIEW_SCHEMA, listEfforts, listModels, editPrompt, revisionPrompt, refreshPrompt, partialView, streamCodex, schemaFor, lowerView, ORDER, LEVELS, PROVIDERS, BINARIES, SCHEMA, PROMPT_FORMAT_VERSION, cacheKey, promptFor, parseResult, findCLI, cliLaunch, runProcess, generate, hash };
+module.exports = { retryFailedBlocks, onCardWarning, redact, cursorJson, cursorPrompt, runCursor, cursorModels, runOneShot, runAgentTurn, agentTurnArgs, oneShotArgs, oneShotModels, grokReply, antigravityReply, requestSchema, hardReviewBlocks, gistPrompt, GIST_SCHEMA, GIST_VERSION, GIST_LIMIT, compactSource, partialReply, CHAT_SCHEMA, implementPlan, IMPLEMENTATION_SCHEMA, disposePlanningSession, planPatchPrompt, parsePlanPatch, PLAN_PATCH_SCHEMA, planPrompt, parsePlan, stepDetailPrompt, parseStepDetail, rankPrompt, parseRank, PLAN_SCHEMA, STEP_DETAIL_SCHEMA, RANK_SCHEMA, WRITING_RULES, LABEL_RULE, flowPrompt, parseFlow, FLOW_SCHEMA, FLOW_FORMAT_VERSION, reviewModel, reviewDraft, writeParts, partPrompt, clampToPart, providerStatus, clearProviderStatus, readStatus, cliSource, isSetupProblem, simulationPrompt, parseSimulation, SIMULATION_SCHEMA, fastModel, TOOLS_SECTION, MCP_NAME, describeToolCall, requestStructured, notesPrompt, parseNotes, mapSummaryPrompt, parseMapSummary, NOTES_SCHEMA, MAP_SUMMARY_SCHEMA, projectContextData, reviewSchema, refinementContext, selectionPrompt, parseSelection, SELECTION_SCHEMA, refineExplanation, reviewPrompt, refinementPrompt, parseReview, refinementSteps, REFINEMENT_VERSION, READ_COST_WEIGHT, REVIEW_SCHEMA, listEfforts, listModels, editPrompt, revisionPrompt, refreshPrompt, partialView, streamCodex, schemaFor, lowerView, ORDER, LEVELS, PROVIDERS, BINARIES, SCHEMA, PROMPT_FORMAT_VERSION, cacheKey, promptFor, parseResult, findCLI, cliLaunch, runProcess, generate, hash };

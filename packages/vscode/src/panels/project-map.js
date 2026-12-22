@@ -957,13 +957,15 @@ module.exports = function projectMapPanel({ engine, vscode, setting, cliPathFor,
       const chosen = await api.window.showQuickPick?.([
         { label: 'Continue a Codex conversation', action: 'codex', description: 'Import a local conversation from this project and resume its native context' },
         { label: 'Continue a Claude Code conversation', action: 'claude', description: 'Import a local conversation from this project and resume its native context' },
-        { label: 'Open current conversation in agent terminal', action: 'open', description: 'Resume the same native session in Codex, Claude Code or Cursor' },
+        { label: 'Continue a Grok conversation', action: 'grok', description: 'Import a local Grok session from this project and resume it' },
+        { label: 'Continue an Antigravity conversation', action: 'antigravity', description: 'Import a conversation from Antigravity’s CLI (agy) in this project and resume it' },
+        { label: 'Open current conversation in agent terminal', action: 'open', description: 'Resume the same native session in Codex, Claude Code, Grok, Antigravity or Cursor' },
         { label: 'Sync linked conversation', action: 'sync', description: 'Read external updates locally, without an AI call' },
         { label: 'Copy project context', action: 'copy', description: 'For moving to another provider or a web-only chat' },
         { label: 'Paste a conversation handoff', action: 'paste', description: 'Import context from a web-only or exported chat' }
       ], { title: 'Continue between Yamori and your agent' });
       if (!chosen) return;
-      if (['codex', 'claude'].includes(chosen.action)) {
+      if (['codex', 'claude', 'grok', 'antigravity'].includes(chosen.action)) {
         const provider = chosen.action, candidates = await nativeSessions.list(provider, entry.root.fsPath, cliPathFor(api, provider));
         if (!candidates.length) { api.window.showInformationMessage?.('No saved ' + PROVIDERS[provider] + ' conversations were found for this project. Use Paste a conversation handoff for a web-only chat.'); return; }
         const picked = await api.window.showQuickPick?.(candidates.map(item => ({ label: item.title.replace(/\s+/g, ' ').slice(0, 120), description: new Date(item.updatedAt).toLocaleString() + (item.branch ? ' · ' + item.branch : ''), session: item })), { title: 'Continue a conversation in ' + path.basename(entry.root.fsPath), placeHolder: 'Choose a finished or idle session' });
@@ -976,7 +978,7 @@ module.exports = function projectMapPanel({ engine, vscode, setting, cliPathFor,
       } else if (chosen.action === 'open') {
         const provider = planningProvider(), session = projectConversation(entry).sessions[provider];
         if (!session?.id) { api.window.showInformationMessage?.('Start a conversation in Work first, or import a native session. Copy project context is available for other chats.'); return; }
-        const binary = await findCLI(provider, cliPathFor(api, provider)), launch = cliLaunch(binary, provider === 'codex' ? ['resume', session.id] : ['--resume', session.id]);
+        const binary = await findCLI(provider, cliPathFor(api, provider)), launch = cliLaunch(binary, provider === 'codex' ? ['resume', session.id] : provider === 'antigravity' ? ['--conversation', session.id] : ['--resume', session.id]);
         api.window.createTerminal?.({ name: 'Yamori · ' + PROVIDERS[provider], cwd: entry.root.fsPath, shellPath: launch.command, shellArgs: launch.args, env: launch.env }).show(); session.linked = true; planSave(entry);
       }
     }

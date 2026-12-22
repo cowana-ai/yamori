@@ -123,6 +123,45 @@ test('plan comments become one line for the agent prompt; only what was added si
   assert.doesNotMatch(APPROVED_PROMPT(2), /\n/); assert.match(APPROVED_PROMPT(2), /get_plan.*done/);
 });
 
+test('Chat in the terminal starts Grok with Yamori\'s rules and its own session id, resumed next time, and Antigravity with the rules first', async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'yamori-home-')), storage = path.join(home, 'storage');
+  const created = [], info = [], errors = [];
+  const api = {
+    workspace: { isTrusted: true, getConfiguration: () => ({ get: (_, fallback) => fallback }) },
+    window: { terminals: [], showInformationMessage: text => info.push(text), showErrorMessage: text => errors.push(text),
+      createTerminal(options) { const terminal = { name: options.name, options, show() {}, sendText() {} }; created.push(terminal); api.window.terminals.push(terminal); return terminal; } }
+  };
+  const stub = { exports: {} };
+  const srcRequire = id => require(id.startsWith('.') ? path.join(__dirname, '..', 'src', id) : id);
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'src', 'extension.js'), 'utf8'), { module: stub, require: id => id === 'vscode' ? api : id === 'node:os' ? { ...os, homedir: () => home } : srcRequire(id), Buffer, AbortController, setTimeout, clearTimeout, process, __dirname: path.join(__dirname, '..', 'src'), console, URL, URLSearchParams });
+  const values = new Map([['provider', 'grok']]), context = { globalStorageUri: { fsPath: storageHome(storage) }, extensionUri: { fsPath: path.join(__dirname, '..') }, globalState: { get: (key, fallback) => values.has(key) ? values.get(key) : fallback, update: async (key, value) => values.set(key, value) } };
+  const entry = { root: { fsPath: path.join(home, 'shop'), toString: () => 'file://' + path.join(home, 'shop') } };
+  const grokHome = process.env.GROK_HOME;
+  process.env.GROK_HOME = path.join(home, '.grok');
+  try {
+    const sessions = stub.exports.createAgentSessions(context, api, { find: async provider => '/usr/local/bin/' + (provider === 'antigravity' ? 'agy' : provider) });
+    await sessions.open(entry);
+    const grok = [...created[0].options.shellArgs];
+    assert.equal(created[0].options.shellPath, '/usr/local/bin/grok');
+    assert.equal(grok[0], '--session-id'); assert.match(grok[1], /^[0-9a-f-]{36}$/);
+    assert.equal(grok[2], '--rules'); assert.match(grok[3], /yamori/i);
+    assert.equal(sessions.liveId(entry), grok[1], 'Yamori can type into the Grok session it started');
+    // Grok keeps a folder per session: once it exists, the next start resumes it.
+    fs.mkdirSync(path.join(home, '.grok', 'sessions', encodeURIComponent(entry.root.fsPath), grok[1]), { recursive: true });
+    created[0].exitStatus = { code: 0 }; api.window.terminals.length = 0;
+    await stub.exports.createAgentSessions(context, api, { find: async () => '/usr/local/bin/grok' }).open(entry);
+    assert.deepEqual([...created[1].options.shellArgs].slice(0, 2), ['--resume', grok[1]]);
+    // Antigravity has no rules flag: the rules are its first message, as with Cursor.
+    values.set('provider', 'antigravity'); created[1].exitStatus = { code: 0 }; api.window.terminals.length = 0;
+    await stub.exports.createAgentSessions(context, api, { find: async () => '/usr/local/bin/agy' }).open(entry);
+    const agy = [...created[2].options.shellArgs];
+    assert.equal(created[2].options.shellPath, '/usr/local/bin/agy');
+    assert.equal(agy.at(-2), '-i'); assert.match(agy.at(-1), /Reply only "Ready\." now\.$/);
+    assert.ok(!agy.includes('-c') && !agy.includes('--append-system-prompt'), 'never Codex or Claude Code flags');
+    assert.deepEqual(errors, []);
+  } finally { if (grokHome === undefined) delete process.env.GROK_HOME; else process.env.GROK_HOME = grokHome; fs.rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
+});
+
 test('Chat opens even when the chosen AI has no terminal CLI: another installed agent is used, and you are told', async () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'yamori-home-')), storage = path.join(home, 'storage');
   const created = [], info = [], errors = [];

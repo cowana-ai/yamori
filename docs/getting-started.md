@@ -71,10 +71,22 @@ offers one button:
 
 **Grok and Antigravity** write explanations, maps and Yamori's other plain words, one
 request at a time. Yamori runs them in an empty folder with their tools turned off
-(Grok with no built-in tools and every MCP tool denied, Antigravity in its read-only
-Plan mode), so they only read the prompt and answer; they never open or change your
-files. Quick jobs use Grok at low reasoning, or Antigravity's `…-low` model. Chat and
-carrying out plans in Yamori's panel still need Claude Code, Codex or Cursor.
+(Grok with no built-in tools and every MCP tool denied, Antigravity in Plan mode with
+writes, commands and MCP tools denied), so they only read the prompt and answer; they
+never open or change your files. Quick jobs use Grok at low reasoning, or Antigravity's
+`…-low` model.
+
+In Yamori's panel they chat and carry out plans too, each turn continuing the last one's
+session, with their own permission rules doing the limiting:
+- **Chat** runs in your project folder and only reads: Grok in its `default` mode with
+  edits, web access and subagents denied; Antigravity in Plan mode with writes,
+  commands and web access denied, next to your own Antigravity deny rules.
+- **Work** (an approved plan, or a Work request) may edit files in the project folder:
+  Grok in `acceptEdits`, Antigravity in `accept-edits`. Commands are refused in both, so
+  they don't run tests or git; Yamori says so in the prompt. Antigravity's default mode
+  is never used, because it may edit files in other git repositories without asking.
+- Both may use Yamori's read-only lookups (`find`, `get_stage`, `list_stages`,
+  `explain_file`, `what_changed`) once Yamori is connected to them.
 
 It finds the CLIs where people already have them:
 - **Claude Desktop** downloads its own copy of Claude Code; Yamori uses it and its

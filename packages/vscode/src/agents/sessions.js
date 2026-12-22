@@ -90,10 +90,12 @@ module.exports = function agentSessions({ vscode, os, engine, connectionOptions,
       // A terminal VS Code restored after a reload: same name, same project.
       return (api.window.terminals || []).find(terminal => terminal.name === name(entry) && !terminal.exitStatus);
     };
+    // A Grok session exists once Grok has a folder for it (~/.grok/sessions/<project>/<id>).
+    const grokSession = id => { try { const dir = path.join(process.env.GROK_HOME || path.join(os.homedir(), '.grok'), 'sessions'); return require('node:fs').readdirSync(dir).some(folder => require('node:fs').existsSync(path.join(dir, folder, id))); } catch { return false; } };
     // A Claude Code conversation exists once it has a transcript on disk.
     const claudeTranscript = id => { try { const dir = path.join(os.homedir(), '.claude', 'projects'); return require('node:fs').readdirSync(dir).some(folder => require('node:fs').existsSync(path.join(dir, folder, id + '.jsonl'))); } catch { return false; } };
     // The chosen AI's CLI, else the first other one installed (Claude Code, Codex,
-    // Cursor), so Chat still opens; you are told which one it used and why.
+    // Cursor, Grok, Antigravity), so Chat still opens; you are told which one it used and why.
     async function installedAgent() {
       const chosen = PROVIDERS[context.globalState.get('provider')] ? context.globalState.get('provider') : 'claude';
       for (const provider of [chosen, ...Object.keys(PROVIDERS).filter(id => id !== chosen)]) {
@@ -120,6 +122,19 @@ module.exports = function agentSessions({ vscode, os, engine, connectionOptions,
         // Cursor's CLI takes no system prompt or per-run MCP config: the rules are its
         // first message, and Yamori's tools come from ~/.cursor/mcp.json (Connect agents).
         args = ['--approve-mcps', ...(model ? ['--model', model] : []), '--', SESSION_RULES + '\n\nReply only "Ready." now.'];
+      } else if (provider === 'grok') {
+        // Grok takes Yamori's rules with --rules and a session id of Yamori's choosing, so the
+        // session can be resumed and typed into. Its Yamori tools come from Connect agents.
+        const key = AGENT_SESSION.stateKey + 'grok:' + entry.root.toString();
+        let id = context.globalState.get(key);
+        const resume = id && grokSession(id);
+        if (!resume) { id = require('node:crypto').randomUUID(); await context.globalState.update(key, id); }
+        sessionId = id;
+        args = [...(resume ? ['--resume', id] : ['--session-id', id]), '--rules', SESSION_RULES, ...(model ? ['--model', model] : [])];
+      } else if (provider === 'antigravity') {
+        // agy takes no rules flag or per-run MCP config: as with Cursor, the rules are its first
+        // message, and its Yamori tools come from ~/.gemini/config/mcp_config.json (Connect agents).
+        args = [...(model ? ['--model', model] : []), '-i', SESSION_RULES + '\n\nReply only "Ready." now.'];
       } else {
         args = ['-c', 'developer_instructions=' + JSON.stringify(SESSION_RULES), '-c', 'mcp_servers.yamori.command=' + JSON.stringify(server.command), '-c', 'mcp_servers.yamori.args=' + JSON.stringify(server.args), '-c', 'mcp_servers.yamori.env={' + Object.entries(server.env).map(([key, value]) => key + '=' + JSON.stringify(value)).join(',') + '}', ...(model ? ['--model', model] : [])];
       }
@@ -131,8 +146,8 @@ module.exports = function agentSessions({ vscode, os, engine, connectionOptions,
     }
     return {
       alive: entry => !!alive(entry),
-      // The Claude Code session running in Yamori's terminal for this folder (started in this
-      // window), or nothing: what Yamori can type into while the agent is still working.
+      // The Claude Code or Grok session running in Yamori's terminal for this folder (started in
+      // this window), or nothing: what Yamori can type into while the agent is still working.
       liveId: entry => { const known = open.get(entry.root.toString()); return known && !known.exitStatus ? sessionOf.get(known) : undefined; },
       // Ready in the background (not shown, no focus taken) so Chat opens at once.
       async ensure(entry) {
