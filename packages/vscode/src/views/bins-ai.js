@@ -421,21 +421,30 @@ function createBinsAi({
     const boxes = [...numbers].map(([bin, list]) => ({ bin, label: runLabel(list), call: bin === call, rect: targetBin(bin)?.rect })).filter(box => box.rect);
     return { way, boxes, key: run.stops.length + '|' + run.stops.find(stop => stop.role === 'call')?.ref + '|' + (ui.path.at(-1)?.key || '') };
   }
-  // The card's list: each step with what it does, where it is, and its number on the map.
+  // The card's account of the run: a few sentences by the AI CLI, each with the numbers of its steps
+  // (a click shows them on the map), then every step in a fold. Without an account, the steps show open.
+  const RUN_STORY_WAIT = { asking: 'Writing how it runs with your AI CLI…', failed: 'Your AI CLI did not answer; the steps are below.', untrusted: 'Written by your AI CLI only in a trusted folder; the steps are below.' };
   function runSection(card, it) {
     const run = card.run;
     if (!run?.stops?.length) return card.runReq && run === undefined ? h('p', { class: 'bn-muted bn-run-wait', role: 'status' }, 'Finding how it runs…') : undefined;
-    const callPart = it.part;
+    const callPart = it.part, story = card.runStory;
     const stop = (item, index) => h('li', { class: 'bn-run-stop role-' + item.role },
       h('span', { class: 'bn-run-dot', 'aria-hidden': 'true' }, String(index + 1)),
       h('button', { type: 'button', class: 'bn-run-go', data: { bins: 'runStop', part: item.part, stage: item.stage, ref: item.ref }, title: item.symbol + ' · ' + item.file + ':' + item.line + ' · show it on the map' },
         h('span', { class: 'bn-run-role' }, item.entry ? 'Starts it · ' + item.entry.kind + ' ' + item.entry.name : RUN_ROLE[item.role] || item.role),
         h('span', { class: 'bn-run-what' }, (item.role === 'call' ? it.does || item.what : item.what) || item.symbol),
-        h('span', { class: 'bn-run-where' }, [item.part !== callPart ? item.partName + ' › ' + item.stageName : item.stageName, item.feeds ? 'makes part of its input' : '', item.ai ? 'asks AI too' : ''].filter(Boolean).join(' · '))));
+        h('span', { class: 'bn-run-where' }, [item.part !== callPart ? item.partName + ' › ' + item.stageName : item.stageName,
+          item.gives?.length ? 'gives it its ' + item.gives.map(name => name.replace(/[_-]+/g, ' ')).join(', ') : '', item.takes ? 'takes its answer as its ' + item.takes.replace(/[_-]+/g, ' ') : '', item.ai ? 'asks AI too' : ''].filter(Boolean).join(' · '))));
+    const told = story?.length ? h('ul', { class: 'bn-ai-points bn-run-story' }, story.map(line => h('li', {}, line.text, ' ',
+      h('button', { type: 'button', class: 'bn-flow-cite bn-ai-cite bn-run-cite', data: { bins: 'runCite', steps: line.steps.join(',') }, title: 'Show ' + (line.steps.length > 1 ? 'these steps' : 'this step') + ' on the map', 'aria-label': 'Show steps ' + runLabel(line.steps) + ' on the map' }, runLabel(line.steps)))))
+      : RUN_STORY_WAIT[card.runStoryStatus] ? h('p', { class: 'bn-muted bn-flow-story-wait', role: 'status' }, RUN_STORY_WAIT[card.runStoryStatus]) : undefined;
+    const steps = [h('ol', { class: 'bn-run-list' }, run.stops.map(stop)),
+      run.also?.length ? h('div', { class: 'bn-muted bn-run-also' }, 'Also started by ' + run.also.map(one => one.kind + ' ' + one.name).join(', ')) : undefined];
     return h('section', { class: 'bn-ai-sec bn-run', 'aria-label': 'How it runs' },
-      h('div', { class: 'bn-kicker' }, 'How it runs · ' + plural(run.stops.length, 'step'), h('span', { class: 'bn-run-hint' }, ' · the same numbers are on the map')),
-      h('ol', { class: 'bn-run-list' }, run.stops.map(stop)),
-      run.also?.length ? h('div', { class: 'bn-muted bn-run-also' }, 'Also started by ' + run.also.map(one => one.kind + ' ' + one.name).join(', ')) : undefined);
+      h('div', { class: 'bn-kicker' }, 'How it runs', story?.length ? [' ', h('span', { class: 'bn-tag bn-flow-tag' }, 'written by AI')] : undefined),
+      told,
+      story?.length ? h('details', { class: 'bn-run-all' }, h('summary', {}, 'Every step, numbered as on the map (' + run.stops.length + ')'), ...steps)
+        : [h('div', { class: 'bn-run-hint' }, plural(run.stops.length, 'step') + ', numbered as on the map'), ...steps]);
   }
   // While a search matches, or the panel is open, the bins that hold AI calls or models stand out.
   // A search for rules lights the bins whose code makes decisions instead.
@@ -672,7 +681,7 @@ function createBinsAi({
     aiBadge, aiHits, aiKeep, askLogic, askModels, closeAi, closeAiCard, closeAsset, closeFile,
     drawAi, drawAiList, drawAsset, drawFileCard, layoutKids, linReads, logicForReqs, markAi, markRun, openAi,
     openAiCard, openAiFor, openAsset, openProse, placeFileCard, readableHeight, richH, ROLE_LABEL,
-    RULE_SEARCH, runKey, runShown, runTarget, slotted, syncAiSearch, toggleFileCard, wantLogicFor,
+    RULE_SEARCH, runKey, runLabel, runShown, runTarget, slotted, syncAiSearch, toggleFileCard, wantLogicFor,
     get logicReq() { return logicReq; }, set logicReq(value) { logicReq = value; },
     get logicRev() { return logicRev; }, set logicRev(value) { logicRev = value; },
     get modelsReq() { return modelsReq; }, set modelsReq(value) { modelsReq = value; },

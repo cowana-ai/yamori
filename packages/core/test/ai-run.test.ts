@@ -61,10 +61,20 @@ const wiring: any = {
       callee: 'ask',
       nodes: 1,
       computed: 0,
+      // Its message: the notes, built by the loader.
       parts: [
         {
-          name: 'notes',
-          from: { kind: 'built', symbol: 'load_notes', key: 'app/load.py#load_notes', ...where('app/load.py') },
+          name: 'user',
+          from: {
+            kind: 'parts',
+            entries: [
+              {
+                name: 'notes',
+                from: { kind: 'built', symbol: 'load_notes', key: 'app/load.py#load_notes', ...where('app/load.py') },
+              },
+            ],
+            ...where('app/draft.py', 26),
+          },
         },
       ],
     },
@@ -78,13 +88,22 @@ const wiring: any = {
       computed: 0,
       parts: [
         {
-          name: 'summary',
+          name: 'user',
           from: {
-            kind: 'ai',
-            id: 'a1',
-            symbol: 'draft_summary',
-            key: 'app/draft.py#draft_summary',
-            ...where('app/draft.py', 30),
+            kind: 'parts',
+            entries: [
+              {
+                name: 'summary',
+                from: {
+                  kind: 'ai',
+                  id: 'a1',
+                  symbol: 'draft_summary',
+                  key: 'app/draft.py#draft_summary',
+                  ...where('app/draft.py', 30),
+                },
+              },
+            ],
+            ...where('app/polish.py', 36),
           },
         },
       ],
@@ -150,9 +169,10 @@ test('the run around an AI call: what starts it, the steps before it, it, then w
   // What starts it is named on its first box; each step names its box: part, stage and step.
   assert.deepEqual(start?.entry, { kind: 'command', name: 'report' });
   assert.deepEqual([start?.partName, start?.stageName, start?.ref], ['Reports', 'Start', 'app/cli.py#report_cmd']);
-  // The loader builds part of what the call is told.
-  assert.equal(notes?.feeds, true);
-  assert.equal(run.stops.find((stop) => stop.symbol === 'pick_template')?.feeds, undefined);
+  // The loader hands the call its notes; the polish takes the call's answer as its summary.
+  assert.deepEqual(notes?.gives, ['notes']);
+  assert.equal(run.stops.find((stop) => stop.symbol === 'pick_template')?.gives, undefined);
+  assert.equal(run.stops.find((stop) => stop.symbol === 'polish_summary')?.takes, 'summary');
   // A step of another part it only borrows code from, and a function with no box, are left out.
   assert.ok(!run.stops.some((stop) => stop.symbol === 'trim_words' || stop.symbol === 'tidy'));
   // Another AI call in the run says so.

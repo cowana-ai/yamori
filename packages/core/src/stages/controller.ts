@@ -41,7 +41,8 @@ import { Connections } from './connections.ts';
 import { computeWiring, newWiringMemo, WIRING_VERSION, wiringKey, type Wiring } from './wiring.ts';
 import { savedWiring } from './wiring-facts.ts';
 import { aiCallCard, mlModelCard } from './ai-cards.ts';
-import { runOf } from './ai-run.ts';
+import { type AiRun, runOf } from './ai-run.ts';
+import { cachedRunStory, type RunCall, runStory } from './run-story.ts';
 import { aiId, aiIndex } from './ai-index.ts';
 import { aiSummary, cachedSummary } from './ai-summaries.ts';
 import { answerMeaning } from './answer.ts';
@@ -948,7 +949,23 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
           const id = String(value.id || '');
           const wiring = await wiringFor(item, db, graph, { facts: true });
           const run = wiring ? runOf({ wiring, map: mapContext(db, wiring), id }) : undefined;
-          reply({ id, rev: db.rev(), ...(run ? { run } : {}) });
+          // Its account in a few sentences, when one was written for this run before (run-story.ts).
+          const call = run && runCallOf(db, wiring, id);
+          const story = run && call ? cachedRunStory(item.root, run, call) : undefined;
+          reply({ id, rev: db.rev(), ...(run ? { run } : {}), ...(story ? { story } : {}) });
+          return;
+        }
+        // The run told in a few sentences by the cheap model, each pointing at its steps (run-story.ts):
+        // asked when a card's run has no account yet, only in a trusted folder; the same run never twice.
+        case 'aiRunStory': {
+          const id = String(value.id || '');
+          const wiring = await wiringFor(item, db, graph, { facts: true });
+          const run: AiRun | undefined = wiring ? runOf({ wiring, map: mapContext(db, wiring), id }) : undefined;
+          const call = run && runCallOf(db, wiring, id);
+          if (!run || !call || run.stops.length < 3) { reply({ id, status: 'none' }); return; }
+          const at = run.stops.find(stop => stop.role === 'call');
+          const story = await runStory({ root: item.root, run, call, ...(trusted() ? { ask: cheapAskFor(item, { word: 'Drafting', label: 'How this AI call runs, in plain words', places: placeOf(at?.part, at?.stage) }) } : {}) });
+          reply({ id, ...(story ? { status: 'written', story } : { status: trusted() ? 'failed' : 'untrusted' }) });
           return;
         }
         // A short summary of what a call is told, by the cheap model (ai-summaries.ts): asked
@@ -1388,6 +1405,15 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
   // first copy is waited for.
   // A step's surroundings in the program: its function among every function and its calls (kept by the
   // wiring computed in this run, else the ones with logic), the map's words for each, and where it sits.
+  // An AI call as its run's account says it: what it does, its models, what it answers with, and the
+  // files it is told and has pasted in.
+  function runCallOf(db: any, wiring: Wiring | undefined, id: string): RunCall | undefined {
+    const site = wiring?.ai.find(one => aiId(one.site) === id);
+    if (!site) return undefined;
+    const does = aiIndex(db, wiring).ai.find(one => one.id === id)?.does;
+    return { ...(does ? { does } : {}), models: site.models.map(model => model.value), output: site.output || 'text', ...(site.json ? { json: true } : {}),
+      told: site.prompts || [], pasted: (site.inputs || []).filter(file => file.includes('/')) };
+  }
   async function surroundings(item: any, db: any, graph: any, step: any, start: number) {
     const wiring = await wiringFor(item, db, graph, { facts: true });
     const facts = wiring?.facts, all: Map<string, any> = facts?.fns || logicTools(wiring).fns;

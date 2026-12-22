@@ -944,6 +944,12 @@ body.vscode-high-contrast:has(#stages-view.st-bins-on), body.vscode-high-contras
 .st-bins .bn-run-stop.role-call .bn-run-role { color: var(--bn-link); font-weight: 600; }
 .st-bins .bn-run-hint { color: var(--bn-muted); font-weight: 400; letter-spacing: 0; text-transform: none; }
 .st-bins .bn-run-also { margin-top: 6px; font-size: 12px; }
+.st-bins .bn-run-story { margin-bottom: 4px; }
+.st-bins .bn-run-cite { min-width: 22px; padding: 0 6px; font-family: var(--bn-mono); }
+.st-bins .bn-run > .bn-run-hint { font-size: 12px; margin-top: 2px; }
+.st-bins .bn-run-all { margin-top: 8px; }
+.st-bins .bn-run-all > summary { cursor: pointer; color: var(--bn-muted); font-size: 12px; }
+.st-bins .bn-run-all > summary:hover { color: var(--bn-ink); }
 .st-bins .bn-asset-head { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px; margin: 0 0 8px; padding: 0 0 10px; border-bottom: 1px solid var(--bn-hair); }
 /* The title keeps room to read; the buttons go under it when the panel is narrow. */
 .st-bins .bn-asset-title { flex: 1 1 240px; min-width: min(240px, 100%); }
@@ -4976,19 +4982,34 @@ function createBinsView(env) {
     const run = ui.ai.card?.run, call = run?.stops?.find(stop => stop.role === 'call');
     if (!call) return;
     // The deepest level that shows every step: the call's stage, its part's stages, or all the parts.
-    const parts = new Set(run.stops.map(stop => stop.part)), stages = new Set(run.stops.map(stop => stop.part + '|' + stop.stage));
-    await goPath(parts.size > 1 ? [] : stages.size > 1 ? ['job:' + call.part] : ['job:' + call.part, 'stage:' + call.stage]);
-    drawLinks();
-    fitRun(run);
+    await goRunLevel(run.stops);
+    fitRun(run.stops);
     announce('The run of ' + call.symbol + ': ' + run.stops.length + ' steps, numbered on the map');
+  }
+  // The deepest level that shows every one of these steps: their stage, their part's stages, or all the parts.
+  async function goRunLevel(stops) {
+    const first = stops[0], parts = new Set(stops.map(stop => stop.part)), stages = new Set(stops.map(stop => stop.part + '|' + stop.stage));
+    const keys = parts.size > 1 ? [] : stages.size > 1 ? ['job:' + first.part] : ['job:' + first.part, 'stage:' + first.stage];
+    if (ui.path.map(node => node.key).join('|') !== keys.join('|')) await goPath(keys);
+    drawLinks();
+  }
+  // Steps a sentence of the account points at: in view together, their boxes flashed.
+  async function showRunSteps(numbers) {
+    const run = ui.ai.card?.run, stops = numbers.map(n => run?.stops?.[n - 1]).filter(Boolean);
+    if (!stops.length) return;
+    await goRunLevel(stops);
+    fitRun(stops);
+    const keys = [...new Set(stops.map(stop => binsAi.runTarget(stop)?.item.key).filter(Boolean))];
+    flash(keys, 'Steps ' + binsAi.runLabel(numbers));
+    for (const key of keys) ui.nodes.get(key)?.classList.add('flash');
   }
   // The part of the canvas the AI panel covers (it may lie over the map's right edge), kept free.
   function panelCover() {
     const edge = canvas.el.getBoundingClientRect?.(), side = !aiPanel.hidden ? aiPanel.getBoundingClientRect?.() : undefined;
     return edge && side?.width ? Math.max(0, edge.right - side.left) : 0;
   }
-  function fitRun(run) {
-    const rects = run.stops.map(stop => binsAi.runTarget(stop)?.rect).filter(Boolean);
+  function fitRun(stops) {
+    const rects = stops.map(stop => binsAi.runTarget(stop)?.rect).filter(Boolean);
     if (!rects.length) return;
     const x = Math.min(...rects.map(r => r.x)), y = Math.min(...rects.map(r => r.y));
     const box = { x, y, w: Math.max(...rects.map(r => r.x + r.w)) - x, h: Math.max(...rects.map(r => r.y + r.h)) - y };
@@ -5978,6 +5999,7 @@ function createBinsView(env) {
       else if (what === 'flowClose') closeFlow(true);
       else if (what === 'flowGo') void goPath(JSON.parse(target.dataset.path || '[]'));
       else if (what === 'runShow') void showRun();
+      else if (what === 'runCite') void showRunSteps(String(target.dataset.steps || '').split(',').map(Number));
       else if (what === 'runStop') void showRunStop(target.dataset.part, target.dataset.stage, target.dataset.ref);
       else if (what === 'flowAlt') { if (ui.flow) { ui.flow.req = ++seq; ui.flow.focus = { part: target.dataset.part, stage: target.dataset.stage }; ui.flow.storyReq = undefined; ui.flow.storyStatus = undefined; send('map/flow', { req: ui.flow.req, q: ui.flow.flow.q, focusPart: target.dataset.part, focusStage: target.dataset.stage }); drawFlow(); } }
       else if (what === 'assetClose') closeAsset(true);
@@ -6659,6 +6681,20 @@ function createBinsView(env) {
       if (kind === 'aiRun') {
         if (!ui.ai.card || message.req !== ui.ai.card.runReq) return;
         ui.ai.card.run = message.run || null;
+        ui.ai.card.runStory = message.story;
+        // No account of it yet: the AI CLI is asked (a trusted folder only; the controller says).
+        if (!message.story && message.run?.stops?.length >= 3) {
+          ui.ai.card.runStoryReq = ++seq;
+          ui.ai.card.runStoryStatus = 'asking';
+          send('map/aiRunStory', { req: ui.ai.card.runStoryReq, id: message.id });
+        }
+        drawAi();
+        return;
+      }
+      if (kind === 'aiRunStory') {
+        if (!ui.ai.card || message.req !== ui.ai.card.runStoryReq) return;
+        ui.ai.card.runStory = message.story;
+        ui.ai.card.runStoryStatus = message.status;
         drawAi();
         return;
       }

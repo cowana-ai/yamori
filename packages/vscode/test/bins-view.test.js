@@ -3101,7 +3101,7 @@ test('an AI call\'s run on the map: its boxes numbered in the order they run, th
     const stop = (role, stage, file, symbol, extra = {}) => ({ role, part: 'j0', partName: 'Job 0', stage, stageName: 'Stage ' + stage.slice(-1), file, symbol, line: 1, ref: file + '#' + symbol, what: 'Does ' + symbol, ...extra });
     ctx.view.receive({ type: 'map/aiRun', req: asked.req, id: 'a1', rev: 1, run: { stops: [
       stop('way', 'j0s0', 'model.py', 'fn0_1', { entry: { kind: 'command', name: 'make' } }), stop('way', 'j0s1', 'train.py', 'fn1_0'),
-      stop('before', 'j0s1', 'train.py', 'inner1_0_0', { feeds: true }), stop('call', 'j0s1', 'model.py', 'fn1_1'),
+      stop('before', 'j0s1', 'train.py', 'inner1_0_0', { gives: ['meeting_notes'] }), stop('call', 'j0s1', 'model.py', 'fn1_1'),
       stop('after', 'j0s2', 'model.py', 'fn2_1'), stop('after', 'j0s1', 'train.py', 'fn1_2', { ai: true })], also: [{ kind: 'tool', name: 'make' }] } });
     await until(() => tags().length);
     // On the stage: each box with its numbers (an inner step on the box that holds it), the call's box ringed.
@@ -3114,13 +3114,34 @@ test('an AI call\'s run on the map: its boxes numbered in the order they run, th
     // The card lists every step in run order, what starts it first, the call marked.
     const rows = panel().querySelectorAll('.bn-run-stop');
     assert.equal(rows.length, 6);
-    assert.match(text(panel()), /How it runs · 6 steps/);
+    assert.match(text(panel()), /How it runsWriting how it runs with your AI CLI…6 steps, numbered as on the map/);
     assert.match(text(rows[0]), /^1Starts it · command makeDoes fn0_1Stage 0$/);
-    assert.match(text(rows[2]), /Just before.*Stage 1 · makes part of its input/);
+    assert.match(text(rows[2]), /Just before.*Stage 1 · gives it its meeting notes/);
     assert.ok(rows[3].className.includes('role-call'));
     assert.match(text(rows[3]), /The AI callAsks a model for the plan/);
     assert.match(text(rows[5]), /asks AI too/);
     assert.match(text(panel()), /Also started by tool make/);
+    // No account of the run yet: the AI CLI is asked once. Its sentences come first, each with its steps'
+    // numbers; the steps fold away under them.
+    const told = last('map/aiRunStory');
+    assert.equal(told.id, 'a1');
+    assert.match(text(panel()), /Writing how it runs with your AI CLI…/);
+    assert.ok(!panel().querySelector('.bn-run-all'), 'no account yet: the steps show open');
+    ctx.view.receive({ type: 'map/aiRunStory', req: told.req, id: 'a1', status: 'written', story: [
+      { text: 'A command starts it, and the plan step leads to the call.', steps: [1, 2] },
+      { text: 'The AI writes the plan from the notes it is given.', steps: [3, 4] },
+      { text: 'Then the plan is saved.', steps: [5, 6] }] });
+    await until(() => panel().querySelector('.bn-run-story'));
+    const sentences = panel().querySelector('.bn-run-story').children;
+    assert.deepEqual(sentences.map(text), ['A command starts it, and the plan step leads to the call. 1, 2', 'The AI writes the plan from the notes it is given. 3, 4', 'Then the plan is saved. 5, 6']);
+    assert.match(text(panel().querySelector('.bn-run')), /^How it runs written by AI/);
+    assert.equal(text(panel().querySelector('.bn-run-all').querySelector('summary')), 'Every step, numbered as on the map (6)');
+    assert.equal(ctx.posts.filter(post => post.type === 'map/aiRunStory').length, 1);
+    // A sentence's numbers show its steps on the map: steps 5 and 6 sit in two stages, so the part.
+    ctx.click(pick('runCite', panel(), button => button.dataset.steps === '5,6'));
+    await until(() => ctx.probe().path.join() === 'job:j0');
+    await ctx.probe().enter('stage:j0s1', { animate: false });
+    await until(() => tags().length === 3);
     // Show the run: its steps sit in three stages, so the part, each stage numbered.
     ctx.click(pick('runShow', panel()));
     await until(() => ctx.probe().path.join() === 'job:j0' && tags().length === 3);
