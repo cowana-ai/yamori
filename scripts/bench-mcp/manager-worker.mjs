@@ -1,4 +1,4 @@
-// Manager and worker benchmark: a manager agent (Grok) briefs a worker (Claude Code) in one of
+// Manager and worker benchmark: a manager agent (Grok, or Claude Code with --manager claude) briefs a worker (Claude Code) in one of
 // several parallel git worktrees, reviews what came back, and sends it back at most once. Hidden
 // tests then say whether the work is right. The arms are told exactly the same (the Control prompt,
 // manager-worker/control.md): `control` has no Yamori; `yamori` has what `yamori mcp install` sets up, its
@@ -10,6 +10,7 @@
 // --limit n      only the first n tasks        --reps n     runs of each task and arm (default 3; 1 in a dry run)
 // --timeout s    per agent turn (default 600)  --out dir    results folder (default results/<date>-manager-worker)
 // --arms a,b     control,yamori,tools,hooks (default the first two)   --lock       write tasks.lock.json again, for a new version of the tasks
+// --manager m    grok (default) or claude, which needs no Grok sign-in
 //
 // The tasks, fixtures, hidden tests and prompts are locked (tasks.lock.json): a run stops when any of them
 // differs, and every result names the lock it was made with.
@@ -40,12 +41,13 @@ const count = (name, fallback) => {
   process.exit(2);
 };
 const DRY = has('dry-run');
+const MANAGER = arg('manager', 'grok');
 const ARMS = arg('arms', 'control,yamori').split(',');
 const REPS = count('reps', DRY ? 1 : 3);
 const TIMEOUT = count('timeout', 600) * 1000;
 const LIMIT = arg('limit') === undefined ? Infinity : count('limit');
 const day = new Date().toISOString().slice(0, 10);
-const OUT = path.resolve(arg('out', path.join(HERE, 'results', `${day}-manager-worker`)));
+const OUT = path.resolve(arg('out', path.join(HERE, 'results', `${day}-manager-worker${MANAGER === 'grok' ? '' : `-${MANAGER}`}`)));
 const HOME = path.resolve(process.env.BENCH_HOME || path.join(HERE, 'home'));
 const SERVER = path.resolve(process.env.YAMORI_MCP || path.join(ROOT, 'packages', 'core', 'dist', 'bin.js'));
 const GROK = process.env.GROK_BIN || 'grok';
@@ -264,6 +266,7 @@ const YAMORI_TOOLS = ['find', 'list_stages', 'get_stage', 'explain_file', 'what_
 // benchmark's own, and so is the HOME it sees: Grok also imports servers, hooks and skills from your ~/.claude.json,
 // ~/.cursor and ~/.agents, where Yamori may be connected. A command it may not run is refused, and its turn goes on.
 function managerCall(run, text) {
+  if (MANAGER === 'claude') return claudeCall(run, text, run.root, [...READS.map((command) => `Bash(${command.replace('git ', 'git -C * ')}*)`), 'Bash(echo:*)'], ['Edit', 'Write', 'NotebookEdit']);
   const allow = [
     'Read', 'Grep', 'Glob', ...READS.map((command) => `Bash(${command}*)`),
     ...READS.map((command) => `Bash(${command.replace('git ', 'git -C * ')}*)`), 'Bash(ls*)', 'Bash(echo*)', 'Bash(find *)', ...(hasTools(run.arm) ? YAMORI_TOOLS.map((tool) => `MCPTool(yamori__${tool})`) : []),
@@ -278,16 +281,19 @@ function managerCall(run, text) {
   return { command: GROK, args, cwd: run.root, env: { GROK_HOME: path.join(HOME, 'grok'), HOME: path.join(HOME, 'empty'), USERPROFILE: path.join(HOME, 'empty'), ...hookEnv(run) } };
 }
 // Claude Code edits its own worktree and runs its tests, with none of your settings, hooks or other servers.
-function workerCall(run, text) {
+const workerCall = (run, text) => claudeCall(run, text, run.path, ['Edit', 'Write', 'Bash(npm test:*)', 'Bash(node --test:*)'], []);
+// As a manager it reads the repo and runs read-only git, like Grok; neither starts other agents or searches the web.
+function claudeCall(run, text, cwd, more, never) {
   const mcp = { mcpServers: hasTools(run.arm) ? { yamori: { type: 'stdio', ...serverOf(run) } } : {} };
-  const tools = ['Read', 'Grep', 'Glob', 'Edit', 'Write', 'Bash(npm test:*)', 'Bash(node --test:*)', 'Bash(ls:*)', ...READS.map((command) => `Bash(${command}:*)`)];
+  const tools = ['Read', 'Grep', 'Glob', ...more, 'Bash(ls:*)', ...READS.map((command) => `Bash(${command}:*)`)];
   const args = [
     '-p', text, '--output-format', 'stream-json', '--verbose', '--model', CLAUDE_MODEL, '--no-session-persistence', '--setting-sources', 'project',
     '--strict-mcp-config', '--mcp-config', JSON.stringify(mcp),
     ...(hasHooks(run.arm) ? ['--settings', JSON.stringify(withHooks({}, 'claude', ['grep', 'read', 'edit'], hookCommand()))] : []),
     '--allowedTools', [...tools, ...(hasTools(run.arm) ? YAMORI_TOOLS.map((tool) => `mcp__yamori__${tool}`) : [])].join(','),
+    ...(never.length ? ['--disallowedTools', [...never, 'Task', 'Agent', 'WebSearch', 'WebFetch'].join(',')] : []),
   ];
-  return { command: CLAUDE, args, cwd: run.path, env: hookEnv(run) };
+  return { command: CLAUDE, args, cwd, env: hookEnv(run) };
 }
 // Grok has no flag for MCP servers: the benchmark home's config says which there are, so runs go one at a time.
 function writeGrokConfig(run) {
@@ -407,7 +413,7 @@ async function runLive(job, lock) {
   const run = await build(task, arm);
   const turns = [];
   const step = async (who, text) => {
-    if (who === 'manager') writeGrokConfig(run);
+    if (who === 'manager' && MANAGER === 'grok') writeGrokConfig(run);
     const said = await turn(who === 'manager' ? managerCall(run, text) : workerCall(run, text), path.join(OUT, 'raw', `${name}.${turns.length + 1}-${who}.jsonl`));
     turns.push({ who, ...said });
     if (said.error) throw new Error(`${who}: ${said.error}`);
@@ -421,7 +427,7 @@ async function runLive(job, lock) {
     }
     return said.answer;
   };
-  const row = { task: task.id, kind: task.kind, arm, rep, lock: lock.digest };
+  const row = { task: task.id, kind: task.kind, arm, rep, manages: MANAGER, lock: lock.digest };
   try {
     if (task.kind === 'build') {
       const brief = await step('manager', prompt('brief', run));
@@ -450,6 +456,8 @@ async function runLive(job, lock) {
   const sum = (who, key) => turns.filter((one) => one.who === who).reduce((total, one) => total + (one[key] ?? 0), 0);
   for (const who of ['manager', 'worker'])
     row[who] = { model: turns.find((one) => one.who === who)?.model, input: sum(who, 'input'), cached: sum(who, 'cached'), output: sum(who, 'output'), cost: sum(who, 'cost'), seconds: Math.round(sum(who, 'seconds')), tools: sum(who, 'tools') };
+  // Each turn apart: the brief, the work, the review.
+  row.turns = turns.map((one) => ({ who: one.who, tokens: one.input + one.output, cost: one.cost, seconds: one.seconds, tools: one.tools }));
   row.yamoriCalls = {};
   for (const one of turns) for (const [tool, times] of Object.entries(one.yamori)) row.yamoriCalls[tool] = (row.yamoriCalls[tool] ?? 0) + times;
   // An arm that did not have what it is named for is not that arm.
@@ -545,7 +553,7 @@ function report(rows, lock) {
   const line = (words, cell) => `| ${words} | ${arms.map(cell).join(' | ')} |`;
   return [
     `# Manager and worker, ${day}`, '',
-    `Tasks version ${lock.version}, lock ${lock.digest}; ${REPS} runs of each task and arm. Runs that ended in an error are left out of every row but the last.`, '',
+    `Manager: ${MANAGER}. Tasks version ${lock.version}, lock ${lock.digest}; ${REPS} runs of each task and arm. Runs that ended in an error are left out of every row but the last.`, '',
     `| | ${arms.map((one) => one.arm).join(' | ')} |`, `|---|${arms.map(() => '---|').join('')}`,
     line('Right at the end (hidden tests pass, nothing outside the scope)', (one) => share(one.rows, (row) => row.right)),
     line('Right after the first try (build tasks)', (one) => share(one.rows.filter((row) => row.kind === 'build'), (row) => row.first?.right)),
@@ -566,6 +574,7 @@ function report(rows, lock) {
 const lock = checkLock();
 const tasks = json(DATA, 'tasks.json').tasks.slice(0, LIMIT);
 if (ARMS.some((arm) => !ALL_ARMS.includes(arm))) { console.error(`--arms takes ${ALL_ARMS.join(', ')}.`); process.exit(2); }
+if (!['grok', 'claude'].includes(MANAGER)) { console.error('--manager takes grok or claude.'); process.exit(2); }
 if (DRY) {
   ({ withHooks } = await core('mcp/hooks-config.ts'));
   let ok = true;
@@ -578,11 +587,11 @@ const jobs = Array.from({ length: REPS }, (_, rep) =>
   tasks.flatMap((task, index) => ((rep + index) % 2 ? [...ARMS].reverse() : ARMS).map((arm) => ({ task, arm, rep: rep + 1 }))),
 ).flat();
 if (!has('yes')) {
-  console.error(`This starts Grok and Claude Code for ${jobs.length} runs (3 to 4 turns each) on your own sign-ins and spends tokens. Add --yes to start, or --dry-run to check everything without them.`);
+  console.error(`This starts ${MANAGER === 'grok' ? 'Grok and Claude Code' : 'Claude Code'} for ${jobs.length} runs (3 to 4 turns each) on your own ${MANAGER === 'grok' ? 'sign-ins' : 'sign-in'} and spends tokens. Add --yes to start, or --dry-run to check everything without them.`);
   process.exit(2);
 }
 if (ARMS.some((arm) => arm !== 'control') && !fs.existsSync(SERVER)) { console.error(`No server at ${SERVER}. Run: npm run build --workspace yamori`); process.exit(2); }
-if (!process.env.GROK_BIN && !process.env.XAI_API_KEY && !fs.existsSync(path.join(HOME, 'grok', 'auth.json'))) {
+if (MANAGER === 'grok' && !process.env.GROK_BIN && !process.env.XAI_API_KEY && !fs.existsSync(path.join(HOME, 'grok', 'auth.json'))) {
   console.error(`Grok runs from the benchmark's own home, away from your ~/.grok. Sign in there once: GROK_HOME=${path.join(HOME, 'grok')} grok login`);
   process.exit(2);
 }
@@ -593,7 +602,7 @@ for (const job of jobs) {
   const file = path.join(OUT, 'raw', `${job.task.id}.${job.arm}.${job.rep}.json`);
   const before = fs.existsSync(file) ? json(file) : undefined;
   // A stopped run goes on where it was; runs with an error are made again.
-  rows.push(before && !before.error && before.lock === lock.digest ? before : await runLive(job, lock));
+  rows.push(before && !before.error && before.lock === lock.digest && (before.manages ?? 'grok') === MANAGER ? before : await runLive(job, lock));
 }
 fs.writeFileSync(path.join(OUT, 'results.json'), `${JSON.stringify(rows, null, 1)}\n`);
 fs.writeFileSync(path.join(OUT, 'RESULTS.md'), report(rows, lock));

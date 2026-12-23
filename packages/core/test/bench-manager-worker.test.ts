@@ -27,21 +27,22 @@ import fs from 'node:fs';
 import path from 'node:path';
 const args = process.argv.slice(2);
 const text = args[args.indexOf('-p') + 1];
-const manager = args.includes('--allow');
+const grok = args.includes('--allow');
+const manager = text.startsWith('You manage');
 const say = (one) => console.log(JSON.stringify(one));
-const config = manager
+const config = grok
   ? fs.readFileSync(path.join(process.env.GROK_HOME, 'config.toml'), 'utf8')
   : args[args.indexOf('--mcp-config') + 1];
-const file = manager && path.join(process.env.GROK_HOME, 'hooks', 'yamori.json');
-const hooks = manager ? (fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '') : (args[args.indexOf('--settings') + 1] ?? '');
-const hooked = args.includes('--settings') || (manager && !!hooks);
+const file = grok && path.join(process.env.GROK_HOME, 'hooks', 'yamori.json');
+const hooks = grok ? (fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '') : (args[args.indexOf('--settings') + 1] ?? '');
+const hooked = args.includes('--settings') || (grok && !!hooks);
 if (hooked) fs.appendFileSync(process.env.YAMORI_HOOK_LOG, JSON.stringify({ added: 40 }) + '\\n');
 const settings = path.join(process.env.HOME, '.claude', 'settings.json');
-const mode = manager ? JSON.parse(fs.readFileSync(settings, 'utf8')).permissions.defaultMode : undefined;
+const mode = grok ? JSON.parse(fs.readFileSync(settings, 'utf8')).permissions.defaultMode : undefined;
 fs.appendFileSync(process.env.STAND_IN_LOG, JSON.stringify({ manager, text, args, config, hooked, mode, home: process.env.HOME, cwd: process.cwd() }) + '\\n');
 say({ type: 'system', subtype: 'init', model: 'stand-in', mcp_servers: config.includes('yamori') ? [{ name: 'yamori' }] : [] });
 // As Grok does: a server's tool goes through its own use_tool.
-if (manager && config.includes('mcp_servers')) say({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'y', name: 'use_tool', input: { tool_name: 'yamori__task_brief', tool_input: {} } }] } });
+if (grok && config.includes('mcp_servers')) say({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'y', name: 'use_tool', input: { tool_name: 'yamori__task_brief', tool_input: {} } }] } });
 const review = text.includes('says it is done');
 let result = 'Change src/price.js and src/checkout.js. two-years changes src/price.js too. Discounts never stack.';
 if (review) result = 'Here it is:\\n{"accept": true, "outside": [], "overlaps": ["src/price.js"], "followUp": ""}';
@@ -148,6 +149,49 @@ test('a whole run with stand-ins: both arms are told the same, only one has Yamo
       fs.readFileSync(path.join(out, 'RESULTS.md'), 'utf8'),
       /nothing outside the scope\) \| 1\/1 \| 1\/1 \|/,
     );
+  } finally {
+    fs.rmSync(at, { recursive: true, force: true });
+  }
+});
+
+test('Claude Code as the manager: no Grok is started, it cannot edit, and both arms are told the same', () => {
+  const at = temp();
+  try {
+    const agent = path.join(at, 'agent.mjs');
+    fs.writeFileSync(agent, STAND_IN);
+    const log = path.join(at, 'calls.jsonl');
+    const out = path.join(at, 'out');
+    const done = run(['--yes', '--manager', 'claude', '--limit', '1', '--reps', '1', '--out', out], {
+      GROK_BIN: path.join(at, 'no-grok'),
+      CLAUDE_BIN: agent,
+      YAMORI_MCP: agent,
+      BENCH_HOME: path.join(at, 'home'),
+      STAND_IN_LOG: log,
+      STAND_IN_SOLUTION: path.join(BENCH, 'manager-worker', 'fixtures', 'student-price', 'solution'),
+    });
+    assert.equal(done.code, 0, done.out + done.err);
+    const rows = JSON.parse(fs.readFileSync(path.join(out, 'results.json'), 'utf8'));
+    assert.deepEqual(
+      rows.map((row: any) => [row.arm, row.manages, row.right, row.turns.map((one: any) => one.who).join(), row.error]),
+      ['control', 'yamori'].map((arm) => [arm, 'claude', true, 'manager,worker,manager', undefined]),
+    );
+    const calls = fs
+      .readFileSync(log, 'utf8')
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line));
+    const listed = (one: any, flag: string) => (one.args[one.args.indexOf(flag) + 1] as string).split(',');
+    for (const one of calls.filter((call) => call.manager)) {
+      assert.ok(listed(one, '--disallowedTools').includes('Edit'));
+      assert.ok(!listed(one, '--allowedTools').some((tool) => /^(Edit|Write)$|npm test/.test(tool)));
+    }
+    assert.deepEqual(
+      calls.map((one) => [/yamori/.test(one.config), one.hooked]),
+      [false, false, false, true, true, true].map((on) => [on, on]),
+    );
+    const told = (one: any) => one.text.replace(/\(.+?, branch/, '(…, branch');
+    assert.deepEqual(calls.slice(0, 3).map(told), calls.slice(3).map(told));
+    assert.ok(!fs.existsSync(path.join(at, 'home', 'grok')), 'no Grok home is written');
   } finally {
     fs.rmSync(at, { recursive: true, force: true });
   }

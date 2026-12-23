@@ -65,6 +65,11 @@ agent's turn (600). No full live run has been made yet.
   word for word; `yamori` also has what `yamori mcp install` sets up, the MCP server and the
   hooks, for the manager and the worker, with a map, notes and earlier sessions. `--arms` also
   takes `tools` (the server alone) and `hooks` (the hooks alone). What the notes say is in each project's `docs/decisions.md` too.
+- **Manager:** Grok, or Claude Code with `--manager claude`: it reads the repo and runs read-only
+  git, and cannot edit. Results with one say nothing about the other.
+- **Cost is skewed by the prompt cache:** Claude Code's first turn after a pause pays to write its
+  own long prompt (about $0.09 with Sonnet), and later runs read it. With few runs, compare tokens,
+  or take that out; each turn's own numbers are in `turns`.
 - **Scores:** right at the end (hidden tests pass and nothing changed outside the scope), right
   after the first try, whether the review accepted or sent back rightly and named the right
   files, tokens and time for each agent, and whether Yamori was called at all.
