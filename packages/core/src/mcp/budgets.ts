@@ -4,8 +4,8 @@ import { estimateTokens } from '../shared/tokens.ts';
 
 export const BUDGETS = {
   instructions: 100,
-  // Eight lean tools (past_sessions joined at 899 for seven).
-  toolsList: 1050,
+  // Ten lean tools: 1050 for the first eight, plus the 270 task_brief and review_worktree add.
+  toolsList: 1320,
   error: 80,
   explainFile: { outline: 500, block: 1200, full: 4000, missing: 40 },
   // find v2 answers whole functions: still far below one more round trip (15–40k tokens).
@@ -19,6 +19,9 @@ export const BUDGETS = {
   proposeChange: 800,
   // Up to 5 earlier sessions, a few lines each.
   pastSessions: { brief: 600 },
+  // A worker's brief: scope, the stages' steps and notes, earlier work, who else is there.
+  taskBrief: 1500,
+  reviewWorktree: 1500,
 } as const;
 
 export const CAPS = {

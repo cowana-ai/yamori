@@ -36,7 +36,8 @@ export interface PastArgs {
   limit?: number | undefined;
 }
 
-function open(root: string): Database | undefined {
+/** The project's store, read-only (a linked worktree's: the main checkout's); undefined without one. */
+export function openStore(root: string): Database | undefined {
   // In a linked worktree: the main checkout's sessions, which cover every worktree.
   const file = dbPath(mapRoot(root));
   const sqlite = sqliteDriver();
@@ -110,7 +111,7 @@ const clip = (text: string, max: number) => {
 
 /** The answer: up to 5 sessions as compact JSON, or a sentence when there is none. */
 export function pastSessionsAnswer(root: string, args: PastArgs): string {
-  const db = open(root);
+  const db = openStore(root);
   if (!db) return NO_SESSIONS;
   try {
     if (!hasSessions(db)) return NO_SESSIONS;

@@ -162,5 +162,36 @@
         "maximum": 5
       }
     }
+  },
+  "task_brief": {
+    "type": "object",
+    "properties": {
+      "task": {
+        "type": "string"
+      },
+      "worktree": {
+        "type": "string"
+      },
+      "files": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      }
+    },
+    "required": [
+      "task"
+    ]
+  },
+  "review_worktree": {
+    "type": "object",
+    "properties": {
+      "worktree": {
+        "type": "string"
+      },
+      "base": {
+        "type": "string"
+      }
+    }
   }
 }

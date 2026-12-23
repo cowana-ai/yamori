@@ -45,18 +45,27 @@ const BUDGET_OF = {
   add_note: BUDGETS.addNote,
   propose_change: BUDGETS.proposeChange,
   past_sessions: BUDGETS.pastSessions,
+  task_brief: BUDGETS.taskBrief,
+  review_worktree: BUDGETS.reviewWorktree,
 };
 const LIMITS = {
   add_note: `At most ${NOTES_PER_HOUR} notes an hour per project; the note is tagged with the agent's name.`,
   propose_change: 'Calls your provider (costly): at most 20 a day per project, 30 seconds apart.',
   past_sessions:
     'At most 5 sessions. Reads .yamori/yamori.db read-only: it never reads an agent log or makes a table; with none indexed it says so. Give at least one of step, file or query.',
+  task_brief:
+    "Name the worker's worktree by its folder name, branch or path (it may not exist yet), and `files` to make them the whole scope; without files, the scope is where the task's words are found and those stages. Changes no source file: it adds one line to `<git folder>/yamori/worktree-events.jsonl`, shared by every worktree (the last 2,000 are kept).",
+  review_worktree:
+    'Without `worktree`: the one the server runs in. Compared with the branch it was cut from, else the default branch; `base` overrides. Sessions are those Yamori has read (its map open, or VS Code). It says what changed, never whether to take it. Adds one line to the same log.',
 };
 
 function kind(tool) {
   const a = tool.annotations || {};
   if (a.openWorldHint) return 'calls a model';
-  return a.readOnlyHint ? 'read-only, no model call' : 'writes to the stage store, no model call';
+  if (a.readOnlyHint) return 'read-only, no model call';
+  return tool.name === 'add_note'
+    ? 'writes to the stage store, no model call'
+    : 'changes no source file, no model call';
 }
 function typeOf(schema) {
   if (schema.enum) return schema.enum.map((value) => `\`${JSON.stringify(value)}\``).join(' \\| ');

@@ -12,6 +12,8 @@ export const LEAN_TOOLS = [
   'add_note',
   'propose_change',
   'past_sessions',
+  'task_brief',
+  'review_worktree',
 ] as const;
 
 // The extension's terminal chat and "Connect agents": lean, plus what needs the editor.

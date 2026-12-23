@@ -39,6 +39,9 @@ export interface ProjectApi {
     query: string,
     opts?: { limit?: number; code?: boolean; also?: string[] },
   ): Promise<{ hits: FindHit[]; more: number; confidence: 'high' | 'low'; check?: string }>;
+  // The same question answered from the map's graph as plain text, each hit headed by its place
+  // on the map (internal: task_brief reads it).
+  findText?(query: string, opts?: { limit?: number; code?: boolean }): Promise<string>;
   // Inside root only.
   readSource(file: string, range?: { start: number; end: number }): Promise<string>;
   // Files a watcher saw change (absolute or relative to the root): the next find

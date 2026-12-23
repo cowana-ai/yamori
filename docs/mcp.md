@@ -18,11 +18,11 @@ Register it with `yamori mcp install claude|codex|cursor` (`--print` shows the c
 
 | Profile | Tools | For |
 |---|---|---|
-| `lean` (default) | `explain_file`, `find`, `list_stages`, `get_stage`, `what_changed`, `add_note`, `propose_change`, `past_sessions` | Any agent through `npx yamori mcp` |
+| `lean` (default) | `explain_file`, `find`, `list_stages`, `get_stage`, `what_changed`, `add_note`, `propose_change`, `past_sessions`, `task_brief`, `review_worktree` | Any agent through `npx yamori mcp` |
 | `editor` | The lean tools, plus `get_view`, `show_in_yamori`, `get_plan`, `save_plan`, `done`, `describe_step`, `get_pseudocode`, `read_source`, `save_pseudocode`, `pseudocode_guide` | The extension's terminal chat and **Connect agents** |
 | `all` | Every tool the server has, under its older names too | Comparisons in the benchmark |
 
-The lean `tools/list` is 1025 tokens (budget 1050); the server's instructions are 95 tokens (budget 100):
+The lean `tools/list` is 1295 tokens (budget 1320); the server's instructions are 95 tokens (budget 100):
 
 > For "where is X" or "how does Y work", call find {"query": "..."} first, not grep or file reads: matching functions with file:lines, current code, callers and callees; cite those lines. list_stages and get_stage map the parts; founder notes there are constraints for edits. Plans from your plan mode show on Yamori's map by themselves; no tool call.
 
@@ -143,6 +143,33 @@ Earlier agent sessions on a step, file or words: when, agent, request, edits, fa
 | `limit` | integer |  | ≥ 1, ≤ 5 |
 
 Answer fields: `sessions`, `more`.
+
+### `task_brief`
+
+Brief for a worker in another worktree: scope, the code's stages, founder notes, earlier sessions, other worktrees on the same files. Logged for review_worktree.
+
+*changes no source file, no model call* · answer budget: 1500 tokens · Name the worker's worktree by its folder name, branch or path (it may not exist yet), and `files` to make them the whole scope; without files, the scope is where the task's words are found and those stages. Changes no source file: it adds one line to `<git folder>/yamori/worktree-events.jsonl`, shared by every worktree (the last 2,000 are kept).
+
+| Argument | Type | Required | Limits |
+|---|---|---|---|
+| `task` | string | yes | at most 500 characters |
+| `worktree` | string |  | at most 300 characters |
+| `files` | string[] |  |  |
+
+Answer fields: `id`, `task`, `worktree`, `scope`, `code`, `stages`, `notesAreData`, `past`, `alsoChanging`.
+
+### `review_worktree`
+
+What a worktree changed against its base: functions by stage, files outside its task_brief, files other worktrees change too, its sessions' failures and tests.
+
+*changes no source file, no model call* · answer budget: 1500 tokens · Without `worktree`: the one the server runs in. Compared with the branch it was cut from, else the default branch; `base` overrides. Sessions are those Yamori has read (its map open, or VS Code). It says what changed, never whether to take it. Adds one line to the same log.
+
+| Argument | Type | Required | Limits |
+|---|---|---|---|
+| `worktree` | string |  | at most 300 characters |
+| `base` | string |  | at most 200 characters |
+
+Answer fields: `worktree`, `base`, `commits`, `uncommitted`, `brief`, `changed`, `files`, `stages`, `recorded`, `outsideBrief`, `overlaps`, `sessions`, `note`.
 
 Caps inside the budgets: logicFull 4, outlineBlocks 40, relations 3, stages 30, parts 12, steps 25, notesChars 1200, pseudocodeChars 1500, proposeSteps 12, proposeConstraints 8, wiringBrief 4, wiringFull 10.
 

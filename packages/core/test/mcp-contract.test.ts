@@ -120,7 +120,7 @@ function seedExplanation(ctx: { root: string; home: string }, rel: string) {
   );
 }
 
-test('tools/list: exactly the 8 lean tools, within its token budget, short descriptions, schemas as in the golden file', {
+test('tools/list: exactly the 10 lean tools, within its token budget, short descriptions, schemas as in the golden file', {
   skip,
 }, async () => {
   const ctx = await mapped();
@@ -140,6 +140,8 @@ test('tools/list: exactly the 8 lean tools, within its token budget, short descr
         'add_note',
         'propose_change',
         'past_sessions',
+        'task_brief',
+        'review_worktree',
       ],
     );
     const size = tokens(JSON.stringify(list));
@@ -153,11 +155,13 @@ test('tools/list: exactly the 8 lean tools, within its token budget, short descr
     for (const tool of list.tools) {
       if (reads.includes(tool.name)) assert.deepEqual(tool.annotations, { readOnlyHint: true });
     }
-    assert.deepEqual(list.tools.find((tool) => tool.name === 'add_note')!.annotations, {
-      readOnlyHint: false,
-      destructiveHint: false,
-      idempotentHint: false,
-    });
+    // task_brief and review_worktree add a line to the handoff log: not read-only, never destructive.
+    for (const name of ['add_note', 'task_brief', 'review_worktree'])
+      assert.deepEqual(list.tools.find((tool) => tool.name === name)!.annotations, {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: false,
+      });
     assert.deepEqual(list.tools.find((tool) => tool.name === 'propose_change')!.annotations, {
       readOnlyHint: true,
       openWorldHint: true,

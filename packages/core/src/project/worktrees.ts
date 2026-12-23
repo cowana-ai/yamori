@@ -309,6 +309,10 @@ export function cutFrom(root: string, branch: string | undefined): string | unde
   }
 }
 
+const isCommit = (ref: string) => /^[0-9a-f]{40,64}$/.test(ref);
+/** A base as people say it: a branch's name, or a commit's first characters. */
+export const baseName = (base: string): string => (isCommit(base) ? base.slice(0, 8) : base);
+
 // What two commits have in common never changes, so it is asked once.
 interface Common {
   mergeBase: string;
@@ -339,7 +343,7 @@ export async function worktreeChanges(
   const at = worktree.path;
   let found: ({ base: string } & Common) | undefined;
   for (const base of new Set(bases)) {
-    const tip = /^[0-9a-f]{40,64}$/.test(base) ? base : await line(at, ['rev-parse', '--verify', '-q', `${base}^{commit}`]);
+    const tip = isCommit(base) ? base : await line(at, ['rev-parse', '--verify', '-q', `${base}^{commit}`]);
     const common = tip && (await commonOf(at, worktree.head, tip));
     if (common && (!found || common.ahead < found.ahead)) found = { base, ...common };
   }
@@ -604,8 +608,11 @@ export async function worktreeReport(
   }
   const since = now - ACTIVE_DAYS * 86_400_000;
   const worktrees = await each(list, async (item): Promise<WorktreeState> => {
-    // The main checkout is compared with the default branch, the others with its branch too.
-    const bases = [cutFrom(root, item.branch), ...(item.main ? [] : [main?.branch ?? main?.head]), fallback].filter(
+    // The main checkout is compared with the default branch, the others with its branch too. A
+    // branch's name reads better than the commit it was cut at, so that commit comes last.
+    const cut = cutFrom(root, item.branch);
+    const named = cut && !isCommit(cut) ? [cut] : [];
+    const bases = [...named, ...(item.main ? [] : [main?.branch ?? main?.head]), fallback, cut].filter(
       (base): base is string => !!base && base !== item.branch,
     );
     const changes = await worktreeChanges(item, bases);
