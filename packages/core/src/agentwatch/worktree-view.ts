@@ -23,7 +23,9 @@ import type { Database } from '../stages/sqlite.ts';
 import { AGENT_NAMES } from './detect/view.ts';
 import type { SessionPost } from './link.ts';
 import type { Orca, OrcaWorktree } from './orca.ts';
+import { eventsOf } from './past.ts';
 import { sessionPlan } from './session-plan.ts';
+import { type ThreadMessage, worktreeThread } from './worktree-thread.ts';
 
 // A worktree nobody works in is looked at again after this long.
 const QUIET_MS = 5 * 60_000;
@@ -33,6 +35,8 @@ const FILES = 200;
 const SESSIONS = 200;
 // Steps of an agent's own task list sent to the page.
 const PLAN_STEPS = 30;
+// Messages of a thread sent to the page: the newest.
+const THREAD = 80;
 
 export interface WorktreeViewHost {
   root: string;
@@ -233,6 +237,59 @@ export function worktreeView(host: WorktreeViewHost) {
         .digest('hex')
         .slice(0, 12);
       call.post('worktrees', value.tag === tag ? { req, tag, same: true } : { req, tag, ...answer });
+      return;
+    }
+    // One worktree's thread of messages, or all of them in one (name "*"): who asked what, what each
+    // agent said and did, and the mail between them (worktree-thread.ts). The newest ones.
+    if (value.type === 'map/worktreeThread') {
+      const name = String(value.name ?? '');
+      const report = last && host.now() - last.at < 3000 ? last.report : await reportNow(call.map);
+      const targets = report.worktrees.filter((item) => item.active && (name === '*' || item.name === name));
+      if (!targets.length) {
+        call.post('worktreeThread', { req, name, error: 'This worktree is gone.' });
+        return;
+      }
+      const db = host.database();
+      const several = report.worktrees.filter((item) => item.active).length > 1;
+      const [mail, inOrca] = several
+        ? await Promise.all([host.orca?.mail().catch(() => undefined), host.orca?.worktrees().catch(() => undefined)])
+        : [undefined, undefined];
+      const placeOf = (file: string) => {
+        const at = stages.get(file)?.[0];
+        return at ? place(call.map, at).label : undefined;
+      };
+      const messages: ThreadMessage[] = targets
+        .flatMap((target) =>
+          worktreeThread({
+            worktree: target,
+            sessions: db
+              ? target.sessions
+                  .slice(0, 3)
+                  .map((row) => ({ id: row.id, agent: row.agent, events: eventsOf(db, row.id, 4000) }))
+              : [],
+            handoffs: report.handoffs.filter((event) => handoffFor(event, target)),
+            steps: planOf(target)?.steps ?? [],
+            ...(mail ? { mail } : {}),
+            placeOf,
+          }),
+        )
+        .sort((a, b) => a.at - b.at);
+      // Who is at it right now: Orca's word when it has one, else the agent's own log.
+      const live = targets.flatMap((target) => {
+        const open = inOrca
+          ?.get(realOf(target.path))
+          ?.agents.find((one) => one.state === 'working' || one.state === 'waiting');
+        const session = target.sessions[0];
+        if (open) return [{ worktree: target.name, agent: open.agent, state: open.state }];
+        return session?.state === 'working' ? [{ worktree: target.name, agent: session.agent, state: 'working' }] : [];
+      });
+      call.post('worktreeThread', {
+        req,
+        name,
+        messages: messages.slice(-THREAD),
+        earlier: Math.max(0, messages.length - THREAD),
+        live,
+      });
       return;
     }
     // Open in Orca (your click): Orca brings that worktree to the front. Nothing else is asked of it.

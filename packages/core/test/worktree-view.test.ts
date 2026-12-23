@@ -244,3 +244,65 @@ test('Orca’s live states come with the list for a worktree it manages, and Ope
     repo.done();
   }
 });
+
+test('a worktree’s thread, and all of them in one, newest last', async () => {
+  const repo = worktreeRepo();
+  work(repo);
+  appendHandoff(repo.root, {
+    kind: 'task_brief',
+    id: 'b1',
+    at: Date.now() - 2 * 3600_000,
+    by: 'Grok',
+    worktree: 'students',
+    task: 'Student price',
+  });
+  const orca = {
+    worktrees: async () =>
+      new Map([
+        [
+          fs.realpathSync.native(repo.students),
+          {
+            path: repo.students,
+            name: 'students',
+            agents: [{ agent: 'claude', state: 'working', since: 5, live: true }],
+          },
+        ],
+      ]),
+    mail: async () => [
+      {
+        at: Date.now() + 3_600_000,
+        from: { name: 'grok', agent: 'grok' },
+        to: { name: 'claude', agent: 'claude', path: repo.students },
+        text: 'How far are you?',
+        type: 'question',
+      },
+    ],
+    open: async () => ({ ok: true, notice: '' }),
+  };
+  const page = link(repo, { orca });
+  try {
+    const one = await page.ask({ type: 'map/worktreeThread', req: 1, name: 'students' });
+    assert.deepEqual(
+      one.messages.map((message: any) => [message.kind, message.fromName]),
+      [
+        ['brief', 'Grok'],
+        ['asked', 'You'],
+        ['tests', 'Claude Code'],
+        ['did', 'Claude Code'],
+        ['mail', 'Grok'],
+      ],
+    );
+    assert.deepEqual([one.earlier, one.live], [0, [{ worktree: 'students', agent: 'claude', state: 'working' }]]);
+    assert.equal(one.messages[3].text, 'Changed Shop › Work out the price');
+    const all = await page.ask({ type: 'map/worktreeThread', req: 2, name: '*' });
+    assert.deepEqual(
+      [...new Set(all.messages.map((message: any) => message.worktree))],
+      ['students'],
+      'nobody worked in the other',
+    );
+    assert.match((await page.ask({ type: 'map/worktreeThread', req: 3, name: 'nobody' })).error, /gone/);
+  } finally {
+    page.close();
+    repo.done();
+  }
+});

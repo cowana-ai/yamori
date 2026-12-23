@@ -28,8 +28,10 @@ function createBinsWorktrees({ agentView, announce, dockBranch, goPath, h, icon,
   const REFRESH_MS = 15_000;
   const NAMES = { claude: 'Claude Code', codex: 'Codex', grok: 'Grok', antigravity: 'Antigravity', cursor: 'Cursor' };
   // list: what core said (undefined until it did); sel: the one the map shows, or all; review: its facts;
+  // tab: the card's side in view (the thread of messages, or the changes); thread: its messages;
+  // heard: the ones already shown (a new one comes in softly); pinned: the thread stays at its newest.
   // plan: the files the plan it wrote says it will change, placed on the map.
-  const st = { list: undefined, tag: undefined, req: 0, at: 0, timer: undefined, sel: undefined, review: undefined, reviewReq: 0, by: new Map(), plan: undefined, planReq: 0, planKey: '', more: new Set() };
+  const st = { list: undefined, tag: undefined, req: 0, at: 0, timer: undefined, sel: undefined, review: undefined, reviewReq: 0, by: new Map(), plan: undefined, planReq: 0, planKey: '', more: new Set(), tab: 'thread', thread: undefined, threadReq: 0, heard: undefined, pinned: true };
   // Every worktree at once: the project as it will be with all of their work.
   const ALL = '*';
   // The one picked (not all), and the ones the map shows the work of.
@@ -86,7 +88,10 @@ function createBinsWorktrees({ agentView, announce, dockBranch, goPath, h, icon,
     st.timer.unref?.();
   }
   function take(message) {
-    if (message.req !== st.req || message.same) return;
+    if (message.req !== st.req) return;
+    // Agents did something: the thread in view is read again, whatever the list says.
+    if (st.sel && st.tab === 'thread') askThread();
+    if (message.same) return;
     st.list = message;
     st.tag = message.tag;
     if (st.sel && (one() ? !all().some(item => item.name === st.sel) : !on())) { st.sel = undefined; draw(); }
@@ -234,10 +239,12 @@ function createBinsWorktrees({ agentView, announce, dockBranch, goPath, h, icon,
   // --- one worktree: the map as it will be, and its card -----------------------------------------
   function open(name) {
     if (name === ALL ? !on() : !all().some(item => item.name === name)) return;
-    if (st.sel !== name) { st.review = undefined; st.plan = undefined; st.planKey = ''; st.orca = undefined; st.more.clear(); }
+    if (st.sel !== name) { st.review = undefined; st.plan = undefined; st.planKey = ''; st.orca = undefined; st.thread = undefined; st.heard = undefined; st.more.clear(); }
+    st.pinned = true;
     st.sel = name;
     if (name === ALL) for (const item of all()) askChanges(item.name);
     else { askReview(); askChanges(name); }
+    askThread();
     drawPill();
     draw();
     onChange();
@@ -251,6 +258,17 @@ function createBinsWorktrees({ agentView, announce, dockBranch, goPath, h, icon,
     draw();
     onChange();
     announce('The map shows the project as it is now.');
+  }
+  function askThread() {
+    st.threadReq = nextSeq();
+    send('map/worktreeThread', { req: st.threadReq, name: st.sel });
+  }
+  function takeThread(message) {
+    if (message.req !== st.threadReq || message.name !== st.sel) return;
+    // What was on screen before this answer is not new.
+    if (st.thread?.name === st.sel) st.heard = new Set([...(st.heard || []), ...st.thread.messages.map(one => one.id)]);
+    st.thread = message.error ? { name: st.sel, error: message.error, messages: [] } : message;
+    if (st.tab === 'thread') draw();
   }
   function askReview() {
     st.reviewReq = nextSeq();
@@ -343,13 +361,64 @@ function createBinsWorktrees({ agentView, announce, dockBranch, goPath, h, icon,
         h('p', { class: 'bn-wt-sub' }, git.filter(Boolean).join(' · '))),
       h('div', { class: 'bn-actions' }, h('button', { type: 'button', class: 'bn-btn sm bn-close', data: { bins: 'worktreeClose' }, 'aria-label': 'Back to the project as it is now', title: 'Back to now (Esc)' }, '×')));
     if (review?.error) { panel.replaceChildren(head, h('p', { class: 'bn-muted', role: 'status' }, review.error)); return; }
-    panel.replaceChildren(...[head, askedPart(facts), planPart(facts?.plan || item?.plan), changesPart(facts), factsPart(facts)].filter(Boolean));
+    const session = item?.sessions?.[0];
+    const go = h('div', { class: 'bn-wt-go' },
+      item?.orca ? h('button', { type: 'button', class: 'bn-btn sm primary', data: { bins: 'worktreeOrca', name: st.sel }, disabled: !!st.orca?.asking, title: 'Bring this worktree and its agent to the front in Orca' }, 'Open in Orca') : undefined,
+      session ? h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'sessionOpen', id: session.id, agent: session.agent, title: item.brief?.task || '' }, title: 'What it did, step by step' }, 'Open its session') : undefined,
+      st.orca?.notice ? h('span', { class: 'bn-muted', role: 'status' }, st.orca.notice) : undefined);
+    panel.replaceChildren(...[head, go, tabs([['thread', 'Thread'], ['changes', 'Changes']]),
+      ...(st.tab === 'thread' ? [threadPart()] : [planPart(facts?.plan || item?.plan), changesPart(facts), factsPart(facts)])].filter(Boolean));
+    stay();
   }
-  function askedPart(facts) {
-    if (!facts) return undefined;
-    const brief = facts.brief, asked = facts.sessions[0]?.asked;
-    if (!brief && !asked) return undefined;
-    return h('p', { class: 'bn-wt-asked' }, h('span', { class: 'bn-wt-asked-by' }, brief ? (brief.by ? brief.by + ' asked, ' : 'Asked, ') + minutes(brief.at) : 'It was asked'), h('span', {}, '“' + (brief ? brief.task : asked) + '”'));
+  // The card's two sides. The thread is what was said and done; the other is what it adds up to.
+  const tabs = list => h('div', { class: 'bn-wt-tabs', role: 'tablist' }, list.map(([id, label]) => h('button', { type: 'button', role: 'tab', class: 'bn-wt-tab' + (st.tab === id ? ' on' : ''), 'aria-selected': String(st.tab === id), data: { bins: 'worktreeTab', tab: id } }, label)));
+  // The thread stays at its newest message unless you scrolled up to read.
+  panel.addEventListener?.('scroll', () => { if (st.tab === 'thread') st.pinned = panel.scrollHeight - panel.scrollTop - panel.clientHeight < 48; });
+  function stay() { if (st.tab === 'thread' && st.pinned && panel.scrollHeight) panel.scrollTop = panel.scrollHeight; }
+  const clock = ms => new Date(ms).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+  const dayOf = ms => {
+    const at = new Date(ms), now = new Date();
+    const days = Math.round((new Date(now.getFullYear(), now.getMonth(), now.getDate()) - new Date(at.getFullYear(), at.getMonth(), at.getDate())) / 86400000);
+    return days <= 0 ? 'Today' : days === 1 ? 'Yesterday' : at.toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+  };
+  const SAID = new Set(['asked', 'said', 'brief', 'mail']);
+  const MARK = { ok: 'M5 12.5l4.5 4.5L19 7.5', bad: 'M7 7l10 10M17 7L7 17', none: 'M12 11.5a.5.5 0 1 0 0 1 .5.5 0 0 0 0-1' };
+  // Words someone wrote are a bubble (yours on the right); what happened is a line between them.
+  function messageRow(message) {
+    const fresh = st.heard && !st.heard.has(message.id) ? ' new' : '';
+    const where = st.sel === ALL ? h('span', { class: 'bn-wt-msg-in' }, ' · ' + message.worktree) : undefined;
+    const time = message.at ? h('time', { class: 'bn-wt-msg-time', title: new Date(message.at).toLocaleString() }, clock(message.at)) : undefined;
+    if (SAID.has(message.kind)) {
+      const mine = message.from === 'you';
+      return h('li', { class: 'bn-wt-msg ' + (mine ? 'out' : 'in') + fresh },
+        mine ? undefined : h('span', { class: 'bn-wt-msg-who', 'aria-hidden': 'true' }, agentIcon(message.from)),
+        h('div', { class: 'bn-wt-bubble' },
+          h('div', { class: 'bn-wt-msg-head' }, h('b', {}, message.fromName), message.toName ? h('span', {}, ' to ' + message.toName) : undefined, where, message.note ? tag('', message.note) : undefined, time),
+          h('p', {}, message.text)));
+    }
+    return h('li', { class: 'bn-wt-did' + (message.tone ? ' ' + message.tone : '') + fresh },
+      h('span', { class: 'bn-wt-did-mark', 'aria-hidden': 'true' }, icon(MARK[message.tone] || MARK.none, 12)),
+      h('span', { class: 'bn-wt-did-text' }, h('b', {}, message.fromName), ' ' + message.text.charAt(0).toLowerCase() + message.text.slice(1), message.note ? h('span', { class: 'bn-wt-did-note' }, ' · ' + message.note) : undefined, where),
+      time);
+  }
+  function threadPart() {
+    const thread = st.thread?.name === st.sel ? st.thread : undefined;
+    if (!thread) return h('p', { class: 'bn-muted', role: 'status' }, 'Reading what was said and done…');
+    if (thread.error) return h('p', { class: 'bn-muted', role: 'status' }, thread.error);
+    const rows = thread.earlier ? [h('li', { class: 'bn-wt-day' }, plural(thread.earlier, 'earlier message') + ' not shown')] : [];
+    let day = '';
+    for (const message of thread.messages) {
+      const label = message.at ? dayOf(message.at) : '';
+      if (label && label !== day) { day = label; rows.push(h('li', { class: 'bn-wt-day' }, label)); }
+      rows.push(messageRow(message));
+    }
+    // At it right now: the last line of the thread, as someone typing is in a messenger.
+    for (const live of thread.live || [])
+      rows.push(h('li', { class: 'bn-wt-msg in live' }, h('span', { class: 'bn-wt-msg-who', 'aria-hidden': 'true' }, agentIcon(live.agent)),
+        h('div', { class: 'bn-wt-bubble' }, live.state === 'working' ? h('span', { class: 'bn-wt-typing', 'aria-hidden': 'true' }, h('i'), h('i'), h('i')) : undefined,
+          h('span', { class: 'bn-wt-live-words' }, (NAMES[live.agent] || live.agent) + (live.state === 'waiting' ? ' is waiting for an answer' : ' is working') + (st.sel === ALL ? ' in ' + live.worktree : '')))));
+    if (!rows.length) return none(st.sel === ALL ? 'Nothing on record yet: no agent session, brief or message in these worktrees.' : 'Nothing on record yet: no agent session, brief or message for this worktree.');
+    return h('ol', { class: 'bn-wt-thread', role: 'log', 'aria-label': 'What was said and done, oldest first' }, rows);
   }
   // The agent's own task list, by its own account: what is done, the step it is on, what is left.
   function planPart(plan) {
@@ -423,11 +492,7 @@ function createBinsWorktrees({ agentView, announce, dockBranch, goPath, h, icon,
         over.places[0] ? [' · ', placeLink(over.places[0])] : undefined, fitWords(over)))) : fact('Overlap', 'No other worktree changes the same files.'),
       landWords(mine?.lands) ? fact('Merging', h('span', { class: mine.lands.clean ? '' : 'hit' }, landWords(mine.lands))) : undefined,
       facts.brief ? fact('Its brief', facts.drift.length ? some('drift', facts.drift, one => h('li', {}, 'Outside it: ' + one.file, one.places[0] ? [' · ', placeLink(one.places[0])] : undefined)) : 'Every change is inside it.') : undefined,
-      ...(session?.problems || []).filter(problem => !(tests?.exit && problem.includes(tests.cmd))).slice(0, 4).map(problem => fact('Its log', h('span', { class: 'bad' }, problem)))),
-    h('div', { class: 'bn-wt-go' },
-      mine?.orca ? h('button', { type: 'button', class: 'bn-btn sm primary', data: { bins: 'worktreeOrca', name: st.sel }, disabled: !!st.orca?.asking, title: 'Bring this worktree and its agent to the front in Orca' }, 'Open in Orca') : undefined,
-      session ? h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'sessionOpen', id: session.id, agent: session.agent, title: session.asked }, title: 'What it did, step by step' }, 'Open its session') : undefined),
-    st.orca?.notice ? h('p', { class: 'bn-muted', role: 'status' }, st.orca.notice) : undefined);
+      ...(session?.problems || []).filter(problem => !(tests?.exit && problem.includes(tests.cmd))).slice(0, 4).map(problem => fact('Its log', h('span', { class: 'bad' }, problem)))));
   }
 
   // Whether its work still goes into the branch it left, as git says.
@@ -473,7 +538,8 @@ function createBinsWorktrees({ agentView, announce, dockBranch, goPath, h, icon,
         group.map(row => h('p', { class: 'bn-wt-way' }, h('span', { class: 'bn-wt-way-by' }, row.by), h('span', { class: 'bn-wt-now' + (wordsOf(row)?.now ? '' : ' plain') }, wordsOf(row)?.now || row.words || named(row)))));
     }, 'bn-wt-changes'))
       : waiting ? section('The same step, more than one way', h('p', { class: 'bn-muted', role: 'status' }, 'Reading what each changes…')) : undefined;
-    panel.replaceChildren(...[head, work, fit, meet].filter(Boolean));
+    panel.replaceChildren(...[head, tabs([['thread', 'Thread'], ['changes', 'Together']]), ...(st.tab === 'thread' ? [threadPart()] : [work, fit, meet])].filter(Boolean));
+    stay();
   }
 
   // The map's clicks: true when one was this part's.
@@ -484,6 +550,7 @@ function createBinsWorktrees({ agentView, announce, dockBranch, goPath, h, icon,
     // The same one again: back to now.
     if (what === 'worktreeOpen' && name) { if (name === st.sel && target.classList?.contains?.('bn-tl-wtlabel')) close(); else open(name); return true; }
     if (what === 'worktreeClose') { close(); return true; }
+    if (what === 'worktreeTab') { st.tab = target.dataset.tab === 'changes' ? 'changes' : 'thread'; st.pinned = true; if (st.tab === 'thread') askThread(); draw(); return true; }
     if (what === 'worktreeMore') { st.more.add(target.dataset.id); draw(); return true; }
     if (what === 'worktreeOrca' && name) { st.orca = { asking: nextSeq() }; send('map/worktreeOrca', { req: st.orca.asking, name }); draw(); return true; }
     if (what === 'worktreePlace') { void goPath(['job:' + target.dataset.part, 'stage:' + target.dataset.stage]); return true; }
@@ -495,6 +562,7 @@ function createBinsWorktrees({ agentView, announce, dockBranch, goPath, h, icon,
     else if (kind === 'worktreeChanges') takeChanges(message);
     else if (kind === 'worktreeWords') takeWords(message);
     else if (kind === 'worktreePlan') takePlan(message);
+    else if (kind === 'worktreeThread') takeThread(message);
     else if (kind === 'worktreeOrca') { if (message.req === st.orca?.asking) { st.orca = { notice: message.notice }; draw(); announce(message.notice); } }
     else return false;
     return true;
@@ -547,11 +615,46 @@ const BINS_WORKTREES_STYLE = `
 .st-bins .bn-wt-panel p { margin: 0; overflow-wrap: anywhere; }
 .st-bins .bn-wt-agent { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 12.5px; color: var(--bn-ink); }
 .st-bins .bn-wt-sub { margin-top: 2px; font-size: 11.5px; color: var(--bn-muted); }
-.st-bins .bn-wt-asked { display: grid; gap: 2px; padding: 4px 0 12px; font-size: 13px; line-height: 1.5; text-wrap: pretty; }
-.st-bins .bn-wt-asked-by { font-size: 11.5px; color: var(--bn-muted); }
 .st-bins .bn-wt-sec { display: grid; gap: 8px; padding: 12px 0; border-top: 1px solid var(--bn-hair); }
 .st-bins .bn-wt-sec h4 { margin: 0; font-size: 11.5px; font-weight: 600; color: var(--bn-muted); }
-.st-bins .bn-wt-go { display: flex; flex-wrap: wrap; gap: 8px; }
+.st-bins .bn-wt-go { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 0 0 10px; font-size: 11.5px; }
+/* The card's two sides, and the thread: bubbles for words, lines for what happened. */
+.st-bins .bn-wt-tabs { display: flex; gap: 2px; padding: 2px; margin: 0 0 10px; border: 1px solid var(--bn-hair); border-radius: 8px; background: var(--bn-page); position: sticky; top: -12px; z-index: 2; }
+.st-bins .bn-wt-tab { all: unset; box-sizing: border-box; flex: 1; min-height: 26px; display: grid; place-items: center; cursor: pointer; border-radius: 6px; font-size: 12px; font-weight: 600; color: var(--bn-muted); }
+.st-bins .bn-wt-tab:hover { color: var(--bn-ink); }
+.st-bins .bn-wt-tab.on { background: var(--bn-surface); color: var(--bn-ink); box-shadow: 0 0 0 1px var(--bn-border); }
+.st-bins .bn-wt-tab:focus-visible { outline: 2px solid var(--bn-focus); outline-offset: 1px; }
+.st-bins .bn-wt-thread { list-style: none; margin: 0; padding: 0 0 4px; display: flex; flex-direction: column; gap: 8px; font-size: 12.5px; }
+.st-bins .bn-wt-day { align-self: center; padding: 2px 0; font-size: 11px; color: var(--bn-muted); }
+.st-bins .bn-wt-msg { display: flex; align-items: flex-end; gap: 6px; max-width: 94%; }
+.st-bins .bn-wt-msg.out { align-self: flex-end; }
+.st-bins .bn-wt-msg-who { flex: none; width: 20px; display: grid; place-items: center; padding-bottom: 4px; }
+.st-bins .bn-wt-msg-who .bn-av-icon { width: 18px; height: 18px; }
+.st-bins .bn-wt-bubble { min-width: 0; padding: 7px 10px 8px; border-radius: 12px 12px 12px 4px; background: var(--bn-page); border: 1px solid var(--bn-hair); }
+.st-bins .bn-wt-msg.out .bn-wt-bubble { border-radius: 12px 12px 4px 12px; background: color-mix(in srgb, var(--bn-link) 14%, var(--bn-surface)); border-color: color-mix(in srgb, var(--bn-link) 30%, var(--bn-hair)); }
+.st-bins .bn-wt-msg-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 6px; font-size: 11.5px; color: var(--bn-muted); }
+.st-bins .bn-wt-msg-head b { font-weight: 600; color: var(--bn-ink); }
+.st-bins .bn-wt-msg-time { margin-left: auto; padding-left: 8px; font-size: 10.5px; color: var(--bn-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.st-bins .bn-wt-bubble p { margin: 2px 0 0; line-height: 1.45; color: var(--bn-ink); overflow-wrap: anywhere; }
+.st-bins .bn-wt-did { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; gap: 6px; align-items: baseline; padding: 0 2px; font-size: 12px; color: var(--bn-muted); }
+.st-bins .bn-wt-did b { font-weight: 600; color: var(--bn-ink); }
+.st-bins .bn-wt-did-mark { display: grid; place-items: center; align-self: center; }
+.st-bins .bn-wt-did.ok .bn-wt-did-mark { color: var(--bn-add); }
+.st-bins .bn-wt-did.bad .bn-wt-did-mark, .st-bins .bn-wt-did.bad .bn-wt-did-text { color: var(--bn-danger); }
+.st-bins .bn-wt-did.bad b { color: var(--bn-danger); }
+.st-bins .bn-wt-did-text { overflow-wrap: anywhere; }
+.st-bins .bn-wt-did-note { font-family: var(--bn-mono); font-size: 11px; }
+.st-bins .bn-wt-msg.live .bn-wt-bubble { display: flex; align-items: center; gap: 8px; color: var(--bn-muted); }
+.st-bins .bn-wt-typing { display: inline-flex; gap: 3px; }
+.st-bins .bn-wt-typing i { width: 5px; height: 5px; border-radius: 50%; background: var(--bn-muted); }
+@media (prefers-reduced-motion: no-preference) {
+  .st-bins .bn-wt-typing i { animation: bn-wt-type 1.2s ease-in-out infinite; }
+  .st-bins .bn-wt-typing i:nth-child(2) { animation-delay: .15s; }
+  .st-bins .bn-wt-typing i:nth-child(3) { animation-delay: .3s; }
+  .st-bins :is(.bn-wt-msg, .bn-wt-did).new { animation: bn-wt-in .28s ease-out; }
+}
+@keyframes bn-wt-type { 0%, 60%, 100% { opacity: .35; transform: none; } 30% { opacity: 1; transform: translateY(-2px); } }
+@keyframes bn-wt-in { from { opacity: 0; transform: translateY(6px); } }
 .st-bins .bn-wt-go:empty { display: none; }
 .st-bins :is(.bn-wt-list, .bn-wt-changes) { list-style: none; margin: 0; padding: 0; display: grid; font-size: 12.5px; }
 .st-bins .bn-wt-list { gap: 4px; }

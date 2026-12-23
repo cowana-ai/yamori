@@ -26,9 +26,22 @@ export interface OrcaWorktree {
   name: string;
   agents: OrcaAgent[];
 }
+// A message one agent sent another through Orca (its mail: a question, a task, a hand-off).
+export interface OrcaMail {
+  at: number;
+  // Who sent it and to whom: the agent and its worktree when Orca's handle is one of an open agent's.
+  from: { name: string; agent?: string; path?: string };
+  to?: { name: string; agent?: string; path?: string };
+  subject?: string;
+  text: string;
+  // question, dispatch (a task), merge_ready, handoff, or none.
+  type?: string;
+}
 export interface Orca {
   /** Orca's worktrees on this computer by real path; undefined when Orca is not there to ask. */
   worktrees(): Promise<Map<string, OrcaWorktree> | undefined>;
+  /** The mail agents sent each other, oldest first; undefined when Orca is not there to ask. */
+  mail(): Promise<OrcaMail[] | undefined>;
   /** Asks Orca to show a worktree (your click). */
   open(folder: string): Promise<{ ok: boolean; notice: string }>;
 }
@@ -36,6 +49,8 @@ type Run = (args: string[]) => Promise<{ code: number; out: string }>;
 
 const FRESH_MS = 8000;
 const ASKED = 160;
+const MAIL = 80;
+const MAIL_TEXT = 600;
 const real = (folder: string) => {
   try {
     return fs.realpathSync.native(folder);
@@ -83,6 +98,9 @@ export function createOrca({
     }
   };
   let last: { at: number; found: Map<string, OrcaWorktree> | undefined } | undefined;
+  // Whose handle is whose: an agent's terminal handle or session id, as mail names it.
+  const handles = new Map<string, { agent: string; path: string }>();
+  let lastMail: { at: number; found: OrcaMail[] | undefined } | undefined;
   let asking: Promise<Map<string, OrcaWorktree> | undefined> | undefined;
   async function read(): Promise<Map<string, OrcaWorktree> | undefined> {
     if (!bin) return undefined;
@@ -92,6 +110,7 @@ export function createOrca({
     const listed = await json(['worktree', 'ps', '--json', '--since', '7d', '--limit', '60']);
     if (!Array.isArray(listed?.worktrees)) return undefined;
     const found = new Map<string, OrcaWorktree>();
+    handles.clear();
     for (const item of listed.worktrees) {
       if (typeof item?.path !== 'string' || (item.hostId && item.hostId !== 'local') || item.isArchived) continue;
       const agents: OrcaAgent[] = (Array.isArray(item.agents) ? item.agents : []).slice(0, 6).map((one: any) => {
@@ -106,6 +125,14 @@ export function createOrca({
           live: one?.hasLivePty !== false,
         };
       });
+      for (const one of Array.isArray(item.agents) ? item.agents : [])
+        for (const handle of [
+          one?.address,
+          one?.orcaSessionId,
+          one?.orcaSessionId && `orca_session_id:${one.orcaSessionId}`,
+        ])
+          if (typeof handle === 'string' && handle)
+            handles.set(handle, { agent: String(one?.agentType || 'agent').slice(0, 24), path: item.path });
       found.set(real(item.path), { path: item.path, name: String(item.displayName || '').slice(0, 80), agents });
     }
     return found;
@@ -121,6 +148,47 @@ export function createOrca({
           return found;
         });
       return asking;
+    },
+    async mail() {
+      if (!bin) return undefined;
+      if (lastMail && now() - lastMail.at < FRESH_MS) return lastMail.found;
+      // The worktrees first: they say that Orca runs, and whose each handle is.
+      const found = (await this.worktrees())
+        ? await json(['orchestration', 'inbox', '--json', '--limit', String(MAIL)])
+        : undefined;
+      const rows = Array.isArray(found?.messages) ? found.messages : undefined;
+      const who = (raw: unknown) => {
+        const handle = String(raw ?? '').trim();
+        const known = handles.get(handle) ?? handles.get(handle.replace(/^orca_session_id:/, ''));
+        return known
+          ? { name: known.agent, agent: known.agent, path: known.path }
+          : { name: /^run:/.test(handle) ? 'the coordinator' : handle.slice(0, 40) || 'an agent' };
+      };
+      const time = (row: any) => {
+        const raw = row.created_at ?? row.createdAt ?? row.sent_at ?? row.sentAt ?? row.timestamp ?? row.ts ?? row.at;
+        return typeof raw === 'number' ? (raw < 1e12 ? raw * 1000 : raw) : Date.parse(String(raw ?? '')) || 0;
+      };
+      const mail = rows
+        ?.map((row: any): OrcaMail => {
+          const text = redact(String(row.body ?? row.preview ?? row.text ?? ''))
+            .text.replace(/\s+/g, ' ')
+            .trim();
+          const subject = redact(String(row.subject ?? ''))
+            .text.replace(/\s+/g, ' ')
+            .trim();
+          return {
+            at: time(row),
+            from: who(row.from),
+            ...(row.to ? { to: who(row.to) } : {}),
+            ...(subject ? { subject: subject.slice(0, 120) } : {}),
+            text: text.slice(0, MAIL_TEXT),
+            ...(row.type ? { type: String(row.type).slice(0, 24) } : {}),
+          };
+        })
+        .filter((one: OrcaMail) => one.text || one.subject)
+        .sort((a: OrcaMail, b: OrcaMail) => a.at - b.at);
+      lastMail = { at: now(), found: mail };
+      return mail;
     },
     async open(folder) {
       if (!bin) return { ok: false, notice: 'Orca’s command is not set up here.' };

@@ -50,7 +50,8 @@ export type SessionPost =
   | 'agentSessions'
   | 'worktrees'
   | 'worktreeReview'
-  | 'worktreeOrca';
+  | 'worktreeOrca'
+  | 'worktreeThread';
 const SESSION_TYPES = [
   'map/sessions',
   'map/sessionIndex',
@@ -59,7 +60,7 @@ const SESSION_TYPES = [
   'map/agentSessions',
 ];
 // The repo's worktrees on the map (worktree-view.ts): the list, one's review, words sent back.
-const WORKTREE_TYPES = ['map/worktrees', 'map/worktreeReview', 'map/worktreeOrca'];
+const WORKTREE_TYPES = ['map/worktrees', 'map/worktreeReview', 'map/worktreeOrca', 'map/worktreeThread'];
 const NO_RECORD = 'No record of this session on this computer.';
 
 type Watch = Pick<AgentWatch, 'sessions' | 'events' | 'sentences'> &
