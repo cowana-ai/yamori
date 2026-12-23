@@ -119,7 +119,7 @@ export const LEAN_MANIFEST: ListedTool[] = [
   },
   {
     "name": "what_changed",
-    "description": "Stage changes since the founder's last review (or all), newest first.",
+    "description": "Stage changes, newest first.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -197,6 +197,32 @@ export const LEAN_MANIFEST: ListedTool[] = [
     "annotations": {
       "readOnlyHint": true,
       "openWorldHint": true
+    }
+  },
+  {
+    "name": "past_sessions",
+    "description": "Earlier agent sessions on a step, file or words: when, agent, request, edits, failed commands, problems.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "step": {
+          "type": "string"
+        },
+        "file": {
+          "type": "string"
+        },
+        "query": {
+          "type": "string"
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 5
+        }
+      }
+    },
+    "annotations": {
+      "readOnlyHint": true
     }
   }
 ];

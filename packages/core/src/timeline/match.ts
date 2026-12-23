@@ -4,7 +4,7 @@
 //                 path the session changed up to that snapshot has the snapshot's content in
 //                 the commit, and the commit changed one of them), or a Yamori-Session
 //                 trailer names it. Squashed and rebased commits still match this way.
-//   2. trailer    an agent's commit trailer (Co-Authored-By: Claude, Codex, Cursor), and
+//   2. trailer    an agent's commit trailer (Co-Authored-By: Claude, Codex, Grok, Antigravity, Cursor), and
 //                 that agent has one session the commit falls in (during, or 30 min after).
 //   3. time-paths the commit falls in a session (during, or 30 min after) and at least 60%
 //                 of its changed paths were edited by that session's tool calls.
@@ -26,6 +26,8 @@ export interface SnapshotBlobs {
 const MARKERS: [string, RegExp][] = [
   ['claude', /\bclaude\b|anthropic\.com/i],
   ['codex', /\bcodex\b|openai\.com/i],
+  ['grok', /\bgrok\b|\bx\.ai\b/i],
+  ['antigravity', /\bantigravity\b/i],
   ['cursor', /\bcursor(?:agent)?\b|cursor\.com/i],
 ];
 const TRAILER_KEYS = /^(co-authored-by|generated-by|assisted-by|agent)$/i;

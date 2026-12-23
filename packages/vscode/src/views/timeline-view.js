@@ -30,17 +30,17 @@
  * @param {{ h: Function, s: Function, el: any, nodes: () => Map<string, any>, send: (type: string, payload?: any) => void, sprite: (tint: string) => string, frameKeys: string[], reduced: () => boolean, openVersions: (id: string, session: any, redo?: string) => void, project: () => string, fit?: () => void, now?: () => number }} env
  */
 function createTimelineView({ h, s, el, nodes, send, sprite, frameKeys, reduced, openVersions, project, openedBefore = () => 0, fit = () => {}, now = () => Date.now(),
-  problems = () => [], problemRows = () => [], override = () => undefined, stepCount = () => undefined, onTime = () => {}, unfocus = () => {}, rules = () => [], toast = () => undefined, logsFrom = () => [], sideHidden = false, onSideHidden = () => {} }) {
+  problems = () => [], problemRows = () => [], override = () => undefined, stepCount = () => undefined, onTime = () => {}, unfocus = () => {}, rules = () => [], pastSessions = () => undefined, toast = () => undefined, logsFrom = () => [], sideHidden = false, onSideHidden = () => {} }) {
   // The map's small stroked icons (24-unit), in place of text symbols such as › and ✕.
   const GLYPHS = { right: 'M9 6l6 6-6 6', left: 'M15 6l-6 6 6 6', close: 'M6 6l12 12M18 6L6 18' };
   const glyph = name => (s ? s('svg', { class: 'bn-ico', viewBox: '0 0 24 24', 'aria-hidden': 'true' }, s('path', { d: GLYPHS[name] })) : h('span', { class: 'bn-ico', 'aria-hidden': 'true' }));
   const raf = typeof requestAnimationFrame === 'function' ? requestAnimationFrame : fn => setTimeout(fn, 16);
   const DAY = 86_400_000;
-  const COLOR = { people: '#dfe7f2', claude: '#f0a77c', codex: '#a8b8ff', cursor: '#c9a6ff', more: '#8a93a6' };
-  const NAMES = { people: 'People', claude: 'Claude Code', codex: 'Codex', cursor: 'Cursor' };
+  const COLOR = { people: '#dfe7f2', claude: '#f0a77c', codex: '#a8b8ff', grok: '#f08fb0', antigravity: '#7ad7f0', cursor: '#c9a6ff', more: '#8a93a6' };
+  const NAMES = { people: 'People', claude: 'Claude Code', codex: 'Codex', grok: 'Grok', antigravity: 'Antigravity', cursor: 'Cursor' };
   // People share one row (there may be hundreds): each of their commits is a circle with
   // their initials; the row's label opens a list to show or hide each person.
-  const ORDER = ['people', 'claude', 'codex', 'cursor'];
+  const ORDER = ['people', 'claude', 'codex', 'grok', 'antigravity', 'cursor'];
   const STACK = 4, PICKER_ROWS = 200;
   // The branch the timeline reads (HEAD's first-parent line): its name, or the detached commit.
   const branchName = () => st.branch?.name || (st.branch?.detached ? 'detached at ' + st.branch.detached.slice(0, 7) : '');
@@ -54,7 +54,9 @@ function createTimelineView({ h, s, el, nodes, send, sprite, frameKeys, reduced,
   const MAX_LANES = 5, MAX_BEAMS = 3, MAX_AFTER = 6, AFTER_DAYS = 5, VIEW_DAYS = 14, MAX_ROWS = 8;
   const MONTH_DAY = ms => { const d = new Date(ms); return d.getDate() + ' ' + ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.getMonth()]; };
   // River geometry (px): the label column, the axis, the spine and the lanes.
-  const LEFT = 150, RIGHT = 28, AXIS = 14, SPINE = 52, LANE0 = 94, LANE = 30;
+  // The label column is its own strip: date lines start at LEFT, so a branch name never
+  // sits under a grid line. RIGHT keeps the Now pill and the "now" label inside the river.
+  const LEFT = 200, RIGHT = 40, AXIS = 14, SPINE = 52, LANE0 = 94, LANE = 30;
   const PW = 30, PH = 20;
   const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   const WEEK = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -77,7 +79,18 @@ function createTimelineView({ h, s, el, nodes, send, sprite, frameKeys, reduced,
   // --- data --------------------------------------------------------------------------
   // A commit's author is a person (not an agent session): "you" or "person:<email>".
   const isHuman = lane => lane === 'you' || String(lane).startsWith('person:');
-  const rowOf = commit => (isHuman(commit.lane) ? 'people' : commit.lane);
+  // Two or more worktrees with work in them (bins-worktrees.js): a lane each, and an agent's
+  // session runs in the lane of the worktree it worked in.
+  const MAX_ROWS_WITH_WORKTREES = 6, MAX_WORKTREES = 4;
+  // The most recent ones (the picked one always), in the order they are listed.
+  const worktreeLanes = () => {
+    const list = st.worktrees?.worktrees || [], only = st.worktrees?.only;
+    const kept = new Set([...list].sort((a, b) => (b.name === only) - (a.name === only) || (b.lastAt || 0) - (a.lastAt || 0)).slice(0, MAX_WORKTREES));
+    return list.filter(item => kept.has(item)).map(item => 'wt:' + item.name);
+  };
+  const rowOfSession = session => st.homes?.get(session.id) || session.agent;
+  const colorOf = agent => COLOR[agent] || COLOR.more;
+  const rowOf = commit => (isHuman(commit.lane) ? 'people' : (commit.session && st.homes?.get(commit.session)) || commit.lane);
   const visible = commit => !isHuman(commit.lane) || !st.hidden.has(commit.lane);
   const visibleCommits = () => st.commits.filter(visible);
   const commitsByTime = visibleCommits;
@@ -111,11 +124,12 @@ function createTimelineView({ h, s, el, nodes, send, sprite, frameKeys, reduced,
   const pick = T => visibleCommits().filter(commit => commit.ts <= T && changing(commit) && inFilter(commit)).sort((a, b) => b.ts - a.ts)[0];
   const lanes = () => {
     const used = new Set(st.commits.map(rowOf));
-    for (const session of st.sessions) used.add(session.agent);
+    for (const session of st.sessions) used.add(rowOfSession(session));
+    const own = worktreeLanes(), room = own.length ? MAX_ROWS_WITH_WORKTREES - own.length : MAX_LANES;
     const known = ORDER.filter(lane => used.has(lane));
-    const other = [...used].filter(lane => !ORDER.includes(lane)).sort();
+    const other = [...used].filter(lane => !ORDER.includes(lane) && !own.includes(lane)).sort();
     const list = [...known, ...other];
-    return list.length > MAX_LANES ? [...list.slice(0, MAX_LANES - 1), 'more'] : list;
+    return [...(list.length > room ? [...list.slice(0, room - 1), 'more'] : list), ...own];
   };
   const laneOf = id => { const list = lanes(); return list.includes(id) ? id : list.includes('more') ? 'more' : id; };
 
@@ -204,6 +218,7 @@ function createTimelineView({ h, s, el, nodes, send, sprite, frameKeys, reduced,
     fold?.setAttribute('aria-label', st.collapsed ? 'Show the history: lanes and sessions' : 'Fold the history to a thin strip');
     fold?.replaceChildren(st.collapsed ? '▴' : '▾');
     river.style.height = H + 24 + 'px';
+    river.style.setProperty?.('--tl-left', LEFT + 'px');
     mapwrap?.style.setProperty?.('--tl-river', H + 24 + 'px');
     const svg = s('svg', { class: 'bn-tl-svg', width: W, height: H, viewBox: '0 0 ' + W + ' ' + H });
     const days = [];
@@ -223,8 +238,22 @@ function createTimelineView({ h, s, el, nodes, send, sprite, frameKeys, reduced,
       label.style.left = mid + 'px';
       labels.push(label);
     }
-    svg.append(s('line', { class: 'bn-tl-spine', x1: LEFT - 16, x2: W - RIGHT + 10, y1: SPINE, y2: SPINE }));
-    for (const lane of list) svg.append(s('line', { class: 'bn-tl-lane', x1: LEFT, x2: W - RIGHT, y1: laneY(lane), y2: laneY(lane) }));
+    svg.append(s('line', { class: 'bn-tl-spine', x1: LEFT, x2: W - RIGHT, y1: SPINE, y2: SPINE }));
+    for (const lane of list) {
+      const stream = lane.startsWith('wt:') ? streamOf(lane, W) : undefined;
+      svg.append(stream || s('line', { class: 'bn-tl-lane', x1: LEFT, x2: W - RIGHT, y1: laneY(lane), y2: laneY(lane) }));
+      const dots = lane.startsWith('wt:') ? planDots(lane, W) : undefined;
+      if (dots) svg.append(dots);
+    }
+    // Two streams git cannot merge: a dashed tie between them, just before now.
+    (st.worktrees?.merges || []).filter(pair => !pair.clean).forEach((pair, index) => {
+      const [a, b] = pair.worktrees.map(name => 'wt:' + name);
+      if (!list.includes(a) || !list.includes(b)) return;
+      const x = clamp(xOf(st.now), LEFT, W - RIGHT) - 18 - index * 12, mid = (laneY(a) + laneY(b)) / 2;
+      svg.append(s('g', { class: 'bn-tl-knot', data: { worktrees: pair.worktrees.join('\n') } },
+        s('title', {}, pair.worktrees.join(' and ') + ' don’t merge: git cannot combine their changes to ' + pair.files.join(', ')),
+        s('line', { x1: x, x2: x, y1: laneY(a), y2: laneY(b) }), s('rect', { x: x - 3.5, y: mid - 3.5, width: 7, height: 7, transform: 'rotate(45 ' + x + ' ' + mid + ')' })));
+    });
     // Where the line started: the last time the map was opened.
     const awayX = st.away ? xOf(st.away) : -1;
     if (awayX > LEFT && awayX < W - RIGHT) svg.append(s('rect', { class: 'bn-tl-awayband', x: awayX, y: AXIS + 12, width: Math.max(0, Math.min(xOf(st.now), W - RIGHT) - awayX), height: H - AXIS - 16 }), s('line', { class: 'bn-tl-away', x1: awayX, x2: awayX, y1: AXIS + 12, y2: H - 4 }), s('text', { class: 'bn-tl-nowtext', x: awayX + 5, y: H - 8 }, 'since you last looked'));
@@ -234,34 +263,55 @@ function createTimelineView({ h, s, el, nodes, send, sprite, frameKeys, reduced,
       svg.append(s('rect', { class: 'bn-tl-range', x: a - 8, y: SPINE - 14, width: Math.max(16, b - a + 16), height: 28, rx: 14 }));
     }
     const nowX = xOf(st.now);
-    if (nowX > LEFT && nowX < W) svg.append(s('line', { class: 'bn-tl-now', x1: nowX, x2: nowX, y1: AXIS + 12, y2: H - 4 }), s('text', { class: 'bn-tl-nowtext', x: nowX + 5, y: AXIS + 22 }, 'now'));
+    if (nowX > LEFT && nowX < W) {
+      // The word sits on the side that still has room, so the river's edge never cuts it off.
+      const labelLeft = nowX + 36 > W - 4;
+      svg.append(s('line', { class: 'bn-tl-now', x1: nowX, x2: nowX, y1: AXIS + 12, y2: H - 4 }),
+        s('text', { class: 'bn-tl-nowtext', x: labelLeft ? nowX - 6 : nowX + 6, y: AXIS + 11, 'text-anchor': labelLeft ? 'end' : 'start' }, 'now'));
+    }
     // Sessions: a glowing trail of footprints in their lane for each stretch it was active
     // (a session resumed days later is two trails); a worktree forks below it.
     for (const session of st.collapsed ? [] : st.sessions) {
-      const y = laneY(session.agent), color = COLOR[laneOf(session.agent)] || COLOR.more, ty = session.worktree ? y + 14 : y;
+      const row = rowOfSession(session), forked = session.worktree && !row.startsWith('wt:');
+      const y = laneY(row), color = colorOf(session.agent), ty = forked ? y + 14 : y;
       const g = s('g', { class: 'bn-tl-trail', data: { session: session.id } });
       const spans = (session.spans?.length ? session.spans : [{ start: session.start, end: session.end }])
         .map(span => ({ a: xOf(span.start), b: Math.max(xOf(span.end), xOf(span.start) + 8) }))
         .filter(span => span.b >= LEFT && span.a <= W);
       for (const { a, b } of spans) {
-        if (session.worktree) g.append(s('path', { class: 'bn-tl-fork', d: 'M' + (a - 14) + ' ' + y + ' C ' + (a - 4) + ' ' + y + ',' + (a - 6) + ' ' + ty + ',' + (a + 4) + ' ' + ty + ' L ' + (b - 4) + ' ' + ty + ' C ' + (b + 6) + ' ' + ty + ',' + (b + 4) + ' ' + y + ',' + (b + 14) + ' ' + y, stroke: color }));
+        if (forked) g.append(s('path', { class: 'bn-tl-fork', d: 'M' + (a - 14) + ' ' + y + ' C ' + (a - 4) + ' ' + y + ',' + (a - 6) + ' ' + ty + ',' + (a + 4) + ' ' + ty + ' L ' + (b - 4) + ' ' + ty + ' C ' + (b + 6) + ' ' + ty + ',' + (b + 4) + ' ' + y + ',' + (b + 14) + ' ' + y, stroke: color }));
         g.append(s('rect', { class: 'bn-tl-glow', x: a, y: ty - 3, width: b - a, height: 6, rx: 3, fill: color }));
         g.append(s('rect', { x: a, y: ty - 1, width: b - a, height: 2, rx: 1, fill: color }));
         for (let x = a + 3, k = 0; x < b; x += 4.2, k++) g.append(s('rect', { class: 'bn-tl-step', x, y: ty + (k % 2 ? 3 : -5), width: 1.6, height: 1.6, fill: color }));
       }
       if (!spans.length) continue;
-      if (session.worktree) g.append(s('text', { class: 'bn-tl-forktext', x: spans.at(-1).b + 18, y: ty + 4 }, 'own worktree'));
+      if (forked) g.append(s('text', { class: 'bn-tl-forktext', x: spans.at(-1).b + 18, y: ty + 4 }, 'own worktree'));
       svg.append(g);
     }
     // Commits: a node on the spine (a tick if it changed no card), a thread to its session.
+    // People who committed close together get their own circle, a step apart, so initials never stack.
+    const peopleAt = [];
+    const placePerson = x => {
+      let px = x;
+      const clear = at => peopleAt.every(other => Math.abs(other - at) >= 24);
+      if (!clear(px)) {
+        for (let step = 24; step < 160 && !clear(px); step += 24) if (clear(x + step) && x + step < W - 12) px = x + step;
+      }
+      if (!clear(px)) {
+        for (let step = 24; step < 160 && !clear(px); step += 24) if (clear(x - step) && x - step > LEFT + 12) px = x - step;
+      }
+      peopleAt.push(px);
+      return px;
+    };
     for (const commit of commitsByTime()) {
       const x = xOf(commit.ts);
       if (x < LEFT - 8 || x > W) continue;
-      const row = rowOf(commit), color = COLOR[laneOf(row)] || COLOR.more, cards = st.cards[commit.sha];
+      const row = rowOf(commit), color = colorOf(row === 'people' ? row : commit.lane), cards = st.cards[commit.sha];
+      const personX = !st.collapsed && row === 'people' ? placePerson(x) : x;
       const g = s('g', { class: 'bn-tl-commit' + (cards ? cards.small ? ' small' : '' : ' reading'), data: { sha: commit.sha } });
-      if (!st.collapsed && (commit.session || row === 'people')) g.append(s('line', { class: 'bn-tl-thread', x1: x, x2: x, y1: SPINE + 7, y2: laneY(row) - (row === 'people' ? 9 : 4), stroke: color }));
+      if (!st.collapsed && (commit.session || row === 'people')) g.append(s('line', { class: 'bn-tl-thread', x1: x, x2: personX, y1: SPINE + 7, y2: laneY(row) - (row === 'people' ? 9 : 4), stroke: color }));
       // A person's commit: their circle in the People row.
-      if (!st.collapsed && row === 'people') g.append(s('circle', { class: 'bn-tl-person' + (commit.lane === 'you' ? ' you' : ''), cx: x, cy: laneY(row), r: 8 }), s('text', { class: 'bn-tl-initials', x, y: laneY(row) + 3 }, commit.author.initials));
+      if (!st.collapsed && row === 'people') g.append(s('circle', { class: 'bn-tl-person' + (commit.lane === 'you' ? ' you' : ''), cx: personX, cy: laneY(row), r: 8 }), s('text', { class: 'bn-tl-initials', x: personX, y: laneY(row) + 3 }, commit.author.initials));
       if (!cards || cards.small) g.append(s('rect', { class: 'bn-tl-tick', x: x - 1, y: SPINE - 5, width: 2, height: 10, rx: 1 }));
       else g.append(s('circle', { class: 'bn-tl-halo', cx: x, cy: SPINE, r: 15, fill: color }), s('circle', { class: 'bn-tl-ring', cx: x, cy: SPINE, r: 10, stroke: color }),
         s('circle', { class: 'bn-tl-node', cx: x, cy: SPINE, r: 5.5, stroke: color }), s('circle', { cx: x, cy: SPINE, r: 2.6, fill: color }));
@@ -279,15 +329,56 @@ function createTimelineView({ h, s, el, nodes, send, sprite, frameKeys, reduced,
       dots.add(x);
       svg.append(s('circle', { class: 'bn-tl-problem', cx: x, cy: SPINE - 19, r: 4, data: { problem: problem.id } }, s('title', {}, 'Problem found: ' + problem.text)));
     }
-    const rows = new Set([...st.commits.map(rowOf), ...st.sessions.map(session => session.agent)]);
-    const laneLabels = [h('span', { class: 'bn-tl-lanelabel spine', title: 'Changes on ' + (branchName() || 'this folder') }, 'Changes on ', branchChip()), ...list.map(lane => lane === 'people' ? peopleLabel()
-      : h('span', { class: 'bn-tl-lanelabel', data: { lane } }, lane === 'more' ? undefined : who(lane, .8), lane === 'more' ? '+' + (rows.size - MAX_LANES + 1) + ' more' : NAMES[lane] || lane))];
-    laneLabels[0].style.top = SPINE - 10 + 'px';
+    const rows = new Set([...st.commits.map(rowOf), ...st.sessions.map(rowOfSession)].filter(row => !row.startsWith('wt:')));
+    const agentRows = list.filter(lane => !lane.startsWith('wt:') && lane !== 'more').length;
+    const laneLabels = [h('span', { class: 'bn-tl-lanelabel spine', title: 'Changes on ' + (branchName() || 'this folder') }, 'Changes on ', branchChip()), ...list.map(lane => lane === 'people' ? peopleLabel() : lane.startsWith('wt:') ? worktreeLabel(lane)
+      : h('span', { class: 'bn-tl-lanelabel', data: { lane } }, lane === 'more' ? undefined : who(lane, .8), lane === 'more' ? '+' + (rows.size - agentRows) + ' more' : NAMES[lane] || lane))];
+    laneLabels[0].style.top = '28px';
     list.forEach((lane, index) => { laneLabels[index + 1].style.top = laneY(lane) - 10 + 'px'; });
     geckos = {};
-    for (const lane of list) if (lane !== 'people' && lane !== 'more') geckos[lane] = gecko(lane, 1.1);
+    for (const lane of list) if (lane !== 'people' && lane !== 'more') geckos[lane] = gecko(lane.startsWith('wt:') ? lastAgent(lane) : lane, 1.1);
     plot.replaceChildren(svg, ...labels, ...laneLabels, ...Object.values(geckos));
     update();
+  }
+
+  // --- worktrees: a lane each
+  const lastAgent = lane => st.worktrees?.worktrees.find(item => 'wt:' + item.name === lane)?.sessions[0]?.agent || 'more';
+  // A worktree's work as a stream: it leaves the line of changes at the commit it was cut from and
+  // runs in its own lane until now. Cut before the days in view, it comes in from the left.
+  function streamOf(lane, W) {
+    const item = st.worktrees.worktrees.find(one => 'wt:' + one.name === lane);
+    if (!item?.forkedAt) return undefined;
+    const y = laneY(lane), end = clamp(xOf(st.now), LEFT, W - RIGHT), from = xOf(item.forkedAt);
+    if (end - LEFT < 24) return undefined;
+    const bend = Math.min(26, Math.max(12, (end - from) / 2));
+    const d = from < LEFT ? 'M' + LEFT + ' ' + y + ' H' + end
+      : 'M' + from.toFixed(1) + ' ' + SPINE + ' C' + (from + bend * .7).toFixed(1) + ' ' + SPINE + ',' + (from + bend * .3).toFixed(1) + ' ' + y + ',' + (from + bend).toFixed(1) + ' ' + y + ' H' + Math.max(end, from + bend).toFixed(1);
+    return s('path', { class: 'bn-tl-stream' + (st.worktrees.only === item.name ? ' on' : ''), d, data: { worktree: item.name } },
+      s('title', {}, item.name + (item.base ? ': left ' + item.base : ': its own line of work') + (from < LEFT ? ' before these days' : '')));
+  }
+  // Its agent's own task list on the stream: a dot where each step was done, a ring at now for the
+  // step it is on, and small hollow dots past now for what is left (three at most; the card has all).
+  function planDots(lane, W) {
+    const item = st.worktrees.worktrees.find(one => 'wt:' + one.name === lane), steps = item?.plan?.steps || [];
+    if (!steps.length) return undefined;
+    const y = laneY(lane), end = clamp(xOf(st.now), LEFT, W - RIGHT);
+    const done = steps.filter(step => step.status === 'done'), now = steps.find(step => step.status === 'now'), left = steps.filter(step => step.status === 'left');
+    const g = s('g', { class: 'bn-tl-plan' + (st.worktrees.only === item.name ? ' on' : ''), data: { worktree: item.name } },
+      s('title', {}, item.name + ': ' + done.length + ' of ' + steps.length + ' steps done' + (now ? ' · now: ' + now.text : '')));
+    for (const step of done) {
+      const x = step.at ? xOf(step.at) : -1;
+      if (x >= LEFT && x <= end - 7) g.append(s('circle', { class: 'bn-tl-plandot done', cx: x.toFixed(1), cy: y, r: 3.2 }, s('title', {}, 'Done: ' + step.text)));
+    }
+    if (now) g.append(s('circle', { class: 'bn-tl-plandot now', cx: end, cy: y, r: 5.5 }, s('title', {}, 'Now: ' + now.text)));
+    left.slice(0, 3).forEach((step, index) => g.append(s('circle', { class: 'bn-tl-plandot left', cx: end + 11 + index * 8, cy: y, r: 2.4 }, s('title', {}, 'Left: ' + step.text))));
+    return g;
+  }
+  function worktreeLabel(lane) {
+    const item = st.worktrees.worktrees.find(one => 'wt:' + one.name === lane);
+    const button = h('button', { type: 'button', class: 'bn-tl-lanelabel bn-tl-wtlabel' + (st.worktrees.only === item.name ? ' on' : ''), data: { lane, bins: 'worktreeOpen', name: item.name }, 'aria-pressed': String(st.worktrees.only === item.name), title: 'Worktree ' + item.name + (item.branch ? ' on ' + item.branch : '') + ': show the map as it will be with its work' },
+      h('span', { class: 'bn-tl-wtname' }, item.name));
+    button.addEventListener('pointerdown', event => event.stopPropagation?.());
+    return button;
   }
 
   // --- people: the row's label (the busiest few, and how many more) and the list to show or hide them
@@ -349,7 +440,10 @@ function createTimelineView({ h, s, el, nodes, send, sprite, frameKeys, reduced,
     const T = st.T ?? st.now, x = xOf(T);
     head.style.left = x + 'px';
     head.classList?.toggle('live', live());
-    head.classList?.toggle('end', x > width() - 110);
+    // The pill is as wide as "Now · Sun 20 Dec · 13:06". Park it on the side that stays on screen.
+    const end = x > width() - 176;
+    head.classList?.toggle('end', end);
+    head.classList?.toggle('start', !end && x < 150);
     headTag.replaceChildren((live() ? 'Now · ' : '') + dayName(T) + ' · ' + hm(T));
     head.setAttribute('aria-valuetext', (live() ? 'Now, ' : '') + dayName(T) + ', ' + hm(T));
     // Now: the map as it is, no commit picked; dragged back: the latest change at or before the line.
@@ -369,13 +463,21 @@ function createTimelineView({ h, s, el, nodes, send, sprite, frameKeys, reduced,
     }
     // Filtered: the lanes and sessions with no change to it dim.
     const keep = new Set(st.filter ? filtered().flatMap(commit => [laneOf(rowOf(commit)), commit.session]).filter(Boolean) : []);
+    // A worktree that changes the part in focus keeps its lane, with its sessions.
+    for (const item of st.filter ? st.worktrees?.worktrees || [] : [])
+      if (item.stages?.some(place => place.part === st.filter.part && (!st.filter.stage || place.stage === st.filter.stage)))
+        for (const id of ['wt:' + item.name, ...item.sessions.map(session => session.id)]) keep.add(id);
     for (const g of plot.querySelectorAll?.('.bn-tl-trail') || []) {
       const session = st.sessions.find(item => item.id === g.dataset.session);
       g.classList.toggle('later', !!session && session.start > T);
-      g.classList.toggle('out', !!st.filter && !keep.has(g.dataset.session));
+      g.classList.toggle('out', (!!st.filter && !keep.has(g.dataset.session)) || (!!st.worktrees?.only && !!session && rowOfSession(session).startsWith('wt:') && rowOfSession(session) !== 'wt:' + st.worktrees.only));
     }
-    for (const label of plot.querySelectorAll?.('.bn-tl-lanelabel') || []) if (label.dataset.lane) label.classList.toggle('out', !!st.filter && !keep.has(label.dataset.lane));
-    for (const [lane, node] of Object.entries(geckos)) node.classList.toggle('out', !!st.filter && !keep.has(lane));
+    // One worktree shown on the map: the others' lanes dim.
+    const aside = lane => !!st.worktrees?.only && lane?.startsWith('wt:') && lane !== 'wt:' + st.worktrees.only;
+    for (const label of plot.querySelectorAll?.('.bn-tl-lanelabel') || []) if (label.dataset.lane) label.classList.toggle('out', aside(label.dataset.lane) || (!!st.filter && !keep.has(label.dataset.lane)));
+    for (const [lane, node] of Object.entries(geckos)) node.classList.toggle('out', aside(lane) || (!!st.filter && !keep.has(lane)));
+    for (const g of plot.querySelectorAll?.('.bn-tl-stream, .bn-tl-plan') || []) g.classList.toggle('out', aside('wt:' + g.dataset.worktree));
+    for (const g of plot.querySelectorAll?.('.bn-tl-knot') || []) g.classList.toggle('out', !!st.worktrees?.only && !g.dataset.worktrees.split('\n').includes(st.worktrees.only));
     hint?.replaceChildren(live() ? 'Drag the line back to see ' + name() + ' as it was. Click a part to see its rules and history.' : 'The map shows ' + name() + ' as it was. Press Now or End to come back.');
     moveGeckos(T);
     light(T, chosen);
@@ -408,19 +510,19 @@ function createTimelineView({ h, s, el, nodes, send, sprite, frameKeys, reduced,
   function moveGeckos(T) {
     for (const [lane, node] of Object.entries(geckos)) {
       // Its stretches at or before the line: inside one it crawls, else it rests where the last ended.
-      const stretches = st.sessions.filter(session => laneOf(session.agent) === lane)
-        .flatMap(session => (session.spans?.length ? session.spans : [{ start: session.start, end: session.end }]).map(span => ({ ...span, worktree: session.worktree })))
+      const stretches = st.sessions.filter(session => laneOf(rowOfSession(session)) === lane)
+        .flatMap(session => (session.spans?.length ? session.spans : [{ start: session.start, end: session.end }]).map(span => ({ ...span, agent: session.agent, worktree: session.worktree && !lane.startsWith('wt:') })))
         .filter(span => span.start <= T).sort((a, b) => a.end - b.end || a.start - b.start);
       const inside = stretches.find(span => T <= span.end);
       const last = inside || stretches.at(-1);
       if (!last) { node.style.opacity = '0'; continue; }
       const running = !!inside;
       const at = running ? T : last.end, y = laneY(lane) + (running && last.worktree ? 14 : 0);
-      node.style.opacity = '1';
-      node.style.left = xOf(at) - (running ? 16 : 4) + 'px';
+      node.style.opacity = node.classList.contains('out') ? '.25' : '1';
+      node.style.left = Math.max(LEFT, xOf(at) - (running ? 16 : 4)) + 'px';
       node.style.top = y - 14 + 'px';
       node.classList.toggle('crawl', running);
-      paint(node, lane, 1.1, running && !reduced() ? 'f' + (1 + Math.floor((typeof performance === 'object' ? performance.now() : Date.now()) / 92) % 6) : 'f0');
+      paint(node, lane.startsWith('wt:') ? last.agent : lane, 1.1, running && !reduced() ? 'f' + (1 + Math.floor((typeof performance === 'object' ? performance.now() : Date.now()) / 92) % 6) : 'f0');
     }
     if (!reduced() && Object.values(geckos).some(node => node.classList.contains('crawl'))) loop();
   }
@@ -510,6 +612,7 @@ function createTimelineView({ h, s, el, nodes, send, sprite, frameKeys, reduced,
     for (const [part, info] of byPart) { const total = stepCount(part); if (total && info.n >= total) ghost(map?.get?.('job:' + part), info.ts); }
   }
   // Beams: from the selected node to each lit step's bottom edge (drawn after layout).
+  let following = false;
   function beams() {
     if (!overlay || !mapwrap?.getBoundingClientRect) return;
     const box = mapwrap.getBoundingClientRect();
@@ -691,7 +794,9 @@ function createTimelineView({ h, s, el, nodes, send, sprite, frameKeys, reduced,
       found.length ? h('h3', { class: 'bn-tl-sub' }, 'Problems in ' + st.filter.name) : undefined,
       ...(found.length ? problemRows(found) : []),
       h('h3', { class: 'bn-tl-sub' }, 'Changes to ' + st.filter.name + (branchName() && st.branch?.name ? ' on ' + branchName() : '')),
-      list.length ? h('ol', { class: 'bn-tl-list' }, items) : h('p', { class: 'bn-tl-muted' }, 'No commit read so far changed it.')].filter(Boolean));
+      list.length ? h('ol', { class: 'bn-tl-list' }, items) : h('p', { class: 'bn-tl-muted' }, 'No commit read so far changed it.'),
+      // The agent sessions that edited or read it (the map's own section, folded).
+      pastSessions(st.filter)].filter(Boolean));
   }
 
   // --- input -------------------------------------------------------------------------
@@ -815,6 +920,13 @@ function createTimelineView({ h, s, el, nodes, send, sprite, frameKeys, reduced,
       st.filter = next;
       if (st.open) drawRiver();
     },
+    // The repo's worktrees with work in them (undefined: fewer than two).
+    setWorktrees(worktrees) {
+      st.worktrees = worktrees?.worktrees?.length > 1 ? worktrees : undefined;
+      const lanesNow = worktreeLanes();
+      st.homes = st.worktrees && new Map(st.worktrees.worktrees.flatMap(item => (lanesNow.includes('wt:' + item.name) ? item.sessions.map(session => [session.id, 'wt:' + item.name]) : [])));
+      if (st.open) drawRiver();
+    },
     // Now (or End): the line back at now, the map as it is.
     toNow() { st.T = undefined; if (st.range) st.range = undefined; if (st.open) drawRiver(); },
     get live() { return live(); },
@@ -854,6 +966,13 @@ function createTimelineView({ h, s, el, nodes, send, sprite, frameKeys, reduced,
     // Tests and the map's redraws: what the timeline holds now.
     state: () => st,
     redraw: () => { if (st.open) drawRiver(); },
+    // The map moved under the beams (pan, zoom, a part dragged or placed again): they follow,
+    // once a frame at most.
+    follow() {
+      if (!st.open || !shown || following) return;
+      following = true;
+      raf(() => { following = false; beams(); });
+    },
   };
   return api;
 }
@@ -868,7 +987,7 @@ const TIMELINE_STYLE = `
 .st-bins .bn-mapwrap.bn-tl-on .bn-prediction { bottom: calc(var(--tl-river, 240px) + var(--tl-band) + 10px); max-width: min(292px, calc(100% - var(--tl-card) - 170px)); }
 /* Clear of the Yamori button at the map's other bottom corner; in a very narrow pane, above it. */
 @container (max-width: 520px) { .st-bins .bn-mapwrap.bn-tl-on .bn-prediction { bottom: calc(var(--tl-river, 240px) + var(--tl-band) + 62px); max-width: calc(100% - 20px); } }
-.st-bins .bn-tl-cap { position: absolute; left: 22px; top: 14px; z-index: 3; margin: 0; font: 500 10.5px/1 var(--bn-mono); letter-spacing: .14em; color: var(--bn-muted); pointer-events: none; }
+.st-bins .bn-tl-cap { position: absolute; left: 16px; top: 8px; z-index: 3; margin: 0; padding: 5px 6px; border-radius: 6px; background: var(--bn-page); font: 500 10.5px/1 var(--bn-mono); letter-spacing: .14em; color: var(--bn-muted); pointer-events: none; }
 .st-bins .bn-tl-cap[hidden], .st-bins .bn-tl-banner[hidden], .st-bins .bn-tl-nowbtn[hidden] { display: none; }
 .st-bins .bn-tl-banner { position: absolute; left: 14px; right: calc(var(--tl-card) + 6px); top: 10px; z-index: 6; display: flex; align-items: center; gap: 10px; padding: 7px 8px 7px 14px; border: 1px solid color-mix(in oklch, var(--av-cyan) 45%, var(--bn-hair)); border-radius: var(--bn-r-lg); background: color-mix(in oklch, var(--av-cyan) 8%, var(--bn-surface)); font-size: 13px; color: var(--bn-ink); }
 .st-bins .bn-tl-banner > span:nth-child(2) { flex: 1; min-width: 0; }
@@ -882,7 +1001,7 @@ const TIMELINE_STYLE = `
 .st-bins .bn-tl-legend { position: absolute; left: 18px; bottom: 4px; margin: 0; display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--bn-muted); pointer-events: none; }
 .st-bins .bn-tl-legend i { width: 7px; height: 7px; border-radius: 50%; background: var(--bn-danger, #f26d6d); }
 .st-bins .bn-tl-fold { position: absolute; left: 4px; top: 4px; z-index: 5; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--bn-muted); cursor: pointer; font-size: 12px; }
-.st-bins .bn-tl-fold:hover { color: var(--bn-ink); background: color-mix(in oklch, var(--bn-ink) 6%, transparent); }
+.st-bins .bn-tl-fold:hover { color: var(--bn-ink); background: var(--tl-hover, color-mix(in oklch, var(--bn-ink) 6%, transparent)); }
 .st-bins .bn-tl-fold:focus-visible, .st-bins .bn-tl-nowbtn:focus-visible, .st-bins .bn-tl-branchbtn:focus-visible, .st-bins .bn-tl-branchx:focus-visible { outline: 2px solid var(--bn-focus); outline-offset: 2px; }
 .st-bins .bn-tl-river.folded :is(.bn-tl-legend, .bn-tl-hint) { display: none; }
 .st-bins .bn-tl-nowbtn { position: absolute; top: 3px; z-index: 5; transform: translateX(-50%); padding: 2px 8px; border: 1px solid var(--bn-border); border-radius: 6px; background: var(--bn-surface); color: var(--bn-ink); font: 500 10.5px var(--bn-mono); cursor: pointer; }
@@ -892,10 +1011,11 @@ const TIMELINE_STYLE = `
 .st-bins .bn-tl-branchx { all: unset; cursor: pointer; padding: 0 4px; font-size: 11px; color: var(--bn-muted); }
 .st-bins .bn-tl-sub { margin: 8px 0 0; font: 600 12px/1.4 var(--bn-mono); letter-spacing: .06em; text-transform: uppercase; color: var(--bn-muted); }
 .st-bins .bn-tl-cap b { color: var(--bn-ink); font-weight: 500; }
-.st-bins .bn-tl-branch { display: inline-flex; align-items: center; gap: 4px; max-width: 220px; padding: 1px 7px; border: 1px solid color-mix(in oklch, var(--av-cyan) 40%, var(--bn-hair)); border-radius: 999px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle; font: 500 10.5px/1.5 var(--bn-mono); letter-spacing: 0; text-transform: none; color: var(--bn-ink); }
+.st-bins .bn-tl-branch { display: inline-flex; align-items: center; gap: 4px; max-width: 220px; height: 20px; padding: 0 7px; border: 1px solid var(--bn-hair); border-radius: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle; font: 500 11px/1 var(--bn-mono); letter-spacing: 0; text-transform: none; color: var(--bn-ink); background: var(--bn-page); }
 .st-bins .bn-tl-branch i { font-style: normal; color: var(--av-cyan); }
-.st-bins .bn-tl-lanelabel.spine .bn-tl-branch { max-width: 116px; padding: 0 6px; font-size: 10px; }
-.st-bins .bn-tl-lanelabel.spine { left: 30px; }
+.st-bins .bn-tl-lanelabel.spine { left: 28px; height: auto; flex-direction: column; align-items: flex-start; justify-content: center; gap: 3px; max-width: calc(var(--tl-left, 200px) - 40px); overflow: hidden; }
+.st-bins .bn-tl-lanelabel.spine .bn-tl-chipwrap { max-width: 100%; min-width: 0; }
+.st-bins .bn-tl-lanelabel.spine .bn-tl-branch { max-width: 100%; }
 .st-bins .bn-tl-beams { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 4; pointer-events: none; overflow: visible; }
 .st-bins .bn-tl-beam { fill: none; stroke: color-mix(in oklch, var(--av-cyan) 70%, transparent); stroke-width: 1.2; }
 .st-bins .bn-tl-beamglow { fill: none; stroke: color-mix(in oklch, var(--av-cyan) 20%, transparent); stroke-width: 7; filter: blur(4px); }
@@ -903,7 +1023,7 @@ const TIMELINE_STYLE = `
 .st-bins :is(.bn-bin, .bn-chip).bn-tl-lit { border-color: var(--av-cyan) !important; box-shadow: 0 0 0 4px color-mix(in oklch, var(--av-cyan) 10%, transparent), 0 0 26px color-mix(in oklch, var(--av-cyan) 50%, transparent); }
 .st-bins .bn-chip.bn-tl-lit { background: var(--av-cyan) !important; }
 .st-bins :is(.bn-bin, .bn-chip).bn-tl-after { box-shadow: 0 0 0 1px color-mix(in oklch, var(--av-cyan) calc(var(--tl-after, .5) * 45%), transparent), 0 0 14px color-mix(in oklch, var(--av-cyan) calc(var(--tl-after, .5) * 25%), transparent); }
-.st-bins .bn-tl-card { position: absolute; right: 14px; top: 12px; z-index: 6; box-sizing: border-box; width: calc(var(--tl-card) - 28px); max-height: calc(100% - var(--tl-river, 240px) - 24px); overflow: auto; padding: 16px 18px; display: flex; flex-direction: column; gap: 10px; border: 1px solid var(--bn-border); border-radius: var(--bn-r-lg); background: color-mix(in oklch, var(--bn-surface) 92%, transparent); box-shadow: var(--bn-shadow-2, 0 20px 50px -30px rgba(0,0,0,.6)); color: var(--bn-ink); font-size: 13px; line-height: 1.45; }
+.st-bins .bn-tl-card { position: absolute; right: 0; top: 0; z-index: 6; box-sizing: border-box; width: var(--tl-card); max-height: calc(100% - var(--tl-river, 240px)); overflow: auto; padding: 0 0 12px; display: flex; flex-direction: column; gap: 10px; border: 0; border-left: 1px solid var(--bn-hair); border-radius: 0; background: var(--bn-chrome); box-shadow: none; color: var(--bn-ink); font-size: 12.5px; line-height: 1.45; }
 .st-bins .bn-tl-card[hidden] { display: none; }
 .st-bins .bn-mapwrap.bn-tl-on.bn-tl-sidehid { --tl-card: 0px; --tl-band: 0px; }
 /* The plan on its own canvas: the agents' logs step aside while it is open (Back to the map
@@ -919,31 +1039,54 @@ const TIMELINE_STYLE = `
 .st-bins .bn-tl-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; font: 500 10.5px var(--bn-mono); letter-spacing: .06em; color: var(--bn-muted); }
 .st-bins .bn-tl-sha { padding: 1px 6px; border: 1px solid var(--bn-hair); border-radius: 5px; font: 11px var(--bn-mono); color: var(--bn-muted); }
 .st-bins .bn-tl-who { display: flex; align-items: center; gap: 8px; color: var(--bn-muted); }
-.st-bins .bn-tl-sentence { margin: 0; font-size: 17px; line-height: 1.42; letter-spacing: -.01em; color: var(--bn-ink); text-wrap: pretty; }
+.st-bins .bn-tl-sentence { margin: 0; font-size: 13px; line-height: 1.45; letter-spacing: -.01em; color: var(--bn-ink); text-wrap: pretty; }
 .st-bins .bn-tl-muted { margin: 0; font-size: 12px; color: var(--bn-muted); }
 .st-bins .bn-tl-rows { margin: 2px 0 0; padding-top: 10px; border-top: 1px solid var(--bn-hair); display: grid; grid-template-columns: 82px minmax(0, 1fr); gap: 7px 10px; font-size: 12.5px; }
 .st-bins .bn-tl-rows dt { color: var(--bn-muted); }
 .st-bins .bn-tl-rows dd { margin: 0; color: var(--bn-ink); }
 .st-bins .bn-tl-rows dd.decided { color: color-mix(in oklch, var(--av-amber) 70%, var(--bn-ink)); }
 .st-bins .bn-tl-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
-.st-bins .bn-tl-river { position: absolute; left: 0; right: 0; bottom: 0; z-index: 5; border-top: 1px solid var(--bn-hair); background: color-mix(in oklch, var(--bn-page) 94%, transparent); user-select: none; touch-action: none; }
+/* The strip in the map's own cool obsidian tones. Mixed in oklch, these near-greys lose their hue
+   (the browser keeps it as "none", drawn as red), so the river and its label column drifted warm.
+   Paper and high contrast keep their own mixes below. */
+.st-bins { --tl-bg: var(--bn-page); --tl-side: var(--bn-chrome); --tl-grid: var(--bn-hair); --tl-grid-week: var(--bn-border); --tl-now: color-mix(in srgb, var(--bn-ink) 30%, transparent); --tl-hover: color-mix(in srgb, var(--bn-ink) 6%, transparent); }
+body[data-palette="paper"] .st-bins, body.vscode-high-contrast .st-bins, body.vscode-high-contrast-light .st-bins { --tl-bg: initial; --tl-side: initial; --tl-grid: initial; --tl-grid-week: initial; --tl-now: initial; --tl-hover: initial; }
+.st-bins .bn-tl-river { position: absolute; left: 0; right: 0; bottom: 0; z-index: 5; border-top: 1px solid var(--bn-hair); background: var(--tl-bg, color-mix(in oklch, var(--bn-page) 94%, transparent)); user-select: none; touch-action: none; }
 .st-bins .bn-tl-plot { position: absolute; inset: 0; overflow: hidden; }
+.st-bins .bn-tl-plot::before { content: ''; position: absolute; z-index: 2; left: 0; top: 0; bottom: 0; width: var(--tl-left, 200px); background: var(--tl-side, color-mix(in oklch, var(--bn-page) 96%, var(--bn-ink))); border-right: 1px solid var(--bn-hair); pointer-events: none; }
 .st-bins .bn-tl-svg { position: absolute; left: 0; top: 0; overflow: visible; }
-.st-bins .bn-tl-grid { stroke: color-mix(in oklch, var(--bn-muted) 14%, transparent); }
-.st-bins .bn-tl-grid.week { stroke: color-mix(in oklch, var(--bn-muted) 26%, transparent); }
+.st-bins .bn-tl-grid { stroke: var(--tl-grid, color-mix(in oklch, var(--bn-muted) 14%, transparent)); }
+.st-bins .bn-tl-grid.week { stroke: var(--tl-grid-week, color-mix(in oklch, var(--bn-muted) 26%, transparent)); }
 .st-bins .bn-tl-spine { stroke: color-mix(in oklch, var(--av-cyan) 55%, transparent); stroke-width: 1.6; }
 .st-bins .bn-tl-lane { stroke: color-mix(in oklch, var(--bn-muted) 18%, transparent); stroke-dasharray: 2 6; }
-.st-bins .bn-tl-now { stroke: color-mix(in oklch, var(--bn-ink) 30%, transparent); stroke-dasharray: 2 3; }
+.st-bins .bn-tl-now { stroke: var(--tl-now, color-mix(in oklch, var(--bn-ink) 30%, transparent)); stroke-dasharray: 2 3; }
 .st-bins .bn-tl-nowtext, .st-bins .bn-tl-forktext { fill: var(--bn-muted); font: 10px var(--bn-mono); }
 .st-bins .bn-tl-day { position: absolute; top: 8px; transform: translateX(-50%); font: 500 10px var(--bn-mono); letter-spacing: .04em; color: var(--bn-muted); white-space: nowrap; }
 .st-bins .bn-tl-day.month { color: var(--bn-ink); }
-.st-bins .bn-tl-lanelabel { position: absolute; left: 18px; height: 20px; display: flex; align-items: center; gap: 8px; font-size: 11.5px; color: var(--bn-muted); white-space: nowrap; }
+.st-bins .bn-tl-lanelabel { position: absolute; z-index: 3; left: 18px; height: 20px; display: flex; align-items: center; gap: 8px; max-width: calc(var(--tl-left, 200px) - 28px); font-size: 12px; color: var(--bn-muted); white-space: nowrap; }
 .st-bins .bn-tl-lanelabel.spine { color: var(--bn-ink); }
+.st-bins button.bn-tl-wtlabel { padding: 0; border: 0; background: transparent; cursor: pointer; text-align: left; }
+.st-bins button.bn-tl-wtlabel:hover, .st-bins button.bn-tl-wtlabel.on { color: var(--bn-ink); }
+.st-bins .bn-tl-wtname { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st-bins button.bn-tl-wtlabel.on { font-weight: 600; }
+.st-bins button.bn-tl-wtlabel:focus-visible { outline: 2px solid var(--bn-focus); outline-offset: 2px; border-radius: 4px; }
+.st-bins .bn-tl-stream { fill: none; stroke: color-mix(in oklch, var(--bn-muted) 55%, transparent); stroke-width: 1.4; stroke-linecap: round; transition: stroke .16s ease-out, opacity .16s ease-out; }
+.st-bins .bn-tl-stream.on { stroke: var(--av-cyan); stroke-width: 2; }
+.st-bins .bn-tl-stream.out { opacity: .35; }
+.st-bins .bn-tl-plandot.done { fill: var(--bn-muted); }
+.st-bins .bn-tl-plandot.now { fill: var(--bn-page); stroke: var(--bn-ink); stroke-width: 1.6; }
+.st-bins .bn-tl-plandot.left { fill: var(--bn-page); stroke: var(--bn-muted); stroke-width: 1.2; }
+.st-bins .bn-tl-plan.on .bn-tl-plandot.done { fill: var(--av-cyan); }
+.st-bins .bn-tl-plan.on .bn-tl-plandot.now { stroke: var(--av-cyan); }
+.st-bins .bn-tl-plan.out { opacity: .3; }
+.st-bins .bn-tl-knot line { stroke: var(--av-amber); stroke-width: 1.2; stroke-dasharray: 3 3; }
+.st-bins .bn-tl-knot rect { fill: var(--av-amber); }
+.st-bins .bn-tl-knot.out { opacity: .25; }
 .st-bins .bn-tl-avatar.you { box-shadow: 0 0 0 2px color-mix(in oklch, var(--av-cyan) 70%, transparent); }
 .st-bins .bn-tl-person { fill: #dfe7f2; stroke: var(--bn-page); stroke-width: 1.5; }
 .st-bins .bn-tl-person.you { stroke: var(--av-cyan); stroke-width: 1.6; }
 .st-bins .bn-tl-initials { fill: #061018; font: 600 7px var(--bn-sans, sans-serif); text-anchor: middle; pointer-events: none; }
-.st-bins .bn-tl-peoplebtn { all: unset; position: absolute; left: 18px; height: 20px; display: flex; align-items: center; gap: 8px; font-size: 11.5px; color: var(--bn-muted); white-space: nowrap; cursor: pointer; }
+.st-bins .bn-tl-peoplebtn { all: unset; position: absolute; z-index: 3; left: 18px; height: 20px; display: flex; align-items: center; gap: 8px; max-width: calc(var(--tl-left, 200px) - 28px); overflow: hidden; font-size: 12px; color: var(--bn-muted); white-space: nowrap; cursor: pointer; }
 .st-bins .bn-tl-peoplebtn:hover, .st-bins .bn-tl-peoplebtn[aria-expanded="true"] { color: var(--bn-ink); }
 .st-bins .bn-tl-peoplebtn:focus-visible { outline: 2px solid var(--bn-focus); outline-offset: 2px; border-radius: 4px; }
 .st-bins .bn-tl-stack { display: inline-flex; }
@@ -958,7 +1101,7 @@ const TIMELINE_STYLE = `
 .st-bins .bn-tl-personname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .st-bins .bn-tl-avatar { width: 20px; height: 20px; flex: none; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font: 600 8.5px var(--bn-sans, inherit); color: #061018; background: #dfe7f2; }
 .st-bins .bn-tl-gecko { display: inline-block; flex: none; background-repeat: no-repeat; image-rendering: pixelated; }
-.st-bins .bn-tl-plot > .bn-tl-gecko { position: absolute; z-index: 2; pointer-events: none; transition: left .12s linear; }
+.st-bins .bn-tl-plot > .bn-tl-gecko { position: absolute; z-index: 1; pointer-events: none; transition: left .12s linear; }
 .st-bins .bn-tl-trail { opacity: 1; }
 .st-bins .bn-tl-trail.later { opacity: .35; }
 .st-bins .bn-tl-glow { opacity: .45; filter: blur(3px); }
@@ -977,8 +1120,9 @@ const TIMELINE_STYLE = `
 .st-bins .bn-tl-commit.on .bn-tl-ring { opacity: .9; }
 .st-bins .bn-tl-head { position: absolute; top: 0; bottom: 0; width: 0; z-index: 4; outline: none; }
 .st-bins .bn-tl-head > i { position: absolute; left: -1px; top: 24px; bottom: 6px; width: 2px; background: linear-gradient(180deg, transparent, var(--av-cyan) 18%, color-mix(in oklch, var(--av-cyan) 50%, transparent) 70%, transparent); box-shadow: 0 0 14px color-mix(in oklch, var(--av-cyan) 60%, transparent); }
-.st-bins .bn-tl-tag { position: absolute; top: 3px; transform: translateX(-50%); padding: 3px 8px; border-radius: 6px; font: 500 10.5px var(--bn-mono); white-space: nowrap; color: #061018; background: var(--av-cyan); box-shadow: 0 0 18px color-mix(in oklch, var(--av-cyan) 50%, transparent); }
-.st-bins .bn-tl-head.end .bn-tl-tag { transform: translateX(calc(-100% + 8px)); }
+.st-bins .bn-tl-tag { position: absolute; top: 4px; transform: translateX(calc(-100% - 10px)); padding: 0 9px; height: 22px; display: inline-flex; align-items: center; border-radius: 5px; font: 500 11.5px/1 var(--bn-sans, sans-serif); white-space: nowrap; color: #0d2230; background: #bfe6fb; box-shadow: none; }
+.st-bins .bn-tl-head.end .bn-tl-tag { transform: translateX(calc(-100% - 10px)); }
+.st-bins .bn-tl-head.start .bn-tl-tag { transform: translateX(10px); }
 .st-bins .bn-tl-head:focus-visible .bn-tl-tag { outline: 2px solid var(--bn-focus); outline-offset: 2px; }
 .st-bins .bn-tl-hint { position: absolute; right: 20px; bottom: 4px; max-width: calc(100% - 170px); margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--bn-muted); pointer-events: none; }
 .st-bins .bn-tl-lanelabel.out, .st-bins .bn-tl-plot > .bn-tl-gecko.out { opacity: .3; }
@@ -995,8 +1139,9 @@ const TIMELINE_STYLE = `
 .st-bins .bn-tl-card.list { gap: 6px; }
 .st-bins .bn-tl-source { margin: -2px 0 4px; font-size: 12px; line-height: 1.45; }
 .st-bins .bn-tl-calm { margin: 0 0 4px; font-size: 13px; color: var(--bn-ink); }
-.st-bins .bn-tl-fhead { position: sticky; top: -16px; z-index: 1; display: flex; align-items: baseline; gap: 10px; margin: -16px -18px 4px; padding: 16px 18px 8px; background: color-mix(in oklch, var(--bn-surface) 96%, transparent); }
-.st-bins .bn-tl-fhead h2 { margin: 0; font-size: 15px; font-weight: 500; color: var(--bn-ink); }
+.st-bins .bn-tl-fhead { position: sticky; top: 0; z-index: 1; display: flex; align-items: baseline; gap: 10px; margin: 0; padding: 14px 16px 10px; border-bottom: 1px solid var(--bn-hair); background: var(--bn-chrome); }
+.st-bins .bn-tl-fhead h2 { margin: 0; font-size: 13px; font-weight: 600; color: var(--bn-ink); }
+.st-bins .bn-tl-card > :not(.bn-tl-fhead) { margin-left: 16px; margin-right: 16px; }
 .st-bins .bn-tl-count { font-size: 12px; color: var(--bn-muted); }
 /* Text buttons in the panel headers: 24 px targets (ui-ux-pro-max web-target-size), an icon
    beside the word, a hover background and a focus ring. */
@@ -1005,10 +1150,14 @@ const TIMELINE_STYLE = `
 .st-bins .bn-tl-showall:focus-visible { outline: 2px solid var(--bn-focus); outline-offset: 1px; }
 .st-bins .bn-tl-iconbtn { width: 24px; padding: 0; justify-content: center; }
 .st-bins .bn-tl-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
-.st-bins .bn-tl-row { border-top: 1px solid var(--bn-hair); }
-.st-bins .bn-tl-row.open { margin: 4px 0; border: 1px solid color-mix(in oklch, var(--av-cyan) 40%, var(--bn-hair)); border-radius: var(--bn-r-lg); background: color-mix(in oklch, var(--av-cyan) 5%, transparent); box-shadow: 0 0 36px -14px color-mix(in oklch, var(--av-cyan) 40%, transparent); }
-.st-bins .bn-tl-row.open + .bn-tl-row { border-top-color: transparent; }
-.st-bins .bn-tl-rowbtn { all: unset; box-sizing: border-box; width: 100%; display: grid; grid-template-columns: 50px 22px minmax(0, 1fr); gap: 8px; align-items: start; padding: 8px 6px; cursor: pointer; font-size: 12.5px; line-height: 1.42; color: var(--bn-muted); }
+.st-bins .bn-tl-list { gap: 8px; }
+.st-bins .bn-tl-row { margin: 0; padding: 0; border: 1px solid var(--bn-hair); border-radius: 8px; background: var(--bn-surface-2); }
+.st-bins .bn-tl-row.open { border-color: color-mix(in oklch, var(--av-cyan) 40%, var(--bn-hair)); background: var(--bn-surface); box-shadow: none; }
+.st-bins .bn-tl-row.open + .bn-tl-row { border-top-color: var(--bn-hair); }
+.st-bins .bn-tl-rowbtn { all: unset; box-sizing: border-box; width: 100%; display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: 8px; align-items: start; padding: 10px 10px 8px; cursor: pointer; font-size: 12.5px; line-height: 1.45; color: var(--bn-ink); }
+.st-bins .bn-tl-row .bn-tl-date { grid-column: 2; grid-row: 1; font: 500 11px/18px var(--vscode-font-family, system-ui, sans-serif); letter-spacing: 0; color: var(--bn-muted); }
+.st-bins .bn-tl-row .bn-tl-avatar, .st-bins .bn-tl-row .bn-tl-gecko { grid-column: 1; grid-row: 1; }
+.st-bins .bn-tl-row .bn-tl-rowtext { grid-column: 1 / -1; color: var(--bn-ink); font-size: 12.5px; line-height: 1.45; }
 .st-bins .bn-tl-row.open .bn-tl-rowbtn { color: var(--bn-ink); font-size: 13px; padding: 10px 10px 4px; }
 .st-bins .bn-tl-rowbtn:focus-visible { outline: 2px solid var(--bn-focus); outline-offset: -2px; border-radius: var(--bn-r); }
 .st-bins .bn-tl-date { font: 500 10.5px/18px var(--bn-mono); color: var(--bn-muted); }
@@ -1017,7 +1166,7 @@ const TIMELINE_STYLE = `
 .st-bins .bn-tl-rowmore .bn-tl-sha { margin-left: auto; }
 @container (max-width: 760px) {
   .st-bins .bn-mapwrap.bn-tl-on { --tl-card: 0px; --tl-band: calc((100% - var(--tl-river, 240px)) * .45); }
-  .st-bins .bn-tl-card { left: 14px; right: 14px; width: auto; top: auto; bottom: calc(var(--tl-river, 240px) + 8px); height: calc(var(--tl-band) - 16px); max-height: none; }
+  .st-bins .bn-tl-card { left: 0; right: 0; width: auto; top: auto; bottom: var(--tl-river, 240px); height: var(--tl-band); max-height: none; border-left: 0; border-top: 1px solid var(--bn-hair); }
   .st-bins .bn-tl-banner { right: 14px; }
 }
 @container (max-width: 560px) { .st-bins .bn-tl-hint { display: none; } }

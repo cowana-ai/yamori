@@ -1,24 +1,29 @@
-// AgentWatch: one per repo. Finds this repo's Claude Code and Codex session logs, reads
+// AgentWatch: one per repo. Finds this repo's Claude Code, Codex, Grok and Antigravity session logs, reads
 // the recent ones in the background (backfill), then follows them live: folder watches
 // for quick news, a 2 s poll for platforms that miss events. Every event is redacted
 // before it is stored. Reads logs, and the repo through git (read-only, detect/results.ts);
 // writes only .yamori/yamori.db.
 
 import { execFile } from 'node:child_process';
+import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import type { WatcherFactory } from '../host/types.ts';
 import { fsWatcher } from '../host/watcher.ts';
+import { isTransportPrompt } from '../project/transport.ts';
+import { gitFolders } from '../project/worktrees.ts';
 import { worktreeRoots } from '../stages/branch.ts';
+import type { Database } from '../stages/sqlite.ts';
 import { type Git, resultsOf } from './detect/results.ts';
 import { sentencesOf } from './detect/sentences.ts';
 import { sessionView } from './detect/view.ts';
 import { isPartial, Normalizer, PARSER_VERSIONS, PARSERS } from './normalize.ts';
-import { BACKFILL, type LogDirs, type LogFile, LogLocator, type WatchedAgent } from './paths.ts';
+import { BACKFILL, type LogDirs, type LogFile, LogLocator, WATCHED, type WatchedAgent } from './paths.ts';
 import { type RedactOptions, redact, redactEvent } from './redact.ts';
 import { AgentStore, type LogRow } from './store.ts';
 import { readAppended } from './tail.ts';
+import { type SessionHit, searchSessions } from './text-index.ts';
 import { type AgentEvent, type ParseContext, parseContext, type Sentence, type Session } from './types.ts';
 
 // Session states (spec 4.3): live while the log changed in the last minute, done after
@@ -55,7 +60,10 @@ export type AgentWatchEvent =
   // What Yamori says about a session changed: new sentences, and ids of ones the log no
   // longer shows (a later test run, a later change). `backfill`: from lines read when
   // watching began.
-  | { type: 'sentences'; sessionId: string; added: Sentence[]; removed: string[]; backfill: boolean };
+  | { type: 'sentences'; sessionId: string; added: Sentence[]; removed: string[]; backfill: boolean }
+  // Past sessions read in the background so they can be searched (indexHistory): how many of
+  // the logs left are read so far.
+  | { type: 'index'; done: number; total: number; sessionId?: string };
 
 export interface AgentWatchOptions {
   root: string;
@@ -73,6 +81,9 @@ export interface AgentWatchOptions {
   log?: (message: string) => void;
   // Runs git in the repo (tests pass their own).
   git?: Git;
+  // After the live view's backfill, read every older log of this repo too (no window, no
+  // caps), quietly and a slice at a time, so past sessions can be searched and found by place.
+  indexHistory?: boolean;
   // Yamori history: told of each new batch of a session's events (history/observer.ts).
   history?: {
     observe(batch: {
@@ -114,13 +125,16 @@ interface Tracked {
   reading: Promise<void>;
   // The first read of a log that existed when watching began.
   backfill: boolean;
+  // Read for the search index only (an old log): stored, never announced as new events.
+  quiet?: boolean;
 }
 
 const tick = () => new Promise<void>((resolve) => setImmediate(resolve));
 
-/** The id of the log's own session (Claude: the file name; Codex: the uuid ending it). */
+/** The id of the log's own session (Claude: the file name; Codex: the uuid ending it; Grok and
+ * Antigravity: the session folder or conversation its place names). */
 export function logId(file: LogFile): string {
-  const stem = path.basename(file.path, '.jsonl');
+  const stem = file.sessionId ?? path.basename(file.path, '.jsonl');
   if (file.parent) return `${file.parent}~${file.child ?? stem}`;
   if (file.agent === 'codex')
     return /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i.exec(stem)?.[1] ?? stem;
@@ -198,14 +212,48 @@ export class AgentWatch {
       this.endBackfill();
     }
     if (!this.stopped) this.announce(true);
+    if (this.options.indexHistory && !this.stopped) await this.indexHistory().catch((error) => this.log(error.message));
+  }
+
+  // Past sessions: every older log of this repo, read quietly after the live view's backfill.
+  // Logs read before and not grown since are skipped; one log at a time, a slice at a time
+  // (SLICE lines, then a yield), so a live session still shows within a moment. An old log is
+  // not followed afterwards (a later change to it is picked up like any log's).
+  private async indexHistory(): Promise<void> {
+    const store = this.store;
+    if (!store || !this.locator) return;
+    const all = await this.locator.discoverAll();
+    const left = all.filter((file) => {
+      if (this.tracked.has(file.path)) return false;
+      const row = store.logByPath(file.path);
+      return !row || row.size !== file.size || row.parserVersion !== PARSER_VERSIONS[file.agent];
+    });
+    const total = left.length;
+    let done = 0;
+    const progress = (sessionId?: string) => {
+      store.setMeta('index_done', String(done));
+      store.setMeta('index_total', String(total));
+      this.emit({ type: 'index', done, total, ...(sessionId ? { sessionId } : {}) });
+    };
+    progress();
+    for (const file of left) {
+      if (this.stopped) return;
+      await this.track(file, true, true);
+      // Finished long ago: not followed (the poll would stat it for nothing).
+      if (this.now() - file.mtimeMs >= DONE_MS) this.tracked.delete(file.path);
+      done++;
+      progress(file.parent ?? logId(file));
+      await tick();
+    }
+    if (total) this.announce();
   }
 
   private async backfill(): Promise<void> {
     this.store = this.options.store ?? new AgentStore(this.root);
     const roots = await (this.options.worktrees ?? worktreeRoots)(this.root);
     if (this.stopped) return;
-    const home = this.options.home ?? os.homedir();
-    this.redaction = { paths: [...roots.map((root): [string, string] => [root, '.']), [home, '~']] };
+    this.worktreesAt = this.worktreeStamp();
+    this.useRoots(roots);
     this.locator = new LogLocator({
       roots,
       ...(this.options.agents ? { agents: this.options.agents } : {}),
@@ -228,6 +276,32 @@ export class AgentWatch {
       for (const session of this.store.sessions()) this.scheduleDetect(session.id, true);
       this.store.setMeta('detectors', DETECTORS);
     }
+  }
+
+  private useRoots(roots: string[]): void {
+    const home = this.options.home ?? os.homedir();
+    this.redaction = { paths: [...roots.map((root): [string, string] => [root, '.']), [home, '~']] };
+    delete this.rootsCache;
+  }
+
+  // git keeps one entry per linked worktree in this folder: its time moves when one is added
+  // or removed, so git itself is asked only then.
+  private worktreeStamp(): number {
+    const common = gitFolders(this.root)?.common;
+    return (common && fs.statSync(path.join(common, 'worktrees'), { throwIfNoEntry: false })?.mtimeMs) || 0;
+  }
+
+  // A worktree made while watching (an agent given its own): its sessions count from now
+  // on. A removed one stays known, so its sessions' files still read as this repo's.
+  private async followWorktrees(): Promise<void> {
+    const stamp = this.worktreeStamp();
+    if (stamp === this.worktreesAt) return;
+    this.worktreesAt = stamp;
+    const known = this.rootsOf();
+    const roots = [...new Set([...known, ...(await (this.options.worktrees ?? worktreeRoots)(this.root))])];
+    if (roots.length === known.length) return;
+    this.useRoots(roots);
+    this.locator?.setRoots(roots);
   }
 
   stop(): void {
@@ -329,6 +403,24 @@ export class AgentWatch {
     return this.store?.events(sessionId, page) ?? [];
   }
 
+  /** Past sessions whose words match a search (text-index.ts), newest match first. */
+  searchSessions(q: string, options: { limit?: number } = {}): SessionHit[] {
+    return this.store ? searchSessions(this.store, q, options) : [];
+  }
+
+  /** How far reading past sessions has got (indexHistory); total 0 until it starts. */
+  indexProgress(): { done: number; total: number } {
+    return {
+      done: Number(this.store?.meta('index_done')) || 0,
+      total: Number(this.store?.meta('index_total')) || 0,
+    };
+  }
+
+  /** The agent tables' database, for reading past sessions by place; undefined before start. */
+  database(): Database | undefined {
+    return this.store?.db;
+  }
+
   // Watches each log folder once; a folder that appears later (a repo's first Claude
   // session, a new day's Codex folder) is picked up by the next poll.
   private readonly watched = new Set<string>();
@@ -357,6 +449,12 @@ export class AgentWatch {
     if (this.stopped) return;
     const known = this.tracked.get(file);
     if (known) return this.read(known);
+    // Grok and Antigravity: the log's place says its session and folder.
+    if (agent === 'grok' || agent === 'antigravity') {
+      const log = await this.locator?.logFor(agent, file);
+      if (log) await this.track(log, false);
+      return;
+    }
     if (!(await this.locator?.matches(agent, file))) return;
     const stat = await fsp.stat(file).catch(() => undefined);
     if (!stat?.isFile()) return;
@@ -390,10 +488,13 @@ export class AgentWatch {
         }
       }
       if (this.backfilled) {
+        await this.followWorktrees();
         const since = this.now() - DONE_MS;
         const fresh = [
           ...(this.wants('claude') ? await this.locator.claudeLogs() : []),
           ...(this.wants('codex') ? await this.locator.codexLogs(1) : []),
+          ...(this.wants('grok') ? await this.locator.grokLogs() : []),
+          ...(this.wants('antigravity') ? await this.locator.antigravityLogs() : []),
         ];
         for (const file of fresh)
           if (!this.tracked.has(file.path) && file.mtimeMs >= since && !this.stopped) await this.track(file, false);
@@ -409,10 +510,10 @@ export class AgentWatch {
   }
 
   private wants(agent: WatchedAgent): boolean {
-    return (this.options.agents ?? ['claude', 'codex']).includes(agent);
+    return (this.options.agents ?? WATCHED).includes(agent);
   }
 
-  private async track(file: LogFile, backfill: boolean): Promise<void> {
+  private async track(file: LogFile, backfill: boolean, quiet = false): Promise<void> {
     if (!this.store || this.tracked.has(file.path)) return;
     const id = logId(file);
     const store = this.store;
@@ -439,7 +540,8 @@ export class AgentWatch {
     // A newer parser reads the log again from the start.
     if (row && row.parserVersion !== version) {
       store.transaction(() => store.clearLog(row?.id as string, sessionId));
-      row = { ...row, ...fresh(), title: row.title };
+      // Its title too when it was Yamori's chat-panel instructions (transport.ts).
+      row = { ...row, ...fresh(), title: isTransportPrompt(row.title) ? '' : row.title };
     }
     row ??= fresh();
     const normalizer = new Normalizer({
@@ -447,6 +549,7 @@ export class AgentWatch {
       logFile: file.path,
       roots: this.locator ? this.rootsOf() : [this.root],
       sessionId,
+      ...(file.cwd ? { cwd: file.cwd } : {}),
       ...(file.parent ? { idPrefix: id } : {}),
       keep: false,
     });
@@ -455,15 +558,26 @@ export class AgentWatch {
       normalizer.restore(row.cursor.normalizer, (ids) => store.eventsByIds(ids));
       ctx = { ...row.cursor.ctx };
     }
-    const entry: Tracked = { file, row, normalizer, ctx, mtimeMs: file.mtimeMs, reading: Promise.resolve(), backfill };
+    const entry: Tracked = {
+      file,
+      row,
+      normalizer,
+      ctx,
+      mtimeMs: file.mtimeMs,
+      reading: Promise.resolve(),
+      backfill,
+      ...(quiet ? { quiet } : {}),
+    };
     // Claimed with no await since the check above, so a log is never tracked twice.
     this.tracked.set(file.path, entry);
     // The session is saved by its first read, with its title: never listed empty.
     await this.read(entry);
     entry.backfill = false;
+    delete entry.quiet;
   }
 
   private rootsCache?: string[];
+  private worktreesAt = 0;
   private rootsOf(): string[] {
     this.rootsCache ??= (this.redaction.paths ?? []).filter(([, to]) => to === '.').map(([from]) => from);
     return this.rootsCache;
@@ -493,6 +607,7 @@ export class AgentWatch {
           logFile: entry.file.path,
           roots: this.rootsOf(),
           sessionId,
+          ...(entry.file.cwd ? { cwd: entry.file.cwd } : {}),
           ...(entry.file.parent ? { idPrefix: entry.row.id } : {}),
           keep: false,
         });
@@ -510,7 +625,7 @@ export class AgentWatch {
         }
         const last = start + SLICE >= got.lines.length;
         this.save(entry, added, updated, last ? got.state : undefined);
-        if (added.length || updated.length) {
+        if ((added.length || updated.length) && !entry.quiet) {
           this.emit({ type: 'events', sessionId, added, updated, backfill: entry.backfill });
           try {
             this.options.history?.observe({
@@ -577,7 +692,7 @@ export class AgentWatch {
           store.saveLog({ ...parent, lastEventAt: info.lastEventAt });
       }
     });
-    if (added.some((event) => event.kind === 'edit' || event.kind === 'prompt')) this.announce();
+    if (!entry.quiet && added.some((event) => event.kind === 'edit' || event.kind === 'prompt')) this.announce();
   }
 
   /** Live, idle or done, from when each session's logs last changed. */

@@ -25,7 +25,7 @@ const ERRORS = {
   ambiguous_workflow: 'The project has several parts; pass `workflow`.',
   not_found: 'A file, symbol or argument was not found or is not valid.',
   outside_root: 'The path is outside the project, or a symlink leads out of it.',
-  no_provider: 'No signed-in Claude Code, Codex or Cursor was found (costly tools only).',
+  no_provider: 'No signed-in Claude Code, Codex, Cursor, Grok or Antigravity was found (costly tools only).',
   provider_logged_out: 'The provider CLI is installed but not signed in.',
   rate_limited: '`add_note` or `propose_change` was called too often.',
   declined: 'A costly step was not confirmed.',
@@ -44,10 +44,13 @@ const BUDGET_OF = {
   what_changed: BUDGETS.whatChanged,
   add_note: BUDGETS.addNote,
   propose_change: BUDGETS.proposeChange,
+  past_sessions: BUDGETS.pastSessions,
 };
 const LIMITS = {
   add_note: `At most ${NOTES_PER_HOUR} notes an hour per project; the note is tagged with the agent's name.`,
   propose_change: 'Calls your provider (costly): at most 20 a day per project, 30 seconds apart.',
+  past_sessions:
+    'At most 5 sessions. Reads .yamori/yamori.db read-only: it never reads an agent log or makes a table; with none indexed it says so. Give at least one of step, file or query.',
 };
 
 function kind(tool) {

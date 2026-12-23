@@ -297,8 +297,9 @@ lookups read. **Add AI notes** sends the source of the mapped files that
 need notes (outlines for large files) through the selected provider after you
 confirm. The map never reads through symlinks outside the mapped folder.
 
-Files or selections are limited to 120 KB. Folder discovery and project maps are
-limited to 500 source files; map files over 500 KB are skipped. Each model request allows up to three minutes at Low, five at Medium/default,
+Files or selections are limited to 120 KB. Project maps read every code file up to
+10,000 (`YAMORI_MAX_CODE_FILES` sets another number), then docs and data files up to 500
+files in all; map files over 500 KB are skipped. Automatic AI notes for more than 120 files ask before they start. Each model request allows up to three minutes at Low, five at Medium/default,
 and ten at higher effort, with Stop available throughout. Local files and VS Code 1.90+ or a compatible Cursor version are required.
 
 </details>

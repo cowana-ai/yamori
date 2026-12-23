@@ -1,7 +1,7 @@
 {
   "name": "yamori-vscode",
   "displayName": "Yamori: Work in Pseudocode",
-  "description": "A map of how a project works, and numbered pseudocode beside the editor. Your agent updates the code. Uses your Claude Code or Codex login. Python, JS/TS, Go, Rust, and Java.",
+  "description": "A map of how a project works, and numbered pseudocode beside the editor. Your agent updates the code. Uses your Claude Code, Codex, Cursor, Grok or Antigravity login. Python, JS/TS, Go, Rust, and Java.",
   "version": "0.29.10",
   "private": true,
   "publisher": "cowana-ai",
@@ -27,6 +27,8 @@
         "yamori.codexPath",
         "yamori.claudePath",
         "yamori.cursorPath",
+        "yamori.grokPath",
+        "yamori.antigravityPath",
         "yamori.refinementSteps",
         "yamori.reviewModel",
         "yamori.parallelRequests",
@@ -45,14 +47,7 @@
         "yamori.obsidian.auto",
         "yamori.chatInTerminal",
         "yamori.chatAutoStart",
-        "yamori.agentPlanMode",
-        "yamori.watcher.enabled",
-        "yamori.watcher.showActivity",
-        "yamori.watcher.model",
-        "yamori.watcher.endpoint",
-        "yamori.watcher.mutationN",
-        "yamori.watcher.mutantCap",
-        "yamori.watcher.maxSteps"
+        "yamori.agentPlanMode"
       ]
     }
   },
@@ -95,11 +90,11 @@
       },
       {
         "command": "yamori.connectAgents",
-        "title": "Yamori: Connect Claude Code, Codex & Cursor"
+        "title": "Yamori: Connect Claude Code, Codex, Grok, Cursor & Antigravity"
       },
       {
         "command": "yamori.disconnectAgents",
-        "title": "Yamori: Disconnect Claude Code, Codex & Cursor"
+        "title": "Yamori: Disconnect Claude Code, Codex, Grok, Cursor & Antigravity"
       },
       {
         "command": "yamori.connectClaude",
@@ -178,14 +173,6 @@
       {
         "command": "yamori.agentSession",
         "title": "Yamori: Chat with Your Agent in the Terminal"
-      },
-      {
-        "command": "yamori.watcher.setup",
-        "title": "Yamori: Set Up On-Device Model"
-      },
-      {
-        "command": "yamori.watcher.draftHere",
-        "title": "Yamori: Draft This Function Locally"
       }
     ],
     "menus": {
@@ -337,6 +324,18 @@
           "scope": "machine",
           "description": "Optional absolute path to the Cursor CLI (cursor-agent). Otherwise detected automatically."
         },
+        "yamori.grokPath": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "description": "Optional absolute path to the Grok CLI (grok). Otherwise detected automatically, including ~/.grok/bin."
+        },
+        "yamori.antigravityPath": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "description": "Optional absolute path to Antigravity's CLI (agy). Otherwise detected automatically."
+        },
         "yamori.tokenBudgetPerFilePerDay": {
           "type": "integer",
           "minimum": 0,
@@ -394,7 +393,7 @@
           "type": "boolean",
           "default": true,
           "scope": "application",
-          "description": "When you connect Claude Code and Codex (Yamori: Connect Claude Code, Codex & Cursor), also add Yamori's hooks: after each search or read your agent makes, it gets the functions involved, who calls them and what they call, so it needs fewer steps; after each edit, the map catches up, even with VS Code closed. Writes ~/.claude/settings.json and ~/.codex/hooks.json next to your own hooks. Turn off and connect again to take them out."
+          "description": "When you connect your agents (Yamori: Connect Claude Code, Codex, Grok, Cursor & Antigravity), also add Yamori's hooks to each but Cursor: after each search or read your agent makes, it gets the functions involved, who calls them and what they call, so it needs fewer steps; after each edit, the map catches up, even with VS Code closed. Writes to each agent's own settings, such as ~/.claude/settings.json and ~/.codex/hooks.json, next to your own hooks. Turn off and connect again to take them out."
         },
         "yamori.agentTools": {
           "type": "boolean",
@@ -475,64 +474,16 @@
           "default": true,
           "description": "Your System as zoomable bins: system, job, stage, step, file. Off: the earlier layered map."
         },
-        "yamori.watcher.enabled": {
-          "type": "boolean",
-          "default": true,
-          "scope": "machine",
-          "description": "Yamori's local agent: it watches saves and commits, keeps the bins map honest (stale marks), and with its local model drafts cards and queues nudges for your main agent. It comes with Yamori: the first time Yamori starts in a trusted workspace, its runtime and model download by themselves (about 3 GB, with progress you can cancel). Code never leaves this machine. Off: no local agent and no download."
-        },
-        "yamori.watcher.showActivity": {
-          "type": "boolean",
-          "default": true,
-          "scope": "machine",
-          "description": "While Yamori works: a status word, a slim activity strip on the map and a pulse on the bin it is reading. Quiet when idle. Has no effect while the watcher is off."
-        },
-        "yamori.watcher.model": {
-          "type": "string",
-          "default": "qwen3.5-4b",
-          "scope": "machine",
-          "description": "qwen3.5-4b (Qwen3.5-4B Q4_K_M, 3.0 GB), qwen3-4b (2.5 GB), qwen3-8b (5.0 GB), or the name of your own .gguf in ~/.yamori/models. Yamori downloads the chosen model by itself the first time (it asks first where the model could not run); Yamori: Set Up On-Device Model asks before downloading."
-        },
-        "yamori.watcher.endpoint": {
-          "type": "string",
-          "default": "auto",
-          "scope": "machine",
-          "description": "auto: a running Ollama, then a running llama-server on 127.0.0.1:8080, then llama-server started by Yamori. Or the URL of an OpenAI-compatible server on this machine. Remote addresses are refused."
-        },
-        "yamori.watcher.mutationN": {
-          "type": "integer",
-          "default": 5,
-          "minimum": 1,
-          "maximum": 100,
-          "scope": "machine",
-          "description": "Run mutation testing on changed lines every this many commits (only when idle and on AC)."
-        },
-        "yamori.watcher.mutantCap": {
-          "type": "integer",
-          "default": 40,
-          "minimum": 1,
-          "maximum": 500,
-          "scope": "machine",
-          "description": "At most this many mutants per mutation run."
-        },
-        "yamori.watcher.maxSteps": {
-          "type": "integer",
-          "default": 8,
-          "minimum": 1,
-          "maximum": 16,
-          "scope": "machine",
-          "description": "Tool steps per attempt for Yamori."
-        },
         "yamori.agentWatch.enabled": {
           "type": "boolean",
           "default": true,
           "scope": "machine",
-          "description": "Read this machine's Claude Code and Codex session logs for every trusted repo you open, to show on the map what your agents changed. On by default: the first time it reads a repo, Yamori says so once, with Never for this repo. Turned off, Yamori asks once per repo instead. Logs are read on this machine; while the agents panel on the map is open, your own AI CLI (the one the map uses) gets the requests and changes of each session to put them in plain words."
+          "description": "Read this machine's Claude Code, Codex, Grok and Antigravity session logs for every trusted repo you open, to show on the map what your agents changed. On by default: the first time it reads a repo, Yamori says so once, with Never for this repo. Turned off, Yamori asks once per repo instead. Logs are read on this machine; while the agents panel on the map is open, your own AI CLI (the one the map uses) gets the requests and changes of each session to put them in plain words."
         },
         "yamori.agentWatch.agents": {
           "type": "array",
-          "items": { "type": "string", "enum": ["claude", "codex"] },
-          "default": ["claude", "codex"],
+          "items": { "type": "string", "enum": ["claude", "codex", "grok", "antigravity"], "enumDescriptions": ["Claude Code", "Codex", "Grok", "Antigravity (the editor and its CLI)"] },
+          "default": ["claude", "codex", "grok", "antigravity"],
           "uniqueItems": true,
           "scope": "machine",
           "description": "Which agents' session logs Yamori reads."
@@ -544,6 +495,12 @@
           "maximum": 30,
           "scope": "machine",
           "description": "When Yamori starts reading agent logs, it reads sessions changed in this many days (at most 50 sessions and 200 MB)."
+        },
+        "yamori.agentWatch.indexHistory": {
+          "type": "boolean",
+          "default": true,
+          "scope": "machine",
+          "markdownDescription": "While `#yamori.agentWatch.enabled#` is on, also read this repo's older agent sessions in the background, so the map's search finds them and a part, stage or step lists the sessions that changed it. Only what the logs already say is kept, redacted, on this machine; no AI is used."
         },
         "yamori.agentWatch.historyMode": {
           "type": "string",
@@ -579,7 +536,7 @@
         "yamori.chatInTerminal": {
           "type": "boolean",
           "default": true,
-          "markdownDescription": "Chat, plan and ask for changes with your own Claude Code or Codex session in the VS Code terminal (one per project, it stays open). It sees what you have open in the editor and in Yamori, and plans it saves appear on the Plan canvas. Off: use the chat inside the Plan tab and the request box in System."
+          "markdownDescription": "Chat, plan and ask for changes with your own agent's session in the VS Code terminal (one per project, it stays open). It sees what you have open in the editor and in Yamori, and plans it saves appear on the Plan canvas. Off: use the chat inside the Plan tab and the request box in System."
         },
         "yamori.chatAutoStart": {
           "type": "boolean",
@@ -589,7 +546,7 @@
         "yamori.agentPlanMode": {
           "type": "boolean",
           "default": true,
-          "markdownDescription": "Show plans made in your agent's own plan mode (`/plan` in Claude Code, Plan mode in Codex) for this project on Yamori's **Plan** canvas. Yamori reads the new lines of this project's Claude Code and Codex session logs on this computer; no AI is used."
+          "markdownDescription": "Show plans made in your agent's own plan mode (`/plan` in Claude Code, Plan mode in Codex, Grok's plan mode, Antigravity's implementation plan) for this project on Yamori's **Plan** canvas. Yamori reads the new lines of this project's agent session logs on this computer; no AI is used."
         }
       }
     },

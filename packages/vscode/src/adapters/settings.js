@@ -4,10 +4,18 @@
 // the notes vault come from inspect(key).globalValue, never a workspace or folder
 // value, so a project cannot name a program to run or a folder to write to.
 // Provider, model and effort are the extension's own choices (globalState); they are
-// written through to ~/.yamori/config.json so the CLI and MCP server see the same.
+// written through to ~/.yamori/config.json so the CLI and MCP server see the same, as
+// are the program paths and the notes vault.
+const path = require('node:path');
 const { readGlobalConfig, writeGlobalConfig } = require('yamori/internal/config/global-config');
 
-const PATH_SETTINGS = { claude: 'claudePath', codex: 'codexPath', cursor: 'cursorPath' };
+const PATH_SETTINGS = {
+  claude: 'claudePath',
+  codex: 'codexPath',
+  cursor: 'cursorPath',
+  grok: 'grokPath',
+  antigravity: 'antigravityPath',
+};
 const EFFORTS = new Set(['minimal', 'low', 'medium', 'high', 'xhigh', 'max']);
 
 /** @param {any} api @param {string} key */
@@ -65,28 +73,6 @@ function choices(globalState) {
   };
 }
 
-// The local agent's user settings (yamori.watcher.enabled, .model) go to ~/.yamori/config.json
-// too, where the browser map and agents' Yamori sessions read them: turned off in VS Code, it
-// is off there. Only user-level values (a workspace's are its own); a value reset to the
-// default is taken out (atStart: a value is only ever added).
-function mirrorLocalAgent(/** @type {any} */ api, atStart = false) {
-  const config = api.workspace.getConfiguration('yamori.watcher');
-  if (!config?.inspect) return;
-  const old = readGlobalConfig().localAgent || {};
-  const next = /** @type {any} */ ({ ...old });
-  for (const key of ['enabled', 'model']) {
-    const value = config.inspect(key)?.globalValue;
-    if (value !== undefined) next[key] = value;
-    else if (!atStart) delete next[key];
-  }
-  if (JSON.stringify(next) === JSON.stringify(old)) return;
-  try {
-    writeGlobalConfig({ localAgent: next });
-  } catch {
-    /* Best effort. */
-  }
-}
-
 // Writes the user's choices through to ~/.yamori/config.json whenever they change
 // in VS Code. Never throws: the editor works the same if the file can't be written.
 /** @param {any} api @param {any} context */
@@ -105,18 +91,36 @@ function mirrorChoices(api, context) {
     if (key === 'provider' || key === 'effortChoices' || /Model$/.test(key)) write(choices(state));
     return result;
   };
-  mirrorLocalAgent(api, true);
+  // The Obsidian vault the notes go to, so the browser map (yamori open/serve) and agents'
+  // MCP write the same notes folder as VS Code. Only the user's own (global) value, and
+  // only an absolute path, as ~/.yamori/config.json keeps. Shared at start when set, and
+  // on every change, clearing included; one set with `yamori config set` stays otherwise.
+  const vault = () => {
+    const value = userValue(api, 'obsidian.vaultPath');
+    return typeof value === 'string' && path.isAbsolute(value) ? value : undefined;
+  };
+  const shareVault = () => {
+    const value = vault();
+    let current;
+    try {
+      current = readGlobalConfig().obsidianVault;
+    } catch {
+      /* Written below. */
+    }
+    if (current !== value) write({ obsidianVault: value });
+  };
+  if (vault()) shareVault();
   if (api.workspace.onDidChangeConfiguration) {
     context.subscriptions.push(
       api.workspace.onDidChangeConfiguration((/** @type {any} */ event) => {
-        if (event.affectsConfiguration?.('yamori.watcher')) mirrorLocalAgent(api);
         if (Object.values(PATH_SETTINGS).some((key) => event.affectsConfiguration?.('yamori.' + key))) {
           const paths = providerPaths(api);
           write({ providerPaths: Object.keys(paths).length ? paths : undefined });
         }
+        if (event.affectsConfiguration?.('yamori.obsidian.vaultPath')) shareVault();
       }),
     );
   }
 }
 
-module.exports = { createSettings, editorPath, userValue, choices, mirrorChoices, mirrorLocalAgent, PATH_SETTINGS };
+module.exports = { createSettings, editorPath, userValue, choices, mirrorChoices, PATH_SETTINGS };

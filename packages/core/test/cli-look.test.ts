@@ -47,17 +47,16 @@ test('help: commands grouped by what you want to do, with examples, within 80 co
   assert.equal(hasColor(stdout), false, 'piped: plain');
   assert.ok(widest(stdout) <= 80, `a line is ${widest(stdout)} columns`);
   const headings = stdout.split('\n').filter((line) => /^[A-Z]/.test(line));
-  assert.deepEqual(headings.slice(0, 8), [
+  assert.deepEqual(headings.slice(0, 7), [
     `Yamori ${VERSION}`,
     'A plain-language map of your project, for you and your agents.',
     'Usage',
     'Understand your project',
     'Connect your agents',
-    'Local agent',
     'Setup',
     'Global options',
   ]);
-  assert.match(stdout, /^ {2}mcp install <agent> +Connect Claude Code, Codex or Cursor$/m);
+  assert.match(stdout, /^ {2}mcp install <agent> +Connect your agent to Yamori$/m);
   assert.match(stdout, /^ {2}\$ yamori find "where is the loss computed" +# functions, with code$/m);
   assert.doesNotMatch(stdout, /^ {2}help \[command\]/m, 'commander’s own help entry stays off the page');
   assert.doesNotMatch(stdout, /^ {2}hook history/m, 'what hooks run stays off the first page');
@@ -73,7 +72,7 @@ test("help: a command's page has its own usage, choices in short, examples and t
   const { stdout } = await run(['explain', '--help']);
   assert.ok(widest(stdout) <= 80);
   assert.match(stdout, /^Usage\n {2}\$ yamori explain \[options\] <file>$/m);
-  assert.match(stdout, /--provider <id> +The AI CLI to use \(claude \| codex \| cursor\)/);
+  assert.match(stdout, /--provider <id> +The AI CLI to use \(claude \| codex \| cursor \| grok \|\n +antigravity\)/);
   assert.match(stdout, /^ {2}\$ yamori explain model\.py --outline +# block titles only$/m);
   assert.match(stdout, /Also works here: --root, --json, --quiet, --verbose, --no-color\./);
   const mcp = (await run(['mcp', '--help'])).stdout;

@@ -27,7 +27,6 @@ import { shellQuote } from '../history/requests.ts';
 import { inScope } from '../rules/checks.ts';
 import type { AgentRules } from '../rules/files.ts';
 import { AssumptionStore, assumptionsTask, parseAssumptions } from './assumptions.ts';
-import { KeptBacklog, keptItemOf, keptLine } from './backlog.ts';
 import { type Problem, productChanges } from './detect.ts';
 import { ProblemMemory, type Sent, sessionProblems } from './memory.ts';
 import { type Concern, codeSettled, concernOf, goneWhy, removedBy, type Settled, SettledStore } from './settle.ts';
@@ -56,8 +55,6 @@ export interface ScreenProblem extends Problem {
   sentLine?: string;
   // A decision you agree with (Keep it): one line for a while, then gone.
   kept?: { ts: number };
-  // Where the kept behaviour stands with the local agent (backlog.ts), in one sentence.
-  keptLine?: string;
   // Crossed off: the work since settled it (settle.ts): one struck line for a while, then gone.
   settled?: Settled;
   suggestion?: Suggestion;
@@ -92,6 +89,8 @@ export interface ScreenContext {
       eventCount: number;
       lastEventAt: number;
       partial?: boolean;
+      // Its log: which of an agent's homes it is in (Antigravity's editor or its CLI).
+      logPath?: string;
     }[];
     events(id: string, options?: { limit?: number }): AgentEvent[];
   };
@@ -108,13 +107,9 @@ export interface ScreenContext {
   // (assumptions.ts), and the suggested rule's words; then a call so the host posts again.
   model?(prompt: string, schema: object): Promise<string>;
   changed?(): void;
-  // The local agent (or the host's stand-in): checks the latest commits against the open
-  // concerns and crosses off the settled ones (settle.ts), then calls changed().
+  // The host's AI CLI: checks the latest commits against the open concerns and crosses off the
+  // settled ones (settle.ts), then calls changed().
   settle?(concerns: Concern[]): void;
-  // Behaviours you kept wait in a backlog: the local agent adds them to the map's
-  // descriptions (watch/enrich.ts). `localAgent`: one runs here (the panel says so).
-  enrich?(): void;
-  localAgent?: boolean;
 }
 export interface SendHost extends ScreenContext {
   terminal?(cwd: string, command: string, name: string): void;
@@ -126,9 +121,20 @@ export const MAX_SHOWN = 5;
 const DAYS = 14,
   SESSIONS = 20,
   SENT_SHOWN_MS = 24 * 3600_000;
+// How each agent's CLI resumes a session; the message goes after it as the next prompt.
+// Antigravity's agy reaches the conversations of its own CLI (not the editor's), and takes the
+// message with -i so the session stays open.
 const RESUME: Record<string, (cli: string, id: string) => string> = {
   claude: (cli, id) => `${shellQuote(cli)} --resume ${id}`,
   codex: (cli, id) => `${shellQuote(cli)} resume ${id}`,
+  grok: (cli, id) => `${shellQuote(cli)} --resume ${id}`,
+  antigravity: (cli, id) => `${shellQuote(cli)} --conversation ${id} -i`,
+};
+const RESUME_SHOWN: Record<string, string> = {
+  claude: 'claude --resume',
+  codex: 'codex resume',
+  grok: 'grok --resume',
+  antigravity: 'agy --conversation',
 };
 const nameOf = (agent: string) => AGENT_NAMES[agent as keyof typeof AGENT_NAMES] ?? 'the agent';
 const hm = (ms: number) => {
@@ -152,6 +158,8 @@ export function routeFor(input: {
   terminal?: boolean;
   snapshot?: string;
   snapshotTs?: number;
+  // false: the agent's CLI cannot reach this session (an Antigravity editor conversation).
+  resumable?: boolean;
 }): Route {
   const { agentName: name } = input;
   if (input.state === 'live') {
@@ -162,10 +170,10 @@ export function routeFor(input: {
       subtitle: `${name} is still working in another window. Copy this and paste it there (starting the session again would split it).`,
     };
   }
-  const resume = RESUME[input.agent];
+  const resume = input.resumable === false ? undefined : RESUME[input.agent];
   if (input.cli && resume) {
     const command = resume(input.cli, input.sessionId);
-    const shown = `${input.agent === 'codex' ? 'codex resume' : 'claude --resume'} ${input.sessionId.slice(0, 8)}…`;
+    const shown = `${RESUME_SHOWN[input.agent] ?? 'resume'} ${input.sessionId.slice(0, 8)}…`;
     return input.terminal
       ? {
           how: 'resume',
@@ -290,7 +298,6 @@ export async function screenProblems(ctx: ScreenContext): Promise<ScreenProblem[
   const out: ScreenProblem[] = [];
   const store = new AssumptionStore(ctx.root, { ...(ctx.home ? { home: ctx.home } : {}) });
   const settledStore = new SettledStore(ctx.root, { ...(ctx.home ? { home: ctx.home } : {}) });
-  const backlog = new KeptBacklog(ctx.root, { ...(ctx.home ? { home: ctx.home } : {}) });
   let asked = 0;
   const seen = new Set<string>();
   for (const session of sessions) {
@@ -334,11 +341,8 @@ export async function screenProblems(ctx: ScreenContext): Promise<ScreenProblem[
       const sent = memory.sentTo(problem.id);
       if (sent && now - sent.ts > SENT_SHOWN_MS) continue;
       const kept = memory.keptAt(problem.id);
-      // A decision kept before the backlog existed joins it (the local agent still adds it).
-      if (kept !== undefined && problem.kind === 'assumed' && !backlog.get(problem.id))
-        backlog.add(keptItemOf(problem, kept));
       if (kept !== undefined && now - kept > SENT_SHOWN_MS) continue;
-      // Crossed off: the code no longer has it (here), or the local agent found the commit.
+      // Crossed off: the code no longer has it (here), or the AI CLI found the commit.
       let settled = settledStore.get(problem.id);
       if (settled && now - settled.ts > SENT_SHOWN_MS) continue;
       if (!settled && !sent && kept === undefined) {
@@ -360,6 +364,9 @@ export async function screenProblems(ctx: ScreenContext): Promise<ScreenProblem[
         terminal: !!ctx.reach.terminal,
         ...(last && chain.length > 1 ? { snapshot: last.commit, snapshotTs: last.ts } : {}),
         ...(await cli(session.agent).then((path) => (path ? { cli: path } : {}))),
+        ...(session.agent === 'antigravity' && !/antigravity-cli/.test(session.logPath || '')
+          ? { resumable: false }
+          : {}),
       });
       // The live session gets the rules that apply where the problem is (at most four).
       const apply =
@@ -381,9 +388,7 @@ export async function screenProblems(ctx: ScreenContext): Promise<ScreenProblem[
               sentLine: sentLine(sent.to as How, agentName, route.snapshotTs ?? last?.ts),
             }
           : {}),
-        ...(kept !== undefined
-          ? { kept: { ts: kept }, keptLine: keptLine(backlog.get(problem.id), !!ctx.localAgent) }
-          : {}),
+        ...(kept !== undefined ? { kept: { ts: kept } } : {}),
         ...(settled ? { settled } : {}),
       });
     }
@@ -396,10 +401,8 @@ export async function screenProblems(ctx: ScreenContext): Promise<ScreenProblem[
   const waiting = out.filter((problem) => !problem.sent && !problem.kept && !problem.settled).slice(0, MAX_SHOWN);
   // What needs you first (newest first), then what you handled lately (sent, kept, settled).
   const shown = [...waiting, ...out.filter((problem) => problem.sent || problem.kept || problem.settled)];
-  // The open ones go to the local agent: did the latest commits settle any of them?
+  // The open ones go to the AI CLI: did the latest commits settle any of them?
   if (waiting.length) ctx.settle?.(waiting.map(concernOf));
-  // Kept behaviours waiting for the local agent: it takes them now if it runs here.
-  if (backlog.waiting().length) ctx.enrich?.();
   suggest(shown, memory, rules, ctx.rules.side?.().tombstones ?? []);
   return shown;
 }
@@ -510,19 +513,12 @@ export async function problemRequest(
     return { ok: true };
   }
   // Keep it: you agree with what it decided; it stays and is not raised again (Undo brings it back).
-  // Keep it: the behaviour also goes to the local agent's backlog (backlog.ts), so the map's
-  // description of where it lives says it. Undo takes it back (an added sentence stays).
-  const backlog = new KeptBacklog(host.root, { ...(host.home ? { home: host.home } : {}) });
   if (value?.type === 'agentView/problemKeep' && typeof value.id === 'string') {
-    const problem = (await screenProblems({ ...host, memory })).find((item) => item.id === value.id);
     memory.keep(value.id);
-    if (problem?.kind === 'assumed') backlog.add(keptItemOf(problem, host.now?.() ?? Date.now()));
-    host.enrich?.();
     return { ok: true };
   }
   if (value?.type === 'agentView/problemUnkeep' && typeof value.id === 'string') {
     memory.unkeep(value.id);
-    backlog.takeBack(value.id);
     return { ok: true };
   }
   if (value?.type !== 'agentView/problemSend' || typeof value.id !== 'string') return undefined;

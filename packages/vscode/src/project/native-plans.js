@@ -1,18 +1,22 @@
 'use strict';
 // Plans made in the agents' own plan mode (/plan in Claude Code, Plan mode in
-// Codex) land on Yamori's Plan canvas too. Neither calls save_plan there:
-// Claude Code finishes with an ExitPlanMode tool call that carries the plan,
-// Codex with a <proposed_plan> block in its reply. Both are in the session
-// transcripts the CLIs keep on disk, so Yamori reads new transcript lines for
-// this project and turns the plan into steps over mapped files: a cheap model's
-// list (core project/plan-steps.ts) where the map's AI CLI answers, else the
-// plan's Markdown read here. Files, symbols and lines come from the project map.
+// Codex, Grok's plan mode, Antigravity's implementation plan) land on Yamori's Plan
+// canvas too. None calls save_plan there: Claude Code finishes with an ExitPlanMode
+// tool call that carries the plan, Codex with a <proposed_plan> block in its reply,
+// Grok with exit_plan_mode after writing plan.md in its session folder, and
+// Antigravity by writing implementation_plan.md for your review (its metadata file
+// says requestFeedback). All are on disk where the CLIs keep their sessions, so
+// Yamori reads what is new for this project and turns the plan into steps over
+// mapped files: a cheap model's list (core project/plan-steps.ts) where the map's AI
+// CLI answers, else the plan's Markdown read here. Files, symbols and lines come
+// from the project map.
 const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
 const crypto = require('node:crypto');
 
 const TAIL = 4 * 1024 * 1024, RECENT = 10 * 60 * 1000, ACTIVE = 2 * 60 * 60 * 1000;
+const WHO = { claude: 'Claude Code', codex: 'Codex', grok: 'Grok', antigravity: 'Antigravity' };
 const hashOf = text => crypto.createHash('sha256').update(String(text).trim()).digest('hex').slice(0, 16);
 // The same folder however it is spelled: symlinks, Windows 8.3 short names (RUNNER~1) and
 // case on Windows.
@@ -44,6 +48,30 @@ function codexFolders(home = os.homedir(), now = Date.now()) {
   }
   return [...days].map(day => path.join(home, '.codex', 'sessions', ...day.split('/')));
 }
+// Grok keeps one folder per working directory (its path, URL-encoded), a folder per session in it.
+const grokFolders = (root, home = os.homedir(), env = process.env) => {
+  const base = path.join(env.GROK_HOME && home === os.homedir() ? env.GROK_HOME : path.join(home, '.grok'), 'sessions', encodeURIComponent(path.resolve(root)));
+  try { return fs.readdirSync(base, { withFileTypes: true }).filter(entry => entry.isDirectory()).map(entry => path.join(base, entry.name)); } catch { return []; }
+};
+// Antigravity's editor and CLI: each conversation's folder (brain/<id>), from its conversation list.
+const antigravityHomes = (home = os.homedir()) => [path.join(home, '.gemini', 'antigravity'), path.join(home, '.gemini', 'antigravity-cli')];
+function antigravityFolders(roots, home = os.homedir()) {
+  let list = new Map();
+  try { list = require('yamori/internal/agentwatch/paths').antigravityConversations(antigravityHomes(home)); } catch {}
+  return [...list].filter(([, item]) => roots.some(root => within(item.cwd, root))).map(([id, item]) => ({ id, folder: path.join(item.home, 'brain', id) }));
+}
+// An Antigravity plan's text, with links into the project made relative so its files read as paths.
+const antigravityText = (text, roots) => String(text).replace(/\(file:\/\/(\/[^)\s]+)\)/g, (all, link) => {
+  let abs; try { abs = decodeURIComponent(link.replace(/#.*$/, '')); } catch { return all; }
+  // On Windows a link is /C:/work/app.py and a folder C:\work: the same slashes, any case.
+  const windows = /^\/[A-Za-z]:\//.test(abs);
+  if (windows) abs = abs.slice(1);
+  const key = value => windows ? value.toLowerCase() : value;
+  const root = roots.map(item => (windows ? item.replace(/\\/g, '/') : item).replace(/\/$/, '')).find(item => key(abs) === key(item) || key(abs).startsWith(key(item) + '/'));
+  // Its line anchor (#L5-L12) as the lines a plan step names (file:5-12).
+  const lines = /#L(\d+)(?:-L?(\d+))?$/.exec(link);
+  return root ? '(' + (abs.slice(root.length + 1) || '.') + (lines ? ':' + lines[1] + (lines[2] ? '-' + lines[2] : '') : '') + ')' : all;
+});
 const listJsonl = folder => { try { return fs.readdirSync(folder).filter(name => name.endsWith('.jsonl')).map(name => path.join(folder, name)); } catch { return []; } };
 function readRange(file, start, end) {
   const length = Math.max(0, end - start); if (!length) return '';
@@ -54,13 +82,21 @@ const codexBlock = text => { const all = [...String(text || '').matchAll(/<propo
 
 // The plans in some transcript lines. `cwd` is the session's folder when the
 // lines themselves do not say (Codex says it once, in the first line).
-function plansInLines(lines, { agent, roots, cwd }) {
+function plansInLines(lines, { agent, roots, cwd, file }) {
   const found = [], ours = dir => roots.some(root => same(dir, root)), inside = dir => roots.some(root => within(dir, root));
   for (const line of lines) {
-    if (agent === 'claude' ? !line.includes('ExitPlanMode') : !line.includes('proposed_plan>')) continue;
+    if (agent === 'codex' ? !line.includes('proposed_plan>') : !line.includes('ExitPlanMode')) continue;
     let row; try { row = JSON.parse(line); } catch { continue; }
-    const at = Date.parse(row.timestamp) || Date.now();
-    if (agent === 'claude') {
+    // Grok writes seconds (and microseconds in timestamp_us); the others an ISO time.
+    const at = (typeof row.timestamp_us === 'number' ? Math.floor(row.timestamp_us / 1000) : typeof row.timestamp === 'number' ? (row.timestamp < 1e12 ? row.timestamp * 1000 : row.timestamp) : Date.parse(row.timestamp)) || Date.now();
+    if (agent === 'grok') {
+      // Grok's exit_plan_mode carries no text: the plan is the session's plan.md (the folder of its
+      // log, which is this project's by its name).
+      const update = row.params?.update;
+      if (update?.sessionUpdate !== 'tool_call_update' || update.rawInput?.variant !== 'ExitPlanMode' || !file) continue;
+      let text = ''; try { text = fs.readFileSync(path.join(path.dirname(file), 'plan.md'), 'utf8').trim(); } catch {}
+      if (text) found.push({ agent, text, at, session: row.params?.sessionId });
+    } else if (agent === 'claude') {
       // A line's cwd is the agent's shell folder at the time, so after a `cd` into a
       // subfolder it is that subfolder: still this project.
       if (row.type !== 'assistant' || !inside(row.cwd || cwd)) continue;
@@ -86,7 +122,12 @@ function createNativePlanReader({ root, home = os.homedir(), since = Date.now() 
   // The CLIs record the real path; the editor may hold a symlinked one.
   let real = root; try { real = fs.realpathSync(root); } catch {}
   const folders = [...new Set([claudeFolder(root, home), claudeFolder(real, home), claudeFolder(realOf(root), home)])];
-  const files = () => [...folders.flatMap(listJsonl).map(file => ({ file, agent: 'claude' })), ...codexFolders(home).flatMap(folder => listJsonl(folder).map(file => ({ file, agent: 'codex' })))];
+  const files = () => [
+    ...folders.flatMap(listJsonl).map(file => ({ file, agent: 'claude' })),
+    ...codexFolders(home).flatMap(folder => listJsonl(folder).map(file => ({ file, agent: 'codex' }))),
+    ...[...new Set([root, real])].flatMap(dir => grokFolders(dir, home)).map(folder => ({ file: path.join(folder, 'updates.jsonl'), agent: 'grok' })),
+    ...antigravityFolders([root, real], home).map(({ folder }) => ({ file: path.join(folder, 'implementation_plan.md.metadata.json'), agent: 'antigravity', folder })),
+  ];
   function codexCwd(file) {
     if (cwds.has(file)) return cwds.get(file);
     let cwd; try { const first = readRange(file, 0, Math.min(fs.statSync(file).size, 256 * 1024)).split('\n')[0]; const row = JSON.parse(first); cwd = row.type === 'session_meta' ? row.payload?.cwd : undefined; } catch {}
@@ -96,12 +137,25 @@ function createNativePlanReader({ root, home = os.homedir(), since = Date.now() 
   return {
     read(now = Date.now()) {
       const plans = [];
-      for (const { file, agent } of files()) {
+      for (const { file, agent, folder } of files()) {
         let stat; try { stat = fs.statSync(file); } catch { continue; }
         const known = seen.get(file);
         if (known && known.size === stat.size && known.mtime === stat.mtimeMs) continue;
         if (!known && stat.mtimeMs < since) { seen.set(file, { size: stat.size, mtime: stat.mtimeMs, rest: '' }); continue; }
         if (now - stat.mtimeMs > ACTIVE && !known) { seen.set(file, { size: stat.size, mtime: stat.mtimeMs, rest: '' }); continue; }
+        // Antigravity: its plan's metadata changed. A plan it asks you to review is on the canvas;
+        // its session log for the review is the conversation's transcript.
+        if (agent === 'antigravity') {
+          seen.set(file, { size: stat.size, mtime: stat.mtimeMs, rest: '' });
+          let meta, text; try { meta = JSON.parse(fs.readFileSync(file, 'utf8')); text = fs.readFileSync(path.join(folder, 'implementation_plan.md'), 'utf8').trim(); } catch { continue; }
+          const at = Date.parse(meta?.updatedAt) || stat.mtimeMs;
+          if (meta?.requestFeedback && text && at >= since) {
+            // Known by the text it wrote (what its transcript holds, for the plan's review); shown
+            // with its links into the project as paths.
+            plans.push({ agent, text: antigravityText(text, [root, real]), at, hash: hashOf(text), file: path.join(folder, '.system_generated', 'logs', 'transcript_full.jsonl') });
+          }
+          continue;
+        }
         const cwd = agent === 'codex' ? codexCwd(file) : root;
         if (agent === 'codex' && !same(cwd, root) && !same(cwd, real)) { seen.set(file, { size: stat.size, mtime: stat.mtimeMs, rest: '' }); continue; }
         // A file that shrank was rewritten: read its tail again.
@@ -110,7 +164,7 @@ function createNativePlanReader({ root, home = os.homedir(), since = Date.now() 
         const lines = chunk.split('\n'), rest = lines.pop();
         if (!known && from > 0) lines.shift();
         seen.set(file, { size: stat.size, mtime: stat.mtimeMs, rest: rest.length > TAIL ? '' : rest });
-        for (const plan of plansInLines(lines, { agent, roots: [root, real], cwd })) if (plan.at >= since) plans.push({ ...plan, hash: hashOf(plan.text), file });
+        for (const plan of plansInLines(lines, { agent, roots: [root, real], cwd, file })) if (plan.at >= since) plans.push({ ...plan, hash: hashOf(plan.text), file });
       }
       return plans.sort((a, b) => a.at - b.at);
     }
@@ -184,7 +238,7 @@ function planFromMarkdown(markdown, graph, { agent } = {}) {
   // The summary: the first paragraph, preferring one under a summary-like heading.
   const about = units.filter(unit => unit.paragraph && (!unit.headings.length || ABOUT.test(plain(unit.headings[unit.headings.length - 1].title))));
   summary = clip((about.find(unit => unit.headings.length && /^(summary|overview|goal)/i.test(plain(unit.headings[unit.headings.length - 1].title))) || about[0])?.text || '', 600);
-  if (!goal) goal = clip(units[0]?.text || 'Plan from ' + (agent === 'codex' ? 'Codex' : 'Claude Code'), 200);
+  if (!goal) goal = clip(units[0]?.text || 'Plan from ' + (WHO[agent] || 'Claude Code'), 200);
 
   const steps = [], unplaced = [];
   for (const unit of units) {
@@ -195,7 +249,10 @@ function planFromMarkdown(markdown, graph, { agent } = {}) {
     for (let index = unit.headings.length - 1; !mentions.length && index >= 0; index--) mentions = fileMentions(source = unit.headings[index].title, graph);
     // The first mapped file the item names, or a file the words beside it say the plan creates
     // ("new branch" or "someone new" elsewhere in the item does not make a file new).
-    const target = mentions.find(item => !item.unknown || isNew(source, item));
+    const named = mentions.find(item => !item.unknown || isNew(source, item));
+    // Lines from any mention of the same file (a link's label, then its path with lines).
+    const lined = named && !named.start && mentions.find(item => item.file === named.file && item.start);
+    const target = lined ? { ...named, start: lined.start, end: lined.end } : named;
     // The item's first sentence names the change; a bare paragraph takes its heading.
     const first = plain(unit.text.split('\n')[0]).split(/(?<=[.;])\s/)[0].replace(/:$/, '');
     const title = clip(unit.paragraph && section.length ? section[section.length - 1] : first, 90);
@@ -253,7 +310,7 @@ function adoptNativePlans(plans, found, graph, {
     const read = planFromMarkdown(item.text, graph, { agent: item.agent }), model = placed.get(item.hash);
     const raw = model ? { ...read, steps: model.steps, unplaced: model.unplaced } : read;
     const { plan } = planner.normalizePlan({ ...raw, unmapped: raw.unplaced, origin: 'native', native: { agent: item.agent, hash: item.hash, at: item.at, steps: model ? 'model' : 'rules', ...(item.file ? { file: item.file } : {}) }, createdAt: item.at }, graph);
-    const who = item.agent === 'codex' ? 'Codex' : 'Claude Code';
+    const who = WHO[item.agent] || 'Claude Code';
     const left = raw.unplaced.length ? '\n\nNot on the map: ' + raw.unplaced.slice(0, 6).join(' · ') : '';
     adoptPlan(plans, plan, who + ' plan mode' + (plan.steps.length ? ' (' + plan.steps.length + ' step' + (plan.steps.length === 1 ? '' : 's') + ' on the canvas)' : ' (no step names a mapped file)') + ':\n\n' + item.text + left, journal);
     shown = plan;
@@ -276,4 +333,4 @@ function attachPlanReview(plans, hash, found) {
   return true;
 }
 
-module.exports = { reviewNativePlan, attachPlanReview, newNativePlans, placeNativePlans, adoptNativePlans, createNativePlanReader, planFromMarkdown, plansInLines, claudeFolder, codexFolders, hashOf, fileMentions };
+module.exports = { reviewNativePlan, attachPlanReview, newNativePlans, placeNativePlans, adoptNativePlans, createNativePlanReader, planFromMarkdown, plansInLines, claudeFolder, codexFolders, grokFolders, antigravityText, hashOf, fileMentions };

@@ -36,7 +36,7 @@ const GECKO_FRAMES = {
  * @param {{ h: Function, el: any, world: any, nodes: () => Map<string, any>, partName: (part: string) => string, send: (type: string, payload?: any) => void, still: () => boolean, frames: Record<string, string>, now?: () => number, fit?: () => void }} env
  */
 // onChange: the problems or the open item changed, so the map's panel draws them again.
-// dock: the Yamori button's gecko, for the local agent's own walk: home() is where it sits in
+// dock: the Yamori button's gecko, for Yamori's own walk: home() is where it sits in
 // the map's coordinates ([x, y, zoom], or nothing when the map is hidden), away(true) hides
 // it while the gecko is out at a job, and peek(node) / peek() open and close what it is doing
 // while you point at the walking gecko.
@@ -46,7 +46,7 @@ function createAgentView({ h, s, el, world, nodes, partName, send, still, frames
   const glyph = (name, cls = '') => (s ? s('svg', { class: ('bn-ico ' + cls).trim(), viewBox: '0 0 24 24', 'aria-hidden': 'true' }, s('path', { d: GLYPHS[name] })) : h('span', { class: ('bn-ico ' + cls).trim(), 'aria-hidden': 'true' }));
   const raf = typeof requestAnimationFrame === 'function' ? requestAnimationFrame : fn => setTimeout(fn, 16);
   const clock = () => (typeof performance === 'object' ? performance.now() : Date.now());
-  const NAMES = { claude: 'Claude Code', codex: 'Codex', cursor: 'Cursor' };
+  const NAMES = { claude: 'Claude Code', codex: 'Codex', grok: 'Grok', antigravity: 'Antigravity', cursor: 'Cursor' };
   // Items with a number in the note and on the map; retries is a plain line under them.
   // Gecko sizes (sprite pixels per frame pixel): an agent (about the map's own Yamori
   // gecko), and its helper.
@@ -58,9 +58,9 @@ function createAgentView({ h, s, el, world, nodes, partName, send, still, frames
   const KEYS = Object.keys(frames);
   const PW = 30, PH = 20;
   const BASE = { 0: '#10261d', 1: '#1b4135', 2: '#429e70', 3: '#6cd294', 4: '#b0f5ab', 5: '#effec6', p: '#eea48f' };
-  const SHIFT = { yamori: 0, claude: -123, codex: 83, cursor: 123 };
+  const SHIFT = { yamori: 0, claude: -123, codex: 83, grok: -162, antigravity: 51, cursor: 123 };
   const GLOW = { cyan: '114,228,255', amber: '255,189,90', mint: '98,230,172' };
-  const TRAIL = { yamori: '#6cd294', claude: '#f0a77c', codex: '#a8b8ff', cursor: '#c9a6ff' };
+  const TRAIL = { yamori: '#6cd294', claude: '#f0a77c', codex: '#a8b8ff', grok: '#f08fb0', antigravity: '#7ad7f0', cursor: '#c9a6ff' };
   const sheets = {};
   function shade(hex, shift) {
     const r = parseInt(hex.slice(1, 3), 16) / 255, g = parseInt(hex.slice(3, 5), 16) / 255, b = parseInt(hex.slice(5, 7), 16) / 255;
@@ -332,8 +332,8 @@ function createAgentView({ h, s, el, world, nodes, partName, send, still, frames
     return list.length ? [h('ol', { class: 'bn-av-items bn-pb-list' }, list.map(problemItem))] : [];
   }
   function problemItem(item) {
-    // Crossed off: the work since settled it (the code no longer has it, or the local agent
-    // found the commit). Struck through, with the commit that did it.
+    // Crossed off: the work since settled it (the code no longer has it, or your AI CLI found
+    // the commit). Struck through, with the commit that did it.
     if (item.settled) {
       const done = item.settled, sha = done.commit ? done.commit.slice(0, 7) : '';
       const where = sha ? 'Settled in ' + sha + (done.subject ? ' “' + done.subject + '”' : '') + '.' : done.why;
@@ -347,9 +347,7 @@ function createAgentView({ h, s, el, world, nodes, partName, send, still, frames
       undo.addEventListener('click', () => { pb.kept.set(item.id, false); send('agentView/problemUnkeep', { id: item.id }); onChange(); apply(); });
       const what = (item.facts?.behaviour || item.sentence || '').replace(/[.!]+$/, '');
       return h('li', { class: 'bn-av-item bn-pb sent kept', data: { id: item.id } }, h('span', { class: 'bn-pb-check', 'aria-hidden': 'true' }, '✓'),
-        h('div', { class: 'bn-pb-keptline' }, h('div', { class: 'bn-pb-keptwords' }, h('p', { class: 'bn-pb-sent', role: 'status' }, 'Kept. You agree with this: ' + what.charAt(0).toLowerCase() + what.slice(1) + '.'),
-          // Where it stands with Yamori's local agent (it adds kept behaviours to the map's descriptions).
-          item.keptLine ? h('p', { class: 'bn-pb-keptnote' }, item.keptLine) : undefined), undo));
+        h('div', { class: 'bn-pb-keptline' }, h('div', { class: 'bn-pb-keptwords' }, h('p', { class: 'bn-pb-sent', role: 'status' }, 'Kept. You agree with this: ' + what.charAt(0).toLowerCase() + what.slice(1) + '.')), undo));
     }
     const done = sentOf(item);
     // Sent: one line, and the suggested rule under it when it has one (rules-view.js).
@@ -550,15 +548,37 @@ function createAgentView({ h, s, el, world, nodes, partName, send, still, frames
       toggle,
       ...(on ? [h('ol', { class: 'bn-av-lines' }, lines), ...(edit < 0 ? diff() : [])] : []));
   }
+  // A session Yamori history has no snapshots of (an older one): what its log says, read from
+  // the agent tables (core agentwatch/past.ts). No diffs: those need snapshots.
+  const day = ms => { const d = new Date(ms); return d.getDate() + ' ' + ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.getMonth()]; };
+  function pastSession(past) {
+    const section = (title, ...body) => h('section', { class: 'bn-av-psec' }, h('h3', { class: 'bn-av-phead' }, title), ...body);
+    const more = (n, what) => n ? h('p', { class: 'bn-av-vmore' }, '+' + n + ' more ' + what) : undefined;
+    const prompts = past.prompts?.length ? past.prompts : past.request ? [past.request] : [];
+    return h('div', { class: 'bn-av-past' }, ...[
+      h('p', { class: 'bn-av-pnote' }, 'File diffs aren’t available for this session: Yamori history has no snapshots of it. This is what its log says.'),
+      section(prompts.length > 1 ? 'What you asked' : 'What you asked for',
+        prompts.length ? h('ol', { class: 'bn-av-plist' }, prompts.map((text, k) => h('li', { class: k ? '' : 'first' }, '“' + text + '”'))) : h('p', { class: 'bn-av-vmore' }, 'Its log has no request.')),
+      section('Files it edited', past.edits?.length
+        ? h('ul', { class: 'bn-av-plist' }, past.edits.map(one => h('li', {}, h('code', {}, one.file), h('span', { class: 'bn-av-vmore' }, ' · ' + (one.edits === 1 ? '1 edit' : one.edits + ' edits') + (one.added || one.removed ? ' · +' + one.added + ' −' + one.removed : '')))))
+        : h('p', { class: 'bn-av-vmore' }, 'It edited no files.'), more(past.more?.files, 'files')),
+      past.steps?.length ? section('Steps it changed on the map', h('ul', { class: 'bn-av-plist' }, past.steps.map(step => h('li', {}, step.label)))) : undefined,
+      past.failed?.length ? section('Commands that failed', h('ul', { class: 'bn-av-plist' }, past.failed.map(run => h('li', {}, h('code', {}, run.cmd), h('span', { class: 'bn-av-vmore' }, ' · exit ' + run.exit)))), more(past.more?.failed, 'failed commands')) : undefined,
+      past.problems?.length ? section('Problems found in it', h('ul', { class: 'bn-av-plist' }, past.problems.map(text => h('li', {}, text)))) : undefined,
+    ].filter(Boolean));
+  }
   function drawVersions() {
     if (!vs || !vsEl) return;
     const { session, view } = vs, name = NAMES[session.agent] || session.agent;
     const back = h('button', { type: 'button', class: 'bn-btn sm bn-av-vback' }, '← Back to the map');
     back.addEventListener('click', () => closeVersions());
-    const span = view && !view.error ? hm(view.session.from) + ' – ' + hm(view.session.to) : '';
+    const past = view?.past;
+    const span = view?.session ? hm(view.session.from) + ' – ' + hm(view.session.to)
+      : past?.ts ? (past.startedAt ? day(past.startedAt) + ' ' + hm(past.startedAt) + ' – ' + hm(past.ts) : day(past.ts) + ' ' + hm(past.ts)) : '';
     const top = h('header', { class: 'bn-av-vtop' }, back,
-      h('span', { class: 'bn-av-vwho' }, icon(session.agent), [name, brief(session.title).slice(1, -1), span].filter(Boolean).join(' · ')),
-      h('span', { class: 'bn-av-vsaved' }, 'Saved in Yamori history on this computer, outside your branches'));
+      h('span', { class: 'bn-av-vwho' }, icon(session.agent), [name, brief(session.title || past?.request || '').slice(1, -1), span].filter(Boolean).join(' · ')),
+      h('span', { class: 'bn-av-vsaved' }, past ? 'From its log on this computer' : 'Saved in Yamori history on this computer, outside your branches'));
+    if (past) { vsEl.replaceChildren(top, pastSession(past)); return; }
     if (!view || view.error) {
       vsEl.replaceChildren(top, h('p', { class: 'bn-av-vwait', role: 'status' }, view?.error || 'Reading Yamori history…'));
       return;
@@ -800,13 +820,12 @@ function createAgentView({ h, s, el, world, nodes, partName, send, still, frames
     }
     for (const [id, g] of geckos) if (!on.has(id)) { drop(g.node); geckos.delete(id); }
   }
-  // --- Yamori's own gecko: the local agent at a job (docs/specs/local-agent §6) ------------
-  // When the local agent takes a job, the gecko on Yamori's button walks out to the bin the
-  // job is about (the step, else its stage, else its part) and does the job there the way it
-  // goes: it reads (sways, tongue out) while the agent reads code or thinks; it looks around
-  // while it checks something (what depends on a change, the latest commits, where a step
-  // belongs, whether a note still holds); it crawls to and fro along the bin's description
-  // while it writes one (a behaviour you kept, a card, a step's words). Done: a mint glow,
+  // --- Yamori's own gecko at a job ----------------------------------------------------------
+  // When Yamori works (your AI CLI writing words for the map one call at a time, or past agent
+  // sessions being read), the gecko on Yamori's button walks out to the bin the job is about
+  // (the step, else its stage, else its part) and does the job there the way it goes: it reads
+  // (sways, tongue out) while it reads or thinks; it crawls to and fro along the bin's
+  // description while it writes one (a story, a summary, Yamori asks' words). Done: a mint glow,
   // then on to the next job's bin, or back to its button. Skipped: straight back. Its label is
   // one word for what it is doing (the strip under the map has the rest), so it stays on its
   // own bin. Reduced motion: it stays on its button (the bin's "working" mark and the strip
@@ -897,7 +916,7 @@ function createAgentView({ h, s, el, world, nodes, partName, send, still, frames
     }
     if (!ticking) frame();
   }
-  // Each activity the local agent posts (bins-view: keys, most specific bin first).
+  // Each of Yamori's jobs (bins-view: keys, most specific bin first).
   function localWork(act, keys = []) {
     if (!act || act.state === 'quiet' || act.state === 'skipped') {
       // A done job keeps its glow until its own time is up.
@@ -1019,7 +1038,7 @@ function createAgentView({ h, s, el, world, nodes, partName, send, still, frames
       onChange();
     },
     apply,
-    // The local agent's activity: Yamori's gecko walks to its bin and does the job there.
+    // Yamori's own jobs: its gecko walks to the job's bin and does the job there.
     local: localWork,
     // How many frames the geckos have been drawn (tests: resting geckos draw 10 a second).
     get drawn() {
@@ -1043,6 +1062,11 @@ function createAgentView({ h, s, el, world, nodes, partName, send, still, frames
     rows: items => rows(items),
     // A badge's item, with its evidence open.
     select,
+    // An agent's gecko in its colours (the agents' chips and cards, bins-agents.js).
+    icon: agentIcon,
+    // The agents with a session on the map, and those working now (their log is still growing).
+    agentsSeen: () => [...new Set((data?.sessions || []).map(session => session.agent))],
+    liveAgents: () => [...new Set((data?.sessions || []).filter(session => session.state === 'live').map(session => session.agent))],
     // Whose logs Yamori read (the panel says so under its heading): the agents of the sessions shown.
     readFrom: () => Object.entries(NAMES).filter(([agent]) => [...(data?.sessions || []), ...(data?.problems || [])].some(item => item.agent === agent)).map(([, name]) => name),
     // Where a Send went (or why it did not), from the host: the item is then one line.
@@ -1095,7 +1119,9 @@ function createAgentView({ h, s, el, world, nodes, partName, send, still, frames
 // with the editor's own tokens, so light and high-contrast themes still read. Items sit in
 // the map's one panel (the timeline's card); their bins carry an amber edge and a number.
 const AGENT_VIEW_STYLE = `
-.st-bins { --av-cyan: light-dark(oklch(50% .11 215), #72e4ff); --av-amber: light-dark(oklch(55% .14 70), #ffbd5a); --av-mint: light-dark(oklch(50% .12 160), #62e6ac); }
+.st-bins { --av-cyan: #58b6f5; --av-amber: #e5a93c; --av-mint: #6cd294; }
+body[data-palette="paper"] .st-bins { --av-cyan: var(--read-ink); --av-amber: #8a6100; --av-mint: #21633e; }
+body.vscode-high-contrast .st-bins, body.vscode-high-contrast-light .st-bins { --av-cyan: var(--vscode-focusBorder, var(--bn-ink)); --av-amber: var(--vscode-editorWarning-foreground, var(--bn-ink)); --av-mint: var(--vscode-testing-iconPassed, var(--bn-ink)); }
 .st-bins .bn-av-icon { flex: none; display: inline-block; width: 21px; height: 16px; background-repeat: no-repeat; image-rendering: pixelated; }
 .st-bins .bn-av-items { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
 .st-bins .bn-av-item { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 10px; padding: 9px 10px; border: 1px solid transparent; border-radius: var(--bn-r); }
@@ -1244,6 +1270,14 @@ const AGENT_VIEW_STYLE = `
 .st-bins .bn-av-vredo:disabled { opacity: .5; cursor: default; }
 .st-bins .bn-av-vnotice { margin: 0; padding: 10px 12px; border: 1px solid color-mix(in oklch, var(--av-mint) 35%, var(--bn-hair)); border-radius: var(--bn-r-lg); background: color-mix(in oklch, var(--av-mint) 6%, var(--bn-surface)); color: var(--bn-ink); }
 .st-bins .bn-av-vwait { margin: 0; padding: 18px 22px; color: var(--bn-muted); }
+/* A session with no snapshots: what its log says. */
+.st-bins .bn-av-past { padding: 14px 22px 22px; display: grid; gap: 14px; max-width: 760px; }
+.st-bins .bn-av-pnote { margin: 0; font-size: 12px; color: var(--bn-muted); }
+.st-bins .bn-av-psec { display: grid; gap: 6px; }
+.st-bins .bn-av-phead { margin: 0; font: 600 12px/1.4 var(--bn-mono); letter-spacing: .06em; text-transform: uppercase; color: var(--bn-muted); }
+.st-bins .bn-av-plist { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
+.st-bins .bn-av-plist li.first { color: var(--bn-ink); }
+.st-bins .bn-av-plist code { font-size: 12px; overflow-wrap: anywhere; }
 @container (max-width: 640px) { .st-bins .bn-av-facts { grid-template-columns: minmax(0, 1fr); } }
 @media (prefers-reduced-motion: reduce) { .st-bins .bn-av-gk { will-change: auto; } }
 `;

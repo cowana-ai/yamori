@@ -3,7 +3,7 @@
 // imports: the extension bundles this and carries no npm package
 // (packages/vscode/test/bundle.test.js).
 
-export const AGENTS = ['claude', 'codex', 'cursor'] as const;
+export const AGENTS = ['claude', 'codex', 'grok', 'antigravity', 'cursor'] as const;
 export type Agent = (typeof AGENTS)[number];
 
 export const CLAIM_FLAGS = ['tests_pass', 'done', 'ran_tests', 'fixed'] as const;

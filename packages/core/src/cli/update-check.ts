@@ -59,7 +59,8 @@ export function updateCommand(
       return binary ?? argv1 ?? '';
     }
   })().replaceAll('\\', '/');
-  if (/\/(Cellar|homebrew|linuxbrew)\//i.test(where)) return 'brew upgrade yamori';
+  // Homebrew installs the binary; an npm install can sit in Homebrew's folder too (its Node).
+  if (binary && /\/(Cellar|homebrew|linuxbrew)\//i.test(where)) return 'brew upgrade yamori';
   if (binary) return 'download it from https://github.com/cowana-ai/yamori/releases/latest';
   if (where.includes('/_npx/')) return undefined;
   if (where.includes('/node_modules/yamori/')) return 'npm i -g yamori@latest';

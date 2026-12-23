@@ -100,6 +100,78 @@ test("the plan's session from a Codex log: your message, its reasoning summaries
   assert.equal(session?.plan, PLAN);
 });
 
+test("the plan's session from a Grok log: your message, its thoughts and words, and plan.md once it calls exit_plan_mode", () => {
+  const dir = temp();
+  const file = path.join(dir, 'updates.jsonl');
+  const update = (value: object) => ({
+    timestamp: 1,
+    timestamp_us: 1e6,
+    method: 'session/update',
+    params: { sessionId: 'g1', update: value },
+  });
+  fs.writeFileSync(
+    file,
+    lines(
+      update({
+        sessionUpdate: 'user_message_chunk',
+        content: { type: 'text', text: 'Add a refund window to Ledgerly.' },
+      }),
+      update({
+        sessionUpdate: 'agent_thought_chunk',
+        content: { type: 'text', text: 'Thirty days matches the card rules.' },
+      }),
+      update({ sessionUpdate: 'tool_call', toolCallId: 'p', title: 'exit_plan_mode', rawInput: {} }),
+      update({ sessionUpdate: 'tool_call_update', toolCallId: 'p', rawInput: { variant: 'ExitPlanMode' } }),
+    ),
+  );
+  fs.writeFileSync(path.join(dir, 'plan.md'), `${PLAN}\n`);
+  const session = planSession(file, 'grok', planHash(PLAN));
+  assert.deepEqual(session?.requests, ['Add a refund window to Ledgerly.']);
+  assert.deepEqual(session?.reasoning, ['Thirty days matches the card rules.']);
+  assert.equal(session?.plan, PLAN);
+});
+
+test("the plan's session from an Antigravity transcript: the words in USER_REQUEST, its thinking, and the plan it wrote for review", () => {
+  const dir = temp();
+  const file = path.join(dir, 'transcript_full.jsonl');
+  fs.writeFileSync(
+    file,
+    lines(
+      {
+        step_index: 0,
+        type: 'USER_INPUT',
+        content:
+          '<USER_REQUEST>\nAdd a refund window to Ledgerly.\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\nnoon\n</ADDITIONAL_METADATA>',
+      },
+      {
+        step_index: 1,
+        type: 'PLANNER_RESPONSE',
+        thinking: 'Thirty days matches the card rules.',
+        tool_calls: [{ name: 'read_file', args: { Path: '/r/refunds/planner.py' } }],
+      },
+      { step_index: 2, type: 'GENERIC', content: 'file text' },
+      {
+        step_index: 3,
+        type: 'PLANNER_RESPONSE',
+        tool_calls: [
+          {
+            name: 'write_file',
+            args: {
+              Path: '/h/.gemini/antigravity/brain/c1/implementation_plan.md',
+              Content: `${PLAN}\n`,
+              ArtifactMetadata: { RequestFeedback: true },
+            },
+          },
+        ],
+      },
+    ),
+  );
+  const session = planSession(file, 'antigravity', planHash(PLAN));
+  assert.deepEqual(session?.requests, ['Add a refund window to Ledgerly.']);
+  assert.deepEqual(session?.reasoning, ['Thirty days matches the card rules.']);
+  assert.equal(session?.plan, PLAN);
+});
+
 const SESSION: PlanSession = {
   requests: ['Add a refund window to Ledgerly.'],
   reasoning: [
@@ -251,6 +323,16 @@ test('a review is asked once per plan and kept outside the repo; with no model i
   await reviewPlan({ root, native, home, ask });
   assert.equal(asks, 1, 'asked once');
   assert.ok(!fs.existsSync(path.join(root, '.yamori')), 'nothing in the repo');
+});
+
+test("a plan from Grok's or Antigravity's plan mode keeps its agent when it is saved", async () => {
+  const { normalizePlan } = await import('../src/project/plan.ts');
+  for (const agent of ['grok', 'antigravity', 'codex', 'claude', 'other'])
+    assert.equal(
+      normalizePlan({ goal: 'g', steps: [], origin: 'native', native: { agent, hash: 'h', at: 1 } }, { files: {} }).plan
+        .native?.agent,
+      agent === 'other' ? 'claude' : agent,
+    );
 });
 
 test('a plan keeps where it came from and its review when it is normalized again (edits, saves)', async () => {

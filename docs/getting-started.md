@@ -52,26 +52,47 @@ workspace trust setting stays unchanged; Yamori does not run project code there
 
 ### Set up an AI
 
-Yamori uses an AI you already have: **Claude** (through Claude Code) or **ChatGPT**
-(through Codex), with that tool's own sign-in and your plan's limits. It never asks
+Yamori uses an AI you already have: **Claude** (through Claude Code), **ChatGPT**
+(through Codex), **Cursor**, **Grok** (through the Grok CLI) or **Antigravity** (through its
+CLI, `agy`), with that tool's own sign-in and your plan's limits. It never asks
 for an API key and never copies your tokens.
 
 **Set up Yamori** opens by itself the first time you click the gecko without a ready
 AI (or run **Yamori: Set Up AI**, or **AI ▾ → Set up AI…** in a reading tab). For each
 AI it checks, without any model request, whether it is installed and signed in
-(`claude auth status`, `codex login status`), then offers one button:
+(`claude auth status`, `codex login status`, `grok models`, `agy login --status`), then
+offers one button:
 
 | What it finds | Button | What happens |
 | --- | --- | --- |
 | Installed and signed in | **Use Claude** / **Use ChatGPT** | Saved as your AI; the file you clicked opens. |
 | Installed, signed out | **Sign in to Claude** / **Sign in with ChatGPT** | A terminal opens the tool's browser sign-in. When it finishes, or when you come back to VS Code, Yamori checks again and continues by itself. |
-| Not installed | **Install Claude Code** / **Install Codex** | A visible terminal runs Anthropic's official installer, or `npm install -g @openai/codex` (Homebrew if npm is missing), then the sign-in. If a step fails, the terminal stays open with its messages. |
+| Not installed | **Install Claude Code** / **Install Codex** / **Install Grok CLI** / **Install Antigravity CLI** | A visible terminal runs Anthropic's official installer, `npm install -g @openai/codex` (Homebrew if npm is missing), xAI's installer (`x.ai/cli`), or Homebrew's `antigravity-cli` cask, then the sign-in. If a step fails, the terminal stays open with its messages. On Windows, **Get Antigravity CLI** opens its page instead. |
+
+**Grok and Antigravity** write explanations, maps and Yamori's other plain words, one
+request at a time. Yamori runs them in an empty folder with their tools turned off
+(Grok with no built-in tools and every MCP tool denied, Antigravity in Plan mode with
+writes, commands and MCP tools denied), so they only read the prompt and answer; they
+never open or change your files. Quick jobs use Grok at low reasoning, or Antigravity's
+`…-low` model.
+
+In Yamori's panel they chat and carry out plans too, each turn continuing the last one's
+session, with their own permission rules doing the limiting:
+- **Chat** runs in your project folder and only reads: Grok in its `default` mode with
+  edits, web access and subagents denied; Antigravity in Plan mode with writes,
+  commands and web access denied, next to your own Antigravity deny rules.
+- **Work** (an approved plan, or a Work request) may edit files in the project folder:
+  Grok in `acceptEdits`, Antigravity in `accept-edits`. Commands are refused in both, so
+  they don't run tests or git; Yamori says so in the prompt. Antigravity's default mode
+  is never used, because it may edit files in other git repositories without asking.
+- Both may use Yamori's read-only lookups (`find`, `get_stage`, `list_stages`,
+  `explain_file`, `what_changed`) once Yamori is connected to them.
 
 It finds the CLIs where people already have them:
 - **Claude Desktop** downloads its own copy of Claude Code; Yamori uses it and its
   sign-in, so a separate install isn't needed.
 - **The ChatGPT desktop app** and the Codex app include Codex.
-- Command-line installs on `PATH`, `~/.local/bin`, Homebrew and npm.
+- Command-line installs on `PATH`, `~/.local/bin`, `~/.grok/bin`, Homebrew and npm.
 
 If both are ready, the one you chose is marked **In use**. If your chosen AI stops
 working (signed out, uninstalled), opening a file shows the setup screen again, and it
@@ -90,22 +111,20 @@ authentication and network settings while excluding customizations; older versio
 retain the isolated fallback. Update Claude Code if your older installation needs
 user settings to authenticate.
 
-## Local agent
+## Staying up to date
 
-The local agent keeps mapped projects up to date in trusted workspaces. It can mark
-stale items immediately. Open **Your System** directly from **Set up Yamori** to
-start without a cloud sign-in. The local agent comes with Yamori: the first time Yamori
-starts in a trusted workspace, it downloads its runtime and model (about 3 GB) by itself,
-with progress you can cancel, unless a compatible local server already serves the model.
-[Local agent guide](local-agent.md)
+Yamori keeps mapped projects up to date with no model: every save and commit marks the
+stages whose code changed, at once, and **Yamori asks** says in plain words what a commit
+changed in how the program behaves. [Yamori asks and trust marks](yamori-asks.md)
 
 ## Connect your agents
 
-To let your own Claude Code, Codex and Cursor sessions use Yamori, run **Yamori: Connect
-Claude Code, Codex & Cursor**. It registers Yamori's MCP server with each agent and, for
-Claude Code and Codex, adds Yamori's hooks: after each search or file read, the agent also
-gets the functions involved, who calls them and what they call. Codex asks you to trust a
-new hook once, in `/hooks`. Start a new agent session afterwards.
+To let your own Claude Code, Codex, Grok, Cursor and Antigravity sessions use Yamori, run
+**Yamori: Connect Claude Code, Codex, Grok, Cursor & Antigravity**. It registers Yamori's
+MCP server with each agent and, for all but Cursor, adds Yamori's hooks: after each search
+or file read, the agent also gets the functions involved, who calls them and what they
+call. Codex asks you to trust a new hook once, in `/hooks`, and Grok runs hooks only in
+folders you trust with `/hooks-trust`. Start a new agent session afterwards.
 
 Without the extension, the same from a terminal (Node 22.13 or newer):
 

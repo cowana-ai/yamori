@@ -101,7 +101,7 @@ function logicWorkspaceUI({ node, send, appendInline, appendReply, edgeMark, par
   let visible = [], rowWindow = [], rendered = new Map(), heights = new Map(), scrollTop = 0, resize, windowFrame, commandId = 0;
   let activityView, graph, flowOutline, flowFull, flowBack, graphView, graphResize, edgeFrame, demandSignature = '';
   let lastVisible = '', lastDoc, lastFocus, cursorChanged, needsMeasure, wasRunning = false, composerProvider;
-  const providers = [['codex', 'Codex'], ['claude', 'Claude Code']];
+  const providers = [['codex', 'Codex'], ['claude', 'Claude Code'], ['grok', 'Grok'], ['antigravity', 'Antigravity']];
 
   const button = (label, action, title, className) => {
     const item = node('button', label, className);

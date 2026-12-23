@@ -40,7 +40,8 @@ const READS: Record<string, (input: Json) => { path?: string; query?: string }> 
 const NOT_A_PROMPT =
   /^\s*<(?:local-command-stdout|local-command-stderr|command-message|system-reminder|bash-stdout|bash-stderr)>/;
 
-export const CLAUDE_PARSER_VERSION = 1;
+// 2: logs read again so Yamori's chat-panel prompts keep only the person's question.
+export const CLAUDE_PARSER_VERSION = 2;
 
 function editCall(name: string, input: Json): FilePatch | undefined {
   if (name === 'Edit') {

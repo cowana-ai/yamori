@@ -41,6 +41,13 @@ function fakeModel() {
       return { processes: [{ name: 'Answer email', story: 'The web server starts the email helper, which asks AI for each reply.', words: ['email', 'reply', 'inbox'], stops: [id('Web server · Pick helper'), id('Email helper · Answer')], inputs: [], outputs: [] }] };
     }
     if (/Write a short account for that person/.test(prompt)) return { story: 'The email helper answers each unread email [1].' };
+    if (/You read what one AI call in a program is told/.test(prompt)) return { points: [{ text: 'It answers each email politely, in two sentences.', lines: [1] }, { text: 'A point about no line.', lines: [999] }] };
+    // A step's pseudocode in short: a point on the function's first line, one on no line of it.
+    if (/Write pseudocode in plain words for one function of a program/.test(prompt)) {
+      const first = Number(/^(\d+): /m.exec(prompt.split('The function: ')[1] || '')?.[1]);
+      return { lines: [{ text: 'RETURN what it made', depth: 0, start: first, end: first }, { text: 'About no line of it', depth: 0, start: 99999, end: 99999 }] };
+    }
+    if (/You read the outline of one process in a program/.test(prompt)) return { story: [{ text: 'It answers each unread email and keeps the last reply.', steps: [1, 2] }, { text: 'About no line.', steps: [999] }], names: [{ step: 1, words: 'not a function to name' }] };
     throw new Error('Unexpected prompt: ' + prompt.slice(0, 80));
   };
   function stagesFor(kind) {
@@ -194,7 +201,7 @@ test('one click maps the whole system: every part, its steps in plain words, and
   } finally { ctx.cleanup(); }
 });
 
-test('a save updates only the parts it touches, and the review lists changes across parts', { skip }, async () => {
+test('a save updates only the parts it touches; their changes are history, with nothing to review', { skip }, async () => {
   const saved = { ...timing };
   Object.assign(timing, { delay: 10, idle: 30, autoQuiet: 150 });
   const ctx = await setup();
@@ -211,11 +218,12 @@ test('a save updates only the parts it touches, and the review lists changes acr
     const refreshes = ctx.calls.filter(prompt => /Code behind one stage changed/.test(prompt));
     assert.equal(refreshes.length, 2, 'the email step and the server step that runs it, nothing else');
     const state = ctx.screen.state(ctx.item);
-    assert.deepEqual([...new Set(state.queue.map(change => change.part_name))].sort(), ['Email helper', 'Web server']);
-    assert.equal(state.system.parts.find(part => part.name === 'Lead scoring').pending, 0);
-    await ctx.send({ type: 'decide', id: state.queue[0].id, status: 'approved', why: 'Mail servers drop replies.' });
+    assert.equal(state.queue, undefined, 'no review queue: nothing waits');
+    assert.ok(state.system.parts.every(part => !part.pending), 'no pending counts');
+    const recorded = ['email-helper', 'web-server'].flatMap(id => ctx.item.db.changes(id));
+    assert.ok(recorded.length >= 2 && recorded.every(change => change.status === 'approved'), 'both parts\' changes are history');
     const log = fs.readdirSync(path.join(ctx.root, '.yamori', 'notes', 'Changes'));
-    assert.match(fs.readFileSync(path.join(ctx.root, '.yamori', 'notes', 'Changes', log[0]), 'utf8'), /Replies are now sent twice when the first try fails\. \*\*Approved\.\*\*\n {2}- Why: Mail servers drop replies\./);
+    assert.match(fs.readFileSync(path.join(ctx.root, '.yamori', 'notes', 'Changes', log[0]), 'utf8'), /Replies are now sent twice when the first try fails\.\n/);
   } finally { Object.assign(timing, saved); ctx.cleanup(); }
 });
 
@@ -318,6 +326,30 @@ test('an open Obsidian vault is suggested, notes move only when the founder conf
   } finally { again.cleanup(); fs.rmSync(vault, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
 });
 
+test('keepNotes leaves the old notes where they are and writes the new folder at once', { skip }, async () => {
+  const vault = fs.mkdtempSync(path.join(os.tmpdir(), 'yamori-obsidian-'));
+  fs.mkdirSync(path.join(vault, '.obsidian'));
+  const config = path.join(vault, 'obsidian.json');
+  fs.writeFileSync(config, JSON.stringify({ vaults: { mine: { path: vault, ts: 5, open: true } } }));
+  const first = await setup({ obsidianConfig: path.join(vault, 'missing.json') });
+  await first.send({ type: 'buildSystem' });
+  const local = path.join(first.root, '.yamori', 'notes'), note = path.join('Email helper', 'Answer.md');
+  const before = fs.readFileSync(path.join(local, note), 'utf8');
+  first.close();
+  const again = await setup({ obsidianConfig: config, root: first.root });
+  try {
+    await again.send({ type: 'useVault' });
+    const target = path.join(vault, 'Yamori', path.basename(again.root));
+    assert.deepEqual(again.last().vaultMove, { from: local, to: target });
+    assert.equal(fs.existsSync(path.join(target, note)), false, 'nothing written while the founder decides');
+    await again.send({ type: 'keepNotes' });
+    assert.equal(again.last().vaultMove, undefined);
+    assert.ok(fs.existsSync(path.join(target, note)), 'the new folder is written right away, not at the next save');
+    assert.equal(fs.readFileSync(path.join(local, note), 'utf8'), before, 'the old notes are left as they were');
+    assert.match(again.last().notice, /^Notes go to .* from now on; .* is left as it was\.$/);
+  } finally { again.cleanup(); fs.rmSync(vault, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
+});
+
 test('changing the vault path does not move or delete notes until the founder confirms; moveNotes keeps both versions', { skip }, async () => {
   const ctx = await setup();
   const vault = fs.mkdtempSync(path.join(os.tmpdir(), 'yamori-vault-'));
@@ -339,6 +371,34 @@ test('changing the vault path does not move or delete notes until the founder co
     assert.match(fs.readFileSync(path.join(target, 'Email helper', 'Answer (from project notes).md'), 'utf8'), /Project copy\./, 'the other version is kept side by side');
     assert.equal(fs.existsSync(local), false);
     assert.ok(fs.readdirSync(path.join(ctx.root, '.yamori')).some(name => name.startsWith('notes.moved-')), 'renamed, not deleted');
+  } finally { ctx.cleanup(); fs.rmSync(vault, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
+});
+
+test("moveNotes copies only what a person wrote: Yamori's own notes are rewritten in place, not kept twice", { skip }, async () => {
+  const ctx = await setup();
+  const vault = fs.mkdtempSync(path.join(os.tmpdir(), 'yamori-vault-'));
+  try {
+    await ctx.send({ type: 'buildSystem' });
+    await ctx.send({ type: 'addNote', part: 'email-helper', stage: 'answer', text: 'Project copy.' });
+    const local = path.join(ctx.root, '.yamori', 'notes'), target = path.join(vault, 'Yamori', path.basename(ctx.root));
+    const generated = '---\nname: Old\n---\n<!-- yamori:start -->\nan older map\n<!-- yamori:end -->\n\n## Your notes\n\n';
+    // The new folder already has older notes Yamori wrote, with nothing of the person's in them.
+    fs.mkdirSync(path.join(target, 'Email helper'), { recursive: true });
+    fs.writeFileSync(path.join(target, 'Email helper', 'Answer.md'), generated);
+    fs.writeFileSync(path.join(target, 'System.md'), generated);
+    ctx.settings['obsidian.vaultPath'] = vault;
+    ctx.screen.settingsChanged();
+    assert.deepEqual(ctx.item.vaultMove, { from: local, to: target });
+    await ctx.send({ type: 'moveNotes' });
+    assert.equal(ctx.last().error, '', 'moveNotes: ' + ctx.last().error);
+    const all = fs.readdirSync(target, { recursive: true }).map(String);
+    assert.deepEqual(all.filter((name) => name.includes('(from ')), [], 'no note kept twice');
+    assert.match(fs.readFileSync(path.join(target, 'Email helper', 'Answer.md'), 'utf8'), /Project copy\./, "the person's text takes the place of a copy with only Yamori's");
+    const system = fs.readFileSync(path.join(target, 'System.md'), 'utf8');
+    assert.doesNotMatch(system, /an older map/, "Yamori's own note is rewritten in place");
+    assert.match(system, /<!-- yamori:start -->/);
+    assert.match(ctx.last().notice, /updated there in place/);
+    assert.ok(fs.readdirSync(path.join(ctx.root, '.yamori')).some((name) => name.startsWith('notes.moved-')), 'renamed, not deleted');
   } finally { ctx.cleanup(); fs.rmSync(vault, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
 });
 
@@ -645,6 +705,51 @@ test('Obsidian renames survive every sync: while the editor was closed, and righ
   } finally { again.cleanup(); }
 });
 
+test('two Yamoris on one project that work out different notes settle: one writes, the other only reads, and a rename typed in a note still applies', { skip, timeout: 60000 }, async () => {
+  const a = await setup();
+  let b;
+  const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+  const until = async (check, ms = 5000) => { const start = Date.now(); while (!check() && Date.now() - start < ms) await wait(20); return check(); };
+  // Until both are done reading classes for the notes (a sync follows), then a little longer.
+  const quiet = async () => { await until(() => !a.item.notesLayersBusy && !b?.item.notesLayersBusy, 20000); await wait(800); };
+  const dir = path.join(a.root, '.yamori', 'notes'), read = file => fs.readFileSync(file, 'utf8');
+  const notes = () => Object.fromEntries(fs.readdirSync(dir, { recursive: true }).map(String).filter(name => name.endsWith('.md') && !name.startsWith('_archive')).map(name => [name, read(path.join(dir, name))]));
+  // Every note written in a window, seen from outside both Yamoris.
+  const writes = async ms => { const seen = [], watch = fs.watch(dir, { recursive: true }, (_event, name) => { if (String(name).endsWith('.md')) seen.push(String(name)); }); await wait(ms); watch.close(); return seen; };
+  try {
+    await a.send({ type: 'buildSystem' });
+    // A second Yamori on the project (another map, the editor) reads one file differently.
+    b = await setup({ root: a.root });
+    b.entry.notes.files['agents/email/run.py'].purpose = 'Another reading of agents/email/run.py';
+    await quiet();
+    const code = path.join(dir, 'Code', 'agents', 'email', 'run.py.md');
+    b.screen.sync(b.item);
+    assert.equal(a.item.notesWriter, true); assert.equal(b.item.notesWriter, false, 'the second one only reads');
+    assert.match(read(code), /Purpose of agents\/email\/run\.py/);
+    // Update notes there makes it the writer; the first does not write its version back.
+    await b.send({ type: 'syncNotes' });
+    assert.equal(b.item.notesWriter, true);
+    assert.match(read(code), /Another reading of agents\/email\/run\.py/);
+    a.screen.sync(a.item);
+    assert.equal(a.item.notesWriter, false);
+    await quiet();
+    let before = notes();
+    assert.deepEqual(await writes(2500), [], 'nothing rewrites the notes while nobody edits them');
+    assert.deepEqual(notes(), before);
+    assert.match(read(code), /Another reading of agents\/email\/run\.py/);
+    // A rename typed in a note applies, and the writer puts the new name in the other notes.
+    const note = path.join(dir, 'Email helper', 'Answer.md'), part = path.join(dir, 'Email helper', 'Email helper.md');
+    fs.writeFileSync(note, read(note).replace('name: Answer\n', 'name: Reply fast\n'));
+    // Recursive folder watching can be slow to report on some systems: wait for it.
+    assert.ok(await until(() => a.item.db.stage('email-helper', 'answer').name === 'Reply fast' && /\|Reply fast\]\]/.test(read(part)), 20000), 'the rename reached the map and the part note');
+    assert.ok(a.item.db.stage('email-helper', 'answer').pinned, 'a rename is a pinned override');
+    await quiet();
+    before = notes();
+    assert.deepEqual(await writes(2500), [], 'and settles again');
+    assert.deepEqual(notes(), before);
+  } finally { b?.screen.dispose(); a.cleanup(); }
+});
+
 test('a stage is marked stale even when its batch is aborted mid-rescan', { skip }, async () => {
   const saved = { ...timing };
   Object.assign(timing, { delay: 10, idle: 30, autoQuiet: 20 });
@@ -868,27 +973,21 @@ test('pseudocode function details resolve from the current mapped step without a
   } finally { ctx.cleanup(); }
 });
 
-test('bins map: decideAll scoped to a stage never decides another stage\'s change; the last decision sets status, why and decided_at', { skip }, async () => {
+test('no change review in any map mode: decide, decideAll and markReviewed are not handled, so nothing is rejected or given a reason', { skip }, async () => {
   const ctx = await setup();
   try {
     await ctx.send({ type: 'buildSystem' });
-    ctx.settings['map.bins'] = true;
     const db = ctx.item.db, part = 'email-helper';
     const a1 = db.addChange({ workflow_id: part, stage_id: 'answer', summary: 'Retry once', by: 'agent' });
-    const a2 = db.addChange({ workflow_id: part, stage_id: 'answer', summary: 'Log replies', by: 'agent' });
-    const other = db.addChange({ workflow_id: part, stage_id: 'read', summary: 'Read faster', by: 'agent' });
-    // One of two in a stage: the other stays.
-    await ctx.send({ type: 'decide', id: a1, status: 'approved', why: 'Fine' });
-    assert.equal(db.change(a1).status, 'approved'); assert.equal(db.change(a2).status, 'pending');
-    // Approve all in the stage: only that stage's pending set.
-    await ctx.send({ type: 'decideAll', part, stage: 'answer', status: 'approved', why: '' });
-    assert.equal(db.change(a2).status, 'approved');
-    assert.equal(db.change(other).status, 'pending', 'another stage\'s change is not decided');
-    // The last decision: status, why and decided_at.
-    await ctx.send({ type: 'decide', id: other, status: 'rejected', why: 'Too risky' });
-    const last = db.change(other);
-    assert.equal(last.status, 'rejected'); assert.equal(last.why, 'Too risky'); assert.ok(last.decided_at);
-    assert.equal(db.changes(part, { status: 'pending' }).length, 0);
+    const before = db.workflow(part).reviewed_at;
+    await ctx.send({ type: 'decide', id: a1, status: 'rejected', why: 'Too risky' });
+    await ctx.send({ type: 'decideAll', part, status: 'rejected', why: 'No' });
+    await ctx.send({ type: 'markReviewed' });
+    const row = db.change(a1);
+    assert.notEqual(row.status, 'rejected', 'nothing is ever rejected');
+    assert.ok(!row.why, 'no reason is kept');
+    assert.equal(db.workflow(part).reviewed_at, before, 'nothing marks the part reviewed');
+    assert.equal(ctx.screen.state(ctx.item).queue, undefined, 'the state has no review queue');
   } finally { ctx.cleanup(); }
 });
 
@@ -931,32 +1030,28 @@ test('map/health: per part, coverage of its code (measured locally) and how curr
   } finally { ctx.cleanup(); }
 });
 
-test('a pending change you committed since it was recorded is approved for you; one still uncommitted or on an unrelated commit stays', { skip }, async () => {
+test('no review queue: changes an older Yamori left waiting are settled when the map opens, kept as history', { skip }, async () => {
   const ctx = await setup();
   try {
     await ctx.send({ type: 'buildSystem' });
     const db = ctx.item.db, part = 'email-helper', file = Object.keys(ctx.entry.graph.files).find(rel => rel.endsWith('.py'));
-    const add = (summary, extra = {}) => db.addChange({ workflow_id: part, stage_id: 'answer', summary, head_sha: 'old1111', detail: { files: [file], steps: [] }, by: 'agent', ...extra });
-    const committed = add('Retry once'), dirty = add('Log replies', { detail: { files: ['agent/other.py'], steps: [] } }), unrelated = add('Read faster', { head_sha: 'elsewhere' }), same = add('Same commit', { head_sha: 'new2222' });
-    // HEAD is new2222; the first file reads the same at HEAD as on disk; agent/other.py has uncommitted edits.
+    const add = summary => db.addChange({ workflow_id: part, stage_id: 'answer', summary, head_sha: 'old1111', detail: { files: [file], steps: [] }, by: 'agent' });
+    const one = add('Retry once'), two = add('Log replies');
     ctx.map.gitHead = async () => 'new2222';
-    ctx.map.readAtCommit = async (_entry, sha, rel) => (sha === 'new2222' && rel === file ? fs.readFileSync(path.join(ctx.root, rel), 'utf8').replace(/\n/g, '\r\n') : rel === 'agent/other.py' ? 'old text' : undefined);
-    ctx.map.isAncestor = async (_entry, older, newer) => older === 'old1111' && newer === 'new2222';
-    ctx.map.readSource = async (_entry, rel) => (rel === 'agent/other.py' ? 'edited, not committed' : fs.readFileSync(path.join(ctx.root, rel), 'utf8'));
     await ctx.send({ type: 'ready' });
-    const kept = db.change(committed);
-    assert.equal(kept.status, 'approved', 'committed (line endings aside): approved');
-    assert.equal(kept.why, 'Committed in new2222');
-    assert.equal(db.change(dirty).status, 'pending', 'a file with uncommitted edits keeps it pending');
-    assert.equal(db.change(unrelated).status, 'pending', 'HEAD does not descend from where it was recorded');
-    assert.equal(db.change(same).status, 'pending', 'HEAD has not moved since it was recorded');
-    // Without a git reader the host settles nothing.
-    const again = add('Another'); ctx.map.readAtCommit = undefined;
-    await ctx.send({ type: 'ready' });
-    assert.equal(db.change(again).status, 'pending');
+    for (const id of [one, two]) {
+      assert.equal(db.change(id).status, 'approved', 'settled: nothing waits for you');
+      assert.equal(db.change(id).why, null, 'no reason made up for it');
+    }
+    assert.equal(db.pendingCount(part), 0);
+    assert.equal(db.workflow(part).base_sha, 'new2222', 'the next change is read from here');
+    assert.equal(db.workflow(part).reviewed_at, null, 'when you last looked does not move (agents\' what_changed counts from it)');
+    const log = fs.readdirSync(path.join(ctx.root, '.yamori', 'notes', 'Changes'));
+    const text = fs.readFileSync(path.join(ctx.root, '.yamori', 'notes', 'Changes', log[0]), 'utf8');
+    assert.match(text, /: Retry once\n/, 'the change log keeps what changed');
+    assert.doesNotMatch(text, /Approved/, 'with no decision on it');
   } finally { ctx.cleanup(); }
 });
-
 test('bins map: the current plan is placed on the map (map/plan), the shell signs it, and Open in Plan reaches the panel', { skip }, async () => {
   const ctx = await setup();
   try {
@@ -1036,14 +1131,16 @@ test('learning survives reopening a project without invalidating any map layers'
     await ctx.send({ ...place, action: 'mark', understood: true });
     await ctx.send({ ...place, action: 'visit' });
     await ctx.send({ type: 'map/parts' });
-    assert.equal(ctx.posted.at(-1).trail.visits.length, 1);
-    assert.equal(ctx.posted.at(-1).trail.visits[0].understood, true);
+    // (Yamori's gecko may post its work on the processes after the parts.)
+    const parts = ctx.posted.findLast(message => message.type === 'map/parts');
+    assert.equal(parts.trail.visits.length, 1);
+    assert.equal(parts.trail.visits[0].understood, true);
     assert.equal(db.rev(), rev);
     const second = await setup({ root: ctx.entry.root.fsPath });
     try {
       second.settings['map.bins'] = true;
       await second.send({ type: 'map/parts' });
-      assert.equal(second.posted.at(-1).trail.visits[0].symbol, symbol);
+      assert.equal(second.posted.findLast(message => message.type === 'map/parts').trail.visits[0].symbol, symbol);
       await second.send({ type: 'map/learning', action: 'clear' });
       assert.deepEqual(second.posted.at(-1).trail.visits, []);
     } finally { second.cleanup(); }
@@ -1136,7 +1233,7 @@ test('map search and calls: every part is searched with the webview ranking; cal
   } finally { ctx.cleanup(); }
 });
 
-test('What changed: changes on 3 stages light only those; approve and reject are recorded; the last decision marks the part reviewed and logs the Changes note', { skip }, async () => {
+test('What changed (layered map): changes on 3 stages light only those, to read, with nothing to approve', { skip }, async () => {
   const ctx = await setup();
   try {
     await ctx.send({ type: 'buildSystem' });
@@ -1150,24 +1247,9 @@ test('What changed: changes on 3 stages light only those; approve and reject are
     assert.deepEqual([...new Set(changes.items.map(item => item.stage_id))].sort(), stagesOfPart.slice(0, 3).map(stage => stage.id).sort(), 'only the changed stages');
     assert.ok(changes.items.every(item => !item.partial && item.steps[0].after === 'send twice'), 'diffs for the first three');
     assert.equal(ctx.screen.state(ctx.item).pending, undefined, 'the full state has no shell counter');
-    // One rejected with a reason, then the rest approved at once.
+    // Read only: no decision controls reach the controller.
     await ctx.send({ type: 'decide', part, id: ids[0], status: 'rejected', why: 'Retries hide real errors.' });
-    let row = db.change(ids[0]);
-    assert.equal(row.status, 'rejected'); assert.equal(row.why, 'Retries hide real errors.'); assert.ok(row.decided_at);
-    const before = db.workflow(part).reviewed_at;
-    await ctx.send({ type: 'decideAll', part, status: 'approved' });
-    assert.deepEqual(ids.slice(1).map(id => db.change(id).status), ['approved', 'approved']);
-    assert.equal(db.pendingCount(part), 0);
-    assert.ok(db.workflow(part).reviewed_at && db.workflow(part).reviewed_at !== before, 'the last decision marks the part reviewed');
-    const log = fs.readdirSync(path.join(ctx.root, '.yamori', 'notes', 'Changes'));
-    const text = fs.readFileSync(path.join(ctx.root, '.yamori', 'notes', 'Changes', log[0]), 'utf8');
-    assert.match(text, new RegExp(stagesOfPart[1].name + ' now retries\\. \\*\\*Approved\\.\\*\\*'));
-    assert.match(text, /Retries hide real errors\./);
-    // The shell counts what waits, so the panel can open What changed by itself.
-    db.addChange({ workflow_id: part, stage_id: stagesOfPart[0].id, summary: 'x', detail: {} });
-    ctx.item.workflowId = part;
-    ctx.posted.length = 0; ctx.screen.post(ctx.item);
-    assert.equal(ctx.posted.find(message => message.type === 'map/shell').state.pending, 1);
+    assert.notEqual(db.change(ids[0]).status, 'rejected');
   } finally { ctx.cleanup(); }
 });
 
@@ -1439,26 +1521,21 @@ test('background pseudocode: one failing file does not stop the others and gets 
   } finally { engine.generate = realGenerate; Object.assign(timing, saved); if (!closed) ctx.close(); again?.close(); fs.rmSync(ctx.root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
 });
 
-test('local highlights rank existing decisions, reject invented citations and reuse the same evidence', { skip }, async () => {
+test('decision highlights come from the map\'s AI CLI, one call at a time: invented citations are rejected and the same evidence is reused', { skip }, async () => {
   const ctx = await setup();
   let hits = 0;
-  const server = require('node:http').createServer(async (req, res) => {
-    let body = '';
-    for await (const chunk of req) body += chunk;
-    const prompt = JSON.parse(body).messages[0].content;
-    const candidates = JSON.parse(prompt.split('\n\n').at(-1));
+  const ask = ctx.map.requestStructured;
+  ctx.map.requestStructured = async options => {
+    if (!/Edit the existing decisions/.test(options.prompt)) return ask(options);
+    const candidates = JSON.parse(options.prompt.split('\n\n').at(-1));
     const row = candidates.find(c => c.facts.some(([, fact]) => fact.includes('Replies even when')));
     hits++;
     const pick = { title: 'An empty answer', explanation: 'The app still sends a reply if the answer is empty.', citations: hits === 1 ? ['unknown source'] : [row.facts[0][0]] };
-    res.writeHead(200, { 'content-type': 'application/json' });
-    res.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ picks: [pick, pick] }) } }] }));
-  });
-  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    return { raw: JSON.stringify({ picks: [pick, pick] }), usage: { input: 10, output: 10 } };
+  };
   try {
     await ctx.send({ type: 'buildSystem' });
     ctx.settings['map.layered'] = true;
-    ctx.map.nativeWatchSettings = () => ({ enabled: true, model: 'test', endpoint: 'auto' });
-    ctx.map.decisionRuntime = () => ({ acquire: async () => ({ kind: 'model', runtime: { kind: 'llama-server', model: 'test' }, url: 'http://127.0.0.1:' + server.address().port }) });
     const request = { type: 'map/pathHighlights', part: 'email-helper', stage: 'answer', rev: ctx.item.db.rev() };
     await ctx.send(request);
     assert.ok(ctx.posted.at(-1).error, 'rejects invented evidence keys');
@@ -1467,15 +1544,15 @@ test('local highlights rank existing decisions, reject invented citations and re
     assert.equal(result.error, undefined);
     assert.deepEqual(result.picks.map(p => p.title), ['An empty answer']);
     await ctx.send(request);
-    assert.deepEqual(ctx.posted.at(-1).picks, result.picks);
+    assert.deepEqual(ctx.posted.at(-1).picks, result.picks, 'the same evidence: from the cache');
     assert.equal(hits, 2);
-    ctx.map.nativeWatchSettings = () => ({ enabled: false });
+    // Not in an untrusted folder.
+    ctx.api.workspace.isTrusted = false;
+    ctx.item.db.setMeta('pathHighlights:' + JSON.stringify(['email-helper', 'answer']), null);
     await ctx.send(request);
-    assert.match(ctx.posted.at(-1).error, /turned off/);
+    assert.match(ctx.posted.at(-1).error, /trust/i);
     assert.equal(hits, 2);
   } finally {
-    server.closeAllConnections();
-    await new Promise(resolve => server.close(resolve));
     ctx.cleanup();
   }
 });
@@ -1527,6 +1604,170 @@ test('map/flow answers a search with a path across parts, or nothing when nothin
   } finally { ctx.cleanup(); }
 });
 
+test('map/models lists every AI call by part from the saved wiring, with the model setting it reads; no model is asked', { skip }, async () => {
+  // The fixture's shared helper, pointed at a model API: the agents calling it ask a model.
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'yamori-models-'));
+  fs.cpSync(FIXTURE, root, { recursive: true });
+  fs.writeFileSync(path.join(root, 'shared', 'prompts.py'), 'SYSTEM_PROMPT = """You answer one email for a small team. Be polite and brief: two sentences at most.\nNever promise a refund. Never share another customer details. Sign with the team name, never your own. When the email is angry, thank them first and say what happens next."""\n');
+  fs.writeFileSync(path.join(root, 'shared', 'llm.py'), 'import httpx\n\nfrom shared.prompts import SYSTEM_PROMPT\n\n\ndef complete(prompt):\n    return httpx.post("https://api.openai.com/v1/chat/completions", json={"model": settings.llm.model, "messages": [{"role": "system", "content": SYSTEM_PROMPT}, prompt]}).json()\n');
+  fs.writeFileSync(path.join(root, 'config.json'), JSON.stringify({ llm: { model: 'openai/gpt-5.2' } }));
+  const ctx = await setup({ root });
+  try {
+    await ctx.send({ type: 'buildSystem' });
+    ctx.settings['map.bins'] = true;
+    const calls = ctx.calls.length;
+    await ctx.send({ type: 'map/models', req: 91 });
+    const reply = ctx.posted.findLast(message => message.type === 'map/models');
+    assert.equal(reply.req, 91);
+    assert.equal(ctx.calls.length, calls, 'no model asked');
+    assert.deepEqual(reply.ml, []);
+    const parts = new Set(ctx.item.db.workflows().map(workflow => workflow.name));
+    assert.ok(reply.ai.length >= 2, JSON.stringify(reply.ai.map(entry => entry.symbol)));
+    for (const entry of reply.ai) {
+      assert.ok(parts.has(entry.partName) || entry.partName === 'Shared code', entry.partName);
+      assert.equal(typeof entry.id, 'string');
+    }
+    assert.ok(reply.ai.some(entry => /agents\/(email|sales)\//.test(entry.file)), 'the agents that call the helper');
+    // Asked again with the copy the page holds: unchanged, only its tag comes back.
+    assert.equal(typeof reply.tag, 'string');
+    await ctx.send({ type: 'map/models', req: 94, have: reply.tag });
+    assert.deepEqual(ctx.posted.findLast(message => message.type === 'map/models'), { type: 'map/models', req: 94, rev: reply.rev, tag: reply.tag, same: true });
+    await ctx.send({ type: 'map/models', req: 95, have: 'an older copy' });
+    assert.deepEqual(ctx.posted.findLast(message => message.type === 'map/models').ai, reply.ai, 'another copy held: the whole list');
+    // A call's card: what it sends as text, read from the file now; a model id not found says so.
+    const email = reply.ai.find(entry => entry.file.startsWith('agents/email/'));
+    await ctx.send({ type: 'map/aiCall', req: 92, id: email.id });
+    const card = ctx.posted.findLast(message => message.type === 'map/aiCall');
+    assert.equal(card.req, 92);
+    assert.equal(card.card.id, email.id);
+    assert.ok(Array.isArray(card.card.pieceList) && Array.isArray(card.card.lastPrompts));
+    assert.match(card.card.pieceList.map(piece => piece.text).join('\n'), /You answer one email for a small team\./, 'the helper\'s prompt, as text');
+    await ctx.send({ type: 'map/mlModel', req: 93, id: 'nope' });
+    assert.deepEqual(ctx.posted.findLast(message => message.type === 'map/mlModel'), { type: 'map/mlModel', req: 93, id: 'nope', rev: ctx.item.db.rev(), missing: true });
+    assert.equal(ctx.calls.length, calls, 'still no model asked');
+    // Its summary: asked once of the cheap model, only real lines kept; then sent with the card.
+    await ctx.send({ type: 'map/aiSummary', req: 94, id: email.id });
+    const summary = ctx.posted.findLast(message => message.type === 'map/aiSummary');
+    assert.deepEqual([summary.req, summary.status, summary.points.map(point => point.text)], [94, 'written', ['It answers each email politely, in two sentences.']]);
+    assert.equal(ctx.calls.filter(prompt => /You read what one AI call/.test(prompt)).length, 1);
+    await ctx.send({ type: 'map/aiSummary', req: 95, id: email.id });
+    assert.equal(ctx.calls.filter(prompt => /You read what one AI call/.test(prompt)).length, 1, 'the same instructions are not asked twice');
+    await ctx.send({ type: 'map/aiCall', req: 96, id: email.id });
+    assert.equal(ctx.posted.findLast(message => message.type === 'map/aiCall').card.summary[0].text, 'It answers each email politely, in two sentences.');
+    // Not in an untrusted folder; a call that is not there has nothing to sum up.
+    const sales = reply.ai.find(entry => entry.file.startsWith('agents/sales/'));
+    ctx.api.workspace.isTrusted = false;
+    await ctx.send({ type: 'map/aiSummary', req: 97, id: sales.id });
+    assert.equal(ctx.posted.findLast(message => message.type === 'map/aiSummary').status, 'untrusted');
+    await ctx.send({ type: 'map/aiSummary', req: 98, id: 'nope' });
+    assert.equal(ctx.posted.findLast(message => message.type === 'map/aiSummary').status, 'none');
+    // Wording calls go one at a time: two summaries asked at once start one AI CLI, then the other.
+    ctx.api.workspace.isTrusted = true;
+    ctx.live.most = 0;
+    const asking = ctx.calls.length;
+    await Promise.all([ctx.send({ type: 'map/aiSummary', req: 198, id: sales.id }), ctx.send({ type: 'map/aiSummary', req: 199, id: sales.id })]);
+    assert.equal(ctx.calls.length - asking, 2, 'both asked (neither was cached yet)');
+    assert.equal(ctx.live.most, 1, 'never two wording calls at once');
+    // A step's pseudocode in short: asked once of the cheap model from its own lines, only points on
+    // them kept; not asked in an untrusted folder.
+    ctx.api.workspace.isTrusted = true;
+    const part = ctx.item.db.workflows()[0].id, stage = ctx.item.db.stages(part)[0].id, step = ctx.item.db.steps(part, stage)[0];
+    await ctx.send({ type: 'map/plain', req: 99, part, stage, position: step.position });
+    const plain = ctx.posted.findLast(message => message.type === 'map/plain');
+    assert.deepEqual([plain.req, plain.status, plain.lines.map(line => [line.depth, line.text])], [99, 'written', [[0, 'RETURN what it made']]]);
+    assert.ok(plain.code.lines.length && plain.code.start === plain.lines[0].from, 'the function\'s code comes with it');
+    await ctx.send({ type: 'map/plain', req: 100, part, stage, position: step.position });
+    assert.equal(ctx.calls.filter(prompt => /Write pseudocode in plain words/.test(prompt)).length, 1, 'the same code is not asked about twice');
+    await ctx.send({ type: 'map/plain', req: 101, part, stage, position: 9999 });
+    assert.equal(ctx.posted.findLast(message => message.type === 'map/plain').status, 'missing');
+    // Where it sits, from the calls alone: no model asked.
+    const asked = ctx.calls.length;
+    await ctx.send({ type: 'map/where', req: 102, part, stage, position: step.position });
+    const sits = ctx.posted.findLast(message => message.type === 'map/where');
+    assert.equal(sits.status, 'found');
+    assert.ok(Array.isArray(sits.where.entries) && Array.isArray(sits.where.paths) && Array.isArray(sits.where.callers));
+    assert.equal(ctx.calls.length, asked, 'no model asked');
+    await ctx.send({ type: 'map/where', req: 103, part, stage, position: 9999 });
+    assert.equal(ctx.posted.findLast(message => message.type === 'map/where').status, 'missing');
+  } finally { ctx.cleanup(); }
+});
+
+test('the wiring keeps up with changing code: the last copy answers at once, a new one is made in the background, and the page is told when it lands', { skip }, async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'yamori-keepup-'));
+  fs.cpSync(FIXTURE, root, { recursive: true });
+  fs.writeFileSync(path.join(root, 'shared', 'llm.py'), 'import httpx\n\n\ndef complete(prompt):\n    return httpx.post("https://api.openai.com/v1/chat/completions", json={"model": "openai/gpt-5.2", "messages": [prompt]}).json()\n');
+  const ctx = await setup({ root });
+  try {
+    await ctx.send({ type: 'buildSystem' });
+    ctx.settings['map.bins'] = true;
+    const models = () => ctx.posted.findLast(message => message.type === 'map/models');
+    const files = () => models().ai.map(entry => entry.file).sort();
+    const calls = ctx.calls.length;
+    await ctx.send({ type: 'map/models', req: 61 });
+    assert.deepEqual(files(), ['agents/email/run.py', 'agents/sales/pipeline.py'], 'the first copy is waited for');
+    // The lead scorer stops asking AI (as a save's rescan would tell the map).
+    fs.writeFileSync(path.join(root, 'agents', 'sales', 'pipeline.py'), 'from agents.sales.crm import load_leads, save_score\n\n\ndef score_leads():\n    for lead in load_leads():\n        save_score(lead, len(lead))\n');
+    ctx.entry.graph.files['agents/sales/pipeline.py'].hash = 'edited';
+    const told = () => ctx.posted.filter(message => message.type === 'map/wiring').length;
+    const before = told();
+    await ctx.send({ type: 'map/models', req: 62 });
+    assert.equal(models().req, 62);
+    assert.deepEqual(files(), ['agents/email/run.py', 'agents/sales/pipeline.py'], 'the last copy answers at once while the new one is made');
+    await until(() => told() > before, 'the page is told when the new copy lands');
+    await ctx.send({ type: 'map/models', req: 63 });
+    assert.deepEqual(files(), ['agents/email/run.py'], 'then the new copy answers');
+    assert.equal(ctx.calls.length, calls, 'no model asked');
+  } finally { ctx.cleanup(); fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test('map/process follows an AI call through the code with no model; its account is asked once, then comes with it, never when untrusted', { skip }, async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'yamori-process-'));
+  fs.cpSync(FIXTURE, root, { recursive: true });
+  fs.writeFileSync(path.join(root, 'shared', 'llm.py'), 'import httpx\n\n\ndef complete(prompt):\n    return httpx.post("https://api.openai.com/v1/chat/completions", json={"model": "openai/gpt-5.2", "messages": [prompt]}).json()\n');
+  const checks = word => `        if len(${word}) > 2000:\n            raise ValueError("Too long to answer")\n`;
+  fs.writeFileSync(path.join(root, 'agents', 'email', 'run.py'), 'from shared.llm import complete\nfrom agents.email.inbox import fetch_unread, reply\n\n\ndef triage_loop():\n    for message in fetch_unread():\n' + checks('message') + '        answer = complete("Reply to: " + message)\n        if not answer:\n            raise ValueError("No answer came back")\n        reply(message, answer)\n\n\nif __name__ == "__main__":\n    triage_loop()\n');
+  fs.writeFileSync(path.join(root, 'agents', 'sales', 'pipeline.py'), 'from shared.llm import complete\nfrom agents.sales.crm import load_leads, save_score\n\n\ndef score_leads():\n    for lead in load_leads():\n' + checks('lead') + '        score = complete("Score: " + lead)\n        if not score:\n            raise ValueError("No score came back")\n        save_score(lead, score)\n\n\nif __name__ == "__main__":\n    score_leads()\n');
+  const ctx = await setup({ root });
+  try {
+    await ctx.send({ type: 'buildSystem' });
+    ctx.settings['map.bins'] = true;
+    await ctx.send({ type: 'map/models', req: 81 });
+    const models = ctx.posted.findLast(message => message.type === 'map/models');
+    const email = models.ai.find(entry => entry.file === 'agents/email/run.py');
+    const sales = models.ai.find(entry => entry.file === 'agents/sales/pipeline.py');
+    assert.ok(email && sales, JSON.stringify(models.ai.map(entry => entry.file)));
+    const asked = () => ctx.calls.filter(prompt => /You read the outline of one process/.test(prompt)).length;
+    const calls = ctx.calls.length;
+    await ctx.send({ type: 'map/process', req: 82, id: email.id });
+    const found = ctx.posted.findLast(message => message.type === 'map/process');
+    assert.equal(found.req, 82);
+    assert.equal(found.process.symbol, 'triage_loop');
+    assert.deepEqual(found.process.steps.map(step => step.kind), ['rule', 'ai', 'rule'], 'its check, its AI call, the check on the answer, in order');
+    assert.match(found.process.steps[0].text, /Too long to answer/);
+    assert.equal(found.story, undefined);
+    assert.equal(ctx.calls.length, calls, 'no model asked to follow it');
+    // Its account: asked once of the cheap model, sentences about no line dropped; then it comes with the process.
+    await ctx.send({ type: 'map/processStory', req: 83, id: email.id });
+    const story = ctx.posted.findLast(message => message.type === 'map/processStory');
+    assert.equal(story.status, 'written');
+    assert.deepEqual(story.story.story.map(sentence => sentence.text), ['It answers each unread email and keeps the last reply.']);
+    assert.deepEqual(story.story.names, {}, 'words only for the functions it was asked to name');
+    await ctx.send({ type: 'map/processStory', req: 84, id: email.id });
+    assert.equal(asked(), 1, 'the same process is not asked twice');
+    await ctx.send({ type: 'map/process', req: 85, id: email.id });
+    assert.equal(ctx.posted.findLast(message => message.type === 'map/process').story.story[0].text, 'It answers each unread email and keeps the last reply.');
+    // Not in an untrusted folder; nothing to follow, nothing to tell.
+    ctx.api.workspace.isTrusted = false;
+    await ctx.send({ type: 'map/processStory', req: 86, id: sales.id });
+    assert.equal(ctx.posted.findLast(message => message.type === 'map/processStory').status, 'untrusted');
+    assert.equal(asked(), 1);
+    await ctx.send({ type: 'map/processStory', req: 87, id: 'nope' });
+    assert.equal(ctx.posted.findLast(message => message.type === 'map/processStory').status, 'none');
+    await ctx.send({ type: 'map/process', req: 88, id: 'nope' });
+    assert.equal(ctx.posted.findLast(message => message.type === 'map/process').missing, true);
+  } finally { ctx.cleanup(); fs.rmSync(root, { recursive: true, force: true }); }
+});
+
 test('processes are named once in the background; a search lists them; an account is asked once, never when untrusted', { skip }, async () => {
   const ctx = await setup();
   try {
@@ -1558,4 +1799,52 @@ test('processes are named once in the background; a search lists them; an accoun
     assert.deepEqual([last('map/flowStory').status, last('map/flowStory').story], ['untrusted', undefined]);
     assert.equal(ctx.calls.filter(prompt => /Write a short account/.test(prompt)).length, 1);
   } finally { ctx.cleanup(); }
+});
+
+test('trust marks with no model: a save stamps the changed mapped file; once the map reads that version the mark settles', { skip }, async () => {
+  const saved = { ...timing };
+  Object.assign(timing, { delay: 10, idle: 30, autoQuiet: 60_000 });
+  const ctx = await setup();
+  try {
+    await ctx.send({ type: 'buildSystem' });
+    ctx.settings['map.bins'] = true;
+    const shell = () => ctx.posted.filter(message => message.type === 'map/shell').at(-1)?.state;
+    const file = 'agents/email/run.py', full = path.join(ctx.root, ...file.split('/'));
+    const original = fs.readFileSync(full, 'utf8');
+    fs.writeFileSync(full, original.replace('        reply(message, answer)\n', '        reply(message, answer)\n        reply(message, answer)\n'));
+    await ctx.screen.saved({ scheme: 'file', fsPath: full });
+    await until(() => shell()?.trust?.files?.[file], 'the changed file is stamped');
+    assert.ok(Object.values(shell().trust.stages).some(stage => stage.trust !== 'fresh' && stage.changedAt), 'its stage says when it changed');
+    // The file back as the map read it: the mark settles on the next save.
+    fs.writeFileSync(full, original);
+    await ctx.screen.saved({ scheme: 'file', fsPath: full });
+    await until(() => shell()?.trust && !shell().trust.files[file], 'settled once the file is as mapped again');
+  } finally { Object.assign(timing, saved); ctx.cleanup(); }
+});
+
+test('an AI call a box hands to a pool gets a box of its own once the map has found it, with no model', { skip }, async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'yamori-boxai-'));
+  fs.cpSync(FIXTURE, root, { recursive: true });
+  fs.writeFileSync(path.join(root, 'shared', 'llm.py'), 'import httpx\n\n\ndef complete(prompt):\n    return httpx.post("https://api.openai.com/v1/chat/completions", json={"model": "openai/gpt-5.2", "messages": [prompt]}).json()\n');
+  const ctx = await setup({ root });
+  try {
+    await ctx.send({ type: 'buildSystem' });
+    ctx.settings['map.bins'] = true;
+    const db = ctx.item.db;
+    const boxes = symbol => db.workflows().flatMap(part => db.steps(part.id).filter(step => step.symbol === symbol).map(step => ({ part: part.id, ...step })));
+    // After the map was made: the email loop hands each message to a new AI call, in a pool.
+    fs.writeFileSync(path.join(root, 'agents', 'email', 'drafts.py'), 'from shared.llm import complete\n\n\ndef draft_answer(message):\n    """Ask the model for a polite reply."""\n    prompt = "Reply politely to: " + message\n    return complete(prompt)\n');
+    fs.writeFileSync(path.join(root, 'agents', 'email', 'run.py'), 'from concurrent.futures import ThreadPoolExecutor\nfrom agents.email.drafts import draft_answer\nfrom agents.email.inbox import fetch_unread, reply\n\n\ndef triage_loop():\n    with ThreadPoolExecutor() as pool:\n        for message in fetch_unread():\n            reply(message, pool.submit(draft_answer, message).result())\n');
+    ctx.entry.graph = await project.scanFolder(root, undefined, new project.Indexer());
+    assert.equal(boxes('draft_answer').length, 0);
+    const calls = ctx.calls.length;
+    await ctx.send({ type: 'map/models', req: 71 });
+    await until(() => boxes('draft_answer').length, 'the new AI call gets a box');
+    const [box] = boxes('draft_answer');
+    assert.equal(boxes('draft_answer').length, 1, 'one box');
+    assert.ok(db.steps(box.part, box.stage_id).some(step => step.symbol === 'triage_loop'), 'in the stage of the box that hands it over');
+    assert.equal(box.parent, 'agents/email/run.py#triage_loop');
+    assert.equal(box.what, 'Ask the model for a polite reply');
+    assert.equal(ctx.calls.length, calls, 'no model asked');
+  } finally { ctx.cleanup(); fs.rmSync(root, { recursive: true, force: true }); }
 });

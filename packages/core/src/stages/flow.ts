@@ -5,6 +5,7 @@
 // the prompt) and which files it reads and writes. M4 adds a model's plain-words story.
 import path from 'node:path';
 import { stepSearch } from '../shared/text.ts';
+import { linkWords } from './link-words.ts';
 import type { AiSite, Site, WireLink, Wiring } from './wiring.ts';
 
 export type FlowAi = {
@@ -17,6 +18,7 @@ export type FlowAi = {
   models: { value: string; key: string; file: string; line: number; source: 'config' | 'code' }[];
   likely?: boolean;
   prompts: string[];
+  inputs?: string[];
 };
 export type FlowHop = {
   part: string;
@@ -26,7 +28,8 @@ export type FlowHop = {
   role: 'start' | 'on the way' | 'here' | 'then' | 'related';
   // related: the files it shares with the stop in focus.
   shares?: string[];
-  via?: { kind: string; label: string; names: string[]; from: Site; to: Site };
+  // say: the same in plain words (link-words.ts), for people who do not read the code.
+  via?: { kind: string; label: string; say?: string; names: string[]; from: Site; to: Site };
   matched: string[];
   ai: FlowAi[];
   reads: string[];
@@ -56,7 +59,7 @@ export function queryWords(q: string): string[] {
     .filter((word: string) => !FILLER.has(word));
 }
 
-type Step = { workflow_id: string; stage_id: string; file: string; symbol: string; what?: string; line_start?: number; line_end?: number; details?: { kind: string; text: string }[] };
+type Step = { workflow_id: string; stage_id: string; file: string; symbol: string; what?: string; line_start?: number; line_end?: number; parent?: string; details?: { kind: string; text: string }[] };
 
 // focus: a stage chosen instead of the best match (from "Not this? Also matches…").
 export function flowFor(q: string, { db, wiring, focus: chosen }: { db: any; wiring?: Wiring; focus?: { part: string; stage: string } }): Flow | undefined {
@@ -239,6 +242,13 @@ export function mapContext(db: any, wiring: Wiring | undefined, words: string[] 
   const aiSites = wiring?.ai || [];
   const offers = wiring?.offers || [];
   const links = (wiring?.links || []).filter(link => link.kind !== 'import' && link.from.part);
+  // Calls from one part into another in plain words (link-words.ts): the map's words for what they reach.
+  const stepWhat = new Map<string, string>();
+  for (const steps of stepsOf.values()) for (const step of steps as any[]) if (step.what && !stepWhat.has(step.file + '#' + step.symbol)) stepWhat.set(step.file + '#' + step.symbol, step.what);
+  const sayOf = (calls: WireLink[], from: string, to: string): string | undefined => {
+    const kinds = [...new Set(calls.map(call => call.kind))];
+    return linkWords({ from, to, kinds }, calls, { stepWords: (file, symbol) => stepWhat.get(file + '#' + symbol), ...(wiring?.logic ? { logic: wiring.logic } : {}), offers })?.say;
+  };
 
   // Which step a place in the code belongs to: by name, then by its lines, in one part.
   const stepAt = (part: string, site: Site | undefined): Step | undefined => {
@@ -264,6 +274,7 @@ export function mapContext(db: any, wiring: Wiring | undefined, words: string[] 
         models: sites.flatMap(item => item.models).map(model => ({ value: model.value, key: model.key, file: model.site.file, line: model.site.line, source: model.source })).filter((model, index, all) => all.findIndex(other => other.value === model.value && other.key === model.key) === index),
         ...(sites.length && sites.every(item => item.modelsBy === 'name') ? { likely: true } : {}),
         prompts: [...new Set(sites.flatMap(item => item.prompts))],
+        ...(() => { const inputs = [...new Set(sites.flatMap(item => (item.inputs || []).filter(file => file.includes('/'))))]; return inputs.length ? { inputs } : {}; })(),
       });
     }
     return out;
@@ -284,7 +295,7 @@ export function mapContext(db: any, wiring: Wiring | undefined, words: string[] 
     const stageRow = stage ? (stagesOf.get(part) || []).find(item => item.id === stage) : undefined;
     return {
       part, partName: names.get(part) || part, ...(stage ? { stage, stageName: stageRow?.name || stage } : {}), role,
-      ...(via ? { via: { kind: via.kind, label: labelOf(via), names: [via.name], from: via.from, to: via.to } } : {}),
+      ...(via ? { via: { kind: via.kind, label: labelOf(via), ...((said => (said ? { say: said } : {}))(sayOf([via], via.from.part as string, part))), names: [via.name], from: via.from, to: via.to } } : {}),
       matched,
       // The AI calls that fit the query first (a picture judge before a script judge).
       ai: stage ? aiFor(part, stage).map((item, order) => ({ item, order, fit: search.matches([item.step, item.symbol, item.note, ...item.prompts, ...item.models.map(model => model.key)].join(' '), words) ? 1 : 0 })).sort((a, b) => b.fit - a.fit || a.order - b.order).map(entry => entry.item) : [],
@@ -324,12 +335,13 @@ export function mapContext(db: any, wiring: Wiring | undefined, words: string[] 
       }
       for (const [stage, value] of perStage) perStage.set(stage, value + bonus(from, stage));
       const before = make(from, [...perStage].sort((a, b) => b[1] - a[1])[0]?.[0] ?? fallback(from));
-      target.via = { kind: best.kind, label: labelOf(best), names: [...new Set(sameCaller.filter(link => link.kind === best.kind).map(link => link.name))].slice(0, 4), from: best.from, to: best.to };
+      const said = sayOf([best], from, target.part);
+      target.via = { kind: best.kind, label: labelOf(best), ...(said ? { say: said } : {}), names: [...new Set(sameCaller.filter(link => link.kind === best.kind).map(link => link.name))].slice(0, 4), from: best.from, to: best.to };
       hops.unshift(before);
       inPath.add(from);
     }
   };
-  return { search, workflows, names, stagesOf, stepsOf, aiSites, offers, links, stepAt, aiOf, aiFor, filesFor, stageOfSite, hop, upstream };
+  return { search, workflows, names, stagesOf, stepsOf, aiSites, offers, links, stepAt, aiOf, aiFor, filesFor, stageOfSite, hop, upstream, sayOf };
 }
 
 function labelOf(link: WireLink): string {

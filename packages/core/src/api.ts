@@ -13,12 +13,13 @@ import { readProjectConfig } from './config/user-config.ts';
 import engine from './engine/engine.cjs';
 import { asYamoriError, NO_MAP_HINT, YamoriError } from './errors.ts';
 import { createNodeHost } from './host/node-host.ts';
-import type { Host } from './host/types.ts';
+import type { Host, ProviderId } from './host/types.ts';
 import { cacheDir, configure } from './paths.ts';
 import { planBlockRefresh } from './project/block-refresh.ts';
 import { rank, relationsOf, relevance, span, unitsOf } from './project/find.ts';
 import graphModule from './project/graph.cjs';
 import { patchBlocks } from './project/patch-blocks.ts';
+import { mapRoot } from './project/worktrees.ts';
 import { render } from './prompts/index.ts';
 import { configuredPath } from './provider/locate.ts';
 import { createRegistry } from './provider/registry.ts';
@@ -112,9 +113,7 @@ export async function openYamori(options: OpenOptions): Promise<Yamori> {
   const registry: ProviderRegistry = createRegistry({
     root,
     editor: host.settings,
-    ...(options.providers
-      ? { providers: options.providers as Partial<Record<'claude' | 'codex' | 'cursor', Provider>> }
-      : {}),
+    ...(options.providers ? { providers: options.providers as Partial<Record<ProviderId, Provider>> } : {}),
   });
   const indexer = new Indexer(...(options.assetsDir ? [path.join(options.assetsDir, 'tree-sitter')] : []));
   const subscriptions = new Set<{ dispose(): void }>();
@@ -184,16 +183,19 @@ export async function openYamori(options: OpenOptions): Promise<Yamori> {
   const notesOf = () => readStoreFile(storeDir, STORE_FILES.notes) || { files: {} };
 
   // --- the stage store ---
-  const hasMap = () => available() && fs.existsSync(dbPath(root));
+  // An agent's server in a linked worktree reads the main checkout's map (project/worktrees.ts):
+  // the worktree has the code, not the map. Looked up per call: the map may be made later.
+  const mapAt = () => (source === 'mcp' ? mapRoot(root) : root);
+  const hasMap = () => available() && fs.existsSync(dbPath(mapAt()));
   function database(create = false): any {
     if (!available()) throw new YamoriError('no_map', 'Yamori stages need Node 22.13 or newer (node:sqlite).');
-    if (!create && !fs.existsSync(dbPath(root))) throw new YamoriError('no_map', 'No stages yet.', NO_MAP_HINT);
-    return openStageDb(dbPath(root), { source });
+    if (!create && !fs.existsSync(dbPath(mapAt()))) throw new YamoriError('no_map', 'No stages yet.', NO_MAP_HINT);
+    return openStageDb(dbPath(mapAt()), { source });
   }
   function vault(): any {
-    const instance: any = new Vault({ root });
-    const dir = readProjectConfig(root).vaultDir;
-    if (dir && allowedNotesDir(dir, root) && dir !== instance.dir) {
+    const instance: any = new Vault({ root: mapAt() });
+    const dir = readProjectConfig(mapAt()).vaultDir;
+    if (dir && allowedNotesDir(dir, mapAt()) && dir !== instance.dir) {
       instance.dir = dir;
       instance.obsidian = true;
     }
@@ -345,8 +347,8 @@ export async function openYamori(options: OpenOptions): Promise<Yamori> {
   const proseKey = () =>
     [
       statKey(path.join(storeDir, STORE_FILES.explanations)),
-      statKey(dbPath(root)),
-      statKey(`${dbPath(root)}-wal`),
+      statKey(dbPath(mapAt())),
+      statKey(`${dbPath(mapAt())}-wal`),
     ].join('|');
   // explanations.json, parsed once per change.
   let explanationsCache: { key: string; value: any } | undefined;
@@ -382,7 +384,7 @@ export async function openYamori(options: OpenOptions): Promise<Yamori> {
       if (typeof query !== 'string' || !query.trim()) throw new YamoriError('not_found', 'Give a question or a name.');
       const queries = [query, ...(Array.isArray(also) ? also : [])]
         .filter((item) => typeof item === 'string' && item.trim())
-        .slice(0, 3);
+        .slice(0, 5);
       const index = await freshCodeIndex();
       if (index) {
         const lines = new Map<string, string[] | undefined>();
@@ -588,6 +590,7 @@ export async function openYamori(options: OpenOptions): Promise<Yamori> {
         return {
           file: rel,
           status: 'missing',
+          explained: Object.values(explanations()).filter((item: any) => item?.logic || item?.overview).length,
           ...(info?.language ? { language: info.language } : {}),
           blocks: [],
           more: 0,

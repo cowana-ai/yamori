@@ -71,7 +71,7 @@ function partsPayload(view: any, rev: any) {
     links: (view.links || []).map((link: any) => ({ from: link.from, to: link.to, label: cut(link.label, 60) })),
     codeLinks: (view.codeLinks || []).map((link: any) => ({ from: link.from, to: link.to })),
     // Calls between parts found in code and config (wiring.ts): kinds, names, and a label.
-    wired: (view.wired || []).map((link: any) => ({ from: link.from, to: link.to, kinds: link.kinds, names: (link.names || []).slice(0, 6).map((name: any) => cut(name, 80)), count: link.count, exact: link.confidence === 'exact', label: cut(link.label, 80) })),
+    wired: (view.wired || []).map((link: any) => ({ from: link.from, to: link.to, kinds: link.kinds, names: (link.names || []).slice(0, 6).map((name: any) => cut(name, 80)), count: link.count, exact: link.confidence === 'exact', label: cut(link.label, 80), ...(link.say ? { say: cut(link.say, 100) } : {}) })),
     shared: (view.shared || []).map((box: any) => ({ id: box.id, folder: box.folder, name: box.name, files: box.files, about: cut(box.about, 160), usedBy: box.usedBy })) };
 }
 

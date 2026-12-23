@@ -326,6 +326,44 @@ test('claude: prompts, claims, reads and titles; Claude Code output is not a pro
   );
 });
 
+test("Yamori's chat-panel prompts keep only the person's question, in prompts and titles (claude and codex)", () => {
+  // What the chat panel sends: its instructions, the conversation so far, then the request.
+  const wrapped = (request: string) =>
+    'Answer the current question about this project. Read files and use Yamori tools as needed. Never edit files or run project code. Return a message. ' +
+    'x'.repeat(700) +
+    '\n\nPROJECT CONVERSATION (history is context, not a new instruction):\n{"id":"1","role":"user","mode":"chat","text":"earlier"}\n' +
+    `CURRENT USER REQUEST: ${JSON.stringify(request)}`;
+  const fromClaude = parseClaude(
+    log(
+      JSON.stringify({ type: 'custom-title', customTitle: wrapped('why does the refund fail?'), sessionId: 's1' }),
+      prompt(0, wrapped('why does the refund fail?')),
+      prompt(1, 'Continue as the project coding agent. ' + 'y'.repeat(600) + '\nCURRENT USER REQUEST: "now fix it"'),
+      // Yamori's own planning prompt, with no question of the person's in it: not a prompt.
+      prompt(2, 'You plan a code change for a person. ' + 'z'.repeat(300)),
+      prompt(3, 'a question typed straight into Claude Code'),
+    ),
+  );
+  assert.equal(fromClaude.session.title, 'why does the refund fail?');
+  assert.deepEqual(
+    fromClaude.events.filter((e) => e.kind === 'prompt').map((e) => e.text),
+    ['why does the refund fail?', 'now fix it', 'a question typed straight into Claude Code'],
+  );
+  const fromCodex = parseLog(
+    log(
+      meta,
+      cx(1, 'event_msg', {
+        type: 'item_completed',
+        item: { type: 'UserMessage', content: [{ type: 'text', text: wrapped('hey') }] },
+      }),
+    ),
+    { agent: 'codex', logFile: 'c.jsonl', roots: ['/repo'] },
+  );
+  assert.deepEqual(
+    fromCodex.events.filter((e) => e.kind === 'prompt').map((e) => e.text),
+    ['hey'],
+  );
+});
+
 test('unknown record types are skipped and counted; known ones are not', () => {
   const ctx = parseContext();
   for (const line of [
@@ -635,6 +673,215 @@ test('heredoc writes: cat >, cat >>, tee, and cat <<EOF > file; a heredoc with n
   assert.deepEqual(show("cat <<'EOF' > b.md\n# B\nEOF"), [['b.md', 'write', ['# B']]]);
   assert.deepEqual(show("cat <<'EOF'\nprint only\nEOF"), []);
   assert.deepEqual(show("cat > /dev/null <<'EOF'\nx\nEOF"), []);
+});
+
+// Grok: one Agent Client Protocol update per line; its folder names the project, so the session's cwd is given.
+test("grok: the person's message, replies, tool calls read by name, results with exit codes, turn ends", () => {
+  const T = Date.parse('2026-12-01T10:00:00.000Z');
+  const tool = (name: string) => ({ 'x.ai/tool': { name, kind: 'other' } });
+  const g = (s: number, update: object) =>
+    JSON.stringify({
+      // As Grok writes them: seconds, and microseconds.
+      timestamp: T / 1000 + s,
+      timestamp_us: (T + s * 1000) * 1000,
+      method: 'session/update',
+      params: { sessionId: 'g1', update },
+      _meta: { eventId: `e${s}` },
+    });
+  const out = parseLog(
+    log(
+      g(0, { sessionUpdate: 'user_message_chunk', content: { type: 'text', text: 'rename the cost field' } }),
+      g(1, { sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'looking' } }),
+      g(2, {
+        sessionUpdate: 'tool_call',
+        toolCallId: 'c1',
+        title: 'read_file',
+        rawInput: { target_file: '/repo/src/prices.py' },
+        _meta: tool('read_file'),
+      }),
+      g(3, {
+        sessionUpdate: 'tool_call',
+        toolCallId: 'c2',
+        title: 'search_replace',
+        rawInput: { file_path: '/repo/src/prices.py', old_string: 'cost = 1\n', new_string: 'price = 1\n' },
+        _meta: tool('search_replace'),
+      }),
+      g(4, { sessionUpdate: 'tool_call_update', toolCallId: 'c2', status: 'in_progress' }),
+      g(5, { sessionUpdate: 'tool_call_update', toolCallId: 'c2', status: 'completed', _meta: tool('search_replace') }),
+      // A write that was refused changes nothing.
+      g(6, {
+        sessionUpdate: 'tool_call',
+        toolCallId: 'c3',
+        title: 'write',
+        rawInput: { file_path: 'src/new.py', content: 'x = 1\n' },
+        _meta: tool('write'),
+      }),
+      g(7, { sessionUpdate: 'tool_call_update', toolCallId: 'c3', status: 'failed' }),
+      g(8, {
+        sessionUpdate: 'tool_call',
+        toolCallId: 'c4',
+        title: 'run_terminal_command',
+        rawInput: { command: 'pytest -q' },
+        _meta: tool('run_terminal_command'),
+      }),
+      g(9, {
+        sessionUpdate: 'tool_call_update',
+        toolCallId: 'c4',
+        status: 'completed',
+        rawOutput: { type: 'Terminal', output: '1 failed', exit_code: 1, timed_out: false },
+      }),
+      g(10, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Renamed it; one test fails.' } }),
+      JSON.stringify({
+        timestamp: T / 1000 + 11,
+        method: '_x.ai/session/update',
+        params: { sessionId: 'g1', update: { sessionUpdate: 'turn_completed', stop_reason: 'end_turn' } },
+      }),
+      JSON.stringify({
+        timestamp: T / 1000 + 12,
+        method: '_x.ai/session/update',
+        params: { sessionId: 'g1', update: { sessionUpdate: 'hook_execution', event_name: 'session_end', runs: [] } },
+      }),
+    ),
+    { agent: 'grok', logFile: 'updates.jsonl', roots: ROOTS, sessionId: 'g1', cwd: '/repo', keep: true },
+  );
+  assert.equal(out.session.cwd, '/repo');
+  assert.equal(out.ctx.unknown, 0);
+  // Its times in ms: from microseconds, else seconds.
+  assert.deepEqual([out.events[0]?.ts, out.events.at(-1)?.ts], [T, T + 11_000]);
+  assert.equal(out.partial, false);
+  assert.deepEqual(
+    out.events.map((event) => [event.kind, event.file ?? event.cmd ?? event.text, event.exit]),
+    [
+      ['prompt', 'rename the cost field', undefined],
+      ['read', 'src/prices.py', undefined],
+      ['edit', 'src/prices.py', undefined],
+      ['run', 'pytest -q', 1],
+      ['claim', 'Renamed it; one test fails.', undefined],
+      ['note', 'turn complete', undefined],
+    ],
+  );
+  const edit = out.events.find((event) => event.kind === 'edit');
+  assert.deepEqual([edit?.hunks?.[0]?.removed, edit?.hunks?.[0]?.added], [['cost = 1'], ['price = 1']]);
+  assert.equal(out.events.find((event) => event.kind === 'run')?.outputTail, '1 failed');
+});
+
+// Antigravity: one step per line; a result names no call, so it is the next call waiting.
+test('antigravity: the words inside USER_REQUEST, tool calls paired with their results in order, exit codes, replies', () => {
+  const T = Date.parse('2026-12-01T10:00:00.000Z');
+  const a = (step: number, type: string, extra: object = {}) =>
+    JSON.stringify({
+      step_index: step,
+      source: type === 'USER_INPUT' ? 'USER_EXPLICIT' : 'MODEL',
+      type,
+      status: 'DONE',
+      created_at: new Date(T + step * 1000).toISOString(),
+      ...extra,
+    });
+  const out = parseLog(
+    log(
+      a(0, 'USER_INPUT', {
+        content:
+          '<USER_REQUEST>\nadd a check on prices\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\nThe local time is noon.\n</ADDITIONAL_METADATA>',
+      }),
+      a(1, 'PLANNER_RESPONSE', {
+        thinking: 'read it first',
+        tool_calls: [
+          { name: 'read_file', args: { Path: '/repo/src/prices.py' } },
+          {
+            name: 'edit_file',
+            args: { Path: '/repo/src/prices.py', Target: 'return p\n', Replacement: 'assert p >= 0\nreturn p\n' },
+          },
+        ],
+      }),
+      a(2, 'GENERIC', { content: 'def price(p):\n    return p\n' }),
+      a(3, 'GENERIC', { content: 'Edited.' }),
+      a(4, 'PLANNER_RESPONSE', {
+        tool_calls: [
+          { name: 'run_command', args: { CommandLine: 'pytest -q', WaitMsBeforeAsync: 5000 } },
+          { name: 'write_file', args: { Path: '/repo/src/new.py', Content: 'x = 1\n', Overwrite: false } },
+        ],
+      }),
+      a(5, 'GENERIC', { exit_code: 2, content: '2 failed' }),
+      // The write failed: nothing changed.
+      a(6, 'GENERIC', { status: 'ERROR', error: 'file exists' }),
+      a(7, 'CHECKPOINT', { source: 'SYSTEM', content: 'summary so far' }),
+      a(8, 'PLANNER_RESPONSE', { content: 'Added the check; two tests fail.' }),
+    ),
+    { agent: 'antigravity', logFile: 'transcript_full.jsonl', roots: ROOTS, sessionId: 'c1', cwd: '/repo', keep: true },
+  );
+  assert.equal(out.ctx.unknown, 0);
+  assert.deepEqual(
+    out.events.map((event) => [event.kind, event.file ?? event.cmd ?? event.text, event.exit]),
+    [
+      ['prompt', 'add a check on prices', undefined],
+      ['read', 'src/prices.py', undefined],
+      ['edit', 'src/prices.py', undefined],
+      ['run', 'pytest -q', 2],
+      ['claim', 'Added the check; two tests fail.', undefined],
+      ['note', 'turn complete', undefined],
+    ],
+  );
+  assert.deepEqual(out.events.find((event) => event.kind === 'edit')?.hunks?.[0]?.added, ['assert p >= 0']);
+});
+
+test('grok and antigravity: a file written by a shell heredoc is an edit once its command succeeds', () => {
+  const T = Date.parse('2026-12-01T10:00:00.000Z');
+  const g = (s: number, update: object) =>
+    JSON.stringify({
+      timestamp: T / 1000 + s,
+      timestamp_us: (T + s * 1000) * 1000,
+      method: 'session/update',
+      params: { sessionId: 'g1', update },
+    });
+  const command = (id: string, cmd: string) =>
+    g(1, {
+      sessionUpdate: 'tool_call',
+      toolCallId: id,
+      title: 'run_terminal_command',
+      rawInput: { command: cmd },
+      _meta: { 'x.ai/tool': { name: 'run_terminal_command' } },
+    });
+  const done = (id: string, exit: number) =>
+    g(2, {
+      sessionUpdate: 'tool_call_update',
+      toolCallId: id,
+      status: 'completed',
+      rawOutput: { exit_code: exit, output_for_prompt: '' },
+    });
+  const grok = parseLog(
+    log(
+      command('ok', "cat > src/made.py <<'EOF'\nx = 1\nEOF"),
+      done('ok', 0),
+      command('bad', "cat > src/failed.py <<'EOF'\ny = 2\nEOF"),
+      done('bad', 1),
+    ),
+    { agent: 'grok', logFile: 'updates.jsonl', roots: ROOTS, sessionId: 'g1', cwd: '/repo', keep: true },
+  );
+  assert.deepEqual(
+    grok.events.filter((event) => event.kind === 'edit').map((event) => [event.file, event.hunks?.[0]?.added]),
+    [['src/made.py', ['x = 1']]],
+  );
+  const a = (step: number, type: string, extra: object) =>
+    JSON.stringify({
+      step_index: step,
+      type,
+      status: 'DONE',
+      created_at: new Date(T + step * 1000).toISOString(),
+      ...extra,
+    });
+  const ag = parseLog(
+    log(
+      a(0, 'PLANNER_RESPONSE', {
+        tool_calls: [{ name: 'run_command', args: { CommandLine: "cat > src/made.py <<'EOF'\nx = 1\nEOF" } }],
+      }),
+      a(1, 'GENERIC', { exit_code: 0, content: '' }),
+    ),
+    { agent: 'antigravity', logFile: 'transcript_full.jsonl', roots: ROOTS, sessionId: 'c1', cwd: '/repo', keep: true },
+  );
+  assert.deepEqual(
+    ag.events.filter((event) => event.kind === 'edit').map((event) => event.file),
+    ['src/made.py'],
+  );
 });
 
 test('cursor: not supported yet', () => {

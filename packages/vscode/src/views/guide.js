@@ -1472,7 +1472,7 @@ function drawStep(step, index) {
   }
   const row = node('div', undefined, 'plan-row');
   const detail = node('button', step.after ? 'Regenerate pseudocode' : 'Generate pseudocode'); detail.title = 'Preview this change as pseudocode (small request)'; detail.disabled = !!info.busy; detail.addEventListener('click', () => { flushPlan(); send('planDetail', { id: step.id }); });
-  const copy = node('button', 'Copy as prompt'); copy.title = 'Copy only this step as a prompt for Claude Code or Codex'; copy.addEventListener('click', () => { flushPlan(); send('planCopy', { only: index + 1 }); });
+  const copy = node('button', 'Copy as prompt'); copy.title = 'Copy only this step as a prompt for your agent'; copy.addEventListener('click', () => { flushPlan(); send('planCopy', { only: index + 1 }); });
   const edit = node('button', editingStep === step.id ? 'Done editing' : 'Edit'); edit.addEventListener('click', () => { editingStep = editingStep === step.id ? undefined : step.id; flushPlan(); drawPlan(); });
   row.append(detail, edit, copy);
   if (info.snippet?.step === step.id) { const source = node('details', undefined, 'step-source'); source.append(node('summary', step.newFile ? 'New file proposal' : 'Current code · L' + step.startLine + '–' + step.endLine), node('pre', info.snippet.text, 'plan-source')); source.addEventListener('mouseup', event => selectionComment(source, step, event)); source.addEventListener('keyup', event => { if (event.key === 'Shift') selectionComment(source, step, event); }); body.append(source); }
@@ -1975,7 +1975,7 @@ function render(s) {
   const agents = $('agents'); agents.replaceChildren();
   if (s.agents && s.files) {
     if (s.agents.connected) agents.append(node('span', 'Agents: connected'));
-    else { agents.append(node('span', 'Your Claude Code, Codex and Cursor agents can use this map and its pseudocode.')); const go = node('button', 'Connect agents'); go.title = 'Register the Yamori knowledge server with your own Claude Code, Codex and Cursor (asks first)'; go.addEventListener('click', () => send('connectAgents')); agents.append(go); }
+    else { agents.append(node('span', 'Your agents can use this map and its pseudocode.')); const go = node('button', 'Connect agents'); go.title = 'Register the Yamori knowledge server with your own agents (asks first)'; go.addEventListener('click', () => send('connectAgents')); agents.append(go); }
   }
   const notes = $('notes');
   notes.textContent = s.notesBusy ? 'Stop' : s.waitingForAI ? 'Set up AI' : n.done && (n.done < n.total || n.outdated) ? 'Update AI notes' : n.done ? 'AI notes ✓' : 'Write AI notes';

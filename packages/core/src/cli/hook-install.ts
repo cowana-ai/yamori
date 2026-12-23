@@ -1,11 +1,12 @@
 // biome-ignore-all lint/suspicious/noExplicitAny: agents' settings files are untyped JSON.
-// `yamori hook install <claude|codex>`: registers `yamori hook` with the agent's hooks,
+// `yamori hook install <claude|codex|grok|antigravity>`: registers `yamori hook` with the agent's hooks,
 // so Yamori works inside the agent's own loop instead of as a tool it has to choose:
 //   grep    PostToolUse on Grep and shell searches: the functions the matches are in
 //   read    PostToolUse on Read and shell reads: callers and callees of what was read
 // Claude Code: ~/.claude/settings.json. Codex: ~/.codex/hooks.json (Codex asks you to
-// trust a new hook once, in /hooks). Entries already there stay; Yamori's own are
-// replaced. --print shows the entries and changes nothing; --remove takes them out.
+// trust a new hook once, in /hooks). Grok: ~/.grok/hooks/yamori.json. Antigravity: a "yamori"
+// entry in ~/.gemini/config/hooks.json, which also hands the answer over before its next model
+// call. Entries already there stay; Yamori's own are replaced. --print shows the entries and changes nothing; --remove takes them out.
 // --history (Claude Code only) adds Yamori history's own hooks instead, PostToolUse on
 // edits and shell commands and Stop, which run `yamori hook history` (history/hook.ts);
 // they are separate entries, never added by a plain install.
@@ -13,10 +14,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
+  ANTIGRAVITY_HOOK,
   DEFAULT_EVENTS,
   HOOK_EVENTS,
   type HookAgent,
   type HookEvent,
+  hookSettings,
   settingsFile,
   withHistoryHooks,
   withHooks,
@@ -73,7 +76,7 @@ export function hookInstall(
   }
   const settings = options.history
     ? withHistoryHooks(current, `${launch.command} history`, options.remove)
-    : withHooks(current, agent, options.events ?? [...DEFAULT_EVENTS], launch.command, options.remove);
+    : hookSettings(agent, current, options.events ?? [...DEFAULT_EVENTS], launch.command, options.remove);
   const changed = JSON.stringify(settings) !== JSON.stringify(current);
   if (changed && !options.print) {
     fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -84,13 +87,18 @@ export function hookInstall(
   return { file, changed, settings, ...(launch.note ? { note: launch.note } : {}) };
 }
 
-const NAMES: Record<HookAgent, string> = { claude: 'Claude Code', codex: 'Codex' };
+const NAMES: Record<HookAgent, string> = {
+  claude: 'Claude Code',
+  codex: 'Codex',
+  grok: 'Grok',
+  antigravity: 'Antigravity',
+};
 
-// `yamori hook install <claude|codex> [--events grep,read] [--print] [--remove]`.
+// `yamori hook install <claude|codex|grok|antigravity> [--events grep,read] [--print] [--remove]`.
 export function hookInstallCommand(argv: string[]): number {
   const agent = argv[0] as HookAgent;
-  if (agent !== 'claude' && agent !== 'codex') {
-    process.stderr.write('yamori hook install: claude or codex.\n');
+  if (!(agent in NAMES)) {
+    process.stderr.write('yamori hook install: claude, codex, grok or antigravity.\n');
     return 2;
   }
   const history = argv.includes('--history');
@@ -118,7 +126,9 @@ export function hookInstallCommand(argv: string[]): number {
     });
     const what = history ? "Yamori history's hooks" : "Yamori's hooks";
     if (argv.includes('--print'))
-      process.stdout.write(`${result.file}\n${JSON.stringify(result.settings.hooks ?? {}, null, 2)}\n`);
+      process.stdout.write(
+        `${result.file}\n${JSON.stringify((agent === 'antigravity' ? result.settings[ANTIGRAVITY_HOOK] : result.settings.hooks) ?? {}, null, 2)}\n`,
+      );
     else if (!result.changed)
       process.stdout.write(
         `${NAMES[agent]} already has ${argv.includes('--remove') ? `no ${history ? 'Yamori history hooks' : 'Yamori hooks'}` : what} (${result.file}).\n`,

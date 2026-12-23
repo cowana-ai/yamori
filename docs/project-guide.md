@@ -137,6 +137,10 @@ Drag steps to reorder them, or use the up/down buttons. Edit the title, file, so
 
 **Show before → after** explains one step on demand. **Copy as agent prompt** hands the plan to your coding agent; **Export Markdown** saves a readable copy. Planning does not execute code changes. Plans are saved locally, and starting over retains recent plans in history.
 
+**Steer a change from the map.** Type what should change in **What should change** (Your System), or choose **Request a change** on a step. Yamori finds the stages it touches and previews the edit before anything is written; you can apply it, undo it, or hand it to your agent instead.
+
+**After a change lands, there is nothing to approve.** The map reads the changed stages again and writes one sentence about each behaviour change to the change log in your notes. Commits show on the timeline under the map, and [Yamori asks](yamori-asks.md#yamori-asks) tells you about the ones that change how much of the program behaves, in plain words.
+
 Draft context uses bounded outlines and relevant current pseudocode, falling back to definitions when explanations are stale. Drafting uses your selected model once by default. Explicit fast mode uses the quick model once. Validation failures preserve the previous plan and require an explicit retry; legacy auto settings now behave like main. Editing during an AI request stops that request so a late response cannot overwrite your changes.
 
 ### Canvas planning
@@ -196,7 +200,7 @@ Planning does not execute project code. If you approve implementation while the 
 
 ### One project conversation
 
-Open **Chat & plan**. The canvas is the default, with the conversation below it. The highlighted **< > Focus chat** button expands the conversation; **Back to canvas** restores the map. Replies appear as the provider generates text, without another AI request. Streaming updates do not rebuild the canvas or replace the typing field.
+Open **Plan**. The canvas is the default, with the conversation below it. The highlighted **< > Focus chat** button expands the conversation; **Back to canvas** restores the map. Replies appear as the provider generates text, without another AI request. Streaming updates do not rebuild the canvas or replace the typing field.
 
 - **Chat:** ask questions and inspect the project without changing files.
 - **Plan:** draft and discuss changes on the canvas. **New plan** clears the active plan and keeps the conversation.
@@ -206,7 +210,7 @@ After an approved plan completes, its changes leave the canvas and the conversat
 
 ### Move between Yamori and native agents
 
-Press **Continue from…** and select a local Codex or Claude Code conversation for the current project. Yamori imports its visible messages and retains the original session ID, so subsequent agent work can resume the provider's own context. Finish the current external turn before continuing here. External updates sync when you return to the Yamori view; **Sync linked conversation** requests a local refresh. **Open current conversation in agent terminal** resumes the same session outside Yamori.
+Press **Continue from…** and select a local Codex, Claude Code, Grok or Antigravity conversation for the current project (for Antigravity, its CLI's conversations: `agy` resumes those, not the editor's). Grok and Antigravity are read from their own session logs, without starting them. Yamori imports its visible messages and retains the original session ID, so subsequent agent work can resume the provider's own context. Finish the current external turn before continuing here. External updates sync when you return to the Yamori view; **Sync linked conversation** requests a local refresh. **Open current conversation in agent terminal** resumes the same session outside Yamori.
 
 Planning stays in a separate read-only native session and shares its reviewed proposals and conversation through Yamori history. Coding/chat session references are kept separately so importing a plan cannot accidentally grant write access. If a native session was deleted, coding resumes from saved project context in a fresh session.
 

@@ -29,7 +29,7 @@ async function binsMap({ reduce = true, openedBefore } = {}) {
   const job = id => (root.querySelector('.bn-binlist')?.children || []).find(node => node.dataset.bin === 'job:' + id);
   const chip = (part, stage) => all(job(part) || { children: [] }, 'bn-chip').find(node => node.dataset.stage === stage);
   const bin = key => (root.querySelector('.bn-binlist')?.children || []).find(node => node.dataset.bin === key);
-  const click = action => root.querySelector('.st-bins').dispatch('click', { target: root.querySelector('.st-bins').querySelectorAll('button').find(node => node.dataset.bins === action) });
+  const click = (action, match = () => true) => root.querySelector('.st-bins').dispatch('click', { target: root.querySelector('.st-bins').querySelectorAll('button').find(node => node.dataset.bins === action && match(node)) });
   // Into a part on the map (its focus): enter is async.
   const enter = async target => { root.querySelector('.st-bins').dispatch('click', { target }); await sleep(20); };
   return { root, view, posts, job, chip, bin, click, enter, done: () => { delete global.requestAnimationFrame; delete global.matchMedia; } };
@@ -238,7 +238,7 @@ test('in a part on the map (its focus): the panel is its rules, then every chang
     assert.ok(ctx.posts.some(post => post.type === 'agentView/rules'));
     ctx.view.receive({ type: 'map/rules', req: 0, view: { ok: true, trusted: true, confirmed: false, claude: 'add', rules: [], parts: { billing: { name: 'Billing', folder: 'src/billing/', dirs: ['src/billing/'] } } } });
     assert.deepEqual(card.querySelectorAll('.bn-tl-sub').map(text), ['Rules for agents here', 'Whole repo, applies here too', 'Changes to Billing']);
-    assert.match(text(card), /No rules for Billing yet\.Add a rule for Billing, in your own wordsWhole repo, applies here tooNo rules for the whole repo yet\./);
+    assert.match(text(card), /Rules·None yetAdd ruleWhole repo, applies here tooNo rules for Billing yet\.No rules for the whole repo yet\./);
     assert.match(text(ctx.root.querySelector('.bn-tl-cap')), /^LEDGERLY › BILLING · NOW$/);
     assert.deepEqual(all(river, 'bn-tl-commit').map(node => node.className.includes(' out')), [true, false, false, true, false], 'the emails commit and the README tick dim');
     assert.ok(all(river, 'bn-tl-trail').find(node => node.dataset.session === 'x6').className.includes('out'), 'its session dims');
@@ -568,4 +568,156 @@ test('U1: dragged back, a banner says it is the past and steps a later commit ad
     ctx.root.querySelector('.bn-tl-river').querySelector('.bn-tl-nowbtn').dispatch('click');
     assert.equal(snap(), now);
   } finally { ctx.done(); }
+});
+
+test('the beams follow the map: panning (or zooming) moves the line from the selected change to the step it changed', async () => {
+  const ctx = await binsMap();
+  try {
+    ctx.view.receive({ type: 'map/timeline', req: 0, ...page() });
+    ctx.view.receive({ type: 'map/timelineCards', req: 0, ...cards() });
+    const head = ctx.root.querySelector('.bn-tl-head');
+    // The selected node and the lit chip have a place on screen; the chip moves with the map.
+    // (The fake DOM has no compound selectors: the plot answers the beams' one.)
+    let shift = 0;
+    const plot = ctx.root.querySelector('.bn-tl-plot'), own = plot.querySelector.bind(plot);
+    const node = { getBoundingClientRect: () => ({ left: 400, top: 600, width: 10, height: 10, right: 410, bottom: 610 }) };
+    plot.querySelector = selector => selector === '.bn-tl-commit.on .bn-tl-node' ? node : own(selector);
+    const lit = ctx.chip('billing', 'billing-plans');
+    const place = () => { lit.getBoundingClientRect = () => ({ left: 100 + shift, top: 200, width: 60, height: 20, right: 160 + shift, bottom: 220 }); };
+    head.dispatch('keydown', { key: 'ArrowLeft' });
+    head.dispatch('keydown', { key: 'ArrowLeft' });
+    assert.ok(lit.className.includes('bn-tl-lit'));
+    place();
+    ctx.view.receive({ type: 'map/timelineCards', req: 0, ...cards() });
+    const end = () => /([\d.]+) ([\d.]+)$/.exec(ctx.root.querySelector('.bn-tl-beam')?.getAttribute('d') || '')?.slice(1).map(Number);
+    // The beams are drawn a frame or two later (rAF stubbed with a timer, ~15.6 ms a tick on
+    // Windows): wait for them, a bounded while.
+    const settle = async want => { for (let tries = 0; tries < 50 && String(end()) !== want; tries++) await sleep(10); };
+    await settle('130,222');
+    assert.deepEqual(end(), [130, 222], 'the beam ends under the lit chip');
+    // A trackpad pan: the map moves, the chip with it, and the beam follows on the next frame.
+    shift = 240;
+    place();
+    ctx.root.querySelector('.st-canvas2').dispatch('wheel', { deltaX: -240, deltaY: 0 });
+    await settle('370,222');
+    assert.deepEqual(end(), [370, 222], 'the beam follows the chip');
+  } finally { ctx.done(); }
+});
+
+test('in a part, stage or step: Past sessions here (N), folded; it lists the agent sessions that edited or read it, newest first, and a row opens that session', async () => {
+  const ctx = await binsMap();
+  try {
+    ctx.view.receive({ type: 'map/timeline', req: 0, ...page() });
+    ctx.view.receive({ type: 'map/timelineCards', req: 0, ...cards() });
+    await ctx.enter(ctx.job('billing'));
+    const card = ctx.root.querySelector('.bn-tl-card');
+    const asked = () => ctx.posts.filter(post => post.type === 'map/pastSessions');
+    assert.deepEqual(asked().map(post => [post.part, post.stage]), [['billing', undefined]], 'asked once for the part');
+    const past = () => card.querySelector('.bn-tl-past');
+    assert.equal(text(past().querySelector('summary')), 'Past sessions here (…)');
+    assert.equal(past().open, false, 'folded');
+    const req = asked()[0].req;
+    ctx.view.receive({ type: 'map/pastSessions', req, part: 'billing', sessions: [
+      { sessionId: 'c3', agent: 'claude', title: 'Add a yearly plan', ts: at(2, 2, 50), request: 'Add a yearly plan for Pro and Team, 20% off monthly.', files: ['src/plans.ts'], steps: [], failed: [{ cmd: 'npm test', exit: 1 }], problems: [], edits: 2, reads: 1 },
+      { sessionId: 'x5', agent: 'codex', title: 'Prorate refunds', ts: at(3, 15, 36), request: '', files: [], steps: [], failed: [], problems: ['It said tests pass; the last run failed.'], edits: 0, reads: 3 },
+    ] });
+    assert.equal(text(past().querySelector('summary')), 'Past sessions here (2)');
+    // A reply to an older ask changes nothing.
+    ctx.view.receive({ type: 'map/pastSessions', req: req - 1, part: 'billing', sessions: [] });
+    assert.equal(text(past().querySelector('summary')), 'Past sessions here (2)');
+    past().open = true;
+    past().dispatch('toggle');
+    const rows = past().querySelectorAll('.bn-tl-pastrow');
+    assert.equal(rows.length, 2);
+    assert.match(text(rows[0]), /^\d+ Dec(Claude Code): “Add a yearly plan for Pro and Team, 20% off monthly\.” · 1 file edited · 1 command failed$/);
+    assert.match(text(rows[1]), /Codex: “Prorate refunds” · only read here · 1 problem$/);
+    // The same place again asks nothing; the row opens the session beside the map.
+    ctx.view.receive({ type: 'map/timelineCards', req: 0, ...cards() });
+    assert.equal(asked().length, 1);
+    ctx.root.querySelector('.st-bins').dispatch('click', { target: past().querySelectorAll('.bn-tl-pastrow')[0] });
+    assert.deepEqual(ctx.posts.filter(post => post.type === 'agentView/versions').map(post => post.sessionId), ['c3']);
+    assert.ok(ctx.root.querySelector('.bn-av-versions'), 'the session panel');
+  } finally { ctx.done(); }
+});
+
+test('the timeline strip uses the cool obsidian tones (no hue-less oklch mixes); Paper and high contrast keep their own', () => {
+  const { TIMELINE_STYLE } = require('../src/views/timeline-view');
+  const rule = selector => {
+    const at = TIMELINE_STYLE.indexOf(selector + ' {');
+    assert.ok(at >= 0, selector + ' has a rule');
+    return TIMELINE_STYLE.slice(at, TIMELINE_STYLE.indexOf('}', at) + 1);
+  };
+  const tones = rule('.st-bins');
+  for (const [name, value] of [['--tl-bg', 'var(--bn-page)'], ['--tl-side', 'var(--bn-chrome)'], ['--tl-grid', 'var(--bn-hair)'], ['--tl-grid-week', 'var(--bn-border)']])
+    assert.ok(tones.includes(`${name}: ${value};`), `${name} is ${value}`);
+  assert.doesNotMatch(tones, /in oklch/, 'its own mixes in sRGB, which keeps the hue');
+  assert.match(rule('.st-bins .bn-tl-river'), /background: var\(--tl-bg, /, 'the river');
+  assert.match(rule('.st-bins .bn-tl-river'), /border-top: 1px solid var\(--bn-hair\)/);
+  assert.match(rule('.st-bins .bn-tl-plot::before'), /background: var\(--tl-side, [^;]*\); border-right: 1px solid var\(--bn-hair\)/, 'the label column');
+  assert.match(rule('.st-bins .bn-tl-grid'), /stroke: var\(--tl-grid, /, 'day lines');
+  assert.match(rule('.st-bins .bn-tl-grid.week'), /stroke: var\(--tl-grid-week, /, 'week lines');
+  const reset = rule('body[data-palette="paper"] .st-bins, body.vscode-high-contrast .st-bins, body.vscode-high-contrast-light .st-bins');
+  for (const name of ['--tl-bg', '--tl-side', '--tl-grid', '--tl-grid-week', '--tl-now', '--tl-hover'])
+    assert.ok(reset.includes(`${name}: initial;`), `Paper and high contrast fall back from ${name}`);
+});
+
+test('worktrees: a lane each, an agent\'s session in the lane of the worktree it worked in, and a stream from where it was cut', async () => {
+  const map = await binsMap();
+  try {
+    map.view.receive({ type: 'map/timeline', req: 0, ...page() });
+    map.view.receive({ type: 'map/timelineCards', req: 0, ...cards() });
+    const lanes = () => all(map.root, 'bn-tl-lanelabel').filter(node => node.dataset.lane).map(node => node.dataset.lane);
+    assert.deepEqual(lanes(), ['people', 'claude', 'codex']);
+    const worktree = (name, sessions, over = {}) => ({ name, forkedAt: name === 'yearly' ? at(4, 9) : at(40, 9), branch: 'feat/' + name, files: [], changed: 1, commits: 1, uncommitted: 0, stages: [], lastAt: NOW, sessions: sessions.map(([id, agent]) => ({ id, agent })), ...over });
+    const say = message => map.view.receive({ type: 'map/worktrees', tag: String(message.worktrees.length), total: 2, overlaps: [], ...message, req: map.posts.filter(post => post.type === 'map/worktrees').at(-1).req });
+    const plan = { steps: [{ text: 'Read the plans', status: 'done', at: at(3, 9) }, { text: 'Add the plan', status: 'now' }, ...['Price it', 'Test it', 'Write it up', 'Ship it'].map(text_ => ({ text: text_, status: 'left' }))] };
+    say({ worktrees: [worktree('refunds', [['x5', 'codex']], { stages: [{ part: 'seats', stage: 'seats-s' }] }), worktree('yearly', [['c3', 'claude']], { plan })], merges: [{ worktrees: ['refunds', 'yearly'], clean: false, files: ['seats.py'] }, { worktrees: ['refunds', 'gone'], clean: false, files: ['x'] }] });
+    await sleep(5);
+    assert.deepEqual(lanes(), ['people', 'codex', 'wt:refunds', 'wt:yearly'], 'Claude Code worked only in yearly');
+    const y = lane => 94 + lanes().indexOf(lane) * 30;
+    const trail = id => all(map.root, 'bn-tl-trail').find(node => node.dataset.session === id);
+    assert.equal(Number(all(trail('x5'), 'bn-tl-glow')[0].attributes.y), y('wt:refunds') - 3);
+    assert.equal(all(trail('x5'), 'bn-tl-fork').length, 0, 'in its own lane there is no fork to draw');
+    const label = all(map.root, 'bn-tl-wtlabel').find(node => node.dataset.name === 'yearly');
+    await map.enter(label);
+    assert.equal(map.posts.filter(post => post.type === 'map/worktreeReview').at(-1).name, 'yearly', 'its label picks it');
+    assert.equal(map.posts.filter(post => post.type === 'map/worktreeChanges').at(-1).name, 'yearly');
+    // Each is a stream: it leaves the line of changes at the commit it was cut from; one cut before
+    // the days in view comes in from the left. The picked one stands out, the other steps back.
+    const stream = name => all(map.root, 'bn-tl-stream').find(node => node.dataset.worktree === name);
+    assert.match(stream('yearly').attributes.d, /^M[\d.]+ 52 C/, 'off the line of changes');
+    assert.match(stream('refunds').attributes.d, /^M\d+ \d+ H[\d.]+$/, 'cut before these days');
+    assert.deepEqual([stream('yearly').classList.contains('on'), stream('refunds').classList.contains('out')], [true, true]);
+    assert.equal(all(map.root, 'bn-tl-wtlabel').find(node => node.dataset.name === 'yearly').attributes['aria-pressed'], 'true');
+    // Its agent's task list on the stream: a dot where a step was done, a ring at now, hollow dots for what is left.
+    const dots = name => all(all(map.root, 'bn-tl-plan').find(node => node.dataset.worktree === name) || map.root, 'bn-tl-plandot').map(node => node.classList.contains('done') ? 'done' : node.classList.contains('now') ? 'now' : 'left');
+    assert.deepEqual(dots('yearly'), ['done', 'now', 'left', 'left', 'left'], 'three of the four left');
+    assert.match(text(all(map.root, 'bn-tl-plan')[0]), /yearly: 1 of 6 steps done · now: Add the plan/);
+    assert.equal(all(map.root, 'bn-tl-plan').length, 1, 'refunds keeps no list');
+    // Two that git cannot merge are tied, and the tie stays while one of the two is picked.
+    assert.match(text(all(map.root, 'bn-tl-knot')[0]), /refunds and yearly don’t merge: git cannot combine their changes to seats\.py/);
+    assert.equal(all(map.root, 'bn-tl-knot')[0].classList.contains('out'), false);
+    // The same label again: back to the project as it is now.
+    await map.enter(all(map.root, 'bn-tl-wtlabel').find(node => node.dataset.name === 'yearly'));
+    assert.equal(stream('yearly').classList.contains('on'), false);
+    // A part in focus: the worktree that changes it keeps its lane, the other dims.
+    const out = lane => all(map.root, 'bn-tl-lanelabel').find(node => node.dataset.lane === lane).classList.contains('out');
+    await map.enter(map.job('seats'));
+    assert.deepEqual([out('wt:refunds'), out('wt:yearly')], [false, true]);
+    // More than four: the most recent, in the listed order; the picked one always has its lane.
+    map.click('worktreeMenu');
+    const recent = [5, 1, 9, 2, 3, 4].map((hours, n) => worktree('w' + n, [], { lastAt: NOW - hours * 3_600_000 }));
+    say({ worktrees: recent, tag: 'six' });
+    await sleep(5);
+    assert.deepEqual(lanes().filter(lane => lane.startsWith('wt:')), ['wt:w1', 'wt:w3', 'wt:w4', 'wt:w5']);
+    map.click('worktreeOnly', node => node.dataset.name === 'w2');
+    await sleep(5);
+    assert.deepEqual(lanes().filter(lane => lane.startsWith('wt:')), ['wt:w1', 'wt:w2', 'wt:w3', 'wt:w4']);
+    // One left: the lanes are the agents' again.
+    map.click('worktreeMenu');
+    say({ worktrees: [worktree('yearly', [['c3', 'claude']])] });
+    await sleep(5);
+    assert.deepEqual(lanes(), ['people', 'claude', 'codex']);
+    assert.equal(all(map.root, 'bn-tl-stream').length, 0);
+  } finally { map.done(); }
 });

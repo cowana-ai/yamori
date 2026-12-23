@@ -3,7 +3,7 @@
 // (what the folder's agent logs say, the problems in them, Yamori history's versions), answers
 // the map's agentView/* requests, and runs the timeline (from git alone when no logs are read).
 // A host says only what it does its own way (copy, open a diff, open a terminal, type into a
-// live agent, a local agent) and where it keeps what you accepted. Everything else is here, so
+// live agent) and where it keeps what you accepted. Everything else is here, so
 // the two hosts cannot drift apart.
 import { History } from '../history/capture.ts';
 import type { StepMap } from '../history/evidence.ts';
@@ -16,8 +16,14 @@ import { AgentRules } from '../rules/files.ts';
 import { rulesRequest } from '../rules/requests.ts';
 import { Timeline, timelineRequest } from '../timeline/index.ts';
 import type { TimelinePost } from '../timeline/requests.ts';
+import { createOrca, type Orca } from './orca.ts';
+import { commitSession, hasSessions, pastSession } from './past.ts';
+import { hasCursorLogs } from './paths.ts';
 import { type Accepted, agentScreen } from './screen.ts';
-import type { AgentWatch } from './service.ts';
+import type { AgentWatch, AgentWatchEvent } from './service.ts';
+import { sessionsAt, syncStepTouches } from './step-touches.ts';
+import { MARK_END, MARK_START } from './text-index.ts';
+import { worktreeView } from './worktree-view.ts';
 
 // The stages controller's agent side (stages/controller.ts): where the answers go.
 export interface MapChannel {
@@ -30,9 +36,36 @@ export interface MapChannel {
   timelinePost?(entry: any, type: TimelinePost, payload: Record<string, unknown>): void;
   rulesPost?(entry: any, payload: any): void;
   problemAnswer?(entry: any, payload: any): void;
+  // Past sessions: a search's hits (map/sessions), reading progress (map/sessionIndex), the
+  // sessions at a place (map/pastSessions) and a commit's session (map/commitSession).
+  sessionsPost?(entry: any, type: SessionPost, payload: Record<string, unknown>): void;
+  // The map's version (the stage db's rev): the steps sessions touched follow it.
+  mapRev?(entry: any): number;
 }
+export type SessionPost =
+  | 'sessions'
+  | 'sessionIndex'
+  | 'pastSessions'
+  | 'commitSession'
+  | 'agentSessions'
+  | 'worktrees'
+  | 'worktreeReview'
+  | 'worktreeThread';
+const SESSION_TYPES = [
+  'map/sessions',
+  'map/sessionIndex',
+  'map/pastSessions',
+  'map/commitSession',
+  'map/agentSessions',
+];
+// The repo's worktrees on the map (worktree-view.ts): the list, one's review, words sent back.
+const WORKTREE_TYPES = ['map/worktrees', 'map/worktreeReview', 'map/worktreeThread'];
+const NO_RECORD = 'No record of this session on this computer.';
 
-type Watch = Pick<AgentWatch, 'sessions' | 'events' | 'sentences'> & Partial<Pick<AgentWatch, 'recheck'>>;
+type Watch = Pick<AgentWatch, 'sessions' | 'events' | 'sentences'> &
+  Partial<Pick<AgentWatch, 'recheck' | 'searchSessions' | 'indexProgress' | 'database'>> & {
+    onEvent?(listener: (event: AgentWatchEvent) => void): { dispose(): void };
+  };
 
 // Core's own by default; a host's tests swap them.
 export interface LinkDeps {
@@ -84,18 +117,15 @@ export interface LinkHost {
   terminal?(cwd: string, command: string, name: string): void;
   // The agent session the host can type into while it runs (Yamori's own terminal).
   live?: { id(entry: any): string | undefined; type(entry: any, text: string): Promise<boolean> };
+  // Orca's live agent states for the worktrees (orca.ts); by default its command on this computer.
+  orca?: Orca;
   // The agent's CLI: a path, { path }, or undefined when it is not installed.
   cli?(agent: string): Promise<string | { path?: string } | undefined>;
-  // The local agent (VS Code's background watcher): checks the latest commits against open
-  // concerns and adds kept behaviours to the map's descriptions.
-  localAgent?: {
-    running?(entry: any): boolean;
-    settle?(entry: any, concerns: Concern[], done: () => void): boolean;
-    enrich?(entry: any, done: () => void): void;
-  };
   log?(message: string): void;
   now?(): number;
   deps?: Partial<LinkDeps>;
+  // Past sessions are read in the background (yamori.agentWatch.indexHistory); default on.
+  indexHistory?: boolean;
 }
 
 const COMMIT = /^[0-9a-f]{40}$/;
@@ -135,10 +165,61 @@ export function agentLink(host: LinkHost) {
     return opened;
   };
   const problemCache = new Map();
+  const worktrees = worktreeView({
+    root,
+    trusted,
+    now,
+    sessions: () => watch?.sessions() ?? [],
+    database: () => watch?.database?.(),
+    orca: host.orca ?? createOrca(),
+  });
   let timer: ReturnType<typeof setTimeout> | undefined,
     swept = false,
     stopped = false,
     timeline: any;
+  // Reading past sessions: its progress goes to the map's settings as it moves.
+  const indexState = () => ({
+    ...(watch?.indexProgress?.() ?? { done: 0, total: 0 }),
+    enabled: !!watch && host.indexHistory !== false,
+    cursor: hasCursorLogs(),
+  });
+  // The stage the session just read worked in most (its edited files' steps on the map), so
+  // Yamori's gecko reads there.
+  const placeOfSession = (entry: any, sessionId?: string) => {
+    const db = sessionId ? watch?.database?.() : undefined;
+    const stepMap = db ? map?.stepMap?.(entry) : undefined;
+    if (!db || !stepMap || !sessionId) return undefined;
+    const count = new Map<string, { part: string; stage: string; edits: number }>();
+    try {
+      for (const row of db
+        .prepare('SELECT file, edits FROM agent_touches WHERE session_id = ? ORDER BY edits DESC LIMIT 20')
+        .all(sessionId) as { file: string; edits: number }[])
+        for (const step of stepMap.steps(row.file)) {
+          const key = `${step.part}/${step.stage}`;
+          const was = count.get(key) ?? { part: step.part, stage: step.stage, edits: 0 };
+          count.set(key, { ...was, edits: was.edits + Number(row.edits) });
+        }
+    } catch {
+      return undefined;
+    }
+    const best = [...count.values()].sort((a, b) => b.edits - a.edits)[0];
+    return best ? { part: best.part, stage: best.stage } : undefined;
+  };
+  const indexing = watch?.onEvent?.((event) => {
+    if (event.type !== 'index' || stopped || !map?.sessionsPost) return;
+    void (async () => {
+      const entry = await host.entry();
+      if (!entry) return;
+      const place = placeOfSession(entry, event.sessionId);
+      map.sessionsPost?.(entry, 'sessionIndex', {
+        req: 0,
+        ...indexState(),
+        done: event.done,
+        total: event.total,
+        ...(place ?? {}),
+      });
+    })().catch(report);
+  });
 
   // The agent view now: what the logs say, the problems, how many snapshots each session has.
   async function show() {
@@ -226,13 +307,9 @@ export function agentLink(host: LinkHost) {
       // The suggested rule's words: the map's own AI CLI (cheap model), then the panel again.
       ...model(entry),
       changed: () => post(),
-      // Behaviours you kept: the local agent's backlog (it adds them to the map's descriptions).
-      localAgent: !!host.localAgent?.running?.(entry),
-      enrich: () => host.localAgent?.enrich?.(entry, () => post()),
-      // Concerns the latest commits may have settled: the local agent checks them; with none
-      // running, the map's AI CLI does. Either way Yamori checks the cited commit and line.
+      // Concerns the latest commits may have settled: the map's AI CLI checks them, and Yamori
+      // checks the cited commit and line.
       settle: (concerns: Concern[]) => {
-        if (host.localAgent?.settle?.(entry, concerns, () => post())) return;
         if (!map?.askModel || !trusted()) return;
         const ask = (concern: Concern, commits: any) =>
           deps.settle.settleWithModel((prompt, schema) => map.askModel!(entry, prompt, schema), concern, commits);
@@ -252,9 +329,110 @@ export function agentLink(host: LinkHost) {
     return timeline;
   };
 
+  // Past sessions (agentwatch/text-index.ts, step-touches.ts, past.ts): read from the agent
+  // tables, nothing sent anywhere.
+  async function sessionsRequest(type: string, value: any, entry: any) {
+    const reply = (kind: SessionPost, payload: Record<string, unknown>) =>
+      map?.sessionsPost?.(entry, kind, { req: Number(value.req) || 0, ...payload });
+    if (type === 'map/sessionIndex') return reply('sessionIndex', indexState());
+    // One agent's sessions in this folder, newest first (its card in the map).
+    if (type === 'map/agentSessions') {
+      const agent = String(value.agent ?? '');
+      const all = (watch?.sessions() ?? [])
+        .filter((session) => session.agent === agent)
+        .sort((a, b) => b.lastEventAt - a.lastEventAt);
+      const sessions = all.slice(0, 8).map(({ id, title, startedAt, lastEventAt, state, edits }) => ({
+        id,
+        title,
+        startedAt,
+        lastEventAt,
+        state,
+        edits,
+      }));
+      return reply('agentSessions', { agent, total: all.length, sessions, reading: !!watch });
+    }
+    if (type === 'map/sessions') {
+      const q = String(value.q ?? '').slice(0, 200);
+      const hits = q.trim().length >= 3 ? (watch?.searchSessions?.(q, { limit: 20 }) ?? []) : [];
+      return reply('sessions', { q, hits, marks: [MARK_START, MARK_END] });
+    }
+    const db = watch?.database?.();
+    if (type === 'map/pastSessions') {
+      const part = String(value.part ?? '');
+      const place = {
+        part,
+        ...(value.stage ? { stage: String(value.stage) } : {}),
+        ...(value.step !== undefined && value.step !== null && value.step !== '' ? { step: String(value.step) } : {}),
+      };
+      if (!db || !part || !hasSessions(db)) return reply('pastSessions', { ...place, sessions: [] });
+      const stepMap = map?.stepMap?.(entry);
+      if (stepMap) syncStepTouches(db, stepMap, Number(map?.mapRev?.(entry)) || 0);
+      const sessions = sessionsAt(db, place, { limit: 20 }).flatMap((touch) => {
+        const one = pastSession(db, touch.sessionId, { events: events(touch.sessionId) });
+        return one ? [{ ...one, edits: touch.edits, reads: touch.reads, ts: touch.lastTs || one.ts }] : [];
+      });
+      return reply('pastSessions', { ...place, sessions });
+    }
+    if (type === 'map/commitSession') {
+      const sha = String(value.sha ?? '');
+      const found = await commitSession(root, sha, timelineOf(entry).sessions(), { snapshots: store() }).catch(
+        () => undefined,
+      );
+      return reply('commitSession', { sha, session: found ?? null });
+    }
+  }
+
+  // One session from what its log said (agentwatch/past.ts): what it was asked, the files and
+  // map steps it edited, the commands that failed, the problems in it. No diffs: those need
+  // Yamori history's snapshots.
+  function pastView(entry: any, sessionId: string) {
+    const db = watch?.database?.();
+    if (!db || !hasSessions(db)) return undefined;
+    const stepMap = map?.stepMap?.(entry);
+    try {
+      if (stepMap) syncStepTouches(db, stepMap, Number(map?.mapRev?.(entry)) || 0);
+    } catch (error) {
+      report(error);
+    }
+    const one = pastSession(db, sessionId, { events: events(sessionId) });
+    if (!one) return undefined;
+    // A step by its place on the map and what it does (its function when it says nothing).
+    const steps = new Map<string, string>();
+    for (const file of stepMap?.files?.() ?? [])
+      for (const step of stepMap?.steps(file) ?? [])
+        steps.set(
+          step.id,
+          `${stepMap?.partName(step.part)} › ${stepMap?.stageName(step.part, step.stage)} · ${step.what || step.symbol}`,
+        );
+    return {
+      ...one,
+      steps: one.steps.slice(0, 12).map((id) => ({ id, label: steps.get(id) ?? id })),
+      failed: one.failed.slice(-8),
+      edits: one.edits.slice(0, 20),
+      more: { files: Math.max(0, one.edits.length - 20), failed: Math.max(0, one.failed.length - 8) },
+    };
+  }
+
   // The map's requests, each answered once.
   async function request(value: any, given?: unknown) {
     const type = typeof value?.type === 'string' ? value.type : '';
+    if (SESSION_TYPES.includes(type)) {
+      const entry: any = given ?? (await host.entry());
+      if (entry) await sessionsRequest(type, value, entry).catch(report);
+      return;
+    }
+    if (WORKTREE_TYPES.includes(type)) {
+      const entry = given ?? (await host.entry());
+      if (!entry) return;
+      const stepMap = map?.stepMap?.(entry);
+      await worktrees
+        .request(value, {
+          ...(stepMap ? { map: stepMap } : {}),
+          post: (kind, payload) => map?.sessionsPost?.(entry, kind, payload),
+        })
+        .catch(report);
+      return;
+    }
     if (!type.startsWith('agentView/')) return;
     const entry: any = given ?? (await host.entry());
     if (!entry) return;
@@ -337,6 +515,25 @@ export function agentLink(host: LinkHost) {
       post();
       return;
     }
+    // A session's versions: Yamori history's snapshots; a session it has none of (an older one,
+    // or history not kept) is shown from what its log said instead (pastView).
+    if (type === 'agentView/versions' && watch && typeof value.sessionId === 'string') {
+      const answer: any = history
+        ? await deps
+            .historyRequest(value, historyHost(entry))
+            .catch((error) => ({ sessionId: value.sessionId, error: error.message }))
+        : undefined;
+      if (answer && !answer.error) {
+        map?.agentVersions?.(entry, answer);
+        return;
+      }
+      const past = pastView(entry, value.sessionId);
+      map?.agentVersions?.(
+        entry,
+        past ? { sessionId: value.sessionId, past } : (answer ?? { sessionId: value.sessionId, error: NO_RECORD }),
+      );
+      return;
+    }
     if (!watch || !history) return;
     const answer = await deps
       .historyRequest(value, historyHost(entry))
@@ -363,6 +560,7 @@ export function agentLink(host: LinkHost) {
     stop(clear = true) {
       clearTimeout(timer);
       stopped = true;
+      indexing?.dispose();
       if (clear)
         void (async () => {
           const entry = await host.entry();

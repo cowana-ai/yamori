@@ -121,9 +121,10 @@ export const TOOLING_FILES =
 // Hosts of model APIs: a file that names one talks to a model.
 export const AI_HOSTS =
   /(openrouter\.ai|api\.openai\.com|api\.anthropic\.com|api\.x\.ai|generativelanguage\.googleapis\.com|aiplatform\.googleapis\.com|api\.mistral\.ai|api\.groq\.com|api\.together\.(xyz|ai)|api\.deepseek\.com|api\.perplexity\.ai|api\.cohere\.(ai|com)|api\.fireworks\.ai|api\.replicate\.com|bedrock-runtime|openai\.azure\.com|(localhost|127\.0\.0\.1):11434)/i;
-// Model SDKs a file imports or builds a client with.
+// Model SDKs a file imports or builds a client with. Case matters: a model name such as
+// "openai/gpt-5.2" or "anthropic/claude" in a string is not the SDK.
 export const AI_SDKS =
-  /\b(OpenAI|AsyncOpenAI|AzureOpenAI|Anthropic|AsyncAnthropic|AnthropicVertex|GoogleGenerativeAI|GoogleGenAI|genai\.Client|Groq|AsyncGroq|Mistral|MistralClient|CohereClient|ChatOpenAI|ChatAnthropic|ChatGoogleGenerativeAI|ChatOllama|litellm|ollama\.chat|ollama\.generate|Replicate|InferenceClient)\b|from ["']openai["']|from ["']@anthropic-ai\/sdk["']|^\s*(import|from)\s+(openai|anthropic|google\.genai|google\.generativeai|litellm|ollama|groq|mistralai|cohere)\b/im;
+  /\b(OpenAI|AsyncOpenAI|AzureOpenAI|Anthropic|AsyncAnthropic|AnthropicVertex|GoogleGenerativeAI|GoogleGenAI|genai\.Client|Groq|AsyncGroq|Mistral|MistralClient|CohereClient|ChatOpenAI|ChatAnthropic|ChatGoogleGenerativeAI|ChatOllama|litellm|ollama\.chat|ollama\.generate|Replicate|InferenceClient)\b|from ["']openai["']|from ["']@anthropic-ai\/sdk["']|^\s*(import|from)\s+(openai|anthropic|google\.genai|google\.generativeai|litellm|ollama|groq|mistralai|cohere)\b/m;
 // Calls that ask a model directly through an SDK.
 export const AI_METHODS =
   /\.(chat\.completions|completions|responses|messages|images|embeddings|audio\.(speech|transcriptions))\.(create|generate|edit|stream|parse|variations)\s*\(|\.generate_?content(_async)?\s*\(|\.generateContent(Stream)?\s*\(|\bgenerate_?images?\s*\(|\blitellm\.a?completion\s*\(|\.(ainvoke|invoke)\s*\(\s*(\[|messages|prompt)/;
@@ -136,3 +137,43 @@ const PROGRAM_END = /[-_.](?:server|code|cli|sdk|api|client|proxy|cpp|py|js|ts|a
 export const isModelName = (value: string) => MODEL_NAME.test(value) && !PROGRAM_END.test(value);
 // Model output that is a picture, not text.
 export const IMAGE_MODEL = /image|dall-e|imagen|flux|diffusion|sdxl/i;
+
+// ---- ML models: classes and library models, without naming any project -----------------
+// Base classes that make a class a model, as full names once import aliases are resolved
+// (nn.Module with `from torch import nn` is torch.nn.Module; with flax.linen it is Flax).
+export const ML_BASES: { base: RegExp; framework: string }[] = [
+  { base: /^torch\.nn(\.modules\.module)?\.Module$/, framework: 'PyTorch' },
+  { base: /^(pytorch_)?lightning(\.pytorch)?(\.core(\.module)?)?\.LightningModule$/, framework: 'PyTorch Lightning' },
+  { base: /^(tensorflow\.|tf\.)?keras(\.models|\.layers)?\.(Model|Layer)$/, framework: 'Keras' },
+  { base: /^flax\.linen\.Module$/, framework: 'Flax' },
+  { base: /^equinox\.Module$/, framework: 'Equinox' },
+  { base: /^transformers(\.[\w.]+)?\.PreTrainedModel$/, framework: 'Hugging Face' },
+];
+// Models a library builds: the module the name comes from, the name, and how it is made
+// (new X(…), or X.from_pretrained(…) / X.create(…)).
+export const ML_LIBS: { module: RegExp; name: RegExp; framework: string; via?: 'from_pretrained' | 'create' }[] = [
+  { module: /^sklearn(\.|$)/, name: /(Classifier|Regressor|Regression|SVC|SVR|NB|KMeans|MeanShift|DBSCAN|Forest|Pipeline|Clustering|Mixture|Ridge|Lasso|ElasticNet|Perceptron|Estimator|Detector)$/, framework: 'scikit-learn' },
+  { module: /^xgboost$/, name: /^XGB\w+$/, framework: 'XGBoost' },
+  { module: /^lightgbm$/, name: /^LGBM\w+$/, framework: 'LightGBM' },
+  { module: /^catboost$/, name: /^CatBoost\w+$/, framework: 'CatBoost' },
+  { module: /^statsmodels(\.|$)/, name: /^(OLS|WLS|GLM|Logit|Probit|ARIMA|SARIMAX|ExponentialSmoothing|MixedLM)$/, framework: 'statsmodels' },
+  { module: /^transformers$/, name: /^(Auto\w*|\w+For\w+|\w+LMHeadModel|\w+Model)$/, framework: 'Hugging Face', via: 'from_pretrained' },
+  { module: /^transformers$/, name: /^pipeline$/, framework: 'Hugging Face' },
+  { module: /^sentence_transformers$/, name: /^(SentenceTransformer|CrossEncoder)$/, framework: 'Sentence Transformers' },
+  { module: /^onnxruntime(-node|-web)?$/, name: /^InferenceSession$/, framework: 'ONNX Runtime' },
+  { module: /^(tensorflow\.)?keras(\.models)?$/, name: /^(Sequential|Model)$/, framework: 'Keras' },
+  { module: /^@(xenova|huggingface)\/transformers$/, name: /^(pipeline|Auto\w+)$/, framework: 'Transformers.js' },
+  { module: /^@tensorflow\/tfjs(-node)?$/, name: /^(sequential|loadLayersModel|loadGraphModel)$/, framework: 'TensorFlow.js' },
+];
+// Imports that make a file worth reading for models.
+export const ML_HINT = /\b(torch|sklearn|keras|tensorflow|flax|equinox|xgboost|lightgbm|catboost|statsmodels|transformers|sentence_transformers|onnxruntime|joblib|lightning)\b|@tensorflow\/tfjs|@(xenova|huggingface)\/transformers/;
+// Saving and loading weights. A pickle counts only with a model-like file or name.
+export const WEIGHT_READ = /\btorch\.load\s*\(|\.load_state_dict\s*\(|\bjoblib\.load\s*\(|\bpickle\.load\s*\(|\bload_model\s*\(|\.from_pretrained\s*\(|\bInferenceSession(\.create)?\s*\(|\bsafetensors\b.*\bload|\bload_file\s*\(|\.load_weights\s*\(/;
+export const WEIGHT_WRITE = /\btorch\.save\s*\(|\bjoblib\.dump\s*\(|\bpickle\.dump\s*\(|\.save_pretrained\s*\(|\.save_model\s*\(|\.save_weights\s*\(|\bsave_file\s*\(/;
+export const WEIGHT_FILE = /\.(pt|pth|ckpt|bin|safetensors|onnx|h5|keras|pkl|pickle|joblib|model|gguf)\b|model|weights|ckpt|checkpoint/i;
+// Training: a backward pass and an optimizer step together, or a library's fit/train.
+export const TRAIN_BACKWARD = /\.backward\s*\(/;
+export const TRAIN_STEP = /\.step\s*\(/;
+export const TRAIN_CALL = /\.fit\s*\(|\b(xgb|xgboost|lgb|lightgbm)\.train\s*\(|\btrainer\.train\s*\(|\.train_on_batch\s*\(/i;
+// Asking a model for an answer.
+export const PREDICT_CALL = /\.(predict|predict_proba|predict_log_proba|decision_function|generate|forward|encode|run|transform)\s*\(/;

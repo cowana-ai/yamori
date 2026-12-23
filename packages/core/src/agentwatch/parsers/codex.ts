@@ -7,7 +7,8 @@ import type { FilePatch, LogParser, ParseContext, ParsedRecord } from '../types.
 import { hunkFromContent, parseUnifiedDiff } from './diff.ts';
 import { type Header, headerOf, type Json, readRecord, str, textOf, timeOf } from './record.ts';
 
-export const CODEX_PARSER_VERSION = 1;
+// 2: logs read again so Yamori's chat-panel prompts keep only the person's question.
+export const CODEX_PARSER_VERSION = 2;
 
 // Top-level records and event_msg payloads that carry nothing Agent Watch uses.
 const SKIPPED_TYPES = new Set(['response_item', 'token_usage_record', 'world_state', 'compacted', 'retained_context']);

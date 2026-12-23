@@ -9,6 +9,16 @@ const AGENT_NAMES: Record<string, string> = {
   cursor: 'Cursor',
   'cursor-vscode': 'Cursor',
   'cursor-agent': 'Cursor',
+  // Seen from real sessions: Antigravity's editor and CLI, and Grok (grok-shell-<server name>).
+  'antigravity-client': 'Antigravity',
+  antigravity: 'Antigravity',
+  grok: 'Grok',
 };
-export const agentName = (info: { name?: string } | undefined): string =>
-  AGENT_NAMES[String(info?.name || '').toLowerCase()] || (info?.name ? String(info.name).slice(0, 60) : 'an agent');
+export const agentName = (info: { name?: string } | undefined): string => {
+  const name = String(info?.name || '').toLowerCase();
+  return (
+    AGENT_NAMES[name] ||
+    (/^grok-/.test(name) ? 'Grok' : '') ||
+    (info?.name ? String(info.name).slice(0, 60) : 'an agent')
+  );
+};

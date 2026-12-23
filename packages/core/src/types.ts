@@ -34,7 +34,7 @@ export interface Yamori {
 export interface ProjectApi {
   // Tree-sitter, no AI.
   scan(opts?: { signal?: AbortSignal }): Promise<{ files: number; changed: number }>;
-  // `also`: up to two more queries answered in the same bundle, duplicates removed.
+  // `also`: up to four more queries answered in the same bundle, duplicates removed.
   find(
     query: string,
     opts?: { limit?: number; code?: boolean; also?: string[] },
@@ -162,13 +162,25 @@ export interface AiCall {
   output: 'text' | 'image';
   models: { value: string; key: string; file: string; line: number }[];
   prompts: string[];
+  // Files pasted into its message (a list of questions, a profile), as the card's Pasted in.
+  inputs?: string[];
   likely?: boolean;
   note?: string;
+}
+// A step's logic, read from the code (logic.ts): where it asks a model, the rules it decides by
+// (choices, tables, limits, checks, retries, runs at the same time), and the calls into functions
+// that do more, in the order of its lines.
+export interface StepLogic {
+  symbol: string;
+  marks: { kind: 'ai' | 'ml' | 'rule' | 'call'; text: string; ai?: boolean }[];
 }
 export interface StageWiring extends PartWiring {
   reads: string[];
   writes: string[];
   ai: AiCall[];
+  logic?: StepLogic[];
+  // How many AI calls, ML models and rules its steps' code holds, with what it calls.
+  logicCounts?: { ai: number; ml: number; rules: number; models?: string[] };
 }
 export interface WorkflowView {
   workflow: Workflow;
@@ -227,6 +239,8 @@ export interface Block {
 export interface Explanation {
   file: string;
   status: 'current' | 'outdated' | 'missing';
+  // On a missing one: how many of the project's files have pseudocode.
+  explained?: number;
   language?: string;
   tokens?: { pseudocode: number; source: number };
   blocks: Block[];

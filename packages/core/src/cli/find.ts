@@ -54,7 +54,7 @@ export function parseFindArgs(argv: string[]): FindArgs {
   if (!query) throw new Error('Give a question or a name: yamori find "where is the loss computed"');
   return {
     query: query.slice(0, 200),
-    also: also.slice(0, 2),
+    also: also.slice(0, 4),
     ...(limit ? { limit } : {}),
     brief,
     json,

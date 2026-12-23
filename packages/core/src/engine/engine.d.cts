@@ -8,6 +8,13 @@ declare const _exports: {
     cursorPrompt: typeof cursorPrompt;
     runCursor: typeof runCursor;
     cursorModels: typeof cursorModels;
+    runOneShot: typeof runOneShot;
+    runAgentTurn: typeof runAgentTurn;
+    agentTurnArgs: typeof agentTurnArgs;
+    oneShotArgs: typeof oneShotArgs;
+    oneShotModels: typeof oneShotModels;
+    grokReply: typeof grokReply;
+    antigravityReply: typeof antigravityReply;
     requestSchema: typeof requestSchema;
     hardReviewBlocks: typeof hardReviewBlocks;
     gistPrompt: typeof gistPrompt;
@@ -722,11 +729,15 @@ declare const _exports: {
         codex: string;
         claude: string;
         cursor: string;
+        grok: string;
+        antigravity: string;
     };
     BINARIES: {
         codex: string;
         claude: string;
         cursor: string;
+        grok: string;
+        antigravity: string;
     };
     SCHEMA: {
         type: string;
@@ -1021,6 +1032,47 @@ declare function cursorModels(binary: any, signal: any, run?: typeof runProcess)
     efforts: never[];
     effort: null;
 }[]>;
+interface OneShotReply {
+    text: string;
+    model?: string | undefined;
+    sessionId?: string | undefined;
+    usage?: { input: number; output: number; cacheRead: number } | undefined;
+}
+type AgentTurnMode = 'answer' | 'chat' | 'work';
+interface AgentTurnOptions {
+    cwd?: string;
+    model?: string;
+    effort?: string | null;
+    mode?: AgentTurnMode;
+    resumeId?: string;
+    signal?: AbortSignal;
+    timeout?: number;
+    onActivity?: (phase: string) => void;
+    run?: (binary: string, args: string[], input: string, options: object) => Promise<string>;
+    home?: string;
+}
+declare function agentTurnArgs(provider: string, schema: unknown, options?: { model?: string; effort?: string | null; mode?: AgentTurnMode; resumeId?: string; home?: string }): string[];
+declare function runAgentTurn(binary: string, provider: string, prompt: string, schema: unknown, options?: AgentTurnOptions): Promise<OneShotReply>;
+declare function oneShotArgs(provider: string, schema: unknown, options?: { model?: string; effort?: string | null }): string[];
+declare function grokReply(out: string): OneShotReply;
+declare function antigravityReply(out: string): OneShotReply;
+declare function runOneShot(binary: string, provider: string, prompt: string, schema: unknown, options?: {
+    cwd?: string;
+    model?: string;
+    effort?: string | null;
+    signal?: AbortSignal;
+    timeout?: number;
+    onActivity?: (phase: string) => void;
+    run?: (binary: string, args: string[], input: string, options: object) => Promise<string>;
+}): Promise<OneShotReply>;
+declare function oneShotModels(provider: string, binary: string, signal?: AbortSignal, run?: (binary: string, args: string[], input: string, options: object) => Promise<string>): Promise<{
+    id: string;
+    label: string;
+    description: string;
+    isDefault: boolean;
+    efforts: { reasoningEffort: string }[];
+    effort: string | null;
+}[]>;
 declare function streamCodex(binary: any, prompt: any, schema: any, { cwd, signal, onText, onPhase, model, effort, listModels, tools, planning, onUsage, onQuestion, execution, resumeId, onSession, onActivity, heartbeatMs, idleNoticeMs }: {
     cwd: any;
     effort?: string | undefined;
@@ -1190,13 +1242,14 @@ declare function parseFlow(raw: any, files: any): {
     caveats: any;
 };
 declare function disposePlanningSession(session: any): void;
-declare function requestStructured({ prompt, schema, provider, cliPath, model, effort, signal, onProgress: listener, onUsage, showPreview, tools, readRoot, planning, session, onQuestion, recoveryContext }: {
+declare function requestStructured({ prompt, schema, provider, cliPath, model, effort, signal, onProgress: listener, onUsage, showPreview, partial, tools, readRoot, planning, session, onQuestion, recoveryContext }: {
     cliPath: any;
     effort?: string | null | undefined;
     model?: string | undefined;
     onProgress: any;
     onQuestion: any;
     onUsage: any;
+    partial?: boolean | undefined;
     planning?: boolean | undefined;
     prompt: any;
     provider: any;

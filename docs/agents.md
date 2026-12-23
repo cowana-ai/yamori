@@ -2,17 +2,30 @@
 
 [← Yamori](../README.md) · [Getting started](getting-started.md) · [Reading](reading.md) · [Project guide](project-guide.md) · [Tests](tests.md) · [Models & speed](models.md) · [Agents](agents.md) · [MCP tools](mcp.md) · [CLI](cli.md) · [Development](development.md)
 
-Your own Claude Code, Codex and Cursor sessions can look things up in Yamori's project map and its pseudocode. When they read a file to understand it, they can also save pseudocode for it, so you see that explanation in Yamori without pressing a button.
+Your own Claude Code, Codex, Grok, Cursor and Antigravity sessions can look things up in Yamori's project map and its pseudocode. When they read a file to understand it, they can also save pseudocode for it, so you see that explanation in Yamori without pressing a button.
 
 ## Connect once
 
-Run **Yamori: Connect Claude Code, Codex & Cursor**, or press **Connect agents** in the Project guide. Yamori asks first. It registers its knowledge server with each agent and, for Claude Code and Codex, adds its hooks:
+Run **Yamori: Connect Claude Code, Codex, Grok, Cursor & Antigravity**, or press **Connect agents** in the Project guide. Yamori asks first. It registers its knowledge server with each agent that is installed and, except for Cursor, adds its hooks:
 
 - Claude Code: `claude mcp add --scope user yamori …`, and a `PostToolUse` hook (Grep, Read, Bash) in `~/.claude/settings.json`
 - Codex: `codex mcp add yamori …`, and a `PostToolUse` hook (Bash) in `~/.codex/hooks.json`; Codex asks you to trust a new hook once, in `/hooks`
+- Grok: `grok mcp add yamori …`, and a `PostToolUse` hook (its `grep`, `read_file` and shell) in its own file, `~/.grok/hooks/yamori.json`. Grok runs hooks only in folders you trust: run `/hooks-trust` once per project. Grok also reads Claude Code's hooks; Yamori answers each tool call once either way.
 - Cursor, when it is installed: a `yamori` entry in `~/.cursor/mcp.json` (no hooks)
+- Antigravity, when its editor or its CLI is installed: a `yamori` entry in `~/.gemini/config/mcp_config.json`, which both read, and a `yamori` entry in `~/.gemini/config/hooks.json`. Antigravity can't add to a tool's result, so Yamori keeps its answer after a search or read and hands it over as a system message just before the next model call (a `PreInvocation` hook). Yamori reads a search's matches from the result Antigravity sends with the tool call; when a result is missing, it runs the same search in the project's code files.
 
-The hooks save steps: after each search your agent makes, it gets the functions the matches are in, the likeliest ones whole, and after each read, who calls that code and what it calls, so it needs fewer reads (see below). Once the agent reads code a hook already sent, the rest of the session gets names only. They sit next to your own hooks and never replace them. Turn off **yamori.agentHooks** and connect again to register the server only. Your instruction files (`CLAUDE.md`, `AGENTS.md`) are not edited. Small launchers in Yamori's storage folder start the server and the hook from the installed extension, so updating Yamori never breaks them. **Yamori: Disconnect Claude Code, Codex & Cursor** removes both. If an earlier version of Yamori added other hooks or a rules block, connecting or disconnecting removes those too, and leaves everything of yours alone.
+You can also connect one agent at a time from the map: each agent on this computer has a chip in the map's bottom bar (its gecko, a dot while it works). Click it for its card, which lists its sessions in this project and what is connected. **Connect** there says which of the agent's files it changes, and changes them on a second click. It works in VS Code and in the browser map (`yamori serve`), where it does what `yamori mcp install <agent>` does.
+
+## Your agents on the map
+
+The bottom bar shows a chip for each agent that is installed, or whose sessions are on the map:
+
+- **A dot** while one of its sessions is working (its log is still growing).
+- **A hollow circle** when it is signed in but Yamori's tools aren't in its settings.
+
+Its card says whether it is signed in, lists its newest sessions in this project (a click opens one, as search does), and marks what is connected: whether Yamori reads its sessions (`yamori.agentWatch.agents` in VS Code), Yamori's tools and hooks in its own settings (read from its files, nothing run), and whether it writes Yamori's plain words in this project (**Use it for Yamori's words** makes it the Pseudocode provider). **Settings › Agents** lists them as rows (each with its CLI, whether it is signed in and connected, and Connect), and an agent whose CLI isn't installed under **Not on this computer**. Settings is a set of pages with a menu: Agents, AI writing and Rules for agents, then Yamori asks, Yamori history and your learning trail for this project.
+
+The hooks save steps: after each search your agent makes, it gets the functions the matches are in, the likeliest ones whole, and after each read, who calls that code and what it calls, so it needs fewer reads (see below). Once the agent reads code a hook already sent, the rest of the session gets names only. They sit next to your own hooks and never replace them. Turn off **yamori.agentHooks** and connect again to register the server only. Your instruction files (`CLAUDE.md`, `AGENTS.md`) are not edited. Small launchers in Yamori's storage folder start the server and the hook from the installed extension, so updating Yamori never breaks them. **Yamori: Disconnect Claude Code, Codex, Grok, Cursor & Antigravity** removes both. If an earlier version of Yamori added other hooks or a rules block, connecting or disconnecting removes those too, and leaves everything of yours alone.
 
 The server finds the project from the agent's working folder and maps it by itself if needed, so it works with VS Code closed. Files that changed since the last scan are rescanned before it answers.
 
@@ -21,16 +34,18 @@ The server finds the project from the agent's working folder and maps it by itse
 Any agent can run the server straight from npm, with no editor open:
 
 ```sh
-npx yamori mcp install claude   # or codex, cursor; --print shows what it changes
+npx yamori mcp install claude   # or codex, grok, cursor, antigravity; --print shows what it changes
 ```
 
-That registers `npx -y yamori mcp`, the seven lean tools, and for Claude Code and Codex the same hooks as above (`--no-hooks` for the server only; `yamori hook install` adds or removes just the hooks). The two registrations use the same name, `yamori`: installing one replaces the other instead of adding a second server.
+That registers `npx -y yamori mcp`, the lean tools, and for every agent but Cursor the same hooks as above (`--no-hooks` for the server only; `yamori hook install` adds or removes just the hooks). The two registrations use the same name, `yamori`: installing one replaces the other instead of adding a second server.
 
 ## What agents can ask
 
-The lean tools (`npx yamori mcp`) are `find`, `explain_file`, `list_stages`, `get_stage`, `what_changed`, `add_note` and `propose_change`. Through the extension, agents also get what needs the editor: what you have open (`get_view`), the Plan canvas (`get_plan`, `save_plan`), bringing something into view (`show_in_yamori`), and writing pseudocode (`pseudocode_guide`, `save_pseudocode`). Every tool, argument and answer budget is in [mcp.md](mcp.md).
+The lean tools (`npx yamori mcp`) are `find`, `explain_file`, `list_stages`, `get_stage`, `what_changed`, `add_note`, `propose_change` and `past_sessions`. Through the extension, agents also get what needs the editor: what you have open (`get_view`), the Plan canvas (`get_plan`, `save_plan`), bringing something into view (`show_in_yamori`), and writing pseudocode (`pseudocode_guide`, `save_pseudocode`). Every tool, argument and answer budget is in [mcp.md](mcp.md).
 
 Answers are marked as untrusted project data. The server never runs project code or reads outside the project folder. Only `propose_change` calls a model, and it is rate-limited.
+
+In a linked git worktree, the tools read the main checkout's map and past sessions, so an agent there has them too.
 
 ## Agents share what they learn
 

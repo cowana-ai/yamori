@@ -8,9 +8,16 @@ const { createAgentView, GECKO_FRAMES } = require('./agent-view');
 const { createSearchParty, SEARCH_STYLE, PARTY_FRAMES, jobTitle } = require('./search-party');
 const { createTimelineView } = require('./timeline-view');
 const { createRulesView } = require('./rules-view');
+const { createBinsAi } = require('./bins-ai');
+const { createBinsProcess } = require('./bins-process');
+const { createBinsSearch } = require('./bins-search');
+const { createBinsAsks } = require('./bins-asks');
+const { createBinsAgents } = require('./bins-agents');
+const { createBinsWorktrees } = require('./bins-worktrees');
 const { sourceTokens } = require('./source-syntax');
 const { BIN_CAPS, groupBins, binGrid, fitRect, pseudoTokens } = require('./bins-group');
 const { markdownNodes } = require('./markdown');
+const { yamlNodes, yamlSource } = require('./yaml');
 const { FRAME, frameColumns, frameLayout, framePath, routeRects, nextLevel, sizeLevel, inView } = require('./map-scene');
 // Stages inside Yamori's main panel (the project panel's Stages tab).
 // The stage graph stays on top; a stage card (and anything opened from it)
@@ -37,7 +44,6 @@ body.vscode-light:not([data-palette="slate"]) #stages-view, body[data-palette="p
 #stages-view .st-muted { color: var(--read-muted); }
 #stages-view .st-error { color: var(--read-error); font-weight: 700; margin: 8px 0; }
 #stages-view .st-notice { margin: 8px 0; padding: 7px 10px; border: 1px solid var(--read-border); background: var(--read-surface); font-size: 12px; }
-#stages-view .st-review { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 10px 0 0; padding: 7px 10px; border: 1px solid var(--read-ink); box-shadow: 2px 2px 0 var(--read-ink); background: var(--read-surface); }
 #stages-view .st-graph { display: flex; align-items: stretch; overflow-x: auto; padding: 16px 2px 12px; }
 #stages-view .st-stage { position: relative; flex: 0 0 196px; padding: 10px 12px; border: 1px solid var(--read-border); background: var(--read-surface); text-align: left; color: inherit; }
 #stages-view .st-stage:hover { background: var(--read-hover); }
@@ -365,7 +371,6 @@ body.vscode-high-contrast #stages-view .st-mapbox.selected { box-shadow: none; o
 #stages-view .st-map-change-summary { font-size: 13.5px; line-height: 1.5; margin: 2px 0; }
 #stages-view .st-map-change.full { max-width: 980px; margin: 8px auto 24px; display: grid; gap: 8px; }
 #stages-view .st-map-change.full h2 { margin: 4px 0 0; font-size: 18px; }
-#stages-view .st-map-decide { align-items: flex-start; gap: 6px; margin-top: 4px; }
 #stages-view .st-pdiff-step { margin: 8px 0; }
 #stages-view .st-pdiff-step h4 { display: flex; gap: 8px; align-items: center; margin: 6px 0 4px; font-size: 12.5px; }
 #stages-view .st-pdiff { display: grid; gap: 1px; font-size: 13.5px; line-height: 1.55; border: 1px solid var(--map-border); border-radius: 6px; padding: 8px 0; background: var(--map-card); }
@@ -649,7 +654,7 @@ function createMapClient(post) {
 function mountStages(root, post, webState) {
   if (!root) return { update() {}, shown() {}, receive() {} };
   const doc = root.ownerDocument, SVG = 'http://www.w3.org/2000/svg';
-  let state = {}, ui = { pseudo: {}, expanded: {}, review: false, activity: false, code: {}, views: {}, step: undefined, hidden: {}, heights: {}, full: undefined, blocks: {} };
+  let state = {}, ui = { pseudo: {}, expanded: {}, activity: false, code: {}, views: {}, step: undefined, hidden: {}, heights: {}, full: undefined, blocks: {} };
   const tokens = n => n >= 1000 ? (n / 1000).toFixed(n >= 10000 ? 0 : 1) + 'k' : String(n || 0);
   const money = n => n ? '$' + n.toFixed(n < 0.1 ? 4 : 2) : '—';
   const plural = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
@@ -846,7 +851,6 @@ function mountStages(root, post, webState) {
   function partNode(part, selected, dim) {
     return h('div', { class: 'st-node part' + (selected ? ' selected' : '') + (dim ? ' dim' : ''), data: { act: 'openPart', id: selected ? '' : part.id }, title: part.summary, role: 'button', tabindex: 0 },
       h('div', { class: 'st-node-head' }, h('b', {}, part.name), spacer(),
-        part.pending ? h('span', { class: 'st-badge plus', title: 'Changes waiting for your review' }, '±' + part.pending) : undefined,
         part.stale ? h('span', { class: 'st-badge stale', title: 'Code changed; Update refreshes it' }, 'changed') : undefined),
       h('div', { class: 'st-node-text' }, part.summary),
       h('div', { class: 'st-node-flow' }, part.stages.map((stage, index) => [index ? '→' : '', h('span', { style: 'border-color:' + stepColor(part.id, stage.id) }, stage.name)])),
@@ -867,7 +871,7 @@ function mountStages(root, post, webState) {
       h('h2', {}, part.name, spacer(), link('openPart', { id: '' }, 'Close')),
       h('p', {}, part.summary),
       h('div', { class: 'st-row st-legend' }, muted('Steps:'), part.stages.map((stage, index) => act('openStage', { part: part.id, id: state.card?.id === stage.id ? '' : stage.id }, (index + 1) + '. ' + stage.name,
-        { class: 'st-step' + (state.card?.id === stage.id ? ' open' : '') + (stage.stale ? ' stale' : '') + (stage.pending ? ' changed' : ''), style: 'border-left: 4px solid ' + stepColor(part.id, stage.id), title: stage.gist || '' }))),
+        { class: 'st-step' + (state.card?.id === stage.id ? ' open' : '') + (stage.stale ? ' stale' : ''), style: 'border-left: 4px solid ' + stepColor(part.id, stage.id), title: stage.gist || '' }))),
       part.usedBy.length || part.uses.length ? h('p', { class: 'st-muted' }, [...part.usedBy.map(entry => partName(entry.from) + ' ' + entry.label + ' it'), ...part.uses.map(entry => 'it ' + entry.label + ' ' + partName(entry.to))].join(' · ')) : undefined,
       part.undescribed && !part.outdated && !state.busy ? h('div', { class: 'st-upgrade' }, h('div', {}, h('b', {}, plural(part.undescribed, 'step') + ' have no description yet.'), ' ', muted('A run stopped before writing them (for example at the daily limit). This only describes them; the stages stay as they are.')),
         go('describeParts', { id: part.id }, 'Describe the missing steps', { disabled: !!state.busy })) : undefined,
@@ -1482,25 +1486,6 @@ function mountStages(root, post, webState) {
     if (steer.message) return h('p', { class: steer.phase === 'error' ? 'st-error' : 'st-notice' }, steer.message, ' ', link('steerCancel', {}, 'Close'));
     return undefined;
   }
-  function reviewBar() {
-    const queue = state.queue || [];
-    if (!queue.length) return undefined;
-    return h('div', { class: 'st-review' }, h('b', {}, plural(queue.length, 'change') + ' to review'), muted('in ' + [...new Set(queue.map(change => change.part_name))].join(', ')), spacer(),
-      go('review', {}, ui.review ? 'Hide' : 'Review'), link('markReviewed', {}, 'Mark all seen'));
-  }
-  function reviewPanel() {
-    const queue = state.queue || [];
-    if (!ui.review || !queue.length) return undefined;
-    return h('section', { class: 'st-card', 'aria-label': 'Review changes' }, h('h2', {}, 'What changed', spacer(), link('review', {}, 'Close')), queue.map(change => {
-      const asking = ui.why?.id === change.id, steps = change.detail?.steps || [];
-      return h('div', { class: 'st-section' }, h('h3', {}, change.part_name + ' › ' + change.stage_name + ' · ' + change.at.slice(0, 16).replace('T', ' ')), h('p', { class: 'st-sentence' }, change.summary),
-        h('details', { open: !!ui.expanded[change.id], data: { expand: change.id } }, h('summary', {}, 'Show what changed in detail'),
-          steps.map(step => h('div', { style: 'margin-top:8px' }, act('diff', { id: change.id, file: step.file, line: step.line || 1 }, step.file + ' · code diff', { class: 'st-chip' }),
-            step.before || step.after ? diffBlock(lineDiff(step.before || '', step.after || '')) : h('p', { class: 'st-muted' }, 'Open the code diff to see this change.')))),
-        asking ? h('div', { class: 'st-tools' }, h('textarea', { id: 'st-why', placeholder: 'Why? (optional)' }), go('saveWhy', {}, ui.why.status === 'approved' ? 'Keep it' : 'Reject it'), act('cancelWhy', {}, 'Cancel'))
-          : h('div', { class: 'st-tools' }, go('approve', { id: change.id }, 'Keep it'), act('reject', { id: change.id }, 'Reject it')));
-    }));
-  }
   function notesPanel() {
     if (!ui.notesPanel || !state.vault) return undefined;
     const v = state.vault, last = v.lastSync;
@@ -1599,7 +1584,7 @@ function mountStages(root, post, webState) {
       state.notice ? h('p', { class: 'st-notice' }, state.notice) : undefined,
       sys?.newFiles ? h('p', { class: 'st-notice' }, 'Files were added or removed since the map was made. ', link('buildSystem', {}, 'Update the map')) : undefined,
       sys ? changesBanner(sys) : undefined,
-      state.vaultMove ? h('div', { class: 'st-upgrade', role: 'status' }, h('div', {}, h('b', {}, 'Your notes folder changed.'), ' ', muted('Notes are still in ' + state.vaultMove.from + '. Move them to ' + state.vaultMove.to + '? Nothing is overwritten: a note that differs is kept side by side, and the old folder is renamed, not deleted.')),
+      state.vaultMove ? h('div', { class: 'st-upgrade', role: 'status' }, h('div', {}, h('b', {}, 'Your notes folder changed.'), ' ', muted('Notes are still in ' + state.vaultMove.from + '. Move them to ' + state.vaultMove.to + '? Moving copies the notes you wrote in; where both folders have your text, both copies are kept, and Yamori’s own notes are rewritten there. The old folder is renamed, not deleted.')),
         h('div', { class: 'st-row' }, go('moveNotes', {}, 'Move notes'), act('keepNotes', {}, 'Keep where they are'))) : undefined,
       !state.vaultMove && state.vaultSuggestion ? h('p', { class: 'st-notice' }, 'Obsidian has a vault open: ' + state.vaultSuggestion + '. Keep this project\'s notes there? ', link('useVault', {}, 'Use this vault'), ' ', link('dismissVault', {}, 'Not now')) : undefined,
       sys && !state.busy && !sys.parts.some(part => part.outdated) && sys.parts.some(part => part.undescribed) ? h('div', { class: 'st-upgrade' }, h('div', {}, h('b', {}, plural(sys.parts.reduce((sum, part) => sum + (part.undescribed || 0), 0), 'step') + ' across ' + plural(sys.parts.filter(part => part.undescribed).length, 'part') + ' have no description yet.'), ' ', muted('A run stopped before writing them. This only fills them in.')),
@@ -1607,8 +1592,8 @@ function mountStages(root, post, webState) {
       sys && !state.busy && sys.parts.some(part => part.outdated) ? h('div', { class: 'st-upgrade' }, h('div', {}, h('b', {}, plural(sys.parts.filter(part => part.outdated).length, 'part') + ' mapped the old way.'), ' ', muted('Map them again to see inner steps, decisions, AI calls and files on the diagrams. A few cents with the cheap model; unchanged functions are reused.')),
         go('upgradeParts', {}, 'Upgrade all parts', { disabled: !!state.busy })) : undefined];
     if (!sys) return [header(), h('div', { class: 'st-top st-plain' }, notices), activity(), empty()];
-    return [header(), notesPanel(), h('div', { class: 'st-top' }, sys.summary ? h('p', { class: 'st-summary' }, sys.summary) : undefined, notices, reviewBar(), state.terminalChat ? chatBar() : steerBox()),
-      activity(), reviewPanel(), systemGraph(),
+    return [header(), notesPanel(), h('div', { class: 'st-top' }, sys.summary ? h('p', { class: 'st-summary' }, sys.summary) : undefined, notices, state.terminalChat ? chatBar() : steerBox()),
+      activity(), systemGraph(),
       h('p', { class: 'st-muted st-hint' }, 'Arrows show what starts or uses what; dashed arrows are code one part uses from another.'),
       partPanel(), sharedPanel(), !state.part && !state.shared ? fileCard() : undefined, systemNotes(),
       h('p', { class: 'st-muted st-foot' }, 'Not right? ', link('rebuild', {}, 'Map the system again'), ' (one AI call for the parts, plus one per part).')];
@@ -1616,7 +1601,7 @@ function mountStages(root, post, webState) {
   // The layered map (yamori.map.layered): its own module, sharing these helpers.
   // TODO(map): remove the yamori.map.layered flag and the old view behind it (body(),
   // systemGraph, filesGraph, partPanel/partFlowView/pathView/insideView, sharedPanel,
-  // reviewBar/reviewPanel, graphView's full-screen code) once the new map has what only
+  // graphView's full-screen code) once the new map has what only
   // the old view offers today. The class diagram (insideView) is already on the new map
   // (inside-view.js), as are every workflow on one map and Expand all. Setting the flag
   // to false is the only way to reach:
@@ -1627,8 +1612,6 @@ function mountStages(root, post, webState) {
   //   - The multi-part overview, systemGraph() (spec M9, the Parts layer)
   //   - Notices: the Obsidian vault suggestion, "files were added or removed" and
   //     "Map the system again" (buildSystem)
-  //   - Review across parts: reviewBar's "Mark all seen" (markReviewed); What changed
-  //     already covers approving and rejecting one part's changes
   const layered = createLayeredView({ h, s, act, link, go, muted, spacer, plural, fileName, KIND, send, mapClient, ui, root, doc, diffBlock, lineDiff,
     getState: () => state, render: () => render(), empty: () => empty(), webState, layeredLayout,
     // The words for a class's flow: a page global in the webview, built here in Node.
@@ -1665,7 +1648,7 @@ function mountStages(root, post, webState) {
     const name = target.dataset.act, data = target.dataset;
     if (state.layered && layered.click(name, data, target, event)) return;
     switch (name) {
-      case 'activity': case 'review': ui[name] = !ui[name]; render(); return;
+      case 'activity': ui[name] = !ui[name]; render(); return;
       case 'toggleCode': ui.code[data.key] = !ui.code[data.key]; render(); return;
       case 'pseudo': ui.pseudo[data.key] = !ui.pseudo[data.key]; render(); return;
       case 'zoom': { const v = ui.views[data.key]; const canvas = target.closest('.st-canvas'); if (!v || !canvas) return; const w = canvas.clientWidth / 2, hh = canvas.clientHeight / 2, k = Math.max(0.15, Math.min(2.5, v.k * Number(data.by))); ui.views[data.key] = { ...v, k, x: w - (w - v.x) * k / v.k, y: hh - (hh - v.y) * k / v.k }; canvas.querySelector('.st-world')?.setAttribute('transform', 'translate(' + ui.views[data.key].x + ' ' + ui.views[data.key].y + ') scale(' + k + ')'); return; }
@@ -1707,10 +1690,6 @@ function mountStages(root, post, webState) {
       case 'clearHere': ui.here = undefined; render(); return;
       case 'steerPreview': send('steerPreview', { intent: state.route?.intent || value('st-intent'), targets: pickedTargets() }); return;
       case 'handToAgent': { const where = scope(); send('handToAgent', { intent: state.route?.intent || value('st-intent'), targets: where.direct ? where.targets : state.route ? pickedTargets() : where.part ? [{ part: where.part }] : [] }); ui.intentDraft = ''; ui.here = undefined; return; }
-      case 'approve': case 'reject': ui.why = { id: Number(data.id), status: name === 'approve' ? 'approved' : 'rejected' }; render(); root.querySelector('#st-why')?.focus(); return;
-      case 'cancelWhy': ui.why = undefined; render(); return;
-      case 'saveWhy': send('decide', { id: ui.why.id, status: ui.why.status, why: value('st-why') }); ui.why = undefined; return;
-      case 'diff': send('diff', { id: Number(data.id), file: data.file, line: Number(data.line) }); return;
       case 'addNote': { const text = value('st-note'); if (!text.trim()) return; send('addNote', { part: data.part, stage: data.stage, text }); ui.noteDraft = ''; return; }
       case 'addSystemNote': { const text = value('st-system-note'); if (!text.trim()) return; send('addSystemNote', { text }); ui.systemDraft = ''; return; }
       case 'steerDiff': send('steerDiff', { file: data.file }); return;
@@ -1792,7 +1771,7 @@ function mountStages(root, post, webState) {
 }
 
 // The client as a string for a webview script.
-const stagesClient = () => `const createCanvas = ${createCanvas.toString()};\nconst FRAME = ${JSON.stringify(FRAME)};\nconst frameColumns = ${frameColumns.toString()};\nconst frameLayout = ${frameLayout.toString()};\nconst framePath = ${framePath.toString()};\nconst routeRects = ${routeRects.toString()};\nconst nextLevel = ${nextLevel.toString()};\nconst sizeLevel = ${sizeLevel.toString()};\nconst inView = ${inView.toString()};\nconst gridLayout = ${gridLayout.toString()};\nconst pathOf = ${pathOf.toString()};\nconst createInsideView = ${createInsideView.toString()};\nconst createLayeredView = ${createLayeredView.toString()};\nconst BIN_CAPS = ${JSON.stringify(BIN_CAPS)};\nconst groupBins = ${groupBins.toString()};\nconst binGrid = ${binGrid.toString()};\nconst fitRect = ${fitRect.toString()};\nconst pseudoTokens = ${pseudoTokens.toString()};\nconst markdownNodes = ${markdownNodes.toString()};\nconst sourceTokens = ${sourceTokens.toString()};\nconst GECKO_FRAMES = ${JSON.stringify(GECKO_FRAMES)};\nconst PARTY_FRAMES = ${JSON.stringify(PARTY_FRAMES)};\nconst createSearchParty = ${createSearchParty.toString()};\nconst jobTitle = ${jobTitle.toString()};\nconst createAgentView = ${createAgentView.toString()};\nconst createTimelineView = ${createTimelineView.toString()};\nconst createRulesView = ${createRulesView.toString()};\nconst createBinsView = ${createBinsView.toString()};\nconst createMapClient = ${createMapClient.toString()};\nconst lineDiff = ${lineDiff.toString()};\nconst flowText = (${flowWords.toString()})();\nconst stepSearch = ${stepSearch.toString()};\nconst layeredLayout = ${layeredLayout.toString()};\nconst mountStages = ${mountStages.toString()};`;
+const stagesClient = () => `const createCanvas = ${createCanvas.toString()};\nconst FRAME = ${JSON.stringify(FRAME)};\nconst frameColumns = ${frameColumns.toString()};\nconst frameLayout = ${frameLayout.toString()};\nconst framePath = ${framePath.toString()};\nconst routeRects = ${routeRects.toString()};\nconst nextLevel = ${nextLevel.toString()};\nconst sizeLevel = ${sizeLevel.toString()};\nconst inView = ${inView.toString()};\nconst gridLayout = ${gridLayout.toString()};\nconst pathOf = ${pathOf.toString()};\nconst createInsideView = ${createInsideView.toString()};\nconst createLayeredView = ${createLayeredView.toString()};\nconst BIN_CAPS = ${JSON.stringify(BIN_CAPS)};\nconst groupBins = ${groupBins.toString()};\nconst binGrid = ${binGrid.toString()};\nconst fitRect = ${fitRect.toString()};\nconst pseudoTokens = ${pseudoTokens.toString()};\nconst markdownNodes = ${markdownNodes.toString()};\nconst yamlNodes = ${yamlNodes.toString()};\nconst yamlSource = ${yamlSource.toString()};\nconst sourceTokens = ${sourceTokens.toString()};\nconst GECKO_FRAMES = ${JSON.stringify(GECKO_FRAMES)};\nconst PARTY_FRAMES = ${JSON.stringify(PARTY_FRAMES)};\nconst createSearchParty = ${createSearchParty.toString()};\nconst jobTitle = ${jobTitle.toString()};\nconst createAgentView = ${createAgentView.toString()};\nconst createTimelineView = ${createTimelineView.toString()};\nconst createRulesView = ${createRulesView.toString()};\nconst createBinsAi = ${createBinsAi.toString()};\nconst createBinsProcess = ${createBinsProcess.toString()};\nconst createBinsSearch = ${createBinsSearch.toString()};\nconst createBinsAsks = ${createBinsAsks.toString()}\nconst createBinsAgents = ${createBinsAgents.toString()};\nconst createBinsWorktrees = ${createBinsWorktrees.toString()};\nconst createBinsView = ${createBinsView.toString()};\nconst createMapClient = ${createMapClient.toString()};\nconst lineDiff = ${lineDiff.toString()};\nconst flowText = (${flowWords.toString()})();\nconst stepSearch = ${stepSearch.toString()};\nconst layeredLayout = ${layeredLayout.toString()};\nconst mountStages = ${mountStages.toString()};`;
 
 // The Plan tab's canvas functions (guide.js), for the bins map's Plan view on a standalone
 // page; the project panel's page defines them itself.

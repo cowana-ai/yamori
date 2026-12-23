@@ -140,7 +140,8 @@ export const find = defineTool({
     'Where is X, how does Y work: before grep. Whole functions as current numbered lines, callers, key callees; complete = no re-read. Path: its outline.',
   input: z.strictObject({
     query: QUERY,
-    also: z.array(QUERY).max(2).optional(),
+    // Asked with too many: the first four count (project.find), rather than an error and another call.
+    also: z.array(QUERY).optional(),
     limit: z.number().int().min(1).max(10).optional(),
     code: z.boolean().optional(),
   }),

@@ -5,5 +5,6 @@
   "add_note": "Append a note to a stage's free notes (the founder sees it on the stage card and in Obsidian). Use for decisions and constraints you discovered, not for progress logs.",
   "describe_step": "Replace a step's plain-language description (what it does) on the founder's map; Yamori keeps it when it updates the map. Use when the founder asks or the description is wrong. Rules and decisions go in add_note.",
   "propose_change": "Costly (one model call, rate-limited). For an intent on a stage, return the files and steps to touch, with the founder's notes as constraints. Call get_stage first; call this only when the stage alone does not tell you where to edit.",
-  "done": "Tell Yamori your editing run is finished, so it summarizes the stages you changed once instead of after every file. Call once at the end of a run that edited code."
+  "done": "Tell Yamori your editing run is finished, so it summarizes the stages you changed once instead of after every file. Call once at the end of a run that edited code.",
+  "past_sessions": "Earlier agent sessions on a step (symbol or file:symbol), a file or a topic: the date, the agent, what it was asked, the files and steps it edited, the commands that failed and the problems found in it. Read from the logs already indexed on this machine; never reads a log or calls a model."
 }

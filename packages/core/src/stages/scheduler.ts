@@ -1,8 +1,12 @@
 // Debounce and coalesce saves before any stage work runs.
-// - One save: wait `delay` (~2 s) after the last save, then run once.
+// - One save: wait `delay` (0.3 s) after the last save, then run once. What runs is cheap: an
+//   edit is caught up in about 0.2 s (only what it reaches is worked out again, no AI), so the
+//   map follows a save within a second.
 // - A burst (an agent editing many files): once `burstFiles` distinct files
-//   are saved inside one window, wait until saves stop for `idle` ms, or until
-//   an agent says it is done, then run once for everything.
+//   are saved inside one window, wait until saves stop for `idle` ms (8 s), or until
+//   an agent says it is done, then run once for everything. Kept long on purpose: an agent
+//   moving a function between files saves one file, thinks, then saves the other, and the
+//   half-way state (the function gone from both) must not take its box off the map.
 // - A newer save cancels a run in progress (its signal aborts); the next run
 //   picks up all files.
 // - While `paused()` is true (rebase, merge, checkout), keep collecting and
@@ -10,7 +14,9 @@
 // autoQuiet: how long the project must be quiet before a background model update;
 // autoCallsPerHour: the most background model calls in any hour.
 // autoCallsPerDay: the default daily cap (setting aiCallsPerDay), pseudocode and map together.
-const timing = { delay: 2000, idle: 8000, burstFiles: 3, pauseRetry: 5000, autoQuiet: 45_000, autoCallsPerHour: 20, autoCallsPerDay: 150 };
+// codeQuiet: how long edits to code off the map must pause before it is read again for the
+// wiring (how parts call each other, the logic marks; no AI).
+const timing = { delay: 300, idle: 8000, burstFiles: 3, pauseRetry: 5000, autoQuiet: 45_000, autoCallsPerHour: 20, autoCallsPerDay: 150, codeQuiet: 300 };
 
 function createStageScheduler(run: any, { paused = async () => false, now = () => Date.now() }: any = {}) {
   let timer: any, files = new Set(), firstAt = 0, controller: any, disposed = false, running: any;

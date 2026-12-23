@@ -6,11 +6,11 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const storageHome = require('./helpers/storage-home');
-const { createSettings, editorPath, mirrorChoices, mirrorLocalAgent, userValue } = require('../src/adapters/settings');
+const { createSettings, editorPath, mirrorChoices, userValue } = require('../src/adapters/settings');
 const { createUi } = require('../src/adapters/ui');
 const { createVscodeHost } = require('../src/adapters/host');
 const { configuredPath } = require('yamori/internal/provider/locate');
-const { readGlobalConfig } = require('yamori/internal/config/global-config');
+const { readGlobalConfig, writeGlobalConfig } = require('yamori/internal/config/global-config');
 
 // inspect() as VS Code returns it: user (global) and workspace values kept apart.
 function fakeApi(scopes) {
@@ -87,28 +87,42 @@ test("the user's provider, model, effort and program paths are written through t
   }
 });
 
-test("the local agent's user settings reach ~/.yamori/config.json, where the browser map and agents' sessions read them", () => {
+test("the user's Obsidian vault is shared through ~/.yamori/config.json, so the browser map and agents write the same notes", () => {
   const home = storageHome(fs.mkdtempSync(path.join(os.tmpdir(), 'yamori-adapter-')));
+  const context = () => ({ subscriptions: [], globalState: { get: (_k, f) => f, update: async () => {} } });
+  const changed = (api, key) => {
+    for (const fn of api.listeners) fn({ affectsConfiguration: (name) => name === key });
+  };
   try {
-    const scopes = { enabled: { globalValue: false }, model: { workspaceValue: 'qwen3-8b' } };
+    const vault = path.join(home, 'Obsidian Vault'),
+      other = path.join(home, 'Other Vault');
+    // Set with `yamori config set` and not in VS Code: left alone at start.
+    writeGlobalConfig({ obsidianVault: other });
+    const none = fakeApi({});
+    mirrorChoices(none, context());
+    assert.equal(readGlobalConfig().obsidianVault, other, 'a vault VS Code does not set stays');
+    // Set in VS Code (the user's own value): shared at start.
+    const scopes = { 'obsidian.vaultPath': { globalValue: vault } };
     const api = fakeApi(scopes);
-    const { settleSetup } = require('yamori/internal/watch/setup');
-    settleSetup('qwen3.5-4b', 'done');
-    mirrorLocalAgent(api, true);
-    assert.deepEqual(
-      readGlobalConfig().localAgent,
-      { setup: { 'qwen3.5-4b': 'done' }, enabled: false },
-      "off in VS Code's user settings: off for them too; a workspace's model stays its own",
-    );
-    delete scopes.enabled;
-    mirrorLocalAgent(api, true);
-    assert.equal(readGlobalConfig().localAgent.enabled, false, 'at start a value is only added');
-    mirrorLocalAgent(api);
-    assert.deepEqual(
-      readGlobalConfig().localAgent,
-      { setup: { 'qwen3.5-4b': 'done' } },
-      'reset to the default: taken out, so it is on again',
-    );
+    mirrorChoices(api, context());
+    assert.equal(readGlobalConfig().obsidianVault, vault, 'shared when the extension starts');
+    // Changed, then cleared, in VS Code: each change shared.
+    scopes['obsidian.vaultPath'] = { globalValue: other };
+    changed(api, 'yamori.obsidian.vaultPath');
+    assert.equal(readGlobalConfig().obsidianVault, other);
+    delete scopes['obsidian.vaultPath'];
+    changed(api, 'yamori.obsidian.vaultPath');
+    assert.equal(readGlobalConfig().obsidianVault, undefined, 'clearing it clears the shared one');
+    // Never a workspace value or a relative path.
+    scopes['obsidian.vaultPath'] = { workspaceValue: path.join(home, 'evil') };
+    changed(api, 'yamori.obsidian.vaultPath');
+    scopes['obsidian.vaultPath'] = { globalValue: 'Notes/Vault' };
+    changed(api, 'yamori.obsidian.vaultPath');
+    assert.equal(readGlobalConfig().obsidianVault, undefined);
+    // Other settings changing write no vault.
+    writeGlobalConfig({ obsidianVault: other });
+    changed(api, 'yamori.claudePath');
+    assert.equal(readGlobalConfig().obsidianVault, other);
   } finally {
     fs.rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }

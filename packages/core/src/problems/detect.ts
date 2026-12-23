@@ -157,8 +157,9 @@ const sameCommand = (cmd: string) =>
     .trim();
 
 // Folders an agent writes as part of its own work, never the user's: Claude Code's
-// (~/.claude: plans, memory, todos) and Codex's (~/.codex), where CLAUDE_CONFIG_DIR and
-// CODEX_HOME move them, and the system's temp folders (scratch files).
+// (~/.claude: plans, memory, todos), Codex's (~/.codex), Grok's (~/.grok) and Antigravity's
+// (~/.gemini: its plans and walkthroughs), where CLAUDE_CONFIG_DIR, CODEX_HOME and GROK_HOME
+// move them, and the system's temp folders (scratch files).
 function ownFolders(home: string, env: NodeJS.ProcessEnv, tmp: string): string[] {
   const real = (dir: string) => {
     try {
@@ -170,8 +171,11 @@ function ownFolders(home: string, env: NodeJS.ProcessEnv, tmp: string): string[]
   const dirs = [
     `${home}/.claude`,
     `${home}/.codex`,
+    `${home}/.grok`,
+    `${home}/.gemini`,
     env.CLAUDE_CONFIG_DIR,
     env.CODEX_HOME,
+    env.GROK_HOME,
     tmp,
     real(tmp),
     ...(process.platform === 'win32' ? [] : ['/tmp', '/private/tmp', '/var/tmp']),

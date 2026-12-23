@@ -9,6 +9,7 @@ import { PROJECT_DIR, PROJECT_FILES } from '../shared/constants.ts';
 import { dbPath } from '../stages/db.ts';
 import { configure, type Database, sqliteDriver, writeTransaction } from '../stages/sqlite.ts';
 import type { NormalizerCursor } from './normalize.ts';
+import { backfillText, ensureTextSearch, indexEvents, removeLog } from './text-index.ts';
 import type { Agent, AgentEvent, ParseContext, Sentence, Session } from './types.ts';
 
 // Each entry moves the schema one version up. Never edit a shipped entry: add one.
@@ -92,6 +93,34 @@ export const MIGRATIONS: string[] = [
   `
   UPDATE agent_sessions SET inode = inode % 9007199254740991
     WHERE inode > 9007199254740991 OR inode < -9007199254740991;
+  `,
+  // 5: past sessions to search and to find by place. agent_text: one event's words (its FTS
+  // index is made beside it, text-index.ts ensureTextSearch, so a SQLite without FTS5 still
+  // migrates). agent_step_touches: the map steps a session edited or read.
+  `
+  CREATE TABLE IF NOT EXISTS agent_text (
+    id INTEGER PRIMARY KEY,
+    event_id TEXT NOT NULL UNIQUE,
+    session_id TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    ts INTEGER NOT NULL,
+    file TEXT,
+    text TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS agent_text_session ON agent_text (session_id);
+  CREATE TABLE IF NOT EXISTS agent_step_touches (
+    session_id TEXT NOT NULL,
+    step_id TEXT NOT NULL,
+    part TEXT NOT NULL,
+    stage TEXT NOT NULL,
+    file TEXT NOT NULL,
+    edits INTEGER NOT NULL DEFAULT 0,
+    reads INTEGER NOT NULL DEFAULT 0,
+    last_ts INTEGER NOT NULL,
+    PRIMARY KEY (session_id, step_id)
+  );
+  CREATE INDEX IF NOT EXISTS agent_step_touches_step ON agent_step_touches (step_id);
+  CREATE INDEX IF NOT EXISTS agent_step_touches_place ON agent_step_touches (part, stage);
   `,
 ];
 
@@ -190,6 +219,10 @@ export class AgentStore {
     this.db = new sqlite.DatabaseSync(this.file);
     configure(this.db, this.file);
     migrate(this.db);
+    // Past sessions' words: the FTS index (or LIKE where FTS5 is missing), and events stored
+    // before agent_text existed, once.
+    ensureTextSearch(this.db);
+    backfillText(this);
   }
 
   schemaVersion(): number {
@@ -314,10 +347,14 @@ export class AgentStore {
         touch.run(event.sessionId, event.file, added, removed, event.ts, event.ts);
       }
     }
+    indexEvents(this, events);
   }
 
   /** Forgets one log's events (it is read again from the start) and recounts its session's touches. */
   clearLog(logId: string, sessionId: string): void {
+    removeLog(this, logId);
+    // The steps sessions touched are worked out again (step-touches.ts) on the next look.
+    this.setMeta('step_touches_rev', '');
     this.db.prepare('DELETE FROM agent_events WHERE log_id = ?').run(logId);
     this.db.prepare('DELETE FROM agent_touches WHERE session_id = ?').run(sessionId);
     const edits = this.db

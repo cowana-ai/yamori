@@ -10,12 +10,11 @@
 // --lazy (an agent session's map host, core mcp/map-host.ts): the address is taken at once,
 // and the map itself (reading the project, watching it) starts with the first visit.
 //
-// Yamori's local agent works here only while someone looks at the map (a page connected to
-// /events), and for 5 minutes after the last one leaves (core watch/viewers.ts). Saves and
-// agents' plans that arrive while nobody looks wait for the next look, so an unwatched map
-// never calls a model.
+// Saves and agents' plans that arrive while nobody looks at the map (a page connected to
+// /events, and for 5 minutes after the last one leaves: core host/viewers.ts) wait for the next
+// look, so an unwatched map never calls a model.
 //
-// It reads this machine's Claude Code and Codex session logs for the folder by default (as
+// It reads this machine's Claude Code, Codex, Grok and Antigravity session logs for the folder by default (as
 // VS Code does for a trusted folder; YAMORI_AGENT_LOG_DIR points it at other logs) and shows
 // their work on the map; --no-agents leaves them unread. While its agents panel is open, your Claude Code CLI puts each session in plain words.
 //
@@ -157,6 +156,7 @@ const { createStages } = coreReq('./src/stages/controller.ts');
 const { saveWalkthrough } = coreReq('./src/stages/walkthrough.ts');
 const { createRegistry } = coreReq('./src/provider/registry.ts');
 const { configuredPath } = coreReq('./src/provider/locate.ts');
+const { findAgentCli } = coreReq('./src/agentwatch/agent-clis.ts');
 
 // --- where the folder's pseudocode, notes and plans are ---
 const vscodeCache = (() => {
@@ -194,13 +194,20 @@ const readStore = (name) => {
 };
 
 console.log(ink.dim(`Reading ${path.basename(root)}…`));
-const graph = await project.scanFolder(root, readStore('graph'), new project.Indexer());
+// One parser for the whole run: loading a grammar again on every save costs more than the save.
+// Many files to parse (a first read, a checkout) are parsed on other threads at once.
+const indexer = new project.Indexer();
+const { factsPool } = coreReq('./src/stages/facts-pool.ts');
+const scanOptions = { extractMany: (items) => factsPool().extract(items) };
+const graph = await project.scanFolder(root, readStore('graph'), indexer, undefined, scanOptions);
 const entry = {
   root: { fsPath: root, toString: () => `file://${root}` },
   graph,
   notes: readStore('notes') || { files: {} },
   explanations: readStore('explanations') || {},
   plans: readStore('plan'),
+  // Where what the map works out from each file is kept between runs (outside the project).
+  cacheDir: store.dir,
 };
 const remember = async () => {
   if (store.known) return;
@@ -211,25 +218,14 @@ const remember = async () => {
 // --- the page talks to the map through these, as the VS Code panel does ---
 const clients = new Set();
 // Who is looking: each connected page. When someone looks again after nobody did, what
-// waited for a viewer runs (the local agent, saves, agents' plans).
-const { Viewers, viewGrace } = coreReq('./src/watch/viewers.ts');
+// waited for a viewer runs (saves, agents' plans).
+const { Viewers } = coreReq('./src/host/viewers.ts');
 const whenViewed = [];
-const whenLeft = [];
 const viewers = new Viewers({
   onViewed: () => {
     for (const run of whenViewed) run();
   },
 });
-// The last viewer left: once the grace is over, what works only while someone looks stops.
-let leftTimer;
-const left = () => {
-  if (viewers.count) return;
-  clearTimeout(leftTimer);
-  leftTimer = setTimeout(() => {
-    for (const run of whenLeft) run();
-  }, viewGrace() + 100);
-  leftTimer.unref?.();
-};
 const broadcast = (message) => {
   for (const res of clients) res.write(`data: ${JSON.stringify(message)}\n\n`);
 };
@@ -313,8 +309,16 @@ const map = {
   rootFor: () => root,
   relative: (_e, uri) => path.relative(root, uri.fsPath).split(path.sep).join('/'),
   ensureGraph: async (value) => value,
-  rescanFiles: async (value) => {
-    value.graph = await project.scanFolder(root, value.graph, new project.Indexer());
+  // Only the files that changed are read again, when the map already holds each of them (or it
+  // is gone). A new file, or more than a full read is worth, reads the whole folder: which files
+  // the map holds, under its file cap, is the folder read's to decide.
+  rescanFiles: async (value, files) => {
+    const named = Array.isArray(files) ? files.filter((file) => typeof file === 'string') : [];
+    const held = (file) => value.graph?.files?.[file] || !fs.existsSync(path.join(root, file));
+    value.graph =
+      named.length && named.length <= 200 && value.graph && named.every(held)
+        ? await project.includeSourceFiles(root, value.graph, named, indexer)
+        : await project.scanFolder(root, value.graph, indexer, undefined, scanOptions);
     return value;
   },
   readSource: async (_e, rel) => fs.readFileSync(path.join(root, rel), 'utf8'),
@@ -349,11 +353,15 @@ const map = {
     void describe(rel);
   },
   agentProviderPath: (provider) => configuredPath(provider).path,
-  // The browser may use an isolated map store. Report the editor's default model store.
-  // Yamori's own home (YAMORI_HOME, else ~/.yamori), as the editor and the CLI read it. Not
-  // os.homedir(): on Windows it ignores HOME, and a test's (or a second) home would be missed.
-  localAgentHome: coreReq('./src/paths.ts').homeDir(),
-  localAgentConfigFile: coreReq('./src/paths.ts').configFile(),
+  // The agents' chips and cards: whose logs are read (all four unless --no-agents), and Connect
+  // as `yamori mcp install <agent>` does it.
+  agentReads: () => (args.agents ? ['claude', 'codex', 'grok', 'antigravity'] : []),
+  // Its hooks run Yamori's CLI, not this host: the installed package's dist/bin.js beside this
+  // file, else npx (a checkout has no built CLI).
+  connectAgent: (agent) => {
+    const cli = path.join(path.dirname(fileURLToPath(import.meta.url)), 'bin.js');
+    return coreReq('./src/cli/install.ts').connectAgent(agent, { cli: fs.existsSync(cli) ? cli : '' });
+  },
   walkthroughConnection: async (tier, { inspect = false } = {}) => {
     const { config, provider } = await walkthroughProviders.resolve();
     const status = await provider.status();
@@ -588,6 +596,11 @@ const gitBusy = async () => {
   );
 };
 const settings = { 'map.bins': true };
+// Settings shared with the yamori CLI and VS Code through ~/.yamori/config.json, read when
+// asked: the Obsidian vault the notes go to (`yamori config set obsidianVault <dir>`, or
+// VS Code's yamori.obsidian.vaultPath, which the extension shares there).
+const { readGlobalConfig } = coreReq('./src/config/global-config.ts');
+const shared = { 'obsidian.vaultPath': () => readGlobalConfig().obsidianVault };
 const ui = {
   input: async () => undefined,
   pick: async () => undefined,
@@ -600,7 +613,7 @@ const screen = createStages({
   ui,
   trust: { isTrusted: () => true },
   map,
-  setting: (name, fallback) => settings[name] ?? fallback,
+  setting: (name, fallback) => settings[name] ?? shared[name]?.() ?? fallback,
   gitOperationInProgress: gitBusy,
   // The map's agentView/* requests (the timeline, the rules, and with --agents the agent view).
   onAgents: (_entry, value) => agents?.request(value),
@@ -615,7 +628,7 @@ screen.attach(entry, {
 });
 await screen.show(entry).catch((error) => console.error('The map did not open:', error?.message || error));
 
-// --- plans from the agents' own plan mode (/plan in Claude Code, Plan mode in Codex), as in
+// --- plans from the agents' own plan mode (/plan in Claude Code, Plan mode in Codex, Grok, Antigravity), as in
 // VS Code (src/panels/project-map.js): read from their session logs on this computer every few
 // seconds and put on the Plan canvas, with the same code (src/project/native-plans.js).
 {
@@ -644,7 +657,7 @@ await screen.show(entry).catch((error) => console.error('The map did not open:',
       if (shown) {
         note(
           'plan from',
-          shown.native?.agent === 'codex' ? 'Codex' : 'Claude Code',
+          { codex: 'Codex', grok: 'Grok', antigravity: 'Antigravity' }[shown.native?.agent] ?? 'Claude Code',
           'plan mode',
           `${shown.steps.length} steps`,
           shown.native?.steps === 'model' ? 'listed by the model' : 'read from its Markdown',
@@ -669,34 +682,6 @@ await screen.show(entry).catch((error) => console.error('The map did not open:',
   void look();
 }
 
-// --- the local agent, as in VS Code (core watch/runner.ts): one per project, the editor's
-// first, while someone looks at the map. Its defaults are ~/.yamori/config.json's localAgent.
-{
-  const { LocalAgentRunner } = coreReq('./src/watch/runner.ts');
-  const { watchSettings } = coreReq('./src/watch/service.ts');
-  const { readGlobalConfig } = coreReq('./src/config/global-config.ts');
-  const runner = new LocalAgentRunner({
-    root,
-    store: store.dir,
-    holder: 'serve',
-    settings: () => watchSettings(readGlobalConfig(map.localAgentConfigFile).localAgent),
-    // Only while someone looks at this map.
-    viewed: () => viewers.viewed(),
-    onActivity: (activity) => screen.activity(entry, activity),
-    onChange: () => screen.external(entry, { type: 'watcher' }),
-    onRunning: () => screen.repost(),
-    log: (message) => note(message),
-  }).start();
-  // The map tells its own local agent from one another host runs (watch/lease.ts).
-  map.localAgentLease = () => (runner.current() ? runner.lease.id : undefined);
-  // Someone looks again: start now, not at the runner's next look; and stop as soon as the
-  // grace after the last viewer is over.
-  whenViewed.push(() => runner.look());
-  whenLeft.push(() => runner.look());
-  // The lease goes back however the map ends.
-  process.on('exit', () => runner.stop());
-}
-
 // --- the agents on the map: core's agentwatch/link.ts, as in VS Code ---
 // The timeline and the rules always; this repo's agent sessions too (the agent view), unless
 // --no-agents. The browser opens no terminal and cannot type into a running agent: Send gives the
@@ -713,10 +698,12 @@ await screen.show(entry).catch((error) => console.error('The map did not open:',
     store = new History(root);
     // YAMORI_AGENT_BACKFILL_DAYS: how far back the logs are read (VS Code's yamori.agentWatch.backfillDays).
     const backfillDays = Number(process.env.YAMORI_AGENT_BACKFILL_DAYS) || undefined;
+    // Past sessions are read in the background for search (YAMORI_AGENT_INDEX_HISTORY=0: not).
     watch = new AgentWatch({
       root,
       history: new HistoryObserver(store, { log: (message) => console.error(message) }),
       ...(backfillDays ? { backfillDays } : {}),
+      indexHistory: process.env.YAMORI_AGENT_INDEX_HISTORY !== '0',
       log: (message) => console.error(message),
     });
   }
@@ -725,16 +712,23 @@ await screen.show(entry).catch((error) => console.error('The map did not open:',
     entry: () => entry,
     map: screen,
     ...(watch ? { watch, history: store } : {}),
-    cli: (agent) => engine.findCLI(agent, configuredPath(agent).path).catch(() => undefined),
+    indexHistory: process.env.YAMORI_AGENT_INDEX_HISTORY !== '0',
+    // Grok's grok and Antigravity's agy are found where their installers put them.
+    cli: (agent) =>
+      agent === 'grok' || agent === 'antigravity'
+        ? Promise.resolve(findAgentCli(agent))
+        : engine.findCLI(agent, configuredPath(agent).path).catch(() => undefined),
     log: (message) => console.error(message),
   });
   if (watch) {
     // Said once, where the map's own lines go: what is read, and how to stop it.
     console.log(
-      ink.dim(`Reading Claude Code and Codex logs for ${path.basename(root)} on this machine (--no-agents to stop).`),
+      ink.dim(
+        `Reading Claude Code, Codex, Grok and Antigravity logs for ${path.basename(root)} on this machine (--no-agents to stop).`,
+      ),
     );
     watch.onEvent((event) => {
-      if (event.type !== 'events' || !event.backfill) agents.post();
+      if (event.type !== 'index' && (event.type !== 'events' || !event.backfill)) agents.post();
     });
     await watch.start().then(
       () => agents.post(),
@@ -848,7 +842,6 @@ handle = async (req, res) => {
     req.on('close', () => {
       clients.delete(res);
       viewers.remove(res);
-      left();
     });
     return;
   }

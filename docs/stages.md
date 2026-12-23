@@ -69,21 +69,192 @@ At the system level, lines under the boxes show which part calls which. Yamori r
 - **A file handed over:** one part writes a file another reads.
 - **Shared code:** one part imports another's package.
 
-Hover or focus a part to see its lines whole, each labelled, for example "calls tool generate_set" or "requests /api/topics +21". Solid lines are tool calls and commands, dotted lines requests, dashed lines files handed over, and thin lines shared code. When several parts offer the same name and the code doesn't say which one is meant, the line is faded and listed as one of several, never guessed.
+Hover or focus a part to see its lines whole, and a card that says, line by line, what it does with each other part and what each does with it, the other part named in the sentence ("asks **Report writer** to write the weekly report (and 2 more)", "**Web app** starts **Command-line tool** with its “cli” command"). The words are the map's own for the function the call reaches, else its docstring, else its name in words; the calls behind a row show when you hover it, and pointing at a row lights only its line. The card sits in the right-hand column, or on the side of the map the part is not on. Solid lines are tool calls and commands, dotted lines requests, dashed lines files handed over, and thin lines shared code. When several parts offer the same name and the code doesn't say which one is meant, the line is faded and listed as one of several, never guessed.
 
-**Files a part reads.** A part's and a stage's file boxes include the non-code files its code names: prompts, style guides, Markdown, YAML and JSON config, and data one part writes for another, with the other parts that use each one. **Read it** opens the file in a panel docked beside the map. Markdown shows as Markdown, and other files show with line numbers. **Open in editor** opens it in VS Code, Cursor or VSCodium.
+**Files a part reads.** A part's and a stage's file boxes include the non-code files its code names: prompts, style guides, Markdown, YAML and JSON config, and data one part writes for another, with the other parts that use each one. **Read it** opens the file in a panel docked beside the map. Markdown shows as Markdown. YAML shows as a readable page: the comment at its top as an introduction, plain settings as label and value rows, and each list of entries (questions, checks) as cards, led by the entry's long text with its short fields as tags and the comment above it as a note. **As written** shows the file itself, coloured as code is; a YAML file the page can't follow (anchors, several documents) opens that way. Other files show with line numbers. **Open in editor** opens it in VS Code, Cursor or VSCodium.
 
 ### Find a process with search
 
 Type what you want to understand in the search bar, such as `images` or `send invoices`. The first result is the process: the path across parts that does it, for example **Web app → Server → Command-line tool → Picture service**. Pick it and a panel docks beside the map, like Compare:
 
-- **The stops in order:** each says how it is reached, such as "runs cli" or "calls tool make_set", and the files it reads and writes. On the map, the stops get numbers and the rest of the map dims.
+- **The stops in order:** each says how it is reached, in the same plain words as its line on the map (the call itself on hover), and the files it reads and writes. On the map, the stops get numbers and the rest of the map dims.
 - **AI on this path:** every place the path asks a model, with the model, the setting that names it (open it at its line in the config), the prompt file and whether it gets text or a picture back. "Likely" means the setting was matched by its name, not followed in the code.
 - **In plain words:** a short account of the path, written by your AI CLI's quick model. Each number in it goes to its stop.
 
 **Processes named by AI.** Once per shape of the project, your AI CLI's quick model names the processes people use it for, such as "Make the visuals". It works from the calls Yamori found, in the background, in a trusted folder only. They come first in search results, marked **Named by AI**. The model only names them and picks their stops. A stop that isn't on the map is dropped, and what calls into a process comes from the code. The answers are kept in `~/.yamori/processes`, outside the repo, so the same map or the same path is never asked twice. Without an AI CLI, or in an untrusted folder, no model is asked: search still draws the path, and the panel says why there is no account.
 
-Open **Agents** in the toolbar to change this project’s provider, model ID, and speed preference for new step pseudocode. Yamori’s settings control the default on-device model and background watcher. Explicit editor settings take precedence over those defaults. Selecting a local model saves the preference. Use **Yamori: Set Up On-Device Model** in the editor to download it. **Refresh** checks provider sign-in and local readiness without making an AI request.
+### Past agent sessions
+
+Yamori keeps what your agents' logs on this computer already say (Claude Code, Codex, Grok, and Antigravity's editor and CLI): what each session was asked, what it said, the commands it ran with the end of their output, and the files it edited with the lines it changed. It is redacted and capped as it is read; no AI is used and nothing leaves the machine.
+
+- **In search.** From three characters, a **Sessions** group comes after the changes: the day, the agent and the matched words marked. Pick one and the session opens in the panel beside the map.
+- **Opening a session.** With Yamori history's snapshots, it opens as versions. An older session with none opens on what its log says: what you asked, the files it edited (with lines added and removed) and the map steps they hold, the commands that failed and the problems found in it. File diffs need snapshots, and the panel says so.
+- **Where you are.** In a part, a stage or a step, the panel beside the map has **Past sessions here (N)**, folded: the sessions that edited or read it, newest first, with what each was asked, how many files it edited, the commands that failed and the problems found in it. An edit counts for a step when its lines fall in the step; an edit whose lines the log does not give, and a read, count for every step of the file.
+- **On a commit's card.** When Yamori asks about a commit, the card says which agent session it came from (`Claude Code, asked to “…”`), matched the way the timeline matches them. No line when no session matches, or two do.
+- **On an AI call's card.** **Changed in past sessions** lists up to three sessions that edited its prompt files.
+- **Older sessions.** The live view reads the last 7 days (`yamori.agentWatch.backfillDays`). With `yamori.agentWatch.indexHistory` (on by default), every older session of the repo is read too, in the background, a slice at a time; a live session still shows within a moment. Agent settings shows one line while it reads (`Reading past agent sessions · 67 of 223`). Cursor's sessions are not read yet. In the browser map, `YAMORI_AGENT_INDEX_HISTORY=0` turns it off.
+- **For agents.** The `past_sessions` MCP tool answers the same from the stored sessions, read-only (see [MCP](mcp.md)).
+
+### Worktrees: agents working at once
+
+When two or more git worktrees of the repo have work in them (changes, and a commit, an edit or an agent session in the last 7 days), the map shows them together. With one, nothing changes. Each worktree is a version of the project that is coming, and the map can show the project **as it will be** with any one of them.
+
+- **On the timeline:** each worktree is a stream. It leaves the line of changes at the commit it was cut from and runs in its own lane until now, with its agent's sessions on it. The 4 most recent are shown.
+- **Its agent's plan on the stream:** when the agent keeps a task list, a dot sits where each step was done, a ring at now is the step it is on, and small hollow dots past now are steps still left (three at most; the card has them all).
+- **On the boxes:** a pill names the worktree that changes a part, stage or step. An amber border and "Overlap · 2 worktrees" mean the same file is changed in both; "Won't merge · 2 worktrees" means git cannot combine their changes there.
+- **Whether they fit together:** two streams whose work git cannot merge are tied by a dashed amber line on the timeline.
+- **Pick one** (its name on the timeline, its pill on a box, the "Worktrees" pill in the top bar, or search) and the map shows the project as it will be with that work:
+  - the line above the map says so ("as it will be with …"), with **Back to now** beside it;
+  - the parts, stages and steps it changes stand out, with how many steps change and how many are new, and the rest step back;
+  - a step it changes says what it will do, in place of what it does now;
+  - a place its plan names and it has not touched yet has a dashed border and says **planned**;
+  - the other worktrees' streams step back on the timeline.
+- **The card beside the map** opens on **Thread**: the work as a conversation, oldest first and newest in view. What someone wrote is a bubble (yours on the right): what the agent was asked, what it said, and the mail agents sent each other through Orca, with whether it is a question, a task or a hand-off. What happened is a line between them: "changed Shop › Work out the price", "ran the tests: they failed", "finished: Add the student rate". The last line says who is at it now ("Claude Code is working"). New messages come in as the agents work, and the thread stays at the newest unless you scrolled up. With all of them together, it is one thread for every worktree, each message with its worktree's name, under the collisions.
+- **Changes**, one worktree's other side of the card, is short: **Plan** (how many steps are done, as a bar, and the step it is on), **Changes** (for each step: where it is, what it did, and what it does with this work), and under them only what is worth a line: its last test run, and where its work no longer merges.
+
+- **All of them together** (in the "Worktrees" pill's list, or click an Overlap pill) shows the project with every worktree's work at once. Its card lists who is at work, each agent's state and how far its plan is (and, when the branch it left has moved on, whether its work still merges there). Where two agents change the same step, a card shows that collision: what the step does today, what each agent makes it do, side by side, and whether git can combine the two. Two whose changes git cannot combine get such a card even when no one step is known to be both's. When nothing collides, one line says so. Under that is the thread for all of them. One worktree's own card says the same of its overlaps, under **Overlap** and **Merging**.
+
+- **With Orca:** when a worktree is one that Orca manages and Orca is running, its agent's state comes from Orca as it is now ("Claude Code · working · in Orca", or "waiting for an answer").
+
+Nothing on this view sends anything to an agent or changes a file.
+
+Who changes what, the tests and the overlaps come from git, the map and the agent logs, with no AI. The pair of sentences for each changed step is written by your AI CLI's quick model from the code of that step before and after: only in a trusted folder, once for each set of changes, and kept in `~/.yamori/worktree-words`, outside the repo. A sentence that names a function or a file is dropped. Without a CLI, or in a folder that is not trusted, each step is listed with the words the map already has for it.
+
+Whether work merges is git's own answer (`git merge-tree`, git 2.38 or newer), asked for each two worktrees that change a file in common and for each against the branch it left. Work that is not committed counts. Nothing is written to the repository for it: git's scratch objects go to a temp folder that is removed, and no branch, index or file is touched. With an older git, nothing is said about merging. Two changes that merge can still disagree in what they do; the card shows both so you can tell.
+
+Orca's states are read with its own `orca` command (`orca status`, then `orca worktree ps`), only while Orca is running and a few seconds apart at most; Yamori never starts Orca, reads no terminal and changes nothing there. Set `YAMORI_ORCA_PATH` to another path for the command, or to nothing to never look.
+
+The thread is read from what is on record, with no AI: the agent's log (what it was asked, what it said, its edits and its test runs), its task list and Orca's mail (`orca orchestration inbox`, read only while Orca runs). An edit is named by its place on the map. What a session was asked in its own prompt shows as yours, even when another agent typed it there. The newest 80 messages are shown.
+
+The task list is the agent's own, read from its log with no AI: Claude Code's todo list or tasks, Codex's plan updates, Grok's todos and Antigravity's `task.md`. Done, in progress and left are what the agent itself said, and a step's dot is at the time its log said it was done. An agent that keeps no list has no dots. The plan an agent wrote in its plan mode is turned into the files it names by the quick model, once per plan, as on the [Plan canvas](project-guide.md); without it, nothing is marked planned. A file's changes count from where the worktree's branch was cut, work not committed yet included.
+
+### AI calls and models
+
+Yamori finds every place the code asks an AI model and every machine-learning model it builds or loads, from the code and config, with no AI. There's no button for it: it comes up as you search.
+
+- **As you type.** When the search matches an AI call or a model, the hit stays in the search popover. The list beside the map stays shut until you pick a result, so it does not sit behind the popover. A match can be a model name (`gemini`), a setting (`planner.model`), a prompt file, a stage, or what the map says a step does ("image", "judge"). The parts and stages that hold them light up with their count, and the rest step back. Clearing the search turns the lights off. "ai", "prompt" or "model" lists everything in the popover; picking that row opens the list.
+- **On the map.** A part or stage that holds AI calls or models shows a mark such as **AI 14** or **ML 1**. Clicking it lists that part's.
+- **Each AI call** in the list shows:
+  - its stage and function, or **Not on the map** when no step holds it. That's only when no box reaches it, such as a call made from a tool or a server route the map doesn't show: an AI call a box reaches gets its own box (see [Keeping the map true to the code](#keeping-the-map-true-to-the-code-with-no-ai));
+  - the model and the setting that names it, which opens the config at that line. A model written at the call itself (`model="openai/gpt-5.2"`, or handed to a helper as `ask(text, "openai/gpt-5.2")`) says **written in the code**;
+  - whether it answers with text, a picture or JSON;
+  - the prompt files it is told by, and the files pasted into its message, such as a list of questions or a checklist. The card names them all on one line under the model, **Told by … · Pasted in …**, before showing each in full. Only a file that is the same on every run is listed by its path; a path with a folder that changes per run (one per topic) is not taken for one file.
+- **Each model** shows its framework, what it is made of, the files its weights are saved to and loaded from, where it is trained and on what data, and where it is asked.
+- **Calls that share one function.** When several functions send their prompts through one shared function and each hands it its own names or prompt (`ask_judge("tone", "article", …)` and `ask_judge("facts", "article", …)`, where `ask_judge` reads `judges/<name>/judge.md`), each caller is an AI call of its own, with its own prompt files and model setting. Its card says **Sent through ask_judge, which 3 AI calls share** and shows the files that call is told, found by following its values into the shared function. A function with a prompt of its own stays one AI call, however many functions call it. A function handed to a pool or a thread (`pool.submit(judge_tone, text)`) is followed too, so the values it is given are traced to where they come from.
+
+Click a row for its card. The map moves to its stage.
+
+**An AI call's card**:
+- **How it runs.** The run told in three to five sentences by your AI CLI's quick model, from what starts it to what becomes of its answer. Each sentence ends with the numbers of the steps it tells; clicking them shows those steps on the map. The account is asked when the card opens, in a trusted folder only, and kept in `~/.yamori/run-stories`, outside the repo, so the same run is asked about once. Under it, **Every step, numbered as on the map** lists the steps themselves, found in the code with no AI (open at once when there is no account):
+  - what starts it (a command, a tool or a route), and the steps from there down to the call;
+  - what the step that runs it does just before it, with the inputs it hands the call (**gives it its section**), by the names the call's prompt gives them;
+  - the call itself, then what runs after it on the way back up, and the AI calls that take its answer (**takes its answer as its summary**).
+
+  Only the call's own part counts: a helper borrowed from another part, or a function with no box, is left out. Each step opens its box on the map. While the card is open, the map numbers the same steps on their boxes in run order, wherever you are: on the parts, on a part's stages, or on a stage's steps. A step folded into another box is numbered on the box that holds it. The call's box is ringed, a line joins each box to the next (dashed where steps of other boxes run in between), and the other boxes step back. **Show the run on the map** opens the level that holds every step and fits them beside the card.
+- **In short.** Three to six points, written by your AI CLI's quick model, on what the call is told to do and the rules it is given. Each point has marks that open the lines it comes from.
+  - The model gets the instructions with numbered lines, and a point that cites a line not in them is dropped.
+  - The summary is asked when the card opens, in a trusted folder only. It is kept in `~/.yamori/ai-calls`, outside the repo, by the text of the instructions, so it is asked again only when they change.
+- **What it is told.** Every piece of the instructions in the order sent, system text first, as plain text. Each piece says which function sends it, and the slots filled in when it is sent show as marks. **Files pasted in** lists the files put into its message.
+- **Folders from the code.** A path such as `{templates_dir}/outline.md` is worked out from the code that names the folder: the property, constant or `__file__` expression behind `templates_dir` (`PACKAGE_DIR / "templates"`, `Path(__file__).resolve().parents[1]`, `os.path.join(os.path.dirname(__file__), "prompts")`, `path.join(__dirname, "prompts")`). When the code can't say, because the folder comes from config, it's the folder named like the setting (`templates_dir`: a `templates` folder). A path that still fits more than one file names none, rather than guessing.
+- **Default paths.** A file a function reads from a default when its caller gives none (`path = path or PROFILE_FILE`, or `def read_profile(path=PROFILE_FILE)`) is that default's file, worked out from the code.
+- **Values a caller hands in.** A checklist or rules object a caller loads from a file and hands in (`checklist.text()`) is traced back to that file. Inside `if kind == "review":`, `kind` is `"review"`, so `checklists/{kind}.yaml` is `checklists/review.yaml` there.
+  - Instructions written as code (template strings, joined strings, Python triple quotes or f-strings) read as the text they send.
+  - A prompt file shows whole.
+  - Long pieces fold after 40 lines.
+- **Who calls it.** The functions in its file that call it, by what they do, and the parts that reach it, in plain words ("Reached from Command-line tool, which asks it to write the weekly report"); the names are on hover.
+- **Files pasted in.** The files its code reads into the instructions. Each opens in the reader.
+- **Latest saved copy.** If the program saves what it sends, the newest saved copy, with its date:
+  - a run's `NN-step.prompt.md` and the reply saved beside it;
+  - or a JSON file's `prompt` or `messages` field.
+
+  The card says whether the call's own code saved it, the file is named for the call, or it may come from another AI call of the same program.
+
+**A model's card**:
+- its parts, with sizes and a plain line for common layers (`wte: Embedding(50304, 768)`, `h: Block ×12`), and which config's defaults the sizes come from;
+- where it is built, its weights loaded and saved, where it is trained, and where it is asked, each with its line of code and the line that uses the answer.
+
+How a prompt is found:
+- **A prompt built by the caller and passed in.** Found through the callers.
+- **A prompt file loaded by name.** `load_prompt("review")`, through a constant (`AGENT = "review"`), by a path (`render("stages/plan")`), or by a name chosen into a variable.
+- **Text set on `self` or `this` and sent later.**
+- **A helper in another file.** Followed two calls deep.
+
+Docstrings, SQL, HTML, dictionary keys and compared words are never taken for prompts. ML models are found by their base class (PyTorch, Lightning, Keras, Flax, Equinox, Hugging Face) or the library that builds them (scikit-learn, XGBoost, LightGBM, CatBoost, statsmodels, Hugging Face, ONNX Runtime, Transformers.js, TensorFlow.js), through the imports. A model saved by one script and loaded by another is one model.
+
+### Pseudocode two ways
+
+Above it, **Where it sits** shows the step in the whole program, read from the calls with no AI: what starts it (a tool, a command, a route), the steps on the shortest way down to it (folded; "Every way to it" opens them and the other ways in), the function that calls it, the step itself, and where its result goes: the AI model it feeds there ("gemini-x · gets it in what draft_part sends") or back to its caller. A box goes to the function it names: its box on the map when it is a step, else how it works beside the map (the place stays). **Back** (the arrow, Esc, Alt+←, or **← Back to …** beside the breadcrumbs) returns to where it was opened from, one hop at a time, and then goes up a level as before.
+
+A step's pseudocode reads two ways, switched at its top, and the map keeps your choice:
+
+- **Plain** (the first): pseudocode in plain words that builds a picture of the step. It opens with **WHY**: the purpose it serves in the whole program, from the ways a person gets to it and what its result becomes. Then its ins: **CALLED BY** (who calls it and when, by what they do) and **GIVEN** (each input, what it concretely is and where it comes from, with an example when the callers show one). Then only what changes the outcome, indented under IF, OTHERWISE and FOR EACH: the decisions and what each way leads to, questions to an AI model, when it stops, what it repeats or saves. It ends with its outs: **RETURN** to whom, one line per part of what goes back ("state: paid, or waiting when money is still owed"). No line only reads or copies values, and no noun is left vague ("the checkout's order", not "the run"). To say what things are, the model is given where the step is, what the map says it does, who calls it and the lines where they do, what it calls, and the project's own types it is given. A line opens its code under it. While it is written, the view says what it is doing (reading who calls it, asking, thinking, writing) and for how long, shows the shape of the lines to come, and lets each line in as soon as the model has written it. Your AI CLI's quick model writes it from that, once per version of the code, only in a trusted folder; it is kept outside the repo (`~/.yamori/plain-pseudocode`) and needs no pseudocode written first.
+- **Detailed, with code**: the walkthrough step by step, beside one column of the function's code (its shared indentation removed) with each step numbered where its code starts. Pointing at a step or choosing it lights its lines there. On a narrow panel the column steps aside and a step opens its code in the side pane, as before.
+
+### Stages and steps in the order they run
+
+Inside a part, the stages are laid out in **lanes**, in the order the code runs them; inside a stage, its steps are too. A lane starts where the work starts: a box holding a tool, a command or a route ("Starts when asked to write report · the “run” command"), or, with none, a box no other box calls ("run_all runs these, in order"). From there Yamori follows the calls in line order, and a call into another box puts that box next, with an arrow, then walks on from what was called. A lane too long for one row turns back on the next, so the arrow at the turn is a short one down. A box another tool or command starts is its own lane, under the first, and names the boxes of other lanes it uses rather than repeating them; a box nothing starts or runs sits on its own. A helper three or more boxes share (parse a file, load the settings), reached from inside a flow, does not make its box the next one. Boxes in lanes can be dragged like any box; the lane's frame, title and arrows follow them, and those places are kept apart from the grid's. A part or stage whose boxes do not call each other keeps the grid. It is read from the code, with no AI; a function handed to another as an argument (`run_job(write_tool, …)`) counts as called.
+
+### Wrappers fold into what they wrap
+
+A step that only hands the work to one bigger function of the program (a tool, a command, a settings helper around the function that does the work) is not a box of its own when that function is a step of the same stage: it is a small **via** tab on that step's box (`via ▷ run`), and the tab opens its code. A wrapper of a step in another stage keeps its box and says **hands the work to** that step, which a click shows. It shows no AI of its own: one dashed mark (`→ AI 5`) says how many AI calls the step it hands the work to reaches. A function is a wrapper when it is short, asks no model and builds no ML model of its own, has a couple of rules at most, hands back what that function returns, or what a runner it hands that function to returns (`return run_job(ctx, write_tool, topic)`), or returns nothing and does not decide on it (like a command that prints it), and calls nothing else of a similar size in the same language. It is read from the code, with no AI.
+
+### Logic everywhere, and whole processes
+
+Every function's logic is read from the code with no AI: its AI calls, its ML models, and its **rules**, the decisions the code makes itself. Rules are choices (an if/else or early return that picks between outcomes), lookup tables, limits and thresholds, checks that reject or stop, retries and repairs, and work run at the same time. Plain guards (nothing there, wrong type, file missing) are not rules. Calls are followed into the functions they reach, four calls deep, so a step that calls a helper that asks a model holds that AI call too.
+
+**Flow, first.** How it works opens on **Flow**: the whole process on about one screen, in the order of the code, one small node each. An AI call shows its model, what it makes ("a reading list") and from how many parts, with a mark when it retries and how many checks guard it. A decision shows its branches. A check that stops it says so in plain words ("Stops with an error: …"). A file it saves, and the calls these happen in, are groups that fold. A runner around one call shares its header (`plan_all › one › plan_part`), with "for each of parts, at once" when it runs it in parallel. Helpers that only prepare things are left out, and choices that only move values around are counted on their call. A node opens its full detail in place (an AI call's in, model and out). **All details** shows every step as before, and the choice stays.
+
+- **On every box.** Parts, stages and steps show **AI 7** (hover for the models), **ML 1** and **186 rules**, counting what their code calls. A step's AI mark shows how it works; a part's or a stage's lists its AI calls.
+- **On every pseudocode line.** A line shows where it asks a model (**AI** with the model), uses one (**ML**), decides (**decides**, **table**, **limit**, **check**, **retry**, **at once**), or calls a function that does more (**→ AI**, **→ 5 rules**, which shows how that function works). A rule opens its cases under the line. A name like `make_report()` carries a dot for each kind.
+- **In the Rules tab.** **In the code** lists all of it in line order, each with its line.
+- **In the Explain pane.** A function opened from its name shows **Logic inside**: its AI calls, rules and the calls that hold more, each opening in turn.
+- **Search.** "rules" or "decisions" lights the boxes whose code decides.
+
+**How it works** draws one process as a picture in the panel beside the map, top to bottom. Open it with one click from a step's **AI** mark, a **→** mark on a pseudocode line, **See how it works** on a step's page, an AI call in the list or its card, or by typing a function's name in the search ("make report"):
+
+- **In short.** One sentence on what it does, written by your AI CLI's quick model, with **show** to light the step it comes from; the rest of the account on request.
+- **Starts from**, **Uses** and **Leaves.** The programs and functions that start it, and the files it reads and writes as tiles with the newest real one and when it was written. A tile opens in the reader. **Uses** names the file the trace found for each read (a shared helper's `judges/{kind}/judge.md` is this call's own `judge.md`, not the newest of any judge's), and every file an AI call in it is told, wherever it is read (a checklist its caller loads).
+- **Decisions as forks.** A choice or lookup table shows each case and where it leads. A case that names a prompt file opens it.
+- **AI calls as cards.** The model and the setting that names it, each prompt as a page with its first lines (a prompt file opens in the reader; text written in the code opens the call's card), the files pasted in, and on the answer: its retries, the helper it asks through, and the checks that reject it, with their message.
+- **Recorded in a run.** When the program saves what it sends (a run's `01-plan.prompt.md`), the call shows the message it was really sent: a bar of where its words go, then one row per part in the order sent: the instructions, each `<skill name="…">` or `<knowledge …>` file, each input (`<structure>`, `<notes>`), the task. Each row shows its size, every file its text came from in the order they appear (instructions made of `judge.md`, then `tests.md`, then the stage's file name all three), whole names that wrap rather than cut, and, once per role, the helpers that made its parts. Only the files that call is told count, so a sentence another program's prompt shares is not credited to it. A row opens just that part of the saved copy in the reader, with the whole file a click away. The copy belongs to the call whose own words are in it: text only it sends, and none that only another call sends; a copy named for another call (`03-review.prompt.md`, a reviewer's) is that call's. No AI is asked.
+- **In, the model, out.** Every AI call is drawn as the same flow. With a saved copy it is labelled **Recorded in a run**, and its In shows each part as it was really sent, with its size; with none, **Traced from code**:
+  - **In:** what it is sent, one row per part in the order sent (the system text, each named input, each tagged section of a template, each piece of a prompt joined from pieces, named by its own label such as "Tone" or its first words), with what that part's text comes from on its left;
+  - **Model:** lines from every part converge on it, with how many values could not be followed;
+  - **Out:** what comes back, as a card under the model, named and explained from the code alone, never from an answer it gave: its name (the input other AI calls take it as, such as `reading_list`, else the function's name without its verb: `propose_ideas` → ideas), one or two plain sentences on what that thing is, written once by your AI CLI's quick model from the call's code facts and the start of its instructions (kept in `~/.yamori/ai-answers`, trusted folders only; without it, the function's docstring or the prompt's opening sentence), its kind (a picture, JSON, Markdown or text), what its prompt asks it to send back in the prompt's own words ("Return a readable Markdown document…") and, when a run saved the answer next to the prompt it sent (`01-plan.reply.md`), the first lines of its last answer, which opens whole in the reader;
+  - **Where it goes:** one row per destination, read left to right: the input this answer becomes → the AI call it goes into (which opens that call's process), named by the input it lands in even inside a group of inputs taken over in bulk; and the files it is saved as, before the next AI call, even one step up;
+  - **If it goes wrong**, in plain words: whether it asks again, and the error it stops with.
+
+  A chip on the left can be:
+  - a prompt file (**1 of N** when a rule picks between files);
+  - a file it reads, with the newest real one;
+  - **another AI call's answer**, which opens that call's process (**Back** returns);
+  - a value a caller hands in;
+  - a setting;
+  - a helper that builds it;
+  - text written in the code, its gaps marked.
+
+  A fixed value shows by its name (`MONTHLY_COUNT = 3`). A part built by a helper shows that helper and the real sources inside it (files, settings, other calls' answers), not every helper on the way. A fallback (`research or "<none>"`) shows only when there is nothing else. A part with nothing to show says why: no caller hands it in, too many steps, or it comes back to itself. When a template is filled by name (`.format(brief=…, k=…)`), each row that fills a gap shows as that gap, and a value handed in with no gap in the text is marked **not in the text**: it is never sent.
+
+  Every chip opens what it names. Text written in the code opens in the reader as the text it makes, its gaps marked, with what fills each gap listed above it and the code a link away. A file the project doesn't have yet says so there, with where it is read. With a saved copy, each recorded part shows the same sources beside its real text (**←**), and the whole picture is a click away. Without either (a call in Go, Java or Rust, or one the trace can't follow), the call shows its prompt files and the inputs filled while it runs, as before. The order and the values are only known when it runs.
+
+Where each part comes from is traced through the code with no AI, by rules about how code builds text, not by project. From the call's prompt arguments (`messages`, `system`, `prompt`, `contents`, `input`, …, or the first value a wrapper is handed), each value is followed back:
+- to the last time it was set, with every branch kept;
+- into the callers that hand it in (up to three);
+- into the project functions that return it (a few calls deep);
+- to where an object's field is set, where the object is built (`Ctx(outline=…)`) or later (`ctx.plan = plan(…)`);
+- to module constants, including imported ones.
+
+A model asked on a line of the function that asks it (`reply = await complete(…)`) is that call's answer, and so is what a helper makes out of it (`parsePlan(reply)`), a field of it, or a piece of it (`plan.get(part)`). An object unpacked into a function's parameters (`draw({ prompt })`) hands in its keys. Text keeps what is filled into it: f-strings, template literals, `+` chains, `.join`, `.format(name=…)`. A helper that only reads the file it is handed (`read(path)`) counts as reading that file, named from the argument (`dir / "structure.md"` → `{dir}/structure.md`). A helper handed no prompt that calls a model itself is followed inside. Each input has a small budget of steps, and what can't be followed is counted, never guessed. Python, JavaScript and TypeScript are traced.
+
+Saved copies are found by rules, not by project: a file the code writes whose name says what it holds (`prompt`, `messages`, `request`, `reply`, `completion`, `conversation`, `transcript`), or a JSON file whose real copies hold a `prompt` or `messages` key. A copy is read as messages under `### system` / `### user` headings or a JSON `messages` list, else as one prompt; it is cut into parts where it wraps them in tags (`<structure>…</structure>`) or starts a capitals heading. A program that saves its prompts some other way (a logging library, a database, a tracing service) shows the traced picture.
+- **Calls on the way to AI** are lanes that show what happens inside; **Start here** makes one the start. Helpers that only prepare things fold into a row of chips, and a chip opens what it does. A helper that makes a piece of text (it returns `f'<skill name="{name}">…'`) is shown even without rules, marked as a page with how many parts of the last prompts it made; opened, it shows its template with the gaps it fills marked, beside one it made last run. Work run at the same time says so first. **Back** returns the way you came.
+- **Names.** A function nobody described gets a few words from the same quick model (in italics, marked **AI**). The model gets the process's outline as found in the code, numbered; a sentence or name pointing at a line that isn't there is dropped. It is asked when a process is shown, in a trusted folder only, and kept in `~/.yamori/process-stories`, outside the repo, so it is asked again only when the code changes.
+
+Decisions are found in Python, JavaScript and TypeScript. Other languages show their AI calls and models.
+
+**Keeping up with changing code.** Saves, outside edits, commits and checkouts reach these marks and pictures by themselves, with no AI. The map never waits: it shows what it worked out last while a new copy is made in the background, one run at a time, with the edits made meanwhile folded into the next. Each file's own results are kept by its text, so a run after an edit reads only the files that changed: about half a second after one edit and about a second after a 50-file commit on a 500-file project. Then the marks, the AI list and an open **How it works** catch up, keeping what you opened; its account isn't asked again for every edit and says so when it was written before the last change.
+
+Open **Agents** in the toolbar to change this project’s provider, model ID, and speed preference for new step pseudocode. **Refresh** checks provider sign-in without making an AI request.
 
 **Map health** shows how much code is mapped, which stages are current, and where explanations or source links need attention. **Open on the map** takes you to that job. Expand **How scoring works** to see what each score measures.
 
@@ -99,11 +270,16 @@ Choose **Request a change** on the step or on an individual check. **Save for ag
 
 ## Chat, plan and change things in the terminal
 
-Opening Yamori's project panel starts one agent session for the project in the VS Code terminal by itself, in the background (`yamori.chatAutoStart`); it uses no AI until you write to it. **Chat** (top of the Your System tab), **Show chat** (in Your System and in Plan), or **Yamori: Chat with Your Agent in the Terminal** brings it up: Claude Code or Codex, whichever Yamori uses. It stays open while you work; with Claude Code the same conversation resumes after VS Code restarts. You can enlarge a diagram and chat beside it.
+Opening Yamori's project panel starts one agent session for the project in the VS Code terminal by itself, in the background (`yamori.chatAutoStart`); it uses no AI until you write to it. **Chat** (top of the Your System tab), **Show chat** (in Your System and in Plan), or **Yamori: Chat with Your Agent in the Terminal** brings it up: the agent Yamori uses. It stays open while you work; with Claude Code the same conversation resumes after VS Code restarts. You can enlarge a diagram and chat beside it.
 
 The session is connected to Yamori and knows what you are looking at: the file, line and selected text in the editor, the file open in Read, the Yamori tab, and the part, step or file you selected in Your System (MCP `get_view`). So "why does this retry?" works without naming the file. It reads the map and your notes (`list_stages`, `get_stage`), writes plans onto Yamori's **Plan** canvas (`save_plan`), and can bring a part, step, file or plan into view in Yamori (`show_in_yamori`). **Ask in terminal…** on a step or file opens the session with that step or file already on the prompt.
 
-**Plan mode works too.** A plan made in the agent's own plan mode (`/plan` in Claude Code, Plan mode in Codex) appears on the **Plan** canvas by itself, and Yamori brings the Plan tab into view. This covers the session Yamori started and any other Claude Code or Codex session in this project folder. The browser map (`yamori serve`) does the same: the plan opens on its own canvas in the map, as it does in VS Code's **Your System** tab. Neither agent calls `save_plan` in plan mode. Claude Code ends with `ExitPlanMode` carrying the plan, and Codex with a `<proposed_plan>` block. Yamori reads the new lines of those sessions' logs on this computer (`~/.claude/projects`, `~/.codex/sessions`) every few seconds.
+**Plan mode works too.** A plan made in the agent's own plan mode (`/plan` in Claude Code, Plan mode in Codex, Grok's plan mode, Antigravity's implementation plan) appears on the **Plan** canvas by itself, and Yamori brings the Plan tab into view. This covers the session Yamori started and any other session of those agents in this project folder. The browser map (`yamori serve`) does the same: the plan opens on its own canvas in the map, as it does in VS Code's **Your System** tab. None of the agents calls `save_plan` in plan mode:
+- Claude Code ends with `ExitPlanMode` carrying the plan, and Codex with a `<proposed_plan>` block.
+- Grok writes `plan.md` in its session folder, then calls `exit_plan_mode`.
+- Antigravity writes `implementation_plan.md` in the conversation's folder and asks you to review it. Its links into the project read as file paths, with their lines.
+
+Yamori reads what is new in those sessions on this computer (`~/.claude/projects`, `~/.codex/sessions`, `~/.grok/sessions`, `~/.gemini/antigravity` and `~/.gemini/antigravity-cli`) every few seconds.
 
 **Its steps.** One request to your AI CLI's quick model lists the plan's steps: one for each file the plan changes, creates or removes, with a short title of what changes there. A bullet that changes three files becomes three steps. A file named only as an example ("the way `paths.py` finds the folder") and sections about checks, branches and pull requests are not steps. The model only picks: it gets the map's files that match the names in the plan, each file it gives must be one the plan names, and Yamori finds the lines on the map (a line the plan gives, then the function it names, then the whole file). A file that is not on the map shows under **N changes not on the map** in the plan view, never as a new file. Yamori asks before the plan goes on the canvas (up to a minute), so its steps don't change after it appears, and keeps the answer in `~/.yamori/plans`, outside the repo. This runs in a trusted folder only. The plan view says **listed by AI** or **matched by file name** next to the step count.
 
@@ -121,11 +297,15 @@ The full plan text is in the conversation, with what it changes off the map. A p
 
 `yamori.chatInTerminal` (default on): turn it off to use the chat inside the Plan tab and the **What should change** box in Your System instead.
 
-## Review
+## What changed
 
-When an update finds that what a step does changed, it adds one plain sentence to the review (for example "Replies are now sent twice when the first try fails"). The part and step show a **±** badge, and the bar on top says how many changes wait and in which parts.
-
-**Review** lists each change: the sentence first, then **Show what changed in detail** (the pseudocode in red and green) and **code diff**, which opens the file at the map's base commit beside the working copy. **Keep it** or **Reject it** asks for an optional why, saved with the decision and in the change log. Either way the next change is compared with this version. **Mark all seen** counts everything so far as seen without deciding. Renames, formatting and refactors that keep behavior do not enter the review.
+When an update finds that what a step does changed, it writes one plain sentence about it
+(for example "Replies are now sent twice when the first try fails") to the change log in your
+notes, under `Changes/`. There is nothing to approve or reject: the map moves on to the code as
+it is, and the next change is compared with this version. Commits show in the timeline under the
+map, and **Yamori asks** tells you about the ones that change how much of the program behaves
+(see [Yamori asks](yamori-asks.md#yamori-asks)). Renames, formatting and refactors that keep
+behavior are not written down.
 
 ## Notes and Obsidian
 
@@ -133,9 +313,11 @@ Notes connect to Obsidian with nothing to set up:
 
 - If the project folder is inside an Obsidian vault, notes go there.
 - Otherwise, if Obsidian is installed, they go to the vault Obsidian has open (or opened last), found in Obsidian's own list of vaults.
-- Otherwise they go to `.yamori/notes/` in the project. Notes written there move into the vault once Yamori finds one; nothing in the vault is overwritten.
+- Otherwise they go to `.yamori/notes/` in the project.
 
-Notes update by themselves: when you open Yamori, save code, map, review, or ask your agent. The top of the Your System tab says where they are and when they last synced; click it for the folder, **Open in Obsidian** and **Show the folder**. **Update** also says what it did, including when nothing changed. `yamori.obsidian.vaultPath` picks a vault by hand; `yamori.obsidian.auto` turns the search off.
+When the notes folder changes (a vault set or chosen), the map asks first, and Yamori writes no notes until you answer: **Move notes** copies the notes you wrote in into the new folder (where both folders have your text in a note, both copies are kept), Yamori's own notes are rewritten there in place, and the old folder is renamed, not deleted; **Keep where they are** leaves them and writes the new folder right away.
+
+Notes update by themselves: when you open Yamori, save code, map, or ask your agent. The top of the Your System tab says where they are and when they last synced; click it for the folder, **Open in Obsidian** and **Show the folder**. **Update** also says what it did, including when nothing changed. `yamori.obsidian.vaultPath` picks a vault by hand; `yamori.obsidian.auto` turns the search off. VS Code shares the vault you pick with the browser map (`yamori open`, `yamori serve`) and your agents through `~/.yamori/config.json`, so they all write the same notes; without VS Code, set it with `yamori config set obsidianVault <folder>`.
 
 In the vault, under `Yamori/<repo>/`:
 
@@ -152,9 +334,9 @@ Yamori rewrites only its own description, between `<!-- yamori:start -->` and `<
 
 ## Updates and cost
 
-Looking at the map, a step, its code or notes never calls AI: it reads `.yamori/yamori.db`, the pseudocode cache and the notes.
+Looking at what the map already holds calls no AI: it reads `.yamori/yamori.db`, the pseudocode cache and the notes. Plain words the map doesn't have yet (an AI call's summary, a worktree's changes, a commit's card) are asked of your AI CLI's quick model when you open them, once per version of the code, in trusted folders only.
 
-After you save a file, Yamori compares its content hash. Only steps with code in that file are marked as changed. About two seconds after saves stop (longer while an agent edits several files, or at once when it says it is done), each affected step gets one cheap AI call with the step and the before/after of its changed functions, never the whole system. A source excerpt of one function is sent only when that file has neither current pseudocode nor a current AI note. Nothing runs during a git rebase or merge.
+After you save a file, Yamori compares its content hash. Only steps with code in that file are marked as changed, about a third of a second after saves stop (8 s after the last save while an agent edits several files, so a function it moves between files is never caught half-way; at once when it says it is done); the map shows the change within about half a second. Once the project has been quiet for 45 seconds (or at once when an agent says it is done), each affected step gets one cheap AI call with the step and the before/after of its changed functions, never the whole system. A source excerpt of one function is sent only when that file has neither current pseudocode nor a current AI note. Nothing runs during a git rebase or merge.
 
 - `yamori.stages.autoUpdate` (default on): turn off to wait for **Update**.
 - **AI use** (top right) lists every call today: what it was for, model, input, cached and output tokens, and cost.
@@ -166,15 +348,21 @@ Before any of that, Yamori fixes what it can by itself, each time the map opens 
 - **Lines.** A step whose function moved within its file points at its new lines.
 - **Moves and renames.** A step whose function left its file (a renamed module, a split) follows it, found by git's rename detection or by its unchanged code. Its stage is marked only if the code itself changed.
 - **Gone files.** A deleted file no step uses leaves the map's file list.
+- **Gone functions.** A box whose function is gone from the code (deleted, renamed or split in two) is replaced by the new functions of its file that a box now calls or hands over, in its place. With none, the box leaves the map. Only a function the map has read is ever taken off, and never because of a file that reads as empty.
 - **New code joins.** Some new functions join a stage with no AI call:
-  - A function a mapped step newly calls joins that step's stage, right after it.
+  - A function a mapped step newly calls joins that step's stage, right after it. So does one the step hands to another call to run: `pool.submit(work, …)`, `Thread(target=work)`, `map(work, items)`, `partial(work)`, `.then(work)`. A handed-over name counts when the function is defined in that file or imported into it, and not when it's a parameter or a variable of the same name.
   - A new command or route beside mapped ones joins its nearest neighbour's stage. That covers a decorated function such as `@app.command`, or a public function in a workflow's entry file.
+  - **Every AI call gets a box.** An AI call a mapped step reaches joins its stage under that step: when the step calls it or hands it over, and through private helpers that have no box of their own. That holds even if it existed when the map was made, and past the usual limits on how many functions join at once. One defined inside a box's lines is already shown in that box. When the map works out its AI calls again (after a change) and finds one without a box, it runs this catch-up once more, so a call split in two gets two boxes.
 
-  The step's words come from the function's saved pseudocode, else its docstring, else its name. With the local agent on (`yamori.watcher.enabled`) and a model set up, a step whose words came from a docstring or a name is reworded on your machine, when it is idle and on power, at no cloud cost. Then it compares the step with the part's stages, once. If another stage fits better, **Yamori asks** on the map ("Move … from Act to Report?", with its reason): **Move it** moves the step there with the steps under it, **Keep it here** leaves it. Nothing moves without your yes; dismiss these often and they stop. Words you wrote, or a refresh wrote since, and pinned stages are never touched. A function that already existed when the map was made was left out on purpose and is never added. Private helpers, one- or two-liners and nested closures stay inside their caller's step.
+  The step's words come from the function's saved pseudocode, else its docstring, else its name. It keeps those words until an update of its stage rewrites them. Words you wrote, or a refresh wrote since, and pinned stages are never touched. Any other function that already existed when the map was made was left out on purpose and is never added. Private helpers, one- or two-liners and nested closures stay inside their caller's step.
 - **Comment-only changes.** A stage whose steps changed only in comments, docstrings or a renamed local name or parameter is current again, with no AI call.
 - **Edits made while the map was closed.** An agent or git changing files with the editor shut marks the right stages when the map opens.
 
-With `yamori hook install` (or **Connect agents**), Claude Code's and Codex's edits reach the map as they happen, through the same steps, even with VS Code closed. A background worker does it, so the agent waits for nothing and gets no extra tokens.
+**After an edit, only what it reaches is worked out again.** How the parts call each other, the AI calls, their traces and the logic marks are read again in the background a third of a second after each save, with no AI. The page then asks again for the AI list and the logic marks it holds; when neither changed, only a short tag comes back and nothing is drawn again. Each file's text is read from disk only after it changed (its size, times or inode moved), and what was worked out from it is kept. A file's AI calls and an AI call's trace are kept with every file and lookup they came from: a function's callers, the functions of a name, where a field is set, the part a file belongs to. They're used again only when each of those gives the same as before, so a result is never kept past a change that could alter it. A path traced into a prompt is kept with the files and names it was worked out from. On a project of about 500 code files one edit takes about 0.2 s to catch up; on a made-up one of 8,000, about 0.45 s. The browser map reads only the files that changed into its code graph; a new file reads the whole folder, so which files the map holds stays the folder read's to decide.
+
+**Opening the map again reads what it kept.** What the map works out from each file's text (its code facts, file reads and writes, decisions, calls and flows) is kept on disk by the text's hash, in the map's folder for the project (outside the project). A map opened again, or a branch switched back, reads those instead of parsing the files. They're kept in a folder for the version of the code that wrote them, so a newer Yamori never reads an older one's. Files no text has used in two weeks, and older versions' folders, are removed. **A first read uses several cores**: the browser map and `yamori` parse many files at once on up to four threads (the VS Code extension parses on its own thread). **Every code file up to 10,000** is read, so a large codebase's wiring, AI calls and logic are complete; docs and data files fill what's left of 500 files, as before. On a project of about 500 code files, opening the map again takes about 0.5 s to rebuild its wiring instead of about 1.9 s.
+
+With `yamori hook install` (or **Connect agents**), your agents' edits reach the map as they happen (every agent but Cursor), through the same steps, even with VS Code closed. A background worker does it, so the agent waits for nothing and gets no extra tokens.
 
 **Compare a branch** lists what the branch changed that is not on the map. Docs, tests and config are never on the map, so they are counted in one line instead of being listed.
 
@@ -182,13 +370,13 @@ Changing the AI model or Yamori's prompts does not redo the map by itself.
 
 ## Agents (MCP)
 
-**Yamori: Connect Claude Code, Codex & Cursor** registers Yamori's MCP server with Claude Code, Codex, and with Cursor (`~/.cursor/mcp.json`) when Cursor is installed. Agents are shown fourteen tools, built to replace a search-then-read loop rather than add to it:
+**Yamori: Connect Claude Code, Codex, Grok, Cursor & Antigravity** registers Yamori's MCP server with Claude Code, Codex and Grok, with Cursor (`~/.cursor/mcp.json`) when Cursor is installed, and with Antigravity (`~/.gemini/config/mcp_config.json`, read by its editor and its CLI) when it is installed. Agents are shown fourteen tools, built to replace a search-then-read loop rather than add to it:
 
 | Tool | What it returns | Cost |
 |---|---|---|
 | `find(query, limit?, code?)` | Where or how something happens, in one call: the best-matching functions, classes or script sections, each with file:lines, what it does, its part and step, and its source lines. A question in plain words or an exact name | no AI |
 | `list_stages(workflow?, detail?)` | Without arguments: what the system does, its parts, how they call each other (from the code, such as "Server → Command-line tool: runs cli"), and the system notes. With a part: its steps in order, the parts that call it and the parts it calls | no AI |
-| `get_stage(workflow?, stage, detail?)` | A step's functions (file:lines, what each does) and the system, part and step notes as constraints. From the code: who calls into the step, what it calls, the files it reads and writes with the other parts using them, and where it asks a model (the model, the setting that names it, the prompt) | no AI |
+| `get_stage(workflow?, stage, detail?)` | A step's functions (file:lines, what each does) and the system, part and step notes as constraints. From the code: who calls into the step, what it calls, the files it reads and writes with the other parts using them, where it asks a model (the model, the setting that names it, the prompt files it is told by), and how many AI calls and rules its code holds; `detail: "full"` lists each step's AI calls, rules and calls on the way to a model | no AI |
 | `read_source(path, start_line?, end_line?, symbol?)` | Numbered source lines; `symbol` reads one function or class | no AI |
 | `file_info`, `get_pseudocode`, `get_view`, `get_plan` | One file's definitions and links; its pseudocode; what you are looking at; the current plan | no AI |
 | `pseudocode_guide` | How to write pseudocode Yamori will accept | no AI |
@@ -209,6 +397,6 @@ node scripts/bench-mcp/report.js
 
 ## Storage
 
-`.yamori/yamori.db` (SQLite, git-ignored) holds the parts, their steps, how parts connect (with the calls between them that Yamori found in the code), file hashes, the review queue and the AI-use log. It is derived from code and can be deleted; your renames and merges are the only edits it keeps. The Your System tab needs the editor's built-in SQLite (VS Code 1.101 or newer).
+`.yamori/yamori.db` (SQLite, git-ignored) holds the parts, their steps, how parts connect (with the calls between them, the AI calls with their prompts and the ML models that Yamori found in the code), file hashes, the review queue and the AI-use log. It is derived from code and can be deleted; your renames and merges are the only edits it keeps. The Your System tab needs the editor's built-in SQLite (VS Code 1.101 or newer).
 
 Links from notes into the code use `vscode://cowana-ai.yamori/open?file=<path>&line=<n>`.

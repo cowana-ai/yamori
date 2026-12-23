@@ -21,7 +21,7 @@ const { NODE_RUNTIME_ENV } = require('../constants');
 
 module.exports = function projectMapPanel({ engine, vscode, setting, cliPathFor, connectionOptions, quickModel, openNotebookAt, connectAgents, planComments, APPROVED_PROMPT }) {
   const { CHAT_SCHEMA, implementPlan, disposePlanningSession, planPatchPrompt, parsePlanPatch, PLAN_PATCH_SCHEMA, planPrompt, parsePlan, stepDetailPrompt, parseStepDetail, PLAN_SCHEMA, STEP_DETAIL_SCHEMA, flowPrompt, parseFlow, FLOW_SCHEMA, FLOW_FORMAT_VERSION, providerStatus, clearProviderStatus, isSetupProblem, LEVELS, PROVIDERS, PROMPT_FORMAT_VERSION, hash, listModels, listEfforts, findCLI, cliLaunch, requestStructured, notesPrompt, parseNotes, mapSummaryPrompt, parseMapSummary, NOTES_SCHEMA, MAP_SUMMARY_SCHEMA } = engine;
-  function createProjectMap(context, { openFile, openSetup, focusCanvasConnection, decisionRuntime, api = vscode, indexer = new project.Indexer() } = {}) {
+  function createProjectMap(context, { openFile, openSetup, api = vscode, indexer = new project.Indexer() } = {}) {
     const cache = new LocalCache(require('yamori/internal/paths').cacheDir());
     const maps = new Map(), listeners = new Set();
     const visibleSourceEditors = (api.window.visibleTextEditors || []).filter(editor => editor.document?.uri?.scheme === 'file');
@@ -292,13 +292,15 @@ module.exports = function projectMapPanel({ engine, vscode, setting, cliPathFor,
           const rootReal = await fs.realpath(entry.root.fsPath);
           const order = new Map(project.prioritizeFiles(found.map(uri => relative(entry.root.fsPath, uri.fsPath)).filter(Boolean)).map((rel, index) => [rel, index]));
           const files = found.map(uri => ({ uri, rel: relative(entry.root.fsPath, uri.fsPath) })).filter(item => item.rel).sort((a, b) => order.get(a.rel) - order.get(b.rel));
-          const limited = files.length > project.MAX_FILES;
+          // Every code file up to the map's cap, then docs and data files up to the old total.
+          const selection = project.scanSelection(files.map(item => item.rel));
+          const picked = new Set(selection.files), limited = selection.limited;
           const manifests = {};
           for (const uri of await api.workspace.findFiles(new api.RelativePattern(entry.root, '**/{package.json,go.mod,Cargo.toml}'), EXCLUDED_GLOB, 50)) {
             const rel = relative(entry.root.fsPath, uri.fsPath);
             if (rel) try { manifests[rel] = await readSource(entry, rootReal, uri); } catch { /* Unreadable manifests add nothing. */ }
           }
-          const scanned = await project.scanFiles(files.slice(0, project.MAX_FILES).map(item => ({ rel: item.rel, read: () => readSource(entry, rootReal, item.uri, true) })), entry.graph, indexer,
+          const scanned = await project.scanFiles(files.filter(item => picked.has(item.rel)).map(item => ({ rel: item.rel, read: () => readSource(entry, rootReal, item.uri, true) })), entry.graph, indexer,
             { onProgress: ({ done, total }) => { entry.progress = `Scanning files ${done}/${total}…`; post(entry); } });
           entry.graph = { ...project.buildGraph(scanned.records, manifests), scannedAt: Date.now(), limited, root: entry.key };
           const referenced = (entry.plans?.current?.steps || []).filter(step => !step.newFile).map(step => step.file);
@@ -955,13 +957,15 @@ module.exports = function projectMapPanel({ engine, vscode, setting, cliPathFor,
       const chosen = await api.window.showQuickPick?.([
         { label: 'Continue a Codex conversation', action: 'codex', description: 'Import a local conversation from this project and resume its native context' },
         { label: 'Continue a Claude Code conversation', action: 'claude', description: 'Import a local conversation from this project and resume its native context' },
-        { label: 'Open current conversation in agent terminal', action: 'open', description: 'Resume the same native session in Codex, Claude Code or Cursor' },
+        { label: 'Continue a Grok conversation', action: 'grok', description: 'Import a local Grok session from this project and resume it' },
+        { label: 'Continue an Antigravity conversation', action: 'antigravity', description: 'Import a conversation from Antigravity’s CLI (agy) in this project and resume it' },
+        { label: 'Open current conversation in agent terminal', action: 'open', description: 'Resume the same native session in Codex, Claude Code, Grok, Antigravity or Cursor' },
         { label: 'Sync linked conversation', action: 'sync', description: 'Read external updates locally, without an AI call' },
         { label: 'Copy project context', action: 'copy', description: 'For moving to another provider or a web-only chat' },
         { label: 'Paste a conversation handoff', action: 'paste', description: 'Import context from a web-only or exported chat' }
       ], { title: 'Continue between Yamori and your agent' });
       if (!chosen) return;
-      if (['codex', 'claude'].includes(chosen.action)) {
+      if (['codex', 'claude', 'grok', 'antigravity'].includes(chosen.action)) {
         const provider = chosen.action, candidates = await nativeSessions.list(provider, entry.root.fsPath, cliPathFor(api, provider));
         if (!candidates.length) { api.window.showInformationMessage?.('No saved ' + PROVIDERS[provider] + ' conversations were found for this project. Use Paste a conversation handoff for a web-only chat.'); return; }
         const picked = await api.window.showQuickPick?.(candidates.map(item => ({ label: item.title.replace(/\s+/g, ' ').slice(0, 120), description: new Date(item.updatedAt).toLocaleString() + (item.branch ? ' · ' + item.branch : ''), session: item })), { title: 'Continue a conversation in ' + path.basename(entry.root.fsPath), placeHolder: 'Choose a finished or idle session' });
@@ -974,14 +978,14 @@ module.exports = function projectMapPanel({ engine, vscode, setting, cliPathFor,
       } else if (chosen.action === 'open') {
         const provider = planningProvider(), session = projectConversation(entry).sessions[provider];
         if (!session?.id) { api.window.showInformationMessage?.('Start a conversation in Work first, or import a native session. Copy project context is available for other chats.'); return; }
-        const binary = await findCLI(provider, cliPathFor(api, provider)), launch = cliLaunch(binary, provider === 'codex' ? ['resume', session.id] : ['--resume', session.id]);
+        const binary = await findCLI(provider, cliPathFor(api, provider)), launch = cliLaunch(binary, provider === 'codex' ? ['resume', session.id] : provider === 'antigravity' ? ['--conversation', session.id] : ['--resume', session.id]);
         api.window.createTerminal?.({ name: 'Yamori · ' + PROVIDERS[provider], cwd: entry.root.fsPath, shellPath: launch.command, shellArgs: launch.args, env: launch.env }).show(); session.linked = true; planSave(entry);
       }
     }
     async function planCopy(entry, only) {
       const plan = currentPlan(entry); if (!plan?.steps.length) return;
       await api.env.clipboard.writeText(planner.promptFromPlan(plan, { only: Number.isInteger(only) && only >= 1 && only <= plan.steps.length ? only : undefined }));
-      api.window.showInformationMessage?.('Yamori: the plan is copied as a prompt for Claude Code or Codex.');
+      api.window.showInformationMessage?.('Yamori: the plan is copied as a prompt for your agent.');
     }
     async function planExport(entry) {
       const plan = currentPlan(entry); if (!plan?.steps.length) return;
@@ -994,12 +998,9 @@ module.exports = function projectMapPanel({ engine, vscode, setting, cliPathFor,
       if (context.extensionUri && api.Uri.joinPath) panel.iconPath = api.Uri.joinPath(context.extensionUri, 'media', 'yamori.png');
       panel.webview.html = mapHTML(context.globalState.get('readingPalette', 'auto'));
       entry.panel = panel; watch(entry); void refreshGit(entry);
-      // On screen or not: Yamori's local agent works while a map of the project is.
-      stageSupport.mapViewed?.(entry, 'map', panel.visible !== false);
-      panel.onDidChangeViewState?.(() => stageSupport.mapViewed?.(entry, 'map', panel.visible !== false));
       // Your agent session starts by itself with the panel, out of the way, so Chat is instant.
       if (setting(api, 'chatInTerminal', true) !== false && setting(api, 'chatAutoStart', true) !== false) void agentSessions?.ensure(entry).then(() => post(entry)).catch(() => {});
-      panel.onDidDispose(() => { stageSupport.mapViewed?.(entry, 'map', false); entry.panel = undefined; unwatch(entry); entry.notesController?.abort(); entry.flowController?.abort(); entry.planController?.abort(); entry.search = undefined; entry.flow = undefined; });
+      panel.onDidDispose(() => { entry.panel = undefined; unwatch(entry); entry.notesController?.abort(); entry.flowController?.abort(); entry.planController?.abort(); entry.search = undefined; entry.flow = undefined; });
       panel.webview.onDidReceiveMessage(async message => {
         try { await receive(entry, message); } catch (e) { entry.error = e.message; post(entry); }
       });
@@ -1015,9 +1016,8 @@ module.exports = function projectMapPanel({ engine, vscode, setting, cliPathFor,
       panel.webview.html = stagesHTML(context.globalState.get('readingPalette', 'auto'));
       entry.systemPanel = panel;
       stagesHost?.attach(entry, panel.webview);
-      stageSupport.mapViewed?.(entry, 'system', panel.visible !== false);
-      panel.onDidDispose(() => { stageSupport.mapViewed?.(entry, 'system', false); if (entry.systemPanel !== panel) return; entry.systemPanel = undefined; stagesHost?.detach(entry); });
-      panel.onDidChangeViewState?.(() => { stageSupport.mapViewed?.(entry, 'system', panel.visible !== false); if (panel.active) noteView(entry, { tab: 'Your System' }); });
+      panel.onDidDispose(() => { if (entry.systemPanel !== panel) return; entry.systemPanel = undefined; stagesHost?.detach(entry); });
+      panel.onDidChangeViewState?.(() => { if (panel.active) noteView(entry, { tab: 'Your System' }); });
       panel.webview.onDidReceiveMessage(async message => {
         // The controller shows its own errors in the map; what escapes it goes to the log.
         try { if (message?.type === 'stages') await stagesHost?.message(entry, message.message); } catch (error) { console.error('Yamori map:', error?.message || error); }
@@ -1234,7 +1234,11 @@ module.exports = function projectMapPanel({ engine, vscode, setting, cliPathFor,
       async rescanFiles(entry, files) {
         const rootReal = await fs.realpath(entry.root.fsPath);
         entry.graph = await project.includeSourceFiles(entry.root.fsPath, entry.graph, files, indexer, rel => readSource(entry, rootReal, fileUri(entry, rel), true));
-        await entry.store.save('graph', entry.graph).catch(() => {});
+        // Saved once edits pause, not on every save: a large project's graph is megabytes, and an
+        // older copy only means the next opening hashes a few more files.
+        clearTimeout(entry.graphSaveTimer);
+        entry.graphSaveTimer = setTimeout(() => { void entry.store.save('graph', entry.graph).catch(() => {}); }, 3000);
+        entry.graphSaveTimer.unref?.();
         return entry;
       },
       // Notebooks as their code view, the text the indexer's lines refer to.
@@ -1259,11 +1263,18 @@ module.exports = function projectMapPanel({ engine, vscode, setting, cliPathFor,
         catch { return ((await fs.readFile(path.join(info.gitDir, 'packed-refs'), 'utf8').catch(() => '')).split('\n').find(line => line.endsWith(' ' + ref)) || '').split(' ')[0] || undefined; }
       },
       agentProviderPath: provider => cliPathFor(api, provider),
-      nativeWatchSettings: () => require('../watcher').readSettings(api),
-      focusCanvasConnection, decisionRuntime,
+      // Whose session logs Yamori reads (yamori.agentWatch.*), for the agents' chips and cards.
+      agentReads() {
+        const config = api.workspace.getConfiguration?.('yamori.agentWatch');
+        if (config?.get?.('enabled') === false) return [];
+        const list = config?.get?.('agents');
+        return Array.isArray(list) && list.length ? list : ['claude', 'codex', 'grok', 'antigravity'];
+      },
+      // An agent card's Connect: its tools and hooks, after the map said which files change.
+      connectAgent: agent => connectAgents(context, api, { only: [agent], confirm: false }).then(lines => lines || []),
       async connection(tier) {
         const provider = context.globalState.get('provider');
-        if (!PROVIDERS[provider]) throw new Error('Set up Claude Code, Codex or Cursor first (Yamori: Set Up AI).');
+        if (!PROVIDERS[provider]) throw new Error('Set up an AI first (Yamori: Set Up AI).');
         const main = connectionOptions(context.globalState, provider, api);
         return tier === 'main' ? main : { ...main, ...(await quickModel(provider, main.cliPath, api) || {}) };
       },

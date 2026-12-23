@@ -202,3 +202,18 @@ test('an unclosed quote before many backslashes scans in linear time', () => {
   assert.ok(Date.now() - started < 1000, 'finishes at once');
   assert.ok(Array.isArray(found));
 });
+
+test('a path name set in two functions of a file: each read uses the value set before it, one entry per line', () => {
+  const code = `
+def load_rules(root, name):
+    path = root / "rules" / f"{name}.md"
+    return path.read_text(encoding="utf-8")
+
+
+def load_notes(root, name):
+    path = root / "notes" / f"{name}.txt"
+    return path.read_text(encoding="utf-8")
+`;
+  const reads = fileAccess(code, { lang: 'python', every: true }).filter(item => item.mode === 'read').map(item => [item.pattern, item.line]);
+  assert.deepEqual(reads, [['{root}/rules/{name}.md', 4], ['{root}/notes/{name}.txt', 9]]);
+});

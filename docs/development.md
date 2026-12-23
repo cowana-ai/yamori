@@ -99,11 +99,11 @@ off. The demo GIF stays in git and out of the VSIX. Open VSX shows
 package.json          Private workspace root ("workspaces": ["packages/*"])
 packages/core/        Yamori's engine (yamori on npm; ESM TypeScript)
   src/paths.ts        ~/.yamori (or $YAMORI_HOME) and core's assets; the only import.meta.url
-  src/engine/         engine.cjs (Claude Code, Codex and Cursor runs), cards, schemas, validators
+  src/engine/         engine.cjs (runs of the five AI CLIs), cards, schemas, validators
   src/project/        graph.cjs (tree-sitter scan), find, plan, agent sessions
   src/storage/        cache.cjs (the pseudocode cache) and its one-time migration
   src/stages/         the stage map: SQLite store, generation, review, vault, steer, controller
-  src/provider/       Claude Code, Codex and Cursor behind one interface, and their precedence
+  src/provider/       The five AI CLIs behind one interface, and their precedence
   src/host/           what a host provides (settings, trust, watcher, logger, ui); the Node host
   src/config/         ~/.yamori/config.json and per-project user config (~/.yamori/projects)
   src/shared/         constants, tokens, text helpers (lineDiff, stepSearch)
@@ -161,6 +161,18 @@ scripts/bench-mcp/    MCP token benchmark
   `dist/extension.js`), the staged VSIX manifest and the agent sessions.
 - `npm run docs:tools -- --check` fails when `docs/mcp.md` doesn't match the tools.
 - `npm run pack:check --workspace yamori` packs the npm package and runs it through `npx`.
+- `npm run bench --workspace yamori` times how the map keeps up as a project grows: it makes
+  projects of 500 and 4000 code files (`-- --files 500,8000` for others) and reads each cold
+  (on the map's threads), reopened (nothing in memory, each file's results kept on disk), again
+  with nothing changed, and after one edit. `-- --check` fails when a step grows much
+  faster than the project (over 1.5× the growth in files): work that compares everything with
+  everything shows there long before it is slow on a real project. The time on a machine is
+  not checked, only how it grows.
+- `packages/core/test/keep-up.test.ts` edits a made-up project step by step (functions added,
+  renamed and deleted, lines shifted, prompts and settings changed, files added and deleted) and
+  checks after each edit that the wiring kept up from the read before is the same as a fresh
+  read. Anything kept between reads must be checked against what it came from; this test fails
+  when a kept result is used without that check.
 
 ## Releases
 

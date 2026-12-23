@@ -12,10 +12,20 @@ import test from 'node:test';
 import { BUDGETS, compact, less, tokens } from '../src/mcp/budgets.ts';
 import { getStage } from '../src/mcp/tools/get-stage.ts';
 import { listStages } from '../src/mcp/tools/list-stages.ts';
+import { aiId } from '../src/stages/ai-index.ts';
 import { closeStageDb, dbPath } from '../src/stages/db.ts';
 import { createStageTools } from '../src/stages/mcp-tools.ts';
 import { WIRING_VERSION } from '../src/stages/wiring.ts';
-import { aiLine, capped, partWiring, savedWiring, stageWiring, systemLinks } from '../src/stages/wiring-facts.ts';
+import {
+  aiLine,
+  capped,
+  logicLine,
+  logicSum,
+  partWiring,
+  savedWiring,
+  stageWiring,
+  systemLinks,
+} from '../src/stages/wiring-facts.ts';
 import { flowMap, noSqlite } from './helpers/flow-map.ts';
 
 const skip = noSqlite;
@@ -100,6 +110,22 @@ test('a stage: who calls into it, what it calls, its files with the other parts 
   assert.equal(
     aiLine(draw as any, { brief: true }),
     'drawOne: a picture from openai/gpt-image-1 (setting art.model, config.json:2)',
+  );
+  // A model written at the call has no setting.
+  assert.equal(
+    aiLine(
+      { ...(draw as any), models: [{ value: 'openai/gpt-image-1-mini', key: '', file: 'art/draw.ts', line: 9 }] },
+      { brief: true },
+    ),
+    'drawOne: a picture from openai/gpt-image-1-mini (written in the code, draw.ts:9)',
+  );
+  // The files pasted into its message, as its card says.
+  assert.equal(
+    aiLine(
+      { ...(plan as any), inputs: ['checks/questions.yaml', 'readers/profile.md', 'notes/tone.md'] },
+      { brief: true },
+    ),
+    'planSet: text from openai/gpt-5.2 (setting planner.model, config.json:2); prompt plan_prompt.ts; pasted in questions.yaml, profile.md +1',
   );
   // A model matched only by its setting's name says so.
   const judge = stageWiring(db, facts, 'review', 'judge');
@@ -299,4 +325,108 @@ test("the editor's server tells the same facts: brief lines and full lists", { s
     closeStageDb(dbPath(root));
     fs.rmSync(root, { recursive: true, force: true });
   }
+});
+
+test("a stage's logic for agents: each step's AI calls, rules and calls into more; brief counts them in a line, full lists them, within budget", {
+  skip,
+}, () => {
+  const { db, wiring } = flowMap();
+  const plan = aiId(wiring.ai[0].site),
+    draw = aiId(wiring.ai[1].site);
+  const rule = (kind: string, line: number, text: string) => ({ kind, line, end: line, text });
+  const fn = (file: string, symbol: string, line: number, end: number, extra: any) => ({
+    key: `${file}#${symbol}@${line}`,
+    file,
+    symbol,
+    line,
+    end,
+    part: 'art',
+    ...extra,
+  });
+  wiring.logic = [
+    fn('art/tools.ts', 'makeSetTool', 1, 9, {
+      rules: [rule('parallel', 3, 'Runs drawOne for each of parts at the same time')],
+      calls: [
+        { key: 'art/handler.ts#planSet@11', line: 4 },
+        { key: 'art/handler.ts#drawOne@21', line: 5 },
+      ],
+    }),
+    fn('art/handler.ts', 'planSet', 11, 19, {
+      ai: [{ id: plan, line: 14 }],
+      rules: [rule('table', 12, 'Picks by kind: chart → chart-prompt · otherwise photo-prompt')],
+      calls: [{ key: 'art/prompts.ts#pickStyle@1', line: 13 }],
+    }),
+    fn('art/prompts.ts', 'pickStyle', 1, 8, {
+      rules: [rule('choice', 2, 'When tone is "dark": "night" · otherwise "day"')],
+    }),
+    fn('art/handler.ts', 'drawOne', 21, 29, {
+      ai: [{ id: draw, line: 25 }],
+      rules: [rule('retry', 26, 'Tries again when it fails, up to 3 (withRetry)')],
+    }),
+  ];
+  const make: any = stageWiring(db, wiring, 'art', 'make');
+  assert.deepEqual(
+    make.logic.map((step: any) => [
+      step.symbol,
+      step.marks.map((mark: any) => `${mark.kind}${mark.ai ? '+ai' : ''}: ${mark.text}`),
+    ]),
+    [
+      [
+        'makeSetTool',
+        [
+          'rule: parallel: Runs drawOne for each of parts at the same time',
+          'call+ai: planSet: asks gpt-5.2, 2 decisions',
+          'call+ai: drawOne: asks gpt-image-1, 1 decision',
+        ],
+      ],
+      [
+        'planSet',
+        [
+          'rule: table: Picks by kind: chart → chart-prompt · otherwise photo-prompt',
+          'call: pickStyle: 1 decision',
+          'ai+ai: Asks gpt-5.2',
+        ],
+      ],
+      [
+        'drawOne',
+        ['ai+ai: Asks gpt-image-1 for a picture', 'rule: retry: Tries again when it fails, up to 3 (withRetry)'],
+      ],
+    ],
+  );
+  assert.deepEqual(make.logicCounts, { ai: 2, ml: 0, rules: 4, models: ['gpt-5.2', 'gpt-image-1'] });
+  // AI calls and the calls on the way to one first; brief keeps three and leaves out calls into rules only.
+  assert.equal(
+    logicLine(make.logic[1]),
+    'planSet: Asks gpt-5.2; table: Picks by kind: chart → chart-prompt · otherwise photo-prompt; pickStyle: 1 decision',
+  );
+  assert.equal(
+    logicLine(make.logic[1], { brief: true }),
+    'planSet: Asks gpt-5.2; table: Picks by kind: chart → chart-prompt · otherwise photo-prompt',
+  );
+  assert.equal(
+    logicSum(make.logicCounts),
+    '2 AI calls (gpt-5.2, gpt-image-1), 4 rules in its code and what it calls; detail full lists them by step',
+  );
+  // The lean server: one line of counts in brief, the steps' lines in full.
+  const view = {
+    workflowId: 'art',
+    id: 'make',
+    name: 'Make the pictures',
+    gist: 'g',
+    notes: '',
+    pendingSummaries: [],
+    steps: [{ file: 'art/tools.ts', symbol: 'makeSetTool', lines: [1, 9], does: 'Starts drawing the set' }],
+    wiring: make,
+  };
+  const brief: any = getStage.run(lean({ get: view }), { stage: 'make' });
+  assert.deepEqual(brief.wiring.logic, [
+    '2 AI calls (gpt-5.2, gpt-image-1), 4 rules in its code and what it calls; detail full lists them by step',
+  ]);
+  assert.ok(tokens(compact(brief)) <= BUDGETS.getStage.brief);
+  const full: any = getStage.run(lean({ get: view }), { stage: 'make', detail: 'full' });
+  assert.equal(full.wiring.logic.length, 3);
+  assert.match(
+    full.wiring.logic[0],
+    /^makeSetTool: planSet: asks gpt-5\.2, 2 decisions; drawOne: asks gpt-image-1, 1 decision; parallel: /,
+  );
 });

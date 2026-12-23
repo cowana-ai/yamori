@@ -2,11 +2,14 @@
 // makes paths repo-relative (dropping edits outside the repo), caps every field, flags
 // claims, and counts what could not be read so a session can say it is partial.
 // Ids are `${sessionId}:${seq}` in record order, so the same bytes give the same ids.
+import { isTransportPrompt, requestOf } from '../project/transport.ts';
 import { claimFlags } from './claims.ts';
+import { ANTIGRAVITY_PARSER_VERSION, antigravityParser } from './parsers/antigravity.ts';
 import { CLAUDE_PARSER_VERSION, claudeParser } from './parsers/claude.ts';
 import { CODEX_PARSER_VERSION, codexParser } from './parsers/codex.ts';
 import { isTestCommand } from './parsers/commands.ts';
 import { heredocWrites } from './parsers/diff.ts';
+import { GROK_PARSER_VERSION, grokParser } from './parsers/grok.ts';
 import { headerOf } from './parsers/record.ts';
 import {
   type Agent,
@@ -31,11 +34,21 @@ export const CAPS = {
 // More unknown or unreadable records than this share marks a session partial.
 export const PARTIAL_SHARE = 0.2;
 
-export const PARSERS: Record<Exclude<Agent, 'cursor'>, LogParser> = { claude: claudeParser, codex: codexParser };
+export const PARSERS: Record<Exclude<Agent, 'cursor'>, LogParser> = {
+  claude: claudeParser,
+  codex: codexParser,
+  grok: grokParser,
+  antigravity: antigravityParser,
+};
 export const PARSER_VERSIONS: Record<Exclude<Agent, 'cursor'>, number> = {
   claude: CLAUDE_PARSER_VERSION,
   codex: CODEX_PARSER_VERSION,
+  grok: GROK_PARSER_VERSION,
+  antigravity: ANTIGRAVITY_PARSER_VERSION,
 };
+
+// Agents whose shell commands' results come after them, and who report heredoc writes nowhere else.
+const HEREDOC_LATER = new Set<string>(['grok', 'antigravity']);
 
 export interface SessionInfo {
   sessionId?: string;
@@ -57,6 +70,9 @@ export interface NormalizeOptions {
   roots?: string[];
   // Used when the log does not name its session (Claude names it in every record).
   sessionId?: string;
+  // The session's folder when the log does not name it (Grok's folder name, Antigravity's
+  // conversation list say it instead).
+  cwd?: string;
   // Event ids start with this instead of the session id (a subagent log: its events
   // belong to the parent session but need ids of their own).
   idPrefix?: string;
@@ -124,9 +140,12 @@ export class Normalizer {
   private seq = 0;
   private batch: AgentEvent[] = [];
 
+  // Grok's and Antigravity's heredoc commands, by call, until their result (not kept across a restart).
+  private readonly heredocs = new Map<string, { cmd: string; cwd?: string | undefined }>();
   constructor(options: NormalizeOptions) {
     this.options = options;
     if (options.sessionId) this.session.sessionId = options.sessionId;
+    if (options.cwd) this.session.cwd = options.cwd;
   }
 
   /** The state to save with the log's offset. */
@@ -242,11 +261,19 @@ export class Normalizer {
           if (record.sessionId && !this.session.sessionId) this.session.sessionId = record.sessionId;
           if (record.cwd) this.session.cwd ??= record.cwd;
           if (record.branch) this.session.branch = record.branch;
-          if (record.title) this.session.title = record.title;
+          if (record.title) {
+            const title = isTransportPrompt(record.title) ? requestOf(record.title) : record.title;
+            if (title) this.session.title = title;
+          }
           break;
-        case 'prompt':
-          this.emit({ ts: record.ts, kind: 'prompt', text: head(record.text.trim(), CAPS.promptChars) }, record.line);
+        case 'prompt': {
+          // Yamori's chat panel sends its instructions and the conversation so far, with the
+          // person's question at the end: only the question is what they asked.
+          const text = isTransportPrompt(record.text) ? requestOf(record.text) : record.text;
+          if (text?.trim())
+            this.emit({ ts: record.ts, kind: 'prompt', text: head(text.trim(), CAPS.promptChars) }, record.line);
           break;
+        }
         case 'text': {
           const flags = claimFlags(record.text);
           this.emit(
@@ -285,7 +312,13 @@ export class Normalizer {
             if (this.options.agent === 'codex' && record.exit === 0)
               for (const patch of heredocWrites(record.cmd))
                 this.editEvent(patch, record.ts, record.line, record.cwd, event.id);
-          } else if (record.callId) this.runs.set(record.callId, event);
+          } else if (record.callId) {
+            this.runs.set(record.callId, event);
+            // Grok and Antigravity write files with shell heredocs too, and report them nowhere
+            // else: the command's whole text waits for its result.
+            if (HEREDOC_LATER.has(this.options.agent) && record.cmd.includes('<<'))
+              this.heredocs.set(record.callId, { cmd: record.cmd, cwd: record.cwd });
+          }
           break;
         }
         case 'edit':
@@ -318,6 +351,19 @@ export class Normalizer {
           // Files a shell command changed happened during that command, before it ended.
           for (const patch of record.alsoChanged ?? [])
             this.editEvent(patch, run?.ts ?? record.ts, run?.logRef.line ?? record.line, record.cwd, run?.id);
+          const heredoc = this.heredocs.get(record.callId);
+          if (heredoc) {
+            this.heredocs.delete(record.callId);
+            if (record.ok && (record.exit === undefined || record.exit === 0))
+              for (const patch of heredocWrites(heredoc.cmd))
+                this.editEvent(
+                  patch,
+                  run?.ts ?? record.ts,
+                  run?.logRef.line ?? record.line,
+                  heredoc.cwd ?? record.cwd,
+                  run?.id,
+                );
+          }
           break;
         }
         case 'end':

@@ -50,6 +50,7 @@
     "smoke:binary": "node scripts/binary-smoke.mjs",
     "build:parser": "node scripts/build-parser.mjs",
     "build:validation": "node scripts/build-validation.mjs",
+    "bench": "node --max-old-space-size=8192 scripts/bench.mts",
     "pack:check": "node scripts/pack-check.mjs",
     "prepublishOnly": "npm run build"
   },

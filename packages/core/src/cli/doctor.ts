@@ -30,7 +30,7 @@ export const DoctorOutput = z.object({
   sqlite: Check.extend({ version: z.string().optional(), wal: z.boolean().optional() }),
   providers: z.array(
     z.object({
-      id: z.enum(['claude', 'codex', 'cursor']),
+      id: z.enum(['claude', 'codex', 'cursor', 'grok', 'antigravity']),
       name: z.string(),
       found: z.boolean(),
       loggedIn: z.boolean(),
@@ -187,7 +187,15 @@ function print(io: Io, report: Doctor): void {
     );
   else out.push(`${s.mark('ok')} ${s.bold('All good.')}`);
   if (!signedIn)
-    out.push(s.dim(s.wrap('Install and sign in to Claude Code, Codex or Cursor to write pseudocode and maps.', 2, 2)));
+    out.push(
+      s.dim(
+        s.wrap(
+          'Install and sign in to Claude Code, Codex, Cursor, Grok or Antigravity to write pseudocode and maps.',
+          2,
+          2,
+        ),
+      ),
+    );
   if (report.project && !report.project.map)
     out.push(s.dim(`  Map a part with ${s.code('yamori stages generate --entry <file>')}.`));
   io.out(out.join('\n'));

@@ -19,6 +19,19 @@ const isContextFile = rel => CONTEXT_EXTENSIONS.has(posix.extname(rel).toLowerCa
 // Markdown or JSON (assets, content) never pushes code out of the map.
 const prioritizeFiles = rels => [...rels].sort((a, b) => (isContextFile(a) ? 1 : 0) - (isContextFile(b) ? 1 : 0) || (a < b ? -1 : a > b ? 1 : 0));
 const MAX_FILE_BYTES = 500000, MAX_FILES = 500, MAX_REFS = 600, MAX_PATH_STEPS = 15;
+// Code files the map reads, however many docs and data files there are: every one up to this, so
+// a large codebase is read whole (its wiring, AI calls and logic need no model). Docs and data
+// files fill what is left of MAX_FILES, as before.
+const MAX_CODE_FILES = 10000;
+const maxCodeFiles = () => Number(process.env.YAMORI_MAX_CODE_FILES) || MAX_CODE_FILES;
+// The files a folder read takes, in order: code first, up to MAX_CODE_FILES, then docs and data
+// files up to MAX_FILES in all. limited: some were left out.
+const scanSelection = rels => {
+  const ordered = prioritizeFiles(rels);
+  const code = ordered.filter(rel => !isContextFile(rel)).slice(0, maxCodeFiles());
+  const context = ordered.filter(isContextFile).slice(0, Math.max(0, MAX_FILES - code.length));
+  return { files: [...code, ...context], limited: code.length + context.length < rels.length };
+};
 // Version 2 adds definition end lines and test cases; older scans rebuild once.
 const GRAPH_VERSION = 5;
 const { observePath } = require('./input-paths.cjs');
@@ -1089,9 +1102,14 @@ async function gitInfo(root) {
 // ---- Scanning and storage ------------------------------------------------------
 
 // files: [{ rel, read: async () => text }]. Unchanged files reuse their record.
-async function scanFiles(files, previous, indexer, { signal, onProgress } = {}) {
+// extractMany(items) → each item's definitions and the rest, in order: many files parsed at once
+// (on other threads) instead of one after another; undefined back, or none given, parses here.
+async function scanFiles(files, previous, indexer, { signal, onProgress, extractMany } = {}) {
   const records = {};
   let parsed = 0, reused = 0, skipped = 0;
+  // Read and hash every file first; parse the new or changed ones together; then the records, in
+  // the files' order.
+  const seen = [];
   for (const [i, item] of files.entries()) {
     if (signal?.aborted) throw new Error('Cancelled.');
     let text;
@@ -1099,9 +1117,23 @@ async function scanFiles(files, previous, indexer, { signal, onProgress } = {}) 
     try { const raw = await item.read(); view = sourceView(item.rel, raw); text = view.text; } catch { skipped++; continue; }
     if (typeof text !== 'string' || (!text.trim() && !isContextFile(item.rel)) || Buffer.byteLength(text) > MAX_FILE_BYTES || text.includes('\0')) { skipped++; continue; }
     const digest = hash(text), old = previous?.files?.[item.rel];
-    if (old && (previous.version === undefined || previous.version === GRAPH_VERSION) && old.hash === digest) { const { test, entry, rank, ...record } = old; records[item.rel] = record; reused++; }
-    else { records[item.rel] = { hash: digest, ...(isContextFile(item.rel) ? { contextFile: true } : {}), language: view.language || GRAMMAR_FOR[posix.extname(item.rel).toLowerCase()] || posix.extname(item.rel).slice(1), ...(view.notebookCells ? { notebookCells: view.notebookCells } : {}), lines: lineCount(text), ...(await indexer.extract(view.notebookCells && view.language === 'python' ? item.rel.replace(/\.ipynb$/i, '.py') : item.rel, text)) }; parsed++; }
+    const keep = old && (previous.version === undefined || previous.version === GRAPH_VERSION) && old.hash === digest;
+    seen.push({ item, text, view, digest, keep: keep ? old : undefined, parseAs: view.notebookCells && view.language === 'python' ? item.rel.replace(/\.ipynb$/i, '.py') : item.rel });
     if (onProgress && i % 25 === 0) onProgress({ done: i + 1, total: files.length });
+  }
+  const fresh = seen.filter(one => !one.keep);
+  const many = extractMany && fresh.length ? await extractMany(fresh.map(one => ({ rel: one.parseAs, text: one.text }))).catch(() => undefined) : undefined;
+  const extracted = new Map();
+  for (const [at, one] of fresh.entries()) {
+    if (signal?.aborted) throw new Error('Cancelled.');
+    extracted.set(one, many?.[at] ?? (await indexer.extract(one.parseAs, one.text)));
+    if (onProgress && !many && at % 25 === 0) onProgress({ done: at + 1, total: fresh.length });
+  }
+  for (const one of seen) {
+    const { item, text, view, digest } = one;
+    if (one.keep) { const { test, entry, rank, ...record } = one.keep; records[item.rel] = record; reused++; continue; }
+    records[item.rel] = { hash: digest, ...(isContextFile(item.rel) ? { contextFile: true } : {}), language: view.language || GRAMMAR_FOR[posix.extname(item.rel).toLowerCase()] || posix.extname(item.rel).slice(1), ...(view.notebookCells ? { notebookCells: view.notebookCells } : {}), lines: lineCount(text), ...extracted.get(one) };
+    parsed++;
   }
   return { records, parsed, reused, skipped };
 }
@@ -1200,7 +1232,7 @@ async function locateProject(cwd, cacheRoot) {
 async function listSourceFiles(root) {
   const files = [];
   const walk = async rel => {
-    if (files.length > MAX_FILES * 40) return;
+    if (files.length > Math.max(MAX_FILES * 40, maxCodeFiles() * 2)) return;
     let entries;
     try { entries = await fs.readdir(path.join(root, rel), { withFileTypes: true }); } catch { return; }
     for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
@@ -1232,10 +1264,12 @@ async function includeSourceFiles(root, graph, paths, indexer, read) {
   for (const name of [...new Set(['package.json', 'go.mod', 'Cargo.toml', ...Object.keys(records).filter(rel => /(?:^|\/)(?:package\.json|go\.mod|Cargo\.toml)$/.test(rel))])]) { try { manifests[name] = await readInside(root, name); } catch {} }
   return { ...graph, ...buildGraph(records, manifests) };
 }
-async function scanFolder(root, previous, indexer, key) {
-  const rels = await listSourceFiles(root), limited = rels.length > MAX_FILES, manifests = {};
+// options: scanFiles' (extractMany parses many files at once on other threads).
+async function scanFolder(root, previous, indexer, key, options = {}) {
+  const rels = await listSourceFiles(root), manifests = {};
+  const { files, limited } = scanSelection(rels);
   for (const name of ['package.json', 'go.mod', 'Cargo.toml']) { try { manifests[name] = await fs.readFile(path.join(root, name), 'utf8'); } catch { /* none */ } }
-  const scanned = await scanFiles(prioritizeFiles(rels).slice(0, MAX_FILES).map(rel => ({ rel, read: () => readInside(root, rel) })), previous, indexer);
+  const scanned = await scanFiles(files.map(rel => ({ rel, read: () => readInside(root, rel) })), previous, indexer, options);
   return { ...buildGraph(scanned.records, manifests), scannedAt: Date.now(), limited, root: key || 'file://' + root };
 }
 // The guide's search: whole-word names (exact capitals) or any text (ignoring
@@ -1459,4 +1493,4 @@ function planParts(defs, text, startLine = 1, { maxParts = 6, minLines = 25 } = 
   return parts.map(part => ({ ...part, names: named.filter(item => item.line >= part.startLine && item.line <= part.endLine).map(item => item.name).slice(0, 16) }));
 }
 
-module.exports = { stampSections, gapCode, blockFreshness, shiftLineMap, scriptBlocks, prioritizeFiles, includeSourceFiles, gitInfo, sourceView, sourceLimit, projectNames, tokensOf, formatTokens, blockText, outlineText, definitionOutline, blocksAt, withLock, updateStoreFile, storeDirFor, recordStore, locateProject, listSourceFiles, readInside, scanFolder, searchProject, pseudocodeText, syncMirror, MIRROR, planParts, GRAPH_VERSION, testsFor, VALUE_KINDS, valueKind, blockAt, symbolLinks, tourStep, folderTree, readingPathFor, layoutGrouped, defaultCollapsed, folderOf, GRAMMARS, GRAMMAR_FOR, QUERIES, MAX_FILES, MAX_FILE_BYTES, Indexer, regexExtract, resolveImport, resolutionContext, buildGraph, pageRank, readingPath, graphView, layoutView, folderDepth, skeleton, noteBatches, linksFor, glossaryOf, termPattern, projectContextFor, scanFiles, ProjectStore, isTest };
+module.exports = { scanSelection, MAX_CODE_FILES, stampSections, gapCode, blockFreshness, shiftLineMap, scriptBlocks, prioritizeFiles, includeSourceFiles, gitInfo, sourceView, sourceLimit, projectNames, tokensOf, formatTokens, blockText, outlineText, definitionOutline, blocksAt, withLock, updateStoreFile, storeDirFor, recordStore, locateProject, listSourceFiles, readInside, scanFolder, searchProject, pseudocodeText, syncMirror, MIRROR, planParts, GRAPH_VERSION, testsFor, VALUE_KINDS, valueKind, blockAt, symbolLinks, tourStep, folderTree, readingPathFor, layoutGrouped, defaultCollapsed, folderOf, GRAMMARS, GRAMMAR_FOR, QUERIES, MAX_FILES, MAX_FILE_BYTES, Indexer, regexExtract, resolveImport, resolutionContext, buildGraph, pageRank, readingPath, graphView, layoutView, folderDepth, skeleton, noteBatches, linksFor, glossaryOf, termPattern, projectContextFor, scanFiles, ProjectStore, isTest };

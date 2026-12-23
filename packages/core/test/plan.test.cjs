@@ -301,6 +301,8 @@ test('over the file cap, code files come before docs and data, so content folder
 
 test('targeted MCP reads reach source beyond a capped overview and keep outside symlinks inaccessible', async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'yamori-capped-plan-'));
+  // A map capped at 500 code files (10,000 by default): the 505 below leave calculate.py out.
+  process.env.YAMORI_MAX_CODE_FILES = '500';
   try {
     const repo = path.join(root, 'repo'), store = path.join(root, 'store'); await fs.mkdir(path.join(repo, 'assets'), { recursive: true }); await fs.mkdir(path.join(repo, 'src')); await fs.mkdir(store);
     await Promise.all(Array.from({ length: 505 }, (_, i) => fs.writeFile(path.join(repo, 'assets', 'a' + i + '.py'), 'VALUE = ' + i + '\n')));
@@ -313,7 +315,7 @@ test('targeted MCP reads reach source beyond a capped overview and keep outside 
     assert.ok(JSON.parse(await fs.readFile(path.join(store, 'graph.json'), 'utf8')).files['src/calculate.py'], 'subsequent capped scans retain files used by the plan');
     await fs.writeFile(path.join(root, 'private.py'), 'PRIVATE_CONTENT'); await fs.symlink(path.join(root, 'private.py'), path.join(repo, 'src', 'outside.py'));
     const outside = await server.call('read_source', { path: 'src/outside.py' }); assert.equal(outside.isError, true); assert.doesNotMatch(outside.content[0].text, /PRIVATE_CONTENT/);
-  } finally { await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
+  } finally { delete process.env.YAMORI_MAX_CODE_FILES; await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
 });
 
 

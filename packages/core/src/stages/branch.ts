@@ -139,7 +139,8 @@ function addedRanges(diff: string) {
 const overlaps = (ranges: number[][], start: number, end: number) => ranges.some(([from = 0, to = 0]) => from <= end && to >= start);
 
 // What `ref` changes since it left `base`. indexer: core's tree-sitter Indexer (extract).
-export async function branchChanges(root: string, { ref, base, indexer, current }: { ref: string; base: string; indexer: any; current?: string | null }): Promise<BranchChanges> {
+// blame: false skips asking which commit touched each function (a function then has its file's).
+export async function branchChanges(root: string, { ref, base, indexer, current, blame: blamed = true }: { ref: string; base: string; indexer: any; current?: string | null; blame?: boolean }): Promise<BranchChanges> {
   if (!validRef(ref) || !validRef(base)) throw new Error('Pick a branch from the list.');
   const working = ref === current || ref === 'HEAD';
   const mergeBase = (await git(root, ['merge-base', base, ref]).catch(() => '')).trim();
@@ -196,7 +197,7 @@ export async function branchChanges(root: string, { ref, base, indexer, current 
       }
       // The commits behind these lines (blame), only those on the branch.
       let marks: string[] = [];
-      if (blames++ < LIMITS.blames) {
+      if (blamed && blames++ < LIMITS.blames) {
         const blame = await git(root, ['blame', '--porcelain', '-L', `${start},${end}`, ...(working ? [] : [ref]), '--', change.path]).catch(() => '');
         const shas = new Set([...blame.matchAll(/^([0-9a-f]{40}) \d+ \d+/gm)].map((match) => match[1] as string));
         marks = [...shas].map((sha) => (/^0+$/.test(sha) ? NOT_COMMITTED : inRange.get(sha))).filter((item): item is string => !!item);
@@ -207,18 +208,17 @@ export async function branchChanges(root: string, { ref, base, indexer, current 
   return { ref, base, mergeBase, working, ...(Number.isFinite(behind) ? { behind } : {}), commits, files };
 }
 
+/** `git worktree list --porcelain`, as git prints it: '' when git cannot tell. */
+export const worktreePorcelain = (root: string): Promise<string> => git(root, ['worktree', 'list', '--porcelain']).catch(() => '');
+
 /** The repo's checkout and every worktree of it (absolute paths); just `root` when git cannot tell. */
 export async function worktreeRoots(root: string): Promise<string[]> {
-  try {
-    const listed = (await git(root, ['worktree', 'list', '--porcelain']))
-      .split('\n')
-      .filter((line) => line.startsWith('worktree '))
-      .map((line) => line.slice('worktree '.length).trim())
-      .filter(Boolean);
-    return [...new Set([path.resolve(root), ...listed.map((item) => path.resolve(item))])];
-  } catch {
-    return [path.resolve(root)];
-  }
+  const listed = (await worktreePorcelain(root))
+    .split('\n')
+    .filter((line) => line.startsWith('worktree '))
+    .map((line) => line.slice('worktree '.length).trim())
+    .filter(Boolean);
+  return [...new Set([path.resolve(root), ...listed.map((item) => path.resolve(item))])];
 }
 
-export { NOT_COMMITTED, validRef };
+export { NOT_COMMITTED, SKIPPED, validRef };

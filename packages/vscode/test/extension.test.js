@@ -147,6 +147,13 @@ test('setup terminals: sign-in runs the CLI itself, installs are visible and wai
   const codex = terminals.at(-1).options; assert.equal(codex.shellPath, '/bin/zsh'); assert.deepEqual([...codex.shellArgs].slice(0, 1), ['-ilc']);
   assert.match(codex.shellArgs[1], /npm install -g @openai\/codex; elif command -v brew .*brew install --cask codex/); assert.match(codex.shellArgs[1], /&& hash -r && codex login/);
   assert.equal(setupTerminal(context, api, 'codex', 'install', undefined, { platform: 'darwin', home: '/u', env: { SHELL: '/usr/bin/fish' } }).options.shellPath, '/bin/bash', 'unknown shells use bash');
+  // Grok: xAI's own installer, then its sign-in; both Grok and Antigravity sign in with `login`.
+  const grok = setupTerminal(context, api, 'grok', 'install', undefined, { platform: 'darwin', home: '/u', env: {} }).options;
+  assert.equal(grok.name, 'Yamori · Install Grok CLI'); assert.match(grok.shellArgs.at(-1), /curl -fsSL https:\/\/x\.ai\/cli\/install\.sh \| \/bin\/bash && "\$HOME\/\.grok\/bin\/grok" login/);
+  assert.match(setupTerminal(context, api, 'grok', 'install', undefined, windowsFixture()).options.shellArgs.at(-1), /irm https:\/\/x\.ai\/cli\/install\.ps1 \| iex; .*& \$grokExe login/);
+  assert.deepEqual([...setupTerminal(context, api, 'antigravity', 'signIn', '/u/.local/bin/agy', { platform: 'darwin', home: '/u', env: {} }).options.shellArgs], ['login']);
+  const agy = setupTerminal(context, api, 'antigravity', 'install', undefined, { platform: 'darwin', home: '/u', env: { SHELL: '/bin/zsh' } }).options;
+  assert.equal(agy.shellPath, '/bin/zsh'); assert.match(agy.shellArgs[1], /brew install --cask antigravity-cli && hash -r && agy login; else echo "Yamori: .*antigravity\.google\/product\/antigravity-cli"; false; fi/);
   assert.equal(context.subscriptions.length, terminals.length);
 });
 test('Claude Desktop’s own Claude Code is found, newest first, and status checks read sign-in without a model request', async () => {
@@ -189,6 +196,8 @@ test('Claude Desktop’s own Claude Code is found, newest first, and status chec
     assert.deepEqual([c.installed, c.ready, c.problem], [false, false, 'Not installed']);
   } finally { await fsp.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
 });
+// Its install command uses Homebrew; on Windows the card opens its page instead.
+const ANTIGRAVITY_ACTION = process.platform === 'win32' ? 'Get Antigravity CLI' : 'Install Antigravity CLI';
 test('Overview opens Setup without a provider, one click continues, and readers switch AI', async () => {
   const h = await readerHarness({ prefetchNext: false, autoNotes: false });
   try {
@@ -196,15 +205,17 @@ test('Overview opens Setup without a provider, one click continues, and readers 
     // Cards: most ready first, exactly one primary action each, plain text.
     const missing = { claude: { installed: false, signedIn: false, ready: false, problem: 'Not installed' }, codex: { installed: true, signedIn: false, ready: false, problem: 'Not signed in', source: 'ChatGPT app' } };
     let view = setupView(missing, {});
-    assert.deepEqual(view.cards.map(card => card.id), ['codex', 'claude', 'cursor']);
-    assert.deepEqual(view.cards.map(card => card.action.label), ['Sign in with ChatGPT', 'Install Claude Code', 'Install Cursor CLI']);
+    assert.deepEqual(view.cards.map(card => card.id), ['codex', 'claude', 'cursor', 'grok', 'antigravity']);
+    assert.deepEqual(view.cards.map(card => card.action.label), ['Sign in with ChatGPT', 'Install Claude Code', 'Install Cursor CLI', 'Install Grok CLI', ANTIGRAVITY_ACTION]);
+    assert.equal(setupView(missing, { platform: 'win32' }).cards.find(card => card.id === 'antigravity').action.label, 'Get Antigravity CLI', 'Windows: no Homebrew, the page instead');
+    assert.equal(setupView({ ...missing, grok: { installed: true, signedIn: false, ready: false, problem: 'Not signed in' } }, {}).cards.find(card => card.id === 'grok').action.label, 'Sign in to Grok');
     assert.equal(view.cards[2].product, 'Cursor CLI · uses your Cursor plan');
     assert.equal(setupView({ ...missing, cursor: { installed: true, signedIn: false, ready: false, problem: 'Not signed in' } }, {}).cards.find(card => card.id === 'cursor').action.label, 'Sign in to Cursor');
     assert.deepEqual(view.cards[0].lines.map(line => line.text), ['Codex installed · from ChatGPT app', 'Not signed in']);
     view = setupView({ claude: { installed: true, signedIn: true, ready: true, account: 'reader@example.com · max plan', source: 'Claude Desktop' }, codex: missing.codex }, { chosen: 'codex', pending: { label: 'explain plan.py' } });
     assert.equal(view.cards[0].action.label, 'Use Claude'); assert.equal(view.cards[0].badge, 'Ready'); assert.equal(view.cards[0].lines[0].text, 'Claude Code installed · from Claude Desktop');
     assert.match(view.notice, /ChatGPT isn’t ready \(Not signed in\)\. Claude is ready to use instead\./); assert.equal(view.next, 'explain plan.py');
-    assert.match(setupView({ claude: missing.claude, codex: { installed: false, ready: false }, cursor: { installed: false, ready: false } }).notice, /None of them is on this computer yet/);
+    assert.match(setupView({ claude: missing.claude, codex: { installed: false, ready: false }, cursor: { installed: false, ready: false }, grok: { installed: false, ready: false }, antigravity: { installed: false, ready: false } }).notice, /None of them is on this computer yet/);
     assert.match(setupView({ claude: missing.claude, codex: missing.codex, cursor: { installed: true, signedIn: true, ready: true } }, { chosen: 'codex' }).notice, /ChatGPT isn’t ready \(Not signed in\)\. Cursor is ready to use instead\./);
     // A first-time user (no AI chosen) gets Setup instead of an empty reader.
     const state = new Map([['detail', 'overview']]); h.context.globalState.get = (k, f) => state.get(k) ?? f; h.context.globalState.update = async (k, v) => state.set(k, v);
@@ -237,23 +248,6 @@ test('Overview opens Setup without a provider, one click continues, and readers 
     assert.equal(again.messages.filter(m => m.type === 'setup').at(-1).state.done !== undefined, true, 'nothing pending: You’re set');
     assert.equal(h.last(reader).providerLabel, 'Codex');
   } finally { for (const key of Object.keys(testStatus)) delete testStatus[key]; await h.close(); }
-});
-test('first-run setup can open Your System without choosing a cloud provider', async () => {
-  const h = await readerHarness({ prefetchNext: false, autoNotes: false });
-  try {
-    const state = new Map();
-    h.context.globalState.get = (key, fallback) => state.get(key) ?? fallback;
-    h.context.globalState.update = async (key, value) => state.set(key, value);
-    const opened = [];
-    h.vscode.commands.executeCommand = async id => opened.push(id);
-    await h.commands.get('yamori.setup')();
-    const setup = h.panels.find(panel => panel.type === 'yamoriSetup');
-    const view = setup.messages.filter(message => message.type === 'setup').at(-1).state;
-    assert.equal(view.localMap, true);
-    await setup.receive({ type: 'next', id: 'localMap' });
-    assert.deepEqual(opened, ['yamori.stages.open']);
-    assert.equal(state.has('provider'), false);
-  } finally { await h.close(); }
 });
 test('process cancellation terminates a running request', async () => {
   const controller = new AbortController();
@@ -1379,7 +1373,7 @@ test('first use chooses an installed provider without overwriting an explicit pr
   const {chooseInstalledProvider}=module.exports;const values=new Map(),context={globalState:{get:key=>values.get(key),update:async(key,value)=>values.set(key,value)}};
   const api={workspace:{isTrusted:false,getConfiguration:()=>({get:()=>'/project/evil',inspect:()=>undefined})}};
   const calls=[];await chooseInstalledProvider(context,api,async(owner,configured)=>{calls.push(owner);assert.equal(configured,'');if(owner==='codex')throw new Error('not installed');return '/user/claude';});
-  assert.equal(values.get('provider'),'claude');assert.deepEqual(calls,['codex','claude','cursor']);
+  assert.equal(values.get('provider'),'claude');assert.deepEqual(calls,['codex','claude','cursor','grok','antigravity']);
   await chooseInstalledProvider(context,api,async()=>{throw new Error('An explicit choice must skip detection');});assert.equal(values.get('provider'),'claude');
 });
 
@@ -2319,6 +2313,17 @@ test('the reading composer reuses a native terminal until it exits, even if the 
     const developer = codexArgs.find(arg => arg.startsWith('developer_instructions='));
     assert.match(JSON.parse(developer.slice('developer_instructions='.length)), /"file":"pipeline\/write\.py"/);
     assert.deepEqual(codexArgs.slice(-2), ['--', 'How does this work?']);
+    // Grok takes the reading context as extra rules; agy has no such flag, so its first message carries it.
+    await ask('grok', 'Why the retry?', 4);
+    const grokArgs = [...terminals.at(-1).options.shellArgs];
+    assert.equal(terminals.at(-1).options.shellPath, '/fixture/grok');
+    assert.equal(grokArgs[grokArgs.indexOf('--rules') + 1].includes('"file":"pipeline/write.py"'), true);
+    assert.deepEqual(grokArgs.slice(-2), ['--', 'Why the retry?']);
+    await ask('antigravity', 'Why the retry?', 5);
+    const agyArgs = [...terminals.at(-1).options.shellArgs];
+    assert.equal(terminals.at(-1).options.shellPath, '/fixture/antigravity');
+    assert.equal(agyArgs.at(-2), '-i'); assert.match(agyArgs.at(-1), /"file":"pipeline\/write\.py"[\s\S]*\n\nWhy the retry\?$/);
+    assert.ok(!agyArgs.includes('--') && !agyArgs.includes('--rules'));
   } finally { await h.close(); }
 });
 
@@ -3098,7 +3103,7 @@ test('a sign-in started in Setup continues by itself once it works, and coming b
   await setup.show({ pending: { label: 'explain a.py', run: async () => { opened++; } } });
   const panel = panels[0], last = () => panel.messages.at(-1).state;
   assert.match(panel.webview.html, /<title>Set up Yamori<\/title>/); assert.doesNotMatch(panel.webview.html, /innerHTML/);
-  assert.deepEqual(last().cards.map(card => card.action.label), ['Sign in with ChatGPT', 'Install Claude Code', 'Install Cursor CLI']);
+  assert.deepEqual(last().cards.map(card => card.action.label), ['Sign in with ChatGPT', 'Install Claude Code', 'Install Cursor CLI', 'Install Grok CLI', ANTIGRAVITY_ACTION]);
   await panel.receive({ type: 'primary', provider: 'codex' });
   assert.deepEqual([...terminals[0].options.shellArgs], ['login']);
   const before = checks; await focusWindow({ focused: true }); await new Promise(resolve => setTimeout(resolve, 10));
@@ -3110,6 +3115,13 @@ test('a sign-in started in Setup continues by itself once it works, and coming b
   assert.equal(await setup.ready(), true);
   closeTerminal({}); assert.equal(terminals.length, 1, 'other terminals are ignored');
   setup.dispose();
+  // On Windows Antigravity's Install opens its CLI page, no terminal.
+  const sites = []; api.env = { openExternal: async uri => { sites.push(uri); return true; } };
+  const windows = stub.exports.createSetup(context, { api, system: { platform: 'win32' }, status: async owner => statuses[owner] });
+  await windows.show();
+  await panels.at(-1).receive({ type: 'primary', provider: 'antigravity' });
+  assert.deepEqual(sites, ['https://antigravity.google/product/antigravity-cli']); assert.equal(terminals.length, 1);
+  windows.dispose();
 });
 
 test('parts for parallel writing are whole definitions of similar size, planned locally', () => {
@@ -3518,7 +3530,7 @@ test('Connect also registers Yamori in Cursor\'s mcp.json when Cursor is install
     const stub = { exports: {} };
     vm.runInNewContext(await fs.readFile(path.join(__dirname, '..', 'src', 'extension.js'), 'utf8'), { module: stub, require: id => id === 'vscode' ? api : srcRequire(id), Buffer, AbortController, setTimeout, clearTimeout, process, __dirname: path.join(__dirname, '..', 'src'), console, URL, URLSearchParams });
     const values = new Map(), context = { globalStorageUri: { fsPath: storageHome(storage) }, extensionUri: { fsPath: path.join(__dirname, '..') }, globalState: { get: k => values.get(k), update: async (k, v) => values.set(k, v) } };
-    const options = { run: async () => '', discover: async owner => '/usr/local/bin/' + owner, home, platform: 'darwin' };
+    const options = { run: async () => '', discover: async owner => '/usr/local/bin/' + owner, discoverAgent: () => undefined, home, platform: 'darwin' };
     assert.deepEqual(JSON.parse(JSON.stringify(await stub.exports.connectAgents(context, api, options))), ['Claude Code: connected', 'Claude Code: hooks added', 'Codex: connected', 'Codex: hooks added', 'Cursor: connected']);
     let config = JSON.parse(await fs.readFile(path.join(home, '.cursor', 'mcp.json'), 'utf8'));
     assert.deepEqual(config.mcpServers.mine, { command: 'mine' });
@@ -3526,6 +3538,44 @@ test('Connect also registers Yamori in Cursor\'s mcp.json when Cursor is install
     await stub.exports.connectAgents(context, api, { ...options, disconnect: true });
     config = JSON.parse(await fs.readFile(path.join(home, '.cursor', 'mcp.json'), 'utf8'));
     assert.deepEqual(config, { mcpServers: { mine: { command: 'mine' } } });
+  } finally { await fs.rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
+});
+test('an agent card\'s Connect changes that agent only, with no dialog: the map already said which files change', async () => {
+  const fs = require('node:fs/promises'), path = require('node:path'), os = require('node:os');
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), 'yamori-home-')), storage = path.join(home, 'storage'), runs = [], dialogs = [];
+  try {
+    await fs.mkdir(path.join(home, '.gemini', 'antigravity-cli'), { recursive: true });
+    const api = { workspace: { isTrusted: true, getConfiguration: () => ({ get: (_, fallback) => fallback }) }, window: { showWarningMessage: async (message, _options, action) => { dialogs.push(message); return action; }, showInformationMessage: async message => { dialogs.push(message); } } };
+    const stub = { exports: {} };
+    vm.runInNewContext(await fs.readFile(path.join(__dirname, '..', 'src', 'extension.js'), 'utf8'), { module: stub, require: id => id === 'vscode' ? api : srcRequire(id), Buffer, AbortController, setTimeout, clearTimeout, process, __dirname: path.join(__dirname, '..', 'src'), console, URL, URLSearchParams });
+    const values = new Map(), context = { globalStorageUri: { fsPath: storageHome(storage) }, extensionUri: { fsPath: path.join(__dirname, '..') }, globalState: { get: k => values.get(k), update: async (k, v) => values.set(k, v) } };
+    const run = async (cli, args) => { runs.push([path.basename(cli), ...args]); return ''; };
+    const options = { run, discover: async owner => '/usr/local/bin/' + owner, discoverAgent: agent => agent === 'grok' ? '/x/.grok/bin/grok' : undefined, home, platform: 'darwin' };
+    assert.deepEqual(JSON.parse(JSON.stringify(await stub.exports.connectAgents(context, api, { ...options, only: ['codex'], confirm: false }))), ['Codex: connected', 'Codex: hooks added']);
+    assert.deepEqual(runs.map(row => row.slice(0, 3)), [['codex', 'mcp', 'remove'], ['codex', 'mcp', 'add']], 'Claude Code and Grok are left alone');
+    await assert.rejects(fs.stat(path.join(home, '.gemini', 'config', 'mcp_config.json')), 'Antigravity is left alone');
+    assert.deepEqual(dialogs, [], 'no dialog, no toast: the card says what happened');
+    assert.equal(values.get('agentsConnected'), true);
+  } finally { await fs.rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
+});
+test('Connect also registers Yamori with Grok (grok mcp add, its hook file) and Antigravity (its MCP config and hooks.json) when they are installed', async () => {
+  const fs = require('node:fs/promises'), path = require('node:path'), os = require('node:os');
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), 'yamori-home-')), storage = path.join(home, 'storage'), runs = [];
+  try {
+    await fs.mkdir(path.join(home, '.gemini', 'antigravity-cli'), { recursive: true });
+    const api = { workspace: { isTrusted: true, getConfiguration: () => ({ get: (_, fallback) => fallback }) }, window: { showWarningMessage: async (_message, _options, action) => action, showInformationMessage: async () => undefined } };
+    const stub = { exports: {} };
+    vm.runInNewContext(await fs.readFile(path.join(__dirname, '..', 'src', 'extension.js'), 'utf8'), { module: stub, require: id => id === 'vscode' ? api : srcRequire(id), Buffer, AbortController, setTimeout, clearTimeout, process, __dirname: path.join(__dirname, '..', 'src'), console, URL, URLSearchParams });
+    const values = new Map(), context = { globalStorageUri: { fsPath: storageHome(storage) }, extensionUri: { fsPath: path.join(__dirname, '..') }, globalState: { get: k => values.get(k), update: async (k, v) => values.set(k, v) } };
+    const run = async (cli, args) => { runs.push([path.basename(cli), ...args]); return ''; };
+    const options = { run, discover: async () => undefined, discoverAgent: agent => agent === 'grok' ? '/x/.grok/bin/grok' : undefined, home, platform: 'darwin' };
+    assert.deepEqual(JSON.parse(JSON.stringify(await stub.exports.connectAgents(context, api, options))), ['Claude Code: not installed', 'Codex: not installed', 'Grok: connected', 'Grok: hooks added', 'Antigravity: connected', 'Antigravity: hooks added']);
+    assert.deepEqual(runs.map(row => row.slice(0, 3)), [['grok', 'mcp', 'remove'], ['grok', 'mcp', 'add']]);
+    assert.match((await fs.readFile(path.join(home, '.grok', 'hooks', 'yamori.json'), 'utf8')), /"matcher": "grep\|read_file\|run_terminal_command/);
+    const config = JSON.parse(await fs.readFile(path.join(home, '.gemini', 'config', 'mcp_config.json'), 'utf8'));
+    assert.deepEqual(config.mcpServers.yamori.args, [path.join(storage, 'bin', 'yamori-mcp.js')]);
+    const hooks = JSON.parse(await fs.readFile(path.join(home, '.gemini', 'config', 'hooks.json'), 'utf8'));
+    assert.ok(hooks.yamori.PostToolUse && hooks.yamori.PreInvocation, 'after a tool, and before the next model call');
   } finally { await fs.rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
 });
 test('Connect registers the server with both CLIs, adds Yamori\'s hooks next to the user\'s own, and removes what earlier versions added', async () => {
@@ -3544,9 +3594,9 @@ test('Connect registers the server with both CLIs, adds Yamori\'s hooks next to 
     const values = new Map(), context = { globalStorageUri: { fsPath: storageHome(storage) }, extensionUri: { fsPath: path.join(__dirname, '..') }, globalState: { get: k => values.get(k), update: async (k, v) => values.set(k, v) } };
     const run = async (cli, args) => { runs.push([path.basename(cli), ...args]); return ''; };
     const discover = async owner => '/usr/local/bin/' + owner;
-    const results = await stub.exports.connectAgents(context, api, { run, discover, home, platform: 'darwin' });
+    const results = await stub.exports.connectAgents(context, api, { run, discover, discoverAgent: () => undefined, home, platform: 'darwin' });
     assert.deepEqual(JSON.parse(JSON.stringify(results)), ['Claude Code: connected', 'Claude Code: hooks added', 'Codex: connected', 'Codex: hooks added']);
-    assert.match(runs.find(row => row[0] === 'ask')[1], /This registers the server .* It also adds Yamori's hooks to ~\/\.claude\/settings\.json and ~\/\.codex\/hooks\.json, next to your own.* Your instruction files are not changed\./);
+    assert.match(runs.find(row => row[0] === 'ask')[1], /This registers the server .* It also adds Yamori's hooks to ~\/\.claude\/settings\.json, ~\/\.codex\/hooks\.json, ~\/\.grok\/hooks\/yamori\.json and ~\/\.gemini\/config\/hooks\.json \(Antigravity\), next to your own.* Your instruction files are not changed\./);
     const launcher = path.join(storage, 'bin', 'yamori-mcp.js');
     // The registration stays the stable launcher; it starts `yamori mcp` with the editor tools.
     assert.match(await fs.readFile(launcher, 'utf8'), /'mcp', '--tools', 'editor', '--cache', current\.cache/);
@@ -3570,7 +3620,7 @@ test('Connect registers the server with both CLIs, adds Yamori\'s hooks next to 
     assert.equal(await fs.readFile(path.join(home, '.claude', 'CLAUDE.md'), 'utf8'), '# My rules\n\nBe brief.\n');
     assert.equal(await fs.stat(path.join(home, '.codex', 'AGENTS.md')).then(() => true, () => false), false, 'no instruction file is created');
     assert.equal(values.get('agentsConnected'), true);
-    await stub.exports.connectAgents(context, api, { run, discover, home, platform: 'darwin', disconnect: true });
+    await stub.exports.connectAgents(context, api, { run, discover, discoverAgent: () => undefined, home, platform: 'darwin', disconnect: true });
     assert.ok(runs.some(row => row[0] === 'claude' && row[2] === 'remove') && values.get('agentsConnected') === false);
     assert.deepEqual(JSON.parse(JSON.stringify(JSON.parse(await fs.readFile(path.join(home, '.claude', 'settings.json'), 'utf8')))), mine, 'Disconnect takes the hooks out');
     // The launcher really starts the server from the installed extension.
@@ -5544,7 +5594,7 @@ test('a CLI path set in VS Code reaches Yamori\'s MCP server through the agent\'
     vm.runInNewContext(await fs.readFile(path.join(__dirname, '..', 'src', 'extension.js'), 'utf8'), { module: stub, require: id => id === 'vscode' ? api : srcRequire(id), Buffer, AbortController, setTimeout, clearTimeout, process, __dirname: path.join(__dirname, '..', 'src'), console, URL, URLSearchParams });
     const values = new Map(), context = { globalStorageUri: { fsPath: storageHome(storage) }, extensionUri: { fsPath: path.join(__dirname, '..') }, globalState: { get: k => values.get(k), update: async (k, v) => values.set(k, v) } };
     const run = async (cli, args) => { runs.push([path.basename(cli), ...args]); return ''; };
-    await stub.exports.connectAgents(context, api, { run, discover: async owner => '/usr/local/bin/' + owner, home, platform: 'darwin' });
+    await stub.exports.connectAgents(context, api, { run, discover: async owner => '/usr/local/bin/' + owner, discoverAgent: () => undefined, home, platform: 'darwin' });
     const claudeAdd = runs.find(row => row[0] === 'claude' && row[2] === 'add'), codexAdd = runs.find(row => row[0] === 'codex' && row[2] === 'add');
     assert.ok(claudeAdd.join(' ').includes('-e YAMORI_CLAUDE_PATH=/opt/me/claude'));
     assert.ok(codexAdd.join(' ').includes('--env YAMORI_CLAUDE_PATH=/opt/me/claude'));

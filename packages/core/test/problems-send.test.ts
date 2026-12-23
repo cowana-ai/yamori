@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { findAgentCli } from '../src/agentwatch/agent-clis.ts';
 import type { AgentEvent } from '../src/agentwatch/types.ts';
 import { History } from '../src/history/capture.ts';
 import { messageFor, problemRequest, routeFor, screenProblems } from '../src/problems/screen.ts';
@@ -182,7 +183,58 @@ test('the route: the live session when it can be reached; else resume it by id; 
   assert.match(elsewhere.subtitle, /still working in another window/);
   // The browser host opens no terminal: the command to run, to copy.
   const browser = routeFor({ ...base, state: 'done', reachable: false, cli: '/usr/local/bin/claude', terminal: false });
-  assert.deepEqual([browser.how, browser.manual], ['resume', true]);
+  assert.deepEqual([browser.how, browser.manual], ['resume', true]); // Grok resumes by id too; Antigravity's agy reaches its CLI's conversations (the message with -i),
+  // not its editor's: one of those gets a copy at its snapshot, else the message to copy.
+  const grok = routeFor({
+    ...base,
+    agent: 'grok',
+    agentName: 'Grok',
+    state: 'done',
+    reachable: false,
+    cli: '/h/.grok/bin/grok',
+    terminal: true,
+  });
+  assert.equal(grok.command, "'/h/.grok/bin/grok' --resume c1a0de00-0000-4000-8000-0000000000f7");
+  assert.match(grok.subtitle, /\(grok --resume c1a0de00…\)/);
+  const agy = routeFor({
+    ...base,
+    agent: 'antigravity',
+    agentName: 'Antigravity',
+    state: 'done',
+    reachable: false,
+    cli: '/h/.local/bin/agy',
+    terminal: true,
+  });
+  assert.equal(agy.command, "'/h/.local/bin/agy' --conversation c1a0de00-0000-4000-8000-0000000000f7 -i");
+  assert.match(agy.subtitle, /\(agy --conversation c1a0de00…\)/);
+  const editor = routeFor({
+    ...base,
+    agent: 'antigravity',
+    agentName: 'Antigravity',
+    state: 'done',
+    reachable: false,
+    cli: '/h/.local/bin/agy',
+    terminal: true,
+    resumable: false,
+  });
+  assert.equal(editor.how, 'copy');
+});
+
+test('the Grok and Antigravity CLIs: where their installers put them, else on PATH; none when not installed', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'yamori-clis-'));
+  try {
+    assert.equal(findAgentCli('grok', { env: { PATH: '' }, home }), undefined);
+    const grok = path.join(home, '.grok', 'bin', 'grok');
+    fs.mkdirSync(path.dirname(grok), { recursive: true });
+    fs.writeFileSync(grok, '#!/bin/sh\n', { mode: 0o755 });
+    assert.equal(findAgentCli('grok', { env: { PATH: '' }, home }), grok);
+    const bin = path.join(home, 'tools');
+    fs.mkdirSync(bin);
+    fs.writeFileSync(path.join(bin, 'agy'), '#!/bin/sh\n', { mode: 0o755 });
+    assert.equal(findAgentCli('antigravity', { env: { PATH: bin }, home }), path.join(bin, 'agy'));
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
 });
 
 test("the panel's problems: newest first, at most five, each with its message and route; a clean session has none; nothing is sent until a send request", async () => {

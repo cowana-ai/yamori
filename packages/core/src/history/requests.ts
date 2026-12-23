@@ -46,7 +46,13 @@ export type HistoryAnswer = Partial<VersionsView> & {
   redoTerminal?: boolean;
 };
 
-const NAMES: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', cursor: 'Cursor' };
+const NAMES: Record<string, string> = {
+  claude: 'Claude Code',
+  codex: 'Codex',
+  grok: 'Grok',
+  antigravity: 'Antigravity',
+  cursor: 'Cursor',
+};
 const CLI: Record<string, string> = { claude: 'claude', codex: 'codex', cursor: 'cursor-agent' };
 /** A POSIX shell word. */
 export const shellQuote = (text: string) => `'${text.replace(/'/g, `'\\''`)}'`;

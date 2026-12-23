@@ -1,6 +1,11 @@
 // biome-ignore-all lint/suspicious/noExplicitAny: hook input is whatever the agent sends.
-// `yamori hook`: Yamori inside the agent's own loop, for Claude Code and Codex hooks
-// (both send the same JSON on stdin and read `additionalContext` back).
+// `yamori hook`: Yamori inside the agent's own loop, for Claude Code, Codex, Grok and
+// Antigravity hooks. Claude Code and Codex send the same JSON on stdin and read
+// `additionalContext` back; Grok sends that JSON with its own tool names (read in Claude's
+// shape below) and reads it back the same way. Antigravity sends its own JSON (the tool's result as
+// text) and cannot be answered after a tool: its answer is kept, and its PreInvocation hook (before
+// the next model call) hands it over as a system message. Checked against real Grok and Antigravity
+// sessions.
 //   PostToolUse       after a grep (Claude's Grep tool, or rg/grep/git grep in a shell):
 //                     the functions the matches are in, the likeliest ones whole; after a
 //                     read (Claude's Read, or sed -n/cat/head/tail/nl in a shell): who
@@ -53,6 +58,90 @@ export function editedFiles(input: any): string[] {
   return [...new Set(out)];
 }
 
+// What Grok and Antigravity send, in Claude Code's shape: the same tool names (Read, Grep, Bash,
+// Edit, Write) and input fields, so one answer serves every agent.
+export type HookFrom = 'claude' | 'grok' | 'antigravity';
+const GROK_TOOLS: Record<string, (input: any) => { tool: string; input: any }> = {
+  read_file: (input) => ({
+    tool: 'Read',
+    input: { file_path: input.target_file ?? input.file_path ?? input.path, offset: input.offset, limit: input.limit },
+  }),
+  grep: (input) => ({
+    tool: 'Grep',
+    input: { pattern: input.pattern, path: input.path, '-i': input['-i'] ?? input.case_insensitive },
+  }),
+  run_terminal_command: (input) => ({ tool: 'Bash', input: { command: input.command } }),
+  search_replace: (input) => ({ tool: 'Edit', input: { file_path: input.file_path ?? input.path } }),
+  hashline_edit: (input) => ({ tool: 'Edit', input: { file_path: input.file_path ?? input.path } }),
+  write: (input) => ({ tool: 'Write', input: { file_path: input.file_path ?? input.path } }),
+};
+const escapeRegex = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+function antigravityTool(name: string, args: any): { tool: string; input: any } | undefined {
+  const file = args.Path ?? args.AbsolutePath ?? args.TargetFile ?? args.FilePath;
+  if (/^(read_file|view_file)$/.test(name)) {
+    const from = Number(args.StartLine) || undefined,
+      to = Number(args.EndLine) || undefined;
+    return {
+      tool: 'Read',
+      input: { file_path: file, ...(from ? { offset: from } : {}), ...(from && to ? { limit: to - from + 1 } : {}) },
+    };
+  }
+  if (/^(grep_search|find_in_file)$/.test(name)) {
+    const query = String(args.Query ?? args.Pattern ?? '');
+    return {
+      tool: 'Grep',
+      input: {
+        pattern: args.IsRegex === false ? escapeRegex(query) : query,
+        path: args.SearchPath ?? args.SearchDirectory ?? file,
+        '-i': !!args.CaseInsensitive,
+      },
+    };
+  }
+  if (name === 'run_command') return { tool: 'Bash', input: { command: args.CommandLine } };
+  if (/^(edit_file|write_file|write_to_file|replace_file_content|multi_replace_file_content)$/.test(name))
+    return { tool: name.startsWith('write') ? 'Write' : 'Edit', input: { file_path: file } };
+  return undefined;
+}
+/** The hook's input in Claude Code's shape, and which agent sent it. */
+export function claudeShaped(raw: any): { input: any; from: HookFrom } {
+  if (
+    (raw && typeof raw === 'object' && raw.toolCall !== undefined) ||
+    (raw?.conversationId && raw?.hookEventName && !raw?.hook_event_name)
+  ) {
+    const call = raw.toolCall && typeof raw.toolCall === 'object' ? raw.toolCall : {};
+    const mapped = antigravityTool(
+      String(call.name || ''),
+      call.args && typeof call.args === 'object' ? call.args : {},
+    );
+    return {
+      from: 'antigravity',
+      input: {
+        hook_event_name: raw.hookEventName,
+        session_id: raw.conversationId,
+        tool_use_id: call.id,
+        cwd: raw.cwd ?? raw.workspacePaths?.[0],
+        ...(mapped ? { tool_name: mapped.tool, tool_input: mapped.input } : { tool_name: String(call.name || '') }),
+        // The tool's result as text, when Antigravity sends it: a command's without its header.
+        ...(typeof raw.result === 'string'
+          ? {
+              tool_response: raw.result.replace(
+                /^Command exited with code -?\d+\.\s*\n(?:\s*Command output:\s*\n)?/,
+                '',
+              ),
+            }
+          : {}),
+        ...(raw.error ? { error: raw.error } : {}),
+      },
+    };
+  }
+  const grok = GROK_TOOLS[String(raw?.tool_name || '')];
+  if (grok) {
+    const mapped = grok(raw.tool_input && typeof raw.tool_input === 'object' ? raw.tool_input : {});
+    return { from: 'grok', input: { ...raw, tool_name: mapped.tool, tool_input: mapped.input } };
+  }
+  return { input: raw, from: 'claude' };
+}
+
 async function readStdin(): Promise<string> {
   let text = '';
   for await (const chunk of process.stdin) text += chunk;
@@ -63,8 +152,25 @@ async function readStdin(): Promise<string> {
 function responseText(response: any): string {
   if (typeof response === 'string') return response;
   if (!response || typeof response !== 'object') return '';
-  for (const key of ['content', 'stdout', 'output', 'aggregated_output', 'formatted_output', 'text'])
+  for (const key of [
+    'content',
+    'stdout',
+    'output',
+    'output_for_prompt',
+    'aggregated_output',
+    'formatted_output',
+    'text',
+  ])
     if (typeof response[key] === 'string') return response[key];
+  // Grok's search: its matches by file, each with its line and text.
+  if (Array.isArray(response.file_matches))
+    return response.file_matches
+      .flatMap((file: any) =>
+        (Array.isArray(file?.matches) ? file.matches : []).map(
+          (match: any) => `${file.path}:${match.line_number}:${match.content ?? ''}`,
+        ),
+      )
+      .join('\n');
   if (Array.isArray(response.content))
     return response.content.map((item: any) => (typeof item?.text === 'string' ? item.text : '')).join('\n');
   return '';
@@ -170,12 +276,65 @@ export async function hookCommand(argv: string[] = []): Promise<number> {
     }
     return 0;
   }
-  let input: any;
+  let raw: any;
   try {
-    input = JSON.parse(await readStdin());
+    raw = JSON.parse(await readStdin());
   } catch {
     return 0;
   }
+  const { input, from } = claudeShaped(raw);
+  if (from !== 'antigravity') return answerHook(input, (event, text) => process.stdout.write(reply(event, text)));
+  // Antigravity reads strict JSON back from every hook: {} says nothing. After a tool its answer
+  // is kept; before the next model call it is handed over, once.
+  const event = String(input.hook_event_name || '');
+  if (event === 'PreInvocation') {
+    const text = await takePending(input.session_id);
+    process.stdout.write(
+      `${text ? JSON.stringify({ injectSteps: [{ systemMessage: { systemMessage: `${PENDING_HEAD}\n\n${text}` } }] }) : '{}'}\n`,
+    );
+    return 0;
+  }
+  let kept = '';
+  if (event === 'PostToolUse')
+    await answerHook(input, (_event, text) => {
+      kept = text;
+    });
+  if (kept) await keepPending(input.session_id, kept);
+  process.stdout.write('{}\n');
+  return 0;
+}
+
+// What Yamori kept for an Antigravity conversation until its next model call.
+const PENDING = '@pending';
+const PENDING_HEAD = 'Yamori (the project map), on the code your last tool calls searched or read:';
+async function keepPending(id: unknown, text: string): Promise<void> {
+  const { homeDir } = await import('../paths.ts');
+  const session = await sessionStore(homeDir(), id);
+  try {
+    const before = session.sent.get(PENDING);
+    session.sent.set(PENDING, before ? `${before}\n\n${text}` : text);
+    session.save();
+  } finally {
+    session.release();
+  }
+}
+async function takePending(id: unknown): Promise<string | undefined> {
+  const { homeDir } = await import('../paths.ts');
+  const session = await sessionStore(homeDir(), id);
+  try {
+    const text = session.sent.get(PENDING);
+    if (text) {
+      session.sent.delete(PENDING);
+      session.save();
+    }
+    return text;
+  } finally {
+    session.release();
+  }
+}
+
+/** One tool call answered: emit gets the text for the agent (nothing when there is none). */
+async function answerHook(input: any, emit: (event: string, text: string) => void): Promise<number> {
   const event = String(input?.hook_event_name || '');
   // YAMORI_HOOK_LOG=<file>: one line per call (event, tool, how much was added), for
   // checking hooks in a benchmark.
@@ -245,7 +404,15 @@ export async function hookCommand(argv: string[] = []): Promise<number> {
     const { homeDir } = await import('../paths.ts');
     const yamori = await openYamori({ root, source: 'cli', host: createNodeHost() });
     const session = await sessionStore(homeDir(), input.session_id);
+    // One answer per tool call: Grok can run Yamori's hook from two files (its own and Claude
+    // Code's settings, which it also reads).
+    const callKey =
+      typeof input.tool_use_id === 'string' && input.tool_use_id ? `@call:${input.tool_use_id}` : undefined;
     try {
+      if (callKey && session.sent.has(callKey)) {
+        log(0, 'answered already');
+        return 0;
+      }
       const before = JSON.stringify([...session.sent]);
       const old = OLD_RULES();
       const spent = Number(session.sent.get(CHARS)) || 0;
@@ -293,7 +460,8 @@ export async function hookCommand(argv: string[] = []): Promise<number> {
       if (text) session.sent.set(CHARS, String(spent + text.length));
       if (!text && spent >= budget) notes.push('session budget spent');
       log(text.length, notes.join('; '));
-      if (text) process.stdout.write(reply(event, text));
+      if (text) emit(event, text);
+      if (callKey) session.sent.set(callKey, '1');
       if (text || JSON.stringify([...session.sent]) !== before) session.save();
     } finally {
       session.release();
@@ -416,7 +584,22 @@ async function grepContext(
   const toolInput = input.tool_input || {};
   const listed: unknown = input.tool_response?.filenames;
   const output = responseText(input.tool_response) || (Array.isArray(listed) ? listed.join('\n') : '');
-  if (!output.trim()) return '';
+  const { pattern, ignoreCase } =
+    input.tool_name === 'Grep'
+      ? { pattern: toolInput.pattern, ignoreCase: !!toolInput['-i'] }
+      : patternOf(String(toolInput.command || ''));
+  // No output to read (Antigravity sends none): the same search, in the project's code files.
+  if (!output.trim()) {
+    if (!pattern) return '';
+    const { listFiles } = await import('../codeindex/files.ts');
+    const under =
+      typeof toolInput.path === 'string' && toolInput.path ? filesIn([toolInput.path], { root, cwd })[0] : undefined;
+    const files = listFiles(root)
+      .files.filter((file) => !under || file === under || file.startsWith(`${under}/`))
+      .slice(0, 4000);
+    const found = searchFiles(files, String(pattern), ignoreCase, sourceOf);
+    return found.length ? annotate(found, { index, sourceOf, sent, budgetChars: budget, bodies }) : '';
+  }
   // A search in one file prints line:text: the file is Grep's path, or the one file a
   // shell command names.
   const named =
@@ -436,10 +619,6 @@ async function grepContext(
             .filter((line) => /\.[A-Za-z0-9]{1,8}$/.test(line)),
       { root, cwd },
     );
-    const { pattern, ignoreCase } =
-      input.tool_name === 'Grep'
-        ? { pattern: toolInput.pattern, ignoreCase: !!toolInput['-i'] }
-        : patternOf(String(toolInput.command || ''));
     if (pattern && files.length) matches = searchFiles([...new Set(files)], String(pattern), ignoreCase, sourceOf);
   }
   if (!matches.length) return '';

@@ -90,10 +90,12 @@ module.exports = function agentSessions({ vscode, os, engine, connectionOptions,
       // A terminal VS Code restored after a reload: same name, same project.
       return (api.window.terminals || []).find(terminal => terminal.name === name(entry) && !terminal.exitStatus);
     };
+    // A Grok session exists once Grok has a folder for it (~/.grok/sessions/<project>/<id>).
+    const grokSession = id => { try { const dir = path.join(process.env.GROK_HOME || path.join(os.homedir(), '.grok'), 'sessions'); return require('node:fs').readdirSync(dir).some(folder => require('node:fs').existsSync(path.join(dir, folder, id))); } catch { return false; } };
     // A Claude Code conversation exists once it has a transcript on disk.
     const claudeTranscript = id => { try { const dir = path.join(os.homedir(), '.claude', 'projects'); return require('node:fs').readdirSync(dir).some(folder => require('node:fs').existsSync(path.join(dir, folder, id + '.jsonl'))); } catch { return false; } };
     // The chosen AI's CLI, else the first other one installed (Claude Code, Codex,
-    // Cursor), so Chat still opens; you are told which one it used and why.
+    // Cursor, Grok, Antigravity), so Chat still opens; you are told which one it used and why.
     async function installedAgent() {
       const chosen = PROVIDERS[context.globalState.get('provider')] ? context.globalState.get('provider') : 'claude';
       for (const provider of [chosen, ...Object.keys(PROVIDERS).filter(id => id !== chosen)]) {
@@ -120,6 +122,19 @@ module.exports = function agentSessions({ vscode, os, engine, connectionOptions,
         // Cursor's CLI takes no system prompt or per-run MCP config: the rules are its
         // first message, and Yamori's tools come from ~/.cursor/mcp.json (Connect agents).
         args = ['--approve-mcps', ...(model ? ['--model', model] : []), '--', SESSION_RULES + '\n\nReply only "Ready." now.'];
+      } else if (provider === 'grok') {
+        // Grok takes Yamori's rules with --rules and a session id of Yamori's choosing, so the
+        // session can be resumed and typed into. Its Yamori tools come from Connect agents.
+        const key = AGENT_SESSION.stateKey + 'grok:' + entry.root.toString();
+        let id = context.globalState.get(key);
+        const resume = id && grokSession(id);
+        if (!resume) { id = require('node:crypto').randomUUID(); await context.globalState.update(key, id); }
+        sessionId = id;
+        args = [...(resume ? ['--resume', id] : ['--session-id', id]), '--rules', SESSION_RULES, ...(model ? ['--model', model] : [])];
+      } else if (provider === 'antigravity') {
+        // agy takes no rules flag or per-run MCP config: as with Cursor, the rules are its first
+        // message, and its Yamori tools come from ~/.gemini/config/mcp_config.json (Connect agents).
+        args = [...(model ? ['--model', model] : []), '-i', SESSION_RULES + '\n\nReply only "Ready." now.'];
       } else {
         args = ['-c', 'developer_instructions=' + JSON.stringify(SESSION_RULES), '-c', 'mcp_servers.yamori.command=' + JSON.stringify(server.command), '-c', 'mcp_servers.yamori.args=' + JSON.stringify(server.args), '-c', 'mcp_servers.yamori.env={' + Object.entries(server.env).map(([key, value]) => key + '=' + JSON.stringify(value)).join(',') + '}', ...(model ? ['--model', model] : [])];
       }
@@ -131,8 +146,8 @@ module.exports = function agentSessions({ vscode, os, engine, connectionOptions,
     }
     return {
       alive: entry => !!alive(entry),
-      // The Claude Code session running in Yamori's terminal for this folder (started in this
-      // window), or nothing: what Yamori can type into while the agent is still working.
+      // The Claude Code or Grok session running in Yamori's terminal for this folder (started in
+      // this window), or nothing: what Yamori can type into while the agent is still working.
       liveId: entry => { const known = open.get(entry.root.toString()); return known && !known.exitStatus ? sessionOf.get(known) : undefined; },
       // Ready in the background (not shown, no focus taken) so Chat opens at once.
       async ensure(entry) {
@@ -170,27 +185,37 @@ module.exports = function agentSessions({ vscode, os, engine, connectionOptions,
     return env;
   }
   // Registration lives in core (mcp/install.ts), shared with `yamori mcp install`.
-  function agentPlan(launch, { claude, codex, home = os.homedir(), env = { ...NODE_RUNTIME_ENV } } = {}) {
-    return install.installPlan({ command: launch.runtime, args: [launch.launcher], env }, { claude, codex, home });
+  function agentPlan(launch, { claude, codex, grok, home = os.homedir(), env = { ...NODE_RUNTIME_ENV } } = {}) {
+    return install.installPlan({ command: launch.runtime, args: [launch.launcher], env }, { claude, codex, ...(grok ? { grok } : {}), home });
   }
   const stripRulesBlock = install.stripRulesBlock;
   const stripHooks = settings => install.stripHooks(settings, LAUNCHER.script);
-  async function connectAgents(context, api = vscode, { run = runProcess, discover = findCLI, home = os.homedir(), platform = process.platform, disconnect = false } = {}) {
+  async function connectAgents(context, api = vscode, { run = runProcess, discover = findCLI, discoverAgent = (agent, home) => require('yamori/internal/agentwatch/agent-clis').findAgentCli(agent, { home }), home = os.homedir(), platform = process.platform, disconnect = false, only, confirm = true } = {}) {
     const launch = await writeLauncher(context, api);
     const [claude, codex] = await Promise.all(['claude', 'codex'].map(owner => discover(owner, cliPathFor(api, owner)).catch(() => undefined)));
-    const env = serverEnv(api), plan = agentPlan(launch, { claude, codex, home, env });
-    if (!plan.claude && !plan.codex) { api.window.showWarningMessage?.('Yamori: neither Claude Code nor Codex is installed. Use Yamori: Set Up AI first.'); return; }
+    // Grok's grok, found where its installer puts it; Antigravity's config is a file (core mcp/install.ts).
+    const grok = (() => { try { return discoverAgent('grok', home); } catch { return undefined; } })();
+    const env = serverEnv(api), plan = agentPlan(launch, { claude, codex, grok, home, env });
+    const antigravity = plan.antigravity.homes.some(dir => { try { return require('node:fs').statSync(dir).isDirectory(); } catch { return false; } });
+    // One agent, from its card on the map: the map already said what changes, so no dialog here.
+    if (only?.length && !confirm) {
+      const withHooks = api.workspace?.getConfiguration?.('yamori')?.get?.('agentHooks', true) !== false;
+      const results = await install.applyInstall(plan, { run, remove: disconnect, only, legacyMarker: LAUNCHER.script, hooks: withHooks && !only.includes('cursor') ? { command: hookCommand(launch) } : false });
+      if (results.some(row => /connected$/.test(row))) await context.globalState.update('agentsConnected', !disconnect);
+      return results;
+    }
+    if (!plan.claude && !plan.codex && !plan.grok && !antigravity) { api.window.showWarningMessage?.('Yamori: none of Claude Code, Codex, Grok or Antigravity is installed. Use Yamori: Set Up AI first.'); return; }
     const action = disconnect ? 'Disconnect' : 'Connect';
     // Yamori's grep and read hooks go in with the server unless yamori.agentHooks is off.
     const withHooks = api.workspace?.getConfiguration?.('yamori')?.get?.('agentHooks', true) !== false;
     const hooksLine = withHooks
-      ? ' It also adds Yamori\'s hooks to ~/.claude/settings.json and ~/.codex/hooks.json, next to your own: after each search or read, your agent gets the functions involved, who calls them and what they call, so it needs fewer steps, and after each edit the map catches up (Codex asks you to trust a new hook once, in /hooks; turn this off with the yamori.agentHooks setting).'
+      ? ' It also adds Yamori\'s hooks to ~/.claude/settings.json, ~/.codex/hooks.json, ~/.grok/hooks/yamori.json and ~/.gemini/config/hooks.json (Antigravity), next to your own: after each search or read, your agent gets the functions involved, who calls them and what they call, so it needs fewer steps, and after each edit the map catches up (Codex asks you to trust a new hook once, in /hooks, and Grok runs hooks in folders you trust with /hooks-trust; turn this off with the yamori.agentHooks setting).'
       : '';
-    const choice = await api.window.showWarningMessage(disconnect ? 'Remove Yamori\'s knowledge server and hooks from your Claude Code and Codex?' : 'Add Yamori to your own Claude Code and Codex sessions?\n\nThey can then look up the project map, your stages and their notes, and Yamori\'s pseudocode, and save pseudocode for files that have none, so you see it in Yamori without generating it. This registers the server (claude mcp add, codex mcp add, and the yamori entry in ~/.cursor/mcp.json when Cursor is installed).' + hooksLine + ' Your instruction files are not changed.', { modal: true }, action);
+    const choice = await api.window.showWarningMessage(disconnect ? 'Remove Yamori\'s knowledge server and hooks from your Claude Code, Codex, Grok and Antigravity?' : 'Add Yamori to your own Claude Code, Codex, Grok and Antigravity sessions?\n\nThey can then look up the project map, your stages and their notes, and Yamori\'s pseudocode, and save pseudocode for files that have none, so you see it in Yamori without generating it. This registers the server (claude mcp add, codex mcp add, grok mcp add, and the yamori entry in ~/.cursor/mcp.json and ~/.gemini/config/mcp_config.json when Cursor or Antigravity is installed).' + hooksLine + ' Your instruction files are not changed.', { modal: true }, action);
     if (choice !== action) return;
     const results = await install.applyInstall(plan, { run, remove: disconnect, legacyMarker: LAUNCHER.script, hooks: withHooks ? { command: hookCommand(launch) } : false });
     await context.globalState.update('agentsConnected', !disconnect && results.some(row => /connected$/.test(row)));
-    api.window.showInformationMessage?.('Yamori · ' + results.join(' · ') + (disconnect ? '' : '. Start a new Claude Code or Codex session to use it.'));
+    api.window.showInformationMessage?.('Yamori · ' + results.join(' · ') + (disconnect ? '' : '. Start a new session of your agent to use it.'));
     return results;
   }
 

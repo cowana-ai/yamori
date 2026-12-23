@@ -1,11 +1,12 @@
 // biome-ignore-all lint/suspicious/noExplicitAny: the agents' own settings files, whose shape Yamori does not own.
-// Yamori's hook entries in Claude Code's settings.json and Codex's hooks.json: written
-// next to the user's own hooks, replaced in place, taken out on remove. Shared by
+// Yamori's hook entries in Claude Code's settings.json, Codex's hooks.json, Grok's own hook file
+// (~/.grok/hooks/yamori.json) and Antigravity's hooks.json (~/.gemini/config, a "yamori" entry):
+// written next to the user's own hooks, replaced in place, taken out on remove. Shared by
 // `yamori hook install`, `yamori mcp install` and the extension's Connect agents.
 import os from 'node:os';
 import path from 'node:path';
 
-export type HookAgent = 'claude' | 'codex';
+export type HookAgent = 'claude' | 'codex' | 'grok' | 'antigravity';
 // grep and read answer the agent; edit tells the map which files changed (no answer).
 export type HookEvent = 'grep' | 'read' | 'edit';
 export const HOOK_EVENTS: readonly HookEvent[] = ['grep', 'read', 'edit'];
@@ -15,7 +16,44 @@ export const DEFAULT_EVENTS: readonly HookEvent[] = HOOK_EVENTS;
 const codexMatcher = (names: string[]) => (names.length === 1 ? `^${names[0]}$` : `^(${names.join('|')})$`);
 
 export function settingsFile(agent: HookAgent, home = os.homedir()): string {
+  if (agent === 'grok') return path.join(home, '.grok', 'hooks', 'yamori.json');
+  if (agent === 'antigravity') return path.join(home, '.gemini', 'config', 'hooks.json');
   return agent === 'claude' ? path.join(home, '.claude', 'settings.json') : path.join(home, '.codex', 'hooks.json');
+}
+
+// Grok's own tool names (its hook files match those, and Claude's as aliases).
+const grokMatcher = (events: HookEvent[]) =>
+  [
+    ...(events.includes('grep') ? ['grep'] : []),
+    ...(events.includes('read') ? ['read_file'] : []),
+    ...(events.includes('grep') || events.includes('read') ? ['run_terminal_command'] : []),
+    ...(events.includes('edit') ? ['search_replace', 'hashline_edit', 'write'] : []),
+  ].join('|');
+// Antigravity's tools: a regex on its tool names.
+const antigravityMatcher = (events: HookEvent[]) =>
+  [
+    ...(events.includes('grep') ? ['grep_search'] : []),
+    ...(events.includes('read') ? ['read_file', 'view_file'] : []),
+    ...(events.includes('grep') || events.includes('read') ? ['run_command'] : []),
+    ...(events.includes('edit')
+      ? ['edit_file', 'write_file', 'write_to_file', 'replace_file_content', 'multi_replace_file_content']
+      : []),
+  ].join('|');
+export const ANTIGRAVITY_HOOK = 'yamori';
+
+/** Antigravity's hooks.json with Yamori's named entry: after a tool, and before the next model
+ * call to hand the answer over (Antigravity cannot add to a tool's result). */
+export function withAntigravityHooks(config: any, events: HookEvent[], command: string, remove = false): any {
+  const next = config && typeof config === 'object' && !Array.isArray(config) ? structuredClone(config) : {};
+  delete next[ANTIGRAVITY_HOOK];
+  if (!remove && events.length)
+    next[ANTIGRAVITY_HOOK] = {
+      PostToolUse: [{ matcher: antigravityMatcher(events), hooks: [{ type: 'command', command, timeout: 30 }] }],
+      ...(events.includes('grep') || events.includes('read')
+        ? { PreInvocation: [{ type: 'command', command, timeout: 10 }] }
+        : {}),
+    };
+  return next;
 }
 
 // Yamori's own entries: `… yamori … hook` (the CLI or binary), or the extension's
@@ -27,6 +65,12 @@ const isOurs = (entry: any) =>
     return /yamori/i.test(command) && (/\shook$/.test(command) || /yamori-hook\.js['"]?$/.test(command));
   });
 
+/** Whether Yamori's hook entries are in settings shaped like Claude Code's (Codex's and Grok's too). */
+export function hasYamoriHooks(settings: any): boolean {
+  const hooks = settings?.hooks;
+  return !!hooks && typeof hooks === 'object' && Array.isArray(hooks.PostToolUse) && hooks.PostToolUse.some(isOurs);
+}
+
 // The agent's settings with Yamori's hook entries replaced (or removed).
 export function withHooks(settings: any, agent: HookAgent, events: HookEvent[], command: string, remove = false): any {
   const next = settings && typeof settings === 'object' ? structuredClone(settings) : {};
@@ -36,17 +80,19 @@ export function withHooks(settings: any, agent: HookAgent, events: HookEvent[], 
       ? {
           PostToolUse: {
             matcher:
-              agent === 'claude'
-                ? [
-                    ...(events.includes('grep') ? ['Grep'] : []),
-                    ...(events.includes('read') ? ['Read'] : []),
-                    ...(events.includes('grep') || events.includes('read') ? ['Bash'] : []),
-                    ...(events.includes('edit') ? ['Edit', 'Write', 'MultiEdit', 'NotebookEdit'] : []),
-                  ].join('|')
-                : codexMatcher([
-                    ...(events.includes('grep') || events.includes('read') ? ['Bash'] : []),
-                    ...(events.includes('edit') ? ['apply_patch', 'Edit', 'Write'] : []),
-                  ]),
+              agent === 'grok'
+                ? grokMatcher(events)
+                : agent === 'claude'
+                  ? [
+                      ...(events.includes('grep') ? ['Grep'] : []),
+                      ...(events.includes('read') ? ['Read'] : []),
+                      ...(events.includes('grep') || events.includes('read') ? ['Bash'] : []),
+                      ...(events.includes('edit') ? ['Edit', 'Write', 'MultiEdit', 'NotebookEdit'] : []),
+                    ].join('|')
+                  : codexMatcher([
+                      ...(events.includes('grep') || events.includes('read') ? ['Bash'] : []),
+                      ...(events.includes('edit') ? ['apply_patch', 'Edit', 'Write'] : []),
+                    ]),
             hooks: [{ type: 'command', command, timeout: 30 }],
           },
         }
@@ -61,6 +107,20 @@ export function withHooks(settings: any, agent: HookAgent, events: HookEvent[], 
   }
   if (!Object.keys(next.hooks).length) delete next.hooks;
   return next;
+}
+
+/** The agent's hook settings with Yamori's entries in (or out): Antigravity's named entry, else
+ * Claude Code's shape (Codex's and Grok's files use it too). */
+export function hookSettings(
+  agent: HookAgent,
+  settings: any,
+  events: HookEvent[],
+  command: string,
+  remove = false,
+): any {
+  return agent === 'antigravity'
+    ? withAntigravityHooks(settings, events, command, remove)
+    : withHooks(settings, agent, events, command, remove);
 }
 
 // Yamori history's hooks (`yamori hook history`, Claude Code only): their own entries,

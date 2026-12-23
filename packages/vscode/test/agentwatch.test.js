@@ -109,7 +109,7 @@ test('Turn on: one watch per folder, started; Never for this repo: never asked a
   assert.equal(on.state.get(KEY).value, 'on');
   assert.equal(watch.built.length, 1);
   assert.equal(watch.built[0].options.root, '/repo');
-  assert.deepEqual(watch.built[0].options.agents, ['claude', 'codex']);
+  assert.deepEqual(watch.built[0].options.agents, ['claude', 'codex', 'grok', 'antigravity']);
   assert.equal(watch.built[0].options.backfillDays, 7);
   assert.equal(watch.built[0].started, true);
   assert.equal(host.active(), true);
@@ -432,11 +432,11 @@ test('U4: the rules requests go to core with this folder and its trust; the view
   close(context);
 });
 
-test('kept behaviours go to the local agent\'s backlog; concerns the latest commits may have settled go to the local agent; with none running, to the map\'s AI CLI (not in Restricted Mode)', async () => {
+test('concerns the latest commits may have settled go to the map\'s AI CLI (not in Restricted Mode)', async () => {
   const { api, context } = fakeApi({ answers: ['Turn on'] });
   const { AgentWatch } = fakeWatch();
-  let ctxSeen, local = true;
-  const handed = [], fallback = [], drained = [];
+  let ctxSeen;
+  const asked = [];
   createAgentWatch(context, api, {
     AgentWatch, mayHaveLogs: () => true, available: () => true,
     stageScreen: { agents: () => {}, askModel: async () => '{}', stepMap: () => undefined },
@@ -444,21 +444,15 @@ test('kept behaviours go to the local agent\'s backlog; concerns the latest comm
     screen: () => ({ sessions: [{ id: 'c1' }] }),
     problems: async ctx => { ctxSeen = ctx; return []; },
     rulesFor: () => ({ read: () => ({ ok: true, rules: [] }) }),
-    localAgent: { settle: (entry, concerns) => { handed.push({ root: entry.root.fsPath, concerns }); return local; }, running: () => local, enrich: (entry, done) => { drained.push(entry.root.fsPath); done(); } },
-    settle: { settleWith: async (input, concerns) => { fallback.push({ root: input.root, concerns }); }, settleWithModel: async () => ({ verdict: 'unsure', why: '' }) },
+    settle: { settleWith: async (input, concerns) => { asked.push({ root: input.root, concerns }); }, settleWithModel: async () => ({ verdict: 'unsure', why: '' }) },
   });
   await until(() => !!ctxSeen, 'the panel asked for problems');
-  // Behaviours you kept: the local agent's backlog (it says whether one runs here).
-  assert.equal(ctxSeen.localAgent, true);
-  ctxSeen.enrich();
-  assert.deepEqual(drained, ['/repo']);
+  assert.equal(ctxSeen.localAgent, undefined, 'no local agent');
+  assert.equal(ctxSeen.enrich, undefined);
   ctxSeen.settle([{ id: 'p1' }]);
-  assert.deepEqual([handed.length, fallback.length], [1, 0], 'the local agent took it');
-  local = false;
-  ctxSeen.settle([{ id: 'p1' }]);
-  assert.deepEqual(fallback, [{ root: '/repo', concerns: [{ id: 'p1' }] }], 'no local agent: the AI CLI');
+  assert.deepEqual(asked, [{ root: '/repo', concerns: [{ id: 'p1' }] }], 'the AI CLI');
   api.workspace.isTrusted = false;
   ctxSeen.settle([{ id: 'p1' }]);
-  assert.equal(fallback.length, 1, 'Restricted Mode: no model');
+  assert.equal(asked.length, 1, 'Restricted Mode: no model');
   close(context);
 });

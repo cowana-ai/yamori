@@ -12,7 +12,12 @@ import type { History, Snapshot, SnapshotInput } from './capture.ts';
 export const DEBOUNCE_MS = 2000;
 export const STALE_MS = 15 * 60_000;
 export const SUMMARY_MS = 10_000;
-const AGENT_NAMES: Record<string, string> = { claude: 'Claude Code', codex: 'Codex' };
+const AGENT_NAMES: Record<string, string> = {
+  claude: 'Claude Code',
+  codex: 'Codex',
+  grok: 'Grok',
+  antigravity: 'Antigravity',
+};
 
 export interface ObservedBatch {
   sessionId: string;

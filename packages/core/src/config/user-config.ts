@@ -9,7 +9,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { homeDir } from '../paths.ts';
 
-const PROVIDERS = ['claude', 'codex', 'cursor'];
+const PROVIDERS = ['claude', 'codex', 'cursor', 'grok', 'antigravity'];
 const EFFORTS = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
 
 // ~/.yamori, or $YAMORI_HOME (YAMORI_USER_DIR in tests); see paths.ts.

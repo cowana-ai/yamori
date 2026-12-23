@@ -1,9 +1,9 @@
 // biome-ignore-all lint/suspicious/noExplicitAny: tool results are parsed JSON.
 // The map on demand: an agent's Yamori session keeps the project's map available in the
 // browser (mcp/map-host.ts, the browser map in its lazy mode), list_stages gives its
-// address, and Yamori's local agent works there only while a page looks at it, plus a grace
-// after the last one leaves (watch/viewers.ts; a short grace here). Temp folders and a temp
-// Yamori home only; no model.
+// address, and what waits for someone to look (saves, agents' plans) runs while a page looks at
+// it, plus a grace after the last one leaves (host/viewers.ts; a short grace here). Temp folders
+// and a temp Yamori home only; no model.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -17,27 +17,13 @@ const require = createRequire(import.meta.url);
 require('./helpers/user-dir.cjs');
 const { mapped } = require('./helpers/mapped.cjs');
 const { available, closeStageDb, dbPath } = require('../src/stages/db.ts');
-const { sqliteDriver } = await import('../src/stages/sqlite.ts');
-const { leaseHolder } = await import('../src/watch/lease.ts');
 const { recordedHost } = await import('../src/host/single.ts');
-const { Viewers } = await import('../src/watch/viewers.ts');
+const { Viewers } = await import('../src/host/viewers.ts');
 const { mapHostScript } = await import('../src/paths.ts');
 
 const BIN = path.join(import.meta.dirname, '..', 'src', 'bin.ts');
 const skip = (!available() && 'node:sqlite is not available in this runtime') || (!mapHostScript() && 'no checkout');
 
-function holder(root: string) {
-  const sqlite = sqliteDriver();
-  if (!sqlite) return undefined;
-  const db = new sqlite.DatabaseSync(dbPath(root), { readOnly: true });
-  try {
-    return leaseHolder(db as never);
-  } catch {
-    return undefined;
-  } finally {
-    db.close();
-  }
-}
 const until = async (check: () => unknown, what: string, ms = 30_000) => {
   const end = Date.now() + ms;
   while (!(await check()) && Date.now() < end) await new Promise((resolve) => setTimeout(resolve, 100));
@@ -70,7 +56,7 @@ test('viewers: looked at while a page is open and for the grace after the last o
   assert.equal(viewers.viewed(), true, 'a command counts as a look');
 });
 
-test("an agent's session serves the map on demand; the local agent works only while it is looked at", {
+test("an agent's session serves the map on demand, and its map host ends with the session", {
   skip,
   timeout: 90_000,
 }, async () => {
@@ -104,18 +90,15 @@ test("an agent's session serves the map on demand; the local agent works only wh
     assert.deepEqual(JSON.parse(await get(new URL('whoami', record.url).href)), { root: ctx.root, pid: record.pid });
     const listed = JSON.parse(((await client.callTool({ name: 'list_stages', arguments: {} })) as any).content[0].text);
     assert.equal(listed.map, record.url, "list_stages gives the person's address");
-    assert.equal(holder(ctx.root), undefined, 'nobody looks: no local agent');
 
     // A visit starts the map; its live connection is a viewer.
     const page = await get(record.url);
     const token = /const __t = "([^"]+)"/.exec(page)?.[1];
     assert.ok(token, 'the page carries its token');
     events = http.get(new URL(`events?t=${token}`, record.url).href);
-    await until(() => holder(ctx.root) === 'serve', 'someone looks: the local agent works there');
-    // The page closes: after the grace, the agent stops.
+    await new Promise((resolve) => events?.once('response', resolve));
     events.destroy();
     events = undefined;
-    await until(() => holder(ctx.root) === undefined, 'nobody looks after the grace: it stops', 20_000);
 
     // The session ends: so does its map host.
     await client.close();

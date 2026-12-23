@@ -1,5 +1,5 @@
 'use strict';
-// Agent logs in the editor: reads this repo's Claude Code and Codex session logs, on this
+// Agent logs in the editor: reads this repo's Claude Code, Codex, Grok and Antigravity session logs, on this
 // machine only. On by default for trusted folders (yamori.agentWatch.enabled): the first time
 // it reads a repo it says so once, with "Never for this repo". With the setting off it asks
 // per repo instead, and nothing is read before "Turn on". Nothing runs in Restricted Mode. One AgentWatch per folder. The agreement lives in
@@ -10,12 +10,12 @@ const KEY = 'agentWatch.consent';
 // "Not now" asks again after a week.
 const ASK_AGAIN_MS = 7 * 24 * 3600_000;
 const PROMPT =
-  'Yamori can read your Claude Code and Codex session logs for this repo, on this machine, to show on the map what your agents changed. While the agents panel on the map is open, your own AI CLI puts the work in plain words, as it does for the rest of the map.';
+  'Yamori can read your Claude Code, Codex, Grok and Antigravity session logs for this repo, on this machine, to show on the map what your agents changed. While the agents panel on the map is open, your own AI CLI puts the work in plain words, as it does for the rest of the map.';
 const TURN_ON = 'Turn on', NOT_NOW = 'Not now', NEVER = 'Never for this repo', OK = 'OK';
 // On by default: said once per repo, when it starts reading.
 const NOTICE =
-  'Yamori reads your Claude Code and Codex session logs for this repo, on this machine, to show on the map what your agents changed. While the agents panel on the map is open, your own AI CLI puts the work in plain words, as it does for the rest of the map.';
-const AGENTS = ['claude', 'codex'];
+  'Yamori reads your Claude Code, Codex, Grok and Antigravity session logs for this repo, on this machine, to show on the map what your agents changed. While the agents panel on the map is open, your own AI CLI puts the work in plain words, as it does for the rest of the map.';
+const AGENTS = ['claude', 'codex', 'grok', 'antigravity'];
 // What the person accepted on the map, per folder: routine changes up to a time, and items.
 const ACCEPTED = 'agentView.accepted';
 // Snapshot files, read-only, for the full diff of two versions in VS Code.
@@ -32,13 +32,15 @@ function readSettings(api) {
     enabled: config.get('enabled') !== false,
     historyMode: config.get('historyMode') === 'fast' ? 'fast' : 'shadow',
     agents: agents.length ? agents : AGENTS,
-    backfillDays: Number.isFinite(days) ? Math.min(30, Math.max(1, Math.round(days))) : 7
+    backfillDays: Number.isFinite(days) ? Math.min(30, Math.max(1, Math.round(days))) : 7,
+    // Past sessions read in the background so they can be searched (on unless turned off).
+    indexHistory: config.get('indexHistory') !== false
   };
 }
 
 /**
  * @param {any} context @param {any} api
- * @param {{ AgentWatch?: any, history?: (root: string, mode?: string) => any, agentLink?: (host: any) => any, mayHaveLogs?: (roots: string[]) => boolean, available?: () => boolean, log?: (message: string) => void, now?: () => number, stageScreen?: any, stageSupport?: any, findAgentCLI?: (agent: string) => Promise<any>, liveAgent?: { id(entry: any): string | undefined, type(entry: any, text: string): Promise<boolean> }, localAgent?: { settle(entry: any, concerns: any[], done: () => void): boolean, running?(entry: any): boolean, enrich?(entry: any, done: () => void): void }, screen?: Function, problems?: Function, problemRequest?: Function, rulesRequest?: Function, rulesFor?: Function, historyRequest?: Function, timelineRequest?: Function, makeTimeline?: Function, boundaries?: Function, openHistory?: Function, settle?: any }} [options]
+ * @param {{ AgentWatch?: any, history?: (root: string, mode?: string) => any, agentLink?: (host: any) => any, mayHaveLogs?: (roots: string[]) => boolean, available?: () => boolean, log?: (message: string) => void, now?: () => number, stageScreen?: any, stageSupport?: any, findAgentCLI?: (agent: string) => Promise<any>, liveAgent?: { id(entry: any): string | undefined, type(entry: any, text: string): Promise<boolean> }, screen?: Function, problems?: Function, problemRequest?: Function, rulesRequest?: Function, rulesFor?: Function, historyRequest?: Function, timelineRequest?: Function, makeTimeline?: Function, boundaries?: Function, openHistory?: Function, settle?: any }} [options]
  */
 function createAgentWatch(context, api, {
   AgentWatch = require('yamori/internal/agentwatch/service').AgentWatch,
@@ -63,8 +65,6 @@ function createAgentWatch(context, api, {
   findAgentCLI = async () => undefined,
   // Yamori's own agent terminal: the Claude Code session it runs, and typing into it.
   liveAgent,
-  // The local agent (the background watcher): checks the latest commits against open concerns.
-  localAgent,
   // Core's own unless a test swaps them (agentwatch/link.ts LinkDeps).
   screen, problems, problemRequest, rulesRequest, rulesFor, historyRequest, timelineRequest, makeTimeline, boundaries, openHistory, settle
 } = {}) {
@@ -104,6 +104,7 @@ function createAgentWatch(context, api, {
       map: stageScreen,
       ...(watch ? { watch } : {}),
       ...(store ? { history: store } : {}),
+      indexHistory: settings.indexHistory,
       trusted,
       accepted: acceptedIn(folder),
       // Copied, and said so.
@@ -120,7 +121,6 @@ function createAgentWatch(context, api, {
       } } : {}),
       ...(liveAgent ? { live: liveAgent } : {}),
       cli: agent => findAgentCLI(agent),
-      ...(localAgent ? { localAgent } : {}),
       log,
       now,
       deps
@@ -156,20 +156,21 @@ function createAgentWatch(context, api, {
     }
     const keys = new Set(folders().map(folder => folder.uri.toString()));
     // A folder gone, or Yamori history's mode changed (the folder's watch starts again with it).
-    for (const [key, item] of watches) if (!keys.has(key) || item.mode !== settings.historyMode) { item.subscription.dispose(); item.watch.stop(); item.link.stop(!keys.has(key)); watches.delete(key); }
+    for (const [key, item] of watches) if (!keys.has(key) || item.mode !== settings.historyMode || item.indexHistory !== settings.indexHistory) { item.subscription.dispose(); item.watch.stop(); item.link.stop(!keys.has(key)); watches.delete(key); }
     for (const folder of folders()) {
       const key = folder.uri.toString();
       if (watches.has(key)) continue;
       try {
         let made;
         try { made = history?.(folder.uri.fsPath, settings.historyMode); } catch (error) { report(error); }
-        const watch = new AgentWatch({ root: folder.uri.fsPath, agents: settings.agents, backfillDays: settings.backfillDays, log, ...(made?.observer ? { history: made.observer } : {}) });
+        const watch = new AgentWatch({ root: folder.uri.fsPath, agents: settings.agents, backfillDays: settings.backfillDays, indexHistory: settings.indexHistory, log, ...(made?.observer ? { history: made.observer } : {}) });
         const link = linkFor(folder, watch, made?.history);
         const subscription = watch.onEvent(event => {
-          if (event.type !== 'events' || !event.backfill) link.post();
+          // Reading past sessions: the link sends its progress itself; the agent view is unchanged.
+          if (event.type !== 'index' && (event.type !== 'events' || !event.backfill)) link.post();
           for (const listener of listeners) listener(event, folder);
         });
-        watches.set(key, { watch, subscription, folder, history: made?.history, mode: settings.historyMode, link });
+        watches.set(key, { watch, subscription, folder, history: made?.history, mode: settings.historyMode, indexHistory: settings.indexHistory, link });
         void watch.start().then(() => link.post(), report);
       } catch (error) { report(error); }
     }

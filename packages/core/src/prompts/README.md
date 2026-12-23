@@ -6,7 +6,7 @@ Every instruction Yamori sends to a model or to the founder's terminal agent.
   exactly as written, except that `{{name}}` is replaced by a value the code
   supplies; the file's final newline is not sent.
 - `<area>/tools.json` holds MCP tool descriptions, keyed by tool name.
-- `index.js` loads them: `render(name, values)`, `text(name)`, and
+- `index.ts` loads them, from `prompts.gen.ts` (`npm run gen` after an edit): `render(name, values)`, `text(name)`, and
   `descriptions(file)` for tool lists. A missing value throws, so a renamed
   placeholder cannot silently send `{{name}}` to a model.
 
@@ -16,5 +16,5 @@ and implementation runs), `stages` (Your System mapping and steering),
 session), `mcp` and `session` (the MCP server's tools and rules).
 
 Changing wording changes what models see; cached pseudocode is keyed by
-`PROMPT_FORMAT_VERSION` in `src/ai/engine.js`, so bump it for changes that
+`PROMPT_FORMAT_VERSION` in `src/engine/engine.cjs`, so bump it for changes that
 should regenerate explanations.
