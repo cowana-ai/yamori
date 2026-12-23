@@ -3953,21 +3953,24 @@ test('worktrees: all of them together, whether git can merge them, and the step 
     assert.match(text(ctx.root.querySelector('.bn-wt-pill')), /all together$/);
     assert.deepEqual(ctx.posts.filter(post => post.type === 'map/worktreeChanges').map(post => post.name), ['cheaper', 'students'], 'each one’s changes are read');
     assert.ok(!ctx.posts.some(post => post.type === 'map/worktreeReview'));
-    press(ctx, 'worktreeTab', node => node.dataset.tab === 'changes');
+    // No tabs here: who is at work, where two of them collide, then the thread.
+    assert.equal(panel.querySelectorAll('.bn-wt-tab').length, 0);
     let said = text(panel);
-    assert.match(said, /As it will be withAll 2 worktrees.*ThreadTogetherThe workcheaper.*students.*1 of 2 done/);
-    assert.match(said, /Do they fit togethercheaper and students don’t merge: git cannot combine their changes to j0\.py\. Show wherestudents: No longer merges into main: git cannot combine j0\.py\./);
-    assert.match(said, /The same step, more than one wayReading what each changes…/);
+    assert.match(said, /As it will be withAll 2 worktreesNothing is merged yet\.×cheaper.*students.*No longer merges into main: git cannot combine j0\.py\.1 of 2 done/);
+    assert.match(said, /2 agents change the same fileShow wherej0\.pycheaperstudentsGit can’t combine the two as they are\.What was said and doneReading what was said and done…$/, 'until each one’s changes are read');
     const asked = name => ctx.posts.filter(post => post.type === 'map/worktreeChanges' && post.name === name).at(-1).req;
     ctx.view.receive({ ...changes({ writes: 'done', words: WORDS }), req: asked('students') });
     ctx.view.receive({ ...changes({ name: 'cheaper', writes: 'done', words: { 'j0.py#price': { was: 'A year gets 10% off', now: 'A year gets 20% off' } }, changes: [changes().changes[0]] }), req: asked('cheaper') });
     said = text(panel);
-    assert.match(said, /The same step, more than one wayJob 0 › Stage 0A year gets 10% offcheaperA year gets 20% offstudentsStudents get 15% off; a year still gets 10%$/);
+    assert.match(said, /2 agents change the same stepJob 0 › Stage 0TodayA year gets 10% offcheaperA year gets 20% offstudentsStudents get 15% off; a year still gets 10%Git can’t combine the two as they are\.What was said and done/);
+    assert.doesNotMatch(said, /change the same file|Do they fit together|more than one way/, 'one card for the collision');
+    assert.equal(panel.querySelectorAll('.bn-wt-side').map(node => node.dataset.name).join(), 'cheaper,students');
     assert.match(text(ctx.bin('job:j0')), /3 steps changeWon’t merge · 2 worktrees/);
     assert.match(ctx.bin('job:j0').attributes['aria-label'], /3 changes with all the worktrees/);
     assert.match(ctx.bin('job:j2').className, /br-dim/);
     // From the list to one of them: its card says the same of the pair, and of the branch it left.
     press(ctx, 'worktreeOpen', node => node.dataset.name === 'students' && node.className.includes('bn-wt-row'));
+    press(ctx, 'worktreeTab', node => node.dataset.tab === 'changes');
     ctx.view.receive({ ...reviewed(), req: lastPost(ctx, 'map/worktreeReview').req });
     assert.match(text(panel), /Overlapcheaper changes j0\.py too · Job 0 › Stage 0\. Git cannot merge it with cheaper here\.MergingNo longer merges into main: git cannot combine j0\.py\./);
     assert.match(text(ctx.bin('job:j0')), /Won’t merge with cheaper/);
@@ -3976,7 +3979,8 @@ test('worktrees: all of them together, whether git can merge them, and the step 
     ctx.view.receive({ ...twoWorktrees({ tag: 't3' }), req: lastPost(ctx, 'map/worktrees').req });
     assert.match(text(ctx.bin('job:j0')), /Overlap · 2 worktrees/);
     press(ctx, 'worktreeOpen', node => node.dataset.name === '*');
-    assert.match(text(panel), /Do they fit together1 file is changed in more than one worktree\. Git could not say whether they merge/);
+    assert.match(text(panel), /2 agents change the same stepJob 0 › Stage 0TodayA year gets 10% offcheaper.*studentsStudents get 15% off; a year still gets 10%What was said and done/);
+    assert.doesNotMatch(text(panel), /Git can/, 'the collision is shown, and nothing is said of merging');
   } finally { ctx.done(); }
 });
 
@@ -4043,8 +4047,8 @@ test('worktrees: the card opens on a thread of messages: who said what, what was
     const all = lastPost(ctx, 'map/worktreeThread');
     assert.equal(all.name, '*');
     ctx.view.receive({ ...thread(first.slice(0, 2), { name: '*', live: [{ worktree: 'cheaper', agent: 'codex', state: 'waiting' }] }), req: all.req });
-    assert.match(text(panel), /ThreadTogetherTodayGrok to Claude Code · students.*Claude Code changed Job 0 › Stage 0 · students.*Codex is waiting for an answer in cheaper$/);
-    ctx.view.receive({ type: 'map/worktreeThread', name: '*', messages: [], earlier: 0, live: [], req: (press(ctx, 'worktreeTab', node => node.dataset.tab === 'thread'), lastPost(ctx, 'map/worktreeThread').req) });
+    assert.match(text(panel), /What was said and doneTodayGrok to Claude Code · students.*Claude Code changed Job 0 › Stage 0 · students.*Codex is waiting for an answer in cheaper$/);
+    ctx.view.receive({ type: 'map/worktreeThread', name: '*', messages: [], earlier: 0, live: [], req: lastPost(ctx, 'map/worktreeThread').req });
     assert.match(text(panel), /Nothing on record yet: no agent session, brief or message in these worktrees\.$/);
   } finally { ctx.done(); }
 });

@@ -90,7 +90,7 @@ function createBinsWorktrees({ agentView, announce, dockBranch, goPath, h, icon,
   function take(message) {
     if (message.req !== st.req) return;
     // Agents did something: the thread in view is read again, whatever the list says.
-    if (st.sel && st.tab === 'thread') askThread();
+    if (st.sel && (!one() || st.tab === 'thread')) askThread();
     if (message.same) return;
     st.list = message;
     st.tag = message.tag;
@@ -268,7 +268,7 @@ function createBinsWorktrees({ agentView, announce, dockBranch, goPath, h, icon,
     // What was on screen before this answer is not new.
     if (st.thread?.name === st.sel) st.heard = new Set([...(st.heard || []), ...st.thread.messages.map(one => one.id)]);
     st.thread = message.error ? { name: st.sel, error: message.error, messages: [] } : message;
-    if (st.tab === 'thread') draw();
+    if (!one() || st.tab === 'thread') draw();
   }
   function askReview() {
     st.reviewReq = nextSeq();
@@ -374,7 +374,7 @@ function createBinsWorktrees({ agentView, announce, dockBranch, goPath, h, icon,
   const tabs = list => h('div', { class: 'bn-wt-tabs', role: 'tablist' }, list.map(([id, label]) => h('button', { type: 'button', role: 'tab', class: 'bn-wt-tab' + (st.tab === id ? ' on' : ''), 'aria-selected': String(st.tab === id), data: { bins: 'worktreeTab', tab: id } }, label)));
   // The thread stays at its newest message unless you scrolled up to read.
   panel.addEventListener?.('scroll', () => { if (st.tab === 'thread') st.pinned = panel.scrollHeight - panel.scrollTop - panel.clientHeight < 48; });
-  function stay() { if (st.tab === 'thread' && st.pinned && panel.scrollHeight) panel.scrollTop = panel.scrollHeight; }
+  function stay() { if (one() && st.tab === 'thread' && st.pinned && panel.scrollHeight) panel.scrollTop = panel.scrollHeight; }
   const clock = ms => new Date(ms).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
   const dayOf = ms => {
     const at = new Date(ms), now = new Date();
@@ -503,43 +503,52 @@ function createBinsWorktrees({ agentView, announce, dockBranch, goPath, h, icon,
     const list = all(), pairs = st.list.merges, overs = st.list.overlaps || [];
     const head = h('div', { class: 'bn-asset-head' },
       h('div', { class: 'bn-asset-title' }, h('span', { class: 'bn-kicker' }, 'As it will be with'), h('h3', { id: 'bn-wt-heading', tabindex: '-1' }, 'All ' + list.length + ' worktrees'),
-        h('p', { class: 'bn-wt-sub' }, 'Everything they change, and where they meet. Nothing is merged yet.')),
+        h('p', { class: 'bn-wt-sub' }, 'Nothing is merged yet.')),
       h('div', { class: 'bn-actions' }, h('button', { type: 'button', class: 'bn-btn sm bn-close', data: { bins: 'worktreeClose' }, 'aria-label': 'Back to the project as it is now', title: 'Back to now (Esc)' }, '×')));
-    const work = section('The work', h('ul', { class: 'bn-wt-list' }, list.map(item => {
-      const steps = item.plan?.steps || [];
+    // Who is at work: one row each, with how far its own plan is; a click shows the map with its work.
+    const roster = h('ul', { class: 'bn-wt-list bn-wt-roster', 'aria-label': 'Who is at work' }, list.map(item => {
+      const steps = item.plan?.steps || [], behind = item.lands && (item.lands.behind || !item.lands.clean) ? landWords(item.lands) : '';
       return h('li', {}, h('button', { type: 'button', class: 'bn-wt-row', data: { bins: 'worktreeOpen', name: item.name }, title: 'Show the map as it will be with ' + item.name },
         h('span', { class: 'bn-wt-row-mark', 'aria-hidden': 'true' }, agentIcon(agentOf(item))),
-        h('span', { class: 'bn-wt-row-text' }, h('span', { class: 'bn-wt-row-name' }, item.name), h('span', { class: 'bn-wt-row-sub' }, agentWords(item))),
+        h('span', { class: 'bn-wt-row-text' }, h('span', { class: 'bn-wt-row-name' }, item.name), h('span', { class: 'bn-wt-row-sub' }, agentWords(item)),
+          behind ? h('span', { class: 'bn-wt-row-sub' + (item.lands.clean ? '' : ' hit') }, behind) : undefined),
         steps.length ? h('span', { class: 'bn-wt-row-over plain' }, steps.filter(step => step.status === 'done').length + ' of ' + (steps.length + (item.plan.more || 0)) + ' done') : undefined));
-    })));
-    const stageOf = file => overs.find(over => over.file === file)?.stages[0];
-    const fits = [
-      ...(pairs || []).map(pair => {
-        const both = overs.filter(over => pair.worktrees.every(name => over.worktrees.includes(name))).map(over => over.file);
-        const at = stageOf(pair.clean ? both[0] : pair.files[0]);
-        return h('li', {}, h('b', {}, pair.worktrees.join(' and ')), pair.clean ? ' merge. Both change ' + both.join(', ') + '.' : h('span', { class: 'hit' }, ' don’t merge: git cannot combine their changes to ' + pair.files.join(', ') + '.'),
-          at ? [' ', placeLink({ ...at, label: 'Show where' })] : undefined);
-      }),
-      ...list.filter(item => item.lands && (item.lands.behind || !item.lands.clean)).map(item => h('li', {}, h('b', {}, item.name), ': ', h('span', { class: item.lands.clean ? '' : 'hit' }, landWords(item.lands)))),
-    ];
-    const fit = section('Do they fit together', fits.length ? h('ul', { class: 'bn-wt-list bn-wt-fits' }, fits)
-      : none(pairs ? 'No two of them change the same file, and each still merges into the branch it left.'
-        : overs.length ? plural(overs.length, 'file') + (overs.length === 1 ? ' is' : ' are') + ' changed in more than one worktree. Git could not say whether they merge (that takes git 2.38 or newer).' : 'No two of them change the same file.'));
-    // The same step changed by two of them: what it did, and what each makes it do.
+    }));
+    // Where two of them collide. A step both change: what it does today, and what each makes it do.
     const rows = list.flatMap(item => read(item.name) || []).filter(behaves), steps = new Map();
     for (const row of rows) steps.set(row.file + '#' + row.symbol, [...(steps.get(row.file + '#' + row.symbol) || []), row]);
     const shared = [...steps.values()].filter(group => new Set(group.map(row => row.by)).size > 1);
-    const waiting = list.some(item => !st.by.get(item.name)?.facts);
-    const meet = shared.length ? section('The same step, more than one way', some('ways', shared, group => {
-      const first = group[0], was = group.map(row => wordsOf(row)?.was).find(Boolean) || first.words;
-      return h('li', { class: 'bn-wt-change' },
-        h('div', { class: 'bn-wt-change-top' }, first.part ? placeLink({ part: first.part, stage: first.stage }, first.partName + ' › ' + first.stageName) : h('span', { class: 'bn-muted' }, 'Not on the map')),
-        was ? h('p', { class: 'bn-wt-was' }, was) : undefined,
-        group.map(row => h('p', { class: 'bn-wt-way' }, h('span', { class: 'bn-wt-way-by' }, row.by), h('span', { class: 'bn-wt-now' + (wordsOf(row)?.now ? '' : ' plain') }, wordsOf(row)?.now || row.words || named(row)))));
-    }, 'bn-wt-changes'))
-      : waiting ? section('The same step, more than one way', h('p', { class: 'bn-muted', role: 'status' }, 'Reading what each changes…')) : undefined;
-    panel.replaceChildren(...[head, tabs([['thread', 'Thread'], ['changes', 'Together']]), ...(st.tab === 'thread' ? [threadPart()] : [work, fit, meet])].filter(Boolean));
-    stay();
+    const blocked = (names, file) => (pairs || []).find(pair => !pair.clean && pair.worktrees.every(name => names.includes(name)) && (!file || pair.files.includes(file)));
+    const side = (name, words_) => h('button', { type: 'button', class: 'bn-wt-side', data: { bins: 'worktreeOpen', name }, title: 'Show the map as it will be with ' + name },
+      h('span', { class: 'bn-wt-side-who' }, agentIcon(agentOf(list.find(item => item.name === name))), h('b', {}, name)), words_ ? h('span', { class: 'bn-wt-side-now' }, words_) : undefined);
+    const verdict = (pair, names) => (pair ? h('p', { class: 'bn-wt-clash-git hit' }, 'Git can’t combine ' + (names.length > 2 ? pair.worktrees.join(' and ') : 'the two') + ' as they are.')
+      : pairs ? h('p', { class: 'bn-wt-clash-git' }, 'Git can merge these changes.') : undefined);
+    const covered = new Set();
+    const clashes = shared.map(group => {
+      const first = group[0], names = [...new Set(group.map(row => row.by))], pair = blocked(names, first.file);
+      const was = group.map(row => wordsOf(row)?.was).find(Boolean) || first.words;
+      if (pair) covered.add(pair);
+      return h('section', { class: 'bn-wt-clash' },
+        h('h4', {}, names.length + ' agents change the same step', first.part ? placeLink({ part: first.part, stage: first.stage }, first.partName + ' › ' + first.stageName) : undefined),
+        was ? h('p', { class: 'bn-wt-clash-was' }, h('span', { class: 'bn-wt-clash-k' }, 'Today'), was) : undefined,
+        h('div', { class: 'bn-wt-sides' }, names.map(name => { const row = group.find(one => one.by === name); return side(name, wordsOf(row)?.now || row.words || named(row)); })),
+        verdict(pair, names));
+    });
+    // Two whose changes git can't combine, where no one step is known to be theirs both.
+    for (const pair of (pairs || []).filter(one => !one.clean && !covered.has(one))) {
+      const at = overs.find(over => over.file === pair.files[0])?.stages[0];
+      clashes.push(h('section', { class: 'bn-wt-clash' },
+        h('h4', {}, '2 agents change the same file', at ? placeLink(at, 'Show where') : undefined),
+        h('p', { class: 'bn-wt-clash-was' }, pair.files.join(', ')),
+        h('div', { class: 'bn-wt-sides' }, pair.worktrees.map(name => side(name))), verdict(pair, pair.worktrees)));
+    }
+    const waiting = overs.length > 0 && list.some(item => !st.by.get(item.name)?.facts);
+    const quiet = clashes.length ? undefined
+      : waiting ? h('p', { class: 'bn-muted', role: 'status' }, 'Reading what each changes…')
+      : !overs.length ? h('p', { class: 'bn-muted' }, 'Their work doesn’t collide: no two change the same file.')
+      : pairs ? h('p', { class: 'bn-muted' }, 'They change ' + plural(overs.length, 'file') + ' in common, in different places. Git can merge all of it.')
+      : h('p', { class: 'bn-muted' }, 'They change ' + plural(overs.length, 'file') + ' in common. Git could not say whether that merges (it takes git 2.38 or newer).');
+    panel.replaceChildren(...[head, roster, ...clashes, quiet, h('h4', { class: 'bn-wt-thread-cap' }, 'What was said and done'), threadPart()].filter(Boolean));
   }
 
   // The map's clicks: true when one was this part's.
@@ -691,12 +700,25 @@ const BINS_WORKTREES_STYLE = `
 .st-bins .bn-wt-fact dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 .st-bins .bn-wt-fact .bad { color: var(--bn-danger); }
 .st-bins .bn-wt-panel .hit { color: var(--av-amber); }
-.st-bins .bn-wt-fits { gap: 8px; line-height: 1.45; }
-.st-bins .bn-wt-fits b { font-weight: 600; }
 .st-bins .bn-wt-row-over.plain { color: var(--bn-muted); font-variant-numeric: tabular-nums; }
 .st-bins .bn-wt-panel .bn-wt-row { width: 100%; padding: 6px 4px; }
-.st-bins .bn-wt-way { display: grid; gap: 1px; margin-top: 4px; }
-.st-bins .bn-wt-way-by { font-size: 11.5px; color: var(--bn-muted); }
+.st-bins .bn-wt-roster { gap: 0; margin: 0 0 12px; }
+.st-bins .bn-wt-row-sub.hit { color: var(--av-amber); }
+/* Where two agents collide: the step today, then what each makes it do, side by side. */
+.st-bins .bn-wt-clash { display: grid; gap: 8px; margin: 0 0 12px; padding: 12px; border: 1px solid var(--bn-border); border-radius: 10px; background: var(--bn-page); }
+.st-bins .bn-wt-clash h4 { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 10px; font-size: 13px; font-weight: 600; color: var(--bn-ink); }
+.st-bins .bn-wt-clash-was { margin: 0; font-size: 12.5px; line-height: 1.45; color: var(--bn-muted); overflow-wrap: anywhere; }
+.st-bins .bn-wt-clash-k { margin-right: 8px; font-size: 10.5px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
+.st-bins .bn-wt-sides { display: grid; grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); gap: 8px; }
+.st-bins .bn-wt-side { all: unset; box-sizing: border-box; cursor: pointer; display: grid; align-content: start; gap: 6px; padding: 9px 10px; border: 1px solid var(--bn-hair); border-radius: 8px; background: var(--bn-surface); min-width: 0; }
+.st-bins .bn-wt-side:hover { border-color: var(--bn-link); }
+.st-bins .bn-wt-side:focus-visible { outline: 2px solid var(--bn-focus); outline-offset: 1px; }
+.st-bins .bn-wt-side-who { display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--bn-muted); min-width: 0; }
+.st-bins .bn-wt-side-who b { font-weight: 600; overflow-wrap: anywhere; }
+.st-bins .bn-wt-side-who .bn-av-icon { width: 16px; height: 16px; flex: none; }
+.st-bins .bn-wt-side-now { font-size: 12.5px; line-height: 1.45; font-weight: 500; color: var(--bn-ink); overflow-wrap: anywhere; }
+.st-bins .bn-wt-clash-git { margin: 0; font-size: 12px; color: var(--bn-muted); }
+.st-bins .bn-wt-thread-cap { margin: 4px 0 10px; padding-top: 12px; border-top: 1px solid var(--bn-hair); font-size: 11.5px; font-weight: 600; color: var(--bn-muted); }
 .st-bins :is(.bn-wt-place, .bn-wt-more) { all: unset; cursor: pointer; font-size: 11.5px; color: var(--bn-link); }
 .st-bins .bn-wt-fact .bn-wt-place { font-size: inherit; }
 .st-bins :is(.bn-wt-place, .bn-wt-more):hover { text-decoration: underline; }
