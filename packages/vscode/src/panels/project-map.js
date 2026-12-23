@@ -1263,6 +1263,15 @@ module.exports = function projectMapPanel({ engine, vscode, setting, cliPathFor,
         catch { return ((await fs.readFile(path.join(info.gitDir, 'packed-refs'), 'utf8').catch(() => '')).split('\n').find(line => line.endsWith(' ' + ref)) || '').split(' ')[0] || undefined; }
       },
       agentProviderPath: provider => cliPathFor(api, provider),
+      // Whose session logs Yamori reads (yamori.agentWatch.*), for the agents' chips and cards.
+      agentReads() {
+        const config = api.workspace.getConfiguration?.('yamori.agentWatch');
+        if (config?.get?.('enabled') === false) return [];
+        const list = config?.get?.('agents');
+        return Array.isArray(list) && list.length ? list : ['claude', 'codex', 'grok', 'antigravity'];
+      },
+      // An agent card's Connect: its tools and hooks, after the map said which files change.
+      connectAgent: agent => connectAgents(context, api, { only: [agent], confirm: false }).then(lines => lines || []),
       async connection(tier) {
         const provider = context.globalState.get('provider');
         if (!PROVIDERS[provider]) throw new Error('Set up Claude Code, Codex or Cursor first (Yamori: Set Up AI).');

@@ -190,13 +190,20 @@ module.exports = function agentSessions({ vscode, os, engine, connectionOptions,
   }
   const stripRulesBlock = install.stripRulesBlock;
   const stripHooks = settings => install.stripHooks(settings, LAUNCHER.script);
-  async function connectAgents(context, api = vscode, { run = runProcess, discover = findCLI, discoverAgent = (agent, home) => require('yamori/internal/agentwatch/agent-clis').findAgentCli(agent, { home }), home = os.homedir(), platform = process.platform, disconnect = false } = {}) {
+  async function connectAgents(context, api = vscode, { run = runProcess, discover = findCLI, discoverAgent = (agent, home) => require('yamori/internal/agentwatch/agent-clis').findAgentCli(agent, { home }), home = os.homedir(), platform = process.platform, disconnect = false, only, confirm = true } = {}) {
     const launch = await writeLauncher(context, api);
     const [claude, codex] = await Promise.all(['claude', 'codex'].map(owner => discover(owner, cliPathFor(api, owner)).catch(() => undefined)));
     // Grok's grok, found where its installer puts it; Antigravity's config is a file (core mcp/install.ts).
     const grok = (() => { try { return discoverAgent('grok', home); } catch { return undefined; } })();
     const env = serverEnv(api), plan = agentPlan(launch, { claude, codex, grok, home, env });
     const antigravity = plan.antigravity.homes.some(dir => { try { return require('node:fs').statSync(dir).isDirectory(); } catch { return false; } });
+    // One agent, from its card on the map: the map already said what changes, so no dialog here.
+    if (only?.length && !confirm) {
+      const withHooks = api.workspace?.getConfiguration?.('yamori')?.get?.('agentHooks', true) !== false;
+      const results = await install.applyInstall(plan, { run, remove: disconnect, only, legacyMarker: LAUNCHER.script, hooks: withHooks && !only.includes('cursor') ? { command: hookCommand(launch) } : false });
+      if (results.some(row => /connected$/.test(row))) await context.globalState.update('agentsConnected', !disconnect);
+      return results;
+    }
     if (!plan.claude && !plan.codex && !plan.grok && !antigravity) { api.window.showWarningMessage?.('Yamori: none of Claude Code, Codex, Grok or Antigravity is installed. Use Yamori: Set Up AI first.'); return; }
     const action = disconnect ? 'Disconnect' : 'Connect';
     // Yamori's grep and read hooks go in with the server unless yamori.agentHooks is off.

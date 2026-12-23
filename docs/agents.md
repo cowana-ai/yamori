@@ -14,6 +14,18 @@ Run **Yamori: Connect Claude Code, Codex, Grok, Cursor & Antigravity**, or press
 - Cursor, when it is installed: a `yamori` entry in `~/.cursor/mcp.json` (no hooks)
 - Antigravity, when its editor or its CLI is installed: a `yamori` entry in `~/.gemini/config/mcp_config.json`, which both read, and a `yamori` entry in `~/.gemini/config/hooks.json`. Antigravity can't add to a tool's result, so Yamori keeps its answer after a search or read and hands it over as a system message just before the next model call (a `PreInvocation` hook). Yamori reads a search's matches from the result Antigravity sends with the tool call; when a result is missing, it runs the same search in the project's code files.
 
+You can also connect one agent at a time from the map: each agent on this computer has a chip in the map's bottom bar (its gecko, a dot while it works). Click it for its card, which lists its sessions in this project and what is connected. **Connect** there says which of the agent's files it changes, and changes them on a second click. It works in VS Code and in the browser map (`yamori serve`), where it does what `yamori mcp install <agent>` does.
+
+## Your agents on the map
+
+The bottom bar shows a chip for each agent that is installed, or whose sessions are on the map:
+
+- **A dot** while one of its sessions is working (its log is still growing).
+- **Its usage**, where the agent says it outside its own screen: Codex in its session logs (as of its last session; a limit that has reset since then reads 0%), Antigravity through `agy usage` (asked at most every 10 minutes). Claude Code, Grok and Cursor show no number.
+- **A hollow circle** when it is signed in but Yamori's tools aren't in its settings.
+
+Its card says whether it is signed in, lists its newest sessions in this project (a click opens one, as search does), and marks what is connected: whether Yamori reads its sessions (`yamori.agentWatch.agents` in VS Code), Yamori's tools and hooks in its own settings (read from its files, nothing run), and whether it writes Yamori's plain words in this project (**Use it for Yamori's words** makes it the Pseudocode provider). **Settings** lists every agent the same way, with Cursor's too.
+
 The hooks save steps: after each search your agent makes, it gets the functions the matches are in, the likeliest ones whole, and after each read, who calls that code and what it calls, so it needs fewer reads (see below). Once the agent reads code a hook already sent, the rest of the session gets names only. They sit next to your own hooks and never replace them. Turn off **yamori.agentHooks** and connect again to register the server only. Your instruction files (`CLAUDE.md`, `AGENTS.md`) are not edited. Small launchers in Yamori's storage folder start the server and the hook from the installed extension, so updating Yamori never breaks them. **Yamori: Disconnect Claude Code, Codex & Cursor** removes both. If an earlier version of Yamori added other hooks or a rules block, connecting or disconnecting removes those too, and leaves everything of yours alone.
 
 The server finds the project from the agent's working folder and maps it by itself if needed, so it works with VS Code closed. Files that changed since the last scan are rescanned before it answers.

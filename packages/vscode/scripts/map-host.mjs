@@ -353,6 +353,10 @@ const map = {
     void describe(rel);
   },
   agentProviderPath: (provider) => configuredPath(provider).path,
+  // The agents' chips and cards: whose logs are read (all four unless --no-agents), and Connect
+  // as `yamori mcp install <agent>` does it.
+  agentReads: () => (args.agents ? ['claude', 'codex', 'grok', 'antigravity'] : []),
+  connectAgent: (agent) => coreReq('./src/cli/install.ts').connectAgent(agent),
   walkthroughConnection: async (tier, { inspect = false } = {}) => {
     const { config, provider } = await walkthroughProviders.resolve();
     const status = await provider.status();

@@ -40,8 +40,14 @@ export interface MapChannel {
   // The map's version (the stage db's rev): the steps sessions touched follow it.
   mapRev?(entry: any): number;
 }
-export type SessionPost = 'sessions' | 'sessionIndex' | 'pastSessions' | 'commitSession';
-const SESSION_TYPES = ['map/sessions', 'map/sessionIndex', 'map/pastSessions', 'map/commitSession'];
+export type SessionPost = 'sessions' | 'sessionIndex' | 'pastSessions' | 'commitSession' | 'agentSessions';
+const SESSION_TYPES = [
+  'map/sessions',
+  'map/sessionIndex',
+  'map/pastSessions',
+  'map/commitSession',
+  'map/agentSessions',
+];
 const NO_RECORD = 'No record of this session on this computer.';
 
 type Watch = Pick<AgentWatch, 'sessions' | 'events' | 'sentences'> &
@@ -307,6 +313,22 @@ export function agentLink(host: LinkHost) {
     const reply = (kind: SessionPost, payload: Record<string, unknown>) =>
       map?.sessionsPost?.(entry, kind, { req: Number(value.req) || 0, ...payload });
     if (type === 'map/sessionIndex') return reply('sessionIndex', indexState());
+    // One agent's sessions in this folder, newest first (its card in the map).
+    if (type === 'map/agentSessions') {
+      const agent = String(value.agent ?? '');
+      const all = (watch?.sessions() ?? [])
+        .filter((session) => session.agent === agent)
+        .sort((a, b) => b.lastEventAt - a.lastEventAt);
+      const sessions = all.slice(0, 8).map(({ id, title, startedAt, lastEventAt, state, edits }) => ({
+        id,
+        title,
+        startedAt,
+        lastEventAt,
+        state,
+        edits,
+      }));
+      return reply('agentSessions', { agent, total: all.length, sessions, reading: !!watch });
+    }
     if (type === 'map/sessions') {
       const q = String(value.q ?? '').slice(0, 200);
       const hits = q.trim().length >= 3 ? (watch?.searchSessions?.(q, { limit: 20 }) ?? []) : [];

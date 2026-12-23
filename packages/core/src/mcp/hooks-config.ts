@@ -65,6 +65,12 @@ const isOurs = (entry: any) =>
     return /yamori/i.test(command) && (/\shook$/.test(command) || /yamori-hook\.js['"]?$/.test(command));
   });
 
+/** Whether Yamori's hook entries are in settings shaped like Claude Code's (Codex's and Grok's too). */
+export function hasYamoriHooks(settings: any): boolean {
+  const hooks = settings?.hooks;
+  return !!hooks && typeof hooks === 'object' && Array.isArray(hooks.PostToolUse) && hooks.PostToolUse.some(isOurs);
+}
+
 // The agent's settings with Yamori's hook entries replaced (or removed).
 export function withHooks(settings: any, agent: HookAgent, events: HookEvent[], command: string, remove = false): any {
   const next = settings && typeof settings === 'object' ? structuredClone(settings) : {};

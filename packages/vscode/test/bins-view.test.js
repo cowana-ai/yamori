@@ -175,7 +175,8 @@ test('Agent settings shows readiness and saves the pseudocode preferences; no lo
     const button = action => shell.querySelectorAll('button').find(node => node.dataset.bins === action);
     const click = action => shell.dispatch('click', { target: button(action) });
     assert.equal(panel.hidden, true);
-    assert.ok(!ctx.posts.some(post => post.type === 'map/agents'));
+    // The bottom bar's agent chips ask once on their own; Settings asks for itself when it opens.
+    assert.equal(ctx.posts.filter(post => post.type === 'map/agents').length, 1);
     click('agentsToggle');
     assert.equal(panel.hidden, false);
     const request = ctx.posts.at(-1);
