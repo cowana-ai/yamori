@@ -99,3 +99,12 @@ agent's turn (600). No full live run has been made yet.
   `with` arm can be relabelled, e.g. to compare two servers): tokens, priced tokens, Claude
   cost, time and tool calls against `without`, per agent and project size.
 
+## Where the tokens went: `spend.mjs`
+
+`node scripts/bench-mcp/spend.mjs [--days 21] [--project <part of a folder's name>]` reads Claude
+Code's own session logs on this computer and prints numbers only: the share of spend that is
+re-reading the conversation so far, new text, output and helper agents; spend by how large the
+context was when a call was made; and by how many model calls a typed request took. Its last table
+is a model, not a measurement: what the same calls would have cost with less to re-read. Run it
+before and after a change to how sessions are kept short. Nothing is written or sent.
+
