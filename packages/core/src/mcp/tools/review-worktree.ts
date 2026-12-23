@@ -1,38 +1,21 @@
 // review_worktree: what one worktree changed, for the manager that gave the work out: the
-// functions new or changed against its base (stages/branch.ts branchChanges) with their place on
-// the map, what left the brief's scope, the files other worktrees change too, and what its agent
-// sessions show (what was asked, commands that failed, tests, problems). Facts from git, the map
-// and the logs on record, no model; whether to take the work is the manager's to say.
+// functions new or changed against its base with their place on the map, what left the brief's
+// scope, the files other worktrees change too, and what its agent sessions show (what was asked,
+// commands that failed, tests, problems). The facts are project/worktree-review.ts's, from git,
+// the map and the logs on record, no model; whether to take the work is the manager's to say.
 import crypto from 'node:crypto';
 import * as z from 'zod/v4';
-import { eventsOf, pastSession } from '../../agentwatch/past.ts';
+import { AGENT_NAMES } from '../../agentwatch/detect/view.ts';
 import { YamoriError } from '../../errors.ts';
-import graphModule from '../../project/graph.cjs';
-import {
-  appendHandoff,
-  baseName,
-  driftOf,
-  findWorktree,
-  handoffFor,
-  overlapsOf,
-  stagesOf,
-  worktreeOf,
-} from '../../project/worktrees.ts';
-import { branchChanges, validRef } from '../../stages/branch.ts';
+import { reviewOf } from '../../project/worktree-review.ts';
+import { appendHandoff, baseName, findWorktree, worktreeOf } from '../../project/worktrees.ts';
+import { validRef } from '../../stages/branch.ts';
 import { BUDGETS, clip, fit, less } from '../budgets.ts';
 import { openStore } from '../past-sessions.ts';
 import { defineTool } from '../tool.ts';
 import { called, worktreeFacts } from '../worktree-facts.ts';
 
-const SESSIONS = 3;
-const NAMES: Record<string, string> = {
-  claude: 'Claude Code',
-  codex: 'Codex',
-  grok: 'Grok',
-  antigravity: 'Antigravity',
-  cursor: 'Cursor',
-};
-let indexer: unknown;
+const minute = (at: number) => new Date(at).toISOString().slice(0, 16).replace('T', ' ');
 
 const SESSION = z.object({
   agent: z.string(),
@@ -42,15 +25,6 @@ const SESSION = z.object({
   failed: z.array(z.string()).optional(),
   problems: z.array(z.string()).optional(),
 });
-interface SessionFacts {
-  agent: string;
-  last: string;
-  asked: string | undefined;
-  tests: string | undefined;
-  failed: string[];
-  problems: string[];
-}
-
 export const reviewWorktree = defineTool({
   name: 'review_worktree',
   description:
@@ -93,44 +67,20 @@ export const reviewWorktree = defineTool({
           .join(', ')}${list.length > 8 ? ` +${list.length - 8} more` : ''}.`,
       );
     if (args.base && !validRef(args.base)) throw new YamoriError('not_found', 'base is a branch, tag or commit.');
-    const base = args.base ?? target.base;
-    indexer ||= new graphModule.Indexer();
-    const branch = base
-      ? await branchChanges(target.path, { ref: 'HEAD', base, indexer, blame: false }).catch((error: Error) => {
-          if (args.base) throw new YamoriError('not_found', `No commit in common with "${args.base}".`);
-          throw error;
-        })
-      : undefined;
-    const paths = branch?.files.map((file) => file.path) ?? target.files.map((file) => file.path);
-
-    // Each new or changed function, with what its step does on the map.
-    const step = (file: string, name: string) =>
-      facts.steps.find((one) => one.file === file && (one.symbol === name || one.symbol.endsWith(`.${name}`)));
-    const mapped: string[] = [];
-    const other: string[] = [];
-    for (const file of branch?.files ?? [])
-      for (const def of file.defs) {
-        const known = step(file.path, def.name);
-        const what = `${file.path}:${def.start}-${def.end} ${def.name} (${def.state})`;
-        if (known) mapped.push(`${what} · ${facts.label(known)}${known.what ? ` · ${clip(known.what, 90)}` : ''}`);
-        else other.push(what);
-      }
-    const status: Record<string, string> = { A: 'new', D: 'deleted', R: 'renamed', C: 'copied' };
-    const bare = (branch?.files ?? target.files.map((file) => ({ ...file, defs: [] })))
-      .filter((file) => !file.defs.length)
-      .map((file) => `${file.path}${status[file.status] ? ` (${status[file.status]})` : ''}`);
-
-    const brief = facts.report.handoffs
-      .filter((event) => event.kind === 'task_brief' && handoffFor(event, target))
-      .at(-1);
-    const drift = driftOf(paths, brief, facts.stages);
-    const group = [
-      ...list.filter((item) => item.active && item !== target),
-      { ...target, files: branch ? target.files.filter((file) => paths.includes(file.path)) : target.files },
-    ];
-    const overlaps = (await overlapsOf(group, facts.stages)).filter((one) => one.worktrees.includes(target.name));
+    const db = openStore(root);
+    const review = await reviewOf(target, {
+      ...facts,
+      db,
+      ...(args.base ? { base: args.base } : {}),
+    })
+      .catch((error: Error) => {
+        if (args.base) throw new YamoriError('not_found', `No commit in common with "${args.base}".`);
+        throw error;
+      })
+      .finally(() => db?.close());
+    const { brief, overlaps, stages: places } = review;
     const byName = new Map(list.map((item) => [item.name, item]));
-    const places = stagesOf(paths, facts.stages);
+    const status: Record<string, string> = { A: 'new', D: 'deleted', R: 'renamed', C: 'copied' };
 
     // Stage changes the map recorded for these stages: their summaries only (the changes
     // themselves come from git above).
@@ -148,33 +98,6 @@ export const reviewWorktree = defineTool({
         /* No map, or a part it no longer has. */
       }
 
-    const db = openStore(root);
-    const sessions: SessionFacts[] = [];
-    try {
-      for (const row of db ? target.sessions.slice(0, SESSIONS) : []) {
-        const events = eventsOf(db as NonNullable<typeof db>, row.id);
-        const one = pastSession(db as NonNullable<typeof db>, row.id, { events });
-        if (!one) continue;
-        const tests = events.filter((event) => event.kind === 'run' && event.isTest && event.exit !== undefined);
-        const last = tests.at(-1);
-        const editedAfter = last && events.some((event) => event.kind === 'edit' && event.ts > last.ts);
-        sessions.push({
-          agent: NAMES[one.agent] ?? one.agent,
-          last: new Date(one.ts).toISOString().slice(0, 16).replace('T', ' '),
-          asked: clip(one.request || one.title, 200)?.replace(/\s+/g, ' '),
-          tests: last
-            ? `last run ${last.exit === 0 ? 'passed' : `failed (exit ${last.exit})`}: ${clip(last.cmd?.replace(/\s+/g, ' '), 80)}${editedAfter ? '; edited after it' : ''}`
-            : one.files.length
-              ? 'none run'
-              : undefined,
-          failed: one.failed.slice(-3).map((run) => `${clip(run.cmd.replace(/\s+/g, ' '), 100)} (exit ${run.exit})`),
-          problems: one.problems.slice(0, 3).map((sentence) => clip(sentence, 180) as string),
-        });
-      }
-    } finally {
-      db?.close();
-    }
-
     const by = client();
     appendHandoff(root, {
       kind: 'review_worktree',
@@ -185,25 +108,23 @@ export const reviewWorktree = defineTool({
       worktree: target.name,
       path: target.path,
       ...(brief ? { brief: brief.id } : {}),
-      found: { changed: paths.length, overlaps: overlaps.length, drift: drift.length },
+      found: { changed: review.paths.length, overlaps: overlaps.length, drift: review.drift.length },
     });
 
     const answer = {
       worktree: called(target),
-      base: base && baseName(base),
-      commits: branch?.commits.length ?? target.ahead,
-      uncommitted: target.files.filter((file) => file.uncommitted).length,
-      brief: brief && {
-        id: brief.id,
-        task: clip(brief.task, 240),
-        by: brief.by,
-        at: new Date(brief.at).toISOString().slice(0, 16).replace('T', ' '),
-      },
-      changed: [...mapped, ...other],
-      files: bare,
+      base: review.base && baseName(review.base),
+      commits: review.commits,
+      uncommitted: review.uncommitted,
+      brief: brief && { id: brief.id, task: clip(brief.task, 240), by: brief.by, at: minute(brief.at) },
+      changed: review.changed.map(
+        (one) =>
+          `${one.file}:${one.start}-${one.end} ${one.name} (${one.state})${one.place ? ` · ${facts.label(one.place)}` : ''}${one.what ? ` · ${clip(one.what, 90)}` : ''}`,
+      ),
+      files: review.files.map((file) => `${file.path}${status[file.status] ? ` (${status[file.status]})` : ''}`),
       stages: places.map(facts.label),
       recorded,
-      outsideBrief: drift,
+      outsideBrief: review.drift,
       overlaps: overlaps.map(
         (one) =>
           `${one.file} · also ${one.worktrees
@@ -211,7 +132,18 @@ export const reviewWorktree = defineTool({
             .map((name) => called(byName.get(name) ?? { name }))
             .join(', ')}`,
       ),
-      sessions,
+      sessions: review.sessions.map((one) => ({
+        agent: AGENT_NAMES[one.agent as keyof typeof AGENT_NAMES] ?? one.agent,
+        last: minute(one.last),
+        asked: clip(one.asked, 200),
+        tests: one.tests
+          ? `last run ${one.tests.exit === 0 ? 'passed' : `failed (exit ${one.tests.exit})`}: ${clip(one.tests.cmd, 80)}${one.tests.editedAfter ? '; edited after it' : ''}`
+          : one.untested
+            ? 'none run'
+            : undefined,
+        failed: one.failed.slice(-3).map((run) => `${clip(run.cmd, 100)} (exit ${run.exit})`),
+        problems: one.problems.slice(0, 3).map((sentence) => clip(sentence, 180) as string),
+      })),
       note:
         [
           !brief && 'No task_brief on record for this worktree.',

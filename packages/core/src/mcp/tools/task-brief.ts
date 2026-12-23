@@ -4,6 +4,8 @@
 // sessions on the same files (past_sessions), and the other worktrees already changing them.
 // The scope it names is kept in the handoff log, so review_worktree can say what left it.
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 import * as z from 'zod/v4';
 import { YamoriError } from '../../errors.ts';
 import { appendHandoff, findWorktree, repoRelative, stagesOf, worktreeOf } from '../../project/worktrees.ts';
@@ -76,7 +78,10 @@ export const taskBrief = defineTool({
     const named = (args.files ?? []).map((file) => {
       const rel = repoRelative(file, list);
       if (!rel) throw new YamoriError('outside_root', `${file.slice(0, 120)} is outside this repo's worktrees.`);
-      return /[\\/]$/.test(file) ? `${rel}/` : rel;
+      // A folder, named with its last slash or without.
+      const folder =
+        /[\\/]$/.test(file) || fs.statSync(path.join(root, rel), { throwIfNoEntry: false })?.isDirectory() === true;
+      return folder ? `${rel}/` : rel;
     });
     const text = (await yamori.project.findText?.(args.task, { limit: HITS, code: false }).catch(() => '')) ?? '';
     const code = text

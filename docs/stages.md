@@ -95,6 +95,18 @@ Yamori keeps what your agents' logs on this computer already say (Claude Code, C
 - **Older sessions.** The live view reads the last 7 days (`yamori.agentWatch.backfillDays`). With `yamori.agentWatch.indexHistory` (on by default), every older session of the repo is read too, in the background, a slice at a time; a live session still shows within a moment. Agent settings shows one line while it reads (`Reading past agent sessions · 67 of 223`). Cursor's sessions are not read yet. In the browser map, `YAMORI_AGENT_INDEX_HISTORY=0` turns it off.
 - **For agents.** The `past_sessions` MCP tool answers the same from the stored sessions, read-only (see [MCP](mcp.md)).
 
+### Worktrees: agents working at once
+
+When two or more git worktrees of the repo have work in them (changes, and a commit, an edit or an agent session in the last 7 days), the map shows them together. With one, nothing changes.
+
+- **The pill** in the top bar, such as "Worktrees 3 · 1 overlap", opens a list. Pick one to see only what it changes; "All worktrees" shows every one again.
+- **On the boxes:** a blue pill names the worktree that changes a part, stage or step. An amber border and "Overlap · 2 worktrees" mean the same file is changed in both. "outside brief" means the worktree's brief did not name that place.
+- **On the timeline:** a lane for each worktree (the 4 most recent), with its agent sessions in it. Dashed lines show when a brief was given and when the work was reviewed.
+- **Beside the map:** click a pill or a lane's name for one worktree's review: its brief, the functions it changed, overlaps, files outside the brief, and what its sessions' logs show (what was asked, tests, problems). Search finds worktrees too.
+- **Follow-up:** the box at the end starts with what the review found. Edit it, then press **Send to agent**: it goes into the running session, or resumes the last one in a terminal in that worktree. The browser map shows the command to run instead. Nothing is sent without that click.
+
+It all comes from git, the map and the agent logs, with no AI. A file's changes count from where the worktree's branch was cut. A brief is on record when a manager agent used `task_brief` ([MCP tools](mcp.md#task_brief)); without one there is no scope to compare with. Briefs, reviews and follow-ups are kept in the repo's own git folder (`yamori/worktree-events.jsonl`), which is never committed.
+
 ### AI calls and models
 
 Yamori finds every place the code asks an AI model and every machine-learning model it builds or loads, from the code and config, with no AI. There's no button for it: it comes up as you search.

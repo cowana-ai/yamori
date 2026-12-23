@@ -8,7 +8,7 @@
 function createBinsSearch({
   aiHits, announce, callWords, canvas, counter, data, doc, flowChain, goPath, h, jobsOf, nextSeq,
   openAi, openAiCard, openFlow, openProcess, openSession, patch, plural, results, RULE_SEARCH,
-  schedulePrediction, search, searchKey, send, stagesOf, syncAiSearch, timelineView, ui
+  schedulePrediction, search, searchKey, send, stagesOf, syncAiSearch, timelineView, ui, worktreeHits, openWorktree
 }) {
   // --- search: jobs and stages by name here, steps through map/search; hits badge their bins ---
   let searchTimer, searchReq = 0, flowReq = 0, processReq = 0, sessionsReq = 0;
@@ -79,7 +79,7 @@ function createBinsSearch({
     // A function's name: its whole process, from the code.
     const traces = traceHits(q);
     // A function named exactly leads; the rest follow the processes the AI named.
-    const hits = ui.search.q.trim() ? [...traces.filter(hit => hit.exact), ...process, ...traces.filter(hit => !hit.exact), ...aiRows, ...(ui.search.local || []), ...(ui.search.steps || []), ...(ui.search.changes || []), ...(ui.search.sessions || [])] : [];
+    const hits = ui.search.q.trim() ? [...traces.filter(hit => hit.exact), ...process, ...traces.filter(hit => !hit.exact), ...aiRows, ...(ui.search.local || []), ...(ui.search.steps || []), ...worktreeHits(q), ...(ui.search.changes || []), ...(ui.search.sessions || [])] : [];
     ui.search.hits = hits;
     ui.search.at = Math.min(ui.search.at, Math.max(0, hits.length - 1));
     // Every bin on a hit's way down counts it.
@@ -103,8 +103,8 @@ function createBinsSearch({
     if (results.hidden) search.removeAttribute?.('aria-activedescendant');
     else search.setAttribute('aria-activedescendant', 'bn-map-result-' + ui.search.at);
     searchKey.hidden = !!search.value;
-    const groupOf = hit => hit.kind === 'change' ? 'Changes' : hit.kind === 'session' ? 'Sessions' : 'Parts';
-    const kindOf = hit => hit.kind === 'trace' || hit.kind === 'process' ? 'Process' : hit.kind === 'ai' ? 'AI call' : hit.kind === 'ml' ? 'Model' : hit.kind === 'aiPanel' ? 'AI & models' : hit.kind === 'job' ? 'Job' : hit.kind === 'stage' ? 'Stage' : hit.kind === 'change' ? 'Change' : hit.kind === 'session' ? 'Session' : 'Step';
+    const groupOf = hit => hit.kind === 'worktree' ? 'Worktrees' : hit.kind === 'change' ? 'Changes' : hit.kind === 'session' ? 'Sessions' : 'Parts';
+    const kindOf = hit => hit.kind === 'worktree' ? 'Worktree' : hit.kind === 'trace' || hit.kind === 'process' ? 'Process' : hit.kind === 'ai' ? 'AI call' : hit.kind === 'ml' ? 'Model' : hit.kind === 'aiPanel' ? 'AI & models' : hit.kind === 'job' ? 'Job' : hit.kind === 'stage' ? 'Stage' : hit.kind === 'change' ? 'Change' : hit.kind === 'session' ? 'Session' : 'Step';
     let group = '';
     const rows = hits.flatMap((hit, index) => {
       const name = groupOf(hit);
@@ -125,6 +125,7 @@ function createBinsSearch({
     if (!hit) return;
     ui.search.at = index; ui.search.closed = true;
     showResults();
+    if (hit.kind === 'worktree') { openWorktree(hit.worktree); return; }
     if (hit.kind === 'change') { timelineView.go(hit.sha); announce('The map as it was after: ' + hit.title); return; }
     if (hit.kind === 'session') { openSession(hit.sessionId, { id: hit.sessionId, agent: hit.agent, title: hit.sessionTitle || hit.title }); announce('Opening the session from ' + hit.where); return; }
     if (hit.kind === 'aiPanel') { if (!ui.ai.open) openAi({ fromSearch: true }); return; }

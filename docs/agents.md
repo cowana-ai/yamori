@@ -45,6 +45,16 @@ The lean tools (`npx yamori mcp`) are `find`, `explain_file`, `list_stages`, `ge
 
 Answers are marked as untrusted project data. The server never runs project code or reads outside the project folder. Only `propose_change` calls a model, and it is rate-limited.
 
+## One agent hands work to others
+
+A manager agent (say, Grok) can split work between workers (say, Claude Code), each in its own git worktree:
+
+1. It calls `task_brief` with the task and, if it knows them, the files or folders. The answer is what the worker needs: the code's stages with your notes, earlier sessions on the same files, and other worktrees already changing them.
+2. The worker does the work in its worktree. There, Yamori's tools read the main checkout's map and past sessions.
+3. The manager calls `review_worktree`: what changed by stage, what is outside the brief, files another worktree changes too, and what the worker's sessions show, such as a failed test run.
+
+You see the same on the map: [Worktrees](stages.md#worktrees-agents-working-at-once).
+
 ## Agents share what they learn
 
 When an agent reads a whole file to understand it and Yamori has no pseudocode for it, the agent can write pseudocode with Yamori's own writing rules (`pseudocode_guide`) and save it (`save_pseudocode`):

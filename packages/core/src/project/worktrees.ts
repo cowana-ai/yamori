@@ -520,13 +520,14 @@ export interface WorktreeReport {
   handoffs: Handoff[];
 }
 
-/** Files changed outside a brief's scope: not one of its files, nor in one of its stages. Tests
+/** Files changed outside a brief's scope: not one of its files or folders, nor in one of its stages. Tests
  * are not drift, and a brief that named no scope has none. */
 export function driftOf(files: string[], brief: Handoff | undefined, stages: Map<string, StagePlace[]>): string[] {
   const named = new Set(brief?.files ?? []);
   const places = new Set(brief?.stages ?? []);
   if (!named.size && !places.size) return [];
-  const folders = [...named].filter((file) => file.endsWith('/'));
+  // A folder is named with or without its last slash.
+  const folders = [...named].map((file) => `${file.replace(/\/+$/, '')}/`);
   return files.filter(
     (file) =>
       !named.has(file) &&
@@ -594,7 +595,15 @@ export async function worktreeReport(
     stages = new Map(),
     now = Date.now(),
     home,
-  }: { sessions?: SessionRow[]; stages?: Map<string, StagePlace[]>; now?: number; home?: string } = {},
+    known,
+  }: {
+    sessions?: SessionRow[];
+    stages?: Map<string, StagePlace[]>;
+    now?: number;
+    home?: string;
+    // What an earlier report said of a worktree nobody works in: taken as it is.
+    known?: (worktree: Worktree, sessions: SessionRow[]) => WorktreeState | undefined;
+  } = {},
 ): Promise<WorktreeReport> {
   const list = await listWorktrees(root);
   if (!list.length) return { worktrees: [], overlaps: [], handoffs: [] };
@@ -608,6 +617,8 @@ export async function worktreeReport(
   }
   const since = now - ACTIVE_DAYS * 86_400_000;
   const worktrees = await each(list, async (item): Promise<WorktreeState> => {
+    const before = known?.(item, owned.get(item) ?? []);
+    if (before) return before;
     // The main checkout is compared with the default branch, the others with its branch too. A
     // branch's name reads better than the commit it was cut at, so that commit comes last.
     const cut = cutFrom(root, item.branch);

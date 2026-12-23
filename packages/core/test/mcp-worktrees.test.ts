@@ -78,7 +78,7 @@ test('task_brief: where the task is on the map, its stage, earlier sessions, and
 test('task_brief: named files are the whole scope, in any form of path; a worktree that is not there yet is kept by name', async () => {
   const repo = worktreeRepo();
   try {
-    const files = [path.join(repo.cheaper, 'src', 'mail.ts'), './test/'];
+    const files = [path.join(repo.cheaper, 'src', 'mail.ts'), './test'];
     const brief = await ask(repo, repo.students, taskBrief, { task: 'Mail in French', worktree: 'feat/french', files });
     assert.deepEqual(brief.scope.files, ['src/mail.ts', 'test/']);
     assert.equal(brief.worktree, 'feat/french');

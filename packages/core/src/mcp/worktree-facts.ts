@@ -1,6 +1,8 @@
 // What task_brief and review_worktree both read: the worktrees with their changes (project/
 // worktrees.ts), the map's stages by file, and the agent sessions on record. Reads only; the
 // store is opened read-only, and a project without a map or sessions still gets the git facts.
+
+import type { StepRow } from '../project/worktree-review.ts';
 import {
   type SessionRow,
   type StagePlace,
@@ -11,13 +13,6 @@ import {
 import type { Database } from '../stages/sqlite.ts';
 import { openStore } from './past-sessions.ts';
 
-export interface StepRow {
-  part: string;
-  stage: string;
-  file: string;
-  symbol: string;
-  what: string;
-}
 export interface WorktreeFacts {
   report: WorktreeReport;
   stages: Map<string, StagePlace[]>;

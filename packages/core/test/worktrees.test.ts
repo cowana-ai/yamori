@@ -244,6 +244,12 @@ test('drift: files, folders and stages of the brief are in scope, tests never co
     'src/c.ts',
   ]);
   assert.deepEqual(driftOf(['src/c.ts'], { kind: 'task_brief', id: 'x', at: 1 }, stages), []);
+  const folder = { kind: 'task_brief' as const, id: 'x', at: 1, files: ['src'] };
+  assert.deepEqual(
+    driftOf(['src/c.ts', 'srcs/d.ts'], folder, stages),
+    ['srcs/d.ts'],
+    'a folder without its last slash',
+  );
 });
 
 test('the handoff log: one line each in the common git folder, no secrets, at most 2,000 lines', () => {

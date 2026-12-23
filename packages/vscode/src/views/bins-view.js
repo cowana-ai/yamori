@@ -20,6 +20,7 @@ const { createBinsProcess } = require('./bins-process');
 const { createBinsSearch } = require('./bins-search');
 const { createBinsAsks } = require('./bins-asks');
 const { createBinsAgents, BINS_AGENTS_STYLE } = require('./bins-agents');
+const { createBinsWorktrees, BINS_WORKTREES_STYLE } = require('./bins-worktrees');
 
 // The styles, added to the panel page after STAGES_STYLE. Colours are roles mapped
 // onto VS Code tokens (spec §7); no raw hex in the map itself.
@@ -2049,11 +2050,11 @@ function createBinsView(env) {
   // What the part under the pointer does with the others (drawWireCard).
   const wireCard = h('div', { class: 'bn-wire-card', role: 'note', hidden: true });
   // One row: back, the branch checked out, where you are, search, Rules for agents, the gear.
-  const canvasKey = h('div', { class: 'bn-canvas-key', 'aria-hidden': 'true' },
-    h('span', {}, h('i', { class: 'ai' }), 'AI call inside'),
+  const keys = [h('span', {}, h('i', { class: 'ai' }), 'AI call inside'),
     h('span', {}, h('i', { class: 'rule' }), 'Rule'),
-    h('span', {}, h('i', { class: 'chg' }), 'Changed on this branch'));
-  let mapwrap, binsAgents;
+    h('span', {}, h('i', { class: 'chg' }), 'Changed on this branch')];
+  const canvasKey = h('div', { class: 'bn-canvas-key', 'aria-hidden': 'true' }, ...keys);
+  let mapwrap, binsAgents, binsWorktrees;
   const el = h('div', { class: 'st-bins' }, notices, h('div', { class: 'bn-top' }, back, headChip, crumbs, topActions, toolbar), mapwrap = h('div', { class: 'bn-mapwrap' }, canvas.el, canvasKey, wireCard, fileCard, branchCard, branchPanel, flowPanel, aiPanel, assetPanel, listBox, healthBox, insideBox, planBox, noteLayer, prediction, agentWord, agentStrip, askBox, agentsPanel, branchMenu), status, live);
   const announce = text => { live.textContent = text; };
   // What coding agents did (agent-view.js): badges and geckos on the bins, an item's drill-in.
@@ -2459,6 +2460,7 @@ function createBinsView(env) {
       // While a process is shown its stop numbers say it; match counts would only crowd the names.
       !ui.flow && ui.search.counts.has(item.key) ? h('span', { class: 'bn-badge found' }, ui.search.counts.get(item.key) + ' found') : undefined,
       plannedCount(item) && !data.branch?.files ? h('span', { class: 'bn-badge planned', title: 'Plan steps that will change it' }, plannedCount(item) + ' planned') : undefined,
+      ...(binsWorktrees?.badges(item) || []),
       item.here ? h('span', { class: 'bn-badge here' }, 'here') : undefined,
       item.stale && (item.kind === 'job' || item.kind === 'stage') && item.part ? updateButton(item)
         : item.stale ? h('span', { class: 'bn-badge stale' }, 'Needs update') : undefined,
@@ -2514,10 +2516,10 @@ function createBinsView(env) {
     const level = item.kind === 'flow' ? item.kicker : item.method ? 'Method' : item.kind === 'stage' ? 'Stage ' + (item.index + 1) + ' of ' + siblings : item.kind === 'step' ? 'Step ' + (item.index + 1) + ' of ' + siblings : item.kind === 'job' ? 'Job' : item.kind === 'group' ? 'Group' : 'Shared code';
     return [level, item.title, item.kind === 'job' ? plural(item.count, 'stage') : item.kind === 'stage' && item.count !== undefined ? plural(item.count, 'step') : item.kind === 'group' ? plural(item.members.length, 'item') + ', grouped as ' + item.why : '',
       item.kind === 'step' ? [item.inner ? plural(item.inner, 'inner step') : '', (item.file || '') + (item.lines ? ' line ' + item.lines[0] : '')].filter(Boolean).join(', ') : '',
-      item.here ? 'you are here' : '', branchOf(item) ? branchWords(branchOf(item)) + ' on ' + data.branch.ref : '', plannedCount(item) ? plannedCount(item) + ' planned' : '', item.stale ? 'needs update' : '', trustOf(item) && trustOf(item).trust !== 'fresh' ? 'code changed since the map read it' : ''].filter(Boolean).join(', ');
+      item.here ? 'you are here' : '', branchOf(item) ? branchWords(branchOf(item)) + ' on ' + data.branch.ref : '', binsWorktrees?.words(item) || '', plannedCount(item) ? plannedCount(item) + ' planned' : '', item.stale ? 'needs update' : '', trustOf(item) && trustOf(item).trust !== 'fresh' ? 'code changed since the map read it' : ''].filter(Boolean).join(', ');
   }
   function binEl(item, rect, { role = 'listitem', siblings = 0, scale } = {}) {
-    const classes = ['bn-bin', item.kind, item.method ? 'method' : '', item.flowKind ? 'f-' + item.flowKind : '', item.own ? 'own' : '', faceClass(rect), item.here ? 'here' : '', item.stale || trustOf(item)?.trust === 'stale' ? (updateLook(item.part).quiet ? 'soon' : 'stale') : '', ui.flash.has(item.key) ? 'flash' : '', ui.search.counts.has(item.key) || item.aliases?.some(key => ui.search.counts.has(key)) ? 'bn-hit' : '', item.entries?.length ? 'entered' : '', plannedCount(item) ? 'willchange' : '', branchOf(item) ? 'br-mark br-' + branchOf(item).state : data.branch?.files && ['job', 'stage', 'step'].includes(item.kind) ? 'br-dim' : ''].filter(Boolean).join(' ');
+    const classes = ['bn-bin', item.kind, item.method ? 'method' : '', item.flowKind ? 'f-' + item.flowKind : '', item.own ? 'own' : '', faceClass(rect), item.here ? 'here' : '', item.stale || trustOf(item)?.trust === 'stale' ? (updateLook(item.part).quiet ? 'soon' : 'stale') : '', ui.flash.has(item.key) ? 'flash' : '', ui.search.counts.has(item.key) || item.aliases?.some(key => ui.search.counts.has(key)) ? 'bn-hit' : '', item.entries?.length ? 'entered' : '', plannedCount(item) ? 'willchange' : '', binsWorktrees?.classOf(item) || '', branchOf(item) ? 'br-mark br-' + branchOf(item).state : data.branch?.files && ['job', 'stage', 'step'].includes(item.kind) ? 'br-dim' : ''].filter(Boolean).join(' ');
     // The job's stages, one bar each: hover grows it and names the stage; a click opens it.
     // One node per chip (its bar is drawn by CSS) and one hint per row, filled on hover.
     const chips = item.kind === 'job' && item.stages?.length ? h('div', { class: 'bn-chips', 'aria-hidden': 'true' }, item.stages.slice(0, 14).map((stage, index) => {
@@ -4737,7 +4739,7 @@ function createBinsView(env) {
     headChip.title = branchWords ? (head.name ? 'Branch ' + head.name + ' is checked out: the map and its history are of this branch.' : 'No branch is checked out (a detached checkout at ' + String(head.detached).slice(0, 7) + ').') : '';
     headChip.setAttribute('aria-label', branchWords ? 'On branch ' + branchWords : '');
     headChip.replaceChildren(...(branchWords ? [h('i', { 'aria-hidden': 'true' }, '⎇'), branchWords] : []));
-    topActions.replaceChildren(...[askPill, planToggle()].filter(Boolean));
+    topActions.replaceChildren(...[binsWorktrees?.pill, askPill, planToggle()].filter(Boolean));
     notices.replaceChildren(...[st.error ? h('p', { class: 'bn-notice error', role: 'alert' }, st.error) : undefined,
       st.notice ? h('p', { class: 'bn-notice' }, st.notice) : undefined,
       st.busy ? h('p', { class: 'bn-notice', role: 'status' }, st.busy) : undefined,
@@ -4758,7 +4760,8 @@ function createBinsView(env) {
       h('span', { class: 'bn-status-repo' }, st.repo || 'This project'),
       chips.length ? h('span', { class: 'bn-agent-chips', role: 'group', 'aria-label': 'Your agents' }, chips)
         : watching.length ? h('span', { class: 'bn-status-ok' }, 'Watching ' + watching.join(' and ')) : undefined,
-      index?.enabled && index.total ? h('span', { class: 'bn-status-idx' }, 'Past sessions indexed · ' + index.total) : (!node && jobs.length ? h('span', {}, plural(jobs.length, 'job')) : undefined),
+      binsWorktrees?.on() ? h('span', { class: 'bn-status-idx' }, binsWorktrees.footer(index?.enabled ? index.total : 0))
+        : index?.enabled && index.total ? h('span', { class: 'bn-status-idx' }, 'Past sessions indexed · ' + index.total) : (!node && jobs.length ? h('span', {}, plural(jobs.length, 'job')) : undefined),
     ].filter(Boolean));
     canvas.el.setAttribute('aria-label', 'Map of ' + (node ? node.title : st.repo || 'the system') + ', ' + (node ? levelOf(node) : 'system') + ' level');
   }
@@ -5840,7 +5843,7 @@ function createBinsView(env) {
   // Compare's side panel docks like the agents' panel: the canvas ends where it starts and the
   // map fits the space left, so no bin hides behind it.
   function dockBranch() {
-    const wrap = branchPanel.parentNode, show = !branchPanel.hidden || !assetPanel.hidden || !flowPanel.hidden || !aiPanel.hidden || binsAgents?.isOpen() === true;
+    const wrap = branchPanel.parentNode, show = !branchPanel.hidden || !assetPanel.hidden || !flowPanel.hidden || !aiPanel.hidden || binsAgents?.isOpen() === true || binsWorktrees?.isOpen() === true;
     if (!wrap?.classList || wrap.classList.contains('bn-br-docked') === show) return;
     wrap.classList.toggle('bn-br-docked', show);
     setTimeout(() => canvas.onFit?.(), 160);
@@ -5994,6 +5997,8 @@ function createBinsView(env) {
   el.addEventListener('pointerover', event => { const id = fileUnder(event); if (id !== ui.fileHover && (id || ui.fileHover)) { ui.fileHover = id; drawLinks(); } });
   el.addEventListener('pointerout', event => { if (ui.fileHover && !event.relatedTarget?.closest?.('.bn-data')) { ui.fileHover = undefined; drawLinks(); } });
   el.addEventListener('click', event => {
+    // A click anywhere else puts the worktree filter away.
+    if (binsWorktrees.menuOpen() && !binsWorktrees.menu.contains?.(event.target) && !event.target.closest?.('.bn-wt-pill')) binsWorktrees.toggleMenu(false);
     const acted = insideBox.hidden ? undefined : event.target.closest?.('[data-act]');
     if (acted && insideBox.contains?.(acted)) {
       const name = acted.dataset.act, value = acted.dataset;
@@ -6033,9 +6038,13 @@ function createBinsView(env) {
       else if (/^agent(Card|Close|Connect|ConnectCancel|ConnectOpen|Words)$/.test(what)) {
         // From Settings: the card docks beside the map, so Settings closes first.
         if ((what === 'agentCard' || what === 'agentConnectOpen') && !agentsPanel.hidden) toggleAgents(false, false);
-        if (what === 'agentCard' || what === 'agentConnectOpen') { closeAsset?.(); closeFlow?.(); }
+        if (what === 'agentCard' || what === 'agentConnectOpen') { closeAsset?.(); closeFlow?.(); binsWorktrees.close(); }
         binsAgents.act(what, target);
         chrome();
+      }
+      else if (/^worktree/.test(what)) {
+        if (what === 'worktreeOpen' || (what === 'worktreeOnly' && target.dataset.name)) openBeside();
+        binsWorktrees.act(what, target);
       }
       else if (what === 'sessionOpen' && target.dataset.id) openSession(target.dataset.id, { id: target.dataset.id, agent: target.dataset.agent || '', title: target.dataset.title || '' });
       else if (what === 'question') settleAsk(Number(target.dataset.id), target.dataset.action, target.closest?.('.bn-ask'));
@@ -6331,6 +6340,8 @@ function createBinsView(env) {
       if (event.key === 'Escape') { event.preventDefault?.(); ui.describeEdit = undefined; ui.describeDraft = undefined; draw(); return; }
     }
     if (!agentsPanel.hidden && event.key === 'Escape') { event.preventDefault?.(); toggleAgents(false); return; }
+    if (event.key === 'Escape' && binsWorktrees.menuOpen()) { event.preventDefault?.(); binsWorktrees.toggleMenu(false); binsWorktrees.pill.focus?.(); return; }
+    if (event.key === 'Escape' && binsWorktrees.isOpen() && event.target?.closest?.('.bn-wt-panel')) { event.preventDefault?.(); binsWorktrees.close(); return; }
     if (event.key === 'Escape' && binsAgents.isOpen() && event.target?.closest?.('.bn-agent-card')) { event.preventDefault?.(); binsAgents.close(); chrome(); return; }
     if (ui.branchMenu && branchKey(event)) return;
     if (ui.branchMenu && event.key === 'Escape') { event.preventDefault?.(); toggleBranchMenu(false); el.querySelector?.('.bn-tl-branchbtn')?.focus?.(); return; }
@@ -6597,7 +6608,8 @@ function createBinsView(env) {
   const binsSearch = createBinsSearch({
     aiHits, announce, callWords, canvas, counter, data, doc, flowChain, goPath, h, jobsOf, nextSeq,
     openAi, openAiCard, openFlow, openProcess, openSession, patch, plural, results, RULE_SEARCH,
-    schedulePrediction, search, searchKey, send, stagesOf, syncAiSearch, timelineView, ui
+    schedulePrediction, search, searchKey, send, stagesOf, syncAiSearch, timelineView, ui,
+    worktreeHits: q => binsWorktrees.search(q), openWorktree: name => openWorktree(name)
   });
   const {
     closeMenu, goHit, keysForStep, showResults, takeSessions
@@ -6611,6 +6623,17 @@ function createBinsView(env) {
   } = binsAsks;
   binsAgents = createBinsAgents({ agentView, announce, dockBranch, h, nextSeq, openSession, plural, refreshAgents, send, ui });
   mapwrap.append(binsAgents.panel);
+  // The repo's worktrees (bins-worktrees.js): marks on the boxes, lanes on the river, a review.
+  binsWorktrees = createBinsWorktrees({ agentView, announce, copyText, dockBranch, goPath, h, nextSeq, plural, send, ui, onChange: () => {
+    canvasKey.replaceChildren(...keys, ...binsWorktrees.legend());
+    timelineView.setWorktrees(binsWorktrees.river());
+    patch(true);
+    chrome();
+  } });
+  mapwrap.append(binsWorktrees.panel, binsWorktrees.menu);
+  // A docked panel takes the others' place.
+  const openBeside = () => { closeAsset?.(); closeFlow?.(); if (binsAgents.isOpen()) binsAgents.close(); };
+  const openWorktree = name => { openBeside(); binsWorktrees.open(name); };
   return {
     el,
     // Shown in the panel (root), kept across shell updates: never rebuilt by render().
@@ -6702,6 +6725,7 @@ function createBinsView(env) {
         return;
       }
       if (kind === 'agentSessions') { binsAgents.takeSessions(message); return; }
+      if (binsWorktrees.receive(kind, message)) return;
       if (kind === 'connections') {
         const state = noteState();
         if (!state) return;
@@ -7012,7 +7036,7 @@ function createBinsView(env) {
       }
       if (kind === 'layoutReset') { resetLayout({ quiet: true }); return; }
       if (kind === 'activity') { onAgentActivity(message.activity); return; }
-      if (kind === 'agentView') { agentView.update(message.agentView); if (binsAgents.stale()) chrome(); return; }
+      if (kind === 'agentView') { agentView.update(message.agentView); if (binsAgents.stale()) chrome(); if (data.parts) binsWorktrees.refresh(); return; }
       if (kind === 'agentVersions') { agentView.versions(message.view); return; }
       if (kind === 'agentDiff') { agentView.diff(message.diff); return; }
       if (kind === 'problemAnswer') { agentView.answer(message.answer); return; }
@@ -7046,7 +7070,7 @@ function createBinsView(env) {
       else if (kind === 'branch') { if (!ui.branch || message.ref !== ui.branch.ref) return; data.branch = message; for (const part of partsList()) want('steps', { part: part.id }); drawBranchBar(); draw(); return; }
       else if (kind === 'assets' && message.part) { data.assets[message.part] = message; if (!editing() && ui.path.at(-1)?.part === message.part) draw(); return; }
       else return;
-      if (kind === 'parts') { askModels(); askLogic(); }
+      if (kind === 'parts') { askModels(); askLogic(); binsWorktrees.refresh(); }
       drawList();
       if (kind === 'system' && message.part && ui.path.some(node => node.part === message.part)) want('steps', { part: message.part });
       if (!ui.landed) land(); else if (!ui.drag) { request(ui.path); if ((kind === 'changes' || kind === 'change') && ui.path.some(node => node.part === message.part) && !editing()) draw(); else patch(); }
@@ -7056,4 +7080,4 @@ function createBinsView(env) {
   };
 }
 
-module.exports = { createBinsView, BINS_STYLE: BINS_STYLE + AGENT_VIEW_STYLE + TIMELINE_STYLE + RULES_STYLE + BINS_AGENTS_STYLE };
+module.exports = { createBinsView, BINS_STYLE: BINS_STYLE + AGENT_VIEW_STYLE + TIMELINE_STYLE + RULES_STYLE + BINS_AGENTS_STYLE + BINS_WORKTREES_STYLE };
