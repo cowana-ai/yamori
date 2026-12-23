@@ -196,6 +196,8 @@ test('Claude Desktop’s own Claude Code is found, newest first, and status chec
     assert.deepEqual([c.installed, c.ready, c.problem], [false, false, 'Not installed']);
   } finally { await fsp.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
 });
+// Its install command uses Homebrew; on Windows the card opens its page instead.
+const ANTIGRAVITY_ACTION = process.platform === 'win32' ? 'Get Antigravity CLI' : 'Install Antigravity CLI';
 test('Overview opens Setup without a provider, one click continues, and readers switch AI', async () => {
   const h = await readerHarness({ prefetchNext: false, autoNotes: false });
   try {
@@ -204,7 +206,7 @@ test('Overview opens Setup without a provider, one click continues, and readers 
     const missing = { claude: { installed: false, signedIn: false, ready: false, problem: 'Not installed' }, codex: { installed: true, signedIn: false, ready: false, problem: 'Not signed in', source: 'ChatGPT app' } };
     let view = setupView(missing, {});
     assert.deepEqual(view.cards.map(card => card.id), ['codex', 'claude', 'cursor', 'grok', 'antigravity']);
-    assert.deepEqual(view.cards.map(card => card.action.label), ['Sign in with ChatGPT', 'Install Claude Code', 'Install Cursor CLI', 'Install Grok CLI', 'Install Antigravity CLI']);
+    assert.deepEqual(view.cards.map(card => card.action.label), ['Sign in with ChatGPT', 'Install Claude Code', 'Install Cursor CLI', 'Install Grok CLI', ANTIGRAVITY_ACTION]);
     assert.equal(setupView(missing, { platform: 'win32' }).cards.find(card => card.id === 'antigravity').action.label, 'Get Antigravity CLI', 'Windows: no Homebrew, the page instead');
     assert.equal(setupView({ ...missing, grok: { installed: true, signedIn: false, ready: false, problem: 'Not signed in' } }, {}).cards.find(card => card.id === 'grok').action.label, 'Sign in to Grok');
     assert.equal(view.cards[2].product, 'Cursor CLI · uses your Cursor plan');
@@ -3101,7 +3103,7 @@ test('a sign-in started in Setup continues by itself once it works, and coming b
   await setup.show({ pending: { label: 'explain a.py', run: async () => { opened++; } } });
   const panel = panels[0], last = () => panel.messages.at(-1).state;
   assert.match(panel.webview.html, /<title>Set up Yamori<\/title>/); assert.doesNotMatch(panel.webview.html, /innerHTML/);
-  assert.deepEqual(last().cards.map(card => card.action.label), ['Sign in with ChatGPT', 'Install Claude Code', 'Install Cursor CLI', 'Install Grok CLI', 'Install Antigravity CLI']);
+  assert.deepEqual(last().cards.map(card => card.action.label), ['Sign in with ChatGPT', 'Install Claude Code', 'Install Cursor CLI', 'Install Grok CLI', ANTIGRAVITY_ACTION]);
   await panel.receive({ type: 'primary', provider: 'codex' });
   assert.deepEqual([...terminals[0].options.shellArgs], ['login']);
   const before = checks; await focusWindow({ focused: true }); await new Promise(resolve => setTimeout(resolve, 10));

@@ -29,6 +29,9 @@ const FILES: Record<string, string> = {
   'test/price.test.ts': `import { priceOf } from '../src/price';\n`,
 };
 
+// No config of this computer's. A file that is not there, not os.devNull: git on Windows cannot open \\.\nul.
+const NO_CONFIG = path.join(os.tmpdir(), 'yamori-no-such-gitconfig');
+
 export function sh(cwd: string, ...args: string[]): string {
   return execFileSync('git', args, {
     cwd,
@@ -39,7 +42,7 @@ export function sh(cwd: string, ...args: string[]): string {
       GIT_AUTHOR_EMAIL: 'mina@example.com',
       GIT_COMMITTER_NAME: 'Mina',
       GIT_COMMITTER_EMAIL: 'mina@example.com',
-      GIT_CONFIG_GLOBAL: os.devNull,
+      GIT_CONFIG_GLOBAL: NO_CONFIG,
       GIT_CONFIG_NOSYSTEM: '1',
     },
   }).trim();

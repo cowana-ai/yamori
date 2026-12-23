@@ -63,10 +63,14 @@ function antigravityFolders(roots, home = os.homedir()) {
 // An Antigravity plan's text, with links into the project made relative so its files read as paths.
 const antigravityText = (text, roots) => String(text).replace(/\(file:\/\/(\/[^)\s]+)\)/g, (all, link) => {
   let abs; try { abs = decodeURIComponent(link.replace(/#.*$/, '')); } catch { return all; }
-  const root = roots.find(item => abs === item || abs.startsWith(item.replace(/\/$/, '') + '/'));
+  // On Windows a link is /C:/work/app.py and a folder C:\work: the same slashes, any case.
+  const windows = /^\/[A-Za-z]:\//.test(abs);
+  if (windows) abs = abs.slice(1);
+  const key = value => windows ? value.toLowerCase() : value;
+  const root = roots.map(item => (windows ? item.replace(/\\/g, '/') : item).replace(/\/$/, '')).find(item => key(abs) === key(item) || key(abs).startsWith(key(item) + '/'));
   // Its line anchor (#L5-L12) as the lines a plan step names (file:5-12).
   const lines = /#L(\d+)(?:-L?(\d+))?$/.exec(link);
-  return root ? '(' + (path.relative(root, abs).split(path.sep).join('/') || '.') + (lines ? ':' + lines[1] + (lines[2] ? '-' + lines[2] : '') : '') + ')' : all;
+  return root ? '(' + (abs.slice(root.length + 1) || '.') + (lines ? ':' + lines[1] + (lines[2] ? '-' + lines[2] : '') : '') + ')' : all;
 });
 const listJsonl = folder => { try { return fs.readdirSync(folder).filter(name => name.endsWith('.jsonl')).map(name => path.join(folder, name)); } catch { return []; } };
 function readRange(file, start, end) {

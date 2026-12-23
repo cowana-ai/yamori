@@ -128,6 +128,17 @@ test('plan mode on disk: Grok\'s plan.md when it calls exit_plan_mode, Antigravi
   fs.rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
+test('an Antigravity link into the project is its path and lines, on Windows too; any other link stays', () => {
+  const { antigravityText } = require('../src/project/native-plans');
+  const windows = ['C:\\Users\\Mina\\my shop'];
+  assert.equal(antigravityText('See [a](file:///C:/Users/Mina/my%20shop/app/model.py#L5-L12).', windows), 'See [a](app/model.py:5-12).');
+  assert.equal(antigravityText('[a](file:///c:/users/mina/my%20shop/app.py#L3)', windows), '[a](app.py:3)', 'any case');
+  assert.equal(antigravityText('[a](file:///C:/Users/Mina/my%20shop)', windows), '[a](.)');
+  for (const other of ['[a](file:///C:/Users/Mina/my%20shop-2/app.py)', '[a](file:///D:/x.py)']) assert.equal(antigravityText(other, windows), other);
+  assert.equal(antigravityText('[a](file:///work/shop/app.py#L2)', ['/work/shop/']), '[a](app.py:2)');
+  assert.equal(antigravityText('[a](file:///work/shopping/app.py)', ['/work/shop']), '[a](file:///work/shopping/app.py)');
+});
+
 test('a Claude Code plan made after a cd into a subfolder is still this project\'s, but not one made in a checkout inside it', () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'yamori-native-')), root = path.join(home, 'work', 'my project');
   const sub = path.join(root, 'server', 'api'), nested = path.join(root, '.claude', 'worktrees', 'other'), sibling = path.join(home, 'work', 'my project-2');

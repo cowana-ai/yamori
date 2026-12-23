@@ -172,7 +172,11 @@ export async function mergeFacts(
   } catch {
     facts = undefined;
   } finally {
-    fs.rmSync(temp, { recursive: true, force: true, maxRetries: 3 });
+    try {
+      fs.rmSync(temp, { recursive: true, force: true, maxRetries: 3 });
+    } catch {
+      /* Left for the system to clear (Windows can hold a file a moment longer). */
+    }
   }
   if (KNOWN.size > 50) KNOWN.clear();
   KNOWN.set(key, facts);

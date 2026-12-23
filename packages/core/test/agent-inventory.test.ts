@@ -146,9 +146,11 @@ test("Connect from the browser map: hooks run Yamori's CLI beside it, or npx; ne
   try {
     const cli = path.join(dir, 'dist', 'bin.js');
     put(cli, '// yamori');
+    // Quoted for a shell where it needs it: a space, or a Windows path's backslashes.
+    const quoted = (file: string) => (/[\s\\~]/.test(file) ? `'${file}'` : file);
     assert.equal(
       hookLaunch(cli, undefined).command,
-      `${process.execPath.includes(' ') ? `'${process.execPath}'` : process.execPath} ${fs.realpathSync(cli)} hook`,
+      `${quoted(process.execPath)} ${quoted(fs.realpathSync(cli))} hook`,
     );
     assert.equal(hookLaunch('', undefined).command, 'npx -y yamori hook', 'no CLI here: npx');
   } finally {
