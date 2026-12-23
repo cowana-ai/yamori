@@ -1,6 +1,7 @@
 // `yamori hook` in a repo with parallel worktrees: what an agent cannot see from its own checkout,
 // said when its own tool call makes it matter, and once per session for each file:
 //   it reads or edits a file another worktree is changing    who, and their change when it is short
+//   its edit no longer merges with that other worktree         that git cannot combine the two
 //   it edits a file outside its worktree's task_brief         the brief's scope
 //   it lists or adds worktrees (git worktree list / add)      what each one changes, and where two meet
 // Facts only, from git, the map and the handoff log. A repo with one checkout costs one folder look.
@@ -10,6 +11,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { called } from '../mcp/worktree-facts.ts';
 import { binaryPath, cacheDir } from '../paths.ts';
+import { mergeFacts } from '../project/worktree-merge.ts';
 import {
   driftOf,
   fileDiff,
@@ -37,6 +39,11 @@ const SAID_LIST = '@worktree-list';
 const SAID_OTHERS = '@worktree-others:';
 const SAID_BRIEF = '@worktree-brief:';
 const SAID_CHANGE = '@worktree-change:';
+// A file other worktrees change too (their names), and that its edit was said not to merge.
+const WITH = '@worktree-with:';
+const SAID_CLASH = '@worktree-clash:';
+// The longest a call waits for git's answer on merging.
+const CLASH_MS = 2500;
 
 /** How many linked worktrees the repo around `cwd` has: a folder listing, no git. */
 export function linkedWorktrees(cwd: string): number {
@@ -123,7 +130,10 @@ export async function worktreeNews(
   sent: Map<string, string>,
 ): Promise<string> {
   const fresh = files.filter(
-    (file) => !sent.has(`${SAID_OTHERS}${file}`) || (edited && !sent.has(`${SAID_BRIEF}${file}`)),
+    (file) =>
+      !sent.has(`${SAID_OTHERS}${file}`) ||
+      (edited && !sent.has(`${SAID_BRIEF}${file}`)) ||
+      (edited && sent.has(`${WITH}${file}`) && !sent.has(`${SAID_CLASH}${file}`)),
   );
   const spent = Number(sent.get(SAID_CHARS)) || 0;
   if ((!lists && !fresh.length) || spent >= WORKTREE_CHARS) return '';
@@ -162,6 +172,23 @@ export async function worktreeNews(
           shown.push(change);
         }
     }
+    // An edit to a file others change too: does it still merge with theirs? Asked at each such edit
+    // until it does not, which is said once.
+    const beside = others.length
+      ? others
+      : (sent.get(`${WITH}${absolute}`) ?? '')
+          .split('\n')
+          .flatMap((name) => report.worktrees.filter((item) => item.name === name && item.path !== at.path));
+    let clash = false;
+    if (edited && beside.length && !sent.has(`${SAID_CLASH}${absolute}`)) {
+      const no = await clashWith(at, beside, file);
+      if (no.length) {
+        lines.push(
+          `Git cannot merge this change to ${file} with ${no.map(called).join(' or ')} as it stands: both rewrite the same lines.`,
+        );
+        clash = true;
+      }
+    }
     const brief = at.brief;
     if (edited && brief && !sent.has(`${SAID_BRIEF}${absolute}`) && driftOf([file], brief, stages).length)
       lines.push(
@@ -169,7 +196,11 @@ export async function worktreeNews(
       );
     const text = lines.join('\n');
     if (text && parts.join('\n\n').length + text.length > ANSWER_CHARS) break;
-    if (others.length) sent.set(`${SAID_OTHERS}${absolute}`, '1');
+    if (others.length) {
+      sent.set(`${SAID_OTHERS}${absolute}`, '1');
+      sent.set(`${WITH}${absolute}`, others.map((item) => item.name).join('\n'));
+    }
+    if (clash) sent.set(`${SAID_CLASH}${absolute}`, '1');
     if (edited) sent.set(`${SAID_BRIEF}${absolute}`, '1');
     for (const change of shown) sent.set(change, '1');
     if (text) parts.push(text);
@@ -178,6 +209,40 @@ export async function worktreeNews(
   const text = `Yamori, on the other worktrees of this repo:\n${parts.join('\n\n')}`;
   sent.set(SAID_CHARS, String(spent + text.length));
   return text;
+}
+
+// The worktrees among `others` whose work git cannot merge with this one's, in this file. The file
+// just edited counts as it is on disk now, whatever the facts read a moment ago say of it.
+type State = WorktreeReport['worktrees'][number];
+async function clashWith(at: State, others: State[], file: string): Promise<State[]> {
+  const mine = {
+    ...at,
+    files: at.files.some((one) => one.path === file)
+      ? at.files.map((one) => (one.path === file ? { ...one, uncommitted: true } : one))
+      : [...at.files, { path: file, status: 'M', uncommitted: true }],
+  };
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<undefined>((resolve) => {
+    timer = setTimeout(() => resolve(undefined), CLASH_MS);
+    timer.unref?.();
+  });
+  const asked = mergeFacts(
+    at.path,
+    [mine, ...others],
+    [{ file, worktrees: [at.name, ...others.map((item) => item.name)], stages: [] }],
+    { lands: false },
+  ).catch(() => undefined);
+  const facts = await Promise.race([asked, late]);
+  clearTimeout(timer);
+  return others.filter((other) =>
+    facts?.pairs.some(
+      (pair) =>
+        !pair.clean &&
+        pair.worktrees.includes(at.name) &&
+        pair.worktrees.includes(other.name) &&
+        pair.files.includes(file),
+    ),
+  );
 }
 
 // One line per worktree at work, then the files two of them change.

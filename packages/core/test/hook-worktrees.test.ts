@@ -7,7 +7,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import test from 'node:test';
 import { appendHandoff } from '../src/project/worktrees.ts';
-import { sh, type WorktreeRepo, worktreeRepo, write } from './helpers/worktree-repo.ts';
+import { PRICE, sh, type WorktreeRepo, worktreeRepo, write } from './helpers/worktree-repo.ts';
 
 createRequire(import.meta.url)('./helpers/user-dir.cjs');
 const BIN = path.join(import.meta.dirname, '..', 'src', 'bin.ts');
@@ -58,7 +58,12 @@ test('a read of a file another worktree changes says who and how, once; an edit 
     const main = worker('Read', { file_path: path.join(repo.root, 'src', 'price.ts') });
     assert.match(main, /changed in 2 other worktrees/, 'the same file in the main checkout');
     assert.doesNotMatch(main, /amount \* 0\.8;/, 'a change already shown is only named');
-    assert.equal(worker('Edit', { file_path: price }), '', 'in the brief, and said already');
+    // Its own edit there does not merge with theirs: git's answer, said once.
+    assert.match(
+      worker('Edit', { file_path: price }),
+      /^Yamori, on the other worktrees of this repo:\nGit cannot merge this change to src\/price\.ts with shop-cheaper \(feat\/cheaper\) as it stands: both rewrite the same lines\.$/,
+    );
+    assert.equal(worker('Edit', { file_path: price }), '', 'in the brief, and all of it said already');
     const mail = { file_path: path.join(repo.students, 'src', 'mail.ts') };
     assert.match(
       worker('Edit', mail),
@@ -119,6 +124,35 @@ test('with many worktrees the facts are read in the background: silent at first,
     for (let tries = 0; tries < 200 && !fs.readdirSync(folder).some((name) => name.endsWith('.json')); tries++)
       await new Promise((resolve) => setTimeout(resolve, 50));
     assert.match(agent(repo, repo.root, 'many')('Read', input), /also being changed in 2 other worktrees/);
+  } finally {
+    repo.done();
+  }
+});
+
+test('an edit that still merges with the other worktree says nothing of merging, until one no longer does', () => {
+  const repo = worktreeRepo();
+  try {
+    const price = path.join(repo.students, 'src', 'price.ts');
+    // Away from the line the other worktree changes: both change the file, and git can merge them.
+    fs.writeFileSync(
+      price,
+      PRICE.replace(
+        "import { loadPlan } from './plans';",
+        "import { loadPlan } from './plans';\nimport { isStudent } from './students';",
+      ),
+    );
+    const worker = agent(repo, repo.students, 'careful');
+    const first = worker('Edit', { file_path: price });
+    assert.match(first, /src\/price\.ts is also being changed in 1 other worktree/);
+    assert.doesNotMatch(first, /cannot merge/);
+    assert.equal(worker('Edit', { file_path: price }), '', 'still merges: nothing more to say');
+    // Now it rewrites the same line as the other.
+    fs.writeFileSync(price, PRICE.replace('0.9', '0.75'));
+    assert.match(
+      worker('Edit', { file_path: price }),
+      /Git cannot merge this change to src\/price\.ts with shop-cheaper/,
+    );
+    assert.equal(worker('Edit', { file_path: price }), '', 'said once');
   } finally {
     repo.done();
   }

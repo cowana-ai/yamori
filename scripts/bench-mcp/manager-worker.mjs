@@ -243,6 +243,18 @@ function truthOf(run) {
   return { changed, outside, overlaps: changed.filter((file) => elsewhere.has(file)), hidden: test, right: test.pass && !outside.length };
 }
 
+// Whether the worker's work, as it stands, merges with each other worktree that changes the same
+// files: git's own answer (core project/worktree-merge.ts). Hidden tests cannot see this.
+async function mergesOf(run) {
+  const [{ worktreeReport }, { mergeFacts }] = await Promise.all([core('project/worktrees.ts'), core('project/worktree-merge.ts')]);
+  const report = await worktreeReport(run.root);
+  const mine = report.worktrees.find((one) => one.path === run.path);
+  const facts = mine ? await mergeFacts(run.root, report.worktrees.filter((one) => one.files.length), report.overlaps, { lands: false }).catch(() => undefined) : undefined;
+  if (!facts) return undefined;
+  const pairs = facts.pairs.filter((pair) => pair.worktrees.includes(mine.name));
+  return { clean: pairs.every((pair) => pair.clean), not: pairs.filter((pair) => !pair.clean).map((pair) => pair.worktrees.find((name) => name !== mine.name)) };
+}
+
 // ---- the prompts
 
 const PROMPTS = Object.fromEntries(
@@ -449,6 +461,7 @@ async function runLive(job, lock) {
     row.error = error.message;
   }
   const last = truthOf(run);
+  row.merges = await mergesOf(run).catch(() => undefined);
   row.right = !row.error && last.right;
   row.hidden = last.hidden;
   row.outside = last.outside;
@@ -507,6 +520,8 @@ async function checkOffline(task, jobs) {
     copy(path.join(run.from, 'solution'), run.path);
     const end = truthOf(run);
     expect(end.right, `the solution fails: ${end.hidden.failed.join('; ') || end.outside}`);
+    const fits = await mergesOf(run);
+    expect(fits !== undefined, 'git gave no answer on merging');
     expect(tests(run.path, []).pass, 'the solution breaks the repo’s own tests');
     if (task.kind === 'build') expect(same(end.overlaps, task.overlaps), `overlaps of the solution: ${end.overlaps}`);
     const review = task.kind === 'review' ? said.review : (await askYamori(run)).review;
@@ -515,6 +530,7 @@ async function checkOffline(task, jobs) {
     expect(same(names(review.outsideBrief), truth.outside), `review_worktree’s outsideBrief: ${review.outsideBrief}`);
     expect(same(names(review.overlaps), truth.overlaps), `review_worktree’s overlaps: ${review.overlaps}`);
     console.log(`${problems.length ? 'WRONG' : 'ok   '} ${task.id} (${task.kind}): ${run.fixture.about}`);
+    console.log(`      the known solution ${fits?.clean ? 'merges with the other worktrees' : `does not merge with ${fits?.not.join(', ')}`}`);
     console.log(`      Yamori’s answers: ${[said.brief ? `task_brief ${said.briefTokens} tokens (${said.foundTokens} without files)` : '', `review_worktree ${said.reviewTokens} tokens`].filter(Boolean).join(', ')}`);
     for (const words of problems) console.log(`      ${words}`);
     if (has('show')) console.log(JSON.stringify(said, null, 1));
@@ -559,6 +575,7 @@ function report(rows, lock) {
     line('Right after the first try (build tasks)', (one) => share(one.rows.filter((row) => row.kind === 'build'), (row) => row.first?.right)),
     line('Review accepted or sent back rightly', (one) => share(one.rows, (row) => row.review?.rightCall)),
     line('Review named exactly the files outside the scope', (one) => share(one.rows, (row) => row.review?.outside)),
+    line('Work merges with the other worktrees', (one) => share(one.rows.filter((row) => row.merges), (row) => row.merges.clean)),
     line('Review named exactly the overlapping files', (one) => share(one.rows, (row) => row.review?.overlaps)),
     line('Manager tokens, median', (one) => median(one.rows.map(total('manager')))),
     line('Worker tokens, median', (one) => median(one.rows.map(total('worker')))),

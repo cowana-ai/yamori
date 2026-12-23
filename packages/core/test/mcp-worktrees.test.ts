@@ -151,6 +151,9 @@ test('review_worktree: functions by stage, drift from the brief, overlaps, and w
     ]);
     assert.deepEqual(review.outsideBrief, ['src/students.ts']);
     assert.deepEqual(review.overlaps, ['src/price.ts · also shop-cheaper (feat/cheaper)']);
+    // Git's own answer on merging, which no checkout can see from inside.
+    assert.deepEqual(review.merging, ['does not merge with shop-cheaper (feat/cheaper): src/price.ts']);
+    assert.equal(review.plan, undefined, 'its agent keeps no task list');
     assert.deepEqual(
       review.diff.map((one: any) => one.file),
       ['src/price.ts', 'src/students.ts'],

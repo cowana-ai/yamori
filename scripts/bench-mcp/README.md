@@ -70,7 +70,8 @@ agent's turn (600). No full live run has been made yet.
 - **Cost is skewed by the prompt cache:** Claude Code's first turn after a pause pays to write its
   own long prompt (about $0.09 with Sonnet), and later runs read it. With few runs, compare tokens,
   or take that out; each turn's own numbers are in `turns`.
-- **Scores:** right at the end (hidden tests pass and nothing changed outside the scope), right
+- **Scores:** right at the end (hidden tests pass and nothing changed outside the scope), whether
+  the work merges with the other worktrees that change the same files (git's own answer), right
   after the first try, whether the review accepted or sent back rightly and named the right
   files, tokens and time for each agent, and whether Yamori was called at all.
 - **Locked:** `tasks.lock.json` holds a hash of every task, fixture, hidden test and prompt. A

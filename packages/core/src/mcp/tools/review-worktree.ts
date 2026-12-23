@@ -6,7 +6,9 @@
 import crypto from 'node:crypto';
 import * as z from 'zod/v4';
 import { AGENT_NAMES } from '../../agentwatch/detect/view.ts';
+import { sessionPlan } from '../../agentwatch/session-plan.ts';
 import { YamoriError } from '../../errors.ts';
+import { mergeFacts } from '../../project/worktree-merge.ts';
 import { reviewOf } from '../../project/worktree-review.ts';
 import { appendHandoff, baseName, fileDiff, findWorktree, worktreeOf } from '../../project/worktrees.ts';
 import { validRef } from '../../stages/branch.ts';
@@ -51,6 +53,8 @@ export const reviewWorktree = defineTool({
     outsideBrief: z.array(z.string()).optional(),
     overlaps: z.array(z.string()).optional(),
     sessions: z.array(SESSION).optional(),
+    merging: z.array(z.string()).optional(),
+    plan: z.string().optional(),
     note: z.string().optional(),
     diff: z.array(z.object({ file: z.string(), diff: z.string() })).optional(),
     diffIs: z.string().optional(),
@@ -77,12 +81,30 @@ export const reviewWorktree = defineTool({
       ...facts,
       db,
       ...(args.base ? { base: args.base } : {}),
-    })
-      .catch((error: Error) => {
-        if (args.base) throw new YamoriError('not_found', `No commit in common with "${args.base}".`);
-        throw error;
-      })
-      .finally(() => db?.close());
+    }).catch((error: Error) => {
+      db?.close();
+      if (args.base) throw new YamoriError('not_found', `No commit in common with "${args.base}".`);
+      throw error;
+    });
+    // Its agent's own task list, from the newest of its sessions that keeps one: how far it is.
+    let plan: string | undefined;
+    try {
+      for (const session of target.sessions.slice(0, 3)) {
+        const log = db?.prepare('SELECT log_path FROM agent_sessions WHERE id = ?').get(session.id) as
+          | { log_path?: string }
+          | undefined;
+        const steps = sessionPlan(session.agent, log?.log_path)?.steps ?? [];
+        if (!steps.length) continue;
+        const now = steps.find((step) => step.status === 'now');
+        const left = steps.filter((step) => step.status === 'left').map((step) => clip(step.text, 60));
+        plan = `${steps.filter((step) => step.status === 'done').length} of ${steps.length} steps done${now ? `; on: ${clip(now.text, 100)}` : ''}${left.length ? `; left: ${left.slice(0, 4).join(' | ')}${left.length > 4 ? ` +${left.length - 4} more` : ''}` : ''}`;
+        break;
+      }
+    } catch {
+      plan = undefined;
+    } finally {
+      db?.close();
+    }
     const { brief, overlaps, stages: places } = review;
     const byName = new Map(list.map((item) => [item.name, item]));
     const status: Record<string, string> = { A: 'new', D: 'deleted', R: 'renamed', C: 'copied' };
@@ -102,6 +124,31 @@ export const reviewWorktree = defineTool({
       } catch {
         /* No map, or a part it no longer has. */
       }
+
+    // Whether its work merges with the worktrees that change the same files, and into the branch it
+    // left: git's own answer (project/worktree-merge.ts), which no checkout can see from inside.
+    const others = list.filter(
+      (item) => item.active && item.path !== target.path && overlaps.some((one) => one.worktrees.includes(item.name)),
+    );
+    const fits = args.base ? undefined : await mergeFacts(root, [target, ...others], overlaps).catch(() => undefined);
+    const merging = [
+      ...(fits?.pairs ?? [])
+        .filter((pair) => pair.worktrees.includes(target.name))
+        .map((pair) => {
+          const other = pair.worktrees.find((name) => name !== target.name) as string;
+          const name = called(byName.get(other) ?? { name: other });
+          return pair.clean
+            ? `merges with ${name}`
+            : `does not merge with ${name}: ${pair.files.slice(0, 4).join(', ')}`;
+        }),
+      ...(fits?.lands ?? [])
+        .filter((one) => one.worktree === target.name && (one.behind || !one.clean))
+        .map((one) =>
+          one.clean
+            ? `${baseName(one.base)} moved on by ${one.behind} commit${one.behind === 1 ? '' : 's'}; still merges into it`
+            : `no longer merges into ${baseName(one.base)}: ${one.files.slice(0, 4).join(', ')}`,
+        ),
+    ];
 
     const by = client();
     appendHandoff(root, {
@@ -137,6 +184,8 @@ export const reviewWorktree = defineTool({
             .map((name) => called(byName.get(name) ?? { name }))
             .join(', ')}`,
       ),
+      merging,
+      ...(plan ? { plan } : {}),
       sessions: review.sessions.map((one) => ({
         agent: AGENT_NAMES[one.agent as keyof typeof AGENT_NAMES] ?? one.agent,
         last: minute(one.last),

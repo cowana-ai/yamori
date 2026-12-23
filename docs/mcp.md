@@ -169,7 +169,7 @@ What a worktree changed against its base: functions by stage, files outside its 
 | `worktree` | string |  | at most 300 characters |
 | `base` | string |  | at most 200 characters |
 
-Answer fields: `worktree`, `base`, `commits`, `uncommitted`, `brief`, `changed`, `files`, `stages`, `recorded`, `outsideBrief`, `overlaps`, `sessions`, `note`, `diff`, `diffIs`.
+Answer fields: `worktree`, `base`, `commits`, `uncommitted`, `brief`, `changed`, `files`, `stages`, `recorded`, `outsideBrief`, `overlaps`, `sessions`, `merging`, `plan`, `note`, `diff`, `diffIs`.
 
 Caps inside the budgets: logicFull 4, outlineBlocks 40, relations 3, stages 30, parts 12, steps 25, notesChars 1200, pseudocodeChars 1500, proposeSteps 12, proposeConstraints 8, wiringBrief 4, wiringFull 10.
 
