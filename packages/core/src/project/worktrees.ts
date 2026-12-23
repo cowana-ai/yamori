@@ -187,8 +187,11 @@ export function parseWorktrees(text: string): Worktree[] {
 export async function listWorktrees(root: string): Promise<Worktree[]> {
   const [text, roots] = await Promise.all([worktreePorcelain(root), worktreeRoots(root)]);
   const known = new Set(roots.map((item) => key(plain(item))));
+  // By path after the main checkout: git's own order differs between systems.
+  const by = (item: Worktree) => key(plain(item.path));
   return parseWorktrees(text)
-    .filter((item) => !item.prunable && known.has(key(plain(item.path))))
+    .filter((item) => !item.prunable && known.has(by(item)))
+    .sort((a, b) => Number(b.main) - Number(a.main) || (by(a) < by(b) ? -1 : by(a) > by(b) ? 1 : 0))
     .map((item) => ({ ...item, path: path.resolve(item.path) }));
 }
 

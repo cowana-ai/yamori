@@ -225,7 +225,7 @@ function createBinsWorktrees({ agentView, announce, dockBranch, goPath, h, icon,
     : [h('span', { class: 'bn-wt-key' }, h('i', { class: 'wt' }), 'Changed in a worktree'), h('span', { class: 'bn-wt-key' }, h('i', { class: 'over' }), 'Overlap')]);
   const footer = sessions => [on() ? plural(all().length, 'worktree') : undefined, sessions ? plural(sessions, 'past session') : undefined].filter(Boolean).join(' · ');
   // The timeline's streams: where each left the line, which session runs where.
-  const river = () => (on() ? { worktrees: all().map(({ name, branch, base, main, sessions, stages, forkedAt, plan }) => ({ name, branch, base, main, sessions, stages, forkedAt, plan })), only: one(), merges: st.list.merges || [] } : undefined);
+  const river = () => (on() ? { worktrees: all().map(({ name, branch, base, main, sessions, stages, forkedAt, lastAt, plan }) => ({ name, branch, base, main, sessions, stages, forkedAt, lastAt, plan })), only: one(), merges: st.list.merges || [] } : undefined);
   function search(q) {
     const parts = String(q || '').toLowerCase().split(/\s+/).filter(Boolean);
     if (!parts.length || !on()) return [];

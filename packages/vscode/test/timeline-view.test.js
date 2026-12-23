@@ -29,7 +29,7 @@ async function binsMap({ reduce = true, openedBefore } = {}) {
   const job = id => (root.querySelector('.bn-binlist')?.children || []).find(node => node.dataset.bin === 'job:' + id);
   const chip = (part, stage) => all(job(part) || { children: [] }, 'bn-chip').find(node => node.dataset.stage === stage);
   const bin = key => (root.querySelector('.bn-binlist')?.children || []).find(node => node.dataset.bin === key);
-  const click = action => root.querySelector('.st-bins').dispatch('click', { target: root.querySelector('.st-bins').querySelectorAll('button').find(node => node.dataset.bins === action) });
+  const click = (action, match = () => true) => root.querySelector('.st-bins').dispatch('click', { target: root.querySelector('.st-bins').querySelectorAll('button').find(node => node.dataset.bins === action && match(node)) });
   // Into a part on the map (its focus): enter is async.
   const enter = async target => { root.querySelector('.st-bins').dispatch('click', { target }); await sleep(20); };
   return { root, view, posts, job, chip, bin, click, enter, done: () => { delete global.requestAnimationFrame; delete global.matchMedia; } };
@@ -704,6 +704,15 @@ test('worktrees: a lane each, an agent\'s session in the lane of the worktree it
     const out = lane => all(map.root, 'bn-tl-lanelabel').find(node => node.dataset.lane === lane).classList.contains('out');
     await map.enter(map.job('seats'));
     assert.deepEqual([out('wt:refunds'), out('wt:yearly')], [false, true]);
+    // More than four: the most recent, in the listed order; the picked one always has its lane.
+    map.click('worktreeMenu');
+    const recent = [5, 1, 9, 2, 3, 4].map((hours, n) => worktree('w' + n, [], { lastAt: NOW - hours * 3_600_000 }));
+    say({ worktrees: recent, tag: 'six' });
+    await sleep(5);
+    assert.deepEqual(lanes().filter(lane => lane.startsWith('wt:')), ['wt:w1', 'wt:w3', 'wt:w4', 'wt:w5']);
+    map.click('worktreeOnly', node => node.dataset.name === 'w2');
+    await sleep(5);
+    assert.deepEqual(lanes().filter(lane => lane.startsWith('wt:')), ['wt:w1', 'wt:w2', 'wt:w3', 'wt:w4']);
     // One left: the lanes are the agents' again.
     map.click('worktreeMenu');
     say({ worktrees: [worktree('yearly', [['c3', 'claude']])] });

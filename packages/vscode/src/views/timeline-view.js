@@ -82,7 +82,12 @@ function createTimelineView({ h, s, el, nodes, send, sprite, frameKeys, reduced,
   // Two or more worktrees with work in them (bins-worktrees.js): a lane each, and an agent's
   // session runs in the lane of the worktree it worked in.
   const MAX_ROWS_WITH_WORKTREES = 6, MAX_WORKTREES = 4;
-  const worktreeLanes = () => (st.worktrees?.worktrees || []).slice(0, MAX_WORKTREES).map(item => 'wt:' + item.name);
+  // The most recent ones (the picked one always), in the order they are listed.
+  const worktreeLanes = () => {
+    const list = st.worktrees?.worktrees || [], only = st.worktrees?.only;
+    const kept = new Set([...list].sort((a, b) => (b.name === only) - (a.name === only) || (b.lastAt || 0) - (a.lastAt || 0)).slice(0, MAX_WORKTREES));
+    return list.filter(item => kept.has(item)).map(item => 'wt:' + item.name);
+  };
   const rowOfSession = session => st.homes?.get(session.id) || session.agent;
   const colorOf = agent => COLOR[agent] || COLOR.more;
   const rowOf = commit => (isHuman(commit.lane) ? 'people' : (commit.session && st.homes?.get(commit.session)) || commit.lane);
