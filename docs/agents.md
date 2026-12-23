@@ -49,7 +49,7 @@ Answers are marked as untrusted project data. The server never runs project code
 
 A manager agent (say, Grok) can split work between workers (say, Claude Code), each in its own git worktree:
 
-1. It calls `task_brief` with the task and, if it knows them, the files or folders. The answer is what the worker needs: the code's stages with your notes, earlier sessions on the same files, and other worktrees already changing them. When it fits the answer's budget, the code in scope and the others' exact changes come with it, each whole, so the manager doesn't have to read them again.
+1. It calls `task_brief` with the task and, if it knows them, the files or folders. Without files, Yamori looks for the code from the task's words and says that the scope is a guess; only a scope the manager named is used to say what left it. The answer is what the worker needs: the code's stages with your notes, earlier sessions on the same files, and other worktrees already changing them. When it fits the answer's budget, the code in scope and the others' exact changes come with it, each whole, so the manager doesn't have to read them again.
 2. The worker does the work in its worktree. There, Yamori's tools read the main checkout's map and past sessions.
 3. The manager calls `review_worktree`: what changed by stage, what is outside the brief, files another worktree changes too, and what the worker's sessions show, such as a failed test run. A small change comes with its whole diff.
 

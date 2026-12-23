@@ -542,7 +542,9 @@ export class CodeIndex {
     return out;
   }
 
-  search(query: string, { limit = 10 }: { limit?: number } = {}): SearchResult {
+  /** `task`: the query says what to do, not where something is, so most of its words need not be
+   * in the code: a unit counts with two of them, or one in its name. */
+  search(query: string, { limit = 10, task = false }: { limit?: number; task?: boolean } = {}): SearchResult {
     const parsed = parseQuery(query);
     const words = parsed.words;
     const scored = new Map<number, number>();
@@ -582,17 +584,19 @@ export class CodeIndex {
           .map((item) => item.word),
       );
       const need = Math.max(1, Math.ceil(words.length / 2));
-      const totals = new Map<number, { score: number; matched: number }>();
+      const totals = new Map<number, { score: number; matched: number; named: boolean }>();
       best.forEach((map, index) => {
         for (const [id, weight] of map) {
-          const total = totals.get(id) || { score: 0, matched: 0 };
+          const total = totals.get(id) || { score: 0, matched: 0, named: false };
           total.score += weight * (idf[index] as number);
           total.matched++;
+          if (weight === WEIGHT.name) total.named = true;
           totals.set(id, total);
         }
       });
       for (const [id, total] of totals)
-        if (total.matched >= need) scored.set(id, total.score * (total.matched / words.length) ** 2);
+        if (total.matched >= need || (task && (total.matched > 1 || total.named)))
+          scored.set(id, total.score * (total.matched / words.length) ** 2);
     }
     // Only the strongest few hundred need their details.
     const ids = [...scored].sort((a, b) => b[1] - a[1]).slice(0, 300);

@@ -79,8 +79,10 @@ export function parseQuery(raw: string): QueryWords {
   const text = String(raw || '').trim();
   const tokens = text.match(/[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*/g) || [];
   const lone = tokens.length === 1;
+  // A name written as a call, checkout(), is one too.
+  const called = new Set([...text.matchAll(/([A-Za-z_$][\w$.]*)\(\)/g)].map((match) => match[1]));
   const codeLike = (name: string) =>
-    lone || /[_.]|[a-z][A-Z]|^[A-Z][a-z]+[A-Z]/.test(name) || /^[A-Z][A-Z0-9_]+$/.test(name);
+    lone || called.has(name) || /[_.]|[a-z][A-Z]|^[A-Z][a-z]+[A-Z]/.test(name) || /^[A-Z][A-Z0-9_]+$/.test(name);
   // train.py is a file, not a name; Class.method stays a name.
   const fileLike = (name: string) => /\.[A-Za-z]{1,6}$/.test(name) && !/^[A-Z]\w*\.\w+$/.test(name);
   const identifiers = [...new Set(tokens.filter((name) => name.length > 2 && codeLike(name) && !fileLike(name)))];

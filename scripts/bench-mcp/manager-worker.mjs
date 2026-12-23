@@ -488,6 +488,13 @@ async function checkOffline(task, jobs) {
       expect(task.files.every((file) => scope.files.includes(file)), `task_brief’s scope misses a file: ${scope.files}`);
       expect(task.overlaps.every((file) => alsoChanging.some((line) => line.includes(file))), `task_brief misses an overlap: ${alsoChanging}`);
     }
+    // As a manager first asks: the task alone, no files.
+    if (task.kind === 'build') {
+      const { scope, alsoChanging = [], source = [] } = said.found;
+      expect(task.files.every((file) => scope?.files?.includes(file)), `without files, task_brief finds only: ${scope?.files}`);
+      expect(task.files.every((file) => source.some((one) => one.file === file)), 'without files, task_brief leaves out code in scope');
+      expect(task.overlaps.every((file) => alsoChanging.some((line) => line.includes(file))), `without files, task_brief misses an overlap: ${alsoChanging}`);
+    }
     // The known solution, with the scope of the task on record.
     copy(path.join(run.from, 'solution'), run.path);
     const end = truthOf(run);
@@ -500,7 +507,7 @@ async function checkOffline(task, jobs) {
     expect(same(names(review.outsideBrief), truth.outside), `review_worktree’s outsideBrief: ${review.outsideBrief}`);
     expect(same(names(review.overlaps), truth.overlaps), `review_worktree’s overlaps: ${review.overlaps}`);
     console.log(`${problems.length ? 'WRONG' : 'ok   '} ${task.id} (${task.kind}): ${run.fixture.about}`);
-    console.log(`      Yamori’s answers: ${[said.brief ? `task_brief ${said.briefTokens} tokens` : '', `review_worktree ${said.reviewTokens} tokens`].filter(Boolean).join(', ')}`);
+    console.log(`      Yamori’s answers: ${[said.brief ? `task_brief ${said.briefTokens} tokens (${said.foundTokens} without files)` : '', `review_worktree ${said.reviewTokens} tokens`].filter(Boolean).join(', ')}`);
     for (const words of problems) console.log(`      ${words}`);
     if (has('show')) console.log(JSON.stringify(said, null, 1));
     const short = ({ command, args, cwd }) => `${path.basename(command)} (${args.length} arguments) in ${path.relative(run.base, cwd)}`;
@@ -519,9 +526,10 @@ async function askYamori(run) {
   try {
     await yamori.project.scan();
     const context = { yamori, root: run.root, client: () => 'Grok', now: () => new Date() };
+    const found = run.task.kind === 'build' ? await taskBrief.run(context, { task: run.task.task, worktree: run.task.worktree }) : undefined;
     const brief = run.task.kind === 'build' ? await taskBrief.run(context, { task: run.task.task, worktree: run.task.worktree, files: run.task.files }) : undefined;
     const review = await reviewWorktree.run(context, { worktree: run.task.worktree });
-    return { brief, briefTokens: brief && tokens(compact(brief)), review, reviewTokens: tokens(compact(review)) };
+    return { found, foundTokens: found && tokens(compact(found)), brief, briefTokens: brief && tokens(compact(brief)), review, reviewTokens: tokens(compact(review)) };
   } finally {
     await yamori.close();
   }

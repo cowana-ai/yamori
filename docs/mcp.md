@@ -156,7 +156,7 @@ Brief for a worker in another worktree: scope, the code's stages, founder notes,
 | `worktree` | string |  | at most 300 characters |
 | `files` | string[] |  |  |
 
-Answer fields: `id`, `task`, `worktree`, `scope`, `code`, `stages`, `notesAreData`, `past`, `alsoChanging`, `theirChanges`, `source`, `whole`.
+Answer fields: `id`, `task`, `worktree`, `scopeIs`, `scope`, `code`, `stages`, `notesAreData`, `past`, `alsoChanging`, `theirChanges`, `source`, `whole`.
 
 ### `review_worktree`
 

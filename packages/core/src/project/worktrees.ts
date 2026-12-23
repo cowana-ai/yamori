@@ -461,6 +461,8 @@ export interface Handoff {
   // The brief's scope: files, and stages as part/stage.
   files?: string[];
   stages?: string[];
+  // The scope was found from the task's words, not named by the manager.
+  guessed?: boolean;
   // The brief a review was checked against, and what it found.
   brief?: string;
   found?: { changed: number; overlaps: number; drift: number };
@@ -569,8 +571,9 @@ export interface WorktreeReport {
 }
 
 /** Files changed outside a brief's scope: not one of its files or folders, nor in one of its stages. Tests
- * are not drift, and a brief that named no scope has none. */
+ * are not drift, and a brief whose scope nobody named has none. */
 export function driftOf(files: string[], brief: Handoff | undefined, stages: Map<string, StagePlace[]>): string[] {
+  if (brief?.guessed) return [];
   const named = new Set(brief?.files ?? []);
   const places = new Set(brief?.stages ?? []);
   if (!named.size && !places.size) return [];

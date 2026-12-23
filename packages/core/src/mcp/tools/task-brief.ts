@@ -9,6 +9,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import * as z from 'zod/v4';
+import { relationsOf } from '../../codeindex/answer.ts';
 import { YamoriError } from '../../errors.ts';
 import {
   appendHandoff,
@@ -19,6 +20,7 @@ import {
   stagesOf,
   worktreeOf,
 } from '../../project/worktrees.ts';
+import type { Yamori } from '../../types.ts';
 import { BUDGETS, clip, compact, fit, less, tokens } from '../budgets.ts';
 import { pastSessionsAnswer } from '../past-sessions.ts';
 import { defineTool } from '../tool.ts';
@@ -27,6 +29,7 @@ import { getStage } from './get-stage.ts';
 
 const STAGES = 2;
 const HITS = 6;
+const FOUND_FILES = 8;
 // Files of the scope sent whole, and the size a file is looked at at all.
 const WHOLE_FILES = 4;
 const WHOLE_BYTES = 12_000;
@@ -49,13 +52,41 @@ interface StageBrief {
   notes: string | undefined;
 }
 
+// Where a task's words are found in the code: `lines` as "file:start-end · name · part › stage", and
+// the files, with those the best two call into. A function the task names is taken at its word.
+async function locate(yamori: Yamori, root: string, task: string): Promise<{ lines: string[]; files: string[] }> {
+  const index = await yamori.project.codeIndex?.().catch(() => undefined);
+  if (!index) {
+    const text = (await yamori.project.findText?.(task, { limit: HITS, code: false }).catch(() => '')) ?? '';
+    const lines = text.split('\n').filter((line) => HEAD.test(line));
+    return { lines, files: [...new Set(lines.map((line) => (HEAD.exec(line) as RegExpExecArray)[1] as string))] };
+  }
+  const found = index.search(task, { limit: HITS, task: true });
+  const named = found.hits.filter((hit) =>
+    found.identifiers.some((name) => [hit.unit.name, hit.unit.label].includes(name)),
+  );
+  const hits = named.length ? named : found.hits;
+  const sourceOf = (file: string) => textOf(root, file, Number.POSITIVE_INFINITY)?.split('\n');
+  const called = hits.slice(0, 2).flatMap(({ unit }) => relationsOf(unit, { index, sourceOf, explanations: {} }).calls);
+  return {
+    lines: hits.map(
+      ({ unit, step }) =>
+        `${unit.file}:${unit.start}-${unit.end} · ${unit.label}${step ? ` · ${step.part} › ${step.stage}${step.what ? ` — ${step.what}` : ''}` : ''}`,
+    ),
+    files: [...new Set([...hits.map(({ unit }) => unit.file), ...called.map((unit) => unit.file)])].slice(
+      0,
+      FOUND_FILES,
+    ),
+  };
+}
+
 // A file's text when it is small enough to send whole; nothing outside the checkout.
-function textOf(folder: string, file: string): string | undefined {
+function textOf(folder: string, file: string, most = WHOLE_BYTES): string | undefined {
   try {
     const top = fs.realpathSync(folder);
     const at = fs.realpathSync(path.join(top, file));
     const inside = path.relative(top, at);
-    if (inside.startsWith('..') || path.isAbsolute(inside) || fs.statSync(at).size > WHOLE_BYTES) return undefined;
+    if (inside.startsWith('..') || path.isAbsolute(inside) || fs.statSync(at).size > most) return undefined;
     const text = fs.readFileSync(at, 'utf8').replace(/\r\n/g, '\n').trimEnd();
     return text && !text.includes('\0') ? text : undefined;
   } catch {
@@ -76,6 +107,7 @@ export const taskBrief = defineTool({
     id: z.string(),
     task: z.string(),
     worktree: z.string().optional(),
+    scopeIs: z.string().optional(),
     scope: z.object({ files: z.array(z.string()).optional(), stages: z.array(z.string()).optional() }).optional(),
     code: z.array(z.string()).optional(),
     stages: z.array(STAGE).optional(),
@@ -113,18 +145,13 @@ export const taskBrief = defineTool({
         /[\\/]$/.test(file) || fs.statSync(path.join(root, rel), { throwIfNoEntry: false })?.isDirectory() === true;
       return folder ? `${rel}/` : rel;
     });
-    const text = (await yamori.project.findText?.(args.task, { limit: HITS, code: false }).catch(() => '')) ?? '';
-    const code = text
-      .split('\n')
-      .filter((line) => HEAD.test(line))
-      .filter(
-        (line) =>
-          !named.length ||
-          named.some((file) => line.startsWith(`${file}:`) || (file.endsWith('/') && line.startsWith(file))),
-      );
-    const files = named.length
-      ? named
-      : [...new Set(code.map((line) => (HEAD.exec(line) as RegExpExecArray)[1] as string))];
+    const found = await locate(yamori, root, args.task);
+    const code = found.lines.filter(
+      (line) =>
+        !named.length ||
+        named.some((file) => line.startsWith(`${file}:`) || (file.endsWith('/') && line.startsWith(file))),
+    );
+    const files = named.length ? named : found.files;
     const inFolder = files
       .filter((file) => file.endsWith('/'))
       .flatMap((folder) => [...facts.stages.keys()].filter((file) => file.startsWith(folder)));
@@ -201,14 +228,20 @@ export const taskBrief = defineTool({
       ...(target ? { path: target.path } : {}),
       task: args.task,
       files,
-      // Files named by the manager are the whole scope; found ones bring their stages in.
+      // Files named by the manager are the whole scope. Found ones are a guess, and nobody is told they left it.
       stages: named.length ? [] : places.map((place) => `${place.part}/${place.stage}`),
+      ...(named.length ? {} : { guessed: true }),
     });
 
     const answer = {
       id,
       task: args.task,
       worktree: target ? called(target) : args.worktree,
+      ...(named.length || !files.length
+        ? {}
+        : {
+            scopeIs: 'Found from the words of the task, not given: some files may not belong, others may be missing.',
+          }),
       scope: { files: [...files], stages: places.map(facts.label) },
       code: code.slice(0, HITS).map((line) => clip(line, 200) as string),
       stages,

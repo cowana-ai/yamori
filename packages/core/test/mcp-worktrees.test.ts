@@ -83,6 +83,24 @@ test('task_brief: where the task is on the map, its stage, earlier sessions, and
   }
 });
 
+test('task_brief: a plain sentence still finds the code; the scope is called a guess, and nobody left it', async () => {
+  const repo = worktreeRepo();
+  try {
+    const brief = await ask(repo, repo.root, taskBrief, {
+      task: 'Customers who study at a university should get 15 percent off whatever months they buy: withDiscount() decides it',
+      worktree: 'students',
+    });
+    assert.ok(brief.scope.files.includes('src/price.ts'), brief.scope.files.join());
+    assert.match(brief.scopeIs, /^Found from the words of the task, not given/);
+    assert.ok(brief.source.some((one: any) => one.file === 'src/price.ts'));
+    assert.equal(readHandoffs(repo.students)[0]?.guessed, true);
+    const review = await ask(repo, repo.root, reviewWorktree, { worktree: 'students' });
+    assert.equal(review.outsideBrief, undefined, 'a guessed scope is not one to leave');
+  } finally {
+    repo.done();
+  }
+});
+
 test('task_brief: named files are the whole scope, in any form of path; a worktree that is not there yet is kept by name', async () => {
   const repo = worktreeRepo();
   try {
