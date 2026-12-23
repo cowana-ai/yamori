@@ -126,12 +126,13 @@ async function build(task, arm) {
   copy(path.join(from, 'repo'), root);
   git(root, 'init', '-q', '-b', 'main');
   git(root, 'config', 'core.autocrlf', 'false');
-  fs.appendFileSync(path.join(root, '.git', 'info', 'exclude'), '\n.yamori/\n');
+  fs.appendFileSync(path.join(root, '.git', 'info', 'exclude'), '\n.yamori/\n.worktrees/\n');
   git(root, 'add', '-A');
   git(root, 'commit', '-q', '-m', 'First version');
   const where = { main: root };
   for (const one of fixture.worktrees) {
-    where[one.name] = path.join(base, one.name);
+    // Inside the repo: a headless Grok session works only in its own folder.
+    where[one.name] = path.join(root, '.worktrees', one.name);
     git(root, 'worktree', 'add', '-q', '-b', one.branch, where[one.name]);
     copy(path.join(from, 'worktrees', one.name), where[one.name]);
     if (!one.commit) continue;
@@ -256,19 +257,19 @@ const READS = ['git diff', 'git log', 'git show', 'git status', 'git worktree li
 const YAMORI_TOOLS = ['find', 'list_stages', 'get_stage', 'explain_file', 'what_changed', 'past_sessions', 'task_brief', 'review_worktree'];
 
 // Grok reads the repo and runs read-only git; it cannot edit, search the web or start other agents. Its home is the
-// benchmark's own: your ~/.grok (its MCP servers and hooks, where Yamori may be connected) stays out of both arms.
+// benchmark's own, and so is the HOME it sees: Grok also imports servers, hooks and skills from your ~/.claude.json,
+// ~/.cursor and ~/.agents, where Yamori may be connected. A command it may not run is refused, and its turn goes on.
 function managerCall(run, text) {
   const allow = [
     'Read', 'Grep', 'Glob', ...READS.map((command) => `Bash(${command}*)`),
-    `Bash(git -C ${run.path}*)`, `Bash(ls*)`, ...(run.arm === 'yamori' ? YAMORI_TOOLS.map((tool) => `MCPTool(yamori__${tool})`) : []),
+    ...READS.map((command) => `Bash(${command.replace('git ', 'git -C * ')}*)`), 'Bash(ls*)', 'Bash(echo*)', 'Bash(find *)', ...(run.arm === 'yamori' ? YAMORI_TOOLS.map((tool) => `MCPTool(yamori__${tool})`) : []),
   ];
   const args = [
-    '--output-format', 'streaming-messages-json', '--permission-mode', 'default', '--no-memory', '--no-subagents', '--no-plan', '--disable-web-search',
-    ...allow.flatMap((rule) => ['--allow', rule]), ...['Edit', 'Write'].flatMap((rule) => ['--deny', rule]),
-    ...run.fixture.worktrees.flatMap((one) => ['--add-dir', run.where[one.name]]),
+    '--output-format', 'streaming-messages-json', '--no-memory', '--no-subagents', '--no-plan', '--disable-web-search',
+    ...allow.flatMap((rule) => ['--allow', rule]), ...['Edit', 'Write', 'Bash(find *-exec*)', 'Bash(find *-ok*)', 'Bash(find *-delete*)', 'Bash(find *-fprint*)'].flatMap((rule) => ['--deny', rule]),
     ...(GROK_MODEL ? ['--model', GROK_MODEL] : []), '-p', text,
   ];
-  return { command: GROK, args, cwd: run.root, env: { GROK_HOME: path.join(HOME, 'grok') } };
+  return { command: GROK, args, cwd: run.root, env: { GROK_HOME: path.join(HOME, 'grok'), HOME: path.join(HOME, 'empty'), USERPROFILE: path.join(HOME, 'empty') } };
 }
 // Claude Code edits its own worktree and runs its tests, with none of your settings, hooks or other servers.
 function workerCall(run, text) {
@@ -285,13 +286,18 @@ function workerCall(run, text) {
 function writeGrokConfig(run) {
   const folder = path.join(HOME, 'grok');
   fs.mkdirSync(folder, { recursive: true });
+  // Only this file makes it refuse what is not allowed and go on; as a flag, the same mode ends the turn.
+  fs.mkdirSync(path.join(HOME, 'empty', '.claude'), { recursive: true });
+  fs.writeFileSync(path.join(HOME, 'empty', '.claude', 'settings.json'), '{ "permissions": { "defaultMode": "dontAsk" } }\n');
   const { command, args, env } = serverOf(run);
   const text = (value) => JSON.stringify(value);
+  const own = ['claude', 'cursor'].map((app) => `[compat.${app}]\n${['mcps', 'hooks', 'skills', 'rules', 'agents'].map((what) => `${what} = false\n`).join('')}`).join('')
+    + '[compat.codex]\nhooks = false\nskills = false\n';
   fs.writeFileSync(
     path.join(folder, 'config.toml'),
-    run.arm === 'yamori'
+    own + (run.arm === 'yamori'
       ? `[mcp_servers.yamori]\ncommand = ${text(command)}\nargs = [${args.map(text).join(', ')}]\nenv = { YAMORI_HOME = ${text(env.YAMORI_HOME)} }\n`
-      : '',
+      : ''),
   );
 }
 
@@ -313,6 +319,8 @@ function turn({ command, args, cwd, env }, file) {
       fs.writeFileSync(file, out);
       if (err) fs.writeFileSync(`${file}.err`, err.slice(-20_000));
       const said = parse(out);
+      // Why it could not start is on stderr.
+      if (said.error && err.trim()) said.error += `: ${err.trim().split('\n').at(-1).slice(0, 300)}`;
       resolve({ ...said, seconds: Math.round((Date.now() - started) / 100) / 10, error: late ? 'timeout' : (said.error ?? (code === 0 ? undefined : `exit ${code}`)) });
     };
     child.on('error', (error) => { err += error.message; done(-1); });
@@ -332,7 +340,8 @@ function parse(out) {
       if (block.type === 'tool_use') {
         said.tools++;
         calls.set(block.id, block);
-        const yamori = /yamori_{1,2}(\w+)$/.exec(block.name)?.[1];
+        // Grok calls a server's tool through its own use_tool.
+        const yamori = /yamori_{1,2}(\w+)$/.exec(block.name === 'use_tool' ? block.input?.tool_name : block.name)?.[1];
         if (yamori) said.yamori[yamori] = (said.yamori[yamori] ?? 0) + 1;
         const file = block.input?.file_path ?? block.input?.path;
         if (/^(edit|write|multiedit)$/i.test(block.name) && file) said.events.push({ kind: 'edit', file });
@@ -423,7 +432,7 @@ async function runLive(job, lock) {
   for (const one of turns) for (const [tool, times] of Object.entries(one.yamori)) row.yamoriCalls[tool] = (row.yamoriCalls[tool] ?? 0) + times;
   // An arm that did not have what it is named for is not that arm.
   const seen = turns.some((one) => one.servers?.includes('yamori') || Object.keys(one.yamori).length);
-  if (arm === 'yamori' ? turns.length && !seen : seen) row.error = arm === 'yamori' ? 'Yamori’s server was not there' : 'Yamori’s server was there';
+  if (!row.error && (arm === 'yamori' ? !seen : seen)) row.error = arm === 'yamori' ? 'Yamori’s server was not there' : 'Yamori’s server was there';
   if (row.error) row.right = false;
   fs.writeFileSync(path.join(OUT, 'raw', `${name}.json`), JSON.stringify(row, null, 1));
   done(run);

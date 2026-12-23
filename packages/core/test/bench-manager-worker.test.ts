@@ -32,8 +32,12 @@ const say = (one) => console.log(JSON.stringify(one));
 const config = manager
   ? fs.readFileSync(path.join(process.env.GROK_HOME, 'config.toml'), 'utf8')
   : args[args.indexOf('--mcp-config') + 1];
-fs.appendFileSync(process.env.STAND_IN_LOG, JSON.stringify({ manager, text, args, config, cwd: process.cwd() }) + '\\n');
+const settings = path.join(process.env.HOME, '.claude', 'settings.json');
+const mode = manager ? JSON.parse(fs.readFileSync(settings, 'utf8')).permissions.defaultMode : undefined;
+fs.appendFileSync(process.env.STAND_IN_LOG, JSON.stringify({ manager, text, args, config, mode, home: process.env.HOME, cwd: process.cwd() }) + '\\n');
 say({ type: 'system', subtype: 'init', model: 'stand-in', mcp_servers: config.includes('yamori') ? [{ name: 'yamori' }] : [] });
+// As Grok does: a server's tool goes through its own use_tool.
+if (manager && config.includes('mcp_servers')) say({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'y', name: 'use_tool', input: { tool_name: 'yamori__task_brief', tool_input: {} } }] } });
 const review = text.includes('says it is done');
 let result = 'Change src/price.js and src/checkout.js. two-years changes src/price.js too. Discounts never stack.';
 if (review) result = 'Here it is:\\n{"accept": true, "outside": [], "overlaps": ["src/price.js"], "followUp": ""}';
@@ -115,6 +119,19 @@ test('a whole run with stand-ins: both arms are told the same, only one has Yamo
       calls.map((one) => /yamori/.test(one.config)),
       [false, false, false, true, true, true],
     );
+    assert.deepEqual(
+      rows.map((row: any) => row.yamoriCalls),
+      [{}, { task_brief: 2 }],
+    );
+    // Grok imports servers and hooks from the HOME it sees, and works only in its own folder.
+    for (const one of calls.filter((call) => call.manager)) {
+      assert.equal(one.home, path.join(at, 'home', 'empty'));
+      assert.equal(one.mode, 'dontAsk');
+      assert.match(one.config, /\[compat\.claude\]\nmcps = false/);
+      assert.ok(!one.args.includes('--add-dir'));
+    }
+    const [manager, worker] = calls;
+    assert.ok(worker.cwd.startsWith(path.join(manager.cwd, '.worktrees')), `${worker.cwd} in ${manager.cwd}`);
     for (const one of calls)
       assert.ok(!one.args.some((arg: string) => /bypass|always-approve|yolo|dangerously/.test(arg)));
     assert.match(

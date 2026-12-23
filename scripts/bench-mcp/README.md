@@ -71,7 +71,11 @@ agent's turn (600). No live run has been made yet.
   run stops when one differs, so results stay comparable; a new version starts with a new
   `version` in `tasks.json` and `--lock`.
 - **Your own setup stays out:** Grok runs from the benchmark's home (sign in there once; the
-  script prints the command), and Claude Code without your settings, hooks or other servers.
+  script prints the command) with an empty `HOME`, because it also imports servers, hooks and
+  skills from your Claude Code and Cursor settings; and Claude Code without your settings,
+  hooks or other servers. A command that is not allowed is refused, and the turn goes on.
+- **Grok's plan limits it:** the free plan can run out within a few runs. Runs it cuts off are
+  counted as errors and left out of the scores.
 
 ## Without an agent
 
