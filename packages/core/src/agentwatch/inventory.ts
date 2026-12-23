@@ -31,10 +31,14 @@ export interface UsageWindow {
   resetsAt?: number;
   // The limit reset after the last time the agent said how much was used.
   reset?: boolean;
-  // When the agent said it was used up (Grok's log), with its numbers and the model it was for.
-  hitAt?: number;
-  tokens?: { used: number; limit: number };
+}
+// When the agent last ran out of an allowance, as its own log says (Grok): a past event, not how
+// much is used now (its window rolls, so it frees up as the hours pass).
+export interface LastLimit {
+  at: number;
+  hours: number;
   model?: string;
+  tokens?: { used: number; limit: number };
 }
 export interface AgentUsage {
   windows: UsageWindow[];
@@ -58,6 +62,8 @@ export interface AgentInfo {
   usage?: AgentUsage;
   // Claude Code only: Yamori's relay is its status line, so its usage reaches Yamori.
   relay?: boolean;
+  // Grok only: when its log last said an allowance ran out (within that window).
+  lastLimit?: LastLimit;
   // The files Connect changes, said before it does.
   files: string[];
 }
@@ -239,10 +245,11 @@ export function codexUsage(options: Homes & { now?: number } = {}): AgentUsage |
   return undefined;
 }
 
-/** Grok says its usage only in its own /usage screen, but its log records when a limit is used
- * up: `subscription:…-usage-exhausted … for model grok-4.7 … rolling 24-hour window — tokens
- * (actual/limit): 607753/600000`. That, for as long as the window lasts; nothing otherwise. */
-export function grokLimit(options: Homes & { now?: number } = {}): AgentUsage | undefined {
+/** Grok says its usage only in its own /usage screen, but its log records when an allowance
+ * ran out: `subscription:…-usage-exhausted … for model grok-4.7 … rolling 24-hour window — tokens
+ * (actual/limit): 607753/600000`. When that was, within that window; nothing otherwise. It is not
+ * how much is used now: a rolling window frees up as the hours pass. */
+export function grokLastLimit(options: Homes & { now?: number } = {}): LastLimit | undefined {
   const now = options.now ?? Date.now();
   const lines = tail(path.join(homes(options).grok, 'logs', 'unified.jsonl'), 2 * 1024 * 1024).split('\n');
   for (let index = lines.length - 1; index >= 0; index--) {
@@ -261,20 +268,7 @@ export function grokLimit(options: Homes & { now?: number } = {}): AgentUsage | 
     const used = Number(counts?.[1]),
       limit = Number(counts?.[2]);
     const model = /for model ([\w.-]+)/.exec(line)?.[1];
-    return {
-      windows: [
-        {
-          label: `${hours}-hour`,
-          used: limit > 0 ? Math.min(100, Math.round((used / limit) * 100)) : 100,
-          hitAt: at,
-          resetsAt: at + hours * 3600_000,
-          ...(limit > 0 ? { tokens: { used, limit } } : {}),
-          ...(model ? { model } : {}),
-        },
-      ],
-      asOf: at,
-      from: 'log',
-    };
+    return { at, hours, ...(model ? { model } : {}), ...(limit > 0 ? { tokens: { used, limit } } : {}) };
   }
   return undefined;
 }
@@ -320,7 +314,6 @@ export async function agentUsage(
   const now = options.now ?? Date.now();
   // Read from files every time: they are small, and change as the agent works.
   if (agent === 'claude') return claudeUsage({ ...(options.yamori ? { yamori: options.yamori } : {}), now });
-  if (agent === 'grok') return grokLimit({ ...options, now });
   if (agent !== 'codex' && agent !== 'antigravity') return undefined;
   const key = `${agent}|${options.home ?? ''}|${options.cli ?? ''}`;
   const kept = cache.get(key);
@@ -364,6 +357,7 @@ export async function agentInventory(options: {
         reads: LOGS_READ.has(id) ? (options.reads ?? []).includes(id) : null,
         ai: options.ai === id,
         ...(usage ? { usage } : {}),
+        ...(id === 'grok' ? ((last) => (last ? { lastLimit: last } : {}))(grokLastLimit(where)) : {}),
         ...(id === 'claude'
           ? {
               relay: relayOn({

@@ -278,12 +278,12 @@ test("Claude Code's usage: Show usage puts Yamori's relay in front of your statu
   }
 });
 
-test("Grok's usage: only when its log says a limit was used up, with its numbers, for as long as the window lasts", async () => {
-  const { grokLimit } = await import('../src/agentwatch/inventory.ts');
+test('Grok: when its log says an allowance ran out, as a past event within its window, never as usage now', async () => {
+  const { grokLastLimit, agentUsage } = await import('../src/agentwatch/inventory.ts');
   const dir = home();
   try {
     const where = { home: dir, env };
-    assert.equal(grokLimit(where), undefined, 'no log: nothing');
+    assert.equal(grokLastLimit(where), undefined, 'no log: nothing');
     const hit = {
       ts: '2026-12-22T13:10:28.351Z',
       msg: 'shell.turn.inference_failed',
@@ -294,21 +294,14 @@ test("Grok's usage: only when its log says a limit was used up, with its numbers
       `${JSON.stringify({ ts: '2026-12-22T13:00:00Z', msg: 'shell.turn.inference_done' })}\n${JSON.stringify(hit)}\n`,
     );
     const at = Date.parse(hit.ts);
-    assert.deepEqual(grokLimit({ ...where, now: at + 3600_000 }), {
-      windows: [
-        {
-          label: '24-hour',
-          used: 100,
-          hitAt: at,
-          resetsAt: at + 24 * 3600_000,
-          tokens: { used: 607753, limit: 600000 },
-          model: 'grok-4.7',
-        },
-      ],
-      asOf: at,
-      from: 'log',
+    assert.deepEqual(grokLastLimit({ ...where, now: at + 3600_000 }), {
+      at,
+      hours: 24,
+      model: 'grok-4.7',
+      tokens: { used: 607753, limit: 600000 },
     });
-    assert.equal(grokLimit({ ...where, now: at + 25 * 3600_000 }), undefined, 'after the window: nothing to say');
+    assert.equal(grokLastLimit({ ...where, now: at + 25 * 3600_000 }), undefined, 'after the window: nothing to say');
+    assert.equal(await agentUsage('grok', { ...where, now: at + 3600_000 }), undefined, 'no usage number from it');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

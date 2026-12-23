@@ -803,7 +803,7 @@ test('your agents: a chip each in the bottom bar (a dot while one works, its usa
   } finally { ctx.done(); }
 });
 
-test('usage Claude Code and Grok keep to themselves: Show usage on Claude Code\'s card (asked once, saying what changes), Stop puts it back; Grok\'s chip says when it ran out', async () => {
+test('usage Claude Code and Grok keep to themselves: Show usage on Claude Code\'s card (asked once, saying what changes), waiting until a terminal session sends it, Stop puts it back; Grok\'s last run-out is a dated past event, not usage', async () => {
   const ctx = await binsMap();
   try {
     const shell = ctx.root.querySelector('.st-bins'), press = node => { assert.ok(node, 'a control to click'); shell.dispatch('click', { target: node }); };
@@ -814,14 +814,15 @@ test('usage Claude Code and Grok keep to themselves: Show usage on Claude Code\'
     const hitAt = Date.now() - 2 * 3600_000;
     const claude = { id: 'claude', name: 'Claude Code', state: 'ready', tools: true, hooks: true, reads: true, ai: true, relay: false, files: ['/Users/someone/.claude.json', '/Users/someone/.claude/settings.json'] };
     const grok = { id: 'grok', name: 'Grok', state: 'ready', tools: true, hooks: true, reads: true, ai: false, files: [],
-      usage: { from: 'log', asOf: hitAt, windows: [{ label: '24-hour', used: 100, hitAt, resetsAt: hitAt + 86400_000, tokens: { used: 607753, limit: 600000 }, model: 'grok-4.7' }] } };
+      lastLimit: { at: hitAt, hours: 24, model: 'grok-4.7', tokens: { used: 607753, limit: 600000 } } };
     const own = ctx.posts.filter(post => post.type === 'map/agents')[0];
     ctx.view.receive({ type: 'map/agents', req: own.req, providers: [], editable: true, agents: [claude, grok] });
     await sleep(5);
-    assert.equal(text(chip('grok')), 'Groklimit');
-    assert.match(chip('grok').getAttribute('title'), /hit its 24-hour limit for grok-4\.7 at .*\(607,753 of 600,000 tokens\)/);
+    assert.equal(text(chip('grok')), 'Grok', 'no number: Grok says its usage only in /usage');
+    assert.doesNotMatch(chip('grok').getAttribute('title'), /limit/);
     press(chip('grok'));
-    assert.match(text(card()), /Usage: hit its 24-hour limit for grok-4\.7/);
+    assert.match(text(card()), /Usage: Grok shows it only in its own \/usage screen.*It last ran out of its free allowance for grok-4\.7 at .*\(607,753 of 600,000 tokens over 24 hours\); that frees up as those hours pass\./);
+    assert.doesNotMatch(text(card().querySelector('.bn-agent-sub')), /limit/, 'not in its state line: it is not how much is used now');
     assert.equal(button('agentUsage'), undefined, 'Grok has nothing to turn on');
 
     press(chip('claude'));
@@ -832,12 +833,21 @@ test('usage Claude Code and Grok keep to themselves: Show usage on Claude Code\'
     press(button('agentUsage'));
     const show = ctx.posts.filter(post => post.type === 'map/agents').at(-1);
     assert.equal(show.claudeUsage, 'show');
-    const usage = { from: 'statusline', asOf: Date.now(), windows: [{ label: '5-hour', used: 23, resetsAt: Date.now() + 3600_000 }, { label: 'weekly', used: 61, resetsAt: Date.now() + 3 * 86400_000 }] };
     ctx.view.receive({ type: 'map/agents', req: show.req, providers: [], editable: true, connected: { agent: 'claude', lines: ['Claude Code: usage shown; your status line runs as before'] },
-      agents: [{ ...claude, relay: true, usage }, grok] });
+      agents: [{ ...claude, relay: true }, grok] });
     await sleep(5);
-    assert.match(text(card()), /Claude Code: usage shown; your status line runs as before\. Its numbers arrive with its next status line update/);
-    assert.match(text(card()), /Usage: from its status line, while a session is open/);
+    assert.match(text(card()), /Usage: waiting for its status line\. Claude Code runs it only in a terminal; sessions in the Claude desktop app don’t send it/);
+    assert.equal(text(chip('claude')), 'Claude Code', 'no number until one arrives');
+    // A Claude Code session in a terminal updates its status line: opening the card again shows it.
+    press(button('agentClose'));
+    press(chip('claude'));
+    // The chips' own request (sent when a card opens, one at a time) brings the numbers.
+    const again = ctx.posts.filter(post => post.type === 'map/agents' && !post.claudeUsage && !post.connect).at(-1);
+    assert.ok(again && again.req !== own.req, 'a card asks again');
+    const usage = { from: 'statusline', asOf: Date.now(), windows: [{ label: '5-hour', used: 23, resetsAt: Date.now() + 3600_000 }, { label: 'weekly', used: 61, resetsAt: Date.now() + 3 * 86400_000 }] };
+    ctx.view.receive({ type: 'map/agents', req: again.req, providers: [], editable: true, agents: [{ ...claude, relay: true, usage }, grok] });
+    await sleep(5);
+    assert.match(text(card()), /Usage: from its status line, while a session is open in a terminal/);
     assert.match(text(card()), /23% of its 5-hour limit used.*61% of its weekly limit used/);
     assert.equal(text(chip('claude')), 'Claude Code61%', 'the chip shows the fuller limit');
     press(button('agentUsageStop'));
