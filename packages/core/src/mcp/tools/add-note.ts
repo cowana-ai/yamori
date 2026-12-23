@@ -1,5 +1,6 @@
 import * as z from 'zod/v4';
 import { YamoriError } from '../../errors.ts';
+import { mapRoot } from '../../project/worktrees.ts';
 import { available, dbPath, openStageDb } from '../../stages/db.ts';
 import { defineTool, STAGE, WORKFLOW } from '../tool.ts';
 
@@ -21,7 +22,7 @@ export const addNote = defineTool({
     // Agents may call it in a loop: 30 notes an hour per project, across every server.
     if (available()) {
       try {
-        const db = openStageDb(dbPath(root), { source: 'mcp' });
+        const db = openStageDb(dbPath(mapRoot(root)), { source: 'mcp' });
         const since = new Date(now().getTime() - 3600_000).toISOString();
         const recent =
           Number(

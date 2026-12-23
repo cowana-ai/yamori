@@ -53,7 +53,7 @@ test('explain.get serves cached pseudocode only: missing, current, outdated, a b
   const ctx = await mapped({ map: false });
   const yamori = await openYamori({ root: ctx.root, home: ctx.home, providers: stubs() });
   try {
-    assert.deepEqual(await yamori.explain.get('agent/actor.py'), { file: 'agent/actor.py', status: 'missing', language: 'python', blocks: [], more: 0 });
+    assert.deepEqual(await yamori.explain.get('agent/actor.py'), { file: 'agent/actor.py', status: 'missing', explained: 0, language: 'python', blocks: [], more: 0 });
     const text = fs.readFileSync(path.join(ctx.root, 'agent/actor.py'), 'utf8');
     const store = await graphModule.storeDirFor(path.join(ctx.home, 'cache'), ctx.root);
     await graphModule.updateStoreFile(store, 'explanations', all => ({ ...all, 'agent/actor.py': { logic: { title: 'Actor', summary: 'Acts.', hash: engine.hash(text), sections: [

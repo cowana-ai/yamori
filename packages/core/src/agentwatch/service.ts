@@ -5,12 +5,14 @@
 // writes only .yamori/yamori.db.
 
 import { execFile } from 'node:child_process';
+import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import type { WatcherFactory } from '../host/types.ts';
 import { fsWatcher } from '../host/watcher.ts';
 import { isTransportPrompt } from '../project/transport.ts';
+import { gitFolders } from '../project/worktrees.ts';
 import { worktreeRoots } from '../stages/branch.ts';
 import type { Database } from '../stages/sqlite.ts';
 import { type Git, resultsOf } from './detect/results.ts';
@@ -250,8 +252,8 @@ export class AgentWatch {
     this.store = this.options.store ?? new AgentStore(this.root);
     const roots = await (this.options.worktrees ?? worktreeRoots)(this.root);
     if (this.stopped) return;
-    const home = this.options.home ?? os.homedir();
-    this.redaction = { paths: [...roots.map((root): [string, string] => [root, '.']), [home, '~']] };
+    this.worktreesAt = this.worktreeStamp();
+    this.useRoots(roots);
     this.locator = new LogLocator({
       roots,
       ...(this.options.agents ? { agents: this.options.agents } : {}),
@@ -274,6 +276,32 @@ export class AgentWatch {
       for (const session of this.store.sessions()) this.scheduleDetect(session.id, true);
       this.store.setMeta('detectors', DETECTORS);
     }
+  }
+
+  private useRoots(roots: string[]): void {
+    const home = this.options.home ?? os.homedir();
+    this.redaction = { paths: [...roots.map((root): [string, string] => [root, '.']), [home, '~']] };
+    delete this.rootsCache;
+  }
+
+  // git keeps one entry per linked worktree in this folder: its time moves when one is added
+  // or removed, so git itself is asked only then.
+  private worktreeStamp(): number {
+    const common = gitFolders(this.root)?.common;
+    return (common && fs.statSync(path.join(common, 'worktrees'), { throwIfNoEntry: false })?.mtimeMs) || 0;
+  }
+
+  // A worktree made while watching (an agent given its own): its sessions count from now
+  // on. A removed one stays known, so its sessions' files still read as this repo's.
+  private async followWorktrees(): Promise<void> {
+    const stamp = this.worktreeStamp();
+    if (stamp === this.worktreesAt) return;
+    this.worktreesAt = stamp;
+    const known = this.rootsOf();
+    const roots = [...new Set([...known, ...(await (this.options.worktrees ?? worktreeRoots)(this.root))])];
+    if (roots.length === known.length) return;
+    this.useRoots(roots);
+    this.locator?.setRoots(roots);
   }
 
   stop(): void {
@@ -460,6 +488,7 @@ export class AgentWatch {
         }
       }
       if (this.backfilled) {
+        await this.followWorktrees();
         const since = this.now() - DONE_MS;
         const fresh = [
           ...(this.wants('claude') ? await this.locator.claudeLogs() : []),
@@ -548,6 +577,7 @@ export class AgentWatch {
   }
 
   private rootsCache?: string[];
+  private worktreesAt = 0;
   private rootsOf(): string[] {
     this.rootsCache ??= (this.redaction.paths ?? []).filter(([, to]) => to === '.').map(([from]) => from);
     return this.rootsCache;

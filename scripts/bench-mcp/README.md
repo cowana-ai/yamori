@@ -44,6 +44,14 @@ their own; each script's header lists its flags.
 `meta.json`, `premap.json` and `RESULTS.md`. Transcripts stay in `raw/`, which is not
 committed because they quote the projects' code.
 
+## Tried and removed: help for agents in parallel worktrees
+
+Two MCP tools (`task_brief`, `review_worktree`) and a hook that told an agent what other worktrees
+change were built and measured in December 2026: five small made-up tasks, Claude Code as manager
+and worker, two rounds of one run each way. All 20 runs were right with and without them, cost
+went from 3% lower to 8% higher, and the work merged with the other worktrees as often. They were
+taken out again. The runner and its fixtures are in git's history (`a90aced`).
+
 ## Without an agent
 
 - `perf.mjs`: start-up, memory, `find` latency (cold, warm, after an edit) and answer size of
@@ -58,4 +66,13 @@ committed because they quote the projects' code.
 - `compare.mjs <dir>[=label] …`: paired comparison of run.js result folders (a folder's
   `with` arm can be relabelled, e.g. to compare two servers): tokens, priced tokens, Claude
   cost, time and tool calls against `without`, per agent and project size.
+
+## Where the tokens went: `spend.mjs`
+
+`node scripts/bench-mcp/spend.mjs [--days 21] [--project <part of a folder's name>]` reads Claude
+Code's own session logs on this computer and prints numbers only: the share of spend that is
+re-reading the conversation so far, new text, output and helper agents; spend by how large the
+context was when a call was made; and by how many model calls a typed request took. Its last table
+is a model, not a measurement: what the same calls would have cost with less to re-read. Run it
+before and after a change to how sessions are kept short. Nothing is written or sent.
 

@@ -137,17 +137,17 @@ export function buildProgram(streams: Streams, done: (code: number) => void, arg
 
   program
     .command('changes')
-    .description('what changed in the stages since your last review')
-    .summary('What changed since your last review')
+    .description('what changed in the stages, newest first')
+    .summary('What changed in the stages, newest first')
     .option('--workflow <id>', 'a part (workflow) id')
-    .option('--all', 'every change, not only since the review')
+    .option('--all', 'every change on record')
     .option('--limit <n>', 'at most this many (1-50, default 10)', positive)
     .action(action((io, global, options) => changesCommand(options as never, global, io)));
 
   // Help only: main.ts runs `yamori hook` and `yamori hook install` itself.
   const hook = program
     .command('hook')
-    .description("Yamori inside Claude Code's and Codex's own loop (what their hooks run; reads JSON on stdin)")
+    .description("Yamori inside your agent's own loop (what its hooks run; reads JSON on stdin)")
     .action(
       action(async () => {
         const { hookCommand } = await import('./hook.ts');
@@ -156,9 +156,9 @@ export function buildProgram(streams: Streams, done: (code: number) => void, arg
     );
   hook
     .command('install')
-    .description("add Yamori's grep and read hooks to Claude Code or Codex")
+    .description("add Yamori's grep and read hooks to Claude Code, Codex, Grok or Antigravity")
     .summary("Add Yamori's grep and read hooks")
-    .argument('<agent>', 'claude or codex')
+    .argument('<agent>', 'claude, codex, grok or antigravity')
     .option('--events <list>', 'grep, read, edit (default: all three)')
     .option('--print', 'show the entries, change nothing')
     .option('--remove', 'take Yamori’s hooks out')
@@ -198,7 +198,7 @@ export function buildProgram(streams: Streams, done: (code: number) => void, arg
     .description('where or how something works: the functions, their code, callers and callees')
     .summary('Find where or how something works')
     .argument('<query...>', 'a question or a name, such as "where is the loss computed" or get_lr')
-    .option('--also <query>', 'one more query in the same answer (up to two)')
+    .option('--also <query>', 'one more query in the same answer (up to four)')
     .option('--limit <n>', 'at most this many hits (1-10, default 5)', positive)
     .option('--brief', 'locations and signatures, no code')
     .action(
@@ -224,7 +224,7 @@ export function buildProgram(streams: Streams, done: (code: number) => void, arg
     .addOption(new Option('--theme <theme>', 'the page colors').choices(['dark', 'light', 'hc']))
     .option('--editor <command>', 'open code links with this editor command, such as code or cursor')
     .option('--open', 'open it in your browser too')
-    .option('--no-agents', "don't read this folder's Claude Code and Codex logs for the map")
+    .option('--no-agents', "don't read your agents' logs for this folder")
     .action(
       action((io, global, folder: string | undefined, options) => serveCommand(folder, options as never, global, io)),
     );
@@ -236,7 +236,7 @@ export function buildProgram(streams: Streams, done: (code: number) => void, arg
     )
     .summary('Open the map in your browser')
     .argument('[folder]', 'the project folder (default: --root, or the project you are in)')
-    .option('--no-agents', "don't read this folder's Claude Code and Codex logs for the map (when it starts here)")
+    .option('--no-agents', "don't read your agents' logs for this folder (when it starts here)")
     .action(
       action((io, global, folder: string | undefined, options) =>
         openCommand(folder, global, io, options as { agents?: boolean }),
@@ -270,7 +270,7 @@ export function buildProgram(streams: Streams, done: (code: number) => void, arg
     .option('--print', 'show the command or config; change nothing')
     .addOption(new Option('--scope <scope>', 'Claude Code: for you, or for this project').choices(['user', 'project']))
     .option('--remove', 'unregister it instead')
-    .option('--no-hooks', 'Claude Code and Codex: register the server only, without the grep and read hooks')
+    .option('--no-hooks', 'register the server only, without the grep and read hooks')
     .action(action((io, _global, agent: string, options) => installCommand(agent, options as never, io)));
 
   const config = program.command('config').description('read or change your settings in ~/.yamori/config.json');

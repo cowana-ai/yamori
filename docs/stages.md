@@ -95,6 +95,39 @@ Yamori keeps what your agents' logs on this computer already say (Claude Code, C
 - **Older sessions.** The live view reads the last 7 days (`yamori.agentWatch.backfillDays`). With `yamori.agentWatch.indexHistory` (on by default), every older session of the repo is read too, in the background, a slice at a time; a live session still shows within a moment. Agent settings shows one line while it reads (`Reading past agent sessions · 67 of 223`). Cursor's sessions are not read yet. In the browser map, `YAMORI_AGENT_INDEX_HISTORY=0` turns it off.
 - **For agents.** The `past_sessions` MCP tool answers the same from the stored sessions, read-only (see [MCP](mcp.md)).
 
+### Worktrees: agents working at once
+
+When two or more git worktrees of the repo have work in them (changes, and a commit, an edit or an agent session in the last 7 days), the map shows them together. With one, nothing changes. Each worktree is a version of the project that is coming, and the map can show the project **as it will be** with any one of them.
+
+- **On the timeline:** each worktree is a stream. It leaves the line of changes at the commit it was cut from and runs in its own lane until now, with its agent's sessions on it. The 4 most recent are shown.
+- **Its agent's plan on the stream:** when the agent keeps a task list, a dot sits where each step was done, a ring at now is the step it is on, and small hollow dots past now are steps still left (three at most; the card has them all).
+- **On the boxes:** a pill names the worktree that changes a part, stage or step. An amber border and "Overlap · 2 worktrees" mean the same file is changed in both; "Won't merge · 2 worktrees" means git cannot combine their changes there.
+- **Whether they fit together:** two streams whose work git cannot merge are tied by a dashed amber line on the timeline.
+- **Pick one** (its name on the timeline, its pill on a box, the "Worktrees" pill in the top bar, or search) and the map shows the project as it will be with that work:
+  - the line above the map says so ("as it will be with …"), with **Back to now** beside it;
+  - the parts, stages and steps it changes stand out, with how many steps change and how many are new, and the rest step back;
+  - a step it changes says what it will do, in place of what it does now;
+  - a place its plan names and it has not touched yet has a dashed border and says **planned**;
+  - the other worktrees' streams step back on the timeline.
+- **The card beside the map** opens on **Thread**: the work as a conversation, oldest first and newest in view. What someone wrote is a bubble (yours on the right): what the agent was asked, what it said, and the mail agents sent each other through Orca, with whether it is a question, a task or a hand-off. What happened is a line between them: "changed Shop › Work out the price", "ran the tests: they failed", "finished: Add the student rate". The last line says who is at it now ("Claude Code is working"). New messages come in as the agents work, and the thread stays at the newest unless you scrolled up. With all of them together, it is one thread for every worktree, each message with its worktree's name, under the collisions.
+- **Changes**, one worktree's other side of the card, is short: **Plan** (how many steps are done, as a bar, and the step it is on), **Changes** (for each step: where it is, what it did, and what it does with this work), and under them only what is worth a line: its last test run, and where its work no longer merges.
+
+- **All of them together** (in the "Worktrees" pill's list, or click an Overlap pill) shows the project with every worktree's work at once. Its card lists who is at work, each agent's state and how far its plan is (and, when the branch it left has moved on, whether its work still merges there). Where two agents change the same step, a card shows that collision: what the step does today, what each agent makes it do, side by side, and whether git can combine the two. Two whose changes git cannot combine get such a card even when no one step is known to be both's. When nothing collides, one line says so. Under that is the thread for all of them. One worktree's own card says the same of its overlaps, under **Overlap** and **Merging**.
+
+- **With Orca:** when a worktree is one that Orca manages and Orca is running, its agent's state comes from Orca as it is now ("Claude Code · working · in Orca", or "waiting for an answer").
+
+Nothing on this view sends anything to an agent or changes a file.
+
+Who changes what, the tests and the overlaps come from git, the map and the agent logs, with no AI. The pair of sentences for each changed step is written by your AI CLI's quick model from the code of that step before and after: only in a trusted folder, once for each set of changes, and kept in `~/.yamori/worktree-words`, outside the repo. A sentence that names a function or a file is dropped. Without a CLI, or in a folder that is not trusted, each step is listed with the words the map already has for it.
+
+Whether work merges is git's own answer (`git merge-tree`, git 2.38 or newer), asked for each two worktrees that change a file in common and for each against the branch it left. Work that is not committed counts. Nothing is written to the repository for it: git's scratch objects go to a temp folder that is removed, and no branch, index or file is touched. With an older git, nothing is said about merging. Two changes that merge can still disagree in what they do; the card shows both so you can tell.
+
+Orca's states are read with its own `orca` command (`orca status`, then `orca worktree ps`), only while Orca is running and a few seconds apart at most; Yamori never starts Orca, reads no terminal and changes nothing there. Set `YAMORI_ORCA_PATH` to another path for the command, or to nothing to never look.
+
+The thread is read from what is on record, with no AI: the agent's log (what it was asked, what it said, its edits and its test runs), its task list and Orca's mail (`orca orchestration inbox`, read only while Orca runs). An edit is named by its place on the map. What a session was asked in its own prompt shows as yours, even when another agent typed it there. The newest 80 messages are shown.
+
+The task list is the agent's own, read from its log with no AI: Claude Code's todo list or tasks, Codex's plan updates, Grok's todos and Antigravity's `task.md`. Done, in progress and left are what the agent itself said, and a step's dot is at the time its log said it was done. An agent that keeps no list has no dots. The plan an agent wrote in its plan mode is turned into the files it names by the quick model, once per plan, as on the [Plan canvas](project-guide.md); without it, nothing is marked planned. A file's changes count from where the worktree's branch was cut, work not committed yet included.
+
 ### AI calls and models
 
 Yamori finds every place the code asks an AI model and every machine-learning model it builds or loads, from the code and config, with no AI. There's no button for it: it comes up as you search.
@@ -237,7 +270,7 @@ Choose **Request a change** on the step or on an individual check. **Save for ag
 
 ## Chat, plan and change things in the terminal
 
-Opening Yamori's project panel starts one agent session for the project in the VS Code terminal by itself, in the background (`yamori.chatAutoStart`); it uses no AI until you write to it. **Chat** (top of the Your System tab), **Show chat** (in Your System and in Plan), or **Yamori: Chat with Your Agent in the Terminal** brings it up: Claude Code or Codex, whichever Yamori uses. It stays open while you work; with Claude Code the same conversation resumes after VS Code restarts. You can enlarge a diagram and chat beside it.
+Opening Yamori's project panel starts one agent session for the project in the VS Code terminal by itself, in the background (`yamori.chatAutoStart`); it uses no AI until you write to it. **Chat** (top of the Your System tab), **Show chat** (in Your System and in Plan), or **Yamori: Chat with Your Agent in the Terminal** brings it up: the agent Yamori uses. It stays open while you work; with Claude Code the same conversation resumes after VS Code restarts. You can enlarge a diagram and chat beside it.
 
 The session is connected to Yamori and knows what you are looking at: the file, line and selected text in the editor, the file open in Read, the Yamori tab, and the part, step or file you selected in Your System (MCP `get_view`). So "why does this retry?" works without naming the file. It reads the map and your notes (`list_stages`, `get_stage`), writes plans onto Yamori's **Plan** canvas (`save_plan`), and can bring a part, step, file or plan into view in Yamori (`show_in_yamori`). **Ask in terminal…** on a step or file opens the session with that step or file already on the prompt.
 
@@ -329,7 +362,7 @@ Before any of that, Yamori fixes what it can by itself, each time the map opens 
 
 **Opening the map again reads what it kept.** What the map works out from each file's text (its code facts, file reads and writes, decisions, calls and flows) is kept on disk by the text's hash, in the map's folder for the project (outside the project). A map opened again, or a branch switched back, reads those instead of parsing the files. They're kept in a folder for the version of the code that wrote them, so a newer Yamori never reads an older one's. Files no text has used in two weeks, and older versions' folders, are removed. **A first read uses several cores**: the browser map and `yamori` parse many files at once on up to four threads (the VS Code extension parses on its own thread). **Every code file up to 10,000** is read, so a large codebase's wiring, AI calls and logic are complete; docs and data files fill what's left of 500 files, as before. On a project of about 500 code files, opening the map again takes about 0.5 s to rebuild its wiring instead of about 1.9 s.
 
-With `yamori hook install` (or **Connect agents**), Claude Code's and Codex's edits reach the map as they happen, through the same steps, even with VS Code closed. A background worker does it, so the agent waits for nothing and gets no extra tokens.
+With `yamori hook install` (or **Connect agents**), your agents' edits reach the map as they happen (every agent but Cursor), through the same steps, even with VS Code closed. A background worker does it, so the agent waits for nothing and gets no extra tokens.
 
 **Compare a branch** lists what the branch changed that is not on the map. Docs, tests and config are never on the map, so they are counted in one line instead of being listed.
 

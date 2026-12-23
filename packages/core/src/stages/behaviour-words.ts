@@ -31,7 +31,7 @@ const count = (text: string) => text.split(/\s+/).filter(Boolean).length;
 // its extension, a path of folders, a name starting with an underscore.
 const CODE = /`|\w_\w|(^|[\s(])_\w|\b[a-z]+[A-Z]\w*|\w\(|\w\/\w+\/\w/;
 const FILE = /\b[\w-]+\.(py|ts|tsx|js|jsx|mjs|cjs|md|json|ya?ml|toml|txt|sh|go|rs|java|rb|php|cs|kt|swift)\b/i;
-const codey = (text: string) => CODE.test(text) || FILE.test(text);
+export const codey = (text: string) => CODE.test(text) || FILE.test(text);
 // A report, not a message: "BEHAVIOUR CHANGE:", a markdown header or a list.
 const REPORT = /(^|\n)\s*([A-Z][A-Z ]{3,}:|#{1,6}\s|[-*•]\s|\d+[.)]\s)/;
 
@@ -52,14 +52,18 @@ export function acceptWords(value: unknown): BehaviourWords {
 }
 
 const listed = (items: string[]) => (items.length <= 1 ? (items[0] ?? '') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`);
-function changeLines(change: BehaviourChange, index: number): string {
+export function changeLines(change: BehaviourChange, index: number): string {
   const home = change.parts.find((part) => part.id === change.part)?.name;
   const stage = change.stages.find((one) => one.part === change.part && one.stage === change.stage)?.name;
   const what = change.words ? `"${change.words}"` : 'a helper with no description';
-  const lines = [
-    `Change ${index + 1}: ${what}${home ? `, in ${home}${stage ? ` › ${stage}` : ''}` : ''}${change.added ? ' (new)' : ''}.`,
-    `- ${change.affects} functions run it, in ${listed(change.parts.map((part) => part.name))}${change.stages.length ? `; stages: ${listed(change.stages.slice(0, WORDS_LIMITS.stages).map((one) => one.name))}` : ''}.`,
-  ];
+  const lines = [`Change ${index + 1}: ${what}${home ? `, in ${home}${stage ? ` › ${stage}` : ''}` : ''}${change.added ? ' (new)' : ''}.`];
+  // Nothing on the map runs it yet (it is new, or nothing calls it): nothing to say of who does.
+  if (change.affects || change.parts.length > 1)
+    lines.push(
+      `- ${change.affects} functions run it, in ${listed(change.parts.map((part) => part.name))}${change.stages.length ? `; stages: ${listed(change.stages.slice(0, WORDS_LIMITS.stages).map((one) => one.name))}` : ''}.`,
+    );
+  // With no description, its name says something of what it is for.
+  if (!change.words) lines.push(`- Its name in the code, as a hint only (never write it): ${change.symbol}`);
   for (const ai of change.ai.slice(0, WORDS_LIMITS.ai))
     lines.push(`- ${ai.how === 'makes' ? 'It asks an AI model itself' : 'It feeds what this AI call is sent'}: "${ai.words || 'an AI call'}"${ai.models.length ? ` (${ai.models.join(', ')})` : ''}.`);
   for (const one of change.decisions.slice(0, WORDS_LIMITS.decisions))
@@ -119,8 +123,8 @@ export class WordsStore {
   }
 }
 
-const parse = (raw: string) => JSON.parse(String(raw).trim().replace(/^`{3}(?:json)?\s*|\s*`{3}$/g, ''));
-async function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
+export const parse = (raw: string) => JSON.parse(String(raw).trim().replace(/^`{3}(?:json)?\s*|\s*`{3}$/g, ''));
+export async function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<never>((_, reject) => {
     timer = setTimeout(() => reject(new Error('the model took too long')), ms);

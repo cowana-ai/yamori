@@ -53,8 +53,8 @@ const until = async (check, what, ms = 30_000) => {
   assert.ok(check(), what);
 };
 // What a host posted, with what differs by nature taken out: the folder's path (also as the
-// agent's log folder name) and the times.
-const VOLATILE = new Set(['at', 'ts', 'now', 'lastSync', 'generatedAt', 'updatedAt', 'took', 'elapsed']);
+// agent's log folder name) and the times (a worktree list's tag is a hash with them in it).
+const VOLATILE = new Set(['tag', 'at', 'ts', 'now', 'lastSync', 'generatedAt', 'updatedAt', 'took', 'elapsed', 'lastAt']);
 const logDir = (root) => path.resolve(root).replace(/[^A-Za-z0-9]/g, '-');
 function normal(value, root) {
   if (typeof value === 'string') return value.split(root).join('<root>').split(logDir(root)).join('<root>');
@@ -83,6 +83,13 @@ async function project(proto, root, home, moved) {
   git('init', '-q', '-b', 'main');
   git('add', '-A');
   git('commit', '-q', '-m', 'Add the refund planner');
+  // Two worktrees that both change the refund planner, not committed (the fixed commit date
+  // would make a commit's worktree a quiet one some day).
+  for (const name of ['cheaper', 'students']) {
+    const tree = path.join(root, '..', name);
+    git('worktree', 'add', '-q', '-b', `feat/${name}`, tree);
+    await fs.appendFile(path.join(tree, 'agent', 'planner.py'), `\n\ndef ${name}(goal):\n    return goal\n`);
+  }
   const lines = (await fs.readFile(LOG, 'utf8')).trim().split('\n');
   const log = lines
     .map((line) => {
@@ -127,6 +134,19 @@ const REQUESTS = [
   { message: { type: 'map/sessionIndex', req: 105 }, answers: ['map/sessionIndex'] },
   { message: { type: 'map/pastSessions', req: 106, part: 'none' }, answers: ['map/pastSessions'] },
   { message: { type: 'map/commitSession', req: 107, sha: 'f'.repeat(40) }, answers: ['map/commitSession'] },
+  // The two worktrees: the list, one's facts, what it changes in behaviour, and its words (no CLI
+  // here to write them).
+  // The same for one that is not there.
+  { message: { type: 'map/worktrees', req: 108 }, answers: ['map/worktrees'] },
+  { message: { type: 'map/worktreeReview', req: 109, name: 'students' }, answers: ['map/worktreeReview'] },
+  { message: { type: 'map/worktreeChanges', req: 110, name: 'students' }, answers: ['map/worktreeChanges'] },
+  { message: { type: 'map/worktreeWords', req: 111, name: 'students' }, answers: ['map/worktreeWords'] },
+  { message: { type: 'map/worktreeChanges', req: 112, name: 'nobody' }, answers: ['map/worktreeChanges'] },
+  // Its thread of messages, and all of them in one.
+  { message: { type: 'map/worktreeThread', req: 115, name: 'students' }, answers: ['map/worktreeThread'] },
+  { message: { type: 'map/worktreeThread', req: 116, name: '*' }, answers: ['map/worktreeThread'] },
+  // The plan its agent wrote, handed over by the page: no CLI here to list its steps.
+  { message: { type: 'map/worktreePlan', req: 113, name: 'students', text: '# Student price\n1. Change src/price.ts' }, answers: ['map/worktreePlan'] },
 ];
 // Until a host has posted nothing new for a moment (what it posts by itself has arrived).
 async function quiet(host, ms = 500) {
@@ -176,6 +196,8 @@ test('VS Code and the browser map answer the same requests with the same message
     YAMORI_CLAUDE_PATH: path.join(nowhere, 'claude'),
     YAMORI_CODEX_PATH: path.join(nowhere, 'codex'),
     YAMORI_CURSOR_PATH: path.join(nowhere, 'cursor-agent'),
+    // No Orca to ask either, whatever runs on this machine.
+    YAMORI_ORCA_PATH: path.join(nowhere, 'orca'),
   };
   Object.assign(process.env, env);
   // The local agent off in both (VS Code's setting below; the browser map reads Yamori's config).
@@ -245,6 +267,10 @@ test('VS Code and the browser map answer the same requests with the same message
       process.env.YAMORI_PARITY_DUMP,
       JSON.stringify({ vscode: normal(replies.vscode, roots.vscode), browser: normal(replies.browser, roots.browser) }, null, 1),
     );
+  // The fixture did its work: both worktrees change the planner.
+  const { worktrees, overlaps } = replies.vscode.flatMap((reply) => reply.posted).findLast((posted) => posted.type === 'map/worktrees');
+  assert.deepEqual(worktrees.map((item) => item.name), ['cheaper', 'students']);
+  assert.deepEqual(overlaps.map((one) => one.file), ['agent/planner.py']);
   const without = (list, only) => list.map(([request, posted]) => [request, posted.filter((type) => !only.has(type))]);
   assert.deepEqual(without(types('vscode'), ONLY_VSCODE), without(types('browser'), ONLY_BROWSER), 'the same kinds of messages');
   // Each kind's last message, the same once paths and times are out.

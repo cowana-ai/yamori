@@ -22,7 +22,7 @@ Register it with `yamori mcp install claude|codex|cursor` (`--print` shows the c
 | `editor` | The lean tools, plus `get_view`, `show_in_yamori`, `get_plan`, `save_plan`, `done`, `describe_step`, `get_pseudocode`, `read_source`, `save_pseudocode`, `pseudocode_guide` | The extension's terminal chat and **Connect agents** |
 | `all` | Every tool the server has, under its older names too | Comparisons in the benchmark |
 
-The lean `tools/list` is 1025 tokens (budget 1050); the server's instructions are 95 tokens (budget 100):
+The lean `tools/list` is 1013 tokens (budget 1050); the server's instructions are 95 tokens (budget 100):
 
 > For "where is X" or "how does Y work", call find {"query": "..."} first, not grep or file reads: matching functions with file:lines, current code, callers and callees; cite those lines. list_stages and get_stage map the parts; founder notes there are constraints for edits. Plans from your plan mode show on Yamori's map by themselves; no tool call.
 
@@ -88,7 +88,7 @@ Answer fields: `workflow`, `id`, `name`, `gist`, `in`, `out`, `notes`, `notesAre
 
 ### `what_changed`
 
-Stage changes since the founder's last review (or all), newest first.
+Stage changes, newest first.
 
 *read-only, no model call* · answer budget: normal 500, most 2000 tokens
 

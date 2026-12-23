@@ -1062,6 +1062,11 @@ function createAgentView({ h, s, el, world, nodes, partName, send, still, frames
     rows: items => rows(items),
     // A badge's item, with its evidence open.
     select,
+    // An agent's gecko in its colours (the agents' chips and cards, bins-agents.js).
+    icon: agentIcon,
+    // The agents with a session on the map, and those working now (their log is still growing).
+    agentsSeen: () => [...new Set((data?.sessions || []).map(session => session.agent))],
+    liveAgents: () => [...new Set((data?.sessions || []).filter(session => session.state === 'live').map(session => session.agent))],
     // Whose logs Yamori read (the panel says so under its heading): the agents of the sessions shown.
     readFrom: () => Object.entries(NAMES).filter(([agent]) => [...(data?.sessions || []), ...(data?.problems || [])].some(item => item.agent === agent)).map(([, name]) => name),
     // Where a Send went (or why it did not), from the host: the item is then one line.

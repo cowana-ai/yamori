@@ -86,7 +86,7 @@ test('B1: the page script defines the bins view (stagesClient), and the map page
   const { stagesClient, stagesHTML } = require('../src/views/stages');
   assert.equal(new Function(stagesClient() + '\nreturn typeof createBinsView;')(), 'function');
   // Its parts in their own files, defined beside it.
-  assert.deepEqual(new Function(stagesClient() + '\nreturn [typeof createBinsAi, typeof createBinsProcess, typeof createBinsSearch, typeof createBinsAsks];')(), ['function', 'function', 'function', 'function']);
+  assert.deepEqual(new Function(stagesClient() + '\nreturn [typeof createBinsAi, typeof createBinsProcess, typeof createBinsSearch, typeof createBinsAsks, typeof createBinsWorktrees];')(), ['function', 'function', 'function', 'function', 'function']);
   assert.match(stagesHTML(), /\.st-bins \{/);
 });
 
@@ -94,7 +94,7 @@ test('the map\'s parts in their own files use only what they are given and the p
   // Each factory is put into the page as its source: a name it would take from its module
   // (not given, not a page script name) would be undefined there.
   const { stagesClient } = require('../src/views/stages');
-  for (const name of ['createBinsAi', 'createBinsProcess', 'createBinsSearch', 'createBinsAsks']) {
+  for (const name of ['createBinsAi', 'createBinsProcess', 'createBinsSearch', 'createBinsAsks', 'createBinsWorktrees']) {
     const source = new Function(stagesClient() + '\nreturn ' + name + '.toString();')();
     assert.match(source, new RegExp('^function ' + name + '\\('), name);
     assert.doesNotMatch(source, /\brequire\(/, name + ' requires nothing');
@@ -175,7 +175,8 @@ test('Agent settings shows readiness and saves the pseudocode preferences; no lo
     const button = action => shell.querySelectorAll('button').find(node => node.dataset.bins === action);
     const click = action => shell.dispatch('click', { target: button(action) });
     assert.equal(panel.hidden, true);
-    assert.ok(!ctx.posts.some(post => post.type === 'map/agents'));
+    // The bottom bar's agent chips ask once on their own; Settings asks for itself when it opens.
+    assert.equal(ctx.posts.filter(post => post.type === 'map/agents').length, 1);
     click('agentsToggle');
     assert.equal(panel.hidden, false);
     const request = ctx.posts.at(-1);
@@ -3784,5 +3785,268 @@ test('Yamori’s gecko at an AI CLI wording job (map/activity from core cheapAsk
     assert.match(text(ctx.root.querySelector('.bn-agent-strip')), /Job 0 › Stage 1 · How it works, in plain words · working/);
     ctx.view.receive({ type: 'map/activity', req: 0, activity: { kind: 'wording', state: 'done', word: 'Done', where: 'Job 0 › Stage 1', target: 'How it works, in plain words', attempt: 1, steps: [], places: [{ part: 'j0', stage: 'j0s1', position: -1, symbol: '' }] } });
     assert.match(text(ctx.root.querySelector('.bn-agent-strip')), /· done/);
+  } finally { ctx.done(); }
+});
+
+// --- Worktrees: agents in two or more checkouts at once (views/bins-worktrees.js) ---
+const worktree = (name, over = {}) => ({ name, branch: 'feat/' + name, base: 'main', commits: 1, files: [], changed: 1, uncommitted: 0, stages: [], sessions: [], lastAt: Date.now() - 120_000, ...over });
+const twoWorktrees = (over = {}) => ({ type: 'map/worktrees', tag: 't1', total: 5, base: 'main', worktrees: [
+  worktree('cheaper', { files: ['j0.py'], stages: [{ part: 'j0', stage: 'j0s0' }] }),
+  worktree('students', { files: ['j0.py', 'j1.py'], changed: 2, stages: [{ part: 'j0', stage: 'j0s0' }, { part: 'j1', stage: 'j1s1' }], asked: 'Student price' }),
+], overlaps: [{ file: 'j0.py', worktrees: ['cheaper', 'students'], stages: [{ part: 'j0', stage: 'j0s0' }] }], ...over });
+const lastPost = (ctx, type) => ctx.posts.filter(post => post.type === type).at(-1);
+const press = (ctx, action, match = () => true) => {
+  const shell = ctx.root.querySelector('.st-bins'), target = shell.querySelectorAll('button').find(node => node.dataset.bins === action && match(node));
+  assert.ok(target, action + ' is there');
+  shell.dispatch('click', { target });
+  return target;
+};
+async function worktreeMap(message = twoWorktrees()) {
+  const ctx = await binsMap(3);
+  ctx.view.receive({ ...message, req: lastPost(ctx, 'map/worktrees').req });
+  await sleep(10);
+  return { ...ctx, bin: key => ctx.bins().find(node => node.dataset.bin === key) };
+}
+
+test('worktrees: one is just the project (nothing shown); two get a pill, marks on the parts they change and a legend', async () => {
+  const one = await worktreeMap(twoWorktrees({ worktrees: twoWorktrees().worktrees.slice(0, 1), overlaps: [] }));
+  try {
+    assert.equal(one.root.querySelector('.bn-wt-pill').hidden, true);
+    assert.equal(one.root.querySelectorAll('.bn-wt-badge').length, 0);
+    assert.doesNotMatch(text(one.root.querySelector('.bn-canvas-key')), /worktree/);
+  } finally { one.done(); }
+  const ctx = await worktreeMap();
+  try {
+    assert.equal(text(ctx.root.querySelector('.bn-wt-pill')), 'Worktrees 2 · 1 overlap');
+    assert.match(text(ctx.bin('job:j0')), /Overlap · 2 worktrees/);
+    assert.ok(ctx.bin('job:j0').className.includes('bn-wt-overlap'));
+    assert.match(ctx.bin('job:j0').attributes['aria-label'], /changed in 2 worktrees at once: cheaper, students/);
+    assert.match(text(ctx.bin('job:j1')), /students/);
+    assert.ok(!ctx.bin('job:j1').className.includes('bn-wt-overlap'));
+    assert.equal(ctx.bin('job:j2').querySelectorAll('.bn-wt-badge').length, 0);
+    assert.match(text(ctx.root.querySelector('.bn-canvas-key')), /Changed in a worktree.*Overlap/);
+    assert.match(text(ctx.root.querySelector('.bn-status-idx')), /^2 worktrees$/);
+    ctx.view.receive({ type: 'map/sessionIndex', req: 0, enabled: true, done: 7, total: 7 });
+    await sleep(5);
+    assert.match(text(ctx.root.querySelector('.bn-status-idx')), /^2 worktrees · 7 past sessions$/);
+  } finally { ctx.done(); }
+});
+
+const place = { part: 'j0', stage: 'j0s0', label: 'Job 0 › Stage 0' };
+const reviewed = (over = {}) => ({ type: 'map/worktreeReview', name: 'students', branch: 'feat/students', base: 'main', commits: 1, uncommitted: 2, lastAt: Date.now() - 60_000,
+  changed: [{ file: 'j0.py', name: 'price', line: 4, state: 'changed', what: 'Works out the price', place }, { file: 'j1.py', name: 'is_student', line: 1, state: 'new' }], files: [],
+  overlaps: [{ file: 'j0.py', places: [place], with: [{ name: 'cheaper', branch: 'feat/cheaper' }] }],
+  sessions: [{ id: 'c1', agent: 'claude', agentName: 'Claude Code', last: Date.now() - 60_000, asked: 'Student price', tests: { cmd: 'npm test', exit: 1, editedAfter: true }, untested: false, failed: [], problems: ['Claude Code ran “npm test” and it failed (exit 1); no later run passed.', 'It left a TODO.'] }], ...over });
+// What the map reads of its changes (core stages/worktree-changes.ts): a changed step, a new function, a tidied one.
+const changes = (over = {}) => ({ type: 'map/worktreeChanges', status: 'read', name: 'students', asked: 3, writes: 'asked', changes: [
+  { key: 'j0.py#price', file: 'j0.py', symbol: 'price', line: 4, part: 'j0', stage: 'j0s0', partName: 'Job 0', stageName: 'Stage 0', step: true, words: 'Works out the price', affects: 3, ai: [{ id: 'a1', how: 'feeds', words: 'Writes the receipt', models: ['fast'] }] },
+  { key: 'j1.py#is_student', file: 'j1.py', symbol: 'is_student', line: 1, added: true, affects: 0, ai: [] },
+  { key: 'j0.py#tidy_up', file: 'j0.py', symbol: 'tidy_up', line: 9, part: 'j0', stage: 'j0s0', partName: 'Job 0', stageName: 'Stage 0', affects: 1, ai: [] },
+], ...over });
+const WORDS = { 'j0.py#price': { was: 'A year gets 10% off', now: 'Students get 15% off; a year still gets 10%' }, 'j1.py#is_student': { now: 'Tells a student by their mail address' }, 'j0.py#tidy_up': { same: true } };
+
+test('worktrees: picking one shows the map as it will be with its work; the rest steps back; the same again is now', async () => {
+  const ctx = await worktreeMap();
+  try {
+    press(ctx, 'worktreeMenu');
+    const menu = ctx.root.querySelector('.bn-wt-menu');
+    assert.equal(menu.hidden, false);
+    assert.match(text(menu), /The project now2 worktrees with work in them.*As it will be with.*cheaper.*1 file changed.*students.*3 other worktrees with no work this week/);
+    assert.equal(lastPost(ctx, 'map/worktrees').tag, 't1', 'the page says what it has');
+    press(ctx, 'worktreeOnly', node => node.dataset.name === 'students');
+    assert.equal(menu.hidden, true);
+    assert.match(text(ctx.root.querySelector('.bn-wt-pill')), /students$/);
+    const bar = ctx.root.querySelector('.bn-wt-bar');
+    assert.equal(bar.hidden, false);
+    assert.match(text(bar), /· as it will be with studentsBack to now$/);
+    assert.deepEqual([lastPost(ctx, 'map/worktreeReview').name, lastPost(ctx, 'map/worktreeChanges').name], ['students', 'students']);
+    // Before the map has read its changes: the parts its files are in.
+    assert.match(ctx.bin('job:j0').className, /br-mark br-changed/);
+    assert.match(ctx.bin('job:j2').className, /br-dim/, 'it changes nothing there');
+    ctx.view.receive({ ...changes(), req: lastPost(ctx, 'map/worktreeChanges').req });
+    assert.equal(lastPost(ctx, 'map/worktreeWords').name, 'students', 'the words are asked for once the facts are there');
+    assert.match(text(ctx.bin('job:j0')), /2 steps changeAlso in cheaper/);
+    assert.match(ctx.bin('job:j0').attributes['aria-label'], /2 changes with students/);
+    assert.match(ctx.bin('job:j1').className, /br-dim/, 'its new function has no step there yet');
+    assert.match(text(ctx.root.querySelector('.bn-canvas-key')), /Changes with students.*Another worktree changes it too/);
+    // The other one from a box: the map changes to it.
+    press(ctx, 'worktreeOpen', node => node.dataset.name === 'cheaper');
+    assert.match(text(bar), /as it will be with cheaper/);
+    press(ctx, 'worktreeOnly', node => !node.dataset.name && node.className.includes('bn-wt-back'));
+    assert.equal(bar.hidden, true);
+    assert.equal(ctx.root.querySelector('.bn-wt-panel').hidden, true);
+    assert.doesNotMatch(ctx.bin('job:j2').className, /br-dim/);
+    assert.match(text(ctx.bin('job:j1')), /students/);
+  } finally { ctx.done(); }
+});
+
+test('worktrees: the Changes side is short: the plan as a bar, each change before and after, and what is worth a line', async () => {
+  const ctx = await worktreeMap(twoWorktrees({ merges: [{ worktrees: ['cheaper', 'students'], clean: false, files: ['j0.py'] }] }));
+  try {
+    press(ctx, 'worktreeOpen', node => node.dataset.name === 'students');
+    const panel = ctx.root.querySelector('.bn-wt-panel');
+    assert.equal(panel.hidden, false);
+    assert.match(text(panel), /As it will be withstudents.*ThreadChangesReading what was said and done…/, 'the thread first');
+    press(ctx, 'worktreeTab', node => node.dataset.tab === 'changes');
+    assert.match(text(panel), /ThreadChangesChangesReading what it changes…$/);
+    ctx.view.receive({ ...reviewed(), req: lastPost(ctx, 'map/worktreeReview').req });
+    ctx.view.receive({ ...changes(), req: lastPost(ctx, 'map/worktreeChanges').req });
+    // Until the words are there: the map's own words, or the step's name read as words.
+    assert.match(text(panel), /Changesputting it in plain words…Stage 0Works out the priceNewIs student/);
+    ctx.view.receive({ type: 'map/worktreeWords', status: 'written', name: 'students', words: WORDS, req: lastPost(ctx, 'map/worktreeWords').req });
+    assert.match(text(panel), /ThreadChangesChangesworded by AIStage 0A year gets 10% offStudents get 15% off; a year still gets 10%NewTells a student by their mail addressTests failed, and it edited after thatWon’t merge with cheaper$/, 'a step that was only tidied is not listed');
+    assert.equal(panel.querySelectorAll('.bn-wt-change').length, 2);
+    // Its own task list: how far, as a bar, and the step it is on.
+    const plan = { session: 'c1', agent: 'claude', at: Date.now(), steps: [['Read the price code', 'done'], ['Add the student rate', 'done'], ['Run the tests', 'now'], ['Tidy up', 'left']].map(([text_, status]) => ({ text: text_, status })) };
+    ctx.view.receive({ ...reviewed({ plan: { ...plan, text: '# Student price\n1. j0.py price\n2. j2.py' } }), req: lastPost(ctx, 'map/worktreeReview').req });
+    assert.match(text(panel), /ThreadChangesPlan2 of 4Run the testsChangesworded by AI/);
+    const bar = panel.querySelector('.bn-wt-progress');
+    assert.equal(bar.attributes['aria-label'], '2 of 4 steps done');
+    assert.deepEqual(bar.querySelectorAll('i').map(node => node.className), ['done', 'done', 'now', 'left']);
+    // The plan it wrote marks the map (a place it names and has not touched), not the card.
+    const asked = lastPost(ctx, 'map/worktreePlan');
+    assert.deepEqual([asked.name, asked.text.slice(0, 15)], ['students', '# Student price']);
+    ctx.view.receive({ type: 'map/worktreePlan', status: 'read', name: 'students', req: asked.req, unplaced: [], steps: [
+      { file: 'j0.py', title: 'Give students their price', part: 'j0', stage: 'j0s0', partName: 'Job 0', stageName: 'Stage 0', symbol: 'price' },
+      { file: 'j2.py', title: 'Say so on the receipt', part: 'j2', stage: 'j2s1', partName: 'Job 2', stageName: 'Stage 1' }] });
+    assert.match(ctx.bin('job:j2').className, /bn-wt-planned/);
+    assert.match(text(ctx.bin('job:j2')), /1 planned/);
+    assert.match(ctx.bin('job:j2').attributes['aria-label'], /planned in students, not started/);
+    assert.doesNotMatch(text(panel), /Planned|not in its plan|Overlap|Facts/);
+    const labels = panel.querySelectorAll('button').map(text);
+    assert.ok(!labels.some(label => /send|approve|reject|allow|ask me|orca/i.test(label)), 'nothing to send, approve or open elsewhere: ' + labels.join(', '));
+    assert.equal(panel.querySelectorAll('textarea').length, 0);
+    // No answer from the model, or a folder that is not trusted: the map's words stand, and it is never asked there.
+    ctx.view.receive({ ...changes(), req: lastPost(ctx, 'map/worktreeChanges').req });
+    ctx.view.receive({ type: 'map/worktreeWords', status: 'failed', name: 'students', req: lastPost(ctx, 'map/worktreeWords').req });
+    assert.match(text(panel), /Changes3Stage 0Works out the priceNewIs studentStage 0Tidy up/, 'without the words, a tidied step cannot be told apart');
+    const before = ctx.posts.filter(post => post.type === 'map/worktreeWords').length;
+    ctx.view.receive({ ...changes({ writes: 'untrusted' }), req: (ctx.view.receive({ ...twoWorktrees({ tag: 't2' }), req: lastPost(ctx, 'map/worktrees').req }), lastPost(ctx, 'map/worktreeChanges').req) });
+    assert.equal(ctx.posts.filter(post => post.type === 'map/worktreeWords').length, before, 'never asked there');
+    press(ctx, 'worktreeClose');
+    assert.equal(panel.hidden, true);
+  } finally { ctx.done(); }
+});
+
+test('worktrees: all of them together, whether git can merge them, and the step two of them change', async () => {
+  const merges = [{ worktrees: ['cheaper', 'students'], clean: false, files: ['j0.py'] }];
+  const lands = { base: 'main', behind: 2, clean: false, files: ['j0.py'] };
+  const list = twoWorktrees({ merges });
+  list.worktrees[1] = { ...list.worktrees[1], lands, plan: { steps: [{ text: 'Add the rate', status: 'done' }, { text: 'Test it', status: 'now' }] } };
+  const ctx = await worktreeMap(list);
+  try {
+    // An overlap git cannot merge says so on the box, and opens them together.
+    assert.match(text(ctx.bin('job:j0')), /Won’t merge · 2 worktrees/);
+    press(ctx, 'worktreeOpen', node => node.dataset.name === '*');
+    const panel = ctx.root.querySelector('.bn-wt-panel'), bar = ctx.root.querySelector('.bn-wt-bar');
+    assert.match(text(bar), /· as it will be with all 2Back to now$/);
+    assert.match(text(ctx.root.querySelector('.bn-wt-pill')), /all together$/);
+    assert.deepEqual(ctx.posts.filter(post => post.type === 'map/worktreeChanges').map(post => post.name), ['cheaper', 'students'], 'each one’s changes are read');
+    assert.ok(!ctx.posts.some(post => post.type === 'map/worktreeReview'));
+    // No tabs here: who is at work, where two of them collide, then the thread.
+    assert.equal(panel.querySelectorAll('.bn-wt-tab').length, 0);
+    let said = text(panel);
+    assert.match(said, /As it will be withAll 2 worktreesNothing is merged yet\.×cheaper.*students.*No longer merges into main: git cannot combine j0\.py\.1 of 2 done/);
+    assert.match(said, /2 agents change the same fileShow wherej0\.pycheaperstudentsGit can’t combine the two as they are\.What was said and doneReading what was said and done…$/, 'until each one’s changes are read');
+    const asked = name => ctx.posts.filter(post => post.type === 'map/worktreeChanges' && post.name === name).at(-1).req;
+    ctx.view.receive({ ...changes({ writes: 'done', words: WORDS }), req: asked('students') });
+    ctx.view.receive({ ...changes({ name: 'cheaper', writes: 'done', words: { 'j0.py#price': { was: 'A year gets 10% off', now: 'A year gets 20% off' } }, changes: [changes().changes[0]] }), req: asked('cheaper') });
+    said = text(panel);
+    assert.match(said, /2 agents change the same stepJob 0 › Stage 0TodayA year gets 10% offcheaperA year gets 20% offstudentsStudents get 15% off; a year still gets 10%Git can’t combine the two as they are\.What was said and done/);
+    assert.doesNotMatch(said, /change the same file|Do they fit together|more than one way/, 'one card for the collision');
+    assert.equal(panel.querySelectorAll('.bn-wt-side').map(node => node.dataset.name).join(), 'cheaper,students');
+    assert.match(text(ctx.bin('job:j0')), /3 steps changeWon’t merge · 2 worktrees/);
+    assert.match(ctx.bin('job:j0').attributes['aria-label'], /3 changes with all the worktrees/);
+    assert.match(ctx.bin('job:j2').className, /br-dim/);
+    // From the list to one of them: its card says the same of the pair, and of the branch it left.
+    press(ctx, 'worktreeOpen', node => node.dataset.name === 'students' && node.className.includes('bn-wt-row'));
+    press(ctx, 'worktreeTab', node => node.dataset.tab === 'changes');
+    ctx.view.receive({ ...reviewed(), req: lastPost(ctx, 'map/worktreeReview').req });
+    assert.match(text(panel), /Tests failed, and it edited after thatWon’t merge with cheaperNo longer merges into main$/);
+    assert.match(text(ctx.bin('job:j0')), /Won’t merge with cheaper/);
+    // Git gave no answer: nothing is said of merging.
+    press(ctx, 'worktreeOnly', node => !node.dataset.name && node.className.includes('bn-wt-back'));
+    ctx.view.receive({ ...twoWorktrees({ tag: 't3' }), req: lastPost(ctx, 'map/worktrees').req });
+    assert.match(text(ctx.bin('job:j0')), /Overlap · 2 worktrees/);
+    press(ctx, 'worktreeOpen', node => node.dataset.name === '*');
+    assert.match(text(panel), /2 agents change the same stepJob 0 › Stage 0TodayA year gets 10% offcheaper.*studentsStudents get 15% off; a year still gets 10%What was said and done/);
+    assert.doesNotMatch(text(panel), /Git can/, 'the collision is shown, and nothing is said of merging');
+  } finally { ctx.done(); }
+});
+
+test('worktrees: what Orca says of the agent open there now; nothing is asked of Orca from the card', async () => {
+  const list = twoWorktrees();
+  list.worktrees[1] = { ...list.worktrees[1], sessions: [{ id: 'c1', agent: 'claude', state: 'done' }], orca: { name: 'students', agents: [{ agent: 'codex', state: 'done', since: Date.now() - 3_600_000, live: true }, { agent: 'claude', state: 'waiting', since: Date.now() - 120_000, asked: 'Student price', live: true }] } };
+  const ctx = await worktreeMap(list);
+  try {
+    press(ctx, 'worktreeMenu');
+    assert.match(text(ctx.root.querySelector('.bn-wt-menu')), /studentsClaude Code · waiting for an answer · in Orca · \+1 more · 2 files changed/, 'the one that is waiting, not the one that is done');
+    press(ctx, 'worktreeOnly', node => node.dataset.name === 'students');
+    const panel = ctx.root.querySelector('.bn-wt-panel');
+    ctx.view.receive({ ...reviewed(), req: lastPost(ctx, 'map/worktreeReview').req });
+    assert.match(text(panel), /studentsClaude Code · waiting for an answer · in Orca.*Open its sessionThreadChanges/);
+    assert.deepEqual(panel.querySelectorAll('button').map(text).filter(label => /orca/i.test(label)), []);
+    assert.ok(!ctx.posts.some(post => post.type === 'map/worktreeOrca'));
+  } finally { ctx.done(); }
+});
+
+test('worktrees: the card opens on a thread of messages: who said what, what was done, and who is at it now', async () => {
+  const ctx = await worktreeMap();
+  try {
+    press(ctx, 'worktreeOpen', node => node.dataset.name === 'students');
+    const panel = ctx.root.querySelector('.bn-wt-panel'), asked = lastPost(ctx, 'map/worktreeThread');
+    assert.equal(asked.name, 'students');
+    const at = Date.now() - 600_000;
+    const message = (id, kind, from, fromName, text_, over = {}) => ({ id, at: at + Number(id) * 1000, from, fromName, worktree: 'students', kind, text: text_, ...over });
+    const thread = (messages, over = {}) => ({ type: 'map/worktreeThread', name: 'students', messages, earlier: 0, live: [], ...over });
+    const first = [message('1', 'asked', 'grok', 'Grok', 'Student price', { toName: 'Claude Code' }), message('2', 'did', 'claude', 'Claude Code', 'Changed Job 0 › Stage 0'),
+      message('3', 'tests', 'claude', 'Claude Code', 'Ran the tests: they failed (exit 1)', { note: 'npm test', tone: 'bad' }), message('4', 'mail', 'claude', 'Claude Code', 'Should students keep the yearly discount?', { toName: 'Grok', note: 'a question' })];
+    ctx.view.receive({ ...thread(first, { earlier: 3, live: [{ worktree: 'students', agent: 'claude', state: 'working' }] }), req: asked.req });
+    const log = panel.querySelector('.bn-wt-thread');
+    assert.equal(log.attributes.role, 'log');
+    assert.match(text(log), /^3 earlier messages not shownTodayGrok to Claude Code.*Student priceClaude Code changed Job 0 › Stage 0.*Claude Code ran the tests: they failed \(exit 1\) · npm test.*Claude Code to Groka question.*Should students keep the yearly discount\?Claude Code is working$/);
+    const rows = log.querySelectorAll('li');
+    assert.deepEqual(rows.map(node => node.className.replace(/bn-wt-/g, '')).slice(2), ['msg in', 'did', 'did bad', 'msg in', 'msg in live']);
+    assert.ok(!rows.some(node => node.className.includes(' new')), 'the first ones do not come in');
+    // You asked something: your words are on your side, and only what is new comes in.
+    ctx.view.receive({ ...twoWorktrees(), same: true, req: (ctx.view.receive({ ...twoWorktrees({ tag: 't1' }), req: lastPost(ctx, 'map/worktrees').req }), lastPost(ctx, 'map/worktrees').req) });
+    const again = ctx.posts.filter(post => post.type === 'map/worktreeThread').at(-1);
+    ctx.view.receive({ ...thread([...first, message('5', 'asked', 'you', 'You', 'Keep it, yes', { toName: 'Claude Code' })]), req: again.req });
+    const now = panel.querySelector('.bn-wt-thread').querySelectorAll('li');
+    assert.deepEqual(now.filter(node => node.className.includes(' new')).map(text).map(said => said.slice(0, 18)), ['You to Claude Code']);
+    assert.match(now.at(-1).className, /bn-wt-msg out new/);
+    // The other side of the card, and back: the thread is asked for again.
+    press(ctx, 'worktreeTab', node => node.dataset.tab === 'changes');
+    assert.equal(panel.querySelector('.bn-wt-thread'), null);
+    const before = ctx.posts.filter(post => post.type === 'map/worktreeThread').length;
+    press(ctx, 'worktreeTab', node => node.dataset.tab === 'thread');
+    assert.equal(ctx.posts.filter(post => post.type === 'map/worktreeThread').length, before + 1);
+    // All of them: one thread, each message with its worktree.
+    press(ctx, 'worktreeMenu');
+    press(ctx, 'worktreeOnly', node => node.dataset.name === '*');
+    const all = lastPost(ctx, 'map/worktreeThread');
+    assert.equal(all.name, '*');
+    ctx.view.receive({ ...thread(first.slice(0, 2), { name: '*', live: [{ worktree: 'cheaper', agent: 'codex', state: 'waiting' }] }), req: all.req });
+    assert.match(text(panel), /What was said and doneTodayGrok to Claude Code · students.*Claude Code changed Job 0 › Stage 0 · students.*Codex is waiting for an answer in cheaper$/);
+    ctx.view.receive({ type: 'map/worktreeThread', name: '*', messages: [], earlier: 0, live: [], req: lastPost(ctx, 'map/worktreeThread').req });
+    assert.match(text(panel), /Nothing on record yet: no agent session or message in these worktrees\.$/);
+  } finally { ctx.done(); }
+});
+
+test('worktrees: search finds a worktree and opens it; with no map of the project, the changed functions are listed', async () => {
+  const ctx = await worktreeMap();
+  try {
+    const search = ctx.root.querySelector('#st-map-search');
+    search.value = 'student price';
+    search.dispatch('input');
+    await until(() => /Worktrees/.test(text(ctx.root.querySelector('.bn-results'))));
+    assert.match(text(ctx.root.querySelector('.bn-results')), /Worktrees1.*Worktreestudentsfeat\/students · 2 files changed/);
+    press(ctx, 'hit', node => node.className.includes('kind-worktree'));
+    await sleep(5);
+    ctx.view.receive({ ...reviewed({ sessions: [], overlaps: [] }), req: lastPost(ctx, 'map/worktreeReview').req });
+    ctx.view.receive({ type: 'map/worktreeChanges', status: 'missing', name: 'students', req: lastPost(ctx, 'map/worktreeChanges').req });
+    const panel = ctx.root.querySelector('.bn-wt-panel');
+    press(ctx, 'worktreeTab', node => node.dataset.tab === 'changes');
+    assert.match(text(panel), /No agent session on record.*ThreadChangesChanges2Job 0 › Stage 0Works out the pricej1\.pyis_student$/);
   } finally { ctx.done(); }
 });

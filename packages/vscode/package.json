@@ -1,7 +1,7 @@
 {
   "name": "yamori-vscode",
   "displayName": "Yamori: Work in Pseudocode",
-  "description": "A map of how a project works, and numbered pseudocode beside the editor. Your agent updates the code. Uses your Claude Code or Codex login. Python, JS/TS, Go, Rust, and Java.",
+  "description": "A map of how a project works, and numbered pseudocode beside the editor. Your agent updates the code. Uses your Claude Code, Codex, Cursor, Grok or Antigravity login. Python, JS/TS, Go, Rust, and Java.",
   "version": "0.29.10",
   "private": true,
   "publisher": "cowana-ai",
@@ -393,7 +393,7 @@
           "type": "boolean",
           "default": true,
           "scope": "application",
-          "description": "When you connect Claude Code and Codex (Yamori: Connect Claude Code, Codex & Cursor), also add Yamori's hooks: after each search or read your agent makes, it gets the functions involved, who calls them and what they call, so it needs fewer steps; after each edit, the map catches up, even with VS Code closed. Writes ~/.claude/settings.json and ~/.codex/hooks.json next to your own hooks. Turn off and connect again to take them out."
+          "description": "When you connect your agents (Yamori: Connect Claude Code, Codex, Grok, Cursor & Antigravity), also add Yamori's hooks to each but Cursor: after each search or read your agent makes, it gets the functions involved, who calls them and what they call, so it needs fewer steps; after each edit, the map catches up, even with VS Code closed. Writes to each agent's own settings, such as ~/.claude/settings.json and ~/.codex/hooks.json, next to your own hooks. Turn off and connect again to take them out."
         },
         "yamori.agentTools": {
           "type": "boolean",
@@ -478,7 +478,7 @@
           "type": "boolean",
           "default": true,
           "scope": "machine",
-          "description": "Read this machine's Claude Code and Codex session logs for every trusted repo you open, to show on the map what your agents changed. On by default: the first time it reads a repo, Yamori says so once, with Never for this repo. Turned off, Yamori asks once per repo instead. Logs are read on this machine; while the agents panel on the map is open, your own AI CLI (the one the map uses) gets the requests and changes of each session to put them in plain words."
+          "description": "Read this machine's Claude Code, Codex, Grok and Antigravity session logs for every trusted repo you open, to show on the map what your agents changed. On by default: the first time it reads a repo, Yamori says so once, with Never for this repo. Turned off, Yamori asks once per repo instead. Logs are read on this machine; while the agents panel on the map is open, your own AI CLI (the one the map uses) gets the requests and changes of each session to put them in plain words."
         },
         "yamori.agentWatch.agents": {
           "type": "array",
@@ -536,7 +536,7 @@
         "yamori.chatInTerminal": {
           "type": "boolean",
           "default": true,
-          "markdownDescription": "Chat, plan and ask for changes with your own Claude Code or Codex session in the VS Code terminal (one per project, it stays open). It sees what you have open in the editor and in Yamori, and plans it saves appear on the Plan canvas. Off: use the chat inside the Plan tab and the request box in System."
+          "markdownDescription": "Chat, plan and ask for changes with your own agent's session in the VS Code terminal (one per project, it stays open). It sees what you have open in the editor and in Yamori, and plans it saves appear on the Plan canvas. Off: use the chat inside the Plan tab and the request box in System."
         },
         "yamori.chatAutoStart": {
           "type": "boolean",
@@ -546,7 +546,7 @@
         "yamori.agentPlanMode": {
           "type": "boolean",
           "default": true,
-          "markdownDescription": "Show plans made in your agent's own plan mode (`/plan` in Claude Code, Plan mode in Codex) for this project on Yamori's **Plan** canvas. Yamori reads the new lines of this project's Claude Code and Codex session logs on this computer; no AI is used."
+          "markdownDescription": "Show plans made in your agent's own plan mode (`/plan` in Claude Code, Plan mode in Codex, Grok's plan mode, Antigravity's implementation plan) for this project on Yamori's **Plan** canvas. Yamori reads the new lines of this project's agent session logs on this computer; no AI is used."
         }
       }
     },

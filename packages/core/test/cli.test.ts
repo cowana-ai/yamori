@@ -131,7 +131,7 @@ test('usage: --version, --help, no command, unknown commands and bad flags', () 
     for (const command of ['serve', 'open'])
       assert.match(
         cli(home, [command, '--help']).stdout,
-        /--no-agents\s+don't read this folder's Claude Code and Codex logs/i,
+        /--no-agents\s+don't read your agents' logs for this folder/i,
       );
     assert.deepEqual(parseEntry('src/main.py:run_agent'), { file: 'src/main.py', symbol: 'run_agent' });
     assert.deepEqual(parseEntry('main.py'), { file: 'main.py' });

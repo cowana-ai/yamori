@@ -198,7 +198,7 @@ export interface LocatorOptions {
 /** Finds this repo's session logs. Keeps a (path, mtime) → cwd cache so each head is read once. */
 export class LogLocator {
   readonly dirs: LogDirs;
-  private readonly options: LocatorOptions;
+  private options: LocatorOptions;
   private realRoots?: string[];
   private readonly heads = new Map<string, { mtimeMs: number; cwd?: string }>();
   private fallback?: { at: number; dirs: string[] };
@@ -206,6 +206,13 @@ export class LogLocator {
   constructor(options: LocatorOptions) {
     this.options = options;
     this.dirs = options.dirs ?? logDirs();
+  }
+
+  /** A worktree was added or removed: logs are looked for in these folders from now on. */
+  setRoots(roots: string[]): void {
+    this.options = { ...this.options, roots };
+    delete this.realRoots;
+    delete this.fallback;
   }
 
   private agents(): WatchedAgent[] {

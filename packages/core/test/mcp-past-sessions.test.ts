@@ -99,7 +99,11 @@ test('by file: the sessions that edited it, newest first, with what was asked, e
   assert.deepEqual(got.sessions[1].edited, ['src/plans.ts']);
   assert.deepEqual(got.sessions[1].failed, ['npm test (exit 1)']);
   assert.equal(got.sessions[1].date, '2026-12-01');
-  assert.equal(answer(root, { file: 'nope.ts' }), 'No past session matches.');
+  // An empty answer says what there is, so nobody asks again in other words.
+  assert.match(
+    answer(root, { file: 'nope.ts' }),
+    /^No past session matches\. On record: 3, the latest "[^"]+" \(2026-12-01\), /,
+  );
 });
 
 test('by step (symbol or file:symbol): only sessions whose edits fall in its lines', () => {
@@ -125,7 +129,7 @@ test('by words, and words with a file: sessions whose prompts, output or edits s
     answer(root, { query: 'price test', file: 'src/plans.ts' }).sessions.map((one: any) => one.asked),
     ['Make yearly plans cheaper'],
   );
-  assert.equal(answer(root, { query: 'README', file: 'src/plans.ts' }), 'No past session matches.');
+  assert.match(answer(root, { query: 'README', file: 'src/plans.ts' }), /^No past session matches\. On record: 3/);
 });
 
 test('at most 5 sessions within 600 tokens: lists shorten and the oldest go to "more"', () => {
@@ -201,6 +205,10 @@ test('read-only, and a plain sentence where nothing is indexed; step, file or qu
   db.exec('CREATE TABLE meta (key TEXT)');
   db.close();
   assert.equal(pastSessionsAnswer(mapOnly, { file: 'a.ts' }), NO_SESSIONS);
+  // Agent tables with nothing in them.
+  const none = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'yamori-past-')));
+  new AgentStore(none, dbPath(none)).close();
+  assert.equal(pastSessionsAnswer(none, { file: 'a.ts' }), NO_SESSIONS);
   assert.throws(() => parseArgs(pastSessions.input, {}), /step, file or query/);
   assert.deepEqual(parseArgs(pastSessions.input, { file: 'a.ts' }), { file: 'a.ts' });
 });

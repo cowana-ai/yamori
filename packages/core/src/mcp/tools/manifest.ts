@@ -119,7 +119,7 @@ export const LEAN_MANIFEST: ListedTool[] = [
   },
   {
     "name": "what_changed",
-    "description": "Stage changes since the founder's last review (or all), newest first.",
+    "description": "Stage changes, newest first.",
     "inputSchema": {
       "type": "object",
       "properties": {

@@ -16,12 +16,14 @@ import { AgentRules } from '../rules/files.ts';
 import { rulesRequest } from '../rules/requests.ts';
 import { Timeline, timelineRequest } from '../timeline/index.ts';
 import type { TimelinePost } from '../timeline/requests.ts';
+import { createOrca, type Orca } from './orca.ts';
 import { commitSession, hasSessions, pastSession } from './past.ts';
 import { hasCursorLogs } from './paths.ts';
 import { type Accepted, agentScreen } from './screen.ts';
 import type { AgentWatch, AgentWatchEvent } from './service.ts';
 import { sessionsAt, syncStepTouches } from './step-touches.ts';
 import { MARK_END, MARK_START } from './text-index.ts';
+import { worktreeView } from './worktree-view.ts';
 
 // The stages controller's agent side (stages/controller.ts): where the answers go.
 export interface MapChannel {
@@ -40,8 +42,24 @@ export interface MapChannel {
   // The map's version (the stage db's rev): the steps sessions touched follow it.
   mapRev?(entry: any): number;
 }
-export type SessionPost = 'sessions' | 'sessionIndex' | 'pastSessions' | 'commitSession';
-const SESSION_TYPES = ['map/sessions', 'map/sessionIndex', 'map/pastSessions', 'map/commitSession'];
+export type SessionPost =
+  | 'sessions'
+  | 'sessionIndex'
+  | 'pastSessions'
+  | 'commitSession'
+  | 'agentSessions'
+  | 'worktrees'
+  | 'worktreeReview'
+  | 'worktreeThread';
+const SESSION_TYPES = [
+  'map/sessions',
+  'map/sessionIndex',
+  'map/pastSessions',
+  'map/commitSession',
+  'map/agentSessions',
+];
+// The repo's worktrees on the map (worktree-view.ts): the list, one's review, words sent back.
+const WORKTREE_TYPES = ['map/worktrees', 'map/worktreeReview', 'map/worktreeThread'];
 const NO_RECORD = 'No record of this session on this computer.';
 
 type Watch = Pick<AgentWatch, 'sessions' | 'events' | 'sentences'> &
@@ -99,6 +117,8 @@ export interface LinkHost {
   terminal?(cwd: string, command: string, name: string): void;
   // The agent session the host can type into while it runs (Yamori's own terminal).
   live?: { id(entry: any): string | undefined; type(entry: any, text: string): Promise<boolean> };
+  // Orca's live agent states for the worktrees (orca.ts); by default its command on this computer.
+  orca?: Orca;
   // The agent's CLI: a path, { path }, or undefined when it is not installed.
   cli?(agent: string): Promise<string | { path?: string } | undefined>;
   log?(message: string): void;
@@ -145,6 +165,14 @@ export function agentLink(host: LinkHost) {
     return opened;
   };
   const problemCache = new Map();
+  const worktrees = worktreeView({
+    root,
+    trusted,
+    now,
+    sessions: () => watch?.sessions() ?? [],
+    database: () => watch?.database?.(),
+    orca: host.orca ?? createOrca(),
+  });
   let timer: ReturnType<typeof setTimeout> | undefined,
     swept = false,
     stopped = false,
@@ -307,6 +335,22 @@ export function agentLink(host: LinkHost) {
     const reply = (kind: SessionPost, payload: Record<string, unknown>) =>
       map?.sessionsPost?.(entry, kind, { req: Number(value.req) || 0, ...payload });
     if (type === 'map/sessionIndex') return reply('sessionIndex', indexState());
+    // One agent's sessions in this folder, newest first (its card in the map).
+    if (type === 'map/agentSessions') {
+      const agent = String(value.agent ?? '');
+      const all = (watch?.sessions() ?? [])
+        .filter((session) => session.agent === agent)
+        .sort((a, b) => b.lastEventAt - a.lastEventAt);
+      const sessions = all.slice(0, 8).map(({ id, title, startedAt, lastEventAt, state, edits }) => ({
+        id,
+        title,
+        startedAt,
+        lastEventAt,
+        state,
+        edits,
+      }));
+      return reply('agentSessions', { agent, total: all.length, sessions, reading: !!watch });
+    }
     if (type === 'map/sessions') {
       const q = String(value.q ?? '').slice(0, 200);
       const hits = q.trim().length >= 3 ? (watch?.searchSessions?.(q, { limit: 20 }) ?? []) : [];
@@ -375,6 +419,18 @@ export function agentLink(host: LinkHost) {
     if (SESSION_TYPES.includes(type)) {
       const entry: any = given ?? (await host.entry());
       if (entry) await sessionsRequest(type, value, entry).catch(report);
+      return;
+    }
+    if (WORKTREE_TYPES.includes(type)) {
+      const entry = given ?? (await host.entry());
+      if (!entry) return;
+      const stepMap = map?.stepMap?.(entry);
+      await worktrees
+        .request(value, {
+          ...(stepMap ? { map: stepMap } : {}),
+          post: (kind, payload) => map?.sessionsPost?.(entry, kind, payload),
+        })
+        .catch(report);
       return;
     }
     if (!type.startsWith('agentView/')) return;

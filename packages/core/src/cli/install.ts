@@ -57,15 +57,8 @@ export function launch(binary: string | undefined = binaryPath()): Launch {
 
 const quote = (value: string) => (/^[\w@%+=:,./-]+$/.test(value) ? value : `'${value.replace(/'/g, `'\\''`)}'`);
 
-export async function installCommand(agent: string, options: InstallOptions, io: Io): Promise<number> {
-  if (!AGENTS.includes(agent as Agent))
-    throw usage(`Unknown agent: ${agent}.`, 'Use claude, codex, grok, cursor or antigravity.');
-  const id = agent as Agent;
-  if (options.scope && id !== 'claude') throw usage('--scope is for Claude Code only.');
-  if (options.scope && options.scope !== 'user' && options.scope !== 'project')
-    throw usage('--scope is user or project.');
-  const action = options.remove ? 'remove' : 'install';
-  const withHooks = id !== 'cursor' && options.hooks !== false;
+// The agent's CLI and what installing Yamori in it does (its own command, or a file).
+async function planFor(id: Agent, scope: 'user' | 'project') {
   const cli =
     id === 'grok'
       ? findAgentCli('grok')
@@ -76,9 +69,73 @@ export async function installCommand(agent: string, options: InstallOptions, io:
     ...(id === 'claude' && cli ? { claude: cli } : {}),
     ...(id === 'codex' && cli ? { codex: cli } : {}),
     ...(id === 'grok' && cli ? { grok: cli } : {}),
-    scope: options.scope ?? 'user',
+    scope,
   });
   const step = id === 'claude' ? plan.claude : id === 'codex' ? plan.codex : id === 'grok' ? plan.grok : undefined;
+  return { cli, plan, step };
+}
+// Yamori's server (and hooks, but for Cursor) put in, or taken out: one line per change.
+async function applyFor(
+  id: Agent,
+  plan: ReturnType<typeof installPlan>,
+  step: unknown,
+  options: { remove?: boolean; hooks?: boolean; cli?: string },
+): Promise<string[]> {
+  if (!FILE_AGENTS.has(id) && !step)
+    throw new CliError(
+      EXIT.provider,
+      'no_provider',
+      `${NAMES[id]} was not found.`,
+      'Install it, or run `yamori doctor`.',
+    );
+  const results = await applyInstall(plan, {
+    run: (program, args, input, opts) => engine.runProcess(program, args, input, opts),
+    remove: !!options.remove,
+    only: [id],
+    ...(id === 'cursor'
+      ? {}
+      : {
+          hooks:
+            options.hooks === false
+              ? false
+              : { command: (options.cli === undefined ? hookLaunch() : hookLaunch(options.cli)).command },
+        }),
+  });
+  if (!results[0])
+    throw new CliError(
+      EXIT.provider,
+      'no_provider',
+      id === 'antigravity'
+        ? 'Antigravity was not found (no ~/.gemini/antigravity or antigravity-cli folder).'
+        : 'Cursor was not found (no ~/.cursor folder).',
+      `Install ${NAMES[id]} first.`,
+    );
+  return results;
+}
+
+/** Connect one agent to Yamori as `yamori mcp install <agent>` does (the browser map's Connect).
+ * `cli`: Yamori's CLI script for the hooks to run, when the program running this is not it (the
+ * browser map's host); '' when there is none here, so the hooks run `npx -y yamori hook`. */
+export async function connectAgent(
+  agent: string,
+  options: { remove?: boolean; hooks?: boolean; cli?: string } = {},
+): Promise<string[]> {
+  if (!AGENTS.includes(agent as Agent)) throw new Error(`Unknown agent: ${agent}.`);
+  const id = agent as Agent;
+  const { plan, step } = await planFor(id, 'user');
+  return applyFor(id, plan, step, options);
+}
+
+export async function installCommand(agent: string, options: InstallOptions, io: Io): Promise<number> {
+  if (!AGENTS.includes(agent as Agent))
+    throw usage(`Unknown agent: ${agent}.`, 'Use claude, codex, grok, cursor or antigravity.');
+  const id = agent as Agent;
+  if (options.scope && id !== 'claude') throw usage('--scope is for Claude Code only.');
+  if (options.scope && options.scope !== 'user' && options.scope !== 'project')
+    throw usage('--scope is user or project.');
+  const action = options.remove ? 'remove' : 'install';
+  const withHooks = id !== 'cursor' && options.hooks !== false;
+  const { cli, plan, step } = await planFor(id, options.scope ?? 'user');
 
   if (options.print) {
     if (FILE_AGENTS.has(id)) {
@@ -117,29 +174,8 @@ export async function installCommand(agent: string, options: InstallOptions, io:
     return EXIT.ok;
   }
 
-  if (!FILE_AGENTS.has(id) && !step)
-    throw new CliError(
-      EXIT.provider,
-      'no_provider',
-      `${NAMES[id]} was not found.`,
-      'Install it, or run `yamori doctor`.',
-    );
-  const results = await applyInstall(plan, {
-    run: (program, args, input, opts) => engine.runProcess(program, args, input, opts),
-    remove: !!options.remove,
-    only: [id],
-    ...(id === 'cursor' ? {} : { hooks: options.hooks === false ? false : { command: hookLaunch().command } }),
-  });
-  const [result] = results;
-  if (!result)
-    throw new CliError(
-      EXIT.provider,
-      'no_provider',
-      id === 'antigravity'
-        ? 'Antigravity was not found (no ~/.gemini/antigravity or antigravity-cli folder).'
-        : 'Cursor was not found (no ~/.cursor folder).',
-      `Install ${NAMES[id]} first.`,
-    );
+  const results = await applyFor(id, plan, step, options);
+  const [result] = results as [string];
   const changed = /: (connected|disconnected)$/.test(result);
   if (io.json) io.value(InstallOutput, { agent: id, action, changed, result, results });
   else

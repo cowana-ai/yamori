@@ -3,6 +3,7 @@
 // One SQLite store per project folder. Everything shown is served from SQLite,
 // the caches and the notes on disk; AI runs only on an explicit action or
 // after saves settle, and every call is logged.
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -22,6 +23,9 @@ import { Questions } from './questions.ts';
 import { BEHAVIOUR_LIMITS } from './behaviour.ts';
 import { askAboutCommits, codeFile, MIN_KEY } from './behaviour-commits.ts';
 import { behaviourWords, WordsStore, wordsKey } from './behaviour-words.ts';
+import { PlanStepsStore, readPlanSteps } from '../project/plan-steps.ts';
+import { worktreeNamed } from '../project/worktrees.ts';
+import { CHANGES_LIMITS, ChangeWordsStore, changesKey, changeWords, worktreeBehaviour } from './worktree-changes.ts';
 import { cleanPseudocodeSettings, writeProjectConfig, readProjectConfig } from '../config/user-config.ts';
 import * as review from './review.ts';
 import { Vault, vaultRoot, allowedNotesDir, freeText, parseNote } from './vault.ts';
@@ -66,12 +70,13 @@ import { createTextCache } from './text-cache.ts';
 import { codeStamp, fileShards } from './file-shards.ts';
 import { factsPool } from './facts-pool.ts';
 import { VERSION } from '../paths.ts';
+import { agentInventory, INVENTORY } from '../agentwatch/inventory.ts';
 
 // The most file text a project keeps in memory between reads (characters), about 64 MB.
 const TEXT_CACHE_BYTES = 64 * 1024 * 1024;
 
 // Past sessions' requests: answered by the agent link (onAgents), like agentView/*.
-const SESSION_REQUESTS = new Set(['map/sessions', 'map/sessionIndex', 'map/pastSessions', 'map/commitSession']);
+const SESSION_REQUESTS = new Set(['map/sessions', 'map/sessionIndex', 'map/pastSessions', 'map/commitSession', 'map/agentSessions', 'map/worktrees', 'map/worktreeReview', 'map/worktreeThread']);
 
 // ui: the editor's questions and navigation (host Ui); trust: workspace trust;
 // watcher: file watching (host WatcherFactory). The VS Code adapters supply all three.
@@ -512,18 +517,30 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
       const quick = useQuickWalkthrough(profile) ? await walkthroughConnection('cheap', profile, true).catch(() => undefined) : undefined;
       return { provider: main.provider, main: main.model || undefined, quick: quick?.model || undefined, fast: !!quick };
     };
+    const clis: Record<string, string | undefined> = {};
     const [pseudocode, providers] = await Promise.all([
       describeConnection(),
       Promise.all(Object.entries(engine.PROVIDERS).map(async ([id, label]) => {
         const status = await engine.providerStatus(id, map.agentProviderPath?.(id) || '', { fresh }).catch(() => undefined);
         const state = !status ? 'unknown' : !status.installed ? 'missing' : status.signedIn === true ? 'ready'
           : status.signedIn === false ? 'signedOut' : 'unknown';
+        if (status?.installed) clis[id] = status.path;
         return { id, label, state };
       })),
     ]);
+    // The agents on this computer (agentwatch/inventory.ts): the footer's chips and their cards.
+    let agents: any[] = [];
+    try {
+      agents = agentInventory({
+        states: Object.fromEntries(providers.map(one => [one.id, one.state])) as any,
+        reads: map.agentReads?.() ?? [],
+        ai: pseudocode?.provider,
+        clis,
+      });
+    } catch { /* The chips wait for the next ask. */ }
     // Yamori asks: how many functions must run a change before it is asked about (behaviour.ts).
     const asksMin = Number(dbFor(item, false)?.meta(MIN_KEY)) || BEHAVIOUR_LIMITS.functions;
-    return { pseudocode, profile, providers, asks: { min: asksMin }, editable: trusted() };
+    return { pseudocode, profile, providers, agents, asks: { min: asksMin }, editable: trusted() };
   }
   // The notes only preview files that were matched to a verified relationship in this map.
   const assetPath = (file: unknown): file is string => typeof file === 'string' && file.length <= 520 &&
@@ -553,8 +570,19 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
         if (value.deleteHistory === true && history) {
           try { await history.remove(item.entry); } catch (error: any) { historyError = 'Couldn’t delete the history: ' + error.message; }
         }
+        // Connect one agent (its card's Connect, after the page said which files change): Yamori's
+        // tools and hooks in its own settings, the host's way (VS Code's launcher, or the CLI's).
+        let connected: { agent: string; lines: string[] } | undefined;
+        const agent = INVENTORY.find(one => one.id === value.connect);
+        if (agent) {
+          try {
+            requireTrust('connect an agent');
+            if (!map.connectAgent) throw new Error(`run yamori mcp install ${agent.id} in a terminal`);
+            connected = { agent: agent.id, lines: await map.connectAgent(agent.id) };
+          } catch (error: any) { saveError = `Couldn’t connect ${agent.name}: ${String(error?.message ?? error).split('\n')[0]}`; }
+        }
         const kept = history ? await Promise.resolve(history.usage(item.entry)).catch(() => undefined) : undefined;
-        reply({ ...await agentStatus(item, value.fresh === true), saved, saveError, ...(kept ? { history: kept } : {}), ...(historyError ? { saveError: historyError } : {}) });
+        reply({ ...await agentStatus(item, value.fresh === true || !!connected), saved, saveError, ...(connected ? { connected } : {}), ...(kept ? { history: kept } : {}), ...(historyError ? { saveError: historyError } : {}) });
         return;
       }
       const db = dbFor(item, false), graph = item.entry.graph || { files: {} };
@@ -729,6 +757,64 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
           const words = await run;
           reply(words ? { status: 'written', id: row.id, words } : { status: 'failed', id: row.id });
           if (words) post(item);
+          return;
+        }
+        // What a worktree changes in how the program behaves, step by step (worktree-changes.ts):
+        // the facts with no model, and the words already written for them.
+        case 'worktreeChanges': {
+          const name = String(value.name || '').slice(0, 300);
+          const made = bins() && name ? await worktreeChangesFor(item, db, graph, name).catch(() => undefined) : undefined;
+          if (!made) { reply({ status: 'missing', name }); return; }
+          const words = new ChangeWordsStore(item.root).get(changesKey(made.changes));
+          reply({ status: 'read', name, changes: made.rows, ...(words ? { words } : {}), asked: Math.min(made.changes.length, CHANGES_LIMITS.asked), writes: !words && made.changes.length ? (trusted() ? 'asked' : 'untrusted') : 'done' });
+          return;
+        }
+        // Their words: the map's quick model, only in a trusted folder, once per set of changes.
+        case 'worktreeWords': {
+          const name = String(value.name || '').slice(0, 300);
+          const made = bins() && name ? await worktreeChangesFor(item, db, graph, name).catch(() => undefined) : undefined;
+          if (!made) { reply({ status: 'missing', name }); return; }
+          const key = changesKey(made.changes);
+          const cached = new ChangeWordsStore(item.root).get(key);
+          if (cached) { reply({ status: 'written', name, words: cached }); return; }
+          if (!trusted()) { reply({ status: 'untrusted', name }); return; }
+          item.worktreeWordsRuns ||= new Map();
+          const first = made.rows.find((row: any) => row.part);
+          const run = item.worktreeWordsRuns.get(key) || changeWords({ root: item.root, changes: made.changes, ask: cheapAskFor(item, { word: 'Drafting', label: 'What ' + made.name + ' changes', places: first ? placeOf(first.part, first.stage) : [] }) }).finally(() => item.worktreeWordsRuns.delete(key));
+          item.worktreeWordsRuns.set(key, run);
+          const words = await run;
+          reply(words ? { status: 'written', name, words } : { status: 'failed', name });
+          return;
+        }
+        // The plan a worktree's agent wrote in its plan mode, as steps on the map (project/plan-steps.ts):
+        // which files it says it will change and where they are. The page hands over the plan's text
+        // (it comes from the agent's log); the list is the quick model's, once per plan, in a trusted folder.
+        case 'worktreePlan': {
+          const name = String(value.name || '').slice(0, 300), text = String(value.text || '').trim().slice(0, 12_000);
+          if (!bins() || !name || !text || !graph?.files) { reply({ status: 'missing', name }); return; }
+          const hash = createHash('sha256').update(text).digest('hex').slice(0, 16);
+          const known = !!new PlanStepsStore(item.root).get(hash);
+          if (!known && !trusted()) { reply({ status: 'untrusted', name, hash }); return; }
+          item.planRuns ||= new Map();
+          const run = item.planRuns.get(hash) || readPlanSteps({ root: item.root, hash, plan: text, graph, ...(known ? {} : { ask: cheapAskFor(item, { word: 'Reading', label: 'The plan of ' + name }) }) }).finally(() => item.planRuns.delete(hash));
+          item.planRuns.set(hash, run);
+          const placed = await run.catch(() => undefined);
+          if (!placed) { reply({ status: 'failed', name, hash }); return; }
+          const rows = db.workflows().flatMap((workflow: any) => db.steps(workflow.id).map((step: any) => ({ ...step, part: workflow.id })));
+          reply({
+            status: 'read', name, hash, unplaced: placed.unplaced.slice(0, 12),
+            steps: placed.steps.filter((step: any) => step.status !== 'skipped').slice(0, 30).map((step: any) => {
+              // The step of the map its lines are in, else the stage its file's steps share.
+              const inFile = rows.filter((row: any) => row.file === step.file);
+              const at = inFile.find((row: any) => step.startLine && row.line_start <= (step.endLine || step.startLine) && row.line_end >= step.startLine);
+              const home = at || (new Set(inFile.map((row: any) => row.part + '/' + row.stage_id)).size === 1 ? inFile[0] : undefined);
+              return {
+                file: step.file, title: step.title, ...(step.newFile ? { newFile: true } : {}),
+                ...(home ? { part: home.part, stage: home.stage_id, partName: db.workflow(home.part)?.name || home.part, stageName: db.stage(home.part, home.stage_id)?.name || home.stage_id } : {}),
+                ...(at ? { symbol: at.symbol } : {}),
+              };
+            }),
+          });
           return;
         }
         // Where a step sits in the program, read from the calls (where.ts, no model): what starts it, the
@@ -1292,26 +1378,11 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
       if (!questions || !graph?.files) return 0;
       const wiring = await wiringFor(item, db, graph);
       if (!wiring) return 0;
-      const indexer = item.indexer ||= new project.Indexer();
-      const steps = new Map<string, { part: string; stage: string; what?: string }>();
-      for (const workflow of db.workflows())
-        for (const step of db.steps(workflow.id)) {
-          const key = step.file + '#' + step.symbol;
-          if (!steps.has(key)) steps.set(key, { part: workflow.id, stage: step.stage_id, ...(step.what ? { what: step.what } : {}) });
-        }
-      const grammars = project.GRAMMAR_FOR as Record<string, string>;
       const added = await askAboutCommits({
         root: item.root,
         db,
         questions,
-        wiring,
-        indexer,
-        parse: async (file: string, text: string) => { const grammar = grammars[path.extname(file).toLowerCase()]; if (!grammar) return undefined; const { parser } = await indexer.language(grammar); return parser.parse(text); },
-        stepOf: (file: string, symbol: string) => steps.get(file + '#' + symbol),
-        partName: (id: string) => db.workflow(id)?.name,
-        stageName: (part: string, stage: string) => db.stage(part, stage)?.name,
-        isCode: codeFile(grammars),
-        view: (file: string, text: string) => project.sourceView(file, text).text,
+        ...behaviourInput(item, db, wiring),
         ...(Number(db.meta(MIN_KEY)) > 0 ? { minFunctions: Number(db.meta(MIN_KEY)) } : {}),
       });
       if (added) post(item);
@@ -1523,6 +1594,67 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
   function yamoriWorking(item: any, activity: any) {
     if (!bins() || !item?.host || item.closed) return;
     void item.host.postMessage({ type: 'map/activity', req: 0, activity: { kind: 'wording', attempt: 1, steps: [], ...activity } });
+  }
+  // What behaviour.ts reads the map with: its calls, its steps' places and words, and a parser.
+  function behaviourInput(item: any, db: any, wiring: Wiring) {
+    const indexer = item.indexer ||= new project.Indexer();
+    const steps = new Map<string, { part: string; stage: string; what?: string }>();
+    for (const workflow of db.workflows())
+      for (const step of db.steps(workflow.id)) {
+        const key = step.file + '#' + step.symbol;
+        if (!steps.has(key)) steps.set(key, { part: workflow.id, stage: step.stage_id, ...(step.what ? { what: step.what } : {}) });
+      }
+    const grammars = project.GRAMMAR_FOR as Record<string, string>;
+    return {
+      wiring,
+      indexer,
+      parse: async (file: string, text: string) => { const grammar = grammars[path.extname(file).toLowerCase()]; if (!grammar) return undefined; const { parser } = await indexer.language(grammar); return parser.parse(text); },
+      stepOf: (file: string, symbol: string) => steps.get(file + '#' + symbol),
+      partName: (id: string) => db.workflow(id)?.name,
+      stageName: (part: string, stage: string) => db.stage(part, stage)?.name,
+      isCode: codeFile(grammars),
+      view: (file: string, text: string) => project.sourceView(file, text).text,
+    };
+  }
+  // A worktree's behaviour changes (worktree-changes.ts), read again when its files or the map change.
+  async function worktreeChangesFor(item: any, db: any, graph: any, name: string) {
+    const worktree = await worktreeNamed(item.root, name);
+    if (!worktree) return undefined;
+    const wiring = await wiringFor(item, db, graph);
+    if (!wiring) return undefined;
+    const stamp = [worktree.head, worktree.mergeBase, wiring.hash, db.rev(), ...worktree.files.map((file) => { try { return file.path + ':' + fs.statSync(path.join(worktree.path, file.path)).mtimeMs; } catch { return file.path; } })].join('|');
+    item.worktreeChanges ||= new Map();
+    const known = item.worktreeChanges.get(worktree.path);
+    if (known?.stamp === stamp) return known;
+    const changes = await worktreeBehaviour(behaviourInput(item, db, wiring), worktree);
+    // A new function has no step yet: it is shown where its file's steps are, when they share one stage.
+    const homes = new Map<string, { part: string; stage: string } | null>();
+    for (const workflow of db.workflows())
+      for (const step of db.steps(workflow.id)) {
+        const at = homes.get(step.file);
+        if (at === undefined) homes.set(step.file, { part: workflow.id, stage: step.stage_id });
+        else if (at && (at.part !== workflow.id || at.stage !== step.stage_id)) homes.set(step.file, null);
+      }
+    const rows = changes.map((change) => {
+      const home = change.part && change.stage ? { part: change.part, stage: change.stage } : homes.get(change.file) || undefined;
+      return {
+        key: change.key,
+        file: change.file,
+        symbol: change.symbol,
+        line: change.line,
+        ...(home ? { part: home.part, stage: home.stage, partName: db.workflow(home.part)?.name || home.part, stageName: db.stage(home.part, home.stage)?.name || home.stage } : {}),
+        // Its own step on the map (not only its file's stage).
+        ...(change.part && change.stage ? { step: true } : {}),
+        ...(change.words ? { words: change.words } : {}),
+        ...(change.added ? { added: true } : {}),
+        affects: change.affects,
+        ai: change.ai.map((one) => ({ id: one.id, how: one.how, ...(one.words ? { words: one.words } : {}), models: one.models })),
+      };
+    });
+    const made = { stamp, name: worktree.name, changes, rows };
+    item.worktreeChanges.set(worktree.path, made);
+    if (item.worktreeChanges.size > 12) item.worktreeChanges.delete(item.worktreeChanges.keys().next().value);
+    return made;
   }
   function cheapAskFor(item: any, about: { word?: string; label: string; places?: any[] }) {
     const where = (about.places || []).map((place: any) => [dbFor(item, false)?.workflow(place.part)?.name || place.part, place.stage ? dbFor(item, false)?.stage(place.part, place.stage)?.name : ''].filter(Boolean).join(' › ')).find(Boolean) || '';
@@ -2465,7 +2597,7 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
     // place, a commit's session.
     sessionsPost(entry: any, type: string, payload: any) {
       const item = projects.get(entry.root.toString());
-      if (!['sessions', 'sessionIndex', 'pastSessions', 'commitSession'].includes(type)) return;
+      if (!['sessions', 'sessionIndex', 'pastSessions', 'commitSession', 'agentSessions', 'worktrees', 'worktreeReview', 'worktreeThread'].includes(type)) return;
       if (item?.host && !item.closed) void item.host.postMessage({ type: 'map/' + type, req: 0, ...payload });
     },
     // The map's version (the stage db's rev), or 0 before a map.

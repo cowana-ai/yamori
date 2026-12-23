@@ -602,8 +602,9 @@ test('Agent settings: Yamori history\'s disk use, and Delete history for this pr
     ctx.view.receive({ type: 'map/agents', req: request.req, providers: [], history: { bytes: 3 * 1024 * 1024, snapshots: 12 } });
     assert.match(text(panel), /Yamori historySnapshots of this project after each agent turn, on this computer, outside your branches\.Kept inYamori's own repo in ~\/\.yamori\/historyDisk use3\.0 MB · 12 snapshotsDelete history for this project/);
     assert.doesNotMatch(text(panel), /mirror/);
+    const before = ctx.posts.filter(post => post.type === 'map/agents').length;
     click('historyDelete');
-    assert.equal(ctx.posts.filter(post => post.type === 'map/agents').length, 1, 'the first click only asks');
+    assert.equal(ctx.posts.filter(post => post.type === 'map/agents').length, before, 'the first click only asks');
     assert.match(text(panel), /This deletes every snapshot of this project\. Your files stay as they are\.Keep itDelete for good/);
     click('historyDelete');
     const again = ctx.posts.filter(post => post.type === 'map/agents').at(-1);
@@ -715,3 +716,105 @@ test('resting geckos draw 10 times a second, not every frame; a gecko at work dr
     assert.ok(working > 2 * resting, `every frame while it works (drew ${working} in 0.3 s)`);
   } finally { ctx.done(); }
 });
+
+test('your agents: a chip each in the bottom bar (a dot while one works, no usage numbers), a card with its sessions here and what is connected, and Connect after saying which files change', async () => {
+  const ctx = await binsMap();
+  try {
+    const where = () => ctx.root.querySelector('.bn-status-where');
+    const chip = id => where().querySelectorAll('button').find(node => node.dataset.agent === id);
+    const card = () => ctx.root.querySelector('#bn-agent-panel');
+    const shell = ctx.root.querySelector('.st-bins'), press = node => { assert.ok(node, 'a control to click'); shell.dispatch('click', { target: node }); };
+    const own = ctx.posts.filter(post => post.type === 'map/agents');
+    assert.equal(own.length, 1, 'the chips ask once on their own');
+    const agent = (id, name, over) => ({ id, name, state: 'ready', tools: true, hooks: true, reads: true, ai: false, files: ['/Users/someone/.' + id + '/config.toml', '/Users/someone/.' + id + '/hooks.json'], ...over });
+    const agents = [
+      agent('claude', 'Claude Code', { ai: true, files: ['/Users/someone/.claude.json', '/Users/someone/.claude/settings.json'] }),
+      agent('codex', 'Codex', { tools: false, hooks: false }),
+      agent('grok', 'Grok'),
+      agent('antigravity', 'Antigravity'),
+      agent('cursor', 'Cursor', { state: 'missing', tools: false, hooks: null, reads: null }),
+    ];
+    ctx.view.receive({ type: 'map/agents', req: own[0].req, agents, providers: [], editable: true });
+    await sleep(5);
+    assert.deepEqual(where().querySelectorAll('button').map(node => node.dataset.agent), ['claude', 'codex', 'grok', 'antigravity'], 'Cursor’s CLI is not installed and no session of it shows: no chip');
+    assert.equal(text(chip('antigravity')), 'Antigravity', 'no usage numbers');
+    assert.match(text(chip('codex')), /^Codex○$/, 'signed in, not connected: the hollow circle');
+    assert.match(chip('codex').getAttribute('title'), /not connected to Yamori/);
+    assert.ok(!chip('claude').className.includes('live'));
+
+    // A Claude Code session at work: its chip gets the dot.
+    const t = Date.now();
+    await ctx.show(payload({ from: t - 10 * M, to: t, problems: [], sentences: [], changed: [],
+      sessions: [{ id: 'c1', agent: 'claude', title: 'Add a yearly plan', startedAt: t - 10 * M, lastEventAt: t, state: 'live' }], moves: { c1: [] } }));
+    assert.ok(chip('claude').className.includes('live'), 'working now');
+    assert.ok(chip('claude').querySelector('.bn-agent-live'));
+
+    // Codex's card: its sessions here (from its logs) and what is connected.
+    assert.equal(card().hidden, true);
+    press(chip('codex'));
+    assert.equal(card().hidden, false);
+    const asked = ctx.posts.filter(post => post.type === 'map/agentSessions').at(-1);
+    assert.equal(asked.agent, 'codex');
+    assert.match(text(card()), /Codex.*Signed in.*Reading…/);
+    ctx.view.receive({ type: 'map/agentSessions', req: asked.req, agent: 'codex', total: 3, reading: true, sessions: [
+      { id: 'x1', title: 'Fix the timeouts', startedAt: t - 90 * M, lastEventAt: t - 60 * M, state: 'done', edits: 4 },
+      { id: 'x2', title: 'Rename the plans', startedAt: t - 3 * 86400_000, lastEventAt: t - 3 * 86400_000, state: 'idle', edits: 1 },
+    ] });
+    await sleep(5);
+    assert.match(text(card()), /In this project · 3 sessions.*Fix the timeouts.*1 h ago.*Rename the plans/);
+    assert.match(text(card()), /Yamori reads its sessions.*Yamori’s tools aren’t in its settings.*Yamori’s hooks aren’t in its settings.*plain words come from another agent/);
+    const sessionRow = card().querySelectorAll('button').find(node => node.dataset.id === 'x1');
+    assert.equal(sessionRow.dataset.bins, 'sessionOpen', 'a session opens as search opens one');
+
+    // Connect: first it says which files change, then it asks the host.
+    const connect = () => card().querySelectorAll('button').find(node => node.dataset.bins === 'agentConnect');
+    press(connect());
+    assert.match(text(card()), /Adds Yamori’s tools and hooks to Codex’s settings: ~\/\.codex\/config\.toml and ~\/\.codex\/hooks\.json\. Your own settings stay as they are\./);
+    assert.ok(!ctx.posts.some(post => post.type === 'map/agents' && post.connect), 'nothing is changed on the first click');
+    press(connect());
+    const request = ctx.posts.filter(post => post.type === 'map/agents').at(-1);
+    assert.equal(request.connect, 'codex');
+    ctx.view.receive({ type: 'map/agents', req: request.req, providers: [], editable: true, connected: { agent: 'codex', lines: ['Codex: connected', 'Codex: hooks added'] },
+      agents: agents.map(one => one.id === 'codex' ? { ...one, tools: true, hooks: true } : one) });
+    await sleep(5);
+    assert.match(text(card()), /Codex: connected · Codex: hooks added\. Start a new Codex session to use Yamori’s tools\. Codex asks you to trust a new hook once: open \/hooks in Codex\./);
+    assert.equal(connect(), undefined, 'connected: no Connect');
+    assert.match(text(card()), /Yamori’s tools: it can look up the map.*Hooks: after a search or read/);
+
+    // Use it for Yamori's words: the Pseudocode setting's provider.
+    press(card().querySelectorAll('button').find(node => node.dataset.bins === 'agentWords'));
+    const words = ctx.posts.filter(post => post.type === 'map/agents').at(-1);
+    assert.deepEqual(words.save, { scope: 'pseudocode', value: { provider: 'codex', model: '', speed: 'default' } });
+
+    // The × closes it; Settings lists every agent, Cursor too.
+    ctx.view.receive({ type: 'map/agents', req: words.req, providers: [], editable: true, agents });
+    press(card().querySelectorAll('button').find(node => node.dataset.bins === 'agentClose'));
+    assert.equal(card().hidden, true);
+    press(shell.querySelectorAll('button').find(node => node.dataset.bins === 'agentsToggle'));
+    const settings = ctx.posts.filter(post => post.type === 'map/agents').at(-1);
+    ctx.view.receive({ type: 'map/agents', req: settings.req, providers: [], editable: true, agents });
+    const panel = ctx.root.querySelector('#bn-agents-panel');
+    // Settings as pages: a menu, a breadcrumb, the Agents page first.
+    assert.deepEqual(panel.querySelectorAll('.bn-set-item').map(node => node.dataset.page), ['agents', 'writing', 'rules']);
+    assert.match(text(panel.querySelector('.bn-agents-header')), /^Settings›Agents/);
+    const page = panel.querySelectorAll('.bn-set-page').find(node => !node.hidden);
+    assert.equal(page.dataset.page, 'agents');
+    assert.match(text(page), /Installed4 detected.*Claude CodeworkingYamori’s words~?.*Signed in✓ Connected›CodexSigned inConnect›GrokSigned in✓ Connected›AntigravitySigned in✓ Connected›Not on this computer1CursorInstall its CLI.*CLI not installed/);
+    assert.equal(page.querySelectorAll('button').find(node => node.dataset.agent === 'cursor' && node.dataset.bins === 'agentCard').disabled, true, 'no card for an agent that is not here');
+    press(panel.querySelectorAll('.bn-set-item').find(node => node.dataset.page === 'rules'));
+    assert.equal(panel.querySelectorAll('.bn-set-page').find(node => !node.hidden).dataset.page, 'rules');
+    assert.match(text(panel.querySelector('.bn-agents-header')), /^Settings›Rules for agents/);
+    press(panel.querySelectorAll('.bn-set-item').find(node => node.dataset.page === 'agents'));
+    // Connect from Settings: Settings closes, and Codex's card says which files change.
+    press(panel.querySelectorAll('button').find(node => node.dataset.bins === 'agentConnectOpen' && node.dataset.agent === 'codex'));
+    assert.equal(panel.hidden, true);
+    assert.match(text(card()), /Codex.*Adds Yamori’s tools and hooks to Codex’s settings/);
+    // A row opens its card.
+    press(shell.querySelectorAll('button').find(node => node.dataset.bins === 'agentsToggle'));
+    press(panel.querySelectorAll('button').find(node => node.dataset.agent === 'grok'));
+    assert.equal(panel.hidden, true, 'Settings closes: the card docks beside the map');
+    assert.equal(card().hidden, false);
+    assert.match(text(card()), /Grok/);
+  } finally { ctx.done(); }
+});
+
