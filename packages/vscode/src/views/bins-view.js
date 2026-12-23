@@ -485,6 +485,31 @@ body.vscode-high-contrast:has(#stages-view.st-bins-on), body.vscode-high-contras
 .st-bins .bn-agents-field input[type="checkbox"] { margin: 0; justify-self: start; width: 16px; height: 16px; accent-color: var(--bn-focus); }
 .st-bins .bn-agents-actions { display: flex; justify-content: flex-end; align-items: center; flex-wrap: wrap; gap: 8px; padding: 10px 16px; border-top: 1px solid var(--bn-hair); }
 .st-bins .bn-agents-message { margin: 0; color: var(--bn-muted); }
+.st-bins .bn-agents-panel { overflow: hidden; }
+.st-bins .bn-set { display: grid; grid-template-columns: 216px minmax(0, 1fr); height: 100%; }
+.st-bins .bn-set-nav { display: flex; flex-direction: column; gap: 1px; min-height: 0; overflow: auto; padding: 16px 10px; border-right: 1px solid var(--bn-hair); background: var(--bn-surface); }
+.st-bins .bn-set-group { margin: 16px 10px 6px; font: 600 11px/1.3 var(--bn-mono); letter-spacing: .05em; text-transform: uppercase; color: var(--bn-muted); }
+.st-bins .bn-set-group:first-child { margin-top: 4px; }
+.st-bins .bn-set-item { all: unset; box-sizing: border-box; cursor: pointer; padding: 7px 10px; border-radius: 7px; font-size: 13px; color: var(--bn-ink); }
+.st-bins .bn-set-item:hover { background: color-mix(in oklch, var(--bn-ink) 6%, transparent); }
+.st-bins .bn-set-item.on { background: color-mix(in oklch, var(--bn-ink) 11%, transparent); font-weight: 600; }
+.st-bins .bn-set-item:focus-visible { outline: 2px solid var(--bn-focus); outline-offset: -2px; }
+.st-bins .bn-set-main { min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; }
+.st-bins .bn-set-main > .bn-agents-header { position: sticky; top: 0; z-index: 2; max-width: none; padding: 13px 22px; border-bottom: 1px solid var(--bn-hair); background: var(--bn-page); }
+.st-bins .bn-set-crumb { display: flex; align-items: baseline; gap: 10px; min-width: 0; font-size: 14px; }
+.st-bins .bn-set-crumb h2 { margin: 0; font-size: 14px; font-weight: 500; letter-spacing: 0; color: var(--bn-muted); }
+.st-bins .bn-set-sep { color: var(--bn-muted); }
+.st-bins .bn-set-crumb-page { font-weight: 600; color: var(--bn-ink); }
+.st-bins .bn-set-main > .bn-agents-body { padding-top: 22px; }
+.st-bins .bn-set-page { display: grid; gap: 14px; }
+.st-bins .bn-set-page[hidden] { display: none; }
+.st-bins .bn-agents-note { display: grid; gap: 6px; padding: 11px 16px; border-top: 1px solid var(--bn-hair); }
+@container (max-width: 640px) {
+  .st-bins .bn-set { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  .st-bins .bn-set-nav { flex-direction: row; overflow-x: auto; padding: 8px; border-right: 0; border-bottom: 1px solid var(--bn-hair); }
+  .st-bins .bn-set-group { display: none; }
+  .st-bins .bn-set-item { white-space: nowrap; }
+}
 @container (max-width: 520px) {
   .st-bins .bn-agents-field { grid-template-columns: minmax(0, 1fr); }
   .st-bins .bn-agents-header { padding-block: 12px; }
@@ -1847,10 +1872,15 @@ function createBinsView(env) {
   // The rules your agents follow here, for the whole repo (the panel's rules view).
   const rulesPill = tool('rules', h('span', { class: 'bn-pill-label' }, 'Rules for agents'), 'M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6z', { class: 'bn-btn bn-rules-pill', 'aria-label': 'Rules for agents', 'aria-pressed': 'false', 'aria-controls': 'bn-side', title: 'The rules your agents follow in this project' });
   const agentsClose = tool('agentsClose', '', 'M6 6l12 12M18 6L6 18', { class: 'bn-btn bn-icon-btn', 'aria-label': 'Close agents' });
-  const agentsRefresh = tool('agentsRefresh', 'Refresh', undefined, { class: 'bn-btn sm' });
+  const agentsRefresh = tool('agentsRefresh', 'Refresh', 'M20 11a8 8 0 1 0-2 6M20 5v6h-6', { class: 'bn-btn sm bn-set-refresh', title: 'Look for your agents again' });
   const agentsBody = h('div', { class: 'bn-agents-body' });
+  // Settings as pages: a menu on the left, one page at a time on the right, under its breadcrumb.
+  const agentsNav = h('nav', { class: 'bn-set-nav', 'aria-label': 'Settings pages' });
+  const agentsCrumb = h('span', { class: 'bn-set-crumb-page' });
   const agentsPanel = h('section', { id: 'bn-agents-panel', class: 'bn-agents-panel', role: 'dialog', 'aria-labelledby': 'bn-agents-heading' },
-    h('header', { class: 'bn-agents-header' }, h('h2', { id: 'bn-agents-heading' }, 'Settings'), h('div', { class: 'bn-actions' }, agentsRefresh, agentsClose)), agentsBody);
+    h('div', { class: 'bn-set' }, agentsNav, h('div', { class: 'bn-set-main' },
+      h('header', { class: 'bn-agents-header' }, h('div', { class: 'bn-set-crumb' }, h('h2', { id: 'bn-agents-heading' }, 'Settings'), h('span', { class: 'bn-set-sep', 'aria-hidden': 'true' }, '›'), agentsCrumb),
+        h('div', { class: 'bn-actions' }, agentsClose)), agentsBody)));
   agentsPanel.hidden = true;
   // Compare is the river of another branch: its chip in the river's label opens this list.
   const branchButton = tool('branchMenu', 'Compare', undefined, { 'aria-expanded': 'false', 'aria-haspopup': 'dialog', 'aria-controls': 'bn-branch-menu', title: 'Compare a branch or pull request' });
@@ -5630,8 +5660,15 @@ function createBinsView(env) {
       ui.agentsReq ? h('p', { class: 'bn-agents-message', role: 'status' }, ui.agentSaving ? 'Saving agent settings…' : 'Checking agent status…') : undefined,
       ui.agentNotice ? h('p', { class: 'bn-agents-message', role: 'status', tabindex: '-1' }, ui.agentNotice) : undefined,
       result?.editable === false ? h('p', { class: 'bn-agents-message' }, 'Trust this workspace to change agent settings.') : undefined,
-      data.parts?.trail ? learningSection() : undefined,
-      providers.length ? form('pseudocode', 'Pseudocode', 'This project · Applies to new step walkthroughs',
+    ].filter(Boolean), ...settingsPages(locked, section, heading, rows, row, field, form, save, select, providers, pseudocode, selected, walkthroughDraft, readiness, modelLabel));
+  }
+  // The pages, all in the panel and one shown (ui.settingsPage), Agents first. A page with nothing
+  // to show is left out of the menu.
+  function settingsPages(locked, section, heading, rows, row, field, form, save, select, providers, pseudocode, selected, walkthroughDraft, readiness, modelLabel) {
+    const result = ui.agents;
+    const pages = [
+      ['agents', 'Agents', 'Agents', [pastSessionsLine(!(result?.agents || []).some(agent => agent.id === 'cursor')), binsAgents?.settingsPage(agentsRefresh)]],
+      ['writing', 'AI writing', 'Agents', [providers.length ? form('pseudocode', 'Pseudocode', 'This project · Applies to new step walkthroughs',
         field('provider', 'Provider', 'Choose who writes new pseudocode.', select('provider', walkthroughDraft.provider, [
           ['', 'Use configured provider'], ...providers.map(item => [item.id, item.label + ' · ' + readiness[item.state]]),
         ])),
@@ -5644,18 +5681,29 @@ function createBinsView(env) {
           pseudocode.quick ? row('Quick model', modelLabel(pseudocode.quick)) : undefined,
           row('Main model', modelLabel(pseudocode.main) || 'CLI default')) : rows(row('Active provider', 'None selected')),
         save('pseudocode', walkthroughDraft)) : undefined,
+        section('Runs without AI', 'Rules and Value flow trace the source locally.')]],
+      // Rules for agents: which agents read the file.
+      ['rules', 'Rules for agents', 'Agents', [section('Rules for agents', 'Kept in a marked block of AGENTS.md, at the root of this repo.', h('div', { class: 'bn-agents-note' }, ...rulesView.settingsLine()))]],
       // Yamori asks: how big a commit's change must be before it is asked about.
-      result?.asks ? section('Yamori asks', 'This project · Applies to new commits',
+      ['asks', 'Yamori asks', 'This project', [result?.asks ? section('Yamori asks', 'This project · Applies to new commits',
         field('asks-min', 'Ask about a change when at least this many functions run it', 'Or when functions in two other parts run it.',
           h('input', { type: 'number', id: 'bn-agent-asks-min', min: '1', max: '500', step: '1', value: String(result.asks.min), disabled: locked, 'aria-describedby': 'bn-agent-asks-min-hint' })),
-        h('div', { class: 'bn-agents-actions' }, h('button', { type: 'button', class: 'bn-btn', data: { bins: 'asksMinSave' }, disabled: locked }, 'Save'))) : undefined,
-      result?.history ? historySection(result.history, section, rows, row, locked) : undefined,
-      pastSessionsLine(),
-      binsAgents?.settingsSection(section),
-      // Rules for agents: which agents read the file.
-      section('Rules for agents', 'Kept in a marked block of AGENTS.md, at the root of this repo.', ...rulesView.settingsLine()),
-      section('Runs without AI', 'Rules and Value flow trace the source locally.'),
-    ].filter(Boolean));
+        h('div', { class: 'bn-agents-actions' }, h('button', { type: 'button', class: 'bn-btn', data: { bins: 'asksMinSave' }, disabled: locked }, 'Save'))) : undefined]],
+      ['history', 'Yamori history', 'This project', [result?.history ? historySection(result.history, section, rows, row, locked) : undefined]],
+      ['learning', 'Learning trail', 'This project', [data.parts?.trail ? learningSection() : undefined]],
+    ].map(([id, label, group, content]) => ({ id, label, group, content: content.filter(Boolean) })).filter(page => page.content.length);
+    const current = pages.find(page => page.id === ui.settingsPage) || pages[0];
+    agentsCrumb.replaceChildren(current?.label || '');
+    let group;
+    agentsNav.replaceChildren(...pages.flatMap(page => [
+      page.group !== group ? h('p', { class: 'bn-set-group' }, (group = page.group)) : undefined,
+      h('button', { type: 'button', class: 'bn-set-item' + (page === current ? ' on' : ''), data: { bins: 'settingsPage', page: page.id }, 'aria-current': page === current ? 'page' : undefined }, page.label),
+    ].filter(Boolean)));
+    return pages.map(page => {
+      const node = h('div', { class: 'bn-set-page', data: { page: page.id } }, ...page.content);
+      node.hidden = page !== current;
+      return node;
+    });
   }
 
   // Yamori history: its disk use, and Delete (a second click confirms; the files stay as they are).
@@ -5681,15 +5729,17 @@ function createBinsView(env) {
   }
 
   // Reading past agent sessions (for search and Past sessions here): one quiet line while it
-  // reads, none once done; Cursor's logs are said to be not read yet when they are on disk.
-  function pastSessionsLine() {
+  // reads, none once done; Cursor's logs are said to be not read yet when they are on disk (in its
+  // row on the Agents page, when the agents are listed).
+  function pastSessionsLine(cursorLine = true) {
     const index = ui.sessionIndex;
     if (!index?.enabled) return undefined;
     const reading = index.total > 0 && index.done < index.total;
-    if (!reading && !index.cursor) return undefined;
+    const cursor = cursorLine && index.cursor;
+    if (!reading && !cursor) return undefined;
     return h('div', { class: 'bn-agents-past' }, ...[
       reading ? h('p', { class: 'bn-agents-message', role: 'status' }, 'Reading past agent sessions · ' + index.done + ' of ' + index.total) : undefined,
-      index.cursor ? h('p', { class: 'bn-muted' }, 'Cursor sessions are not read yet.') : undefined].filter(Boolean));
+      cursor ? h('p', { class: 'bn-muted' }, 'Cursor sessions are not read yet.') : undefined].filter(Boolean));
   }
 
   function refreshAgents(fresh = false, save, extra = {}) {
@@ -5979,10 +6029,11 @@ function createBinsView(env) {
       }
       else if (what === 'askPart' && target.dataset.part) { setAsksOpen(false); const keys = ['job:' + target.dataset.part, ...(target.dataset.stage ? ['stage:' + target.dataset.stage] : [])]; void goPath(keys).then(() => flash([keys.at(-1)], 'What the change touches')); }
       else if (what === 'asksToggle') setAsksOpen(!asks.open);
-      else if (/^agent(Card|Close|Connect|ConnectCancel|Words)$/.test(what)) {
+      else if (what === 'settingsPage' && target.dataset.page) { ui.settingsPage = target.dataset.page; drawAgents(); if (agentsBody.parentNode) agentsBody.parentNode.scrollTop = 0; agentsBody.querySelector?.('.bn-set-page:not([hidden]) h3')?.focus?.({ preventScroll: true }); }
+      else if (/^agent(Card|Close|Connect|ConnectCancel|ConnectOpen|Words)$/.test(what)) {
         // From Settings: the card docks beside the map, so Settings closes first.
-        if (what === 'agentCard' && !agentsPanel.hidden) toggleAgents(false, false);
-        if (what === 'agentCard') { closeAsset?.(); closeFlow?.(); }
+        if ((what === 'agentCard' || what === 'agentConnectOpen') && !agentsPanel.hidden) toggleAgents(false, false);
+        if (what === 'agentCard' || what === 'agentConnectOpen') { closeAsset?.(); closeFlow?.(); }
         binsAgents.act(what, target);
         chrome();
       }

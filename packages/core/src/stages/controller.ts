@@ -513,12 +513,14 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
       const quick = useQuickWalkthrough(profile) ? await walkthroughConnection('cheap', profile, true).catch(() => undefined) : undefined;
       return { provider: main.provider, main: main.model || undefined, quick: quick?.model || undefined, fast: !!quick };
     };
+    const clis: Record<string, string | undefined> = {};
     const [pseudocode, providers] = await Promise.all([
       describeConnection(),
       Promise.all(Object.entries(engine.PROVIDERS).map(async ([id, label]) => {
         const status = await engine.providerStatus(id, map.agentProviderPath?.(id) || '', { fresh }).catch(() => undefined);
         const state = !status ? 'unknown' : !status.installed ? 'missing' : status.signedIn === true ? 'ready'
           : status.signedIn === false ? 'signedOut' : 'unknown';
+        if (status?.installed) clis[id] = status.path;
         return { id, label, state };
       })),
     ]);
@@ -529,6 +531,7 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
         states: Object.fromEntries(providers.map(one => [one.id, one.state])) as any,
         reads: map.agentReads?.() ?? [],
         ai: pseudocode?.provider,
+        clis,
       });
     } catch { /* The chips wait for the next ask. */ }
     // Yamori asks: how many functions must run a change before it is asked about (behaviour.ts).

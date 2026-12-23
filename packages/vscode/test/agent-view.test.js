@@ -794,7 +794,23 @@ test('your agents: a chip each in the bottom bar (a dot while one works, no usag
     const settings = ctx.posts.filter(post => post.type === 'map/agents').at(-1);
     ctx.view.receive({ type: 'map/agents', req: settings.req, providers: [], editable: true, agents });
     const panel = ctx.root.querySelector('#bn-agents-panel');
-    assert.match(text(panel), /Agents.*Claude Code.*Signed in · working now · connected.*Codex.*not connected.*Antigravity.*Signed in · connected.*Cursor.*CLI not installed/);
+    // Settings as pages: a menu, a breadcrumb, the Agents page first.
+    assert.deepEqual(panel.querySelectorAll('.bn-set-item').map(node => node.dataset.page), ['agents', 'writing', 'rules']);
+    assert.match(text(panel.querySelector('.bn-agents-header')), /^Settings›Agents/);
+    const page = panel.querySelectorAll('.bn-set-page').find(node => !node.hidden);
+    assert.equal(page.dataset.page, 'agents');
+    assert.match(text(page), /Installed4 detected.*Claude CodeworkingYamori’s words~?.*Signed in✓ Connected›CodexSigned inConnect›GrokSigned in✓ Connected›AntigravitySigned in✓ Connected›Not on this computer1CursorInstall its CLI.*CLI not installed/);
+    assert.equal(page.querySelectorAll('button').find(node => node.dataset.agent === 'cursor' && node.dataset.bins === 'agentCard').disabled, true, 'no card for an agent that is not here');
+    press(panel.querySelectorAll('.bn-set-item').find(node => node.dataset.page === 'rules'));
+    assert.equal(panel.querySelectorAll('.bn-set-page').find(node => !node.hidden).dataset.page, 'rules');
+    assert.match(text(panel.querySelector('.bn-agents-header')), /^Settings›Rules for agents/);
+    press(panel.querySelectorAll('.bn-set-item').find(node => node.dataset.page === 'agents'));
+    // Connect from Settings: Settings closes, and Codex's card says which files change.
+    press(panel.querySelectorAll('button').find(node => node.dataset.bins === 'agentConnectOpen' && node.dataset.agent === 'codex'));
+    assert.equal(panel.hidden, true);
+    assert.match(text(card()), /Codex.*Adds Yamori’s tools and hooks to Codex’s settings/);
+    // A row opens its card.
+    press(shell.querySelectorAll('button').find(node => node.dataset.bins === 'agentsToggle'));
     press(panel.querySelectorAll('button').find(node => node.dataset.agent === 'grok'));
     assert.equal(panel.hidden, true, 'Settings closes: the card docks beside the map');
     assert.equal(card().hidden, false);

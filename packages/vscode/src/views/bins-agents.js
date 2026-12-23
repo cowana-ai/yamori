@@ -185,17 +185,39 @@ function createBinsAgents({ agentView, announce, dockBranch, h, nextSeq, openSes
       card.notice ? h('p', { class: 'bn-agents-message', role: 'status' }, card.notice) : undefined].filter(Boolean);
   }
 
-  // --- settings: one row each ------------------------------------------------------------
-  function settingsSection(section) {
-    const agents = list();
-    if (!agents.length) return undefined;
-    const working = live();
-    return section('Agents', 'On this computer · Click one for its sessions here and Connect',
-      h('ul', { class: 'bn-agent-rows' }, agents.map(agent => h('li', {},
-        h('button', { type: 'button', class: 'bn-agent-row' + (agent.state === 'missing' ? ' gone' : ''), data: { bins: 'agentCard', agent: agent.id }, disabled: agent.state === 'missing' && !seen().has(agent.id) },
-          icon(agent.id), h('span', { class: 'bn-agent-row-name' }, agent.name),
-          h('span', { class: 'bn-agent-row-state' }, [STATE[agent.state], working.has(agent.id) ? 'working now' : undefined,
-            agent.state === 'missing' ? undefined : agent.tools ? 'connected' : 'not connected'].filter(Boolean).join(' · ')))))));
+  // --- Settings › Agents: the agents on this computer, a row each, then those that aren't --------
+  function settingsPage(refresh) {
+    const agents = list(), working = live(), here = seen();
+    const installed = agents.filter(agent => agent.state !== 'missing'), missing = agents.filter(agent => agent.state === 'missing');
+    const head = (title, count, extra) => h('div', { class: 'bn-set-listhead' }, h('h3', { tabindex: '-1' }, title),
+      count ? h('span', { class: 'bn-set-pill' }, count) : undefined, extra ? h('span', { class: 'bn-set-grow' }) : undefined, extra);
+    if (!agents.length) return h('div', { class: 'bn-set-agents' }, head('Installed', '', refresh),
+      h('p', { class: 'bn-muted bn-set-desc' }, ui.agentsReq ? 'Looking for your agents…' : 'No agents found yet. Refresh looks again.'));
+    return h('div', { class: 'bn-set-agents' },
+      head('Installed', installed.length + ' detected', refresh),
+      h('p', { class: 'bn-muted bn-set-desc' }, 'The coding agents on this computer. Connected, they look things up in Yamori’s map; Yamori reads their sessions to show what they did.'),
+      installed.length ? h('ul', { class: 'bn-set-list' }, installed.map(agent => agentRow(agent, working.has(agent.id), true))) : h('p', { class: 'bn-muted' }, 'None found.'),
+      ...(missing.length ? [head('Not on this computer', String(missing.length)), h('ul', { class: 'bn-set-list' }, missing.map(agent => agentRow(agent, false, here.has(agent.id))))] : []));
+  }
+  function agentRow(agent, busy, opens) {
+    const gone = agent.state === 'missing';
+    const [tone, words] = { ready: ['ok', 'Signed in'], signedOut: ['warn', 'Sign-in needed'], missing: ['off', 'CLI not installed'] }[agent.state] || ['', 'Installed'];
+    const cursorNote = agent.id === 'cursor' && ui.sessionIndex?.enabled && ui.sessionIndex?.cursor ? 'its sessions aren’t read yet' : '';
+    const sub = gone ? ['Install its CLI (in VS Code: Yamori: Set Up AI), then Refresh', cursorNote].filter(Boolean).join(' · ') : agent.cli ? tilde(agent.cli) : '';
+    const connected = agent.tools && agent.hooks !== false;
+    return h('li', { class: 'bn-set-row' + (gone ? ' gone' : '') + (opens ? '' : ' still') },
+      h('button', { type: 'button', class: 'bn-set-open', data: { bins: 'agentCard', agent: agent.id }, disabled: !opens, title: opens ? 'Its sessions here and what is connected' : undefined },
+        h('span', { class: 'bn-set-icon' }, icon(agent.id)),
+        h('span', { class: 'bn-set-text' },
+          h('span', { class: 'bn-set-name' }, agent.name,
+            busy ? h('span', { class: 'bn-set-tag live' }, 'working') : undefined,
+            agent.ai ? h('span', { class: 'bn-set-tag' }, 'Yamori’s words') : undefined),
+          sub ? h('span', { class: 'bn-set-sub' + (gone ? '' : ' mono') }, sub) : undefined)),
+      h('span', { class: 'bn-set-ctl' },
+        h('span', { class: 'bn-set-state ' + tone }, words),
+        gone ? undefined : connected ? h('span', { class: 'bn-set-conn' }, '✓ Connected')
+          : h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'agentConnectOpen', agent: agent.id }, disabled: ui.agents?.editable === false }, 'Connect'),
+        opens ? h('span', { class: 'bn-set-chev', 'aria-hidden': 'true' }, '›') : undefined));
   }
 
   // The map's clicks: true when one was this part's.
@@ -203,12 +225,19 @@ function createBinsAgents({ agentView, announce, dockBranch, h, nextSeq, openSes
     if (what === 'agentCard' && target.dataset.agent) { open(target.dataset.agent); return true; }
     if (what === 'agentClose') { close(); return true; }
     if (what === 'agentConnect' && target.dataset.agent) { connect(target.dataset.agent); return true; }
+    // Connect from Settings: its card opens, already saying which files change.
+    if (what === 'agentConnectOpen' && target.dataset.agent) {
+      if (card.open !== target.dataset.agent) open(target.dataset.agent);
+      card.confirm = true;
+      draw();
+      return true;
+    }
     if (what === 'agentConnectCancel') { card.confirm = false; draw(); return true; }
     if (what === 'agentWords' && target.dataset.agent) { useForWords(target.dataset.agent); return true; }
     return false;
   }
 
-  return { panel, chips, draw, takeAgents, takeOwn, takeSessions, settingsSection, act, close, isOpen: () => !!card.open, stale: () => agentsKey() !== card.drawn, ask };
+  return { panel, chips, draw, takeAgents, takeOwn, takeSessions, settingsPage, act, close, isOpen: () => !!card.open, stale: () => agentsKey() !== card.drawn, ask };
 }
 
 const BINS_AGENTS_STYLE = `
@@ -247,14 +276,47 @@ const BINS_AGENTS_STYLE = `
 .st-bins .bn-agent-confirm { margin: 0; padding: 10px 12px; display: grid; gap: 8px; border: 1px solid var(--bn-hair); border-radius: var(--bn-r-lg, 8px); }
 .st-bins .bn-agent-confirm p { margin: 0; font-size: 12.5px; overflow-wrap: anywhere; }
 .st-bins .bn-agent-card > .bn-agents-message { margin: 0; }
-.st-bins .bn-agent-rows { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
-.st-bins .bn-agent-row { all: unset; box-sizing: border-box; cursor: pointer; width: 100%; display: grid; grid-template-columns: 18px auto minmax(0, 1fr); align-items: center; gap: 8px; padding: 6px 8px; border-radius: 6px; font-size: 12.5px; color: var(--bn-ink); }
-.st-bins .bn-agent-row:hover:not(:disabled) { background: color-mix(in oklch, var(--bn-ink) 7%, transparent); }
-.st-bins .bn-agent-row:focus-visible { outline: 2px solid var(--bn-focus); outline-offset: 1px; }
-.st-bins .bn-agent-row:disabled { cursor: default; }
-.st-bins .bn-agent-row.gone { opacity: .55; }
-.st-bins .bn-agent-row .bn-av-icon { width: 18px; height: 18px; }
-.st-bins .bn-agent-row-state { justify-self: end; font-size: 11.5px; color: var(--bn-muted); text-align: right; }
+.st-bins .bn-set-agents { display: grid; gap: 10px; }
+.st-bins .bn-set-listhead { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
+.st-bins .bn-set-listhead h3 { margin: 0; font-size: 16px; letter-spacing: -.01em; outline: none; }
+.st-bins .bn-set-pill { padding: 1px 8px; border: 1px solid var(--bn-hair); border-radius: 999px; font-size: 11.5px; color: var(--bn-muted); }
+.st-bins .bn-set-grow { flex: 1; }
+.st-bins .bn-set-desc { margin: -4px 0 2px; font-size: 12.5px; }
+.st-bins .bn-set-list { list-style: none; margin: 0 0 12px; padding: 0; overflow: hidden; border: 1px solid var(--bn-hair); border-radius: var(--bn-r-lg); background: var(--bn-surface); }
+.st-bins .bn-set-row { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 14px; padding: 12px 16px; }
+.st-bins .bn-set-row + .bn-set-row { border-top: 1px solid var(--bn-hair); }
+.st-bins .bn-set-row:not(.still):hover { background: color-mix(in oklch, var(--bn-ink) 4%, transparent); }
+.st-bins .bn-set-open { all: unset; cursor: pointer; display: flex; align-items: center; gap: 12px; min-width: 0; }
+.st-bins .bn-set-open::after { content: ''; position: absolute; inset: 0; }
+.st-bins .bn-set-open:disabled { cursor: default; }
+.st-bins .bn-set-open:focus-visible::after { outline: 2px solid var(--bn-focus); outline-offset: -2px; }
+.st-bins .bn-set-icon { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 9px; background: color-mix(in oklch, var(--bn-ink) 6%, transparent); }
+.st-bins .bn-set-icon .bn-av-icon { width: 22px; height: 22px; }
+.st-bins .bn-set-text { display: grid; gap: 2px; min-width: 0; }
+.st-bins .bn-set-name { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 14px; font-weight: 600; color: var(--bn-ink); }
+.st-bins .bn-set-tag { padding: 0 7px; border-radius: 999px; font-size: 11px; font-weight: 500; line-height: 18px; color: var(--bn-muted); background: color-mix(in oklch, var(--bn-ink) 8%, transparent); }
+.st-bins .bn-set-tag.live { color: var(--av-mint, #6cd294); background: color-mix(in oklch, var(--av-mint, #6cd294) 14%, transparent); }
+.st-bins .bn-set-sub { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--bn-muted); }
+.st-bins .bn-set-sub.mono { font-family: var(--bn-mono); font-size: 11.5px; }
+.st-bins .bn-set-sub:not(.mono) { white-space: normal; }
+.st-bins .bn-set-ctl { position: relative; z-index: 1; display: flex; align-items: center; gap: 10px; pointer-events: none; }
+.st-bins .bn-set-ctl > button { pointer-events: auto; }
+.st-bins .bn-set-state { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--bn-muted); white-space: nowrap; }
+.st-bins .bn-set-state::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: color-mix(in oklch, var(--bn-muted) 50%, transparent); }
+.st-bins .bn-set-state.ok::before { background: var(--av-mint, #6cd294); }
+.st-bins .bn-set-state.warn::before { background: var(--av-amber, #e3b341); }
+.st-bins .bn-set-conn { padding: 1px 8px; border: 1px solid var(--bn-hair); border-radius: 999px; font-size: 12px; color: var(--bn-muted); white-space: nowrap; }
+.st-bins .bn-set-chev { font-size: 18px; line-height: 1; color: var(--bn-muted); }
+.st-bins .bn-set-row.gone :is(.bn-set-icon, .bn-set-name) { opacity: .6; }
+/* A narrow map: the chips keep their geckos (the name is on hover), so the bar stays one line. */
+@container (max-width: 760px) {
+  .st-bins .bn-agent-chip-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .st-bins .bn-agent-chip { padding: 0 4px; }
+}
+@container (max-width: 560px) {
+  .st-bins .bn-set-row { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .st-bins .bn-set-ctl { padding-left: 46px; }
+}
 @media (prefers-reduced-motion: reduce) { .st-bins .bn-agent-live { animation: none; } }
 `;
 

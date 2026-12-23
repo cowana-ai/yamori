@@ -34,6 +34,8 @@ export interface AgentInfo {
   ai: boolean;
   // The files Connect changes, said before it does.
   files: string[];
+  // Its CLI, where Yamori found it.
+  cli?: string;
 }
 
 const readText = (file: string) => {
@@ -120,6 +122,8 @@ export function agentInventory(options: {
   states: Partial<Record<InventoryAgent, ProviderState>>;
   reads?: readonly string[];
   ai?: string;
+  // Each agent's CLI, where the provider status found it.
+  clis?: Partial<Record<InventoryAgent, string | undefined>>;
   home?: string;
   env?: NodeJS.ProcessEnv;
 }): AgentInfo[] {
@@ -137,6 +141,7 @@ export function agentInventory(options: {
       reads: LOGS_READ.has(id) ? (options.reads ?? []).includes(id) : null,
       ai: options.ai === id,
       files: [files.tools, ...(files.hooks ? [files.hooks] : [])],
+      ...(options.clis?.[id] ? { cli: options.clis[id] } : {}),
     };
   });
 }
