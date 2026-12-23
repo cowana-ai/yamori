@@ -27,16 +27,23 @@ function createBinsWorktrees({ agentView, announce, dockBranch, goPath, h, icon,
   // Asked again when the agents did something, never more often than this.
   const REFRESH_MS = 15_000;
   const NAMES = { claude: 'Claude Code', codex: 'Codex', grok: 'Grok', antigravity: 'Antigravity', cursor: 'Cursor' };
-  // list: what core said (undefined until it did); sel: the one the map shows; review: its facts;
-  // facts: what it changes, step by step; words: what each did and does; writes: where the words are;
+  // list: what core said (undefined until it did); sel: the one the map shows, or all; review: its facts;
   // plan: the files the plan it wrote says it will change, placed on the map.
-  const st = { list: undefined, tag: undefined, req: 0, at: 0, timer: undefined, sel: undefined, review: undefined, reviewReq: 0, facts: undefined, factsReq: 0, words: undefined, wordsReq: 0, writes: 'done', plan: undefined, planReq: 0, planKey: '', more: new Set() };
+  const st = { list: undefined, tag: undefined, req: 0, at: 0, timer: undefined, sel: undefined, review: undefined, reviewReq: 0, by: new Map(), plan: undefined, planReq: 0, planKey: '', more: new Set() };
+  // Every worktree at once: the project as it will be with all of their work.
+  const ALL = '*';
+  // The one picked (not all), and the ones the map shows the work of.
+  const one = () => (st.sel && st.sel !== ALL ? st.sel : undefined);
+  const picked = () => (st.sel === ALL ? all().map(item => item.name) : st.sel ? [st.sel] : []);
+  // What the map read of each worktree: facts (its changes), words (what each did and does), writes (where the words are).
+  const slot = name => st.by.get(name) || st.by.set(name, { facts: undefined, words: undefined, writes: 'done', factsReq: 0, wordsReq: 0 }).get(name);
+  const cur = () => (one() ? slot(one()) : undefined);
 
   const all = () => st.list?.worktrees || [];
   // One worktree is just the project: nothing is shown for it.
   const on = () => all().length > 1;
-  const shown = () => (on() ? all().filter(item => !st.sel || item.name === st.sel) : []);
-  const overlaps = () => (on() ? (st.list.overlaps || []).filter(one => !st.sel || one.worktrees.includes(st.sel)) : []);
+  const shown = () => (on() ? all().filter(item => !one() || item.name === st.sel) : []);
+  const overlaps = () => (on() ? (st.list.overlaps || []).filter(over => !one() || over.worktrees.includes(st.sel)) : []);
   const minutes = ms => {
     const gone = Math.max(0, Math.round((Date.now() - ms) / 60000));
     if (gone < 1) return 'just now';
@@ -73,10 +80,10 @@ function createBinsWorktrees({ agentView, announce, dockBranch, goPath, h, icon,
     if (message.req !== st.req || message.same) return;
     st.list = message;
     st.tag = message.tag;
-    if (st.sel && !all().some(item => item.name === st.sel)) { st.sel = undefined; draw(); }
+    if (st.sel && (one() ? !all().some(item => item.name === st.sel) : !on())) { st.sel = undefined; draw(); }
     drawPill();
     if (!menu.hidden) drawMenu();
-    if (st.sel) { askReview(); askChanges(); }
+    if (one()) { askReview(); askChanges(st.sel); } else if (st.sel) { for (const item of all()) askChanges(item.name); draw(); }
     onChange();
   }
 
@@ -86,8 +93,8 @@ function createBinsWorktrees({ agentView, announce, dockBranch, goPath, h, icon,
     if (!on()) { toggleMenu(false); return; }
     const both = (st.list.overlaps || []).length;
     pill.replaceChildren(h('span', {}, 'Worktrees ' + all().length), ...(both ? [h('span', { class: 'bn-wt-pill-over' }, ' · ' + both + ' overlap')] : []),
-      ...(st.sel ? [h('span', { class: 'bn-wt-pill-only' }, ' · ' + st.sel)] : []));
-    pill.setAttribute('aria-label', plural(all().length, 'worktree') + (both ? ', ' + plural(both, 'file') + ' changed in more than one' : '') + (st.sel ? ', showing ' + st.sel : ''));
+      ...(st.sel ? [h('span', { class: 'bn-wt-pill-only' }, ' · ' + (one() || 'all together'))] : []));
+    pill.setAttribute('aria-label', plural(all().length, 'worktree') + (both ? ', ' + plural(both, 'file') + ' changed in more than one' : '') + (st.sel ? ', showing ' + (one() || 'all of them together') : ''));
   }
   function toggleMenu(open = menu.hidden) {
     menu.hidden = !open;
@@ -113,6 +120,7 @@ function createBinsWorktrees({ agentView, announce, dockBranch, goPath, h, icon,
     menu.replaceChildren(...[
       row('', undefined, 'The project now', plural(all().length, 'worktree') + ' with work in them'),
       h('p', { class: 'bn-wt-menu-cap' }, 'As it will be with'),
+      row(ALL, undefined, 'All of them together', 'Everything they change, and where they meet'),
       ...all().map(item => {
         const both = (st.list.overlaps || []).filter(one => one.worktrees.includes(item.name)).length;
         return row(item.name, agentIcon(item.sessions?.[0]?.agent), item.main ? item.name + ' (main checkout)' : item.name,
@@ -135,14 +143,22 @@ function createBinsWorktrees({ agentView, announce, dockBranch, goPath, h, icon,
     return { names, overlap: [...new Set(both.flatMap(one => one.worktrees))], files: both.map(one => one.file), outside };
   }
   // What the picked one changes in this box, once the map has read it.
-  const read = () => (st.facts?.name === st.sel ? st.facts.changes : undefined);
+  const read = (name = one()) => { const facts = name ? st.by.get(name)?.facts : undefined; return facts && !facts.missing ? facts.changes : undefined; };
   const sameStep = (row, item) => row.file === item.file && (row.symbol === item.symbol || String(item.symbol || '').endsWith('.' + row.symbol));
   function rowsOf(item) {
-    const rows = read();
-    if (!rows || !isBox(item)) return undefined;
-    return rows.filter(row => (item.kind === 'step' ? sameStep(row, item) : row.part === item.part && (item.kind === 'job' || row.stage === item.stage)));
+    const loaded = picked().map(name => read(name)).filter(Boolean);
+    if (!loaded.length || !isBox(item)) return undefined;
+    return loaded.flat().filter(row => (item.kind === 'step' ? sameStep(row, item) : row.part === item.part && (item.kind === 'job' || row.stage === item.stage)));
   }
-  const wordsOf = row => (st.facts?.name === st.sel ? st.words?.[row.key] : undefined);
+  const wordsOf = row => st.by.get(row.by)?.words?.[row.key];
+  // "Overlap · 3 worktrees", or how many of them git cannot merge: "Won’t merge · 2 of 3 worktrees".
+  const overWords = (marks, clash) => (!clash ? 'Overlap · ' + marks.overlap.length + ' worktrees' : 'Won’t merge · ' + (clash.names.length < marks.overlap.length ? clash.names.length + ' of ' : '') + marks.overlap.length + ' worktrees');
+  // Two of these that git cannot merge, where the files it could not combine are this box's.
+  function clashOf(marks) {
+    if (!marks?.overlap.length) return undefined;
+    const pairs = (st.list.merges || []).filter(pair => !pair.clean && pair.worktrees.every(name => marks.overlap.includes(name)) && pair.files.some(file => marks.files.includes(file)));
+    return pairs.length ? { names: [...new Set(pairs.flatMap(pair => pair.worktrees))], files: [...new Set(pairs.flatMap(pair => pair.files))] } : undefined;
+  }
   const behaves = row => !wordsOf(row)?.same;
   // The picked one's boxes stand out the way a compared branch's do; the rest step back.
   function classOf(item) {
@@ -157,25 +173,27 @@ function createBinsWorktrees({ agentView, announce, dockBranch, goPath, h, icon,
   function badges(item) {
     const marks = marksOf(item);
     const open = (name, cls, words, title) => h('button', { type: 'button', class: 'bn-badge bn-wt-badge ' + cls, data: { bins: 'worktreeOpen', name }, title }, words);
+    const clash = clashOf(marks);
     if (st.sel) {
       const rows = rowsOf(item);
-      const later = plannedIn(item).length;
+      const later = one() ? plannedIn(item).length : 0;
       const soon = later ? h('span', { class: 'bn-badge bn-wt-badge plan', title: 'Its plan says it will change this. It has not yet.' }, item.kind === 'step' ? 'planned' : later + ' planned') : undefined;
       if (!rows?.length && !marks) return soon ? [soon] : [];
-      const others = (marks?.overlap || []).filter(name => name !== st.sel);
+      const others = one() ? (marks?.overlap || []).filter(name => name !== st.sel) : [], many = !one() && marks?.overlap.length;
       const fresh = (rows || []).filter(row => row.added).length, edited = (rows || []).length - fresh;
       const count = item.kind === 'step' ? (fresh && !edited ? 'New' : 'Changes') : [edited ? plural(edited, 'step') + (edited === 1 ? ' changes' : ' change') : '', fresh ? fresh + ' new' : ''].filter(Boolean).join(' · ');
       return [
-        rows?.length ? h('span', { class: 'bn-badge bn-wt-badge now', title: 'With ' + st.sel + '’s work' }, count) : undefined,
+        rows?.length ? h('span', { class: 'bn-badge bn-wt-badge now', title: 'With ' + [...new Set(rows.map(row => row.by))].join(' and ') + '’s work' }, count) : undefined,
         soon,
-        others.length ? open(others[0], 'over', 'Also in ' + (others.length > 1 ? others.length + ' others' : others[0]), others.join(' and ') + ' also change ' + marks.files.join(', ') + ' · show it') : undefined,
+        others.length ? open(others.length > 1 ? ALL : others[0], 'over', (clash?.names.includes(st.sel) ? 'Won’t merge with ' : 'Also in ') + (others.length > 1 ? others.length + ' others' : others[0]), others.join(' and ') + ' also change ' + marks.files.join(', ') + (clash ? '. Git cannot merge ' + clash.names.join(' and ') + ' there' : '') + ' · show it') : undefined,
+        many ? h('span', { class: 'bn-badge bn-wt-badge over', title: marks.overlap.join(' and ') + ' change ' + marks.files.join(', ') + (clash ? '. Git cannot merge ' + clash.names.join(' and ') + ' there.' : '. Git can merge them.') }, overWords(marks, clash)) : undefined,
         marks?.outside.length ? h('span', { class: 'bn-badge bn-wt-badge out', title: 'Its brief did not name this' }, 'outside brief') : undefined,
       ].filter(Boolean);
     }
     if (!marks) return [];
     const first = marks.names[0];
     return [
-      marks.overlap.length ? open(marks.overlap[0], 'over', 'Overlap · ' + marks.overlap.length + ' worktrees', marks.overlap.join(' and ') + ' both change ' + marks.files.join(', '))
+      marks.overlap.length ? open(ALL, 'over', overWords(marks, clash), marks.overlap.join(' and ') + ' both change ' + marks.files.join(', ') + (clash ? '. Git cannot merge ' + clash.names.join(' and ') + ' there' : '') + ' · show them together')
         : open(first, 'one', marks.names.length > 1 ? marks.names.length + ' worktrees' : first, 'Changed in ' + marks.names.join(', ') + ' · show the map as it will be'),
       marks.outside.length ? open(marks.outside[0], 'out', 'outside brief', marks.outside.join(', ') + ' changed this, and its brief did not name it') : undefined,
     ].filter(Boolean);
@@ -185,18 +203,18 @@ function createBinsWorktrees({ agentView, announce, dockBranch, goPath, h, icon,
     if (!st.sel || item?.kind !== 'step') return undefined;
     const row = rowsOf(item)?.find(one => wordsOf(one)?.now);
     const words = row && wordsOf(row);
-    return words ? { text: words.now, title: (words.was ? 'Now: ' + words.was + '\n' : '') + 'With ' + st.sel + ': ' + words.now } : undefined;
+    return words ? { text: words.now, title: (words.was ? 'Now: ' + words.was + '\n' : '') + 'With ' + row.by + ': ' + words.now } : undefined;
   }
   const words = item => {
     const marks = marksOf(item);
-    if (st.sel) { const rows = rowsOf(item); return rows?.length ? plural(rows.length, 'change') + ' with ' + st.sel : marks ? 'changed in ' + st.sel : plannedIn(item).length ? 'planned in ' + st.sel + ', not started' : ''; }
+    if (st.sel) { const rows = rowsOf(item), who = one() || 'all the worktrees'; return rows?.length ? plural(rows.length, 'change') + ' with ' + who : marks ? 'changed in ' + (one() || marks.names.join(', ')) : one() && plannedIn(item).length ? 'planned in ' + st.sel + ', not started' : ''; }
     return !marks ? '' : [marks.overlap.length ? 'changed in ' + marks.overlap.length + ' worktrees at once: ' + marks.overlap.join(', ') : 'changed in ' + marks.names.join(', '), marks.outside.length ? 'outside the brief' : ''].filter(Boolean).join(', ');
   };
-  const legend = () => (!on() ? [] : st.sel ? [h('span', { class: 'bn-wt-key' }, h('i', { class: 'wt' }), 'Changes with ' + st.sel), h('span', { class: 'bn-wt-key' }, h('i', { class: 'over' }), 'Another worktree changes it too')]
+  const legend = () => (!on() ? [] : st.sel ? [h('span', { class: 'bn-wt-key' }, h('i', { class: 'wt' }), 'Changes with ' + (one() || 'their work')), h('span', { class: 'bn-wt-key' }, h('i', { class: 'over' }), one() ? 'Another worktree changes it too' : 'Changed in more than one')]
     : [h('span', { class: 'bn-wt-key' }, h('i', { class: 'wt' }), 'Changed in a worktree'), h('span', { class: 'bn-wt-key' }, h('i', { class: 'over' }), 'Overlap')]);
   const footer = sessions => [on() ? plural(all().length, 'worktree') : undefined, sessions ? plural(sessions, 'past session') : undefined].filter(Boolean).join(' · ');
   // The timeline's streams: where each left the line, which session runs where, what was handed over.
-  const river = () => (on() ? { worktrees: all().map(({ name, branch, base, main, sessions, stages, forkedAt, plan }) => ({ name, branch, base, main, sessions, stages, forkedAt, plan })), handoffs: st.list.handoffs || [], only: st.sel } : undefined);
+  const river = () => (on() ? { worktrees: all().map(({ name, branch, base, main, sessions, stages, forkedAt, plan }) => ({ name, branch, base, main, sessions, stages, forkedAt, plan })), handoffs: st.list.handoffs || [], only: one(), merges: st.list.merges || [] } : undefined);
   function search(q) {
     const parts = String(q || '').toLowerCase().split(/\s+/).filter(Boolean);
     if (!parts.length || !on()) return [];
@@ -206,16 +224,16 @@ function createBinsWorktrees({ agentView, announce, dockBranch, goPath, h, icon,
 
   // --- one worktree: the map as it will be, and its card -----------------------------------------
   function open(name) {
-    if (!all().some(item => item.name === name)) return;
-    if (st.sel !== name) { st.review = undefined; st.facts = undefined; st.words = undefined; st.writes = 'done'; st.plan = undefined; st.planKey = ''; st.more.clear(); }
+    if (name === ALL ? !on() : !all().some(item => item.name === name)) return;
+    if (st.sel !== name) { st.review = undefined; st.plan = undefined; st.planKey = ''; st.more.clear(); }
     st.sel = name;
-    askReview();
-    askChanges();
+    if (name === ALL) for (const item of all()) askChanges(item.name);
+    else { askReview(); askChanges(name); }
     drawPill();
     draw();
     onChange();
     panel.querySelector?.('#bn-wt-heading')?.focus?.({ preventScroll: true });
-    announce('The map shows ' + (project() || 'the project') + ' as it will be with ' + name + '’s work.');
+    announce('The map shows ' + (project() || 'the project') + ' as it will be with ' + (name === ALL ? 'all the worktrees’ work.' : name + '’s work.'));
   }
   function close() {
     if (!st.sel) return;
@@ -251,26 +269,33 @@ function createBinsWorktrees({ agentView, announce, dockBranch, goPath, h, icon,
     return planSteps().filter(step => (step.symbol && rows ? !rows.some(row => sameStep(row, step)) : !changed.has(step.file)));
   }
   const plannedIn = item => (isBox(item) ? planned().filter(step => (item.kind === 'step' ? step.file === item.file && (!step.symbol || sameStep(step, item)) : step.part === item.part && (item.kind === 'job' || step.stage === item.stage))) : []);
-  function askChanges() {
-    st.factsReq = nextSeq();
-    send('map/worktreeChanges', { req: st.factsReq, name: st.sel });
+  function askChanges(name) {
+    const mine = slot(name);
+    mine.factsReq = nextSeq();
+    send('map/worktreeChanges', { req: mine.factsReq, name });
   }
   function takeChanges(message) {
-    if (message.req !== st.factsReq || message.name !== st.sel) return;
-    st.facts = message.status === 'read' ? message : { name: st.sel, missing: true };
-    st.words = message.words;
-    st.writes = message.writes || 'done';
-    if (st.writes === 'asked') { st.wordsReq = nextSeq(); send('map/worktreeWords', { req: st.wordsReq, name: st.sel }); }
+    const mine = st.by.get(message.name);
+    if (!mine || message.req !== mine.factsReq) return;
+    mine.facts = message.status === 'read' ? message : { name: message.name, missing: true };
+    // Each row knows whose change it is, for the map with all of them.
+    for (const row of mine.facts.changes || []) row.by = message.name;
+    mine.words = message.words;
+    mine.writes = message.writes || 'done';
+    if (mine.writes === 'asked') { mine.wordsReq = nextSeq(); send('map/worktreeWords', { req: mine.wordsReq, name: message.name }); }
+    if (!picked().includes(message.name)) return;
     draw();
     onChange();
   }
   function takeWords(message) {
-    if (message.req !== st.wordsReq || message.name !== st.sel) return;
-    st.writes = message.status === 'written' ? 'done' : message.status === 'untrusted' ? 'untrusted' : 'failed';
-    if (message.words) st.words = message.words;
+    const mine = st.by.get(message.name);
+    if (!mine || message.req !== mine.wordsReq) return;
+    mine.writes = message.status === 'written' ? 'done' : message.status === 'untrusted' ? 'untrusted' : 'failed';
+    if (message.words) mine.words = message.words;
+    if (!picked().includes(message.name)) return;
     draw();
     onChange();
-    if (message.words) announce('What ' + st.sel + ' changes is written.');
+    if (message.words && one()) announce('What ' + st.sel + ' changes is written.');
   }
 
   // A list with its first rows; the rest behind "N more".
@@ -291,7 +316,7 @@ function createBinsWorktrees({ agentView, announce, dockBranch, goPath, h, icon,
   function drawBar() {
     bar.hidden = !st.sel;
     if (!st.sel) { bar.replaceChildren(); return; }
-    bar.replaceChildren(h('span', { class: 'bn-wt-bar-text' }, (project() || 'The project') + ' · ', h('b', {}, 'as it will be with ' + st.sel)),
+    bar.replaceChildren(h('span', { class: 'bn-wt-bar-text' }, (project() || 'The project') + ' · ', h('b', {}, 'as it will be with ' + (one() || 'all ' + all().length))),
       h('button', { type: 'button', class: 'bn-wt-back', data: { bins: 'worktreeOnly', name: '' }, title: 'Show the project as it is now (Esc)' }, 'Back to now'));
   }
   function draw() {
@@ -299,6 +324,7 @@ function createBinsWorktrees({ agentView, announce, dockBranch, goPath, h, icon,
     drawBar();
     dockBranch();
     if (!st.sel) { panel.replaceChildren(); return; }
+    if (!one()) { drawAll(); return; }
     const item = all().find(one => one.name === st.sel), review = st.review;
     const facts = review && !review.error ? review : undefined;
     const git = [item?.branch || 'detached', item?.base ? 'left ' + item.base : undefined, item ? plural(item.commits, 'commit') : undefined, item?.uncommitted ? plural(item.uncommitted, 'file') + ' not committed' : undefined];
@@ -348,39 +374,94 @@ function createBinsWorktrees({ agentView, announce, dockBranch, goPath, h, icon,
     const rows = read();
     if (!rows) {
       // The map could not read it (no map of this project yet): the changed functions, as core lists them.
-      if (!st.facts?.missing || !facts) return section('What changes', h('p', { class: 'bn-muted', role: 'status' }, 'Reading what it changes…'));
+      if (!cur()?.facts?.missing || !facts) return section('What changes', h('p', { class: 'bn-muted', role: 'status' }, 'Reading what it changes…'));
       const list = [...facts.changed, ...facts.files.map(file => ({ file: file.path, whole: { A: 'new file', D: 'deleted', R: 'renamed' }[file.status] || 'changed' }))];
       return section('What changes', list.length ? some('changed', list, one => h('li', { class: 'bn-wt-change' },
         h('div', { class: 'bn-wt-change-top' }, one.place ? placeLink(one.place) : h('span', { class: 'bn-muted' }, one.file)),
         h('p', { class: 'bn-wt-now plain' }, one.what || one.name || one.file, h('span', { class: 'bn-wt-state' }, one.whole || one.state))), 'bn-wt-changes') : none('Nothing changed against its base.'));
     }
     const real = rows.filter(behaves), tidied = rows.length - real.length, later = planned();
-    const status = st.writes === 'asked' ? h('p', { class: 'bn-muted bn-wt-writing', role: 'status' }, 'Putting each change in plain words…')
-      : st.writes === 'untrusted' ? h('p', { class: 'bn-muted' }, 'Trust this folder to have each change put in plain words.')
-      : st.writes === 'failed' ? h('p', { class: 'bn-muted' }, 'Your AI CLI did not answer, so the changes are not put in words yet. Each step is listed as the map knows it.') : undefined;
+    const writes = cur()?.writes;
+    const status = writes === 'asked' ? h('p', { class: 'bn-muted bn-wt-writing', role: 'status' }, 'Putting each change in plain words…')
+      : writes === 'untrusted' ? h('p', { class: 'bn-muted' }, 'Trust this folder to have each change put in plain words.')
+      : writes === 'failed' ? h('p', { class: 'bn-muted' }, 'Your AI CLI did not answer, so the changes are not put in words yet. Each step is listed as the map knows it.') : undefined;
     const others = (facts?.files || []).length;
     return section('What changes', status,
       real.length ? some('changed', real, changeRow, 'bn-wt-changes') : none(rows.length ? 'Nothing behaves differently.' : 'No function changed against its base.'),
       tidied ? h('p', { class: 'bn-muted' }, plural(tidied, 'more step') + (tidied === 1 ? ' was' : ' were') + ' only tidied and ' + (tidied === 1 ? 'behaves' : 'behave') + ' the same.') : undefined,
       others ? h('p', { class: 'bn-muted' }, plural(others, 'other file') + ' changed with no function in ' + (others === 1 ? 'it' : 'them') + ': ' + facts.files.slice(0, 4).map(file => file.path).join(', ') + (others > 4 ? ' +' + (others - 4) + ' more' : '') + '.') : undefined,
-      st.words && real.some(row => wordsOf(row)?.now) ? h('p', { class: 'bn-wt-by' }, 'Words by your AI CLI’s quick model, from the code.') : undefined,
+      real.some(row => wordsOf(row)?.now) ? h('p', { class: 'bn-wt-by' }, 'Words by your AI CLI’s quick model, from the code.') : undefined,
       later.length ? [h('h5', {}, 'Planned, not started'), some('planned', later, step => h('li', { class: 'bn-wt-change planned' },
         h('div', { class: 'bn-wt-change-top' }, step.part ? placeLink({ part: step.part, stage: step.stage }, step.partName + ' › ' + step.stageName) : h('span', { class: 'bn-muted' }, step.newFile ? 'A new file' : 'Not on the map')),
         h('p', { class: 'bn-wt-now plain' }, step.title)), 'bn-wt-changes'), h('p', { class: 'bn-wt-by' }, 'From the plan it wrote, read by your AI CLI’s quick model.')] : undefined);
   }
   function factsPart(facts) {
     if (!facts) return section('Facts', h('p', { class: 'bn-muted', role: 'status' }, 'Reading its sessions…'));
-    const session = facts.sessions[0], tests = session?.tests;
+    const session = facts.sessions[0], tests = session?.tests, mine = all().find(item => item.name === st.sel);
+    // Git's answer for this file: whether the picked one and the others that change it merge.
+    const fitWords = over => {
+      const pairs = (st.list.merges || []).filter(pair => pair.worktrees.includes(st.sel) && over.with.some(item => pair.worktrees.includes(item.name)));
+      if (!pairs.length) return undefined;
+      const no = pairs.filter(pair => !pair.clean && pair.files.includes(over.file)).map(pair => pair.worktrees.find(name => name !== st.sel));
+      return h('span', { class: no.length ? 'hit' : 'bn-muted' }, no.length ? '. Git cannot merge it with ' + no.join(' or ') + ' here.' : '. Git can merge them.');
+    };
     const fact = (key, ...value) => h('div', { class: 'bn-wt-fact' }, h('dt', {}, key), h('dd', {}, ...value.flat().filter(Boolean)));
     const other = name => h('button', { type: 'button', class: 'bn-wt-place', data: { bins: 'worktreeOpen', name }, title: 'Show the map as it will be with ' + name }, name);
     return section('Facts', h('dl', { class: 'bn-wt-facts' },
       fact('Tests', tests ? h('span', { class: tests.exit ? 'bad' : '' }, (tests.exit ? 'Failed (exit ' + tests.exit + ')' : 'Passed') + ': ' + tests.cmd + '.' + (tests.editedAfter ? ' It edited after that.' : ''))
         : session?.untested ? 'It edited files and ran no tests.' : 'No test run on record.'),
-      facts.overlaps.length ? fact('Overlap', some('overlap', facts.overlaps, one => h('li', {}, ...one.with.flatMap((item, index) => [index ? ', ' : '', other(item.name)]), ' ' + (one.with.length > 1 ? 'change ' : 'changes ') + one.file + ' too',
-        one.places[0] ? [' · ', placeLink(one.places[0])] : undefined))) : fact('Overlap', 'No other worktree changes the same files.'),
+      facts.overlaps.length ? fact('Overlap', some('overlap', facts.overlaps, over => h('li', {}, ...over.with.flatMap((item, index) => [index ? ', ' : '', other(item.name)]), ' ' + (over.with.length > 1 ? 'change ' : 'changes ') + over.file + ' too',
+        over.places[0] ? [' · ', placeLink(over.places[0])] : undefined, fitWords(over)))) : fact('Overlap', 'No other worktree changes the same files.'),
+      landWords(mine?.lands) ? fact('Merging', h('span', { class: mine.lands.clean ? '' : 'hit' }, landWords(mine.lands))) : undefined,
       facts.brief ? fact('Its brief', facts.drift.length ? some('drift', facts.drift, one => h('li', {}, 'Outside it: ' + one.file, one.places[0] ? [' · ', placeLink(one.places[0])] : undefined)) : 'Every change is inside it.') : undefined,
       ...(session?.problems || []).filter(problem => !(tests?.exit && problem.includes(tests.cmd))).slice(0, 4).map(problem => fact('Its log', h('span', { class: 'bad' }, problem)))),
     session ? h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'sessionOpen', id: session.id, agent: session.agent, title: session.asked }, title: 'What it did, step by step' }, 'Open its session') : undefined);
+  }
+
+  // Whether its work still goes into the branch it left, as git says.
+  const landWords = lands => (!lands ? '' : !lands.clean ? 'No longer merges into ' + lands.base + ': git cannot combine ' + lands.files.join(', ') + '.'
+    : lands.behind ? lands.base + ' has moved on by ' + plural(lands.behind, 'commit') + '. Its work still merges.' : 'Merges into ' + lands.base + '.');
+  // All of them together: who is at work, whether their work fits together, and the steps two change.
+  function drawAll() {
+    const list = all(), pairs = st.list.merges, overs = st.list.overlaps || [];
+    const head = h('div', { class: 'bn-asset-head' },
+      h('div', { class: 'bn-asset-title' }, h('span', { class: 'bn-kicker' }, 'As it will be with'), h('h3', { id: 'bn-wt-heading', tabindex: '-1' }, 'All ' + list.length + ' worktrees'),
+        h('p', { class: 'bn-wt-sub' }, 'Everything they change, and where they meet. Nothing is merged yet.')),
+      h('div', { class: 'bn-actions' }, h('button', { type: 'button', class: 'bn-btn sm bn-close', data: { bins: 'worktreeClose' }, 'aria-label': 'Back to the project as it is now', title: 'Back to now (Esc)' }, '×')));
+    const work = section('The work', h('ul', { class: 'bn-wt-list' }, list.map(item => {
+      const steps = item.plan?.steps || [];
+      return h('li', {}, h('button', { type: 'button', class: 'bn-wt-row', data: { bins: 'worktreeOpen', name: item.name }, title: 'Show the map as it will be with ' + item.name },
+        h('span', { class: 'bn-wt-row-mark', 'aria-hidden': 'true' }, agentIcon(item.sessions?.[0]?.agent)),
+        h('span', { class: 'bn-wt-row-text' }, h('span', { class: 'bn-wt-row-name' }, item.name), h('span', { class: 'bn-wt-row-sub' }, agentWords(item))),
+        steps.length ? h('span', { class: 'bn-wt-row-over plain' }, steps.filter(step => step.status === 'done').length + ' of ' + (steps.length + (item.plan.more || 0)) + ' done') : undefined));
+    })));
+    const stageOf = file => overs.find(over => over.file === file)?.stages[0];
+    const fits = [
+      ...(pairs || []).map(pair => {
+        const both = overs.filter(over => pair.worktrees.every(name => over.worktrees.includes(name))).map(over => over.file);
+        const at = stageOf(pair.clean ? both[0] : pair.files[0]);
+        return h('li', {}, h('b', {}, pair.worktrees.join(' and ')), pair.clean ? ' merge. Both change ' + both.join(', ') + '.' : h('span', { class: 'hit' }, ' don’t merge: git cannot combine their changes to ' + pair.files.join(', ') + '.'),
+          at ? [' ', placeLink({ ...at, label: 'Show where' })] : undefined);
+      }),
+      ...list.filter(item => item.lands && (item.lands.behind || !item.lands.clean)).map(item => h('li', {}, h('b', {}, item.name), ': ', h('span', { class: item.lands.clean ? '' : 'hit' }, landWords(item.lands)))),
+    ];
+    const fit = section('Do they fit together', fits.length ? h('ul', { class: 'bn-wt-list bn-wt-fits' }, fits)
+      : none(pairs ? 'No two of them change the same file, and each still merges into the branch it left.'
+        : overs.length ? plural(overs.length, 'file') + (overs.length === 1 ? ' is' : ' are') + ' changed in more than one worktree. Git could not say whether they merge (that takes git 2.38 or newer).' : 'No two of them change the same file.'));
+    // The same step changed by two of them: what it did, and what each makes it do.
+    const rows = list.flatMap(item => read(item.name) || []).filter(behaves), steps = new Map();
+    for (const row of rows) steps.set(row.file + '#' + row.symbol, [...(steps.get(row.file + '#' + row.symbol) || []), row]);
+    const shared = [...steps.values()].filter(group => new Set(group.map(row => row.by)).size > 1);
+    const waiting = list.some(item => !st.by.get(item.name)?.facts);
+    const meet = shared.length ? section('The same step, more than one way', some('ways', shared, group => {
+      const first = group[0], was = group.map(row => wordsOf(row)?.was).find(Boolean) || first.words;
+      return h('li', { class: 'bn-wt-change' },
+        h('div', { class: 'bn-wt-change-top' }, first.part ? placeLink({ part: first.part, stage: first.stage }, first.partName + ' › ' + first.stageName) : h('span', { class: 'bn-muted' }, 'Not on the map')),
+        was ? h('p', { class: 'bn-wt-was' }, was) : undefined,
+        group.map(row => h('p', { class: 'bn-wt-way' }, h('span', { class: 'bn-wt-way-by' }, row.by), h('span', { class: 'bn-wt-now' + (wordsOf(row)?.now ? '' : ' plain') }, wordsOf(row)?.now || row.words || named(row)))));
+    }, 'bn-wt-changes'))
+      : waiting ? section('The same step, more than one way', h('p', { class: 'bn-muted', role: 'status' }, 'Reading what each changes…')) : undefined;
+    panel.replaceChildren(...[head, work, fit, meet].filter(Boolean));
   }
 
   // The map's clicks: true when one was this part's.
@@ -491,6 +572,13 @@ const BINS_WORKTREES_STYLE = `
 .st-bins .bn-wt-fact dt { color: var(--bn-muted); }
 .st-bins .bn-wt-fact dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 .st-bins .bn-wt-fact .bad { color: var(--bn-danger); }
+.st-bins .bn-wt-panel .hit { color: var(--av-amber); }
+.st-bins .bn-wt-fits { gap: 8px; line-height: 1.45; }
+.st-bins .bn-wt-fits b { font-weight: 600; }
+.st-bins .bn-wt-row-over.plain { color: var(--bn-muted); font-variant-numeric: tabular-nums; }
+.st-bins .bn-wt-panel .bn-wt-row { width: 100%; padding: 6px 4px; }
+.st-bins .bn-wt-way { display: grid; gap: 1px; margin-top: 4px; }
+.st-bins .bn-wt-way-by { font-size: 11.5px; color: var(--bn-muted); }
 .st-bins :is(.bn-wt-place, .bn-wt-more) { all: unset; cursor: pointer; font-size: 11.5px; color: var(--bn-link); }
 .st-bins .bn-wt-fact .bn-wt-place { font-size: inherit; }
 .st-bins :is(.bn-wt-place, .bn-wt-more):hover { text-decoration: underline; }

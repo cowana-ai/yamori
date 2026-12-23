@@ -240,6 +240,15 @@ function createTimelineView({ h, s, el, nodes, send, sprite, frameKeys, reduced,
       const dots = lane.startsWith('wt:') ? planDots(lane, W) : undefined;
       if (dots) svg.append(dots);
     }
+    // Two streams git cannot merge: a dashed tie between them, just before now.
+    (st.worktrees?.merges || []).filter(pair => !pair.clean).forEach((pair, index) => {
+      const [a, b] = pair.worktrees.map(name => 'wt:' + name);
+      if (!list.includes(a) || !list.includes(b)) return;
+      const x = clamp(xOf(st.now), LEFT, W - RIGHT) - 18 - index * 12, mid = (laneY(a) + laneY(b)) / 2;
+      svg.append(s('g', { class: 'bn-tl-knot', data: { worktrees: pair.worktrees.join('\n') } },
+        s('title', {}, pair.worktrees.join(' and ') + ' don’t merge: git cannot combine their changes to ' + pair.files.join(', ')),
+        s('line', { x1: x, x2: x, y1: laneY(a), y2: laneY(b) }), s('rect', { x: x - 3.5, y: mid - 3.5, width: 7, height: 7, transform: 'rotate(45 ' + x + ' ' + mid + ')' })));
+    });
     // Where the line started: the last time the map was opened.
     const awayX = st.away ? xOf(st.away) : -1;
     if (awayX > LEFT && awayX < W - RIGHT) svg.append(s('rect', { class: 'bn-tl-awayband', x: awayX, y: AXIS + 12, width: Math.max(0, Math.min(xOf(st.now), W - RIGHT) - awayX), height: H - AXIS - 16 }), s('line', { class: 'bn-tl-away', x1: awayX, x2: awayX, y1: AXIS + 12, y2: H - 4 }), s('text', { class: 'bn-tl-nowtext', x: awayX + 5, y: H - 8 }, 'since you last looked'));
@@ -484,6 +493,7 @@ function createTimelineView({ h, s, el, nodes, send, sprite, frameKeys, reduced,
     for (const label of plot.querySelectorAll?.('.bn-tl-lanelabel') || []) if (label.dataset.lane) label.classList.toggle('out', aside(label.dataset.lane) || (!!st.filter && !keep.has(label.dataset.lane)));
     for (const [lane, node] of Object.entries(geckos)) node.classList.toggle('out', aside(lane) || (!!st.filter && !keep.has(lane)));
     for (const g of plot.querySelectorAll?.('.bn-tl-handoff, .bn-tl-stream, .bn-tl-plan') || []) g.classList.toggle('out', aside('wt:' + g.dataset.worktree));
+    for (const g of plot.querySelectorAll?.('.bn-tl-knot') || []) g.classList.toggle('out', !!st.worktrees?.only && !g.dataset.worktrees.split('\n').includes(st.worktrees.only));
     hint?.replaceChildren(live() ? 'Drag the line back to see ' + name() + ' as it was. Click a part to see its rules and history.' : 'The map shows ' + name() + ' as it was. Press Now or End to come back.');
     moveGeckos(T);
     light(T, chosen);
@@ -1085,6 +1095,9 @@ body[data-palette="paper"] .st-bins, body.vscode-high-contrast .st-bins, body.vs
 .st-bins .bn-tl-plan.on .bn-tl-plandot.done { fill: var(--av-cyan); }
 .st-bins .bn-tl-plan.on .bn-tl-plandot.now { stroke: var(--av-cyan); }
 .st-bins .bn-tl-plan.out { opacity: .3; }
+.st-bins .bn-tl-knot line { stroke: var(--av-amber); stroke-width: 1.2; stroke-dasharray: 3 3; }
+.st-bins .bn-tl-knot rect { fill: var(--av-amber); }
+.st-bins .bn-tl-knot.out { opacity: .25; }
 .st-bins .bn-tl-handoff line { stroke: var(--av-cyan); stroke-width: 1.2; stroke-dasharray: 3 3; }
 .st-bins .bn-tl-handoff path { fill: none; stroke: var(--av-cyan); stroke-width: 1.4; }
 .st-bins .bn-tl-handoff.review_worktree :is(line, path) { stroke: var(--bn-muted); }

@@ -671,7 +671,7 @@ test('worktrees: a lane each, an agent\'s session in the lane of the worktree it
     const worktree = (name, sessions, over = {}) => ({ name, forkedAt: name === 'yearly' ? at(4, 9) : at(40, 9), branch: 'feat/' + name, files: [], changed: 1, commits: 1, uncommitted: 0, stages: [], drift: [], outside: [], lastAt: NOW, sessions: sessions.map(([id, agent]) => ({ id, agent })), ...over });
     const say = message => map.view.receive({ type: 'map/worktrees', tag: String(message.worktrees.length), total: 2, overlaps: [], handoffs: [], ...message, req: map.posts.filter(post => post.type === 'map/worktrees').at(-1).req });
     const plan = { steps: [{ text: 'Read the plans', status: 'done', at: at(3, 9) }, { text: 'Add the plan', status: 'now' }, ...['Price it', 'Test it', 'Write it up', 'Ship it'].map(text_ => ({ text: text_, status: 'left' }))] };
-    say({ worktrees: [worktree('refunds', [['x5', 'codex']], { stages: [{ part: 'seats', stage: 'seats-s' }] }), worktree('yearly', [['c3', 'claude']], { plan })], handoffs: [
+    say({ worktrees: [worktree('refunds', [['x5', 'codex']], { stages: [{ part: 'seats', stage: 'seats-s' }] }), worktree('yearly', [['c3', 'claude']], { plan })], merges: [{ worktrees: ['refunds', 'yearly'], clean: false, files: ['seats.py'] }, { worktrees: ['refunds', 'gone'], clean: false, files: ['x'] }], handoffs: [
       { kind: 'task_brief', id: 'b1', at: at(3, 14), by: 'Claude Code', worktree: 'refunds', task: 'Prorate refunds' },
       { kind: 'task_brief', id: 'b2', at: at(2, 2), by: 'Grok', worktree: 'yearly', task: 'Add a yearly plan' },
       { kind: 'review_worktree', id: 'r1', at: at(1, 12), by: 'Grok', worktree: 'yearly', found: { changed: 3, overlaps: 1, drift: 0 } },
@@ -702,6 +702,9 @@ test('worktrees: a lane each, an agent\'s session in the lane of the worktree it
     assert.deepEqual(dots('yearly'), ['done', 'now', 'left', 'left', 'left'], 'three of the four left');
     assert.match(text(all(map.root, 'bn-tl-plan')[0]), /yearly: 1 of 6 steps done · now: Add the plan/);
     assert.equal(all(map.root, 'bn-tl-plan').length, 1, 'refunds keeps no list');
+    // Two that git cannot merge are tied, and the tie stays while one of the two is picked.
+    assert.match(text(all(map.root, 'bn-tl-knot')[0]), /refunds and yearly don’t merge: git cannot combine their changes to seats\.py/);
+    assert.equal(all(map.root, 'bn-tl-knot')[0].classList.contains('out'), false);
     // The same label again: back to the project as it is now.
     await map.enter(all(map.root, 'bn-tl-wtlabel').find(node => node.dataset.name === 'yearly'));
     assert.equal(stream('yearly').classList.contains('on'), false);

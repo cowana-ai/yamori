@@ -3937,6 +3937,47 @@ test('worktrees: the card says what was asked, what each step did and does, and 
   } finally { ctx.done(); }
 });
 
+test('worktrees: all of them together, whether git can merge them, and the step two of them change', async () => {
+  const merges = [{ worktrees: ['cheaper', 'students'], clean: false, files: ['j0.py'] }];
+  const lands = { base: 'main', behind: 2, clean: false, files: ['j0.py'] };
+  const list = twoWorktrees({ merges });
+  list.worktrees[1] = { ...list.worktrees[1], lands, plan: { steps: [{ text: 'Add the rate', status: 'done' }, { text: 'Test it', status: 'now' }] } };
+  const ctx = await worktreeMap(list);
+  try {
+    // An overlap git cannot merge says so on the box, and opens them together.
+    assert.match(text(ctx.bin('job:j0')), /Won’t merge · 2 worktrees/);
+    press(ctx, 'worktreeOpen', node => node.dataset.name === '*');
+    const panel = ctx.root.querySelector('.bn-wt-panel'), bar = ctx.root.querySelector('.bn-wt-bar');
+    assert.match(text(bar), /· as it will be with all 2Back to now$/);
+    assert.match(text(ctx.root.querySelector('.bn-wt-pill')), /all together$/);
+    assert.deepEqual(ctx.posts.filter(post => post.type === 'map/worktreeChanges').map(post => post.name), ['cheaper', 'students'], 'each one’s changes are read');
+    assert.ok(!ctx.posts.some(post => post.type === 'map/worktreeReview'));
+    let said = text(panel);
+    assert.match(said, /As it will be withAll 2 worktrees.*The workcheaper.*students.*1 of 2 done/);
+    assert.match(said, /Do they fit togethercheaper and students don’t merge: git cannot combine their changes to j0\.py\. Show wherestudents: No longer merges into main: git cannot combine j0\.py\./);
+    assert.match(said, /The same step, more than one wayReading what each changes…/);
+    const asked = name => ctx.posts.filter(post => post.type === 'map/worktreeChanges' && post.name === name).at(-1).req;
+    ctx.view.receive({ ...changes({ writes: 'done', words: WORDS }), req: asked('students') });
+    ctx.view.receive({ ...changes({ name: 'cheaper', writes: 'done', words: { 'j0.py#price': { was: 'A year gets 10% off', now: 'A year gets 20% off' } }, changes: [changes().changes[0]] }), req: asked('cheaper') });
+    said = text(panel);
+    assert.match(said, /The same step, more than one wayJob 0 › Stage 0A year gets 10% offcheaperA year gets 20% offstudentsStudents get 15% off; a year still gets 10%$/);
+    assert.match(text(ctx.bin('job:j0')), /3 steps changeWon’t merge · 2 worktrees/);
+    assert.match(ctx.bin('job:j0').attributes['aria-label'], /3 changes with all the worktrees/);
+    assert.match(ctx.bin('job:j2').className, /br-dim/);
+    // From the list to one of them: its card says the same of the pair, and of the branch it left.
+    press(ctx, 'worktreeOpen', node => node.dataset.name === 'students' && node.className.includes('bn-wt-row'));
+    ctx.view.receive({ ...reviewed(), req: lastPost(ctx, 'map/worktreeReview').req });
+    assert.match(text(panel), /Overlapcheaper changes j0\.py too · Job 0 › Stage 0\. Git cannot merge it with cheaper here\.MergingNo longer merges into main: git cannot combine j0\.py\./);
+    assert.match(text(ctx.bin('job:j0')), /Won’t merge with cheaper/);
+    // Git gave no answer: nothing is said of merging.
+    press(ctx, 'worktreeOnly', node => !node.dataset.name && node.className.includes('bn-wt-back'));
+    ctx.view.receive({ ...twoWorktrees({ tag: 't3' }), req: lastPost(ctx, 'map/worktrees').req });
+    assert.match(text(ctx.bin('job:j0')), /Overlap · 2 worktrees/);
+    press(ctx, 'worktreeOpen', node => node.dataset.name === '*');
+    assert.match(text(panel), /Do they fit together1 file is changed in more than one worktree\. Git could not say whether they merge/);
+  } finally { ctx.done(); }
+});
+
 test('worktrees: search finds a worktree and opens it; with no map of the project, the changed functions are listed', async () => {
   const ctx = await worktreeMap();
   try {

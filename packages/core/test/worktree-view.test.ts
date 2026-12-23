@@ -184,6 +184,9 @@ test('its agent’s own task list comes with the list, and the plan it wrote wit
       ],
     );
     assert.ok(students.forkedAt > 0);
+    // Git's own answer: the two rewrite the same lines, and both still merge into main.
+    assert.deepEqual(list.merges, [{ worktrees: ['shop-cheaper', 'students'], clean: false, files: ['src/price.ts'] }]);
+    assert.deepEqual(students.lands, { base: 'main', behind: 0, clean: true, files: [] });
     assert.equal(list.worktrees.find((one: any) => one.name === 'shop-cheaper').plan, undefined, 'nobody worked there');
     const review = await page.ask({ type: 'map/worktreeReview', req: 2, name: 'students' });
     assert.match(review.plan.text, /^# Student price/);

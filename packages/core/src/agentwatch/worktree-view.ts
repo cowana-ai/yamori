@@ -5,6 +5,7 @@
 // it changes in how the program behaves is the map's own request (stages/worktree-changes.ts).
 import crypto from 'node:crypto';
 import type { StepMap } from '../history/evidence.ts';
+import { type MergeFacts, mergeFacts } from '../project/worktree-merge.ts';
 import { reviewOf, type StepRow } from '../project/worktree-review.ts';
 import {
   baseName,
@@ -66,6 +67,9 @@ export function worktreeView(host: WorktreeViewHost) {
   // Requests while one report is being made share it.
   let making: Promise<WorktreeReport> | undefined;
   const seen = new Map<string, { at: number; state: WorktreeState }>();
+  // Whether the worktrees of a report merge with each other and with the branch they left
+  // (worktree-merge.ts): git's answer, asked with the report.
+  const merged = new WeakMap<WorktreeReport, MergeFacts | undefined>();
 
   async function read(map: StepMap | undefined): Promise<WorktreeReport> {
     const now = host.now();
@@ -94,6 +98,11 @@ export function worktreeView(host: WorktreeViewHost) {
     });
     for (const state of report.worktrees)
       if (seen.get(state.path)?.state !== state) seen.set(state.path, { at: now, state });
+    const active = report.worktrees.filter((item) => item.active);
+    merged.set(
+      report,
+      active.length > 1 ? await mergeFacts(root, active, report.overlaps).catch(() => undefined) : undefined,
+    );
     last = { at: now, report };
     return report;
   }
@@ -130,6 +139,10 @@ export function worktreeView(host: WorktreeViewHost) {
   }
   function listed(report: WorktreeReport, stages: Map<string, StagePlace[]>) {
     const active = report.worktrees.filter((item) => item.active);
+    const facts = merged.get(report);
+    const lands = new Map(
+      (facts?.lands ?? []).map(({ worktree, ...rest }) => [worktree, { ...rest, base: baseName(rest.base) }]),
+    );
     const named = (event: { path?: string; worktree?: string }) =>
       active.find((item) => handoffFor(event as never, item as Worktree))?.name;
     return {
@@ -154,6 +167,8 @@ export function worktreeView(host: WorktreeViewHost) {
           : {}),
         drift: item.drift.slice(0, FILES),
         ...(planOf(item) ? { plan: planOf(item) } : {}),
+        // Whether its work still merges into the branch it left, when git could say.
+        ...(lands.get(item.name) ? { lands: lands.get(item.name) } : {}),
         // Stages it changes that its brief did not name: "outside brief" on the map.
         outside: [
           ...new Set(
@@ -164,6 +179,8 @@ export function worktreeView(host: WorktreeViewHost) {
         ],
       })),
       overlaps: report.overlaps,
+      // Pairs that change a file in common: whether git can merge them, and the files it cannot.
+      ...(facts ? { merges: facts.pairs } : {}),
       handoffs: report.handoffs
         .flatMap((event) => {
           const worktree = named(event);
