@@ -65,6 +65,9 @@ export function worktreeRepo(): WorktreeRepo {
   fs.mkdirSync(root);
   sh(root, 'init', '-q', '-b', 'main');
   sh(root, 'config', 'core.autocrlf', 'false');
+  // No background maintenance: it writes to .git while a test compares it.
+  sh(root, 'config', 'maintenance.auto', 'false');
+  sh(root, 'config', 'gc.auto', '0');
   for (const [file, text] of Object.entries(FILES)) write(root, file, text);
   sh(root, 'add', '-A');
   sh(root, 'commit', '-q', '-m', 'A shop with plans');
