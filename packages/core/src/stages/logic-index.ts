@@ -113,7 +113,7 @@ function makeTools(wiring: Wiring | undefined) {
   const fns = new Map<string, FnLogic>((wiring?.logic || []).map(fn => [fn.key, fn]));
   const sites = new Map<string, AiSite>((wiring?.ai || []).map(site => [aiId(site.site), site]));
   const models = new Map((wiring?.ml || []).map(model => [model.id, model]));
-  const modelsOf = (ids: Iterable<string>) => [...new Set([...ids].flatMap(id => (sites.get(id)?.models || []).map(model => short(model.value))))].slice(0, 3);
+  const modelsOf = (ids: Iterable<string>) => [...new Set([...ids].flatMap(id => (sites.get(id)?.models || []).map(model => short(model.value))))].slice(0, 4);
   // The functions a set reaches, four calls deep, the set included.
   const closure = (start: Iterable<string>) => {
     const seen = new Set<string>();

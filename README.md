@@ -18,13 +18,13 @@
 </p>
 
 <p align="center">
-  <img src="media/demo.gif" width="960" alt="Yamori in VS Code showing numbered Logic steps, the Your System map, and a proposed change on the plan canvas">
+  <img src="media/demo.gif" width="960" alt="Yamori on karpathy/llm-council: the map, the steps in the order they run, a step in plain pseudocode with the code behind a line, an AI call with its four models, the real prompt it sends, the next prompt its answer goes into, and what a worktree changes before it is merged">
 </p>
 
 <p align="center">
-  <a href="https://github.com/cowana-ai/yamori/blob/main/media/yamori-launch.mp4">Watch the 25-second nanoGPT demo</a>
+  <a href="https://github.com/cowana-ai/yamori/blob/main/media/yamori-launch.mp4">Watch it as a 28-second video</a>
   &nbsp;·&nbsp;
-  Music by <a href="https://ende.app">Sascha Ende</a> (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>)
+  Filmed on <a href="https://github.com/karpathy/llm-council">karpathy/llm-council</a> (not affiliated)
 </p>
 
 When agents write much of your code, Yamori shows you the whole system in

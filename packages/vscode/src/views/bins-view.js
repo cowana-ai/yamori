@@ -6053,7 +6053,7 @@ function createBinsView(env) {
       else if (what === 'questions') settleAsks(String(target.dataset.ids || '').split(',').map(Number).filter(Boolean), target.dataset.action, target.closest?.('.bn-ask'));
       else if (what === 'agentEarlier') { agent.earlierOpen = !agent.earlierOpen; if (agent.now) agentStrip.replaceChildren(...agentStripEl(agent.now)); }
       else if (what === 'suggestions') { closeMenu(); showSuggestions(); }
-      else if (what === 'predictionClose') { endPrediction(); search.focus?.({ preventScroll: true }); }
+      else if (what === 'predictionClose') { endPrediction(); canvas.el.focus?.({ preventScroll: true }); }
       else if (what === 'rules') { ui.rulesOpen = !ui.rulesOpen; rulesPill.setAttribute('aria-pressed', String(!!ui.rulesOpen)); if (ui.rulesOpen) rulesView.request(); timelineView.redraw(); announce(ui.rulesOpen ? 'Showing the rules for agents' : 'Showing what needs your attention'); }
       else if (what === 'predictionFollow') void followPrediction();
       else if (what === 'jump') peek(target.dataset.file, target.dataset.line, target.dataset.end);

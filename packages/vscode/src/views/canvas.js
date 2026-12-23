@@ -84,7 +84,7 @@ function createCanvas({ h, s, label = 'Map', minZoom = 0.15, maxZoom = 2.5, onVi
     if (event.button !== undefined && event.button !== 0) return;
     const handle = event.target.closest?.('[data-drag]');
     if (handle && !event.target.closest('button.st-map-chev, a, input, textarea, select, summary')) { moving = { id: handle.dataset.drag, x: event.clientX, y: event.clientY, moved: false, pointer: event.pointerId }; return; }
-    if (event.target.closest?.('button, a, input, textarea, select, summary, [data-bins="sourceOpen"], [data-act]')) return;
+    if (event.target.closest?.('button, [role="button"], a, input, textarea, select, summary, [data-bins="sourceOpen"], [data-act]')) return;
     cancelAnimation();
     pan = { x: event.clientX, y: event.clientY, v: { ...view }, moved: false }; box.setPointerCapture?.(event.pointerId); box.classList.add('dragging');
   });

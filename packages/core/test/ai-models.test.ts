@@ -190,3 +190,44 @@ test('nothing is a model or an AI call by its name alone: a pydantic Model, a pr
     cleanup();
   }
 });
+
+test('an AI address and models kept in a settings file: each call is seen, with the models it really asks', async () => {
+  const { wiring, cleanup } = await wire('panel');
+  try {
+    const models = (symbol: string) => (call(wiring, symbol)?.models || []).map((item: any) => item.value);
+    assert.deepEqual(wiring.ai.map((item) => item.site.symbol).sort(), [
+      'final_answer',
+      'first_answers',
+      'name_the_chat',
+      'rate_answers',
+      'sum_up',
+    ]);
+    // A list in a constant is every model asked; one constant is one model; a name written at the
+    // call is that call's alone, though the variable it is assigned to (`reply`) is used everywhere.
+    assert.deepEqual(models('first_answers'), ['openai/gpt-5.2', 'x-ai/grok-4']);
+    assert.deepEqual(models('final_answer'), ['anthropic/claude-sonnet-4.5']);
+    assert.deepEqual(models('name_the_chat'), ['google/gemini-2.5-flash']);
+    assert.deepEqual(call(wiring, 'final_answer').pieces[0].slots, ['question', 'answers']);
+  } finally {
+    cleanup();
+  }
+});
+
+test("two values handed back together (ratings, seats = await rate_answers(…)): only the one made from the model's reply is its answer", async () => {
+  const { wiring, cleanup } = await wire('panel');
+  try {
+    const lineage = Object.values(wiring.lineage || {}).find(
+      (one: any) => one.file === 'app/panel.py' && one.parts[0]?.from.text?.startsWith('Say in two sentences'),
+    ) as any;
+    const from = lineage.parts[0].from.fill.map((one: any) => [
+      one.param,
+      one.callers[0].from.kind,
+      one.callers[0].from.symbol,
+    ]);
+    assert.deepEqual(from[0], ['ratings', 'ai', 'rate_answers']);
+    assert.equal(from[1][0], 'seats');
+    assert.notEqual(from[1][1], 'ai', 'seats is made from what was handed in, not from the reply');
+  } finally {
+    cleanup();
+  }
+});

@@ -19,6 +19,7 @@ function createBinsAi({
   const processNodes = (...args) => processPart().processNodes(...args);
   const backWords = (...args) => processPart().backWords(...args);
   const flowIcon = (...args) => processPart().flowIcon(...args);
+  const modelWords = (...args) => processPart().modelWords(...args);
   const lineageEl = (...args) => processPart().lineageEl(...args);
   const tracedEl = (...args) => processPart().tracedEl(...args);
   const fileChip = (...args) => processPart().fileChip(...args);
@@ -70,7 +71,7 @@ function createBinsAi({
       const all = (item.members || []).map(logicOf).filter(Boolean);
       if (!all.length) return undefined;
       const aiIds = [...new Set(all.flatMap(one => one.aiIds || []))], mlIds = [...new Set(all.flatMap(one => one.mlIds || []))];
-      return { ai: aiIds.length, ml: mlIds.length, rules: all.reduce((sum, one) => sum + (one.rules || 0), 0), aiIds, mlIds, models: [...new Set(all.flatMap(one => one.models || []))].slice(0, 3) };
+      return { ai: aiIds.length, ml: mlIds.length, rules: all.reduce((sum, one) => sum + (one.rules || 0), 0), aiIds, mlIds, models: [...new Set(all.flatMap(one => one.models || []))].slice(0, 4) };
     }
     if (item.kind === 'job' && item.part) return index.parts?.[item.part];
     if (item.kind === 'stage' && item.part) return index.stages?.[item.part + '/' + item.stage];
@@ -233,7 +234,7 @@ function createBinsAi({
     const tag = h('span', { class: 'bn-tag bn-flow-tag' }, it.output === 'image' ? 'AI · picture' : it.json ? 'AI · JSON' : 'AI');
     const whole = data.logic ? h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'processOpen', id: it.id }, title: 'Everything around this call in the order it runs, as a picture: what starts it, its prompt, its rules, what it writes' }, flowIcon('start', 12), 'See how it works') : undefined;
     const head = h('div', { class: 'bn-asset-head' }, h('div', { class: 'bn-asset-title' }, h('span', { class: 'bn-kicker' }, 'AI call ', tag), h('h3', { id: 'bn-ai-heading', tabindex: '-1' }, it.does || it.symbol), where), h('div', { class: 'bn-pr-actions' }, whole, showOnMap));
-    const model = it.models.length ? h('div', { class: 'bn-flow-model' }, 'Model: ', ...it.models.slice(0, 2).flatMap((one, at) => [at ? ', ' : '', h('b', {}, one.value), ...(one.key ? [' (set by ', jumpButton(one.file, one.line, '', one.key, { class: 'bn-link', title: one.file + ':' + one.line }), ')'] : [' (', jumpButton(one.file, one.line, '', 'written in the code', { class: 'bn-link', title: one.file + ':' + one.line }), ')'])]), it.likely ? h('span', { class: 'bn-muted', title: 'Matched by the names of the function and the setting, not read from the code' }, ' · likely') : undefined) : h('div', { class: 'bn-muted bn-flow-model' }, 'Model chosen at run time');
+    const model = it.models.length ? h('div', { class: 'bn-flow-model' }, it.models.length > 1 ? 'Models: ' : 'Model: ', ...modelWords(it.models, one => one.key || 'written in the code', 'set by '), it.likely ? h('span', { class: 'bn-muted', title: 'Matched by the names of the function and the setting, not read from the code' }, ' · likely') : undefined) : h('div', { class: 'bn-muted bn-flow-model' }, 'Model chosen at run time');
     // Every file it is told, at a glance: its instructions', then the ones pasted into its message.
     const fileList = (label, list) => list.length ? [h('span', { class: 'bn-muted' }, label), ...list.flatMap((file, at) => [at ? ' ' : '', fileChip(file)])] : [];
     const filesAtGlance = it.prompts.length || it.inputs.length ? h('div', { class: 'bn-flow-model bn-ai-files' }, ...fileList('Told by ', it.prompts), it.prompts.length && it.inputs.length ? h('span', { class: 'bn-muted' }, ' · ') : undefined, ...fileList('Pasted in ', it.inputs)) : undefined;
@@ -290,7 +291,7 @@ function createBinsAi({
     const ai = index.ai.filter(keep), ml = index.ml.filter(keep);
     const goKeys = entry => JSON.stringify(entry.part ? ['job:' + entry.part, ...(entry.stage ? ['stage:' + entry.stage] : [])] : []);
     const modelLine = entry => entry.models.length
-      ? h('div', { class: 'bn-flow-model' }, ...entry.models.slice(0, 2).flatMap((model, at) => [at ? ', ' : '', h('b', {}, model.value), ' (', jumpButton(model.file, model.line, '', model.key || 'in the code', { class: 'bn-link', title: 'Set in ' + model.file + ':' + model.line }), ')']), entry.likely ? h('span', { class: 'bn-muted', title: 'Matched by the names of the function and the setting, not read from the code' }, ' · likely') : undefined)
+      ? h('div', { class: 'bn-flow-model' }, ...modelWords(entry.models), entry.likely ? h('span', { class: 'bn-muted', title: 'Matched by the names of the function and the setting, not read from the code' }, ' · likely') : undefined)
       : h('div', { class: 'bn-muted bn-flow-model' }, 'Model chosen at run time');
     const aiRow = entry => h('li', { id: 'bn-ai-' + entry.id, class: 'bn-flow-ai bn-ai-row' + (ui.ai.entry === entry.id ? ' on' : '') },
       h('div', { class: 'bn-ai-line' }, h('span', { class: 'bn-tag bn-flow-tag' }, entry.output === 'image' ? 'AI · picture' : entry.json ? 'AI · JSON' : 'AI'), ' ',
@@ -563,7 +564,7 @@ function createBinsAi({
             h('div', { class: 'bn-fc-path' }, prose.kind === 'missing' ? prose.pattern : 'In ' + prose.file + (prose.end > prose.line ? ', lines ' + prose.line + '–' + prose.end : ', line ' + prose.line)),
             jumpButton(prose.file, prose.line, prose.end || '', prose.kind === 'missing' ? 'Where it is read · ' + where : 'The code · ' + where, { class: 'bn-link' })),
           h('div', { class: 'bn-actions' }, close)),
-        prose.fills ? fillsEl(prose) : undefined,
+        ...(prose.fills ? [fillsEl(prose)] : []),
         h('div', { class: 'bn-md prompt' }, markdownNodes(prose.text, richH)));
       proseFills = undefined;
       return;

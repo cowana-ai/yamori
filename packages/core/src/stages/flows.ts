@@ -32,14 +32,16 @@ export type Expr =
   | { k: 'each'; of: Expr; line: number }
   // A dict copied without some keys: {k: v for k, v in d.items() if k not in {"a", "b"}}.
   | { k: 'omit'; of: Expr; keys: string[]; line: number }
-  | { k: 'other'; code: string; parts: Expr[]; line: number };
+  // nth: one of the values a call hands back together (rows, names = load(…)); items: those values, where it returns them.
+  | { k: 'other'; code: string; parts: Expr[]; line: number; nth?: number; items?: Expr[] };
 export type Assign = { name: string; line: number; expr: Expr; add?: true };
 // locals: the parameters of unnamed functions written inside it (their values come from whoever calls them).
 // guards: blocks run only when a name holds one word (if kind == "review": …, elif, else if),
 // with the lines they span.
 export type Guard = { name: string; value: string; line: number; end: number };
+// loops: the other names a loop sets (reply in for model, reply in replies.items()).
 // defaults: what a parameter is when a caller leaves it out (def read(path=PROFILE_FILE)).
-export type FnFlow = { line: number; end: number; params: string[]; assigns: Assign[]; returns: Expr[]; calls: Expr[]; locals?: string[]; guards?: Guard[]; defaults?: Record<string, Expr> };
+export type FnFlow = { line: number; end: number; params: string[]; assigns: Assign[]; returns: Expr[]; calls: Expr[]; locals?: string[]; guards?: Guard[]; defaults?: Record<string, Expr>; loops?: Assign[] };
 
 // How much one function's summary holds, so a huge file stays small.
 export const FLOW_LIMITS = { depth: 5, text: 300, code: 80, entries: 30, items: 20, args: 12, assigns: 80, calls: 60, returns: 8 };
@@ -201,6 +203,8 @@ export function exprOf(node: Node, lang: 'py' | 'js', depth = 0): Expr {
     // A method's object, so x.get(k, d) and x.strip() can be followed to x.
     return { k: 'call', callee, args, kw, line, ...(object ? { object: exprOf(object, lang, depth + 1) } : {}) };
   }
+  // return rows, names: the values handed back together.
+  const items = type === 'expression_list' ? { items: node.namedChildren.slice(0, 6).map(child => exprOf(child, lang, depth + 1)) } : {};
   // Anything else: its code, and the names it uses.
   const parts: Expr[] = [];
   const names = (one: Node) => {
@@ -209,7 +213,7 @@ export function exprOf(node: Node, lang: 'py' | 'js', depth = 0): Expr {
     for (const child of one.namedChildren) names(child);
   };
   names(node);
-  return { k: 'other', code: clip(flat(node.text), FLOW_LIMITS.code), parts, line };
+  return { k: 'other', code: clip(flat(node.text), FLOW_LIMITS.code), parts, line, ...items };
 }
 
 // What each parameter with a default is set to when a caller leaves it out (path=PROFILE_FILE,
@@ -262,7 +266,9 @@ function assignsOf(target: Node, value: Node, lang: 'py' | 'js', add: boolean): 
   if (target.type === 'pattern_list' || target.type === 'tuple_pattern' || target.type === 'array_pattern' || target.type === 'object_pattern') {
     // head, *rest = …  /  [first, ...rest] = …: the starred name too.
     const names = target.namedChildren.flatMap(one => (one.type === 'identifier' || one.type === 'shorthand_property_identifier_pattern' ? [one.text] : ['list_splat_pattern', 'rest_pattern'].includes(one.type) ? one.namedChildren.filter(inner => inner.type === 'identifier').map(inner => inner.text) : []));
-    return names.map(name => ({ name, line, expr: { k: 'other', code: clip(flat(value.text), FLOW_LIMITS.code), parts: [exprOf(value, lang)], line } }));
+    // rows, names = load(…): which of them each name is (not past a starred one, nor by an object's keys).
+    const placed = target.type !== 'object_pattern' && target.namedChildren.every(one => one.type === 'identifier');
+    return names.map((name, nth) => ({ name, line, expr: { k: 'other', code: clip(flat(value.text), FLOW_LIMITS.code), parts: [exprOf(value, lang)], line, ...(placed ? { nth } : {}) } }));
   }
   return [];
 }
@@ -317,6 +323,8 @@ export function flowsIn(root: Node, lang: 'py' | 'js'): FnFlow[] {
           const left = field(child, 'left') as Node, right = field(child, 'right') as Node;
           const name = left.type === 'identifier' ? left.text : left.namedChildren.find(one => one.type === 'identifier')?.text;
           if (name) flow.assigns.push({ name, line: lineOf(left), expr: { k: 'each', of: exprOf(right, lang), line: lineOf(right) } });
+          const others = left.type === 'identifier' ? [] : left.namedChildren.filter(one => one.type === 'identifier' && one.text !== name);
+          if (others.length && (flow.loops ??= []).length < FLOW_LIMITS.items) flow.loops.push(...others.map(one => ({ name: one.text, line: lineOf(left), expr: { k: 'each' as const, of: exprOf(right, lang), line: lineOf(right) } })));
         } else if (type === 'as_pattern') {
           const value = child.namedChildren[0], alias = field(child, 'alias') || child.namedChildren[1];
           const name = alias?.type === 'identifier' ? alias.text : alias?.namedChildren.find(one => one.type === 'identifier')?.text;

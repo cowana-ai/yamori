@@ -153,7 +153,12 @@ export function aiLine(call: AiCall, { brief = false }: { brief?: boolean } = {}
     (call.inputs?.length ? `; pasted in ${call.inputs.slice(0, 2).map(file).join(', ')}${call.inputs.length > 2 ? ` +${call.inputs.length - 2}` : ''}` : '');
   const output = call.output === 'image' ? 'a picture' : 'text';
   if (!call.models.length) return `${where}: ${call.note ? `${call.note.replace(/\.$/, '')} (model chosen at run time)` : `${output} from a model chosen at run time`}${prompts}`;
-  const models = call.models.slice(0, 2).map(model => `${model.value} (${model.key ? `setting ${model.key}` : 'written in the code'}, ${file(model.file)}:${model.line})`).join(', ');
+  // Models one setting holds share its name: gpt-5.2, grok-4 (setting PANEL, settings.py:7).
+  const shown = call.models.slice(0, 4);
+  const models = shown.map((model, at) => {
+    const next = shown[at + 1];
+    return next?.key && next.key === model.key && next.file === model.file ? model.value : `${model.value} (${model.key ? `setting ${model.key}` : 'written in the code'}, ${file(model.file)}:${model.line})`;
+  }).join(', ') + (call.models.length > shown.length ? ` +${call.models.length - shown.length} more` : '');
   return `${where}: ${output} from ${models}${call.likely ? ', likely (matched by setting name)' : ''}${prompts}`;
 }
 

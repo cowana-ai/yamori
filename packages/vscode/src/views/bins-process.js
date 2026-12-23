@@ -81,7 +81,7 @@ function createBinsProcess({
     const shown = hop => flow.process || hop.role === 'here' || hop.role === 'related' ? hop.ai : hop.ai.filter(fits);
     const aiRow = (hop, item) => h('li', { class: 'bn-flow-ai' },
       h('div', {}, h('span', { class: 'bn-tag bn-flow-tag' }, item.output === 'image' ? 'AI · picture' : 'AI'), ' ', h('span', { class: 'bn-muted' }, hop.partName + ': '), jumpButton(item.file, item.line, '', item.step, { class: 'bn-link', title: item.file + ':' + item.line })),
-      item.models.length ? h('div', { class: 'bn-flow-model' }, ...item.models.slice(0, 2).flatMap((model, at) => [at ? ', ' : '', h('b', {}, model.value), ' (', jumpButton(model.file, model.line, '', model.key || 'in the code', { class: 'bn-link', title: 'Set in ' + model.file + ':' + model.line }), ')']), item.likely ? h('span', { class: 'bn-muted', title: 'Matched by the names of the function and the setting, not read from the code' }, ' · likely') : undefined) : h('div', { class: 'bn-muted bn-flow-model' }, 'Model chosen at run time'),
+      item.models.length ? h('div', { class: 'bn-flow-model' }, ...modelWords(item.models), item.likely ? h('span', { class: 'bn-muted', title: 'Matched by the names of the function and the setting, not read from the code' }, ' · likely') : undefined) : h('div', { class: 'bn-muted bn-flow-model' }, 'Model chosen at run time'),
       item.prompts.length ? h('div', { class: 'bn-flow-model' }, 'Prompt ', ...item.prompts.slice(0, 2).flatMap((file, at) => [at ? ', ' : '', fileChip(file)])) : undefined);
     // The AI on this path at a glance: the calls with a model or a prompt first.
     const summary = flow.hops.flatMap(hop => shown(hop).filter(item => item.models.length || item.prompts.length).map(item => ({ hop, item })));
@@ -93,7 +93,7 @@ function createBinsProcess({
       const ai = shown(hop).map(item => h('li', { class: 'bn-flow-ai' },
         h('div', {}, h('span', { class: 'bn-tag bn-flow-tag' }, item.output === 'image' ? 'AI · picture' : 'AI'), ' ', jumpButton(item.file, item.line, '', item.step, { class: 'bn-link', title: item.file + ':' + item.line })),
         item.note ? h('div', { class: 'bn-muted' }, item.note) : undefined,
-        item.models.length ? h('div', { class: 'bn-flow-model' }, 'Model: ', ...item.models.slice(0, 2).flatMap((model, at) => [at ? ', ' : '', h('b', {}, model.value), ' (', jumpButton(model.file, model.line, '', (model.key || 'written') + ' in ' + model.file.split('/').pop(), { class: 'bn-link', title: 'Where this model is set' }), ')']), item.likely ? h('span', { class: 'bn-muted', title: 'Matched by the names of the function and the setting, not read from the code' }, ' · likely') : undefined) : undefined,
+        item.models.length ? h('div', { class: 'bn-flow-model' }, 'Model: ', ...modelWords(item.models, model => (model.key || 'written') + ' in ' + model.file.split('/').pop()), item.likely ? h('span', { class: 'bn-muted', title: 'Matched by the names of the function and the setting, not read from the code' }, ' · likely') : undefined) : undefined,
         item.prompts.length ? h('div', { class: 'bn-flow-model' }, 'Prompt: ', ...item.prompts.slice(0, 3).flatMap((file, at) => [at ? ', ' : '', fileChip(file)])) : undefined));
       return h('li', { class: 'bn-flow-stop role-' + hop.role.replace(/ /g, '-') },
         h('div', { class: 'bn-flow-num', 'aria-hidden': 'true' }, String(index + 1)),
@@ -198,6 +198,9 @@ function createBinsProcess({
   const flowIcon = (name, size = 16) => icon(FLOW_ICON[name], size);
   const fileBase = file => String(file || '').split('/').pop().replace(/\.[^.]+$/, '').toLowerCase();
   const modelName = value => String(value || '').split('/').pop();
+  // Every model a call may ask, by name (four at most, the rest counted), or how many there are.
+  const modelNames = models => models.slice(0, 4).map(one => modelName(one.value)).join(', ') + (models.length > 4 ? ' +' + (models.length - 4) + ' more' : '');
+  const modelTitle = models => models.map(one => one.value).join(', ');
   const stepIdOf = (parent, step) => (step.kind === 'call' ? parent + '>' + step.key + '@' + step.line : parent + '|' + step.line);
   const clipText = (text, size) => (String(text).length > size ? String(text).slice(0, size - 1) + '…' : String(text));
   // Every prompt file in the process by its name, so a decision's outcome ("intro-notes") opens it.
@@ -255,6 +258,18 @@ function createBinsProcess({
     const count = raw && /[^\w\s]/.test(raw) ? raw.split(/[.(]/).filter(Boolean).pop().replace(/[^\w]/g, '') : raw;
     return (/fix|fails? (its|a) check/i.test(rule.text) ? 'Retries to fix an answer that fails a check' : 'Tries again when it fails') + (count ? ' · up to ' + count : '');
   }
+  // The models a call asks, with where they are set: those one setting holds share its name
+  // (gpt-5.2, grok-4 (PANEL)), four at most, the rest counted.
+  function modelWords(models, label = model => model.key || 'in the code', lead = '') {
+    const shown = models.slice(0, 4), out = [];
+    shown.forEach((model, at) => {
+      const next = shown[at + 1], same = next && next.key && next.key === model.key && next.file === model.file;
+      out.push(at ? ', ' : '', h('b', {}, model.value));
+      if (!same) out.push(' (' + (model.key ? lead : ''), jumpButton(model.file, model.line, '', label(model), { class: 'bn-link', title: 'Set in ' + model.file + ':' + model.line }), ')');
+    });
+    if (models.length > shown.length) out.push(h('span', { class: 'bn-muted', title: models.slice(4).map(model => model.value).join(', ') }, ' +' + (models.length - shown.length) + ' more'));
+    return out;
+  }
   function aiNodeEl(step, id, state, extras) {
     const outOf = one => ({ id: one.id, output: one.output, json: one.json, usedBy: one.usedBy, answer: one.answer, writes: writesAfter(state.result?.process?.steps, one), retries: extras?.retry, guards: extras?.checks });
     const model = step.models[0];
@@ -265,7 +280,7 @@ function createBinsProcess({
       ...(inPicture ? [] : extras?.checks || []).map(rule => h('span', { class: 'bn-fl-badge check', title: rule.text }, flowIcon('check', 13), ...guardPlain(rule)))];
     return h('li', nodeAttrs('ai', id, state), h('span', { class: 'bn-fl-dot' }, flowIcon('ai')),
       h('div', { class: 'bn-fl-body bn-fl-ai' },
-        h('div', { class: 'bn-fl-ai-head' }, h('span', { class: 'bn-fl-kicker' }, 'Asks AI'), h('b', { class: 'bn-fl-model', title: model ? model.value : '' }, model ? modelName(model.value) : 'a model chosen at run time'),
+        h('div', { class: 'bn-fl-ai-head' }, h('span', { class: 'bn-fl-kicker' }, 'Asks AI'), h('b', { class: 'bn-fl-model', title: modelTitle(step.models) }, model ? modelNames(step.models) : 'a model chosen at run time'),
           step.json ? h('span', { class: 'bn-tag bn-flow-tag' }, 'JSON') : undefined, step.output === 'image' ? h('span', { class: 'bn-tag bn-flow-tag' }, 'picture') : undefined,
           model?.key ? (model.file ? jumpButton(model.file, model.line, '', model.key, { class: 'bn-link bn-fl-setting', title: 'The setting that names the model' + (step.likely ? ' (matched by name)' : '') }) : h('span', { class: 'bn-fl-setting' }, model.key)) : undefined),
         step.does ? h('div', { class: 'bn-fl-sub' }, step.does) : undefined,
@@ -427,9 +442,9 @@ function createBinsProcess({
         ...[8, 29, 50, 71, 92].map(x => env.s('path', { d: 'M' + x + ' 0 C ' + x + ' 12, 50 10, 50 22', fill: 'none', 'vector-effect': 'non-scaling-stroke' }))),
       after.only === 'in' ? undefined : h('div', { class: 'bn-lin-model' },
         h('span', { class: 'bn-lin-model-icon' }, flowIcon('ai', 20)),
-        h('div', { class: 'bn-lin-model-text' }, h('span', { class: 'bn-lin-step' }, 'Model'),
-          h('b', { title: model?.value || '' }, model ? modelName(model.value) : 'a model chosen while it runs'),
-          h('span', { class: 'bn-muted' }, (unused ? 'reads the ' + plural(parts - unused, 'part') + ' in its text' : 'reads all ' + plural(parts, 'part') + ' above') + (!got && view.unresolved ? ' · ' + plural(view.unresolved, 'value') + ' not followed' : '')))),
+        h('div', { class: 'bn-lin-model-text' }, h('span', { class: 'bn-lin-step' }, models?.length > 1 ? 'Models' : 'Model'),
+          h('b', { title: modelTitle(models || []) }, model ? modelNames(models) : 'a model chosen while it runs'),
+          h('span', { class: 'bn-muted' }, (unused ? 'reads the ' + plural(parts - unused, 'part') + ' in its text' : parts === 1 ? 'reads the part above' : 'reads all ' + plural(parts, 'part') + ' above') + (!got && view.unresolved ? ' · ' + plural(view.unresolved, 'value') + ' not followed' : '')))),
       ...(after.only === 'in' ? [] : [h('div', { class: 'bn-lin-down', 'aria-hidden': 'true' }, '↓'), ...outStage(after)]));
   }
   // The parts a run really sent, as In rows: on the right each part as it was sent, its size a bar
@@ -688,9 +703,9 @@ function createBinsProcess({
     const label = [];
     let icon_ = kind;
     if (kind === 'ai') {
-      const model = step.models?.[0], name = step.answer?.name, parts = step.got?.blocks?.length || step.lineage?.rows?.length;
-      label.push(h('b', { class: 'bn-ch-model' }, model ? modelName(model.value) : 'a model'),
-        h('span', { class: 'bn-ch-makes' }, ' makes ', h('b', {}, name ? (/s$/.test(name) && !/ss$/.test(name) ? name : (/^[aeiou]/i.test(name) ? 'an ' : 'a ') + name) : step.output === 'image' ? 'a picture' : step.json ? 'JSON' : 'text')),
+      const many = step.models?.length > 1, model = step.models?.[0], name = step.answer?.name, parts = step.got?.blocks?.length || step.lineage?.rows?.length;
+      label.push(h('b', { class: 'bn-ch-model', title: modelTitle(step.models || []) }, many ? step.models.length + ' models' : model ? modelName(model.value) : 'a model'),
+        h('span', { class: 'bn-ch-makes' }, many ? ' make ' : ' makes ', h('b', {}, name ? (/s$/.test(name) && !/ss$/.test(name) ? name : (/^[aeiou]/i.test(name) ? 'an ' : 'a ') + name) : step.output === 'image' ? 'a picture' : step.json ? 'JSON' : 'text')),
         parts ? h('span', { class: 'bn-muted' }, ' · from ' + plural(parts, 'part')) : undefined,
         extras?.retry?.length ? h('span', { class: 'bn-ch-badge', title: extras.retry.map(rule => rule.text).join('\n') }, flowIcon('retry', 11), 'retries') : undefined,
         extras?.checks?.length ? h('span', { class: 'bn-ch-badge', title: extras.checks.map(rule => rule.text).join('\n') }, flowIcon('check', 11), plural(extras.checks.length, 'check')) : undefined);
@@ -1019,7 +1034,7 @@ function createBinsProcess({
   return {
     aiBack, askStory, backWords, classLayout, clipText, closeFlow, drawFlow, fileChip, fitCamera,
     fitK, FLOW_ICON, flowChain, flowIcon, frames, idOfKey, laneLabelEl, laneLayout, lanesFor,
-    lineageEl, markFlow, meaningsAsked, openFlow, openProcess, placeLanes, processNodes,
+    lineageEl, markFlow, meaningsAsked, modelWords, openFlow, openProcess, placeLanes, processNodes,
     showProcessStep, tracedEl, viewport
   };
 }

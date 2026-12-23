@@ -505,6 +505,30 @@ export function lineageOf(facts: Facts, wiring: Pick<Wiring, 'ai'>, site: AiSite
   };
   // Another call's answer, or a file, that a value is (or is one of the ways it is).
   const answerIn = (one: Source): Source | undefined => (one.kind === 'ai' || one.kind === 'file' ? one : one.kind === 'either' ? one.options.find(option => option.kind === 'ai' || option.kind === 'file') : undefined);
+  // rows, names = await ask(…): the answer of the AI call that function makes, for the one of the
+  // values it returns that is made from it (rows, not names it made itself).
+  function answerAt(expr: Extract<Expr, { k: 'other' }>, ctx: Ctx): Source | undefined {
+    const [call] = expr.parts;
+    if (expr.nth === undefined || call?.k !== 'call') return undefined;
+    const target = targetOf(ctx, call), flow = target && flowOf(target.key);
+    if (!target || !flow || target.key === ctx.fn.key || !(target.ai?.length || target.reach?.ai.length)) return undefined;
+    const from = resolve(call, ctx);
+    if (from.kind !== 'ai') return undefined;
+    const asked = new Set((target.ai || []).map(one => one.line)), read = new Set<string>();
+    const made = (one: unknown): boolean => {
+      if (!one || typeof one !== 'object') return false;
+      if (Array.isArray(one)) return one.some(made);
+      const part = one as Expr;
+      if (part.k === 'call' && (asked.has(part.line) || (!asked.size && targetOf({ fn: target, flow, depth: 0 }, part)?.reach?.ai.length))) return true;
+      if (part.k === 'ref' && !read.has(part.name)) {
+        read.add(part.name);
+        if ([...flow.assigns, ...(flow.loops || [])].some(set => set.name === part.name && made(set.expr))) return true;
+      }
+      return Object.values(one).some(value => typeof value === 'object' && made(value));
+    };
+    const at = expr.nth;
+    return flow.returns.some(one => made(one.k === 'other' && one.items ? one.items[at] : one.k === 'list' ? one.items[at] : undefined)) ? from : undefined;
+  }
   function resolveCall(expr: Extract<Expr, { k: 'call' }>, ctx: Ctx): Source {
     const name = last(expr.callee);
     // A model asked right here (reply = await complete(…) where this function asks AI): that call's answer.
@@ -825,6 +849,8 @@ export function lineageOf(facts: Facts, wiring: Pick<Wiring, 'ai'>, site: AiSite
         if (literal !== undefined) return { kind: 'constant', value: literal, ...where(ctx, expr.line) };
         // Unpacked or cut from a file's text (head, *rest = text.split(…)): still that file.
         if (expr.k === 'other') {
+          const answer = answerAt(expr, ctx);
+          if (answer) return answer;
           for (const part of expr.parts.filter(one => one.k === 'ref' || one.k === 'call').slice(0, 2)) {
             const found = fileIn(resolve(part, ctx), 3);
             if (found) return found;

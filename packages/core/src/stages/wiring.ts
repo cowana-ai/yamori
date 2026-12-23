@@ -34,7 +34,7 @@ import { folderResolver, type Resolved } from './folders.ts';
 import { type Lineage, type LineageMemo, lineages, toldFiles } from './lineage.ts';
 import { computeLogic, type FnCall, type FnLogic, fileLogic } from './logic.ts';
 
-export const WIRING_VERSION = 21;
+export const WIRING_VERSION = 23;
 // An AI call's id, as the AI index names it (ai-index.ts aiId).
 const aiId = (site: Site) => crypto.createHash('sha1').update(`${site.file}:${site.line}:${site.symbol ?? ''}`).digest('hex').slice(0, 12);
 const posix = path.posix;
@@ -65,7 +65,7 @@ type Syntax = {
 };
 type Graph = {
   files: Record<string, { hash?: string; test?: boolean; contextFile?: boolean; defs?: { name: string; kind: string; line: number; start?: number; end?: number }[] }>;
-  edges?: { from: string; to: string; names?: string[] }[];
+  edges?: { from: string; to: string; imported?: boolean; names?: string[] }[];
 };
 export type Part = { id: string; folder: string; files?: string[] };
 export type Site = { file: string; line: number; symbol?: string; part?: string };
@@ -1541,15 +1541,49 @@ export async function computeWiring(input: WiringInput): Promise<Wiring> {
   // Model names in code that no setting holds (ask(text, "openai/gpt-5.2")): only the call
   // around them uses them.
   const bareModels: ModelSetting[] = [];
+  // reply = await ask("openai/gpt-5.2", …) inside a function: the name holds the answer, so it is
+  // no setting other functions could read. A name given a value read from settings still is one.
+  const SETTINGS_CALL = /dict|env|config|settings|options|params|field|default|get$/i;
+  const holdsAnswer = (model: { file: string; line: number; keys: string[] }) => {
+    if (!(graph.files[model.file]?.defs || []).some(def => /function|method/.test(def.kind) && (def.start ?? def.line) < model.line && (def.end ?? 0) >= model.line)) return false;
+    const assigned = new RegExp(`(^|[^\\w$.])${(model.keys[0] || '').replace(/\$/g, '\\$')}\\s*(?::[^=]*)?=\\s*(?:await\\s+)?(?:new\\s+)?([\\w$.]+)\\s*\\(`);
+    const lines = linesIn(model.file);
+    for (let line = model.line; line > Math.max(0, model.line - 12); line--) {
+      const callee = assigned.exec(lines[line - 1] || '')?.[2];
+      if (callee) return !SETTINGS_CALL.test(callee);
+    }
+    return false;
+  };
   for (const model of codeModels) {
-    if (!model.keys.length) {
+    if (!model.keys.length || holdsAnswer(model)) {
       bareModels.push({ key: '', keys: [], value: model.value, ...(providerOf(model.value) ? { provider: providerOf(model.value) as string } : {}), site: site(model.file, model.line), source: 'code' });
       continue;
     }
     models.push({ key: model.keys.join('.'), keys: model.keys, value: model.value, ...(providerOf(model.value) ? { provider: providerOf(model.value) as string } : {}), site: site(model.file, model.line), source: 'code' });
   }
+  const NETWORK = /\bfetch\s*\(|\.(post|request|stream)\s*\(|urlopen|httpx\.|requests\.(get|post)|axios|undici|https?\.request\s*\(|aiohttp|\.send\s*\(\s*request/;
+  // Names any address may have say nothing about whose it is.
+  const ANY_ADDRESS = /^(https?|(base|api|server|service)?_?(url|uri|host|endpoint|origin|address)|base|api|server|default|value)$/i;
   // Files that talk to a model API (a host or an SDK), and their functions others call.
   const gatewayFiles = new Set([...texts].filter(([file, text]) => tested(file, text, 'gateway', () => AI_HOSTS.test(text) || AI_SDKS.test(text))).map(([file]) => file));
+  // The address is often kept in a settings file and imported (from .config import API_URL): a file
+  // that sends requests and uses such a name from a file it imports talks to the model API too.
+  const addressNames = new Map<string, string[]>();
+  for (const file of gatewayFiles) {
+    const names = new Set<string>();
+    for (const line of linesIn(file)) {
+      const host = line.search(AI_HOSTS);
+      const name = host > 0 ? /([A-Za-z_$][\w$]*)["']?\s*(?::[^=:]*)?[:=][^:=]*$/.exec(line.slice(0, host).replace(/["'`]?https?:\/\/[^"'`]*$/, ''))?.[1] : undefined;
+      if (name && !ANY_ADDRESS.test(name)) names.add(name);
+    }
+    if (names.size) addressNames.set(file, [...names]);
+  }
+  if (addressNames.size)
+    for (const [file, text] of texts) {
+      if (gatewayFiles.has(file)) continue;
+      const names = (edgesFrom.get(file) || []).filter(edge => edge.imported).flatMap(edge => addressNames.get(edge.to) || []);
+      if (names.length && NETWORK.test(text) && names.some(name => new RegExp(`(^|[^\\w$])${name.replace(/\$/g, '\\$')}(?![\\w$])`).test(text))) gatewayFiles.add(file);
+    }
   const defsOf = (file: string) => {
     touch(file);
     return (graph.files[file]?.defs || []).filter(def => /function|method/.test(def.kind) && def.end && def.start);
@@ -1564,7 +1598,6 @@ export async function computeWiring(input: WiringInput): Promise<Wiring> {
   };
   // Model helpers: functions of those files that send the request themselves (fetch, an HTTP
   // client, an SDK call), or call one that does; listing models or prices is not asking one.
-  const NETWORK = /\bfetch\s*\(|\.(post|request|stream)\s*\(|urlopen|httpx\.|requests\.(get|post)|axios|undici|https?\.request\s*\(|aiohttp|\.send\s*\(\s*request/;
   const NOT_ASKING = /^(list|get|fetch|load|refresh)?_?models?$|list_?models|default_?model|price|cost|usage|health|ping|key|header|token|url|retry|backoff|sleep|log/i;
   // A function that reads its own prompt (a text file it opens, a long text in it or in a
   // constant it uses) is an AI call of its own, not a helper others send through.
@@ -1602,6 +1635,14 @@ export async function computeWiring(input: WiringInput): Promise<Wiring> {
     const lastKey = core[core.length - 1] as string;
     (settingsByLast.get(lastKey) ?? settingsByLast.set(lastKey, []).get(lastKey))?.push({ setting, core });
   }
+  // Models kept in a constant of their own (CHAIRMAN = "openai/gpt-5.2", COUNCIL = [ … ]), by file:
+  // code of that file, or of one that imports it, uses them by the constant's name.
+  const constantModels = new Map<string, ModelSetting[]>();
+  for (const setting of models) if (setting.source === 'code' && setting.keys.length === 1 && (setting.keys[0] || '').length >= 4 && !GENERIC_KEY.test(setting.keys[0] || '') && !CORE_KEY.test(setting.keys[0] || '')) (constantModels.get(setting.site.file) ?? constantModels.set(setting.site.file, []).get(setting.site.file))?.push(setting);
+  const constantsIn = (file: string, body: string): ModelSetting[] =>
+    [file, ...(edgesFrom.get(file) || []).filter(edge => edge.imported).map(edge => edge.to)]
+      .flatMap(from => constantModels.get(from) || [])
+      .filter(setting => new RegExp(`(^|[^\\w$])${(setting.keys[0] || '').replace(/\$/g, '\\$')}(?![\\w$])`).test(body));
   const settingsSeen = new Map<string, ModelSetting[]>();
   const settingsIn = (body: string, part?: string): ModelSetting[] => {
     const memoKey = (part || '') + '\u0000' + body;
@@ -1927,6 +1968,7 @@ export async function computeWiring(input: WiringInput): Promise<Wiring> {
       let used = settingsIn(body, part);
       // A model written at the call has no setting: its key is empty ("written in the code").
       if (!used.length) used = [...models, ...bareModels].filter(setting => setting.source === 'code' && setting.site.file === file && setting.site.line >= (def.start ?? def.line) && setting.site.line <= (def.end ?? def.line)).map(setting => ({ ...setting, key: '', keys: [] }));
+      if (!used.length) used = constantsIn(file, body);
       if (!used.length) used = [...new Set(helperBodies(defs.map(item => item.name).filter(name => name !== def.name && callsName(body, name))).flatMap(text => settingsIn(text, part)))];
       if (!used.length) {
         // The model is passed down: look in the callers, then their callers (same file, not

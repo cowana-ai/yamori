@@ -697,6 +697,14 @@ test('Pseudocode two ways: plain pseudocode in the program\'s words (a line open
     ctx.click(step);
     assert.deepEqual(codeLines.filter(line => line.classList.contains('lit')).map(line => line.dataset.line), ['14', '15', '16']);
     assert.ok(!sheet().querySelector('#bn-function-reference') || sheet().querySelector('#bn-function-reference').hidden, 'the side pane stays closed: the code is already beside it');
+    // A real press on a line stays on the line: the map must not take it for a press on its background (which goes back).
+    ctx.click(sheet().querySelectorAll('button').find(node => node.dataset.bins === 'pseudoView' && node.dataset.view === 'plain'));
+    const pressed = sheet().querySelectorAll('div').find(node => node.dataset.bins === 'plainLine'), map = ctx.root.querySelector('.st-canvas2');
+    assert.ok(pressed && map);
+    for (const type of ['pointerdown', 'pointerup']) map.dispatch(type, { type, target: pressed, button: 0, pointerId: 1, clientX: 10, clientY: 10 });
+    await sleep(5);
+    assert.ok(sheet()?.querySelector('.bn-plainpc'), 'still on the step');
+    ctx.click(sheet().querySelectorAll('button').find(node => node.dataset.bins === 'pseudoView' && node.dataset.view === 'detailed'));
     // Back to Plain: kept, not asked again.
     ctx.click(sheet().querySelectorAll('button').find(node => node.dataset.bins === 'pseudoView' && node.dataset.view === 'plain'));
     assert.match(text(sheet()), /RETURN its state and total/);
@@ -1479,11 +1487,11 @@ test('AI & models: a search that matches lists them beside the map and lights up
     click(panel.querySelectorAll('button').find(node => node.dataset.bins === 'aiCite' && node.dataset.piece === '1'));
     assert.ok(panel.querySelector('#bn-ai-piece-1'), 'a mark goes to its piece');
     assert.match(text(panel), /← All AI & models.*AI call.*AI · picture.*Draws one picture.*Job 0 › Stage 2 · paint/);
-    assert.match(text(panel), /Model: openai\/gpt-image-1 \(set by image\.model\), openai\/gpt-image-1-mini \(written in the code\)/);
+    assert.match(text(panel), /Models: openai\/gpt-image-1 \(set by image\.model\), openai\/gpt-image-1-mini \(written in the code\)/);
     // Every file it is told, at a glance under the model.
     assert.match(text(panel.querySelector('.bn-ai-files')), /^Told by paint\.ts · Pasted in tone\.md$/);
     // Sent through a function other AI calls share: which one (it opens its code), and how many.
-    assert.match(text(panel), /Model: openai\/gpt-image-1.*Sent through askModel, which 3 AI calls share; each hands it its own prompt\./s);
+    assert.match(text(panel), /Models: openai\/gpt-image-1.*Sent through askModel, which 3 AI calls share; each hands it its own prompt\./s);
     assert.ok(panel.querySelectorAll('button').some(node => text(node) === 'askModel'), 'the shared function opens its code');
     assert.match(text(panel), /Called by Draws the picture for one slide, which is called by run.*Reached from Job 1, which asks it to draw a picture/, 'by what they do; no words: the name');
     assert.doesNotMatch(text(panel).split('Who calls it')[1].split('What it is told')[0], /calls tool make_picture|makePicture/, 'the names only on hover');
@@ -2869,7 +2877,9 @@ test('stage reviews still supply suggestions without a manual decision panel', a
     assert.equal(dock.hidden, false);
     assert.equal(text(dock.querySelector('.bn-pred-title')), 'Choose your layout');
     assert.match(dock.querySelector('.bn-pred-follow').getAttribute('aria-label'), /Your template supplies the layout/);
+    let searched = false; ctx.root.querySelectorAll('input').forEach(input => { input.focus = () => { searched = true; }; });
     ctx.click(dock.querySelector('.bn-pred-close'));
+    assert.equal(searched, false, 'closing it does not open the search');
     assert.equal(dock.hidden, true);
   } finally { ctx.done(); }
 });
@@ -3590,6 +3600,7 @@ test('Where its prompt comes from: each part with what its text comes from, besi
     const reader = ctx.root.querySelector('#bn-asset-panel');
     assert.match(text(reader), /^Prompt written in the code/);
     assert.ok(reader.querySelector('.bn-md'), 'read as Markdown');
+    assert.doesNotMatch(text(reader), /undefined/);
     assert.equal(pick('jump', reader).dataset.line, '40');
     assert.ok(!ctx.posts.some(post => post.type === 'map/asset' && post.file === 'model.py'), 'no code file asked for');
     ctx.click(pick('assetClose', reader));
