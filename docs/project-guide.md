@@ -200,7 +200,7 @@ Planning does not execute project code. If you approve implementation while the 
 
 ### One project conversation
 
-Open **Chat & plan**. The canvas is the default, with the conversation below it. The highlighted **< > Focus chat** button expands the conversation; **Back to canvas** restores the map. Replies appear as the provider generates text, without another AI request. Streaming updates do not rebuild the canvas or replace the typing field.
+Open **Plan**. The canvas is the default, with the conversation below it. The highlighted **< > Focus chat** button expands the conversation; **Back to canvas** restores the map. Replies appear as the provider generates text, without another AI request. Streaming updates do not rebuild the canvas or replace the typing field.
 
 - **Chat:** ask questions and inspect the project without changing files.
 - **Plan:** draft and discuss changes on the canvas. **New plan** clears the active plan and keeps the conversation.

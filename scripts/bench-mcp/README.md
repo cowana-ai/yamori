@@ -29,6 +29,8 @@ their own; each script's header lists its flags.
 - **Arms:** `without` (no Yamori); `with` (the server as `yamori mcp install` registers it,
   lean tools, nothing added to the prompt); `mapfirst` (`with`, plus rules telling the agent
   to start with `find`); `all` (`with` on the `all` tool profile). Write tools stay off.
+  `--arms` also takes the hooks with no MCP server: `hooks` (as `yamori hook install` sets
+  them up) and `grephint` (searches only).
 - **Runs:** Claude Code (Sonnet) and Codex (its default model), 3 repetitions per task, arm
   and agent, the same prompt in every arm, no file edits, other MCP servers off. The
   server runs as `node packages/core/dist/bin.js mcp` (`YAMORI_MCP` overrides the path).

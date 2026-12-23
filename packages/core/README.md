@@ -25,9 +25,9 @@ yamori mcp install antigravity  # Antigravity, its editor and CLI
 
 Start a new agent session afterwards. Each `install` registers Yamori's MCP server with that
 agent and, except for Cursor, adds Yamori's hooks to that agent's own settings (such as
-`~/.claude/settings.json` or `~/.codex/hooks.json`), next to your own. After each search or file read your agent makes,
-the hooks add the functions involved, who calls them and what they call, so it needs fewer
-steps: the part of Yamori that saves tokens. Codex asks you to trust a new hook once, in
+`~/.claude/settings.json` or `~/.codex/hooks.json`), next to your own. After each search or
+file read your agent makes, the hooks add the functions involved, who calls them and what
+they call, so it needs fewer steps. Codex asks you to trust a new hook once, in
 `/hooks`. `--print` shows what would change first, `--no-hooks` registers the server only,
 and `--remove` takes both out.
 
@@ -57,8 +57,9 @@ or add this to `~/.cursor/mcp.json`:
 
 ## Without Node
 
-Each release also ships `yamori` as one file for macOS, Linux and Windows (arm64 and
-x64), with everything it needs inside. Download `yamori-<os>-<cpu>` from the
+Each release also ships `yamori` as one file for macOS and Linux (arm64 and x64) and
+Windows (x64), for the commands and the MCP server. The browser map (`yamori open`,
+`yamori serve`) needs the npm package. Download `yamori-<os>-<cpu>` from the
 [release](https://github.com/cowana-ai/yamori/releases), check it against `SHA256SUMS`,
 and put it on your PATH as `yamori`. The commands are the same as below, without `npx`, and
 `yamori mcp install` registers the binary itself.
@@ -70,8 +71,8 @@ On first run it unpacks its parser into `~/.yamori/runtime/`.
 |---|---|---|
 | `find` | Where or how something happens: the matching functions whole, as current numbered lines, with their key callees, stage and callers | 400 brief, 3,500 with code |
 | `explain_file` | A file's cached pseudocode: an outline, one block, or all of it | 500 outline, 1,200 block, 4,000 full |
-| `list_stages` | The map: every part, or one part's stages in order | 400 brief, 1,500 full |
-| `get_stage` | One stage's steps and the founder's notes, which are rules for edits there | 600 brief, 2,500 full |
+| `list_stages` | The map: every part, or one part's stages in order | 600 brief, 1,500 full |
+| `get_stage` | One stage's steps and the founder's notes, which are rules for edits there | 800 brief, 2,500 full (6,000 with pseudocode) |
 | `what_changed` | What changed in the stages, newest first | 500 (2,000 for long lists) |
 | `add_note` | A note on a stage, tagged with the agent's name (30 an hour) | 30 |
 | `propose_change` | Which files and steps to change for an intent; calls a model, 20 a day | 800 |
@@ -90,6 +91,7 @@ npx yamori explain src/train.py          # a file's pseudocode
 npx yamori stages                        # the map: parts, or one part's stages
 npx yamori stages --stage evaluate       # one stage, with your notes
 npx yamori stages generate --entry main.py:run   # map a part (asks before calling a model)
+npx yamori open                          # the map in your browser
 npx yamori changes                       # what changed in the stages, newest first
 npx yamori doctor                        # Node (or the binary), SQLite, your AI CLIs, the map
 npx yamori hook install claude           # just the hooks (mcp install adds them too)
@@ -101,10 +103,13 @@ and ask first; without a terminal they stop unless you pass `--yes`. See
 
 ## Privacy
 
-Everything stays on your computer: explanations in `~/.yamori/cache`, the stage map in
-your project's `.yamori/` folder. Code goes only to the Claude Code, Codex, Cursor, Grok or Antigravity CLI
-you are signed in to, when you ask for pseudocode or a map, under that tool's terms. Yamori
-never runs your project's code, its tests, or its scripts.
+What Yamori makes stays on your computer: explanations in `~/.yamori/cache`, the stage map
+in your project's `.yamori/` folder. Code goes only to the Claude Code, Codex, Cursor, Grok
+or Antigravity CLI you are signed in to, under that tool's terms: when you ask for
+pseudocode or a map, and while the browser map is open, for its plain words and updates
+after a change. The browser map also reads your agents' session logs for the project
+(`--no-agents` turns that off). This package never runs your project's code, its tests, or
+its scripts.
 
 ## License
 

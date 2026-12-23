@@ -34,8 +34,9 @@ pseudocode, and checks your agents' sessions against the code they changed.
 Your agents get the same map, through an MCP server and hooks inside their own
 loop.
 
-It uses the Claude Code, Codex, Cursor, Grok or Antigravity sign-in you already have. No API key.
-Looking at a saved map or explanation never calls a model.
+It uses the Claude Code, Codex, Cursor, Grok or Antigravity sign-in you already
+have. No API key. The map's structure is read from the code with no model; your
+AI writes the plain words, and each text is kept until the code behind it changes.
 
 ## What it does
 
@@ -45,13 +46,13 @@ Looking at a saved map or explanation never calls a model.
   agents' sessions; drag it back to see the project as it was.
   [System map guide](docs/stages.md)
 - **What your agents did.** Yamori reads this project's Claude Code, Codex, Grok
-  and Antigravity session logs on your computer and checks them against the code. It says so the
-  first time, and **Never for this repo** (or `--no-agents` in the browser) turns
-  it off. The
-  panel beside the map shows what each agent decided and did, such as a test it
-  said it would add but didn't, or a failed run it didn't mention, with the log
-  line and the diff as evidence. **Send** passes a note to that agent, and
-  **Rules for agents** keeps your rules in the project's `AGENTS.md`.
+  and Antigravity session logs on your computer and checks them against the code.
+  It says so the first time, and **Never for this repo** (or `--no-agents` in
+  the browser) turns it off. The panel beside the map shows what each agent
+  decided and did, such as a test it said it would add but didn't, or a failed
+  run it didn't mention, with the log line and the diff as evidence. **Send**
+  passes a note to that agent, and **Rules for agents** keeps your rules in the
+  project's `AGENTS.md`.
 - **Plans, reviewed like commits.** A plan from an agent's own plan mode (`/plan`
   in Claude Code, Plan mode in Codex, Grok's plan mode, Antigravity's
   implementation plan) opens on the map by itself. Yamori shows
@@ -63,15 +64,13 @@ Looking at a saved map or explanation never calls a model.
   its source. Each step is checked against the source, and a name the code
   doesn't have is flagged. **Run with a test** steps through a function's inputs,
   output and executed lines. [Reading guide](docs/reading.md)
-- **A map that stays true with no model.** Every save and commit reaches the
-  map at once, and **Yamori asks** puts a commit's change in how
-  the program behaves in a few plain sentences.
-  [Yamori asks and trust marks](docs/yamori-asks.md)
-- **Steer changes, and hear what changed.** Say what should change: **Steer**
-  finds the stages it touches and previews the edit before anything is written.
-  When a commit changes how much of the program behaves, **Yamori asks** says so
-  in a few plain sentences; every other change is history on the timeline, with
-  nothing to approve. [Planning guide](docs/project-guide.md#plan-a-change)
+- **A map that keeps up.** Every save and commit reaches the map at once, with no
+  model. When a commit changes how much of the program behaves, **Yamori asks**
+  says so in a few plain sentences; every other change is history on the
+  timeline, with nothing to approve. [Yamori asks](docs/yamori-asks.md)
+- **Steer changes.** Say what should change: **Steer** finds the stages it touches
+  and previews the edit before anything is written.
+  [Planning guide](docs/project-guide.md#plan-a-change)
 
 ## Hooks for agents
 
@@ -93,7 +92,8 @@ and on a large unmapped project there is no saving yet.
 The hooks sit next to your own and never replace them. Claude Code gets one
 `PostToolUse` hook (Grep, Read, Bash) in `~/.claude/settings.json`; Codex gets
 one (Bash) in `~/.codex/hooks.json` and asks you to trust it once in `/hooks`.
-Your `CLAUDE.md` and `AGENTS.md` are never edited. Agents can also ask the map
+Grok and Antigravity get theirs in their own settings; Cursor gets the MCP server
+only. Connecting never edits your `CLAUDE.md` or `AGENTS.md`. Agents can also ask the map
 directly through eight MCP tools (`find`, `explain_file`, `list_stages`,
 `get_stage`, `what_changed`, `add_note`, `propose_change`, `past_sessions`).
 [Agent guide](docs/agents.md) · [MCP tools](docs/mcp.md)
@@ -159,7 +159,7 @@ codex mcp add yamori -- npx -y yamori mcp
 ## Use it
 
 In the editor: **Your System** for the map, **Overview** or **Logic** to read a
-file, **Chat & plan** to plan a change. Try the
+file, **Plan** to plan a change. Try the
 [logistic regression example](examples/demo.py).
 
 From a terminal:
@@ -168,7 +168,7 @@ From a terminal:
 yamori find "where is the loss computed"   # functions with their code, callers and callees
 yamori explain src/train.py                # a file's pseudocode
 yamori stages                              # the project's parts and stages
-yamori serve                               # the map in your browser
+yamori open                                # the map in your browser
 yamori doctor                              # check your setup
 ```
 
@@ -179,7 +179,9 @@ yamori doctor                              # check your setup
 One engine runs the extension, the CLI and the MCP server, so they share one map
 and one cache. The project map lives in the project's `.yamori/` folder;
 explanations are cached in `~/.yamori/cache` and reused until the code changes.
-New explanations use your AI CLI; nothing else calls a model.
+Your AI CLI writes new explanations and the map's plain words, some when you open
+them and some in the background after a change. Background work runs only in folders
+you trust, with at most 150 updates a day (`yamori.aiCallsPerDay`).
 [Architecture](docs/architecture.md)
 
 ## Requirements
@@ -193,9 +195,10 @@ New explanations use your AI CLI; nothing else calls a model.
 ## Your data
 
 - Source context for an AI request goes only to the provider you choose. While
-  the agents panel is open, what Yamori read in your agents' logs goes there too,
-  to be put in plain words; a plan review sends your request, the agent's
-  reasoning and the plan once.
+  the agents panel or a worktree's card is open, what Yamori read in your agents'
+  logs and changes goes there too, to be put in plain words; so does a commit
+  **Yamori asks** about. A plan review sends your request, the agent's reasoning
+  and the plan once.
 - Agent logs are read on your computer. Snapshots of your agents' turns are kept
   in `~/.yamori/history` by default, outside your repository.
 - Running project code, **Steer**, applying a plan, or adding a rule to

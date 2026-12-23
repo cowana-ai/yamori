@@ -334,7 +334,7 @@ Yamori rewrites only its own description, between `<!-- yamori:start -->` and `<
 
 ## Updates and cost
 
-Looking at the map, a step, its code or notes never calls AI: it reads `.yamori/yamori.db`, the pseudocode cache and the notes.
+Looking at what the map already holds calls no AI: it reads `.yamori/yamori.db`, the pseudocode cache and the notes. Plain words the map doesn't have yet (an AI call's summary, a worktree's changes, a commit's card) are asked of your AI CLI's quick model when you open them, once per version of the code, in trusted folders only.
 
 After you save a file, Yamori compares its content hash. Only steps with code in that file are marked as changed, about a third of a second after saves stop (8 s after the last save while an agent edits several files, so a function it moves between files is never caught half-way; at once when it says it is done); the map shows the change within about half a second. Once the project has been quiet for 45 seconds (or at once when an agent says it is done), each affected step gets one cheap AI call with the step and the before/after of its changed functions, never the whole system. A source excerpt of one function is sent only when that file has neither current pseudocode nor a current AI note. Nothing runs during a git rebase or merge.
 
