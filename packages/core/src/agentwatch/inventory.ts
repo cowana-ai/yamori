@@ -9,6 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { ANTIGRAVITY_HOOK, hasYamoriHooks } from '../mcp/hooks-config.ts';
 import { MCP_SERVER_NAME } from '../shared/constants.ts';
+import { claudeUsage, relayOn } from './claude-relay.ts';
 
 export type InventoryAgent = 'claude' | 'codex' | 'grok' | 'antigravity' | 'cursor';
 export const INVENTORY: readonly { id: InventoryAgent; name: string }[] = [
@@ -30,12 +31,17 @@ export interface UsageWindow {
   resetsAt?: number;
   // The limit reset after the last time the agent said how much was used.
   reset?: boolean;
+  // When the agent said it was used up (Grok's log), with its numbers and the model it was for.
+  hitAt?: number;
+  tokens?: { used: number; limit: number };
+  model?: string;
 }
 export interface AgentUsage {
   windows: UsageWindow[];
-  // When the numbers were read: the log's last write, or when `agy usage` answered.
+  // When the numbers were read: the log's last write, when `agy usage` answered, or when
+  // Claude Code last gave them to its status line (claude-relay.ts).
   asOf: number;
-  from: 'log' | 'cli';
+  from: 'log' | 'cli' | 'statusline';
 }
 export interface AgentInfo {
   id: InventoryAgent;
@@ -50,6 +56,8 @@ export interface AgentInfo {
   // It writes Yamori's plain words for this project (pseudocode, asks, stories).
   ai: boolean;
   usage?: AgentUsage;
+  // Claude Code only: Yamori's relay is its status line, so its usage reaches Yamori.
+  relay?: boolean;
   // The files Connect changes, said before it does.
   files: string[];
 }
@@ -231,6 +239,46 @@ export function codexUsage(options: Homes & { now?: number } = {}): AgentUsage |
   return undefined;
 }
 
+/** Grok says its usage only in its own /usage screen, but its log records when a limit is used
+ * up: `subscription:…-usage-exhausted … for model grok-4.7 … rolling 24-hour window — tokens
+ * (actual/limit): 607753/600000`. That, for as long as the window lasts; nothing otherwise. */
+export function grokLimit(options: Homes & { now?: number } = {}): AgentUsage | undefined {
+  const now = options.now ?? Date.now();
+  const lines = tail(path.join(homes(options).grok, 'logs', 'unified.jsonl'), 2 * 1024 * 1024).split('\n');
+  for (let index = lines.length - 1; index >= 0; index--) {
+    const line = lines[index] ?? '';
+    if (!/usage-exhausted|tokens \(actual\/limit\)/.test(line)) continue;
+    let at = Number.NaN;
+    try {
+      at = Date.parse(String(obj(JSON.parse(line))?.ts ?? ''));
+    } catch {
+      continue;
+    }
+    if (!Number.isFinite(at)) continue;
+    const hours = Number(/rolling (\d+)-hour window/.exec(line)?.[1]) || 24;
+    if (now - at >= hours * 3600_000) return undefined;
+    const counts = /tokens \(actual\/limit\): (\d+)\/(\d+)/.exec(line);
+    const used = Number(counts?.[1]),
+      limit = Number(counts?.[2]);
+    const model = /for model ([\w.-]+)/.exec(line)?.[1];
+    return {
+      windows: [
+        {
+          label: `${hours}-hour`,
+          used: limit > 0 ? Math.min(100, Math.round((used / limit) * 100)) : 100,
+          hitAt: at,
+          resetsAt: at + hours * 3600_000,
+          ...(limit > 0 ? { tokens: { used, limit } } : {}),
+          ...(model ? { model } : {}),
+        },
+      ],
+      asOf: at,
+      from: 'log',
+    };
+  }
+  return undefined;
+}
+
 /** `agy usage`'s table: `Gemini Models<TAB>Weekly Limit Remaining<TAB>67%<TAB>2026-12-29T10:57:57Z`. */
 export function parseAgyUsage(text: string, now = Date.now()): AgentUsage | undefined {
   const rows = String(text)
@@ -267,10 +315,13 @@ const cache = new Map<string, { at: number; value: AgentUsage | undefined }>();
  * logs). `fresh` asks again. */
 export async function agentUsage(
   agent: InventoryAgent,
-  options: Homes & { cli?: string; run?: Runner; fresh?: boolean; now?: number } = {},
+  options: Homes & { cli?: string; run?: Runner; fresh?: boolean; now?: number; yamori?: string } = {},
 ): Promise<AgentUsage | undefined> {
-  if (agent !== 'codex' && agent !== 'antigravity') return undefined;
   const now = options.now ?? Date.now();
+  // Read from files every time: they are small, and change as the agent works.
+  if (agent === 'claude') return claudeUsage({ ...(options.yamori ? { yamori: options.yamori } : {}), now });
+  if (agent === 'grok') return grokLimit({ ...options, now });
+  if (agent !== 'codex' && agent !== 'antigravity') return undefined;
   const key = `${agent}|${options.home ?? ''}|${options.cli ?? ''}`;
   const kept = cache.get(key);
   if (!options.fresh && kept && now - kept.at < CACHE_MS) return kept.value;
@@ -294,6 +345,8 @@ export async function agentInventory(options: {
   usage?: (agent: InventoryAgent) => Promise<AgentUsage | undefined>;
   home?: string;
   env?: NodeJS.ProcessEnv;
+  // Yamori's folder (~/.yamori): where Claude Code's relay keeps its usage.
+  yamori?: string;
 }): Promise<AgentInfo[]> {
   const where = { ...(options.home ? { home: options.home } : {}), ...(options.env ? { env: options.env } : {}) };
   return Promise.all(
@@ -311,6 +364,14 @@ export async function agentInventory(options: {
         reads: LOGS_READ.has(id) ? (options.reads ?? []).includes(id) : null,
         ai: options.ai === id,
         ...(usage ? { usage } : {}),
+        ...(id === 'claude'
+          ? {
+              relay: relayOn({
+                ...(options.yamori ? { yamori: options.yamori } : {}),
+                settings: path.join(homes(where).claude, 'settings.json'),
+              }),
+            }
+          : {}),
         files: [files.tools, ...(files.hooks ? [files.hooks] : [])],
       };
     }),

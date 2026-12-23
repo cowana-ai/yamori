@@ -356,7 +356,12 @@ const map = {
   // The agents' chips and cards: whose logs are read (all four unless --no-agents), and Connect
   // as `yamori mcp install <agent>` does it.
   agentReads: () => (args.agents ? ['claude', 'codex', 'grok', 'antigravity'] : []),
-  connectAgent: (agent) => coreReq('./src/cli/install.ts').connectAgent(agent),
+  // Its hooks run Yamori's CLI, not this host: the installed package's dist/bin.js beside this
+  // file, else npx (a checkout has no built CLI).
+  connectAgent: (agent) => {
+    const cli = path.join(path.dirname(fileURLToPath(import.meta.url)), 'bin.js');
+    return coreReq('./src/cli/install.ts').connectAgent(agent, { cli: fs.existsSync(cli) ? cli : '' });
+  },
   walkthroughConnection: async (tier, { inspect = false } = {}) => {
     const { config, provider } = await walkthroughProviders.resolve();
     const status = await provider.status();

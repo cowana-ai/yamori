@@ -79,7 +79,7 @@ async function applyFor(
   id: Agent,
   plan: ReturnType<typeof installPlan>,
   step: unknown,
-  options: { remove?: boolean; hooks?: boolean },
+  options: { remove?: boolean; hooks?: boolean; cli?: string },
 ): Promise<string[]> {
   if (!FILE_AGENTS.has(id) && !step)
     throw new CliError(
@@ -92,7 +92,14 @@ async function applyFor(
     run: (program, args, input, opts) => engine.runProcess(program, args, input, opts),
     remove: !!options.remove,
     only: [id],
-    ...(id === 'cursor' ? {} : { hooks: options.hooks === false ? false : { command: hookLaunch().command } }),
+    ...(id === 'cursor'
+      ? {}
+      : {
+          hooks:
+            options.hooks === false
+              ? false
+              : { command: (options.cli === undefined ? hookLaunch() : hookLaunch(options.cli)).command },
+        }),
   });
   if (!results[0])
     throw new CliError(
@@ -106,10 +113,12 @@ async function applyFor(
   return results;
 }
 
-/** Connect one agent to Yamori as `yamori mcp install <agent>` does (the browser map's Connect). */
+/** Connect one agent to Yamori as `yamori mcp install <agent>` does (the browser map's Connect).
+ * `cli`: Yamori's CLI script for the hooks to run, when the program running this is not it (the
+ * browser map's host); '' when there is none here, so the hooks run `npx -y yamori hook`. */
 export async function connectAgent(
   agent: string,
-  options: { remove?: boolean; hooks?: boolean } = {},
+  options: { remove?: boolean; hooks?: boolean; cli?: string } = {},
 ): Promise<string[]> {
   if (!AGENTS.includes(agent as Agent)) throw new Error(`Unknown agent: ${agent}.`);
   const id = agent as Agent;

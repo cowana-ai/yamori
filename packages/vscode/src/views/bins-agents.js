@@ -13,7 +13,7 @@ function createBinsAgents({ agentView, announce, dockBranch, h, nextSeq, openSes
   panel.hidden = true;
   // open: the agent whose card is shown; sessions: its sessions here, as the logs say;
   // confirm: Connect asked once, waiting for the second click; connecting: its request.
-  const card = { open: undefined, sessions: new Map(), req: 0, confirm: false, connecting: undefined, asked: 0, own: 0 };
+  const card = { open: undefined, sessions: new Map(), req: 0, confirm: false, usageConfirm: false, connecting: undefined, asked: 0, own: 0 };
   const REFRESH_MS = 10 * 60_000;
   const STATE = { ready: 'Signed in', signedOut: 'Installed, not signed in', missing: 'CLI not installed', unknown: 'Installed' };
 
@@ -25,11 +25,20 @@ function createBinsAgents({ agentView, announce, dockBranch, h, nextSeq, openSes
   const shown = () => { const here = seen(); return list().filter(agent => agent.state !== 'missing' || here.has(agent.id)); };
   const most = usage => usage?.windows?.length ? usage.windows.reduce((a, b) => (b.used > a.used ? b : a)) : undefined;
   const day = ms => new Date(ms).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
-  const usageWords = usage => usage?.windows?.length && usage.windows.every(window => window.reset)
-    ? 'its usage limits have reset since its last session'
-    : (usage?.windows || []).map(window => window.reset
-    ? 'its ' + window.label + ' limit has reset since its last session'
-    : window.used + '% of its ' + window.label + ' limit used' + (window.resetsAt ? ', resets ' + day(window.resetsAt) : '')).join(' · ');
+  const clock = ms => { const at = new Date(ms); return (new Date().toDateString() === at.toDateString() ? '' : day(ms) + ' ') + at.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }); };
+  const count = n => Number(n).toLocaleString();
+  // How much of its limits it used, as the agent said it: Grok only says when it ran out, and
+  // Claude Code's numbers are as of its status line's last update.
+  const usageWords = usage => {
+    const windows = usage?.windows || [];
+    if (windows.length && windows.every(window => window.reset)) return 'its usage limits have reset since its last session';
+    const words = windows.map(window => window.hitAt
+      ? 'hit its ' + window.label + ' limit' + (window.model ? ' for ' + window.model : '') + ' at ' + clock(window.hitAt) + (window.tokens ? ' (' + count(window.tokens.used) + ' of ' + count(window.tokens.limit) + ' tokens)' : '')
+      : window.reset ? 'its ' + window.label + ' limit has reset since'
+        : window.used + '% of its ' + window.label + ' limit used' + (window.resetsAt ? ', resets ' + day(window.resetsAt) : '')).join(' · ');
+    const old = usage?.from === 'statusline' && Date.now() - usage.asOf > 30 * 60_000;
+    return words + (words && old ? ' · as of ' + clock(usage.asOf) : '');
+  };
   const minutes = ms => {
     const gone = Math.max(0, Math.round((Date.now() - ms) / 60000));
     if (gone < 1) return 'just now';
@@ -37,6 +46,8 @@ function createBinsAgents({ agentView, announce, dockBranch, h, nextSeq, openSes
     if (gone < 48 * 60) return Math.round(gone / 60) + ' h ago';
     return day(ms);
   };
+  // A home folder shown as ~ (the files Connect and Show usage change).
+  const tilde = file => String(file).replace(/^(\/Users\/[^/]+|\/home\/[^/]+|[A-Z]:\\Users\\[^\\]+)/, '~');
   const icon = id => (agentView.icon ? agentView.icon(id) : h('span', { class: 'bn-av-icon', 'aria-hidden': 'true' }));
 
   // --- the bottom bar --------------------------------------------------------------------
@@ -54,7 +65,8 @@ function createBinsAgents({ agentView, announce, dockBranch, h, nextSeq, openSes
         data: { bins: 'agentCard', agent: agent.id }, title, 'aria-pressed': String(card.open === agent.id), 'aria-label': title,
       }, icon(agent.id), h('span', { class: 'bn-agent-chip-name' }, agent.name),
       busy ? h('span', { class: 'bn-agent-live', 'aria-hidden': 'true' }) : undefined,
-      top && !top.reset ? h('span', { class: 'bn-agent-chip-use' + (top.used >= 90 ? ' high' : '') }, top.used + '%')
+      top?.hitAt ? h('span', { class: 'bn-agent-chip-use high' }, 'limit')
+        : top && !top.reset ? h('span', { class: 'bn-agent-chip-use' + (top.used >= 90 ? ' high' : '') }, top.used + '%')
         : top?.reset ? h('span', { class: 'bn-agent-chip-use' }, '0%') : undefined,
       !agent.tools && agent.state === 'ready' ? h('span', { class: 'bn-agent-chip-off', 'aria-hidden': 'true' }, '○') : undefined);
     });
@@ -81,6 +93,7 @@ function createBinsAgents({ agentView, announce, dockBranch, h, nextSeq, openSes
     if (card.open === id) { close(); return; }
     card.open = id;
     card.confirm = false;
+    card.usageConfirm = false;
     card.notice = undefined;
     card.req = nextSeq();
     send('map/agentSessions', { req: card.req, agent: id });
@@ -104,6 +117,7 @@ function createBinsAgents({ agentView, announce, dockBranch, h, nextSeq, openSes
     if (message?.connected && message.connected.agent === card.connecting) {
       card.connecting = undefined;
       card.confirm = false;
+      card.usageConfirm = false;
       card.notice = nextSteps(message.connected.agent, message.connected.lines || []);
     } else if (card.connecting && message?.saveError) {
       card.connecting = undefined;
@@ -116,6 +130,7 @@ function createBinsAgents({ agentView, announce, dockBranch, h, nextSeq, openSes
     const done = lines.length ? lines.join(' · ') + '.' : 'Nothing changed.';
     const after = [
       lines.some(line => /connected$/.test(line)) ? 'Start a new ' + name + ' session to use Yamori’s tools.' : undefined,
+      lines.some(line => /usage shown/.test(line)) ? 'Its numbers arrive with its next status line update, in any open Claude Code session.' : undefined,
       id === 'codex' && lines.some(line => /hooks added/.test(line)) ? 'Codex asks you to trust a new hook once: open /hooks in Codex.' : undefined,
       id === 'grok' && lines.some(line => /hooks added/.test(line)) ? 'Grok runs these hooks in folders you trust: run /hooks-trust in Grok once per project.' : undefined,
     ].filter(Boolean);
@@ -129,6 +144,16 @@ function createBinsAgents({ agentView, announce, dockBranch, h, nextSeq, openSes
     card.notice = undefined;
     draw();
     refreshAgents(true, undefined, { connect: id });
+  }
+  // Claude Code's usage: Yamori's relay in front of its status line (asked once, then done), or
+  // its status line put back.
+  function claudeUsage(stop) {
+    if (ui.agentsReq || ui.agents?.editable === false) return;
+    if (!stop && !card.usageConfirm) { card.usageConfirm = true; draw(); return; }
+    card.connecting = 'claude';
+    card.notice = undefined;
+    draw();
+    refreshAgents(true, undefined, { claudeUsage: stop ? 'stop' : 'show' });
   }
   // Yamori's plain words for this project from this agent (the Pseudocode setting's provider).
   function useForWords(id) {
@@ -174,10 +199,11 @@ function createBinsAgents({ agentView, announce, dockBranch, h, nextSeq, openSes
       mark(agent.tools, 'Yamori’s tools: it can look up the map', 'Yamori’s tools aren’t in its settings'),
       agent.hooks === null ? undefined : mark(agent.hooks, 'Hooks: after a search or read it gets the functions involved', 'Yamori’s hooks aren’t in its settings'),
       mark(agent.ai, 'Writes Yamori’s plain words in this project', 'Yamori’s plain words come from another agent'),
+      usageRow(agent, mark),
     ].filter(Boolean);
     const locked = !!ui.agentsReq || ui.agents?.editable === false;
     const needs = !agent.tools || agent.hooks === false;
-    const files = (agent.files || []).map(file => file.replace(/^(\/Users\/[^/]+|\/home\/[^/]+|[A-Z]:\\Users\\[^\\]+)/, '~'));
+    const files = (agent.files || []).map(tilde);
     const actions = h('div', { class: 'bn-agent-actions' }, ...[
       needs && agent.state !== 'missing' && !card.confirm ? h('button', { type: 'button', class: 'bn-btn sm primary', data: { bins: 'agentConnect', agent: agent.id }, disabled: locked }, 'Connect ' + agent.name) : undefined,
       !agent.ai && agent.state === 'ready'
@@ -188,8 +214,33 @@ function createBinsAgents({ agentView, announce, dockBranch, h, nextSeq, openSes
       h('div', { class: 'bn-agent-actions' },
         h('button', { type: 'button', class: 'bn-btn sm primary', data: { bins: 'agentConnect', agent: agent.id }, disabled: locked }, card.connecting === agent.id ? 'Connecting…' : 'Connect'),
         h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'agentConnectCancel' }, disabled: card.connecting === agent.id }, 'Cancel'))) : undefined;
-    return [h('h4', { class: 'bn-agent-h' }, 'Connected'), h('ul', { class: 'bn-agent-marks' }, rows), confirm, actions.children.length ? actions : undefined,
+    const usage = agent.id === 'claude' ? usageActions(agent, locked) : undefined;
+    return [h('h4', { class: 'bn-agent-h' }, 'Connected'), h('ul', { class: 'bn-agent-marks' }, rows), confirm, usage, actions.children.length ? actions : undefined,
       card.notice ? h('p', { class: 'bn-agents-message', role: 'status' }, card.notice) : undefined].filter(Boolean);
+  }
+
+  // Where its usage comes from: Claude Code's from its status line (through Yamori's relay), Grok's
+  // only when its log says it ran out; Codex and Antigravity say theirs (no row needed).
+  function usageRow(agent, mark) {
+    if (agent.id === 'claude') return mark(agent.relay, 'Usage: from its status line, while a session is open', 'Usage: Claude Code gives it only to its status line');
+    if (agent.id === 'grok') {
+      const hit = agent.usage?.windows?.find(window => window.hitAt);
+      return hit ? h('li', { class: 'warn' }, h('span', { class: 'bn-agent-mark', 'aria-hidden': 'true' }, '!'), 'Usage: ' + usageWords(agent.usage))
+        : mark(false, '', 'Usage: Grok shows it only in its own /usage screen; Yamori sees when it runs out');
+    }
+    return undefined;
+  }
+  function usageActions(agent, locked) {
+    if (card.usageConfirm && !agent.relay) return h('div', { class: 'bn-agent-confirm', role: 'group', 'aria-label': 'Show Claude Code’s usage' },
+      h('p', {}, 'Puts a small relay in front of Claude Code’s status line, in ', h('code', {}, tilde((agent.files || [])[1] || '~/.claude/settings.json')),
+        '. It keeps the usage Claude Code gives it, in ', h('code', {}, '~/.yamori/usage'), ', then runs your status line as before. Stop showing usage puts yours back.'),
+      h('div', { class: 'bn-agent-actions' },
+        h('button', { type: 'button', class: 'bn-btn sm primary', data: { bins: 'agentUsage' }, disabled: locked }, card.connecting === 'claude' ? 'Working…' : 'Show usage'),
+        h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'agentUsageCancel' }, disabled: card.connecting === 'claude' }, 'Cancel')));
+    if (agent.state !== 'ready') return undefined;
+    return h('div', { class: 'bn-agent-actions' }, agent.relay
+      ? h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'agentUsageStop' }, disabled: locked }, 'Stop showing usage')
+      : h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'agentUsage' }, disabled: locked }, 'Show usage'));
   }
 
   // --- settings: one row each ------------------------------------------------------------
@@ -213,6 +264,9 @@ function createBinsAgents({ agentView, announce, dockBranch, h, nextSeq, openSes
     if (what === 'agentConnect' && target.dataset.agent) { connect(target.dataset.agent); return true; }
     if (what === 'agentConnectCancel') { card.confirm = false; draw(); return true; }
     if (what === 'agentWords' && target.dataset.agent) { useForWords(target.dataset.agent); return true; }
+    if (what === 'agentUsage') { claudeUsage(false); return true; }
+    if (what === 'agentUsageStop') { claudeUsage(true); return true; }
+    if (what === 'agentUsageCancel') { card.usageConfirm = false; draw(); return true; }
     return false;
   }
 
@@ -251,6 +305,7 @@ const BINS_AGENTS_STYLE = `
 .st-bins .bn-agent-marks { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-size: 12.5px; }
 .st-bins .bn-agent-marks li { display: flex; gap: 8px; align-items: baseline; color: var(--bn-ink); }
 .st-bins .bn-agent-marks li.off { color: var(--bn-muted); }
+.st-bins .bn-agent-marks li.warn .bn-agent-mark { color: var(--av-amber, #e3b341); }
 .st-bins .bn-agent-mark { width: 12px; flex: none; text-align: center; }
 .st-bins .bn-agent-marks li.on .bn-agent-mark { color: var(--av-mint, #6cd294); }
 .st-bins .bn-agent-actions { display: flex; flex-wrap: wrap; gap: 8px; }

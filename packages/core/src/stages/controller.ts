@@ -67,6 +67,7 @@ import { codeStamp, fileShards } from './file-shards.ts';
 import { factsPool } from './facts-pool.ts';
 import { VERSION } from '../paths.ts';
 import { agentInventory, agentUsage, INVENTORY } from '../agentwatch/inventory.ts';
+import { claudeRelay } from '../agentwatch/claude-relay.ts';
 
 // The most file text a project keeps in memory between reads (characters), about 64 MB.
 const TEXT_CACHE_BYTES = 64 * 1024 * 1024;
@@ -573,6 +574,14 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
             if (!map.connectAgent) throw new Error(`run yamori mcp install ${agent.id} in a terminal`);
             connected = { agent: agent.id, lines: await map.connectAgent(agent.id) };
           } catch (error: any) { saveError = `Couldn’t connect ${agent.name}: ${String(error?.message ?? error).split('\n')[0]}`; }
+        }
+        // Claude Code's usage reaches only its status line: Show usage puts Yamori's relay in front
+        // of the one you have; Stop puts yours back (agentwatch/claude-relay.ts).
+        if (value.claudeUsage === 'show' || value.claudeUsage === 'stop') {
+          try {
+            requireTrust('change Claude Code’s status line');
+            connected = { agent: 'claude', lines: claudeRelay({ remove: value.claudeUsage === 'stop' }) };
+          } catch (error: any) { saveError = `Couldn’t change Claude Code’s status line: ${String(error?.message ?? error).split('\n')[0]}`; }
         }
         const kept = history ? await Promise.resolve(history.usage(item.entry)).catch(() => undefined) : undefined;
         reply({ ...await agentStatus(item, value.fresh === true || !!connected), saved, saveError, ...(connected ? { connected } : {}), ...(kept ? { history: kept } : {}), ...(historyError ? { saveError: historyError } : {}) });

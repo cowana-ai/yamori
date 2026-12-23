@@ -205,3 +205,127 @@ test("an agent's sessions in this folder, newest first, from its logs (map/agent
     },
   });
 });
+
+test("Claude Code's usage: Show usage puts Yamori's relay in front of your status line, which still runs; Stop puts it back exactly", async () => {
+  const { claudeRelay, claudeUsage, relayFiles, relayOn } = await import('../src/agentwatch/claude-relay.ts');
+  const { execFileSync } = await import('node:child_process');
+  const dir = home();
+  try {
+    const yamori = path.join(dir, '.yamori'),
+      settings = path.join(dir, '.claude', 'settings.json');
+    const places = { yamori, settings };
+    const yours = { type: 'command', command: 'cat >/dev/null; printf "yours"', padding: 2 };
+    put(settings, `${JSON.stringify({ model: 'opus', statusLine: yours }, null, 2)}\n`);
+    assert.equal(relayOn(places), false);
+    assert.deepEqual(claudeRelay(places), ['Claude Code: usage shown; your status line runs as before']);
+    assert.equal(relayOn(places), true);
+    const now = JSON.parse(fs.readFileSync(settings, 'utf8'));
+    assert.equal(now.model, 'opus', 'the rest of the settings stay');
+    assert.equal(now.statusLine.padding, 2);
+    assert.match(now.statusLine.command, /^\/bin\/sh '.*yamori-claude-statusline\.sh'$/);
+    assert.deepEqual(claudeRelay(places), ['Claude Code: usage already shown'], 'never in front of itself');
+
+    // Claude Code runs it: your status line prints as before, and the limits are kept.
+    const files = relayFiles(places);
+    const resets = Math.floor(Date.parse('2026-12-23T15:00:00Z') / 1000);
+    const input = JSON.stringify({
+      session_id: 's',
+      rate_limits: {
+        five_hour: { used_percentage: 23.4, resets_at: resets },
+        seven_day: { used_percentage: 61, resets_at: resets + 86400 * 3 },
+      },
+    });
+    assert.equal(execFileSync('/bin/sh', [files.script], { input, encoding: 'utf8' }), 'yours');
+    execFileSync('/bin/sh', [files.script], { input: JSON.stringify({ session_id: 's' }), encoding: 'utf8' });
+    const at = Date.parse('2026-12-23T12:00:00Z');
+    assert.deepEqual(
+      claudeUsage({ ...places, now: at })?.windows,
+      [
+        { label: '5-hour', used: 23, resetsAt: resets * 1000 },
+        { label: 'weekly', used: 61, resetsAt: (resets + 86400 * 3) * 1000 },
+      ],
+      'an input without limits leaves the last ones',
+    );
+    assert.equal(claudeUsage({ ...places, now: at })?.from, 'statusline');
+    assert.deepEqual(claudeUsage({ ...places, now: (resets + 60) * 1000 })?.windows[0], {
+      label: '5-hour',
+      used: 0,
+      reset: true,
+    });
+
+    assert.deepEqual(claudeRelay({ ...places, remove: true }), [
+      'Claude Code: status line put back; usage no longer shown',
+    ]);
+    assert.deepEqual(JSON.parse(fs.readFileSync(settings, 'utf8')), { model: 'opus', statusLine: yours });
+    assert.equal(fs.existsSync(files.script), false);
+    assert.equal(claudeUsage(places), undefined);
+
+    // No status line before: Stop leaves none; a settings file Yamori can't read is not touched.
+    put(settings, '{}\n');
+    claudeRelay(places);
+    assert.equal(
+      execFileSync('/bin/sh', [files.script], { input, encoding: 'utf8' }),
+      '',
+      'nothing of its own is printed',
+    );
+    claudeRelay({ ...places, remove: true });
+    assert.deepEqual(JSON.parse(fs.readFileSync(settings, 'utf8')), {});
+    put(settings, '{ not json');
+    assert.throws(() => claudeRelay(places));
+    assert.equal(fs.readFileSync(settings, 'utf8'), '{ not json');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("Grok's usage: only when its log says a limit was used up, with its numbers, for as long as the window lasts", async () => {
+  const { grokLimit } = await import('../src/agentwatch/inventory.ts');
+  const dir = home();
+  try {
+    const where = { home: dir, env };
+    assert.equal(grokLimit(where), undefined, 'no log: nothing');
+    const hit = {
+      ts: '2026-12-22T13:10:28.351Z',
+      msg: 'shell.turn.inference_failed',
+      ctx: `{'kind': 'rate_limited', 'message': "API error (status 429 Too Many Requests): subscription:free-usage-exhausted: You've used all the included free usage for model grok-4.7 for now. Usage resets over a rolling 24-hour window — tokens (actual/limit): 607753/600000."}`,
+    };
+    put(
+      path.join(dir, '.grok', 'logs', 'unified.jsonl'),
+      `${JSON.stringify({ ts: '2026-12-22T13:00:00Z', msg: 'shell.turn.inference_done' })}\n${JSON.stringify(hit)}\n`,
+    );
+    const at = Date.parse(hit.ts);
+    assert.deepEqual(grokLimit({ ...where, now: at + 3600_000 }), {
+      windows: [
+        {
+          label: '24-hour',
+          used: 100,
+          hitAt: at,
+          resetsAt: at + 24 * 3600_000,
+          tokens: { used: 607753, limit: 600000 },
+          model: 'grok-4.7',
+        },
+      ],
+      asOf: at,
+      from: 'log',
+    });
+    assert.equal(grokLimit({ ...where, now: at + 25 * 3600_000 }), undefined, 'after the window: nothing to say');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("Connect from the browser map: hooks run Yamori's CLI beside it, or npx; never the map's own host script", async () => {
+  const { hookLaunch } = await import('../src/cli/hook-install.ts');
+  const dir = home();
+  try {
+    const cli = path.join(dir, 'dist', 'bin.js');
+    put(cli, '// yamori');
+    assert.equal(
+      hookLaunch(cli, undefined).command,
+      `${process.execPath.includes(' ') ? `'${process.execPath}'` : process.execPath} ${fs.realpathSync(cli)} hook`,
+    );
+    assert.equal(hookLaunch('', undefined).command, 'npx -y yamori hook', 'no CLI here: npx');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
