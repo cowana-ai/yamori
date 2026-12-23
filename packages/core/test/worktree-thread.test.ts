@@ -1,6 +1,6 @@
-// biome-ignore-all lint/suspicious/noExplicitAny: events and handoffs made by hand, in their shapes.
-// A worktree's work as a thread of messages (agentwatch/worktree-thread.ts): who asked what, what the
-// agent said and did, a manager's brief and review, and Orca's mail, in the order it happened.
+// biome-ignore-all lint/suspicious/noExplicitAny: events made by hand, in their shapes.
+// A worktree's work as a thread of messages (agentwatch/worktree-thread.ts): what the agent
+// was asked, what it said and did, and Orca's mail, in the order it happened.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createOrca } from '../src/agentwatch/orca.ts';
@@ -24,21 +24,10 @@ const PLACES: Record<string, string> = {
 };
 const worktree = { name: 'students', path: '/w/students' };
 
-test('a thread: the manager’s brief becomes the first thing asked, then what the agent said and did, in order', () => {
+test('a thread: what the agent was asked, then what it said and did, in order', () => {
   const thread = worktreeThread({
     worktree,
     placeOf: (file) => PLACES[file],
-    handoffs: [
-      { kind: 'task_brief', id: 'b1', at: at(0), by: 'Grok', worktree: 'students', task: 'Student price' },
-      {
-        kind: 'review_worktree',
-        id: 'r1',
-        at: at(40),
-        by: 'Grok',
-        worktree: 'students',
-        found: { changed: 2, overlaps: 1, drift: 0 },
-      },
-    ],
     steps: [
       { text: 'Add the student rate', status: 'done', at: at(12) },
       { text: 'Run the tests', status: 'now' },
@@ -67,7 +56,7 @@ test('a thread: the manager’s brief becomes the first thing asked, then what t
   assert.deepEqual(
     thread.map((one) => [one.kind, one.fromName, one.toName, one.text, one.note, one.tone]),
     [
-      ['asked', 'Grok', 'Claude Code', 'Students get 15% off. Change only the price.', undefined, undefined],
+      ['asked', 'You', 'Claude Code', 'Students get 15% off. Change only the price.', undefined, undefined],
       [
         'did',
         'Claude Code',
@@ -81,17 +70,16 @@ test('a thread: the manager’s brief becomes the first thing asked, then what t
       ['step', 'Claude Code', undefined, 'Finished: Add the student rate', undefined, 'ok'],
       ['said', 'Claude Code', undefined, 'Students now get 15% off. One test still fails.', undefined, undefined],
       ['asked', 'You', 'Claude Code', 'Fix the failing test', undefined, undefined],
-      ['review', 'Grok', undefined, 'Reviewed the work', '2 changed, 1 overlap, 0 outside the brief', undefined],
     ],
   );
   assert.deepEqual(
     [thread[0]?.from, thread[1]?.from, thread[6]?.from, thread[0]?.worktree],
-    ['grok', 'claude', 'you', 'students'],
+    ['you', 'claude', 'you', 'students'],
   );
   assert.equal(new Set(thread.map((one) => one.id)).size, thread.length);
 });
 
-test('a brief with no session yet stands as it is; mail is the worktree’s own, with what kind it is', () => {
+test('mail is the worktree’s own, with what kind it is', () => {
   const mail = [
     {
       at: at(2),
@@ -114,12 +102,10 @@ test('a brief with no session yet stands as it is; mail is the worktree’s own,
     placeOf: () => undefined,
     sessions: [],
     mail,
-    handoffs: [{ kind: 'task_brief', id: 'b1', at: at(0), by: 'Grok', worktree: 'students', task: 'Student price' }],
   });
   assert.deepEqual(
     thread.map((one) => [one.kind, one.fromName, one.toName, one.text, one.note]),
     [
-      ['brief', 'Grok', undefined, 'Student price', undefined],
       ['mail', 'Grok', 'Claude Code', 'Status: How far are you?', 'a question'],
       ['mail', 'Claude Code', 'the coordinator', 'Two of three steps done.', undefined],
     ],

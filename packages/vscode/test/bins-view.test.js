@@ -3789,10 +3789,10 @@ test('Yamori’s gecko at an AI CLI wording job (map/activity from core cheapAsk
 });
 
 // --- Worktrees: agents in two or more checkouts at once (views/bins-worktrees.js) ---
-const worktree = (name, over = {}) => ({ name, branch: 'feat/' + name, base: 'main', commits: 1, files: [], changed: 1, uncommitted: 0, stages: [], sessions: [], lastAt: Date.now() - 120_000, drift: [], outside: [], ...over });
-const twoWorktrees = (over = {}) => ({ type: 'map/worktrees', tag: 't1', total: 5, base: 'main', handoffs: [], worktrees: [
+const worktree = (name, over = {}) => ({ name, branch: 'feat/' + name, base: 'main', commits: 1, files: [], changed: 1, uncommitted: 0, stages: [], sessions: [], lastAt: Date.now() - 120_000, ...over });
+const twoWorktrees = (over = {}) => ({ type: 'map/worktrees', tag: 't1', total: 5, base: 'main', worktrees: [
   worktree('cheaper', { files: ['j0.py'], stages: [{ part: 'j0', stage: 'j0s0' }] }),
-  worktree('students', { files: ['j0.py', 'j1.py'], changed: 2, stages: [{ part: 'j0', stage: 'j0s0' }, { part: 'j1', stage: 'j1s1' }], drift: ['j1.py'], outside: [{ part: 'j1', stage: 'j1s1' }], brief: { id: 'b1', at: Date.now() - 600_000, by: 'Grok', task: 'Student price' } }),
+  worktree('students', { files: ['j0.py', 'j1.py'], changed: 2, stages: [{ part: 'j0', stage: 'j0s0' }, { part: 'j1', stage: 'j1s1' }], asked: 'Student price' }),
 ], overlaps: [{ file: 'j0.py', worktrees: ['cheaper', 'students'], stages: [{ part: 'j0', stage: 'j0s0' }] }], ...over });
 const lastPost = (ctx, type) => ctx.posts.filter(post => post.type === type).at(-1);
 const press = (ctx, action, match = () => true) => {
@@ -3821,7 +3821,7 @@ test('worktrees: one is just the project (nothing shown); two get a pill, marks 
     assert.match(text(ctx.bin('job:j0')), /Overlap · 2 worktrees/);
     assert.ok(ctx.bin('job:j0').className.includes('bn-wt-overlap'));
     assert.match(ctx.bin('job:j0').attributes['aria-label'], /changed in 2 worktrees at once: cheaper, students/);
-    assert.match(text(ctx.bin('job:j1')), /students.*outside brief/);
+    assert.match(text(ctx.bin('job:j1')), /students/);
     assert.ok(!ctx.bin('job:j1').className.includes('bn-wt-overlap'));
     assert.equal(ctx.bin('job:j2').querySelectorAll('.bn-wt-badge').length, 0);
     assert.match(text(ctx.root.querySelector('.bn-canvas-key')), /Changed in a worktree.*Overlap/);
@@ -3834,9 +3834,8 @@ test('worktrees: one is just the project (nothing shown); two get a pill, marks 
 
 const place = { part: 'j0', stage: 'j0s0', label: 'Job 0 › Stage 0' };
 const reviewed = (over = {}) => ({ type: 'map/worktreeReview', name: 'students', branch: 'feat/students', base: 'main', commits: 1, uncommitted: 2, lastAt: Date.now() - 60_000,
-  brief: { id: 'b1', at: Date.now() - 600_000, by: 'Grok', task: 'Student price' },
   changed: [{ file: 'j0.py', name: 'price', line: 4, state: 'changed', what: 'Works out the price', place }, { file: 'j1.py', name: 'is_student', line: 1, state: 'new' }], files: [],
-  drift: [{ file: 'j1.py', places: [] }], overlaps: [{ file: 'j0.py', places: [place], with: [{ name: 'cheaper', branch: 'feat/cheaper' }] }],
+  overlaps: [{ file: 'j0.py', places: [place], with: [{ name: 'cheaper', branch: 'feat/cheaper' }] }],
   sessions: [{ id: 'c1', agent: 'claude', agentName: 'Claude Code', last: Date.now() - 60_000, asked: 'Student price', tests: { cmd: 'npm test', exit: 1, editedAfter: true }, untested: false, failed: [], problems: ['Claude Code ran “npm test” and it failed (exit 1); no later run passed.', 'It left a TODO.'] }], ...over });
 // What the map reads of its changes (core stages/worktree-changes.ts): a changed step, a new function, a tidied one.
 const changes = (over = {}) => ({ type: 'map/worktreeChanges', status: 'read', name: 'students', asked: 3, writes: 'asked', changes: [
@@ -3913,7 +3912,7 @@ test('worktrees: the Changes side is short: the plan as a bar, each change befor
     assert.match(ctx.bin('job:j2').className, /bn-wt-planned/);
     assert.match(text(ctx.bin('job:j2')), /1 planned/);
     assert.match(ctx.bin('job:j2').attributes['aria-label'], /planned in students, not started/);
-    assert.doesNotMatch(text(panel), /Planned|not in its plan|outside brief|Its brief|Overlap|Facts/);
+    assert.doesNotMatch(text(panel), /Planned|not in its plan|Overlap|Facts/);
     const labels = panel.querySelectorAll('button').map(text);
     assert.ok(!labels.some(label => /send|approve|reject|allow|ask me|orca/i.test(label)), 'nothing to send, approve or open elsewhere: ' + labels.join(', '));
     assert.equal(panel.querySelectorAll('textarea').length, 0);
@@ -4030,7 +4029,7 @@ test('worktrees: the card opens on a thread of messages: who said what, what was
     ctx.view.receive({ ...thread(first.slice(0, 2), { name: '*', live: [{ worktree: 'cheaper', agent: 'codex', state: 'waiting' }] }), req: all.req });
     assert.match(text(panel), /What was said and doneTodayGrok to Claude Code · students.*Claude Code changed Job 0 › Stage 0 · students.*Codex is waiting for an answer in cheaper$/);
     ctx.view.receive({ type: 'map/worktreeThread', name: '*', messages: [], earlier: 0, live: [], req: lastPost(ctx, 'map/worktreeThread').req });
-    assert.match(text(panel), /Nothing on record yet: no agent session, brief or message in these worktrees\.$/);
+    assert.match(text(panel), /Nothing on record yet: no agent session or message in these worktrees\.$/);
   } finally { ctx.done(); }
 });
 
@@ -4044,7 +4043,7 @@ test('worktrees: search finds a worktree and opens it; with no map of the projec
     assert.match(text(ctx.root.querySelector('.bn-results')), /Worktrees1.*Worktreestudentsfeat\/students · 2 files changed/);
     press(ctx, 'hit', node => node.className.includes('kind-worktree'));
     await sleep(5);
-    ctx.view.receive({ ...reviewed({ brief: undefined, sessions: [], drift: [], overlaps: [] }), req: lastPost(ctx, 'map/worktreeReview').req });
+    ctx.view.receive({ ...reviewed({ sessions: [], overlaps: [] }), req: lastPost(ctx, 'map/worktreeReview').req });
     ctx.view.receive({ type: 'map/worktreeChanges', status: 'missing', name: 'students', req: lastPost(ctx, 'map/worktreeChanges').req });
     const panel = ctx.root.querySelector('.bn-wt-panel');
     press(ctx, 'worktreeTab', node => node.dataset.tab === 'changes');

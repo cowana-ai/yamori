@@ -44,45 +44,13 @@ their own; each script's header lists its flags.
 `meta.json`, `premap.json` and `RESULTS.md`. Transcripts stay in `raw/`, which is not
 committed because they quote the projects' code.
 
-## A manager and workers in worktrees
+## Tried and removed: help for agents in parallel worktrees
 
-`manager-worker.mjs` measures the two worktree tools, `task_brief` and `review_worktree`: Grok
-briefs Claude Code in one of several parallel worktrees, reviews the result and sends it back
-at most once.
-
-```sh
-node scripts/bench-mcp/manager-worker.mjs --dry-run   # offline: checks everything, starts no agent
-node scripts/bench-mcp/manager-worker.mjs --yes       # live: 5 tasks, 2 arms, 3 runs of each
-```
-
-`--limit n` takes the first n tasks, `--reps n` sets the runs of each, `--timeout s` ends an
-agent's turn (600). No full live run has been made yet.
-
-- **Fixtures** (`manager-worker/fixtures/`): five small made-up projects, each with two other
-  worktrees at work, hidden tests and a known solution. Three start from the task, two from
-  finished work with something wrong in it.
-- **Arms:** `control` and `yamori`. Both get the Control prompt (`manager-worker/control.md`)
-  word for word; `yamori` also has what `yamori mcp install` sets up, the MCP server and the
-  hooks, for the manager and the worker, with a map, notes and earlier sessions. `--arms` also
-  takes `tools` (the server alone) and `hooks` (the hooks alone). What the notes say is in each project's `docs/decisions.md` too.
-- **Manager:** Grok, or Claude Code with `--manager claude`: it reads the repo and runs read-only
-  git, and cannot edit. Results with one say nothing about the other.
-- **Cost is skewed by the prompt cache:** Claude Code's first turn after a pause pays to write its
-  own long prompt (about $0.09 with Sonnet), and later runs read it. With few runs, compare tokens,
-  or take that out; each turn's own numbers are in `turns`.
-- **Scores:** right at the end (hidden tests pass and nothing changed outside the scope), whether
-  the work merges with the other worktrees that change the same files (git's own answer), right
-  after the first try, whether the review accepted or sent back rightly and named the right
-  files, tokens and time for each agent, and whether Yamori was called at all.
-- **Locked:** `tasks.lock.json` holds a hash of every task, fixture, hidden test and prompt. A
-  run stops when one differs, so results stay comparable; a new version starts with a new
-  `version` in `tasks.json` and `--lock`.
-- **Your own setup stays out:** Grok runs from the benchmark's home (sign in there once; the
-  script prints the command) with an empty `HOME`, because it also imports servers, hooks and
-  skills from your Claude Code and Cursor settings; and Claude Code without your settings,
-  hooks or other servers. A command that is not allowed is refused, and the turn goes on.
-- **Grok's plan limits it:** the free plan can run out within a few runs. Runs it cuts off are
-  counted as errors and left out of the scores.
+Two MCP tools (`task_brief`, `review_worktree`) and a hook that told an agent what other worktrees
+change were built and measured in December 2026: five small made-up tasks, Claude Code as manager
+and worker, two rounds of one run each way. All 20 runs were right with and without them, cost
+went from 3% lower to 8% higher, and the work merged with the other worktrees as often. They were
+taken out again. The runner and its fixtures are in git's history (`a90aced`).
 
 ## Without an agent
 

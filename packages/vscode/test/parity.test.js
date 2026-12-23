@@ -90,12 +90,6 @@ async function project(proto, root, home, moved) {
     git('worktree', 'add', '-q', '-b', `feat/${name}`, tree);
     await fs.appendFile(path.join(tree, 'agent', 'planner.py'), `\n\ndef ${name}(goal):\n    return goal\n`);
   }
-  // What a manager handed over (task_brief), as its MCP server writes it.
-  await fs.mkdir(path.join(root, '.git', 'yamori'), { recursive: true });
-  await fs.writeFile(
-    path.join(root, '.git', 'yamori', 'worktree-events.jsonl'),
-    `${JSON.stringify({ kind: 'task_brief', id: 'b1', at: Date.now(), by: 'Grok', worktree: 'students', task: 'A student plan', files: ['main.py'] })}\n`,
-  );
   const lines = (await fs.readFile(LOG, 'utf8')).trim().split('\n');
   const log = lines
     .map((line) => {
@@ -273,10 +267,10 @@ test('VS Code and the browser map answer the same requests with the same message
       process.env.YAMORI_PARITY_DUMP,
       JSON.stringify({ vscode: normal(replies.vscode, roots.vscode), browser: normal(replies.browser, roots.browser) }, null, 1),
     );
-  // The fixture did its work: both worktrees change the planner, one outside its brief.
-  const { worktrees, overlaps, handoffs } = replies.vscode.flatMap((reply) => reply.posted).findLast((posted) => posted.type === 'map/worktrees');
-  assert.deepEqual(worktrees.map((item) => [item.name, item.drift.length]), [['cheaper', 0], ['students', 1]]);
-  assert.deepEqual([overlaps.map((one) => one.file), handoffs.length], [['agent/planner.py'], 1]);
+  // The fixture did its work: both worktrees change the planner.
+  const { worktrees, overlaps } = replies.vscode.flatMap((reply) => reply.posted).findLast((posted) => posted.type === 'map/worktrees');
+  assert.deepEqual(worktrees.map((item) => item.name), ['cheaper', 'students']);
+  assert.deepEqual(overlaps.map((one) => one.file), ['agent/planner.py']);
   const without = (list, only) => list.map(([request, posted]) => [request, posted.filter((type) => !only.has(type))]);
   assert.deepEqual(without(types('vscode'), ONLY_VSCODE), without(types('browser'), ONLY_BROWSER), 'the same kinds of messages');
   // Each kind's last message, the same once paths and times are out.

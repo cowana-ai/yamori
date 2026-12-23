@@ -10,11 +10,8 @@ import { type MergeFacts, mergeFacts } from '../project/worktree-merge.ts';
 import { reviewOf, type StepRow } from '../project/worktree-review.ts';
 import {
   baseName,
-  handoffFor,
-  readHandoffs,
   type SessionRow,
   type StagePlace,
-  type Worktree,
   type WorktreeReport,
   type WorktreeState,
   worktreeReport,
@@ -29,8 +26,7 @@ import { type ThreadMessage, worktreeThread } from './worktree-thread.ts';
 
 // A worktree nobody works in is looked at again after this long.
 const QUIET_MS = 5 * 60_000;
-// Handoffs, files and sessions sent to the page.
-const HANDOFFS = 200;
+// Files and sessions sent to the page.
 const FILES = 200;
 const SESSIONS = 200;
 // Steps of an agent's own task list sent to the page.
@@ -54,7 +50,7 @@ export interface WorktreeCall {
 
 const agentName = (agent: string) => AGENT_NAMES[agent as keyof typeof AGENT_NAMES] ?? agent;
 
-/** The steps of the map, by file: what stagesByFile reads from the table, from the host's map. */
+/** The steps of the map, by file, from the host's map. */
 function stepsOf(map: StepMap | undefined): { steps: StepRow[]; stages: Map<string, StagePlace[]> } {
   const steps: StepRow[] = [];
   const stages = new Map<string, StagePlace[]>();
@@ -81,7 +77,6 @@ export function worktreeView(host: WorktreeViewHost) {
 
   async function read(map: StepMap | undefined): Promise<WorktreeReport> {
     const now = host.now();
-    const briefed = readHandoffs(root).at(-1)?.at ?? 0;
     const report = await worktreeReport(root, {
       sessions: host.sessions().map(({ id, agent, cwd, title, startedAt, lastEventAt, state }) => ({
         id,
@@ -96,7 +91,7 @@ export function worktreeView(host: WorktreeViewHost) {
       now,
       known: (worktree, sessions) => {
         const before = seen.get(worktree.path);
-        if (!before || before.state.active || now - before.at > QUIET_MS || briefed > before.at) return undefined;
+        if (!before || before.state.active || now - before.at > QUIET_MS) return undefined;
         const same =
           before.state.head === worktree.head &&
           before.state.branch === worktree.branch &&
@@ -158,8 +153,6 @@ export function worktreeView(host: WorktreeViewHost) {
     const lands = new Map(
       (facts?.lands ?? []).map(({ worktree, ...rest }) => [worktree, { ...rest, base: baseName(rest.base) }]),
     );
-    const named = (event: { path?: string; worktree?: string }) =>
-      active.find((item) => handoffFor(event as never, item as Worktree))?.name;
     return {
       base: report.base ? baseName(report.base) : undefined,
       total: report.worktrees.length,
@@ -177,10 +170,8 @@ export function worktreeView(host: WorktreeViewHost) {
         stages: item.stages,
         sessions: item.sessions.slice(0, SESSIONS).map(({ id, agent, state }) => ({ id, agent, state })),
         lastAt: item.lastAt,
-        ...(item.brief
-          ? { brief: { id: item.brief.id, at: item.brief.at, task: item.brief.task, by: item.brief.by } }
-          : {}),
-        drift: item.drift.slice(0, FILES),
+        // What its latest session was asked: the search finds it by that.
+        ...(item.sessions[0]?.title ? { asked: item.sessions[0].title } : {}),
         ...(planOf(item) ? { plan: planOf(item) } : {}),
         // What Orca says of the agents open there now, when it manages this worktree.
         ...(inOrca?.get(realOf(item.path))
@@ -188,37 +179,10 @@ export function worktreeView(host: WorktreeViewHost) {
           : {}),
         // Whether its work still merges into the branch it left, when git could say.
         ...(lands.get(item.name) ? { lands: lands.get(item.name) } : {}),
-        // Stages it changes that its brief did not name: "outside brief" on the map.
-        outside: [
-          ...new Set(
-            item.stages.filter((one) =>
-              item.drift.some((file) => stages.get(file)?.some((at) => at.part === one.part && at.stage === one.stage)),
-            ),
-          ),
-        ],
       })),
       overlaps: report.overlaps,
       // Pairs that change a file in common: whether git can merge them, and the files it cannot.
       ...(facts ? { merges: facts.pairs } : {}),
-      handoffs: report.handoffs
-        .flatMap((event) => {
-          const worktree = named(event);
-          return worktree
-            ? [
-                {
-                  kind: event.kind,
-                  id: event.id,
-                  at: event.at,
-                  by: event.by,
-                  from: event.from,
-                  worktree,
-                  task: event.task,
-                  found: event.found,
-                },
-              ]
-            : [];
-        })
-        .slice(-HANDOFFS),
     };
   }
   async function request(value: Record<string, unknown>, call: WorktreeCall): Promise<void> {
@@ -267,7 +231,6 @@ export function worktreeView(host: WorktreeViewHost) {
                   .slice(0, 3)
                   .map((row) => ({ id: row.id, agent: row.agent, events: eventsOf(db, row.id, 4000) }))
               : [],
-            handoffs: report.handoffs.filter((event) => handoffFor(event, target)),
             steps: planOf(target)?.steps ?? [],
             ...(mail ? { mail } : {}),
             placeOf,
@@ -311,9 +274,6 @@ export function worktreeView(host: WorktreeViewHost) {
         commits: review.commits,
         uncommitted: review.uncommitted,
         lastAt: target.lastAt,
-        ...(review.brief
-          ? { brief: { id: review.brief.id, at: review.brief.at, by: review.brief.by, task: review.brief.task } }
-          : {}),
         changed: review.changed.map((one) => ({
           file: one.file,
           name: one.name,
@@ -323,10 +283,6 @@ export function worktreeView(host: WorktreeViewHost) {
           ...(one.place ? { place: place(call.map, one.place) } : {}),
         })),
         files: review.files,
-        drift: review.drift.map((file) => ({
-          file,
-          places: (stages.get(file) ?? []).map((one) => place(call.map, one)),
-        })),
         overlaps: review.overlaps.map((one) => ({
           file: one.file,
           places: one.stages.map((at) => place(call.map, at)),

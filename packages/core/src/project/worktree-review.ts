@@ -1,15 +1,11 @@
-// What one worktree changed, as facts: for the review_worktree MCP tool and the map's review
-// panel (agentwatch/worktree-view.ts), so both say the same. Functions new or changed against its
-// base (stages/branch.ts branchChanges) with the step they are on the map, the files outside its
-// brief, the files another worktree changes too, and what its agent sessions show. Read only.
+// What one worktree changed, as facts for its card on the map (agentwatch/worktree-view.ts).
+// Functions new or changed against its base (stages/branch.ts branchChanges) with the step they
+// are on the map, the files another worktree changes too, and what its agent sessions show. Read only.
 import { eventsOf, pastSession } from '../agentwatch/past.ts';
 import { branchChanges } from '../stages/branch.ts';
 import type { Database } from '../stages/sqlite.ts';
 import graphModule from './graph.cjs';
 import {
-  driftOf,
-  type Handoff,
-  handoffFor,
   type Overlap,
   overlapsOf,
   type StagePlace,
@@ -52,14 +48,12 @@ export interface WorktreeReview {
   base?: string;
   commits: number;
   uncommitted: number;
-  brief?: Handoff;
   changed: ChangedFunction[];
   // Files with no function in them changed (or that Yamori does not read): their status.
   files: { path: string; status: string }[];
   // Every file it changes.
   paths: string[];
   stages: StagePlace[];
-  drift: string[];
   overlaps: Overlap[];
   sessions: SessionSignals[];
 }
@@ -132,7 +126,6 @@ export async function reviewOf(
         ...(step ? { place: { part: step.part, stage: step.stage }, ...(step.what ? { what: step.what } : {}) } : {}),
       });
     }
-  const brief = report.handoffs.filter((event) => event.kind === 'task_brief' && handoffFor(event, target)).at(-1);
   // Only what the chosen base leaves counts (a base given by hand may leave less).
   const own = { ...target, files: branch ? target.files.filter((file) => paths.includes(file.path)) : target.files };
   const others = report.worktrees.filter((item) => item.active && item.path !== target.path);
@@ -142,12 +135,10 @@ export async function reviewOf(
     ...(base ? { base } : {}),
     commits: branch?.commits.length ?? target.ahead,
     uncommitted: target.files.filter((file) => file.uncommitted).length,
-    ...(brief ? { brief } : {}),
     changed: [...mapped, ...other],
     files: list.filter((file) => !file.defs.length).map(({ path, status }) => ({ path, status })),
     paths,
     stages: stagesOf(paths, stages),
-    drift: driftOf(paths, brief, stages),
     overlaps: found.filter((one) => one.worktrees.includes(target.name)),
     sessions: db ? target.sessions.slice(0, sessions).flatMap((row) => sessionSignals(db, row.id) ?? []) : [],
   };

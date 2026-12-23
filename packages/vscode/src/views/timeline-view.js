@@ -330,14 +330,13 @@ function createTimelineView({ h, s, el, nodes, send, sprite, frameKeys, reduced,
       : h('span', { class: 'bn-tl-lanelabel', data: { lane } }, lane === 'more' ? undefined : who(lane, .8), lane === 'more' ? '+' + (rows.size - agentRows) + ' more' : NAMES[lane] || lane))];
     laneLabels[0].style.top = '28px';
     list.forEach((lane, index) => { laneLabels[index + 1].style.top = laneY(lane) - 10 + 'px'; });
-    drawHandoffs(svg, list);
     geckos = {};
     for (const lane of list) if (lane !== 'people' && lane !== 'more') geckos[lane] = gecko(lane.startsWith('wt:') ? lastAgent(lane) : lane, 1.1);
     plot.replaceChildren(svg, ...labels, ...laneLabels, ...Object.values(geckos));
     update();
   }
 
-  // --- worktrees: a lane each, and what was handed over (the handoff log), drawn as dashed lines
+  // --- worktrees: a lane each
   const lastAgent = lane => st.worktrees?.worktrees.find(item => 'wt:' + item.name === lane)?.sessions[0]?.agent || 'more';
   // A worktree's work as a stream: it leaves the line of changes at the commit it was cut from and
   // runs in its own lane until now. Cut before the days in view, it comes in from the left.
@@ -375,26 +374,6 @@ function createTimelineView({ h, s, el, nodes, send, sprite, frameKeys, reduced,
       h('span', { class: 'bn-tl-wtname' }, item.name));
     button.addEventListener('pointerdown', event => event.stopPropagation?.());
     return button;
-  }
-  const HANDED = { task_brief: ['briefed', 'M-3 -5 L0 0 L3 -5'], review_worktree: ['reviewed', 'M-3 5 L0 0 L3 5'], follow_up: ['wrote to', 'M-3 -5 L0 0 L3 -5'] };
-  // From the one who gave the work out (its lane, or the changes line) to the worktree's lane; a
-  // review comes back up.
-  function drawHandoffs(svg, list) {
-    if (st.collapsed) return;
-    for (const event of st.worktrees?.handoffs || []) {
-      const lane = 'wt:' + event.worktree, x = xOf(event.at);
-      if (!HANDED[event.kind] || !list.includes(lane) || x < LEFT || x > width() - RIGHT + 8) continue;
-      const by = event.by === 'You' ? 'people' : ORDER.find(id => NAMES[id] === event.by);
-      const from = event.from && event.from !== event.worktree && list.includes('wt:' + event.from) ? 'wt:' + event.from : by && list.includes(by) ? by : undefined;
-      const [verb, arrow] = HANDED[event.kind], back = event.kind === 'review_worktree';
-      const top = from ? laneY(from) : SPINE, y = laneY(lane), down_ = y > top ? 1 : -1;
-      const found = back && event.found ? ': ' + event.found.changed + ' changed, ' + event.found.overlaps + ' overlap, ' + event.found.drift + ' outside the brief' : event.task ? ': ' + event.task : '';
-      svg.append(s('g', { class: 'bn-tl-handoff ' + event.kind, data: { handoff: event.id, kind: event.kind, worktree: event.worktree } },
-        s('title', {}, (event.by || 'An agent') + ' ' + verb + ' ' + event.worktree + found),
-        s('line', { class: 'bn-tl-handoff-hit', x1: x, x2: x, y1: top + 7 * down_, y2: y - 5 * down_ }),
-        s('line', { x1: x, x2: x, y1: top + 7 * down_, y2: y - 5 * down_ }),
-        s('path', { d: arrow, transform: 'translate(' + x.toFixed(1) + ' ' + (back ? top + 7 * down_ : y - 5 * down_) + ')' + (down_ < 0 ? ' scale(1 -1)' : '') })));
-    }
   }
 
   // --- people: the row's label (the busiest few, and how many more) and the list to show or hide them
@@ -492,7 +471,7 @@ function createTimelineView({ h, s, el, nodes, send, sprite, frameKeys, reduced,
     const aside = lane => !!st.worktrees?.only && lane?.startsWith('wt:') && lane !== 'wt:' + st.worktrees.only;
     for (const label of plot.querySelectorAll?.('.bn-tl-lanelabel') || []) if (label.dataset.lane) label.classList.toggle('out', aside(label.dataset.lane) || (!!st.filter && !keep.has(label.dataset.lane)));
     for (const [lane, node] of Object.entries(geckos)) node.classList.toggle('out', aside(lane) || (!!st.filter && !keep.has(lane)));
-    for (const g of plot.querySelectorAll?.('.bn-tl-handoff, .bn-tl-stream, .bn-tl-plan') || []) g.classList.toggle('out', aside('wt:' + g.dataset.worktree));
+    for (const g of plot.querySelectorAll?.('.bn-tl-stream, .bn-tl-plan') || []) g.classList.toggle('out', aside('wt:' + g.dataset.worktree));
     for (const g of plot.querySelectorAll?.('.bn-tl-knot') || []) g.classList.toggle('out', !!st.worktrees?.only && !g.dataset.worktrees.split('\n').includes(st.worktrees.only));
     hint?.replaceChildren(live() ? 'Drag the line back to see ' + name() + ' as it was. Click a part to see its rules and history.' : 'The map shows ' + name() + ' as it was. Press Now or End to come back.');
     moveGeckos(T);
@@ -936,7 +915,7 @@ function createTimelineView({ h, s, el, nodes, send, sprite, frameKeys, reduced,
       st.filter = next;
       if (st.open) drawRiver();
     },
-    // The repo's worktrees with work in them (undefined: fewer than two), and what was handed over.
+    // The repo's worktrees with work in them (undefined: fewer than two).
     setWorktrees(worktrees) {
       st.worktrees = worktrees?.worktrees?.length > 1 ? worktrees : undefined;
       const lanesNow = worktreeLanes();
@@ -1098,11 +1077,6 @@ body[data-palette="paper"] .st-bins, body.vscode-high-contrast .st-bins, body.vs
 .st-bins .bn-tl-knot line { stroke: var(--av-amber); stroke-width: 1.2; stroke-dasharray: 3 3; }
 .st-bins .bn-tl-knot rect { fill: var(--av-amber); }
 .st-bins .bn-tl-knot.out { opacity: .25; }
-.st-bins .bn-tl-handoff line { stroke: var(--av-cyan); stroke-width: 1.2; stroke-dasharray: 3 3; }
-.st-bins .bn-tl-handoff path { fill: none; stroke: var(--av-cyan); stroke-width: 1.4; }
-.st-bins .bn-tl-handoff.review_worktree :is(line, path) { stroke: var(--bn-muted); }
-.st-bins .bn-tl-handoff line.bn-tl-handoff-hit { stroke: transparent; stroke-width: 10; stroke-dasharray: none; }
-.st-bins .bn-tl-handoff.out { opacity: .25; }
 .st-bins .bn-tl-avatar.you { box-shadow: 0 0 0 2px color-mix(in oklch, var(--av-cyan) 70%, transparent); }
 .st-bins .bn-tl-person { fill: #dfe7f2; stroke: var(--bn-page); stroke-width: 1.5; }
 .st-bins .bn-tl-person.you { stroke: var(--av-cyan); stroke-width: 1.6; }

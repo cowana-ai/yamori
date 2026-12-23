@@ -8,7 +8,6 @@ import test from 'node:test';
 import { agentLink } from '../src/agentwatch/link.ts';
 import { AgentStore } from '../src/agentwatch/store.ts';
 import { dbStepMap } from '../src/history/stepmap.ts';
-import { appendHandoff } from '../src/project/worktrees.ts';
 import { dbPath, openStageDb } from '../src/stages/db.ts';
 import { saveSession, type WorktreeRepo, worktreeRepo } from './helpers/worktree-repo.ts';
 
@@ -46,19 +45,9 @@ const work = (repo: WorktreeRepo, state = 'done') =>
     ],
   });
 
-test('the list: active worktrees with their stages, sessions, brief, drift and overlaps; unchanged, only its tag', async () => {
+test('the list: active worktrees with their stages, sessions and overlaps; unchanged, only its tag', async () => {
   const repo = worktreeRepo();
   work(repo);
-  appendHandoff(repo.root, {
-    kind: 'task_brief',
-    id: 'b1',
-    at: Date.now(),
-    by: 'Grok',
-    worktree: 'students',
-    path: repo.students,
-    task: 'Student price',
-    files: ['src/mail.ts'],
-  });
   const page = link(repo);
   try {
     const list = await page.ask({ type: 'map/worktrees', req: 3 });
@@ -79,15 +68,11 @@ test('the list: active worktrees with their stages, sessions, brief, drift and o
       'the main checkout changes nothing: not listed',
     );
     const students = list.worktrees[1];
-    assert.deepEqual(students.outside, [{ part: 'shop', stage: 'pricing' }]);
-    assert.equal(students.brief.by, 'Grok');
+    assert.deepEqual(students.stages, [{ part: 'shop', stage: 'pricing' }]);
+    assert.ok(students.asked, 'what its latest session was asked');
     assert.deepEqual(
       list.overlaps.map((one: any) => [one.file, one.worktrees]),
       [['src/price.ts', ['shop-cheaper', 'students']]],
-    );
-    assert.deepEqual(
-      list.handoffs.map((one: any) => [one.kind, one.worktree, one.by]),
-      [['task_brief', 'students', 'Grok']],
     );
     assert.ok(!JSON.stringify(list).includes(repo.base), 'no folder of this computer is sent');
     assert.deepEqual(await page.ask({ type: 'map/worktrees', req: 4, tag: list.tag }), {
@@ -101,18 +86,9 @@ test('the list: active worktrees with their stages, sessions, brief, drift and o
   }
 });
 
-test('a review: what changed by place, drift, overlaps and the session log; nothing to send', async () => {
+test('a review: what changed by place, overlaps and the session log; nothing to send', async () => {
   const repo = worktreeRepo();
   work(repo);
-  appendHandoff(repo.root, {
-    kind: 'task_brief',
-    id: 'b1',
-    at: Date.now(),
-    by: 'Grok',
-    worktree: 'students',
-    task: 'Student price',
-    files: ['src/price.ts'],
-  });
   const page = link(repo);
   try {
     const review = await page.ask({ type: 'map/worktreeReview', req: 5, name: 'students' });
@@ -122,10 +98,6 @@ test('a review: what changed by place, drift, overlaps and the session log; noth
         ['withDiscount', 'changed', 'Shop › Work out the price'],
         ['isStudent', 'new', undefined],
       ],
-    );
-    assert.deepEqual(
-      review.drift.map((one: any) => one.file),
-      ['src/students.ts'],
     );
     assert.deepEqual(review.overlaps[0].with, [{ name: 'shop-cheaper', branch: 'feat/cheaper' }]);
     assert.deepEqual([review.sessions[0].agentName, review.sessions[0].tests.exit], ['Claude Code', 1]);
@@ -232,14 +204,6 @@ test('Orca’s live states come with the list for a worktree it manages; nothing
 test('a worktree’s thread, and all of them in one, newest last', async () => {
   const repo = worktreeRepo();
   work(repo);
-  appendHandoff(repo.root, {
-    kind: 'task_brief',
-    id: 'b1',
-    at: Date.now() - 2 * 3600_000,
-    by: 'Grok',
-    worktree: 'students',
-    task: 'Student price',
-  });
   const orca = {
     worktrees: async () =>
       new Map([
@@ -268,7 +232,6 @@ test('a worktree’s thread, and all of them in one, newest last', async () => {
     assert.deepEqual(
       one.messages.map((message: any) => [message.kind, message.fromName]),
       [
-        ['brief', 'Grok'],
         ['asked', 'You'],
         ['tests', 'Claude Code'],
         ['did', 'Claude Code'],
@@ -276,7 +239,7 @@ test('a worktree’s thread, and all of them in one, newest last', async () => {
       ],
     );
     assert.deepEqual([one.earlier, one.live], [0, [{ worktree: 'students', agent: 'claude', state: 'working' }]]);
-    assert.equal(one.messages[3].text, 'Changed Shop › Work out the price');
+    assert.equal(one.messages[2].text, 'Changed Shop › Work out the price');
     const all = await page.ask({ type: 'map/worktreeThread', req: 2, name: '*' });
     assert.deepEqual(
       [...new Set(all.messages.map((message: any) => message.worktree))],

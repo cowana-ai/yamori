@@ -398,7 +398,7 @@ test('yamori --root <dir> mcp serves the lean tools through the command line', {
   try {
     await client.connect(transport);
     const { tools } = await client.listTools();
-    assert.equal(tools.length, 10);
+    assert.equal(tools.length, 8);
     const reply = (await client.callTool({ name: 'list_stages', arguments: {} })) as any;
     assert.equal(JSON.parse(reply.content[0].text).workflow, 'run-agent');
   } finally {

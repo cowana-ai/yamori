@@ -1,31 +1,23 @@
-// The repo's worktrees, for a manager agent handing work to workers in parallel checkouts:
-// which there are, what each changes (its branch since it left the base, and what is not
-// committed yet), the map stages those files hold, whose agent sessions ran in it, where two
-// of them change the same file, and the log of handoffs (briefs given, reviews made). Built on
-// stages/branch.ts worktreeRoots. Git is only read here; the one file written is the handoff
-// log, inside the common git folder, so no checkout ever shows it as a change.
+// The repo's worktrees, where agents work in parallel checkouts: which there are, what each
+// changes (its branch since it left the base, and what is not committed yet), the map stages those
+// files hold, whose agent sessions ran in it, and where two of them change the same file. Built on
+// stages/branch.ts worktreeRoots. Git is only read here.
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { redact } from '../agentwatch/redact.ts';
 import { SKIPPED, worktreePorcelain, worktreeRoots } from '../stages/branch.ts';
 import { dbPath } from '../stages/db.ts';
-import graphModule from './graph.cjs';
 
-const isTest = graphModule.isTest as (file: string) => boolean;
 
 // A worktree counts as active when it changes something and saw work in the last days.
 export const ACTIVE_DAYS = 7;
-// Lines the handoff log keeps, newest last.
-export const HANDOFF_LINES = 2000;
 // Git runs for this many worktrees at a time.
 const AT_ONCE = 8;
 // Uncommitted files looked at for a worktree's last activity.
 const STATS = 100;
 const FILES = 500;
-const TASK_CHARS = 500;
 
 function git(cwd: string, args: string[]): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -238,14 +230,6 @@ export function worktreeOf<T extends Pick<Worktree, 'path'>>(
   return best;
 }
 
-/** A path an agent edited, relative to the worktree that holds it (posix); undefined when it is
- * outside every one. A relative path is taken as already relative to its checkout. */
-export function repoRelative(file: string, list: Pick<Worktree, 'path'>[], home?: string): string | undefined {
-  if (!absolute(file)) return plain(`/${file}`).slice(1) || undefined;
-  const holder = worktreeOf(list, file, home);
-  return (holder && below(holder.path, file, home)) || undefined;
-}
-
 // --- what each changes --------------------------------------------------------------------------
 export interface WorktreeFile {
   path: string;
@@ -373,76 +357,10 @@ export async function worktreeChanges(
   };
 }
 
-// A new file git does not track yet is read up to this size.
-const NEW_FILE_BYTES = 40_000;
-/** What a worktree changes in these files, as a diff against its merge base with one line around each
- * change, without git's headers (each file's name is the caller's to say). */
-export async function fileDiff(
-  worktree: Pick<WorktreeState, 'path' | 'mergeBase' | 'files'>,
-  file: string,
-): Promise<string> {
-  const entry = worktree.files.find((item) => item.path === file);
-  if (!entry) return '';
-  const said = await git(worktree.path, [
-    'diff', '--no-color', '--no-ext-diff', '--no-textconv', '-U1', '-M', worktree.mergeBase ?? 'HEAD', '--',
-    ...(entry.from ? [entry.from] : []), file,
-  ]).catch(() => '');
-  const from = said.search(/^@@ /m);
-  if (from >= 0)
-    return said
-      .slice(from)
-      .replace(/^(@@ [^@]+ @@).*$/gm, '$1')
-      .trimEnd();
-  if (said || entry.status !== 'A') return '';
-  try {
-    const at = path.join(worktree.path, file);
-    if (fs.lstatSync(at).size > NEW_FILE_BYTES || !fs.lstatSync(at).isFile()) return '';
-    const text = fs.readFileSync(at, 'utf8');
-    return text.includes('\0') ? '' : text.trimEnd().split(/\r?\n/).map((row) => `+${row}`).join('\n');
-  } catch {
-    return '';
-  }
-}
-
-/** The worktrees at work that change this file and whose change `from` does not have already. */
-export async function othersChanging<T extends Worktree & WorktreeChanges & { active: boolean }>(
-  list: T[],
-  from: Worktree | undefined,
-  file: string,
-): Promise<T[]> {
-  const out: T[] = [];
-  for (const item of list) {
-    if (item.path === from?.path || !item.active) continue;
-    const entry = item.files.find((one) => one.path === file);
-    if (!entry) continue;
-    if (!entry.uncommitted && from && (await commonOf(from.path, item.head, from.head))?.mergeBase === item.head) continue;
-    out.push(item);
-  }
-  return out;
-}
-
 // --- the map's stages ----------------------------------------------------------------------------
 export interface StagePlace {
   part: string;
   stage: string;
-}
-interface StepRows {
-  all(sql: string): Record<string, unknown>[];
-}
-/** file → the stages with steps in it, from the map's steps table. */
-export function stagesByFile(db: StepRows): Map<string, StagePlace[]> {
-  const out = new Map<string, StagePlace[]>();
-  let rows: Record<string, unknown>[] = [];
-  try {
-    rows = db.all('SELECT DISTINCT workflow_id AS part, stage_id AS stage, file FROM steps');
-  } catch {
-    /* No map in this database. */
-  }
-  for (const row of rows) {
-    const file = String(row.file);
-    out.set(file, [...(out.get(file) ?? []), { part: String(row.part), stage: String(row.stage) }]);
-  }
-  return out;
 }
 /** The stages these files hold, each once. */
 export function stagesOf(files: string[], stages: Map<string, StagePlace[]>): StagePlace[] {
@@ -450,97 +368,6 @@ export function stagesOf(files: string[], stages: Map<string, StagePlace[]>): St
   for (const file of files) for (const place of stages.get(file) ?? []) out.set(`${place.part}/${place.stage}`, place);
   return [...out.values()];
 }
-
-// --- the handoff log ---------------------------------------------------------------------------
-export interface Handoff {
-  // task_brief: a manager's brief for a worker; review_worktree: a look at what came of it;
-  // follow_up: words sent back to the worker from the map.
-  kind: 'task_brief' | 'review_worktree' | 'follow_up';
-  id: string;
-  // ms since the epoch.
-  at: number;
-  // Who called, by name (Grok, Claude Code), and the worktree it called from.
-  by?: string;
-  from?: string;
-  // The worker's worktree as it was named, and its path once it exists.
-  worktree?: string;
-  path?: string;
-  task?: string;
-  // The brief's scope: files, and stages as part/stage.
-  files?: string[];
-  stages?: string[];
-  // The scope was found from the task's words, not named by the manager.
-  guessed?: boolean;
-  // The brief a review was checked against, and what it found.
-  brief?: string;
-  found?: { changed: number; overlaps: number; drift: number };
-}
-
-export const handoffLog = (root: string): string | undefined => {
-  const folders = gitFolders(root);
-  return folders && path.join(folders.common, 'yamori', 'worktree-events.jsonl');
-};
-
-/** One handoff added as one line (its task without secrets); the oldest lines past
- * HANDOFF_LINES go. Outside git, or where the folder cannot be written, nothing happens. */
-export function appendHandoff(root: string, event: Handoff): boolean {
-  const file = handoffLog(root);
-  if (!file) return false;
-  const task = event.task
-    ? redact(event.task, { paths: [[os.homedir(), '~']] })
-        .text.replace(/\s+/g, ' ')
-        .trim()
-        .slice(0, TASK_CHARS)
-    : undefined;
-  try {
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.appendFileSync(file, `${JSON.stringify({ ...event, ...(task ? { task } : {}) })}\n`);
-    trimHandoffs(file);
-    return true;
-  } catch {
-    return false;
-  }
-}
-function trimHandoffs(file: string): void {
-  // The old file stays open: a line another process adds to it meanwhile is carried over.
-  const old = fs.openSync(file, 'r');
-  try {
-    const text = fs.readFileSync(old, 'utf8');
-    const lines = text.split('\n').filter(Boolean);
-    if (lines.length <= HANDOFF_LINES) return;
-    const next = `${file}.${process.pid}.tmp`;
-    fs.writeFileSync(next, `${lines.slice(-HANDOFF_LINES).join('\n')}\n`);
-    fs.renameSync(next, file);
-    const late = fs.readFileSync(old, 'utf8');
-    if (late) fs.appendFileSync(file, late);
-  } finally {
-    fs.closeSync(old);
-  }
-}
-/** The handoffs, oldest first. A line that is not one is skipped. */
-export function readHandoffs(root: string): Handoff[] {
-  const file = handoffLog(root);
-  if (!file) return [];
-  let text = '';
-  try {
-    text = fs.readFileSync(file, 'utf8');
-  } catch {
-    return [];
-  }
-  return text.split('\n').flatMap((row) => {
-    try {
-      const event = JSON.parse(row) as Handoff;
-      return event && typeof event.kind === 'string' && Number.isFinite(event.at) ? [event] : [];
-    } catch {
-      return [];
-    }
-  });
-}
-/** Whether a handoff was for this worktree: by its path, else by the name it was given. */
-export const handoffFor = (event: Handoff, worktree: Worktree): boolean =>
-  event.path
-    ? key(plain(event.path)) === key(plain(worktree.path))
-    : !!event.worktree && findWorktree([worktree], event.worktree) === worktree;
 
 // --- all of it together ---------------------------------------------------------------------------
 export interface SessionRow {
@@ -565,9 +392,6 @@ export interface WorktreeState extends Worktree, WorktreeChanges {
   // The newest of its last commit, uncommitted edit and session (ms).
   lastAt: number;
   active: boolean;
-  // Its latest brief, and the files it changes outside that brief's scope.
-  brief?: Handoff;
-  drift: string[];
 }
 export interface WorktreeReport {
   // The main checkout's path, and the base most worktrees are compared with.
@@ -575,25 +399,6 @@ export interface WorktreeReport {
   base?: string;
   worktrees: WorktreeState[];
   overlaps: Overlap[];
-  handoffs: Handoff[];
-}
-
-/** Files changed outside a brief's scope: not one of its files or folders, nor in one of its stages. Tests
- * are not drift, and a brief whose scope nobody named has none. */
-export function driftOf(files: string[], brief: Handoff | undefined, stages: Map<string, StagePlace[]>): string[] {
-  if (brief?.guessed) return [];
-  const named = new Set(brief?.files ?? []);
-  const places = new Set(brief?.stages ?? []);
-  if (!named.size && !places.size) return [];
-  // A folder is named with or without its last slash.
-  const folders = [...named].map((file) => `${file.replace(/\/+$/, '')}/`);
-  return files.filter(
-    (file) =>
-      !named.has(file) &&
-      !folders.some((folder) => file.startsWith(folder)) &&
-      !(stages.get(file) ?? []).some((place) => places.has(`${place.part}/${place.stage}`)) &&
-      !isTest(file),
-  );
 }
 
 /** Where two of these worktrees change the same file. Commits one already has from the other
@@ -645,8 +450,8 @@ async function lastTouched(worktree: Worktree, files: WorktreeFile[]): Promise<n
   return Math.max(committed, ...times);
 }
 
-/** Every worktree with its changes, stages, sessions and brief, and where they overlap (among
- * the active ones). `sessions`: the agent sessions on record; `stages`: from stagesByFile. */
+/** Every worktree with its changes, stages and sessions, and where they overlap (among
+ * the active ones). `sessions`: the agent sessions on record; `stages`: each file's stages on the map. */
 // The main checkout is compared with the default branch, the others with its branch too. A
 // branch's name reads better than the commit it was cut at, so that commit comes last.
 function basesOf(root: string, item: Worktree, main: Worktree | undefined, fallback: string | undefined): string[] {
@@ -683,8 +488,7 @@ export async function worktreeReport(
   } = {},
 ): Promise<WorktreeReport> {
   const list = await listWorktrees(root);
-  if (!list.length) return { worktrees: [], overlaps: [], handoffs: [] };
-  const handoffs = readHandoffs(root);
+  if (!list.length) return { worktrees: [], overlaps: [] };
   const main = list.find((item) => item.main);
   const fallback = await defaultBase(root);
   const owned = new Map<Worktree, SessionRow[]>();
@@ -700,16 +504,13 @@ export async function worktreeReport(
     const mine = owned.get(item) ?? [];
     const files = changes.files.map((file) => file.path);
     const lastAt = Math.max(await lastTouched(item, changes.files), mine[0]?.lastEventAt ?? 0);
-    const brief = handoffs.filter((event) => event.kind === 'task_brief' && handoffFor(event, item)).at(-1);
     return {
       ...item,
       ...changes,
       stages: stagesOf(files, stages),
       sessions: mine,
       lastAt,
-      active: (files.length > 0 && lastAt >= since) || (!!brief && brief.at >= since),
-      ...(brief ? { brief } : {}),
-      drift: driftOf(files, brief, stages),
+      active: files.length > 0 && lastAt >= since,
     };
   });
   const overlaps = await overlapsOf(
@@ -721,6 +522,5 @@ export async function worktreeReport(
     ...(fallback ? { base: fallback } : {}),
     worktrees,
     overlaps,
-    handoffs,
   };
 }

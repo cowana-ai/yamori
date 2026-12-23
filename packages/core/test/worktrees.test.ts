@@ -1,7 +1,7 @@
 // biome-ignore-all lint/suspicious/noExplicitAny: a made-up repo, its rows and records known here.
 // biome-ignore-all lint/style/noNonNullAssertion: a made-up repo, its rows and records known here.
 // The worktree layer (project/worktrees.ts): records, the shared map, what each worktree
-// changes, sessions by folder, overlaps, and the handoff log. A temp repo with two linked
+// changes, sessions by folder, and overlaps. A temp repo with two linked
 // worktrees; Windows-style paths by string, so they run everywhere.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -11,27 +11,20 @@ import { AgentWatch } from '../src/agentwatch/service.ts';
 import { AgentStore } from '../src/agentwatch/store.ts';
 import { pastSessionsAnswer } from '../src/mcp/past-sessions.ts';
 import {
-  appendHandoff,
   cutFrom,
-  driftOf,
   findWorktree,
   gitFolders,
-  HANDOFF_LINES,
-  handoffLog,
   listWorktrees,
   mainCheckout,
   mapRoot,
   overlapsOf,
   parseWorktrees,
-  readHandoffs,
-  repoRelative,
   type SessionRow,
-  stagesByFile,
   worktreeChanges,
   worktreeOf,
   worktreeReport,
 } from '../src/project/worktrees.ts';
-import { dbPath, openStageDb } from '../src/stages/db.ts';
+import { dbPath } from '../src/stages/db.ts';
 import { PRICE, saveSession, sh, worktreeRepo, write } from './helpers/worktree-repo.ts';
 
 const session = (id: string, cwd: string, lastEventAt = 1): SessionRow => ({
@@ -72,7 +65,7 @@ test('porcelain records: path, head, branch, detached, locked; bare and pruned o
   );
 });
 
-test('Windows paths: sessions and edited files find their worktree whatever the case and slashes, the longest folder first', () => {
+test('Windows paths: sessions find their worktree whatever the case and slashes, the longest folder first', () => {
   const list = [
     { path: 'C:/Users/Mina/shop', name: 'shop', branch: 'main' },
     { path: 'C:/Users/Mina/shop/.claude/worktrees/students', name: 'students', branch: 'feat/students' },
@@ -86,11 +79,6 @@ test('Windows paths: sessions and edited files find their worktree whatever the 
   assert.equal(of('C:\\Users\\Mina\\shop-cheaper-2'), undefined, 'a longer name is another folder');
   assert.equal(of('D:\\shop'), undefined);
   assert.equal(of(''), undefined);
-  const rel = (file: string) => repoRelative(file, list, home);
-  assert.equal(rel('C:\\Users\\Mina\\shop\\.claude\\worktrees\\students\\src\\price.ts'), 'src/price.ts');
-  assert.equal(rel('c:/users/mina/SHOP/src/../src/price.ts'), 'src/price.ts');
-  assert.equal(rel('src\\price.ts'), 'src/price.ts');
-  assert.equal(rel('C:\\Windows\\hosts'), undefined);
   assert.equal(findWorktree(list, 'c:\\users\\mina\\shop-cheaper\\')?.name, 'shop-cheaper');
   assert.equal(findWorktree(list, 'feat/students')?.name, 'students');
   assert.equal(findWorktree(list, 'students')?.name, 'students');
@@ -168,22 +156,11 @@ test('what each changes: its commits since it was cut, what is not committed, an
   }
 });
 
-test('the report: stages through the steps table, sessions, the brief and its drift, and overlaps', async () => {
+test('the report: stages, sessions and overlaps', async () => {
   const repo = worktreeRepo();
   try {
-    const db = openStageDb(dbPath(repo.root), { source: 'cli' });
-    const stages = stagesByFile(db);
-    assert.deepEqual(stages.get('src/price.ts'), [{ part: 'shop', stage: 'pricing' }]);
     const now = Date.now();
-    appendHandoff(repo.root, {
-      kind: 'task_brief',
-      id: 'b1',
-      at: now,
-      worktree: 'students',
-      task: 'Student price',
-      stages: ['shop/receipt'],
-      files: ['src/mail.ts'],
-    });
+    const stages = new Map([['src/price.ts', [{ part: 'shop', stage: 'pricing' }]]]);
     const report = await worktreeReport(repo.cheaper, {
       stages,
       now,
@@ -205,9 +182,6 @@ test('the report: stages through the steps table, sessions, the brief and its dr
     );
     assert.deepEqual(by.students?.stages, [{ part: 'shop', stage: 'pricing' }]);
     assert.deepEqual([by.students?.active, by['shop-cheaper']?.active, by.shop?.active], [true, true, false]);
-    assert.equal(by.students?.brief?.id, 'b1');
-    assert.deepEqual(by.students?.drift, ['src/price.ts', 'src/students.ts']);
-    assert.deepEqual(by['shop-cheaper']?.drift, [], 'no brief: no scope to leave');
     assert.deepEqual(report.overlaps, [
       { file: 'src/price.ts', worktrees: ['shop-cheaper', 'students'], stages: [{ part: 'shop', stage: 'pricing' }] },
     ]);
@@ -232,60 +206,6 @@ test('no overlap where a branch already has the other’s commits, until one cha
       (await overlapsOf(await states())).map((one) => one.file),
       ['src/price.ts'],
     );
-  } finally {
-    repo.done();
-  }
-});
-
-test('drift: files, folders and stages of the brief are in scope, tests never count', () => {
-  const stages = new Map([['src/a.ts', [{ part: 'p', stage: 's' }]]]);
-  const brief = { kind: 'task_brief' as const, id: 'x', at: 1, files: ['docs/', 'src/b.ts'], stages: ['p/s'] };
-  assert.deepEqual(driftOf(['src/a.ts', 'src/b.ts', 'docs/x.md', 'test/a.test.ts', 'src/c.ts'], brief, stages), [
-    'src/c.ts',
-  ]);
-  assert.deepEqual(driftOf(['src/c.ts'], { kind: 'task_brief', id: 'x', at: 1 }, stages), []);
-  const folder = { kind: 'task_brief' as const, id: 'x', at: 1, files: ['src'] };
-  assert.deepEqual(
-    driftOf(['src/c.ts', 'srcs/d.ts'], folder, stages),
-    ['srcs/d.ts'],
-    'a folder without its last slash',
-  );
-});
-
-test('the handoff log: one line each in the common git folder, no secrets, at most 2,000 lines', () => {
-  const repo = worktreeRepo();
-  try {
-    const file = handoffLog(repo.students) as string;
-    assert.equal(file, path.join(repo.root, '.git', 'yamori', 'worktree-events.jsonl'));
-    assert.equal(handoffLog(repo.base), undefined);
-    assert.equal(appendHandoff(repo.base, { kind: 'task_brief', id: 'x', at: 1 }), false);
-    appendHandoff(repo.students, {
-      kind: 'task_brief',
-      id: 'a',
-      at: 1,
-      by: 'Grok',
-      task: 'Use key sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789\nthen stop',
-    });
-    const raw = fs.readFileSync(file, 'utf8');
-    assert.equal(raw.split('\n').length, 2);
-    assert.doesNotMatch(raw, /abcdefghijklmnop/);
-    assert.match(readHandoffs(repo.cheaper)[0]?.task ?? '', /then stop$/);
-    fs.appendFileSync(file, 'not json\n');
-    fs.writeFileSync(
-      file,
-      Array.from({ length: HANDOFF_LINES + 40 }, (_, i) =>
-        JSON.stringify({ kind: 'review_worktree', id: String(i), at: i }),
-      )
-        .join('\n')
-        .concat('\n'),
-    );
-    appendHandoff(repo.root, { kind: 'follow_up', id: 'last', at: 9 });
-    const kept = readHandoffs(repo.root);
-    assert.equal(kept.length, HANDOFF_LINES);
-    assert.equal(kept.at(-1)?.id, 'last');
-    assert.equal(kept[0]?.id, '41');
-    assert.deepEqual(fs.readdirSync(path.dirname(file)), ['worktree-events.jsonl']);
-    assert.equal(sh(repo.root, 'status', '--porcelain', '--', ':!.claude'), '', 'never a change in a checkout');
   } finally {
     repo.done();
   }

@@ -661,31 +661,23 @@ test('the timeline strip uses the cool obsidian tones (no hue-less oklch mixes);
     assert.ok(reset.includes(`${name}: initial;`), `Paper and high contrast fall back from ${name}`);
 });
 
-test('worktrees: a lane each, an agent\'s session in the lane of the worktree it worked in, and dashed lines for what was handed over', async () => {
+test('worktrees: a lane each, an agent\'s session in the lane of the worktree it worked in, and a stream from where it was cut', async () => {
   const map = await binsMap();
   try {
     map.view.receive({ type: 'map/timeline', req: 0, ...page() });
     map.view.receive({ type: 'map/timelineCards', req: 0, ...cards() });
     const lanes = () => all(map.root, 'bn-tl-lanelabel').filter(node => node.dataset.lane).map(node => node.dataset.lane);
     assert.deepEqual(lanes(), ['people', 'claude', 'codex']);
-    const worktree = (name, sessions, over = {}) => ({ name, forkedAt: name === 'yearly' ? at(4, 9) : at(40, 9), branch: 'feat/' + name, files: [], changed: 1, commits: 1, uncommitted: 0, stages: [], drift: [], outside: [], lastAt: NOW, sessions: sessions.map(([id, agent]) => ({ id, agent })), ...over });
-    const say = message => map.view.receive({ type: 'map/worktrees', tag: String(message.worktrees.length), total: 2, overlaps: [], handoffs: [], ...message, req: map.posts.filter(post => post.type === 'map/worktrees').at(-1).req });
+    const worktree = (name, sessions, over = {}) => ({ name, forkedAt: name === 'yearly' ? at(4, 9) : at(40, 9), branch: 'feat/' + name, files: [], changed: 1, commits: 1, uncommitted: 0, stages: [], lastAt: NOW, sessions: sessions.map(([id, agent]) => ({ id, agent })), ...over });
+    const say = message => map.view.receive({ type: 'map/worktrees', tag: String(message.worktrees.length), total: 2, overlaps: [], ...message, req: map.posts.filter(post => post.type === 'map/worktrees').at(-1).req });
     const plan = { steps: [{ text: 'Read the plans', status: 'done', at: at(3, 9) }, { text: 'Add the plan', status: 'now' }, ...['Price it', 'Test it', 'Write it up', 'Ship it'].map(text_ => ({ text: text_, status: 'left' }))] };
-    say({ worktrees: [worktree('refunds', [['x5', 'codex']], { stages: [{ part: 'seats', stage: 'seats-s' }] }), worktree('yearly', [['c3', 'claude']], { plan })], merges: [{ worktrees: ['refunds', 'yearly'], clean: false, files: ['seats.py'] }, { worktrees: ['refunds', 'gone'], clean: false, files: ['x'] }], handoffs: [
-      { kind: 'task_brief', id: 'b1', at: at(3, 14), by: 'Claude Code', worktree: 'refunds', task: 'Prorate refunds' },
-      { kind: 'task_brief', id: 'b2', at: at(2, 2), by: 'Grok', worktree: 'yearly', task: 'Add a yearly plan' },
-      { kind: 'review_worktree', id: 'r1', at: at(1, 12), by: 'Grok', worktree: 'yearly', found: { changed: 3, overlaps: 1, drift: 0 } },
-      { kind: 'task_brief', id: 'b3', at: at(1, 12), by: 'Grok', worktree: 'gone' }] });
+    say({ worktrees: [worktree('refunds', [['x5', 'codex']], { stages: [{ part: 'seats', stage: 'seats-s' }] }), worktree('yearly', [['c3', 'claude']], { plan })], merges: [{ worktrees: ['refunds', 'yearly'], clean: false, files: ['seats.py'] }, { worktrees: ['refunds', 'gone'], clean: false, files: ['x'] }] });
     await sleep(5);
     assert.deepEqual(lanes(), ['people', 'codex', 'wt:refunds', 'wt:yearly'], 'Claude Code worked only in yearly');
     const y = lane => 94 + lanes().indexOf(lane) * 30;
     const trail = id => all(map.root, 'bn-tl-trail').find(node => node.dataset.session === id);
     assert.equal(Number(all(trail('x5'), 'bn-tl-glow')[0].attributes.y), y('wt:refunds') - 3);
     assert.equal(all(trail('x5'), 'bn-tl-fork').length, 0, 'in its own lane there is no fork to draw');
-    const handed = all(map.root, 'bn-tl-handoff');
-    assert.deepEqual(handed.map(node => node.dataset.handoff), ['b1', 'b2', 'r1'], 'a worktree not shown has no lane to reach');
-    assert.match(text(handed[0]), /Claude Code briefed refunds: Prorate refunds/);
-    assert.match(text(handed[2]), /Grok reviewed yearly: 3 changed, 1 overlap, 0 outside the brief/);
     const label = all(map.root, 'bn-tl-wtlabel').find(node => node.dataset.name === 'yearly');
     await map.enter(label);
     assert.equal(map.posts.filter(post => post.type === 'map/worktreeReview').at(-1).name, 'yearly', 'its label picks it');
@@ -717,6 +709,6 @@ test('worktrees: a lane each, an agent\'s session in the lane of the worktree it
     say({ worktrees: [worktree('yearly', [['c3', 'claude']])] });
     await sleep(5);
     assert.deepEqual(lanes(), ['people', 'claude', 'codex']);
-    assert.equal(all(map.root, 'bn-tl-handoff').length, 0);
+    assert.equal(all(map.root, 'bn-tl-stream').length, 0);
   } finally { map.done(); }
 });

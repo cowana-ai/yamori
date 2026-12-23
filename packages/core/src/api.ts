@@ -16,7 +16,7 @@ import { createNodeHost } from './host/node-host.ts';
 import type { Host, ProviderId } from './host/types.ts';
 import { cacheDir, configure } from './paths.ts';
 import { planBlockRefresh } from './project/block-refresh.ts';
-import { findText, rank, relationsOf, relevance, span, unitsOf } from './project/find.ts';
+import { rank, relationsOf, relevance, span, unitsOf } from './project/find.ts';
 import graphModule from './project/graph.cjs';
 import { patchBlocks } from './project/patch-blocks.ts';
 import { mapRoot } from './project/worktrees.ts';
@@ -403,17 +403,6 @@ export async function openYamori(options: OpenOptions): Promise<Yamori> {
         return answerFind({ index, sourceOf, explanations: cachedExplanations() }, queries, { limit, code });
       }
       return legacyFind(queries, { limit, code });
-    },
-    async findText(query, { limit = 5, code = true } = {}) {
-      return findText({
-        graph: await currentGraph(),
-        explanations: cachedExplanations(),
-        steps: allSteps(),
-        readText: (file: string) => readText(relativeInside(file)),
-        query,
-        limit,
-        code,
-      });
     },
     async readSource(file, range) {
       const rel = relativeInside(file);

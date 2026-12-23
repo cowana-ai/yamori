@@ -224,54 +224,5 @@ export const LEAN_MANIFEST: ListedTool[] = [
     "annotations": {
       "readOnlyHint": true
     }
-  },
-  {
-    "name": "task_brief",
-    "description": "Brief for a worker in another worktree: scope, the code's stages, founder notes, earlier sessions, other worktrees on the same files. Logged for review_worktree.",
-    "inputSchema": {
-      "type": "object",
-      "properties": {
-        "task": {
-          "type": "string"
-        },
-        "worktree": {
-          "type": "string"
-        },
-        "files": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        }
-      },
-      "required": [
-        "task"
-      ]
-    },
-    "annotations": {
-      "readOnlyHint": false,
-      "destructiveHint": false,
-      "idempotentHint": false
-    }
-  },
-  {
-    "name": "review_worktree",
-    "description": "What a worktree changed against its base: functions by stage, files outside its task_brief, files other worktrees change too, its sessions' failures and tests.",
-    "inputSchema": {
-      "type": "object",
-      "properties": {
-        "worktree": {
-          "type": "string"
-        },
-        "base": {
-          "type": "string"
-        }
-      }
-    },
-    "annotations": {
-      "readOnlyHint": false,
-      "destructiveHint": false,
-      "idempotentHint": false
-    }
   }
 ];

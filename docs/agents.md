@@ -41,21 +41,11 @@ That registers `npx -y yamori mcp`, the lean tools, and for every agent but Curs
 
 ## What agents can ask
 
-The lean tools (`npx yamori mcp`) are `find`, `explain_file`, `list_stages`, `get_stage`, `what_changed`, `add_note`, `propose_change`, `past_sessions`, `task_brief` and `review_worktree`. Through the extension, agents also get what needs the editor: what you have open (`get_view`), the Plan canvas (`get_plan`, `save_plan`), bringing something into view (`show_in_yamori`), and writing pseudocode (`pseudocode_guide`, `save_pseudocode`). Every tool, argument and answer budget is in [mcp.md](mcp.md).
+The lean tools (`npx yamori mcp`) are `find`, `explain_file`, `list_stages`, `get_stage`, `what_changed`, `add_note`, `propose_change` and `past_sessions`. Through the extension, agents also get what needs the editor: what you have open (`get_view`), the Plan canvas (`get_plan`, `save_plan`), bringing something into view (`show_in_yamori`), and writing pseudocode (`pseudocode_guide`, `save_pseudocode`). Every tool, argument and answer budget is in [mcp.md](mcp.md).
 
 Answers are marked as untrusted project data. The server never runs project code or reads outside the project folder. Only `propose_change` calls a model, and it is rate-limited.
 
-## One agent hands work to others
-
-A manager agent (say, Grok) can split work between workers (say, Claude Code), each in its own git worktree:
-
-1. It calls `task_brief` with the task and, if it knows them, the files or folders. Without files, Yamori looks for the code from the task's words and says that the scope is a guess; only a scope the manager named is used to say what left it. The answer is what the worker needs: the code's stages with your notes, earlier sessions on the same files, and other worktrees already changing them. When it fits the answer's budget, the code in scope and the others' exact changes come with it, each whole, so the manager doesn't have to read them again.
-2. The worker does the work in its worktree. There, Yamori's tools read the main checkout's map and past sessions.
-3. The manager calls `review_worktree`: what changed by stage, what is outside the brief, files another worktree changes too, and what the worker's sessions show, such as a failed test run. It also says what no checkout can see from inside: whether the work merges with each other worktree that changes the same files and into the branch it left (git's own answer), and how far the worker's own task list is. A small change comes with its whole diff.
-
-The hooks help agents that never call a tool. In a repo with more than one worktree, an agent that reads or edits a file another worktree is changing is told which one, with that change when it is short. When its own edit to such a file no longer merges with the other worktree's change, it is told so at that edit, once ("Git cannot merge this change to src/price.ts with two-years as it stands"), while it can still write the change another way. An edit outside the worktree's brief gets the brief's scope, and `git worktree list` gets a line on what each worktree changes. Each is said once per session, nothing is said when nothing overlaps, and work already merged doesn't count. With more than eight worktrees the facts are read in the background, so the first answer can come a call later.
-
-You see the same on the map: [Worktrees](stages.md#worktrees-agents-working-at-once).
+In a linked git worktree, the tools read the main checkout's map and past sessions, so an agent there has them too.
 
 ## Agents share what they learn
 

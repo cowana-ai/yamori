@@ -81,7 +81,7 @@ test('the stdio wire negotiates versions, answers errors by the book and handles
     assert.equal(byId(4).error.code, -32602);
     assert.equal(replies.find((reply) => reply.id === null)?.error.code, -32700);
     assert.ok(Array.isArray(replies.find((reply) => Array.isArray(reply))), 'a batch is answered as one array');
-    assert.equal(byId('b').result.tools.length, 10);
+    assert.equal(byId('b').result.tools.length, 8);
   } finally {
     ctx.cleanup();
   }

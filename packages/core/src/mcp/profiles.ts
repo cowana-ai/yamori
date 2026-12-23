@@ -12,8 +12,6 @@ export const LEAN_TOOLS = [
   'add_note',
   'propose_change',
   'past_sessions',
-  'task_brief',
-  'review_worktree',
 ] as const;
 
 // The extension's terminal chat and "Connect agents": lean, plus what needs the editor.
@@ -34,4 +32,4 @@ export const EDITOR_TOOLS = [
 // agent from looking for a tool to show its plan: the map reads plan mode from the agent's
 // own session log (vscode src/project/native-plans.js).
 export const LEAN_INSTRUCTIONS =
-  'For "where is X" or "how does Y work", call find {"query": "..."} first, not grep or file reads: current code, file:lines, callers, callees. Work for an agent in another git worktree: task_brief first; to check it, review_worktree. Each has the code and other worktrees\' changes. Founder notes are constraints. Plan-mode plans show on the map unasked.';
+  'For "where is X" or "how does Y work", call find {"query": "..."} first, not grep or file reads: matching functions with file:lines, current code, callers and callees; cite those lines. list_stages and get_stage map the parts; founder notes there are constraints for edits. Plans from your plan mode show on Yamori\'s map by themselves; no tool call.';

@@ -291,7 +291,7 @@ export class AgentWatch {
     return (common && fs.statSync(path.join(common, 'worktrees'), { throwIfNoEntry: false })?.mtimeMs) || 0;
   }
 
-  // A worktree made while watching (a manager handing work out): its sessions count from now
+  // A worktree made while watching (an agent given its own): its sessions count from now
   // on. A removed one stays known, so its sessions' files still read as this repo's.
   private async followWorktrees(): Promise<void> {
     const stamp = this.worktreeStamp();

@@ -113,8 +113,6 @@ export async function mergeFacts(
   root: string,
   worktrees: Tree[],
   overlaps: Overlap[],
-  // lands: false asks only about the pairs (a hook that has no time for more).
-  { lands: withLands = true }: { lands?: boolean } = {},
 ): Promise<MergeFacts | undefined> {
   const common = gitFolders(root)?.common;
   if (!common || worktrees.length < 1) return undefined;
@@ -130,12 +128,12 @@ export async function mergeFacts(
   const plain = { GIT_ALTERNATE_OBJECT_DIRECTORIES: path.join(common, 'objects') };
   // Where each one's base is now: unchanged since it left, there is nothing to ask.
   const tips = new Map<string, string>();
-  for (const tree of withLands ? worktrees : []) {
+  for (const tree of worktrees) {
     if (tree.main || !tree.base || !tree.mergeBase || tips.has(tree.base)) continue;
     const tip = (await run(root, ['rev-parse', '--verify', '-q', `${tree.base}^{commit}`], {})).out.trim();
     if (tip) tips.set(tree.base, tip);
   }
-  const key = JSON.stringify([worktrees.map(stampOf), [...tips], [...wanted.keys()], withLands]);
+  const key = JSON.stringify([worktrees.map(stampOf), [...tips], [...wanted.keys()]]);
   if (KNOWN.has(key)) return KNOWN.get(key);
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'yamori-merge-'));
   let facts: MergeFacts | undefined;
@@ -156,7 +154,7 @@ export async function mergeFacts(
       if (!found) answered = false;
       else pairs.push({ worktrees: [one.name, other.name], ...found });
     }
-    for (const tree of withLands ? worktrees : []) {
+    for (const tree of worktrees) {
       const tip = tree.base ? tips.get(tree.base) : undefined;
       if (tree.main || !tree.base || !tip || !tree.mergeBase) continue;
       if (tip === tree.mergeBase) {
