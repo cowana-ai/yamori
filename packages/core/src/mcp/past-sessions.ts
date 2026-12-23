@@ -10,6 +10,7 @@ import { stepsOfEvent } from '../agentwatch/step-touches.ts';
 import { searchSessions } from '../agentwatch/text-index.ts';
 import type { AgentEvent } from '../agentwatch/types.ts';
 import type { StepInfo } from '../history/evidence.ts';
+import { mapRoot } from '../project/worktrees.ts';
 import { dbPath } from '../stages/db.ts';
 import { type Database, sqliteDriver } from '../stages/sqlite.ts';
 import { BUDGETS, compact, fit, less } from './budgets.ts';
@@ -36,7 +37,8 @@ export interface PastArgs {
 }
 
 function open(root: string): Database | undefined {
-  const file = dbPath(root);
+  // In a linked worktree: the main checkout's sessions, which cover every worktree.
+  const file = dbPath(mapRoot(root));
   const sqlite = sqliteDriver();
   if (!sqlite || !fs.existsSync(file)) return undefined;
   try {

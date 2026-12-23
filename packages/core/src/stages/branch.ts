@@ -207,18 +207,17 @@ export async function branchChanges(root: string, { ref, base, indexer, current 
   return { ref, base, mergeBase, working, ...(Number.isFinite(behind) ? { behind } : {}), commits, files };
 }
 
+/** `git worktree list --porcelain`, as git prints it: '' when git cannot tell. */
+export const worktreePorcelain = (root: string): Promise<string> => git(root, ['worktree', 'list', '--porcelain']).catch(() => '');
+
 /** The repo's checkout and every worktree of it (absolute paths); just `root` when git cannot tell. */
 export async function worktreeRoots(root: string): Promise<string[]> {
-  try {
-    const listed = (await git(root, ['worktree', 'list', '--porcelain']))
-      .split('\n')
-      .filter((line) => line.startsWith('worktree '))
-      .map((line) => line.slice('worktree '.length).trim())
-      .filter(Boolean);
-    return [...new Set([path.resolve(root), ...listed.map((item) => path.resolve(item))])];
-  } catch {
-    return [path.resolve(root)];
-  }
+  const listed = (await worktreePorcelain(root))
+    .split('\n')
+    .filter((line) => line.startsWith('worktree '))
+    .map((line) => line.slice('worktree '.length).trim())
+    .filter(Boolean);
+  return [...new Set([path.resolve(root), ...listed.map((item) => path.resolve(item))])];
 }
 
-export { NOT_COMMITTED, validRef };
+export { NOT_COMMITTED, SKIPPED, validRef };

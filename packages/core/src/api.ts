@@ -19,6 +19,7 @@ import { planBlockRefresh } from './project/block-refresh.ts';
 import { rank, relationsOf, relevance, span, unitsOf } from './project/find.ts';
 import graphModule from './project/graph.cjs';
 import { patchBlocks } from './project/patch-blocks.ts';
+import { mapRoot } from './project/worktrees.ts';
 import { render } from './prompts/index.ts';
 import { configuredPath } from './provider/locate.ts';
 import { createRegistry } from './provider/registry.ts';
@@ -182,16 +183,19 @@ export async function openYamori(options: OpenOptions): Promise<Yamori> {
   const notesOf = () => readStoreFile(storeDir, STORE_FILES.notes) || { files: {} };
 
   // --- the stage store ---
-  const hasMap = () => available() && fs.existsSync(dbPath(root));
+  // An agent's server in a linked worktree reads the main checkout's map (project/worktrees.ts):
+  // the worktree has the code, not the map. Looked up per call: the map may be made later.
+  const mapAt = () => (source === 'mcp' ? mapRoot(root) : root);
+  const hasMap = () => available() && fs.existsSync(dbPath(mapAt()));
   function database(create = false): any {
     if (!available()) throw new YamoriError('no_map', 'Yamori stages need Node 22.13 or newer (node:sqlite).');
-    if (!create && !fs.existsSync(dbPath(root))) throw new YamoriError('no_map', 'No stages yet.', NO_MAP_HINT);
-    return openStageDb(dbPath(root), { source });
+    if (!create && !fs.existsSync(dbPath(mapAt()))) throw new YamoriError('no_map', 'No stages yet.', NO_MAP_HINT);
+    return openStageDb(dbPath(mapAt()), { source });
   }
   function vault(): any {
-    const instance: any = new Vault({ root });
-    const dir = readProjectConfig(root).vaultDir;
-    if (dir && allowedNotesDir(dir, root) && dir !== instance.dir) {
+    const instance: any = new Vault({ root: mapAt() });
+    const dir = readProjectConfig(mapAt()).vaultDir;
+    if (dir && allowedNotesDir(dir, mapAt()) && dir !== instance.dir) {
       instance.dir = dir;
       instance.obsidian = true;
     }
@@ -343,8 +347,8 @@ export async function openYamori(options: OpenOptions): Promise<Yamori> {
   const proseKey = () =>
     [
       statKey(path.join(storeDir, STORE_FILES.explanations)),
-      statKey(dbPath(root)),
-      statKey(`${dbPath(root)}-wal`),
+      statKey(dbPath(mapAt())),
+      statKey(`${dbPath(mapAt())}-wal`),
     ].join('|');
   // explanations.json, parsed once per change.
   let explanationsCache: { key: string; value: any } | undefined;
