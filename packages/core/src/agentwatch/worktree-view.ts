@@ -292,17 +292,6 @@ export function worktreeView(host: WorktreeViewHost) {
       });
       return;
     }
-    // Open in Orca (your click): Orca brings that worktree to the front. Nothing else is asked of it.
-    if (value.type === 'map/worktreeOrca') {
-      const name = String(value.name ?? '');
-      const say = (ok: boolean, notice: string) => call.post('worktreeOrca', { req, name, ok, notice });
-      const target = (last?.report ?? (await reportNow(call.map))).worktrees.find((item) => item.name === name);
-      if (!target) return say(false, 'This worktree is gone.');
-      if (!host.orca) return say(false, 'Orca is not read here.');
-      if (!host.trusted()) return say(false, 'Trust this workspace to open a worktree in Orca.');
-      const done = await host.orca.open(target.path).catch(() => ({ ok: false, notice: 'Orca could not open it.' }));
-      return say(done.ok, done.notice);
-    }
     if (value.type === 'map/worktreeReview') {
       const name = String(value.name ?? '');
       const find = (report: WorktreeReport) => report.worktrees.find((item) => item.name === name);

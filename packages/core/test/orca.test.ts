@@ -1,6 +1,6 @@
 // biome-ignore-all lint/suspicious/noExplicitAny: Orca's JSON, made up here in its shape.
 // Orca's live agent states (agentwatch/orca.ts): read only while Orca runs, by path, with what each
-// agent was asked made safe; and "open" asked only for a worktree Orca has.
+// agent was asked made safe. Nothing is asked of Orca but to list.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createOrca } from '../src/agentwatch/orca.ts';
@@ -60,11 +60,7 @@ test('Orca’s worktrees by path: each agent’s state in plain words, and nothi
   await orca.worktrees();
   assert.deepEqual(calls.at(-1)?.slice(0, 3), ['worktree', 'ps', '--json']);
   assert.equal(calls.length, 4);
-  // Open: only what Orca has, by the path Orca gave.
-  assert.deepEqual(await orca.open('/w/shop-students'), { ok: true, notice: 'Opened students in Orca.' });
-  assert.deepEqual(calls.at(-1), ['worktree', 'activate', '--worktree', 'path:/w/shop-students', '--json']);
-  assert.equal((await orca.open('/w/nobody')).ok, false);
-  assert.equal(calls.filter((args) => args[1] === 'activate').length, 1);
+  assert.ok(!calls.some((args) => args.includes('activate')), 'nothing is asked of Orca but to list');
 });
 
 test('Orca closed, missing or not looked for: nothing to add, and nothing is started', async () => {
@@ -74,11 +70,9 @@ test('Orca closed, missing or not looked for: nothing to add, and nothing is sta
   });
   assert.equal(await closed.worktrees(), undefined);
   assert.deepEqual(calls, [['status', '--json']], 'only its status was asked');
-  assert.equal((await closed.open('/w/shop-students')).ok, false);
   assert.equal(await createOrca({ run: async () => ({ code: 1, out: '' }) }).worktrees(), undefined);
   assert.equal(await createOrca({ run: async () => ({ code: 0, out: 'not json' }) }).worktrees(), undefined);
   const never = createOrca({ bin: '', run: async () => assert.fail('never run') });
   assert.equal(await never.worktrees(), undefined);
-  assert.equal((await never.open('/w/x')).ok, false);
   assert.equal(await createOrca({ bin: '/nowhere/orca-is-not-here' }).worktrees(), undefined);
 });

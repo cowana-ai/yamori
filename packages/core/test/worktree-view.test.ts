@@ -197,10 +197,9 @@ test('its agent’s own task list comes with the list, and the plan it wrote wit
   }
 });
 
-test('Orca’s live states come with the list for a worktree it manages, and Open in Orca asks only Orca', async () => {
+test('Orca’s live states come with the list for a worktree it manages; nothing is asked of Orca but to read', async () => {
   const repo = worktreeRepo();
   work(repo);
-  const opened: string[] = [];
   const orca = {
     worktrees: async () =>
       new Map([
@@ -213,10 +212,9 @@ test('Orca’s live states come with the list for a worktree it manages, and Ope
           },
         ],
       ]),
-    open: async (folder: string) => (opened.push(folder), { ok: true, notice: 'Opened Students in Orca.' }),
+    mail: async () => [],
   };
   const page = link(repo, { orca });
-  const locked = link(repo, { orca, trusted: () => false });
   try {
     const list = await page.ask({ type: 'map/worktrees', req: 1 });
     assert.deepEqual(list.worktrees.find((one: any) => one.name === 'students').orca, {
@@ -224,23 +222,9 @@ test('Orca’s live states come with the list for a worktree it manages, and Ope
       agents: [{ agent: 'claude', state: 'working', since: 5, asked: 'Student price', live: true }],
     });
     assert.equal(list.worktrees.find((one: any) => one.name === 'shop-cheaper').orca, undefined, 'not one of Orca’s');
-    assert.deepEqual(await page.ask({ type: 'map/worktreeOrca', req: 2, name: 'students' }), {
-      req: 2,
-      name: 'students',
-      ok: true,
-      notice: 'Opened Students in Orca.',
-    });
-    assert.deepEqual(opened, [repo.students]);
-    assert.equal((await page.ask({ type: 'map/worktreeOrca', req: 3, name: 'nobody' })).ok, false);
-    await locked.ask({ type: 'map/worktrees', req: 4 });
-    assert.match(
-      (await locked.ask({ type: 'map/worktreeOrca', req: 5, name: 'students' })).notice,
-      /^Trust this workspace/,
-    );
-    assert.equal(opened.length, 1, 'nothing opens in Restricted Mode');
+    assert.equal(await page.ask({ type: 'map/worktreeOrca', req: 2, name: 'students' }), list, 'not a request');
   } finally {
     page.close();
-    locked.close();
     repo.done();
   }
 });
@@ -277,7 +261,6 @@ test('a worktree’s thread, and all of them in one, newest last', async () => {
         type: 'question',
       },
     ],
-    open: async () => ({ ok: true, notice: '' }),
   };
   const page = link(repo, { orca });
   try {

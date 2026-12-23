@@ -1,7 +1,7 @@
 // Orca (the app people run their agents' worktrees in) knows what each agent is doing right now:
 // its `orca` command lists the worktrees it manages, with each open agent, its state and what it
-// was last asked. Yamori reads that for the worktrees on its map, and can ask Orca to bring one to
-// the front. Nothing else: no terminal is read or typed into, and nothing in Orca is changed.
+// was last asked, and the mail agents sent each other. Yamori reads that for the worktrees on its
+// map. Nothing else: no terminal is read or typed into, and nothing in Orca is changed or opened.
 //
 // Read only while Orca is running (`orca status` says so; nothing here starts it), a few seconds
 // apart at most, and only this computer's own worktrees. Without the command, or with Orca closed,
@@ -42,8 +42,6 @@ export interface Orca {
   worktrees(): Promise<Map<string, OrcaWorktree> | undefined>;
   /** The mail agents sent each other, oldest first; undefined when Orca is not there to ask. */
   mail(): Promise<OrcaMail[] | undefined>;
-  /** Asks Orca to show a worktree (your click). */
-  open(folder: string): Promise<{ ok: boolean; notice: string }>;
 }
 type Run = (args: string[]) => Promise<{ code: number; out: string }>;
 
@@ -189,15 +187,6 @@ export function createOrca({
         .sort((a: OrcaMail, b: OrcaMail) => a.at - b.at);
       lastMail = { at: now(), found: mail };
       return mail;
-    },
-    async open(folder) {
-      if (!bin) return { ok: false, notice: 'Orca’s command is not set up here.' };
-      const known = (await this.worktrees())?.get(real(folder));
-      if (!known) return { ok: false, notice: 'Orca is not running, or this worktree is not one of its own.' };
-      const { code } = await call(['worktree', 'activate', '--worktree', `path:${known.path}`, '--json']);
-      return code
-        ? { ok: false, notice: 'Orca could not open it.' }
-        : { ok: true, notice: `Opened ${known.name || 'it'} in Orca.` };
     },
   };
 }

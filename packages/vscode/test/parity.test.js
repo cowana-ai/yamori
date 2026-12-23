@@ -151,8 +151,6 @@ const REQUESTS = [
   // Its thread of messages, and all of them in one.
   { message: { type: 'map/worktreeThread', req: 115, name: 'students' }, answers: ['map/worktreeThread'] },
   { message: { type: 'map/worktreeThread', req: 116, name: '*' }, answers: ['map/worktreeThread'] },
-  // Open in Orca, with no Orca there to ask.
-  { message: { type: 'map/worktreeOrca', req: 114, name: 'students' }, answers: ['map/worktreeOrca'] },
   // The plan its agent wrote, handed over by the page: no CLI here to list its steps.
   { message: { type: 'map/worktreePlan', req: 113, name: 'students', text: '# Student price\n1. Change src/price.ts' }, answers: ['map/worktreePlan'] },
 ];

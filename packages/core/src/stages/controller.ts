@@ -76,7 +76,7 @@ import { agentInventory, INVENTORY } from '../agentwatch/inventory.ts';
 const TEXT_CACHE_BYTES = 64 * 1024 * 1024;
 
 // Past sessions' requests: answered by the agent link (onAgents), like agentView/*.
-const SESSION_REQUESTS = new Set(['map/sessions', 'map/sessionIndex', 'map/pastSessions', 'map/commitSession', 'map/agentSessions', 'map/worktrees', 'map/worktreeReview', 'map/worktreeOrca', 'map/worktreeThread']);
+const SESSION_REQUESTS = new Set(['map/sessions', 'map/sessionIndex', 'map/pastSessions', 'map/commitSession', 'map/agentSessions', 'map/worktrees', 'map/worktreeReview', 'map/worktreeThread']);
 
 // ui: the editor's questions and navigation (host Ui); trust: workspace trust;
 // watcher: file watching (host WatcherFactory). The VS Code adapters supply all three.
@@ -2597,7 +2597,7 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
     // place, a commit's session.
     sessionsPost(entry: any, type: string, payload: any) {
       const item = projects.get(entry.root.toString());
-      if (!['sessions', 'sessionIndex', 'pastSessions', 'commitSession', 'agentSessions', 'worktrees', 'worktreeReview', 'worktreeOrca', 'worktreeThread'].includes(type)) return;
+      if (!['sessions', 'sessionIndex', 'pastSessions', 'commitSession', 'agentSessions', 'worktrees', 'worktreeReview', 'worktreeThread'].includes(type)) return;
       if (item?.host && !item.closed) void item.host.postMessage({ type: 'map/' + type, req: 0, ...payload });
     },
     // The map's version (the stage db's rev), or 0 before a map.
