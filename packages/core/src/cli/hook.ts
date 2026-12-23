@@ -11,8 +11,10 @@
 //                     read (Claude's Read, or sed -n/cat/head/tail/nl in a shell): who
 //                     calls what was read and what it calls, short callees whole
 //                     after an edit (Claude's Edit/Write/MultiEdit, Codex's apply_patch):
-//                     nothing for the agent; the map hears which files changed, through
-//                     a background worker (stages/mark.ts), editor open or not
+//                     the map hears which files changed, through a background worker
+//                     (stages/mark.ts), editor open or not
+//                     in a repo with parallel worktrees, after a read, an edit or a
+//                     git worktree list/add: who else changes that file (hook-worktrees.ts)
 // The agent's own tool call says what it is after, so Yamori answers then, with what it
 // would look up next; code it has already read or been sent is never sent again. Prints nothing when it has nothing to add, and never
 // fails the agent's step: errors go to stderr, exit code 0.
@@ -29,6 +31,7 @@ import type { ReadRange } from '../codeindex/annotate.ts';
 
 const GREP_BUDGET_CHARS = 5000;
 const GREP_COMMAND = /(^|[\s;|&(])(rg|grep|egrep|ag|ack|git\s+grep)\s/;
+const WORKTREE_COMMAND = /(^|[\s;|&(])git\s+(?:-C\s+\S+\s+)?worktree\s+(list|add)\b/;
 const READ_COMMAND = /(^|[\s;|&(])(sed|cat|head|tail|nl|bat|less)\s/;
 const READ_BUDGET_CHARS = 800;
 const OLD_READ_BUDGET_CHARS = 3000;
@@ -276,6 +279,15 @@ export async function hookCommand(argv: string[] = []): Promise<number> {
     }
     return 0;
   }
+  // The background reader for a repo with many worktrees: `yamori hook --worktrees <folder>`.
+  if (argv[0] === '--worktrees' && argv[1]) {
+    try {
+      await (await import('./hook-worktrees.ts')).readFacts(argv[1]);
+    } catch (error) {
+      process.stderr.write(`yamori hook --worktrees: ${(error as Error)?.message ?? error}\n`);
+    }
+    return 0;
+  }
   let raw: any;
   try {
     raw = JSON.parse(await readStdin());
@@ -387,6 +399,16 @@ async function answerHook(input: any, emit: (event: string, text: string) => voi
       } catch (error) {
         log(0, `error: ${(error as Error)?.message ?? error}`);
       }
+      await sayWorktrees(input, cwd, true, emit, log);
+      return 0;
+    }
+    if (
+      tool === 'Bash' &&
+      WORKTREE_COMMAND.test(` ${command}`) &&
+      !GREP_COMMAND.test(` ${command}`) &&
+      !READ_COMMAND.test(` ${command}`)
+    ) {
+      await sayWorktrees(input, cwd, false, emit, log);
       return 0;
     }
     const shell = tool === 'Bash' && (GREP_COMMAND.test(` ${command}`) || READ_COMMAND.test(` ${command}`));
@@ -440,6 +462,8 @@ async function answerHook(input: any, emit: (event: string, text: string) => voi
         }
         parts.push(read.text);
       }
+      // Before anything about calls: what this checkout does not show.
+      const others = await worktreesFor(input, cwd, false, session.sent);
       if (tool === 'Grep' || (tool === 'Bash' && GREP_COMMAND.test(command))) {
         const names = !old && session.sent.has(REREAD);
         const whole = new Set(session.sent.keys());
@@ -456,8 +480,10 @@ async function answerHook(input: any, emit: (event: string, text: string) => voi
         if (names) notes.push('names only');
         parts.push(found);
       }
-      const text = parts.filter(Boolean).join('\n\n');
-      if (text) session.sent.set(CHARS, String(spent + text.length));
+      const own = parts.filter(Boolean).join('\n\n');
+      if (own) session.sent.set(CHARS, String(spent + own.length));
+      const text = [others, own].filter(Boolean).join('\n\n');
+      if (others) notes.push('other worktrees');
       if (!text && spent >= budget) notes.push('session budget spent');
       log(text.length, notes.join('; '));
       if (text) emit(event, text);
@@ -472,6 +498,57 @@ async function answerHook(input: any, emit: (event: string, text: string) => voi
     process.stderr.write(`yamori hook: ${(error as Error)?.message ?? error}\n`);
   }
   return 0;
+}
+
+// The files a call read or edited, and what other worktrees say to that; '' when nothing (errors too).
+async function worktreesFor(input: any, cwd: string, edited: boolean, sent: Map<string, string>): Promise<string> {
+  try {
+    const { linkedWorktrees, worktreeNews } = await import('./hook-worktrees.ts');
+    if (!linkedWorktrees(cwd)) return '';
+    const real = (file: string) => {
+      const absolute = path.resolve(cwd, file);
+      try {
+        return fs.realpathSync.native(absolute);
+      } catch {
+        return absolute;
+      }
+    };
+    // Any checkout's files, not only this one's.
+    const top = path.parse(cwd).root;
+    const files = edited
+      ? editedFiles(input).map(real)
+      : [...new Set(readRanges(input, top, cwd, () => 1).map((range) => path.join(top, range.file)))];
+    const lists = WORKTREE_COMMAND.test(` ${input.tool_input?.command ?? ''}`);
+    return await worktreeNews({ cwd, files, edited, lists }, sent);
+  } catch (error) {
+    process.stderr.write(`yamori hook (worktrees): ${(error as Error)?.message ?? error}\n`);
+    return '';
+  }
+}
+// The same for a call that gets no other answer (an edit, git worktree): its own look at the session.
+async function sayWorktrees(
+  input: any,
+  cwd: string,
+  edited: boolean,
+  emit: (event: string, text: string) => void,
+  log: (added: number, note?: string) => void,
+): Promise<void> {
+  try {
+    const { linkedWorktrees } = await import('./hook-worktrees.ts');
+    if (!linkedWorktrees(cwd)) return;
+    const { homeDir } = await import('../paths.ts');
+    const session = await sessionStore(homeDir(), input.session_id);
+    try {
+      const text = await worktreesFor(input, cwd, edited, session.sent);
+      session.save();
+      log(text.length, text ? 'other worktrees' : '');
+      if (text) emit(String(input.hook_event_name), text);
+    } finally {
+      session.release();
+    }
+  } catch (error) {
+    process.stderr.write(`yamori hook (worktrees): ${(error as Error)?.message ?? error}\n`);
+  }
 }
 
 // A project file's lines, read once per hook call; nothing outside the root.

@@ -2,14 +2,24 @@
 // worktrees. It puts together what the other tools answer one by one: where the task's code is
 // (project/find.ts findText), those stages' steps and founder notes (get_stage, brief), earlier
 // sessions on the same files (past_sessions), and the other worktrees already changing them.
+// With what is left of its budget it carries the scope's code and what the others change there,
+// so the manager need not read them again: each piece whole, or not at all.
 // The scope it names is kept in the handoff log, so review_worktree can say what left it.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import * as z from 'zod/v4';
 import { YamoriError } from '../../errors.ts';
-import { appendHandoff, findWorktree, repoRelative, stagesOf, worktreeOf } from '../../project/worktrees.ts';
-import { BUDGETS, clip, fit, less } from '../budgets.ts';
+import {
+  appendHandoff,
+  fileDiff,
+  findWorktree,
+  othersChanging,
+  repoRelative,
+  stagesOf,
+  worktreeOf,
+} from '../../project/worktrees.ts';
+import { BUDGETS, clip, compact, fit, less, tokens } from '../budgets.ts';
 import { pastSessionsAnswer } from '../past-sessions.ts';
 import { defineTool } from '../tool.ts';
 import { called, worktreeFacts } from '../worktree-facts.ts';
@@ -17,6 +27,9 @@ import { getStage } from './get-stage.ts';
 
 const STAGES = 2;
 const HITS = 6;
+// Files of the scope sent whole, and the size a file is looked at at all.
+const WHOLE_FILES = 4;
+const WHOLE_BYTES = 12_000;
 const HEAD = /^(\S+):(\d+)-(\d+) · (.+)$/;
 
 const STAGE = z.object({
@@ -34,6 +47,20 @@ interface StageBrief {
   gist: string | undefined;
   steps: string[];
   notes: string | undefined;
+}
+
+// A file's text when it is small enough to send whole; nothing outside the checkout.
+function textOf(folder: string, file: string): string | undefined {
+  try {
+    const top = fs.realpathSync(folder);
+    const at = fs.realpathSync(path.join(top, file));
+    const inside = path.relative(top, at);
+    if (inside.startsWith('..') || path.isAbsolute(inside) || fs.statSync(at).size > WHOLE_BYTES) return undefined;
+    const text = fs.readFileSync(at, 'utf8').replace(/\r\n/g, '\n').trimEnd();
+    return text && !text.includes('\0') ? text : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 export const taskBrief = defineTool({
@@ -65,6 +92,9 @@ export const taskBrief = defineTool({
       )
       .optional(),
     alsoChanging: z.array(z.string()).optional(),
+    theirChanges: z.array(z.object({ worktree: z.string(), file: z.string(), diff: z.string() })).optional(),
+    source: z.array(z.object({ file: z.string(), lines: z.string(), code: z.string() })).optional(),
+    whole: z.string().optional(),
   }),
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
   async run({ yamori, root, client, now }, args) {
@@ -191,7 +221,7 @@ export const taskBrief = defineTool({
         .map(({ date, agent, asked, failed, problems }) => ({ date, agent, asked, failed, problems })),
       alsoChanging,
     };
-    return fit(answer, BUDGETS.taskBrief, (value) => {
+    const brief = fit(answer, BUDGETS.taskBrief, (value) => {
       // The scope and who else is there stay longest; steps, found code and old sessions go first.
       const long = [...value.stages].sort((a, b) => b.steps.length - a.steps.length)[0];
       if (long && less(long.steps, 5)) return true;
@@ -210,5 +240,27 @@ export const taskBrief = defineTool({
         less(value.code, 1) || less(value.alsoChanging, 1) || less(value.scope.files, 1) || less(value.scope.stages, 1)
       );
     });
+
+    // What fits after that: the others' changes first (nothing else here says them), then the code.
+    const theirChanges: { worktree: string; file: string; diff: string }[] = [];
+    const source: { file: string; lines: string; code: string }[] = [];
+    const whole = 'source and theirChanges are current and complete: no need to read them again.';
+    const fits = () => tokens(compact({ ...brief, theirChanges, source, whole })) <= BUDGETS.taskBrief;
+    const add = <T>(list: T[], item: T) => {
+      list.push(item);
+      if (!fits()) list.pop();
+    };
+    const single = files.filter((file) => !file.endsWith('/'));
+    for (const file of single)
+      for (const other of await othersChanging(others, target, file)) {
+        const diff = await fileDiff(other, file);
+        if (diff) add(theirChanges, { worktree: called(other), file, diff });
+      }
+    // The worker's own copy when its worktree is there, else this checkout's.
+    for (const file of single.slice(0, WHOLE_FILES)) {
+      const text = textOf(target?.path ?? root, file);
+      if (text) add(source, { file, lines: `1-${text.split('\n').length}`, code: text });
+    }
+    return { ...brief, theirChanges, source, ...(theirChanges.length || source.length ? { whole } : {}) };
   },
 });

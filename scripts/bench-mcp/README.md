@@ -56,14 +56,15 @@ node scripts/bench-mcp/manager-worker.mjs --yes       # live: 5 tasks, 2 arms, 3
 ```
 
 `--limit n` takes the first n tasks, `--reps n` sets the runs of each, `--timeout s` ends an
-agent's turn (600). No live run has been made yet.
+agent's turn (600). No full live run has been made yet.
 
 - **Fixtures** (`manager-worker/fixtures/`): five small made-up projects, each with two other
   worktrees at work, hidden tests and a known solution. Three start from the task, two from
   finished work with something wrong in it.
 - **Arms:** `control` and `yamori`. Both get the Control prompt (`manager-worker/control.md`)
-  word for word; `yamori` also has the MCP server, for the manager and the worker, with a map,
-  notes and earlier sessions. What the notes say is in each project's `docs/decisions.md` too.
+  word for word; `yamori` also has what `yamori mcp install` sets up, the MCP server and the
+  hooks, for the manager and the worker, with a map, notes and earlier sessions. `--arms` also
+  takes `tools` (the server alone) and `hooks` (the hooks alone). What the notes say is in each project's `docs/decisions.md` too.
 - **Scores:** right at the end (hidden tests pass and nothing changed outside the scope), right
   after the first try, whether the review accepted or sent back rightly and named the right
   files, tokens and time for each agent, and whether Yamori was called at all.

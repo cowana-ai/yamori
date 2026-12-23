@@ -34,7 +34,7 @@ export interface Yamori {
 export interface ProjectApi {
   // Tree-sitter, no AI.
   scan(opts?: { signal?: AbortSignal }): Promise<{ files: number; changed: number }>;
-  // `also`: up to two more queries answered in the same bundle, duplicates removed.
+  // `also`: up to four more queries answered in the same bundle, duplicates removed.
   find(
     query: string,
     opts?: { limit?: number; code?: boolean; also?: string[] },
@@ -242,6 +242,8 @@ export interface Block {
 export interface Explanation {
   file: string;
   status: 'current' | 'outdated' | 'missing';
+  // On a missing one: how many of the project's files have pseudocode.
+  explained?: number;
   language?: string;
   tokens?: { pseudocode: number; source: number };
   blocks: Block[];

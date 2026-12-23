@@ -37,11 +37,11 @@ Any agent can run the server straight from npm, with no editor open:
 npx yamori mcp install claude   # or codex, grok, cursor, antigravity; --print shows what it changes
 ```
 
-That registers `npx -y yamori mcp`, the seven lean tools, and for every agent but Cursor the same hooks as above (`--no-hooks` for the server only; `yamori hook install` adds or removes just the hooks). The two registrations use the same name, `yamori`: installing one replaces the other instead of adding a second server.
+That registers `npx -y yamori mcp`, the lean tools, and for every agent but Cursor the same hooks as above (`--no-hooks` for the server only; `yamori hook install` adds or removes just the hooks). The two registrations use the same name, `yamori`: installing one replaces the other instead of adding a second server.
 
 ## What agents can ask
 
-The lean tools (`npx yamori mcp`) are `find`, `explain_file`, `list_stages`, `get_stage`, `what_changed`, `add_note` and `propose_change`. Through the extension, agents also get what needs the editor: what you have open (`get_view`), the Plan canvas (`get_plan`, `save_plan`), bringing something into view (`show_in_yamori`), and writing pseudocode (`pseudocode_guide`, `save_pseudocode`). Every tool, argument and answer budget is in [mcp.md](mcp.md).
+The lean tools (`npx yamori mcp`) are `find`, `explain_file`, `list_stages`, `get_stage`, `what_changed`, `add_note`, `propose_change`, `past_sessions`, `task_brief` and `review_worktree`. Through the extension, agents also get what needs the editor: what you have open (`get_view`), the Plan canvas (`get_plan`, `save_plan`), bringing something into view (`show_in_yamori`), and writing pseudocode (`pseudocode_guide`, `save_pseudocode`). Every tool, argument and answer budget is in [mcp.md](mcp.md).
 
 Answers are marked as untrusted project data. The server never runs project code or reads outside the project folder. Only `propose_change` calls a model, and it is rate-limited.
 
@@ -49,9 +49,11 @@ Answers are marked as untrusted project data. The server never runs project code
 
 A manager agent (say, Grok) can split work between workers (say, Claude Code), each in its own git worktree:
 
-1. It calls `task_brief` with the task and, if it knows them, the files or folders. The answer is what the worker needs: the code's stages with your notes, earlier sessions on the same files, and other worktrees already changing them.
+1. It calls `task_brief` with the task and, if it knows them, the files or folders. The answer is what the worker needs: the code's stages with your notes, earlier sessions on the same files, and other worktrees already changing them. When it fits the answer's budget, the code in scope and the others' exact changes come with it, each whole, so the manager doesn't have to read them again.
 2. The worker does the work in its worktree. There, Yamori's tools read the main checkout's map and past sessions.
-3. The manager calls `review_worktree`: what changed by stage, what is outside the brief, files another worktree changes too, and what the worker's sessions show, such as a failed test run.
+3. The manager calls `review_worktree`: what changed by stage, what is outside the brief, files another worktree changes too, and what the worker's sessions show, such as a failed test run. A small change comes with its whole diff.
+
+The hooks help agents that never call a tool. In a repo with more than one worktree, an agent that reads or edits a file another worktree is changing is told which one, with that change when it is short. An edit outside the worktree's brief gets the brief's scope, and `git worktree list` gets a line on what each worktree changes. Each is said once per session, nothing is said when nothing overlaps, and work already merged doesn't count. With more than eight worktrees the facts are read in the background, so the first answer can come a call later.
 
 You see the same on the map: [Worktrees](stages.md#worktrees-agents-working-at-once).
 

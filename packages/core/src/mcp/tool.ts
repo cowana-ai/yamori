@@ -37,6 +37,8 @@ export function parseArgs<I extends z.ZodType>(schema: I, args: unknown): z.infe
   if (result.success) return result.data;
   const issue = result.error.issues[0];
   const field = issue?.path.join('.') || 'arguments';
+  if (issue?.code === 'too_big' && issue.origin === 'array')
+    throw new YamoriError('too_large', `${field} takes at most ${issue.maximum}.`, 'Send fewer.');
   if (issue?.code === 'too_big') throw new YamoriError('too_large', `${field} is too long.`, 'Send less.');
   throw new YamoriError('not_found', `Check ${field}: ${issue?.message ?? 'invalid'}.`);
 }

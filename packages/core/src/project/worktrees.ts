@@ -365,6 +365,54 @@ export async function worktreeChanges(
   };
 }
 
+// A new file git does not track yet is read up to this size.
+const NEW_FILE_BYTES = 40_000;
+/** What a worktree changes in these files, as a diff against its merge base with one line around each
+ * change, without git's headers (each file's name is the caller's to say). */
+export async function fileDiff(
+  worktree: Pick<WorktreeState, 'path' | 'mergeBase' | 'files'>,
+  file: string,
+): Promise<string> {
+  const entry = worktree.files.find((item) => item.path === file);
+  if (!entry) return '';
+  const said = await git(worktree.path, [
+    'diff', '--no-color', '--no-ext-diff', '--no-textconv', '-U1', '-M', worktree.mergeBase ?? 'HEAD', '--',
+    ...(entry.from ? [entry.from] : []), file,
+  ]).catch(() => '');
+  const from = said.search(/^@@ /m);
+  if (from >= 0)
+    return said
+      .slice(from)
+      .replace(/^(@@ [^@]+ @@).*$/gm, '$1')
+      .trimEnd();
+  if (said || entry.status !== 'A') return '';
+  try {
+    const at = path.join(worktree.path, file);
+    if (fs.lstatSync(at).size > NEW_FILE_BYTES || !fs.lstatSync(at).isFile()) return '';
+    const text = fs.readFileSync(at, 'utf8');
+    return text.includes('\0') ? '' : text.trimEnd().split(/\r?\n/).map((row) => `+${row}`).join('\n');
+  } catch {
+    return '';
+  }
+}
+
+/** The worktrees at work that change this file and whose change `from` does not have already. */
+export async function othersChanging<T extends Worktree & WorktreeChanges & { active: boolean }>(
+  list: T[],
+  from: Worktree | undefined,
+  file: string,
+): Promise<T[]> {
+  const out: T[] = [];
+  for (const item of list) {
+    if (item.path === from?.path || !item.active) continue;
+    const entry = item.files.find((one) => one.path === file);
+    if (!entry) continue;
+    if (!entry.uncommitted && from && (await commonOf(from.path, item.head, from.head))?.mergeBase === item.head) continue;
+    out.push(item);
+  }
+  return out;
+}
+
 // --- the map's stages ----------------------------------------------------------------------------
 export interface StagePlace {
   part: string;

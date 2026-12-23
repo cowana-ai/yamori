@@ -2,20 +2,23 @@
 // functions new or changed against its base with their place on the map, what left the brief's
 // scope, the files other worktrees change too, and what its agent sessions show (what was asked,
 // commands that failed, tests, problems). The facts are project/worktree-review.ts's, from git,
-// the map and the logs on record, no model; whether to take the work is the manager's to say.
+// the map and the logs on record, no model; a small change comes with its whole diff. Whether to take the work is the manager's to say.
 import crypto from 'node:crypto';
 import * as z from 'zod/v4';
 import { AGENT_NAMES } from '../../agentwatch/detect/view.ts';
 import { YamoriError } from '../../errors.ts';
 import { reviewOf } from '../../project/worktree-review.ts';
-import { appendHandoff, baseName, findWorktree, worktreeOf } from '../../project/worktrees.ts';
+import { appendHandoff, baseName, fileDiff, findWorktree, worktreeOf } from '../../project/worktrees.ts';
 import { validRef } from '../../stages/branch.ts';
-import { BUDGETS, clip, fit, less } from '../budgets.ts';
+import { BUDGETS, clip, compact, fit, less, tokens } from '../budgets.ts';
 import { openStore } from '../past-sessions.ts';
 import { defineTool } from '../tool.ts';
 import { called, worktreeFacts } from '../worktree-facts.ts';
 
 const minute = (at: number) => new Date(at).toISOString().slice(0, 16).replace('T', ' ');
+
+// More changed files than this never fit whole.
+const DIFF_FILES = 12;
 
 const SESSION = z.object({
   agent: z.string(),
@@ -49,6 +52,8 @@ export const reviewWorktree = defineTool({
     overlaps: z.array(z.string()).optional(),
     sessions: z.array(SESSION).optional(),
     note: z.string().optional(),
+    diff: z.array(z.object({ file: z.string(), diff: z.string() })).optional(),
+    diffIs: z.string().optional(),
   }),
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
   async run({ yamori, root, client, now }, args) {
@@ -152,7 +157,7 @@ export const reviewWorktree = defineTool({
           .filter(Boolean)
           .join(' ') || undefined,
     };
-    return fit(answer, BUDGETS.reviewWorktree, (value) => {
+    const said = fit(answer, BUDGETS.reviewWorktree, (value) => {
       // Overlaps, drift and session signals stay longest; long lists of functions go first.
       if (less(value.changed, 12) || less(value.files, 6)) return true;
       if (value.recorded.length) return !!value.recorded.pop();
@@ -163,5 +168,17 @@ export const reviewWorktree = defineTool({
       if (session && (less(session.problems, 1) || less(session.failed, 1))) return true;
       return less(value.changed, 1) || less(value.outsideBrief, 1) || less(value.overlaps, 1) || less(value.stages, 1);
     });
+
+    // The whole diff when all of it fits; a part of one would have to be read again anyway.
+    if (args.base || !target.files.length || target.files.length > DIFF_FILES) return said;
+    const diff: { file: string; diff: string }[] = [];
+    const diffIs = 'The whole change against the base: no need to run git diff.';
+    for (const file of target.files) {
+      const text = await fileDiff(target, file.path);
+      if (!text && file.status !== 'D') return said;
+      diff.push({ file: file.path, diff: text });
+      if (tokens(compact({ ...said, diff, diffIs })) > BUDGETS.reviewWorktree) return said;
+    }
+    return { ...said, diff, diffIs };
   },
 });

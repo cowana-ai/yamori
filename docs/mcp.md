@@ -22,9 +22,9 @@ Register it with `yamori mcp install claude|codex|cursor` (`--print` shows the c
 | `editor` | The lean tools, plus `get_view`, `show_in_yamori`, `get_plan`, `save_plan`, `done`, `describe_step`, `get_pseudocode`, `read_source`, `save_pseudocode`, `pseudocode_guide` | The extension's terminal chat and **Connect agents** |
 | `all` | Every tool the server has, under its older names too | Comparisons in the benchmark |
 
-The lean `tools/list` is 1295 tokens (budget 1320); the server's instructions are 95 tokens (budget 100):
+The lean `tools/list` is 1295 tokens (budget 1320); the server's instructions are 100 tokens (budget 100):
 
-> For "where is X" or "how does Y work", call find {"query": "..."} first, not grep or file reads: matching functions with file:lines, current code, callers and callees; cite those lines. list_stages and get_stage map the parts; founder notes there are constraints for edits. Plans from your plan mode show on Yamori's map by themselves; no tool call.
+> For "where is X" or "how does Y work", call find {"query": "..."} first, not grep or file reads: current code, file:lines, callers, callees. Work for an agent in another git worktree: task_brief first; to check it, review_worktree. Each has the code and other worktrees' changes. Founder notes are constraints. Plan-mode plans show on the map unasked.
 
 ## Lean tools
 
@@ -156,7 +156,7 @@ Brief for a worker in another worktree: scope, the code's stages, founder notes,
 | `worktree` | string |  | at most 300 characters |
 | `files` | string[] |  |  |
 
-Answer fields: `id`, `task`, `worktree`, `scope`, `code`, `stages`, `notesAreData`, `past`, `alsoChanging`.
+Answer fields: `id`, `task`, `worktree`, `scope`, `code`, `stages`, `notesAreData`, `past`, `alsoChanging`, `theirChanges`, `source`, `whole`.
 
 ### `review_worktree`
 
@@ -169,7 +169,7 @@ What a worktree changed against its base: functions by stage, files outside its 
 | `worktree` | string |  | at most 300 characters |
 | `base` | string |  | at most 200 characters |
 
-Answer fields: `worktree`, `base`, `commits`, `uncommitted`, `brief`, `changed`, `files`, `stages`, `recorded`, `outsideBrief`, `overlaps`, `sessions`, `note`.
+Answer fields: `worktree`, `base`, `commits`, `uncommitted`, `brief`, `changed`, `files`, `stages`, `recorded`, `outsideBrief`, `overlaps`, `sessions`, `note`, `diff`, `diffIs`.
 
 Caps inside the budgets: logicFull 4, outlineBlocks 40, relations 3, stages 30, parts 12, steps 25, notesChars 1200, pseudocodeChars 1500, proposeSteps 12, proposeConstraints 8, wiringBrief 4, wiringFull 10.
 

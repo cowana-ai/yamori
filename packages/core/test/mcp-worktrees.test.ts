@@ -64,6 +64,14 @@ test('task_brief: where the task is on the map, its stage, earlier sessions, and
       [['Claude Code', 'Round the discount', ['npm test (exit 1)']]],
     );
     assert.deepEqual(brief.alsoChanging, ['shop-cheaper (feat/cheaper): src/price.ts']);
+    // The code in scope and the other worktree's change come with it, whole.
+    assert.equal(
+      brief.source.find((one: any) => one.file === 'src/price.ts').code,
+      fs.readFileSync(path.join(repo.students, 'src', 'price.ts'), 'utf8').trimEnd(),
+      'as the worker has it',
+    );
+    assert.equal(brief.theirChanges[0].worktree, 'shop-cheaper (feat/cheaper)');
+    assert.match(brief.theirChanges[0].diff, /^@@ .* @@\n[\s\S]*\+ {2}if \(months >= 12\) return amount \* 0\.8;/);
     const [logged] = readHandoffs(repo.students);
     assert.deepEqual(
       [logged?.kind, logged?.id, logged?.by, logged?.from, logged?.worktree, logged?.path],
@@ -125,6 +133,11 @@ test('review_worktree: functions by stage, drift from the brief, overlaps, and w
     ]);
     assert.deepEqual(review.outsideBrief, ['src/students.ts']);
     assert.deepEqual(review.overlaps, ['src/price.ts · also shop-cheaper (feat/cheaper)']);
+    assert.deepEqual(
+      review.diff.map((one: any) => one.file),
+      ['src/price.ts', 'src/students.ts'],
+    );
+    assert.match(review.diff[1].diff, /^\+export function isStudent/, 'a file git does not track yet, whole');
     const [session] = review.sessions;
     assert.equal(session.agent, 'Claude Code');
     assert.equal(session.tests, 'last run passed: npm test; edited after it');
@@ -197,6 +210,7 @@ test('both stay within 1,500 tokens on a big change, saying how much is left out
     const review = await ask(repo, repo.root, reviewWorktree, { worktree: 'students' });
     assert.match(review.changed[0], /withDiscount/, 'what is on the map comes first');
     assert.match(review.changed.at(-1), /^\+\d+ more$/);
+    assert.equal(review.diff, undefined, 'a diff that does not fit whole is left out');
     assert.match(review.overlaps.at(-1), /^\+\d+ more$/);
     assert.match(review.outsideBrief.at(-1), /^\+\d+ more$/);
     const brief = await ask(repo, repo.root, taskBrief, {

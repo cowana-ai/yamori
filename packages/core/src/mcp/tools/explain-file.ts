@@ -39,7 +39,13 @@ export const explainFile = defineTool({
       detail,
     });
     if (found.status === 'missing')
-      return { file: found.file, status: 'missing', hint: 'No Yamori pseudocode yet. Read the file directly.' };
+      return {
+        file: found.file,
+        status: 'missing',
+        hint: found.explained
+          ? 'No Yamori pseudocode yet. Read the file directly.'
+          : 'No file in this project has Yamori pseudocode yet. Read files directly.',
+      };
     const hint = found.status === 'outdated' ? OUTDATED : undefined;
     const head = {
       file: found.file,

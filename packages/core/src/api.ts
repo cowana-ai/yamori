@@ -384,7 +384,7 @@ export async function openYamori(options: OpenOptions): Promise<Yamori> {
       if (typeof query !== 'string' || !query.trim()) throw new YamoriError('not_found', 'Give a question or a name.');
       const queries = [query, ...(Array.isArray(also) ? also : [])]
         .filter((item) => typeof item === 'string' && item.trim())
-        .slice(0, 3);
+        .slice(0, 5);
       const index = await freshCodeIndex();
       if (index) {
         const lines = new Map<string, string[] | undefined>();
@@ -601,6 +601,7 @@ export async function openYamori(options: OpenOptions): Promise<Yamori> {
         return {
           file: rel,
           status: 'missing',
+          explained: Object.values(explanations()).filter((item: any) => item?.logic || item?.overview).length,
           ...(info?.language ? { language: info.language } : {}),
           blocks: [],
           more: 0,

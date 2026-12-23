@@ -32,9 +32,13 @@ const say = (one) => console.log(JSON.stringify(one));
 const config = manager
   ? fs.readFileSync(path.join(process.env.GROK_HOME, 'config.toml'), 'utf8')
   : args[args.indexOf('--mcp-config') + 1];
+const file = manager && path.join(process.env.GROK_HOME, 'hooks', 'yamori.json');
+const hooks = manager ? (fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '') : (args[args.indexOf('--settings') + 1] ?? '');
+const hooked = args.includes('--settings') || (manager && !!hooks);
+if (hooked) fs.appendFileSync(process.env.YAMORI_HOOK_LOG, JSON.stringify({ added: 40 }) + '\\n');
 const settings = path.join(process.env.HOME, '.claude', 'settings.json');
 const mode = manager ? JSON.parse(fs.readFileSync(settings, 'utf8')).permissions.defaultMode : undefined;
-fs.appendFileSync(process.env.STAND_IN_LOG, JSON.stringify({ manager, text, args, config, mode, home: process.env.HOME, cwd: process.cwd() }) + '\\n');
+fs.appendFileSync(process.env.STAND_IN_LOG, JSON.stringify({ manager, text, args, config, hooked, mode, home: process.env.HOME, cwd: process.cwd() }) + '\\n');
 say({ type: 'system', subtype: 'init', model: 'stand-in', mcp_servers: config.includes('yamori') ? [{ name: 'yamori' }] : [] });
 // As Grok does: a server's tool goes through its own use_tool.
 if (manager && config.includes('mcp_servers')) say({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'y', name: 'use_tool', input: { tool_name: 'yamori__task_brief', tool_input: {} } }] } });
@@ -123,6 +127,12 @@ test('a whole run with stand-ins: both arms are told the same, only one has Yamo
       rows.map((row: any) => row.yamoriCalls),
       [{}, { task_brief: 2 }],
     );
+    // As installed: the server and the hooks, for the manager and the worker.
+    assert.deepEqual(
+      calls.map((one) => one.hooked),
+      [false, false, false, true, true, true],
+    );
+    assert.deepEqual(rows[1].hooks, { calls: 3, answers: 3, characters: 120 });
     // Grok imports servers and hooks from the HOME it sees, and works only in its own folder.
     for (const one of calls.filter((call) => call.manager)) {
       assert.equal(one.home, path.join(at, 'home', 'empty'));

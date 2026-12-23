@@ -16,7 +16,8 @@ import { type Database, sqliteDriver } from '../stages/sqlite.ts';
 import { BUDGETS, compact, fit, less } from './budgets.ts';
 
 type Row = Record<string, any>;
-export const NO_SESSIONS = 'No past sessions indexed yet.';
+// Both empty answers say all there is, so an agent does not ask again in other words.
+export const NO_SESSIONS = 'No past sessions on record for this project; no other question will find one.';
 const NO_MATCH = 'No past session matches.';
 const MAX = 5;
 const NAMES: Record<string, string> = {
@@ -115,6 +116,10 @@ export function pastSessionsAnswer(root: string, args: PastArgs): string {
   if (!db) return NO_SESSIONS;
   try {
     if (!hasSessions(db)) return NO_SESSIONS;
+    const latest = db
+      .prepare('SELECT title, last_event_at FROM agent_sessions WHERE parent_id IS NULL ORDER BY last_event_at DESC')
+      .all() as Row[];
+    if (!latest.length) return NO_SESSIONS;
     const limit = Math.min(MAX, Math.max(1, args.limit ?? MAX));
     let ids: string[] = [];
     let steps: StepInfo[] = [];
@@ -131,7 +136,11 @@ export function pastSessionsAnswer(root: string, args: PastArgs): string {
       const found = searchSessions({ db }, args.query, { limit: 20 }).map((hit) => hit.sessionId);
       ids = args.step || args.file ? ids.filter((id) => found.includes(id)) : found;
     }
-    if (!ids.length) return NO_MATCH;
+    if (!ids.length)
+      return `${NO_MATCH} On record: ${latest.length}, the latest ${latest
+        .slice(0, 3)
+        .map((row) => `"${clip(String(row.title ?? ''), 60)}" (${day(Number(row.last_event_at))})`)
+        .join(', ')}.`;
     const symbolOf = new Map<string, string>();
     try {
       for (const row of db.prepare('SELECT workflow_id, stage_id, position, file, symbol FROM steps').all() as Row[])

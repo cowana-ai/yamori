@@ -1,14 +1,15 @@
 // Manager and worker benchmark: a manager agent (Grok) briefs a worker (Claude Code) in one of
 // several parallel git worktrees, reviews what came back, and sends it back at most once. Hidden
-// tests then say whether the work is right. Two arms, told exactly the same (the Control prompt,
-// manager-worker/control.md): `control` has no Yamori; `yamori` has its MCP server and nothing else.
+// tests then say whether the work is right. The arms are told exactly the same (the Control prompt,
+// manager-worker/control.md): `control` has no Yamori; `yamori` has what `yamori mcp install` sets up, its
+// MCP server and its hooks. `tools` (the server alone) and `hooks` (the hooks alone) say which of them did it.
 //
 //   node scripts/bench-mcp/manager-worker.mjs --dry-run    offline: no agent is started, nothing is spent
 //   node scripts/bench-mcp/manager-worker.mjs --yes        live: spends tokens on your Grok and Claude Code sign-ins
 //
 // --limit n      only the first n tasks        --reps n     runs of each task and arm (default 3; 1 in a dry run)
 // --timeout s    per agent turn (default 600)  --out dir    results folder (default results/<date>-manager-worker)
-// --arms a,b     control,yamori                --lock       write tasks.lock.json again, for a new version of the tasks
+// --arms a,b     control,yamori,tools,hooks (default the first two)   --lock       write tasks.lock.json again, for a new version of the tasks
 //
 // The tasks, fixtures, hidden tests and prompts are locked (tasks.lock.json): a run stops when any of them
 // differs, and every result names the lock it was made with.
@@ -51,6 +52,9 @@ const GROK = process.env.GROK_BIN || 'grok';
 const CLAUDE = process.env.CLAUDE_BIN || 'claude';
 const GROK_MODEL = arg('grok-model');
 const CLAUDE_MODEL = arg('claude-model', 'sonnet');
+const ALL_ARMS = ['control', 'yamori', 'tools', 'hooks'];
+const hasTools = (arm) => arm === 'yamori' || arm === 'tools';
+const hasHooks = (arm) => arm === 'yamori' || arm === 'hooks';
 const TEST_FILE = /(^|\/)tests?\/|\.test\.[cm]?js$/;
 
 const core = (file) => import(pathToFileURL(path.join(ROOT, 'packages', 'core', 'src', file)).href);
@@ -117,7 +121,7 @@ const git = (cwd, ...args) =>
 const copy = (from, to) => fs.existsSync(from) && fs.cpSync(from, to, { recursive: true });
 
 // The repo with its worktrees, in a new temp folder. The map, earlier sessions and the brief on record are
-// Yamori's, so only the yamori arm has them; what the notes say is in docs/decisions.md for both.
+// Yamori's, so the control arm does not have them; what the notes say is in docs/decisions.md for both.
 async function build(task, arm) {
   const from = path.join(DATA, 'fixtures', task.id);
   const fixture = json(from, 'fixture.json');
@@ -146,7 +150,7 @@ async function build(task, arm) {
     // Yamori's own home, so your notes, settings and caches are neither read nor written.
     home: path.join(base, 'yamori-home'),
   };
-  if (arm === 'yamori') await addMap(run);
+  if (arm !== 'control') await addMap(run);
   return run;
 }
 
@@ -262,25 +266,28 @@ const YAMORI_TOOLS = ['find', 'list_stages', 'get_stage', 'explain_file', 'what_
 function managerCall(run, text) {
   const allow = [
     'Read', 'Grep', 'Glob', ...READS.map((command) => `Bash(${command}*)`),
-    ...READS.map((command) => `Bash(${command.replace('git ', 'git -C * ')}*)`), 'Bash(ls*)', 'Bash(echo*)', 'Bash(find *)', ...(run.arm === 'yamori' ? YAMORI_TOOLS.map((tool) => `MCPTool(yamori__${tool})`) : []),
+    ...READS.map((command) => `Bash(${command.replace('git ', 'git -C * ')}*)`), 'Bash(ls*)', 'Bash(echo*)', 'Bash(find *)', ...(hasTools(run.arm) ? YAMORI_TOOLS.map((tool) => `MCPTool(yamori__${tool})`) : []),
   ];
   const args = [
     '--output-format', 'streaming-messages-json', '--no-memory', '--no-subagents', '--no-plan', '--disable-web-search',
+    // The fixture's folder, in this home only: hooks run in a trusted folder. The same in every arm.
+    '--trust',
     ...allow.flatMap((rule) => ['--allow', rule]), ...['Edit', 'Write', 'Bash(find *-exec*)', 'Bash(find *-ok*)', 'Bash(find *-delete*)', 'Bash(find *-fprint*)'].flatMap((rule) => ['--deny', rule]),
     ...(GROK_MODEL ? ['--model', GROK_MODEL] : []), '-p', text,
   ];
-  return { command: GROK, args, cwd: run.root, env: { GROK_HOME: path.join(HOME, 'grok'), HOME: path.join(HOME, 'empty'), USERPROFILE: path.join(HOME, 'empty') } };
+  return { command: GROK, args, cwd: run.root, env: { GROK_HOME: path.join(HOME, 'grok'), HOME: path.join(HOME, 'empty'), USERPROFILE: path.join(HOME, 'empty'), ...hookEnv(run) } };
 }
 // Claude Code edits its own worktree and runs its tests, with none of your settings, hooks or other servers.
 function workerCall(run, text) {
-  const mcp = { mcpServers: run.arm === 'yamori' ? { yamori: { type: 'stdio', ...serverOf(run) } } : {} };
+  const mcp = { mcpServers: hasTools(run.arm) ? { yamori: { type: 'stdio', ...serverOf(run) } } : {} };
   const tools = ['Read', 'Grep', 'Glob', 'Edit', 'Write', 'Bash(npm test:*)', 'Bash(node --test:*)', 'Bash(ls:*)', ...READS.map((command) => `Bash(${command}:*)`)];
   const args = [
     '-p', text, '--output-format', 'stream-json', '--verbose', '--model', CLAUDE_MODEL, '--no-session-persistence', '--setting-sources', 'project',
     '--strict-mcp-config', '--mcp-config', JSON.stringify(mcp),
-    '--allowedTools', [...tools, ...(run.arm === 'yamori' ? YAMORI_TOOLS.map((tool) => `mcp__yamori__${tool}`) : [])].join(','),
+    ...(hasHooks(run.arm) ? ['--settings', JSON.stringify(withHooks({}, 'claude', ['grep', 'read', 'edit'], hookCommand()))] : []),
+    '--allowedTools', [...tools, ...(hasTools(run.arm) ? YAMORI_TOOLS.map((tool) => `mcp__yamori__${tool}`) : [])].join(','),
   ];
-  return { command: CLAUDE, args, cwd: run.path, env: {} };
+  return { command: CLAUDE, args, cwd: run.path, env: hookEnv(run) };
 }
 // Grok has no flag for MCP servers: the benchmark home's config says which there are, so runs go one at a time.
 function writeGrokConfig(run) {
@@ -295,10 +302,25 @@ function writeGrokConfig(run) {
     + '[compat.codex]\nhooks = false\nskills = false\n';
   fs.writeFileSync(
     path.join(folder, 'config.toml'),
-    own + (run.arm === 'yamori'
+    own + (hasTools(run.arm)
       ? `[mcp_servers.yamori]\ncommand = ${text(command)}\nargs = [${args.map(text).join(', ')}]\nenv = { YAMORI_HOME = ${text(env.YAMORI_HOME)} }\n`
       : ''),
   );
+  const hooks = path.join(folder, 'hooks', 'yamori.json');
+  fs.rmSync(hooks, { force: true });
+  if (!hasHooks(run.arm)) return;
+  fs.mkdirSync(path.dirname(hooks), { recursive: true });
+  fs.writeFileSync(hooks, `${JSON.stringify(withHooks({}, 'grok', ['grep', 'read', 'edit'], hookCommand()), null, 1)}\n`);
+}
+// The hooks as `yamori hook install` writes them, run by the server's build; each logs what it added.
+// Loaded below, once a run is really asked for.
+let withHooks;
+const hookCommand = () => `${JSON.stringify(process.execPath)} ${JSON.stringify(SERVER)} hook`;
+const hookEnv = (run) => (hasHooks(run.arm) ? { YAMORI_HOME: run.home, YAMORI_HOOK_LOG: path.join(run.base, 'hooks.jsonl') } : {});
+function hooksOf(run) {
+  const file = path.join(run.base, 'hooks.jsonl');
+  const calls = fs.existsSync(file) ? read(file).trim().split('\n').map((line) => JSON.parse(line)) : [];
+  return { calls: calls.length, answers: calls.filter((one) => one.added).length, characters: calls.reduce((sum, one) => sum + (one.added || 0), 0) };
 }
 
 function turn({ command, args, cwd, env }, file) {
@@ -390,7 +412,7 @@ async function runLive(job, lock) {
     turns.push({ who, ...said });
     if (said.error) throw new Error(`${who}: ${said.error}`);
     // What the agent watch would have read from the worker's log.
-    if (who === 'worker' && arm === 'yamori') {
+    if (who === 'worker' && arm !== 'control') {
       const [{ AgentStore }, { dbPath }] = await Promise.all([core('agentwatch/store.ts'), core('stages/db.ts')]);
       const store = new AgentStore(run.root, dbPath(run.root));
       const inside = (file) => (path.isAbsolute(file) ? path.relative(run.path, file) : file).split(path.sep).join('/');
@@ -432,7 +454,11 @@ async function runLive(job, lock) {
   for (const one of turns) for (const [tool, times] of Object.entries(one.yamori)) row.yamoriCalls[tool] = (row.yamoriCalls[tool] ?? 0) + times;
   // An arm that did not have what it is named for is not that arm.
   const seen = turns.some((one) => one.servers?.includes('yamori') || Object.keys(one.yamori).length);
-  if (!row.error && (arm === 'yamori' ? !seen : seen)) row.error = arm === 'yamori' ? 'Yamori’s server was not there' : 'Yamori’s server was there';
+  if (!row.error && hasTools(arm) !== seen) row.error = seen ? 'Yamori’s server was there' : 'Yamori’s server was not there';
+  if (hasHooks(arm)) {
+    row.hooks = hooksOf(run);
+    if (!row.error && !row.hooks.calls) row.error = 'Yamori’s hooks never ran';
+  }
   if (row.error) row.right = false;
   fs.writeFileSync(path.join(OUT, 'raw', `${name}.json`), JSON.stringify(row, null, 1));
   done(run);
@@ -521,6 +547,9 @@ function report(rows, lock) {
     line('Manager tokens, median', (one) => median(one.rows.map(total('manager')))),
     line('Worker tokens, median', (one) => median(one.rows.map(total('worker')))),
     line('Seconds, median', (one) => median(one.rows.map((row) => row.manager.seconds + row.worker.seconds))),
+    line('Manager tool calls, median', (one) => median(one.rows.map((row) => row.manager.tools))),
+    line('Cost in $, both agents, median', (one) => { const costs = one.rows.map((row) => row.manager.cost + row.worker.cost).sort((a, b) => a - b); return costs.length ? costs[costs.length >> 1].toFixed(3) : '-'; }),
+    line('Characters the hooks added, median', (one) => (hasHooks(one.arm) ? median(one.rows.map((row) => row.hooks?.characters ?? 0)) : '-')),
     line('Runs that called Yamori', (one) => share(one.rows, (row) => Object.keys(row.yamoriCalls).length)),
     line('Runs that ended in an error', (one) => share(one.all, (row) => row.error)), '',
   ].join('\n');
@@ -528,8 +557,9 @@ function report(rows, lock) {
 
 const lock = checkLock();
 const tasks = json(DATA, 'tasks.json').tasks.slice(0, LIMIT);
-if (ARMS.some((arm) => arm !== 'control' && arm !== 'yamori')) { console.error('--arms takes control, yamori or both.'); process.exit(2); }
+if (ARMS.some((arm) => !ALL_ARMS.includes(arm))) { console.error(`--arms takes ${ALL_ARMS.join(', ')}.`); process.exit(2); }
 if (DRY) {
+  ({ withHooks } = await core('mcp/hooks-config.ts'));
   let ok = true;
   for (const task of tasks) ok = (await checkOffline(task, REPS * ARMS.length)) && ok;
   console.log(`${ok ? 'Everything checks out' : 'Something is off'}: ${tasks.length} tasks, version ${lock.version}, lock ${lock.digest}. No agent was started.`);
@@ -543,11 +573,12 @@ if (!has('yes')) {
   console.error(`This starts Grok and Claude Code for ${jobs.length} runs (3 to 4 turns each) on your own sign-ins and spends tokens. Add --yes to start, or --dry-run to check everything without them.`);
   process.exit(2);
 }
-if (ARMS.includes('yamori') && !fs.existsSync(SERVER)) { console.error(`No server at ${SERVER}. Run: npm run build --workspace yamori`); process.exit(2); }
+if (ARMS.some((arm) => arm !== 'control') && !fs.existsSync(SERVER)) { console.error(`No server at ${SERVER}. Run: npm run build --workspace yamori`); process.exit(2); }
 if (!process.env.GROK_BIN && !process.env.XAI_API_KEY && !fs.existsSync(path.join(HOME, 'grok', 'auth.json'))) {
   console.error(`Grok runs from the benchmark's own home, away from your ~/.grok. Sign in there once: GROK_HOME=${path.join(HOME, 'grok')} grok login`);
   process.exit(2);
 }
+({ withHooks } = await core('mcp/hooks-config.ts'));
 fs.mkdirSync(path.join(OUT, 'raw'), { recursive: true });
 const rows = [];
 for (const job of jobs) {
