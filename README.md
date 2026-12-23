@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>See how your project works, and what your agents did to it.</strong><br>
-  A plain-language map of your code for you, and the same map for Claude Code, Codex and Cursor.
+  A plain-language map of your code for you, and the same map for your coding agents.
 </p>
 
 <p align="center">
@@ -63,8 +63,8 @@ Looking at a saved map or explanation never calls a model.
   its source. Each step is checked against the source, and a name the code
   doesn't have is flagged. **Run with a test** steps through a function's inputs,
   output and executed lines. [Reading guide](docs/reading.md)
-- **A map that stays true with no model.** Every save and commit marks what
-  went stale and when, at once, and **Yamori asks** puts a commit's change in how
+- **A map that stays true with no model.** Every save and commit reaches the
+  map at once, and **Yamori asks** puts a commit's change in how
   the program behaves in a few plain sentences.
   [Yamori asks and trust marks](docs/yamori-asks.md)
 - **Steer changes, and hear what changed.** Say what should change: **Steer**
@@ -94,32 +94,27 @@ The hooks sit next to your own and never replace them. Claude Code gets one
 `PostToolUse` hook (Grep, Read, Bash) in `~/.claude/settings.json`; Codex gets
 one (Bash) in `~/.codex/hooks.json` and asks you to trust it once in `/hooks`.
 Your `CLAUDE.md` and `AGENTS.md` are never edited. Agents can also ask the map
-directly through seven MCP tools (`find`, `explain_file`, `list_stages`,
-`get_stage`, `what_changed`, `add_note`, `propose_change`).
+directly through eight MCP tools (`find`, `explain_file`, `list_stages`,
+`get_stage`, `what_changed`, `add_note`, `propose_change`, `past_sessions`).
 [Agent guide](docs/agents.md) · [MCP tools](docs/mcp.md)
 
-## What's new since 0.28
+## What's new
 
-- **Hooks come with connecting.** **Connect Claude Code, Codex, Grok, Cursor & Antigravity** and
-  `yamori mcp install` add the search and read hooks above. `--no-hooks` or the
-  `yamori.agentHooks` setting registers the server only.
-- **A code index for agents.** `find` searches every function in the project from
-  a full-text index kept current by file size and time, and the MCP server starts
-  in about a third of the time and memory.
-- **The browser map works while you look at it.** Saves and agents' plans wait
-  while nobody does, and for 5 minutes after; opening the map again catches up
-  on what your agents changed meanwhile. While an agent works, its Yamori
-  session keeps the browser map ready: `yamori open` shows it.
-- **Plan reviews.** What a plan decided on its own, as described above, in VS
-  Code and in the browser map.
-- **The map stays true with no extra AI.** Steps follow their functions to new
-  lines and files, deleted files leave, and new code joins the map.
-- **A gecko to each file your agents read.** Watch reads land on the map as they
-  happen.
-- **Update notices.** The CLI says when a newer version is out; the extension
-  names what's new after it updates.
-- **Lighter and steadier.** Resting geckos draw 10 times a second instead of 60,
-  and agent sessions on Windows no longer stop loading.
+- **Agents working in parallel.** Each git worktree is a stream on the timeline.
+  Pick one to see the project as it will be with that work, a thread of what its
+  agent was asked and did, and whether it still merges with the others.
+  [Worktrees](docs/stages.md#worktrees-agents-working-at-once)
+- **Every AI call, explained.** Search the map for an AI call or a machine-learning
+  model to see what it is told, the files its prompt comes from, what it gives
+  back, and the steps around it.
+- **Past agent sessions.** Search finds them by what was asked, said or changed,
+  and a part lists the sessions that worked on it.
+- **Grok and Antigravity.** Yamori reads their sessions and plans, connects to
+  them, and can use either as its own AI, next to Claude Code, Codex and Cursor.
+- **Your agents at a glance.** A chip for each agent in the map's bottom bar, and
+  an Agents page in Settings to connect them.
+- **Nothing to approve, no model to download.** The map follows each save within
+  half a second. The change review and the on-device model are gone.
 
 [Changelog](CHANGELOG.md)
 

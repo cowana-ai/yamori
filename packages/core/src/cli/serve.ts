@@ -13,7 +13,7 @@ export interface ServeOptions {
   editor?: string;
   // Open the map in the browser once it is ready (or the one already served).
   open?: boolean;
-  // false (--no-agents): leave this folder's Claude Code and Codex logs unread.
+  // false (--no-agents): leave the agents' logs for this folder unread.
   agents?: boolean;
 }
 

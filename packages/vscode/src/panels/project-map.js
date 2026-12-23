@@ -985,7 +985,7 @@ module.exports = function projectMapPanel({ engine, vscode, setting, cliPathFor,
     async function planCopy(entry, only) {
       const plan = currentPlan(entry); if (!plan?.steps.length) return;
       await api.env.clipboard.writeText(planner.promptFromPlan(plan, { only: Number.isInteger(only) && only >= 1 && only <= plan.steps.length ? only : undefined }));
-      api.window.showInformationMessage?.('Yamori: the plan is copied as a prompt for Claude Code or Codex.');
+      api.window.showInformationMessage?.('Yamori: the plan is copied as a prompt for your agent.');
     }
     async function planExport(entry) {
       const plan = currentPlan(entry); if (!plan?.steps.length) return;
@@ -1274,7 +1274,7 @@ module.exports = function projectMapPanel({ engine, vscode, setting, cliPathFor,
       connectAgent: agent => connectAgents(context, api, { only: [agent], confirm: false }).then(lines => lines || []),
       async connection(tier) {
         const provider = context.globalState.get('provider');
-        if (!PROVIDERS[provider]) throw new Error('Set up Claude Code, Codex or Cursor first (Yamori: Set Up AI).');
+        if (!PROVIDERS[provider]) throw new Error('Set up an AI first (Yamori: Set Up AI).');
         const main = connectionOptions(context.globalState, provider, api);
         return tier === 'main' ? main : { ...main, ...(await quickModel(provider, main.cliPath, api) || {}) };
       },

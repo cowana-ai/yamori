@@ -40,7 +40,7 @@ const EXAMPLES: Record<string, [string, string?][]> = {
     ['yamori find "how is the learning rate scheduled"'],
     ['yamori find get_lr --brief', 'locations only, no code'],
   ],
-  changes: [['yamori changes --all', 'every change, reviewed or not']],
+  changes: [['yamori changes --all', 'every change on record']],
   open: [['yamori open', "this project's map"], ['yamori open ~/code/app']],
   serve: [
     ['yamori serve', 'this project'],

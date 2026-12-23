@@ -270,7 +270,7 @@ Choose **Request a change** on the step or on an individual check. **Save for ag
 
 ## Chat, plan and change things in the terminal
 
-Opening Yamori's project panel starts one agent session for the project in the VS Code terminal by itself, in the background (`yamori.chatAutoStart`); it uses no AI until you write to it. **Chat** (top of the Your System tab), **Show chat** (in Your System and in Plan), or **Yamori: Chat with Your Agent in the Terminal** brings it up: Claude Code or Codex, whichever Yamori uses. It stays open while you work; with Claude Code the same conversation resumes after VS Code restarts. You can enlarge a diagram and chat beside it.
+Opening Yamori's project panel starts one agent session for the project in the VS Code terminal by itself, in the background (`yamori.chatAutoStart`); it uses no AI until you write to it. **Chat** (top of the Your System tab), **Show chat** (in Your System and in Plan), or **Yamori: Chat with Your Agent in the Terminal** brings it up: the agent Yamori uses. It stays open while you work; with Claude Code the same conversation resumes after VS Code restarts. You can enlarge a diagram and chat beside it.
 
 The session is connected to Yamori and knows what you are looking at: the file, line and selected text in the editor, the file open in Read, the Yamori tab, and the part, step or file you selected in Your System (MCP `get_view`). So "why does this retry?" works without naming the file. It reads the map and your notes (`list_stages`, `get_stage`), writes plans onto Yamori's **Plan** canvas (`save_plan`), and can bring a part, step, file or plan into view in Yamori (`show_in_yamori`). **Ask in terminal…** on a step or file opens the session with that step or file already on the prompt.
 
@@ -362,7 +362,7 @@ Before any of that, Yamori fixes what it can by itself, each time the map opens 
 
 **Opening the map again reads what it kept.** What the map works out from each file's text (its code facts, file reads and writes, decisions, calls and flows) is kept on disk by the text's hash, in the map's folder for the project (outside the project). A map opened again, or a branch switched back, reads those instead of parsing the files. They're kept in a folder for the version of the code that wrote them, so a newer Yamori never reads an older one's. Files no text has used in two weeks, and older versions' folders, are removed. **A first read uses several cores**: the browser map and `yamori` parse many files at once on up to four threads (the VS Code extension parses on its own thread). **Every code file up to 10,000** is read, so a large codebase's wiring, AI calls and logic are complete; docs and data files fill what's left of 500 files, as before. On a project of about 500 code files, opening the map again takes about 0.5 s to rebuild its wiring instead of about 1.9 s.
 
-With `yamori hook install` (or **Connect agents**), Claude Code's and Codex's edits reach the map as they happen, through the same steps, even with VS Code closed. A background worker does it, so the agent waits for nothing and gets no extra tokens.
+With `yamori hook install` (or **Connect agents**), your agents' edits reach the map as they happen (every agent but Cursor), through the same steps, even with VS Code closed. A background worker does it, so the agent waits for nothing and gets no extra tokens.
 
 **Compare a branch** lists what the branch changed that is not on the map. Docs, tests and config are never on the map, so they are counted in one line instead of being listed.
 

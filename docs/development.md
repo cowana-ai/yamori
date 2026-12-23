@@ -99,11 +99,11 @@ off. The demo GIF stays in git and out of the VSIX. Open VSX shows
 package.json          Private workspace root ("workspaces": ["packages/*"])
 packages/core/        Yamori's engine (yamori on npm; ESM TypeScript)
   src/paths.ts        ~/.yamori (or $YAMORI_HOME) and core's assets; the only import.meta.url
-  src/engine/         engine.cjs (Claude Code, Codex and Cursor runs), cards, schemas, validators
+  src/engine/         engine.cjs (runs of the five AI CLIs), cards, schemas, validators
   src/project/        graph.cjs (tree-sitter scan), find, plan, agent sessions
   src/storage/        cache.cjs (the pseudocode cache) and its one-time migration
   src/stages/         the stage map: SQLite store, generation, review, vault, steer, controller
-  src/provider/       Claude Code, Codex and Cursor behind one interface, and their precedence
+  src/provider/       The five AI CLIs behind one interface, and their precedence
   src/host/           what a host provides (settings, trust, watcher, logger, ui); the Node host
   src/config/         ~/.yamori/config.json and per-project user config (~/.yamori/projects)
   src/shared/         constants, tokens, text helpers (lineDiff, stepSearch)

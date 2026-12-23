@@ -95,7 +95,7 @@ export function configSet(key: string, raw: string | undefined, io: Io): void {
 }
 
 function hintFor(key: string): string | undefined {
-  if (key === 'provider') return 'Use claude, codex or cursor.';
+  if (key === 'provider') return 'Use claude, codex, cursor, grok or antigravity.';
   if (key === 'effort') return 'Use low, medium or high (Claude also takes xhigh and max).';
   if (key === 'providerPaths' || key === 'obsidianVault') return 'Give an absolute path.';
   if (key === 'sendSource') return 'Use fallback or never.';

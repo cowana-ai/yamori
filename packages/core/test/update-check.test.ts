@@ -24,6 +24,8 @@ test('newer: only a higher released version', () => {
 
 test('the command that updates this copy: npm, Homebrew, the binary; none for a source checkout or npx', () => {
   assert.equal(updateCommand('/usr/local/lib/node_modules/yamori/dist/bin.js', undefined), 'npm i -g yamori@latest');
+  // npm's global folder under Homebrew's Node.
+  assert.equal(updateCommand('/opt/homebrew/lib/node_modules/yamori/dist/bin.js', undefined), 'npm i -g yamori@latest');
   assert.equal(updateCommand(undefined, '/opt/homebrew/Cellar/yamori/0.2.0/bin/yamori'), 'brew upgrade yamori');
   assert.match(
     updateCommand(undefined, '/Users/dev/bin/yamori') ?? '',
