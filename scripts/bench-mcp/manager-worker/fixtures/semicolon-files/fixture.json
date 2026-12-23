@@ -1,0 +1,74 @@
+{
+  "about": "A helper two features share: changing it for one breaks the other, which no visible test covers.",
+  "worktrees": [
+    {
+      "name": "semicolons",
+      "branch": "feat/semicolons"
+    },
+    {
+      "name": "quotes",
+      "branch": "fix/quotes",
+      "commit": "Quoted values may hold commas"
+    }
+  ],
+  "map": [
+    {
+      "id": "contacts",
+      "name": "Import contacts",
+      "summary": "Reads a contact file",
+      "entry": [
+        "src/contacts.js",
+        "readContacts"
+      ],
+      "stages": [
+        {
+          "id": "read-contacts",
+          "name": "Read the contacts",
+          "gist": "Turns a file into contacts by column name",
+          "steps": [
+            [
+              "src/contacts.js",
+              "readContacts",
+              "Reads the columns, then each contact"
+            ],
+            [
+              "src/csv.js",
+              "valuesOf",
+              "Splits one line into values"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "ledger",
+      "name": "Read the ledger",
+      "summary": "Reads payments",
+      "entry": [
+        "src/ledger.js",
+        "readLedger"
+      ],
+      "stages": [
+        {
+          "id": "read-ledger",
+          "name": "Read the payments",
+          "gist": "Turns lines into payments",
+          "note": "Ledger notes may hold semicolons. They are part of the note.",
+          "steps": [
+            [
+              "src/ledger.js",
+              "readLedger",
+              "Reads date, amount and note"
+            ],
+            [
+              "src/csv.js",
+              "valuesOf",
+              "Splits one line into values"
+            ]
+          ]
+        }
+      ]
+    }
+  ],
+  "sessions": []
+}

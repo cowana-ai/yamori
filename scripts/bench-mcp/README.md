@@ -44,6 +44,35 @@ their own; each script's header lists its flags.
 `meta.json`, `premap.json` and `RESULTS.md`. Transcripts stay in `raw/`, which is not
 committed because they quote the projects' code.
 
+## A manager and workers in worktrees
+
+`manager-worker.mjs` measures the two worktree tools, `task_brief` and `review_worktree`: Grok
+briefs Claude Code in one of several parallel worktrees, reviews the result and sends it back
+at most once.
+
+```sh
+node scripts/bench-mcp/manager-worker.mjs --dry-run   # offline: checks everything, starts no agent
+node scripts/bench-mcp/manager-worker.mjs --yes       # live: 5 tasks, 2 arms, 3 runs of each
+```
+
+`--limit n` takes the first n tasks, `--reps n` sets the runs of each, `--timeout s` ends an
+agent's turn (600). No live run has been made yet.
+
+- **Fixtures** (`manager-worker/fixtures/`): five small made-up projects, each with two other
+  worktrees at work, hidden tests and a known solution. Three start from the task, two from
+  finished work with something wrong in it.
+- **Arms:** `control` and `yamori`. Both get the Control prompt (`manager-worker/control.md`)
+  word for word; `yamori` also has the MCP server, for the manager and the worker, with a map,
+  notes and earlier sessions. What the notes say is in each project's `docs/decisions.md` too.
+- **Scores:** right at the end (hidden tests pass and nothing changed outside the scope), right
+  after the first try, whether the review accepted or sent back rightly and named the right
+  files, tokens and time for each agent, and whether Yamori was called at all.
+- **Locked:** `tasks.lock.json` holds a hash of every task, fixture, hidden test and prompt. A
+  run stops when one differs, so results stay comparable; a new version starts with a new
+  `version` in `tasks.json` and `--lock`.
+- **Your own setup stays out:** Grok runs from the benchmark's home (sign in there once; the
+  script prints the command), and Claude Code without your settings, hooks or other servers.
+
 ## Without an agent
 
 - `perf.mjs`: start-up, memory, `find` latency (cold, warm, after an edit) and answer size of

@@ -1,0 +1,68 @@
+{
+  "about": "A price rule another worktree is changing too, and a decision (discounts never stack) the task does not mention.",
+  "worktrees": [
+    {
+      "name": "students",
+      "branch": "feat/students"
+    },
+    {
+      "name": "two-years",
+      "branch": "feat/two-years",
+      "commit": "Two years are 20% off"
+    }
+  ],
+  "map": [
+    {
+      "id": "checkout",
+      "name": "Checkout",
+      "summary": "Charges an order and mails the receipt",
+      "entry": [
+        "src/checkout.js",
+        "checkout"
+      ],
+      "stages": [
+        {
+          "id": "price",
+          "name": "Work out the price",
+          "gist": "Turns a plan and months into an amount",
+          "note": "Discounts never stack. A customer who qualifies for two gets the larger one.",
+          "steps": [
+            [
+              "src/price.js",
+              "priceOf",
+              "Works out what some months of a plan cost"
+            ],
+            [
+              "src/price.js",
+              "withDiscount",
+              "Takes 10% off a year"
+            ],
+            [
+              "src/plans.js",
+              "loadPlan",
+              "Finds the plan’s monthly price"
+            ]
+          ]
+        },
+        {
+          "id": "charge",
+          "name": "Charge and mail",
+          "gist": "Charges the amount and writes the receipt",
+          "steps": [
+            [
+              "src/checkout.js",
+              "checkout",
+              "Charges the order"
+            ],
+            [
+              "src/receipt.js",
+              "receipt",
+              "Writes the receipt"
+            ]
+          ]
+        }
+      ]
+    }
+  ],
+  "sessions": []
+}

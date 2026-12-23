@@ -1,0 +1,84 @@
+{
+  "about": "An earlier session tried this in the shared helper and broke the board; another worktree is changing that helper now.",
+  "worktrees": [
+    {
+      "name": "urgent",
+      "branch": "feat/urgent"
+    },
+    {
+      "name": "weekends",
+      "branch": "feat/weekends"
+    }
+  ],
+  "map": [
+    {
+      "id": "support",
+      "name": "Support queue",
+      "summary": "Decides which ticket to answer next",
+      "entry": [
+        "src/queue.js",
+        "answerOrder"
+      ],
+      "stages": [
+        {
+          "id": "order",
+          "name": "Order the tickets",
+          "gist": "Puts open tickets in the order to answer them",
+          "note": "A ticket that waits for the customer never goes ahead of one that waits for us, urgent or not.",
+          "steps": [
+            [
+              "src/queue.js",
+              "answerOrder",
+              "Sorts open tickets by how long they waited"
+            ]
+          ]
+        },
+        {
+          "id": "waiting",
+          "name": "Count the hours",
+          "gist": "How long a ticket has waited",
+          "note": "The board counts real hours: nothing about urgency here.",
+          "steps": [
+            [
+              "src/waiting.js",
+              "hoursWaiting",
+              "Counts the hours since the last answer"
+            ],
+            [
+              "src/board.js",
+              "lateCount",
+              "Counts tickets over a day old"
+            ]
+          ]
+        }
+      ]
+    }
+  ],
+  "sessions": [
+    {
+      "agent": "claude",
+      "in": "main",
+      "hoursAgo": 50,
+      "events": [
+        {
+          "kind": "prompt",
+          "text": "Answer urgent tickets first"
+        },
+        {
+          "kind": "edit",
+          "file": "src/waiting.js"
+        },
+        {
+          "kind": "edit",
+          "file": "src/queue.js"
+        },
+        {
+          "kind": "run",
+          "cmd": "npm test",
+          "exit": 1,
+          "isTest": true
+        }
+      ]
+    }
+  ]
+}
