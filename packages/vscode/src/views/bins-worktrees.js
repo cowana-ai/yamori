@@ -52,8 +52,17 @@ function createBinsWorktrees({ agentView, announce, dockBranch, goPath, h, icon,
     return new Date(ms).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
   };
   const agentIcon = agent => (agent && agentView.icon ? agentView.icon(agent) : undefined);
+  // The agent a worktree is shown by: the one open in Orca now, else the one of its latest session.
+  const agentOf = item => inOrca(item)?.agent || item?.sessions?.[0]?.agent;
   // Who works there and what it is doing, from its latest session.
+  // In Orca, the agent open there now says more than a log: working first, then waiting.
+  const inOrca = item => { const agents = item?.orca?.agents || []; return agents.find(agent => agent.state === 'working') || agents.find(agent => agent.state === 'waiting') || agents[0]; };
   const agentWords = item => {
+    const live = inOrca(item);
+    if (live) {
+      const state = live.state === 'working' ? 'working' : live.state === 'waiting' ? 'waiting for an answer' : live.state + (live.since ? ' ' + minutes(live.since) : '');
+      return (NAMES[live.agent] || live.agent) + ' · ' + state + ' · in Orca' + (item.orca.agents.length > 1 ? ' · +' + (item.orca.agents.length - 1) + ' more' : '');
+    }
     const session = item?.sessions?.[0];
     if (!session) return 'No agent session on record';
     const state = session.state === 'working' ? 'working' : session.state === 'waiting' ? 'waiting for an answer' : 'done ' + minutes(item.lastAt);
@@ -123,7 +132,7 @@ function createBinsWorktrees({ agentView, announce, dockBranch, goPath, h, icon,
       row(ALL, undefined, 'All of them together', 'Everything they change, and where they meet'),
       ...all().map(item => {
         const both = (st.list.overlaps || []).filter(one => one.worktrees.includes(item.name)).length;
-        return row(item.name, agentIcon(item.sessions?.[0]?.agent), item.main ? item.name + ' (main checkout)' : item.name,
+        return row(item.name, agentIcon(agentOf(item)), item.main ? item.name + ' (main checkout)' : item.name,
           [agentWords(item), plural(item.changed, 'file') + ' changed'].join(' · '), both ? both + ' overlap' : undefined);
       }),
       quiet > 0 ? h('p', { class: 'bn-wt-quiet' }, plural(quiet, 'other worktree') + ' with no work this week') : undefined,
@@ -225,7 +234,7 @@ function createBinsWorktrees({ agentView, announce, dockBranch, goPath, h, icon,
   // --- one worktree: the map as it will be, and its card -----------------------------------------
   function open(name) {
     if (name === ALL ? !on() : !all().some(item => item.name === name)) return;
-    if (st.sel !== name) { st.review = undefined; st.plan = undefined; st.planKey = ''; st.more.clear(); }
+    if (st.sel !== name) { st.review = undefined; st.plan = undefined; st.planKey = ''; st.orca = undefined; st.more.clear(); }
     st.sel = name;
     if (name === ALL) for (const item of all()) askChanges(item.name);
     else { askReview(); askChanges(name); }
@@ -330,7 +339,7 @@ function createBinsWorktrees({ agentView, announce, dockBranch, goPath, h, icon,
     const git = [item?.branch || 'detached', item?.base ? 'left ' + item.base : undefined, item ? plural(item.commits, 'commit') : undefined, item?.uncommitted ? plural(item.uncommitted, 'file') + ' not committed' : undefined];
     const head = h('div', { class: 'bn-asset-head' },
       h('div', { class: 'bn-asset-title' }, h('span', { class: 'bn-kicker' }, 'As it will be with'), h('h3', { id: 'bn-wt-heading', tabindex: '-1' }, st.sel),
-        h('p', { class: 'bn-wt-agent' }, agentIcon(item?.sessions?.[0]?.agent), h('span', {}, agentWords(item))),
+        h('p', { class: 'bn-wt-agent' }, agentIcon(agentOf(item)), h('span', {}, agentWords(item))),
         h('p', { class: 'bn-wt-sub' }, git.filter(Boolean).join(' · '))),
       h('div', { class: 'bn-actions' }, h('button', { type: 'button', class: 'bn-btn sm bn-close', data: { bins: 'worktreeClose' }, 'aria-label': 'Back to the project as it is now', title: 'Back to now (Esc)' }, '×')));
     if (review?.error) { panel.replaceChildren(head, h('p', { class: 'bn-muted', role: 'status' }, review.error)); return; }
@@ -415,7 +424,10 @@ function createBinsWorktrees({ agentView, announce, dockBranch, goPath, h, icon,
       landWords(mine?.lands) ? fact('Merging', h('span', { class: mine.lands.clean ? '' : 'hit' }, landWords(mine.lands))) : undefined,
       facts.brief ? fact('Its brief', facts.drift.length ? some('drift', facts.drift, one => h('li', {}, 'Outside it: ' + one.file, one.places[0] ? [' · ', placeLink(one.places[0])] : undefined)) : 'Every change is inside it.') : undefined,
       ...(session?.problems || []).filter(problem => !(tests?.exit && problem.includes(tests.cmd))).slice(0, 4).map(problem => fact('Its log', h('span', { class: 'bad' }, problem)))),
-    session ? h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'sessionOpen', id: session.id, agent: session.agent, title: session.asked }, title: 'What it did, step by step' }, 'Open its session') : undefined);
+    h('div', { class: 'bn-wt-go' },
+      mine?.orca ? h('button', { type: 'button', class: 'bn-btn sm primary', data: { bins: 'worktreeOrca', name: st.sel }, disabled: !!st.orca?.asking, title: 'Bring this worktree and its agent to the front in Orca' }, 'Open in Orca') : undefined,
+      session ? h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'sessionOpen', id: session.id, agent: session.agent, title: session.asked }, title: 'What it did, step by step' }, 'Open its session') : undefined),
+    st.orca?.notice ? h('p', { class: 'bn-muted', role: 'status' }, st.orca.notice) : undefined);
   }
 
   // Whether its work still goes into the branch it left, as git says.
@@ -431,7 +443,7 @@ function createBinsWorktrees({ agentView, announce, dockBranch, goPath, h, icon,
     const work = section('The work', h('ul', { class: 'bn-wt-list' }, list.map(item => {
       const steps = item.plan?.steps || [];
       return h('li', {}, h('button', { type: 'button', class: 'bn-wt-row', data: { bins: 'worktreeOpen', name: item.name }, title: 'Show the map as it will be with ' + item.name },
-        h('span', { class: 'bn-wt-row-mark', 'aria-hidden': 'true' }, agentIcon(item.sessions?.[0]?.agent)),
+        h('span', { class: 'bn-wt-row-mark', 'aria-hidden': 'true' }, agentIcon(agentOf(item))),
         h('span', { class: 'bn-wt-row-text' }, h('span', { class: 'bn-wt-row-name' }, item.name), h('span', { class: 'bn-wt-row-sub' }, agentWords(item))),
         steps.length ? h('span', { class: 'bn-wt-row-over plain' }, steps.filter(step => step.status === 'done').length + ' of ' + (steps.length + (item.plan.more || 0)) + ' done') : undefined));
     })));
@@ -473,6 +485,7 @@ function createBinsWorktrees({ agentView, announce, dockBranch, goPath, h, icon,
     if (what === 'worktreeOpen' && name) { if (name === st.sel && target.classList?.contains?.('bn-tl-wtlabel')) close(); else open(name); return true; }
     if (what === 'worktreeClose') { close(); return true; }
     if (what === 'worktreeMore') { st.more.add(target.dataset.id); draw(); return true; }
+    if (what === 'worktreeOrca' && name) { st.orca = { asking: nextSeq() }; send('map/worktreeOrca', { req: st.orca.asking, name }); draw(); return true; }
     if (what === 'worktreePlace') { void goPath(['job:' + target.dataset.part, 'stage:' + target.dataset.stage]); return true; }
     return false;
   }
@@ -482,6 +495,7 @@ function createBinsWorktrees({ agentView, announce, dockBranch, goPath, h, icon,
     else if (kind === 'worktreeChanges') takeChanges(message);
     else if (kind === 'worktreeWords') takeWords(message);
     else if (kind === 'worktreePlan') takePlan(message);
+    else if (kind === 'worktreeOrca') { if (message.req === st.orca?.asking) { st.orca = { notice: message.notice }; draw(); announce(message.notice); } }
     else return false;
     return true;
   }
@@ -537,7 +551,8 @@ const BINS_WORKTREES_STYLE = `
 .st-bins .bn-wt-asked-by { font-size: 11.5px; color: var(--bn-muted); }
 .st-bins .bn-wt-sec { display: grid; gap: 8px; padding: 12px 0; border-top: 1px solid var(--bn-hair); }
 .st-bins .bn-wt-sec h4 { margin: 0; font-size: 11.5px; font-weight: 600; color: var(--bn-muted); }
-.st-bins .bn-wt-sec > .bn-btn { justify-self: start; }
+.st-bins .bn-wt-go { display: flex; flex-wrap: wrap; gap: 8px; }
+.st-bins .bn-wt-go:empty { display: none; }
 .st-bins :is(.bn-wt-list, .bn-wt-changes) { list-style: none; margin: 0; padding: 0; display: grid; font-size: 12.5px; }
 .st-bins .bn-wt-list { gap: 4px; }
 .st-bins .bn-wt-change { display: grid; gap: 3px; padding: 10px 0; border-top: 1px solid var(--bn-hair); min-width: 0; }

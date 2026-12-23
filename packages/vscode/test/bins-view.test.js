@@ -3978,6 +3978,32 @@ test('worktrees: all of them together, whether git can merge them, and the step 
   } finally { ctx.done(); }
 });
 
+test('worktrees: what Orca says of the agent open there now, and one button that asks Orca to show it', async () => {
+  const list = twoWorktrees();
+  list.worktrees[1] = { ...list.worktrees[1], sessions: [{ id: 'c1', agent: 'claude', state: 'done' }], orca: { name: 'students', agents: [{ agent: 'codex', state: 'done', since: Date.now() - 3_600_000, live: true }, { agent: 'claude', state: 'waiting', since: Date.now() - 120_000, asked: 'Student price', live: true }] } };
+  const ctx = await worktreeMap(list);
+  try {
+    press(ctx, 'worktreeMenu');
+    assert.match(text(ctx.root.querySelector('.bn-wt-menu')), /studentsClaude Code · waiting for an answer · in Orca · \+1 more · 2 files changed/, 'the one that is waiting, not the one that is done');
+    press(ctx, 'worktreeOnly', node => node.dataset.name === 'students');
+    const panel = ctx.root.querySelector('.bn-wt-panel');
+    ctx.view.receive({ ...reviewed(), req: lastPost(ctx, 'map/worktreeReview').req });
+    assert.match(text(panel), /studentsClaude Code · waiting for an answer · in Orca/);
+    assert.match(text(panel), /Open in OrcaOpen its session$/);
+    assert.ok(!ctx.posts.some(post => post.type === 'map/worktreeOrca'), 'nothing is asked of Orca by itself');
+    press(ctx, 'worktreeOrca');
+    const asked = lastPost(ctx, 'map/worktreeOrca');
+    assert.equal(asked.name, 'students');
+    assert.equal(panel.querySelectorAll('button').find(node => text(node) === 'Open in Orca').disabled, true, 'while Orca is asked');
+    ctx.view.receive({ type: 'map/worktreeOrca', req: asked.req, name: 'students', ok: true, notice: 'Opened students in Orca.' });
+    assert.match(text(panel), /Open in OrcaOpen its sessionOpened students in Orca\.$/);
+    // A worktree Orca does not manage has no such button.
+    press(ctx, 'worktreeOpen', node => node.dataset.name === 'cheaper');
+    ctx.view.receive({ ...reviewed({ name: 'cheaper', sessions: [], brief: undefined, drift: [], overlaps: [] }), req: lastPost(ctx, 'map/worktreeReview').req });
+    assert.doesNotMatch(text(panel), /Orca/);
+  } finally { ctx.done(); }
+});
+
 test('worktrees: search finds a worktree and opens it; with no map of the project, the changed functions are listed', async () => {
   const ctx = await worktreeMap();
   try {

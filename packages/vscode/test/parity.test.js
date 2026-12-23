@@ -148,6 +148,8 @@ const REQUESTS = [
   { message: { type: 'map/worktreeChanges', req: 110, name: 'students' }, answers: ['map/worktreeChanges'] },
   { message: { type: 'map/worktreeWords', req: 111, name: 'students' }, answers: ['map/worktreeWords'] },
   { message: { type: 'map/worktreeChanges', req: 112, name: 'nobody' }, answers: ['map/worktreeChanges'] },
+  // Open in Orca, with no Orca there to ask.
+  { message: { type: 'map/worktreeOrca', req: 114, name: 'students' }, answers: ['map/worktreeOrca'] },
   // The plan its agent wrote, handed over by the page: no CLI here to list its steps.
   { message: { type: 'map/worktreePlan', req: 113, name: 'students', text: '# Student price\n1. Change src/price.ts' }, answers: ['map/worktreePlan'] },
 ];
@@ -199,6 +201,8 @@ test('VS Code and the browser map answer the same requests with the same message
     YAMORI_CLAUDE_PATH: path.join(nowhere, 'claude'),
     YAMORI_CODEX_PATH: path.join(nowhere, 'codex'),
     YAMORI_CURSOR_PATH: path.join(nowhere, 'cursor-agent'),
+    // No Orca to ask either, whatever runs on this machine.
+    YAMORI_ORCA_PATH: path.join(nowhere, 'orca'),
   };
   Object.assign(process.env, env);
   // The local agent off in both (VS Code's setting below; the browser map reads Yamori's config).

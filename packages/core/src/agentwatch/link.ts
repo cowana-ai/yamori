@@ -16,6 +16,7 @@ import { AgentRules } from '../rules/files.ts';
 import { rulesRequest } from '../rules/requests.ts';
 import { Timeline, timelineRequest } from '../timeline/index.ts';
 import type { TimelinePost } from '../timeline/requests.ts';
+import { createOrca, type Orca } from './orca.ts';
 import { commitSession, hasSessions, pastSession } from './past.ts';
 import { hasCursorLogs } from './paths.ts';
 import { type Accepted, agentScreen } from './screen.ts';
@@ -48,7 +49,8 @@ export type SessionPost =
   | 'commitSession'
   | 'agentSessions'
   | 'worktrees'
-  | 'worktreeReview';
+  | 'worktreeReview'
+  | 'worktreeOrca';
 const SESSION_TYPES = [
   'map/sessions',
   'map/sessionIndex',
@@ -57,7 +59,7 @@ const SESSION_TYPES = [
   'map/agentSessions',
 ];
 // The repo's worktrees on the map (worktree-view.ts): the list, one's review, words sent back.
-const WORKTREE_TYPES = ['map/worktrees', 'map/worktreeReview'];
+const WORKTREE_TYPES = ['map/worktrees', 'map/worktreeReview', 'map/worktreeOrca'];
 const NO_RECORD = 'No record of this session on this computer.';
 
 type Watch = Pick<AgentWatch, 'sessions' | 'events' | 'sentences'> &
@@ -115,6 +117,8 @@ export interface LinkHost {
   terminal?(cwd: string, command: string, name: string): void;
   // The agent session the host can type into while it runs (Yamori's own terminal).
   live?: { id(entry: any): string | undefined; type(entry: any, text: string): Promise<boolean> };
+  // Orca's live agent states for the worktrees (orca.ts); by default its command on this computer.
+  orca?: Orca;
   // The agent's CLI: a path, { path }, or undefined when it is not installed.
   cli?(agent: string): Promise<string | { path?: string } | undefined>;
   log?(message: string): void;
@@ -167,6 +171,7 @@ export function agentLink(host: LinkHost) {
     now,
     sessions: () => watch?.sessions() ?? [],
     database: () => watch?.database?.(),
+    orca: host.orca ?? createOrca(),
   });
   let timer: ReturnType<typeof setTimeout> | undefined,
     swept = false,

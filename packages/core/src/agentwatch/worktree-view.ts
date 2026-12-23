@@ -4,6 +4,7 @@
 // project/worktrees.ts and worktree-review.ts; nothing here asks a model or writes anything. What
 // it changes in how the program behaves is the map's own request (stages/worktree-changes.ts).
 import crypto from 'node:crypto';
+import fs from 'node:fs';
 import type { StepMap } from '../history/evidence.ts';
 import { type MergeFacts, mergeFacts } from '../project/worktree-merge.ts';
 import { reviewOf, type StepRow } from '../project/worktree-review.ts';
@@ -21,6 +22,7 @@ import {
 import type { Database } from '../stages/sqlite.ts';
 import { AGENT_NAMES } from './detect/view.ts';
 import type { SessionPost } from './link.ts';
+import type { Orca, OrcaWorktree } from './orca.ts';
 import { sessionPlan } from './session-plan.ts';
 
 // A worktree nobody works in is looked at again after this long.
@@ -38,6 +40,8 @@ export interface WorktreeViewHost {
   now(): number;
   sessions(): (SessionRow & { logPath?: string })[];
   database(): Database | undefined;
+  // Orca, when its worktrees' live agent states are read (orca.ts).
+  orca?: Orca;
 }
 export interface WorktreeCall {
   map?: StepMap;
@@ -137,7 +141,14 @@ export function worktreeView(host: WorktreeViewHost) {
     }
     return undefined;
   }
-  function listed(report: WorktreeReport, stages: Map<string, StagePlace[]>) {
+  const realOf = (folder: string) => {
+    try {
+      return fs.realpathSync.native(folder);
+    } catch {
+      return folder;
+    }
+  };
+  function listed(report: WorktreeReport, stages: Map<string, StagePlace[]>, inOrca?: Map<string, OrcaWorktree>) {
     const active = report.worktrees.filter((item) => item.active);
     const facts = merged.get(report);
     const lands = new Map(
@@ -167,6 +178,10 @@ export function worktreeView(host: WorktreeViewHost) {
           : {}),
         drift: item.drift.slice(0, FILES),
         ...(planOf(item) ? { plan: planOf(item) } : {}),
+        // What Orca says of the agents open there now, when it manages this worktree.
+        ...(inOrca?.get(realOf(item.path))
+          ? { orca: { name: inOrca.get(realOf(item.path))?.name, agents: inOrca.get(realOf(item.path))?.agents } }
+          : {}),
         // Whether its work still merges into the branch it left, when git could say.
         ...(lands.get(item.name) ? { lands: lands.get(item.name) } : {}),
         // Stages it changes that its brief did not name: "outside brief" on the map.
@@ -206,7 +221,11 @@ export function worktreeView(host: WorktreeViewHost) {
     const req = Number(value.req) || 0;
     const { steps, stages } = stepsOf(call.map);
     if (value.type === 'map/worktrees') {
-      const answer = listed(await reportNow(call.map), stages);
+      const report = await reportNow(call.map);
+      // Orca is asked only when there is more than one worktree at work to say something of.
+      const several = report.worktrees.filter((item) => item.active).length > 1;
+      const inOrca = several ? await host.orca?.worktrees().catch(() => undefined) : undefined;
+      const answer = listed(report, stages, inOrca);
       // The page sends back the tag it drew: unchanged, it is told only that.
       const tag = crypto
         .createHash('sha1')
@@ -215,6 +234,17 @@ export function worktreeView(host: WorktreeViewHost) {
         .slice(0, 12);
       call.post('worktrees', value.tag === tag ? { req, tag, same: true } : { req, tag, ...answer });
       return;
+    }
+    // Open in Orca (your click): Orca brings that worktree to the front. Nothing else is asked of it.
+    if (value.type === 'map/worktreeOrca') {
+      const name = String(value.name ?? '');
+      const say = (ok: boolean, notice: string) => call.post('worktreeOrca', { req, name, ok, notice });
+      const target = (last?.report ?? (await reportNow(call.map))).worktrees.find((item) => item.name === name);
+      if (!target) return say(false, 'This worktree is gone.');
+      if (!host.orca) return say(false, 'Orca is not read here.');
+      if (!host.trusted()) return say(false, 'Trust this workspace to open a worktree in Orca.');
+      const done = await host.orca.open(target.path).catch(() => ({ ok: false, notice: 'Orca could not open it.' }));
+      return say(done.ok, done.notice);
     }
     if (value.type === 'map/worktreeReview') {
       const name = String(value.name ?? '');
