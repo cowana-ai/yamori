@@ -20,6 +20,7 @@ import {
 import type { Database } from '../stages/sqlite.ts';
 import { AGENT_NAMES } from './detect/view.ts';
 import type { SessionPost } from './link.ts';
+import { sessionPlan } from './session-plan.ts';
 
 // A worktree nobody works in is looked at again after this long.
 const QUIET_MS = 5 * 60_000;
@@ -27,6 +28,8 @@ const QUIET_MS = 5 * 60_000;
 const HANDOFFS = 200;
 const FILES = 200;
 const SESSIONS = 200;
+// Steps of an agent's own task list sent to the page.
+const PLAN_STEPS = 30;
 
 export interface WorktreeViewHost {
   root: string;
@@ -107,6 +110,24 @@ export function worktreeView(host: WorktreeViewHost) {
     label: map ? `${map.partName(part)} › ${map.stageName(part, stage)}` : `${part} › ${stage}`,
   });
 
+  // The task list of the agent that works there, by its own account (session-plan.ts): from the
+  // newest of its sessions that keeps one. `whole`: with the plan it wrote in its plan mode.
+  function planOf(target: WorktreeState, whole = false) {
+    const logs = new Map(host.sessions().map((one) => [one.id, one.logPath]));
+    for (const session of target.sessions.slice(0, 3)) {
+      const plan = sessionPlan(session.agent, logs.get(session.id));
+      if (!plan) continue;
+      return {
+        session: session.id,
+        agent: session.agent,
+        at: plan.at,
+        steps: plan.steps.slice(0, PLAN_STEPS),
+        ...(plan.steps.length > PLAN_STEPS ? { more: plan.steps.length - PLAN_STEPS } : {}),
+        ...(plan.text ? (whole ? { text: plan.text } : { written: true }) : {}),
+      };
+    }
+    return undefined;
+  }
   function listed(report: WorktreeReport, stages: Map<string, StagePlace[]>) {
     const active = report.worktrees.filter((item) => item.active);
     const named = (event: { path?: string; worktree?: string }) =>
@@ -132,6 +153,7 @@ export function worktreeView(host: WorktreeViewHost) {
           ? { brief: { id: item.brief.id, at: item.brief.at, task: item.brief.task, by: item.brief.by } }
           : {}),
         drift: item.drift.slice(0, FILES),
+        ...(planOf(item) ? { plan: planOf(item) } : {}),
         // Stages it changes that its brief did not name: "outside brief" on the map.
         outside: [
           ...new Set(
@@ -220,6 +242,7 @@ export function worktreeView(host: WorktreeViewHost) {
             .map((item) => ({ name: item, ...(branchOf.get(item) ? { branch: branchOf.get(item) } : {}) })),
         })),
         sessions: review.sessions.map((one) => ({ ...one, agentName: agentName(one.agent) })),
+        ...(planOf(target, true) ? { plan: planOf(target, true) } : {}),
       });
     }
   }

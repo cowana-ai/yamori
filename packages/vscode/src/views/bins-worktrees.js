@@ -28,8 +28,9 @@ function createBinsWorktrees({ agentView, announce, dockBranch, goPath, h, icon,
   const REFRESH_MS = 15_000;
   const NAMES = { claude: 'Claude Code', codex: 'Codex', grok: 'Grok', antigravity: 'Antigravity', cursor: 'Cursor' };
   // list: what core said (undefined until it did); sel: the one the map shows; review: its facts;
-  // facts: what it changes, step by step; words: what each did and does; writes: where the words are.
-  const st = { list: undefined, tag: undefined, req: 0, at: 0, timer: undefined, sel: undefined, review: undefined, reviewReq: 0, facts: undefined, factsReq: 0, words: undefined, wordsReq: 0, writes: 'done', more: new Set() };
+  // facts: what it changes, step by step; words: what each did and does; writes: where the words are;
+  // plan: the files the plan it wrote says it will change, placed on the map.
+  const st = { list: undefined, tag: undefined, req: 0, at: 0, timer: undefined, sel: undefined, review: undefined, reviewReq: 0, facts: undefined, factsReq: 0, words: undefined, wordsReq: 0, writes: 'done', plan: undefined, planReq: 0, planKey: '', more: new Set() };
 
   const all = () => st.list?.worktrees || [];
   // One worktree is just the project: nothing is shown for it.
@@ -150,7 +151,7 @@ function createBinsWorktrees({ agentView, announce, dockBranch, goPath, h, icon,
     if (!isBox(item)) return '';
     const rows = rowsOf(item);
     const touched = rows ? rows.length > 0 : !!marks;
-    if (!touched) return 'br-dim';
+    if (!touched) return plannedIn(item).length ? 'bn-wt-planned' : 'br-dim';
     return 'br-mark ' + (rows?.length && rows.every(row => row.added) ? 'br-new' : 'br-changed') + over;
   }
   function badges(item) {
@@ -158,12 +159,15 @@ function createBinsWorktrees({ agentView, announce, dockBranch, goPath, h, icon,
     const open = (name, cls, words, title) => h('button', { type: 'button', class: 'bn-badge bn-wt-badge ' + cls, data: { bins: 'worktreeOpen', name }, title }, words);
     if (st.sel) {
       const rows = rowsOf(item);
-      if (!rows?.length && !marks) return [];
+      const later = plannedIn(item).length;
+      const soon = later ? h('span', { class: 'bn-badge bn-wt-badge plan', title: 'Its plan says it will change this. It has not yet.' }, item.kind === 'step' ? 'planned' : later + ' planned') : undefined;
+      if (!rows?.length && !marks) return soon ? [soon] : [];
       const others = (marks?.overlap || []).filter(name => name !== st.sel);
       const fresh = (rows || []).filter(row => row.added).length, edited = (rows || []).length - fresh;
       const count = item.kind === 'step' ? (fresh && !edited ? 'New' : 'Changes') : [edited ? plural(edited, 'step') + (edited === 1 ? ' changes' : ' change') : '', fresh ? fresh + ' new' : ''].filter(Boolean).join(' · ');
       return [
         rows?.length ? h('span', { class: 'bn-badge bn-wt-badge now', title: 'With ' + st.sel + '’s work' }, count) : undefined,
+        soon,
         others.length ? open(others[0], 'over', 'Also in ' + (others.length > 1 ? others.length + ' others' : others[0]), others.join(' and ') + ' also change ' + marks.files.join(', ') + ' · show it') : undefined,
         marks?.outside.length ? h('span', { class: 'bn-badge bn-wt-badge out', title: 'Its brief did not name this' }, 'outside brief') : undefined,
       ].filter(Boolean);
@@ -185,14 +189,14 @@ function createBinsWorktrees({ agentView, announce, dockBranch, goPath, h, icon,
   }
   const words = item => {
     const marks = marksOf(item);
-    if (st.sel) { const rows = rowsOf(item); return rows?.length ? plural(rows.length, 'change') + ' with ' + st.sel : marks ? 'changed in ' + st.sel : ''; }
+    if (st.sel) { const rows = rowsOf(item); return rows?.length ? plural(rows.length, 'change') + ' with ' + st.sel : marks ? 'changed in ' + st.sel : plannedIn(item).length ? 'planned in ' + st.sel + ', not started' : ''; }
     return !marks ? '' : [marks.overlap.length ? 'changed in ' + marks.overlap.length + ' worktrees at once: ' + marks.overlap.join(', ') : 'changed in ' + marks.names.join(', '), marks.outside.length ? 'outside the brief' : ''].filter(Boolean).join(', ');
   };
   const legend = () => (!on() ? [] : st.sel ? [h('span', { class: 'bn-wt-key' }, h('i', { class: 'wt' }), 'Changes with ' + st.sel), h('span', { class: 'bn-wt-key' }, h('i', { class: 'over' }), 'Another worktree changes it too')]
     : [h('span', { class: 'bn-wt-key' }, h('i', { class: 'wt' }), 'Changed in a worktree'), h('span', { class: 'bn-wt-key' }, h('i', { class: 'over' }), 'Overlap')]);
   const footer = sessions => [on() ? plural(all().length, 'worktree') : undefined, sessions ? plural(sessions, 'past session') : undefined].filter(Boolean).join(' · ');
   // The timeline's streams: where each left the line, which session runs where, what was handed over.
-  const river = () => (on() ? { worktrees: all().map(({ name, branch, base, main, sessions, stages, forkedAt }) => ({ name, branch, base, main, sessions, stages, forkedAt })), handoffs: st.list.handoffs || [], only: st.sel } : undefined);
+  const river = () => (on() ? { worktrees: all().map(({ name, branch, base, main, sessions, stages, forkedAt, plan }) => ({ name, branch, base, main, sessions, stages, forkedAt, plan })), handoffs: st.list.handoffs || [], only: st.sel } : undefined);
   function search(q) {
     const parts = String(q || '').toLowerCase().split(/\s+/).filter(Boolean);
     if (!parts.length || !on()) return [];
@@ -203,7 +207,7 @@ function createBinsWorktrees({ agentView, announce, dockBranch, goPath, h, icon,
   // --- one worktree: the map as it will be, and its card -----------------------------------------
   function open(name) {
     if (!all().some(item => item.name === name)) return;
-    if (st.sel !== name) { st.review = undefined; st.facts = undefined; st.words = undefined; st.writes = 'done'; st.more.clear(); }
+    if (st.sel !== name) { st.review = undefined; st.facts = undefined; st.words = undefined; st.writes = 'done'; st.plan = undefined; st.planKey = ''; st.more.clear(); }
     st.sel = name;
     askReview();
     askChanges();
@@ -228,8 +232,25 @@ function createBinsWorktrees({ agentView, announce, dockBranch, goPath, h, icon,
   function takeReview(message) {
     if (message.req !== st.reviewReq || message.name !== st.sel) return;
     st.review = message;
+    // The plan it wrote: which files it names and where they are on the map, asked once per plan.
+    const text = message.plan?.text, key = text ? st.sel + ':' + text.length + ':' + text.slice(0, 60) : '';
+    if (key && key !== st.planKey) { st.planKey = key; st.planReq = nextSeq(); send('map/worktreePlan', { req: st.planReq, name: st.sel, text }); }
     draw();
   }
+  function takePlan(message) {
+    if (message.req !== st.planReq || message.name !== st.sel) return;
+    st.plan = message;
+    draw();
+    onChange();
+  }
+  // What its plan names and it has not touched yet.
+  const planSteps = () => (st.plan?.name === st.sel && st.plan.status === 'read' ? st.plan.steps : []);
+  function planned() {
+    const changed = new Set(all().find(one => one.name === st.sel)?.files || []), rows = read();
+    // A function the plan names counts as started once that function changed; a file, once the file did.
+    return planSteps().filter(step => (step.symbol && rows ? !rows.some(row => sameStep(row, step)) : !changed.has(step.file)));
+  }
+  const plannedIn = item => (isBox(item) ? planned().filter(step => (item.kind === 'step' ? step.file === item.file && (!step.symbol || sameStep(step, item)) : step.part === item.part && (item.kind === 'job' || step.stage === item.stage))) : []);
   function askChanges() {
     st.factsReq = nextSeq();
     send('map/worktreeChanges', { req: st.factsReq, name: st.sel });
@@ -287,13 +308,28 @@ function createBinsWorktrees({ agentView, announce, dockBranch, goPath, h, icon,
         h('p', { class: 'bn-wt-sub' }, git.filter(Boolean).join(' · '))),
       h('div', { class: 'bn-actions' }, h('button', { type: 'button', class: 'bn-btn sm bn-close', data: { bins: 'worktreeClose' }, 'aria-label': 'Back to the project as it is now', title: 'Back to now (Esc)' }, '×')));
     if (review?.error) { panel.replaceChildren(head, h('p', { class: 'bn-muted', role: 'status' }, review.error)); return; }
-    panel.replaceChildren(...[head, askedPart(facts), changesPart(facts), factsPart(facts)].filter(Boolean));
+    panel.replaceChildren(...[head, askedPart(facts), planPart(facts?.plan || item?.plan), changesPart(facts), factsPart(facts)].filter(Boolean));
   }
   function askedPart(facts) {
     if (!facts) return undefined;
     const brief = facts.brief, asked = facts.sessions[0]?.asked;
     if (!brief && !asked) return undefined;
     return h('p', { class: 'bn-wt-asked' }, h('span', { class: 'bn-wt-asked-by' }, brief ? (brief.by ? brief.by + ' asked, ' : 'Asked, ') + minutes(brief.at) : 'It was asked'), h('span', {}, '“' + (brief ? brief.task : asked) + '”'));
+  }
+  // The agent's own task list, by its own account: what is done, the step it is on, what is left.
+  function planPart(plan) {
+    if (!plan) return undefined;
+    const steps = plan.steps || [];
+    if (!steps.length) return section('Its plan', h('p', { class: 'bn-muted' }, 'It wrote a plan and keeps no task list, so how far it is is not on record.'));
+    const done = steps.filter(step => step.status === 'done');
+    // Many done steps fold into one line; the step it is on and what is left always show.
+    const fold = done.length > 3 && !st.more.has('plan');
+    const rows = fold ? steps.filter(step => step.status !== 'done') : steps;
+    const said = { done: 'Done', now: 'Now', left: 'Left' };
+    return h('section', { class: 'bn-wt-sec' }, h('h4', {}, 'Its plan', h('span', { class: 'bn-wt-count' }, done.length + ' of ' + (steps.length + (plan.more || 0)) + ' done')),
+      fold ? h('button', { type: 'button', class: 'bn-wt-more', data: { bins: 'worktreeMore', id: 'plan' } }, plural(done.length, 'step') + ' done') : undefined,
+      h('ol', { class: 'bn-wt-plan' }, rows.map(step => h('li', { class: step.status }, h('span', { class: 'bn-wt-plan-mark', 'aria-hidden': 'true' }), h('span', { class: 'bn-wt-plan-text' }, h('span', { class: 'bn-wt-sr' }, said[step.status] + ': '), step.text)))),
+      plan.more ? h('p', { class: 'bn-muted' }, plural(plan.more, 'more step') + ' in its list.') : undefined);
   }
   // What a step did and what it does with this work; before the words are there, the map's own words.
   function changeRow(row) {
@@ -303,7 +339,8 @@ function createBinsWorktrees({ agentView, announce, dockBranch, goPath, h, icon,
         row.part ? placeLink({ part: row.part, stage: row.stage }, row.partName + ' › ' + row.stageName) : h('span', { class: 'bn-muted' }, 'Not on the map'),
         row.added ? tag('new', 'New step') : undefined,
         row.ai?.length ? tag('ai', 'AI', (row.ai[0].how === 'makes' ? 'It asks an AI model: ' : 'It feeds what an AI call is told: ') + row.ai.map(one => one.words || one.models.join(', ') || 'an AI call').join('; ')) : undefined,
-        outside && st.review?.brief ? tag('out', 'outside brief', 'Its brief did not name this file') : undefined),
+        outside && st.review?.brief ? tag('out', 'outside brief', 'Its brief did not name this file') : undefined,
+        planSteps().length && !planSteps().some(step => step.file === row.file) ? tag('out', 'not in its plan', 'The plan it wrote does not name this file') : undefined),
       said?.now ? [said.was ? h('p', { class: 'bn-wt-was' }, said.was) : undefined, said.was ? h('span', { class: 'bn-wt-becomes', 'aria-label': 'becomes' }, icon(ARROW, 12)) : undefined, h('p', { class: 'bn-wt-now' }, said.now)]
         : h('p', { class: 'bn-wt-now plain' }, row.words || named(row), h('span', { class: 'bn-wt-state' }, row.added ? 'new' : 'changed')));
   }
@@ -317,7 +354,7 @@ function createBinsWorktrees({ agentView, announce, dockBranch, goPath, h, icon,
         h('div', { class: 'bn-wt-change-top' }, one.place ? placeLink(one.place) : h('span', { class: 'bn-muted' }, one.file)),
         h('p', { class: 'bn-wt-now plain' }, one.what || one.name || one.file, h('span', { class: 'bn-wt-state' }, one.whole || one.state))), 'bn-wt-changes') : none('Nothing changed against its base.'));
     }
-    const real = rows.filter(behaves), tidied = rows.length - real.length;
+    const real = rows.filter(behaves), tidied = rows.length - real.length, later = planned();
     const status = st.writes === 'asked' ? h('p', { class: 'bn-muted bn-wt-writing', role: 'status' }, 'Putting each change in plain words…')
       : st.writes === 'untrusted' ? h('p', { class: 'bn-muted' }, 'Trust this folder to have each change put in plain words.')
       : st.writes === 'failed' ? h('p', { class: 'bn-muted' }, 'Your AI CLI did not answer, so the changes are not put in words yet. Each step is listed as the map knows it.') : undefined;
@@ -326,7 +363,10 @@ function createBinsWorktrees({ agentView, announce, dockBranch, goPath, h, icon,
       real.length ? some('changed', real, changeRow, 'bn-wt-changes') : none(rows.length ? 'Nothing behaves differently.' : 'No function changed against its base.'),
       tidied ? h('p', { class: 'bn-muted' }, plural(tidied, 'more step') + (tidied === 1 ? ' was' : ' were') + ' only tidied and ' + (tidied === 1 ? 'behaves' : 'behave') + ' the same.') : undefined,
       others ? h('p', { class: 'bn-muted' }, plural(others, 'other file') + ' changed with no function in ' + (others === 1 ? 'it' : 'them') + ': ' + facts.files.slice(0, 4).map(file => file.path).join(', ') + (others > 4 ? ' +' + (others - 4) + ' more' : '') + '.') : undefined,
-      st.words && real.some(row => wordsOf(row)?.now) ? h('p', { class: 'bn-wt-by' }, 'Words by your AI CLI’s quick model, from the code.') : undefined);
+      st.words && real.some(row => wordsOf(row)?.now) ? h('p', { class: 'bn-wt-by' }, 'Words by your AI CLI’s quick model, from the code.') : undefined,
+      later.length ? [h('h5', {}, 'Planned, not started'), some('planned', later, step => h('li', { class: 'bn-wt-change planned' },
+        h('div', { class: 'bn-wt-change-top' }, step.part ? placeLink({ part: step.part, stage: step.stage }, step.partName + ' › ' + step.stageName) : h('span', { class: 'bn-muted' }, step.newFile ? 'A new file' : 'Not on the map')),
+        h('p', { class: 'bn-wt-now plain' }, step.title)), 'bn-wt-changes'), h('p', { class: 'bn-wt-by' }, 'From the plan it wrote, read by your AI CLI’s quick model.')] : undefined);
   }
   function factsPart(facts) {
     if (!facts) return section('Facts', h('p', { class: 'bn-muted', role: 'status' }, 'Reading its sessions…'));
@@ -360,6 +400,7 @@ function createBinsWorktrees({ agentView, announce, dockBranch, goPath, h, icon,
     else if (kind === 'worktreeReview') takeReview(message);
     else if (kind === 'worktreeChanges') takeChanges(message);
     else if (kind === 'worktreeWords') takeWords(message);
+    else if (kind === 'worktreePlan') takePlan(message);
     else return false;
     return true;
   }
@@ -431,6 +472,20 @@ const BINS_WORKTREES_STYLE = `
 .st-bins .bn-wt-tag.ai { color: var(--bn-link); border-color: color-mix(in srgb, var(--bn-link) 45%, transparent); }
 .st-bins .bn-wt-tag.out { border-style: dashed; }
 .st-bins .bn-wt-by { font-size: 11px; color: var(--bn-muted); }
+.st-bins .bn-wt-sec h4 { display: flex; justify-content: space-between; gap: 8px; }
+.st-bins .bn-wt-sec h5 { margin: 6px 0 0; font-size: 11.5px; font-weight: 600; color: var(--bn-muted); }
+.st-bins .bn-wt-count { font-weight: 400; font-variant-numeric: tabular-nums; }
+.st-bins .bn-wt-plan { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-size: 12.5px; }
+.st-bins .bn-wt-plan li { display: grid; grid-template-columns: 14px minmax(0, 1fr); gap: 8px; align-items: baseline; color: var(--bn-muted); }
+.st-bins .bn-wt-plan li.now { color: var(--bn-ink); font-weight: 600; }
+.st-bins .bn-wt-plan li.done { color: var(--bn-ink); }
+.st-bins .bn-wt-plan-mark { box-sizing: border-box; width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid var(--bn-muted); justify-self: center; transform: translateY(1px); }
+.st-bins .bn-wt-plan li.done .bn-wt-plan-mark { background: var(--bn-muted); }
+.st-bins .bn-wt-plan li.now .bn-wt-plan-mark { border-color: var(--av-cyan); box-shadow: 0 0 0 3px color-mix(in srgb, var(--av-cyan) 22%, transparent); }
+.st-bins .bn-wt-plan-text { overflow-wrap: anywhere; }
+.st-bins .bn-wt-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.st-bins .bn-bin.bn-wt-planned { border-style: dashed; border-color: color-mix(in srgb, var(--bn-link) 60%, var(--bn-border)); }
+.st-bins .bn-badge.bn-wt-badge.plan { color: var(--bn-link); border-style: dashed; background: transparent; }
 .st-bins .bn-wt-facts { margin: 0; display: grid; gap: 8px; font-size: 12.5px; }
 .st-bins .bn-wt-fact { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 10px; }
 .st-bins .bn-wt-fact dt { color: var(--bn-muted); }

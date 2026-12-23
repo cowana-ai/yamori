@@ -237,6 +237,8 @@ function createTimelineView({ h, s, el, nodes, send, sprite, frameKeys, reduced,
     for (const lane of list) {
       const stream = lane.startsWith('wt:') ? streamOf(lane, W) : undefined;
       svg.append(stream || s('line', { class: 'bn-tl-lane', x1: LEFT, x2: W - RIGHT, y1: laneY(lane), y2: laneY(lane) }));
+      const dots = lane.startsWith('wt:') ? planDots(lane, W) : undefined;
+      if (dots) svg.append(dots);
     }
     // Where the line started: the last time the map was opened.
     const awayX = st.away ? xOf(st.away) : -1;
@@ -340,6 +342,23 @@ function createTimelineView({ h, s, el, nodes, send, sprite, frameKeys, reduced,
       : 'M' + from.toFixed(1) + ' ' + SPINE + ' C' + (from + bend * .7).toFixed(1) + ' ' + SPINE + ',' + (from + bend * .3).toFixed(1) + ' ' + y + ',' + (from + bend).toFixed(1) + ' ' + y + ' H' + Math.max(end, from + bend).toFixed(1);
     return s('path', { class: 'bn-tl-stream' + (st.worktrees.only === item.name ? ' on' : ''), d, data: { worktree: item.name } },
       s('title', {}, item.name + (item.base ? ': left ' + item.base : ': its own line of work') + (from < LEFT ? ' before these days' : '')));
+  }
+  // Its agent's own task list on the stream: a dot where each step was done, a ring at now for the
+  // step it is on, and small hollow dots past now for what is left (three at most; the card has all).
+  function planDots(lane, W) {
+    const item = st.worktrees.worktrees.find(one => 'wt:' + one.name === lane), steps = item?.plan?.steps || [];
+    if (!steps.length) return undefined;
+    const y = laneY(lane), end = clamp(xOf(st.now), LEFT, W - RIGHT);
+    const done = steps.filter(step => step.status === 'done'), now = steps.find(step => step.status === 'now'), left = steps.filter(step => step.status === 'left');
+    const g = s('g', { class: 'bn-tl-plan' + (st.worktrees.only === item.name ? ' on' : ''), data: { worktree: item.name } },
+      s('title', {}, item.name + ': ' + done.length + ' of ' + steps.length + ' steps done' + (now ? ' · now: ' + now.text : '')));
+    for (const step of done) {
+      const x = step.at ? xOf(step.at) : -1;
+      if (x >= LEFT && x <= end - 7) g.append(s('circle', { class: 'bn-tl-plandot done', cx: x.toFixed(1), cy: y, r: 3.2 }, s('title', {}, 'Done: ' + step.text)));
+    }
+    if (now) g.append(s('circle', { class: 'bn-tl-plandot now', cx: end, cy: y, r: 5.5 }, s('title', {}, 'Now: ' + now.text)));
+    left.slice(0, 3).forEach((step, index) => g.append(s('circle', { class: 'bn-tl-plandot left', cx: end + 11 + index * 8, cy: y, r: 2.4 }, s('title', {}, 'Left: ' + step.text))));
+    return g;
   }
   function worktreeLabel(lane) {
     const item = st.worktrees.worktrees.find(one => 'wt:' + one.name === lane);
@@ -464,7 +483,7 @@ function createTimelineView({ h, s, el, nodes, send, sprite, frameKeys, reduced,
     const aside = lane => !!st.worktrees?.only && lane?.startsWith('wt:') && lane !== 'wt:' + st.worktrees.only;
     for (const label of plot.querySelectorAll?.('.bn-tl-lanelabel') || []) if (label.dataset.lane) label.classList.toggle('out', aside(label.dataset.lane) || (!!st.filter && !keep.has(label.dataset.lane)));
     for (const [lane, node] of Object.entries(geckos)) node.classList.toggle('out', aside(lane) || (!!st.filter && !keep.has(lane)));
-    for (const g of plot.querySelectorAll?.('.bn-tl-handoff, .bn-tl-stream') || []) g.classList.toggle('out', aside('wt:' + g.dataset.worktree));
+    for (const g of plot.querySelectorAll?.('.bn-tl-handoff, .bn-tl-stream, .bn-tl-plan') || []) g.classList.toggle('out', aside('wt:' + g.dataset.worktree));
     hint?.replaceChildren(live() ? 'Drag the line back to see ' + name() + ' as it was. Click a part to see its rules and history.' : 'The map shows ' + name() + ' as it was. Press Now or End to come back.');
     moveGeckos(T);
     light(T, chosen);
@@ -1060,6 +1079,12 @@ body[data-palette="paper"] .st-bins, body.vscode-high-contrast .st-bins, body.vs
 .st-bins .bn-tl-stream { fill: none; stroke: color-mix(in oklch, var(--bn-muted) 55%, transparent); stroke-width: 1.4; stroke-linecap: round; transition: stroke .16s ease-out, opacity .16s ease-out; }
 .st-bins .bn-tl-stream.on { stroke: var(--av-cyan); stroke-width: 2; }
 .st-bins .bn-tl-stream.out { opacity: .35; }
+.st-bins .bn-tl-plandot.done { fill: var(--bn-muted); }
+.st-bins .bn-tl-plandot.now { fill: var(--bn-page); stroke: var(--bn-ink); stroke-width: 1.6; }
+.st-bins .bn-tl-plandot.left { fill: var(--bn-page); stroke: var(--bn-muted); stroke-width: 1.2; }
+.st-bins .bn-tl-plan.on .bn-tl-plandot.done { fill: var(--av-cyan); }
+.st-bins .bn-tl-plan.on .bn-tl-plandot.now { stroke: var(--av-cyan); }
+.st-bins .bn-tl-plan.out { opacity: .3; }
 .st-bins .bn-tl-handoff line { stroke: var(--av-cyan); stroke-width: 1.2; stroke-dasharray: 3 3; }
 .st-bins .bn-tl-handoff path { fill: none; stroke: var(--av-cyan); stroke-width: 1.4; }
 .st-bins .bn-tl-handoff.review_worktree :is(line, path) { stroke: var(--bn-muted); }

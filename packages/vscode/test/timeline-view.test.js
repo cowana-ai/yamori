@@ -670,7 +670,8 @@ test('worktrees: a lane each, an agent\'s session in the lane of the worktree it
     assert.deepEqual(lanes(), ['people', 'claude', 'codex']);
     const worktree = (name, sessions, over = {}) => ({ name, forkedAt: name === 'yearly' ? at(4, 9) : at(40, 9), branch: 'feat/' + name, files: [], changed: 1, commits: 1, uncommitted: 0, stages: [], drift: [], outside: [], lastAt: NOW, sessions: sessions.map(([id, agent]) => ({ id, agent })), ...over });
     const say = message => map.view.receive({ type: 'map/worktrees', tag: String(message.worktrees.length), total: 2, overlaps: [], handoffs: [], ...message, req: map.posts.filter(post => post.type === 'map/worktrees').at(-1).req });
-    say({ worktrees: [worktree('refunds', [['x5', 'codex']], { stages: [{ part: 'seats', stage: 'seats-s' }] }), worktree('yearly', [['c3', 'claude']])], handoffs: [
+    const plan = { steps: [{ text: 'Read the plans', status: 'done', at: at(3, 9) }, { text: 'Add the plan', status: 'now' }, ...['Price it', 'Test it', 'Write it up', 'Ship it'].map(text_ => ({ text: text_, status: 'left' }))] };
+    say({ worktrees: [worktree('refunds', [['x5', 'codex']], { stages: [{ part: 'seats', stage: 'seats-s' }] }), worktree('yearly', [['c3', 'claude']], { plan })], handoffs: [
       { kind: 'task_brief', id: 'b1', at: at(3, 14), by: 'Claude Code', worktree: 'refunds', task: 'Prorate refunds' },
       { kind: 'task_brief', id: 'b2', at: at(2, 2), by: 'Grok', worktree: 'yearly', task: 'Add a yearly plan' },
       { kind: 'review_worktree', id: 'r1', at: at(1, 12), by: 'Grok', worktree: 'yearly', found: { changed: 3, overlaps: 1, drift: 0 } },
@@ -696,6 +697,11 @@ test('worktrees: a lane each, an agent\'s session in the lane of the worktree it
     assert.match(stream('refunds').attributes.d, /^M\d+ \d+ H[\d.]+$/, 'cut before these days');
     assert.deepEqual([stream('yearly').classList.contains('on'), stream('refunds').classList.contains('out')], [true, true]);
     assert.equal(all(map.root, 'bn-tl-wtlabel').find(node => node.dataset.name === 'yearly').attributes['aria-pressed'], 'true');
+    // Its agent's task list on the stream: a dot where a step was done, a ring at now, hollow dots for what is left.
+    const dots = name => all(all(map.root, 'bn-tl-plan').find(node => node.dataset.worktree === name) || map.root, 'bn-tl-plandot').map(node => node.classList.contains('done') ? 'done' : node.classList.contains('now') ? 'now' : 'left');
+    assert.deepEqual(dots('yearly'), ['done', 'now', 'left', 'left', 'left'], 'three of the four left');
+    assert.match(text(all(map.root, 'bn-tl-plan')[0]), /yearly: 1 of 6 steps done · now: Add the plan/);
+    assert.equal(all(map.root, 'bn-tl-plan').length, 1, 'refunds keeps no list');
     // The same label again: back to the project as it is now.
     await map.enter(all(map.root, 'bn-tl-wtlabel').find(node => node.dataset.name === 'yearly'));
     assert.equal(stream('yearly').classList.contains('on'), false);

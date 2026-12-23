@@ -2,6 +2,7 @@
 // The worktrees on the map (agentwatch/worktree-view.ts through link.ts): the list, one's
 // facts for its card, as both hosts post them. Nothing here sends anything to an agent.
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { agentLink } from '../src/agentwatch/link.ts';
@@ -136,6 +137,57 @@ test('a review: what changed by place, drift, overlaps and the session log; noth
       'not a request any more',
     );
     assert.match((await page.ask({ type: 'map/worktreeReview', req: 6, name: 'nope' })).error, /gone/);
+  } finally {
+    page.close();
+    repo.done();
+  }
+});
+
+test('its agent’s own task list comes with the list, and the plan it wrote with its facts', async () => {
+  const repo = worktreeRepo();
+  work(repo);
+  const log = path.join(repo.base, 'work-session.jsonl');
+  const use = (name: string, input: object) =>
+    JSON.stringify({
+      type: 'assistant',
+      timestamp: '2026-12-01T09:00:00Z',
+      message: { content: [{ type: 'tool_use', id: name, name, input }] },
+    });
+  fs.writeFileSync(
+    log,
+    `${[
+      use('ExitPlanMode', { plan: '# Student price\n1. Change src/price.ts' }),
+      use('TodoWrite', {
+        todos: [
+          { content: 'Add the student rate', status: 'completed' },
+          { content: 'Run the tests', status: 'in_progress' },
+        ],
+      }),
+    ].join('\n')}\n`,
+  );
+  const page = link(repo);
+  try {
+    const raw = new AgentStore(repo.root, dbPath(repo.root));
+    raw.db.prepare('UPDATE agent_sessions SET log_path = ? WHERE id = ?').run(log, 'work-session');
+    raw.close();
+    const list = await page.ask({ type: 'map/worktrees', req: 1 });
+    const students = list.worktrees.find((one: any) => one.name === 'students');
+    assert.deepEqual(
+      [students.plan.agent, students.plan.session, students.plan.written, students.plan.text],
+      ['claude', 'work-session', true, undefined],
+    );
+    assert.deepEqual(
+      students.plan.steps.map((step: any) => [step.text, step.status]),
+      [
+        ['Add the student rate', 'done'],
+        ['Run the tests', 'now'],
+      ],
+    );
+    assert.ok(students.forkedAt > 0);
+    assert.equal(list.worktrees.find((one: any) => one.name === 'shop-cheaper').plan, undefined, 'nobody worked there');
+    const review = await page.ask({ type: 'map/worktreeReview', req: 2, name: 'students' });
+    assert.match(review.plan.text, /^# Student price/);
+    assert.equal(review.plan.steps.length, 2);
   } finally {
     page.close();
     repo.done();

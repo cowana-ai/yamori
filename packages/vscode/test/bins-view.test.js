@@ -3903,6 +3903,27 @@ test('worktrees: the card says what was asked, what each step did and does, and 
     assert.ok(!labels.some(label => /send|approve|reject|allow|ask me/i.test(label)), 'nothing to send or approve: ' + labels.join(', '));
     assert.equal(panel.querySelectorAll('textarea').length, 0);
     assert.ok(!ctx.posts.some(post => post.type === 'map/worktreeSend'));
+    // Its own task list, by its own account, and the plan it wrote: what that names and it has not touched.
+    assert.doesNotMatch(said, /Its plan/);
+    const plan = { session: 'c1', agent: 'claude', at: Date.now(), steps: [['Read the price code', 'done'], ['Add the student rate', 'done'], ['Tell students apart', 'done'], ['Write the receipt', 'done'], ['Run the tests', 'now'], ['Tidy up', 'left']].map(([text_, status]) => ({ text: text_, status })) };
+    ctx.view.receive({ ...reviewed({ plan: { ...plan, text: '# Student price\n1. j0.py price\n2. j2.py' } }), req: lastPost(ctx, 'map/worktreeReview').req });
+    assert.match(text(panel), /Its plan4 of 6 done4 steps doneNow: Run the testsLeft: Tidy upWhat changes/, 'done steps fold into one line');
+    press(ctx, 'worktreeMore', node => node.dataset.id === 'plan');
+    assert.match(text(panel), /Its plan4 of 6 doneDone: Read the price code.*Done: Write the receiptNow: Run the tests/);
+    const asked = lastPost(ctx, 'map/worktreePlan');
+    assert.deepEqual([asked.name, asked.text.slice(0, 15)], ['students', '# Student price']);
+    ctx.view.receive({ type: 'map/worktreePlan', status: 'read', name: 'students', req: asked.req, unplaced: [], steps: [
+      { file: 'j0.py', title: 'Give students their price', part: 'j0', stage: 'j0s0', partName: 'Job 0', stageName: 'Stage 0', symbol: 'price' },
+      { file: 'j2.py', title: 'Say so on the receipt', part: 'j2', stage: 'j2s1', partName: 'Job 2', stageName: 'Stage 1' }] });
+    assert.match(text(panel), /Planned, not startedJob 2 › Stage 1Say so on the receiptFrom the plan it wrote, read by your AI CLI’s quick model\./, 'only what it has not touched');
+    assert.match(text(panel), /Not on the mapNew stepoutside briefnot in its plan/, 'a change its plan never named');
+    assert.match(ctx.bin('job:j2').className, /bn-wt-planned/);
+    assert.doesNotMatch(ctx.bin('job:j2').className, /br-dim/);
+    assert.match(text(ctx.bin('job:j2')), /1 planned/);
+    assert.match(ctx.bin('job:j2').attributes['aria-label'], /planned in students, not started/);
+    ctx.view.receive({ ...reviewed({ plan: { ...plan, steps: [], text: '# Student price' } }), req: lastPost(ctx, 'map/worktreeReview').req });
+    assert.match(text(panel), /Its planIt wrote a plan and keeps no task list, so how far it is is not on record\./);
+    assert.equal(ctx.posts.filter(post => post.type === 'map/worktreePlan').length, 2, 'asked again only for another plan');
     // No answer from the model, or a folder that is not trusted: the facts stand, and it says why.
     ctx.view.receive({ ...changes(), req: lastPost(ctx, 'map/worktreeChanges').req });
     ctx.view.receive({ type: 'map/worktreeWords', status: 'failed', name: 'students', req: lastPost(ctx, 'map/worktreeWords').req });

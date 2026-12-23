@@ -148,6 +148,8 @@ const REQUESTS = [
   { message: { type: 'map/worktreeChanges', req: 110, name: 'students' }, answers: ['map/worktreeChanges'] },
   { message: { type: 'map/worktreeWords', req: 111, name: 'students' }, answers: ['map/worktreeWords'] },
   { message: { type: 'map/worktreeChanges', req: 112, name: 'nobody' }, answers: ['map/worktreeChanges'] },
+  // The plan its agent wrote, handed over by the page: no CLI here to list its steps.
+  { message: { type: 'map/worktreePlan', req: 113, name: 'students', text: '# Student price\n1. Change src/price.ts' }, answers: ['map/worktreePlan'] },
 ];
 // Until a host has posted nothing new for a moment (what it posts by itself has arrived).
 async function quiet(host, ms = 500) {

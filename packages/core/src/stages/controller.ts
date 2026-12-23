@@ -3,6 +3,7 @@
 // One SQLite store per project folder. Everything shown is served from SQLite,
 // the caches and the notes on disk; AI runs only on an explicit action or
 // after saves settle, and every call is logged.
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -22,6 +23,7 @@ import { Questions } from './questions.ts';
 import { BEHAVIOUR_LIMITS } from './behaviour.ts';
 import { askAboutCommits, codeFile, MIN_KEY } from './behaviour-commits.ts';
 import { behaviourWords, WordsStore, wordsKey } from './behaviour-words.ts';
+import { PlanStepsStore, readPlanSteps } from '../project/plan-steps.ts';
 import { worktreeNamed } from '../project/worktrees.ts';
 import { CHANGES_LIMITS, ChangeWordsStore, changesKey, changeWords, worktreeBehaviour } from './worktree-changes.ts';
 import { cleanPseudocodeSettings, writeProjectConfig, readProjectConfig } from '../config/user-config.ts';
@@ -782,6 +784,37 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
           item.worktreeWordsRuns.set(key, run);
           const words = await run;
           reply(words ? { status: 'written', name, words } : { status: 'failed', name });
+          return;
+        }
+        // The plan a worktree's agent wrote in its plan mode, as steps on the map (project/plan-steps.ts):
+        // which files it says it will change and where they are. The page hands over the plan's text
+        // (it comes from the agent's log); the list is the quick model's, once per plan, in a trusted folder.
+        case 'worktreePlan': {
+          const name = String(value.name || '').slice(0, 300), text = String(value.text || '').trim().slice(0, 12_000);
+          if (!bins() || !name || !text || !graph?.files) { reply({ status: 'missing', name }); return; }
+          const hash = createHash('sha256').update(text).digest('hex').slice(0, 16);
+          const known = !!new PlanStepsStore(item.root).get(hash);
+          if (!known && !trusted()) { reply({ status: 'untrusted', name, hash }); return; }
+          item.planRuns ||= new Map();
+          const run = item.planRuns.get(hash) || readPlanSteps({ root: item.root, hash, plan: text, graph, ...(known ? {} : { ask: cheapAskFor(item, { word: 'Reading', label: 'The plan of ' + name }) }) }).finally(() => item.planRuns.delete(hash));
+          item.planRuns.set(hash, run);
+          const placed = await run.catch(() => undefined);
+          if (!placed) { reply({ status: 'failed', name, hash }); return; }
+          const rows = db.workflows().flatMap((workflow: any) => db.steps(workflow.id).map((step: any) => ({ ...step, part: workflow.id })));
+          reply({
+            status: 'read', name, hash, unplaced: placed.unplaced.slice(0, 12),
+            steps: placed.steps.filter((step: any) => step.status !== 'skipped').slice(0, 30).map((step: any) => {
+              // The step of the map its lines are in, else the stage its file's steps share.
+              const inFile = rows.filter((row: any) => row.file === step.file);
+              const at = inFile.find((row: any) => step.startLine && row.line_start <= (step.endLine || step.startLine) && row.line_end >= step.startLine);
+              const home = at || (new Set(inFile.map((row: any) => row.part + '/' + row.stage_id)).size === 1 ? inFile[0] : undefined);
+              return {
+                file: step.file, title: step.title, ...(step.newFile ? { newFile: true } : {}),
+                ...(home ? { part: home.part, stage: home.stage_id, partName: db.workflow(home.part)?.name || home.part, stageName: db.stage(home.part, home.stage_id)?.name || home.stage_id } : {}),
+                ...(at ? { symbol: at.symbol } : {}),
+              };
+            }),
+          });
           return;
         }
         // Where a step sits in the program, read from the calls (where.ts, no model): what starts it, the
