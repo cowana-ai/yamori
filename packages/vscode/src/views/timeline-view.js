@@ -234,7 +234,10 @@ function createTimelineView({ h, s, el, nodes, send, sprite, frameKeys, reduced,
       labels.push(label);
     }
     svg.append(s('line', { class: 'bn-tl-spine', x1: LEFT, x2: W - RIGHT, y1: SPINE, y2: SPINE }));
-    for (const lane of list) svg.append(s('line', { class: 'bn-tl-lane', x1: LEFT, x2: W - RIGHT, y1: laneY(lane), y2: laneY(lane) }));
+    for (const lane of list) {
+      const stream = lane.startsWith('wt:') ? streamOf(lane, W) : undefined;
+      svg.append(stream || s('line', { class: 'bn-tl-lane', x1: LEFT, x2: W - RIGHT, y1: laneY(lane), y2: laneY(lane) }));
+    }
     // Where the line started: the last time the map was opened.
     const awayX = st.away ? xOf(st.away) : -1;
     if (awayX > LEFT && awayX < W - RIGHT) svg.append(s('rect', { class: 'bn-tl-awayband', x: awayX, y: AXIS + 12, width: Math.max(0, Math.min(xOf(st.now), W - RIGHT) - awayX), height: H - AXIS - 16 }), s('line', { class: 'bn-tl-away', x1: awayX, x2: awayX, y1: AXIS + 12, y2: H - 4 }), s('text', { class: 'bn-tl-nowtext', x: awayX + 5, y: H - 8 }, 'since you last looked'));
@@ -325,10 +328,23 @@ function createTimelineView({ h, s, el, nodes, send, sprite, frameKeys, reduced,
 
   // --- worktrees: a lane each, and what was handed over (the handoff log), drawn as dashed lines
   const lastAgent = lane => st.worktrees?.worktrees.find(item => 'wt:' + item.name === lane)?.sessions[0]?.agent || 'more';
+  // A worktree's work as a stream: it leaves the line of changes at the commit it was cut from and
+  // runs in its own lane until now. Cut before the days in view, it comes in from the left.
+  function streamOf(lane, W) {
+    const item = st.worktrees.worktrees.find(one => 'wt:' + one.name === lane);
+    if (!item?.forkedAt) return undefined;
+    const y = laneY(lane), end = clamp(xOf(st.now), LEFT, W - RIGHT), from = xOf(item.forkedAt);
+    if (end - LEFT < 24) return undefined;
+    const bend = Math.min(26, Math.max(12, (end - from) / 2));
+    const d = from < LEFT ? 'M' + LEFT + ' ' + y + ' H' + end
+      : 'M' + from.toFixed(1) + ' ' + SPINE + ' C' + (from + bend * .7).toFixed(1) + ' ' + SPINE + ',' + (from + bend * .3).toFixed(1) + ' ' + y + ',' + (from + bend).toFixed(1) + ' ' + y + ' H' + Math.max(end, from + bend).toFixed(1);
+    return s('path', { class: 'bn-tl-stream' + (st.worktrees.only === item.name ? ' on' : ''), d, data: { worktree: item.name } },
+      s('title', {}, item.name + (item.base ? ': left ' + item.base : ': its own line of work') + (from < LEFT ? ' before these days' : '')));
+  }
   function worktreeLabel(lane) {
     const item = st.worktrees.worktrees.find(one => 'wt:' + one.name === lane);
-    const button = h('button', { type: 'button', class: 'bn-tl-lanelabel bn-tl-wtlabel' + (st.worktrees.only === item.name ? ' on' : ''), data: { lane, bins: 'worktreeOpen', name: item.name }, title: 'Worktree ' + item.name + (item.branch ? ' on ' + item.branch : '') + ': what it changed' },
-      h('span', { class: 'bn-tl-wtmark', 'aria-hidden': 'true' }), h('span', { class: 'bn-tl-wtname' }, item.name));
+    const button = h('button', { type: 'button', class: 'bn-tl-lanelabel bn-tl-wtlabel' + (st.worktrees.only === item.name ? ' on' : ''), data: { lane, bins: 'worktreeOpen', name: item.name }, 'aria-pressed': String(st.worktrees.only === item.name), title: 'Worktree ' + item.name + (item.branch ? ' on ' + item.branch : '') + ': show the map as it will be with its work' },
+      h('span', { class: 'bn-tl-wtname' }, item.name));
     button.addEventListener('pointerdown', event => event.stopPropagation?.());
     return button;
   }
@@ -448,7 +464,7 @@ function createTimelineView({ h, s, el, nodes, send, sprite, frameKeys, reduced,
     const aside = lane => !!st.worktrees?.only && lane?.startsWith('wt:') && lane !== 'wt:' + st.worktrees.only;
     for (const label of plot.querySelectorAll?.('.bn-tl-lanelabel') || []) if (label.dataset.lane) label.classList.toggle('out', aside(label.dataset.lane) || (!!st.filter && !keep.has(label.dataset.lane)));
     for (const [lane, node] of Object.entries(geckos)) node.classList.toggle('out', aside(lane) || (!!st.filter && !keep.has(lane)));
-    for (const g of plot.querySelectorAll?.('.bn-tl-handoff') || []) g.classList.toggle('out', aside('wt:' + g.dataset.worktree));
+    for (const g of plot.querySelectorAll?.('.bn-tl-handoff, .bn-tl-stream') || []) g.classList.toggle('out', aside('wt:' + g.dataset.worktree));
     hint?.replaceChildren(live() ? 'Drag the line back to see ' + name() + ' as it was. Click a part to see its rules and history.' : 'The map shows ' + name() + ' as it was. Press Now or End to come back.');
     moveGeckos(T);
     light(T, chosen);
@@ -1039,7 +1055,11 @@ body[data-palette="paper"] .st-bins, body.vscode-high-contrast .st-bins, body.vs
 .st-bins button.bn-tl-wtlabel { padding: 0; border: 0; background: transparent; cursor: pointer; text-align: left; }
 .st-bins button.bn-tl-wtlabel:hover, .st-bins button.bn-tl-wtlabel.on { color: var(--bn-ink); }
 .st-bins .bn-tl-wtname { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.st-bins .bn-tl-wtmark { flex: none; width: 9px; height: 7px; border: 1px solid var(--av-cyan); border-radius: 4px; background: color-mix(in srgb, var(--av-cyan) 20%, transparent); }
+.st-bins button.bn-tl-wtlabel.on { font-weight: 600; }
+.st-bins button.bn-tl-wtlabel:focus-visible { outline: 2px solid var(--bn-focus); outline-offset: 2px; border-radius: 4px; }
+.st-bins .bn-tl-stream { fill: none; stroke: color-mix(in oklch, var(--bn-muted) 55%, transparent); stroke-width: 1.4; stroke-linecap: round; transition: stroke .16s ease-out, opacity .16s ease-out; }
+.st-bins .bn-tl-stream.on { stroke: var(--av-cyan); stroke-width: 2; }
+.st-bins .bn-tl-stream.out { opacity: .35; }
 .st-bins .bn-tl-handoff line { stroke: var(--av-cyan); stroke-width: 1.2; stroke-dasharray: 3 3; }
 .st-bins .bn-tl-handoff path { fill: none; stroke: var(--av-cyan); stroke-width: 1.4; }
 .st-bins .bn-tl-handoff.review_worktree :is(line, path) { stroke: var(--bn-muted); }

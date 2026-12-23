@@ -97,15 +97,20 @@ Yamori keeps what your agents' logs on this computer already say (Claude Code, C
 
 ### Worktrees: agents working at once
 
-When two or more git worktrees of the repo have work in them (changes, and a commit, an edit or an agent session in the last 7 days), the map shows them together. With one, nothing changes.
+When two or more git worktrees of the repo have work in them (changes, and a commit, an edit or an agent session in the last 7 days), the map shows them together. With one, nothing changes. Each worktree is a version of the project that is coming, and the map can show the project **as it will be** with any one of them.
 
-- **The pill** in the top bar, such as "Worktrees 3 · 1 overlap", opens a list. Pick one to see only what it changes; "All worktrees" shows every one again.
-- **On the boxes:** a blue pill names the worktree that changes a part, stage or step. An amber border and "Overlap · 2 worktrees" mean the same file is changed in both. "outside brief" means the worktree's brief did not name that place.
-- **On the timeline:** a lane for each worktree (the 4 most recent), with its agent sessions in it. Dashed lines show when a brief was given and when the work was reviewed.
-- **Beside the map:** click a pill or a lane's name for one worktree's review: its brief, the functions it changed, overlaps, files outside the brief, and what its sessions' logs show (what was asked, tests, problems). Search finds worktrees too.
-- **Follow-up:** the box at the end starts with what the review found. Edit it, then press **Send to agent**: it goes into the running session, or resumes the last one in a terminal in that worktree. The browser map shows the command to run instead. Nothing is sent without that click.
+- **On the timeline:** each worktree is a stream. It leaves the line of changes at the commit it was cut from and runs in its own lane until now, with its agent's sessions on it. Dashed lines show when a brief was given and when the work was reviewed. The 4 most recent are shown.
+- **On the boxes:** a pill names the worktree that changes a part, stage or step. An amber border and "Overlap · 2 worktrees" mean the same file is changed in both. "outside brief" means the worktree's brief did not name that place.
+- **Pick one** (its name on the timeline, its pill on a box, the "Worktrees" pill in the top bar, or search) and the map shows the project as it will be with that work:
+  - the line above the map says so ("as it will be with …"), with **Back to now** beside it;
+  - the parts, stages and steps it changes stand out, with how many steps change and how many are new, and the rest step back;
+  - a step it changes says what it will do, in place of what it does now;
+  - the other worktrees' streams step back on the timeline.
+- **The card beside the map** says what the agent was asked and what changes: for each step, what it did and what it does with this work, one short sentence each. A new step, a step that reaches an AI call, and a change outside the brief are marked. Steps that were only tidied are counted in one line. Under that, the facts: its last test run, the files another worktree changes too (click the other one to see the map with its work), what is outside its brief, and **Open its session**.
 
-It all comes from git, the map and the agent logs, with no AI. A file's changes count from where the worktree's branch was cut. A brief is on record when a manager agent used `task_brief` ([MCP tools](mcp.md#task_brief)); without one there is no scope to compare with. Briefs, reviews and follow-ups are kept in the repo's own git folder (`yamori/worktree-events.jsonl`), which is never committed.
+Nothing on this view sends anything to an agent or changes a file.
+
+Who changes what, the brief, the tests and the overlaps come from git, the map and the agent logs, with no AI. The pair of sentences for each changed step is written by your AI CLI's quick model from the code of that step before and after: only in a trusted folder, once for each set of changes, and kept in `~/.yamori/worktree-words`, outside the repo. A sentence that names a function or a file is dropped. Without a CLI, or in a folder that is not trusted, each step is listed with the words the map already has for it. A file's changes count from where the worktree's branch was cut, work not committed yet included. A brief is on record when a manager agent used `task_brief` ([MCP tools](mcp.md#task_brief)); without one there is no scope to compare with. Briefs and reviews are kept in the repo's own git folder (`yamori/worktree-events.jsonl`), which is never committed.
 
 ### AI calls and models
 

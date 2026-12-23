@@ -668,7 +668,7 @@ test('worktrees: a lane each, an agent\'s session in the lane of the worktree it
     map.view.receive({ type: 'map/timelineCards', req: 0, ...cards() });
     const lanes = () => all(map.root, 'bn-tl-lanelabel').filter(node => node.dataset.lane).map(node => node.dataset.lane);
     assert.deepEqual(lanes(), ['people', 'claude', 'codex']);
-    const worktree = (name, sessions, over = {}) => ({ name, branch: 'feat/' + name, files: [], changed: 1, commits: 1, uncommitted: 0, stages: [], drift: [], outside: [], lastAt: NOW, sessions: sessions.map(([id, agent]) => ({ id, agent })), ...over });
+    const worktree = (name, sessions, over = {}) => ({ name, forkedAt: name === 'yearly' ? at(4, 9) : at(40, 9), branch: 'feat/' + name, files: [], changed: 1, commits: 1, uncommitted: 0, stages: [], drift: [], outside: [], lastAt: NOW, sessions: sessions.map(([id, agent]) => ({ id, agent })), ...over });
     const say = message => map.view.receive({ type: 'map/worktrees', tag: String(message.worktrees.length), total: 2, overlaps: [], handoffs: [], ...message, req: map.posts.filter(post => post.type === 'map/worktrees').at(-1).req });
     say({ worktrees: [worktree('refunds', [['x5', 'codex']], { stages: [{ part: 'seats', stage: 'seats-s' }] }), worktree('yearly', [['c3', 'claude']])], handoffs: [
       { kind: 'task_brief', id: 'b1', at: at(3, 14), by: 'Claude Code', worktree: 'refunds', task: 'Prorate refunds' },
@@ -687,7 +687,18 @@ test('worktrees: a lane each, an agent\'s session in the lane of the worktree it
     assert.match(text(handed[2]), /Grok reviewed yearly: 3 changed, 1 overlap, 0 outside the brief/);
     const label = all(map.root, 'bn-tl-wtlabel').find(node => node.dataset.name === 'yearly');
     await map.enter(label);
-    assert.equal(map.posts.filter(post => post.type === 'map/worktreeReview').at(-1).name, 'yearly', 'its label opens its review');
+    assert.equal(map.posts.filter(post => post.type === 'map/worktreeReview').at(-1).name, 'yearly', 'its label picks it');
+    assert.equal(map.posts.filter(post => post.type === 'map/worktreeChanges').at(-1).name, 'yearly');
+    // Each is a stream: it leaves the line of changes at the commit it was cut from; one cut before
+    // the days in view comes in from the left. The picked one stands out, the other steps back.
+    const stream = name => all(map.root, 'bn-tl-stream').find(node => node.dataset.worktree === name);
+    assert.match(stream('yearly').attributes.d, /^M[\d.]+ 52 C/, 'off the line of changes');
+    assert.match(stream('refunds').attributes.d, /^M\d+ \d+ H[\d.]+$/, 'cut before these days');
+    assert.deepEqual([stream('yearly').classList.contains('on'), stream('refunds').classList.contains('out')], [true, true]);
+    assert.equal(all(map.root, 'bn-tl-wtlabel').find(node => node.dataset.name === 'yearly').attributes['aria-pressed'], 'true');
+    // The same label again: back to the project as it is now.
+    await map.enter(all(map.root, 'bn-tl-wtlabel').find(node => node.dataset.name === 'yearly'));
+    assert.equal(stream('yearly').classList.contains('on'), false);
     // A part in focus: the worktree that changes it keeps its lane, the other dims.
     const out = lane => all(map.root, 'bn-tl-lanelabel').find(node => node.dataset.lane === lane).classList.contains('out');
     await map.enter(map.job('seats'));

@@ -63,6 +63,8 @@ export type BehaviourInput = {
   partName: (id: string) => string | undefined;
   stageName: (part: string, stage: string) => string | undefined;
   minFunctions?: number;
+  // Every change, however few functions run it, and functions the map does not know yet (new ones).
+  all?: boolean;
 };
 
 const short = (model: string) => model.replace(/^.*\//, '');
@@ -180,13 +182,34 @@ export async function behaviourOf(input: BehaviourInput): Promise<CommitBehaviou
       if (!change.after) continue;
       if (change.before && describeChange(change.before, change.after).kind !== 'other') continue;
       const fn = [...fns.values()].filter(one => one.file === file && one.symbol === symbol).sort((a, b) => b.end - b.line - (a.end - a.line))[0];
-      if (!fn) continue;
+      if (!fn) {
+        // New in this change, so the map's calls do not hold it yet.
+        if (!input.all) continue;
+        const own = input.stepOf(file, symbol);
+        const first = change.after.split('\n')[0] ?? '';
+        changes.push({
+          key: `${file}#${symbol}`,
+          file,
+          symbol,
+          line: Math.max(1, after.split('\n').indexOf(first) + 1),
+          ...(own ? { part: own.part, stage: own.stage } : {}),
+          ...(own?.what ? { words: own.what } : {}),
+          affects: 0,
+          parts: own ? [{ id: own.part, name: input.partName(own.part) || own.part }] : [],
+          stages: own ? [{ part: own.part, stage: own.stage, name: input.stageName(own.part, own.stage) || own.stage }] : [],
+          ai: [],
+          decisions: decisionChanges(await decisionsOf(input, file, before, symbol), await decisionsOf(input, file, after, symbol)),
+          code: changeFacts(`${symbol}()`, file, change.before, change.after, []),
+          ...(change.before ? {} : { added: true as const }),
+        });
+        continue;
+      }
       const by = runners(fn.key);
       const own = input.stepOf(file, symbol);
       const partIds = [...new Set([fn.part, own?.part, ...[...by].map(key => fns.get(key)?.part)].filter((id): id is string => !!id))];
       // Important: many functions run it, or functions in two other parts do.
       const home = own?.part ?? fn.part;
-      if (by.size < min && partIds.filter(id => id !== home).length < 2) continue;
+      if (!input.all && by.size < min && partIds.filter(id => id !== home).length < 2) continue;
       const stages = new Map<string, { part: string; stage: string; name: string }>();
       for (const key of [fn.key, ...by]) {
         const one = fns.get(key);
@@ -223,7 +246,7 @@ export async function behaviourOf(input: BehaviourInput): Promise<CommitBehaviou
   }
   if (!changes.length) return undefined;
   changes.sort((a, b) => b.affects - a.affects || b.parts.length - a.parts.length);
-  return { commit: input.commit, changes: changes.slice(0, BEHAVIOUR_LIMITS.perCommit) };
+  return { commit: input.commit, changes: input.all ? changes : changes.slice(0, BEHAVIOUR_LIMITS.perCommit) };
 }
 
 // The id the wiring gives an AI call (ai-index.ts aiId).

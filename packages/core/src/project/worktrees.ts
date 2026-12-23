@@ -259,6 +259,8 @@ export interface WorktreeChanges {
   // The ref it is compared with, and the commit they have in common.
   base?: string;
   mergeBase?: string;
+  // When the commit they have in common was made (ms).
+  forkedAt?: number;
   // Commits since then.
   ahead: number;
   files: WorktreeFile[];
@@ -317,6 +319,8 @@ export const baseName = (base: string): string => (isCommit(base) ? base.slice(0
 interface Common {
   mergeBase: string;
   ahead: number;
+  // When that commit was made (ms): where the worktree's line leaves the timeline.
+  at: number;
 }
 const COMMON = new Map<string, Promise<Common | undefined>>();
 function commonOf(cwd: string, head: string, base: string): Promise<Common | undefined> {
@@ -327,7 +331,11 @@ function commonOf(cwd: string, head: string, base: string): Promise<Common | und
   const found = (async () => {
     const mergeBase = await line(cwd, ['merge-base', base, head]);
     if (!mergeBase) return undefined;
-    return { mergeBase, ahead: Number(await line(cwd, ['rev-list', '--count', `${mergeBase}..${head}`])) || 0 };
+    const [ahead, at] = await Promise.all([
+      line(cwd, ['rev-list', '--count', `${mergeBase}..${head}`]),
+      line(cwd, ['log', '-1', '--format=%ct', mergeBase]),
+    ]);
+    return { mergeBase, ahead: Number(ahead) || 0, at: (Number(at) || 0) * 1000 };
   })();
   COMMON.set(pair, found);
   return found;
@@ -359,7 +367,7 @@ export async function worktreeChanges(
     if (file && !file.endsWith('/') && !SKIPPED.test(file) && !files.some((item) => item.path === file))
       files.push({ path: file, status: 'A', uncommitted: true });
   return {
-    ...(found ? { base: found.base, mergeBase: found.mergeBase } : {}),
+    ...(found ? { base: found.base, mergeBase: found.mergeBase, ...(found.at ? { forkedAt: found.at } : {}) } : {}),
     ahead: found?.ahead ?? 0,
     files: files.slice(0, FILES),
   };
@@ -639,6 +647,24 @@ async function lastTouched(worktree: Worktree, files: WorktreeFile[]): Promise<n
 
 /** Every worktree with its changes, stages, sessions and brief, and where they overlap (among
  * the active ones). `sessions`: the agent sessions on record; `stages`: from stagesByFile. */
+// The main checkout is compared with the default branch, the others with its branch too. A
+// branch's name reads better than the commit it was cut at, so that commit comes last.
+function basesOf(root: string, item: Worktree, main: Worktree | undefined, fallback: string | undefined): string[] {
+  const cut = cutFrom(root, item.branch);
+  const named = cut && !isCommit(cut) ? [cut] : [];
+  return [...named, ...(item.main ? [] : [main?.branch ?? main?.head]), fallback, cut].filter(
+    (base): base is string => !!base && base !== item.branch,
+  );
+}
+/** One worktree by its name, branch or path, with what it changes; undefined when there is none. */
+export async function worktreeNamed(root: string, name: string): Promise<(Worktree & WorktreeChanges) | undefined> {
+  const list = await listWorktrees(root);
+  const item = findWorktree(list, name);
+  if (!item) return undefined;
+  const changes = await worktreeChanges(item, basesOf(root, item, list.find((one) => one.main), await defaultBase(root)));
+  return { ...item, ...changes };
+}
+
 export async function worktreeReport(
   root: string,
   {
@@ -670,14 +696,7 @@ export async function worktreeReport(
   const worktrees = await each(list, async (item): Promise<WorktreeState> => {
     const before = known?.(item, owned.get(item) ?? []);
     if (before) return before;
-    // The main checkout is compared with the default branch, the others with its branch too. A
-    // branch's name reads better than the commit it was cut at, so that commit comes last.
-    const cut = cutFrom(root, item.branch);
-    const named = cut && !isCommit(cut) ? [cut] : [];
-    const bases = [...named, ...(item.main ? [] : [main?.branch ?? main?.head]), fallback, cut].filter(
-      (base): base is string => !!base && base !== item.branch,
-    );
-    const changes = await worktreeChanges(item, bases);
+    const changes = await worktreeChanges(item, basesOf(root, item, main, fallback));
     const mine = owned.get(item) ?? [];
     const files = changes.files.map((file) => file.path);
     const lastAt = Math.max(await lastTouched(item, changes.files), mine[0]?.lastEventAt ?? 0);

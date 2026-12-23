@@ -1,19 +1,18 @@
 // biome-ignore-all lint/suspicious/noExplicitAny: messages to the page, checked here field by field.
 // The worktrees on the map (agentwatch/worktree-view.ts through link.ts): the list, one's
-// review, and a follow-up to its agent, as both hosts post them.
+// facts for its card, as both hosts post them. Nothing here sends anything to an agent.
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import test from 'node:test';
 import { agentLink } from '../src/agentwatch/link.ts';
 import { AgentStore } from '../src/agentwatch/store.ts';
 import { dbStepMap } from '../src/history/stepmap.ts';
-import { appendHandoff, readHandoffs } from '../src/project/worktrees.ts';
+import { appendHandoff } from '../src/project/worktrees.ts';
 import { dbPath, openStageDb } from '../src/stages/db.ts';
 import { saveSession, type WorktreeRepo, worktreeRepo } from './helpers/worktree-repo.ts';
 
-function link(repo: WorktreeRepo, host: object = {}, live?: string) {
+function link(repo: WorktreeRepo, host: object = {}) {
   const posted: { type: string; payload: any }[] = [];
-  const typed: string[] = [];
   const store = new AgentStore(repo.root, dbPath(repo.root));
   const db: any = openStageDb(dbPath(repo.root), { source: 'cli' });
   const made = agentLink({
@@ -25,14 +24,13 @@ function link(repo: WorktreeRepo, host: object = {}, live?: string) {
       stepMap: () => dbStepMap(db, async () => ({})),
       sessionsPost: (_entry, type, payload) => posted.push({ type, payload }),
     },
-    ...(live ? { live: { id: () => live, type: async (_entry: any, text: string) => !!typed.push(text) } } : {}),
     ...host,
   });
   const ask = async (value: object) => {
     await made.request(value);
     return posted.at(-1)?.payload;
   };
-  return { ask, typed, close: () => store.close() };
+  return { ask, close: () => store.close() };
 }
 const work = (repo: WorktreeRepo, state = 'done') =>
   saveSession(repo.root, {
@@ -102,7 +100,7 @@ test('the list: active worktrees with their stages, sessions, brief, drift and o
   }
 });
 
-test('a review: what changed by place, drift, overlaps, the session log, and a follow-up to edit', async () => {
+test('a review: what changed by place, drift, overlaps and the session log; nothing to send', async () => {
   const repo = worktreeRepo();
   work(repo);
   appendHandoff(repo.root, {
@@ -130,77 +128,14 @@ test('a review: what changed by place, drift, overlaps, the session log, and a f
     );
     assert.deepEqual(review.overlaps[0].with, [{ name: 'shop-cheaper', branch: 'feat/cheaper' }]);
     assert.deepEqual([review.sessions[0].agentName, review.sessions[0].tests.exit], ['Claude Code', 1]);
+    assert.equal(review.message, undefined);
+    assert.equal(review.route, undefined);
     assert.equal(
-      review.message,
-      'You changed src/students.ts, outside what you were asked (“Student price”).\nsrc/price.ts is also being changed in shop-cheaper.\nThe last test run failed: npm test',
+      await page.ask({ type: 'map/worktreeSend', req: 9, name: 'students', text: 'Hi' }),
+      review,
+      'not a request any more',
     );
-    assert.equal(review.route.how, 'copy', 'no CLI here to resume it with');
     assert.match((await page.ask({ type: 'map/worktreeReview', req: 6, name: 'nope' })).error, /gone/);
-  } finally {
-    page.close();
-    repo.done();
-  }
-});
-
-test('send: into the running session, or resumed in a terminal in that worktree, or the command to run; logged only when sent', async () => {
-  const repo = worktreeRepo();
-  work(repo);
-  const follow = () => readHandoffs(repo.root).filter((one) => one.kind === 'follow_up');
-  const send = { type: 'map/worktreeSend', req: 7, name: 'students', text: "Keep to the brief, it's the price only" };
-  const pages: ReturnType<typeof link>[] = [];
-  const open = (...args: [object?, string?]) => {
-    const page = link(repo, ...args);
-    pages.push(page);
-    return page;
-  };
-  try {
-    const cli = { cli: async () => '/bin/claude' };
-    const browser = await open(cli).ask(send);
-    assert.equal(browser.ok, false);
-    assert.match(
-      browser.command,
-      /^cd '.*students' && .*--resume work-session 'Keep to the brief, it'\\''s the price only'$/,
-    );
-    assert.equal(follow().length, 0, 'not sent yet');
-    const ran: string[][] = [];
-    const editor = await open({ ...cli, terminal: (...args: string[]) => ran.push(args) }).ask(send);
-    assert.equal(editor.ok, true);
-    assert.equal(ran[0]?.[0], repo.students, 'in the worker’s own worktree');
-    assert.match(ran[0]?.[1] ?? '', /--resume work-session/);
-    assert.deepEqual(
-      follow().map((one) => [one.by, one.worktree, one.task]),
-      [['You', 'students', send.text]],
-    );
-    const closed = await open({
-      ...cli,
-      trusted: () => false,
-      terminal: () => assert.fail('nothing runs in Restricted Mode'),
-    }).ask(send);
-    assert.match(closed.notice, /Trust this workspace/);
-    assert.match((await open().ask({ ...send, name: 'shop-cheaper' })).notice, /No agent session is on record/);
-    assert.match((await open().ask({ ...send, text: '  ' })).notice, /Write what to send/);
-  } finally {
-    for (const page of pages) page.close();
-    repo.done();
-  }
-});
-
-test('send types into a session still running in Yamori’s terminal', async () => {
-  const repo = worktreeRepo();
-  work(repo);
-  const store = new AgentStore(repo.root, dbPath(repo.root));
-  store.db.prepare("UPDATE agent_sessions SET state = 'live'").run();
-  store.close();
-  const page = link(repo, {}, 'work-session');
-  try {
-    const sent = await page.ask({
-      type: 'map/worktreeSend',
-      req: 1,
-      name: path.basename(repo.students),
-      text: 'One\nTwo',
-    });
-    assert.equal(sent.ok, true);
-    assert.deepEqual(page.typed, ['One Two'], 'one line: a newline would send the first part alone');
   } finally {
     page.close();
     repo.done();

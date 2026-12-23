@@ -48,8 +48,7 @@ export type SessionPost =
   | 'commitSession'
   | 'agentSessions'
   | 'worktrees'
-  | 'worktreeReview'
-  | 'worktreeSent';
+  | 'worktreeReview';
 const SESSION_TYPES = [
   'map/sessions',
   'map/sessionIndex',
@@ -58,7 +57,7 @@ const SESSION_TYPES = [
   'map/agentSessions',
 ];
 // The repo's worktrees on the map (worktree-view.ts): the list, one's review, words sent back.
-const WORKTREE_TYPES = ['map/worktrees', 'map/worktreeReview', 'map/worktreeSend'];
+const WORKTREE_TYPES = ['map/worktrees', 'map/worktreeReview'];
 const NO_RECORD = 'No record of this session on this computer.';
 
 type Watch = Pick<AgentWatch, 'sessions' | 'events' | 'sentences'> &
@@ -168,11 +167,6 @@ export function agentLink(host: LinkHost) {
     now,
     sessions: () => watch?.sessions() ?? [],
     database: () => watch?.database?.(),
-    cli: async (agent) => {
-      const found = await host.cli?.(agent);
-      return typeof found === 'string' ? found : found?.path;
-    },
-    ...(host.terminal ? { terminal: host.terminal } : {}),
   });
   let timer: ReturnType<typeof setTimeout> | undefined,
     swept = false,
@@ -430,8 +424,6 @@ export function agentLink(host: LinkHost) {
         .request(value, {
           ...(stepMap ? { map: stepMap } : {}),
           post: (kind, payload) => map?.sessionsPost?.(entry, kind, payload),
-          live: (id) => !!id && host.live?.id(entry) === id,
-          type: async (text) => !!host.live && (await host.live.type(entry, flat(text))),
         })
         .catch(report);
       return;

@@ -2520,6 +2520,7 @@ function createBinsView(env) {
   }
   function binEl(item, rect, { role = 'listitem', siblings = 0, scale } = {}) {
     const classes = ['bn-bin', item.kind, item.method ? 'method' : '', item.flowKind ? 'f-' + item.flowKind : '', item.own ? 'own' : '', faceClass(rect), item.here ? 'here' : '', item.stale || trustOf(item)?.trust === 'stale' ? (updateLook(item.part).quiet ? 'soon' : 'stale') : '', ui.flash.has(item.key) ? 'flash' : '', ui.search.counts.has(item.key) || item.aliases?.some(key => ui.search.counts.has(key)) ? 'bn-hit' : '', item.entries?.length ? 'entered' : '', plannedCount(item) ? 'willchange' : '', binsWorktrees?.classOf(item) || '', branchOf(item) ? 'br-mark br-' + branchOf(item).state : data.branch?.files && ['job', 'stage', 'step'].includes(item.kind) ? 'br-dim' : ''].filter(Boolean).join(' ');
+    const will = role === 'listitem' ? binsWorktrees?.gist(item) : undefined;
     // The job's stages, one bar each: hover grows it and names the stage; a click opens it.
     // One node per chip (its bar is drawn by CSS) and one hint per row, filled on hover.
     const chips = item.kind === 'job' && item.stages?.length ? h('div', { class: 'bn-chips', 'aria-hidden': 'true' }, item.stages.slice(0, 14).map((stage, index) => {
@@ -2536,7 +2537,8 @@ function createBinsView(env) {
         item.entries.slice(0, 2).map(entry => h('button', { type: 'button', class: 'bn-entry', data: { bins: 'jump', file: entry.file, line: entry.lines?.[0] || 1, end: entry.lines?.[1] || '' }, title: entry.title + '\n' + entry.file + ' · it only hands the work to this step · open its code' }, icon(FLOW_ICON.start, 10), h('code', {}, entry.symbol))),
         item.entries.length > 2 ? h('span', { class: 'bn-entries-more', title: item.entries.slice(2).map(entry => entry.symbol).join(', ') }, '+' + (item.entries.length - 2)) : undefined) : undefined,
       h('div', { class: 'bn-head' }, h('div', { class: 'bn-title' }, item.title), badges(item)),
-      item.gist ? h('div', { class: 'bn-gist' }, item.gist) : undefined,
+      // With a worktree picked, a step it changes says what it will do (bins-worktrees.js).
+      will ? h('div', { class: 'bn-gist bn-wt-will', title: will.title }, will.text) : item.gist ? h('div', { class: 'bn-gist' }, item.gist) : undefined,
       item.handsTo ? h('button', { type: 'button', class: 'bn-handsto', data: { bins: 'handsTo', part: item.handsTo.part, stage: item.handsTo.stage, ref: item.handsTo.ref }, title: 'It only hands the work to ' + item.handsTo.symbol + ' in ' + item.handsTo.stageName + ' · show it' },
         h('span', { 'aria-hidden': 'true' }, '↳ '), 'hands the work to ', h('code', {}, item.handsTo.symbol), h('span', { class: 'bn-muted' }, ' · ' + item.handsTo.stageName)) : undefined,
       chips,
@@ -6341,7 +6343,7 @@ function createBinsView(env) {
     }
     if (!agentsPanel.hidden && event.key === 'Escape') { event.preventDefault?.(); toggleAgents(false); return; }
     if (event.key === 'Escape' && binsWorktrees.menuOpen()) { event.preventDefault?.(); binsWorktrees.toggleMenu(false); binsWorktrees.pill.focus?.(); return; }
-    if (event.key === 'Escape' && binsWorktrees.isOpen() && event.target?.closest?.('.bn-wt-panel')) { event.preventDefault?.(); binsWorktrees.close(); return; }
+    if (event.key === 'Escape' && binsWorktrees.isOpen() && event.target?.closest?.('.bn-wt-panel, .bn-wt-bar')) { event.preventDefault?.(); binsWorktrees.close(); return; }
     if (event.key === 'Escape' && binsAgents.isOpen() && event.target?.closest?.('.bn-agent-card')) { event.preventDefault?.(); binsAgents.close(); chrome(); return; }
     if (ui.branchMenu && branchKey(event)) return;
     if (ui.branchMenu && event.key === 'Escape') { event.preventDefault?.(); toggleBranchMenu(false); el.querySelector?.('.bn-tl-branchbtn')?.focus?.(); return; }
@@ -6624,13 +6626,13 @@ function createBinsView(env) {
   binsAgents = createBinsAgents({ agentView, announce, dockBranch, h, nextSeq, openSession, plural, refreshAgents, send, ui });
   mapwrap.append(binsAgents.panel);
   // The repo's worktrees (bins-worktrees.js): marks on the boxes, lanes on the river, a review.
-  binsWorktrees = createBinsWorktrees({ agentView, announce, copyText, dockBranch, goPath, h, nextSeq, plural, send, ui, onChange: () => {
+  binsWorktrees = createBinsWorktrees({ agentView, announce, dockBranch, goPath, h, icon, nextSeq, plural, send, project: () => shell().repo || '', onChange: () => {
     canvasKey.replaceChildren(...keys, ...binsWorktrees.legend());
     timelineView.setWorktrees(binsWorktrees.river());
     patch(true);
     chrome();
   } });
-  mapwrap.append(binsWorktrees.panel, binsWorktrees.menu);
+  mapwrap.append(binsWorktrees.panel, binsWorktrees.menu, binsWorktrees.bar);
   // A docked panel takes the others' place.
   const openBeside = () => { closeAsset?.(); closeFlow?.(); if (binsAgents.isOpen()) binsAgents.close(); };
   const openWorktree = name => { openBeside(); binsWorktrees.open(name); };
