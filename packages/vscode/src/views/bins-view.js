@@ -5979,7 +5979,7 @@ function createBinsView(env) {
       }
       else if (what === 'askPart' && target.dataset.part) { setAsksOpen(false); const keys = ['job:' + target.dataset.part, ...(target.dataset.stage ? ['stage:' + target.dataset.stage] : [])]; void goPath(keys).then(() => flash([keys.at(-1)], 'What the change touches')); }
       else if (what === 'asksToggle') setAsksOpen(!asks.open);
-      else if (/^agent(Card|Close|Connect|ConnectCancel|Words|Usage|UsageStop|UsageCancel)$/.test(what)) {
+      else if (/^agent(Card|Close|Connect|ConnectCancel|Words)$/.test(what)) {
         // From Settings: the card docks beside the map, so Settings closes first.
         if (what === 'agentCard' && !agentsPanel.hidden) toggleAgents(false, false);
         if (what === 'agentCard') { closeAsset?.(); closeFlow?.(); }

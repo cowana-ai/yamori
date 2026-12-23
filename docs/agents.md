@@ -21,12 +21,6 @@ You can also connect one agent at a time from the map: each agent on this comput
 The bottom bar shows a chip for each agent that is installed, or whose sessions are on the map:
 
 - **A dot** while one of its sessions is working (its log is still growing).
-- **Its usage**, where Yamori can read it:
-  - Codex: from its session logs, as of its last session (a limit that has reset since then reads 0%).
-  - Antigravity: through `agy usage`, asked at most every 10 minutes.
-  - Claude Code: it gives its 5-hour and weekly usage only to its status line command, so its card has **Show usage**. That puts a small relay script in front of the status line you have, in `~/.claude/settings.json`: it keeps the last usage Claude Code passed it in `~/.yamori/usage`, then runs your own status line with the same input and prints what it prints. Claude Code runs its status line only in a terminal, so the numbers update while a Claude Code session is open in one; sessions in the Claude desktop app don't send them, and until one arrives the card says it is waiting. **Stop showing usage** puts your status line back exactly as it was. If another tool rewrites the status line later, the chip shows the last numbers with their time.
-  - Grok: it shows plan usage only in its own `/usage` screen (or through `grok usage` on its background-service route). Its chip shows no number. Its log does record when an allowance ran out, with the numbers and the model; the card says when that last happened, within that allowance's window, as a past event (a rolling window frees up as the hours pass).
-  - Cursor shows no number.
 - **A hollow circle** when it is signed in but Yamori's tools aren't in its settings.
 
 Its card says whether it is signed in, lists its newest sessions in this project (a click opens one, as search does), and marks what is connected: whether Yamori reads its sessions (`yamori.agentWatch.agents` in VS Code), Yamori's tools and hooks in its own settings (read from its files, nothing run), and whether it writes Yamori's plain words in this project (**Use it for Yamori's words** makes it the Pseudocode provider). **Settings** lists every agent the same way, with Cursor's too.

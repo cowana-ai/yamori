@@ -66,8 +66,7 @@ import { createTextCache } from './text-cache.ts';
 import { codeStamp, fileShards } from './file-shards.ts';
 import { factsPool } from './facts-pool.ts';
 import { VERSION } from '../paths.ts';
-import { agentInventory, agentUsage, INVENTORY } from '../agentwatch/inventory.ts';
-import { claudeRelay } from '../agentwatch/claude-relay.ts';
+import { agentInventory, INVENTORY } from '../agentwatch/inventory.ts';
 
 // The most file text a project keeps in memory between reads (characters), about 64 MB.
 const TEXT_CACHE_BYTES = 64 * 1024 * 1024;
@@ -514,24 +513,24 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
       const quick = useQuickWalkthrough(profile) ? await walkthroughConnection('cheap', profile, true).catch(() => undefined) : undefined;
       return { provider: main.provider, main: main.model || undefined, quick: quick?.model || undefined, fast: !!quick };
     };
-    const paths: Record<string, string | undefined> = {};
     const [pseudocode, providers] = await Promise.all([
       describeConnection(),
       Promise.all(Object.entries(engine.PROVIDERS).map(async ([id, label]) => {
         const status = await engine.providerStatus(id, map.agentProviderPath?.(id) || '', { fresh }).catch(() => undefined);
         const state = !status ? 'unknown' : !status.installed ? 'missing' : status.signedIn === true ? 'ready'
           : status.signedIn === false ? 'signedOut' : 'unknown';
-        paths[id] = status?.path;
         return { id, label, state };
       })),
     ]);
     // The agents on this computer (agentwatch/inventory.ts): the footer's chips and their cards.
-    const agents = await agentInventory({
-      states: Object.fromEntries(providers.map(one => [one.id, one.state])) as any,
-      reads: map.agentReads?.() ?? [],
-      ai: pseudocode?.provider,
-      usage: id => agentUsage(id, { cli: paths[id], run: engine.runProcess, fresh }),
-    }).catch(() => []);
+    let agents: any[] = [];
+    try {
+      agents = agentInventory({
+        states: Object.fromEntries(providers.map(one => [one.id, one.state])) as any,
+        reads: map.agentReads?.() ?? [],
+        ai: pseudocode?.provider,
+      });
+    } catch { /* The chips wait for the next ask. */ }
     // Yamori asks: how many functions must run a change before it is asked about (behaviour.ts).
     const asksMin = Number(dbFor(item, false)?.meta(MIN_KEY)) || BEHAVIOUR_LIMITS.functions;
     return { pseudocode, profile, providers, agents, asks: { min: asksMin }, editable: trusted() };
@@ -574,14 +573,6 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
             if (!map.connectAgent) throw new Error(`run yamori mcp install ${agent.id} in a terminal`);
             connected = { agent: agent.id, lines: await map.connectAgent(agent.id) };
           } catch (error: any) { saveError = `Couldn’t connect ${agent.name}: ${String(error?.message ?? error).split('\n')[0]}`; }
-        }
-        // Claude Code's usage reaches only its status line: Show usage puts Yamori's relay in front
-        // of the one you have; Stop puts yours back (agentwatch/claude-relay.ts).
-        if (value.claudeUsage === 'show' || value.claudeUsage === 'stop') {
-          try {
-            requireTrust('change Claude Code’s status line');
-            connected = { agent: 'claude', lines: claudeRelay({ remove: value.claudeUsage === 'stop' }) };
-          } catch (error: any) { saveError = `Couldn’t change Claude Code’s status line: ${String(error?.message ?? error).split('\n')[0]}`; }
         }
         const kept = history ? await Promise.resolve(history.usage(item.entry)).catch(() => undefined) : undefined;
         reply({ ...await agentStatus(item, value.fresh === true || !!connected), saved, saveError, ...(connected ? { connected } : {}), ...(kept ? { history: kept } : {}), ...(historyError ? { saveError: historyError } : {}) });

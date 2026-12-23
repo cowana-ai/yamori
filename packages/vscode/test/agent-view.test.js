@@ -717,7 +717,7 @@ test('resting geckos draw 10 times a second, not every frame; a gecko at work dr
   } finally { ctx.done(); }
 });
 
-test('your agents: a chip each in the bottom bar (a dot while one works, its usage when it says), a card with its sessions here and what is connected, and Connect after saying which files change', async () => {
+test('your agents: a chip each in the bottom bar (a dot while one works, no usage numbers), a card with its sessions here and what is connected, and Connect after saying which files change', async () => {
   const ctx = await binsMap();
   try {
     const where = () => ctx.root.querySelector('.bn-status-where');
@@ -729,17 +729,16 @@ test('your agents: a chip each in the bottom bar (a dot while one works, its usa
     const agent = (id, name, over) => ({ id, name, state: 'ready', tools: true, hooks: true, reads: true, ai: false, files: ['/Users/someone/.' + id + '/config.toml', '/Users/someone/.' + id + '/hooks.json'], ...over });
     const agents = [
       agent('claude', 'Claude Code', { ai: true, files: ['/Users/someone/.claude.json', '/Users/someone/.claude/settings.json'] }),
-      agent('codex', 'Codex', { tools: false, hooks: false, usage: { from: 'log', asOf: 1, windows: [{ label: '5-hour', used: 0, reset: true }, { label: 'weekly', used: 0, reset: true }] } }),
+      agent('codex', 'Codex', { tools: false, hooks: false }),
       agent('grok', 'Grok'),
-      agent('antigravity', 'Antigravity', { usage: { from: 'cli', asOf: 1, windows: [{ label: 'weekly', used: 33, resetsAt: Date.now() + 6 * 86400_000 }] } }),
+      agent('antigravity', 'Antigravity'),
       agent('cursor', 'Cursor', { state: 'missing', tools: false, hooks: null, reads: null }),
     ];
     ctx.view.receive({ type: 'map/agents', req: own[0].req, agents, providers: [], editable: true });
     await sleep(5);
     assert.deepEqual(where().querySelectorAll('button').map(node => node.dataset.agent), ['claude', 'codex', 'grok', 'antigravity'], 'Cursor’s CLI is not installed and no session of it shows: no chip');
-    assert.match(text(chip('antigravity')), /Antigravity33%/);
-    assert.match(chip('antigravity').getAttribute('title'), /33% of its weekly limit used, resets/);
-    assert.match(text(chip('codex')), /Codex0%/);
+    assert.equal(text(chip('antigravity')), 'Antigravity', 'no usage numbers');
+    assert.match(text(chip('codex')), /^Codex○$/, 'signed in, not connected: the hollow circle');
     assert.match(chip('codex').getAttribute('title'), /not connected to Yamori/);
     assert.ok(!chip('claude').className.includes('live'));
 
@@ -795,7 +794,7 @@ test('your agents: a chip each in the bottom bar (a dot while one works, its usa
     const settings = ctx.posts.filter(post => post.type === 'map/agents').at(-1);
     ctx.view.receive({ type: 'map/agents', req: settings.req, providers: [], editable: true, agents });
     const panel = ctx.root.querySelector('#bn-agents-panel');
-    assert.match(text(panel), /Agents.*Claude Code.*Signed in · working now · connected.*Codex.*not connected.*Antigravity.*33% used.*Cursor.*CLI not installed/);
+    assert.match(text(panel), /Agents.*Claude Code.*Signed in · working now · connected.*Codex.*not connected.*Antigravity.*Signed in · connected.*Cursor.*CLI not installed/);
     press(panel.querySelectorAll('button').find(node => node.dataset.agent === 'grok'));
     assert.equal(panel.hidden, true, 'Settings closes: the card docks beside the map');
     assert.equal(card().hidden, false);
@@ -803,54 +802,3 @@ test('your agents: a chip each in the bottom bar (a dot while one works, its usa
   } finally { ctx.done(); }
 });
 
-test('usage Claude Code and Grok keep to themselves: Show usage on Claude Code\'s card (asked once, saying what changes), waiting until a terminal session sends it, Stop puts it back; Grok\'s last run-out is a dated past event, not usage', async () => {
-  const ctx = await binsMap();
-  try {
-    const shell = ctx.root.querySelector('.st-bins'), press = node => { assert.ok(node, 'a control to click'); shell.dispatch('click', { target: node }); };
-    const where = () => ctx.root.querySelector('.bn-status-where');
-    const chip = id => where().querySelectorAll('button').find(node => node.dataset.agent === id);
-    const card = () => ctx.root.querySelector('#bn-agent-panel');
-    const button = bins => card().querySelectorAll('button').find(node => node.dataset.bins === bins);
-    const hitAt = Date.now() - 2 * 3600_000;
-    const claude = { id: 'claude', name: 'Claude Code', state: 'ready', tools: true, hooks: true, reads: true, ai: true, relay: false, files: ['/Users/someone/.claude.json', '/Users/someone/.claude/settings.json'] };
-    const grok = { id: 'grok', name: 'Grok', state: 'ready', tools: true, hooks: true, reads: true, ai: false, files: [],
-      lastLimit: { at: hitAt, hours: 24, model: 'grok-4.7', tokens: { used: 607753, limit: 600000 } } };
-    const own = ctx.posts.filter(post => post.type === 'map/agents')[0];
-    ctx.view.receive({ type: 'map/agents', req: own.req, providers: [], editable: true, agents: [claude, grok] });
-    await sleep(5);
-    assert.equal(text(chip('grok')), 'Grok', 'no number: Grok says its usage only in /usage');
-    assert.doesNotMatch(chip('grok').getAttribute('title'), /limit/);
-    press(chip('grok'));
-    assert.match(text(card()), /Usage: Grok shows it only in its own \/usage screen.*It last ran out of its free allowance for grok-4\.7 at .*\(607,753 of 600,000 tokens over 24 hours\); that frees up as those hours pass\./);
-    assert.doesNotMatch(text(card().querySelector('.bn-agent-sub')), /limit/, 'not in its state line: it is not how much is used now');
-    assert.equal(button('agentUsage'), undefined, 'Grok has nothing to turn on');
-
-    press(chip('claude'));
-    assert.match(text(card()), /Usage: Claude Code gives it only to its status line/);
-    press(button('agentUsage'));
-    assert.match(text(card()), /Puts a small relay in front of Claude Code’s status line, in ~\/\.claude\/settings\.json\. It keeps the usage Claude Code gives it, in ~\/\.yamori\/usage, then runs your status line as before\. Stop showing usage puts yours back\./);
-    assert.ok(!ctx.posts.some(post => post.claudeUsage), 'nothing changes on the first click');
-    press(button('agentUsage'));
-    const show = ctx.posts.filter(post => post.type === 'map/agents').at(-1);
-    assert.equal(show.claudeUsage, 'show');
-    ctx.view.receive({ type: 'map/agents', req: show.req, providers: [], editable: true, connected: { agent: 'claude', lines: ['Claude Code: usage shown; your status line runs as before'] },
-      agents: [{ ...claude, relay: true }, grok] });
-    await sleep(5);
-    assert.match(text(card()), /Usage: waiting for its status line\. Claude Code runs it only in a terminal; sessions in the Claude desktop app don’t send it/);
-    assert.equal(text(chip('claude')), 'Claude Code', 'no number until one arrives');
-    // A Claude Code session in a terminal updates its status line: opening the card again shows it.
-    press(button('agentClose'));
-    press(chip('claude'));
-    // The chips' own request (sent when a card opens, one at a time) brings the numbers.
-    const again = ctx.posts.filter(post => post.type === 'map/agents' && !post.claudeUsage && !post.connect).at(-1);
-    assert.ok(again && again.req !== own.req, 'a card asks again');
-    const usage = { from: 'statusline', asOf: Date.now(), windows: [{ label: '5-hour', used: 23, resetsAt: Date.now() + 3600_000 }, { label: 'weekly', used: 61, resetsAt: Date.now() + 3 * 86400_000 }] };
-    ctx.view.receive({ type: 'map/agents', req: again.req, providers: [], editable: true, agents: [{ ...claude, relay: true, usage }, grok] });
-    await sleep(5);
-    assert.match(text(card()), /Usage: from its status line, while a session is open in a terminal/);
-    assert.match(text(card()), /23% of its 5-hour limit used.*61% of its weekly limit used/);
-    assert.equal(text(chip('claude')), 'Claude Code61%', 'the chip shows the fuller limit');
-    press(button('agentUsageStop'));
-    assert.equal(ctx.posts.filter(post => post.type === 'map/agents').at(-1).claudeUsage, 'stop', 'Stop needs no second click: it only puts yours back');
-  } finally { ctx.done(); }
-});
