@@ -1412,12 +1412,10 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
       }
     return settled;
   }
-  async function show(entry: any, { workflowId, stageId }: any = {}) {
-    const item = projectFor(entry);
-    if (workflowId) item.workflowId = workflowId;
-    if (stageId) item.open = stageId;
+  // What changed since the map last read the code: moved functions followed, stages marked.
+  async function markSinceRead(item: any) {
     // A map made before step code gets its baseline from files that have not changed.
-    try { const db = dbFor(item, false); if (db && entry.graph) stages.backfillStepCode(db, entry.graph); } catch { /* Marks fall back to whole files. */ }
+    try { const db = dbFor(item, false); if (db && item.entry.graph) stages.backfillStepCode(db, item.entry.graph); } catch { /* Marks fall back to whole files. */ }
     // Follow moved functions, then mark what changed while the map was closed (an agent
     // or git working with the editor shut), so no change waits for the next save.
     // Marked before as well: the page may have been attached before the first scan, and only a
@@ -1425,6 +1423,12 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
     try { markChanged(item); } catch { /* Marked below. */ }
     await reconcile(item);
     try { markChanged(item); } catch { /* The next save marks it. */ }
+  }
+  async function show(entry: any, { workflowId, stageId }: any = {}) {
+    const item = projectFor(entry);
+    if (workflowId) item.workflowId = workflowId;
+    if (stageId) item.open = stageId;
+    await markSinceRead(item);
     // Parts already marked when the map opens are updated in the background too.
     try {
       const db = dbFor(item, false), stale = db ? db.workflows().map((part: any) => part.id).filter((id: any) => db.staleStages(id).length) : [];
@@ -2579,6 +2583,15 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
       post(item);
     },
     attach, detach, message, reveal,
+    // The project was read again behind an open map, and its code had changed (files edited while
+    // the map was closed): the map shown from what was saved catches up.
+    async graphRead(entry: any) {
+      const item = projects.get(entry.root.toString());
+      if (!item?.host || item.closed) return;
+      await markSinceRead(item);
+      void wiringFor(item, dbFor(item, false), item.entry.graph).catch(() => undefined);
+      if (item.host && !item.closed) post(item);
+    },
     // Command palette: map the whole system, with one confirmation.
     fromEntry: async (entry: any) => { const item = projectFor(entry); await show(entry); await buildSystem(item, { confirm: true }); post(item); },
     regenerate: async (entry: any) => { const item = projectFor(entry); await show(entry); await buildSystem(item, { force: true }); post(item); },

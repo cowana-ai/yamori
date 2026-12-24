@@ -63,4 +63,4 @@ async function mappedMulti() {
   return { temp, root, home, db, graph, cleanup() { closeStageDb(dbPath(root)); removeTemp(temp); } };
 }
 
-module.exports = { mapped, mappedMulti, STAGES };
+module.exports = { removeTemp, mapped, mappedMulti, STAGES };

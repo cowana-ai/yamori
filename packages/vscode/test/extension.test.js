@@ -2020,13 +2020,35 @@ test('the open map keeps up with files: new, changed and deleted ones, and what 
     h.map.dispose();
     await fs.writeFile(path.join(h.root, 'pipeline/later.py'), 'def later():\n    return 2\n');
     await h.commands.get('yamori.stages.open')(h.Uri.file(h.root));
-    assert.ok((await files())['pipeline/later.py'], 'opening the map reads the project again');
+    await until(async () => (await files())['pipeline/later.py'], 'opening the map reads the project again');
     // Back in VS Code after changes its watcher missed.
     await fs.writeFile(path.join(h.root, 'pipeline/missed.py'), 'def missed():\n    return 3\n');
     h.focusWindow();
     await until(async () => (await files())['pipeline/missed.py'], 'coming back to the window reads it too');
     assert.equal(h.requests.length + h.generated.length, 0, 'with no AI');
   } finally { await h.close(); }
+});
+
+test('a project that has not changed costs nothing: reopening the map and coming back to VS Code read no file and save no graph', async () => {
+  const path = require('node:path'), fs = require('node:fs/promises');
+  const h = await editorHarness({ autoNotes: false }), readFile = fs.readFile;
+  try {
+    const graph = path.join(await h.store(), 'graph.json'), wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+    // The first read is saved, then nothing moves.
+    h.focusWindow(); await wait(300);
+    const before = (await fs.stat(graph)).mtimeMs, read = [];
+    // Empty files have no record to keep: they are looked at, with nothing in them to read.
+    fs.readFile = function (file, ...rest) { if (/\.py$/.test(String(file)) && !/__init__/.test(String(file))) read.push(path.basename(String(file))); return readFile.call(this, file, ...rest); };
+    h.focusWindow(); await wait(300);
+    h.map.dispose();
+    await h.commands.get('yamori.stages.open')(h.Uri.file(h.root)); await wait(300);
+    assert.deepEqual(read, [], 'no source file is read again');
+    assert.equal((await fs.stat(graph)).mtimeMs, before, 'and the graph is not saved again');
+    // One changed file is the only one read.
+    await fs.appendFile(path.join(h.root, 'main.py'), '\n# later\n');
+    h.focusWindow(); await wait(300);
+    assert.deepEqual([...new Set(read)], ['main.py']);
+  } finally { fs.readFile = readFile; await h.close(); }
 });
 
 test('Yamori: Open the Plan: the map\'s Plan view, or your agent when there is no plan yet', async () => {

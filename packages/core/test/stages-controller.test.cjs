@@ -2,6 +2,7 @@
 require('./helpers/user-dir.cjs');
 const test = require('node:test'), assert = require('node:assert/strict');
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
+const { removeTemp } = require('./helpers/mapped.cjs');
 const project = require('../src/project/graph.cjs');
 const { available, closeStageDb, dbPath } = require('../src/stages/db.ts');
 const { createStages } = require('../src/stages/controller.ts');
@@ -124,7 +125,7 @@ async function setup({ obsidianConfig = '/nonexistent/obsidian.json', answers = 
   const last = () => posted.filter(message => message.type === 'stages').at(-1).state;
   const item = screen.projectFor(entry);
   const settle = async () => { while (item.estimating) await new Promise(resolve => setTimeout(resolve, 5)); };
-  return { api, root, entry, screen, posted, send, last, settle, settings, item, map, live: model.live, fail: model.fail, calls: model.calls, close() { screen.dispose(); closeStageDb(dbPath(root)); }, cleanup() { this.close(); fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); } };
+  return { api, root, entry, screen, posted, send, last, settle, settings, item, map, live: model.live, fail: model.fail, calls: model.calls, close() { screen.dispose(); closeStageDb(dbPath(root)); }, cleanup() { this.close(); removeTemp(root); } };
 }
 
 test('one click maps the whole system: every part, its steps in plain words, and how the parts connect', { skip }, async () => {
@@ -1119,6 +1120,25 @@ test('bins map: the current plan is placed on the map (map/plan), the shell sign
     ctx.entry.plans.current.updatedAt = 2;
     ctx.screen.planChanged(ctx.entry);
     assert.equal(ctx.posted.length, 0, 'bins off: the layered map hears nothing new');
+  } finally { ctx.cleanup(); }
+});
+
+test('graphRead: an open map shown from what was saved marks what changed while it was closed, once the project is read again', { skip }, async () => {
+  const ctx = await setup();
+  try {
+    await ctx.send({ type: 'buildSystem' });
+    const file = 'agents/sales/crm.py', full = path.join(ctx.root, file), text = fs.readFileSync(full, 'utf8');
+    const stale = () => { const db = ctx.screen.dbFor(ctx.item); return db.workflows().flatMap(part => db.staleStages(part.id)).length; };
+    assert.equal(stale(), 0);
+    fs.writeFileSync(full, text.replace(/(def save_score[^\n]*\n)/, '$1    print("saving")\n'));
+    // Opened with the saved graph: the edit is not known yet.
+    await ctx.screen.show(ctx.entry);
+    assert.equal(stale(), 0);
+    ctx.entry.graph = await project.scanFolder(ctx.root, ctx.entry.graph, new project.Indexer());
+    ctx.posted.length = 0;
+    await ctx.screen.graphRead(ctx.entry);
+    assert.ok(stale() > 0, 'the step is marked');
+    assert.ok(ctx.posted.length > 0, 'and the page hears it');
   } finally { ctx.cleanup(); }
 });
 

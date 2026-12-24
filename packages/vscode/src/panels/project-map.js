@@ -93,7 +93,7 @@ module.exports = function projectMapPanel({ engine, vscode, setting, cliPathFor,
       // A file (older agents say tab "read" or "map" for it): the step that holds its line.
       if (rel && request.tab !== 'system') { await openAt(entry, rel, Number.isInteger(request.line) ? request.line : 1); return; }
       ensureSystemPanel(entry);
-      if (entry.opening) await entry.opening;
+      if (!entry.graph && entry.opening) await entry.opening;
       await stagesHost?.reveal(entry, { part: request.part, step: request.step, file: rel });
     }
     // Plans from the agents' own plan mode (/plan in Claude Code, Plan mode in
@@ -187,10 +187,20 @@ module.exports = function projectMapPanel({ engine, vscode, setting, cliPathFor,
       if ((await fs.stat(real)).size > project.sourceLimit(uri.fsPath)) throw new Error('Too large.');
       const text = await fs.readFile(real, 'utf8'); return raw ? text : project.sourceView(uri.fsPath, text).text;
     }
+    // Each file's size, times and inode, as one string; none for a file with unsaved edits.
+    async function stampsOf(files) {
+      const unsaved = new Set((api.workspace.textDocuments || []).filter(doc => doc.isDirty).map(doc => doc.uri.toString())), out = new Map();
+      for (let at = 0; at < files.length; at += 64) await Promise.all(files.slice(at, at + 64).map(async ({ rel, uri }) => {
+        if (unsaved.has(uri.toString())) return;
+        try { const stat = await fs.stat(uri.fsPath); out.set(rel, [stat.size, stat.mtimeMs, stat.ctimeMs, stat.ino].join(' ')); } catch { /* Gone: the read says so. */ }
+      }));
+      return out;
+    }
     async function scan(entry) {
       if (entry.scanning) { entry.rescan = true; return entry.scanning; }
       entry.busy = true; entry.progress = 'Scanning files…'; entry.error = ''; post(entry);
       entry.scanning = (async () => {
+        let behind = false;
         try {
           const found = await api.workspace.findFiles(new api.RelativePattern(entry.root, SOURCE_GLOB), EXCLUDED_GLOB, project.MAX_FILES * 40);
           const rootReal = await fs.realpath(entry.root.fsPath);
@@ -204,9 +214,16 @@ module.exports = function projectMapPanel({ engine, vscode, setting, cliPathFor,
             const rel = relative(entry.root.fsPath, uri.fsPath);
             if (rel) try { manifests[rel] = await readSource(entry, rootReal, uri); } catch { /* Unreadable manifests add nothing. */ }
           }
-          const scanned = await project.scanFiles(files.filter(item => picked.has(item.rel)).map(item => ({ rel: item.rel, read: () => readSource(entry, rootReal, item.uri, true) })), entry.graph, indexer,
+          // Files the same on disk as when they were read keep their record unread.
+          const chosen = files.filter(item => picked.has(item.rel)), previous = entry.graph, known = entry.stamps || new Map(), stamps = await stampsOf(chosen);
+          const scanned = await project.scanFiles(chosen.map(item => ({ rel: item.rel, same: hash => !!stamps.get(item.rel) && known.get(item.rel) === stamps.get(item.rel) + ' ' + hash, read: () => readSource(entry, rootReal, item.uri, true) })), previous, indexer,
             { onProgress: ({ done, total }) => { entry.progress = `Scanning files ${done}/${total}…`; post(entry); } });
-          entry.graph = { ...project.buildGraph(scanned.records, manifests), scannedAt: Date.now(), limited, root: entry.key };
+          entry.stamps = new Map(Object.entries(scanned.records).filter(([rel]) => stamps.get(rel)).map(([rel, record]) => [rel, stamps.get(rel) + ' ' + record.hash]));
+          const madeFrom = hash(JSON.stringify([manifests, limited]));
+          // Nothing changed: the map stays as it is, with nothing to build, save or draw again.
+          if (previous?.madeFrom === madeFrom && !scanned.parsed && scanned.reused === Object.keys(previous.files).length) return;
+          entry.graph = { ...project.buildGraph(scanned.records, manifests), scannedAt: Date.now(), limited, root: entry.key, madeFrom };
+          behind = !!previous;
           const referenced = (entry.plans?.current?.steps || []).filter(step => !step.newFile).map(step => step.file);
           if (referenced.length) entry.graph = await project.includeSourceFiles(entry.root.fsPath, entry.graph, referenced, indexer, rel => readSource(entry, rootReal, fileUri(entry, rel), true));
           try { await entry.store.save('graph', entry.graph); } catch (e) { entry.error = 'The project map could not be saved locally: ' + e.message; }
@@ -214,13 +231,14 @@ module.exports = function projectMapPanel({ engine, vscode, setting, cliPathFor,
         finally {
           entry.busy = false; entry.progress = undefined; entry.scanning = undefined;
           post(entry); changed(); if (!entry.error) { scheduleAutoNotes(entry); mirror(entry); }
+          if (behind && entry.systemPanel) void stagesHost?.graphRead?.(entry)?.catch(() => {});
         }
         if (entry.rescan) { entry.rescan = false; await scan(entry); }
       })();
       return entry.scanning;
     }
-    // The project as its files are now. Opening the map reads it all again (unchanged files keep
-    // their record); while it is open, a save or a change on disk is read once edits pause: only
+    // The project as its files are now. Opening the map shows what was saved at once and reads the
+    // project again behind it (scan: only files that changed); while it is open, a save or a change on disk is read once edits pause: only
     // the changed files, or the whole folder when one is new or gone.
     function readAgain(entry) {
       const reading = scan(entry).finally(() => { if (entry.opening === reading) entry.opening = undefined; });
@@ -249,7 +267,9 @@ module.exports = function projectMapPanel({ engine, vscode, setting, cliPathFor,
     }
     async function rescanFiles(entry, files) {
       const rootReal = await fs.realpath(entry.root.fsPath);
-      entry.graph = await project.includeSourceFiles(entry.root.fsPath, entry.graph, files, indexer, rel => readSource(entry, rootReal, fileUri(entry, rel), true));
+      const before = entry.graph;
+      entry.graph = await project.includeSourceFiles(entry.root.fsPath, before, files, indexer, rel => readSource(entry, rootReal, fileUri(entry, rel), true));
+      if (entry.graph === before) return entry;
       // Saved once edits pause, not on every save: a large project's graph is megabytes, and an
       // older copy only means the next opening hashes a few more files.
       clearTimeout(entry.graphSaveTimer);
@@ -493,6 +513,8 @@ module.exports = function projectMapPanel({ engine, vscode, setting, cliPathFor,
     // The map at a file's line, beside the code.
     async function openAt(entry, rel, line = 1) {
       ensureSystemPanel(entry, { beside: true });
+      // This file as it is now, before the rest is read, so the line lands on its step.
+      if (entry.graph) await rescanFiles(entry, [rel]).catch(() => {});
       await stagesHost?.openAt(entry, { file: rel, line });
     }
     // The map on its Plan view.
@@ -556,7 +578,7 @@ module.exports = function projectMapPanel({ engine, vscode, setting, cliPathFor,
       async showStages(entry) { if (!entry.systemPanel) ensureSystemPanel(entry); },
       rootFor: uri => api.workspace.getWorkspaceFolder?.(uri)?.uri?.fsPath,
       relative: (entry, uri) => relative(entry.root.fsPath, uri.fsPath),
-      async ensureGraph(entry) { if (entry.opening) await entry.opening; if (!entry.graph) await scan(entry); if (!entry.graph) throw new Error(entry.error || 'This folder could not be mapped.'); return entry; },
+      async ensureGraph(entry) { if (!entry.graph && entry.opening) await entry.opening; if (!entry.graph) await scan(entry); if (!entry.graph) throw new Error(entry.error || 'This folder could not be mapped.'); return entry; },
       rescanFiles,
       // Notebooks as their code view, the text the indexer's lines refer to.
       async readSource(entry, rel) { return readSource(entry, await fs.realpath(entry.root.fsPath), fileUri(entry, rel), !/\.ipynb$/i.test(rel)); },
