@@ -93,6 +93,7 @@ module.exports = function projectMapPanel({ engine, vscode, setting, cliPathFor,
       // A file (older agents say tab "read" or "map" for it): the step that holds its line.
       if (rel && request.tab !== 'system') { await openAt(entry, rel, Number.isInteger(request.line) ? request.line : 1); return; }
       ensureSystemPanel(entry);
+      if (entry.opening) await entry.opening;
       await stagesHost?.reveal(entry, { part: request.part, step: request.step, file: rel });
     }
     // Plans from the agents' own plan mode (/plan in Claude Code, Plan mode in
@@ -217,6 +218,44 @@ module.exports = function projectMapPanel({ engine, vscode, setting, cliPathFor,
         if (entry.rescan) { entry.rescan = false; await scan(entry); }
       })();
       return entry.scanning;
+    }
+    // The project as its files are now. Opening the map reads it all again (unchanged files keep
+    // their record); while it is open, a save or a change on disk is read once edits pause: only
+    // the changed files, or the whole folder when one is new or gone.
+    function readAgain(entry) {
+      const reading = scan(entry).finally(() => { if (entry.opening === reading) entry.opening = undefined; });
+      entry.opening = reading;
+    }
+    function fileChanged(uri) {
+      if (uri?.scheme !== 'file') return;
+      for (const entry of maps.values()) {
+        const rel = entry.systemPanel && relative(entry.root.fsPath, uri.fsPath);
+        // Yamori's own files (notes, pseudocode copies) are not the project's.
+        if (!rel || rel.startsWith('.yamori/')) continue;
+        (entry.changedFiles ||= new Set()).add(rel);
+        clearTimeout(entry.changedTimer);
+        entry.changedTimer = setTimeout(() => void readChanged(entry).catch(() => {}), 1200);
+      }
+    }
+    async function readChanged(entry) {
+      const files = [...entry.changedFiles || []]; entry.changedFiles = undefined;
+      if (!entry.systemPanel || entry.closed || !files.length) return;
+      const there = await Promise.all(files.map(rel => fs.access(path.join(entry.root.fsPath, ...rel.split('/'))).then(() => true, () => false)));
+      if (entry.scanning || files.length > 200 || files.some((rel, index) => !there[index] || !entry.graph?.files[rel])) { await scan(entry); return; }
+      const before = entry.graph;
+      await rescanFiles(entry, files);
+      if (entry.graph === before) return;
+      changed(); scheduleAutoNotes(entry); mirror(entry);
+    }
+    async function rescanFiles(entry, files) {
+      const rootReal = await fs.realpath(entry.root.fsPath);
+      entry.graph = await project.includeSourceFiles(entry.root.fsPath, entry.graph, files, indexer, rel => readSource(entry, rootReal, fileUri(entry, rel), true));
+      // Saved once edits pause, not on every save: a large project's graph is megabytes, and an
+      // older copy only means the next opening hashes a few more files.
+      clearTimeout(entry.graphSaveTimer);
+      entry.graphSaveTimer = setTimeout(() => { void entry.store.save('graph', entry.graph).catch(() => {}); }, 3000);
+      entry.graphSaveTimer.unref?.();
+      return entry;
     }
     // AI notes run on their own after each scan and whenever a mapped file is
     // opened. Like explanations they are tool-free requests
@@ -442,7 +481,8 @@ module.exports = function projectMapPanel({ engine, vscode, setting, cliPathFor,
       panel.webview.html = stagesHTML(context.globalState.get('readingPalette', 'auto'));
       entry.systemPanel = panel;
       stagesHost?.attach(entry, panel.webview);
-      panel.onDidDispose(() => { if (entry.systemPanel !== panel) return; entry.systemPanel = undefined; stagesHost?.detach(entry); });
+      readAgain(entry);
+      panel.onDidDispose(() => { if (entry.systemPanel !== panel) return; entry.systemPanel = undefined; clearTimeout(entry.changedTimer); stagesHost?.detach(entry); });
       panel.onDidChangeViewState?.(() => { if (panel.active) noteView(entry, { tab: 'Your System' }); });
       panel.webview.onDidReceiveMessage(async message => {
         // The controller shows its own errors in the map; what escapes it goes to the log.
@@ -516,17 +556,8 @@ module.exports = function projectMapPanel({ engine, vscode, setting, cliPathFor,
       async showStages(entry) { if (!entry.systemPanel) ensureSystemPanel(entry); },
       rootFor: uri => api.workspace.getWorkspaceFolder?.(uri)?.uri?.fsPath,
       relative: (entry, uri) => relative(entry.root.fsPath, uri.fsPath),
-      async ensureGraph(entry) { if (!entry.graph) await scan(entry); if (!entry.graph) throw new Error(entry.error || 'This folder could not be mapped.'); return entry; },
-      async rescanFiles(entry, files) {
-        const rootReal = await fs.realpath(entry.root.fsPath);
-        entry.graph = await project.includeSourceFiles(entry.root.fsPath, entry.graph, files, indexer, rel => readSource(entry, rootReal, fileUri(entry, rel), true));
-        // Saved once edits pause, not on every save: a large project's graph is megabytes, and an
-        // older copy only means the next opening hashes a few more files.
-        clearTimeout(entry.graphSaveTimer);
-        entry.graphSaveTimer = setTimeout(() => { void entry.store.save('graph', entry.graph).catch(() => {}); }, 3000);
-        entry.graphSaveTimer.unref?.();
-        return entry;
-      },
+      async ensureGraph(entry) { if (entry.opening) await entry.opening; if (!entry.graph) await scan(entry); if (!entry.graph) throw new Error(entry.error || 'This folder could not be mapped.'); return entry; },
+      rescanFiles,
       // Notebooks as their code view, the text the indexer's lines refer to.
       async readSource(entry, rel) { return readSource(entry, await fs.realpath(entry.root.fsPath), fileUri(entry, rel), !/\.ipynb$/i.test(rel)); },
       reveal: (entry, rel, line, options) => entry.graph?.files[rel] ? reveal(entry, rel, line, undefined, options) : undefined,
@@ -677,6 +708,7 @@ module.exports = function projectMapPanel({ engine, vscode, setting, cliPathFor,
         for (const entry of maps.values()) Object.assign(entry, { graph: undefined, notes: { files: {} }, layout: {}, explanations: {}, plans: {} });
         changed();
       },
+      fileChanged,
       rescanOpen() { for (const entry of maps.values()) if (entry.systemPanel) void scan(entry); },
       // An AI just became ready: maps that were waiting for one write their notes.
       aiReady() {

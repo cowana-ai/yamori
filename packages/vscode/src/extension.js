@@ -244,12 +244,14 @@ async function activate(context) {
   command('yamori.stages.fromEntry', async () => stageScreen.fromEntry(await stageEntry()));
   command('yamori.stages.regenerate', async () => stageScreen.regenerate(await stageEntry()));
   command('yamori.map.resetLayout', async () => stageScreen.resetMapLayout(await stageEntry()));
-  if (vscode.workspace.onDidSaveTextDocument) context.subscriptions.push(vscode.workspace.onDidSaveTextDocument(doc => { void stageScreen.saved(doc.uri).catch(() => {}); }));
+  if (vscode.workspace.onDidSaveTextDocument) context.subscriptions.push(vscode.workspace.onDidSaveTextDocument(doc => { projectMap.fileChanged(doc.uri); void stageScreen.saved(doc.uri).catch(() => {}); }));
+  // Back in VS Code: what its file watcher missed meanwhile.
+  if (vscode.window.onDidChangeWindowState) context.subscriptions.push(vscode.window.onDidChangeWindowState(state => { if (state.focused) projectMap.rescanOpen(); }));
   // Edits made outside VS Code's editor (your terminal agent, git pull, a branch
   // switch) reach Your System too. Only files already in a map do any work.
   if (vscode.workspace.createFileSystemWatcher) {
     const watcher = vscode.workspace.createFileSystemWatcher(SOURCE_GLOB);
-    const changed = uri => { if (!IGNORED_CHANGE.test(uri?.fsPath || '')) void stageScreen.saved(uri).catch(() => {}); };
+    const changed = uri => { if (IGNORED_CHANGE.test(uri?.fsPath || '')) return; projectMap.fileChanged(uri); void stageScreen.saved(uri).catch(() => {}); };
     context.subscriptions.push(watcher, watcher.onDidChange(changed), watcher.onDidCreate(changed), watcher.onDidDelete(changed));
   }
   // Deep links from Obsidian notes: vscode://cowana-ai.yamori/open?file=<repo-relative>&line=N[&root=<abs>]

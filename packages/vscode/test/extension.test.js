@@ -1201,12 +1201,12 @@ async function editorHarness(settings = {}, options = {}) {
     commands: { registerCommand(id, fn) { harness.commands.set(id, fn); return noop(); } },
     workspace: { isTrusted: options.trusted !== false, onDidGrantWorkspaceTrust: fn => { (harness.trustListeners ||= []).push(fn); harness.grantTrust = () => harness.trustListeners.forEach(listener => listener()); return noop(); }, workspaceFolders: [{ uri: new Uri(root) }], textDocuments: [], getWorkspaceFolder: uri => uri.fsPath.startsWith(root) ? { uri: new Uri(root) } : undefined, asRelativePath: uri => path.relative(root, uri.fsPath).split(path.sep).join('/'), openTextDocument: docFor,
       findFiles: async pattern => (await walk(root)).filter(file => /package\.json/.test(pattern.pattern) ? false : /\.(py|md|mdx|txt|rst|json|yaml|yml|toml|ini|cfg)$/.test(file)).map(file => new Uri(file)),
-      createFileSystemWatcher: () => ({ onDidCreate: noop, onDidDelete: noop, onDidChange: noop, dispose() {} }), getConfiguration: () => ({ get: (key, fallback) => key in settings ? settings[key] : fallback, inspect: key => /^(claude|codex|cursor)Path$/.test(key) && key in settings ? { globalValue: settings[key] } : {} }), onDidChangeTextDocument: fn => { harness.changeDocument = fn; return noop(); }, onDidSaveTextDocument: fn => { harness.saveDocument = fn; return noop(); } },
-    window: { createStatusBarItem: statusItem, activeTextEditor: undefined, visibleTextEditors: [], createTextEditorDecorationType: noop, onDidChangeActiveTextEditor: noop, showErrorMessage(message) { throw new Error(message); }, showInformationMessage: async () => undefined,
+      createFileSystemWatcher: () => { const on = kind => fn => { (harness.fileListeners ||= []).push([kind, fn]); return noop(); }; harness.fileEvent = (kind, uri) => harness.fileListeners.forEach(([name, fn]) => name === kind && fn(uri)); return { onDidCreate: on('create'), onDidDelete: on('delete'), onDidChange: on('change'), dispose() {} }; }, getConfiguration: () => ({ get: (key, fallback) => key in settings ? settings[key] : fallback, inspect: key => /^(claude|codex|cursor)Path$/.test(key) && key in settings ? { globalValue: settings[key] } : {} }), onDidChangeTextDocument: fn => { harness.changeDocument = fn; return noop(); }, onDidSaveTextDocument: fn => { harness.saveDocument = fn; return noop(); } },
+    window: { createStatusBarItem: statusItem, activeTextEditor: undefined, visibleTextEditors: [], createTextEditorDecorationType: noop, onDidChangeActiveTextEditor: noop, onDidChangeWindowState: fn => { harness.focusWindow = () => fn({ focused: true }); return noop(); }, showErrorMessage(message) { throw new Error(message); }, showInformationMessage: async () => undefined,
       showWarningMessage: async message => { harness.warnings.push(message); return harness.answer; },
       onDidCloseTerminal(fn) { (harness.terminalClosers ||= []).push(fn); return noop(); },
       showTextDocument: async (doc, options) => { harness.shown.push([path.relative(root, doc.uri.fsPath).split(path.sep).join('/'), options?.selection?.start.line]); return { document: doc, setDecorations() {}, revealRange() {} }; },
-      createWebviewPanel: type => { const panel = { type, messages: [], reveal() {}, onDidDispose: noop, ...(type === 'yamori' ? { onDidDispose(fn) { this.onClose = fn; return noop(); }, dispose() { this.onClose?.(); } } : {}), onDidChangeViewState: noop, webview: { postMessage: m => panel.messages.push(JSON.parse(JSON.stringify(m))), onDidReceiveMessage(fn) { panel.receive = fn; return noop(); } } }; harness.panels.push(panel); return panel; } },
+      createWebviewPanel: type => { const panel = { type, messages: [], reveal() {}, onDidDispose: noop, ...(type === 'yamoriSystem' ? { onDidDispose(fn) { this.onClose = fn; return noop(); }, dispose() { this.onClose?.(); } } : {}), onDidChangeViewState: noop, webview: { postMessage: m => panel.messages.push(JSON.parse(JSON.stringify(m))), onDidReceiveMessage(fn) { panel.receive = fn; return noop(); } } }; harness.panels.push(panel); return panel; } },
     env: { clipboard: { writeText: async () => {} } } };
   harness.vscode = vscode;
   const real = require('yamori/internal/engine/engine.cjs');
@@ -1998,6 +1998,36 @@ if(r.id===2 && r.result?.answers){out({method:'item/completed',params:{item:{typ
   } finally { await fs.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
 });
 
+
+test('the open map keeps up with files: new, changed and deleted ones, and what changed while it was closed', async () => {
+  const path = require('node:path'), fs = require('node:fs/promises');
+  const h = await editorHarness({ autoNotes: false });
+  try {
+    const files = async () => (await h.stored('graph')).files, at = rel => h.Uri.file(path.join(h.root, rel));
+    const until = async (check, label) => { let ok; for (let i = 0; i < budget(6000) / 40 && !(ok = await check()); i++) await new Promise(resolve => setTimeout(resolve, 40)); assert.ok(ok, label); };
+    // An agent creates a file: no save in the editor, only the file watcher.
+    await fs.writeFile(path.join(h.root, 'pipeline/fresh.py'), 'def fresh():\n    return 1\n');
+    h.fileEvent('create', at('pipeline/fresh.py'));
+    await until(async () => (await files())['pipeline/fresh.py'], 'a new file is read');
+    // An edit to a file, saved in the editor.
+    await fs.writeFile(path.join(h.root, 'pipeline/fresh.py'), 'def renamed():\n    return 1\n');
+    h.saveDocument({ uri: at('pipeline/fresh.py') });
+    await until(async () => JSON.stringify((await files())['pipeline/fresh.py']).includes('renamed'), 'an edit is read');
+    await fs.rm(path.join(h.root, 'pipeline/fresh.py'));
+    h.fileEvent('delete', at('pipeline/fresh.py'));
+    await until(async () => !(await files())['pipeline/fresh.py'], 'a deleted file leaves');
+    // Files made while the map is closed (or VS Code is) are read when it opens.
+    h.map.dispose();
+    await fs.writeFile(path.join(h.root, 'pipeline/later.py'), 'def later():\n    return 2\n');
+    await h.commands.get('yamori.stages.open')(h.Uri.file(h.root));
+    assert.ok((await files())['pipeline/later.py'], 'opening the map reads the project again');
+    // Back in VS Code after changes its watcher missed.
+    await fs.writeFile(path.join(h.root, 'pipeline/missed.py'), 'def missed():\n    return 3\n');
+    h.focusWindow();
+    await until(async () => (await files())['pipeline/missed.py'], 'coming back to the window reads it too');
+    assert.equal(h.requests.length + h.generated.length, 0, 'with no AI');
+  } finally { await h.close(); }
+});
 
 test('Yamori: Open the Plan: the map\'s Plan view, or your agent when there is no plan yet', async () => {
   const h = await editorHarness({ autoNotes: false });
