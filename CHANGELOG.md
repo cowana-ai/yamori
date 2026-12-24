@@ -1,5 +1,12 @@
 # Changelog
 
+### 0.31.0 · 2026-12-24
+
+- VS Code has one screen, the map: the gecko, the status bar, links above the code, a folder's menu, plans and your agent's `show_in_yamori` all open Your System, the same page as `yamori open`, at the file and line you are on. The older file reader, project guide (Files, File links, Plan) and change-review panels are gone, with their commands and settings. Approve a plan from the map's plan view; questions about selected code go to your agent in the terminal. Opening the map no longer marks a step as changed when only other code in its file changed.
+
+
+- Large projects keep up better after an edit: the links between files are made again in about 50 ms instead of 1 s on 4,000 files. In VS Code the map opens at once from what was saved and reads the project behind it, only the files that changed.
+
 ### 0.30.0 · 2026-12-23
 
 - Your agents on the map: a chip for each agent on this computer in the bottom bar (its gecko and a dot while it works), and a card with its sessions in this project and what is connected, with Connect for that one agent (VS Code and the browser map). Settings becomes pages with a menu, its Agents page first: a row for each agent, installed or not.
