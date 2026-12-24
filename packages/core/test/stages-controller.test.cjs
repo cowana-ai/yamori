@@ -1076,7 +1076,7 @@ test('bins map: the current plan is placed on the map (map/plan), the shell sign
     assert.equal(reply.req, 5); assert.equal(reply.plan.goal, 'Retry replies');
     assert.ok(reply.plan.steps[0].places.some(place => place.part === 'email-helper' && place.stage === 'answer' && place.position === step.position), 'a step lands on the mapped step its lines overlap');
     assert.deepEqual(reply.plan.steps[1].places, [], 'a new file has no place yet');
-    assert.equal(reply.plan.stepsBy, undefined, 'a Plan tab plan says nothing about who listed it');
+    assert.equal(reply.plan.stepsBy, undefined, 'a plan saved with save_plan says nothing about who listed it');
     // An agent's plan: who listed its steps, and what it changes off the map (project/plan-steps.ts).
     ctx.entry.plans.current = { ...ctx.entry.plans.current, origin: 'native', native: { agent: 'claude', hash: 'h1', at: 1, steps: 'model' }, unmapped: ['prompts/answer.md: Say why'] };
     await ctx.send({ type: 'map/plan', req: 51 });
@@ -1100,9 +1100,13 @@ test('bins map: the current plan is placed on the map (map/plan), the shell sign
     await ctx.send({ type: 'map/plan', req: 7 });
     assert.match(ctx.posted.find(message => message.type === 'map/plan' && message.req === 7).busy.text, /Writing pseudocode/);
     ctx.entry.planBusy = undefined;
-    let opened = 0; ctx.map.openPlan = async () => { opened++; };
-    await ctx.send({ type: 'openPlan', step: 's1' });
-    assert.equal(opened, 1, 'Open in Plan asks the panel for the Plan tab');
+    // Approve & implement goes to the host's agent terminal, where there is one.
+    const canApprove = () => { ctx.posted.length = 0; ctx.screen.repost(); return ctx.posted.find(message => message.type === 'map/shell')?.state.canApprovePlan; };
+    assert.equal(canApprove(), false);
+    ctx.map.planApprove = async (_entry, planId) => { calls.push(['approve', planId]); };
+    assert.equal(canApprove(), true);
+    await ctx.send({ type: 'planApprove', plan: ctx.entry.plans.current.id });
+    assert.deepEqual(calls.at(-1), ['approve', ctx.entry.plans.current.id]);
     // Delete plan, from the map's plan view, goes to the panel's own plan code.
     const id = ctx.entry.plans.current.id;
     ctx.map.planDelete = async (_entry, planId) => { calls.push(['delete', planId]); };
@@ -1115,6 +1119,37 @@ test('bins map: the current plan is placed on the map (map/plan), the shell sign
     ctx.entry.plans.current.updatedAt = 2;
     ctx.screen.planChanged(ctx.entry);
     assert.equal(ctx.posted.length, 0, 'bins off: the layered map hears nothing new');
+  } finally { ctx.cleanup(); }
+});
+
+test('openAt: the map opens at the step that holds a file\'s line, once its page is up; a file off the map says so', { skip }, async () => {
+  const ctx = await setup();
+  try {
+    await ctx.send({ type: 'buildSystem' });
+    ctx.settings['map.bins'] = true;
+    const went = () => ctx.posted.filter(message => message.type === 'map/go');
+    const line = fs.readFileSync(path.join(ctx.root, 'agents/sales/crm.py'), 'utf8').split('\n').findIndex(text => /def save_score/.test(text)) + 1;
+    ctx.posted.length = 0;
+    await ctx.screen.openAt(ctx.entry, { file: 'agents/sales/crm.py', line });
+    assert.equal(went().length, 0, 'the page is still loading');
+    await ctx.send({ type: 'ready' });
+    assert.equal(went().length, 1);
+    const place = went()[0];
+    assert.match(place.keys[0], /^job:/); assert.match(place.keys[1], /^stage:/);
+    assert.equal(place.keys.at(-1), 'step:agents/sales/crm.py#save_score'); assert.equal(place.title, 'save_score');
+    // Open already: at once. A line outside every step lights the file's steps.
+    await ctx.screen.openAt(ctx.entry, { file: 'agents/sales/crm.py', line: 9999 });
+    assert.equal(went().length, 2);
+    assert.ok(went()[1].flash.length && went()[1].flash.every(key => key.startsWith('step:agents/sales/crm.py#')));
+    await ctx.screen.openAt(ctx.entry, { file: 'nowhere.py', line: 1 });
+    assert.equal(went()[2].missing, true);
+    // A plan asked for while the page loads wins over a place.
+    ctx.screen.attach(ctx.entry, { postMessage: message => ctx.posted.push(message) });
+    await ctx.screen.openAt(ctx.entry, { file: 'agents/sales/crm.py', line });
+    ctx.screen.showPlan(ctx.entry);
+    ctx.posted.length = 0;
+    await ctx.send({ type: 'ready' });
+    assert.equal(ctx.posted.filter(message => message.type === 'map/showPlan').length, 1); assert.equal(went().length, 0);
   } finally { ctx.cleanup(); }
 });
 
@@ -1470,7 +1505,7 @@ test('changed pseudocode is updated in the background: changed blocks only, quic
   } finally { engine.generate = realGenerate; Object.assign(timing, saved); ctx.cleanup(); }
 });
 
-test('background pseudocode: one failing file does not stop the others and gets one more try; the daily count survives a reload; the Read panel spends from the same budget', { skip }, async () => {
+test('background pseudocode: one failing file does not stop the others and gets one more try; the daily count survives a reload', { skip }, async () => {
   const saved = { ...timing };
   Object.assign(timing, { delay: 10, idle: 30, autoQuiet: 400 });
   const engine = require('../src/engine/engine.cjs');
@@ -1506,18 +1541,12 @@ test('background pseudocode: one failing file does not stop the others and gets 
     assert.deepEqual(ctx.screen.state(ctx.item).changes.background.files, []);
     // The calls a failed try made are logged and spent from the budget.
     assert.equal(ctx.item.db.calls().filter(call => /^agents\/email\/run\.py · failed after 2 calls$/.test(call.note || '')).length, 2);
-    // The Read panel's updates spend from the same budget, and are logged.
-    const uri = { scheme: 'file', fsPath: file('agents/email/inbox.py') };
-    const before = ctx.screen.state(ctx.item).changes.background.today;
-    await ctx.screen.autoSpent(uri, 2, '2 requests');
-    assert.equal(ctx.screen.state(ctx.item).changes.background.today, before + 2);
-    ctx.settings.aiCallsPerDay = before + 2;
-    assert.deepEqual(await ctx.screen.autoAllowed(uri), { ok: false, reason: 'Auto-update paused: ' + (before + 2) + ' background AI requests today (yamori.aiCallsPerDay). Use Update all to update now.' });
     // A reload (a new controller on the same project) still knows today's count.
+    const today = ctx.screen.state(ctx.item).changes.background.today;
+    assert.ok(today > 0);
     ctx.close(); closed = true;
     again = await setup({ root: ctx.root });
-    again.settings.aiCallsPerDay = before + 2;
-    assert.equal((await again.screen.autoAllowed(uri)).ok, false, 'the count was kept');
+    assert.equal(again.screen.state(again.item).changes.background.today, today, 'the count was kept');
   } finally { engine.generate = realGenerate; Object.assign(timing, saved); if (!closed) ctx.close(); again?.close(); fs.rmSync(ctx.root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
 });
 

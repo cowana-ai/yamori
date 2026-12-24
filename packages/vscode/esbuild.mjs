@@ -1,9 +1,8 @@
 // Bundles the extension into dist/ for the VSIX:
 //   dist/extension.js   the extension (CommonJS, `vscode` external)
 //   dist/yamori.mjs     core's `yamori` command (ESM): the MCP server agents start
-//   dist/vendor/        webview libraries (CodeMirror, KaTeX, the terminal)
+//   dist/vendor/        the map page's library (KaTeX)
 //   dist/assets/        core's tree-sitter runtime and grammars
-//   dist/runner/        trace.py (runs a test, only behind workspace trust)
 // Core (`yamori`) is bundled from its TypeScript source, prompts included.
 // src/paths.js finds these files; esbuild defines YAMORI_BUNDLE so it knows.
 //
@@ -101,8 +100,6 @@ async function copyAssets(outdir) {
       recursive: true,
     },
   );
-  await fs.mkdir(path.join(outdir, 'runner'), { recursive: true });
-  await fs.copyFile(path.join(PACKAGE_DIR, 'src', 'runner', 'trace.py'), path.join(outdir, 'runner', 'trace.py'));
 }
 
 // Builds into `outdir` (default packages/vscode/dist) and returns esbuild's metafile.

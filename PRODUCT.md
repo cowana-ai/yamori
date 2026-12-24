@@ -16,7 +16,7 @@ One engine, two ways to use it: the VS Code and Cursor extension, where people r
 
 ## Brand Personality
 
-Friendly, clear, playful. Pixel gecko samurai identity. Quiet monochrome chrome, restrained animations, terminal-style planning conversation, green additions and yellow changes.
+Friendly, clear, playful. Pixel gecko samurai identity. Quiet monochrome chrome, restrained animations, green additions and yellow changes.
 
 ## Anti-references
 
@@ -25,7 +25,7 @@ Cluttered toolbars, hidden primary buttons, nested dialogs, verbose academic pse
 ## Design Principles
 
 - Show the main destinations and actions without opening a menu.
-- Keep the canvas and conversation available while exploring a plan.
+- One screen: VS Code and the browser show the same map, and every entry point opens it.
 - Make a change understandable before asking a reader to inspect implementation details.
 - Reuse local cached explanations and keep reading separate from paid generation.
 - Prefer one concise proposed result over repeated descriptions.

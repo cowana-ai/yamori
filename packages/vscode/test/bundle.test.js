@@ -129,24 +129,19 @@ test('the bundle has no npm packages inside, activates like the source, and rend
       const root = path.join(temp, `${name}-project`);
       await copyDir(FIXTURE, root);
       const record = await within(`${name}: activate`, activate(entry, root, path.join(temp, `${name}-storage`)));
-      await within(`${name}: the project panel`, record.commands.get('yamori.map')(record.vscode.Uri.file(root)));
-      for (let i = 0; i < 200 && !record.panels.some((panel) => panel.webview.html); i++)
-        await new Promise((resolve) => setTimeout(resolve, 10));
+      await within(`${name}: the map`, record.commands.get('yamori.stages.open')(record.vscode.Uri.file(root)));
       results[name] = record;
-      // Your System opens in its own tab from the project panel's button, with the very page
-      // the browser map serves (map-host.mjs), so the two look and work the same. The project
-      // panel's page holds no map of its own any more.
-      const guide = record.panels.find((panel) => panel.type === 'yamoriMap');
-      assert.doesNotMatch(guide.webview.html, /id="stages-view"/, `${name}: the project panel holds no map`);
-      for (const handler of guide.handlers) await within(`${name}: open Your System`, handler({ type: 'openSystem' }));
-      for (
-        let i = 0;
-        i < 200 && !record.panels.some((panel) => panel.type === 'yamoriSystem' && panel.webview.html);
-        i++
-      )
-        await new Promise((resolve) => setTimeout(resolve, 10));
+      // Your System is the one screen, with the very page the browser map serves (map-host.mjs),
+      // so the two look and work the same.
       const map = record.panels.find((panel) => panel.type === 'yamoriSystem');
-      assert.ok(map, `${name}: Your System opened in its own tab`);
+      assert.ok(map?.webview.html, `${name}: Your System opened`);
+      // VS Code pads every webview's body by 20px; the browser does not.
+      assert.match(map.webview.html, /body \{[^}]*padding: 0;/, `${name}: the map fills its tab`);
+      assert.deepEqual(
+        record.panels.map((panel) => panel.type),
+        ['yamoriSystem'],
+        `${name}: and nothing else`,
+      );
       const nonceFree = (html) => html.replace(/nonce-[^']+'/g, "nonce-'").replace(/nonce="[^"]*"/g, 'nonce=""');
       if (name === 'src')
         assert.equal(nonceFree(map.webview.html), nonceFree(stagesHTML()), "Your System is the browser map's page");
@@ -177,7 +172,7 @@ test('the bundle has no npm packages inside, activates like the source, and rend
 
     for (const name of ['src', 'dist']) {
       const panels = results[name].panels.filter((panel) => panel.webview.html);
-      assert.ok(panels.length > 0, `${name}: the project guide opened`);
+      assert.ok(panels.length > 0, `${name}: the map opened`);
       for (const panel of panels) {
         const scripts = inlineScripts(panel.webview.html);
         assert.ok(scripts.length > 0, `${name}: ${panel.type} has scripts`);
@@ -233,7 +228,7 @@ test('the bundle has no npm packages inside, activates like the source, and rend
     return new Set([...output.matchAll(/The (\S+) variable is undeclared/g)].map((match) => match[1]));
   };
   // The source page has its own few, behind `typeof` checks (`typeof flowText !== 'undefined' ?
-  // flowText : flowWords()`, `typeof require === 'function' ? require('./guide') : …`); in the
+  // flowText : flowWords()`, `typeof require === 'function' ? require('./plan-canvas') : …`); in the
   // bundle they read flowWords2 and require_guide.
   const inSource = (name, fromSource) =>
     fromSource.has(name) || fromSource.has(name.replace(/\d+$/, '')) || /^require_\w+$/.test(name);

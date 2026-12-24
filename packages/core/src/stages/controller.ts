@@ -327,7 +327,7 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
   function shellState(item: any) {
     if (!available()) return { unavailable: new StageDbUnavailable().message, layered: true };
     const db = dbFor(item, false), vault = notesOf(item), mapped = !!db && db.workflows().length > 0;
-    return { ...shellBase(item, vault), layered: true, ...(bins() ? { bins: true, binsLayout: binsLayout(item), planSig: planSig(planOf(item), item.entry), ...watchShell(item, db) } : {}), mapped, steer: bins() && item.steer ? steerState(item.steer) : undefined, canApplySteer: map.canApplySteer !== false, planTab: map.planTab !== false, part: item.workflowId, stage: item.open, rev: db ? db.rev() : 0, pending: db && item.workflowId ? db.pendingCount(item.workflowId) : 0, followEditor: setting('map.followEditor', true) !== false,
+    return { ...shellBase(item, vault), layered: true, ...(bins() ? { bins: true, binsLayout: binsLayout(item), planSig: planSig(planOf(item), item.entry), ...watchShell(item, db) } : {}), mapped, steer: bins() && item.steer ? steerState(item.steer) : undefined, canApplySteer: map.canApplySteer !== false, canApprovePlan: !!map.planApprove, part: item.workflowId, stage: item.open, rev: db ? db.rev() : 0, pending: db && item.workflowId ? db.pendingCount(item.workflowId) : 0, followEditor: setting('map.followEditor', true) !== false,
       ...(mapped ? {} : { estimate: estimateFor(item) }), ...(db ? { activity: { total: activity(db, { limit: 0 }).total } } : {}) };
   }
   // The bins you dragged (yamori.map.bins): layouts.bins, 'container>bin' → place.
@@ -361,7 +361,7 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
     };
   }
   const binsLayout = (item: any) => { try { return layoutsFor(item).bins || {}; } catch { return {}; } };
-  // The panel's current plan (Plan tab, or the agent's plan mode), and a short signature of
+  // The panel's current plan (an agent's save_plan, or its plan mode), and a short signature of
   // it: the bins map asks for map/plan again when it moves.
   const planOf = (item: any) => item.entry?.plans?.current;
   const planSig = (plan: any, entry: any = {}) => plan?.steps?.length ? [plan.id, plan.updatedAt || 0, plan.steps.length,
@@ -1232,12 +1232,14 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
   function attach(entry: any, host: any) {
     const item = projectFor(entry);
     item.host = host;
+    // A new page: it says 'ready' when it can take a place or a plan.
+    item.pageReady = false;
     try { markChanged(item); } catch { /* Shown on the next post. */ }
     // Notes are kept current by themselves: opening Yamori brings them up to date.
     try { if (dbFor(item, false)) { vaultFor(item); sync(item); } } catch { /* Shown on the next post. */ }
     return item;
   }
-  function detach(entry: any) { const item = projects.get(entry.root.toString()); if (item) item.host = undefined; }
+  function detach(entry: any) { const item = projects.get(entry.root.toString()); if (item) { item.host = undefined; item.pageReady = false; item.landing = undefined; item.planWaiting = false; } }
   // Code that changed while Yamori was closed: hash comparison only.
   // A file's text, for step code.
   // Kept between reads while the file is unchanged on disk (text-cache.ts), so the wiring after an
@@ -1418,6 +1420,9 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
     try { const db = dbFor(item, false); if (db && entry.graph) stages.backfillStepCode(db, entry.graph); } catch { /* Marks fall back to whole files. */ }
     // Follow moved functions, then mark what changed while the map was closed (an agent
     // or git working with the editor shut), so no change waits for the next save.
+    // Marked before as well: the page may have been attached before the first scan, and only a
+    // stage already marked is cleared when its steps' code turns out not to have changed.
+    try { markChanged(item); } catch { /* Marked below. */ }
     await reconcile(item);
     try { markChanged(item); } catch { /* The next save marks it. */ }
     // Parts already marked when the map opens are updated in the background too.
@@ -1450,6 +1455,38 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
     item.workflowId = found?.id; item.open = stage?.id; item.file = file; item.shared = undefined;
     noteSelection(item);
     await show(entry);
+    if (found) landOn(item, { keys: ['job:' + found.id, ...(stage ? ['stage:' + stage.id] : [])], title: stage?.name || found.name });
+    else if (file) landOn(item, landingOf(item, file, 1));
+  }
+  // --- opening the map at a place (the editor's buttons, links, an agent's show_in_yamori) ---
+  // The page takes it once it is up; until then the newest place waits for its 'ready'.
+  function landOn(item: any, place: any) {
+    if (!place) return;
+    if (!item.pageReady) { item.landing = place; return; }
+    item.landing = undefined;
+    void item.host?.postMessage({ type: 'map/go', req: 0, ...place });
+  }
+  // The page is up: it gets the plan or the place asked for while it was loading.
+  function pageUp(item: any) {
+    item.pageReady = true;
+    if (item.planWaiting) { item.planWaiting = false; item.landing = undefined; void item.host?.postMessage({ type: 'map/showPlan' }); }
+    else landOn(item, item.landing);
+  }
+  // Where a file's line sits on the map: the bins on the way down to it. A line outside every
+  // step lights the file's steps in its first stage; a file the map does not have says so.
+  function landingOf(item: any, file: string, line: number) {
+    const db = dbFor(item, false);
+    if (!db || !db.workflows().length) return undefined;
+    const here: any = mapApi.herePayload(db, file, line);
+    if (!here.part) return { file, line, missing: true };
+    const rows = db.steps(here.part, here.stage), refOf = (row: any) => row.file + '#' + row.symbol;
+    const base = ['job:' + here.part, 'stage:' + here.stage];
+    if (here.fileOnly) return { file, line, keys: base, flash: rows.filter((row: any) => row.file === file).map((row: any) => 'step:' + refOf(row)), title: file.split('/').pop() };
+    const chain: string[] = [];
+    let row = rows.find((candidate: any) => candidate.position === here.step);
+    const title = row?.symbol;
+    for (let guard = 0; row && guard < 12; guard++) { chain.unshift('step:' + refOf(row)); const parent: any = row.parent; row = parent ? rows.find((candidate: any) => refOf(candidate) === parent) : undefined; }
+    return { file, line, keys: [...base, ...chain], title };
   }
   // Boxes you dragged keep their place (per graph), until you reset them.
   function layoutsFor(item: any) {
@@ -1935,7 +1972,7 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
     }
     if (layered() && typeof value?.type === 'string' && value.type.startsWith('map/')) { await mapRequest(item, value); return; }
     // Layered: opening the panel is the shell and the System layer, nothing more.
-    if (layered() && value?.type === 'ready') { item.error = ''; postShell(item); await mapRequest(item, { type: 'map/system', req: 0, part: item.workflowId }); if (item.agents) postAgents(item); return; }
+    if (layered() && value?.type === 'ready') { item.error = ''; postShell(item); await mapRequest(item, { type: 'map/system', req: 0, part: item.workflowId }); if (item.agents) postAgents(item); pageUp(item); return; }
     try {
       item.error = ''; await receive(item, value);
       if (['openPart', 'openStage', 'openFile', 'openShared'].includes(value?.type)) noteSelection(item);
@@ -2072,13 +2109,12 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
       case 'refresh': await updateChanged(item, { trigger: 'system.update' }); break;
       case 'refreshPart': await updateChanged(item, { trigger: 'system.update', workflows: [part] }); break;
       case 'refreshStage': await updateChanged(item, { trigger: 'system.update', stageId: message.stage, workflows: [part] }); break;
-      // From a planned bin: the Plan tab, where the plan is edited and run.
-      case 'openPlan': await map.openPlan?.(item.entry, typeof message.step === 'string' ? message.step : undefined); break;
-      // The bins map's Plan view: a note on a plan step, and its proposed pseudocode (the
-      // Plan tab's own planEdit and planDetail, so both views keep one plan).
+      // Approve on the plan view: your agent, in the editor's terminal, does the plan.
+      case 'planApprove': if (typeof message.plan === 'string') await map.planApprove?.(item.entry, message.plan); break;
+      // The bins map's Plan view: a note on a plan step, and its proposed pseudocode.
       case 'planNote': if (typeof message.step === 'string') await map.planNote?.(item.entry, message.step, String(message.note ?? '').slice(0, 2000)); break;
       case 'planDetail': if (typeof message.step === 'string') await map.planDetail?.(item.entry, message.step); break;
-      // Delete the plan (from the map's plan view), as the Plan tab's Delete plan does.
+      // Delete the plan (from the map's plan view).
       case 'planDelete': if (typeof message.plan === 'string') await map.planDelete?.(item.entry, message.plan); break;
       case 'jump': await map.reveal(item.entry, message.file, message.line, { preserveFocus: !!message.preserveFocus, endLine: Number(message.endLine) || undefined }); break;
       case 'flow': await map.openFlow(item.entry, message.file, message.line); break;
@@ -2388,14 +2424,12 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
     queueAuto(item, [...affected] as string[]);
   }
   // A changed file whose saved pseudocode has block hashes and no longer matches the code:
-  // its changed blocks are rewritten in the background. A file open in Read is left to the
-  // Read panel (it updates the file you are reading itself).
+  // its changed blocks are rewritten in the background.
   function pseudocodeDue(item: any, file: string) {
     if (setting('autoRefresh', 'changedBlocks') === 'off' || !map.saveExplanation) return false;
     const saved = item.entry.explanations?.[file]?.logic, text = textOf(item, file);
     if (!saved?.sections?.some((section: any) => section.code) || text === undefined) return false;
     if (saved.hash === stages.contentHash(text)) return false;
-    try { if (map.readerOpen?.(item.entry, file)) return false; } catch { /* Then Yamori does it. */ }
     return true;
   }
 
@@ -2528,28 +2562,15 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
     later();
     post(item);
   }
-  // The Read panel's own automatic updates (a file open in Read) spend from the same budget.
-  async function itemForUri(uri: any) {
-    const entry = await map.entryForFile(uri).catch(() => undefined);
-    return entry ? projectFor(entry) : undefined;
-  }
-  async function autoAllowed(uri: any) {
-    const item = await itemForUri(uri);
-    if (!item) return { ok: true };
-    const over = spent(autoState(item));
-    return over ? { ok: false, reason: over === 'day' ? 'Auto-update paused: ' + perDay() + ' background AI requests today (yamori.aiCallsPerDay). Use Update all to update now.' : 'Auto-update paused: ' + timing.autoCallsPerHour + ' background AI requests in the last hour. Use Update all to update now.' } : { ok: true };
-  }
-  async function autoSpent(uri: any, calls: number, note = '', model: any = null) {
-    const item = await itemForUri(uri);
-    if (!item || !calls) return;
-    spend(item, calls);
-    const rel = map.relative?.(item.entry, uri) || '';
-    try { dbFor(item, false)?.logCall({ trigger: 'system.auto', model, estimated: true, note: [rel, 'Read panel', note].filter(Boolean).join(' · '), at: new Date() }); } catch { /* The count is kept. */ }
-    post(item);
-  }
 
   return {
     show: async (entry: any, options?: any) => show(await map.ensureGraph(entry), options),
+    // The map at a file's line: the step that holds it.
+    async openAt(entry: any, { file, line }: any = {}) {
+      const item = await show(await map.ensureGraph(entry));
+      if (typeof file === 'string' && file) landOn(item, landingOf(item, file, Number(line) || 1));
+      return item;
+    },
     // Another process changed the map (an agent's note, a decision in the CLI): post the
     // panel again; the moved revision makes it ask for the layers it shows.
     external(entry: any, _event: any) {
@@ -2557,7 +2578,7 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
       if (!item || item.closed || !item.host) return;
       post(item);
     },
-    attach, detach, message, reveal, autoAllowed, autoSpent,
+    attach, detach, message, reveal,
     // Command palette: map the whole system, with one confirmation.
     fromEntry: async (entry: any) => { const item = projectFor(entry); await show(entry); await buildSystem(item, { confirm: true }); post(item); },
     regenerate: async (entry: any) => { const item = projectFor(entry); await show(entry); await buildSystem(item, { force: true }); post(item); },
@@ -2582,6 +2603,7 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
     showPlan(entry: any) {
       const item = projects.get(entry.root.toString());
       if (!bins() || !item?.host || item.closed) return;
+      if (!item.pageReady) { item.planWaiting = true; return; }
       void item.host.postMessage({ type: 'map/showPlan' });
     },
     // The panel posted its state: when the plan moved, the bins map hears it (shell planSig).

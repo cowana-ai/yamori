@@ -1773,22 +1773,21 @@ function mountStages(root, post, webState) {
 // The client as a string for a webview script.
 const stagesClient = () => `const createCanvas = ${createCanvas.toString()};\nconst FRAME = ${JSON.stringify(FRAME)};\nconst frameColumns = ${frameColumns.toString()};\nconst frameLayout = ${frameLayout.toString()};\nconst framePath = ${framePath.toString()};\nconst routeRects = ${routeRects.toString()};\nconst nextLevel = ${nextLevel.toString()};\nconst sizeLevel = ${sizeLevel.toString()};\nconst inView = ${inView.toString()};\nconst gridLayout = ${gridLayout.toString()};\nconst pathOf = ${pathOf.toString()};\nconst createInsideView = ${createInsideView.toString()};\nconst createLayeredView = ${createLayeredView.toString()};\nconst BIN_CAPS = ${JSON.stringify(BIN_CAPS)};\nconst groupBins = ${groupBins.toString()};\nconst binGrid = ${binGrid.toString()};\nconst fitRect = ${fitRect.toString()};\nconst pseudoTokens = ${pseudoTokens.toString()};\nconst markdownNodes = ${markdownNodes.toString()};\nconst yamlNodes = ${yamlNodes.toString()};\nconst yamlSource = ${yamlSource.toString()};\nconst sourceTokens = ${sourceTokens.toString()};\nconst GECKO_FRAMES = ${JSON.stringify(GECKO_FRAMES)};\nconst PARTY_FRAMES = ${JSON.stringify(PARTY_FRAMES)};\nconst createSearchParty = ${createSearchParty.toString()};\nconst jobTitle = ${jobTitle.toString()};\nconst createAgentView = ${createAgentView.toString()};\nconst createTimelineView = ${createTimelineView.toString()};\nconst createRulesView = ${createRulesView.toString()};\nconst createBinsAi = ${createBinsAi.toString()};\nconst createBinsProcess = ${createBinsProcess.toString()};\nconst createBinsSearch = ${createBinsSearch.toString()};\nconst createBinsAsks = ${createBinsAsks.toString()}\nconst createBinsAgents = ${createBinsAgents.toString()};\nconst createBinsWorktrees = ${createBinsWorktrees.toString()};\nconst createBinsView = ${createBinsView.toString()};\nconst createMapClient = ${createMapClient.toString()};\nconst lineDiff = ${lineDiff.toString()};\nconst flowText = (${flowWords.toString()})();\nconst stepSearch = ${stepSearch.toString()};\nconst layeredLayout = ${layeredLayout.toString()};\nconst mountStages = ${mountStages.toString()};`;
 
-// The Plan tab's canvas functions (guide.js), for the bins map's Plan view on a standalone
-// page; the project panel's page defines them itself.
+// The Plan view's canvas functions (plan-canvas.js), for the page.
 function planClient() {
-  const guide = require('./guide');
-  return ['proposalKind', 'planPseudocodeDiff', 'planIdeaGraph', 'planFilePathLines', 'planFileHeight', 'planCanvasLayout'].map(name => 'const ' + name + ' = ' + guide[name].toString() + ';').join('\n');
+  const plan = require('./plan-canvas');
+  return ['proposalKind', 'planPseudocodeDiff', 'planIdeaGraph', 'planFilePathLines', 'planFileHeight', 'planCanvasLayout'].map(name => 'const ' + name + ' = ' + plan[name].toString() + ';').join('\n');
 }
 // The map's page: VS Code's Your System tab and the browser map (scripts/map-host.mjs) both
-// serve it, so they look and work the same. The palette is the reader's (paper, slate or auto).
+// serve it, so they look and work the same. The palette is paper, slate or auto.
 function stagesHTML(initialPalette = 'auto') {
-  const { BASE_STYLES, LOGO } = require('./reader');
+  const { BASE_STYLES, LOGO } = require('./base');
   const nonce = randomBytes(18).toString('base64');
   const palette = ['paper', 'slate'].includes(initialPalette) ? initialPalette : 'auto';
   return withBundleNames(`<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}';">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Yamori stages</title><style nonce="${nonce}">${BASE_STYLES}html, body { height: 100%; } body { display: flex; flex-direction: column; } #stages-view { flex: 1; }${STAGES_STYLE}${BINS_STYLE}${SEARCH_STYLE}</style></head>
+<title>Yamori stages</title><style nonce="${nonce}">${BASE_STYLES}html, body { height: 100%; } body { display: flex; flex-direction: column; padding: 0; } #stages-view { flex: 1; }${STAGES_STYLE}${BINS_STYLE}${SEARCH_STYLE}</style></head>
 <body data-palette="${palette}"><section id="stages-view"></section>
 <script nonce="${nonce}">${require('node:fs').readFileSync(require('../paths').vendor('katex.min.js'), 'utf8')}</script>
 <script nonce="${nonce}">

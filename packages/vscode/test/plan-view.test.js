@@ -1,5 +1,5 @@
 'use strict';
-// Plan tests that exercise the Plan canvas view (views/guide.js), split from core's
+// Plan tests that exercise the Plan canvas view (views/plan-canvas.js), split from core's
 // plan tests in C4.
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -34,7 +34,7 @@ async function fixture() {
 }
 
 test('proposal colors distinguish additions and removals, with mixed and unclear changes kept yellow', () => {
-  const { proposalKind } = require('../src/views/guide');
+  const { proposalKind } = require('../src/views/plan-canvas');
   const add = { title: 'Add training support', change: 'Create a training helper.' };
   const remove = { title: 'Remove old helper', change: 'Delete the unused helper.' };
   assert.equal(proposalKind(add), 'add');
@@ -47,7 +47,7 @@ test('proposal colors distinguish additions and removals, with mixed and unclear
 });
 
 test('idea canvas groups shared titles, links explicit file references, and avoids invented or ambiguous relationships', () => {
-  const { planIdeaGraph, planCanvasLayout } = require('../src/views/guide');
+  const { planIdeaGraph, planCanvasLayout } = require('../src/views/plan-canvas');
   const step = (id, file, title, change) => ({ id, file, title, change, why: '', status: 'todo' });
   const plan = { dismissed: [], steps: [step('a', 'train.py', 'Reuse the loader', 'Read batches through data.py.'), step('b', 'evaluate.py', 'Reuse the loader', 'Read the same prepared batches.'), step('c', 'models.py', 'Add a transformer', 'Define the candidate architecture.'), step('d', 'train.py', 'Choose checkpoint', 'Keep weights using validation loss.'), step('e', 'train.py', 'Keep utility', 'Use utils.py.')] };
   const graph = planIdeaGraph(plan, ['data.py', 'left/utils.py', 'right/utils.py', 'unrelated.py']);
@@ -67,7 +67,7 @@ test('idea canvas groups shared titles, links explicit file references, and avoi
 
 
 test('unified proposed pseudocode distinguishes additions, replacements and unchanged context without showing removed text', () => {
-  const { planPseudocodeDiff } = require('../src/views/guide');
+  const { planPseudocodeDiff } = require('../src/views/plan-canvas');
   const diff = planPseudocodeDiff('L11 Read data\nSet limit to 60\nReturn results\nSave results', { before: 'L10 Read data\nSet limit to 90\nReturn results' });
   assert.deepEqual(diff.lines.map(line => line.change), ['', 'change', '', 'add']);
   assert.ok(!diff.lines.some(line => line.text.includes('90')));
@@ -82,7 +82,7 @@ test('unified proposed pseudocode distinguishes additions, replacements and unch
 
 
 test('canvas paths wrap without losing directories and grow file boxes to fit', () => {
-  const { planFilePathLines, planFileHeight, planCanvasLayout } = require('../src/views/guide');
+  const { planFilePathLines, planFileHeight, planCanvasLayout } = require('../src/views/plan-canvas');
   const file = 'src/experiments/transformer/features/long_feature_embedding_name.ts';
   const lines = planFilePathLines(file);
   assert.equal(lines.join(''), file);

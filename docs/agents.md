@@ -1,6 +1,6 @@
 # Yamori for your own agents
 
-[← Yamori](../README.md) · [Getting started](getting-started.md) · [Reading](reading.md) · [Project guide](project-guide.md) · [Tests](tests.md) · [Models & speed](models.md) · [Agents](agents.md) · [MCP tools](mcp.md) · [CLI](cli.md) · [Development](development.md)
+[← Yamori](../README.md) · [Getting started](getting-started.md) · [Your System](stages.md) · [Reading](reading.md) · [Models & speed](models.md) · [Agents](agents.md) · [Development](development.md)
 
 Your own Claude Code, Codex, Grok, Cursor and Antigravity sessions can look things up in Yamori's project map and its pseudocode. When they read a file to understand it, they can also save pseudocode for it, so you see that explanation in Yamori without pressing a button.
 
@@ -41,7 +41,7 @@ That registers `npx -y yamori mcp`, the lean tools, and for every agent but Curs
 
 ## What agents can ask
 
-The lean tools (`npx yamori mcp`) are `find`, `explain_file`, `list_stages`, `get_stage`, `what_changed`, `add_note`, `propose_change` and `past_sessions`. Through the extension, agents also get what needs the editor: what you have open (`get_view`), the Plan canvas (`get_plan`, `save_plan`), bringing something into view (`show_in_yamori`), and writing pseudocode (`pseudocode_guide`, `save_pseudocode`). Every tool, argument and answer budget is in [mcp.md](mcp.md).
+The lean tools (`npx yamori mcp`) are `find`, `explain_file`, `list_stages`, `get_stage`, `what_changed`, `add_note`, `propose_change` and `past_sessions`. Through the extension, agents also get what needs the editor: what you have open (`get_view`), the plan on the map (`get_plan`, `save_plan`), bringing something into view (`show_in_yamori`), and writing pseudocode (`pseudocode_guide`, `save_pseudocode`). Every tool, argument and answer budget is in [mcp.md](mcp.md).
 
 Answers are marked as untrusted project data. The server never runs project code or reads outside the project folder. Only `propose_change` calls a model, and it is rate-limited.
 
@@ -70,6 +70,6 @@ Turn on `yamori.pseudocodeMirror` to keep plain-text pseudocode in `<project>/.y
 
 ## Read the human's current plan
 
-`get_plan` reads the saved Plan canvas directly from extension storage: the goal, proposed steps and source ranges, comments, statuses, and rejected files. Rejected/skipped steps are excluded by default. Use `include_skipped: true` to inspect them, `path` to focus on one file, and `include_pseudocode: true` for generated before/proposed snippets. Plans are proposals, not evidence that code has been changed. Inspect current source before acting on a range.
+`get_plan` reads the saved plan directly from extension storage: the goal, proposed steps and source ranges, comments, statuses, and rejected files. Rejected/skipped steps are excluded by default. Use `include_skipped: true` to inspect them, `path` to focus on one file, and `include_pseudocode: true` for generated before/proposed snippets. Plans are proposals, not evidence that code has been changed. Inspect current source before acting on a range.
 
 The `.yamori` folder is an optional grep-friendly mirror. It is not required for MCP plan access; disabling the mirror does not delete the plan or explanations in extension storage. A running agent may need to reconnect/restart its MCP session to discover a newly installed tool.

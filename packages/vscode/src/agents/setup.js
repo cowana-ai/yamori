@@ -100,8 +100,8 @@ module.exports = function setupScreen({ vscode, os, engine, cliPathFor }) {
       next: pending?.label || '', notice, cards, foot: 'Yamori runs Claude Code, Codex, the Cursor CLI, the Grok CLI or Antigravity’s CLI on this computer with your sign-in and plan limits. Grok and Antigravity answer with their tools turned off.' };
     if (done) {
       const s = statuses[done] || {};
-      view.done = { title: '✓ Yamori will use ' + AI_NAMES[done], text: (s.account ? 'Signed in · ' + s.account + '. ' : '') + 'Change it any time from AI ▾ in a Yamori tab, or with Yamori: Set Up AI.',
-        actions: [{ id: 'read', label: 'Explain current file' }, { id: 'map', label: 'Open project guide' }, { id: 'close', label: 'Close' }] };
+      view.done = { title: '✓ Yamori will use ' + AI_NAMES[done], text: (s.account ? 'Signed in · ' + s.account + '. ' : '') + 'Change it any time with Yamori: Set Up AI.',
+        actions: [{ id: 'map', label: 'Open the map' }, { id: 'close', label: 'Close' }] };
       view.lead = 'You’re ready. Click the gecko beside any script, or Yamori in the status bar.'; view.notice = '';
     }
     return view;
@@ -153,7 +153,7 @@ module.exports = function setupScreen({ vscode, os, engine, cliPathFor }) {
         case 'ready': post(); break;
         case 'check': clearProviderStatus(); await check(); break;
         case 'primary': case 'alt': await act(message.provider, message.type); break;
-        case 'next': if (['read', 'map', 'close'].includes(message.id)) { panel?.dispose?.(); if (message.id !== 'close') await onNext(message.id); } break;
+        case 'next': if (['map', 'close'].includes(message.id)) { panel?.dispose?.(); if (message.id === 'map') await onNext(); } break;
       }
     }
     return {
