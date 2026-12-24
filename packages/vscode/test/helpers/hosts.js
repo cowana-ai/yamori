@@ -118,7 +118,7 @@ function fakeVscode(root, record, overrides = {}) {
     return created;
   };
   // Settings by name under yamori (agentWatch.enabled is yamori.agentWatch's enabled).
-  const settings = { autoNotes: false, chatAutoStart: false, chatInTerminal: false, agentPlanMode: false, ...overrides };
+  const settings = { autoNotes: false, agentPlanMode: false, ...overrides };
   const configuration = (section = 'yamori') => {
     const name = (key) => (section === 'yamori' ? key : `${section.replace(/^yamori\./, '')}.${key}`);
     return {

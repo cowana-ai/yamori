@@ -1953,7 +1953,7 @@ function createBinsView(env) {
   const healthBox = h('div', { id: 'bn-map-health', class: 'bn-list bn-health', role: 'region', 'aria-label': 'Map health', hidden: true });
   // Inside a class: the extension's own diagram (inside-view.js), over the map.
   const insideBox = h('div', { id: 'bn-class-inspector', class: 'bn-inside', role: 'region', 'aria-label': 'Class inspector', hidden: true });
-  // The plan as its own canvas (the Plan tab's: ideas tied to the files they change).
+  // The plan as its own canvas (ideas tied to the files they change).
   const planBox = h('div', { class: 'bn-planview', role: 'region', 'aria-label': 'The plan', hidden: true });
   // Yamori's corner word and strip: in the DOM only while it works.
   const agentWord = h('div', { class: 'bn-agent-word', 'aria-hidden': 'true', hidden: true });
@@ -2609,7 +2609,7 @@ function createBinsView(env) {
   // Pseudocode in colour: keys, flow words, calls, names, types, strings, numbers, notes
   // (pseudoTokens), with **emphasis**; one inline span so a flex row keeps it whole.
   const textNode = value => (env.doc || el.ownerDocument).createTextNode(String(value));
-  // Math as in the Read panel: $…$, $$…$$, \(…\) and \[…\] through KaTeX (MathML, so no
+  // Math: $…$, $$…$$, \(…\) and \[…\] through KaTeX (MathML, so no
   // fonts or styles to load); a FORMULA written as bare LaTeX is all math. Without KaTeX
   // (tests, a page without it) the TeX shows as plain italic text, never with its $.
   const MATH = /(?<!\\)\$\$([^$]+)\$\$|(?<!\\)\$([^$\n]+)\$|\\\[([\s\S]+?)\\\]|\\\(([^\n]+?)\\\)/g;
@@ -4744,6 +4744,7 @@ function createBinsView(env) {
     topActions.replaceChildren(...[binsWorktrees?.pill, askPill, planToggle()].filter(Boolean));
     notices.replaceChildren(...[st.error ? h('p', { class: 'bn-notice error', role: 'alert' }, st.error) : undefined,
       st.notice ? h('p', { class: 'bn-notice' }, st.notice) : undefined,
+      ui.goNote ? h('p', { class: 'bn-notice', role: 'status' }, ui.goNote) : undefined,
       st.busy ? h('p', { class: 'bn-notice', role: 'status' }, st.busy) : undefined,
       st.vaultMove ? notesMoveNotice(st) : undefined].filter(Boolean));
     // Update buttons follow the work in progress without a redraw.
@@ -4784,6 +4785,7 @@ function createBinsView(env) {
 
   // --- moving between levels ---
   function remember() {
+    if (ui.goNote) { ui.goNote = undefined; chrome(); }
     const value = webState.get() || {};
     webState.set({ ...value, bins: { ...(value.bins || {}), path: ui.path.map(node => ({ key: node.key, kind: node.kind, title: node.title, part: node.part, stage: node.stage, position: node.position, ref: node.ref, stageIndex: node.stageIndex, index: node.index, inner: node.inner, file: node.file, lines: node.lines, shape: node.shape, what: node.what, level: node.level })) } });
     const job = ui.path.find(node => node.kind === 'job'), stage = ui.path.find(node => node.kind === 'stage');
@@ -5120,7 +5122,7 @@ function createBinsView(env) {
       open ? h('div', { class: 'bn-pl-cardbody' }, planStepBody(step, { openPlan, show })) : undefined);
     return card;
   }
-  // A plan step's body, as the Plan tab shows it: the change, the why, its proposed
+  // A plan step's body: the change, the why, its proposed
   // pseudocode (a diff against today's, from Generate pseudocode), your note, and actions.
   function planStepBody(step, { openPlan = false, show = false } = {}) {
     const busy = data.plan?.busy, draft = ui.planDrafts?.[step.id];
@@ -5137,9 +5139,9 @@ function createBinsView(env) {
         step.file ? jumpButton(step.file, step.startLine || 1, step.endLine || '', range(step.file, step.startLine, step.endLine) + (step.newFile ? ' (new file)' : ''), { class: 'bn-file bn-chipbtn', title: 'Peek at the code' }) : undefined,
         h('span', { class: 'bn-spacer' }),
         ui.planNoting === step.id ? undefined : h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'planNote', step: step.id } }, step.note ? 'Add to note' : 'Add a note'),
-        h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'planDetail', step: step.id }, disabled: busy ? true : undefined, title: 'Preview this change as pseudocode (one small AI request, as in the Plan tab)' }, step.after ? 'Regenerate pseudocode' : 'Generate pseudocode'),
+        h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'planDetail', step: step.id }, disabled: busy ? true : undefined, title: 'Preview this change as pseudocode (one small AI request)' }, step.after ? 'Regenerate pseudocode' : 'Generate pseudocode'),
         show && (step.places || []).length ? h('button', { type: 'button', class: 'bn-link', data: { bins: 'planShow', step: step.id } }, 'Show on the map') : undefined,
-        openPlan ? h('button', { type: 'button', class: 'bn-link', data: { bins: 'openPlan', step: step.id } }, 'Open in Plan') : undefined)];
+        openPlan ? h('button', { type: 'button', class: 'bn-link', data: { bins: 'openPlan', step: step.id } }, 'Open the plan') : undefined)];
   }
   // Proposed pseudocode, marked against today's: + added, ~ changed; L-numbers peek at the code.
   function planPseudocodeEl(step) {
@@ -5163,7 +5165,7 @@ function createBinsView(env) {
       h('div', { class: 'bn-pp-title' }, h('span', {}, '❯ proposed pseudocode'), diff.removed ? h('span', { class: 'bn-hint' }, diff.removed + (diff.removed === 1 ? ' line removed' : ' lines removed')) : undefined),
       shown, more.length ? h('details', { class: 'bn-pp-more' }, h('summary', {}, 'Show ' + more.length + ' more lines'), more) : undefined);
   }
-  // The Plan tab writing pseudocode (Generate pseudocode): its progress, or what went wrong.
+  // Proposed pseudocode being written (Generate pseudocode): its progress, or what went wrong.
   function planBusyEl() {
     const busy = data.plan?.busy, error = data.plan?.error;
     if (busy) return h('div', { class: 'bn-plan-busy', role: 'status' }, h('span', { class: 'bn-pulse', 'aria-hidden': 'true' }), busy.text || 'Writing proposed pseudocode…');
@@ -5177,11 +5179,11 @@ function createBinsView(env) {
       h('span', { class: 'bn-plan-dot', 'aria-hidden': 'true' }), 'Plan · ' + plural(plan.steps.length, 'step'));
   }
 
-  // --- the Plan view: the same canvas as the extension's Plan tab (planIdeaGraph and
-  // planCanvasLayout from guide.js): each idea of the plan, tied to the files it changes;
+  // --- the Plan view: its own canvas (plan-canvas.js: planIdeaGraph and
+  // planCanvasLayout): each idea of the plan, tied to the files it changes;
   // file cards tinted by kind (add, change, remove) with their step numbers; a file or an
   // idea lists its plan steps beside the canvas, each one a click from its bin on the map ---
-  const planKit = () => typeof planCanvasLayout === 'function' ? { proposalKind, planIdeaGraph, planFileHeight, planFilePathLines, planCanvasLayout, planPseudocodeDiff: typeof planPseudocodeDiff === 'function' ? planPseudocodeDiff : undefined } : typeof require === 'function' ? require('./guide') : undefined;
+  const planKit = () => typeof planCanvasLayout === 'function' ? { proposalKind, planIdeaGraph, planFileHeight, planFilePathLines, planCanvasLayout, planPseudocodeDiff: typeof planPseudocodeDiff === 'function' ? planPseudocodeDiff : undefined } : typeof require === 'function' ? require('./plan-canvas') : undefined;
   let planScene;
   function planCanvasScene() {
     if (planScene) return planScene;
@@ -5241,8 +5243,8 @@ function createBinsView(env) {
         ? [h('span', { class: 'bn-pl-confirm', role: 'alert' }, 'Delete this plan? Its steps, notes and pseudocode are removed; your code is not touched.'),
           h('button', { type: 'button', class: 'bn-btn sm danger', data: { bins: 'planDeleteYes', plan: plan.id } }, 'Delete'),
           h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'planDeleteNo' } }, 'Keep it')]
-        // VS Code's Plan tab, where there is one (the browser map has none).
-        : [shell().planTab === false ? undefined : h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'openPlan' } }, 'Edit in the Plan tab'),
+        // Where there is an agent's terminal to do it (VS Code; the browser map has none).
+        : [shell().canApprovePlan && plan.steps.some(step => step.status === 'todo') ? h('button', { type: 'button', class: 'bn-btn sm primary', data: { bins: 'planApprove', plan: plan.id }, title: plan.approved ? 'Your agent was told to do this plan. Press to tell it again.' : 'Tells your agent in the terminal to do this plan' }, plan.approved ? 'Approved · tell it again' : 'Approve & implement') : undefined,
           h('button', { type: 'button', class: 'bn-btn sm danger', data: { bins: 'planDelete' }, title: 'Delete this plan (asks first)' }, 'Delete plan')]));
     // Narrow: the canvas on top, the steps under it (each gets the full width).
     const wide = (planBox.clientWidth || el.clientWidth || 1200) >= 1100;
@@ -5472,12 +5474,26 @@ function createBinsView(env) {
     if (ui.list) toggleList(false);
     if (ui.path.length) goUp(0);
     ui.animating = false;
+    // The bin itself, or the group a crowded level folded it into.
+    const kidFor = key => ui.frame?.frame.layout.kids.find(kid => kid.item.key === key) || ui.frame?.frame.layout.kids.find(kid => kid.item.kind === 'group' && (kid.item.members || []).some(item => item.key === key));
     for (const key of keys) {
       // A level's bins may still be on their way: wait for them (a second at most).
-      for (let wait = 0; wait < 40 && !ui.frame?.frame.layout.kids.some(kid => kid.item.key === key); wait++) { request(ui.path); await new Promise(resolve => setTimeout(resolve, 25)); draw(); }
+      for (let wait = 0; wait < 40 && !kidFor(key); wait++) { request(ui.path); await new Promise(resolve => setTimeout(resolve, 25)); draw(); }
+      for (let depth = 0, kid = kidFor(key); depth < 4 && kid && kid.item.key !== key; depth++, kid = kidFor(key)) { const group = kid.item.key; await enter(group, { animate: false }); if (ui.path.at(-1)?.key !== group) break; }
       await enter(key, { animate: false });
       if (ui.path.at(-1)?.key !== key) break;
     }
+  }
+  // A place the host asked for: its bins, lit for a moment. A file the map does not have says so
+  // where you are, until you move.
+  async function goTo(place) {
+    ui.goNote = undefined;
+    const name = String(place.file || '').split('/').pop();
+    if (place.missing) { ui.goNote = name + ' is not on the map yet. It appears here once a mapped part uses it.'; chrome(); announce(ui.goNote); return; }
+    if (!Array.isArray(place.keys) || !place.keys.length) return;
+    await goPath(place.keys);
+    if (place.flash?.length) flash(place.flash, 'Steps in ' + name);
+    else announce('Showing ' + (place.title || name));
   }
   // Bins far off screen leave the tab order and the page (one screen of margin), once the view settles.
   let cullTimer;
@@ -6260,7 +6276,8 @@ function createBinsView(env) {
       }
       else if (what === 'planShow') void showPlanStep(target.dataset.step);
       else if (what === 'planToggle') { ui.showPlan = !ui.showPlan; draw(); announce(ui.showPlan ? 'Showing what the plan will change' : 'Plan marks hidden'); }
-      else if (what === 'openPlan') send('openPlan', { step: target.dataset.step });
+      else if (what === 'openPlan') { (ui.planOpen ||= new Set()).add(target.dataset.step); openPlanView(true); }
+      else if (what === 'planApprove') { send('planApprove', { plan: target.dataset.plan }); announce('Your agent in the terminal is told to do this plan.'); }
       else if (what === 'hit') void goHit(Number(target.dataset.index) || 0);
       else if (what === 'method') void openMethod(target.dataset.part, target.dataset.stage, target.dataset.key);
       else if (what === 'classDoc') openLogicSheet('pseudocode');
@@ -6412,6 +6429,7 @@ function createBinsView(env) {
     ui.path = path;
     request(ui.path);
     draw();
+    if (ui.wantGo) { const place = ui.wantGo; ui.wantGo = undefined; void goTo(place); }
   }
 
   // --- Yamori's own work: AI CLI wording jobs and reading past sessions ---
@@ -6684,6 +6702,8 @@ function createBinsView(env) {
         }
         if (ui.health) askHealth(); if (ui.branch) askBranch(); return;
       }
+      // Opened at a place (the editor's gecko, a link, an agent's show_in_yamori): the bins down to it.
+      if (kind === 'go') { if (ui.landed) void goTo(message); else ui.wantGo = message; return; }
       // A new plan from an agent's plan mode: open it on its canvas, now or when it arrives.
       if (kind === 'showPlan') {
         if (data.plan?.plan?.steps?.length) openPlanView(true); else ui.wantPlan = true;

@@ -1,6 +1,6 @@
 # Credits and licenses
 
-[← Yamori](../README.md) · [Getting started](getting-started.md) · [Reading](reading.md) · [Project guide](project-guide.md) · [Tests](tests.md) · [Models & speed](models.md) · [Agents](agents.md) · [Development](development.md)
+[← Yamori](../README.md) · [Getting started](getting-started.md) · [Your System](stages.md) · [Reading](reading.md) · [Models & speed](models.md) · [Agents](agents.md) · [Development](development.md)
 
 Application code is [MIT licensed](../LICENSE). Bundled [KaTeX](https://katex.org/)
 0.19.1 is MIT licensed, with its full notice retained in `vendor/katex.min.js`. It runs
@@ -18,7 +18,7 @@ Bundled [jsdiff](https://github.com/kpdecker/jsdiff) is BSD-3-Clause licensed, w
 [Ajv](https://ajv.js.org/standalone.html) 8.20.0 is MIT licensed; its full notice is
 retained in the generated `src/ai/validation.min.js` bundle.
 
-Bundled CodeMirror 6 and its dependencies are MIT licensed, with their notices retained in `vendor/editor.min.js`. The editor adapter is in `src/views/reader.js`. The gecko samurai mascot was adapted from a user-supplied illustration using
+The gecko samurai mascot was adapted from a user-supplied illustration using
 image generation. The mascot is separate artwork and is not included in the
 application-code MIT license.
 
@@ -28,5 +28,3 @@ Yamori. It has no sound.
 
 Provider integration references: [Codex app-server](https://learn.chatgpt.com/docs/app-server)
 and [Claude Code model configuration](https://code.claude.com/docs/en/model-config).
-
-- [xterm.js](https://github.com/xtermjs/xterm.js), MIT: planning terminal renderer and fit addon. Bundled license: `vendor/terminal-LICENSE`.

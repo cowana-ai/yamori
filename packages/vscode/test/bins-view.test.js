@@ -24,11 +24,13 @@ function mount(shell, { webState } = {}) {
 }
 
 // On by default (2026-12-06), so VS Code shows the same map as the browser map.
-test('B1: yamori.map.bins is contributed, boolean, default on, with the spec\'s description', () => {
-  const manifest = require('../package.json'), setting = manifest.contributes.configuration.properties['yamori.map.bins'];
-  assert.equal(setting.type, 'boolean'); assert.equal(setting.default, true);
-  assert.equal(setting.description, 'Your System as zoomable bins: system, job, stage, step, file. Off: the earlier layered map.');
-  assert.ok(manifest.capabilities.untrustedWorkspaces.restrictedConfigurations.includes('yamori.map.bins'));
+test('one map: no setting brings an earlier map view back, and the manifest lists no command of a removed screen', () => {
+  const manifest = require('../package.json');
+  assert.deepEqual(Object.keys(manifest.contributes.configuration.properties).filter(key => /^yamori\.map\.(bins|layered)$/.test(key)), []);
+  const commands = manifest.contributes.commands.map(item => item.command);
+  for (const gone of ['yamori.reviewChanges', 'yamori.browse', 'yamori.project', 'yamori.map', 'yamori.switchFile', 'yamori.refinement']) assert.ok(!commands.includes(gone), gone);
+  const used = [...Object.values(manifest.contributes.menus).flat(), ...manifest.contributes.keybindings].map(item => item.command);
+  assert.deepEqual(used.filter(command => !commands.includes(command)), [], 'menus and keys name real commands');
 });
 
 test('B1: with the setting off the panel is the layered map, untouched', async () => {
@@ -1827,7 +1829,7 @@ test('search: names of jobs and stages here, steps through map/search; hits badg
   } finally { ctx.done(); }
 });
 
-test('the plan on the map: the bins a plan step will change are marked up to the job, a touched stage lists the plan steps, and Open in Plan goes to the Plan tab', async () => {
+test('the plan on the map: the bins a plan step will change are marked up to the job, a touched stage lists the plan steps, and Open the plan opens it on that step', async () => {
   const { mountStages } = require('../src/views/stages');
   void mountStages;
   const ctx = await deepMap();
@@ -1853,10 +1855,9 @@ test('the plan on the map: the bins a plan step will change are marked up to the
     sheet = ctx.root.querySelector('.bn-review');
     assert.match(text(sheet), /Why: Fewer disk reads\./, 'opened, the whole step');
     ctx.shell().dispatch('click', { target: sheet.querySelectorAll('.bn-link').find(node => node.dataset.bins === 'openPlan') });
-    assert.deepEqual(ctx.posts.at(-1), { type: 'openPlan', step: 's1' });
-    // The Plan button: the plan on its own canvas, as the Plan tab draws it.
-    ctx.shell().dispatch('click', { target: ctx.root.querySelector('.bn-plan-toggle') });
+    // The plan on its own canvas, inside the map: no other screen is asked for.
     const view = ctx.root.querySelector('.bn-planview');
+    assert.ok(!ctx.posts.some(post => post.type === 'openPlan'));
     assert.ok(!view.hidden && ctx.canvas().hidden, 'the plan canvas replaces the bins');
     const files = view.querySelectorAll('.bn-pl-file').map(node => node.dataset.planfile);
     assert.deepEqual(files.sort(), ['model.py', 'train.py']);
@@ -1872,7 +1873,7 @@ test('the plan on the map: the bins a plan step will change are marked up to the
     await sleep(80);
     assert.ok(ctx.root.querySelector('.bn-planview').hidden, 'back on the map');
     assert.match(ctx.crumbs(), /Stage 0›fn0_1›model\.py$/, 'at the step the plan changes');
-    assert.ok(ctx.posts.every(post => (/^map\//.test(post.type) || ['agentView/timeline', 'agentView/rules'].includes(post.type)) || post.type === 'openPlan' || post.type === 'layout'), 'no model calls');
+    assert.ok(ctx.posts.every(post => (/^map\//.test(post.type) || ['agentView/timeline', 'agentView/rules'].includes(post.type)) || post.type === 'layout'), 'no model calls');
   } finally { ctx.done(); }
 });
 
@@ -1951,11 +1952,39 @@ test("an agent's plan says whether AI listed its steps or file names matched the
     assert.equal(side().querySelector('.bn-pl-unmapped'), null, 'nothing off the map: no list');
     show({});
     await sleep(5);
-    assert.match(text(side().querySelector('.bn-kicker')), /^1 step$/, 'a Plan tab plan says neither');
+    assert.match(text(side().querySelector('.bn-kicker')), /^1 step$/, 'a plan saved with save_plan says neither');
   } finally { ctx.done(); }
 });
 
-test('the plan view offers the Plan tab only where there is one, and says a step\'s words once', async () => {
+test('opened at a place (the editor\'s button, a link, an agent): the bins down to it, a group on the way included; a file off the map says so until you move', async () => {
+  const ctx = await deepMap();
+  try {
+    ctx.view.receive({ type: 'map/go', req: 0, file: 'model.py', line: 12, keys: ['job:j0', 'stage:j0s1', 'step:model.py#fn1_1'], title: 'fn1_1' });
+    await until(() => /fn1_1/.test(ctx.crumbs()));
+    assert.match(ctx.crumbs(), /Stage 1›fn1_1/);
+    // A file only: its stage, with the file's steps lit.
+    ctx.view.receive({ type: 'map/go', req: 0, file: 'model.py', line: 90, keys: ['job:j0', 'stage:j0s2'], flash: ['step:model.py#fn2_1'], title: 'model.py' });
+    await until(() => /Stage 2$/.test(ctx.crumbs()));
+    // Not on the map: said where you are, and gone once you move.
+    ctx.view.receive({ type: 'map/go', req: 0, file: 'tools/new.py', line: 1, missing: true });
+    await until(() => /new\.py is not on the map yet/.test(text(ctx.root)));
+    assert.match(ctx.crumbs(), /Stage 2$/, 'you stay where you are');
+    await ctx.probe().enter('step:model.py#fn2_1', { animate: false });
+    await sleep(20);
+    assert.ok(!ctx.root.querySelectorAll('.bn-notice').some(node => /is not on the map yet/.test(text(node))));
+  } finally { ctx.done(); }
+});
+
+test('a place asked for before the map has its parts waits for them', async () => {
+  const ctx = mount({ layered: true, bins: true, mapped: true, repo: 'demo', rev: 1 });
+  try {
+    ctx.view.receive({ type: 'map/go', req: 0, file: 'a.py', line: 1, keys: ['job:p2'], title: 'Second' });
+    ctx.view.receive({ type: 'map/system', req: 0, rev: 1, parts: [{ id: 'p1', name: 'First' }, { id: 'p2', name: 'Second' }], stages: [] });
+    await until(() => /Second/.test(text(ctx.root.querySelector('.bn-crumbs'))));
+  } finally { ctx.done(); }
+});
+
+test('Approve & implement only where your agent has a terminal and steps are left, and a step\'s words are said once', async () => {
   const ctx = await deepMap();
   try {
     const step = { id: 's1', title: 'Refuse refunds after 30 days.', change: 'Refuse refunds after 30 days.', status: 'todo', file: 'model.py', startLine: 11, endLine: 18, places: [{ part: 'j0', stage: 'j0s0', position: 3, symbol: 'fn0_1' }] };
@@ -1965,17 +1994,23 @@ test('the plan view offers the Plan tab only where there is one, and says a step
       ctx.view.receive({ type: 'map/plan', req: asked.req, rev: 1, plan: { id: 'p1', goal: 'Refund window', origin: 'native', steps: [step] } });
     };
     const buttons = () => ctx.root.querySelector('.bn-pl-head').querySelectorAll('.bn-btn').map(text);
-    show({ planTab: false });
+    show({});
     await sleep(5);
     ctx.shell().dispatch('click', { target: ctx.root.querySelector('.bn-plan-toggle') });
-    assert.ok(!buttons().includes('Edit in the Plan tab'), 'the browser map has no Plan tab');
+    assert.ok(!buttons().some(label => /Approve/.test(label)), 'the browser map has no agent terminal');
     assert.ok(buttons().includes('Back to the map'));
     // A plan-mode step's title is its change: the card says it once.
     const card = ctx.root.querySelector('.bn-pl-card');
     assert.equal(card.querySelector('.bn-pl-preview'), null);
-    show({});
+    show({ canApprovePlan: true });
     await sleep(5);
-    assert.ok(buttons().includes('Edit in the Plan tab'), 'VS Code has one');
+    assert.ok(buttons().includes('Approve & implement'), 'VS Code has one');
+    ctx.shell().dispatch('click', { target: ctx.root.querySelector('.bn-pl-head').querySelectorAll('.bn-btn').find(node => node.dataset.bins === 'planApprove') });
+    assert.deepEqual(ctx.posts.at(-1), { type: 'planApprove', plan: 'p1' });
+    step.status = 'done';
+    show({ canApprovePlan: true });
+    await sleep(5);
+    assert.ok(!buttons().some(label => /Approve/.test(label)), 'nothing left to do');
   } finally { ctx.done(); }
 });
 

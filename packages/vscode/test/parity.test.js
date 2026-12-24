@@ -34,8 +34,8 @@ const BACKGROUND = new Set(['map/activity']);
 // Fields that differ by host (message type → dotted paths):
 const HOST_FIELDS = {
   // The browser map edits no files: a change's Apply is VS Code's, or your agent's. Nor has it
-  // VS Code's Plan tab, so its plan view offers no "Edit in the Plan tab".
-  'map/shell': ['state.canApplySteer', 'state.planTab'],
+  // your agent's terminal, so its plan view offers no "Approve & implement" and a note is a note.
+  'map/shell': ['state.canApplySteer', 'state.canApprovePlan', 'state.terminalChat'],
 };
 const drop = (message, paths = []) => {
   const copy = structuredClone(message);
@@ -217,19 +217,19 @@ test('VS Code and the browser map answer the same requests with the same message
   for (const root of Object.values(roots)) await project(proto.root, root, home, moved);
 
   // VS Code: the extension from source, agent logs on, the local agent off; Your System opened
-  // from the project panel's button.
+  // from the Explorer's folder menu.
   const record = await activate(path.join(PACKAGE_DIR, 'src', 'extension.js'), roots.vscode, path.join(temp, 'storage'), {
     'agentWatch.enabled': true,
     'watcher.enabled': false,
   });
   stops.push(() => Promise.all(record.context.subscriptions.map((item) => item?.dispose?.())));
-  await record.commands.get('yamori.map')(record.vscode.Uri.file(roots.vscode));
   // As in use: VS Code reads the agent logs when it starts, before you open the map (the map
   // once dropped what it read then). A slower machine only makes this check weaker.
   await new Promise((resolve) => setTimeout(resolve, 1500));
-  const guide = record.panels.find((panel) => panel.type === 'yamoriMap');
-  for (const handler of guide.handlers) await handler({ type: 'openSystem' });
+  await record.commands.get('yamori.stages.open')(record.vscode.Uri.file(roots.vscode));
   await until(() => record.panels.some((panel) => panel.type === 'yamoriSystem'), 'Your System opened');
+  // Its first scan done, as the browser map's is before it serves the page.
+  await new Promise((resolve) => setTimeout(resolve, 1500));
   const panel = record.panels.find((item) => item.type === 'yamoriSystem');
   // What VS Code's webview carries is JSON, as the browser's event stream is.
   const vscode = {

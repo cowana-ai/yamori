@@ -1,6 +1,6 @@
 # Getting started
 
-[← Yamori](../README.md) · [Getting started](getting-started.md) · [Reading](reading.md) · [Project guide](project-guide.md) · [Tests](tests.md) · [Models & speed](models.md) · [Agents](agents.md) · [Development](development.md)
+[← Yamori](../README.md) · [Getting started](getting-started.md) · [Your System](stages.md) · [Reading](reading.md) · [Models & speed](models.md) · [Agents](agents.md) · [Development](development.md)
 
 ## Install
 
@@ -10,8 +10,8 @@ Yamori is an early preview. Its public extension ID is **`cowana-ai.yamori`**.
 2. Click the **Yamori gecko icon** at the top right of the script, or **Yamori** in the bottom status bar.
 3. The first time, **Set up Yamori** shows which AI is on your computer and one button for each:
    **Use Claude** / **Use ChatGPT** when it's ready, otherwise **Sign in** or **Install**.
-   Once it's ready, the file you clicked opens.
-4. Choose **Overview** or **Logic** in the reading panel, or open **Your System** for a map of the project.
+   Once it's ready, **Open the map** shows your project.
+4. The map, **Your System**, opens at the file you are in. The first time, click **Map my system**.
 
 Install from the [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=cowana-ai.yamori),
 or search for **Yamori** by **Yamori** (`cowana-ai`) in VS Code’s Extensions panel.
@@ -27,28 +27,22 @@ mark that follows the editor’s text color. Both buttons follow the active scri
 you click. Each file opens its own explanation tab; clicking again reuses it.
 The bottom button names its target file on hover and appears after startup,
 without first running a command. It hides when no local source editor is active.
-The Command Palette action **Yamori: Read as Pseudocode** is still available.
+The Command Palette action **Yamori: Show This File on the Map** does the same.
 Use **⌘⌥P** on macOS or
-**Ctrl+Alt+P** elsewhere. Select a range first to explain only those lines.
+**Ctrl+Alt+P** elsewhere. [Reading guide](reading.md)
 After updating an installed version, run **Developer: Reload Window**.
 
 Try the included [demo.py](../examples/demo.py), a small logistic-regression example.
-Right-click a folder and choose **Yamori: Read a Folder or Project** to select
-multiple files. Files are prepared sequentially without opening a stack of tabs. Use **Yamori: Switch Files** or **Switch file…** to open a prepared explanation. Completed results remain cached
-if you stop.
+Right-click a folder and choose **Yamori: Open System Map** for that project's map.
 
 On the first install, Yamori opens **Set up Yamori** if no AI is ready yet, and
-otherwise shows a one-time **Open current file** action. The gecko in the editor
+otherwise shows a one-time **Open the map** action. The gecko in the editor
 toolbar adapts to light/dark themes, and **Yamori** stays available in the status bar.
 
-Yamori also works in **Restricted Mode** and with standalone local files; you
-do not need to trust a project to see the gecko icon or explain its source.
-In Restricted Mode, Yamori ignores workspace-controlled CLI paths and refinement
-settings, skips project language-service definition lookups, and uses your user-level
-CLI installation through isolated, tool-disabled sessions outside the project.
-Custom behavior whose definition is unavailable stays explicitly unknown. VS Code's
-workspace trust setting stays unchanged; Yamori does not run project code there
-(see [Run a function with its tests](tests.md) for trusted folders).
+Yamori also works in **Restricted Mode**; you do not need to trust a project to see its map.
+There, Yamori ignores workspace-controlled CLI paths, uses your user-level CLI installation
+through isolated, tool-disabled sessions outside the project, and never runs project code.
+VS Code's workspace trust setting stays unchanged. Approving a plan needs a trusted folder.
 
 ### Set up an AI
 
@@ -58,14 +52,14 @@ CLI, `agy`), with that tool's own sign-in and your plan's limits. It never asks
 for an API key and never copies your tokens.
 
 **Set up Yamori** opens by itself the first time you click the gecko without a ready
-AI (or run **Yamori: Set Up AI**, or **AI ▾ → Set up AI…** in a reading tab). For each
+AI (or run **Yamori: Set Up AI**). For each
 AI it checks, without any model request, whether it is installed and signed in
 (`claude auth status`, `codex login status`, `grok models`, `agy login --status`), then
 offers one button:
 
 | What it finds | Button | What happens |
 | --- | --- | --- |
-| Installed and signed in | **Use Claude** / **Use ChatGPT** | Saved as your AI; the file you clicked opens. |
+| Installed and signed in | **Use Claude** / **Use ChatGPT** | Saved as your AI; **Open the map** is next. |
 | Installed, signed out | **Sign in to Claude** / **Sign in with ChatGPT** | A terminal opens the tool's browser sign-in. When it finishes, or when you come back to VS Code, Yamori checks again and continues by itself. |
 | Not installed | **Install Claude Code** / **Install Codex** / **Install Grok CLI** / **Install Antigravity CLI** | A visible terminal runs Anthropic's official installer, `npm install -g @openai/codex` (Homebrew if npm is missing), xAI's installer (`x.ai/cli`), or Homebrew's `antigravity-cli` cask, then the sign-in. If a step fails, the terminal stays open with its messages. On Windows, **Get Antigravity CLI** opens its page instead. |
 
@@ -76,18 +70,6 @@ writes, commands and MCP tools denied), so they only read the prompt and answer;
 never open or change your files. Quick jobs use Grok at low reasoning, or Antigravity's
 `…-low` model.
 
-In Yamori's panel they chat and carry out plans too, each turn continuing the last one's
-session, with their own permission rules doing the limiting:
-- **Chat** runs in your project folder and only reads: Grok in its `default` mode with
-  edits, web access and subagents denied; Antigravity in Plan mode with writes,
-  commands and web access denied, next to your own Antigravity deny rules.
-- **Work** (an approved plan, or a Work request) may edit files in the project folder:
-  Grok in `acceptEdits`, Antigravity in `accept-edits`. Commands are refused in both, so
-  they don't run tests or git; Yamori says so in the prompt. Antigravity's default mode
-  is never used, because it may edit files in other git repositories without asking.
-- Both may use Yamori's read-only lookups (`find`, `get_stage`, `list_stages`,
-  `explain_file`, `what_changed`) once Yamori is connected to them.
-
 It finds the CLIs where people already have them:
 - **Claude Desktop** downloads its own copy of Claude Code; Yamori uses it and its
   sign-in, so a separate install isn't needed.
@@ -95,9 +77,8 @@ It finds the CLIs where people already have them:
 - Command-line installs on `PATH`, `~/.local/bin`, `~/.grok/bin`, Homebrew and npm.
 
 If both are ready, the one you chose is marked **In use**. If your chosen AI stops
-working (signed out, uninstalled), opening a file shows the setup screen again, and it
-suggests the other AI when that one is ready. Errors caused by sign-in or a missing
-CLI show a **Set up AI** button in the reading tab. Optional executable paths are
+working (signed out, uninstalled), run **Yamori: Set Up AI** again; it
+suggests the other AI when that one is ready. Optional executable paths are
 under **Settings → Yamori** if detection cannot find your CLI. Selecting a model only
 chooses the model; it does not sign you in. See Anthropic's
 [setup guide](https://code.claude.com/docs/en/setup) and OpenAI's

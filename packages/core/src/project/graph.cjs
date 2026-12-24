@@ -591,7 +591,9 @@ function buildGraph(records, manifests = {}) {
     files[rel] = { ...record, test, entry, rank: Math.round(ranks[rel] * 1e6) / 1e6 };
   }
   const graph = { version: GRAPH_VERSION, files, edges };
-  graph.entries = entries.sort((a, b) => b.score - a.score || reach(graph, b.rel) - reach(graph, a.rel) || ranks[b.rel] - ranks[a.rel] || a.rel.localeCompare(b.rel)).map(entry => entry.rel);
+  // How many files each entry reaches, counted once: a sort asks again for every pair it compares.
+  const out = outgoing(graph), reached = new Map(entries.map(({ rel }) => [rel, reach(out, rel)]));
+  graph.entries = entries.sort((a, b) => b.score - a.score || reached.get(b.rel) - reached.get(a.rel) || ranks[b.rel] - ranks[a.rel] || a.rel.localeCompare(b.rel)).map(entry => entry.rel);
   graph.readingPath = readingPath(graph);
   return graph;
 }
@@ -600,8 +602,8 @@ function outgoing(graph) {
   for (const edge of graph.edges) { if (!map.has(edge.from)) map.set(edge.from, []); map.get(edge.from).push(edge); }
   return map;
 }
-function reach(graph, start) {
-  const out = outgoing(graph), seen = new Set([start]), queue = [start];
+function reach(out, start) {
+  const seen = new Set([start]), queue = [start];
   while (queue.length) for (const edge of out.get(queue.shift()) || []) if (!seen.has(edge.to)) { seen.add(edge.to); queue.push(edge.to); }
   return seen.size;
 }
@@ -1102,6 +1104,7 @@ async function gitInfo(root) {
 // ---- Scanning and storage ------------------------------------------------------
 
 // files: [{ rel, read: async () => text }]. Unchanged files reuse their record.
+// A file's own same(hash), when given, says it has not changed since it was read with that hash.
 // extractMany(items) → each item's definitions and the rest, in order: many files parsed at once
 // (on other threads) instead of one after another; undefined back, or none given, parses here.
 async function scanFiles(files, previous, indexer, { signal, onProgress, extractMany } = {}) {
@@ -1112,6 +1115,9 @@ async function scanFiles(files, previous, indexer, { signal, onProgress, extract
   const seen = [];
   for (const [i, item] of files.entries()) {
     if (signal?.aborted) throw new Error('Cancelled.');
+    const last = previous && (previous.version === undefined || previous.version === GRAPH_VERSION) ? previous.files?.[item.rel] : undefined;
+    // The caller knows the file is as it was when its record was made: no need to read it.
+    if (last && item.same?.(last.hash)) { seen.push({ item, keep: last }); continue; }
     let text;
     let view;
     try { const raw = await item.read(); view = sourceView(item.rel, raw); text = view.text; } catch { skipped++; continue; }

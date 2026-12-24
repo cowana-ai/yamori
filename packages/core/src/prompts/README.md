@@ -12,7 +12,7 @@ Every instruction Yamori sends to a model or to the founder's terminal agent.
 
 Areas: `engine` (pseudocode, reviews, plans, flows), `planning` (project chat
 and implementation runs), `stages` (Your System mapping and steering),
-`reader` (step edits and questions in Read), `agent` (the terminal agent
+`reader` (step edits and questions about code), `agent` (the terminal agent
 session), `mcp` and `session` (the MCP server's tools and rules).
 
 Changing wording changes what models see; cached pseudocode is keyed by

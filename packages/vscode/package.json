@@ -22,31 +22,21 @@
   "capabilities": {
     "untrustedWorkspaces": {
       "supported": "limited",
-      "description": "Read, explain and plan in Restricted Mode; planning uses bundled read-only project lookups. Running code or applying a plan requires workspace trust. Project executable settings and language-service lookups are not used in Restricted Mode.",
+      "description": "The map, its explanations and plans can be read in Restricted Mode. Having your agent do a plan requires workspace trust. Project executable settings are not used in Restricted Mode.",
       "restrictedConfigurations": [
         "yamori.codexPath",
         "yamori.claudePath",
         "yamori.cursorPath",
         "yamori.grokPath",
         "yamori.antigravityPath",
-        "yamori.refinementSteps",
-        "yamori.reviewModel",
         "yamori.parallelRequests",
-        "yamori.agentTools",
         "yamori.autoNotes",
-        "yamori.pythonPath",
         "yamori.pseudocodeMirror",
-        "yamori.planBudget",
-        "yamori.tokenBudgetPerFilePerDay",
         "yamori.planModel",
-        "yamori.map.layered",
-        "yamori.map.bins",
         "yamori.map.followEditor",
         "yamori.stages.autoUpdate",
         "yamori.obsidian.vaultPath",
         "yamori.obsidian.auto",
-        "yamori.chatInTerminal",
-        "yamori.chatAutoStart",
         "yamori.agentPlanMode"
       ]
     }
@@ -55,30 +45,13 @@
     "commands": [
       {
         "command": "yamori.read",
-        "title": "Yamori: Read as Pseudocode",
+        "title": "Yamori: Show This File on the Map",
         "icon": "$(yamori-gecko)"
       },
       {
         "command": "yamori.plan",
-        "title": "Yamori: Plan Changes",
+        "title": "Yamori: Open the Plan",
         "icon": "$(lightbulb)"
-      },
-      {
-        "command": "yamori.reviewChanges",
-        "title": "Yamori: Review Changes",
-        "icon": "$(diff)"
-      },
-      {
-        "command": "yamori.browse",
-        "title": "Yamori: Choose a File"
-      },
-      {
-        "command": "yamori.project",
-        "title": "Yamori: Read a Folder or Project"
-      },
-      {
-        "command": "yamori.map",
-        "title": "Yamori: Open Project Guide"
       },
       {
         "command": "yamori.provider",
@@ -102,7 +75,7 @@
       },
       {
         "command": "yamori.clear",
-        "title": "Yamori: Clear Cached Explanations"
+        "title": "Yamori: Clear Cached Pseudocode"
       },
       {
         "command": "yamori.model",
@@ -114,20 +87,11 @@
       },
       {
         "command": "yamori.colors",
-        "title": "Yamori: Choose Reading Colors"
-      },
-      {
-        "command": "yamori.switchFile",
-        "title": "Yamori: Switch Files",
-        "icon": "$(files)"
-      },
-      {
-        "command": "yamori.refinement",
-        "title": "Yamori: Choose Refinement Steps"
+        "title": "Yamori: Choose Colors"
       },
       {
         "command": "yamori.openAt",
-        "title": "Yamori: Open Explanation at Line"
+        "title": "Yamori: Show Line on the Map"
       },
       {
         "command": "yamori.showSource",
@@ -203,11 +167,6 @@
           "command": "yamori.plan",
           "when": "resourceScheme == file",
           "group": "yamori"
-        },
-        {
-          "command": "yamori.reviewChanges",
-          "when": "resourceScheme == file && isWorkspaceTrusted",
-          "group": "yamori"
         }
       ],
       "explorer/context": [
@@ -217,12 +176,7 @@
           "group": "yamori"
         },
         {
-          "command": "yamori.project",
-          "when": "explorerResourceIsFolder",
-          "group": "yamori"
-        },
-        {
-          "command": "yamori.map",
+          "command": "yamori.stages.open",
           "when": "explorerResourceIsFolder",
           "group": "yamori"
         }
@@ -336,42 +290,12 @@
           "scope": "machine",
           "description": "Optional absolute path to Antigravity's CLI (agy). Otherwise detected automatically."
         },
-        "yamori.tokenBudgetPerFilePerDay": {
-          "type": "integer",
-          "minimum": 0,
-          "default": 0,
-          "description": "Warn before writing or updating Logic when the estimated input would exceed this file’s daily token budget. Counts reported cached reads. Zero disables warnings."
-        },
-        "yamori.refinementSteps": {
-          "type": "integer",
-          "default": 1,
-          "minimum": 0,
-          "maximum": 5,
-          "description": "Maximum refinement steps. In File Flow, review a card explicitly or update a block with a linked risk. Opening a file only generates its missing cards. Reviewers check uncertainty and reading cost before keeping a faithful rewrite. 0 turns refinement off."
-        },
         "yamori.parallelRequests": {
           "type": "integer",
           "default": 6,
           "minimum": 1,
           "maximum": 8,
-          "description": "How many requests write one Logic explanation at the same time. Yamori splits a bigger file locally (no AI) into parts made of whole functions and classes; Each request gets its assigned source, a file outline, and relevant context. 1 writes the whole file in one request."
-        },
-        "yamori.generateCardsOnOpen": {
-          "type": "boolean",
-          "default": true,
-          "description": "Fill all missing Logic cards when you open a file in Yamori. Cached cards are reused. Turn off to generate a missing card only when you open it."
-        },
-        "yamori.reviewModel": {
-          "type": "string",
-          "default": "auto",
-          "description": "Model for the reviewers and the review rewrite, which run in the background after the draft is shown. auto uses one tier below your writer, never above it: Sonnet under Opus or Claude's default, or Codex's balanced catalog model (Terra) under its default; if you already chose a smaller writer, reviews use it. main uses your writer's model; or enter an exact model ID."
-        },
-        "yamori.planBudget": {
-          "type": "integer",
-          "default": 6000,
-          "minimum": 2000,
-          "maximum": 20000,
-          "description": "Most tokens of project knowledge sent to the AI when drafting a plan in the Project guide's Plan tab. The slice is outlines and the few pseudocode blocks that match the goal, never source files; it is cut at this limit and the panel says what was left out."
+          "description": "How many requests write one file's pseudocode at the same time. Yamori splits a bigger file locally (no AI) into parts made of whole functions and classes; each request gets its assigned source, a file outline and relevant context. 1 writes the whole file in one request."
         },
         "yamori.planModel": {
           "type": "string",
@@ -382,11 +306,11 @@
             "fast"
           ],
           "enumDescriptions": [
-            "Compatibility alias for main: one draft with your selected model, no automatic escalation.",
-            "Use your selected model for one draft.",
-            "Use the quick model for one draft. Retrying or improving requires an explicit request."
+            "The same as main.",
+            "Your selected model.",
+            "The quick model."
           ],
-          "description": "Which model drafts plans. main (default) and legacy auto use your selected model once; fast uses the quick model once. No automatic second draft or fallback model.",
+          "description": "Which model writes a plan step's proposed pseudocode on the map (Generate pseudocode). main (default) and legacy auto use your selected model; fast uses the quick model.",
           "scope": "application"
         },
         "yamori.agentHooks": {
@@ -394,16 +318,6 @@
           "default": true,
           "scope": "application",
           "description": "When you connect your agents (Yamori: Connect Claude Code, Codex, Grok, Cursor & Antigravity), also add Yamori's hooks to each but Cursor: after each search or read your agent makes, it gets the functions involved, who calls them and what they call, so it needs fewer steps; after each edit, the map catches up, even with VS Code closed. Writes to each agent's own settings, such as ~/.claude/settings.json and ~/.codex/hooks.json, next to your own hooks. Turn off and connect again to take them out."
-        },
-        "yamori.agentTools": {
-          "type": "boolean",
-          "default": true,
-          "description": "Allow workspace lookups from the Logic Ask or Edit box in trusted projects. Pseudocode generation uses scoped context without calling tools. Plan and Work manage their own tool access."
-        },
-        "yamori.cache": {
-          "type": "boolean",
-          "default": true,
-          "description": "Save pseudocode on this computer and show it immediately when you reopen an unchanged file, with no model request. A changed file keeps saved text for blocks whose source did not change. Turn off to generate again every time. Yamori: Clear Cached Explanations deletes saved explanations either way. Saved explanations and name flows are kept under about 64 MB; the least recently opened ones are dropped first."
         },
         "yamori.autoRefresh": {
           "type": "string",
@@ -415,15 +329,21 @@
           "enumDescriptions": [
             "Once the code has been quiet for about 45 seconds (or your agent says it is done), update only the blocks whose code changed. Unchanged blocks are reused from the cache.",
             "Mark changed blocks Needs update and wait for Update all.",
-            "Once the code has been quiet for about 45 seconds, write every block of a file open in Read again."
+            "Once the code has been quiet for about 45 seconds, write every block of the changed file again."
           ],
           "default": "changedBlocks",
-          "markdownDescription": "Update pseudocode in the background after the code changes: a file open in Read updates itself; other files with pseudocode are updated by the map, most important first, within `#yamori.aiCallsPerDay#`. Saves are combined, a newer save cancels an update in progress, automatic updates are not reviewed, and nothing runs for large files or during a git rebase or merge."
+          "markdownDescription": "Update pseudocode in the background after the code changes, most important files first, within `#yamori.aiCallsPerDay#`. Saves are combined, a newer save cancels an update in progress, and nothing runs for large files or during a git rebase or merge."
         },
         "yamori.autoRefreshModel": {
           "type": "string",
-          "enum": ["quick", "main"],
-          "enumDescriptions": ["The quick model (Haiku for Claude) for small changed blocks, checked by Yamori; your main model again when the check fails.", "Always your main model."],
+          "enum": [
+            "quick",
+            "main"
+          ],
+          "enumDescriptions": [
+            "The quick model (Haiku for Claude) for small changed blocks, checked by Yamori; your main model again when the check fails.",
+            "Always your main model."
+          ],
           "default": "quick",
           "markdownDescription": "Which model writes automatic pseudocode updates. Describe and Update all always use your main model."
         },
@@ -436,7 +356,7 @@
         "yamori.codeLens": {
           "type": "boolean",
           "default": true,
-          "description": "Show Yamori's block titles above the code they explain (and an Explain link in mapped files that have no explanation yet). No AI is used."
+          "description": "Show Yamori's block titles above the code they explain (and an Open on the map link in mapped files that have no pseudocode yet). No AI is used."
         },
         "yamori.autoNotes": {
           "type": "boolean",
@@ -446,13 +366,7 @@
         "yamori.fastModel": {
           "type": "string",
           "default": "auto",
-          "description": "Model for quick jobs: the Logic file gist, AI notes, the Overview level (and the Overview written alongside Logic) and picking blocks to review. auto uses Claude Haiku, or the fast model in Codex's catalog; off uses your main model for everything; or enter an exact model ID. Logic explanations and reviews always use your main model."
-        },
-        "yamori.pythonPath": {
-          "type": "string",
-          "default": "",
-          "scope": "machine",
-          "description": "Python interpreter for running a function's unit tests in the explanation (Run with a test). Empty uses the Python extension's interpreter for the project, then a .venv, then python3. Real runs execute your project's test code; Yamori asks once per folder and never runs code in Restricted Mode."
+          "description": "Model for quick jobs: AI notes and the map's words. auto uses Claude Haiku, or the fast model in Codex's catalog; off uses your main model for everything; or enter an exact model ID. Pseudocode you ask for always uses your main model."
         },
         "yamori.pseudocodeMirror": {
           "type": "boolean",
@@ -462,17 +376,12 @@
         "yamori.selectionQuestions": {
           "type": "boolean",
           "default": true,
-          "description": "Show a native inline question field after highlighting code. Sends the question and exact selected snapshot to read-only Yamori chat only when you press Ask Yamori. Disable to use the selection context-menu action or keyboard shortcut instead."
+          "description": "Show a question field after you highlight code. Ask Yamori sends the question, with the file and lines, to your agent in the terminal; nothing is sent before that. Turn off to use the right-click menu or the keyboard shortcut instead."
         },
         "yamori.map.followEditor": {
           "type": "boolean",
           "default": true,
-          "description": "Layered map: mark the stage and step the editor cursor is in (\"you are here\"), and scroll that step into view when its stage is open. The map never moves to another stage by itself."
-        },
-        "yamori.map.bins": {
-          "type": "boolean",
-          "default": true,
-          "description": "Your System as zoomable bins: system, job, stage, step, file. Off: the earlier layered map."
+          "description": "Mark the stage and step the editor cursor is in (\"you are here\") on the map. The map never moves by itself."
         },
         "yamori.agentWatch.enabled": {
           "type": "boolean",
@@ -482,8 +391,27 @@
         },
         "yamori.agentWatch.agents": {
           "type": "array",
-          "items": { "type": "string", "enum": ["claude", "codex", "grok", "antigravity"], "enumDescriptions": ["Claude Code", "Codex", "Grok", "Antigravity (the editor and its CLI)"] },
-          "default": ["claude", "codex", "grok", "antigravity"],
+          "items": {
+            "type": "string",
+            "enum": [
+              "claude",
+              "codex",
+              "grok",
+              "antigravity"
+            ],
+            "enumDescriptions": [
+              "Claude Code",
+              "Codex",
+              "Grok",
+              "Antigravity (the editor and its CLI)"
+            ]
+          },
+          "default": [
+            "claude",
+            "codex",
+            "grok",
+            "antigravity"
+          ],
           "uniqueItems": true,
           "scope": "machine",
           "description": "Which agents' session logs Yamori reads."
@@ -504,7 +432,10 @@
         },
         "yamori.agentWatch.historyMode": {
           "type": "string",
-          "enum": ["shadow", "fast"],
+          "enum": [
+            "shadow",
+            "fast"
+          ],
           "enumDescriptions": [
             "Snapshots in Yamori's own repo in ~/.yamori/history: nothing is written into your project or its .git.",
             "Snapshots as refs under refs/yamori/ in your project's own .git, sharing its objects: faster on big repos. git push, --all and --tags leave them out, but git push --mirror and some backup tools copy them."
@@ -512,11 +443,6 @@
           "default": "shadow",
           "scope": "machine",
           "markdownDescription": "Where Yamori history keeps its snapshots of each agent turn. **Fast** puts them under `refs/yamori/` in the project's own `.git` (never `refs/heads`): `git push`, `--all` and `--tags` leave them out, but **`git push --mirror` and some backup tools would push or copy them**. Fast mode needs the top folder of a main checkout; other folders keep using Yamori's own repo."
-        },
-        "yamori.map.layered": {
-          "type": "boolean",
-          "default": true,
-          "description": "Your System as a layered map: stage cards first, then a stage's steps, then one step's pseudocode, each loaded when you open it, with edges, trace and What changed on demand. Off: the earlier single diagram of every step. Expand all still shows that full diagram."
         },
         "yamori.stages.autoUpdate": {
           "type": "boolean",
@@ -533,20 +459,10 @@
           "default": true,
           "markdownDescription": "Suggest the Obsidian vault you have open for system notes (you choose; notes are never moved without asking). Off: no suggestion; notes stay in `.yamori/notes/` unless `yamori.obsidian.vaultPath` is set."
         },
-        "yamori.chatInTerminal": {
-          "type": "boolean",
-          "default": true,
-          "markdownDescription": "Chat, plan and ask for changes with your own agent's session in the VS Code terminal (one per project, it stays open). It sees what you have open in the editor and in Yamori, and plans it saves appear on the Plan canvas. Off: use the chat inside the Plan tab and the request box in System."
-        },
-        "yamori.chatAutoStart": {
-          "type": "boolean",
-          "default": true,
-          "markdownDescription": "Start your agent session in the terminal by itself when you open Yamori's project panel, without showing it or taking focus, so **Chat** opens at once. It uses no AI until you write to it."
-        },
         "yamori.agentPlanMode": {
           "type": "boolean",
           "default": true,
-          "markdownDescription": "Show plans made in your agent's own plan mode (`/plan` in Claude Code, Plan mode in Codex, Grok's plan mode, Antigravity's implementation plan) for this project on Yamori's **Plan** canvas. Yamori reads the new lines of this project's agent session logs on this computer; no AI is used."
+          "markdownDescription": "Show plans made in your agent's own plan mode (`/plan` in Claude Code, Plan mode in Codex, Grok's plan mode, Antigravity's implementation plan) for this project on the map's Plan view. Yamori reads the new lines of this project's agent session logs on this computer; no AI is used."
         }
       }
     },
@@ -635,8 +551,6 @@
   "devDependencies": {
     "@types/vscode": "1.90.0",
     "@vscode/vsce": "4.1.0",
-    "@xterm/addon-fit": "^0.11.0",
-    "@xterm/xterm": "^6.0.0",
     "esbuild": "0.28.2",
     "ovsx": "1.3.0",
     "yamori": "0.4.0"

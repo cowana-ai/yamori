@@ -59,18 +59,17 @@ AI writes the plain words, and each text is kept until the code behind it change
   what you asked, what the plan decided that you didn't ask for, and why the
   agent says it chose it, quoted from its own words.
   [Plan mode](docs/stages.md#chat-plan-and-change-things-in-the-terminal)
-- **Code as pseudocode.** **Overview** gives a file's goal and main stages;
-  **Logic** gives numbered steps with rendered formulas. Click a step to jump to
-  its source. Each step is checked against the source, and a name the code
-  doesn't have is flagged. **Run with a test** steps through a function's inputs,
-  output and executed lines. [Reading guide](docs/reading.md)
+- **Code as pseudocode.** Zoom into a step for what its function does, in
+  numbered lines with rendered formulas. Click a line to see its source. From an
+  editor, the gecko opens the map at the step you are in.
+  [Reading guide](docs/reading.md)
 - **A map that keeps up.** Every save and commit reaches the map at once, with no
   model. When a commit changes how much of the program behaves, **Yamori asks**
   says so in a few plain sentences; every other change is history on the
   timeline, with nothing to approve. [Yamori asks](docs/yamori-asks.md)
 - **Steer changes.** Say what should change: **Steer** finds the stages it touches
   and previews the edit before anything is written.
-  [Planning guide](docs/project-guide.md#plan-a-change)
+  [Plans and changes](docs/stages.md#chat-plan-and-change-things-in-the-terminal)
 
 ## Hooks for agents
 
@@ -100,6 +99,8 @@ directly through eight MCP tools (`find`, `explain_file`, `list_stages`,
 
 ## What's new
 
+- **One map, everywhere.** VS Code and the browser show the same screen. The older
+  file reader, project guide and Plan panels are gone from VS Code.
 - **Agents working in parallel.** Each git worktree is a stream on the timeline.
   Pick one to see the project as it will be with that work, a thread of what its
   agent was asked and did, and whether it still merges with the others.
@@ -158,8 +159,8 @@ codex mcp add yamori -- npx -y yamori mcp
 
 ## Use it
 
-In the editor: **Your System** for the map, **Overview** or **Logic** to read a
-file, **Plan** to plan a change. Try the
+In the editor: click the gecko for the map, at the file you are in. The browser
+shows the same map. Try the
 [logistic regression example](examples/demo.py).
 
 From a terminal:
@@ -201,7 +202,7 @@ you trust, with at most 150 updates a day (`yamori.aiCallsPerDay`).
   and the plan once.
 - Agent logs are read on your computer. Snapshots of your agents' turns are kept
   in `~/.yamori/history` by default, outside your repository.
-- Running project code, **Steer**, applying a plan, or adding a rule to
+- **Steer**, approving or applying a plan, or adding a rule to
   `AGENTS.md` needs a trusted workspace, and the rules file changes only when you
   click.
 - The CLI asks the npm registry for the latest version at most once a day
@@ -211,7 +212,7 @@ you trust, with at most 150 updates a day (`yamori.aiCallsPerDay`).
 
 ## More
 
-- [Project guide](docs/project-guide.md) · [Models and performance](docs/models.md) · [Agent benchmarks](docs/bench/performance.md)
+- [Reading guide](docs/reading.md) · [Models and performance](docs/models.md) · [Agent benchmarks](docs/bench/performance.md)
 - [Development](docs/development.md) · [Contributing](CONTRIBUTING.md) · [CI status](https://github.com/cowana-ai/yamori/actions/workflows/ci.yml)
 
 ## License

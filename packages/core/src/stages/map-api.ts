@@ -429,7 +429,7 @@ function placesFor(db: any, file: string, from = 0, to = from) {
   return places;
 }
 
-// The current plan (Plan tab or the agent's own plan mode) placed on the map: each plan
+// The current plan (an agent's save_plan or its own plan mode) placed on the map: each plan
 // step on the mapped steps whose lines it overlaps (else the nearest step in its file),
 // so the bins map can mark what will change. SQLite only; the plan is the panel's.
 function planPayload(db: any, plan: any, { busy, error }: any = {}) {
@@ -440,7 +440,7 @@ function planPayload(db: any, plan: any, { busy, error }: any = {}) {
     const places = placesFor(db, file, from, to);
     return { id: String(step.id || ''), title: clip(step.title, 140), change: clip(step.change, 700), why: clip(step.why, 300), status: step.status || 'todo', file,
       startLine: from || null, endLine: to || null, ...(step.newFile ? { newFile: true } : {}), places,
-      // Your note on the step, and its pseudocode now and as proposed (the Plan tab's Generate pseudocode).
+      // Your note on the step, and its pseudocode now and as proposed (Generate pseudocode).
       ...(step.note ? { note: clip(step.note, 2000) } : {}), ...(step.before ? { before: clip(step.before, 6000) } : {}), ...(step.after ? { after: clip(step.after, 6000) } : {}) };
   });
   // From an agent's plan mode: what it decided on its own and why it says so (problems/plan-review.ts).
@@ -454,7 +454,7 @@ function planPayload(db: any, plan: any, { busy, error }: any = {}) {
   // in files that are not on the map.
   const native = plan.native && typeof plan.native === 'object' && ['model', 'rules'].includes(plan.native.steps) ? { stepsBy: plan.native.steps } : {};
   const unmapped = Array.isArray(plan.unmapped) && plan.unmapped.length ? { unmapped: plan.unmapped.slice(0, 12).map((text: any) => clip(text, 200)) } : {};
-  return { rev: db.rev(), plan: { id: String(plan.id || ''), goal: clip(plan.goal, 300), summary: clip(plan.summary, 700), origin: plan.origin || '', steps, ...(review ? { review } : {}), ...native, ...unmapped },
+  return { rev: db.rev(), plan: { id: String(plan.id || ''), goal: clip(plan.goal, 300), summary: clip(plan.summary, 700), origin: plan.origin || '', ...(plan.approvedAt ? { approved: true } : {}), steps, ...(review ? { review } : {}), ...native, ...unmapped },
     ...(busy?.stage === 'detail' ? { busy: { stage: busy.stage, text: clip(busy.text, 200) } } : {}), ...(error ? { error: clip(error, 400) } : {}) };
 }
 

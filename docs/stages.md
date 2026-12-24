@@ -1,12 +1,12 @@
 # Your System (system map)
 
-The panel's tabs: **Files** (which files to read first), **File links** (which files use which, grouped by folder; formerly Map), **Your System** (formerly How it works, before that System) and **Chat & plan**.
+**Your System** shows how the whole project works: its **parts** (each workflow, agent, server or tool), the few **steps** each part goes through, and how the parts work together. It is written in plain words; the code is there when you ask for it.
 
-The **Your System** tab (in Yamori's project panel, or the **Your System** button in Read) shows how the whole project works: its **parts** (each workflow, agent, server or tool), the few **steps** each part goes through, and how the parts work together. It is written in plain words; the code is there when you ask for it.
+It is Yamori's one screen, the same in VS Code and in the browser (`yamori open`). In VS Code, open it with the gecko at the top right of an editor, **Yamori** in the status bar, **⌘⌥P** (**Ctrl+Alt+P** elsewhere), or a folder's menu → **Yamori: Open System Map**. From a file it opens at the step you are in ([reading guide](reading.md)).
 
 ## Map it
 
-Open the Your System tab and click **Map my system**. The tab says up front about how many small AI calls and tokens that takes. You never pick entry points:
+Open the map and click **Map my system**. It says up front about how many small AI calls and tokens that takes. You never pick entry points:
 
 1. Without AI, Yamori looks in every folder (two levels deep, so `agents/email` and `agents/sales` count separately) for functions that could start something: a function nothing else in its file calls, that reaches the most of the project, runs at startup, or is named like a starter (`main`, `run_*`, `*_loop`, handlers).
 2. One cheap AI call reads those candidates with the files' AI notes, decides which are real parts, names them, and says how they connect ("the web server starts the email helper"). It can only choose among the candidates, so it cannot invent code.
@@ -57,7 +57,7 @@ Inside a part:
 
 ### Navigate the zoomable map
 
-The map is zoomable by default (`yamori.map.bins`; turn it off for the earlier layered map). Its toolbar switches between **Map**, **List**, and **Map health**. Press `/` to search for a job, stage, or step. Use the breadcrumbs to move up a level and **Fit** at the bottom to frame the current level. **Map key** explains the status markers and keyboard controls. Choose **Compare** to see a branch or pull request against its base.
+The map is zoomable. Its toolbar switches between **Map**, **List**, and **Map health**. Press `/` to search for a job, stage, or step. Use the breadcrumbs to move up a level and **Fit** at the bottom to frame the current level. **Map key** explains the status markers and keyboard controls. Choose **Compare** to see a branch or pull request against its base.
 
 ### How parts call each other
 
@@ -270,11 +270,11 @@ Choose **Request a change** on the step or on an individual check. **Save for ag
 
 ## Chat, plan and change things in the terminal
 
-Opening Yamori's project panel starts one agent session for the project in the VS Code terminal by itself, in the background (`yamori.chatAutoStart`); it uses no AI until you write to it. **Chat** (top of the Your System tab), **Show chat** (in Your System and in Plan), or **Yamori: Chat with Your Agent in the Terminal** brings it up: the agent Yamori uses. It stays open while you work; with Claude Code the same conversation resumes after VS Code restarts. You can enlarge a diagram and chat beside it.
+**Yamori: Chat with Your Agent in the Terminal** opens the agent Yamori uses, in the VS Code terminal. So do a question about selected code, a note on a plan step, and approving a plan. It stays open while you work; with Claude Code the same conversation resumes after VS Code restarts.
 
-The session is connected to Yamori and knows what you are looking at: the file, line and selected text in the editor, the file open in Read, the Yamori tab, and the part, step or file you selected in Your System (MCP `get_view`). So "why does this retry?" works without naming the file. It reads the map and your notes (`list_stages`, `get_stage`), writes plans onto Yamori's **Plan** canvas (`save_plan`), and can bring a part, step, file or plan into view in Yamori (`show_in_yamori`). **Ask in terminal…** on a step or file opens the session with that step or file already on the prompt.
+The session is connected to Yamori and knows what you are looking at: the file, line and selected text in the editor, and the part, step or file you selected on the map (MCP `get_view`). So "why does this retry?" works without naming the file. It reads the map and your notes (`list_stages`, `get_stage`), puts plans on the map (`save_plan`), and can bring a part, step, file or plan into view in Yamori (`show_in_yamori`).
 
-**Plan mode works too.** A plan made in the agent's own plan mode (`/plan` in Claude Code, Plan mode in Codex, Grok's plan mode, Antigravity's implementation plan) appears on the **Plan** canvas by itself, and Yamori brings the Plan tab into view. This covers the session Yamori started and any other session of those agents in this project folder. The browser map (`yamori serve`) does the same: the plan opens on its own canvas in the map, as it does in VS Code's **Your System** tab. None of the agents calls `save_plan` in plan mode:
+**Plan mode works too.** A plan made in the agent's own plan mode (`/plan` in Claude Code, Plan mode in Codex, Grok's plan mode, Antigravity's implementation plan) opens on the map by itself, in its plan view. This covers the session Yamori started and any other session of those agents in this project folder. The browser map (`yamori serve`) does the same. None of the agents calls `save_plan` in plan mode:
 - Claude Code ends with `ExitPlanMode` carrying the plan, and Codex with a `<proposed_plan>` block.
 - Grok writes `plan.md` in its session folder, then calls `exit_plan_mode`.
 - Antigravity writes `implementation_plan.md` in the conversation's folder and asks you to review it. Its links into the project read as file paths, with their lines.
@@ -291,11 +291,11 @@ With no AI CLI, or when it fails, Yamori reads the plan's Markdown without AI:
 - items that say to leave code alone are kept but marked skipped;
 - context, assumptions, verification and where-it-goes (branch, pull request) sections are not steps.
 
-**What the plan decided, as for a commit.** Next to the plan's steps (the map's plan view and VS Code's Plan tab), Yamori shows what you asked, what the plan decided on its own that your request didn't say (each with what you asked about it, the plan's own line, and the agent's own words), and why the agent says it chose something, in its own words. It reads them from the plan's session log: your messages before the plan, and the agent's reasoning and messages on the way (Claude Code's thinking text where its log keeps it, Codex's reasoning summaries). One request to your AI CLI's quick model per plan lists them, in a trusted folder only, and Yamori keeps an item only when its plan line is in the plan and its quote in the agent's own words. The answer is kept in `~/.yamori/problems`, outside the repo. With no AI CLI, the agent's own "I'll assume …" sentences show instead. Facts, not verdicts: nothing is judged.
+**What the plan decided, as for a commit.** Next to the plan's steps, Yamori shows what you asked, what the plan decided on its own that your request didn't say (each with what you asked about it, the plan's own line, and the agent's own words), and why the agent says it chose something, in its own words. It reads them from the plan's session log: your messages before the plan, and the agent's reasoning and messages on the way (Claude Code's thinking text where its log keeps it, Codex's reasoning summaries). One request to your AI CLI's quick model per plan lists them, in a trusted folder only, and Yamori keeps an item only when its plan line is in the plan and its quote in the agent's own words. The answer is kept in `~/.yamori/problems`, outside the repo. With no AI CLI, the agent's own "I'll assume …" sentences show instead. Facts, not verdicts: nothing is judged.
 
-The full plan text is in the conversation, with what it changes off the map. A plan the agent also saved with `save_plan` is not added twice. Turn this off with `yamori.agentPlanMode`.
+A plan the agent also saved with `save_plan` is not added twice. Turn this off with `yamori.agentPlanMode`.
 
-`yamori.chatInTerminal` (default on): turn it off to use the chat inside the Plan tab and the **What should change** box in Your System instead.
+**Approve & implement.** In VS Code, the plan view's button sends the approved plan to your agent in the terminal: it reads the steps and your notes, makes the changes, and runs the checks. Rejected, skipped and finished steps are left out. It needs a trusted folder. **Yamori: Open the Plan** (**⌘⌥⇧P**, **Ctrl+Alt+Shift+P** elsewhere) opens the plan view again. The browser map has no terminal, so there you tell your agent yourself.
 
 ## What changed
 

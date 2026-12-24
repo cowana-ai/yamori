@@ -646,7 +646,7 @@ export async function openYamori(options: OpenOptions): Promise<Yamori> {
   const describing = new Map<string, Promise<Explanation>>();
   // Describe: only the blocks whose code changed when the saved pseudocode has block
   // hashes (in small batches, at once), no model call when none changed, else the whole
-  // file in parts written at once (as the Read panel does), with the quick model for the
+  // file in parts written at once, with the quick model for the
   // overview.
   async function describeFile(rel: string, opts: Parameters<ExplainApi['generate']>[1] = {}): Promise<Explanation> {
     const text = readText(rel);

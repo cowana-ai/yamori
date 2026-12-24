@@ -4,7 +4,7 @@
 // only renders it with textContent and sends back action names. Every CLI
 // path and terminal command is built by the extension.
 const { randomBytes } = require('node:crypto');
-const { BASE_STYLES, LOGO } = require('./reader');
+const { BASE_STYLES, LOGO } = require('./base');
 
 function setupHTML(initialPalette = 'auto') {
   const nonce = randomBytes(18).toString('base64');
@@ -14,42 +14,51 @@ function setupHTML(initialPalette = 'auto') {
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}';">
 <title>Set up Yamori</title><style nonce="${nonce}">
 ${BASE_STYLES}
-main { max-width: 760px; margin: 0 auto; padding: 28px 20px 56px; }
-.brand { display: flex; align-items: center; gap: 10px; }
-.brand img { width: 30px; height: 30px; image-rendering: pixelated; filter: brightness(0) invert(1); }
-body.vscode-light:not([data-palette="slate"]) .brand img, body[data-palette="paper"] .brand img { filter: brightness(0); }
-.wordmark { font: 800 17px/1.2 ui-monospace, SFMono-Regular, Consolas, monospace; letter-spacing: -.05em; }
-h1 { font-size: 26px; line-height: 1.2; letter-spacing: -.02em; margin: 26px 0 8px; }
-.lead { margin: 0; max-width: 62ch; color: var(--read-muted); font-size: 14px; }
-.next { margin: 14px 0 0; font: 12px/1.6 ui-monospace, monospace; }
-.next b { font-weight: 700; }
-.notice { margin: 18px 0 0; padding: 10px 14px; border-left: 3px solid var(--read-ink); background: var(--read-note-bg); color: var(--read-note-ink); }
-.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 16px; margin-top: 22px; }
-.card { display: flex; flex-direction: column; gap: 12px; padding: 18px; border: 1px solid var(--read-border); background: var(--read-surface); }
-.card.ready { border-color: var(--read-ink); box-shadow: 4px 4px 0 var(--read-ink); }
+/* The map's own look (views/bins-view.js): the same surfaces, ink, borders and buttons. */
+body { --s-page: #0d0f13; --s-surface: #13161d; --s-surface-2: #191d26; --s-ink: #e6ebf5; --s-muted: #8b94a8; --s-border: #2c3344; --s-btn: #58b6f5; --s-on-btn: #0d2230; --s-r: 8px;
+  background: var(--s-page); color: var(--s-ink); font: 13px/1.55 Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; }
+body[data-palette="paper"], body.vscode-light:not([data-palette="slate"]), body.vscode-high-contrast, body.vscode-high-contrast-light { --s-page: var(--read-page); --s-surface: var(--read-surface); --s-surface-2: var(--read-hover); --s-ink: var(--read-ink); --s-muted: var(--read-muted); --s-border: var(--read-border); --s-btn: var(--read-accent); --s-on-btn: var(--read-on-accent); }
+main { max-width: 820px; margin: 0 auto; padding: 32px 20px 56px; }
+.brand { display: flex; align-items: center; gap: 9px; }
+.brand img { width: 24px; height: 24px; image-rendering: pixelated; filter: brightness(0) invert(1); }
+body.vscode-light:not([data-palette="slate"]) .brand img, body.vscode-high-contrast-light .brand img, body[data-palette="paper"] .brand img { filter: brightness(0); }
+.wordmark { font-weight: 700; font-size: 14px; }
+h1 { font-size: 21px; line-height: 1.25; font-weight: 650; letter-spacing: -.01em; margin: 26px 0 6px; }
+.lead { margin: 0; max-width: 62ch; color: var(--s-muted); }
+.next { margin: 12px 0 0; }
+.next b { font-weight: 650; }
+.notice { margin: 18px 0 0; padding: 10px 14px; border: 1px solid var(--s-border); border-radius: var(--s-r); background: var(--s-surface-2); color: var(--s-ink); }
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 12px; margin-top: 22px; }
+.card, .done { padding: 16px; border: 1px solid var(--s-border); border-radius: 12px; background: var(--s-surface); }
+.card { display: flex; flex-direction: column; gap: 12px; }
+.card.ready { border-color: var(--s-btn); }
 .card-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
-.card h2 { margin: 0; font-size: 17px; }
-.product { margin: 2px 0 0; color: var(--read-muted); font-size: 12px; }
-.badge { font: 600 10px/1.6 ui-monospace, monospace; text-transform: uppercase; letter-spacing: .06em; padding: 1px 6px; border: 1px solid var(--read-ink); white-space: nowrap; }
-.checks { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.card h2 { margin: 0; font-size: 14px; font-weight: 650; }
+.product { margin: 2px 0 0; color: var(--s-muted); font-size: 12px; }
+.badge { font-size: 11px; font-weight: 600; line-height: 1.6; padding: 1px 8px; border-radius: 999px; background: var(--s-surface-2); color: var(--s-ink); white-space: nowrap; }
+.checks { list-style: none; margin: 0; padding: 0; display: grid; gap: 5px; font-size: 12px; }
 .checks li { display: grid; grid-template-columns: 1.4em 1fr; gap: 4px; overflow-wrap: anywhere; }
-.checks .mark { font: 700 13px/1.6 ui-monospace, monospace; }
-.checks li.no, .checks li.unknown { color: var(--read-muted); }
+.checks .mark { font-weight: 700; }
+.checks li.no, .checks li.unknown { color: var(--s-muted); }
 .card .go { margin-top: auto; display: grid; gap: 6px; }
-button.primary { background: var(--read-accent); color: var(--read-on-accent); border: 1px solid var(--read-accent); font-weight: 700; padding: 9px 14px; font-size: 14px; }
-button.primary:hover:not(:disabled) { background: var(--read-accent); box-shadow: 3px 3px 0 var(--read-border); transform: translate(-1px, -1px); }
-button.primary.soft { background: transparent; color: var(--read-ink); border-color: var(--read-ink); }
-button.primary.soft:hover:not(:disabled) { background: var(--read-hover); }
-button.quiet { justify-self: start; padding: 2px 0; font-size: 12px; color: var(--read-muted); text-decoration: underline; }
-.hint { margin: 0; color: var(--read-muted); font-size: 12px; }
-.foot { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin-top: 24px; color: var(--read-muted); font-size: 12px; }
-.foot button { border: 1px solid var(--read-border); font-size: 12px; }
-.done { margin-top: 22px; padding: 18px; border: 1px solid var(--read-ink); box-shadow: 4px 4px 0 var(--read-ink); background: var(--read-surface); }
-.done h2 { margin: 0 0 6px; font-size: 18px; }
-.done p { margin: 0 0 14px; color: var(--read-muted); }
+button { font: inherit; min-height: 32px; border: 1px solid var(--s-border); border-radius: var(--s-r); background: transparent; color: var(--s-ink); padding: 4px 12px; font-size: 12.5px; font-weight: 600; cursor: pointer; }
+button:hover:not(:disabled) { background: var(--s-surface-2); }
+button:focus-visible { outline: 2px solid var(--s-btn); outline-offset: 2px; }
+button:disabled { opacity: .55; cursor: default; }
+button.primary { background: var(--s-btn); color: var(--s-on-btn); border-color: var(--s-btn); }
+button.primary:hover:not(:disabled) { background: color-mix(in oklch, var(--s-btn) 84%, var(--s-on-btn)); }
+button.primary.soft { background: transparent; color: var(--s-ink); border-color: var(--s-border); }
+button.primary.soft:hover:not(:disabled) { background: var(--s-surface-2); }
+button.quiet { justify-self: start; min-height: 24px; padding: 2px 0; border: 0; font-size: 12px; font-weight: 450; color: var(--s-muted); text-decoration: underline; text-underline-offset: 3px; }
+button.quiet:hover:not(:disabled) { background: transparent; color: var(--s-ink); }
+.hint { margin: 0; color: var(--s-muted); font-size: 12px; }
+.foot { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin-top: 22px; color: var(--s-muted); font-size: 12px; }
+.done { margin-top: 22px; }
+.done h2 { margin: 0 0 6px; font-size: 15px; font-weight: 650; }
+.done p { margin: 0 0 14px; color: var(--s-muted); }
 .done .row { display: flex; flex-wrap: wrap; gap: 8px; }
-.done .row button:not(.primary) { border: 1px solid var(--read-border); }
-@media (max-width: 520px) { main { padding: 20px 16px 40px; } h1 { font-size: 22px; } }
+[hidden] { display: none !important; }
+@media (max-width: 520px) { main { padding: 20px 16px 40px; } }
 </style></head><body data-palette="${palette}"><main>
 <div class="brand"><img src="${LOGO}" alt=""><span class="wordmark">yamori</span></div>
 <h1 id="title">Set up Yamori</h1>

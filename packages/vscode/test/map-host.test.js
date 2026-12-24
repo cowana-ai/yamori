@@ -71,7 +71,7 @@ test('the browser map writes notes to the Obsidian vault set in ~/.yamori/config
   assert.equal(shell().state.vault.dir, path.join(vault, 'Yamori', 'ledgerly'));
 });
 
-test("the browser map puts a plan from Claude Code's plan mode on the Plan canvas, as VS Code does", { timeout: 60_000 }, async (t) => {
+test("the browser map puts a plan from Claude Code's plan mode on the map's Plan view, as VS Code does", { timeout: 60_000 }, async (t) => {
   const temp = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'yamori-map-host-')));
   const repo = path.join(temp, 'ledgerly');
   await fs.cp(FIXTURE, repo, { recursive: true });
@@ -103,7 +103,8 @@ test("the browser map puts a plan from Claude Code's plan mode on the Plan canva
       YAMORI_CURSOR_PATH: path.join(temp, 'no-cli', 'cursor-agent'),
     },
   });
-  // The agent finishes its plan while the map is open.
+  // The agent finishes its plan while the map is open (its page says so when it is up).
+  assert.equal((await host.send({ type: 'stages', message: { type: 'ready' } })).status, 204);
   await fs.writeFile(
     path.join(logs, 'c1.jsonl'),
     [
@@ -124,7 +125,7 @@ test("the browser map puts a plan from Claude Code's plan mode on the Plan canva
   const end = Date.now() + 20_000;
   let found;
   while (!(found = await current()) && Date.now() < end) await new Promise((resolve) => setTimeout(resolve, 200));
-  assert.equal(found?.origin, 'native', 'the plan is on the Plan canvas');
+  assert.equal(found?.origin, 'native', 'the plan is on the map');
   assert.equal(found.native.agent, 'claude');
   assert.ok(found.steps.some((step) => step.file === 'agent/planner.py'), 'its step on agent/planner.py');
   assert.equal(found.native.steps, 'rules', 'no AI CLI: its steps read from its Markdown (core project/plan-steps.ts needs one)');

@@ -39,6 +39,7 @@ type Row = {
   files: number;
   scanCold: number;
   scanAgain: number;
+  graph: number;
   cold: number;
   reopen: number;
   warm: number;
@@ -76,6 +77,8 @@ async function measure(files: number): Promise<Row> {
         indexer,
       ),
     );
+    // The graph is made again after every edit.
+    const [, graphMs] = await time(async () => project.buildGraph(scanned.records, {}));
     const folders = [...new Set(rels.filter((rel) => rel.includes('/')).map((rel) => rel.split('/')[0] as string))];
     const parts = folders.map((folder) => ({
       id: folder,
@@ -111,6 +114,7 @@ async function measure(files: number): Promise<Row> {
       files,
       scanCold,
       scanAgain,
+      graph: graphMs,
       cold,
       reopen,
       warm,
@@ -127,11 +131,11 @@ const rows: Row[] = [];
 for (const files of sizes) rows.push(await measure(files));
 const pad = (value: string | number, width: number) => String(value).padStart(width);
 console.log(
-  `${pad('files', 6)} ${pad('scan', 7)} ${pad('rescan', 7)} ${pad('cold', 7)} ${pad('reopen', 7)} ${pad('warm', 7)} ${pad('1 edit', 7)} ${pad('AI', 5)} ${pad('heap', 6)}`,
+  `${pad('files', 6)} ${pad('scan', 7)} ${pad('rescan', 7)} ${pad('graph', 7)} ${pad('cold', 7)} ${pad('reopen', 7)} ${pad('warm', 7)} ${pad('1 edit', 7)} ${pad('AI', 5)} ${pad('heap', 6)}`,
 );
 for (const row of rows)
   console.log(
-    `${pad(row.files, 6)} ${pad(`${row.scanCold}ms`, 7)} ${pad(`${row.scanAgain}ms`, 7)} ${pad(`${row.cold}ms`, 7)} ${pad(`${row.reopen}ms`, 7)} ${pad(`${row.warm}ms`, 7)} ${pad(`${row.edit}ms`, 7)} ${pad(row.ai, 5)} ${pad(`${row.heapMb}MB`, 6)}`,
+    `${pad(row.files, 6)} ${pad(`${row.scanCold}ms`, 7)} ${pad(`${row.scanAgain}ms`, 7)} ${pad(`${row.graph}ms`, 7)} ${pad(`${row.cold}ms`, 7)} ${pad(`${row.reopen}ms`, 7)} ${pad(`${row.warm}ms`, 7)} ${pad(`${row.edit}ms`, 7)} ${pad(row.ai, 5)} ${pad(`${row.heapMb}MB`, 6)}`,
   );
 
 if (flag('check') && rows.length >= 2) {
@@ -143,7 +147,7 @@ if (flag('check') && rows.length >= 2) {
   for (const row of rows.slice(1)) {
     const grow = row.files / small.files;
     const allowed = grow * 1.5;
-    for (const step of ['scanCold', 'cold', 'reopen', 'warm', 'edit'] as const) {
+    for (const step of ['scanCold', 'graph', 'cold', 'reopen', 'warm', 'edit'] as const) {
       const ratio = row[step] / Math.max(20, small[step]);
       if (ratio > allowed)
         failures.push(
