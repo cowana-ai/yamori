@@ -103,8 +103,8 @@ function createBinsSearch({
     if (results.hidden) search.removeAttribute?.('aria-activedescendant');
     else search.setAttribute('aria-activedescendant', 'bn-map-result-' + ui.search.at);
     searchKey.hidden = !!search.value;
-    const groupOf = hit => hit.kind === 'worktree' ? 'Worktrees' : hit.kind === 'change' ? 'Changes' : hit.kind === 'session' ? 'Sessions' : 'Parts';
-    const kindOf = hit => hit.kind === 'worktree' ? 'Worktree' : hit.kind === 'trace' || hit.kind === 'process' ? 'Process' : hit.kind === 'ai' ? 'AI call' : hit.kind === 'ml' ? 'Model' : hit.kind === 'aiPanel' ? 'AI & models' : hit.kind === 'job' ? 'Job' : hit.kind === 'stage' ? 'Stage' : hit.kind === 'change' ? 'Change' : hit.kind === 'session' ? 'Session' : 'Step';
+    const groupOf = hit => hit.kind === 'worktree' ? 'Everyone’s work' : hit.kind === 'change' ? 'Changes' : hit.kind === 'session' ? 'Sessions' : 'Parts';
+    const kindOf = hit => hit.kind === 'worktree' ? 'Feature' : hit.kind === 'trace' || hit.kind === 'process' ? 'Process' : hit.kind === 'ai' ? 'AI call' : hit.kind === 'ml' ? 'Model' : hit.kind === 'aiPanel' ? 'AI & models' : hit.kind === 'job' ? 'Job' : hit.kind === 'stage' ? 'Stage' : hit.kind === 'change' ? 'Change' : hit.kind === 'session' ? 'Session' : 'Step';
     let group = '';
     const rows = hits.flatMap((hit, index) => {
       const name = groupOf(hit);

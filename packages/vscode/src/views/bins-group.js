@@ -67,15 +67,16 @@ function groupBins(items, { soft = 9, hard = 12, level = 'job', noun } = {}) {
 // to 9 stages, as gridLayout); cells no larger than max, the grid centred. Returns the
 // cells in reading order and the columns.
 // minW: no more columns than keep each card at least that wide (one column always fits).
-function binGrid(n, w, h, { aspect = 1.7, gap = 20, maxCols = 4, maxW = 640, maxH = 400, minH = 56, minW = 0 } = {}) {
+function binGrid(n, w, h, { aspect = 1.7, gap = 20, maxCols = 4, maxW = 640, maxH = 400, minH = 56, minW = 0, cols: kept } = {}) {
   if (!n) return { cols: 0, rows: 0, cells: [] };
   const size = cols => {
     const rows = Math.ceil(n / cols), room = (h - gap * (rows - 1)) / rows;
     const cw = Math.min(maxW, (w - gap * (cols - 1)) / cols), ch = Math.min(room, maxH, cw / aspect * 1.35);
     return { cols, rows, cw, ch, room };
   };
-  let best, score = Infinity;
-  for (let cols = 1; cols <= Math.min(n, maxCols); cols++) {
+  // `cols`: as many as there were, so every box stays in its place when the room changes.
+  let best = kept ? size(Math.min(n, kept)) : undefined, score = Infinity;
+  for (let cols = 1; !kept && cols <= Math.min(n, maxCols); cols++) {
     const option = size(cols);
     if (option.cw <= 0 || option.room <= 0 || (cols > 1 && option.cw < minW)) continue;
     const value = Math.abs(Math.log(option.cw / option.ch / aspect)) + 0.12 * (option.cols * option.rows - n) / n + (option.room < minH ? 3 + (minH - option.room) / minH : 0);

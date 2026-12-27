@@ -134,7 +134,7 @@ const REQUESTS = [
   { message: { type: 'map/sessionIndex', req: 105 }, answers: ['map/sessionIndex'] },
   { message: { type: 'map/pastSessions', req: 106, part: 'none' }, answers: ['map/pastSessions'] },
   { message: { type: 'map/commitSession', req: 107, sha: 'f'.repeat(40) }, answers: ['map/commitSession'] },
-  // The two worktrees: the list, one's facts, what it changes in behaviour, and its words (no CLI
+  // The two worktrees: the list, one's facts, what it changes in behaviour, its words and its account (no CLI
   // here to write them).
   // The same for one that is not there.
   { message: { type: 'map/worktrees', req: 108 }, answers: ['map/worktrees'] },
@@ -142,6 +142,7 @@ const REQUESTS = [
   { message: { type: 'map/worktreeChanges', req: 110, name: 'students' }, answers: ['map/worktreeChanges'] },
   { message: { type: 'map/worktreeWords', req: 111, name: 'students' }, answers: ['map/worktreeWords'] },
   { message: { type: 'map/worktreeChanges', req: 112, name: 'nobody' }, answers: ['map/worktreeChanges'] },
+  { message: { type: 'map/worktreeAccount', req: 117, name: 'students' }, answers: ['map/worktreeAccount'] },
   // Its thread of messages, and all of them in one.
   { message: { type: 'map/worktreeThread', req: 115, name: 'students' }, answers: ['map/worktreeThread'] },
   { message: { type: 'map/worktreeThread', req: 116, name: '*' }, answers: ['map/worktreeThread'] },

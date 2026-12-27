@@ -44,6 +44,9 @@ export interface AgentEvent {
   // edit: one change to one file (repo-relative, posix). An edit outside the repo has no
   // `file` (so nothing reads it as a repo file) and no hunks: only `outside`, its path.
   file?: string;
+  // edit: the checkout the file is in (its folder), which is not always the one the session started
+  // in. Kept beside the event (store.ts agent_places), not in it.
+  checkout?: string;
   outside?: string;
   query?: string;
   op?: 'write' | 'patch' | 'delete' | 'rename';

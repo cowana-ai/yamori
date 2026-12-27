@@ -26,3 +26,11 @@ export function requestOf(text: unknown): string | undefined {
   }
   return typeof value === 'string' && value.trim() && !isTransportPrompt(value) ? value : undefined;
 }
+
+// A task one agent gives another through Orca comes after Orca's own instructions to the agent that
+// gets it (its command lines, how to report back): the task alone, '' when the text was cut before it
+// came, or undefined when this is no such message.
+export function taskOf(text: unknown): string | undefined {
+  if (typeof text !== 'string' || !/^\s*You are working inside Orca\b/.test(text)) return undefined;
+  return /(?:^|\n)=== TASK ===\n([\s\S]*)$/.exec(text)?.[1]?.trim() ?? '';
+}

@@ -198,6 +198,10 @@ function createAgentView({ h, s, el, world, nodes, partName, send, still, frames
 
   // --- what the payload says at a time T (live: now) ----------------------------------
   let data, T, selected, mounted = false, layer, told = false, ticking = false;
+  // Quiet: nothing of the agents is drawn on the boxes as they are now (the timeline's past still is).
+  let quiet = false;
+  const hushed = () => quiet && T === undefined;
+  const drawnSessions = () => (hushed() ? [] : data.sessions);
   const geckos = new Map();
   const at = () => T ?? Math.max(data?.to || 0, now());
   const placesOf = file => (file && data?.places?.[file]) || [];
@@ -738,7 +742,7 @@ function createAgentView({ h, s, el, world, nodes, partName, send, still, frames
     const shownNodes = [...(nodes()?.entries?.() || [])].filter(([key]) => /^(job|stage|step):/.test(key));
     const badges = new Map();
     // One badge per problem on a bin.
-    for (const item of shown()) for (const key of binsOf(item)) { if (!badges.has(key)) badges.set(key, []); if (!badges.get(key).includes(item)) badges.get(key).push(item); }
+    for (const item of hushed() ? [] : shown()) for (const key of binsOf(item)) { if (!badges.has(key)) badges.set(key, []); if (!badges.get(key).includes(item)) badges.get(key).push(item); }
     for (const [key, node] of shownNodes) {
       for (const old of node.querySelectorAll?.('.bn-av-line, .bn-av-badge') || []) drop(old);
       const items = badges.get(key) || [];
@@ -757,7 +761,7 @@ function createAgentView({ h, s, el, world, nodes, partName, send, still, frames
   function trails(shownNodes) {
     const dots = [];
     const t = at();
-    for (const session of data.sessions) {
+    for (const session of drawnSessions()) {
       const done = new Set();
       for (const move of data.moves[session.id] || []) {
         if (move.kind !== 'edit' || move.ts > t) continue;
@@ -792,7 +796,7 @@ function createAgentView({ h, s, el, world, nodes, partName, send, still, frames
   }
   function placeGeckos(shownNodes) {
     const t = clock(), on = new Set(), crowd = new Map();
-    for (const session of data.sessions) {
+    for (const session of drawnSessions()) {
       const state = stateOf(session);
       const node = state && keysOf(state.file).map(key => shownNodes.get(key)).find(Boolean);
       const id = session.id, helper = helperOf(session);
@@ -957,7 +961,7 @@ function createAgentView({ h, s, el, world, nodes, partName, send, still, frames
   }
   function dart(session, file) {
     const node = dartNode(file);
-    if (!node || [...darts].some(item => item.file === file)) return;
+    if (!node || hushed() || [...darts].some(item => item.file === file)) return;
     if (still()) {
       // No motion: the bin glows a moment.
       node.classList?.add('bn-av-readping');
@@ -1056,6 +1060,7 @@ function createAgentView({ h, s, el, world, nodes, partName, send, still, frames
       T = value;
       if (data) apply();
     },
+    quiet(on) { if (quiet === on) return; quiet = on; if (data) apply(); },
     // The problems, newest first (core problems/screen.ts), as the panel lists them: the text
     // is the sentence; `sent` ones are one line; part: where its file sits.
     problems: () => (data ? numbered().map(item => ({ ...item, text: item.sentence, part: partOfItem(item), sent: !!sentOf(item) || keptOf(item) || !!item.settled })) : []),

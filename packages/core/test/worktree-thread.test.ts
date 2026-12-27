@@ -1,10 +1,13 @@
 // biome-ignore-all lint/suspicious/noExplicitAny: events made by hand, in their shapes.
-// A worktree's work as a thread of messages (agentwatch/worktree-thread.ts): what the agent
-// was asked, what it said and did, and Orca's mail, in the order it happened.
+// A worktree's conversation (agentwatch/worktree-thread.ts): what the agent was asked, what it
+// answered, and Orca's mail, in the order it was said.
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import test from 'node:test';
 import { createOrca } from '../src/agentwatch/orca.ts';
-import { worktreeThread } from '../src/agentwatch/worktree-thread.ts';
+import { wholeAsks, worktreeThread } from '../src/agentwatch/worktree-thread.ts';
 
 const T = Date.parse('2026-12-01T09:00:00Z');
 const at = (minutes: number) => T + minutes * 60_000;
@@ -18,35 +21,20 @@ const event = (minutes: number, kind: string, extra: object = {}): any => ({
   logRef: { file: 'l', line: 1 },
   ...extra,
 });
-const PLACES: Record<string, string> = {
-  'src/price.ts': 'Shop › Work out the price',
-  'src/mail.ts': 'Shop › Send the receipt',
-};
 const worktree = { name: 'students', path: '/w/students' };
 
-test('a thread: what the agent was asked, then what it said and did, in order', () => {
+test('a conversation: what the agent was asked and what it answered, in order, and nothing it did', () => {
   const thread = worktreeThread({
     worktree,
-    placeOf: (file) => PLACES[file],
-    steps: [
-      { text: 'Add the student rate', status: 'done', at: at(12) },
-      { text: 'Run the tests', status: 'now' },
-    ],
     sessions: [
       {
         id: 's',
         agent: 'claude',
         events: [
-          event(1, 'prompt', { text: 'Students get 15% off.   Change only the price.' }),
+          event(1, 'prompt', { text: 'Students get 15% off.\n\n\n\n- Change only the price.' }),
           event(3, 'read', { file: 'src/price.ts' }),
           event(5, 'edit', { file: 'src/price.ts', hunks: [] }),
-          event(6, 'edit', { file: 'src/price.ts', hunks: [] }),
-          event(7, 'edit', { file: 'src/mail.ts', hunks: [] }),
-          event(8, 'edit', { file: 'notes/todo.txt', hunks: [] }),
           event(9, 'run', { cmd: 'npm test', exit: 1, isTest: true }),
-          event(10, 'run', { cmd: 'ls', exit: 0 }),
-          event(11, 'run', { cmd: 'npx tsc --noEmit', exit: 2 }),
-          event(13, 'run', { cmd: 'npm test', isTest: true }),
           event(14, 'claim', { text: 'Students now get 15% off. One test still fails.' }),
           event(20, 'prompt', { text: 'Fix the failing test' }),
         ],
@@ -54,32 +42,77 @@ test('a thread: what the agent was asked, then what it said and did, in order', 
     ],
   });
   assert.deepEqual(
-    thread.map((one) => [one.kind, one.fromName, one.toName, one.text, one.note, one.tone]),
+    thread.map((one) => [one.kind, one.from, one.fromName, one.toName, one.text]),
     [
-      ['asked', 'You', 'Claude Code', 'Students get 15% off. Change only the price.', undefined, undefined],
-      [
-        'did',
-        'Claude Code',
-        undefined,
-        'Changed Shop › Work out the price, Shop › Send the receipt, todo.txt',
-        undefined,
-        undefined,
-      ],
-      ['tests', 'Claude Code', undefined, 'Ran the tests: they failed (exit 1)', 'npm test', 'bad'],
-      ['failed', 'Claude Code', undefined, 'Had a command fail (exit 2)', 'npx tsc --noEmit', 'bad'],
-      ['step', 'Claude Code', undefined, 'Finished: Add the student rate', undefined, 'ok'],
-      ['said', 'Claude Code', undefined, 'Students now get 15% off. One test still fails.', undefined, undefined],
-      ['asked', 'You', 'Claude Code', 'Fix the failing test', undefined, undefined],
+      ['asked', 'you', 'You', 'Claude Code', 'Students get 15% off.\n\n- Change only the price.'],
+      ['said', 'claude', 'Claude Code', undefined, 'Students now get 15% off. One test still fails.'],
+      ['asked', 'you', 'You', 'Claude Code', 'Fix the failing test'],
     ],
   );
-  assert.deepEqual(
-    [thread[0]?.from, thread[1]?.from, thread[6]?.from, thread[0]?.worktree],
-    ['you', 'claude', 'you', 'students'],
-  );
+  assert.equal(thread[0]?.worktree, 'students');
   assert.equal(new Set(thread.map((one) => one.id)).size, thread.length);
 });
 
-test('mail is the worktree’s own, with what kind it is', () => {
+const ORCA =
+  'You are working inside Orca, a multi-agent IDE. You are a dispatched worker.\nYour task ID is: task_1\n\n'.concat(
+    '=== CLI COMMANDS ===\n',
+    'orca orchestration send\n'.repeat(40),
+    '=== TASK ===\n',
+  );
+
+test('a command is what was typed, and what the agent’s app wrote in your place is left out', () => {
+  const said = (text: string) =>
+    worktreeThread({ worktree, sessions: [{ id: 's', agent: 'claude', events: [event(1, 'prompt', { text })] }] }).map(
+      (one) => one.text,
+    );
+  const command = (name: string, args = '') =>
+    `<command-name>${name}</command-name>\n<command-message>${name}</command-message>\n<command-args>${args}</command-args>`;
+  assert.deepEqual(said(command('/compact')), ['/compact']);
+  assert.deepEqual(said(command('/review', 'the price\nonly')), ['/review the price\nonly']);
+  assert.deepEqual(said('<task-notification>\n<task-id>b1</task-id>\n</task-notification>'), []);
+  assert.deepEqual(said('<bash-input>npm i</bash-input><bash-stdout>ok</bash-stdout>'), []);
+  assert.deepEqual(said('<b>Bold</b> is how the title should look'), ['<b>Bold</b> is how the title should look']);
+});
+
+test('a task given through Orca is the task alone, whole, and not something you said', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'yamori-thread-'));
+  try {
+    const file = path.join(dir, 's.jsonl');
+    const user = (text: string) =>
+      JSON.stringify({ type: 'user', timestamp: '2026-12-01T09:00:00Z', message: { role: 'user', content: text } });
+    fs.writeFileSync(file, `${user(`${ORCA}Give students 15% off.`)}\n${user('x'.repeat(600))}\n`);
+    const cut = (text: string) => `${text.slice(0, 499)}…`;
+    const events = [
+      event(1, 'prompt', { text: cut(ORCA), logRef: { file, line: 1 } }),
+      event(2, 'prompt', { text: cut('x'.repeat(600)), logRef: { file, line: 2 } }),
+      event(3, 'prompt', { text: 'Thanks', logRef: { file, line: 9 } }),
+    ];
+    const known = new Map<string, string>();
+    const said = async () =>
+      worktreeThread({
+        worktree,
+        sessions: [{ id: 's', agent: 'claude', events: await wholeAsks(events, known) }],
+      }).map((one) => [one.fromName, one.text]);
+    const expected = [
+      ['Another agent', 'Give students 15% off.'],
+      ['You', 'x'.repeat(600)],
+      ['You', 'Thanks'],
+    ];
+    assert.deepEqual(await said(), expected);
+    // Read once: the log can go. Never read, and Orca's own instructions are not shown as a message.
+    fs.rmSync(file);
+    assert.deepEqual(await said(), expected);
+    known.clear();
+    assert.deepEqual(
+      (await said()).map(([, text]) => text?.length),
+      [500, 6],
+    );
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  }
+});
+
+test('mail is the worktree’s own', () => {
   const mail = [
     {
       at: at(2),
@@ -99,15 +132,14 @@ test('mail is the worktree’s own, with what kind it is', () => {
   ];
   const thread = worktreeThread({
     worktree,
-    placeOf: () => undefined,
     sessions: [],
     mail,
   });
   assert.deepEqual(
-    thread.map((one) => [one.kind, one.fromName, one.toName, one.text, one.note]),
+    thread.map((one) => [one.kind, one.fromName, one.toName, one.text]),
     [
-      ['mail', 'Grok', 'Claude Code', 'Status: How far are you?', 'a question'],
-      ['mail', 'Claude Code', 'the coordinator', 'Two of three steps done.', undefined],
+      ['mail', 'Grok', 'Claude Code', 'Status: How far are you?'],
+      ['mail', 'Claude Code', 'the coordinator', 'Two of three steps done.'],
     ],
   );
 });

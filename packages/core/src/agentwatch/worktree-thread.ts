@@ -1,13 +1,17 @@
-// A worktree's work as a thread of messages, oldest first: what its agent was asked,
-// what it said, what it did (edits by place on the map, test runs, a step of its own plan done),
-// and the mail agents sent each other through Orca. All of it is read from what is already on
-// record (the agent's log, Orca); no model writes any of it, and each message says where it comes
-// from by its kind.
+// A worktree's conversation, oldest first: what its agent was asked, what it answered, and the mail
+// agents sent each other through Orca. Only words someone wrote: what the agent did (edits, commands,
+// test runs) is in its session, one click away. All of it is read from what is already on record
+// (the agent's log, Orca); no model writes any of it.
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import readline from 'node:readline';
+import { isTransportPrompt, requestOf, taskOf } from '../project/transport.ts';
 import { AGENT_NAMES } from './detect/view.ts';
+import { PARSERS } from './normalize.ts';
 import type { OrcaMail } from './orca.ts';
-import type { PlanStep } from './session-plan.ts';
-import type { AgentEvent } from './types.ts';
+import { redact } from './redact.ts';
+import type { AgentEvent, ParseContext } from './types.ts';
 
 export interface ThreadMessage {
   id: string;
@@ -17,113 +21,72 @@ export interface ThreadMessage {
   fromName: string;
   toName?: string;
   worktree: string;
-  // asked, said, mail: words someone wrote. did, tests, failed, step: what happened.
-  kind: 'asked' | 'said' | 'mail' | 'did' | 'tests' | 'failed' | 'step';
+  kind: 'asked' | 'said' | 'mail';
   text: string;
-  note?: string;
-  tone?: 'bad' | 'ok';
 }
 export interface ThreadInput {
   worktree: { name: string; path: string };
   sessions: { id: string; agent: string; events: AgentEvent[] }[];
-  steps?: PlanStep[];
   mail?: OrcaMail[];
-  // Where a file is on the map, in words ("Shop › Work out the price").
-  placeOf: (file: string) => string | undefined;
 }
 
-export const THREAD_LIMITS = { text: 500, note: 140, events: 600, places: 3 };
+export const THREAD_LIMITS = { text: 4000 };
 const NAMES: Record<string, string> = AGENT_NAMES as Record<string, string>;
 const named = (agent: string) => NAMES[agent] ?? agent;
-const clip = (text: unknown, max: number) => {
-  const flat = String(text ?? '')
-    .replace(/\s+/g, ' ')
+// As it was written, lines and lists too.
+const clip = (text: unknown) => {
+  const whole = String(text ?? '')
+    .replace(/\r\n?/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
     .trim();
-  return flat.length > max ? `${flat.slice(0, max - 1).trimEnd()}…` : flat;
+  return whole.length > THREAD_LIMITS.text ? `${whole.slice(0, THREAD_LIMITS.text - 1).trimEnd()}…` : whole;
 };
-const some = (list: string[], max: number) =>
-  `${list.slice(0, max).join(', ')}${list.length > max ? ` +${list.length - max} more` : ''}`;
+
+// What the agent's app put in someone's place (a background task ended, a check failed, a shell line
+// and its output) is not something they said; a command they typed is, as they typed it.
+const APP =
+  /^\s*<(?:task-notification|ci-monitor-event|create-pr-command|bash-input|bash-stdout|bash-stderr|system-reminder|local-command-\w+)>/;
+const typed = (whole = '') => {
+  // What you pasted is what you said: only the app's marks around it go.
+  const text = whole.replace(/^[ \t]*<\/?pasted_content\b[^>\n]*>[ \t]*\n?/gm, '');
+  const command = /^\s*<command-name>([^<]*)<\/command-name>/.exec(text)?.[1];
+  if (command === undefined) return APP.test(text) ? '' : text;
+  return `${command} ${/<command-args>([\s\S]*?)<\/command-args>/.exec(text)?.[1] ?? ''}`;
+};
 
 /** One worktree's thread. */
-export function worktreeThread({ worktree, sessions, steps = [], mail = [], placeOf }: ThreadInput): ThreadMessage[] {
+export function worktreeThread({ worktree, sessions, mail = [] }: ThreadInput): ThreadMessage[] {
   const out: ThreadMessage[] = [];
   // A message is known by what it says (and which one it is of several that say the same), so it
   // keeps its id as the thread grows, whenever and wherever it is read.
   const seen = new Map<string, number>();
-  const add = (message: Omit<ThreadMessage, 'id' | 'worktree' | 'fromName'> & { fromName?: string }) => {
+  const add = (message: Omit<ThreadMessage, 'id' | 'worktree'>) => {
+    if (!message.text) return;
     const mark = crypto
       .createHash('sha1')
-      .update([message.kind, message.from, message.text, message.note ?? ''].join('\0'))
+      .update([message.kind, message.from, message.text].join('\0'))
       .digest('hex')
       .slice(0, 12);
     const nth = seen.get(mark) ?? 0;
     seen.set(mark, nth + 1);
-    out.push({
-      ...message,
-      fromName: message.fromName ?? (message.from === 'you' ? 'You' : named(message.from)),
-      worktree: worktree.name,
-      id: `${worktree.name}:${mark}:${nth}`,
-    });
+    out.push({ ...message, worktree: worktree.name, id: `${worktree.name}:${mark}:${nth}` });
   };
-  const worker = sessions[0]?.agent;
-  for (const session of sessions) {
-    const who = session.agent;
-    const events = session.events.slice(-THREAD_LIMITS.events);
-    for (let index = 0; index < events.length; index++) {
-      const event = events[index] as AgentEvent;
-      if (event.kind === 'prompt' && event.text) {
+  for (const { agent, events } of sessions)
+    for (const event of events) {
+      if (event.kind === 'claim')
+        add({ at: event.ts, from: agent, fromName: named(agent), kind: 'said', text: clip(event.text) });
+      else if (event.kind === 'prompt') {
+        // A task another agent gave it through Orca, or something you typed.
+        const task = taskOf(event.text);
         add({
           at: event.ts,
-          from: 'you',
-          toName: named(who),
+          ...(task === undefined ? { from: 'you', fromName: 'You' } : { from: 'agent', fromName: 'Another agent' }),
+          toName: named(agent),
           kind: 'asked',
-          text: clip(event.text, THREAD_LIMITS.text),
+          text: clip(task ?? typed(event.text)),
         });
-      } else if (event.kind === 'claim' && event.text)
-        add({ at: event.ts, from: who, kind: 'said', text: clip(event.text, THREAD_LIMITS.text) });
-      else if (event.kind === 'edit') {
-        // Edits in a row are one line: where on the map, else which files.
-        const files: string[] = [];
-        let last = event;
-        for (; index < events.length && (events[index] as AgentEvent).kind === 'edit'; index++) {
-          last = events[index] as AgentEvent;
-          const file = last.file ?? last.outside;
-          if (file && !files.includes(file)) files.push(file);
-        }
-        index--;
-        const places = [...new Set(files.map((file) => placeOf(file)).filter((place): place is string => !!place))];
-        const loose = files.filter((file) => !placeOf(file)).map((file) => file.split('/').pop() as string);
-        if (files.length)
-          add({
-            at: last.ts,
-            from: who,
-            kind: 'did',
-            text: `Changed ${some([...places, ...loose], THREAD_LIMITS.places)}`,
-          });
-      } else if (event.kind === 'run' && event.exit !== undefined && event.isTest)
-        add({
-          at: event.ts,
-          from: who,
-          kind: 'tests',
-          text: event.exit === 0 ? 'Ran the tests: they passed' : `Ran the tests: they failed (exit ${event.exit})`,
-          note: clip(event.cmd, THREAD_LIMITS.note),
-          tone: event.exit === 0 ? 'ok' : 'bad',
-        });
-      else if (event.kind === 'run' && event.exit !== undefined && event.exit !== 0)
-        add({
-          at: event.ts,
-          from: who,
-          kind: 'failed',
-          text: `Had a command fail (exit ${event.exit})`,
-          note: clip(event.cmd, THREAD_LIMITS.note),
-          tone: 'bad',
-        });
+      }
     }
-  }
-  if (worker)
-    for (const step of steps)
-      if (step.status === 'done' && step.at)
-        add({ at: step.at, from: worker, kind: 'step', text: `Finished: ${step.text}`, tone: 'ok' });
   for (const one of mail) {
     if (one.from.path !== worktree.path && one.to?.path !== worktree.path) continue;
     add({
@@ -132,16 +95,46 @@ export function worktreeThread({ worktree, sessions, steps = [], mail = [], plac
       fromName: one.from.agent ? named(one.from.agent) : one.from.name,
       ...(one.to ? { toName: one.to.agent ? named(one.to.agent) : one.to.name } : {}),
       kind: 'mail',
-      text: clip([one.subject, one.text].filter(Boolean).join(': '), THREAD_LIMITS.text),
-      ...(one.type
-        ? {
-            note:
-              { question: 'a question', dispatch: 'a task', merge_ready: 'ready to merge', handoff: 'a hand-off' }[
-                one.type
-              ] ?? one.type,
-          }
-        : {}),
+      text: clip([one.subject, one.text].filter(Boolean).join(': ')),
     });
   }
   return out.sort((a, b) => a.at - b.at);
+}
+
+/** What was asked, whole. The store keeps the start of a long prompt, and a task given through Orca
+ * starts with Orca's own instructions, so a cut one is read again from its line in the agent's log
+ * (read once: `known`). With the log gone, what the store has. */
+export async function wholeAsks(events: AgentEvent[], known: Map<string, string>): Promise<AgentEvent[]> {
+  const cut = events.filter((event) => event.kind === 'prompt' && event.text?.endsWith('…') && !known.has(event.id));
+  for (const file of new Set(cut.map((event) => event.logRef.file))) {
+    const wanted = new Map(cut.filter((one) => one.logRef.file === file).map((one) => [one.logRef.line, one]));
+    const parser = PARSERS[[...wanted.values()][0]?.agent as keyof typeof PARSERS];
+    if (!parser) continue;
+    const input = fs.createReadStream(file, 'utf8');
+    const lines = readline.createInterface({ input, crlfDelay: Number.POSITIVE_INFINITY });
+    try {
+      let at = 0;
+      for await (const line of lines) {
+        const event = wanted.get(++at);
+        if (!event) continue;
+        const ctx: ParseContext = { line: at - 1, total: 0, unknown: 0, invalid: 0, missing: 0 };
+        for (const record of parser.parseLine(line, ctx)) {
+          if (record.t !== 'prompt') continue;
+          const text = isTransportPrompt(record.text) ? requestOf(record.text) : record.text;
+          if (!text) continue;
+          known.set(event.id, redact(text, { paths: [[os.homedir(), '~']] }).text);
+          wanted.delete(at);
+        }
+        if (!wanted.size) break;
+      }
+    } catch {
+      /* The log is gone: the start of it is what there is. */
+    } finally {
+      lines.close();
+      input.destroy();
+    }
+    // Not found there: never looked for again.
+    for (const event of wanted.values()) known.set(event.id, event.text as string);
+  }
+  return events.map((event) => (known.has(event.id) ? { ...event, text: known.get(event.id) as string } : event));
 }

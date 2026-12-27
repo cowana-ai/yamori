@@ -122,6 +122,19 @@ export const MIGRATIONS: string[] = [
   CREATE INDEX IF NOT EXISTS agent_step_touches_step ON agent_step_touches (step_id);
   CREATE INDEX IF NOT EXISTS agent_step_touches_place ON agent_step_touches (part, stage);
   `,
+  // 6: which checkout each edit was in (files are stored by their path in the repo, the same in every
+  // checkout), so a session is found where it worked (session-work.ts). `placed`: how far a log was
+  // read for them. Behind its offset, the log was read by a Yamori without this: service.ts placeLogs.
+  `
+  CREATE TABLE IF NOT EXISTS agent_places (
+    event_id TEXT PRIMARY KEY,
+    session_id TEXT NOT NULL,
+    ts INTEGER NOT NULL,
+    checkout TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS agent_places_session ON agent_places (session_id);
+  ALTER TABLE agent_sessions ADD COLUMN placed INTEGER NOT NULL DEFAULT 0;
+  `,
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;
@@ -323,7 +336,8 @@ export class AgentStore {
        ON CONFLICT(session_id, file) DO UPDATE SET edits = edits + 1, added = added + excluded.added,
          removed = removed + excluded.removed, first_ts = MIN(first_ts, excluded.first_ts), last_ts = MAX(last_ts, excluded.last_ts)`,
     );
-    for (const event of events) {
+    this.putPlaces(events);
+    for (const { checkout: _checkout, ...event } of events) {
       const isNew = !exists.get(event.id);
       put.run(
         event.id,
@@ -350,9 +364,33 @@ export class AgentStore {
     indexEvents(this, events);
   }
 
+  /** Which checkout each edit was in. */
+  putPlaces(events: AgentEvent[]): void {
+    const put = this.db.prepare(
+      'INSERT OR REPLACE INTO agent_places (event_id, session_id, ts, checkout) VALUES (?, ?, ?, ?)',
+    );
+    for (const event of events) if (event.checkout) put.run(event.id, event.sessionId, event.ts, event.checkout);
+  }
+
+  /** The log's edits are placed as far as `to`, when they were as far as `from`. */
+  setPlaced(logId: string, from: number, to: number): void {
+    this.db.prepare('UPDATE agent_sessions SET placed = ? WHERE id = ? AND placed >= ?').run(to, logId, from);
+  }
+
+  /** Logs whose edits are not placed as far as they were read, the latest first. */
+  unplacedLogs(): LogRow[] {
+    return (
+      this.db.prepare('SELECT * FROM agent_sessions WHERE placed < "offset" ORDER BY last_event_at DESC').all() as Row[]
+    ).map(rowToLog);
+  }
+
   /** Forgets one log's events (it is read again from the start) and recounts its session's touches. */
   clearLog(logId: string, sessionId: string): void {
     removeLog(this, logId);
+    this.db
+      .prepare('DELETE FROM agent_places WHERE event_id IN (SELECT id FROM agent_events WHERE log_id = ?)')
+      .run(logId);
+    this.db.prepare('UPDATE agent_sessions SET placed = 0 WHERE id = ?').run(logId);
     // The steps sessions touched are worked out again (step-touches.ts) on the next look.
     this.setMeta('step_touches_rev', '');
     this.db.prepare('DELETE FROM agent_events WHERE log_id = ?').run(logId);

@@ -125,11 +125,14 @@ function createTimelineView({ h, s, el, nodes, send, sprite, frameKeys, reduced,
   const lanes = () => {
     const used = new Set(st.commits.map(rowOf));
     for (const session of st.sessions) used.add(rowOfSession(session));
-    const own = worktreeLanes(), room = own.length ? MAX_ROWS_WITH_WORKTREES - own.length : MAX_LANES;
+    const own = worktreeLanes();
+    const most = st.tall === undefined ? (own.length ? MAX_ROWS_WITH_WORKTREES : MAX_LANES) : Math.max(1, Math.floor((height() - LANE0 - 8) / LANE_MIN));
+    const room = most - own.length;
     const known = ORDER.filter(lane => used.has(lane));
     const other = [...used].filter(lane => !ORDER.includes(lane) && !own.includes(lane)).sort();
     const list = [...known, ...other];
-    return [...(list.length > room ? [...list.slice(0, room - 1), 'more'] : list), ...own];
+    if (list.length <= room) return [...list, ...own];
+    return room > 0 ? [...list.slice(0, room - 1), 'more', ...own] : [...own.slice(0, most - 1), 'more'];
   };
   const laneOf = id => { const list = lanes(); return list.includes(id) ? id : list.includes('more') ? 'more' : id; };
 
@@ -140,9 +143,14 @@ function createTimelineView({ h, s, el, nodes, send, sprite, frameKeys, reduced,
   const view = () => st.view || { from: st.now - fitDays() * DAY, to: st.now + DAY / 2 };
   const xOf = ts => { const v = view(); return LEFT + (ts - v.from) / (v.to - v.from) * (width() - LEFT - RIGHT); };
   const tOf = x => { const v = view(); return v.from + (x - LEFT) / (width() - LEFT - RIGHT) * (v.to - v.from); };
-  const laneY = id => LANE0 + lanes().indexOf(laneOf(id)) * LANE;
+  const laneY = id => LANE0 + lanes().indexOf(laneOf(id)) * laneGap();
   // Folded: the axis and the spine only (the map gets the room).
-  const height = () => (st.collapsed ? SPINE + 22 : LANE0 + lanes().length * LANE + 8);
+  // Dragged (bins-edges.js), it is as tall as you left it, and never all of the page: the lanes share
+  // the room, and those that no longer fit are counted in the last one.
+  const STRIP = SPINE + 22, FOOT = 24, LANE_MIN = 22, LANE_MAX = 56, LOW = LANE0 + LANE_MIN + 8, MAP_MIN = 180;
+  const tallest = () => (mapwrap?.clientHeight ? Math.max(LOW, mapwrap.clientHeight - MAP_MIN - FOOT) : Infinity);
+  const height = () => (st.collapsed ? STRIP : Math.min(tallest(), st.tall ?? LANE0 + lanes().length * LANE + 8));
+  const laneGap = () => (st.tall === undefined ? LANE : clamp((height() - LANE0 - 8) / lanes().length, LANE_MIN, LANE_MAX));
 
   // --- the gecko (Yamori's sprite, tinted per agent) -----------------------------------------
   function gecko(agent, scale, frame = 'f0') {
@@ -251,7 +259,7 @@ function createTimelineView({ h, s, el, nodes, send, sprite, frameKeys, reduced,
       if (!list.includes(a) || !list.includes(b)) return;
       const x = clamp(xOf(st.now), LEFT, W - RIGHT) - 18 - index * 12, mid = (laneY(a) + laneY(b)) / 2;
       svg.append(s('g', { class: 'bn-tl-knot', data: { worktrees: pair.worktrees.join('\n') } },
-        s('title', {}, pair.worktrees.join(' and ') + ' don’t merge: git cannot combine their changes to ' + pair.files.join(', ')),
+        s('title', {}, pair.worktrees.join(' and ') + ': Git cannot merge these two yet'),
         s('line', { x1: x, x2: x, y1: laneY(a), y2: laneY(b) }), s('rect', { x: x - 3.5, y: mid - 3.5, width: 7, height: 7, transform: 'rotate(45 ' + x + ' ' + mid + ')' })));
     });
     // Where the line started: the last time the map was opened.
@@ -285,7 +293,7 @@ function createTimelineView({ h, s, el, nodes, send, sprite, frameKeys, reduced,
         for (let x = a + 3, k = 0; x < b; x += 4.2, k++) g.append(s('rect', { class: 'bn-tl-step', x, y: ty + (k % 2 ? 3 : -5), width: 1.6, height: 1.6, fill: color }));
       }
       if (!spans.length) continue;
-      if (forked) g.append(s('text', { class: 'bn-tl-forktext', x: spans.at(-1).b + 18, y: ty + 4 }, 'own worktree'));
+      if (forked) g.append(s('text', { class: 'bn-tl-forktext', x: spans.at(-1).b + 18, y: ty + 4 }, st.worktrees?.worktrees.find(item => item.sessions.some(one => one.id === session.id))?.name || 'own worktree'));
       svg.append(g);
     }
     // Commits: a node on the spine (a tick if it changed no card), a thread to its session.
@@ -330,9 +338,8 @@ function createTimelineView({ h, s, el, nodes, send, sprite, frameKeys, reduced,
       svg.append(s('circle', { class: 'bn-tl-problem', cx: x, cy: SPINE - 19, r: 4, data: { problem: problem.id } }, s('title', {}, 'Problem found: ' + problem.text)));
     }
     const rows = new Set([...st.commits.map(rowOf), ...st.sessions.map(rowOfSession)].filter(row => !row.startsWith('wt:')));
-    const agentRows = list.filter(lane => !lane.startsWith('wt:') && lane !== 'more').length;
     const laneLabels = [h('span', { class: 'bn-tl-lanelabel spine', title: 'Changes on ' + (branchName() || 'this folder') }, 'Changes on ', branchChip()), ...list.map(lane => lane === 'people' ? peopleLabel() : lane.startsWith('wt:') ? worktreeLabel(lane)
-      : h('span', { class: 'bn-tl-lanelabel', data: { lane } }, lane === 'more' ? undefined : who(lane, .8), lane === 'more' ? '+' + (rows.size - agentRows) + ' more' : NAMES[lane] || lane))];
+      : h('span', { class: 'bn-tl-lanelabel', data: { lane } }, lane === 'more' ? undefined : who(lane, .8), lane === 'more' ? '+' + (rows.size + worktreeLanes().length - list.length + 1) + ' more' : NAMES[lane] || lane))];
     laneLabels[0].style.top = '28px';
     list.forEach((lane, index) => { laneLabels[index + 1].style.top = laneY(lane) - 10 + 'px'; });
     geckos = {};
@@ -375,7 +382,7 @@ function createTimelineView({ h, s, el, nodes, send, sprite, frameKeys, reduced,
   }
   function worktreeLabel(lane) {
     const item = st.worktrees.worktrees.find(one => 'wt:' + one.name === lane);
-    const button = h('button', { type: 'button', class: 'bn-tl-lanelabel bn-tl-wtlabel' + (st.worktrees.only === item.name ? ' on' : ''), data: { lane, bins: 'worktreeOpen', name: item.name }, 'aria-pressed': String(st.worktrees.only === item.name), title: 'Worktree ' + item.name + (item.branch ? ' on ' + item.branch : '') + ': show the map as it will be with its work' },
+    const button = h('button', { type: 'button', class: 'bn-tl-lanelabel bn-tl-wtlabel' + (st.worktrees.only === item.name ? ' on' : ''), data: { lane, bins: 'worktreeOpen', name: item.name }, 'aria-pressed': String(st.worktrees.only === item.name), title: 'Show ' + item.name },
       h('span', { class: 'bn-tl-wtname' }, item.name));
     button.addEventListener('pointerdown', event => event.stopPropagation?.());
     return button;
@@ -677,6 +684,7 @@ function createTimelineView({ h, s, el, nodes, send, sprite, frameKeys, reduced,
   }
   function setSide(hidden) {
     st.sideHidden = hidden;
+    if (st.before) st.before.sideHidden = hidden;
     onSideHidden(hidden);
     update();
     raf(() => (hidden ? sideTab : card?.querySelector?.('.bn-tl-hide'))?.focus?.({ preventScroll: true }));
@@ -923,6 +931,10 @@ function createTimelineView({ h, s, el, nodes, send, sprite, frameKeys, reduced,
     // The repo's worktrees with work in them (undefined: fewer than two).
     setWorktrees(worktrees) {
       st.worktrees = worktrees?.worktrees?.length > 1 ? worktrees : undefined;
+      // The line above the map says who is at work, so the history starts folded and the logs wait
+      // at their tab. What you open or close yourself stays that way.
+      if (st.worktrees && !st.before) { st.before = { collapsed: st.collapsed, sideHidden: st.sideHidden }; st.collapsed = st.sideHidden = true; setTimeout(fit, 160); }
+      else if (!st.worktrees && st.before) { Object.assign(st, st.before); st.before = undefined; setTimeout(fit, 160); }
       const lanesNow = worktreeLanes();
       st.homes = st.worktrees && new Map(st.worktrees.worktrees.flatMap(item => (lanesNow.includes('wt:' + item.name) ? item.sessions.map(session => [session.id, 'wt:' + item.name]) : [])));
       if (st.open) drawRiver();
@@ -930,7 +942,21 @@ function createTimelineView({ h, s, el, nodes, send, sprite, frameKeys, reduced,
     // Now (or End): the line back at now, the map as it is.
     toNow() { st.T = undefined; if (st.range) st.range = undefined; if (st.open) drawRiver(); },
     get live() { return live(); },
-    collapse(on = !st.collapsed) { st.collapsed = on; if (st.open) { drawRiver(); setTimeout(fit, 160); } },
+    get sideHidden() { return st.sideHidden; },
+    collapse(on = !st.collapsed) { st.collapsed = on; if (st.before) st.before.collapsed = on; if (st.open) { drawRiver(); setTimeout(fit, 160); } },
+    // Its height on the page: now, and between which it can be dragged. The least is the folded strip.
+    room: () => ({ now: height() + FOOT, min: STRIP + FOOT, max: tallest() + FOOT }),
+    // By a drag (to this height) or a key (`by`: how much that is up or down). Under one lane there is
+    // only the strip, so it folds there, and unfolds on the way up.
+    resize(total, by = 0) {
+      const next = Math.round(total - FOOT);
+      const folded = by < 0 ? next < LOW : by > 0 ? false : next < (STRIP + LOW) / 2;
+      st.collapsed = folded;
+      if (st.before) st.before.collapsed = folded;
+      // Unfolded with its button, it is as tall as its lanes again.
+      st.tall = folded ? undefined : Math.max(LOW, Math.min(tallest(), next));
+      drawRiver();
+    },
     // Compare: the river of another branch (undefined: the checkout's own).
     setRef(ref, home) {
       if ((ref || undefined) === st.ref) return;
@@ -980,7 +1006,7 @@ function createTimelineView({ h, s, el, nodes, send, sprite, frameKeys, reduced,
 const TIMELINE_STYLE = `
 /* The panel beside the map: never narrower than 300px; in a narrow pane it goes under the
    map (full width, above the river) and the map shrinks above it, so nothing is covered. */
-.st-bins .bn-mapwrap.bn-tl-on { --tl-card: clamp(300px, 36%, 420px); --tl-band: 0px; }
+.st-bins .bn-mapwrap.bn-tl-on { --tl-card: min(var(--logs-w, clamp(300px, 36%, 420px)), calc(100% - 360px)); --tl-band: 0px; }
 /* The plan view too: the agents' logs and the river never cover its steps. */
 .st-bins .bn-mapwrap.bn-tl-on > :is(.st-canvas2, .bn-yamori, .bn-planview) { bottom: calc(var(--tl-river, 240px) + var(--tl-band)); right: var(--tl-card); height: auto !important; width: auto !important; }
 /* Yamori's suggestion card sits on the map, above the river (and the panel when it is under the map). */
@@ -1026,11 +1052,15 @@ const TIMELINE_STYLE = `
 .st-bins .bn-tl-card { position: absolute; right: 0; top: 0; z-index: 6; box-sizing: border-box; width: var(--tl-card); max-height: calc(100% - var(--tl-river, 240px)); overflow: auto; padding: 0 0 12px; display: flex; flex-direction: column; gap: 10px; border: 0; border-left: 1px solid var(--bn-hair); border-radius: 0; background: var(--bn-chrome); box-shadow: none; color: var(--bn-ink); font-size: 12.5px; line-height: 1.45; }
 .st-bins .bn-tl-card[hidden] { display: none; }
 .st-bins .bn-mapwrap.bn-tl-on.bn-tl-sidehid { --tl-card: 0px; --tl-band: 0px; }
+/* A docked panel is in its place: the map makes room for that one. */
+.st-bins .bn-mapwrap.bn-tl-on.bn-br-docked { --tl-card: var(--br-panel); }
 /* The plan on its own canvas: the agents' logs step aside while it is open (Back to the map
    brings them back); the river stays under it. */
 .st-bins .bn-mapwrap.bn-tl-on:has(> .bn-planview:not([hidden])) { --tl-card: 0px; --tl-band: 0px; }
 .st-bins .bn-mapwrap:has(> .bn-planview:not([hidden])) :is(.bn-tl-card, .bn-tl-sidetab, .bn-tl-cap) { display: none; }
 .st-bins .bn-tl-sidetab { all: unset; position: absolute; right: 14px; top: 12px; z-index: 6; display: inline-flex; align-items: center; gap: 7px; padding: 6px 12px; border: 1px solid var(--bn-border); border-radius: 999px; background: color-mix(in oklch, var(--bn-surface) 92%, transparent); box-shadow: var(--bn-shadow-2, 0 20px 50px -30px rgba(0,0,0,.6)); color: var(--bn-ink); font-size: 12px; line-height: 1.4; cursor: pointer; }
+/* With features named on the boxes it keeps to the caption's line, off them. */
+.st-bins:has(.bn-wt-line:not([hidden])) .bn-tl-sidetab { top: 4px; padding: 2px 10px; box-shadow: none; }
 .st-bins .bn-tl-sidetab[hidden], .st-bins .bn-mapwrap.bn-br-docked .bn-tl-sidetab { display: none; }
 .st-bins .bn-tl-sidetab:hover { background: var(--bn-surface); }
 .st-bins .bn-tl-sidetab:focus-visible, .st-bins .bn-tl-hide:focus-visible { outline: 2px solid var(--vscode-focusBorder, #0078d4); outline-offset: 2px; }
@@ -1165,7 +1195,8 @@ body[data-palette="paper"] .st-bins, body.vscode-high-contrast .st-bins, body.vs
 .st-bins .bn-tl-rowmore .bn-tl-acts { align-items: center; }
 .st-bins .bn-tl-rowmore .bn-tl-sha { margin-left: auto; }
 @container (max-width: 760px) {
-  .st-bins .bn-mapwrap.bn-tl-on { --tl-card: 0px; --tl-band: calc((100% - var(--tl-river, 240px)) * .45); }
+  .st-bins .bn-mapwrap.bn-tl-on { --tl-card: 0px; --tl-band: calc((100% - var(--tl-river, 240px)) * var(--logs-h, .45)); }
+  .st-bins .bn-mapwrap.bn-tl-on.bn-br-docked { --tl-card: 0px; --tl-band: calc((100% - var(--tl-river, 240px)) * var(--dock-h, var(--dock-rest, .45))); }
   .st-bins .bn-tl-card { left: 0; right: 0; width: auto; top: auto; bottom: var(--tl-river, 240px); height: var(--tl-band); max-height: none; border-left: 0; border-top: 1px solid var(--bn-hair); }
   .st-bins .bn-tl-banner { right: 14px; }
 }

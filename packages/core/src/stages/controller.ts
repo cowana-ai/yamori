@@ -22,10 +22,11 @@ import { digestOf, TouchedStore, trustSummary } from './staleness.ts';
 import { Questions } from './questions.ts';
 import { BEHAVIOUR_LIMITS } from './behaviour.ts';
 import { askAboutCommits, codeFile, MIN_KEY } from './behaviour-commits.ts';
-import { behaviourWords, WordsStore, wordsKey } from './behaviour-words.ts';
+import { behaviourWords, codey, WordsStore, wordsKey } from './behaviour-words.ts';
 import { PlanStepsStore, readPlanSteps } from '../project/plan-steps.ts';
 import { worktreeNamed } from '../project/worktrees.ts';
-import { CHANGES_LIMITS, ChangeWordsStore, changesKey, changeWords, worktreeBehaviour } from './worktree-changes.ts';
+import { AccountStore, accountFacts, accountKey, plainAccount, writeAccount } from './worktree-account.ts';
+import { ChangeWordsStore, changesKey, changeWords, worktreeBehaviour } from './worktree-changes.ts';
 import { cleanPseudocodeSettings, writeProjectConfig, readProjectConfig } from '../config/user-config.ts';
 import * as review from './review.ts';
 import { Vault, vaultRoot, allowedNotesDir, freeText, parseNote } from './vault.ts';
@@ -764,9 +765,26 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
         case 'worktreeChanges': {
           const name = String(value.name || '').slice(0, 300);
           const made = bins() && name ? await worktreeChangesFor(item, db, graph, name).catch(() => undefined) : undefined;
+          // Not read yet (the project's own code still is, after a start), or no such feature.
+          if (!made) { reply({ status: bins() && name && await worktreeNamed(item.root, name).catch(() => undefined) ? 'later' : 'missing', name }); return; }
+          // Not worded as it is now: what was last said of that step, until it is.
+          const { words, last, missing } = new ChangeWordsStore(item.root).read(made.steps, made.name), said = { ...last, ...words };
+          reply({ status: 'read', name, changes: made.rows, ...(Object.keys(said).length || !missing.length ? { words: said } : {}), writes: missing.length ? (trusted() ? 'asked' : 'untrusted') : 'done', account: accountOf(item, made) });
+          return;
+        }
+        // How the feature changes the system, as a whole (worktree-account.ts): the map's quick model,
+        // only in a trusted folder, once per set of changes.
+        case 'worktreeAccount': {
+          const name = String(value.name || '').slice(0, 300);
+          const made = bins() && name ? await worktreeChangesFor(item, db, graph, name).catch(() => undefined) : undefined;
           if (!made) { reply({ status: 'missing', name }); return; }
-          const words = new ChangeWordsStore(item.root).get(changesKey(made.changes));
-          reply({ status: 'read', name, changes: made.rows, ...(words ? { words } : {}), asked: Math.min(made.changes.length, CHANGES_LIMITS.asked), writes: !words && made.changes.length ? (trusted() ? 'asked' : 'untrusted') : 'done' });
+          if (accountOf(item, made).writes === 'asked') {
+            item.worktreeAccountRuns ||= new Map();
+            const run = item.worktreeAccountRuns.get(made.key) || writeAccount({ root: item.root, name: made.name, facts: made.facts, ask: cheapAskFor(item, { word: 'Reading', label: made.name }) }).finally(() => item.worktreeAccountRuns.delete(made.key));
+            item.worktreeAccountRuns.set(made.key, run);
+            if (!(await run)) { reply({ status: 'failed', name, account: { ...accountOf(item, made), writes: 'failed' } }); return; }
+          }
+          reply({ status: 'written', name, account: accountOf(item, made) });
           return;
         }
         // Their words: the map's quick model, only in a trusted folder, once per set of changes.
@@ -774,16 +792,23 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
           const name = String(value.name || '').slice(0, 300);
           const made = bins() && name ? await worktreeChangesFor(item, db, graph, name).catch(() => undefined) : undefined;
           if (!made) { reply({ status: 'missing', name }); return; }
-          const key = changesKey(made.changes);
-          const cached = new ChangeWordsStore(item.root).get(key);
-          if (cached) { reply({ status: 'written', name, words: cached }); return; }
+          const known = new ChangeWordsStore(item.root).read(made.steps, made.name);
+          if (!known.missing.length) { reply({ status: 'written', name, words: known.words }); return; }
           if (!trusted()) { reply({ status: 'untrusted', name }); return; }
           item.worktreeWordsRuns ||= new Map();
-          const first = made.rows.find((row: any) => row.part);
-          const run = item.worktreeWordsRuns.get(key) || changeWords({ root: item.root, changes: made.changes, ask: cheapAskFor(item, { word: 'Drafting', label: 'What ' + made.name + ' changes', places: first ? placeOf(first.part, first.stage) : [] }) }).finally(() => item.worktreeWordsRuns.delete(key));
-          item.worktreeWordsRuns.set(key, run);
-          const words = await run;
-          reply(words ? { status: 'written', name, words } : { status: 'failed', name });
+          const key = changesKey(made.steps);
+          let run = item.worktreeWordsRuns.get(key);
+          if (!run) {
+            run = { tell: new Set() };
+            item.worktreeWordsRuns.set(key, run);
+            // No place: a box being worded would look like one an agent is working in.
+            run.done = changeWords({ root: item.root, name: made.name, changes: made.steps, ask: cheapAskFor(item, { word: 'Reading', label: made.name }), onWords: (words: any) => { for (const tell of run.tell) tell(words); } }).finally(() => item.worktreeWordsRuns.delete(key));
+          }
+          // A feature with many steps is worded a few at a time: each lot is shown as it comes.
+          const tell = (words: any) => reply({ status: 'writing', name, words: { ...known.last, ...words } });
+          run.tell.add(tell);
+          const words = await run.done;
+          reply(words ? { status: 'written', name, words: { ...known.last, ...words } } : { status: 'failed', name });
           return;
         }
         // The plan a worktree's agent wrote in its plan mode, as steps on the map (project/plan-steps.ts):
@@ -1686,16 +1711,41 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
         ...(home ? { part: home.part, stage: home.stage, partName: db.workflow(home.part)?.name || home.part, stageName: db.stage(home.part, home.stage)?.name || home.stage } : {}),
         // Its own step on the map (not only its file's stage).
         ...(change.part && change.stage ? { step: true } : {}),
-        ...(change.words ? { words: change.words } : {}),
+        // A step the map never described may be called by its name: nothing to tell a person.
+        ...(change.words && !codey(change.words) ? { words: change.words } : {}),
+        // What its author wrote on it, and whether it is no step of its own (step-says.ts).
+        ...(change.says ? { says: change.says } : {}),
+        ...(change.detail ? { detail: true } : {}),
         ...(change.added ? { added: true } : {}),
         affects: change.affects,
         ai: change.ai.map((one) => ({ id: one.id, how: one.how, ...(one.words ? { words: one.words } : {}), models: one.models })),
       };
     });
-    const made = { stamp, name: worktree.name, changes, rows };
+    const facts = await accountFacts(worktree, changes);
+    // Only a step in a part of the map gets a sentence of its own: the rest is what the account says.
+    const steps = changes.filter((_, index) => rows[index]?.part);
+    const made = { stamp, name: worktree.name, changes, steps, rows, facts, key: accountKey(facts) };
     item.worktreeChanges.set(worktree.path, made);
     if (item.worktreeChanges.size > 12) item.worktreeChanges.delete(item.worktreeChanges.keys().next().value);
     return made;
+  }
+  // What is said of a feature as a whole, each line with the part of the map it is about: the model's
+  // account, else what its commits and its code say (plain). writes: whether the model is to be asked.
+  function accountOf(item: any, made: any) {
+    const told = new AccountStore(item.root).find(made.name, made.key);
+    const parts = new Map<string, string | undefined>(made.rows.map((row: any) => [row.key, row.part]));
+    const partOf = (keys: string[]) => {
+      const seen = new Map<string, number>();
+      for (const key of keys) { const part = parts.get(key); if (part) seen.set(part, (seen.get(part) || 0) + 1); }
+      return [...seen].sort((a, b) => b[1] - a[1])[0]?.[0];
+    };
+    return {
+      lines: (told?.lines ?? plainAccount(made.facts)).map(({ text, keys }: { text: string; keys: string[] }) => { const part = partOf(keys); return { text, ...(part ? { part } : keys.length ? { off: true } : {}) }; }),
+      ...(told ? {} : { plain: true }),
+      ...(made.facts.quiet ? { quiet: true } : {}),
+      // With nothing to read, there is nothing to ask.
+      writes: told?.current || !(made.changes.length || made.facts.commits.length || made.facts.texts.length) ? 'done' : trusted() ? 'asked' : 'untrusted',
+    };
   }
   function cheapAskFor(item: any, about: { word?: string; label: string; places?: any[] }) {
     const where = (about.places || []).map((place: any) => [dbFor(item, false)?.workflow(place.part)?.name || place.part, place.stage ? dbFor(item, false)?.stage(place.part, place.stage)?.name : ''].filter(Boolean).join(' › ')).find(Boolean) || '';

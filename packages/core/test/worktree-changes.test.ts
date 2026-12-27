@@ -9,7 +9,14 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { worktreeNamed } from '../src/project/worktrees.ts';
-import { acceptChanges, changesTask, changeWords, worktreeBehaviour } from '../src/stages/worktree-changes.ts';
+import {
+  acceptChanges,
+  ChangeWordsStore,
+  changesTask,
+  changeWords,
+  type StepChange,
+  worktreeBehaviour,
+} from '../src/stages/worktree-changes.ts';
 import { worktreeRepo } from './helpers/worktree-repo.ts';
 
 const require = createRequire(import.meta.url);
@@ -75,6 +82,70 @@ test('a worktree’s changes: a changed step with the map’s words, a new funct
   }
 });
 
+test('a part with many changes does not leave another without a sentence', async () => {
+  const repo = worktreeRepo();
+  try {
+    const [one] = await worktreeBehaviour(input(), (await worktreeNamed(repo.root, 'feat/cheaper')) as any);
+    assert.ok(one);
+    const many = Array.from({ length: 20 }, (_, at) => ({ ...one, key: `a${at}` }));
+    const { asked } = changesTask([...many, { ...one, key: 'b0', part: 'mail' }, { ...one, key: 'b1', part: 'mail' }]);
+    assert.equal(asked.length, 22, 'few enough: all of them');
+    assert.equal(changesTask(Array.from({ length: 50 }, (_, at) => ({ ...one, key: `c${at}` }))).asked.length, 40);
+    assert.deepEqual(
+      asked.slice(0, 5).map((change) => change.key),
+      ['a0', 'b0', 'a1', 'b1', 'a2'],
+    );
+  } finally {
+    repo.done();
+  }
+});
+
+test('every step gets its words, a few at a time, each lot shown as it comes', async () => {
+  const repo = worktreeRepo();
+  const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'yamori-words-')));
+  try {
+    const [one] = await worktreeBehaviour(input(), (await worktreeNamed(repo.root, 'feat/cheaper')) as any);
+    assert.ok(one);
+    const many = Array.from({ length: 90 }, (_, at) => ({ ...one, key: `a${at}` }));
+    const lots: number[] = [];
+    const seen: number[] = [];
+    let answers = true;
+    const ask = async (prompt: string) => {
+      const count = prompt.match(/^Change \d+:/gm)?.length ?? 0;
+      lots.push(count);
+      if (!answers) throw new Error('not signed in');
+      return JSON.stringify({
+        changes: Array.from({ length: count }, (_, at) => ({
+          n: at + 1,
+          was: null,
+          now: 'Takes a fifth off every year',
+        })),
+      });
+    };
+    const words = await changeWords({
+      root: repo.root,
+      changes: many,
+      ask,
+      home,
+      onWords: (now) => seen.push(Object.keys(now).length),
+    });
+    assert.deepEqual([lots, seen, Object.keys(words ?? {}).length], [[40, 40, 10], [40, 80], 90]);
+    // One step changed since: one is asked about.
+    lots.length = 0;
+    await changeWords({ root: repo.root, changes: [...many.slice(1), { ...one, key: 'a0', added: true }], ask, home });
+    assert.deepEqual(lots, [1]);
+    // It does not answer: the rest is not tried, and what was said stands.
+    lots.length = 0;
+    answers = false;
+    const others = Array.from({ length: 50 }, (_, at) => ({ ...one, key: `b${at}` }));
+    assert.equal(await changeWords({ root: repo.root, changes: others, ask, home }), undefined);
+    assert.deepEqual(lots, [40, 40]);
+  } finally {
+    repo.done();
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
 test('the words: a pair for each change, asked once, a sentence with a code name left out', async () => {
   const repo = worktreeRepo();
   const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'yamori-words-')));
@@ -95,14 +166,39 @@ test('the words: a pair for each change, asked once, a sentence with a code name
         ],
       });
     };
-    const words = await changeWords({ root: repo.root, changes, ask, home });
+    assert.match(task.prompt, /at most 10 words: it is one line of a list/);
+    const words = await changeWords({ root: repo.root, name: 'students', changes, ask, home });
     assert.deepEqual(words, {
       'src/price.ts#withDiscount': { was: 'Shorter plans cost the full amount', now: 'Shorter plans get 5% off' },
       'src/students.ts#isStudent': { now: 'Tells a student by the end of their mail address' },
     });
     assert.deepEqual(await changeWords({ root: repo.root, changes, ask, home }), words);
-    assert.equal(asks, 1, 'kept outside the repo, by the task');
+    assert.equal(asks, 1, 'kept outside the repo, each step by its change');
     assert.deepEqual(await changeWords({ root: repo.root, changes: [], home }), {});
+    // The changes are others by now: what was last said of those still there, for that worktree only.
+    const store = new ChangeWordsStore(repo.root, { home });
+    assert.deepEqual(store.read(changes, 'students'), { words, last: {}, missing: [] });
+    const [price, mail] = changes as [StepChange, StepChange];
+    const again = { ...mail, code: { ...mail.code, diff: [...mail.code.diff, '+ another line'] } };
+    const pupil = { now: 'Tells a student by the end of their mail address' };
+    assert.deepEqual(store.read([price, again], 'students'), {
+      words: { [price.key]: words['src/price.ts#withDiscount'] },
+      last: { [mail.key]: pupil },
+      missing: [again],
+    });
+    assert.deepEqual(store.read([price, again], 'shop-cheaper').last, {});
+    // Only the step that changed again is asked about; one with no fit sentence is not asked for ever.
+    const prompts: string[] = [];
+    const none = async (prompt: string) => (
+      prompts.push(prompt),
+      '{"changes": [{"n": 1, "was": null, "now": "Calls is_student for every mail"}, {"n": 2, "was": null, "now": "Never asked about"}]}'
+    );
+    assert.equal(
+      await changeWords({ root: repo.root, name: 'students', changes: [price, again], ask: none, home }),
+      undefined,
+    );
+    assert.equal(prompts.length, 2, 'the one step, and once more with why it was refused');
+    assert.doesNotMatch(prompts[0] ?? '', /Takes 10% off a full year/);
 
     // Code names are refused sentence by sentence; tidying is said as such, but never of a new step.
     assert.deepEqual(
@@ -117,6 +213,22 @@ test('the words: a pair for each change, asked once, a sentence with a code name
         task.asked,
       ),
       { 'src/price.ts#withDiscount': { same: true } },
+    );
+    // One that only supports another change is told apart; left unsaid, it is a change.
+    assert.deepEqual(
+      acceptChanges(
+        {
+          changes: [
+            { n: 1, was: null, now: 'Reads the price list twice', noticed: false },
+            { n: 2, was: null, now: 'Students pay a fifth less', noticed: true },
+          ],
+        },
+        task.asked,
+      ),
+      {
+        'src/price.ts#withDiscount': { now: 'Reads the price list twice', inner: true },
+        'src/students.ts#isStudent': { now: 'Students pay a fifth less' },
+      },
     );
     assert.throws(
       () => acceptChanges({ changes: [{ n: 1, was: null, now: 'It runs is_student now for every mail' }] }, task.asked),

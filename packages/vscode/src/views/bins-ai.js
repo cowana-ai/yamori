@@ -121,10 +121,13 @@ function createBinsAi({
     if (!ui.ai.open) return false;
     // Closed by hand during a search: it stays closed until the search is cleared.
     if (ui.ai.fromSearch && aiQuery().q) ui.ai.closedFor = true;
+    // Opened from a card that is still under it: back to that card.
+    const back = [ui.ai.process, ...(ui.ai.trail || []).map(one => one.process)].find(one => one?.back)?.back;
     Object.assign(ui.ai, { open: false, fromSearch: false, scope: undefined, entry: undefined, card: undefined, process: undefined, trail: [] });
     drawAi();
     draw();
-    if (focus) search.focus?.({ preventScroll: true });
+    if (focus && back) back.focus();
+    else if (focus) search.focus?.({ preventScroll: true });
     return true;
   }
   // "rules", "decisions", "logic": the bins whose code makes decisions light up, with how many.
@@ -172,7 +175,13 @@ function createBinsAi({
         h('div', { class: 'bn-muted', role: 'status' }, !index ? 'Reading the code…' : plural(calls, 'AI call') + ' and ' + plural(models, 'model') + (words.length ? ' match “' + q + '”' : '') + ' in ' + plural(parts, 'part') + '.')),
       close);
     // Empty sections are left out (replaceChildren would print them as "undefined").
-    if (ui.ai.process) { aiPanel.replaceChildren(...processNodes(close).filter(Boolean)); return; }
+    if (ui.ai.process) {
+      // What was read has come: the keyboard stays on the title it was given, now drawn anew.
+      const titled = aiPanel.ownerDocument?.activeElement?.id === 'bn-ai-heading';
+      aiPanel.replaceChildren(...processNodes(close).filter(Boolean));
+      if (titled) aiPanel.querySelector?.('#bn-ai-heading')?.focus?.({ preventScroll: true });
+      return;
+    }
     if (ui.ai.card) { aiPanel.replaceChildren(...aiCardNodes(close).filter(Boolean)); return; }
     const list = h('div', { id: 'bn-ai-list', class: 'bn-ai-list' });
     aiPanel.replaceChildren(head, list);
@@ -669,7 +678,10 @@ function createBinsAi({
       const laid = laneLayout(all, lanes, inner, { ...options, maxCols: level === 'job' ? 3 : options.maxCols || 4 }, container);
       return { level, kids: laid.kids, inner, groups: grouped.groups, container, review, labels: laid.labels, lanes: laid.lanes, edges: laid.edges };
     }
-    const grid = binGrid(all.length, inner.w, inner.h, { maxCols: all.length <= 9 && level !== 'stage' && level !== 'step' ? 3 : 4, ...options });
+    // A feature's card takes some of the width: the parts get narrower and stay where they are.
+    const kept = !node && ui.partsStay?.() ? ui.partCols : undefined;
+    const grid = binGrid(all.length, inner.w, inner.h, { maxCols: all.length <= 9 && level !== 'stage' && level !== 'step' ? 3 : 4, ...options, cols: kept });
+    if (!node && !kept) ui.partCols = grid.cols;
     const container = node ? node.key : 'system';
     const placed = all.map((item, index) => {
       const cell = grid.cells[index], home = { x: inner.x + cell.x, y: inner.y + cell.y }, saved = ui.layout[container + '>' + item.key];

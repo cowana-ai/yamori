@@ -1,5 +1,5 @@
 // The repo's worktrees on the map, the same in every host (link.ts): the list the page draws
-// (pill, box marks, lanes) and one worktree's facts for its right-hand card: what it was asked,
+// (the line of features, names on the boxes, lanes) and one worktree's facts: what it was asked,
 // what its sessions' logs show, and where it meets the others. Facts come from
 // project/worktrees.ts and worktree-review.ts; nothing here asks a model or writes anything. What
 // it changes in how the program behaves is the map's own request (stages/worktree-changes.ts).
@@ -10,6 +10,7 @@ import { type MergeFacts, mergeFacts } from '../project/worktree-merge.ts';
 import { reviewOf, type StepRow } from '../project/worktree-review.ts';
 import {
   baseName,
+  type OwnSession,
   type SessionRow,
   type StagePlace,
   type WorktreeReport,
@@ -17,12 +18,14 @@ import {
   worktreeReport,
 } from '../project/worktrees.ts';
 import type { Database } from '../stages/sqlite.ts';
+import { atWork } from './at-work.ts';
 import { AGENT_NAMES } from './detect/view.ts';
 import type { SessionPost } from './link.ts';
 import type { Orca, OrcaWorktree } from './orca.ts';
-import { eventsOf } from './past.ts';
+import { wordsOf } from './past.ts';
 import { sessionPlan } from './session-plan.ts';
-import { type ThreadMessage, worktreeThread } from './worktree-thread.ts';
+import { sessionWork } from './session-work.ts';
+import { type ThreadMessage, wholeAsks, worktreeThread } from './worktree-thread.ts';
 
 // A worktree nobody works in is looked at again after this long.
 const QUIET_MS = 5 * 60_000;
@@ -32,7 +35,7 @@ const SESSIONS = 200;
 // Steps of an agent's own task list sent to the page.
 const PLAN_STEPS = 30;
 // Messages of a thread sent to the page: the newest.
-const THREAD = 80;
+const THREAD = 200;
 
 export interface WorktreeViewHost {
   root: string;
@@ -48,6 +51,7 @@ export interface WorktreeCall {
   post(kind: SessionPost, payload: Record<string, unknown>): void;
 }
 
+const stamp = (sessions: OwnSession[]) => sessions.map((one) => `${one.id} ${one.lastEventAt}`).join();
 const agentName = (agent: string) => AGENT_NAMES[agent as keyof typeof AGENT_NAMES] ?? agent;
 
 /** The steps of the map, by file, from the host's map. */
@@ -65,6 +69,16 @@ function stepsOf(map: StepMap | undefined): { steps: StepRow[]; stages: Map<stri
   return { steps, stages };
 }
 
+// Each two that change the same part of the map, whether or not they share a file.
+function samePart(list: WorktreeState[]): [string, string][] {
+  const out: [string, string][] = [];
+  for (const [index, one] of list.entries())
+    for (const other of list.slice(index + 1))
+      if (one.stages.some((mine) => other.stages.some((place) => place.part === mine.part)))
+        out.push([one.name, other.name]);
+  return out;
+}
+
 export function worktreeView(host: WorktreeViewHost) {
   const { root } = host;
   let last: { at: number; report: WorktreeReport } | undefined;
@@ -74,19 +88,26 @@ export function worktreeView(host: WorktreeViewHost) {
   // Whether the worktrees of a report merge with each other and with the branch they left
   // (worktree-merge.ts): git's answer, asked with the report.
   const merged = new WeakMap<WorktreeReport, MergeFacts | undefined>();
+  // Long asks read whole from an agent's log, by event: read once.
+  const asks = new Map<string, string>();
 
   async function read(map: StepMap | undefined): Promise<WorktreeReport> {
     const now = host.now();
+    const db = host.database();
     const report = await worktreeReport(root, {
-      sessions: host.sessions().map(({ id, agent, cwd, title, startedAt, lastEventAt, state }) => ({
-        id,
-        agent,
-        cwd,
-        title,
-        startedAt,
-        lastEventAt,
-        ...(state ? { state } : {}),
-      })),
+      sessions: host.sessions().map(({ id, agent, cwd, title, startedAt, lastEventAt, state }) => {
+        const work = db && sessionWork(db, id);
+        return {
+          id,
+          agent,
+          cwd,
+          title,
+          startedAt,
+          lastEventAt,
+          ...(state ? { state } : {}),
+          ...(work ? { work } : {}),
+        };
+      }),
       stages: stepsOf(map).stages,
       now,
       known: (worktree, sessions) => {
@@ -95,16 +116,19 @@ export function worktreeView(host: WorktreeViewHost) {
         const same =
           before.state.head === worktree.head &&
           before.state.branch === worktree.branch &&
-          (sessions[0]?.lastEventAt ?? 0) === (before.state.sessions[0]?.lastEventAt ?? 0);
+          stamp(sessions) === stamp(before.state.sessions);
         return same ? before.state : undefined;
       },
     });
     for (const state of report.worktrees)
       if (seen.get(state.path)?.state !== state) seen.set(state.path, { at: now, state });
-    const active = report.worktrees.filter((item) => item.active);
+    // The latest work first: with many checkouts git is asked about those.
+    const active = report.worktrees.filter((item) => item.active).sort((a, b) => (b.lastAt ?? 0) - (a.lastAt ?? 0));
     merged.set(
       report,
-      active.length > 1 ? await mergeFacts(root, active, report.overlaps).catch(() => undefined) : undefined,
+      active.length > 1
+        ? await mergeFacts(root, active, report.overlaps, samePart(active)).catch(() => undefined)
+        : undefined,
     );
     last = { at: now, report };
     return report;
@@ -126,7 +150,7 @@ export function worktreeView(host: WorktreeViewHost) {
   // newest of its sessions that keeps one. `whole`: with the plan it wrote in its plan mode.
   function planOf(target: WorktreeState, whole = false) {
     const logs = new Map(host.sessions().map((one) => [one.id, one.logPath]));
-    for (const session of target.sessions.slice(0, 3)) {
+    for (const session of target.sessions.filter((one) => !one.left).slice(0, 3)) {
       const plan = sessionPlan(session.agent, logs.get(session.id));
       if (!plan) continue;
       return {
@@ -139,6 +163,24 @@ export function worktreeView(host: WorktreeViewHost) {
       };
     }
     return undefined;
+  }
+  // Who is at work there and how it stands (at-work.ts).
+  function whoOf(target: WorktreeState, orca?: OrcaWorktree) {
+    const logs = new Map(host.sessions().map((one) => [one.id, one.logPath]));
+    return atWork(
+      target.sessions.map((session) => {
+        // What it asks now, in another checkout, is not asked here.
+        const logPath = session.left ? undefined : logs.get(session.id);
+        return {
+          id: session.id,
+          agent: session.agent,
+          ...(session.state ? { state: session.state } : {}),
+          ...(logPath ? { logPath } : {}),
+          ...(session.left ? { until: session.lastEventAt } : {}),
+        };
+      }),
+      { ...(orca ? { orca: orca.agents } : {}), db: host.database() },
+    );
   }
   const realOf = (folder: string) => {
     try {
@@ -156,32 +198,41 @@ export function worktreeView(host: WorktreeViewHost) {
     return {
       base: report.base ? baseName(report.base) : undefined,
       total: report.worktrees.length,
-      worktrees: active.map((item) => ({
-        name: item.name,
-        ...(item.branch ? { branch: item.branch } : {}),
-        ...(item.detached ? { detached: true } : {}),
-        ...(item.main ? { main: true } : {}),
-        ...(item.base ? { base: baseName(item.base) } : {}),
-        ...(item.forkedAt ? { forkedAt: item.forkedAt } : {}),
-        commits: item.ahead,
-        files: item.files.slice(0, FILES).map((file) => file.path),
-        changed: item.files.length,
-        uncommitted: item.files.filter((file) => file.uncommitted).length,
-        stages: item.stages,
-        sessions: item.sessions.slice(0, SESSIONS).map(({ id, agent, state }) => ({ id, agent, state })),
-        lastAt: item.lastAt,
-        // What its latest session was asked: the search finds it by that.
-        ...(item.sessions[0]?.title ? { asked: item.sessions[0].title } : {}),
-        ...(planOf(item) ? { plan: planOf(item) } : {}),
-        // What Orca says of the agents open there now, when it manages this worktree.
-        ...(inOrca?.get(realOf(item.path))
-          ? { orca: { name: inOrca.get(realOf(item.path))?.name, agents: inOrca.get(realOf(item.path))?.agents } }
-          : {}),
-        // Whether its work still merges into the branch it left, when git could say.
-        ...(lands.get(item.name) ? { lands: lands.get(item.name) } : {}),
-      })),
+      worktrees: active.map((item) => {
+        const orca = inOrca?.get(realOf(item.path));
+        const who = whoOf(item, orca);
+        const plan = planOf(item);
+        return {
+          name: item.name,
+          ...(who ? { who } : {}),
+          ...(item.branch ? { branch: item.branch } : {}),
+          ...(item.detached ? { detached: true } : {}),
+          ...(item.main ? { main: true } : {}),
+          ...(item.base ? { base: baseName(item.base) } : {}),
+          ...(item.forkedAt ? { forkedAt: item.forkedAt } : {}),
+          commits: item.ahead,
+          files: item.files.slice(0, FILES).map((file) => file.path),
+          changed: item.files.length,
+          uncommitted: item.files.filter((file) => file.uncommitted).length,
+          stages: item.stages,
+          // Where each of its files is on the map: a file can hold steps of several parts.
+          places: item.files.slice(0, FILES).flatMap((file) => {
+            const at = stages.get(file.path) ?? (file.from ? stages.get(file.from) : undefined);
+            return at ? [{ file: file.path, at }] : [];
+          }),
+          sessions: item.sessions.slice(0, SESSIONS).map(({ id, agent, state }) => ({ id, agent, state })),
+          lastAt: item.lastAt,
+          // What its latest session was asked: the search finds it by that.
+          ...(item.sessions[0]?.title ? { asked: item.sessions[0].title } : {}),
+          ...(plan ? { plan } : {}),
+          // What Orca says of the agents open there now, when it manages this worktree.
+          ...(orca ? { orca: { name: orca.name, agents: orca.agents } } : {}),
+          // Whether its work still merges into the branch it left, when git could say.
+          ...(lands.get(item.name) ? { lands: lands.get(item.name) } : {}),
+        };
+      }),
       overlaps: report.overlaps,
-      // Pairs that change a file in common: whether git can merge them, and the files it cannot.
+      // Pairs that change a file or a part in common: whether git can merge them, and the files it cannot.
       ...(facts ? { merges: facts.pairs } : {}),
     };
   }
@@ -203,14 +254,19 @@ export function worktreeView(host: WorktreeViewHost) {
       call.post('worktrees', value.tag === tag ? { req, tag, same: true } : { req, tag, ...answer });
       return;
     }
-    // One worktree's thread of messages, or all of them in one (name "*"): who asked what, what each
-    // agent said and did, and the mail between them (worktree-thread.ts). The newest ones.
+    // One worktree's conversation, or all of them in one (name "*"): who asked what, what each agent
+    // answered, and the mail between them (worktree-thread.ts). The newest ones.
     if (value.type === 'map/worktreeThread') {
       const name = String(value.name ?? '');
-      const report = last && host.now() - last.at < 3000 ? last.report : await reportNow(call.map);
-      const targets = report.worktrees.filter((item) => item.active && (name === '*' || item.name === name));
-      if (!targets.length) {
-        call.post('worktreeThread', { req, name, error: 'This worktree is gone.' });
+      const among = (report: WorktreeReport | undefined) =>
+        report?.worktrees.filter((item) => item.active && (name === '*' || item.name === name)) ?? [];
+      // The list the page shows is good enough to find it by: reading every checkout again would
+      // keep someone waiting for words that are already on record.
+      let report = last?.report;
+      if (!among(report).length) report = await reportNow(call.map);
+      const targets = among(report);
+      if (!report || !targets.length) {
+        call.post('worktreeThread', { req, name, error: 'This feature is gone.' });
         return;
       }
       const db = host.database();
@@ -218,39 +274,28 @@ export function worktreeView(host: WorktreeViewHost) {
       const [mail, inOrca] = several
         ? await Promise.all([host.orca?.mail().catch(() => undefined), host.orca?.worktrees().catch(() => undefined)])
         : [undefined, undefined];
-      const placeOf = (file: string) => {
-        const at = stages.get(file)?.[0];
-        return at ? place(call.map, at).label : undefined;
-      };
-      const messages: ThreadMessage[] = targets
-        .flatMap((target) =>
-          worktreeThread({
-            worktree: target,
-            sessions: db
-              ? target.sessions
-                  .slice(0, 3)
-                  .map((row) => ({ id: row.id, agent: row.agent, events: eventsOf(db, row.id, 4000) }))
-              : [],
-            steps: planOf(target)?.steps ?? [],
-            ...(mail ? { mail } : {}),
-            placeOf,
-          }),
-        )
-        .sort((a, b) => a.at - b.at);
+      let unread = 0;
+      const messages: ThreadMessage[] = [];
+      for (const target of targets) {
+        const sessions = [];
+        for (const row of db ? target.sessions.slice(0, 3) : []) {
+          const words = wordsOf(db as Database, row.id, THREAD, row.spans);
+          unread += words.total - words.events.length;
+          sessions.push({ id: row.id, agent: row.agent, events: await wholeAsks(words.events, asks) });
+        }
+        messages.push(...worktreeThread({ worktree: target, sessions, ...(mail ? { mail } : {}) }));
+      }
+      messages.sort((a, b) => a.at - b.at);
       // Who is at it right now: Orca's word when it has one, else the agent's own log.
       const live = targets.flatMap((target) => {
-        const open = inOrca
-          ?.get(realOf(target.path))
-          ?.agents.find((one) => one.state === 'working' || one.state === 'waiting');
-        const session = target.sessions[0];
-        if (open) return [{ worktree: target.name, agent: open.agent, state: open.state }];
-        return session?.state === 'working' ? [{ worktree: target.name, agent: session.agent, state: 'working' }] : [];
+        const who = whoOf(target, inOrca?.get(realOf(target.path)));
+        return who?.state === 'working' || who?.state === 'waiting' ? [{ worktree: target.name, ...who }] : [];
       });
       call.post('worktreeThread', {
         req,
         name,
         messages: messages.slice(-THREAD),
-        earlier: Math.max(0, messages.length - THREAD),
+        earlier: unread + Math.max(0, messages.length - THREAD),
         live,
       });
       return;
@@ -261,7 +306,7 @@ export function worktreeView(host: WorktreeViewHost) {
       const report = last && host.now() - last.at < 3000 ? last.report : await reportNow(call.map);
       const target = find(report);
       if (!target) {
-        call.post('worktreeReview', { req, name, error: 'This worktree is gone.' });
+        call.post('worktreeReview', { req, name, error: 'This feature is gone.' });
         return;
       }
       const review = await reviewOf(target, { report, stages, steps, db: host.database() });

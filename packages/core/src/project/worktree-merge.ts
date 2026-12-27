@@ -1,7 +1,7 @@
 // Whether worktrees' work fits together, asked of git itself: `git merge-tree` merges two commits
 // in memory and says which files it could not combine. Asked for each pair of worktrees that
-// change a file in common (others cannot conflict), and for each worktree against the tip of the
-// branch it left, when that branch has moved on.
+// change a file in common, for the other pairs the caller names (the map names those that change
+// the same part), and for each worktree against the tip of the branch it left, when that has moved on.
 //
 // Work that is not committed counts: it is put in a commit made for the question only. Nothing is
 // written to the repository: git's new objects go to a temp folder (GIT_OBJECT_DIRECTORY, with
@@ -37,7 +37,7 @@ export interface MergeFacts {
 }
 type Tree = Pick<Worktree, 'name' | 'path' | 'head'> & Pick<WorktreeChanges, 'base' | 'mergeBase' | 'files'> & { main?: boolean };
 
-const PAIRS = 24;
+const PAIRS = 45;
 const FILES = 20;
 const TIMEOUT = 20_000;
 // The commit made for the question is the same for the same work, so its id says nothing of when.
@@ -108,23 +108,35 @@ const stampOf = (tree: Tree) =>
       }),
   ].join('|');
 
-/** Which of these worktrees merge with each other and with the branch they left. */
+/** Which of these worktrees merge with each other and with the branch they left. `also`: pairs (by
+ * name) to ask about though they change no file in common. */
 export async function mergeFacts(
   root: string,
   worktrees: Tree[],
   overlaps: Overlap[],
+  also: [string, string][] = [],
 ): Promise<MergeFacts | undefined> {
   const common = gitFolders(root)?.common;
   if (!common || worktrees.length < 1) return undefined;
   const byName = new Map(worktrees.map((tree) => [tree.name, tree]));
   const wanted = new Map<string, [Tree, Tree]>();
-  for (const overlap of overlaps)
-    for (let a = 0; a < overlap.worktrees.length; a++)
-      for (let b = a + 1; b < overlap.worktrees.length; b++) {
-        const one = byName.get(overlap.worktrees[a] as string);
-        const other = byName.get(overlap.worktrees[b] as string);
-        if (one && other && wanted.size < PAIRS) wanted.set(`${one.name}\0${other.name}`, [one, other]);
-      }
+  const want = (first: string, second: string) => {
+    const one = byName.get(first);
+    const other = byName.get(second);
+    if (one && other && !wanted.has(`${other.name}\0${one.name}`))
+      wanted.set(`${one.name}\0${other.name}`, [one, other]);
+  };
+  for (const { worktrees: names } of overlaps)
+    for (const [index, name] of names.entries()) for (const other of names.slice(index + 1)) want(name, other);
+  for (const [one, other] of also) want(one, other);
+  // More pairs than git is asked about: those of the worktrees given first.
+  if (wanted.size > PAIRS) {
+    const order = new Map(worktrees.map((tree, index) => [tree.name, index]));
+    const last = ([one, other]: [Tree, Tree]) => Math.max(order.get(one.name) ?? 0, order.get(other.name) ?? 0);
+    const kept = [...wanted].sort((a, b) => last(a[1]) - last(b[1])).slice(0, PAIRS);
+    wanted.clear();
+    for (const [name, pair] of kept) wanted.set(name, pair);
+  }
   const plain = { GIT_ALTERNATE_OBJECT_DIRECTORIES: path.join(common, 'objects') };
   // Where each one's base is now: unchanged since it left, there is nothing to ask.
   const tips = new Map<string, string>();

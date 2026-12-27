@@ -233,6 +233,47 @@ export function worktreeOf<T extends Pick<Worktree, 'path'>>(
   return best;
 }
 
+/** The worktree whose files were changed in a checkout's folder: none when that checkout is gone,
+ * though Claude Code kept it inside the main one. */
+export function worktreeAt<T extends Pick<Worktree, 'path'>>(
+  list: T[],
+  checkout: string,
+  home?: string,
+): T | undefined {
+  const holder = worktreeOf(list, checkout, home);
+  return holder && !/^\.claude\/worktrees\//.test(below(holder.path, checkout, home) ?? '') ? holder : undefined;
+}
+
+/** The sessions of each worktree, newest first: where their edits were, else where they started. */
+export function sessionsBy<T extends Pick<Worktree, 'path'>>(
+  list: T[],
+  sessions: SessionRow[],
+  home?: string,
+): Map<T, OwnSession[]> {
+  const out = new Map<T, OwnSession[]>();
+  const add = (holder: T | undefined, session: OwnSession) => {
+    if (holder) out.set(holder, [...(out.get(holder) ?? []), session]);
+  };
+  for (const { work, ...session } of sessions) {
+    if (!work?.length) {
+      add(worktreeOf(list, session.cwd, home), session);
+      continue;
+    }
+    for (const { checkout, spans } of work) {
+      const [from, to] = [spans[0]?.[0] ?? 0, spans.at(-1)?.[1] ?? 0];
+      const left = to <= session.lastEventAt;
+      const whole = !left && from <= session.startedAt && spans.length === 1;
+      add(worktreeAt(list, checkout, home), {
+        ...session,
+        ...(whole ? {} : { spans, startedAt: Math.max(from, session.startedAt) }),
+        ...(left ? { left, lastEventAt: to, state: 'done' } : {}),
+      });
+    }
+  }
+  for (const own of out.values()) own.sort((a, b) => b.lastEventAt - a.lastEventAt);
+  return out;
+}
+
 // --- what each changes --------------------------------------------------------------------------
 export interface WorktreeFile {
   path: string;
@@ -381,6 +422,20 @@ export interface SessionRow {
   startedAt: number;
   lastEventAt: number;
   state?: string;
+  // Where it worked, when its edits say (agentwatch/session-work.ts): each checkout it changed and
+  // the stretches of the session that belong there. Without it, the folder it started in counts.
+  work?: SessionWork[];
+}
+export interface SessionWork {
+  checkout: string;
+  // From (included) and to (not included), in ms, in order.
+  spans: [number, number][];
+}
+// A session as one worktree has it: with its times there, and `spans` when that is not all of it.
+export interface OwnSession extends Omit<SessionRow, 'work'> {
+  spans?: [number, number][];
+  // It went on in another checkout.
+  left?: boolean;
 }
 export interface Overlap {
   file: string;
@@ -391,7 +446,7 @@ export interface Overlap {
 export interface WorktreeState extends Worktree, WorktreeChanges {
   stages: StagePlace[];
   // Its sessions, newest first.
-  sessions: SessionRow[];
+  sessions: OwnSession[];
   // The newest of its last commit, uncommitted edit and session (ms).
   lastAt: number;
   active: boolean;
@@ -487,18 +542,14 @@ export async function worktreeReport(
     now?: number;
     home?: string;
     // What an earlier report said of a worktree nobody works in: taken as it is.
-    known?: (worktree: Worktree, sessions: SessionRow[]) => WorktreeState | undefined;
+    known?: (worktree: Worktree, sessions: OwnSession[]) => WorktreeState | undefined;
   } = {},
 ): Promise<WorktreeReport> {
   const list = await listWorktrees(root);
   if (!list.length) return { worktrees: [], overlaps: [] };
   const main = list.find((item) => item.main);
   const fallback = await defaultBase(root);
-  const owned = new Map<Worktree, SessionRow[]>();
-  for (const session of [...sessions].sort((a, b) => b.lastEventAt - a.lastEventAt)) {
-    const holder = worktreeOf(list, session.cwd, home);
-    if (holder) owned.set(holder, [...(owned.get(holder) ?? []), session]);
-  }
+  const owned = sessionsBy(list, sessions, home);
   const since = now - ACTIVE_DAYS * 86_400_000;
   const worktrees = await each(list, async (item): Promise<WorktreeState> => {
     const before = known?.(item, owned.get(item) ?? []);
@@ -510,7 +561,8 @@ export async function worktreeReport(
     return {
       ...item,
       ...changes,
-      stages: stagesOf(files, stages),
+      // A file it moved is on the map where it was.
+      stages: stagesOf([...files, ...changes.files.flatMap((file) => file.from ?? [])], stages),
       sessions: mine,
       lastAt,
       active: files.length > 0 && lastAt >= since,

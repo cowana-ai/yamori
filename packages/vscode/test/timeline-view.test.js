@@ -209,6 +209,18 @@ test('more than five authors: five lanes, the last "+N more"', async () => {
     const extra = ['aider', 'gemini', 'cline'].map((agent, n) => ({ id: agent, agent, title: agent, start: at(5 + n, 9), end: at(5 + n, 10), worktree: false, snapshots: 0 }));
     ctx.view.receive({ type: 'map/timeline', req: 0, ...base, sessions: [...base.sessions, ...extra] });
     assert.deepEqual(all(ctx.root.querySelector('.bn-tl-river'), 'bn-tl-lanelabel').map(text), ['Changes on ⎇this folder', 'AOBIPeople', 'Claude Code', 'Codex', 'aider', '+2 more']);
+    // Dragged by its top edge (bins-edges.js), a lane for as many as fit: all of them in a tall one,
+    // and in a short one the rest are counted.
+    const edge = all(ctx.root, 'bn-edge').find(node => node.className.includes('river')), labels = () => all(ctx.root.querySelector('.bn-tl-river'), 'bn-tl-lanelabel').map(text).slice(1);
+    const key = name => edge.dispatch('keydown', { key: name, preventDefault() {}, stopPropagation() {} });
+    key('End');
+    assert.deepEqual([labels().length, labels().some(label => /more$/.test(label))], [6, false]);
+    key('Home');
+    assert.deepEqual(labels(), [], 'the strip has none');
+    key('ArrowUp');
+    assert.deepEqual(labels(), ['+6 more']);
+    key('ArrowUp');
+    assert.deepEqual(labels(), ['AOBIPeople', '+5 more']);
   } finally { ctx.done(); }
 });
 
@@ -668,11 +680,16 @@ test('worktrees: a lane each, an agent\'s session in the lane of the worktree it
     map.view.receive({ type: 'map/timelineCards', req: 0, ...cards() });
     const lanes = () => all(map.root, 'bn-tl-lanelabel').filter(node => node.dataset.lane).map(node => node.dataset.lane);
     assert.deepEqual(lanes(), ['people', 'claude', 'codex']);
-    const worktree = (name, sessions, over = {}) => ({ name, forkedAt: name === 'yearly' ? at(4, 9) : at(40, 9), branch: 'feat/' + name, files: [], changed: 1, commits: 1, uncommitted: 0, stages: [], lastAt: NOW, sessions: sessions.map(([id, agent]) => ({ id, agent })), ...over });
+    const worktree = (name, sessions, over = {}) => ({ name, forkedAt: name === 'yearly' ? at(4, 9) : at(40, 9), branch: 'feat/' + name, files: [], changed: 1, commits: 1, who: { agent: 'claude', state: 'working' }, uncommitted: 0, stages: [], lastAt: NOW, sessions: sessions.map(([id, agent]) => ({ id, agent })), ...over });
     const say = message => map.view.receive({ type: 'map/worktrees', tag: String(message.worktrees.length), total: 2, overlaps: [], ...message, req: map.posts.filter(post => post.type === 'map/worktrees').at(-1).req });
     const plan = { steps: [{ text: 'Read the plans', status: 'done', at: at(3, 9) }, { text: 'Add the plan', status: 'now' }, ...['Price it', 'Test it', 'Write it up', 'Ship it'].map(text_ => ({ text: text_, status: 'left' }))] };
     say({ worktrees: [worktree('refunds', [['x5', 'codex']], { stages: [{ part: 'seats', stage: 'seats-s' }] }), worktree('yearly', [['c3', 'claude']], { plan })], merges: [{ worktrees: ['refunds', 'yearly'], clean: false, files: ['seats.py'] }, { worktrees: ['refunds', 'gone'], clean: false, files: ['x'] }] });
     await sleep(5);
+    // The line above the map says who is at work: the history folds and the logs wait at their tab.
+    const fold = all(map.root, 'bn-tl-fold')[0];
+    assert.deepEqual(lanes(), []);
+    assert.deepEqual([fold.attributes['aria-expanded'], map.root.querySelector('.bn-tl-sidetab').hidden], ['false', false]);
+    fold.dispatch('click', { target: fold });
     assert.deepEqual(lanes(), ['people', 'codex', 'wt:refunds', 'wt:yearly'], 'Claude Code worked only in yearly');
     const y = lane => 94 + lanes().indexOf(lane) * 30;
     const trail = id => all(map.root, 'bn-tl-trail').find(node => node.dataset.session === id);
@@ -680,8 +697,7 @@ test('worktrees: a lane each, an agent\'s session in the lane of the worktree it
     assert.equal(all(trail('x5'), 'bn-tl-fork').length, 0, 'in its own lane there is no fork to draw');
     const label = all(map.root, 'bn-tl-wtlabel').find(node => node.dataset.name === 'yearly');
     await map.enter(label);
-    assert.equal(map.posts.filter(post => post.type === 'map/worktreeReview').at(-1).name, 'yearly', 'its label picks it');
-    assert.equal(map.posts.filter(post => post.type === 'map/worktreeChanges').at(-1).name, 'yearly');
+    assert.match(text(map.root.querySelector('.bn-wt-bar')), /^Showing yearlyThe project$/, 'its label shows it');
     // Each is a stream: it leaves the line of changes at the commit it was cut from; one cut before
     // the days in view comes in from the left. The picked one stands out, the other steps back.
     const stream = name => all(map.root, 'bn-tl-stream').find(node => node.dataset.worktree === name);
@@ -695,7 +711,7 @@ test('worktrees: a lane each, an agent\'s session in the lane of the worktree it
     assert.match(text(all(map.root, 'bn-tl-plan')[0]), /yearly: 1 of 6 steps done · now: Add the plan/);
     assert.equal(all(map.root, 'bn-tl-plan').length, 1, 'refunds keeps no list');
     // Two that git cannot merge are tied, and the tie stays while one of the two is picked.
-    assert.match(text(all(map.root, 'bn-tl-knot')[0]), /refunds and yearly don’t merge: git cannot combine their changes to seats\.py/);
+    assert.match(text(all(map.root, 'bn-tl-knot')[0]), /^refunds and yearly: Git cannot merge these two yet$/);
     assert.equal(all(map.root, 'bn-tl-knot')[0].classList.contains('out'), false);
     // The same label again: back to the project as it is now.
     await map.enter(all(map.root, 'bn-tl-wtlabel').find(node => node.dataset.name === 'yearly'));
@@ -705,16 +721,15 @@ test('worktrees: a lane each, an agent\'s session in the lane of the worktree it
     await map.enter(map.job('seats'));
     assert.deepEqual([out('wt:refunds'), out('wt:yearly')], [false, true]);
     // More than four: the most recent, in the listed order; the picked one always has its lane.
-    map.click('worktreeMenu');
-    const recent = [5, 1, 9, 2, 3, 4].map((hours, n) => worktree('w' + n, [], { lastAt: NOW - hours * 3_600_000 }));
+    const recent = [5, 1, 9, 2, 3, 4].map((hours, n) => worktree('w' + n, n === 2 ? [['x5', 'codex']] : [], { lastAt: NOW - hours * 3_600_000 }));
     say({ worktrees: recent, tag: 'six' });
     await sleep(5);
     assert.deepEqual(lanes().filter(lane => lane.startsWith('wt:')), ['wt:w1', 'wt:w3', 'wt:w4', 'wt:w5']);
-    map.click('worktreeOnly', node => node.dataset.name === 'w2');
+    assert.match(all(map.root, 'bn-tl-forktext').map(text).join(), /w2/, 'a session of one with no lane says the feature, not that it has a worktree');
+    map.click('worktreeOpen', node => node.dataset.name === 'w2');
     await sleep(5);
     assert.deepEqual(lanes().filter(lane => lane.startsWith('wt:')), ['wt:w1', 'wt:w2', 'wt:w3', 'wt:w4']);
     // One left: the lanes are the agents' again.
-    map.click('worktreeMenu');
     say({ worktrees: [worktree('yearly', [['c3', 'claude']])] });
     await sleep(5);
     assert.deepEqual(lanes(), ['people', 'claude', 'codex']);

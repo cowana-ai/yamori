@@ -127,6 +127,14 @@ export function capHunks(hunks: Hunk[]): Hunk[] {
 const tail = (text: string, chars: number) => (text.length > chars ? `…${text.slice(text.length - chars + 1)}` : text);
 const head = (text: string, chars: number) => (text.length > chars ? `${text.slice(0, chars - 1)}…` : text);
 
+// The checkout an edit was in. Claude Code keeps its worktrees inside the main checkout: one git no
+// longer lists is still not the main checkout. An agent's own folder (.claude) is no work on the
+// project, so it says nothing of where the agent worked.
+function checkoutOf({ root, file }: { root: string; file: string }): { checkout?: string } {
+  const gone = /^\.claude\/worktrees\/[^/]+(?=\/)/.exec(file)?.[0];
+  return gone ? { checkout: `${root}/${gone}` } : file.startsWith('.claude/') ? {} : { checkout: root };
+}
+
 interface PendingEdit {
   record: Extract<ParsedRecord, { t: 'edit' }>;
 }
@@ -186,6 +194,11 @@ export class Normalizer {
 
   /** A log path as a repo-relative posix path, or undefined when it is outside the repo. */
   relative(file: string, cwd?: string): string | undefined {
+    return this.within(file, cwd)?.file;
+  }
+
+  // A log path as the checkout it is in and its path there.
+  private within(file: string, cwd?: string): { root: string; file: string } | undefined {
     const raw = posix(file.trim());
     if (!raw) return undefined;
     const base = posix(cwd ?? this.session.cwd ?? this.roots()[0] ?? '/');
@@ -194,7 +207,7 @@ export class Normalizer {
       const fold = /^[A-Za-z]:/.test(root);
       const a = fold ? abs.toLowerCase() : abs;
       const r = fold ? root.toLowerCase() : root;
-      if (a.startsWith(`${r}/`)) return abs.slice(root.length + 1);
+      if (a.startsWith(`${r}/`)) return { root, file: abs.slice(root.length + 1) };
     }
     return undefined;
   }
@@ -218,7 +231,8 @@ export class Normalizer {
   }
 
   private editEvent(patch: FilePatch, ts: number, line: number, cwd?: string, by?: string): AgentEvent | undefined {
-    const file = this.relative(patch.path, cwd);
+    const at = this.within(patch.path, cwd);
+    const file = at?.file;
     // Outside the repo: kept as that, its path only (the problems read it), never a repo file.
     if (file === undefined) {
       const raw = posix(patch.path.trim());
@@ -236,6 +250,7 @@ export class Normalizer {
         ts,
         kind: 'edit',
         file: to ?? file,
+        ...(at ? checkoutOf(at) : {}),
         ...(to ? { from: file } : {}),
         op: patch.op,
         hunks: capHunks(patch.hunks),

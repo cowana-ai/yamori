@@ -1,75 +1,123 @@
 'use strict';
-// The repo's worktrees on the map, when agents work in two or more at once. Each one is a version
-// of the project that is coming: a pill in the top bar, marks on the parts each one changes and the
-// parts two change at once, and a stream each on the timeline (timeline-view.js). Pick one and the
-// map shows the project as it will be with that work: the steps it changes say what they will do,
-// the rest step back, and a card beside the map says what was asked, what changes (what a step did,
-// what it does now) and what its sessions' logs show.
+// Who is working, and where: the features on the map, when agents work in other checkouts of this
+// repo. One line above the map, one row high, says who is at work now, and after that who stopped
+// earlier today (the agent's gecko, then "live-alerts · still working"); what does not fit waits
+// behind "3 more", and an older checkout is found by the search only. A part a feature is changing carries that
+// feature's name; two names on one part is where two features meet. Click a feature and the map
+// shows its work: the steps it changed say what they do now, the rest steps back, and the card
+// beside the map has two tabs: how it changes, and the chat. How it changes has a sentence or two for
+// the whole, then each part with the steps that change what it does: what each did and what it does
+// now. A part and a step open on the map. What the map has no part for is told in the account's
+// sentences, never step by step. Opening a feature takes the map out of the place it was in. Click a part two are
+// changing and the card says what the step does in each, and whether git can merge them.
 //
-// Who changes what, tests and overlaps come from core with no model
-// (agentwatch/worktree-view.ts); what changes in behaviour and its words from the map
-// (stages/worktree-changes.ts: the words by the quick model, once, in a trusted folder). Nothing
-// here writes anything or sends anything to an agent.
+// Who changes what, how each agent stands and git's answer come from core with no model
+// (agentwatch/worktree-view.ts). What each step does now is read from that feature's own code by the
+// map (stages/worktree-changes.ts); its sentence is written by the quick model, once, in a trusted
+// folder, and only for what someone opened. Until there is one a box says "live-alerts is changing
+// this", never what the step does in the project. The sentences for the whole are written by the quick
+// model from all of it (stages/worktree-account.ts). Neither ever has the name of a file. Nothing here writes a file or tells an agent anything.
 //
 // Like the other bins-* parts: createBinsWorktrees gets what it uses from the map, and the page
 // script defines it beside createBinsView (stagesClient), so it uses no other names.
 
-function createBinsWorktrees({ agentView, announce, dockBranch, goPath, h, icon, nextSeq, onChange, plural, project, send }) {
+function createBinsWorktrees({ agentView, announce, dockBranch, goPath, goStep, goWhole, h, leaveStep, line, markdownNodes, nextSeq, partName, plural, send, onChange }) {
   const panel = h('aside', { id: 'bn-wt-panel', class: 'bn-asset-panel bn-wt-panel', 'aria-labelledby': 'bn-wt-heading' });
   panel.hidden = true;
-  const menu = h('div', { id: 'bn-wt-menu', class: 'bn-wt-menu', role: 'dialog', 'aria-label': 'Worktrees', hidden: true });
-  menu.hidden = true;
-  // In place of the map's caption ("PROJECT · NOW") while one is picked: this is not the project as it is now.
+  // In place of the map's caption ("PROJECT · NOW") while one feature is shown.
   const bar = h('div', { class: 'bn-wt-bar', role: 'status', hidden: true });
   bar.hidden = true;
-  const pill = h('button', { type: 'button', class: 'bn-btn sm bn-wt-pill', data: { bins: 'worktreeMenu' }, 'aria-haspopup': 'dialog', 'aria-expanded': 'false', 'aria-controls': 'bn-wt-menu', title: 'Worktrees of this repo with work in them' });
-  pill.hidden = true;
-  // Asked again when the agents did something, never more often than this.
-  const REFRESH_MS = 15_000;
-  const NAMES = { claude: 'Claude Code', codex: 'Codex', grok: 'Grok', antigravity: 'Antigravity', cursor: 'Cursor' };
-  // list: what core said (undefined until it did); sel: the one the map shows, or all; review: its facts;
-  // tab: the card's side in view (the thread of messages, or the changes); thread: its messages;
-  // heard: the ones already shown (a new one comes in softly); pinned: the thread stays at its newest.
-  // plan: the files the plan it wrote says it will change, placed on the map.
-  const st = { list: undefined, tag: undefined, req: 0, at: 0, timer: undefined, sel: undefined, review: undefined, reviewReq: 0, by: new Map(), plan: undefined, planReq: 0, planKey: '', more: new Set(), tab: 'thread', thread: undefined, threadReq: 0, heard: undefined, pinned: true };
-  // Every worktree at once: the project as it will be with all of their work.
-  const ALL = '*';
-  // The one picked (not all), and the ones the map shows the work of.
-  const one = () => (st.sel && st.sel !== ALL ? st.sel : undefined);
-  const picked = () => (st.sel === ALL ? all().map(item => item.name) : st.sel ? [st.sel] : []);
-  // What the map read of each worktree: facts (its changes), words (what each did and does), writes (where the words are).
-  const slot = name => st.by.get(name) || st.by.set(name, { facts: undefined, words: undefined, writes: 'done', factsReq: 0, wordsReq: 0 }).get(name);
-  const cur = () => (one() ? slot(one()) : undefined);
+  line.hidden = true;
+  // Asked again when the agents did something, never more often than this; the sentences less often,
+  // since an agent at work changes the same step many times.
+  const REFRESH_MS = 15_000, WORDS_MS = 60_000;
+  // Work that ended longer ago than this is not news: it leaves the line and the map. A question that
+  // waits for you stays longer.
+  const HOUR = 60 * 60_000, ENDED_MS = 12 * HOUR, ASKED_MS = 24 * HOUR;
+  const NAMES = { claude: 'Claude', codex: 'Codex', grok: 'Grok', antigravity: 'Antigravity', cursor: 'Cursor' };
+  const STANDS = { waiting: 'waiting for you', working: 'still working', failed: 'tests failed', done: 'done' };
+  // list: what core said (undefined until it did); sel: the feature the map shows; meet: the box whose
+  // features the card compares; by: what the map read of each feature; more: the card compares every step.
+  // tab: which of a feature's two readings is open. thread: its conversation; heard: the messages already shown (a new one comes in softly); long: the
+  // long ones opened whole; pinned: it stays at its newest. others: the features that did not fit are listed.
+  const st = { list: undefined, tag: undefined, req: 0, at: 0, timer: undefined, sel: undefined, meet: undefined, by: new Map(), placed: new Map(), more: false, tab: 'how', thread: undefined, heard: undefined, long: new Set(), pinned: true, others: false };
+  // facts: its changes; words: what each step does now, by change; writes: where the words are.
+  // account: how it changes the system, with its own writes. later: how often it could not be read yet.
+  const slot = name => st.by.get(name) || st.by.set(name, { facts: undefined, words: undefined, writes: 'done', account: undefined, factsReq: 0, later: 0, asks: {} }).get(name);
 
   const all = () => st.list?.worktrees || [];
-  // One worktree is just the project: nothing is shown for it.
-  const on = () => all().length > 1;
-  const shown = () => (on() ? all().filter(item => !one() || item.name === st.sel) : []);
-  const overlaps = () => (on() ? (st.list.overlaps || []).filter(over => !one() || over.worktrees.includes(st.sel)) : []);
-  const minutes = ms => {
-    const gone = Math.max(0, Math.round((Date.now() - ms) / 60000));
-    if (gone < 1) return 'just now';
-    if (gone < 60) return gone + ' min ago';
-    if (gone < 48 * 60) return Math.round(gone / 60) + ' h ago';
-    return new Date(ms).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
-  };
-  const agentIcon = agent => (agent && agentView.icon ? agentView.icon(agent) : undefined);
-  // The agent a worktree is shown by: the one open in Orca now, else the one of its latest session.
-  const agentOf = item => inOrca(item)?.agent || item?.sessions?.[0]?.agent;
-  // Who works there and what it is doing, from its latest session.
-  // In Orca, the agent open there now says more than a log: working first, then waiting.
-  const inOrca = item => { const agents = item?.orca?.agents || []; return agents.find(agent => agent.state === 'working') || agents.find(agent => agent.state === 'waiting') || agents[0]; };
-  const agentWords = item => {
-    const live = inOrca(item);
-    if (live) {
-      const state = live.state === 'working' ? 'working' : live.state === 'waiting' ? 'waiting for an answer' : live.state + (live.since ? ' ' + minutes(live.since) : '');
-      return (NAMES[live.agent] || live.agent) + ' · ' + state + ' · in Orca' + (item.orca.agents.length > 1 ? ' · +' + (item.orca.agents.length - 1) + ' more' : '');
-    }
-    const session = item?.sessions?.[0];
-    if (!session) return 'No agent session on record';
-    const state = session.state === 'working' ? 'working' : session.state === 'waiting' ? 'waiting for an answer' : 'done ' + minutes(item.lastAt);
-    return (NAMES[session.agent] || session.agent) + ' · ' + state;
-  };
+  // At work now, or stopped a few hours ago, and someone is known to be on it. What waits for you
+  // comes first, so it is never the one that did not fit.
+  const RANK = { waiting: 0, working: 1, failed: 2, done: 3 };
+  const current = () => all().filter(item => item.who && (item.who.state === 'working' || Date.now() - item.lastAt < (item.who.state === 'waiting' ? ASKED_MS : ENDED_MS))).sort((a, b) => RANK[a.who.state] - RANK[b.who.state]);
+  // The project's own checkout alone is just the project: nothing is shown for it.
+  const on = () => current().some(item => !item.main);
+  // What the map names: those, and an older one opened from the search.
+  const shown = () => { const list = on() ? current() : [], one = st.sel && find(st.sel); return one && !list.includes(one) ? [...list, one] : list; };
+  const find = name => all().find(item => item.name === name);
+  // A feature is called by its folder; the main checkout by the branch it is on.
+  const labelOf = item => (item?.main && item.branch) || item?.name || '';
+  const join = names => (names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names.at(-1) : names[0] || '');
+  const isChanging = names => join(names) + (names.length > 1 ? ' are' : ' is') + ' changing this';
+
+  // --- where a feature is --------------------------------------------------------------------
+  const read = name => { const facts = st.by.get(name)?.facts; return facts && !facts.missing ? facts.changes : undefined; };
+  // The places of its changes. A file that holds steps of several parts counts where a changed step
+  // is, once the map has read them; until then nothing is said of it rather than a wrong part.
+  function placesOf(item) {
+    if (st.placed.has(item.name)) return st.placed.get(item.name);
+    const rows = read(item.name) || [], loaded = !!st.by.get(item.name)?.facts;
+    const found = (item.places || []).flatMap(({ file, at }) => {
+      const own = rows.filter(row => row.file === file && row.part);
+      return own.length ? own : loaded || new Set(at.map(place => place.part)).size === 1 ? at : [];
+    });
+    st.placed.set(item.name, found);
+    return found;
+  }
+  // The part with most of its changes first.
+  function partsOf(item) {
+    const count = new Map();
+    for (const { part } of placesOf(item)) count.set(part, (count.get(part) || 0) + 1);
+    return [...count.keys()].sort((a, b) => count.get(b) - count.get(a));
+  }
+  const isBox = item => !!item?.part && ['job', 'stage', 'step'].includes(item.kind);
+  const sameStep = (row, item) => row.file === item.file && (row.symbol === item.symbol || String(item.symbol || '').endsWith('.' + row.symbol));
+  const inside = (place, item) => place.part === item.part && (item.kind === 'job' || place.stage === item.stage);
+  // What a feature changes in a box, most-run first.
+  const rowsIn = (name, item) => (read(name) || []).filter(row => (item.kind === 'step' ? sameStep(row, item) : inside(row, item)));
+  function changes(one, item) {
+    // A crowded level folds its boxes into groups: a group has what its boxes have.
+    if (item?.kind === 'group') return (item.members || []).some(member => changes(one, member));
+    if (!isBox(item)) return false;
+    if (item.kind !== 'step') return placesOf(one).some(place => inside(place, item));
+    return rowsIn(one.name, item).length > 0 || (!!st.by.get(one.name)?.facts?.missing && one.files.includes(item.file));
+  }
+  const whoIn = item => shown().filter(one => changes(one, item));
+
+  // --- what a changed step does now ------------------------------------------------------------
+  const wordsOf = row => st.by.get(row.by)?.words?.[row.key];
+  const behaves = row => !wordsOf(row)?.same;
+  // A step that changes what its part does, for someone who uses it: not one that only supports another.
+  const noticed = row => behaves(row) && !wordsOf(row)?.inner;
+  // Its sentence from that feature's code. Only tidied: what the map says still holds. No sentence
+  // yet: who is changing it, since the project's own sentence may no longer be true there.
+  const sentence = row => wordsOf(row)?.now || (wordsOf(row)?.same && row.words) || isChanging([labelOf(find(row.by))]);
+  // The fact of a changed step, for the card: what it does now, and what it did when that is known and
+  // was something else. Without a sentence of its own: what its author wrote on it, and for a new step
+  // what the map says of it. Undefined: there is none yet.
+  function factOf(row) {
+    const { was, now = row.says || (row.added && row.words) } = wordsOf(row) || {};
+    return now ? { now, ...(was && !row.added && was !== now ? { was } : {}) } : undefined;
+  }
+  // As many sentences as an account has (worktree-account.ts); what commits say can be longer.
+  const SHORT = 12;
+  const SAME = 'It does the same as before.';
+  // For a box on the map while one feature is shown.
+  function says(item) {
+    if (!st.sel || item?.kind !== 'step') return undefined;
+    const row = rowsIn(st.sel, item)[0];
+    return row && sentence(row);
+  }
 
   // --- asking core -------------------------------------------------------------------------
   function ask() {
@@ -87,592 +135,626 @@ function createBinsWorktrees({ agentView, announce, dockBranch, goPath, h, icon,
     st.timer = setTimeout(ask, wait);
     st.timer.unref?.();
   }
+  // The features the card is about: their sentences are worth asking for.
+  const opened = () => (st.sel ? [st.sel] : st.meet ? whoIn(st.meet).map(item => item.name) : []);
   function take(message) {
     if (message.req !== st.req) return;
-    // Agents did something: the thread in view is read again, whatever the list says.
-    if (st.sel && (!one() || st.tab === 'thread')) askThread();
-    if (message.same) return;
+    if (st.sel) askThread();
+    // Nothing moved between parts, but a step open here may have been changed again.
+    if (message.same) { for (const name of opened()) askChanges(name); return; }
     st.list = message;
     st.tag = message.tag;
-    if (st.sel && (one() ? !all().some(item => item.name === st.sel) : !on())) { st.sel = undefined; draw(); }
-    drawPill();
-    if (!menu.hidden) drawMenu();
-    if (one()) { askReview(); askChanges(st.sel); } else if (st.sel) { for (const item of all()) askChanges(item.name); draw(); }
-    onChange();
+    st.placed.clear();
+    for (const item of shown()) askChanges(item.name);
+    settle();
   }
-
-  // --- the top bar -------------------------------------------------------------------------
-  function drawPill() {
-    pill.hidden = !on();
-    if (!on()) { toggleMenu(false); return; }
-    const both = (st.list.overlaps || []).length;
-    pill.replaceChildren(h('span', {}, 'Worktrees ' + all().length), ...(both ? [h('span', { class: 'bn-wt-pill-over' }, ' · ' + both + ' overlap')] : []),
-      ...(st.sel ? [h('span', { class: 'bn-wt-pill-only' }, ' · ' + (one() || 'all together'))] : []));
-    pill.setAttribute('aria-label', plural(all().length, 'worktree') + (both ? ', ' + plural(both, 'file') + ' changed in more than one' : '') + (st.sel ? ', showing ' + (one() || 'all of them together') : ''));
-  }
-  function toggleMenu(open = menu.hidden) {
-    menu.hidden = !open;
-    pill.setAttribute('aria-expanded', String(open));
-    if (!open) return;
-    drawMenu();
-    placeMenu();
-    ask();
-    menu.querySelector?.('button')?.focus?.({ preventScroll: true });
-  }
-  // Under its pill, inside the map.
-  function placeMenu() {
-    const wrap = menu.parentNode?.getBoundingClientRect?.(), at = pill.getBoundingClientRect?.();
-    if (!wrap?.width || !at) return;
-    menu.style.left = Math.max(12, Math.min(at.left - wrap.left, wrap.width - menu.offsetWidth - 12)) + 'px';
-    menu.style.right = 'auto';
-  }
-  function drawMenu() {
-    const quiet = (st.list?.total || 0) - all().length;
-    const row = (name, mark, title, sub, right) => h('button', { type: 'button', class: 'bn-wt-row' + ((st.sel || '') === name ? ' on' : ''), data: { bins: 'worktreeOnly', name }, 'aria-pressed': String((st.sel || '') === name) },
-      h('span', { class: 'bn-wt-row-mark', 'aria-hidden': 'true' }, mark),
-      h('span', { class: 'bn-wt-row-text' }, h('span', { class: 'bn-wt-row-name' }, title), h('span', { class: 'bn-wt-row-sub' }, sub)), right ? h('span', { class: 'bn-wt-row-over' }, right) : undefined);
-    menu.replaceChildren(...[
-      row('', undefined, 'The project now', plural(all().length, 'worktree') + ' with work in them'),
-      h('p', { class: 'bn-wt-menu-cap' }, 'As it will be with'),
-      row(ALL, undefined, 'All of them together', 'Everything they change, and where they meet'),
-      ...all().map(item => {
-        const both = (st.list.overlaps || []).filter(one => one.worktrees.includes(item.name)).length;
-        return row(item.name, agentIcon(agentOf(item)), item.main ? item.name + ' (main checkout)' : item.name,
-          [agentWords(item), plural(item.changed, 'file') + ' changed'].join(' · '), both ? both + ' overlap' : undefined);
-      }),
-      quiet > 0 ? h('p', { class: 'bn-wt-quiet' }, plural(quiet, 'other worktree') + ' with no work this week') : undefined,
-    ].filter(Boolean));
-  }
-
-  // --- the map: which worktrees change a box ---------------------------------------------------
-  const isBox = item => !!item?.part && ['job', 'stage', 'step'].includes(item.kind);
-  function marksOf(item) {
-    if (!on() || !isBox(item)) return undefined;
-    const here = place => place.part === item.part && (item.kind === 'job' || place.stage === item.stage);
-    const touches = one => (item.kind === 'step' ? !!item.file && one.files.includes(item.file) : one.stages.some(here));
-    const names = shown().filter(touches).map(one => one.name);
-    if (!names.length) return undefined;
-    const both = overlaps().filter(one => (item.kind === 'step' ? one.file === item.file : one.stages.some(here)));
-    return { names, overlap: [...new Set(both.flatMap(one => one.worktrees))], files: both.map(one => one.file) };
-  }
-  // What the picked one changes in this box, once the map has read it.
-  const read = (name = one()) => { const facts = name ? st.by.get(name)?.facts : undefined; return facts && !facts.missing ? facts.changes : undefined; };
-  const sameStep = (row, item) => row.file === item.file && (row.symbol === item.symbol || String(item.symbol || '').endsWith('.' + row.symbol));
-  function rowsOf(item) {
-    const loaded = picked().map(name => read(name)).filter(Boolean);
-    if (!loaded.length || !isBox(item)) return undefined;
-    return loaded.flat().filter(row => (item.kind === 'step' ? sameStep(row, item) : row.part === item.part && (item.kind === 'job' || row.stage === item.stage)));
-  }
-  const wordsOf = row => st.by.get(row.by)?.words?.[row.key];
-  // "Overlap · 3 worktrees", or how many of them git cannot merge: "Won’t merge · 2 of 3 worktrees".
-  const overWords = (marks, clash) => (!clash ? 'Overlap · ' + marks.overlap.length + ' worktrees' : 'Won’t merge · ' + (clash.names.length < marks.overlap.length ? clash.names.length + ' of ' : '') + marks.overlap.length + ' worktrees');
-  // Two of these that git cannot merge, where the files it could not combine are this box's.
-  function clashOf(marks) {
-    if (!marks?.overlap.length) return undefined;
-    const pairs = (st.list.merges || []).filter(pair => !pair.clean && pair.worktrees.every(name => marks.overlap.includes(name)) && pair.files.some(file => marks.files.includes(file)));
-    return pairs.length ? { names: [...new Set(pairs.flatMap(pair => pair.worktrees))], files: [...new Set(pairs.flatMap(pair => pair.files))] } : undefined;
-  }
-  const behaves = row => !wordsOf(row)?.same;
-  // The picked one's boxes stand out the way a compared branch's do; the rest step back.
-  function classOf(item) {
-    const marks = marksOf(item), over = marks?.overlap.length ? ' bn-wt-overlap' : '';
-    if (!st.sel || !on()) return over.trim();
-    if (!isBox(item)) return '';
-    const rows = rowsOf(item);
-    const touched = rows ? rows.length > 0 : !!marks;
-    if (!touched) return plannedIn(item).length ? 'bn-wt-planned' : 'br-dim';
-    return 'br-mark ' + (rows?.length && rows.every(row => row.added) ? 'br-new' : 'br-changed') + over;
-  }
-  function badges(item) {
-    const marks = marksOf(item);
-    const open = (name, cls, words, title) => h('button', { type: 'button', class: 'bn-badge bn-wt-badge ' + cls, data: { bins: 'worktreeOpen', name }, title }, words);
-    const clash = clashOf(marks);
-    if (st.sel) {
-      const rows = rowsOf(item);
-      const later = one() ? plannedIn(item).length : 0;
-      const soon = later ? h('span', { class: 'bn-badge bn-wt-badge plan', title: 'Its plan says it will change this. It has not yet.' }, item.kind === 'step' ? 'planned' : later + ' planned') : undefined;
-      if (!rows?.length && !marks) return soon ? [soon] : [];
-      const others = one() ? (marks?.overlap || []).filter(name => name !== st.sel) : [], many = !one() && marks?.overlap.length;
-      const fresh = (rows || []).filter(row => row.added).length, edited = (rows || []).length - fresh;
-      const count = item.kind === 'step' ? (fresh && !edited ? 'New' : 'Changes') : [edited ? plural(edited, 'step') + (edited === 1 ? ' changes' : ' change') : '', fresh ? fresh + ' new' : ''].filter(Boolean).join(' · ');
-      return [
-        rows?.length ? h('span', { class: 'bn-badge bn-wt-badge now', title: 'With ' + [...new Set(rows.map(row => row.by))].join(' and ') + '’s work' }, count) : undefined,
-        soon,
-        others.length ? open(others.length > 1 ? ALL : others[0], 'over', (clash?.names.includes(st.sel) ? 'Won’t merge with ' : 'Also in ') + (others.length > 1 ? others.length + ' others' : others[0]), others.join(' and ') + ' also change ' + marks.files.join(', ') + (clash ? '. Git cannot merge ' + clash.names.join(' and ') + ' there' : '') + ' · show it') : undefined,
-        many ? h('span', { class: 'bn-badge bn-wt-badge over', title: marks.overlap.join(' and ') + ' change ' + marks.files.join(', ') + (clash ? '. Git cannot merge ' + clash.names.join(' and ') + ' there.' : '. Git can merge them.') }, overWords(marks, clash)) : undefined,
-      ].filter(Boolean);
-    }
-    if (!marks) return [];
-    const first = marks.names[0];
-    return [
-      marks.overlap.length ? open(ALL, 'over', overWords(marks, clash), marks.overlap.join(' and ') + ' both change ' + marks.files.join(', ') + (clash ? '. Git cannot merge ' + clash.names.join(' and ') + ' there' : '') + ' · show them together')
-        : open(first, 'one', marks.names.length > 1 ? marks.names.length + ' worktrees' : first, 'Changed in ' + marks.names.join(', ') + ' · show the map as it will be'),
-    ].filter(Boolean);
-  }
-  // A step the picked one changes says what it will do, in place of what it does now.
-  function gist(item) {
-    if (!st.sel || item?.kind !== 'step') return undefined;
-    const row = rowsOf(item)?.find(one => wordsOf(one)?.now);
-    const words = row && wordsOf(row);
-    return words ? { text: words.now, title: (words.was ? 'Now: ' + words.was + '\n' : '') + 'With ' + row.by + ': ' + words.now } : undefined;
-  }
-  const words = item => {
-    const marks = marksOf(item);
-    if (st.sel) { const rows = rowsOf(item), who = one() || 'all the worktrees'; return rows?.length ? plural(rows.length, 'change') + ' with ' + who : marks ? 'changed in ' + (one() || marks.names.join(', ')) : one() && plannedIn(item).length ? 'planned in ' + st.sel + ', not started' : ''; }
-    return !marks ? '' : marks.overlap.length ? 'changed in ' + marks.overlap.length + ' worktrees at once: ' + marks.overlap.join(', ') : 'changed in ' + marks.names.join(', ');
-  };
-  const legend = () => (!on() ? [] : st.sel ? [h('span', { class: 'bn-wt-key' }, h('i', { class: 'wt' }), 'Changes with ' + (one() || 'their work')), h('span', { class: 'bn-wt-key' }, h('i', { class: 'over' }), one() ? 'Another worktree changes it too' : 'Changed in more than one')]
-    : [h('span', { class: 'bn-wt-key' }, h('i', { class: 'wt' }), 'Changed in a worktree'), h('span', { class: 'bn-wt-key' }, h('i', { class: 'over' }), 'Overlap')]);
-  const footer = sessions => [on() ? plural(all().length, 'worktree') : undefined, sessions ? plural(sessions, 'past session') : undefined].filter(Boolean).join(' · ');
-  // The timeline's streams: where each left the line, which session runs where.
-  const river = () => (on() ? { worktrees: all().map(({ name, branch, base, main, sessions, stages, forkedAt, lastAt, plan }) => ({ name, branch, base, main, sessions, stages, forkedAt, lastAt, plan })), only: one(), merges: st.list.merges || [] } : undefined);
-  function search(q) {
-    const parts = String(q || '').toLowerCase().split(/\s+/).filter(Boolean);
-    if (!parts.length || !on()) return [];
-    return all().filter(item => { const text = [item.name, item.branch, item.asked, 'worktree'].filter(Boolean).join(' ').toLowerCase(); return parts.every(part => text.includes(part)); })
-      .map(item => ({ kind: 'worktree', title: item.name, where: [item.branch, plural(item.changed, 'file') + ' changed'].filter(Boolean).join(' · '), keys: [...new Set(item.stages.flatMap(place => ['job:' + place.part, 'stage:' + place.stage]))], worktree: item.name }));
-  }
-
-  // --- one worktree: the map as it will be, and its card -----------------------------------------
-  function open(name) {
-    if (name === ALL ? !on() : !all().some(item => item.name === name)) return;
-    if (st.sel !== name) { st.review = undefined; st.plan = undefined; st.planKey = ''; st.thread = undefined; st.heard = undefined; st.more.clear(); }
-    st.pinned = true;
-    st.sel = name;
-    if (name === ALL) for (const item of all()) askChanges(item.name);
-    else { askReview(); askChanges(name); }
-    askThread();
-    drawPill();
-    draw();
-    onChange();
-    panel.querySelector?.('#bn-wt-heading')?.focus?.({ preventScroll: true });
-    announce('The map shows ' + (project() || 'the project') + ' as it will be with ' + (name === ALL ? 'all the worktrees’ work.' : name + '’s work.'));
-  }
-  function close() {
-    if (!st.sel) return;
-    st.sel = undefined;
-    drawPill();
-    draw();
-    onChange();
-    announce('The map shows the project as it is now.');
-  }
-  function askThread() {
-    st.threadReq = nextSeq();
-    send('map/worktreeThread', { req: st.threadReq, name: st.sel });
-  }
-  function takeThread(message) {
-    if (message.req !== st.threadReq || message.name !== st.sel) return;
-    // What was on screen before this answer is not new.
-    if (st.thread?.name === st.sel) st.heard = new Set([...(st.heard || []), ...st.thread.messages.map(one => one.id)]);
-    st.thread = message.error ? { name: st.sel, error: message.error, messages: [] } : message;
-    if (!one() || st.tab === 'thread') draw();
-  }
-  function askReview() {
-    st.reviewReq = nextSeq();
-    send('map/worktreeReview', { req: st.reviewReq, name: st.sel });
-  }
-  function takeReview(message) {
-    if (message.req !== st.reviewReq || message.name !== st.sel) return;
-    st.review = message;
-    // The plan it wrote: which files it names and where they are on the map, asked once per plan.
-    const text = message.plan?.text, key = text ? st.sel + ':' + text.length + ':' + text.slice(0, 60) : '';
-    if (key && key !== st.planKey) { st.planKey = key; st.planReq = nextSeq(); send('map/worktreePlan', { req: st.planReq, name: st.sel, text }); }
-    draw();
-  }
-  function takePlan(message) {
-    if (message.req !== st.planReq || message.name !== st.sel) return;
-    st.plan = message;
+  // What is shown may be gone: the feature was merged, or the two no longer meet there.
+  function settle() {
+    if (st.sel && !find(st.sel)) st.sel = undefined;
+    if (st.meet && whoIn(st.meet).length < 2) st.meet = undefined;
     draw();
     onChange();
   }
-  // What its plan names and it has not touched yet.
-  const planSteps = () => (st.plan?.name === st.sel && st.plan.status === 'read' ? st.plan.steps : []);
-  function planned() {
-    const changed = new Set(all().find(one => one.name === st.sel)?.files || []), rows = read();
-    // A function the plan names counts as started once that function changed; a file, once the file did.
-    return planSteps().filter(step => (step.symbol && rows ? !rows.some(row => sameStep(row, step)) : !changed.has(step.file)));
-  }
-  const plannedIn = item => (isBox(item) ? planned().filter(step => (item.kind === 'step' ? step.file === item.file && (!step.symbol || sameStep(step, item)) : step.part === item.part && (item.kind === 'job' || step.stage === item.stage))) : []);
   function askChanges(name) {
     const mine = slot(name);
     mine.factsReq = nextSeq();
     send('map/worktreeChanges', { req: mine.factsReq, name });
   }
+  // What the quick model writes, only of what is open: the account of the feature on the card, and what
+  // each changed step does. Each is asked for at most once a minute.
+  const WRITES = {
+    account: { type: 'map/worktreeAccount', wanted: (mine, name) => name === st.sel && mine.account?.writes === 'asked' },
+    words: { type: 'map/worktreeWords', wanted: mine => mine.writes === 'asked' && !!mine.facts?.changes?.length },
+  };
+  function askWords(name) {
+    const mine = slot(name);
+    for (const [kind, { type, wanted }] of Object.entries(WRITES)) {
+      const ask = (mine.asks[kind] ||= { req: 0, at: 0, timer: undefined });
+      clearTimeout(ask.timer);
+      ask.timer = undefined;
+      if (!opened().includes(name) || !wanted(mine, name)) continue;
+      const wait = ask.at + WORDS_MS - Date.now();
+      if (wait > 0) { ask.timer = setTimeout(() => askWords(name), wait); ask.timer.unref?.(); continue; }
+      ask.at = Date.now();
+      ask.req = nextSeq();
+      send(type, { req: ask.req, name });
+    }
+  }
+  // The project's own code is read first, after a start: asked again until this can be, less and less often.
+  const LATER_MS = 2000, LATER_MOST = 7;
   function takeChanges(message) {
     const mine = st.by.get(message.name);
     if (!mine || message.req !== mine.factsReq) return;
+    if (message.status === 'later' && mine.later < LATER_MOST) {
+      setTimeout(() => { if (mine.factsReq === message.req) askChanges(message.name); }, LATER_MS * 2 ** mine.later++).unref?.();
+      return;
+    }
+    mine.later = 0;
     mine.facts = message.status === 'read' ? message : { name: message.name, missing: true };
-    // Each row knows whose change it is, for the map with all of them.
+    // Each row knows whose change it is.
     for (const row of mine.facts.changes || []) row.by = message.name;
-    mine.words = message.words;
     mine.writes = message.writes || 'done';
-    if (mine.writes === 'asked') { mine.wordsReq = nextSeq(); send('map/worktreeWords', { req: mine.wordsReq, name: message.name }); }
-    if (!picked().includes(message.name)) return;
-    draw();
-    onChange();
+    mine.account = message.account;
+    // While a changed step is worded again, what was said of this feature's code a moment ago stays.
+    if (message.words || mine.writes !== 'asked') mine.words = message.words;
+    st.placed.delete(message.name);
+    askWords(message.name);
+    settle();
   }
-  function takeWords(message) {
+  function takeWords(kind, message) {
     const mine = st.by.get(message.name);
-    if (!mine || message.req !== mine.wordsReq) return;
-    mine.writes = message.status === 'written' ? 'done' : message.status === 'untrusted' ? 'untrusted' : 'failed';
-    if (message.words) mine.words = message.words;
-    if (!picked().includes(message.name)) return;
+    if (!mine || message.req !== mine.asks[kind]?.req) return;
+    if (kind === 'account') mine.account = message.account || (mine.account && { ...mine.account, writes: 'failed' });
+    // Many steps are worded a few at a time: more are on their way. None came: what is known stands.
+    else { if (message.status !== 'writing') mine.writes = 'done'; mine.words = message.words || mine.words; }
+    if (!opened().includes(message.name)) return;
     draw();
     onChange();
-    if (message.words && one()) announce('What ' + st.sel + ' changes is written.');
+  }
+  // Any answer about the feature shown will do: one that comes after it was asked for again is still
+  // its conversation, and dropping it would leave the card waiting while the project is busy.
+  const askThread = () => send('map/worktreeThread', { req: nextSeq(), name: st.sel });
+  function takeThread(message) {
+    if (message.name !== st.sel) return;
+    // What was on screen before this answer is not new.
+    if (st.thread?.name === st.sel) st.heard = new Set([...(st.heard || []), ...st.thread.messages.map(one => one.id)]);
+    st.thread = message.error ? { name: st.sel, error: message.error, messages: [] } : message;
+    draw();
   }
 
-  // A list with its first rows; the rest behind "N more".
-  const ROWS = 8;
-  function some(id, rows, draw_, cls = 'bn-wt-list') {
-    const cut = st.more.has(id) ? rows : rows.slice(0, ROWS);
-    return [h('ul', { class: cls }, cut.map(draw_)),
-      rows.length > cut.length ? h('button', { type: 'button', class: 'bn-wt-more', data: { bins: 'worktreeMore', id } }, (rows.length - cut.length) + ' more') : undefined];
+  // --- the line above the map ----------------------------------------------------------------
+  // Whose work it is (an older one with nobody on it: whose session it was), and how it stands.
+  const agentOf = item => item.who?.agent || item.sessions?.[0]?.agent;
+  const standing = item => [NAMES[agentOf(item)] || agentOf(item), item.who && STANDS[item.who.state]].filter(Boolean);
+  // For the search: the part it changes most, then how many others.
+  function placeWords(item) {
+    const parts = partsOf(item).map(partName);
+    return parts.length > 2 ? parts[0] + ' and ' + (parts.length - 1) + ' other parts' : join(parts);
   }
-  const none = text => h('p', { class: 'bn-muted' }, text);
-  const placeLink = (place, label) => h('button', { type: 'button', class: 'bn-wt-place', data: { bins: 'worktreePlace', part: place.part, stage: place.stage }, title: 'Show it on the map' }, label || place.label);
-  const tag = (cls, text, title) => h('span', { class: 'bn-wt-tag ' + cls, title }, text);
-  // A step the map has no words for is called by its name, read as words: send_reply, sendReply → Send reply.
-  const named = row => { const text = String(row.symbol || '').split('.').pop().replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/[_\W]+/g, ' ').trim().toLowerCase(); return text ? text[0].toUpperCase() + text.slice(1) : 'A step with no name'; };
-
+  const row = h('div', { class: 'bn-wt-row' });
+  const othersButton = h('button', { type: 'button', class: 'bn-wt-others', data: { bins: 'worktreeOthers' }, 'aria-expanded': 'false' });
+  othersButton.hidden = true;
+  const others = h('div', { class: 'bn-wt-list' });
+  others.hidden = true;
+  line.append(row, othersButton, others);
+  const rowOf = name => (name ? [...row.children].find(node => node.dataset.name === name) : undefined);
+  // Why each is there, said once before them: at work now, or stopped earlier.
+  const whenOf = item => (item.who.state === 'waiting' || item.who.state === 'working' ? 'now' : 'earlier');
+  const whenWords = (when, list) => (when === 'now' ? 'Now' : list.every(item => whenOf(item) === 'now' || dayOf(item.lastAt) === 'Today') ? 'Earlier today' : 'Earlier');
+  const grouped = list => ['now', 'earlier'].flatMap(when => {
+    const own = list.filter(item => whenOf(item) === when);
+    return own.length ? [h('span', { class: 'bn-wt-when', data: { when } }, whenWords(when, current())), ...own.map(feature)] : [];
+  });
+  const feature = item => {
+    // The gecko says whose it is; a pointer or a screen reader gets the name.
+    return h('button', { type: 'button', class: 'bn-wt-feature' + (item.name === st.sel ? ' on' : ''), data: { bins: 'worktreeOpen', name: item.name, when: whenOf(item) }, 'aria-pressed': String(item.name === st.sel),
+      title: standing(item).join(' · '), 'aria-label': [labelOf(item), ...standing(item)].join(', ') },
+      agentIcon(agentOf(item)), h('b', {}, labelOf(item)), item.who ? ' · ' + STANDS[item.who.state] : undefined);
+  };
+  let drawn = '';
+  function drawLine() {
+    line.hidden = !on();
+    const list = on() ? current() : [];
+    // Drawn again only when a word changes, so a row keeps the keyboard's focus while agents work.
+    const now = JSON.stringify([st.sel, list.map(item => [whenOf(item), labelOf(item), ...standing(item)]), whenWords('earlier', list)]);
+    if (now === drawn) return;
+    drawn = now;
+    const held = heldIn(line)?.dataset;
+    row.replaceChildren(...grouped(list));
+    fit();
+    if (held?.name) (rowOf(held.name)?.hidden ? [...others.children].find(node => node.dataset.name === held.name) || othersButton : rowOf(held.name))?.focus?.({ preventScroll: true });
+  }
+  // One row, always: the features that do not fit wait behind how many they are. The one shown on the
+  // map stays in the row.
+  const GAP = 6;
+  function fit() {
+    const all = [...row.children], nodes = all.filter(node => node.dataset.name), leadOf = node => all.find(one => !one.dataset.name && one.dataset.when === node.dataset.when);
+    for (const node of all) node.hidden = false;
+    othersButton.hidden = true;
+    const wide = new Map(all.map(node => [node, node.scrollWidth + GAP]));
+    const kept = new Set(all);
+    if (row.clientWidth > 0 && [...wide.values()].reduce((sum, one) => sum + one, 0) > row.clientWidth + GAP) {
+      othersButton.hidden = false;
+      othersButton.textContent = (nodes.length - 1) + ' more';
+      let left = row.clientWidth + GAP;
+      kept.clear();
+      // One is there whatever its length: cut short, never gone.
+      const first = rowOf(st.sel) || nodes[0];
+      for (const node of [first, ...nodes.filter(one => one !== first)]) {
+        const lead = leadOf(node);
+        left -= wide.get(node) + (kept.has(lead) ? 0 : wide.get(lead));
+        if (left < 0 && node !== first) break;
+        kept.add(lead).add(node);
+      }
+    }
+    for (const node of all) node.hidden = !kept.has(node);
+    const count = nodes.filter(node => node.hidden).length;
+    othersButton.hidden = !count;
+    othersButton.textContent = count + ' more';
+    if (!count) st.others = false;
+    drawOthers();
+  }
+  function drawOthers() {
+    others.hidden = !st.others;
+    othersButton.setAttribute('aria-expanded', String(st.others));
+    others.replaceChildren(...(st.others ? grouped([...row.children].filter(node => node.hidden && node.dataset.name).map(node => find(node.dataset.name))) : []));
+  }
+  function setOthers(open) {
+    if (st.others === open) return;
+    const held = !open && heldIn(others);
+    st.others = open;
+    drawOthers();
+    if (held) othersButton.focus?.({ preventScroll: true });
+  }
+  line.addEventListener('keydown', event => { if (event.key === 'Escape' && st.others) { event.preventDefault?.(); event.stopPropagation?.(); setOthers(false); } });
+  // A press anywhere else puts the list away.
+  line.ownerDocument?.addEventListener?.('pointerdown', event => { if (st.others && !line.contains(event.target)) setOthers(false); }, true);
   function drawBar() {
     bar.hidden = !st.sel;
-    if (!st.sel) { bar.replaceChildren(); return; }
-    bar.replaceChildren(h('span', { class: 'bn-wt-bar-text' }, (project() || 'The project') + ' · ', h('b', {}, 'as it will be with ' + (one() || 'all ' + all().length))),
-      h('button', { type: 'button', class: 'bn-wt-back', data: { bins: 'worktreeOnly', name: '' }, title: 'Show the project as it is now (Esc)' }, 'Back to now'));
+    bar.replaceChildren(...(st.sel ? [h('span', {}, 'Showing ' + labelOf(find(st.sel))), h('button', { type: 'button', class: 'bn-wt-back', data: { bins: 'worktreeClose' }, title: 'Esc' }, 'The project')] : []));
   }
+
+  // --- the map ---------------------------------------------------------------------------------
+  // The features changing a box, by name: the only mark they leave on it.
+  function names(item) {
+    const list = whoIn(item);
+    if (!list.length) return undefined;
+    const said = list.map(labelOf);
+    if (list.length > 1 && item.kind === 'group') return h('span', { class: 'bn-wt-names' }, join(said));
+    return h('button', { type: 'button', class: 'bn-wt-names', title: isChanging(said),
+      data: list.length > 1 ? { bins: 'worktreeMeet', kind: item.kind, part: item.part, stage: item.stage, file: item.file, symbol: item.symbol } : { bins: 'worktreeOpen', name: list[0].name } }, join(said));
+  }
+  const words = item => { const list = whoIn(item); return list.length ? isChanging(list.map(labelOf)) : ''; };
+  // While one feature is shown, the boxes it does not change step back.
+  const classOf = item => { const one = st.sel && find(st.sel); return one && !changes(one, item) ? 'br-dim bn-wt-rest' : ''; };
+  const meets = item => isBox(item) && whoIn(item).length > 1;
+  // The timeline's lanes: where each left the line, which session ran where.
+  const river = () => (shown().length ? { worktrees: shown().map(({ name, branch, base, main, sessions, stages, forkedAt, lastAt, plan }) => ({ name, branch, base, main, sessions, stages, forkedAt, lastAt, plan })), only: st.sel, merges: st.list.merges || [] } : undefined);
+  function search(q) {
+    const parts = String(q || '').toLowerCase().split(/\s+/).filter(Boolean);
+    if (!parts.length || all().length < 2) return [];
+    return all().filter(item => { const text = [labelOf(item), item.branch, item.asked].filter(Boolean).join(' ').toLowerCase(); return parts.every(part => text.includes(part)); })
+      .map(item => ({ kind: 'worktree', title: labelOf(item), where: [...standing(item), placeWords(item)].filter(Boolean).join(' · '), keys: [...new Set(placesOf(item).flatMap(place => ['job:' + place.part, 'stage:' + place.stage]))], worktree: item.name }));
+  }
+
+  // --- opening and closing -----------------------------------------------------------------------
+  function show(next, said) {
+    // A step opened from the card is over it: what is shown now is not that.
+    leaveStep();
+    const other = st.sel !== next.sel;
+    if (other) { st.thread = undefined; st.heard = undefined; st.long.clear(); st.pinned = true; }
+    st.sel = next.sel;
+    st.meet = next.meet;
+    st.more = false;
+    st.tab = 'how';
+    if (other && st.sel) {
+      askThread();
+      // An older one, found by the search: its changes were not read yet.
+      if (!st.by.get(st.sel)?.facts) askChanges(st.sel);
+    }
+    draw();
+    for (const name of opened()) askWords(name);
+    onChange();
+    announce(said);
+  }
+  const focusCard = () => panel.querySelector?.('#bn-wt-heading')?.focus?.({ preventScroll: true });
+  // here: opened from a box on the map that it changes: the map is in the right place already.
+  function open(name, here = false) {
+    if (!find(name)) return;
+    if (!here) goWhole();
+    setOthers(false);
+    show({ sel: name }, 'Showing ' + labelOf(find(name)));
+    focusCard();
+  }
+  // A part (or a stage or step in it) two features change: what it does in each. True when the card
+  // was not on that part yet, so a first click shows it and the next goes inside.
+  function meet(item, focus = false) {
+    if (!meets(item)) return false;
+    const first = st.meet?.part !== item.part;
+    show({ meet: { kind: item.kind, part: item.part, stage: item.stage, file: item.file, symbol: item.symbol } }, meetWords(whoIn(item), item.part));
+    if (focus) focusCard();
+    return first;
+  }
+  // The keyboard goes back to the row, or the part, it came from.
+  function close() {
+    if (!st.sel && !st.meet) return;
+    const { sel, meet: at } = st, held = heldIn(panel) || heldIn(bar);
+    show({}, 'The project');
+    if (held) (sel ? (rowOf(sel)?.hidden ? othersButton : rowOf(sel)) : [...(line.parentNode?.querySelectorAll?.('[data-bin]') || [])].find(node => node.dataset.bin === 'job:' + at.part))?.focus?.({ preventScroll: true });
+  }
+
+  // --- the card -----------------------------------------------------------------------------------
+  const meetWords = (list, part) => (list.length === 2 ? 'Both are' : join(list.map(labelOf)) + ' are') + ' changing ' + partName(part);
+  const head = (title, sub) => h('div', { class: 'bn-asset-head' },
+    h('div', { class: 'bn-asset-title' }, h('h3', { id: 'bn-wt-heading', tabindex: '-1' }, title), sub?.length ? h('p', { class: 'bn-wt-sub' }, sub) : undefined),
+    h('div', { class: 'bn-actions' }, h('button', { type: 'button', class: 'bn-btn sm bn-close', data: { bins: 'worktreeClose' }, 'aria-label': 'The project', title: 'The project' }, '×')));
+  const more = count => (count > 0 ? h('button', { type: 'button', class: 'bn-wt-link', data: { bins: 'worktreeMore' } }, count + ' more') : undefined);
   function draw() {
-    panel.hidden = !st.sel;
+    drawLine();
     drawBar();
+    panel.hidden = !st.sel && !st.meet;
+    const before = body(), was = before && before.dataset.of === st.sel + '\n' + st.tab ? before.scrollTop : 0;
+    const held = heldIn(panel);
+    panel.classList.toggle('chat', !!st.sel);
+    panel.replaceChildren(...(st.sel ? featureCard(find(st.sel)) : st.meet ? meetCard() : []).filter(Boolean));
     dockBranch();
-    if (!st.sel) { panel.replaceChildren(); return; }
-    if (!one()) { drawAll(); return; }
-    const item = all().find(one => one.name === st.sel), review = st.review;
-    const facts = review && !review.error ? review : undefined;
-    const git = [item?.branch || 'detached', item?.base ? 'left ' + item.base : undefined, item ? plural(item.commits, 'commit') : undefined, item?.uncommitted ? plural(item.uncommitted, 'file') + ' not committed' : undefined];
-    const head = h('div', { class: 'bn-asset-head' },
-      h('div', { class: 'bn-asset-title' }, h('span', { class: 'bn-kicker' }, 'As it will be with'), h('h3', { id: 'bn-wt-heading', tabindex: '-1' }, st.sel),
-        h('p', { class: 'bn-wt-agent' }, agentIcon(agentOf(item)), h('span', {}, agentWords(item))),
-        h('p', { class: 'bn-wt-sub' }, git.filter(Boolean).join(' · '))),
-      h('div', { class: 'bn-actions' }, h('button', { type: 'button', class: 'bn-btn sm bn-close', data: { bins: 'worktreeClose' }, 'aria-label': 'Back to the project as it is now', title: 'Back to now (Esc)' }, '×')));
-    if (review?.error) { panel.replaceChildren(head, h('p', { class: 'bn-muted', role: 'status' }, review.error)); return; }
-    const session = item?.sessions?.[0];
-    const go = h('div', { class: 'bn-wt-go' },
-      session ? h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'sessionOpen', id: session.id, agent: session.agent, title: item.asked || '' }, title: 'What it did, step by step' }, 'Open its session') : undefined);
-    panel.replaceChildren(...[head, go, tabs([['thread', 'Thread'], ['changes', 'Changes']]),
-      ...(st.tab === 'thread' ? [threadPart()] : [planPart(facts?.plan || item?.plan), changesPart(facts), factsPart(facts)])].filter(Boolean));
-    stay();
+    const next = body();
+    if (next) {
+      // Drawn anew while you read: it stays where you were. The chat stays at its newest message unless
+      // you scrolled up.
+      next.dataset.of = st.sel + '\n' + st.tab;
+      next.scrollTop = st.tab === 'chat' && st.pinned ? next.scrollHeight : was;
+      if (st.tab === 'chat') next.addEventListener('scroll', () => { st.pinned = next.scrollHeight - next.scrollTop - next.clientHeight < 48; });
+    }
+    if (held) (held.id ? panel.querySelector('#' + held.id) : [...panel.querySelectorAll('button')].find(node => sameButton(node, held)) || panel.querySelector('#bn-wt-heading'))?.focus?.({ preventScroll: true });
   }
-  // The card's two sides. The thread is what was said and done; the other is what it adds up to.
-  const tabs = list => h('div', { class: 'bn-wt-tabs', role: 'tablist' }, list.map(([id, label]) => h('button', { type: 'button', role: 'tab', class: 'bn-wt-tab' + (st.tab === id ? ' on' : ''), 'aria-selected': String(st.tab === id), data: { bins: 'worktreeTab', tab: id } }, label)));
-  // The thread stays at its newest message unless you scrolled up to read.
-  panel.addEventListener?.('scroll', () => { if (st.tab === 'thread') st.pinned = panel.scrollHeight - panel.scrollTop - panel.clientHeight < 48; });
-  function stay() { if (one() && st.tab === 'thread' && st.pinned && panel.scrollHeight) panel.scrollTop = panel.scrollHeight; }
-  const clock = ms => new Date(ms).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+  // What scrolls in the open tab.
+  const body = () => panel.querySelector?.('.bn-wt-scroll') || undefined;
+  // What the keyboard is on in the card, to find it again when the card is drawn anew.
+  const heldIn = box => { const node = box.ownerDocument?.activeElement; return node && node !== box && box.contains?.(node) ? node : undefined; };
+  const sameButton = (one, other) => ['bins', 'name', 'part', 'id', 'tab', 'file', 'symbol'].every(key => one.dataset[key] === other.dataset[key]);
+  // The card's room changed: a chat at its newest message stays there.
+  function refit() {
+    if (!line.hidden) fit();
+    const open = body();
+    if (open && st.tab === 'chat' && st.pinned) open.scrollTop = open.scrollHeight;
+  }
+  // One feature: who is on it, and two readings of it, one at a time, each with the whole card under its
+  // name: how it changes, and the chat.
+  const TABS = { how: 'How it changes', chat: 'Chat' };
+  const featureCard = item => [head(labelOf(item), [agentIcon(agentOf(item)), standing(item).join(' · ')].filter(Boolean)),
+    h('div', { class: 'bn-wt-tabs', role: 'tablist', 'aria-label': labelOf(item) }, Object.entries(TABS).map(([tab, words]) => h('button', { type: 'button', id: 'bn-wt-tab-' + tab, class: 'bn-wt-tab' + (tab === st.tab ? ' on' : ''), role: 'tab',
+      data: { bins: 'worktreeTab', tab }, 'aria-selected': String(tab === st.tab), tabindex: tab === st.tab ? '0' : '-1', ...(tab === st.tab ? { 'aria-controls': 'bn-wt-body' } : {}) }, words))),
+    h('div', { id: 'bn-wt-body', class: 'bn-wt-body' + (st.tab === 'how' ? ' bn-wt-note bn-wt-scroll' : ''), role: 'tabpanel', 'aria-labelledby': 'bn-wt-tab-' + st.tab, ...(st.tab === 'how' ? { tabindex: '0' } : {}) },
+      st.tab === 'how' ? noteOf(item) : threadPart(item.sessions[0], item))];
+  function openTab(tab, focus) {
+    if (!TABS[tab] || !st.sel) return;
+    // The chat opens at its newest message.
+    if (tab !== st.tab) { st.tab = tab; st.pinned = true; draw(); }
+    if (focus) panel.querySelector('#bn-wt-tab-' + tab)?.focus?.({ preventScroll: true });
+  }
+  // The arrow keys go from one tab to the other, as in any row of tabs.
+  panel.addEventListener('keydown', event => {
+    const on = event.target?.closest?.('.bn-wt-tab')?.dataset.tab, names = Object.keys(TABS);
+    if (!on || event.metaKey || event.ctrlKey || event.altKey) return;
+    const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
+    const next = step ? names[(names.indexOf(on) + step + names.length) % names.length] : { Home: names[0], End: names.at(-1) }[event.key];
+    if (!next) return;
+    event.preventDefault?.();
+    event.stopPropagation?.();
+    openTab(next, true);
+  });
+  // What the page it opens has (agent-view.js): the request, and the changes it made.
+  const sessionLink = (session, item) => h('button', { type: 'button', class: 'bn-wt-link', data: { bins: 'sessionOpen', id: session.id, agent: session.agent, title: item.asked || '' } },
+    (NAMES[session.agent] || session.agent) + '’s session: what it was asked and what it changed');
+  // How the feature changes the system, for someone who does not read code: a sentence or two for the
+  // whole (the account, stages/worktree-account.ts, the most telling first), then each part with the
+  // steps that change what it does. What is on no part of the map is the rest of the account, never a
+  // list of steps: that is the inside of the program. Never a file's name, and never how many.
+  function noteOf(item) {
+    const mine = st.by.get(item.name), all = read(item.name) || [], account = mine?.account;
+    // Types, values and tests are no steps of the program: said only when nothing else changed.
+    const stepsOf = rows => { const steps = rows.filter(row => !row.detail); return steps.length ? steps : rows; };
+    const lines = (account?.lines || []).slice(0, SHORT), whole = lines.slice(0, 2).map(one => one.text);
+    // What stands until the account is written is said as it is; what comes is on its way.
+    const writing = !mine?.facts || (account?.writes === 'asked' && !!account.plain), wording = !writing && mine.writes === 'asked';
+    const first = part => { const at = (account?.lines || []).findIndex(one => one.part === part); return at < 0 ? Infinity : at; };
+    const also = part => whoIn({ kind: 'job', part }).filter(one => one !== item);
+    // Where another feature is changing the same part comes first, then what matters most.
+    const parts = partsOf(item).sort((a, b) => !!also(b).length - !!also(a).length || (first(a) === first(b) ? 0 : first(a) - first(b)));
+    const blocks = parts.map(part => {
+      const own = stepsOf(all.filter(row => row.part === part)), real = own.filter(noticed);
+      // A step of the map is there to open, with or without a sentence; those with one come first.
+      const facts = real.filter(row => row.step || factOf(row)).sort((a, b) => !!factOf(b) - !!factOf(a)).map(row => factRow(row, item));
+      return h('section', { class: 'bn-wt-part' },
+        h('h4', {}, h('button', { type: 'button', class: 'bn-wt-go', data: { bins: 'worktreePlace', part }, title: 'Show ' + partName(part) + ' on the map' }, partName(part))),
+        facts.length ? h('ul', { class: 'bn-wt-facts' }, facts) : h('p', { class: 'bn-wt-quiet' }, own.length && !own.some(behaves) ? SAME : own.length && !real.length ? 'Only how it works inside changes here.' : isChanging([labelOf(item)]) + ' part.'),
+        alsoRow(also(part), item, part));
+    });
+    // What the map has no part for: how the system changes there, in the rest of the account.
+    const rest = lines.slice(2).filter(one => !parts.length || !one.part).map(one => h('li', {}, one.text)), off = rest.length ? h('ul', { class: 'bn-wt-lines' }, rest) : undefined;
+    const same = !!mine?.facts && !writing && !whole.length && !parts.length && !!account && (account.quiet || !account.plain);
+    return [
+      whole.length ? h('div', { class: 'bn-wt-whole' }, whole.map(text => h('p', {}, text))) : undefined,
+      writing ? h('p', { class: 'bn-muted', role: 'status' }, 'Reading how it changes the system…') : undefined,
+      ...blocks,
+      same ? h('p', {}, SAME) : !parts.length && mine?.facts ? h('p', { class: 'bn-wt-quiet' }, 'What it is changing is not on the map yet.') : undefined,
+      parts.length && off ? h('section', { class: 'bn-wt-part' }, h('h4', {}, 'Not on the map yet'), off) : off,
+      !same && !parts.length && mine?.facts && !writing && !whole.length ? h('p', {}, 'How it changes the system is not known yet.') : undefined,
+      wording && parts.length ? h('p', { class: 'bn-muted', role: 'status' }, 'Reading what each step does…') : undefined,
+    ].filter(Boolean);
+  }
+  // One changed step: what it did, and what it does now. A button when the map has it.
+  function factRow(row, item) {
+    const fact = factOf(row), say = (label, words, kind) => h('span', { class: 'bn-wt-say ' + kind }, label ? h('i', {}, label) : undefined, ' ', h('span', {}, words));
+    const said = fact ? [fact.was ? say('Did', fact.was, 'did') : undefined, row.added ? say('New', fact.now, 'new') : say('Now', fact.now, 'now')].filter(Boolean)
+      // Which step it is, in the map's words for it: what it does by now is not known yet.
+      : [say('', isChanging([labelOf(item)]) + ' step' + (row.words ? ': “' + row.words.replace(/\.$/, '') + '”' : '') + '.', 'wait')];
+    return h('li', { class: 'bn-wt-fact' }, row.step
+      ? h('button', { type: 'button', class: 'bn-wt-go', data: { bins: 'worktreeStep', part: row.part, stage: row.stage, file: row.file, symbol: row.symbol, line: row.line }, title: 'Show this step on the map, and how it works' }, said)
+      : h('div', {}, said));
+  }
+  // Who else is changing the part, and git's answer: one quiet line.
+  function alsoRow(others, item, part) {
+    if (!others.length) return undefined;
+    return h('p', { class: 'bn-wt-quiet bn-wt-also' }, h('button', { type: 'button', class: 'bn-wt-link', data: { bins: 'worktreeMeet', kind: 'job', part } }, isChanging(others.map(labelOf)) + ' too.'),
+      mergeWords([item, ...others], item).map(text => ' ' + text));
+  }
+  // Two features in one place: the step both change, as each has it. When they change different steps
+  // there, each one's own.
+  function meetCard() {
+    const list = whoIn(st.meet), mine = new Map(list.map(item => [item.name, rowsIn(item.name, st.meet).sort((a, b) => behaves(b) - behaves(a))]));
+    const steps = new Map();
+    for (const row of [...mine.values()].flat()) steps.set(row.file + '#' + row.symbol, [...(steps.get(row.file + '#' + row.symbol) || []), row]);
+    const shared = [...steps.values()].filter(group => new Set(group.map(row => row.by)).size > 1)
+      .sort((a, b) => b.filter(behaves).length - a.filter(behaves).length);
+    const pair = (items, group) => h('dl', { class: 'bn-wt-each' }, items.flatMap(item => {
+      const row = group?.find(one => one.by === item.name) || mine.get(item.name)[0];
+      return [h('dt', {}, h('button', { type: 'button', class: 'bn-wt-link', data: { bins: 'worktreeOpen', name: item.name } }, labelOf(item))),
+        h('dd', {}, row ? sentence(row) : isChanging([labelOf(item)]))];
+    }));
+    const rest = shared.slice(1);
+    return [head(meetWords(list, st.meet.part)), pair(list, shared[0]),
+      ...(st.more ? rest.map(group => pair(list.filter(item => group.some(row => row.by === item.name)), group)) : [more(rest.length)]),
+      ...mergeWords(list).map(text => h('p', { class: 'bn-wt-merge' }, text))];
+  }
+  // Git's own answer, of `about` and the others when the card is one feature's. None: nothing is said.
+  function mergeWords(list, about) {
+    const known = (st.list.merges || []).filter(pair => pair.worktrees.every(name => list.some(item => item.name === name)));
+    const no = known.filter(pair => !pair.clean && (!about || pair.worktrees.includes(about.name)));
+    if (list.length === 2) return known.length ? [no.length ? 'Git cannot merge these two yet.' : 'These two can be merged.'] : [];
+    if (no.length) return no.map(pair => 'Git cannot merge ' + join(pair.worktrees.map(name => labelOf(find(name)))) + ' yet.');
+    return known.length === list.length * (list.length - 1) / 2 && known.every(pair => pair.clean) ? ['These can all be merged.'] : [];
+  }
+
+  // --- the conversation ------------------------------------------------------------------------------
+  const agentIcon = agent => (agent && agentView.icon ? agentView.icon(agent) : undefined);
+  const clock = ms => new Date(ms).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
   const dayOf = ms => {
     const at = new Date(ms), now = new Date();
     const days = Math.round((new Date(now.getFullYear(), now.getMonth(), now.getDate()) - new Date(at.getFullYear(), at.getMonth(), at.getDate())) / 86400000);
     return days <= 0 ? 'Today' : days === 1 ? 'Yesterday' : at.toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
   };
+  // Only what someone said: what the agent did is under "Everything it did".
   const SAID = new Set(['asked', 'said', 'mail']);
-  const MARK = { ok: 'M5 12.5l4.5 4.5L19 7.5', bad: 'M7 7l10 10M17 7L7 17', none: 'M12 11.5a.5.5 0 1 0 0 1 .5.5 0 0 0 0-1' };
-  // Words someone wrote are a bubble (yours on the right); what happened is a line between them.
-  function messageRow(message) {
-    const fresh = st.heard && !st.heard.has(message.id) ? ' new' : '';
-    const where = st.sel === ALL ? h('span', { class: 'bn-wt-msg-in' }, ' · ' + message.worktree) : undefined;
-    const time = message.at ? h('time', { class: 'bn-wt-msg-time', title: new Date(message.at).toLocaleString() }, clock(message.at)) : undefined;
-    if (SAID.has(message.kind)) {
-      const mine = message.from === 'you';
-      return h('li', { class: 'bn-wt-msg ' + (mine ? 'out' : 'in') + fresh },
-        mine ? undefined : h('span', { class: 'bn-wt-msg-who', 'aria-hidden': 'true' }, agentIcon(message.from)),
-        h('div', { class: 'bn-wt-bubble' },
-          h('div', { class: 'bn-wt-msg-head' }, h('b', {}, message.fromName), message.toName ? h('span', {}, ' to ' + message.toName) : undefined, where, message.note ? tag('', message.note) : undefined, time),
-          h('p', {}, message.text)));
-    }
-    return h('li', { class: 'bn-wt-did' + (message.tone ? ' ' + message.tone : '') + fresh },
-      h('span', { class: 'bn-wt-did-mark', 'aria-hidden': 'true' }, icon(MARK[message.tone] || MARK.none, 12)),
-      h('span', { class: 'bn-wt-did-text' }, h('b', {}, message.fromName), ' ' + message.text.charAt(0).toLowerCase() + message.text.slice(1), message.note ? h('span', { class: 'bn-wt-did-note' }, ' · ' + message.note) : undefined, where),
-      time);
+  // Longer than this and a message is folded, with the rest a press away.
+  const LONG = 700, LONG_LINES = 14;
+  // What was asked is on the right, what the agent said on the left; the name is said when the
+  // speaker changes.
+  function messageRow(message, first) {
+    const fresh = st.heard && !st.heard.has(message.id) ? ' new' : '', asked = message.kind === 'asked';
+    const long = message.text.length > LONG || message.text.split('\n').length > LONG_LINES, open = st.long.has(message.id);
+    const who = message.fromName + (message.kind === 'mail' && message.toName ? ' to ' + message.toName : '');
+    return h('li', { class: 'bn-wt-msg ' + (asked ? 'out' : 'in') + (first ? ' first' : '') + fresh },
+      h('div', { class: 'bn-wt-who' + (first ? '' : ' same') }, asked ? undefined : agentIcon(message.from), who),
+      h('div', { class: 'bn-wt-bubble' },
+        h('div', { class: 'bn-md bn-wt-text' + (long && !open ? ' cut' : '') }, markdownNodes(message.text, h)),
+        h('div', { class: 'bn-wt-end' },
+          long ? h('button', { type: 'button', class: 'bn-wt-link', data: { bins: 'worktreeLong', id: message.id }, 'aria-expanded': String(open) }, open ? 'Show less' : 'Read more') : undefined,
+          message.at ? h('time', { title: new Date(message.at).toLocaleString() }, clock(message.at)) : undefined)));
   }
-  function threadPart() {
+  function threadPart(session, item) {
     const thread = st.thread?.name === st.sel ? st.thread : undefined;
-    if (!thread) return h('p', { class: 'bn-muted', role: 'status' }, 'Reading what was said and done…');
-    if (thread.error) return h('p', { class: 'bn-muted', role: 'status' }, thread.error);
+    const plain = text => [h('p', { class: 'bn-wt-thread-none bn-muted', role: 'status' }, text), session && h('div', { class: 'bn-wt-foot' }, sessionLink(session, item))];
+    if (!thread || thread.error) return plain(thread?.error || 'Reading the chat…');
+    const said = thread.messages.filter(message => SAID.has(message.kind));
+    if (!said.length && !thread.live?.length) return plain('Nothing has been said here yet.');
     const rows = thread.earlier ? [h('li', { class: 'bn-wt-day' }, plural(thread.earlier, 'earlier message') + ' not shown')] : [];
-    let day = '';
-    for (const message of thread.messages) {
+    let day = '', before;
+    for (const message of said) {
       const label = message.at ? dayOf(message.at) : '';
-      if (label && label !== day) { day = label; rows.push(h('li', { class: 'bn-wt-day' }, label)); }
-      rows.push(messageRow(message));
+      if (label && label !== day) { day = label; before = undefined; rows.push(h('li', { class: 'bn-wt-day' }, label)); }
+      const speaker = [message.kind === 'asked', message.fromName, message.kind === 'mail' && message.toName].join('\n');
+      rows.push(messageRow(message, speaker !== before));
+      before = speaker;
     }
-    // At it right now: the last line of the thread, as someone typing is in a messenger.
+    // At it right now: the last line, as someone typing is in a messenger.
     for (const live of thread.live || [])
-      rows.push(h('li', { class: 'bn-wt-msg in live' }, h('span', { class: 'bn-wt-msg-who', 'aria-hidden': 'true' }, agentIcon(live.agent)),
-        h('div', { class: 'bn-wt-bubble' }, live.state === 'working' ? h('span', { class: 'bn-wt-typing', 'aria-hidden': 'true' }, h('i'), h('i'), h('i')) : undefined,
-          h('span', { class: 'bn-wt-live-words' }, (NAMES[live.agent] || live.agent) + (live.state === 'waiting' ? ' is waiting for an answer' : ' is working') + (st.sel === ALL ? ' in ' + live.worktree : '')))));
-    if (!rows.length) return none(st.sel === ALL ? 'Nothing on record yet: no agent session or message in these worktrees.' : 'Nothing on record yet: no agent session or message for this worktree.');
-    return h('ol', { class: 'bn-wt-thread', role: 'log', 'aria-label': 'What was said and done, oldest first' }, rows);
-  }
-  // The Changes side, kept to three things: how far its plan is, what will behave differently, and
-  // the few facts worth a line.
-  function planPart(plan) {
-    const steps = plan?.steps || [];
-    if (!steps.length) return undefined;
-    const total = steps.length + (plan.more || 0), done = steps.filter(step => step.status === 'done').length, now = steps.find(step => step.status === 'now');
-    return h('section', { class: 'bn-wt-sec' }, h('h4', {}, 'Plan', h('span', { class: 'bn-wt-count' }, done + ' of ' + total)),
-      h('div', { class: 'bn-wt-progress', role: 'img', 'aria-label': done + ' of ' + total + ' steps done' }, steps.map(step => h('i', { class: step.status }))),
-      now ? h('p', { class: 'bn-wt-plan-now' }, now.text) : undefined);
-  }
-  // One change: where, what the step did, what it does with this work. Before the words are there,
-  // the map's own words for the step.
-  function changeRow(row) {
-    const said = wordsOf(row);
-    return h('li', { class: 'bn-wt-change' },
-      row.part ? placeLink({ part: row.part, stage: row.stage }, row.stageName + (row.added ? ' · new' : '')) : h('span', { class: 'bn-wt-where' }, row.added ? 'New' : 'Not on the map'),
-      said?.was ? h('p', { class: 'bn-wt-was' }, said.was) : undefined,
-      h('p', { class: 'bn-wt-now' }, said?.now || row.words || named(row)));
-  }
-  function changesPart(facts) {
-    const rows = read(), writes = cur()?.writes;
-    const head = (note, title) => h('h4', {}, 'Changes', note ? h('span', { class: 'bn-wt-count' + (writes === 'asked' ? ' bn-wt-writing' : ''), title }, note) : undefined);
-    if (!rows) {
-      // The map could not read it (no map of this project yet): the changed functions, as core lists them.
-      if (!cur()?.facts?.missing || !facts) return h('section', { class: 'bn-wt-sec' }, head(), h('p', { class: 'bn-muted', role: 'status' }, 'Reading what it changes…'));
-      return h('section', { class: 'bn-wt-sec' }, head(facts.changed.length ? String(facts.changed.length) : ''), facts.changed.length ? some('changed', facts.changed, one => h('li', { class: 'bn-wt-change' },
-        one.place ? placeLink(one.place) : h('span', { class: 'bn-wt-where' }, one.file), h('p', { class: 'bn-wt-now' }, one.what || one.name)), 'bn-wt-changes') : none('Nothing changed against its base.'));
-    }
-    const real = rows.filter(behaves), worded = real.some(row => wordsOf(row)?.now);
-    return h('section', { class: 'bn-wt-sec' },
-      head(writes === 'asked' ? 'putting it in plain words…' : worded ? 'worded by AI' : real.length ? String(real.length) : '', worded ? 'Each change is put in words by your AI CLI’s quick model, from the code' : undefined),
-      real.length ? some('changed', real, changeRow, 'bn-wt-changes') : none('Nothing behaves differently.'));
-  }
-  // Only what is worth a line: its last test run, and where its work no longer merges.
-  function factsPart(facts) {
-    if (!facts) return undefined;
-    const session = facts.sessions[0], tests = session?.tests, mine = all().find(item => item.name === st.sel);
-    const no = (st.list.merges || []).filter(pair => !pair.clean && pair.worktrees.includes(st.sel)).map(pair => pair.worktrees.find(name => name !== st.sel));
-    const lines = [
-      tests ? h('li', { class: tests.exit ? 'bad' : '', title: tests.cmd }, tests.exit ? 'Tests failed' + (tests.editedAfter ? ', and it edited after that' : '') : 'Tests passed' + (tests.editedAfter ? ', before its last edit' : ''))
-        : session?.untested ? h('li', {}, 'No tests run') : undefined,
-      no.length ? h('li', { class: 'hit' }, 'Won’t merge with ', ...no.flatMap((name, index) => [index ? ', ' : '', h('button', { type: 'button', class: 'bn-wt-place', data: { bins: 'worktreeOpen', name }, title: 'Show the map as it will be with ' + name }, name)])) : undefined,
-      mine?.lands && !mine.lands.clean ? h('li', { class: 'hit' }, 'No longer merges into ' + mine.lands.base) : undefined,
-    ].filter(Boolean);
-    return lines.length ? h('ul', { class: 'bn-wt-notes' }, lines) : undefined;
+      rows.push(h('li', { class: 'bn-wt-live' }, live.state === 'working' ? h('span', { class: 'bn-wt-typing', 'aria-hidden': 'true' }, h('i'), h('i'), h('i')) : undefined,
+        (NAMES[live.agent] || live.agent) + ' is ' + STANDS[live.state]));
+    // After the last message, not under them: a line there would take the messages' room for good.
+    if (session) rows.push(h('li', { class: 'bn-wt-foot' }, sessionLink(session, item)));
+    return [h('ol', { id: 'bn-wt-log', class: 'bn-wt-thread bn-wt-scroll', role: 'log', tabindex: '0', 'aria-label': 'Chat, oldest first' }, rows)];
   }
 
-  // Whether its work still goes into the branch it left, as git says.
-  const landWords = lands => (!lands ? '' : !lands.clean ? 'No longer merges into ' + lands.base + ': git cannot combine ' + lands.files.join(', ') + '.'
-    : lands.behind ? lands.base + ' has moved on by ' + plural(lands.behind, 'commit') + '. Its work still merges.' : 'Merges into ' + lands.base + '.');
-  // All of them together: who is at work, whether their work fits together, and the steps two change.
-  function drawAll() {
-    const list = all(), pairs = st.list.merges, overs = st.list.overlaps || [];
-    const head = h('div', { class: 'bn-asset-head' },
-      h('div', { class: 'bn-asset-title' }, h('span', { class: 'bn-kicker' }, 'As it will be with'), h('h3', { id: 'bn-wt-heading', tabindex: '-1' }, 'All ' + list.length + ' worktrees'),
-        h('p', { class: 'bn-wt-sub' }, 'Nothing is merged yet.')),
-      h('div', { class: 'bn-actions' }, h('button', { type: 'button', class: 'bn-btn sm bn-close', data: { bins: 'worktreeClose' }, 'aria-label': 'Back to the project as it is now', title: 'Back to now (Esc)' }, '×')));
-    // Who is at work: one row each, with how far its own plan is; a click shows the map with its work.
-    const roster = h('ul', { class: 'bn-wt-list bn-wt-roster', 'aria-label': 'Who is at work' }, list.map(item => {
-      const steps = item.plan?.steps || [], behind = item.lands && (item.lands.behind || !item.lands.clean) ? landWords(item.lands) : '';
-      return h('li', {}, h('button', { type: 'button', class: 'bn-wt-row', data: { bins: 'worktreeOpen', name: item.name }, title: 'Show the map as it will be with ' + item.name },
-        h('span', { class: 'bn-wt-row-mark', 'aria-hidden': 'true' }, agentIcon(agentOf(item))),
-        h('span', { class: 'bn-wt-row-text' }, h('span', { class: 'bn-wt-row-name' }, item.name), h('span', { class: 'bn-wt-row-sub' }, agentWords(item)),
-          behind ? h('span', { class: 'bn-wt-row-sub' + (item.lands.clean ? '' : ' hit') }, behind) : undefined),
-        steps.length ? h('span', { class: 'bn-wt-row-over plain' }, steps.filter(step => step.status === 'done').length + ' of ' + (steps.length + (item.plan.more || 0)) + ' done') : undefined));
-    }));
-    // Where two of them collide. A step both change: what it does today, and what each makes it do.
-    const rows = list.flatMap(item => read(item.name) || []).filter(behaves), steps = new Map();
-    for (const row of rows) steps.set(row.file + '#' + row.symbol, [...(steps.get(row.file + '#' + row.symbol) || []), row]);
-    const shared = [...steps.values()].filter(group => new Set(group.map(row => row.by)).size > 1);
-    const blocked = (names, file) => (pairs || []).find(pair => !pair.clean && pair.worktrees.every(name => names.includes(name)) && (!file || pair.files.includes(file)));
-    const side = (name, words_) => h('button', { type: 'button', class: 'bn-wt-side', data: { bins: 'worktreeOpen', name }, title: 'Show the map as it will be with ' + name },
-      h('span', { class: 'bn-wt-side-who' }, agentIcon(agentOf(list.find(item => item.name === name))), h('b', {}, name)), words_ ? h('span', { class: 'bn-wt-side-now' }, words_) : undefined);
-    const verdict = (pair, names) => (pair ? h('p', { class: 'bn-wt-clash-git hit' }, 'Git can’t combine ' + (names.length > 2 ? pair.worktrees.join(' and ') : 'the two') + ' as they are.')
-      : pairs ? h('p', { class: 'bn-wt-clash-git' }, 'Git can merge these changes.') : undefined);
-    const covered = new Set();
-    const clashes = shared.map(group => {
-      const first = group[0], names = [...new Set(group.map(row => row.by))], pair = blocked(names, first.file);
-      const was = group.map(row => wordsOf(row)?.was).find(Boolean) || first.words;
-      if (pair) covered.add(pair);
-      return h('section', { class: 'bn-wt-clash' },
-        h('h4', {}, names.length + ' agents change the same step', first.part ? placeLink({ part: first.part, stage: first.stage }, first.partName + ' › ' + first.stageName) : undefined),
-        was ? h('p', { class: 'bn-wt-clash-was' }, h('span', { class: 'bn-wt-clash-k' }, 'Today'), was) : undefined,
-        h('div', { class: 'bn-wt-sides' }, names.map(name => { const row = group.find(one => one.by === name); return side(name, wordsOf(row)?.now || row.words || named(row)); })),
-        verdict(pair, names));
-    });
-    // Two whose changes git can't combine, where no one step is known to be theirs both.
-    for (const pair of (pairs || []).filter(one => !one.clean && !covered.has(one))) {
-      const at = overs.find(over => over.file === pair.files[0])?.stages[0];
-      clashes.push(h('section', { class: 'bn-wt-clash' },
-        h('h4', {}, '2 agents change the same file', at ? placeLink(at, 'Show where') : undefined),
-        h('p', { class: 'bn-wt-clash-was' }, pair.files.join(', ')),
-        h('div', { class: 'bn-wt-sides' }, pair.worktrees.map(name => side(name))), verdict(pair, pair.worktrees)));
-    }
-    const waiting = overs.length > 0 && list.some(item => !st.by.get(item.name)?.facts);
-    const quiet = clashes.length ? undefined
-      : waiting ? h('p', { class: 'bn-muted', role: 'status' }, 'Reading what each changes…')
-      : !overs.length ? h('p', { class: 'bn-muted' }, 'Their work doesn’t collide: no two change the same file.')
-      : pairs ? h('p', { class: 'bn-muted' }, 'They change ' + plural(overs.length, 'file') + ' in common, in different places. Git can merge all of it.')
-      : h('p', { class: 'bn-muted' }, 'They change ' + plural(overs.length, 'file') + ' in common. Git could not say whether that merges (it takes git 2.38 or newer).');
-    panel.replaceChildren(...[head, roster, ...clashes, quiet, h('h4', { class: 'bn-wt-thread-cap' }, 'What was said and done'), threadPart()].filter(Boolean));
-  }
-
-  // The map's clicks: true when one was this part's.
+  // The map's clicks.
   function act(what, target) {
-    const { name } = target.dataset;
-    if (what === 'worktreeMenu') { toggleMenu(); return true; }
-    if (what === 'worktreeOnly') { toggleMenu(false); if (name) open(name); else close(); return true; }
-    // The same one again: back to now.
-    if (what === 'worktreeOpen' && name) { if (name === st.sel && target.classList?.contains?.('bn-tl-wtlabel')) close(); else open(name); return true; }
-    if (what === 'worktreeClose') { close(); return true; }
-    if (what === 'worktreeTab') { st.tab = target.dataset.tab === 'changes' ? 'changes' : 'thread'; st.pinned = true; if (st.tab === 'thread') askThread(); draw(); return true; }
-    if (what === 'worktreeMore') { st.more.add(target.dataset.id); draw(); return true; }
-    if (what === 'worktreePlace') { void goPath(['job:' + target.dataset.part, 'stage:' + target.dataset.stage]); return true; }
-    return false;
+    const { name, kind, part, stage, file, symbol } = target.dataset;
+    const onMap = !!target.closest?.('.bn-wt-names');
+    // The same feature again: back to the project.
+    if (what === 'worktreeOpen') { if (name === st.sel) close(); else open(name, onMap); }
+    else if (what === 'worktreeMeet') { if (!onMap) goWhole(); meet({ kind, part, stage, file, symbol }, true); }
+    // The project, all of it; the card's × only puts the card away.
+    else if (what === 'worktreeClose') { if (target.closest?.('.bn-wt-bar')) goWhole(); close(); }
+    else if (what === 'worktreeOthers') setOthers(!st.others);
+    else if (what === 'worktreeTab') openTab(target.dataset.tab);
+    else if (what === 'worktreeMore') { st.more = !st.more; draw(); }
+    else if (what === 'worktreeLong') { const { id } = target.dataset; if (!st.long.delete(id)) st.long.add(id); st.pinned = false; draw(); }
+    else if (what === 'worktreePlace') void goPath(['job:' + part]);
+    else if (what === 'worktreeStep') void goStep({ part, stage, file, symbol, line: Number(target.dataset.line) || undefined },
+      // The way back from it: the card, at the step it was opened from.
+      { label: labelOf(find(st.sel)), focus: () => ([...panel.querySelectorAll('button')].find(node => sameButton(node, target)) || panel.querySelector('#bn-wt-heading'))?.focus?.({ preventScroll: true }) });
   }
   function receive(kind, message) {
     if (kind === 'worktrees') take(message);
-    else if (kind === 'worktreeReview') takeReview(message);
     else if (kind === 'worktreeChanges') takeChanges(message);
-    else if (kind === 'worktreeWords') takeWords(message);
-    else if (kind === 'worktreePlan') takePlan(message);
+    else if (kind === 'worktreeWords') takeWords('words', message);
+    else if (kind === 'worktreeAccount') takeWords('account', message);
     else if (kind === 'worktreeThread') takeThread(message);
     else return false;
     return true;
   }
-  return { panel, menu, pill, bar, act, ask, badges, classOf, close, footer, gist, isOpen: () => !!st.sel, legend, menuOpen: () => !menu.hidden, on, open, receive, refresh, river, search, toggleMenu, words };
+  return { panel, bar, act, classOf, close, isOpen: () => !!(st.sel || st.meet), meet, meets, names, on, open, receive, refit, refresh, river, says, search, words };
 }
 
 const BINS_WORKTREES_STYLE = `
-.st-bins .bn-wt-pill { white-space: nowrap; border-color: var(--bn-hair); }
-.st-bins .bn-wt-pill[hidden], .st-bins .bn-wt-menu[hidden], .st-bins .bn-wt-bar[hidden] { display: none; }
-.st-bins .bn-wt-pill[aria-expanded="true"] { border-color: var(--bn-link); }
-.st-bins .bn-wt-pill-over { color: var(--av-amber); }
-.st-bins .bn-wt-pill-only { color: var(--bn-link); }
-.st-bins .bn-wt-menu { position: absolute; right: 12px; top: 6px; z-index: 50; box-sizing: border-box; width: min(400px, calc(100% - 24px)); max-height: calc(100% - var(--tl-river, 0px) - 12px); overflow: auto; padding: 6px; display: grid; gap: 2px; border: 1px solid var(--bn-border); border-radius: var(--bn-r); background: var(--bn-surface); box-shadow: 0 12px 32px rgba(0, 0, 0, .28); }
-.st-bins .bn-wt-row { all: unset; box-sizing: border-box; cursor: pointer; display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; align-items: center; gap: 10px; min-height: 40px; padding: 6px 10px; border-radius: 6px; font-size: 12.5px; }
-.st-bins .bn-wt-row:hover { background: color-mix(in oklch, var(--bn-ink) 7%, transparent); }
-.st-bins .bn-wt-row.on { background: var(--bn-here-bg); }
-.st-bins :is(.bn-wt-row, .bn-wt-place, .bn-wt-more):focus-visible { outline: 2px solid var(--bn-focus); outline-offset: 1px; border-radius: 4px; }
-.st-bins .bn-wt-row-mark { display: grid; place-items: center; }
-.st-bins .bn-wt-row-mark .bn-av-icon, .st-bins .bn-wt-agent .bn-av-icon { width: 18px; height: 18px; }
-.st-bins .bn-wt-row-text { display: grid; gap: 1px; min-width: 0; }
-.st-bins .bn-wt-row-name { font-weight: 600; color: var(--bn-ink); overflow-wrap: anywhere; }
-.st-bins .bn-wt-row-sub { font-size: 11.5px; color: var(--bn-muted); overflow-wrap: anywhere; }
-.st-bins .bn-wt-row-over { font-size: 11.5px; color: var(--av-amber); white-space: nowrap; }
-.st-bins .bn-wt-menu-cap, .st-bins .bn-wt-quiet { margin: 6px 10px 2px; font-size: 11.5px; color: var(--bn-muted); }
-.st-bins .bn-wt-quiet { margin-bottom: 6px; }
-.st-bins .bn-badge.bn-wt-badge { box-sizing: border-box; max-width: 190px; overflow: hidden; text-overflow: ellipsis; font: 600 10.5px/1.1 inherit; font-size: 10.5px; border-radius: 999px; padding: 3px 8px; color: var(--bn-link); border-color: color-mix(in srgb, var(--bn-link) 55%, transparent); background: color-mix(in srgb, var(--bn-link) 10%, transparent); }
-.st-bins button.bn-badge.bn-wt-badge { cursor: pointer; }
-.st-bins .bn-badge.bn-wt-badge.now { color: var(--br-changed-c, var(--bn-link)); border-color: color-mix(in srgb, var(--br-changed-c, var(--bn-link)) 55%, transparent); background: transparent; }
-.st-bins .bn-badge.bn-wt-badge.over { color: var(--av-amber); border-color: color-mix(in srgb, var(--av-amber) 60%, transparent); background: color-mix(in srgb, var(--av-amber) 12%, transparent); }
-.st-bins .bn-badge.bn-wt-badge:focus-visible { outline: 2px solid var(--bn-focus); outline-offset: 1px; }
-.st-bins .bn-bin.bn-wt-overlap { border-color: var(--av-amber); box-shadow: 0 0 0 1px color-mix(in srgb, var(--av-amber) 40%, transparent); }
-/* A step's box shows only its name; with a worktree picked it also says what the step will do. */
-.st-bins .bn-bin .bn-gist.bn-wt-will, .st-bins .bn-bin.step:not(.bn-container) > .bn-gist.bn-wt-will { display: -webkit-box; color: var(--bn-ink); }
-.st-bins .bn-canvas-key i.wt { width: 9px; height: 7px; border-radius: 4px; border: 1px solid var(--bn-link); background: color-mix(in srgb, var(--bn-link) 20%, transparent); }
-.st-bins .bn-canvas-key i.over { width: 9px; height: 7px; border-radius: 2px; border: 1px solid var(--av-amber); }
-/* Where the map's caption is while one is picked: the same small line, so it covers no box. */
-.st-bins .bn-wt-bar { position: absolute; left: 16px; top: 6px; z-index: 4; box-sizing: border-box; max-width: calc(100% - var(--br-panel) - 32px); min-height: 24px; display: flex; align-items: center; gap: 12px; padding: 0 6px; border-radius: 6px; background: var(--bn-page); }
-.st-bins .bn-wt-bar-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 10.5px/1 var(--bn-mono); letter-spacing: .14em; text-transform: uppercase; color: var(--bn-muted); }
-.st-bins .bn-wt-bar-text b { font-weight: 600; color: var(--av-cyan); }
-.st-bins .bn-wt-back { all: unset; flex: none; cursor: pointer; min-height: 24px; display: inline-flex; align-items: center; font-size: 11.5px; color: var(--bn-link); white-space: nowrap; }
-.st-bins .bn-wt-back:hover { text-decoration: underline; }
-.st-bins .bn-wt-back:focus-visible { outline: 2px solid var(--bn-focus); outline-offset: 2px; border-radius: 4px; }
+/* The line of features above the map: plain words in one row, and how many more there are. */
+.st-bins .bn-wt-line { position: relative; z-index: 31; flex: none; display: flex; align-items: center; gap: 6px; padding: 4px 8px; border-bottom: 1px solid var(--bn-hair); background: var(--bn-chrome); font-size: 12.5px; }
+.st-bins :is(.bn-wt-line, .bn-wt-bar)[hidden], .st-bins .bn-wt-panel[hidden] { display: none; }
+.st-bins .bn-wt-row { flex: 1 1 0; min-width: 0; display: flex; gap: 6px; }
+.st-bins :is(.bn-wt-feature, .bn-wt-others) { all: unset; box-sizing: border-box; cursor: pointer; padding: 4px 8px; border-radius: 6px; color: var(--bn-muted); }
+.st-bins .bn-wt-row .bn-wt-feature { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st-bins .bn-wt-when { flex: none; align-self: center; padding-left: 8px; font-size: 11.5px; color: var(--bn-faint, var(--bn-muted)); white-space: nowrap; }
+.st-bins .bn-wt-row .bn-wt-feature + .bn-wt-when { margin-left: 8px; padding-left: 16px; border-left: 1px solid var(--bn-hair); }
+.st-bins .bn-wt-list .bn-wt-when { justify-self: start; align-self: auto; padding: 4px 8px 0; }
+.st-bins .bn-wt-others { flex: none; white-space: nowrap; }
+.st-bins :is(.bn-wt-feature, .bn-wt-when, .bn-wt-others, .bn-wt-list)[hidden] { display: none; }
+.st-bins .bn-wt-list { position: absolute; top: calc(100% + 2px); right: 8px; box-sizing: border-box; max-width: calc(100% - 16px); max-height: 50vh; overflow: auto; display: grid; gap: 2px; padding: 4px; border: 1px solid var(--bn-border); border-radius: 8px; background: var(--bn-surface); box-shadow: 0 8px 24px rgba(0, 0, 0, .18); }
+.st-bins .bn-wt-list .bn-wt-feature { overflow-wrap: anywhere; }
+.st-bins .bn-wt-feature b { font-weight: 600; color: var(--bn-ink); }
+/* The agent's gecko, the size it has in the chat. */
+.st-bins :is(.bn-wt-who, .bn-wt-feature, .bn-wt-sub) .bn-av-icon { width: 14px; height: 14px; }
+.st-bins .bn-wt-feature .bn-av-icon { margin-right: 6px; vertical-align: -2px; }
+.st-bins button:is(.bn-wt-feature, .bn-wt-others):hover:not(:disabled) { background: color-mix(in oklch, var(--bn-ink) 7%, transparent); }
+.st-bins .bn-wt-feature.on { background: color-mix(in oklch, var(--bn-ink) 11%, transparent); color: var(--bn-ink); }
+.st-bins :is(.bn-wt-feature, .bn-wt-others, .bn-wt-names, .bn-wt-back, .bn-wt-link, .bn-wt-go):focus-visible { outline: 2px solid var(--bn-focus); outline-offset: 1px; border-radius: 4px; }
+.st-bins :is(.bn-wt-feature, .bn-wt-go):focus-visible { outline-offset: -2px; }
+/* A box says who is changing it, under its title: words, no pill and no border. */
+.st-bins .bn-wt-names { all: unset; box-sizing: border-box; flex: none; max-width: 100%; font-size: 12px; line-height: 1.4; font-weight: 600; color: var(--bn-ink); overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.st-bins button.bn-wt-names { cursor: pointer; }
+.st-bins button:is(.bn-wt-names, .bn-wt-back, .bn-wt-link):hover:not(:disabled) { background: none; text-decoration: underline; }
+/* A short box keeps its name and who is on it, and leaves its sentence out. */
+.st-bins .bn-bin.compact:not(.two-gist):has(.bn-wt-names) .bn-gist { display: none; }
+.st-bins .bn-head > .bn-wt-names { flex: 0 1 auto; -webkit-line-clamp: 1; }
+/* Where the map's caption is while one feature is shown: the same small line, so it covers no box. */
+.st-bins .bn-wt-bar { position: absolute; left: 16px; top: 5px; z-index: 4; box-sizing: border-box; max-width: calc(100% - var(--tl-card, var(--br-panel)) - 32px); min-height: 24px; display: flex; align-items: center; gap: 12px; padding: 0 6px; border-radius: 6px; background: var(--bn-page); font-size: 12px; color: var(--bn-ink); }
+.st-bins .bn-wt-bar > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st-bins .bn-wt-back { all: unset; flex: none; cursor: pointer; color: var(--bn-link); white-space: nowrap; }
 .st-bins:has(.bn-wt-bar:not([hidden])) .bn-tl-cap { visibility: hidden; }
-/* The card: flat sections under hairlines, no boxes inside boxes. */
-.st-bins .bn-wt-panel { z-index: 29; display: flex; flex-direction: column; gap: 0; }
-.st-bins .bn-wt-panel[hidden] { display: none; }
+/* What it does not change steps back; hover or the keyboard brings a box up again. */
+.st-bins .bn-bin.bn-wt-rest:not(:hover, :focus-visible) > * { opacity: .6; }
+/* The card: a title, then plain sentences under hairlines. */
+.st-bins .bn-wt-panel { z-index: 29; display: flex; flex-direction: column; align-items: stretch; gap: 10px; }
+.st-bins .bn-wt-panel .bn-asset-head { margin: 0; }
+.st-bins .bn-wt-panel .bn-asset-head + * { padding-top: 0; border-top: 0; }
 .st-bins .bn-wt-panel h3 { margin: 0; outline: none; overflow-wrap: anywhere; }
-.st-bins .bn-wt-panel p { margin: 0; overflow-wrap: anywhere; }
-.st-bins .bn-wt-agent { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 12.5px; color: var(--bn-ink); }
-.st-bins .bn-wt-sub { margin-top: 2px; font-size: 11.5px; color: var(--bn-muted); }
-.st-bins .bn-wt-sec { display: grid; gap: 8px; padding: 12px 0; border-top: 1px solid var(--bn-hair); }
-.st-bins .bn-wt-sec h4 { margin: 0; font-size: 11.5px; font-weight: 600; color: var(--bn-muted); }
-.st-bins .bn-wt-go { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 0 0 10px; font-size: 11.5px; }
-/* The card's two sides, and the thread: bubbles for words, lines for what happened. */
-.st-bins .bn-wt-tabs { display: flex; gap: 2px; padding: 2px; margin: 0 0 10px; border: 1px solid var(--bn-hair); border-radius: 8px; background: var(--bn-page); position: sticky; top: -12px; z-index: 2; }
-.st-bins .bn-wt-tab { all: unset; box-sizing: border-box; flex: 1; min-height: 26px; display: grid; place-items: center; cursor: pointer; border-radius: 6px; font-size: 12px; font-weight: 600; color: var(--bn-muted); }
-.st-bins .bn-wt-tab:hover { color: var(--bn-ink); }
-.st-bins .bn-wt-tab.on { background: var(--bn-surface); color: var(--bn-ink); box-shadow: 0 0 0 1px var(--bn-border); }
-.st-bins .bn-wt-tab:focus-visible { outline: 2px solid var(--bn-focus); outline-offset: 1px; }
-.st-bins .bn-wt-thread { list-style: none; margin: 0; padding: 0 0 4px; display: flex; flex-direction: column; gap: 8px; font-size: 12.5px; }
-.st-bins .bn-wt-day { align-self: center; padding: 2px 0; font-size: 11px; color: var(--bn-muted); }
-.st-bins .bn-wt-msg { display: flex; align-items: flex-end; gap: 6px; max-width: 94%; }
-.st-bins .bn-wt-msg.out { align-self: flex-end; }
-.st-bins .bn-wt-msg-who { flex: none; width: 20px; display: grid; place-items: center; padding-bottom: 4px; }
-.st-bins .bn-wt-msg-who .bn-av-icon { width: 18px; height: 18px; }
-.st-bins .bn-wt-bubble { min-width: 0; padding: 7px 10px 8px; border-radius: 12px 12px 12px 4px; background: var(--bn-page); border: 1px solid var(--bn-hair); }
-.st-bins .bn-wt-msg.out .bn-wt-bubble { border-radius: 12px 12px 4px 12px; background: color-mix(in srgb, var(--bn-link) 14%, var(--bn-surface)); border-color: color-mix(in srgb, var(--bn-link) 30%, var(--bn-hair)); }
-.st-bins .bn-wt-msg-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 6px; font-size: 11.5px; color: var(--bn-muted); }
-.st-bins .bn-wt-msg-head b { font-weight: 600; color: var(--bn-ink); }
-.st-bins .bn-wt-msg-time { margin-left: auto; padding-left: 8px; font-size: 10.5px; color: var(--bn-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.st-bins .bn-wt-bubble p { margin: 2px 0 0; line-height: 1.45; color: var(--bn-ink); overflow-wrap: anywhere; }
-.st-bins .bn-wt-did { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; gap: 6px; align-items: baseline; padding: 0 2px; font-size: 12px; color: var(--bn-muted); }
-.st-bins .bn-wt-did b { font-weight: 600; color: var(--bn-ink); }
-.st-bins .bn-wt-did-mark { display: grid; place-items: center; align-self: center; }
-.st-bins .bn-wt-did.ok .bn-wt-did-mark { color: var(--bn-add); }
-.st-bins .bn-wt-did.bad .bn-wt-did-mark, .st-bins .bn-wt-did.bad .bn-wt-did-text { color: var(--bn-danger); }
-.st-bins .bn-wt-did.bad b { color: var(--bn-danger); }
-.st-bins .bn-wt-did-text { overflow-wrap: anywhere; }
-.st-bins .bn-wt-did-note { font-family: var(--bn-mono); font-size: 11px; }
-.st-bins .bn-wt-msg.live .bn-wt-bubble { display: flex; align-items: center; gap: 8px; color: var(--bn-muted); }
+.st-bins .bn-wt-panel :is(h4, p, dl, dd) { margin: 0; overflow-wrap: anywhere; }
+.st-bins .bn-wt-sub { display: flex; align-items: center; gap: 5px; margin-top: 2px; font-size: 12.5px; color: var(--bn-muted); }
+.st-bins .bn-wt-each dt { font-size: 12px; font-weight: 600; color: var(--bn-muted); }
+.st-bins .bn-wt-link { all: unset; cursor: pointer; justify-self: start; align-self: flex-start; font-size: 12px; color: var(--bn-muted); }
+.st-bins .bn-wt-link:hover { color: var(--bn-ink); }
+.st-bins .bn-wt-each { display: grid; gap: 3px; padding-top: 10px; border-top: 1px solid var(--bn-hair); font-size: 13px; line-height: 1.45; color: var(--bn-ink); }
+.st-bins .bn-wt-each dd + dt { margin-top: 8px; }
+.st-bins .bn-wt-merge { padding-top: 10px; border-top: 1px solid var(--bn-hair); font-size: 13px; font-weight: 600; color: var(--bn-ink); }
+.st-bins .bn-wt-merge + .bn-wt-merge { padding-top: 0; border-top: 0; }
+/* One feature: its name on top, its two tabs, and under them the open one with all the rest of the card. */
+.st-bins .bn-wt-panel.chat { gap: 0; padding: 0; overflow: hidden; container: bn-wt / size; }
+.st-bins .bn-wt-panel.chat .bn-asset-head { flex: none; padding: 12px 14px 6px; border-bottom: 0; }
+.st-bins .bn-wt-tabs { flex: none; display: flex; gap: 18px; padding: 0 14px; border-bottom: 1px solid var(--bn-hair); }
+.st-bins .bn-wt-tab { all: unset; box-sizing: border-box; cursor: pointer; margin-bottom: -1px; padding: 5px 0 7px; border-bottom: 1.5px solid transparent; font-size: 12.5px; line-height: 1.4; color: var(--bn-muted); white-space: nowrap; }
+.st-bins button.bn-wt-tab:hover:not(:disabled) { background: none; color: var(--bn-ink); }
+.st-bins .bn-wt-tab.on { border-bottom-color: var(--bn-ink); font-weight: 600; color: var(--bn-ink); }
+.st-bins .bn-wt-tab:focus-visible { outline: 2px solid var(--bn-focus); outline-offset: 2px; border-radius: 3px; }
+.st-bins .bn-wt-panel.chat .bn-wt-body { flex: 1 1 0; min-height: 0; padding: 0; display: flex; flex-direction: column; }
+.st-bins .bn-wt-panel.chat .bn-wt-note { overflow: auto; overscroll-behavior: contain; box-sizing: border-box; display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; align-content: start; padding: 12px 14px 16px; font-size: 13px; line-height: 1.5; }
+.st-bins .bn-wt-note:focus-visible { outline: 2px solid var(--bn-focus); outline-offset: -2px; }
+.st-bins .bn-wt-whole { display: grid; gap: 6px; font-size: 13.5px; }
+.st-bins .bn-wt-quiet { color: var(--bn-muted); }
+/* A part of the map: its name, then its changed steps, inside a light edge. */
+.st-bins .bn-wt-part { min-width: 0; padding: 4px; border: 1px solid var(--bn-hair); border-radius: 8px; }
+.st-bins .bn-wt-part > h4 { font-size: 13px; font-weight: 600; color: var(--bn-ink); }
+.st-bins .bn-wt-part > h4:not(:has(button)), .st-bins .bn-wt-part > .bn-wt-quiet { padding: 6px 8px; }
+.st-bins .bn-wt-also { font-size: 12px; }
+.st-bins .bn-wt-facts { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; }
+.st-bins .bn-wt-fact > div { padding: 6px 8px; }
+/* The rest of the account, where the map has no part: one change, one sentence, each with its own mark. */
+.st-bins .bn-wt-lines { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.st-bins .bn-wt-part > .bn-wt-lines { padding: 2px 8px 8px; }
+.st-bins .bn-wt-lines li { position: relative; padding-left: 14px; overflow-wrap: anywhere; }
+.st-bins .bn-wt-lines li::before { content: ''; position: absolute; left: 3px; top: .62em; width: 4px; height: 4px; border-radius: 50%; background: var(--bn-muted); }
+/* What opens a place on the map: the whole row, with a small arrow at its end. */
+.st-bins .bn-wt-go { all: unset; box-sizing: border-box; cursor: pointer; position: relative; display: block; width: 100%; padding: 6px 22px 6px 8px; border-radius: 6px; }
+.st-bins .bn-wt-go::after { content: '›'; position: absolute; right: 9px; top: 5px; color: var(--bn-muted); opacity: .7; }
+.st-bins button.bn-wt-go:hover:not(:disabled) { background: color-mix(in oklch, var(--bn-ink) 7%, transparent); }
+.st-bins .bn-wt-go:hover::after { color: var(--bn-ink); opacity: 1; }
+/* What a step did, then what it does now, one under the other. */
+.st-bins .bn-wt-say { display: grid; grid-template-columns: 30px minmax(0, 1fr); overflow-wrap: anywhere; }
+.st-bins .bn-wt-say + .bn-wt-say { margin-top: 2px; }
+.st-bins .bn-wt-say i { font-style: normal; font-size: 11.5px; line-height: 1.7; color: var(--bn-muted); }
+.st-bins .bn-wt-say.new i { color: var(--br-new-c); }
+.st-bins .bn-wt-say.now i { color: var(--br-changed-c); }
+.st-bins .bn-wt-say:is(.did, .wait) { color: var(--bn-muted); }
+.st-bins .bn-wt-say.wait { display: block; }
+/* A shorter card: less around the words, and long messages folded sooner, so the newest one and its
+   "Read more" are in sight. */
+@container bn-wt (max-height: 460px) {
+  .st-bins .bn-wt-panel.chat .bn-asset-head { padding-block: 7px 2px; }
+  .st-bins .bn-wt-panel.chat .bn-asset-title { display: flex; align-items: baseline; gap: 8px; }
+  .st-bins .bn-wt-tab { padding: 3px 0 5px; }
+  .st-bins .bn-wt-panel.chat .bn-wt-note { gap: 10px; padding-block: 9px 12px; }
+  .st-bins .bn-wt-panel.chat .bn-wt-thread { padding-block: 8px; }
+  .st-bins .bn-wt-text.bn-wt-text.cut { max-height: 7.3em; }
+}
+@container bn-wt (max-height: 240px) { .st-bins .bn-wt-text.bn-wt-text.cut { max-height: 4.4em; } }
+/* Under the map in a narrow pane, a feature's card starts taller than other panels; dragging its edge
+   still decides (bins-edges.js writes --dock-h). Set inside .st-bins: that is the container asked. */
+@container (max-width: 760px) { .st-bins .bn-mapwrap:has(.bn-wt-panel.chat:not([hidden])) { --dock-rest: .68; } }
+.st-bins .bn-wt-thread { flex: 1 1 0; min-height: 0; list-style: none; margin: 0; padding: 12px 14px; overflow: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 3px; font-size: 13px; }
+/* A short conversation sits at the bottom, next to what comes next. */
+.st-bins .bn-wt-thread > :first-child { margin-top: auto; }
+.st-bins .bn-wt-thread-none { flex: 1 1 0; display: grid; place-items: center; padding: 14px; text-align: center; font-size: 13px; }
+.st-bins .bn-wt-day { align-self: center; padding: 10px 0 2px; font-size: 11px; color: var(--bn-muted); }
+.st-bins .bn-wt-msg { position: relative; flex: none; align-self: flex-start; display: flex; flex-direction: column; align-items: flex-start; max-width: 88%; }
+.st-bins .bn-wt-msg.out { align-self: flex-end; align-items: flex-end; }
+.st-bins .bn-wt-msg.first { margin-top: 9px; }
+.st-bins .bn-wt-day + .bn-wt-msg.first { margin-top: 0; }
+.st-bins .bn-wt-who:not(.same) { display: flex; align-items: center; gap: 5px; margin: 0 4px 3px; font-size: 11.5px; font-weight: 600; color: var(--bn-muted); }
+/* Said once for several messages in a row; a screen reader hears it with each. */
+.st-bins .bn-wt-who.same { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.st-bins .bn-wt-bubble { min-width: 0; max-width: 100%; box-sizing: border-box; padding: 7px 11px 6px; border-radius: 14px; background: color-mix(in srgb, var(--bn-ink) 7%, var(--bn-surface)); }
+.st-bins .bn-wt-msg.out .bn-wt-bubble { background: color-mix(in srgb, var(--bn-link) 20%, var(--bn-surface)); }
+.st-bins .bn-wt-msg.in.first .bn-wt-bubble { border-top-left-radius: 4px; }
+.st-bins .bn-wt-msg.out.first .bn-wt-bubble { border-top-right-radius: 4px; }
+/* Ordinary text: a heading in a message is a bold line, not a title. */
+.st-bins .bn-wt-text { line-height: 1.45; color: var(--bn-ink); }
+.st-bins .bn-wt-text > * { margin-bottom: 6px !important; }
+.st-bins .bn-wt-text > :last-child { margin-bottom: 0 !important; }
+.st-bins .bn-wt-text :is(h2, h3, h4, h5, h6).bn-md-h { margin: 8px 0 2px; padding: 0; border: 0; font-size: 13px; font-weight: 600; color: inherit; }
+/* No colours of the reader's: only its shapes. */
+.st-bins .bn-wt-text :is(strong, em, li, code, .bn-md-label, .bn-md-link) { color: inherit; }
+.st-bins .bn-wt-text :not(pre) > code { background: color-mix(in srgb, var(--bn-ink) 9%, transparent); }
+.st-bins .bn-wt-text li::marker { color: inherit; }
+.st-bins .bn-wt-text .bn-md-code { border-left: 0; }
+.st-bins .bn-wt-text > :first-child { margin-top: 0 !important; }
+.st-bins .bn-wt-text :is(pre, table) { max-width: 100%; overflow: auto; }
+.st-bins .bn-wt-text.cut { max-height: 13.2em; overflow: hidden; mask-image: linear-gradient(#000 78%, transparent); }
+.st-bins .bn-wt-end { display: flex; align-items: baseline; justify-content: flex-end; gap: 12px; margin-top: 2px; font-size: 10.5px; line-height: 1.4; color: var(--bn-muted); font-variant-numeric: tabular-nums; }
+.st-bins .bn-wt-end .bn-wt-link { margin-right: auto; font-size: 12px; color: var(--bn-ink); }
+.st-bins .bn-wt-live { display: flex; align-items: center; gap: 8px; margin-top: 9px; font-size: 12px; color: var(--bn-muted); }
 .st-bins .bn-wt-typing { display: inline-flex; gap: 3px; }
 .st-bins .bn-wt-typing i { width: 5px; height: 5px; border-radius: 50%; background: var(--bn-muted); }
+.st-bins .bn-wt-foot { flex: none; display: flex; padding: 8px 14px; }
+.st-bins .bn-wt-thread > .bn-wt-foot { padding: 12px 4px 0; }
+.st-bins .bn-wt-thread:focus-visible { outline: 2px solid var(--bn-focus); outline-offset: -2px; }
+body.vscode-high-contrast .st-bins .bn-wt-bubble, body.vscode-high-contrast-light .st-bins .bn-wt-bubble { border: 1px solid var(--bn-border); }
 @media (prefers-reduced-motion: no-preference) {
   .st-bins .bn-wt-typing i { animation: bn-wt-type 1.2s ease-in-out infinite; }
   .st-bins .bn-wt-typing i:nth-child(2) { animation-delay: .15s; }
   .st-bins .bn-wt-typing i:nth-child(3) { animation-delay: .3s; }
-  .st-bins :is(.bn-wt-msg, .bn-wt-did).new { animation: bn-wt-in .28s ease-out; }
+  .st-bins .bn-wt-msg.new { animation: bn-wt-in .28s ease-out; }
 }
 @keyframes bn-wt-type { 0%, 60%, 100% { opacity: .35; transform: none; } 30% { opacity: 1; transform: translateY(-2px); } }
 @keyframes bn-wt-in { from { opacity: 0; transform: translateY(6px); } }
-.st-bins .bn-wt-go:empty { display: none; }
-.st-bins :is(.bn-wt-list, .bn-wt-changes) { list-style: none; margin: 0; padding: 0; display: grid; font-size: 12.5px; }
-.st-bins .bn-wt-list { gap: 4px; }
-.st-bins .bn-wt-change { display: grid; gap: 3px; padding: 10px 0; border-top: 1px solid var(--bn-hair); min-width: 0; }
-.st-bins .bn-wt-change:first-child { border-top: 0; padding-top: 2px; }
-.st-bins .bn-wt-was { color: var(--bn-muted); font-size: 12.5px; line-height: 1.45; }
-.st-bins .bn-wt-now { color: var(--bn-ink); font-size: 13px; line-height: 1.45; font-weight: 500; }
-.st-bins .bn-wt-tag { font-size: 10.5px; font-weight: 600; line-height: 1.5; padding: 0 6px; border: 1px solid var(--bn-border); border-radius: 4px; color: var(--bn-muted); white-space: nowrap; }
-.st-bins .bn-wt-sec h4 { display: flex; justify-content: space-between; gap: 8px; }
-.st-bins .bn-wt-count { font-weight: 400; font-variant-numeric: tabular-nums; }
-.st-bins .bn-wt-progress { display: flex; gap: 3px; }
-.st-bins .bn-wt-progress i { flex: 1; height: 4px; border-radius: 2px; background: var(--bn-hair); }
-.st-bins .bn-wt-progress i.done { background: var(--bn-muted); }
-.st-bins .bn-wt-progress i.now { background: var(--av-cyan); }
-.st-bins .bn-wt-plan-now { font-size: 13px; line-height: 1.45; color: var(--bn-ink); }
-.st-bins .bn-wt-where { font-size: 11.5px; color: var(--bn-muted); }
-.st-bins .bn-wt-notes { list-style: none; margin: 0; padding: 12px 0 0; border-top: 1px solid var(--bn-hair); display: grid; gap: 4px; font-size: 12.5px; color: var(--bn-muted); }
-.st-bins .bn-wt-notes .bad { color: var(--bn-danger); }
-.st-bins .bn-wt-notes .bn-wt-place { font-size: inherit; }
-.st-bins .bn-bin.bn-wt-planned { border-style: dashed; border-color: color-mix(in srgb, var(--bn-link) 60%, var(--bn-border)); }
-.st-bins .bn-badge.bn-wt-badge.plan { color: var(--bn-link); border-style: dashed; background: transparent; }
-.st-bins .bn-wt-panel .hit { color: var(--av-amber); }
-.st-bins .bn-wt-row-over.plain { color: var(--bn-muted); font-variant-numeric: tabular-nums; }
-.st-bins .bn-wt-panel .bn-wt-row { width: 100%; padding: 6px 4px; }
-.st-bins .bn-wt-roster { gap: 0; margin: 0 0 12px; }
-.st-bins .bn-wt-row-sub.hit { color: var(--av-amber); }
-/* Where two agents collide: the step today, then what each makes it do, side by side. */
-.st-bins .bn-wt-clash { display: grid; gap: 8px; margin: 0 0 12px; padding: 12px; border: 1px solid var(--bn-border); border-radius: 10px; background: var(--bn-page); }
-.st-bins .bn-wt-clash h4 { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 10px; font-size: 13px; font-weight: 600; color: var(--bn-ink); }
-.st-bins .bn-wt-clash-was { margin: 0; font-size: 12.5px; line-height: 1.45; color: var(--bn-muted); overflow-wrap: anywhere; }
-.st-bins .bn-wt-clash-k { margin-right: 8px; font-size: 10.5px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
-.st-bins .bn-wt-sides { display: grid; grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); gap: 8px; }
-.st-bins .bn-wt-side { all: unset; box-sizing: border-box; cursor: pointer; display: grid; align-content: start; gap: 6px; padding: 9px 10px; border: 1px solid var(--bn-hair); border-radius: 8px; background: var(--bn-surface); min-width: 0; }
-.st-bins .bn-wt-side:hover { border-color: var(--bn-link); }
-.st-bins .bn-wt-side:focus-visible { outline: 2px solid var(--bn-focus); outline-offset: 1px; }
-.st-bins .bn-wt-side-who { display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--bn-muted); min-width: 0; }
-.st-bins .bn-wt-side-who b { font-weight: 600; overflow-wrap: anywhere; }
-.st-bins .bn-wt-side-who .bn-av-icon { width: 16px; height: 16px; flex: none; }
-.st-bins .bn-wt-side-now { font-size: 12.5px; line-height: 1.45; font-weight: 500; color: var(--bn-ink); overflow-wrap: anywhere; }
-.st-bins .bn-wt-clash-git { margin: 0; font-size: 12px; color: var(--bn-muted); }
-.st-bins .bn-wt-thread-cap { margin: 4px 0 10px; padding-top: 12px; border-top: 1px solid var(--bn-hair); font-size: 11.5px; font-weight: 600; color: var(--bn-muted); }
-.st-bins :is(.bn-wt-place, .bn-wt-more) { all: unset; cursor: pointer; font-size: 11.5px; color: var(--bn-link); }
-.st-bins :is(.bn-wt-place, .bn-wt-more):hover { text-decoration: underline; }
-@media (prefers-reduced-motion: no-preference) {
-  .st-bins .bn-wt-writing { animation: bn-wt-wait 1.6s ease-in-out infinite; }
-}
-@keyframes bn-wt-wait { 50% { opacity: .55; } }
 `;
 
 module.exports = { createBinsWorktrees, BINS_WORKTREES_STYLE };

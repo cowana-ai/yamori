@@ -22,7 +22,7 @@ import { isPartial, Normalizer, PARSER_VERSIONS, PARSERS } from './normalize.ts'
 import { BACKFILL, type LogDirs, type LogFile, LogLocator, WATCHED, type WatchedAgent } from './paths.ts';
 import { type RedactOptions, redact, redactEvent } from './redact.ts';
 import { AgentStore, type LogRow } from './store.ts';
-import { readAppended } from './tail.ts';
+import { readAppended, type TailState } from './tail.ts';
 import { type SessionHit, searchSessions } from './text-index.ts';
 import { type AgentEvent, type ParseContext, parseContext, type Sentence, type Session } from './types.ts';
 
@@ -129,6 +129,7 @@ interface Tracked {
   quiet?: boolean;
 }
 
+const homeless = (folder: string) => redact(folder, { paths: [[os.homedir(), '~']] }).text;
 const tick = () => new Promise<void>((resolve) => setImmediate(resolve));
 
 /** The id of the log's own session (Claude: the file name; Codex: the uuid ending it; Grok and
@@ -212,6 +213,7 @@ export class AgentWatch {
       this.endBackfill();
     }
     if (!this.stopped) this.announce(true);
+    if (!this.stopped) await this.placeLogs().catch((error) => this.log(error.message));
     if (this.options.indexHistory && !this.stopped) await this.indexHistory().catch((error) => this.log(error.message));
   }
 
@@ -246,6 +248,54 @@ export class AgentWatch {
       await tick();
     }
     if (total) this.announce();
+  }
+
+  // Logs an older Yamori read: which checkout each edit was in, from the log again, once. Nothing
+  // else of what is on record is touched.
+  private async placeLogs(): Promise<void> {
+    const store = this.store;
+    let placed = false;
+    for (const log of store?.unplacedLogs() ?? []) {
+      if (!store || this.stopped) return;
+      const agent = log.agent as WatchedAgent;
+      if (log.parserVersion !== PARSER_VERSIONS[agent] || !fs.existsSync(log.logPath)) continue;
+      const normalizer = new Normalizer({
+        agent,
+        logFile: log.logPath,
+        roots: this.rootsOf(),
+        sessionId: log.parentId ?? log.id,
+        ...(log.cwd ? { cwd: log.cwd.replace(/^~(?=[\\/]|$)/, os.homedir()) } : {}),
+        ...(log.parentId ? { idPrefix: log.id } : {}),
+        keep: false,
+      });
+      const ctx = parseContext();
+      const edits: AgentEvent[] = [];
+      let at: TailState | undefined;
+      for (let more = true; more; ) {
+        const got = await readAppended(log.logPath, at);
+        if (!got || this.stopped) break;
+        for (const line of got.lines)
+          for (const event of normalizer.push(PARSERS[agent].parseLine(line, ctx)).added)
+            if (event.checkout) edits.push(this.kept(event));
+        at = got.state;
+        more = got.more && at.offset < log.offset;
+        await tick();
+      }
+      if (!at || at.offset < log.offset) continue;
+      const end = at.offset;
+      store.transaction(() => {
+        store.putPlaces(edits);
+        store.setPlaced(log.id, 0, end);
+      });
+      placed ||= edits.length > 0;
+    }
+    if (placed) this.announce();
+  }
+
+  // An event as it is stored: redacted, and its checkout without this computer's home folder.
+  private kept(event: AgentEvent): AgentEvent {
+    const clean = redactEvent(event, this.redaction).event;
+    return clean.checkout ? { ...clean, checkout: homeless(clean.checkout) } : clean;
   }
 
   private async backfill(): Promise<void> {
@@ -658,8 +708,7 @@ export class AgentWatch {
   ): void {
     const store = this.store;
     if (!store) return;
-    const clean = (event: AgentEvent) => redactEvent(event, this.redaction).event;
-    const events = [...updated, ...added].map(clean);
+    const events = [...updated, ...added].map((event) => this.kept(event));
     const info = entry.normalizer.session;
     const row = entry.row;
     const firstPrompt = added.find((event) => event.kind === 'prompt' && event.text);
@@ -671,7 +720,7 @@ export class AgentWatch {
           : ''));
     entry.row = {
       ...row,
-      cwd: info.cwd ? redact(info.cwd, { paths: [[os.homedir(), '~']] }).text : row.cwd,
+      cwd: info.cwd ? homeless(info.cwd) : row.cwd,
       ...(info.branch ? { branch: info.branch } : {}),
       title,
       startedAt: info.startedAt ?? row.startedAt,
@@ -684,6 +733,7 @@ export class AgentWatch {
     store.transaction(() => {
       if (events.length) store.putEvents(entry.row.id, events);
       store.saveLog(entry.row);
+      if (state) store.setPlaced(entry.row.id, row.offset, state.offset);
       // A subagent's activity is its parent's activity.
       const parentId = entry.row.parentId;
       if (parentId && info.lastEventAt) {

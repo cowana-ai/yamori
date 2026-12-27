@@ -111,7 +111,7 @@ test('migration 5: a version 4 database keeps its events and indexes their words
   v4.close();
   const store = new AgentStore(base, file);
   assert.equal(store.schemaVersion(), SCHEMA_VERSION);
-  assert.equal(SCHEMA_VERSION, 5);
+  assert.equal(SCHEMA_VERSION, 6);
   assert.deepEqual(textRows(store), ['old:1 prompt', 'old:2 run']);
   assert.equal(store.meta('text_backfill'), 'done');
   assert.deepEqual(ids(searchSessions(store, 'invoice export')), ['old']);

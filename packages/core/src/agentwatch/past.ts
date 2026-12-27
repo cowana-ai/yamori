@@ -64,6 +64,32 @@ export function eventsOf(db: Database, sessionId: string, limit = 20_000): Agent
   });
 }
 
+/** What was asked and answered in one session (its helpers' apart), or in some stretches of it: the
+ * newest `limit` in time order, and how many there are. */
+export function wordsOf(
+  db: Database,
+  sessionId: string,
+  limit: number,
+  spans?: [number, number][],
+): { events: AgentEvent[]; total: number } {
+  const all = db
+    .prepare(
+      "SELECT ts, payload FROM agent_events WHERE session_id = ? AND kind IN ('prompt', 'claim') AND id NOT LIKE '%~%' ORDER BY ts, seq",
+    )
+    .all(sessionId) as Row[];
+  const rows = spans ? all.filter(({ ts }) => spans.some(([from, to]) => ts >= from && ts < to)) : all;
+  return {
+    events: rows.slice(-limit).flatMap((row) => {
+      try {
+        return [JSON.parse(row.payload) as AgentEvent];
+      } catch {
+        return [];
+      }
+    }),
+    total: rows.length,
+  };
+}
+
 /** One session in a few facts; undefined when the database does not have it. */
 export function pastSession(
   db: Database,

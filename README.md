@@ -101,10 +101,12 @@ directly through eight MCP tools (`find`, `explain_file`, `list_stages`,
 
 - **One map, everywhere.** VS Code and the browser show the same screen. The older
   file reader, project guide and Plan panels are gone from VS Code.
-- **Agents working in parallel.** Each git worktree is a stream on the timeline.
-  Pick one to see the project as it will be with that work, a thread of what its
-  agent was asked and did, and whether it still merges with the others.
-  [Worktrees](docs/stages.md#worktrees-agents-working-at-once)
+- **See who is working, and where.** With agents on several features at once, one
+  line above the map says who is on each and whether they are still working. Click
+  a feature for the facts of its change: each part, what a step did and what it
+  does now, one click from its place on the map. Click a part two of them are
+  changing to see what each makes it do and whether git can merge them.
+  [Who is working](docs/stages.md#see-who-is-working-and-where)
 - **Every AI call, explained.** Search the map for an AI call or a machine-learning
   model to see what it is told, the files its prompt comes from, what it gives
   back, and the steps around it.
@@ -196,7 +198,7 @@ you trust, with at most 150 updates a day (`yamori.aiCallsPerDay`).
 ## Your data
 
 - Source context for an AI request goes only to the provider you choose. While
-  the agents panel or a worktree's card is open, what Yamori read in your agents'
+  the agents panel or a feature's card is open, what Yamori read in your agents'
   logs and changes goes there too, to be put in plain words; so does a commit
   **Yamori asks** about. A plan review sends your request, the agent's reasoning
   and the plan once.

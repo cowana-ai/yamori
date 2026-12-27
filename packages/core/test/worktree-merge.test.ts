@@ -97,3 +97,42 @@ test('work in different lines merges; a branch that moved on is counted, and sai
     repo.done();
   }
 });
+
+test('two that share a part of the map but no file are asked about when named, once whatever the order', async () => {
+  const repo = worktreeRepo();
+  try {
+    write(repo.students, 'src/price.ts', PRICE);
+    write(repo.students, 'src/mail.ts', `export function sendReceipt(to, amount) {\n  return { to, amount };\n}\n`);
+    const report = await worktreeReport(repo.root);
+    const active = report.worktrees.filter((one) => one.active);
+    assert.deepEqual(report.overlaps, [], 'no file in common');
+    assert.deepEqual((await mergeFacts(repo.root, active, []))?.pairs, []);
+    const named = await mergeFacts(
+      repo.root,
+      active,
+      [],
+      [
+        ['shop-cheaper', 'students'],
+        ['students', 'shop-cheaper'],
+        ['students', 'gone'],
+      ],
+    );
+    assert.deepEqual(named?.pairs, [{ worktrees: ['shop-cheaper', 'students'], clean: true, files: [] }]);
+  } finally {
+    repo.done();
+  }
+});
+
+test('with more pairs than git is asked about, those of the worktrees given first are kept', async () => {
+  const repo = worktreeRepo();
+  try {
+    const head = sh(repo.root, 'rev-parse', 'HEAD').trim();
+    const trees = Array.from({ length: 11 }, (_, at) => ({ name: `f${at}`, path: repo.root, head, files: [] }));
+    const names = trees.map((tree) => tree.name).reverse();
+    const found = await mergeFacts(repo.root, trees, [{ file: 'src/price.ts', worktrees: names, stages: [] }]);
+    assert.equal(found?.pairs.length, 45);
+    assert.ok(!found?.pairs.some((pair) => pair.worktrees.includes('f10')), 'the last one is left out, not the first');
+  } finally {
+    repo.done();
+  }
+});

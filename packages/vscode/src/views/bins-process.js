@@ -10,7 +10,7 @@ const { markdownNodes } = require('./markdown');
 const { binGrid, fitRect } = require('./bins-group');
 
 function createBinsProcess({
-  ago, aiPanel, announce, callWords, canvas, classParts, closeAiCard, closeFile, currentBins, data,
+  ago, aiPanel, announce, callWords, canvas, classParts, closeAi, closeAiCard, closeFile, currentBins, data,
   dockBranch, draw, drawAi, env, filesRoom, flowPanel, goPath, h, hasSheet, icon, isClass, isLeaf,
   jumpButton, layoutKids, linReads, methodsOf, nextSeq, openAi, place, placeFiles, plural,
   readableHeight, richH, ROLE_LABEL, search, send, slotted, targetBin, ui
@@ -133,12 +133,13 @@ function createBinsProcess({
   // rule, AI call with the first lines it is told, ML model, call into more and write, in the order
   // of the code. Calls that lead to an AI call or a model open by themselves; any call opens in
   // place or becomes the start (⤢); Back walks the way you came.
-  const backWords = () => { const last = ui.ai.trail?.at(-1); return last?.process ? '← Back to ' + (last.process.result?.process?.symbol || 'the process') : last?.card ? '← Back to the AI call' : '← All AI & models'; };
-  function openProcess(root) {
+  const backWords = () => { const last = ui.ai.trail?.at(-1); return last?.process ? '← Back to ' + (last.process.result?.process?.symbol || 'the process') : last?.card ? '← Back to the AI call' : ui.ai.process?.back ? '← ' + ui.ai.process.back.label : '← All AI & models'; };
+  // back: the card it was opened from ({ label, focus }), still open under it.
+  function openProcess(root, back) {
     if (ui.ai.card || ui.ai.process) ui.ai.trail = [...(ui.ai.trail || []), { card: ui.ai.card, process: ui.ai.process }].slice(-12);
     const req = nextSeq();
     ui.ai.card = undefined;
-    ui.ai.process = { root, req, open: new Set(), runs: new Set() };
+    ui.ai.process = { root, req, open: new Set(), runs: new Set(), ...(back ? { back } : {}) };
     send('map/process', { req, ...root });
     if (!ui.ai.open) openAi(); else { drawAi(); draw(); }
     aiPanel.querySelector?.('#bn-ai-heading')?.focus?.({ preventScroll: true });
@@ -173,6 +174,7 @@ function createBinsProcess({
   function aiBack() {
     const last = ui.ai.trail?.pop();
     if (last) { ui.ai.card = last.card; ui.ai.process = last.process; drawAi(); aiPanel.querySelector?.('#bn-ai-heading')?.focus?.({ preventScroll: true }); return; }
+    if (ui.ai.process?.back) { closeAi({ focus: true }); return; }
     if (ui.ai.process) { ui.ai.process = undefined; drawAi(); return; }
     closeAiCard();
   }
