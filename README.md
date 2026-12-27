@@ -18,6 +18,10 @@
 </p>
 
 <p align="center">
+  [![Yamori MCP server – quality and maintenance score on Glama](https://glama.ai/mcp/servers/cowana-ai/yamori/badges/score.svg)](https://glama.ai/mcp/servers/cowana-ai/yamori)
+</p>
+
+<p align="center">
   <img src="media/demo.gif" width="960" alt="Yamori on karpathy/llm-council: the map, the steps in the order they run, a step in plain pseudocode with the code behind a line, an AI call with its four models, the real prompt it sends, the next prompt its answer goes into, and what a worktree changes before it is merged">
 </p>
 
